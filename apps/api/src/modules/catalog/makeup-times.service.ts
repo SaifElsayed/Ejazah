@@ -25,8 +25,10 @@
 // `lockKey('teacher-slots', teacherId)`, then the teacher's kept make-up times' rows in id order
 // (`makeup_times`, after `availability_slots` in `LockedTable`), and everything decided is read again
 // under them: the kept times, the slots, the booking and the count. `teacher.slots.create` and a
-// make-up's booking take the same key first, so two creates on one time, a weekly time against a
-// make-up time, two deletes at the minimum and a delete against a booking serialize on it.
+// make-up's booking take the same account and key first, so two creates on one time, a weekly time
+// against a make-up time, two deletes at the minimum and a delete against a booking serialize: the
+// teacher's `users` row, taken first, serializes the pair; the key is the order's second guard
+// (PR #164 r1 nit 1).
 import {
   type MakeupTime,
   type MakeupTimesCreateInput,

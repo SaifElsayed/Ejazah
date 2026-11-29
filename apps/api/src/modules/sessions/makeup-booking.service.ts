@@ -69,8 +69,10 @@
 // enrollment's final session, which its slot's use reads, `003:T026` nit 5, as the proposal's
 // booking takes it), the teacher's kept `makeup_times` rows (one call, id order: the ids read under
 // the key, which every make-up time's write takes first), the enrollment, the session, the remedy;
-// then everything decided is read again under them (rule 1), the database's clock last: the remedy
-// still a `makeup_times` one `proposed`, else `REMEDY_NOT_OPEN`; the occurrence read again as a
+// then everything decided is read again under them (rule 1), the database's clock last. Two bookings
+// on one occurrence, and a booking against a time's delete, meet on the teacher's `users` row, taken
+// first, which serializes the pair; the key is the order's second guard (PR #164 r1 nit 1). Read
+// again: the remedy still a `makeup_times` one `proposed`, else `REMEDY_NOT_OPEN`; the occurrence as a
 // `free` one (`makeup-options.ts`, the lead read live), else `SLOT_NOT_OFFERED`. The make-up is
 // inserted `scheduled` on the time's local date, start and zone, for the session's length, with
 // `makeup_for_session_id`, `makeup_time_id` and its original's `programme_month` (Q-12 (a), every
