@@ -338,6 +338,9 @@ export const timelineEventKind = z.enum([
   // 003:T131 (SRS DEC-111; ERD changelog row 83): the `session_event_kind` value on a make-up the
   // teacher's dispute, or a ruling that left nothing owed, withdrew; added, additively (R-API-9).
   'makeup_withdrawn',
+  // 003:T131 (the owner's «أ» of 2026-11-29; ERD changelog row 85): a remedy a ruling, a revision or
+  // a correction left owing nothing, apart from an end's or a deletion's `remedy_lapsed`; additive.
+  'remedy_lapsed_by_ruling',
 ]);
 
 /**

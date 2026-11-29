@@ -83,6 +83,9 @@ const SETTINGS: Record<string, number> = {
   makeup_choice_window_days: 7,
   makeup_counter_answer_hours: 72,
   first_session_lead_hours: 24,
+  // 003:T130 (rule d): the make-up-only times every offer now reads, as seeded.
+  makeup_times_minimum: 2,
+  makeup_time_horizon_days: 14,
   enrollment_restore_window_days: 7,
   ban_restore_window_days: 14, // T073: a ban's closing's hold (T070), read by `slotWeekTaken`
   idempotency_key_ttl_hours: 24,

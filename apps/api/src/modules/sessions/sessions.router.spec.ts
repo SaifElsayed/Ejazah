@@ -225,8 +225,32 @@ const sessions: SessionsServices = {
       if (input.sessionId !== SESSION) throw new DomainError('NOT_FOUND');
       return { ...remedied, counterProposedAt: 'now' } as never;
     },
+    // 003:T130.
+    makeupOptions: async (caller, input) => {
+      calls.push(['makeupOptions', caller, input]);
+      if (input.sessionId !== SESSION) throw new DomainError('NOT_FOUND');
+      return { options: [{ ...makeupOption, teacherUserId: OTHER }] } as never;
+    },
+    book: async (caller, input, _log, live) => {
+      calls.push(['book', caller, input, typeof live.afterCommit]);
+      if (input.sessionId !== SESSION) throw new DomainError('NOT_FOUND');
+      return { makeupSessionId: OTHER, enrollmentId: ENROLLMENT } as never;
+    },
   },
 };
+
+/** 003:T130: one occurrence as the student's options show it. */
+const makeupOption = {
+  makeupTimeId: REQUEST,
+  localDate: '2026-11-18',
+  startTimeLocal: '20:00',
+  timezone: 'Africa/Cairo',
+  startsAt: '2026-11-18T18:00:00.000Z',
+  durationMinutes: 60,
+  state: 'busy' as const,
+  withOtherTeacher: true,
+};
+const BOOK_KEY = 'book-key-0199d0a0-0001-bbbb';
 
 // T031: what the remedy's procedures answer, and the extra field each careless answer above adds
 // (stripped, R-HONEST-4).
@@ -314,6 +338,16 @@ const procedures = {
   // T032.
   'sessions.remedy.answerCounter': (caller: Caller, sessionId = SESSION) =>
     caller.sessions.remedy.answerCounter({ sessionId, accept: true }),
+  // 003:T130.
+  'sessions.remedy.makeupOptions': (caller: Caller, sessionId = SESSION) =>
+    caller.sessions.remedy.makeupOptions({ sessionId }),
+  'sessions.remedy.book': (caller: Caller, sessionId = SESSION) =>
+    caller.sessions.remedy.book({
+      sessionId,
+      makeupTimeId: REQUEST,
+      localDate: '2026-11-18',
+      idempotencyKey: BOOK_KEY,
+    }),
   // 003:T112.
   'sessions.postpone': (caller: Caller, enrollmentId = ENROLLMENT) =>
     caller.sessions.postpone({ enrollmentId, reason: 'سفر طارئ', idempotencyKey: POSTPONE_KEY }),
@@ -1056,6 +1090,75 @@ describe("'sessions.remedy.answerCounter' (T032)", () => {
       caller: 'participant',
     });
     expect(typeOf('sessions.remedy.answerCounter')).toBe('mutation');
+  });
+});
+
+// 003:T130 of specs/003-booking (SRS DEC-111; B-MK's conflict check §2.2): the student's make-up
+// options (a query) and the booking at once (a keyed mutation handed the request's live list), both
+// of the participant kind, the input only handed on, the answer parsed by its schema.
+describe("'sessions.remedy.makeupOptions' and '.book' (003:T130)", () => {
+  it('refuses an anonymous caller UNAUTHENTICATED and a restricted one ACCOUNT_RESTRICTED before the service', async () => {
+    for (const path of ['sessions.remedy.makeupOptions', 'sessions.remedy.book'] as const) {
+      await expect(procedures[path](callerAs(null))).rejects.toEqual(refused('UNAUTHENTICATED'));
+      for (const who of RESTRICTED) {
+        await expect(procedures[path](callerAs(sessionOf(who))), who).rejects.toEqual(
+          refused('ACCOUNT_RESTRICTED'),
+        );
+      }
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it('hands the options the caller’s own account and the session only, the answer stripped', async () => {
+    const answer = await callerAs(sessionOf('student')).sessions.remedy.makeupOptions({
+      sessionId: SESSION,
+      userId: OTHER,
+    } as never);
+    expect(calls).toEqual([['makeupOptions', { userId: CALLER }, { sessionId: SESSION }]]);
+    expect(answer).toEqual({ options: [makeupOption] });
+    expect(metaOf('sessions.remedy.makeupOptions')).toEqual({ surface: 'app', caller: 'participant' });
+    expect(typeOf('sessions.remedy.makeupOptions')).toBe('query');
+  });
+
+  it('hands the booking the caller’s own account, the pick and the live list, the answer stripped', async () => {
+    const answer = await callerAs(sessionOf('student')).sessions.remedy.book({
+      sessionId: SESSION,
+      makeupTimeId: REQUEST,
+      localDate: '2026-11-18',
+      idempotencyKey: BOOK_KEY,
+      startsAt: '2026-11-18T18:00:00.000Z',
+    } as never);
+    expect(calls).toEqual([
+      [
+        'book',
+        { userId: CALLER },
+        { sessionId: SESSION, makeupTimeId: REQUEST, localDate: '2026-11-18', idempotencyKey: BOOK_KEY },
+        'function',
+      ],
+    ]);
+    expect(answer).toEqual({ makeupSessionId: OTHER });
+    expect(metaOf('sessions.remedy.book')).toEqual({ surface: 'app', caller: 'participant' });
+    expect(typeOf('sessions.remedy.book')).toBe('mutation');
+  });
+
+  it('refuses a booking without its key or with an instant for a date VALIDATION_FAILED before the service', async () => {
+    for (const input of [
+      { sessionId: SESSION, makeupTimeId: REQUEST, localDate: '2026-11-18' },
+      {
+        sessionId: SESSION,
+        makeupTimeId: REQUEST,
+        localDate: '2026-11-18T18:00:00.000Z',
+        idempotencyKey: BOOK_KEY,
+      },
+    ]) {
+      const thrown: unknown = await callerAs(sessionOf('student'))
+        .sessions.remedy.book(input as never)
+        .catch((error: unknown) => error);
+      expect(toErrorShape(thrown as Parameters<typeof toErrorShape>[0]).body.code).toBe(
+        'VALIDATION_FAILED',
+      );
+    }
+    expect(calls).toEqual([]);
   });
 });
 

@@ -48,12 +48,14 @@ export interface SessionTime {
 
 /**
  * The statuses that free a session's time, as the overlap constraints read them (ERD §15 rule 19);
- * 003:T112 (DEC-90, Q-2 (a)): `postponed` among them, as `20261119095115_session_postponements` frees it.
+ * 003:T112 (DEC-90, Q-2 (a)): `postponed` among them, as `20261119095115_session_postponements` frees it;
+ * 003:T131 (DEC-111, Q-8a): `makeup_withdrawn`, as `20261129105931_makeup_times` frees it.
  */
 export const TIME_FREEING_STATUSES = [
   'cancelled_by_agreement',
   'cancelled_by_admin',
   'postponed',
+  'makeup_withdrawn',
 ] as const;
 
 /**

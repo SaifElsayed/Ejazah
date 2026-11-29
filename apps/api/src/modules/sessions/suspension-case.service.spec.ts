@@ -169,6 +169,10 @@ function suspensionOver(world: World = {}) {
         status: 'awaiting_choice',
         proposedDate: '2026-12-06' as LocalDate,
         reoffered: false,
+        // 003:T130 (rule d): where the remedy is placed, which every offer answers now.
+        teacherUserId: '0199d0a0-0000-7000-8000-0000000000a2',
+        placement: 'proposal',
+        fallbackReason: null,
       };
     },
   };

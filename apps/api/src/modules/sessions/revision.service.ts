@@ -28,8 +28,16 @@
 // `disputes.revise`); none, `NOT_FOUND`. A participant may still dispute the corrected outcome
 // inside the window (T026).
 //
-// Neither offers a remedy: `advance-remedies` offers what the outcome owes once the window has
-// closed and no dispute is open (A2). Neither runs the completion check: the window is still open,
+// Neither offers a remedy: `advance-remedies` offers what the outcome owes (A2).
+//
+// 003:T131 of specs/003-booking (SRS DEC-111, FR-DISPUTE-7 as amended; the owner's Q-8d (a) of
+// 2026-11-29): `RULING_FINAL`'s second cause is `makeup_started`, from the make-up session's own
+// `scheduled_start_at` (`ruling-revision.ts`, `outcome-correction.ts`). One that leaves nothing owed
+// withdraws the make-up that has not started and lapses the remedy, one that still owes leaves it
+// (`makeup-withdrawal.service.ts`' `settleAfterRuling`), one warn line `{ sessionId,
+// makeupSessionId, action: 'makeup_withdrawn' }` after the write. The locks gain, after the
+// enrollment's, the session's scheduled make-ups in the session's one call (id order, read under the
+// enrollment, which a make-up's booking takes before it inserts) and then the session's remedy. Neither runs the completion check: the window is still open,
 // so completion would be postponed; the sweep completes the enrollment after the window's close.
 //
 // THE LOCKS (kernel.md; T005's rules). The session, or the dispute and then its session, read with
@@ -70,7 +78,15 @@ import { type AdminOutcomeWrite, writeAdminOutcome } from './admin-outcome.servi
 import { DISPUTE_WINDOW_SETTING, disputeWindowHours } from './completion.service.js';
 import type { EnrollmentSide } from './enrollment-side.port.js';
 import { correctionRefusal } from './outcome-correction.js';
+import { makeupsOf } from './makeup-withdrawal.repository.js';
+import {
+  type MakeupWithdrawalStore,
+  makeupWithdrawalStore,
+  scheduledMakeupIds,
+  settleAfterRuling,
+} from './makeup-withdrawal.service.js';
 import { lockRows } from './remaining-sessions.repository.js';
+import { lockRemedyOfSession } from './remedy-offer.repository.js';
 import {
   type RulingRevision,
   revisionsOf,
@@ -93,6 +109,15 @@ export interface RevisionStore {
   lockDispute(tx: Transaction, disputeId: string): Promise<void>;
   /** The one writer of an administrator's outcome. */
   writeOutcome(tx: Transaction, write: AdminOutcomeWrite): Promise<void>;
+  /** 003:T131: the session's make-ups, read under the enrollment's lock. */
+  makeupsOf(
+    tx: Transaction,
+    sessionId: string,
+  ): Promise<readonly { readonly id: string; readonly status: string; readonly scheduledStartAt: Date }[]>;
+  /** 003:T131: the session's remedy row, `FOR UPDATE`, after the sessions. */
+  lockRemedyOfSession(tx: Transaction, sessionId: string): Promise<void>;
+  /** 003:T131: what a ruling leaves owed (`settleAfterRuling`). */
+  readonly withdrawal: MakeupWithdrawalStore;
 }
 
 export const revisionStore: RevisionStore = {
@@ -103,6 +128,9 @@ export const revisionStore: RevisionStore = {
   lockSessions: (tx, ids) => lockRows(tx, 'sessions', ids),
   lockDispute,
   writeOutcome: (tx, write) => writeAdminOutcome(tx, write),
+  makeupsOf,
+  lockRemedyOfSession,
+  withdrawal: makeupWithdrawalStore,
 };
 
 /** A keyed call's answer and whether it was replayed from the key's row. */
@@ -193,7 +221,8 @@ export function createRevisions({
   readonly enrollments: Pick<EnrollmentSide, 'lockEnrollments' | 'enrollmentFor'>;
   readonly idempotency: Pick<IdempotencyService<Transaction>, 'runOn'>;
   readonly settings: SettingsReader;
-  readonly log: Pick<Logger, 'info'>;
+  /** 003:T131: a ruling's withdrawal writes one warn line. */
+  readonly log: Pick<Logger, 'info' | 'warn'>;
   /** The database's clock on the call's transaction (`clockTimestamp`). */
   readonly clock?: (tx: Transaction) => Promise<Date>;
   readonly store?: RevisionStore;
@@ -202,6 +231,34 @@ export function createRevisions({
     now: await clock(tx),
     disputeWindowHours: await settings.read(DISPUTE_WINDOW_SETTING, disputeWindowHours),
   });
+
+  /**
+   * 003:T131: the session and its scheduled make-ups in one call, id order, then its remedy, after
+   * the enrollment's lock the caller holds (this file's head).
+   */
+  const lockSessionAndMakeup = async (tx: Transaction, sessionId: string): Promise<void> => {
+    const makeups = await store.makeupsOf(tx, sessionId);
+    await store.lockSessions(tx, [sessionId, ...scheduledMakeupIds(makeups)].sort());
+    await store.lockRemedyOfSession(tx, sessionId);
+  };
+
+  /** 003:T131: what the new outcome leaves owed, and its one line when it withdrew a make-up. */
+  const settle = async (
+    tx: Transaction,
+    write: { sessionId: string; enrollmentId: string; outcome: string; at: Date },
+  ): Promise<void> => {
+    const settled = await settleAfterRuling(tx, store.withdrawal, write);
+    if (settled.withdrawnMakeupId !== null) {
+      log.warn(
+        {
+          sessionId: write.sessionId,
+          makeupSessionId: settled.withdrawnMakeupId,
+          action: 'makeup_withdrawn',
+        },
+        'A ruling withdrew the make-up',
+      );
+    }
+  };
 
   /** The revision under its locks, the key already claimed. */
   const revise = async (
@@ -217,7 +274,7 @@ export function createRevisions({
     const { sessionId, enrollmentId } = seen;
     const ids = { adminId, disputeId, sessionId, enrollmentId };
     await enrollments.lockEnrollments(tx, [enrollmentId]);
-    await store.lockSessions(tx, [sessionId]);
+    await lockSessionAndMakeup(tx, sessionId);
     await store.lockDispute(tx, disputeId);
     const dispute = await store.disputeOf(tx, disputeId);
     const session = await store.sessionToRevise(tx, sessionId);
@@ -232,7 +289,7 @@ export function createRevisions({
         disputes,
         status: session.status,
         scheduledEndAt: session.scheduledEndAt,
-        hasRemedy: session.hasRemedy,
+        makeupStartsAt: session.makeupStartsAt,
       },
       window,
     );
@@ -255,6 +312,7 @@ export function createRevisions({
       at: window.now,
       event: { kind: 'dispute_revised', disputeId, outcomeBefore: previousStatus },
     });
+    await settle(tx, { sessionId, enrollmentId, outcome: input.outcome, at: window.now });
     const terms = await enrollments.enrollmentFor(tx, enrollmentId);
     const notUndone: DisputesReviseOutput['notUndone'] = [
       ...(dispute.resolution === 'party_suspended' || dispute.resolution === 'party_banned'
@@ -283,7 +341,7 @@ export function createRevisions({
     const { enrollmentId } = seen;
     const ids = { adminId, sessionId, enrollmentId };
     await enrollments.lockEnrollments(tx, [enrollmentId]);
-    await store.lockSessions(tx, [sessionId]);
+    await lockSessionAndMakeup(tx, sessionId);
     const session = await store.sessionToRevise(tx, sessionId);
     if (session === null) throw refusal(log, CORRECTION_REFUSED, ids, 'NOT_FOUND', 'not_found');
     const disputes = await store.disputesOfSession(tx, sessionId);
@@ -292,7 +350,7 @@ export function createRevisions({
       {
         status: session.status,
         scheduledEndAt: session.scheduledEndAt,
-        hasRemedy: session.hasRemedy,
+        makeupStartsAt: session.makeupStartsAt,
         everDisputed: disputes.length > 0,
       },
       window,
@@ -314,6 +372,7 @@ export function createRevisions({
       at: window.now,
       event: { kind: 'outcome_corrected', outcomeBefore: previousStatus },
     });
+    await settle(tx, { sessionId, enrollmentId, outcome: input.outcome, at: window.now });
     log.info(
       { ...ids, previousStatus, sessionStatus: input.outcome },
       'A session outcome was corrected',
@@ -357,7 +416,7 @@ export function createRevisions({
           disputes,
           status: session.status,
           scheduledEndAt: session.scheduledEndAt,
-          hasRemedy: session.hasRemedy,
+          makeupStartsAt: session.makeupStartsAt,
         },
         await windowAt(tx),
       );

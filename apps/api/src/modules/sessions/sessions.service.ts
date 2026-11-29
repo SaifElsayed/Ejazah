@@ -450,6 +450,8 @@ export function createSessionsServices({
       idempotency,
       enrollments: enrollmentSide,
       clock,
+      // 003:T130: the make-up times' settings (`sessions.remedy.makeupOptions` and `.book`).
+      settings,
       ...(remedyStore === undefined ? {} : { store: remedyStore }),
     }),
 

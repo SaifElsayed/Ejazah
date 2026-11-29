@@ -1,0 +1,118 @@
+// 003:T131 of specs/003-booking (SRS DEC-111, FR-MAKEUP-1, FR-DISPUTE-1 and FR-DISPUTE-7 as amended;
+// B-MK's conflict check §2.4; the owner's Q-8 (a) of 2026-11-29): the queries of a make-up's
+// withdrawal on sessions' own tables, each on the caller's transaction. The rules (who withdraws,
+// when, what the remedy becomes) are `makeup-withdrawal.service.ts`' and `dispute-raise.service.ts`'.
+// The writes are conditional on the state the caller read under its locks, so a row another path
+// moved meanwhile is left as it is.
+import type { Transaction } from '../../platform/db/prisma.repository.js';
+import type { RemedyRowStatus } from './remedy-offer.repository.js';
+import { TIME_FREEING_STATUSES } from './sessions.repository.js';
+
+type Client = Pick<Transaction, 'session' | 'sessionRemedy' | 'sessionParticipantEvent'>;
+
+/** A make-up of a session, as a withdrawal decides on it. */
+export interface MakeupOfSession {
+  readonly id: string;
+  readonly status: string;
+  readonly scheduledStartAt: Date;
+}
+
+/** The session's make-ups, soft-deleted ones left out, in id order; bounded by its remedy's. */
+export async function makeupsOf(
+  tx: Pick<Transaction, 'session'>,
+  sessionId: string,
+): Promise<readonly MakeupOfSession[]> {
+  return tx.session.findMany({
+    where: { makeupForSessionId: sessionId, deletedAt: null },
+    orderBy: { id: 'asc' },
+    select: { id: true, status: true, scheduledStartAt: true },
+  });
+}
+
+/**
+ * When the session's make-up starts (Q-8d: «not started» is before the make-up session's own
+ * `scheduled_start_at`): the earliest of its make-ups that still hold time (a withdrawn, postponed or
+ * cancelled one never started); null while none is booked.
+ */
+export async function makeupStartsAtOf(
+  tx: Pick<Transaction, 'session'>,
+  sessionId: string,
+): Promise<Date | null> {
+  const { _min } = await tx.session.aggregate({
+    where: {
+      makeupForSessionId: sessionId,
+      deletedAt: null,
+      status: { notIn: [...TIME_FREEING_STATUSES] },
+    },
+    _min: { scheduledStartAt: true },
+  });
+  return _min.scheduledStartAt;
+}
+
+/**
+ * Whether the teacher has joined the room of one of `makeupIds` (the provider's `joined` event, Q-8c);
+ * over `session_participant_events`' session index, bounded by the ids.
+ */
+export async function teacherJoinedAny(
+  tx: Pick<Transaction, 'sessionParticipantEvent'>,
+  makeupIds: readonly string[],
+  teacherUserId: string,
+): Promise<boolean> {
+  if (makeupIds.length === 0) return false;
+  const joined = await tx.sessionParticipantEvent.findFirst({
+    where: { sessionId: { in: [...makeupIds] }, userId: teacherUserId, eventType: 'joined' },
+    select: { id: true },
+  });
+  return joined !== null;
+}
+
+/** The make-up `makeup_withdrawn` where it is still `scheduled`; whether the row moved. */
+export async function withdrawMakeup(tx: Client, makeupId: string): Promise<boolean> {
+  const { count } = await tx.session.updateMany({
+    where: { id: makeupId, status: 'scheduled' },
+    data: { status: 'makeup_withdrawn' },
+  });
+  return count === 1;
+}
+
+/** The session's remedy, its id and status; null for none. No lock. */
+export async function remedyStateOf(
+  tx: Pick<Transaction, 'sessionRemedy'>,
+  sessionId: string,
+): Promise<{ readonly id: string; readonly status: RemedyRowStatus } | null> {
+  return tx.sessionRemedy.findUnique({ where: { sessionId }, select: { id: true, status: true } });
+}
+
+/** The remedy `held` where it is still `booked` (Q-8a); whether it moved. */
+export async function holdRemedy(tx: Client, remedyId: string): Promise<boolean> {
+  const { count } = await tx.sessionRemedy.updateMany({
+    where: { id: remedyId, status: 'booked' },
+    data: { status: 'held' },
+  });
+  return count === 1;
+}
+
+/**
+ * The remedy `lapsed` at `at` where it is still one of `from`, nothing owed, its pending counter's
+ * columns cleared (rule 42); whether it moved.
+ */
+export async function lapseRemedy(
+  tx: Client,
+  remedyId: string,
+  from: readonly RemedyRowStatus[],
+  at: Date,
+): Promise<boolean> {
+  const { count } = await tx.sessionRemedy.updateMany({
+    where: { id: remedyId, status: { in: [...from] } },
+    data: {
+      status: 'lapsed',
+      decidedAt: at,
+      counterSlotId: null,
+      counterDate: null,
+      counterStartTimeLocal: null,
+      counterTimezone: null,
+      counterProposedAt: null,
+    },
+  });
+  return count === 1;
+}

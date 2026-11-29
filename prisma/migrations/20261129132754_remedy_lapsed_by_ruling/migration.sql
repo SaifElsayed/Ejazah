@@ -1,0 +1,13 @@
+-- T131 of specs/003-booking/tasks.md (B-MK; SRS DEC-111, FR-MAKEUP-1, FR-DISPUTE-7 as amended; the
+-- owner's «أ» of 2026-11-29 on lane s2's lapse cause, recorded in track 2's owner-words.md; ERD
+-- changelog row 85, no §15 rule). One enum value at the end of `session_event_kind`:
+-- `remedy_lapsed_by_ruling`, the event of a remedy a ruling, a revision or a correction left owing
+-- nothing (its make-up withdrawn if it had not started). A lapse by an enrollment's end or a
+-- student's deletion keeps `remedy_lapsed`, so the panel tells the two apart.
+--
+-- The value is added alone, `IF NOT EXISTS`, and nothing in this script names it, so PostgreSQL's
+-- refusal to use a value in the transaction that added it (55P04) cannot meet it; the code that
+-- writes it lands with it, after the migrate (`20261108120000_sessions_pass`'s precedent). No row
+-- exists with it, so no check is refused: rule 43's checks name the kinds that carry a case, a
+-- counter, outcomes or a previous start, and this one carries none of them.
+ALTER TYPE "session_event_kind" ADD VALUE IF NOT EXISTS 'remedy_lapsed_by_ruling';

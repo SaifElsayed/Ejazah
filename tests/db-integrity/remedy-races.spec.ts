@@ -180,6 +180,8 @@ const windowsAt = (at: Date) =>
     transactions: stoppable('sweep'),
     enrollments: createEnrollmentSide({ settings, now: () => at }),
     log: SILENT,
+    // 003:T130 (rule d): the make-up times' settings and the deadline's proposal.
+    settings,
     report: () => undefined,
     clock: async () => at,
     store: storeOf('sweep'),

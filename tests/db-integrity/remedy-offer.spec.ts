@@ -64,6 +64,9 @@ const SETTINGS: Record<string, number> = {
   makeup_choice_window_days: 7,
   makeup_counter_answer_hours: 72,
   first_session_lead_hours: 24,
+  // 003:T130 (rule d): the make-up-only times every offer now reads, as seeded.
+  makeup_times_minimum: 2,
+  makeup_time_horizon_days: 14,
   slot_release_buffer_weeks: 0,
   slot_hold_ttl_minutes: 10,
   slot_hold_grace_minutes: 5,
@@ -152,24 +155,28 @@ async function eventKinds(sessionId: string): Promise<string[]> {
 describe('the offer on Postgres (T028, FR-462, G1, C1, C3)', () => {
   // T111 of specs/003-booking (DEC-84): the recitation Teacher-No-Show's remedy is `proposed`, a
   // make-up only, never awaiting a refund's choice.
-  it('offers nothing inside the dispute window, one remedy at its close with its row and event, and never a second', async () => {
+  // 003:T130 (SRS DEC-111, FR-MAKEUP-1 as amended; rule d: «offers nothing inside the dispute window,
+  // one remedy at its close» before it): owed as soon as settled, inside the window too.
+  it('offers the remedy at once inside the dispute window, with its row and event, and never a second', async () => {
     const confirmed = await confirmedWorld();
     const sessionId = await sessionNumbered(confirmed.enrollmentId, 4);
     await setSession(sessionId, 'teacher_no_show');
 
-    const early = offerAt(new Date('2026-11-29T07:59:59Z'));
-    expect(await database.$transaction((tx) => early.offer.offer(tx, sessionId))).toBeNull();
-    expect(await remedyOf(sessionId)).toBeNull();
-
-    const { offer } = offerAt(WINDOW_CLOSES);
+    const early = new Date('2026-11-29T07:59:59Z');
+    const { offer } = offerAt(early);
     const offered = await database.$transaction((tx) => offer.offer(tx, sessionId));
-    expect(offered).toMatchObject({ status: 'proposed', proposedDate: '2026-12-17' });
+    expect(offered).toMatchObject({
+      status: 'proposed',
+      proposedDate: '2026-12-17',
+      placement: 'proposal',
+      fallbackReason: 'too_few_times',
+    });
     expect(await remedyOf(sessionId)).toEqual({
       id: offered?.remedyId,
       status: 'proposed',
       proposedDate: new Date('2026-12-17T00:00:00Z'),
-      offeredAt: WINDOW_CLOSES,
-      choiceClosesAt: new Date('2026-12-06T08:00:00Z'),
+      offeredAt: early,
+      choiceClosesAt: new Date('2026-12-06T07:59:59Z'),
       snapshotAnswerWindowHours: 72,
       snapshotFirstSessionLeadHours: 24,
     });
@@ -310,16 +317,17 @@ describe('advance-remedies over this file’s rows, run twice (T028, R-API-14, Q
         enrollmentPage: (tx, filter, cursor, size) =>
           enrollments.enrollmentPage(tx, { ...filter, enrollmentIds: myEnrollments }, cursor, size),
       },
-      settings,
       log: SILENT,
       pageSize: 2,
       clock: async () => at,
       store: {
         ...remedyAdvanceStore,
-        dueForOffer: async (tx, endedBy, after, limit) =>
-          (await remedyAdvanceStore.dueForOffer(tx, endedBy, after, 10_000))
+        // 003:T130 (rule d): the due read takes no instant; the make-up times check reads none here.
+        dueForOffer: async (tx, after, limit) =>
+          (await remedyAdvanceStore.dueForOffer(tx, after, 10_000))
             .filter(({ sessionId }) => mine.has(sessionId))
             .slice(0, limit),
+        makeupTimesRemedies: async () => [],
         frozenRemedies: async (tx, after, limit) =>
           (await remedyAdvanceStore.frozenRemedies(tx, after, 10_000))
             .filter(({ remedyId }) => remedyId === frozenId)

@@ -357,6 +357,9 @@ describe('sessions.monitor.get (T024, FR-479; R-323 GAP-1, GAP-4; FR-439; FR-454
       },
       caseId: null,
       decidedAt: null,
+      // 003:T130 (rule d): where the make-up is placed.
+      placement: 'proposal',
+      fallbackReason: null,
     },
   });
   const retried = session(4, '2026-10-25', 'both_no_show', {
@@ -372,6 +375,9 @@ describe('sessions.monitor.get (T024, FR-479; R-323 GAP-1, GAP-4; FR-439; FR-454
       counter: null,
       caseId: null,
       decidedAt: null,
+      // 003:T130 (Q-9 (a)): a remedy that fell back from the make-up times.
+      placement: 'proposal',
+      fallbackReason: 'no_free_occurrence',
     },
   });
   const handed = session(5, '2026-10-18', 'teacher_no_show', {
@@ -387,6 +393,8 @@ describe('sessions.monitor.get (T024, FR-479; R-323 GAP-1, GAP-4; FR-439; FR-454
       counter: null,
       caseId: id(61),
       decidedAt: new Date('2026-10-23T00:00:00Z'),
+      placement: 'proposal',
+      fallbackReason: null,
     },
   });
   const sessions = [
@@ -407,11 +415,12 @@ describe('sessions.monitor.get (T024, FR-479; R-323 GAP-1, GAP-4; FR-439; FR-454
     expect(asked).toContain(`slot ${SLOT}`);
     const byNumber = new Map(answer.sessions.map((one) => [one.sequenceNumber, one]));
     // Session 1's window closed on 11-06; session 2's is open; 3 to 5 have remedies; 6 is disputed;
-    // 7 was disputed once and resolved; 8 and 9 are scheduled.
+    // 7 was disputed once and resolved; 8 and 9 are scheduled. 003:T131 (Q-8d (a); rule d): 3's
+    // make-up, 9, has not started inside 3's window, so 3 is correctable now.
     expect([...byNumber.values()].map(({ cancellable, correctable }) => [cancellable, correctable])).toEqual([
       [false, false],
       [false, true],
-      [false, false],
+      [false, true],
       [false, false],
       [false, false],
       [false, false],
@@ -443,7 +452,14 @@ describe('sessions.monitor.get (T024, FR-479; R-323 GAP-1, GAP-4; FR-439; FR-454
         proposedAt: '2026-11-10T09:00:00.000Z',
         answerClosesAt: '2026-11-13T09:00:00.000Z',
       },
+      placement: 'proposal',
     });
+    // 003:T130 (Q-9 (a)): the placement and the fallback's reason, for the panel's `RemedyBlock`.
+    expect(byNumber.get(4)?.remedy).toMatchObject({
+      placement: 'proposal',
+      fallbackReason: 'no_free_occurrence',
+    });
+    expect(byNumber.get(3)?.remedy).not.toHaveProperty('fallbackReason');
     expect(byNumber.get(4)?.remedy).toMatchObject({
       status: 'proposed',
       bookingRetriedUntil: '2026-11-14T12:00:00.000Z',

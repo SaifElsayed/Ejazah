@@ -20,7 +20,8 @@ import {
 
 // The open statuses written out, not read from `OPEN_REMEDY_STATUSES`, so a list that drops one
 // (`frozen`, data-model.md §3, F1) fails here (PR #127's review, round 3, Minor; the note under T005).
-const OPEN = ['awaiting_choice', 'proposed', 'counter_proposed', 'frozen'];
+// 003:T131 (rule d): `held` joins the open statuses.
+const OPEN = ['awaiting_choice', 'proposed', 'counter_proposed', 'frozen', 'held'];
 // What a student's suspension freezes: the open remedies not yet frozen (R-311, "Frozen"; T005).
 const FREEZABLE = ['awaiting_choice', 'proposed', 'counter_proposed'];
 

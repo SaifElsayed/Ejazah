@@ -44,6 +44,9 @@ describe('the withdrawn make-up and the held remedy (003:T131, Q-8a)', () => {
     expect(listedRemedyStatus.options).toContain('held');
     expect(remedyMonitor.shape.status.options).toContain('held');
     expect(timelineEventKind.options).toContain('makeup_withdrawn');
+    // The owner's «أ» of 2026-11-29 (ERD changelog row 85): a ruling's lapse, apart from an end's.
+    expect(timelineEventKind.options.at(-1)).toBe('remedy_lapsed_by_ruling');
+    expect(timelineEventKind.options).toContain('remedy_lapsed');
   });
 
   it('still never shows a lapsed remedy to the parties', () => {
