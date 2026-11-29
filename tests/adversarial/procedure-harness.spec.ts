@@ -226,10 +226,19 @@ describe('every student-facing procedure is registered or exempt with its reason
       coverageFailures(
         studentFacingProcedures(fixture),
         ['checkout.hold', 'discovery.browse', 'discovery.filters', 'discovery.gone'],
-        [...fixtureExempt, { path: 'teacher.slots', reason: 'a teacher’s own slots' }],
+        [
+          ...fixtureExempt,
+          { path: 'teacher.slots', reason: 'a teacher’s own slots' },
+          {
+            path: 'teacher.makeupTimes',
+            reason: 'a teacher’s own make-up times, which carry no student',
+          },
+        ],
       ),
     ).toEqual([
       expect.stringMatching(/^discovery\.gone: listed by the harness but/),
+      // 003:T129: a teacher's own make-up times, as his slots, are no student-facing procedure.
+      expect.stringMatching(/^teacher\.makeupTimes: listed by the harness but/),
       expect.stringMatching(/^teacher\.slots: listed by the harness but/),
     ]);
   });

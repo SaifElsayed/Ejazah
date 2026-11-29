@@ -709,8 +709,9 @@ describe('the real contract (T084)', () => {
     // (specs/003-booking T105, B-M2): the milestone a teacher's share is released at, R1a's two
     // (002:T174): the actions of the application's and of the credential's decision history, and the
     // programme's six (specs/006-programme T001): its state, plan, request kind and status, an
-    // order's kind and a decline's kind (PR #156 r1, rule (d)).
-    expect(Object.keys(declared)).toHaveLength(51);
+    // order's kind and a decline's kind (PR #156 r1, rule (d)), and B-MK's two (003:T129): a
+    // remedy's placement and its fallback reason.
+    expect(Object.keys(declared)).toHaveLength(53);
     expect(snapshot.enums.prisma).toEqual(declared);
     expect(Object.keys(snapshot.procedures)).toEqual(['admin', 'app']);
   });

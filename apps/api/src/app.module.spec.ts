@@ -538,7 +538,11 @@ describe('a refusal the module logged is logged once (PR #130, Minor 4)', () => 
         lockEnrollment: async () => undefined,
         recordEvents: async () => undefined,
       },
-      idempotency: { run: () => Promise.reject(new Error('nothing is keyed here')) },
+      idempotency: {
+        run: () => Promise.reject(new Error('nothing is keyed here')),
+        // 003:T130 (rule d): `sessions.remedy.book` keys on its booking's transaction.
+        runOn: () => Promise.reject(new Error('nothing is keyed here')),
+      },
     });
     const outages = createOutageServices({
       enrollments: { lockEnrollments: async () => undefined },

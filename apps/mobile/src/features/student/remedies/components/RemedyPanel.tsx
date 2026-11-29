@@ -5,6 +5,13 @@
 // pending counter-proposal and its answer window's close, each in its own zone and the viewer's
 // (`ZoneLines`), then the actions the remedy offers, each opening its sheet. Nothing for a session
 // with no remedy, nor for a status the parties never see.
+//
+// 003:T133 of specs/003-booking (SRS DEC-111, FR-MAKEUP-3 as amended): a remedy on the teacher's
+// make-up times draws the choice window's close and its occurrences (`MakeupTimes`), booked at once;
+// a `proposal` remedy is drawn as before.
+//
+// PR #164 r1 Minor 3: on a `disputed` session an open remedy is one line that it waits for the
+// ruling, with no picker and no button (`studentRemedyShown` reads the session's `status`).
 import type { RemedyView, SessionsGetOutput } from '@ijazah/contracts';
 import { useState } from 'react';
 
@@ -16,13 +23,14 @@ import { ZoneLines } from '../../../shared/room/components/ZoneLines';
 import { type StudentRemedyShown, studentRemedyShown } from '../remedy';
 import { AcceptSheet } from './AcceptSheet';
 import { CounterSheet } from './CounterSheet';
+import { MakeupTimes } from './MakeupTimes';
 
 export function StudentRemedyPanel({ sessionId }: { readonly sessionId: string }) {
   const session = useSessionRead(sessionId).data;
   const viewerZone = useMe().data?.timezone;
   const remedy = session?.remedy;
   if (session === undefined || remedy === undefined || viewerZone === undefined) return null;
-  const shown = studentRemedyShown(remedy);
+  const shown = studentRemedyShown(remedy, session.status);
   if (shown === undefined) return null;
   return <Panel session={session} remedy={remedy} shown={shown} viewerZone={viewerZone} />;
 }
@@ -99,6 +107,7 @@ function Panel({
           ) : null}
         </List>
       ) : null}
+      {shown.picksMakeupTime ? <MakeupTimes session={session} viewerZone={viewerZone} /> : null}
       {shown.canAccept ? (
         <Button
           label={t('student.remedy.accept')}

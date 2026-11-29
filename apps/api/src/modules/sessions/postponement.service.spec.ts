@@ -165,6 +165,10 @@ const offered = (sessionId: string): Offered => ({
   status: 'proposed',
   proposedDate: '2027-01-14',
   reoffered: false,
+  // 003:T130 (rule d): where the remedy is placed, which every offer answers now.
+  teacherUserId: '0199d0a0-0000-7000-8000-0000000000a2',
+  placement: 'proposal',
+  fallbackReason: null,
 });
 
 const live: LivePublisher = {

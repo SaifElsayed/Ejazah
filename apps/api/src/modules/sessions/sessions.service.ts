@@ -226,7 +226,7 @@ export interface SessionsDependencies {
    * The kernel's idempotency, which keys `sessions.cancellation.request` (T021) and runs
    * `sessions.dispute.raise` in its transaction (T026).
    */
-  readonly idempotency: Pick<IdempotencyService<Transaction>, 'run'>;
+  readonly idempotency: Pick<IdempotencyService<Transaction>, 'run' | 'runOn'>;
   /** T021: the cancellation's store; the module's unless a spec fakes it. */
   readonly cancellationStore?: CancellationStore;
   /**
@@ -383,8 +383,13 @@ export function createSessionsServices({
         // `sessions.enrollment_id` is a foreign key to the enrollment (ERD `sessions`).
         if (terms === null) throw new Error('sessions: a session without its enrollment');
         const request = await store.latestCancellationOf(tx, session.id);
-        const { id, status, endsAt } = session;
-        const disputes = await disputeView.ofSessions(tx, [{ id, status, endsAt }], userId);
+        const { id, status, endsAt, teacherUserId } = session;
+        // 003:T131 (Q-8c): with its teacher, whose joining of a make-up's room ends his raise.
+        const disputes = await disputeView.ofSessions(
+          tx,
+          [{ id, status, endsAt, teacherUserId }],
+          userId,
+        );
         const remedy = await remedyOf(tx, session.id, terms);
         // T065: the counterparty's, never the caller's; a hint from the recorded events.
         const counterpartyInRoom = await inRoom(tx, session.id, counterpartyId);
@@ -450,6 +455,8 @@ export function createSessionsServices({
       idempotency,
       enrollments: enrollmentSide,
       clock,
+      // 003:T130: the make-up times' settings (`sessions.remedy.makeupOptions` and `.book`).
+      settings,
       ...(remedyStore === undefined ? {} : { store: remedyStore }),
     }),
 

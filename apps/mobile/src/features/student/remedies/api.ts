@@ -5,11 +5,21 @@
 // cancellation answer does (`features/shared/sessions/cancellation.ts`); an answer that never
 // reached the server reads nothing again. The counter options are read each time the counter sheet
 // opens (H4: read again for each counter-proposal).
+//
+// 003:T133 of specs/003-booking (SRS DEC-111, FR-MAKEUP-3 as amended): a remedy on the teacher's
+// make-up times reads its occurrences (`sessions.remedy.makeupOptions`) each time the panel shows
+// them, and books one at once (`sessions.remedy.book`, keyed). The booking answers only the make-up's
+// id, so the session's and the enrollment's screens are read again, the options among them (their key
+// holds the session's id); a refusal reads them again too and rejects. A refusal that the time is no
+// longer free (`SLOT_NOT_OFFERED`, or the database's `MAKEUP_REFUSED`) is told apart for its words.
 import type {
   CounterOption,
+  MakeupOption,
   RemedyView,
   SessionsGetOutput,
+  SessionsRemedyBookOutput,
   SessionsRemedyCounterOptionsOutput,
+  SessionsRemedyMakeupOptionsOutput,
 } from '@ijazah/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
@@ -31,12 +41,35 @@ export function useCounterOptions(sessionId: string) {
   });
 }
 
+export const makeupOptionsQueryKey = (sessionId: string) =>
+  ['sessions', 'remedy', 'makeupOptions', sessionId] as const;
+
+/** 003:T133: `sessions.remedy.makeupOptions`, read again each time the panel shows them. */
+export function useMakeupOptions(sessionId: string) {
+  const { client } = useApi();
+  return useQuery<SessionsRemedyMakeupOptionsOutput>({
+    queryKey: makeupOptionsQueryKey(sessionId),
+    queryFn: () => client.api.sessions.remedy.makeupOptions.query({ sessionId }),
+    refetchOnMount: 'always',
+  });
+}
+
+const NO_LONGER_FREE: ReadonlySet<string> = new Set(['SLOT_NOT_OFFERED', 'MAKEUP_REFUSED']);
+
+/** 003:T133: whether `book` was refused because the time is no longer free. */
+export function isNoLongerFree(error: unknown): boolean {
+  const code = errorCodeOf(error);
+  return code !== undefined && NO_LONGER_FREE.has(code);
+}
+
 /** The student's remedy actions: a make-up only, no refund (T111 of specs/003-booking, DEC-84). */
 export interface RemedyActions {
   /** `sessions.remedy.accept`: the proposal booked, a pending counter withdrawn. */
   accept(): Promise<RemedyView>;
   /** `sessions.remedy.counter` naming `option`, under the action's own key. */
   counter(option: CounterOption, idempotencyKey: string): Promise<RemedyView>;
+  /** 003:T133: `sessions.remedy.book` of `option`, a free occurrence, under the action's own key. */
+  book(option: MakeupOption, idempotencyKey: string): Promise<SessionsRemedyBookOutput>;
 }
 
 /** The student's remedy procedures for `session`, its screens read again after each answer. */
@@ -77,5 +110,21 @@ export function useRemedyActions(session: {
           idempotencyKey,
         }),
       ),
+    book: async (option, idempotencyKey) => {
+      let answer: SessionsRemedyBookOutput;
+      try {
+        answer = await remedy.book.mutate({
+          sessionId,
+          makeupTimeId: option.makeupTimeId,
+          localDate: option.localDate,
+          idempotencyKey,
+        });
+      } catch (error) {
+        if (errorCodeOf(error) !== undefined) await readAgain();
+        throw error;
+      }
+      void readAgain();
+      return answer;
+    },
   };
 }

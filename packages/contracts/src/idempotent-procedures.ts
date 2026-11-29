@@ -112,6 +112,11 @@ export const idempotentProcedures = [
   'programme.cancel',
   'programmes.decide',
   'programmes.reopen',
+  // 003:T129 (SRS DEC-111): a teacher's new make-up time, keyed as `teacher.slots.create` is.
+  'teacher.makeupTimes.create',
+  // 003:T130 (SRS DEC-111, FR-MAKEUP-3 as amended): the student's booking at once of a make-up
+  // time's occurrence, keyed as `sessions.remedy.counter` is.
+  'sessions.remedy.book',
 ] as const;
 
 /** A scope the idempotency service accepts: one of the keyed procedures. */

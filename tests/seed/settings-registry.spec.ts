@@ -34,6 +34,9 @@ import {
   settingRefusal,
 } from '../../apps/api/src/platform/settings/registry.js';
 import {
+  makeupFallbackLookbackDays,
+  makeupTimeHorizonDays,
+  makeupTimesMinimum,
   priceAverageMinTeachers,
   teacherSharePercent,
 } from '../../packages/contracts/src/index.js';
@@ -183,6 +186,31 @@ describe('the settings registry (T002, R-410)', () => {
     // Track 2's two keys (003:T104, T113), read with the contracts' schemas (B45's merge of develop).
     expect(SETTINGS_REGISTRY['teacher_share_percent']?.schema).toBe(teacherSharePercent);
     expect(SETTINGS_REGISTRY['price_average_min_teachers']?.schema).toBe(priceAverageMinTeachers);
+    // 003:T129 (SRS DEC-111): the make-up-only times' two keys, the contracts' schemas, 1 to 7 and
+    // 1 to 28 with the seed's 2 and 14 between.
+    expect(SETTINGS_REGISTRY['makeup_times_minimum']).toMatchObject({
+      schema: makeupTimesMinimum,
+      group: 'sessions',
+      unit: 'count',
+      default: 2,
+      bounds: { shape: 'number', value: { min: 1, minExclusive: false, max: 7 } },
+    });
+    expect(SETTINGS_REGISTRY['makeup_time_horizon_days']).toMatchObject({
+      schema: makeupTimeHorizonDays,
+      group: 'sessions',
+      unit: 'days',
+      default: 14,
+      bounds: { shape: 'number', value: { min: 1, minExclusive: false, max: 28 } },
+    });
+    // 003:T134 (the owner's Q-p-4 (a) of 2026-11-29): the teacher record's lookback, 1 to 365 days,
+    // the seed's 30 between.
+    expect(SETTINGS_REGISTRY['makeup_fallback_lookback_days']).toMatchObject({
+      schema: makeupFallbackLookbackDays,
+      group: 'sessions',
+      unit: 'days',
+      default: 30,
+      bounds: { shape: 'number', value: { min: 1, minExclusive: false, max: 365 } },
+    });
   });
 
   it('agrees with every read-site schema a module’s public entry exports', () => {

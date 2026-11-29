@@ -94,6 +94,8 @@ model User {
   sessionPostponements    SessionPostponement[]
   // 006:T001: the programme items of a teacher's programmes, a back-relation only.
   programmeRequests       ProgrammeRequest[]
+  // 003:T129: a teacher's make-up-only times, a back-relation only.
+  makeupTimes             MakeupTime[]
 
   @@map("users")
 }

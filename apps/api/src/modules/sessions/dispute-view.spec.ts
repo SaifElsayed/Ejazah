@@ -19,13 +19,9 @@ const CLOSES_AT = '2026-11-11T08:00:00.000Z';
 const INSIDE = new Date('2026-11-09T10:00:00Z');
 const HOURS = 72;
 
-const second = (at: Date | string, seconds: number) =>
-  new Date(addSeconds(new Date(at), seconds));
-const fieldsAt = (
-  status: SessionStatus,
-  at: Date,
-  latest?: SessionDisputeState,
-) => disputeFieldsOf({ status, endsAt: ENDS_AT }, latest, VIEWER, at, HOURS);
+const second = (at: Date | string, seconds: number) => new Date(addSeconds(new Date(at), seconds));
+const fieldsAt = (status: SessionStatus, at: Date, latest?: SessionDisputeState) =>
+  disputeFieldsOf({ status, endsAt: ENDS_AT }, latest, VIEWER, at, HOURS);
 
 describe('disputeFieldsOf (T026)', () => {
   it('lets a settled session be disputed from its scheduled end to one second before the window closes, and no longer', () => {
@@ -196,5 +192,48 @@ describe('createDisputeView (T026)', () => {
       latestOf: async () => Promise.reject(new Error('no dispute is read')),
     });
     expect(await view.ofSessions(tx, [], VIEWER)).toEqual(new Map());
+  });
+});
+
+// 003:T131 of specs/003-booking (Q-8c (a); the owner's «موافق» on item 7 (a), 2026-11-29): from the
+// teacher's first joining of a make-up's room his raise is refused, so the screen offers it no more;
+// the student's raise is unchanged.
+describe('createDisputeView: the teacher who joined the make-up’s room (003:T131, Q-8c)', () => {
+  const tx = { tx: 'the read' } as unknown as Transaction;
+  const SESSION_A = '0199d0a0-0000-7000-8000-00000000f0a1';
+  const TEACHER = '0199d0a0-0000-7000-8000-00000000f0b2';
+
+  function viewOver(attended: ReadonlySet<string>, asked: unknown[][]) {
+    return createDisputeView({
+      settings: { read: async (_key, schema) => schema.parse(HOURS) },
+      clock: async () => INSIDE,
+      latestOf: async () => new Map(),
+      attendedOf: async (_tx, ids, teacherUserId) => {
+        asked.push([...ids, teacherUserId]);
+        return attended;
+      },
+    });
+  }
+
+  it('offers the teacher no raise once he joined, and reads it for his sessions only', async () => {
+    const asked: unknown[][] = [];
+    const fields = await viewOver(new Set([SESSION_A]), asked).ofSessions(
+      tx,
+      [{ id: SESSION_A, status: 'teacher_no_show', endsAt: ENDS_AT, teacherUserId: TEACHER }],
+      TEACHER,
+    );
+    expect(fields.get(SESSION_A)?.canRaiseDispute).toBe(false);
+    expect(asked).toEqual([[SESSION_A, TEACHER]]);
+  });
+
+  it('still offers the student the raise, reading nothing of the room', async () => {
+    const asked: unknown[][] = [];
+    const fields = await viewOver(new Set([SESSION_A]), asked).ofSessions(
+      tx,
+      [{ id: SESSION_A, status: 'teacher_no_show', endsAt: ENDS_AT, teacherUserId: TEACHER }],
+      VIEWER,
+    );
+    expect(fields.get(SESSION_A)?.canRaiseDispute).toBe(true);
+    expect(asked).toEqual([]);
   });
 });

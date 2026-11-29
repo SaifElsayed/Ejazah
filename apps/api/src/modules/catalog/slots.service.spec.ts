@@ -6,12 +6,21 @@
 // others. What the locks do on Postgres is `tests/db-integrity/teacher-slots.spec.ts`'s. The list
 // carries `published` as the visibility predicate answers it through identity's entry, asked with
 // the session's gender, as `teacher.packages.list` does (T069, FR-315).
+//
+// 003:T129 (SRS DEC-111; Q-7 (a), Q-11 (a)): `create` reads `makeup_times_minimum` and the teacher's
+// kept make-up times under the key, and refuses `CONFLICT` `makeup_times_required` while fewer are
+// kept, writing nothing; a create, a move or a reactivation onto a kept make-up time is refused
+// `SLOT_OVERLAP` as one onto a slot is. Each new refusal logs one info line of ids and a reason.
+// Every world keeps two make-up times by default, on Friday, a day no other case uses.
 import type { SlotsUpdateInput } from '@ijazah/contracts';
 import { describe, expect, it } from 'vitest';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { RequesterGender } from '../../platform/guards/requester-gender.js';
+import type { Logger } from '../../platform/logging/logger.js';
+import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import type { CatalogUse } from './catalog-use.port.js';
+import type { MakeupTimeRow } from './makeup-times.service.js';
 import { type NewSlot, type SlotRow, SlotsService, type SlotsStore } from './slots.service.js';
 
 const TEACHER = '0199d0a0-0000-7000-8000-0000000000a1';
@@ -43,6 +52,39 @@ function stored(values: Partial<Stored> & Pick<Stored, 'dayOfWeek' | 'startTimeL
   };
 }
 
+/** A kept make-up time of `TEACHER`, Cairo, 30 minutes unless given. */
+function keptTime(
+  values: Partial<MakeupTimeRow> & Pick<MakeupTimeRow, 'dayOfWeek' | 'startTimeLocal'>,
+): MakeupTimeRow {
+  sequence += 1;
+  return {
+    id: `0199d0a0-0000-7000-8000-${String(sequence).padStart(12, '0')}`,
+    durationMinutes: 30,
+    timezone: 'Africa/Cairo',
+    createdAt: new Date('2026-10-01T09:00:00Z'),
+    ...values,
+  };
+}
+
+/** Two kept make-up times on Friday morning: the minimum of 2, met. */
+const TWO_TIMES = [
+  keptTime({ dayOfWeek: 5, startTimeLocal: '05:00:00' }),
+  keptTime({ dayOfWeek: 5, startTimeLocal: '06:00:00' }),
+];
+
+/** A logger recording each info line as its object and message. */
+function recordingLog() {
+  const lines: { readonly at: string; readonly fields: unknown; readonly message: string }[] = [];
+  const at =
+    (level: string) =>
+    (fields: unknown, message: string): void =>
+      void lines.push({ at: level, fields, message });
+  const log = { info: at('info'), warn: at('warn'), error: at('error') } as unknown as Logger;
+  return { log, lines };
+}
+
+const LOG = recordingLog().log;
+
 function world(
   options: {
     readonly slots?: readonly Stored[];
@@ -51,9 +93,21 @@ function world(
     readonly now?: Date;
     /** `teacherId:gender` of each teacher the predicate shows to a student of that gender. */
     readonly published?: readonly string[];
+    /** 003:T129: `TEACHER`'s kept make-up times, two by default. */
+    readonly makeupTimes?: readonly MakeupTimeRow[];
+    /** 003:T129: `makeup_times_minimum`, 2 by default (the seed's). */
+    readonly minimum?: number;
   } = {},
 ) {
   const events: string[] = [];
+  const makeupTimes = options.makeupTimes ?? TWO_TIMES;
+  const settings: SettingsReader = {
+    read: async (key, schema) => {
+      events.push(`read setting ${key}`);
+      if (key !== 'makeup_times_minimum') throw new Error(`no setting ${key} in this world`);
+      return schema.parse(options.minimum ?? 2);
+    },
+  };
   const slots = new Map((options.slots ?? []).map((slot) => [slot.id, { ...slot }]));
   const zones = options.zones ?? { [TEACHER]: 'Africa/Cairo', [OTHER_TEACHER]: 'Africa/Cairo' };
   const inUse = new Set(options.inUse ?? []);
@@ -113,6 +167,10 @@ function world(
       slots.set(slotId, next);
       return rowOf(next);
     },
+    keptMakeupTimesOf: async (_tx, teacherUserId) => {
+      events.push('read kept make-up times');
+      return teacherUserId === TEACHER ? [...makeupTimes] : [];
+    },
   };
   const use: CatalogUse = {
     slotInUse: async (_tx, slotId) => {
@@ -135,6 +193,7 @@ function world(
         return effect(TX);
       },
     },
+    settings,
     now: () => options.now ?? WINTER,
   });
   return { service, events, slots, keyed };
@@ -142,15 +201,129 @@ function world(
 
 const refusal = (code: string) => expect.objectContaining({ code });
 
+/** `CONFLICT` with `details.cause` `cause` (Q-11 (a)). */
+const conflict = (cause: string) =>
+  expect.objectContaining({ code: 'CONFLICT', details: [{ path: 'cause', code: cause }] });
+
+describe('teacher.slots.create and the make-up times (003:T129; Q-7 (a), Q-11 (a))', () => {
+  const input = {
+    dayOfWeek: 2,
+    startTimeLocal: '09:00',
+    durationMinutes: 45,
+    idempotencyKey: KEY,
+  } as const;
+
+  it('refuses CONFLICT makeup_times_required while fewer than the minimum are kept, writes nothing and logs one line', async () => {
+    const { log, lines } = recordingLog();
+    const { service, events, slots } = world({ makeupTimes: TWO_TIMES.slice(0, 1) });
+    await expect(service.create(TEACHER, input, log)).rejects.toEqual(
+      conflict('makeup_times_required'),
+    );
+    expect(events).not.toContain('insert');
+    expect(slots.size).toBe(0);
+    expect(lines).toEqual([
+      {
+        at: 'info',
+        fields: { teacherUserId: TEACHER, errorCode: 'CONFLICT', reason: 'makeup_times_required' },
+        message: 'A weekly slot was refused',
+      },
+    ]);
+  });
+
+  it('refuses with none kept, and with a minimum of 3 over two', async () => {
+    await expect(world({ makeupTimes: [] }).service.create(TEACHER, input, LOG)).rejects.toEqual(
+      conflict('makeup_times_required'),
+    );
+    await expect(world({ minimum: 3 }).service.create(TEACHER, input, LOG)).rejects.toEqual(
+      conflict('makeup_times_required'),
+    );
+  });
+
+  it('takes the slot at exactly the minimum', async () => {
+    await expect(world({ minimum: 2 }).service.create(TEACHER, input, LOG)).resolves.toMatchObject({
+      state: 'free',
+    });
+  });
+
+  it('reads the minimum and the kept make-up times under the account and the key, before the slots', async () => {
+    const { service, events } = world();
+    await service.create(TEACHER, input, LOG);
+    expect(events).toEqual([
+      `lock account ${TEACHER}`,
+      `lock key teacher-slots ${TEACHER}`,
+      'read zone',
+      'read setting makeup_times_minimum',
+      'read kept make-up times',
+      'read active slots',
+      'insert',
+    ]);
+  });
+
+  it('refuses SLOT_OVERLAP over a kept make-up time, writes nothing and logs one line', async () => {
+    const { log, lines } = recordingLog();
+    const { service, slots } = world();
+    // Friday 04:45 for 30 meets the make-up time at Friday 05:00.
+    await expect(
+      service.create(
+        TEACHER,
+        { dayOfWeek: 5, startTimeLocal: '04:45', durationMinutes: 30, idempotencyKey: KEY },
+        log,
+      ),
+    ).rejects.toEqual(refusal('SLOT_OVERLAP'));
+    expect(slots.size).toBe(0);
+    expect(lines).toEqual([
+      {
+        at: 'info',
+        fields: {
+          teacherUserId: TEACHER,
+          makeupTimeId: TWO_TIMES[0]?.id,
+          errorCode: 'SLOT_OVERLAP',
+          reason: 'overlaps_makeup_time',
+        },
+        message: 'A weekly slot was refused',
+      },
+    ]);
+  });
+
+  it('takes a slot that ends where a make-up time starts', async () => {
+    await expect(
+      world().service.create(
+        TEACHER,
+        { dayOfWeek: 5, startTimeLocal: '04:30', durationMinutes: 30, idempotencyKey: KEY },
+        LOG,
+      ),
+    ).resolves.toMatchObject({ state: 'free' });
+  });
+
+  it('refuses moving or reactivating a slot onto a kept make-up time (SLOT_OVERLAP)', async () => {
+    const slot = stored({ dayOfWeek: 3, startTimeLocal: '09:00:00' });
+    const { service, slots } = world({ slots: [slot] });
+    await expect(
+      service.update(TEACHER, { slotId: slot.id, dayOfWeek: 5, startTimeLocal: '05:15' }, LOG),
+    ).rejects.toEqual(refusal('SLOT_OVERLAP'));
+    expect(slots.get(slot.id)).toEqual(slot);
+    const inactive = stored({ dayOfWeek: 5, startTimeLocal: '06:00:00', isActive: false });
+    const second = world({ slots: [inactive] });
+    await expect(
+      second.service.update(TEACHER, { slotId: inactive.id, isActive: true }, LOG),
+    ).rejects.toEqual(refusal('SLOT_OVERLAP'));
+    expect(second.slots.get(inactive.id)?.isActive).toBe(false);
+  });
+});
+
 describe('teacher.slots.create (FR-313, FR-317, R-206)', () => {
   it("stores the teacher's zone at creation and the local start, and answers the slot free", async () => {
     const { service, slots, keyed } = world({ zones: { [TEACHER]: 'Asia/Riyadh' } });
-    const slot = await service.create(TEACHER, {
-      dayOfWeek: 0,
-      startTimeLocal: '23:30',
-      durationMinutes: 60,
-      idempotencyKey: KEY,
-    });
+    const slot = await service.create(
+      TEACHER,
+      {
+        dayOfWeek: 0,
+        startTimeLocal: '23:30',
+        durationMinutes: 60,
+        idempotencyKey: KEY,
+      },
+      LOG,
+    );
     expect(slot).toEqual({
       id: expect.any(String),
       dayOfWeek: 0,
@@ -181,16 +354,23 @@ describe('teacher.slots.create (FR-313, FR-317, R-206)', () => {
 
   it('locks the account, then the teacher-slots key, and only then reads (T005, the note under T019)', async () => {
     const { service, events } = world();
-    await service.create(TEACHER, {
-      dayOfWeek: 2,
-      startTimeLocal: '09:00',
-      durationMinutes: 45,
-      idempotencyKey: KEY,
-    });
+    await service.create(
+      TEACHER,
+      {
+        dayOfWeek: 2,
+        startTimeLocal: '09:00',
+        durationMinutes: 45,
+        idempotencyKey: KEY,
+      },
+      LOG,
+    );
     expect(events).toEqual([
       `lock account ${TEACHER}`,
       `lock key teacher-slots ${TEACHER}`,
       'read zone',
+      // 003:T129: the minimum and the kept make-up times, under the same locks.
+      'read setting makeup_times_minimum',
+      'read kept make-up times',
       'read active slots',
       'insert',
     ]);
@@ -200,12 +380,16 @@ describe('teacher.slots.create (FR-313, FR-317, R-206)', () => {
     const sunday = stored({ dayOfWeek: 0, startTimeLocal: '23:30:00', durationMinutes: 60 });
     const { service, events, slots } = world({ slots: [sunday] });
     await expect(
-      service.create(TEACHER, {
-        dayOfWeek: 1,
-        startTimeLocal: '00:00',
-        durationMinutes: 30,
-        idempotencyKey: KEY,
-      }),
+      service.create(
+        TEACHER,
+        {
+          dayOfWeek: 1,
+          startTimeLocal: '00:00',
+          durationMinutes: 30,
+          idempotencyKey: KEY,
+        },
+        LOG,
+      ),
     ).rejects.toEqual(refusal('SLOT_OVERLAP'));
     expect(events).not.toContain('insert');
     expect(slots.size).toBe(1);
@@ -215,12 +399,16 @@ describe('teacher.slots.create (FR-313, FR-317, R-206)', () => {
     const saturday = stored({ dayOfWeek: 6, startTimeLocal: '23:30:00', durationMinutes: 60 });
     const { service } = world({ slots: [saturday] });
     await expect(
-      service.create(TEACHER, {
-        dayOfWeek: 0,
-        startTimeLocal: '00:00',
-        durationMinutes: 30,
-        idempotencyKey: KEY,
-      }),
+      service.create(
+        TEACHER,
+        {
+          dayOfWeek: 0,
+          startTimeLocal: '00:00',
+          durationMinutes: 30,
+          idempotencyKey: KEY,
+        },
+        LOG,
+      ),
     ).rejects.toEqual(refusal('SLOT_OVERLAP'));
   });
 
@@ -232,12 +420,16 @@ describe('teacher.slots.create (FR-313, FR-317, R-206)', () => {
         stored({ dayOfWeek: 0, startTimeLocal: '23:00:00', teacherUserId: OTHER_TEACHER }),
       ],
     });
-    await service.create(TEACHER, {
-      dayOfWeek: 0,
-      startTimeLocal: '23:30',
-      durationMinutes: 30,
-      idempotencyKey: KEY,
-    });
+    await service.create(
+      TEACHER,
+      {
+        dayOfWeek: 0,
+        startTimeLocal: '23:30',
+        durationMinutes: 30,
+        idempotencyKey: KEY,
+      },
+      LOG,
+    );
     expect(slots.size).toBe(4);
   });
 
@@ -250,11 +442,11 @@ describe('teacher.slots.create (FR-313, FR-317, R-206)', () => {
       durationMinutes: 30,
       idempotencyKey: KEY,
     } as const;
-    await expect(world({ slots: [riyadh] }).service.create(TEACHER, input)).rejects.toEqual(
+    await expect(world({ slots: [riyadh] }).service.create(TEACHER, input, LOG)).rejects.toEqual(
       refusal('SLOT_OVERLAP'),
     );
     await expect(
-      world({ slots: [riyadh], now: SUMMER }).service.create(TEACHER, input),
+      world({ slots: [riyadh], now: SUMMER }).service.create(TEACHER, input, LOG),
     ).resolves.toMatchObject({ timezone: 'Africa/Cairo', state: 'free' });
   });
 });
@@ -267,9 +459,9 @@ describe('teacher.slots.update (FR-314, FR-317, FR-318, R-207, M3)', () => {
       teacherUserId: OTHER_TEACHER,
     });
     const { service, events, slots } = world({ slots: [theirs] });
-    await expect(service.update(TEACHER, { slotId: theirs.id, isActive: false })).rejects.toEqual(
-      refusal('NOT_FOUND'),
-    );
+    await expect(
+      service.update(TEACHER, { slotId: theirs.id, isActive: false }, LOG),
+    ).rejects.toEqual(refusal('NOT_FOUND'));
     expect(events).toEqual([
       `lock account ${TEACHER}`,
       `lock key teacher-slots ${TEACHER}`,
@@ -281,7 +473,11 @@ describe('teacher.slots.update (FR-314, FR-317, FR-318, R-207, M3)', () => {
   it('answers a slot id nobody has NOT_FOUND', async () => {
     const { service } = world();
     await expect(
-      service.update(TEACHER, { slotId: '0199d0a0-0000-7000-8000-00000000ffff', isActive: true }),
+      service.update(
+        TEACHER,
+        { slotId: '0199d0a0-0000-7000-8000-00000000ffff', isActive: true },
+        LOG,
+      ),
     ).rejects.toEqual(refusal('NOT_FOUND'));
   });
 
@@ -294,7 +490,7 @@ describe('teacher.slots.update (FR-314, FR-317, FR-318, R-207, M3)', () => {
     ];
     for (const change of changes) {
       const { service, events, slots } = world({ slots: [slot], inUse: [slot.id] });
-      await expect(service.update(TEACHER, { slotId: slot.id, ...change })).rejects.toEqual(
+      await expect(service.update(TEACHER, { slotId: slot.id, ...change }, LOG)).rejects.toEqual(
         refusal('SLOT_IN_USE'),
       );
       expect(events).toEqual([
@@ -313,19 +509,25 @@ describe('teacher.slots.update (FR-314, FR-317, FR-318, R-207, M3)', () => {
     const slot = stored({ dayOfWeek: 3, startTimeLocal: '09:00:00' });
     const { service } = world({ slots: [slot], inUse: [slot.id] });
     await expect(
-      service.update(TEACHER, {
-        slotId: slot.id,
-        dayOfWeek: 3,
-        startTimeLocal: '09:00',
-        durationMinutes: 60,
-      }),
+      service.update(
+        TEACHER,
+        {
+          slotId: slot.id,
+          dayOfWeek: 3,
+          startTimeLocal: '09:00',
+          durationMinutes: 60,
+        },
+        LOG,
+      ),
     ).resolves.toMatchObject({ state: 'booked', startTimeLocal: '09:00' });
   });
 
   it('deactivates a slot in use: always allowed, answered disabled (FR-314)', async () => {
     const slot = stored({ dayOfWeek: 3, startTimeLocal: '09:00:00' });
     const { service, slots } = world({ slots: [slot], inUse: [slot.id] });
-    await expect(service.update(TEACHER, { slotId: slot.id, isActive: false })).resolves.toEqual({
+    await expect(
+      service.update(TEACHER, { slotId: slot.id, isActive: false }, LOG),
+    ).resolves.toEqual({
       id: slot.id,
       dayOfWeek: 3,
       startTimeLocal: '09:00',
@@ -341,7 +543,7 @@ describe('teacher.slots.update (FR-314, FR-317, FR-318, R-207, M3)', () => {
     const slot = stored({ dayOfWeek: 3, startTimeLocal: '09:00:00', timezone: 'Asia/Riyadh' });
     const { service, events } = world({ slots: [slot] });
     await expect(
-      service.update(TEACHER, { slotId: slot.id, dayOfWeek: 4, startTimeLocal: '18:15' }),
+      service.update(TEACHER, { slotId: slot.id, dayOfWeek: 4, startTimeLocal: '18:15' }, LOG),
     ).resolves.toEqual({
       id: slot.id,
       dayOfWeek: 4,
@@ -367,11 +569,11 @@ describe('teacher.slots.update (FR-314, FR-317, FR-318, R-207, M3)', () => {
     const slot = stored({ dayOfWeek: 3, startTimeLocal: '09:00:00' });
     const { service, slots } = world({ slots: [monday, slot] });
     await expect(
-      service.update(TEACHER, { slotId: slot.id, dayOfWeek: 0, startTimeLocal: '23:30' }),
+      service.update(TEACHER, { slotId: slot.id, dayOfWeek: 0, startTimeLocal: '23:30' }, LOG),
     ).rejects.toEqual(refusal('SLOT_OVERLAP'));
     expect(slots.get(slot.id)).toEqual(slot);
     await expect(
-      service.update(TEACHER, { slotId: slot.id, startTimeLocal: '09:30' }),
+      service.update(TEACHER, { slotId: slot.id, startTimeLocal: '09:30' }, LOG),
     ).resolves.toMatchObject({ startTimeLocal: '09:30' });
   });
 
@@ -379,9 +581,9 @@ describe('teacher.slots.update (FR-314, FR-317, FR-318, R-207, M3)', () => {
     const sunday = stored({ dayOfWeek: 0, startTimeLocal: '23:30:00', durationMinutes: 60 });
     const monday = stored({ dayOfWeek: 1, startTimeLocal: '00:00:00', isActive: false });
     const { service, slots } = world({ slots: [sunday, monday] });
-    await expect(service.update(TEACHER, { slotId: monday.id, isActive: true })).rejects.toEqual(
-      refusal('SLOT_OVERLAP'),
-    );
+    await expect(
+      service.update(TEACHER, { slotId: monday.id, isActive: true }, LOG),
+    ).rejects.toEqual(refusal('SLOT_OVERLAP'));
     expect(slots.get(monday.id)?.isActive).toBe(false);
   });
 
@@ -389,7 +591,7 @@ describe('teacher.slots.update (FR-314, FR-317, FR-318, R-207, M3)', () => {
     const slot = stored({ dayOfWeek: 2, startTimeLocal: '08:00:00', isActive: false });
     const { service } = world({ slots: [slot], inUse: [slot.id] });
     await expect(
-      service.update(TEACHER, { slotId: slot.id, isActive: true }),
+      service.update(TEACHER, { slotId: slot.id, isActive: true }, LOG),
     ).resolves.toMatchObject({ isActive: true, state: 'booked' });
   });
 
@@ -397,8 +599,8 @@ describe('teacher.slots.update (FR-314, FR-317, FR-318, R-207, M3)', () => {
     const sunday = stored({ dayOfWeek: 0, startTimeLocal: '23:30:00', durationMinutes: 60 });
     const monday = stored({ dayOfWeek: 1, startTimeLocal: '00:00:00', isActive: false });
     const { service, events } = world({ slots: [sunday, monday] });
-    await service.update(TEACHER, { slotId: monday.id, startTimeLocal: '00:15' });
-    await service.update(TEACHER, { slotId: sunday.id, isActive: true });
+    await service.update(TEACHER, { slotId: monday.id, startTimeLocal: '00:15' }, LOG);
+    await service.update(TEACHER, { slotId: sunday.id, isActive: true }, LOG);
     expect(events).not.toContain('read active slots');
   });
 });

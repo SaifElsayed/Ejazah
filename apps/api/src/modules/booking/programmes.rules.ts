@@ -121,7 +121,8 @@ export function payWindowStep(facts: PayWindowFacts): PayStep {
 //
 // THE DUE POINT (Q-3 (a); R-507). The paid month's last session's end, `lastToEnd`: the latest end
 // among the sessions of month `months_paid`, make-ups and postponements included (they take their
-// original's month), never by sequence number. None in full, once every month is paid, before the
+// original's month), never by sequence number, a make-up withdrawn on the teacher's dispute
+// (`makeup_withdrawn`) left out (PR #164 r1 Minor 1). None in full, once every month is paid, before the
 // first payment, or while the paid month has no session (its generation refused: the case's). The
 // sweep derives it on every step and writes the column when it moved.
 //
@@ -156,7 +157,12 @@ export function payWindowStep(facts: PayWindowFacts): PayStep {
 export interface MonthSession {
   readonly programmeMonth?: number;
   readonly endsAt: Date;
+  /** PR #164 r1 Minor 1: the session's status, as the store reads it. */
+  readonly status?: string;
 }
+
+/** A make-up withdrawn on the teacher's dispute holds no time (ERD §15 rule 19, 003:T131). */
+const WITHDRAWN = 'makeup_withdrawn';
 
 /** What the due point is derived from, read under the programme's row lock. */
 export interface DueFacts {
@@ -172,7 +178,9 @@ export function nextDueOf({ plan, monthsPaid, monthCount, sessions }: DueFacts):
     return null;
   }
   return latest(
-    sessions.filter(({ programmeMonth }) => programmeMonth === monthsPaid).map((one) => one.endsAt),
+    sessions
+      .filter(({ programmeMonth, status }) => programmeMonth === monthsPaid && status !== WITHDRAWN)
+      .map((one) => one.endsAt),
   );
 }
 

@@ -52,6 +52,8 @@ export const SESSION_STATUS: Readonly<Record<MonitoredSession['status'], Drawn>>
   cancelled_by_admin: { label: 'admin.status.session.cancelledByAdmin', tone: 'neutral' },
   disputed: { label: 'admin.status.session.disputed', tone: 'warning' },
   postponed: { label: 'admin.status.session.postponed', tone: 'neutral' },
+  // 003:T134 (T131, Q-8a): a make-up withdrawn before it started; it owes nothing.
+  makeup_withdrawn: { label: 'admin.status.session.makeupWithdrawn', tone: 'neutral' },
 };
 
 export const TRACK: Readonly<Record<'recitation' | 'ijazah_track', MessageKey>> = {
@@ -72,7 +74,57 @@ export const REMEDY_STATUS: Readonly<Record<MonitoredRemedy['status'], MessageKe
   refund_case: 'admin.sessions.remedy.status.refundCase',
   frozen: 'admin.sessions.remedy.status.frozen',
   lapsed: 'admin.sessions.remedy.status.lapsed',
+  // 003:T134 (T131, Q-8a): its make-up withdrawn by the teacher's dispute, until the ruling.
+  held: 'admin.sessions.remedy.status.held',
 };
+
+type Placement = NonNullable<MonitoredRemedy['placement']>;
+type FallbackReason = NonNullable<MonitoredRemedy['fallbackReason']>;
+
+/** 003:T134 (SRS DEC-111, Q-9 (a)): where the remedy's make-up is placed. */
+export const REMEDY_PLACEMENT: Readonly<Record<Placement, MessageKey>> = {
+  makeup_times: 'admin.sessions.remedy.placement.makeupTimes',
+  proposal: 'admin.sessions.remedy.placement.proposal',
+};
+
+/** 003:T134: a fallback's reason; the teacher's record names it too. */
+export const REMEDY_FALLBACK: Readonly<Record<FallbackReason, MessageKey>> = {
+  too_few_times: 'admin.sessions.remedy.fallback.tooFewTimes',
+  no_free_occurrence: 'admin.sessions.remedy.fallback.noFreeOccurrence',
+};
+
+/** 003:T134: why a proposal fell back from the make-up times; none on any other placement. */
+export function fallbackOf(remedy: MonitoredRemedy): MessageKey | undefined {
+  if (remedy.placement !== 'proposal' || remedy.fallbackReason === undefined) return undefined;
+  return REMEDY_FALLBACK[remedy.fallbackReason];
+}
+
+/** 003:T134 (T131, Q-8a): the make-ups of `sessionId` withdrawn before they started. */
+export function withdrawnMakeupsOf(
+  sessions: readonly MonitoredSession[],
+  sessionId: string,
+): readonly MonitoredSession[] {
+  return sessions.filter(
+    (each) => each.makeupFor?.sessionId === sessionId && each.status === 'makeup_withdrawn',
+  );
+}
+
+/**
+ * 003:T134 (T131, the owner's «أ» of 2026-11-29): a remedy's state, a lapse a ruling, revision or
+ * correction wrote (`remedy_lapsed_by_ruling` on its session) told from a deletion's or an end's.
+ */
+export function remedyStatusOf(remedy: MonitoredRemedy, lapsedByRuling: boolean): MessageKey {
+  return remedy.status === 'lapsed' && lapsedByRuling
+    ? 'admin.sessions.remedy.status.lapsedByRuling'
+    : REMEDY_STATUS[remedy.status];
+}
+
+/** 003:T134: whether the timeline holds a ruling's lapse of `sessionId`'s remedy. */
+export function lapsedByRulingOf(events: readonly MonitoredEvent[], sessionId: string): boolean {
+  return events.some(
+    (event) => event.kind === 'remedy_lapsed_by_ruling' && event.sessionId === sessionId,
+  );
+}
 
 /** A remedy the manual case may take over (T064; admin-surface.md, `RemedyMonitor`). */
 export function isOpenRemedy(remedy: MonitoredRemedy): boolean {
@@ -80,7 +132,9 @@ export function isOpenRemedy(remedy: MonitoredRemedy): boolean {
     remedy.status === 'awaiting_choice' ||
     remedy.status === 'proposed' ||
     remedy.status === 'counter_proposed' ||
-    remedy.status === 'frozen'
+    remedy.status === 'frozen' ||
+    // 003:T134 (round 3 (c)): the server hands a held remedy to the student's case too.
+    remedy.status === 'held'
   );
 }
 
@@ -161,6 +215,10 @@ const EVENT_KIND: Readonly<Record<MonitoredEvent['kind'], MessageKey>> = {
   programme_reopened: 'admin.sessions.event.kind.programmeReopened',
   // 004:T084 (SRS DEC-105, Q-5 (a)): a party's phone could not encrypt the room.
   encryption_failed: 'admin.sessions.event.kind.encryptionFailed',
+  // 003:T134 (T131, Q-8a): a make-up withdrawn before it started; it owes nothing.
+  makeup_withdrawn: 'admin.sessions.event.kind.makeupWithdrawn',
+  // 003:T134 (T131, the owner's «أ» of 2026-11-29): a remedy a ruling, revision or correction lapsed.
+  remedy_lapsed_by_ruling: 'admin.sessions.event.kind.remedyLapsedByRuling',
 };
 
 const CANCELLATION_REASON: Readonly<

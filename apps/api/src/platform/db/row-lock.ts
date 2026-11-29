@@ -24,6 +24,9 @@
 // administrator's action on a deleted teacher's kept data takes the profile, then its kept documents.
 // B46 of specs/005-certification (Q3 (a), Q-A1 (a); contracts/kernel.md, the ijazah request's row)
 // adds, after the payments, `teacher_credentials`, `ijazah_requests` and `ijazahs`, in that order.
+// 003:T129 (SRS DEC-111; contracts/kernel.md, the make-up time's row) adds `makeup_times` after
+// `availability_slots`: a teacher's make-up times, taken after the teacher's
+// `lockKey('teacher-slots', …)`, in id order.
 //
 // THE TWO RULES OF PHASE 2 (the owner's decision of 2026-11-01, the note under T005). The lock stays
 // FOR UPDATE.
@@ -72,6 +75,10 @@ export type LockedTable =
   // T077 of specs/004-sessions (Q-R4 (a)): a deleted teacher's kept documents, after the profile.
   | 'verification_documents'
   | 'availability_slots'
+  // 003:T129 (SRS DEC-111; the owner's Q-1 (a) and Q-14 (a) of 2026-11-29; kernel.md, the make-up
+  // time's row): a teacher's make-up times, after the weekly slots and after the teacher's
+  // `lockKey('teacher-slots', …)`.
+  | 'makeup_times'
   | 'slot_holds'
   // 006:T006 of specs/006-programme (the owner's approval of 2026-11-22; kernel.md, the confirm
   // step's row): a programme, keyed by its enrollment, after the holds and before the enrollments.
@@ -108,6 +115,9 @@ export async function lockRows(
       return;
     case 'availability_slots':
       await tx.$queryRaw`SELECT 1 FROM availability_slots WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;
+      return;
+    case 'makeup_times':
+      await tx.$queryRaw`SELECT 1 FROM makeup_times WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;
       return;
     case 'slot_holds':
       await tx.$queryRaw`SELECT 1 FROM slot_holds WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;

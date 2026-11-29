@@ -11,6 +11,14 @@
 // dispute is the session's last resolved one. The order, as T059's note (F2) orders the correction:
 // what the session is (under review, disputed), then when (the window, then a remedy), and a later
 // ruling last, so a ruling past its window reads final.
+//
+// 003:T131 of specs/003-booking (SRS DEC-111, FR-DISPUTE-7 as amended; the owner's Q-8d (a) of
+// 2026-11-29, «not started» = before the make-up session's own `scheduled_start_at`): the remedy is
+// offered at once now, so «no remedy exists» reads «its make-up has not started». A revision is
+// admitted until the sooner of the window's end (`scheduled_end_at` + `dispute_window_hours`, 72) and
+// the make-up's `scheduled_start_at`, never counted from the remedy's offer: `RULING_FINAL`, cause
+// `makeup_started`. Example: a session Mon 18:00–18:45 with its make-up booked Wed 20:00 is revisable
+// until Wed 20:00; with the make-up on Fri, until Thu 18:45.
 import { addHours } from '@ijazah/time';
 
 /** A dispute of the session as the rule reads it. */
@@ -27,14 +35,15 @@ export interface RevisableRuling {
   readonly disputes: readonly RevisedDispute[];
   readonly status: string;
   readonly scheduledEndAt: Date;
-  readonly hasRemedy: boolean;
+  /** 003:T131: the session's make-up's start; null while none is booked. */
+  readonly makeupStartsAt: Date | null;
 }
 
 /** Why a revision is refused. */
 export type RevisionRefusal =
   | { readonly code: 'SESSION_UNDER_REVIEW' }
   | { readonly code: 'DISPUTE_OPEN' }
-  | { readonly code: 'RULING_FINAL'; readonly cause: 'window_closed' | 'remedy_offered' }
+  | { readonly code: 'RULING_FINAL'; readonly cause: 'window_closed' | 'makeup_started' }
   | { readonly code: 'RULING_SUPERSEDED' };
 
 const UNDER_REVIEW: ReadonlySet<string> = new Set(['under_threshold', 'provider_outage']);
@@ -54,7 +63,9 @@ export function revisionRefusal(
   }
   const closesAt = new Date(addHours(ruling.scheduledEndAt, disputeWindowHours));
   if (now.getTime() >= closesAt.getTime()) return { code: 'RULING_FINAL', cause: 'window_closed' };
-  if (ruling.hasRemedy) return { code: 'RULING_FINAL', cause: 'remedy_offered' };
+  if (ruling.makeupStartsAt !== null && now.getTime() >= ruling.makeupStartsAt.getTime()) {
+    return { code: 'RULING_FINAL', cause: 'makeup_started' };
+  }
   const later = ruling.disputes.some(
     ({ id, status }) => id > ruling.dispute.id && status === 'resolved',
   );

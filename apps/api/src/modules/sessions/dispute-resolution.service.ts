@@ -53,6 +53,17 @@
 // a ruling one of ids, the resolution and the final status, never the reason; a completion the
 // check made `{ enrollmentId }`, on the call's transaction (the Not-scheduled row's item (13)).
 // `StandingService`'s subscriber writes its own line.
+//
+// 003:T131 of specs/003-booking (SRS DEC-111, FR-MAKEUP-1 as amended; the owner's Q-8 (a) of
+// 2026-11-29). After the outcome is written, what it leaves owed (`settleAfterRuling`): still owed,
+// a `held` remedy waits for `advance-remedies`' offer (a fresh horizon); nothing owed, a make-up that
+// has not started is withdrawn (one warn line `{ sessionId, makeupSessionId, disputeId, action:
+// 'makeup_withdrawn' }`) and the remedy lapses; a make-up started stays given. A ruling with no
+// standing move locks, after the enrollment, the session and its scheduled make-ups in one call (id
+// order, read under the enrollment, which a make-up's booking takes before it inserts), then the
+// session's remedy, then the dispute. A standing ruling's locks hold the party's scheduled sessions
+// and open remedies (`lockForStanding`): its settlement reaches an open or `held` remedy only, a
+// `booked` one left to the standing move's own consequences (the follow-up under T131).
 import type { DisputesResolveInput, DisputesResolveOutput } from '@ijazah/contracts/admin';
 
 import { clockTimestamp } from '../../platform/db/db-clock.js';
@@ -60,6 +71,7 @@ import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { LockedTable } from '../../platform/db/row-lock.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
+import type { LivePublisher } from '../../platform/live/live-publisher.js';
 import type { Logger } from '../../platform/logging/logger.js';
 import { lockAccount, lockApplication, type StandingService } from '../identity/index.js';
 import {
@@ -77,7 +89,21 @@ import {
 import { lockTeacherSlots } from './cancellation.repository.js';
 import type { Completion } from './completion.service.js';
 import type { EnrollmentSide } from './enrollment-side.port.js';
-import { lockRows, openRemediesOf, scheduledSessionsOf } from './remaining-sessions.repository.js';
+import { makeupsOf } from './makeup-withdrawal.repository.js';
+import {
+  type MakeupWithdrawalStore,
+  makeupWithdrawalStore,
+  scheduledMakeupIds,
+  settleAfterRuling,
+  withdrawalSignals,
+} from './makeup-withdrawal.service.js';
+import {
+  lockRows,
+  OPEN_REMEDY_STATUSES,
+  openRemediesOf,
+  scheduledSessionsOf,
+} from './remaining-sessions.repository.js';
+import { lockRemedyOfSession } from './remedy-offer.repository.js';
 import { type SessionToResolve, sessionToResolve } from './review.repository.js';
 import { type LockActiveHolds, lockForStanding, type StandingLockStore } from './standing-locks.js';
 
@@ -105,6 +131,17 @@ export interface DisputeResolutionStore extends StandingLockStore {
   writeOutcome(tx: Transaction, write: AdminOutcomeWrite): Promise<void>;
   /** Moderation's ruling; whether it closed the dispute. */
   closeDispute(tx: Transaction, ruling: SessionDisputeRuling): Promise<boolean>;
+  /** 003:T131: the session's make-ups, read under the enrollment's lock. */
+  makeupsOf(
+    tx: Transaction,
+    sessionId: string,
+  ): Promise<
+    readonly { readonly id: string; readonly status: string; readonly scheduledStartAt: Date }[]
+  >;
+  /** 003:T131: the session's remedy row, `FOR UPDATE`, after the sessions. */
+  lockRemedyOfSession(tx: Transaction, sessionId: string): Promise<void>;
+  /** 003:T131: what a ruling leaves owed (`settleAfterRuling`). */
+  readonly withdrawal: MakeupWithdrawalStore;
 }
 
 export const disputeResolutionStore: DisputeResolutionStore = {
@@ -119,6 +156,9 @@ export const disputeResolutionStore: DisputeResolutionStore = {
   lockDispute,
   writeOutcome: (tx, write) => writeAdminOutcome(tx, write),
   closeDispute: resolveSessionDispute,
+  makeupsOf,
+  lockRemedyOfSession,
+  withdrawal: makeupWithdrawalStore,
 };
 
 export interface DisputeResolution {
@@ -127,6 +167,8 @@ export interface DisputeResolution {
     tx: Transaction,
     adminId: string,
     input: DisputesResolveInput,
+    /** 003:T131 (Q-s2-3 (a)): the request's after-commit list, for a withdrawal's signals. */
+    live?: LivePublisher,
   ): Promise<DisputesResolveOutput>;
 }
 
@@ -200,7 +242,8 @@ export function createDisputeResolution({
   readonly standing: DisputeStanding;
   readonly lockActiveHolds: LockActiveHolds;
   readonly completion: Completion;
-  readonly log: Pick<Logger, 'info'>;
+  /** 003:T131: a ruling's withdrawal writes one warn line. */
+  readonly log: Pick<Logger, 'info' | 'warn'>;
   /** The database's clock on the call's transaction (`clockTimestamp`). */
   readonly clock?: (tx: Transaction) => Promise<Date>;
   readonly store?: DisputeResolutionStore;
@@ -238,7 +281,7 @@ export function createDisputeResolution({
   };
 
   return {
-    resolve: async (tx, adminId, input) => {
+    resolve: async (tx, adminId, input, live) => {
       const { disputeId } = input;
       const seenDispute = await store.disputeOf(tx, disputeId);
       if (seenDispute === null)
@@ -256,7 +299,10 @@ export function createDisputeResolution({
       let partyUserId: string | undefined;
       if (standingParty === undefined) {
         await enrollments.lockEnrollments(tx, [enrollmentId]);
-        await store.lockRows(tx, 'sessions', [sessionId]);
+        // 003:T131: the session's scheduled make-ups with it, then its remedy (this file's head).
+        const makeups = await store.makeupsOf(tx, sessionId);
+        await store.lockRows(tx, 'sessions', [sessionId, ...scheduledMakeupIds(makeups)].sort());
+        await store.lockRemedyOfSession(tx, sessionId);
       } else {
         partyUserId = await lockStanding(tx, seenSession, standingParty, banned);
       }
@@ -306,6 +352,38 @@ export function createDisputeResolution({
         resolvedAt: at,
       });
       if (!closed) throw new Error('sessions: a locked open dispute did not close');
+      // 003:T131 (Q-8a, 8b): what the final outcome leaves owed.
+      const settled = await settleAfterRuling(tx, store.withdrawal, {
+        enrollmentId,
+        sessionId,
+        outcome: status,
+        at,
+        ...(standingParty === undefined ? {} : { lockedOnly: [...OPEN_REMEDY_STATUSES] }),
+      });
+      if (settled.withdrawnMakeupId !== null) {
+        // Q-s2-3 (a): both parties told after the commit (the session's own copies, ADR 0010).
+        withdrawalSignals(live, session, {
+          enrollmentId,
+          sessionId,
+          makeupSessionId: settled.withdrawnMakeupId,
+        });
+        log.warn(
+          {
+            sessionId,
+            makeupSessionId: settled.withdrawnMakeupId,
+            disputeId,
+            action: 'makeup_withdrawn',
+          },
+          'A ruling withdrew the make-up',
+        );
+      }
+      if (settled.revivedRemedyId !== null) {
+        // PR #164 r1 Major 1: an automatic move, one line of ids and its action.
+        log.info(
+          { remedyId: settled.revivedRemedyId, sessionId, action: 'revived_by_ruling' },
+          'A ruling revived the remedy',
+        );
+      }
       log.info(
         { adminId, disputeId, sessionId, enrollmentId, resolution: input.resolution, status },
         'A session dispute was resolved',

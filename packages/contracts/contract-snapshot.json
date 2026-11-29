@@ -51,9 +51,11 @@
         "booked",
         "counter_proposed",
         "frozen",
+        "held",
         "proposed",
         "refund_case"
       ],
+      "makeupTimesDeleteRefusalCause": ["makeup_time_booked", "makeup_times_minimum"],
       "packageReactivationRefusal": ["programme_switch_on"],
       "packageTrack": ["ijazah_track", "recitation"],
       "paymentMode": ["live", "test"],
@@ -101,6 +103,8 @@
       "programmeRequestStatus": ["approved", "declined", "extended", "open", "withdrawn"],
       "programmeStartRefusal": ["assessment_fee_unset", "programme_disabled"],
       "programmeState": ["active", "awaiting_offer", "closed", "offered", "paused"],
+      "remedyFallbackReason": ["no_free_occurrence", "too_few_times"],
+      "remedyPlacement": ["makeup_times", "proposal"],
       "reportContext": ["chat", "profile", "session"],
       "reportCreateRefusal": ["open_exists", "self"],
       "role": ["student", "teacher"],
@@ -111,6 +115,7 @@
         "cancelled_by_agreement",
         "disputed",
         "done",
+        "makeup_withdrawn",
         "postponed",
         "provider_outage",
         "scheduled",
@@ -136,6 +141,7 @@
       "shareReleaseState": ["due", "held", "paid"],
       "signInMethod": ["apple", "email", "google"],
       "slotState": ["booked", "disabled", "free"],
+      "slotsCreateRefusalCause": ["makeup_times_required"],
       "teacherApplicationStatus": [
         "approved",
         "banned",
@@ -261,12 +267,15 @@
       "ProgrammeRequestKind": ["charge_unknown", "no_offer", "pay_blocked", "refusal", "stop"],
       "ProgrammeRequestStatus": ["approved", "declined", "extended", "open", "withdrawn"],
       "ProgrammeState": ["active", "awaiting_offer", "closed", "offered", "paused"],
+      "RemedyFallbackReason": ["no_free_occurrence", "too_few_times"],
       "RemedyKind": ["makeup", "refund"],
+      "RemedyPlacement": ["makeup_times", "proposal"],
       "RemedyStatus": [
         "awaiting_choice",
         "booked",
         "counter_proposed",
         "frozen",
+        "held",
         "lapsed",
         "proposed",
         "refund_case"
@@ -292,12 +301,14 @@
         "encryption_failed",
         "instants_reresolved",
         "makeup_booked",
+        "makeup_withdrawn",
         "outage_reclassified",
         "outcome_corrected",
         "postponed",
         "remedy_frozen",
         "remedy_handed_to_case",
         "remedy_lapsed",
+        "remedy_lapsed_by_ruling",
         "remedy_offered",
         "review_resolved",
         "settled"
@@ -317,6 +328,7 @@
         "cancelled_by_agreement",
         "disputed",
         "done",
+        "makeup_withdrawn",
         "postponed",
         "provider_outage",
         "scheduled",
@@ -925,6 +937,7 @@
               "booked",
               "counter_proposed",
               "frozen",
+              "held",
               "lapsed",
               "proposed",
               "refund_case"
@@ -941,6 +954,7 @@
               "cancelled_by_agreement",
               "disputed",
               "done",
+              "makeup_withdrawn",
               "postponed",
               "provider_outage",
               "scheduled",
@@ -1276,6 +1290,7 @@
               "cancelled_by_agreement",
               "disputed",
               "done",
+              "makeup_withdrawn",
               "postponed",
               "provider_outage",
               "scheduled",
@@ -1394,6 +1409,7 @@
               "cancelled_by_agreement",
               "disputed",
               "done",
+              "makeup_withdrawn",
               "postponed",
               "provider_outage",
               "scheduled",
@@ -1457,6 +1473,7 @@
               "cancelled_by_agreement",
               "disputed",
               "done",
+              "makeup_withdrawn",
               "postponed",
               "provider_outage",
               "scheduled",
@@ -1511,6 +1528,7 @@
               "cancelled_by_agreement",
               "disputed",
               "done",
+              "makeup_withdrawn",
               "postponed",
               "provider_outage",
               "scheduled",
@@ -2843,6 +2861,7 @@
               "encryption_failed",
               "instants_reresolved",
               "makeup_booked",
+              "makeup_withdrawn",
               "order_failed",
               "outage_reclassified",
               "outcome_corrected",
@@ -2854,6 +2873,7 @@
               "remedy_frozen",
               "remedy_handed_to_case",
               "remedy_lapsed",
+              "remedy_lapsed_by_ruling",
               "remedy_offered",
               "restored",
               "review_resolved",
@@ -2872,6 +2892,7 @@
               "cancelled_by_agreement",
               "disputed",
               "done",
+              "makeup_withdrawn",
               "postponed",
               "provider_outage",
               "scheduled",
@@ -2888,6 +2909,7 @@
               "cancelled_by_agreement",
               "disputed",
               "done",
+              "makeup_withdrawn",
               "postponed",
               "provider_outage",
               "scheduled",
@@ -2921,6 +2943,7 @@
               "cancelled_by_agreement",
               "disputed",
               "done",
+              "makeup_withdrawn",
               "postponed",
               "provider_outage",
               "scheduled",
@@ -2941,12 +2964,20 @@
           "$.sessions[].remedy.counter.startsAt": { "required": true, "type": "string" },
           "$.sessions[].remedy.counter.timezone": { "required": true, "type": "string" },
           "$.sessions[].remedy.decidedAt": { "type": "string" },
+          "$.sessions[].remedy.fallbackReason": {
+            "type": "string",
+            "values": ["no_free_occurrence", "too_few_times"]
+          },
           "$.sessions[].remedy.kind": {
             "required": true,
             "type": "string",
             "values": ["makeup", "refund"]
           },
           "$.sessions[].remedy.offeredAt": { "required": true, "type": "string" },
+          "$.sessions[].remedy.placement": {
+            "type": "string",
+            "values": ["makeup_times", "proposal"]
+          },
           "$.sessions[].remedy.proposal": { "type": "object" },
           "$.sessions[].remedy.proposal.localDate": { "required": true, "type": "string" },
           "$.sessions[].remedy.proposal.startTimeLocal": { "required": true, "type": "string" },
@@ -2961,6 +2992,7 @@
               "booked",
               "counter_proposed",
               "frozen",
+              "held",
               "lapsed",
               "proposed",
               "refund_case"
@@ -2979,6 +3011,7 @@
               "cancelled_by_agreement",
               "disputed",
               "done",
+              "makeup_withdrawn",
               "postponed",
               "provider_outage",
               "scheduled",
@@ -3183,6 +3216,7 @@
               "cancelled_by_agreement",
               "disputed",
               "done",
+              "makeup_withdrawn",
               "postponed",
               "provider_outage",
               "scheduled",
@@ -3618,6 +3652,23 @@
           "$.keptData.payoutKept": { "required": true, "type": "boolean" },
           "$.keptData.signature": { "required": true, "type": "null|object" },
           "$.keptData.signature.uploadedAt": { "required": true, "type": "string" },
+          "$.makeupTimes": { "type": "object" },
+          "$.makeupTimes.fallbacks": { "required": true, "type": "object" },
+          "$.makeupTimes.fallbacks.items": { "required": true, "type": "array" },
+          "$.makeupTimes.fallbacks.items[]": { "type": "object" },
+          "$.makeupTimes.fallbacks.items[].enrollmentId": { "required": true, "type": "string" },
+          "$.makeupTimes.fallbacks.items[].offeredAt": { "required": true, "type": "string" },
+          "$.makeupTimes.fallbacks.items[].reason": {
+            "required": true,
+            "type": "string",
+            "values": ["no_free_occurrence", "too_few_times"]
+          },
+          "$.makeupTimes.fallbacks.items[].remedyId": { "required": true, "type": "string" },
+          "$.makeupTimes.fallbacks.items[].sessionId": { "required": true, "type": "string" },
+          "$.makeupTimes.fallbacks.since": { "required": true, "type": "string" },
+          "$.makeupTimes.fallbacks.total": { "required": true, "type": "integer" },
+          "$.makeupTimes.kept": { "required": true, "type": "integer" },
+          "$.makeupTimes.minimum": { "required": true, "type": "integer" },
           "$.payoutKeptOnDeletedTeacher": { "type": "boolean" },
           "$.profile": { "required": true, "type": "object" },
           "$.profile.deleted": { "required": true, "type": "boolean" },
@@ -4510,6 +4561,7 @@
               "booked",
               "counter_proposed",
               "frozen",
+              "held",
               "proposed",
               "refund_case"
             ]
@@ -4527,6 +4579,7 @@
               "cancelled_by_agreement",
               "disputed",
               "done",
+              "makeup_withdrawn",
               "postponed",
               "provider_outage",
               "scheduled",
@@ -4556,6 +4609,7 @@
               "booked",
               "counter_proposed",
               "frozen",
+              "held",
               "proposed",
               "refund_case"
             ]
@@ -4573,6 +4627,7 @@
               "cancelled_by_agreement",
               "disputed",
               "done",
+              "makeup_withdrawn",
               "postponed",
               "provider_outage",
               "scheduled",
@@ -4613,6 +4668,7 @@
               "booked",
               "counter_proposed",
               "frozen",
+              "held",
               "proposed",
               "refund_case"
             ]
@@ -4630,6 +4686,7 @@
               "cancelled_by_agreement",
               "disputed",
               "done",
+              "makeup_withdrawn",
               "postponed",
               "provider_outage",
               "scheduled",
@@ -4710,6 +4767,7 @@
               "booked",
               "counter_proposed",
               "frozen",
+              "held",
               "proposed",
               "refund_case"
             ]
@@ -4727,6 +4785,7 @@
               "cancelled_by_agreement",
               "disputed",
               "done",
+              "makeup_withdrawn",
               "postponed",
               "provider_outage",
               "scheduled",
@@ -4756,6 +4815,7 @@
               "booked",
               "counter_proposed",
               "frozen",
+              "held",
               "proposed",
               "refund_case"
             ]
@@ -4773,6 +4833,7 @@
               "cancelled_by_agreement",
               "disputed",
               "done",
+              "makeup_withdrawn",
               "postponed",
               "provider_outage",
               "scheduled",
@@ -5111,6 +5172,7 @@
               "cancelled_by_agreement",
               "disputed",
               "done",
+              "makeup_withdrawn",
               "postponed",
               "provider_outage",
               "scheduled",
@@ -5236,9 +5298,14 @@
           "$.remedy.counter.startTimeLocal": { "required": true, "type": "string" },
           "$.remedy.counter.startsAt": { "required": true, "type": "string" },
           "$.remedy.counter.timezone": { "required": true, "type": "string" },
+          "$.remedy.fallbackReason": {
+            "type": "string",
+            "values": ["no_free_occurrence", "too_few_times"]
+          },
           "$.remedy.kind": { "required": true, "type": "string", "values": ["makeup", "refund"] },
           "$.remedy.makeupSessionId": { "type": "string" },
           "$.remedy.offeredAt": { "required": true, "type": "string" },
+          "$.remedy.placement": { "type": "string", "values": ["makeup_times", "proposal"] },
           "$.remedy.proposal": { "type": "object" },
           "$.remedy.proposal.localDate": { "required": true, "type": "string" },
           "$.remedy.proposal.startTimeLocal": { "required": true, "type": "string" },
@@ -5252,6 +5319,7 @@
               "booked",
               "counter_proposed",
               "frozen",
+              "held",
               "proposed",
               "refund_case"
             ]
@@ -5269,6 +5337,7 @@
               "cancelled_by_agreement",
               "disputed",
               "done",
+              "makeup_withdrawn",
               "postponed",
               "provider_outage",
               "scheduled",
@@ -5329,9 +5398,14 @@
           "$.counter.startTimeLocal": { "required": true, "type": "string" },
           "$.counter.startsAt": { "required": true, "type": "string" },
           "$.counter.timezone": { "required": true, "type": "string" },
+          "$.fallbackReason": {
+            "type": "string",
+            "values": ["no_free_occurrence", "too_few_times"]
+          },
           "$.kind": { "required": true, "type": "string", "values": ["makeup", "refund"] },
           "$.makeupSessionId": { "required": true, "type": "string" },
           "$.offeredAt": { "required": true, "type": "string" },
+          "$.placement": { "type": "string", "values": ["makeup_times", "proposal"] },
           "$.proposal": { "type": "object" },
           "$.proposal.localDate": { "required": true, "type": "string" },
           "$.proposal.startTimeLocal": { "required": true, "type": "string" },
@@ -5345,6 +5419,7 @@
               "booked",
               "counter_proposed",
               "frozen",
+              "held",
               "proposed",
               "refund_case"
             ]
@@ -5369,9 +5444,14 @@
           "$.counter.startTimeLocal": { "required": true, "type": "string" },
           "$.counter.startsAt": { "required": true, "type": "string" },
           "$.counter.timezone": { "required": true, "type": "string" },
+          "$.fallbackReason": {
+            "type": "string",
+            "values": ["no_free_occurrence", "too_few_times"]
+          },
           "$.kind": { "required": true, "type": "string", "values": ["makeup", "refund"] },
           "$.makeupSessionId": { "type": "string" },
           "$.offeredAt": { "required": true, "type": "string" },
+          "$.placement": { "type": "string", "values": ["makeup_times", "proposal"] },
           "$.proposal": { "type": "object" },
           "$.proposal.localDate": { "required": true, "type": "string" },
           "$.proposal.startTimeLocal": { "required": true, "type": "string" },
@@ -5385,10 +5465,26 @@
               "booked",
               "counter_proposed",
               "frozen",
+              "held",
               "proposed",
               "refund_case"
             ]
           }
+        }
+      },
+      "sessions.remedy.book": {
+        "caller": "participant",
+        "input": {
+          "$": { "type": "object" },
+          "$.idempotencyKey": { "required": true, "type": "string" },
+          "$.localDate": { "required": true, "type": "string" },
+          "$.makeupTimeId": { "required": true, "type": "string" },
+          "$.sessionId": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.makeupSessionId": { "required": true, "type": "string" }
         }
       },
       "sessions.remedy.choose": {
@@ -5409,9 +5505,14 @@
           "$.counter.startTimeLocal": { "required": true, "type": "string" },
           "$.counter.startsAt": { "required": true, "type": "string" },
           "$.counter.timezone": { "required": true, "type": "string" },
+          "$.fallbackReason": {
+            "type": "string",
+            "values": ["no_free_occurrence", "too_few_times"]
+          },
           "$.kind": { "required": true, "type": "string", "values": ["makeup", "refund"] },
           "$.makeupSessionId": { "type": "string" },
           "$.offeredAt": { "required": true, "type": "string" },
+          "$.placement": { "type": "string", "values": ["makeup_times", "proposal"] },
           "$.proposal": { "type": "object" },
           "$.proposal.localDate": { "required": true, "type": "string" },
           "$.proposal.startTimeLocal": { "required": true, "type": "string" },
@@ -5425,6 +5526,7 @@
               "booked",
               "counter_proposed",
               "frozen",
+              "held",
               "proposed",
               "refund_case"
             ]
@@ -5451,9 +5553,14 @@
           "$.counter.startTimeLocal": { "required": true, "type": "string" },
           "$.counter.startsAt": { "required": true, "type": "string" },
           "$.counter.timezone": { "required": true, "type": "string" },
+          "$.fallbackReason": {
+            "type": "string",
+            "values": ["no_free_occurrence", "too_few_times"]
+          },
           "$.kind": { "required": true, "type": "string", "values": ["makeup", "refund"] },
           "$.makeupSessionId": { "type": "string" },
           "$.offeredAt": { "required": true, "type": "string" },
+          "$.placement": { "type": "string", "values": ["makeup_times", "proposal"] },
           "$.proposal": { "type": "object" },
           "$.proposal.localDate": { "required": true, "type": "string" },
           "$.proposal.startTimeLocal": { "required": true, "type": "string" },
@@ -5467,6 +5574,7 @@
               "booked",
               "counter_proposed",
               "frozen",
+              "held",
               "proposed",
               "refund_case"
             ]
@@ -5489,6 +5597,35 @@
           "$.options[].startTimeLocal": { "required": true, "type": "string" },
           "$.options[].startsAt": { "required": true, "type": "string" },
           "$.options[].timezone": { "required": true, "type": "string" }
+        }
+      },
+      "sessions.remedy.makeupOptions": {
+        "caller": "participant",
+        "input": {
+          "$": { "type": "object" },
+          "$.sessionId": { "required": true, "type": "string" }
+        },
+        "kind": "query",
+        "output": {
+          "$": { "type": "object" },
+          "$.options": { "required": true, "type": "array" },
+          "$.options[]": { "type": "object" },
+          "$.options[].durationMinutes": {
+            "required": true,
+            "type": "number",
+            "values": ["30", "45", "60"]
+          },
+          "$.options[].localDate": { "required": true, "type": "string" },
+          "$.options[].makeupTimeId": { "required": true, "type": "string" },
+          "$.options[].startTimeLocal": { "required": true, "type": "string" },
+          "$.options[].startsAt": { "required": true, "type": "string" },
+          "$.options[].state": {
+            "required": true,
+            "type": "string",
+            "values": ["busy", "free", "taken"]
+          },
+          "$.options[].timezone": { "required": true, "type": "string" },
+          "$.options[].withOtherTeacher": { "type": "boolean" }
         }
       },
       "teacher.application.get": {
@@ -5744,6 +5881,54 @@
             "type": "string",
             "values": ["awaiting_student_name", "pending"]
           }
+        }
+      },
+      "teacher.makeupTimes.create": {
+        "caller": "teacher",
+        "input": {
+          "$": { "type": "object" },
+          "$.dayOfWeek": { "required": true, "type": "integer" },
+          "$.durationMinutes": { "required": true, "type": "number", "values": ["30", "45", "60"] },
+          "$.idempotencyKey": { "required": true, "type": "string" },
+          "$.startTimeLocal": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.dayOfWeek": { "required": true, "type": "integer" },
+          "$.durationMinutes": { "required": true, "type": "number", "values": ["30", "45", "60"] },
+          "$.id": { "required": true, "type": "string" },
+          "$.nextBooked": { "required": true, "type": "null|string" },
+          "$.startTimeLocal": { "required": true, "type": "string" },
+          "$.timezone": { "required": true, "type": "string" }
+        }
+      },
+      "teacher.makeupTimes.delete": {
+        "caller": "teacher",
+        "input": { "$": { "type": "object" }, "$.id": { "required": true, "type": "string" } },
+        "kind": "mutation",
+        "output": { "$": { "type": "object" } }
+      },
+      "teacher.makeupTimes.list": {
+        "caller": "teacher",
+        "input": { "$": { "type": "unknown" } },
+        "kind": "query",
+        "output": {
+          "$": { "type": "object" },
+          "$.minimum": { "required": true, "type": "integer" },
+          "$.published": { "required": true, "type": "boolean" },
+          "$.times": { "required": true, "type": "array" },
+          "$.times[]": { "type": "object" },
+          "$.times[].dayOfWeek": { "required": true, "type": "integer" },
+          "$.times[].durationMinutes": {
+            "required": true,
+            "type": "number",
+            "values": ["30", "45", "60"]
+          },
+          "$.times[].id": { "required": true, "type": "string" },
+          "$.times[].nextBooked": { "required": true, "type": "null|string" },
+          "$.times[].startTimeLocal": { "required": true, "type": "string" },
+          "$.times[].timezone": { "required": true, "type": "string" }
         }
       },
       "teacher.packages.averagePrice": {
@@ -6096,6 +6281,7 @@
               "booked",
               "counter_proposed",
               "frozen",
+              "held",
               "proposed",
               "refund_case"
             ]
@@ -6113,6 +6299,7 @@
               "cancelled_by_agreement",
               "disputed",
               "done",
+              "makeup_withdrawn",
               "postponed",
               "provider_outage",
               "scheduled",
@@ -6142,6 +6329,7 @@
               "booked",
               "counter_proposed",
               "frozen",
+              "held",
               "proposed",
               "refund_case"
             ]
@@ -6159,6 +6347,7 @@
               "cancelled_by_agreement",
               "disputed",
               "done",
+              "makeup_withdrawn",
               "postponed",
               "provider_outage",
               "scheduled",
@@ -6199,6 +6388,7 @@
               "booked",
               "counter_proposed",
               "frozen",
+              "held",
               "proposed",
               "refund_case"
             ]
@@ -6216,6 +6406,7 @@
               "cancelled_by_agreement",
               "disputed",
               "done",
+              "makeup_withdrawn",
               "postponed",
               "provider_outage",
               "scheduled",
@@ -6297,6 +6488,7 @@
               "booked",
               "counter_proposed",
               "frozen",
+              "held",
               "proposed",
               "refund_case"
             ]
@@ -6314,6 +6506,7 @@
               "cancelled_by_agreement",
               "disputed",
               "done",
+              "makeup_withdrawn",
               "postponed",
               "provider_outage",
               "scheduled",
@@ -6343,6 +6536,7 @@
               "booked",
               "counter_proposed",
               "frozen",
+              "held",
               "proposed",
               "refund_case"
             ]
@@ -6360,6 +6554,7 @@
               "cancelled_by_agreement",
               "disputed",
               "done",
+              "makeup_withdrawn",
               "postponed",
               "provider_outage",
               "scheduled",
@@ -6444,6 +6639,7 @@
               "booked",
               "counter_proposed",
               "frozen",
+              "held",
               "proposed",
               "refund_case"
             ]
@@ -6461,6 +6657,7 @@
               "cancelled_by_agreement",
               "disputed",
               "done",
+              "makeup_withdrawn",
               "postponed",
               "provider_outage",
               "scheduled",

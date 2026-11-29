@@ -111,6 +111,36 @@ model AvailabilitySlot {
   @@map("availability_slots")
 }
 
+// 003:T129 (SRS DEC-111, FR-PROFILE-4 and FR-PROFILE-9 as amended; ERD changelog row 82, §15 rule
+// 85): a teacher's weekly make-up-only time, a local wall-clock time beside the zone it is read in,
+// never UTC (R-TIME-3). Never read by package booking and never referenced by `slot_holds` or
+// `enrollments` (Q-1 (a)); a make-up session booked on it names it (`sessions.makeup_time_id`).
+// Removal is `deleted_at` only: DELETE is revoked (rule 85). The day and length checks live in the
+// migration.
+model MakeupTime {
+  id              String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  teacherUserId   String    @map("teacher_user_id") @db.Uuid
+  // 0-6 with 0 = Sunday, as Postgres EXTRACT(DOW).
+  dayOfWeek       Int       @map("day_of_week") @db.SmallInt
+  // `HH:MM:SS`, the time package's LocalTime (packages/time).
+  startTimeLocal  DateTime  @map("start_time_local") @db.Time(0)
+  // 30, 45 or 60 (rule 85).
+  durationMinutes Int       @map("duration_minutes")
+  // The teacher's IANA zone at creation.
+  timezone        String
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt       DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  teacher  User      @relation(fields: [teacherUserId], references: [id], onDelete: Restrict)
+  // The make-ups booked on it (sessions' own).
+  sessions Session[]
+
+  // The foreign key's plain index (ERD §14, FR-035): a partial index on the kept times would not count.
+  @@index([teacherUserId])
+  @@map("makeup_times")
+}
+
 // Phase 1 (T011, ADR 0017 D5, FR-104): one ijazah PDF per subject with its transcription; the chain
 // hangs under it. A rejected credential stays as history; a new upload for the same subject is a
 // new row. One approved credential per teacher and subject (rule 23, the partial unique in the

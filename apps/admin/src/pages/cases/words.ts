@@ -98,6 +98,8 @@ export const REMEDY_STATUS: Readonly<Record<Remedy['status'], MessageKey>> = {
   refund_case: 'admin.cases.detail.remedyStatus.refundCase',
   frozen: 'admin.cases.detail.remedyStatus.frozen',
   lapsed: 'admin.cases.detail.remedyStatus.lapsed',
+  // 003:T134 (T131, Q-8a): its make-up withdrawn by the teacher's dispute, until the ruling.
+  held: 'admin.cases.detail.remedyStatus.held',
 };
 
 /** The refusal's `details.cause`, when it names one. */

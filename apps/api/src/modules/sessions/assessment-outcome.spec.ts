@@ -84,6 +84,18 @@ describe('session 1’s outcome chain (006:T008, R-505, Q-3 (a) amended)', () =>
     }
   });
 
+  // 003:T131 (SRS DEC-111, Q-8a): the teacher's dispute withdrew the make-up, its remedy held until
+  // the ruling: the chain waits on the original's remedy, never on the withdrawn make-up.
+  it('waits on a held remedy, its withdrawn make-up giving nothing (003:T131)', () => {
+    const one = first('disputed', { remedyStatus: 'held' });
+    expect(
+      assessmentOutcomeOf([one, makeupOf(one, 2, 'makeup_withdrawn', THURSDAY_END)]),
+    ).toStrictEqual({ kind: 'waiting' });
+    expect(assessmentOutcomeOf([first('teacher_no_show', { remedyStatus: 'held' })])).toStrictEqual({
+      kind: 'waiting',
+    });
+  });
+
   it('follows a chain of make-ups to the last, a make-up’s own no-show made up again', () => {
     const one = first('both_no_show', { remedyStatus: 'booked' });
     const two = makeupOf(one, 2, 'teacher_no_show', THURSDAY_END);

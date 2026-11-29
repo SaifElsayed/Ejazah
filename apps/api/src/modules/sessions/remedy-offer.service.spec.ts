@@ -14,9 +14,15 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { EnrollmentSide, EnrollmentTerms, HeldTime } from './enrollment-side.port.js';
+import type { MakeupOccurrence, MakeupReading } from './makeup-options.js';
 import type { ExistingRemedy, OfferedRow, OfferSession } from './remedy-offer.repository.js';
 import type { ReservedTime } from './reservations.service.js';
-import { createRemedyOffer, type RemedyOfferStore } from './remedy-offer.service.js';
+import {
+  createRemedyOffer,
+  type Offered,
+  offeredLine,
+  type RemedyOfferStore,
+} from './remedy-offer.service.js';
 import { remedyViewOf } from './remedy-offer.view.js';
 import type { SessionEventRecord } from './session-events.repository.js';
 import type { SessionTime } from './sessions.repository.js';
@@ -39,7 +45,14 @@ const SETTINGS: Record<string, number> = {
 
 let trace: string[];
 let session: OfferSession;
-let existing: ExistingRemedy | null;
+/** 003:T130 (rule d): the placement and the deadline default to a proposal's when a case omits them. */
+let existing:
+  | (Omit<ExistingRemedy, 'placement' | 'choiceClosesAt'> &
+      Partial<Pick<ExistingRemedy, 'placement' | 'choiceClosesAt'>>)
+  | null;
+/** 003:T130: the teacher's make-up times as the offer reads them; none kept by default. */
+let reading: MakeupReading;
+let switched: { remedyId: string; row: OfferedRow }[];
 let terms: EnrollmentTerms | null;
 let suspended: boolean;
 /** T071: the teacher suspended, read under the locks (N2). */
@@ -63,7 +76,10 @@ let events: SessionEventRecord[];
 
 const store: RemedyOfferStore = {
   offerSessionOf: async () => session,
-  remedyOfSession: async () => existing,
+  remedyOfSession: async () =>
+    existing === null
+      ? null
+      : { placement: 'proposal', choiceClosesAt: new Date('2026-12-06T08:00:00Z'), ...existing },
   lockAccounts: async (_tx, ids) => void trace.push(`lock users ${ids.join(',')}`),
   lockTeacherSlots: async (_tx, teacher) => void trace.push(`lock key teacher-slots ${teacher}`),
   lockSessions: async (_tx, ids) => void trace.push(`lock sessions ${ids.join(',')}`),
@@ -96,6 +112,11 @@ const store: RemedyOfferStore = {
   reofferFrozen: async (_tx, remedyId, row, fromCase) => {
     trace.push('re-offer remedy');
     reoffered.push({ remedyId, row, ...(fromCase === undefined ? {} : { fromCase }) });
+    return true;
+  },
+  switchToProposal: async (_tx, remedyId, row) => {
+    trace.push('switch remedy');
+    switched.push({ remedyId, row });
     return true;
   },
   recordEvents: async (_tx, records) => {
@@ -134,6 +155,12 @@ function offerOf() {
     settings: { read: async (key, schema) => schema.parse(SETTINGS[key]) },
     clock: async () => now,
     store: { ...store },
+    occurrences: {
+      readingOf: async () => {
+        trace.push('read make-up times');
+        return reading;
+      },
+    },
     log: {
       warn: (fields: unknown, message: string) => void warnings.push({ fields, message }),
     } as unknown as NonNullable<Parameters<typeof createRemedyOffer>[0]['log']>,
@@ -180,16 +207,23 @@ beforeEach(() => {
   inserted = [];
   reoffered = [];
   events = [];
+  reading = { kept: 0, minimum: 2, occurrences: [] };
+  switched = [];
 });
 
 describe('remedy offer: what is owed and when (FR-462, G1, A2, C1, C3)', () => {
-  it('offers nothing inside the dispute window, and the remedy at its close by the database’s clock', async () => {
-    now = new Date('2026-11-29T07:59:59.999Z');
-    expect(await offerOf().offerLocked(tx, SESSION)).toBeNull();
-    expect(inserted).toEqual([]);
-    now = new Date('2026-11-29T08:00:00Z');
-    expect(await offerOf().offerLocked(tx, SESSION)).toMatchObject({ remedyId: REMEDY });
-  });
+  // 003:T130 (SRS DEC-111, FR-MAKEUP-1 as amended, decision 6; rule d: the case was «offers nothing
+  // inside the dispute window» before it): owed as soon as settled.
+  it.each(['teacher_no_show', 'both_no_show'])(
+    'offers a %s at once, inside its dispute window (003:T130)',
+    async (status) => {
+      session = { ...session, status };
+      // The scheduled end 2026-11-26 08:00Z, a minute before.
+      now = new Date('2026-11-26T08:01:00Z');
+      expect(await offerOf().offerLocked(tx, SESSION)).toMatchObject({ remedyId: REMEDY });
+      expect(inserted.map(({ row }) => row.offeredAt)).toEqual([now]);
+    },
+  );
 
   it.each(['disputed', 'student_no_show', 'done', 'scheduled', 'cancelled_by_admin'])(
     'offers nothing for a session %s',
@@ -269,6 +303,9 @@ describe('remedy offer: the row (I3, A1, Q8)', () => {
           choiceClosesAt: new Date('2026-12-06T08:00:00Z'),
           snapshotAnswerWindowHours: 72,
           snapshotFirstSessionLeadHours: 24,
+          // 003:T130 (rule d): the teacher keeps no make-up time in this file's default.
+          placement: 'proposal',
+          fallbackReason: 'too_few_times',
         },
       },
     ]);
@@ -279,9 +316,12 @@ describe('remedy offer: the row (I3, A1, Q8)', () => {
       remedyId: REMEDY,
       sessionId: SESSION,
       enrollmentId: ENROLLMENT,
+      teacherUserId: TEACHER,
       status: 'proposed',
       proposedDate: '2026-12-17',
       reoffered: false,
+      placement: 'proposal',
+      fallbackReason: 'too_few_times',
     });
   });
 
@@ -453,6 +493,8 @@ describe('remedy offer: the locks (kernel.md, the offer row)', () => {
       `lock enrollments ${ENROLLMENT}`,
       `lock sessions ${SESSION}`,
       `lock remedies of ${SESSION}`,
+      // 003:T130 (rule d): the make-up times read under the locks, before the write.
+      'read make-up times',
       'insert remedy',
       'record remedy_offered',
     ]);
@@ -492,6 +534,8 @@ describe('remedy offer: a settings change after the offer moves no bound of it (
           counterProposedAt: new Date('2026-11-30T10:00:00Z'),
           snapshotAnswerWindowHours: first?.row.snapshotAnswerWindowHours ?? 0,
           makeupSessionId: null,
+          placement: 'proposal',
+          fallbackReason: null,
         },
         { startTimeLocal: '09:00:00', timezone: CAIRO },
       );
@@ -523,9 +567,12 @@ describe('remedy offer: a remedy a restore offers again (T061)', () => {
       remedyId: REMEDY,
       sessionId: SESSION,
       enrollmentId: ENROLLMENT,
+      teacherUserId: TEACHER,
       status: 'proposed',
       proposedDate: '2027-02-11',
       reoffered: true,
+      placement: 'proposal',
+      fallbackReason: 'too_few_times',
     });
     expect(reoffered).toEqual([
       {
@@ -538,6 +585,8 @@ describe('remedy offer: a remedy a restore offers again (T061)', () => {
           choiceClosesAt: new Date('2027-01-12T10:00:00Z'),
           snapshotAnswerWindowHours: 72,
           snapshotFirstSessionLeadHours: 24,
+          placement: 'proposal',
+          fallbackReason: 'too_few_times',
         },
       },
     ]);
@@ -604,10 +653,227 @@ describe('remedy view: no refund is offered (T111)', () => {
           counterProposedAt: null,
           snapshotAnswerWindowHours: 72,
           makeupSessionId: null,
+          placement: 'proposal',
+          fallbackReason: null,
         },
         { startTimeLocal: '09:00:00', timezone: CAIRO },
       );
       expect(view).toMatchObject({ status, canChooseRefund: false });
     },
   );
+});
+
+// 003:T130 of specs/003-booking (SRS DEC-111, FR-MAKEUP-3 as amended; B-MK's conflict check §2.3;
+// the owner's Q-5 and Q-9 (a) of 2026-11-29): where the remedy is placed. The teacher's reading
+// decides: at least the minimum kept and one free occurrence places it on the make-up times, booked
+// at once later; else today's proposal, with its fallback's reason and one warn line.
+describe('remedy offer: the placement on the make-up times (003:T130)', () => {
+  const TIME = '0199d0a0-0000-7000-8000-0000000000f1';
+  const occurrence = (state: MakeupOccurrence['state']): MakeupOccurrence => ({
+    makeupTimeId: TIME,
+    localDate: '2026-11-25',
+    startTimeLocal: '20:00:00',
+    timezone: CAIRO,
+    startsAt: new Date('2026-11-25T18:00:00Z'),
+    endsAt: new Date('2026-11-25T19:00:00Z'),
+    durationMinutes: 60,
+    state,
+  });
+
+  it('places it on the make-up times with the minimum and one free occurrence: no proposal date', async () => {
+    reading = { kept: 2, minimum: 2, occurrences: [occurrence('taken'), occurrence('free')] };
+    const offered = await offerOf().offerLocked(tx, SESSION);
+    expect(inserted).toEqual([
+      {
+        sessionId: SESSION,
+        row: {
+          status: 'proposed',
+          proposedDate: null,
+          offeredAt: now,
+          // The student's deadline (Q-4 (a)): the offer + 7 days.
+          choiceClosesAt: new Date('2026-12-06T08:00:00Z'),
+          snapshotAnswerWindowHours: 72,
+          snapshotFirstSessionLeadHours: 24,
+          placement: 'makeup_times',
+          fallbackReason: null,
+        },
+      },
+    ]);
+    expect(offered).toMatchObject({
+      placement: 'makeup_times',
+      fallbackReason: null,
+      proposedDate: null,
+    });
+  });
+
+  it.each([
+    ['too_few_times', { kept: 1, minimum: 2, free: true }],
+    ['no_free_occurrence', { kept: 3, minimum: 2, free: false }],
+  ] as const)('falls back to the proposal, %s', async (reason, { kept, minimum, free }) => {
+    reading = { kept, minimum, occurrences: [occurrence(free ? 'free' : 'busy')] };
+    const offered = await offerOf().offerLocked(tx, SESSION);
+    expect(inserted.map(({ row }) => [row.placement, row.fallbackReason, row.proposedDate])).toEqual([
+      ['proposal', reason, new Date('2026-12-17T00:00:00Z')],
+    ]);
+    expect(offered).toMatchObject({ placement: 'proposal', fallbackReason: reason });
+  });
+
+  it('writes the fallback’s one warn line beside the info line, ids and the reason only', () => {
+    const lines: { level: string; fields: unknown }[] = [];
+    const log = {
+      info: (fields: unknown) => void lines.push({ level: 'info', fields }),
+      warn: (fields: unknown) => void lines.push({ level: 'warn', fields }),
+    };
+    const offered: Offered = {
+      remedyId: REMEDY,
+      sessionId: SESSION,
+      enrollmentId: ENROLLMENT,
+      teacherUserId: TEACHER,
+      status: 'proposed',
+      proposedDate: '2026-12-17',
+      reoffered: false,
+      placement: 'proposal',
+      fallbackReason: 'no_free_occurrence',
+    };
+    offeredLine(log as never, offered);
+    offeredLine(log as never, { ...offered, placement: 'makeup_times', fallbackReason: null });
+    const info = {
+      level: 'info',
+      fields: { remedyId: REMEDY, sessionId: SESSION, enrollmentId: ENROLLMENT, action: 'offered' },
+    };
+    expect(lines).toEqual([
+      info,
+      {
+        level: 'warn',
+        fields: {
+          remedyId: REMEDY,
+          sessionId: SESSION,
+          enrollmentId: ENROLLMENT,
+          teacherUserId: TEACHER,
+          reason: 'no_free_occurrence',
+        },
+      },
+      info,
+    ]);
+  });
+
+  it('reads the make-up times under the offer’s locks, after the session and its remedy', async () => {
+    await offerOf().offer(tx, SESSION);
+    expect(trace.indexOf('read make-up times')).toBeGreaterThan(
+      trace.indexOf(`lock remedies of ${SESSION}`),
+    );
+    expect(trace.at(-2)).toBe('insert remedy');
+  });
+
+  // Q-5 (a): every remedy is placed so, the cleared suspension's and the postponement's included.
+  it.each([
+    ['postponed', {}],
+    ['cancelled_by_agreement', {}],
+    ['cancelled_by_admin', { clearedSuspension: true }],
+  ] as const)('places a %s session’s remedy on the make-up times too', async (status, options) => {
+    session = { ...session, status };
+    reading = { kept: 2, minimum: 2, occurrences: [occurrence('free')] };
+    await offerOf().offerLocked(tx, SESSION, options);
+    expect(inserted.map(({ row }) => row.placement)).toEqual(['makeup_times']);
+  });
+
+  // 003:T131 (Q-8a): a `held` remedy, its make-up withdrawn by the teacher's dispute, is offered
+  // again once the ruling leaves its session owing, with a fresh horizon.
+  it('offers a held remedy again as a new offer once the session owes', async () => {
+    existing = { id: REMEDY, status: 'held', kind: 'makeup', caseId: null };
+    reading = { kept: 2, minimum: 2, occurrences: [occurrence('free')] };
+    const offered = await offerOf().offerLocked(tx, SESSION);
+    expect(offered).toMatchObject({ reoffered: true, placement: 'makeup_times' });
+    expect(reoffered.map(({ remedyId, row }) => [remedyId, row.offeredAt])).toEqual([[REMEDY, now]]);
+  });
+
+  it('offers a held remedy nothing while its session is disputed', async () => {
+    existing = { id: REMEDY, status: 'held', kind: 'makeup', caseId: null };
+    session = { ...session, status: 'disputed' };
+    expect(await offerOf().offerLocked(tx, SESSION)).toBeNull();
+    expect(reoffered).toEqual([]);
+  });
+});
+
+// 003:T130 (FR-MAKEUP-3 as amended, «every occurrence becomes busy before a pick»; the sweep's
+// check): a remedy on the make-up times with no free occurrence left is switched to the proposal.
+describe('remedy offer: the sweep’s check of a make-up times remedy (003:T130)', () => {
+  const TIME = '0199d0a0-0000-7000-8000-0000000000f1';
+  const busy: MakeupOccurrence = {
+    makeupTimeId: TIME,
+    localDate: '2026-12-02',
+    startTimeLocal: '20:00:00',
+    timezone: CAIRO,
+    startsAt: new Date('2026-12-02T18:00:00Z'),
+    endsAt: new Date('2026-12-02T19:00:00Z'),
+    durationMinutes: 60,
+    state: 'busy',
+    withOtherTeacher: true,
+  };
+
+  beforeEach(() => {
+    existing = {
+      id: REMEDY,
+      status: 'proposed',
+      kind: 'makeup',
+      caseId: null,
+      placement: 'makeup_times',
+      choiceClosesAt: new Date('2026-12-06T08:00:00Z'),
+    };
+  });
+
+  it('switches it to the proposal with a fresh choice window when none is free, under the offer’s locks', async () => {
+    reading = { kept: 2, minimum: 2, occurrences: [busy] };
+    const done = await offerOf().recheck(tx, SESSION);
+    expect(done).toMatchObject({
+      outcome: 'switched',
+      offered: { remedyId: REMEDY, placement: 'proposal', fallbackReason: 'no_free_occurrence' },
+    });
+    expect(switched).toEqual([
+      {
+        remedyId: REMEDY,
+        row: expect.objectContaining({
+          proposedDate: new Date('2026-12-17T00:00:00Z'),
+          choiceClosesAt: new Date('2026-12-06T08:00:00Z'),
+          placement: 'proposal',
+          fallbackReason: 'no_free_occurrence',
+        }),
+      },
+    ]);
+    expect(trace.slice(0, 5)).toEqual([
+      `lock users ${[STUDENT, TEACHER].sort().join(',')}`,
+      `lock key teacher-slots ${TEACHER}`,
+      `lock enrollments ${ENROLLMENT}`,
+      `lock sessions ${SESSION}`,
+      `lock remedies of ${SESSION}`,
+    ]);
+  });
+
+  it('keeps it while one occurrence is free, and writes nothing', async () => {
+    reading = { kept: 2, minimum: 2, occurrences: [busy, { ...busy, state: 'free' }] };
+    expect(await offerOf().recheck(tx, SESSION)).toEqual({ outcome: 'kept' });
+    expect(switched).toEqual([]);
+  });
+
+  it('keeps it past its deadline, which the choice window’s end books', async () => {
+    reading = { kept: 2, minimum: 2, occurrences: [busy] };
+    now = new Date('2026-12-06T08:00:00Z');
+    expect(await offerOf().recheck(tx, SESSION)).toEqual({ outcome: 'kept' });
+    expect(switched).toEqual([]);
+  });
+
+  it('leaves a proposal remedy, or one no longer proposed, as it is', async () => {
+    reading = { kept: 2, minimum: 2, occurrences: [busy] };
+    existing = { id: REMEDY, status: 'proposed', kind: 'makeup', caseId: null, placement: 'proposal' };
+    expect(await offerOf().recheck(tx, SESSION)).toEqual({ outcome: 'not_open' });
+    existing = {
+      id: REMEDY,
+      status: 'booked',
+      kind: 'makeup',
+      caseId: null,
+      placement: 'makeup_times',
+    };
+    expect(await offerOf().recheck(tx, SESSION)).toEqual({ outcome: 'not_open' });
+    expect(switched).toEqual([]);
+  });
 });

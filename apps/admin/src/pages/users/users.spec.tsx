@@ -371,6 +371,156 @@ describe('AdminUsers: a user’s record (SRS FR-ADMIN-4)', () => {
   });
 });
 
+// 003:T134 (SRS DEC-111, Q-9 (a); the owner's Q-p-3 (a) of 2026-11-29): a teacher's record shows
+// his make-up times against the minimum and the remedies that fell back to the proposal since
+// `since` (now − `makeup_fallback_lookback_days`, 30), each linking to its enrollment on /sessions.
+const S1 = '0193a6f0-0000-7000-8000-0000000000c1';
+const S2 = '0193a6f0-0000-7000-8000-0000000000c2';
+const SINCE = '2026-10-30T09:00:00.000Z';
+const makeupTimes = {
+  kept: 1,
+  minimum: 2,
+  fallbacks: {
+    since: SINCE,
+    total: 2,
+    items: [
+      {
+        remedyId: '0193a6f0-0000-7000-8000-0000000000d1',
+        sessionId: S1,
+        enrollmentId: E1,
+        reason: 'too_few_times',
+        offeredAt: '2026-11-20T09:00:00.000Z',
+      },
+      {
+        remedyId: '0193a6f0-0000-7000-8000-0000000000d2',
+        sessionId: S2,
+        enrollmentId: E2,
+        reason: 'no_free_occurrence',
+        offeredAt: '2026-11-12T09:00:00.000Z',
+      },
+    ],
+  },
+} as const;
+
+function makeupApi(times: unknown = makeupTimes) {
+  const api = fakeApi();
+  api.users.get.query.mockImplementation(async (input) => {
+    const { targetUserId } = input as { targetUserId: string };
+    return targetUserId === U2 ? { ...teacherRecord, makeupTimes: times } : studentRecord();
+  });
+  return api;
+}
+
+describe('AdminUsers: a teacher’s make-up times (003:T134, Q-9 (a))', () => {
+  it('shows the times kept against the minimum and the fallbacks since the lookback, each linking to its enrollment', async () => {
+    await inBothLocales(
+      () => open(makeupApi(), `/users?user=${U2}`),
+      async (t, locale) => {
+        const panel = await record(t);
+        const section = within(
+          await panel.findByRole('region', { name: t('admin.users.record.makeupTimes') }),
+        );
+        expect(section.getByText(t('admin.users.record.makeupTimesKept'))).toBeTruthy();
+        expect(
+          section.getByText(t('admin.users.record.makeupTimesKeptValue', { kept: 1, minimum: 2 })),
+        ).toBeTruthy();
+        expect(
+          section.getByText(
+            t('admin.users.record.makeupFallbacks', {
+              since: dayMonthYear(SINCE, locale, panelTimeZone()),
+            }),
+          ),
+        ).toBeTruthy();
+        expect(section.getByText('2')).toBeTruthy();
+        expect(section.getByText(t('admin.users.record.makeupFallbacksNote'))).toBeTruthy();
+        expect(section.getByText(t('admin.sessions.remedy.fallback.tooFewTimes'))).toBeTruthy();
+        expect(
+          section.getByText(t('admin.sessions.remedy.fallback.noFreeOccurrence')),
+        ).toBeTruthy();
+        const links = section.getAllByRole('link', {
+          name: t('admin.users.record.makeupFallbackLink'),
+        });
+        expect(links.map((link) => link.getAttribute('href'))).toEqual([
+          `/sessions?enrollment=${E1}`,
+          `/sessions?enrollment=${E2}`,
+        ]);
+      },
+    );
+  });
+
+  it('a fallback’s link opens its enrollment on /sessions', async () => {
+    open(makeupApi(), `/users?user=${U2}`);
+    const panel = await record(ar);
+    const section = within(
+      await panel.findByRole('region', { name: ar('admin.users.record.makeupTimes') }),
+    );
+    const [, second] = section.getAllByRole('link', {
+      name: ar('admin.users.record.makeupFallbackLink'),
+    });
+    fireEvent.click(second as HTMLElement);
+    await waitFor(() => expect(currentPath()).toBe(`/sessions?enrollment=${E2}`));
+  });
+
+  it('counts every fallback since the lookback, beyond the items the server listed (round 3 (b))', async () => {
+    await inBothLocales(
+      () =>
+        open(
+          makeupApi({ ...makeupTimes, fallbacks: { ...makeupTimes.fallbacks, total: 7 } }),
+          `/users?user=${U2}`,
+        ),
+      async (t) => {
+        const panel = await record(t);
+        const section = within(
+          await panel.findByRole('region', { name: t('admin.users.record.makeupTimes') }),
+        );
+        expect(section.getByText('7')).toBeTruthy();
+        expect(section.queryByText('2')).toBeNull();
+        expect(
+          section.getAllByRole('link', { name: t('admin.users.record.makeupFallbackLink') }),
+        ).toHaveLength(2);
+      },
+    );
+  });
+
+  it('says when no remedy fell back in the lookback, with no link', async () => {
+    await inBothLocales(
+      () =>
+        open(
+          makeupApi({ ...makeupTimes, kept: 3, fallbacks: { since: SINCE, total: 0, items: [] } }),
+          `/users?user=${U2}`,
+        ),
+      async (t) => {
+        const panel = await record(t);
+        const section = within(
+          await panel.findByRole('region', { name: t('admin.users.record.makeupTimes') }),
+        );
+        expect(
+          section.getByText(t('admin.users.record.makeupTimesKeptValue', { kept: 3, minimum: 2 })),
+        ).toBeTruthy();
+        expect(section.getByText('0')).toBeTruthy();
+        expect(section.getByText(t('admin.users.record.noMakeupFallbacks'))).toBeTruthy();
+        expect(
+          section.queryByRole('link', { name: t('admin.users.record.makeupFallbackLink') }),
+        ).toBeNull();
+      },
+    );
+  });
+
+  it('draws no make-up times on a student’s record, which the server answers without them', async () => {
+    await inBothLocales(
+      () => open(makeupApi(), `/users?user=${U1}`),
+      async (t) => {
+        const panel = await record(t);
+        expect(await panel.findByText('abdullah@example.test')).toBeTruthy();
+        expect(
+          panel.queryByRole('region', { name: t('admin.users.record.makeupTimes') }),
+        ).toBeNull();
+        expect(panel.queryByText(t('admin.users.record.makeupTimesKept'))).toBeNull();
+      },
+    );
+  });
+});
+
 /** T051's dialog of each kind: its title, reason label and confirm (StudentStandingDialogs.tsx). */
 const DIALOG: Readonly<
   Record<

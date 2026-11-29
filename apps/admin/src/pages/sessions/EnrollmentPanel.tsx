@@ -23,6 +23,10 @@
 //   a `confirmed` enrollment only (a paused one is `confirmed`), its dialog's `{days}` the monitor's
 //   `enrollmentRestoreWindowDays`. An end's closing is restorable at any time: the restore's button
 //   reads `restorableUntil`, which the monitor answers for an `admin_ended` closing too.
+// - 003:T134 (SRS DEC-111, Q-9 (a), Q-8a): a remedy names its placement when the server answers
+//   one, a proposal's fallback reason, a held remedy's ruling, and each make-up of its session
+//   withdrawn before it started; and a lapse a ruling wrote (`remedy_lapsed_by_ruling`) in its
+//   own words.
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
@@ -57,16 +61,20 @@ import {
   CASE_STATUS,
   ENROLLMENT_STATUS,
   eventWords,
+  fallbackOf,
   instant,
   isOpenRemedy,
+  lapsedByRulingOf,
   ownTime,
   panelTime,
   REMEDY_KIND,
-  REMEDY_STATUS,
+  REMEDY_PLACEMENT,
+  remedyStatusOf,
   SESSION_STATUS,
   type SlotHold,
   slotHoldOf,
   TRACK,
+  withdrawnMakeupsOf,
 } from './words';
 
 export function EnrollmentPanel({ enrollmentId }: { readonly enrollmentId: string }) {
@@ -210,6 +218,8 @@ function EnrollmentDetail({ detail }: { readonly detail: MonitorDetail }) {
                 <SessionRow
                   key={each.sessionId}
                   session={each}
+                  withdrawn={withdrawnMakeupsOf(detail.sessions, each.sessionId)}
+                  lapsedByRuling={lapsedByRulingOf(detail.events, each.sessionId)}
                   onCancel={() => setOpened({ action: 'cancel', session: each })}
                   onCorrect={() => setOpened({ action: 'correct', sessionId: each.sessionId })}
                   onHandToCase={(remedyId) => setOpened({ action: 'case', remedyId })}
@@ -315,11 +325,15 @@ function EnrollmentDetail({ detail }: { readonly detail: MonitorDetail }) {
 
 function SessionRow({
   session,
+  withdrawn,
+  lapsedByRuling,
   onCancel,
   onCorrect,
   onHandToCase,
 }: {
   readonly session: MonitoredSession;
+  readonly withdrawn: readonly MonitoredSession[];
+  readonly lapsedByRuling: boolean;
   readonly onCancel: () => void;
   readonly onCorrect: () => void;
   readonly onHandToCase: (remedyId: string) => void;
@@ -360,7 +374,12 @@ function SessionRow({
         </span>
       )}
       {session.remedy === undefined ? null : (
-        <RemedyBlock remedy={session.remedy} onHandToCase={onHandToCase} />
+        <RemedyBlock
+          remedy={session.remedy}
+          withdrawn={withdrawn}
+          lapsedByRuling={lapsedByRuling}
+          onHandToCase={onHandToCase}
+        />
       )}
       <span className="row wrap gap-2">
         {session.cancellable ? (
@@ -391,9 +410,13 @@ function SessionRow({
 
 function RemedyBlock({
   remedy,
+  withdrawn,
+  lapsedByRuling,
   onHandToCase,
 }: {
   readonly remedy: MonitoredRemedy;
+  readonly withdrawn: readonly MonitoredSession[];
+  readonly lapsedByRuling: boolean;
   readonly onHandToCase: (remedyId: string) => void;
 }) {
   const t = useT();
@@ -402,14 +425,32 @@ function RemedyBlock({
   const navigate = useNavigate();
   const when = (value: string) => instant(value, t, locale, zone);
   const caseHref = remedy.caseId === undefined ? undefined : `/cases?case=${remedy.caseId}`;
+  const fallback = fallbackOf(remedy);
   return (
     <span className="stack gap-1">
       <span className="row wrap gap-2">
         <span className="text-callout text-medium">
           {t('admin.sessions.remedy.title', { kind: t(REMEDY_KIND[remedy.kind]) })}
         </span>
-        <Badge label={t(REMEDY_STATUS[remedy.status])} tone="neutral" />
+        <Badge label={t(remedyStatusOf(remedy, lapsedByRuling))} tone="neutral" />
       </span>
+      {remedy.placement === undefined ? null : (
+        <span className="text-caption">{t(REMEDY_PLACEMENT[remedy.placement])}</span>
+      )}
+      {fallback === undefined ? null : (
+        <span className="text-caption tone-warning">{t(fallback)}</span>
+      )}
+      {remedy.status === 'held' ? (
+        <span className="text-caption">{t('admin.sessions.remedy.heldNote')}</span>
+      ) : null}
+      {withdrawn.map((makeup) => (
+        <span key={makeup.sessionId} className="text-caption">
+          {t('admin.sessions.remedy.withdrawn', {
+            n: makeup.sequenceNumber,
+            time: ownTime(makeup, t, locale),
+          })}
+        </span>
+      ))}
       <span className="text-caption tone-muted">
         {t('admin.sessions.remedy.offeredAt', { when: when(remedy.offeredAt) })}
       </span>

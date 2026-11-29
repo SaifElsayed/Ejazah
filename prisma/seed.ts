@@ -183,6 +183,13 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   // each session it covers, and the interval per party per enrollment.
   ['postponement_notice_hours', 12],
   ['postponement_interval_weeks', 4],
+  // 003:T129 (SRS §3.14, DEC-111; ERD changelog rows 82 to 84): the make-up-only times kept before a
+  // new weekly time, and the days of their occurrences a student is shown.
+  ['makeup_times_minimum', 2],
+  ['makeup_time_horizon_days', 14],
+  // 003:T134 (the owner's Q-p-4 (a) of 2026-11-29; SRS §3.14): the days back a teacher's record
+  // counts the remedies that fell back from his make-up times.
+  ['makeup_fallback_lookback_days', 30],
   // 006:T002 (research R-515; SRS §3.14's eight programme rows, DEC-92, DEC-93, DEC-94; I-3, P1 (a)):
   // the programme's switch, off (0: the registry's `count` of 0 or 1); the assessment's fee in
   // piasters, 0 until an Administrator sets it (named `_price_`, B-P1 Q-B4 (a)); the assessment's

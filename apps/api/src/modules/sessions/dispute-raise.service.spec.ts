@@ -70,6 +70,10 @@ interface World {
   readonly parties?: ReadonlyMap<string, PartyStanding>;
   readonly opened?: string | null;
   readonly at?: Date;
+  /** 003:T131: the session's make-ups, its remedy, and whether the teacher joined a make-up's room. */
+  readonly makeups?: readonly { id: string; status: string; scheduledStartAt: Date }[];
+  readonly remedy?: { id: string; status: 'booked' | 'proposed' } | null;
+  readonly joined?: boolean;
 }
 
 function harness(world: World) {
@@ -77,6 +81,7 @@ function harness(world: World) {
   const lines: Array<Record<string, unknown>> = [];
   const runs: unknown[] = [];
   const settingsRead: string[] = [];
+  const signals: { to: readonly string[]; event: unknown }[] = [];
   let reads = 0;
   const store: DisputeRaiseStore = {
     sessionOfParty: async (handed, sessionId, userId) => {
@@ -102,8 +107,44 @@ function harness(world: World) {
     lockRaiser: async (_tx, userId) => {
       calls.push(['lock users', userId]);
     },
-    lockSession: async (_tx, sessionId) => {
-      calls.push(['lock sessions', sessionId]);
+    // 003:T131 (rule d: `lockSession` before it): the session and its scheduled make-ups, one call.
+    lockSessions: async (_tx, sessionIds) => {
+      calls.push(['lock sessions', sessionIds.join(',')]);
+    },
+    lockTeacherSlots: async (_tx, teacherUserId) => {
+      calls.push(['lock key teacher-slots', teacherUserId]);
+    },
+    lockRemedyOfSession: async (_tx, sessionId) => {
+      calls.push(['lock remedies of', sessionId]);
+    },
+    teacherJoinedAny: async (_tx, makeupIds, teacherUserId) => {
+      calls.push(['teacherJoinedAny', [...makeupIds], teacherUserId]);
+      return world.joined ?? false;
+    },
+    withdrawal: {
+      makeupsOf: async () => world.makeups ?? [],
+      remedyStateOf: async () => world.remedy ?? null,
+      withdrawMakeup: async (_tx, id) => {
+        calls.push(['withdrawMakeup', id]);
+        return true;
+      },
+      holdRemedy: async (_tx, id) => {
+        calls.push(['holdRemedy', id]);
+        return true;
+      },
+      lapseRemedy: async (_tx, id) => {
+        calls.push(['lapseRemedy', id]);
+        return true;
+      },
+      // PR #164 r1 Major 1 (rule d): a ruling's calls, which the raise never makes.
+      latestLapseKindOf: async () => null,
+      reviveLapsedRemedy: async (_tx, id) => {
+        calls.push(['reviveLapsedRemedy', id]);
+        return true;
+      },
+      recordEvents: async (_tx, events) => {
+        calls.push(['recordEvents', events]);
+      },
     },
     openDispute: async (_tx, dispute) => {
       calls.push(['openDispute', dispute]);
@@ -145,8 +186,16 @@ function harness(world: World) {
     level: 'info',
     destination: { write: (line) => lines.push(JSON.parse(line) as Record<string, unknown>) },
   });
+  const live = {
+    afterCommit: (to: readonly string[], event: unknown) => void signals.push({ to, event }),
+  };
   const raiseAs = (userId: string, sessionId = SESSION) =>
-    raise.raiseDispute({ userId }, { sessionId, reason: 'المعلم لم يحضر', idempotencyKey: KEY }, log);
+    raise.raiseDispute(
+      { userId },
+      { sessionId, reason: 'المعلم لم يحضر', idempotencyKey: KEY },
+      log,
+      live,
+    );
   const writes = () =>
     calls.filter(([name]) => ['openDispute', 'markDisputed', 'recordEvents'].includes(String(name)));
   const ownFields = (record: Record<string, unknown>) => {
@@ -154,7 +203,7 @@ function harness(world: World) {
     void [level, time, pid, hostname, msg];
     return own;
   };
-  return { calls, lines, runs, settingsRead, raiseAs, writes, ownFields };
+  return { calls, lines, runs, settingsRead, raiseAs, writes, ownFields, signals };
 }
 
 /** The refusal `attempt` threw: its code, its details, and whether it was marked «logged». */
@@ -396,5 +445,97 @@ describe('sessions.dispute.raise (T026, FR-473, FR-474)', () => {
       ]),
     });
     expect(await banned.raiseAs(STUDENT)).toEqual({ disputeId: DISPUTE, status: 'open' });
+  });
+});
+
+// 003:T131 of specs/003-booking (SRS DEC-111, FR-MAKEUP-1 and FR-DISPUTE-1 as amended; B-MK's conflict
+// check §2.4; the owner's Q-8a to Q-8c (a) of 2026-11-29): the remedy is offered at once, so a make-up
+// may be booked inside the window. A teacher's dispute before it starts withdraws it; a student's
+// leaves it; from the teacher's first joining of its room his dispute is refused.
+describe('sessions.dispute.raise: the make-up (003:T131, Q-8a to Q-8c)', () => {
+  const MAKEUP = '0199d0a0-0000-7000-8000-00000000e0a9';
+  const REMEDY = '0199d0a0-0000-7000-8000-00000000e0c1';
+  /** Wednesday 20:00 Cairo, after INSIDE. */
+  const MAKEUP_STARTS = new Date('2026-11-11T18:00:00Z');
+  const scheduled = { id: MAKEUP, status: 'scheduled', scheduledStartAt: MAKEUP_STARTS };
+  const booked = { id: REMEDY, status: 'booked' as const };
+
+  it('a teacher’s dispute withdraws the make-up not yet started and holds the remedy, under the key and the make-up’s lock', async () => {
+    const world = harness({ status: 'teacher_no_show', makeups: [scheduled], remedy: booked });
+    expect(await world.raiseAs(TEACHER)).toEqual({ disputeId: DISPUTE, status: 'open' });
+    const locks = world.calls.filter(([name]) => String(name).startsWith('lock'));
+    expect(locks).toEqual([
+      ['lock users', TEACHER],
+      ['lock key teacher-slots', TEACHER],
+      ['lock enrollments', [ENROLLMENT]],
+      ['lock sessions', [SESSION, MAKEUP].sort().join(',')],
+      ['lock remedies of', SESSION],
+    ]);
+    expect(world.calls).toContainEqual(['holdRemedy', REMEDY]);
+    expect(world.calls).toContainEqual(['withdrawMakeup', MAKEUP]);
+    expect(world.calls).toContainEqual([
+      'recordEvents',
+      [{ enrollmentId: ENROLLMENT, sessionId: MAKEUP, kind: 'makeup_withdrawn', occurredAt: INSIDE }],
+    ]);
+    // Q-10 (a): both parties told, the session, the make-up and the enrollment.
+    expect(world.signals).toEqual([
+      { to: [STUDENT, TEACHER], event: { type: 'session', sessionId: SESSION, enrollmentId: ENROLLMENT } },
+      { to: [STUDENT, TEACHER], event: { type: 'session', sessionId: MAKEUP, enrollmentId: ENROLLMENT } },
+      { to: [STUDENT, TEACHER], event: { type: 'enrollment', enrollmentId: ENROLLMENT } },
+    ]);
+    const warned = world.lines.filter((line) => line['msg'] === "A teacher's dispute withdrew the make-up");
+    expect(warned.map(world.ownFields)).toEqual([
+      { sessionId: SESSION, makeupSessionId: MAKEUP, disputeId: DISPUTE, action: 'makeup_withdrawn' },
+    ]);
+  });
+
+  it('a student’s dispute leaves the make-up booked, taking no key (8b)', async () => {
+    const world = harness({ status: 'teacher_no_show', makeups: [scheduled], remedy: booked });
+    await world.raiseAs(STUDENT);
+    expect(world.calls.some(([name]) => name === 'withdrawMakeup' || name === 'holdRemedy')).toBe(false);
+    expect(world.calls.some(([name]) => name === 'lock key teacher-slots')).toBe(false);
+    expect(world.signals).toEqual([]);
+  });
+
+  it('a teacher’s dispute leaves a make-up already started, and is admitted', async () => {
+    const world = harness({
+      status: 'teacher_no_show',
+      makeups: [{ ...scheduled, scheduledStartAt: new Date('2026-11-09T09:00:00Z') }],
+      remedy: booked,
+    });
+    expect(await world.raiseAs(TEACHER)).toEqual({ disputeId: DISPUTE, status: 'open' });
+    expect(world.calls.some(([name]) => name === 'withdrawMakeup')).toBe(false);
+  });
+
+  it('refuses the teacher NOT_DISPUTABLE, cause makeup_attended, once he joined the make-up’s room (8c), writing nothing', async () => {
+    const world = harness({
+      status: 'teacher_no_show',
+      makeups: [{ ...scheduled, status: 'done' }],
+      remedy: booked,
+      joined: true,
+    });
+    const thrown: unknown = await world.raiseAs(TEACHER).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(thrown).toBeInstanceOf(DomainError);
+    expect(thrown).toMatchObject({
+      code: 'NOT_DISPUTABLE',
+      details: [{ path: 'cause', code: 'makeup_attended' }],
+    });
+    expect(isRefusalLogged(thrown as DomainError)).toBe(true);
+    expect(world.calls).toContainEqual(['teacherJoinedAny', [MAKEUP], TEACHER]);
+    expect(world.writes()).toEqual([]);
+  });
+
+  it('never refuses the student for the teacher’s joining (8c is the teacher’s)', async () => {
+    const world = harness({ status: 'teacher_no_show', makeups: [scheduled], joined: true });
+    expect(await world.raiseAs(STUDENT)).toEqual({ disputeId: DISPUTE, status: 'open' });
+  });
+
+  it('refuses a withdrawn make-up NOT_DISPUTABLE, as a cancelled session', async () => {
+    const world = harness({ status: 'makeup_withdrawn' });
+    expect(await refusalOf(world.raiseAs(STUDENT))).toEqual({ code: 'NOT_DISPUTABLE', logged: true });
+    expect(world.writes()).toEqual([]);
   });
 });

@@ -332,11 +332,13 @@ function sweepOf(remedyIds: readonly string[]) {
   const mine = new Set(remedyIds);
   return createRemedyAdvance({
     transactions: transactionsOver(database),
-    offer: { offer: async () => null },
+    // 003:T130 (rule d): the make-up times check, which this file's runs never reach.
+    offer: { offer: async () => null, recheck: async () => ({ outcome: 'kept' as const }) },
     windows: createRemedyWindows({
       transactions: transactionsOver(database),
       enrollments,
       log,
+      settings,
       report: (error) => {
         reported.push(error);
       },
@@ -347,7 +349,6 @@ function sweepOf(remedyIds: readonly string[]) {
       enrollmentPage: async () => ({ items: [] }),
       lockEnrollments: async () => undefined,
     },
-    settings,
     log,
     pageSize: 2,
     clock,
@@ -355,6 +356,7 @@ function sweepOf(remedyIds: readonly string[]) {
       ...remedyAdvanceStore,
       dueForOffer: async () => [],
       frozenRemedies: async () => [],
+      makeupTimesRemedies: async () => [],
       enrollmentsSettledAmong: async () => [],
       pendingCounters: async (tx, after, limit) =>
         (await remedyAdvanceStore.pendingCounters(tx, after, 100_000))

@@ -5,7 +5,8 @@
 // one service call on the caller's own slots, the output parsed by its schema (R-API-1). `create` is
 // keyed (`idempotent-procedures.ts`). `list`'s `published` is the visibility predicate's answer, asked
 // with the session's gender, as `teacher.packages.list`'s (T069, FR-315). Mounted under
-// `teacher.slots` by `app.router.ts`.
+// `teacher.slots` by `app.router.ts`. 003:T129: `create` and `update` hand the service the request's
+// logger, for their make-up-time refusals' one line.
 import {
   slotsCreateInput,
   slotsListOutput,
@@ -27,11 +28,15 @@ export const slotsRouter = createAppRouter({
     admits: 'approved',
     input: slotsCreateInput,
     output: teacherSlot,
-  }).mutation(({ ctx, input }) => ctx.services.catalog.slots.create(ctx.caller.userId, input)),
+  }).mutation(({ ctx, input }) =>
+    ctx.services.catalog.slots.create(ctx.caller.userId, input, ctx.log),
+  ),
 
   update: teacherProcedure({
     admits: 'approved',
     input: slotsUpdateInput,
     output: teacherSlot,
-  }).mutation(({ ctx, input }) => ctx.services.catalog.slots.update(ctx.caller.userId, input)),
+  }).mutation(({ ctx, input }) =>
+    ctx.services.catalog.slots.update(ctx.caller.userId, input, ctx.log),
+  ),
 });

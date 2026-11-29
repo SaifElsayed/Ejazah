@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { AssessmentOutcome } from '../sessions/index.js';
 import {
+  nextDueOf,
   type NoOfferFacts,
   noOfferStep,
   offerDueOf,
@@ -177,5 +178,26 @@ describe('past pay_by_at unpaid: the lapse or the pay_blocked item (FR-706, FR-7
         }),
       ),
     ).toBe('raise_pay_blocked');
+  });
+});
+
+// PR #164 r1 Minor 1 (003:T131, Q-12 (a): a make-up copies its original's `programme_month`, a
+// withdrawn one too): a `makeup_withdrawn` make-up holds no time (ERD §15 rule 19), so its end is no
+// end of the month. Saif's example, Cairo UTC+2 in December: month 2's last session Thu 12/10
+// 18:00–18:45 a Teacher-No-Show, its make-up booked Sat 12/19 16:00 then withdrawn on the teacher's
+// dispute, the re-booked one Mon 12/14 20:00–20:45: the due point is 12/14 20:45, never 12/19 16:45.
+describe('the due point leaves out a withdrawn make-up (PR #164 r1 Minor 1)', () => {
+  const MONDAY_1214_2045 = new Date('2026-12-14T18:45:00Z');
+  const sessions = [
+    { programmeMonth: 1, endsAt: new Date('2026-12-03T16:45:00Z'), status: 'done' },
+    { programmeMonth: 2, endsAt: new Date('2026-12-10T16:45:00Z'), status: 'teacher_no_show' },
+    { programmeMonth: 2, endsAt: new Date('2026-12-19T14:45:00Z'), status: 'makeup_withdrawn' },
+    { programmeMonth: 2, endsAt: MONDAY_1214_2045, status: 'scheduled' },
+  ];
+
+  it('is Mon 12/14 20:45, the re-booked make-up’s end, not the withdrawn one’s Sat 12/19 16:45', () => {
+    expect(nextDueOf({ plan: 'monthly', monthsPaid: 2, monthCount: 3, sessions })).toEqual(
+      MONDAY_1214_2045,
+    );
   });
 });

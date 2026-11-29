@@ -1058,6 +1058,7 @@
       "cancelledByAgreement": "Cancelled by agreement",
       "disputed": "Disputed",
       "done": "Done",
+      "makeupWithdrawn": "Withdrawn",
       "postponed": "Postponed",
       "scheduled": "Upcoming",
       "studentNoShow": "Student absent",
@@ -1469,6 +1470,26 @@
       "slot": "{date} · {time}",
       "title": "Make-up session"
     },
+    "makeupTimes": {
+      "confirm": {
+        "book": "Book this time",
+        "text": "The make-up session is booked at this time at once.",
+        "title": "Confirm the make-up time"
+      },
+      "empty": "No make-up times are open right now.",
+      "held": "The make-up is on hold until the administration rules on this session’s dispute.",
+      "hint": {
+        "busy": "Booked for you",
+        "busyWithOtherTeacher": "Booked for you with another teacher",
+        "taken": "Booked"
+      },
+      "refused": {
+        "taken": "This time is no longer free; choose another."
+      },
+      "text": "Choose one of the teacher’s make-up times and the make-up session is booked there at once. If you have not chosen by the deadline, the nearest free time is booked.",
+      "title": "The teacher’s make-up times",
+      "waitingRuling": "This session is under dispute; you can choose the make-up time after the administration's decision."
+    },
     "profile": {
       "birthDate": "Date of birth",
       "changePhoto": "Change photo",
@@ -1503,6 +1524,7 @@
         "booked": "Make-up booked",
         "counterProposed": "Your proposal awaits the teacher",
         "frozen": "Make-up on hold",
+        "held": "Make-up on hold until the ruling",
         "proposed": "Make-up time proposed, awaiting you",
         "refundCase": "Refund with the administration"
       },
@@ -1809,6 +1831,7 @@
         "booked": "Make-up booked",
         "counterProposed": "The student’s proposal awaits you",
         "frozen": "Make-up on hold",
+        "held": "Make-up on hold until the ruling",
         "proposed": "Make-up proposed, awaiting the student",
         "refundCase": "Refund with the administration"
       },
@@ -1986,6 +2009,40 @@
         "studentProposal": "Student's proposal",
         "title": "Another time for the make-up"
       }
+    },
+    "makeupTimes": {
+      "a11y": {
+        "delete": "Delete the {day} {time} make-up time"
+      },
+      "add": "Add",
+      "bookedOn": "Booked on {date}",
+      "deleteSheet": {
+        "confirm": "Delete the time",
+        "text": "It will no longer be offered for make-up sessions.",
+        "title": "Delete the {day} {time} make-up time?"
+      },
+      "editor": {
+        "error": {
+          "overlap": "This time overlaps one of your slots or another make-up time."
+        },
+        "newTitle": "New make-up time",
+        "save": "Save the make-up time"
+      },
+      "empty": "No make-up times yet.",
+      "homeWarning": "Add {count, plural, one {# make-up time} other {# make-up times}} on the Slots page so you can add package slots.",
+      "line": "You need at least {count, plural, one {# make-up time} other {# make-up times}} before package slots. They never appear in package booking; your students book make-up sessions on them.",
+      "refused": {
+        "booked": "A make-up session is booked on it, so it cannot be deleted now.",
+        "minimum": "It cannot be deleted: you need at least {count, plural, one {# make-up time} other {# make-up times}}. Add another first.",
+        "notFound": "This time no longer exists."
+      },
+      "required": {
+        "text": "A weekly slot cannot be added until you have the make-up times needed.",
+        "title": "Add your make-up times first"
+      },
+      "time": "{day} · {time} · {minutes} min",
+      "title": "Make-up times",
+      "warning": "Add {count, plural, one {# make-up time} other {# make-up times}} so you can add package slots."
     },
     "packages": {
       "activate": "Activate",

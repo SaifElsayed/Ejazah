@@ -21,12 +21,17 @@ export interface OpenRemedy {
   readonly enrollmentId: string;
 }
 
-/** The statuses of an open remedy, `frozen` included (data-model.md §3, F1). */
+/**
+ * The statuses of an open remedy, `frozen` included (data-model.md §3, F1); 003:T131 (SRS DEC-111,
+ * Q-8a): `held` too, its make-up withdrawn by the teacher's dispute until the ruling, so an
+ * enrollment does not complete over it and an end hands it to its case.
+ */
 export const OPEN_REMEDY_STATUSES = [
   'awaiting_choice',
   'proposed',
   'counter_proposed',
   'frozen',
+  'held',
 ] as const;
 
 /** The pending counter-proposal's columns, cleared when the remedy is no longer open (rule 42). */

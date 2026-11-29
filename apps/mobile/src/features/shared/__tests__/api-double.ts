@@ -129,6 +129,13 @@ export function fakeProcedures() {
         create: { mutate: procedure() },
         update: { mutate: procedure() },
       },
+      // 003:T132: the teacher's make-up-only times; the list refused NOT_FOUND unless a case plants
+      // an answer (006:T019's precedent), so a screen that reads it beside another draws nothing.
+      makeupTimes: {
+        list: { query: notFound() },
+        create: { mutate: procedure() },
+        delete: { mutate: procedure() },
+      },
       // B31 (T051): the teacher's students and day.
       students: {
         list: { query: procedure() },

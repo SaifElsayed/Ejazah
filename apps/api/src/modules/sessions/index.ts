@@ -387,7 +387,26 @@ export {
   type MakeupOperation,
   type MakeupRefusal,
   makeupRefusalOf,
+  type MakeupTimeBooked,
+  type MakeupTimeBookingInput,
 } from './makeup-booking.service.js';
+/**
+ * 003:T130 of specs/003-booking (SRS DEC-111): the occurrences of a teacher's make-up-only times a
+ * remedy is placed on, offered and booked at once on (`makeup-options.ts`), on the caller's
+ * transaction and locks.
+ */
+export {
+  createMakeupOccurrences,
+  type MakeupOccurrence,
+  type MakeupOccurrences,
+  type MakeupReading,
+  placementOf,
+} from './makeup-options.js';
+/**
+ * 003:T134 (the owner's Q-p-3 (a) of 2026-11-29): the remedies of a teacher's sessions that fell back
+ * from his make-up times, for `users.get`'s record; on the caller's transaction, no lock.
+ */
+export { type MakeupFallback, makeupFallbacksOf } from './makeup-options.repository.js';
 /**
  * T022 of specs/004-sessions (FR-458, SC-411): what the `expire-cancellation-requests` sweep runs,
  * each pending request whose session has started expired on its own transaction under
@@ -481,10 +500,7 @@ export {
  * on the administrator call's transaction; the `cases` namespace of the administrator surface.
  */
 export { type CaseQueue, createCaseQueue } from './case-queue.service.js';
-export {
-  type CaseClosingService,
-  createCaseClosing,
-} from './case-closing.service.js';
+export { type CaseClosingService, createCaseClosing } from './case-closing.service.js';
 export { casesAdminRouter } from './cases-admin.router.js';
 /**
  * T036 (FR-486; research R-313): a suspended student's case closed, cleared (its sessions offered)
@@ -583,11 +599,7 @@ export type {
   HeldFileKind,
   HeldFileLink,
 } from './dispute-held-files.port.js';
-export type {
-  DisputeChat,
-  DisputeChatMessage,
-  DisputeChatPage,
-} from './dispute-chat.port.js';
+export type { DisputeChat, DisputeChatMessage, DisputeChatPage } from './dispute-chat.port.js';
 /**
  * T060 of specs/004-sessions (FR-452, FR-453; research R-322, «The complaint» and «The decision»):
  * `sessions.complaint.raise` reaches the surface through `createSessionsServices`
@@ -690,3 +702,7 @@ export async function partyOfSession(
 // the scheduled sessions ending in a window, through ERD §14's partial index on scheduled sessions;
 // no lock (the sweep reads the committed instants, so a recomputed start is honoured).
 export { scheduledEndingWithin, type SessionToRemind } from './sessions.repository.js';
+
+// 003:T129 (SRS DEC-111; the owner's «موافق (أ)» of 2026-11-29): catalog's `MakeupTimeBookings`
+// port's answer, the earliest scheduled make-up booked on each make-up time, bound by `main.ts`.
+export { makeupTimeBookingsOf } from './makeup-time-bookings.repository.js';

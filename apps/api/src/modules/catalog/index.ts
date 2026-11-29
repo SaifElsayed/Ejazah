@@ -59,6 +59,20 @@ import {
   updateSlot,
 } from './slots.repository.js';
 import { SlotsService, type SlotsStore, type TeacherSlots } from './slots.service.js';
+// 003:T129 (SRS DEC-111): a teacher's make-up-only times.
+import type { MakeupTimeBookings } from './makeup-times.port.js';
+import {
+  insertMakeupTime,
+  keptMakeupTimesOf,
+  lockMakeupTimes,
+  ownsKeptMakeupTime,
+  softDeleteMakeupTime,
+} from './makeup-times.repository.js';
+import {
+  MakeupTimesService,
+  type MakeupTimesStore,
+  type TeacherMakeupTimes,
+} from './makeup-times.service.js';
 import {
   changePackage,
   deactivatePreProgrammeIjazah,
@@ -150,6 +164,8 @@ export interface CatalogServices {
   readonly packages: Pick<PackagesService, 'list' | 'create' | 'update' | 'averagePrice'>;
   /** `teacher.slots.*` (T019). */
   readonly slots: TeacherSlots;
+  /** 003:T129: `teacher.makeupTimes.*` (SRS DEC-111). */
+  readonly makeupTimes: TeacherMakeupTimes;
   /**
    * `teacher.signature.get` (T003 of specs/005-certification), built apart by
    * `createTeacherSignatureService`, since it needs the storage port, and composed by `main.ts`.
@@ -165,8 +181,13 @@ export interface CatalogServiceDependencies {
   readonly database: Database;
   /** The kernel's idempotency, keying `teacher.packages.create` and `teacher.slots.create`. */
   readonly idempotency: Pick<IdempotencyService<Transaction>, 'run'>;
-  /** 003:T113: the settings `teacher.packages.averagePrice` reads (`price_average_min_teachers`). */
+  /**
+   * 003:T113: the settings `teacher.packages.averagePrice` reads (`price_average_min_teachers`);
+   * 003:T129: `makeup_times_minimum`, which the slots and the make-up times read.
+   */
   readonly settings: SettingsReader;
+  /** 003:T129: sessions' answer to the make-ups booked on a time, bound by `main.ts`. */
+  readonly makeupTimeBookings: MakeupTimeBookings;
 }
 
 /**
@@ -187,6 +208,30 @@ function slotsStoreOver(database: Database): SlotsStore {
     activeSlotsOf,
     insertSlot,
     updateSlot,
+    // 003:T129: the kept make-up times, which the overlap and the minimum read.
+    keptMakeupTimesOf,
+  };
+}
+
+/**
+ * 003:T129: the make-up times' store: this module's rows and locks, the slots it checks the overlap
+ * against, the database's clock, and the account's lock and zone and whether the teacher is
+ * published through identity's entry, as the slots' store.
+ */
+function makeupTimesStoreOver(database: Database): MakeupTimesStore {
+  return {
+    run: transactionsOver(database).run,
+    lockAccount,
+    lockTeacherSlots,
+    lockMakeupTimes,
+    isPublished: isPublishedTeacher,
+    accountTimezone,
+    clock: clockTimestamp,
+    keptMakeupTimesOf,
+    ownsKeptMakeupTime,
+    activeSlotsOf,
+    insertMakeupTime,
+    softDeleteMakeupTime,
   };
 }
 
@@ -199,6 +244,7 @@ export function createCatalogServices({
   database,
   idempotency,
   settings,
+  makeupTimeBookings,
 }: CatalogServiceDependencies): Omit<CatalogServices, 'signature'> {
   return {
     packages: new PackagesService({
@@ -208,7 +254,13 @@ export function createCatalogServices({
       idempotency,
       settings,
     }),
-    slots: new SlotsService({ store: slotsStoreOver(database), use, idempotency }),
+    slots: new SlotsService({ store: slotsStoreOver(database), use, idempotency, settings }),
+    makeupTimes: new MakeupTimesService({
+      store: makeupTimesStoreOver(database),
+      bookings: makeupTimeBookings,
+      settings,
+      idempotency,
+    }),
   };
 }
 
@@ -263,6 +315,13 @@ export { packagesRouter } from './packages.router.js';
 /** The `teacher.slots` namespace, mounted by `app.router.ts` (T019). */
 export { slotsRouter } from './slots.router.js';
 /**
+ * 003:T129 (SRS DEC-111): the `teacher.makeupTimes` namespace, mounted by `app.router.ts`; the port
+ * through which the make-up times ask sessions, which `main.ts` binds to sessions' entry; the
+ * service's surface.
+ */
+export { makeupTimesRouter } from './makeup-times.router.js';
+export type { MakeupTimeBookings, TeacherMakeupTimes };
+/**
  * The active slots of the lengths of each teacher's active packages, on the caller's transaction:
  * what booking's discovery read decides is free (T026, R-205). 006:T004: a programme package's
  * teacher's slots at least the third argument long (the assessment's length, named only while the
@@ -283,6 +342,15 @@ export { readSlot } from './slots.repository.js';
  */
 export { lockTeacherSlots, slotsOf as teacherSlotsOf } from './slots.repository.js';
 export type { SlotRow } from './slots.service.js';
+/**
+ * 003:T130 (SRS DEC-111, FR-MAKEUP-3 as amended): a teacher's kept make-up times, on the caller's
+ * transaction, with no lock: sessions' remedy offer, options and booking read them after the
+ * teacher's account and `lockKey('teacher-slots', …)`, which every make-up time's write takes first,
+ * and lock their rows through the kernel's `lockRows(tx, 'makeup_times', …)` (kernel.md, the
+ * booking's row), as `readSlot` and `teacherSlotsOf` above serve the counter-proposal.
+ */
+export { keptMakeupTimesOf } from './makeup-times.repository.js';
+export type { MakeupTimeRow } from './makeup-times.service.js';
 /**
  * An active package's teacher and terms by its id alone, for booking's sheet (T032, FR-350).
  * 006:T004 (R-503): a union on `isProgramme`: a count and a length, or a programme package's three

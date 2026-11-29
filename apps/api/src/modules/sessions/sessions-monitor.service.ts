@@ -89,6 +89,10 @@ import type {
 import { isCorrectable } from './outcome-correction.js';
 import { type SessionProgress, sessionProgress } from './progress.js';
 import { answerClosesAt, bookingRetriedUntil } from './remedy-deadlines.js';
+import { TIME_FREEING_STATUSES } from './sessions.repository.js';
+
+/** 003:T131: the statuses that free a session's time: such a make-up never started. */
+const FREEING: ReadonlySet<string> = new Set(TIME_FREEING_STATUSES);
 import { teacherNoShowCountsOf } from './repeated-absence.repository.js';
 import { REPEATED_ABSENCE_FLAG_SETTING, repeatedAbsenceFlagCount } from './repeated-absence.service.js';
 import {
@@ -453,6 +457,9 @@ export function createSessionsMonitor({
       ...(remedy.caseId === null ? {} : { caseId: remedy.caseId }),
       ...(remedy.decidedAt === null ? {} : { decidedAt: remedy.decidedAt.toISOString() }),
       ...(retriedUntil === undefined ? {} : { bookingRetriedUntil: retriedUntil.toISOString() }),
+      // 003:T130 (Q-9 (a)): where the make-up is placed, and why a proposal fell back.
+      placement: remedy.placement,
+      ...(remedy.fallbackReason === null ? {} : { fallbackReason: remedy.fallbackReason }),
     };
   };
 
@@ -541,6 +548,15 @@ export function createSessionsMonitor({
             );
       const heldUntil = hold.releasedAt === undefined ? until : undefined;
       const proposalTime = { startTimeLocal: slot.startTimeLocal, timezone: terms.timezone };
+      // 003:T131 (Q-8d (a)): each session's make-up's own start, the earliest that holds time.
+      const makeupStartsAt = new Map<string, Date>();
+      for (const one of sessions) {
+        if (one.makeupFor === null || FREEING.has(one.status)) continue;
+        const known = makeupStartsAt.get(one.makeupFor.sessionId);
+        if (known === undefined || one.startsAt < known) {
+          makeupStartsAt.set(one.makeupFor.sessionId, one.startsAt);
+        }
+      }
       return {
         enrollment: {
           ...summary,
@@ -571,7 +587,8 @@ export function createSessionsMonitor({
               {
                 status: session.status,
                 scheduledEndAt: session.endsAt,
-                hasRemedy: session.remedy !== null,
+                // 003:T131 (Q-8d (a)): until its make-up's own start, never from the offer.
+                makeupStartsAt: makeupStartsAt.get(session.id) ?? null,
                 everDisputed: disputed.has(session.id),
               },
               { now, disputeWindowHours: windowHours },

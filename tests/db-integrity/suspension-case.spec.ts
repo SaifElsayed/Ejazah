@@ -79,6 +79,9 @@ const SETTINGS: Record<string, number> = {
   makeup_choice_window_days: 7,
   makeup_counter_answer_hours: 72,
   first_session_lead_hours: 24,
+  // 003:T130 (rule d): the make-up-only times every offer now reads, as seeded.
+  makeup_times_minimum: 2,
+  makeup_time_horizon_days: 14,
   slot_release_buffer_weeks: 0,
   slot_hold_ttl_minutes: 10,
   slot_hold_grace_minutes: 5,

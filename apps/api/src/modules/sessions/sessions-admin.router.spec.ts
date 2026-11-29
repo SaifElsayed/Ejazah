@@ -329,7 +329,11 @@ describe('sessions.monitor (T024, FR-479, FR-480)', () => {
       'RATE_LIMITED',
     );
     expect(counted).toEqual([
-      ['rate_limit_search', { kind: 'administrator', adminId: SPEC_ADMIN }, 'sessions.monitor.list'],
+      [
+        'rate_limit_search',
+        { kind: 'administrator', adminId: SPEC_ADMIN },
+        'sessions.monitor.list',
+      ],
     ]);
     expect(opened).toBe(0);
   });
@@ -540,12 +544,22 @@ const CORRECT = {
   idempotencyKey: 'spec-revise-key-0001',
 };
 
+/** 003:T131 (Q-s2-3 (a)): what each correction handed the service as its live list. */
+const correctionLive: string[] = [];
+
 function correctSurface(replayed = false) {
   const reached: unknown[][] = [];
   const contexts = adminContextsOver({
     review: {
-      revise: async (_tx: unknown, adminId: string, given: { readonly reason: string }) => {
+      revise: async (
+        _tx: unknown,
+        adminId: string,
+        given: { readonly reason: string },
+        live?: { readonly afterCommit?: unknown },
+      ) => {
         reached.push(['revise', adminId, given]);
+        // 003:T131 (Q-s2-3 (a)): the request's live list handed on.
+        correctionLive.push(typeof live?.afterCommit);
         if (given.reason === 'refuse') {
           throw new DomainError('RULING_FINAL', undefined, {
             details: [{ path: 'cause', code: 'remedy_offered' }],
@@ -567,6 +581,12 @@ function correctSurface(replayed = false) {
 }
 
 describe('sessions.review.revise (T059)', () => {
+  it('hands the service the request’s after-commit list (003:T131, Q-s2-3 (a))', async () => {
+    correctionLive.length = 0;
+    await correctSurface().as(VERIFIED).sessions.review.revise(CORRECT);
+    expect(correctionLive).toEqual(['function']);
+  });
+
   it('answers the first run’s result and audits session.outcome_corrected on the session with the reason', async () => {
     const { as, written, reached } = correctSurface();
     expect(await as(VERIFIED).sessions.review.revise(CORRECT)).toEqual({

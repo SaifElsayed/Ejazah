@@ -5,6 +5,7 @@
 import type { SessionStatus } from '@ijazah/contracts';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
+import { makeupStartsAtOf } from './makeup-withdrawal.repository.js';
 import type { RecordedOutcome } from './session-events.repository.js';
 
 /** A session as a revision or a correction decides on it. */
@@ -13,8 +14,11 @@ export interface SessionToRevise {
   readonly enrollmentId: string;
   readonly status: SessionStatus;
   readonly scheduledEndAt: Date;
-  /** A `session_remedies` row exists for it. */
-  readonly hasRemedy: boolean;
+  /** 003:T131 (Q-8d (a)): its make-up's own start; null while none is booked. */
+  readonly makeupStartsAt: Date | null;
+  /** 003:T131 (Q-s2-3 (a)): the session's own copies of its parties, told of a withdrawal. */
+  readonly studentUserId: string;
+  readonly teacherUserId: string;
 }
 
 /** The session, with no lock; null when there is none (a soft-deleted one left out, T148). */
@@ -29,7 +33,8 @@ export async function sessionToRevise(
       enrollmentId: true,
       status: true,
       scheduledEndAt: true,
-      remedy: { select: { id: true } },
+      studentUserId: true,
+      teacherUserId: true,
     },
   });
   if (row === null) return null;
@@ -38,7 +43,9 @@ export async function sessionToRevise(
     enrollmentId: row.enrollmentId,
     status: row.status,
     scheduledEndAt: row.scheduledEndAt,
-    hasRemedy: row.remedy !== null,
+    makeupStartsAt: await makeupStartsAtOf(tx, sessionId),
+    studentUserId: row.studentUserId,
+    teacherUserId: row.teacherUserId,
   };
 }
 

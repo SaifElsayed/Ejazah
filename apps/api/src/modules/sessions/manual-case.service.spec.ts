@@ -323,7 +323,8 @@ describe('cases.openManual with remedyId: the remedy handed to the student’s m
         'read remedy',
         'open case admin_opened_for_student on enrollment',
         // The four open statuses; `handOver` clears the counter's columns (H3, rule 42).
-        'hand over remedy from awaiting_choice|proposed|counter_proposed|frozen',
+        // 003:T131 (item 7 (c); rule d): `held` among the statuses handed.
+        'hand over remedy from awaiting_choice|proposed|counter_proposed|frozen|held',
         'event remedy_handed_to_case',
       ]);
       expect(lines).toEqual([]);

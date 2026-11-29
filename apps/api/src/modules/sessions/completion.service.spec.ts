@@ -166,6 +166,8 @@ describe('completeIfDue (T015, FR-449)', () => {
       settled('teacher_no_show', { remedyStatus: 'counter_proposed' }),
     ],
     ['a frozen remedy', settled('cancelled_by_admin', { remedyStatus: 'frozen' })],
+    // 003:T131 (SRS DEC-111, Q-8a): its make-up withdrawn by the teacher's dispute, until the ruling.
+    ['a held remedy (003:T131)', settled('teacher_no_show', { remedyStatus: 'held' })],
   ])('holds it while there is %s (postponed)', async (_name, session) => {
     const { completion, completed } = world({ sessions: [...DELIVERED, session] });
     expect(await completion.completeIfDue(tx, ENROLLMENT)).toBe(false);

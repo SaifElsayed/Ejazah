@@ -41,13 +41,14 @@ export interface ChainSession {
 
 /** The statuses that consume a session (SRS §3.8.3; `progress.ts`). */
 const CONSUMED: ReadonlySet<SessionStatus> = new Set(['done', 'student_no_show']);
-/** A remedy still to give its make-up. */
+/** A remedy still to give its make-up; 003:T131 (Q-8a): `held`, its make-up withdrawn until the ruling. */
 const PENDING_REMEDIES: ReadonlySet<RemedyRowStatus> = new Set([
   'awaiting_choice',
   'proposed',
   'counter_proposed',
   'frozen',
   'booked',
+  'held',
 ]);
 const OWING: ReadonlySet<SessionStatus> = new Set(OWING_STATUSES);
 const WAITING: AssessmentOutcome = { kind: 'waiting' };
@@ -68,7 +69,8 @@ function settledOf(session: ChainSession): AssessmentOutcome {
 export function assessmentOutcomeOf(sessions: readonly ChainSession[]): AssessmentOutcome {
   const makeupOf = new Map<string, ChainSession>();
   for (const session of sessions) {
-    if (session.makeupForSessionId === null) continue;
+    // 003:T131: a withdrawn make-up gives nothing; the chain stays on its original's remedy.
+    if (session.makeupForSessionId === null || session.status === 'makeup_withdrawn') continue;
     const known = makeupOf.get(session.makeupForSessionId);
     if (known === undefined || known.sequenceNumber < session.sequenceNumber) {
       makeupOf.set(session.makeupForSessionId, session);
