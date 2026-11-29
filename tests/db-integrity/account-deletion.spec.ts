@@ -370,6 +370,9 @@ const DIRECTORY_SETTINGS: Readonly<Record<string, number>> = {
   repeated_absence_flag_count: 5,
   cancellation_requests_recent_days: 30,
   ban_restore_window_days: 14,
+  // 003:T134 (rule d): a teacher's record reads his make-up times' minimum and lookback, as seeded.
+  makeup_times_minimum: 2,
+  makeup_fallback_lookback_days: 30,
 };
 const directorySettings: SettingsReader = {
   read: async (key, schema) => {
