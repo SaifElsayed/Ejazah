@@ -85,7 +85,8 @@ const disputeRouter = createAppRouter({
     input: sessionsDisputeRaiseInput,
     output: sessionsDisputeRaiseOutput,
   }).mutation(({ ctx, input }) =>
-    ctx.services.sessions.raiseDispute({ userId: ctx.caller.userId }, input, ctx.log),
+    // 003:T131: the request's after-commit list carries a withdrawn make-up's signals.
+    ctx.services.sessions.raiseDispute({ userId: ctx.caller.userId }, input, ctx.log, ctx.live),
   ),
 });
 

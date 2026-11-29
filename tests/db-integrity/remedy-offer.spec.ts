@@ -310,16 +310,17 @@ describe('advance-remedies over this file’s rows, run twice (T028, R-API-14, Q
         enrollmentPage: (tx, filter, cursor, size) =>
           enrollments.enrollmentPage(tx, { ...filter, enrollmentIds: myEnrollments }, cursor, size),
       },
-      settings,
       log: SILENT,
       pageSize: 2,
       clock: async () => at,
       store: {
         ...remedyAdvanceStore,
-        dueForOffer: async (tx, endedBy, after, limit) =>
-          (await remedyAdvanceStore.dueForOffer(tx, endedBy, after, 10_000))
+        // 003:T130 (rule d): the due read takes no instant; the make-up times check reads none here.
+        dueForOffer: async (tx, after, limit) =>
+          (await remedyAdvanceStore.dueForOffer(tx, after, 10_000))
             .filter(({ sessionId }) => mine.has(sessionId))
             .slice(0, limit),
+        makeupTimesRemedies: async () => [],
         frozenRemedies: async (tx, after, limit) =>
           (await remedyAdvanceStore.frozenRemedies(tx, after, 10_000))
             .filter(({ remedyId }) => remedyId === frozenId)

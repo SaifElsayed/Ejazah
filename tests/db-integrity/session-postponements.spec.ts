@@ -440,7 +440,8 @@ describe('a postponed session never offered, as the sweep and an end read it (Q-
       postponementId,
     ]);
     const due = await database.$transaction((tx) =>
-      remedyAdvanceStore.dueForOffer(tx, new Date(), undefined, 100_000),
+      // 003:T130 (rule d): the due read takes no instant.
+      remedyAdvanceStore.dueForOffer(tx, undefined, 100_000),
     );
     expect(due.map(({ sessionId }) => sessionId)).toContain(w.inWeek);
     // An end's case covers it as owed never offered (`case-covers.repository.ts`, through the queue).

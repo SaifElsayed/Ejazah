@@ -11,10 +11,12 @@ const END = new Date('2026-11-08T10:00:00Z');
 const WINDOW = { disputeWindowHours: 72 };
 const OPEN = new Date('2026-11-09T10:00:00Z');
 const CLOSES = new Date('2026-11-11T10:00:00Z');
+/** 003:T131 (rule d: «a remedy» before it): a make-up that started before OPEN. */
+const STARTED = new Date('2026-11-09T09:00:00Z');
 const correctable = {
   status: 'done' as const,
   scheduledEndAt: END,
-  hasRemedy: false,
+  makeupStartsAt: null,
   everDisputed: false,
 };
 
@@ -44,8 +46,8 @@ describe('isCorrectable (FR-439)', () => {
     expect(isCorrectable(correctable, { ...WINDOW, now: CLOSES })).toBe(false);
   });
 
-  it('refuses a session with a remedy', () => {
-    expect(isCorrectable({ ...correctable, hasRemedy: true }, { ...WINDOW, now: OPEN })).toBe(
+  it('refuses a session whose make-up has started (003:T131, Q-8d)', () => {
+    expect(isCorrectable({ ...correctable, makeupStartsAt: STARTED }, { ...WINDOW, now: OPEN })).toBe(
       false,
     );
   });
@@ -59,7 +61,7 @@ describe('isCorrectable (FR-439)', () => {
 
 // T059 (B39's conflict check, F2): the refusal the correction answers, by the one function
 // `isCorrectable` reads, in the note's order: `not_settled`, `SESSION_UNDER_REVIEW`,
-// `DISPUTE_OPEN`, `RULING_FINAL` (`window_closed`, then `remedy_offered`), then `ruled`.
+// `DISPUTE_OPEN`, `RULING_FINAL` (`window_closed`, then `makeup_started`), then `ruled`.
 describe('correctionRefusal (T059, F2)', () => {
   const at = { ...WINDOW, now: OPEN };
 
@@ -73,20 +75,20 @@ describe('correctionRefusal (T059, F2)', () => {
   ] as const)('refuses a %s session %o, whatever else holds', (status, refusal) => {
     expect(
       correctionRefusal(
-        { status, scheduledEndAt: END, hasRemedy: true, everDisputed: true },
+        { status, scheduledEndAt: END, makeupStartsAt: STARTED, everDisputed: true },
         { ...WINDOW, now: CLOSES },
       ),
     ).toEqual(refusal);
   });
 
-  it('refuses RULING_FINAL window_closed before remedy_offered, and both before ruled', () => {
+  it('refuses RULING_FINAL window_closed before makeup_started, and both before ruled', () => {
     const closed = { ...WINDOW, now: CLOSES };
     expect(
-      correctionRefusal({ ...correctable, hasRemedy: true, everDisputed: true }, closed),
+      correctionRefusal({ ...correctable, makeupStartsAt: STARTED, everDisputed: true }, closed),
     ).toEqual({ code: 'RULING_FINAL', cause: 'window_closed' });
-    expect(correctionRefusal({ ...correctable, hasRemedy: true, everDisputed: true }, at)).toEqual({
+    expect(correctionRefusal({ ...correctable, makeupStartsAt: STARTED, everDisputed: true }, at)).toEqual({
       code: 'RULING_FINAL',
-      cause: 'remedy_offered',
+      cause: 'makeup_started',
     });
     expect(correctionRefusal({ ...correctable, everDisputed: true }, at)).toEqual({
       code: 'CONFLICT',
@@ -98,7 +100,7 @@ describe('correctionRefusal (T059, F2)', () => {
     const cases = [
       { ...correctable },
       { ...correctable, status: 'under_threshold' as const },
-      { ...correctable, hasRemedy: true },
+      { ...correctable, makeupStartsAt: STARTED },
       { ...correctable, everDisputed: true },
     ];
     for (const session of cases) {
@@ -107,5 +109,28 @@ describe('correctionRefusal (T059, F2)', () => {
         expect(correctionRefusal(session, when) === null).toBe(isCorrectable(session, when));
       }
     }
+  });
+});
+
+// 003:T131 of specs/003-booking (SRS DEC-111, FR-439's note; the owner's Q-8d (a) of 2026-11-29): a
+// correction is admitted until the sooner of the window's end and the make-up's own start.
+describe('isCorrectable: until the make-up starts (003:T131, Q-8d)', () => {
+  const MONDAY_END = new Date('2026-11-30T16:45:00Z');
+  const monday = { ...correctable, status: 'teacher_no_show' as const, scheduledEndAt: MONDAY_END };
+
+  it('with the make-up Wed 20:00, until Wed 20:00; with it Fri, until Thu 18:45', () => {
+    const wednesday = { ...monday, makeupStartsAt: new Date('2026-12-02T18:00:00Z') };
+    const friday = { ...monday, makeupStartsAt: new Date('2026-12-04T18:00:00Z') };
+    const at = (iso: string) => ({ ...WINDOW, now: new Date(iso) });
+    expect(isCorrectable(wednesday, at('2026-12-02T17:59:59.999Z'))).toBe(true);
+    expect(correctionRefusal(wednesday, at('2026-12-02T18:00:00Z'))).toEqual({
+      code: 'RULING_FINAL',
+      cause: 'makeup_started',
+    });
+    expect(isCorrectable(friday, at('2026-12-03T16:44:59.999Z'))).toBe(true);
+    expect(correctionRefusal(friday, at('2026-12-03T16:45:00Z'))).toEqual({
+      code: 'RULING_FINAL',
+      cause: 'window_closed',
+    });
   });
 });
