@@ -481,10 +481,7 @@ export {
  * on the administrator call's transaction; the `cases` namespace of the administrator surface.
  */
 export { type CaseQueue, createCaseQueue } from './case-queue.service.js';
-export {
-  type CaseClosingService,
-  createCaseClosing,
-} from './case-closing.service.js';
+export { type CaseClosingService, createCaseClosing } from './case-closing.service.js';
 export { casesAdminRouter } from './cases-admin.router.js';
 /**
  * T036 (FR-486; research R-313): a suspended student's case closed, cleared (its sessions offered)
@@ -583,11 +580,7 @@ export type {
   HeldFileKind,
   HeldFileLink,
 } from './dispute-held-files.port.js';
-export type {
-  DisputeChat,
-  DisputeChatMessage,
-  DisputeChatPage,
-} from './dispute-chat.port.js';
+export type { DisputeChat, DisputeChatMessage, DisputeChatPage } from './dispute-chat.port.js';
 /**
  * T060 of specs/004-sessions (FR-452, FR-453; research R-322, «The complaint» and «The decision»):
  * `sessions.complaint.raise` reaches the surface through `createSessionsServices`
@@ -690,3 +683,7 @@ export async function partyOfSession(
 // the scheduled sessions ending in a window, through ERD §14's partial index on scheduled sessions;
 // no lock (the sweep reads the committed instants, so a recomputed start is honoured).
 export { scheduledEndingWithin, type SessionToRemind } from './sessions.repository.js';
+
+// 003:T129 (SRS DEC-111; the owner's «موافق (أ)» of 2026-11-29): catalog's `MakeupTimeBookings`
+// port's answer, the earliest scheduled make-up booked on each make-up time, bound by `main.ts`.
+export { makeupTimeBookingsOf } from './makeup-time-bookings.repository.js';

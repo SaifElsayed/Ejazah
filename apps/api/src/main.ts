@@ -400,6 +400,8 @@ const services = {
       settings,
       // A slot's release (T026, R-205) reads the clock and `slot_release_buffer_weeks`.
       use: booking.createCatalogUse({ settings }),
+      // 003:T129 (SRS DEC-111): sessions' answer to the make-ups booked on a make-up time.
+      makeupTimeBookings: { nextBookedOf: sessionsModule.makeupTimeBookingsOf },
     }),
     // T003 of specs/005-certification: `teacher.signature.get`.
     signature: teacherSignatures,

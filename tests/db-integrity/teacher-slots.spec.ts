@@ -18,6 +18,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createCatalogUse } from '../../apps/api/src/modules/booking/index.js';
 import { createCatalogServices } from '../../apps/api/src/modules/catalog/index.js';
+import { makeupTimeBookingsOf } from '../../apps/api/src/modules/sessions/index.js';
 import {
   closeDatabase,
   type Database,
@@ -27,6 +28,7 @@ import {
 import { lockKey } from '../../apps/api/src/platform/db/row-lock.js';
 import type { RequesterGender } from '../../apps/api/src/platform/guards/requester-gender.js';
 import { specDatabaseUrl } from '../../apps/api/src/platform/db/spec-database.fixtures.js';
+import { createLogger } from '../../apps/api/src/platform/logging/logger.js';
 import { connectAsApplication, type Db, insertRow, makeOffer, makeUser } from './harness';
 
 let db: Db;
@@ -69,9 +71,35 @@ function slotsOn(tx?: Transaction) {
     database: on,
     use,
     idempotency: { run: (_request, effect) => on.$transaction(effect) },
-    // 003:T113 (rule d): the slots read no setting.
-    settings: { read: async () => Promise.reject(new Error('no setting in this probe')) },
+    // 003:T129 (rule d): `makeup_times_minimum` at the seed's 2, the only setting the slots read.
+    settings: {
+      read: async (key, schema) =>
+        key === 'makeup_times_minimum'
+          ? schema.parse(2)
+          : Promise.reject(new Error('no setting in this probe')),
+    },
+    makeupTimeBookings: { nextBookedOf: makeupTimeBookingsOf },
   }).slots;
+}
+
+/** The request's logger the routers hand the slots (003:T129), silent here. */
+const SILENT = createLogger({ level: 'fatal' });
+
+/**
+ * 003:T129 (rule d; Q-7 (a)): a new weekly slot needs `makeup_times_minimum` (2) kept make-up
+ * times, so each teacher that creates one keeps two, on Friday, a day no probe here uses.
+ */
+async function withMakeupTimes(teacherId: string): Promise<string> {
+  for (const startTimeLocal of ['05:00:00', '06:00:00']) {
+    await insertRow(db, 'makeup_times', {
+      teacher_user_id: teacherId,
+      day_of_week: 5,
+      start_time_local: startTimeLocal,
+      duration_minutes: 30,
+      timezone: 'Africa/Cairo',
+    });
+  }
+  return teacherId;
 }
 
 let keys = 0;
@@ -163,10 +191,10 @@ const MONDAY_MIDNIGHT = { dayOfWeek: 1, startTimeLocal: '00:00', durationMinutes
 
 describe('two overlapping saves at the same moment leave one (R-206, FR-317)', () => {
   it('the second create waits on the first, then reads its slot and is refused SLOT_OVERLAP', async () => {
-    const teacherId = await makeUser(db);
+    const teacherId = await withMakeupTimes(await makeUser(db));
     const ended = await race(
-      (tx) => slotsOn(tx).create(teacherId, { ...SUNDAY_LATE, idempotencyKey: key() }),
-      (tx) => slotsOn(tx).create(teacherId, { ...MONDAY_MIDNIGHT, idempotencyKey: key() }),
+      (tx) => slotsOn(tx).create(teacherId, { ...SUNDAY_LATE, idempotencyKey: key() }, SILENT),
+      (tx) => slotsOn(tx).create(teacherId, { ...MONDAY_MIDNIGHT, idempotencyKey: key() }, SILENT),
     );
     expect(ended).toEqual({ thrown: 'SLOT_OVERLAP' });
     expect(await slotsOf(teacherId)).toEqual([
@@ -175,7 +203,7 @@ describe('two overlapping saves at the same moment leave one (R-206, FR-317)', (
   });
 
   it('a reactivation waits on a create of the same teacher, then is refused SLOT_OVERLAP', async () => {
-    const teacherId = await makeUser(db);
+    const teacherId = await withMakeupTimes(await makeUser(db));
     const disabled = await insertRow(db, 'availability_slots', {
       teacher_user_id: teacherId,
       day_of_week: 1,
@@ -185,8 +213,8 @@ describe('two overlapping saves at the same moment leave one (R-206, FR-317)', (
       is_active: false,
     });
     const ended = await race(
-      (tx) => slotsOn(tx).create(teacherId, { ...SUNDAY_LATE, idempotencyKey: key() }),
-      (tx) => slotsOn(tx).update(teacherId, { slotId: disabled, isActive: true }),
+      (tx) => slotsOn(tx).create(teacherId, { ...SUNDAY_LATE, idempotencyKey: key() }, SILENT),
+      (tx) => slotsOn(tx).update(teacherId, { slotId: disabled, isActive: true }, SILENT),
     );
     expect(ended).toEqual({ thrown: 'SLOT_OVERLAP' });
     expect((await slotsOf(teacherId)).map((slot) => slot.is_active)).toEqual([false, true]);
@@ -214,9 +242,17 @@ describe('two overlapping edits of one teacher’s slots leave one (the owner’
     // where it stands now, so only a lock that makes the second read the first's move refuses it.
     const ended = await race(
       (tx) =>
-        slotsOn(tx).update(teacherId, { slotId: monday, dayOfWeek: 2, startTimeLocal: '10:00' }),
+        slotsOn(tx).update(
+          teacherId,
+          { slotId: monday, dayOfWeek: 2, startTimeLocal: '10:00' },
+          SILENT,
+        ),
       (tx) =>
-        slotsOn(tx).update(teacherId, { slotId: wednesday, dayOfWeek: 2, startTimeLocal: '10:30' }),
+        slotsOn(tx).update(
+          teacherId,
+          { slotId: wednesday, dayOfWeek: 2, startTimeLocal: '10:30' },
+          SILENT,
+        ),
     );
     expect(ended).toEqual({ thrown: 'SLOT_OVERLAP' });
     expect(await slotsOf(teacherId)).toEqual([
@@ -233,13 +269,13 @@ describe('two overlapping edits of one teacher’s slots leave one (the owner’
     for (const isActive of [false, true]) {
       const ended = await race(
         (tx) => lockKey(tx, 'teacher-slots', teacherId),
-        (tx) => slotsOn(tx).update(teacherId, { slotId, isActive }),
+        (tx) => slotsOn(tx).update(teacherId, { slotId, isActive }, SILENT),
       );
       expect(ended).toEqual({ value: expect.objectContaining({ isActive }) });
     }
     const moved = await race(
       (tx) => lockKey(tx, 'teacher-slots', teacherId),
-      (tx) => slotsOn(tx).update(teacherId, { slotId, startTimeLocal: '11:00' }),
+      (tx) => slotsOn(tx).update(teacherId, { slotId, startTimeLocal: '11:00' }, SILENT),
     );
     expect(moved).toEqual({ value: expect.objectContaining({ startTimeLocal: '11:00' }) });
   });
@@ -247,8 +283,12 @@ describe('two overlapping edits of one teacher’s slots leave one (the owner’
 
 describe('a save stores wall-clock time in the teacher’s zone (FR-313, R-TIME-3)', () => {
   it("writes the teacher's zone at creation and the local start in its time column", async () => {
-    const teacherId = await makeUser(db, { timezone: 'Asia/Riyadh' });
-    const slot = await slotsOn().create(teacherId, { ...SUNDAY_LATE, idempotencyKey: key() });
+    const teacherId = await withMakeupTimes(await makeUser(db, { timezone: 'Asia/Riyadh' }));
+    const slot = await slotsOn().create(
+      teacherId,
+      { ...SUNDAY_LATE, idempotencyKey: key() },
+      SILENT,
+    );
     expect(slot).toMatchObject({ ...SUNDAY_LATE, timezone: 'Asia/Riyadh', state: 'free' });
     expect(await slotsOf(teacherId)).toEqual([
       expect.objectContaining({
@@ -274,7 +314,7 @@ describe("another teacher's slot (M3)", () => {
     const before = await slotsOf(offer.teacherId);
     for (const change of [{ isActive: false }, { dayOfWeek: 3 }, { startTimeLocal: '10:00' }]) {
       await expect(
-        slotsOn().update(callerId, { slotId: offer.slotId, ...change }),
+        slotsOn().update(callerId, { slotId: offer.slotId, ...change }, SILENT),
       ).rejects.toMatchObject({ code: 'NOT_FOUND' });
     }
     expect(await slotsOf(offer.teacherId)).toEqual(before);
@@ -301,10 +341,10 @@ describe('a slot in use keeps its day, start and length (R-207, FR-318)', () => 
       quoted_first_session_local_date: '2026-10-11',
     });
     await expect(
-      slotsOn().update(offer.teacherId, { slotId: offer.slotId, startTimeLocal: '10:00' }),
+      slotsOn().update(offer.teacherId, { slotId: offer.slotId, startTimeLocal: '10:00' }, SILENT),
     ).rejects.toMatchObject({ code: 'SLOT_IN_USE' });
     await expect(
-      slotsOn().update(offer.teacherId, { slotId: offer.slotId, isActive: false }),
+      slotsOn().update(offer.teacherId, { slotId: offer.slotId, isActive: false }, SILENT),
     ).resolves.toMatchObject({ startTimeLocal: '09:00', isActive: false, state: 'disabled' });
   });
 });

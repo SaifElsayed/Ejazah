@@ -5753,6 +5753,54 @@
           }
         }
       },
+      "teacher.makeupTimes.create": {
+        "caller": "teacher",
+        "input": {
+          "$": { "type": "object" },
+          "$.dayOfWeek": { "required": true, "type": "integer" },
+          "$.durationMinutes": { "required": true, "type": "number", "values": ["30", "45", "60"] },
+          "$.idempotencyKey": { "required": true, "type": "string" },
+          "$.startTimeLocal": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.dayOfWeek": { "required": true, "type": "integer" },
+          "$.durationMinutes": { "required": true, "type": "number", "values": ["30", "45", "60"] },
+          "$.id": { "required": true, "type": "string" },
+          "$.nextBooked": { "required": true, "type": "null|string" },
+          "$.startTimeLocal": { "required": true, "type": "string" },
+          "$.timezone": { "required": true, "type": "string" }
+        }
+      },
+      "teacher.makeupTimes.delete": {
+        "caller": "teacher",
+        "input": { "$": { "type": "object" }, "$.id": { "required": true, "type": "string" } },
+        "kind": "mutation",
+        "output": { "$": { "type": "object" } }
+      },
+      "teacher.makeupTimes.list": {
+        "caller": "teacher",
+        "input": { "$": { "type": "unknown" } },
+        "kind": "query",
+        "output": {
+          "$": { "type": "object" },
+          "$.minimum": { "required": true, "type": "integer" },
+          "$.published": { "required": true, "type": "boolean" },
+          "$.times": { "required": true, "type": "array" },
+          "$.times[]": { "type": "object" },
+          "$.times[].dayOfWeek": { "required": true, "type": "integer" },
+          "$.times[].durationMinutes": {
+            "required": true,
+            "type": "number",
+            "values": ["30", "45", "60"]
+          },
+          "$.times[].id": { "required": true, "type": "string" },
+          "$.times[].nextBooked": { "required": true, "type": "null|string" },
+          "$.times[].startTimeLocal": { "required": true, "type": "string" },
+          "$.times[].timezone": { "required": true, "type": "string" }
+        }
+      },
       "teacher.packages.averagePrice": {
         "caller": "teacher",
         "input": {

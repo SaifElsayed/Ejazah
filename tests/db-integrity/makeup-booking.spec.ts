@@ -42,6 +42,7 @@ import {
   type MakeupBookingStore,
   makeupBookingStore,
   makeupRefusalOf,
+  makeupTimeBookingsOf,
 } from '../../apps/api/src/modules/sessions/index.js';
 import {
   closeDatabase,
@@ -51,7 +52,7 @@ import {
 } from '../../apps/api/src/platform/db/prisma.repository.js';
 import { specDatabaseUrl } from '../../apps/api/src/platform/db/spec-database.fixtures.js';
 import { DomainError } from '../../apps/api/src/platform/errors/domain-error.js';
-import type { Logger } from '../../apps/api/src/platform/logging/logger.js';
+import { createLogger, type Logger } from '../../apps/api/src/platform/logging/logger.js';
 import type { SettingsReader } from '../../apps/api/src/platform/settings/settings-reader.js';
 import {
   connectAsApplication,
@@ -440,6 +441,8 @@ function slotsOn(tx: Transaction, afterAccountLock?: () => Promise<void>) {
     idempotency: { run: (_request, effect) => on.$transaction(effect) },
     // 003:T113 (rule d).
     settings,
+    // 003:T129 (rule d): the make-ups booked on a make-up time, as `main.ts` binds them.
+    makeupTimeBookings: { nextBookedOf: makeupTimeBookingsOf },
   }).slots;
 }
 
@@ -493,10 +496,14 @@ describe("the booking against `003:T019`'s slot edit (the note under T029; 003:T
         await Promise.race([holding.given, booking]);
         editing = database.$transaction(async (tx) => {
           editPid = await pidOf(tx);
-          return slotsOn(tx).update(enrollment.teacherId, {
-            slotId: enrollment.slotId,
-            startTimeLocal: '10:00',
-          });
+          return slotsOn(tx).update(
+            enrollment.teacherId,
+            {
+              slotId: enrollment.slotId,
+              startTimeLocal: '10:00',
+            },
+            createLogger({ level: 'fatal' }),
+          );
         }, OPTIONS);
         await seenWaiting(() => editPid);
       } finally {
@@ -540,6 +547,7 @@ describe("the booking against `003:T019`'s slot edit (the note under T029; 003:T
         await slotsOn(tx, stop === 'between its locks' ? hold : undefined).update(
           enrollment.teacherId,
           { slotId: enrollment.slotId, isActive: false },
+          createLogger({ level: 'fatal' }),
         );
         if (stop === 'before its commit') await hold();
       }, OPTIONS);

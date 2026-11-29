@@ -22,6 +22,9 @@
 //
 // B46 lane A (T006; the owner's Q-A1 (a), 2026-11-17) widens it to `teacher_credentials`, between
 // `payments` and `ijazah_requests`: the send's chain read locks the approved credential it freezes.
+//
+// 003:T129 (SRS DEC-111; the owner's Q-1 (a), 2026-11-29; contracts/kernel.md, the make-up time's row)
+// widens it to `makeup_times`, after `availability_slots`: its statement, and that the role may run it.
 import { randomUUID } from 'node:crypto';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -67,6 +70,9 @@ describe('lockRows (T126, T005)', () => {
     // T077 of specs/004-sessions (Q-R4 (a)): a deleted teacher's kept documents, after the profile.
     'verification_documents',
     'availability_slots',
+    // 003:T129 (SRS DEC-111; kernel.md, the make-up time's row): a teacher's make-up times, after the
+    // weekly slots.
+    'makeup_times',
     'slot_holds',
     'enrollments',
     'sessions',
@@ -233,6 +239,8 @@ describe(
 
     it.each<LockedTable>([
       'availability_slots',
+      // 003:T129 (SRS DEC-111).
+      'makeup_times',
       'slot_holds',
       'enrollments',
       'payments',

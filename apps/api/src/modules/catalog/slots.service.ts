@@ -27,9 +27,22 @@
 // others. The key is never taken after a slot's row, and `checkout.hold` locks the same account
 // before it inserts a hold (R-207), so a save and a hold do not cross. The slot's teacher is read before
 // its row is locked: it never changes, and a row of another teacher is never locked.
+//
+// 003:T129 (SRS DEC-111, FR-PROFILE-4 as amended; Q-7 (a), Q-11 (a)): the make-up times.
+// - `create` reads `makeup_times_minimum` and the teacher's kept make-up times under the account's
+//   lock and the key, and refuses `CONFLICT` `makeup_times_required` while fewer are kept, before
+//   anything is written. Existing slots, packages and discovery are untouched: no other path reads
+//   the minimum.
+// - A create, a move or a reactivation sharing a minute of the week with a kept make-up time is
+//   refused `SLOT_OVERLAP`, as one onto a slot is (`overlapsWeekly`, which `makeup-times.service.ts`
+//   reads too, so the two tables are checked one way). Every make-up time's write takes the same key
+//   first (kernel.md, the make-up time's row), so the kept times read under it are the ones there.
+// - Each of the two new refusals logs one info line of ids and a reason, never a name or text.
 import {
+  makeupTimesMinimum,
   type SlotState,
   type SlotsCreateInput,
+  type SlotsCreateRefusalCause,
   type SlotsListOutput,
   type SlotsUpdateInput,
   type TeacherSlot,
@@ -38,10 +51,14 @@ import { type LocalTime, type TimeZoneId, weeklyIntervalIn } from '@ijazah/time'
 import { weeklyIntervalsOverlap } from '@ijazah/time/calendar';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
-import { DomainError } from '../../platform/errors/domain-error.js';
+import { DomainError, type ErrorCode } from '../../platform/errors/domain-error.js';
+import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import type { RequesterGender } from '../../platform/guards/requester-gender.js';
 import type { IdempotencyService } from '../../platform/idempotency/idempotency.service.js';
+import type { Logger } from '../../platform/logging/logger.js';
+import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import type { CatalogUse } from './catalog-use.port.js';
+import type { MakeupTimeRow } from './makeup-times.service.js';
 
 /** A slot as the service reads it: its start `HH:MM:SS`, as the column and `packages/time` hold it. */
 export interface SlotRow {
@@ -89,28 +106,93 @@ export interface SlotsStore {
   activeSlotsOf(tx: Transaction, teacherUserId: string): Promise<SlotRow[]>;
   insertSlot(tx: Transaction, slot: NewSlot): Promise<SlotRow>;
   updateSlot(tx: Transaction, slotId: string, change: SlotChange): Promise<SlotRow>;
+  /** 003:T129: the teacher's kept make-up times (`makeup-times.repository.ts`). */
+  keptMakeupTimesOf(tx: Transaction, teacherUserId: string): Promise<MakeupTimeRow[]>;
 }
 
-/** `teacher.slots.*`, each on the caller's own slots. */
+/** `teacher.slots.*`, each on the caller's own slots; `log` is the request's (003:T129). */
 export interface TeacherSlots {
   /** `requester` is the session's gender, the teacher's own. */
   list(teacherUserId: string, requester: RequesterGender): Promise<SlotsListOutput>;
-  create(teacherUserId: string, input: SlotsCreateInput): Promise<TeacherSlot>;
-  update(teacherUserId: string, input: SlotsUpdateInput): Promise<TeacherSlot>;
+  create(teacherUserId: string, input: SlotsCreateInput, log: Logger): Promise<TeacherSlot>;
+  update(teacherUserId: string, input: SlotsUpdateInput, log: Logger): Promise<TeacherSlot>;
 }
 
 export interface SlotsServiceDependencies {
   readonly store: SlotsStore;
   readonly use: CatalogUse;
   readonly idempotency: Pick<IdempotencyService<Transaction>, 'run'>;
+  /** 003:T129: `makeup_times_minimum`. */
+  readonly settings: SettingsReader;
   readonly now?: () => Date;
 }
 
-/** A slot saved, as the overlap reads it: when it was created, null for one not yet written. */
-type Candidate = Omit<SlotRow, 'id' | 'createdAt' | 'isActive'> & {
+/**
+ * A weekly time as the overlap reads it, a slot or a make-up time (003:T129): its id and when it was
+ * created, null for one not yet written.
+ */
+export interface WeeklyTime {
   readonly id: string | null;
+  readonly dayOfWeek: number;
+  readonly startTimeLocal: LocalTime;
+  readonly durationMinutes: number;
+  readonly timezone: TimeZoneId;
   readonly createdAt: Date | null;
-};
+}
+
+/**
+ * The first of `others` sharing a minute of the week with `candidate`, the one of its own id
+ * skipped; null for none (R-206, FR-317). The week is a circle, so Sunday 23:30 for 60 meets Monday
+ * 00:00. Two times of different zones are compared in the newer one's zone for the week of `weekOf`
+ * (`weeklyIntervalIn`), T019's rule, read by the slots and the make-up times alike (003:T129).
+ */
+export function overlapsWeekly<T extends WeeklyTime>(
+  candidate: WeeklyTime,
+  others: readonly T[],
+  weekOf: Date,
+): T | null {
+  for (const other of others) {
+    if (candidate.id !== null && other.id === candidate.id) continue;
+    const newer =
+      candidate.createdAt === null ||
+      other.createdAt === null ||
+      candidate.createdAt.getTime() >= other.createdAt.getTime()
+        ? candidate
+        : other;
+    if (
+      weeklyIntervalsOverlap(
+        weeklyIntervalIn(candidate, newer.timezone, weekOf),
+        weeklyIntervalIn(other, newer.timezone, weekOf),
+      )
+    ) {
+      return other;
+    }
+  }
+  return null;
+}
+
+/** Why a weekly slot was refused, as its one log line names it (003:T129). */
+type SlotRefusalReason = SlotsCreateRefusalCause | 'overlaps_makeup_time';
+
+/**
+ * Logs the refusal with ids and its reason only, and answers the error to throw, marked «logged» so
+ * `onError` writes no second line (the postponement's precedent, PR #130's review, round 1, Minor 4).
+ */
+function refusal(
+  log: Logger,
+  ids: { readonly teacherUserId: string; readonly makeupTimeId?: string },
+  errorCode: ErrorCode,
+  reason: SlotRefusalReason,
+): DomainError {
+  log.info({ ...ids, errorCode, reason }, 'A weekly slot was refused');
+  return markRefusalLogged(
+    new DomainError(
+      errorCode,
+      undefined,
+      errorCode === 'CONFLICT' ? { details: [{ path: 'cause', code: reason }] } : {},
+    ),
+  );
+}
 
 const SECONDS = ':00';
 
@@ -137,12 +219,20 @@ export class SlotsService implements TeacherSlots {
   readonly #store: SlotsStore;
   readonly #use: CatalogUse;
   readonly #idempotency: SlotsServiceDependencies['idempotency'];
+  readonly #settings: SettingsReader;
   readonly #now: () => Date;
 
-  constructor({ store, use, idempotency, now = () => new Date() }: SlotsServiceDependencies) {
+  constructor({
+    store,
+    use,
+    idempotency,
+    settings,
+    now = () => new Date(),
+  }: SlotsServiceDependencies) {
     this.#store = store;
     this.#use = use;
     this.#idempotency = idempotency;
+    this.#settings = settings;
     this.#now = now;
   }
 
@@ -161,8 +251,11 @@ export class SlotsService implements TeacherSlots {
     });
   }
 
-  /** `teacher.slots.create`: keyed, so a retry answers the first slot (FR-106). */
-  create(teacherUserId: string, input: SlotsCreateInput): Promise<TeacherSlot> {
+  /**
+   * `teacher.slots.create`: keyed, so a retry answers the first slot (FR-106); refused while the
+   * teacher keeps fewer make-up times than `makeup_times_minimum` (003:T129, Q-7 (a)).
+   */
+  create(teacherUserId: string, input: SlotsCreateInput, log: Logger): Promise<TeacherSlot> {
     const { idempotencyKey, ...slot } = input;
     return this.#idempotency.run(
       { scope: 'teacher.slots.create', key: idempotencyKey, actorId: teacherUserId, input: slot },
@@ -170,6 +263,11 @@ export class SlotsService implements TeacherSlots {
         await this.#store.lockAccount(tx, teacherUserId);
         await this.#store.lockTeacherSlots(tx, teacherUserId);
         const timezone = await this.#zoneOf(tx, teacherUserId);
+        const minimum = await this.#settings.read('makeup_times_minimum', makeupTimesMinimum);
+        const makeupTimes = await this.#store.keptMakeupTimesOf(tx, teacherUserId);
+        if (makeupTimes.length < minimum) {
+          throw refusal(log, { teacherUserId }, 'CONFLICT', 'makeup_times_required');
+        }
         const candidate: Candidate = {
           id: null,
           createdAt: null,
@@ -178,7 +276,7 @@ export class SlotsService implements TeacherSlots {
           durationMinutes: slot.durationMinutes,
           timezone,
         };
-        await this.#refuseOverlap(tx, teacherUserId, candidate);
+        await this.#refuseOverlap(tx, teacherUserId, candidate, log, makeupTimes);
         const row = await this.#store.insertSlot(tx, {
           teacherUserId,
           dayOfWeek: candidate.dayOfWeek,
@@ -193,7 +291,7 @@ export class SlotsService implements TeacherSlots {
   }
 
   /** `teacher.slots.update`: the caller's own slot only (M3). */
-  update(teacherUserId: string, input: SlotsUpdateInput): Promise<TeacherSlot> {
+  update(teacherUserId: string, input: SlotsUpdateInput, log: Logger): Promise<TeacherSlot> {
     const { slotId } = input;
     return this.#store.run(async (tx) => {
       await this.#store.lockAccount(tx, teacherUserId);
@@ -213,7 +311,7 @@ export class SlotsService implements TeacherSlots {
       if (moves && (await this.#use.slotInUse(tx, slotId))) throw new DomainError('SLOT_IN_USE');
       const next = { ...slot, ...change };
       if (next.isActive && (moves || !slot.isActive)) {
-        await this.#refuseOverlap(tx, teacherUserId, next);
+        await this.#refuseOverlap(tx, teacherUserId, next, log);
       }
       const row =
         Object.keys(change).length === 0 ? slot : await this.#store.updateSlot(tx, slotId, change);
@@ -234,30 +332,37 @@ export class SlotsService implements TeacherSlots {
     return (await this.#use.slotInUse(tx, row.id)) ? 'booked' : 'free';
   }
 
-  /** Refuses `candidate` sharing a minute of the week with another active slot (R-206, FR-317). */
+  /**
+   * Refuses `candidate` sharing a minute of the week with another active slot (R-206, FR-317), or
+   * with a kept make-up time (003:T129), the latter read here unless the caller read them under the
+   * same locks already.
+   */
   async #refuseOverlap(
     tx: Transaction,
     teacherUserId: string,
-    candidate: Candidate,
+    candidate: WeeklyTime,
+    log: Logger,
+    makeupTimes?: readonly MakeupTimeRow[],
   ): Promise<void> {
     const weekOf = this.#now();
-    for (const other of await this.#store.activeSlotsOf(tx, teacherUserId)) {
-      if (other.id === candidate.id) continue;
-      const newer =
-        candidate.createdAt === null || candidate.createdAt.getTime() >= other.createdAt.getTime()
-          ? candidate
-          : other;
-      if (
-        weeklyIntervalsOverlap(
-          weeklyIntervalIn(candidate, newer.timezone, weekOf),
-          weeklyIntervalIn(other, newer.timezone, weekOf),
-        )
-      ) {
-        throw new DomainError('SLOT_OVERLAP');
-      }
+    if (overlapsWeekly(candidate, await this.#store.activeSlotsOf(tx, teacherUserId), weekOf)) {
+      throw new DomainError('SLOT_OVERLAP');
+    }
+    const kept = makeupTimes ?? (await this.#store.keptMakeupTimesOf(tx, teacherUserId));
+    const met = overlapsWeekly({ ...candidate, id: null }, kept, weekOf);
+    if (met !== null) {
+      throw refusal(
+        log,
+        { teacherUserId, makeupTimeId: met.id },
+        'SLOT_OVERLAP',
+        'overlaps_makeup_time',
+      );
     }
   }
 }
+
+/** A slot saved, as the overlap reads it: when it was created, null for one not yet written. */
+type Candidate = WeeklyTime;
 
 /** What `input` changes of `slot`: a field given with the value it already has changes nothing. */
 function changeOf(slot: SlotRow, input: SlotsUpdateInput): SlotChange {

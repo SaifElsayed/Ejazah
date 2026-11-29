@@ -11,7 +11,9 @@ import {
   makeupTimesDeleteInput,
   makeupTimesDeleteOutput,
   makeupTimesDeleteRefusalCause,
+  makeupTimeHorizonDays,
   makeupTimesListOutput,
+  makeupTimesMinimum,
   slotsCreateRefusalCause,
 } from './makeup-times.js';
 
@@ -107,5 +109,33 @@ describe('teacher.makeupTimes.delete', () => {
 describe('teacher.slots.create’s new refusal (Q-7 (a))', () => {
   it('names its CONFLICT cause: the make-up times required first', () => {
     expect(slotsCreateRefusalCause.options).toEqual(['makeup_times_required']);
+  });
+});
+
+describe('the two settings’ read schemas (SRS §3.14, DEC-111)', () => {
+  it('makeup_times_minimum: a whole count from 1 to 7', () => {
+    expect([1, 2, 7].map((value) => makeupTimesMinimum.safeParse(value).success)).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    expect([0, 8, 1.5].map((value) => makeupTimesMinimum.safeParse(value).success)).toEqual([
+      false,
+      false,
+      false,
+    ]);
+  });
+
+  it('makeup_time_horizon_days: whole days from 1 to 28', () => {
+    expect([1, 14, 28].map((value) => makeupTimeHorizonDays.safeParse(value).success)).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    expect([0, 29, 2.5].map((value) => makeupTimeHorizonDays.safeParse(value).success)).toEqual([
+      false,
+      false,
+      false,
+    ]);
   });
 });

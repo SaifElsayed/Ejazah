@@ -28,6 +28,8 @@ import { programmesRouter } from '../modules/booking/index.js';
 import {
   packagesRouter,
   slotsRouter,
+  // 003:T129.
+  makeupTimesRouter,
   subjectsRouter,
   teacherSignatureRouter,
 } from '../modules/catalog/index.js';
@@ -81,6 +83,8 @@ export const appRouter = createAppRouter({
     // T003 of specs/005-certification: the teacher's signature, a signed link.
     signature: teacherSignatureRouter,
     slots: slotsRouter,
+    // 003:T129 (SRS DEC-111): the teacher's make-up-only times.
+    makeupTimes: makeupTimesRouter,
     students: teacherStudentsRouter,
     today: teacherTodayProcedure,
   }),

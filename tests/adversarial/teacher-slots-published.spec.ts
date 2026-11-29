@@ -21,6 +21,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 
 import { createCatalogUse } from '../../apps/api/src/modules/booking/index.js';
 import { createCatalogServices, slotsRouter } from '../../apps/api/src/modules/catalog/index.js';
+import { makeupTimeBookingsOf } from '../../apps/api/src/modules/sessions/index.js';
 import {
   closeDatabase,
   type Database,
@@ -96,10 +97,19 @@ function catalogOn(tx: Transaction) {
     database: on,
     use,
     idempotency: { run: (_request, effect) => effect(tx) },
-    // 003:T113 (rule d): the slots read no setting.
-    settings: { read: async () => Promise.reject(new Error('no setting in this probe')) },
+    // 003:T129 (rule d): `makeup_times_minimum` at the seed's 2, the only setting the slots read.
+    settings: {
+      read: async (key, schema) =>
+        key === 'makeup_times_minimum'
+          ? schema.parse(2)
+          : Promise.reject(new Error('no setting in this probe')),
+    },
+    makeupTimeBookings: { nextBookedOf: makeupTimeBookingsOf },
   });
 }
+
+/** The request's logger the routers hand the services (003:T129), silent here. */
+const SILENT = createLogger({ level: 'fatal' });
 
 /** An active, approved teacher of `gender` with a verified payout account. */
 async function publishableTeacher(tx: Transaction, gender: Gender): Promise<string> {
@@ -175,15 +185,34 @@ function teacherCaller(tx: Transaction, teacherId: string, gender: Gender) {
   );
 }
 
-/** A teacher with one free slot, Sunday 19:30 for 45 minutes. */
+/**
+ * A teacher with one free slot, Sunday 19:30 for 45 minutes; 003:T129 (rule d; Q-7 (a)): after the
+ * two make-up times a new weekly slot needs, on Friday.
+ */
 async function teacherWithSlot(tx: Transaction, gender: Gender) {
   const teacherId = await publishableTeacher(tx, gender);
-  const slot = await catalogOn(tx).slots.create(teacherId, {
-    dayOfWeek: 0,
-    startTimeLocal: '19:30',
-    durationMinutes: 45,
-    idempotencyKey: `adversarial-slot-${randomUUID()}`,
-  });
+  for (const startTimeLocal of ['05:00', '06:00']) {
+    await catalogOn(tx).makeupTimes.create(
+      teacherId,
+      {
+        dayOfWeek: 5,
+        startTimeLocal,
+        durationMinutes: 30,
+        idempotencyKey: `adversarial-makeup-${randomUUID()}`,
+      },
+      SILENT,
+    );
+  }
+  const slot = await catalogOn(tx).slots.create(
+    teacherId,
+    {
+      dayOfWeek: 0,
+      startTimeLocal: '19:30',
+      durationMinutes: 45,
+      idempotencyKey: `adversarial-slot-${randomUUID()}`,
+    },
+    SILENT,
+  );
   return { teacherId, slotId: slot.id };
 }
 

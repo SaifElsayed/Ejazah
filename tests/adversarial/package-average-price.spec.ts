@@ -119,6 +119,8 @@ function catalogOn(tx: Transaction) {
     idempotency: { run: (_request, effect) => effect(tx) },
     // `price_average_min_teachers` at the seed's 3.
     settings: { read: async (_key, schema) => schema.parse(3) },
+    // 003:T129 (rule d): no make-up time is read here.
+    makeupTimeBookings: { nextBookedOf: async () => new Map() },
   });
 }
 

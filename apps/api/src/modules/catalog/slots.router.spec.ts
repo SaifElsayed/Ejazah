@@ -52,6 +52,16 @@ const unusedSignature = new Proxy(
   },
 ) as AppServices['catalog']['signature'];
 
+// 003:T129's make-up times, which no slot procedure reaches.
+const unusedMakeupTimes = new Proxy(
+  {},
+  {
+    get: () => {
+      throw new Error('catalog.makeupTimes is not used by the slots router');
+    },
+  },
+) as AppServices['catalog']['makeupTimes'];
+
 const CALLER = '0199d0a0-0000-7000-8000-0000000000b1';
 const SLOT = '0199d0a0-0000-7000-8000-0000000000d1';
 const KEY = 'spec-slot-key-00000001';
@@ -132,7 +142,12 @@ function as(session: UserSession | null) {
     chat: unusedChatServices,
     certification: unusedCertificationServices,
     moderation: unusedModerationServices,
-    catalog: { slots, packages: unusedPackages, signature: unusedSignature },
+    catalog: {
+      slots,
+      packages: unusedPackages,
+      signature: unusedSignature,
+      makeupTimes: unusedMakeupTimes,
+    },
   };
   return callerFor(
     createAppContext({
@@ -232,8 +247,15 @@ describe('an approved teacher, payout verified or not (FR-315)', () => {
         'create',
         CALLER,
         { dayOfWeek: 0, startTimeLocal: '23:30', durationMinutes: 60, idempotencyKey: KEY },
+        // 003:T129: the request's logger, for the make-up times' refusals.
+        expect.objectContaining({ info: expect.any(Function) }),
       ],
-      ['update', CALLER, { slotId: SLOT, isActive: false }],
+      [
+        'update',
+        CALLER,
+        { slotId: SLOT, isActive: false },
+        expect.objectContaining({ info: expect.any(Function) }),
+      ],
     ]);
   });
 
