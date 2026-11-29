@@ -480,7 +480,7 @@ describe('a revision or a correction before the make-up starts (003:T131, Q-8d)'
       `withdraw ${MAKEUP}`,
       `events makeup_withdrawn:${MAKEUP}`,
       `lapse ${REMEDY} from awaiting_choice|proposed|counter_proposed|frozen|held|booked`,
-      `events remedy_lapsed:${SESSION}`,
+      `events remedy_lapsed_by_ruling:${SESSION}`,
     ]);
     expect(logged).toContainEqual({
       fields: { sessionId: SESSION, makeupSessionId: MAKEUP, action: 'makeup_withdrawn' },
@@ -505,6 +505,22 @@ describe('a revision or a correction before the make-up starts (003:T131, Q-8d)'
     await service.reviseRuling(tx, ADMIN, REVISE);
     expect(journal.filter((line) => /^(withdraw|lapse)/.test(line))).toEqual([
       `lapse ${REMEDY} from awaiting_choice|proposed|counter_proposed|frozen|held|booked`,
+    ]);
+  });
+});
+
+// 003:T131 (the owner's «أ» of 2026-11-29 on the lapse cause; ERD changelog row 85): a correction's
+// lapse names the ruling's kind too, as a revision's and a resolution's.
+describe('a correction that leaves nothing owed (003:T131)', () => {
+  it('lapses the remedy with remedy_lapsed_by_ruling, never an end’s remedy_lapsed', async () => {
+    const { service, journal } = world({
+      status: 'teacher_no_show',
+      disputes: [],
+      remedy: { id: REMEDY, status: 'proposed' },
+    });
+    await service.correctOutcome(tx, ADMIN, { ...CORRECT, outcome: 'done' });
+    expect(journal.filter((line) => line.startsWith('events'))).toEqual([
+      `events remedy_lapsed_by_ruling:${SESSION}`,
     ]);
   });
 });

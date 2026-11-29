@@ -69,6 +69,9 @@ const SETTINGS: Readonly<Record<string, number>> = {
   enrollment_restore_window_days: 7,
   slot_release_buffer_weeks: 0,
   first_session_lead_hours: 24,
+  // 003:T130 (rule d): the make-up-only times every offer now reads, as seeded.
+  makeup_times_minimum: 2,
+  makeup_time_horizon_days: 14,
 };
 const settings: SettingsReader = {
   read: async (key, schema) => {
@@ -300,7 +303,8 @@ describe(`sessions.monitor over the real tables (T024, FR-479), RUN_OFFSET ${RUN
         ]),
       ).toEqual([
         [first, 'done', false, false],
-        [absent, 'teacher_no_show', false, false],
+        // 003:T131 (Q-8d (a); rule d): its make-up has not started, so it is correctable now.
+        [absent, 'teacher_no_show', false, true],
         [next, 'scheduled', true, false],
         [makeup, 'scheduled', true, false],
       ]);

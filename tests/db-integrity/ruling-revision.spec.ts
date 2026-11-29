@@ -8,14 +8,13 @@
 //     `dispute_revised` row (the outcomes before and after, the dispute in `case_id`); the ruling's
 //     `resolution`, `resolution_notes`, `resolved_by_admin_id` and `resolved_at` stay as ruled after
 //     two revisions, whose rows are kept in order. `notUndone` names a suspension, a ban and an
-//     ended enrollment. Refused, writing nothing: the window closed, a remedy existing, a dispute
+//     ended enrollment. Refused, writing nothing: the window closed, the make-up started, a dispute
 //     open, a later ruling, an outage reclassification.
 //   - A correction writes one `outcome_corrected` row; refused, writing nothing, in F2's cases; a
 //     participant may dispute the corrected outcome inside the window.
 //   - A repeated `idempotencyKey` answers the first result and writes no second event or status
 //     change; the same key with another input is `CONFLICT`.
-//   - No remedy is offered by either: the offer finds the session owed nothing until the window's
-//     close, and offers it after.
+//   - No remedy is offered by either; 003:T130: the offer then owes it at once, inside the window.
 //   - The probe: a revision and a second dispute raised on the same session at once, both orders,
 //     the first held between its locks and before its commit; no deadlock, one consistent state.
 //
@@ -68,6 +67,9 @@ const SETTINGS: Readonly<Record<string, number>> = {
   makeup_choice_window_days: 7,
   makeup_counter_answer_hours: 72,
   first_session_lead_hours: 24,
+  // 003:T130 (rule d): the make-up-only times every offer now reads, as seeded.
+  makeup_times_minimum: 2,
+  makeup_time_horizon_days: 14,
   slot_release_buffer_weeks: 0,
   admin_list_page_size: 50,
 };
@@ -433,22 +435,38 @@ describe('disputes.revise over the real tables (FR-472)', () => {
       'window_closed',
     ],
     [
-      'a remedy existing',
+      // 003:T131 (SRS DEC-111, FR-DISPUTE-7 as amended, Q-8d (a); rule d: «a remedy existing»,
+      // `remedy_offered`, before it): final from the make-up session's own start, never the offer.
+      'the make-up started',
       {},
       async (w) => {
         await insertRow(db, 'session_remedies', {
           session_id: w.sessionId,
           kind: 'makeup',
-          status: 'proposed',
-          offered_at: new Date().toISOString(),
+          status: 'booked',
+          offered_at: new Date(addHours(w.endsAt, 1)).toISOString(),
           choice_closes_at: new Date(addHours(new Date(), 168)).toISOString(),
+          decided_at: new Date(addHours(w.endsAt, 1)).toISOString(),
           snapshot_answer_window_hours: 72,
           snapshot_first_session_lead_hours: 24,
           proposed_date: '2040-01-01',
         });
+        await insertRow(db, 'sessions', {
+          enrollment_id: w.enrollmentId,
+          teacher_user_id: w.teacherId,
+          student_user_id: w.studentId,
+          sequence_number: 2,
+          makeup_for_session_id: w.sessionId,
+          scheduled_date_local: '2026-11-09',
+          scheduled_start_time_local: '09:00:00',
+          timezone: 'Africa/Cairo',
+          scheduled_start_at: new Date(addHours(new Date(), -1)).toISOString(),
+          scheduled_end_at: new Date().toISOString(),
+          status: 'scheduled',
+        });
       },
       'RULING_FINAL',
-      'remedy_offered',
+      'makeup_started',
     ],
     [
       'a second dispute open',
@@ -513,17 +531,19 @@ describe('disputes.revise over the real tables (FR-472)', () => {
     expect(await left(w)).toEqual(before);
   });
 
-  it('offers no remedy before the window’s close after a revision, and offers it after', async () => {
+  // 003:T130 (SRS DEC-111, FR-MAKEUP-1 as amended; rule d: «offers no remedy before the window's
+  // close after a revision» before it): the revision offers nothing itself; the offer then owes it at
+  // once, inside the window.
+  it('offers no remedy in the revision, and the remedy at once after it, inside the window', async () => {
     const w = await world({ status: 'done' });
     await revise(w, 'teacher_no_show');
+    expect((await left(w)).remedies).toBe(0);
     const enrollments = createEnrollmentSide({ settings });
     const offerAt = (at: Date) =>
       database.$transaction((tx) =>
         createRemedyOffer({ enrollments, settings, clock: async () => at }).offer(tx, w.sessionId),
       );
-    expect(await offerAt(new Date(addHours(w.endsAt, 71)))).toBeNull();
-    expect((await left(w)).remedies).toBe(0);
-    expect(await offerAt(new Date(addHours(w.endsAt, 73)))).not.toBeNull();
+    expect(await offerAt(new Date(addHours(w.endsAt, 3)))).not.toBeNull();
     expect((await left(w)).remedies).toBe(1);
   });
 });
@@ -599,16 +619,17 @@ describe('sessions.review.revise over the real tables (FR-439)', () => {
     expect(await left(w)).toEqual(before);
   });
 
-  it('offers no remedy before the window’s close after a correction, and offers it after', async () => {
+  // 003:T130 (rule d: «offers no remedy before the window's close after a correction» before it).
+  it('offers no remedy in the correction, and the remedy at once after it, inside the window', async () => {
     const w = await world({ resolution: null, status: 'done' });
     await correct(w, 'teacher_no_show');
+    expect((await left(w)).remedies).toBe(0);
     const enrollments = createEnrollmentSide({ settings });
     const offerAt = (at: Date) =>
       database.$transaction((tx) =>
         createRemedyOffer({ enrollments, settings, clock: async () => at }).offer(tx, w.sessionId),
       );
-    expect(await offerAt(new Date(addHours(w.endsAt, 71)))).toBeNull();
-    expect(await offerAt(new Date(addHours(w.endsAt, 73)))).not.toBeNull();
+    expect(await offerAt(new Date(addHours(w.endsAt, 3)))).not.toBeNull();
   });
 });
 

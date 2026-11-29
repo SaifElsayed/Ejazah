@@ -11,8 +11,9 @@
 // - THE RULING (8a's ruling, 8b, 8d, `settleAfterRuling`), after the outcome is written: one that
 //   still owes (`teacher_no_show`, `both_no_show`) changes nothing here, a `held` remedy being
 //   offered again by `advance-remedies` (`RemedyOffer`, a fresh horizon); one that owes nothing
-//   withdraws a make-up that has not started, as 8a, and lapses the remedy (`remedy_lapsed`), while a
-//   make-up started stays given and its remedy `booked`. An open remedy with no make-up lapses the
+//   withdraws a make-up that has not started, as 8a, and lapses the remedy, while a
+//   make-up started stays given and its remedy `booked`; the lapse's event is `remedy_lapsed_by_ruling`
+//   (ERD changelog row 85), never an end's `remedy_lapsed`. An open remedy with no make-up lapses the
 //   same way: what is owed follows the final outcome (FR-462).
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import {
@@ -161,6 +162,10 @@ export async function settleAfterRuling(
   if (!(await store.lapseRemedy(tx, remedy.id, [...OPEN, 'booked'], at))) {
     throw new Error('sessions: a locked remedy left its state before it lapsed');
   }
-  await store.recordEvents(tx, [{ enrollmentId, sessionId, kind: 'remedy_lapsed', occurredAt: at }]);
+  // The owner's «أ» of 2026-11-29 (ERD changelog row 85): a ruling's lapse has a kind of its own, so
+  // the panel tells it from an end's or a deletion's `remedy_lapsed`.
+  await store.recordEvents(tx, [
+    { enrollmentId, sessionId, kind: 'remedy_lapsed_by_ruling', occurredAt: at },
+  ]);
   return { withdrawnMakeupId, lapsedRemedyId: remedy.id };
 }

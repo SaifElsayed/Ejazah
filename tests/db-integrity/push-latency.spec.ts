@@ -152,6 +152,9 @@ const SEEDED: Record<string, unknown> = {
   video_departure_timeout_seconds: 20,
   idempotency_key_ttl_hours: 24,
   first_session_lead_hours: 24,
+  // 003:T130 (rule d): the make-up-only times every offer now reads, as seeded.
+  makeup_times_minimum: 2,
+  makeup_time_horizon_days: 14,
   dispute_window_hours: 72,
   makeup_choice_window_days: 7,
   makeup_counter_answer_hours: 72,

@@ -35,6 +35,11 @@
 //   counterOptions  the options;
 //   counter         `SLOT_NOT_OFFERED` (a date years before the bound), nothing written;
 //   answerCounter   `REMEDY_NOT_OPEN` (no counter pending), nothing written (T032).
+//   makeupOptions   003:T130 (SRS DEC-111; B-MK's conflict check §2.2): the options, none for this
+//                   world's `proposal` remedy; the teacher, a stranger and the other gender answer as
+//                   a nonexistent one, so no teacher-reachable answer carries the student's `busy`;
+//   book            003:T130: `REMEDY_NOT_OPEN` (a `proposal` remedy books no make-up time), keyed
+//                   by a fresh key per call, nothing written.
 import { randomUUID } from 'node:crypto';
 
 import { expect } from 'vitest';
@@ -148,6 +153,41 @@ const procedures: readonly Procedure[] = [
           }),
         ),
       ).toBe('SLOT_NOT_OFFERED');
+    },
+  },
+  // 003:T130: the student's make-up times' options and the booking at once.
+  {
+    path: 'sessions.remedy.makeupOptions',
+    role: 'student',
+    call: (caller, sessionId, extra = {}) =>
+      caller.sessions.remedy.makeupOptions({ sessionId, ...extra } as never),
+    ownAnswered: async (pair, sessionId) => {
+      const { options } = await pair.student.caller.sessions.remedy.makeupOptions({ sessionId });
+      expect(options).toEqual([]);
+    },
+  },
+  {
+    path: 'sessions.remedy.book',
+    role: 'student',
+    call: (caller, sessionId, extra = {}) =>
+      caller.sessions.remedy.book({
+        sessionId,
+        makeupTimeId: randomUUID(),
+        localDate: '2020-01-05',
+        idempotencyKey: `attack-${randomUUID()}`,
+        ...extra,
+      } as never),
+    ownAnswered: async (pair, sessionId) => {
+      expect(
+        await codeOf(() =>
+          pair.student.caller.sessions.remedy.book({
+            sessionId,
+            makeupTimeId: randomUUID(),
+            localDate: '2020-01-05',
+            idempotencyKey: `attack-${randomUUID()}`,
+          }),
+        ),
+      ).toBe('REMEDY_NOT_OPEN');
     },
   },
   {

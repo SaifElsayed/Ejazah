@@ -528,7 +528,7 @@ describe('disputes.resolve: the make-up after the ruling (003:T131, Q-8a, Q-8b)'
     expect(journal).toContain(`withdraw ${MAKEUP}`);
     expect(journal).toContain(`lapse ${REMEDY}`);
     expect(journal).toContain('events makeup_withdrawn');
-    expect(journal).toContain('events remedy_lapsed');
+    expect(journal).toContain('events remedy_lapsed_by_ruling');
     expect(logged).toContainEqual({
       fields: { sessionId: SESSION, makeupSessionId: MAKEUP, disputeId: DISPUTE, action: 'makeup_withdrawn' },
       message: 'A ruling withdrew the make-up',

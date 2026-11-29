@@ -308,6 +308,7 @@
         "remedy_frozen",
         "remedy_handed_to_case",
         "remedy_lapsed",
+        "remedy_lapsed_by_ruling",
         "remedy_offered",
         "review_resolved",
         "settled"
@@ -2872,6 +2873,7 @@
               "remedy_frozen",
               "remedy_handed_to_case",
               "remedy_lapsed",
+              "remedy_lapsed_by_ruling",
               "remedy_offered",
               "restored",
               "review_resolved",
