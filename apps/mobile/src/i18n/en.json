@@ -1987,6 +1987,40 @@
         "title": "Another time for the make-up"
       }
     },
+    "makeupTimes": {
+      "a11y": {
+        "delete": "Delete the {day} {time} make-up time"
+      },
+      "add": "Add",
+      "bookedOn": "Booked on {date}",
+      "deleteSheet": {
+        "confirm": "Delete the time",
+        "text": "It will no longer be offered for make-up sessions.",
+        "title": "Delete the {day} {time} make-up time?"
+      },
+      "editor": {
+        "error": {
+          "overlap": "This time overlaps one of your slots or another make-up time."
+        },
+        "newTitle": "New make-up time",
+        "save": "Save the make-up time"
+      },
+      "empty": "No make-up times yet.",
+      "homeWarning": "Add {count, plural, one {# make-up time} other {# make-up times}} on the Slots page so you can add package slots.",
+      "line": "You need at least {count, plural, one {# make-up time} other {# make-up times}} before package slots. They never appear in package booking; your students book make-up sessions on them.",
+      "refused": {
+        "booked": "A make-up session is booked on it, so it cannot be deleted now.",
+        "minimum": "It cannot be deleted: you need at least {count, plural, one {# make-up time} other {# make-up times}}. Add another first.",
+        "notFound": "This time no longer exists."
+      },
+      "required": {
+        "text": "A weekly slot cannot be added until you have the make-up times needed.",
+        "title": "Add your make-up times first"
+      },
+      "time": "{day} · {time} · {minutes} min",
+      "title": "Make-up times",
+      "warning": "Add {count, plural, one {# make-up time} other {# make-up times}} so you can add package slots."
+    },
     "packages": {
       "activate": "Activate",
       "activeEnrollments": "Ongoing enrollments",

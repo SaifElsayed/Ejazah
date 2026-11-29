@@ -7,42 +7,65 @@
 // teacher is not published (`published` false: the payout account not verified, or the account
 // suspended), the packages tab's warning to the payout over the week or the empty state, and
 // «غير منشورة» on each day with an active slot (T069, FR-315); drafting goes on as before.
-import type { TeacherSlot } from '@ijazah/contracts';
+// 003:T132 (SRS DEC-111, FR-PROFILE-4 as amended; B-MK's conflict check §2.5, Q-7 (a)): the
+// make-up times are read beside the slots and drawn above the weekly times, over the week and over
+// the empty state alike (`MakeupTimesSection`), with their editor and their delete sheet. While the
+// teacher keeps fewer than the minimum, «موعد» opens no slot editor: it says why a weekly slot is
+// refused, the server's `makeup_times_required` in words (display only: the server refuses it too,
+// and the slot editor says that refusal in place).
+import type { MakeupTime, TeacherSlot } from '@ijazah/contracts';
 import { cityOf } from '@ijazah/time/cities';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { Skeleton, Text } from '../../../../design/primitives';
+import { Dialog, Skeleton, Text } from '../../../../design/primitives';
 import { useLocale, useT } from '../../../../i18n';
 import { useFormatters, weekdayIn } from '../../../../lib/formatters';
 import { TabScreen } from '../../../shared/screen';
 import { NotLoaded, OfflineNotice } from '../../../shared/states';
 import { UnpublishedBanner } from '../../packages';
-import { useSlots } from '../api';
+import { useMakeupTimes, useSlots } from '../api';
 import { AvailabilityHeader } from '../components/AvailabilityHeader';
 import { DayBlock, SlotLegend } from '../components/DayBlock';
+import { MakeupTimeDeleteSheet } from '../components/MakeupTimeDeleteSheet';
+import { MakeupTimeEditor } from '../components/MakeupTimeEditor';
+import { MakeupTimesSection } from '../components/MakeupTimesSection';
 import { SlotEditor } from '../components/SlotEditor';
+import { makeupTimesMissing } from '../makeup-times';
 import { weekOf } from '../week';
 import { AvailabilityEmpty } from './AvailabilityEmpty';
 
 /** The editor open on a new slot (`{}`) or on one of the teacher's. */
 type Editing = { readonly slot?: TeacherSlot } | null;
 
+/** What is open over the screen for the make-up times: the editor, a delete, or «موعد»'s refusal. */
+type MakeupOpen =
+  | { readonly kind: 'add' }
+  | { readonly kind: 'delete'; readonly time: MakeupTime }
+  | { readonly kind: 'required' }
+  | null;
+
 export function Availability() {
   const t = useT();
   const locale = useLocale();
   const format = useFormatters();
   const slots = useSlots();
+  const makeupTimes = useMakeupTimes();
   const [editing, setEditing] = useState<Editing>(null);
+  const [makeupOpen, setMakeupOpen] = useState<MakeupOpen>(null);
   const answer = slots.data;
-  const retry = () => void slots.refetch();
+  const kept = makeupTimes.data;
+  const retry = () => {
+    void slots.refetch();
+    void makeupTimes.refetch();
+  };
 
-  if (answer === undefined) {
+  if (answer === undefined || kept === undefined) {
     return (
       <TabScreen header={<AvailabilityHeader />}>
         <NotLoaded
-          failed={slots.isError}
-          error={slots.error}
+          failed={slots.isError || makeupTimes.isError}
+          error={slots.error ?? makeupTimes.error}
           onRetry={retry}
           loading={<Skeleton shape="block" />}
         />
@@ -62,21 +85,52 @@ export function Availability() {
         onClose={() => setEditing(null)}
       />
     );
+  const addSlot = () =>
+    makeupTimesMissing(kept) > 0 ? setMakeupOpen({ kind: 'required' }) : setEditing({});
+  const closeMakeup = () => setMakeupOpen(null);
+  const section = (
+    <MakeupTimesSection
+      list={kept}
+      onAdd={() => setMakeupOpen({ kind: 'add' })}
+      onDelete={(time) => setMakeupOpen({ kind: 'delete', time })}
+    />
+  );
+  const makeupOverlay =
+    makeupOpen === null ? null : makeupOpen.kind === 'add' ? (
+      <MakeupTimeEditor timezone={answer.timezone} onClose={closeMakeup} />
+    ) : makeupOpen.kind === 'delete' ? (
+      <MakeupTimeDeleteSheet
+        time={makeupOpen.time}
+        minimum={kept.minimum}
+        onCancel={closeMakeup}
+        onDone={closeMakeup}
+      />
+    ) : (
+      <Dialog
+        open
+        title={t('teacher.makeupTimes.required.title')}
+        actions={[{ label: t('common.action.close'), variant: 'secondary', onPress: closeMakeup }]}
+      >
+        {t('teacher.makeupTimes.required.text')}
+      </Dialog>
+    );
 
   if (answer.slots.length === 0) {
     return (
       <>
         <AvailabilityEmpty
           city={city}
-          onAdd={() => setEditing({})}
+          onAdd={addSlot}
           notice={
             <>
               <OfflineNotice onRetry={retry} />
               {banner}
+              {section}
             </>
           }
         />
         {editor}
+        {makeupOverlay}
       </>
     );
   }
@@ -84,9 +138,10 @@ export function Availability() {
   const week = weekOf(answer.slots);
   const today = weekdayIn(new Date().toISOString(), answer.timezone);
   return (
-    <TabScreen header={<AvailabilityHeader city={city} onAdd={() => setEditing({})} />}>
+    <TabScreen header={<AvailabilityHeader city={city} onAdd={addSlot} />}>
       <OfflineNotice onRetry={retry} />
       {banner}
+      {section}
       <View>
         {week.days.map(({ dayOfWeek, slots: ofDay }) => (
           <DayBlock
@@ -110,6 +165,7 @@ export function Availability() {
       )}
       <SlotLegend />
       {editor}
+      {makeupOverlay}
     </TabScreen>
   );
 }

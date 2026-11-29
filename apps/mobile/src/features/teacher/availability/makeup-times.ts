@@ -1,0 +1,76 @@
+// 003:T132 (SRS DEC-111, FR-PROFILE-4 as amended; B-MK's conflict check §2.5, Q-7 (a), Q-11 (a)):
+// what the make-up times' section draws, read from `teacher.makeupTimes.list`'s answer and from the
+// server's refusals (display only, R-MOBILE-12: the server keeps the minimum and refuses). The times
+// in the week's order, Saturday first (`WEEK`), each day's by its start; how many are missing before
+// the minimum, none once it is met; and each refusal in its words. A create refused `SLOT_OVERLAP`;
+// a delete `NOT_FOUND` or `CONFLICT` with a cause of `makeupTimesDeleteRefusalCause`;
+// `teacher.slots.create` `CONFLICT` `makeup_times_required`. Every other failure through
+// `genericErrorKey` (T065). The causes are read from `details.cause` (contracts/README.md "Errors").
+import type {
+  MakeupTime,
+  MakeupTimesDeleteRefusalCause,
+  MakeupTimesListOutput,
+  SlotsCreateRefusalCause,
+} from '@ijazah/contracts';
+
+import type { MessageKey } from '../../../i18n';
+import { errorCodeOf, errorDetailsOf } from '../../../lib/client';
+import { type ErrorMessage, genericErrorKey } from '../../../lib/error-message';
+import { WEEK } from './week';
+
+const place = (dayOfWeek: number): number => (WEEK as readonly number[]).indexOf(dayOfWeek);
+
+/** The times Saturday first, each day's by its start (`HH:MM` on the 24-hour clock sorts as text). */
+export function makeupTimesInWeek(times: readonly MakeupTime[]): readonly MakeupTime[] {
+  return [...times].sort(
+    (a, b) =>
+      place(a.dayOfWeek) - place(b.dayOfWeek) ||
+      (a.startTimeLocal < b.startTimeLocal ? -1 : a.startTimeLocal > b.startTimeLocal ? 1 : 0),
+  );
+}
+
+/** How many times the teacher still adds before the minimum; none once it is met. */
+export function makeupTimesMissing(list: Pick<MakeupTimesListOutput, 'times' | 'minimum'>): number {
+  return Math.max(0, list.minimum - list.times.length);
+}
+
+const causeOf = (error: unknown): string | undefined =>
+  errorDetailsOf(error).find(({ path }) => path === 'cause')?.code;
+
+const REQUIRED: SlotsCreateRefusalCause = 'makeup_times_required';
+
+/** Whether `teacher.slots.create` was refused while the teacher keeps fewer than the minimum. */
+export function makeupTimesRequired(error: unknown): boolean {
+  return errorCodeOf(error) === 'CONFLICT' && causeOf(error) === REQUIRED;
+}
+
+/** The words for a refused create. */
+export function makeupCreateRefusal(error: unknown): ErrorMessage {
+  if (errorCodeOf(error) === 'SLOT_OVERLAP') {
+    return { key: 'teacher.makeupTimes.editor.error.overlap' };
+  }
+  return genericErrorKey(error, 'common.state.actionError');
+}
+
+const DELETE_WORDS: Readonly<Record<MakeupTimesDeleteRefusalCause, MessageKey>> = {
+  makeup_time_booked: 'teacher.makeupTimes.refused.booked',
+  makeup_times_minimum: 'teacher.makeupTimes.refused.minimum',
+};
+
+function isDeleteCause(cause: string | undefined): cause is MakeupTimesDeleteRefusalCause {
+  return cause !== undefined && Object.hasOwn(DELETE_WORDS, cause);
+}
+
+/** The words for a refused delete; the minimum's carry the count the list answered. */
+export function makeupDeleteRefusal(error: unknown, minimum: number): ErrorMessage {
+  const code = errorCodeOf(error);
+  if (code === 'NOT_FOUND') return { key: 'teacher.makeupTimes.refused.notFound' };
+  if (code === 'CONFLICT') {
+    const cause = causeOf(error);
+    if (cause === 'makeup_times_minimum') {
+      return { key: DELETE_WORDS[cause], values: { count: minimum } };
+    }
+    if (isDeleteCause(cause)) return { key: DELETE_WORDS[cause] };
+  }
+  return genericErrorKey(error, 'common.state.actionError');
+}

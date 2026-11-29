@@ -6,32 +6,27 @@
 // `SLOT_IN_USE` are said in place and the editor stays open. A free slot is disabled at once; a
 // disabled one is enabled again with «تفعيل الموعد». A booked slot opens here too, its day, start
 // and length shown fixed with the reason (FR-318) and nothing to save, and is disabled through
-// `SlotDisableSheet` (FR-PROFILE-9; the owner's decision of 2026-11-02, B26).
+// `SlotDisableSheet` (FR-PROFILE-9; the owner's decision of 2026-11-02, B26). 003:T132 (SRS DEC-111,
+// Q-7 (a)): the day, the start and the length are `SlotFields`, shared with the make-up time's
+// editor; a new slot refused `CONFLICT` `makeup_times_required` (fewer make-up times than the
+// minimum, read by the server) is said in place in its words.
 import type { TeacherSlot } from '@ijazah/contracts';
 import { cityOf } from '@ijazah/time/cities';
 import * as Crypto from 'expo-crypto';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import {
-  Banner,
-  Button,
-  Chip,
-  Field,
-  Picker,
-  Segmented,
-  Select,
-  Sheet,
-  Text,
-} from '../../../../design/primitives';
+import { Banner, Button, Field, Sheet, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useLocale, useT } from '../../../../i18n';
 import { errorCodeOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { useFormatters } from '../../../../lib/formatters';
 import { useSlotActions } from '../api';
-import { changeOf, SLOT_LENGTHS, type SlotLength, startTimes, WEEK } from '../week';
+import { makeupTimesRequired } from '../makeup-times';
+import { changeOf, type SlotLength } from '../week';
 import { SlotDisableSheet } from './SlotDisableSheet';
+import { SlotFields, StartTimes } from './SlotFields';
 
 /** The refusals said in place; any other is the generic failure. */
 const PROBLEMS: Readonly<Record<string, MessageKey>> = {
@@ -76,7 +71,9 @@ export function SlotEditor({
       await call();
       onClose();
     } catch (caught: unknown) {
-      const said = PROBLEMS[errorCodeOf(caught) ?? ''];
+      const said = makeupTimesRequired(caught)
+        ? 'teacher.makeupTimes.required.text'
+        : PROBLEMS[errorCodeOf(caught) ?? ''];
       setProblem(
         said === undefined ? genericErrorKey(caught, 'common.state.actionError') : { key: said },
       );
@@ -111,22 +108,14 @@ export function SlotEditor({
   if (step === 'start') {
     return (
       <Sheet open onClose={onClose} title={title}>
-        <Picker
-          options={startTimes(slot?.startTimeLocal).map((value) => ({
-            value,
-            label: format.wallClock(value),
-          }))}
+        <StartTimes
+          {...(slot === undefined ? {} : { kept: slot.startTimeLocal })}
           {...(start === undefined ? {} : { value: start })}
           onChange={(value) => {
             setStart(value);
             setStep('form');
           }}
-        />
-        <Button
-          label={t('common.action.back')}
-          variant="ghost"
-          layout="block"
-          onPress={() => setStep('form')}
+          onBack={() => setStep('form')}
         />
       </Sheet>
     );
@@ -160,44 +149,15 @@ export function SlotEditor({
           </Text>
         </>
       ) : (
-        <>
-          <Field label={t('teacher.availability.editor.day')}>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space['2'] }}>
-              {WEEK.map((day) => (
-                <Chip
-                  key={day}
-                  label={format.weekday(day)}
-                  selected={day === dayOfWeek}
-                  onPress={() => setDayOfWeek(day)}
-                />
-              ))}
-            </View>
-          </Field>
-          <Field label={t('teacher.availability.editor.starts')}>
-            <Select
-              label={t('teacher.availability.editor.starts')}
-              {...(start === undefined ? {} : { value: format.wallClock(start) })}
-              size="md"
-              onPress={() => setStep('start')}
-            />
-          </Field>
-          <Field
-            label={t('teacher.availability.editor.duration')}
-            hint={t('teacher.availability.editor.timeZoneHint', { city })}
-          >
-            <Segmented
-              accessibilityLabel={t('teacher.availability.editor.duration')}
-              options={SLOT_LENGTHS.map((minutes) => ({
-                value: String(minutes),
-                label: t('teacher.availability.editor.durationOption', { minutes }),
-              }))}
-              value={length === undefined ? '' : String(length)}
-              onChange={(value) =>
-                setLength(SLOT_LENGTHS.find((minutes) => String(minutes) === value))
-              }
-            />
-          </Field>
-        </>
+        <SlotFields
+          {...(dayOfWeek === undefined ? {} : { dayOfWeek })}
+          onDay={setDayOfWeek}
+          {...(start === undefined ? {} : { start })}
+          onOpenStarts={() => setStep('start')}
+          {...(length === undefined ? {} : { length })}
+          onLength={setLength}
+          city={city}
+        />
       )}
       <View style={{ gap: tokens.space['2'] }}>
         {booked !== undefined ? null : (

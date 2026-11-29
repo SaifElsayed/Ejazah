@@ -6,7 +6,9 @@
 // length fixed (FR-318) and is disabled through `SlotDisableSheet` (FR-PROFILE-9; the owner's
 // decision of 2026-11-02, B26). While the teacher is not published (the payout account not verified,
 // or the account suspended), the warning leads to the payout and each day with an active slot
-// carries «غير منشورة», over the week and over the empty state alike (T069, FR-315).
+// carries «غير منشورة», over the week and over the empty state alike (T069, FR-315). 003:T132: the
+// screen reads the make-up times beside the slots; here the teacher keeps the minimum, so the weekly
+// times behave as before (the section's own cases: makeup-times-screen.spec.tsx).
 import type { TeacherSlot } from '@ijazah/contracts';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -92,8 +94,26 @@ function listed(slots: readonly TeacherSlot[], published = true) {
   mockApi.api.teacher.slots.list.query.mockResolvedValue({ published, timezone: ZONE, slots });
 }
 
+/** Two make-up times, the minimum (003:T132), so «موعد» opens the slot editor. */
+function keptTheMinimum() {
+  const kept = (id: string, dayOfWeek: number, startTimeLocal: string) => ({
+    id: `0193a6f0-0000-7000-8000-0000000002${id}`,
+    dayOfWeek,
+    startTimeLocal,
+    durationMinutes: 45,
+    timezone: ZONE,
+    nextBooked: null,
+  });
+  mockApi.api.teacher.makeupTimes.list.query.mockResolvedValue({
+    times: [kept('01', 3, '20:00'), kept('02', 6, '16:00')],
+    minimum: 2,
+    published: true,
+  });
+}
+
 beforeEach(() => {
   mockApi = fakeApi();
+  keptTheMinimum();
   mockKey = 0;
   mockNavigate.mockReset();
   onlineManager.setOnline(true);
