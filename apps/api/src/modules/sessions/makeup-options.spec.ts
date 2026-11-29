@@ -1,0 +1,260 @@
+// 003:T130 of specs/003-booking (SRS DEC-111, FR-MAKEUP-3 and FR-POSTPONE-2 as amended; B-MK's
+// conflict check §2.6; the owner's Q-2, Q-3, Q-5 and Q-6 (a) of 2026-11-29): the occurrences of a
+// teacher's make-up-only times, over fakes. The worked example of the conflict check: a session Mon
+// 11/30 18:00 Cairo, settled at 18:50; the teacher's make-up times Wed 20:00 (60 min) and Sat 16:00
+// (45 min); the lead 24 hours, the horizon 14 days, the minimum 2.
+import { addMinutes } from '@ijazah/time';
+import { beforeEach, describe, expect, it } from 'vitest';
+
+import type { Transaction } from '../../platform/db/prisma.repository.js';
+import type { MakeupTimeRow } from '../catalog/index.js';
+import type { EnrollmentSide, HeldTime } from './enrollment-side.port.js';
+import type { PartiedSessionTime } from './makeup-options.repository.js';
+import {
+  createMakeupOccurrences,
+  type MakeupReading,
+  type MakeupSubject,
+  nearestFree,
+  placementOf,
+} from './makeup-options.js';
+import type { ReservedTime } from './reservations.service.js';
+
+const tx = {} as Transaction;
+const CAIRO = 'Africa/Cairo';
+const SESSION = '0199d0a0-0000-7000-8000-0000000000d1';
+const OTHER_SESSION = '0199d0a0-0000-7000-8000-0000000000d2';
+const ENROLLMENT = '0199d0a0-0000-7000-8000-0000000000e1';
+const STUDENT = '0199d0a0-0000-7000-8000-0000000000a1';
+const TEACHER = '0199d0a0-0000-7000-8000-0000000000a2';
+const OTHER_TEACHER = '0199d0a0-0000-7000-8000-0000000000a3';
+const WEDNESDAY = '0199d0a0-0000-7000-8000-0000000000f1';
+const SATURDAY = '0199d0a0-0000-7000-8000-0000000000f2';
+
+const SETTINGS: Record<string, number> = {
+  first_session_lead_hours: 24,
+  makeup_time_horizon_days: 14,
+  makeup_times_minimum: 2,
+};
+
+const created = new Date('2026-11-01T00:00:00Z');
+const wednesday: MakeupTimeRow = {
+  id: WEDNESDAY,
+  dayOfWeek: 3,
+  startTimeLocal: '20:00:00',
+  durationMinutes: 60,
+  timezone: CAIRO,
+  createdAt: created,
+};
+const saturday: MakeupTimeRow = {
+  id: SATURDAY,
+  dayOfWeek: 6,
+  startTimeLocal: '16:00:00',
+  durationMinutes: 45,
+  timezone: CAIRO,
+  createdAt: created,
+};
+
+let kept: MakeupTimeRow[];
+let sessions: PartiedSessionTime[];
+let held: HeldTime[];
+let programme: HeldTime[];
+let reserved: ReservedTime[];
+let postponedAt: Date | null;
+let subject: MakeupSubject;
+let settings: Record<string, number>;
+
+const overlapping = <T extends { startsAt: Date; endsAt: Date }>(
+  rows: readonly T[],
+  window: { from: Date; to: Date },
+) => rows.filter(({ startsAt, endsAt }) => startsAt < window.to && window.from < endsAt);
+
+function occurrences() {
+  return createMakeupOccurrences({
+    enrollments: {
+      enrollmentFor: async () => null,
+      heldTimesOf: async (_tx: Transaction, _users: readonly string[], window: { from: Date; to: Date }) =>
+        overlapping(held, window),
+      programmeTimesOf: async (
+        _tx: Transaction,
+        _students: readonly string[],
+        window: { from: Date; to: Date },
+      ) => overlapping(programme, window),
+    } as unknown as Pick<EnrollmentSide, 'enrollmentFor' | 'heldTimesOf' | 'programmeTimesOf'>,
+    settings: { read: async (key, schema) => schema.parse(settings[key]) },
+    store: {
+      keptMakeupTimesOf: async () => kept,
+      partiedSessionsBetween: async (_tx, _parties, window) => overlapping(sessions, window),
+      reservedTimesOf: async (_tx, _users, window) => overlapping(reserved, window),
+      postponedAtOf: async () => postponedAt,
+    },
+  });
+}
+
+/** Mon 11/30 18:50 Cairo: the session settled (the example). */
+const SETTLED = new Date('2026-11-30T16:50:00Z');
+
+const at = (iso: string, minutes: number) => ({
+  startsAt: new Date(iso),
+  endsAt: new Date(addMinutes(new Date(iso), minutes)),
+});
+
+const shown = (reading: MakeupReading) =>
+  reading.occurrences.map(({ makeupTimeId, localDate, state }) => [
+    makeupTimeId === WEDNESDAY ? 'wed' : 'sat',
+    localDate,
+    state,
+  ]);
+
+beforeEach(() => {
+  kept = [wednesday, saturday];
+  sessions = [];
+  held = [];
+  programme = [];
+  reserved = [];
+  postponedAt = null;
+  settings = { ...SETTINGS };
+  subject = {
+    sessionId: SESSION,
+    enrollmentId: ENROLLMENT,
+    studentUserId: STUDENT,
+    teacherUserId: TEACHER,
+    lengthMinutes: 45,
+  };
+});
+
+describe('the occurrences shown (Q-2, Q-3, Q-6 (a))', () => {
+  it('lists every occurrence from the lead to the horizon, nearest first, each in its own zone', async () => {
+    const reading = await occurrences().readingOf(tx, subject, SETTLED);
+    expect(shown(reading)).toEqual([
+      ['wed', '2026-12-02', 'free'],
+      ['sat', '2026-12-05', 'free'],
+      ['wed', '2026-12-09', 'free'],
+      ['sat', '2026-12-12', 'free'],
+    ]);
+    const [first] = reading.occurrences;
+    expect(first?.startsAt.toISOString()).toBe('2026-12-02T18:00:00.000Z');
+    // The make-up takes the session's length, not the time's.
+    expect(first?.endsAt.toISOString()).toBe('2026-12-02T18:45:00.000Z');
+    expect(first?.durationMinutes).toBe(60);
+    expect(reading).toMatchObject({ kept: 2, minimum: 2 });
+  });
+
+  it('hides an occurrence inside the lead, read live from the setting', async () => {
+    // Tue 12/1 21:00 Cairo: Wed 20:00 is 23 hours away.
+    const reading = await occurrences().readingOf(tx, subject, new Date('2026-12-01T19:00:00Z'));
+    expect(shown(reading)[0]).toEqual(['sat', '2026-12-05', 'free']);
+    settings.first_session_lead_hours = 0;
+    const unled = await occurrences().readingOf(tx, subject, new Date('2026-12-01T19:00:00Z'));
+    expect(shown(unled)[0]).toEqual(['wed', '2026-12-02', 'free']);
+  });
+
+  it('offers only times at least the session’s length', async () => {
+    const reading = await occurrences().readingOf(tx, { ...subject, lengthMinutes: 60 }, SETTLED);
+    expect(shown(reading).map(([time]) => time)).toEqual(['wed', 'wed']);
+  });
+
+  it('counts a postponement’s fourteen days from its week’s end and hides the week', async () => {
+    // Postponed Mon 11/30 18:00 Cairo: the week ends Mon 12/7 18:00, the horizon Mon 12/21 18:00.
+    postponedAt = new Date('2026-11-30T16:00:00Z');
+    const reading = await occurrences().readingOf(tx, subject, SETTLED);
+    expect(shown(reading)).toEqual([
+      ['wed', '2026-12-09', 'free'],
+      ['sat', '2026-12-12', 'free'],
+      ['wed', '2026-12-16', 'free'],
+      ['sat', '2026-12-19', 'free'],
+    ]);
+  });
+
+  it('follows the horizon setting', async () => {
+    settings.makeup_time_horizon_days = 7;
+    const reading = await occurrences().readingOf(tx, subject, SETTLED);
+    expect(shown(reading)).toEqual([
+      ['wed', '2026-12-02', 'free'],
+      ['sat', '2026-12-05', 'free'],
+    ]);
+  });
+});
+
+describe('each occurrence’s state (decision 4)', () => {
+  it('reads another make-up of the teacher there as taken', async () => {
+    sessions = [
+      { ...at('2026-12-02T18:00:00Z', 30), studentUserId: OTHER_TEACHER, teacherUserId: TEACHER },
+    ];
+    const reading = await occurrences().readingOf(tx, subject, SETTLED);
+    expect(shown(reading)[0]).toEqual(['wed', '2026-12-02', 'taken']);
+    expect(reading.occurrences[0]?.withOtherTeacher).toBeUndefined();
+  });
+
+  it('reads the student’s session there as busy, with or without another teacher', async () => {
+    sessions = [
+      { ...at('2026-12-02T18:30:00Z', 60), studentUserId: STUDENT, teacherUserId: OTHER_TEACHER },
+      { ...at('2026-12-05T14:00:00Z', 45), studentUserId: STUDENT, teacherUserId: TEACHER },
+    ];
+    const reading = await occurrences().readingOf(tx, subject, SETTLED);
+    expect(reading.occurrences[0]).toMatchObject({ state: 'busy', withOtherTeacher: true });
+    expect(reading.occurrences[1]).toMatchObject({ state: 'busy', withOtherTeacher: false });
+  });
+
+  it('reads the student’s hold, programme time and other reservation as busy with another teacher', async () => {
+    held = [at('2026-12-02T18:00:00Z', 60)];
+    programme = [at('2026-12-05T14:00:00Z', 60)];
+    reserved = [
+      { remedyId: 'r1', sessionId: OTHER_SESSION, ...at('2026-12-09T18:00:00Z', 60) },
+      // The remedy's own session is never its own obstacle.
+      { remedyId: 'r2', sessionId: SESSION, ...at('2026-12-12T14:00:00Z', 60) },
+    ];
+    const reading = await occurrences().readingOf(tx, subject, SETTLED);
+    expect(reading.occurrences.map(({ state, withOtherTeacher }) => [state, withOtherTeacher])).toEqual([
+      ['busy', true],
+      ['busy', true],
+      ['busy', true],
+      ['free', undefined],
+    ]);
+  });
+
+  it('never reads a session ending where the make-up starts as an overlap', async () => {
+    sessions = [
+      { ...at('2026-12-02T17:00:00Z', 60), studentUserId: STUDENT, teacherUserId: OTHER_TEACHER },
+    ];
+    const reading = await occurrences().readingOf(tx, subject, SETTLED);
+    expect(shown(reading)[0]).toEqual(['wed', '2026-12-02', 'free']);
+  });
+});
+
+describe('the placement (decision 5)', () => {
+  it('places on the make-up times with the minimum and one free occurrence', async () => {
+    const reading = await occurrences().readingOf(tx, subject, SETTLED);
+    expect(placementOf(reading)).toEqual({ placement: 'makeup_times' });
+    expect(nearestFree(reading)?.localDate).toBe('2026-12-02');
+  });
+
+  it('falls back too_few_times below the minimum, whatever is free', async () => {
+    kept = [wednesday];
+    const reading = await occurrences().readingOf(tx, subject, SETTLED);
+    expect(placementOf(reading)).toEqual({
+      placement: 'proposal',
+      fallbackReason: 'too_few_times',
+    });
+  });
+
+  it('falls back no_free_occurrence when every occurrence is taken or busy', async () => {
+    held = [at('2026-12-01T00:00:00Z', 60 * 24 * 14)];
+    const reading = await occurrences().readingOf(tx, subject, SETTLED);
+    expect(placementOf(reading)).toEqual({
+      placement: 'proposal',
+      fallbackReason: 'no_free_occurrence',
+    });
+    expect(nearestFree(reading)).toBeUndefined();
+  });
+
+  it('falls back no_free_occurrence when no kept time is long enough', async () => {
+    const reading = await occurrences().readingOf(tx, { ...subject, lengthMinutes: 60 }, SETTLED);
+    kept = [saturday, { ...saturday, id: WEDNESDAY, dayOfWeek: 3 }];
+    const short = await occurrences().readingOf(tx, { ...subject, lengthMinutes: 60 }, SETTLED);
+    expect(placementOf(reading)).toEqual({ placement: 'makeup_times' });
+    expect(placementOf(short)).toEqual({
+      placement: 'proposal',
+      fallbackReason: 'no_free_occurrence',
+    });
+  });
+});

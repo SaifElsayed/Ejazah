@@ -38,6 +38,9 @@ let choiceEnded: string[];
 let choiceOutcomes: Map<string, ChoiceEndOutcome>;
 /** T111 of specs/003-booking: what each unanswered counter's end did (default: its proposal booked). */
 let answerOutcomes: Map<string, ChoiceEndOutcome>;
+/** 003:T130: the remedies on the make-up times, and the sessions whose check switches them. */
+let onMakeupTimes: string[];
+let switching: Set<string>;
 
 const transactions: Transactions = {
   run: async (work) => {
@@ -54,8 +57,9 @@ const transactions: Transactions = {
 };
 
 const store: RemedyAdvanceStore = {
-  dueForOffer: async (_tx, endedBy, after, limit) => {
-    trace.push(`due ended by ${endedBy.toISOString()} after ${after ?? '-'}`);
+  // 003:T130 (rule d): every Teacher-No-Show and Both-No-Show is due at once, no instant asked.
+  dueForOffer: async (_tx, after, limit) => {
+    trace.push(`due after ${after ?? '-'}`);
     return due
       .filter((sessionId) => after === undefined || sessionId > after)
       .slice(0, limit)
@@ -66,6 +70,14 @@ const store: RemedyAdvanceStore = {
       .filter((remedyId) => after === undefined || remedyId > after)
       .slice(0, limit)
       .map((remedyId) => ({ remedyId, sessionId: `s-${remedyId}`, studentUserId: id(900) })),
+  // 003:T130: the remedies placed on the make-up times still proposed.
+  makeupTimesRemedies: async (_tx, after, limit) => {
+    trace.push(`makeup times after ${after ?? '-'}`);
+    return onMakeupTimes
+      .filter((remedyId) => after === undefined || remedyId > after)
+      .slice(0, limit)
+      .map((remedyId) => ({ remedyId, sessionId: `m-${remedyId}` }));
+  },
   enrollmentsSettledAmong: async (_tx, ids) => ids.filter((one) => settled.has(one)),
   // T032.
   pendingCounters: async (_tx, after, limit) => {
@@ -88,6 +100,10 @@ function offered(sessionId: string, reoffered = false): Offered {
     status: 'proposed',
     proposedDate: '2026-12-03',
     reoffered,
+    // 003:T130 (rule d).
+    teacherUserId: id(901),
+    placement: 'proposal',
+    fallbackReason: null,
   };
 }
 
@@ -99,6 +115,20 @@ function advance() {
         trace.push(`offer ${sessionId}`);
         if (failOn.has(sessionId)) throw new Error('probe: this offer fails');
         return offered(sessionId, sessionId.startsWith('s-'));
+      },
+      // 003:T130: one remedy's check, switched when the fake says so.
+      recheck: async (_tx, sessionId) => {
+        trace.push(`recheck ${sessionId}`);
+        if (failOn.has(sessionId)) throw new Error('probe: this check fails');
+        return switching.has(sessionId)
+          ? {
+              outcome: 'switched',
+              offered: {
+                ...offered(sessionId, true),
+                fallbackReason: 'no_free_occurrence',
+              },
+            }
+          : { outcome: 'kept' };
       },
     },
     completion: {
@@ -131,7 +161,6 @@ function advance() {
         trace.push(`lock enrollments ${ids.join(',')}`);
       },
     },
-    settings: { read: async (_key, schema) => schema.parse(72) },
     log,
     pageSize: 2,
     report: (error) => reported.push(error),
@@ -175,6 +204,8 @@ beforeEach(() => {
   choiceEnded = [];
   choiceOutcomes = new Map();
   answerOutcomes = new Map();
+  onMakeupTimes = [];
+  switching = new Set();
   log = createLogger({
     level: 'info',
     destination: new Writable({
@@ -187,13 +218,14 @@ beforeEach(() => {
 });
 
 describe('advance-remedies: the offers (T028, FR-462, Q8, Q11)', () => {
-  it('reads the due sessions in pages, ended by the run’s instant less the dispute window, each offered on its own transaction', async () => {
+  // 003:T130 (rule d: «ended by the run's instant less the dispute window» before it).
+  it('reads the due sessions in pages, no dispute window waited for, each offered on its own transaction', async () => {
     due = [id(1), id(2), id(3)];
     const run = await advance().run();
     expect(run.offered).toEqual([`r-${id(1)}`, `r-${id(2)}`, `r-${id(3)}`]);
     expect(trace.filter((step) => step.startsWith('due'))).toEqual([
-      'due ended by 2026-11-17T10:00:00.000Z after -',
-      `due ended by 2026-11-17T10:00:00.000Z after ${id(2)}`,
+      'due after -',
+      `due after ${id(2)}`,
     ]);
     expect(trace.filter((step) => step === 'begin').length).toBeGreaterThanOrEqual(3 + 2);
   });
@@ -360,6 +392,56 @@ describe('advance-remedies: the windows’ ends (T032)', () => {
     settled = new Set([id(72)]);
     await advance().run();
     const order = ['offer', 'book', 'complete'].map((step) =>
+      trace.findIndex((one) => one.startsWith(step)),
+    );
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
+});
+
+// 003:T130 of specs/003-booking (SRS DEC-111, FR-MAKEUP-3 as amended; Q-4 (a)): each remedy placed on
+// the make-up times is checked on its own transaction, after the re-offers and before the windows'
+// ends; one switched to the proposal writes the fallback's one warn line after its commit.
+describe('advance-remedies: the make-up times check (003:T130)', () => {
+  it('checks each make-up times remedy in pages, one warn line per switch, ids and the reason only', async () => {
+    onMakeupTimes = [id(81), id(82), id(83)];
+    switching = new Set([`m-${id(82)}`]);
+    const run = await advance().run();
+    expect(run.switched).toEqual([id(82)]);
+    expect(trace.filter((step) => step.startsWith('makeup times'))).toEqual([
+      'makeup times after -',
+      `makeup times after ${id(82)}`,
+    ]);
+    expect(written().filter(({ level }) => level === 'warn')).toEqual([
+      {
+        level: 'warn',
+        msg: 'A remedy fell back from the make-up times to the proposal',
+        remedyId: `r-m-${id(82)}`,
+        sessionId: `m-${id(82)}`,
+        enrollmentId: id(500),
+        teacherUserId: id(901),
+        reason: 'no_free_occurrence',
+      },
+    ]);
+  });
+
+  it('catches one check’s failure on its own, logged by its id and reported, the next still checked', async () => {
+    onMakeupTimes = [id(84), id(85)];
+    failOn = new Set([`m-${id(84)}`]);
+    const run = await advance().run();
+    expect(run.failed).toEqual([id(84)]);
+    expect(trace).toContain(`recheck m-${id(85)}`);
+    expect(written().filter(({ level }) => level === 'error')).toEqual([
+      { level: 'error', msg: 'Remedy placement check failed', remedyId: id(84) },
+    ]);
+    expect(reported).toHaveLength(1);
+  });
+
+  it('checks after the re-offers and before the windows’ ends', async () => {
+    frozen = [id(86)];
+    onMakeupTimes = [id(87)];
+    choiceEnded = [id(88)];
+    await advance().run();
+    const order = ['offer s-', 'recheck', 'book'].map((step) =>
       trace.findIndex((one) => one.startsWith(step)),
     );
     expect(order).toEqual([...order].sort((a, b) => a - b));

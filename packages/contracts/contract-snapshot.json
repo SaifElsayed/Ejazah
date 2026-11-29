@@ -5453,6 +5453,21 @@
           }
         }
       },
+      "sessions.remedy.book": {
+        "caller": "participant",
+        "input": {
+          "$": { "type": "object" },
+          "$.idempotencyKey": { "required": true, "type": "string" },
+          "$.localDate": { "required": true, "type": "string" },
+          "$.makeupTimeId": { "required": true, "type": "string" },
+          "$.sessionId": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.makeupSessionId": { "required": true, "type": "string" }
+        }
+      },
       "sessions.remedy.choose": {
         "caller": "participant",
         "input": {
@@ -5563,6 +5578,35 @@
           "$.options[].startTimeLocal": { "required": true, "type": "string" },
           "$.options[].startsAt": { "required": true, "type": "string" },
           "$.options[].timezone": { "required": true, "type": "string" }
+        }
+      },
+      "sessions.remedy.makeupOptions": {
+        "caller": "participant",
+        "input": {
+          "$": { "type": "object" },
+          "$.sessionId": { "required": true, "type": "string" }
+        },
+        "kind": "query",
+        "output": {
+          "$": { "type": "object" },
+          "$.options": { "required": true, "type": "array" },
+          "$.options[]": { "type": "object" },
+          "$.options[].durationMinutes": {
+            "required": true,
+            "type": "number",
+            "values": ["30", "45", "60"]
+          },
+          "$.options[].localDate": { "required": true, "type": "string" },
+          "$.options[].makeupTimeId": { "required": true, "type": "string" },
+          "$.options[].startTimeLocal": { "required": true, "type": "string" },
+          "$.options[].startsAt": { "required": true, "type": "string" },
+          "$.options[].state": {
+            "required": true,
+            "type": "string",
+            "values": ["busy", "free", "taken"]
+          },
+          "$.options[].timezone": { "required": true, "type": "string" },
+          "$.options[].withOtherTeacher": { "type": "boolean" }
         }
       },
       "teacher.application.get": {

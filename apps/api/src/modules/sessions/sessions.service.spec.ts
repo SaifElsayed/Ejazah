@@ -839,6 +839,9 @@ describe('sessions.get: the remedy (T028)', () => {
     counterProposedAt: null,
     snapshotAnswerWindowHours: 72,
     makeupSessionId: null,
+    // 003:T130 (rule d): where the make-up is placed.
+    placement: 'proposal',
+    fallbackReason: null,
     ...values,
   });
 
@@ -865,6 +868,8 @@ describe('sessions.get: the remedy (T028)', () => {
         startsAt: '2026-12-03T14:30:00Z',
       },
       canChooseRefund: false,
+      // 003:T130 (rule d): where the make-up is placed.
+      placement: 'proposal',
     });
     expect(trace).toContain(`read slot ${terms.slotId}`);
   });

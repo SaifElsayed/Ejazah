@@ -10,6 +10,7 @@
 // exclusion refusal answers `MAKEUP_REFUSED` naming the constraint for the caller (T032's A7 line),
 // with one refusal line unless the sweep books (its own warn line, Q11 (a)). Over the real tables, the
 // overlap, the slot edit's serialisation and the forced deadlock: `tests/db-integrity/makeup-booking.spec.ts`.
+import { addMinutes, resolveLocalDateTime } from '@ijazah/time';
 import { describe, expect, it } from 'vitest';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -18,6 +19,7 @@ import { isRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import type { Logger } from '../../platform/logging/logger.js';
 import type { EnrollmentTerms } from './enrollment-side.port.js';
 import type { RemedyToBook } from './makeup-booking.repository.js';
+import type { MakeupOccurrence, MakeupReading } from './makeup-options.js';
 import {
   createMakeupBooking,
   type MakeupBookingInput,
@@ -37,6 +39,9 @@ const STUDENT = '0199d0a0-0000-7000-8000-0000000000b1';
 const COUNTER_SLOT = '0199d0a0-0000-7000-8000-0000000000c1';
 const ENROLLMENT_SLOT = '0199d0a0-0000-7000-8000-0000000000d1';
 const AT = new Date('2026-11-10T09:00:00Z');
+/** 003:T130: the teacher's two kept make-up times, A before B by id. */
+const TIME_A = '0199d0a0-0000-7000-8000-0000000000a7';
+const TIME_B = '0199d0a0-0000-7000-8000-0000000000a8';
 
 const TERMS: EnrollmentTerms = {
   id: ENROLLMENT,
@@ -62,7 +67,12 @@ const COUNTER = {
 
 type Status = RemedyToBook['status'];
 
-function remedyIn(status: Status, counter = status === 'counter_proposed'): RemedyToBook {
+function remedyIn(
+  status: Status,
+  counter = status === 'counter_proposed',
+  // 003:T130 (rule d): the placement and the original's programme month every remedy now carries.
+  extra: Partial<RemedyToBook> = {},
+): RemedyToBook {
   return {
     id: REMEDY,
     sessionId: SESSION,
@@ -72,6 +82,9 @@ function remedyIn(status: Status, counter = status === 'counter_proposed'): Reme
     status,
     proposedDate: PROPOSED,
     counter: counter ? COUNTER : null,
+    placement: 'proposal',
+    programmeMonth: null,
+    ...extra,
   };
 }
 
@@ -89,6 +102,10 @@ interface Options {
   readonly slotTaken?: boolean;
   /** 006:T010: the weekly times of the student's other active programmes (`programmeTimesOf`). */
   readonly programme?: readonly { startsAt: Date; endsAt: Date }[];
+  /** 003:T130: the remedy read under the locks from the second read on (`bookOnTime` reads twice). */
+  readonly lockedFromRead?: number;
+  /** 003:T130: the teacher's make-up times as the booking reads them under its locks. */
+  readonly reading?: MakeupReading;
 }
 
 function world({
@@ -98,6 +115,8 @@ function world({
   insertThrows,
   slotTaken = false,
   programme = [],
+  lockedFromRead = 3,
+  reading = { kept: 0, minimum: 2, occurrences: [] },
 }: Options) {
   const journal: string[] = [];
   const logged: { fields: Record<string, unknown>; message: string }[] = [];
@@ -108,7 +127,7 @@ function world({
       expect(remedyId).toBe(REMEDY);
       reads += 1;
       journal.push(`read ${String(reads)}`);
-      return reads < 3 ? first : decided;
+      return reads < lockedFromRead ? first : decided;
     },
     lockAccounts: async (_tx, ids) => {
       journal.push(`lock users ${ids.join(',')}`);
@@ -152,6 +171,20 @@ function world({
       inserted.push(row);
       if (insertThrows !== undefined) throw insertThrows;
       return MAKEUP;
+    },
+    keptMakeupTimesOf: async (_tx, teacherUserId) => {
+      journal.push(`kept times ${teacherUserId}`);
+      return [TIME_B, TIME_A].map((id) => ({
+        id,
+        dayOfWeek: 3,
+        startTimeLocal: '20:00:00',
+        durationMinutes: 60,
+        timezone: 'Africa/Cairo',
+        createdAt: new Date('2026-11-01T00:00:00Z'),
+      }));
+    },
+    lockMakeupTimes: async (_tx, ids) => {
+      journal.push(`lock makeup times ${ids.join(',')}`);
     },
     markBooked: async (_tx, remedyId, from, at) => {
       journal.push(`booked ${remedyId} from ${from.join('|')}`);
@@ -202,6 +235,12 @@ function world({
       return AT;
     },
     store,
+    occurrences: {
+      readingOf: async (_tx, subject, now) => {
+        journal.push(`reading ${subject.sessionId} ${String(subject.lengthMinutes)} ${now.toISOString()}`);
+        return reading;
+      },
+    },
   });
   return { booking, journal, logged, inserted, store };
 }
@@ -269,6 +308,9 @@ describe("a make-up's booking (T029, FR-469)", () => {
           timezone: 'Africa/Cairo',
           scheduledStartAt: new Date('2026-12-06T07:00:00Z'),
           scheduledEndAt: new Date('2026-12-06T08:00:00Z'),
+          // 003:T130 (rule d): on no make-up time, and the original's month (none here).
+          makeupTimeId: null,
+          programmeMonth: null,
         },
       ]);
       expect(booked).toEqual({
@@ -653,3 +695,230 @@ function exclusion(constraint: string): Error {
 function deadlock(): Error {
   return adapterError('40P01', 'deadlock detected');
 }
+
+// 003:T130 of specs/003-booking (Q-12 (a)): a make-up of a programme session copies its original's
+// month (`sessions.prisma`: «A make-up or a postponed session's new row copies its original's»), which
+// `programmes.rules.ts` counts it in; the insert before B-MK never wrote it.
+describe("a make-up's programme month (003:T130, Q-12 (a))", () => {
+  it("copies its original's programme_month onto the proposal's make-up", async () => {
+    const { booking, inserted } = world({
+      first: remedyIn('proposed', false, { programmeMonth: 3 }),
+    });
+    await booking.bookOn(tx, PROPOSAL);
+    expect(inserted).toEqual([expect.objectContaining({ programmeMonth: 3, makeupTimeId: null })]);
+  });
+
+  it('copies it onto a make-up booked on a make-up time too', async () => {
+    const remedy = remedyIn('proposed', false, { placement: 'makeup_times', programmeMonth: 2 });
+    const { booking, inserted } = world({
+      first: remedy,
+      lockedFromRead: 2,
+      reading: { kept: 2, minimum: 2, occurrences: [free(TIME_A, '2026-11-18')] },
+    });
+    await booking.bookOnTime(tx, PICK);
+    expect(inserted).toEqual([expect.objectContaining({ programmeMonth: 2 })]);
+  });
+});
+
+/** An occurrence of a make-up time in Cairo, 20:00 local (18:00Z), an hour long. */
+function free(
+  makeupTimeId: string,
+  localDate: string,
+  state: MakeupOccurrence['state'] = 'free',
+): MakeupOccurrence {
+  const startsAt = new Date(
+    resolveLocalDateTime({ localDate, localTime: '20:00:00', timezone: 'Africa/Cairo' }).startsAt,
+  );
+  return {
+    makeupTimeId,
+    localDate,
+    startTimeLocal: '20:00:00',
+    timezone: 'Africa/Cairo',
+    startsAt,
+    endsAt: new Date(addMinutes(startsAt, 60)),
+    durationMinutes: 60,
+    state,
+  };
+}
+
+const PICK = {
+  remedyId: REMEDY,
+  occurrence: { makeupTimeId: TIME_A, localDate: '2026-11-18' },
+  operation: 'sessions.remedy.book',
+} as const;
+
+const onTimes = (extra: Partial<RemedyToBook> = {}) =>
+  remedyIn('proposed', false, { placement: 'makeup_times', proposedDate: null, ...extra });
+
+// 003:T130 (SRS DEC-111, FR-MAKEUP-3 and FR-MAKEUP-4 as amended; B-MK's conflict check §2.3): a
+// remedy on the make-up times booked at once, under the locks kernel.md's row names, the occurrence
+// read again under them as a free one.
+describe('a make-up booked at once on a make-up time (003:T130)', () => {
+  it("books the student's free pick in the kernel row's order, on the time's date, start and zone", async () => {
+    const { booking, journal, inserted, logged } = world({
+      first: onTimes(),
+      lockedFromRead: 2,
+      reading: {
+        kept: 2,
+        minimum: 2,
+        occurrences: [free(TIME_B, '2026-11-14', 'taken'), free(TIME_A, '2026-11-18')],
+      },
+    });
+    const made = await booking.bookOnTime(tx, PICK);
+    expect(journal).toEqual([
+      'read 1',
+      `lock users ${TEACHER},${STUDENT}`,
+      `lock teacher-slots ${TEACHER}`,
+      `lock slots ${ENROLLMENT_SLOT}`,
+      `kept times ${TEACHER}`,
+      `lock makeup times ${TIME_A},${TIME_B}`,
+      `lock enrollments ${ENROLLMENT}`,
+      `lock sessions ${SESSION}`,
+      `lock remedies ${REMEDY}`,
+      'read 2',
+      'clock',
+      `reading ${SESSION} 60 ${AT.toISOString()}`,
+      'insert',
+      `booked ${REMEDY} from proposed`,
+      `events makeup_booked:${SESSION}`,
+    ]);
+    expect(inserted).toEqual([
+      {
+        enrollmentId: ENROLLMENT,
+        teacherUserId: TEACHER,
+        studentUserId: STUDENT,
+        sequenceNumber: 5,
+        makeupForSessionId: SESSION,
+        scheduledDateLocal: new Date('2026-11-18T00:00:00Z'),
+        scheduledStartTimeLocal: new Date('1970-01-01T20:00:00Z'),
+        timezone: 'Africa/Cairo',
+        scheduledStartAt: new Date('2026-11-18T18:00:00Z'),
+        scheduledEndAt: new Date('2026-11-18T19:00:00Z'),
+        makeupTimeId: TIME_A,
+        programmeMonth: null,
+      },
+    ]);
+    expect(made).toEqual({
+      outcome: 'booked',
+      booked: {
+        remedyId: REMEDY,
+        sessionId: SESSION,
+        enrollmentId: ENROLLMENT,
+        makeupSessionId: MAKEUP,
+        startsAt: new Date('2026-11-18T18:00:00Z'),
+        endsAt: new Date('2026-11-18T19:00:00Z'),
+      },
+    });
+    expect(logged).toEqual([]);
+  });
+
+  it.each<MakeupOccurrence['state']>(['taken', 'busy'])(
+    'refuses a %s occurrence SLOT_NOT_OFFERED, one line, nothing written',
+    async (state) => {
+      const { booking, journal, logged } = world({
+        first: onTimes(),
+        lockedFromRead: 2,
+        reading: { kept: 2, minimum: 2, occurrences: [free(TIME_A, '2026-11-18', state)] },
+      });
+      const refused = await refusalOf(booking.bookOnTime(tx, PICK));
+      expect(refused.code).toBe('SLOT_NOT_OFFERED');
+      expect(journal).not.toContain('insert');
+      expect(logged).toEqual([
+        {
+          fields: {
+            remedyId: REMEDY,
+            sessionId: SESSION,
+            enrollmentId: ENROLLMENT,
+            operation: 'sessions.remedy.book',
+            errorCode: 'SLOT_NOT_OFFERED',
+            reason: 'not_offered',
+          },
+          message: 'A make-up booking was refused',
+        },
+      ]);
+    },
+  );
+
+  it('refuses an occurrence the reading does not show (inside the lead, or another date) SLOT_NOT_OFFERED', async () => {
+    const { booking, journal } = world({
+      first: onTimes(),
+      lockedFromRead: 2,
+      reading: { kept: 2, minimum: 2, occurrences: [free(TIME_A, '2026-11-25')] },
+    });
+    expect((await refusalOf(booking.bookOnTime(tx, PICK))).code).toBe('SLOT_NOT_OFFERED');
+    expect(journal).not.toContain('insert');
+  });
+
+  it.each([
+    ['a proposal remedy', remedyIn('proposed')],
+    ['a booked one', onTimes({ status: 'booked' })],
+    ['a held one', onTimes({ status: 'held' })],
+  ] as const)('refuses %s REMEDY_NOT_OPEN, read under the locks, nothing written', async (_name, decided) => {
+    const { booking, journal } = world({
+      first: onTimes(),
+      decided,
+      lockedFromRead: 2,
+      reading: { kept: 2, minimum: 2, occurrences: [free(TIME_A, '2026-11-18')] },
+    });
+    expect((await refusalOf(booking.bookOnTime(tx, PICK))).code).toBe('REMEDY_NOT_OPEN');
+    expect(journal).not.toContain('insert');
+  });
+
+  it("answers the database's exclusion MAKEUP_REFUSED, its cause the constraint", async () => {
+    const { booking } = world({
+      first: onTimes(),
+      lockedFromRead: 2,
+      insertThrows: exclusion('sessions_student_no_overlap'),
+      reading: { kept: 2, minimum: 2, occurrences: [free(TIME_A, '2026-11-18')] },
+    });
+    const refused = await refusalOf(booking.bookOnTime(tx, PICK));
+    expect(refused.code).toBe('MAKEUP_REFUSED');
+    expect(makeupRefusalOf(refused)).toEqual({
+      cause: 'overlap',
+      constraint: 'sessions_student_no_overlap',
+    });
+  });
+
+  it('books the nearest free occurrence at the deadline, none chosen by the student', async () => {
+    const { booking, inserted } = world({
+      first: onTimes(),
+      lockedFromRead: 2,
+      reading: {
+        kept: 2,
+        minimum: 2,
+        occurrences: [
+          free(TIME_B, '2026-11-14', 'busy'),
+          free(TIME_A, '2026-11-18'),
+          free(TIME_B, '2026-11-21'),
+        ],
+      },
+    });
+    const made = await booking.bookOnTime(tx, {
+      remedyId: REMEDY,
+      occurrence: 'nearest_at_deadline',
+      operation: 'advance-remedies',
+    });
+    expect(made.outcome).toBe('booked');
+    expect(inserted).toEqual([
+      expect.objectContaining({ makeupTimeId: TIME_A, scheduledStartAt: new Date('2026-11-18T18:00:00Z') }),
+    ]);
+  });
+
+  it('answers none_free at the deadline with nothing free, and not_due once no longer open, nothing written', async () => {
+    const deadline = {
+      remedyId: REMEDY,
+      occurrence: 'nearest_at_deadline',
+      operation: 'advance-remedies',
+    } as const;
+    const none = world({
+      first: onTimes(),
+      lockedFromRead: 2,
+      reading: { kept: 2, minimum: 2, occurrences: [free(TIME_A, '2026-11-18', 'taken')] },
+    });
+    expect(await none.booking.bookOnTime(tx, deadline)).toEqual({ outcome: 'none_free' });
+    const settled = world({ first: onTimes(), decided: onTimes({ status: 'booked' }), lockedFromRead: 2 });
+    expect(await settled.booking.bookOnTime(tx, deadline)).toEqual({ outcome: 'not_due' });
+    expect([...none.journal, ...settled.journal]).not.toContain('insert');
+    expect([...none.logged, ...settled.logged]).toEqual([]);
+  });
+});

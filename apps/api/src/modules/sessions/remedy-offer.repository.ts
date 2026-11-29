@@ -43,6 +43,9 @@ export interface ExistingRemedy {
   /** T061: what is owed (a make-up or a refund chosen) and the case it was handed to, if any. */
   readonly kind: 'makeup' | 'refund';
   readonly caseId: string | null;
+  /** 003:T130: where the make-up is placed, and the student's deadline. */
+  readonly placement: 'makeup_times' | 'proposal';
+  readonly choiceClosesAt: Date;
 }
 
 /** A session, by its id, with its parties and status; null for none or a soft-deleted one. */
@@ -67,7 +70,14 @@ export async function remedyOfSession(
 ): Promise<ExistingRemedy | null> {
   return tx.sessionRemedy.findUnique({
     where: { sessionId },
-    select: { id: true, status: true, kind: true, caseId: true },
+    select: {
+      id: true,
+      status: true,
+      kind: true,
+      caseId: true,
+      placement: true,
+      choiceClosesAt: true,
+    },
   });
 }
 
@@ -107,14 +117,19 @@ export async function lastReachedDateOf(
   return dates.length === 0 ? null : new Date(Math.max(...dates.map((date) => date.getTime())));
 }
 
-/** A remedy to write at an offer (data-model.md §2.3). */
+/**
+ * A remedy to write at an offer (data-model.md §2.3). 003:T130: where it is placed; on the make-up
+ * times with no proposal date, on the proposal with its fallback's reason (ERD §15 rule 87).
+ */
 export interface OfferedRow {
   readonly status: 'awaiting_choice' | 'proposed';
-  readonly proposedDate: Date;
+  readonly proposedDate: Date | null;
   readonly offeredAt: Date;
   readonly choiceClosesAt: Date;
   readonly snapshotAnswerWindowHours: number;
   readonly snapshotFirstSessionLeadHours: number;
+  readonly placement: 'makeup_times' | 'proposal';
+  readonly fallbackReason: 'no_free_occurrence' | 'too_few_times' | null;
 }
 
 /** Inserts the session's remedy; `session_remedies_session_id_key` refuses a second. */
@@ -131,7 +146,8 @@ export async function insertRemedy(
 }
 
 /**
- * Offers a `frozen` remedy again as a new offer (R-311, "Frozen"); whether it moved. T061: with
+ * Offers a `frozen` remedy, or (003:T131, Q-8a) a `held` one whose make-up the teacher's dispute
+ * withdrew, again as a new offer (R-311, "Frozen"), `decided_at` cleared; whether it moved. T061: with
  * `fromCase`, a make-up the closing's case held (`refund_case`, kind `makeup`, `case_id` that case)
  * offered again by a restore instead, its `case_id` and `decided_at` cleared (R-322, ADR 0023's
  * second exit from a final state; rule 42 holds: `case_id` only on `refund_case`).
@@ -145,12 +161,35 @@ export async function reofferFrozen(
   const { count } = await tx.sessionRemedy.updateMany({
     where:
       fromCase === undefined
-        ? { id: remedyId, status: 'frozen' }
+        ? { id: remedyId, status: { in: ['frozen', 'held'] } }
         : { id: remedyId, status: 'refund_case', kind: 'makeup', caseId: fromCase },
     data:
       fromCase === undefined
-        ? { kind: 'makeup', ...row }
+        ? { kind: 'makeup', ...row, decidedAt: null }
         : { kind: 'makeup', ...row, caseId: null, decidedAt: null },
+  });
+  return count === 1;
+}
+
+/**
+ * 003:T130 (FR-MAKEUP-3 as amended): a `makeup_times` remedy still `proposed` placed on the
+ * proposal instead (`no_free_occurrence`), with a fresh choice window; whether it moved.
+ */
+export async function switchToProposal(
+  tx: Client,
+  remedyId: string,
+  row: OfferedRow,
+): Promise<boolean> {
+  const { count } = await tx.sessionRemedy.updateMany({
+    where: { id: remedyId, status: 'proposed', placement: 'makeup_times' },
+    data: {
+      proposedDate: row.proposedDate,
+      choiceClosesAt: row.choiceClosesAt,
+      snapshotAnswerWindowHours: row.snapshotAnswerWindowHours,
+      snapshotFirstSessionLeadHours: row.snapshotFirstSessionLeadHours,
+      placement: row.placement,
+      fallbackReason: row.fallbackReason,
+    },
   });
   return count === 1;
 }
@@ -161,13 +200,12 @@ export interface DueOffer {
 }
 
 /**
- * The sessions owing a remedy that have none, in id order after `after`, at most `limit`: a
- * Teacher-No-Show or Both-No-Show whose scheduled end is at or before `endedBy` (the run's instant
- * less `dispute_window_hours`), and every Cancelled-By-Agreement session (F8). No lock.
+ * The sessions owing a remedy that have none, in id order after `after`, at most `limit`: every
+ * Teacher-No-Show and Both-No-Show (003:T130, DEC-111: owed as soon as settled, the dispute window no
+ * longer waited for), every Cancelled-By-Agreement (F8) and every postponed session. No lock.
  */
 export async function dueForOffer(
   tx: Client,
-  endedBy: Date,
   after: string | undefined,
   limit: number,
 ): Promise<readonly DueOffer[]> {
@@ -176,7 +214,7 @@ export async function dueForOffer(
       deletedAt: null,
       remedy: null,
       OR: [
-        { status: { in: ['teacher_no_show', 'both_no_show'] }, scheduledEndAt: { lte: endedBy } },
+        { status: { in: ['teacher_no_show', 'both_no_show'] } },
         { status: 'cancelled_by_agreement' },
         // 003:T112 (the owner's Q-B (a)): owed at once, as an agreed cancellation.
         { status: 'postponed' },
@@ -190,7 +228,10 @@ export async function dueForOffer(
   return rows.map(({ id }) => ({ sessionId: id }));
 }
 
-/** The `frozen` remedies' sessions and students, in remedy id order after `after`. No lock. */
+/**
+ * The `frozen` remedies' and (003:T131, Q-8a) the `held` ones' sessions and students, in remedy id
+ * order after `after`. No lock.
+ */
 export async function frozenRemedies(
   tx: Client,
   after: string | undefined,
@@ -198,7 +239,7 @@ export async function frozenRemedies(
 ): Promise<readonly { remedyId: string; sessionId: string; studentUserId: string }[]> {
   const rows = await tx.sessionRemedy.findMany({
     where: {
-      status: 'frozen',
+      status: { in: ['frozen', 'held'] },
       session: { deletedAt: null },
       ...(after === undefined ? {} : { id: { gt: after } }),
     },
@@ -211,6 +252,30 @@ export async function frozenRemedies(
     sessionId,
     studentUserId: session.studentUserId,
   }));
+}
+
+/**
+ * 003:T130 (FR-MAKEUP-3 as amended): the remedies placed on the make-up times still `proposed`, in
+ * remedy id order after `after`, at most `limit`, with their sessions; the sweep checks each under
+ * its locks (`RemedyOffer.recheck`). No lock; no index covers it (the follow-up under T028).
+ */
+export async function makeupTimesRemedies(
+  tx: Client,
+  after: string | undefined,
+  limit: number,
+): Promise<readonly { readonly remedyId: string; readonly sessionId: string }[]> {
+  const rows = await tx.sessionRemedy.findMany({
+    where: {
+      status: 'proposed',
+      placement: 'makeup_times',
+      session: { deletedAt: null },
+      ...(after === undefined ? {} : { id: { gt: after } }),
+    },
+    orderBy: { id: 'asc' },
+    take: limit,
+    select: { id: true, sessionId: true },
+  });
+  return rows.map(({ id, sessionId }) => ({ remedyId: id, sessionId }));
 }
 
 /**
@@ -259,8 +324,11 @@ export interface RemedyViewRow {
   readonly counterTimezone: string | null;
   readonly counterProposedAt: Date | null;
   readonly snapshotAnswerWindowHours: number;
-  /** The make-up booked for it, the latest by id; null while none is. */
+  /** The make-up booked for it, the latest by id; null while none is (003:T131: a withdrawn one never). */
   readonly makeupSessionId: string | null;
+  /** 003:T130: where the make-up is placed, and why a proposal fell back. */
+  readonly placement: 'makeup_times' | 'proposal';
+  readonly fallbackReason: 'no_free_occurrence' | 'too_few_times' | null;
 }
 
 /** The session's remedy with its make-up, for `sessions.get`; null when it has none. */
@@ -283,10 +351,12 @@ export async function remedyViewRowOf(
         counterTimezone: true,
         counterProposedAt: true,
         snapshotAnswerWindowHours: true,
+        placement: true,
+        fallbackReason: true,
       },
     }),
     tx.session.findFirst({
-      where: { makeupForSessionId: sessionId, deletedAt: null },
+      where: { makeupForSessionId: sessionId, deletedAt: null, status: { not: 'makeup_withdrawn' } },
       orderBy: { id: 'desc' },
       select: { id: true },
     }),
