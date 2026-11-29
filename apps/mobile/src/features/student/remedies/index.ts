@@ -8,4 +8,9 @@ export {
 } from './api';
 export { RemedyStatusLine } from './components/RemedyStatusLine';
 export { StudentRemedyPanel } from './components/RemedyPanel';
-export { remedyRowKey, type StudentRemedyShown, studentRemedyShown } from './remedy';
+export {
+  makeupOptionHint,
+  remedyRowKey,
+  type StudentRemedyShown,
+  studentRemedyShown,
+} from './remedy';

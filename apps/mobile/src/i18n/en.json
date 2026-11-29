@@ -1058,6 +1058,7 @@
       "cancelledByAgreement": "Cancelled by agreement",
       "disputed": "Disputed",
       "done": "Done",
+      "makeupWithdrawn": "Withdrawn",
       "postponed": "Postponed",
       "scheduled": "Upcoming",
       "studentNoShow": "Student absent",
@@ -1469,6 +1470,25 @@
       "slot": "{date} · {time}",
       "title": "Make-up session"
     },
+    "makeupTimes": {
+      "confirm": {
+        "book": "Book this time",
+        "text": "The make-up session is booked at this time at once.",
+        "title": "Confirm the make-up time"
+      },
+      "empty": "No make-up times are open right now.",
+      "held": "The make-up is on hold until the administration rules on this session’s dispute.",
+      "hint": {
+        "busy": "Booked for you",
+        "busyWithOtherTeacher": "Booked for you with another teacher",
+        "taken": "Booked"
+      },
+      "refused": {
+        "taken": "This time is no longer free; choose another."
+      },
+      "text": "Choose one of the teacher’s make-up times and the make-up session is booked there at once. If you have not chosen by the deadline, the nearest free time is booked.",
+      "title": "The teacher’s make-up times"
+    },
     "profile": {
       "birthDate": "Date of birth",
       "changePhoto": "Change photo",
@@ -1503,6 +1523,7 @@
         "booked": "Make-up booked",
         "counterProposed": "Your proposal awaits the teacher",
         "frozen": "Make-up on hold",
+        "held": "Make-up on hold until the ruling",
         "proposed": "Make-up time proposed, awaiting you",
         "refundCase": "Refund with the administration"
       },
@@ -1809,6 +1830,7 @@
         "booked": "Make-up booked",
         "counterProposed": "The student’s proposal awaits you",
         "frozen": "Make-up on hold",
+        "held": "Make-up on hold until the ruling",
         "proposed": "Make-up proposed, awaiting the student",
         "refundCase": "Refund with the administration"
       },
