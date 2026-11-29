@@ -46,6 +46,16 @@ const ADMINS_PATH = '/settings/admins';
 /** A key's explanation: every registry key has one (the labels spec). */
 const explainKey = (key: string) => `admin.settings.explain.${key}` as MessageKey;
 
+/** The setting an explanation names by its value now (003:T129, B-MK: the make-up horizon names the lead). */
+const LEAD_KEY = 'first_session_lead_hours';
+
+/** `{ lead }` from the list as answered, the value or else the default; «—» when the row is not listed. */
+function explainValuesOf(items: readonly SettingRow[]): MessageValues {
+  const row = items.find((setting) => setting.key === LEAD_KEY);
+  const value = row === undefined ? undefined : (row.value ?? row.default);
+  return { lead: typeof value === 'number' ? String(value) : '—' };
+}
+
 type Translate = (key: MessageKey, values?: MessageValues) => string;
 
 interface Column {
@@ -53,7 +63,13 @@ interface Column {
   readonly header: MessageKey;
   readonly cell: (
     setting: SettingRow,
-    words: { readonly t: Translate; readonly locale: Locale; readonly change: () => void },
+    words: {
+      readonly t: Translate;
+      readonly locale: Locale;
+      readonly change: () => void;
+      /** The values an explanation may name (003:T129: `lead`, the first-session lead now). */
+      readonly explainValues: MessageValues;
+    },
   ) => Content;
 }
 
@@ -61,7 +77,7 @@ const COLUMNS: readonly Column[] = [
   {
     table: { key: 'setting', wrap: true },
     header: 'admin.settings.columns.setting',
-    cell: (setting, { t }) => {
+    cell: (setting, { t, explainValues }) => {
       const label = t(labelKey(setting.key));
       return (
         <span className="row gap-1">
@@ -70,7 +86,7 @@ const COLUMNS: readonly Column[] = [
             hint={t('admin.settings.explainButton.hint')}
             accessibilityLabel={t('admin.settings.explainButton.a11y', { setting: label })}
             title={label}
-            text={t(explainKey(setting.key))}
+            text={t(explainKey(setting.key), explainValues)}
             closeLabel={t('admin.settings.explainButton.close')}
           />
         </span>
@@ -152,6 +168,7 @@ export function AdminSettings() {
         </div>
       );
     }
+    const explainValues = explainValuesOf(listed.items);
     return GROUP_ORDER.map((group) => {
       const settings = listed.items.filter((setting) => setting.group === group);
       if (settings.length === 0) return null;
@@ -165,7 +182,12 @@ export function AdminSettings() {
               cells: Object.fromEntries(
                 COLUMNS.map(({ table, cell }) => [
                   table.key,
-                  cell(setting, { t, locale, change: () => setChanging(setting) }),
+                  cell(setting, {
+                    t,
+                    locale,
+                    change: () => setChanging(setting),
+                    explainValues,
+                  }),
                 ]),
               ),
             }))}

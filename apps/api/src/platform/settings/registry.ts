@@ -27,6 +27,8 @@
 // (the «Moved» line under T002).
 import {
   checkoutPolling,
+  makeupTimeHorizonDays,
+  makeupTimesMinimum,
   priceAverageMinTeachers,
   sessionLengthMinutes,
   teacherSharePercent,
@@ -174,6 +176,12 @@ export const programmePayReminderHours = z.int().min(1).max(PROGRAMME_PAY_REMIND
 /** The assessment's shortest and longest lengths, the contract's 30, 45 or 60 (006:T002, DEC-93). */
 const ASSESSMENT_LENGTH_MIN = 30;
 const ASSESSMENT_LENGTH_MAX = 60;
+
+/** `makeup_times_minimum`'s ceiling: SRS §3.14's row, «count, 1 to 7» (003:T129, DEC-111). */
+const MAKEUP_TIMES_MINIMUM_MAX = 7;
+
+/** `makeup_time_horizon_days`' ceiling: SRS §3.14's row, «days, 1 to 28» (003:T129, DEC-111). */
+const MAKEUP_TIME_HORIZON_DAYS_MAX = 28;
 
 /** `price_average_min_teachers`' ceiling: SRS §3.14's row, «2–100» (003:T113, DEC-88). */
 const PRICE_AVERAGE_MIN_TEACHERS_MAX = 100;
@@ -601,6 +609,24 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     'sessions',
     'Postponement interval per party (weeks, at least 1)',
     4,
+  ),
+  // 003:T129 (SRS §3.14, DEC-111): the make-up-only times. The read sites' schemas are the
+  // contracts' (catalog reads the minimum; the remedy's offer and options the horizon, T130).
+  makeup_times_minimum: whole(
+    makeupTimesMinimum,
+    'count',
+    'sessions',
+    'Make-up-only times: the fewest a Teacher keeps before adding package times (count, 1 to 7)',
+    2,
+    { max: MAKEUP_TIMES_MINIMUM_MAX },
+  ),
+  makeup_time_horizon_days: whole(
+    makeupTimeHorizonDays,
+    'days',
+    'sessions',
+    'Make-up-only times: the horizon of occurrences shown to the Student (days, 1 to 28)',
+    14,
+    { max: MAKEUP_TIME_HORIZON_DAYS_MAX },
   ),
   // 006:T002 (research R-515; spec.md FR-732; SRS §3.14's eight programme rows, DEC-92, DEC-93,
   // DEC-94; I-3, P1 (a)): track 2's programme block, on the panel's booking page. The switch is off;

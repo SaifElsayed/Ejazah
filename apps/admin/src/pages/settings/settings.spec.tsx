@@ -606,6 +606,49 @@ describe('the «i» beside each setting (006:T021, Q-7)', () => {
     );
   });
 
+  // 003:T129 (B-MK; the owner's «موافق» of 2026-11-29 on the `{lead}` placeholder): the horizon's
+  // explanation names the first-session lead at its value now, never a fixed «24».
+  it('explains the make-up horizon with the first-session lead as it is now: 24, then 12 after a change', async () => {
+    const lead = {
+      key: 'first_session_lead_hours',
+      value: null,
+      default: 24,
+      bounds: { shape: 'number', value: from(0) },
+      unit: 'hours',
+      group: 'booking',
+      srsRow: 'First session lead after confirmation (hours)',
+    } as const;
+    const horizon = {
+      key: 'makeup_time_horizon_days',
+      value: null,
+      default: 14,
+      bounds: { shape: 'number', value: from(1, 28) },
+      unit: 'days',
+      group: 'sessions',
+      srsRow: 'Make-up-only times: the horizon of occurrences shown to the Student (days, 1 to 28)',
+    } as const;
+    for (const [value, shown] of [
+      [null, '24'],
+      [12, '12'],
+    ] as const) {
+      const api = fakeApi();
+      api.settings.list.query.mockResolvedValue({ items: [{ ...lead, value }, horizon] });
+      await inBothLocales(
+        () => open(api),
+        async (t) => {
+          const { dialog } = await explanation(horizon, t);
+          expect(paragraphsOf(dialog)).toEqual(
+            t(explainOf('makeup_time_horizon_days'), { lead: shown }).split('\n'),
+          );
+          expect(paragraphsOf(dialog).join(' ')).toContain(shown);
+          fireEvent.click(
+            dialog.getByRole('button', { name: t('admin.settings.explainButton.close') }),
+          );
+        },
+      );
+    }
+  });
+
   it('changes nothing by a press: no setting is written', async () => {
     const { api } = open();
     const { dialog } = await explanation(attendance);
