@@ -9,6 +9,9 @@
 // 003:T133 of specs/003-booking (SRS DEC-111, FR-MAKEUP-3 as amended): a remedy on the teacher's
 // make-up times draws the choice window's close and its occurrences (`MakeupTimes`), booked at once;
 // a `proposal` remedy is drawn as before.
+//
+// PR #164 r1 Minor 3: on a `disputed` session an open remedy is one line that it waits for the
+// ruling, with no picker and no button (`studentRemedyShown` reads the session's `status`).
 import type { RemedyView, SessionsGetOutput } from '@ijazah/contracts';
 import { useState } from 'react';
 
@@ -27,7 +30,7 @@ export function StudentRemedyPanel({ sessionId }: { readonly sessionId: string }
   const viewerZone = useMe().data?.timezone;
   const remedy = session?.remedy;
   if (session === undefined || remedy === undefined || viewerZone === undefined) return null;
-  const shown = studentRemedyShown(remedy);
+  const shown = studentRemedyShown(remedy, session.status);
   if (shown === undefined) return null;
   return <Panel session={session} remedy={remedy} shown={shown} viewerZone={viewerZone} />;
 }

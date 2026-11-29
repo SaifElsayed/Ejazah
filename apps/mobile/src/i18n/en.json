@@ -1487,7 +1487,8 @@
         "taken": "This time is no longer free; choose another."
       },
       "text": "Choose one of the teacher’s make-up times and the make-up session is booked there at once. If you have not chosen by the deadline, the nearest free time is booked.",
-      "title": "The teacher’s make-up times"
+      "title": "The teacher’s make-up times",
+      "waitingRuling": "This session is under dispute; you can choose the make-up time after the administration's decision."
     },
     "profile": {
       "birthDate": "Date of birth",

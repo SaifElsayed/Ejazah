@@ -15,12 +15,17 @@
 // its make-up withdrawn by the teacher's dispute) says it waits for the ruling. An occurrence the
 // student cannot book is faded with why: the student's own time there, with another teacher or not,
 // or another make-up's.
-import type { ListedSession, MakeupOption, RemedyView } from '@ijazah/contracts';
+//
+// PR #164 r1 Minor 3: while the session is `disputed`, the server refuses every pick, accept and
+// counter of its open remedy (`REMEDY_NOT_OPEN`), so an open remedy says it waits for the ruling and
+// offers nothing; the picker, which reads the options, is not drawn.
+import type { ListedSession, MakeupOption, RemedyView, SessionsGetOutput } from '@ijazah/contracts';
 
 import type { BadgeProps } from '../../../design/primitives';
 import type { MessageKey } from '../../../i18n';
 
 type Status = RemedyView['status'];
+type SessionStatus = SessionsGetOutput['status'];
 
 /** What the panel draws for a remedy the student sees. */
 export interface StudentRemedyShown {
@@ -53,11 +58,17 @@ const NOTHING_OFFERED = {
   picksMakeupTime: false,
 } as const;
 
-/** The panel for `remedy`, or undefined for a status the parties never see. */
-export function studentRemedyShown(remedy: RemedyView): StudentRemedyShown | undefined {
+/** The panel for `remedy` on a session in `sessionStatus`, or undefined for a status never seen. */
+export function studentRemedyShown(
+  remedy: RemedyView,
+  sessionStatus: SessionStatus,
+): StudentRemedyShown | undefined {
   if (!OPEN.has(remedy.status)) {
     const text = CLOSED[remedy.status];
     return text === undefined ? undefined : { text, ...NOTHING_OFFERED };
+  }
+  if (sessionStatus === 'disputed') {
+    return { text: 'student.makeupTimes.waitingRuling', ...NOTHING_OFFERED };
   }
   if (remedy.placement === 'makeup_times') {
     return {

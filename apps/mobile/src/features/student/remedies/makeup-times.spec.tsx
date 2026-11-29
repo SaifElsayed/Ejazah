@@ -397,6 +397,105 @@ describe('the other remedies', () => {
   });
 });
 
+// PR #164 r1 Minor 3: while the session is `disputed`, the server refuses every pick, accept and
+// counter of its open remedy (`REMEDY_NOT_OPEN`), so the panel says the make-up waits for the ruling
+// and offers nothing, reads nothing.
+describe('a disputed session’s open remedy waits for the ruling (PR #164 r1 Minor 3)', () => {
+  const PROPOSAL = {
+    localDate: '2026-12-02',
+    startTimeLocal: '18:00',
+    timezone: CAIRO,
+    startsAt: '2026-12-02T16:00:00.000Z',
+  };
+  const disputed = (of: Partial<RemedyView>): SessionsGetOutput =>
+    session({ status: 'disputed', remedy: remedy(of) });
+
+  it('a `makeup_times` remedy shows the one line: no list, no button, no `makeupOptions` read, no load error', async () => {
+    mockApi.remedy.makeupOptions.query.mockRejectedValue(apiError('REMEDY_NOT_OPEN'));
+    for (const status of ['proposed', 'awaiting_choice'] as const) {
+      mockApi.sessions.get.query.mockResolvedValue(disputed({ status }));
+      await inBothDirections(ui, async (_rendered, direction) => {
+        expect(
+          await screen.findByText(said(direction, 'student.makeupTimes.waitingRuling')),
+        ).toBeTruthy();
+        expect(screen.queryByText(said(direction, 'student.makeupTimes.text'))).toBeNull();
+        expect(screen.queryByText(said(direction, 'student.makeupTimes.title'))).toBeNull();
+        expect(screen.queryByText(said(direction, 'student.remedy.choiceClosesAt'))).toBeNull();
+        expect(screen.queryByText(said(direction, 'common.state.loadError'))).toBeNull();
+        expect(button(direction, 'common.action.retry')).toBeNull();
+        expect(screen.queryAllByRole('button')).toHaveLength(0);
+        expect(screen.queryAllByRole('radio')).toHaveLength(0);
+      });
+      queries.removeQueries({ queryKey: ['sessions'] });
+    }
+    expect(mockApi.remedy.makeupOptions.query).not.toHaveBeenCalled();
+  });
+
+  it('a `proposal` remedy shows the one line and no accept nor counter, whether a counter is pending or not', async () => {
+    const counter = {
+      localDate: '2026-12-03',
+      startTimeLocal: '19:00',
+      timezone: CAIRO,
+      startsAt: '2026-12-03T17:00:00.000Z',
+      answerClosesAt: '2026-12-04T17:00:00.000Z',
+    };
+    for (const shape of [
+      { placement: 'proposal', proposal: PROPOSAL },
+      { status: 'awaiting_choice', placement: 'proposal', proposal: PROPOSAL },
+      { status: 'counter_proposed', placement: 'proposal', proposal: PROPOSAL, counter },
+    ] as const) {
+      mockApi.sessions.get.query.mockResolvedValue(disputed(shape));
+      await inBothDirections(ui, async (_rendered, direction) => {
+        expect(
+          await screen.findByText(said(direction, 'student.makeupTimes.waitingRuling')),
+        ).toBeTruthy();
+        expect(screen.queryByText(said(direction, 'student.remedy.text.proposed'))).toBeNull();
+        expect(screen.queryByText(said(direction, 'student.remedy.text.counter'))).toBeNull();
+        expect(screen.queryByText(said(direction, 'student.remedy.proposal'))).toBeNull();
+        expect(button(direction, 'student.remedy.accept')).toBeNull();
+        expect(button(direction, 'student.remedy.proposeOther')).toBeNull();
+        expect(screen.queryAllByRole('button')).toHaveLength(0);
+      });
+      queries.removeQueries({ queryKey: ['sessions'] });
+    }
+    expect(mockApi.remedy.counterOptions.query).not.toHaveBeenCalled();
+    expect(mockApi.remedy.makeupOptions.query).not.toHaveBeenCalled();
+  });
+
+  it('a `held` remedy on a disputed session keeps its own line', async () => {
+    mockApi.sessions.get.query.mockResolvedValue(disputed({ status: 'held' }));
+    await inBothDirections(ui, async (_rendered, direction) => {
+      expect(await screen.findByText(said(direction, 'student.makeupTimes.held'))).toBeTruthy();
+      expect(screen.queryByText(said(direction, 'student.makeupTimes.waitingRuling'))).toBeNull();
+    });
+    expect(mockApi.remedy.makeupOptions.query).not.toHaveBeenCalled();
+  });
+
+  it('a session not disputed is unchanged: the picker and the proposal’s buttons, and no waiting line', async () => {
+    for (const status of ['teacher_no_show', 'scheduled'] as const) {
+      mockApi.sessions.get.query.mockResolvedValue(session({ status, remedy: remedy({}) }));
+      await inBothDirections(ui, async (_rendered, direction) => {
+        await waitFor(() => expect(rows()).toHaveLength(OPTIONS.length));
+        expect(screen.getByText(said(direction, 'student.makeupTimes.text'))).toBeTruthy();
+        expect(screen.queryByText(said(direction, 'student.makeupTimes.waitingRuling'))).toBeNull();
+      });
+      queries.removeQueries({ queryKey: ['sessions'] });
+      mockApi.sessions.get.query.mockResolvedValue(
+        session({ status, remedy: remedy({ placement: 'proposal', proposal: PROPOSAL }) }),
+      );
+      await inBothDirections(ui, async (_rendered, direction) => {
+        expect(
+          await screen.findByRole('button', { name: said(direction, 'student.remedy.accept') }),
+        ).toBeTruthy();
+        expect(button(direction, 'student.remedy.proposeOther')).toBeTruthy();
+        expect(screen.queryByText(said(direction, 'student.makeupTimes.waitingRuling'))).toBeNull();
+      });
+      queries.removeQueries({ queryKey: ['sessions'] });
+    }
+    expect(mockApi.remedy.makeupOptions.query).toHaveBeenCalledWith({ sessionId: SESSION_ID });
+  });
+});
+
 describe('the status words (003:T131, T133)', () => {
   it('a `held` remedy’s row line, neutral, in both languages', () => {
     expect(remedyRowKey('held')).toEqual({ key: 'student.remedy.row.held', tone: 'neutral' });
