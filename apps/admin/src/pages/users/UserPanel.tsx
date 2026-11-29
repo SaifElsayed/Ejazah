@@ -19,6 +19,7 @@
 // time zone, enrollments' summary, identity requests, «require an identity proof», «bar from
 // ijazahs» or a teacher's standing actions (the note under T058, Q2).
 // 003:T105 (DEC-89): a teacher's record links to his «تحويلات المعلمين» (`/payouts?teacher=`).
+// 003:T134 (SRS DEC-111, Q-9 (a)): a teacher's record shows his make-up times and their fallbacks.
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
@@ -29,7 +30,7 @@ import { errorMessageKey } from '../../lib/error-message';
 import { dayMonthYear } from '../../lib/format';
 import { panelTimeZone } from '../../lib/zone';
 import { NoShowMark, PartyName } from '../_shared';
-import { ENROLLMENT_STATUS } from '../sessions/words';
+import { ENROLLMENT_STATUS, REMEDY_FALLBACK } from '../sessions/words';
 import { type UserRecord, useRereadUsers, useUserRecord } from './queries';
 import { UserLiftDialog, type UserLiftKind } from './LiftDialogs';
 import { StudentStandingDialog, type StudentStandingKind } from './StudentStandingDialogs';
@@ -267,6 +268,9 @@ function UserRecordPanel({ record }: { readonly record: UserRecord }) {
             )}
           </section>
         )}
+        {record.makeupTimes === undefined ? null : (
+          <MakeupTimesSection makeupTimes={record.makeupTimes} />
+        )}
       </Panel>
       {opened?.action === 'lift' ? (
         <UserLiftDialog
@@ -291,5 +295,66 @@ function UserRecordPanel({ record }: { readonly record: UserRecord }) {
         />
       )}
     </>
+  );
+}
+
+/**
+ * 003:T134 (SRS DEC-111, Q-9 (a); the owner's Q-p-3 (a)): a teacher's make-up times against
+ * `makeup_times_minimum`, and the remedies of his sessions that fell back to the proposal since
+ * `since`, each linking to its enrollment on `/sessions`. The count is the items the server answered.
+ */
+function MakeupTimesSection({
+  makeupTimes,
+}: {
+  readonly makeupTimes: NonNullable<UserRecord['makeupTimes']>;
+}) {
+  const t = useT();
+  const locale = useLocale();
+  const navigate = useNavigate();
+  const zone = panelTimeZone();
+  const { kept, minimum, fallbacks } = makeupTimes;
+  return (
+    <section className="section" aria-label={t('admin.users.record.makeupTimes')}>
+      <h2 className="group-label">{t('admin.users.record.makeupTimes')}</h2>
+      <KeyValue
+        items={[
+          {
+            label: t('admin.users.record.makeupTimesKept'),
+            value: t('admin.users.record.makeupTimesKeptValue', { kept, minimum }),
+          },
+          {
+            label: t('admin.users.record.makeupFallbacks', {
+              since: dayMonthYear(fallbacks.since, locale, zone),
+            }),
+            value: String(fallbacks.items.length),
+          },
+        ]}
+      />
+      <p className="text-caption tone-muted">{t('admin.users.record.makeupFallbacksNote')}</p>
+      {fallbacks.items.length === 0 ? (
+        <p className="text-callout tone-muted">{t('admin.users.record.noMakeupFallbacks')}</p>
+      ) : (
+        <ul className="stack gap-2">
+          {fallbacks.items.map((fallback) => {
+            const href = `/sessions?enrollment=${fallback.enrollmentId}`;
+            return (
+              <li key={fallback.remedyId} className="row wrap gap-2 text-callout">
+                <span>{t(REMEDY_FALLBACK[fallback.reason])}</span>
+                <span className="text-caption tone-muted">
+                  {t('admin.sessions.remedy.offeredAt', {
+                    when: dayMonthYear(fallback.offeredAt, locale, zone),
+                  })}
+                </span>
+                <TextLink
+                  label={t('admin.users.record.makeupFallbackLink')}
+                  href={href}
+                  onPress={() => void navigate(href)}
+                />
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
   );
 }

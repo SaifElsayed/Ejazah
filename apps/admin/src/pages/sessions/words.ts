@@ -87,7 +87,8 @@ export const REMEDY_PLACEMENT: Readonly<Record<Placement, MessageKey>> = {
   proposal: 'admin.sessions.remedy.placement.proposal',
 };
 
-const REMEDY_FALLBACK: Readonly<Record<FallbackReason, MessageKey>> = {
+/** 003:T134: a fallback's reason; the teacher's record names it too. */
+export const REMEDY_FALLBACK: Readonly<Record<FallbackReason, MessageKey>> = {
   too_few_times: 'admin.sessions.remedy.fallback.tooFewTimes',
   no_free_occurrence: 'admin.sessions.remedy.fallback.noFreeOccurrence',
 };
