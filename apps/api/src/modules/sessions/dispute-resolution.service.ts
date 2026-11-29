@@ -377,6 +377,13 @@ export function createDisputeResolution({
           'A ruling withdrew the make-up',
         );
       }
+      if (settled.revivedRemedyId !== null) {
+        // PR #164 r1 Major 1: an automatic move, one line of ids and its action.
+        log.info(
+          { remedyId: settled.revivedRemedyId, sessionId, action: 'revived_by_ruling' },
+          'A ruling revived the remedy',
+        );
+      }
       log.info(
         { adminId, disputeId, sessionId, enrollmentId, resolution: input.resolution, status },
         'A session dispute was resolved',

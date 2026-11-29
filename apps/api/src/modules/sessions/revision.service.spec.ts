@@ -599,18 +599,22 @@ describe('a revision or a correction owing again after a ruling’s lapse (PR #1
   const moves = (journal: readonly string[]) =>
     journal.filter((line) => /^(withdraw|lapse|revive|hold|events remedy)/.test(line));
 
-  it('a revision to teacher_no_show revives a remedy a ruling lapsed, held for the sweep', async () => {
-    const { service, journal } = world({
+  it('a revision to teacher_no_show revives a remedy a ruling lapsed, held for the sweep, one info line', async () => {
+    const { service, journal, logged } = world({
       status: 'done',
       remedy: lapsed,
       lastLapse: 'remedy_lapsed_by_ruling',
     });
     await service.reviseRuling(tx, ADMIN, { ...REVISE, outcome: 'teacher_no_show' });
     expect(moves(journal)).toEqual([`revive ${REMEDY}`]);
+    expect(logged).toContainEqual({
+      fields: { remedyId: REMEDY, sessionId: SESSION, action: 'revived_by_ruling' },
+      message: 'A ruling revived the remedy',
+    });
   });
 
-  it('a correction to both_no_show revives a remedy a ruling lapsed, held for the sweep', async () => {
-    const { service, journal } = world({
+  it('a correction to both_no_show revives a remedy a ruling lapsed, held for the sweep, one info line', async () => {
+    const { service, journal, logged } = world({
       status: 'done',
       disputes: [],
       remedy: lapsed,
@@ -618,6 +622,10 @@ describe('a revision or a correction owing again after a ruling’s lapse (PR #1
     });
     await service.correctOutcome(tx, ADMIN, CORRECT);
     expect(moves(journal)).toEqual([`revive ${REMEDY}`]);
+    expect(logged).toContainEqual({
+      fields: { remedyId: REMEDY, sessionId: SESSION, action: 'revived_by_ruling' },
+      message: 'A ruling revived the remedy',
+    });
   });
 
   it.each(['remedy_lapsed', null] as const)(

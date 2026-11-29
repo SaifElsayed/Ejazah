@@ -600,8 +600,8 @@ describe('disputes.resolve: the make-up after the ruling (003:T131, Q-8a, Q-8b)'
   // PR #164 r1 Major 1 (FR-MAKEUP-1: what is owed follows the final outcome): a second dispute's
   // ruling owing the session again brings back a remedy an earlier ruling lapsed, `held` for the
   // sweep's offer; an end's or a deletion's lapse is never revived.
-  it('a ruling owing again revives a remedy an earlier ruling lapsed, held for the sweep', async () => {
-    const { service, journal } = world({
+  it('a ruling owing again revives a remedy an earlier ruling lapsed, held for the sweep, one info line', async () => {
+    const { service, journal, logged } = world({
       frozen: 'teacher_no_show',
       remedy: { id: REMEDY, status: 'lapsed' },
       lastLapse: 'remedy_lapsed_by_ruling',
@@ -610,6 +610,10 @@ describe('disputes.resolve: the make-up after the ruling (003:T131, Q-8a, Q-8b)'
     expect(journal.filter((line) => /^(withdraw|lapse|revive|events remedy)/.test(line))).toEqual([
       `revive ${REMEDY}`,
     ]);
+    expect(logged).toContainEqual({
+      fields: { remedyId: REMEDY, sessionId: SESSION, action: 'revived_by_ruling' },
+      message: 'A ruling revived the remedy',
+    });
   });
 
   it.each(['remedy_lapsed', null] as const)(

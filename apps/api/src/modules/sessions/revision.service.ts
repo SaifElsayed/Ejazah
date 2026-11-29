@@ -273,6 +273,17 @@ export function createRevisions({
         'A ruling withdrew the make-up',
       );
     }
+    if (settled.revivedRemedyId !== null) {
+      // PR #164 r1 Major 1: an automatic move, one line of ids and its action.
+      log.info(
+        {
+          remedyId: settled.revivedRemedyId,
+          sessionId: write.sessionId,
+          action: 'revived_by_ruling',
+        },
+        'A ruling revived the remedy',
+      );
+    }
   };
 
   /** The revision under its locks, the key already claimed. */
