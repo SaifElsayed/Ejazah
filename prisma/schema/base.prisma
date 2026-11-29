@@ -388,8 +388,28 @@ enum RemedyStatus {
   // nothing owed and no case.
   frozen
   lapsed
+  // 003:T129 (SRS DEC-111; ERD changelog row 84, §15 rule 87): the remedy of a session whose
+  // teacher's dispute withdrew its make-up, until the ruling. Members are permanent.
+  held
 
   @@map("remedy_status")
+}
+
+// 003:T129 (SRS DEC-111; ERD changelog row 84, §15 rule 87): where a remedy's make-up is placed, on
+// the teacher's make-up times or on today's proposal; and why a remedy offered from B-MK on fell
+// back to the proposal.
+enum RemedyPlacement {
+  makeup_times
+  proposal
+
+  @@map("remedy_placement")
+}
+
+enum RemedyFallbackReason {
+  no_free_occurrence
+  too_few_times
+
+  @@map("remedy_fallback_reason")
 }
 
 // sessions (ERD section 5)
@@ -409,6 +429,9 @@ enum SessionStatus {
   // 003:T112 (SRS FR-POSTPONE-1, DEC-90; ERD changelog row 59): a session its party postponed,
   // never evaluated, freeing both parties' time (ERD §15 rules 19 and 66). Members are permanent.
   postponed
+  // 003:T129 (SRS DEC-111; ERD changelog row 83): a make-up the teacher's dispute withdrew, never
+  // evaluated, owing nothing, freeing both parties' time (ERD §15 rule 19).
+  makeup_withdrawn
 
   @@map("session_status")
 }
@@ -466,6 +489,8 @@ enum SessionEventKind {
   postponed
   // 004:T084 (SRS DEC-105; ERD changelog row 78): a participant's phone could not encrypt the room.
   encryption_failed
+  // 003:T129 (SRS DEC-111; ERD changelog row 83): written on the withdrawn make-up.
+  makeup_withdrawn
 
   @@map("session_event_kind")
 }

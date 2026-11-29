@@ -63,6 +63,9 @@ model Session {
   // section 15 rule 75); NULL for the assessment (session 1) and for every other enrollment's
   // session. A make-up or a postponed session's new row copies its original's.
   programmeMonth               Int?           @map("programme_month") @db.SmallInt
+  // 003:T129 (SRS DEC-111; ERD changelog row 83, §15 rule 86): the teacher's make-up time a make-up
+  // was booked on; set only on a make-up (`makeup_for_session_id` set), in the migration.
+  makeupTimeId                 String?        @map("makeup_time_id") @db.Uuid
   // Soft deletion: DELETE is revoked from the application role (T065, ERD section 15.10).
   deletedAt                    DateTime?      @map("deleted_at") @db.Timestamptz(6)
   createdAt                    DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -75,6 +78,7 @@ model Session {
   makeupForSession Session?   @relation("SessionMakeup", fields: [makeupForSessionId], references: [id], onDelete: Restrict)
   makeupSessions   Session[]  @relation("SessionMakeup")
   postponement     SessionPostponement? @relation(fields: [postponementId], references: [id], onDelete: Restrict)
+  makeupTime       MakeupTime? @relation(fields: [makeupTimeId], references: [id], onDelete: Restrict)
 
   participantEvents    SessionParticipantEvent[]
   cancellationRequests CancellationRequest[]
@@ -92,6 +96,7 @@ model Session {
   @@index([settledByAdminId])
   @@index([makeupForSessionId])
   @@index([postponementId])
+  @@index([makeupTimeId])
   @@map("sessions")
 }
 
@@ -148,6 +153,12 @@ model SessionRemedy {
   counterStartTimeLocal         DateTime?    @map("counter_start_time_local") @db.Time(0)
   counterTimezone               String?      @map("counter_timezone")
   counterProposedAt             DateTime?    @map("counter_proposed_at") @db.Timestamptz(6)
+  // 003:T129 (SRS DEC-111; ERD changelog row 84, §15 rule 87): where the make-up is placed, on the
+  // teacher's make-up times or on today's proposal (every row before B-MK `proposal`), and why a
+  // remedy offered from B-MK on fell back to the proposal; the reason set only on a `proposal` row
+  // (rule 87, in the migration).
+  placement                     RemedyPlacement       @default(proposal)
+  fallbackReason                RemedyFallbackReason? @map("fallback_reason")
   createdAt                     DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                     DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
 

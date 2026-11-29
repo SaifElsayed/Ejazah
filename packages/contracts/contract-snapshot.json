@@ -54,6 +54,7 @@
         "proposed",
         "refund_case"
       ],
+      "makeupTimesDeleteRefusalCause": ["makeup_time_booked", "makeup_times_minimum"],
       "packageReactivationRefusal": ["programme_switch_on"],
       "packageTrack": ["ijazah_track", "recitation"],
       "paymentMode": ["live", "test"],
@@ -136,6 +137,7 @@
       "shareReleaseState": ["due", "held", "paid"],
       "signInMethod": ["apple", "email", "google"],
       "slotState": ["booked", "disabled", "free"],
+      "slotsCreateRefusalCause": ["makeup_times_required"],
       "teacherApplicationStatus": [
         "approved",
         "banned",
@@ -261,12 +263,15 @@
       "ProgrammeRequestKind": ["charge_unknown", "no_offer", "pay_blocked", "refusal", "stop"],
       "ProgrammeRequestStatus": ["approved", "declined", "extended", "open", "withdrawn"],
       "ProgrammeState": ["active", "awaiting_offer", "closed", "offered", "paused"],
+      "RemedyFallbackReason": ["no_free_occurrence", "too_few_times"],
       "RemedyKind": ["makeup", "refund"],
+      "RemedyPlacement": ["makeup_times", "proposal"],
       "RemedyStatus": [
         "awaiting_choice",
         "booked",
         "counter_proposed",
         "frozen",
+        "held",
         "lapsed",
         "proposed",
         "refund_case"
@@ -292,6 +297,7 @@
         "encryption_failed",
         "instants_reresolved",
         "makeup_booked",
+        "makeup_withdrawn",
         "outage_reclassified",
         "outcome_corrected",
         "postponed",
@@ -317,6 +323,7 @@
         "cancelled_by_agreement",
         "disputed",
         "done",
+        "makeup_withdrawn",
         "postponed",
         "provider_outage",
         "scheduled",
