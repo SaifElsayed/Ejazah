@@ -177,6 +177,8 @@ const reviewRouter = createAdminRouter({
       ctx.tx,
       ctx.administrator.adminId,
       input,
+      // 003:T131 (Q-s2-3 (a)): a withdrawn make-up's signals, sent after the commit.
+      ctx.live,
     );
     if (replayed) {
       ctx.audit.replayed();

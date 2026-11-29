@@ -67,37 +67,58 @@ export interface MakeupFallback {
 /**
  * 003:T134 (SRS DEC-111, Q-9 (a); the owner's Q-p-3 (a) of 2026-11-29): the remedies of the teacher's
  * live sessions placed on the proposal with a fallback's reason, offered at or after `since`, newest
- * first, at most `limit`, for his record on the panel; no lock. Over `sessions`' teacher index,
- * bounded by `limit`.
+ * first, at most `limit`, and (round 2, the coordinator's fix of 2026-11-29) how many there are in all
+ * since then, never capped, for his record on the panel; no lock. Over `sessions`' teacher index,
+ * the list bounded by `limit`.
  */
 export async function makeupFallbacksOf(
   tx: Pick<Transaction, 'sessionRemedy'>,
   teacherUserId: string,
   since: Date,
   limit: number,
-): Promise<readonly MakeupFallback[]> {
-  const rows = await tx.sessionRemedy.findMany({
-    where: {
-      placement: 'proposal',
-      fallbackReason: { not: null },
-      offeredAt: { gte: since },
-      session: { teacherUserId, deletedAt: null },
-    },
-    orderBy: [{ offeredAt: 'desc' }, { id: 'desc' }],
-    take: limit,
-    select: {
-      id: true,
-      sessionId: true,
-      fallbackReason: true,
-      offeredAt: true,
-      session: { select: { enrollmentId: true } },
-    },
-  });
-  return rows.flatMap(({ id, sessionId, fallbackReason, offeredAt, session }) =>
+): Promise<{ readonly items: readonly MakeupFallback[]; readonly total: number }> {
+  const [rows, total] = await Promise.all([
+    tx.sessionRemedy.findMany({
+      where: {
+        placement: 'proposal',
+        fallbackReason: { not: null },
+        offeredAt: { gte: since },
+        session: { teacherUserId, deletedAt: null },
+      },
+      orderBy: [{ offeredAt: 'desc' }, { id: 'desc' }],
+      take: limit,
+      select: {
+        id: true,
+        sessionId: true,
+        fallbackReason: true,
+        offeredAt: true,
+        session: { select: { enrollmentId: true } },
+      },
+    }),
+    // The same rows as the page's, never capped.
+    tx.sessionRemedy.count({
+      where: {
+        placement: 'proposal',
+        fallbackReason: { not: null },
+        offeredAt: { gte: since },
+        session: { teacherUserId, deletedAt: null },
+      },
+    }),
+  ]);
+  const items = rows.flatMap(({ id, sessionId, fallbackReason, offeredAt, session }) =>
     fallbackReason === null
       ? []
-      : [{ remedyId: id, sessionId, enrollmentId: session.enrollmentId, reason: fallbackReason, offeredAt }],
+      : [
+          {
+            remedyId: id,
+            sessionId,
+            enrollmentId: session.enrollmentId,
+            reason: fallbackReason,
+            offeredAt,
+          },
+        ],
   );
+  return { items, total };
 }
 
 /**

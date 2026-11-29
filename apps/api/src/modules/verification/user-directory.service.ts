@@ -113,7 +113,7 @@ export interface MakeupRecordReads {
     teacherUserId: string,
     since: Date,
     limit: number,
-  ): Promise<readonly MakeupFallback[]>;
+  ): Promise<{ readonly items: readonly MakeupFallback[]; readonly total: number }>;
 }
 
 export interface UserDirectory {
@@ -227,7 +227,9 @@ export function createUserDirectoryService({
       minimum,
       fallbacks: {
         since: since.toISOString(),
-        items: fallbacks.map(({ remedyId, sessionId, enrollmentId, reason, offeredAt }) => ({
+        // Round 2: every fallback since the lookback's start, beyond the page listed.
+        total: fallbacks.total,
+        items: fallbacks.items.map(({ remedyId, sessionId, enrollmentId, reason, offeredAt }) => ({
           remedyId,
           sessionId,
           enrollmentId,

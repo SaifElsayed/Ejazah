@@ -179,6 +179,8 @@ function keyedOnce() {
       outcomes.set(key, outcome);
       return outcome;
     },
+    // 003:T130 (Q-s2-4; rule d): `sessions.remedy.book` keys on its own transaction; none here.
+    runOn: () => Promise.reject(new Error('nothing is keyed on a caller’s transaction here')),
   };
 }
 
@@ -578,21 +580,36 @@ async function nothingReachesTheOldPairing(direction: Direction): Promise<void> 
   const key = (who: string) => `live-attack-correction-${who}-${own}-${randomUUID()}`;
   try {
     await withCorrectedGender(TEACHER[own], direction.other, async () => {
-      await expectRefusedAsNonexistent(`student-${own}`, 'chat.send', {
-        enrollmentId,
-        body: 'السلام عليكم',
-        idempotencyKey: key('a'),
-      }, 'enrollmentId');
-      await expectRefusedAsNonexistent(`teacher-${own}`, 'chat.send', {
-        enrollmentId,
-        body: 'وعليكم السلام',
-        idempotencyKey: key('b'),
-      }, 'enrollmentId');
-      await expectRefusedAsNonexistent(`student-${own}`, 'sessions.cancellation.request', {
-        sessionId: SESSION_OF[own],
-        reason: 'سفر',
-        idempotencyKey: key('cancel'),
-      }, 'sessionId');
+      await expectRefusedAsNonexistent(
+        `student-${own}`,
+        'chat.send',
+        {
+          enrollmentId,
+          body: 'السلام عليكم',
+          idempotencyKey: key('a'),
+        },
+        'enrollmentId',
+      );
+      await expectRefusedAsNonexistent(
+        `teacher-${own}`,
+        'chat.send',
+        {
+          enrollmentId,
+          body: 'وعليكم السلام',
+          idempotencyKey: key('b'),
+        },
+        'enrollmentId',
+      );
+      await expectRefusedAsNonexistent(
+        `student-${own}`,
+        'sessions.cancellation.request',
+        {
+          sessionId: SESSION_OF[own],
+          reason: 'سفر',
+          idempotencyKey: key('cancel'),
+        },
+        'sessionId',
+      );
     });
     await mutate(`student-${own}`, 'chat.send', {
       enrollmentId,
@@ -663,7 +680,11 @@ export const liveAttacks: readonly SessionProcedureAttacks[] = [
         const bearer = `student-${direction.requester}`;
         const userId = STUDENT[direction.requester];
         await expectInputRefused(bearer, { userId: STUDENT[direction.other] }, userId);
-        await expectInputRefused(bearer, { sessionId: `${STUDENT[direction.other]}-session` }, userId);
+        await expectInputRefused(
+          bearer,
+          { sessionId: `${STUDENT[direction.other]}-session` },
+          userId,
+        );
       },
       guessedId: notApplicable(
         'live.events takes no id: the server addresses every event to the user ids its own transaction read',

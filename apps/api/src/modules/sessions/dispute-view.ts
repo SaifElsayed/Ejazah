@@ -27,6 +27,7 @@ import type { SettingsReader } from '../../platform/settings/settings-reader.js'
 import { latestSessionDisputesOf, type SessionDisputeState } from '../moderation/index.js';
 import { DISPUTE_WINDOW_SETTING, disputeWindowHours } from './completion.service.js';
 import { DISPUTABLE_STATUSES } from './dispute-raise.repository.js';
+import { attendedMakeupsOf } from './makeup-withdrawal.repository.js';
 
 /** The dispute fields of one session, as `sessions.get` answers them. */
 export interface SessionDisputeFields {
@@ -43,6 +44,8 @@ export interface SessionDisputeFields {
 export interface DisputedSession {
   readonly status: SessionStatus;
   readonly endsAt: Date;
+  /** 003:T131 (Q-8c): the session's teacher, whose joining of a make-up's room ends his raise. */
+  readonly teacherUserId?: string;
 }
 
 const CANCELLED: ReadonlySet<SessionStatus> = new Set([
@@ -50,6 +53,8 @@ const CANCELLED: ReadonlySet<SessionStatus> = new Set([
   'cancelled_by_admin',
   // 003:T112 (the owner's Q-B (a)): a postponed session, as an agreed cancellation.
   'postponed',
+  // 003:T131 (Q-8a): a withdrawn make-up, as a cancelled one.
+  'makeup_withdrawn',
 ]);
 const DISPUTABLE: ReadonlySet<SessionStatus> = new Set(DISPUTABLE_STATUSES);
 
@@ -63,11 +68,14 @@ export function disputeFieldsOf(
   viewerUserId: string,
   at: Date,
   windowHours: number,
+  /** 003:T131 (Q-8c): the viewer is the teacher and joined a make-up's room of this session. */
+  attended = false,
 ): SessionDisputeFields {
   if (CANCELLED.has(session.status)) return { canRaiseDispute: false };
   const closesAt = new Date(addHours(session.endsAt, windowHours));
   const disputeClosesAt = closesAt.toISOString();
   const canRaiseDispute =
+    !attended &&
     DISPUTABLE.has(session.status) &&
     at.getTime() >= session.endsAt.getTime() &&
     at.getTime() < closesAt.getTime();
@@ -105,6 +113,7 @@ export function createDisputeView({
   settings,
   clock = clockTimestamp,
   latestOf = latestSessionDisputesOf,
+  attendedOf = attendedMakeupsOf,
 }: {
   readonly settings: SettingsReader;
   /** The database's clock on the read's transaction; `clockTimestamp` in production. */
@@ -114,6 +123,12 @@ export function createDisputeView({
     tx: Transaction,
     sessionIds: readonly string[],
   ) => Promise<ReadonlyMap<string, SessionDisputeState>>;
+  /** 003:T131 (Q-8c): the sessions whose make-up's room the teacher joined (`attendedMakeupsOf`). */
+  readonly attendedOf?: (
+    tx: Transaction,
+    sessionIds: readonly string[],
+    teacherUserId: string,
+  ) => Promise<ReadonlySet<string>>;
 }): DisputeView {
   return {
     ofSessions: async (tx, sessions, viewerUserId) => {
@@ -125,10 +140,27 @@ export function createDisputeView({
         tx,
         sessions.map(({ id }) => id),
       );
+      // 003:T131 (Q-8c): read for the viewer's own sessions as their teacher only.
+      const taught = sessions.filter(({ teacherUserId }) => teacherUserId === viewerUserId);
+      const attended =
+        taught.length === 0
+          ? new Set<string>()
+          : await attendedOf(
+              tx,
+              taught.map(({ id }) => id),
+              viewerUserId,
+            );
       for (const session of sessions) {
         fields.set(
           session.id,
-          disputeFieldsOf(session, latest.get(session.id), viewerUserId, at, hours),
+          disputeFieldsOf(
+            session,
+            latest.get(session.id),
+            viewerUserId,
+            at,
+            hours,
+            attended.has(session.id),
+          ),
         );
       }
       return fields;

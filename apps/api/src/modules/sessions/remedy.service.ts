@@ -115,18 +115,23 @@
 // the client's key through the kernel's idempotency): T029's `bookOnTime` under its locks (users both,
 // the key, the enrollment's slot, the teacher's kept make-up times, the enrollment, the session, the
 // remedy), the occurrence read again as a free one, else `SLOT_NOT_OFFERED`; the database's exclusion
-// `MAKEUP_REFUSED`, and a deadlock the same refusal with nothing written (the student reads the options
-// again). One info line `{ remedyId, sessionId, enrollmentId, makeupTimeId, action: 'booked_at_once' }`
-// after the commit, and the live channel's `session` (the make-up) and `enrollment` signals to the
-// teacher, queued inside the keyed effect so a replay tells nothing (Q-10 (a)); no push. Such a remedy
+// `MAKEUP_REFUSED`. The key is claimed on the booking's own transaction, run by T029's
+// `runRetryingDeadlockOnce`: one deadlock retried, a second `MAKEUP_REFUSED`, cause `deadlock` (the
+// review session's settlement of Q-s2-4). One info line `{ remedyId, sessionId, enrollmentId,
+// makeupTimeId, action: 'booked_at_once' }` after the commit, and the live channel's `session` (the
+// make-up) and `enrollment` signals to the teacher, queued once the booking has committed and never
+// on a replay (Q-10 (a)); no push. Such a remedy
 // takes no counter-proposal (`counterOptions` and `counter` `REMEDY_NOT_OPEN`, reason
 // `placed_on_makeup_times`: FR-465 as amended applies the counter to the proposal's remedies only)
 // and has no proposal to accept. AT ITS DEADLINE (`bookAtChoiceEnd`, Q-4 (a)): the nearest free
 // occurrence is booked; none left, the enrollment's weekly slot in the first free week after its last
 // session starting at least L after the run (`RemedyOffer.proposalAt`) is written as its proposal
-// (`placement = 'proposal'`, `no_free_occurrence`) and booked at once in the same transaction; one
-// info line `{ remedyId, sessionId, enrollmentId, action: 'booked_at_deadline', placement }` after the
-// commit. No free week, one warn line `no_free_week` and the next run tries again.
+// (`placement = 'proposal'`, `no_free_occurrence`) in a transaction of its own, one info line
+// `{ remedyId, sessionId, enrollmentId, action: 'placed_at_deadline', placement }`, and then booked at
+// once as every proposal past its choice window is (the owner's «موافق» on item 7 (b), 2026-11-29):
+// retried while it starts at least L after the run, then handed to a `makeup_refused` case. The
+// nearest free occurrence's booking writes `action: 'booked_at_deadline'`. No free week, one warn line
+// `no_free_week` and the next run tries again.
 import {
   type CounterOption,
   type RemedyView,
@@ -163,7 +168,6 @@ import {
 } from '@ijazah/time';
 
 import { clockTimestamp } from '../../platform/db/db-clock.js';
-import { isDeadlock } from '../../platform/db/db-errors.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { Transactions } from '../../platform/db/transaction.repository.js';
 import { DomainError, type ErrorCode } from '../../platform/errors/domain-error.js';
@@ -284,7 +288,11 @@ export interface RemedyStore {
   /** 003:T130: the teacher's kept make-up times' rows, `FOR UPDATE`, in one call in id order. */
   lockMakeupTimes(tx: Transaction, ids: readonly string[]): Promise<void>;
   /** 003:T130 (Q-4 (a)): a `makeup_times` remedy past its deadline placed on the weekly slot. */
-  placeOnProposalAtDeadline(tx: Transaction, remedyId: string, proposedDate: Date): Promise<boolean>;
+  placeOnProposalAtDeadline(
+    tx: Transaction,
+    remedyId: string,
+    proposedDate: Date,
+  ): Promise<boolean>;
 }
 
 /** The store over sessions' tables, the kernel's locks and catalog's and identity's entries. */
@@ -365,8 +373,11 @@ export type RemedyBooking = Pick<MakeupBooking, 'bookOn' | 'run' | 'book' | 'boo
 
 export interface RemedyDependencies {
   readonly transactions: Transactions;
-  /** The kernel's idempotency, which keys `sessions.remedy.counter` (Q14 (a)). */
-  readonly idempotency: Pick<IdempotencyService<Transaction>, 'run'>;
+  /**
+   * The kernel's idempotency, which keys `sessions.remedy.counter` (Q14 (a)) and, on the booking's
+   * own transaction (`runOn`), 003:T130's `sessions.remedy.book`.
+   */
+  readonly idempotency: Pick<IdempotencyService<Transaction>, 'run' | 'runOn'>;
   readonly enrollments: Pick<
     EnrollmentSide,
     | 'enrollmentFor'
@@ -405,7 +416,9 @@ type RefusalReason =
   | 'no_counter'
   | 'answer_closed'
   // 003:T130: a remedy on the make-up times takes no counter-proposal.
-  | 'placed_on_makeup_times';
+  | 'placed_on_makeup_times'
+  // 003:T130 (Q-s2-1 (a)): the session is disputed, its remedy waiting for the ruling.
+  | 'session_disputed';
 
 interface RefusalIds {
   readonly sessionId: string;
@@ -578,8 +591,7 @@ export function createRemedyServices({
   store = remedyStore,
   settings,
   occurrences = createMakeupOccurrences({ enrollments, settings }),
-  bookingOf = (log) =>
-    createMakeupBooking({ transactions, enrollments, log, clock, occurrences }),
+  bookingOf = (log) => createMakeupBooking({ transactions, enrollments, log, clock, occurrences }),
   makeupRefusalOf: refusalOf = makeupRefusalOf,
 }: RemedyDependencies): RemedyServices {
   const lockRemedy = lockerOver(store, enrollments);
@@ -1072,6 +1084,15 @@ export function createRemedyServices({
         const terms = await termsOf(tx, session);
         const remedy = await store.remedyOf(tx, session.id);
         const active = activeRemedy(remedy, { sessionId, userId }, log);
+        // Q-s2-1 (a): no option while the session is disputed, until the ruling.
+        if (session.status === 'disputed') {
+          throw refusal(
+            log,
+            { sessionId, userId, remedyId: active.id },
+            'REMEDY_NOT_OPEN',
+            'session_disputed',
+          );
+        }
         if (active.placement !== 'makeup_times') return { options: [] };
         const reading = await occurrences.readingOf(
           tx,
@@ -1091,16 +1112,30 @@ export function createRemedyServices({
 
     book: async ({ userId }, { idempotencyKey, ...asked }, log, live) => {
       const booking = bookingOf(log);
-      const done: { line?: Record<string, string> } = {};
-      try {
-        const answer = await idempotency.run(
+      const remedyId = await remedyIdOf(asked.sessionId, userId, 'student', log);
+      // What the attempt that committed booked; a deadlocked attempt's is overwritten by the retry.
+      const done: {
+        booked?: {
+          readonly teacherUserId: string;
+          readonly enrollmentId: string;
+          readonly makeupSessionId: string;
+          readonly line: Record<string, string>;
+        };
+      } = {};
+      // Q-s2-4 (the review session's precedent settlement): the key claimed on the booking's own
+      // transaction, run by T029's `runRetryingDeadlockOnce` (one retry; a second deadlock
+      // `MAKEUP_REFUSED`, cause `deadlock`, T002's lines).
+      const { outcome, replayed } = await booking.run({ remedyId, operation: BOOK }, (tx) =>
+        idempotency.runOn(
+          tx,
           { scope: BOOK_SCOPE, key: idempotencyKey, actorId: userId, input: asked },
-          async (tx) => {
+          async (keyed) => {
+            delete done.booked;
             const ids = { sessionId: asked.sessionId, userId };
-            const session = await partysSession(tx, asked.sessionId, userId, 'student', log);
-            const remedy = await store.remedyOf(tx, session.id);
+            const session = await partysSession(keyed, asked.sessionId, userId, 'student', log);
+            const remedy = await store.remedyOf(keyed, session.id);
             if (remedy === null) throw refusal(log, ids, 'REMEDY_NOT_OPEN', 'no_remedy');
-            const made = await booking.bookOnTime(tx, {
+            const made = await booking.bookOnTime(keyed, {
               remedyId: remedy.id,
               occurrence: { makeupTimeId: asked.makeupTimeId, localDate: asked.localDate },
               operation: BOOK,
@@ -1108,34 +1143,35 @@ export function createRemedyServices({
             // A student's pick is never `nearest_at_deadline`: a refusal throws, the rest books.
             if (made.outcome !== 'booked') throw new Error('sessions: a pick answered no booking');
             const { makeupSessionId, enrollmentId } = made.booked;
-            // Q-10 (a): inside the keyed effect, so a replay tells nothing; sent after the commit.
-            live.afterCommit([session.teacherUserId], {
-              type: 'session',
-              sessionId: makeupSessionId,
+            done.booked = {
+              teacherUserId: session.teacherUserId,
               enrollmentId,
-            });
-            live.afterCommit([session.teacherUserId], { type: 'enrollment', enrollmentId });
-            done.line = {
-              remedyId: remedy.id,
-              sessionId: session.id,
-              enrollmentId,
-              makeupTimeId: asked.makeupTimeId,
-              action: 'booked_at_once',
+              makeupSessionId,
+              line: {
+                remedyId: remedy.id,
+                sessionId: session.id,
+                enrollmentId,
+                makeupTimeId: asked.makeupTimeId,
+                action: 'booked_at_once',
+              },
             };
             return { makeupSessionId };
           },
-        );
-        if (done.line !== undefined) log.info(done.line, 'A make-up was booked at once');
-        return answer;
-      } catch (error: unknown) {
-        if (!isDeadlock(error)) throw error;
-        // L5: no retry on a keyed call; the student reads the options again.
-        log.warn(
-          { sessionId: asked.sessionId, userId, operation: BOOK },
-          'A make-up booking deadlocked',
-        );
-        throw markRefusalLogged(new DomainError('MAKEUP_REFUSED'));
+        ),
+      );
+      if (!replayed && done.booked !== undefined) {
+        const { teacherUserId, enrollmentId, makeupSessionId, line } = done.booked;
+        // Q-10 (a): queued once the booking has committed, never by a deadlocked attempt; a replay
+        // tells nothing.
+        live.afterCommit([teacherUserId], {
+          type: 'session',
+          sessionId: makeupSessionId,
+          enrollmentId,
+        });
+        live.afterCommit([teacherUserId], { type: 'enrollment', enrollmentId });
+        log.info(line, 'A make-up was booked at once');
       }
+      return outcome;
     },
   };
 }
@@ -1231,6 +1267,8 @@ type ChoiceEnd =
       readonly placement: 'makeup_times' | 'proposal';
     }
   | { readonly outcome: 'no_free_week'; readonly enrollmentId: string }
+  // Item 7 (b): placed on the weekly slot in its own transaction, then booked as a proposal.
+  | { readonly outcome: 'placed_on_proposal'; readonly enrollmentId: string }
   | {
       readonly outcome: 'handed_off';
       readonly handed: Awaited<ReturnType<RemedyCase['handOff']>>;
@@ -1315,11 +1353,10 @@ export function createRemedyWindows({
       // Read under the remedy's lock as a `makeup_times` remedy `proposed`.
       throw new Error('sessions: a locked remedy left its placement before its deadline');
     }
-    await booking.bookOn(tx, { remedyId: remedy.id, booking: 'proposal', operation: SWEEP });
-    return { outcome: 'booked_at_deadline', enrollmentId, placement: 'proposal' };
+    return { outcome: 'placed_on_proposal', enrollmentId };
   }
 
-  return {
+  const windows: RemedyWindows = {
     endAnswerWindow: async (remedyId) => {
       // T111 (DEC-84): released as a decline releases it, under the decline's locks.
       const released = await transactions.run(async (tx) => {
@@ -1468,6 +1505,19 @@ export function createRemedyWindows({
             'A remedy offer found no free week for its proposal',
           );
           return 'refused';
+        case 'placed_on_proposal':
+          log.info(
+            {
+              remedyId,
+              sessionId,
+              enrollmentId: ended.enrollmentId,
+              action: 'placed_at_deadline',
+              placement: 'proposal',
+            },
+            'A remedy was placed on its proposal at its deadline',
+          );
+          // Now a proposal past its choice window: booked, retried or handed over, as every one.
+          return windows.bookAtChoiceEnd(remedyId);
         case 'handed_off':
           logRemedyHandedOff(log, { ...ended.handed, reason: 'makeup_refused' });
           report(
@@ -1479,4 +1529,5 @@ export function createRemedyWindows({
       }
     },
   };
+  return windows;
 }

@@ -530,9 +530,34 @@ describe('disputes.resolve: the make-up after the ruling (003:T131, Q-8a, Q-8b)'
     expect(journal).toContain('events makeup_withdrawn');
     expect(journal).toContain('events remedy_lapsed_by_ruling');
     expect(logged).toContainEqual({
-      fields: { sessionId: SESSION, makeupSessionId: MAKEUP, disputeId: DISPUTE, action: 'makeup_withdrawn' },
+      fields: {
+        sessionId: SESSION,
+        makeupSessionId: MAKEUP,
+        disputeId: DISPUTE,
+        action: 'makeup_withdrawn',
+      },
       message: 'A ruling withdrew the make-up',
     });
+  });
+
+  // The owner's «موافق» on Q-s2-3 (a), 2026-11-29 (Q-10 (a)): both parties told after the commit.
+  it('tells both parties of the withdrawal, the session, the make-up and the enrollment', async () => {
+    const { service } = world({
+      frozen: 'student_no_show',
+      makeups: [scheduled],
+      remedy: { id: REMEDY, status: 'booked' },
+    });
+    const signals: { to: readonly string[]; event: unknown }[] = [];
+    const live = {
+      afterCommit: (to: readonly string[], event: unknown) => void signals.push({ to, event }),
+    };
+    await service.resolve(tx, ADMIN, input({ resolution: 'upheld' }), live as never);
+    const both = [STUDENT, TEACHER];
+    expect(signals).toEqual([
+      { to: both, event: { type: 'session', sessionId: SESSION, enrollmentId: ENROLLMENT } },
+      { to: both, event: { type: 'session', sessionId: MAKEUP, enrollmentId: ENROLLMENT } },
+      { to: both, event: { type: 'enrollment', enrollmentId: ENROLLMENT } },
+    ]);
   });
 
   it('a ruling still owing leaves a held remedy for the sweep’s offer, writing nothing of it', async () => {

@@ -503,6 +503,11 @@ describe("'sessions.join' (T011)", () => {
           opened();
           throw new Error('no transaction is opened here');
         },
+        // 003:T130 (rule d): `sessions.remedy.book` keys on its booking's transaction.
+        runOn: async () => {
+          opened();
+          throw new Error('no transaction is opened here');
+        },
       },
     });
     const read: string[] = [];
@@ -1116,7 +1121,10 @@ describe("'sessions.remedy.makeupOptions' and '.book' (003:T130)", () => {
     } as never);
     expect(calls).toEqual([['makeupOptions', { userId: CALLER }, { sessionId: SESSION }]]);
     expect(answer).toEqual({ options: [makeupOption] });
-    expect(metaOf('sessions.remedy.makeupOptions')).toEqual({ surface: 'app', caller: 'participant' });
+    expect(metaOf('sessions.remedy.makeupOptions')).toEqual({
+      surface: 'app',
+      caller: 'participant',
+    });
     expect(typeOf('sessions.remedy.makeupOptions')).toBe('query');
   });
 
@@ -1132,7 +1140,12 @@ describe("'sessions.remedy.makeupOptions' and '.book' (003:T130)", () => {
       [
         'book',
         { userId: CALLER },
-        { sessionId: SESSION, makeupTimeId: REQUEST, localDate: '2026-11-18', idempotencyKey: BOOK_KEY },
+        {
+          sessionId: SESSION,
+          makeupTimeId: REQUEST,
+          localDate: '2026-11-18',
+          idempotencyKey: BOOK_KEY,
+        },
         'function',
       ],
     ]);

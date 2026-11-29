@@ -261,6 +261,8 @@ describe('users.get: a teacher’s make-up times (003:T134, Q-p-3 (a))', () => {
     minimum: 2,
     fallbacks: {
       since: '2026-10-30T10:00:00.000Z',
+      // Round 2 (the coordinator's fix, 2026-11-29): every fallback in the lookback, never capped.
+      total: 12,
       items: [
         {
           remedyId: USER,
@@ -284,11 +286,18 @@ describe('users.get: a teacher’s make-up times (003:T134, Q-p-3 (a))', () => {
   it('refuses a reason the ERD does not hold, a negative count and a minimum of nothing', () => {
     const item = makeupTimes.fallbacks.items[0];
     for (const broken of [
-      { ...makeupTimes, fallbacks: { ...makeupTimes.fallbacks, items: [{ ...item, reason: 'none' }] } },
+      {
+        ...makeupTimes,
+        fallbacks: { ...makeupTimes.fallbacks, items: [{ ...item, reason: 'none' }] },
+      },
       { ...makeupTimes, kept: -1 },
       { ...makeupTimes, minimum: 0 },
+      { ...makeupTimes, fallbacks: { ...makeupTimes.fallbacks, total: -1 } },
+      { ...makeupTimes, fallbacks: { since: makeupTimes.fallbacks.since, items: [] } },
     ]) {
-      expect(usersGetOutput.safeParse({ ...TEACHER_RECORD, makeupTimes: broken }).success).toBe(false);
+      expect(usersGetOutput.safeParse({ ...TEACHER_RECORD, makeupTimes: broken }).success).toBe(
+        false,
+      );
     }
   });
 

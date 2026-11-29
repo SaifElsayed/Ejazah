@@ -86,7 +86,11 @@ const settings: SettingsReader = { read: async (key, schema) => schema.parse(SEE
 const log = createLogger({ level: 'fatal' });
 /** The join keys nothing: T021's request is cancellation-requests.spec.ts', T026's raise
  * session-dispute.spec.ts'. */
-const UNKEYED = { run: () => Promise.reject(new Error('nothing is keyed here')) };
+const UNKEYED = {
+  run: () => Promise.reject(new Error('nothing is keyed here')),
+  // 003:T130 (Q-s2-4; rule d): `sessions.remedy.book` keys on its own transaction; none here.
+  runOn: () => Promise.reject(new Error('nothing is keyed here')),
+};
 
 beforeAll(async () => {
   [db, watcher] = await Promise.all([connectAsApplication(), connectAsApplication()]);

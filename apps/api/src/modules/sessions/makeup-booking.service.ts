@@ -142,8 +142,7 @@ export type MakeupOperation =
 export interface MakeupTimeBookingInput {
   readonly remedyId: string;
   readonly occurrence:
-    | { readonly makeupTimeId: string; readonly localDate: LocalDate }
-    | 'nearest_at_deadline';
+    { readonly makeupTimeId: string; readonly localDate: LocalDate } | 'nearest_at_deadline';
   readonly operation: MakeupOperation;
 }
 
@@ -287,7 +286,9 @@ type RefusalReason =
   | 'programme_time'
   | 'overlap'
   // 003:T130: the occurrence asked for is not a free one under the locks.
-  | 'not_offered';
+  | 'not_offered'
+  // 003:T130 (the owner's «موافق» on Q-s2-1 (a)): the session made up is disputed, until the ruling.
+  | 'session_disputed';
 
 interface RefusalIds {
   readonly remedyId: string;
@@ -547,10 +548,21 @@ export function createMakeupBooking({
       if (atDeadline) return { outcome: 'not_due' };
       throw refusal(ids, 'REMEDY_NOT_OPEN', 'not_open');
     }
+    // Q-s2-1 (a): a disputed session's remedy waits for the ruling, read under the session's lock.
+    if (remedy.sessionStatus === 'disputed') {
+      if (atDeadline) return { outcome: 'not_due' };
+      throw refusal(ids, 'REMEDY_NOT_OPEN', 'session_disputed');
+    }
     const at = await clock(tx);
     const reading = await occurrences.readingOf(
       tx,
-      { sessionId, enrollmentId, studentUserId, teacherUserId, lengthMinutes: terms.durationMinutes },
+      {
+        sessionId,
+        enrollmentId,
+        studentUserId,
+        teacherUserId,
+        lengthMinutes: terms.durationMinutes,
+      },
       at,
     );
     const nearest = nearestFree(reading);

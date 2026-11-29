@@ -138,6 +138,14 @@ describe('the refund hand-off (T030, FR-467, SC-410)', () => {
     ['counter_unanswered', 'counter_proposed', 'counter_proposed', 'refund'],
     ['makeup_refused', 'proposed', 'proposed|awaiting_choice', 'makeup'],
     ['makeup_refused', 'awaiting_choice', 'proposed|awaiting_choice', 'makeup'],
+    // 003:T131 (the owner's «موافق» on item 7 (c), 2026-11-29): the student's manual case takes a held
+    // remedy too, its make-up withdrawn by the teacher's dispute.
+    [
+      'admin_opened_for_student',
+      'held',
+      'awaiting_choice|proposed|counter_proposed|frozen|held',
+      'makeup',
+    ],
   ])(
     "hands a %s remedy from %s to its case in the kernel row's lock order, kind %s",
     async (reason, status, from, kind) => {

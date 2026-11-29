@@ -77,6 +77,8 @@ const SEEDED: Record<string, unknown> = {
   makeup_choice_window_days: 7,
   makeup_counter_answer_hours: 72,
   slot_release_buffer_weeks: 0,
+  // Round 2: `sessions.get` reads the room's early opening (seeded 15).
+  early_join_lead_minutes: 15,
 };
 const settings: SettingsReader = { read: async (key, schema) => schema.parse(SEEDED[key]) };
 const SILENT = createLogger({ level: 'fatal' });
@@ -328,7 +330,10 @@ describe('a make-up booked at once on a make-up time, its races (003:T130)', () 
       makeups: [{ status: 'scheduled', makeup_time_id: time }],
       remedy: 'booked',
     });
-    expect(await committed(two.sessionId, two.remedyId)).toEqual({ makeups: [], remedy: 'proposed' });
+    expect(await committed(two.sessionId, two.remedyId)).toEqual({
+      makeups: [],
+      remedy: 'proposed',
+    });
   });
 
   it('a delete after a booking of the time is refused CONFLICT makeup_time_booked', async () => {
@@ -353,7 +358,10 @@ describe('a make-up booked at once on a make-up time, its races (003:T130)', () 
       () => database.$transaction((tx) => bookOn(tx, one.remedyId, time, localDate), OPTIONS),
     );
     expect(bookedAfter).toEqual({ code: 'SLOT_NOT_OFFERED' });
-    expect(await committed(one.sessionId, one.remedyId)).toEqual({ makeups: [], remedy: 'proposed' });
+    expect(await committed(one.sessionId, one.remedyId)).toEqual({
+      makeups: [],
+      remedy: 'proposed',
+    });
   });
 
   it('one student’s make-ups with two teachers on one instant: the second waits on her account, then is refused SLOT_NOT_OFFERED', async () => {
@@ -389,7 +397,11 @@ describe('a teacher’s dispute against the make-up, its races (003:T131)', () =
       () =>
         sessionsServices().raiseDispute(
           { userId: offer.teacherId },
-          { sessionId: one.sessionId, reason: 'حضرتُ ولم يحضر الطالب', idempotencyKey: `probe-${randomUUID()}` },
+          {
+            sessionId: one.sessionId,
+            reason: 'حضرتُ ولم يحضر الطالب',
+            idempotencyKey: `probe-${randomUUID()}`,
+          },
           SILENT,
         ),
     );
@@ -410,7 +422,10 @@ describe('a teacher’s dispute against the make-up, its races (003:T131)', () =
     const { offer, times } = await teacherWithTimes();
     const one = await owed(offer);
     const { localDate, day } = await dates();
-    await database.$transaction((tx) => bookOn(tx, one.remedyId, times[day] ?? '', localDate), OPTIONS);
+    await database.$transaction(
+      (tx) => bookOn(tx, one.remedyId, times[day] ?? '', localDate),
+      OPTIONS,
+    );
     const { rows } = await db.query<{ id: string }>(
       'SELECT id FROM sessions WHERE makeup_for_session_id = $1::uuid',
       [one.sessionId],
@@ -427,7 +442,11 @@ describe('a teacher’s dispute against the make-up, its races (003:T131)', () =
     const raise = outcomeOf(
       sessionsServices().raiseDispute(
         { userId: offer.teacherId },
-        { sessionId: one.sessionId, reason: 'حضرتُ ولم يحضر الطالب', idempotencyKey: `probe-${randomUUID()}` },
+        {
+          sessionId: one.sessionId,
+          reason: 'حضرتُ ولم يحضر الطالب',
+          idempotencyKey: `probe-${randomUUID()}`,
+        },
         SILENT,
       ),
     );
@@ -439,8 +458,35 @@ describe('a teacher’s dispute against the make-up, its races (003:T131)', () =
       remedy: 'booked',
     });
   });
-});
 
+  // Round 2, item 7 (a), 2026-11-29: `sessions.get` offers what the raise admits (8c), read over the
+  // real `session_participant_events` (`attendedMakeupsOf`).
+  it('sessions.get offers the teacher no raise once he joined the make-up’s room, the student still one', async () => {
+    const { offer, times } = await teacherWithTimes();
+    const one = await owed(offer);
+    const { localDate, day } = await dates();
+    await database.$transaction(
+      (tx) => bookOn(tx, one.remedyId, times[day] ?? '', localDate),
+      OPTIONS,
+    );
+    const { rows } = await db.query<{ id: string }>(
+      'SELECT id FROM sessions WHERE makeup_for_session_id = $1::uuid',
+      [one.sessionId],
+    );
+    const offered = async (userId: string) =>
+      (await sessionsServices().get({ userId }, { sessionId: one.sessionId }, SILENT))
+        .canRaiseDispute;
+    expect(await offered(offer.teacherId)).toBe(true);
+    await db.query(
+      `INSERT INTO session_participant_events
+         (session_id, user_id, event_type, connection_ref, occurred_at, provider_event_id)
+       VALUES ($1::uuid, $2::uuid, 'joined', $3, clock_timestamp(), $4)`,
+      [rows[0]?.id ?? '', offer.teacherId, `conn-${randomUUID()}`, `evt-${randomUUID()}`],
+    );
+    expect(await offered(offer.teacherId)).toBe(false);
+    expect(await offered(one.studentId)).toBe(true);
+  });
+});
 
 // 003:T134 (the owner's Q-p-3 (a) of 2026-11-29): the teacher record's fallbacks, sessions' read: his
 // sessions' remedies placed on the proposal with a reason, offered since the lookback's start, newest
@@ -476,15 +522,18 @@ describe('the teacher record’s fallbacks over the real tables (003:T134)', () 
     const all = await database.$transaction((tx) =>
       makeupFallbacksOf(tx, offer.teacherId, since, 10),
     );
-    expect(all.map(({ remedyId, reason, enrollmentId }) => [remedyId, reason, enrollmentId])).toEqual(
-      [
-        [newer.remedyId, 'no_free_occurrence', newer.enrollmentId],
-        [older.remedyId, 'too_few_times', older.enrollmentId],
-      ],
-    );
+    expect(
+      all.items.map(({ remedyId, reason, enrollmentId }) => [remedyId, reason, enrollmentId]),
+    ).toEqual([
+      [newer.remedyId, 'no_free_occurrence', newer.enrollmentId],
+      [older.remedyId, 'too_few_times', older.enrollmentId],
+    ]);
+    expect(all.total).toBe(2);
     const one = await database.$transaction((tx) =>
       makeupFallbacksOf(tx, offer.teacherId, since, 1),
     );
-    expect(one.map(({ remedyId }) => remedyId)).toEqual([newer.remedyId]);
+    expect(one.items.map(({ remedyId }) => remedyId)).toEqual([newer.remedyId]);
+    // Round 2: the total counts every one in the lookback, never capped by the page.
+    expect(one.total).toBe(2);
   });
 });
