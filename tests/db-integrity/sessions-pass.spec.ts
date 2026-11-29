@@ -408,6 +408,8 @@ describe('ERD §15 rule 42: a remedy’s pending counter-proposal, its case and 
       'session_remedies_case_check',
       'session_remedies_choice_window_check',
       'session_remedies_counter_check',
+      // 003:T129 (B-MK, ERD §15 rule 87; rule d): a fallback reason only on the proposal.
+      'session_remedies_fallback_reason_check',
       'session_remedies_first_session_lead_check',
     ]);
     expect(await indexDefinition('session_remedies_counter_slot_id_idx')).toBe(
@@ -504,6 +506,9 @@ describe('ERD §15 rule 43: a session event says one thing per kind and is never
     'postponed',
     // 004:T084 (R1b, SRS DEC-105; ERD changelog row 78): a phone that could not encrypt, appended.
     'encryption_failed',
+    // 003:T129 (B-MK, SRS DEC-111; ERD changelog row 83): a make-up the teacher's dispute withdrew,
+    // appended (rule d).
+    'makeup_withdrawn',
   ] as const;
 
   // 004:T084 (R1b; ERD §15 rule 84; PR #159 r1 Minor 1): the side that could not encrypt, on that
@@ -520,7 +525,7 @@ describe('ERD §15 rule 43: a session event says one thing per kind and is never
     });
   });
 
-  it('holds the twenty-seven kinds, in data-model.md §2.4’s order', async () => {
+  it('holds the twenty-eight kinds, in data-model.md §2.4’s order', async () => {
     const { rows } = await db.query<{ label: string }>(
       `SELECT unnest(enum_range(NULL::session_event_kind))::text AS label`,
     );
