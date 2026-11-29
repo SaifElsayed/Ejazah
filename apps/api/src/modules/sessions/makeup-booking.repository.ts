@@ -28,6 +28,10 @@ export interface RemedyToBook {
   readonly status: RemedyStatus;
   readonly proposedDate: Date | null;
   readonly counter: CounterToBook | null;
+  /** 003:T130: where the make-up is placed. */
+  readonly placement: 'makeup_times' | 'proposal';
+  /** 003:T130 (Q-12 (a)): the original's programme month, which its make-up copies; null for none. */
+  readonly programmeMonth: number | null;
 }
 
 /** The remedy and its session's parties, no lock; null when absent or its session soft-deleted. */
@@ -43,17 +47,28 @@ export async function remedyToBook(tx: Client, remedyId: string): Promise<Remedy
       counterDate: true,
       counterStartTimeLocal: true,
       counterTimezone: true,
-      session: { select: { enrollmentId: true, studentUserId: true, teacherUserId: true } },
+      placement: true,
+      session: {
+        select: {
+          enrollmentId: true,
+          studentUserId: true,
+          teacherUserId: true,
+          programmeMonth: true,
+        },
+      },
     },
   });
   if (row === null) return null;
   const { session, counterSlotId, counterDate, counterStartTimeLocal, counterTimezone } = row;
+  const { programmeMonth, ...parties } = session;
   return {
     id: row.id,
     sessionId: row.sessionId,
     status: row.status,
     proposedDate: row.proposedDate,
-    ...session,
+    placement: row.placement,
+    programmeMonth,
+    ...parties,
     // Rule 42: the `counter_*` columns are set together, exactly while `counter_proposed`.
     counter:
       counterSlotId === null ||
@@ -83,7 +98,13 @@ export async function lastSequenceOf(tx: Client, enrollmentId: string): Promise<
   return _max.sequenceNumber ?? 0;
 }
 
-/** One make-up session as its row is written: the local fields the fact, the instants the cache. */
+/**
+ * One make-up session as its row is written: the local fields the fact, the instants the cache.
+ * 003:T130: the make-up time it was booked on (ERD §15 rule 86: only on a make-up), and its original's
+ * `programme_month` (Q-12 (a): `sessions.prisma` says a make-up's row copies it, and
+ * `programmes.rules.ts` counts make-ups in their original's month), NULL for a session of no
+ * programme month.
+ */
 export interface NewMakeupRow {
   readonly enrollmentId: string;
   readonly teacherUserId: string;
@@ -95,6 +116,8 @@ export interface NewMakeupRow {
   readonly timezone: string;
   readonly scheduledStartAt: Date;
   readonly scheduledEndAt: Date;
+  readonly makeupTimeId: string | null;
+  readonly programmeMonth: number | null;
 }
 
 /**
@@ -142,4 +165,14 @@ export async function markBooked(
  */
 export async function lockSlots(tx: Transaction, ids: readonly string[]): Promise<void> {
   await lockRows(tx, 'availability_slots', ids);
+}
+
+/**
+ * 003:T130: the teacher's kept make-up times, `FOR UPDATE`, in one call in id order, after the slots
+ * (kernel.md's one order). `sessions.makeup_time_id` references `makeup_times` by a foreign key, so
+ * sessions locks the rows through `lockRows` only, reading no column of them (catalog's entry reads
+ * them).
+ */
+export async function lockMakeupTimes(tx: Transaction, ids: readonly string[]): Promise<void> {
+  await lockRows(tx, 'makeup_times', ids);
 }

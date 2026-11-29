@@ -6,11 +6,21 @@
 //      instant (the database's clock, Q8), and each Cancelled-By-Agreement session with none (an
 //      acceptance before T028 landed, F8): offered through `RemedyOffer.offer`, which takes the offer
 //      row's locks and decides again under them.
+//   003:T130 of specs/003-booking (SRS DEC-111): a Teacher-No-Show and a Both-No-Show are due as
+//      soon as settled, the dispute window no longer waited for.
 //   2. Each `frozen` remedy: offered again as a new offer once its student is no longer suspended
 //      (the offer reads the standing under the locks; a still-suspended student's is postponed),
 //      nor (T071 of specs/004-sessions, N2; FR-504) its teacher, whose suspension froze it too: a
 //      paused enrollment's frozen remedy waits for the teacher's reinstatement, then the next run
 //      offers it, as after a student's.
+//      003:T131 (Q-8a): each `held` remedy too, whose make-up the teacher's dispute withdrew: offered
+//      again, a fresh horizon, once the ruling leaves its session owing (a `disputed` session owes
+//      nothing; one ruled owing nothing has its remedy lapsed by the ruling itself).
+//   003:T130 (Q-4 (a), FR-MAKEUP-3 as amended): each remedy placed on the make-up times still
+//      `proposed` is checked under the offer row's locks (`RemedyOffer.recheck`): one with no free
+//      occurrence left before its deadline is switched to the proposal (`no_free_occurrence`, a
+//      fresh choice window), one warn line `{ remedyId, sessionId, enrollmentId, teacherUserId,
+//      reason }` after the commit; its deadline's booking is the choice window's end below.
 //   T032 (FR-465, FR-466, FR-467; research R-311, "Windows ending"; D1; H5; A3; Q4 (a), Q11 (a)):
 //   the windows' ends, after the offers and before the completion check, each remedy decided again
 //   under its own locks by `remedy.service.ts`' `RemedyWindows` (its head holds the rules):
@@ -33,19 +43,12 @@
 //
 // IDEMPOTENT (R-API-14). An offer is one row per session (its unique key, read again under the
 // locks); a completion is one move from `confirmed`. A second run finds nothing more to do.
-import { addHours } from '@ijazah/time';
-
 import { clockTimestamp } from '../../platform/db/db-clock.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { Transactions } from '../../platform/db/transaction.repository.js';
 import { reportError } from '../../platform/errors/reporting.js';
 import type { Logger } from '../../platform/logging/logger.js';
-import type { SettingsReader } from '../../platform/settings/settings-reader.js';
-import {
-  type Completion,
-  DISPUTE_WINDOW_SETTING,
-  disputeWindowHours,
-} from './completion.service.js';
+import type { Completion } from './completion.service.js';
 import type {
   EnrollmentPageFilter,
   EnrollmentSide,
@@ -56,8 +59,14 @@ import {
   dueForOffer,
   enrollmentsSettledAmong,
   frozenRemedies,
+  makeupTimesRemedies,
 } from './remedy-offer.repository.js';
-import { type Offered, offeredLine, type RemedyOffer } from './remedy-offer.service.js';
+import {
+  fallbackLine,
+  type Offered,
+  offeredLine,
+  type RemedyOffer,
+} from './remedy-offer.service.js';
 import {
   choiceWindowsEnded,
   type PendingCounterDue,
@@ -79,17 +88,18 @@ const CONFIRMED_ENROLLMENTS: EnrollmentPageFilter = { status: CONFIRMED };
 
 /** The sweep's reads, each on its own transaction with no lock; narrowed in a spec. */
 export interface RemedyAdvanceStore {
-  dueForOffer(
-    tx: Transaction,
-    endedBy: Date,
-    after: string | undefined,
-    limit: number,
-  ): Promise<readonly DueOffer[]>;
+  dueForOffer(tx: Transaction, after: string | undefined, limit: number): Promise<readonly DueOffer[]>;
   frozenRemedies(
     tx: Transaction,
     after: string | undefined,
     limit: number,
   ): Promise<readonly { remedyId: string; sessionId: string; studentUserId: string }[]>;
+  /** 003:T130: the remedies placed on the make-up times still `proposed`. */
+  makeupTimesRemedies(
+    tx: Transaction,
+    after: string | undefined,
+    limit: number,
+  ): Promise<readonly { readonly remedyId: string; readonly sessionId: string }[]>;
   enrollmentsSettledAmong(
     tx: Transaction,
     enrollmentIds: readonly string[],
@@ -112,6 +122,7 @@ export interface RemedyAdvanceStore {
 export const remedyAdvanceStore: RemedyAdvanceStore = {
   dueForOffer,
   frozenRemedies,
+  makeupTimesRemedies,
   enrollmentsSettledAmong,
   pendingCounters,
   choiceWindowsEnded,
@@ -121,6 +132,8 @@ export const remedyAdvanceStore: RemedyAdvanceStore = {
 export interface AdvanceRun {
   readonly offered: readonly string[];
   readonly reoffered: readonly string[];
+  /** 003:T130: the `makeup_times` remedies switched to the proposal, none free left. */
+  readonly switched: readonly string[];
   /** T032: the remedies handed to a `makeup_refused` case (003:T111: no `counter_unanswered` any more). */
   readonly handedOff: readonly string[];
   /** T032: the proposals booked at their choice window's end (H5). */
@@ -139,13 +152,12 @@ export interface RemedyAdvance {
 
 export interface RemedyAdvanceDependencies {
   readonly transactions: Transactions;
-  readonly offer: Pick<RemedyOffer, 'offer'>;
+  readonly offer: Pick<RemedyOffer, 'offer' | 'recheck'>;
   /** T032: the windows' ends, one remedy at a time (`createRemedyWindows`). */
   readonly windows: RemedyWindows;
   readonly completion: Completion;
   readonly enrollments: Pick<EnrollmentSide, 'enrollmentPage' | 'lockEnrollments'>;
-  readonly settings: SettingsReader;
-  readonly log: Pick<Logger, 'info' | 'error'>;
+  readonly log: Pick<Logger, 'info' | 'warn' | 'error'>;
   /** How many rows each read takes (the job's). */
   readonly pageSize: number;
   /** Error tracking; `reportError` unless a spec sets one. */
@@ -160,7 +172,6 @@ export function createRemedyAdvance({
   windows,
   completion,
   enrollments,
-  settings,
   log,
   pageSize,
   report = reportError,
@@ -184,10 +195,10 @@ export function createRemedyAdvance({
     }
   }
 
-  async function offerDue(endedBy: Date, offered: string[], failed: string[]): Promise<void> {
+  async function offerDue(offered: string[], failed: string[]): Promise<void> {
     let after: string | undefined;
     for (;;) {
-      const page = await transactions.run((tx) => store.dueForOffer(tx, endedBy, after, pageSize));
+      const page = await transactions.run((tx) => store.dueForOffer(tx, after, pageSize));
       for (const { sessionId } of page) {
         const done = await offerOne(sessionId, failed);
         if (done !== null) offered.push(done.remedyId);
@@ -204,6 +215,28 @@ export function createRemedyAdvance({
       for (const { sessionId } of page) {
         const done = await offerOne(sessionId, failed);
         if (done !== null) reoffered.push(done.remedyId);
+      }
+      if (page.length < pageSize) return;
+      after = page.at(-1)?.remedyId;
+    }
+  }
+
+  /** 003:T130: each `makeup_times` remedy checked on its own transaction (this file's head). */
+  async function recheckPlacements(switched: string[], failed: string[]): Promise<void> {
+    let after: string | undefined;
+    for (;;) {
+      const page = await transactions.run((tx) => store.makeupTimesRemedies(tx, after, pageSize));
+      for (const { remedyId, sessionId } of page) {
+        try {
+          const done = await transactions.run((tx) => offer.recheck(tx, sessionId));
+          if (done.outcome !== 'switched') continue;
+          switched.push(remedyId);
+          fallbackLine(log, done.offered);
+        } catch (error: unknown) {
+          failed.push(remedyId);
+          log.error({ remedyId }, 'Remedy placement check failed');
+          report(failedWith(error));
+        }
       }
       if (page.length < pageSize) return;
       after = page.at(-1)?.remedyId;
@@ -312,21 +345,20 @@ export function createRemedyAdvance({
 
   return {
     run: async () => {
-      const [at, hours] = await Promise.all([
-        transactions.run((tx) => clock(tx)),
-        settings.read(DISPUTE_WINDOW_SETTING, disputeWindowHours),
-      ]);
+      const at = await transactions.run((tx) => clock(tx));
       const offered: string[] = [];
       const reoffered: string[] = [];
+      const switched: string[] = [];
       const ended = { booked: [] as string[], handedOff: [] as string[], retried: [] as string[] };
       const completed: string[] = [];
       const failed: string[] = [];
-      await offerDue(new Date(addHours(at, -hours)), offered, failed);
+      await offerDue(offered, failed);
       await reofferFrozen(reoffered, failed);
+      await recheckPlacements(switched, failed);
       await endAnswerWindows(at, ended, failed);
       await endChoiceWindows(at, ended, failed);
       await completeDue(completed, failed);
-      return { offered, reoffered, ...ended, completed, failed };
+      return { offered, reoffered, switched, ...ended, completed, failed };
     },
   };
 }

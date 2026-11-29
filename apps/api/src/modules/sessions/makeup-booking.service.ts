@@ -58,6 +58,24 @@
 // this file's `refusal`, marked «logged», except a `MAKEUP_REFUSED` on the sweep's booking, whose one
 // warn line `{ remedyId, sessionId, constraint }` is the sweep's (T032's note). A booking writes none:
 // the sweep's H5 booking's line is the sweep's, after its commit.
+//
+// 003:T130 of specs/003-booking (SRS DEC-111, FR-MAKEUP-3 and FR-MAKEUP-4 as amended; B-MK's conflict
+// check §2.3; the owner's Q-2, Q-3, Q-4, Q-11 and Q-12 (a) of 2026-11-29). ON A MAKE-UP TIME
+// (`bookOnTime`): a remedy placed on the teacher's make-up times, still `proposed`, is booked at once
+// on one occurrence, the student's pick (`sessions.remedy.book`) or, at its deadline, the nearest free
+// one (the choice window's end, Q-4 (a)). The locks: `users` (both, one call), the teacher's
+// `lockKey('teacher-slots')`, the enrollment's own `availability_slots` row (the booking moves the
+// enrollment's final session, which its slot's use reads, `003:T026` nit 5, as the proposal's
+// booking takes it), the teacher's kept `makeup_times` rows (one call, id order: the ids read under
+// the key, which every make-up time's write takes first), the enrollment, the session, the remedy;
+// then everything decided is read again under them (rule 1), the database's clock last: the remedy
+// still a `makeup_times` one `proposed`, else `REMEDY_NOT_OPEN`; the occurrence read again as a
+// `free` one (`makeup-options.ts`, the lead read live), else `SLOT_NOT_OFFERED`. The make-up is
+// inserted `scheduled` on the time's local date, start and zone, for the session's length, with
+// `makeup_for_session_id`, `makeup_time_id` and its original's `programme_month` (Q-12 (a), every
+// make-up's insert alike); the database's exclusion `MAKEUP_REFUSED`; the remedy `booked`, one
+// `makeup_booked` row. At the deadline with none free it answers `none_free`, nothing written, its
+// caller placing the weekly slot then.
 import {
   addMinutes,
   calendarDateOf,
@@ -79,18 +97,20 @@ import {
 import { DomainError, type ErrorCode } from '../../platform/errors/domain-error.js';
 import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import type { Logger } from '../../platform/logging/logger.js';
-import { readSlot, type SlotRow } from '../catalog/index.js';
+import { keptMakeupTimesOf, type MakeupTimeRow, readSlot, type SlotRow } from '../catalog/index.js';
 import type { RemedyStatus } from './completion.repository.js';
 import type { EnrollmentSide, EnrollmentTerms } from './enrollment-side.port.js';
 import {
   insertMakeup,
   lastSequenceOf,
+  lockMakeupTimes,
   lockSlots,
   markBooked,
   type NewMakeupRow,
   type RemedyToBook,
   remedyToBook,
 } from './makeup-booking.repository.js';
+import { type MakeupOccurrence, type MakeupOccurrences, nearestFree } from './makeup-options.js';
 import {
   lockAccounts,
   lockRemedies,
@@ -109,7 +129,31 @@ export type MakeupBookingKind = 'proposal' | 'counter';
 
 /** The calling operation, as T002's deadlock lines name it (L5; Q4 (a)). */
 export type MakeupOperation =
-  'sessions.remedy.accept' | 'sessions.remedy.answerCounter' | 'advance-remedies';
+  | 'sessions.remedy.accept'
+  | 'sessions.remedy.answerCounter'
+  | 'advance-remedies'
+  // 003:T130: the student's booking at once on a make-up time.
+  | 'sessions.remedy.book';
+
+/**
+ * 003:T130: a booking on a make-up time: the student's pick, by its time and local date, or the
+ * nearest free occurrence at the remedy's deadline (Q-4 (a)).
+ */
+export interface MakeupTimeBookingInput {
+  readonly remedyId: string;
+  readonly occurrence:
+    | { readonly makeupTimeId: string; readonly localDate: LocalDate }
+    | 'nearest_at_deadline';
+  readonly operation: MakeupOperation;
+}
+
+/** 003:T130: what a booking on a make-up time did. */
+export type MakeupTimeBooked =
+  | { readonly outcome: 'booked'; readonly booked: MakeupBooked }
+  /** At the deadline: no free occurrence left, nothing written (its caller books the weekly slot). */
+  | { readonly outcome: 'none_free' }
+  /** At the deadline: not past it yet, or no longer a `makeup_times` remedy open. */
+  | { readonly outcome: 'not_due' };
 
 export interface MakeupBookingInput {
   readonly remedyId: string;
@@ -185,6 +229,10 @@ export interface MakeupBookingStore {
   ): Promise<readonly ReservedTime[]>;
   lastSequenceOf(tx: Transaction, enrollmentId: string): Promise<number>;
   insertMakeup(tx: Transaction, row: NewMakeupRow): Promise<string>;
+  /** 003:T130: catalog's entry, the teacher's kept make-up times (no lock). */
+  keptMakeupTimesOf(tx: Transaction, teacherUserId: string): Promise<readonly MakeupTimeRow[]>;
+  /** 003:T130: the make-up times' rows, `FOR UPDATE`, in one call in id order. */
+  lockMakeupTimes(tx: Transaction, ids: readonly string[]): Promise<void>;
   /** The conditional booking; whether it moved the row. */
   markBooked(
     tx: Transaction,
@@ -207,6 +255,8 @@ export const makeupBookingStore: MakeupBookingStore = {
   reservedTimesOf: (tx, userIds, window, reads) => reservedTimesOf(tx, userIds, window, reads),
   lastSequenceOf,
   insertMakeup,
+  keptMakeupTimesOf,
+  lockMakeupTimes,
   markBooked,
   recordEvents: recordSessionEvents,
 };
@@ -224,11 +274,20 @@ export interface MakeupBooking {
   ): Promise<T>;
   /** `bookOn` in its own transaction, through `run`. */
   book(input: MakeupBookingInput): Promise<MakeupBooked>;
+  /** 003:T130: on the caller's transaction, under the locks it takes (this file's head). */
+  bookOnTime(tx: Transaction, input: MakeupTimeBookingInput): Promise<MakeupTimeBooked>;
 }
 
 /** Why a booking was refused, as its one log line names it. */
 type RefusalReason =
-  'not_found' | 'not_open' | 'reserved' | 'slot_taken' | 'programme_time' | 'overlap';
+  | 'not_found'
+  | 'not_open'
+  | 'reserved'
+  | 'slot_taken'
+  | 'programme_time'
+  | 'overlap'
+  // 003:T130: the occurrence asked for is not a free one under the locks.
+  | 'not_offered';
 
 interface RefusalIds {
   readonly remedyId: string;
@@ -268,6 +327,7 @@ export function createMakeupBooking({
   log,
   clock = clockTimestamp,
   store = makeupBookingStore,
+  occurrences,
 }: {
   readonly transactions: Transactions;
   readonly enrollments: Pick<
@@ -279,6 +339,8 @@ export function createMakeupBooking({
   /** The database's clock on the call's transaction (Q8). */
   readonly clock?: (tx: Transaction) => Promise<Date>;
   readonly store?: MakeupBookingStore;
+  /** 003:T130: the make-up times' reading a booking on one decides on; required by `bookOnTime`. */
+  readonly occurrences?: MakeupOccurrences;
 }): MakeupBooking {
   /**
    * Logs the refusal with ids and its reason only (none for the sweep's `MAKEUP_REFUSED`, this
@@ -411,11 +473,12 @@ export function createMakeupBooking({
         timezone: time.timezone,
         scheduledStartAt: time.startsAt,
         scheduledEndAt: time.endsAt,
+        makeupTimeId: null,
+        // 003:T130 (Q-12 (a)): the original's month, which every make-up copies.
+        programmeMonth: remedy.programmeMonth,
       });
     } catch (error: unknown) {
-      const constraint = EXCLUSIONS.find((name) => isExclusionViolation(error, name));
-      if (constraint === undefined) throw error;
-      throw refusal(ids, 'MAKEUP_REFUSED', 'overlap', { cause: 'overlap', constraint });
+      throw overlapRefusal(error, ids);
     }
     // Read under the remedy's lock in a state `from` holds, so the conditional update matches.
     if (!(await store.markBooked(tx, remedyId, from, at))) {
@@ -431,6 +494,109 @@ export function createMakeupBooking({
       makeupSessionId,
       startsAt: time.startsAt,
       endsAt: time.endsAt,
+    };
+  };
+
+  /** The database's exclusion named as `MAKEUP_REFUSED`; any other failure rethrown as it is. */
+  function overlapRefusal(error: unknown, ids: RefusalIds): unknown {
+    const constraint = EXCLUSIONS.find((name) => isExclusionViolation(error, name));
+    if (constraint === undefined) return error;
+    return refusal(ids, 'MAKEUP_REFUSED', 'overlap', { cause: 'overlap', constraint });
+  }
+
+  /** 003:T130: the occurrence the input names, if it is a free one of `occurrences`. */
+  function chosenOf(
+    input: MakeupTimeBookingInput['occurrence'],
+    free: readonly MakeupOccurrence[],
+  ): MakeupOccurrence | undefined {
+    if (input === 'nearest_at_deadline') return free[0];
+    return free.find(
+      ({ makeupTimeId, localDate }) =>
+        makeupTimeId === input.makeupTimeId && localDate === input.localDate,
+    );
+  }
+
+  const bookOnTime = async (
+    tx: Transaction,
+    { remedyId, occurrence, operation }: MakeupTimeBookingInput,
+  ): Promise<MakeupTimeBooked> => {
+    if (occurrences === undefined) {
+      throw new Error('sessions: a make-up time booking built without its occurrences');
+    }
+    const atDeadline = occurrence === 'nearest_at_deadline';
+    const seen = await store.remedyToBook(tx, remedyId);
+    if (seen === null) throw refusal({ remedyId, operation }, 'NOT_FOUND', 'not_found');
+    const { sessionId, enrollmentId, studentUserId, teacherUserId } = seen;
+    const ids = { remedyId, sessionId, enrollmentId, operation };
+    await store.lockAccounts(tx, [studentUserId, teacherUserId].sort());
+    await store.lockTeacherSlots(tx, teacherUserId);
+    const terms = await enrollments.enrollmentFor(tx, enrollmentId);
+    // A session's enrollment is never deleted (T148 soft-deletes; its terms stay readable).
+    if (terms === null) throw new Error("sessions: a remedy's enrollment is not there to read");
+    await store.lockSlots(tx, [terms.slotId]);
+    // Read under the key, which every make-up time's write takes first: the set cannot change.
+    const kept = await store.keptMakeupTimesOf(tx, teacherUserId);
+    await store.lockMakeupTimes(tx, kept.map(({ id }) => id).sort());
+    await enrollments.lockEnrollments(tx, [enrollmentId]);
+    await store.lockSessions(tx, [sessionId]);
+    await store.lockRemedies(tx, [remedyId]);
+
+    const remedy = await store.remedyToBook(tx, remedyId);
+    const open = remedy?.status === 'proposed' && remedy.placement === 'makeup_times';
+    if (!open || remedy === null) {
+      if (atDeadline) return { outcome: 'not_due' };
+      throw refusal(ids, 'REMEDY_NOT_OPEN', 'not_open');
+    }
+    const at = await clock(tx);
+    const reading = await occurrences.readingOf(
+      tx,
+      { sessionId, enrollmentId, studentUserId, teacherUserId, lengthMinutes: terms.durationMinutes },
+      at,
+    );
+    const nearest = nearestFree(reading);
+    const free = reading.occurrences.filter(({ state }) => state === 'free');
+    const chosen = chosenOf(occurrence, free);
+    if (chosen === undefined) {
+      if (atDeadline && nearest === undefined) return { outcome: 'none_free' };
+      throw refusal(ids, 'SLOT_NOT_OFFERED', 'not_offered');
+    }
+    const sequenceNumber = (await store.lastSequenceOf(tx, enrollmentId)) + 1;
+    let makeupSessionId: string;
+    try {
+      makeupSessionId = await store.insertMakeup(tx, {
+        enrollmentId,
+        teacherUserId,
+        studentUserId,
+        sequenceNumber,
+        makeupForSessionId: sessionId,
+        scheduledDateLocal: dateColumnOf(chosen.localDate),
+        scheduledStartTimeLocal: timeColumnOf(chosen.startTimeLocal),
+        timezone: chosen.timezone,
+        scheduledStartAt: chosen.startsAt,
+        scheduledEndAt: chosen.endsAt,
+        makeupTimeId: chosen.makeupTimeId,
+        programmeMonth: remedy.programmeMonth,
+      });
+    } catch (error: unknown) {
+      throw overlapRefusal(error, ids);
+    }
+    // Read under the remedy's lock as `proposed`, so the conditional update matches.
+    if (!(await store.markBooked(tx, remedyId, ['proposed'], at))) {
+      throw new Error('sessions: a locked remedy left its state before its booking');
+    }
+    await store.recordEvents(tx, [
+      { enrollmentId, sessionId, kind: 'makeup_booked', occurredAt: at },
+    ]);
+    return {
+      outcome: 'booked',
+      booked: {
+        remedyId,
+        sessionId,
+        enrollmentId,
+        makeupSessionId,
+        startsAt: chosen.startsAt,
+        endsAt: chosen.endsAt,
+      },
     };
   };
 
@@ -454,5 +620,6 @@ export function createMakeupBooking({
     bookOn,
     run,
     book: (input) => run(input, (tx) => bookOn(tx, input)),
+    bookOnTime,
   };
 }

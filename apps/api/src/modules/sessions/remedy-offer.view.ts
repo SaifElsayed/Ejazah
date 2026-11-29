@@ -5,7 +5,9 @@
 // with `answerClosesAt` from D1's one function; a `frozen` remedy shows no proposal; a `lapsed` one is
 // never shown; `canChooseRefund` always false, no refund being chosen any more, an `awaiting_choice`
 // row offered before the change included (T111 of specs/003-booking, DEC-84); `makeupSessionId` once
-// a make-up is booked. T031's procedures answer the same view. No lock, no write.
+// a make-up is booked. T031's procedures answer the same view. No lock, no write. 003:T130 (SRS
+// DEC-111, Q-9 (a)): where the make-up is placed, and a fallback's reason; 003:T131: a `held` remedy
+// as it stands, its withdrawn make-up never named.
 import type { RemedyView } from '@ijazah/contracts';
 import { calendarDateOf, localTimeOf, resolveLocalDateTime } from '@ijazah/time';
 
@@ -79,5 +81,7 @@ export function remedyViewOf(
     ...(counter === undefined ? {} : { counter }),
     canChooseRefund: false,
     ...(remedy.makeupSessionId === null ? {} : { makeupSessionId: remedy.makeupSessionId }),
+    placement: remedy.placement,
+    ...(remedy.fallbackReason === null ? {} : { fallbackReason: remedy.fallbackReason }),
   };
 }

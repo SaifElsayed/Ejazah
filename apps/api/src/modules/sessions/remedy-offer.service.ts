@@ -52,7 +52,25 @@
 //
 // THE LOG (Q11). An offer is an automatic action: its caller writes one info line
 // `{ remedyId, sessionId, enrollmentId, action }` after its commit (`offeredLine`). A session that
-// owes nothing yet (inside its window, a suspended student) is a postponement and writes none.
+// owes nothing yet (a suspended student) is a postponement and writes none.
+//
+// 003:T130 of specs/003-booking (SRS DEC-111, FR-MAKEUP-1, FR-MAKEUP-3 and FR-POSTPONE-2 as amended;
+// B-MK's conflict check §2.3; the owner's Q-4, Q-5 and Q-9 (a) of 2026-11-29). AT ONCE: a
+// Teacher-No-Show and a Both-No-Show are owed as soon as settled, the dispute window no longer waited
+// for (decision 6); a teacher's dispute before the make-up's start withdraws it (T131), its remedy
+// `held` until the ruling, then offered again here (a `held` row re-offered as a `frozen` one is,
+// with a fresh horizon) once the session owes again. THE PLACEMENT (`makeup-options.ts`): with at
+// least `makeup_times_minimum` kept make-up times and one free occurrence in the horizon, the remedy
+// is placed on them (`placement = 'makeup_times'`, `proposed` with no proposal date, `choice_closes_at`
+// the student's deadline, Q-4 (a)); else the proposal above as is, `placement = 'proposal'` with its
+// `fallback_reason` (`too_few_times`, `no_free_occurrence`), and `offeredLine` writes one warn line
+// `{ remedyId, sessionId, enrollmentId, teacherUserId, reason }` beside the info line. Every remedy
+// is placed here (Q-5 (a)): a Teacher-No-Show's, a Both-No-Show's, an agreed cancellation's, a
+// postponement's, a cleared suspension's, a restore's re-offer and a programme session's.
+// THE SWEEP'S CHECK (`recheck`, the offer row's locks): a `makeup_times` remedy whose occurrences have
+// no free one left before its deadline is switched to the proposal (`no_free_occurrence`, a fresh
+// choice window from the switch), one warn line by its caller; none found, it stays as it is and the
+// next run tries again.
 import {
   addDays,
   addHours,
@@ -73,8 +91,13 @@ import type { Logger } from '../../platform/logging/logger.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { readSlot, type SlotRow } from '../catalog/index.js';
 import { readStanding } from '../identity/index.js';
-import { DISPUTE_WINDOW_SETTING, disputeWindowHours } from './completion.service.js';
 import type { EnrollmentSide, EnrollmentTerms } from './enrollment-side.port.js';
+import {
+  createMakeupOccurrences,
+  type FallbackReason,
+  type MakeupOccurrences,
+  placementOf,
+} from './makeup-options.js';
 import {
   type ExistingRemedy,
   insertRemedy,
@@ -85,6 +108,7 @@ import {
   offerSessionOf,
   reofferFrozen,
   remedyOfSession,
+  switchToProposal,
 } from './remedy-offer.repository.js';
 import {
   type ReservationReads,
@@ -134,13 +158,18 @@ export interface RemedyOfferStore {
     reads: ReservationReads,
   ): Promise<readonly ReservedTime[]>;
   insertRemedy(tx: Transaction, sessionId: string, row: OfferedRow): Promise<string>;
-  /** A `frozen` remedy, or with `fromCase` one the closing's case held (T061), offered again. */
+  /**
+   * A `frozen` or (003:T131) `held` remedy, or with `fromCase` one the closing's case held (T061),
+   * offered again.
+   */
   reofferFrozen(
     tx: Transaction,
     remedyId: string,
     row: OfferedRow,
     fromCase?: string,
   ): Promise<boolean>;
+  /** 003:T130: a `makeup_times` remedy still `proposed` moved to the proposal; whether it moved. */
+  switchToProposal(tx: Transaction, remedyId: string, row: OfferedRow): Promise<boolean>;
   recordEvents(tx: Transaction, events: readonly SessionEventRecord[]): Promise<void>;
 }
 
@@ -161,6 +190,7 @@ export const remedyOfferStore: RemedyOfferStore = {
   reservedTimesOf: (tx, userIds, window, reads) => reservedTimesOf(tx, userIds, window, reads),
   insertRemedy,
   reofferFrozen,
+  switchToProposal,
   recordEvents: recordSessionEvents,
 };
 
@@ -169,11 +199,16 @@ export interface Offered {
   readonly remedyId: string;
   readonly sessionId: string;
   readonly enrollmentId: string;
+  /** 003:T130: the teacher, whom a fallback's warn line names. */
+  readonly teacherUserId: string;
   readonly status: 'awaiting_choice' | 'proposed';
-  /** The proposal's local date in the enrollment's zone. */
-  readonly proposedDate: LocalDate;
-  /** A `frozen` remedy offered again (R-311, "Frozen"). */
+  /** The proposal's local date in the enrollment's zone; null when placed on the make-up times. */
+  readonly proposedDate: LocalDate | null;
+  /** A `frozen` (or 003:T131 `held`) remedy offered again (R-311, "Frozen"). */
   readonly reoffered: boolean;
+  /** 003:T130: where the make-up is placed, and why a proposal fell back. */
+  readonly placement: 'makeup_times' | 'proposal';
+  readonly fallbackReason: FallbackReason | null;
 }
 
 /** T036's cleared suspension: its cancelled session is owed a make-up (T111: never a refund). */
@@ -183,15 +218,37 @@ export interface OfferOptions {
   readonly restoredCase?: string;
 }
 
+/** 003:T130: what the sweep's check did to one `makeup_times` remedy. */
+export type Rechecked =
+  | { readonly outcome: 'kept' | 'not_open' }
+  | { readonly outcome: 'switched'; readonly offered: Offered };
+
 export interface RemedyOffer {
   /** Takes the offer row's locks, then offers; null when nothing is owed now. */
   offer(tx: Transaction, sessionId: string, options?: OfferOptions): Promise<Offered | null>;
   /** Offers on the caller's transaction, the caller holding the offer row's locks. */
   offerLocked(tx: Transaction, sessionId: string, options?: OfferOptions): Promise<Offered | null>;
+  /**
+   * 003:T130: takes the offer row's locks, then switches a `makeup_times` remedy whose occurrences
+   * have no free one left to the proposal (this file's head, THE SWEEP'S CHECK).
+   */
+  recheck(tx: Transaction, sessionId: string): Promise<Rechecked>;
+  /**
+   * 003:T130 (Q-4 (a)): the enrollment's weekly slot's first free week after its last session
+   * starting at or after `bound` (THE PROPOSAL), on the caller's transaction and locks; null for
+   * none.
+   */
+  proposalAt(tx: Transaction, sessionId: string, bound: Date): Promise<LocalDate | null>;
 }
 
-/** The one info line an offer's caller writes once its transaction has committed (Q11). */
-export function offeredLine(log: Pick<Logger, 'info'>, offered: Offered): void {
+/**
+ * The one info line an offer's caller writes once its transaction has committed (Q11), and
+ * (003:T130) the fallback's warn line beside it.
+ */
+export function offeredLine(
+  log: Pick<Logger, 'info'> & Partial<Pick<Logger, 'warn'>>,
+  offered: Offered,
+): void {
   log.info(
     {
       remedyId: offered.remedyId,
@@ -200,6 +257,25 @@ export function offeredLine(log: Pick<Logger, 'info'>, offered: Offered): void {
       action: offered.reoffered ? 'reoffered' : 'offered',
     },
     'Remedy offered',
+  );
+  // A caller whose logger carries no warn level (none in production: every one is the request's or
+  // the job's) writes the info line only.
+  if (offered.fallbackReason !== null && log.warn !== undefined) {
+    fallbackLine({ warn: log.warn.bind(log) }, offered);
+  }
+}
+
+/** 003:T130 (Q-9 (a)): a remedy placed on the proposal, not the make-up times, and why. */
+export function fallbackLine(log: Pick<Logger, 'warn'>, offered: Offered): void {
+  log.warn(
+    {
+      remedyId: offered.remedyId,
+      sessionId: offered.sessionId,
+      enrollmentId: offered.enrollmentId,
+      teacherUserId: offered.teacherUserId,
+      reason: offered.fallbackReason,
+    },
+    'A remedy fell back from the make-up times to the proposal',
   );
 }
 
@@ -225,6 +301,8 @@ export interface RemedyOfferDependencies {
    * A caller with none (an acceptance's offer) leaves the session to the sweep, which writes it.
    */
   readonly log?: Pick<Logger, 'warn'>;
+  /** 003:T130: the make-up times' reading; `createMakeupOccurrences` over the same side and settings. */
+  readonly occurrences?: MakeupOccurrences;
 }
 
 export function createRemedyOffer({
@@ -233,18 +311,19 @@ export function createRemedyOffer({
   clock = clockTimestamp,
   store = remedyOfferStore,
   log,
+  occurrences = createMakeupOccurrences({ enrollments, settings }),
 }: RemedyOfferDependencies): RemedyOffer {
-  /** Whether `session` owes a remedy now, its window and status read under the locks. */
-  async function owes(session: OfferSession, now: Date, options: OfferOptions): Promise<boolean> {
+  /** Whether `session` owes a remedy now, its status read under the locks. */
+  function owes(session: OfferSession, options: OfferOptions): boolean {
     // T061: the remedy the closing's case held was owed when it was handed; the restore reopens it.
     if (options.restoredCase !== undefined) return true;
     if (session.status === 'cancelled_by_agreement') return true;
     // 003:T112 (SRS FR-POSTPONE-2, DEC-90): a postponed session at once, as an agreed cancellation.
     if (session.status === 'postponed') return true;
     if (session.status === 'cancelled_by_admin') return options.clearedSuspension === true;
-    if (session.status !== 'teacher_no_show' && session.status !== 'both_no_show') return false;
-    const hours = await settings.read(DISPUTE_WINDOW_SETTING, disputeWindowHours);
-    return new Date(addHours(session.scheduledEndAt, hours)).getTime() <= now.getTime();
+    // 003:T130 (DEC-111, decision 6): owed as soon as settled, the dispute window no longer waited
+    // for; a `disputed` session owes nothing until its ruling (its status is no outcome).
+    return session.status === 'teacher_no_show' || session.status === 'both_no_show';
   }
 
   /**
@@ -313,31 +392,32 @@ export function createRemedyOffer({
     return null;
   }
 
-  async function offerLocked(
-    tx: Transaction,
-    sessionId: string,
-    options: OfferOptions = {},
-  ): Promise<Offered | null> {
-    const session = await store.offerSessionOf(tx, sessionId);
-    if (session === null) return null;
-    const existing = await store.remedyOfSession(tx, sessionId);
-    if (!offerable(existing, options)) return null;
-    const terms = await enrollments.enrollmentFor(tx, session.enrollmentId);
-    if (terms?.status !== 'confirmed') return null;
-    if (await store.studentSuspended(tx, session.studentUserId)) return null;
-    // T071 (N2): a paused enrollment's offer, a frozen remedy's included, waits for the teacher's
-    // reinstatement, which offers what the suspension cancelled; the sweep tries again each run.
-    if (await store.teacherSuspended(tx, session.teacherUserId)) return null;
-    const now = await clock(tx);
-    if (!(await owes(session, now, options))) return null;
+  /** The settings an offer snapshots, and its choice window's close from `now`. */
+  async function windowsAt(now: Date) {
     const [days, answerHours, leadHours] = await Promise.all([
       settings.read(MAKEUP_CHOICE_WINDOW_SETTING, positiveWhole),
       settings.read(MAKEUP_COUNTER_ANSWER_SETTING, positiveWhole),
       settings.read(FIRST_SESSION_LEAD_SETTING, wholeHours),
     ]);
     const choiceClosesAt = new Date(addDays(now, days));
-    const bound = new Date(addHours(choiceClosesAt, answerHours + leadHours));
-    const proposedDate = await proposalOf(tx, session, terms, bound);
+    return {
+      choiceClosesAt,
+      answerHours,
+      leadHours,
+      bound: new Date(addHours(choiceClosesAt, answerHours + leadHours)),
+    };
+  }
+
+  /** The proposal's row for `reason` (THE PROPOSAL), or null when no week is free (logged). */
+  async function proposalRow(
+    tx: Transaction,
+    session: OfferSession,
+    terms: EnrollmentTerms,
+    now: Date,
+    reason: FallbackReason,
+  ): Promise<{ readonly row: OfferedRow; readonly proposedDate: LocalDate } | null> {
+    const windows = await windowsAt(now);
+    const proposedDate = await proposalOf(tx, session, terms, windows.bound);
     if (proposedDate === null) {
       // Nothing written: the next run of `advance-remedies` tries again (the decision under T028).
       log?.warn(
@@ -346,14 +426,102 @@ export function createRemedyOffer({
       );
       return null;
     }
-    const row: OfferedRow = {
-      status: 'proposed',
-      proposedDate: dateColumnOf(proposedDate),
-      offeredAt: now,
-      choiceClosesAt,
-      snapshotAnswerWindowHours: answerHours,
-      snapshotFirstSessionLeadHours: leadHours,
+    return {
+      proposedDate,
+      row: {
+        status: 'proposed',
+        proposedDate: dateColumnOf(proposedDate),
+        offeredAt: now,
+        choiceClosesAt: windows.choiceClosesAt,
+        snapshotAnswerWindowHours: windows.answerHours,
+        snapshotFirstSessionLeadHours: windows.leadHours,
+        placement: 'proposal',
+        fallbackReason: reason,
+      },
     };
+  }
+
+  /** 003:T130: the make-up times' reading for the session, under the caller's locks. */
+  const readingFor = (tx: Transaction, session: OfferSession, terms: EnrollmentTerms, now: Date) =>
+    occurrences.readingOf(
+      tx,
+      {
+        sessionId: session.id,
+        enrollmentId: session.enrollmentId,
+        studentUserId: session.studentUserId,
+        teacherUserId: session.teacherUserId,
+        lengthMinutes: terms.durationMinutes,
+      },
+      now,
+    );
+
+  /** What an offer answers its caller, from the row it wrote. */
+  const offeredOf = (
+    remedyId: string,
+    session: OfferSession,
+    row: OfferedRow,
+    proposedDate: LocalDate | null,
+    reoffered: boolean,
+  ): Offered => ({
+    remedyId,
+    sessionId: session.id,
+    enrollmentId: session.enrollmentId,
+    teacherUserId: session.teacherUserId,
+    status: row.status,
+    proposedDate,
+    reoffered,
+    placement: row.placement,
+    fallbackReason: row.fallbackReason,
+  });
+
+  /** The session and its confirmed enrollment when an offer may be decided on now. */
+  async function decidable(tx: Transaction, sessionId: string) {
+    const session = await store.offerSessionOf(tx, sessionId);
+    if (session === null) return null;
+    const terms = await enrollments.enrollmentFor(tx, session.enrollmentId);
+    if (terms?.status !== 'confirmed') return null;
+    if (await store.studentSuspended(tx, session.studentUserId)) return null;
+    // T071 (N2): a paused enrollment's offer, a frozen remedy's included, waits for the teacher's
+    // reinstatement, which offers what the suspension cancelled; the sweep tries again each run.
+    if (await store.teacherSuspended(tx, session.teacherUserId)) return null;
+    return { session, terms };
+  }
+
+  async function offerLocked(
+    tx: Transaction,
+    sessionId: string,
+    options: OfferOptions = {},
+  ): Promise<Offered | null> {
+    const existing = await store.remedyOfSession(tx, sessionId);
+    if (!offerable(existing, options)) return null;
+    const decided = await decidable(tx, sessionId);
+    if (decided === null) return null;
+    const { session, terms } = decided;
+    if (!owes(session, options)) return null;
+    const now = await clock(tx);
+    // 003:T130 (decision 5): on the make-up times when the teacher keeps enough and one is free.
+    const placement = placementOf(await readingFor(tx, session, terms, now));
+    let written: { readonly row: OfferedRow; readonly proposedDate: LocalDate | null } | null;
+    if (placement.placement === 'makeup_times') {
+      const windows = await windowsAt(now);
+      written = {
+        proposedDate: null,
+        row: {
+          status: 'proposed',
+          proposedDate: null,
+          offeredAt: now,
+          choiceClosesAt: windows.choiceClosesAt,
+          snapshotAnswerWindowHours: windows.answerHours,
+          snapshotFirstSessionLeadHours: windows.leadHours,
+          placement: 'makeup_times',
+          fallbackReason: null,
+        },
+      };
+    } else {
+      written = await proposalRow(tx, session, terms, now, placement.fallbackReason);
+    }
+    if (written === null) return null;
+    const { row, proposedDate } = written;
     let remedyId: string;
     if (existing === null) {
       remedyId = await store.insertRemedy(tx, session.id, row);
@@ -369,14 +537,16 @@ export function createRemedyOffer({
         occurredAt: now,
       },
     ]);
-    return {
-      remedyId,
-      sessionId: session.id,
-      enrollmentId: session.enrollmentId,
-      status: row.status,
-      proposedDate,
-      reoffered: existing !== null,
-    };
+    return offeredOf(remedyId, session, row, proposedDate, existing !== null);
+  }
+
+  /** The offer row's locks (kernel.md), the session read with no lock for its parties first. */
+  async function lockOffer(tx: Transaction, seen: OfferSession): Promise<void> {
+    await store.lockAccounts(tx, [seen.studentUserId, seen.teacherUserId].sort());
+    await store.lockTeacherSlots(tx, seen.teacherUserId);
+    await enrollments.lockEnrollments(tx, [seen.enrollmentId]);
+    await store.lockSessions(tx, [seen.id]);
+    await store.lockRemedyOfSession(tx, seen.id);
   }
 
   return {
@@ -389,18 +559,52 @@ export function createRemedyOffer({
       if ((await enrollments.enrollmentFor(tx, seen.enrollmentId))?.status !== 'confirmed') {
         return null;
       }
-      await store.lockAccounts(tx, [seen.studentUserId, seen.teacherUserId].sort());
-      await store.lockTeacherSlots(tx, seen.teacherUserId);
-      await enrollments.lockEnrollments(tx, [seen.enrollmentId]);
-      await store.lockSessions(tx, [seen.id]);
-      await store.lockRemedyOfSession(tx, seen.id);
+      await lockOffer(tx, seen);
       return offerLocked(tx, sessionId, options);
+    },
+
+    recheck: async (tx, sessionId) => {
+      const seen = await store.offerSessionOf(tx, sessionId);
+      if (seen === null) return { outcome: 'not_open' };
+      await lockOffer(tx, seen);
+      const remedy = await store.remedyOfSession(tx, sessionId);
+      if (remedy?.status !== 'proposed' || remedy.placement !== 'makeup_times') {
+        return { outcome: 'not_open' };
+      }
+      const decided = await decidable(tx, sessionId);
+      if (decided === null) return { outcome: 'kept' };
+      const { session, terms } = decided;
+      const now = await clock(tx);
+      // Past its deadline the choice window's end books it (Q-4 (a)); it is not switched here.
+      if (now.getTime() >= remedy.choiceClosesAt.getTime()) return { outcome: 'kept' };
+      const reading = await readingFor(tx, session, terms, now);
+      // Only no free occurrence left switches it (FR-MAKEUP-3 as amended: «every occurrence becomes
+      // busy before a pick»); a time deleted since, its free ones still shown, does not.
+      if (reading.occurrences.some(({ state }) => state === 'free')) return { outcome: 'kept' };
+      const written = await proposalRow(tx, session, terms, now, 'no_free_occurrence');
+      if (written === null) return { outcome: 'kept' };
+      if (!(await store.switchToProposal(tx, remedy.id, written.row))) {
+        // Read under the remedy's lock as a `makeup_times` remedy `proposed`.
+        throw new Error('sessions: a locked remedy left its placement before its switch');
+      }
+      return {
+        outcome: 'switched',
+        offered: offeredOf(remedy.id, session, written.row, written.proposedDate, true),
+      };
+    },
+
+    proposalAt: async (tx, sessionId, bound) => {
+      const session = await store.offerSessionOf(tx, sessionId);
+      if (session === null) return null;
+      const terms = await enrollments.enrollmentFor(tx, session.enrollmentId);
+      if (terms === null) return null;
+      return proposalOf(tx, session, terms, bound);
     },
   };
 }
 
 /**
- * Whether the session's remedy, if any, may be offered now: none or `frozen` (R-311), or with
+ * Whether the session's remedy, if any, may be offered now: none, `frozen` (R-311) or `held`, or with
  * `restoredCase` (T061) only a make-up that case holds (`refund_case`, kind `makeup`).
  */
 function offerable(
@@ -419,7 +623,9 @@ function offerable(
       existing.caseId === restoredCase
     );
   }
-  return existing === null || existing.status === 'frozen';
+  // 003:T131 (Q-8a): a `held` remedy, whose make-up the teacher's dispute withdrew, is offered
+  // again as a frozen one is, once the ruling leaves the session owing.
+  return existing === null || existing.status === 'frozen' || existing.status === 'held';
 }
 
 /** The local date after `date`: a step on the wall calendar (R-TIME-2). */

@@ -20,6 +20,8 @@ function recorded(): { readonly calls: string[]; readonly advance: RemedyAdvance
         return {
           offered: [],
           reoffered: [],
+          // 003:T130 (rule d): the make-up times remedies switched to the proposal.
+          switched: [],
           handedOff: [],
           booked: [],
           retried: [],
