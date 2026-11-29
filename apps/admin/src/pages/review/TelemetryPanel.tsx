@@ -50,6 +50,8 @@ export const SESSION_STATUS: Readonly<
   cancelled_by_agreement: { label: 'admin.status.session.cancelledByAgreement', tone: 'neutral' },
   cancelled_by_admin: { label: 'admin.status.session.cancelledByAdmin', tone: 'neutral' },
   postponed: { label: 'admin.status.session.postponed', tone: 'neutral' },
+  // 003:T134 (T131, Q-8a): a make-up withdrawn before it started; it owes nothing.
+  makeup_withdrawn: { label: 'admin.status.session.makeupWithdrawn', tone: 'neutral' },
 };
 
 /** The statuses `sessions.review.resolve` settles (R-SESS-6). */

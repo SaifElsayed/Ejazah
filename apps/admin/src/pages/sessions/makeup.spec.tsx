@@ -1,0 +1,287 @@
+// 003:T134 (SRS DEC-111, FR-ADMIN-20, the admin final-control rule; B-MK's Q-9 (a), Q-8 (a)) on
+// `/sessions`, in both languages: each session's remedy says where its make-up is placed (the
+// teacher's make-up times, or the proposal after the package's end) and, on a proposal only, why it
+// fell back (too few times, none free in the days shown); a make-up withdrawn before it started is
+// named under the remedy it was booked for, and a held remedy says what its ruling decides. The
+// withdrawn make-up reads «تعويض مسحوب» on its row and in the timeline, and on the panel's other
+// session-status maps (disputes, telemetry); `held` has its words in the remedy maps.
+import { screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { type MessageKey, setLocale, translate } from '../../i18n';
+import { cityName, dayMonth, timeOfDay } from '../../lib/format';
+import { inBothLocales, query, mutation, renderApp, type Translate } from '../../test/app-harness';
+import { REMEDY_STATUS as CASE_REMEDY_STATUS } from '../cases/words';
+import { SESSION_STATUS as DISPUTE_SESSION_STATUS } from '../disputes/labels';
+import { SESSION_STATUS as TELEMETRY_SESSION_STATUS } from '../review/TelemetryPanel';
+import { REMEDY_STATUS, SESSION_STATUS } from './words';
+
+afterEach(() => setLocale('ar'));
+
+const ar = (key: MessageKey, values?: Record<string, string | number>) =>
+  translate('ar', key, values);
+const id = (suffix: string) => `0193a6f0-0000-7000-8000-${suffix.padStart(12, '0')}`;
+const E1 = id('e1');
+const S = (n: number) => id(`5${n}`);
+const R = (n: number) => id(`7${n}`);
+const RIYADH = 'Asia/Riyadh';
+const OFFERED = '2026-11-23T09:00:00.000Z';
+const CLOSES = '2026-11-30T09:00:00.000Z';
+
+function session(n: number, status: string, extra: Record<string, unknown> = {}) {
+  const day = String(10 + n).padStart(2, '0');
+  return {
+    sessionId: S(n),
+    sequenceNumber: n,
+    localDate: `2026-11-${day}`,
+    startTimeLocal: '18:00',
+    timezone: RIYADH,
+    startsAt: `2026-11-${day}T15:00:00.000Z`,
+    endsAt: `2026-11-${day}T15:45:00.000Z`,
+    status,
+    cancellable: status === 'scheduled',
+    correctable: false,
+    ...extra,
+  };
+}
+
+function remedy(n: number, status: string, extra: Record<string, unknown> = {}) {
+  return {
+    remedyId: R(n),
+    kind: 'makeup',
+    status,
+    offeredAt: OFFERED,
+    choiceClosesAt: CLOSES,
+    ...extra,
+  };
+}
+
+const proposal = {
+  localDate: '2026-12-21',
+  startTimeLocal: '18:00',
+  timezone: RIYADH,
+  startsAt: '2026-12-21T15:00:00.000Z',
+};
+
+// 1: placed on the make-up times, its make-up (7) withdrawn by the teacher's dispute, held.
+// 2: a proposal, too few times. 3: a proposal, none free. 4: an older remedy with no placement, its
+// make-up (8) still booked. 5: the make-up times with a stray fallback reason, never drawn.
+const withdrawnMakeup = session(7, 'makeup_withdrawn', {
+  localDate: '2026-11-25',
+  startsAt: '2026-11-25T17:00:00.000Z',
+  endsAt: '2026-11-25T17:45:00.000Z',
+  startTimeLocal: '20:00',
+  makeupFor: { sessionId: S(1), sequenceNumber: 1 },
+});
+const detail = {
+  enrollment: {
+    enrollmentId: E1,
+    student: { userId: id('a1'), displayName: 'آمال علي', deleted: false },
+    teacher: { userId: id('b1'), displayName: 'المعلمة سارة', deleted: false },
+    status: 'confirmed',
+    track: 'recitation',
+    sessionCount: 8,
+    completed: 2,
+    remaining: 6,
+    teacherNoShows: 2,
+    repeatedAbsence: false,
+    enrollmentRestoreWindowDays: 14,
+  },
+  sessions: [
+    session(1, 'teacher_no_show', { remedy: remedy(1, 'held', { placement: 'makeup_times' }) }),
+    session(2, 'teacher_no_show', {
+      remedy: remedy(2, 'proposed', {
+        placement: 'proposal',
+        fallbackReason: 'too_few_times',
+        proposal,
+      }),
+    }),
+    session(3, 'both_no_show', {
+      remedy: remedy(3, 'awaiting_choice', {
+        placement: 'proposal',
+        fallbackReason: 'no_free_occurrence',
+        proposal,
+      }),
+    }),
+    session(4, 'teacher_no_show', {
+      remedy: remedy(4, 'booked', { decidedAt: '2026-11-24T09:00:00.000Z' }),
+    }),
+    session(5, 'teacher_no_show', {
+      remedy: remedy(5, 'awaiting_choice', {
+        placement: 'makeup_times',
+        fallbackReason: 'no_free_occurrence',
+      }),
+    }),
+    session(6, 'scheduled'),
+    withdrawnMakeup,
+    session(8, 'scheduled', { makeupFor: { sessionId: S(4), sequenceNumber: 4 } }),
+  ],
+  cases: [],
+  cancellationRequests: [],
+  events: [
+    {
+      source: 'session',
+      kind: 'makeup_withdrawn',
+      sessionId: S(7),
+      occurredAt: '2026-11-24T10:00:00.000Z',
+    },
+  ],
+};
+
+function fakeApi() {
+  const api = {
+    sessions: {
+      monitor: { list: query(), get: query() },
+      cancel: mutation(),
+      restore: mutation(),
+      endEnrollment: mutation(),
+      review: { revise: mutation() },
+    },
+    enrollments: { releaseSlot: mutation() },
+    cases: { openManual: mutation() },
+    payments: { list: query(), get: query() },
+    home: { summary: query() },
+    auth: { me: query() },
+  };
+  api.sessions.monitor.list.query.mockResolvedValue({ items: [] });
+  api.sessions.monitor.get.query.mockResolvedValue(detail);
+  api.home.summary.query.mockResolvedValue({
+    queues: {
+      applications: { open: 0, waitingOnApplicant: 0 },
+      credentials: { open: 0, addedSubjects: 0 },
+    },
+    latestActions: [],
+  });
+  api.auth.me.query.mockResolvedValue({ adminId: id('99'), displayName: 'سارة', email: 'a@b.c' });
+  return api;
+}
+
+const verified = { token: 't', step: 'verified' } as const;
+const open = () =>
+  renderApp({ at: `/sessions?enrollment=${E1}`, session: verified, api: fakeApi() });
+
+async function panelOf(t: Translate = ar) {
+  const aside = await screen.findByRole('complementary', { name: t('admin.sessions.detail.a11y') });
+  const panel = within(aside);
+  await panel.findByRole('region', { name: t('admin.sessions.detail.sessionsTitle') });
+  return panel;
+}
+
+function rowOf(panel: ReturnType<typeof within>, n: number, t: Translate = ar) {
+  return within(panel.getByRole('listitem', { name: t('admin.sessions.detail.session', { n }) }));
+}
+
+/** A time a session names, in its own zone with its city. */
+function own(
+  t: Translate,
+  locale: 'ar' | 'en',
+  time: { localDate: string; timezone: string; startsAt: string },
+): string {
+  return t('admin.sessions.time.session', {
+    date: dayMonth(time.localDate, locale, time.timezone),
+    time: timeOfDay(time.startsAt, locale, time.timezone),
+    city: cityName(time.timezone, locale),
+  });
+}
+
+const PLACEMENTS: readonly MessageKey[] = [
+  'admin.sessions.remedy.placement.makeupTimes',
+  'admin.sessions.remedy.placement.proposal',
+];
+const FALLBACKS: readonly MessageKey[] = [
+  'admin.sessions.remedy.fallback.tooFewTimes',
+  'admin.sessions.remedy.fallback.noFreeOccurrence',
+];
+
+describe('the remedy’s placement and fallback reason (003:T134, Q-9 (a))', () => {
+  it('says where each make-up is placed and, on a proposal, why it fell back', async () => {
+    await inBothLocales(
+      () => ({ view: open().view }),
+      async (t) => {
+        const panel = await panelOf(t);
+        const times = rowOf(panel, 1, t);
+        expect(times.getByText(t('admin.sessions.remedy.placement.makeupTimes'))).toBeTruthy();
+        const tooFew = rowOf(panel, 2, t);
+        expect(tooFew.getByText(t('admin.sessions.remedy.placement.proposal'))).toBeTruthy();
+        expect(tooFew.getByText(t('admin.sessions.remedy.fallback.tooFewTimes'))).toBeTruthy();
+        const noneFree = rowOf(panel, 3, t);
+        expect(noneFree.getByText(t('admin.sessions.remedy.placement.proposal'))).toBeTruthy();
+        expect(
+          noneFree.getByText(t('admin.sessions.remedy.fallback.noFreeOccurrence')),
+        ).toBeTruthy();
+      },
+    );
+  });
+
+  it('draws no placement line on a remedy the server answers without one', async () => {
+    open();
+    const older = rowOf(await panelOf(), 4);
+    expect(older.getByText(ar('admin.sessions.remedy.status.booked'))).toBeTruthy();
+    for (const key of [...PLACEMENTS, ...FALLBACKS]) expect(older.queryByText(ar(key))).toBeNull();
+  });
+
+  it('draws no fallback reason on a remedy placed on the make-up times', async () => {
+    open();
+    const times = rowOf(await panelOf(), 5);
+    expect(times.getByText(ar('admin.sessions.remedy.placement.makeupTimes'))).toBeTruthy();
+    for (const key of FALLBACKS) expect(times.queryByText(ar(key))).toBeNull();
+  });
+});
+
+describe('the withdrawn make-up and the held remedy (003:T134, Q-8a)', () => {
+  it('names the withdrawn make-up under its remedy, and says what the held remedy’s ruling decides', async () => {
+    await inBothLocales(
+      () => ({ view: open().view }),
+      async (t, locale) => {
+        const panel = await panelOf(t);
+        const held = rowOf(panel, 1, t);
+        expect(held.getByText(t('admin.sessions.remedy.status.held'))).toBeTruthy();
+        expect(held.getByText(t('admin.sessions.remedy.heldNote'))).toBeTruthy();
+        expect(
+          held.getByText(
+            t('admin.sessions.remedy.withdrawn', { n: 7, time: own(t, locale, withdrawnMakeup) }),
+          ),
+        ).toBeTruthy();
+        const makeup = rowOf(panel, 7, t);
+        expect(makeup.getByText(t('admin.status.session.makeupWithdrawn'))).toBeTruthy();
+        expect(makeup.getByText(t('admin.sessions.detail.makeupFor', { n: 1 }))).toBeTruthy();
+        expect(
+          panel.getByText(
+            t('admin.sessions.event.withSession', {
+              event: t('admin.sessions.event.kind.makeupWithdrawn'),
+              n: 7,
+            }),
+          ),
+        ).toBeTruthy();
+      },
+    );
+  });
+
+  it('names a withdrawn make-up only when its make-up is withdrawn, never a booked one', async () => {
+    open();
+    const panel = await panelOf();
+    const booked = rowOf(panel, 4);
+    const makeup = session(8, 'scheduled');
+    expect(
+      booked.queryByText(
+        ar('admin.sessions.remedy.withdrawn', { n: 8, time: own(ar, 'ar', makeup) }),
+      ),
+    ).toBeNull();
+    expect(booked.queryByText(ar('admin.sessions.remedy.heldNote'))).toBeNull();
+  });
+});
+
+describe('every admin status map names the new members (003:T134, T131 «The sets»)', () => {
+  it('reads «تعويض مسحوب» on the monitor, the disputes page and the telemetry', () => {
+    expect(SESSION_STATUS.makeup_withdrawn?.label).toBe('admin.status.session.makeupWithdrawn');
+    expect(DISPUTE_SESSION_STATUS.makeup_withdrawn).toBe('admin.status.session.makeupWithdrawn');
+    expect(TELEMETRY_SESSION_STATUS.makeup_withdrawn?.label).toBe(
+      'admin.status.session.makeupWithdrawn',
+    );
+  });
+
+  it('names a held remedy on the monitor and on the case', () => {
+    expect(REMEDY_STATUS.held).toBe('admin.sessions.remedy.status.held');
+    expect(CASE_REMEDY_STATUS.held).toBe('admin.cases.detail.remedyStatus.held');
+  });
+});

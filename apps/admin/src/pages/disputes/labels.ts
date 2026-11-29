@@ -17,6 +17,8 @@ export const SESSION_STATUS: Readonly<Record<SessionStatus, MessageKey>> = {
   cancelled_by_admin: 'admin.status.session.cancelledByAdmin',
   disputed: 'admin.status.session.disputed',
   postponed: 'admin.status.session.postponed',
+  // 003:T134 (T131, Q-8a): a make-up withdrawn before it started; it owes nothing.
+  makeup_withdrawn: 'admin.status.session.makeupWithdrawn',
 };
 
 export const DISPUTE_STATE: Readonly<
