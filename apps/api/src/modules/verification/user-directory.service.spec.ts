@@ -172,15 +172,19 @@ function world({
       },
       fallbacksOf: async (_tx, teacherUserId, since, limit) => {
         makeupAsked.push(['fallbacks', teacherUserId, since, limit]);
-        return [
-          {
-            remedyId: ENROLLMENT_A,
-            sessionId: ENROLLMENT_B,
-            enrollmentId: ENROLLMENT_A,
-            reason: 'too_few_times',
-            offeredAt: new Date('2026-11-10T08:00:00Z'),
-          },
-        ];
+        return {
+          // Round 2: the full count in the lookback, beyond the page shown.
+          total: 7,
+          items: [
+            {
+              remedyId: ENROLLMENT_A,
+              sessionId: ENROLLMENT_B,
+              enrollmentId: ENROLLMENT_A,
+              reason: 'too_few_times',
+              offeredAt: new Date('2026-11-10T08:00:00Z'),
+            },
+          ],
+        };
       },
     },
     // T077 (N3): the kept-data reads.
@@ -389,6 +393,7 @@ describe('users.get: a teacher’s make-up times (003:T134)', () => {
       minimum: 2,
       fallbacks: {
         since: '2026-10-13T10:00:00.000Z',
+        total: 7,
         items: [
           {
             remedyId: ENROLLMENT_A,

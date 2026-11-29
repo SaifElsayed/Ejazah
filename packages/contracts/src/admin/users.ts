@@ -109,6 +109,8 @@ export const userMakeupTimes = z.object({
   minimum: z.int().positive(),
   fallbacks: z.object({
     since: z.iso.datetime(),
+    /** Round 2 (the coordinator's fix, 2026-11-29): every fallback since `since`, never capped. */
+    total: z.int().nonnegative(),
     items: z.array(
       z.object({
         remedyId: z.uuid(),
