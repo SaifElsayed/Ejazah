@@ -29,6 +29,13 @@
 // `banRestoreWindowDays`, the `ban_restore_window_days` setting read through sessions' `windowDaysOf`
 // (R-MONEY-12: a number from `settings`), the panel's `{days}` in the student's ban and the lifts.
 //
+// 003:T134 of specs/003-booking (SRS DEC-111, Q-9 (a); the owner's Q-p-3 (a) and Q-p-4 (a) of
+// 2026-11-29): a teacher's record answers `makeupTimes`: how many make-up times he keeps (catalog's
+// `keptMakeupTimesOf`, verification → catalog), `makeup_times_minimum`, and his sessions' remedies
+// that fell back from them to the proposal, offered since the database's clock less
+// `makeup_fallback_lookback_days` (30), newest first, at most `admin_list_page_size` (sessions'
+// `makeupFallbacksOf`). Nothing of a student's other bookings.
+//
 // T077 of specs/004-sessions (FR-509; SRS FR-ADMIN-21; the note under T077, N3): for a deleted
 // teacher, `keptData` (the kept documents by metadata, whether the payout reference is kept, the
 // erasure date and the erasure), never the payout reference's value and never a link (PDPL
@@ -55,15 +62,25 @@ import { clockTimestamp } from '../../platform/db/db-clock.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { DomainError, type ErrorCode } from '../../platform/errors/domain-error.js';
 import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
+import { makeupFallbackLookbackDays, makeupTimesMinimum } from '@ijazah/contracts';
+import { addDays } from '@ijazah/time';
+
 import type { Logger } from '../../platform/logging/logger.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import type { DirectoryUser, UserRecordRow } from '../identity/index.js';
-import type { CancellationRequestCountsReader, MarkedEnrollments } from '../sessions/index.js';
+import type {
+  CancellationRequestCountsReader,
+  MakeupFallback,
+  MarkedEnrollments,
+} from '../sessions/index.js';
 import { BAN_RESTORE_WINDOW_SETTING, windowDaysOf } from '../sessions/index.js';
 import type { KeptDataReads } from './kept-data.service.js';
 
 /** The page size of every admin list (SRS §3.14, FR-412). */
 const LIST_PAGE_SIZE_SETTING = 'admin_list_page_size';
+/** 003:T134: the minimum of make-up times and the days back a teacher's fallbacks are counted. */
+const MAKEUP_TIMES_MINIMUM_SETTING = 'makeup_times_minimum';
+const MAKEUP_FALLBACK_LOOKBACK_SETTING = 'makeup_fallback_lookback_days';
 
 const positiveWhole = z.int().positive();
 
@@ -86,6 +103,17 @@ export interface UserDirectoryStore {
 /** T072: sessions' read of the hold's end of an account's ban or revocation closings. */
 export interface SlotHolds {
   slotHeldUntilOf(tx: Transaction, userId: string): Promise<Date | null>;
+}
+
+/** 003:T134: catalog's count of a teacher's kept make-up times and sessions' fallbacks of his. */
+export interface MakeupRecordReads {
+  keptCountOf(tx: Transaction, teacherUserId: string): Promise<number>;
+  fallbacksOf(
+    tx: Transaction,
+    teacherUserId: string,
+    since: Date,
+    limit: number,
+  ): Promise<readonly MakeupFallback[]>;
 }
 
 export interface UserDirectory {
@@ -137,6 +165,7 @@ export function createUserDirectoryService({
   clock = clockTimestamp,
   held,
   kept,
+  makeup,
 }: {
   readonly store: UserDirectoryStore;
   readonly settings: SettingsReader;
@@ -149,6 +178,8 @@ export function createUserDirectoryService({
   readonly held: SlotHolds;
   /** T077 (N3): a deleted teacher's kept data and a live teacher's payout match. */
   readonly kept: KeptDataReads;
+  /** 003:T134: a teacher's make-up times, catalog's and sessions' reads. */
+  readonly makeup: MakeupRecordReads;
 }): UserDirectory {
   /** Of a batch, the users whose name begins with `name`, folded, in the batch's order. */
   const matching = async (
@@ -175,6 +206,36 @@ export function createUserDirectoryService({
     return record.deleted
       ? { keptData: await kept.keptDataOf(tx, record.id) }
       : { payoutKeptOnDeletedTeacher: await kept.payoutKeptOnDeletedTeacher(tx, record.id) };
+  };
+
+  /** 003:T134 (this file's head): a teacher's make-up times, at the database's clock `now`. */
+  const makeupTimesOf = async (
+    tx: Transaction,
+    teacherUserId: string,
+    now: Date,
+  ): Promise<NonNullable<UsersGetOutput['makeupTimes']>> => {
+    const [kept, minimum, lookbackDays, limit] = await Promise.all([
+      makeup.keptCountOf(tx, teacherUserId),
+      settings.read(MAKEUP_TIMES_MINIMUM_SETTING, makeupTimesMinimum),
+      settings.read(MAKEUP_FALLBACK_LOOKBACK_SETTING, makeupFallbackLookbackDays),
+      settings.read(LIST_PAGE_SIZE_SETTING, positiveWhole),
+    ]);
+    const since = new Date(addDays(now, -lookbackDays));
+    const fallbacks = await makeup.fallbacksOf(tx, teacherUserId, since, limit);
+    return {
+      kept,
+      minimum,
+      fallbacks: {
+        since: since.toISOString(),
+        items: fallbacks.map(({ remedyId, sessionId, enrollmentId, reason, offeredAt }) => ({
+          remedyId,
+          sessionId,
+          enrollmentId,
+          reason,
+          offeredAt: offeredAt.toISOString(),
+        })),
+      },
+    };
   };
 
   const repeatedAbsencesOf = async (
@@ -238,6 +299,9 @@ export function createUserDirectoryService({
         // T077 (N3).
         keptOf(tx, record),
       ]);
+      // 003:T134 (Q-p-3 (a)): on the database's clock read above.
+      const makeupTimes =
+        record.role === 'teacher' ? await makeupTimesOf(tx, targetUserId, now) : undefined;
       // A live person's date of birth is set (ERD §15 rule 32); a deleted one's may be erased.
       const isMinor =
         record.dateOfBirth !== null &&
@@ -270,6 +334,7 @@ export function createUserDirectoryService({
         enrollmentsSlotHeldUntil: heldUntil === null ? null : heldUntil.toISOString(),
         banRestoreWindowDays,
         ...keptData,
+        ...(makeupTimes === undefined ? {} : { makeupTimes }),
       };
     },
   };

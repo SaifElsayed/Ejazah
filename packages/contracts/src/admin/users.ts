@@ -20,6 +20,7 @@ import { accountStatus, certificateName, teacherVerificationStatus } from '../ac
 import { enrollmentStatus } from '../checkout.js';
 import { idempotencyKey } from '../idempotency-key.js';
 import { gender, role } from '../onboarding.js';
+import { remedyFallbackReason } from '../sessions.js';
 import { adminReason, adminSearch } from './admins.js';
 import { monitorParty } from './sessions.js';
 
@@ -97,6 +98,29 @@ export const userKeptData = z.object({
   signature: z.object({ uploadedAt: z.iso.datetime() }).nullable(),
 });
 
+/**
+ * 003:T134 (SRS DEC-111, Q-9 (a); the owner's Q-p-3 (a) of 2026-11-29): a teacher's make-up-only
+ * times on his record: how many he keeps, `makeup_times_minimum`, and the remedies of his sessions
+ * that fell back from them to the proposal, offered since `since` (now − `makeup_fallback_lookback_days`),
+ * newest first, at most a list page. Nothing of a student's other bookings.
+ */
+export const userMakeupTimes = z.object({
+  kept: z.int().nonnegative(),
+  minimum: z.int().positive(),
+  fallbacks: z.object({
+    since: z.iso.datetime(),
+    items: z.array(
+      z.object({
+        remedyId: z.uuid(),
+        sessionId: z.uuid(),
+        enrollmentId: z.uuid(),
+        reason: remedyFallbackReason,
+        offeredAt: z.iso.datetime(),
+      }),
+    ),
+  }),
+});
+
 export const usersGetOutput = z.object({
   userId: z.uuid(),
   profile: userProfile,
@@ -138,6 +162,8 @@ export const usersGetOutput = z.object({
    * holds the payout account this teacher registered; absent for anyone else. Additive (R-API-9).
    */
   payoutKeptOnDeletedTeacher: z.boolean().optional(),
+  /** 003:T134 (Q-p-3 (a)): a teacher's make-up times; absent for anyone else. Additive (R-API-9). */
+  makeupTimes: userMakeupTimes.optional(),
 });
 
 // T081 of specs/004-sessions (FR-512; SRS FR-ADMIN-22; contracts/admin-surface.md, `users.delete`):
@@ -159,6 +185,7 @@ export type UsersListOutput = z.infer<typeof usersListOutput>;
 export type UsersGetInput = z.infer<typeof usersGetInput>;
 export type UsersGetOutput = z.infer<typeof usersGetOutput>;
 export type UserRepeatedAbsence = z.infer<typeof userRepeatedAbsence>;
+export type UserMakeupTimes = z.infer<typeof userMakeupTimes>;
 export type UserKeptData = z.infer<typeof userKeptData>;
 
 // T004 of specs/005-certification (FR-602; ADR 0019 D1; admin-surface.md, `users.setCertificateName`;

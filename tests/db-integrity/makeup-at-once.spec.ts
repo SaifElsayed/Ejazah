@@ -33,6 +33,7 @@ import {
   createMakeupBooking,
   createMakeupOccurrences,
   createSessionsServices,
+  makeupFallbacksOf,
   makeupTimeBookingsOf,
   sessionsStore,
 } from '../../apps/api/src/modules/sessions/index.js';
@@ -440,3 +441,50 @@ describe('a teacher’s dispute against the make-up, its races (003:T131)', () =
   });
 });
 
+
+// 003:T134 (the owner's Q-p-3 (a) of 2026-11-29): the teacher record's fallbacks, sessions' read: his
+// sessions' remedies placed on the proposal with a reason, offered since the lookback's start, newest
+// first, bounded; another teacher's, an older one and one on the make-up times left out.
+describe('the teacher record’s fallbacks over the real tables (003:T134)', () => {
+  it('answers his fallbacks since the start, newest first, at most the limit', async () => {
+    const { offer } = await teacherWithTimes();
+    const other = await teacherWithTimes();
+    const since = new Date(addDays(new Date(), -30));
+    const fellBack = async (
+      remedyId: string,
+      reason: string | null,
+      offeredAt: Date,
+      placement = 'proposal',
+    ) =>
+      db.query(
+        `UPDATE session_remedies SET placement = $2::remedy_placement,
+           fallback_reason = $3::remedy_fallback_reason, offered_at = $4::timestamptz,
+           choice_closes_at = $4::timestamptz + interval '7 days', proposed_date = '2040-01-01'
+         WHERE id = $1::uuid`,
+        [remedyId, placement, reason, offeredAt.toISOString()],
+      );
+    const newer = await owed(offer, undefined, 1);
+    const older = await owed(offer, undefined, 3);
+    const outside = await owed(offer, undefined, 5);
+    const onTimes = await owed(offer, undefined, 7);
+    const theirs = await owed(other.offer);
+    await fellBack(newer.remedyId, 'no_free_occurrence', new Date(addDays(new Date(), -1)));
+    await fellBack(older.remedyId, 'too_few_times', new Date(addDays(new Date(), -2)));
+    await fellBack(outside.remedyId, 'too_few_times', new Date(addDays(new Date(), -31)));
+    await fellBack(onTimes.remedyId, null, new Date(addDays(new Date(), -1)), 'makeup_times');
+    await fellBack(theirs.remedyId, 'too_few_times', new Date(addDays(new Date(), -1)));
+    const all = await database.$transaction((tx) =>
+      makeupFallbacksOf(tx, offer.teacherId, since, 10),
+    );
+    expect(all.map(({ remedyId, reason, enrollmentId }) => [remedyId, reason, enrollmentId])).toEqual(
+      [
+        [newer.remedyId, 'no_free_occurrence', newer.enrollmentId],
+        [older.remedyId, 'too_few_times', older.enrollmentId],
+      ],
+    );
+    const one = await database.$transaction((tx) =>
+      makeupFallbacksOf(tx, offer.teacherId, since, 1),
+    );
+    expect(one.map(({ remedyId }) => remedyId)).toEqual([newer.remedyId]);
+  });
+});

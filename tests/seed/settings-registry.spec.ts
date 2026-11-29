@@ -34,6 +34,7 @@ import {
   settingRefusal,
 } from '../../apps/api/src/platform/settings/registry.js';
 import {
+  makeupFallbackLookbackDays,
   makeupTimeHorizonDays,
   makeupTimesMinimum,
   priceAverageMinTeachers,
@@ -200,6 +201,15 @@ describe('the settings registry (T002, R-410)', () => {
       unit: 'days',
       default: 14,
       bounds: { shape: 'number', value: { min: 1, minExclusive: false, max: 28 } },
+    });
+    // 003:T134 (the owner's Q-p-4 (a) of 2026-11-29): the teacher record's lookback, 1 to 365 days,
+    // the seed's 30 between.
+    expect(SETTINGS_REGISTRY['makeup_fallback_lookback_days']).toMatchObject({
+      schema: makeupFallbackLookbackDays,
+      group: 'sessions',
+      unit: 'days',
+      default: 30,
+      bounds: { shape: 'number', value: { min: 1, minExclusive: false, max: 365 } },
     });
   });
 

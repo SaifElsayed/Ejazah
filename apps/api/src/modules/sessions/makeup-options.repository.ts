@@ -55,6 +55,51 @@ export async function partiedSessionsBetween(
   }));
 }
 
+/** 003:T134: a remedy of the teacher's sessions that fell back from his make-up times. */
+export interface MakeupFallback {
+  readonly remedyId: string;
+  readonly sessionId: string;
+  readonly enrollmentId: string;
+  readonly reason: 'no_free_occurrence' | 'too_few_times';
+  readonly offeredAt: Date;
+}
+
+/**
+ * 003:T134 (SRS DEC-111, Q-9 (a); the owner's Q-p-3 (a) of 2026-11-29): the remedies of the teacher's
+ * live sessions placed on the proposal with a fallback's reason, offered at or after `since`, newest
+ * first, at most `limit`, for his record on the panel; no lock. Over `sessions`' teacher index,
+ * bounded by `limit`.
+ */
+export async function makeupFallbacksOf(
+  tx: Pick<Transaction, 'sessionRemedy'>,
+  teacherUserId: string,
+  since: Date,
+  limit: number,
+): Promise<readonly MakeupFallback[]> {
+  const rows = await tx.sessionRemedy.findMany({
+    where: {
+      placement: 'proposal',
+      fallbackReason: { not: null },
+      offeredAt: { gte: since },
+      session: { teacherUserId, deletedAt: null },
+    },
+    orderBy: [{ offeredAt: 'desc' }, { id: 'desc' }],
+    take: limit,
+    select: {
+      id: true,
+      sessionId: true,
+      fallbackReason: true,
+      offeredAt: true,
+      session: { select: { enrollmentId: true } },
+    },
+  });
+  return rows.flatMap(({ id, sessionId, fallbackReason, offeredAt, session }) =>
+    fallbackReason === null
+      ? []
+      : [{ remedyId: id, sessionId, enrollmentId: session.enrollmentId, reason: fallbackReason, offeredAt }],
+  );
+}
+
 /**
  * When the postponement that moved the session was requested (`session_postponements.created_at`),
  * or null for a session no postponement moved (003:T112).

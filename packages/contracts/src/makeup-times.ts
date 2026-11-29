@@ -88,3 +88,14 @@ export const makeupTimesMinimum = z.int().min(1).max(MAKEUP_TIMES_MINIMUM_MAX);
  * remedy's offer and options (T130); the settings registry imports it from here.
  */
 export const makeupTimeHorizonDays = z.int().min(1).max(MAKEUP_TIME_HORIZON_DAYS_MAX);
+
+/** `makeup_fallback_lookback_days`' most (SRS §3.14, DEC-111: «days, 1 to 365»). */
+const MAKEUP_FALLBACK_LOOKBACK_DAYS_MAX = 365;
+
+/**
+ * 003:T134 (the owner's Q-p-4 (a) of 2026-11-29; SRS §3.14; seed 30): the days back the teacher's
+ * record on the panel counts the remedies that fell back from his make-up times to the proposal
+ * (`users.get`'s `makeupTimes.fallbacks`), a whole number from 1 to 365. Read by verification's
+ * user directory; the settings registry imports it from here.
+ */
+export const makeupFallbackLookbackDays = z.int().min(1).max(MAKEUP_FALLBACK_LOOKBACK_DAYS_MAX);

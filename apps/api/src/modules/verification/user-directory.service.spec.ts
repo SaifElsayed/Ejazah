@@ -111,6 +111,8 @@ function world({
   const marksAsked: string[] = [];
   const countsAsked: string[] = [];
   const lines: { fields: unknown; message: string }[] = [];
+  // 003:T134 (Q-p-3 (a)): what the make-up times' reads were asked.
+  const makeupAsked: unknown[] = [];
   const store: UserDirectoryStore = {
     usersPage: async (after, limit) => {
       pages.push([after, limit]);
@@ -132,6 +134,9 @@ function world({
       settingsRead.push(key);
       // B42b, T075 (Q-O2 (a)): `users.get` reads the ban restore window for the panel's words.
       if (key === 'ban_restore_window_days') return schema.parse(BAN_WINDOW_DAYS);
+      // 003:T134 (rule d): the teacher record's make-up times.
+      if (key === 'makeup_times_minimum') return schema.parse(2);
+      if (key === 'makeup_fallback_lookback_days') return schema.parse(30);
       if (key !== 'admin_list_page_size') throw new Error(`unexpected setting ${key}`);
       return schema.parse(PAGE_SIZE);
     },
@@ -159,6 +164,25 @@ function world({
     clock: async () => NOW,
     // T072 (Q9 (a)): sessions' `slotHeldUntilOf`.
     held: { slotHeldUntilOf: async (_tx, userId) => heldUntil.get(userId) ?? null },
+    // 003:T134 (Q-p-3 (a)): catalog's kept times and sessions' fallbacks.
+    makeup: {
+      keptCountOf: async (_tx, teacherUserId) => {
+        makeupAsked.push(['kept', teacherUserId]);
+        return 1;
+      },
+      fallbacksOf: async (_tx, teacherUserId, since, limit) => {
+        makeupAsked.push(['fallbacks', teacherUserId, since, limit]);
+        return [
+          {
+            remedyId: ENROLLMENT_A,
+            sessionId: ENROLLMENT_B,
+            enrollmentId: ENROLLMENT_A,
+            reason: 'too_few_times',
+            offeredAt: new Date('2026-11-10T08:00:00Z'),
+          },
+        ];
+      },
+    },
     // T077 (N3): the kept-data reads.
     kept: {
       keptDataOf: async (_tx, userId) => {
@@ -171,7 +195,17 @@ function world({
       },
     },
   });
-  return { directory, pages, matched, settingsRead, marksAsked, countsAsked, lines, keptAsked };
+  return {
+    directory,
+    pages,
+    matched,
+    settingsRead,
+    marksAsked,
+    countsAsked,
+    lines,
+    keptAsked,
+    makeupAsked,
+  };
 }
 
 const item = (user: DirectoryUser) => ({
@@ -260,6 +294,8 @@ describe('users.get (T058, SRS FR-ADMIN-4)', () => {
       banRestoreWindowDays: BAN_WINDOW_DAYS,
       // T077 (rule d): a live teacher's payout match, additive.
       payoutKeptOnDeletedTeacher: false,
+      // 003:T134 (rule d): the teacher's make-up times, additive.
+      makeupTimes: expect.any(Object),
     });
     expect(marksAsked).toEqual([TEACHER]);
     expect(countsAsked).toEqual([TEACHER]);
@@ -305,7 +341,8 @@ describe('users.get (T058, SRS FR-ADMIN-4)', () => {
         BAN_WINDOW_DAYS,
       );
     }
-    expect(settingsRead).toEqual(['ban_restore_window_days', 'ban_restore_window_days']);
+    // 003:T134 (rule d): the teacher's record reads the make-up times' three settings too.
+    expect(settingsRead.filter((key) => key === 'ban_restore_window_days')).toHaveLength(2);
   });
 
   it('never answers or logs the date of birth (PDPL)', async () => {
@@ -339,6 +376,44 @@ describe('users.get (T058, SRS FR-ADMIN-4)', () => {
 // T077 of specs/004-sessions (FR-509; SRS FR-ADMIN-21; the note under T077, N3): `users.get` answers a
 // deleted teacher's kept data and a live teacher's payout match, both optional and additive; a
 // student answers neither, and neither read is asked for one.
+// 003:T134 (the owner's Q-p-3 (a) and Q-p-4 (a) of 2026-11-29; SRS DEC-111, Q-9 (a)): a teacher's
+// make-up times on his record: the kept count (catalog's), `makeup_times_minimum`, and his sessions'
+// remedies that fell back from them, offered since now − `makeup_fallback_lookback_days` (30), at most a
+// list page (`admin_list_page_size`), sessions' read.
+describe('users.get: a teacher’s make-up times (003:T134)', () => {
+  it('answers the kept count, the minimum and the fallbacks of the lookback, newest first, bounded by a page', async () => {
+    const { directory, makeupAsked } = world();
+    const answer = await directory.get(tx, ADMIN, { targetUserId: TEACHER });
+    expect(answer.makeupTimes).toEqual({
+      kept: 1,
+      minimum: 2,
+      fallbacks: {
+        since: '2026-10-13T10:00:00.000Z',
+        items: [
+          {
+            remedyId: ENROLLMENT_A,
+            sessionId: ENROLLMENT_B,
+            enrollmentId: ENROLLMENT_A,
+            reason: 'too_few_times',
+            offeredAt: '2026-11-10T08:00:00.000Z',
+          },
+        ],
+      },
+    });
+    expect(makeupAsked).toEqual([
+      ['kept', TEACHER],
+      ['fallbacks', TEACHER, new Date('2026-10-13T10:00:00Z'), PAGE_SIZE],
+    ]);
+  });
+
+  it('answers a student no make-up times, reading none', async () => {
+    const { directory, makeupAsked } = world();
+    const answer = await directory.get(tx, ADMIN, { targetUserId: STUDENT });
+    expect(answer).not.toHaveProperty('makeupTimes');
+    expect(makeupAsked).toEqual([]);
+  });
+});
+
 describe('users.get: the kept data (T077)', () => {
   const DELETED_TEACHER: UserRecordRow = {
     ...TEACHER_ROW,
