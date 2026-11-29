@@ -989,12 +989,21 @@ export function createRemedyServices({
 }
 
 /** The view as the idempotency key stores it: its fields with a value, no `undefined` (JSON). */
-function storedOf({ proposal, counter, makeupSessionId, ...view }: RemedyView): JsonValue {
+function storedOf({
+  proposal,
+  counter,
+  makeupSessionId,
+  placement,
+  fallbackReason,
+  ...view
+}: RemedyView): JsonValue {
   return {
     ...view,
     ...(proposal === undefined ? {} : { proposal }),
     ...(counter === undefined ? {} : { counter }),
     ...(makeupSessionId === undefined ? {} : { makeupSessionId }),
+    ...(placement === undefined ? {} : { placement }),
+    ...(fallbackReason === undefined ? {} : { fallbackReason }),
   };
 }
 

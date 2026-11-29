@@ -44,7 +44,9 @@ export interface MonitoredRemedyRow {
     | 'booked'
     | 'refund_case'
     | 'frozen'
-    | 'lapsed';
+    | 'lapsed'
+    // 003:T131 (Q-8a): its make-up withdrawn by the teacher's dispute, until the ruling.
+    | 'held';
   readonly offeredAt: Date;
   readonly choiceClosesAt: Date;
   readonly proposedDate: LocalDate | null;
