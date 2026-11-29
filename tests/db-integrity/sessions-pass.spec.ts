@@ -509,6 +509,9 @@ describe('ERD §15 rule 43: a session event says one thing per kind and is never
     // 003:T129 (B-MK, SRS DEC-111; ERD changelog row 83): a make-up the teacher's dispute withdrew,
     // appended (rule d).
     'makeup_withdrawn',
+    // 003:T131 (B-MK, the owner's «أ» of 2026-11-29; ERD changelog row 85): a ruling's lapse,
+    // appended (rule d).
+    'remedy_lapsed_by_ruling',
   ] as const;
 
   // 004:T084 (R1b; ERD §15 rule 84; PR #159 r1 Minor 1): the side that could not encrypt, on that
@@ -525,7 +528,7 @@ describe('ERD §15 rule 43: a session event says one thing per kind and is never
     });
   });
 
-  it('holds the twenty-eight kinds, in data-model.md §2.4’s order', async () => {
+  it('holds the twenty-nine kinds, in data-model.md §2.4’s order', async () => {
     const { rows } = await db.query<{ label: string }>(
       `SELECT unnest(enum_range(NULL::session_event_kind))::text AS label`,
     );

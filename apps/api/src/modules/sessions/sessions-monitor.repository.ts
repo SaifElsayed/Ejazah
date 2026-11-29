@@ -44,7 +44,9 @@ export interface MonitoredRemedyRow {
     | 'booked'
     | 'refund_case'
     | 'frozen'
-    | 'lapsed';
+    | 'lapsed'
+    // 003:T131 (Q-8a): its make-up withdrawn by the teacher's dispute, until the ruling.
+    | 'held';
   readonly offeredAt: Date;
   readonly choiceClosesAt: Date;
   readonly proposedDate: LocalDate | null;
@@ -59,6 +61,9 @@ export interface MonitoredRemedyRow {
   } | null;
   readonly caseId: string | null;
   readonly decidedAt: Date | null;
+  /** 003:T130 (Q-9 (a)): where the make-up is placed, and why a proposal fell back. */
+  readonly placement: 'makeup_times' | 'proposal';
+  readonly fallbackReason: 'no_free_occurrence' | 'too_few_times' | null;
 }
 
 /** One session of the enrollment with its remedy and the session it makes up for. */
@@ -102,6 +107,8 @@ export async function monitoredSessionsOf(
           counterProposedAt: true,
           caseId: true,
           decidedAt: true,
+          placement: true,
+          fallbackReason: true,
         },
       },
     },
@@ -146,6 +153,8 @@ function remedyRowOf(remedy: {
   readonly counterProposedAt: Date | null;
   readonly caseId: string | null;
   readonly decidedAt: Date | null;
+  readonly placement: MonitoredRemedyRow['placement'];
+  readonly fallbackReason: MonitoredRemedyRow['fallbackReason'];
 }): MonitoredRemedyRow {
   const { counterDate, counterStartTimeLocal, counterTimezone, counterProposedAt } = remedy;
   return {
@@ -171,6 +180,8 @@ function remedyRowOf(remedy: {
           },
     caseId: remedy.caseId,
     decidedAt: remedy.decidedAt,
+    placement: remedy.placement,
+    fallbackReason: remedy.fallbackReason,
   };
 }
 

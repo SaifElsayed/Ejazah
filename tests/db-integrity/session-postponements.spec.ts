@@ -74,6 +74,9 @@ const SEEDED: Record<string, unknown> = {
   video_departure_timeout_seconds: 20,
   idempotency_key_ttl_hours: 24,
   first_session_lead_hours: 24,
+  // 003:T130 (rule d): the make-up-only times every offer now reads, as seeded.
+  makeup_times_minimum: 2,
+  makeup_time_horizon_days: 14,
   dispute_window_hours: 72,
   makeup_choice_window_days: 7,
   makeup_counter_answer_hours: 72,
@@ -440,7 +443,8 @@ describe('a postponed session never offered, as the sweep and an end read it (Q-
       postponementId,
     ]);
     const due = await database.$transaction((tx) =>
-      remedyAdvanceStore.dueForOffer(tx, new Date(), undefined, 100_000),
+      // 003:T130 (rule d): the due read takes no instant.
+      remedyAdvanceStore.dueForOffer(tx, undefined, 100_000),
     );
     expect(due.map(({ sessionId }) => sessionId)).toContain(w.inWeek);
     // An end's case covers it as owed never offered (`case-covers.repository.ts`, through the queue).

@@ -29,6 +29,13 @@ const KEY = 'spec-revise-key-0001';
 const END = new Date('2026-11-08T10:00:00Z');
 const INSIDE = new Date('2026-11-09T10:00:00Z');
 const PAST = new Date('2026-11-11T10:00:00Z');
+/** 003:T131: a make-up of the session, and two of its starts: before INSIDE and after it. */
+const MAKEUP = '0199d0a0-0000-7000-8000-000000000059';
+const REMEDY = '0199d0a0-0000-7000-8000-0000000000c1';
+const STARTED = new Date('2026-11-09T09:00:00Z');
+const LATER_START = new Date('2026-11-10T18:00:00Z');
+const PARTY_STUDENT = '0199d0a0-0000-7000-8000-0000000000b1';
+const PARTY_TEACHER = '0199d0a0-0000-7000-8000-0000000000b2';
 const REVISE = {
   disputeId: DISPUTE,
   outcome: 'done' as const,
@@ -62,7 +69,11 @@ const disputeRow = (
 interface World {
   readonly status?: SessionStatus;
   readonly disputes?: readonly SessionDisputeRow[];
-  readonly hasRemedy?: boolean;
+  /** 003:T131 (rule d: `hasRemedy` before it): the session's make-up's own start. */
+  readonly makeupStartsAt?: Date | null;
+  /** 003:T131: the session's make-ups and its remedy, as the withdrawal reads them. */
+  readonly makeups?: readonly { id: string; status: string; scheduledStartAt: Date }[];
+  readonly remedy?: { id: string; status: 'booked' | 'proposed' | 'held' } | null;
   readonly now?: Date;
   readonly enrollmentStatus?: 'confirmed' | 'cancelled';
   readonly replay?: unknown;
@@ -72,7 +83,9 @@ interface World {
 function world({
   status = 'teacher_no_show',
   disputes = [disputeRow(DISPUTE, 'resolved')],
-  hasRemedy = false,
+  makeupStartsAt = null,
+  makeups = [],
+  remedy = null,
   now = INSIDE,
   enrollmentStatus = 'confirmed',
   replay,
@@ -86,7 +99,16 @@ function world({
     disputesOfSession: async () => disputes,
     sessionToRevise: async () =>
       session
-        ? { id: SESSION, enrollmentId: ENROLLMENT, status, scheduledEndAt: END, hasRemedy }
+        ? {
+            id: SESSION,
+            enrollmentId: ENROLLMENT,
+            status,
+            scheduledEndAt: END,
+            makeupStartsAt,
+            // Round 2 (Q-s2-3 (a); rule d): the session's two parties, told of a withdrawal.
+            studentUserId: PARTY_STUDENT,
+            teacherUserId: PARTY_TEACHER,
+          }
         : null,
     revisionsOf: async () => [],
     lockSessions: async (_tx, ids) => {
@@ -94,6 +116,32 @@ function world({
     },
     lockDispute: async (_tx, id) => {
       journal.push(`lock disputes ${id}`);
+    },
+    // 003:T131.
+    makeupsOf: async () => makeups,
+    lockRemedyOfSession: async (_tx, sessionId) => {
+      journal.push(`lock remedies of ${sessionId}`);
+    },
+    withdrawal: {
+      makeupsOf: async () => makeups,
+      remedyStateOf: async () => remedy,
+      withdrawMakeup: async (_tx, id) => {
+        journal.push(`withdraw ${id}`);
+        return true;
+      },
+      holdRemedy: async (_tx, id) => {
+        journal.push(`hold ${id}`);
+        return true;
+      },
+      lapseRemedy: async (_tx, id, from) => {
+        journal.push(`lapse ${id} from ${from.join('|')}`);
+        return true;
+      },
+      recordEvents: async (_tx, events) => {
+        journal.push(
+          `events ${events.map(({ kind, sessionId }) => `${kind}:${sessionId ?? ''}`).join(',')}`,
+        );
+      },
     },
     writeOutcome: async (_tx, write) => {
       journal.push(`write ${write.from}->${write.outcome} ${write.event.kind}`);
@@ -129,6 +177,9 @@ function world({
       info: (...args: unknown[]) => {
         logged.push({ fields: args[0] as Record<string, unknown>, message: args[1] as string });
       },
+      warn: (...args: unknown[]) => {
+        logged.push({ fields: args[0] as Record<string, unknown>, message: args[1] as string });
+      },
     } as unknown as Parameters<typeof createRevisions>[0]['log'],
     clock: async () => now,
     store,
@@ -150,6 +201,8 @@ const REVISE_KEY = `key disputes.revise ${ADMIN} ${JSON.stringify({ disputeId: D
 const REVISE_LOCKS = [
   `lock enrollments ${ENROLLMENT}`,
   `lock sessions ${SESSION}`,
+  // 003:T131 (rule d): the session's remedy after it, before the dispute.
+  `lock remedies of ${SESSION}`,
   `lock disputes ${DISPUTE}`,
 ];
 
@@ -246,7 +299,8 @@ describe('disputes.revise (FR-472)', () => {
       undefined,
     ],
     ['the window closed', { now: PAST }, 'RULING_FINAL', 'window_closed'],
-    ['a remedy existing', { hasRemedy: true }, 'RULING_FINAL', 'remedy_offered'],
+    // 003:T131 (rule d: «a remedy existing», `remedy_offered`, before it).
+    ['the make-up started', { makeupStartsAt: STARTED }, 'RULING_FINAL', 'makeup_started'],
     [
       'a later ruling',
       { disputes: [disputeRow(DISPUTE, 'resolved'), disputeRow(LATER, 'resolved')] },
@@ -289,7 +343,12 @@ describe('disputes.revise (FR-472)', () => {
 });
 
 const CORRECT_KEY = `key sessions.review.revise ${ADMIN} ${JSON.stringify({ sessionId: SESSION, outcome: 'both_no_show', reason: CORRECT.reason })}`;
-const CORRECT_LOCKS = [`lock enrollments ${ENROLLMENT}`, `lock sessions ${SESSION}`];
+const CORRECT_LOCKS = [
+  `lock enrollments ${ENROLLMENT}`,
+  `lock sessions ${SESSION}`,
+  // 003:T131 (rule d).
+  `lock remedies of ${SESSION}`,
+];
 
 describe('sessions.review.revise (FR-439)', () => {
   it('keys first, locks the enrollment then the session, then writes the outcome and one outcome_corrected row', async () => {
@@ -350,10 +409,11 @@ describe('sessions.review.revise (FR-439)', () => {
       [{ path: 'cause', code: 'window_closed' }],
     ],
     [
-      'a remedy existing',
-      { status: 'done', disputes: [], hasRemedy: true },
+      // 003:T131 (rule d: «a remedy existing», `remedy_offered`, before it).
+      'the make-up started',
+      { status: 'done', disputes: [], makeupStartsAt: STARTED },
       'RULING_FINAL',
-      [{ path: 'cause', code: 'remedy_offered' }],
+      [{ path: 'cause', code: 'makeup_started' }],
     ],
     [
       'a resolved dispute, naming it',
@@ -397,5 +457,128 @@ describe('disputes.get’s revisable (T059)', () => {
     expect((await past.service.revisionView(tx, disputeRow(DISPUTE, 'resolved'))).revisable).toBe(
       false,
     );
+  });
+});
+
+// 003:T131 of specs/003-booking (SRS DEC-111, FR-DISPUTE-7 as amended; the owner's Q-8d (a) of
+// 2026-11-29): a revision or a correction admitted before the make-up's start; one that leaves nothing
+// owed withdraws the make-up that has not started and lapses the remedy; one that still owes leaves it.
+describe('a revision or a correction before the make-up starts (003:T131, Q-8d)', () => {
+  const booked = { id: REMEDY, status: 'booked' as const };
+  const scheduled = { id: MAKEUP, status: 'scheduled', scheduledStartAt: LATER_START };
+
+  it('locks the scheduled make-up with the session in one call, id order, then the remedy', async () => {
+    const { service, journal } = world({
+      makeupStartsAt: LATER_START,
+      makeups: [scheduled],
+      remedy: booked,
+    });
+    await service.reviseRuling(tx, ADMIN, REVISE);
+    expect(journal.slice(1, 5)).toEqual([
+      `lock enrollments ${ENROLLMENT}`,
+      `lock sessions ${[SESSION, MAKEUP].sort().join(',')}`,
+      `lock remedies of ${SESSION}`,
+      `lock disputes ${DISPUTE}`,
+    ]);
+  });
+
+  it('a revision to done withdraws the make-up not yet started and lapses the remedy, one warn line', async () => {
+    const { service, journal, logged } = world({
+      makeupStartsAt: LATER_START,
+      makeups: [scheduled],
+      remedy: booked,
+    });
+    await service.reviseRuling(tx, ADMIN, REVISE);
+    expect(journal.slice(-4)).toEqual([
+      `withdraw ${MAKEUP}`,
+      `events makeup_withdrawn:${MAKEUP}`,
+      `lapse ${REMEDY} from awaiting_choice|proposed|counter_proposed|frozen|held|booked`,
+      `events remedy_lapsed_by_ruling:${SESSION}`,
+    ]);
+    expect(logged).toContainEqual({
+      fields: { sessionId: SESSION, makeupSessionId: MAKEUP, action: 'makeup_withdrawn' },
+      message: 'A ruling withdrew the make-up',
+    });
+  });
+
+  // The owner's «موافق» on Q-s2-3 (a), 2026-11-29 (Q-10 (a)): a ruling's withdrawal tells both
+  // parties on the live channel after the commit, queued inside the keyed effect.
+  it('tells both parties of the withdrawal, the session, the make-up and the enrollment', async () => {
+    const { service } = world({
+      makeupStartsAt: LATER_START,
+      makeups: [scheduled],
+      remedy: booked,
+    });
+    const signals: { to: readonly string[]; event: unknown }[] = [];
+    const live = {
+      afterCommit: (to: readonly string[], event: unknown) => void signals.push({ to, event }),
+    };
+    await service.reviseRuling(tx, ADMIN, REVISE, live as never);
+    const both = [PARTY_STUDENT, PARTY_TEACHER];
+    expect(signals).toEqual([
+      { to: both, event: { type: 'session', sessionId: SESSION, enrollmentId: ENROLLMENT } },
+      { to: both, event: { type: 'session', sessionId: MAKEUP, enrollmentId: ENROLLMENT } },
+      { to: both, event: { type: 'enrollment', enrollmentId: ENROLLMENT } },
+    ]);
+  });
+
+  it('tells no one when nothing is withdrawn, and a correction’s withdrawal both', async () => {
+    const none = world({ remedy: { id: REMEDY, status: 'proposed' } });
+    const signals: unknown[] = [];
+    const live = {
+      afterCommit: (_to: readonly string[], event: unknown) => void signals.push(event),
+    };
+    await none.service.reviseRuling(tx, ADMIN, REVISE, live as never);
+    expect(signals).toEqual([]);
+    const corrected = world({
+      status: 'teacher_no_show',
+      disputes: [],
+      makeupStartsAt: LATER_START,
+      makeups: [scheduled],
+      remedy: booked,
+    });
+    await corrected.service.correctOutcome(
+      tx,
+      ADMIN,
+      { ...CORRECT, outcome: 'done' },
+      live as never,
+    );
+    expect(signals).toHaveLength(3);
+  });
+
+  it('a correction that still owes leaves the make-up booked', async () => {
+    const { service, journal } = world({
+      status: 'done',
+      disputes: [],
+      makeupStartsAt: LATER_START,
+      makeups: [scheduled],
+      remedy: booked,
+    });
+    await service.correctOutcome(tx, ADMIN, CORRECT);
+    expect(journal.filter((line) => /^(withdraw|lapse|hold)/.test(line))).toEqual([]);
+  });
+
+  it('a revision to done lapses an open remedy with no make-up, what is owed following the outcome', async () => {
+    const { service, journal } = world({ remedy: { id: REMEDY, status: 'proposed' } });
+    await service.reviseRuling(tx, ADMIN, REVISE);
+    expect(journal.filter((line) => /^(withdraw|lapse)/.test(line))).toEqual([
+      `lapse ${REMEDY} from awaiting_choice|proposed|counter_proposed|frozen|held|booked`,
+    ]);
+  });
+});
+
+// 003:T131 (the owner's «أ» of 2026-11-29 on the lapse cause; ERD changelog row 85): a correction's
+// lapse names the ruling's kind too, as a revision's and a resolution's.
+describe('a correction that leaves nothing owed (003:T131)', () => {
+  it('lapses the remedy with remedy_lapsed_by_ruling, never an end’s remedy_lapsed', async () => {
+    const { service, journal } = world({
+      status: 'teacher_no_show',
+      disputes: [],
+      remedy: { id: REMEDY, status: 'proposed' },
+    });
+    await service.correctOutcome(tx, ADMIN, { ...CORRECT, outcome: 'done' });
+    expect(journal.filter((line) => line.startsWith('events'))).toEqual([
+      `events remedy_lapsed_by_ruling:${SESSION}`,
+    ]);
   });
 });

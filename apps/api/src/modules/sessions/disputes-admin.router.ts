@@ -73,6 +73,8 @@ export const disputesAdminRouter = createAdminRouter({
         ctx.tx,
         ctx.administrator.adminId,
         input,
+        // 003:T131 (Q-s2-3 (a)): a withdrawn make-up's signals, sent after the commit.
+        ctx.live,
       );
       ctx.audit.record({
         action: 'dispute.resolved',
@@ -100,6 +102,8 @@ export const disputesAdminRouter = createAdminRouter({
       ctx.tx,
       ctx.administrator.adminId,
       input,
+      // 003:T131 (Q-s2-3 (a)).
+      ctx.live,
     );
     if (replayed) {
       ctx.audit.replayed();

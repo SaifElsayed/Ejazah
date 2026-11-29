@@ -113,8 +113,10 @@ function surface() {
         if (input.disputeId !== DISPUTE) throw new DomainError('NOT_FOUND');
         return VIEWED;
       },
-      resolve: async (_tx, adminId, input) => {
+      resolve: async (_tx, adminId, input, live) => {
         reached.push(['resolve', adminId, input]);
+        // 003:T131 (Q-s2-3 (a)): the request's live list handed on.
+        liveHanded.push(typeof live?.afterCommit);
         if (input.disputeId === CLOSED) {
           throw new DomainError('CONFLICT', undefined, {
             details: [{ path: 'cause', code: 'not_open' }],
@@ -163,6 +165,18 @@ describe('disputes.list and disputes.get (FR-475)', () => {
     const { as, written } = surface();
     expect(await codeOf(as(VERIFIED).disputes.get({ disputeId: CLOSED }))).toBe('NOT_FOUND');
     expect(written).toEqual([]);
+  });
+});
+
+/** 003:T131 (Q-s2-3 (a)): what each call handed the service as its live list. */
+const liveHanded: string[] = [];
+
+describe('the request’s live list (003:T131, Q-s2-3 (a))', () => {
+  it('resolve and revise hand the service the request’s after-commit list', async () => {
+    liveHanded.length = 0;
+    await surface().as(VERIFIED).disputes.resolve(RESOLVE);
+    await reviseSurface().as(VERIFIED).disputes.revise(REVISE);
+    expect(liveHanded).toEqual(['function', 'function']);
   });
 });
 
@@ -275,8 +289,14 @@ function reviseSurface(replayed = false) {
   const reached: unknown[][] = [];
   const contexts = adminContextsOver({
     disputes: {
-      revise: async (_tx: unknown, adminId: string, given: { readonly reason: string }) => {
+      revise: async (
+        _tx: unknown,
+        adminId: string,
+        given: { readonly reason: string },
+        live?: { readonly afterCommit?: unknown },
+      ) => {
         reached.push(['revise', adminId, given]);
+        liveHanded.push(typeof live?.afterCommit);
         if (given.reason === 'refuse') {
           throw new DomainError('RULING_FINAL', undefined, {
             details: [{ path: 'cause', code: 'window_closed' }],

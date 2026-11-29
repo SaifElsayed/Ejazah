@@ -1,0 +1,193 @@
+// 003:T131 of specs/003-booking (SRS DEC-111, FR-MAKEUP-1, FR-DISPUTE-1 and FR-DISPUTE-7 as amended;
+// B-MK's conflict check §2.4; the owner's Q-8 (a) of 2026-11-29): a booked make-up withdrawn before it
+// starts, and what a ruling leaves owed. Each runs on its caller's transaction, under its caller's
+// locks: the enrollment, the session and its make-up in one call (id order), then the session's
+// remedy (kernel.md, the raise's and the rulings' rows), every decision read again under them.
+//
+// - THE TEACHER'S DISPUTE (8a, `withdrawOnDispute`): a `scheduled` make-up of the disputed session
+//   that has not started (the database's clock before its own `scheduled_start_at`) becomes
+//   `makeup_withdrawn` (its time freed: ERD §15 rule 19 frees the status), one `makeup_withdrawn` row
+//   on it, and the session's `booked` remedy `held` until the ruling. A make-up started stays.
+// - THE RULING (8a's ruling, 8b, 8d, `settleAfterRuling`), after the outcome is written: one that
+//   still owes (`teacher_no_show`, `both_no_show`) changes nothing here, a `held` remedy being
+//   offered again by `advance-remedies` (`RemedyOffer`, a fresh horizon); one that owes nothing
+//   withdraws a make-up that has not started, as 8a, and lapses the remedy, while a
+//   make-up started stays given and its remedy `booked`; the lapse's event is `remedy_lapsed_by_ruling`
+//   (ERD changelog row 85), never an end's `remedy_lapsed`. An open remedy with no make-up lapses the
+//   same way: what is owed follows the final outcome (FR-462).
+import type { Transaction } from '../../platform/db/prisma.repository.js';
+import type { LivePublisher } from '../../platform/live/live-publisher.js';
+import {
+  holdRemedy,
+  lapseRemedy,
+  type MakeupOfSession,
+  makeupsOf,
+  remedyStateOf,
+  withdrawMakeup,
+} from './makeup-withdrawal.repository.js';
+import type { RemedyRowStatus } from './remedy-offer.repository.js';
+import { recordSessionEvents, type SessionEventRecord } from './session-events.repository.js';
+
+/** What a withdrawal reads and writes, each on the caller's transaction; faked in a spec. */
+export interface MakeupWithdrawalStore {
+  makeupsOf(tx: Transaction, sessionId: string): Promise<readonly MakeupOfSession[]>;
+  remedyStateOf(
+    tx: Transaction,
+    sessionId: string,
+  ): Promise<{ readonly id: string; readonly status: RemedyRowStatus } | null>;
+  withdrawMakeup(tx: Transaction, makeupId: string): Promise<boolean>;
+  holdRemedy(tx: Transaction, remedyId: string): Promise<boolean>;
+  lapseRemedy(
+    tx: Transaction,
+    remedyId: string,
+    from: readonly RemedyRowStatus[],
+    at: Date,
+  ): Promise<boolean>;
+  recordEvents(tx: Transaction, events: readonly SessionEventRecord[]): Promise<void>;
+}
+
+export const makeupWithdrawalStore: MakeupWithdrawalStore = {
+  makeupsOf,
+  remedyStateOf,
+  withdrawMakeup,
+  holdRemedy,
+  lapseRemedy,
+  recordEvents: recordSessionEvents,
+};
+
+/** The outcomes a remedy is owed for, as a ruling writes them. */
+const OWED_BY_RULING: ReadonlySet<string> = new Set(['teacher_no_show', 'both_no_show']);
+
+/** A remedy still open, its make-up not yet given (`held` among them, 003:T131). */
+const OPEN: readonly RemedyRowStatus[] = [
+  'awaiting_choice',
+  'proposed',
+  'counter_proposed',
+  'frozen',
+  'held',
+];
+
+/** The session's scheduled make-up that has not started at `at`, if any. */
+export function unstartedMakeupOf(
+  makeups: readonly MakeupOfSession[],
+  at: Date,
+): MakeupOfSession | undefined {
+  return makeups.find(
+    ({ status, scheduledStartAt }) =>
+      status === 'scheduled' && at.getTime() < scheduledStartAt.getTime(),
+  );
+}
+
+/** The ids of the session's make-ups still `scheduled`: the rows its caller locks with it. */
+export function scheduledMakeupIds(makeups: readonly MakeupOfSession[]): string[] {
+  return makeups.filter(({ status }) => status === 'scheduled').map(({ id }) => id);
+}
+
+/** One make-up withdrawn: its status, its row; whether it moved (else the caller's invariant broke). */
+async function withdraw(
+  tx: Transaction,
+  store: MakeupWithdrawalStore,
+  enrollmentId: string,
+  makeup: MakeupOfSession,
+  at: Date,
+): Promise<void> {
+  if (!(await store.withdrawMakeup(tx, makeup.id))) {
+    throw new Error('sessions: a locked make-up left scheduled before its withdrawal');
+  }
+  await store.recordEvents(tx, [
+    { enrollmentId, sessionId: makeup.id, kind: 'makeup_withdrawn', occurredAt: at },
+  ]);
+}
+
+/** 8a: the teacher's dispute withdraws the make-up not yet started; its id, or null for none. */
+export async function withdrawOnDispute(
+  tx: Transaction,
+  store: MakeupWithdrawalStore,
+  { enrollmentId, sessionId, at }: { enrollmentId: string; sessionId: string; at: Date },
+): Promise<string | null> {
+  const makeup = unstartedMakeupOf(await store.makeupsOf(tx, sessionId), at);
+  if (makeup === undefined) return null;
+  const remedy = await store.remedyStateOf(tx, sessionId);
+  // A scheduled make-up is its remedy's booking (T029): the remedy is `booked`.
+  if (remedy?.status !== 'booked' || !(await store.holdRemedy(tx, remedy.id))) {
+    throw new Error("sessions: a scheduled make-up's remedy is not booked under its lock");
+  }
+  await withdraw(tx, store, enrollmentId, makeup, at);
+  return makeup.id;
+}
+
+/**
+ * 003:T131 (the owner's «موافق» on Q-s2-3 (a), Q-10 (a)): a withdrawn make-up told to both parties on
+ * the live channel after the commit, the session, its make-up and the enrollment; no push.
+ */
+export function withdrawalSignals(
+  live: LivePublisher | undefined,
+  parties: { readonly studentUserId: string; readonly teacherUserId: string },
+  ids: {
+    readonly enrollmentId: string;
+    readonly sessionId: string;
+    readonly makeupSessionId: string;
+  },
+): void {
+  if (live === undefined) return;
+  const both = [parties.studentUserId, parties.teacherUserId];
+  const { enrollmentId } = ids;
+  live.afterCommit(both, { type: 'session', sessionId: ids.sessionId, enrollmentId });
+  live.afterCommit(both, { type: 'session', sessionId: ids.makeupSessionId, enrollmentId });
+  live.afterCommit(both, { type: 'enrollment', enrollmentId });
+}
+
+/** What a ruling's settlement did, for its caller's lines. */
+export interface RulingSettled {
+  readonly withdrawnMakeupId: string | null;
+  readonly lapsedRemedyId: string | null;
+}
+
+const NOTHING: RulingSettled = { withdrawnMakeupId: null, lapsedRemedyId: null };
+
+/**
+ * 8a's ruling, 8b and 8d (this file's head, THE RULING), after `outcome` is written. `lockedOnly`
+ * names the remedy statuses the caller holds locked when it holds only open ones (a standing ruling's
+ * locks); a remedy outside them is left as it is.
+ */
+export async function settleAfterRuling(
+  tx: Transaction,
+  store: MakeupWithdrawalStore,
+  {
+    enrollmentId,
+    sessionId,
+    outcome,
+    at,
+    lockedOnly,
+  }: {
+    enrollmentId: string;
+    sessionId: string;
+    outcome: string;
+    at: Date;
+    lockedOnly?: readonly RemedyRowStatus[];
+  },
+): Promise<RulingSettled> {
+  if (OWED_BY_RULING.has(outcome)) return NOTHING;
+  const remedy = await store.remedyStateOf(tx, sessionId);
+  if (remedy === null) return NOTHING;
+  if (lockedOnly !== undefined && !lockedOnly.includes(remedy.status)) return NOTHING;
+  let withdrawnMakeupId: string | null = null;
+  if (remedy.status === 'booked') {
+    const makeup = unstartedMakeupOf(await store.makeupsOf(tx, sessionId), at);
+    // A make-up started, or given, stays given (8b).
+    if (makeup === undefined) return NOTHING;
+    await withdraw(tx, store, enrollmentId, makeup, at);
+    withdrawnMakeupId = makeup.id;
+  } else if (!OPEN.includes(remedy.status)) {
+    return NOTHING;
+  }
+  if (!(await store.lapseRemedy(tx, remedy.id, [...OPEN, 'booked'], at))) {
+    throw new Error('sessions: a locked remedy left its state before it lapsed');
+  }
+  // The owner's «أ» of 2026-11-29 (ERD changelog row 85): a ruling's lapse has a kind of its own, so
+  // the panel tells it from an end's or a deletion's `remedy_lapsed`.
+  await store.recordEvents(tx, [
+    { enrollmentId, sessionId, kind: 'remedy_lapsed_by_ruling', occurredAt: at },
+  ]);
+  return { withdrawnMakeupId, lapsedRemedyId: remedy.id };
+}

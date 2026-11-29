@@ -461,6 +461,7 @@
           "booked": "Booked",
           "counterProposed": "The student proposed another time",
           "frozen": "Frozen",
+          "held": "Held until the ruling",
           "lapsed": "Lapsed",
           "proposed": "Time proposed",
           "refundCase": "Handed to a case"
@@ -2906,6 +2907,7 @@
         "live_channel_max_connections_per_user": "The most live-update connections one user may have open. When one more opens, the oldest is closed.",
         "makeup_choice_window_days": "The days the student has, from the remedy’s offer, to accept the proposed make-up time or counter-propose. When they pass with no answer and no counter-proposal pending, the proposed time is booked.",
         "makeup_counter_answer_hours": "The hours the teacher has to answer a make-up time the student counter-proposed.",
+        "makeup_fallback_lookback_days": "The past days for which a teacher’s record on the panel lists the make-ups that found no free make-up time and were placed on a time after the package’s end, each with its reason.",
         "makeup_time_horizon_days": "The days of make-up times shown to the student to choose from, counted from after the first-session lead ({lead} hours). If none is free in them, the student is offered a time after the package’s end, as before.",
         "makeup_times_minimum": "The fewest weekly make-up times a teacher keeps before adding a new weekly time for packages; none can be deleted below it. Existing weekly times are not affected.",
         "min_app_build": "The app's build number (its version code on Google Play) below which a phone is refused and shown “Update the app”. 0 means no floor.\nRaise it only for a security, money or contract reason, only once the new build is at 100% on every Google Play track in use, only after checking release health in Sentry, and never together with a minSdk change.\n⚠️ A raise is final for every older phone: each stays blocked until it is updated.",
@@ -3050,6 +3052,7 @@
         "live_channel_max_connections_per_user": "Live channel connections per user",
         "makeup_choice_window_days": "Make-up choice window",
         "makeup_counter_answer_hours": "Make-up counter-proposal answer window",
+        "makeup_fallback_lookback_days": "Make-ups after the package’s end in a teacher’s record (days)",
         "makeup_time_horizon_days": "Make-up times shown to the student (days)",
         "makeup_times_minimum": "Fewest make-up times before package times",
         "min_app_build": "Minimum app build admitted",
@@ -3369,6 +3372,7 @@
         "cancelledByAgreement": "Cancelled by agreement",
         "disputed": "Disputed",
         "done": "Done",
+        "makeupWithdrawn": "Make-up withdrawn",
         "postponed": "Postponed",
         "providerOutage": "Service outage",
         "scheduled": "Upcoming",
@@ -3506,6 +3510,13 @@
         "cancellationsTotal": "All requests",
         "deleted": "Deleted",
         "email": "Email",
+        "makeupFallbackLink": "The enrollment's sessions",
+        "makeupFallbacks": "Make-ups on a time after the package's end since {since}",
+        "makeupFallbacksNote": "Each make-up here was offered on a time after the package's end, because the teacher kept fewer make-up times than the minimum or none of them was free.",
+        "makeupTimes": "Make-up times",
+        "makeupTimesKept": "Make-up times kept",
+        "makeupTimesKeptValue": "{kept} (minimum {minimum})",
+        "noMakeupFallbacks": "No fallback in this period.",
         "noRepeatedAbsences": "No enrollment carries the repeated-absence mark.",
         "openEnrollment": "Open the enrollment",
         "qualification": "Qualification",
@@ -3645,7 +3656,9 @@
           "booked": "Make-up session booked",
           "refundCase": "With the administration in a compensation case",
           "frozen": "Paused",
-          "lapsed": "Closed when the student's account was deleted"
+          "lapsed": "Closed when the student's account was deleted",
+          "held": "Held until the dispute's ruling",
+          "lapsedByRuling": "Lapsed: no longer owed after the administration's decision"
         },
         "offeredAt": "Offered {when}",
         "choiceClosesAt": "The student's choice closes {when}",
@@ -3654,7 +3667,17 @@
         "answerClosesAt": "The teacher's answer closes {when}",
         "decidedAt": "Decided {when}",
         "bookingRetried": "Booking refused, retried until {when}",
-        "handToCase": "Hand the remedy to the student's case"
+        "handToCase": "Hand the remedy to the student's case",
+        "placement": {
+          "makeupTimes": "Placed on: the teacher's make-up times; the student picks one and it is booked at once",
+          "proposal": "Placed on: a time proposed after the package's end"
+        },
+        "fallback": {
+          "tooFewTimes": "Why: the teacher has fewer make-up times than the minimum",
+          "noFreeOccurrence": "Why: no make-up time is free in the days shown to the student"
+        },
+        "withdrawn": "Make-up session {n} ({time}) was withdrawn before it started; its time is free again.",
+        "heldNote": "The teacher's dispute withdrew the make-up. The ruling decides: if the make-up is still owed, it is offered to the student again; otherwise it lapses."
       },
       "caseReason": {
         "slotUnavailable": "The slot could not be booked after payment",
@@ -3727,7 +3750,9 @@
           "programmePaused": "The programme was paused, the month unpaid",
           "programmeResumed": "The programme resumed after payment",
           "programmeReopened": "The administration reopened the programme",
-          "encryptionFailed": "A party's phone could not encrypt the session"
+          "encryptionFailed": "A party's phone could not encrypt the session",
+          "makeupWithdrawn": "The make-up session was withdrawn",
+          "remedyLapsedByRuling": "The remedy lapsed by the administration's decision"
         }
       },
       "cancel": {

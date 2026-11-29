@@ -36,6 +36,10 @@ export const sessionStatus = z.enum([
   // 003:T112 (SRS FR-POSTPONE-1, DEC-90; Q-2 (a)): a session its party postponed, never evaluated,
   // freeing both parties' time and owed a make-up at once; added, additively (R-API-9).
   'postponed',
+  // 003:T131 (SRS DEC-111, FR-MAKEUP-1 as amended, Q-8a): a make-up the teacher's dispute, or a
+  // ruling that left nothing owed, withdrew before it started; it frees both parties' time, is never
+  // evaluated and owes nothing. Added, additively (R-API-9).
+  'makeup_withdrawn',
 ]);
 
 /** A remedy's status as the lists show it: `RemedyView`'s, never `lapsed` (004:T028). */
@@ -46,6 +50,8 @@ export const listedRemedyStatus = z.enum([
   'frozen',
   'booked',
   'refund_case',
+  // 003:T131 (Q-8a): its make-up withdrawn by the teacher's dispute, until the ruling; additive.
+  'held',
 ]);
 
 /**

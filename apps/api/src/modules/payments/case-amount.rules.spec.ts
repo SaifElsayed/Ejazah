@@ -245,6 +245,30 @@ describe('a close on a student’s ban or confirmed fault (003:T124, DEC-91)', (
     });
   });
 
+  // 003:T131 (SRS DEC-111, Q-8a): a make-up the teacher's dispute withdrew owes nothing and takes
+  // nothing: its original is still owed, as before its make-up was booked.
+  it('owes the original of a withdrawn make-up, the withdrawn one owing and taking nothing (003:T131)', () => {
+    const sessions = [
+      at(1, 'done'),
+      at(2, 'done'),
+      at(3, 'done'),
+      at(4, 'student_no_show'),
+      at(5, 'teacher_no_show'),
+      at(6, 'cancelled_by_admin'),
+      at(7, 'cancelled_by_admin'),
+      at(8, 'cancelled_by_admin'),
+      // Session 5's make-up, withdrawn by the teacher's dispute before it started.
+      at(9, 'makeup_withdrawn', 5),
+    ];
+    expect(caseAmountOf(facts({ reason: 'student_banned', ...eight(sessions) }))).toEqual({
+      cause: 'student_fault_close',
+      owed_piasters: EGP(125),
+      decision_piasters: EGP(375),
+      release_piasters: EGP(350),
+      refunded_piasters: EGP(0),
+    });
+  });
+
   it('takes an earlier release off the teacher’s, as a complaint close does (Q-B1-5 (a))', () => {
     const sessions = tenWith('done', 'done', 'done', 'done', 'done', 'student_no_show');
     expect(

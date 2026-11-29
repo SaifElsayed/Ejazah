@@ -193,8 +193,9 @@ describe('003:T112: the end on a complaint against the student', () => {
       occurredAt: '2026-11-19T10:00:00.000Z',
     };
     // 006:T003 (rule d): the programme's four enrollment event kinds follow it, additively (R-API-9),
-    // then 004:T084's `encryption_failed` (R1b; a test broken by an approved change).
-    expect(timelineEventKind.options.at(-6)).toBe('postponed');
+    // then 004:T084's `encryption_failed` (R1b; a test broken by an approved change), then 003:T131's
+    // `makeup_withdrawn` and `remedy_lapsed_by_ruling` (B-MK, rule d).
+    expect(timelineEventKind.options.at(-8)).toBe('postponed');
     expect(timelineEvent.safeParse(row).success).toBe(true);
   });
 

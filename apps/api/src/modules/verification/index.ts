@@ -43,7 +43,11 @@ import {
   createMarkedEnrollments,
   createRepeatedAbsence,
   type EnrollmentSide,
+  makeupFallbacksOf,
 } from '../sessions/index.js';
+// 003:T134 (the owner's Q-p-3 (a)): the teacher's kept make-up times (ARCHITECTURE §4: verification
+// imports catalog).
+import { keptMakeupTimesOf } from '../catalog/index.js';
 import {
   createUserDirectoryService,
   // T072 of specs/004-sessions: the hold's end, sessions' read handed in.
@@ -275,6 +279,11 @@ export function createUserDirectory({
     // T077 of specs/004-sessions (N3): a deleted teacher's kept data and a live teacher's payout
     // match, read on the call's transaction through identity's entry and this module's rows.
     kept: keptDataReads(),
+    // 003:T134 (Q-p-3 (a)): the teacher's make-up times on his record, on the call's transaction.
+    makeup: {
+      keptCountOf: async (tx, teacherUserId) => (await keptMakeupTimesOf(tx, teacherUserId)).length,
+      fallbacksOf: makeupFallbacksOf,
+    },
   });
 }
 export type { UserDirectory, UserDirectoryStore } from './user-directory.service.js';

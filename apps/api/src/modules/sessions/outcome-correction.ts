@@ -9,6 +9,10 @@
 // scheduled end plus `dispute_window_hours`, open until that instant and closed from it, as
 // completion reads it (`completion.service.ts`); no remedy offered for it; and never disputed, a
 // resolved dispute included (its ruling is revised by `disputes.revise` instead).
+//
+// 003:T131 of specs/003-booking (SRS DEC-111, FR-DISPUTE-7 as amended, FR-439's note; the owner's Q-8d
+// (a) of 2026-11-29): «no remedy offered» reads «its make-up has not started», the sooner of the
+// window's end and the make-up session's own `scheduled_start_at` (`RULING_FINAL`, `makeup_started`).
 import { addHours } from '@ijazah/time';
 
 /** The outcomes a correction may replace. */
@@ -23,20 +27,21 @@ const CORRECTABLE_OUTCOMES: ReadonlySet<string> = new Set([
 export interface CorrectableSession {
   readonly status: string;
   readonly scheduledEndAt: Date;
-  readonly hasRemedy: boolean;
+  /** 003:T131: the session's make-up's start; null while none is booked. */
+  readonly makeupStartsAt: Date | null;
   readonly everDisputed: boolean;
 }
 
 /**
  * Why a correction is refused (T059): `CONFLICT` `not_settled` (`scheduled` or cancelled),
- * `SESSION_UNDER_REVIEW`, `DISPUTE_OPEN`, `RULING_FINAL` (`window_closed` or `remedy_offered`),
+ * `SESSION_UNDER_REVIEW`, `DISPUTE_OPEN`, `RULING_FINAL` (`window_closed` or `makeup_started`),
  * or `CONFLICT` `ruled` (a dispute of the session was resolved: `disputes.revise` revises it).
  */
 export type CorrectionRefusal =
   | { readonly code: 'CONFLICT'; readonly cause: 'not_settled' | 'ruled' }
   | { readonly code: 'SESSION_UNDER_REVIEW' }
   | { readonly code: 'DISPUTE_OPEN' }
-  | { readonly code: 'RULING_FINAL'; readonly cause: 'window_closed' | 'remedy_offered' };
+  | { readonly code: 'RULING_FINAL'; readonly cause: 'window_closed' | 'makeup_started' };
 
 const UNDER_REVIEW: ReadonlySet<string> = new Set(['under_threshold', 'provider_outage']);
 
@@ -54,7 +59,9 @@ export function correctionRefusal(
   if (!CORRECTABLE_OUTCOMES.has(session.status)) return { code: 'CONFLICT', cause: 'not_settled' };
   const closesAt = new Date(addHours(session.scheduledEndAt, disputeWindowHours));
   if (now.getTime() >= closesAt.getTime()) return { code: 'RULING_FINAL', cause: 'window_closed' };
-  if (session.hasRemedy) return { code: 'RULING_FINAL', cause: 'remedy_offered' };
+  if (session.makeupStartsAt !== null && now.getTime() >= session.makeupStartsAt.getTime()) {
+    return { code: 'RULING_FINAL', cause: 'makeup_started' };
+  }
   if (session.everDisputed) return { code: 'CONFLICT', cause: 'ruled' };
   return null;
 }

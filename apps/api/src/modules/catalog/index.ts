@@ -343,6 +343,15 @@ export { readSlot } from './slots.repository.js';
 export { lockTeacherSlots, slotsOf as teacherSlotsOf } from './slots.repository.js';
 export type { SlotRow } from './slots.service.js';
 /**
+ * 003:T130 (SRS DEC-111, FR-MAKEUP-3 as amended): a teacher's kept make-up times, on the caller's
+ * transaction, with no lock: sessions' remedy offer, options and booking read them after the
+ * teacher's account and `lockKey('teacher-slots', …)`, which every make-up time's write takes first,
+ * and lock their rows through the kernel's `lockRows(tx, 'makeup_times', …)` (kernel.md, the
+ * booking's row), as `readSlot` and `teacherSlotsOf` above serve the counter-proposal.
+ */
+export { keptMakeupTimesOf } from './makeup-times.repository.js';
+export type { MakeupTimeRow } from './makeup-times.service.js';
+/**
  * An active package's teacher and terms by its id alone, for booking's sheet (T032, FR-350).
  * 006:T004 (R-503): a union on `isProgramme`: a count and a length, or a programme package's three
  * prices; `priceForLength` reads one of them.

@@ -58,6 +58,14 @@ const remedyTime = z.object({
   startsAt: z.iso.datetime(),
 });
 
+/**
+ * 003:T130 (SRS DEC-111; ERD §15 rule 87): where a remedy's make-up is placed, on the teacher's
+ * make-up-only times (booked at once, `sessions.remedy.book`) or on the system's proposal (FR-464),
+ * and why one offered from B-MK on fell back to the proposal (FR-MAKEUP-3 as amended).
+ */
+export const remedyPlacement = z.enum(['makeup_times', 'proposal']);
+export const remedyFallbackReason = z.enum(['no_free_occurrence', 'too_few_times']);
+
 /** A remedy as the parties see it (app-surface.md, `RemedyView`); never a `lapsed` one. */
 export const remedyView = z.object({
   status: z.enum([
@@ -67,6 +75,9 @@ export const remedyView = z.object({
     'frozen',
     'booked',
     'refund_case',
+    // 003:T131 (SRS FR-MAKEUP-1 as amended, Q-8a): the teacher's dispute withdrew its make-up; the
+    // ruling offers it again or lets it lapse. Added, additively (R-API-9).
+    'held',
   ]),
   kind: z.enum(['makeup', 'refund']),
   offeredAt: z.iso.datetime(),
@@ -76,6 +87,10 @@ export const remedyView = z.object({
   counter: remedyTime.extend({ answerClosesAt: z.iso.datetime() }).optional(),
   canChooseRefund: z.boolean(),
   makeupSessionId: z.uuid().optional(),
+  /** 003:T130 (Q-9 (a)): where the make-up is placed; optional, additive (R-API-9). */
+  placement: remedyPlacement.optional(),
+  /** 003:T130: why a `proposal` remedy offered from B-MK on fell back; absent otherwise. */
+  fallbackReason: remedyFallbackReason.optional(),
 });
 
 /** The pre-session screen's data (FR-434), and what the session's later screens add to it. */
@@ -303,6 +318,56 @@ export type SessionsRemedyCounterInput = z.infer<typeof sessionsRemedyCounterInp
 export type SessionsRemedyCounterOutput = z.infer<typeof sessionsRemedyCounterOutput>;
 export type SessionsRemedyAnswerCounterInput = z.infer<typeof sessionsRemedyAnswerCounterInput>;
 export type SessionsRemedyAnswerCounterOutput = z.infer<typeof sessionsRemedyAnswerCounterOutput>;
+
+// 003:T130 (SRS DEC-111, FR-MAKEUP-3 and FR-MAKEUP-4 as amended; B-MK's conflict check §2.2 and
+// §2.6, the owner's Q-2, Q-3, Q-6 and Q-11 (a) of 2026-11-29): a remedy placed on the teacher's
+// make-up-only times. The student reads every occurrence of the teacher's kept make-up times at least
+// the session's length, from the first-session lead (24 hours) or a postponement week's end to the
+// horizon (14 days), nearest first (`makeupOptions`): `free` to pick, `taken` (another make-up holds
+// it) or `busy` (the student's own session, open hold or programme weekly time, `withOtherTeacher`
+// when it is another teacher's), the last two shown faded. Times inside the lead or a postponement's
+// week are not answered at all. A `proposal` remedy answers no options. The student books one free
+// occurrence at once (`book`, keyed), naming the time and its local date, never an instant or a zone,
+// which are the time's (R-TIME-6): a stale or taken one is refused `SLOT_NOT_OFFERED`, the database's
+// exclusion `MAKEUP_REFUSED`. Only the session's student asks; the teacher, a stranger and the other
+// gender answer one `NOT_FOUND` (R-GENDER-2). No teacher-reachable output carries `busy`.
+
+/** The remedy's session. */
+export const sessionsRemedyMakeupOptionsInput = z.object({ sessionId: z.uuid() });
+
+/** One occurrence of a teacher's make-up time, on a local date in the time's own zone. */
+export const makeupOption = z.object({
+  makeupTimeId: z.uuid(),
+  localDate: calendarDate,
+  startTimeLocal: slotStartTimeLocal,
+  timezone: timeZone,
+  startsAt: z.iso.datetime(),
+  /** The make-up time's length; the make-up takes the session's, never longer (Q-2 (a)). */
+  durationMinutes: sessionLengthMinutes,
+  state: z.enum(['free', 'taken', 'busy']),
+  /** On a `busy` occurrence only: the student's time there is with another teacher. */
+  withOtherTeacher: z.boolean().optional(),
+});
+/** The occurrences, nearest first; none for a `proposal` remedy. */
+export const sessionsRemedyMakeupOptionsOutput = z.object({ options: z.array(makeupOption) });
+
+/** One free occurrence, by its make-up time and local date, with the client's idempotency key. */
+export const sessionsRemedyBookInput = z.object({
+  sessionId: z.uuid(),
+  makeupTimeId: z.uuid(),
+  localDate: calendarDate,
+  idempotencyKey,
+});
+/** The make-up booked. */
+export const sessionsRemedyBookOutput = z.object({ makeupSessionId: z.uuid() });
+
+export type RemedyPlacement = z.infer<typeof remedyPlacement>;
+export type RemedyFallbackReason = z.infer<typeof remedyFallbackReason>;
+export type SessionsRemedyMakeupOptionsInput = z.infer<typeof sessionsRemedyMakeupOptionsInput>;
+export type MakeupOption = z.infer<typeof makeupOption>;
+export type SessionsRemedyMakeupOptionsOutput = z.infer<typeof sessionsRemedyMakeupOptionsOutput>;
+export type SessionsRemedyBookInput = z.infer<typeof sessionsRemedyBookInput>;
+export type SessionsRemedyBookOutput = z.infer<typeof sessionsRemedyBookOutput>;
 
 // T060 of specs/004-sessions: `sessions.complaint.raise` (contracts/app-surface.md,
 // "`sessions.complaint`"; FR-452; research R-322, «The complaint»). The student of a `confirmed`

@@ -78,11 +78,12 @@ function advanceOver({
       transactions,
       enrollments,
       log,
+      // 003:T130: the make-up times' settings and the deadline's proposal.
+      settings,
       ...(report === undefined ? {} : { report }),
     }),
     completion,
     enrollments,
-    settings,
     log,
     pageSize: REMEDY_PAGE_SIZE,
     ...(report === undefined ? {} : { report }),

@@ -248,6 +248,10 @@ import type {
   SessionsRemedyAcceptOutput,
   SessionsRemedyAnswerCounterInput,
   SessionsRemedyAnswerCounterOutput,
+  SessionsRemedyBookInput,
+  SessionsRemedyBookOutput,
+  SessionsRemedyMakeupOptionsInput,
+  SessionsRemedyMakeupOptionsOutput,
   SessionsRemedyChooseInput,
   SessionsRemedyChooseOutput,
   SessionsRemedyCounterInput,
@@ -492,6 +496,9 @@ const SETTINGS: Readonly<Record<string, unknown>> = {
   postponement_interval_weeks: 4,
   makeup_choice_window_days: 7,
   makeup_counter_answer_hours: 72,
+  // 003:T130 (rule d): the make-up-only times every offer now reads, as seeded.
+  makeup_times_minimum: 2,
+  makeup_time_horizon_days: 14,
 };
 
 const settings: SettingsReader = {
@@ -580,6 +587,11 @@ export interface AppCaller {
       answerCounter(
         input: SessionsRemedyAnswerCounterInput,
       ): Promise<SessionsRemedyAnswerCounterOutput>;
+      /** 003:T130 (rule d): the student's make-up times' options and the booking at once. */
+      makeupOptions(
+        input: SessionsRemedyMakeupOptionsInput,
+      ): Promise<SessionsRemedyMakeupOptionsOutput>;
+      book(input: SessionsRemedyBookInput): Promise<SessionsRemedyBookOutput>;
     };
     /** T060: the student's complaint of the teacher's absence, attacked in `sessions.attacks.ts`. */
     readonly complaint: {

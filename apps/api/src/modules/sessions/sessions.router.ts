@@ -21,6 +21,12 @@
 // the same kind, one service call with the caller's own account and the session id, answering nothing;
 // under its own declared limit, `rate_limit_encryption_failure` (5 per 60 s, the caller as subject;
 // SRS DEC-106), since every report writes a record that is never deleted.
+//
+// 003:T130 of specs/003-booking (SRS DEC-111; B-MK's conflict check §2.2): `sessions.remedy.makeupOptions`
+// (a read) and `.book` (a mutation keyed by the client's idempotency key), the student's, of the same
+// kind with no limit of their own (the signed-in default counts them); the teacher's, a stranger's and
+// the other gender's refusal is the service's `NOT_FOUND`. `book` hands the service the request's
+// after-commit list (`ctx.live`) for the teacher's `session` and `enrollment` signals.
 import {
   sessionsCancellationAnswerInput,
   sessionsCancellationAnswerOutput,
@@ -42,12 +48,16 @@ import {
   sessionsRemedyAcceptOutput,
   sessionsRemedyAnswerCounterInput,
   sessionsRemedyAnswerCounterOutput,
+  sessionsRemedyBookInput,
+  sessionsRemedyBookOutput,
   sessionsRemedyChooseInput,
   sessionsRemedyChooseOutput,
   sessionsRemedyCounterInput,
   sessionsRemedyCounterOptionsInput,
   sessionsRemedyCounterOptionsOutput,
   sessionsRemedyCounterOutput,
+  sessionsRemedyMakeupOptionsInput,
+  sessionsRemedyMakeupOptionsOutput,
 } from '@ijazah/contracts';
 
 import { createAppRouter, participantProcedure } from '../../surfaces/procedures.js';
@@ -75,7 +85,8 @@ const disputeRouter = createAppRouter({
     input: sessionsDisputeRaiseInput,
     output: sessionsDisputeRaiseOutput,
   }).mutation(({ ctx, input }) =>
-    ctx.services.sessions.raiseDispute({ userId: ctx.caller.userId }, input, ctx.log),
+    // 003:T131: the request's after-commit list carries a withdrawn make-up's signals.
+    ctx.services.sessions.raiseDispute({ userId: ctx.caller.userId }, input, ctx.log, ctx.live),
   ),
 });
 
@@ -116,6 +127,19 @@ const remedyRouter = createAppRouter({
     output: sessionsRemedyAnswerCounterOutput,
   }).mutation(({ ctx, input }) =>
     ctx.services.sessions.remedy.answerCounter({ userId: ctx.caller.userId }, input, ctx.log),
+  ),
+  // 003:T130: the student's occurrences of the teacher's make-up times, and one booked at once.
+  makeupOptions: participantProcedure({
+    input: sessionsRemedyMakeupOptionsInput,
+    output: sessionsRemedyMakeupOptionsOutput,
+  }).query(({ ctx, input }) =>
+    ctx.services.sessions.remedy.makeupOptions({ userId: ctx.caller.userId }, input, ctx.log),
+  ),
+  book: participantProcedure({
+    input: sessionsRemedyBookInput,
+    output: sessionsRemedyBookOutput,
+  }).mutation(({ ctx, input }) =>
+    ctx.services.sessions.remedy.book({ userId: ctx.caller.userId }, input, ctx.log, ctx.live),
   ),
 });
 

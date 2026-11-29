@@ -491,6 +491,9 @@ enum SessionEventKind {
   encryption_failed
   // 003:T129 (SRS DEC-111; ERD changelog row 83): written on the withdrawn make-up.
   makeup_withdrawn
+  // 003:T131 (SRS DEC-111; ERD changelog row 85): a remedy a ruling, a revision or a correction
+  // left owing nothing; an end's or a deletion's lapse keeps `remedy_lapsed`.
+  remedy_lapsed_by_ruling
 
   @@map("session_event_kind")
 }

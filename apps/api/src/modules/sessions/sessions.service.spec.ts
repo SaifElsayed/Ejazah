@@ -308,6 +308,8 @@ beforeEach(() => {
     // T021 and T026: no cancellation is requested and no dispute is raised here.
     idempotency: {
       run: () => Promise.reject(new Error('no cancellation or dispute is keyed here')),
+      // 003:T130 (rule d): `sessions.remedy.book` keys on its booking's transaction.
+      runOn: () => Promise.reject(new Error('no booking is keyed here')),
     },
     // 005:T016: and so no cancellation's push is recorded.
     notifications: { record: () => Promise.reject(new Error('no push is recorded here')) },
@@ -800,9 +802,10 @@ describe('sessions.get: the dispute (T026)', () => {
       ...disputeFields.get(STUDENT),
     });
     expect(byTeacher.dispute).toEqual({ status: 'open', raisedByMe: false, closesAt: CLOSES });
+    // 003:T131 (Q-8c; rule d): with its teacher, whose joining of a make-up's room ends his raise.
     expect(disputeAsked).toEqual([
-      [[{ id: SESSION, status: 'disputed', endsAt: ENDS }], STUDENT],
-      [[{ id: SESSION, status: 'disputed', endsAt: ENDS }], TEACHER],
+      [[{ id: SESSION, status: 'disputed', endsAt: ENDS, teacherUserId: TEACHER }], STUDENT],
+      [[{ id: SESSION, status: 'disputed', endsAt: ENDS, teacherUserId: TEACHER }], TEACHER],
     ]);
   });
 
@@ -839,6 +842,9 @@ describe('sessions.get: the remedy (T028)', () => {
     counterProposedAt: null,
     snapshotAnswerWindowHours: 72,
     makeupSessionId: null,
+    // 003:T130 (rule d): where the make-up is placed.
+    placement: 'proposal',
+    fallbackReason: null,
     ...values,
   });
 
@@ -865,6 +871,8 @@ describe('sessions.get: the remedy (T028)', () => {
         startsAt: '2026-12-03T14:30:00Z',
       },
       canChooseRefund: false,
+      // 003:T130 (rule d): where the make-up is placed.
+      placement: 'proposal',
     });
     expect(trace).toContain(`read slot ${terms.slotId}`);
   });
@@ -1007,7 +1015,11 @@ describe('sessions.encryptionFailed (T084, DEC-105)', () => {
         ...store,
         recordEvents: () => Promise.reject(new Error('the insert failed')),
       },
-      idempotency: { run: () => Promise.reject(new Error('nothing is keyed here')) },
+      idempotency: {
+        run: () => Promise.reject(new Error('nothing is keyed here')),
+        // 003:T130 (rule d).
+        runOn: () => Promise.reject(new Error('nothing is keyed here')),
+      },
       notifications: { record: () => Promise.reject(new Error('no push is recorded here')) },
       clock: async () => databaseNow,
     });

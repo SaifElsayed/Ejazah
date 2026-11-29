@@ -36,6 +36,8 @@ export interface RemedyRow {
   readonly snapshotFirstSessionLeadHours: number;
   /** Set exactly while `counter_proposed` (rule 42). */
   readonly counter: PendingCounter | null;
+  /** 003:T130: where the make-up is placed. */
+  readonly placement: 'makeup_times' | 'proposal';
 }
 
 interface RemedyColumns {
@@ -48,6 +50,7 @@ interface RemedyColumns {
   readonly proposedDate: Date | null;
   readonly snapshotAnswerWindowHours: number;
   readonly snapshotFirstSessionLeadHours: number;
+  readonly placement: 'makeup_times' | 'proposal';
   readonly counterSlotId: string | null;
   readonly counterDate: Date | null;
   readonly counterStartTimeLocal: Date | null;
@@ -107,6 +110,7 @@ async function remedyWhere(
       proposedDate: true,
       snapshotAnswerWindowHours: true,
       snapshotFirstSessionLeadHours: true,
+      placement: true,
       counterSlotId: true,
       counterDate: true,
       counterStartTimeLocal: true,
@@ -222,6 +226,23 @@ export async function pendingCounters(
       ? []
       : [{ remedyId: id, counterProposedAt, snapshotAnswerWindowHours }],
   );
+}
+
+/**
+ * 003:T130 (Q-4 (a), FR-MAKEUP-4 as amended): a `makeup_times` remedy past its deadline with no free
+ * occurrence left placed on the enrollment's weekly slot's `proposed_date`, `no_free_occurrence`,
+ * for its booking at once in the same transaction; whether it moved.
+ */
+export async function placeOnProposalAtDeadline(
+  tx: Client,
+  remedyId: string,
+  proposedDate: Date,
+): Promise<boolean> {
+  const { count } = await tx.sessionRemedy.updateMany({
+    where: { id: remedyId, status: 'proposed', placement: 'makeup_times' },
+    data: { proposedDate, placement: 'proposal', fallbackReason: 'no_free_occurrence' },
+  });
+  return count === 1;
 }
 
 /**

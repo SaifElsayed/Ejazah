@@ -16,7 +16,7 @@
 // now + A + L = 2026-11-07T08:00Z falls before C and the counter options' bound is C (H2).
 import { Writable } from 'node:stream';
 
-import { addMinutes, addWeeks } from '@ijazah/time';
+import { addMinutes, addWeeks, resolveLocalDateTime } from '@ijazah/time';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -27,7 +27,15 @@ import type { IdempotentRequest } from '../../platform/idempotency/idempotency.s
 import { createLogger, type Logger } from '../../platform/logging/logger.js';
 import type { SlotRow } from '../catalog/index.js';
 import type { EnrollmentTerms, HeldTime } from './enrollment-side.port.js';
-import type { MakeupBookingInput, MakeupRefusal } from './makeup-booking.service.js';
+import {
+  createMakeupBooking,
+  type MakeupBookingInput,
+  type MakeupRefusal,
+  makeupRefusalOf,
+  type MakeupTimeBooked,
+  type MakeupTimeBookingInput,
+} from './makeup-booking.service.js';
+import type { MakeupOccurrence, MakeupReading } from './makeup-options.js';
 import type { RemedyCaseInput } from './remedy-case.service.js';
 import type { RemedyViewRow } from './remedy-offer.repository.js';
 import type { CounterWrite, RemedyRow } from './remedy.repository.js';
@@ -53,6 +61,9 @@ const REMEDY = '0199d0a0-0000-7000-8000-00000000f001';
 const OTHER_REMEDY = '0199d0a0-0000-7000-8000-00000000f002';
 const MAKEUP = '0199d0a0-0000-7000-8000-00000000a0b1';
 const NOWHERE = '0199d0a0-0000-7000-8000-00000000a0ff';
+/** 003:T130: the teacher's two kept make-up times. */
+const TIME_A = '0199d0a0-0000-7000-8000-00000000a0a7';
+const TIME_B = '0199d0a0-0000-7000-8000-00000000a0a8';
 const KEY = 'counter-key-0199d0a0-0001';
 
 /** The enrollment's slot and the teacher's others (this file's head). */
@@ -136,6 +147,8 @@ const remedyRow = (values: Partial<RemedyRow> = {}): RemedyRow => ({
   snapshotAnswerWindowHours: 72,
   snapshotFirstSessionLeadHours: 24,
   counter: null,
+  // 003:T130 (rule d): every remedy names where it is placed.
+  placement: 'proposal',
   ...values,
 });
 
@@ -173,6 +186,14 @@ let reported: Error[];
 let lines: { level: string; msg: string; [field: string]: unknown }[];
 let log: Logger;
 let keyed: IdempotentRequest[];
+/** 003:T130: the make-up times as the reading answers them, and what a booking on one did. */
+let reading: MakeupReading;
+let timeBookings: MakeupTimeBookingInput[];
+let timeOutcome: MakeupTimeBooked['outcome'];
+let timeRefusal: unknown;
+let deadlineWeek: string | null;
+let proposalBounds: Date[];
+let signals: { to: readonly string[]; event: unknown }[];
 
 const overlapping = <T extends { startsAt: Date; endsAt: Date }>(
   times: readonly T[],
@@ -266,7 +287,23 @@ const store: RemedyStore = {
       counterProposedAt: counter?.proposedAt ?? null,
       snapshotAnswerWindowHours: remedy.snapshotAnswerWindowHours,
       makeupSessionId: remedy.status === 'booked' ? MAKEUP : null,
+      placement: remedy.placement,
+      fallbackReason: null,
     };
+  },
+  // 003:T130.
+  keptMakeupTimeIdsOf: async (_tx, teacherUserId) => {
+    calls.push(['keptMakeupTimeIdsOf', teacherUserId]);
+    return [TIME_A, TIME_B];
+  },
+  lockMakeupTimes: async (_tx, ids) => {
+    calls.push(['lockMakeupTimes', ids]);
+  },
+  placeOnProposalAtDeadline: async (_tx, remedyId, proposedDate) => {
+    calls.push(['placeOnProposalAtDeadline', remedyId, proposedDate]);
+    if (remedy === null) return false;
+    remedy = { ...remedy, placement: 'proposal', proposedDate };
+    return true;
   },
 };
 
@@ -313,6 +350,11 @@ function dependencies() {
         keyed.push(request);
         return transactions.run(effect);
       },
+      // Round 2 (Q-s2-4; rule d): `book` keys on the booking's own transaction.
+      runOn: async (keyedTx, request, effect) => {
+        keyed.push(request);
+        return { outcome: await effect(keyedTx), replayed: false };
+      },
     },
     enrollments: {
       enrollmentFor: async (_tx, id) => (id === ENROLLMENT ? terms : null),
@@ -335,7 +377,40 @@ function dependencies() {
       return now;
     },
     store,
+    // 003:T130: the make-up times' settings, reading and the deadline's proposal.
+    settings: { read: async (_key, schema) => schema.parse(24) },
+    occurrences: {
+      readingOf: async (_tx, subject, at) => {
+        calls.push(['readingOf', subject, at]);
+        return reading;
+      },
+    },
+    proposals: {
+      proposalAt: async (_tx, sessionId, bound) => {
+        calls.push(['proposalAt', sessionId]);
+        proposalBounds.push(bound);
+        return deadlineWeek;
+      },
+    },
     bookingOf: () => ({
+      bookOnTime: async (_tx, input) => {
+        calls.push(['bookOnTime', input]);
+        timeBookings.push(input);
+        if (timeRefusal !== undefined) throw timeRefusal;
+        if (timeOutcome !== 'booked') return { outcome: timeOutcome };
+        if (remedy !== null) remedy = { ...remedy, status: 'booked' };
+        return {
+          outcome: 'booked',
+          booked: {
+            remedyId: input.remedyId,
+            sessionId: SESSION,
+            enrollmentId: ENROLLMENT,
+            makeupSessionId: MAKEUP,
+            startsAt: new Date('2026-11-11T18:00:00.000Z'),
+            endsAt: new Date('2026-11-11T19:00:00.000Z'),
+          },
+        };
+      },
       bookOn: async (tx, input) => {
         calls.push(['bookOn', input]);
         booked.push({ input, tx });
@@ -386,7 +461,7 @@ function dependencies() {
       },
     }),
     // T111: the hand-off is the windows' only (`makeup_refused`); the procedures hand nothing over.
-  } satisfies RemedyDependencies & Pick<RemedyWindowsDependencies, 'casesOf'>;
+  } satisfies RemedyDependencies & Pick<RemedyWindowsDependencies, 'casesOf' | 'proposals'>;
 }
 
 beforeEach(() => {
@@ -409,6 +484,13 @@ beforeEach(() => {
   reported = [];
   lines = [];
   keyed = [];
+  reading = { kept: 2, minimum: 2, occurrences: [] };
+  timeBookings = [];
+  timeOutcome = 'booked';
+  timeRefusal = undefined;
+  deadlineWeek = null;
+  proposalBounds = [];
+  signals = [];
   log = createLogger({
     level: 'info',
     destination: new Writable({
@@ -540,6 +622,8 @@ describe('sessions.remedy.choose (T031; FR-463, FR-467; the third analysis, A1; 
       choiceClosesAt: CHOICE_CLOSES.toISOString(),
       proposal: proposalView,
       canChooseRefund: false,
+      // 003:T130 (rule d): where the make-up is placed.
+      placement: 'proposal',
     });
   });
 
@@ -1515,5 +1599,382 @@ describe('advance-remedies: the choice window ends, and a refused proposal is re
       { remedyId: REMEDY, sessionId: SESSION, enrollmentId: ENROLLMENT, action: 'makeup_refused' },
     ]);
     expect(reported).toHaveLength(1);
+  });
+});
+
+// 003:T130 of specs/003-booking (SRS DEC-111, FR-MAKEUP-3 and FR-MAKEUP-4 as amended; B-MK's conflict
+// check §2.2, §2.3 and §2.6; the owner's Q-2 to Q-4, Q-6, Q-10 and Q-11 (a) of 2026-11-29): a remedy
+// placed on the teacher's make-up times.
+const occurrenceOf = (
+  makeupTimeId: string,
+  localDate: string,
+  state: MakeupOccurrence['state'],
+  withOtherTeacher?: boolean,
+): MakeupOccurrence => {
+  const startsAt = new Date(
+    resolveLocalDateTime({ localDate, localTime: '20:00:00', timezone: 'Africa/Cairo' }).startsAt,
+  );
+  return {
+    makeupTimeId,
+    localDate,
+    startTimeLocal: '20:00:00',
+    timezone: 'Africa/Cairo',
+    startsAt,
+    endsAt: new Date(addMinutes(startsAt, 60)),
+    durationMinutes: 60,
+    state,
+    ...(withOtherTeacher === undefined ? {} : { withOtherTeacher }),
+  };
+};
+
+const live = {
+  afterCommit: (to: readonly string[], event: unknown) => void signals.push({ to, event }),
+};
+
+const BOOK_KEY = 'book-key-0199d0a0-0001-aaaa';
+const PICK = { sessionId: SESSION, makeupTimeId: TIME_A, localDate: '2026-11-11' } as const;
+
+describe('sessions.remedy.makeupOptions (003:T130; Q-2, Q-3, Q-6 (a))', () => {
+  beforeEach(() => {
+    remedy = remedyRow({ placement: 'makeup_times', proposedDate: null });
+  });
+
+  it('answers the student every occurrence, nearest first: free, taken, and busy with whether another teacher’s', async () => {
+    reading = {
+      kept: 2,
+      minimum: 2,
+      occurrences: [
+        occurrenceOf(TIME_A, '2026-11-11', 'free'),
+        occurrenceOf(TIME_B, '2026-11-14', 'taken'),
+        occurrenceOf(TIME_A, '2026-11-18', 'busy', true),
+        occurrenceOf(TIME_B, '2026-11-21', 'busy', false),
+      ],
+    };
+    const answer = await services().makeupOptions({ userId: STUDENT }, { sessionId: SESSION }, log);
+    expect(answer.options).toEqual([
+      {
+        makeupTimeId: TIME_A,
+        localDate: '2026-11-11',
+        startTimeLocal: '20:00',
+        timezone: 'Africa/Cairo',
+        startsAt: '2026-11-11T18:00:00.000Z',
+        durationMinutes: 60,
+        state: 'free',
+      },
+      expect.objectContaining({ makeupTimeId: TIME_B, state: 'taken' }),
+      expect.objectContaining({ state: 'busy', withOtherTeacher: true }),
+      expect.objectContaining({ state: 'busy', withOtherTeacher: false }),
+    ]);
+    expect(answer.options[1]).not.toHaveProperty('withOtherTeacher');
+    // The reading is the session's: its parties and the enrollment's length.
+    expect(calls.find(([name]) => name === 'readingOf')?.[1]).toEqual({
+      sessionId: SESSION,
+      enrollmentId: ENROLLMENT,
+      studentUserId: STUDENT,
+      teacherUserId: TEACHER,
+      lengthMinutes: 60,
+    });
+    expect(writes()).toEqual([]);
+  });
+
+  it('answers a proposal remedy no option, reading nothing', async () => {
+    remedy = remedyRow();
+    const answer = await services().makeupOptions({ userId: STUDENT }, { sessionId: SESSION }, log);
+    expect(answer).toEqual({ options: [] });
+    expect(calls.some(([name]) => name === 'readingOf')).toBe(false);
+  });
+
+  it('answers NOT_FOUND to the teacher, a stranger and the other gender: the teacher never reads busy', async () => {
+    reading = {
+      kept: 2,
+      minimum: 2,
+      occurrences: [occurrenceOf(TIME_A, '2026-11-18', 'busy', true)],
+    };
+    for (const userId of [TEACHER, STRANGER]) {
+      const refused = await refusalOf(
+        services().makeupOptions({ userId }, { sessionId: SESSION }, log),
+      );
+      expect(refused.code).toBe('NOT_FOUND');
+    }
+    genders.set(TEACHER, 'male');
+    const refused = await refusalOf(
+      services().makeupOptions({ userId: STUDENT }, { sessionId: SESSION }, log),
+    );
+    expect(refused.code).toBe('NOT_FOUND');
+    expect(calls.some(([name]) => name === 'readingOf')).toBe(false);
+  });
+
+  it.each(['booked', 'held', 'frozen'] as const)(
+    'answers a %s remedy REMEDY_NOT_OPEN',
+    async (status) => {
+      remedy = remedyRow({ placement: 'makeup_times', status });
+      const refused = await refusalOf(
+        services().makeupOptions({ userId: STUDENT }, { sessionId: SESSION }, log),
+      );
+      expect(refused.code).toBe('REMEDY_NOT_OPEN');
+    },
+  );
+
+  // The owner's «موافق» on Q-s2-1 (a), 2026-11-29: while the session is disputed the remedy waits for
+  // the ruling, so no option is read and none is booked.
+  it('answers REMEDY_NOT_OPEN while the session is disputed, one info line, reading nothing', async () => {
+    session = { ...SESSION_ROW, status: 'disputed' };
+    reading = { kept: 2, minimum: 2, occurrences: [occurrenceOf(TIME_A, '2026-11-11', 'free')] };
+    const refused = await refusalOf(
+      services().makeupOptions({ userId: STUDENT }, { sessionId: SESSION }, log),
+    );
+    expect(refused.code).toBe('REMEDY_NOT_OPEN');
+    expect(refusalLines()).toEqual([
+      {
+        sessionId: SESSION,
+        userId: STUDENT,
+        remedyId: REMEDY,
+        errorCode: 'REMEDY_NOT_OPEN',
+        reason: 'session_disputed',
+      },
+    ]);
+    expect(calls.some(([name]) => name === 'readingOf')).toBe(false);
+  });
+});
+
+describe('sessions.remedy.book (003:T130; keyed; Q-10 (a))', () => {
+  beforeEach(() => {
+    remedy = remedyRow({ placement: 'makeup_times', proposedDate: null });
+  });
+
+  it('books the pick at once, keyed, the teacher told after the commit, one info line', async () => {
+    const answer = await services().book(
+      { userId: STUDENT },
+      { ...PICK, idempotencyKey: BOOK_KEY },
+      log,
+      live,
+    );
+    expect(answer).toEqual({ makeupSessionId: MAKEUP });
+    expect(keyed).toEqual([
+      { scope: 'sessions.remedy.book', key: BOOK_KEY, actorId: STUDENT, input: PICK },
+    ]);
+    expect(timeBookings).toEqual([
+      {
+        remedyId: REMEDY,
+        occurrence: { makeupTimeId: TIME_A, localDate: '2026-11-11' },
+        operation: 'sessions.remedy.book',
+      },
+    ]);
+    expect(signals).toEqual([
+      { to: [TEACHER], event: { type: 'session', sessionId: MAKEUP, enrollmentId: ENROLLMENT } },
+      { to: [TEACHER], event: { type: 'enrollment', enrollmentId: ENROLLMENT } },
+    ]);
+    expect(linesAt('info')).toEqual([
+      {
+        remedyId: REMEDY,
+        sessionId: SESSION,
+        enrollmentId: ENROLLMENT,
+        makeupTimeId: TIME_A,
+        action: 'booked_at_once',
+      },
+    ]);
+  });
+
+  it('answers NOT_FOUND to the teacher and a stranger, booking nothing and telling no one', async () => {
+    for (const userId of [TEACHER, STRANGER]) {
+      const refused = await refusalOf(
+        services().book({ userId }, { ...PICK, idempotencyKey: BOOK_KEY }, log, live),
+      );
+      expect(refused.code).toBe('NOT_FOUND');
+    }
+    expect([timeBookings, signals]).toEqual([[], []]);
+  });
+
+  it('passes the booking’s refusal on, telling no one and writing no booking line', async () => {
+    timeRefusal = new DomainError('SLOT_NOT_OFFERED');
+    const refused = await refusalOf(
+      services().book({ userId: STUDENT }, { ...PICK, idempotencyKey: BOOK_KEY }, log, live),
+    );
+    expect(refused.code).toBe('SLOT_NOT_OFFERED');
+    expect(signals).toEqual([]);
+    expect(lines.filter(({ action }) => action === 'booked_at_once')).toEqual([]);
+  });
+
+  // The review session's precedent settlement on Q-s2-4 (2026-11-29): `book` runs on T029's
+  // `runRetryingDeadlockOnce` (makeup-booking.service.ts' `run`), the key claimed on its transaction:
+  // one deadlock retried, a second MAKEUP_REFUSED with the cause `deadlock`, T002's lines.
+  function bookingRetrying(attempts: { n: number }, deadlocks: number) {
+    const real = createMakeupBooking({
+      transactions: {
+        run: async (work) => {
+          attempts.n += 1;
+          if (attempts.n <= deadlocks)
+            throw Object.assign(new Error('Code: `40P01`.'), {
+              name: 'PrismaClientKnownRequestError',
+              code: 'P2010',
+              meta: {
+                driverAdapterError: {
+                  name: 'DriverAdapterError',
+                  cause: {
+                    originalCode: '40P01',
+                    originalMessage: 'deadlock detected',
+                    kind: 'postgres',
+                    code: '40P01',
+                  },
+                },
+              },
+            });
+          return transactions.run(work);
+        },
+      },
+      enrollments: {} as never,
+      log,
+    });
+    const fakes = dependencies().bookingOf();
+    return createRemedyServices({
+      ...dependencies(),
+      bookingOf: () => ({ ...fakes, run: real.run }),
+    });
+  }
+
+  it('retries a deadlock once through the booking’s run, books, and tells the teacher once', async () => {
+    const attempts = { n: 0 };
+    const answer = await bookingRetrying(attempts, 1).book(
+      { userId: STUDENT },
+      { ...PICK, idempotencyKey: BOOK_KEY },
+      log,
+      live,
+    );
+    expect(answer).toEqual({ makeupSessionId: MAKEUP });
+    expect(attempts.n).toBe(2);
+    expect(linesAt('warn')).toEqual([
+      { operation: 'sessions.remedy.book', attempt: 1, remedyId: REMEDY },
+    ]);
+    expect(signals).toHaveLength(2);
+  });
+
+  it('answers a second deadlock MAKEUP_REFUSED, its cause the deadlock, nothing told', async () => {
+    const attempts = { n: 0 };
+    const thrown: unknown = await bookingRetrying(attempts, 2)
+      .book({ userId: STUDENT }, { ...PICK, idempotencyKey: BOOK_KEY }, log, live)
+      .then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+    expect(thrown).toBeInstanceOf(DomainError);
+    expect((thrown as DomainError).code).toBe('MAKEUP_REFUSED');
+    expect(makeupRefusalOf(thrown)).toEqual({ cause: 'deadlock' });
+    expect(attempts.n).toBe(2);
+    expect(signals).toEqual([]);
+  });
+
+  it('refuses a counter-proposal on a make-up times remedy REMEDY_NOT_OPEN (FR-465 as amended)', async () => {
+    for (const call of [
+      () => services().counterOptions({ userId: STUDENT }, { sessionId: SESSION }, log),
+      () =>
+        services().counter(
+          { userId: STUDENT },
+          { sessionId: SESSION, slotId: MONDAY_SLOT, localDate: '2026-11-09', idempotencyKey: KEY },
+          log,
+        ),
+    ]) {
+      lines = [];
+      const refused = await refusalOf(call());
+      expect(refused.code).toBe('REMEDY_NOT_OPEN');
+      expect(refusalLines()).toEqual([
+        {
+          sessionId: SESSION,
+          userId: STUDENT,
+          remedyId: REMEDY,
+          errorCode: 'REMEDY_NOT_OPEN',
+          reason: 'placed_on_makeup_times',
+        },
+      ]);
+    }
+    expect(writes()).toEqual([]);
+  });
+});
+
+describe('advance-remedies: a make-up times remedy at its deadline (003:T130; Q-4 (a))', () => {
+  beforeEach(() => {
+    remedy = remedyRow({ placement: 'makeup_times', proposedDate: null });
+    now = CHOICE_CLOSES;
+  });
+
+  it('waits until its deadline', async () => {
+    now = new Date('2026-11-08T07:59:59.999Z');
+    expect(await windows().bookAtChoiceEnd(REMEDY)).toBe('not_due');
+    expect(timeBookings).toEqual([]);
+  });
+
+  it('books the nearest free occurrence under the booking’s locks, the make-up times among them, one info line', async () => {
+    expect(await windows().bookAtChoiceEnd(REMEDY)).toBe('booked');
+    expect(timeBookings).toEqual([
+      { remedyId: REMEDY, occurrence: 'nearest_at_deadline', operation: 'advance-remedies' },
+    ]);
+    expect(locks()).toEqual([
+      ['lockAccounts', [TEACHER, STUDENT]],
+      ['lockTeacherSlots', TEACHER],
+      ['lockSlots', [OWN_SLOT]],
+      ['lockMakeupTimes', [TIME_A, TIME_B]],
+      ['lockEnrollments', [ENROLLMENT]],
+      ['lockSessions', [SESSION]],
+      ['lockRemedyOfSession', SESSION],
+    ]);
+    expect(linesAt('info')).toEqual([
+      {
+        remedyId: REMEDY,
+        sessionId: SESSION,
+        enrollmentId: ENROLLMENT,
+        action: 'booked_at_deadline',
+        placement: 'makeup_times',
+      },
+    ]);
+  });
+
+  // The owner's «موافق» on item 7 (b), 2026-11-29 (rule d: «books it at once» in the placement's own
+  // transaction before it): the placement commits on its own, then the proposal is booked as
+  // `bookAtChoiceEnd`'s precedent books one, retried until its start less L, then handed over.
+  it('with none free, places it on the weekly slot after the last session, at least L ahead, and books it at once', async () => {
+    timeOutcome = 'none_free';
+    deadlineWeek = '2026-11-15';
+    expect(await windows().bookAtChoiceEnd(REMEDY)).toBe('booked');
+    // L, the remedy's own 24 hours, after the run's instant.
+    expect(proposalBounds).toEqual([new Date('2026-11-09T08:00:00.000Z')]);
+    expect(calls.find(([name]) => name === 'placeOnProposalAtDeadline')).toEqual([
+      'placeOnProposalAtDeadline',
+      REMEDY,
+      new Date('2026-11-15T00:00:00.000Z'),
+    ]);
+    expect(booked.map(({ input }) => input)).toEqual([
+      { remedyId: REMEDY, booking: 'proposal', operation: 'advance-remedies' },
+    ]);
+    // Two transactions: the placement's, then the proposal's booking.
+    expect(calls.filter(([name]) => name === 'run')).toHaveLength(2);
+    expect(linesAt('info')).toEqual([
+      expect.objectContaining({ action: 'placed_at_deadline', placement: 'proposal' }),
+      expect.objectContaining({ action: 'booked' }),
+    ]);
+  });
+
+  it('a refused weekly-slot booking keeps the placement, retried next run, then handed to a makeup_refused case', async () => {
+    timeOutcome = 'none_free';
+    deadlineWeek = '2026-12-06';
+    bookRefusal = new RefusedBooking(OVERLAP);
+    expect(await windows().bookAtChoiceEnd(REMEDY)).toBe('refused');
+    expect(remedy?.placement).toBe('proposal');
+    // The placement committed in its own transaction, before the refused booking.
+    const placed = calls.findIndex(([name]) => name === 'placeOnProposalAtDeadline');
+    expect(calls.slice(placed).some(([name]) => name === 'commit')).toBe(true);
+    expect(handedOff).toEqual([]);
+    // Past the proposal's start less L (2026-12-06 07:00Z − 24 h): handed over, the precedent's.
+    now = new Date('2026-12-05T07:00:00.001Z');
+    expect(await windows().bookAtChoiceEnd(REMEDY)).toBe('handed_off');
+    expect(handedOff).toEqual([{ remedyId: REMEDY, reason: 'makeup_refused' }]);
+  });
+
+  it('with none free and no free week, writes nothing and one warn line; the next run tries again', async () => {
+    timeOutcome = 'none_free';
+    expect(await windows().bookAtChoiceEnd(REMEDY)).toBe('refused');
+    expect(calls.some(([name]) => name === 'placeOnProposalAtDeadline')).toBe(false);
+    expect(booked).toEqual([]);
+    expect(linesAt('warn')).toEqual([
+      { sessionId: SESSION, enrollmentId: ENROLLMENT, reason: 'no_free_week' },
+    ]);
   });
 });

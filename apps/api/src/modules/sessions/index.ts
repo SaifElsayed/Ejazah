@@ -387,7 +387,26 @@ export {
   type MakeupOperation,
   type MakeupRefusal,
   makeupRefusalOf,
+  type MakeupTimeBooked,
+  type MakeupTimeBookingInput,
 } from './makeup-booking.service.js';
+/**
+ * 003:T130 of specs/003-booking (SRS DEC-111): the occurrences of a teacher's make-up-only times a
+ * remedy is placed on, offered and booked at once on (`makeup-options.ts`), on the caller's
+ * transaction and locks.
+ */
+export {
+  createMakeupOccurrences,
+  type MakeupOccurrence,
+  type MakeupOccurrences,
+  type MakeupReading,
+  placementOf,
+} from './makeup-options.js';
+/**
+ * 003:T134 (the owner's Q-p-3 (a) of 2026-11-29): the remedies of a teacher's sessions that fell back
+ * from his make-up times, for `users.get`'s record; on the caller's transaction, no lock.
+ */
+export { type MakeupFallback, makeupFallbacksOf } from './makeup-options.repository.js';
 /**
  * T022 of specs/004-sessions (FR-458, SC-411): what the `expire-cancellation-requests` sweep runs,
  * each pending request whose session has started expired on its own transaction under

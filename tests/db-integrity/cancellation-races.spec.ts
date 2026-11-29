@@ -99,6 +99,9 @@ const SEEDED: Record<string, unknown> = {
   video_departure_timeout_seconds: 20,
   idempotency_key_ttl_hours: 24,
   first_session_lead_hours: 24,
+  // 003:T130 (rule d): the make-up-only times every offer now reads, as seeded.
+  makeup_times_minimum: 2,
+  makeup_time_horizon_days: 14,
   dispute_window_hours: 72,
   // T028 (B38): an acceptance offers the make-up it owes, reading the choice and answer windows.
   makeup_choice_window_days: 7,
@@ -275,6 +278,8 @@ beforeAll(async () => {
           await stops.participant.beforeCommit?.();
           return value;
         }),
+      // 003:T130 (Q-s2-4; rule d): `sessions.remedy.book` keys on its own transaction; none here.
+      runOn: () => Promise.reject(new Error('nothing is keyed on a caller’s transaction here')),
     },
   });
   const route = createVideoWebhookRoute({
