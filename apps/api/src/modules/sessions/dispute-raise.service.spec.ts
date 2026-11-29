@@ -136,6 +136,12 @@ function harness(world: World) {
         calls.push(['lapseRemedy', id]);
         return true;
       },
+      // PR #164 r1 Major 1 (rule d): a ruling's calls, which the raise never makes.
+      latestLapseKindOf: async () => null,
+      reviveLapsedRemedy: async (_tx, id) => {
+        calls.push(['reviveLapsedRemedy', id]);
+        return true;
+      },
       recordEvents: async (_tx, events) => {
         calls.push(['recordEvents', events]);
       },

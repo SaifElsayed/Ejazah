@@ -122,6 +122,38 @@ export async function holdRemedy(tx: Client, remedyId: string): Promise<boolean>
   return count === 1;
 }
 
+/** A lapse's two event kinds: an end's or a deletion's, and a ruling's (ERD changelog row 85). */
+export type LapseKind = 'remedy_lapsed' | 'remedy_lapsed_by_ruling';
+
+/**
+ * PR #164 r1 Major 1: the kind of the session's latest lapse event, by its instant then its id; null
+ * for none. No lock (append-only rows); over `session_events`' session index, bounded by the session.
+ */
+export async function latestLapseKindOf(
+  tx: Pick<Transaction, 'sessionEvent'>,
+  sessionId: string,
+): Promise<LapseKind | null> {
+  const latest = await tx.sessionEvent.findFirst({
+    where: { sessionId, kind: { in: ['remedy_lapsed', 'remedy_lapsed_by_ruling'] } },
+    orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
+    select: { kind: true },
+  });
+  if (latest === null) return null;
+  return latest.kind === 'remedy_lapsed_by_ruling' ? 'remedy_lapsed_by_ruling' : 'remedy_lapsed';
+}
+
+/**
+ * PR #164 r1 Major 1: the remedy `held` again where it is still `lapsed`, its decision cleared, a
+ * later ruling owing it; whether it moved.
+ */
+export async function reviveLapsedRemedy(tx: Client, remedyId: string): Promise<boolean> {
+  const { count } = await tx.sessionRemedy.updateMany({
+    where: { id: remedyId, status: 'lapsed' },
+    data: { status: 'held', decidedAt: null },
+  });
+  return count === 1;
+}
+
 /**
  * The remedy `lapsed` at `at` where it is still one of `from`, nothing owed, its pending counter's
  * columns cleared (rule 42); whether it moved.

@@ -73,7 +73,9 @@ interface World {
   readonly makeupStartsAt?: Date | null;
   /** 003:T131: the session's make-ups and its remedy, as the withdrawal reads them. */
   readonly makeups?: readonly { id: string; status: string; scheduledStartAt: Date }[];
-  readonly remedy?: { id: string; status: 'booked' | 'proposed' | 'held' } | null;
+  readonly remedy?: { id: string; status: 'booked' | 'proposed' | 'held' | 'lapsed' } | null;
+  /** PR #164 r1 Major 1: the kind of the session's latest lapse event. */
+  readonly lastLapse?: 'remedy_lapsed' | 'remedy_lapsed_by_ruling' | null;
   readonly now?: Date;
   readonly enrollmentStatus?: 'confirmed' | 'cancelled';
   readonly replay?: unknown;
@@ -86,6 +88,7 @@ function world({
   makeupStartsAt = null,
   makeups = [],
   remedy = null,
+  lastLapse = null,
   now = INSIDE,
   enrollmentStatus = 'confirmed',
   replay,
@@ -135,6 +138,11 @@ function world({
       },
       lapseRemedy: async (_tx, id, from) => {
         journal.push(`lapse ${id} from ${from.join('|')}`);
+        return true;
+      },
+      latestLapseKindOf: async () => lastLapse,
+      reviveLapsedRemedy: async (_tx, id) => {
+        journal.push(`revive ${id}`);
         return true;
       },
       recordEvents: async (_tx, events) => {
@@ -580,5 +588,57 @@ describe('a correction that leaves nothing owed (003:T131)', () => {
     expect(journal.filter((line) => line.startsWith('events'))).toEqual([
       `events remedy_lapsed_by_ruling:${SESSION}`,
     ]);
+  });
+});
+
+// PR #164 r1 Major 1 (FR-MAKEUP-1: what is owed follows the final outcome; FR-DISPUTE-7 as amended):
+// a revision or a correction owing the session again brings back a remedy an earlier ruling lapsed,
+// `held` for the sweep's offer; an end's or a deletion's lapse is never revived.
+describe('a revision or a correction owing again after a ruling’s lapse (PR #164 r1 Major 1)', () => {
+  const lapsed = { id: REMEDY, status: 'lapsed' as const };
+  const moves = (journal: readonly string[]) =>
+    journal.filter((line) => /^(withdraw|lapse|revive|hold|events remedy)/.test(line));
+
+  it('a revision to teacher_no_show revives a remedy a ruling lapsed, held for the sweep', async () => {
+    const { service, journal } = world({
+      status: 'done',
+      remedy: lapsed,
+      lastLapse: 'remedy_lapsed_by_ruling',
+    });
+    await service.reviseRuling(tx, ADMIN, { ...REVISE, outcome: 'teacher_no_show' });
+    expect(moves(journal)).toEqual([`revive ${REMEDY}`]);
+  });
+
+  it('a correction to both_no_show revives a remedy a ruling lapsed, held for the sweep', async () => {
+    const { service, journal } = world({
+      status: 'done',
+      disputes: [],
+      remedy: lapsed,
+      lastLapse: 'remedy_lapsed_by_ruling',
+    });
+    await service.correctOutcome(tx, ADMIN, CORRECT);
+    expect(moves(journal)).toEqual([`revive ${REMEDY}`]);
+  });
+
+  it.each(['remedy_lapsed', null] as const)(
+    'leaves lapsed a remedy whose latest lapse is %s (an end or a deletion), revision and correction',
+    async (lastLapse) => {
+      const revised = world({ status: 'done', remedy: lapsed, lastLapse });
+      await revised.service.reviseRuling(tx, ADMIN, { ...REVISE, outcome: 'teacher_no_show' });
+      expect(moves(revised.journal)).toEqual([]);
+      const corrected = world({ status: 'done', disputes: [], remedy: lapsed, lastLapse });
+      await corrected.service.correctOutcome(tx, ADMIN, CORRECT);
+      expect(moves(corrected.journal)).toEqual([]);
+    },
+  );
+
+  it('changes nothing on an open remedy', async () => {
+    const { service, journal } = world({
+      status: 'done',
+      remedy: { id: REMEDY, status: 'proposed' },
+      lastLapse: 'remedy_lapsed_by_ruling',
+    });
+    await service.reviseRuling(tx, ADMIN, { ...REVISE, outcome: 'teacher_no_show' });
+    expect(moves(journal)).toEqual([]);
   });
 });

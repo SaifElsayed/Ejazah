@@ -9,8 +9,10 @@
 //   `makeup_withdrawn` (its time freed: ERD §15 rule 19 frees the status), one `makeup_withdrawn` row
 //   on it, and the session's `booked` remedy `held` until the ruling. A make-up started stays.
 // - THE RULING (8a's ruling, 8b, 8d, `settleAfterRuling`), after the outcome is written: one that
-//   still owes (`teacher_no_show`, `both_no_show`) changes nothing here, a `held` remedy being
-//   offered again by `advance-remedies` (`RemedyOffer`, a fresh horizon); one that owes nothing
+//   still owes (`teacher_no_show`, `both_no_show`) leaves an open remedy as it is, a `held` remedy
+//   being offered again by `advance-remedies` (`RemedyOffer`, a fresh horizon), and (PR #164 r1
+//   Major 1) moves a `lapsed` one back to `held` when the session's latest lapse event is a
+//   ruling's (`remedy_lapsed_by_ruling`), never an end's or a deletion's; one that owes nothing
 //   withdraws a make-up that has not started, as 8a, and lapses the remedy, while a
 //   make-up started stays given and its remedy `booked`; the lapse's event is `remedy_lapsed_by_ruling`
 //   (ERD changelog row 85), never an end's `remedy_lapsed`. An open remedy with no make-up lapses the
@@ -19,10 +21,13 @@ import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { LivePublisher } from '../../platform/live/live-publisher.js';
 import {
   holdRemedy,
+  type LapseKind,
   lapseRemedy,
+  latestLapseKindOf,
   type MakeupOfSession,
   makeupsOf,
   remedyStateOf,
+  reviveLapsedRemedy,
   withdrawMakeup,
 } from './makeup-withdrawal.repository.js';
 import type { RemedyRowStatus } from './remedy-offer.repository.js';
@@ -43,6 +48,10 @@ export interface MakeupWithdrawalStore {
     from: readonly RemedyRowStatus[],
     at: Date,
   ): Promise<boolean>;
+  /** PR #164 r1 Major 1: the kind of the session's latest lapse event; null for none. */
+  latestLapseKindOf(tx: Transaction, sessionId: string): Promise<LapseKind | null>;
+  /** PR #164 r1 Major 1: a `lapsed` remedy `held` again; whether it moved. */
+  reviveLapsedRemedy(tx: Transaction, remedyId: string): Promise<boolean>;
   recordEvents(tx: Transaction, events: readonly SessionEventRecord[]): Promise<void>;
 }
 
@@ -52,6 +61,8 @@ export const makeupWithdrawalStore: MakeupWithdrawalStore = {
   withdrawMakeup,
   holdRemedy,
   lapseRemedy,
+  latestLapseKindOf,
+  reviveLapsedRemedy,
   recordEvents: recordSessionEvents,
 };
 
@@ -141,9 +152,34 @@ export function withdrawalSignals(
 export interface RulingSettled {
   readonly withdrawnMakeupId: string | null;
   readonly lapsedRemedyId: string | null;
+  /** PR #164 r1 Major 1: the remedy an earlier ruling lapsed, `held` again. */
+  readonly revivedRemedyId: string | null;
 }
 
-const NOTHING: RulingSettled = { withdrawnMakeupId: null, lapsedRemedyId: null };
+const NOTHING: RulingSettled = {
+  withdrawnMakeupId: null,
+  lapsedRemedyId: null,
+  revivedRemedyId: null,
+};
+
+/**
+ * PR #164 r1 Major 1 (FR-MAKEUP-1: what is owed follows the final outcome): an owing ruling brings
+ * back a `lapsed` remedy only when the session's latest lapse is a ruling's; an end's or a deletion's
+ * (`remedy_lapsed`) stays. `held`, the sweep offers it again with a fresh horizon (Q-8a).
+ */
+async function reviveAfterOwingRuling(
+  tx: Transaction,
+  store: MakeupWithdrawalStore,
+  sessionId: string,
+  remedy: { readonly id: string; readonly status: RemedyRowStatus },
+): Promise<RulingSettled> {
+  if (remedy.status !== 'lapsed') return NOTHING;
+  if ((await store.latestLapseKindOf(tx, sessionId)) !== 'remedy_lapsed_by_ruling') return NOTHING;
+  if (!(await store.reviveLapsedRemedy(tx, remedy.id))) {
+    throw new Error('sessions: a locked lapsed remedy left its state before its revival');
+  }
+  return { ...NOTHING, revivedRemedyId: remedy.id };
+}
 
 /**
  * 8a's ruling, 8b and 8d (this file's head, THE RULING), after `outcome` is written. `lockedOnly`
@@ -167,10 +203,10 @@ export async function settleAfterRuling(
     lockedOnly?: readonly RemedyRowStatus[];
   },
 ): Promise<RulingSettled> {
-  if (OWED_BY_RULING.has(outcome)) return NOTHING;
   const remedy = await store.remedyStateOf(tx, sessionId);
   if (remedy === null) return NOTHING;
   if (lockedOnly !== undefined && !lockedOnly.includes(remedy.status)) return NOTHING;
+  if (OWED_BY_RULING.has(outcome)) return reviveAfterOwingRuling(tx, store, sessionId, remedy);
   let withdrawnMakeupId: string | null = null;
   if (remedy.status === 'booked') {
     const makeup = unstartedMakeupOf(await store.makeupsOf(tx, sessionId), at);
@@ -189,5 +225,5 @@ export async function settleAfterRuling(
   await store.recordEvents(tx, [
     { enrollmentId, sessionId, kind: 'remedy_lapsed_by_ruling', occurredAt: at },
   ]);
-  return { withdrawnMakeupId, lapsedRemedyId: remedy.id };
+  return { withdrawnMakeupId, lapsedRemedyId: remedy.id, revivedRemedyId: null };
 }

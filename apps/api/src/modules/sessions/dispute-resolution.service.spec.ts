@@ -63,7 +63,9 @@ interface World {
   readonly completes?: boolean;
   /** 003:T131: the session's make-ups and its remedy, as the ruling's settlement reads them. */
   readonly makeups?: readonly { id: string; status: string; scheduledStartAt: Date }[];
-  readonly remedy?: { id: string; status: 'booked' | 'held' | 'proposed' } | null;
+  readonly remedy?: { id: string; status: 'booked' | 'held' | 'proposed' | 'lapsed' } | null;
+  /** PR #164 r1 Major 1: the kind of the session's latest lapse event. */
+  readonly lastLapse?: 'remedy_lapsed' | 'remedy_lapsed_by_ruling' | null;
 }
 
 function world({
@@ -74,6 +76,7 @@ function world({
   completes = false,
   makeups = [],
   remedy = null,
+  lastLapse = null,
 }: World = {}) {
   const journal: string[] = [];
   const logged: { fields: Record<string, unknown>; message: string }[] = [];
@@ -149,6 +152,11 @@ function world({
       holdRemedy: async () => true,
       lapseRemedy: async (_tx, id) => {
         journal.push(`lapse ${id}`);
+        return true;
+      },
+      latestLapseKindOf: async () => lastLapse,
+      reviveLapsedRemedy: async (_tx, id) => {
+        journal.push(`revive ${id}`);
         return true;
       },
       recordEvents: async (_tx, events) => {
@@ -587,5 +595,43 @@ describe('disputes.resolve: the make-up after the ruling (003:T131, Q-8a, Q-8b)'
     });
     await service.resolve(tx, ADMIN, input({ resolution: 'upheld' }));
     expect(journal.filter((line) => /^(withdraw|lapse)/.test(line))).toEqual([]);
+  });
+
+  // PR #164 r1 Major 1 (FR-MAKEUP-1: what is owed follows the final outcome): a second dispute's
+  // ruling owing the session again brings back a remedy an earlier ruling lapsed, `held` for the
+  // sweep's offer; an end's or a deletion's lapse is never revived.
+  it('a ruling owing again revives a remedy an earlier ruling lapsed, held for the sweep', async () => {
+    const { service, journal } = world({
+      frozen: 'teacher_no_show',
+      remedy: { id: REMEDY, status: 'lapsed' },
+      lastLapse: 'remedy_lapsed_by_ruling',
+    });
+    await service.resolve(tx, ADMIN, input({ resolution: 'upheld' }));
+    expect(journal.filter((line) => /^(withdraw|lapse|revive|events remedy)/.test(line))).toEqual([
+      `revive ${REMEDY}`,
+    ]);
+  });
+
+  it.each(['remedy_lapsed', null] as const)(
+    'a ruling owing again leaves lapsed a remedy whose latest lapse is %s (an end or a deletion)',
+    async (lastLapse) => {
+      const { service, journal } = world({
+        frozen: 'both_no_show',
+        remedy: { id: REMEDY, status: 'lapsed' },
+        lastLapse,
+      });
+      await service.resolve(tx, ADMIN, input({ resolution: 'upheld' }));
+      expect(journal.filter((line) => /^(withdraw|lapse|revive)/.test(line))).toEqual([]);
+    },
+  );
+
+  it('a ruling owing again changes nothing on an open remedy', async () => {
+    const { service, journal } = world({
+      frozen: 'teacher_no_show',
+      remedy: { id: REMEDY, status: 'proposed' },
+      lastLapse: 'remedy_lapsed_by_ruling',
+    });
+    await service.resolve(tx, ADMIN, input({ resolution: 'upheld' }));
+    expect(journal.filter((line) => /^(withdraw|lapse|revive)/.test(line))).toEqual([]);
   });
 });

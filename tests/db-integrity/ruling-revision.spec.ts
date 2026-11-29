@@ -549,6 +549,81 @@ describe('disputes.revise over the real tables (FR-472)', () => {
 });
 
 // ---------------------------------------------------------------------------------------------
+// 003:T131, PR #164 r1 Major 1 (SRS DEC-111, FR-MAKEUP-1 «what is owed follows the final outcome»,
+// FR-DISPUTE-7 as amended): a remedy a ruling lapsed comes back `held` once a later ruling owes it,
+// and the next offer proposes it again; an end's or a deletion's later lapse is never revived.
+// ---------------------------------------------------------------------------------------------
+
+/** The session's remedy row as the revival and the offer leave it. */
+async function remedyOf(w: World) {
+  const { rows } = await db.query<{
+    status: string;
+    offered_at: Date;
+    decided: boolean;
+  }>(
+    `SELECT status::text, offered_at, decided_at IS NOT NULL AS decided
+       FROM session_remedies WHERE session_id = $1::uuid`,
+    [w.sessionId],
+  );
+  return rows[0];
+}
+
+describe('a remedy a ruling lapsed, then owed again by a later revision (PR #164 r1 Major 1)', () => {
+  const offerer = () => {
+    const enrollments = createEnrollmentSide({ settings });
+    return (w: World, at: Date) =>
+      database.$transaction((tx) =>
+        createRemedyOffer({ enrollments, settings, clock: async () => at }).offer(tx, w.sessionId),
+      );
+  };
+
+  it('is held again, then proposed by the next offer with a new offered_at', async () => {
+    const w = await world({ status: 'teacher_no_show' });
+    const offerAt = offerer();
+    expect(await offerAt(w, new Date(addHours(w.endsAt, 1)))).not.toBeNull();
+    const first = await remedyOf(w);
+    await revise(w, 'done');
+    expect(await remedyOf(w)).toMatchObject({ status: 'lapsed', decided: true });
+    await revise(w, 'teacher_no_show');
+    expect(await remedyOf(w)).toMatchObject({ status: 'held', decided: false });
+    expect(await offerAt(w, new Date(addHours(w.endsAt, 2)))).not.toBeNull();
+    const after = await remedyOf(w);
+    expect(after?.status).toBe('proposed');
+    expect(after?.offered_at.getTime()).toBeGreaterThan(first?.offered_at.getTime() ?? Infinity);
+    const kinds = (await left(w)).events.map(({ kind }) => kind);
+    expect(kinds.filter((kind) => kind.startsWith('remedy_'))).toEqual([
+      'remedy_offered',
+      'remedy_lapsed_by_ruling',
+      'remedy_offered',
+    ]);
+  });
+
+  it('stays lapsed when its latest lapse is an end’s or a deletion’s, a ruling’s lapse before it', async () => {
+    const w = await world({ status: 'teacher_no_show' });
+    const offerAt = offerer();
+    expect(await offerAt(w, new Date(addHours(w.endsAt, 1)))).not.toBeNull();
+    await revise(w, 'done');
+    await revise(w, 'teacher_no_show');
+    expect(await offerAt(w, new Date(addHours(w.endsAt, 2)))).not.toBeNull();
+    // An enrollment's end, as `remaining-sessions.service.ts` lapses an open remedy: the row
+    // `lapsed`, one `remedy_lapsed` event after the ruling's.
+    await db.query(
+      `UPDATE session_remedies SET status = 'lapsed', decided_at = clock_timestamp()
+        WHERE session_id = $1::uuid`,
+      [w.sessionId],
+    );
+    await insertRow(db, 'session_events', {
+      enrollment_id: w.enrollmentId,
+      session_id: w.sessionId,
+      kind: 'remedy_lapsed',
+      occurred_at: new Date(addHours(new Date(), 1)).toISOString(),
+    });
+    await revise(w, 'both_no_show');
+    expect(await remedyOf(w)).toMatchObject({ status: 'lapsed', decided: true });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
 // The correction.
 // ---------------------------------------------------------------------------------------------
 
