@@ -39,7 +39,7 @@ afterAll(async () => {
 });
 
 const INSERT_TIME = `INSERT INTO makeup_times (teacher_user_id, day_of_week, start_time_local,
-    duration_minutes, timezone) VALUES ($1, $2, '20:00:00', $3, 'Africa/Cairo') RETURNING id`;
+    duration_minutes, timezone, updated_at) VALUES ($1, $2, '20:00:00', $3, 'Africa/Cairo', now()) RETURNING id`;
 
 async function makeupTime(probe: Db, teacherId: string): Promise<string> {
   const { rows } = await probe.query<{ id: string }>(INSERT_TIME, [teacherId, 3, 60]);

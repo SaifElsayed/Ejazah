@@ -332,6 +332,7 @@ A teacher's weekly make-up-only times (SRS DEC-111, FR-PROFILE-4 and FR-PROFILE-
 | duration_minutes | int | 30, 45 or 60 (§15 rule 85). A time hosts a make-up of its length or shorter, starting at its start (Q-2 (a)) |
 | timezone | text (IANA) | The teacher's zone at creation |
 | created_at | timestamptz | |
+| updated_at | timestamptz | §0's rule for a mutable table; only `deleted_at` ever changes *(added 2026-11-29, the owner's Q-s1-3 (b))* |
 | deleted_at | timestamptz, nullable | Removal by the teacher. DELETE and TRUNCATE are revoked from the application role (§15 rule 85); a removed time stays as the history of the make-ups booked on it |
 
 ### `teacher_credentials`
@@ -1696,6 +1697,6 @@ Amended on 2026-11-29 for T129 of `specs/003-booking/tasks.md` (B-MK, lane s1), 
 
 | # | Change | Migration |
 |---|---|---|
-| 82 | §4 new table `makeup_times` (`id`, `teacher_user_id` FK `users` RESTRICT with its plain index, `day_of_week` 0–6, `start_time_local`, `duration_minutes` 30, 45 or 60, `timezone` the zone at creation, `created_at`, `deleted_at`), owned by `catalog`: a teacher's weekly make-up-only times, never read by package booking and never referenced by `slot_holds` or `enrollments` (Q-1 (a)); §15 rule 85 (the checks; DELETE and TRUNCATE revoked) | `20261129105931_makeup_times` (B-MK) |
+| 82 | §4 new table `makeup_times` (`id`, `teacher_user_id` FK `users` RESTRICT with its plain index, `day_of_week` 0–6, `start_time_local`, `duration_minutes` 30, 45 or 60, `timezone` the zone at creation, `created_at`, `updated_at`, `deleted_at`), owned by `catalog`: a teacher's weekly make-up-only times, never read by package booking and never referenced by `slot_holds` or `enrollments` (Q-1 (a)); §15 rule 85 (the checks; DELETE and TRUNCATE revoked) | `20261129105931_makeup_times` (B-MK) |
 | 83 | §5 `sessions.makeup_time_id` (uuid, nullable, FK `makeup_times` RESTRICT, plain index; NULL on every existing row), set only on a make-up, §15 rule 86; `session_status` and `session_event_kind` gain `makeup_withdrawn`, each at its end, committed before use (55P04): a make-up the teacher's dispute withdrew before it started, never evaluated, owing nothing, and its event (Q-8 (a)); §15 rule 19 amended, both overlap exclusions re-created freeing `makeup_withdrawn` | the same |
 | 84 | §5 `remedy_status` gains `held`, at its end, committed before use: the remedy of a session whose make-up the teacher's dispute withdrew, until the ruling (Q-8 (a)); `session_remedies.placement` (new enum `remedy_placement`: `makeup_times`, `proposal`; NOT NULL, default `proposal`, so every existing row `proposal`) and `fallback_reason` (new enum `remedy_fallback_reason`: `no_free_occurrence`, `too_few_times`; nullable, NULL on every existing row); §15 rule 87 (Q-4 (a), Q-7 (a)) | the same |

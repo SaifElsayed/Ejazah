@@ -62,6 +62,7 @@ CREATE TABLE "makeup_times" (
     "duration_minutes" INTEGER NOT NULL,
     "timezone" TEXT NOT NULL,
     "created_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" TIMESTAMPTZ(6) NOT NULL,
     "deleted_at" TIMESTAMPTZ(6),
 
     CONSTRAINT "makeup_times_pkey" PRIMARY KEY ("id")
