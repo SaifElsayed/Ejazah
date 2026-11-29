@@ -1978,3 +1978,74 @@ describe('advance-remedies: a make-up times remedy at its deadline (003:T130; Q-
     ]);
   });
 });
+
+// PR #164 r1 Minor 2 (a) (the owner's «تمام موافق», 2026-11-29; FR-MAKEUP-1 as amended: the teacher's
+// dispute withdraws the make-up «until an Administrator rules»): a proposal remedy books nothing and
+// takes no counter while its session is disputed, as a make-up time's does (Q-s2-1 (a)). `counter`
+// and `counterOptions` refuse at entry; `accept` and `answerCounter` reach T029's `bookOn`, which
+// refuses under its locks (makeup-booking.service.spec.ts); the sweep's choice end waits.
+describe('a proposal remedy while its session is disputed (PR #164 r1 Minor 2)', () => {
+  const DISPUTED_LINE = {
+    sessionId: SESSION,
+    userId: STUDENT,
+    remedyId: REMEDY,
+    errorCode: 'REMEDY_NOT_OPEN',
+    reason: 'session_disputed',
+  };
+
+  beforeEach(() => {
+    session = { ...SESSION_ROW, status: 'disputed' };
+  });
+
+  it('counterOptions answers REMEDY_NOT_OPEN session_disputed, one info line, no option read', async () => {
+    const refused = await refusalOf(
+      services().counterOptions({ userId: STUDENT }, { sessionId: SESSION }, log),
+    );
+    expect(refused).toMatchObject({ code: 'REMEDY_NOT_OPEN', logged: true });
+    expect(refusalLines()).toEqual([DISPUTED_LINE]);
+    expect(calls.some(([name]) => name === 'teacherSlotsOf')).toBe(false);
+  });
+
+  it('counter answers REMEDY_NOT_OPEN session_disputed under the locks, writing no counter', async () => {
+    const refused = await refusalOf(
+      services().counter(
+        { userId: STUDENT },
+        { sessionId: SESSION, slotId: MONDAY_SLOT, localDate: '2026-11-09', idempotencyKey: KEY },
+        log,
+      ),
+    );
+    expect(refused).toMatchObject({ code: 'REMEDY_NOT_OPEN', logged: true });
+    expect(refusalLines()).toEqual([DISPUTED_LINE]);
+    expect(writes()).toEqual([]);
+  });
+
+  it('accept answers the booking’s refusal, nothing else written', async () => {
+    bookRefusal = new DomainError('REMEDY_NOT_OPEN');
+    const refused = await refusalOf(
+      services().accept({ userId: STUDENT }, { sessionId: SESSION }, log),
+    );
+    expect(refused.code).toBe('REMEDY_NOT_OPEN');
+    expect(writes()).toEqual([
+      ['bookOn', { remedyId: REMEDY, booking: 'proposal', operation: 'sessions.remedy.accept' }],
+    ]);
+  });
+
+  it('answerCounter’s acceptance answers the booking’s refusal, the counter left pending', async () => {
+    remedy = counterPending();
+    bookRefusal = new DomainError('REMEDY_NOT_OPEN');
+    expect((await refusalOf(answer(true))).code).toBe('REMEDY_NOT_OPEN');
+    expect(calls.some(([name]) => name === 'releaseCounter')).toBe(false);
+    expect(remedy).toMatchObject({ status: 'counter_proposed', counter: PENDING_COUNTER });
+  });
+
+  it('the choice end waits for the ruling: not_due, nothing booked, no warn line, no case, nothing reported', async () => {
+    now = CHOICE_CLOSES;
+    bookRefusal = new DomainError('REMEDY_NOT_OPEN');
+    expect(await windows().bookAtChoiceEnd(REMEDY)).toBe('not_due');
+    expect(remedy?.status).toBe('proposed');
+    expect(linesAt('warn')).toEqual([]);
+    expect(linesAt('info')).toEqual([]);
+    expect(handedOff).toEqual([]);
+    expect(reported).toEqual([]);
+  });
+});

@@ -967,3 +967,41 @@ describe('a make-up booked at once on a make-up time (003:T130)', () => {
     expect([...none.logged, ...settled.logged]).toEqual([]);
   });
 });
+
+// PR #164 r1 Minor 2 (a) (the owner's «تمام موافق», 2026-11-29; FR-MAKEUP-1 as amended): a disputed
+// session's proposal, or its pending counter, books nothing until the ruling, as its make-up time
+// does (Q-s2-1 (a)): `accept`, `answerCounter` and the sweep's two bookings all reach `bookOn`.
+describe('a booking while the session made up is disputed (PR #164 r1 Minor 2)', () => {
+  it.each<[string, MakeupBookingInput, RemedyToBook, string]>([
+    ['the proposal', PROPOSAL, remedyIn('proposed'), ENROLLMENT_SLOT],
+    [
+      'the counter',
+      COUNTER_INPUT,
+      remedyIn('counter_proposed'),
+      [ENROLLMENT_SLOT, COUNTER_SLOT].sort().join(','),
+    ],
+  ])(
+    'refuses %s REMEDY_NOT_OPEN, read under the locks, nothing written, one info line',
+    async (_name, input, first, slots) => {
+      const { booking, journal, logged } = world({
+        first,
+        decided: { ...first, sessionStatus: 'disputed' },
+      });
+      expect((await refusalOf(booking.bookOn(tx, input))).code).toBe('REMEDY_NOT_OPEN');
+      expect(journal).toEqual(locksWith(slots));
+      expect(logged).toEqual([
+        {
+          fields: {
+            remedyId: REMEDY,
+            sessionId: SESSION,
+            enrollmentId: ENROLLMENT,
+            operation: input.operation,
+            errorCode: 'REMEDY_NOT_OPEN',
+            reason: 'session_disputed',
+          },
+          message: 'A make-up booking was refused',
+        },
+      ]);
+    },
+  );
+});

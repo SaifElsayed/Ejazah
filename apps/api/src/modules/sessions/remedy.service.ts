@@ -132,6 +132,12 @@
 // retried while it starts at least L after the run, then handed to a `makeup_refused` case. The
 // nearest free occurrence's booking writes `action: 'booked_at_deadline'`. No free week, one warn line
 // `no_free_week` and the next run tries again.
+//
+// PR #164 r1 Minor 2 (a) (the owner's «تمام موافق», 2026-11-29). WHILE THE SESSION IS DISPUTED a
+// proposal remedy waits for the ruling, as a make-up time's does: `counterOptions` and `counter`
+// refuse `REMEDY_NOT_OPEN`, reason `session_disputed`; `accept`, `answerCounter` and the sweep's two
+// bookings are refused so by T029's `bookOn` under its locks, and the sweep's two answer `not_due`
+// (no retry, no case). A counter already pending stays pending; its window's end waits the same way.
 import {
   type CounterOption,
   type RemedyView,
@@ -706,6 +712,21 @@ export function createRemedyServices({
     return active;
   }
 
+  /**
+   * PR #164 r1 Minor 2 (a): no counter is read or written while the session is disputed, until the
+   * ruling, as no make-up time is (Q-s2-1 (a)).
+   */
+  function refuseWhileDisputed(
+    session: PartySessionRow,
+    remedy: RemedyRow,
+    ids: RefusalIds,
+    log: Logger,
+  ): void {
+    if (session.status === 'disputed') {
+      throw refusal(log, { ...ids, remedyId: remedy.id }, 'REMEDY_NOT_OPEN', 'session_disputed');
+    }
+  }
+
   /** The remedy, if its counter may be answered now (D1); else `REMEDY_NOT_OPEN`. */
   function answerable(
     remedy: RemedyRow | null,
@@ -1014,6 +1035,7 @@ export function createRemedyServices({
         const remedy = await store.remedyOf(tx, session.id);
         const now = await clock(tx);
         const active = counterable(remedy, now, { sessionId, userId }, log);
+        refuseWhileDisputed(session, active, { sessionId, userId }, log);
         const options = await optionsOf(tx, session, terms, active, now);
         return { options: options.map(optionOf) };
       }),
@@ -1035,6 +1057,7 @@ export function createRemedyServices({
             );
             const ids = { sessionId: asked.sessionId, userId };
             const active = counterable(remedy, now, ids, log);
+            refuseWhileDisputed(session, active, ids, log);
             const options = await optionsOf(tx, session, terms, active, now);
             const chosen = options.find(
               ({ slot, occurrence }) =>
@@ -1460,7 +1483,12 @@ export function createRemedyWindows({
         );
       } catch (error: unknown) {
         const refused = refusalOf(error);
-        if (refused === null) throw error;
+        if (refused === null) {
+          // PR #164 r1 Minor 2 (a): T029 refuses a disputed session's proposal under the locks the
+          // remedy was read under (its one info line); it waits for the ruling, no retry, no case.
+          if (error instanceof DomainError && error.code === 'REMEDY_NOT_OPEN') return 'not_due';
+          throw error;
+        }
         if (refused.cause === 'deadlock') return 'deadlocked';
         log.warn(
           {

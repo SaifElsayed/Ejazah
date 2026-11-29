@@ -12,7 +12,8 @@
 // pending counter's five columns cleared; one `makeup_booked` row. The enrollment's end and its slot's
 // release follow the new final session by themselves (`lastSessionDateOf`, FR-BOOK-10, FR-MAKEUP-5).
 // The proposal is booked from `awaiting_choice`, `proposed` or `counter_proposed`, the counter from
-// `counter_proposed` only; any other state (`frozen` included) is refused `REMEDY_NOT_OPEN`. The
+// `counter_proposed` only; any other state (`frozen` included) is refused `REMEDY_NOT_OPEN`, and so
+// (PR #164 r1 Minor 2 (a)) is every booking while the session made up is `disputed`. The
 // caller decides what precedes the booking (a choice, a withdrawn counter's row, a decline) on the
 // same transaction and the same locks, which it may take first.
 //
@@ -424,6 +425,11 @@ export function createMakeupBooking({
         ? null
         : await timeToBook(tx, remedy, booking, terms);
     if (remedy === null || time === null) throw refusal(ids, 'REMEDY_NOT_OPEN', 'not_open');
+    // PR #164 r1 Minor 2 (a): a disputed session's proposal or counter waits for the ruling, as its
+    // make-up time does (Q-s2-1 (a)), read under the session's lock; nothing written.
+    if (remedy.sessionStatus === 'disputed') {
+      throw refusal(ids, 'REMEDY_NOT_OPEN', 'session_disputed');
+    }
     if (booking === 'counter' && remedy.counter?.slotId !== counterSeen?.slotId) {
       // Every writer of a counter takes the accounts and the key first, held since `counterSeen`.
       throw new Error("sessions: a counter-proposal changed under the teacher's slots key");

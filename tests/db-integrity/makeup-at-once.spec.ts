@@ -488,6 +488,100 @@ describe('a teacher’s dispute against the make-up, its races (003:T131)', () =
   });
 });
 
+// PR #164 r1 Minor 2 (a) (the owner's «تمام موافق», 2026-11-29): a proposal remedy's `accept` racing
+// the teacher's dispute raise on its session. The accept first: the raise waits on its locks, then
+// withdraws the make-up just booked, the remedy `held`. The raise first: the accept waits on its
+// locks, then reads the session `disputed` under them and is refused `REMEDY_NOT_OPEN`, nothing
+// written. Never a make-up booked during the dispute.
+describe('a proposal’s accept against the teacher’s dispute raise (PR #164 r1 Minor 2)', () => {
+  /** The sessions services with every transaction they open being `tx`. */
+  function sessionsServicesOn(tx: Transaction) {
+    const on = new Proxy(database, {
+      get: (target, member) =>
+        member === '$transaction'
+          ? (work: (inner: Transaction) => Promise<unknown>) => work(tx)
+          : Reflect.get(target, member),
+    }) as Database;
+    return createSessionsServices({
+      notifications: NO_PUSH,
+      transactions: transactionsOver(on),
+      settings,
+      video: {} as never,
+      enrollmentSide: enrollments,
+      store: sessionsStore,
+      idempotency: new IdempotencyService<Transaction>({
+        store: new IdempotencyRepository(on),
+        settings,
+      }),
+    });
+  }
+
+  /** A Teacher-No-Show owed a proposal remedy on the enrollment's slot, three days ahead. */
+  async function owedProposal() {
+    const { offer } = await teacherWithTimes();
+    const one = await owed(offer);
+    const { localDate } = await dates();
+    await db.query(
+      `UPDATE session_remedies SET placement = 'proposal', proposed_date = $2::date
+        WHERE id = $1::uuid`,
+      [one.remedyId, localDate],
+    );
+    return { offer, one };
+  }
+
+  const raiseOn = (sessionId: string) => ({
+    sessionId,
+    reason: 'حضرتُ ولم يحضر الطالب',
+    idempotencyKey: `probe-${randomUUID()}`,
+  });
+
+  it('the accept first: the raise waits on its locks, then withdraws the make-up just booked, the remedy held', async () => {
+    const { offer, one } = await owedProposal();
+    const raised = await race(
+      (tx) =>
+        sessionsServicesOn(tx).remedy.accept(
+          { userId: one.studentId },
+          { sessionId: one.sessionId },
+          SILENT,
+        ),
+      () =>
+        sessionsServices().raiseDispute(
+          { userId: offer.teacherId },
+          raiseOn(one.sessionId),
+          SILENT,
+        ),
+    );
+    expect(raised).toMatchObject({ value: { status: 'open' } });
+    expect(await committed(one.sessionId, one.remedyId)).toEqual({
+      makeups: [{ status: 'makeup_withdrawn', makeup_time_id: null }],
+      remedy: 'held',
+    });
+  });
+
+  it('the raise first: the accept waits on its locks, then is refused REMEDY_NOT_OPEN, nothing written', async () => {
+    const { offer, one } = await owedProposal();
+    const accepted = await race(
+      (tx) =>
+        sessionsServicesOn(tx).raiseDispute(
+          { userId: offer.teacherId },
+          raiseOn(one.sessionId),
+          SILENT,
+        ),
+      () =>
+        sessionsServices().remedy.accept(
+          { userId: one.studentId },
+          { sessionId: one.sessionId },
+          SILENT,
+        ),
+    );
+    expect(accepted).toEqual({ code: 'REMEDY_NOT_OPEN' });
+    expect(await committed(one.sessionId, one.remedyId)).toEqual({
+      makeups: [],
+      remedy: 'proposed',
+    });
+  });
+});
+
 // 003:T134 (the owner's Q-p-3 (a) of 2026-11-29): the teacher record's fallbacks, sessions' read: his
 // sessions' remedies placed on the proposal with a reason, offered since the lookback's start, newest
 // first, bounded; another teacher's, an older one and one on the make-up times left out.
