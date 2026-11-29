@@ -23,6 +23,8 @@ export const SESSION_STATUS_LABEL: Readonly<Record<SessionStatus, MessageKey>> =
   disputed: 'status.session.disputed',
   // 003:T112 (FR-POSTPONE-5): a session its party postponed.
   postponed: 'status.session.postponed',
+  // 003:T131 (SRS FR-MAKEUP-1 as amended, Q-8a): a make-up the teacher's dispute withdrew.
+  makeup_withdrawn: 'status.session.makeupWithdrawn',
 };
 
 export interface PreSession {

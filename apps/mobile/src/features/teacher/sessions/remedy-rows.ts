@@ -21,6 +21,8 @@ const ROW: Readonly<Partial<Record<ListedRemedyStatus, RowLine>>> = {
   frozen: { key: 'teacher.counter.row.frozen', tone: 'neutral' },
   booked: { key: 'teacher.counter.row.booked', tone: 'success' },
   refund_case: { key: 'teacher.counter.row.refundCase', tone: 'neutral' },
+  // 003:T131 (Q-8a): its make-up withdrawn by the teacher's dispute, until the ruling.
+  held: { key: 'teacher.counter.row.held', tone: 'neutral' },
 };
 
 /** The row's line for the lists' `remedyStatus`; none without one. */

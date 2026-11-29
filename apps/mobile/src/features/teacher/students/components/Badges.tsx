@@ -32,6 +32,8 @@ const SESSION: Readonly<Record<SessionStatus, { key: MessageKey; tone: StatusTon
   disputed: { key: 'status.session.disputed', tone: 'warning' },
   // 003:T112 (FR-POSTPONE-5): a session its party postponed, owed a make-up.
   postponed: { key: 'status.session.postponed', tone: 'neutral' },
+  // 003:T131 (SRS FR-MAKEUP-1 as amended, Q-8a): a make-up the teacher's dispute withdrew.
+  makeup_withdrawn: { key: 'status.session.makeupWithdrawn', tone: 'neutral' },
 };
 
 /**
