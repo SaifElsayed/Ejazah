@@ -107,7 +107,12 @@ function offerAt(at: Date, store = remedyOfferStore) {
 
 async function confirmedWorld(): Promise<World> {
   const confirmed = await world();
-  await confirmEnrollment({ database, settings: worldSettings, notices: NO_PUSH, clock: () => NOW }).handle({
+  await confirmEnrollment({
+    database,
+    settings: worldSettings,
+    notices: NO_PUSH,
+    clock: () => NOW,
+  }).handle({
     paymentId: await order(confirmed.enrollmentId),
   });
   return confirmed;
@@ -243,7 +248,11 @@ describe('an accepted cancellation offers its make-up in its transaction (T028, 
       video: {} as never,
       enrollmentSide: enrollments,
       store: sessionsStore,
-      idempotency: { run: () => Promise.reject(new Error('probe: nothing keyed')) },
+      idempotency: {
+        run: () => Promise.reject(new Error('probe: nothing keyed')),
+        // 003:T130 (Q-s2-4; rule d): `sessions.remedy.book` keys on its own transaction; none here.
+        runOn: () => Promise.reject(new Error('probe: nothing keyed')),
+      },
       remedyOffer: offer,
       clock: async () => at,
     });

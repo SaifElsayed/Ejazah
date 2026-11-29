@@ -84,6 +84,8 @@ function remedyIn(
     counter: counter ? COUNTER : null,
     placement: 'proposal',
     programmeMonth: null,
+    // Round 2 (Q-s2-1 (a); rule d): the session made up, read under the locks.
+    sessionStatus: 'teacher_no_show',
     ...extra,
   };
 }
@@ -237,7 +239,9 @@ function world({
     store,
     occurrences: {
       readingOf: async (_tx, subject, now) => {
-        journal.push(`reading ${subject.sessionId} ${String(subject.lengthMinutes)} ${now.toISOString()}`);
+        journal.push(
+          `reading ${subject.sessionId} ${String(subject.lengthMinutes)} ${now.toISOString()}`,
+        );
         return reading;
       },
     },
@@ -853,14 +857,48 @@ describe('a make-up booked at once on a make-up time (003:T130)', () => {
     ['a proposal remedy', remedyIn('proposed')],
     ['a booked one', onTimes({ status: 'booked' })],
     ['a held one', onTimes({ status: 'held' })],
-  ] as const)('refuses %s REMEDY_NOT_OPEN, read under the locks, nothing written', async (_name, decided) => {
-    const { booking, journal } = world({
+  ] as const)(
+    'refuses %s REMEDY_NOT_OPEN, read under the locks, nothing written',
+    async (_name, decided) => {
+      const { booking, journal } = world({
+        first: onTimes(),
+        decided,
+        lockedFromRead: 2,
+        reading: { kept: 2, minimum: 2, occurrences: [free(TIME_A, '2026-11-18')] },
+      });
+      expect((await refusalOf(booking.bookOnTime(tx, PICK))).code).toBe('REMEDY_NOT_OPEN');
+      expect(journal).not.toContain('insert');
+    },
+  );
+
+  // The owner's «موافق» on Q-s2-1 (a), 2026-11-29: a disputed session's remedy books nothing until
+  // the ruling, the student's pick refused, the deadline left for a later run.
+  it('refuses a pick while the session is disputed REMEDY_NOT_OPEN, read under the locks, one line', async () => {
+    const { booking, journal, logged } = world({
       first: onTimes(),
-      decided,
+      decided: onTimes({ sessionStatus: 'disputed' }),
       lockedFromRead: 2,
       reading: { kept: 2, minimum: 2, occurrences: [free(TIME_A, '2026-11-18')] },
     });
     expect((await refusalOf(booking.bookOnTime(tx, PICK))).code).toBe('REMEDY_NOT_OPEN');
+    expect(journal).not.toContain('insert');
+    expect(logged.map(({ fields }) => fields['reason'])).toEqual(['session_disputed']);
+  });
+
+  it('answers not_due at the deadline while the session is disputed, nothing written', async () => {
+    const { booking, journal } = world({
+      first: onTimes(),
+      decided: onTimes({ sessionStatus: 'disputed' }),
+      lockedFromRead: 2,
+      reading: { kept: 2, minimum: 2, occurrences: [free(TIME_A, '2026-11-18')] },
+    });
+    expect(
+      await booking.bookOnTime(tx, {
+        remedyId: REMEDY,
+        occurrence: 'nearest_at_deadline',
+        operation: 'advance-remedies',
+      }),
+    ).toEqual({ outcome: 'not_due' });
     expect(journal).not.toContain('insert');
   });
 
@@ -900,7 +938,10 @@ describe('a make-up booked at once on a make-up time (003:T130)', () => {
     });
     expect(made.outcome).toBe('booked');
     expect(inserted).toEqual([
-      expect.objectContaining({ makeupTimeId: TIME_A, scheduledStartAt: new Date('2026-11-18T18:00:00Z') }),
+      expect.objectContaining({
+        makeupTimeId: TIME_A,
+        scheduledStartAt: new Date('2026-11-18T18:00:00Z'),
+      }),
     ]);
   });
 
@@ -916,7 +957,11 @@ describe('a make-up booked at once on a make-up time (003:T130)', () => {
       reading: { kept: 2, minimum: 2, occurrences: [free(TIME_A, '2026-11-18', 'taken')] },
     });
     expect(await none.booking.bookOnTime(tx, deadline)).toEqual({ outcome: 'none_free' });
-    const settled = world({ first: onTimes(), decided: onTimes({ status: 'booked' }), lockedFromRead: 2 });
+    const settled = world({
+      first: onTimes(),
+      decided: onTimes({ status: 'booked' }),
+      lockedFromRead: 2,
+    });
     expect(await settled.booking.bookOnTime(tx, deadline)).toEqual({ outcome: 'not_due' });
     expect([...none.journal, ...settled.journal]).not.toContain('insert');
     expect([...none.logged, ...settled.logged]).toEqual([]);

@@ -210,7 +210,7 @@ import type { RateLimiter } from '../platform/guards/rate-limit.guard.js';
 import { DEFAULT_LOCALE, type Locale } from '../platform/http/locale.js';
 import type { Gender, RequesterGender } from '../platform/guards/requester-gender.js';
 import type { LiveBus } from '../platform/live/live-bus.js';
-import { RequestLive, unboundBus } from '../platform/live/live-publisher.js';
+import { type LivePublisher, RequestLive, unboundBus } from '../platform/live/live-publisher.js';
 import type { LiveRegistry } from '../platform/live/live-registry.js';
 import { type Logger, requestLogger } from '../platform/logging/logger.js';
 import type { SettingsReader } from '../platform/settings/settings-reader.js';
@@ -772,6 +772,8 @@ export interface AdminSurfaceServices {
       tx: Transaction,
       actorId: string,
       input: z.output<typeof sessionsReviewReviseInput>,
+      // 003:T131 (Q-s2-3 (a)): the request's after-commit list, for a withdrawn make-up's signals.
+      live?: LivePublisher,
     ): Promise<{
       readonly outcome: z.input<typeof sessionsReviewReviseOutput>;
       readonly replayed: boolean;
@@ -797,12 +799,16 @@ export interface AdminSurfaceServices {
       tx: Transaction,
       actorId: string,
       input: z.output<typeof disputesResolveInput>,
+      // 003:T131 (Q-s2-3 (a)).
+      live?: LivePublisher,
     ): Answer<typeof disputesResolveOutput>;
     /** T059: a ruling's revision, keyed on the call's transaction; `replayed` from the key's row. */
     revise(
       tx: Transaction,
       actorId: string,
       input: z.output<typeof disputesReviseInput>,
+      // 003:T131 (Q-s2-3 (a)).
+      live?: LivePublisher,
     ): Promise<{
       readonly outcome: z.input<typeof disputesReviseOutput>;
       readonly replayed: boolean;

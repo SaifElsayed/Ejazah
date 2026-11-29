@@ -133,14 +133,19 @@ function world(options: WorldOptions = {}) {
   const all = options.pages ?? [];
   const enrollments: Pick<EnrollmentSide, 'enrollmentPage' | 'eventsOf' | 'enrollmentFor'> = {
     enrollmentPage: async (_tx, filter, cursor, batchSize): Promise<EnrollmentPage> => {
-      pages.push({ filter, ...(cursor === undefined ? {} : { cursor }), ...(batchSize === undefined ? {} : { batchSize }) });
+      pages.push({
+        filter,
+        ...(cursor === undefined ? {} : { cursor }),
+        ...(batchSize === undefined ? {} : { batchSize }),
+      });
       const size = batchSize ?? SETTINGS['admin_list_page_size'] ?? 0;
       const matching = all.filter(
         (one) =>
           (filter.status === undefined || one.status === filter.status) &&
           (filter.enrollmentIds === undefined || filter.enrollmentIds.includes(one.enrollmentId)),
       );
-      const start = cursor === undefined ? 0 : matching.findIndex((one) => one.enrollmentId === cursor) + 1;
+      const start =
+        cursor === undefined ? 0 : matching.findIndex((one) => one.enrollmentId === cursor) + 1;
       const rows = matching.slice(start, start + size + 1);
       const items = rows.slice(0, size);
       const last = items.at(-1);
@@ -178,7 +183,13 @@ function world(options: WorldOptions = {}) {
     namesOf: async (_tx, ids) =>
       new Map(
         ids.flatMap((one) => {
-          const name = (options.names ?? new Map([[STUDENT, 'آمال'], [TEACHER, 'سارة']])).get(one);
+          const name = (
+            options.names ??
+            new Map([
+              [STUDENT, 'آمال'],
+              [TEACHER, 'سارة'],
+            ])
+          ).get(one);
           return name === undefined ? [] : [[one, name] as const];
         }),
       ),
@@ -277,7 +288,10 @@ describe('sessions.monitor.list (T024, FR-479, FR-451)', () => {
   });
 
   it('passes the status and the cursor on, and turns the dates into enrollment ids from sessions’ own table', async () => {
-    const { monitor, pages, asked } = world({ pages: [item(3), item(2), item(1)], datesFound: [id(1), id(3)] });
+    const { monitor, pages, asked } = world({
+      pages: [item(3), item(2), item(1)],
+      datesFound: [id(1), id(3)],
+    });
     const answer = await monitor.list(tx, ADMIN, {
       status: 'confirmed',
       from: '2026-11-01',
@@ -286,7 +300,11 @@ describe('sessions.monitor.list (T024, FR-479, FR-451)', () => {
     });
     expect(asked[0]).toBe('dates 2026-11-01 2026-11-30');
     expect(pages).toEqual([
-      { filter: { status: 'confirmed', enrollmentIds: [id(1), id(3)] }, cursor: id(3), batchSize: 2 },
+      {
+        filter: { status: 'confirmed', enrollmentIds: [id(1), id(3)] },
+        cursor: id(3),
+        batchSize: 2,
+      },
     ]);
     expect(answer.items.map(({ enrollmentId }) => enrollmentId)).toEqual([id(1)]);
     expect(answer.nextCursor).toBeUndefined();
@@ -417,7 +435,9 @@ describe('sessions.monitor.get (T024, FR-479; R-323 GAP-1, GAP-4; FR-439; FR-454
     // Session 1's window closed on 11-06; session 2's is open; 3 to 5 have remedies; 6 is disputed;
     // 7 was disputed once and resolved; 8 and 9 are scheduled. 003:T131 (Q-8d (a); rule d): 3's
     // make-up, 9, has not started inside 3's window, so 3 is correctable now.
-    expect([...byNumber.values()].map(({ cancellable, correctable }) => [cancellable, correctable])).toEqual([
+    expect(
+      [...byNumber.values()].map(({ cancellable, correctable }) => [cancellable, correctable]),
+    ).toEqual([
       [false, false],
       [false, true],
       [false, true],
@@ -472,6 +492,8 @@ describe('sessions.monitor.get (T024, FR-479; R-323 GAP-1, GAP-4; FR-439; FR-454
       choiceClosesAt: '2026-10-29T00:00:00.000Z',
       caseId: id(61),
       decidedAt: '2026-10-23T00:00:00.000Z',
+      // 003:T130 (Q-9 (a)): every remedy carries its placement (round 1 missed this one).
+      placement: 'proposal',
     });
   });
 
@@ -481,7 +503,12 @@ describe('sessions.monitor.get (T024, FR-479; R-323 GAP-1, GAP-4; FR-439; FR-454
       sessions,
       counts: new Map([[id(1), 2]]),
       cases: [
-        { caseId: id(61), reason: 'refund_choice', status: 'open', createdAt: new Date('2026-10-23T00:00:00Z') },
+        {
+          caseId: id(61),
+          reason: 'refund_choice',
+          status: 'open',
+          createdAt: new Date('2026-10-23T00:00:00Z'),
+        },
       ],
       requests: [
         {
@@ -684,7 +711,11 @@ describe('sessions.monitor.get (T024, FR-479; R-323 GAP-1, GAP-4; FR-439; FR-454
       const { monitor } = world({
         pages: [item(1, { status: 'cancelled' })],
         enrollmentEvents: [
-          { kind: 'cancelled', cancellationReason: 'admin', occurredAt: new Date('2026-11-06T09:00:00Z') },
+          {
+            kind: 'cancelled',
+            cancellationReason: 'admin',
+            occurredAt: new Date('2026-11-06T09:00:00Z'),
+          },
         ],
         cases: [
           { caseId: id(60), reason: 'student_fault_confirmed', status: 'open', createdAt: opened },
@@ -700,7 +731,12 @@ describe('sessions.monitor.get (T024, FR-479; R-323 GAP-1, GAP-4; FR-439; FR-454
         {
           pages: [item(1, { status: 'terminated_no_show' })],
           cases: [
-            { caseId: id(60), reason: 'absence_termination', status: 'dismissed', createdAt: opened },
+            {
+              caseId: id(60),
+              reason: 'absence_termination',
+              status: 'dismissed',
+              createdAt: opened,
+            },
           ],
         },
       ],
@@ -712,7 +748,12 @@ describe('sessions.monitor.get (T024, FR-479; R-323 GAP-1, GAP-4; FR-439; FR-454
             { kind: 'cancelled', cancellationReason: 'teacher_suspended', occurredAt: opened },
           ],
           cases: [
-            { caseId: id(60), reason: 'student_fault_confirmed', status: 'open', createdAt: opened },
+            {
+              caseId: id(60),
+              reason: 'student_fault_confirmed',
+              status: 'open',
+              createdAt: opened,
+            },
           ],
         },
       ],
@@ -749,7 +790,10 @@ describe('sessions.monitor.get (T024, FR-479; R-323 GAP-1, GAP-4; FR-439; FR-454
     it.each<[string, Partial<WorldOptions>, string]>([
       [
         'a complaint’s, the enrollment window',
-        { pages: [item(1, { status: 'terminated_no_show' })], cases: [open('absence_termination')] },
+        {
+          pages: [item(1, { status: 'terminated_no_show' })],
+          cases: [open('absence_termination')],
+        },
         '2026-11-13T09:00:00.000Z',
       ],
       [
@@ -825,7 +869,6 @@ describe('sessions.monitor.get (T024, FR-479; R-323 GAP-1, GAP-4; FR-439; FR-454
       expect(enrollment).not.toHaveProperty('slotHeldUntil');
       expect(enrollment).not.toHaveProperty('slotReleasedAt');
     });
-
   });
 
   describe('restorableUntil read as step 1 reads the closing (T073; Q4 (a))', () => {
@@ -943,7 +986,12 @@ describe('sessions.monitor.get (T024, FR-479; R-323 GAP-1, GAP-4; FR-439; FR-454
     expect(asked).toEqual([]);
     expect(logged).toEqual([
       {
-        fields: { adminId: ADMIN, enrollmentId: id(1), errorCode: 'NOT_FOUND', reason: 'not_found' },
+        fields: {
+          adminId: ADMIN,
+          enrollmentId: id(1),
+          errorCode: 'NOT_FOUND',
+          reason: 'not_found',
+        },
         message: 'An enrollment monitor read was refused',
       },
     ]);

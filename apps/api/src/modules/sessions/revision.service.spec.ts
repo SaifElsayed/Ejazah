@@ -34,6 +34,8 @@ const MAKEUP = '0199d0a0-0000-7000-8000-000000000059';
 const REMEDY = '0199d0a0-0000-7000-8000-0000000000c1';
 const STARTED = new Date('2026-11-09T09:00:00Z');
 const LATER_START = new Date('2026-11-10T18:00:00Z');
+const PARTY_STUDENT = '0199d0a0-0000-7000-8000-0000000000b1';
+const PARTY_TEACHER = '0199d0a0-0000-7000-8000-0000000000b2';
 const REVISE = {
   disputeId: DISPUTE,
   outcome: 'done' as const,
@@ -97,7 +99,16 @@ function world({
     disputesOfSession: async () => disputes,
     sessionToRevise: async () =>
       session
-        ? { id: SESSION, enrollmentId: ENROLLMENT, status, scheduledEndAt: END, makeupStartsAt }
+        ? {
+            id: SESSION,
+            enrollmentId: ENROLLMENT,
+            status,
+            scheduledEndAt: END,
+            makeupStartsAt,
+            // Round 2 (Q-s2-3 (a); rule d): the session's two parties, told of a withdrawal.
+            studentUserId: PARTY_STUDENT,
+            teacherUserId: PARTY_TEACHER,
+          }
         : null,
     revisionsOf: async () => [],
     lockSessions: async (_tx, ids) => {
@@ -127,7 +138,9 @@ function world({
         return true;
       },
       recordEvents: async (_tx, events) => {
-        journal.push(`events ${events.map(({ kind, sessionId }) => `${kind}:${sessionId ?? ''}`).join(',')}`);
+        journal.push(
+          `events ${events.map(({ kind, sessionId }) => `${kind}:${sessionId ?? ''}`).join(',')}`,
+        );
       },
     },
     writeOutcome: async (_tx, write) => {
@@ -486,6 +499,51 @@ describe('a revision or a correction before the make-up starts (003:T131, Q-8d)'
       fields: { sessionId: SESSION, makeupSessionId: MAKEUP, action: 'makeup_withdrawn' },
       message: 'A ruling withdrew the make-up',
     });
+  });
+
+  // The owner's «موافق» on Q-s2-3 (a), 2026-11-29 (Q-10 (a)): a ruling's withdrawal tells both
+  // parties on the live channel after the commit, queued inside the keyed effect.
+  it('tells both parties of the withdrawal, the session, the make-up and the enrollment', async () => {
+    const { service } = world({
+      makeupStartsAt: LATER_START,
+      makeups: [scheduled],
+      remedy: booked,
+    });
+    const signals: { to: readonly string[]; event: unknown }[] = [];
+    const live = {
+      afterCommit: (to: readonly string[], event: unknown) => void signals.push({ to, event }),
+    };
+    await service.reviseRuling(tx, ADMIN, REVISE, live as never);
+    const both = [PARTY_STUDENT, PARTY_TEACHER];
+    expect(signals).toEqual([
+      { to: both, event: { type: 'session', sessionId: SESSION, enrollmentId: ENROLLMENT } },
+      { to: both, event: { type: 'session', sessionId: MAKEUP, enrollmentId: ENROLLMENT } },
+      { to: both, event: { type: 'enrollment', enrollmentId: ENROLLMENT } },
+    ]);
+  });
+
+  it('tells no one when nothing is withdrawn, and a correction’s withdrawal both', async () => {
+    const none = world({ remedy: { id: REMEDY, status: 'proposed' } });
+    const signals: unknown[] = [];
+    const live = {
+      afterCommit: (_to: readonly string[], event: unknown) => void signals.push(event),
+    };
+    await none.service.reviseRuling(tx, ADMIN, REVISE, live as never);
+    expect(signals).toEqual([]);
+    const corrected = world({
+      status: 'teacher_no_show',
+      disputes: [],
+      makeupStartsAt: LATER_START,
+      makeups: [scheduled],
+      remedy: booked,
+    });
+    await corrected.service.correctOutcome(
+      tx,
+      ADMIN,
+      { ...CORRECT, outcome: 'done' },
+      live as never,
+    );
+    expect(signals).toHaveLength(3);
   });
 
   it('a correction that still owes leaves the make-up booked', async () => {

@@ -32,6 +32,8 @@ export interface RemedyToBook {
   readonly placement: 'makeup_times' | 'proposal';
   /** 003:T130 (Q-12 (a)): the original's programme month, which its make-up copies; null for none. */
   readonly programmeMonth: number | null;
+  /** 003:T130 (Q-s2-1 (a)): the session made up's status; `disputed` books nothing on a make-up time. */
+  readonly sessionStatus: string;
 }
 
 /** The remedy and its session's parties, no lock; null when absent or its session soft-deleted. */
@@ -54,13 +56,14 @@ export async function remedyToBook(tx: Client, remedyId: string): Promise<Remedy
           studentUserId: true,
           teacherUserId: true,
           programmeMonth: true,
+          status: true,
         },
       },
     },
   });
   if (row === null) return null;
   const { session, counterSlotId, counterDate, counterStartTimeLocal, counterTimezone } = row;
-  const { programmeMonth, ...parties } = session;
+  const { programmeMonth, status: sessionStatus, ...parties } = session;
   return {
     id: row.id,
     sessionId: row.sessionId,
@@ -68,6 +71,7 @@ export async function remedyToBook(tx: Client, remedyId: string): Promise<Remedy
     proposedDate: row.proposedDate,
     placement: row.placement,
     programmeMonth,
+    sessionStatus,
     ...parties,
     // Rule 42: the `counter_*` columns are set together, exactly while `counter_proposed`.
     counter:

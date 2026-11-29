@@ -66,6 +66,36 @@ export async function teacherJoinedAny(
   return joined !== null;
 }
 
+/**
+ * Of `sessionIds`, those with a make-up (not withdrawn) whose room the teacher joined (Q-8c, the
+ * provider's `joined` event): his raise on them is refused, so `sessions.get` offers none. No lock;
+ * over `session_participant_events`' user index, bounded by the ids.
+ */
+export async function attendedMakeupsOf(
+  tx: Pick<Transaction, 'sessionParticipantEvent'>,
+  sessionIds: readonly string[],
+  teacherUserId: string,
+): Promise<ReadonlySet<string>> {
+  if (sessionIds.length === 0) return new Set();
+  const rows = await tx.sessionParticipantEvent.findMany({
+    where: {
+      userId: teacherUserId,
+      eventType: 'joined',
+      session: {
+        makeupForSessionId: { in: [...sessionIds] },
+        status: { not: 'makeup_withdrawn' },
+        deletedAt: null,
+      },
+    },
+    select: { session: { select: { makeupForSessionId: true } } },
+  });
+  return new Set(
+    rows.flatMap(({ session }) =>
+      session.makeupForSessionId === null ? [] : [session.makeupForSessionId],
+    ),
+  );
+}
+
 /** The make-up `makeup_withdrawn` where it is still `scheduled`; whether the row moved. */
 export async function withdrawMakeup(tx: Client, makeupId: string): Promise<boolean> {
   const { count } = await tx.session.updateMany({

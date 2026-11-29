@@ -66,6 +66,7 @@ import {
 } from '../../platform/errors/domain-error.js';
 import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import type { IdempotencyService } from '../../platform/idempotency/idempotency.service.js';
+import type { LivePublisher } from '../../platform/live/live-publisher.js';
 import type { Logger } from '../../platform/logging/logger.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import {
@@ -84,6 +85,7 @@ import {
   makeupWithdrawalStore,
   scheduledMakeupIds,
   settleAfterRuling,
+  withdrawalSignals,
 } from './makeup-withdrawal.service.js';
 import { lockRows } from './remaining-sessions.repository.js';
 import { lockRemedyOfSession } from './remedy-offer.repository.js';
@@ -113,7 +115,9 @@ export interface RevisionStore {
   makeupsOf(
     tx: Transaction,
     sessionId: string,
-  ): Promise<readonly { readonly id: string; readonly status: string; readonly scheduledStartAt: Date }[]>;
+  ): Promise<
+    readonly { readonly id: string; readonly status: string; readonly scheduledStartAt: Date }[]
+  >;
   /** 003:T131: the session's remedy row, `FOR UPDATE`, after the sessions. */
   lockRemedyOfSession(tx: Transaction, sessionId: string): Promise<void>;
   /** 003:T131: what a ruling leaves owed (`settleAfterRuling`). */
@@ -145,12 +149,15 @@ export interface Revisions {
     tx: Transaction,
     adminId: string,
     input: DisputesReviseInput,
+    /** 003:T131 (Q-s2-3 (a)): the request's after-commit list, for a withdrawal's signals. */
+    live?: LivePublisher,
   ): Promise<Keyed<DisputesReviseOutput>>;
   /** `sessions.review.revise` (this file's head). */
   correctOutcome(
     tx: Transaction,
     adminId: string,
     input: SessionsReviewReviseInput,
+    live?: LivePublisher,
   ): Promise<Keyed<SessionsReviewReviseOutput>>;
   /** `disputes.get`'s `revisable` and `revisions`, read with no lock. */
   revisionView(
@@ -246,9 +253,17 @@ export function createRevisions({
   const settle = async (
     tx: Transaction,
     write: { sessionId: string; enrollmentId: string; outcome: string; at: Date },
+    session: SessionToRevise,
+    live: LivePublisher | undefined,
   ): Promise<void> => {
     const settled = await settleAfterRuling(tx, store.withdrawal, write);
     if (settled.withdrawnMakeupId !== null) {
+      // Q-s2-3 (a): inside the keyed effect, so a replay tells nothing.
+      withdrawalSignals(live, session, {
+        enrollmentId: write.enrollmentId,
+        sessionId: write.sessionId,
+        makeupSessionId: settled.withdrawnMakeupId,
+      });
       log.warn(
         {
           sessionId: write.sessionId,
@@ -265,6 +280,7 @@ export function createRevisions({
     tx: Transaction,
     adminId: string,
     input: DisputesReviseInput,
+    live: LivePublisher | undefined,
   ): Promise<DisputesReviseOutput> => {
     const { disputeId } = input;
     const seen = await store.disputeOf(tx, disputeId);
@@ -312,7 +328,12 @@ export function createRevisions({
       at: window.now,
       event: { kind: 'dispute_revised', disputeId, outcomeBefore: previousStatus },
     });
-    await settle(tx, { sessionId, enrollmentId, outcome: input.outcome, at: window.now });
+    await settle(
+      tx,
+      { sessionId, enrollmentId, outcome: input.outcome, at: window.now },
+      session,
+      live,
+    );
     const terms = await enrollments.enrollmentFor(tx, enrollmentId);
     const notUndone: DisputesReviseOutput['notUndone'] = [
       ...(dispute.resolution === 'party_suspended' || dispute.resolution === 'party_banned'
@@ -332,6 +353,7 @@ export function createRevisions({
     tx: Transaction,
     adminId: string,
     input: SessionsReviewReviseInput,
+    live: LivePublisher | undefined,
   ): Promise<SessionsReviewReviseOutput> => {
     const { sessionId } = input;
     const seen = await store.sessionToRevise(tx, sessionId);
@@ -372,7 +394,12 @@ export function createRevisions({
       at: window.now,
       event: { kind: 'outcome_corrected', outcomeBefore: previousStatus },
     });
-    await settle(tx, { sessionId, enrollmentId, outcome: input.outcome, at: window.now });
+    await settle(
+      tx,
+      { sessionId, enrollmentId, outcome: input.outcome, at: window.now },
+      session,
+      live,
+    );
     log.info(
       { ...ids, previousStatus, sessionStatus: input.outcome },
       'A session outcome was corrected',
@@ -381,7 +408,7 @@ export function createRevisions({
   };
 
   return {
-    reviseRuling: (tx, adminId, input) =>
+    reviseRuling: (tx, adminId, input, live) =>
       idempotency.runOn(
         tx,
         {
@@ -390,10 +417,10 @@ export function createRevisions({
           actorId: adminId,
           input: withoutKey(input),
         },
-        (keyed) => revise(keyed, adminId, input),
+        (keyed) => revise(keyed, adminId, input, live),
       ),
 
-    correctOutcome: (tx, adminId, input) =>
+    correctOutcome: (tx, adminId, input, live) =>
       idempotency.runOn(
         tx,
         {
@@ -402,7 +429,7 @@ export function createRevisions({
           actorId: adminId,
           input: withoutKey(input),
         },
-        (keyed) => correct(keyed, adminId, input),
+        (keyed) => correct(keyed, adminId, input, live),
       ),
 
     revisionView: async (tx, dispute) => {

@@ -16,6 +16,9 @@ export interface SessionToRevise {
   readonly scheduledEndAt: Date;
   /** 003:T131 (Q-8d (a)): its make-up's own start; null while none is booked. */
   readonly makeupStartsAt: Date | null;
+  /** 003:T131 (Q-s2-3 (a)): the session's own copies of its parties, told of a withdrawal. */
+  readonly studentUserId: string;
+  readonly teacherUserId: string;
 }
 
 /** The session, with no lock; null when there is none (a soft-deleted one left out, T148). */
@@ -30,6 +33,8 @@ export async function sessionToRevise(
       enrollmentId: true,
       status: true,
       scheduledEndAt: true,
+      studentUserId: true,
+      teacherUserId: true,
     },
   });
   if (row === null) return null;
@@ -39,6 +44,8 @@ export async function sessionToRevise(
     status: row.status,
     scheduledEndAt: row.scheduledEndAt,
     makeupStartsAt: await makeupStartsAtOf(tx, sessionId),
+    studentUserId: row.studentUserId,
+    teacherUserId: row.teacherUserId,
   };
 }
 

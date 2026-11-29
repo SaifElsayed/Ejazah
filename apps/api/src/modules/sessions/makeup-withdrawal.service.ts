@@ -16,6 +16,7 @@
 //   (ERD changelog row 85), never an end's `remedy_lapsed`. An open remedy with no make-up lapses the
 //   same way: what is owed follows the final outcome (FR-462).
 import type { Transaction } from '../../platform/db/prisma.repository.js';
+import type { LivePublisher } from '../../platform/live/live-publisher.js';
 import {
   holdRemedy,
   lapseRemedy,
@@ -113,6 +114,27 @@ export async function withdrawOnDispute(
   }
   await withdraw(tx, store, enrollmentId, makeup, at);
   return makeup.id;
+}
+
+/**
+ * 003:T131 (the owner's «موافق» on Q-s2-3 (a), Q-10 (a)): a withdrawn make-up told to both parties on
+ * the live channel after the commit, the session, its make-up and the enrollment; no push.
+ */
+export function withdrawalSignals(
+  live: LivePublisher | undefined,
+  parties: { readonly studentUserId: string; readonly teacherUserId: string },
+  ids: {
+    readonly enrollmentId: string;
+    readonly sessionId: string;
+    readonly makeupSessionId: string;
+  },
+): void {
+  if (live === undefined) return;
+  const both = [parties.studentUserId, parties.teacherUserId];
+  const { enrollmentId } = ids;
+  live.afterCommit(both, { type: 'session', sessionId: ids.sessionId, enrollmentId });
+  live.afterCommit(both, { type: 'session', sessionId: ids.makeupSessionId, enrollmentId });
+  live.afterCommit(both, { type: 'enrollment', enrollmentId });
 }
 
 /** What a ruling's settlement did, for its caller's lines. */

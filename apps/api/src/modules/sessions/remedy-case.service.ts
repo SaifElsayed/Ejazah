@@ -86,7 +86,8 @@ const HANDED_FROM: Readonly<Record<RemedyCaseReason, readonly RemedyStatus[]>> =
   refund_choice: ['awaiting_choice'],
   counter_unanswered: ['counter_proposed'],
   makeup_refused: ['proposed', 'awaiting_choice'],
-  admin_opened_for_student: ['awaiting_choice', 'proposed', 'counter_proposed', 'frozen'],
+  // 003:T131 (item 7 (c)): a held remedy, its make-up withdrawn until the ruling, as an open one.
+  admin_opened_for_student: ['awaiting_choice', 'proposed', 'counter_proposed', 'frozen', 'held'],
 };
 
 /**

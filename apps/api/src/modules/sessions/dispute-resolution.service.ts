@@ -71,6 +71,7 @@ import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { LockedTable } from '../../platform/db/row-lock.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
+import type { LivePublisher } from '../../platform/live/live-publisher.js';
 import type { Logger } from '../../platform/logging/logger.js';
 import { lockAccount, lockApplication, type StandingService } from '../identity/index.js';
 import {
@@ -94,6 +95,7 @@ import {
   makeupWithdrawalStore,
   scheduledMakeupIds,
   settleAfterRuling,
+  withdrawalSignals,
 } from './makeup-withdrawal.service.js';
 import {
   lockRows,
@@ -133,7 +135,9 @@ export interface DisputeResolutionStore extends StandingLockStore {
   makeupsOf(
     tx: Transaction,
     sessionId: string,
-  ): Promise<readonly { readonly id: string; readonly status: string; readonly scheduledStartAt: Date }[]>;
+  ): Promise<
+    readonly { readonly id: string; readonly status: string; readonly scheduledStartAt: Date }[]
+  >;
   /** 003:T131: the session's remedy row, `FOR UPDATE`, after the sessions. */
   lockRemedyOfSession(tx: Transaction, sessionId: string): Promise<void>;
   /** 003:T131: what a ruling leaves owed (`settleAfterRuling`). */
@@ -163,6 +167,8 @@ export interface DisputeResolution {
     tx: Transaction,
     adminId: string,
     input: DisputesResolveInput,
+    /** 003:T131 (Q-s2-3 (a)): the request's after-commit list, for a withdrawal's signals. */
+    live?: LivePublisher,
   ): Promise<DisputesResolveOutput>;
 }
 
@@ -275,7 +281,7 @@ export function createDisputeResolution({
   };
 
   return {
-    resolve: async (tx, adminId, input) => {
+    resolve: async (tx, adminId, input, live) => {
       const { disputeId } = input;
       const seenDispute = await store.disputeOf(tx, disputeId);
       if (seenDispute === null)
@@ -355,6 +361,12 @@ export function createDisputeResolution({
         ...(standingParty === undefined ? {} : { lockedOnly: [...OPEN_REMEDY_STATUSES] }),
       });
       if (settled.withdrawnMakeupId !== null) {
+        // Q-s2-3 (a): both parties told after the commit (the session's own copies, ADR 0010).
+        withdrawalSignals(live, session, {
+          enrollmentId,
+          sessionId,
+          makeupSessionId: settled.withdrawnMakeupId,
+        });
         log.warn(
           {
             sessionId,

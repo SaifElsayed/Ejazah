@@ -88,7 +88,11 @@ beforeAll(async () => {
     }),
     enrollmentSide: createEnrollmentSide({ settings }),
     store: sessionsStore,
-    idempotency: { run: () => Promise.reject(new Error('nothing is keyed here')) },
+    idempotency: {
+      run: () => Promise.reject(new Error('nothing is keyed here')),
+      // 003:T130 (Q-s2-4; rule d): `sessions.remedy.book` keys on its own transaction; none here.
+      runOn: () => Promise.reject(new Error('nothing is keyed here')),
+    },
   });
 });
 

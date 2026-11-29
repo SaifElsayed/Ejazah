@@ -81,6 +81,7 @@ import {
   type MakeupWithdrawalStore,
   makeupWithdrawalStore,
   scheduledMakeupIds,
+  withdrawalSignals,
   withdrawOnDispute,
 } from './makeup-withdrawal.service.js';
 import { lockRemedyOfSession } from './remedy-offer.repository.js';
@@ -263,7 +264,13 @@ export function createDisputeRaise({
             // 8c, read again under the locks: the make-ups' rooms the teacher joined.
             makeups = await store.withdrawal.makeupsOf(tx, sessionId);
             const held = makeups.filter(({ status: one }) => one !== 'makeup_withdrawn');
-            if (await store.teacherJoinedAny(tx, held.map(({ id }) => id), userId)) {
+            if (
+              await store.teacherJoinedAny(
+                tx,
+                held.map(({ id }) => id),
+                userId,
+              )
+            ) {
               throw refusal(log, ids, 'NOT_DISPUTABLE', 'makeup_attended');
             }
           }
@@ -307,11 +314,11 @@ export function createDisputeRaise({
           if (makeupSessionId !== null) {
             withdrawn.makeupSessionId = makeupSessionId;
             // Q-10 (a): inside the keyed effect, so a replay tells nothing; sent after the commit.
-            const both = [session.studentUserId, session.teacherUserId];
-            const enrollmentId = session.enrollmentId;
-            live?.afterCommit(both, { type: 'session', sessionId, enrollmentId });
-            live?.afterCommit(both, { type: 'session', sessionId: makeupSessionId, enrollmentId });
-            live?.afterCommit(both, { type: 'enrollment', enrollmentId });
+            withdrawalSignals(live, session, {
+              enrollmentId: session.enrollmentId,
+              sessionId,
+              makeupSessionId,
+            });
           }
           return { disputeId, status: 'open' as const };
         },

@@ -77,6 +77,8 @@ const SEEDED: Record<string, unknown> = {
   makeup_choice_window_days: 7,
   makeup_counter_answer_hours: 72,
   slot_release_buffer_weeks: 0,
+  // Round 2: `sessions.get` reads the room's early opening (seeded 15).
+  early_join_lead_minutes: 15,
 };
 const settings: SettingsReader = { read: async (key, schema) => schema.parse(SEEDED[key]) };
 const SILENT = createLogger({ level: 'fatal' });
@@ -455,6 +457,34 @@ describe('a teacher’s dispute against the make-up, its races (003:T131)', () =
       makeups: [{ status: 'scheduled', makeup_time_id: times[day] }],
       remedy: 'booked',
     });
+  });
+
+  // Round 2, item 7 (a), 2026-11-29: `sessions.get` offers what the raise admits (8c), read over the
+  // real `session_participant_events` (`attendedMakeupsOf`).
+  it('sessions.get offers the teacher no raise once he joined the make-up’s room, the student still one', async () => {
+    const { offer, times } = await teacherWithTimes();
+    const one = await owed(offer);
+    const { localDate, day } = await dates();
+    await database.$transaction(
+      (tx) => bookOn(tx, one.remedyId, times[day] ?? '', localDate),
+      OPTIONS,
+    );
+    const { rows } = await db.query<{ id: string }>(
+      'SELECT id FROM sessions WHERE makeup_for_session_id = $1::uuid',
+      [one.sessionId],
+    );
+    const offered = async (userId: string) =>
+      (await sessionsServices().get({ userId }, { sessionId: one.sessionId }, SILENT))
+        .canRaiseDispute;
+    expect(await offered(offer.teacherId)).toBe(true);
+    await db.query(
+      `INSERT INTO session_participant_events
+         (session_id, user_id, event_type, connection_ref, occurred_at, provider_event_id)
+       VALUES ($1::uuid, $2::uuid, 'joined', $3, clock_timestamp(), $4)`,
+      [rows[0]?.id ?? '', offer.teacherId, `conn-${randomUUID()}`, `evt-${randomUUID()}`],
+    );
+    expect(await offered(offer.teacherId)).toBe(false);
+    expect(await offered(one.studentId)).toBe(true);
   });
 });
 
