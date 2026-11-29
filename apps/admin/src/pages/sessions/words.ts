@@ -132,7 +132,9 @@ export function isOpenRemedy(remedy: MonitoredRemedy): boolean {
     remedy.status === 'awaiting_choice' ||
     remedy.status === 'proposed' ||
     remedy.status === 'counter_proposed' ||
-    remedy.status === 'frozen'
+    remedy.status === 'frozen' ||
+    // 003:T134 (round 3 (c)): the server hands a held remedy to the student's case too.
+    remedy.status === 'held'
   );
 }
 

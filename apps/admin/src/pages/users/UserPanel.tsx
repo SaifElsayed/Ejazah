@@ -301,7 +301,8 @@ function UserRecordPanel({ record }: { readonly record: UserRecord }) {
 /**
  * 003:T134 (SRS DEC-111, Q-9 (a); the owner's Q-p-3 (a)): a teacher's make-up times against
  * `makeup_times_minimum`, and the remedies of his sessions that fell back to the proposal since
- * `since`, each linking to its enrollment on `/sessions`. The count is the items the server answered.
+ * `since`, each linking to its enrollment on `/sessions`. The count is the server's `total`, every
+ * fallback since `since`; the list may be shorter (a list page).
  */
 function MakeupTimesSection({
   makeupTimes,
@@ -326,7 +327,7 @@ function MakeupTimesSection({
             label: t('admin.users.record.makeupFallbacks', {
               since: dayMonthYear(fallbacks.since, locale, zone),
             }),
-            value: String(fallbacks.items.length),
+            value: String(fallbacks.total),
           },
         ]}
       />

@@ -8,6 +8,8 @@
 import { screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import arCatalogue from '../../i18n/ar.json';
+import enCatalogue from '../../i18n/en.json';
 import { type MessageKey, setLocale, translate } from '../../i18n';
 import { cityName, dayMonth, timeOfDay } from '../../lib/format';
 import { inBothLocales, query, mutation, renderApp, type Translate } from '../../test/app-harness';
@@ -316,6 +318,41 @@ describe('a remedy a ruling left owing nothing (003:T134, T131; the owner’s «
     const deleted = rowOf(await panelOf(), 10);
     expect(deleted.getByText(ar('admin.sessions.remedy.status.lapsed'))).toBeTruthy();
     expect(deleted.queryByText(ar('admin.sessions.remedy.status.lapsedByRuling'))).toBeNull();
+  });
+});
+
+describe('the held remedy goes to the student’s case (003:T134, round 3 (c))', () => {
+  it('offers «hand to the student’s case» beside a held remedy', async () => {
+    open();
+    const held = rowOf(await panelOf(), 1);
+    expect(held.getByText(ar('admin.sessions.remedy.status.held'))).toBeTruthy();
+    expect(held.getByRole('button', { name: ar('admin.sessions.remedy.handToCase') })).toBeTruthy();
+  });
+});
+
+/** Every string of a catalogue, however deep. */
+function stringsOf(node: unknown): string[] {
+  if (typeof node === 'string') return [node];
+  if (node === null || typeof node !== 'object') return [];
+  return Object.values(node).flatMap(stringsOf);
+}
+
+describe('the panel never names «النظام القديم» (003:T134, round 3, the owner’s «موافق» of 2026-11-29)', () => {
+  it('words the proposal as the time after the package’s end, in both languages', () => {
+    expect(ar('admin.sessions.remedy.placement.proposal')).toBe(
+      'المكان: موعد مقترح بعد نهاية الباقة',
+    );
+    expect(translate('en', 'admin.sessions.remedy.placement.proposal')).toBe(
+      "Placed on: a time proposed after the package's end",
+    );
+  });
+
+  it('holds no «النظام القديم», «earlier way», «earlier placement» or «old system» in either catalogue', () => {
+    const removed = ['النظام القديم', 'earlier way', 'earlier placement', 'old system'];
+    const found = [...stringsOf(arCatalogue), ...stringsOf(enCatalogue)].filter((text) =>
+      removed.some((words) => text.toLowerCase().includes(words)),
+    );
+    expect(found).toEqual([]);
   });
 });
 

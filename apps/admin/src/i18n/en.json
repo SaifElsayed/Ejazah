@@ -3670,7 +3670,7 @@
         "handToCase": "Hand the remedy to the student's case",
         "placement": {
           "makeupTimes": "Placed on: the teacher's make-up times; the student picks one and it is booked at once",
-          "proposal": "Placed on: a time proposed after the package's end (the earlier way)"
+          "proposal": "Placed on: a time proposed after the package's end"
         },
         "fallback": {
           "tooFewTimes": "Why: the teacher has fewer make-up times than the minimum",

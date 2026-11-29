@@ -382,6 +382,7 @@ const makeupTimes = {
   minimum: 2,
   fallbacks: {
     since: SINCE,
+    total: 2,
     items: [
       {
         remedyId: '0193a6f0-0000-7000-8000-0000000000d1',
@@ -460,11 +461,32 @@ describe('AdminUsers: a teacher’s make-up times (003:T134, Q-9 (a))', () => {
     await waitFor(() => expect(currentPath()).toBe(`/sessions?enrollment=${E2}`));
   });
 
+  it('counts every fallback since the lookback, beyond the items the server listed (round 3 (b))', async () => {
+    await inBothLocales(
+      () =>
+        open(
+          makeupApi({ ...makeupTimes, fallbacks: { ...makeupTimes.fallbacks, total: 7 } }),
+          `/users?user=${U2}`,
+        ),
+      async (t) => {
+        const panel = await record(t);
+        const section = within(
+          await panel.findByRole('region', { name: t('admin.users.record.makeupTimes') }),
+        );
+        expect(section.getByText('7')).toBeTruthy();
+        expect(section.queryByText('2')).toBeNull();
+        expect(
+          section.getAllByRole('link', { name: t('admin.users.record.makeupFallbackLink') }),
+        ).toHaveLength(2);
+      },
+    );
+  });
+
   it('says when no remedy fell back in the lookback, with no link', async () => {
     await inBothLocales(
       () =>
         open(
-          makeupApi({ ...makeupTimes, kept: 3, fallbacks: { since: SINCE, items: [] } }),
+          makeupApi({ ...makeupTimes, kept: 3, fallbacks: { since: SINCE, total: 0, items: [] } }),
           `/users?user=${U2}`,
         ),
       async (t) => {
