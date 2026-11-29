@@ -122,6 +122,8 @@ const SETTINGS: Record<string, unknown> = {
   // 003:T129 (SRS §3.14, DEC-111): the make-up-only times' minimum and horizon.
   makeup_times_minimum: 2,
   makeup_time_horizon_days: 14,
+  // 003:T134 (the owner's Q-p-4 (a)): the teacher record's lookback of fallbacks.
+  makeup_fallback_lookback_days: 30,
   // 006:T002 (research R-515; SRS §3.14, DEC-92, DEC-93, DEC-94): the programme's eight, the switch
   // off and the fee unset.
   programme_enabled: 0,
@@ -405,7 +407,8 @@ describe('the seed (T074)', () => {
     // 004:T084 (R1b, DEC-106): + rate_limit_encryption_failure (107 + 1). 006:T014 (SRS DEC-113):
     // + programme_charge_inquiry_tries (108 + 1). 006:T019 (SRS DEC-114): + programme_pay_reminder_hours
     // (109 + 1). 002:T184 (R3, DEC-99): + min_app_build (110 + 1). 003:T129 (SRS DEC-111):
-    // + makeup_times_minimum and makeup_time_horizon_days (111 + 2).
-    expect(counts).toEqual([{ subjects: '5', settings: '113', admins: '1' }]);
+    // + makeup_times_minimum and makeup_time_horizon_days (111 + 2). 003:T134 (Q-p-4 (a)):
+    // + makeup_fallback_lookback_days (113 + 1).
+    expect(counts).toEqual([{ subjects: '5', settings: '114', admins: '1' }]);
   });
 });

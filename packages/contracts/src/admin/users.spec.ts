@@ -8,6 +8,7 @@
 // derive `isMinor` and never crosses (PDPL: a minor's data is sensitive; the reviewer's requirement).
 import { describe, expect, it } from 'vitest';
 
+import { makeupFallbackLookbackDays } from '../makeup-times.js';
 import { usersGetInput, usersGetOutput, usersListInput, usersListOutput } from './users.js';
 
 const USER = '0199d0a0-0000-7000-8000-0000000000c1';
@@ -247,5 +248,64 @@ describe('users.get: the kept signature (005:T031)', () => {
     expect(usersGetOutput.safeParse({ ...DELETED, keptData: { ...KEPT, ...change } }).success).toBe(
       false,
     );
+  });
+});
+
+// 003:T134's teacher record read (the owner's Q-p-3 (a), Q-p-4 (a) of 2026-11-29; SRS DEC-111, Q-9
+// (a)): a teacher's make-up times on `users.get`, teacher-only and optional (R-API-9): how many he
+// keeps, the minimum, and the remedies that fell back from them to the proposal since the lookback's
+// start, newest first, each by its ids, its reason and its offer.
+describe('users.get: a teacher’s make-up times (003:T134, Q-p-3 (a))', () => {
+  const makeupTimes = {
+    kept: 1,
+    minimum: 2,
+    fallbacks: {
+      since: '2026-10-30T10:00:00.000Z',
+      items: [
+        {
+          remedyId: USER,
+          sessionId: STUDENT,
+          enrollmentId: ENROLLMENT,
+          reason: 'too_few_times',
+          offeredAt: '2026-11-28T10:00:00.000Z',
+        },
+      ],
+    },
+  } as const;
+
+  it('carries them on a teacher’s record, and parses without them', () => {
+    expect(usersGetOutput.parse({ ...TEACHER_RECORD, makeupTimes })).toEqual({
+      ...TEACHER_RECORD,
+      makeupTimes,
+    });
+    expect(usersGetOutput.parse(TEACHER_RECORD)).not.toHaveProperty('makeupTimes');
+  });
+
+  it('refuses a reason the ERD does not hold, a negative count and a minimum of nothing', () => {
+    const item = makeupTimes.fallbacks.items[0];
+    for (const broken of [
+      { ...makeupTimes, fallbacks: { ...makeupTimes.fallbacks, items: [{ ...item, reason: 'none' }] } },
+      { ...makeupTimes, kept: -1 },
+      { ...makeupTimes, minimum: 0 },
+    ]) {
+      expect(usersGetOutput.safeParse({ ...TEACHER_RECORD, makeupTimes: broken }).success).toBe(false);
+    }
+  });
+
+  it('strips a field the record does not name, never a student’s other booking', () => {
+    const leaked = usersGetOutput.parse({
+      ...TEACHER_RECORD,
+      makeupTimes: { ...makeupTimes, busy: [{ withOtherTeacher: true }] },
+    });
+    expect(leaked.makeupTimes).toEqual(makeupTimes);
+  });
+});
+
+describe('makeup_fallback_lookback_days (003:T134, Q-p-4 (a))', () => {
+  it('is a whole number of days from 1 to 365', () => {
+    expect(makeupFallbackLookbackDays.parse(30)).toBe(30);
+    for (const refused of [0, 366, 1.5]) {
+      expect(makeupFallbackLookbackDays.safeParse(refused).success).toBe(false);
+    }
   });
 });

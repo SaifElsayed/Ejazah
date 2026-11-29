@@ -46,6 +46,9 @@ const SETTINGS: Readonly<Record<string, number>> = {
   cancellation_requests_recent_days: 30,
   // B42b, T075 of specs/004-sessions (rule d): `users.get` reads the ban restore window (Q-O2 (a)).
   ban_restore_window_days: 14,
+  // 003:T134 (rule d): a teacher's record reads his make-up times' minimum and lookback, as seeded.
+  makeup_times_minimum: 2,
+  makeup_fallback_lookback_days: 30,
 };
 const settings: SettingsReader = {
   read: async (key, schema) => {

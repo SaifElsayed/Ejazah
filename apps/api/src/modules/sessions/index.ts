@@ -403,6 +403,11 @@ export {
   placementOf,
 } from './makeup-options.js';
 /**
+ * 003:T134 (the owner's Q-p-3 (a) of 2026-11-29): the remedies of a teacher's sessions that fell back
+ * from his make-up times, for `users.get`'s record; on the caller's transaction, no lock.
+ */
+export { type MakeupFallback, makeupFallbacksOf } from './makeup-options.repository.js';
+/**
  * T022 of specs/004-sessions (FR-458, SC-411): what the `expire-cancellation-requests` sweep runs,
  * each pending request whose session has started expired on its own transaction under
  * contracts/kernel.md's row, and its store over sessions' tables, which a spec narrows to its rows.
