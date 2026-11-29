@@ -25,7 +25,8 @@
 //   reads `restorableUntil`, which the monitor answers for an `admin_ended` closing too.
 // - 003:T134 (SRS DEC-111, Q-9 (a), Q-8a): a remedy names its placement when the server answers
 //   one, a proposal's fallback reason, a held remedy's ruling, and each make-up of its session
-//   withdrawn before it started.
+//   withdrawn before it started; and a lapse a ruling wrote (`remedy_lapsed_by_ruling`) in its
+//   own words.
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
@@ -63,11 +64,12 @@ import {
   fallbackOf,
   instant,
   isOpenRemedy,
+  lapsedByRulingOf,
   ownTime,
   panelTime,
   REMEDY_KIND,
   REMEDY_PLACEMENT,
-  REMEDY_STATUS,
+  remedyStatusOf,
   SESSION_STATUS,
   type SlotHold,
   slotHoldOf,
@@ -217,6 +219,7 @@ function EnrollmentDetail({ detail }: { readonly detail: MonitorDetail }) {
                   key={each.sessionId}
                   session={each}
                   withdrawn={withdrawnMakeupsOf(detail.sessions, each.sessionId)}
+                  lapsedByRuling={lapsedByRulingOf(detail.events, each.sessionId)}
                   onCancel={() => setOpened({ action: 'cancel', session: each })}
                   onCorrect={() => setOpened({ action: 'correct', sessionId: each.sessionId })}
                   onHandToCase={(remedyId) => setOpened({ action: 'case', remedyId })}
@@ -323,12 +326,14 @@ function EnrollmentDetail({ detail }: { readonly detail: MonitorDetail }) {
 function SessionRow({
   session,
   withdrawn,
+  lapsedByRuling,
   onCancel,
   onCorrect,
   onHandToCase,
 }: {
   readonly session: MonitoredSession;
   readonly withdrawn: readonly MonitoredSession[];
+  readonly lapsedByRuling: boolean;
   readonly onCancel: () => void;
   readonly onCorrect: () => void;
   readonly onHandToCase: (remedyId: string) => void;
@@ -369,7 +374,12 @@ function SessionRow({
         </span>
       )}
       {session.remedy === undefined ? null : (
-        <RemedyBlock remedy={session.remedy} withdrawn={withdrawn} onHandToCase={onHandToCase} />
+        <RemedyBlock
+          remedy={session.remedy}
+          withdrawn={withdrawn}
+          lapsedByRuling={lapsedByRuling}
+          onHandToCase={onHandToCase}
+        />
       )}
       <span className="row wrap gap-2">
         {session.cancellable ? (
@@ -401,10 +411,12 @@ function SessionRow({
 function RemedyBlock({
   remedy,
   withdrawn,
+  lapsedByRuling,
   onHandToCase,
 }: {
   readonly remedy: MonitoredRemedy;
   readonly withdrawn: readonly MonitoredSession[];
+  readonly lapsedByRuling: boolean;
   readonly onHandToCase: (remedyId: string) => void;
 }) {
   const t = useT();
@@ -420,7 +432,7 @@ function RemedyBlock({
         <span className="text-callout text-medium">
           {t('admin.sessions.remedy.title', { kind: t(REMEDY_KIND[remedy.kind]) })}
         </span>
-        <Badge label={t(REMEDY_STATUS[remedy.status])} tone="neutral" />
+        <Badge label={t(remedyStatusOf(remedy, lapsedByRuling))} tone="neutral" />
       </span>
       {remedy.placement === undefined ? null : (
         <span className="text-caption">{t(REMEDY_PLACEMENT[remedy.placement])}</span>

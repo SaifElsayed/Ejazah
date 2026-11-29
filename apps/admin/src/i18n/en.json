@@ -3648,7 +3648,8 @@
           "refundCase": "With the administration in a compensation case",
           "frozen": "Paused",
           "lapsed": "Closed when the student's account was deleted",
-          "held": "Held until the dispute's ruling"
+          "held": "Held until the dispute's ruling",
+          "lapsedByRuling": "Lapsed: no longer owed after the administration's decision"
         },
         "offeredAt": "Offered {when}",
         "choiceClosesAt": "The student's choice closes {when}",
@@ -3741,7 +3742,8 @@
           "programmeResumed": "The programme resumed after payment",
           "programmeReopened": "The administration reopened the programme",
           "encryptionFailed": "A party's phone could not encrypt the session",
-          "makeupWithdrawn": "The make-up session was withdrawn"
+          "makeupWithdrawn": "The make-up session was withdrawn",
+          "remedyLapsedByRuling": "The remedy lapsed by the administration's decision"
         }
       },
       "cancel": {

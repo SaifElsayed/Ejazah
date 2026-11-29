@@ -115,6 +115,13 @@ const detail = {
     session(6, 'scheduled'),
     withdrawnMakeup,
     session(8, 'scheduled', { makeupFor: { sessionId: S(4), sequenceNumber: 4 } }),
+    // 9: lapsed by a ruling (`remedy_lapsed_by_ruling`); 10: lapsed by a deletion (`remedy_lapsed`).
+    session(9, 'teacher_no_show', {
+      remedy: remedy(9, 'lapsed', { decidedAt: '2026-11-26T09:00:00.000Z' }),
+    }),
+    session(10, 'teacher_no_show', {
+      remedy: remedy(10, 'lapsed', { decidedAt: '2026-11-26T09:00:00.000Z' }),
+    }),
   ],
   cases: [],
   cancellationRequests: [],
@@ -124,6 +131,18 @@ const detail = {
       kind: 'makeup_withdrawn',
       sessionId: S(7),
       occurredAt: '2026-11-24T10:00:00.000Z',
+    },
+    {
+      source: 'session',
+      kind: 'remedy_lapsed_by_ruling',
+      sessionId: S(9),
+      occurredAt: '2026-11-26T09:00:00.000Z',
+    },
+    {
+      source: 'session',
+      kind: 'remedy_lapsed',
+      sessionId: S(10),
+      occurredAt: '2026-11-26T09:00:00.000Z',
     },
   ],
 };
@@ -268,6 +287,35 @@ describe('the withdrawn make-up and the held remedy (003:T134, Q-8a)', () => {
       ),
     ).toBeNull();
     expect(booked.queryByText(ar('admin.sessions.remedy.heldNote'))).toBeNull();
+  });
+});
+
+describe('a remedy a ruling left owing nothing (003:T134, T131; the owner’s «أ» of 2026-11-29)', () => {
+  it('reads the ruling’s lapse on its remedy and in the timeline, not the deletion’s', async () => {
+    await inBothLocales(
+      () => ({ view: open().view }),
+      async (t) => {
+        const panel = await panelOf(t);
+        const ruled = rowOf(panel, 9, t);
+        expect(ruled.getByText(t('admin.sessions.remedy.status.lapsedByRuling'))).toBeTruthy();
+        expect(ruled.queryByText(t('admin.sessions.remedy.status.lapsed'))).toBeNull();
+        expect(
+          panel.getByText(
+            t('admin.sessions.event.withSession', {
+              event: t('admin.sessions.event.kind.remedyLapsedByRuling'),
+              n: 9,
+            }),
+          ),
+        ).toBeTruthy();
+      },
+    );
+  });
+
+  it('keeps the deletion’s words on a remedy that lapsed without a ruling', async () => {
+    open();
+    const deleted = rowOf(await panelOf(), 10);
+    expect(deleted.getByText(ar('admin.sessions.remedy.status.lapsed'))).toBeTruthy();
+    expect(deleted.queryByText(ar('admin.sessions.remedy.status.lapsedByRuling'))).toBeNull();
   });
 });
 

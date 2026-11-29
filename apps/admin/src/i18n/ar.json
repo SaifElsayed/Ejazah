@@ -3648,7 +3648,8 @@
           "refundCase": "لدى الإدارة في قضية تعويض",
           "frozen": "متوقف مؤقتًا",
           "lapsed": "أُغلق بحذف حساب الطالب",
-          "held": "معلّق حتى حكم الاعتراض"
+          "held": "معلّق حتى حكم الاعتراض",
+          "lapsedByRuling": "سقط: لم يعد التعويض مستحقًا بعد قرار الإدارة"
         },
         "offeredAt": "عُرض {when}",
         "choiceClosesAt": "آخر موعد لاختيار الطالب: {when}",
@@ -3741,7 +3742,8 @@
           "programmeResumed": "استؤنف البرنامج بعد الدفع",
           "programmeReopened": "أعادت الإدارة فتح البرنامج",
           "encryptionFailed": "تعذّر تشفير الحصة على جهاز أحد الطرفين",
-          "makeupWithdrawn": "سُحبت جلسة التعويض"
+          "makeupWithdrawn": "سُحبت جلسة التعويض",
+          "remedyLapsedByRuling": "سقط التعويض بقرار الإدارة"
         }
       },
       "cancel": {

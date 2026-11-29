@@ -108,6 +108,23 @@ export function withdrawnMakeupsOf(
   );
 }
 
+/**
+ * 003:T134 (T131, the owner's «أ» of 2026-11-29): a remedy's state, a lapse a ruling, revision or
+ * correction wrote (`remedy_lapsed_by_ruling` on its session) told from a deletion's or an end's.
+ */
+export function remedyStatusOf(remedy: MonitoredRemedy, lapsedByRuling: boolean): MessageKey {
+  return remedy.status === 'lapsed' && lapsedByRuling
+    ? 'admin.sessions.remedy.status.lapsedByRuling'
+    : REMEDY_STATUS[remedy.status];
+}
+
+/** 003:T134: whether the timeline holds a ruling's lapse of `sessionId`'s remedy. */
+export function lapsedByRulingOf(events: readonly MonitoredEvent[], sessionId: string): boolean {
+  return events.some(
+    (event) => event.kind === 'remedy_lapsed_by_ruling' && event.sessionId === sessionId,
+  );
+}
+
 /** A remedy the manual case may take over (T064; admin-surface.md, `RemedyMonitor`). */
 export function isOpenRemedy(remedy: MonitoredRemedy): boolean {
   return (
@@ -197,6 +214,8 @@ const EVENT_KIND: Readonly<Record<MonitoredEvent['kind'], MessageKey>> = {
   encryption_failed: 'admin.sessions.event.kind.encryptionFailed',
   // 003:T134 (T131, Q-8a): a make-up withdrawn before it started; it owes nothing.
   makeup_withdrawn: 'admin.sessions.event.kind.makeupWithdrawn',
+  // 003:T134 (T131, the owner's «أ» of 2026-11-29): a remedy a ruling, revision or correction lapsed.
+  remedy_lapsed_by_ruling: 'admin.sessions.event.kind.remedyLapsedByRuling',
 };
 
 const CANCELLATION_REASON: Readonly<
