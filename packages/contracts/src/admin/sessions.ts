@@ -12,6 +12,7 @@ import { sessionStatus } from '../enrollments.js';
 import { idempotencyKey } from '../idempotency-key.js';
 import { calendarDate, timeZone } from '../onboarding.js';
 import { packageTrack } from '../packages.js';
+import { remedyFallbackReason, remedyPlacement } from '../sessions.js';
 import { slotStartTimeLocal } from '../slots.js';
 import { adminReason, adminSearch } from './admins.js';
 
@@ -193,6 +194,8 @@ export const remedyMonitor = z.object({
     'refund_case',
     'frozen',
     'lapsed',
+    // 003:T131 (Q-8a): its make-up withdrawn by the teacher's dispute, until the ruling; additive.
+    'held',
   ]),
   offeredAt: z.iso.datetime(),
   choiceClosesAt: z.iso.datetime(),
@@ -206,6 +209,10 @@ export const remedyMonitor = z.object({
   decidedAt: z.iso.datetime().optional(),
   /** A refused booking of the proposal, retried until then (FR-468): «booking refused, retried until …». */
   bookingRetriedUntil: z.iso.datetime().optional(),
+  /** 003:T130 (SRS DEC-111, Q-9 (a)): where the make-up is placed; optional, additive (R-API-9). */
+  placement: remedyPlacement.optional(),
+  /** 003:T130: why a `proposal` remedy offered from B-MK on fell back; absent otherwise. */
+  fallbackReason: remedyFallbackReason.optional(),
 });
 
 /** One session of the enrollment (admin-surface.md, `sessions.monitor.get`). */
@@ -328,6 +335,9 @@ export const timelineEventKind = z.enum([
   // 004:T084 (SRS DEC-105; ERD changelog row 78): the `session_event_kind` value of a participant's
   // phone that could not encrypt the room; added, additively (R-API-9).
   'encryption_failed',
+  // 003:T131 (SRS DEC-111; ERD changelog row 83): the `session_event_kind` value on a make-up the
+  // teacher's dispute, or a ruling that left nothing owed, withdrew; added, additively (R-API-9).
+  'makeup_withdrawn',
 ]);
 
 /**

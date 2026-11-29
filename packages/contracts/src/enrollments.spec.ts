@@ -75,8 +75,9 @@ describe('the tabs and the session statuses', () => {
   });
 
   // 003:T112 (DEC-90, Q-2 (a)): `postponed` joins at the end, additively (R-API-9); the case was
-  // «all ten members» before it (rule d).
-  it('is the ERD `session_status`, all eleven members, `postponed` at its end (003:T112)', () => {
+  // «all ten members» before it (rule d). 003:T131 (DEC-111, Q-8a): `makeup_withdrawn` after it
+  // (rule d: «all eleven» before it).
+  it('is the ERD `session_status`, all twelve members, `makeup_withdrawn` at its end (003:T131)', () => {
     expect(sessionStatus.options).toEqual([
       'scheduled',
       'done',
@@ -89,6 +90,7 @@ describe('the tabs and the session statuses', () => {
       'cancelled_by_admin',
       'disputed',
       'postponed',
+      'makeup_withdrawn',
     ]);
   });
 
