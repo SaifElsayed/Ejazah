@@ -37,6 +37,15 @@ import { apiError, fakeApi } from '../../shared/__tests__/api-double';
 import { EnrollmentDetail } from '../enrollments';
 
 let mockApi = fakeApi();
+// 006:T035 follow-up (B-FA lane p, 2026-12-02): the screen asks for pushes once the enrollment is read
+// (`useAskForPush`), and the real binding's first `require('expo-notifications')` held this file's first
+// render about 1.2 s (122 ms with the stand-in), past `findByText`'s 1 s. Pushes are not under test here.
+jest.mock('../../shared/push/binding', () => {
+  const actual = jest.requireActual<typeof import('../../shared/push/binding')>(
+    '../../shared/push/binding',
+  );
+  return { ...actual, pushBinding: actual.standInPush };
+});
 jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
 const mockRouter = { push: jest.fn(), navigate: jest.fn(), replace: jest.fn(), back: jest.fn() };
 jest.mock('expo-router', () => ({
