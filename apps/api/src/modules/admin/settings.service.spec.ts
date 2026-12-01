@@ -255,15 +255,13 @@ describe('settings.update (T024)', () => {
   });
 });
 
-// 006:T002 (SRS DEC-110; the note under T002, Q-3 (a)(a)): turning `programme_enabled` from 0 to 1
-// deactivates every old-style ijazah package through catalog's entry, on the change's own keyed
-// transaction, after the value is written; the change answers the count for the router's second
-// audit entry (`packages.retired_by_switch`) and logs one line `{ adminId, count }`. Turning it off,
-// writing 1 over 1, changing another key or replaying the change retires nothing.
+// 006:T002 (SRS DEC-110; the note under T002, Q-3 (a)(a)): `programme_enabled` changed under its
+// advisory key. 006:T034 (B-FA lane k, rule d; FR-764; SRS DEC-110's note): a turn-on retires nothing
+// now; the retirement's cases (the count, its line) are replaced by «nothing retired».
 describe('settings.update of the programme’s switch (006:T002, Q-3)', () => {
   function switchAdministration(
     before: unknown,
-    { replay, count = 3 }: { readonly replay?: unknown; readonly count?: number } = {},
+    { replay }: { readonly replay?: unknown } = {},
   ) {
     const reached: unknown[][] = [];
     const lines: unknown[][] = [];
@@ -287,10 +285,6 @@ describe('settings.update of the programme’s switch (006:T002, Q-3)', () => {
           return { before };
         },
       }),
-      retirePreProgrammeIjazahPackages: async (tx: unknown) => {
-        reached.push(['retire', tx]);
-        return count;
-      },
       // 006:T004 (Q-D1 (a)): the programme switch's advisory key, catalog's.
       lockProgrammeSwitch: async (tx: unknown) => {
         reached.push(['lockSwitch', tx]);
@@ -303,36 +297,24 @@ describe('settings.update of the programme’s switch (006:T002, Q-3)', () => {
   const KEYED = { tx: 'keyed' };
   const TURN_ON = { key: 'programme_enabled', value: 1, reason: REASON, idempotencyKey: KEY };
 
-  it('turned on from 0, retires the old ijazah packages on the keyed transaction, after the write, and answers the count', async () => {
-    const { service, reached } = switchAdministration(0);
-    expect(await service.update(TX, ADMIN, TURN_ON)).toEqual({
-      key: 'programme_enabled',
-      before: 0,
-      after: 1,
-      retiredPackages: 3,
-      replayed: false,
-    });
-    expect(reached).toEqual([
-      ['runOn', TX],
-      ['lockSwitch', KEYED],
-      ['update', KEYED, 'programme_enabled', 1],
-      ['retire', KEYED],
-    ]);
-  });
-
-  it('logs the turn-on’s one line, the administrator and the count, after the change’s', async () => {
-    const { service, lines } = switchAdministration(0, { count: 12 });
-    await service.update(TX, ADMIN, TURN_ON);
-    expect(lines).toEqual([
-      [{ adminId: ADMIN, key: 'programme_enabled' }, 'A setting was changed'],
-      [{ adminId: ADMIN, count: 12 }, 'The programme switch deactivated the old ijazah packages'],
-    ]);
-  });
-
-  it('turned on where no row held a value before, retires them too', async () => {
-    const { service, reached } = switchAdministration(undefined);
-    await service.update(TX, ADMIN, TURN_ON);
-    expect(reached).toContainEqual(['retire', KEYED]);
+  it('turned on from 0 or from no value: the key, the write, nothing retired, one line (006:T034)', async () => {
+    for (const before of [0, undefined]) {
+      const { service, reached, lines } = switchAdministration(before);
+      expect(await service.update(TX, ADMIN, TURN_ON)).toEqual({
+        key: 'programme_enabled',
+        before,
+        after: 1,
+        replayed: false,
+      });
+      expect(reached).toEqual([
+        ['runOn', TX],
+        ['lockSwitch', KEYED],
+        ['update', KEYED, 'programme_enabled', 1],
+      ]);
+      expect(lines).toEqual([
+        [{ adminId: ADMIN, key: 'programme_enabled' }, 'A setting was changed'],
+      ]);
+    }
   });
 
   it('turned off, retires nothing and answers no count', async () => {
@@ -383,8 +365,8 @@ describe('settings.update of the programme’s switch (006:T002, Q-3)', () => {
     expect(reached).not.toContainEqual(['lockSwitch', KEYED]);
   });
 
-  it('a replay of the turn-on retires nothing again and answers the first count', async () => {
-    const first = { key: 'programme_enabled', before: 0, after: 1, retiredPackages: 3 };
+  it('a replay of the turn-on does nothing again and answers the first change', async () => {
+    const first = { key: 'programme_enabled', before: 0, after: 1 };
     const { service, reached, lines } = switchAdministration(0, { replay: first });
     expect(await service.update(TX, ADMIN, TURN_ON)).toEqual({ ...first, replayed: true });
     expect(reached).toEqual([['runOn', TX]]);

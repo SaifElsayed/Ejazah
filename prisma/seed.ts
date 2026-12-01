@@ -195,7 +195,8 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   // piasters, 0 until an Administrator sets it (named `_price_`, B-P1 Q-B4 (a)); the assessment's
   // length; the offer's 24 hours; the 48 hours to pay the rest, from the offer; a pause's 7 days
   // before a stop request; the 3 days before a paid month ends; and the four retries' days.
-  ['programme_enabled', 0],
+  // 006:T034 (B-FA lane k; FR-764): «creating new ijazah-track packages», on.
+  ['programme_enabled', 1],
   ['assessment_price_piasters', 0],
   ['assessment_duration_minutes', 30],
   ['programme_offer_hours', 24],
@@ -215,7 +216,8 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   // the free allowance's count, its days between two free assessments and the platform's daily cap
   // (0 = no limit); a postponed assessment's days; «did not happen»'s claim and answer hours; and
   // the days after a package's end that a late renewal switch still opens its renewal.
-  ['recitation_programme_enabled', 0],
+  // 006:T034 (B-FA lane k; FR-764): «creating new recitation packages», on.
+  ['recitation_programme_enabled', 1],
   ['recitation_assessment_price_piasters', 0],
   ['recitation_assessment_duration_minutes', 30],
   ['assessment_teacher_share_percent', 70],

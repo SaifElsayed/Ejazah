@@ -7,8 +7,10 @@
 //     reactivated; while it is off, a recitation programme package is `programme_disabled`;
 //   - an active recitation programme package needs the recitation fee set (`assessment_fee_unset`);
 //   - an old-style recitation package's create takes the recitation switch's own key first;
-//   - the switch's turn-on retires the old recitation packages (`retirePreProgrammeIjazahPackages`
-//     for the track: the owners' accounts locked in one call, then one update; no row deleted);
+//   - 006:T034 (B-FA lane k, rule d; FR-764): the switch is «creating new recitation packages»: off, a
+//     create is refused `package_creation_off`; today's shape is refused on `prices` in either state;
+//     every create takes the recitation key first; the turn-on retires nothing (its case removed);
+//     the availability reads no switch;
 //   (`teacher.packages.setRenewal` went with the package's switch: B-FA lane r2, 2026-12-01; the
 //   switch is each enrollment's, `booking/renewal-switch.service.spec.ts`.)
 // Red first against the code before T028 (`git show HEAD:…`), restored and `cmp`-checked.
@@ -17,12 +19,8 @@ import { describe, expect, it } from 'vitest';
 
 import { DomainError } from '../../platform/errors/domain-error.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
-import { MemoryPackages, OTHER_TEACHER, SUBJECT, TEACHER, TX } from './packages.fixtures.js';
-import {
-  PackagesService,
-  programmeAvailabilityOf,
-  retirePreProgrammeIjazahPackages,
-} from './packages.service.js';
+import { MemoryPackages, SUBJECT, TEACHER, TX } from './packages.fixtures.js';
+import { PackagesService, programmeAvailabilityOf } from './packages.service.js';
 
 const KEY = 'spec-packages-recitation-0001';
 const PRICES = { m30_piasters: 15_000, m45_piasters: 20_000, m60_piasters: 25_000 };
@@ -107,23 +105,23 @@ describe('a new recitation package under the recitation switch (FR-752)', () => 
     });
   });
 
-  it('on: today’s shape is refused programme_switch_on, nothing written', async () => {
+  it('on: today’s shape is refused on prices (006:T034), nothing written', async () => {
     const memory = grantedMemory();
     const call = serviceOver(memory, settingsOf(RECITATION_ON)).service.create(
       TEACHER,
       create(FIXED) as never,
     );
-    expect(await causeOf(call)).toBe('CONFLICT:programme_switch_on');
+    expect(await causeOf(call)).toBe('VALIDATION_FAILED:custom');
     expect(memory.all()).toHaveLength(0);
   });
 
-  it('off: a recitation programme package is refused programme_disabled', async () => {
+  it('off: a recitation programme package is refused package_creation_off (006:T034)', async () => {
     const memory = grantedMemory();
     const call = serviceOver(memory, settingsOf({})).service.create(
       TEACHER,
       create({ prices: PRICES }) as never,
     );
-    expect(await causeOf(call)).toBe('CONFLICT:programme_disabled');
+    expect(await causeOf(call)).toBe('CONFLICT:package_creation_off');
   });
 
   it('on with the recitation fee unset: an active one is refused assessment_fee_unset, a draft made', async () => {
@@ -141,9 +139,12 @@ describe('a new recitation package under the recitation switch (FR-752)', () => 
     ).resolves.toMatchObject({ isActive: false, track: 'recitation' });
   });
 
-  it('an old-style recitation package takes the recitation switch’s own key before the account', async () => {
+  it('a recitation package takes the recitation switch’s own key before the account (006:T034)', async () => {
     const memory = grantedMemory();
-    await serviceOver(memory, settingsOf({})).service.create(TEACHER, create(FIXED) as never);
+    await serviceOver(memory, settingsOf(RECITATION_ON)).service.create(
+      TEACHER,
+      create({ prices: PRICES }) as never,
+    );
     expect(memory.log.slice(0, 2)).toEqual([
       'lockProgrammeSwitch:recitation',
       `lockAccount:${TEACHER}`,
@@ -171,34 +172,9 @@ describe('an old-style recitation package’s reactivation (FR-752, DEC-110’s 
   });
 });
 
-describe('the recitation switch’s turn-on (FR-752)', () => {
-  it('locks the old recitation packages’ owners in one call, then deactivates them; the ijazah ones untouched', async () => {
-    const memory = grantedMemory();
-    const old = {
-      subject: SUBJECT,
-      isProgramme: false as const,
-      ...FIXED,
-      price_piasters: 240_000 as never,
-    };
-    const recitation = memory.plant(TEACHER, { ...old, track: 'recitation', isActive: true });
-    const other = memory.plant(OTHER_TEACHER, { ...old, track: 'recitation', isActive: true });
-    const ijazah = memory.plant(TEACHER, { ...old, track: 'ijazah_track', isActive: true });
-    expect(await retirePreProgrammeIjazahPackages(memory, TX, 'recitation')).toBe(2);
-    expect(memory.log).toEqual([
-      'preProgrammeIjazahOwners:recitation',
-      `lockAccounts:${[TEACHER, OTHER_TEACHER].sort().join(',')}`,
-      'deactivatePreProgrammeIjazah:recitation',
-    ]);
-    expect([recitation, other, ijazah].map((id) => memory.held(id).isActive)).toEqual([
-      false,
-      false,
-      true,
-    ]);
-  });
-});
-
 describe('the programme’s availability per track (FR-752)', () => {
-  it('reads the recitation track’s own switch, fee and length', async () => {
+  // 006:T034 (rule d; FR-764): each track's own fee and length, and no switch.
+  it('reads the recitation track’s own fee and length, and no switch', async () => {
     const settings = settingsOf({
       ...RECITATION_ON,
       recitation_assessment_duration_minutes: 45,
@@ -210,8 +186,9 @@ describe('the programme’s availability per track (FR-752)', () => {
       assessmentDurationMinutes: 45,
     });
     expect(await programmeAvailabilityOf(settings, 'ijazah_track')).toEqual({
-      open: false,
-      refusal: 'programme_disabled',
+      open: true,
+      assessmentPrice_piasters: 50_000,
+      assessmentDurationMinutes: 30,
     });
   });
 });

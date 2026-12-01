@@ -158,3 +158,29 @@ describe('settings.update of any other key (006:T033, FR-763)', () => {
     expect(reached).toContainEqual(['update', 'chat_page_size', 40]);
   });
 });
+
+// 006:T034 (B-FA lane k, third run; FR-764; SRS DEC-110's note; the owner's «ايوة صح», 2026-12-01): the
+// two programme switches mean «creating new packages», so turning one on deactivates nothing: no
+// retirement is asked and the change answers no `retiredPackages` (no `packages.retired_by_switch`
+// entry). The switch's key is still taken first, as the create takes it. Red first.
+describe('a creation switch turned on retires nothing (006:T034, FR-764)', () => {
+  it.each(['programme_enabled', 'recitation_programme_enabled'] as const)(
+    '%s from 0 to 1: the key, the write, and nothing retired',
+    async (key) => {
+      const { service, reached } = administration(0);
+      const answer = await service.update(TX, ADMIN, {
+        key,
+        value: 1,
+        reason: REASON,
+        idempotencyKey: `settings-${key}-turn-on`,
+        confirmation: 'تشغيل',
+      });
+      expect(answer).toEqual({ key, before: 0, after: 1, replayed: false });
+      expect(reached).toEqual([
+        ['runOn', TX],
+        ['lockSwitch', key === 'programme_enabled' ? 'ijazah_track' : 'recitation'],
+        ['update', key, 1],
+      ]);
+    },
+  );
+});

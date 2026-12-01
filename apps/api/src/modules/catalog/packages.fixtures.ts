@@ -18,7 +18,7 @@ import type {
   TeacherPackageRow,
 } from './packages.repository.js';
 import { priceForLength } from './packages.repository.js';
-import type { PackagesStore, PreProgrammeRetirementStore } from './packages.service.js';
+import type { PackagesStore } from './packages.service.js';
 
 export const TEACHER = '0199d0a0-0000-7000-8000-0000000000d1';
 export const OTHER_TEACHER = '0199d0a0-0000-7000-8000-0000000000d2';
@@ -50,7 +50,7 @@ export type PlantedPackage = PackageRow extends infer Row
     : never
   : never;
 
-export class MemoryPackages implements PackagesStore, PreProgrammeRetirementStore, CatalogUse {
+export class MemoryPackages implements PackagesStore, CatalogUse {
   /** Every lock and question, in order: `lockAccount:<id>`, `holdsSubject`, `packageOf`, … */
   readonly log: string[] = [];
   readonly #rows = new Map<string, Held>();
@@ -221,50 +221,6 @@ export class MemoryPackages implements PackagesStore, PreProgrammeRetirementStor
     return teacherIds.filter((id) => this.#published.has(`${id}:${requester}`));
   }
 
-  /**
-   * 006:T002: the teachers of every old-style ijazah package, active or not, ascending; 006:T028
-   * (FR-752): of the track asked.
-   */
-  async preProgrammeIjazahOwners(
-    _tx: Transaction,
-    track: PackageTrack = 'ijazah_track',
-  ): Promise<string[]> {
-    this.log.push(
-      track === 'recitation' ? 'preProgrammeIjazahOwners:recitation' : 'preProgrammeIjazahOwners',
-    );
-    return [
-      ...new Set(
-        this.all()
-          .filter((row) => row.track === track && !row.isProgramme)
-          .map((row) => row.teacherUserId),
-      ),
-    ].sort();
-  }
-
-  /** 006:T002: the accounts' locks, in one call. */
-  async lockAccounts(_tx: Transaction, userIds: readonly string[]): Promise<void> {
-    this.log.push(`lockAccounts:${userIds.join(',')}`);
-  }
-
-  /** 006:T002: deactivates every active old-style ijazah package; how many; 006:T028: of the track. */
-  async deactivatePreProgrammeIjazah(
-    _tx: Transaction,
-    track: PackageTrack = 'ijazah_track',
-  ): Promise<number> {
-    this.log.push(
-      track === 'recitation'
-        ? 'deactivatePreProgrammeIjazah:recitation'
-        : 'deactivatePreProgrammeIjazah',
-    );
-    let count = 0;
-    for (const row of this.all()) {
-      if (row.track === track && !row.isProgramme && row.isActive) {
-        this.#rows.set(row.id, { ...row, isActive: false });
-        count += 1;
-      }
-    }
-    return count;
-  }
 
   async openRenewalOnSlot(): Promise<null> {
     return null;

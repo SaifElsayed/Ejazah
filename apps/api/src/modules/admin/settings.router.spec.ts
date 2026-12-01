@@ -232,51 +232,15 @@ describe('settings.update (FR-624)', () => {
   });
 });
 
-// 006:T002 (SRS DEC-110; the note under T002, Q-3 (a)(a)): the switch's turn-on is audited twice
-// on its transaction: `setting.changed` as every change, then `packages.retired_by_switch` on the
-// same key with the count of old-style ijazah packages it deactivated, so the audit list names the
-// automatic deactivation apart from the change. A change with no count records only the first.
+// 006:T002 (SRS DEC-110; the note under T002, Q-3 (a)(a)): the switch's turn-on. 006:T034 (B-FA lane
+// k, rule d; FR-764; SRS DEC-110's note): it is audited `setting.changed` alone now (the
+// `packages.retired_by_switch` cases are removed with the retirement; the real administration's case
+// is the 006:T034 describe below); a replay records nothing.
 describe('settings.update of the programme’s switch (006:T002, Q-3)', () => {
   const TURN_ON = { key: 'programme_enabled', value: 1, reason: REASON, idempotencyKey: KEY };
-  const TURNED_ON = { key: 'programme_enabled', before: 0, after: 1, retiredPackages: 12 };
+  const TURNED_ON = { key: 'programme_enabled', before: 0, after: 1 };
 
-  it('records packages.retired_by_switch on the switch with the count, after setting.changed', async () => {
-    const s = surface({ answer: TURNED_ON });
-    expect(await s.verified().settings.update(TURN_ON)).toEqual({
-      key: 'programme_enabled',
-      value: 1,
-    });
-    expect(s.written).toEqual([
-      {
-        action: 'setting.changed',
-        targetType: 'setting',
-        targetId: 'programme_enabled',
-        reason: REASON,
-        before: { value: 0 },
-        after: { value: 1 },
-        adminId: ADMIN,
-      },
-      {
-        action: 'packages.retired_by_switch',
-        targetType: 'setting',
-        targetId: 'programme_enabled',
-        reason: REASON,
-        after: { count: 12 },
-        adminId: ADMIN,
-      },
-    ]);
-  });
-
-  it('records it with a count of 0 too: the turn-on found no old package', async () => {
-    const s = surface({ answer: { ...TURNED_ON, retiredPackages: 0 } });
-    await s.verified().settings.update(TURN_ON);
-    expect(s.written.map(({ action }) => action)).toEqual([
-      'setting.changed',
-      'packages.retired_by_switch',
-    ]);
-  });
-
-  it('a replay of the turn-on records neither', async () => {
+  it('a replay of the turn-on records nothing', async () => {
     const s = surface({ answer: TURNED_ON, replayed: true });
     await s.verified().settings.update(TURN_ON);
     expect(s.written).toEqual([]);
@@ -363,5 +327,36 @@ describe('settings.update of a top switch with its typed word (006:T033, FR-763)
       'recitation_programme_enabled',
       'book_again_enabled',
     ]);
+  });
+});
+
+// 006:T034 (B-FA lane k, third run; FR-764; SRS DEC-110's note): a creation switch's turn-on is audited
+// as every change, `setting.changed` alone; no `packages.retired_by_switch` entry. Red first.
+describe('a creation switch turned on through the real administration (006:T034, FR-764)', () => {
+  it('records setting.changed alone', async () => {
+    const administration = createSettingsAdministration({
+      log: { info: () => undefined },
+      idempotency: {
+        runOn: async <T>(tx: never, _request: unknown, effect: (tx: never) => Promise<T>) => ({
+          outcome: await effect(tx),
+          replayed: false,
+        }),
+      },
+      writerOn: () => ({
+        valuesOf: async () => new Map(),
+        update: async () => ({ before: 0 }),
+      }),
+      retirePreProgrammeIjazahPackages: async () => 0,
+      lockProgrammeSwitch: async () => undefined,
+    } as never);
+    const s = surface({ real: administration });
+    await s.verified().settings.update({
+      key: 'programme_enabled',
+      value: 1,
+      reason: REASON,
+      idempotencyKey: KEY,
+      confirmation: 'تشغيل',
+    });
+    expect(s.written.map(({ action }) => action)).toEqual(['setting.changed']);
   });
 });

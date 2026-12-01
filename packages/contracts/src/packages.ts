@@ -127,11 +127,21 @@ export const packagesCreateInput = packageCreateTerms.refine(hasOneShape, {
 });
 
 /**
+ * 006:T034 (B-FA; FR-764; SRS DEC-94's second note; the owner's «ايوة صح», 2026-12-01): every new
+ * package is a programme package (its three prices; the old shape refused `VALIDATION_FAILED` on
+ * `prices`), and `teacher.packages.create` is refused `CONFLICT` with this code on `track` while the
+ * track's creation switch is off (`programme_enabled`, `recitation_programme_enabled`). Additive.
+ */
+export const packageCreateRefusal = z.enum(['package_creation_off']);
+
+/**
  * 006:T003 (FR-701, SRS DEC-110, the owner's Q-3 (a)(a); lane b's T002): `teacher.packages.update`
  * refuses reactivating an old-style ijazah-track package while `programme_enabled` is on, a
- * `CONFLICT` with this code on `isActive`; turning the switch off reactivates none.
+ * `CONFLICT` with this code on `isActive`; turning the switch off reactivates none. 006:T034 (B-FA;
+ * FR-764; the owner's «لا مينفعش يفتحها», 2026-12-01): and any inactive package's reactivation while
+ * its track's creation switch is off, `package_creation_off` on `isActive`. Additive.
  */
-export const packageReactivationRefusal = z.enum(['programme_switch_on']);
+export const packageReactivationRefusal = z.enum(['programme_switch_on', 'package_creation_off']);
 
 /** The subject never changes; the service refuses track and length on a frozen package. */
 export const packagesUpdateInput = z.object({
@@ -186,3 +196,4 @@ export const priceAverageMinTeachers = z.int().min(2).max(100);
 
 export type PackagesAveragePriceInput = z.infer<typeof packagesAveragePriceInput>;
 export type PackagesAveragePriceOutput = z.infer<typeof packagesAveragePriceOutput>;
+export type PackageCreateRefusal = z.infer<typeof packageCreateRefusal>;
