@@ -28,6 +28,10 @@
 // the other gender's refusal is the service's `NOT_FOUND`. `book` hands the service the request's
 // after-commit list (`ctx.live`) for the teacher's `session` and `enrollment` signals.
 import {
+  sessionsAssessmentNotHeldAnswerInput,
+  sessionsAssessmentNotHeldAnswerOutput,
+  sessionsAssessmentNotHeldClaimInput,
+  sessionsAssessmentNotHeldClaimOutput,
   sessionsCancellationAnswerInput,
   sessionsCancellationAnswerOutput,
   sessionsCancellationRequestInput,
@@ -143,6 +147,38 @@ const remedyRouter = createAppRouter({
   ),
 });
 
+// 006:T029 of specs/006-programme (B-FA; SRS DEC-118; FR-756, FR-760): «الجلسة لم تتم»,
+// `sessions.assessmentNotHeld.claim` and `.answer`, keyed mutations of the participant kind under
+// their declared limit, `rate_limit_assessment_not_held` (5 per 3600 s, the caller as subject), each
+// one service call with the caller's own account and the request's after-commit list.
+const notHeldLimit = { key: 'rate_limit_assessment_not_held', subject: 'caller' } as const;
+const assessmentNotHeldRouter = createAppRouter({
+  claim: participantProcedure({
+    input: sessionsAssessmentNotHeldClaimInput,
+    output: sessionsAssessmentNotHeldClaimOutput,
+    rateLimit: notHeldLimit,
+  }).mutation(({ ctx, input }) =>
+    ctx.services.sessions.assessmentNotHeld.claim(
+      { userId: ctx.caller.userId },
+      input,
+      ctx.log,
+      ctx.live,
+    ),
+  ),
+  answer: participantProcedure({
+    input: sessionsAssessmentNotHeldAnswerInput,
+    output: sessionsAssessmentNotHeldAnswerOutput,
+    rateLimit: notHeldLimit,
+  }).mutation(({ ctx, input }) =>
+    ctx.services.sessions.assessmentNotHeld.answer(
+      { userId: ctx.caller.userId },
+      input,
+      ctx.log,
+      ctx.live,
+    ),
+  ),
+});
+
 export const sessionsRouter = createAppRouter({
   get: participantProcedure({ input: sessionsGetInput, output: sessionsGetOutput }).query(
     ({ ctx, input }) => ctx.services.sessions.get({ userId: ctx.caller.userId }, input, ctx.log),
@@ -188,6 +224,9 @@ export const sessionsRouter = createAppRouter({
 
   // T026.
   dispute: disputeRouter,
+
+  // 006:T029.
+  assessmentNotHeld: assessmentNotHeldRouter,
 
   // T031.
   remedy: remedyRouter,

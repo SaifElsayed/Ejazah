@@ -917,6 +917,7 @@
               "admin_ended",
               "admin_opened_for_student",
               "admin_opened_for_teacher",
+              "assessment_refund_request",
               "counter_unanswered",
               "duplicate_payment",
               "gender_correction",
@@ -1052,6 +1053,7 @@
               "admin_ended",
               "admin_opened_for_student",
               "admin_opened_for_teacher",
+              "assessment_refund_request",
               "counter_unanswered",
               "duplicate_payment",
               "gender_correction",
@@ -2945,6 +2947,7 @@
               "admin_ended",
               "admin_opened_for_student",
               "admin_opened_for_teacher",
+              "assessment_refund_request",
               "counter_unanswered",
               "duplicate_payment",
               "gender_correction",
@@ -5385,6 +5388,38 @@
         "output": {
           "$": { "type": "object" },
           "$.received": { "required": true, "type": "boolean", "values": ["true"] }
+        }
+      },
+      "sessions.assessmentNotHeld.answer": {
+        "caller": "participant",
+        "input": {
+          "$": { "type": "object" },
+          "$.answer": { "required": true, "type": "string", "values": ["agreed", "refused"] },
+          "$.idempotencyKey": { "required": true, "type": "string" },
+          "$.sessionId": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.answer": { "required": true, "type": "string", "values": ["agreed", "refused"] },
+          "$.answeredAt": { "required": true, "type": "string" },
+          "$.sessionId": { "required": true, "type": "string" }
+        }
+      },
+      "sessions.assessmentNotHeld.claim": {
+        "caller": "participant",
+        "input": {
+          "$": { "type": "object" },
+          "$.idempotencyKey": { "required": true, "type": "string" },
+          "$.reason": { "required": true, "type": "string" },
+          "$.sessionId": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.answerBy": { "required": true, "type": "string" },
+          "$.claimedAt": { "required": true, "type": "string" },
+          "$.sessionId": { "required": true, "type": "string" }
         }
       },
       "sessions.cancellation.answer": {

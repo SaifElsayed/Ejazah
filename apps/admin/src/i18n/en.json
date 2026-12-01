@@ -511,7 +511,8 @@
         "adminEnded": "The administration ended the enrollment directly, the student having chosen to stop",
         "genderCorrection": "A party’s declared gender was corrected, ending the enrollment",
         "studentComplaintEnded": "The administration ended the enrollment on a complaint against the student",
-        "accountDeleted": "The administration deleted the student’s account at their request, ending the enrollment"
+        "accountDeleted": "The administration deleted the student’s account at their request, ending the enrollment",
+        "assessmentRefundRequest": "Assessment fee refund request"
       },
       "status": {
         "dismissed": "Dismissed",
@@ -2886,7 +2887,7 @@
         "assessment_not_held_answer_hours": "The hours the other party has to agree that the assessment did not happen. Agreed: a new time, nothing counted. Refused or not answered: nothing changes. 1 to 72.",
         "assessment_not_held_claim_hours": "The hours after the assessment's scheduled end in which either party may say it did not happen, with a reason. 1 to 72. While a claim waits, the teacher's time to send the offer and the share's release wait too.",
         "assessment_price_piasters": "The assessment’s fee, one amount for every ijazah-track teacher. While it is zero no programme package is published and no assessment is booked.",
-        "assessment_reschedule_days": "The days from a postponement request within which the assessment's new time must lie, from the teacher's make-up times and free weekly times. 1 to 28.",
+        "assessment_reschedule_days": "The days from a postponement request within which the assessment's new time must lie, from the make-up times the teacher adds. 1 to 28.",
         "assessment_teacher_share_percent": "The teacher's share of a paid assessment's fee, for both tracks, copied to the programme when it starts; a change reaches new programmes only. Example: a fee of 500 EGP at 70% gives the teacher 350. A free assessment pays the teacher nothing.",
         "attendance_threshold_pct": "The share of the scheduled session time both parties must be connected together for the session to count as done. Below it, the session is judged by the attendance rules.",
         "ban_restore_window_days": "The days the weekly times stay held after enrollments end by a ban or a revocation, so a restore finds them free.",
@@ -2907,8 +2908,8 @@
         "first_session_lead_hours": "The fewest hours between the payment’s confirmation and an enrollment’s first generated session.",
         "free_assessment_count_ijazah": "How many free assessments each student may take in one free offer of the ijazah track. 1 to 100.",
         "free_assessment_count_recitation": "How many free assessments each student may take in one free offer of the recitation track. 1 to 100.",
-        "free_assessment_daily_cap_ijazah": "The ijazah track's free bookings per Cairo day on the whole platform. Once reached, students read «Today's free places are taken, try early tomorrow» and may still pay. 0 = no cap.",
-        "free_assessment_daily_cap_recitation": "The recitation track's free bookings per Cairo day on the whole platform. Once reached, students read «Today's free places are taken, try early tomorrow» and may still pay. 0 = no cap.",
+        "free_assessment_daily_cap_ijazah": "The ijazah track's free bookings per Cairo day on the whole platform. Once reached, students read «Today's free places have run out, try early tomorrow» and may still pay. 0 = no cap.",
+        "free_assessment_daily_cap_recitation": "The recitation track's free bookings per Cairo day on the whole platform. Once reached, students read «Today's free places have run out, try early tomorrow» and may still pay. 0 = no cap.",
         "free_assessment_every_days_ijazah": "At most one free ijazah assessment per student every this many Cairo days. 0 = no limit. Example: 1 day; booked today, the next free one from tomorrow.",
         "free_assessment_every_days_recitation": "At most one free recitation assessment per student every this many Cairo days. 0 = no limit. Example: 1 day; booked today, the next free one from tomorrow.",
         "idempotency_key_ttl_hours": "The hours a request’s key is kept, so a repeated request with the same key gets the first answer instead of running twice.",
@@ -2958,6 +2959,7 @@
         "rate_limit_enrollment_restore": "Enrollment restores per administrator within the window. Anything over the limit is refused until the window passes.",
         "rate_limit_failed_one_time_code": "Failed one-time codes per e-mail address and purpose within the window, after which no new code is sent to that address until the window passes.",
         "rate_limit_free_offer_switch": "Turn-ons and turn-offs of a track’s free assessment offer per administrator within the window. Anything over the limit is refused until the window passes.",
+        "rate_limit_assessment_not_held": "Reports that an assessment session did not take place, or answers to such a report, per user within the window. Anything over the limit is refused until the window passes.",
         "rate_limit_gender_decision": "Gender-flag decisions per administrator within the window, each kind counted on its own: raise, dismiss, correct and fraud ban. Anything over the limit is refused until the window passes.",
         "rate_limit_gender_flag": "Gender flags one user raises within the window. Anything over the limit is refused until the window passes.",
         "rate_limit_ijazah_decision": "Ijazah decisions per administrator within the window, each kind counted on its own: approve, reject, sign off, re-render, revoke, bar and the certificate name’s change. Anything over the limit is refused until the window passes.",
@@ -3122,6 +3124,7 @@
         "rate_limit_failed_one_time_code": "Wrong one-time codes before no more codes are sent",
         "rate_limit_encryption_failure": "Encryption failure reports",
         "rate_limit_free_offer_switch": "Free assessment offer switch",
+        "rate_limit_assessment_not_held": "«Session did not take place» reports and answers limit",
         "rate_limit_gender_decision": "Gender decisions",
         "rate_limit_gender_flag": "Gender flags",
         "rate_limit_ijazah_decision": "Ijazah decisions",
@@ -3728,7 +3731,8 @@
         "teacherSuspended": "The teacher suspended (the enrollment paused)",
         "adminEnded": "The administration ended the enrollment",
         "genderCorrection": "Correction of a declared gender",
-        "accountDeleted": "The administration deleted the student’s account at their request"
+        "accountDeleted": "The administration deleted the student’s account at their request",
+        "assessmentRefundRequest": "Assessment fee refund request"
       },
       "caseStatus": {
         "open": "Open",

@@ -694,6 +694,7 @@
       "accountRestricted": "This enrollment’s sessions cannot be postponed now. Nothing changed.",
       "enrollmentNotConfirmed": "This enrollment is no longer running, so its sessions are not postponed. Nothing changed.",
       "intervalNotPassed": "You postponed this enrollment’s sessions recently; another postponement is not accepted before the set time between two has passed. Nothing changed.",
+      "assessmentPostponedOnce": "You have already postponed this assessment once; each side may postpone it only once. The session’s time stays as it was.",
       "noSessionInWeek": "You have no session of this enrollment to postpone in the next seven days; a session close to its start stands. Nothing changed."
     },
     "sheet": {

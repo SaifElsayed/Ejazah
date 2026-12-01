@@ -114,7 +114,8 @@ export function assessmentOutcomeOf(
     if (CONSUMED.has(current.status) || current.status === 'scheduled') return settledOf(current);
     if (current.status === 'both_no_show') {
       bothAbsent += 1;
-      if (bothAbsent === 2) return { kind: 'delivered', endsAt: current.endsAt };
+      // The second time: more than the one make-up both absent are owed.
+      if (bothAbsent > 1) return { kind: 'delivered', endsAt: current.endsAt };
     }
     if (index === chain.length - 1) return settledOf(current);
   }
@@ -128,7 +129,7 @@ export function assessmentOutcomeOf(
  */
 export function teacherAbsentTwice(sessions: readonly ChainSession[]): boolean {
   return (
-    assessmentChainOf(sessions).filter(({ status }) => status === 'teacher_no_show').length >= 2
+    assessmentChainOf(sessions).filter(({ status }) => status === 'teacher_no_show').length > 1
   );
 }
 

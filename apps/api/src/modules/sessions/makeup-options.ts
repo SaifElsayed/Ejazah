@@ -78,8 +78,8 @@ export const MAKEUP_TIME_HORIZON_SETTING = 'makeup_time_horizon_days';
 /** 006:T029: the days from a postponed assessment's request its new time lies within (SRS §3.14, 7). */
 export const ASSESSMENT_RESCHEDULE_SETTING = 'assessment_reschedule_days';
 
-/** The reschedule days' read-site schema: whole days, 1 to 28 (the registry's bounds). */
-const rescheduleDays = z.int().min(1).max(28);
+/** The reschedule days' read-site schema: whole days, at least 1 (the registry bounds them, 1 to 28). */
+const rescheduleDays = z.int().positive();
 
 /** The weeks one postponement covers (003:T112, FR-POSTPONE-1). */
 const POSTPONEMENT_WEEKS = 1;

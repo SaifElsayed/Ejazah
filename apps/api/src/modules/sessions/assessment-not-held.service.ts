@@ -90,8 +90,8 @@ export const NOT_HELD_CLAIM_SETTING = 'assessment_not_held_claim_hours';
 /** Hours after the claim the other party may answer it (SRS §3.14, 48). */
 export const NOT_HELD_ANSWER_SETTING = 'assessment_not_held_answer_hours';
 
-/** Both settings' read-site schema: whole hours, 1 to 72 (the registry's bounds). */
-const windowHours = z.int().min(1).max(72);
+/** Both settings' read-site schema: whole hours, at least 1 (the registry bounds them, 1 to 72). */
+const windowHours = z.int().positive();
 
 /** The held statuses a claim may name: a teacher's or both parties' absence is owed already. */
 const CLAIMABLE: ReadonlySet<string> = new Set(['done', 'student_no_show']);
