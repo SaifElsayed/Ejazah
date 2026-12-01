@@ -30,27 +30,41 @@ function clientOf(row: unknown) {
 describe('the order’s terms (006:T005; R-502)', () => {
   it('reads the kind, the month and the marker of the order by its id', async () => {
     const at = new Date('2026-11-05T07:00:00Z');
-    const { client, calls } = clientOf({ kind: 'instalment', instalmentMonth: 2, confirmedAt: at });
-    await expect(orderTermsOf(client, PAYMENT)).resolves.toStrictEqual({
+    const row = {
       kind: 'instalment',
       instalmentMonth: 2,
       confirmedAt: at,
-    });
+      teacherShareRatePercent: 70,
+      halfReleaseRatePercent: 25,
+    };
+    const { client, calls } = clientOf(row);
+    await expect(orderTermsOf(client, PAYMENT)).resolves.toStrictEqual(row);
+    // 006:T024 (B-FA; the owner's Q-d1 of 2026-12-01): the order's two rates, which the confirm
+    // step copies onto the programme it starts from an assessment.
     expect(calls).toEqual([
       {
         where: { id: PAYMENT },
-        select: { kind: true, instalmentMonth: true, confirmedAt: true },
+        select: {
+          kind: true,
+          instalmentMonth: true,
+          confirmedAt: true,
+          teacherShareRatePercent: true,
+          halfReleaseRatePercent: true,
+        },
       },
     ]);
   });
 
   it('reads an assessment with no month and no marker as such', async () => {
-    const { client } = clientOf({ kind: 'assessment', instalmentMonth: null, confirmedAt: null });
-    await expect(orderTermsOf(client, PAYMENT)).resolves.toStrictEqual({
+    const row = {
       kind: 'assessment',
       instalmentMonth: null,
       confirmedAt: null,
-    });
+      teacherShareRatePercent: 70,
+      halfReleaseRatePercent: null,
+    };
+    const { client } = clientOf(row);
+    await expect(orderTermsOf(client, PAYMENT)).resolves.toStrictEqual(row);
   });
 });
 

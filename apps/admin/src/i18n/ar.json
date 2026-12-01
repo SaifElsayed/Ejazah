@@ -2335,7 +2335,8 @@
         "offerDeclined": "رفض الطالب عرض البرنامج",
         "offerLapsed": "انتهت مهلة دفع عرض البرنامج",
         "assessmentRefused": "رفض المعلم الاستمرار بعد التقييم",
-        "programmeStopped": "أُوقف البرنامج بموافقة الإدارة على طلب الإيقاف"
+        "programmeStopped": "أُوقف البرنامج بموافقة الإدارة على طلب الإيقاف",
+        "assessmentNotSuitable": "لم يجد الطالب موعدًا مناسبًا بعد تأجيل المعلم للتقييم"
       },
       "enrollmentFilter": "طلبات اشتراك واحد",
       "holdReasons": {

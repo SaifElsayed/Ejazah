@@ -314,10 +314,28 @@ describe('the programme row (R-504)', () => {
           return { count: 1 };
         },
       },
+      enrollment: { findUniqueOrThrow: async () => ({ snapshotTrack: 'recitation' }) },
     } as unknown as Transaction;
-    await startProgramme(client, ENROLLMENT);
+    // 006:T024 (the owner's Q-d1 and Q-d2 (b)): the order's rates and the enrollment's track.
+    await startProgramme(client, ENROLLMENT, {
+      teacherSharePercent: 70,
+      assessmentTeacherPercent: 70,
+      halfReleasePercent: null,
+    });
     expect(calls).toEqual([
-      { data: [{ enrollmentId: ENROLLMENT, state: 'awaiting_offer' }], skipDuplicates: true },
+      {
+        data: [
+          {
+            enrollmentId: ENROLLMENT,
+            state: 'awaiting_offer',
+            track: 'recitation',
+            teacherSharePercent: 70,
+            assessmentTeacherPercent: 70,
+            halfReleasePercent: null,
+          },
+        ],
+        skipDuplicates: true,
+      },
     ]);
   });
 });

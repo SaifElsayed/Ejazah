@@ -2335,7 +2335,8 @@
         "offerDeclined": "The student declined the programme's offer",
         "offerLapsed": "The programme's offer lapsed unpaid",
         "assessmentRefused": "The teacher declined to continue after the assessment",
-        "programmeStopped": "The programme was stopped on an approved stop request"
+        "programmeStopped": "The programme was stopped on an approved stop request",
+        "assessmentNotSuitable": "The student found no suitable time after the teacher postponed the assessment"
       },
       "enrollmentFilter": "One enrollment's orders",
       "holdReasons": {

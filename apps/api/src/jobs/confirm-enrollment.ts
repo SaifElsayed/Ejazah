@@ -161,8 +161,11 @@ export interface ConfirmationSteps {
   paidOrderOf(tx: Transaction, paymentId: string): Promise<PaidOrder>;
   /** 006:T005: the order's kind, month and marker, read under the locks with its status. */
   orderTermsOf(tx: Transaction, paymentId: string): Promise<OrderTerms>;
-  /** 006:T005: the confirmed assessment's programme, `awaiting_offer` (booking's entry). */
-  startProgramme(tx: Transaction, enrollmentId: string): Promise<void>;
+  /**
+   * 006:T005: the confirmed assessment's programme, `awaiting_offer` (booking's entry); 006:T024:
+   * with the assessment order's rates (`programmeRatesOf`).
+   */
+  startProgramme(tx: Transaction, enrollmentId: string, rates: booking.ProgrammeRates): Promise<void>;
   /**
    * 006:T006: the per-order marker (payments' entry), under the order's lock; 006:T009 (PR #156 r2
    * Follow-up 1): at the database's clock read there, so no instant of the job's is handed in.
@@ -287,6 +290,25 @@ function monthsToGenerate(
   if (month === null || month !== next) return null;
   const sessions = all.filter((one) => one === month);
   return sessions.length === 0 ? null : sessions;
+}
+
+/**
+ * 006:T024 (B-FA; SRS DEC-117; the owner's Q-4 (a) and Q-d1 of 2026-12-01): the rates a programme
+ * keeps from its assessment order, its teacher share as both the package's and the assessment's
+ * (DEC-94 released the assessment at the order's rate), its half as is (null on recitation). An
+ * order without a share rate stops the job: no rate is defaulted (every assessment order carries
+ * one since T104).
+ */
+export function programmeRatesOf(paymentId: string, terms: OrderTerms): booking.ProgrammeRates {
+  const share = terms.teacherShareRatePercent;
+  if (share === null) {
+    throw new Error(`Assessment order ${paymentId} carries no teacher share rate`);
+  }
+  return {
+    teacherSharePercent: share,
+    assessmentTeacherPercent: share,
+    halfReleasePercent: terms.halfReleaseRatePercent,
+  };
 }
 
 /**
@@ -582,8 +604,9 @@ class Confirmer {
       }
     }
     if (terms.kind === 'assessment') {
+      const rates = programmeRatesOf(paymentId, terms);
       await steps.generate(tx, schedule, at, this.#terms.leadHours, ASSESSMENT_PLAN);
-      await steps.startProgramme(tx, enrollment.id);
+      await steps.startProgramme(tx, enrollment.id, rates);
       return;
     }
     await steps.generate(tx, schedule, at, this.#terms.leadHours);

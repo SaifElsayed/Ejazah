@@ -170,6 +170,11 @@ async function programmeWorld(asked: ProgrammeWorld) {
     data: lapsed
       ? {
           enrollmentId,
+          // 006:T024 (rule d): the track and the rates every programme carries.
+          track: 'ijazah_track',
+          teacherSharePercent: 70,
+          assessmentTeacherPercent: 70,
+          halfReleasePercent: 25,
           state: 'closed',
           offeredAt: new Date('2026-10-02T07:00:00Z'),
           payByAt: new Date('2026-10-04T07:00:00Z'),
@@ -178,6 +183,11 @@ async function programmeWorld(asked: ProgrammeWorld) {
         }
       : {
           enrollmentId,
+          // 006:T024 (rule d): the track and the rates every programme carries.
+          track: 'ijazah_track',
+          teacherSharePercent: 70,
+          assessmentTeacherPercent: 70,
+          halfReleasePercent: 25,
           state: 'active',
           offeredAt: new Date('2026-10-02T07:00:00Z'),
           payByAt: new Date('2026-10-04T07:00:00Z'),

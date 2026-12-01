@@ -65,6 +65,10 @@ model AdminUser {
   markedShareReleases  TeacherShareRelease[]
   // 006:T001: the programme items an administrator decided, a back-relation only.
   decidedProgrammeRequests ProgrammeRequest[]
+  // 006:T024 (B-FA): the free assessment offers an administrator turned on and off, back-relations
+  // only.
+  startedFreeOffers    FreeAssessmentOffer[] @relation("FreeOfferStartedBy")
+  endedFreeOffers      FreeAssessmentOffer[] @relation("FreeOfferEndedBy")
   moderatedReviews     Review[]
   resolvedDisputes     Dispute[]
   resolvedGenderFlags  GenderFlag[]

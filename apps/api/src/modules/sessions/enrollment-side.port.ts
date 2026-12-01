@@ -46,7 +46,10 @@ export type EnrollmentCancellationReason =
   | 'offer_declined'
   | 'offer_lapsed'
   | 'assessment_refused'
-  | 'programme_stopped';
+  | 'programme_stopped'
+  // 006:T024 (B-FA; SRS DEC-118): the student's «no suitable time» after the teacher postponed the
+  // assessment (written by T029).
+  | 'assessment_not_suitable';
 
 /** `snapshot_track`, the package's track frozen at purchase (ADR 0018 D1, `package_track`). */
 export type EnrollmentTrack = 'recitation' | 'ijazah_track';

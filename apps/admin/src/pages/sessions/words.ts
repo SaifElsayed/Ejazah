@@ -237,6 +237,9 @@ const CANCELLATION_REASON: Readonly<
   offer_lapsed: 'admin.payments.cancellationReasons.offerLapsed',
   assessment_refused: 'admin.payments.cancellationReasons.assessmentRefused',
   programme_stopped: 'admin.payments.cancellationReasons.programmeStopped',
+  // 006:T024 (B-FA; SRS DEC-118): the student's «no suitable time» after the teacher postponed the
+  // assessment.
+  assessment_not_suitable: 'admin.payments.cancellationReasons.assessmentNotSuitable',
 };
 
 /** An instant in the panel's zone: «14 أكتوبر · 2:00 م». */

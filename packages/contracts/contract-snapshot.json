@@ -12,6 +12,7 @@
       "enrollmentCancellationReason": [
         "account_deleted",
         "admin",
+        "assessment_not_suitable",
         "assessment_refused",
         "checkout_abandoned",
         "gender_correction",
@@ -161,11 +162,13 @@
     },
     "prisma": {
       "AccountStatus": ["active", "banned", "suspended", "verification_required"],
+      "AssessmentKind": ["free", "none", "paid"],
       "AuthProvider": ["apple", "google"],
       "BannedIdentifierKind": ["email", "provider"],
       "CancellationReason": [
         "account_deleted",
         "admin",
+        "assessment_not_suitable",
         "assessment_refused",
         "checkout_abandoned",
         "gender_correction",
@@ -212,6 +215,14 @@
         "pending_payment",
         "terminated_no_show"
       ],
+      "FreeOfferEndReason": ["admin", "end_date"],
+      "FreeOfferPeriodMode": ["days_from_signup", "none", "same_day_for_all"],
+      "FreeReturnReason": [
+        "admin_cancelled",
+        "teacher_absent",
+        "teacher_cancelled",
+        "teacher_postponed_no_time"
+      ],
       "Gender": ["female", "male"],
       "GenderFlagStatus": ["corrected", "dismissed", "fraud_ban", "open"],
       "HoldReleaseReason": [
@@ -229,6 +240,7 @@
       "IjazahRequestStatus": ["approved", "awaiting_student_name", "closed", "pending", "rejected"],
       "IsnadVerificationStatus": ["unverified", "verified"],
       "Language": ["ar", "en"],
+      "NotHeldAnswer": ["agreed", "refused"],
       "NotificationType": [
         "cancellation_request_accepted",
         "cancellation_request_declined",
@@ -2111,6 +2123,7 @@
             "values": [
               "account_deleted",
               "admin",
+              "assessment_not_suitable",
               "assessment_refused",
               "checkout_abandoned",
               "gender_correction",
@@ -2198,6 +2211,7 @@
             "values": [
               "account_deleted",
               "admin",
+              "assessment_not_suitable",
               "assessment_refused",
               "checkout_abandoned",
               "gender_correction",
@@ -2823,6 +2837,7 @@
             "values": [
               "account_deleted",
               "admin",
+              "assessment_not_suitable",
               "assessment_refused",
               "checkout_abandoned",
               "gender_correction",
@@ -4342,6 +4357,7 @@
             "values": [
               "account_deleted",
               "admin",
+              "assessment_not_suitable",
               "assessment_refused",
               "checkout_abandoned",
               "gender_correction",

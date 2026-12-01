@@ -236,6 +236,11 @@ async function programmeOf(
   await tx.programme.create({
     data: {
       enrollmentId,
+      // 006:T024 (rule d): the track and the rates every programme carries.
+      track: 'ijazah_track',
+      teacherSharePercent: 70,
+      assessmentTeacherPercent: 70,
+      halfReleasePercent: 25,
       state,
       ...(offered ? { offeredAt: new Date('2026-10-10T07:00:00Z') } : {}),
       ...(state === 'paused' ? { pausedAt: new Date('2026-10-20T07:00:00Z') } : {}),

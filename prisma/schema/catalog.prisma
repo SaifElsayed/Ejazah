@@ -67,6 +67,9 @@ model Package {
   price30Piasters        BigInt?      @map("price_30_piasters")
   price45Piasters        BigInt?      @map("price_45_piasters")
   price60Piasters        BigInt?      @map("price_60_piasters")
+  // 006:T024 (B-FA; SRS DEC-116, the owner's Q-8 (b) modified; ERD changelog row 90, §15 rule 93):
+  // the teacher's renewal switch, read on a recitation programme package only; off by default.
+  renewalEnabled         Boolean      @default(false) @map("renewal_enabled")
   // Deactivation never touches existing enrollments (FR-PROFILE-3).
   isActive               Boolean      @map("is_active")
   createdAt              DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)

@@ -174,6 +174,7 @@ import {
   type ProgrammeMonthRow,
   programmeMonthOf,
   type ProgrammePayment,
+  type ProgrammeRates,
   type ProgrammeState,
   withdrawOpenItem,
   writeAttempt,
@@ -439,11 +440,18 @@ export async function recordProgrammePaid(
   }
 }
 
-export type { ProgrammePayment };
+export type { ProgrammePayment, ProgrammeRates };
 
-/** The confirmed assessment's programme, `awaiting_offer`, once (R-504). The caller holds the enrollment. */
-export function startProgramme(tx: Transaction, enrollmentId: string): Promise<void> {
-  return insertAwaitingOffer(tx, enrollmentId);
+/**
+ * The confirmed assessment's programme, `awaiting_offer`, once (R-504), with the rates the confirm
+ * step copied from the assessment order (006:T024). The caller holds the enrollment.
+ */
+export function startProgramme(
+  tx: Transaction,
+  enrollmentId: string,
+  rates: ProgrammeRates,
+): Promise<void> {
+  return insertAwaitingOffer(tx, enrollmentId, rates);
 }
 
 // ---------------------------------------------------------------------------------------------

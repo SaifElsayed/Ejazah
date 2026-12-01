@@ -126,9 +126,10 @@ async function assessment(kind: 'assessment' | 'package' = 'assessment') {
   });
   const [row] = await database.$queryRaw<{ id: string }[]>`
     INSERT INTO payments (enrollment_id, gateway, gateway_order_id, gross_piasters, currency,
-                          status, expires_at, updated_at, kind)
+                          status, expires_at, updated_at, kind, teacher_share_rate_percent,
+                          teacher_share_piasters, half_release_rate_percent)
     VALUES (${enrollmentId}::uuid, 'fake', ${`probe-order-${enrollmentId}`}, 20000, 'EGP',
-            'paid'::payment_status, ${LATER}, now(), ${kind}::order_kind)
+            'paid'::payment_status, ${LATER}, now(), ${kind}::order_kind, 70, 14000, 25)
     RETURNING id::text AS id`;
   if (row === undefined) throw new Error('no order written');
   await paidEvent(row.id);
@@ -154,8 +155,19 @@ async function sessionsOf(enrollmentId: string) {
   }));
 }
 
+// 006:T024 (rule d; the owner's Q-d1 and Q-d2 (b)): the order carries its rates, as T104 and T105 write
+// them on every assessment order, and the programme is started with them and its enrollment's track.
 const programmesOf = (enrollmentId: string) =>
-  database.programme.findMany({ where: { enrollmentId }, select: { state: true } });
+  database.programme.findMany({
+    where: { enrollmentId },
+    select: {
+      state: true,
+      track: true,
+      teacherSharePercent: true,
+      assessmentTeacherPercent: true,
+      halfReleasePercent: true,
+    },
+  });
 
 describe('the assessment’s confirmation (006:T005; FR-701, R-504)', () => {
   it('confirms, generates session 1 only at the assessment’s length, and writes the programme awaiting its offer; twice as once', async () => {
@@ -181,7 +193,15 @@ describe('the assessment’s confirmation (006:T005; FR-701, R-504)', () => {
           month: null,
         },
       ],
-      programmes: [{ state: 'awaiting_offer' }],
+      programmes: [
+        {
+          state: 'awaiting_offer',
+          track: 'ijazah_track',
+          teacherSharePercent: 70,
+          assessmentTeacherPercent: 70,
+          halfReleasePercent: 25,
+        },
+      ],
       events: ['confirmed'],
       cases: 0,
     });

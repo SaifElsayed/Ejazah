@@ -55,13 +55,42 @@ export async function activeProgrammeSlotsOf(
 }
 
 /**
+ * 006:T024 (B-FA; SRS DEC-117; the owner's Q-4 (a) and Q-d1 of 2026-12-01): the rates a programme
+ * keeps from its start, which every later order and release reads (ERD §15 rule 90). The half is
+ * null on a recitation programme.
+ */
+export interface ProgrammeRates {
+  readonly teacherSharePercent: number;
+  readonly assessmentTeacherPercent: number;
+  readonly halfReleasePercent: number | null;
+}
+
+/**
  * Writes the programme of a just-confirmed assessment, `awaiting_offer` (R-504); nothing when it is
  * there already, so a second run of the confirm step writes no second row (R-API-14). The caller
- * holds the enrollment's lock.
+ * holds the enrollment's lock. 006:T024: with the enrollment's track (ADR 0027, held equal to it by
+ * the composite foreign key) and the rates the confirm step hands in.
  */
-export async function insertAwaitingOffer(tx: Client, enrollmentId: string): Promise<void> {
+export async function insertAwaitingOffer(
+  tx: Pick<Transaction, 'programme' | 'enrollment'>,
+  enrollmentId: string,
+  rates: ProgrammeRates,
+): Promise<void> {
+  const { snapshotTrack } = await tx.enrollment.findUniqueOrThrow({
+    where: { id: enrollmentId },
+    select: { snapshotTrack: true },
+  });
   await tx.programme.createMany({
-    data: [{ enrollmentId, state: 'awaiting_offer' }],
+    data: [
+      {
+        enrollmentId,
+        state: 'awaiting_offer',
+        track: snapshotTrack,
+        teacherSharePercent: rates.teacherSharePercent,
+        assessmentTeacherPercent: rates.assessmentTeacherPercent,
+        halfReleasePercent: rates.halfReleasePercent,
+      },
+    ],
     skipDuplicates: true,
   });
 }

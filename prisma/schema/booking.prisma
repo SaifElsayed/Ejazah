@@ -120,12 +120,17 @@ model Enrollment {
   programme         Programme?
   programmeRequests ProgrammeRequest[]
   programmeCard     ProgrammeCard?
+  // 006:T024 (B-FA; ADR 0027): the programme's copied track, held to the enrollment's by the
+  // composite foreign key; a back-relation only.
+  trackedProgrammes Programme[]       @relation("ProgrammeTrack")
 
   @@index([studentUserId])
   @@index([teacherUserId])
   @@index([packageId])
   @@index([slotId])
   @@index([snapshotSubjectId])
+  // 006:T024 (ADR 0027): the key `programmes`' composite foreign key references.
+  @@unique([id, snapshotTrack])
   @@map("enrollments")
 }
 
@@ -192,11 +197,50 @@ model Programme {
   closedAt       DateTime?      @map("closed_at") @db.Timestamptz(6)
   createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  // 006:T024 (B-FA; SRS DEC-115, DEC-116; ERD changelog row 87, §15 rule 89): how the assessment
+  // was taken; every programme before B-FA `paid`.
+  assessmentKind     AssessmentKind    @default(paid) @map("assessment_kind")
+  // The free offer the assessment was taken on, set exactly when `free` (rule 89). A counted free
+  // assessment is the student's programme on the open offer with no return.
+  freeOfferId        String?           @map("free_offer_id") @db.Uuid
+  // A free assessment given back: the instant and why, set together (rule 89).
+  freeReturnedAt     DateTime?         @map("free_returned_at") @db.Timestamptz(6)
+  freeReturnReason   FreeReturnReason? @map("free_return_reason")
+  // 006:T024 (SRS DEC-118; ERD changelog row 89, §15 rule 91): the assessment's postponement, once
+  // per party.
+  studentPostponedAt DateTime?         @map("student_postponed_at") @db.Timestamptz(6)
+  teacherPostponedAt DateTime?         @map("teacher_postponed_at") @db.Timestamptz(6)
+  // «The session did not happen» (SRS DEC-118): the party who said so, when, why (1 to 500
+  // characters) and the session it names (session 1 or its make-up), set together, once per
+  // assessment (rule 91).
+  notHeldBy          Role?             @map("not_held_by")
+  notHeldAt          DateTime?         @map("not_held_at") @db.Timestamptz(6)
+  notHeldReason      String?           @map("not_held_reason")
+  notHeldSessionId   String?           @map("not_held_session_id") @db.Uuid
+  // The other party's answer and its instant, set together, only on a claim (rule 91; Q-d4 (a)).
+  notHeldAnswer      NotHeldAnswer?    @map("not_held_answer")
+  notHeldAnsweredAt  DateTime?         @map("not_held_answered_at") @db.Timestamptz(6)
+  // 006:T024 (SRS DEC-117; the owner's Q-4 (a) and Q-d1 of 2026-12-01; ERD changelog row 88, §15
+  // rule 90): the rates every later order and release of the programme reads, copied at its start
+  // from the assessment order the confirm step confirms; each 0 to 100; the half NULL exactly on a
+  // recitation programme.
+  teacherSharePercent      Int  @map("teacher_share_percent") @db.SmallInt
+  assessmentTeacherPercent Int  @map("assessment_teacher_percent") @db.SmallInt
+  halfReleasePercent       Int? @map("half_release_percent") @db.SmallInt
+  // 006:T024 (SRS DEC-116; the owner's Q-d2 (b); ADR 0027; ERD changelog row 88, §15 rule 92): the
+  // enrollment's `snapshot_track`, copied so a check can hold a recitation programme to `in_full`
+  // with no month count; the composite foreign key keeps it equal to the enrollment's.
+  track                    PackageTrack
 
-  enrollment Enrollment @relation(fields: [enrollmentId], references: [id])
+  enrollment      Enrollment           @relation(fields: [enrollmentId], references: [id])
+  enrollmentTrack Enrollment           @relation("ProgrammeTrack", fields: [enrollmentId, track], references: [id, snapshotTrack], onDelete: Restrict, onUpdate: Cascade)
+  freeOffer       FreeAssessmentOffer? @relation(fields: [freeOfferId], references: [id], onDelete: Restrict)
+  notHeldSession  Session?             @relation(fields: [notHeldSessionId], references: [id], onDelete: Restrict)
 
   // The `advance-programmes` sweep (R-508).
   @@index([state, nextDueAt])
+  @@index([freeOfferId])
+  @@index([notHeldSessionId])
   @@map("programmes")
 }
 
@@ -229,4 +273,40 @@ model ProgrammeRequest {
   @@index([teacherUserId])
   @@index([decidedByAdminId])
   @@map("programme_requests")
+}
+
+// 006:T024 (B-FA; SRS DEC-115; the owner's Q-1 (a) and Q-2 (c) of 2026-12-01; ERD changelog row 86,
+// §15 rule 88): one free assessment offer per turn-on, per track. A turn-on is a new row (a new
+// offer zeroes every old unused allowance); its end date, typed in the dialog, is optional; its
+// period mode and days are chosen at the turn-on and fixed for the offer (a change is a new offer).
+// `started_with` keeps the count, the days and the daily cap in force at the turn-on, as evidence
+// only: the live settings govern. One open offer per track (a partial unique), the end's three
+// columns set together, `ends_at` after the start, the days NULL exactly for `none` and 1 to 365,
+// DELETE and TRUNCATE revoked and UPDATE granted on the end's columns only, all in the migration.
+model FreeAssessmentOffer {
+  id          String              @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  track       PackageTrack
+  startedAt   DateTime            @map("started_at") @db.Timestamptz(6)
+  startedBy   String              @map("started_by") @db.Uuid
+  // The end date typed in the turn-on dialog, if any; `end-free-offers` ends the offer there.
+  endsAt      DateTime?           @map("ends_at") @db.Timestamptz(6)
+  // Set together once ended; `ended_by` set exactly for `admin` (rule 88).
+  endedAt     DateTime?           @map("ended_at") @db.Timestamptz(6)
+  endedBy     String?             @map("ended_by") @db.Uuid
+  endReason   FreeOfferEndReason? @map("end_reason")
+  periodMode  FreeOfferPeriodMode @map("period_mode")
+  // NULL exactly for `none`, else 1 to 365 (rule 88).
+  periodDays  Int?                @map("period_days") @db.SmallInt
+  startedWith Json                @map("started_with")
+  createdAt   DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  startedByAdmin AdminUser  @relation("FreeOfferStartedBy", fields: [startedBy], references: [id], onDelete: Restrict)
+  endedByAdmin   AdminUser? @relation("FreeOfferEndedBy", fields: [endedBy], references: [id], onDelete: Restrict)
+
+  programmes Programme[]
+
+  @@index([startedBy])
+  @@index([endedBy])
+  @@map("free_assessment_offers")
 }

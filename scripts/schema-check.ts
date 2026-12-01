@@ -114,8 +114,9 @@ const TABLES_NOT_CHECKED_FOR_AGGREGATES: ReadonlySet<string> = new Set(['_prisma
 
 // The caches R-DB-4 declares (data-model.md §3), with the type each must keep: the six of Phase 0,
 // and `sessions.simultaneous_connected_seconds`, written once by the evaluation as the figure its
-// outcome was decided on (R-DB-4 as constitution 2.5.0 amends it, ADR 0022; Phase 3's T001). The
-// five on `sessions` cannot be recognised by name, so the check asserts they exist as declared.
+// outcome was decided on (R-DB-4 as constitution 2.5.0 amends it, ADR 0022; Phase 3's T001), and
+// `programmes.track` (ADR 0027; 006:T024). The ones on `sessions` and `programmes` cannot be
+// recognised by name, so the check asserts they exist as declared.
 const DECLARED_CACHES: ReadonlyMap<string, string> = new Map([
   ['teacher_profiles.average_rating', 'numeric(3,2)'],
   ['teacher_profiles.review_count', 'integer'],
@@ -124,6 +125,9 @@ const DECLARED_CACHES: ReadonlyMap<string, string> = new Map([
   ['sessions.teacher_user_id', 'uuid'],
   ['sessions.student_user_id', 'uuid'],
   ['sessions.simultaneous_connected_seconds', 'integer'],
+  // 006:T024 (B-FA; ADR 0027, the owner's Q-d2 (b) of 2026-12-01): the programme's track, copied from
+  // its enrollment's `snapshot_track` and held equal to it by a composite foreign key.
+  ['programmes.track', 'package_track'],
 ]);
 
 const INTEGER_TYPES: ReadonlySet<string> = new Set(['int2', 'int4', 'int8']);

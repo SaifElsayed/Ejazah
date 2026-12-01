@@ -77,6 +77,9 @@ interface World {
   suspension?: 'teacher_suspended' | 'student_suspended';
   /** 006:T006: the enrollment's sessions, by number and end. */
   sessions?: readonly { sequenceNumber: number; endsAt: Date }[];
+  /** 006:T024: the order's two rates; 70 and 25 when not named. */
+  shareRate?: number | null;
+  halfRate?: number | null;
 }
 
 interface Recorded {
@@ -88,6 +91,8 @@ interface Recorded {
   readonly transactions: number;
   /** 005:T016: the work each attempt queued on its own after-commit list, as it was sent. */
   readonly sent: string[];
+  /** 006:T024: the rates each programme was started with. */
+  readonly starts: unknown[];
 }
 
 function locked(overrides: Partial<LockedEnrollment>): LockedEnrollment {
@@ -118,6 +123,7 @@ function harness(world: World) {
   const sent: string[] = [];
   const programmePaid: string[] = [];
   const paidLogs: unknown[] = [];
+  const starts: unknown[] = [];
   const logged: [object, string][] = [];
   let transactions = 0;
   let failed = false;
@@ -151,6 +157,8 @@ function harness(world: World) {
         kind: world.kind ?? 'package',
         instalmentMonth: world.instalmentMonth ?? null,
         confirmedAt: world.confirmedAt ?? null,
+        teacherShareRatePercent: world.shareRate === undefined ? 70 : world.shareRate,
+        halfReleaseRatePercent: world.halfRate === undefined ? 25 : world.halfRate,
       };
     },
     // 006:T006: the per-order marker, the processed programme orders, a suspension, the sessions.
@@ -177,8 +185,9 @@ function harness(world: World) {
       expect(enrollmentId).toBe(ENROLLMENT);
       return world.sessions ?? [];
     },
-    startProgramme: async (_tx, enrollmentId) => {
+    startProgramme: async (_tx, enrollmentId, rates) => {
       expect(enrollmentId).toBe(ENROLLMENT);
+      starts.push(rates);
       calls.push('programme awaiting_offer');
     },
     casesOf: async (_tx, enrollmentId) => {
@@ -280,6 +289,7 @@ function harness(world: World) {
       paidLogs: [...paidLogs],
       transactions,
       sent: [...sent],
+      starts: [...starts],
     }),
     logged,
   };
@@ -346,6 +356,27 @@ describe('confirm-enrollment: an assessment (006:T005; FR-701, R-504)', () => {
       'programme awaiting_offer',
       'mark confirmed',
     ]);
+  });
+
+  // 006:T024 (B-FA; the owner's Q-d1 of 2026-12-01): the programme is started with the assessment
+  // order's rates, its share as both the package's and the assessment's; an order with no share rate
+  // stops the job, nothing written (no rate is defaulted).
+  it('starts the programme with the order’s rates: the share as both, the half', async () => {
+    expect((await run(paid({ kind: 'assessment', enrollment: assessment }))).starts).toEqual([
+      { teacherSharePercent: 70, assessmentTeacherPercent: 70, halfReleasePercent: 25 },
+    ]);
+    const recitation = paid({ kind: 'assessment', enrollment: assessment, shareRate: 60, halfRate: null });
+    expect((await run(recitation)).starts).toEqual([
+      { teacherSharePercent: 60, assessmentTeacherPercent: 60, halfReleasePercent: null },
+    ]);
+  });
+
+  it('refuses an assessment order with no share rate, starting no programme', async () => {
+    const { job, recorded } = harness(
+      paid({ kind: 'assessment', enrollment: assessment, shareRate: null }),
+    );
+    await expect(job.handle({ paymentId: PAYMENT })).rejects.toThrow(/no teacher share rate/);
+    expect(recorded().starts).toEqual([]);
   });
 
   it('does the same on a late payment, after the parties’ check and the re-hold', async () => {

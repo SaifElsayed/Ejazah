@@ -37,7 +37,14 @@ function clientOf(rows: readonly unknown[]) {
         return { count: 1 };
       },
     },
-  } as unknown as Pick<Transaction, 'programme'>;
+    // 006:T024: the enrollment's track, read for the programme's copy (ADR 0027).
+    enrollment: {
+      findUniqueOrThrow: async (query: unknown) => {
+        calls.push(['enrollment', query]);
+        return { snapshotTrack: 'ijazah_track' };
+      },
+    },
+  } as unknown as Pick<Transaction, 'programme' | 'enrollment'>;
   return { client, calls };
 }
 
@@ -85,14 +92,34 @@ describe('a student’s active programmes (U-1)', () => {
   });
 });
 
+// 006:T024 (B-FA; the owner's Q-d1 and Q-d2 (b) of 2026-12-01; ADR 0027): the row carries the
+// enrollment's track and the three rates the confirm step copied from the assessment order.
+const RATES = { teacherSharePercent: 70, assessmentTeacherPercent: 70, halfReleasePercent: 25 };
+
 describe('the confirmed assessment’s programme (R-504)', () => {
-  it('writes it `awaiting_offer`, a second write skipped', async () => {
+  it('writes it `awaiting_offer` with the enrollment’s track and the order’s rates, a second write skipped', async () => {
     const { client, calls } = clientOf([]);
-    await insertAwaitingOffer(client, ENROLLMENT);
+    await insertAwaitingOffer(client, ENROLLMENT, RATES);
     expect(calls).toEqual([
       [
+        'enrollment',
+        { where: { id: ENROLLMENT }, select: { snapshotTrack: true } },
+      ],
+      [
         'createMany',
-        { data: [{ enrollmentId: ENROLLMENT, state: 'awaiting_offer' }], skipDuplicates: true },
+        {
+          data: [
+            {
+              enrollmentId: ENROLLMENT,
+              state: 'awaiting_offer',
+              track: 'ijazah_track',
+              teacherSharePercent: 70,
+              assessmentTeacherPercent: 70,
+              halfReleasePercent: 25,
+            },
+          ],
+          skipDuplicates: true,
+        },
       ],
     ]);
   });
