@@ -234,6 +234,8 @@ interface World {
   readonly programmeRefusal?: { readonly at: 'first' | 'record'; readonly error: Error };
   /** 006:T009: the programme's assessment order, when not the default's 500 EGP at 70 % and 25 %. */
   readonly assessmentOrder?: AssessmentOrder;
+  /** 006:T027: no processed assessment order (a free or a `none` programme): the read throws. */
+  readonly assessmentOrderMissing?: boolean;
   /** 006:T009 (Q-C2 (a)): the student's payable programme order; none by default. */
   readonly programmeOrder?: { readonly enrollmentId: string; readonly expiresAt: Date };
   /**
@@ -403,6 +405,9 @@ function setUp(world: World = {}) {
     },
     assessmentOrderOf: async (_tx, enrollmentId) => {
       log.push(['assessment order', enrollmentId]);
+      if (world.assessmentOrderMissing === true) {
+        throw new Error(`Enrollment ${enrollmentId} has no processed assessment order with its rate`);
+      }
       return world.assessmentOrder ?? ASSESSMENT_ORDER;
     },
     // 006:T016: booking's check of programme.renew, before the gateway and under the record's locks.
@@ -1335,10 +1340,13 @@ describe('programme.pay: the first payment of the rest, in full or a month (006:
     ]);
   });
 
-  it('copies the rate and the 25 % from the assessment order, whatever the settings say now (R-511)', async () => {
+  it('006:T027 red first: copies the rate and the 25 % from the programme, never the assessment order nor the settings now (FR-746, R-511)', async () => {
     const { service, inserted } = setUp({
       sharePercent: 50,
       halfPercent: 10,
+      programme: {
+        rates: { teacherSharePercent: 72, assessmentTeacherPercent: 65, halfReleasePercent: 22 },
+      },
       assessmentOrder: {
         gross_piasters: piasters(50_000),
         teacherShareRatePercent: 65,
@@ -1348,11 +1356,50 @@ describe('programme.pay: the first payment of the rest, in full or a month (006:
     await service.programmePay(student, payRest('monthly'), log);
     expect(inserted).toEqual([
       expect.objectContaining({
-        teacherShareRatePercent: 65,
-        teacherShare_piasters: 61_750,
-        halfReleaseRatePercent: 20,
+        teacherShareRatePercent: 72,
+        teacherShare_piasters: 68_400,
+        halfReleaseRatePercent: 22,
       }),
     ]);
+  });
+
+  it('006:T027 red first: the assessment at 60 % and the share 70 %: the rest of 9,500 splits 6,650 (Q-m1 (a))', async () => {
+    const { service, inserted } = setUp({
+      programme: {
+        rates: { teacherSharePercent: 70, assessmentTeacherPercent: 60, halfReleasePercent: 25 },
+      },
+      assessmentOrder: {
+        gross_piasters: piasters(50_000),
+        teacherShareRatePercent: 60,
+        halfReleaseRatePercent: 25,
+      },
+    });
+    await service.programmePay(student, payRest('in_full'), log);
+    expect(inserted).toEqual([
+      expect.objectContaining({
+        kind: 'rest_in_full',
+        gross_piasters: 950_000,
+        teacherShareRatePercent: 70,
+        teacherShare_piasters: 665_000,
+      }),
+    ]);
+  });
+
+  it('006:T027 red first: a free or no assessment has no fee and reads no assessment order: 9,500 in full, 950 a month (FR-748, FR-750)', async () => {
+    for (const assessmentKind of ['free', 'none'] as const) {
+      for (const [plan, gross] of [
+        ['in_full', 950_000],
+        ['monthly', 95_000],
+      ] as const) {
+        const { service, inserted, log: steps } = setUp({
+          programme: { assessmentKind, total_piasters: piasters(950_000) },
+          assessmentOrderMissing: true,
+        });
+        await service.programmePay(student, payRest(plan), log);
+        expect(inserted.map(({ gross_piasters }) => gross_piasters)).toEqual([gross]);
+        expect(steps.some(([kind]) => kind === 'assessment order')).toBe(false);
+      }
+    }
   });
 
   it('holds no hold: the order expires at now + slot_hold_ttl_minutes when pay_by_at is later', async () => {
@@ -1509,9 +1556,12 @@ describe('programme.renew: the next month by hand (006:T016; FR-713a, FR-715, FR
   const lines: [object, string][] = [];
   const log = { info: (fields: object, message: string) => void lines.push([fields, message]) };
 
-  it('006:T027 red first: renews month 2 after the fee (DEC-117): (10,000 − 500) ÷ 40 × 4 = 950 EGP, an instalment of month 2, at the assessment’s rates', async () => {
+  it('006:T027 red first: renews month 2 after the fee (DEC-117): (10,000 − 500) ÷ 40 × 4 = 950 EGP, an instalment of month 2, at the programme’s rates, not the assessment order’s', async () => {
     const { service, inserted, saveCards } = setUp({
       sharePercent: 50,
+      renew: {
+        rates: { teacherSharePercent: 72, assessmentTeacherPercent: 65, halfReleasePercent: 22 },
+      },
       assessmentOrder: {
         gross_piasters: piasters(50_000),
         teacherShareRatePercent: 65,
@@ -1527,13 +1577,25 @@ describe('programme.renew: the next month by hand (006:T016; FR-713a, FR-715, FR
         kind: 'instalment',
         instalmentMonth: 2,
         gross_piasters: 95_000,
-        teacherShareRatePercent: 65,
-        teacherShare_piasters: 61_750,
-        halfReleaseRatePercent: 20,
+        teacherShareRatePercent: 72,
+        teacherShare_piasters: 68_400,
+        halfReleaseRatePercent: 22,
       }),
     ]);
     expect(inserted[0]).not.toHaveProperty('cardConsentAt');
     expect(saveCards).toEqual([undefined]);
+  });
+
+  it('006:T027 red first: renews a free or no-assessment programme with no fee and no assessment order read: 950 a month of 9,500', async () => {
+    for (const assessmentKind of ['free', 'none'] as const) {
+      const { service, inserted, log: steps } = setUp({
+        renew: { assessmentKind, total_piasters: piasters(950_000) },
+        assessmentOrderMissing: true,
+      });
+      await service.programmeRenew(student, renew(), log);
+      expect(inserted.map(({ gross_piasters }) => gross_piasters)).toEqual([95_000]);
+      expect(steps.some(([kind]) => kind === 'assessment order')).toBe(false);
+    }
   });
 
   it('006:T027 red first: the last month takes the exact remainder: month 11 of 42 sessions is 10,000 − 10 × 952.40 = 476.00 EGP', async () => {

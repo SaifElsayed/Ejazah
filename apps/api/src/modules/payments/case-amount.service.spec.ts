@@ -49,7 +49,10 @@ const session = (n: number, status: string, outcomeUnderDispute?: string): Enrol
     ...(outcomeUnderDispute === undefined ? {} : { outcomeUnderDispute }),
   }) as unknown as EnrollmentSessionRow;
 
-const enrollment = (track: ReleaseEnrollment['track'] = 'recitation'): ReleaseEnrollment => ({
+const enrollment = (
+  track: ReleaseEnrollment['track'] = 'recitation',
+  programme = false,
+): ReleaseEnrollment => ({
   enrollmentId: ENROLLMENT,
   teacherUserId: TEACHER,
   studentUserId: STUDENT,
@@ -57,7 +60,16 @@ const enrollment = (track: ReleaseEnrollment['track'] = 'recitation'): ReleaseEn
   status: 'cancelled',
   sessionCount: 10,
   cancellationReason: null,
-  programme: null,
+  // 006:T027 (rule d; FR-747): a programme's enrollment carries its row, which tells it.
+  programme: programme
+    ? {
+        state: 'closed',
+        total_piasters: EGP(10_000),
+        payByAt: null,
+        closedAt: new Date('2026-11-01T08:00:00Z'),
+        payBlockedOpen: false,
+      }
+    : null,
 });
 
 interface Fake {
@@ -69,6 +81,7 @@ function fake({
   found = record(),
   track = 'recitation',
   known = true,
+  programme = false,
   sessions = [
     session(1, 'done'),
     session(2, 'disputed', 'done'),
@@ -93,6 +106,8 @@ function fake({
   readonly found?: CaseRecord | null;
   readonly track?: ReleaseEnrollment['track'];
   readonly known?: boolean;
+  /** 006:T027: the enrollment carries a programme row. */
+  readonly programme?: boolean;
   readonly sessions?: readonly EnrollmentSessionRow[];
   readonly releases?: readonly ReleaseRow[];
   readonly orders?: readonly CaseOrder[];
@@ -123,7 +138,7 @@ function fake({
       },
       enrollmentsAmong: async (tx, ids) => {
         asked.push(['enrollments', tx, ids]);
-        return new Map(known ? [[ENROLLMENT, enrollment(track)]] : []);
+        return new Map(known ? [[ENROLLMENT, enrollment(track, programme)]] : []);
       },
       sessionsAmong: async (tx, ids) => {
         asked.push(['sessions', tx, ids]);
@@ -265,6 +280,7 @@ describe('payments.caseAmount’s service on a programme (006:T012)', () => {
     const { reads } = fake({
       found: record({ reason: 'student_complaint_ended' }),
       track: 'ijazah_track',
+      programme: true,
       orders: [
         ASSESSMENT,
         programmeOrder(2, 'instalment', 100_000, 70_000, 1),
@@ -284,10 +300,34 @@ describe('payments.caseAmount’s service on a programme (006:T012)', () => {
     });
   });
 
+  it('006:T027 red first: hands the rules the programme row: a free assessment’s programme, no assessment order, session 1 worth nothing (FR-747)', async () => {
+    const { reads } = fake({
+      found: record({ reason: 'student_complaint_ended' }),
+      track: 'ijazah_track',
+      programme: true,
+      orders: [
+        programmeOrder(2, 'instalment', 100_000, 70_000, 1),
+        programmeOrder(3, 'instalment', 100_000, 70_000, 2),
+      ],
+      sessions: [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) =>
+        programmeSession(n, n <= 6 ? 'done' : 'cancelled_by_admin'),
+      ),
+    });
+    expect(await caseAmount(TX, CASE, reads)).toEqual({
+      amount: {
+        cause: 'student_complaint_close',
+        refund_piasters: piasters(75_000),
+        release_piasters: piasters(87_500),
+        refunded_piasters: piasters(0),
+      },
+    });
+  });
+
   const suspended = (notes: string, reason = 'teacher_suspended') =>
     fake({
       found: record({ reason: 'admin_ended' }),
       track: 'ijazah_track',
+      programme: true,
       orders: [ASSESSMENT, REST_IN_FULL],
       cases: [
         { caseId: CASE, reason: 'admin_ended', status: 'open', createdAt: new Date('2026-10-20') },
@@ -341,6 +381,7 @@ describe('payments.caseAmount’s service on a programme (006:T012)', () => {
     const { reads } = fake({
       found: record({ reason: 'admin_ended' }),
       track: 'ijazah_track',
+      programme: true,
       orders: [ASSESSMENT, REST_IN_FULL],
     });
     expect(await caseAmount(TX, CASE, reads)).toMatchObject({ amount: { cause: 'direct_end' } });

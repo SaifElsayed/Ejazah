@@ -137,6 +137,8 @@ export async function caseAmount(
     orders,
     sessions: sessionsWithMonths(sessions.get(found.enrollmentId) ?? [], makeups),
     coversSuspension: covers,
+    // 006:T027 (FR-747; the owner's W-1 (b), hunk 4): a programme is told by its row.
+    programme: enrollment.programme !== null,
     releases: releases.map(({ milestone, amount_piasters, markedAt }) => ({
       milestone,
       amount_piasters,

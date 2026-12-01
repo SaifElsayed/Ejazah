@@ -31,9 +31,9 @@
 // A delivered make-up takes the value of the session it makes up (Q-B1-4 (a)). Beside each amount,
 // the refunds already recorded on its orders (Q-C1 (a)), nothing taken off it.
 //
-// 006:T012 (FR-729, FR-730; R-512; analyze G-3, G-4; DEC-85, DEC-94). A PROGRAMME (its orders hold an
-// `assessment`) values each session by its own order (`programmePlaces`): the assessment the fee, in
-// full (total − fee) ÷ N, by months the month ÷ its sessions; an offer of 10,000 EGP with a 500 fee
+// 006:T012 (FR-729, FR-730; R-512; analyze G-3, G-4; DEC-85, DEC-94). A PROGRAMME (006:T027, FR-747:
+// told by its row, `facts.programme`; a free session 1 is valued by no order) values each session
+// by its own order (`programmePlaces`): the assessment the fee, in full (total − fee) ÷ N, by months the month ÷ its sessions; an offer of 10,000 EGP with a 500 fee
 // gives 500, 237.50 and 250 EGP. Its refunds and releases sum the orders' own; the refunds already
 // recorded are every order's. Its dropout set is `teacher_ended`, `absence_termination` and an
 // `admin_ended` that covered its open `teacher_suspended` case (`coversSuspension`), each the whole of
@@ -88,6 +88,12 @@ export interface CaseAmountFacts {
    * administrator's end of a suspended programme, `closePausedCaseOnEnd`).
    */
   readonly coversSuspension: boolean;
+  /**
+   * 006:T027 (FR-747; the owner's W-1 (b)): the enrollment carries a programme row. A programme is
+   * told by it, never by an `assessment` order: a free assessment, or a programme with none, has no
+   * such order.
+   */
+  readonly programme: boolean;
 }
 
 export type CaseAmount =
@@ -194,7 +200,7 @@ export function caseAmountOf(facts: CaseAmountFacts): CaseAmount | undefined {
   const [order] = facts.orders;
   if (order === undefined) return undefined;
   const { sessionCount, sessions, releases } = facts;
-  const programme = facts.orders.some(({ kind }) => kind === 'assessment');
+  const { programme } = facts;
   // 006:T012 (FR-729): an administrator's end of a suspended programme is a dropout (DEC-85).
   const coveredSuspension =
     programme && facts.reason === SUSPENSION_COVERING_END && facts.coversSuspension;

@@ -56,6 +56,8 @@ function facts(overrides: Partial<CaseAmountFacts> = {}): CaseAmountFacts {
     sessions: tenWith(),
     releases: [],
     coversSuspension: false,
+    // 006:T027 (FR-747): a package unless the enrollment carries a programme row.
+    programme: false,
     ...overrides,
   };
 }
@@ -360,9 +362,26 @@ const programmeSessions = (last: number, ...outcomes: string[]): ReleaseSession[
 const done = (count: number): string[] => Array.from({ length: count }, () => 'done');
 
 const programme = (overrides: Partial<CaseAmountFacts>): CaseAmountFacts =>
-  facts({ track: 'ijazah_track', sessionCount: 41, ...overrides });
+  facts({ track: 'ijazah_track', sessionCount: 41, programme: true, ...overrides });
 
 describe('006:T012 a programme’s close on a complaint against the student: each session by its own order', () => {
+  it('006:T027 red first: a free assessment’s programme is told by its row, its session 1 worth nothing: refund 3 × 250, release 4 × 175 + 175 (FR-747, FR-750)', () => {
+    expect(
+      caseAmountOf(
+        programme({
+          reason: 'student_complaint_ended',
+          orders: [monthOrder(1), monthOrder(2)],
+          sessions: programmeSessions(9, ...done(6)),
+        }),
+      ),
+    ).toEqual({
+      cause: 'student_complaint_close',
+      refund_piasters: piasters(75_000),
+      release_piasters: piasters(87_500),
+      refunded_piasters: piasters(0),
+    });
+  });
+
   it('in full, the assessment and 5 sessions taken: refund 35 × 237.50 = 8,312.50 EGP; release 350 + 5 × 166.25 = 1,181.25 EGP', () => {
     expect(
       caseAmountOf(
@@ -607,6 +626,7 @@ describe('006:T027 a recitation programme’s teacher dropout (FR-753, Q-m2 (a))
       facts({
         track: 'recitation',
         sessionCount: 13,
+        programme: true,
         orders: [
           programmeOrder(0, 'assessment', 30_000, 21_000),
           programmeOrder(1, 'rest_in_full', 210_000, 147_000),

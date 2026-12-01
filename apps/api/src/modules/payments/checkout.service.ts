@@ -55,9 +55,11 @@
 // programme itself, is still payable. The amount is `packages/money`'s (`firstPaymentOf`), from the
 // rest, the offer's total less the assessment's fee as paid (`rest_not_positive` when nothing is
 // left): in full the rest, by months month 1 of it (006:T027, DEC-117: the rest ÷ N a session, 4 a
-// month, the last month the exact remainder). The rate and the 25 %
-// are copied from the assessment order (R-511); the order expires at the checkout's TTL or at
-// `pay_by_at`, whichever is first; a ticked «save my card» is kept as `card_consent_at` (Q-4 (a)).
+// month, the last month the exact remainder). The fee is the assessment order's gross only where the
+// assessment was `paid`, nothing where `free` or `none` (no order read). The rate and the 25 % are
+// copied from the programme's row (R-511; 006:T027, FR-746); the order expires at the checkout's
+// TTL or at `pay_by_at`, whichever is first; a ticked «save my card» is kept as `card_consent_at`
+// (Q-4 (a)).
 // 006:T016 (FR-716, FR-720): `payee_unverified` before the gateway while, in live mode, the
 // teacher's payout account is not verified (T008's `createProgrammePayee`, the `payee` dependency).
 //
@@ -68,7 +70,7 @@
 // so an automatic order the sweep recorded meanwhile refuses `charge_pending` there and this order is
 // cancelled at the gateway. The amount is `packages/money`'s month of the rest (`monthPaymentOf`,
 // the fee deducted as `programme.pay` deducts it, 006:T027); the rate and
-// the 25 % are copied from the assessment order; the order expires at the checkout's TTL; a ticked
+// the 25 % are copied from the programme's row; the order expires at the checkout's TTL; a ticked
 // consent is kept as `card_consent_at` and its saved card replaces the row («change card», R-510);
 // `payee_unverified` as above. The paid month resumes a paused programme in the confirm step.
 //
@@ -238,6 +240,19 @@ function monthPaymentOf(
     target.offerSessionCount,
     target.instalmentMonth,
   );
+}
+
+/**
+ * 006:T027 (FR-746; ADR 0025 D6; the owner's W-1 (b)): a programme order's rate and 25 %, the
+ * programme's own, copied at its start; never the assessment order's after it, nor the settings now.
+ */
+function orderRatesOf(
+  rates: ProgrammePayTarget['rates'],
+): Pick<AssessmentOrder, 'teacherShareRatePercent' | 'halfReleaseRatePercent'> {
+  return {
+    teacherShareRatePercent: rates.teacherSharePercent,
+    halfReleaseRatePercent: rates.halfReleasePercent,
+  };
 }
 
 /** The column the hosted checkout's address is encrypted under, bound to the order's id (R-DB-8). */
@@ -514,8 +529,8 @@ interface OrderToCreate {
   /** 006:T009 (Q-4 (a)): the instant the student ticked to save the card, when ticked. */
   readonly cardConsentAt?: Date;
   /**
-   * 006:T009 (R-511, ADR 0025 D6): the rate and the 25 % copied from the programme's assessment
-   * order, in place of the settings' values read now.
+   * 006:T009 (R-511, ADR 0025 D6): the rate and the 25 % copied from the programme, in place of
+   * the settings' values read now; 006:T027: the programme's row's (`orderRatesOf`).
    */
   readonly rates?: Pick<AssessmentOrder, 'teacherShareRatePercent' | 'halfReleaseRatePercent'>;
   readonly latestExpiry: Date;
@@ -960,11 +975,11 @@ export class CheckoutService {
         { studentUserId: student.userId, enrollmentId },
         { orders: checkoutOrdersAmong, log },
       );
-    const { target, assessment, payeeUnverified } = await this.#steps.transaction(async (tx) => {
+    const { target, fee_piasters, payeeUnverified } = await this.#steps.transaction(async (tx) => {
       const checked = await check(tx);
       return {
         target: checked,
-        assessment: await this.#steps.assessmentOrderOf(tx, enrollmentId),
+        fee_piasters: await this.#feeOf(tx, checked),
         payeeUnverified: await this.#payeeUnverified(tx, checked.teacherUserId),
       };
     });
@@ -977,7 +992,7 @@ export class CheckoutService {
         'A programme payment was refused',
       );
     }
-    const gross_piasters = firstPaymentOf(plan, target, assessment.gross_piasters);
+    const gross_piasters = firstPaymentOf(plan, target, fee_piasters);
     if (gross_piasters === null) {
       log.info(
         { studentUserId: student.userId, enrollmentId, reason: 'rest_not_positive' },
@@ -999,10 +1014,7 @@ export class CheckoutService {
       kind: plan === 'in_full' ? 'rest_in_full' : 'instalment',
       ...(plan === 'in_full' ? {} : { instalmentMonth: 1 }),
       ...(saveCard ? { cardConsentAt: now } : {}),
-      rates: {
-        teacherShareRatePercent: assessment.teacherShareRatePercent,
-        halfReleaseRatePercent: assessment.halfReleaseRatePercent,
-      },
+      rates: orderRatesOf(target.rates),
       latestExpiry: ttlEnd.getTime() < target.payByAt.getTime() ? ttlEnd : target.payByAt,
       lockTarget: async (tx) => {
         await check(tx);
@@ -1042,11 +1054,11 @@ export class CheckoutService {
         { studentUserId: student.userId, enrollmentId },
         { orders: checkoutOrdersAmong, monthOrders: programmeMonthOrdersOf, earlyDays, log },
       );
-    const { target, assessment, payeeUnverified } = await this.#steps.transaction(async (tx) => {
+    const { target, fee_piasters, payeeUnverified } = await this.#steps.transaction(async (tx) => {
       const checked = await check(tx);
       return {
         target: checked,
-        assessment: await this.#steps.assessmentOrderOf(tx, enrollmentId),
+        fee_piasters: await this.#feeOf(tx, checked),
         payeeUnverified: await this.#payeeUnverified(tx, checked.teacherUserId),
       };
     });
@@ -1062,15 +1074,12 @@ export class CheckoutService {
     const { checkoutUrl } = await this.#createAndRecord(request, {
       enrollmentId,
       teacherUserId: target.teacherUserId,
-      gross_piasters: monthPaymentOf(target, assessment.gross_piasters),
+      gross_piasters: monthPaymentOf(target, fee_piasters),
       track: target.track,
       kind: 'instalment',
       instalmentMonth: target.instalmentMonth,
       ...(saveCard ? { cardConsentAt: now } : {}),
-      rates: {
-        teacherShareRatePercent: assessment.teacherShareRatePercent,
-        halfReleaseRatePercent: assessment.halfReleaseRatePercent,
-      },
+      rates: orderRatesOf(target.rates),
       // No hold (R-509): the checkout's TTL.
       latestExpiry: new Date(addMinutes(now, ttlMinutes)),
       lockTarget: async (tx) => {
@@ -1078,6 +1087,20 @@ export class CheckoutService {
       },
     });
     return { checkoutUrl };
+  }
+
+  /**
+   * 006:T027 (SRS DEC-117, FR-748; the owner's W-1 (b)): the assessment's fee as paid, deducted from
+   * the offer's total: the processed assessment order's gross where the programme's assessment was
+   * `paid`, nothing where it was `free` or there was `none`, whose programmes have no such order
+   * and never read one.
+   */
+  async #feeOf(
+    tx: Transaction,
+    target: Pick<ProgrammePayTarget, 'enrollmentId' | 'assessmentKind'>,
+  ): Promise<Piasters> {
+    if (target.assessmentKind !== 'paid') return piasters(0);
+    return (await this.#steps.assessmentOrderOf(tx, target.enrollmentId)).gross_piasters;
   }
 
   /** 006:T016: T008's «unverified in live mode» for the teacher, false where none is bound. */

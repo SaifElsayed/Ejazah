@@ -7,8 +7,9 @@
 // held by the caller). The month's order is written `created`, `automatic`, its attempt, with no
 // gateway id and `expires_at` = the database's clock + `slot_hold_ttl_minutes` (10); its gross is the
 // month's sessions at the offer's per-session price after the assessment's fee (006:T027, SRS
-// DEC-117: (total − fee) ÷ N, the last month the remainder), and its rates are the assessment order's
-// (R-511), all `packages/money`'s arithmetic. With no saved card nothing is written (`no_card`). In
+// DEC-117: (total − fee) ÷ N, the last month the remainder; the fee only where the assessment was
+// paid), and its rates are the programme's (R-511; 006:T027, FR-746: booking's request carries
+// them, never the assessment order's), all `packages/money`'s arithmetic. With no saved card nothing is written (`no_card`). In
 // live mode with the teacher's payout account unverified (no payee), the order is written `failed`
 // with a `hard` decline and no gateway id instead (ERD §15 rule 72): no gateway call, no expiry, no
 // retry, and no `payment_failed` push (the push is the webhook's, through booking's
@@ -37,7 +38,13 @@
 // carries none) is asked for its kind; every other settled order answers what it holds, unasked.
 //
 // Every outcome writes one info line of ids and a reason, never an amount, a token or a name.
-import { type Piasters, programmeMonthAmount, shareLeft, teacherShare } from '@ijazah/money';
+import {
+  type Piasters,
+  piasters,
+  programmeMonthAmount,
+  shareLeft,
+  teacherShare,
+} from '@ijazah/money';
 import { addMinutes } from '@ijazah/time';
 import type { ColumnCipher } from '../../platform/crypto/encryption.js';
 import { clockTimestamp } from '../../platform/db/db-clock.js';
@@ -77,6 +84,16 @@ export interface AutomaticChargeRequest {
   /** The offer's frozen total and session count, as booking holds them. */
   readonly offerTotal_piasters: Piasters;
   readonly offerSessionCount: number;
+  /**
+   * 006:T026 (W-1 (b)), 006:T027 (FR-746, FR-748): how the programme's assessment was taken (the fee
+   * deducted only where `paid`) and the programme's rates, every month's.
+   */
+  readonly assessmentKind: 'paid' | 'free' | 'none';
+  readonly rates: {
+    readonly teacherSharePercent: number;
+    readonly assessmentTeacherPercent: number;
+    readonly halfReleasePercent: number | null;
+  };
 }
 
 /** What `charge` did (this file's head, THE CALL). */
@@ -183,17 +200,15 @@ export function createAutomaticCharges(
         log.info({ enrollmentId, instalmentMonth, attempt, reason: 'no_card' }, LOG_RECORDED);
         return { outcome: 'no_card' };
       }
-      const [assessment, at, recipientRef] = await Promise.all([
-        assessmentOrderOf(tx, enrollmentId),
+      const [fee_piasters, at, recipientRef] = await Promise.all([
+        feeOf(tx, request),
         clockTimestamp(tx),
         payoutRecipientOf(tx, dependencies.cipher, request.teacherUserId),
       ]);
       const { ttlMinutes } = await readHoldTerms(dependencies.settings, now());
-      const gross_piasters = monthGrossOf(request, assessment.gross_piasters);
-      const teacherShare_piasters = teacherShare(
-        gross_piasters,
-        assessment.teacherShareRatePercent,
-      );
+      const gross_piasters = monthGrossOf(request, fee_piasters);
+      const { teacherSharePercent, halfReleasePercent } = request.rates;
+      const teacherShare_piasters = teacherShare(gross_piasters, teacherSharePercent);
       const refused = dependencies.paymentMode === 'live' && recipientRef === null;
       const expiresAt = new Date(addMinutes(at, ttlMinutes));
       const paymentId = await insertAutomaticOrder(tx, {
@@ -202,9 +217,9 @@ export function createAutomaticCharges(
         gross_piasters,
         currency: ORDER_CURRENCY,
         expiresAt,
-        teacherShareRatePercent: assessment.teacherShareRatePercent,
+        teacherShareRatePercent: teacherSharePercent,
         teacherShare_piasters,
-        halfReleaseRatePercent: assessment.halfReleaseRatePercent,
+        halfReleaseRatePercent: halfReleasePercent,
         instalmentMonth,
         attempt,
         status: refused ? 'failed' : 'created',
@@ -296,6 +311,19 @@ function settledOutcomeOf(order: {
     default:
       return undefined;
   }
+}
+
+/**
+ * 006:T027 (FR-748; W-1 (b)): the assessment's fee as paid, the processed assessment order's gross
+ * where the assessment was `paid`; nothing where `free` or `none`, whose programmes have no such
+ * order and never read one.
+ */
+async function feeOf(
+  tx: Transaction,
+  request: Pick<AutomaticChargeRequest, 'enrollmentId' | 'assessmentKind'>,
+): Promise<Piasters> {
+  if (request.assessmentKind !== 'paid') return piasters(0);
+  return (await assessmentOrderOf(tx, request.enrollmentId)).gross_piasters;
 }
 
 /**
