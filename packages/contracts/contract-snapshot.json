@@ -132,7 +132,14 @@
         "teacher_no_show",
         "under_threshold"
       ],
+      "sessionsAssessmentNotHeldRefusalCause": [
+        "not_held_dispute_open",
+        "not_held_not_yours",
+        "not_held_once",
+        "not_held_window_passed"
+      ],
       "sessionsPostponeRefusalCause": [
+        "assessment_postponed_once",
         "enrollment_not_confirmed",
         "interval_not_passed",
         "no_session_in_week"
@@ -5509,6 +5516,14 @@
           "$.localDate": { "required": true, "type": "string" },
           "$.makeupFor": { "type": "object" },
           "$.makeupFor.sequenceNumber": { "required": true, "type": "integer" },
+          "$.notHeldAgreed": { "type": "null|object" },
+          "$.notHeldAgreed.answeredAt": { "required": true, "type": "string" },
+          "$.notHeldAgreed.by": {
+            "required": true,
+            "type": "string",
+            "values": ["student", "teacher"]
+          },
+          "$.notHeldAgreed.reason": { "required": true, "type": "string" },
           "$.postponement": { "type": "object" },
           "$.postponement.at": { "required": true, "type": "string" },
           "$.postponement.by": {

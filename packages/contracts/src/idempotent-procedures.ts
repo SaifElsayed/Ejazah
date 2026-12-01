@@ -25,6 +25,10 @@ export const idempotentProcedures = [
   // 003:T112 (SRS §3.8.6, FR-POSTPONE-1, DEC-90): `sessions.postpone`, keyed as
   // `sessions.cancellation.request` is.
   'sessions.postpone',
+  // 006:T029 (B-FA; SRS DEC-118, FR-756): «الجلسة ماتمّتش», the claim and its answer, keyed as
+  // `sessions.postpone` is.
+  'sessions.assessmentNotHeld.claim',
+  'sessions.assessmentNotHeld.answer',
   // Phase 3 (specs/004-sessions/contracts/app-surface.md, "`sessions.dispute`"; T026).
   'sessions.dispute.raise',
   // Phase 3 (specs/004-sessions/contracts/app-surface.md, "`sessions.remedy`"; T031, Q14 (a)).
