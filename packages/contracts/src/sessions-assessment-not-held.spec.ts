@@ -54,7 +54,7 @@ describe('sessions.assessmentNotHeld.claim', () => {
     ).toBe(false);
   });
 
-  it('answers the claim, its instant and the other party\'s deadline, and strips any other field', () => {
+  it("answers the claim, its instant and the other party's deadline, and strips any other field", () => {
     const output = {
       sessionId: SESSION,
       claimedAt: '2026-12-02T18:00:00.000Z',
@@ -86,13 +86,17 @@ describe('sessions.assessmentNotHeld.answer', () => {
   });
 
   it('answers the session, the answer and its instant', () => {
-    const output = { sessionId: SESSION, answer: 'refused', answeredAt: '2026-12-03T09:00:00.000Z' };
+    const output = {
+      sessionId: SESSION,
+      answer: 'refused',
+      answeredAt: '2026-12-03T09:00:00.000Z',
+    };
     expect(sessionsAssessmentNotHeldAnswerOutput.parse({ ...output, extra: 1 })).toEqual(output);
   });
 });
 
 describe('the causes', () => {
-  it('names the claim\'s and the answer\'s CONFLICT causes (the conflict check\'s §2.5)', () => {
+  it("names the claim's and the answer's CONFLICT causes (the conflict check's §2.5)", () => {
     expect(sessionsAssessmentNotHeldRefusalCause.options).toEqual([
       'not_held_window_passed',
       'not_held_once',
@@ -101,7 +105,7 @@ describe('the causes', () => {
     ]);
   });
 
-  it('adds `assessment_postponed_once` to the postponement\'s causes, last (R-API-9)', () => {
+  it("adds `assessment_postponed_once` to the postponement's causes, last (R-API-9)", () => {
     expect(sessionsPostponeRefusalCause.options).toEqual([
       'enrollment_not_confirmed',
       'no_session_in_week',
@@ -156,5 +160,39 @@ describe('the agreed claim as sessions.get shows it (Q-10 (a))', () => {
     ]) {
       expect(sessionsGetOutput.safeParse({ ...got, notHeldAgreed: refused }).success).toBe(false);
     }
+  });
+});
+
+// 006:T029 (the coordinator's word for lane p, 2026-12-01): whether the caller may still postpone the
+// assessment (its programme awaits the offer and the caller's party has not postponed it), for the
+// postpone button's confirmation line; additive, absent on other sessions.
+describe('assessmentPostponeOpen on sessions.get (006:T029)', () => {
+  const base = {
+    sessionId: SESSION,
+    enrollmentId: ENROLLMENT,
+    sequenceNumber: 1,
+    localDate: '2026-12-02',
+    startTimeLocal: '17:00',
+    timezone: 'Africa/Cairo',
+    startsAt: '2026-12-02T15:00:00.000Z',
+    endsAt: '2026-12-02T15:30:00.000Z',
+    lengthMinutes: 30,
+    status: 'scheduled',
+    counterparty: { userId: OTHER, displayName: 'أحمد سالم', deleted: false },
+    join: { opensAt: '2026-12-02T14:50:00.000Z', closesAt: '2026-12-02T15:30:00.000Z' },
+    counterpartyInRoom: false,
+  };
+
+  it('carries true or false, and parses without it', () => {
+    expect(
+      sessionsGetOutput.parse({ ...base, assessmentPostponeOpen: true }).assessmentPostponeOpen,
+    ).toBe(true);
+    expect(
+      sessionsGetOutput.parse({ ...base, assessmentPostponeOpen: false }).assessmentPostponeOpen,
+    ).toBe(false);
+    expect(sessionsGetOutput.parse(base).assessmentPostponeOpen).toBeUndefined();
+    expect(sessionsGetOutput.safeParse({ ...base, assessmentPostponeOpen: 'yes' }).success).toBe(
+      false,
+    );
   });
 });

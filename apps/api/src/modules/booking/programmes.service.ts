@@ -134,6 +134,8 @@ import { type HeldOrders, previousCheckout } from './checkout-holds.service.js';
 import { recordEnrollmentEvents } from './enrollment-events.repository.js';
 import { activeHoldsByIds, type HeldRow } from './holds.repository.js';
 import {
+  type AssessmentEnds,
+  createAssessmentEnds,
   type DeleteProgrammeCard,
   endProgramme,
   noProgrammeCardYet,
@@ -602,6 +604,10 @@ export interface ProgrammeServices {
     input: ProgrammeActionInput,
     live: Pick<LivePublisher, 'afterCommit'>,
   ): Promise<ProgrammeActionOutput>;
+  /** 006:T029 (FR-757's note, Q-s8): the student's cancel after the teacher's postponement. */
+  noSuitableTime: AssessmentEnds['noSuitableTime'];
+  /** 006:T029 (FR-758's note, Q-s5.2 (a)): the student's end after the teacher's second absence. */
+  requestRefund: AssessmentEnds['requestRefund'];
   request(
     teacherUserId: string,
     input: ProgrammeRequestInput,
@@ -629,7 +635,19 @@ export function createProgrammeServices(
     ...(dependencies.clock === undefined ? {} : { clock: dependencies.clock }),
     ...(dependencies.requests === undefined ? {} : { store: dependencies.requests }),
   };
+  // 006:T029: the assessment's two ends, over the same kernel, settings, log and card's entry.
+  const assessmentEnds = createAssessmentEnds({
+    idempotency: dependencies.idempotency,
+    settings: dependencies.settings,
+    log: dependencies.log,
+    deleteProgrammeCard: dependencies.deleteProgrammeCard ?? noProgrammeCardYet,
+    ...(dependencies.clock === undefined ? {} : { clock: dependencies.clock }),
+  });
   return {
+    noSuitableTime: (studentUserId, input, live) =>
+      assessmentEnds.noSuitableTime(studentUserId, input, live),
+    requestRefund: (studentUserId, input, live) =>
+      assessmentEnds.requestRefund(studentUserId, input, live),
     offer: (teacherUserId, input, live) => offers.offer(teacherUserId, input, live),
     cancel: (studentUserId, input, live) =>
       cancelProgramme(studentUserId, input, live, dependencies),

@@ -129,6 +129,9 @@ export const idempotentProcedures = [
   'freeOffers.countAgain',
   // 006:T026 (FR-743): the student's free booking, in its own transaction (run).
   'booking.assessment.bookFree',
+  // 006:T029 (SRS DEC-118's note): the student's end of an assessment that will not happen.
+  'programme.noSuitableTime',
+  'programme.requestRefund',
   // 006:T028 (B-FA; SRS DEC-116; FR-754, FR-761): the teacher's renewal switch and the student's
   // later recitation package with the same teacher, each in its own transaction (run).
   'teacher.packages.setRenewal',

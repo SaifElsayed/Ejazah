@@ -18,6 +18,7 @@
 import {
   programmeActionInput,
   programmeActionOutput,
+  programmeAssessmentEndOutput,
   programmeCheckoutOutput,
   programmeGetInput,
   programmeGetOutput,
@@ -50,6 +51,21 @@ export const programmesRouter = createAppRouter({
   ),
   // 006:T008 (FR-706, R-505; contracts/app-surface.md `programme.cancel`): the student kind; the
   // student's own programme before any payment of the rest, keyed (`programme.cancel`).
+  // 006:T029 (SRS DEC-118's note; FR-757's and FR-758's notes; lane s's Q-s4 (a)): the student's
+  // end of an assessment that will not happen, keyed (`programme.noSuitableTime`,
+  // `programme.requestRefund`), the student kind, the signed-in default limit.
+  noSuitableTime: studentProcedure({
+    input: programmeActionInput,
+    output: programmeAssessmentEndOutput,
+  }).mutation(({ ctx, input }) =>
+    ctx.services.booking.programme.noSuitableTime(ctx.caller.userId, input, ctx.live),
+  ),
+  requestRefund: studentProcedure({
+    input: programmeActionInput,
+    output: programmeAssessmentEndOutput,
+  }).mutation(({ ctx, input }) =>
+    ctx.services.booking.programme.requestRefund(ctx.caller.userId, input, ctx.live),
+  ),
   cancel: studentProcedure({ input: programmeActionInput, output: programmeActionOutput }).mutation(
     ({ ctx, input }) => ctx.services.booking.programme.cancel(ctx.caller.userId, input, ctx.live),
   ),

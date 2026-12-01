@@ -234,6 +234,9 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   // 006:T029 (B-FA; SRS §3.14, DEC-118): the assessment's «did not happen» claim and answer, per
   // caller (129 → 130).
   ['rate_limit_assessment_not_held', { limit: 5, window_seconds: 3600 }],
+  // 006:T029 (B-FA; SRS §3.14, DEC-118's note; Q-s8): the cancel after the teacher's postponement
+  // (130 → 131).
+  ['assessment_no_time_cancel_days', 3],
   // T001 (Phase 3, specs/004-sessions/data-model.md §4).
   ['session_evaluation_delay_minutes', 2],
   ['rate_limit_chat_message', { limit: 30, window_seconds: 60 }],

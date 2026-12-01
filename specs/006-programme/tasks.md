@@ -1235,6 +1235,14 @@ their lanes' commits.
   > booked; refused `not_teacher_postponed`, `no_time_wait_not_passed`, `new_time_booked`; never automatic (FR-757's
   > note). Q-s1, Q-s2, Q-s4, Q-s6, Q-s7, Q-s9 (a): the outside files approved («موافق»). Strings in Modern Standard Arabic,
   > «لم تتم» for «ماتمّتش» (the owner, «تمام»). Settings 129 → 130 (`rate_limit_assessment_not_held`) → 131.
+  > **Follow-up (B-FA lane s, 2026-12-01; not lane s's code).** `tests/pipeline/confirmation-path.spec.ts:1332` («has one
+  > reach of confirmFreeEnrollment: the free booking») fails after merging the integration's `1a42d391`: lane r's
+  > `booking/book-again.service.ts:194` is a second reach (`bookAgain` confirms with no order, FR-761), so the gate's named
+  > reaches need `book-again.service.ts` added (the Q-f1 precedent: the gate gains its named reaches). Lane r's, or the
+  > integration's; lane s does not touch it.
+  > **Follow-up (B-FA lane s, 2026-12-01; not lane s's code).** `pnpm typecheck` after the same merge:
+  > `tests/adversarial/book-again.attacks.ts:64` reads `booking.programme`, which the app router does not mount on
+  > `1a42d391` (TS2339, and TS7006 at `:92`): `booking.programme.bookAgain`'s mount is the integration's `006:` block.
 - [ ] T030 [US7] [US8] [US9] The phone (FR-745, US7 to US9). Student: the free choice and its lines on the booking sheet, the fee per track, recitation in full, a later package with the same teacher booked with no assessment, postpone / «الجلسة ماتمّتش» / «مفيش ميعاد مناسب» / «اطلب استرجاع فلوسي», an agreed claim shown «ماتمّتش (باتفاق الطرفين)» with the reason and the answer. Teacher: recitation prices, the renewal switch (a late turn-on lists the renewals opened and those not opened, with the cause), the months after the fee, postpone and the answer, the agreed label. Today's design system; ar + en to the owner first; jest per state and refusal. B-FA
 - [ ] T031 [US7] [US8] [US9] The panel (FR-759; the admin final-control rule). The settings' labels, «i» texts and the «no limit» check of N days and the cap; «العروض المجانية» with both 3-step dialogs (the turn-on's period as three named radio buttons, each with a dated example line, and its days) and the offers list with each offer's period; the programme panel's assessment kind, allowance, returns, postponements, claim (an agreed one «ماتمّتش (باتفاق الطرفين)» with the reason and the answer, on the session monitor too), refund request and a late renewal's outcome, with the return and re-count actions. Admin vitest for each. B-FA
 

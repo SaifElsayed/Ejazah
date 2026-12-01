@@ -161,6 +161,11 @@ export const sessionsGetOutput = z.object({
   postponement: sessionPostponement.optional(),
   /** 006:T029 (Q-10 (a)): the agreed claim, `sessionNotHeldAgreed`. Additive (R-API-9). */
   notHeldAgreed: sessionNotHeldAgreed.nullable().optional(),
+  /**
+   * 006:T029 (SRS DEC-118, FR-755): on a programme's assessment awaiting the offer, whether the
+   * caller's party may still postpone it (once per party); absent on other sessions. Additive (R-API-9).
+   */
+  assessmentPostponeOpen: z.boolean().optional(),
 });
 
 /**

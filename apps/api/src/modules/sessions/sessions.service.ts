@@ -399,7 +399,15 @@ export function createSessionsServices({
         // 003:T112 (FR-POSTPONE-5): the postponement that moved it, to both parties.
         const postponement = (await store.postponementsOf(tx, [session.id])).get(session.id);
         // 006:T029 (Q-10 (a)): an agreed «did not happen» on this session, the label's data.
-        const claim = (await enrollmentSide.assessmentOf(tx, session.enrollmentId))?.claim ?? null;
+        const assessment = await enrollmentSide.assessmentOf(tx, session.enrollmentId);
+        const claim = assessment?.claim ?? null;
+        // 006:T029 (FR-755): whether the caller's party may still postpone the awaited assessment.
+        const postponedAt =
+          userId === terms.studentUserId
+            ? assessment?.studentPostponedAt
+            : assessment?.teacherPostponedAt;
+        const assessmentPostponeOpen =
+          assessment?.state === 'awaiting_offer' ? postponedAt === null : undefined;
         const notHeldAgreed =
           claim?.sessionId === session.id && claim.answer === 'agreed' && claim.answeredAt !== null
             ? { by: claim.by, reason: claim.reason, answeredAt: claim.answeredAt.toISOString() }
@@ -435,6 +443,7 @@ export function createSessionsServices({
           counterpartyInRoom,
           ...(postponement === undefined ? {} : { postponement }),
           ...(notHeldAgreed === null ? {} : { notHeldAgreed }),
+          ...(assessmentPostponeOpen === undefined ? {} : { assessmentPostponeOpen }),
         };
       });
     },

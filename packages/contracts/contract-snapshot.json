@@ -72,6 +72,13 @@
       "paymentMode": ["live", "test"],
       "paymentStatus": ["created", "expired", "failed", "paid", "refunded"],
       "payoutState": ["not_configured", "pending_verification", "rejected", "verified"],
+      "programmeAssessmentEndRefusal": [
+        "closed",
+        "new_time_booked",
+        "no_time_wait_not_passed",
+        "not_absent_twice",
+        "not_teacher_postponed"
+      ],
       "programmeAutoRenewOffRefusal": ["closed", "party_suspended"],
       "programmeCancelRefusal": [
         "assessment_not_settled",
@@ -5334,6 +5341,24 @@
           "$.teacherUnavailable": { "required": true, "type": "boolean" }
         }
       },
+      "programme.noSuitableTime": {
+        "caller": "student",
+        "input": {
+          "$": { "type": "object" },
+          "$.enrollmentId": { "required": true, "type": "string" },
+          "$.idempotencyKey": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.closed": { "required": true, "type": "boolean", "values": ["true"] },
+          "$.refund": {
+            "required": true,
+            "type": "string",
+            "values": ["case_opened", "free_returned"]
+          }
+        }
+      },
       "programme.offer": {
         "caller": "teacher",
         "input": {
@@ -5396,6 +5421,24 @@
         "output": {
           "$": { "type": "object" },
           "$.requestId": { "required": true, "type": "string" }
+        }
+      },
+      "programme.requestRefund": {
+        "caller": "student",
+        "input": {
+          "$": { "type": "object" },
+          "$.enrollmentId": { "required": true, "type": "string" },
+          "$.idempotencyKey": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.closed": { "required": true, "type": "boolean", "values": ["true"] },
+          "$.refund": {
+            "required": true,
+            "type": "string",
+            "values": ["case_opened", "free_returned"]
+          }
         }
       },
       "reports.create": {
@@ -5546,6 +5589,7 @@
         "kind": "query",
         "output": {
           "$": { "type": "object" },
+          "$.assessmentPostponeOpen": { "type": "boolean" },
           "$.canRaiseDispute": { "type": "boolean" },
           "$.cancellation": { "type": "object" },
           "$.cancellation.expiresAt": { "required": true, "type": "string" },

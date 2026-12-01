@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import {
   closeAssessmentForRefund,
+  createAssessmentEnds,
   closeProgrammes,
   noTimeCancelRefusalOf,
   type ProgrammeCloseStore,
@@ -206,5 +207,153 @@ describe('the cancel after the teacher’s postponement with no new time (006:T0
     expect(noTimeCancelRefusalOf(facts('2026-12-10T10:00:00Z', { teacherPostponedAt: null }))).toBe(
       'not_teacher_postponed',
     );
+  });
+});
+
+// 006:T029 (B-FA; SRS DEC-118's note; FR-757's and FR-758's notes; the owner's Q-s5.2 (a), Q-s8; lane
+// s's Q-s4 (a)): `programme.noSuitableTime` and `programme.requestRefund`, keyed, over a recorded
+// store: the programme read with no lock, then `programmes` and `enrollments`, read again; the
+// refusals in order, each writing nothing and logging one line; the close through
+// `closeAssessmentForRefund`. Written before the service, run red first.
+describe('the student’s assessment ends (006:T029)', () => {
+  const STUDENT = '0199d0a0-0000-7000-8000-00000000c002';
+  const TEACHER = '0199d0a0-0000-7000-8000-00000000c001';
+  const POSTPONED = new Date('2026-11-30T08:00:00Z');
+
+  function endsWorld(
+    change: {
+      kind?: 'paid' | 'free';
+      teacherPostponedAt?: Date | null;
+      newTimeBooked?: boolean;
+      absentTwice?: boolean;
+      state?: 'awaiting_offer' | 'closed';
+      now?: Date;
+    } = {},
+  ) {
+    const calls: string[] = [];
+    const lines: Record<string, unknown>[] = [];
+    const ends = createAssessmentEnds({
+      idempotency: {
+        run: async <T>(_request: unknown, effect: (on: Transaction) => Promise<T>) => {
+          calls.push('begin');
+          try {
+            const out = await effect(tx);
+            calls.push('commit');
+            return out;
+          } catch (error) {
+            calls.push('rollback');
+            throw error;
+          }
+        },
+      },
+      settings: { read: async (_key, schema) => schema.parse(3) },
+      log: { info: (fields: Record<string, unknown>) => void lines.push(fields) },
+      deleteProgrammeCard: async () => undefined,
+      clock: async () => change.now ?? new Date('2026-12-03T10:00:00Z'),
+      store: {
+        programmeFactsOf: async () => {
+          calls.push('read programme');
+          return {
+            studentUserId: STUDENT,
+            teacherUserId: TEACHER,
+            status: 'confirmed' as const,
+          };
+        },
+        lockProgramme: async () => void calls.push('lock programmes'),
+        lockEnrollment: async () => void calls.push('lock enrollments'),
+        assessmentOf: async () => ({
+          state: change.state ?? ('awaiting_offer' as const),
+          kind: change.kind ?? ('paid' as const),
+          studentPostponedAt: null,
+          teacherPostponedAt:
+            change.teacherPostponedAt === undefined ? POSTPONED : change.teacherPostponedAt,
+          claim: null,
+        }),
+        chainFacts: async () => ({
+          newTimeBooked: change.newTimeBooked ?? false,
+          teacherAbsentTwice: change.absentTwice ?? false,
+        }),
+      },
+      close: async (_tx, id, kind, reason) => {
+        calls.push(`close ${id} ${kind} ${reason}`);
+        return kind === 'paid'
+          ? { closed: true, caseId: 'case-1', returned: false }
+          : { closed: true, returned: true };
+      },
+    });
+    const live = { afterCommit: () => undefined };
+    const input = { enrollmentId: PROGRAMME, idempotencyKey: 'end-key-0001' };
+    return { calls, lines, ends, live, input };
+  }
+
+  const causeOf = async (call: Promise<unknown>) => {
+    const error = await call.then(
+      () => null,
+      (caught: unknown) => caught,
+    );
+    return (error as { details?: { path: string; code: string }[] } | null)?.details?.find(
+      ({ path }) => path === 'cause',
+    )?.code;
+  };
+
+  it('noSuitableTime: closes a paid one with its case, under the programme’s then the enrollment’s lock', async () => {
+    const w = endsWorld();
+    await expect(w.ends.noSuitableTime(STUDENT, w.input, w.live)).resolves.toEqual({
+      closed: true,
+      refund: 'case_opened',
+    });
+    expect(w.calls).toEqual([
+      'begin',
+      'read programme',
+      'lock programmes',
+      'lock enrollments',
+      'read programme',
+      `close ${PROGRAMME} paid teacher_postponed_no_time`,
+      'commit',
+    ]);
+  });
+
+  it('noSuitableTime: returns a free one', async () => {
+    const w = endsWorld({ kind: 'free' });
+    await expect(w.ends.noSuitableTime(STUDENT, w.input, w.live)).resolves.toEqual({
+      closed: true,
+      refund: 'free_returned',
+    });
+  });
+
+  it('noSuitableTime: each refusal on its own, nothing closed, one line', async () => {
+    const cases = [
+      [{ teacherPostponedAt: null }, 'not_teacher_postponed'],
+      [{ newTimeBooked: true }, 'new_time_booked'],
+      [{ now: new Date('2026-12-02T21:59:59Z') }, 'no_time_wait_not_passed'],
+      [{ state: 'closed' }, 'closed'],
+    ] as const;
+    for (const [change, cause] of cases) {
+      const w = endsWorld(change);
+      expect(await causeOf(w.ends.noSuitableTime(STUDENT, w.input, w.live)), cause).toBe(cause);
+      expect(w.calls.some((call) => call.startsWith('close'))).toBe(false);
+      expect(w.lines).toHaveLength(1);
+    }
+  });
+
+  it('requestRefund: refused not_absent_twice before the second absence; closes after it', async () => {
+    const before = endsWorld();
+    expect(await causeOf(before.ends.requestRefund(STUDENT, before.input, before.live))).toBe(
+      'not_absent_twice',
+    );
+    const after = endsWorld({ absentTwice: true, kind: 'free' });
+    await expect(after.ends.requestRefund(STUDENT, after.input, after.live)).resolves.toEqual({
+      closed: true,
+      refund: 'free_returned',
+    });
+    expect(after.calls).toContain(`close ${PROGRAMME} free teacher_absent`);
+  });
+
+  it('answers NOT_FOUND to anyone but the programme’s student', async () => {
+    const w = endsWorld();
+    const error: unknown = await w.ends
+      .noSuitableTime(TEACHER, w.input, w.live)
+      .catch((caught: unknown) => caught);
+    expect((error as { code?: string }).code).toBe('NOT_FOUND');
   });
 });
