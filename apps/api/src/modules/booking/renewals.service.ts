@@ -44,6 +44,7 @@ import type { Logger } from '../../platform/logging/logger.js';
 import { assessmentTeacherSharePercent, positiveWhole } from '../../platform/settings/registry.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { priceForLength, readSlot, teacherPackageOf } from '../catalog/index.js';
+import { displayNamesOf } from '../identity/index.js';
 import { offerSessionCountOf, type ProgrammeRates } from './programmes.repository.js';
 import {
   activeHoldIdsOnSlot,
@@ -66,10 +67,16 @@ const ASSESSMENT_TEACHER_SHARE_SETTING = 'assessment_teacher_share_percent';
 
 /** The late open's answer (contracts' `packagesSetRenewalOutput.lateOpen`). */
 export interface LateOpen {
-  readonly opened: { readonly endedEnrollmentId: string; readonly enrollmentId: string }[];
+  /** B-FA lane x (Q-p8): each names the teacher's own student (absent for an account with none). */
+  readonly opened: {
+    readonly endedEnrollmentId: string;
+    readonly enrollmentId: string;
+    readonly studentName?: string;
+  }[];
   readonly notOpened: {
     readonly endedEnrollmentId: string;
     readonly cause: 'late_open_passed' | 'time_taken';
+    readonly studentName?: string;
   }[];
 }
 
@@ -209,7 +216,14 @@ export function createRenewals({ settings, log = SILENT }: RenewalDependencies):
           'A late renewal was opened',
         );
       }
-      return outcome;
+      // B-FA lane x (T030; Q-p8): the teacher's own students by name, one read for the package's few.
+      const studentOf = new Map(due.map((one) => [one.enrollmentId, one.studentUserId]));
+      const names = await displayNamesOf(tx, [...new Set(studentOf.values())]);
+      const named = <T extends { readonly endedEnrollmentId: string }>(entry: T) => {
+        const studentName = names.get(studentOf.get(entry.endedEnrollmentId) ?? '');
+        return studentName === undefined ? entry : { ...entry, studentName };
+      };
+      return { opened: outcome.opened.map(named), notOpened: outcome.notOpened.map(named) };
     },
 
     openOnSlot: async (tx, slotId) => openRenewalOnSlot(tx, slotId, await clockTimestamp(tx)),

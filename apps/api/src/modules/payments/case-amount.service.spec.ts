@@ -149,6 +149,8 @@ function fake({
         asked.push(['makeups', tx, ids]);
         return new Map([[id(111), id(103)]]);
       },
+      // B-FA lane x (rule d; Q-a3): no excused release admitted unless a case says so.
+      excusedAddOf: async () => ({ cause: 'not_teacher_dropout' as const }),
     },
   };
 }
@@ -386,5 +388,62 @@ describe('payments.caseAmount’s service on a programme (006:T012)', () => {
       orders: [ASSESSMENT, REST_IN_FULL],
     });
     expect(await caseAmount(TX, CASE, reads)).toMatchObject({ amount: { cause: 'direct_end' } });
+  });
+});
+
+// B-FA lane x (T032's panel; Q-a3, the owner's «موافق», 2026-12-01): a recitation close that admits an
+// excused release shows its cap, `payouts.addExcused`'s own admission (`excusedAddOf`) read through
+// `excusedAddOf`; absent where the add would be refused, and never read on the ijazah track. Written
+// before the field, run red first.
+describe('payments.caseAmount’s excusable cap (B-FA lane x, Q-a3)', () => {
+  const withAdmission = (
+    admission: unknown,
+    track: ReleaseEnrollment['track'] = 'recitation',
+    reason = 'teacher_ended',
+  ) => {
+    const asked: string[] = [];
+    const { reads } = fake({ track, found: record({ reason }) });
+    return {
+      asked,
+      reads: {
+        ...reads,
+        excusedAddOf: async (_tx: Transaction, enrollmentId: string) => {
+          asked.push(enrollmentId);
+          return admission;
+        },
+      } as CaseAmountReads,
+    };
+  };
+
+  it('shows the cap where an excused release may be added (822.50)', async () => {
+    const { reads } = withAdmission({ cause: 'capped', cap_piasters: piasters(82_250) });
+    expect((await caseAmount(TX, CASE, reads)).amount).toMatchObject({
+      cause: 'recitation_dropout',
+      excusableCap_piasters: 82_250,
+    });
+  });
+
+  it('shows none while an excused release is live', async () => {
+    const { reads } = withAdmission({ cause: 'excused_live' });
+    expect((await caseAmount(TX, CASE, reads)).amount).not.toHaveProperty('excusableCap_piasters');
+  });
+
+  it('shows none at a cap of nothing (no amount above zero is admitted)', async () => {
+    const { reads } = withAdmission({ cause: 'capped', cap_piasters: piasters(0) });
+    expect((await caseAmount(TX, CASE, reads)).amount).not.toHaveProperty('excusableCap_piasters');
+  });
+
+  it('never reads it on the ijazah track, an end by the administration included', async () => {
+    for (const reason of ['teacher_ended', 'account_deleted']) {
+      const { reads, asked } = withAdmission(
+        { cause: 'capped', cap_piasters: piasters(82_250) },
+        'ijazah_track',
+        reason,
+      );
+      expect((await caseAmount(TX, CASE, reads)).amount, reason).not.toHaveProperty(
+        'excusableCap_piasters',
+      );
+      expect(asked, reason).toEqual([]);
+    }
   });
 });

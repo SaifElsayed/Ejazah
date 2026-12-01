@@ -296,10 +296,19 @@ export function noTimeCancelRefusalOf(facts: {
 }): NoTimeCancelRefusal | null {
   if (facts.teacherPostponedAt === null) return 'not_teacher_postponed';
   if (facts.newTimeBooked) return 'new_time_booked';
-  const postponedDay = localDateIn(facts.teacherPostponedAt, FREE_ASSESSMENT_ZONE);
-  const openDay = calendarDaysBefore(postponedDay, -facts.days);
-  const opensAt = Date.parse(startOfLocalDay(openDay, FREE_ASSESSMENT_ZONE));
-  return facts.now.getTime() < opensAt ? 'no_time_wait_not_passed' : null;
+  const opensAt = noTimeCancelOpensAfter(facts.teacherPostponedAt, facts.days);
+  return facts.now.getTime() < opensAt.getTime() ? 'no_time_wait_not_passed' : null;
+}
+
+/**
+ * B-FA lane x (Q-p2): the instant the cancel is admitted from, the start of the Cairo day `days`
+ * after the postponement's own (`packages/time`, R-TIME-2): the one source of
+ * `no_time_wait_not_passed` and of `sessions.get`'s `noTimeCancelOpensAt`.
+ */
+function noTimeCancelOpensAfter(teacherPostponedAt: Date, days: number): Date {
+  const postponedDay = localDateIn(teacherPostponedAt, FREE_ASSESSMENT_ZONE);
+  const openDay = calendarDaysBefore(postponedDay, -days);
+  return new Date(startOfLocalDay(openDay, FREE_ASSESSMENT_ZONE));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -419,32 +428,26 @@ export function createAssessmentEnds(dependencies: AssessmentEndDependencies): A
         const facts = await store.programmeFactsOf(tx, input.enrollmentId);
         const assessment = await store.assessmentOf(tx, input.enrollmentId);
         if (facts === null || assessment === null) throw new DomainError('NOT_FOUND');
-        if (
-          facts.status !== 'confirmed' ||
-          assessment.state !== 'awaiting_offer' ||
-          assessment.kind === 'none'
-        ) {
-          throw refused('closed');
-        }
+        const kind = openAssessmentKindOf(facts.status, assessment);
+        if (kind === null) throw refused('closed');
         const cause = await refusalOf(tx, input.enrollmentId, assessment);
         if (cause !== null) throw refused(cause);
         const reason =
           scope === 'programme.requestRefund' ? 'teacher_absent' : 'teacher_postponed_no_time';
-        const done = await close(tx, input.enrollmentId, assessment.kind, reason, {
+        const done = await close(tx, input.enrollmentId, kind, reason, {
           deleteProgrammeCard: dependencies.deleteProgrammeCard,
           log: dependencies.log,
           clock,
         });
         if (!done.closed) throw refused('closed');
-        dependencies.log.info({ ...ids, scope, kind: assessment.kind }, 'An assessment was ended');
+        dependencies.log.info({ ...ids, scope, kind }, 'An assessment was ended');
         live.afterCommit([facts.studentUserId, facts.teacherUserId], {
           type: 'enrollment',
           enrollmentId: input.enrollmentId,
         });
         return {
           closed: true as const,
-          refund:
-            assessment.kind === 'free' ? ('free_returned' as const) : ('case_opened' as const),
+          refund: kind === 'free' ? ('free_returned' as const) : ('case_opened' as const),
         };
       },
     );
@@ -466,9 +469,85 @@ export function createAssessmentEnds(dependencies: AssessmentEndDependencies): A
       }),
     requestRefund: (studentUserId, input, live) =>
       end('programme.requestRefund', studentUserId, input, live, async (tx, id) =>
-        (await store.chainFacts(tx, id)).teacherAbsentTwice ? null : 'not_absent_twice',
+        refundRequestRefusalOf(await store.chainFacts(tx, id)),
       ),
   };
+}
+
+/**
+ * Both ends' first refusal, `closed` (null): the enrollment no longer confirmed, the programme past
+ * its offer, or a programme with no assessment; else the assessment's kind. One rule for the ends
+ * and their read fields below.
+ */
+function openAssessmentKindOf(
+  status: string,
+  assessment: Pick<AssessmentRow, 'state' | 'kind'>,
+): 'paid' | 'free' | null {
+  if (status !== 'confirmed' || assessment.state !== 'awaiting_offer') return null;
+  return assessment.kind === 'none' ? null : assessment.kind;
+}
+
+/** `programme.requestRefund`'s own refusal: the teacher absent at the assessment and its make-up. */
+function refundRequestRefusalOf(chain: {
+  readonly teacherAbsentTwice: boolean;
+}): ProgrammeAssessmentEndRefusal | null {
+  return chain.teacherAbsentTwice ? null : 'not_absent_twice';
+}
+
+/** The ends' facts as their read fields see them, with no lock; null where the ends are shut. */
+async function openEndFactsOf(
+  tx: Transaction,
+  enrollmentId: string,
+  store: AssessmentEndStore,
+): Promise<{
+  readonly assessment: AssessmentRow;
+  readonly chain: Awaited<ReturnType<AssessmentEndStore['chainFacts']>>;
+} | null> {
+  const facts = await store.programmeFactsOf(tx, enrollmentId);
+  const assessment = await store.assessmentOf(tx, enrollmentId);
+  if (
+    facts === null ||
+    assessment === null ||
+    openAssessmentKindOf(facts.status, assessment) === null
+  ) {
+    return null;
+  }
+  return { assessment, chain: await store.chainFacts(tx, enrollmentId) };
+}
+
+/**
+ * B-FA lane x (T030; Q-p2, the owner's «موافق», 2026-12-01; the review session's «one rule, one
+ * place»): `sessions.get`'s `noTimeCancelOpensAt`, read with no lock: the instant
+ * `programme.noSuitableTime` is admitted from (`noTimeCancelOpensAfter`, `no_time_wait_not_passed`'s
+ * own), or null where the cancel is refused otherwise (`closed`, `not_teacher_postponed`,
+ * `new_time_booked`). `days` is `assessment_no_time_cancel_days`, read by the caller.
+ */
+export async function noTimeCancelOpensAtFor(
+  tx: Transaction,
+  enrollmentId: string,
+  days: number,
+  store: AssessmentEndStore = assessmentEndStore,
+): Promise<Date | null> {
+  const open = await openEndFactsOf(tx, enrollmentId, store);
+  if (open === null) return null;
+  const { teacherPostponedAt } = open.assessment;
+  return teacherPostponedAt === null || open.chain.newTimeBooked
+    ? null
+    : noTimeCancelOpensAfter(teacherPostponedAt, days);
+}
+
+/**
+ * B-FA lane x (T030; Q-p3): `programme.get`'s `refundRequestOpen`, read with no lock: whether
+ * `programme.requestRefund` would be admitted now, by its own two refusals (`closed`,
+ * `not_absent_twice`).
+ */
+export async function refundRequestOpenOf(
+  tx: Transaction,
+  enrollmentId: string,
+  store: AssessmentEndStore = assessmentEndStore,
+): Promise<boolean> {
+  const open = await openEndFactsOf(tx, enrollmentId, store);
+  return open !== null && refundRequestRefusalOf(open.chain) === null;
 }
 
 // ---------------------------------------------------------------------------------------------

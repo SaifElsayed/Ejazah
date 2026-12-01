@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   complaintCloseAmount,
+  excusedAddOf,
   excusedCapOf,
   halfReached,
   halfWindowHours,
@@ -1842,6 +1843,46 @@ describe('006:T032 the excused release’s cap (DEC-120, FR-762)', () => {
     // A running enrollment is no close, whatever its cases say.
     expect(excusedCapOf(facts({ status: 'confirmed', caseReasons: ['teacher_ended'] }))).toEqual({
       cause: 'not_teacher_dropout',
+    });
+  });
+});
+
+// B-FA lane x (T032's panel; Q-a3, the owner's «موافق», 2026-12-01): `payouts.addExcused`'s whole
+// admission after the amount (the track, the cap, the one live excused release), one function the
+// add and the case amount's `excusableCap_piasters` both read. Written before it, run red first.
+describe('B-FA lane x: the excused release’s admission (Q-a3)', () => {
+  const closed = () =>
+    recitationFacts({
+      orders: [RECITATION_ASSESSMENT, RECITATION_REST],
+      status: 'cancelled',
+      cancellationReason: 'admin',
+      delivered: 6,
+      caseReasons: ['teacher_ended'],
+    });
+
+  it('admits a recitation dropout with no excused release, at the cap (822.50)', () => {
+    expect(excusedAddOf('recitation', { facts: closed(), written: [] })).toEqual({
+      cause: 'capped',
+      cap_piasters: piasters(82_250),
+    });
+  });
+
+  it('refuses one while an excused release is live: excused_live', () => {
+    expect(
+      excusedAddOf('recitation', { facts: closed(), written: [{ milestone: 'dropout_excused' }] }),
+    ).toEqual({ cause: 'excused_live' });
+  });
+
+  it('refuses the ijazah track before anything: not_recitation', () => {
+    expect(excusedAddOf('ijazah_track', { facts: closed(), written: [] })).toEqual({
+      cause: 'not_recitation',
+    });
+  });
+
+  it('caps at nothing with no paid order', () => {
+    expect(excusedAddOf('recitation', undefined)).toEqual({
+      cause: 'capped',
+      cap_piasters: piasters(0),
     });
   });
 });

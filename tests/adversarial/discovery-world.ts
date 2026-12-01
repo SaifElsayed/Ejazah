@@ -120,6 +120,8 @@ import {
 import {
   createCheckoutServices,
   createPaymentWebhookRoute,
+  // B-FA lane x (rule d; Q-p5): the offer form's fee, as `main.ts` binds it.
+  assessmentFeeOf,
   // 006:T018: `programme.get`'s payments reads, as `main.ts` binds them.
   createProgrammePayee,
   orderStandingsOf,
@@ -1171,6 +1173,9 @@ async function build(): Promise<Built> {
         payee: createProgrammePayee({ paymentMode: 'test', cipher }),
         monthOrders: programmeMonthOrdersOf,
         cardOf: programmeCardOf,
+        // B-FA lane x (rule d; Q-p5): the offer form's fee, as `main.ts` binds it.
+        assessmentFeeOf: (tx, enrollmentId, assessmentKind) =>
+          assessmentFeeOf(tx, { enrollmentId, assessmentKind }),
       },
     }),
     // 006:T026 (B-FA): `booking.assessment`, as `main.ts` binds it: keyed, session 1 sessions',
@@ -1443,6 +1448,18 @@ async function build(): Promise<Built> {
         halfReleasePercent: 25,
       },
     });
+    // B-FA lane x (rule d; Q-p5): its assessment order as the confirm step leaves it (paid, its
+    // marker set), by SQL (the amount column is named only in payments, R-MONEY-6): a paid
+    // programme's fee is that order's gross (`programme.get`'s `offerTerms.assessmentDeducted_piasters`). It was
+    // `makeOfferedProgramme`'s before.
+    await database.$executeRaw`
+      INSERT INTO payments (enrollment_id, gateway, gateway_order_id, gross_piasters, currency,
+                            status, expires_at, updated_at, kind, confirmed_at,
+                            teacher_share_rate_percent, teacher_share_piasters,
+                            half_release_rate_percent)
+      VALUES (${enrollmentId}::uuid, 'fake', ${`world-assessment-${randomUUID()}`},
+              ${WORLD_ASSESSMENT_PRICE}, 'EGP', 'paid'::payment_status, now(), now(),
+              'assessment'::order_kind, now(), 70, 35000, 25)`;
     // Session 1, the assessment, `done`: it ended an hour ago, so the offer's 24 hours are open.
     const startsAt = new Date(addMinutes(now, -90));
     await database.session.create({
@@ -1466,9 +1483,8 @@ async function build(): Promise<Built> {
     };
   };
 
-  // 006:T009: `offeredProgramme`, each call a new one: offered through the real procedure, then its
-  // assessment order as the confirm step leaves it (paid, its marker set), by SQL (the amount column
-  // is named only in payments, R-MONEY-6).
+  // 006:T009: `offeredProgramme`, each call a new one: offered through the real procedure; its
+  // assessment order is `makeProgramme`'s since B-FA lane x (rule d; Q-p5).
   const makeOfferedProgramme = async (gender: Gender): Promise<ProgrammePair> => {
     const pair = await makeProgramme(gender);
     await pair.teacher.caller.programme.offer({
@@ -1480,14 +1496,6 @@ async function build(): Promise<Built> {
       sessionCount: 40,
       idempotencyKey: randomUUID(),
     });
-    await database.$executeRaw`
-      INSERT INTO payments (enrollment_id, gateway, gateway_order_id, gross_piasters, currency,
-                            status, expires_at, updated_at, kind, confirmed_at,
-                            teacher_share_rate_percent, teacher_share_piasters,
-                            half_release_rate_percent)
-      VALUES (${pair.enrollmentId}::uuid, 'fake', ${`world-assessment-${randomUUID()}`},
-              ${WORLD_ASSESSMENT_PRICE}, 'EGP', 'paid'::payment_status, now(), now(),
-              'assessment'::order_kind, now(), 70, 35000, 25)`;
     return pair;
   };
 

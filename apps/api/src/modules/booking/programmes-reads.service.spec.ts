@@ -59,6 +59,8 @@ const OFFER_TERMS = {
     m60_piasters: piasters(35_000),
   },
 };
+/** B-FA lane x (rule d; Q-p5): the terms as the read shows them, with the track and the fee. */
+const OFFER_TERMS_SHOWN = { ...OFFER_TERMS, track: 'ijazah_track', assessmentDeducted_piasters: 0 };
 
 const VIEW: ProgrammeView = {
   enrollmentId: ENROLLMENT,
@@ -85,6 +87,8 @@ const VIEW: ProgrammeView = {
   // 006:T028 (rule d): after a paid assessment.
   assessmentKind: 'paid',
   bookedAt: null,
+  // B-FA lane x (rule d; Q-p5).
+  track: 'ijazah_track',
 };
 
 const SESSIONS = [
@@ -155,6 +159,8 @@ function readStoreOf(overrides: Partial<ProgrammeReadStore> = {}): ProgrammeRead
     lastExtendedAt: async () => null,
     offerTermsOf: async () => OFFER_TERMS,
     stopRequestOpen: async () => false,
+    // B-FA lane x (rule d; Q-p3).
+    refundRequestOpen: async () => false,
     ...overrides,
   } as ProgrammeReadStore;
 }
@@ -163,6 +169,8 @@ function paymentsOf(overrides: Partial<ProgrammeReadPayments> = {}): ProgrammeRe
   return {
     payee: { unverifiedInLiveMode: async () => false },
     monthOrders: async () => ({ ...NO_ORDERS, cardSaved: true }),
+    // B-FA lane x (rule d; Q-p5): no fee unless a case says so.
+    assessmentFeeOf: async () => piasters(0),
     // A stand-in that knows more than it should say: the read hands on last4 and brand alone.
     cardOf: async () =>
       ({ last4: '4242', brand: 'Visa', token: 'placeholder-card-token' }) as {
@@ -225,6 +233,9 @@ describe('programme.get (006:T018, FR-726)', () => {
       // B-P4 round 2: the teacher's fields, never the student's.
       offerTerms: null,
       stopRequestOpen: false,
+      // B-FA lane x (rule d; Q-p3).
+      assessmentKind: 'paid',
+      refundRequestOpen: false,
     });
   });
 
@@ -248,7 +259,7 @@ describe('programme.get (006:T018, FR-726)', () => {
 
     it('answers the teacher the slot’s length and the three prices while the offer is open', async () => {
       const store = readStoreOf({ viewOf: async () => awaiting });
-      expect((await read(TEACHER, { store })).offerTerms).toEqual(OFFER_TERMS);
+      expect((await read(TEACHER, { store })).offerTerms).toEqual(OFFER_TERMS_SHOWN);
     });
 
     it('answers the student null on the same programme', async () => {
@@ -265,7 +276,7 @@ describe('programme.get (006:T018, FR-726)', () => {
         clock: async () => late,
         lastExtendedAt: async () => new Date('2026-12-10T12:00:00Z'),
       });
-      expect((await read(TEACHER, { store: extended })).offerTerms).toEqual(OFFER_TERMS);
+      expect((await read(TEACHER, { store: extended })).offerTerms).toEqual(OFFER_TERMS_SHOWN);
     });
 
     it('answers null while the assessment is not delivered', async () => {
@@ -635,6 +646,9 @@ function adminStoreOf(overrides: Partial<ProgrammeAdminReadStore> = {}) {
       return new Map(ids.flatMap((one) => (NAMES.has(one) ? [[one, NAMES.get(one)!]] : [])));
     },
     clock: async () => NOW,
+    // B-FA lane x (rule d; Q-a1): no postponement, no claim, no free return.
+    assessmentOf: async () => null,
+    freeReturnOf: async () => null,
     ...overrides,
   };
   return { store, asked };
@@ -818,6 +832,11 @@ describe('programmes.get (006:T018, FR-727)', () => {
         },
       ],
       cardSaved: true,
+      // B-FA lane x (rule d; Q-a1): a paid assessment, no return, no postponement, no claim.
+      assessmentKind: 'paid',
+      freeReturn: null,
+      postponements: { studentPostponedAt: null, teacherPostponedAt: null },
+      notHeld: null,
     });
   });
 
@@ -912,7 +931,7 @@ describe('a claim holds the outcome for at most the answer hours, per reader (00
 
     it('answers the teacher the terms from 48 h on, within the extension', async () => {
       expect((await read(TEACHER, { store: storeAt(CLAIM_LAPSED_AT) })).offerTerms).toEqual(
-        OFFER_TERMS,
+        OFFER_TERMS_SHOWN,
       );
     });
   });
@@ -930,5 +949,182 @@ describe('a claim holds the outcome for at most the answer hours, per reader (00
     it('says it was held from 48 h on', async () => {
       expect(await queueAt(CLAIM_LAPSED_AT)).toMatchObject({ assessmentHeld: true });
     });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// B-FA lane x (T030, T031; the owner's approval of lanes p's and a's questions, «موافق», review
+// session, 2026-12-01): the read fields the screens need, each read by the rule the procedure that
+// acts on it enforces. Written before the fields, run red first, each case on its own assertion.
+//   - Q-p3: `programme.get`'s assessment kind (both parties) and `refundRequestOpen` (the student's,
+//     `programme.requestRefund`'s own read; false to the teacher);
+//   - Q-p5: `offerTerms`' track (the programme's) and the fee payments answers (paid: the processed
+//     assessment order's gross, 500 EGP; free or none: 0);
+//   - Q-a1: `programmes.get`'s assessment kind, free return, both postponements and the claim.
+
+describe('programme.get’s assessment fields (B-FA lane x, Q-p3)', () => {
+  const awaiting: ProgrammeView = {
+    ...VIEW,
+    state: 'awaiting_offer',
+    offer: null,
+    plan: null,
+    monthsPaid: 0,
+    monthCount: null,
+    payByAt: null,
+    assessmentKind: 'free',
+  };
+
+  it('answers the student the assessment kind', async () => {
+    const store = readStoreOf({ viewOf: async () => awaiting });
+    expect((await read(STUDENT, { store })).assessmentKind).toBe('free');
+  });
+
+  it('answers the teacher the assessment kind too', async () => {
+    const store = readStoreOf({ viewOf: async () => awaiting });
+    expect((await read(TEACHER, { store })).assessmentKind).toBe('free');
+  });
+
+  it('answers the student refundRequestOpen as the refund’s own read says', async () => {
+    const asked: string[] = [];
+    const store = readStoreOf({
+      viewOf: async () => awaiting,
+      refundRequestOpen: async (_tx, enrollmentId) => {
+        asked.push(enrollmentId);
+        return true;
+      },
+    } as Partial<ProgrammeReadStore>);
+    expect((await read(STUDENT, { store })).refundRequestOpen).toBe(true);
+    expect(asked).toEqual([ENROLLMENT]);
+  });
+
+  it('answers the teacher refundRequestOpen false, never reading it', async () => {
+    const asked: string[] = [];
+    const store = readStoreOf({
+      viewOf: async () => awaiting,
+      refundRequestOpen: async (_tx, enrollmentId) => {
+        asked.push(enrollmentId);
+        return true;
+      },
+    } as Partial<ProgrammeReadStore>);
+    expect((await read(TEACHER, { store })).refundRequestOpen).toBe(false);
+    expect(asked).toEqual([]);
+  });
+});
+
+describe('offerTerms’ track and fee (B-FA lane x, Q-p5)', () => {
+  const awaiting = (assessmentKind: ProgrammeView['assessmentKind']): ProgrammeView => ({
+    ...VIEW,
+    state: 'awaiting_offer',
+    offer: null,
+    plan: null,
+    monthsPaid: 0,
+    monthCount: null,
+    payByAt: null,
+    assessmentKind,
+    track: 'ijazah_track',
+  });
+  const feeAsked: unknown[][] = [];
+  const payments = paymentsOf({
+    assessmentFeeOf: async (_tx, enrollmentId, kind) => {
+      feeAsked.push([enrollmentId, kind]);
+      return piasters(kind === 'paid' ? 50_000 : 0);
+    },
+  } as Partial<ProgrammeReadPayments>);
+
+  it('carries the programme’s track', async () => {
+    const store = readStoreOf({ viewOf: async () => awaiting('paid') });
+    expect((await read(TEACHER, { store, payments }))?.offerTerms?.track).toBe('ijazah_track');
+  });
+
+  it('carries the fee payments answers for a paid assessment (500 EGP)', async () => {
+    feeAsked.length = 0;
+    const store = readStoreOf({ viewOf: async () => awaiting('paid') });
+    expect(
+      (await read(TEACHER, { store, payments }))?.offerTerms?.assessmentDeducted_piasters,
+    ).toBe(50_000);
+    expect(feeAsked).toEqual([[ENROLLMENT, 'paid']]);
+  });
+
+  it('carries 0 for a free assessment', async () => {
+    const store = readStoreOf({ viewOf: async () => awaiting('free') });
+    expect(
+      (await read(TEACHER, { store, payments }))?.offerTerms?.assessmentDeducted_piasters,
+    ).toBe(0);
+  });
+});
+
+describe('programmes.get’s assessment lines (B-FA lane x, Q-a1)', () => {
+  const CLAIM = {
+    by: 'student' as const,
+    at: new Date('2026-12-02T16:00:00Z'),
+    reason: 'المعلم لم يدخل',
+    sessionId: id(8),
+    answer: 'agreed' as const,
+    answeredAt: new Date('2026-12-03T09:00:00Z'),
+  };
+  const lines = (change: Record<string, unknown> = {}) =>
+    adminStoreOf({
+      viewOf: async () => ({ ...VIEW, assessmentKind: 'free' }),
+      assessmentOf: async () => ({
+        state: 'active',
+        kind: 'free',
+        studentPostponedAt: new Date('2026-12-01T08:00:00Z'),
+        teacherPostponedAt: null,
+        claim: CLAIM,
+      }),
+      freeReturnOf: async () => ({
+        freeReturnedAt: new Date('2026-12-04T10:00:00Z'),
+        freeReturnReason: 'teacher_absent',
+      }),
+      ...change,
+    } as Partial<ProgrammeAdminReadStore>).store;
+
+  it('answers the assessment kind', async () => {
+    expect((await adminReads(lines()).get(tx, ENROLLMENT)).assessmentKind).toBe('free');
+  });
+
+  it('answers the free return, its instant and reason', async () => {
+    expect((await adminReads(lines()).get(tx, ENROLLMENT)).freeReturn).toEqual({
+      returnedAt: '2026-12-04T10:00:00.000Z',
+      reason: 'teacher_absent',
+    });
+  });
+
+  it('answers no free return as null', async () => {
+    const store = lines({
+      freeReturnOf: async () => ({ freeReturnedAt: null, freeReturnReason: null }),
+    });
+    expect((await adminReads(store).get(tx, ENROLLMENT)).freeReturn).toBeNull();
+  });
+
+  it('answers both postponement instants', async () => {
+    expect((await adminReads(lines()).get(tx, ENROLLMENT)).postponements).toEqual({
+      studentPostponedAt: '2026-12-01T08:00:00.000Z',
+      teacherPostponedAt: null,
+    });
+  });
+
+  it('answers the claim, the session it names, and its answer', async () => {
+    expect((await adminReads(lines()).get(tx, ENROLLMENT)).notHeld).toEqual({
+      by: 'student',
+      reason: 'المعلم لم يدخل',
+      claimedAt: '2026-12-02T16:00:00.000Z',
+      sessionId: id(8),
+      answer: 'agreed',
+      answeredAt: '2026-12-03T09:00:00.000Z',
+    });
+  });
+
+  it('answers no claim as null', async () => {
+    const store = lines({
+      assessmentOf: async () => ({
+        state: 'active',
+        kind: 'free',
+        studentPostponedAt: null,
+        teacherPostponedAt: null,
+        claim: null,
+      }),
+    });
+    expect((await adminReads(store).get(tx, ENROLLMENT)).notHeld).toBeNull();
   });
 });

@@ -23,6 +23,11 @@ import { enrollmentTermsById } from './enrollment-side.repository.js';
 // 005:T013: `paired`'s one read on the pair (T011's follow-up).
 import { pairedEnrollmentExists } from './enrollment-side.repository.js';
 import { createRenewals } from './renewals.service.js';
+// B-FA lane x (Q-p4): the profile's `bookAgainOpen`, `bookAgain`'s own pair check and reads.
+import { transactionsOver } from '../../platform/db/transaction.repository.js';
+import { assessmentOutcome } from '../sessions/index.js';
+import { pairProgrammesOf } from './book-again.repository.js';
+import { heldAnAssessment } from './book-again.service.js';
 
 /**
  * What catalog's `CatalogUse` port asks of booking (T020, R-207), on the caller's transaction:
@@ -134,9 +139,22 @@ export function createDiscoveryServices({
   readonly settings: SettingsReader;
   readonly now?: () => Date;
 }): DiscoveryServices {
+  const reads = transactionsOver(database);
   return new DiscoveryService({
     catalog,
     nearest: createNearestSlots({ database, settings, ...(now === undefined ? {} : { now }) }),
+    // B-FA lane x (T030; Q-p4): the profile's `bookAgainOpen`, `bookAgain`'s own pair check over
+    // its own reads (`book-again.service.ts`), on a read transaction of its own.
+    bookAgain: {
+      heldWith: (studentUserId, teacherUserId) =>
+        reads.run((tx) =>
+          heldAnAssessment(
+            tx,
+            { studentUserId, teacherUserId },
+            { programmesOf: pairProgrammesOf, outcome: assessmentOutcome },
+          ),
+        ),
+    },
   });
 }
 

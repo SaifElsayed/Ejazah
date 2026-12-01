@@ -56,10 +56,16 @@ export interface CatalogUse {
 
 /** 006:T028: the late open's answer, as `teacher.packages.setRenewal` answers it. */
 export interface LateRenewals {
-  readonly opened: readonly { readonly endedEnrollmentId: string; readonly enrollmentId: string }[];
+  /** B-FA lane x (Q-p8): each names the teacher's own student (absent for an account with none). */
+  readonly opened: readonly {
+    readonly endedEnrollmentId: string;
+    readonly enrollmentId: string;
+    readonly studentName?: string;
+  }[];
   readonly notOpened: readonly {
     readonly endedEnrollmentId: string;
     readonly cause: 'late_open_passed' | 'time_taken';
+    readonly studentName?: string;
   }[];
 }
 

@@ -432,3 +432,34 @@ describe('the end at the end date (FR-737; the owner’s change to Q-f4)', () =>
     expect(written).toEqual([]);
   });
 });
+
+// B-FA lane x (T031; Q-a2, the owner's «موافق», 2026-12-01): the list names the administrators who
+// started and ended each offer, as the page's read hands them (the relation's display names), so the
+// row reads «انتهى في تاريخ النهاية الذي حدده <name>». Written before the fields, run red first.
+describe('freeOffers.list names the administrators (B-FA lane x, Q-a2)', () => {
+  it('answers the starter’s name', async () => {
+    const mem = memory();
+    openOffer(mem, 'recitation', { startedByName: 'سعيد' } as Partial<FreeOfferRow>);
+    const [item] = (await admin(mem).list(TX, {})).items;
+    expect(item?.startedByName).toBe('سعيد');
+  });
+
+  it('answers the ender’s name, and null where no administrator ended it', async () => {
+    const mem = memory();
+    openOffer(mem, 'recitation', {
+      endedAt: NOW,
+      endedBy: ADMIN,
+      endReason: 'admin',
+      startedByName: 'سعيد',
+      endedByName: 'منى',
+    } as Partial<FreeOfferRow>);
+    openOffer(mem, 'ijazah_track', {
+      endedAt: NOW,
+      endReason: 'end_date',
+      startedByName: 'سعيد',
+      endedByName: null,
+    } as Partial<FreeOfferRow>);
+    const items = (await admin(mem).list(TX, {})).items;
+    expect(items.map(({ endedByName }) => endedByName)).toEqual([null, 'منى']);
+  });
+});
