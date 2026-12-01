@@ -266,7 +266,8 @@ const sessionsRefund = {
  * B-FA lane x (T032's panel; Q-a3, the owner's «موافق», 2026-12-01; SRS DEC-120, FR-762): the cap of
  * an excused release («صرف بعذر») as `payouts.addExcused` would admit one now (`excusedCapOf`: a
  * recitation enrollment closed as a teacher's dropout, no live excused release); absent where none
- * may be added. 12 × 200 EGP, the fee 300, 5 taken: 822.50. A figure, never a planned release.
+ * may be added. 4 × 200 EGP, the fee 300, 2 taken: 385.00 (006:T035, FR-765). A figure, never a
+ * planned release.
  */
 const excusableCap = {
   excusableCap_piasters: casePiasters.optional(),

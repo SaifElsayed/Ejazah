@@ -3,9 +3,10 @@
 // release's rows) — an administrator's excused release on a recitation teacher's dropout over the
 // real tables, the payouts' service and its store over the real queries:
 //
-//   - the money: 12 × 200 EGP, the fee 300, 5 sessions taken, the teacher gone: the cap is 210 +
-//     5 × 122.50 = 822.50. 822.50 is added, 822.51 refused `above_cap`; a cancel keeps the row, and
-//     the correct amount is added again; a second live one is refused `excused_live`;
+//   - the money: 4 × 200 EGP, the fee 300, 2 sessions taken, the teacher gone: the cap is 210 +
+//     2 × 87.50 = 385.00 (006:T035, FR-765: a recitation programme is a month at most; the example
+//     was 12 × 200 with 5 taken, 822.50). 385.00 is added, 385.01 refused `above_cap`; a cancel keeps
+//     the row, and the correct amount is added again; a second live one is refused `excused_live`;
 //   - two adds at once: the account's key share and the enrollment's row lock order them, so the
 //     second reads the first's row and is refused `excused_live`; one live row;
 //   - a cancel and a mark at once: exactly one wins, the other refused by name; a marked one is never
@@ -92,18 +93,18 @@ async function dropout() {
     halfPercent: null,
     refunded_piasters: piasters(0),
   });
-  /** Session 1 the assessment, then the 12 offer sessions in months of 4; the first 6 done. */
-  const sessions = Array.from({ length: 13 }, (_, index) => ({
+  /** Session 1 the assessment, then the 4 offer sessions, one month; the first 3 done. */
+  const sessions = Array.from({ length: 5 }, (_, index) => ({
     sequenceNumber: index + 1,
     endsAt: new Date(addDays(new Date('2026-10-01T10:00:00Z'), index)),
-    status: index < 6 ? 'done' : 'cancelled_by_admin',
+    status: index < 3 ? 'done' : 'cancelled_by_admin',
     ...(index === 0 ? {} : { programmeMonth: Math.floor((index - 1) / 4) + 1 }),
   })) as unknown as EnrollmentSessionRow[];
   const only = <T>(ids: readonly string[], value: T) =>
     new Map(ids.includes(w.enrollmentId) ? [[w.enrollmentId, value]] : []);
   const reads: ReleaseReads = {
     shareOrdersOf: async (_tx, ids) =>
-      only(ids, [order(0, 'assessment', 30_000, 21_000), order(1, 'rest_in_full', 210_000, 147_000)]),
+      only(ids, [order(0, 'assessment', 30_000, 21_000), order(1, 'rest_in_full', 50_000, 35_000)]),
     // The written releases from the real table: the add's own live check reads them.
     releasesOf,
     enrollmentsAmong: async (_tx, ids) =>
@@ -113,12 +114,12 @@ async function dropout() {
         studentUserId: w.studentId,
         track: 'recitation' as const,
         status: 'cancelled' as const,
-        sessionCount: 13,
+        sessionCount: 5,
         cancellationReason: 'admin',
         programme: {
           state: 'closed' as const,
           assessmentKind: 'paid' as const,
-          total_piasters: piasters(240_000),
+          total_piasters: piasters(80_000),
           payByAt: null,
           closedAt: new Date('2026-10-20T08:00:00Z'),
           payBlockedOpen: false,
@@ -184,7 +185,7 @@ const rowsOf = (enrollmentId: string) =>
   });
 
 describe('the excused release’s money (006:T032, DEC-120)', () => {
-  it('adds 822.50 at the cap and refuses 822.51; a cancel keeps the row, the correct amount added again; a second live one refused', async () => {
+  it('adds 385.00 at the cap and refuses 385.01; a cancel keeps the row, the correct amount added again; a second live one refused', async () => {
     const one = await dropout();
     const adminId = await admin();
     const payouts = payoutsOver(one.reads);
@@ -198,8 +199,8 @@ describe('the excused release’s money (006:T032, DEC-120)', () => {
         }),
       );
 
-    expect(await add(82_251)).toBe('CONFLICT above_cap');
-    expect(await add(82_250)).toBe('done');
+    expect(await add(38_501)).toBe('CONFLICT above_cap');
+    expect(await add(38_500)).toBe('done');
     expect(await add(1_000)).toBe('CONFLICT excused_live');
     const [live] = await database.teacherShareRelease.findMany({
       where: { enrollmentId: one.enrollmentId, milestone: 'dropout_excused' },
@@ -216,10 +217,13 @@ describe('the excused release’s money (006:T032, DEC-120)', () => {
         }),
       ),
     ).toBe('done');
-    expect(await add(50_000)).toBe('done');
+    expect(await add(30_000)).toBe('done');
     expect(await rowsOf(one.enrollmentId)).toEqual([
-      expect.objectContaining({ amountPiasters: 82_250n, cancelReason: 'the wrong amount was typed' }),
-      { amountPiasters: 50_000n, cancelledAt: null, markedAt: null, cancelReason: null },
+      expect.objectContaining({
+        amountPiasters: 38_500n,
+        cancelReason: 'the wrong amount was typed',
+      }),
+      { amountPiasters: 30_000n, cancelledAt: null, markedAt: null, cancelReason: null },
     ]);
   });
 });
@@ -255,7 +259,7 @@ describe('two adds at once (kernel.md: the account, then the enrollment)', () =>
         }),
       );
 
-    const outcomes = await Promise.all([add(82_250), add(60_000)]);
+    const outcomes = await Promise.all([add(38_500), add(20_000)]);
 
     expect(outcomes.toSorted()).toEqual(['CONFLICT excused_live', 'done']);
     const rows = await rowsOf(one.enrollmentId);
@@ -272,7 +276,7 @@ describe('a cancel and a mark at once (the owner’s (b); the review session’s
       await settled((tx) =>
         payoutsOver(one.reads).addExcused(tx, adminId, {
           enrollmentId: one.enrollmentId,
-          amount_piasters: 82_250,
+          amount_piasters: 38_500,
           reason: REASON,
           idempotencyKey: KEY,
         }),
@@ -381,8 +385,8 @@ describe('a cancelled excused release is invisible (the review session’s amend
         },
         select: { id: true },
       });
-    await excused(82_250n, true);
-    const live = await excused(50_000n, false);
+    await excused(38_500n, true);
+    const live = await excused(30_000n, false);
     const payouts = createPayouts({
       settings: {
         read: async (key, schema) =>
@@ -397,7 +401,7 @@ describe('a cancelled excused release is invisible (the review session’s amend
       payouts.teacherDues(tx, w.teacherId),
     );
     expect(dues.releases.filter(({ part }) => part === 'dropout_excused')).toEqual([
-      expect.objectContaining({ amount_piasters: 50_000, state: 'due' }),
+      expect.objectContaining({ amount_piasters: 30_000, state: 'due' }),
     ]);
     const detail = await database.$transaction((tx: Transaction) =>
       payouts.get(tx, adminId, w.teacherId),
@@ -406,8 +410,8 @@ describe('a cancelled excused release is invisible (the review session’s amend
       detail.releases
         .filter(({ part }) => part === 'dropout_excused')
         .map(({ releaseId, amount_piasters }) => [releaseId, amount_piasters]),
-    ).toEqual([[live.id, 50_000]]);
-    expect(detail.figures.dueNow_piasters).toBe(50_000);
+    ).toEqual([[live.id, 30_000]]);
+    expect(detail.figures.dueNow_piasters).toBe(30_000);
     // The due list, page by page until this teacher's row.
     let cursor: string | undefined;
     let own: PayoutsListItem | undefined;
@@ -421,6 +425,6 @@ describe('a cancelled excused release is invisible (the review session’s amend
       cursor = list.nextCursor;
       if (cursor === undefined) break;
     }
-    expect(own?.dueNow_piasters).toBe(50_000);
+    expect(own?.dueNow_piasters).toBe(30_000);
   });
 });

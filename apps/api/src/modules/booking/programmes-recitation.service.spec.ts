@@ -71,9 +71,10 @@ describe('programme.pay on recitation (FR-753)', () => {
       teacherUserId: TEACHER,
       status: 'confirmed',
       state: 'offered',
-      payByAt: hoursAfter(48),
-      offerSessionCount: 12,
-      total_piasters: piasters(240_000),
+      // 006:T035 (B-FA lane k, rule d; FR-765): a month, 4 × 200, paid within the 72 hours.
+      payByAt: hoursAfter(72),
+      offerSessionCount: 4,
+      total_piasters: piasters(80_000),
       track,
       assessmentKind: 'paid',
       rates: { teacherSharePercent: 70, assessmentTeacherPercent: 70, halfReleasePercent: null },
@@ -127,7 +128,8 @@ describe('programme.offer on a recitation programme with no assessment (FR-761, 
     readiness: 'جاهز',
     expectedLength: 'عشرة أشهر',
     durationMinutes: 45,
-    sessionCount: 40,
+    // 006:T035 (rule d; FR-765): a recitation offer is at most a month, 4 (was 40).
+    sessionCount: 4,
     idempotencyKey: 'offer-0199d0a0-2800',
   };
 
@@ -179,7 +181,7 @@ describe('programme.offer on a recitation programme with no assessment (FR-761, 
     };
     const hours: Readonly<Record<string, number>> = {
       programme_offer_hours: 24,
-      programme_pay_rest_hours: 48,
+      programme_pay_rest_hours: 72,
     };
     const services = createProgrammeServices({
       idempotency: {
@@ -199,12 +201,12 @@ describe('programme.offer on a recitation programme with no assessment (FR-761, 
 
   it('is open from the booking: 2 hours after it, the offer is frozen with N alone and no months', async () => {
     const { offer, written, dues } = offerWorld(hoursAfter(2));
-    await expect(offer()).resolves.toMatchObject({ total_piasters: 1_000_000 });
+    await expect(offer()).resolves.toMatchObject({ total_piasters: 100_000 });
     expect(dues).toEqual([hoursAfter(24)]);
     expect(written).toHaveLength(1);
     expect(written[0]?.monthCount).toBeNull();
-    expect(written[0]?.snapshot.sessionCount).toBe(40);
-    expect(toPlainNumber(written[0]?.snapshot.price_piasters ?? piasters(0))).toBe(1_000_000);
+    expect(written[0]?.snapshot.sessionCount).toBe(4);
+    expect(toPlainNumber(written[0]?.snapshot.price_piasters ?? piasters(0))).toBe(100_000);
   });
 
   it('is refused offer_due_passed 25 hours after the booking, nothing written', async () => {

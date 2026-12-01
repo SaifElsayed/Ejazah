@@ -752,8 +752,8 @@ export type ExcusedCap =
  * (a case `teacher_ended` or `absence_termination`, or a programme's `admin_ended` that covered its
  * suspension): the share the teacher would have had before DEC-119, 003:T110's computation, the
  * sessions consumed (delivered, or missed by the student) each by its own order (`programmePlaces`;
- * a package's by its first order ÷ the count). 12 × 200 EGP, the fee 300, 5 taken: 210 + 5 × 122.50
- * = 822.50. A computation read when the release is added, never a planned release (DEC-119).
+ * a package's by its first order ÷ the count). 4 × 200 EGP, the fee 300, 2 taken: 210 + 2 × 87.50
+ * = 385.00 (006:T035, FR-765: a month at most). A computation read when the release is added, never a planned release (DEC-119).
  */
 export function excusedCapOf(facts: ReleaseFacts): ExcusedCap {
   const { enrollment, order, sessions } = facts;

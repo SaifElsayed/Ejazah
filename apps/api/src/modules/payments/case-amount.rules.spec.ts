@@ -640,29 +640,30 @@ describe('003:T125 an end by the administration (DEC-104)', () => {
 
 // 006:T027 (SRS DEC-116, FR-753; the owner's Q-m2 (a), 2026-12-01): a recitation programme's
 // teacher's dropout refunds the untaken sessions by their own orders (`programmePlaces`), the fee
-// never: 12 × 200 = 2,400 EGP, the fee 300 (share 210), the rest in full 2,100 (share 1,470), 175 a
-// session. Five taken: 7 × 175 = 1,225 back; the teacher's 210 + 5 × 122.50 = 822.50; the platform's
-// part 352.50. 006:T027 (SRS DEC-119, Q-m2 re-asked): the teacher 0, the platform 1,175.
+// never. 006:T035 (B-FA lane k, rule d; FR-765: a recitation programme is a month at most; the example
+// was 12 × 200 with 5 taken): 4 × 200 = 800 EGP, the fee 300 (share 210), the rest in full 500 (share
+// 350), 125 a session. Two taken: 2 × 125 = 250 back; the teacher's 210 + 2 × 87.50 = 385.00; the
+// platform's part 165. 006:T027 (SRS DEC-119, Q-m2 re-asked): the teacher 0, the platform 550.
 describe('006:T027 a recitation programme’s teacher dropout (FR-753, Q-m2 (a))', () => {
-  it('006:T027 red first: refunds 1,225 and releases 0 to the teacher (DEC-119: 2,400 − 1,225 = 1,175 the platform’s), the fee not refunded', () => {
+  it('006:T027 red first: refunds 250 and releases 0 to the teacher (DEC-119: 800 − 250 = 550 the platform’s), the fee not refunded', () => {
     const amount = caseAmountOf(
       facts({
         track: 'recitation',
-        sessionCount: 13,
+        sessionCount: 5,
         programme: true,
         orders: [
           programmeOrder(0, 'assessment', 30_000, 21_000),
-          programmeOrder(1, 'rest_in_full', 210_000, 147_000),
+          programmeOrder(1, 'rest_in_full', 50_000, 35_000),
         ],
-        sessions: Array.from({ length: 13 }, (_, index) => ({
-          ...at(index + 1, index < 6 ? 'done' : 'cancelled_by_admin'),
+        sessions: Array.from({ length: 5 }, (_, index) => ({
+          ...at(index + 1, index < 3 ? 'done' : 'cancelled_by_admin'),
           ...(index === 0 ? {} : { programmeMonth: Math.floor((index - 1) / 4) + 1 }),
         })),
       }),
     );
     expect(amount).toEqual({
       cause: 'recitation_dropout',
-      refund_piasters: EGP(1_225),
+      refund_piasters: EGP(250),
       release_piasters: piasters(0),
       refunded_piasters: EGP(0),
     });
