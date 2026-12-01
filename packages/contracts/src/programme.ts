@@ -101,13 +101,6 @@ export const programmeCard = z.object({
 export const programmeOfferTerms = z.object({
   slotMinutes: z.int().positive(),
   prices: programmePrices,
-  /**
-   * B-FA lane x (T030; Q-p5, the owner's «موافق», 2026-12-01): the programme's track (recitation is
-   * paid in full, no months) and the fee the rest is reduced by: the assessment's processed order's
-   * gross where it was `paid`, 0 where `free` or `none` (payments' rule). Additive (R-API-9).
-   */
-  track: packageTrack.optional(),
-  assessmentDeducted_piasters: z.int().nonnegative().optional(),
 });
 
 /** B-FA lane x (Q-p3): ERD `assessment_kind`, how the programme's assessment was taken. */

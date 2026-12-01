@@ -185,6 +185,15 @@ export const sessionsGetOutput = z.object({
    */
   notHeldClaim: sessionNotHeldClaim.nullable().optional(),
   /**
+   * 006:T029 (B-FA lane k; the owner's «أيوة الاتنين» on lane p's Q-p10 (a), 2026-12-01): whether a
+   * «did not happen» claim by the caller on this session would be admitted now, by the claim's own
+   * rules (`claimRefusalOf`): a held session of the assessment's chain, before
+   * `assessment_not_held_claim_hours` from its scheduled end by the database's clock, the programme
+   * awaiting its offer, no claim yet on the assessment (waiting, refused or agreed), no open dispute,
+   * both accounts active; false on any other session. Additive (R-API-9).
+   */
+  notHeldClaimOpen: z.boolean().optional(),
+  /**
    * B-FA lane x (T030; Q-p2): to the student of a programme's assessment awaiting its offer, after
    * the teacher's postponement with no new time booked, the instant `programme.noSuitableTime` is
    * admitted from (the start of the Cairo day `assessment_no_time_cancel_days` after the

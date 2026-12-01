@@ -59,8 +59,6 @@ const OFFER_TERMS = {
     m60_piasters: piasters(35_000),
   },
 };
-/** B-FA lane x (rule d; Q-p5): the terms as the read shows them, with the track and the fee. */
-const OFFER_TERMS_SHOWN = { ...OFFER_TERMS, track: 'ijazah_track', assessmentDeducted_piasters: 0 };
 
 const VIEW: ProgrammeView = {
   enrollmentId: ENROLLMENT,
@@ -87,7 +85,7 @@ const VIEW: ProgrammeView = {
   // 006:T028 (rule d): after a paid assessment.
   assessmentKind: 'paid',
   bookedAt: null,
-  // B-FA lane x (rule d; Q-p5).
+  // B-FA lane x (rule d): the programme's track.
   track: 'ijazah_track',
 };
 
@@ -169,8 +167,6 @@ function paymentsOf(overrides: Partial<ProgrammeReadPayments> = {}): ProgrammeRe
   return {
     payee: { unverifiedInLiveMode: async () => false },
     monthOrders: async () => ({ ...NO_ORDERS, cardSaved: true }),
-    // B-FA lane x (rule d; Q-p5): no fee unless a case says so.
-    assessmentFeeOf: async () => piasters(0),
     // A stand-in that knows more than it should say: the read hands on last4 and brand alone.
     cardOf: async () =>
       ({ last4: '4242', brand: 'Visa', token: 'placeholder-card-token' }) as {
@@ -259,7 +255,7 @@ describe('programme.get (006:T018, FR-726)', () => {
 
     it('answers the teacher the slot’s length and the three prices while the offer is open', async () => {
       const store = readStoreOf({ viewOf: async () => awaiting });
-      expect((await read(TEACHER, { store })).offerTerms).toEqual(OFFER_TERMS_SHOWN);
+      expect((await read(TEACHER, { store })).offerTerms).toEqual(OFFER_TERMS);
     });
 
     it('answers the student null on the same programme', async () => {
@@ -276,7 +272,7 @@ describe('programme.get (006:T018, FR-726)', () => {
         clock: async () => late,
         lastExtendedAt: async () => new Date('2026-12-10T12:00:00Z'),
       });
-      expect((await read(TEACHER, { store: extended })).offerTerms).toEqual(OFFER_TERMS_SHOWN);
+      expect((await read(TEACHER, { store: extended })).offerTerms).toEqual(OFFER_TERMS);
     });
 
     it('answers null while the assessment is not delivered', async () => {
@@ -931,7 +927,7 @@ describe('a claim holds the outcome for at most the answer hours, per reader (00
 
     it('answers the teacher the terms from 48 h on, within the extension', async () => {
       expect((await read(TEACHER, { store: storeAt(CLAIM_LAPSED_AT) })).offerTerms).toEqual(
-        OFFER_TERMS_SHOWN,
+        OFFER_TERMS,
       );
     });
   });
@@ -958,8 +954,6 @@ describe('a claim holds the outcome for at most the answer hours, per reader (00
 // acts on it enforces. Written before the fields, run red first, each case on its own assertion.
 //   - Q-p3: `programme.get`'s assessment kind (both parties) and `refundRequestOpen` (the student's,
 //     `programme.requestRefund`'s own read; false to the teacher);
-//   - Q-p5: `offerTerms`' track (the programme's) and the fee payments answers (paid: the processed
-//     assessment order's gross, 500 EGP; free or none: 0);
 //   - Q-a1: `programmes.get`'s assessment kind, free return, both postponements and the claim.
 
 describe('programme.get’s assessment fields (B-FA lane x, Q-p3)', () => {
@@ -1011,7 +1005,11 @@ describe('programme.get’s assessment fields (B-FA lane x, Q-p3)', () => {
   });
 });
 
-describe('offerTerms’ track and fee (B-FA lane x, Q-p5)', () => {
+// B-FA lane k, second run (the review session's decision, 2026-12-01; the owner's «شيل الخمسة»: the
+// teacher's offer form shows the package price only): lane x's Q-p5 fields are removed, unreleased and
+// read by no one, so the teacher's terms are the slot and the prices alone, whatever the assessment.
+// Red first on the read that still added them.
+describe('offerTerms carry the slot and the prices only (B-FA lane k, Q-p5 removed)', () => {
   const awaiting = (assessmentKind: ProgrammeView['assessmentKind']): ProgrammeView => ({
     ...VIEW,
     state: 'awaiting_offer',
@@ -1023,34 +1021,15 @@ describe('offerTerms’ track and fee (B-FA lane x, Q-p5)', () => {
     assessmentKind,
     track: 'ijazah_track',
   });
-  const feeAsked: unknown[][] = [];
-  const payments = paymentsOf({
-    assessmentFeeOf: async (_tx, enrollmentId, kind) => {
-      feeAsked.push([enrollmentId, kind]);
-      return piasters(kind === 'paid' ? 50_000 : 0);
+
+  it.each(['paid', 'free'] as const)(
+    'answers no track and no fee for a %s assessment',
+    async (kind) => {
+      const store = readStoreOf({ viewOf: async () => awaiting(kind) });
+      const terms = (await read(TEACHER, { store }))?.offerTerms;
+      expect(terms === null ? null : Object.keys(terms).sort()).toEqual(['prices', 'slotMinutes']);
     },
-  } as Partial<ProgrammeReadPayments>);
-
-  it('carries the programme’s track', async () => {
-    const store = readStoreOf({ viewOf: async () => awaiting('paid') });
-    expect((await read(TEACHER, { store, payments }))?.offerTerms?.track).toBe('ijazah_track');
-  });
-
-  it('carries the fee payments answers for a paid assessment (500 EGP)', async () => {
-    feeAsked.length = 0;
-    const store = readStoreOf({ viewOf: async () => awaiting('paid') });
-    expect(
-      (await read(TEACHER, { store, payments }))?.offerTerms?.assessmentDeducted_piasters,
-    ).toBe(50_000);
-    expect(feeAsked).toEqual([[ENROLLMENT, 'paid']]);
-  });
-
-  it('carries 0 for a free assessment', async () => {
-    const store = readStoreOf({ viewOf: async () => awaiting('free') });
-    expect(
-      (await read(TEACHER, { store, payments }))?.offerTerms?.assessmentDeducted_piasters,
-    ).toBe(0);
-  });
+  );
 });
 
 describe('programmes.get’s assessment lines (B-FA lane x, Q-a1)', () => {

@@ -754,7 +754,7 @@ export interface ProgrammeView {
   /** 006:T028 (FR-761): how the assessment was taken, and the booking a `none` one counts from. */
   readonly assessmentKind: AssessmentKind;
   readonly bookedAt: Date | null;
-  /** B-FA lane x (Q-p5): the programme's track, the enrollment's (rule 92's copy). */
+  /** B-FA lane x: the programme's track (rule 92's copy), which the renewal fields read. */
   readonly track: 'recitation' | 'ijazah_track';
 }
 
@@ -779,7 +779,7 @@ export async function programmeViewOf(
       closedAt: true,
       // 006:T028: a programme with no assessment has no session 1 (`offerSessionCountOf`).
       assessmentKind: true,
-      // B-FA lane x (Q-p5): the offer form's track.
+      // B-FA lane x: the programme's track.
       track: true,
       enrollment: {
         select: {

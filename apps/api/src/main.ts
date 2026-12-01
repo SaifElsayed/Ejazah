@@ -457,9 +457,6 @@ const services = {
       payee: programmePayee,
       monthOrders: payments.programmeMonthOrdersOf,
       cardOf: payments.programmeCardOf,
-      // 006: B-FA lane x (T030; Q-p5): the offer form's fee, payments' own rule.
-      assessmentFeeOf: (tx, enrollmentId, assessmentKind) =>
-        payments.assessmentFeeOf(tx, { enrollmentId, assessmentKind }),
     },
   }),
   // `checkout` (T036): the payments module's, the gateway's orders created outside any transaction
