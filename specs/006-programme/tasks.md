@@ -1225,8 +1225,8 @@ their lanes' commits.
   > `pnpm typecheck` stopped on RAM five times after the merge of lane f; it was green before it (`4016a5e9`), and
   > `lint:types` is green over every changed file.
 - [ ] T028 [US8] Recitation as a programme (FR-752 to FR-754, FR-761; DEC-116). `recitation_programme_enabled` and its turn-on deactivating old recitation packages (one audit entry with the count); the package gates, prices and refusals per track; the track literals widened (`programmes.service.ts:1095`, `:1696`, `:1842`); recitation in full only (`monthly` refused); `teacher.packages.setRenewal`; the renewal shown at the end while the switch is on, at the price then, 48 h to pay with the time held; the switch turned on after an end opens that renewal only within `renewal_late_open_days` (7) of the package's end and only while its weekly time is free, else `late_open_passed` or `time_taken`, each listed on the teacher's screen (a red spec at day 7 opens, at day 8 `late_open_passed`; race spec: a late turn-on against another student's hold of the same time); `booking.programme.bookAgain` for a later package with the same teacher (`assessment_kind = 'none'`, no session 1, the Enrollment confirmed with no order, the offer due 24 h from the booking, refused `assessment_needed`), with a spec that the chat opens for the offer. kernel.md rows. Each refusal red first. B-FA
-- [ ] T029 [US9] The assessment's postponement and «ماتمّتش» (FR-755 to FR-758; DEC-118). `sessions.postpone` on the assessment: once per party (`assessment_postponed_once`), 12 h, a reason, no 4-week interval, options within `assessment_reschedule_days` from the make-up times and the free weekly times; `programme.noSuitableTime`; `sessions.assessmentNotHeld.claim` / `.answer` (48 h / 48 h, once, not while a dispute is open; agreed → `cancelled_by_agreement`, a make-up offered, the session's DTO carrying `notHeldAgreed` for the label; while a claim waits the offer's 24 h and the release wait); `programme.requestRefund` after the second teacher absence (an `assessment_refund_request` case); free returns. kernel.md rows; race specs: a claim against a dispute, two postponements. Adversarial for each new procedure. B-FA
-  > **The owner's answers on lane s's questions (2026-12-01, typed in B-FA's review session; `ejazah-tools	rack2-fa\
+- [x] T029 [US9] The assessment's postponement and «ماتمّتش» (FR-755 to FR-758; DEC-118). `sessions.postpone` on the assessment: once per party (`assessment_postponed_once`), 12 h, a reason, no 4-week interval, options within `assessment_reschedule_days` from the make-up times and the free weekly times; `programme.noSuitableTime`; `sessions.assessmentNotHeld.claim` / `.answer` (48 h / 48 h, once, not while a dispute is open; agreed → `cancelled_by_agreement`, a make-up offered, the session's DTO carrying `notHeldAgreed` for the label; while a claim waits the offer's 24 h and the release wait); `programme.requestRefund` after the second teacher absence (an `assessment_refund_request` case); free returns. kernel.md rows; race specs: a claim against a dispute, two postponements. Adversarial for each new procedure. B-FA
+  > **The owner's answers on lane s's questions (2026-12-01, typed in B-FA's review session; `ejazah-tools\track2\b-fa\
   > owner-answers.md`, «Lane s questions»).** Q-s3 (b): the postponed assessment's new time from the teacher's make-up
   > times only, within the 7 days (SRS DEC-118's note, FR-755's). Q-s5.1 (a): no free return on a cancellation by
   > agreement. Q-s5.2 (a): the teacher absent twice closes `assessment_not_suitable` (paid: the refund case; free: returned,
@@ -1243,6 +1243,31 @@ their lanes' commits.
   > **Follow-up (B-FA lane s, 2026-12-01; not lane s's code).** `pnpm typecheck` after the same merge:
   > `tests/adversarial/book-again.attacks.ts:64` reads `booking.programme`, which the app router does not mount on
   > `1a42d391` (TS2339, and TS7006 at `:92`): `booking.programme.bookAgain`'s mount is the integration's `006:` block.
+  > **Done (B-FA lane s, 2026-12-01).** `sessions.postpone` on a programme's assessment: once per party
+  > (`assessment_postponed_once`, the party's instant on the programme), 12 h, a reason, no 4-week interval, its options
+  > from the teacher's make-up times only within `assessment_reschedule_days` (7) (Q-s3 (b)); `sessions.get` carries
+  > `assessmentPostponeOpen` and an agreed claim's `notHeldAgreed`. `sessions.assessmentNotHeld.claim` / `.answer`
+  > (keyed, the participant kind, `rate_limit_assessment_not_held`): 48 h / 48 h, once, never while a dispute is open,
+  > agreed → `cancelled_by_agreement` and the make-up offered (Q-10 (a)); while a claim waits, unanswered and for at most
+  > `assessment_not_held_answer_hours` (48) from it, every reader of session 1's outcome reads `waiting` (the offer,
+  > the cancellation, the windows' step, `programme.get`, the administrator's reads, the `no_offer` decision and its
+  > make-up check; Q-s10 (a)), so the offer's 24 h and the release wait. Both absent a second time follows the
+  > student-absent rule and owes no third make-up (Q-11 (a), Q-s7 (a)). `programme.noSuitableTime` (the student's
+  > cancel `assessment_no_time_cancel_days` Cairo days after the teacher's postponement with no new time booked, never
+  > automatic; Q-s8) and `programme.requestRefund` (the teacher absent twice; Q-s5.2 (a)) close the programme
+  > `assessment_not_suitable`: paid opens an `assessment_refund_request` case (a code value, Q-d3 (a)), free returns the
+  > count. Free returns (FR-744) through booking's one writer on an administrator's `sessions.cancel`
+  > (`admin_cancelled`), the teacher absent twice and the postponement with no time; none on a cancellation by agreement
+  > (Q-s5.1 (a)). The owner's answers Q-s1 to Q-s10 (a) as noted above (the outside files of Q-s1, Q-s2, Q-s4, Q-s6,
+  > Q-s7, Q-s9 approved; Q-s3 (b); Q-s8 the 131st setting; Q-s10 (a) the coordinator's). Settings 129 → 130
+  > (`rate_limit_assessment_not_held`, 5 per 3,600 s) → 131 (`assessment_no_time_cancel_days`, 3, 1 to 28), with their
+  > §3.14 rows, seed, registry and both admin label catalogues. kernel.md rows: the postponement, «did not happen», the
+  > free return and the refund close, the student's ends. Race specs (`tests/db-integrity/assessment-postponement.spec.ts`):
+  > two postponements by one party, a claim against a dispute's raising. Adversarial, both gender directions:
+  > `sessions-assessment-not-held.attacks.ts` and `programme.attacks.ts` (`noSuitableTime`, `requestRefund`). Each case
+  > red first (stubs, old code, or mutants M-s1 to M-s3 and M-s5 to M-s15, each restored and `cmp`-checked).
+  > Follow-ups: lane r's two above (`confirmation-path.spec.ts:1332`, `book-again.attacks.ts:64`); the phone's and the
+  > panel's strings and screens are T030's and T031's.
 - [ ] T030 [US7] [US8] [US9] The phone (FR-745, US7 to US9). Student: the free choice and its lines on the booking sheet, the fee per track, recitation in full, a later package with the same teacher booked with no assessment, postpone / «الجلسة ماتمّتش» / «مفيش ميعاد مناسب» / «اطلب استرجاع فلوسي», an agreed claim shown «ماتمّتش (باتفاق الطرفين)» with the reason and the answer. Teacher: recitation prices, the renewal switch (a late turn-on lists the renewals opened and those not opened, with the cause), the months after the fee, postpone and the answer, the agreed label. Today's design system; ar + en to the owner first; jest per state and refusal. B-FA
 - [ ] T031 [US7] [US8] [US9] The panel (FR-759; the admin final-control rule). The settings' labels, «i» texts and the «no limit» check of N days and the cap; «العروض المجانية» with both 3-step dialogs (the turn-on's period as three named radio buttons, each with a dated example line, and its days) and the offers list with each offer's period; the programme panel's assessment kind, allowance, returns, postponements, claim (an agreed one «ماتمّتش (باتفاق الطرفين)» with the reason and the answer, on the session monitor too), refund request and a late renewal's outcome, with the return and re-count actions. Admin vitest for each. B-FA
 
