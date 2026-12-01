@@ -16,7 +16,14 @@ import { piasters } from '@ijazah/money';
 
 import { type MessageKey, setLocale, translate } from '../../i18n';
 import { formatPounds } from '../../lib/format';
-import { inBothLocales, mutation, query, refusal, renderApp } from '../../test/app-harness';
+import {
+  currentPath,
+  inBothLocales,
+  mutation,
+  query,
+  refusal,
+  renderApp,
+} from '../../test/app-harness';
 
 afterEach(() => setLocale('ar'));
 
@@ -272,5 +279,45 @@ describe('«صرف بعذر» on the case page (006:T032, FR-762)', () => {
     fireEvent.click(confirmOf(dialog));
     expect(await dialog.findByText(ar(key))).toBeTruthy();
     expect(api.payouts.addExcused.mutate).toHaveBeenCalledTimes(1);
+  });
+});
+
+// 006:T032 (the review session's Q-a6 (a); lane r2's `excusedLive`; the owner's E6, 2026-12-01): on a
+// case whose amount answers an excused release already live, the add is hidden and the section says
+// where to cancel it, with the link to the teacher's payouts (`/payouts?teacher=`, the user page's
+// pattern); on any other case no such line.
+describe('a live excused release on the case page (006:T032, Q-a6)', () => {
+  const LIVE = { ...RECITATION_NO_CAP, excusedLive: true };
+
+  it('hides the add and points to the teacher’s payouts, in both languages', async () => {
+    await inBothLocales(
+      () => open(fakeApi(LIVE)),
+      async (t) => {
+        const amount = within(
+          await screen.findByRole('region', { name: t('admin.money.caseAmount.title') }),
+        );
+        expect(await amount.findByText(t('admin.money.payouts.excuse.liveHere'))).toBeTruthy();
+        const link = amount.getByRole('link', { name: t('admin.money.payouts.userLink') });
+        expect(link.getAttribute('href')).toBe(`/payouts?teacher=${enrollment.teacher.userId}`);
+        expect(
+          amount.queryByRole('button', { name: t('admin.money.payouts.excuse.action') }),
+        ).toBeNull();
+      },
+    );
+    open(fakeApi(LIVE));
+    fireEvent.click(await screen.findByRole('link', { name: ar('admin.money.payouts.userLink') }));
+    await waitFor(() =>
+      expect(currentPath()).toBe(`/payouts?teacher=${enrollment.teacher.userId}`),
+    );
+  });
+
+  it.each([
+    ['a cap to add under', RECITATION],
+    ['no cap and nothing live', RECITATION_NO_CAP],
+  ] as const)('says nothing of a live release on a case with %s', async (_what, amount) => {
+    open(fakeApi(amount));
+    await screen.findByText(ar('admin.money.caseAmount.cause.recitationDropout'));
+    expect(screen.queryByText(ar('admin.money.payouts.excuse.liveHere'))).toBeNull();
+    expect(screen.queryByRole('link', { name: ar('admin.money.payouts.userLink') })).toBeNull();
   });
 });
