@@ -58,7 +58,11 @@ import {
   recordEnrollmentEvents,
 } from './enrollment-events.repository.js';
 import { activeHoldsByIds, activeHoldsOf, lockRows } from './holds.repository.js';
-import { type ProgrammeState, programmeTermsOf } from './programmes.repository.js';
+import {
+  type AssessmentKind,
+  type ProgrammeState,
+  programmeTermsOf,
+} from './programmes.repository.js';
 import { type OrderStandings, releaseHolds } from './holds.service.js';
 import type { PaymentOutcomeNotices } from './payment-outcome-notices.port.js';
 
@@ -98,6 +102,11 @@ export interface LockedEnrollment extends EnrollmentParties, EnrollmentState {
    * state; the first payment's sessions start after it. Null before the offer or for no programme.
    */
   readonly programmePayByAt: Date | null;
+  /**
+   * 006:T028 (B-FA; SRS DEC-116, FR-761): how its programme's assessment was taken; a `none` one
+   * has no session 1. Null for no programme.
+   */
+  readonly programmeAssessmentKind?: AssessmentKind | null;
 }
 
 /** The enrollment's parties and slot, read with no lock (the notes under T039). */
@@ -168,6 +177,7 @@ export async function lockForConfirmation(
       TERMINATION_REASONS.has(state.cancellationReason),
     programmeState: programme?.state ?? null,
     programmePayByAt: programme?.payByAt ?? null,
+    programmeAssessmentKind: programme?.assessmentKind ?? null,
   };
 }
 

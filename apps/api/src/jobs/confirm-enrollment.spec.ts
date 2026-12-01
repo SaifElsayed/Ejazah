@@ -907,6 +907,26 @@ describe('confirm-enrollment: a month paid, the path with no hold (006:T006; FR-
     ]);
   });
 
+  // 006:T028 of specs/006-programme (B-FA; SRS DEC-116; FR-761; lane r's Q-r3): a programme with no
+  // assessment (`bookAgain`) has no session 1, its snapshot the offer's N alone: all N sessions are
+  // generated, numbered from 1 (never N − 1: 10 paid, 9 given).
+  it('generates every one of a `none` programme’s N sessions, from 1, in full', async () => {
+    const recorded = await run(
+      paid({
+        kind: 'rest_in_full',
+        enrollment: {
+          ...offered('offered'),
+          snapshotSessionCount: 10,
+          programmeAssessmentKind: 'none',
+        },
+        sessions: [],
+      }),
+    );
+    expect(recorded.calls).toContain(
+      'generate 10 from 1 months 1,1,1,1,2,2,2,2,3,3 after 2026-11-04T10:00:00.000Z lead 0',
+    );
+  });
+
   it('generates month 1’s four sessions from 2, from after pay_by_at with no lead (006:T009)', async () => {
     const recorded = await run(
       paid({

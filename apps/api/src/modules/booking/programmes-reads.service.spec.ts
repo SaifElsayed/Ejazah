@@ -77,6 +77,9 @@ const VIEW: ProgrammeView = {
   monthCount: 10,
   pausedAt: null,
   closedAt: null,
+  // 006:T028 (rule d): after a paid assessment.
+  assessmentKind: 'paid',
+  bookedAt: null,
 };
 
 const SESSIONS = [
@@ -111,6 +114,8 @@ function monthRowOf(view: ProgrammeView): ProgrammeMonthRow {
     enrollmentId: view.enrollmentId,
     studentUserId: view.studentUserId,
     teacherUserId: view.teacherUserId,
+    // 006:T028 (rule d): the programme's track (ADR 0027).
+    track: 'ijazah_track',
     status: view.status,
     state: view.state,
     plan: view.plan,

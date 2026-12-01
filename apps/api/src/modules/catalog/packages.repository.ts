@@ -61,7 +61,8 @@ export interface FixedTerms {
  * its three session prices; its count, length and total come at the offer (R-506).
  */
 export interface ProgrammeTerms {
-  readonly track: 'ijazah_track';
+  /** 006:T028 (B-FA; SRS DEC-116, FR-752): either track (ERD §15 rule 92). */
+  readonly track: PackageTrack;
   readonly isProgramme: true;
   readonly prices: ProgrammePriceRow;
 }
@@ -133,7 +134,6 @@ function pricesOf(columns: PriceColumns): ProgrammePriceRow {
  */
 export function packageTermsOf(columns: TermsColumns): FixedTerms | ProgrammeTerms {
   if (columns.isProgramme) {
-    if (columns.track !== 'ijazah_track') return shapeBroken();
     return { track: columns.track, isProgramme: true, prices: pricesOf(columns) };
   }
   if (columns.sessionCount === null) return shapeBroken();
@@ -189,11 +189,17 @@ export async function holdsSubject(
 }
 
 /** The teacher's packages, of `packageId` only when named, oldest first (the id is a UUID v7). */
+/**
+ * 006:T028 (B-FA; SRS DEC-116, FR-754; ERD §15 rule 93): a teacher's package with its renewal
+ * switch, read on a recitation programme package only, as the teacher's list and edits answer it.
+ */
+export type TeacherPackageRow = PackageRow & { readonly renewalEnabled: boolean };
+
 async function readPackages(
   tx: Client,
   teacherUserId: string,
   packageId?: string,
-): Promise<PackageRow[]> {
+): Promise<TeacherPackageRow[]> {
   const rows = await tx.package.findMany({
     where: { teacherUserId, ...(packageId === undefined ? {} : { id: packageId }) },
     orderBy: { id: 'asc' },
@@ -210,14 +216,32 @@ async function readPackages(
       price30Piasters: true,
       price45Piasters: true,
       price60Piasters: true,
+      renewalEnabled: true,
     },
   });
-  return rows.map(rowOf);
+  return rows.map(({ renewalEnabled, ...row }) => ({ ...rowOf(row), renewalEnabled }));
 }
 
-/** The teacher's packages, oldest first. */
-export function packagesOf(tx: Client, teacherUserId: string): Promise<PackageRow[]> {
+/** The teacher's packages, oldest first, with their renewal switch (006:T028). */
+export function packagesOf(tx: Client, teacherUserId: string): Promise<TeacherPackageRow[]> {
   return readPackages(tx, teacherUserId);
+}
+
+/**
+ * 006:T028 (FR-754): the teacher's package's renewal switch written, beside its teacher's id;
+ * whether it was (false for another teacher's id). The caller holds the teacher's account.
+ */
+export async function writeRenewal(
+  tx: Client,
+  teacherUserId: string,
+  packageId: string,
+  enabled: boolean,
+): Promise<boolean> {
+  const { count } = await tx.package.updateMany({
+    where: { id: packageId, teacherUserId },
+    data: { renewalEnabled: enabled },
+  });
+  return count === 1;
 }
 
 /**
@@ -237,7 +261,7 @@ export async function packageOf(
   tx: Client,
   teacherUserId: string,
   packageId: string,
-): Promise<PackageRow | null> {
+): Promise<TeacherPackageRow | null> {
   const [row] = await readPackages(tx, teacherUserId, packageId);
   return row ?? null;
 }
@@ -342,6 +366,8 @@ export interface ProgrammeBookablePackage {
   readonly id: string;
   readonly teacherUserId: string;
   readonly isProgramme: true;
+  /** 006:T028 (FR-752): whose switch, fee and length the booking reads. */
+  readonly track: PackageTrack;
   readonly prices: ProgrammePriceRow;
 }
 
@@ -365,6 +391,7 @@ export async function bookablePackageOf(
     select: {
       id: true,
       teacherUserId: true,
+      track: true,
       isProgramme: true,
       sessionCount: true,
       sessionDurationMinutes: true,
@@ -374,8 +401,10 @@ export async function bookablePackageOf(
     },
   });
   if (row === null) return null;
-  const { id, teacherUserId } = row;
-  if (row.isProgramme) return { id, teacherUserId, isProgramme: true, prices: pricesOf(row) };
+  const { id, teacherUserId, track } = row;
+  if (row.isProgramme) {
+    return { id, teacherUserId, isProgramme: true, track, prices: pricesOf(row) };
+  }
   if (row.sessionCount === null) return shapeBroken();
   return {
     id,
@@ -406,7 +435,7 @@ function termColumnsOf(terms: FixedTerms | ProgrammeTerms) {
 }
 
 /** Writes the package and answers it as read back. */
-export async function insertPackage(tx: Client, row: NewPackageRow): Promise<PackageRow> {
+export async function insertPackage(tx: Client, row: NewPackageRow): Promise<TeacherPackageRow> {
   const { teacherUserId, subjectId, isActive } = row;
   const { id } = await tx.package.create({
     data: { teacherUserId, subjectId, isActive, ...termColumnsOf(row) },
@@ -441,16 +470,20 @@ export async function changePackage(
 
 // 006:T002 (SRS DEC-110; the note under T002, Q-3 (a)(a)): the programme's switch turned on, on the
 // setting change's transaction. An old-style ijazah-track package is one made before the programme,
-// `is_programme = false` (ERD section 15 rule 73).
-const PRE_PROGRAMME_IJAZAH = { track: 'ijazah_track', isProgramme: false } as const;
+// `is_programme = false` (ERD section 15 rule 73). 006:T028 (B-FA; SRS DEC-116, FR-752): of the track
+// whose switch turns on, the ijazah track's for a caller that names none.
+const preProgramme = (track: PackageTrack) => ({ track, isProgramme: false }) as const;
 
 /**
- * The teachers of every old-style ijazah-track package, active or not, ascending: the accounts the
+ * The teachers of every old-style package of the track, active or not, ascending: the accounts the
  * turn-on locks. Bounded by the teachers who hold one when the switch is turned on, once.
  */
-export async function preProgrammeIjazahOwners(tx: Client): Promise<string[]> {
+export async function preProgrammeIjazahOwners(
+  tx: Client,
+  track: PackageTrack = 'ijazah_track',
+): Promise<string[]> {
   const rows = await tx.package.findMany({
-    where: PRE_PROGRAMME_IJAZAH,
+    where: preProgramme(track),
     distinct: ['teacherUserId'],
     orderBy: { teacherUserId: 'asc' },
     select: { teacherUserId: true },
@@ -463,17 +496,26 @@ export function lockPackageOwners(tx: Transaction, userIds: readonly string[]): 
   return lockRows(tx, 'users', userIds);
 }
 
-/** Deactivates every active old-style ijazah-track package in one update; how many it did. */
-export async function deactivatePreProgrammeIjazah(tx: Client): Promise<number> {
+/** Deactivates every active old-style package of the track in one update; how many it did. */
+export async function deactivatePreProgrammeIjazah(
+  tx: Client,
+  track: PackageTrack = 'ijazah_track',
+): Promise<number> {
   const { count } = await tx.package.updateMany({
-    where: { ...PRE_PROGRAMME_IJAZAH, isActive: true },
+    where: { ...preProgramme(track), isActive: true },
     data: { isActive: false },
   });
   return count;
 }
 
-/** 006:T004 (Q-D1 (a)): the one id the switch's advisory key is taken over, the setting's key. */
-const PROGRAMME_SWITCH_ID = 'programme_enabled';
+/**
+ * 006:T004 (Q-D1 (a)): the one id the switch's advisory key is taken over, the setting's key;
+ * 006:T028 (FR-752): each track's.
+ */
+const PROGRAMME_SWITCH_IDS: Readonly<Record<PackageTrack, string>> = {
+  ijazah_track: 'programme_enabled',
+  recitation: 'recitation_programme_enabled',
+};
 
 /**
  * 006:T004 (SRS DEC-110; Q-D1 (a)): the programme switch's advisory key until the transaction
@@ -481,6 +523,9 @@ const PROGRAMME_SWITCH_ID = 'programme_enabled';
  * switch; `settings.update` of `programme_enabled` takes it before it writes the value. So a create
  * either commits first and the turn-on then deactivates it, or waits and reads the switch on.
  */
-export function lockProgrammeSwitch(tx: Transaction): Promise<void> {
-  return lockKey(tx, 'programme-switch', PROGRAMME_SWITCH_ID);
+export function lockProgrammeSwitch(
+  tx: Transaction,
+  track: PackageTrack = 'ijazah_track',
+): Promise<void> {
+  return lockKey(tx, 'programme-switch', PROGRAMME_SWITCH_IDS[track]);
 }

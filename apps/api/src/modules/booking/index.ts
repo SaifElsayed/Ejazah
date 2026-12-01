@@ -566,6 +566,18 @@ export {
   type FreeAssessmentServices,
   type GenerateAssessment,
 } from './free-assessment.service.js';
+// 006:T028 of specs/006-programme (B-FA; SRS DEC-116; FR-761): a later recitation package with the
+// same teacher, booked with no assessment, `booking.programme.bookAgain` (merged into `booking` by
+// `app.router.ts`, its `006:` block), over the services `main.ts` builds with payments' payable
+// programme order handed in; `offerSessionCountOf`, the offer's N from the snapshot (the confirm
+// step's count).
+export { bookAgainRouter } from './book-again.router.js';
+export {
+  type BookAgainServices,
+  createBookAgainServices,
+  heldAnAssessment,
+} from './book-again.service.js';
+export { offerSessionCountOf } from './programmes.repository.js';
 // 006:T026 (B-FA; SRS DEC-115, FR-743): the programme's own end (`offer_declined`, `offer_lapsed`,
 // `assessment_refused`, `programme_stopped`), booking's one close of a programme's enrollment, the
 // caller holding the programme's row, then the enrollment's; `free-booking.spec.ts` closes a free

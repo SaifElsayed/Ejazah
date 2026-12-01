@@ -66,14 +66,18 @@ export const programmePrices = z.object({
 
 /**
  * 006:T003 (R-503, K-3): a programme package, an `ijazah_track` one created while
- * `programme_enabled` is on: its three prices, and no count, length or total.
+ * `programme_enabled` is on: its three prices, and no count, length or total. 006:T028 (B-FA; SRS
+ * DEC-116, FR-752, FR-754): or a recitation one created while `recitation_programme_enabled` is on;
+ * `renewalEnabled` is the teacher's renewal switch (`packages.renewal_enabled`, ERD §15 rule 93),
+ * read on a recitation programme package only.
  */
 export const teacherProgrammePackage = z.object({
   id: z.uuid(),
   subject: subjectSummary,
-  track: z.literal('ijazah_track'),
+  track: packageTrack,
   isProgramme: z.literal(true),
   prices: programmePrices,
+  renewalEnabled: z.boolean(),
   isActive: z.boolean(),
   activeEnrollmentCount: z.int().nonnegative(),
   frozen: z.boolean(),
@@ -101,21 +105,22 @@ const packageCreateTerms = z.object({
   sessionCount: sessionCount.optional(),
   sessionDurationMinutes: sessionLengthMinutes.optional(),
   price_piasters: packagePricePiasters.optional(),
-  /** 006:T003 (R-503): a programme package's three prices, on `ijazah_track` only. */
+  /** 006:T003 (R-503): a programme package's three prices; 006:T028 (FR-752): on either track. */
   prices: programmePrices.optional(),
   isActive: z.boolean(),
   idempotencyKey,
 });
 
 /**
- * 006:T003 (R-503, FR-704): a package has its count, length and price, or, on `ijazah_track`, a
- * programme package's three prices and none of the three. Which one the switch allows is the
- * service's (`programme_enabled`, T004); a mixed shape is refused here.
+ * 006:T003 (R-503, FR-704): a package has its count, length and price, or a programme package's
+ * three prices and none of the three; 006:T028 (FR-752): on either track. Which one the track's
+ * switch allows is the service's (`programme_enabled`, `recitation_programme_enabled`); a mixed
+ * shape is refused here.
  */
 function hasOneShape(terms: z.infer<typeof packageCreateTerms>): boolean {
   const fixed = [terms.sessionCount, terms.sessionDurationMinutes, terms.price_piasters];
   if (terms.prices === undefined) return fixed.every((value) => value !== undefined);
-  return terms.track === 'ijazah_track' && fixed.every((value) => value === undefined);
+  return fixed.every((value) => value === undefined);
 }
 
 export const packagesCreateInput = packageCreateTerms.refine(hasOneShape, {
@@ -141,6 +146,27 @@ export const packagesUpdateInput = z.object({
   isActive: z.boolean().optional(),
 });
 
+// 006:T028 of specs/006-programme (B-FA; SRS DEC-116; FR-754; the conflict check's §2.4a, §2.5):
+// the teacher's renewal switch on a recitation programme package. Additive (R-API-9).
+
+/**
+ * `teacher.packages.setRenewal`: the caller's own recitation programme package's renewal switch
+ * on or off, keyed (scope `teacher.packages.setRenewal`). Strict: the teacher is the session's,
+ * never the input's (R-GENDER-4).
+ */
+export const packagesSetRenewalInput = z
+  .object({ packageId: z.uuid(), enabled: z.boolean(), idempotencyKey })
+  .strict();
+
+/**
+ * Its answer: the switch as stored. The late open's lists (the renewals opened and those not, with
+ * `late_open_passed` or `time_taken`) are added when it lands (lane r's Q-r1).
+ */
+export const packagesSetRenewalOutput = z.object({ renewalEnabled: z.boolean() });
+
+/** `teacher.packages.setRenewal`'s `CONFLICT` cause: the package is no recitation programme one. */
+export const packageRenewalRefusal = z.enum(['not_recitation_programme']);
+
 export type SessionLengthMinutes = z.infer<typeof sessionLengthMinutes>;
 export type PackageTrack = z.infer<typeof packageTrack>;
 export type TeacherPackage = z.infer<typeof teacherPackage>;
@@ -151,6 +177,9 @@ export type PackageReactivationRefusal = z.infer<typeof packageReactivationRefus
 export type PackagesListOutput = z.infer<typeof packagesListOutput>;
 export type PackagesCreateInput = z.infer<typeof packagesCreateInput>;
 export type PackagesUpdateInput = z.infer<typeof packagesUpdateInput>;
+export type PackagesSetRenewalInput = z.infer<typeof packagesSetRenewalInput>;
+export type PackagesSetRenewalOutput = z.infer<typeof packagesSetRenewalOutput>;
+export type PackageRenewalRefusal = z.infer<typeof packageRenewalRefusal>;
 
 // 003:T113 (SRS DEC-88, FR-PROFILE-2 as amended): the package editor's average-price hint.
 
@@ -182,3 +211,4 @@ export const priceAverageMinTeachers = z.int().min(2).max(100);
 
 export type PackagesAveragePriceInput = z.infer<typeof packagesAveragePriceInput>;
 export type PackagesAveragePriceOutput = z.infer<typeof packagesAveragePriceOutput>;
+

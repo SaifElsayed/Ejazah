@@ -57,6 +57,8 @@ function worldOf(change: Partial<World> = {}): World {
       enrollmentId: ENROLLMENT,
       studentUserId: STUDENT,
       teacherUserId: TEACHER,
+      // 006:T028 (rule d): the programme's track (ADR 0027).
+      track: 'ijazah_track',
       status: 'confirmed',
       state: 'active',
       plan: 'monthly',

@@ -52,6 +52,8 @@ const programme: TeacherPackage = {
   track: 'ijazah_track',
   isProgramme: true,
   prices: { m30_piasters: 15_000, m45_piasters: 20_050, m60_piasters: 25_000 },
+  // 006:T028 (rule d; FR-754): the renewal switch every programme package answers.
+  renewalEnabled: false,
   isActive: true,
   activeEnrollmentCount: 3,
   frozen: true,

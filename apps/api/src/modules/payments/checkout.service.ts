@@ -381,7 +381,12 @@ export interface CheckoutSteps {
   /** 006:T009: `programme.pay`'s check, before the gateway and under the record's locks (booking). */
   programmePayTarget(
     tx: Transaction,
-    request: { readonly studentUserId: string; readonly enrollmentId: string },
+    request: {
+      readonly studentUserId: string;
+      readonly enrollmentId: string;
+      // 006:T028 (FR-753): the plan asked, refused `in_full_only` by months on recitation.
+      readonly plan?: 'in_full' | 'monthly';
+    },
     dependencies: { readonly orders: CheckoutOrdersAmong; readonly log: ProgrammeLog },
   ): Promise<ProgrammePayTarget>;
   /**
@@ -972,7 +977,8 @@ export class CheckoutService {
     const check = (tx: Transaction) =>
       this.#steps.programmePayTarget(
         tx,
-        { studentUserId: student.userId, enrollmentId },
+        // 006:T028 (B-FA; SRS DEC-116, FR-753): the plan, a recitation offer in full only.
+        { studentUserId: student.userId, enrollmentId, plan },
         { orders: checkoutOrdersAmong, log },
       );
     const { target, fee_piasters, payeeUnverified } = await this.#steps.transaction(async (tx) => {

@@ -81,6 +81,7 @@ import {
   createBookingServices,
   createDiscoveryServices,
   // 006:T026 (B-FA): `booking.assessment`, bound as `main.ts` binds it.
+  createBookAgainServices,
   createFreeAssessmentServices,
   createEnrollmentSide,
   createOngoingEnrollments,
@@ -478,6 +479,8 @@ const SETTINGS: Readonly<Record<string, unknown>> = {
   assessment_teacher_share_percent: 70,
   ijazah_half_release_percent: 25,
   recitation_assessment_price_piasters: 0,
+  // 006:T028 (B-FA; SRS §3.14 :791, DEC-116): `bookAgain` reads the recitation switch (the seed's).
+  recitation_programme_enabled: 0,
   free_assessment_count_ijazah: 1,
   free_assessment_every_days_ijazah: 1,
   free_assessment_daily_cap_ijazah: 10,
@@ -1134,6 +1137,14 @@ async function build(): Promise<Built> {
           count: 1,
           firstSequenceNumber: 1,
         }),
+      programmeOrders: payableProgrammeOrderAmong,
+    }),
+    // 006:T028 (B-FA): `booking.programme.bookAgain`, as `main.ts` binds it.
+    bookAgain: createBookAgainServices({
+      database,
+      idempotency,
+      settings,
+      log,
       programmeOrders: payableProgrammeOrderAmong,
     }),
     // As `main.ts` binds it (T036): the checkout over the stand-in gateway, keyed in two steps.

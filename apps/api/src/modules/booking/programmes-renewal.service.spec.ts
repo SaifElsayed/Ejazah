@@ -55,6 +55,9 @@ function facts(change: Partial<ProgrammeFacts> = {}): ProgrammeFacts {
     state: 'active',
     offerDueAt: null,
     payByAt: null,
+    // 006:T028 (rule d): after a paid assessment.
+    assessmentKind: 'paid',
+    bookedAt: null,
     ...change,
   };
 }
@@ -290,6 +293,8 @@ describe('programme.renew’s check (006:T016; FR-715, FR-716, FR-720, FR-BOOK-1
     enrollmentId: ENROLLMENT,
     studentUserId: STUDENT,
     teacherUserId: TEACHER,
+    // 006:T028 (rule d): the programme's track (ADR 0027).
+    track: 'ijazah_track',
     status: 'confirmed',
     state: 'active',
     plan: 'monthly',
