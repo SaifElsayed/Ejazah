@@ -58,6 +58,8 @@ const VALUES: Record<string, unknown> = {
   programme_pay_reminder_hours: 12,
   // B-P4 round 2 (Q-B2 (a)): the offer's 24 hours, the window `programme.get`'s terms follow.
   programme_offer_hours: 24,
+  // 006:T029 (B-FA, Q-s10 (a)): every reader of session 1's outcome reads the answer hours.
+  assessment_not_held_answer_hours: 48,
   // The lists' page size (`LIST_PAGE_SIZE_SETTING`), read by the enrollment lists.
   discovery_page_size: 20,
   admin_list_page_size: 100,
