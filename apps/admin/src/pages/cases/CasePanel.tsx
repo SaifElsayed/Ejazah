@@ -16,6 +16,8 @@
 // 003:T124 (SRS DEC-91): a close on the student's ban or confirmed fault shows no refund: the
 // sessions owed before it, owed to the student; the rest, the administration's decision, refunded
 // only if it decides so; the teacher's release. 003:T112: a covered postponed session reads «مؤجلة».
+// 006:T032 (B-FA; SRS DEC-120, FR-762): a recitation dropout's amount offers «صرف بعذر» to the
+// teacher (`AddExcusedDialog`, the payouts page's); the server decides whether the close admits it.
 import { piasters } from '@ijazah/money';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -39,7 +41,8 @@ import type { AdminClient } from '../../lib/client';
 import { errorMessageKey } from '../../lib/error-message';
 import { dayMonth, formatPounds, timeOfDay } from '../../lib/format';
 import { panelTimeZone } from '../../lib/zone';
-import { HeldFilesSection, ManualCaseDialog, NoShowMark, PartyName } from '../_shared';
+import { HeldFilesSection, ManualCaseDialog, NoShowMark, PartyName, partyLabel } from '../_shared';
+import { AddExcusedDialog } from '../payouts/ExcusedDialogs';
 import { type Closing, CloseCaseDialog, DecideComplaintDialog } from './CaseDialogs';
 import { type CaseView, useCase, useCasesRefresh } from './queries';
 import { CASE_STATUS, caseTitle, DECISION, REMEDY_KIND, REMEDY_STATUS, RESOLUTION } from './words';
@@ -98,7 +101,10 @@ export function CasePanel({ caseId }: { readonly caseId: string }) {
 }
 
 type Opened =
-  { readonly kind: Closing } | { readonly kind: 'decide' } | { readonly kind: 'manual' };
+  | { readonly kind: Closing }
+  | { readonly kind: 'decide' }
+  | { readonly kind: 'manual' }
+  | { readonly kind: 'excuse' };
 
 function CaseDetailPanel({ view }: { readonly view: CaseView }) {
   const t = useT();
@@ -256,7 +262,12 @@ function CaseDetailPanel({ view }: { readonly view: CaseView }) {
           </span>
           <p className="text-caption tone-muted">{t('admin.cases.detail.paymentsNote')}</p>
         </section>
-        {detail.kind === 'compensation_case' ? <CaseAmountSection caseId={detail.caseId} /> : null}
+        {detail.kind === 'compensation_case' ? (
+          <CaseAmountSection
+            caseId={detail.caseId}
+            onExcuse={() => setOpened({ kind: 'excuse' })}
+          />
+        ) : null}
         <section className="section">
           <h2 className="group-label">{t('admin.cases.detail.coversTitle')}</h2>
           {view.covers.length === 0 ? (
@@ -291,6 +302,12 @@ function CaseDetailPanel({ view }: { readonly view: CaseView }) {
         <ManualCaseDialog
           enrollmentId={enrollment.enrollmentId}
           onDone={refresh}
+          onClose={() => setOpened(null)}
+        />
+      ) : opened.kind === 'excuse' ? (
+        <AddExcusedDialog
+          enrollmentId={enrollment.enrollmentId}
+          teacher={partyLabel(enrollment.teacher, 'teacher', t)}
           onClose={() => setOpened(null)}
         />
       ) : opened.kind === 'decide' ? (
@@ -377,8 +394,17 @@ function useCaseAmount(caseId: string) {
   });
 }
 
-/** The amount and its parts with their words, and nothing while none is answered. */
-function CaseAmountSection({ caseId }: { readonly caseId: string }) {
+/**
+ * The amount and its parts with their words, and nothing while none is answered. 006:T032: a
+ * recitation dropout's offers «صرف بعذر» (`onExcuse`).
+ */
+function CaseAmountSection({
+  caseId,
+  onExcuse,
+}: {
+  readonly caseId: string;
+  readonly onExcuse: () => void;
+}) {
   const t = useT();
   const locale = useLocale();
   const amount = useCaseAmount(caseId).data?.amount;
@@ -405,6 +431,15 @@ function CaseAmountSection({ caseId }: { readonly caseId: string }) {
         <p className="text-caption tone-muted">{t('admin.money.caseAmount.decisionNote')}</p>
       ) : null}
       <p className="text-caption tone-muted">{t('admin.money.caseAmount.note')}</p>
+      {amount.cause === 'recitation_dropout' ? (
+        <span className="row">
+          <Button
+            label={t('admin.money.payouts.excuse.action')}
+            variant="secondary"
+            onPress={onExcuse}
+          />
+        </span>
+      ) : null}
     </section>
   );
 }

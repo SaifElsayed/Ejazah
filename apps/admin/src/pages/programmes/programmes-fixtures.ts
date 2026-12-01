@@ -112,12 +112,15 @@ export const SETTINGS = [
 export function fakeApi() {
   const api = {
     programmes: { queue: query(), get: query(), decide: mutation(), reopen: mutation() },
+    // 006:T031: «العروض المجانية» on the same page.
+    freeOffers: { list: query(), start: mutation(), end: mutation() },
     settings: { list: query() },
     cases: { openManual: mutation() },
     home: { summary: query() },
     auth: { me: query() },
   };
   api.programmes.queue.query.mockResolvedValue({ items: [] });
+  api.freeOffers.list.query.mockResolvedValue({ items: [] });
   api.programmes.get.query.mockResolvedValue(detailOf());
   api.settings.list.query.mockResolvedValue({ items: SETTINGS });
   api.home.summary.query.mockResolvedValue({

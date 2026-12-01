@@ -911,3 +911,44 @@ describe('002:T178: the server script’s actions by name', () => {
     },
   );
 });
+
+// 006:T031 and T032 (B-FA; FR-759, FR-762): the free offers' and the excused release's entries by
+// name. `free_offers.listed`, `free_offer.started` and `.ended` are on the reader (`admin`),
+// `free_offer.ended_on_date` by the administrator who set the end date (Q-f4), the two corrections
+// on the enrollment, the excused release's add and cancel on the teacher: no new target type.
+const B_FA_ACTIONS: readonly (readonly [string, string, string])[] = [
+  ['free_offers.listed', 'عرض قائمة العروض المجانية', 'View the free offers'],
+  ['free_offer.started', 'تشغيل عرض التقييم المجاني', 'Turn on a free assessment offer'],
+  ['free_offer.ended', 'إيقاف عرض التقييم المجاني', 'Turn off a free assessment offer'],
+  [
+    'free_offer.ended_on_date',
+    'انتهاء عرض التقييم المجاني في تاريخ النهاية الذي حدده المشرف',
+    'Free assessment offer ended on the end date the administrator set',
+  ],
+  [
+    'free_offer.allowance_returned',
+    'إعادة فرصة تقييم مجاني لطالب',
+    "Return a student's free assessment",
+  ],
+  [
+    'free_offer.allowance_counted_again',
+    'احتساب فرصة تقييم مجاني لطالب مجددًا',
+    "Count a student's free assessment again",
+  ],
+  ['payout_release.excused_added', 'إضافة صرف بعذر لمعلم', "Add a teacher's excused release"],
+  [
+    'payout_release.excused_cancelled',
+    'إلغاء صرف بعذر لمعلم',
+    "Cancel a teacher's excused release",
+  ],
+];
+
+describe('006:T031, T032: the free offers’ and the excused release’s actions by name', () => {
+  it.each(B_FA_ACTIONS)(
+    '%s reads «%s» and "%s", never the stored code',
+    (action, arText, enText) => {
+      expect(actionText(action, (key: MessageKey) => translate('ar', key))).toBe(arText);
+      expect(actionText(action, (key: MessageKey) => translate('en', key))).toBe(enText);
+    },
+  );
+});
