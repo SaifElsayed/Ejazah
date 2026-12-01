@@ -98,11 +98,6 @@ export interface LockedEnrollment extends EnrollmentParties, EnrollmentState {
   /** 006:T006: its programme's state under the programme's lock; null when it is no programme. */
   readonly programmeState: ProgrammeState | null;
   /**
-   * 006:T009 (the conflict check's settled reading): its programme's `pay_by_at`, read with the
-   * state; the first payment's sessions start after it. Null before the offer or for no programme.
-   */
-  readonly programmePayByAt: Date | null;
-  /**
    * 006:T028 (B-FA; SRS DEC-116, FR-761): how its programme's assessment was taken; a `none` one
    * has no session 1. Null for no programme.
    */
@@ -176,7 +171,6 @@ export async function lockForConfirmation(
       state.cancellationReason !== null &&
       TERMINATION_REASONS.has(state.cancellationReason),
     programmeState: programme?.state ?? null,
-    programmePayByAt: programme?.payByAt ?? null,
     programmeAssessmentKind: programme?.assessmentKind ?? null,
   };
 }

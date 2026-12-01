@@ -38,8 +38,6 @@ const TEACHER = '019a4a00-0000-7000-8000-000000000005';
 const SLOT = '019a4a00-0000-7000-8000-000000000006';
 const HOLD = '019a4a00-0000-7000-8000-000000000007';
 const PAID_AT = new Date('2026-11-03T07:59:00Z');
-/** 006:T009: an offer's pay_by_at, the offer + 48 hours, after NOW. */
-const PAY_BY = new Date('2026-11-04T10:00:00Z');
 
 const SETTINGS: Record<string, number> = {
   slot_hold_ttl_minutes: 10,
@@ -120,7 +118,6 @@ function locked(overrides: Partial<LockedEnrollment>): LockedEnrollment {
     // 006:T006 (rule d): no programme unless the world names one.
     programmeState: null,
     // 006:T009 (rule d): no programme, no pay_by.
-    programmePayByAt: null,
     ...overrides,
   };
 }
@@ -829,7 +826,6 @@ describe('confirm-enrollment: a month paid, the path with no hold (006:T006; FR-
     snapshotDurationMinutes: 60,
     programmeState: state,
     // 006:T009: the offer's 48 hours end on Wednesday 2026-11-04 at 10:00Z.
-    programmePayByAt: PAY_BY,
   });
   /** Month 1's four sessions after the assessment, the last ending 2026-12-03 08:00Z. */
   const monthOne = [
@@ -972,7 +968,7 @@ describe('confirm-enrollment: a month paid, the path with no hold (006:T006; FR-
       paid({
         kind: 'instalment',
         instalmentMonth: 1,
-        enrollment: { ...offered('offered'), programmePayByAt: new Date('2026-11-01T10:00:00Z') },
+        enrollment: offered('offered'),
         sessions: [{ sequenceNumber: 1, endsAt: new Date('2026-10-29T08:00:00Z') }],
       }),
     );
@@ -985,7 +981,7 @@ describe('confirm-enrollment: a month paid, the path with no hold (006:T006; FR-
     const recorded = await run(
       paid({
         kind: 'rest_in_full',
-        enrollment: { ...offered('offered'), programmePayByAt: new Date('2026-11-01T10:00:00Z') },
+        enrollment: offered('offered'),
         sessions: [{ sequenceNumber: 1, endsAt: new Date('2026-10-29T08:00:00Z') }],
       }),
     );
@@ -1175,7 +1171,6 @@ describe('confirm-enrollment: the programme’s payment written (006:T009, Q-C1 
     snapshotSessionCount: 11,
     snapshotDurationMinutes: 60,
     programmeState: state,
-    programmePayByAt: PAY_BY,
   });
   const assessmentOnly = [{ sequenceNumber: 1, endsAt: new Date('2026-10-29T08:00:00Z') }];
 

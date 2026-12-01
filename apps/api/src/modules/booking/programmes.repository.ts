@@ -304,10 +304,12 @@ export async function payEnrollmentOf(
   };
 }
 
-/** The programme's state and `pay_by_at`, read under its lock by the confirm step (R-507). */
+/**
+ * The programme's state, read under its lock by the confirm step (R-507). 006:T035 (FR-765): its
+ * `pay_by_at` is no longer read here; the first month starts by the lead, not after the window.
+ */
 export interface ProgrammeTerms {
   readonly state: ProgrammeState;
-  readonly payByAt: Date | null;
   /** 006:T028 (FR-761): a programme with no assessment has no session 1 (`offerSessionCountOf`). */
   readonly assessmentKind: AssessmentKind;
 }
@@ -318,7 +320,7 @@ export async function programmeTermsOf(
 ): Promise<ProgrammeTerms | null> {
   return tx.programme.findUnique({
     where: { enrollmentId },
-    select: { state: true, payByAt: true, assessmentKind: true },
+    select: { state: true, assessmentKind: true },
   });
 }
 
