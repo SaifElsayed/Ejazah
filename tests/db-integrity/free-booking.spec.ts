@@ -10,15 +10,19 @@
 //     double never called (FR-743).
 //   - THE CHAT (FR-SESS-6, FR-743). After the free booking both parties send; after a «not
 //     continued» close (`offer_declined`) `chat.send` answers CHAT_CLOSED.
-//   - THE LAST FREE PLACE OF THE DAY (daily cap 1): the first booking held open before its commit,
-//     the second waits on the track's key, then reads the first's: `free_cap_today`. Red first
-//     against M-f6 «no track key».
-//   - A DOUBLE TAP: one key, the second answers the first's enrollment; two keys, the second waits on
-//     the student's account, then reads the first's: `free_used_up`, its hold untouched. Red first
-//     against M-f7 «no account lock and no track key» (the second then fails on the linked hold,
-//     HOLD_EXPIRED) and M-f8 «the key not kept».
+//   - THE LAST FREE PLACE OF THE DAY (one place left): two students of two teachers, the first
+//     booking held open before its commit, the second waits on the track's key (and on the offer's
+//     row), then reads the first's: `free_cap_today`, its hold untouched. Red first against M-f6 «no
+//     track key, no offer lock» and M-f7 «no account lock, no track key, no offer lock».
+//   - A DOUBLE TAP: one key, the second answers the first's enrollment (red against M-f8 «the key not
+//     kept»); two keys, the second waits on the student's account (the key's own row references it),
+//     then reads the first's: `free_used_up`. No lock mutant reddens it, since the key's claim already
+//     waits on the account; red against M-f12 «the count not reached» (the second then fails on the
+//     linked hold, HOLD_EXPIRED).
 //   - A BOOKING AGAINST A TURN-OFF: the turn-off held open before its commit, the booking waits on
-//     the track's key, then reads no open offer: `free_off`, nothing written. Red first against M-f6.
+//     the track's key, then reads no open offer: `free_off`, nothing written. Red first against M-f6,
+//     M-f7 and M-f9 «no track key, the offer not read again under its row».
+//   - THE FREE PATH and THE CHAT: red first against M-f10 «no free confirm».
 //
 // Each case ends any ijazah offer another run left open, then turns its own on; the suite removes
 // every row it wrote through an OWNER connection afterwards, its offers included.
