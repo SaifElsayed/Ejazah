@@ -4,6 +4,7 @@
       "accountStatus": ["active", "banned", "suspended", "verification_required"],
       "applicationStatus": ["approved", "in_review", "needs_document", "not_started", "rejected"],
       "authProvider": ["apple", "google"],
+      "bookAgainRefusal": ["assessment_needed", "programme_disabled"],
       "bookFreeRefusal": [
         "assessment_fee_unset",
         "free_cap_today",
@@ -66,6 +67,7 @@
       ],
       "makeupTimesDeleteRefusalCause": ["makeup_time_booked", "makeup_times_minimum"],
       "packageReactivationRefusal": ["programme_switch_on"],
+      "packageRenewalRefusal": ["not_recitation_programme"],
       "packageTrack": ["ijazah_track", "recitation"],
       "paymentMode": ["live", "test"],
       "paymentStatus": ["created", "expired", "failed", "paid", "refunded"],
@@ -86,6 +88,7 @@
         "teacher_not_active"
       ],
       "programmePayRefusal": [
+        "in_full_only",
         "not_offered",
         "party_suspended",
         "pay_by_passed",
@@ -6214,6 +6217,7 @@
           "$.prices.m30_piasters": { "required": true, "type": "integer" },
           "$.prices.m45_piasters": { "required": true, "type": "integer" },
           "$.prices.m60_piasters": { "required": true, "type": "integer" },
+          "$.renewalEnabled": { "required": true, "type": "boolean" },
           "$.sessionCount": { "required": true, "type": "integer" },
           "$.sessionDurationMinutes": {
             "required": true,
@@ -6254,6 +6258,7 @@
           "$.packages[].prices.m30_piasters": { "required": true, "type": "integer" },
           "$.packages[].prices.m45_piasters": { "required": true, "type": "integer" },
           "$.packages[].prices.m60_piasters": { "required": true, "type": "integer" },
+          "$.packages[].renewalEnabled": { "required": true, "type": "boolean" },
           "$.packages[].sessionCount": { "required": true, "type": "integer" },
           "$.packages[].sessionDurationMinutes": {
             "required": true,
@@ -6270,6 +6275,20 @@
             "values": ["ijazah_track", "recitation"]
           },
           "$.published": { "required": true, "type": "boolean" }
+        }
+      },
+      "teacher.packages.setRenewal": {
+        "caller": "teacher",
+        "input": {
+          "$": { "type": "object" },
+          "$.enabled": { "required": true, "type": "boolean" },
+          "$.idempotencyKey": { "required": true, "type": "string" },
+          "$.packageId": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.renewalEnabled": { "required": true, "type": "boolean" }
         }
       },
       "teacher.packages.update": {
@@ -6301,6 +6320,7 @@
           "$.prices.m30_piasters": { "required": true, "type": "integer" },
           "$.prices.m45_piasters": { "required": true, "type": "integer" },
           "$.prices.m60_piasters": { "required": true, "type": "integer" },
+          "$.renewalEnabled": { "required": true, "type": "boolean" },
           "$.sessionCount": { "required": true, "type": "integer" },
           "$.sessionDurationMinutes": {
             "required": true,

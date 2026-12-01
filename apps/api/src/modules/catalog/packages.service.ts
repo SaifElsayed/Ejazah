@@ -66,7 +66,10 @@ import {
   type PackagesAveragePriceInput,
   type PackagesAveragePriceOutput,
   type PackagesCreateInput,
+  type PackageRenewalRefusal,
   type PackagesListOutput,
+  type PackagesSetRenewalInput,
+  type PackagesSetRenewalOutput,
   type PackagesUpdateInput,
   priceAverageMinTeachers,
   type ProgrammePrices,
@@ -82,6 +85,8 @@ import type { Transactions } from '../../platform/db/transaction.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import type { RequesterGender } from '../../platform/guards/requester-gender.js';
 import type { IdempotencyService } from '../../platform/idempotency/idempotency.service.js';
+import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
+import type { Logger } from '../../platform/logging/logger.js';
 import { assessmentPricePiasters, programmeEnabled } from '../../platform/settings/registry.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import type { CatalogUse, PackageEnrollmentCounts } from './catalog-use.port.js';
@@ -94,19 +99,24 @@ import type {
   PeerPackagesQuery,
   ProgrammePriceRow,
   ProgrammeTerms,
+  TeacherPackageRow,
 } from './packages.repository.js';
 
 /** 003:T113 (SRS DEC-88, §3.14; Q-T113-k): the fewest other teachers the average is shown over. */
 export const PRICE_AVERAGE_MIN_TEACHERS_SETTING = 'price_average_min_teachers';
 
-/** 006:T002 (Q-3 (a)(a), DEC-110): what the switch's turn-on reads, locks and writes, on its transaction. */
+/**
+ * 006:T002 (Q-3 (a)(a), DEC-110): what the switch's turn-on reads, locks and writes, on its
+ * transaction. 006:T028 (B-FA; SRS DEC-116, FR-752): of the track whose switch turns on, the ijazah
+ * track's by default.
+ */
 export interface PreProgrammeRetirementStore {
-  /** The teachers of every old-style ijazah-track package, active or not, ascending. */
-  preProgrammeIjazahOwners(tx: Transaction): Promise<string[]>;
+  /** The teachers of every old-style package of the track, active or not, ascending. */
+  preProgrammeIjazahOwners(tx: Transaction, track?: PackageTrack): Promise<string[]>;
   /** Locks the accounts' `users` rows, in id order, in one statement. */
   lockAccounts(tx: Transaction, userIds: readonly string[]): Promise<void>;
-  /** Deactivates every active old-style ijazah-track package; how many it did. */
-  deactivatePreProgrammeIjazah(tx: Transaction): Promise<number>;
+  /** Deactivates every active old-style package of the track; how many it did. */
+  deactivatePreProgrammeIjazah(tx: Transaction, track?: PackageTrack): Promise<number>;
 }
 
 /**
@@ -120,14 +130,24 @@ export interface PreProgrammeRetirementStore {
 export async function retirePreProgrammeIjazahPackages(
   store: PreProgrammeRetirementStore,
   tx: Transaction,
+  track: PackageTrack = 'ijazah_track',
 ): Promise<number> {
-  await store.lockAccounts(tx, await store.preProgrammeIjazahOwners(tx));
-  return store.deactivatePreProgrammeIjazah(tx);
+  await store.lockAccounts(tx, await store.preProgrammeIjazahOwners(tx, track));
+  return store.deactivatePreProgrammeIjazah(tx, track);
 }
 
 /** 006:T002 (SRS §3.14, DEC-94; I-3): the programme's switch, 1 on. */
 export const PROGRAMME_ENABLED_SETTING = 'programme_enabled';
 const PROGRAMME_ON = 1;
+
+/**
+ * 006:T028 (B-FA; SRS §3.14 :791, DEC-116, FR-752): each track's programme switch, 1 on: the ijazah
+ * track's the key above, recitation's its own.
+ */
+export const PROGRAMME_ENABLED_SETTINGS: Readonly<Record<PackageTrack, string>> = {
+  ijazah_track: PROGRAMME_ENABLED_SETTING,
+  recitation: 'recitation_programme_enabled',
+};
 
 /** 006:T004 (SRS §3.14, DEC-93; P1 (a)): the assessment's price, whole piasters, 0 unset. */
 export const ASSESSMENT_PRICE_SETTING = 'assessment_price_piasters';
@@ -142,6 +162,12 @@ export const ASSESSMENT_DURATION_SETTING = 'assessment_duration_minutes';
 export const ASSESSMENT_PRICE_SETTINGS: Readonly<Record<PackageTrack, string>> = {
   ijazah_track: ASSESSMENT_PRICE_SETTING,
   recitation: 'recitation_assessment_price_piasters',
+};
+
+/** 006:T028 (SRS §3.14 :793, DEC-116): each track's assessment length, 30, 45 or 60 minutes. */
+export const ASSESSMENT_DURATION_SETTINGS: Readonly<Record<PackageTrack, string>> = {
+  ijazah_track: ASSESSMENT_DURATION_SETTING,
+  recitation: 'recitation_assessment_duration_minutes',
 };
 
 /** 006:T025 and T026: the track's assessment fee, read at each call; 0 while unset. */
@@ -169,42 +195,53 @@ export type ProgrammeAvailability =
 /**
  * 006:T004 (Q-5 (a)): the programme's availability, read at each request: the switch, then the
  * assessment's price, then its length, each only when the one before it leaves the programme open.
+ * 006:T028 (B-FA; SRS DEC-116, FR-752): of the package's track, each track its own three settings;
+ * the ijazah track's for a caller that names none.
  */
 export async function programmeAvailabilityOf(
   settings: SettingsReader,
+  track: PackageTrack = 'ijazah_track',
 ): Promise<ProgrammeAvailability> {
-  if ((await settings.read(PROGRAMME_ENABLED_SETTING, programmeEnabled)) !== PROGRAMME_ON) {
-    return { open: false, refusal: 'programme_disabled' };
-  }
-  const fee = await settings.read(ASSESSMENT_PRICE_SETTING, assessmentPricePiasters);
-  if (fee === 0) return { open: false, refusal: 'assessment_fee_unset' };
+  if (!(await switchOnOf(settings, track))) return { open: false, refusal: 'programme_disabled' };
+  const fee = await assessmentFeeOf(settings, track);
+  if (toPlainNumber(fee) === 0) return { open: false, refusal: 'assessment_fee_unset' };
   return {
     open: true,
-    assessmentPrice_piasters: piasters(fee),
+    assessmentPrice_piasters: fee,
     assessmentDurationMinutes: await settings.read(
-      ASSESSMENT_DURATION_SETTING,
+      ASSESSMENT_DURATION_SETTINGS[track],
       sessionLengthMinutes,
     ),
   };
 }
 
+/** 006:T028: whether the track's programme switch is on, read at the request. */
+export async function switchOnOf(settings: SettingsReader, track: PackageTrack): Promise<boolean> {
+  return (await settings.read(PROGRAMME_ENABLED_SETTINGS[track], programmeEnabled)) === PROGRAMME_ON;
+}
+
 /**
  * 006:T002 (DEC-110): whether the change turns an inactive package active as an old-style ijazah
  * one, read on the package the change leaves (PR #156 r1: one turned to recitation is not).
+ * 006:T028 (B-FA; SRS DEC-116, FR-752): as an old-style package of either track; the track it
+ * leaves, or null when it reactivates none.
  */
-function reactivatesPreProgrammeIjazah(current: PackageRow, change: PackageChange): boolean {
-  return (
-    change.isActive === true &&
-    !current.isActive &&
-    (change.track ?? current.track) === 'ijazah_track' &&
-    !(change.isProgramme ?? current.isProgramme)
-  );
+function reactivatedPreProgrammeTrack(
+  current: PackageRow,
+  change: PackageChange,
+): PackageTrack | null {
+  const reactivates =
+    change.isActive === true && !current.isActive && !(change.isProgramme ?? current.isProgramme);
+  return reactivates ? (change.track ?? current.track) : null;
 }
 
 /** What the packages read and write, each on the transaction it is handed. */
 export interface PackagesStore {
-  /** 006:T004 (Q-D1 (a)): the programme switch's advisory key until the transaction ends. */
-  lockProgrammeSwitch(tx: Transaction): Promise<void>;
+  /**
+   * 006:T004 (Q-D1 (a)): the programme switch's advisory key until the transaction ends; 006:T028
+   * (FR-752): the track's, the ijazah track's for a caller that names none.
+   */
+  lockProgrammeSwitch(tx: Transaction, track?: PackageTrack): Promise<void>;
   /** Locks the account's `users` row until the transaction ends, identity's (T126). */
   lockAccount(tx: Transaction, userId: string): Promise<void>;
   /** Locks the application's `teacher_profiles` row until the transaction ends, identity's (T126). */
@@ -213,11 +250,25 @@ export interface PackagesStore {
   isPublished(tx: Transaction, requester: RequesterGender, teacherUserId: string): Promise<boolean>;
   /** Whether the subject is one of the teacher's `teacher_subjects`. */
   holdsSubject(tx: Transaction, teacherUserId: string, subjectId: string): Promise<boolean>;
-  /** The teacher's packages, oldest first. */
-  packagesOf(tx: Transaction, teacherUserId: string): Promise<PackageRow[]>;
+  /** The teacher's packages, oldest first, with their renewal switch (006:T028). */
+  packagesOf(tx: Transaction, teacherUserId: string): Promise<TeacherPackageRow[]>;
   /** The teacher's package of that id; null for an unknown id and for another teacher's. */
-  packageOf(tx: Transaction, teacherUserId: string, packageId: string): Promise<PackageRow | null>;
-  insert(tx: Transaction, row: NewPackageRow): Promise<PackageRow>;
+  packageOf(
+    tx: Transaction,
+    teacherUserId: string,
+    packageId: string,
+  ): Promise<TeacherPackageRow | null>;
+  /**
+   * 006:T028 (FR-754): the teacher's package's renewal switch written; whether it was (false for
+   * another teacher's id).
+   */
+  writeRenewal(
+    tx: Transaction,
+    teacherUserId: string,
+    packageId: string,
+    enabled: boolean,
+  ): Promise<boolean>;
+  insert(tx: Transaction, row: NewPackageRow): Promise<TeacherPackageRow>;
   /** Changes the teacher's package; whether it did. */
   change(
     tx: Transaction,
@@ -265,7 +316,7 @@ function pricesOfInput(prices: ProgrammePrices): ProgrammePriceRow {
   };
 }
 
-function answerOf(row: PackageRow, enrollments: PackageEnrollmentCounts): TeacherPackage {
+function answerOf(row: TeacherPackageRow, enrollments: PackageEnrollmentCounts): TeacherPackage {
   const held = {
     isActive: row.isActive,
     activeEnrollmentCount: enrollments.active,
@@ -279,6 +330,8 @@ function answerOf(row: PackageRow, enrollments: PackageEnrollmentCounts): Teache
       track: row.track,
       isProgramme: true,
       prices: plainPrices(row.prices),
+      // 006:T028 (FR-754): the renewal switch, read on a recitation programme package only.
+      renewalEnabled: row.renewalEnabled,
       ...held,
     };
   }
@@ -305,14 +358,13 @@ function shapeRefused(path: string): never {
 }
 
 /**
- * 006:T004 (R-503; data-model.md «packages»): the new package's terms by shape: its three prices on
- * `ijazah_track`, or its count, length and price.
+ * 006:T004 (R-503; data-model.md «packages»): the new package's terms by shape: its three prices,
+ * or its count, length and price. 006:T028 (FR-752): the three prices on either track.
  */
 function termsOfInput(
   terms: Omit<PackagesCreateInput, 'idempotencyKey'>,
 ): FixedTerms | ProgrammeTerms {
   if (terms.prices !== undefined) {
-    if (terms.track !== 'ijazah_track') return shapeRefused('prices');
     return { track: terms.track, isProgramme: true, prices: pricesOfInput(terms.prices) };
   }
   const { sessionCount, sessionDurationMinutes, price_piasters } = terms;
@@ -349,9 +401,13 @@ function changeOf(input: PackagesUpdateInput): PackageChange {
  * active old-style ijazah-track package: its track turned to `ijazah_track` without prices, or
  * `isActive` set (a reactivation). Read from the input alone, since the switch's key comes before
  * the account's lock, ahead of the package's read; a recitation package's reactivation takes it too.
+ * 006:T028 (B-FA; SRS DEC-116, FR-752): the switches whose key the edit takes, of either track: the
+ * track turned to without prices, or both on a reactivation (its track is read after the lock), in
+ * one order, the ijazah track's first.
  */
-function mayGiveOldStyleIjazah(input: PackagesUpdateInput): boolean {
-  return (input.track === 'ijazah_track' && input.prices === undefined) || input.isActive === true;
+function switchKeysOf(input: PackagesUpdateInput): PackageTrack[] {
+  if (input.isActive === true) return ['ijazah_track', 'recitation'];
+  return input.track !== undefined && input.prices === undefined ? [input.track] : [];
 }
 
 /** The fields of today's shape a change may name (006:T004). */
@@ -369,11 +425,13 @@ function shapedChangeOf(current: PackageRow, input: PackagesUpdateInput): Packag
   const fixedField = FIXED_FIELDS.find((field) => input[field] !== undefined);
   if (current.isProgramme) {
     if (fixedField !== undefined) return shapeRefused(fixedField);
-    if (input.track !== undefined && input.track !== 'ijazah_track') return shapeRefused('track');
+    // 006:T028 (FR-752): a programme package keeps its track, either one.
+    if (input.track !== undefined && input.track !== current.track) return shapeRefused('track');
     return change;
   }
   if (input.prices === undefined) return change;
-  if (input.track !== 'ijazah_track' || current.track === 'ijazah_track') {
+  // 006:T028 (FR-752): three prices only with the track turned in the same edit, to either track.
+  if (input.track === undefined || input.track === current.track) {
     return shapeRefused('prices');
   }
   if (fixedField !== undefined) return shapeRefused(fixedField);
@@ -444,10 +502,9 @@ export class PackagesService {
       },
       async (tx) => {
         const shaped = termsOfInput(terms);
-        // 006:T004 (Q-D1 (a)): the switch's key first, ahead of the rows the turn-on locks after it.
-        if (shaped.track === 'ijazah_track' && !shaped.isProgramme) {
-          await this.#store.lockProgrammeSwitch(tx);
-        }
+        // 006:T004 (Q-D1 (a)): the switch's key first, ahead of the rows the turn-on locks after it;
+        // 006:T028 (FR-752): the package's track's switch.
+        if (!shaped.isProgramme) await this.#store.lockProgrammeSwitch(tx, shaped.track);
         await this.#store.lockAccount(tx, teacherUserId);
         await this.#store.lockApplication(tx, teacherUserId);
         if (!(await this.#store.holdsSubject(tx, teacherUserId, terms.subjectId))) {
@@ -469,16 +526,19 @@ export class PackagesService {
   update(teacherUserId: string, input: PackagesUpdateInput): Promise<TeacherPackage> {
     return this.#transactions.run(async (tx) => {
       // 006:T004 (the owner's «موافق على التلاتة (أ)»): the switch's key first, as a create takes it.
-      if (mayGiveOldStyleIjazah(input)) await this.#store.lockProgrammeSwitch(tx);
+      // 006:T028 (FR-752): each track's key whose old-style package the edit could give.
+      for (const track of switchKeysOf(input)) await this.#store.lockProgrammeSwitch(tx, track);
       await this.#store.lockAccount(tx, teacherUserId);
       const current = await this.#store.packageOf(tx, teacherUserId, input.packageId);
       if (current === null) throw new DomainError('NOT_FOUND');
       const change = shapedChangeOf(current, input);
       // 006:T002 (DEC-110): read after the account's lock, which the switch's turn-on takes too;
-      // 006:T004 reads it once for its own rules beside.
+      // 006:T004 reads it once for its own rules beside; 006:T028 the track the edit leaves.
       let switchRead: Promise<boolean> | undefined;
-      const switchOn = (): Promise<boolean> => (switchRead ??= this.#switchOn());
-      if (reactivatesPreProgrammeIjazah(current, change) && (await switchOn())) {
+      const switchOn = (): Promise<boolean> =>
+        (switchRead ??= this.#switchOn(change.track ?? current.track));
+      const reactivated = reactivatedPreProgrammeTrack(current, change);
+      if (reactivated !== null && (await this.#switchOn(reactivated))) {
         programmeRefused('isActive', 'programme_switch_on');
       }
       await this.#refuseChangeByProgramme(current, change, switchOn);
@@ -502,36 +562,39 @@ export class PackagesService {
     });
   }
 
-  /** 006:T004: whether `programme_enabled` is on, read at the request. */
-  async #switchOn(): Promise<boolean> {
-    return (
-      (await this.#settings.read(PROGRAMME_ENABLED_SETTING, programmeEnabled)) === PROGRAMME_ON
-    );
+  /**
+   * 006:T004: whether `programme_enabled` is on, read at the request; 006:T028 (FR-752): the
+   * track's switch.
+   */
+  #switchOn(track: PackageTrack): Promise<boolean> {
+    return switchOnOf(this.#settings, track);
   }
 
-  /** 006:T004 (Q-5 (a)): whether the assessment's price is set, above 0. */
-  async #feeSet(): Promise<boolean> {
-    return (await this.#settings.read(ASSESSMENT_PRICE_SETTING, assessmentPricePiasters)) > 0;
+  /** 006:T004 (Q-5 (a)): whether the track's assessment price is set, above 0 (006:T028). */
+  async #feeSet(track: PackageTrack): Promise<boolean> {
+    return toPlainNumber(await assessmentFeeOf(this.#settings, track)) > 0;
   }
 
   /**
    * 006:T004 (Q-B2 settled, DEC-110; Q-5 (a)): a new ijazah-track package under the switch. On, it is
    * a programme package only (`programme_switch_on` for today's shape); off, a programme package is
    * refused (`programme_disabled`). An active programme package needs the assessment's price set
-   * (`assessment_fee_unset`); a draft does not. A recitation package reads nothing.
+   * (`assessment_fee_unset`); a draft does not. 006:T028 (B-FA; SRS DEC-116, FR-752): each track
+   * under its own switch and fee, recitation's as the ijazah track's.
    */
   async #refuseNewByProgramme(
     terms: FixedTerms | ProgrammeTerms,
     isActive: boolean,
   ): Promise<void> {
-    if (terms.track !== 'ijazah_track') return;
-    const on = await this.#switchOn();
+    const on = await this.#switchOn(terms.track);
     if (!terms.isProgramme) {
       if (on) programmeRefused('track', 'programme_switch_on');
       return;
     }
     if (!on) programmeRefused('prices', 'programme_disabled');
-    if (isActive && !(await this.#feeSet())) programmeRefused('isActive', 'assessment_fee_unset');
+    if (isActive && !(await this.#feeSet(terms.track))) {
+      programmeRefused('isActive', 'assessment_fee_unset');
+    }
   }
 
   /**
@@ -539,14 +602,16 @@ export class PackagesService {
    * `ijazah_track` gives a programme package only while the switch is on (`programme_switch_on`
    * without prices) and none while it is off (`programme_disabled` with them). A programme package
    * that becomes active, by its state or by the turn, needs the assessment's price set
-   * (`assessment_fee_unset`); one already active, or kept a draft, does not.
+   * (`assessment_fee_unset`); one already active, or kept a draft, does not. 006:T028 (FR-752): the
+   * track the edit leaves, under its own switch and fee.
    */
   async #refuseChangeByProgramme(
     current: PackageRow,
     change: PackageChange,
     switchOn: () => Promise<boolean>,
   ): Promise<void> {
-    const turned = change.track === 'ijazah_track' && current.track !== 'ijazah_track';
+    const track = change.track ?? current.track;
+    const turned = change.track !== undefined && change.track !== current.track;
     if (turned && change.isProgramme === undefined && (await switchOn())) {
       programmeRefused('track', 'programme_switch_on');
     }
@@ -556,9 +621,52 @@ export class PackagesService {
     const programme = current.isProgramme || change.isProgramme === true;
     const activated =
       (change.isActive ?? current.isActive) && !(current.isProgramme && current.isActive);
-    if (programme && activated && !(await this.#feeSet())) {
+    if (programme && activated && !(await this.#feeSet(track))) {
       programmeRefused('isActive', 'assessment_fee_unset');
     }
+  }
+
+  /**
+   * `teacher.packages.setRenewal` (006:T028; B-FA; SRS DEC-116; FR-754; the conflict check's §2.4a,
+   * §2.5): the caller's own recitation programme package's renewal switch, keyed (scope
+   * `teacher.packages.setRenewal`). The teacher's account locked first (the package's lock, every
+   * package writer's), then the package read under it: another teacher's id or an unknown one
+   * NOT_FOUND; a package that is no recitation programme one `CONFLICT` `not_recitation_programme`,
+   * nothing written, one line of ids and the cause (FR-760). The switch is written as asked, the
+   * same value included, and answered as stored. Turned on, the late open of the renewals of the
+   * programmes that ended with it off waits on lane r's Q-r1; nothing else is opened here.
+   */
+  setRenewal(
+    teacherUserId: string,
+    { idempotencyKey, ...input }: PackagesSetRenewalInput,
+    log: Pick<Logger, 'info'>,
+  ): Promise<PackagesSetRenewalOutput> {
+    return this.#idempotency.run(
+      { scope: 'teacher.packages.setRenewal', key: idempotencyKey, actorId: teacherUserId, input },
+      async (tx) => {
+        await this.#store.lockAccount(tx, teacherUserId);
+        const current = await this.#store.packageOf(tx, teacherUserId, input.packageId);
+        if (current === null) throw new DomainError('NOT_FOUND');
+        if (!current.isProgramme || current.track !== 'recitation') {
+          const cause: PackageRenewalRefusal = 'not_recitation_programme';
+          log.info(
+            { teacherUserId, packageId: input.packageId, cause },
+            'A renewal switch change was refused',
+          );
+          throw markRefusalLogged(
+            new DomainError('CONFLICT', undefined, { details: [{ path: 'cause', code: cause }] }),
+          );
+        }
+        if (!(await this.#store.writeRenewal(tx, teacherUserId, current.id, input.enabled))) {
+          throw new Error('packages: the package left its teacher during the renewal switch');
+        }
+        log.info(
+          { teacherUserId, packageId: current.id, renewalEnabled: input.enabled },
+          'A renewal switch was set',
+        );
+        return { renewalEnabled: input.enabled };
+      },
+    );
   }
 
   /**

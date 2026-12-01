@@ -62,6 +62,8 @@ const programmePackage: BookablePackage = {
   id: PACKAGE,
   teacherUserId: TEACHER,
   isProgramme: true,
+  // 006:T028 (rule d): whose switch, fee and length the booking reads.
+  track: 'ijazah_track',
   prices: {
     m30_piasters: piasters(20_000),
     m45_piasters: piasters(28_000),

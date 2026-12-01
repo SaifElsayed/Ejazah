@@ -65,6 +65,9 @@ function factsOf(state: ProgrammeState, status: ProgrammeFacts['status'] = 'conf
     state,
     offerDueAt: null,
     payByAt: null,
+    // 006:T028 (rule d): after a paid assessment.
+    assessmentKind: 'paid',
+    bookedAt: null,
   } satisfies ProgrammeFacts;
 }
 

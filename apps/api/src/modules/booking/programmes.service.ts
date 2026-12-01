@@ -76,6 +76,7 @@ import type {
   ProgrammeOfferTerms,
   ProgrammeRequestInput,
   ProgrammeRequestOutput,
+  PackageTrack,
 } from '@ijazah/contracts';
 import type {
   ProgrammeOrderItem,
@@ -200,14 +201,21 @@ import {
   nextDueOf,
   nextOccurrenceAt,
   noOfferStep,
+  offerBasisOf,
   offerDueOf,
+  offerOpenOn,
+  type OfferBasis,
   payByPassed,
   payWindowStep,
 } from './programmes.rules.js';
 import type { SessionsBetween } from './session-overlap.service.js';
 
 /** The programme's availability now (catalog's `programmeAvailabilityOf`, bound to settings). */
-export type ProgrammeReader = () => Promise<ProgrammeAvailability>;
+/**
+ * 006:T028 (B-FA; SRS DEC-116, FR-752): of the package's track, each track under its own switch,
+ * fee and length; a reader bound with none reads the ijazah track's (lane r's Q-r2).
+ */
+export type ProgrammeReader = (track?: PackageTrack) => Promise<ProgrammeAvailability>;
 
 /** Why a programme cannot start now (R-515; Q-5 (a)). */
 export type ProgrammeStartRefusal = Extract<ProgrammeAvailability, { open: false }>['refusal'];
@@ -234,8 +242,11 @@ export interface PurchaseTerms extends BookingTerms {
 export type Booked<T> = T | { readonly refusal: ProgrammeStartRefusal };
 
 /** The assessment's terms when the programme is open. */
-async function assessmentOf(programme: ProgrammeReader): Promise<Booked<PurchaseTerms>> {
-  const availability = await programme();
+async function assessmentOf(
+  programme: ProgrammeReader,
+  track: PackageTrack,
+): Promise<Booked<PurchaseTerms>> {
+  const availability = await programme(track);
   if (!availability.open) return { refusal: availability.refusal };
   return {
     kind: 'assessment',
@@ -257,7 +268,7 @@ export async function bookingTermsOf(
       sessionDurationMinutes: pkg.sessionDurationMinutes,
     };
   }
-  const terms = await assessmentOf(programme);
+  const terms = await assessmentOf(programme, pkg.track);
   if ('refusal' in terms) return terms;
   const { kind, sessionCount, sessionDurationMinutes } = terms;
   return { kind, sessionCount, sessionDurationMinutes };
@@ -276,7 +287,7 @@ export async function purchaseTermsOf(
       price_piasters: pkg.price_piasters,
     };
   }
-  return assessmentOf(programme);
+  return assessmentOf(programme, pkg.track);
 }
 
 /** Whether a weekly time of `slotMinutes` takes the booking: exactly its length, or at least the assessment's. */
@@ -481,12 +492,13 @@ export type OfferWindow =
  * make-up pending (N-2) or waiting for one, the assessment is not delivered.
  */
 export function offerWindowOf(
-  outcome: AssessmentOutcome,
+  outcome: OfferBasis,
   extendedAt: Date | null,
   offerHours: number,
 ): OfferWindow {
   const offerDueAt = offerDueOf({ outcome, extendedAt, offerHours });
-  if (outcome.kind !== 'delivered' || offerDueAt === null) return { delivered: false };
+  // 006:T028 (FR-761): a programme with no assessment is open from its booking.
+  if (!offerOpenOn(outcome) || offerDueAt === null) return { delivered: false };
   return { delivered: true, offerDueAt };
 }
 
@@ -722,7 +734,8 @@ class ProgrammeOffers {
       throw this.#refused(ids, 'not_awaiting_offer');
     }
     const window = offerWindowOf(
-      await store.assessmentOutcome(tx, enrollment.id),
+      // 006:T028 (FR-761): a programme with no assessment counts from its booking.
+      await offerBasisOf(enrollment, () => store.assessmentOutcome(tx, enrollment.id)),
       await store.lastExtendedAt(tx, enrollment.id),
       hours.offer,
     );
@@ -750,10 +763,13 @@ class ProgrammeOffers {
       expectedLength: input.expectedLength,
       offeredAt: now,
       payByAt: new Date(addHours(now, hours.payRest)),
-      monthCount: amounts.monthCount,
+      // 006:T028 (B-FA; SRS DEC-116, FR-753; ERD §15 rule 92): recitation is paid in full only,
+      // with no months.
+      monthCount: enrollment.track === 'recitation' ? null : amounts.monthCount,
       snapshot: {
-        // The offer's sessions and the assessment, session 1 (R-501, R-506).
-        sessionCount: input.sessionCount + 1,
+        // The offer's sessions and the assessment, session 1 (R-501, R-506); 006:T028 (FR-761): a
+        // programme with no assessment has no session 1, its snapshot the offer's N alone.
+        sessionCount: input.sessionCount + (enrollment.assessmentKind === 'none' ? 0 : 1),
         durationMinutes: input.durationMinutes,
         price_piasters: amounts.total_piasters,
       },
@@ -896,7 +912,11 @@ export function cancelProgramme(
       if (facts === null) throw new DomainError('NOT_FOUND');
       if (facts.status !== 'confirmed' || facts.state === 'closed') throw refused('closed');
       if (!CANCELLABLE.has(facts.state)) throw refused('rest_paid');
-      if ((await store.assessmentOutcome(tx, facts.enrollmentId)).kind !== 'delivered') {
+      // 006:T028 (FR-761): a programme with no assessment has none to settle.
+      const basis = await offerBasisOf(facts, () =>
+        store.assessmentOutcome(tx, facts.enrollmentId),
+      );
+      if (basis.kind !== 'delivered' && basis.kind !== 'booked') {
         throw refused('assessment_not_settled');
       }
       if (dependencies.orders !== undefined) {
@@ -1022,7 +1042,10 @@ export function createProgrammeWindows(
       PROGRAMME_OFFER_HOURS_SETTING,
       positiveWhole,
     );
-    const outcome = await store.assessmentOutcome(tx, facts.enrollmentId);
+    // 006:T028 (FR-761): a programme with no assessment counts from its booking.
+    const outcome = await offerBasisOf(facts, () =>
+      store.assessmentOutcome(tx, facts.enrollmentId),
+    );
     const extendedAt = await store.lastExtendedAt(tx, facts.enrollmentId);
     const openItem = await store.openRequestExists(tx, facts.enrollmentId, 'no_offer');
     const lastItemAt = await store.lastRequestAt(tx, facts.enrollmentId, 'no_offer');
@@ -1167,7 +1190,10 @@ export const programmePayStore: ProgrammePayStore = {
 const PAY_SUSPENSIONS = SWEEP_SUSPENSIONS;
 
 /** `programme.pay`'s own refusals (contracts' `programmePayRefusal`), the check's part. */
-type PayRefusal = Extract<ProgrammePayRefusal, 'not_offered' | 'pay_by_passed' | 'party_suspended'>;
+type PayRefusal = Extract<
+  ProgrammePayRefusal,
+  'not_offered' | 'pay_by_passed' | 'party_suspended' | 'in_full_only'
+>;
 
 /**
  * `programme.pay`'s check (this file's head, THE FIRST PAYMENT), run by payments' checkout before
@@ -1182,7 +1208,13 @@ export async function checkedProgrammePay(
   {
     studentUserId,
     enrollmentId,
-  }: { readonly studentUserId: string; readonly enrollmentId: string },
+    plan,
+  }: {
+    readonly studentUserId: string;
+    readonly enrollmentId: string;
+    /** 006:T028 (FR-753): the plan asked; a recitation offer is paid in full only. */
+    readonly plan?: 'in_full' | 'monthly';
+  },
   dependencies: {
     readonly orders: CheckoutOrdersAmong;
     readonly log: ProgrammeLog;
@@ -1218,6 +1250,8 @@ export async function checkedProgrammePay(
     throw cause('not_offered');
   }
   if (at.getTime() > programme.payByAt.getTime()) throw cause('pay_by_passed');
+  // 006:T028 (B-FA; SRS DEC-116, FR-753; ERD §15 rule 92): recitation is paid in full only.
+  if (programme.track === 'recitation' && plan === 'monthly') throw cause('in_full_only');
   // One query at a time on the one transaction (PR #156 r1 nit: pg's «already executing» warning).
   for (const reason of PAY_SUSPENSIONS) {
     if ((await store.openCaseOf(tx, enrollmentId, reason)) !== null) {
@@ -1721,8 +1755,11 @@ export interface ProgrammeRenewTarget {
   readonly enrollmentId: string;
   readonly studentUserId: string;
   readonly teacherUserId: string;
-  /** A programme is an `ijazah_track` enrollment (R-501). */
-  readonly track: 'ijazah_track';
+  /**
+   * The programme's track, the enrollment's (ADR 0027); 006:T028 (DEC-116): recitation's too, which
+   * is never renewed by months (`nothing_due`, its plan in full).
+   */
+  readonly track: 'recitation' | 'ijazah_track';
   /** The month by hand, `months_paid` + 1. */
   readonly instalmentMonth: number;
   /** The offer's count N, the assessment left out (R-501). */
@@ -1871,7 +1908,7 @@ export async function checkedProgrammeRenew(
     enrollmentId,
     studentUserId,
     teacherUserId: row.teacherUserId,
-    track: 'ijazah_track',
+    track: row.track,
     instalmentMonth: row.monthsPaid + 1,
     offerSessionCount: row.offerSessionCount,
     total_piasters: row.offerTotal_piasters,
@@ -2140,7 +2177,8 @@ async function offerOpen(
 ): Promise<boolean> {
   if (view.state !== 'awaiting_offer' || view.status !== 'confirmed') return false;
   const window = offerWindowOf(
-    await store.assessmentOutcome(tx, view.enrollmentId),
+    // 006:T028 (FR-761): a programme with no assessment counts from its booking.
+    await offerBasisOf(view, () => store.assessmentOutcome(tx, view.enrollmentId)),
     await store.lastExtendedAt(tx, view.enrollmentId),
     offerHours,
   );

@@ -69,6 +69,8 @@ const programme: BookablePackage = {
   id: PACKAGE,
   teacherUserId: TEACHER,
   isProgramme: true,
+  // 006:T028 (rule d): whose switch, fee and length the booking reads.
+  track: 'ijazah_track',
   prices: PRICES,
 };
 const SUBJECT = { id: '0199d0a0-0000-7000-8000-000000000561', nameAr: 'القرآن', nameEn: "Qur'an" };
@@ -405,6 +407,10 @@ function offerWorld(change: Partial<OfferWorld> = {}) {
       slotId: SLOT,
       status: 'confirmed',
       state: 'awaiting_offer',
+      // 006:T028 (rule d): an ijazah-track programme after a paid assessment.
+      track: 'ijazah_track',
+      assessmentKind: 'paid',
+      bookedAt: null,
     },
     standing: ACTIVE_TEACHER,
     outcome: delivered(MONDAY_END),

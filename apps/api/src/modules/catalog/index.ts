@@ -1,4 +1,6 @@
 // PUBLIC ENTRY of the catalog module (T017). Other modules import this file and nothing below it (R-API-3).
+import type { PackageTrack } from '@ijazah/contracts';
+
 import { clockTimestamp } from '../../platform/db/db-clock.js';
 import type { Database, Transaction } from '../../platform/db/prisma.repository.js';
 import { transactionsOver } from '../../platform/db/transaction.repository.js';
@@ -84,6 +86,7 @@ import {
   packagesOf,
   peerPackagesOf,
   preProgrammeIjazahOwners,
+  writeRenewal,
 } from './packages.repository.js';
 import {
   PackagesService,
@@ -161,7 +164,10 @@ export type { CatalogUse, PackageEnrollmentCounts };
  */
 export interface CatalogServices {
   /** `teacher.packages.*` (T018). */
-  readonly packages: Pick<PackagesService, 'list' | 'create' | 'update' | 'averagePrice'>;
+  readonly packages: Pick<
+    PackagesService,
+    'list' | 'create' | 'update' | 'averagePrice' | 'setRenewal'
+  >;
   /** `teacher.slots.*` (T019). */
   readonly slots: TeacherSlots;
   /** 003:T129: `teacher.makeupTimes.*` (SRS DEC-111). */
@@ -280,6 +286,8 @@ export const packagesStore: PackagesStore = {
   packageOf,
   insert: insertPackage,
   change: changePackage,
+  // 006:T028 (FR-754): the renewal switch of a recitation programme package.
+  writeRenewal,
   // 003:T113: the average-price hint's pool, and identity's predicate over its teachers.
   peerPackages: peerPackagesOf,
   visibleTeacherIds: async (tx, requester, teacherIds) =>
@@ -298,9 +306,18 @@ export const preProgrammeRetirementStore: PreProgrammeRetirementStore = {
   lockAccounts: lockPackageOwners,
   deactivatePreProgrammeIjazah,
 };
-export function retirePreProgrammeIjazahPackages(tx: Transaction): Promise<number> {
-  return retireOver(preProgrammeRetirementStore, tx);
+export function retirePreProgrammeIjazahPackages(
+  tx: Transaction,
+  // 006:T028 (B-FA; SRS DEC-116, FR-752): the recitation switch's turn-on retires its own track's.
+  track: PackageTrack = 'ijazah_track',
+): Promise<number> {
+  return retireOver(preProgrammeRetirementStore, tx, track);
 }
+/**
+ * 006:T028 (B-FA; SRS DEC-116, FR-752): each track's programme switch key; the admin module's
+ * `settings.update` tells a turn-on by it.
+ */
+export { PROGRAMME_ENABLED_SETTINGS } from './packages.service.js';
 /** 006:T002: the switch's key, which `teacher.packages.update` and the admin module read. */
 export { PROGRAMME_ENABLED_SETTING } from './packages.service.js';
 /**
@@ -379,6 +396,8 @@ export {
 } from './packages.service.js';
 /** 006:T025 and T026 (B-FA; SRS DEC-115, DEC-116; Q-12 (a)): each track's own assessment fee. */
 export { ASSESSMENT_PRICE_SETTINGS, assessmentFeeOf } from './packages.service.js';
+/** 006:T028 (B-FA; SRS DEC-116, FR-752): each track's switch, read at the request. */
+export { switchOnOf } from './packages.service.js';
 /**
  * A teacher's package by its id, with its subject, track and price, on the caller's transaction:
  * the checkout's payment summary (T036, FR-358). Null for an unknown id and for another teacher's.
