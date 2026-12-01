@@ -446,6 +446,58 @@ const requestRefundAttacks = partyAttacks(
 );
 
 // ---------------------------------------------------------------------------------------------
+// 006:T028 amended (B-FA lane r2; SRS DEC-116's note of 2026-12-01; the owner's «لا انا عايز زر
+// التجديد يكون لكل اشتراك») — `programme.setRenewal`, the teacher's renewal switch of one enrollment,
+// attacked as the request is, on the world's ijazah-track programmes: a programme the caller is not
+// the teacher of, the other gender's above all, answers exactly as an enrollment that never existed;
+// the own teacher is answered `not_recitation_programme` (nothing written), so no attack passes on a
+// NOT_FOUND to everyone; the student is FORBIDDEN by the kind. Its input is strict, so a `gender`
+// field is refused VALIDATION_FAILED before any read, on any enrollment. The recitation cases (the
+// switch turned, the read's fields) are `programme-renewal-switch.spec.ts`'.
+
+type SetRenewalInput = Parameters<SessionParty['caller']['programme']['setRenewal']>[0];
+
+function setRenewal(party: SessionParty, enrollmentId: string, extra: object = {}) {
+  return recorded(
+    party.caller.programme.setRenewal({
+      enrollmentId,
+      on: true,
+      idempotencyKey: randomUUID(),
+      ...extra,
+    } as SetRenewalInput),
+  );
+}
+
+const setRenewalOwn = refusedWith('not_recitation_programme');
+const setRenewalParty = partyAttacks(
+  'programme.setRenewal',
+  'R-GENDER-2, R-GENDER-4, FR-754, FR-410, SRS DEC-116',
+  setRenewal,
+  (pair) => pair.teacher,
+  (pair) => pair.student,
+  setRenewalOwn,
+);
+
+const setRenewalAttacks: ProcedureAttacks = {
+  ...setRenewalParty,
+  attacks: {
+    ...setRenewalParty.attacks,
+    clientSuppliedGender: async (direction) => {
+      const { own, theirs } = await worldFor(direction);
+      for (const enrollmentId of [own.enrollmentId, theirs.enrollmentId]) {
+        const refusal: unknown = await setRenewal(own.teacher, enrollmentId, {
+          gender: direction.other,
+        }).catch((error: unknown) => error);
+        expect(toErrorShape(refusal as Parameters<typeof toErrorShape>[0]).body.code).toBe(
+          'VALIDATION_FAILED',
+        );
+      }
+      await setRenewalOwn(setRenewal(own.teacher, own.enrollmentId));
+    },
+  },
+};
+
+// ---------------------------------------------------------------------------------------------
 // 006:T009 of specs/006-programme — `programme.pay`'s attacks (FR-710; R-GENDER-2, R-GENDER-4). The
 // student kind, on programmes of each gender their teacher offered (`offeredProgramme`, a new one
 // per call, since a payment's order makes another checkout of its student wait). What every attack
@@ -809,6 +861,8 @@ export const programmeAttacks: readonly ProcedureAttacks[] = [
   // 006:T029 (B-FA).
   noSuitableTimeAttacks,
   requestRefundAttacks,
+  // 006:T028 amended (B-FA lane r2).
+  setRenewalAttacks,
 ];
 
 // ---------------------------------------------------------------------------------------------

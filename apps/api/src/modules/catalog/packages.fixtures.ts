@@ -40,7 +40,7 @@ function fail(reason: string): never {
 /** Stands in for the call's transaction, which the memory store never reads. */
 export const TX = {} as Transaction;
 
-/** 006:T028 (FR-754): every row held with its renewal switch, off unless planted on. */
+/** Every row held with its teacher. */
 type Held = TeacherPackageRow & { readonly teacherUserId: string };
 
 /** A package as planted: either shape, without its id (006:T004). */
@@ -69,13 +69,9 @@ export class MemoryPackages implements PackagesStore, PreProgrammeRetirementStor
   }
 
   /** A package of the teacher, as written; its id. */
-  plant(
-    teacherUserId: string,
-    row: PlantedPackage,
-    { renewalEnabled = false }: { readonly renewalEnabled?: boolean } = {},
-  ): string {
+  plant(teacherUserId: string, row: PlantedPackage): string {
     const id = randomUUID();
-    this.#rows.set(id, { ...row, id, teacherUserId, renewalEnabled } as Held);
+    this.#rows.set(id, { ...row, id, teacherUserId } as Held);
     return id;
   }
 
@@ -170,7 +166,7 @@ export class MemoryPackages implements PackagesStore, PreProgrammeRetirementStor
     // 006:T004: `isProgramme` turns the package into a programme one, the old three dropped.
     const { isProgramme, prices, ...fields } = change;
     if (isProgramme === true || row.isProgramme) {
-      const { id, subject, isActive, teacherUserId: teacher, renewalEnabled } = row;
+      const { id, subject, isActive, teacherUserId: teacher } = row;
       const kept = row.isProgramme ? row.prices : undefined;
       this.#rows.set(packageId, {
         id,
@@ -181,7 +177,6 @@ export class MemoryPackages implements PackagesStore, PreProgrammeRetirementStor
         isProgramme: true,
         prices: prices ?? kept ?? fail('a programme package with no prices'),
         isActive: fields.isActive ?? isActive,
-        renewalEnabled,
       });
       return true;
     }
@@ -271,49 +266,8 @@ export class MemoryPackages implements PackagesStore, PreProgrammeRetirementStor
     return count;
   }
 
-  /** 006:T028 (FR-754): the teacher's package's renewal switch written; false for another's. */
-  async writeRenewal(
-    _tx: Transaction,
-    teacherUserId: string,
-    packageId: string,
-    enabled: boolean,
-  ): Promise<boolean> {
-    this.log.push(`writeRenewal:${String(enabled)}`);
-    const row = this.#rows.get(packageId);
-    if (row === undefined || row.teacherUserId !== teacherUserId) return false;
-    this.#rows.set(packageId, { ...row, renewalEnabled: enabled });
-    return true;
-  }
-
-  /** 006:T028: the open renewals' window ends planted per package (the switch's lock). */
-  readonly locks = new Map<string, Date>();
-  /** 006:T028: what the late open answers. */
-  lateOpen: Awaited<ReturnType<CatalogUse['openLateRenewals']>> = { opened: [], notOpened: [] };
-
   async openRenewalOnSlot(): Promise<null> {
     return null;
-  }
-
-  async renewalLocksOf(
-    _tx: Transaction,
-    packageIds: readonly string[],
-  ): Promise<ReadonlyMap<string, Date>> {
-    this.log.push('renewalLocksOf');
-    return new Map(
-      packageIds.flatMap((id) => {
-        const until = this.locks.get(id);
-        return until === undefined ? [] : [[id, until] as const];
-      }),
-    );
-  }
-
-  async openLateRenewals(
-    _tx: Transaction,
-    _teacherUserId: string,
-    packageId: string,
-  ): Promise<Awaited<ReturnType<CatalogUse['openLateRenewals']>>> {
-    this.log.push(`openLateRenewals:${packageId}`);
-    return this.lateOpen;
   }
 
   async slotInUse(): Promise<boolean> {

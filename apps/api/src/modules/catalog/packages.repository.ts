@@ -190,10 +190,10 @@ export async function holdsSubject(
 
 /** The teacher's packages, of `packageId` only when named, oldest first (the id is a UUID v7). */
 /**
- * 006:T028 (B-FA; SRS DEC-116, FR-754; ERD §15 rule 93): a teacher's package with its renewal
- * switch, read on a recitation programme package only, as the teacher's list and edits answer it.
+ * A teacher's package as the teacher's list and edits answer it. B-FA lane r2 (2026-12-01, the owner's «لا انا عايز زر التجديد يكون لكل اشتراك»): no renewal switch
+ * here any more; it is each enrollment's (`programmes.renewal_enabled`, booking's).
  */
-export type TeacherPackageRow = PackageRow & { readonly renewalEnabled: boolean };
+export type TeacherPackageRow = PackageRow;
 
 async function readPackages(
   tx: Client,
@@ -216,32 +216,14 @@ async function readPackages(
       price30Piasters: true,
       price45Piasters: true,
       price60Piasters: true,
-      renewalEnabled: true,
     },
   });
-  return rows.map(({ renewalEnabled, ...row }) => ({ ...rowOf(row), renewalEnabled }));
+  return rows.map(rowOf);
 }
 
-/** The teacher's packages, oldest first, with their renewal switch (006:T028). */
+/** The teacher's packages, oldest first. */
 export function packagesOf(tx: Client, teacherUserId: string): Promise<TeacherPackageRow[]> {
   return readPackages(tx, teacherUserId);
-}
-
-/**
- * 006:T028 (FR-754): the teacher's package's renewal switch written, beside its teacher's id;
- * whether it was (false for another teacher's id). The caller holds the teacher's account.
- */
-export async function writeRenewal(
-  tx: Client,
-  teacherUserId: string,
-  packageId: string,
-  enabled: boolean,
-): Promise<boolean> {
-  const { count } = await tx.package.updateMany({
-    where: { id: packageId, teacherUserId },
-    data: { renewalEnabled: enabled },
-  });
-  return count === 1;
 }
 
 /**

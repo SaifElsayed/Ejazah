@@ -76,6 +76,8 @@ import type {
   ProgrammeOfferTerms,
   ProgrammeRequestInput,
   ProgrammeRequestOutput,
+  ProgrammeSetRenewalInput,
+  ProgrammeSetRenewalOutput,
   PackageTrack,
 } from '@ijazah/contracts';
 import type {
@@ -212,6 +214,9 @@ import {
   payWindowStep,
 } from './programmes.rules.js';
 import type { SessionsBetween } from './session-overlap.service.js';
+// 006:T028 amended (B-FA lane r2): the renewal switch per enrollment, and its teacher read.
+import { createRenewalSwitch } from './renewal-switch.service.js';
+import { createRenewals, type RenewalSwitchView } from './renewals.service.js';
 
 /** The programme's availability now (catalog's `programmeAvailabilityOf`, bound to settings). */
 /**
@@ -627,6 +632,15 @@ export interface ProgrammeServices {
     input: ProgrammeActionInput,
     live: Pick<LivePublisher, 'afterCommit'>,
   ): Promise<ProgrammeActionOutput>;
+  /**
+   * 006:T028 amended (B-FA lane r2; SRS DEC-116's note of 2026-12-01): `programme.setRenewal`, the
+   * teacher's renewal switch of one recitation enrollment (`renewal-switch.service.ts`).
+   */
+  setRenewal(
+    teacherUserId: string,
+    input: ProgrammeSetRenewalInput,
+    log: ProgrammeLog,
+  ): Promise<ProgrammeSetRenewalOutput>;
 }
 
 /** The programme's services over `dependencies` (this file's head, THE OFFER; 006:T008 below). */
@@ -649,7 +663,12 @@ export function createProgrammeServices(
     deleteProgrammeCard: dependencies.deleteProgrammeCard ?? noProgrammeCardYet,
     ...(dependencies.clock === undefined ? {} : { clock: dependencies.clock }),
   });
+  // 006:T028 amended (B-FA lane r2): the renewals over the same settings, for the switch and the
+  // teacher's read of it (one rule for both, `renewal-late-open.rules.ts`).
+  const renewals = createRenewals({ settings: dependencies.settings });
+  const renewalSwitch = createRenewalSwitch({ idempotency: dependencies.idempotency, renewals });
   return {
+    setRenewal: (teacherUserId, input, log) => renewalSwitch.setRenewal(teacherUserId, input, log),
     noSuitableTime: (studentUserId, input, live) =>
       assessmentEnds.noSuitableTime(studentUserId, input, live),
     requestRefund: (studentUserId, input, live) =>
@@ -686,6 +705,7 @@ export function createProgrammeServices(
           reminderHours,
           offerHours,
           answerHours,
+          renewalSwitch: renewals.switchOf,
         }),
       );
     },
@@ -2159,6 +2179,14 @@ export async function readProgramme(
     /** 006:T029 (Q-s10 (a)): `assessment_not_held_answer_hours`. */
     readonly answerHours: number;
     readonly store?: ProgrammeReadStore;
+    /**
+     * 006:T028 amended (B-FA lane r2): a recitation enrollment's renewal switch, its lock and the late
+     * turn-on's outcome (`renewals.switchOf`), read for its teacher alone; none read where unbound.
+     */
+    readonly renewalSwitch?: (
+      tx: Transaction,
+      enrollmentId: string,
+    ) => Promise<RenewalSwitchView | null>;
   },
 ): Promise<ProgrammeGetOutput> {
   const store = dependencies.store ?? programmeReadStore;
@@ -2212,6 +2240,11 @@ export async function readProgramme(
   // B-FA lane x (Q-p3): the student's, never read for the teacher.
   const refundRequestOpen =
     userId === view.studentUserId && (await store.refundRequestOpen(tx, enrollmentId));
+  // 006:T028 amended (B-FA lane r2; the owner's «موافق»): the teacher's switch, never the student's.
+  const renewal =
+    isTeacher && view.track === 'recitation' && dependencies.renewalSwitch !== undefined
+      ? await dependencies.renewalSwitch(tx, enrollmentId)
+      : null;
   return {
     state: view.state,
     offerDueAt: isoOrNull(view.offerDueAt),
@@ -2240,6 +2273,28 @@ export async function readProgramme(
     stopRequestOpen,
     assessmentKind: view.assessmentKind,
     refundRequestOpen,
+    ...(renewal === null ? {} : renewalFieldsOf(renewal)),
+  };
+}
+
+/** 006:T028 amended (B-FA lane r2): the teacher's switch fields, each only when it holds. */
+function renewalFieldsOf(
+  renewal: RenewalSwitchView,
+): Pick<ProgrammeGetOutput, 'renewalEnabled' | 'renewalLockedUntil' | 'renewalLateOpen'> {
+  return {
+    renewalEnabled: renewal.renewalEnabled,
+    ...(renewal.lockedUntil === null
+      ? {}
+      : { renewalLockedUntil: renewal.lockedUntil.toISOString() }),
+    ...(renewal.lateOpen === null
+      ? {}
+      : {
+          renewalLateOpen: {
+            state: renewal.lateOpen.state,
+            endedAt: renewal.lateOpen.endedAt.toISOString(),
+            until: renewal.lateOpen.until.toISOString(),
+          },
+        }),
   };
 }
 

@@ -250,6 +250,9 @@ import type {
   ProgrammeRenewInput,
   ProgrammeRequestInput,
   ProgrammeRequestOutput,
+  // B-FA lane r2 (rule d): the renewal switch per enrollment.
+  ProgrammeSetRenewalInput,
+  ProgrammeSetRenewalOutput,
   SessionsCancellationAnswerInput,
   SessionsCancellationAnswerOutput,
   SessionsCancellationRequestInput,
@@ -689,6 +692,8 @@ export interface AppCaller {
     /** 006:T029 (B-FA, rule d): the student's two ends of the assessment, in the same file. */
     noSuitableTime(input: ProgrammeActionInput): Promise<ProgrammeAssessmentEndOutput>;
     requestRefund(input: ProgrammeActionInput): Promise<ProgrammeAssessmentEndOutput>;
+    /** B-FA lane r2 (rule d): the teacher's renewal switch, attacked in the same file. */
+    setRenewal(input: ProgrammeSetRenewalInput): Promise<ProgrammeSetRenewalOutput>;
   };
 }
 
