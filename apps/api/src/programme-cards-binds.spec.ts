@@ -75,7 +75,8 @@ describe('the close hook’s card entry and log, bound in both processes (006:T0
       expect(calls.length).toBeGreaterThan(0);
       for (const properties of calls) {
         expect(properties.get('programmes')).toBe(
-          '{ deleteProgrammeCard: payments.deleteProgrammeCard, log }',
+          // 006:T028 (B-FA lane r, 80402128): the close hook also opens a recitation renewal at its end.
+          '{ deleteProgrammeCard: payments.deleteProgrammeCard, log, renewal: booking.createRenewals({ settings, log }).atEnd, }',
         );
       }
     },
