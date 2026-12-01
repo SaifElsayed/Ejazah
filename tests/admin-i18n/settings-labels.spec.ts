@@ -56,11 +56,16 @@ describe.each(['ar', 'en'] as const)('the settings page labels in %s', (locale) 
     expect(Object.keys(explanations).filter((key) => !registryKeys.includes(key))).toEqual([]);
   });
 
-  it("explains the programme's switch on, off, and that off reactivates no package (006:T021)", () => {
-    const paragraphs = String(explanations['programme_enabled']).split('\n');
-    expect(paragraphs).toHaveLength(3);
-    expect(paragraphs[2]?.startsWith('⚠️')).toBe(true);
-  });
+  // 006:T034 (FR-764; the owner's redesign, 2026-12-01): each track's creation switch says what it
+  // allows, what off refuses, what stays, and what on brings back; nothing of an old style.
+  it.each(['programme_enabled', 'recitation_programme_enabled'])(
+    'explains %s: what it allows, off, what stays, on (006:T034)',
+    (key) => {
+      const paragraphs = String(explanations[key]).split('\n');
+      expect(paragraphs).toHaveLength(4);
+      expect(String(explanations[key])).not.toMatch(/القديمة|old-style|old way/u);
+    },
+  );
 
   // 002:T184 (R3; the owner's «Forced update» answer; DEC-109): what the floor is, 0 = none, the
   // rule for raising it (a security, money or contract reason; 100% on every Play track; release

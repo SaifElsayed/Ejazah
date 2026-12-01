@@ -53,6 +53,44 @@ export const NO_LIMIT_KEYS: ReadonlySet<string> = new Set([
   'free_assessment_daily_cap_ijazah',
 ]);
 
+// 006:T033 (B-FA; FR-763) and T034 (FR-764; the owner's redesign of 2026-12-01: «زر بيوقف انشاء
+// باقات مسار تسميع جديدة عند فتحه وزر بيوقف انشاء باقات اجازة جديدة عند فتحه»; «لا مينفعش يفتحها»):
+// the top switches' words. A switch is on at 1 (its value, or else its default). What each act does,
+// one line each, as the server does it: a track's creation switch off refuses a teacher's new package
+// in the track and the reactivation of his own stopped one (`package_creation_off`), while the active
+// packages stay shown and bookable and running enrollments go on; on lets both again; the turn-on
+// retires nothing. bookAgain's turn-off hides the button and refuses (`feature_off`), a booking made
+// before staying payable. A switch with no lines here says the generic «applies at once».
+export type SwitchAct = 'on' | 'off';
+
+/** Whether a switch is on: 1, its value or else its default. */
+export function switchIsOn(setting: Pick<AdminSetting, 'value' | 'default'>): boolean {
+  return (setting.value ?? setting.default) === 1;
+}
+
+export const SWITCH_EFFECTS: Readonly<
+  Record<string, Readonly<Record<SwitchAct, readonly MessageKey[]>>>
+> = {
+  programme_enabled: {
+    on: ['admin.settings.switch.effects.ijazahOn'],
+    off: ['admin.settings.switch.effects.ijazahOff', 'admin.settings.switch.effects.keptActive'],
+  },
+  recitation_programme_enabled: {
+    on: ['admin.settings.switch.effects.recitationOn'],
+    off: [
+      'admin.settings.switch.effects.recitationOff',
+      'admin.settings.switch.effects.keptActive',
+    ],
+  },
+  book_again_enabled: {
+    on: ['admin.settings.switch.effects.bookAgainShow'],
+    off: [
+      'admin.settings.switch.effects.bookAgainHide',
+      'admin.settings.switch.effects.bookAgainKept',
+    ],
+  },
+};
+
 /** The groups in the page's order: the contract's. */
 export const GROUP_ORDER: readonly Group[] = settingGroup.options;
 
@@ -242,6 +280,17 @@ const REFUSED: Readonly<Record<Refusal, MessageKey>> = {
 
 function isRefusal(code: string): code is Refusal {
   return Object.hasOwn(REFUSED, code);
+}
+
+/** 006:T033: a top switch's refused change; a wrong or missing word (`confirmation_word`) in words. */
+export function switchFailure(error: unknown): ErrorMessage {
+  if (
+    errorCodeOf(error) === 'VALIDATION_FAILED' &&
+    errorDetailsOf(error).some(({ code }) => code === 'confirmation_word')
+  ) {
+    return { key: 'admin.settings.refused.confirmationWord' };
+  }
+  return changeFailure(error, '');
 }
 
 /** The words of a refused change; `bounds` is the setting's, said with an out-of-bounds value. */

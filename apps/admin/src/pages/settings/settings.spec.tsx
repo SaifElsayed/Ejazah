@@ -13,7 +13,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { formattingTag, type MessageKey, setLocale, translate } from '../../i18n';
 import { formatPounds } from '../../lib/format';
-import { actionText } from '../audit/actions';
 import {
   currentPath,
   inBothLocales,
@@ -520,26 +519,11 @@ describe('the assessment’s fee typed in pounds (006:T002, Q-6, Q-B1 (a))', () 
   });
 });
 
-// 006:T002 (SRS DEC-110; the note under T002, Q-3 (a)(a)): the switch's turn-on writes its own
-// audit entry, `packages.retired_by_switch`, on the switch's key; the audit list names it by the
-// catalogue's sentence in both languages, never by the stored code.
-describe('the switch’s audit entry by name (006:T002, Q-3)', () => {
-  it('packages.retired_by_switch reads its sentence in Arabic and in English', () => {
-    const action = 'packages.retired_by_switch';
-    expect(actionText(action, (key: MessageKey) => translate('ar', key))).toBe(
-      'إيقاف باقات الإجازة القديمة عند تشغيل البرنامج',
-    );
-    expect(actionText(action, (key: MessageKey) => translate('en', key))).toBe(
-      'Deactivate the old ijazah packages when the programme is turned on',
-    );
-  });
-});
-
 // 006:T021 (B-P4's conflict check, Q-7, the owner's design, 2026-11-25: «لكل الزراير»): beside each
 // setting's name an «i» button, named for its setting, whose hover hint says «اضغط للشرح»; a press
 // opens a dialog titled by the setting's name with its explanation (`admin.settings.explain.<key>`),
-// each line a paragraph. `programme_enabled`'s says what turning it on and off does, and that off
-// reactivates no package.
+// each line a paragraph. `programme_enabled`'s (006:T034, the creation switch) says what it allows,
+// what off refuses, what stays, and what on brings back.
 const explainOf = (key: string) => `admin.settings.explain.${key}` as MessageKey;
 
 async function explanation(setting: { readonly key: string }, t: Translate = ar) {
@@ -579,15 +563,15 @@ describe('the «i» beside each setting (006:T021, Q-7)', () => {
     );
   });
 
-  it('explains the programme’s switch: on, off, and that off reactivates no package', async () => {
+  it('explains the ijazah track’s creation switch: what it allows, off, what stays, on', async () => {
     const programmeEnabled = {
       key: 'programme_enabled',
-      value: 0,
-      default: 0,
+      value: 1,
+      default: 1,
       bounds: { shape: 'number', value: from(0, 1) },
       unit: 'count',
       group: 'booking',
-      srsRow: 'Programme: the programme turned on (off: ijazah-track Packages sold as before)',
+      srsRow: 'Ijazah track: creating new packages',
     } as const;
     const api = fakeApi();
     api.settings.list.query.mockResolvedValue({ items: [programmeEnabled] });
@@ -597,8 +581,7 @@ describe('the «i» beside each setting (006:T021, Q-7)', () => {
         const { dialog } = await explanation(programmeEnabled, t);
         const paragraphs = paragraphsOf(dialog);
         expect(paragraphs).toEqual(t(explainOf('programme_enabled')).split('\n'));
-        expect(paragraphs).toHaveLength(3);
-        expect(paragraphs[2]?.startsWith('⚠️')).toBe(true);
+        expect(paragraphs).toHaveLength(4);
         fireEvent.click(
           dialog.getByRole('button', { name: t('admin.settings.explainButton.close') }),
         );
