@@ -38,8 +38,6 @@ const TEACHER = '019a4a00-0000-7000-8000-000000000005';
 const SLOT = '019a4a00-0000-7000-8000-000000000006';
 const HOLD = '019a4a00-0000-7000-8000-000000000007';
 const PAID_AT = new Date('2026-11-03T07:59:00Z');
-/** 006:T009: an offer's pay_by_at, the offer + 48 hours, after NOW. */
-const PAY_BY = new Date('2026-11-04T10:00:00Z');
 
 const SETTINGS: Record<string, number> = {
   slot_hold_ttl_minutes: 10,
@@ -120,7 +118,6 @@ function locked(overrides: Partial<LockedEnrollment>): LockedEnrollment {
     // 006:T006 (rule d): no programme unless the world names one.
     programmeState: null,
     // 006:T009 (rule d): no programme, no pay_by.
-    programmePayByAt: null,
     ...overrides,
   };
 }
@@ -177,6 +174,8 @@ function harness(world: World) {
       programmePaid.push(`${payment.plan} ${String(payment.monthsPaid)}`);
     },
     // 006:T009, PR #156 r2 Follow-up 1: no instant of the job's; the marker reads the database's.
+    // 006:T035 (B-FA lane k, rule d; FR-765): the database's clock under the locks, NOW here.
+    clock: async () => NOW,
     markConfirmed: async (...args: unknown[]) => {
       expect(args.slice(1)).toEqual([PAYMENT]);
       calls.push('mark confirmed');
@@ -827,7 +826,6 @@ describe('confirm-enrollment: a month paid, the path with no hold (006:T006; FR-
     snapshotDurationMinutes: 60,
     programmeState: state,
     // 006:T009: the offer's 48 hours end on Wednesday 2026-11-04 at 10:00Z.
-    programmePayByAt: PAY_BY,
   });
   /** Month 1's four sessions after the assessment, the last ending 2026-12-03 08:00Z. */
   const monthOne = [
@@ -890,9 +888,10 @@ describe('confirm-enrollment: a month paid, the path with no hold (006:T006; FR-
     );
   });
 
-  // 006:T009 (the conflict check's settled reading): the first payment's sessions start at the first
-  // weekly occurrence after pay_by_at, with no lead, so none falls inside the 48 hours.
-  it('generates the rest in full, every session from 2 with its month, from after pay_by_at with no lead', async () => {
+  // 006:T009 (the conflict check's settled reading): the first payment's sessions. 006:T035 (B-FA lane
+  // k; FR-765; the owner's «تبدأ من أول حد …»): from the first weekly occurrence at least the lead after
+  // the confirmation by the database's clock, never after pay_by_at (an early payment does not wait).
+  it('generates the rest in full, every session from 2 with its month, from the confirmation with the lead (006:T035)', async () => {
     const recorded = await run(
       paid({
         kind: 'rest_in_full',
@@ -902,7 +901,7 @@ describe('confirm-enrollment: a month paid, the path with no hold (006:T006; FR-
     );
     expect(recorded.calls).toEqual([
       ...PREAMBLE,
-      'generate 10 from 2 months 1,1,1,1,2,2,2,2,3,3 after 2026-11-04T10:00:00.000Z lead 0',
+      'generate 10 from 2 months 1,1,1,1,2,2,2,2,3,3 after 2026-11-03T08:00:00.000Z lead 24',
       'mark confirmed',
     ]);
   });
@@ -922,12 +921,13 @@ describe('confirm-enrollment: a month paid, the path with no hold (006:T006; FR-
         sessions: [],
       }),
     );
+    // 006:T035 (rule d): from the confirmation with the lead.
     expect(recorded.calls).toContain(
-      'generate 10 from 1 months 1,1,1,1,2,2,2,2,3,3 after 2026-11-04T10:00:00.000Z lead 0',
+      'generate 10 from 1 months 1,1,1,1,2,2,2,2,3,3 after 2026-11-03T08:00:00.000Z lead 24',
     );
   });
 
-  it('generates month 1’s four sessions from 2, from after pay_by_at with no lead (006:T009)', async () => {
+  it('generates month 1’s four sessions from 2, from the confirmation with the lead (006:T035)', async () => {
     const recorded = await run(
       paid({
         kind: 'instalment',
@@ -938,12 +938,12 @@ describe('confirm-enrollment: a month paid, the path with no hold (006:T006; FR-
     );
     expect(recorded.calls).toEqual([
       ...PREAMBLE,
-      'generate 4 from 2 months 1,1,1,1 after 2026-11-04T10:00:00.000Z lead 0',
+      'generate 4 from 2 months 1,1,1,1 after 2026-11-03T08:00:00.000Z lead 24',
       'mark confirmed',
     ]);
   });
 
-  it('generates month 1 after the assessment’s make-up when it ends after pay_by_at (006:T009)', async () => {
+  it('generates month 1 after the assessment’s make-up when it ends past the lead (006:T035)', async () => {
     const recorded = await run(
       paid({
         kind: 'instalment',
@@ -961,19 +961,19 @@ describe('confirm-enrollment: a month paid, the path with no hold (006:T006; FR-
   });
 
   // 006:T015 (PR #158 r1 Follow-up 3, settled by its text): a first payment confirmed after
-  // `pay_by_at` (paid in time, processed late) starts after the confirm instant, with no lead, so no
-  // session is written already begun.
+  // `pay_by_at` (paid in time, processed late) starts after the confirm instant. 006:T035 (rule d;
+  // FR-765): with the lead, as every month.
   it('generates month 1 after the confirm instant when it is processed after pay_by_at (006:T015, FU3)', async () => {
     const recorded = await run(
       paid({
         kind: 'instalment',
         instalmentMonth: 1,
-        enrollment: { ...offered('offered'), programmePayByAt: new Date('2026-11-01T10:00:00Z') },
+        enrollment: offered('offered'),
         sessions: [{ sequenceNumber: 1, endsAt: new Date('2026-10-29T08:00:00Z') }],
       }),
     );
     expect(recorded.calls.filter((call) => call.startsWith('generate'))).toEqual([
-      'generate 4 from 2 months 1,1,1,1 after 2026-11-03T08:00:00.000Z lead 0',
+      'generate 4 from 2 months 1,1,1,1 after 2026-11-03T08:00:00.000Z lead 24',
     ]);
   });
 
@@ -981,12 +981,12 @@ describe('confirm-enrollment: a month paid, the path with no hold (006:T006; FR-
     const recorded = await run(
       paid({
         kind: 'rest_in_full',
-        enrollment: { ...offered('offered'), programmePayByAt: new Date('2026-11-01T10:00:00Z') },
+        enrollment: offered('offered'),
         sessions: [{ sequenceNumber: 1, endsAt: new Date('2026-10-29T08:00:00Z') }],
       }),
     );
     expect(recorded.calls.filter((call) => call.startsWith('generate'))).toEqual([
-      'generate 10 from 2 months 1,1,1,1,2,2,2,2,3,3 after 2026-11-03T08:00:00.000Z lead 0',
+      'generate 10 from 2 months 1,1,1,1,2,2,2,2,3,3 after 2026-11-03T08:00:00.000Z lead 24',
     ]);
   });
 
@@ -1171,7 +1171,6 @@ describe('confirm-enrollment: the programme’s payment written (006:T009, Q-C1 
     snapshotSessionCount: 11,
     snapshotDurationMinutes: 60,
     programmeState: state,
-    programmePayByAt: PAY_BY,
   });
   const assessmentOnly = [{ sequenceNumber: 1, endsAt: new Date('2026-10-29T08:00:00Z') }];
 

@@ -697,6 +697,8 @@ read «ماتمّتش (باتفاق الطرفين)» and offers a make-up; the 
   > The example reads **1,225**, not 1,400: the untaken sessions are refunded by their own orders (`programmePlaces`).
   > The rest paid in full is 2,400 − 300 = 2,100, 175 a session over 12, so 7 untaken refund 1,225; the teacher's
   > release is 210 + 5 × 122.50 = 822.50 and the platform's part 352.50; the fee is not refunded.
+  > *(Note 2026-12-01, T035, FR-765: a recitation offer is one month, at most 4 sessions.)* The example becomes
+  > 4 × 200 = 800 EGP, the fee 300 (the rest in full 500, 125 a session), 2 sessions taken: the Student 250, the Teacher 0, the platform 550; the excused release's cap 210 + 2 × 87.50 = 385.00.
   > *(Note 2026-12-01, owner Q-m2 re-asked, SRS DEC-119.)* The teacher's dropout releases **nothing** to the teacher:
   > not the assessment, the sessions delivered or the sessions the student missed. The student's refund is unchanged,
   > 1,225; the teacher 0; the platform 1,175. The 822.50 above no longer holds.
@@ -793,6 +795,8 @@ read «ماتمّتش (باتفاق الطرفين)» and offers a make-up; the 
   is paid until it is executed in Paymob». An unmarked one MAY be cancelled by an administrator, with a reason and one
   audit entry, the row kept, and the correct amount added again (the owner's (b)); a marked one MUST NOT be cancelled
   and a cancelled one MUST NOT be marked; a cancelled one MUST leave the due lists and the teacher's dues.
+  > *(Note 2026-12-01, T035, FR-765.)* The example becomes 4 × 200, the fee 300, 2 taken: the cap 210 + 2 × 87.50 =
+  > 385.00 (was 822.50).
 
 **The top switches (added 2026-12-01, the owner, typed in B-FA's implementing session: «عايز زرار دايما يفتح الحاجة
 ويقفلها عشان لو لقينا ثغره فحاجة نقفلها», narrowed to one new switch; «الزراير اللي هي محطوطة فوق لوحدها دي يبقى
@@ -825,6 +829,18 @@ read «ماتمّتش (باتفاق الطرفين)» and offers a make-up; the 
   `bookAgain`, the renewal and the free offer MUST go on. No reader other than the create and the reactivation gates on
   them; `platform.publicConfig` MUST answer `packageCreation` (`ijazah`, `recitation`) from them, so the phone
   disables «create package» beforehand. A turn-on MUST deactivate nothing and record no `packages.retired_by_switch`.
+
+**The pay window, the first session, recitation one month (added 2026-12-01, the owner, typed in B-FA's review session 2026-12-01: «لو ما دفعش في الـ 48 ساعة خليهم 72 ساعة», «تبدأ من أول حد … مش المفروض لو دفع علطول لو اكتر من 24 ساعة على الحلقة الاوى يبقى هي دي انما لو اقل يبقى اللي البداية من اللي بعدها», «التسميع بيبقى بالشهر … فالحصص المختارة تبقى جوه نطاق الشهر», then «24 ساعة خليها 12 ساعة / موافق على الباقي»; and «موافق أ» on the shared lead; SRS FR-BOOK-15's, DEC-94's,
+DEC-114's, DEC-116's, DEC-119's and DEC-120's notes)**
+
+- **FR-765**: `programme_pay_rest_hours` MUST default to 72 (both tracks) and `programme_pay_reminder_hours` be
+  bounded 1 to 71. The first regular session after the rest's (or month 1's) payment MUST be the first occurrence of
+  the enrollment's weekly time that starts at least `first_session_lead_hours` (12 by default, was 24) after the
+  payment's confirmation by the database's clock, never after the pay window's end; the boundary is admitted (Sunday
+  18:00: paid Sunday 06:00, this Sunday; 06:00:00.001, next). A recitation offer MUST carry at most 4 sessions per
+  weekly time of the enrollment (1 today, so 4), refused `CONFLICT` `recitation_sessions_above_month` with nothing
+  written; the teacher's offer read MUST answer that maximum (`offerTerms.maxSessionCount`) so the form shows it
+  before a press. The worked example: 4 × 200 = 800 EGP, the fee 300 (the rest in full 500, 125 a session), 2 sessions taken: the Student 250, the Teacher 0, the platform 550; the excused release's cap 210 + 2 × 87.50 = 385.00.
 
 ### Key Entities _(include if feature involves data)_
 

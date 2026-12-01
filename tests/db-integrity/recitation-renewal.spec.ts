@@ -7,8 +7,9 @@
 //
 //   - AT THE END. A recitation programme completed with its switch on opens its renewal on the
 //     completion's transaction: a new enrollment of the same student and weekly time, `confirmed`
-//     with no order and no session, its programme `offered`, `none`, `recitation`, the same 12
-//     sessions of 45 minutes at the package's price now (12 × 250 = 3,000 EGP), the texts copied, no
+//     with no order and no session, its programme `offered`, `none`, `recitation`, the same 4
+//     sessions of 45 minutes at the package's price now (4 × 250 = 1,000 EGP; 006:T035, FR-765: a
+//     recitation programme is at most a month, the example was 12 × 250), the texts copied, no
 //     month count, `pay_by_at` = its opening + `renewal_pay_days` (5), and the switch inherited (on).
 //     Switch off: none.
 //   - THE LATE TURN-ON, ONE RULE FOR THE READ AND THE PROCEDURE. Ended 7 days ago: the teacher's
@@ -71,7 +72,7 @@ const FEE = 30_000;
 const SETTINGS: Record<string, unknown> = {
   slot_hold_ttl_minutes: 10,
   slot_hold_grace_minutes: 5,
-  first_session_lead_hours: 24,
+  first_session_lead_hours: 12,
   slot_release_buffer_weeks: 0,
   enrollment_restore_window_days: 14,
   ban_restore_window_days: 14,
@@ -245,7 +246,8 @@ async function teacher(): Promise<Teacher> {
 }
 
 /**
- * A recitation programme of 12 sessions of 45 minutes on the teacher's weekly time, in `status`,
+ * A recitation programme of 4 sessions of 45 minutes (006:T035, FR-765: a month at most) on the
+ * teacher's weekly time, in `status`,
  * its renewal switch as given (B-FA lane r2: each enrollment's).
  */
 async function programmeOf(
@@ -260,8 +262,8 @@ async function programmeOf(
       teacherUserId: on.teacherId,
       packageId: on.packageId,
       slotId: on.slotId,
-      snapshotPricePiasters: 300_000n,
-      snapshotSessionCount: 13,
+      snapshotPricePiasters: 100_000n,
+      snapshotSessionCount: 5,
       snapshotDurationMinutes: 45,
       snapshotSubjectId: on.subjectId,
       snapshotSlotTimezone: CAIRO,
@@ -284,7 +286,7 @@ async function programmeOf(
       readiness: 'جاهز',
       expectedLength: 'ثلاثة أشهر',
       offeredAt: new Date('2026-08-02T07:00:00Z'),
-      payByAt: new Date('2026-08-04T07:00:00Z'),
+      payByAt: new Date('2026-08-05T07:00:00Z'),
       paymentPlan: 'in_full',
       renewalEnabled,
       ...(status === 'completed'
@@ -420,9 +422,9 @@ describe('the renewal at the end (006:T028, FR-754; B-FA lane r2: the enrollment
     const renewal = await renewalOf(on, student);
     expect(renewal).not.toBeNull();
     expect(renewal?.slotId).toBe(on.slotId);
-    expect(renewal?.snapshotSessionCount).toBe(12);
+    expect(renewal?.snapshotSessionCount).toBe(4);
     expect(renewal?.snapshotDurationMinutes).toBe(45);
-    expect(renewal?.snapshotPricePiasters).toBe(300_000n);
+    expect(renewal?.snapshotPricePiasters).toBe(100_000n);
     expect(renewal?.programme).toMatchObject({
       state: 'offered',
       track: 'recitation',
@@ -541,7 +543,7 @@ describe('the late turn-on: the read and the procedure agree (006:T028, FR-754; 
         enrollmentId: ended,
         teacherUserId: on.teacherId,
         studentUserId: student,
-        sequenceNumber: 12,
+        sequenceNumber: 4,
         scheduledDateLocal: new Date('2026-10-01T00:00:00Z'),
         scheduledStartTimeLocal: new Date('1970-01-01T09:00:00Z'),
         timezone: CAIRO,

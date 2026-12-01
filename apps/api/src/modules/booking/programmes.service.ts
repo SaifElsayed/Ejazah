@@ -212,8 +212,10 @@ import {
   offerDueOf,
   offerOpenOn,
   type OfferBasis,
+  offerSessionCountMaxOf,
   payByPassed,
   payWindowStep,
+  WEEKLY_TIMES_PER_ENROLLMENT,
 } from './programmes.rules.js';
 import type { SessionsBetween } from './session-overlap.service.js';
 // 006:T028 amended (B-FA lane r2): the renewal switch per enrollment, and its teacher read.
@@ -803,6 +805,17 @@ class ProgrammeOffers {
     if (now.getTime() > window.offerDueAt.getTime()) throw this.#refused(ids, 'offer_due_passed');
     if (input.sessionCount < 1 || input.sessionCount > MAX_PROGRAMME_SESSION_COUNT) {
       throw this.#refused(ids, 'count_out_of_bounds');
+    }
+    // 006:T035 (FR-765): a recitation offer is one month of the enrollment's weekly times.
+    if (
+      input.sessionCount >
+      offerSessionCountMaxOf(
+        enrollment.track,
+        WEEKLY_TIMES_PER_ENROLLMENT,
+        MAX_PROGRAMME_SESSION_COUNT,
+      )
+    ) {
+      throw this.#refused(ids, 'recitation_sessions_above_month');
     }
     const slot = await store.readSlot(tx, enrollment.slotId);
     // `enrollments.slot_id` is a foreign key to the slot (ERD `enrollments`).
@@ -2218,7 +2231,15 @@ export async function readProgramme(
   const offerTerms =
     isTeacher &&
     (await offerOpen(tx, view, at, dependencies.offerHours, store, dependencies.answerHours))
-      ? await store.offerTermsOf(tx, enrollmentId)
+      ? {
+          ...(await store.offerTermsOf(tx, enrollmentId)),
+          // 006:T035 (FR-765): the offer's own cap, shown before a press.
+          maxSessionCount: offerSessionCountMaxOf(
+            view.track,
+            WEEKLY_TIMES_PER_ENROLLMENT,
+            MAX_PROGRAMME_SESSION_COUNT,
+          ),
+        }
       : null;
   const stopRequestOpen = isTeacher && (await store.stopRequestOpen(tx, enrollmentId));
   // B-FA lane x (Q-p3): the student's, never read for the teacher.

@@ -241,8 +241,7 @@
         "sessionsReviewViewed": "View a session's connection record",
         "settings": {
           "changed": "Change a setting",
-          "listed": "View settings",
-          "retiredBySwitch": "Deactivate the old ijazah packages when the programme is turned on"
+          "listed": "View settings"
         },
         "studentBan": "Ban student",
         "studentReinstate": "Reinstate student",
@@ -3048,7 +3047,7 @@
         "price_average_min_teachers": "The fewest other teachers needed for the package editor to show the average price per session. Below it no average is shown, so no single teacher’s price is revealed.",
         "programme_charge_inquiry_tries": "How many times Paymob is asked about an automatic charge it has not answered, once per payment order’s lifetime, before a «charge unanswered» item opens for the administration.",
         "programme_charge_retry_days": "The days after a failed automatic charge on which the saved card is charged again, at most four times, only on a soft decline. A hard decline is never retried.",
-        "programme_enabled": "On: the old-style ijazah-track packages are deactivated, with one audit entry recording their count, and programme packages and assessments open.\nOff: no new programme package or assessment, and teachers create ijazah-track packages the old way; running programmes go on.\n⚠️ Turning it off reactivates no package deactivated when it was turned on.",
+        "programme_enabled": "Lets ijazah-track teachers create new packages and activate a package of theirs that is stopped.\nWhen turned off: a teacher can neither create a new ijazah-track package nor activate a stopped one of theirs; the server refuses both.\nPackages active before the turn-off stay shown and can be booked, and running enrollments go on as they are.\nWhen turned on: teachers can create new packages and activate stopped ones again.",
         "programme_offer_hours": "The hours the teacher has after the assessment to send the offer. If none is sent an administration item opens and the programme does not end by itself. Also the length of an administrator’s extension of this time.",
         "programme_pay_reminder_hours": "The hours before the deadline to pay the rest from which the student sees the «pay before…» line on the enrollment’s card and page. 1 to 47.",
         "programme_pay_rest_hours": "The hours the student has, from the offer, to pay the rest. After them the offer lapses and the assessment fee is kept. But if the teacher’s payout account is not verified when they end, the offer does not lapse: it becomes an item for the administration to decide. Also the length of an administrator’s extension of this time.",
@@ -3102,7 +3101,7 @@
         "rate_limit_user_report": "Reports one user makes about others within the window. Anything over the limit is refused until the window passes.",
         "recitation_assessment_duration_minutes": "The recitation assessment session's length in minutes: 30, 45 or 60.",
         "recitation_assessment_price_piasters": "The recitation assessment's fee, one amount for every recitation teacher. While it is zero no recitation programme package is published, no recitation assessment is booked and no free offer of this track can be turned on.",
-        "recitation_programme_enabled": "On: recitation programme packages and their assessments open, and the old-style recitation packages are deactivated, with one audit entry recording their count.\nOff: no new recitation programme package or assessment, and recitation packages are sold as before; running programmes go on.\n⚠️ Turning it off reactivates no package deactivated when it was turned on.",
+        "recitation_programme_enabled": "Lets recitation-track teachers create new packages and activate a package of theirs that is stopped.\nWhen turned off: a teacher can neither create a new recitation-track package nor activate a stopped one of theirs; the server refuses both.\nPackages active before the turn-off stay shown and can be booked, and running enrollments go on as they are.\nWhen turned on: teachers can create new packages and activate stopped ones again.",
         "reminder_offsets_minutes": "When both parties are reminded before each session, in minutes before it starts; one value per reminder.",
         "renewal_late_open_days": "If a teacher turns the renewal switch on after a recitation package has ended, its renewal still opens within this many days of the end, and only while its weekly time is free. Example: 7 days; ended Monday, it can open until the next Monday; on day 8 it cannot.",
         "repeated_absence_flag_count": "The number of teacher no-shows in one enrollment after which the enrollment shows the «repeated absence» mark, to administrators only. No number ends an enrollment by itself.",
@@ -3202,10 +3201,10 @@
         "price_average_min_teachers": "Fewest teachers for the average price",
         "programme_charge_inquiry_tries": "Ijazah programme: unanswered asks about an automatic charge before an Administrator item",
         "programme_charge_retry_days": "Ijazah programme: retry days of a failed automatic charge",
-        "programme_enabled": "Ijazah programme: turned on",
+        "programme_enabled": "Ijazah track: creating new packages",
         "programme_offer_hours": "Ijazah programme: time to send the offer after the assessment",
         "programme_pay_reminder_hours": "Ijazah programme: hours before the deadline to pay the rest that the payment reminder shows",
-        "recitation_programme_enabled": "Recitation programme: turned on",
+        "recitation_programme_enabled": "Recitation track: creating new packages",
         "recitation_assessment_price_piasters": "Recitation programme: the assessment's fee",
         "recitation_assessment_duration_minutes": "Recitation programme: the assessment session's length",
         "assessment_teacher_share_percent": "The assessment: the teacher's share of a paid assessment's fee",
@@ -3313,7 +3312,8 @@
       "refused": {
         "invalid": "The value is not in this setting's form: a number, a list of numbers separated by commas, a limit with a window, or a text. Nothing changed.",
         "outOfBounds": "The value is outside this setting's bounds: {bounds}. Nothing changed.",
-        "unknown": "The platform does not know this setting. Nothing changed; read the page again."
+        "unknown": "The platform does not know this setting. Nothing changed; read the page again.",
+        "confirmationWord": "The typed word does not match this action. Nothing changed."
       },
       "reminderOffsets": {
         "hint": "Before every session a reminder reaches both parties at these times.",
@@ -3341,7 +3341,33 @@
         "missing": "Not set",
         "rateLimit": "{limit} per {window} s"
       },
-      "withinMinute": "Applies within 60 s"
+      "withinMinute": "Applies within 60 s",
+      "top": {
+        "title": "On/off switches",
+        "lede": "Each switch here turns a feature on or off for everyone at once, in three steps. Press «i» to see what it does.",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        },
+        "turnOnA11y": "Turn on: {setting}",
+        "turnOffA11y": "Turn off: {setting}",
+        "freeOffer": "Free offer: {track}",
+        "freeOfferHint": "Turned on and off in its three steps on the «Ijazah programmes» page."
+      },
+      "switch": {
+        "onLede": "«{setting}» is off now. Once turned on, it is on for everyone at once.",
+        "offLede": "«{setting}» is on now. Once turned off, it is off for everyone at once.",
+        "effects": {
+          "bookAgainShow": "The «Book again» button shows again for every student who attended an assessment session with the teacher.",
+          "bookAgainHide": "The «Book again» button disappears from the app, and the server refuses any new booking made this way.",
+          "bookAgainKept": "A booking made before it was turned off stays as it is, and the student can pay it.",
+          "ijazahOn": "Ijazah-track teachers can create new packages and activate a stopped package of theirs.",
+          "ijazahOff": "Ijazah-track teachers can neither create a new package nor activate a stopped one of theirs; the server refuses both.",
+          "recitationOn": "Recitation-track teachers can create new packages and activate a stopped package of theirs.",
+          "recitationOff": "Recitation-track teachers can neither create a new package nor activate a stopped one of theirs; the server refuses both.",
+          "keptActive": "Packages active now stay shown and can be booked, and running enrollments go on as they are."
+        }
+      }
     },
     "shared": {
       "correction": {

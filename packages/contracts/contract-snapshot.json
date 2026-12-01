@@ -93,6 +93,7 @@
         "length_exceeds_slot",
         "not_awaiting_offer",
         "offer_due_passed",
+        "recitation_sessions_above_month",
         "teacher_not_active"
       ],
       "programmePayRefusal": [
@@ -5411,6 +5412,7 @@
           "$.offer.total_piasters": { "required": true, "type": "integer" },
           "$.offerDueAt": { "required": true, "type": "null|string" },
           "$.offerTerms": { "required": true, "type": "null|object" },
+          "$.offerTerms.maxSessionCount": { "type": "integer" },
           "$.offerTerms.prices": { "required": true, "type": "object" },
           "$.offerTerms.prices.m30_piasters": { "required": true, "type": "integer" },
           "$.offerTerms.prices.m45_piasters": { "required": true, "type": "integer" },

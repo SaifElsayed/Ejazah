@@ -165,11 +165,13 @@ export const programmeChargeRetryDays = z
  * The reminder's most hours (006:T019; SRS §3.14, DEC-114: «hours, 1 to 47»): below the 48 hours to
  * pay the rest by default, so the line never shows from the offer's own instant.
  */
-const PROGRAMME_PAY_REMINDER_HOURS_MAX = 47;
+// 006:T035 (B-FA lane k; FR-765): below the 72 hours to pay the rest (was 47 under the 48).
+const PROGRAMME_PAY_REMINDER_HOURS_MAX = 71;
 
 /**
  * `programme_pay_reminder_hours` (006:T019; SRS §3.14, DEC-114; B-P4's conflict check, Q-5 (b)): the
- * hours before `payBy` from which the student's «pay before» line shows, a whole number from 1 to 47.
+ * hours before `payBy` from which the student's «pay before» line shows, a whole number from 1 to 71
+ * (006:T035; was 1 to 47).
  * The read site's schema: booking's `programme.get` and enrollment reads import it from here.
  */
 export const programmePayReminderHours = z.int().min(1).max(PROGRAMME_PAY_REMINDER_HOURS_MAX);
@@ -586,7 +588,8 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     'hours',
     'booking',
     'First session lead after confirmation (hours)',
-    24,
+    // 006:T035 (B-FA lane k; FR-765; the owner's «موافق أ», 2026-12-01): was 24.
+    12,
     { min: 0 },
   ),
   checkout_processing_poll_seconds: whole(
@@ -737,7 +740,8 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     'hours',
     'booking',
     'Programme: time to pay the rest after the assessment (hours)',
-    48,
+    // 006:T035 (B-FA lane k; FR-765; the owner's «خليهم 72 ساعة», 2026-12-01): was 48.
+    72,
   ),
   programme_stop_request_days: whole(
     positiveWhole,
@@ -778,7 +782,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     programmePayReminderHours,
     'hours',
     'booking',
-    "Programme: hours before the deadline to pay the rest that the Student's reminder line shows (hours, 1 to 47)",
+    "Programme: hours before the deadline to pay the rest that the Student's reminder line shows (hours, 1 to 71)",
     12,
     { min: 1, max: PROGRAMME_PAY_REMINDER_HOURS_MAX },
   ),

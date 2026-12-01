@@ -13,6 +13,12 @@
 // setting's name, the design system's «i» button (`InfoButton`): its hover hint «اضغط للشرح», a press
 // opens the setting's explanation, `admin.settings.explain.<key>` (one per registry key, both
 // catalogues, `tests/admin-i18n/settings-labels.spec.ts`). It writes nothing.
+//
+// 006:T033 (B-FA; FR-763; the owner's top switches, 2026-12-01): the keys `settings.list` names in
+// `topSwitches` come first, in its order (`TopSwitchesSection`, each with its explanation in a
+// window and its 3-step turn-on and turn-off), above a divider (the document's own separator; the
+// design system has no divider of its own); every other setting follows under its group as before,
+// and no top key is drawn there, so the plain change dialog never opens for one.
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
@@ -32,6 +38,7 @@ import { type Locale, type MessageKey, type MessageValues, useLocale, useT } fro
 import { errorMessageKey } from '../../lib/error-message';
 import { type SettingRow, useSettings } from './queries';
 import { SettingDialog } from './SettingDialog';
+import { TopSwitchesSection } from './TopSwitches';
 import {
   boundsText,
   GROUP_LABEL,
@@ -169,8 +176,14 @@ export function AdminSettings() {
       );
     }
     const explainValues = explainValuesOf(listed.items);
-    return GROUP_ORDER.map((group) => {
-      const settings = listed.items.filter((setting) => setting.group === group);
+    const topKeys = listed.topSwitches ?? [];
+    const switches = topKeys.flatMap((key) => {
+      const row = listed.items.find((setting) => setting.key === key);
+      return row === undefined ? [] : [row];
+    });
+    const rest = listed.items.filter((setting) => !topKeys.includes(setting.key));
+    const groups = GROUP_ORDER.map((group) => {
+      const settings = rest.filter((setting) => setting.group === group);
       if (settings.length === 0) return null;
       return (
         <section key={group} className="section" aria-label={t(GROUP_LABEL[group])}>
@@ -195,6 +208,15 @@ export function AdminSettings() {
         </section>
       );
     });
+    return switches.length === 0 ? (
+      groups
+    ) : (
+      <>
+        <TopSwitchesSection switches={switches} />
+        <hr />
+        {groups}
+      </>
+    );
   })();
 
   return (

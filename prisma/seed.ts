@@ -161,7 +161,8 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   ['rate_limit_provider_nonce_budget', { limit: 1000, window_seconds: 900 }],
   // T002 (Phase 2, specs/003-booking/data-model.md §4): the first session's lead, the three numbers
   // the phone polls a checkout by (FR-383), and the discovery page's size.
-  ['first_session_lead_hours', 24],
+  // 006:T035 (B-FA lane k; FR-765): 12, was 24.
+  ['first_session_lead_hours', 12],
   ['checkout_processing_poll_seconds', 2],
   ['checkout_confirming_poll_seconds', 30],
   ['checkout_confirming_poll_window_minutes', 10],
@@ -200,7 +201,8 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   ['assessment_price_piasters', 0],
   ['assessment_duration_minutes', 30],
   ['programme_offer_hours', 24],
-  ['programme_pay_rest_hours', 48],
+  // 006:T035 (B-FA lane k; FR-765): 72, was 48.
+  ['programme_pay_rest_hours', 72],
   ['programme_stop_request_days', 7],
   ['programme_renew_early_days', 3],
   ['programme_charge_retry_days', [1, 3, 5, 7]],
