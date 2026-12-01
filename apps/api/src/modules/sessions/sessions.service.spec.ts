@@ -266,11 +266,31 @@ const disputeView: DisputeView = {
   },
 };
 
+/** 006:T029 (rule d): the programme's claim `sessions.get` reads; none unless a case sets it. */
+/** 006:T029: the programme's assessment facts `sessions.get` reads; null for no programme. */
+let assessmentFacts: Awaited<ReturnType<EnrollmentSide['assessmentOf']>> = null;
+let assessmentClaim: NonNullable<Awaited<ReturnType<EnrollmentSide['assessmentOf']>>>['claim'] =
+  null;
+
 const enrollmentSide = {
   enrollmentFor: async (_tx: Transaction, id: string) => (id === ENROLLMENT ? terms : null),
+  // 006:T029: no programme unless a case sets a claim or the facts.
+  assessmentOf: async () =>
+    assessmentFacts ??
+    (assessmentClaim === null
+      ? null
+      : {
+          state: 'offered',
+          kind: 'paid',
+          studentPostponedAt: null,
+          teacherPostponedAt: null,
+          claim: assessmentClaim,
+        }),
 } as unknown as EnrollmentSide;
 
 beforeEach(() => {
+  assessmentClaim = null;
+  assessmentFacts = null;
   trace = [];
   recorded = [];
   sessions = new Map([[SESSION, row()]]);
@@ -1029,5 +1049,73 @@ describe('sessions.encryptionFailed (T084, DEC-105)', () => {
     ).rejects.toThrow('the insert failed');
     expect(trace.at(-1)).toBe('rollback');
     expect(lines).toEqual([]);
+  });
+});
+
+// 006:T029 of specs/006-programme (B-FA; SRS DEC-118; Q-10 (a)): an agreed «did not happen» on the
+// session reaches both parties as `notHeldAgreed` (who claimed, the reason, when it was agreed), the
+// label's data; a claim on another session, or one refused or waiting, carries nothing.
+describe('sessions.get: the agreed «did not happen» (006:T029, Q-10 (a))', () => {
+  const claimOn = (sessionId: string, answer: 'agreed' | 'refused' | null) => ({
+    by: 'student' as const,
+    at: new Date('2026-11-08T18:00:00Z'),
+    reason: 'المعلم لم يدخل',
+    sessionId,
+    answer,
+    answeredAt: answer === null ? null : new Date('2026-11-09T09:00:00Z'),
+  });
+
+  it('carries the agreed claim on this session to the caller', async () => {
+    assessmentClaim = claimOn(SESSION, 'agreed');
+    const got = await services.get({ userId: STUDENT }, { sessionId: SESSION }, log);
+    expect(got.notHeldAgreed).toEqual({
+      by: 'student',
+      reason: 'المعلم لم يدخل',
+      answeredAt: '2026-11-09T09:00:00.000Z',
+    });
+  });
+
+  it('carries nothing for a refused or waiting claim, or a claim on another session', async () => {
+    for (const claim of [
+      claimOn(SESSION, 'refused'),
+      claimOn(SESSION, null),
+      claimOn('0199d0a0-0000-7000-8000-0000000000ff', 'agreed'),
+    ]) {
+      assessmentClaim = claim;
+      expect(
+        (await services.get({ userId: STUDENT }, { sessionId: SESSION }, log)).notHeldAgreed,
+      ).toBeUndefined();
+    }
+  });
+});
+
+// 006:T029 (the coordinator's word for lane p): `assessmentPostponeOpen`, whether the caller's party
+// may still postpone the programme's assessment; absent where the programme no longer awaits its offer
+// or there is none. Written before the field, run red first.
+describe('sessions.get: assessmentPostponeOpen (006:T029)', () => {
+  const facts = (
+    studentPostponedAt: Date | null,
+    state: 'awaiting_offer' | 'offered' = 'awaiting_offer',
+  ) => ({
+    state,
+    kind: 'paid' as const,
+    studentPostponedAt,
+    teacherPostponedAt: null,
+    claim: null,
+  });
+  const read = async (userId: string) =>
+    (await services.get({ userId }, { sessionId: SESSION }, log)).assessmentPostponeOpen;
+
+  it('is true for each party that has not postponed, false for one that has', async () => {
+    assessmentFacts = facts(new Date('2026-11-01T10:00:00Z'));
+    expect(await read(STUDENT)).toBe(false);
+    expect(await read(TEACHER)).toBe(true);
+  });
+
+  it('is absent once the offer is sent, and with no programme', async () => {
+    assessmentFacts = facts(null, 'offered');
+    expect(await read(STUDENT)).toBeUndefined();
+    assessmentFacts = null;
+    expect(await read(STUDENT)).toBeUndefined();
   });
 });

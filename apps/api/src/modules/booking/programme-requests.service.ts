@@ -96,7 +96,6 @@ import { readSlot, type SlotRow } from '../catalog/index.js';
 import { lockAccount, type SessionPartyRecord, sessionPartiesOf } from '../identity/index.js';
 import {
   type AssessmentOutcome,
-  assessmentOutcome,
   enrollmentSessionsOf,
   remedyStatusesAmong,
   type SessionTime,
@@ -106,6 +105,8 @@ import { recordEnrollmentEvents } from './enrollment-events.repository.js';
 import { reopenStoppedEnrollment } from './enrollment-side.repository.js';
 import { createEnrollmentSide } from './enrollment-side.service.js';
 import {
+  answerHoursOf,
+  assessmentOutcomeHeld,
   type DeleteProgrammeCard,
   endProgramme,
   type ProgrammeEndReason,
@@ -131,11 +132,7 @@ import {
   writePayBy,
 } from './programmes.repository.js';
 import { offerDueOf } from './programmes.rules.js';
-import {
-  type MonthOrdersOf,
-  type ProgrammeLog,
-  withProgrammeTimes,
-} from './programmes.service.js';
+import { type MonthOrdersOf, type ProgrammeLog, withProgrammeTimes } from './programmes.service.js';
 import { overlapsAny, partiesBusyBetween, windowOfRuns } from './session-overlap.service.js';
 import {
   SLOT_RELEASE_BUFFER_SETTING,
@@ -297,7 +294,12 @@ export interface ProgrammeDecisionStore {
       readonly reason?: string;
     },
   ): Promise<boolean>;
-  assessmentOutcome(tx: Transaction, enrollmentId: string): Promise<AssessmentOutcome>;
+  /** 006:T029 (Q-s10 (a)): `waiting` while a claim holds, for at most `answerHours`. */
+  assessmentOutcome(
+    tx: Transaction,
+    enrollmentId: string,
+    answerHours: number,
+  ): Promise<AssessmentOutcome>;
   writeOfferDue(tx: Transaction, enrollmentId: string, offerDueAt: Date | null): Promise<void>;
   writePayBy(tx: Transaction, enrollmentId: string, payByAt: Date): Promise<boolean>;
   /** 006:T017 (Q-e4 (b)): whether a session of the enrollment is scheduled or a remedy open. */
@@ -310,7 +312,7 @@ export const programmeDecisionStore: ProgrammeDecisionStore = {
   lockEnrollment: (tx, enrollmentId) => lockRows(tx, 'enrollments', [enrollmentId]),
   programmeFactsOf,
   decideRequest,
-  assessmentOutcome,
+  assessmentOutcome: assessmentOutcomeHeld,
   writeOfferDue,
   writePayBy,
   sessionsPending,
@@ -457,7 +459,11 @@ export function createProgrammeDecisions(
   ): Promise<boolean> => {
     if (kind === 'no_offer') {
       const offerHours = await dependencies.settings.read(OFFER_HOURS, positiveWhole);
-      const outcome = await store.assessmentOutcome(tx, enrollmentId);
+      const outcome = await store.assessmentOutcome(
+        tx,
+        enrollmentId,
+        await answerHoursOf(dependencies.settings),
+      );
       await store.writeOfferDue(
         tx,
         enrollmentId,
@@ -483,7 +489,8 @@ export function createProgrammeDecisions(
     at: Date,
   ): Promise<string | null> => {
     const { charges } = dependencies;
-    if (charges === undefined) throw new Error('programmes.decide: the charge entries are not bound');
+    if (charges === undefined)
+      throw new Error('programmes.decide: the charge entries are not bound');
     const monthsPaid = await chargeStore.monthsPaidOf(tx, enrollmentId);
     if (monthsPaid === null) return null;
     const { automatic } = await charges.monthOrders(tx, enrollmentId, monthsPaid + 1, at);
@@ -540,7 +547,13 @@ export function createProgrammeDecisions(
     if (
       noOffer &&
       decision === 'approve' &&
-      (await store.assessmentOutcome(tx, facts.enrollmentId)).kind === 'waiting'
+      (
+        await store.assessmentOutcome(
+          tx,
+          facts.enrollmentId,
+          await answerHoursOf(dependencies.settings),
+        )
+      ).kind === 'waiting'
     ) {
       throw refused('makeup_pending');
     }

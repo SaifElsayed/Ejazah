@@ -143,6 +143,15 @@ function callerAs(who: UserSession | null) {
         if (input.enrollmentId === OTHERS) throw new DomainError('NOT_FOUND');
         return { ok: true, studentUserId: CALLER } as never;
       },
+      // 006:T029 (rule d: the services' new members).
+      noSuitableTime: async (...args: unknown[]) => {
+        calls.push(['noSuitableTime', ...args]);
+        return { closed: true, refund: 'case_opened', studentUserId: CALLER } as never;
+      },
+      requestRefund: async (...args: unknown[]) => {
+        calls.push(['requestRefund', ...args]);
+        return { closed: true, refund: 'free_returned' } as never;
+      },
       request: async (...args: unknown[]) => {
         calls.push(['request', ...args]);
         const [, input] = args as [string, { enrollmentId: string }];
@@ -647,5 +656,51 @@ describe("'programme.get' callers (006:T018)", () => {
       code: 'NOT_FOUND',
       message: 'Not found.',
     });
+  });
+});
+
+// 006:T029 (B-FA; SRS DEC-118's note; FR-757's and FR-758's notes; lane s's Q-s4 (a)): the student's
+// `programme.noSuitableTime` and `programme.requestRefund`, keyed mutations of the student kind.
+// Written before the procedures, run red first.
+describe("'programme.noSuitableTime' and 'programme.requestRefund' callers (006:T029)", () => {
+  // Each path named in its own test, as the authorization-test gate reads it (T028).
+  it("refuses an anonymous caller UNAUTHENTICATED and a teacher FORBIDDEN before the service: 'programme.noSuitableTime'", async () => {
+    const anonymous = callerAs(null);
+    await expect(anonymous.caller.programme.noSuitableTime(ACTION)).rejects.toEqual(
+      refused('UNAUTHENTICATED'),
+    );
+    const teacher = callerAs(sessionOf('approved'));
+    await expect(teacher.caller.programme.noSuitableTime(ACTION)).rejects.toEqual(
+      refused('FORBIDDEN'),
+    );
+    expect([...anonymous.calls, ...teacher.calls]).toEqual([]);
+  });
+
+  it("refuses an anonymous caller UNAUTHENTICATED and a teacher FORBIDDEN before the service: 'programme.requestRefund'", async () => {
+    const anonymous = callerAs(null);
+    await expect(anonymous.caller.programme.requestRefund(ACTION)).rejects.toEqual(
+      refused('UNAUTHENTICATED'),
+    );
+    const teacher = callerAs(sessionOf('approved'));
+    await expect(teacher.caller.programme.requestRefund(ACTION)).rejects.toEqual(
+      refused('FORBIDDEN'),
+    );
+    expect([...anonymous.calls, ...teacher.calls]).toEqual([]);
+  });
+
+  it("hands the service the student's own account and the input, and strips what the output does not name: 'programme.noSuitableTime', 'programme.requestRefund'", async () => {
+    const { caller, calls } = callerAs(sessionOf('student'));
+    await expect(caller.programme.noSuitableTime(ACTION)).resolves.toStrictEqual({
+      closed: true,
+      refund: 'case_opened',
+    });
+    await expect(caller.programme.requestRefund(ACTION)).resolves.toStrictEqual({
+      closed: true,
+      refund: 'free_returned',
+    });
+    expect(calls.map(([name, account, input]) => [name, account, input])).toEqual([
+      ['noSuitableTime', CALLER, ACTION],
+      ['requestRefund', CALLER, ACTION],
+    ]);
   });
 });

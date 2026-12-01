@@ -79,6 +79,8 @@ describe('sessions.postpone output and refusals', () => {
       'enrollment_not_confirmed',
       'no_session_in_week',
       'interval_not_passed',
+      // 006:T029 (SRS DEC-118): the assessment's once per party, last (R-API-9).
+      'assessment_postponed_once',
     ]);
   });
 });

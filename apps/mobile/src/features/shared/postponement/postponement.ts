@@ -35,6 +35,8 @@ const CAUSE_WORDS: Readonly<Record<SessionsPostponeRefusalCause, MessageKey>> = 
   no_session_in_week: 'postponement.refused.noSessionInWeek',
   interval_not_passed: 'postponement.refused.intervalNotPassed',
   enrollment_not_confirmed: 'postponement.refused.enrollmentNotConfirmed',
+  // 006:T029 (SRS DEC-118, FR-755): a party's second postponement of the assessment.
+  assessment_postponed_once: 'postponement.refused.assessmentPostponedOnce',
 };
 
 function isRefusalCause(cause: string | undefined): cause is SessionsPostponeRefusalCause {

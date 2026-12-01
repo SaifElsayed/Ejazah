@@ -904,6 +904,24 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     'Free assessment offer turn-on or turn-off rate limit (per Administrator, per window)',
     { limit: 5, window_seconds: 3600 },
   ),
+  // 006:T029 (B-FA; SRS §3.14's row of 2026-12-01, DEC-118, FR-760; the review session's answer (a)
+  // of 2026-12-01): «الجلسة ماتمّتش», `sessions.assessmentNotHeld.claim` and `.answer`, per caller,
+  // as `rate_limit_encryption_failure` is (settings 129 → 130).
+  rate_limit_assessment_not_held: rateLimit(
+    "The assessment's «did not happen» claim or answer rate limit (per caller, per window)",
+    { limit: 5, window_seconds: 3600 },
+  ),
+  // 006:T029 (B-FA; SRS §3.14's row of 2026-12-01, DEC-118's note; the owner's Q-s8): the Cairo days
+  // after the teacher's postponement, with no new time booked, before the student may cancel the
+  // assessment; bounded as `assessment_reschedule_days` (settings 130 → 131).
+  assessment_no_time_cancel_days: whole(
+    assessmentRescheduleDays,
+    'days',
+    'booking',
+    "The assessment: Cairo days after the Teacher's postponement, with no new time booked, before the Student may cancel it (days, 1 to 28)",
+    3,
+    { max: ASSESSMENT_RESCHEDULE_DAYS_MAX },
+  ),
   session_evaluation_delay_minutes: whole(
     wholeNonNegative,
     'minutes',

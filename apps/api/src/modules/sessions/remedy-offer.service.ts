@@ -91,6 +91,8 @@ import type { Logger } from '../../platform/logging/logger.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { readSlot, type SlotRow } from '../catalog/index.js';
 import { readStanding } from '../identity/index.js';
+import { assessmentChainRowsOf } from './assessment-not-held.repository.js';
+import { bothAbsentAgain, type ChainSession } from './assessment-outcome.js';
 import type { EnrollmentSide, EnrollmentTerms } from './enrollment-side.port.js';
 import {
   createMakeupOccurrences,
@@ -130,6 +132,8 @@ const wholeHours = z.int().nonnegative();
 
 /** What an offer reads and writes besides the enrollment side; faked or narrowed in a spec. */
 export interface RemedyOfferStore {
+  /** 006:T029 (Q-s7 (a)): session 1's chain, read only for a programme's awaited assessment. */
+  assessmentChainOf(tx: Transaction, enrollmentId: string): Promise<readonly ChainSession[]>;
   offerSessionOf(tx: Transaction, sessionId: string): Promise<OfferSession | null>;
   remedyOfSession(tx: Transaction, sessionId: string): Promise<ExistingRemedy | null>;
   lockAccounts(tx: Transaction, userIds: readonly string[]): Promise<void>;
@@ -174,6 +178,7 @@ export interface RemedyOfferStore {
 }
 
 export const remedyOfferStore: RemedyOfferStore = {
+  assessmentChainOf: assessmentChainRowsOf,
   offerSessionOf,
   remedyOfSession,
   lockAccounts: (tx, ids) => lockRows(tx, 'users', ids),
@@ -498,6 +503,15 @@ export function createRemedyOffer({
     if (decided === null) return null;
     const { session, terms } = decided;
     if (!owes(session, options)) return null;
+    // 006:T029 (SRS DEC-118; the owner's Q-11 (a), lane s's Q-s7 (a)): a programme's assessment both
+    // absent a second time follows the student-absent rule: no make-up, the outcome delivered.
+    if (
+      session.status === 'both_no_show' &&
+      terms.programme?.state === 'awaiting_offer' &&
+      bothAbsentAgain(await store.assessmentChainOf(tx, session.enrollmentId), session.id)
+    ) {
+      return null;
+    }
     const now = await clock(tx);
     // 003:T130 (decision 5): on the make-up times when the teacher keeps enough and one is free.
     const placement = placementOf(await readingFor(tx, session, terms, now));

@@ -151,9 +151,10 @@ describe('closeCase', () => {
 // three only). Written before the list changed, run red first.
 describe('COMPENSATION_REASONS: the gender correction (005:T014)', () => {
   it('ends with gender_correction, which covers no second paid order', () => {
-    // 003:T112 (rule d): `student_complaint_ended` follows it; 003:T125 (rule d): `account_deleted`.
-    expect(COMPENSATION_REASONS.at(-3)).toBe('gender_correction');
-    expect(COMPENSATION_REASONS.at(-4)).toBe('admin_ended');
+    // 003:T112 (rule d): `student_complaint_ended` follows it; 003:T125 (rule d): `account_deleted`;
+    // 006:T029 (rule d): `assessment_refund_request`.
+    expect(COMPENSATION_REASONS.at(-4)).toBe('gender_correction');
+    expect(COMPENSATION_REASONS.at(-5)).toBe('admin_ended');
     expect(COVERING_REASONS).not.toContain('gender_correction');
   });
 });
@@ -163,8 +164,8 @@ describe('COMPENSATION_REASONS: the gender correction (005:T014)', () => {
 // covering reason (Phase 2's three only). Written before the list changed, run red first.
 describe('COMPENSATION_REASONS: the end on a complaint against the student (003:T112)', () => {
   it('ends with student_complaint_ended, which covers no second paid order', () => {
-    // 003:T125 (rule d): `account_deleted` follows it.
-    expect(COMPENSATION_REASONS.at(-2)).toBe('student_complaint_ended');
+    // 003:T125 (rule d): `account_deleted` follows it; 006:T029 (rule d): `assessment_refund_request`.
+    expect(COMPENSATION_REASONS.at(-3)).toBe('student_complaint_ended');
     expect(COVERING_REASONS).not.toContain('student_complaint_ended');
   });
 });
@@ -174,7 +175,21 @@ describe('COMPENSATION_REASONS: the end on a complaint against the student (003:
 // (Phase 2's three only). Written before the list changed, run red first.
 describe('COMPENSATION_REASONS: a student’s deletion by an administrator (003:T125)', () => {
   it('ends with account_deleted, which covers no second paid order', () => {
-    expect(COMPENSATION_REASONS.at(-1)).toBe('account_deleted');
+    // 006:T029 (rule d): `assessment_refund_request` follows it.
+    expect(COMPENSATION_REASONS.at(-2)).toBe('account_deleted');
     expect(COVERING_REASONS).not.toContain('account_deleted');
+  });
+});
+
+// 006:T029 of specs/006-programme (B-FA; SRS DEC-118; FR-757, FR-758; the owner's Q-d3 (a) of
+// 2026-12-01: a code value, no migration): the student's refund request on an assessment the
+// teacher postponed with no suitable time or missed twice opens its case as
+// `assessment_refund_request`, at the list's end; never a covering reason (Phase 2's three only).
+// Written before the list changed, run red first.
+describe('COMPENSATION_REASONS: the assessment’s refund request (006:T029)', () => {
+  it('ends with assessment_refund_request, which covers no second paid order', () => {
+    expect(COMPENSATION_REASONS.at(-1)).toBe('assessment_refund_request');
+    expect(COMPENSATION_REASONS.at(-2)).toBe('account_deleted');
+    expect(COVERING_REASONS).not.toContain('assessment_refund_request');
   });
 });

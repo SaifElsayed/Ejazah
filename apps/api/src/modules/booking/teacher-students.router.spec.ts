@@ -143,6 +143,9 @@ const booking: BookingServices = {
     get: unreached('programme.get'),
     // 006:T016 (rule d): `programme.autoRenewOff` too.
     autoRenewOff: unreached('programme.autoRenewOff'),
+    // 006:T029 (rule d): the assessment's two ends.
+    noSuitableTime: unreached('programme.noSuitableTime'),
+    requestRefund: unreached('programme.requestRefund'),
   },
   enrollments: unreached('enrollments.list'),
   enrollment: unreached('enrollments.get'),

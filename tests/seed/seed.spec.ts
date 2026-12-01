@@ -155,6 +155,10 @@ const SETTINGS: Record<string, unknown> = {
   renewal_late_open_days: 7,
   // 006:T025 (B-FA; SRS §3.14, DEC-115): the free offer's switch, per administrator.
   rate_limit_free_offer_switch: { limit: 5, window_seconds: 3600 },
+  // 006:T029 (B-FA; SRS §3.14, DEC-118): the assessment's «did not happen» claim and answer.
+  rate_limit_assessment_not_held: { limit: 5, window_seconds: 3600 },
+  // 006:T029 (Q-s8): the cancel after the teacher's postponement.
+  assessment_no_time_cancel_days: 3,
   // Phase 3 (T001): data-model.md §4 of specs/004-sessions, in its order; `teacher_no_show_threshold`
   // is no longer planted. The default's, the four administrator limits' and the live channel's two
   // are the rows T062's and T063's specs read.
@@ -427,6 +431,7 @@ describe('the seed (T074)', () => {
     // + makeup_times_minimum and makeup_time_horizon_days (111 + 2). 003:T134 (Q-p-4 (a)):
     // + makeup_fallback_lookback_days (113 + 1). 006:T024 (B-FA; SRS DEC-115 to DEC-118): + the
     // fourteen of the conflict check's §2.5 (114 + 14). 006:T025: + rate_limit_free_offer_switch (128 + 1).
-    expect(counts).toEqual([{ subjects: '5', settings: '129', admins: '1' }]);
+    // 006:T029: + rate_limit_assessment_not_held (129 + 1), + assessment_no_time_cancel_days (130 + 1).
+    expect(counts).toEqual([{ subjects: '5', settings: '131', admins: '1' }]);
   });
 });

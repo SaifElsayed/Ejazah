@@ -61,6 +61,13 @@ describe('each refusal in its own words (FR-POSTPONE-3, FR-POSTPONE-4)', () => {
     });
   });
 
+  // 006:T029 (SRS DEC-118, FR-755): the assessment postponed once per party.
+  it('says the assessment was already postponed once by this party (`assessment_postponed_once`)', () => {
+    expect(postponementRefusal(conflict('assessment_postponed_once'))).toEqual({
+      key: 'postponement.refused.assessmentPostponedOnce',
+    });
+  });
+
   it('says the enrollment is no longer running (`enrollment_not_confirmed`)', () => {
     expect(postponementRefusal(conflict('enrollment_not_confirmed'))).toEqual({
       key: 'postponement.refused.enrollmentNotConfirmed',

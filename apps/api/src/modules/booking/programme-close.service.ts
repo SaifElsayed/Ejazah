@@ -28,13 +28,43 @@
 // four reasons is in the occupancy's held closings (`slot-occupancy.repository.ts`). A stop's
 // release is payments' own `programme_stopped` branch (`share-release.rules.ts`, T011), reached by
 // the enrollment's reason; R1b's `CLOSE_RELEASES` is not one of these paths.
+import type {
+  ProgrammeActionInput,
+  ProgrammeAssessmentEndOutput,
+  ProgrammeAssessmentEndRefusal,
+} from '@ijazah/contracts';
+import { addHours, localDateIn, startOfLocalDay } from '@ijazah/time';
+import { calendarDaysBefore } from '@ijazah/time/calendar';
+import { z } from 'zod';
+
 import { clockTimestamp } from '../../platform/db/db-clock.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
-import { cancelRemainingSessions } from '../sessions/index.js';
+import { lockRows } from '../../platform/db/row-lock.js';
+import { DomainError } from '../../platform/errors/domain-error.js';
+import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
+import type { IdempotencyService } from '../../platform/idempotency/idempotency.service.js';
+import type { LivePublisher } from '../../platform/live/live-publisher.js';
+import type { SettingsReader } from '../../platform/settings/settings-reader.js';
+import {
+  type CompensationCase,
+  type CompensationReason,
+  openCompensationCase,
+} from '../moderation/index.js';
+import {
+  type AssessmentOutcome,
+  assessmentChainRowsOf,
+  assessmentOutcome,
+  cancelRemainingSessions,
+  newTimeBookedAfterPostponement,
+  teacherAbsentTwice,
+} from '../sessions/index.js';
+import { type AssessmentRow, assessmentRowOf } from './assessment-claims.repository.js';
 import { recordEnrollmentEvents } from './enrollment-events.repository.js';
 import { moveEnrollment } from './enrollment-side.repository.js';
+import { type FreeReturnReason, returnFree } from './free-offers.repository.js';
+import { FREE_ASSESSMENT_ZONE } from './free-offers.service.js';
 import { withdrawOpenRequests } from './programme-requests.repository.js';
-import { closeProgrammeRows } from './programmes.repository.js';
+import { closeProgrammeRows, programmeFactsOf } from './programmes.repository.js';
 import type { ProgrammeLog } from './programmes.service.js';
 
 /** Payments' `deleteProgrammeCard` (T013: the card deleted), handed in: booking imports none. */
@@ -97,7 +127,12 @@ export async function closeProgrammes(
 
 /** The programme's own closings (R-505, R-513, FR-709; 006:T017, FR-725: an approved stop). */
 export type ProgrammeEndReason =
-  'offer_declined' | 'offer_lapsed' | 'assessment_refused' | 'programme_stopped';
+  | 'offer_declined'
+  | 'offer_lapsed'
+  | 'assessment_refused'
+  | 'programme_stopped'
+  // 006:T029 (B-FA; SRS DEC-118; FR-757, FR-758): the assessment will not happen.
+  | 'assessment_not_suitable';
 
 /** What the programme's own end writes, over the owners' entries. */
 export interface ProgrammeEndStore {
@@ -146,4 +181,335 @@ export async function endProgramme(
   await end.recordCancelled(tx, enrollmentId, reason, now);
   await closeProgrammes(tx, [enrollmentId], reason, dependencies);
   return true;
+}
+
+// ---------------------------------------------------------------------------------------------
+// 006:T029 of specs/006-programme (B-FA; SRS DEC-115, DEC-118; FR-744, FR-757, FR-758; the owner's
+// Q-d3 (a) of 2026-12-01).
+//
+// THE FREE RETURN (FR-744). A counted free assessment is given back on the teacher's or an
+// administrator's cancellation, the teacher absent twice, or the teacher's postponement with no
+// suitable time: `free_returned_at` at the database's instant and its reason, together (rule 89),
+// through lane f's one writer (`returnFree`, conditional on the programme free and not returned), so
+// a return is never written twice. One info line of ids and the reason (FR-760); none where nothing
+// was returned. The caller holds the programme's row.
+//
+// THE REFUND CLOSE (FR-757, FR-758). An assessment that will not happen closes its programme
+// `assessment_not_suitable` by the programme's own end (`endProgramme`: the enrollment cancelled, its
+// sessions, the event, the close hook). A paid one opens the enrollment's `assessment_refund_request`
+// case (or joins the open one); the administrator decides the fee and refunds it by hand (DEC-82), so
+// nothing here holds or moves an amount (R-MONEY-6). A free one's count is returned first and no case
+// opens (lane s's Q-s5 (a): the programme closed too). The caller holds the programme's row, then the
+// enrollment's (the close hook's order); the case's own enrollment lock is the one already held.
+
+/** What the return and the refund close write over the owners' entries; faked in a spec. */
+export interface AssessmentRefundStore {
+  openCase(
+    tx: Transaction,
+    enrollmentId: string,
+    reason: CompensationReason,
+  ): Promise<CompensationCase>;
+  returnFree(
+    tx: Transaction,
+    enrollmentId: string,
+    at: Date,
+    reason: FreeReturnReason,
+  ): Promise<boolean>;
+}
+
+export const assessmentRefundStore: AssessmentRefundStore = {
+  openCase: openCompensationCase,
+  returnFree,
+};
+
+/** The dependencies of the return and the refund close. */
+export type AssessmentRefundDependencies = ProgrammeCloseDependencies & {
+  readonly end?: ProgrammeEndStore;
+  readonly refund?: AssessmentRefundStore;
+};
+
+/** The free assessment of `enrollmentId` returned with `reason` (this block's head); whether it was. */
+export async function returnFreeAssessment(
+  tx: Transaction,
+  enrollmentId: string,
+  reason: Exclude<FreeReturnReason, 'admin_returned'>,
+  dependencies: Pick<AssessmentRefundDependencies, 'log' | 'clock' | 'refund'>,
+): Promise<boolean> {
+  const refund = dependencies.refund ?? assessmentRefundStore;
+  const at = await (dependencies.clock ?? clockTimestamp)(tx);
+  if (!(await refund.returnFree(tx, enrollmentId, at, reason))) return false;
+  dependencies.log.info({ enrollmentId, reason }, 'A free assessment was returned');
+  return true;
+}
+
+/** What the refund close did. */
+export interface AssessmentRefundClose {
+  readonly closed: boolean;
+  /** The `assessment_refund_request` case, on a paid assessment. */
+  readonly caseId?: string;
+  /** Whether a free assessment's count was returned. */
+  readonly returned: boolean;
+}
+
+/** The close of an assessment that will not happen (this block's head). */
+export async function closeAssessmentForRefund(
+  tx: Transaction,
+  enrollmentId: string,
+  kind: 'paid' | 'free',
+  freeReturnReason: 'teacher_absent' | 'teacher_postponed_no_time',
+  dependencies: AssessmentRefundDependencies,
+): Promise<AssessmentRefundClose> {
+  const refund = dependencies.refund ?? assessmentRefundStore;
+  const returned =
+    kind === 'free' &&
+    (await returnFreeAssessment(tx, enrollmentId, freeReturnReason, dependencies));
+  const closed = await endProgramme(tx, enrollmentId, 'assessment_not_suitable', dependencies);
+  if (kind === 'free') return { closed, returned };
+  const { caseId } = await refund.openCase(tx, enrollmentId, 'assessment_refund_request');
+  return { closed, caseId, returned };
+}
+
+/**
+ * 006:T029 (SRS DEC-118's note; FR-757's note; the owner's Q-s8 of 2026-12-01): why the student's
+ * cancel after the teacher's postponement is refused, or null where it is admitted: no teacher's
+ * postponement of the assessment; a new time booked since (never cancelled this way again); or fewer
+ * than `days` (`assessment_no_time_cancel_days`, 3) Cairo days since the postponement's own, the
+ * cancel admitted from the start of that Cairo day (postponed Monday: admitted from Thursday 00:00
+ * Cairo), counted by `packages/time` (R-TIME-2). Pure; nothing closes by itself.
+ */
+export type NoTimeCancelRefusal =
+  'not_teacher_postponed' | 'new_time_booked' | 'no_time_wait_not_passed';
+
+export function noTimeCancelRefusalOf(facts: {
+  readonly teacherPostponedAt: Date | null;
+  readonly newTimeBooked: boolean;
+  readonly now: Date;
+  readonly days: number;
+}): NoTimeCancelRefusal | null {
+  if (facts.teacherPostponedAt === null) return 'not_teacher_postponed';
+  if (facts.newTimeBooked) return 'new_time_booked';
+  const postponedDay = localDateIn(facts.teacherPostponedAt, FREE_ASSESSMENT_ZONE);
+  const openDay = calendarDaysBefore(postponedDay, -facts.days);
+  const opensAt = Date.parse(startOfLocalDay(openDay, FREE_ASSESSMENT_ZONE));
+  return facts.now.getTime() < opensAt ? 'no_time_wait_not_passed' : null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// 006:T029 of specs/006-programme (B-FA; SRS DEC-118's note; FR-757's and FR-758's notes; the owner's
+// Q-s5.2 (a) and Q-s8 of 2026-12-01; lane s's Q-s4 (a)): the student's end of an assessment that will
+// not happen, `programme.noSuitableTime` and `programme.requestRefund`, each keyed (`run`).
+//
+// THE LOCKS (kernel.md's row; the close hook's order). The programme read with no lock for its
+// student, then `programmes` and `enrollments`, the programme read again under them, its assessment
+// columns, session 1's chain and the database's clock; then `closeAssessmentForRefund` (the free
+// return, the programme's end, a paid one's case, `disputes` last).
+//
+// THE REFUSALS, each `CONFLICT` with its cause, writing nothing and logging one line of ids and the
+// cause (FR-760): a programme no longer awaiting its offer `closed`; then `noSuitableTime`'s
+// `not_teacher_postponed`, `new_time_booked`, `no_time_wait_not_passed` (`noTimeCancelRefusalOf`,
+// `assessment_no_time_cancel_days`), or `requestRefund`'s `not_absent_twice`. A stranger NOT_FOUND.
+// Nothing here closes by itself: each end is the student's tap.
+
+/** The days after the teacher's postponement before the student may cancel (SRS §3.14, 3). */
+export const NO_TIME_CANCEL_DAYS_SETTING = 'assessment_no_time_cancel_days';
+
+/** What the ends read and lock; faked in a spec. */
+export interface AssessmentEndStore {
+  programmeFactsOf(
+    tx: Transaction,
+    enrollmentId: string,
+  ): Promise<{
+    readonly studentUserId: string;
+    readonly teacherUserId: string;
+    readonly status: string;
+  } | null>;
+  lockProgramme(tx: Transaction, enrollmentId: string): Promise<void>;
+  lockEnrollment(tx: Transaction, enrollmentId: string): Promise<void>;
+  assessmentOf(tx: Transaction, enrollmentId: string): Promise<AssessmentRow | null>;
+  /** Session 1's chain, sessions' entry: a new time booked since a postponement, the teacher absent twice. */
+  chainFacts(
+    tx: Transaction,
+    enrollmentId: string,
+  ): Promise<{ readonly newTimeBooked: boolean; readonly teacherAbsentTwice: boolean }>;
+}
+
+export const assessmentEndStore: AssessmentEndStore = {
+  programmeFactsOf,
+  lockProgramme: (tx, enrollmentId) => lockRows(tx, 'programmes', [enrollmentId]),
+  lockEnrollment: (tx, enrollmentId) => lockRows(tx, 'enrollments', [enrollmentId]),
+  assessmentOf: assessmentRowOf,
+  chainFacts: async (tx, enrollmentId) => {
+    const chain = await assessmentChainRowsOf(tx, enrollmentId);
+    return {
+      newTimeBooked: newTimeBookedAfterPostponement(chain),
+      teacherAbsentTwice: teacherAbsentTwice(chain),
+    };
+  },
+};
+
+/** What the ends are built over; the composition root binds the kernel's and payments' entries. */
+export interface AssessmentEndDependencies {
+  readonly idempotency: Pick<IdempotencyService<Transaction>, 'run'>;
+  readonly settings: SettingsReader;
+  readonly log: ProgrammeLog;
+  readonly deleteProgrammeCard: DeleteProgrammeCard;
+  readonly clock?: (tx: Transaction) => Promise<Date>;
+  readonly store?: AssessmentEndStore;
+  /** `closeAssessmentForRefund` by default; faked in a spec. */
+  readonly close?: typeof closeAssessmentForRefund;
+}
+
+/** `programme.noSuitableTime` and `programme.requestRefund`. */
+export interface AssessmentEnds {
+  noSuitableTime(
+    studentUserId: string,
+    input: ProgrammeActionInput,
+    live: Pick<LivePublisher, 'afterCommit'>,
+  ): Promise<ProgrammeAssessmentEndOutput>;
+  requestRefund(
+    studentUserId: string,
+    input: ProgrammeActionInput,
+    live: Pick<LivePublisher, 'afterCommit'>,
+  ): Promise<ProgrammeAssessmentEndOutput>;
+}
+
+/** The days' read-site schema: whole days, at least 1 (the registry bounds them, 1 to 28). */
+const wholeDays = z.int().positive();
+
+export function createAssessmentEnds(dependencies: AssessmentEndDependencies): AssessmentEnds {
+  const store = dependencies.store ?? assessmentEndStore;
+  const clock = dependencies.clock ?? clockTimestamp;
+  const close = dependencies.close ?? closeAssessmentForRefund;
+
+  const end = (
+    scope: 'programme.noSuitableTime' | 'programme.requestRefund',
+    studentUserId: string,
+    { idempotencyKey, ...input }: ProgrammeActionInput,
+    live: Pick<LivePublisher, 'afterCommit'>,
+    refusalOf: (
+      tx: Transaction,
+      enrollmentId: string,
+      assessment: AssessmentRow,
+    ) => Promise<ProgrammeAssessmentEndRefusal | null>,
+  ): Promise<ProgrammeAssessmentEndOutput> => {
+    const ids = { studentUserId, enrollmentId: input.enrollmentId };
+    const refused = (cause: ProgrammeAssessmentEndRefusal): DomainError => {
+      dependencies.log.info({ ...ids, reason: cause }, 'An assessment end was refused');
+      return markRefusalLogged(
+        new DomainError('CONFLICT', undefined, { details: [{ path: 'cause', code: cause }] }),
+      );
+    };
+    return dependencies.idempotency.run(
+      { scope, key: idempotencyKey, actorId: studentUserId, input },
+      async (tx) => {
+        const seen = await store.programmeFactsOf(tx, input.enrollmentId);
+        if (seen === null || seen.studentUserId !== studentUserId) {
+          throw new DomainError('NOT_FOUND');
+        }
+        await store.lockProgramme(tx, input.enrollmentId);
+        await store.lockEnrollment(tx, input.enrollmentId);
+        const facts = await store.programmeFactsOf(tx, input.enrollmentId);
+        const assessment = await store.assessmentOf(tx, input.enrollmentId);
+        if (facts === null || assessment === null) throw new DomainError('NOT_FOUND');
+        if (
+          facts.status !== 'confirmed' ||
+          assessment.state !== 'awaiting_offer' ||
+          assessment.kind === 'none'
+        ) {
+          throw refused('closed');
+        }
+        const cause = await refusalOf(tx, input.enrollmentId, assessment);
+        if (cause !== null) throw refused(cause);
+        const reason =
+          scope === 'programme.requestRefund' ? 'teacher_absent' : 'teacher_postponed_no_time';
+        const done = await close(tx, input.enrollmentId, assessment.kind, reason, {
+          deleteProgrammeCard: dependencies.deleteProgrammeCard,
+          log: dependencies.log,
+          clock,
+        });
+        if (!done.closed) throw refused('closed');
+        dependencies.log.info({ ...ids, scope, kind: assessment.kind }, 'An assessment was ended');
+        live.afterCommit([facts.studentUserId, facts.teacherUserId], {
+          type: 'enrollment',
+          enrollmentId: input.enrollmentId,
+        });
+        return {
+          closed: true as const,
+          refund:
+            assessment.kind === 'free' ? ('free_returned' as const) : ('case_opened' as const),
+        };
+      },
+    );
+  };
+
+  return {
+    noSuitableTime: (studentUserId, input, live) =>
+      end('programme.noSuitableTime', studentUserId, input, live, async (tx, id, assessment) => {
+        // One transaction: its reads in turn.
+        const days = await dependencies.settings.read(NO_TIME_CANCEL_DAYS_SETTING, wholeDays);
+        const chain = await store.chainFacts(tx, id);
+        const now = await clock(tx);
+        return noTimeCancelRefusalOf({
+          teacherPostponedAt: assessment.teacherPostponedAt,
+          newTimeBooked: chain.newTimeBooked,
+          now,
+          days,
+        });
+      }),
+    requestRefund: (studentUserId, input, live) =>
+      end('programme.requestRefund', studentUserId, input, live, async (tx, id) =>
+        (await store.chainFacts(tx, id)).teacherAbsentTwice ? null : 'not_absent_twice',
+      ),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// 006:T029 (B-FA; SRS DEC-118; FR-756; the owner's Q-13 (a); the coordinator's Q-s10 (a) of
+// 2026-12-01): «while a claim waits, the offer's 24 h and the release wait». A claim holds only while
+// it is unanswered and for at most `assessment_not_held_answer_hours` (48) from the claim, by the
+// database's clock: a claim 47:59 old holds, at 48:00 it no longer does, and an answer ends it at once.
+// Every reader of session 1's outcome in booking reads it through `assessmentOutcomeHeld`, passing the
+// hours its factory read, so a lapsed claim never stalls a programme.
+
+/** `assessment_not_held_answer_hours` (SRS §3.14, 48). */
+export const NOT_HELD_ANSWER_HOURS_SETTING = 'assessment_not_held_answer_hours';
+
+/** The answer hours as a reader reads them (whole hours, at least 1; the registry bounds them). */
+export function answerHoursOf(settings: SettingsReader): Promise<number> {
+  return settings.read(NOT_HELD_ANSWER_HOURS_SETTING, z.int().positive());
+}
+
+/** Whether `claim` holds the offer at `at` (this block's head). Pure. */
+export function claimHolds(claim: AssessmentRow['claim'], at: Date, answerHours: number): boolean {
+  if (claim === null || claim.answer !== null) return false;
+  return at.getTime() < Date.parse(addHours(claim.at, answerHours));
+}
+
+/** What `assessmentOutcomeHeld` reads; faked in a spec. */
+export interface HeldOutcomeReads {
+  claimOf(tx: Transaction, enrollmentId: string): Promise<AssessmentRow['claim']>;
+  clock(tx: Transaction): Promise<Date>;
+  outcome(
+    tx: Transaction,
+    enrollmentId: string,
+    context?: { readonly claimWaiting?: boolean },
+  ): Promise<AssessmentOutcome>;
+}
+
+export const heldOutcomeReads: HeldOutcomeReads = {
+  claimOf: async (tx, enrollmentId) => (await assessmentRowOf(tx, enrollmentId))?.claim ?? null,
+  clock: clockTimestamp,
+  outcome: assessmentOutcome,
+};
+
+/** Session 1's outcome, `waiting` while a claim holds (this block's head). */
+export async function assessmentOutcomeHeld(
+  tx: Transaction,
+  enrollmentId: string,
+  answerHours: number,
+  reads: HeldOutcomeReads = heldOutcomeReads,
+): Promise<AssessmentOutcome> {
+  const claim = await reads.claimOf(tx, enrollmentId);
+  const claimWaiting = claim !== null && claimHolds(claim, await reads.clock(tx), answerHours);
+  return reads.outcome(tx, enrollmentId, { claimWaiting });
 }

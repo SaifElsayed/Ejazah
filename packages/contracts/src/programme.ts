@@ -428,3 +428,28 @@ export type BookAgainInput = z.infer<typeof bookAgainInput>;
 export type BookAgainOutput = z.infer<typeof bookAgainOutput>;
 export type BookAgainRefusal = z.infer<typeof bookAgainRefusal>;
 
+// 006:T029 of specs/006-programme (B-FA; SRS DEC-118's note; FR-757's and FR-758's notes; the owner's
+// Q-s5.2 (a) and Q-s8 of 2026-12-01): the student's end of an assessment that will not happen,
+// `programme.noSuitableTime` (admitted `assessment_no_time_cancel_days` Cairo days after the teacher's
+// postponement with no new time booked) and `programme.requestRefund` (after the teacher's absence at
+// the assessment and at its make-up), each keyed, taking `programmeActionInput`. The programme closes
+// `assessment_not_suitable`; a paid one opens the administrator's `assessment_refund_request` case,
+// a free one is returned. Refused `CONFLICT` with `details.cause` one of these, each writing nothing.
+
+/** What the close did: the refund case opened (paid), or the free assessment returned (free). */
+export const programmeAssessmentEndOutput = z.object({
+  closed: z.literal(true),
+  refund: z.enum(['case_opened', 'free_returned']),
+});
+
+/** Why the end was refused, as `CONFLICT`'s `details.cause`. */
+export const programmeAssessmentEndRefusal = z.enum([
+  'closed',
+  'not_teacher_postponed',
+  'no_time_wait_not_passed',
+  'new_time_booked',
+  'not_absent_twice',
+]);
+
+export type ProgrammeAssessmentEndOutput = z.infer<typeof programmeAssessmentEndOutput>;
+export type ProgrammeAssessmentEndRefusal = z.infer<typeof programmeAssessmentEndRefusal>;

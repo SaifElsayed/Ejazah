@@ -140,6 +140,14 @@ const postponed = { postponementId: DISPUTE, sessionIds: [SESSION] };
 
 let calls: unknown[][];
 
+// 006:T029.
+const NOT_HELD_KEY = 'not-held-key-0000000001';
+const notHeldClaimed = {
+  sessionId: SESSION,
+  claimedAt: '2026-12-01T22:00:00.000Z',
+  answerBy: '2026-12-03T22:00:00.000Z',
+};
+
 const sessions: SessionsServices = {
   get: async (caller, input) => {
     calls.push(['get', caller, input]);
@@ -182,6 +190,20 @@ const sessions: SessionsServices = {
     if (input.enrollmentId !== ENROLLMENT) throw new DomainError('NOT_FOUND');
     // A field no schema names, as a careless service might add it: stripped (R-HONEST-4).
     return { ...postponed, reason: input.reason } as never;
+  },
+  // 006:T029 (rule d: the services' new member).
+  assessmentNotHeld: {
+    claim: async (caller, input, _log, live) => {
+      calls.push(['assessmentNotHeld.claim', caller, input, typeof live.afterCommit]);
+      if (input.sessionId !== SESSION) throw new DomainError('NOT_FOUND');
+      // A field no schema names, as a careless service might add it: stripped (R-HONEST-4).
+      return { ...notHeldClaimed, reason: input.reason } as never;
+    },
+    answer: async (caller, input, _log, live) => {
+      calls.push(['assessmentNotHeld.answer', caller, input, typeof live.afterCommit]);
+      if (input.sessionId !== SESSION) throw new DomainError('NOT_FOUND');
+      return { sessionId: SESSION, answer: input.answer, answeredAt: '2026-12-03T09:00:00.000Z' };
+    },
   },
   // 004:T084.
   encryptionFailed: async (caller, input) => {
@@ -351,6 +373,19 @@ const procedures = {
   // 003:T112.
   'sessions.postpone': (caller: Caller, enrollmentId = ENROLLMENT) =>
     caller.sessions.postpone({ enrollmentId, reason: 'سفر طارئ', idempotencyKey: POSTPONE_KEY }),
+  // 006:T029.
+  'sessions.assessmentNotHeld.claim': (caller: Caller, sessionId = SESSION) =>
+    caller.sessions.assessmentNotHeld.claim({
+      sessionId,
+      reason: 'المعلم لم يدخل',
+      idempotencyKey: NOT_HELD_KEY,
+    }),
+  'sessions.assessmentNotHeld.answer': (caller: Caller, sessionId = SESSION) =>
+    caller.sessions.assessmentNotHeld.answer({
+      sessionId,
+      answer: 'agreed',
+      idempotencyKey: NOT_HELD_KEY,
+    }),
 } as const;
 
 const metaOf = (path: string): unknown =>
@@ -1496,4 +1531,70 @@ describe("'sessions.encryptionFailed' (T084)", () => {
     expect(warned).toEqual([{ procedure: 'sessions.encryptionFailed', userId: CALLER }]);
     expect(calls).toEqual([]);
   });
+});
+
+// 006:T029 of specs/006-programme (B-FA; SRS DEC-118, FR-756, FR-760): «الجلسة لم تتم»,
+// `sessions.assessmentNotHeld.claim` and `.answer`, keyed mutations of the participant kind under
+// `rate_limit_assessment_not_held` (the caller as subject), each handing the service the caller's own
+// account, the validated input and the request's live list. Written before the procedures, run red
+// first.
+describe("'sessions.assessmentNotHeld' (006:T029)", () => {
+  it.each(['sessions.assessmentNotHeld.claim', 'sessions.assessmentNotHeld.answer'] as const)(
+    'refuses an anonymous, a suspended and a banned caller before the service: %s',
+    async (path) => {
+      await expect(procedures[path](callerAs(null))).rejects.toEqual(refused('UNAUTHENTICATED'));
+      for (const who of ['suspended student', 'banned teacher'] as const) {
+        await expect(procedures[path](callerAs(sessionOf(who))), who).rejects.toEqual(
+          refused('ACCOUNT_RESTRICTED'),
+        );
+      }
+      expect(calls).toEqual([]);
+    },
+  );
+
+  it('hands the service the caller’s own account, the trimmed claim and the live list, whatever else it says', async () => {
+    const answer = await callerAs(sessionOf('student')).sessions.assessmentNotHeld.claim({
+      sessionId: SESSION,
+      reason: '  المعلم لم يدخل ',
+      idempotencyKey: NOT_HELD_KEY,
+      userId: OTHER,
+    } as never);
+    expect(answer).toEqual(notHeldClaimed);
+    expect(calls).toEqual([
+      [
+        'assessmentNotHeld.claim',
+        { userId: CALLER },
+        { sessionId: SESSION, reason: 'المعلم لم يدخل', idempotencyKey: NOT_HELD_KEY },
+        'function',
+      ],
+    ]);
+  });
+
+  it('hands the answer the same way', async () => {
+    await callerAs(sessionOf('teacher')).sessions.assessmentNotHeld.answer({
+      sessionId: SESSION,
+      answer: 'agreed',
+      idempotencyKey: NOT_HELD_KEY,
+    });
+    expect(calls).toEqual([
+      [
+        'assessmentNotHeld.answer',
+        { userId: CALLER },
+        { sessionId: SESSION, answer: 'agreed', idempotencyKey: NOT_HELD_KEY },
+        'function',
+      ],
+    ]);
+  });
+
+  it.each(['sessions.assessmentNotHeld.claim', 'sessions.assessmentNotHeld.answer'])(
+    'is a mutation of the participant kind declaring rate_limit_assessment_not_held: %s',
+    (path) => {
+      expect(metaOf(path)).toEqual({
+        surface: 'app',
+        caller: 'participant',
+        rateLimit: 'rate_limit_assessment_not_held',
+      });
+      expect(typeOf(path)).toBe('mutation');
+    },
+  );
 });

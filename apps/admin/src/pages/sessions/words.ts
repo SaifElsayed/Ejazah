@@ -163,6 +163,8 @@ export const CASE_REASON: Readonly<Record<MonitoredCase['reason'], MessageKey>> 
   student_complaint_ended: 'admin.sessions.endCause.caseReason',
   // 003:T125 (SRS DEC-96): the case of a student's deletion by an administrator.
   account_deleted: 'admin.sessions.caseReason.accountDeleted',
+  // 006:T029 (SRS DEC-118; Q-d3 (a)): the student's refund request on a paid assessment.
+  assessment_refund_request: 'admin.sessions.caseReason.assessmentRefundRequest',
 };
 
 export const CASE_STATUS: Readonly<Record<MonitoredCase['status'], Drawn>> = {
