@@ -44,6 +44,8 @@ const lines: string[] = [];
 const HOURS: Record<string, number> = {
   programme_offer_hours: 24,
   programme_pay_rest_hours: 48,
+  // 006:T029 (B-FA, Q-s10 (a)): every reader of session 1's outcome reads the answer hours.
+  assessment_not_held_answer_hours: 48,
   idempotency_key_ttl_hours: 24,
 };
 const settings: SettingsReader = { read: async (key, schema) => schema.parse(HOURS[key]) };
