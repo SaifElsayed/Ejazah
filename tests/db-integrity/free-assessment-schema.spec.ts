@@ -17,7 +17,8 @@
 //   - RULE 92: a programme package on the recitation track admitted, the other shape unchanged; a
 //     programme's track the enrollment's (the composite foreign key, ADR 0027); a recitation
 //     programme in full only with no month count, an ijazah-track one by months as before (Q-d2 (b));
-//   - RULE 93: `packages.renewal_enabled` off by default;
+//   - RULE 93 as amended (B-FA lane r2, 2026-12-01; changelog row 92): `programmes.renewal_enabled`
+//     on by default on every new programme, and no package carries a switch any more;
 //   - `cancellation_reason` takes `assessment_not_suitable`.
 //
 // As makeup-times-schema.spec.ts: each probe first writes the rows the rule admits, so a refusal is
@@ -674,24 +675,28 @@ describe('rules 92 and 93: a programme package on either track, and its renewal 
     });
   });
 
-  it('keeps the renewal switch off by default', async () => {
+  // B-FA lane r2 (rule d; 006:T028 amended; rule 93 as amended, changelog row 92; the owner's «يبقى
+  // شغال ديفولت»): the switch is each programme's, on by default; the package's column is dropped.
+  // Red before `20261201115318_programme_renewal_switch` (no such column on programmes).
+  it('keeps each new programme’s renewal switch on by default, and no package carries one', async () => {
     await inRollback(db, async (probe) => {
-      const teacherId = await makeUser(probe);
-      const subjectId = await makeSubject(probe);
-      const id = await insertRow(probe, 'packages', {
-        teacher_user_id: teacherId,
-        subject_id: subjectId,
-        is_active: true,
-        track: 'recitation',
-        is_programme: true,
-        ...NO_OLD,
-        ...PRICES,
-      });
+      const { enrollmentId } = await makeEnrollment(probe);
+      expect(
+        await tryRow(probe, 'programmes', {
+          enrollment_id: enrollmentId,
+          state: 'awaiting_offer',
+          ...RECITATION,
+        }),
+      ).toBeNull();
       const { rows } = await probe.query<{ renewal_enabled: boolean }>(
-        'SELECT renewal_enabled FROM packages WHERE id = $1',
-        [id],
+        'SELECT renewal_enabled FROM programmes WHERE enrollment_id = $1',
+        [enrollmentId],
       );
-      expect(rows).toEqual([{ renewal_enabled: false }]);
+      expect(rows).toEqual([{ renewal_enabled: true }]);
+      const { rows: columns } = await probe.query<{ column_name: string }>(
+        "SELECT column_name FROM information_schema.columns WHERE table_name = 'packages' AND column_name = 'renewal_enabled'",
+      );
+      expect(columns).toEqual([]);
     });
   });
 });

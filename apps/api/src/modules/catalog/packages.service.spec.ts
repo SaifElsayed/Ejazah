@@ -743,8 +743,6 @@ describe('programme packages (006:T004)', () => {
           track: 'ijazah_track',
           isProgramme: true,
           prices: PLAIN_PRICES,
-          // 006:T028 (rule d; FR-754): the renewal switch every programme package answers.
-          renewalEnabled: false,
           isActive: true,
           activeEnrollmentCount: 1,
           frozen: true,
@@ -767,12 +765,10 @@ describe('programme packages (006:T004)', () => {
       idempotencyKey: KEY,
     });
     const [written] = memory.all();
-    // 006:T028 (rule d; FR-754): written with its renewal switch off.
     expect(written).toStrictEqual({
       ...PROGRAMME,
       id: written?.id,
       teacherUserId: TEACHER,
-      renewalEnabled: false,
     });
     expect(answer).toEqual({
       id: written?.id,
@@ -780,7 +776,6 @@ describe('programme packages (006:T004)', () => {
       track: 'ijazah_track',
       isProgramme: true,
       prices: PLAIN_PRICES,
-      renewalEnabled: false,
       isActive: true,
       activeEnrollmentCount: 0,
       frozen: false,
@@ -1110,8 +1105,6 @@ describe('update of a programme package and to one (006:T004)', () => {
       track: 'ijazah_track',
       isProgramme: true,
       prices: NEW_PRICES,
-      // 006:T028 (rule d; FR-754).
-      renewalEnabled: false,
       isActive: true,
       activeEnrollmentCount: 0,
       frozen: false,

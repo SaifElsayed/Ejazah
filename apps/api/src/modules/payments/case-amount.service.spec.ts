@@ -433,6 +433,43 @@ describe('payments.caseAmount’s excusable cap (B-FA lane x, Q-a3)', () => {
     expect((await caseAmount(TX, CASE, reads)).amount).not.toHaveProperty('excusableCap_piasters');
   });
 
+  // B-FA lane r2 (the review session's Q-a6 (a), under the owner's Q-a3 approval, 2026-12-01): the
+  // same answer says an excused release is live, so the panel shows it instead of an add. Red first.
+  it('says excusedLive, with no cap, while an excused release is live', async () => {
+    const { reads } = withAdmission({ cause: 'excused_live' });
+    const { amount } = await caseAmount(TX, CASE, reads);
+    expect(amount).toMatchObject({ cause: 'recitation_dropout', excusedLive: true });
+    expect(amount).not.toHaveProperty('excusableCap_piasters');
+  });
+
+  it('says neither at a cap of nothing, nor on a close with no add yet beside its cap', async () => {
+    const nothing = (
+      await caseAmount(
+        TX,
+        CASE,
+        withAdmission({ cause: 'capped', cap_piasters: piasters(0) }).reads,
+      )
+    ).amount;
+    expect(nothing).not.toHaveProperty('excusedLive');
+    expect(nothing).not.toHaveProperty('excusableCap_piasters');
+    const open = (
+      await caseAmount(
+        TX,
+        CASE,
+        withAdmission({ cause: 'capped', cap_piasters: piasters(82_250) }).reads,
+      )
+    ).amount;
+    expect(open).not.toHaveProperty('excusedLive');
+    expect(open).toMatchObject({ excusableCap_piasters: 82_250 });
+  });
+
+  it('says neither on the ijazah track, an end by the administration included', async () => {
+    for (const reason of ['teacher_ended', 'account_deleted']) {
+      const { reads } = withAdmission({ cause: 'excused_live' }, 'ijazah_track', reason);
+      expect((await caseAmount(TX, CASE, reads)).amount, reason).not.toHaveProperty('excusedLive');
+    }
+  });
+
   it('never reads it on the ijazah track, an end by the administration included', async () => {
     for (const reason of ['teacher_ended', 'account_deleted']) {
       const { reads, asked } = withAdmission(

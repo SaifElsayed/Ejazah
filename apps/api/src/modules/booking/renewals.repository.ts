@@ -2,10 +2,11 @@
 // of 2026-12-01): booking's queries for a recitation renewal, each on the caller's transaction.
 // Queries only; `renewals.service.ts` holds the rules.
 //
-// Bounded: an ended enrollment by its primary key; a package's ended programmes by the enrollments'
-// `package_id` and the `completed` event of each (its own few); a slot's open renewal by the
-// enrollments' `slot_id` (one confirmed enrollment at most holds a weekly time); a package's open
-// renewals by `package_id`.
+// Bounded: an ended enrollment by its primary key, its `completed` event by its `enrollment_id`; a
+// slot's open renewal by the enrollments' `slot_id` (one confirmed enrollment at most holds a weekly
+// time); an enrollment's open renewal by the same slot (B-FA lane r2, 2026-12-01: the switch is each
+// enrollment's, `programmes.renewal_enabled`).
+import type { EnrollmentStatus } from '@ijazah/contracts';
 import { type Piasters, toPlainNumber } from '@ijazah/money';
 import { dateColumnOf, type LocalDate } from '@ijazah/time';
 
@@ -31,6 +32,9 @@ export interface RenewalSource {
   readonly readiness: string | null;
   readonly expectedLength: string | null;
   readonly track: 'recitation' | 'ijazah_track';
+  /** B-FA lane r2: the enrollment's status, and its renewal switch (`programmes.renewal_enabled`). */
+  readonly status: EnrollmentStatus;
+  readonly renewalEnabled: boolean;
 }
 
 /** The ended enrollment and its programme; null for one that is no programme or is soft-deleted. */
@@ -46,8 +50,10 @@ export async function renewalSourceOf(
       level: true,
       readiness: true,
       expectedLength: true,
+      renewalEnabled: true,
       enrollment: {
         select: {
+          status: true,
           studentUserId: true,
           teacherUserId: true,
           packageId: true,
@@ -77,44 +83,22 @@ export async function renewalSourceOf(
     readiness: row.readiness,
     expectedLength: row.expectedLength,
     track: row.track,
+    status: enrollment.status,
+    renewalEnabled: row.renewalEnabled,
   };
 }
 
-/** A package's recitation programme that ended (`completed`), and when. */
-export interface EndedProgramme {
-  readonly enrollmentId: string;
-  readonly studentUserId: string;
-  readonly endedAt: Date;
-}
-
-/** The package's recitation programmes completed, by enrollment id. */
-export async function endedProgrammesOf(
-  tx: Pick<Transaction, 'enrollment'>,
-  packageId: string,
-): Promise<EndedProgramme[]> {
-  const rows = await tx.enrollment.findMany({
-    where: {
-      packageId,
-      status: 'completed',
-      deletedAt: null,
-      programme: { track: 'recitation' },
-      events: { some: { kind: 'completed' } },
-    },
-    orderBy: { id: 'asc' },
-    select: {
-      id: true,
-      studentUserId: true,
-      events: {
-        where: { kind: 'completed' },
-        orderBy: { occurredAt: 'desc' },
-        take: 1,
-        select: { occurredAt: true },
-      },
-    },
+/** The enrollment's latest `completed` event (its end), or null. */
+export async function completedAtOf(
+  tx: Pick<Transaction, 'enrollmentEvent'>,
+  enrollmentId: string,
+): Promise<Date | null> {
+  const event = await tx.enrollmentEvent.findFirst({
+    where: { enrollmentId, kind: 'completed' },
+    orderBy: { occurredAt: 'desc' },
+    select: { occurredAt: true },
   });
-  return rows.flatMap(({ id, studentUserId, events: [event] }) =>
-    event === undefined ? [] : [{ enrollmentId: id, studentUserId, endedAt: event.occurredAt }],
-  );
+  return event?.occurredAt ?? null;
 }
 
 /**
@@ -191,12 +175,15 @@ export interface NewRenewal {
   readonly payByAt: Date;
   readonly quotedFirstSessionLocalDate: LocalDate;
   readonly rates: ProgrammeRates;
+  /** B-FA lane r2: the switch of the programme it renews, copied. */
+  readonly renewalEnabled: boolean;
 }
 
 /**
  * The renewal written (FR-754, Q-r1 (a)), its new enrollment's id: the enrollment `confirmed` at its opening with no order (the
  * weekly time held by it), its programme `offered` at once with `assessment_kind = 'none'`, the ended
- * programme's texts, `pay_by_at` and no month count (rule 92), and one `programme_offered` event.
+ * programme's texts, `pay_by_at` and no month count (rule 92), the switch of the programme it renews
+ * (B-FA lane r2), and one `programme_offered` event.
  */
 export async function insertRenewal(tx: Client, renewal: NewRenewal): Promise<string> {
   const { source } = renewal;
@@ -233,6 +220,7 @@ export async function insertRenewal(tx: Client, renewal: NewRenewal): Promise<st
       teacherSharePercent: renewal.rates.teacherSharePercent,
       assessmentTeacherPercent: renewal.rates.assessmentTeacherPercent,
       halfReleasePercent: null,
+      renewalEnabled: renewal.renewalEnabled,
     },
   });
   await tx.enrollmentEvent.create({
@@ -273,20 +261,39 @@ export async function openRenewalOnSlot(
     : { enrollmentId: row.id, studentUserId: row.studentUserId, payByAt };
 }
 
-/** The open renewals of the package at `at`, by enrollment id (addition 2's switch lock). */
-export async function openRenewalsOfPackage(
+/**
+ * B-FA lane r2 (2026-12-01): the open renewal of `source` at `at`, or null: an enrollment of the same
+ * student, package and weekly time, confirmed, its programme open (`openProgramme` above).
+ */
+export async function openRenewalOf(
   tx: Pick<Transaction, 'enrollment'>,
-  packageId: string,
+  source: Pick<RenewalSource, 'enrollmentId' | 'studentUserId' | 'packageId' | 'slotId'>,
   at: Date,
-): Promise<OpenRenewal[]> {
-  const rows = await tx.enrollment.findMany({
-    where: { packageId, status: 'confirmed', deletedAt: null, programme: openProgramme(at) },
+): Promise<OpenRenewal | null> {
+  const row = await tx.enrollment.findFirst({
+    where: {
+      id: { not: source.enrollmentId },
+      studentUserId: source.studentUserId,
+      packageId: source.packageId,
+      slotId: source.slotId,
+      status: 'confirmed',
+      deletedAt: null,
+      programme: openProgramme(at),
+    },
     orderBy: { id: 'asc' },
     select: { id: true, studentUserId: true, programme: { select: { payByAt: true } } },
   });
-  return rows.flatMap(({ id, studentUserId, programme }) =>
-    programme?.payByAt == null
-      ? []
-      : [{ enrollmentId: id, studentUserId, payByAt: programme.payByAt }],
-  );
+  const payByAt = row?.programme?.payByAt ?? null;
+  return row === null || payByAt === null
+    ? null
+    : { enrollmentId: row.id, studentUserId: row.studentUserId, payByAt };
+}
+
+/** B-FA lane r2: the enrollment's renewal switch written; the caller holds its programme's row. */
+export async function writeRenewalSwitch(
+  tx: Pick<Transaction, 'programme'>,
+  enrollmentId: string,
+  on: boolean,
+): Promise<void> {
+  await tx.programme.update({ where: { enrollmentId }, data: { renewalEnabled: on } });
 }

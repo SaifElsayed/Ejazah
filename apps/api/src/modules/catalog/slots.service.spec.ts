@@ -187,12 +187,6 @@ function world(
     },
     // 006:T028 (rule d): no renewal holds a slot here (`recitation-renewal.spec.ts` has one).
     openRenewalOnSlot: async () => null,
-    renewalLocksOf: async () => {
-      throw new Error('not asked by slots');
-    },
-    openLateRenewals: async () => {
-      throw new Error('not asked by slots');
-    },
   };
   const service = new SlotsService({
     store,

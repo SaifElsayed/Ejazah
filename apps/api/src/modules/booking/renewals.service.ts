@@ -12,23 +12,24 @@
 // in full); unpaid at `pay_by_at`, today's sweep lapses it (`offer_lapsed`), the time freed, nothing
 // owed. It writes no order: R-HONEST-1's gate names it among the no-order confirm paths.
 //
-// AT THE END (`atEnd`). The close hook's `completed` close of a recitation programme whose package's
-// renewal switch is on opens its renewal on the completion's transaction (the completion holds the
-// ended enrollment). One info line of ids (`renewal_opened`).
+// AT THE END (`atEnd`). The close hook's `completed` close of a recitation programme whose renewal
+// switch is on (B-FA lane r2, 2026-12-01: the switch is each enrollment's, `programmes.renewal_enabled`,
+// the owner's «لا انا عايز زر التجديد يكون لكل اشتراك») opens its renewal on the completion's
+// transaction (the completion holds the ended enrollment). The renewal's programme copies the switch.
+// One info line of ids (`renewal_opened`).
 //
-// THE LATE OPEN (`lateOpen`, `teacher.packages.setRenewal` turned on; the caller holds the teacher's
-// account). The package's recitation programmes ended (`completed`) and not renewed or booked again
-// since (a package's own few; no other bound is stored or invented): within `renewal_late_open_days` of
-// their end, each opens its renewal while its weekly time is free (no other enrollment awaiting payment
-// or confirmed, no live hold), else `time_taken`; past them, `late_open_passed`. Locks, kernel.md's
-// row: the students' `users` (one call, id order, after the teacher's), then per programme
-// `availability_slots`, `slot_holds` (the live holds on it), `programmes`, `enrollments`, everything
-// decided read again under them at the database's clock. Nothing of the outcome is stored; one info
-// line per programme (`renewal_opened`, `late_open_passed`, `time_taken`).
+// THE LATE TURN-ON (`lateOpenOf`, `openLate`; `programme.setRenewal` turned on for an enrollment
+// that ended with it off, and `programme.get`'s `renewalLateOpen` beforehand, the owner's «موافق»
+// of 2026-12-01). One rule for both (`renewal-late-open.rules.ts`): a recitation enrollment
+// `completed`, its switch off, not renewed or booked again since its end; within
+// `renewal_late_open_days` of its end and with its weekly time free (no other enrollment awaiting
+// payment or confirmed, no live hold) `can_open`; else `late_open_passed` or `time_taken`. The
+// procedure decides it again under its locks (kernel.md's `programme.setRenewal` row) and opens the
+// renewal (`openLate`); nothing of a refused outcome is stored.
 //
 // THE GUARD (addition 2). An open renewal (confirmed, `offered`, `none`, recitation, `pay_by_at` not
-// passed) holds its weekly slot against a move or a deactivation (`renewal_open`) and its package's
-// switch against a turn-off (`renewal_lock`); `openOnSlot` and `lockedUntil` answer them.
+// passed) holds its weekly slot against a move or a deactivation (`renewal_open`, `openOnSlot`) and
+// the switch of the enrollment it renews against a turn-off (`renewal_lock`, `lockedUntil`).
 import {
   type SessionLengthMinutes,
   sessionLengthMinutes,
@@ -39,20 +40,18 @@ import { addDays, type DayOfWeek, firstOccurrenceAfter } from '@ijazah/time';
 
 import { clockTimestamp } from '../../platform/db/db-clock.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
-import { lockRows } from '../../platform/db/row-lock.js';
 import type { Logger } from '../../platform/logging/logger.js';
 import { assessmentTeacherSharePercent, positiveWhole } from '../../platform/settings/registry.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { priceForLength, readSlot, teacherPackageOf } from '../catalog/index.js';
-import { displayNamesOf } from '../identity/index.js';
 import { offerSessionCountOf, type ProgrammeRates } from './programmes.repository.js';
+import { type RenewalLateOpen, renewalLateOpenOf } from './renewal-late-open.rules.js';
 import {
-  activeHoldIdsOnSlot,
-  endedProgrammesOf,
+  completedAtOf,
   insertRenewal,
   type OpenRenewal,
+  openRenewalOf,
   openRenewalOnSlot,
-  openRenewalsOfPackage,
   type RenewalSource,
   renewalSourceOf,
   renewedAfter,
@@ -65,35 +64,28 @@ export const RENEWAL_LATE_OPEN_DAYS_SETTING = 'renewal_late_open_days';
 const TEACHER_SHARE_SETTING = 'teacher_share_percent';
 const ASSESSMENT_TEACHER_SHARE_SETTING = 'assessment_teacher_share_percent';
 
-/** The late open's answer (contracts' `packagesSetRenewalOutput.lateOpen`). */
-export interface LateOpen {
-  /** B-FA lane x (Q-p8): each names the teacher's own student (absent for an account with none). */
-  readonly opened: {
-    readonly endedEnrollmentId: string;
-    readonly enrollmentId: string;
-    readonly studentName?: string;
-  }[];
-  readonly notOpened: {
-    readonly endedEnrollmentId: string;
-    readonly cause: 'late_open_passed' | 'time_taken';
-    readonly studentName?: string;
-  }[];
+/** `programme.get`'s teacher fields of a recitation enrollment (B-FA lane r2). */
+export interface RenewalSwitchView {
+  readonly renewalEnabled: boolean;
+  /** While its renewal is open: the window's end (`renewal_lock`). */
+  readonly lockedUntil: Date | null;
+  /** Ended with the switch off and not renewed since: the late turn-on's outcome now. */
+  readonly lateOpen: RenewalLateOpen | null;
 }
 
 export interface Renewals {
-  /** The close hook's `completed` close: the renewal opened when the package's switch is on. */
+  /** The close hook's `completed` close: the renewal opened when the enrollment's switch is on. */
   atEnd(tx: Transaction, endedEnrollmentId: string): Promise<void>;
-  /** `setRenewal` turned on, the caller holding the teacher's account (this file's head). */
-  lateOpen(
-    tx: Transaction,
-    teacherUserId: string,
-    packageId: string,
-    log: { info(fields: Readonly<Record<string, unknown>>, message: string): void },
-  ): Promise<LateOpen>;
+  /** The late turn-on's outcome for `source` at `at` (this file's head), or null for none. */
+  lateOpenOf(tx: Transaction, source: RenewalSource, at: Date): Promise<RenewalLateOpen | null>;
+  /** The late renewal of `source` opened at `at`, its enrollment id; the caller decided `can_open`. */
+  openLate(tx: Transaction, source: RenewalSource, at: Date): Promise<string>;
+  /** The window's end of `source`'s open renewal at `at`, or null (`renewal_lock`). */
+  lockedUntil(tx: Transaction, source: RenewalSource, at: Date): Promise<Date | null>;
+  /** `programme.get`'s teacher fields, read with no lock; null for no recitation programme. */
+  switchOf(tx: Transaction, enrollmentId: string): Promise<RenewalSwitchView | null>;
   /** The open renewal holding the slot now, or null (addition 2, `renewal_open`). */
   openOnSlot(tx: Transaction, slotId: string): Promise<OpenRenewal | null>;
-  /** Of `packageIds`, the latest window's end of each one's open renewals (`renewal_lock`). */
-  lockedUntil(tx: Transaction, packageIds: readonly string[]): Promise<ReadonlyMap<string, Date>>;
 }
 
 export interface RenewalDependencies {
@@ -125,9 +117,9 @@ export function createRenewals({ settings, log = SILENT }: RenewalDependencies):
     whenSwitchOn: boolean,
   ): Promise<string | null> => {
     if (source.track !== 'recitation') return null;
+    if (whenSwitchOn && !source.renewalEnabled) return null;
     const pkg = await teacherPackageOf(tx, source.teacherUserId, source.packageId);
     if (pkg === null || !pkg.isProgramme || pkg.track !== 'recitation') return null;
-    if (whenSwitchOn && !pkg.renewalEnabled) return null;
     const slot = await readSlot(tx, source.slotId);
     // `enrollments.slot_id` is a foreign key to the slot (ERD `enrollments`).
     if (slot === null) throw new Error('renewal: an ended enrollment without its slot');
@@ -153,8 +145,29 @@ export function createRenewals({ settings, log = SILENT }: RenewalDependencies):
       payByAt,
       quotedFirstSessionLocalDate: first.requestedLocalDate,
       rates,
+      renewalEnabled: source.renewalEnabled,
     });
     return enrollmentId;
+  };
+
+  /** The late turn-on's one rule over `source`'s rows at `at` (this file's head). */
+  const lateOpenOf = async (
+    tx: Transaction,
+    source: RenewalSource,
+    at: Date,
+  ): Promise<RenewalLateOpen | null> => {
+    if (source.track !== 'recitation' || source.status !== 'completed' || source.renewalEnabled) {
+      return null;
+    }
+    const endedAt = await completedAtOf(tx, source.enrollmentId);
+    if (endedAt === null) return null;
+    if (await renewedAfter(tx, source, source.packageId, endedAt)) return null;
+    return renewalLateOpenOf({
+      endedAt,
+      at,
+      lateDays: await settings.read(RENEWAL_LATE_OPEN_DAYS_SETTING, positiveWhole),
+      timeTaken: () => slotTakenExcept(tx, source.slotId, source.enrollmentId, at),
+    });
   };
 
   return {
@@ -170,75 +183,33 @@ export function createRenewals({ settings, log = SILENT }: RenewalDependencies):
       );
     },
 
-    lateOpen: async (tx, teacherUserId, packageId, requestLog) => {
-      const lateDays = await settings.read(RENEWAL_LATE_OPEN_DAYS_SETTING, positiveWhole);
-      const ended = await endedProgrammesOf(tx, packageId);
-      const due = [];
-      for (const one of ended) {
-        if (!(await renewedAfter(tx, one, packageId, one.endedAt))) due.push(one);
-      }
-      const outcome: LateOpen = { opened: [], notOpened: [] };
-      if (due.length === 0) return outcome;
-      await lockRows(
-        tx,
-        'users',
-        [...new Set(due.map(({ studentUserId }) => studentUserId))].sort(),
-      );
-      for (const one of due) {
-        const ids = { teacherUserId, packageId, endedEnrollmentId: one.enrollmentId };
-        const source = await renewalSourceOf(tx, one.enrollmentId);
-        if (source === null) continue;
-        const at = await clockTimestamp(tx);
-        if (at.getTime() > new Date(addDays(one.endedAt, lateDays)).getTime()) {
-          outcome.notOpened.push({
-            endedEnrollmentId: one.enrollmentId,
-            cause: 'late_open_passed',
-          });
-          requestLog.info({ ...ids, reason: 'late_open_passed' }, 'A late renewal was not opened');
-          continue;
-        }
-        await lockRows(tx, 'availability_slots', [source.slotId]);
-        const holds = await activeHoldIdsOnSlot(tx, source.slotId, at);
-        if (holds.length > 0) await lockRows(tx, 'slot_holds', holds);
-        await lockRows(tx, 'programmes', [one.enrollmentId]);
-        await lockRows(tx, 'enrollments', [one.enrollmentId]);
-        const under = await clockTimestamp(tx);
-        if (await slotTakenExcept(tx, source.slotId, one.enrollmentId, under)) {
-          outcome.notOpened.push({ endedEnrollmentId: one.enrollmentId, cause: 'time_taken' });
-          requestLog.info({ ...ids, reason: 'time_taken' }, 'A late renewal was not opened');
-          continue;
-        }
-        const enrollmentId = await openRenewal(tx, source, under, false);
-        if (enrollmentId === null) continue;
-        outcome.opened.push({ endedEnrollmentId: one.enrollmentId, enrollmentId });
-        requestLog.info(
-          { ...ids, enrollmentId, reason: 'renewal_opened' },
-          'A late renewal was opened',
-        );
-      }
-      // B-FA lane x (T030; Q-p8): the teacher's own students by name, one read for the package's few.
-      const studentOf = new Map(due.map((one) => [one.enrollmentId, one.studentUserId]));
-      const names = await displayNamesOf(tx, [...new Set(studentOf.values())]);
-      const named = <T extends { readonly endedEnrollmentId: string }>(entry: T) => {
-        const studentName = names.get(studentOf.get(entry.endedEnrollmentId) ?? '');
-        return studentName === undefined ? entry : { ...entry, studentName };
+    lateOpenOf,
+
+    openLate: async (tx, source, at) => {
+      const enrollmentId = await openRenewal(tx, { ...source, renewalEnabled: true }, at, false);
+      // A recitation programme's package stays a programme one (R-503: never edited back).
+      if (enrollmentId === null)
+        throw new Error('renewal: a late renewal with no programme package');
+      return enrollmentId;
+    },
+
+    lockedUntil: async (tx, source, at) => (await openRenewalOf(tx, source, at))?.payByAt ?? null,
+
+    switchOf: async (tx, enrollmentId) => {
+      const source = await renewalSourceOf(tx, enrollmentId);
+      if (source === null || source.track !== 'recitation') return null;
+      const at = await clockTimestamp(tx);
+      const [lockedUntil, lateOpen] = await Promise.all([
+        openRenewalOf(tx, source, at),
+        lateOpenOf(tx, source, at),
+      ]);
+      return {
+        renewalEnabled: source.renewalEnabled,
+        lockedUntil: lockedUntil?.payByAt ?? null,
+        lateOpen,
       };
-      return { opened: outcome.opened.map(named), notOpened: outcome.notOpened.map(named) };
     },
 
     openOnSlot: async (tx, slotId) => openRenewalOnSlot(tx, slotId, await clockTimestamp(tx)),
-
-    lockedUntil: async (tx, packageIds) => {
-      if (packageIds.length === 0) return new Map();
-      const at = await clockTimestamp(tx);
-      const locks = new Map<string, Date>();
-      for (const packageId of packageIds) {
-        for (const open of await openRenewalsOfPackage(tx, packageId, at)) {
-          const held = locks.get(packageId);
-          if (held === undefined || open.payByAt > held) locks.set(packageId, open.payByAt);
-        }
-      }
-      return locks;
-    },
   };
 }

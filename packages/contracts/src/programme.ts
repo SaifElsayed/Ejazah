@@ -178,6 +178,27 @@ export const programmeGetOutput = z.object({
    * `closed` and `not_absent_twice` rules); the student's, false to the teacher. Additive (R-API-9).
    */
   refundRequestOpen: z.boolean().optional(),
+  /**
+   * 006:T028 amended (B-FA lane r2; SRS DEC-116's note of 2026-12-01; the owner's «لا انا عايز زر
+   * التجديد يكون لكل اشتراك»): the enrollment's renewal switch (`programmes.renewal_enabled`), the
+   * teacher's, on a recitation programme only; absent otherwise and to the student. Additive (R-API-9).
+   */
+  renewalEnabled: z.boolean().optional(),
+  /** While this enrollment's renewal is open: its window's end, before which the switch stays on. */
+  renewalLockedUntil: z.iso.datetime().optional(),
+  /**
+   * The owner's «موافق» (2026-12-01): a late turn-on's outcome, shown before the teacher presses it,
+   * by the rule `programme.setRenewal` decides with (`renewalLateOpenOf`); present only while the
+   * enrollment has ended (completed), not renewed since, with its switch off. `until` is its end +
+   * `renewal_late_open_days`.
+   */
+  renewalLateOpen: z
+    .object({
+      state: z.enum(['can_open', 'late_open_passed', 'time_taken']),
+      endedAt: z.iso.datetime(),
+      until: z.iso.datetime(),
+    })
+    .optional(),
 });
 
 /**
@@ -327,6 +348,40 @@ export const programmeActionInput = z.object({
 /** `programme.autoRenewOff`'s and `programme.cancel`'s answer. */
 export const programmeActionOutput = z.object({ ok: z.literal(true) });
 
+// 006:T028 amended (B-FA lane r2; SRS DEC-116's note, FR-754's note of 2026-12-01; the owner's «لا
+// انا عايز زر التجديد يكون لكل اشتراك», «يبقى شغال ديفولت», «ايوة»): the renewal switch per enrollment,
+// replacing the package's `teacher.packages.setRenewal` (never released).
+
+/**
+ * `programme.setRenewal`: the caller's own recitation enrollment's renewal switch on or off, keyed
+ * (scope `programme.setRenewal`). Strict: the teacher is the session's, never the input's
+ * (R-GENDER-4).
+ */
+export const programmeSetRenewalInput = z
+  .object({ enrollmentId: z.uuid(), on: z.boolean(), idempotencyKey })
+  .strict();
+
+/**
+ * Its answer: the switch as stored; on a late turn-on (the enrollment ended with it off), the one
+ * renewal it opened. A late turn-on that cannot open is refused, the switch left off.
+ */
+export const programmeSetRenewalOutput = z.object({
+  renewalEnabled: z.boolean(),
+  lateOpen: z.object({ outcome: z.literal('opened'), enrollmentId: z.uuid() }).exactOptional(),
+});
+
+/**
+ * `programme.setRenewal`'s `CONFLICT` causes: the programme is no recitation one; the switch turned
+ * off while this enrollment's renewal is open (`until`: its window's end); a late turn-on past
+ * `renewal_late_open_days` (`until`: the last instant) or with the weekly time taken.
+ */
+export const programmeSetRenewalRefusal = z.enum([
+  'not_recitation_programme',
+  'renewal_lock',
+  'late_open_passed',
+  'time_taken',
+]);
+
 // 006:T026 of specs/006-programme (B-FA; SRS DEC-115; FR-738 to FR-745; the conflict check's
 // §2.2): the free assessment, `booking.assessment.bookFree` and `booking.assessment.freeStatus`.
 // Additive (R-API-9).
@@ -474,3 +529,6 @@ export const programmeAssessmentEndRefusal = z.enum([
 
 export type ProgrammeAssessmentEndOutput = z.infer<typeof programmeAssessmentEndOutput>;
 export type ProgrammeAssessmentEndRefusal = z.infer<typeof programmeAssessmentEndRefusal>;
+export type ProgrammeSetRenewalInput = z.infer<typeof programmeSetRenewalInput>;
+export type ProgrammeSetRenewalOutput = z.infer<typeof programmeSetRenewalOutput>;
+export type ProgrammeSetRenewalRefusal = z.infer<typeof programmeSetRenewalRefusal>;

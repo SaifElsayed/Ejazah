@@ -360,6 +360,8 @@ describe('booking.programme.bookAgain (006:T028, FR-761)', () => {
           teacherSharePercent: true,
           assessmentTeacherPercent: true,
           halfReleasePercent: true,
+          // B-FA lane r2 (006:T028 amended; the owner's «يبقى شغال ديفولت»): the switch starts on.
+          renewalEnabled: true,
         },
       }),
     ).toEqual({
@@ -369,6 +371,7 @@ describe('booking.programme.bookAgain (006:T028, FR-761)', () => {
       teacherSharePercent: 70,
       assessmentTeacherPercent: 70,
       halfReleasePercent: null,
+      renewalEnabled: true,
     });
     expect(gatewayCalls).toEqual([]);
     expect(lines).toContainEqual(expect.objectContaining({ enrollmentId, action: 'booked_again' }));

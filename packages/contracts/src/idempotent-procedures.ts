@@ -133,8 +133,10 @@ export const idempotentProcedures = [
   'programme.noSuitableTime',
   'programme.requestRefund',
   // 006:T028 (B-FA; SRS DEC-116; FR-754, FR-761): the teacher's renewal switch and the student's
-  // later recitation package with the same teacher, each in its own transaction (run).
-  'teacher.packages.setRenewal',
+  // later recitation package with the same teacher, each in its own transaction (run). B-FA lane r2
+  // (2026-12-01, the owner's «لا انا عايز زر التجديد يكون لكل اشتراك»): the switch per enrollment,
+  // `programme.setRenewal`, replacing the package's (never released).
+  'programme.setRenewal',
   'booking.programme.bookAgain',
   // 006:T032 (B-FA; SRS DEC-120, FR-762): an administrator's excused release on a recitation
   // teacher's dropout and its cancel, on the kind's transaction (runOn).

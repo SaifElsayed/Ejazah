@@ -33,8 +33,6 @@ const FIXED_COLUMNS = {
   price30Piasters: null,
   price45Piasters: null,
   price60Piasters: null,
-  // 006:T028 (rule d): the renewal switch every package row carries (ERD §15 rule 93).
-  renewalEnabled: false,
 } as const;
 
 /** A programme package's row: the three prices set, today's three NULL. */
@@ -82,7 +80,6 @@ describe('the teacher’s packages read by shape (006:T004)', () => {
         sessionCount: 4,
         sessionDurationMinutes: 45,
         price_piasters: piasters(100_000),
-        renewalEnabled: false,
       },
     ]);
   });
@@ -101,7 +98,6 @@ describe('the teacher’s packages read by shape (006:T004)', () => {
           m45_piasters: piasters(28_000),
           m60_piasters: piasters(35_000),
         },
-        renewalEnabled: false,
       },
     ]);
   });

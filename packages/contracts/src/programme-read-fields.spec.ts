@@ -7,12 +7,12 @@
 //   - Q-p3: `programme.get`'s `assessmentKind` and `refundRequestOpen`;
 //   - Q-p4: the profile's programme package's `bookAgainOpen`;
 //   - Q-p5: `offerTerms`' `track` and `assessmentDeducted_piasters`;
-//   - Q-p6: `platform.publicConfig`'s `recitationProgrammeEnabled`;
-//   - Q-p8: `setRenewal`'s late open lists name the student.
+//   - Q-p6: `platform.publicConfig`'s `recitationProgrammeEnabled`.
+// (Q-p8, `setRenewal`'s late lists naming the student, went with the package's switch: B-FA lane r2,
+// 2026-12-01, the owner's «لا انا عايز زر التجديد يكون لكل اشتراك».)
 import { describe, expect, it } from 'vitest';
 
 import { discoveryProgrammePackage } from './discovery.js';
-import { packagesSetRenewalOutput } from './packages.js';
 import { publicConfigOutput } from './platform.js';
 import { programmeGetOutput, programmeOfferTerms } from './programme.js';
 import { sessionsGetOutput } from './sessions.js';
@@ -204,29 +204,5 @@ describe('platform.publicConfig’s recitationProgrammeEnabled (Q-p6)', () => {
       publicConfigOutput.parse({ ...CONFIG, recitationProgrammeEnabled: true })
         .recitationProgrammeEnabled,
     ).toBe(true);
-  });
-});
-
-describe('setRenewal’s late open names the student (Q-p8)', () => {
-  it('names the student of a renewal opened', () => {
-    const answer = {
-      renewalEnabled: true,
-      lateOpen: {
-        opened: [{ endedEnrollmentId: ENROLLMENT, enrollmentId: OTHER, studentName: 'آمال' }],
-        notOpened: [],
-      },
-    };
-    expect(packagesSetRenewalOutput.parse(answer)).toStrictEqual(answer);
-  });
-
-  it('names the student of a renewal not opened', () => {
-    const answer = {
-      renewalEnabled: true,
-      lateOpen: {
-        opened: [],
-        notOpened: [{ endedEnrollmentId: ENROLLMENT, cause: 'time_taken', studentName: 'آمال' }],
-      },
-    };
-    expect(packagesSetRenewalOutput.parse(answer)).toStrictEqual(answer);
   });
 });
