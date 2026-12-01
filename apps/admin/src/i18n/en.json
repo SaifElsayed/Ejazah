@@ -2127,7 +2127,8 @@
             "excusedLive": "This package already has an excused release. Cancel it first to add another amount. Nothing changed.",
             "amountInvalid": "The amount must be above zero, in whole piasters. Nothing changed."
           },
-          "cap": "This package's cap now: {cap}"
+          "cap": "This package's cap now: {cap}",
+          "liveHere": "This package has an excused release. To cancel it and add another amount, open the teacher's payouts page."
         },
         "cancelExcuse": {
           "action": "Cancel the excused release",
