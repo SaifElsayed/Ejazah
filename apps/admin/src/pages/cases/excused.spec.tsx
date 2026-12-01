@@ -1,7 +1,9 @@
 // 006:T032 (B-FA; SRS DEC-120, FR-762; the owner's «ب» and his (b) of 2026-12-01): «صرف بعذر» on a
-// recitation teacher's dropout, from the case's page. A case whose amount is a recitation dropout
-// offers it; no other cause does. Its dialog states, before anything is sent, that the teacher who
-// withdraws is paid nothing, that one excused release per package may be added up to the cap (his
+// recitation teacher's dropout, from the case's page. A case whose amount answers this package's cap
+// (`excusableCap_piasters`, lane x's Q-a3: present only where `payouts.addExcused` would admit an
+// add, on a recitation dropout or an end that covered one) offers it; no other case does, nor one
+// whose amount answers no cap. Its dialog states this package's cap now and, before anything is
+// sent, that the teacher who withdraws is paid nothing, that one excused release per package may be added up to the cap (his
 // share of the sessions taken), the worked example (12 × 200, fee 300, 5 taken: 822.50) and that
 // nothing is paid until it is executed in Paymob. It asks for the amount in pounds (sent in whole
 // piasters) and a reason, both mandatory, and sends `payouts.addExcused` once with a key. Each
@@ -10,7 +12,10 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { piasters } from '@ijazah/money';
+
 import { type MessageKey, setLocale, translate } from '../../i18n';
+import { formatPounds } from '../../lib/format';
 import { inBothLocales, mutation, query, refusal, renderApp } from '../../test/app-harness';
 
 afterEach(() => setLocale('ar'));
@@ -34,11 +39,27 @@ const enrollment = {
   repeatedAbsence: false,
 };
 
+/** This package's cap now: 12 × 200, fee 300, 5 taken (the batch's example). */
+const CAP_PIASTERS = 82_250;
+
 const RECITATION = {
   cause: 'recitation_dropout',
   refund_piasters: 122_500,
   release_piasters: 0,
   refunded_piasters: 0,
+  excusableCap_piasters: CAP_PIASTERS,
+};
+
+/** A recitation dropout's amount where no add would be admitted (one live, or nothing taken). */
+const { excusableCap_piasters: _cap, ...RECITATION_NO_CAP } = RECITATION;
+
+/** An end by the administration that covered a teacher's dropout (a covered suspension). */
+const DIRECT_END = {
+  cause: 'direct_end',
+  refund_piasters: 122_500,
+  release_piasters: 0,
+  refunded_piasters: 0,
+  excusableCap_piasters: CAP_PIASTERS,
 };
 
 const IJAZAH = {
@@ -124,6 +145,21 @@ describe('«صرف بعذر» on the case page (006:T032, FR-762)', () => {
     ).toBeTruthy();
   });
 
+  it('is offered on an end that covered a teacher’s dropout, where the server answers its cap', async () => {
+    open(fakeApi(DIRECT_END));
+    expect(
+      await screen.findByRole('button', { name: ar('admin.money.payouts.excuse.action') }),
+    ).toBeTruthy();
+  });
+
+  it('is not offered on a recitation dropout whose amount answers no cap', async () => {
+    open(fakeApi(RECITATION_NO_CAP));
+    await screen.findByText(ar('admin.money.caseAmount.cause.recitationDropout'));
+    expect(
+      screen.queryByRole('button', { name: ar('admin.money.payouts.excuse.action') }),
+    ).toBeNull();
+  });
+
   it('is offered on no other cause', async () => {
     open(fakeApi(IJAZAH));
     await screen.findByText(ar('admin.money.caseAmount.cause.ijazahDropout'));
@@ -132,10 +168,10 @@ describe('«صرف بعذر» on the case page (006:T032, FR-762)', () => {
     ).toBeNull();
   });
 
-  it('states the cap, the worked example and that nothing is paid until Paymob, in both languages', async () => {
+  it('states this package’s cap, the rule, the worked example and that nothing is paid until Paymob, in both languages', async () => {
     await inBothLocales(
       () => open(),
-      async (t) => {
+      async (t, locale) => {
         const dialog = await openedDialog(t);
         expect(
           screen.getByRole('heading', {
@@ -151,6 +187,13 @@ describe('«صرف بعذر» on the case page (006:T032, FR-762)', () => {
           expect(dialog.getByText(t(key))).toBeTruthy();
         }
         expect(t('admin.money.payouts.excuse.example')).toContain('822.50');
+        expect(
+          dialog.getByText(
+            t('admin.money.payouts.excuse.cap', {
+              cap: formatPounds(piasters(CAP_PIASTERS), locale),
+            }),
+          ),
+        ).toBeTruthy();
         fireEvent.click(
           dialog.getByRole('button', { name: t('admin.dialogs.confirm.common.cancel') }),
         );

@@ -27,6 +27,9 @@
 //   one, a proposal's fallback reason, a held remedy's ruling, and each make-up of its session
 //   withdrawn before it started; and a lapse a ruling wrote (`remedy_lapsed_by_ruling`) in its
 //   own words.
+// - 006:T031 (B-FA; SRS DEC-118; Q-10 (a), Q-a1): an assessment both parties agreed did not happen
+//   (`notHeldAgreed`, a `cancelled_by_agreement` session) reads «لم تتم (باتفاق الطرفين)» in place of
+//   its status, with who asked, the reason and when the other party agreed.
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
@@ -40,6 +43,7 @@ import {
   TextLink,
 } from '../../design/components';
 import { useLocale, useT } from '../../i18n';
+import { UserText } from '../../i18n/UserText';
 import { errorMessageKey } from '../../lib/error-message';
 import { panelTimeZone } from '../../lib/zone';
 import { CorrectionDialog, ManualCaseDialog, NoShowMark, partyLabel, PartyName } from '../_shared';
@@ -343,6 +347,7 @@ function SessionRow({
   const zone = panelTimeZone();
   const navigate = useNavigate();
   const drawn = SESSION_STATUS[session.status];
+  const agreed = session.notHeldAgreed;
   const telemetryHref = `/review?session=${session.sessionId}`;
   return (
     <li
@@ -353,8 +358,30 @@ function SessionRow({
         <strong className="text-callout">
           {t('admin.sessions.detail.session', { n: session.sequenceNumber })}
         </strong>
-        <Badge label={t(drawn.label)} tone={drawn.tone} />
+        {agreed === undefined ? (
+          <Badge label={t(drawn.label)} tone={drawn.tone} />
+        ) : (
+          <Badge label={t('admin.notHeld.agreedLabel')} tone={drawn.tone} />
+        )}
       </span>
+      {agreed === undefined ? null : (
+        <span className="stack gap-1">
+          <span className="text-caption">
+            {t(agreed.by === 'student' ? 'admin.notHeld.byStudent' : 'admin.notHeld.byTeacher')}
+          </span>
+          <KeyValue
+            items={[
+              {
+                label: t('admin.notHeld.reasonLabel'),
+                value: <UserText>{agreed.reason}</UserText>,
+              },
+            ]}
+          />
+          <span className="text-caption tone-muted">
+            {t('admin.notHeld.agreedAt', { date: instant(agreed.answeredAt, t, locale, zone) })}
+          </span>
+        </span>
+      )}
       {session.makeupFor === undefined ? null : (
         <span className="text-caption tone-muted">
           {t('admin.sessions.detail.makeupFor', { n: session.makeupFor.sequenceNumber })}

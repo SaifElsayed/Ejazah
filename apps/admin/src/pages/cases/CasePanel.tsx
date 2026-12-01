@@ -16,9 +16,11 @@
 // 003:T124 (SRS DEC-91): a close on the student's ban or confirmed fault shows no refund: the
 // sessions owed before it, owed to the student; the rest, the administration's decision, refunded
 // only if it decides so; the teacher's release. 003:T112: a covered postponed session reads «مؤجلة».
-// 006:T032 (B-FA; SRS DEC-120, FR-762): a recitation dropout's amount offers «صرف بعذر» to the
-// teacher (`AddExcusedDialog`, the payouts page's); the server decides whether the close admits it.
-import { piasters } from '@ijazah/money';
+// 006:T032 (B-FA; SRS DEC-120, FR-762): «صرف بعذر» to the teacher (`AddExcusedDialog`, the payouts
+// page's) is offered where the case's amount answers this package's cap (`excusableCap_piasters`,
+// lane x's Q-a3: a recitation dropout or an end that covered one, where `payouts.addExcused` would
+// admit an add now), and its dialog states that cap; the add itself decides again under its lock.
+import { type Piasters, piasters } from '@ijazah/money';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -104,7 +106,7 @@ type Opened =
   | { readonly kind: Closing }
   | { readonly kind: 'decide' }
   | { readonly kind: 'manual' }
-  | { readonly kind: 'excuse' };
+  | { readonly kind: 'excuse'; readonly cap_piasters: Piasters };
 
 function CaseDetailPanel({ view }: { readonly view: CaseView }) {
   const t = useT();
@@ -265,7 +267,7 @@ function CaseDetailPanel({ view }: { readonly view: CaseView }) {
         {detail.kind === 'compensation_case' ? (
           <CaseAmountSection
             caseId={detail.caseId}
-            onExcuse={() => setOpened({ kind: 'excuse' })}
+            onExcuse={(cap_piasters) => setOpened({ kind: 'excuse', cap_piasters })}
           />
         ) : null}
         <section className="section">
@@ -308,6 +310,7 @@ function CaseDetailPanel({ view }: { readonly view: CaseView }) {
         <AddExcusedDialog
           enrollmentId={enrollment.enrollmentId}
           teacher={partyLabel(enrollment.teacher, 'teacher', t)}
+          cap_piasters={opened.cap_piasters}
           onClose={() => setOpened(null)}
         />
       ) : opened.kind === 'decide' ? (
@@ -395,21 +398,22 @@ function useCaseAmount(caseId: string) {
 }
 
 /**
- * The amount and its parts with their words, and nothing while none is answered. 006:T032: a
- * recitation dropout's offers «صرف بعذر» (`onExcuse`).
+ * The amount and its parts with their words, and nothing while none is answered. 006:T032: an
+ * amount that answers this package's cap offers «صرف بعذر» (`onExcuse`, with the cap).
  */
 function CaseAmountSection({
   caseId,
   onExcuse,
 }: {
   readonly caseId: string;
-  readonly onExcuse: () => void;
+  readonly onExcuse: (cap_piasters: Piasters) => void;
 }) {
   const t = useT();
   const locale = useLocale();
   const amount = useCaseAmount(caseId).data?.amount;
   if (amount === undefined) return null;
   const pounds = (value: number) => formatPounds(piasters(value), locale);
+  const cap = 'excusableCap_piasters' in amount ? amount.excusableCap_piasters : undefined;
   const parts = partsOf(amount, pounds).map((part) => ({
     label: t(part.label),
     value: part.value,
@@ -431,15 +435,15 @@ function CaseAmountSection({
         <p className="text-caption tone-muted">{t('admin.money.caseAmount.decisionNote')}</p>
       ) : null}
       <p className="text-caption tone-muted">{t('admin.money.caseAmount.note')}</p>
-      {amount.cause === 'recitation_dropout' ? (
+      {cap === undefined ? null : (
         <span className="row">
           <Button
             label={t('admin.money.payouts.excuse.action')}
             variant="secondary"
-            onPress={onExcuse}
+            onPress={() => onExcuse(piasters(cap))}
           />
         </span>
-      ) : null}
+      )}
     </section>
   );
 }

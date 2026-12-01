@@ -1,15 +1,15 @@
 // 006:T032 (B-FA; SRS DEC-120, FR-762; the owner's «ب» and his (b) of 2026-12-01): «صرف بعذر» and its
 // cancel, after `UnmarkDialog`.
 //
-// `AddExcusedDialog`, opened from a recitation dropout's case: before anything is sent it says that a
-// teacher who withdraws is paid nothing, that one excused release per package may be added up to the
-// cap (his share of the sessions taken, each valued by its own order), the worked example (12 × 200,
-// fee 300, 5 taken: 822.50) and that nothing is paid until it is executed in Paymob. The cap of this
-// enrollment is computed only by the add itself (`payouts.service.ts`'s `addExcused`), so the dialog
-// states its rule and the example, not a figure (lane a's Q-a3 (b)). The amount is typed in pounds, at
-// most two decimals, and sent in whole piasters (`piastersOfPoundsText`); the reason is mandatory,
-// trimmed, 1 to 500 characters (`payoutsAddExcusedInput`). The confirm stays disabled until both are
-// there and the amount is above zero.
+// `AddExcusedDialog`, opened from a case whose amount answers this package's cap: before anything is
+// sent it says that a teacher who withdraws is paid nothing, that one excused release per package may
+// be added up to the cap (his share of the sessions taken, each valued by its own order), the worked
+// example (12 × 200, fee 300, 5 taken: 822.50), this package's cap now as the case's amount answered
+// it (`excusableCap_piasters`, lane x's Q-a3; the add computes it again under the enrollment's lock
+// and refuses `above_cap`), and that nothing is paid until it is executed in Paymob. The amount is
+// typed in pounds, at most two decimals, and sent in whole piasters (`piastersOfPoundsText`); the
+// reason is mandatory, trimmed, 1 to 500 characters (`payoutsAddExcusedInput`). The confirm stays
+// disabled until both are there and the amount is above zero.
 //
 // `CancelExcusedDialog`, on an unmarked excused release: it says the release is kept as cancelled,
 // that the correct amount can then be added, and that no money moves in Paymob; a mandatory reason,
@@ -22,7 +22,8 @@ import { type Piasters, piastersOfPoundsText, toPlainNumber } from '@ijazah/mone
 import { useState } from 'react';
 
 import { Banner, Dialog, Field, Icon, IconTile, Input } from '../../design/components';
-import { type MessageKey, useT } from '../../i18n';
+import { type MessageKey, useLocale, useT } from '../../i18n';
+import { formatPounds } from '../../lib/format';
 import type { ErrorMessage } from '../../lib/error-message';
 import { mintIdempotencyKey } from '../_shared/idempotency-key';
 import { useAddExcused, useCancelExcused } from './queries';
@@ -93,11 +94,19 @@ export interface AddExcusedDialogProps {
   readonly enrollmentId: string;
   /** The teacher's name, or its stand-in for a deleted account. */
   readonly teacher: string;
+  /** This package's cap now, as the case's amount answered it. */
+  readonly cap_piasters: Piasters;
   readonly onClose: () => void;
 }
 
-export function AddExcusedDialog({ enrollmentId, teacher, onClose }: AddExcusedDialogProps) {
+export function AddExcusedDialog({
+  enrollmentId,
+  teacher,
+  cap_piasters,
+  onClose,
+}: AddExcusedDialogProps) {
   const t = useT();
+  const locale = useLocale();
   const [idempotencyKey] = useState(mintIdempotencyKey);
   const add = useAddExcused(enrollmentId, idempotencyKey);
   const [amountText, setAmountText] = useState('');
@@ -140,6 +149,9 @@ export function AddExcusedDialog({ enrollmentId, teacher, onClose }: AddExcusedD
         <h3 className="group-label">{t('admin.dialogs.confirm.common.effectsTitle')}</h3>
         <Line text={t('admin.money.payouts.excuse.effect')} />
         <Line text={t('admin.money.payouts.excuse.example')} />
+        <p className="text-callout text-medium">
+          {t('admin.money.payouts.excuse.cap', { cap: formatPounds(cap_piasters, locale) })}
+        </p>
       </section>
       <Banner icon={{ name: 'info' }} tone="info">
         {t('admin.money.payouts.excuse.paymob')}

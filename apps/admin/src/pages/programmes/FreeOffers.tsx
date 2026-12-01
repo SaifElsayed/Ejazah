@@ -3,7 +3,8 @@
 // since when and until which end date, or off, with the one act it takes: turn on while off
 // (`TurnOnDialog`), turn off while on (`TurnOffDialog`). Then every offer, newest first, as
 // `freeOffers.list` answers it (audited `free_offers.listed`): its track, its start, its period (the
-// owner's name and N), its end date, its state (on; turned off by hand; ended on its end date) and the
+// owner's name and N), its end date, its state (on; turned off by hand; ended on its end date, «الذي
+// حدده <اسم المشرف>» with the offer's `startedByName`, Q-a2) and the
 // numbers it started with, each 0 as «no limit». Pages by the server's cursor. The track's state is
 // read from the first page: an open offer is its track's newest.
 import { useState } from 'react';
@@ -95,9 +96,11 @@ export function FreeOffersSection() {
     }
     return (
       <span className="text-caption">
-        {offer.endReason === 'end_date'
-          ? t('admin.freeOffers.list.endedOnDate', { date: day(offer.endedAt) })
-          : t('admin.freeOffers.list.endedByAdmin', { date: day(offer.endedAt) })}
+        {offer.endReason !== 'end_date'
+          ? t('admin.freeOffers.list.endedByAdmin', { date: day(offer.endedAt) })
+          : offer.startedByName === undefined
+            ? t('admin.freeOffers.list.endedOnDate', { date: day(offer.endedAt) })
+            : t('admin.freeOffers.list.endedOnDateBy', { name: offer.startedByName })}
       </span>
     );
   };

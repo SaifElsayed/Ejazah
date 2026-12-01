@@ -8,7 +8,9 @@
 // dated example line, N (1 to 365) for the two that have it, the optional end date (today or later);
 // the typed word in the panel's language; the window with the numbers in force now, the period and
 // the end date chosen, and a fee of 0 warned; then `freeOffers.start` once with a key. The turn-off's
-// three steps likewise, `freeOffers.end`. Each refusal in its own words.
+// three steps likewise, `freeOffers.end`. Each refusal in its own words. Lane a's Q-a2 (the owner's
+// «موافق»): an offer ended on its end date reads «انتهى في تاريخ النهاية الذي حدده <اسم المشرف>», the
+// offer's `startedByName`; an older answer with no name keeps the date's words.
 import { freeOfferEndWord, freeOfferStartWord } from '@ijazah/contracts/admin';
 import { addHours } from '@ijazah/time';
 import { piasters } from '@ijazah/money';
@@ -58,8 +60,11 @@ const HAND = offerOf({
   periodDays: 14,
   startedWith: { count: 2, everyDays: 7, dailyCap: 0 },
 });
+/** The administrator who turned the end-dated offer on (`startedByName`, Q-a2). */
+const STARTER = 'منى فؤاد';
 const BY_DATE = offerOf({
   offerId: OFFER_DATE,
+  startedByName: STARTER,
   startedAt: daysAgo(40),
   endsAt: daysAgo(5),
   endedAt: daysAgo(5),
@@ -211,9 +216,25 @@ describe('«العروض المجانية»: the section (FR-759)', () => {
         const byDate = await offerRow(t, locale, BY_DATE.startedAt);
         expect(byDate.getByText(t('admin.freeOffers.period.none'))).toBeTruthy();
         expect(
+          byDate.getByText(t('admin.freeOffers.list.endedOnDateBy', { name: STARTER })),
+        ).toBeTruthy();
+        expect(t('admin.freeOffers.list.endedOnDateBy', { name: STARTER })).toContain(
+          locale === 'ar' ? 'انتهى في تاريخ النهاية الذي حدده' : 'set by',
+        );
+      },
+    );
+  });
+
+  it('keeps the date’s words on an offer ended on its end date when the server answers no name', async () => {
+    const { startedByName: _name, ...unnamed } = BY_DATE;
+    await inBothLocales(
+      () => openPage(offersApi([OPEN, HAND, unnamed])),
+      async (t, locale) => {
+        const byDate = await offerRow(t, locale, BY_DATE.startedAt);
+        expect(
           byDate.getByText(
             t('admin.freeOffers.list.endedOnDate', {
-              date: dayMonthYear(BY_DATE.endedAt as string, locale, zone),
+              date: dayMonthYear(BY_DATE.endedAt as string, locale, panelTimeZone()),
             }),
           ),
         ).toBeTruthy();

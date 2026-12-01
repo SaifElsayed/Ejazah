@@ -113,7 +113,14 @@ export function fakeApi() {
   const api = {
     programmes: { queue: query(), get: query(), decide: mutation(), reopen: mutation() },
     // 006:T031: «العروض المجانية» on the same page.
-    freeOffers: { list: query(), start: mutation(), end: mutation() },
+    freeOffers: {
+      list: query(),
+      start: mutation(),
+      end: mutation(),
+      // 006:T031 (Q-a1): the free assessment's return and re-count on the programme panel.
+      returnAllowance: mutation(),
+      countAgain: mutation(),
+    },
     settings: { list: query() },
     cases: { openManual: mutation() },
     home: { summary: query() },

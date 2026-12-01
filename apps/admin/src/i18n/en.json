@@ -330,7 +330,17 @@
         "status": "Status",
         "subjectIds": "Subjects",
         "tariq": "Tariq",
-        "verificationStatus": "Verification status"
+        "verificationStatus": "Verification status",
+        "cap": "Cap at the time",
+        "offerId": "Offer",
+        "periodDays": "Days",
+        "endedAt": "Ended at",
+        "endReason": "Why it ended",
+        "count": "Free assessments per student",
+        "everyDays": "Days between two free assessments",
+        "dailyCap": "Free bookings a day",
+        "freeReturnedAt": "Free assessment returned at",
+        "freeReturnReason": "Why the free assessment was returned"
       },
       "lede": "Every binding decision an admin takes, with its reason and what was before and after. The log is append-only.",
       "pagerSummary": "{shown} of {total} · last {days} days · {city} time",
@@ -374,7 +384,11 @@
           "rejected": "Rejected",
           "revoked": "Approval revoked"
         },
-        "yes": "Yes"
+        "yes": "Yes",
+        "endReason": {
+          "admin": "Turned off by an administrator",
+          "endDate": "It reached its end date"
+        }
       }
     },
     "cases": {
@@ -2112,7 +2126,8 @@
             "aboveCap": "The amount is above the cap: the teacher's share of the sessions taken. Nothing changed.",
             "excusedLive": "This package already has an excused release. Cancel it first to add another amount. Nothing changed.",
             "amountInvalid": "The amount must be above zero, in whole piasters. Nothing changed."
-          }
+          },
+          "cap": "This package's cap now: {cap}"
         },
         "cancelExcuse": {
           "action": "Cancel the excused release",
@@ -2611,6 +2626,53 @@
         "noOffer": "The time to send the offer passed and the teacher sent none. A late offer is refused until you decide.",
         "payBlocked": "The time to pay the rest passed while the teacher's payout account was not verified, so the student could not pay. While the item is open the offer does not lapse and the student cannot pay, even once the account is verified.",
         "stop": "The teacher asked to stop the programme after it paused for non-payment."
+      },
+      "assessment": {
+        "title": "The assessment",
+        "kindLabel": "Kind",
+        "kind": {
+          "paid": "Paid",
+          "free": "Free",
+          "none": "No assessment (a later recitation package with the same teacher)"
+        },
+        "allowanceLabel": "The free assessment",
+        "allowanceCounted": "Counted against the student",
+        "allowanceReturned": "Returned to the student on {date}: {reason}",
+        "returnReason": {
+          "teacherCancelled": "The teacher cancelled",
+          "adminCancelled": "The administration cancelled",
+          "teacherAbsent": "The teacher was absent",
+          "teacherPostponedNoTime": "The teacher postponed and no time was booked",
+          "adminReturned": "An administrator returned it"
+        },
+        "postponementsLabel": "Postponement",
+        "postponedByStudent": "The student postponed it on {date}",
+        "postponedByTeacher": "The teacher postponed it on {date}",
+        "notPostponed": "Neither party postponed it",
+        "claimLabel": "The «did not happen» request",
+        "correctExplain": "If the free assessment was returned or counted in error, correct it here, with a reason recorded under your name in the audit log.",
+        "effects": {
+          "programmeSame": "Nothing changes in the programme or its sessions."
+        },
+        "return": {
+          "action": "Return the free assessment",
+          "title": "Return the free assessment to {student}",
+          "effect": "This free assessment no longer counts against the student, who may book another free one within the open offer and the settings.",
+          "reasonLabel": "Reason for the return",
+          "confirm": "Return it"
+        },
+        "countAgain": {
+          "action": "Count it again",
+          "title": "Count {student}'s free assessment again",
+          "effect": "This free assessment counts against the student again, as before its return.",
+          "reasonLabel": "Reason for counting it again",
+          "confirm": "Count it"
+        },
+        "refused": {
+          "alreadyReturned": "This free assessment was already returned. Nothing changed.",
+          "notReturned": "This free assessment already counts. Nothing changed.",
+          "notFound": "This programme has no free assessment. Nothing changed."
+        }
       }
     },
     "reports": {
@@ -3011,7 +3073,7 @@
         "rate_limit_free_offer_switch": "Turn-ons and turn-offs of a track’s free assessment offer per administrator within the window. Anything over the limit is refused until the window passes.",
         "assessment_no_time_cancel_days": "Cairo days after the teacher postpones the assessment with no new time booked, after which the student may cancel it. A cancel opens the fee refund request on a paid assessment and returns the free chance on a free one. Once a new time is booked, this cancel is not allowed. 1 to 28.",
         "renewal_pay_days": "The days a student has to pay a recitation package's renewal from when the renewal opens; the weekly time stays held for them meanwhile. Unpaid by then, the renewal closes, the time is free, and nothing is owed. Default: 5 days.",
-        "rate_limit_assessment_not_held": "Requests that an assessment session count as not held, or answers to such a request, per user within the window. Anything over the limit is refused until the window passes.",
+        "rate_limit_assessment_not_held": "How many times a user may send a «session did not happen» request or answer one within the window. Anything over the limit is refused until the window passes.",
         "rate_limit_gender_decision": "Gender-flag decisions per administrator within the window, each kind counted on its own: raise, dismiss, correct and fraud ban. Anything over the limit is refused until the window passes.",
         "rate_limit_gender_flag": "Gender flags one user raises within the window. Anything over the limit is refused until the window passes.",
         "rate_limit_ijazah_decision": "Ijazah decisions per administrator within the window, each kind counted on its own: approve, reject, sign off, re-render, revoke, bar and the certificate name’s change. Anything over the limit is refused until the window passes.",
@@ -3152,7 +3214,7 @@
         "free_assessment_every_days_ijazah": "Free assessment, ijazah: days between two free assessments",
         "free_assessment_daily_cap_ijazah": "Free assessment, ijazah: free bookings per day on the platform",
         "assessment_reschedule_days": "The assessment: days for a postponed assessment's new time",
-        "assessment_not_held_claim_hours": "The assessment: hours to ask that it count as not held",
+        "assessment_not_held_claim_hours": "The assessment: time to send a «session did not happen» request",
         "assessment_not_held_answer_hours": "The assessment: hours for the other party to agree it did not happen",
         "renewal_late_open_days": "Recitation programme: days after a package's end that a late renewal switch still opens its renewal",
         "programme_pay_rest_hours": "Ijazah programme: time to pay the rest, from the offer",
@@ -3954,7 +4016,8 @@
         "every": "Between two: {value}",
         "cap": "A day on the platform: {value}",
         "empty": "No free offer has been turned on yet.",
-        "pagerPage": "Page {page}"
+        "pagerPage": "Page {page}",
+        "endedOnDateBy": "Ended on the end date set by {name}"
       },
       "period": {
         "legend": "The offer's period",
@@ -4023,6 +4086,16 @@
         "notOpen": "This track has no offer on. Nothing changed.",
         "endsOnPast": "The end date must be today or later. Nothing changed."
       }
+    },
+    "notHeld": {
+      "agreedLabel": "Did not happen (both agreed)",
+      "byStudent": "The student sent a request that the session did not happen",
+      "byTeacher": "The teacher sent a request that the session did not happen",
+      "reasonLabel": "The request's reason",
+      "claimedAt": "Asked on {date}",
+      "agreedAt": "The other party agreed on {date}",
+      "refusedAt": "The other party refused on {date}",
+      "noAnswer": "No answer from the other party is recorded"
     }
   }
 }

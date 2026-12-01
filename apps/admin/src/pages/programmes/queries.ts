@@ -202,3 +202,23 @@ export function useFreeOfferNumbers(
   };
   return { numbers, failed: read.isError };
 }
+
+// 006:T031 (Q-a1, Q-14 (a)): a free assessment's correction from the programme panel, keyed by its
+// dialog (`freeOffers.returnAllowance`, `.countAgain`, each audited on the enrollment); after either,
+// every `programmes` query is read again.
+export function useFreeAllowanceActions() {
+  const { client } = useAdmin();
+  const queries = useQueryClient();
+  const reread = async <T>(write: Promise<T>): Promise<T> => {
+    const answer = await write;
+    void queries.invalidateQueries({ queryKey: PROGRAMMES });
+    return answer;
+  };
+  const { freeOffers } = client.api;
+  return {
+    returnAllowance: (enrollmentId: string, reason: string, idempotencyKey: string) =>
+      reread(freeOffers.returnAllowance.mutate({ enrollmentId, reason, idempotencyKey })),
+    countAgain: (enrollmentId: string, reason: string, idempotencyKey: string) =>
+      reread(freeOffers.countAgain.mutate({ enrollmentId, reason, idempotencyKey })),
+  };
+}
