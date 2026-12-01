@@ -641,7 +641,10 @@ read «ماتمّتش (باتفاق الطرفين)» and offers a make-up; the 
   checked on the server, and a window stating the consequences with the numbers in force. The turn-on dialog MUST show
   the period as three named choices, «كل الطلبة لحد نفس اليوم», «كل طالب ليه N أيام من وقت ما يسجّل» and «من غير مدة»,
   each with a dated example line. The turn-on MUST be refused `assessment_fee_unset` while the track's fee is 0.
-- **FR-737**: An offer whose end date passes MUST be ended by the `end-free-offers` job (`end_reason = end_date`), with
+- **FR-737** *(Note 2026-12-01, B-FA lane f, the owner's change to lane f's Q-f4: the audit row of the end at
+  the end date names as its actor the Administrator who started the offer and set the date, with its own
+  action `free_offer.ended_on_date`, never read as an end by hand; `audit_logs` names an Administrator on
+  every row.)*: An offer whose end date passes MUST be ended by the `end-free-offers` job (`end_reason = end_date`), with
   one info line and an audit row by the system; every turn-on and turn-off MUST write an `audit_logs` row with its
   numbers.
 - **FR-738**: A free booking MUST be refused `free_off` while the track has no open offer or its end date has passed.

@@ -33,3 +33,5 @@ export * from './payouts.js';
 // 006: specs/006-programme (ADR 0024).
 // 006:T003: the `programmes` namespace, the administrators' queue, decision and reopen.
 export * from './programme.js';
+// 006:T025 (B-FA; SRS DEC-115): the `freeOffers` namespace, a track's free assessment offer.
+export * from './free-offers.js';

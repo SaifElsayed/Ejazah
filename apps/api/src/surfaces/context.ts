@@ -219,6 +219,9 @@ import type { BookingServices, DiscoveryServices } from '../modules/booking/inde
 import type { ProgrammeDecisions } from '../modules/booking/index.js';
 // 006:T018 of specs/006-programme: booking's `programmes.queue` and `programmes.get`.
 import type { ProgrammeAdminReads } from '../modules/booking/index.js';
+// 006:T025 and T026 of specs/006-programme (B-FA; SRS DEC-115): booking's `freeOffers` (admin) and
+// `booking.assessment` (the student's free booking and status).
+import type { FreeAssessmentServices, FreeOfferAdmin } from '../modules/booking/index.js';
 import type { CatalogServices, SubjectsReader } from '../modules/catalog/index.js';
 // T037 of specs/004-sessions.
 import type { ChatServices } from '../modules/chat/index.js';
@@ -388,6 +391,12 @@ export interface AppServices {
    * fixtures) leaves it out, and the procedure then fails closed (003:T109's `paymentMode` precedent).
    */
   readonly teacherDues?: TeacherDues;
+  /**
+   * 006:T026 (B-FA; SRS DEC-115; FR-738 to FR-745): `booking.assessment.bookFree` and `.freeStatus`,
+   * booking's, which `main.ts` always sets; a surface built without it (the specs' fixtures) leaves
+   * it out, and the procedures then fail closed (`teacherDues`' precedent).
+   */
+  readonly freeAssessment?: FreeAssessmentServices;
 }
 
 /** The context of the user surface. `caller` is null for an anonymous request. */
@@ -1069,6 +1078,12 @@ export interface AdminSurfaceServices {
    * transaction.
    */
   readonly programmes: ProgrammeDecisions & ProgrammeAdminReads;
+  /**
+   * 006:T025 (B-FA; SRS DEC-115; FR-735 to FR-737, FR-759): `freeOffers.*`, a track's free offer and
+   * an allowance's correction, booking's on the kind's transaction; `main.ts` always sets it, a
+   * surface built for a spec may leave it out, and the procedures then fail closed.
+   */
+  readonly freeOffers?: FreeOfferAdmin;
 }
 
 /**

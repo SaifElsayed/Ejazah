@@ -229,6 +229,8 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   ['assessment_not_held_claim_hours', 48],
   ['assessment_not_held_answer_hours', 48],
   ['renewal_late_open_days', 7],
+  // 006:T025 (B-FA; SRS §3.14, DEC-115): the free offer's switch, per administrator (128 → 129).
+  ['rate_limit_free_offer_switch', { limit: 5, window_seconds: 3600 }],
   // T001 (Phase 3, specs/004-sessions/data-model.md §4).
   ['session_evaluation_delay_minutes', 2],
   ['rate_limit_chat_message', { limit: 30, window_seconds: 60 }],

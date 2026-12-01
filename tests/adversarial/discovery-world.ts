@@ -80,6 +80,8 @@ import { afterAll } from 'vitest';
 import {
   createBookingServices,
   createDiscoveryServices,
+  // 006:T026 (B-FA): `booking.assessment`, bound as `main.ts` binds it.
+  createFreeAssessmentServices,
   createEnrollmentSide,
   createOngoingEnrollments,
   // 005:T011 (Q-X1): the `Pairings` bodies.
@@ -120,6 +122,8 @@ import {
   // 006:T018: `programme.get`'s payments reads, as `main.ts` binds them.
   createProgrammePayee,
   orderStandingsOf,
+  // 006:T026 (B-FA): Pay's check of a payable programme order, as `main.ts` hands it in.
+  payableProgrammeOrderAmong,
   PAYMENT_WEBHOOK_PATH,
   programmeCardOf,
   programmeMonthOrdersOf,
@@ -134,6 +138,8 @@ import {
 } from '../../apps/api/src/modules/moderation/index.js';
 import {
   createSessionsServices,
+  // 006:T026 (B-FA): the free assessment's session 1, as `main.ts` hands it in.
+  generateForEnrollment,
   partyOfSession,
   sessionsStore,
 } from '../../apps/api/src/modules/sessions/index.js';
@@ -178,8 +184,13 @@ import {
   unusedVerificationServices,
 } from '../../apps/api/src/surfaces/services.fixtures.js';
 import type {
+  // 006:T026 (B-FA): `booking.assessment`'s types.
+  BookFreeInput,
+  BookFreeOutput,
   BookingSlotsInput,
   BookingSlotsOutput,
+  FreeStatusInput,
+  FreeStatusOutput,
   // 005:T009 (rule d): the `certificates` procedures' types.
   CertificatesLinkInput,
   CertificatesLinkOutput,
@@ -462,6 +473,17 @@ const SETTINGS: Readonly<Record<string, unknown>> = {
   programme_pay_reminder_hours: 12,
   // 003:T104 (ADR 0025 D1): the teacher's share setting, read when an order is created.
   teacher_share_percent: 70,
+  // 006:T026 (B-FA; SRS §3.14, DEC-115, DEC-117): the free booking's numbers and the rates it starts
+  // a programme with (the seed's), read before its transaction.
+  assessment_teacher_share_percent: 70,
+  ijazah_half_release_percent: 25,
+  recitation_assessment_price_piasters: 0,
+  free_assessment_count_ijazah: 1,
+  free_assessment_every_days_ijazah: 1,
+  free_assessment_daily_cap_ijazah: 10,
+  free_assessment_count_recitation: 1,
+  free_assessment_every_days_recitation: 1,
+  free_assessment_daily_cap_recitation: 20,
   // 004:T070: a closed enrollment's slot is held through its kind's window (the seed's values, T069).
   enrollment_restore_window_days: 14,
   ban_restore_window_days: 14,
@@ -548,6 +570,11 @@ export interface AppCaller {
   };
   readonly booking: {
     slots(input: BookingSlotsInput): Promise<BookingSlotsOutput>;
+    /** 006:T026 (B-FA): the free assessment, attacked in `free-assessment.attacks.ts`. */
+    readonly assessment: {
+      bookFree(input: BookFreeInput): Promise<BookFreeOutput>;
+      freeStatus(input: FreeStatusInput): Promise<FreeStatusOutput>;
+    };
   };
   readonly checkout: {
     hold(input: CheckoutHoldInput): Promise<CheckoutHoldOutput>;
@@ -1094,6 +1121,20 @@ async function build(): Promise<Built> {
         monthOrders: programmeMonthOrdersOf,
         cardOf: programmeCardOf,
       },
+    }),
+    // 006:T026 (B-FA): `booking.assessment`, as `main.ts` binds it: keyed, session 1 sessions',
+    // Pay's check payments'; no gateway handed in.
+    freeAssessment: createFreeAssessmentServices({
+      database,
+      idempotency,
+      settings,
+      log,
+      generate: (tx, schedule, confirmedAt, leadHours) =>
+        generateForEnrollment(tx, schedule, confirmedAt, leadHours, {
+          count: 1,
+          firstSequenceNumber: 1,
+        }),
+      programmeOrders: payableProgrammeOrderAmong,
     }),
     // As `main.ts` binds it (T036): the checkout over the stand-in gateway, keyed in two steps.
     checkout: createCheckoutServices({

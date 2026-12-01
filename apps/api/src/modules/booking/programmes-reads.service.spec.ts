@@ -123,6 +123,9 @@ function monthRowOf(view: ProgrammeView): ProgrammeMonthRow {
     timezone: 'Africa/Cairo',
     offerSessionCount: 40,
     offerTotal_piasters: piasters(1_000_000),
+    // 006:T026 (W-1 (b), rule d).
+    assessmentKind: 'paid',
+    rates: { teacherSharePercent: 70, assessmentTeacherPercent: 70, halfReleasePercent: 25 },
   };
 }
 

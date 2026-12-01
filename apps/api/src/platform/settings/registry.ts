@@ -897,6 +897,13 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     "Programme (recitation): days after a Package's end within which the Teacher's renewal switch, turned on late, still opens its renewal (days, 1 or more)",
     7,
   ),
+  // 006:T025 (B-FA; SRS §3.14's row of 2026-12-01, DEC-115; the review session's answer (a) on the
+  // open limit): the free offer's switch, `freeOffers.start` and `.end`, per administrator, as
+  // `rate_limit_payout_mark` is (settings 128 → 129).
+  rate_limit_free_offer_switch: rateLimit(
+    'Free assessment offer turn-on or turn-off rate limit (per Administrator, per window)',
+    { limit: 5, window_seconds: 3600 },
+  ),
   session_evaluation_delay_minutes: whole(
     wholeNonNegative,
     'minutes',

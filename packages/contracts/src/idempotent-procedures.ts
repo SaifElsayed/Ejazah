@@ -117,6 +117,14 @@ export const idempotentProcedures = [
   // 003:T130 (SRS DEC-111, FR-MAKEUP-3 as amended): the student's booking at once of a make-up
   // time's occurrence, keyed as `sessions.remedy.counter` is.
   'sessions.remedy.book',
+  // 006:T025 (B-FA; SRS DEC-115; FR-735, FR-736, FR-759): an administrator's turn-on and turn-off
+  // of a track's free offer and the correction of one allowance, on the kind's transaction (runOn).
+  'freeOffers.start',
+  'freeOffers.end',
+  'freeOffers.returnAllowance',
+  'freeOffers.countAgain',
+  // 006:T026 (FR-743): the student's free booking, in its own transaction (run).
+  'booking.assessment.bookFree',
 ] as const;
 
 /** A scope the idempotency service accepts: one of the keyed procedures. */

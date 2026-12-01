@@ -396,12 +396,15 @@ enum FreeOfferPeriodMode {
 
 // 006:T024 (SRS DEC-115, DEC-118; ERD changelog row 87, §15 rule 89): why a counted free assessment
 // was given back to the student: the teacher's or an administrator's cancellation, the teacher absent
-// twice, or the teacher's postponement with no suitable time.
+// twice, or the teacher's postponement with no suitable time. 006:T025 (the owner's Q-f5 (b) of
+// 2026-12-01; migration `20261201012010_free_return_admin_returned`): `admin_returned`, an
+// administrator's return by hand (`freeOffers.returnAllowance`), at the end.
 enum FreeReturnReason {
   teacher_cancelled
   admin_cancelled
   teacher_absent
   teacher_postponed_no_time
+  admin_returned
 
   @@map("free_return_reason")
 }
