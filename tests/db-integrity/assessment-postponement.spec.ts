@@ -68,6 +68,8 @@ const SEEDED: Record<string, unknown> = {
   postponement_notice_hours: 12,
   postponement_interval_weeks: 4,
   assessment_reschedule_days: 7,
+  assessment_not_held_claim_hours: 48,
+  assessment_not_held_answer_hours: 48,
   admin_list_page_size: 50,
   repeated_absence_flag_count: 5,
 };
@@ -110,7 +112,7 @@ const DAY = 24 * 60 * 60;
  * An approved male teacher and a male student with a confirmed ijazah-track enrollment whose
  * programme awaits its offer, its session 1 (the assessment) two days from now.
  */
-async function world() {
+async function world(heldHoursAgo?: number) {
   const offer = await makeOffer(db);
   await insertRow(db, 'user_roles', {
     user_id: offer.teacherId,
@@ -141,7 +143,12 @@ async function world() {
      VALUES ($1, 'awaiting_offer', 'ijazah_track', 70, 70, 25, now())`,
     [enrollmentId],
   );
-  const session = async (sequence: number, startsInSeconds: number, makeupFor?: string) => {
+  const session = async (
+    sequence: number,
+    startsInSeconds: number,
+    makeupFor?: string,
+    status = 'scheduled',
+  ) => {
     const startsAt = new Date(addSeconds(new Date(), startsInSeconds));
     return insertRow(db, 'sessions', {
       enrollment_id: enrollmentId,
@@ -153,11 +160,15 @@ async function world() {
       timezone: 'Africa/Cairo',
       scheduled_start_at: startsAt.toISOString(),
       scheduled_end_at: new Date(addMinutes(startsAt, 30)).toISOString(),
-      status: 'scheduled',
+      status,
       ...(makeupFor === undefined ? {} : { makeup_for_session_id: makeupFor }),
     });
   };
-  const assessment = await session(1, 2 * DAY);
+  // 006:T029: a held assessment, ended `heldHoursAgo` hours ago, for the «did not happen» cases.
+  const assessment =
+    heldHoursAgo === undefined
+      ? await session(1, 2 * DAY)
+      : await session(1, -heldHoursAgo * 60 * 60 - 30 * 60, undefined, 'done');
   return { enrollmentId, studentId, teacherId: offer.teacherId, assessment, session };
 }
 
@@ -221,5 +232,81 @@ describe('the assessment’s postponement over the real tables (006:T029, FR-755
     expect(error.details?.find(({ path }) => path === 'cause')?.code).toBe(
       'assessment_postponed_once',
     );
+  });
+});
+
+// 006:T029 (SRS DEC-118; FR-756; kernel.md's row «الجلسة لم تتم»): the claim over the real tables, and
+// THE RACE of a claim against a dispute's raising: both take the session's row, so either the claim
+// commits first (and the dispute then opens beside it) or the dispute does and the claim is refused
+// `not_held_dispute_open`; never a claim written over an open dispute. Written before the side was
+// bound, run red under M-s6 (the claim reads no dispute).
+describe('«الجلسة لم تتم» over the real tables (006:T029, FR-756)', () => {
+  const claim = (sessionId: string, userId: string) =>
+    services.assessmentNotHeld.claim(
+      { userId },
+      { sessionId, reason: 'المعلم لم يدخل', idempotencyKey: `probe-${randomUUID()}` },
+      log,
+      noLive,
+    );
+  const raise = (sessionId: string, userId: string) =>
+    services.raiseDispute(
+      { userId },
+      { sessionId, reason: 'لم تتم الجلسة', idempotencyKey: `probe-${randomUUID()}` },
+      log,
+      noLive,
+    );
+  const claimOf = async (enrollmentId: string) =>
+    (
+      await db.query<{ by: string | null; answer: string | null }>(
+        'SELECT not_held_by::text AS by, not_held_answer::text AS answer FROM programmes WHERE enrollment_id = $1',
+        [enrollmentId],
+      )
+    ).rows[0];
+
+  it('refuses a claim while the session’s dispute is open, writing nothing', async () => {
+    const w = await world(2);
+    await raise(w.assessment, w.studentId);
+    expect(await causeOf(claim(w.assessment, w.studentId))).toBe('not_held_dispute_open');
+    expect(await claimOf(w.enrollmentId)).toEqual({ by: null, answer: null });
+  });
+
+  it('writes the claim, and the teacher’s agreement cancels the session by agreement and offers its make-up', async () => {
+    const w = await world(2);
+    await claim(w.assessment, w.studentId);
+    expect(await claimOf(w.enrollmentId)).toEqual({ by: 'student', answer: null });
+    await services.assessmentNotHeld.answer(
+      { userId: w.teacherId },
+      { sessionId: w.assessment, answer: 'agreed', idempotencyKey: `probe-${randomUUID()}` },
+      log,
+      noLive,
+    );
+    expect(await claimOf(w.enrollmentId)).toEqual({ by: 'student', answer: 'agreed' });
+    const { rows } = await db.query<{ status: string; remedies: string }>(
+      `SELECT s.status::text AS status, count(r.id)::text AS remedies
+         FROM sessions s LEFT JOIN session_remedies r ON r.session_id = s.id
+        WHERE s.id = $1 GROUP BY s.status`,
+      [w.assessment],
+    );
+    expect(rows).toEqual([{ status: 'cancelled_by_agreement', remedies: '1' }]);
+    const got = await services.get({ userId: w.studentId }, { sessionId: w.assessment }, log);
+    expect(got.notHeldAgreed?.by).toBe('student');
+  });
+
+  it('a claim against a dispute’s raising at once: never a claim over an open dispute', async () => {
+    const w = await world(2);
+    const [claimed, raised] = await Promise.allSettled([
+      claim(w.assessment, w.studentId),
+      raise(w.assessment, w.studentId),
+    ]);
+    expect(raised.status).toBe('fulfilled');
+    if (claimed.status === 'rejected') {
+      const error = claimed.reason as DomainError;
+      expect(error.details?.find(({ path }) => path === 'cause')?.code).toBe(
+        'not_held_dispute_open',
+      );
+      expect(await claimOf(w.enrollmentId)).toEqual({ by: null, answer: null });
+    } else {
+      expect(await claimOf(w.enrollmentId)).toEqual({ by: 'student', answer: null });
+    }
   });
 });

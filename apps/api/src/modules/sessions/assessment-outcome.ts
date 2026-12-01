@@ -143,3 +143,18 @@ export function newTimeBookedAfterPostponement(sessions: readonly ChainSession[]
   const chain = assessmentChainOf(sessions);
   return chain.some((_session, index) => index > 0 && chain[index - 1]?.status === 'postponed');
 }
+
+/**
+ * 006:T029 (SRS DEC-118; the owner's Q-11 (a); lane s's Q-s7 (a)): whether `sessionId` is both absent
+ * a second time along session 1's chain, after which the student-absent rule applies and no make-up
+ * is owed (`remedy-offer.service.ts`). Pure.
+ */
+export function bothAbsentAgain(sessions: readonly ChainSession[], sessionId: string): boolean {
+  const chain = assessmentChainOf(sessions);
+  const at = chain.findIndex(({ id }) => id === sessionId);
+  return (
+    at > 0 &&
+    chain[at]?.status === 'both_no_show' &&
+    chain.slice(0, at).some(({ status }) => status === 'both_no_show')
+  );
+}
