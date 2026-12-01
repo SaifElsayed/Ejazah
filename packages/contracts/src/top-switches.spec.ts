@@ -1,0 +1,92 @@
+// B-FA lane k (2026-12-01; the owner's «موافق على كله», typed in B-FA's implementing session; SRS
+// DEC-94's, DEC-116's and DEC-118's notes; FR-763, FR-756's note; T033, T029's amendment; the owner's
+// Q-p9 (a), «موافق»): the contract's additions, each additive (R-API-9). Written before them and run
+// red first, each case on its own assertion:
+//   - `booking.programme.bookAgain`'s `feature_off` (the switch `book_again_enabled` off);
+//   - `settings.update`'s `confirmation`, the typed word of a top switch (FR-736's words, either
+//     language), its refusal `confirmation_word`, and `settings.list`'s `topSwitches`;
+//   - the «did not happen» answer's `not_held_offer_sent`;
+//   - the lists' `listedSession.notHeldAgreed`.
+import { describe, expect, it } from 'vitest';
+
+import {
+  adminSettingsListOutput,
+  adminSettingsUpdateInput,
+  settingWordRefusal,
+} from './admin/settings.js';
+import { listedSession } from './enrollments.js';
+import { bookAgainRefusal } from './programme.js';
+import { sessionsAssessmentNotHeldRefusalCause } from './sessions.js';
+
+const KEY = '0199d0a0-0000-7000-8000-00000000c033';
+
+describe('bookAgain’s feature_off (T033, FR-763)', () => {
+  it('names feature_off among its causes', () => {
+    expect(bookAgainRefusal.options).toContain('feature_off');
+  });
+});
+
+describe('settings.update’s typed word (T033, FR-763)', () => {
+  const asked = { key: 'programme_enabled', value: 0, reason: 'ثغرة', idempotencyKey: KEY };
+
+  it.each(['تشغيل', 'turn on', 'إيقاف', 'turn off'])('carries the word «%s»', (word) => {
+    expect(adminSettingsUpdateInput.parse({ ...asked, confirmation: word }).confirmation).toBe(
+      word,
+    );
+  });
+
+  it('still parses a change with no word (every other key)', () => {
+    expect(adminSettingsUpdateInput.safeParse(asked).success).toBe(true);
+  });
+
+  it('refuses a word that is no action’s', () => {
+    expect(adminSettingsUpdateInput.safeParse({ ...asked, confirmation: 'نعم' }).success).toBe(
+      false,
+    );
+  });
+
+  it('names the word’s refusal confirmation_word', () => {
+    expect(settingWordRefusal.options).toEqual(['confirmation_word']);
+  });
+
+  it('lists the top switches by key', () => {
+    const listed = adminSettingsListOutput.parse({
+      items: [],
+      topSwitches: ['programme_enabled', 'recitation_programme_enabled', 'book_again_enabled'],
+    });
+    expect(listed.topSwitches).toEqual([
+      'programme_enabled',
+      'recitation_programme_enabled',
+      'book_again_enabled',
+    ]);
+  });
+});
+
+describe('the «did not happen» answer’s not_held_offer_sent (T029 amended, FR-756)', () => {
+  it('names not_held_offer_sent among its causes', () => {
+    expect(sessionsAssessmentNotHeldRefusalCause.options).toContain('not_held_offer_sent');
+  });
+});
+
+describe('the lists’ notHeldAgreed (Q-p9 (a))', () => {
+  const LISTED = {
+    sessionId: KEY,
+    sequenceNumber: 1,
+    localDate: '2026-12-02',
+    startTimeLocal: '17:00',
+    timezone: 'Africa/Cairo',
+    startsAt: '2026-12-02T15:00:00.000Z',
+    endsAt: '2026-12-02T15:30:00.000Z',
+    status: 'cancelled_by_agreement',
+    pendingCancellation: false,
+    disputed: false,
+  } as const;
+
+  it('carries notHeldAgreed on an agreed session', () => {
+    expect(listedSession.parse({ ...LISTED, notHeldAgreed: true }).notHeldAgreed).toBe(true);
+  });
+
+  it('still parses a session with none', () => {
+    expect(listedSession.parse(LISTED).notHeldAgreed).toBeUndefined();
+  });
+});

@@ -55,6 +55,8 @@ export interface DiscoveryCatalog {
  */
 export interface BookAgainPairs {
   heldWith(studentUserId: string, teacherUserId: string): Promise<boolean>;
+  /** 006:T033 (FR-763): `book_again_enabled` on (`bookAgainSwitchOn`, `bookAgain`'s own rule). */
+  switchOn(): Promise<boolean>;
 }
 
 /** The profile's package, as catalog answers it. */
@@ -108,7 +110,8 @@ export class DiscoveryService {
    * `discovery.teacher`: the profile, catalog's answer (T027, FR-331, FR-336). B-FA lane x (Q-p4):
    * each programme package completed with `bookAgainOpen`, `bookAgain`'s own pair check for the
    * asking student and the profile's teacher on a recitation one, false on an ijazah one (refused
-   * `assessment_needed`); read once, only where a recitation programme package is shown.
+   * `assessment_needed`); read once, only where a recitation programme package is shown. 006:T033
+   * (FR-763): false on every one while `book_again_enabled` is off, the pair not read then.
    */
   async teacher(
     requester: RequesterGender,
@@ -122,6 +125,7 @@ export class DiscoveryService {
       one.isProgramme === true && one.track === 'recitation';
     const held =
       profile.packages.some(recitation) &&
+      (await bookAgain.switchOn()) &&
       (await bookAgain.heldWith(studentUserId, profile.teacherId));
     return {
       ...profile,

@@ -41,7 +41,10 @@ import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import type { RequesterGender } from '../../platform/guards/requester-gender.js';
 import type { IdempotencyService } from '../../platform/idempotency/idempotency.service.js';
 import type { Logger } from '../../platform/logging/logger.js';
-import { assessmentTeacherSharePercent } from '../../platform/settings/registry.js';
+import {
+  assessmentTeacherSharePercent,
+  programmeEnabled,
+} from '../../platform/settings/registry.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { programmeAvailabilityOf, switchOnOf } from '../catalog/index.js';
 import { type AssessmentOutcome, assessmentOutcome } from '../sessions/index.js';
@@ -58,6 +61,21 @@ const ASSESSMENT_TEACHER_SHARE_SETTING = 'assessment_teacher_share_percent';
 
 /** The track a later package with the same teacher is booked on (DEC-116, FR-761). */
 const RECITATION: PackageTrack = 'recitation';
+
+/**
+ * 006:T033 (B-FA; FR-763; SRS DEC-116's note; the owner's top switches, 2026-12-01): `bookAgain`'s own
+ * switch (§3.14, 0 or 1, on by default), one of the settings page's top switches.
+ */
+export const BOOK_AGAIN_SETTING = 'book_again_enabled';
+
+/**
+ * 006:T033 (FR-763): whether `book_again_enabled` is on, the one rule `bookAgain` refuses
+ * `feature_off` by and the profile's `bookAgainOpen` reads. No lock: a settings read takes none
+ * (kernel.md's `settings.update` row); `bookAgain` reads it under its own locks, at the decision.
+ */
+export async function bookAgainSwitchOn(settings: SettingsReader): Promise<boolean> {
+  return (await settings.read(BOOK_AGAIN_SETTING, programmeEnabled)) === 1;
+}
 
 /** The student `bookAgain` serves: the session's own account and gender (R-GENDER-4). */
 export interface BookAgainStudent {
@@ -177,6 +195,11 @@ export function createBookAgainServices({
       throw new DomainError('HOLD_EXPIRED');
     }
     await lockRows(tx, 'users', [...new Set([student.userId, target.teacherUserId])].sort());
+    // 006:T033 (FR-763; kernel.md's `bookAgain` row): its own switch, read under the locks at the
+    // decision, so a turn-off committed while the booking waited is honoured; nothing written yet.
+    if (!(await bookAgainSwitchOn(settings))) {
+      throw refused(student, target.teacherUserId, 'feature_off');
+    }
     const held = await heldAnAssessment(
       tx,
       { studentUserId: student.userId, teacherUserId: target.teacherUserId },

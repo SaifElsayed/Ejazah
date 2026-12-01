@@ -96,6 +96,21 @@ export function assessmentChainOf(sessions: readonly ChainSession[]): readonly C
  */
 export interface AssessmentOutcomeContext {
   readonly claimWaiting?: boolean;
+  /**
+   * 006:T029 amended (B-FA; SRS DEC-118's note of 2026-12-01, the owner's «موافق على كله»; FR-756's
+   * note): the waiting claim's session. A claim on a session the room recorded as held by both
+   * (`done`) holds nothing; any other (`student_no_show`, or one moved since) holds as before.
+   */
+  readonly claimSessionId?: string;
+}
+
+/** 006:T029 amended (FR-756's note): whether a waiting claim holds the outcome (the field above). */
+function claimHolds(
+  chain: readonly ChainSession[],
+  { claimWaiting = false, claimSessionId }: AssessmentOutcomeContext,
+): boolean {
+  if (!claimWaiting) return false;
+  return chain.find(({ id }) => id === claimSessionId)?.status !== 'done';
 }
 
 /**
@@ -105,10 +120,10 @@ export interface AssessmentOutcomeContext {
  */
 export function assessmentOutcomeOf(
   sessions: readonly ChainSession[],
-  { claimWaiting = false }: AssessmentOutcomeContext = {},
+  context: AssessmentOutcomeContext = {},
 ): AssessmentOutcome {
-  if (claimWaiting) return WAITING;
   const chain = assessmentChainOf(sessions);
+  if (claimHolds(chain, context)) return WAITING;
   let bothAbsent = 0;
   for (const [index, current] of chain.entries()) {
     if (CONSUMED.has(current.status) || current.status === 'scheduled') return settledOf(current);

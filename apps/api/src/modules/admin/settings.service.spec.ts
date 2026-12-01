@@ -24,6 +24,7 @@ import { SettingError } from '../../platform/settings/settings-reader.js';
 import {
   createSettingsAdministration,
   type ListedSetting,
+  type SettingsAdministration,
   SettingsService,
   type StoredSettings,
 } from './settings.service.js';
@@ -295,7 +296,8 @@ describe('settings.update of the programme’s switch (006:T002, Q-3)', () => {
         reached.push(['lockSwitch', tx]);
       },
     } as never);
-    return { service, reached, lines };
+    // 006:T033 (B-FA lane k, rule d; FR-763): a programme switch now carries its typed word.
+    return { service: withItsWord(service), reached, lines };
   }
 
   const KEYED = { tx: 'keyed' };
@@ -389,3 +391,15 @@ describe('settings.update of the programme’s switch (006:T002, Q-3)', () => {
     expect(lines).toEqual([]);
   });
 });
+
+/** 006:T033 (B-FA lane k, rule d; FR-763): each change with the typed word of its value. */
+function withItsWord(service: SettingsAdministration): SettingsAdministration {
+  return {
+    ...service,
+    update: (tx, adminId, asked) =>
+      service.update(tx, adminId, {
+        ...asked,
+        confirmation: asked.value === 1 ? 'تشغيل' : 'إيقاف',
+      }),
+  };
+}

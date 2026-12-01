@@ -67,6 +67,14 @@ export interface AssessmentSide {
     reason:
       'teacher_cancelled' | 'admin_cancelled' | 'teacher_absent' | 'teacher_postponed_no_time',
   ): Promise<boolean>;
+  /**
+   * 006:T029 amended (B-FA; SRS DEC-118's note of 2026-12-01; FR-756's note): whether the offer's
+   * stage is over at `at`: the programme no longer awaits its offer (sent, closed), or its offer's
+   * window (`programme.offer`'s own: session 1's outcome as booking reads it, a later `no_offer`
+   * extension, `programme_offer_hours`) has passed. Asked under the caller's lock on the programme's
+   * row; an «agreed» answer is refused `not_held_offer_sent` when it is.
+   */
+  offerStageOver(tx: Transaction, enrollmentId: string, at: Date): Promise<boolean>;
   /** The answer at `at`, only where the claim waits; whether it wrote. */
   recordAnswer(
     tx: Transaction,
