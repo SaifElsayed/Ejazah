@@ -186,6 +186,8 @@ import {
   withdrawOpenStop,
   writeProgrammePaid,
 } from './programmes.repository.js';
+// 006:T026 (B-FA): a free assessment's programme marked on its offer.
+import { markFreeAssessment } from './free-assessment.repository.js';
 import {
   inquiryDue,
   type MonthAction,
@@ -444,14 +446,18 @@ export type { ProgrammePayment, ProgrammeRates };
 
 /**
  * The confirmed assessment's programme, `awaiting_offer`, once (R-504), with the rates the confirm
- * step copied from the assessment order (006:T024). The caller holds the enrollment.
+ * step copied from the assessment order (006:T024). The caller holds the enrollment. 006:T026
+ * (B-FA; SRS DEC-115, FR-743): a free assessment's, `assessment_kind = 'free'` with its offer
+ * (rule 89), the rates those in force at its start (FR-746), on the free booking's transaction.
  */
-export function startProgramme(
+export async function startProgramme(
   tx: Transaction,
   enrollmentId: string,
   rates: ProgrammeRates,
+  assessment?: { readonly kind: 'free'; readonly offerId: string },
 ): Promise<void> {
-  return insertAwaitingOffer(tx, enrollmentId, rates);
+  await insertAwaitingOffer(tx, enrollmentId, rates);
+  if (assessment !== undefined) await markFreeAssessment(tx, enrollmentId, assessment.offerId);
 }
 
 // ---------------------------------------------------------------------------------------------

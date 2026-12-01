@@ -27,6 +27,7 @@ import {
   TX,
 } from './packages.fixtures.js';
 import {
+  assessmentFeeOf,
   PackagesService,
   programmeAvailabilityOf,
   retirePreProgrammeIjazahPackages,
@@ -1157,5 +1158,25 @@ describe('averagePrice over programme packages (006:T004)', () => {
         sessionDurationMinutes: 45,
       }),
     ).resolves.toEqual({ averagePerSession_piasters: 29_334 });
+  });
+});
+
+// 006:T025 and T026 (B-FA; SRS DEC-115, DEC-116; Q-12 (a)): each track's fee from its own key, 0
+// while unset. Example: the ijazah track's 500 EGP, recitation's 300 EGP.
+describe('assessmentFeeOf (006:T025, T026): the track’s own assessment fee', () => {
+  const fees: Record<string, number> = {
+    assessment_price_piasters: 50_000,
+    recitation_assessment_price_piasters: 30_000,
+  };
+  const settings: SettingsReader = {
+    read: async (key, schema) => schema.parse(fees[key]),
+  };
+
+  it('reads the ijazah track’s fee from assessment_price_piasters', async () => {
+    await expect(assessmentFeeOf(settings, 'ijazah_track')).resolves.toBe(50_000);
+  });
+
+  it('reads recitation’s fee from recitation_assessment_price_piasters', async () => {
+    await expect(assessmentFeeOf(settings, 'recitation')).resolves.toBe(30_000);
   });
 });

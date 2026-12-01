@@ -62,6 +62,7 @@
 //   one `lockRows(tx, 'users', …)` call, then deactivates them; a reactivation locks the same
 //   account before it reads the switch, so the two never cross (`tests/db-integrity/packages.spec.ts`).
 import {
+  type PackageTrack,
   type PackagesAveragePriceInput,
   type PackagesAveragePriceOutput,
   type PackagesCreateInput,
@@ -132,6 +133,24 @@ const PROGRAMME_ON = 1;
 export const ASSESSMENT_PRICE_SETTING = 'assessment_price_piasters';
 /** 006:T004 (SRS §3.14, DEC-93): the assessment session's length, 30, 45 or 60 minutes. */
 export const ASSESSMENT_DURATION_SETTING = 'assessment_duration_minutes';
+
+/**
+ * 006:T025 and T026 (B-FA; SRS DEC-115, DEC-116; the owner's Q-12 (a)): each track's assessment fee,
+ * whole piasters, 0 unset: the ijazah track's the key above, recitation's its own (§3.14's row of
+ * 2026-12-01). A free offer is not turned on, and no free assessment booked, while it is 0.
+ */
+export const ASSESSMENT_PRICE_SETTINGS: Readonly<Record<PackageTrack, string>> = {
+  ijazah_track: ASSESSMENT_PRICE_SETTING,
+  recitation: 'recitation_assessment_price_piasters',
+};
+
+/** 006:T025 and T026: the track's assessment fee, read at each call; 0 while unset. */
+export async function assessmentFeeOf(
+  settings: SettingsReader,
+  track: PackageTrack,
+): Promise<Piasters> {
+  return piasters(await settings.read(ASSESSMENT_PRICE_SETTINGS[track], assessmentPricePiasters));
+}
 
 /**
  * 006:T004 (R-503, R-515; Q-5 (a)): whether a programme package may be shown and booked now. Open

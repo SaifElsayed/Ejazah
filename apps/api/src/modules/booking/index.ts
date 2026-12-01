@@ -534,3 +534,30 @@ export {
   type ProgrammeAdminReads,
   type ProgrammeReadPayments,
 } from './programmes.service.js';
+// 006:T025 of specs/006-programme (B-FA; SRS DEC-115; FR-735 to FR-737, FR-759): a track's free
+// assessment offer, the administrators' `freeOffers` (mounted under `freeOffers` by
+// `admin.router.ts`, its `006:` block), over the services `main.ts` builds; and the end-date step
+// `end-free-offers` runs, with the admin module's audit writer `worker.ts` hands in.
+export { freeOffersAdminRouter } from './free-offers.router.js';
+export {
+  createFreeOfferAdmin,
+  createFreeOfferEnds,
+  type FreeOfferAdmin,
+  type FreeOfferEnds,
+} from './free-offers.service.js';
+// 006:T026 of specs/006-programme (B-FA; SRS DEC-115; FR-738 to FR-745): the student's free
+// assessment, `booking.assessment.bookFree` and `.freeStatus` (merged into `booking` by
+// `app.router.ts`, its `006:` block), over the services `main.ts` builds with sessions' generation
+// and payments' payable programme order handed in.
+export { freeAssessmentRouter } from './free-assessment.router.js';
+export {
+  createFreeAssessmentServices,
+  type FreeAssessmentSchedule,
+  type FreeAssessmentServices,
+  type GenerateAssessment,
+} from './free-assessment.service.js';
+// 006:T026 (B-FA; SRS DEC-115, FR-743): the programme's own end (`offer_declined`, `offer_lapsed`,
+// `assessment_refused`, `programme_stopped`), booking's one close of a programme's enrollment, the
+// caller holding the programme's row, then the enrollment's; `free-booking.spec.ts` closes a free
+// assessment «not continued» through it, as the programme's own paths do.
+export { endProgramme, type ProgrammeEndReason } from './programme-close.service.js';

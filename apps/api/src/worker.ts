@@ -75,6 +75,8 @@ const [
   { eraseIdentityDocuments },
   // 006:T015 (R-508): the programmes' sweep and its composition.
   programmeJobs,
+  // 006:T025 (B-FA; SRS DEC-115, FR-737): the free offers' end at their end date.
+  { endFreeOffers },
 ] = await Promise.all([
   import('./platform/errors/reporting.js'),
   import('./platform/logging/logger.js'),
@@ -124,6 +126,8 @@ const [
   import('./jobs/erase-identity-documents.js'),
   // 006:T015.
   import('./jobs/advance-programmes.js'),
+  // 006:T025.
+  import('./jobs/end-free-offers.js'),
 ]);
 
 // R3 T183 (Q-B3 (a), the owner's «worker أ»): the crash reports' environment and release, as the API's.
@@ -385,6 +389,18 @@ const jobs: readonly Job[] = [
       }),
     }),
     log,
+  }),
+  // 006:T025 of specs/006-programme (B-FA; SRS DEC-115, FR-737; the owner's change to lane f's Q-f4,
+  // 2026-12-01), every minute ⚠️ automatic: each open free offer whose end date has passed ended
+  // (`end_date`, no administrator) under the track's key and its row, one info line and one
+  // `audit_logs` row `free_offer.ended_on_date` by the offer's `started_by`, through the admin
+  // module's writer; the panel's offers list shows it.
+  endFreeOffers({
+    ends: booking.createFreeOfferEnds({
+      transactions: { run: (work) => database.$transaction(work) },
+      audit: admin.createAuditWriter(),
+      log,
+    }),
   }),
 ];
 

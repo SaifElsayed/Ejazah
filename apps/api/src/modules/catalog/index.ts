@@ -377,6 +377,8 @@ export {
   type ProgrammeAvailability,
   programmeAvailabilityOf,
 } from './packages.service.js';
+/** 006:T025 and T026 (B-FA; SRS DEC-115, DEC-116; Q-12 (a)): each track's own assessment fee. */
+export { ASSESSMENT_PRICE_SETTINGS, assessmentFeeOf } from './packages.service.js';
 /**
  * A teacher's package by its id, with its subject, track and price, on the caller's transaction:
  * the checkout's payment summary (T036, FR-358). Null for an unknown id and for another teacher's.

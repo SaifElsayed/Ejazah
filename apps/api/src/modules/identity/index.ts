@@ -358,6 +358,11 @@ export {
 export { lockAccount, readStanding } from './standing.repository.js';
 /** The account's zone on the caller's transaction, a teacher's new slot's (T019, FR-313). */
 export { accountTimezone } from './users.repository.js';
+/**
+ * 006:T026 of specs/006-programme (B-FA; Q-3 (a)): when the account was created, booking's free
+ * booking's «days_from_signup» period.
+ */
+export { accountCreatedAt } from './users.repository.js';
 /** The display names of some accounts, for booking's lists (003:T049, FR-390, FR-391, FR-395). */
 export { displayNamesOf } from './users.repository.js';
 /** A session's parties' gender, standing, approval and name, for sessions' read and join (T011 of specs/004-sessions). */
