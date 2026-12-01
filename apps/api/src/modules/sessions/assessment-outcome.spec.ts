@@ -4,7 +4,12 @@
 // read over the real tables is `tests/db-integrity/programme-windows.spec.ts`'.
 import { describe, expect, it } from 'vitest';
 
-import { type ChainSession, assessmentOutcomeOf } from './assessment-outcome.js';
+import {
+  type ChainSession,
+  assessmentOutcomeOf,
+  newTimeBookedAfterPostponement,
+  teacherAbsentTwice,
+} from './assessment-outcome.js';
 
 const MONDAY_END = new Date('2026-11-23T16:00:00Z');
 const THURSDAY_END = new Date('2026-11-26T16:00:00Z');
@@ -91,9 +96,11 @@ describe('session 1’s outcome chain (006:T008, R-505, Q-3 (a) amended)', () =>
     expect(
       assessmentOutcomeOf([one, makeupOf(one, 2, 'makeup_withdrawn', THURSDAY_END)]),
     ).toStrictEqual({ kind: 'waiting' });
-    expect(assessmentOutcomeOf([first('teacher_no_show', { remedyStatus: 'held' })])).toStrictEqual({
-      kind: 'waiting',
-    });
+    expect(assessmentOutcomeOf([first('teacher_no_show', { remedyStatus: 'held' })])).toStrictEqual(
+      {
+        kind: 'waiting',
+      },
+    );
   });
 
   it('follows a chain of make-ups to the last, a make-up’s own no-show made up again', () => {
@@ -145,5 +152,65 @@ describe('session 1’s outcome chain (006:T008, R-505, Q-3 (a) amended)', () =>
   it('reads no other session than session 1 and its make-ups', () => {
     const later = session(2, 'done', SATURDAY_END);
     expect(assessmentOutcomeOf([first('scheduled'), later])).toStrictEqual({ kind: 'waiting' });
+  });
+});
+
+// 006:T029 of specs/006-programme (B-FA; SRS DEC-118; FR-756, FR-758; the owner's Q-11 (a) and Q-13
+// (a) of 2026-12-01). Written before the walk changed, run red first.
+describe('the assessment’s «did not happen» claim and second absences (006:T029)', () => {
+  it('waits while a claim waits, even on a delivered session (the offer’s 24 h and the release wait)', () => {
+    expect(assessmentOutcomeOf([first('done')], { claimWaiting: true })).toStrictEqual({
+      kind: 'waiting',
+    });
+    expect(assessmentOutcomeOf([first('done')], { claimWaiting: false })).toStrictEqual({
+      kind: 'delivered',
+      endsAt: MONDAY_END,
+    });
+  });
+
+  it('reads both absent a second time as the student’s absence: delivered at the make-up’s end (Q-11 (a))', () => {
+    const one = first('both_no_show');
+    expect(
+      assessmentOutcomeOf([one, makeupOf(one, 2, 'both_no_show', THURSDAY_END)]),
+    ).toStrictEqual({ kind: 'delivered', endsAt: THURSDAY_END });
+  });
+
+  it('still waits on both absent the first time: a new time, once', () => {
+    expect(assessmentOutcomeOf([first('both_no_show')])).toStrictEqual({ kind: 'waiting' });
+  });
+
+  it('tells the teacher absent twice: at the assessment and at its make-up (FR-758)', () => {
+    const one = first('teacher_no_show');
+    expect(teacherAbsentTwice([one, makeupOf(one, 2, 'teacher_no_show', THURSDAY_END)])).toBe(true);
+    expect(teacherAbsentTwice([one])).toBe(false);
+    expect(teacherAbsentTwice([one, makeupOf(one, 2, 'done', THURSDAY_END)])).toBe(false);
+    const both = first('both_no_show');
+    expect(teacherAbsentTwice([both, makeupOf(both, 2, 'teacher_no_show', SATURDAY_END)])).toBe(
+      false,
+    );
+  });
+});
+
+// 006:T029 (Q-s8): whether a new time is booked after a postponement of the assessment: a make-up of
+// a postponed session along the chain (a withdrawn one gives nothing). Written before the read, red
+// first.
+describe('a new time booked after the assessment’s postponement (006:T029, Q-s8)', () => {
+  it('is booked once a make-up of the postponed session is on the chain', () => {
+    const one = first('postponed');
+    expect(newTimeBookedAfterPostponement([one])).toBe(false);
+    expect(newTimeBookedAfterPostponement([one, makeupOf(one, 2, 'scheduled', THURSDAY_END)])).toBe(
+      true,
+    );
+  });
+
+  it('is not booked by a make-up of a session that was not postponed, nor a withdrawn one', () => {
+    const absent = first('teacher_no_show');
+    expect(
+      newTimeBookedAfterPostponement([absent, makeupOf(absent, 2, 'scheduled', THURSDAY_END)]),
+    ).toBe(false);
+    const one = first('postponed');
+    expect(
+      newTimeBookedAfterPostponement([one, makeupOf(one, 2, 'makeup_withdrawn', THURSDAY_END)]),
+    ).toBe(false);
   });
 });

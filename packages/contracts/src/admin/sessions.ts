@@ -266,6 +266,9 @@ export const compensationCaseReason = z.enum([
   // 003:T125 (SRS DEC-104, DEC-96, FR-AUTH-14, FR-ADMIN-22): a student's deletion by an
   // administrator, one case per enrollment it ends; added, additively (R-API-9).
   'account_deleted',
+  // 006:T029 (B-FA; SRS DEC-118; FR-757, FR-758; Q-d3 (a)): the student's refund request on a paid
+  // assessment; added, additively (R-API-9).
+  'assessment_refund_request',
 ]);
 
 /** One compensation case of the enrollment, newest first (a complaint is `/cases`'). */

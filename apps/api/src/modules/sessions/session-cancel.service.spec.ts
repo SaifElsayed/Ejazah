@@ -100,7 +100,7 @@ async function refusalOf(call: Promise<unknown>): Promise<DomainError> {
   return thrown;
 }
 
-describe('sessions.cancel (T023, FR-460, kernel.md «an administrator\'s sessions.cancel»)', () => {
+describe("sessions.cancel (T023, FR-460, kernel.md «an administrator's sessions.cancel»)", () => {
   it('locks the enrollment, then the session, reads it again, cancels it, opens the case, and writes one event naming it', async () => {
     const { service, journal } = world('scheduled');
     const answer = await service.cancel(tx, ADMIN, INPUT);
@@ -134,6 +134,8 @@ describe('sessions.cancel (T023, FR-460, kernel.md «an administrator\'s session
           enrollmentId: ENROLLMENT,
           caseId: CASE,
           caseOpened: true,
+          // 006:T029 (rule d): whether a free assessment's count was returned.
+          freeReturned: false,
         },
         message: 'A session was cancelled by an administrator',
       },
@@ -193,9 +195,7 @@ describe('sessions.cancel (T023, FR-460, kernel.md «an administrator\'s session
 
   it('decides on the read under the locks: a session settled while it waited is refused', async () => {
     const { service, journal } = world('scheduled', 'done');
-    expect((await refusalOf(service.cancel(tx, ADMIN, INPUT))).code).toBe(
-      'SESSION_NOT_SCHEDULED',
-    );
+    expect((await refusalOf(service.cancel(tx, ADMIN, INPUT))).code).toBe('SESSION_NOT_SCHEDULED');
     expect(journal).not.toContain(`cancel ${SESSION}`);
   });
 });
@@ -261,5 +261,53 @@ describe('sessions.cancel: the live event (T066)', () => {
       `lock enrollments ${ENROLLMENT}`,
       `lock sessions ${SESSION}`,
     ]);
+  });
+});
+
+// 006:T029 of specs/006-programme (B-FA; SRS DEC-115; FR-744; T026's Done line; the owner's approval
+// of 2026-12-01 of this file for the return): an administrator's cancellation of a free assessment
+// returns its count (`admin_cancelled`) through booking's side, under the enrollment's lock (which
+// takes the programme's first), after the session's cancel and on the same transaction; the log line
+// says whether it did. Written before the return, run red first.
+describe('sessions.cancel: a free assessment returned (006:T029, FR-744)', () => {
+  it('returns the free assessment admin_cancelled after the cancel, and logs that it did', async () => {
+    const journal: string[] = [];
+    const logged: Record<string, unknown>[] = [];
+    const service = createSessionCancel({
+      enrollments: {
+        lockEnrollments: async (_tx, ids) => void journal.push(`lock enrollments ${ids.join(',')}`),
+        returnFreeAssessment: async (_tx, enrollmentId, reason) => {
+          journal.push(`return ${enrollmentId} ${reason}`);
+          return true;
+        },
+      },
+      log: {
+        info: (fields: Record<string, unknown>) => void logged.push(fields),
+      } as unknown as Parameters<typeof createSessionCancel>[0]['log'],
+      clock: async () => AT,
+      store: {
+        partiesOf: async () => ({
+          studentUserId: STUDENT,
+          teacherUserId: TEACHER,
+          enrollmentId: ENROLLMENT,
+        }),
+        sessionToCancel: async () => ({
+          id: SESSION,
+          enrollmentId: ENROLLMENT,
+          status: 'scheduled' as Status,
+        }),
+        lockSessions: async () => undefined,
+        cancelByAdmin: async (_tx, ids) => void journal.push(`cancel ${ids.join(',')}`),
+        openCase: async () => ({ caseId: CASE, opened: true }),
+        recordEvents: async () => undefined,
+      },
+    });
+    await service.cancel(tx, ADMIN, INPUT);
+    expect(journal).toEqual([
+      `lock enrollments ${ENROLLMENT}`,
+      `cancel ${SESSION}`,
+      `return ${ENROLLMENT} admin_cancelled`,
+    ]);
+    expect(logged.at(-1)).toMatchObject({ enrollmentId: ENROLLMENT, freeReturned: true });
   });
 });

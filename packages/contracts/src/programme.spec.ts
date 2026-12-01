@@ -7,7 +7,12 @@
 // fields and run red first.
 import { describe, expect, it } from 'vitest';
 
-import { programmeGetOutput } from './programme.js';
+import { isIdempotentProcedure } from './idempotent-procedures.js';
+import {
+  programmeAssessmentEndOutput,
+  programmeAssessmentEndRefusal,
+  programmeGetOutput,
+} from './programme.js';
 
 /** An offered programme: offer Mon 18:00 Cairo, `payBy` Wed 18:00, the line from Wed 06:00. */
 const OFFERED = {
@@ -83,7 +88,11 @@ describe('programme.get’s teacher-only fields (B-P4 round 2, Q-B2 (a), Q-B3 (a
   const awaiting = { ...OFFERED, state: 'awaiting_offer', payBy: null, offer: null };
 
   it('answers the offer terms and an open stop request', () => {
-    const answer = programmeGetOutput.parse({ ...awaiting, offerTerms: terms, stopRequestOpen: true });
+    const answer = programmeGetOutput.parse({
+      ...awaiting,
+      offerTerms: terms,
+      stopRequestOpen: true,
+    });
     expect(answer.offerTerms).toEqual(terms);
     expect(answer.stopRequestOpen).toBe(true);
   });
@@ -106,5 +115,40 @@ describe('programme.get’s teacher-only fields (B-P4 round 2, Q-B2 (a), Q-B3 (a
     ]) {
       expect(programmeGetOutput.safeParse({ ...awaiting, offerTerms: bad }).success).toBe(false);
     }
+  });
+});
+
+// 006:T029 of specs/006-programme (B-FA; SRS DEC-118's note; FR-757's and FR-758's notes; the owner's
+// Q-s5.2 (a) and Q-s8 of 2026-12-01): the student's two ends of an assessment that will not happen,
+// `programme.noSuitableTime` (the cancel after the teacher's postponement) and `programme.requestRefund`
+// (after the teacher's second absence), keyed, answering what the close did. Written before the
+// schemas, run red first. Additive (R-API-9).
+describe('programme.noSuitableTime and programme.requestRefund (006:T029)', () => {
+  it('takes the programme action’s input and answers the close with the case or the return', () => {
+    expect(programmeAssessmentEndOutput.parse({ closed: true, refund: 'case_opened' })).toEqual({
+      closed: true,
+      refund: 'case_opened',
+    });
+    expect(
+      programmeAssessmentEndOutput.parse({ closed: true, refund: 'free_returned' }).refund,
+    ).toBe('free_returned');
+    expect(programmeAssessmentEndOutput.safeParse({ closed: true, refund: 'money' }).success).toBe(
+      false,
+    );
+  });
+
+  it('names its CONFLICT causes', () => {
+    expect(programmeAssessmentEndRefusal.options).toEqual([
+      'closed',
+      'not_teacher_postponed',
+      'no_time_wait_not_passed',
+      'new_time_booked',
+      'not_absent_twice',
+    ]);
+  });
+
+  it('keys both procedures', () => {
+    expect(isIdempotentProcedure('programme.noSuitableTime')).toBe(true);
+    expect(isIdempotentProcedure('programme.requestRefund')).toBe(true);
   });
 });

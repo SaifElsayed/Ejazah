@@ -93,7 +93,14 @@ import {
   closeProgrammes,
   noProgrammeCardYet,
   type ProgrammeCloseDependencies,
+  returnFreeAssessment,
 } from './programme-close.service.js';
+import {
+  assessmentRowOf,
+  markAssessmentPostponed,
+  recordNotHeldAnswer,
+  recordNotHeldClaim,
+} from './assessment-claims.repository.js';
 import { programmeTimesOf } from './programmes.service.js';
 import { packageSessionsOn } from './session-overlap.service.js';
 import {
@@ -251,6 +258,16 @@ export function createEnrollmentSide({
       occurredAt,
     }));
   return {
+    // 006:T029 (Q-s1 (a)): the programme's assessment columns (`assessment-claims.repository.ts`),
+    // the caller holding the programme's row through `lockEnrollments`.
+    assessmentOf: (tx, id) => assessmentRowOf(tx, id),
+    markPostponed: (tx, id, party, at) => markAssessmentPostponed(tx, id, party, at),
+    recordClaim: (tx, id, claim) => recordNotHeldClaim(tx, id, claim),
+    recordAnswer: (tx, id, answer, at) => recordNotHeldAnswer(tx, id, answer, at),
+    // FR-744: only a programme awaiting its offer, so the session in hand is its assessment.
+    returnFreeAssessment: async (tx, id, reason) =>
+      (await assessmentRowOf(tx, id))?.state === 'awaiting_offer' &&
+      returnFreeAssessment(tx, id, reason, programmes),
     enrollmentFor: (tx, id) => store.enrollmentTermsById(tx, id),
     // 006:T008 (Q-2 (a)): the programmes before the enrollments (this file's head).
     lockEnrollments: async (tx, ids) => {

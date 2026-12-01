@@ -16,6 +16,9 @@ export const PART: Readonly<Record<ShareReleaseMilestone, MessageKey>> = {
   programme_stopped: 'money.dues.part.programmeStopped',
   // 003:T125 (SRS DEC-104, Q-3 (a)): an administrator's direct end, a deletion, a gender correction.
   direct_end: 'money.dues.part.directEnd',
+  // 006:T032 (SRS DEC-120; the owner's «موافق الباقي» of 2026-12-01): an excused release on a
+  // recitation teacher's dropout.
+  dropout_excused: 'money.dues.part.dropoutExcused',
 };
 
 export const STATE: Readonly<

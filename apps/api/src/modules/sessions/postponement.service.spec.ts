@@ -20,6 +20,7 @@ import { isRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import type { IdempotentRequest } from '../../platform/idempotency/idempotency.service.js';
 import type { LivePublisher } from '../../platform/live/live-publisher.js';
 import { createLogger, type Logger } from '../../platform/logging/logger.js';
+import type { AssessmentFacts, AssessmentSide } from './assessment-not-held.port.js';
 import type { EnrollmentTerms } from './enrollment-side.port.js';
 import type { PostponementWeek, WeekSession } from './postponement.repository.js';
 import {
@@ -436,5 +437,115 @@ describe('sessions.postpone: the refusals (FR-POSTPONE-1, FR-POSTPONE-3, FR-POST
       'no_session_in_week',
       'no_session_in_week',
     );
+  });
+});
+
+// 006:T029 of specs/006-programme (B-FA; SRS DEC-118; FR-755; the conflict check's §2.4 and §2.6;
+// kernel.md's postponement row, the assessment's branch): a programme's assessment (session 1 or its
+// make-up, the programme awaiting its offer) is postponed once per party, the 4-week interval not
+// applying; the party's instant written on the programme (`*_postponed_at`) through booking's side,
+// under the programme's lock (`lockEnrollments` takes `programmes` then `enrollments`). Written
+// before the branch, run red first.
+describe('sessions.postpone: the assessment, once per party (006:T029, FR-755)', () => {
+  let assessment: AssessmentFacts;
+  let marked: string[];
+  let assessed: Postponement;
+
+  const assessmentSide: Pick<AssessmentSide, 'assessmentOf' | 'markPostponed'> = {
+    assessmentOf: async () => {
+      trace.push('read assessment');
+      return assessment;
+    },
+    markPostponed: async (_tx, enrollmentId, party, at) => {
+      trace.push(`mark ${party} postponed`);
+      marked.push(`${enrollmentId} ${party} ${at.toISOString()}`);
+      return true;
+    },
+  };
+
+  beforeEach(() => {
+    marked = [];
+    assessment = {
+      state: 'awaiting_offer',
+      kind: 'paid',
+      studentPostponedAt: null,
+      teacherPostponedAt: null,
+      claim: null,
+    };
+    assessed = createPostponement({
+      idempotency: {
+        run: async <T>(request: IdempotentRequest, effect: (on: Transaction) => Promise<T>) => {
+          keyed.push(request);
+          trace.push('begin');
+          try {
+            const answer = await effect(tx);
+            trace.push('commit');
+            return answer;
+          } catch (error) {
+            trace.push('rollback');
+            throw error;
+          }
+        },
+      },
+      enrollments: {
+        enrollmentFor: async () => terms,
+        lockEnrollments: async (_tx, ids) => void trace.push(`lock enrollments ${ids.join(',')}`),
+      },
+      settings: { read: async (key, schema) => schema.parse(SETTINGS[key]) },
+      offer: { offerLocked: async (_tx, sessionId) => offered(sessionId) },
+      assessments: assessmentSide,
+      store,
+      clock: async () => NOW,
+    });
+  });
+
+  const postponeAssessment = (userId: string) =>
+    assessed.postpone(
+      { userId },
+      { enrollmentId: ENROLLMENT, reason: REASON, idempotencyKey: KEY },
+      log,
+      live,
+    );
+
+  it('writes the party’s postponement on the programme, under the programme’s lock', async () => {
+    await postponeAssessment(STUDENT);
+    expect(marked).toEqual([`${ENROLLMENT} student ${NOW.toISOString()}`]);
+    expect(trace.indexOf(`lock enrollments ${ENROLLMENT}`)).toBeLessThan(
+      trace.indexOf('read assessment'),
+    );
+    expect(trace.indexOf('mark student postponed')).toBeLessThan(trace.indexOf('commit'));
+  });
+
+  it('refuses the same party’s second postponement: assessment_postponed_once, nothing written', async () => {
+    assessment = { ...assessment, studentPostponedAt: new Date('2026-11-17T10:00:00.000Z') };
+    const error = await refusalOf(postponeAssessment(STUDENT));
+    expect(error.code).toBe('CONFLICT');
+    expect(error.details?.find(({ path }) => path === 'cause')?.code).toBe(
+      'assessment_postponed_once',
+    );
+    expect(written).toEqual([]);
+    expect(marked).toEqual([]);
+  });
+
+  it('lets the other party postpone once after the first party did', async () => {
+    assessment = { ...assessment, studentPostponedAt: new Date('2026-11-17T10:00:00.000Z') };
+    await postponeAssessment(TEACHER);
+    expect(marked).toEqual([`${ENROLLMENT} teacher ${NOW.toISOString()}`]);
+  });
+
+  it('never applies the 4-week interval to the assessment', async () => {
+    lastAt = new Date('2026-11-18T10:00:00.000Z');
+    await postponeAssessment(TEACHER);
+    expect(marked).toHaveLength(1);
+  });
+
+  it('keeps the interval, and writes nothing on the programme, once the offer is sent', async () => {
+    assessment = { ...assessment, state: 'offered' };
+    lastAt = new Date('2026-11-18T10:00:00.000Z');
+    const error = await refusalOf(postponeAssessment(TEACHER));
+    expect(error.details?.find(({ path }) => path === 'cause')?.code).toBe('interval_not_passed');
+    lastAt = null;
+    await postponeAssessment(TEACHER);
+    expect(marked).toEqual([]);
   });
 });

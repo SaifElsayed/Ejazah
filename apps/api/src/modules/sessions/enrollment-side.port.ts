@@ -27,6 +27,7 @@
 import type { LocalDate } from '@ijazah/time';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
+import type { AssessmentSide } from './assessment-not-held.port.js';
 
 /** `enrollments.status` (ERD §5, `enrollment_status`). */
 export type EnrollmentStatus =
@@ -174,7 +175,13 @@ export interface HeldTime {
   readonly endsAt: Date;
 }
 
-export interface EnrollmentSide {
+/**
+ * 006:T029 (B-FA; SRS DEC-118; the owner's approval of lane s's Q-s1 (a), 2026-12-01): the side also
+ * answers the programme's assessment columns (`assessment-not-held.port.ts`), so the postponement,
+ * the «did not happen» claim and an administrator's cancellation reach them through the one side the
+ * composition root already hands in.
+ */
+export interface EnrollmentSide extends AssessmentSide {
   /** The enrollment's snapshot, slot and status, with no lock; null when there is none (T148). */
   enrollmentFor(tx: Transaction, id: string): Promise<EnrollmentTerms | null>;
   /** Locks the enrollments' rows, `FOR UPDATE`, id order, in one statement (T005). */

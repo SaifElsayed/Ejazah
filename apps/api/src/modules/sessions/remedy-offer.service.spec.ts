@@ -75,6 +75,8 @@ let reoffered: { remedyId: string; row: OfferedRow; fromCase?: string }[];
 let events: SessionEventRecord[];
 
 const store: RemedyOfferStore = {
+  // 006:T029 (rule d): session 1's chain, read only for a programme's awaited assessment.
+  assessmentChainOf: async () => [],
   offerSessionOf: async () => session,
   remedyOfSession: async () =>
     existing === null
@@ -149,12 +151,12 @@ const enrollments = {
   },
 } as unknown as EnrollmentSide;
 
-function offerOf() {
+function offerOf(change: Partial<RemedyOfferStore> = {}) {
   return createRemedyOffer({
     enrollments,
     settings: { read: async (key, schema) => schema.parse(SETTINGS[key]) },
     clock: async () => now,
-    store: { ...store },
+    store: { ...store, ...change },
     occurrences: {
       readingOf: async () => {
         trace.push('read make-up times');
@@ -712,9 +714,9 @@ describe('remedy offer: the placement on the make-up times (003:T130)', () => {
   ] as const)('falls back to the proposal, %s', async (reason, { kept, minimum, free }) => {
     reading = { kept, minimum, occurrences: [occurrence(free ? 'free' : 'busy')] };
     const offered = await offerOf().offerLocked(tx, SESSION);
-    expect(inserted.map(({ row }) => [row.placement, row.fallbackReason, row.proposedDate])).toEqual([
-      ['proposal', reason, new Date('2026-12-17T00:00:00Z')],
-    ]);
+    expect(
+      inserted.map(({ row }) => [row.placement, row.fallbackReason, row.proposedDate]),
+    ).toEqual([['proposal', reason, new Date('2026-12-17T00:00:00Z')]]);
     expect(offered).toMatchObject({ placement: 'proposal', fallbackReason: reason });
   });
 
@@ -784,7 +786,9 @@ describe('remedy offer: the placement on the make-up times (003:T130)', () => {
     reading = { kept: 2, minimum: 2, occurrences: [occurrence('free')] };
     const offered = await offerOf().offerLocked(tx, SESSION);
     expect(offered).toMatchObject({ reoffered: true, placement: 'makeup_times' });
-    expect(reoffered.map(({ remedyId, row }) => [remedyId, row.offeredAt])).toEqual([[REMEDY, now]]);
+    expect(reoffered.map(({ remedyId, row }) => [remedyId, row.offeredAt])).toEqual([
+      [REMEDY, now],
+    ]);
   });
 
   it('offers a held remedy nothing while its session is disputed', async () => {
@@ -864,7 +868,13 @@ describe('remedy offer: the sweep’s check of a make-up times remedy (003:T130)
 
   it('leaves a proposal remedy, or one no longer proposed, as it is', async () => {
     reading = { kept: 2, minimum: 2, occurrences: [busy] };
-    existing = { id: REMEDY, status: 'proposed', kind: 'makeup', caseId: null, placement: 'proposal' };
+    existing = {
+      id: REMEDY,
+      status: 'proposed',
+      kind: 'makeup',
+      caseId: null,
+      placement: 'proposal',
+    };
     expect(await offerOf().recheck(tx, SESSION)).toEqual({ outcome: 'not_open' });
     existing = {
       id: REMEDY,
@@ -875,5 +885,63 @@ describe('remedy offer: the sweep’s check of a make-up times remedy (003:T130)
     };
     expect(await offerOf().recheck(tx, SESSION)).toEqual({ outcome: 'not_open' });
     expect(switched).toEqual([]);
+  });
+});
+
+// 006:T029 of specs/006-programme (B-FA; SRS DEC-118; the owner's Q-11 (a) and lane s's Q-s7 (a) of
+// 2026-12-01): a programme's assessment both absent a second time along session 1's chain follows the
+// student-absent rule, so no make-up is owed for it; the first time is owed one, and a both-absent
+// session of an enrollment that is no programme awaiting its offer is owed as before. Written before
+// the rule, run red first.
+describe('remedy offer: the assessment both absent a second time (006:T029, Q-11 (a))', () => {
+  const FIRST = '0199d0a0-0000-7000-8000-0000000000c1';
+  const awaiting = () => {
+    terms =
+      terms === null
+        ? null
+        : {
+            ...terms,
+            programme: {
+              state: 'awaiting_offer',
+              monthCount: null,
+              monthsPaid: 0,
+              paymentPlan: null,
+            },
+          };
+  };
+  const chainWith = (first: string) => [
+    {
+      id: FIRST,
+      sequenceNumber: 1,
+      status: first,
+      endsAt: new Date('2026-11-23T08:00:00Z'),
+      makeupForSessionId: null,
+      remedyStatus: 'booked',
+    },
+    {
+      id: SESSION,
+      sequenceNumber: 2,
+      status: 'both_no_show',
+      endsAt: new Date('2026-11-26T08:00:00Z'),
+      makeupForSessionId: FIRST,
+      remedyStatus: null,
+    },
+  ];
+
+  it('offers nothing for the make-up both absent after session 1 both absent', async () => {
+    awaiting();
+    session = { ...session, status: 'both_no_show' };
+    now = new Date('2026-11-26T08:01:00Z');
+    const offers = offerOf({ assessmentChainOf: async () => chainWith('both_no_show') as never });
+    expect(await offers.offerLocked(tx, SESSION)).toBeNull();
+    expect(inserted).toEqual([]);
+  });
+
+  it('still offers the make-up when session 1 was the teacher’s absence, or with no programme', async () => {
+    awaiting();
+    session = { ...session, status: 'both_no_show' };
+    now = new Date('2026-11-26T08:01:00Z');
+    const once = offerOf({ assessmentChainOf: async () => chainWith('teacher_no_show') as never });
+    expect(await once.offerLocked(tx, SESSION)).toMatchObject({ remedyId: REMEDY });
   });
 });

@@ -12,7 +12,11 @@
 // clause; Q15 (a)): the mark's and the unmark's entries name the release the service answered as
 // `after`, its id, enrollment, part and amount (read before the write), passed as answered. Mounted
 // under `payouts` by `admin.router.ts` (the integration's line).
+// 006:T032 (SRS DEC-120): `addExcused` and `cancelExcused`, keyed, under the mark's limit, audited
+// `payout_release.excused_added` (with the cap then) and `payout_release.excused_cancelled`.
 import {
+  payoutsAddExcusedInput,
+  payoutsCancelExcusedInput,
   payoutsGetInput,
   payoutsGetOutput,
   payoutsListInput,
@@ -93,6 +97,55 @@ export const payoutsAdminRouter = createAdminRouter({
     }
     ctx.audit.record({
       action: 'payout_release.unmarked',
+      targetType: 'user',
+      targetId: teacherUserId,
+      reason: input.reason,
+      after: release,
+    });
+  }),
+
+  // 006:T032 (B-FA; SRS DEC-120, FR-762; the owner's «ب» on DEC-119's excuse, 2026-12-01): an
+  // excused release on a recitation teacher's dropout, keyed, a mandatory reason, under the mark's
+  // own limit. Audited `payout_release.excused_added` on the teacher, its reason as written and
+  // the release with the cap in force then (DEC-120); it moves no money and calls nothing.
+  addExcused: adminProcedure({
+    input: payoutsAddExcusedInput,
+    output: z.void(),
+    rateLimit: { key: 'rate_limit_payout_mark', subject: 'caller' },
+  }).mutation(async ({ ctx, input }) => {
+    const { teacherUserId, release, cap_piasters, replayed } =
+      await ctx.services.payouts.addExcused(ctx.tx, ctx.administrator.adminId, input);
+    if (replayed) {
+      ctx.audit.replayed();
+      return;
+    }
+    ctx.audit.record({
+      action: 'payout_release.excused_added',
+      targetType: 'user',
+      targetId: teacherUserId,
+      reason: input.reason,
+      after: { ...release, ...(cap_piasters === undefined ? {} : { cap_piasters }) },
+    });
+  }),
+
+  // 006:T032 (the owner's (b), 2026-12-01): the cancel of an unmarked excused release, keyed, with a
+  // mandatory reason, under the same limit; audited `payout_release.excused_cancelled`.
+  cancelExcused: adminProcedure({
+    input: payoutsCancelExcusedInput,
+    output: z.void(),
+    rateLimit: { key: 'rate_limit_payout_mark', subject: 'caller' },
+  }).mutation(async ({ ctx, input }) => {
+    const { teacherUserId, release, replayed } = await ctx.services.payouts.cancelExcused(
+      ctx.tx,
+      ctx.administrator.adminId,
+      input,
+    );
+    if (replayed) {
+      ctx.audit.replayed();
+      return;
+    }
+    ctx.audit.record({
+      action: 'payout_release.excused_cancelled',
       targetType: 'user',
       targetId: teacherUserId,
       reason: input.reason,

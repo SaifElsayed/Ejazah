@@ -560,3 +560,62 @@ describe('rate_limit_free_offer_switch (006:T025)', () => {
     expect(keys[keys.indexOf('renewal_late_open_days') + 1]).toBe(KEY);
   });
 });
+
+// 006:T029 (B-FA; SRS DEC-118, FR-756, FR-760; the review session's answer (a) of 2026-12-01, lane f's
+// note under T024): «الجلسة ماتمّتش», `sessions.assessmentNotHeld.claim` and `.answer`, counted per
+// caller, 5 per 3600 s, its own §3.14 row, planted right after the free offer's switch (settings
+// 129 → 130).
+describe('rate_limit_assessment_not_held (006:T029)', () => {
+  const KEY = 'rate_limit_assessment_not_held';
+
+  it('is a rate limit of 5 per 3600 s, bound to its own §3.14 row', () => {
+    expect(SETTINGS_REGISTRY[KEY]).toMatchObject({
+      unit: 'rate_limit',
+      group: 'rateLimits',
+      default: { limit: 5, window_seconds: 3600 },
+      srsRow:
+        "The assessment's «did not happen» claim or answer rate limit (per caller, per window)",
+    });
+    expect(SETTINGS_REGISTRY[KEY]?.schema).toBe(rateLimitSetting);
+    expect(seeded.get(KEY)).toStrictEqual({ limit: 5, window_seconds: 3600 });
+  });
+
+  it('is planted right after rate_limit_free_offer_switch', () => {
+    const keys = [...seeded.keys()];
+    expect(keys[keys.indexOf('rate_limit_free_offer_switch') + 1]).toBe(KEY);
+  });
+});
+
+// 006:T029 (B-FA; SRS DEC-118's note, §3.14's row of 2026-12-01; FR-757's note; the owner's Q-s8): the
+// Cairo days after the teacher's postponement, with no new time booked, before the student may cancel
+// the assessment (`programme.noSuitableTime`), 1 to 28 as `assessment_reschedule_days`, default 3,
+// planted right after the 130th (settings 130 → 131).
+describe('assessment_no_time_cancel_days (006:T029)', () => {
+  const KEY = 'assessment_no_time_cancel_days';
+  const at = SETTINGS_REGISTRY[KEY];
+
+  it('is days, 1 to 28, default 3, on the booking page, bound to its own §3.14 row', () => {
+    expect(at).toMatchObject({
+      unit: 'days',
+      group: 'booking',
+      default: 3,
+      bounds: { shape: 'number', value: { min: 1, minExclusive: false, max: 28 } },
+      srsRow:
+        "The assessment: Cairo days after the Teacher's postponement, with no new time booked, before the Student may cancel it (days, 1 to 28)",
+    });
+    expect(seeded.get(KEY)).toBe(3);
+  });
+
+  it('refuses 0, 29 and a fraction, and takes 1 and 28', () => {
+    expect(settingRefusal(KEY, 1)).toBeUndefined();
+    expect(settingRefusal(KEY, 28)).toBeUndefined();
+    expect(settingRefusal(KEY, 0)).not.toBeUndefined();
+    expect(settingRefusal(KEY, 29)).not.toBeUndefined();
+    expect(settingRefusal(KEY, 1.5)).toBe('invalid');
+  });
+
+  it('is planted right after rate_limit_assessment_not_held', () => {
+    const keys = [...seeded.keys()];
+    expect(keys[keys.indexOf('rate_limit_assessment_not_held') + 1]).toBe(KEY);
+  });
+});

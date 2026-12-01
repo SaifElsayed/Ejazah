@@ -392,6 +392,60 @@ const requestAttacks = partyAttacks(
 );
 
 // ---------------------------------------------------------------------------------------------
+// 006:T029 of specs/006-programme (B-FA; SRS DEC-118; FR-757's and FR-758's notes; the owner's
+// Q-s5.2 (a) and Q-s8 of 2026-12-01) — `programme.noSuitableTime` and `programme.requestRefund`, the
+// student's two ends of an assessment that will not happen, attacked as the cancellation is: on
+// programmes of each gender awaiting their offer. A programme the caller is not the student of, the
+// other gender's above all, answers exactly as an enrollment that never existed and is left as it
+// was; the own student is answered the refusal of the programme's state (session 1 delivered: the
+// teacher never postponed it, `not_teacher_postponed`; never absent twice, `not_absent_twice`), so no
+// attack passes on a NOT_FOUND to everyone and none closes a programme. The teacher is FORBIDDEN by
+// the kind.
+
+function assessmentEnd(scope: 'noSuitableTime' | 'requestRefund') {
+  return (party: SessionParty, enrollmentId: string, extra: object = {}) =>
+    recorded(
+      party.caller.programme[scope]({
+        enrollmentId,
+        idempotencyKey: randomUUID(),
+        ...extra,
+      } as ActionInput),
+    );
+}
+
+/** The student's own end refused `CONFLICT` with `cause`, nothing closed. */
+function refusedWith(cause: string) {
+  return async (answer: Promise<unknown>): Promise<void> => {
+    const refusal: unknown = await answer.then(
+      () => new Error('answered instead of refused'),
+      (error: unknown) => error,
+    );
+    expect(toErrorShape(refusal as Parameters<typeof toErrorShape>[0]).body).toMatchObject({
+      code: 'CONFLICT',
+      details: [{ path: 'cause', code: cause }],
+    });
+  };
+}
+
+const noSuitableTimeAttacks = partyAttacks(
+  'programme.noSuitableTime',
+  'R-GENDER-2, R-GENDER-4, FR-757, FR-410, SRS DEC-118',
+  assessmentEnd('noSuitableTime'),
+  (pair) => pair.student,
+  (pair) => pair.teacher,
+  refusedWith('not_teacher_postponed'),
+);
+
+const requestRefundAttacks = partyAttacks(
+  'programme.requestRefund',
+  'R-GENDER-2, R-GENDER-4, FR-758, FR-410, SRS DEC-118',
+  assessmentEnd('requestRefund'),
+  (pair) => pair.student,
+  (pair) => pair.teacher,
+  refusedWith('not_absent_twice'),
+);
+
+// ---------------------------------------------------------------------------------------------
 // 006:T009 of specs/006-programme — `programme.pay`'s attacks (FR-710; R-GENDER-2, R-GENDER-4). The
 // student kind, on programmes of each gender their teacher offered (`offeredProgramme`, a new one
 // per call, since a payment's order makes another checkout of its student wait). What every attack
@@ -752,6 +806,9 @@ export const programmeAttacks: readonly ProcedureAttacks[] = [
   renewAttacks,
   // 006:T018.
   getAttacks,
+  // 006:T029 (B-FA).
+  noSuitableTimeAttacks,
+  requestRefundAttacks,
 ];
 
 // ---------------------------------------------------------------------------------------------

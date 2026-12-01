@@ -700,6 +700,8 @@ read «ماتمّتش (باتفاق الطرفين)» and offers a make-up; the 
   > *(Note 2026-12-01, owner Q-m2 re-asked, SRS DEC-119.)* The teacher's dropout releases **nothing** to the teacher:
   > not the assessment, the sessions delivered or the sessions the student missed. The student's refund is unchanged,
   > 1,225; the teacher 0; the platform 1,175. The 822.50 above no longer holds.
+  > *(Note 2026-12-01, owner «ب» on DEC-119's excuse, SRS DEC-120.)* An administrator may add one excused release to
+  > the teacher, up to that 822.50, with a reason (FR-762).
 - **FR-754**: At a recitation package's end the renewal (the same count and length, no assessment, the package's price
   then, 48 hours to pay, the weekly time held) MUST be shown only while the package's renewal switch is on. Turned on
   after the end, the switch MUST open the renewal of a package that ended with it off only within
@@ -712,6 +714,9 @@ read «ماتمّتش (باتفاق الطرفين)» and offers a make-up; the 
   `postponement_notice_hours` before, with a reason, without the 4-week interval; a second by the same party MUST be
   refused `assessment_postponed_once`. Its options MUST be the teacher's make-up times and free weekly times from now +
   24 hours to the request + `assessment_reschedule_days` (7).
+  > *(Note 2026-12-01, the owner's Q-s3 (b) on B-FA lane s, `ejazah-tools	rack2-faowner-answers.md`; SRS
+  > DEC-118's note.)* The options are the teacher's make-up times only, within the 7 days; the free weekly times are
+  > not offered. A make-up time the teacher adds later is offered only when it falls within them.
 - **FR-756**: Either party MAY claim «الجلسة ماتمّتش» within `assessment_not_held_claim_hours` (48) of the session's
   end, with a reason, once per assessment, refused while a dispute is open; the other party MAY agree within
   `assessment_not_held_answer_hours` (48). Agreed, the session MUST become Cancelled-By-Agreement with a make-up offered,
@@ -720,9 +725,23 @@ read «ماتمّتش (باتفاق الطرفين)» and offers a make-up; the 
   wait (up to about 96 hours after the end).
 - **FR-757**: After the teacher's postponement, the student's «مفيش ميعاد مناسب» (or no free option) MUST close the
   programme `assessment_not_suitable`: paid, an `assessment_refund_request` case for the fee; free, the count returned.
+  > *(Note 2026-12-01, the owner's Q-s8 on B-FA lane s, «ب وافتراضي بعد ٣ أيام، ومجرد ما يتفقوا على موعد خلاص ميقدرش
+  > يلغي», `ejazah-tools	rack2-faowner-answers.md`; SRS DEC-118's note; supersedes «or no free option».)* After
+  > the teacher's postponement the student is first shown «مفيش ميعاد مناسب؟ كلّم المعلم يضيف ميعاد» with the chat, so
+  > the teacher adds a make-up time within the 7 days. `programme.noSuitableTime` (the student's cancel) MUST be refused
+  > `not_teacher_postponed` with no teacher's postponement of the assessment, `no_time_wait_not_passed` before
+  > `assessment_no_time_cancel_days` (3) Cairo days have passed since it, and `new_time_booked` once a new time is booked
+  > (the phone hides the cancel then); admitted, it closes the programme `assessment_not_suitable`, paid opening the
+  > `assessment_refund_request` case (the administrator decides), free returning the assessment
+  > (`teacher_postponed_no_time`). Nothing closes automatically. Example: postponed Monday 10:00 Cairo, nothing booked:
+  > refused on Tuesday and Wednesday, admitted from Thursday 00:00 Cairo.
 - **FR-758**: The teacher absent at the assessment MUST give a new time only; absent again at its make-up, the
   student's «اطلب استرجاع فلوسي» MUST open an `assessment_refund_request` case with the fee and close the programme
   (paid), or return the count (free). Both absent: a new time once.
+  > *(Note 2026-12-01, the owner's Q-s5.2 (a) on B-FA lane s.)* Free, the assessment is returned and the programme
+  > closed `assessment_not_suitable` at once, the button reading «ارجعلي فرصتي المجانية»; paid, «اطلب استرجاع فلوسي».
+  > Refused `not_absent_twice` before the second absence. A cancellation by agreement returns no free assessment,
+  > whoever asked (Q-s5.1 (a)).
 
 **Control and records (added 2026-12-01)**
 
@@ -737,6 +756,21 @@ read «ماتمّتش (باتفاق الطرفين)» and offers a make-up; the 
   be booked with no assessment: the hold confirmed into the enrollment with no order and no gateway call, the programme
   `assessment_kind = 'none'` at `awaiting_offer` with no session 1, the teacher's 24 hours from the booking, the chat
   open. With a teacher who never held one it MUST be refused `assessment_needed`.
+
+**The excused release (added 2026-12-01, owner «ب» on DEC-119's excuse, SRS DEC-120)**
+
+- **FR-762**: On a recitation enrollment closed as a teacher's dropout (`teacher_ended`, `absence_termination`, or an
+  administrator's end that covered the teacher's suspension), an administrator MAY add one excused release to the
+  teacher, with a reason: whole piasters above zero, at most the teacher's share of the sessions taken, each valued by
+  its own order (`programmePlaces`; 12 × 200, fee 300, 5 taken: 822.50), computed when it is added under the
+  enrollment's lock and kept in its audit entry as the cap then. It MUST be written as a `dropout_excused` release due
+  at once, marked done by hand as every release is, under `rate_limit_payout_mark`, with one audit entry (the
+  administrator, the enrollment, the amount, the cap, the reason), and no gateway call. It MUST be refused `CONFLICT`
+  when the enrollment is not recitation, not closed as a teacher's dropout, the amount is above the cap, one is already
+  live, or the amount is not whole piasters above zero. The panel MUST state the cap, the worked example and «nothing
+  is paid until it is executed in Paymob». An unmarked one MAY be cancelled by an administrator, with a reason and one
+  audit entry, the row kept, and the correct amount added again (the owner's (b)); a marked one MUST NOT be cancelled
+  and a cancelled one MUST NOT be marked; a cancelled one MUST leave the due lists and the teacher's dues.
 
 ### Key Entities _(include if feature involves data)_
 

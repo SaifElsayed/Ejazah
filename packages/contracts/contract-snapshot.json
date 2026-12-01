@@ -72,6 +72,13 @@
       "paymentMode": ["live", "test"],
       "paymentStatus": ["created", "expired", "failed", "paid", "refunded"],
       "payoutState": ["not_configured", "pending_verification", "rejected", "verified"],
+      "programmeAssessmentEndRefusal": [
+        "closed",
+        "new_time_booked",
+        "no_time_wait_not_passed",
+        "not_absent_twice",
+        "not_teacher_postponed"
+      ],
       "programmeAutoRenewOffRefusal": ["closed", "party_suspended"],
       "programmeCancelRefusal": [
         "assessment_not_settled",
@@ -135,7 +142,14 @@
         "teacher_no_show",
         "under_threshold"
       ],
+      "sessionsAssessmentNotHeldRefusalCause": [
+        "not_held_dispute_open",
+        "not_held_not_yours",
+        "not_held_once",
+        "not_held_window_passed"
+      ],
       "sessionsPostponeRefusalCause": [
+        "assessment_postponed_once",
         "enrollment_not_confirmed",
         "interval_not_passed",
         "no_session_in_week"
@@ -143,6 +157,7 @@
       "shareReleaseMilestone": [
         "assessment",
         "direct_end",
+        "dropout_excused",
         "ijazah_end",
         "ijazah_half",
         "programme_stopped",
@@ -363,6 +378,7 @@
       "ShareReleaseMilestone": [
         "assessment",
         "direct_end",
+        "dropout_excused",
         "ijazah_end",
         "ijazah_half",
         "programme_stopped",
@@ -913,6 +929,7 @@
               "admin_ended",
               "admin_opened_for_student",
               "admin_opened_for_teacher",
+              "assessment_refund_request",
               "counter_unanswered",
               "duplicate_payment",
               "gender_correction",
@@ -1048,6 +1065,7 @@
               "admin_ended",
               "admin_opened_for_student",
               "admin_opened_for_teacher",
+              "assessment_refund_request",
               "counter_unanswered",
               "duplicate_payment",
               "gender_correction",
@@ -2483,6 +2501,27 @@
           "$.nextCursor": { "type": "string" }
         }
       },
+      "payouts.addExcused": {
+        "input": {
+          "$": { "type": "object" },
+          "$.amount_piasters": { "required": true, "type": "number" },
+          "$.enrollmentId": { "required": true, "type": "string" },
+          "$.idempotencyKey": { "required": true, "type": "string" },
+          "$.reason": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": { "$": { "type": "unknown" } }
+      },
+      "payouts.cancelExcused": {
+        "input": {
+          "$": { "type": "object" },
+          "$.idempotencyKey": { "required": true, "type": "string" },
+          "$.reason": { "required": true, "type": "string" },
+          "$.releaseId": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": { "$": { "type": "unknown" } }
+      },
       "payouts.get": {
         "input": {
           "$": { "type": "object" },
@@ -2527,6 +2566,7 @@
             "values": [
               "assessment",
               "direct_end",
+              "dropout_excused",
               "ijazah_end",
               "ijazah_half",
               "programme_stopped",
@@ -2941,6 +2981,7 @@
               "admin_ended",
               "admin_opened_for_student",
               "admin_opened_for_teacher",
+              "assessment_refund_request",
               "counter_unanswered",
               "duplicate_payment",
               "gender_correction",
@@ -5324,6 +5365,24 @@
           "$.teacherUnavailable": { "required": true, "type": "boolean" }
         }
       },
+      "programme.noSuitableTime": {
+        "caller": "student",
+        "input": {
+          "$": { "type": "object" },
+          "$.enrollmentId": { "required": true, "type": "string" },
+          "$.idempotencyKey": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.closed": { "required": true, "type": "boolean", "values": ["true"] },
+          "$.refund": {
+            "required": true,
+            "type": "string",
+            "values": ["case_opened", "free_returned"]
+          }
+        }
+      },
       "programme.offer": {
         "caller": "teacher",
         "input": {
@@ -5388,6 +5447,24 @@
           "$.requestId": { "required": true, "type": "string" }
         }
       },
+      "programme.requestRefund": {
+        "caller": "student",
+        "input": {
+          "$": { "type": "object" },
+          "$.enrollmentId": { "required": true, "type": "string" },
+          "$.idempotencyKey": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.closed": { "required": true, "type": "boolean", "values": ["true"] },
+          "$.refund": {
+            "required": true,
+            "type": "string",
+            "values": ["case_opened", "free_returned"]
+          }
+        }
+      },
       "reports.create": {
         "caller": "user",
         "input": {
@@ -5407,6 +5484,38 @@
         "output": {
           "$": { "type": "object" },
           "$.received": { "required": true, "type": "boolean", "values": ["true"] }
+        }
+      },
+      "sessions.assessmentNotHeld.answer": {
+        "caller": "participant",
+        "input": {
+          "$": { "type": "object" },
+          "$.answer": { "required": true, "type": "string", "values": ["agreed", "refused"] },
+          "$.idempotencyKey": { "required": true, "type": "string" },
+          "$.sessionId": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.answer": { "required": true, "type": "string", "values": ["agreed", "refused"] },
+          "$.answeredAt": { "required": true, "type": "string" },
+          "$.sessionId": { "required": true, "type": "string" }
+        }
+      },
+      "sessions.assessmentNotHeld.claim": {
+        "caller": "participant",
+        "input": {
+          "$": { "type": "object" },
+          "$.idempotencyKey": { "required": true, "type": "string" },
+          "$.reason": { "required": true, "type": "string" },
+          "$.sessionId": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.answerBy": { "required": true, "type": "string" },
+          "$.claimedAt": { "required": true, "type": "string" },
+          "$.sessionId": { "required": true, "type": "string" }
         }
       },
       "sessions.cancellation.answer": {
@@ -5504,6 +5613,7 @@
         "kind": "query",
         "output": {
           "$": { "type": "object" },
+          "$.assessmentPostponeOpen": { "type": "boolean" },
           "$.canRaiseDispute": { "type": "boolean" },
           "$.cancellation": { "type": "object" },
           "$.cancellation.expiresAt": { "required": true, "type": "string" },
@@ -5538,6 +5648,14 @@
           "$.localDate": { "required": true, "type": "string" },
           "$.makeupFor": { "type": "object" },
           "$.makeupFor.sequenceNumber": { "required": true, "type": "integer" },
+          "$.notHeldAgreed": { "type": "null|object" },
+          "$.notHeldAgreed.answeredAt": { "required": true, "type": "string" },
+          "$.notHeldAgreed.by": {
+            "required": true,
+            "type": "string",
+            "values": ["student", "teacher"]
+          },
+          "$.notHeldAgreed.reason": { "required": true, "type": "string" },
           "$.postponement": { "type": "object" },
           "$.postponement.at": { "required": true, "type": "string" },
           "$.postponement.by": {
@@ -6060,6 +6178,7 @@
             "values": [
               "assessment",
               "direct_end",
+              "dropout_excused",
               "ijazah_end",
               "ijazah_half",
               "programme_stopped",
