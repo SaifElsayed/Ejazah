@@ -14,6 +14,10 @@
 // The cancellation is worded as declining the offer; refused `payment_processing`, it says so.
 // After lane s's contract (Q-3 (a)): the panel hangs on the enrollment's `programme` marker; an
 // enrollment without one reads no `programme.get`, and a failed read says so.
+// 006:T030 (B-FA; SRS DEC-116, FR-753; ERD §15 rule 92): a recitation offer has no months (`monthCount`
+// null) and is paid in full only: «pay in full» alone, no plan to choose.
+// 006:T030 (B-FA; FR-758; Q-p3 (a)): after the teacher's second absence at the assessment, the refund
+// request of its kind while `refundRequestOpen` (`AssessmentEnd`).
 import type {
   EnrollmentProgramme,
   ProgrammeCard,
@@ -55,6 +59,7 @@ import {
   type RenewalView,
   renewInputOf,
 } from '../gates';
+import { AssessmentEnd } from './AssessmentEnd';
 
 /** FR-BOOK-12's screen, as the booking sheet reaches it. */
 const CHECKOUT_PREVIOUS_ROUTE = '/(student)/checkout/previous';
@@ -188,6 +193,9 @@ function Programme({
           }
         />
       )}
+      {programme.refundRequestOpen === true ? (
+        <AssessmentEnd enrollmentId={enrollmentId} action="requestRefund" />
+      ) : null}
       {view.autoRenewOff ? (
         <AutoRenewRow
           card={programme.card}
@@ -221,7 +229,10 @@ function useWhen(zone: string): (instant: string) => string {
   const t = useT();
   const format = useFormatters();
   return (instant) =>
-    t('common.format.dateTime', { date: format.date(instant, zone), time: format.time(instant, zone) });
+    t('common.format.dateTime', {
+      date: format.date(instant, zone),
+      time: format.time(instant, zone),
+    });
 }
 
 function OfferPart({
@@ -278,7 +289,9 @@ function OfferPart({
           {t(`programme.student.${view.line}`)}
         </Banner>
       )}
-      {view.pay ? <PayChoice busy={busy === 'pay'} onPay={onPay} /> : null}
+      {view.pay ? (
+        <PayChoice busy={busy === 'pay'} inFullOnly={monthCount === null} onPay={onPay} />
+      ) : null}
       {view.cancel ? (
         <Button
           label={t('programme.student.cancel.action')}
@@ -325,12 +338,17 @@ function OfferText({ label, text }: { readonly label: string; readonly text: str
   );
 }
 
-/** In full or monthly; the consent on «monthly» only, unticked until the student ticks it. */
+/**
+ * In full or monthly; the consent on «monthly» only, unticked until the student ticks it. An offer
+ * with no months (recitation) is paid in full alone.
+ */
 function PayChoice({
   busy,
+  inFullOnly,
   onPay,
 }: {
   readonly busy: boolean;
+  readonly inFullOnly: boolean;
   readonly onPay: (plan: ProgrammePlan, consent: boolean) => void;
 }) {
   const t = useT();
@@ -338,15 +356,17 @@ function PayChoice({
   const [consent, setConsent] = useState(false);
   return (
     <View style={{ gap: tokens.space['3'] }}>
-      <Segmented
-        accessibilityLabel={t('programme.student.pay.plan')}
-        options={[
-          { value: 'in_full', label: t('programme.student.pay.planInFull') },
-          { value: 'monthly', label: t('programme.student.pay.planMonthly') },
-        ]}
-        value={plan}
-        onChange={(value) => setPlan(value === 'monthly' ? 'monthly' : 'in_full')}
-      />
+      {inFullOnly ? null : (
+        <Segmented
+          accessibilityLabel={t('programme.student.pay.plan')}
+          options={[
+            { value: 'in_full', label: t('programme.student.pay.planInFull') },
+            { value: 'monthly', label: t('programme.student.pay.planMonthly') },
+          ]}
+          value={plan}
+          onChange={(value) => setPlan(value === 'monthly' ? 'monthly' : 'in_full')}
+        />
+      )}
       {plan === 'monthly' ? (
         <CheckRow
           label={t('programme.student.consent')}
@@ -356,7 +376,9 @@ function PayChoice({
         />
       ) : null}
       <Button
-        label={t(plan === 'monthly' ? 'programme.student.pay.monthly' : 'programme.student.pay.inFull')}
+        label={t(
+          plan === 'monthly' ? 'programme.student.pay.monthly' : 'programme.student.pay.inFull',
+        )}
         layout="block"
         loading={busy}
         onPress={() => onPay(plan, consent)}
@@ -483,4 +505,3 @@ function AutoRenewRow({
     </View>
   );
 }
-

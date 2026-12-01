@@ -36,6 +36,11 @@ const SESSION: Readonly<Record<SessionStatus, { key: MessageKey; tone: StatusTon
   makeup_withdrawn: { key: 'status.session.makeupWithdrawn', tone: 'neutral' },
 };
 
+const NOT_HELD_AGREED: { key: MessageKey; tone: StatusTone } = {
+  key: 'session.assessment.agreed',
+  tone: 'neutral',
+};
+
 /**
  * 004:T074 (FR-506): an enrollment the server answers `paused` reads «متوقف مؤقتًا» in place of its
  * status's word, with no reason, whichever tab it sits in.
@@ -65,8 +70,18 @@ export function EnrollmentBadges({
   );
 }
 
-export function SessionStatusBadge({ status }: { readonly status: SessionStatus }) {
+/**
+ * A session's status; 006:T030 (B-FA; the owner's Q-p9 (a), Q-10 (a)): «لم تتم (باتفاق الطرفين)» in place
+ * of it on a session whose «did not happen» request both parties agreed.
+ */
+export function SessionStatusBadge({
+  status,
+  notHeldAgreed = false,
+}: {
+  readonly status: SessionStatus;
+  readonly notHeldAgreed?: boolean | undefined;
+}) {
   const t = useT();
-  const { key, tone } = SESSION[status];
+  const { key, tone } = notHeldAgreed ? NOT_HELD_AGREED : SESSION[status];
   return <Badge label={t(key)} tone={tone} />;
 }

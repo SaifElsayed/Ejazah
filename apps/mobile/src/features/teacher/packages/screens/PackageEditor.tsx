@@ -16,6 +16,9 @@
 // track, today's fields. Reading 1 (the owner, «د», 2026-11-25): while it is on, an existing unfrozen
 // recitation package's track is shown fixed, as a frozen package's is, with no ijazah-track option; a
 // programme is made as a new package. Off, today's choice stays.
+// 006:T030 (B-FA; SRS DEC-116, FR-752; Q-p6 (a)): while the recitation programme's switch is on
+// (`platform.publicConfig.recitationProgrammeEnabled`), a new package on the recitation track is a
+// programme package too: its three prices with the recitation track's averages, created on its track.
 import type {
   PackageTrack,
   SessionLengthMinutes,
@@ -24,6 +27,7 @@ import type {
 } from '@ijazah/contracts';
 import { MAX_SESSION_COUNT, SESSION_LENGTHS_MINUTES } from '@ijazah/contracts';
 import { perSession, piasters, teacherShare } from '@ijazah/money';
+import { useQuery } from '@tanstack/react-query';
 import * as Crypto from 'expo-crypto';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
@@ -42,6 +46,7 @@ import {
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
+import { useApi } from '../../../../lib/api';
 import { errorCodeOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { formatPoundAmount } from '../../../../lib/formatters';
@@ -49,6 +54,7 @@ import { useSubjectName } from '../../../../lib/subjects';
 import { StackScreen } from '../../../shared/screen';
 import { NotLoaded } from '../../../shared/states';
 import {
+  PUBLIC_CONFIG_QUERY_KEY,
   useAveragePrice,
   usePackageActions,
   usePackages,
@@ -68,6 +74,18 @@ import {
 import { piastersOfPounds, poundsOf, sessionCountOf } from '../price';
 
 const NEW = 'new';
+
+/** Whether the recitation programme's switch is on; false until read, and while it cannot be. */
+function useRecitationProgrammeEnabled(): boolean {
+  const { client } = useApi();
+  return (
+    useQuery({
+      queryKey: PUBLIC_CONFIG_QUERY_KEY,
+      queryFn: () => client.publicConfig(),
+      select: (config) => config.recitationProgrammeEnabled,
+    }).data === true
+  );
+}
 const TRACKS: readonly PackageTrack[] = ['recitation', 'ijazah_track'];
 
 type Refusal = 'subject' | 'frozen' | ErrorMessage;
@@ -115,6 +133,7 @@ function PackageForm({ item }: { readonly item?: TeacherFixedPackage }) {
   const [sending, setSending] = useState(false);
   const [refusal, setRefusal] = useState<Refusal | undefined>(undefined);
   const programmeOn = useProgrammeEnabled();
+  const recitationProgrammeOn = useRecitationProgrammeEnabled();
   const [pricesText, setPricesText] = useState<PricesText>(EMPTY_PRICES_TEXT);
 
   // The package as read once it is frozen: what the fixed fields draw, read again after
@@ -134,8 +153,12 @@ function PackageForm({ item }: { readonly item?: TeacherFixedPackage }) {
       : undefined;
   const countWrong = countText.trim() !== '' && sessionCount === null;
   const priceWrong = priceText.trim() !== '' && price_piasters === null;
-  // B-P4 round 2 (Q-B1 (a)): a new package on the ijazah track while the switch is on.
-  const asProgramme = item === undefined && programmeOn && track === 'ijazah_track';
+  // B-P4 round 2 (Q-B1 (a)): a new package on the ijazah track while the switch is on; 006:T030
+  // (Q-p6 (a)): on the recitation track while the recitation programme's switch is on.
+  const asProgramme =
+    item === undefined &&
+    ((programmeOn && track === 'ijazah_track') ||
+      (recitationProgrammeOn && track === 'recitation'));
   // Reading 1 («د»): the track a package of the list shows fixed, a frozen one's or, while the switch is
   // on, a recitation one's.
   const trackLocked = item !== undefined && programmeOn && item.track === 'recitation';
@@ -153,7 +176,7 @@ function PackageForm({ item }: { readonly item?: TeacherFixedPackage }) {
     try {
       await actions.create({
         subjectId: subject.id,
-        track: 'ijazah_track',
+        track,
         prices,
         isActive: true,
         idempotencyKey,
@@ -273,7 +296,7 @@ function PackageForm({ item }: { readonly item?: TeacherFixedPackage }) {
       )}
 
       {asProgramme ? (
-        <ProgrammePriceFields texts={pricesText} onChange={setPricesText} />
+        <ProgrammePriceFields track={track} texts={pricesText} onChange={setPricesText} />
       ) : (
         <>
           <Field

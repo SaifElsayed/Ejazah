@@ -26,6 +26,9 @@ export type Subscription = jest.Mock<
 
 const subscription = (): Subscription => jest.fn(() => ({ unsubscribe: jest.fn<() => void>() }));
 
+/** 006:T030 (B-FA): `booking.assessment.freeStatus` answers no open offer unless a case plants one. */
+const freeOff = (): Procedure => jest.fn(async (): Promise<unknown> => ({ state: 'off' }));
+
 /** Every procedure the B10b, B11b, B15 and B16 screens call, each a mock. */
 export function fakeProcedures() {
   return {
@@ -66,7 +69,13 @@ export function fakeProcedures() {
     },
     // B30: the booking sheet (T044); Checkout, `CheckoutPrevious` and `CheckoutExpired` (T045),
     // and the outcomes (T046).
-    booking: { slots: { query: procedure() } },
+    booking: {
+      slots: { query: procedure() },
+      // 006:T030 (B-FA; FR-738 to FR-745, FR-761): the free assessment and a later package with the
+      // same teacher; no open offer unless a case plants one.
+      assessment: { bookFree: { mutate: procedure() }, freeStatus: { query: freeOff() } },
+      programme: { bookAgain: { mutate: procedure() } },
+    },
     checkout: {
       hold: { mutate: procedure() },
       current: { query: procedure() },
@@ -91,6 +100,11 @@ export function fakeProcedures() {
       // 006:T020 (B-P4 lane b): the teacher's offer and stop request.
       offer: { mutate: procedure() },
       request: { mutate: procedure() },
+      // 006:T030 (B-FA; FR-757, FR-758): the student's ends of an assessment that will not happen.
+      noSuitableTime: { mutate: procedure() },
+      requestRefund: { mutate: procedure() },
+      // 006:T030 (B-FA; FR-754 amended 2026-12-01): each recitation enrollment's renewal switch.
+      setRenewal: { mutate: procedure() },
     },
     teacher: {
       application: {

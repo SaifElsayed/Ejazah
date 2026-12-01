@@ -8,7 +8,10 @@
 // when fewer than three teachers have one. A change reaches later offers only (FR-705).
 // B-P4 round 2 (Q-B1 (a)): the three prices' fields and their reading are shared with a new package's
 // editor (`ProgrammePriceFields`, `programmePricesOf`); `assessment_fee_unset` is said in its words.
+// 006:T030 (B-FA; SRS DEC-116, FR-752): a recitation programme package's averages are the recitation
+// track's; a new programme package's, its chosen track's (Q-p6 (a)).
 import type {
+  PackageTrack,
   ProgrammePrices,
   SessionLengthMinutes,
   TeacherProgrammePackage,
@@ -67,11 +70,13 @@ export function programmePackageRefusalOf(caught: unknown): ErrorMessage {
 
 /** One length's price: its field, the share of what is typed and the length's average. */
 function LengthPrice({
+  track,
   minutes,
   text,
   shareRate,
   onChange,
 }: {
+  readonly track: PackageTrack;
   readonly minutes: SessionLengthMinutes;
   readonly text: string;
   readonly shareRate: number | undefined;
@@ -79,7 +84,7 @@ function LengthPrice({
 }) {
   const t = useT();
   const locale = useLocale();
-  const average_piasters = useAveragePrice('ijazah_track', minutes);
+  const average_piasters = useAveragePrice(track, minutes);
   const price_piasters = piastersOfPounds(text);
   const wrong = text.trim() !== '' && price_piasters === null;
   return (
@@ -116,9 +121,12 @@ function LengthPrice({
 
 /** The three prices' fields, 30, 45 and 60 minutes, each with its share and its average. */
 export function ProgrammePriceFields({
+  track = 'ijazah_track',
   texts,
   onChange,
 }: {
+  /** The track whose averages are drawn. */
+  readonly track?: PackageTrack;
   readonly texts: PricesText;
   readonly onChange: (texts: PricesText) => void;
 }) {
@@ -128,6 +136,7 @@ export function ProgrammePriceFields({
       {SESSION_LENGTHS_MINUTES.map((minutes) => (
         <LengthPrice
           key={minutes}
+          track={track}
           minutes={minutes}
           text={texts[minutes]}
           shareRate={shareRate}
@@ -195,7 +204,7 @@ export function ProgrammePackageForm({ item }: { readonly item: TeacherProgramme
       <Field label={t('teacher.packages.editor.track')}>
         <Text variant="body-lg">{t(TRACK_LABEL[item.track])}</Text>
       </Field>
-      <ProgrammePriceFields texts={texts} onChange={setTexts} />
+      <ProgrammePriceFields track={item.track} texts={texts} onChange={setTexts} />
       <Banner icon={{ name: 'info' }} tone="info">
         {t('programme.teacher.package.editNote')}
       </Banner>
