@@ -176,6 +176,11 @@ async function activeProgramme(offered?: { readonly payByAt: Date }) {
       offered === undefined
         ? {
             enrollmentId,
+            // 006:T024 (rule d): the track and the rates every programme carries.
+            track: 'ijazah_track',
+            teacherSharePercent: 70,
+            assessmentTeacherPercent: 70,
+            halfReleasePercent: 25,
             state: 'active',
             offeredAt: new Date('2026-10-02T07:00:00Z'),
             monthCount: 3,
@@ -185,6 +190,11 @@ async function activeProgramme(offered?: { readonly payByAt: Date }) {
         : // 006:T009: offered, awaiting its first payment until pay_by_at; only session 1 is written.
           {
             enrollmentId,
+            // 006:T024 (rule d): the track and the rates every programme carries.
+            track: 'ijazah_track',
+            teacherSharePercent: 70,
+            assessmentTeacherPercent: 70,
+            halfReleasePercent: 25,
             state: 'offered',
             offeredAt: new Date('2026-10-02T07:00:00Z'),
             payByAt: offered.payByAt,

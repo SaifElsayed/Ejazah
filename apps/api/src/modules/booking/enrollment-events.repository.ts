@@ -46,7 +46,10 @@ export type EnrollmentCancellationReason =
   | 'offer_declined'
   | 'offer_lapsed'
   | 'assessment_refused'
-  | 'programme_stopped';
+  | 'programme_stopped'
+  // 006:T024 (B-FA; SRS DEC-118): the student's «no suitable time» after the teacher postponed the
+  // assessment (written by T029).
+  | 'assessment_not_suitable';
 
 /** One outcome as its row records it; `occurredAt` is the instant of the transaction that made it. */
 export type EnrollmentOutcome =

@@ -1332,7 +1332,17 @@ async function build(): Promise<Built> {
       },
       select: { id: true },
     });
-    await database.programme.create({ data: { enrollmentId, state: 'awaiting_offer' } });
+    await database.programme.create({
+      data: {
+        enrollmentId,
+        state: 'awaiting_offer',
+        // 006:T024 (rule d): the track and the rates every programme carries.
+        track: 'ijazah_track',
+        teacherSharePercent: 70,
+        assessmentTeacherPercent: 70,
+        halfReleasePercent: 25,
+      },
+    });
     // Session 1, the assessment, `done`: it ended an hour ago, so the offer's 24 hours are open.
     const startsAt = new Date(addMinutes(now, -90));
     await database.session.create({

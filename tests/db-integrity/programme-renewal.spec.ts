@@ -192,6 +192,11 @@ async function monthlyWorld({ card, endedAgoHours }: { card: boolean; endedAgoHo
   await database.programme.create({
     data: {
       enrollmentId,
+      // 006:T024 (rule d): the track and the rates every programme carries.
+      track: 'ijazah_track',
+      teacherSharePercent: 70,
+      assessmentTeacherPercent: 70,
+      halfReleasePercent: 25,
       state: 'active',
       offeredAt: new Date('2026-10-01T07:00:00Z'),
       monthCount: 10,

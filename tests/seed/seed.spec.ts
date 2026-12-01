@@ -138,6 +138,21 @@ const SETTINGS: Record<string, unknown> = {
   programme_charge_inquiry_tries: 6,
   // 006:T019 (SRS DEC-114, B-P4's conflict check Q-5 (b)): the reminder's hours before `payBy`.
   programme_pay_reminder_hours: 12,
+  // 006:T024 (B-FA; SRS §3.14, DEC-115 to DEC-118): the fourteen keys of the conflict check's §2.5.
+  recitation_programme_enabled: 0,
+  recitation_assessment_price_piasters: 0,
+  recitation_assessment_duration_minutes: 30,
+  assessment_teacher_share_percent: 70,
+  free_assessment_count_recitation: 1,
+  free_assessment_every_days_recitation: 1,
+  free_assessment_daily_cap_recitation: 20,
+  free_assessment_count_ijazah: 1,
+  free_assessment_every_days_ijazah: 1,
+  free_assessment_daily_cap_ijazah: 10,
+  assessment_reschedule_days: 7,
+  assessment_not_held_claim_hours: 48,
+  assessment_not_held_answer_hours: 48,
+  renewal_late_open_days: 7,
   // Phase 3 (T001): data-model.md §4 of specs/004-sessions, in its order; `teacher_no_show_threshold`
   // is no longer planted. The default's, the four administrator limits' and the live channel's two
   // are the rows T062's and T063's specs read.
@@ -372,8 +387,8 @@ describe('the seed (T074)', () => {
           AND table_name <> '_prisma_migrations'`,
     );
     const others = rows.map((row) => row.table_name).filter((name) => !SEEDED_TABLES.has(name));
-    // 54 tables (T003, T094, T097, Phase 2's T004, Phase 3's T001, Phase 4's T001, 003:T105, 003:T112, 002:T174, 006:T001, 003:T129) less the three seeded ones.
-    expect(others).toHaveLength(51);
+    // 55 tables (T003, T094, T097, Phase 2's T004, Phase 3's T001, Phase 4's T001, 003:T105, 003:T112, 002:T174, 006:T001, 003:T129, 006:T024) less the three seeded ones.
+    expect(others).toHaveLength(52);
     for (const table of others) {
       const { rows: present } = await db.query(
         `SELECT 1 FROM ${pg.escapeIdentifier(table)} LIMIT 1`,
@@ -408,7 +423,8 @@ describe('the seed (T074)', () => {
     // + programme_charge_inquiry_tries (108 + 1). 006:T019 (SRS DEC-114): + programme_pay_reminder_hours
     // (109 + 1). 002:T184 (R3, DEC-99): + min_app_build (110 + 1). 003:T129 (SRS DEC-111):
     // + makeup_times_minimum and makeup_time_horizon_days (111 + 2). 003:T134 (Q-p-4 (a)):
-    // + makeup_fallback_lookback_days (113 + 1).
-    expect(counts).toEqual([{ subjects: '5', settings: '114', admins: '1' }]);
+    // + makeup_fallback_lookback_days (113 + 1). 006:T024 (B-FA; SRS DEC-115 to DEC-118): + the
+    // fourteen of the conflict check's §2.5 (114 + 14).
+    expect(counts).toEqual([{ subjects: '5', settings: '128', admins: '1' }]);
   });
 });

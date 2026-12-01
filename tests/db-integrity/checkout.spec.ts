@@ -838,6 +838,11 @@ describe('an automatic order with no gateway id is no checkout to continue (006:
     await database.programme.create({
       data: {
         enrollmentId,
+        // 006:T024 (rule d): the track and the rates every programme carries.
+        track: 'ijazah_track',
+        teacherSharePercent: 70,
+        assessmentTeacherPercent: 70,
+        halfReleasePercent: 25,
         state: 'active',
         offeredAt: new Date('2026-11-02T07:00:00Z'),
         monthCount: 10,

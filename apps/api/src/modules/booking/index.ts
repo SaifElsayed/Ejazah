@@ -432,6 +432,7 @@ export { keyShareStudentsOfHolds } from './holds.repository.js';
 // sessions.
 export {
   closedProgramme,
+  type ProgrammeRates,
   type ProgrammeReader,
   programmeTimesOf,
   startProgramme,

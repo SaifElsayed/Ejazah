@@ -112,6 +112,8 @@ describe('the check names every kind of violation (T070)', () => {
       await db.query(
         'ALTER TABLE sessions ALTER COLUMN simultaneous_connected_seconds TYPE bigint',
       );
+      // 006:T024 (B-FA; ADR 0027): the programme's track copied from its enrollment, gone.
+      await db.query('ALTER TABLE programmes DROP COLUMN track CASCADE');
       return named(await checkSchema(db, { applicationRole }));
     });
 
@@ -138,9 +140,10 @@ describe('the check names every kind of violation (T070)', () => {
         'reviews-enrollment-unique reviews.enrollment_id',
         'declared-cache teacher_profiles.review_count',
         'declared-cache sessions.simultaneous_connected_seconds',
+        'declared-cache programmes.track',
       ]),
     );
     expect(found).not.toContain('local-time probe_violations.counter_start_local');
-    expect(found).toHaveLength(20);
+    expect(found).toHaveLength(21);
   });
 });

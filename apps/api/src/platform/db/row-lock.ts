@@ -79,6 +79,9 @@ export type LockedTable =
   // time's row): a teacher's make-up times, after the weekly slots and after the teacher's
   // `lockKey('teacher-slots', …)`.
   | 'makeup_times'
+  // 006:T024 of specs/006-programme (B-FA; SRS DEC-115; the conflict check's §2.6, kernel.md's
+  // `bookFree` row): a track's open free offer, after the make-up times and before the holds.
+  | 'free_assessment_offers'
   | 'slot_holds'
   // 006:T006 of specs/006-programme (the owner's approval of 2026-11-22; kernel.md, the confirm
   // step's row): a programme, keyed by its enrollment, after the holds and before the enrollments.
@@ -118,6 +121,9 @@ export async function lockRows(
       return;
     case 'makeup_times':
       await tx.$queryRaw`SELECT 1 FROM makeup_times WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;
+      return;
+    case 'free_assessment_offers':
+      await tx.$queryRaw`SELECT 1 FROM free_assessment_offers WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;
       return;
     case 'slot_holds':
       await tx.$queryRaw`SELECT 1 FROM slot_holds WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;

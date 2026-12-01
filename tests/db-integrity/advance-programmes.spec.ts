@@ -172,6 +172,11 @@ async function offered(passedMinutesAgo = 5) {
   await database.programme.create({
     data: {
       enrollmentId,
+      // 006:T024 (rule d): the track and the rates every programme carries.
+      track: 'ijazah_track',
+      teacherSharePercent: 70,
+      assessmentTeacherPercent: 70,
+      halfReleasePercent: 25,
       state: 'offered',
       level: 'يحفظ جزء عم',
       readiness: 'جاهز',

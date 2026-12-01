@@ -114,6 +114,12 @@ export interface OrderTerms {
   readonly instalmentMonth: number | null;
   /** The confirm step's per-order marker (V-3); null until it processed the order. */
   readonly confirmedAt: Date | null;
+  /**
+   * 006:T024 (B-FA; the owner's Q-d1 of 2026-12-01): the order's teacher share and half rates, as
+   * T104 and T105 wrote them; the confirm step copies an assessment's onto the programme it starts.
+   */
+  readonly teacherShareRatePercent: number | null;
+  readonly halfReleaseRatePercent: number | null;
 }
 
 /** The order's terms; the caller holds the order's lock (`lockForConfirmation`'s `orders`). */
@@ -123,7 +129,13 @@ export function orderTermsOf(
 ): Promise<OrderTerms> {
   return tx.payment.findUniqueOrThrow({
     where: { id: paymentId },
-    select: { kind: true, instalmentMonth: true, confirmedAt: true },
+    select: {
+      kind: true,
+      instalmentMonth: true,
+      confirmedAt: true,
+      teacherShareRatePercent: true,
+      halfReleaseRatePercent: true,
+    },
   });
 }
 

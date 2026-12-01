@@ -209,6 +209,26 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   // 006:T019 (SRS §3.14, DEC-114; B-P4's conflict check, Q-5 (b)): the hours before `pay_by_at` the
   // student's «pay before» line shows from.
   ['programme_pay_reminder_hours', 12],
+  // 006:T024 (B-FA; SRS §3.14's fourteen rows of 2026-12-01, DEC-115 to DEC-118; the conflict
+  // check's §2.5): recitation's programme switch (off), its assessment's fee (0 until an
+  // Administrator sets it) and length; the assessment's teacher percent for both tracks; per track
+  // the free allowance's count, its days between two free assessments and the platform's daily cap
+  // (0 = no limit); a postponed assessment's days; «did not happen»'s claim and answer hours; and
+  // the days after a package's end that a late renewal switch still opens its renewal.
+  ['recitation_programme_enabled', 0],
+  ['recitation_assessment_price_piasters', 0],
+  ['recitation_assessment_duration_minutes', 30],
+  ['assessment_teacher_share_percent', 70],
+  ['free_assessment_count_recitation', 1],
+  ['free_assessment_every_days_recitation', 1],
+  ['free_assessment_daily_cap_recitation', 20],
+  ['free_assessment_count_ijazah', 1],
+  ['free_assessment_every_days_ijazah', 1],
+  ['free_assessment_daily_cap_ijazah', 10],
+  ['assessment_reschedule_days', 7],
+  ['assessment_not_held_claim_hours', 48],
+  ['assessment_not_held_answer_hours', 48],
+  ['renewal_late_open_days', 7],
   // T001 (Phase 3, specs/004-sessions/data-model.md §4).
   ['session_evaluation_delay_minutes', 2],
   ['rate_limit_chat_message', { limit: 30, window_seconds: 60 }],

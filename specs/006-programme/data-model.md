@@ -152,3 +152,74 @@ A new registry unit `piasters`.
 - `closed` → `paused` (an administrator's reopen of a `programme_stopped` programme).
 
 Every close passes the close hook (R-510).
+
+## B-FA (T024, 2026-12-01): the free assessment, recitation as a programme, the assessment's postponement
+
+One forward migration, `20261130235000_free_assessment_and_recitation_programme`, stamped after
+`20261129132754_remedy_lapsed_by_ruling`, its enum value committed first (the `20261108120000_sessions_pass`
+precedent). SRS DEC-115 to DEC-118; ERD changelog rows 86 to 90, §15 rules 88 to 93; the owner's answers of
+2026-12-01 on B-FA's conflict check. No row is deleted.
+
+### New: `free_assessment_offers` (booking; the 55th table)
+
+| Column | Type | Rule |
+|---|---|---|
+| `id` | uuid v7 | |
+| `track` | `package_track` | one open offer per track: a partial unique on (`track`) WHERE `ended_at IS NULL` |
+| `started_at`, `started_by` | timestamptz, FK `admin_users` | the turn-on |
+| `ends_at` | timestamptz NULL | the end date typed in the turn-on dialog (Q-1 (a)), after `started_at` |
+| `ended_at`, `ended_by`, `end_reason` | timestamptz, FK `admin_users`, enum `free_offer_end_reason` (`admin` · `end_date`), NULL | set together; `ended_by` exactly for `admin` |
+| `period_mode` | enum `free_offer_period_mode` (`same_day_for_all` · `days_from_signup` · `none`) | chosen in the turn-on dialog, fixed for the offer (Q-2 (c)); `days_from_signup` counts from `users.created_at` (Q-3 (a)) |
+| `period_days` | smallint NULL | NULL exactly for `none`, else 1 to 365 |
+| `started_with` | jsonb | the count, the days and the daily cap at the turn-on: evidence only |
+| `created_at`, `updated_at` | | |
+
+DELETE and TRUNCATE revoked from the application role; UPDATE granted on `ended_at`, `ended_by`, `end_reason` and
+`updated_at` only. A `LockedTable` (`platform/db/row-lock.ts`), after `makeup_times` and before `slot_holds`.
+
+### Changed: `programmes`
+
+- `assessment_kind` enum `assessment_kind` (`paid` · `free` · `none`) NOT NULL DEFAULT `paid`: every existing row
+  `paid`; `none` a later recitation package with the same teacher (Q-9 (a)).
+- `free_offer_id` FK `free_assessment_offers` NULL, set exactly when `free`; `free_returned_at` and
+  `free_return_reason` enum `free_return_reason` (`teacher_cancelled` · `admin_cancelled` · `teacher_absent` ·
+  `teacher_postponed_no_time`) NULL, set together. Counted = the student's programmes naming the open offer with no
+  return.
+- `student_postponed_at`, `teacher_postponed_at` NULL: the assessment's postponement, once per party.
+- `not_held_by` (enum `role`), `not_held_at`, `not_held_reason` (1–500), `not_held_session_id` (FK `sessions`) NULL,
+  set together: «the session did not happen», once per assessment; `not_held_answer` (enum `not_held_answer`:
+  `agreed` · `refused`, Q-d4 (a)) and `not_held_answered_at` NULL, set together, only on a claim.
+- `teacher_share_percent`, `assessment_teacher_percent` smallint NOT NULL and `half_release_percent` smallint
+  (NULL exactly on recitation), each 0–100: the rates every later order reads, copied at the start from the
+  assessment order the confirm step confirms (its share as both, its half; `insertAwaitingOffer`). The rows before
+  B-FA are back-filled from their first processed assessment order only; the migration stops on any programme
+  without one (Q-d1: no default; `ijazah_integrity_b` was recreated empty first, and `ijazah` waits for the
+  same at its migrate).
+- `track` `package_track` NOT NULL: the enrollment's `snapshot_track`, a declared cache (ADR 0027), held equal to it
+  by the composite foreign key (`enrollment_id`, `track`) → `enrollments` (`id`, `snapshot_track`), ON UPDATE
+  CASCADE, over a new unique (`id`, `snapshot_track`) on `enrollments`. A check: a recitation programme's
+  `payment_plan` is NULL or `in_full` and its `month_count` NULL, so its `months_paid` stays 0 (Q-d2 (b)).
+
+### Changed: `packages`
+
+- `packages_programme_shape_check` on both tracks (its track clause dropped).
+- `renewal_enabled` boolean NOT NULL DEFAULT false: the teacher's renewal switch (Q-8 (b) modified).
+
+### Changed: enums
+
+- `cancellation_reason` + `assessment_not_suitable` (the student's «no suitable time» after the teacher's
+  postponement).
+- New: `assessment_kind`, `free_offer_end_reason`, `free_offer_period_mode`, `free_return_reason`, `not_held_answer`.
+- The compensation case's `assessment_refund_request` is no enum: `disputes.reason` is text and the value joins
+  `COMPENSATION_REASONS` in code with T029 (Q-d3 (a)).
+
+### Settings (114 → 128)
+
+In track 2's seed block after `programme_pay_reminder_hours`, each with its registry `default` and its §3.14 row:
+`recitation_programme_enabled` (0), `recitation_assessment_price_piasters` (0), `recitation_assessment_duration_minutes`
+(30), `assessment_teacher_share_percent` (70, 0–100), per track (`recitation`, `ijazah`)
+`free_assessment_count_<t>` (1, 1–100), `free_assessment_every_days_<t>` (1, 0–365, 0 = no limit) and
+`free_assessment_daily_cap_<t>` (20 / 10, 0–10,000, 0 = no cap), `assessment_reschedule_days` (7, 1–28),
+`assessment_not_held_claim_hours` (48, 1–72), `assessment_not_held_answer_hours` (48, 1–72),
+`renewal_late_open_days` (7, 1 or more). The existing `assessment_price_piasters` and `assessment_duration_minutes`
+keep their keys and are the ijazah track's.

@@ -378,3 +378,160 @@ describe('the build floor’s setting (002:T184)', () => {
     expect(settingRefusal(MIN_APP_BUILD_SETTING, '3')).toBe('invalid');
   });
 });
+
+// 006:T024 (B-FA; SRS DEC-115 to DEC-118, §3.14's fourteen rows of 2026-12-01; the conflict check's
+// §2.5): the fourteen keys in track 2's block after `programme_pay_reminder_hours`, on the panel's
+// booking page, each with its unit, its bounds, its default and its own §3.14 row. The free offer's
+// count, days and cap are per track; 0 on the days and the cap is «no limit»; the period's mode and
+// days live on the offer row, not here (the owner's Q-2 (c)).
+describe('B-FA’s fourteen settings (006:T024)', () => {
+  const at = (key: string) => SETTINGS_REGISTRY[key];
+  const atLeast = (min: number, max: number | null = null) => ({ min, minExclusive: false, max });
+
+  const KEYS = [
+    [
+      'recitation_programme_enabled',
+      'count',
+      atLeast(0, 1),
+      0,
+      'Programme (recitation): the programme turned on (off: recitation Packages sold as before)',
+    ],
+    [
+      'recitation_assessment_price_piasters',
+      'piasters',
+      atLeast(0),
+      0,
+      "Programme (recitation): the assessment's fee (EGP, one amount for every recitation Teacher; a recitation programme Package is not published while it is unset)",
+    ],
+    [
+      'recitation_assessment_duration_minutes',
+      'minutes',
+      atLeast(30, 60),
+      30,
+      "Programme (recitation): the assessment session's length (minutes: 30, 45 or 60)",
+    ],
+    [
+      'assessment_teacher_share_percent',
+      'percent',
+      atLeast(0, 100),
+      70,
+      "The assessment: the Teacher's share of a paid assessment's fee (whole percent, 0–100; fixed for a programme at its start)",
+    ],
+    [
+      'free_assessment_count_recitation',
+      'count',
+      atLeast(1, 100),
+      1,
+      'Free assessment, recitation track: free assessments per Student in an offer (count, 1 to 100)',
+    ],
+    [
+      'free_assessment_every_days_recitation',
+      'days',
+      atLeast(0, 365),
+      1,
+      'Free assessment, recitation track: at most one free assessment every N Cairo days (days, 0 to 365; 0 = no limit)',
+    ],
+    [
+      'free_assessment_daily_cap_recitation',
+      'count',
+      atLeast(0, 10_000),
+      20,
+      'Free assessment, recitation track: free assessments booked per Cairo day on the platform (count, 0 to 10,000; 0 = no cap)',
+    ],
+    [
+      'free_assessment_count_ijazah',
+      'count',
+      atLeast(1, 100),
+      1,
+      'Free assessment, ijazah track: free assessments per Student in an offer (count, 1 to 100)',
+    ],
+    [
+      'free_assessment_every_days_ijazah',
+      'days',
+      atLeast(0, 365),
+      1,
+      'Free assessment, ijazah track: at most one free assessment every N Cairo days (days, 0 to 365; 0 = no limit)',
+    ],
+    [
+      'free_assessment_daily_cap_ijazah',
+      'count',
+      atLeast(0, 10_000),
+      10,
+      'Free assessment, ijazah track: free assessments booked per Cairo day on the platform (count, 0 to 10,000; 0 = no cap)',
+    ],
+    [
+      'assessment_reschedule_days',
+      'days',
+      atLeast(1, 28),
+      7,
+      "The assessment: days within which a postponed assessment's new time lies (days, 1 to 28)",
+    ],
+    [
+      'assessment_not_held_claim_hours',
+      'hours',
+      atLeast(1, 72),
+      48,
+      'The assessment: hours after its end in which a party may say it did not happen (hours, 1 to 72)',
+    ],
+    [
+      'assessment_not_held_answer_hours',
+      'hours',
+      atLeast(1, 72),
+      48,
+      'The assessment: hours for the other party to agree that it did not happen (hours, 1 to 72)',
+    ],
+    [
+      'renewal_late_open_days',
+      'days',
+      atLeast(1),
+      7,
+      "Programme (recitation): days after a Package's end within which the Teacher's renewal switch, turned on late, still opens its renewal (days, 1 or more)",
+    ],
+  ] as const;
+
+  it.each(KEYS)(
+    '%s: unit %s, bounds %j, default %j, group booking, its own §3.14 row',
+    (key, unit, value, defaultValue, srsRow) => {
+      expect(at(key)).toMatchObject({
+        unit,
+        bounds: { shape: 'number', value },
+        group: 'booking',
+        default: defaultValue,
+        srsRow,
+      });
+      expect(seeded.get(key)).toStrictEqual(defaultValue);
+    },
+  );
+
+  it('plants the fourteen in track 2’s block, right after programme_pay_reminder_hours', () => {
+    const keys = [...seeded.keys()];
+    const from = keys.indexOf('programme_pay_reminder_hours');
+    expect(from).toBeGreaterThanOrEqual(0);
+    expect(keys.slice(from + 1, from + 1 + KEYS.length)).toEqual(KEYS.map(([key]) => key));
+  });
+
+  it.each(KEYS)('%s: the bound’s edges, and a fraction refused', (key, _unit, value) => {
+    expect(settingRefusal(key, value.min)).toBeUndefined();
+    expect(settingRefusal(key, value.min - 1)).not.toBeUndefined();
+    if (value.max !== null) {
+      expect(settingRefusal(key, value.max)).toBeUndefined();
+      expect(settingRefusal(key, value.max + 1)).not.toBeUndefined();
+    }
+    expect(settingRefusal(key, value.min + 0.5)).toBe('invalid');
+  });
+
+  it('takes the recitation assessment’s length as 30, 45 or 60 only, as the ijazah track’s', () => {
+    expect(settingRefusal('recitation_assessment_duration_minutes', 45)).toBeUndefined();
+    expect(settingRefusal('recitation_assessment_duration_minutes', 40)).toBe('invalid');
+    expect(at('recitation_assessment_duration_minutes')?.schema).toBe(
+      at('assessment_duration_minutes')?.schema,
+    );
+  });
+
+  it('reads the recitation switch and fee with the ijazah track’s schemas', () => {
+    expect(at('recitation_programme_enabled')?.schema).toBe(at('programme_enabled')?.schema);
+    expect(at('recitation_assessment_price_piasters')?.schema).toBe(
+      at('assessment_price_piasters')?.schema,
+    );
+  });
+});

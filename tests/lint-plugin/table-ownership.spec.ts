@@ -136,20 +136,22 @@ const expectedDelegates: Readonly<Record<string, string>> = {
   programme_cards: 'programmeCard',
   // 003:T129 (ERD changelog row 82).
   makeup_times: 'makeupTime',
+  // 006:T024 (B-FA; ERD changelog row 86).
+  free_assessment_offers: 'freeAssessmentOffer',
 };
 
 describe('module-tables.json maps onto Prisma delegates (T047)', () => {
-  it('holds the ERD’s 54 tables, each under one owner (33 of Phase 0, the six of T003, the one of T094, the one of T097, the one of Phase 2’s T004, the two of Phase 3’s T001, the two of Phase 4’s T001, the one of 003:T105, the one of 003:T112, the two of 002:T174, the three of 006:T001, the one of 003:T129)', () => {
+  it('holds the ERD’s 55 tables, each under one owner (33 of Phase 0, the six of T003, the one of T094, the one of T097, the one of Phase 2’s T004, the two of Phase 3’s T001, the two of Phase 4’s T001, the one of 003:T105, the one of 003:T112, the two of 002:T174, the three of 006:T001, the one of 003:T129, the one of 006:T024)', () => {
     const tables = ownedTables.map(({ table }) => table);
-    expect(tables).toHaveLength(54);
-    expect(new Set(tables).size).toBe(54);
+    expect(tables).toHaveLength(55);
+    expect(new Set(tables).size).toBe(55);
   });
 
-  it('gives 54 distinct delegates, one per table', () => {
+  it('gives 55 distinct delegates, one per table', () => {
     expect(Object.keys(expectedDelegates).sort()).toEqual(
       ownedTables.map(({ table }) => table).sort(),
     );
-    expect(new Set(Object.values(expectedDelegates)).size).toBe(54);
+    expect(new Set(Object.values(expectedDelegates)).size).toBe(55);
   });
 });
 

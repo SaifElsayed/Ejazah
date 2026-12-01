@@ -405,10 +405,17 @@ describe('completeIfDue over the real tables (T015, FR-449, R-309)', () => {
 
 /** A committed `active` programme on the enrollment, paid by months: `monthsPaid` of 2. */
 async function activeProgrammeOn(enrollmentId: string, monthsPaid: number): Promise<void> {
+  // 006:T024 (rule d): a programme by months is an ijazah-track one, its track the enrollment's (the
+  // composite foreign key) and its three rates set (ERD §15 rules 90 and 92).
+  await db.query(`UPDATE enrollments SET snapshot_track = 'ijazah_track' WHERE id = $1`, [
+    enrollmentId,
+  ]);
   await db.query(
     `INSERT INTO programmes (enrollment_id, state, offered_at, month_count, payment_plan,
-                             months_paid, updated_at)
-     VALUES ($1, 'active', '2026-09-10T09:00:00Z', 2, 'monthly', $2, now())`,
+                             months_paid, track, teacher_share_percent, assessment_teacher_percent,
+                             half_release_percent, updated_at)
+     VALUES ($1, 'active', '2026-09-10T09:00:00Z', 2, 'monthly', $2, 'ijazah_track', 70, 70, 25,
+             now())`,
     [enrollmentId, monthsPaid],
   );
 }

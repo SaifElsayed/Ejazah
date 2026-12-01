@@ -50,6 +50,9 @@ export const enrollmentCancellationReason = z.enum([
   'offer_lapsed',
   'assessment_refused',
   'programme_stopped',
+  // 006:T024 (B-FA; SRS DEC-118; ERD changelog row 89): the student's «no suitable time» after the
+  // teacher postponed the assessment closes the programme; added, additively (R-API-9).
+  'assessment_not_suitable',
 ]);
 
 /** ERD `payment_status`: a gateway order's status, moved only by its signed events (FR-365). */
