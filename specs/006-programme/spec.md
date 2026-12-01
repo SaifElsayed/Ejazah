@@ -357,6 +357,7 @@ the teacher's renewal switch is on; a later package with the same teacher needs 
 `monthly`; a teacher's dropout after 5 of 12 sessions at 200 refunds 1,400; a late renewal turn-on at day 7 opens, at day
 8 is refused.
 > *(Note 2026-12-01, owner Q-m2 (a).)* The dropout refunds 1,225, not 1,400 (FR-753's note).
+> *(Note 2026-12-01, owner Q-m2 re-asked, SRS DEC-119.)* The teacher gets 0 of it; the platform keeps 1,175.
 
 **Acceptance Scenarios**:
 
@@ -696,6 +697,9 @@ read «ماتمّتش (باتفاق الطرفين)» and offers a make-up; the 
   > The example reads **1,225**, not 1,400: the untaken sessions are refunded by their own orders (`programmePlaces`).
   > The rest paid in full is 2,400 − 300 = 2,100, 175 a session over 12, so 7 untaken refund 1,225; the teacher's
   > release is 210 + 5 × 122.50 = 822.50 and the platform's part 352.50; the fee is not refunded.
+  > *(Note 2026-12-01, owner Q-m2 re-asked, SRS DEC-119.)* The teacher's dropout releases **nothing** to the teacher:
+  > not the assessment, the sessions delivered or the sessions the student missed. The student's refund is unchanged,
+  > 1,225; the teacher 0; the platform 1,175. The 822.50 above no longer holds.
 - **FR-754**: At a recitation package's end the renewal (the same count and length, no assessment, the package's price
   then, 48 hours to pay, the weekly time held) MUST be shown only while the package's renewal switch is on. Turned on
   after the end, the switch MUST open the renewal of a package that ended with it off only within

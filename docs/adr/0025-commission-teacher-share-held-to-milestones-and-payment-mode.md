@@ -62,6 +62,8 @@ There is no monthly payout. The gateway holds each order's teacher share until a
 - **A recitation package closed on the teacher's dropout** (D4): the share of the sessions delivered, after the last
   delivered session's dispute window, with no case open («كان قيمة مقابل خدمة»). On the ijazah track a dropout
   releases nothing more (D4).
+  *(Note 2026-12-01, owner Q-m2 re-asked, SRS DEC-119: on recitation a teacher's dropout releases nothing to the
+  teacher, the sessions delivered and missed included.)*
 
 Execution:
 - The app computes each release when it falls due and lists it for administrators: the teacher, the order or orders,
@@ -94,6 +96,8 @@ balance, escrow or ledger exists (R-MONEY-6).
   فقط عشان كله مرتبط ببعضه وهو لازم يكون شيخ واحد المجيز».
 - **The teacher's dropout, recitation:** the student gets back only the sessions not taken («بيرجعله الباقي فقط … كان قيمة
   مقابل خدمة»). The teacher's share of the sessions delivered is released to the teacher (D2).
+  *(Note 2026-12-01, owner Q-m2 re-asked, SRS DEC-119: nothing is released to the teacher; 12 × 200, fee 300, 5
+  taken: the student 1,225, the teacher 0, the platform 1,175.)*
 - **A close on a complaint against the student** (DEC-86): the sessions after the close are refunded to the student.
   The sessions the student missed up to the close are consumed, and their share goes to the teacher (D2).
 - The compensation case shows the amount its cause gives, computed in `packages/money` (a session's value: the order's
