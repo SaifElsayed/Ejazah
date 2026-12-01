@@ -86,6 +86,8 @@ const settings: SettingsReader = {
         first_session_lead_hours: 24,
         slot_release_buffer_weeks: 0,
         teacher_share_percent: 70,
+        // 006:T027 (SRS DEC-117; the owner's Q-4 (a), Q-m1 (a)): a paid assessment's own percent.
+        assessment_teacher_share_percent: 70,
         // 003:T105: the ijazah half's percent, the seed's.
         ijazah_half_release_percent: 25,
         // 006:T005: the programme on, its assessment 30 minutes at 200 EGP.
@@ -206,6 +208,10 @@ interface World {
   readonly payTargetError?: Error;
   /** T104: the teacher's share setting, when not the seed's 70. */
   readonly sharePercent?: number;
+  /** 006:T027 (Q-m1 (a)): the assessment's percent setting, when not the seed's 70. */
+  readonly assessmentPercent?: number;
+  /** 006:T027: the assessment's fee setting, when not 200 EGP. */
+  readonly assessmentFee?: number;
   /** 003:T105: the enrollment a retry reads, when not the recitation one. */
   readonly retryEnrollment?: CheckoutEnrollmentRow;
   /** 003:T105: the ijazah half's percent setting, when not the seed's 25. */
@@ -456,6 +462,12 @@ function setUp(world: World = {}) {
         }
         if (key === 'ijazah_half_release_percent' && world.halfPercent !== undefined) {
           return Promise.resolve(schema.parse(world.halfPercent));
+        }
+        if (key === 'assessment_teacher_share_percent' && world.assessmentPercent !== undefined) {
+          return Promise.resolve(schema.parse(world.assessmentPercent));
+        }
+        if (key === 'assessment_price_piasters' && world.assessmentFee !== undefined) {
+          return Promise.resolve(schema.parse(world.assessmentFee));
         }
         if (key === 'programme_enabled' && world.programmeEnabled !== undefined) {
           return Promise.resolve(schema.parse(world.programmeEnabled));
@@ -1110,6 +1122,55 @@ describe('the order’s kind (006:T005; FR-701, FR-702, R-504, R-511)', () => {
     ]);
     expect(readers).toEqual([
       { open: true, assessmentPrice_piasters: 20_000, assessmentDurationMinutes: 30 },
+    ]);
+  });
+
+  it('006:T027 red first: creates the assessment’s order at assessment_teacher_share_percent (60), the share staying 70: 500 EGP splits 300 (Q-m1 (a), FR-751)', async () => {
+    const { service, inserted, payees } = setUp({
+      kind: 'assessment',
+      sharePercent: 70,
+      assessmentPercent: 60,
+      assessmentFee: 50_000,
+      recipient: 'rcp_teacher_verified',
+    });
+    await service.pay(student, {
+      ...assessmentQuote,
+      quoted: { ...assessmentQuote.quoted, price_piasters: 50_000 },
+    });
+    expect(inserted).toEqual([
+      expect.objectContaining({
+        kind: 'assessment',
+        gross_piasters: 50_000,
+        teacherShareRatePercent: 60,
+        teacherShare_piasters: 30_000,
+        halfReleaseRatePercent: 25,
+      }),
+    ]);
+    expect(payees).toEqual([{ recipientRef: 'rcp_teacher_verified', share_piasters: 30_000 }]);
+  });
+
+  it('006:T027 red first: an assessment’s Retry takes the assessment’s percent too; a package’s order keeps the share', async () => {
+    const assessment = {
+      ...enrollmentRow,
+      snapshotPricePiasters: 20_000n,
+      snapshotSessionCount: 1,
+      snapshotDurationMinutes: 30,
+      snapshotTrack: 'ijazah_track' as const,
+    };
+    const retried = setUp({
+      kind: 'assessment',
+      retryEnrollment: assessment,
+      sharePercent: 70,
+      assessmentPercent: 60,
+    });
+    await retried.service.retry(student, { enrollmentId: ENROLLMENT, idempotencyKey: KEY });
+    expect(retried.inserted).toEqual([
+      expect.objectContaining({ kind: 'assessment', teacherShareRatePercent: 60 }),
+    ]);
+    const packaged = setUp({ sharePercent: 70, assessmentPercent: 60 });
+    await packaged.service.pay(student, payInput);
+    expect(packaged.inserted).toEqual([
+      expect.objectContaining({ kind: 'package', teacherShareRatePercent: 70 }),
     ]);
   });
 

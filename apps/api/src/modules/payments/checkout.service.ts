@@ -120,7 +120,11 @@ import { reportError } from '../../platform/errors/reporting.js';
 import type { RequesterGender } from '../../platform/guards/requester-gender.js';
 import type { IdempotencyService } from '../../platform/idempotency/idempotency.service.js';
 import type { PaymentPort } from '../../platform/ports/payment/payment.port.js';
-import { ijazahHalfReleasePercent, wholeNonNegative } from '../../platform/settings/registry.js';
+import {
+  assessmentTeacherSharePercent,
+  ijazahHalfReleasePercent,
+  wholeNonNegative,
+} from '../../platform/settings/registry.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import {
   type CheckoutEnrollmentRow,
@@ -248,6 +252,13 @@ export const ORDER_CURRENCY = 'EGP';
  * change reaches new orders only; a value outside 0 to 100 fails closed before the gateway.
  */
 export const TEACHER_SHARE_SETTING = 'teacher_share_percent';
+
+/**
+ * 006:T027 (SRS §3.14, DEC-117; the owner's Q-4 (a), Q-m1 (a)): the teacher's share of a paid
+ * assessment's fee, whole percent (seed default 70), read when the assessment's order is created and
+ * kept on it as its rate; the confirm step copies it to the programme as its assessment percent.
+ */
+export const ASSESSMENT_TEACHER_SHARE_SETTING = 'assessment_teacher_share_percent';
 
 /**
  * 003:T105 (ADR 0025 D2, D6, SRS DEC-81, §3.14; Q-4 (a)): the percent of the teacher's share released
@@ -716,7 +727,7 @@ export class CheckoutService {
     // the share is the gross at that rate, rounded up (`packages/money`), and both stay on the order.
     // 006:T009 (R-511): a programme's later order copies both from its assessment order instead.
     const { teacherShareRatePercent, halfReleaseRatePercent } =
-      order.rates ?? (await this.#ratesNow(order.track));
+      order.rates ?? (await this.#ratesNow(order.track, order.kind));
     const teacherShare_piasters = teacherShare(order.gross_piasters, teacherShareRatePercent);
     // T101 (Q-B2 (a)): the share split to the teacher's verified recipient, read before the gateway.
     // With none, no split is asked for: test mode creates the order, live mode's gateway refuses it.
@@ -895,14 +906,23 @@ export class CheckoutService {
     await this.#steps.recordCancelled(payable.enrollmentId, payable.order.paymentId);
   }
 
-  /** The rate and the ijazah half's percent the settings hold now (T104, 003:T105). */
+  /**
+   * The rate and the ijazah half's percent the settings hold now (T104, 003:T105). 006:T027 (SRS
+   * DEC-117, FR-751; the owner's Q-m1 (a)): an `assessment` order's rate is
+   * `assessment_teacher_share_percent`, so the gateway's split and the release when the student does
+   * not continue follow it; every other order's is `teacher_share_percent`.
+   */
   async #ratesNow(
     track: OrderToCreate['track'],
+    kind: OrderToCreate['kind'],
   ): Promise<Pick<AssessmentOrder, 'teacherShareRatePercent' | 'halfReleaseRatePercent'>> {
-    const teacherShareRatePercent = await this.#settings.read(
-      TEACHER_SHARE_SETTING,
-      teacherSharePercent,
-    );
+    const teacherShareRatePercent =
+      kind === 'assessment'
+        ? await this.#settings.read(
+            ASSESSMENT_TEACHER_SHARE_SETTING,
+            assessmentTeacherSharePercent,
+          )
+        : await this.#settings.read(TEACHER_SHARE_SETTING, teacherSharePercent);
     // 003:T105 (Q-4 (a)): the ijazah half's percent, read now on an `ijazah_track` order only and
     // kept on it, so a running package keeps the percent it started with (ADR 0025 D6).
     const halfReleaseRatePercent =

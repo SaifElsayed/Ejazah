@@ -1027,6 +1027,19 @@ describe('006:T027 what the teacher gets, paid or free (FR-750, FR-751; Q-7 (a))
   const sumOfPlan = (input: ReleaseFacts): number =>
     plan(input).reduce((sum, { amount }) => sum + amount, 0);
 
+  // 006:T027 (FR-751; the owner's Q-m1 (a)): checkout creates the assessment's order at
+  // `assessment_teacher_share_percent`; the release is that order's own share, as the gateway split it.
+  it('red first (mutant M-m1): not continued, the assessment’s order at 60 % releases its 300 of 500, not 70 %’s 350', () => {
+    const atSixty = { ...ASSESSMENT, share_piasters: piasters(30_000), sharePercent: 60 };
+    const input = programmeFacts({
+      orders: [atSixty],
+      status: 'cancelled',
+      cancellationReason: 'offer_declined',
+      programme: { state: 'closed', closedAt: new Date('2026-10-03T18:00:00Z') },
+    });
+    expect(plan(input)).toMatchObject([{ milestone: 'assessment', amount: 30_000, due: true }]);
+  });
+
   it('red first: free and continued, the offer 9,500: the package share only, 6,650, in either plan, nothing for the assessment', () => {
     const inFull = completed([programmeOrder(1, 'rest_in_full', 950_000, 665_000)], 950_000);
     expect(plan(inFull)).toMatchObject([
