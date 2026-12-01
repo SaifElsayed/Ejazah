@@ -739,3 +739,44 @@ export function refundPartsOf(
     };
   });
 }
+
+/** 006:T032: what the excused release's cap answers. */
+export type ExcusedCap =
+  | { readonly cause: 'not_recitation' }
+  | { readonly cause: 'not_teacher_dropout' }
+  | { readonly cause: 'capped'; readonly cap_piasters: Piasters };
+
+/**
+ * 006:T032 (B-FA; SRS DEC-120, FR-762; the owner's «ب» on DEC-119's excuse, 2026-12-01): the cap of
+ * an administrator's excused release, only on a recitation enrollment closed as a teacher's dropout
+ * (a case `teacher_ended` or `absence_termination`, or a programme's `admin_ended` that covered its
+ * suspension): the share the teacher would have had before DEC-119, 003:T110's computation, the
+ * sessions consumed (delivered, or missed by the student) each by its own order (`programmePlaces`;
+ * a package's by its first order ÷ the count). 12 × 200 EGP, the fee 300, 5 taken: 210 + 5 × 122.50
+ * = 822.50. A computation read when the release is added, never a planned release (DEC-119).
+ */
+export function excusedCapOf(facts: ReleaseFacts): ExcusedCap {
+  const { enrollment, order, sessions } = facts;
+  if (enrollment.track !== 'recitation') return { cause: 'not_recitation' };
+  const closed = enrollment.status === 'cancelled' || enrollment.status === 'terminated_no_show';
+  const closing = closingRelease(facts.caseReasons);
+  const programme = programmeSharesOf(facts);
+  const coveredDropout =
+    programme !== undefined &&
+    closing?.reason === SUSPENSION_COVERING_END &&
+    facts.coversSuspension;
+  const release = coveredDropout ? 'teacher_dropout' : closing?.release;
+  if (!closed || release !== 'teacher_dropout') return { cause: 'not_teacher_dropout' };
+  const taken = sessions
+    .filter(({ outcome }) => outcome !== undefined && CONSUMED.has(outcome))
+    .map(valuedSequence);
+  return {
+    cause: 'capped',
+    cap_piasters:
+      programme === undefined
+        ? shareOfSessions(order.share_piasters, enrollment.sessionCount, taken)
+        : sumByOrder(programmePlaces(facts.orders, sessions), taken, (paid, count, positions) =>
+            shareOfSessions(paid.share_piasters, count, positions),
+          ),
+  };
+}

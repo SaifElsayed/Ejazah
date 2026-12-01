@@ -129,6 +129,10 @@ export const idempotentProcedures = [
   // later recitation package with the same teacher, each in its own transaction (run).
   'teacher.packages.setRenewal',
   'booking.programme.bookAgain',
+  // 006:T032 (B-FA; SRS DEC-120, FR-762): an administrator's excused release on a recitation
+  // teacher's dropout and its cancel, on the kind's transaction (runOn).
+  'payouts.addExcused',
+  'payouts.cancelExcused',
 ] as const;
 
 /** A scope the idempotency service accepts: one of the keyed procedures. */

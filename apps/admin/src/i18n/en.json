@@ -2045,7 +2045,8 @@
           "teacherDropout": "Package ended on the teacher's withdrawal",
           "assessment": "Assessment session (not continued)",
           "programmeStopped": "Programme stopped: the sessions held",
-          "directEnd": "Ended by the administration"
+          "directEnd": "Ended by the administration",
+          "dropoutExcused": "Recitation package ended on the teacher's withdrawal: excused release"
         },
         "state": {
           "due": "Due",
@@ -2082,7 +2083,7 @@
         "title": "The amount closing the enrollment gives",
         "cause": {
           "ijazahDropout": "The teacher’s dropout on the ijazah track: the student gets back all they paid.",
-          "recitationDropout": "The teacher’s dropout on recitation: the sessions not taken are refunded to the student, and the teacher is released the share of those taken.",
+          "recitationDropout": "The teacher’s dropout on the recitation track: the sessions not taken are refunded to the student, and nothing is paid to the teacher.",
           "studentComplaintClose": "Closed on a complaint against the student: the sessions after the close are refunded to the student, and the teacher is released the share of the sessions attended and missed up to the close.",
           "studentFaultClose": "Closed on the student’s ban or confirmed fault: nothing is refunded automatically; the sessions owed to the student before the close are refunded, the teacher is released the share of the sessions attended and missed, and the administration decides the rest not taken.",
           "directEnd": "Ended by the administration: the sessions not taken are refunded to the student, and the teacher is released the share of the sessions attended and missed, less what was already released."
@@ -3834,7 +3835,7 @@
         "adminEnded": "The student chose to stop",
         "teacherEnded": "The teacher stopped",
         "adminEndedEffect": "Once the administration resolves the case, the student is owed what was not taken, and the teacher is released the share of the sessions taken, less what was already released.",
-        "teacherEndedEffect": "Once the administration resolves the case: on recitation the student is owed what was not taken and the teacher released the share of what was taken; on the ijazah track the teacher is released nothing more and the student is owed everything paid.",
+        "teacherEndedEffect": "Once the administration resolves the case: on the recitation track the student is owed what was not taken and nothing is paid to the teacher; on the ijazah track the teacher is released nothing more and the student is owed everything paid.",
         "studentComplaintEnded": "A complaint against the student",
         "studentComplaintEffect": "On the teacher’s report: the sessions the student missed up to the end stay the student’s absences, the teacher is released their share and that of the sessions attended, and the sessions after the end are refunded to the student.",
         "caseReason": "The administration ended the enrollment on a complaint against the student",

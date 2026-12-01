@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   complaintCloseAmount,
+  excusedCapOf,
   halfReached,
   halfWindowHours,
   type PlannedRelease,
@@ -1771,6 +1772,76 @@ describe('003:T127 the refund share an end release takes off (DEC-98)', () => {
         [35_000, 0],
         [15_000, 20_000],
       ]);
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 006:T032 (B-FA; SRS DEC-120, FR-762; the owner's «ب» on DEC-119's excuse, 2026-12-01): the cap of an
+// administrator's excused release on a recitation teacher's dropout, the share the teacher would
+// have had before DEC-119 (003:T110's computation), each session by its own order; a computation,
+// never a planned release.
+describe('006:T032 the excused release’s cap (DEC-120, FR-762)', () => {
+  const dropout = (overrides: Parameters<typeof recitationFacts>[0]) => recitationFacts(overrides);
+
+  it('red first: 12 × 200, the fee 300, 5 taken: the cap is 210 + 5 × 122.50 = 822.50, on either close', () => {
+    for (const reason of ['teacher_ended', 'absence_termination']) {
+      expect(
+        excusedCapOf(
+          dropout({
+            orders: [RECITATION_ASSESSMENT, RECITATION_REST],
+            status: 'cancelled',
+            cancellationReason: 'admin',
+            delivered: 6,
+            caseReasons: [reason],
+          }),
+        ),
+      ).toEqual({ cause: 'capped', cap_piasters: piasters(82_250) });
+    }
+  });
+
+  it('red first: a recitation package, 3 sessions delivered and 1 missed of 10: 4 × 700 = 2,800', () => {
+    const sessions = sessionsWith(3).map((one) =>
+      one.sequenceNumber === 4
+        ? { ...one, outcome: 'student_no_show' }
+        : one.sequenceNumber > 4
+          ? { ...one, outcome: 'cancelled_by_admin' }
+          : one,
+    );
+    expect(
+      excusedCapOf(facts({ status: 'cancelled', sessions, caseReasons: ['teacher_ended'] })),
+    ).toEqual({ cause: 'capped', cap_piasters: piasters(280_000) });
+  });
+
+  it('red first: an administrator’s end that covered the programme’s suspension is a dropout too', () => {
+    const covered = {
+      ...dropout({
+        orders: [RECITATION_ASSESSMENT, RECITATION_REST],
+        status: 'cancelled',
+        cancellationReason: 'admin',
+        delivered: 6,
+        caseReasons: ['admin_ended'],
+      }),
+      coversSuspension: true,
+    };
+    expect(excusedCapOf(covered)).toEqual({ cause: 'capped', cap_piasters: piasters(82_250) });
+    expect(excusedCapOf({ ...covered, coversSuspension: false })).toEqual({
+      cause: 'not_teacher_dropout',
+    });
+  });
+
+  it('red first: refuses the ijazah track, and a recitation enrollment not closed as a teacher’s dropout', () => {
+    expect(
+      excusedCapOf(
+        facts({ track: 'ijazah_track', status: 'cancelled', caseReasons: ['teacher_ended'] }),
+      ),
+    ).toEqual({ cause: 'not_recitation' });
+    expect(
+      excusedCapOf(facts({ status: 'cancelled', caseReasons: ['student_complaint_ended'] })),
+    ).toEqual({ cause: 'not_teacher_dropout' });
+    // A running enrollment is no close, whatever its cases say.
+    expect(excusedCapOf(facts({ status: 'confirmed', caseReasons: ['teacher_ended'] }))).toEqual({
+      cause: 'not_teacher_dropout',
     });
   });
 });
