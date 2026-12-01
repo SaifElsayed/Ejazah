@@ -699,12 +699,14 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   // 006:T002 (research R-515; spec.md FR-732; SRS §3.14's eight programme rows, DEC-92, DEC-93,
   // DEC-94; I-3, P1 (a)): track 2's programme block, on the panel's booking page. The switch is off;
   // the assessment's fee is 0 until an Administrator sets it, named `_price_` (B-P1 Q-B4 (a)).
+  // 006:T034 (B-FA lane k; FR-764; SRS DEC-94's second note; the owner's «ايوة صح», 2026-12-01):
+  // «creating new ijazah-track packages», on by default; off refuses a new package's creation only.
   programme_enabled: whole(
     programmeEnabled,
     'count',
     'booking',
-    'Programme: the programme turned on (off: ijazah-track Packages sold as before)',
-    0,
+    'Programme: creating new ijazah-track Packages turned on (off: no new ijazah-track Package is created; existing ones stay shown and booked)',
+    1,
     { min: 0, max: PROGRAMME_ENABLED_MAX },
   ),
   assessment_price_piasters: whole(
@@ -785,12 +787,13 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   // set, 30); the assessment's teacher percent for both tracks; per track the free allowance's
   // count, its days between two free assessments and the platform's daily cap (0 = no limit); the
   // postponed assessment's days; «did not happen»'s two windows; the late renewal's days.
+  // 006:T034 (B-FA lane k; FR-764): «creating new recitation packages», on by default.
   recitation_programme_enabled: whole(
     programmeEnabled,
     'count',
     'booking',
-    'Programme (recitation): the programme turned on (off: recitation Packages sold as before)',
-    0,
+    'Programme (recitation): creating new recitation Packages turned on (off: no new recitation Package is created; existing ones stay shown and booked)',
+    1,
     { min: 0, max: PROGRAMME_ENABLED_MAX },
   ),
   recitation_assessment_price_piasters: whole(

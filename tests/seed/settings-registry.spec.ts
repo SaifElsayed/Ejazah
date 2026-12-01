@@ -244,7 +244,8 @@ describe('the programme’s eight settings (006:T002, R-515)', () => {
   const atLeast = (min: number, max: number | null = null) => ({ min, minExclusive: false, max });
 
   it.each([
-    ['programme_enabled', 'count', { shape: 'number', value: atLeast(0, 1) }, 0],
+    // 006:T034 (B-FA lane k, rule d; FR-764): «creating new packages», on by default.
+    ['programme_enabled', 'count', { shape: 'number', value: atLeast(0, 1) }, 1],
     ['assessment_price_piasters', 'piasters', { shape: 'number', value: atLeast(0) }, 0],
     ['assessment_duration_minutes', 'minutes', { shape: 'number', value: atLeast(30, 60) }, 30],
     ['programme_offer_hours', 'hours', { shape: 'number', value: atLeast(1) }, 24],
@@ -272,8 +273,9 @@ describe('the programme’s eight settings (006:T002, R-515)', () => {
         ].map((key) => [key, at(key)?.srsRow]),
       ),
     ).toEqual({
+      // 006:T034 (B-FA lane k, rule d; FR-764): the row's new meaning.
       programme_enabled:
-        'Programme: the programme turned on (off: ijazah-track Packages sold as before)',
+        'Programme: creating new ijazah-track Packages turned on (off: no new ijazah-track Package is created; existing ones stay shown and booked)',
       assessment_price_piasters:
         "Programme: the assessment's fee (EGP, one amount for every ijazah-track Teacher; an ijazah-track Package is not published while it is unset)",
       assessment_duration_minutes:
@@ -393,8 +395,9 @@ describe('B-FA’s fourteen settings (006:T024)', () => {
       'recitation_programme_enabled',
       'count',
       atLeast(0, 1),
-      0,
-      'Programme (recitation): the programme turned on (off: recitation Packages sold as before)',
+      // 006:T034 (B-FA lane k, rule d; FR-764): «creating new packages», on by default.
+      1,
+      'Programme (recitation): creating new recitation Packages turned on (off: no new recitation Package is created; existing ones stay shown and booked)',
     ],
     [
       'recitation_assessment_price_piasters',

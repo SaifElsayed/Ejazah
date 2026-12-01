@@ -26,7 +26,7 @@ import {
 import { piasters, type Piasters, toPlainNumber } from '@ijazah/money';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
-import { lockKey, lockRows } from '../../platform/db/row-lock.js';
+import { lockKey } from '../../platform/db/row-lock.js';
 
 type Client = Pick<Transaction, 'package'>;
 
@@ -448,46 +448,6 @@ export async function changePackage(
     },
   });
   return count === 1;
-}
-
-// 006:T002 (SRS DEC-110; the note under T002, Q-3 (a)(a)): the programme's switch turned on, on the
-// setting change's transaction. An old-style ijazah-track package is one made before the programme,
-// `is_programme = false` (ERD section 15 rule 73). 006:T028 (B-FA; SRS DEC-116, FR-752): of the track
-// whose switch turns on, the ijazah track's for a caller that names none.
-const preProgramme = (track: PackageTrack) => ({ track, isProgramme: false }) as const;
-
-/**
- * The teachers of every old-style package of the track, active or not, ascending: the accounts the
- * turn-on locks. Bounded by the teachers who hold one when the switch is turned on, once.
- */
-export async function preProgrammeIjazahOwners(
-  tx: Client,
-  track: PackageTrack = 'ijazah_track',
-): Promise<string[]> {
-  const rows = await tx.package.findMany({
-    where: preProgramme(track),
-    distinct: ['teacherUserId'],
-    orderBy: { teacherUserId: 'asc' },
-    select: { teacherUserId: true },
-  });
-  return rows.map(({ teacherUserId }) => teacherUserId);
-}
-
-/** Locks the accounts' `users` rows FOR UPDATE, in id order, in one statement (T005's rule 2). */
-export function lockPackageOwners(tx: Transaction, userIds: readonly string[]): Promise<void> {
-  return lockRows(tx, 'users', userIds);
-}
-
-/** Deactivates every active old-style package of the track in one update; how many it did. */
-export async function deactivatePreProgrammeIjazah(
-  tx: Client,
-  track: PackageTrack = 'ijazah_track',
-): Promise<number> {
-  const { count } = await tx.package.updateMany({
-    where: { ...preProgramme(track), isActive: true },
-    data: { isActive: false },
-  });
-  return count;
 }
 
 /**

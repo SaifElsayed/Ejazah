@@ -8,7 +8,8 @@
 //   - Q-p4: the profile's programme package's `bookAgainOpen`;
 //   - (Q-p5, `offerTerms`' track and fee, removed by B-FA lane k on the review session's decision of
 //     2026-12-01, the owner's «شيل الخمسة»: the offer form shows the package price only.)
-//   - Q-p6: `platform.publicConfig`'s `recitationProgrammeEnabled`.
+//   - Q-p6: `platform.publicConfig`'s per-track `packageCreation` (lane x's `recitationProgrammeEnabled`
+//     replaced by B-FA lane k, 006:T034, the review session's decision of 2026-12-01).
 // (Q-p8, `setRenewal`'s late lists naming the student, went with the package's switch: B-FA lane r2,
 // 2026-12-01, the owner's «لا انا عايز زر التجديد يكون لكل اشتراك».)
 import { describe, expect, it } from 'vitest';
@@ -163,7 +164,7 @@ describe('the profile’s programme package: bookAgainOpen (Q-p4)', () => {
   });
 });
 
-describe('platform.publicConfig’s recitationProgrammeEnabled (Q-p6)', () => {
+describe('platform.publicConfig’s packageCreation (Q-p6, replaced by 006:T034)', () => {
   const CONFIG = {
     supportEmail: 'support@example.com',
     termsVersion: '1',
@@ -178,10 +179,10 @@ describe('platform.publicConfig’s recitationProgrammeEnabled (Q-p6)', () => {
     programmeEnabled: true,
   } as const;
 
-  it('carries the recitation programme’s switch', () => {
-    expect(
-      publicConfigOutput.parse({ ...CONFIG, recitationProgrammeEnabled: true })
-        .recitationProgrammeEnabled,
-    ).toBe(true);
+  it('carries whether each track takes a new package', () => {
+    const packageCreation = { ijazah: false, recitation: true };
+    expect(publicConfigOutput.parse({ ...CONFIG, packageCreation }).packageCreation).toEqual(
+      packageCreation,
+    );
   });
 });

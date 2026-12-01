@@ -11,6 +11,8 @@
 // `programme_disabled` or `assessment_fee_unset`. The availability is catalog's
 // (`programmeAvailabilityOf`), read through a reader the caller binds, and only for a programme
 // package.
+// 006:T034 (B-FA lane k; FR-764): the switch is now «creating new packages» and closes no booking;
+// the programme is closed only while the fee is 0 (`assessment_fee_unset`).
 //
 // THE STUDENT'S OWN WEEKLY TIME (U-1, N-12; the owner's hidden-times rule of 2026-11-05). An active
 // programme (`awaiting_offer`, `offered`, `active`, `paused`) keeps its weekly time for the months

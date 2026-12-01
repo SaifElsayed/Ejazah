@@ -5,8 +5,9 @@
 // THE RULE. Allowed only on the student's own hold of a recitation programme package whose teacher
 // already held an assessment with the student: a programme of the pair, any kind and any state,
 // whose session 1 (or its make-up) was delivered (sessions' `assessmentOutcome`). Otherwise
-// `CONFLICT` `assessment_needed`, and the ordinary paid or free booking applies; the recitation
-// programme switched off, `programme_disabled`. Today's hold refusals stand beside them
+// `CONFLICT` `assessment_needed`, and the ordinary paid or free booking applies. 006:T034 (FR-764):
+// the recitation switch is «creating new recitation packages», so it closes no booking here
+// (`programme_disabled` removed). Today's hold refusals stand beside them
 // (`NOT_FOUND`, `HOLD_EXPIRED`, `SUMMARY_CHANGED`, `NOT_BOOKABLE`, `ACCOUNT_NOT_ACTIVE`).
 //
 // THE BOOKING (the student; keyed `run`, scope `booking.programme.bookAgain`), one transaction, in
@@ -46,7 +47,7 @@ import {
   programmeEnabled,
 } from '../../platform/settings/registry.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
-import { programmeAvailabilityOf, switchOnOf } from '../catalog/index.js';
+import { programmeAvailabilityOf } from '../catalog/index.js';
 import { type AssessmentOutcome, assessmentOutcome } from '../sessions/index.js';
 import { pairProgrammesOf } from './book-again.repository.js';
 import type { PayableProgrammeOrderOf } from './checkout-holds.service.js';
@@ -150,7 +151,7 @@ export function createBookAgainServices({
   now = () => new Date(),
 }: BookAgainDependencies): BookAgainServices {
   const payStore = payStoreOver(programmeOrders);
-  // The recitation track's own switch, fee and length (lane r's Q-r2: bound here per track).
+  // The recitation track's own fee and length (lane r's Q-r2: bound here per track; 006:T034: no switch).
   const programme = (track?: PackageTrack) => programmeAvailabilityOf(settings, track);
 
   const refused = (
@@ -170,7 +171,6 @@ export function createBookAgainServices({
     student: BookAgainStudent,
     input: Omit<BookAgainInput, 'idempotencyKey'>,
     read: {
-      readonly switchOn: boolean;
       readonly rates: ProgrammeRates;
       readonly terms: Awaited<ReturnType<typeof readHoldTerms>>;
       readonly enrollmentId: string;
@@ -190,7 +190,6 @@ export function createBookAgainServices({
     if (target.kind !== 'assessment' || quoted.track !== RECITATION) {
       throw refused(student, target.teacherUserId, 'assessment_needed');
     }
-    if (!read.switchOn) throw refused(student, target.teacherUserId, 'programme_disabled');
     if (payByOf(target.hold.expiresAt, read.terms).getTime() <= before.getTime()) {
       throw new DomainError('HOLD_EXPIRED');
     }
@@ -232,8 +231,7 @@ export function createBookAgainServices({
 
   return {
     bookAgain: async (student, { idempotencyKey, ...input }) => {
-      const [switchOn, rates, terms, enrollmentId] = await Promise.all([
-        switchOnOf(settings, RECITATION),
+      const [rates, terms, enrollmentId] = await Promise.all([
         ratesInForce(settings),
         readHoldTerms(settings, now()),
         drawRowId(database),
@@ -245,7 +243,7 @@ export function createBookAgainServices({
           actorId: student.userId,
           input,
         },
-        (tx) => bookAgainOn(tx, student, input, { switchOn, rates, terms, enrollmentId }),
+        (tx) => bookAgainOn(tx, student, input, { rates, terms, enrollmentId }),
       );
     },
   };

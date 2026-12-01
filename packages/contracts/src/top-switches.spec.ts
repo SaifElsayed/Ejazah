@@ -15,6 +15,8 @@ import {
   settingWordRefusal,
 } from './admin/settings.js';
 import { listedSession } from './enrollments.js';
+import { packageCreateRefusal } from './packages.js';
+import { publicConfigOutput } from './platform.js';
 import { bookAgainRefusal } from './programme.js';
 import { sessionsAssessmentNotHeldRefusalCause, sessionsGetOutput } from './sessions.js';
 
@@ -123,5 +125,23 @@ describe('sessions.get’s notHeldClaimOpen (Q-p10 (a))', () => {
 
   it('still parses an answer with none', () => {
     expect(sessionsGetOutput.parse(GOT).notHeldClaimOpen).toBeUndefined();
+  });
+});
+
+// B-FA lane k, third run (006:T034; FR-764; the owner's «ايوة صح» and «موافق عالاتنين», 2026-12-01; the
+// review session's decision on the public config): the creation switches' contract. Red first.
+describe('the per-track creation switches (006:T034, FR-764)', () => {
+  it('names the create refusal package_creation_off', () => {
+    expect(packageCreateRefusal.options).toEqual(['package_creation_off']);
+  });
+
+  it('answers packageCreation per track on the public config, and recitationProgrammeEnabled no more', () => {
+    const shape = publicConfigOutput.shape as Record<string, unknown>;
+    expect(Object.keys(shape)).toContain('packageCreation');
+    expect(Object.keys(shape)).not.toContain('recitationProgrammeEnabled');
+  });
+
+  it('drops bookAgain’s programme_disabled: the switch no longer closes the booking', () => {
+    expect(bookAgainRefusal.options).not.toContain('programme_disabled');
   });
 });
