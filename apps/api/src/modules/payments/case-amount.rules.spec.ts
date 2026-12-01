@@ -595,3 +595,33 @@ describe('003:T125 an end by the administration (DEC-104)', () => {
     });
   });
 });
+
+// 006:T027 (SRS DEC-116, FR-753; the owner's Q-m2 (a), 2026-12-01): a recitation programme's
+// teacher's dropout refunds the untaken sessions by their own orders (`programmePlaces`), the fee
+// never: 12 × 200 = 2,400 EGP, the fee 300 (share 210), the rest in full 2,100 (share 1,470), 175 a
+// session. Five taken: 7 × 175 = 1,225 back; the teacher's 210 + 5 × 122.50 = 822.50; the platform's
+// part 352.50.
+describe('006:T027 a recitation programme’s teacher dropout (FR-753, Q-m2 (a))', () => {
+  it('red first (mutant M-m2): refunds 1,225 and releases 822.50 (2,400 − 1,225 − 822.50 = 352.50 the platform’s), the fee not refunded', () => {
+    const amount = caseAmountOf(
+      facts({
+        track: 'recitation',
+        sessionCount: 13,
+        orders: [
+          programmeOrder(0, 'assessment', 30_000, 21_000),
+          programmeOrder(1, 'rest_in_full', 210_000, 147_000),
+        ],
+        sessions: Array.from({ length: 13 }, (_, index) => ({
+          ...at(index + 1, index < 6 ? 'done' : 'cancelled_by_admin'),
+          ...(index === 0 ? {} : { programmeMonth: Math.floor((index - 1) / 4) + 1 }),
+        })),
+      }),
+    );
+    expect(amount).toEqual({
+      cause: 'recitation_dropout',
+      refund_piasters: EGP(1_225),
+      release_piasters: piasters(82_250),
+      refunded_piasters: EGP(0),
+    });
+  });
+});
