@@ -3,7 +3,6 @@
 // `programme_stop_request_days` and `programme_pay_reminder_hours`), the read run on one
 // transaction over payments' reads handed in, and a loud failure where nothing bound them (never a
 // silent «no card»). What the read answers is `programmes-reads.service.spec.ts`'.
-import { piasters } from '@ijazah/money';
 import { describe, expect, it } from 'vitest';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -59,8 +58,6 @@ describe('programme.get through the programme services (006:T018)', () => {
             throw new Error('not reached');
           },
           cardOf: async () => null,
-          // B-FA lane r2 (rule d; lane x's Q-p5 made it required): no fee is read here.
-          assessmentFeeOf: async () => piasters(0),
         },
       },
       asked,

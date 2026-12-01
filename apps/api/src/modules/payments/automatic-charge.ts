@@ -316,10 +316,9 @@ function settledOutcomeOf(order: {
 /**
  * 006:T027 (FR-748; W-1 (b)): the assessment's fee as paid, the processed assessment order's gross
  * where the assessment was `paid`; nothing where `free` or `none`, whose programmes have no such
- * order and never read one. B-FA lane x (Q-p5): exported, so the offer form's `fee_piasters` is this
- * rule's answer (`main.ts` hands it to booking).
+ * order and never read one.
  */
-export async function feeOf(
+async function feeOf(
   tx: Transaction,
   request: Pick<AutomaticChargeRequest, 'enrollmentId' | 'assessmentKind'>,
 ): Promise<Piasters> {

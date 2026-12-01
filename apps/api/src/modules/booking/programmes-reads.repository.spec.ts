@@ -49,7 +49,7 @@ const OFFERED_ROW = {
   closedAt: null,
   // 006:T028 (rule d): how the assessment was taken, and the booking.
   assessmentKind: 'paid',
-  // B-FA lane x (rule d; Q-p5): the programme's track.
+  // B-FA lane x (rule d): the programme's track (the teacher's renewal fields read it).
   track: 'ijazah_track',
   enrollment: {
     studentUserId: STUDENT,

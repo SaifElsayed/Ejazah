@@ -6,7 +6,8 @@
 //   - Q-p2: `sessions.get`'s `noTimeCancelOpensAt`, the instant the student's cancel is admitted from;
 //   - Q-p3: `programme.get`'s `assessmentKind` and `refundRequestOpen`;
 //   - Q-p4: the profile's programme package's `bookAgainOpen`;
-//   - Q-p5: `offerTerms`' `track` and `assessmentDeducted_piasters`;
+//   - (Q-p5, `offerTerms`' track and fee, removed by B-FA lane k on the review session's decision of
+//     2026-12-01, the owner's «شيل الخمسة»: the offer form shows the package price only.)
 //   - Q-p6: `platform.publicConfig`'s `recitationProgrammeEnabled`.
 // (Q-p8, `setRenewal`'s late lists naming the student, went with the package's switch: B-FA lane r2,
 // 2026-12-01, the owner's «لا انا عايز زر التجديد يكون لكل اشتراك».)
@@ -135,34 +136,12 @@ describe('programme.get’s assessment kind and refund request (Q-p3)', () => {
   });
 });
 
-describe('the offer form’s terms: the track and the fee (Q-p5)', () => {
-  const TERMS = {
-    slotMinutes: 45,
-    prices: { m30_piasters: 15_000, m45_piasters: 25_000, m60_piasters: 30_000 },
-  };
-
-  it('carries the track', () => {
-    expect(programmeOfferTerms.parse({ ...TERMS, track: 'recitation' }).track).toBe('recitation');
-  });
-
-  it('carries the fee the rest is reduced by (500 EGP paid; 0 free or none)', () => {
-    expect(
-      programmeOfferTerms.parse({ ...TERMS, assessmentDeducted_piasters: 50_000 })
-        .assessmentDeducted_piasters,
-    ).toBe(50_000);
-    expect(
-      programmeOfferTerms.parse({ ...TERMS, assessmentDeducted_piasters: 0 })
-        .assessmentDeducted_piasters,
-    ).toBe(0);
-  });
-
-  it('refuses a negative or fractional fee', () => {
-    expect(
-      programmeOfferTerms.safeParse({ ...TERMS, assessmentDeducted_piasters: -1 }).success,
-    ).toBe(false);
-    expect(
-      programmeOfferTerms.safeParse({ ...TERMS, assessmentDeducted_piasters: 0.5 }).success,
-    ).toBe(false);
+// B-FA lane k, second run (the review session's decision, 2026-12-01; the owner's «شيل الخمسة»): the
+// offer form's terms are the slot and the prices alone; lane x's Q-p5 track and fee are removed.
+// Red first on the contract that still named them.
+describe('the offer form’s terms: the slot and the prices only (Q-p5 removed)', () => {
+  it('names no track and no fee', () => {
+    expect(Object.keys(programmeOfferTerms.shape).sort()).toEqual(['prices', 'slotMinutes']);
   });
 });
 

@@ -20,6 +20,7 @@ import {
   type AssessmentNotHeld,
   type AssessmentNotHeldStore,
   createAssessmentNotHeld,
+  notHeldClaimOpenOf,
 } from './assessment-not-held.service.js';
 import type { ChainSession } from './assessment-outcome.js';
 import type { EnrollmentTerms } from './enrollment-side.port.js';
@@ -503,5 +504,88 @@ describe('sessions.assessmentNotHeld.answer past the offer’s stage (006:T029 a
     stageOver = true;
     await answerOf(TEACHER, 'refused');
     expect(written).toEqual([`answer ${ENROLLMENT} refused`]);
+  });
+});
+
+// 006:T029 (B-FA lane k, second run; the owner's «أيوة الاتنين» on lane p's Q-p10 (a), 2026-12-01; the
+// review session's specs): `sessions.get`'s `notHeldClaimOpen`, the claim's own rules read with no lock
+// (`notHeldClaimOpenOf`, over the same `claimRefusalOf` the claim decides by). At each boundary the read
+// and the procedure agree: the read is true exactly where the claim is admitted. The session ended
+// Monday 16:00 UTC: open at Wednesday 15:59:59.999, closed from 16:00. Written before the read, run red
+// first.
+describe('notHeldClaimOpen agrees with the claim (006:T029, Q-p10 (a))', () => {
+  const openNow = () =>
+    notHeldClaimOpenOf(
+      tx,
+      { session: session!, facts, partiesActive: true },
+      { store, at: now, claimHours: 48 },
+    );
+  /** Whether the claim is admitted now: the procedure's own answer, its writes rolled back here. */
+  const admitted = async () => {
+    const outcome = await claimOf(STUDENT).then(
+      () => true,
+      (error: unknown) => {
+        if (error instanceof DomainError) return false;
+        throw error;
+      },
+    );
+    written = [];
+    published = [];
+    lines = [];
+    return outcome;
+  };
+  const agree = async () => {
+    const read = await openNow();
+    expect(read).toBe(await admitted());
+    return read;
+  };
+
+  it('is true at 47:59:59.999 after the end, and false from 48:00', async () => {
+    now = new Date('2026-12-02T15:59:59.999Z');
+    expect(await agree()).toBe(true);
+    now = new Date('2026-12-02T16:00:00.000Z');
+    expect(await agree()).toBe(false);
+  });
+
+  it('is false while a claim waits, after a refused one and after an agreed one', async () => {
+    for (const answered of [
+      claim(),
+      claim({ answer: 'refused', answeredAt: CLAIM_AT }),
+      claim({ answer: 'agreed', answeredAt: CLAIM_AT }),
+    ]) {
+      facts = { ...facts!, claim: answered };
+      expect(await agree()).toBe(false);
+    }
+  });
+
+  it('is false once the offer is sent', async () => {
+    facts = { ...facts!, state: 'offered' };
+    expect(await agree()).toBe(false);
+  });
+
+  it('is false while a dispute of the session is open', async () => {
+    disputeOpen = true;
+    expect(await agree()).toBe(false);
+  });
+
+  it('is false on a session that is no held one, or no assessment', async () => {
+    session = { ...session!, status: 'teacher_no_show' };
+    chain = [chainSession(FIRST, 'teacher_no_show')];
+    expect(await openNow()).toBe(false);
+    session = { ...session, id: OTHER, status: 'done' };
+    chain = [chainSession(FIRST, 'done')];
+    expect(await openNow()).toBe(false);
+    facts = null;
+    expect(await openNow()).toBe(false);
+  });
+
+  it('is false while either account is not active', async () => {
+    expect(
+      await notHeldClaimOpenOf(
+        tx,
+        { session: session!, facts, partiesActive: false },
+        { store, at: now, claimHours: 48 },
+      ),
+    ).toBe(false);
   });
 });
