@@ -995,16 +995,16 @@ describe('006:T031, T032: the free offers’ and the excused release’s fields 
             enrollmentId: ENROLLMENT,
             milestone: 'dropout_excused',
             amount_piasters: 50_000,
-            cap_piasters: 82_250,
+            cap_piasters: 38_500,
           },
         }),
       async (t) => {
         const detail = await detailIn(t);
         expect(await detail.findByText(t('admin.audit.fields.cap'))).toBeTruthy();
-        expect(detail.getByText(t('admin.common.amount', { amount: '822.50' }))).toBeTruthy();
+        expect(detail.getByText(t('admin.common.amount', { amount: '385.00' }))).toBeTruthy();
         expect(detail.getByText(t('admin.common.amount', { amount: '500.00' }))).toBeTruthy();
         expect(detail.getByText(t('admin.money.payouts.part.dropoutExcused'))).toBeTruthy();
-        for (const raw of ['cap_piasters', '82250', 'dropout_excused']) {
+        for (const raw of ['cap_piasters', '38500', 'dropout_excused']) {
           expect(detail.queryByText(raw)).toBeNull();
         }
       },
