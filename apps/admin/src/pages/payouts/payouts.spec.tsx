@@ -720,3 +720,141 @@ describe('003:T127 a refund after the end release (DEC-98)', () => {
     );
   });
 });
+
+// 006:T032 (B-FA; SRS DEC-120, FR-762; the owner's (b) of 2026-12-01): an unmarked excused release
+// («صرف بعذر») is offered its cancel beside «تم الصرف», and no other row is; the cancel says the row
+// stays as cancelled, that no money moves in Paymob and that the correct amount can then be added, asks
+// for a reason, 1 to 500 characters, and sends `payouts.cancelExcused` once with a key. Each refusal in
+// its own words: `not_excused`, `already_marked`, `cancelled`, NOT_FOUND; and «تم الصرف» refused
+// `cancelled`. A cancelled row never arrives from the server.
+describe('«إلغاء الصرف بعذر» (006:T032, FR-762)', () => {
+  const R3 = '0193a6f0-0000-7000-8000-0000000000a3';
+  const excused = {
+    releaseId: R3,
+    part: 'dropout_excused',
+    amount_piasters: 82_250,
+    state: 'due',
+    fallsDueAt: DUE_AT,
+    waitsForCase: false,
+    enrollmentId: E2,
+    paymentId: P2,
+    student: student2,
+    orders: [{ paymentId: P2, amount_piasters: 82_250 }],
+  };
+
+  function excusedApi() {
+    const api = fakeApi();
+    const withCancel = { ...api, payouts: { ...api.payouts, cancelExcused: mutation() } };
+    withCancel.payouts.get.query.mockResolvedValue({
+      ...detail,
+      releases: [...detail.releases, excused],
+    });
+    withCancel.payouts.cancelExcused.mutate.mockResolvedValue(undefined);
+    return withCancel;
+  }
+
+  async function openedCancel(api = excusedApi()) {
+    open(api, `/payouts?teacher=${T1}`);
+    const panel = await detailPanel();
+    fireEvent.click(
+      panel.getByRole('button', { name: ar('admin.money.payouts.cancelExcuse.action') }),
+    );
+    return within(await screen.findByRole('dialog'));
+  }
+  const reasonField = (dialog: ReturnType<typeof within>) =>
+    dialog.getByLabelText(ar('admin.money.payouts.cancelExcuse.reasonLabel'));
+  const confirmOf = (dialog: ReturnType<typeof within>) =>
+    dialog.getByRole('button', { name: ar('admin.money.payouts.cancelExcuse.confirm') });
+
+  it('is offered on the unmarked excused row, beside «تم الصرف», in both languages', async () => {
+    await inBothLocales(
+      () => open(excusedApi(), `/payouts?teacher=${T1}`),
+      async (t) => {
+        const panel = await detailPanel(t);
+        const row = within(releaseRow(panel, t('admin.money.payouts.part.dropoutExcused')));
+        expect(row.getByRole('button', { name: t('admin.money.payouts.cancelExcuse.action') }));
+        expect(row.getByRole('button', { name: t('admin.money.payouts.mark.action') }));
+      },
+    );
+  });
+
+  it('is offered on no other row', async () => {
+    open(excusedApi(), `/payouts?teacher=${T1}`);
+    const panel = await detailPanel();
+    expect(
+      panel.getAllByRole('button', { name: ar('admin.money.payouts.cancelExcuse.action') }),
+    ).toHaveLength(1);
+  });
+
+  it('says what the cancel does, and sends it once with the trimmed reason and a key', async () => {
+    const api = excusedApi();
+    const dialog = await openedCancel(api);
+    expect(dialog.getByText(ar('admin.money.payouts.cancelExcuse.effect'))).toBeTruthy();
+    expect(confirmOf(dialog).hasAttribute('disabled')).toBe(true);
+    fireEvent.change(reasonField(dialog), { target: { value: 'x'.repeat(501) } });
+    expect(confirmOf(dialog).hasAttribute('disabled')).toBe(true);
+    fireEvent.change(reasonField(dialog), { target: { value: '  المبلغ خطأ  ' } });
+    fireEvent.click(confirmOf(dialog));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(api.payouts.cancelExcused.mutate).toHaveBeenCalledTimes(1);
+    expect(api.payouts.cancelExcused.mutate).toHaveBeenCalledWith({
+      releaseId: R3,
+      reason: 'المبلغ خطأ',
+      idempotencyKey: expect.stringMatching(/^[0-9a-f-]{36}$/),
+    });
+    expect(api.payouts.mark.mutate).not.toHaveBeenCalled();
+    await waitFor(() => expect(api.payouts.get.query).toHaveBeenCalledTimes(2));
+  });
+
+  it('closes with nothing sent on «رجوع»', async () => {
+    const api = excusedApi();
+    const dialog = await openedCancel(api);
+    fireEvent.click(
+      dialog.getByRole('button', { name: ar('admin.money.payouts.cancelExcuse.back') }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(api.payouts.cancelExcused.mutate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['NOT_FOUND', [], 'admin.money.payouts.mark.refused.notFound'],
+    [
+      'CONFLICT',
+      [{ path: 'releaseId', code: 'not_excused' }],
+      'admin.money.payouts.cancelExcuse.refused.notExcused',
+    ],
+    [
+      'CONFLICT',
+      [{ path: 'releaseId', code: 'already_marked' }],
+      'admin.money.payouts.cancelExcuse.refused.alreadyMarked',
+    ],
+    [
+      'CONFLICT',
+      [{ path: 'releaseId', code: 'cancelled' }],
+      'admin.money.payouts.cancelExcuse.refused.cancelled',
+    ],
+    ['CONFLICT', [], 'admin.shared.keyReused'],
+  ] as const)('a refusal %s %j is said in words', async (code, details, key) => {
+    const api = excusedApi();
+    api.payouts.cancelExcused.mutate.mockRejectedValue(refusal(code, details));
+    const dialog = await openedCancel(api);
+    fireEvent.change(reasonField(dialog), { target: { value: 'سبب' } });
+    fireEvent.click(confirmOf(dialog));
+    expect(await dialog.findByText(ar(key))).toBeTruthy();
+    expect(api.payouts.cancelExcused.mutate).toHaveBeenCalledTimes(1);
+  });
+
+  it('«تم الصرف» refused as cancelled is said in words', async () => {
+    const api = excusedApi();
+    api.payouts.mark.mutate.mockRejectedValue(
+      refusal('CONFLICT', [{ path: 'releaseId', code: 'cancelled' }]),
+    );
+    open(api, `/payouts?teacher=${T1}`);
+    const panel = await detailPanel();
+    const row = within(releaseRow(panel, ar('admin.money.payouts.part.dropoutExcused')));
+    fireEvent.click(row.getByRole('button', { name: ar('admin.money.payouts.mark.action') }));
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.click(dialog.getByRole('button', { name: ar('admin.money.payouts.mark.confirm') }));
+    expect(await dialog.findByText(ar('admin.money.payouts.mark.refused.cancelled'))).toBeTruthy();
+  });
+});

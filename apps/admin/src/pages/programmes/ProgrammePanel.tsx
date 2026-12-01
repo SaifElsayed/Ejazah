@@ -18,6 +18,8 @@
 // the gateway's amounts are named, R-MONEY-6), «رسوم جلسة التقييم 500.00 ج.م من حق الطالب»; when that
 // read fails, the fee's name and its link alone. A programme
 // an approved stop closed can be reopened (FR-727), with a mandatory reason.
+// 006:T031 (Q-a1): the assessment's kind, allowance, postponements and «did not happen» request,
+// with a free one's return and re-count (`AssessmentSection`).
 import { piasters } from '@ijazah/money';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -40,6 +42,7 @@ import { ManualCaseDialog } from '../_shared';
 import { DecisionDialog } from '../gender/DecisionDialog';
 import { orderTerms, PAYMENT_STATUS, usePaidAmountText } from '../payments/PaymentPanel';
 import { labelKey } from '../settings/words';
+import { AssessmentSection } from './AssessmentSection';
 import { DecideDialog } from './DecideDialog';
 import {
   type ProgrammeDetail,
@@ -207,6 +210,7 @@ function ProgrammeRecord({
             />
           </section>
         )}
+        <AssessmentSection programme={programme} />
         {notHeld ? (
           <section className="section">
             <Banner icon={{ name: 'triangle-alert' }} tone="warning">

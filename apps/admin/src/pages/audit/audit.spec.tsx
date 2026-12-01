@@ -911,3 +911,233 @@ describe('002:T178: the server script’s actions by name', () => {
     },
   );
 });
+
+// 006:T031 and T032 (B-FA; FR-759, FR-762): the free offers' and the excused release's entries by
+// name. `free_offers.listed`, `free_offer.started` and `.ended` are on the reader (`admin`),
+// `free_offer.ended_on_date` by the administrator who set the end date (Q-f4), the two corrections
+// on the enrollment, the excused release's add and cancel on the teacher: no new target type.
+const B_FA_ACTIONS: readonly (readonly [string, string, string])[] = [
+  ['free_offers.listed', 'عرض قائمة العروض المجانية', 'View the free offers'],
+  ['free_offer.started', 'تشغيل عرض التقييم المجاني', 'Turn on a free assessment offer'],
+  ['free_offer.ended', 'إيقاف عرض التقييم المجاني', 'Turn off a free assessment offer'],
+  [
+    'free_offer.ended_on_date',
+    'انتهاء عرض التقييم المجاني في تاريخ النهاية الذي حدده المشرف',
+    'Free assessment offer ended on the end date the administrator set',
+  ],
+  [
+    'free_offer.allowance_returned',
+    'إعادة فرصة تقييم مجاني لطالب',
+    "Return a student's free assessment",
+  ],
+  [
+    'free_offer.allowance_counted_again',
+    'احتساب فرصة تقييم مجاني لطالب مجددًا',
+    "Count a student's free assessment again",
+  ],
+  ['payout_release.excused_added', 'إضافة صرف بعذر لمعلم', "Add a teacher's excused release"],
+  [
+    'payout_release.excused_cancelled',
+    'إلغاء صرف بعذر لمعلم',
+    "Cancel a teacher's excused release",
+  ],
+];
+
+describe('006:T031, T032: the free offers’ and the excused release’s actions by name', () => {
+  it.each(B_FA_ACTIONS)(
+    '%s reads «%s» and "%s", never the stored code',
+    (action, arText, enText) => {
+      expect(actionText(action, (key: MessageKey) => translate('ar', key))).toBe(arText);
+      expect(actionText(action, (key: MessageKey) => translate('en', key))).toBe(enText);
+    },
+  );
+});
+
+// 006:T031, T032 (B-FA; lane a's Q-a4, the owner's «موافق», 2026-12-01): the new entries' `after`
+// fields in words, in both languages. An excused release's `cap_piasters` reads as the cap then, in
+// pounds; a free offer's track, period, end reason and instants in words, its numbers with 0 as «no
+// limit», the numbers it started with on one line each; a free assessment's return by its reason.
+// Never a stored field name or a stored code.
+describe('006:T031, T032: the free offers’ and the excused release’s fields in words', () => {
+  const OFFER = '0193a6f0-0000-7000-8000-0000000000b1';
+  const RELEASE = '0193a6f0-0000-7000-8000-0000000000f2';
+  const ENROLLMENT = '0193a6f0-0000-7000-8000-0000000000d2';
+  const ENDS_AT = '2026-12-31T21:59:59.999Z';
+  const ENDED_AT = '2026-12-31T22:00:04.000Z';
+  const RETURNED_AT = '2026-12-02T10:15:00.000Z';
+
+  type T = (key: MessageKey, values?: Record<string, string | number>) => string;
+
+  function openWith(action: string, fields: Record<string, unknown>) {
+    const api = fakeApi();
+    api.audit.get.query.mockResolvedValue({ ...suspended, action, ...fields });
+    return open(api);
+  }
+
+  async function detailIn(t: T = ar) {
+    const cells = await screen.findAllByText(t('admin.audit.actions.teacherSuspend'));
+    fireEvent.click(cells.map((cell) => cell.closest('tr')).find(Boolean) as HTMLElement);
+    return within(await screen.findByRole('complementary', { name: t('admin.audit.a11y.detail') }));
+  }
+
+  const instantOf = (t: T, locale: 'ar' | 'en', value: string) =>
+    t('admin.common.dateTime', {
+      date: dayMonthYear(value, locale, panelTimeZone()),
+      time: timeOfDay(value, locale, panelTimeZone()),
+    });
+
+  it('payout_release.excused_added reads the cap then in pounds beside the amount', async () => {
+    await inBothLocales(
+      () =>
+        openWith('payout_release.excused_added', {
+          after: {
+            releaseId: RELEASE,
+            enrollmentId: ENROLLMENT,
+            milestone: 'dropout_excused',
+            amount_piasters: 50_000,
+            cap_piasters: 82_250,
+          },
+        }),
+      async (t) => {
+        const detail = await detailIn(t);
+        expect(await detail.findByText(t('admin.audit.fields.cap'))).toBeTruthy();
+        expect(detail.getByText(t('admin.common.amount', { amount: '822.50' }))).toBeTruthy();
+        expect(detail.getByText(t('admin.common.amount', { amount: '500.00' }))).toBeTruthy();
+        expect(detail.getByText(t('admin.money.payouts.part.dropoutExcused'))).toBeTruthy();
+        for (const raw of ['cap_piasters', '82250', 'dropout_excused']) {
+          expect(detail.queryByText(raw)).toBeNull();
+        }
+      },
+    );
+  });
+
+  it('free_offer.started reads the track, the period, N, the end date and the numbers in words', async () => {
+    await inBothLocales(
+      () =>
+        openWith('free_offer.started', {
+          after: {
+            offerId: OFFER,
+            track: 'recitation',
+            periodMode: 'days_from_signup',
+            periodDays: 14,
+            endsAt: ENDS_AT,
+            count: 1,
+            everyDays: 0,
+            dailyCap: 20,
+          },
+        }),
+      async (t, locale) => {
+        const detail = await detailIn(t);
+        expect(await detail.findByText(OFFER)).toBeTruthy();
+        for (const label of [
+          'admin.audit.fields.offerId',
+          'admin.freeOffers.list.columns.track',
+          'admin.freeOffers.list.columns.period',
+          'admin.audit.fields.periodDays',
+          'admin.freeOffers.list.columns.endDate',
+          'admin.audit.fields.count',
+          'admin.audit.fields.everyDays',
+          'admin.audit.fields.dailyCap',
+        ] as const) {
+          expect(detail.getByText(t(label))).toBeTruthy();
+        }
+        expect(detail.getByText(t('admin.freeOffers.track.recitation'))).toBeTruthy();
+        expect(detail.getByText(t('admin.freeOffers.period.daysFromSignup'))).toBeTruthy();
+        expect(detail.getByText('14')).toBeTruthy();
+        expect(detail.getByText(instantOf(t, locale, ENDS_AT))).toBeTruthy();
+        expect(detail.getByText(t('admin.dialogs.confirm.changeSetting.noLimit'))).toBeTruthy();
+        expect(detail.getByText('20')).toBeTruthy();
+        for (const raw of ['recitation', 'days_from_signup', 'periodMode', 'everyDays', ENDS_AT]) {
+          expect(detail.queryByText(raw)).toBeNull();
+        }
+      },
+    );
+  });
+
+  it('free_offer.ended reads the numbers it started with, one line each', async () => {
+    openWith('free_offer.ended', {
+      after: {
+        offerId: OFFER,
+        track: 'ijazah_track',
+        endedAt: ENDED_AT,
+        startedWith: { count: 2, everyDays: 7, dailyCap: 0 },
+        count: 2,
+        everyDays: 7,
+        dailyCap: 0,
+      },
+    });
+    const detail = await detailIn();
+    expect(await detail.findByText(ar('admin.freeOffers.list.columns.numbers'))).toBeTruthy();
+    expect(detail.getByText(ar('admin.freeOffers.track.ijazah'))).toBeTruthy();
+    expect(detail.getByText(ar('admin.audit.fields.endedAt'))).toBeTruthy();
+    expect(detail.getByText(instantOf(ar, 'ar', ENDED_AT))).toBeTruthy();
+    expect(detail.getByText(ar('admin.freeOffers.list.count', { value: 2 }))).toBeTruthy();
+    expect(
+      detail.getByText(
+        ar('admin.freeOffers.list.every', {
+          value: ar('admin.settings.units.days', { value: 7 }),
+        }),
+      ),
+    ).toBeTruthy();
+    expect(
+      detail.getByText(
+        ar('admin.freeOffers.list.cap', {
+          value: ar('admin.dialogs.confirm.changeSetting.noLimit'),
+        }),
+      ),
+    ).toBeTruthy();
+    expect(detail.queryByText('ijazah_track')).toBeNull();
+    expect(detail.queryByText(/"count"/)).toBeNull();
+  });
+
+  it.each([
+    ['end_date', 'admin.audit.values.endReason.endDate'],
+    ['admin', 'admin.audit.values.endReason.admin'],
+  ] as const)(
+    'free_offer.ended_on_date reads the end reason %s in words',
+    async (reason, words) => {
+      openWith('free_offer.ended_on_date', {
+        after: {
+          offerId: OFFER,
+          track: 'recitation',
+          endsAt: ENDS_AT,
+          endedAt: ENDED_AT,
+          endReason: reason,
+        },
+      });
+      const detail = await detailIn();
+      expect(await detail.findByText(ar('admin.audit.fields.endReason'))).toBeTruthy();
+      expect(detail.getByText(ar(words))).toBeTruthy();
+      expect(detail.queryByText(reason)).toBeNull();
+    },
+  );
+
+  it('free_offer.allowance_returned reads the return’s instant and its reason in words, before then after', async () => {
+    await inBothLocales(
+      () =>
+        openWith('free_offer.allowance_returned', {
+          before: { freeReturnedAt: null, freeReturnReason: null },
+          after: { freeReturnedAt: RETURNED_AT, freeReturnReason: 'admin_returned' },
+        }),
+      async (t, locale) => {
+        const detail = await detailIn(t);
+        expect(await detail.findByText(t('admin.audit.fields.freeReturnedAt'))).toBeTruthy();
+        expect(detail.getByText(t('admin.audit.fields.freeReturnReason'))).toBeTruthy();
+        expect(detail.getByText(instantOf(t, locale, RETURNED_AT))).toBeTruthy();
+        expect(
+          detail.getByText(t('admin.programme.assessment.returnReason.adminReturned')),
+        ).toBeTruthy();
+        for (const raw of ['admin_returned', 'freeReturnReason', RETURNED_AT]) {
+          expect(detail.queryByText(raw)).toBeNull();
+        }
+      },
+    );
+  });
+
+  it('a field of the same name on any other action keeps its stored value', async () => {
+    openWith('probe.future_action', { after: { track: 'recitation' } });
+    const detail = await detailIn();
+    expect(await detail.findByText('recitation')).toBeTruthy();
+    expect(detail.queryByText(ar('admin.freeOffers.track.recitation'))).toBeNull();
+  });
+});

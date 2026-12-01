@@ -10,6 +10,7 @@ import type {
   ProgrammesQueueFilter,
   ProgrammesReopenOutput,
 } from '@ijazah/contracts/admin';
+import { isPiasters, type Piasters, piasters } from '@ijazah/money';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useAdmin } from '../../lib/admin-context';
@@ -108,4 +109,116 @@ export function useExtendHours(enabled: boolean): Partial<Record<ExtendSetting, 
     }
   }
   return hours;
+}
+
+// 006:T031 (B-FA; FR-735 to FR-737, FR-759; admin `freeOffers.*`): the free offers' list, newest
+// first, by the server's cursor (audited `free_offers.listed`), and the turn-on and turn-off, each
+// keyed by its dialog; after either, the list is read again.
+export type FreeOffersPage = Awaited<ReturnType<Api['freeOffers']['list']['query']>>;
+export type FreeOffer = FreeOffersPage['items'][number];
+export type FreeOfferTrack = FreeOffer['track'];
+export type FreeOfferStart = Parameters<Api['freeOffers']['start']['mutate']>[0];
+export type FreeOfferEnd = Parameters<Api['freeOffers']['end']['mutate']>[0];
+
+const FREE_OFFERS = ['freeOffers'] as const;
+
+export function useFreeOffersPage(cursor: string | undefined) {
+  const { client } = useAdmin();
+  return useQuery({
+    queryKey: [...FREE_OFFERS, 'list', cursor ?? null],
+    queryFn: () => client.api.freeOffers.list.query(cursor === undefined ? {} : { cursor }),
+    staleTime: FRESH_MS,
+  });
+}
+
+export function useFreeOfferActions() {
+  const { client } = useAdmin();
+  const queries = useQueryClient();
+  const reread = async <T>(write: Promise<T>): Promise<T> => {
+    const answer = await write;
+    void queries.invalidateQueries({ queryKey: FREE_OFFERS });
+    return answer;
+  };
+  return {
+    start: (input: FreeOfferStart) => reread(client.api.freeOffers.start.mutate(input)),
+    end: (input: FreeOfferEnd) => reread(client.api.freeOffers.end.mutate(input)),
+  };
+}
+
+/** The numbers a track's offer runs by now: its settings, read from the settings page's own read. */
+export interface FreeOfferNumbersNow {
+  readonly count?: number;
+  readonly everyDays?: number;
+  readonly dailyCap?: number;
+  readonly price_piasters?: Piasters;
+}
+
+/** Each number's setting, per track (`free_assessment_*_<track>`; the ijazah fee's key kept, §2.5). */
+const NUMBER_KEYS: Readonly<Record<FreeOfferTrack, Record<keyof FreeOfferNumbersNow, string>>> = {
+  recitation: {
+    count: 'free_assessment_count_recitation',
+    everyDays: 'free_assessment_every_days_recitation',
+    dailyCap: 'free_assessment_daily_cap_recitation',
+    price_piasters: 'recitation_assessment_price_piasters',
+  },
+  ijazah_track: {
+    count: 'free_assessment_count_ijazah',
+    everyDays: 'free_assessment_every_days_ijazah',
+    dailyCap: 'free_assessment_daily_cap_ijazah',
+    price_piasters: 'assessment_price_piasters',
+  },
+};
+
+/**
+ * The track's numbers in force, read while a dialog is open (`settings.list`, audited
+ * `settings.listed`); a number not read is absent. `failed` when the read failed.
+ */
+export function useFreeOfferNumbers(
+  track: FreeOfferTrack,
+  enabled: boolean,
+): { readonly numbers: FreeOfferNumbersNow; readonly failed: boolean } {
+  const { client } = useAdmin();
+  const read = useQuery({
+    queryKey: [...SETTINGS, 'list'],
+    queryFn: () => client.api.settings.list.query(),
+    staleTime: FRESH_MS,
+    enabled,
+  });
+  const valueOf = (key: string): number | undefined => {
+    const setting = read.data?.items.find((each) => each.key === key);
+    const value = setting === undefined ? undefined : (setting.value ?? setting.default);
+    return typeof value === 'number' ? value : undefined;
+  };
+  const keys = NUMBER_KEYS[track];
+  const count = valueOf(keys.count);
+  const everyDays = valueOf(keys.everyDays);
+  const dailyCap = valueOf(keys.dailyCap);
+  const price = valueOf(keys.price_piasters);
+  const numbers: FreeOfferNumbersNow = {
+    ...(count === undefined ? {} : { count }),
+    ...(everyDays === undefined ? {} : { everyDays }),
+    ...(dailyCap === undefined ? {} : { dailyCap }),
+    ...(price !== undefined && isPiasters(price) ? { price_piasters: piasters(price) } : {}),
+  };
+  return { numbers, failed: read.isError };
+}
+
+// 006:T031 (Q-a1, Q-14 (a)): a free assessment's correction from the programme panel, keyed by its
+// dialog (`freeOffers.returnAllowance`, `.countAgain`, each audited on the enrollment); after either,
+// every `programmes` query is read again.
+export function useFreeAllowanceActions() {
+  const { client } = useAdmin();
+  const queries = useQueryClient();
+  const reread = async <T>(write: Promise<T>): Promise<T> => {
+    const answer = await write;
+    void queries.invalidateQueries({ queryKey: PROGRAMMES });
+    return answer;
+  };
+  const { freeOffers } = client.api;
+  return {
+    returnAllowance: (enrollmentId: string, reason: string, idempotencyKey: string) =>
+      reread(freeOffers.returnAllowance.mutate({ enrollmentId, reason, idempotencyKey })),
+    countAgain: (enrollmentId: string, reason: string, idempotencyKey: string) =>
+      reread(freeOffers.countAgain.mutate({ enrollmentId, reason, idempotencyKey })),
+  };
 }

@@ -4,6 +4,8 @@
 // the panel's reused-key words), and `RATE_LIMITED` with when to try again through T058's
 // `errorMessageKey`, which keeps the generic words for any other failure. A refused «التراجع عن
 // الصرف» likewise: `NOT_FOUND`, `CONFLICT` with `not_marked`, `RATE_LIMITED`.
+// 006:T032 (B-FA; SRS DEC-120, FR-762): «تم الصرف» refused `cancelled` on a cancelled excused release;
+// «صرف بعذر» and its cancel refused by each of their causes.
 import type { ShareReleaseMilestone, ShareReleaseState } from '@ijazah/contracts';
 
 import type { StatusTone } from '../../design/components';
@@ -49,11 +51,58 @@ export function markFailure(error: unknown): ErrorMessage {
     case 'NOT_FOUND':
       return { key: 'admin.money.payouts.mark.refused.notFound' };
     case 'CONFLICT':
-      return {
-        key: errorDetailsOf(error).some(({ code }) => code === 'already_marked')
-          ? 'admin.money.payouts.mark.refused.alreadyMarked'
-          : 'admin.shared.keyReused',
-      };
+      return { key: conflictWords(error, MARK_REFUSED) };
+    default:
+      return errorMessageKey(error, 'admin.dialogs.submitError');
+  }
+}
+
+const MARK_REFUSED: Readonly<Record<string, MessageKey>> = {
+  already_marked: 'admin.money.payouts.mark.refused.alreadyMarked',
+  cancelled: 'admin.money.payouts.mark.refused.cancelled',
+};
+
+/** A `CONFLICT`'s words by its cause; another key's conflict, the panel's reused-key words. */
+function conflictWords(error: unknown, refused: Readonly<Record<string, MessageKey>>): MessageKey {
+  const known = errorDetailsOf(error).find(({ code }) => Object.hasOwn(refused, code));
+  return known === undefined ? 'admin.shared.keyReused' : (refused[known.code] as MessageKey);
+}
+
+/** 006:T032: «صرف بعذر»'s refusals (`payoutsAddExcusedInput`), each by its cause. */
+const ADD_EXCUSED_REFUSED: Readonly<Record<string, MessageKey>> = {
+  not_recitation: 'admin.money.payouts.excuse.refused.notRecitation',
+  not_teacher_dropout: 'admin.money.payouts.excuse.refused.notTeacherDropout',
+  above_cap: 'admin.money.payouts.excuse.refused.aboveCap',
+  excused_live: 'admin.money.payouts.excuse.refused.excusedLive',
+  amount_invalid: 'admin.money.payouts.excuse.refused.amountInvalid',
+};
+
+/** 006:T032: the cancel's refusals (`payoutsCancelExcusedInput`), each by its cause. */
+const CANCEL_EXCUSED_REFUSED: Readonly<Record<string, MessageKey>> = {
+  not_excused: 'admin.money.payouts.cancelExcuse.refused.notExcused',
+  already_marked: 'admin.money.payouts.cancelExcuse.refused.alreadyMarked',
+  cancelled: 'admin.money.payouts.cancelExcuse.refused.cancelled',
+};
+
+/** The words of a refused «صرف بعذر». */
+export function addExcusedFailure(error: unknown): ErrorMessage {
+  switch (errorCodeOf(error)) {
+    case 'NOT_FOUND':
+      return { key: 'admin.money.payouts.excuse.refused.notFound' };
+    case 'CONFLICT':
+      return { key: conflictWords(error, ADD_EXCUSED_REFUSED) };
+    default:
+      return errorMessageKey(error, 'admin.dialogs.submitError');
+  }
+}
+
+/** The words of a refused «إلغاء الصرف بعذر». */
+export function cancelExcusedFailure(error: unknown): ErrorMessage {
+  switch (errorCodeOf(error)) {
+    case 'NOT_FOUND':
+      return { key: 'admin.money.payouts.mark.refused.notFound' };
+    case 'CONFLICT':
+      return { key: conflictWords(error, CANCEL_EXCUSED_REFUSED) };
     default:
       return errorMessageKey(error, 'admin.dialogs.submitError');
   }

@@ -8,7 +8,13 @@
 // 003:T126 (SRS DEC-96's last clause; Q15 (a)): a release's mark and unmark name the release in
 // `after`; its amount reads in pounds (the payouts page's formatter), its part in the payouts page's
 // words, never as stored.
+// 006:T031, T032 (B-FA; lane a's Q-a4, the owner's «موافق», 2026-12-01): an excused release's
+// `cap_piasters` reads as the cap then, in pounds; a free offer's entries (`free_offer.*`) name their
+// fields, and say the track, the period, the end reason and a return's reason in the programmes page's
+// words, each instant as a day and a time, each number with 0 as «no limit», and the numbers an offer
+// started with one line each. A field of the same name on any other action is shown as stored.
 import type { ShareReleaseMilestone } from '@ijazah/contracts';
+import type { FreeOfferPeriodMode } from '@ijazah/contracts/admin';
 import { AUDIT_REASON_NOTE_GIVEN } from '@ijazah/contracts/admin';
 import { isPiasters } from '@ijazah/money';
 import { useNavigate } from 'react-router';
@@ -28,6 +34,9 @@ import { dayMonthYear, formatPounds, timeOfDay } from '../../lib/format';
 import { panelTimeZone } from '../../lib/zone';
 import { DECISION_REASONS } from '../applications/DecisionDialog';
 import { PART } from '../payouts/words';
+import { limitText, PERIOD_LABEL, TRACK_LABEL } from '../programmes/free-offer-words';
+import type { FreeOfferTrack } from '../programmes/queries';
+import { FREE_RETURN_REASON } from '../programmes/words';
 import { actionText, targetHref, targetText } from './actions';
 import { type AuditEntry as Entry, useAuditEntry } from './queries';
 
@@ -55,7 +64,106 @@ const FIELD_TEXT: Readonly<Record<string, MessageKey>> = {
   amount_piasters: 'admin.audit.fields.amount',
   // 002:T186: the application history row a recorded call wrote (`call_replaced`).
   historyId: 'admin.audit.fields.historyId',
+  // 006:T032: the cap an excused release was added under.
+  cap_piasters: 'admin.audit.fields.cap',
 };
+
+/** 006:T031: a free offer's entries' fields (`free_offer.*`), named only on those entries. */
+const FREE_OFFER_FIELD_TEXT: Readonly<Record<string, MessageKey>> = {
+  offerId: 'admin.audit.fields.offerId',
+  track: 'admin.freeOffers.list.columns.track',
+  periodMode: 'admin.freeOffers.list.columns.period',
+  periodDays: 'admin.audit.fields.periodDays',
+  endsAt: 'admin.freeOffers.list.columns.endDate',
+  endedAt: 'admin.audit.fields.endedAt',
+  endReason: 'admin.audit.fields.endReason',
+  count: 'admin.audit.fields.count',
+  everyDays: 'admin.audit.fields.everyDays',
+  dailyCap: 'admin.audit.fields.dailyCap',
+  startedWith: 'admin.freeOffers.list.columns.numbers',
+  freeReturnedAt: 'admin.audit.fields.freeReturnedAt',
+  freeReturnReason: 'admin.audit.fields.freeReturnReason',
+};
+
+const END_REASON_TEXT: Readonly<Record<string, MessageKey>> = {
+  admin: 'admin.audit.values.endReason.admin',
+  end_date: 'admin.audit.values.endReason.endDate',
+};
+
+/** The instants a free offer's entry writes. */
+const FREE_OFFER_INSTANTS: ReadonlySet<string> = new Set(['endsAt', 'endedAt', 'freeReturnedAt']);
+
+/** The fields whose word is said as text, not as a badge. */
+const WORD_AS_TEXT: ReadonlySet<string> = new Set([
+  'reasonChoice',
+  'milestone',
+  'track',
+  'periodMode',
+  'endReason',
+  'freeReturnReason',
+]);
+
+const isFreeOfferEntry = (action: string) => action.startsWith('free_offer.');
+
+/** The field's label on an entry of `action`, or the field as stored when the panel has none. */
+function fieldLabel(action: string, field: string): MessageKey | undefined {
+  return (isFreeOfferEntry(action) ? FREE_OFFER_FIELD_TEXT[field] : undefined) ?? FIELD_TEXT[field];
+}
+
+/** A free offer's word for `value` of `field`, if it has one. */
+function freeOfferWordOf(field: string, value: string): MessageKey | undefined {
+  switch (field) {
+    case 'track':
+      return Object.hasOwn(TRACK_LABEL, value) ? TRACK_LABEL[value as FreeOfferTrack] : undefined;
+    case 'periodMode':
+      return Object.hasOwn(PERIOD_LABEL, value)
+        ? PERIOD_LABEL[value as FreeOfferPeriodMode]
+        : undefined;
+    case 'endReason':
+      return END_REASON_TEXT[value];
+    case 'freeReturnReason':
+      return Object.hasOwn(FREE_RETURN_REASON, value)
+        ? FREE_RETURN_REASON[value as keyof typeof FREE_RETURN_REASON]
+        : undefined;
+    default:
+      return undefined;
+  }
+}
+
+/** A free offer's value as text: an instant, a number with 0 as «no limit», the numbers it started with. */
+function freeOfferText(
+  field: string,
+  value: unknown,
+  t: ReturnType<typeof useT>,
+  locale: 'ar' | 'en',
+  zone: string,
+): string | readonly string[] | undefined {
+  if (FREE_OFFER_INSTANTS.has(field) && typeof value === 'string') {
+    return t('admin.common.dateTime', {
+      date: dayMonthYear(value, locale, zone),
+      time: timeOfDay(value, locale, zone),
+    });
+  }
+  if (field === 'everyDays' && typeof value === 'number') return limitText(t, value, 'days');
+  if (field === 'dailyCap' && typeof value === 'number') return limitText(t, value, 'count');
+  if (field === 'startedWith') {
+    const numbers = recordOf(value);
+    const { count, everyDays, dailyCap } = numbers;
+    if (
+      typeof count !== 'number' ||
+      typeof everyDays !== 'number' ||
+      typeof dailyCap !== 'number'
+    ) {
+      return undefined;
+    }
+    return [
+      t('admin.freeOffers.list.count', { value: count }),
+      t('admin.freeOffers.list.every', { value: limitText(t, everyDays, 'days') }),
+      t('admin.freeOffers.list.cap', { value: limitText(t, dailyCap, 'count') }),
+    ];
+  }
+  return undefined;
+}
 
 /** The standings the panel already names, by field. */
 const STANDING_TEXT: Readonly<Record<string, Readonly<Record<string, MessageKey>>>> = {
@@ -112,6 +220,10 @@ function wordOf(action: string, field: string, value: string): MessageKey | unde
   if (action.startsWith('payout_release.') && field === 'milestone') {
     return Object.hasOwn(PART, value) ? PART[value as ShareReleaseMilestone] : undefined;
   }
+  if (isFreeOfferEntry(action)) {
+    const word = freeOfferWordOf(field, value);
+    if (word !== undefined) return word;
+  }
   const decision = DECISION_OF_ACTION[action];
   if (decision !== undefined && (field === 'reasonChoice' || field === 'needed')) {
     return DECISION_REASONS[decision].get(value) ?? RETIRED_REASON_TEXT[value];
@@ -146,10 +258,23 @@ function Detail({ entry }: { readonly entry: Entry }) {
   const valueOf = (field: string, value: unknown) => {
     const word = typeof value === 'string' ? wordOf(entry.action, field, value) : undefined;
     if (word !== undefined) {
-      return field === 'reasonChoice' || field === 'milestone' ? (
+      return WORD_AS_TEXT.has(field) ? (
         <span>{t(word)}</span>
       ) : (
         <Badge label={t(word)} tone="neutral" />
+      );
+    }
+    const freeOffer = isFreeOfferEntry(entry.action)
+      ? freeOfferText(field, value, t, locale, zone)
+      : undefined;
+    if (typeof freeOffer === 'string') return <span>{freeOffer}</span>;
+    if (freeOffer !== undefined) {
+      return (
+        <span className="stack">
+          {freeOffer.map((line) => (
+            <span key={line}>{line}</span>
+          ))}
+        </span>
       );
     }
     if (Array.isArray(value) && field !== 'chain') {
@@ -201,24 +326,27 @@ function Detail({ entry }: { readonly entry: Entry }) {
         <section className="section">
           <h2 className="group-label">{t('admin.audit.detail.beforeAfter')}</h2>
           <KeyValue
-            items={changes.map(({ field, before, after }) => ({
-              label: FIELD_TEXT[field] === undefined ? field : t(FIELD_TEXT[field]),
-              value: (
-                <span className="row wrap gap-2">
-                  {before === undefined ? null : (
-                    <>
-                      {valueOf(field, before)}
-                      <span aria-hidden="true">{locale === 'ar' ? '←' : '→'}</span>
-                    </>
-                  )}
-                  {after === undefined ? (
-                    <span>{t('admin.audit.values.none')}</span>
-                  ) : (
-                    valueOf(field, after)
-                  )}
-                </span>
-              ),
-            }))}
+            items={changes.map(({ field, before, after }) => {
+              const label = fieldLabel(entry.action, field);
+              return {
+                label: label === undefined ? field : t(label),
+                value: (
+                  <span className="row wrap gap-2">
+                    {before === undefined ? null : (
+                      <>
+                        {valueOf(field, before)}
+                        <span aria-hidden="true">{locale === 'ar' ? '←' : '→'}</span>
+                      </>
+                    )}
+                    {after === undefined ? (
+                      <span>{t('admin.audit.values.none')}</span>
+                    ) : (
+                      valueOf(field, after)
+                    )}
+                  </span>
+                ),
+              };
+            })}
           />
         </section>
       )}
@@ -327,7 +455,11 @@ function plainText(
   }
   if (field === 'completedOn' && typeof value === 'string')
     return dayMonthYear(value, locale, zone);
-  if (field === 'amount_piasters' && typeof value === 'number' && isPiasters(value)) {
+  if (
+    (field === 'amount_piasters' || field === 'cap_piasters') &&
+    typeof value === 'number' &&
+    isPiasters(value)
+  ) {
     return formatPounds(value, locale);
   }
   if (Array.isArray(value)) {
