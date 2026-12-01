@@ -802,6 +802,7 @@ Every value below shall be adjustable from the admin panel without a code deploy
 | The assessment: days within which a postponed assessment's new time lies (days, 1 to 28) *(2026-12-01, DEC-118)* | 7 | FR-BOOK-15 |
 | The assessment: hours after its end in which a party may say it did not happen (hours, 1 to 72) *(2026-12-01, DEC-118)* | 48 | FR-BOOK-15 |
 | The assessment: hours for the other party to agree that it did not happen (hours, 1 to 72) *(2026-12-01, DEC-118)* | 48 | FR-BOOK-15 |
+| Free assessment offer turn-on or turn-off rate limit (per Administrator, per window) *(2026-12-01, DEC-115)* | 5 per 3600 s | FR-735, FR-736 |
 | Currency                                    | EGP             | §2.5                           |
 
 Operational settings *(Phase 1)*, seeded with the table above and adjustable the same way, but read by the sweeps and the session service rather than by a person's decision: one-time code purge after 24 hours; expired session purge after 30 days; refresh-token reuse grace of 30 seconds; stale push token purge after 90 days; an unreferenced uploaded document deleted after 72 hours, and at most 30 unreferenced documents per person *(2026-11-17, restated from `specs/002-identity/data-model.md:257-258`, B45 lane B's Q-B3: both were seeded and unnamed here)*. Every key is seeded by `prisma/seed.ts` at its default (`specs/002-identity/data-model.md` §4; `specs/003-booking/data-model.md` §4 for the *(Phase 2)* rows; `specs/004-sessions/data-model.md` §4 for the *(Phase 3)* rows).

@@ -535,3 +535,28 @@ describe('B-FA’s fourteen settings (006:T024)', () => {
     );
   });
 });
+
+// 006:T025 (B-FA; SRS DEC-115, FR-735, FR-736; the review session's answer (a) of 2026-12-01 on the
+// open limit, `rate_limit_payout_mark`'s shape): the free offer's switch, `freeOffers.start` and
+// `.end`, counted per administrator, 5 per 3600 s, its own §3.14 row, planted right after B-FA's
+// fourteen (settings 128 → 129).
+describe('rate_limit_free_offer_switch (006:T025)', () => {
+  const KEY = 'rate_limit_free_offer_switch';
+
+  it('is a rate limit of 5 per 3600 s, bound to its own §3.14 row', () => {
+    expect(SETTINGS_REGISTRY[KEY]).toMatchObject({
+      unit: 'rate_limit',
+      group: 'rateLimits',
+      default: { limit: 5, window_seconds: 3600 },
+      srsRow:
+        'Free assessment offer turn-on or turn-off rate limit (per Administrator, per window)',
+    });
+    expect(SETTINGS_REGISTRY[KEY]?.schema).toBe(rateLimitSetting);
+    expect(seeded.get(KEY)).toStrictEqual({ limit: 5, window_seconds: 3600 });
+  });
+
+  it('is planted right after renewal_late_open_days, the last of B-FA’s fourteen', () => {
+    const keys = [...seeded.keys()];
+    expect(keys[keys.indexOf('renewal_late_open_days') + 1]).toBe(KEY);
+  });
+});

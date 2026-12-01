@@ -153,6 +153,8 @@ const SETTINGS: Record<string, unknown> = {
   assessment_not_held_claim_hours: 48,
   assessment_not_held_answer_hours: 48,
   renewal_late_open_days: 7,
+  // 006:T025 (B-FA; SRS §3.14, DEC-115): the free offer's switch, per administrator.
+  rate_limit_free_offer_switch: { limit: 5, window_seconds: 3600 },
   // Phase 3 (T001): data-model.md §4 of specs/004-sessions, in its order; `teacher_no_show_threshold`
   // is no longer planted. The default's, the four administrator limits' and the live channel's two
   // are the rows T062's and T063's specs read.
@@ -424,7 +426,7 @@ describe('the seed (T074)', () => {
     // (109 + 1). 002:T184 (R3, DEC-99): + min_app_build (110 + 1). 003:T129 (SRS DEC-111):
     // + makeup_times_minimum and makeup_time_horizon_days (111 + 2). 003:T134 (Q-p-4 (a)):
     // + makeup_fallback_lookback_days (113 + 1). 006:T024 (B-FA; SRS DEC-115 to DEC-118): + the
-    // fourteen of the conflict check's §2.5 (114 + 14).
-    expect(counts).toEqual([{ subjects: '5', settings: '128', admins: '1' }]);
+    // fourteen of the conflict check's §2.5 (114 + 14). 006:T025: + rate_limit_free_offer_switch (128 + 1).
+    expect(counts).toEqual([{ subjects: '5', settings: '129', admins: '1' }]);
   });
 });
