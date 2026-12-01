@@ -25,7 +25,7 @@
 // `bookAgainOpen` on is booked with no assessment: no assessment line, no allowance read, «احجز
 // مجددًا» alone, the time held with the choice's key then booked on that hold, keyed once per choice
 // (`booking.programme.bookAgain`): no gateway call; the enrollment opens. A refusal in a race
-// (`assessment_needed`, `feature_off`, `programme_disabled`) is said in its words, the sheet open.
+// (`assessment_needed`, `feature_off`) is said in its words, the sheet open.
 import type {
   BookAgainRefusal,
   BookFreeRefusal,
@@ -101,11 +101,10 @@ function freeRefusalOf(caught: unknown, calendarDate: (date: string) => string):
 
 /**
  * `booking.programme.bookAgain`'s refusals in a race, each in its words; `feature_off` is the switch
- * of FR-763, said as the programme's own switch is.
+ * of FR-763.
  */
-const AGAIN_REFUSAL: Readonly<Record<BookAgainRefusal | 'feature_off', MessageKey>> = {
+const AGAIN_REFUSAL: Readonly<Record<BookAgainRefusal, MessageKey>> = {
   assessment_needed: 'student.bookAgain.refused.assessmentNeeded',
-  programme_disabled: 'student.bookAgain.refused.off',
   feature_off: 'student.bookAgain.refused.off',
 };
 

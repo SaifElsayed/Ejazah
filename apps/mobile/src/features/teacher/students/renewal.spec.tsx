@@ -135,7 +135,7 @@ beforeEach(() => {
     teacherSharePercent: 70,
     paymentMode: 'test',
     programmeEnabled: true,
-    recitationProgrammeEnabled: true,
+    packageCreation: { ijazah: true, recitation: true },
     renewalPayDays: PAY_DAYS,
   }));
   queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });

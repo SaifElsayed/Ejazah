@@ -475,19 +475,20 @@ describe('a new programme package while the programme is on (Q-B1 (a))', () => {
     expect(priceField('rtl', 30)).toBeNull();
   });
 
-  // 006:T030 (B-FA; SRS DEC-116, FR-752; Q-p6 (a), lane x's `recitationProgrammeEnabled`): while the
-  // recitation programme's switch is on, a new recitation package is a programme one: its three
-  // prices, each with the recitation track's average, created on the recitation track.
+  // 006:T030 (B-FA; SRS DEC-116, FR-752; Q-p6 (a)); 006:T034 (FR-764): a new recitation package is a
+  // programme one by `packageCreation` (lane k's, in place of `recitationProgrammeEnabled`): its three
+  // prices, each with the recitation track's average, created on the recitation track; off, the
+  // owner's line and no create.
   describe('the recitation programme’s switch on', () => {
-    const recitationOn = (recitationProgrammeEnabled: boolean) =>
+    const recitationOn = (recitation: boolean) =>
       mockApi.value.client.publicConfig.mockResolvedValue({
         supportEmail: 'support@ijazah.test',
         termsVersion: '2026-10',
         checkout: CHECKOUT_POLLING,
         teacherSharePercent: 70,
         paymentMode: 'test',
-        programmeEnabled: false,
-        recitationProgrammeEnabled,
+        programmeEnabled: true,
+        packageCreation: { ijazah: true, recitation },
       });
     beforeEach(() => {
       mockApi.api.teacher.packages.averagePrice.query.mockImplementation(
@@ -558,14 +559,40 @@ describe('a new programme package while the programme is on (Q-B1 (a))', () => {
       );
     });
 
-    it('off: a new recitation package keeps today’s fields, and the ijazah track too', async () => {
+    it('off: the owner’s line before any press, no create on the recitation track; the ijazah track still creates', async () => {
       recitationOn(false);
-      await renderIn('rtl', withQueries(() => <PackageEditor />)());
-      await chooseSubjectAndTrack('rtl', 'common.track.recitation');
-      expect(await screen.findByLabelText(ar('teacher.packages.editor.sessionCount'))).toBeTruthy();
-      expect(priceField('rtl', 30)).toBeNull();
-      await fireEvent.press(screen.getByRole('radio', { name: ar('common.track.ijazahTrack') }));
-      expect(priceField('rtl', 30)).toBeNull();
+      await inBothDirections(
+        withQueries(() => <PackageEditor />),
+        async (_rendered, direction) => {
+          await chooseSubjectAndTrack(direction, 'common.track.recitation');
+          expect(
+            await screen.findByText(said(direction, 'teacher.packages.creationOff.recitation')),
+          ).toBeTruthy();
+          for (const minutes of [30, 45, 60]) {
+            await fireEvent.changeText(
+              screen.getByLabelText(
+                said(direction, 'programme.teacher.package.price', { minutes }),
+              ),
+              '200',
+            );
+          }
+          const save = screen.getByRole('button', {
+            name: said(direction, 'teacher.packages.editor.save'),
+          });
+          expect(save.props.accessibilityState?.disabled).toBe(true);
+          await fireEvent.press(
+            screen.getByRole('radio', { name: said(direction, 'common.track.ijazahTrack') }),
+          );
+          expect(
+            screen.queryByText(said(direction, 'teacher.packages.creationOff.recitation')),
+          ).toBeNull();
+          expect(
+            screen.getByRole('button', { name: said(direction, 'teacher.packages.editor.save') })
+              .props.accessibilityState?.disabled,
+          ).not.toBe(true);
+        },
+      );
+      expect(mockApi.api.teacher.packages.create.mutate).not.toHaveBeenCalled();
     });
   });
 });

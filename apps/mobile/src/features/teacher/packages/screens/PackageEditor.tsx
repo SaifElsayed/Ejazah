@@ -16,9 +16,11 @@
 // track, today's fields. Reading 1 (the owner, «د», 2026-11-25): while it is on, an existing unfrozen
 // recitation package's track is shown fixed, as a frozen package's is, with no ijazah-track option; a
 // programme is made as a new package. Off, today's choice stays.
-// 006:T030 (B-FA; SRS DEC-116, FR-752; Q-p6 (a)): while the recitation programme's switch is on
-// (`platform.publicConfig.recitationProgrammeEnabled`), a new package on the recitation track is a
-// programme package too: its three prices with the recitation track's averages, created on its track.
+// 006:T030 (B-FA; SRS DEC-116, FR-752; Q-p6 (a)), 006:T034 (FR-764): once the server answers
+// `packageCreation`, a new package on the recitation track is a programme package too: its three prices
+// with the recitation track's averages, created on its track. A track whose creation is off shows the
+// owner's line under the track before any press, and the save stays disabled; a create refused
+// `package_creation_off` in a race says the same line.
 import type {
   PackageTrack,
   SessionLengthMinutes,
@@ -27,7 +29,6 @@ import type {
 } from '@ijazah/contracts';
 import { MAX_SESSION_COUNT, SESSION_LENGTHS_MINUTES } from '@ijazah/contracts';
 import { perSession, piasters, teacherShare } from '@ijazah/money';
-import { useQuery } from '@tanstack/react-query';
 import * as Crypto from 'expo-crypto';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
@@ -46,7 +47,6 @@ import {
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
-import { useApi } from '../../../../lib/api';
 import { errorCodeOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { formatPoundAmount } from '../../../../lib/formatters';
@@ -54,9 +54,12 @@ import { useSubjectName } from '../../../../lib/subjects';
 import { StackScreen } from '../../../shared/screen';
 import { NotLoaded } from '../../../shared/states';
 import {
-  PUBLIC_CONFIG_QUERY_KEY,
+  CREATION_OFF_LINE,
+  creationOffIn,
+  isCreationOffRefusal,
   useAveragePrice,
   usePackageActions,
+  usePackageCreation,
   usePackages,
   useProgrammeEnabled,
   useTeacherShareRate,
@@ -75,17 +78,6 @@ import { piastersOfPounds, poundsOf, sessionCountOf } from '../price';
 
 const NEW = 'new';
 
-/** Whether the recitation programme's switch is on; false until read, and while it cannot be. */
-function useRecitationProgrammeEnabled(): boolean {
-  const { client } = useApi();
-  return (
-    useQuery({
-      queryKey: PUBLIC_CONFIG_QUERY_KEY,
-      queryFn: () => client.publicConfig(),
-      select: (config) => config.recitationProgrammeEnabled,
-    }).data === true
-  );
-}
 const TRACKS: readonly PackageTrack[] = ['recitation', 'ijazah_track'];
 
 type Refusal = 'subject' | 'frozen' | ErrorMessage;
@@ -133,7 +125,7 @@ function PackageForm({ item }: { readonly item?: TeacherFixedPackage }) {
   const [sending, setSending] = useState(false);
   const [refusal, setRefusal] = useState<Refusal | undefined>(undefined);
   const programmeOn = useProgrammeEnabled();
-  const recitationProgrammeOn = useRecitationProgrammeEnabled();
+  const creation = usePackageCreation();
   const [pricesText, setPricesText] = useState<PricesText>(EMPTY_PRICES_TEXT);
 
   // The package as read once it is frozen: what the fixed fields draw, read again after
@@ -154,11 +146,12 @@ function PackageForm({ item }: { readonly item?: TeacherFixedPackage }) {
   const countWrong = countText.trim() !== '' && sessionCount === null;
   const priceWrong = priceText.trim() !== '' && price_piasters === null;
   // B-P4 round 2 (Q-B1 (a)): a new package on the ijazah track while the switch is on; 006:T030
-  // (Q-p6 (a)): on the recitation track while the recitation programme's switch is on.
+  // (Q-p6 (a)), 006:T034: on the recitation track once `packageCreation` is answered.
   const asProgramme =
     item === undefined &&
     ((programmeOn && track === 'ijazah_track') ||
-      (recitationProgrammeOn && track === 'recitation'));
+      (creation !== undefined && track === 'recitation'));
+  const creationOff = item === undefined && creationOffIn(creation, track);
   // Reading 1 («د»): the track a package of the list shows fixed, a frozen one's or, while the switch is
   // on, a recitation one's.
   const trackLocked = item !== undefined && programmeOn && item.track === 'recitation';
@@ -167,6 +160,7 @@ function PackageForm({ item }: { readonly item?: TeacherFixedPackage }) {
   const ready =
     subject !== undefined &&
     !sending &&
+    !creationOff &&
     (asProgramme ? prices !== null : sessionCount !== null && price_piasters !== null);
 
   async function createProgramme(): Promise<void> {
@@ -186,7 +180,9 @@ function PackageForm({ item }: { readonly item?: TeacherFixedPackage }) {
       setRefusal(
         errorCodeOf(caught) === 'SUBJECT_NOT_APPROVED'
           ? 'subject'
-          : programmePackageRefusalOf(caught),
+          : isCreationOffRefusal(caught)
+            ? { key: CREATION_OFF_LINE[track] }
+            : programmePackageRefusalOf(caught),
       );
     } finally {
       setSending(false);
@@ -294,6 +290,11 @@ function PackageForm({ item }: { readonly item?: TeacherFixedPackage }) {
           />
         </Field>
       )}
+      {creationOff ? (
+        <Banner icon={{ name: 'info' }} tone="info">
+          {t(CREATION_OFF_LINE[track])}
+        </Banner>
+      ) : null}
 
       {asProgramme ? (
         <ProgrammePriceFields track={track} texts={pricesText} onChange={setPricesText} />
