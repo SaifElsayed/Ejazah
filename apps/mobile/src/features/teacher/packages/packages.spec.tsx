@@ -244,14 +244,15 @@ describe('Packages', () => {
   });
 
   it('draws the states as their own exports, in both directions', async () => {
+    // 006:T034 (rule d): the frame reads the creation switches, so each state renders in a query client.
     await inBothDirections(
-      () => <PackagesEmpty />,
+      withQueries(() => <PackagesEmpty />),
       (_rendered, direction) => {
         expect(screen.getByText(said(direction, 'teacher.packages.empty.title'))).toBeTruthy();
       },
     );
     await inBothDirections(
-      () => <PackagesLocked />,
+      withQueries(() => <PackagesLocked />),
       (_rendered, direction) => {
         expect(screen.getByText(said(direction, 'teacher.packages.lockedBanner'))).toBeTruthy();
       },
@@ -518,9 +519,7 @@ describe('PackageEditor and PackageSubjectPicker', () => {
   it('draws no average when fewer than three teachers have one (003:T113)', async () => {
     mockParams = { id: 'new' };
     await renderIn('rtl', withQueries(() => <PackageEditor />)());
-    await waitFor(() =>
-      expect(mockApi.api.teacher.packages.averagePrice.query).toHaveBeenCalled(),
-    );
+    await waitFor(() => expect(mockApi.api.teacher.packages.averagePrice.query).toHaveBeenCalled());
     expect(screen.queryByText(/متوسط/)).toBeNull();
   });
 
