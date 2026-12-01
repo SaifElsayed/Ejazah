@@ -812,8 +812,10 @@
           "not_awaiting_offer": "This programme is no longer awaiting an offer.",
           "offer_due_passed": "The time to send the offer has ended.",
           "length_exceeds_slot": "The session length is longer than the reserved weekly time; choose a shorter one.",
-          "teacher_not_active": "Your account is not active now, so the offer cannot be sent."
-        }
+          "teacher_not_active": "Your account is not active now, so the offer cannot be sent.",
+          "recitation_sessions_above_month": "The count is more than one month’s sessions. The offer was not sent."
+        },
+        "monthCap": "At most {max} sessions, that is one month."
       },
       "sent": {
         "title": "The offer sent",
