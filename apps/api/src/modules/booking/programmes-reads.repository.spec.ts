@@ -49,6 +49,8 @@ const OFFERED_ROW = {
   closedAt: null,
   // 006:T028 (rule d): how the assessment was taken, and the booking.
   assessmentKind: 'paid',
+  // B-FA lane x (rule d; Q-p5): the programme's track.
+  track: 'ijazah_track',
   enrollment: {
     studentUserId: STUDENT,
     teacherUserId: TEACHER,
@@ -87,6 +89,7 @@ describe('programmeViewOf (006:T018)', () => {
       closedAt: null,
       assessmentKind: 'paid',
       bookedAt: AT,
+      track: 'ijazah_track',
     });
     expect(calls[0]?.[1]).toMatchObject({
       where: { enrollmentId: ENROLLMENT, enrollment: { deletedAt: null } },

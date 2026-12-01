@@ -37,5 +37,8 @@ export const discoveryRouter = createAppRouter({
     input: discoveryTeacherInput,
     output: discoveryTeacherOutput,
     rateLimit: { key: search, subject: 'caller' },
-  }).query(({ ctx, input }) => ctx.services.discovery.teacher(ctx.caller.gender, input)),
+  }).query(({ ctx, input }) =>
+    // B-FA lane x (Q-p4): with the asking student's own id, for `bookAgainOpen`.
+    ctx.services.discovery.teacher(ctx.caller.gender, input, ctx.caller.userId),
+  ),
 });

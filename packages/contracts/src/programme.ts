@@ -101,7 +101,17 @@ export const programmeCard = z.object({
 export const programmeOfferTerms = z.object({
   slotMinutes: z.int().positive(),
   prices: programmePrices,
+  /**
+   * B-FA lane x (T030; Q-p5, the owner's «موافق», 2026-12-01): the programme's track (recitation is
+   * paid in full, no months) and the fee the rest is reduced by: the assessment's processed order's
+   * gross where it was `paid`, 0 where `free` or `none` (payments' rule). Additive (R-API-9).
+   */
+  track: packageTrack.optional(),
+  assessmentDeducted_piasters: z.int().nonnegative().optional(),
 });
+
+/** B-FA lane x (Q-p3): ERD `assessment_kind`, how the programme's assessment was taken. */
+export const assessmentKind = z.enum(['paid', 'free', 'none']);
 
 /**
  * `programme.get`'s answer (FR-726). `card` is the student's alone, null to the teacher;
@@ -157,6 +167,17 @@ export const programmeGetOutput = z.object({
   offerTerms: programmeOfferTerms.nullable(),
   /** B-P4 round 2 (Q-B3 (a)): a `stop` request is open; the teacher's, false to the student. */
   stopRequestOpen: z.boolean(),
+  /**
+   * B-FA lane x (T030; Q-p3, the owner's «موافق», 2026-12-01): how the assessment was taken, to both
+   * parties, so the phone words the refund «paid» or «free». Additive (R-API-9).
+   */
+  assessmentKind: assessmentKind.optional(),
+  /**
+   * B-FA lane x (Q-p3): `programme.requestRefund` would be admitted now (the programme awaits its
+   * offer, its assessment paid or free, the teacher absent at it and at its make-up: the server's
+   * `closed` and `not_absent_twice` rules); the student's, false to the teacher. Additive (R-API-9).
+   */
+  refundRequestOpen: z.boolean().optional(),
 });
 
 /**

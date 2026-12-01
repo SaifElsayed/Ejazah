@@ -51,6 +51,7 @@ import type {
   SessionsAssessmentNotHeldClaimInput,
   SessionsAssessmentNotHeldClaimOutput,
   SessionsAssessmentNotHeldRefusalCause,
+  SessionsGetOutput,
 } from '@ijazah/contracts';
 import { addHours } from '@ijazah/time';
 import { z } from 'zod';
@@ -356,7 +357,7 @@ export function createAssessmentNotHeld({
           }
           if (claim.by === locked.party) throw conflict(log, ids, 'not_held_not_yours');
           if (claim.answer !== null) throw conflict(log, ids, 'not_held_once');
-          const closesAt = new Date(addHours(claim.at, answerLimit));
+          const closesAt = answerClosesAtOf(claim.at, answerLimit);
           if (at.getTime() >= closesAt.getTime())
             throw conflict(log, ids, 'not_held_window_passed');
           if (asked.answer === 'agreed') {
@@ -392,4 +393,50 @@ export function createAssessmentNotHeld({
       return output;
     },
   };
+}
+
+// ---------------------------------------------------------------------------------------------
+// B-FA lane x (T030, T031; Q-p1, Q-a1, the owner's «موافق», 2026-12-01): the claim as the reads show
+// it, each by the rule the answer enforces, so a read and the answer never disagree.
+
+/** The answer's window's end, the claim + `assessment_not_held_answer_hours`: the answer's own. */
+export function answerClosesAtOf(claimAt: Date, answerHours: number): Date {
+  return new Date(addHours(claimAt, answerHours));
+}
+
+/** An agreed claim on `sessionId`, the label's data (Q-10 (a)); null on any other session. */
+export function notHeldAgreedOf(
+  claim: NotHeldClaim | null,
+  sessionId: string,
+): NonNullable<SessionsGetOutput['notHeldAgreed']> | null {
+  if (claim?.sessionId !== sessionId || claim.answer !== 'agreed' || claim.answeredAt === null) {
+    return null;
+  }
+  return { by: claim.by, reason: claim.reason, answeredAt: claim.answeredAt.toISOString() };
+}
+
+/**
+ * The claim on `sessionId` still waiting at `at`: unanswered and before the answer's window ends
+ * (from its end the answer is refused `not_held_window_passed`); null otherwise.
+ */
+export function waitingClaimOf(
+  claim: NotHeldClaim | null,
+  sessionId: string,
+  at: Date,
+  answerHours: number,
+): NonNullable<SessionsGetOutput['notHeldClaim']> | null {
+  if (claim?.sessionId !== sessionId || claim.answer !== null) return null;
+  const answerBy = answerClosesAtOf(claim.at, answerHours);
+  if (at.getTime() >= answerBy.getTime()) return null;
+  return {
+    by: claim.by,
+    reason: claim.reason,
+    claimedAt: claim.at.toISOString(),
+    answerBy: answerBy.toISOString(),
+  };
+}
+
+/** `assessment_not_held_answer_hours` as the reads read it (the answer's own setting and schema). */
+export function readAnswerHours(settings: SettingsReader): Promise<number> {
+  return settings.read(NOT_HELD_ANSWER_SETTING, windowHours);
 }

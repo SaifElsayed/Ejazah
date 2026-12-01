@@ -137,7 +137,11 @@ import {
   endProgramme,
   noProgrammeCardYet,
   type ProgrammeEndStore,
+  refundRequestOpenOf,
 } from './programme-close.service.js';
+// B-FA lane x (Q-a1): the assessment's columns and a free return, the administrator's lines.
+import { type AssessmentRow, assessmentRowOf } from './assessment-claims.repository.js';
+import { type FreeProgrammeRow, freeProgrammeOf } from './free-offers.repository.js';
 import {
   insertRequest,
   lastExtendedAt,
@@ -2007,6 +2011,15 @@ export interface ProgrammeReadPayments {
   readonly monthOrders: MonthOrdersOf;
   /** The student's saved card, or null. */
   readonly cardOf: (tx: Transaction, enrollmentId: string) => Promise<ProgrammeCardView | null>;
+  /**
+   * B-FA lane x (T030; Q-p5): the assessment's fee the offer's rest is reduced by, payments' own
+   * rule (the processed assessment order's gross where `paid`, 0 where `free` or `none`).
+   */
+  readonly assessmentFeeOf: (
+    tx: Transaction,
+    enrollmentId: string,
+    kind: AssessmentKind,
+  ) => Promise<Piasters>;
 }
 
 /** What `programme.get` reads of booking's rows and the owners' entries; stood in by a spec. */
@@ -2031,6 +2044,8 @@ export interface ProgrammeReadStore {
   offerTermsOf(tx: Transaction, enrollmentId: string): Promise<ProgrammeOfferTerms>;
   /** B-P4 round 2 (Q-B3 (a)): whether a `stop` request is open (rule 79: at most one). */
   stopRequestOpen(tx: Transaction, enrollmentId: string): Promise<boolean>;
+  /** B-FA lane x (Q-p3): `programme.requestRefund`'s own read (`refundRequestOpenOf`). */
+  refundRequestOpen(tx: Transaction, enrollmentId: string): Promise<boolean>;
 }
 
 /**
@@ -2066,6 +2081,7 @@ export const programmeReadStore: ProgrammeReadStore = {
   lastExtendedAt: (tx, enrollmentId) => lastExtendedAt(tx, enrollmentId, 'no_offer'),
   offerTermsOf,
   stopRequestOpen: (tx, enrollmentId) => openRequestExists(tx, enrollmentId, 'stop'),
+  refundRequestOpen: (tx, enrollmentId) => refundRequestOpenOf(tx, enrollmentId),
 };
 
 /** The account states in which the teacher is unavailable to the student (FR-BOOK-19). */
@@ -2178,12 +2194,24 @@ export async function readProgramme(
   const pausedAt = view.state === 'paused' ? view.pausedAt : null;
   // B-P4 round 2 (Q-B2 (a), Q-B3 (a)): the teacher's two fields, never read for the student.
   const isTeacher = userId === view.teacherUserId;
+  // B-FA lane x (Q-p5): with the programme's track and the fee payments deducts from the rest.
   const offerTerms =
     isTeacher &&
     (await offerOpen(tx, view, at, dependencies.offerHours, store, dependencies.answerHours))
-      ? await store.offerTermsOf(tx, enrollmentId)
+      ? {
+          ...(await store.offerTermsOf(tx, enrollmentId)),
+          track: view.track,
+          assessmentDeducted_piasters: await payments.assessmentFeeOf(
+            tx,
+            enrollmentId,
+            view.assessmentKind,
+          ),
+        }
       : null;
   const stopRequestOpen = isTeacher && (await store.stopRequestOpen(tx, enrollmentId));
+  // B-FA lane x (Q-p3): the student's, never read for the teacher.
+  const refundRequestOpen =
+    userId === view.studentUserId && (await store.refundRequestOpen(tx, enrollmentId));
   return {
     state: view.state,
     offerDueAt: isoOrNull(view.offerDueAt),
@@ -2210,6 +2238,8 @@ export async function readProgramme(
     payReminderFrom: isoOrNull(payReminderFromOf(view, dependencies.reminderHours)),
     offerTerms,
     stopRequestOpen,
+    assessmentKind: view.assessmentKind,
+    refundRequestOpen,
   };
 }
 
@@ -2293,9 +2323,18 @@ export interface ProgrammeAdminReadStore {
   /** Identity's: display names by account. */
   namesOf(tx: Transaction, userIds: readonly string[]): Promise<ReadonlyMap<string, string>>;
   clock(tx: Transaction): Promise<Date>;
+  /** B-FA lane x (Q-a1): the assessment's columns (both postponements, the claim and its answer). */
+  assessmentOf(tx: Transaction, enrollmentId: string): Promise<AssessmentRow | null>;
+  /** B-FA lane x (Q-a1): the free return's instant and reason. */
+  freeReturnOf(
+    tx: Transaction,
+    enrollmentId: string,
+  ): Promise<Pick<FreeProgrammeRow, 'freeReturnedAt' | 'freeReturnReason'> | null>;
 }
 
 export const programmeAdminReadStore: ProgrammeAdminReadStore = {
+  assessmentOf: assessmentRowOf,
+  freeReturnOf: freeProgrammeOf,
   viewOf: programmeViewOf,
   sessionsOf: programmeReadStore.sessionsOf,
   requestsOf: programmeRequestsOf,
@@ -2443,6 +2482,9 @@ export function createProgrammeAdminReads(dependencies: {
       const unreleased =
         view.state === 'closed' && !(await payments.assessmentReleased(tx, enrollmentId));
       const names = await store.namesOf(tx, [view.studentUserId, view.teacherUserId]);
+      // B-FA lane x (Q-a1): the assessment's lines, in turn on the one transaction.
+      const assessment = await store.assessmentOf(tx, enrollmentId);
+      const free = await store.freeReturnOf(tx, enrollmentId);
       return {
         enrollmentId,
         teacher: nameIn(names, view.teacherUserId),
@@ -2462,7 +2504,30 @@ export function createProgrammeAdminReads(dependencies: {
         // Whether a card is saved, never a card detail (Q-9 (a), SC-707).
         cardSaved: month.cardSaved === true,
         ...(unreleased && assessmentHeld !== undefined ? { assessmentHeld } : {}),
+        assessmentKind: view.assessmentKind,
+        freeReturn:
+          free === null || free.freeReturnedAt === null || free.freeReturnReason === null
+            ? null
+            : { returnedAt: free.freeReturnedAt.toISOString(), reason: free.freeReturnReason },
+        postponements: {
+          studentPostponedAt: isoOrNull(assessment?.studentPostponedAt ?? null),
+          teacherPostponedAt: isoOrNull(assessment?.teacherPostponedAt ?? null),
+        },
+        notHeld: notHeldLineOf(assessment?.claim ?? null),
       };
     },
+  };
+}
+
+/** B-FA lane x (Q-a1): the claim as the administrator's page shows it, or null when none was made. */
+function notHeldLineOf(claim: AssessmentRow['claim']): ProgrammesGetOutput['notHeld'] {
+  if (claim === null) return null;
+  return {
+    by: claim.by,
+    reason: claim.reason,
+    claimedAt: claim.at.toISOString(),
+    sessionId: claim.sessionId,
+    answer: claim.answer,
+    answeredAt: isoOrNull(claim.answeredAt),
   };
 }

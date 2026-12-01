@@ -406,7 +406,10 @@ describe('the late open (006:T028, FR-754)', () => {
     const answer = await setRenewal(on, true);
     const renewal = await renewalOf(on, student);
     expect(answer.lateOpen).toEqual({
-      opened: [{ endedEnrollmentId: ended, enrollmentId: renewal?.id }],
+      // B-FA lane x (rule d; Q-p8): with the student's name.
+      opened: [
+        { endedEnrollmentId: ended, enrollmentId: renewal?.id, studentName: 'Probe person' },
+      ],
       notOpened: [],
     });
     const offeredAt = renewal?.programme?.offeredAt ?? new Date(0);
@@ -431,7 +434,9 @@ describe('the late open (006:T028, FR-754)', () => {
     const answer = await setRenewal(on, true);
     expect(answer.lateOpen).toEqual({
       opened: [],
-      notOpened: [{ endedEnrollmentId: ended, cause: 'late_open_passed' }],
+      notOpened: [
+        { endedEnrollmentId: ended, cause: 'late_open_passed', studentName: 'Probe person' },
+      ],
     });
     expect(await renewalOf(on, student)).toBeNull();
   });
@@ -444,7 +449,7 @@ describe('the late open (006:T028, FR-754)', () => {
     const answer = await setRenewal(on, true);
     expect(answer.lateOpen).toEqual({
       opened: [],
-      notOpened: [{ endedEnrollmentId: ended, cause: 'time_taken' }],
+      notOpened: [{ endedEnrollmentId: ended, cause: 'time_taken', studentName: 'Probe person' }],
     });
     expect(await renewalOf(on, student)).toBeNull();
   });
@@ -540,5 +545,30 @@ describe('the renewal’s guard (006:T028, the owner’s addition 2)', () => {
     await expect(
       slots.update(on.teacherId, { slotId: on.slotId, isActive: false }, log),
     ).resolves.toMatchObject({ isActive: false });
+  });
+});
+
+// B-FA lane x (T030; Q-p8, the owner's «موافق», 2026-12-01; his words «يعرض الطلاب اللي اتفتح لهم
+// واللي لا»): each entry of the late open's lists names the teacher's own student by display name.
+// Written before the names, run red first.
+describe('the late open names the students (B-FA lane x, Q-p8)', () => {
+  it('names the student of a renewal opened', async () => {
+    const on = await teacher(false);
+    const student = await person('آمال المفتوح لها');
+    await endedDaysAgo(on, student, 3);
+    const answer = await setRenewal(on, true);
+    expect(answer.lateOpen?.opened.map(({ studentName }) => studentName)).toEqual([
+      'آمال المفتوح لها',
+    ]);
+  });
+
+  it('names the student of a renewal not opened', async () => {
+    const on = await teacher(false);
+    const student = await person('منى غير المفتوح لها');
+    await endedDaysAgo(on, student, 8);
+    const answer = await setRenewal(on, true);
+    expect(answer.lateOpen?.notOpened.map(({ studentName }) => studentName)).toEqual([
+      'منى غير المفتوح لها',
+    ]);
   });
 });

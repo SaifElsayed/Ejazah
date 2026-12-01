@@ -70,6 +70,8 @@ const SEEDED: Record<string, unknown> = {
   assessment_reschedule_days: 7,
   assessment_not_held_claim_hours: 48,
   assessment_not_held_answer_hours: 48,
+  // B-FA lane x (rule d; Q-p2): `sessions.get`'s cancel instant reads the cancel's own days.
+  assessment_no_time_cancel_days: 3,
   admin_list_page_size: 50,
   repeated_absence_flag_count: 5,
 };

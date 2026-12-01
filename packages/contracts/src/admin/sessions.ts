@@ -12,7 +12,7 @@ import { sessionStatus } from '../enrollments.js';
 import { idempotencyKey } from '../idempotency-key.js';
 import { calendarDate, timeZone } from '../onboarding.js';
 import { packageTrack } from '../packages.js';
-import { remedyFallbackReason, remedyPlacement } from '../sessions.js';
+import { remedyFallbackReason, remedyPlacement, sessionNotHeldAgreed } from '../sessions.js';
 import { slotStartTimeLocal } from '../slots.js';
 import { adminReason, adminSearch } from './admins.js';
 
@@ -234,6 +234,12 @@ export const monitorSession = z.object({
   /** `sessions.review.revise` would be admitted now (FR-439). */
   correctable: z.boolean(),
   remedy: remedyMonitor.optional(),
+  /**
+   * B-FA lane x (T031; Q-a1, the owner's «موافق», 2026-12-01; Q-10 (a)): an agreed «did not happen»
+   * on this session, the phone's `sessionNotHeldAgreed`, for the label «ماتمّتش (باتفاق الطرفين)»
+   * with the reason; absent on any other session. Additive (R-API-9).
+   */
+  notHeldAgreed: sessionNotHeldAgreed.optional(),
 });
 
 /** A compensation case's reason (`disputes.reason`, the closed list of moderation's cases). */

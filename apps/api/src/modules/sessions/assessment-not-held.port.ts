@@ -74,4 +74,9 @@ export interface AssessmentSide {
     answer: 'agreed' | 'refused',
     at: Date,
   ): Promise<boolean>;
+  /**
+   * B-FA lane x (T030; Q-p2): the instant `programme.noSuitableTime` is admitted from, booking's own
+   * rule (`noTimeCancelOpensAtFor`), or null where the cancel is refused otherwise; no lock.
+   */
+  noTimeCancelOpensAt(tx: Transaction, enrollmentId: string): Promise<Date | null>;
 }

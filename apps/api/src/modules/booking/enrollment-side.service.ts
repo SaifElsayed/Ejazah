@@ -91,7 +91,9 @@ import {
 import { FIRST_SESSION_LEAD_SETTING, firstSessionLeadHours } from './nearest-slot.service.js';
 import {
   closeProgrammes,
+  NO_TIME_CANCEL_DAYS_SETTING,
   noProgrammeCardYet,
+  noTimeCancelOpensAtFor,
   type ProgrammeCloseDependencies,
   returnFreeAssessment,
 } from './programme-close.service.js';
@@ -268,6 +270,13 @@ export function createEnrollmentSide({
     returnFreeAssessment: async (tx, id, reason) =>
       (await assessmentRowOf(tx, id))?.state === 'awaiting_offer' &&
       returnFreeAssessment(tx, id, reason, programmes),
+    // B-FA lane x (Q-p2): `sessions.get`'s instant, by `programme.noSuitableTime`'s own rule.
+    noTimeCancelOpensAt: async (tx, id) =>
+      noTimeCancelOpensAtFor(
+        tx,
+        id,
+        await settings.read(NO_TIME_CANCEL_DAYS_SETTING, positiveWhole),
+      ),
     enrollmentFor: (tx, id) => store.enrollmentTermsById(tx, id),
     // 006:T008 (Q-2 (a)): the programmes before the enrollments (this file's head).
     lockEnrollments: async (tx, ids) => {

@@ -107,6 +107,17 @@ export const sessionNotHeldAgreed = z.object({
   answeredAt: z.iso.datetime(),
 });
 
+/**
+ * B-FA lane x (T030; Q-p1, the owner's «موافق», 2026-12-01): a «did not happen» claim still waiting
+ * for the other party's answer, as `sessions.get` shows it (`programmes.not_held_*`, rule 91).
+ */
+export const sessionNotHeldClaim = z.object({
+  by: z.enum(['teacher', 'student']),
+  reason: z.string().trim().min(1).max(500),
+  claimedAt: z.iso.datetime(),
+  answerBy: z.iso.datetime(),
+});
+
 /** The pre-session screen's data (FR-434), and what the session's later screens add to it. */
 export const sessionsGetOutput = z.object({
   sessionId: z.uuid(),
@@ -166,6 +177,21 @@ export const sessionsGetOutput = z.object({
    * caller's party may still postpone it (once per party); absent on other sessions. Additive (R-API-9).
    */
   assessmentPostponeOpen: z.boolean().optional(),
+  /**
+   * B-FA lane x (T030; Q-p1): the «did not happen» claim on this session still waiting for its
+   * answer, to both parties: who made it, the reason, when, and the answer's deadline (`answerBy`,
+   * the claim + `assessment_not_held_answer_hours`, the answer's own window); null once answered or
+   * from `answerBy`, and on any other session. Additive (R-API-9).
+   */
+  notHeldClaim: sessionNotHeldClaim.nullable().optional(),
+  /**
+   * B-FA lane x (T030; Q-p2): to the student of a programme's assessment awaiting its offer, after
+   * the teacher's postponement with no new time booked, the instant `programme.noSuitableTime` is
+   * admitted from (the start of the Cairo day `assessment_no_time_cancel_days` after the
+   * postponement's; the server's `no_time_wait_not_passed` rule), so the phone reads no setting;
+   * null otherwise and to the teacher. Additive (R-API-9).
+   */
+  noTimeCancelOpensAt: z.iso.datetime().nullable().optional(),
 });
 
 /**
