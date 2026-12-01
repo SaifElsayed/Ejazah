@@ -16,6 +16,8 @@
 // enrollment without one reads no `programme.get`, and a failed read says so.
 // 006:T030 (B-FA; SRS DEC-116, FR-753; ERD §15 rule 92): a recitation offer has no months (`monthCount`
 // null) and is paid in full only: «pay in full» alone, no plan to choose.
+// 006:T030 (B-FA; FR-758; Q-p3 (a)): after the teacher's second absence at the assessment, the refund
+// request of its kind while `refundRequestOpen` (`AssessmentEnd`).
 import type {
   EnrollmentProgramme,
   ProgrammeCard,
@@ -57,6 +59,7 @@ import {
   type RenewalView,
   renewInputOf,
 } from '../gates';
+import { AssessmentEnd } from './AssessmentEnd';
 
 /** FR-BOOK-12's screen, as the booking sheet reaches it. */
 const CHECKOUT_PREVIOUS_ROUTE = '/(student)/checkout/previous';
@@ -190,6 +193,9 @@ function Programme({
           }
         />
       )}
+      {programme.refundRequestOpen === true ? (
+        <AssessmentEnd enrollmentId={enrollmentId} action="requestRefund" />
+      ) : null}
       {view.autoRenewOff ? (
         <AutoRenewRow
           card={programme.card}
@@ -223,7 +229,10 @@ function useWhen(zone: string): (instant: string) => string {
   const t = useT();
   const format = useFormatters();
   return (instant) =>
-    t('common.format.dateTime', { date: format.date(instant, zone), time: format.time(instant, zone) });
+    t('common.format.dateTime', {
+      date: format.date(instant, zone),
+      time: format.time(instant, zone),
+    });
 }
 
 function OfferPart({
@@ -367,7 +376,9 @@ function PayChoice({
         />
       ) : null}
       <Button
-        label={t(plan === 'monthly' ? 'programme.student.pay.monthly' : 'programme.student.pay.inFull')}
+        label={t(
+          plan === 'monthly' ? 'programme.student.pay.monthly' : 'programme.student.pay.inFull',
+        )}
         layout="block"
         loading={busy}
         onPress={() => onPay(plan, consent)}
@@ -494,4 +505,3 @@ function AutoRenewRow({
     </View>
   );
 }
-

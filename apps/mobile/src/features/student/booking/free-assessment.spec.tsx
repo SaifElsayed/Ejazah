@@ -1,0 +1,371 @@
+// 006:T030 of specs/006-programme (B-FA; SRS DEC-115; FR-738 to FR-745; the conflict check's §2.2 and
+// §2.8): the free assessment on the booking sheet of a programme package, in Arabic and English.
+// `booking.assessment.freeStatus` on the package's track says what is drawn: the free assessments left
+// and until when, the next day another one may be booked, or the day's places taken; with no open
+// offer, the allowance used up or the period over, nothing is drawn and the pay option stays alone.
+// «احجز مجانًا» holds the chosen time keyed as the pay option does, then books it free on that hold
+// with the summary the hold answered (`booking.assessment.bookFree`, keyed), calls no gateway and
+// opens the enrollment. Each refusal of the free booking is said in its words, the sheet kept open
+// with the pay option and the allowance read again. A package that is no programme reads no allowance.
+import type {
+  BookingSlotsOutput,
+  CheckoutHoldOutput,
+  DiscoveryTeacherPackage,
+  FreeStatusOutput,
+  MeOutput,
+} from '@ijazah/contracts';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
+
+import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
+import { type MessageKey, type MessageValues, translate } from '../../../i18n';
+import { ME_QUERY_KEY } from '../../../lib/account';
+import type { Direction } from '../../../lib/direction';
+import {
+  formatCalendarDate,
+  formatDate,
+  formatWallClock,
+  formatWeekday,
+} from '../../../lib/formatters';
+import { apiError, fakeApi } from '../../shared/__tests__/api-double';
+import { BookingSheet } from './index';
+
+let mockApi = fakeApi();
+jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
+const mockNavigate = jest.fn();
+jest.mock('expo-router', () => ({
+  router: {
+    push: (route: unknown) => mockNavigate(route),
+    back: () => mockNavigate('back'),
+  },
+}));
+let mockKey = 0;
+jest.mock('expo-crypto', () => ({ randomUUID: () => `key-${String(++mockKey)}` }));
+
+const ZONE = 'Africa/Cairo';
+const QURAN = { id: '0193a6f0-0000-7000-8000-0000000000a1', nameAr: 'حفظ القرآن', nameEn: 'Quran' };
+const HOLD_ID = '0193a6f0-0000-7000-8000-0000000000f1';
+const ENROLLMENT_ID = '0193a6f0-0000-7000-8000-0000000000f2';
+const UNTIL = '2026-12-08T21:59:59.000Z';
+const NEXT_DAY = '2026-12-03';
+
+/** A recitation programme package, fee 300 (SRS DEC-116's worked example). */
+const programmePackage: DiscoveryTeacherPackage = {
+  packageId: '0193a6f0-0000-7000-8000-0000000000b9',
+  subject: QURAN,
+  track: 'recitation',
+  isProgramme: true,
+  prices: { m30_piasters: 15_000, m45_piasters: 20_000, m60_piasters: 25_000 },
+  priceRange: { lowest_piasters: 15_000, highest_piasters: 25_000 },
+  assessmentPrice_piasters: 30_000,
+};
+const fixedPackage: DiscoveryTeacherPackage = {
+  packageId: '0193a6f0-0000-7000-8000-0000000000b1',
+  subject: QURAN,
+  track: 'recitation',
+  sessionCount: 8,
+  sessionDurationMinutes: 45,
+  price_piasters: 120_000,
+  perSession_piasters: 15_000,
+};
+
+const monday = {
+  slotId: '0193a6f0-0000-7000-8000-0000000000e1',
+  dayOfWeek: 1,
+  startTimeLocal: '20:00',
+  durationMinutes: 30,
+  firstSession: { localDate: '2026-12-07', startsAt: '2026-12-07T18:00:00.000Z' },
+  lastSession: { localDate: '2026-12-07', startsAt: '2026-12-07T18:00:00.000Z' },
+} as const;
+const answer: BookingSlotsOutput = { teacherTimezone: ZONE, slots: [monday] };
+
+const summary = {
+  teacher: { teacherId: '0193a6f0-0000-7000-8000-0000000000d1', displayName: 'الشيخ أحمد' },
+  subject: QURAN,
+  track: 'recitation',
+  sessionCount: 1,
+  sessionDurationMinutes: 30,
+  price_piasters: 30_000,
+} as const;
+const held: CheckoutHoldOutput = {
+  holdId: HOLD_ID,
+  expiresAt: '2026-12-01T12:20:00.000Z',
+  payBy: '2026-12-01T12:15:00.000Z',
+  summary,
+  firstSession: monday.firstSession,
+  lastSession: monday.lastSession,
+};
+
+const me = { userId: '0193a6f0-0000-7000-8000-000000000001', timezone: ZONE } as MeOutput;
+const localeOf = (direction: Direction) => (direction === 'rtl' ? 'ar' : 'en');
+const said = (direction: Direction, key: MessageKey, values?: MessageValues) =>
+  translate(localeOf(direction), key, values);
+const ar = (key: MessageKey, values?: MessageValues) => translate('ar', key, values);
+const slotLabel = (direction: Direction) =>
+  said(direction, 'programme.student.booking.slot', {
+    slot: said(direction, 'common.format.dateTime', {
+      date: formatWeekday(monday.dayOfWeek, localeOf(direction)),
+      time: formatWallClock(monday.startTimeLocal, localeOf(direction)),
+    }),
+    minutes: monday.durationMinutes,
+  });
+const freeButton = (direction: Direction) =>
+  screen.queryByRole('button', { name: said(direction, 'student.freeAssessment.bookFree') });
+const payButton = (direction: Direction) =>
+  screen.queryByRole('button', { name: said(direction, 'student.booking.continueToPayment') });
+const remainingLine = (direction: Direction, count: number) =>
+  said(direction, 'student.freeAssessment.remaining', { count });
+const nextDayLine = (direction: Direction) =>
+  said(direction, 'student.freeAssessment.nextDay', {
+    date: formatCalendarDate(NEXT_DAY, localeOf(direction)),
+  });
+
+const status = () => mockApi.api.booking.assessment.freeStatus.query;
+const bookFree = () => mockApi.api.booking.assessment.bookFree.mutate;
+
+let queries: QueryClient;
+const onClose = jest.fn();
+const sheetFor = (item: DiscoveryTeacherPackage) => () => (
+  <QueryClientProvider client={queries}>
+    <BookingSheet item={item} onClose={onClose} />
+  </QueryClientProvider>
+);
+const sheet = sheetFor(programmePackage);
+
+beforeEach(() => {
+  mockApi = fakeApi();
+  mockApi.api.booking.slots.query.mockResolvedValue(answer);
+  mockApi.api.checkout.hold.mutate.mockResolvedValue(held);
+  bookFree().mockResolvedValue({ enrollmentId: ENROLLMENT_ID });
+  mockNavigate.mockReset();
+  onClose.mockReset();
+  mockKey = 0;
+  onlineManager.setOnline(true);
+  queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  queries.setQueryData(ME_QUERY_KEY, me);
+});
+afterEach(async () => {
+  await cleanup();
+  queries.clear();
+});
+
+const planted = (answered: FreeStatusOutput) => status().mockResolvedValue(answered);
+
+/** The sheet with its slot chosen, in `direction`. */
+async function chosen(direction: Direction): Promise<void> {
+  await renderIn(direction, sheet());
+  await fireEvent.press(await screen.findByText(slotLabel(direction)));
+}
+
+describe('what the allowance draws (FR-745)', () => {
+  it('available: the free assessments left and until when, and «احجز مجانًا» beside the pay option', async () => {
+    planted({ state: 'available', remaining: 1, until: UNTIL });
+    await inBothDirections(sheet, async (_rendered, direction) => {
+      expect(await screen.findByText(remainingLine(direction, 1))).toBeTruthy();
+      expect(
+        screen.getByText(
+          said(direction, 'student.freeAssessment.until', {
+            date: formatDate(UNTIL, ZONE, localeOf(direction)),
+          }),
+        ),
+      ).toBeTruthy();
+      await fireEvent.press(screen.getByText(slotLabel(direction)));
+      expect(freeButton(direction)).toBeTruthy();
+      expect(payButton(direction)).toBeTruthy();
+    });
+    expect(status()).toHaveBeenCalledWith({ track: 'recitation' });
+  });
+
+  it('available with no end: no «until» line', async () => {
+    planted({ state: 'available', remaining: 2, until: null });
+    await renderIn('rtl', sheet());
+    expect(await screen.findByText(remainingLine('rtl', 2))).toBeTruthy();
+    expect(screen.queryByText(/متاحة حتى/)).toBeNull();
+  });
+
+  it('wait: the next day another may be booked, and the pay option alone', async () => {
+    planted({ state: 'wait', nextDay: NEXT_DAY });
+    await inBothDirections(sheet, async (_rendered, direction) => {
+      expect(await screen.findByText(nextDayLine(direction))).toBeTruthy();
+      await fireEvent.press(screen.getByText(slotLabel(direction)));
+      expect(freeButton(direction)).toBeNull();
+      expect(payButton(direction)).toBeTruthy();
+    });
+  });
+
+  it('cap_today: the day’s places are taken, and the pay option alone', async () => {
+    planted({ state: 'cap_today' });
+    await inBothDirections(sheet, async (_rendered, direction) => {
+      expect(
+        await screen.findByText(said(direction, 'student.freeAssessment.capToday')),
+      ).toBeTruthy();
+      await fireEvent.press(screen.getByText(slotLabel(direction)));
+      expect(freeButton(direction)).toBeNull();
+      expect(payButton(direction)).toBeTruthy();
+    });
+  });
+
+  it.each(['off', 'used_up', 'period_ended'] as const)(
+    '%s: nothing of the free assessment, the pay option alone',
+    async (state) => {
+      planted({ state });
+      await inBothDirections(sheet, async (_rendered, direction) => {
+        await fireEvent.press(await screen.findByText(slotLabel(direction)));
+        await waitFor(() => expect(status()).toHaveBeenCalled());
+        expect(freeButton(direction)).toBeNull();
+        expect(payButton(direction)).toBeTruthy();
+        expect(screen.queryByText(remainingLine(direction, 1))).toBeNull();
+        expect(screen.queryByText(said(direction, 'student.freeAssessment.capToday'))).toBeNull();
+      });
+    },
+  );
+
+  it('a package that is no programme reads no allowance', async () => {
+    mockApi.api.booking.slots.query.mockResolvedValue({
+      teacherTimezone: ZONE,
+      slots: [{ ...monday, durationMinutes: 45 }],
+    });
+    await renderIn('rtl', sheetFor(fixedPackage)());
+    await screen.findByRole('button', { name: ar('student.booking.continueToPayment') });
+    expect(status()).not.toHaveBeenCalled();
+    expect(freeButton('rtl')).toBeNull();
+  });
+});
+
+describe('booking free (FR-743)', () => {
+  it('holds the time keyed, books it free on that hold with its summary, calls no gateway, and opens the enrollment', async () => {
+    planted({ state: 'available', remaining: 1, until: null });
+    await chosen('rtl');
+    await fireEvent.press(
+      await screen.findByRole('button', { name: ar('student.freeAssessment.bookFree') }),
+    );
+    await waitFor(() => expect(bookFree()).toHaveBeenCalled());
+    expect(mockApi.api.checkout.hold.mutate).toHaveBeenCalledWith({
+      packageId: programmePackage.packageId,
+      slotId: monday.slotId,
+      idempotencyKey: 'key-1',
+    });
+    expect(bookFree()).toHaveBeenCalledWith({
+      holdId: HOLD_ID,
+      quoted: {
+        price_piasters: 30_000,
+        sessionCount: 1,
+        sessionDurationMinutes: 30,
+        track: 'recitation',
+      },
+      idempotencyKey: 'key-2',
+    });
+    expect(mockApi.api.checkout.pay.mutate).not.toHaveBeenCalled();
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(mockNavigate).toHaveBeenCalledWith({
+      pathname: '/(student)/enrollments/[id]',
+      params: { id: ENROLLMENT_ID },
+    });
+  });
+
+  it('a second press after a lost answer sends the same keys', async () => {
+    planted({ state: 'available', remaining: 1, until: null });
+    bookFree().mockRejectedValueOnce(new TypeError('Network request failed'));
+    await chosen('rtl');
+    const press = async () =>
+      fireEvent.press(screen.getByRole('button', { name: ar('student.freeAssessment.bookFree') }));
+    await screen.findByRole('button', { name: ar('student.freeAssessment.bookFree') });
+    await press();
+    await waitFor(() => expect(bookFree()).toHaveBeenCalledTimes(1));
+    await press();
+    await waitFor(() => expect(bookFree()).toHaveBeenCalledTimes(2));
+    const keys = bookFree().mock.calls.map(
+      ([input]) => (input as { idempotencyKey: string }).idempotencyKey,
+    );
+    expect(keys[0]).toBe(keys[1]);
+    const holdKeys = mockApi.api.checkout.hold.mutate.mock.calls.map(
+      ([input]) => (input as { idempotencyKey: string }).idempotencyKey,
+    );
+    expect(new Set(holdKeys).size).toBe(1);
+  });
+
+  const refusals = [
+    ['free_off', 'student.freeAssessment.refused.freeOff'],
+    ['free_used_up', 'student.freeAssessment.refused.usedUp'],
+    ['free_period_ended', 'student.freeAssessment.refused.periodEnded'],
+    ['assessment_fee_unset', 'student.freeAssessment.refused.feeUnset'],
+    ['free_cap_today', 'student.freeAssessment.capToday'],
+  ] as const;
+
+  it.each(refusals)(
+    'refused %s: said in its words, the sheet open with the pay option, the allowance read again',
+    async (cause, key) => {
+      for (const direction of ['rtl', 'ltr'] as const) {
+        planted({ state: 'available', remaining: 1, until: null });
+        bookFree().mockRejectedValueOnce(apiError('CONFLICT', [{ path: 'cause', code: cause }]));
+        await chosen(direction);
+        await fireEvent.press(
+          await screen.findByRole('button', {
+            name: said(direction, 'student.freeAssessment.bookFree'),
+          }),
+        );
+        expect(await screen.findByText(said(direction, key))).toBeTruthy();
+        expect(onClose).not.toHaveBeenCalled();
+        expect(mockNavigate).not.toHaveBeenCalled();
+        expect(payButton(direction)).toBeTruthy();
+        await waitFor(() => expect(status().mock.calls.length).toBeGreaterThanOrEqual(2));
+        await cleanup();
+        status().mockClear();
+      }
+    },
+  );
+
+  it('refused free_wait_days: the next day the server names', async () => {
+    for (const direction of ['rtl', 'ltr'] as const) {
+      planted({ state: 'available', remaining: 1, until: null });
+      bookFree().mockRejectedValueOnce(
+        apiError('CONFLICT', [
+          { path: 'cause', code: 'free_wait_days' },
+          { path: 'nextDay', code: NEXT_DAY },
+        ]),
+      );
+      await chosen(direction);
+      await fireEvent.press(
+        await screen.findByRole('button', {
+          name: said(direction, 'student.freeAssessment.bookFree'),
+        }),
+      );
+      expect(await screen.findByText(nextDayLine(direction))).toBeTruthy();
+      await cleanup();
+    }
+  });
+
+  it('the pay option after a refused free booking continues on the same hold, to the checkout', async () => {
+    planted({ state: 'available', remaining: 1, until: null });
+    bookFree().mockRejectedValueOnce(
+      apiError('CONFLICT', [{ path: 'cause', code: 'free_used_up' }]),
+    );
+    await chosen('rtl');
+    await fireEvent.press(
+      await screen.findByRole('button', { name: ar('student.freeAssessment.bookFree') }),
+    );
+    await screen.findByText(ar('student.freeAssessment.refused.usedUp'));
+    await fireEvent.press(
+      screen.getByRole('button', { name: ar('student.booking.continueToPayment') }),
+    );
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/(student)/checkout'));
+    const holdKeys = mockApi.api.checkout.hold.mutate.mock.calls.map(
+      ([input]) => (input as { idempotencyKey: string }).idempotencyKey,
+    );
+    expect(holdKeys).toEqual(['key-1', 'key-1']);
+  });
+
+  it('a slot taken meanwhile is marked as the pay option marks it, and nothing is booked free', async () => {
+    planted({ state: 'available', remaining: 1, until: null });
+    mockApi.api.checkout.hold.mutate.mockRejectedValueOnce(apiError('SLOT_TAKEN'));
+    await chosen('rtl');
+    await fireEvent.press(
+      await screen.findByRole('button', { name: ar('student.freeAssessment.bookFree') }),
+    );
+    expect(
+      await screen.findByText(ar('student.booking.slotTaken', { slot: slotLabel('rtl') })),
+    ).toBeTruthy();
+    expect(bookFree()).not.toHaveBeenCalled();
+  });
+});
