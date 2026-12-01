@@ -12,9 +12,10 @@
 // once merged (R-API-9).
 import { z } from 'zod';
 
-import { checkoutUrl } from './checkout.js';
+import { checkoutQuotedSummary, checkoutUrl } from './checkout.js';
 import { idempotencyKey } from './idempotency-key.js';
-import { programmePrices, sessionLengthMinutes } from './packages.js';
+import { calendarDate } from './onboarding.js';
+import { packageTrack, programmePrices, sessionLengthMinutes } from './packages.js';
 
 /**
  * The most offer sessions a programme may have (R-506, analyze U-6): a definition of the contract,
@@ -303,6 +304,65 @@ export const programmeActionInput = z.object({
 /** `programme.autoRenewOff`'s and `programme.cancel`'s answer. */
 export const programmeActionOutput = z.object({ ok: z.literal(true) });
 
+// 006:T026 of specs/006-programme (B-FA; SRS DEC-115; FR-738 to FR-745; the conflict check's
+// §2.2): the free assessment, `booking.assessment.bookFree` and `booking.assessment.freeStatus`.
+// Additive (R-API-9).
+
+/**
+ * `booking.assessment.bookFree`: the student's own open hold of a programme package booked free
+ * under the track's open offer, with what the checkout showed (the fee and the length, as Pay sends
+ * it; the package is compared again under the locks, `SUMMARY_CHANGED`). Keyed. No gateway order
+ * is created: the enrollment is confirmed and its session 1 written (FR-743).
+ */
+export const bookFreeInput = z.object({
+  holdId: z.uuid(),
+  quoted: checkoutQuotedSummary,
+  idempotencyKey,
+});
+
+/** The confirmed enrollment the free booking wrote; its programme `awaiting_offer`, `free`. */
+export const bookFreeOutput = z.object({ enrollmentId: z.uuid() });
+
+/**
+ * `booking.assessment.bookFree`'s `CONFLICT` causes (`details.cause`), in the order they are read
+ * (FR-738 to FR-742): no open offer of the track or its end date passed; the student's counted free
+ * assessments in the offer at the count; the offer's period over; fewer than N Cairo days since the
+ * last counted one (`details.nextDay`, the next allowed Cairo day); the track's daily cap reached;
+ * the track's fee unset. Today's hold refusals stand beside them (`HOLD_EXPIRED`, `SUMMARY_CHANGED`,
+ * `SLOT_TAKEN`, `NOT_BOOKABLE`, `ACCOUNT_NOT_ACTIVE`).
+ */
+export const bookFreeRefusal = z.enum([
+  'free_off',
+  'free_used_up',
+  'free_period_ended',
+  'free_wait_days',
+  'free_cap_today',
+  'assessment_fee_unset',
+]);
+
+/** `booking.assessment.freeStatus`: the student's free allowance on a track, for the booking sheet. */
+export const freeStatusInput = z.object({ track: packageTrack });
+
+/**
+ * The student's free allowance (FR-745), shown only while the track's offer is open: `off` shows
+ * nothing (no open offer, or the fee unset); `available` with the free assessments left and the
+ * instant the allowance lasts to (the period's end or the offer's end date, the earlier; null with
+ * neither); `wait` with the next allowed Cairo day; `cap_today`; `used_up` and `period_ended`, the
+ * pay option alone.
+ */
+export const freeStatusOutput = z.discriminatedUnion('state', [
+  z.object({ state: z.literal('off') }),
+  z.object({
+    state: z.literal('available'),
+    remaining: z.int().positive(),
+    until: z.iso.datetime().nullable(),
+  }),
+  z.object({ state: z.literal('wait'), nextDay: calendarDate }),
+  z.object({ state: z.literal('cap_today') }),
+  z.object({ state: z.literal('used_up') }),
+  z.object({ state: z.literal('period_ended') }),
+]);
+
 export type ProgrammeState = z.infer<typeof programmeState>;
 export type ProgrammePlan = z.infer<typeof programmePlan>;
 export type ProgrammeRequestKind = z.infer<typeof programmeRequestKind>;
@@ -329,3 +389,8 @@ export type ProgrammeCancelRefusal = z.infer<typeof programmeCancelRefusal>;
 export type ProgrammeAutoRenewOffRefusal = z.infer<typeof programmeAutoRenewOffRefusal>;
 export type ProgrammeActionInput = z.infer<typeof programmeActionInput>;
 export type ProgrammeActionOutput = z.infer<typeof programmeActionOutput>;
+export type BookFreeInput = z.infer<typeof bookFreeInput>;
+export type BookFreeOutput = z.infer<typeof bookFreeOutput>;
+export type BookFreeRefusal = z.infer<typeof bookFreeRefusal>;
+export type FreeStatusInput = z.infer<typeof freeStatusInput>;
+export type FreeStatusOutput = z.infer<typeof freeStatusOutput>;
