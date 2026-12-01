@@ -15,6 +15,7 @@ import { describe, expect, it } from 'vitest';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
+import { assessmentOutcomeHeld } from './programme-close.service.js';
 import {
   checkedProgrammeRenew,
   createProgrammeAdminReads,
@@ -851,5 +852,83 @@ describe('programmes.get (006:T018, FR-727)', () => {
   it('answers NOT_FOUND for an enrollment with no programme', async () => {
     const { store } = adminStoreOf();
     await expect(adminReads(store).get(tx, id(9))).rejects.toEqual(new DomainError('NOT_FOUND'));
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 006:T029 (B-FA; SRS DEC-118; FR-756; the owner's Q-13 (a); the coordinator's Q-s10 (a) of
+// 2026-12-01): `programme.get`'s offer window and the administrator's «was the assessment held» read
+// session 1's outcome `waiting` while a «did not happen» claim waits, for at most
+// `assessment_not_held_answer_hours` (48). The example: the assessment delivered 2026-12-09 18:00Z,
+// the claim 2026-12-09 20:00Z, unanswered; an administrator's extension 2026-12-11 12:00Z keeps the
+// offer open to 2026-12-12 12:00Z. At 47 h 59 min the claim holds; from 48 h it no longer does.
+
+const CLAIMED_AT = new Date('2026-12-09T20:00:00Z');
+const CLAIM_HOLDS_AT = new Date('2026-12-11T19:59:00Z');
+const CLAIM_LAPSED_AT = new Date('2026-12-11T20:00:00Z');
+
+/** The store's outcome read bound to the shared reader: the claim unanswered, its clock at `now`. */
+function heldOutcomeAt(now: Date): ProgrammeReadStore['assessmentOutcome'] {
+  return (readTx, enrollmentId, answerHours) =>
+    assessmentOutcomeHeld(readTx, enrollmentId, answerHours, {
+      claimOf: async () => ({
+        by: 'teacher',
+        at: CLAIMED_AT,
+        reason: 'لم تتم',
+        sessionId: id(8),
+        answer: null,
+        answeredAt: null,
+      }),
+      clock: async () => now,
+      outcome: async (_tx, _id, context) =>
+        context?.claimWaiting === true
+          ? { kind: 'waiting' }
+          : { kind: 'delivered', endsAt: ASSESSMENT_END },
+    });
+}
+
+describe('a claim holds the outcome for at most the answer hours, per reader (006:T029, Q-s10 (a))', () => {
+  describe('programme.get’s offer window (offerTerms)', () => {
+    const awaiting: ProgrammeView = {
+      ...VIEW,
+      state: 'awaiting_offer',
+      offer: null,
+      plan: null,
+      monthsPaid: 0,
+      monthCount: null,
+      payByAt: null,
+    };
+    const storeAt = (now: Date) =>
+      readStoreOf({
+        viewOf: async () => awaiting,
+        clock: async () => now,
+        assessmentOutcome: heldOutcomeAt(now),
+        lastExtendedAt: async () => new Date('2026-12-11T12:00:00Z'),
+      });
+
+    it('answers the teacher null 47 h 59 min after the claim', async () => {
+      expect((await read(TEACHER, { store: storeAt(CLAIM_HOLDS_AT) })).offerTerms).toBeNull();
+    });
+
+    it('answers the teacher the terms from 48 h on, within the extension', async () => {
+      expect((await read(TEACHER, { store: storeAt(CLAIM_LAPSED_AT) })).offerTerms).toEqual(
+        OFFER_TERMS,
+      );
+    });
+  });
+
+  describe('the administrator’s reads (held)', () => {
+    const queueAt = async (now: Date) => {
+      const { store } = adminStoreOf({ assessmentOutcome: heldOutcomeAt(now) });
+      return (await adminReads(store).queue(tx, { filter: 'no_offer' })).items[0]?.request;
+    };
+
+    it('says on a no_offer item the assessment was not held 47 h 59 min after the claim', async () => {
+      expect(await queueAt(CLAIM_HOLDS_AT)).toMatchObject({ assessmentHeld: false });
+    });
+
+    it('says it was held from 48 h on', async () => {
+      expect(await queueAt(CLAIM_LAPSED_AT)).toMatchObject({ assessmentHeld: true });
+    });
   });
 });

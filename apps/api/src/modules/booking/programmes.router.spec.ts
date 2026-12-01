@@ -663,18 +663,30 @@ describe("'programme.get' callers (006:T018)", () => {
 // `programme.noSuitableTime` and `programme.requestRefund`, keyed mutations of the student kind.
 // Written before the procedures, run red first.
 describe("'programme.noSuitableTime' and 'programme.requestRefund' callers (006:T029)", () => {
-  it.each(['noSuitableTime', 'requestRefund'] as const)(
-    "refuses an anonymous caller UNAUTHENTICATED and a teacher FORBIDDEN before the service: 'programme.%s'",
-    async (name) => {
-      const anonymous = callerAs(null);
-      await expect(anonymous.caller.programme[name](ACTION)).rejects.toEqual(
-        refused('UNAUTHENTICATED'),
-      );
-      const teacher = callerAs(sessionOf('approved'));
-      await expect(teacher.caller.programme[name](ACTION)).rejects.toEqual(refused('FORBIDDEN'));
-      expect([...anonymous.calls, ...teacher.calls]).toEqual([]);
-    },
-  );
+  // Each path named in its own test, as the authorization-test gate reads it (T028).
+  it("refuses an anonymous caller UNAUTHENTICATED and a teacher FORBIDDEN before the service: 'programme.noSuitableTime'", async () => {
+    const anonymous = callerAs(null);
+    await expect(anonymous.caller.programme.noSuitableTime(ACTION)).rejects.toEqual(
+      refused('UNAUTHENTICATED'),
+    );
+    const teacher = callerAs(sessionOf('approved'));
+    await expect(teacher.caller.programme.noSuitableTime(ACTION)).rejects.toEqual(
+      refused('FORBIDDEN'),
+    );
+    expect([...anonymous.calls, ...teacher.calls]).toEqual([]);
+  });
+
+  it("refuses an anonymous caller UNAUTHENTICATED and a teacher FORBIDDEN before the service: 'programme.requestRefund'", async () => {
+    const anonymous = callerAs(null);
+    await expect(anonymous.caller.programme.requestRefund(ACTION)).rejects.toEqual(
+      refused('UNAUTHENTICATED'),
+    );
+    const teacher = callerAs(sessionOf('approved'));
+    await expect(teacher.caller.programme.requestRefund(ACTION)).rejects.toEqual(
+      refused('FORBIDDEN'),
+    );
+    expect([...anonymous.calls, ...teacher.calls]).toEqual([]);
+  });
 
   it("hands the service the student's own account and the input, and strips what the output does not name: 'programme.noSuitableTime', 'programme.requestRefund'", async () => {
     const { caller, calls } = callerAs(sessionOf('student'));
