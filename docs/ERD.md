@@ -730,13 +730,16 @@ One release of a teacher's share per enrollment and milestone (SRS DEC-81, DEC-8
 | id | uuid | PK |
 | enrollment_id | FK → enrollments | Unique with `milestone` (§15 rule 62) |
 | teacher_user_id | FK → users | The enrollment's teacher, for the per-teacher lists; indexed |
-| milestone | enum recitation_end · ijazah_half · ijazah_end · teacher_dropout · student_complaint_close · assessment · programme_stopped · direct_end | `share_release_milestone`: a recitation package's end; on the ijazah track, half the sessions delivered and the end; a recitation package closed on the teacher's dropout (`teacher_ended`, `absence_termination`); a package closed on a complaint against the student (`student_fault_confirmed`, `student_banned`) (Q-5 (a)). `assessment`: a programme's assessment when the student does not continue; `programme_stopped`: a programme closed by an approved stop (R-512, DEC-94; 006:T001, changelog row 65) |
+| milestone | enum recitation_end · ijazah_half · ijazah_end · teacher_dropout · student_complaint_close · assessment · programme_stopped · direct_end · dropout_excused | `share_release_milestone`: a recitation package's end; on the ijazah track, half the sessions delivered and the end; a recitation package closed on the teacher's dropout (`teacher_ended`, `absence_termination`); a package closed on a complaint against the student (`student_fault_confirmed`, `student_banned`) (Q-5 (a)). `assessment`: a programme's assessment when the student does not continue; `programme_stopped`: a programme closed by an approved stop (R-512, DEC-94; 006:T001, changelog row 65) |
 | amount_piasters | bigint | Above zero (§15 rule 62) |
 | due_at | timestamptz | When it fell due by its milestone's rule, not when the sweep wrote it |
 | refund_taken_off_piasters | bigint, default 0 | The teacher's share of the refunds an end release (`recitation_end`, `ijazah_end`, `programme_stopped`) took off when it was written; 0 on every other milestone (§15 rule 83). A refund recorded after it is the platform's: the teacher's «عليك» shows this share only (SRS DEC-98; `specs/003-booking/tasks.md` T127) |
 | created_at | timestamptz | |
 | marked_at | timestamptz, nullable | When an administrator marked it executed in the gateway's dashboard; set once, by a conditional update. Both or neither with `marked_by_admin_id` (§15 rule 63) |
 | marked_by_admin_id | FK → admin_users, nullable | Who marked it; indexed |
+| cancelled_at | timestamptz, nullable | 006:T032 (SRS DEC-120; the owner's (b)): when an administrator cancelled an unmarked `dropout_excused` release; the three cancel columns set together, never on a marked row, only on `dropout_excused` (§15 rule 94, `teacher_share_releases_cancel_check`); a cancelled row is left out of every read of the releases, its history the audit row's |
+| cancelled_by_admin_id | FK → admin_users, nullable | Who cancelled it, as `marked_by_admin_id` (ON DELETE RESTRICT); indexed |
+| cancel_reason | text, nullable | Why, 1 to 500 characters (§15 rule 94) |
 
 ### `programme_cards`
 
@@ -1127,6 +1130,8 @@ Beyond PKs, uniques and FK indexes, these carry the hot paths and the booking gu
 | `ijazah_requests (status, created_at)` | The administrators' queue of requests (Phase 4, changelog row 47) |
 | `ijazah_requests (enrollment_id) WHERE status IN ('awaiting_student_name', 'pending')` partial unique | One open request per enrollment (§15 rule 53; Phase 4) |
 | `free_assessment_offers (track) WHERE ended_at IS NULL` partial unique, `free_assessment_offers_one_open_key` | One open free offer per track; two turn-ons at once leave one (§15 rule 88; 006:T024, changelog row 86) |
+| `teacher_share_releases (enrollment_id, milestone) WHERE milestone <> 'dropout_excused'` partial unique, `teacher_share_releases_enrollment_id_milestone_key` | One release per enrollment and milestone, every milestone but the excused one (§15 rule 62 as amended; 006:T032, changelog row 91); it serves the enrollment's foreign key too |
+| `teacher_share_releases (enrollment_id) WHERE milestone = 'dropout_excused' AND cancelled_at IS NULL` partial unique, `teacher_share_releases_dropout_excused_live_key` | One live excused release per enrollment (§15 rule 94; 006:T032); the add's backstop behind the enrollment's lock |
 | `enrollments (id, snapshot_track)` unique, `enrollments_id_snapshot_track_key` | The key `programmes`' composite foreign key references, which keeps a programme's track its enrollment's (§15 rule 92; ADR 0027; changelog row 88) |
 | `user_reports (reporter_user_id, reported_user_id, context) WHERE status = 'open'` partial unique | One open report per reporter, reported user and context (§15 rule 56; Phase 4) |
 | `gender_flags (flagged_user_id) WHERE status = 'open'` partial unique | One open flag per user (§15 rule 57; Phase 4) |

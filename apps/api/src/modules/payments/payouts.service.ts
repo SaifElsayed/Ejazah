@@ -21,6 +21,12 @@
 // `mark`: keyed (`payouts.mark`, `runOn` on the call's transaction); one conditional update `WHERE
 // marked_at IS NULL`, so two marks at once mark once; an unknown release is refused `NOT_FOUND`, one
 // already marked `CONFLICT` (Q-B1-11); each refusal and the mark log one line of ids and a reason.
+//
+// 006:T032 (B-FA; SRS DEC-120, FR-762; the owner's «ب» on DEC-119's excuse and his (b), 2026-12-01):
+// `addExcused`, an excused release on a recitation teacher's dropout, at most the cap (`excusedCapOf`),
+// one live per enrollment, due at once; `cancelExcused`, an unmarked one cancelled, the row kept. A mark
+// of a cancelled one is refused `cancelled`. Each refusal and each write log one line of ids and a
+// reason; the amounts and the reasons are the audit entries'. Nothing moves money.
 import type {
   PayoutDeduction,
   PayoutFigures,
@@ -29,6 +35,8 @@ import type {
   PayoutsListInput,
   PayoutsListItem,
   PayoutsListOutput,
+  PayoutsAddExcusedInput,
+  PayoutsCancelExcusedInput,
   PayoutsMarkInput,
   PayoutsUnmarkInput,
 } from '@ijazah/contracts/admin';
@@ -37,7 +45,15 @@ import type {
   ShareReleaseState,
   TeacherDuesGetOutput,
 } from '@ijazah/contracts';
-import { lowest, type Piasters, piasters, shareLeft, sumOf, toPlainNumber } from '@ijazah/money';
+import {
+  isPiasters,
+  lowest,
+  type Piasters,
+  piasters,
+  shareLeft,
+  sumOf,
+  toPlainNumber,
+} from '@ijazah/money';
 import { localDateIn, startOfLocalDay } from '@ijazah/time';
 import { z } from 'zod';
 
@@ -53,7 +69,13 @@ import { enrollmentIdsOfTeacher } from '../booking/index.js';
 import type { EnrollmentCase } from '../moderation/index.js';
 import { displayNamesOf, payoutRecipientOf } from '../identity/index.js';
 import {
+  type CheckedRelease,
+  type ExcusedCancel,
+  cancelExcusedRelease,
+  insertExcusedRelease,
+  lockForExcuse,
   markRelease,
+  type NewExcusedRelease,
   unmarkRelease,
   type ReleaseRow,
   releaseById,
@@ -66,6 +88,8 @@ import {
 import {
   awaitedOrdersOf,
   END_RELEASES,
+  type ExcusedCap,
+  excusedCapOf,
   plannedReleases,
   programmeSharesOf,
   type RefundPart,
@@ -95,6 +119,18 @@ const MASK = '••••';
 
 const MARK_SCOPE = 'payouts.mark';
 const UNMARK_SCOPE = 'payouts.unmark';
+const ADD_EXCUSED_SCOPE = 'payouts.addExcused';
+const CANCEL_EXCUSED_SCOPE = 'payouts.cancelExcused';
+
+/** 006:T032: why an excused release's add or cancel, or a mark of a cancelled one, was refused. */
+type ExcusedRefusal =
+  | 'amount_invalid'
+  | 'not_recitation'
+  | 'not_teacher_dropout'
+  | 'excused_live'
+  | 'above_cap'
+  | 'not_excused'
+  | 'cancelled';
 
 /** 006:T018 (FU-E1): a paid order a release draws from, and the amount from it. */
 export interface ReleaseDraw {
@@ -303,13 +339,26 @@ export interface PayoutsStore {
   ): Promise<readonly ReleaseRow[]>;
   namesOf(tx: Transaction, userIds: readonly string[]): Promise<ReadonlyMap<string, string>>;
   payoutReferenceOf(tx: Transaction, teacherUserId: string): Promise<string | null>;
-  releaseById(tx: Transaction, releaseId: string): Promise<ReleaseRow | null>;
+  /** 006:T032: the release with its cancel's instant, which the mark and the cancel refuse on. */
+  releaseById(tx: Transaction, releaseId: string): Promise<CheckedRelease | null>;
   markRelease(
     tx: Transaction,
     mark: { readonly releaseId: string; readonly adminId: string; readonly at: Date },
   ): Promise<boolean>;
   /** The undo of a mark: true when this call cleared it. */
   unmarkRelease(tx: Transaction, releaseId: string): Promise<boolean>;
+  /**
+   * 006:T032 (kernel.md, `payouts.addExcused`'s row): the teacher's account key-shared, then the
+   * enrollment's row locked `FOR UPDATE`, in the one order (T005's rule 2).
+   */
+  lockForExcuse(
+    tx: Transaction,
+    ids: { readonly teacherUserId: string; readonly enrollmentId: string },
+  ): Promise<void>;
+  /** 006:T032: writes the excused release, due at once; answers it. */
+  insertExcused(tx: Transaction, release: NewExcusedRelease): Promise<ReleaseRow>;
+  /** 006:T032 (the owner's (b)): the cancel of an unmarked excused release; true when this call did it. */
+  cancelExcused(tx: Transaction, cancel: ExcusedCancel): Promise<boolean>;
 }
 
 /** The store over payments' queries and the owners' entries; the cipher decrypts the reference. */
@@ -326,6 +375,9 @@ export function payoutsStoreOver(cipher: Pick<ColumnCipher, 'decrypt'>): Payouts
     releaseById,
     markRelease,
     unmarkRelease,
+    lockForExcuse,
+    insertExcused: insertExcusedRelease,
+    cancelExcused: cancelExcusedRelease,
   };
 }
 
@@ -347,7 +399,13 @@ export type MarkOutcome = {
   readonly release: MarkedRelease;
 };
 
-/** The teacher's read and the administrator's four procedures. */
+/**
+ * 006:T032: an excused release's add or cancel, as its audit entry names it: the release and, on an
+ * add, the cap in force then (SRS DEC-120: «the cap in force then», kept in the audit row).
+ */
+export type ExcusedOutcome = MarkOutcome & { readonly cap_piasters?: Piasters };
+
+/** The teacher's read and the administrator's six procedures. */
 export interface Payouts {
   /** `teacher.dues.get`: the caller's own releases and his share of each refund. */
   teacherDues(tx: Transaction, teacherUserId: string): Promise<TeacherDuesGetOutput>;
@@ -367,6 +425,18 @@ export interface Payouts {
     adminId: string,
     input: PayoutsUnmarkInput,
   ): Promise<MarkOutcome & { readonly replayed: boolean }>;
+  /** 006:T032: `payouts.addExcused`, keyed; the release written and the cap, for the audit entry. */
+  addExcused(
+    tx: Transaction,
+    adminId: string,
+    input: PayoutsAddExcusedInput,
+  ): Promise<ExcusedOutcome & { readonly replayed: boolean }>;
+  /** 006:T032: `payouts.cancelExcused`, keyed; the release cancelled, for the audit entry. */
+  cancelExcused(
+    tx: Transaction,
+    adminId: string,
+    input: PayoutsCancelExcusedInput,
+  ): Promise<ExcusedOutcome & { readonly replayed: boolean }>;
 }
 
 /** The release `row` as a mark's or an unmark's outcome names it. */
@@ -424,15 +494,17 @@ export function createPayouts({
   const refusal = (
     ids: Readonly<Record<string, string>>,
     code: 'NOT_FOUND' | 'CONFLICT',
-    reason: 'no_release' | 'already_marked' | 'not_marked',
-    call: 'mark' | 'unmark' = 'mark',
+    reason: 'no_release' | 'no_enrollment' | 'already_marked' | 'not_marked' | ExcusedRefusal,
+    call: 'mark' | 'unmark' | 'excused add' | 'excused cancel' = 'mark',
   ): DomainError => {
     log.info({ ...ids, errorCode: code, reason }, `A payout release's ${call} was refused`);
+    // 006:T032: an add's refusal names the enrollment; every other, the release.
+    const path = call === 'excused add' ? 'enrollmentId' : 'releaseId';
     return markRefusalLogged(
       new DomainError(
         code,
         undefined,
-        code === 'CONFLICT' ? { details: [{ path: 'releaseId', code: reason }] } : undefined,
+        code === 'CONFLICT' ? { details: [{ path, code: reason }] } : undefined,
       ),
     );
   };
@@ -677,7 +749,13 @@ export function createPayouts({
           const release = await store.releaseById(on, releaseId);
           if (release === null) throw refusal(ids, 'NOT_FOUND', 'no_release');
           if (!(await store.markRelease(on, { releaseId, adminId, at }))) {
-            throw refusal(ids, 'CONFLICT', 'already_marked');
+            // 006:T032 (the review session's amendment 1): a cancelled excused release by name.
+            const after = await store.releaseById(on, releaseId);
+            throw refusal(
+              ids,
+              'CONFLICT',
+              after === null || after.cancelledAt === null ? 'already_marked' : 'cancelled',
+            );
           }
           log.info(
             {
@@ -721,6 +799,115 @@ export function createPayouts({
             "A release of the teacher's share was unmarked",
           );
           // The figures of the read before the write (T126): the unmark clears the mark only.
+          return markOutcomeOf(release);
+        },
+      );
+      return { ...outcome, replayed };
+    },
+
+    // 006:T032 (SRS DEC-120, FR-762; kernel.md, `payouts.addExcused`'s row): keyed on the kind's
+    // transaction; the amount judged before any read; the account key-shared and the enrollment
+    // locked, then its releases' facts read and judged under the lock (T005's rule 1): the cap, the
+    // one live excused release; the row written due at the database's instant. No gateway call.
+    addExcused: async (
+      tx,
+      adminId,
+      { enrollmentId, amount_piasters: requested, reason, idempotencyKey },
+    ) => {
+      const { outcome, replayed } = await idempotency.runOn<ExcusedOutcome>(
+        tx,
+        {
+          scope: ADD_EXCUSED_SCOPE,
+          key: idempotencyKey,
+          actorId: adminId,
+          input: { enrollmentId, amount_piasters: requested, reason },
+        },
+        async (on) => {
+          const ids = { adminId, enrollmentId };
+          const refuse = (cause: ExcusedRefusal) =>
+            refusal(ids, 'CONFLICT', cause, 'excused add');
+          if (!isPiasters(requested) || requested === 0) {
+            throw refuse('amount_invalid');
+          }
+          const amount_piasters = piasters(requested);
+          const enrollment = (await store.reads.enrollmentsAmong(on, [enrollmentId])).get(
+            enrollmentId,
+          );
+          if (enrollment === undefined) {
+            throw refusal(ids, 'NOT_FOUND', 'no_enrollment', 'excused add');
+          }
+          await store.lockForExcuse(on, {
+            teacherUserId: enrollment.teacherUserId,
+            enrollmentId,
+          });
+          if (enrollment.track !== 'recitation') throw refuse('not_recitation');
+          const [one] = await releasesAmong(on, [enrollmentId], store.reads);
+          // With no paid order there is nothing the teacher would have had: the cap is nothing.
+          const cap: ExcusedCap =
+            one === undefined
+              ? { cause: 'capped', cap_piasters: piasters(0) }
+              : excusedCapOf(one.facts);
+          if (cap.cause !== 'capped') throw refuse(cap.cause);
+          if (one?.written.some(({ milestone }) => milestone === 'dropout_excused') === true) {
+            throw refuse('excused_live');
+          }
+          if (amount_piasters > cap.cap_piasters) throw refuse('above_cap');
+          const at = await clock(on);
+          const row = await store.insertExcused(on, {
+            enrollmentId,
+            teacherUserId: enrollment.teacherUserId,
+            amount_piasters,
+            dueAt: at,
+          });
+          // Ids only: the reason and the amounts are the audit entry's, never a log line's.
+          log.info(
+            { adminId, enrollmentId, releaseId: row.id, teacherUserId: row.teacherUserId },
+            "An excused release of the teacher's share was added",
+          );
+          return { ...markOutcomeOf(row), cap_piasters: cap.cap_piasters };
+        },
+      );
+      return { ...outcome, replayed };
+    },
+
+    // 006:T032 (the owner's (b); kernel.md, `payouts.cancelExcused`'s row): keyed; the release read
+    // with no lock, then its one conditional update (`cancelExcused`), so a cancel and a mark at once:
+    // exactly one wins; a refusal read again after the update, by its cause.
+    cancelExcused: async (tx, adminId, { releaseId, reason, idempotencyKey }) => {
+      const { outcome, replayed } = await idempotency.runOn<ExcusedOutcome>(
+        tx,
+        {
+          scope: CANCEL_EXCUSED_SCOPE,
+          key: idempotencyKey,
+          actorId: adminId,
+          input: { releaseId, reason },
+        },
+        async (on) => {
+          const ids = { adminId, releaseId };
+          const release = await store.releaseById(on, releaseId);
+          if (release === null) throw refusal(ids, 'NOT_FOUND', 'no_release', 'excused cancel');
+          if (release.milestone !== 'dropout_excused') {
+            throw refusal(ids, 'CONFLICT', 'not_excused', 'excused cancel');
+          }
+          const at = await clock(on);
+          if (!(await store.cancelExcused(on, { releaseId, adminId, at, reason }))) {
+            const after = await store.releaseById(on, releaseId);
+            throw refusal(
+              ids,
+              'CONFLICT',
+              after === null || after.cancelledAt === null ? 'already_marked' : 'cancelled',
+              'excused cancel',
+            );
+          }
+          log.info(
+            {
+              adminId,
+              releaseId,
+              enrollmentId: release.enrollmentId,
+              teacherUserId: release.teacherUserId,
+            },
+            "An excused release of the teacher's share was cancelled",
+          );
           return markOutcomeOf(release);
         },
       );

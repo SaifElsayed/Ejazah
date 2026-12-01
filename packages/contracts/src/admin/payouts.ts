@@ -137,6 +137,36 @@ export const payoutsUnmarkInput = z.object({
   idempotencyKey,
 });
 
+/**
+ * 006:T032 (B-FA; SRS DEC-120, FR-762; ERD §15 rule 94): an excused release's and its cancel's
+ * reason, 1 to 500 characters, the cancel column's bound.
+ */
+const excusedReason = z.string().trim().min(1).max(500);
+
+/**
+ * 006:T032 (the owner's «ب» on DEC-119's excuse, 2026-12-01): an administrator's excused release
+ * («صرف بعذر») on a recitation teacher's dropout, keyed. The amount crosses as a number the service
+ * judges: not whole piasters above zero is `CONFLICT` `amount_invalid`, as T032 words it; above the
+ * cap `above_cap`. Refused too: `not_recitation`, `not_teacher_dropout`, `excused_live`.
+ */
+export const payoutsAddExcusedInput = z.object({
+  enrollmentId: z.uuid(),
+  amount_piasters: z.number(),
+  reason: excusedReason,
+  idempotencyKey,
+});
+
+/**
+ * 006:T032 (the owner's (b), 2026-12-01): the cancel of an unmarked excused release, keyed, with a
+ * reason; the row is kept and the correct amount may be added again. Refused `NOT_FOUND` for an
+ * unknown release, `CONFLICT` `not_excused`, `already_marked` or `cancelled`.
+ */
+export const payoutsCancelExcusedInput = z.object({
+  releaseId: z.uuid(),
+  reason: excusedReason,
+  idempotencyKey,
+});
+
 export type PayoutFigures = z.infer<typeof payoutFigures>;
 export type PayoutsListInput = z.infer<typeof payoutsListInput>;
 export type PayoutsListItem = z.infer<typeof payoutsListItem>;
@@ -148,3 +178,5 @@ export type PayoutDeduction = z.infer<typeof payoutDeduction>;
 export type PayoutsGetOutput = z.infer<typeof payoutsGetOutput>;
 export type PayoutsMarkInput = z.infer<typeof payoutsMarkInput>;
 export type PayoutsUnmarkInput = z.infer<typeof payoutsUnmarkInput>;
+export type PayoutsAddExcusedInput = z.infer<typeof payoutsAddExcusedInput>;
+export type PayoutsCancelExcusedInput = z.infer<typeof payoutsCancelExcusedInput>;

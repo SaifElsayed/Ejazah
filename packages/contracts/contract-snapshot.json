@@ -143,6 +143,7 @@
       "shareReleaseMilestone": [
         "assessment",
         "direct_end",
+        "dropout_excused",
         "ijazah_end",
         "ijazah_half",
         "programme_stopped",
@@ -363,6 +364,7 @@
       "ShareReleaseMilestone": [
         "assessment",
         "direct_end",
+        "dropout_excused",
         "ijazah_end",
         "ijazah_half",
         "programme_stopped",
@@ -2483,6 +2485,27 @@
           "$.nextCursor": { "type": "string" }
         }
       },
+      "payouts.addExcused": {
+        "input": {
+          "$": { "type": "object" },
+          "$.amount_piasters": { "required": true, "type": "number" },
+          "$.enrollmentId": { "required": true, "type": "string" },
+          "$.idempotencyKey": { "required": true, "type": "string" },
+          "$.reason": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": { "$": { "type": "unknown" } }
+      },
+      "payouts.cancelExcused": {
+        "input": {
+          "$": { "type": "object" },
+          "$.idempotencyKey": { "required": true, "type": "string" },
+          "$.reason": { "required": true, "type": "string" },
+          "$.releaseId": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": { "$": { "type": "unknown" } }
+      },
       "payouts.get": {
         "input": {
           "$": { "type": "object" },
@@ -2527,6 +2550,7 @@
             "values": [
               "assessment",
               "direct_end",
+              "dropout_excused",
               "ijazah_end",
               "ijazah_half",
               "programme_stopped",
@@ -6060,6 +6084,7 @@
             "values": [
               "assessment",
               "direct_end",
+              "dropout_excused",
               "ijazah_end",
               "ijazah_half",
               "programme_stopped",

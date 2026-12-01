@@ -7,11 +7,20 @@
 // run twice, write one row; the insert answers only the rows it wrote, for the sweep's one log line
 // each. The mark is one conditional update `WHERE marked_at IS NULL` (rule 63's pair set together),
 // so two marks at once mark once: the second updates nothing.
+//
+// 006:T032 (B-FA; SRS DEC-120; the owner's (b); the review session's amendments 1 and 2; ERD §15 rules
+// 62 as amended and 94): a cancelled excused release is invisible to every read of the releases
+// (`releasesOf`, `releasesAfter`: the due lists, the teacher's dues, the totals, the case amount's
+// releases already made, the sweep's written ones), its history the audit row's; `releaseById`
+// answers it with its cancel's instant, so a mark or a cancel refuses it by name. The mark's
+// conditional update adds `cancelled_at IS NULL`; the cancel is one conditional update `WHERE
+// milestone = 'dropout_excused' AND marked_at IS NULL AND cancelled_at IS NULL`, so a cancel and a
+// mark at once: exactly one wins, the second updating nothing.
 import type { ShareReleaseMilestone } from '@ijazah/contracts';
 import { type Piasters, piasters, toPlainNumber } from '@ijazah/money';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
-import { keyShareRows } from '../../platform/db/row-lock.js';
+import { keyShareRows, lockRows } from '../../platform/db/row-lock.js';
 
 type Client = Pick<Transaction, 'payment' | 'teacherShareRelease'>;
 
@@ -255,7 +264,8 @@ export async function releasesOf(
 ): Promise<readonly ReleaseRow[]> {
   if (enrollmentIds.length === 0) return [];
   const rows = await tx.teacherShareRelease.findMany({
-    where: { enrollmentId: { in: [...enrollmentIds] } },
+    // 006:T032: a cancelled excused release is no release (rule 94).
+    where: { enrollmentId: { in: [...enrollmentIds] }, cancelledAt: null },
     orderBy: { id: 'asc' },
     select: {
       id: true,
@@ -278,7 +288,8 @@ export async function releasesAfter(
   take: number,
 ): Promise<readonly ReleaseRow[]> {
   const rows = await tx.teacherShareRelease.findMany({
-    where: after === undefined ? {} : { id: { gt: after } },
+    // 006:T032: a cancelled excused release is no release (rule 94).
+    where: after === undefined ? { cancelledAt: null } : { id: { gt: after }, cancelledAt: null },
     orderBy: { id: 'asc' },
     take,
     select: {
@@ -344,8 +355,11 @@ export async function insertDueReleases(
   return rows.map(releaseOf);
 }
 
-/** The release of that id, or null. */
-export async function releaseById(tx: Client, releaseId: string): Promise<ReleaseRow | null> {
+/** 006:T032: a release as a mark or a cancel reads it, with its cancel's instant. */
+export type CheckedRelease = ReleaseRow & { readonly cancelledAt: Date | null };
+
+/** The release of that id, a cancelled one included, or null. */
+export async function releaseById(tx: Client, releaseId: string): Promise<CheckedRelease | null> {
   const row = await tx.teacherShareRelease.findUnique({
     where: { id: releaseId },
     select: {
@@ -357,9 +371,10 @@ export async function releaseById(tx: Client, releaseId: string): Promise<Releas
       dueAt: true,
       markedAt: true,
       refundTakenOffPiasters: true,
+      cancelledAt: true,
     },
   });
-  return row === null ? null : releaseOf(row);
+  return row === null ? null : { ...releaseOf(row), cancelledAt: row.cancelledAt };
 }
 
 /**
@@ -375,7 +390,8 @@ export async function markRelease(
   }: { readonly releaseId: string; readonly adminId: string; readonly at: Date },
 ): Promise<boolean> {
   const { count } = await tx.teacherShareRelease.updateMany({
-    where: { id: releaseId, markedAt: null },
+    // 006:T032 (the review session's amendment 1): never a cancelled one.
+    where: { id: releaseId, markedAt: null, cancelledAt: null },
     data: { markedAt: at, markedByAdminId: adminId },
   });
   return count === 1;
@@ -390,6 +406,83 @@ export async function unmarkRelease(tx: Client, releaseId: string): Promise<bool
   const { count } = await tx.teacherShareRelease.updateMany({
     where: { id: releaseId, markedAt: { not: null } },
     data: { markedAt: null, markedByAdminId: null },
+  });
+  return count === 1;
+}
+
+/** 006:T032: an excused release to write, due at once. */
+export interface NewExcusedRelease {
+  readonly enrollmentId: string;
+  readonly teacherUserId: string;
+  readonly amount_piasters: Piasters;
+  /** The add's instant, the database's clock: due at once. */
+  readonly dueAt: Date;
+}
+
+/**
+ * 006:T032 (kernel.md, `payouts.addExcused`'s row; T005's rule 2): the teacher's account key-shared,
+ * then the enrollment's row `FOR UPDATE`, the account before the enrollment as every path takes them,
+ * so two adds on one enrollment run one after the other and the second reads the first's row.
+ */
+export async function lockForExcuse(
+  tx: Transaction,
+  { teacherUserId, enrollmentId }: { readonly teacherUserId: string; readonly enrollmentId: string },
+): Promise<void> {
+  await keyShareRows(tx, 'users', [teacherUserId]);
+  await lockRows(tx, 'enrollments', [enrollmentId]);
+}
+
+/**
+ * 006:T032 (SRS DEC-120): writes an excused release, `dropout_excused`, due at the add's instant. The
+ * caller holds the enrollment's lock and has found no live one; the partial unique of rule 94 is the
+ * database's own guard.
+ */
+export async function insertExcusedRelease(
+  tx: Client,
+  { enrollmentId, teacherUserId, amount_piasters, dueAt }: NewExcusedRelease,
+): Promise<ReleaseRow> {
+  const row = await tx.teacherShareRelease.create({
+    data: {
+      enrollmentId,
+      teacherUserId,
+      milestone: 'dropout_excused',
+      amountPiasters: BigInt(toPlainNumber(amount_piasters)),
+      dueAt,
+    },
+    select: {
+      id: true,
+      enrollmentId: true,
+      teacherUserId: true,
+      milestone: true,
+      amountPiasters: true,
+      dueAt: true,
+      markedAt: true,
+      refundTakenOffPiasters: true,
+    },
+  });
+  return releaseOf(row);
+}
+
+/** 006:T032: an excused release's cancel. */
+export interface ExcusedCancel {
+  readonly releaseId: string;
+  readonly adminId: string;
+  readonly at: Date;
+  readonly reason: string;
+}
+
+/**
+ * 006:T032 (the owner's (b); ERD §15 rule 94): cancels an unmarked excused release, its three columns
+ * together; one conditional update, so it and a mark at once: exactly one wins. True when this call
+ * cancelled it.
+ */
+export async function cancelExcusedRelease(
+  tx: Client,
+  { releaseId, adminId, at, reason }: ExcusedCancel,
+): Promise<boolean> {
+  const { count } = await tx.teacherShareRelease.updateMany({
+    where: { id: releaseId, milestone: 'dropout_excused', markedAt: null, cancelledAt: null },
+    data: { cancelledAt: at, cancelledByAdminId: adminId, cancelReason: reason },
   });
   return count === 1;
 }

@@ -397,8 +397,24 @@ export { IJAZAH_HALF_RELEASE_SETTING } from './checkout.service.js';
  */
 export { type ReleaseRow, releasesOf } from './share-release.repository.js';
 
-/** The administrator's four procedures on the kind's transaction (`AdminSurfaceServices.payouts`). */
-export type AdminPayouts = Pick<Payouts, 'list' | 'get' | 'mark' | 'unmark'>;
+/**
+ * The administrator's procedures on the kind's transaction (`AdminSurfaceServices.payouts`);
+ * 006:T032 (SRS DEC-120): the excused release's add and cancel among them.
+ */
+export type AdminPayouts = Pick<
+  Payouts,
+  'list' | 'get' | 'mark' | 'unmark' | 'addExcused' | 'cancelExcused'
+>;
+
+// 006:T032 (B-FA; SRS DEC-120; rule d, exports only): the payouts' service and its store over the real
+// queries, for the excused release's races over the real tables with the releases' facts handed in
+// (`tests/db-integrity/excused-release.spec.ts`, as `share-release-race.spec.ts` does the sweep's).
+export {
+  createPayouts,
+  type ExcusedOutcome,
+  type PayoutsStore,
+  payoutsStoreOver,
+} from './payouts.service.js';
 
 /** The teacher's read, on a transaction of its own (`AppServices.teacherDues`). */
 export interface TeacherDues {
@@ -428,6 +444,9 @@ export function createPayoutServices({
       mark: (tx, adminId, input) => payouts.mark(tx, adminId, input),
       // The undo of a mark made in error (the owner, 2026-11-18).
       unmark: (tx, adminId, input) => payouts.unmark(tx, adminId, input),
+      // 006:T032 (SRS DEC-120): an excused release on a recitation teacher's dropout, and its cancel.
+      addExcused: (tx, adminId, input) => payouts.addExcused(tx, adminId, input),
+      cancelExcused: (tx, adminId, input) => payouts.cancelExcused(tx, adminId, input),
     },
     teacher: {
       get: (teacherUserId) => transactions.run((tx) => payouts.teacherDues(tx, teacherUserId)),
