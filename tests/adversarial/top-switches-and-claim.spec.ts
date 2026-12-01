@@ -16,6 +16,9 @@
 //   - the lists' `notHeldAgreed` (Q-p9 (a)): the own agreed assessment carries it on the own
 //     enrollment's sessions; the other gender's parties and a same-gender stranger read that enrollment
 //     as one that never existed, and their own lists carry no `notHeldAgreed`.
+//   - `sessions.get`'s `notHeldClaimOpen` (Q-p10 (a), the owner's «أيوة الاتنين»): each pair reads its own,
+//     closed by its own claim only; the other gender's parties and a same-gender stranger read the
+//     own session as one that never existed.
 //   - The typed word of `settings.update` (FR-763) is the administrator surface's, which has no gender
 //     direction: its refusals are `apps/api/src/modules/admin/settings.router.spec.ts`' and
 //     `settings-top-switches.service.spec.ts`'.
@@ -171,6 +174,33 @@ describe.each(directions)(
         const active = await pair.student.caller.enrollments.list({ tab: 'active' });
         expect(JSON.stringify(active)).not.toContain('notHeldAgreed');
         expect(JSON.stringify(active)).not.toContain(own.enrollmentId);
+      }
+    });
+
+    it('sessions.get’s notHeldClaimOpen answers each pair its own, never another pair’s session', async () => {
+      const surface = await discoverySurface();
+      const own = await surface.assessmentProgramme(requester);
+      const theirs = await surface.assessmentProgramme(other);
+      const stranger = await surface.assessmentProgramme(requester);
+      const openOf = async (caller: AppCaller, sessionId: string) =>
+        (await caller.sessions.get({ sessionId })).notHeldClaimOpen;
+      for (const pair of [own, theirs, stranger]) {
+        for (const party of [pair.student, pair.teacher]) {
+          expect(await openOf(party.caller, pair.assessmentSessionId)).toBe(true);
+        }
+      }
+      await claimOf(own.student.caller, own.assessmentSessionId);
+      for (const party of [own.student, own.teacher]) {
+        expect(await openOf(party.caller, own.assessmentSessionId)).toBe(false);
+      }
+      for (const pair of [theirs, stranger]) {
+        for (const party of [pair.student, pair.teacher]) {
+          expect(await openOf(party.caller, pair.assessmentSessionId)).toBe(true);
+          await expectAnswersAsNonexistent(
+            () => party.caller.sessions.get({ sessionId: own.assessmentSessionId }),
+            () => party.caller.sessions.get({ sessionId: randomUUID() }),
+          );
+        }
       }
     });
   },

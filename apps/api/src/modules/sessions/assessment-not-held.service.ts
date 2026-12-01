@@ -311,17 +311,21 @@ export function createAssessmentNotHeld({
         async (tx) => {
           const locked = await lockedOf(tx, log, userId, asked.sessionId);
           const { ids, facts, session, at } = locked;
-          if (!CLAIMABLE.has(session.status) && session.status !== 'disputed') {
+          // B-FA lane k (Q-p10 (a)): the one rule `sessions.get`'s `notHeldClaimOpen` reads too.
+          const refused = await claimRefusalOf({
+            session,
+            facts,
+            at,
+            claimHours: claimLimit,
+            disputeOpen: () => store.disputeOpenOn(tx, session.id),
+          });
+          if (refused === 'not_held_session') {
             throw refusal(log, ids, 'NOT_FOUND', 'not_held_session');
           }
-          if (facts.claim !== null) throw conflict(log, ids, 'not_held_once');
-          if (facts.state !== 'awaiting_offer') {
+          if (refused === 'offer_sent') {
             throw conflict(log, ids, 'not_held_window_passed', 'offer_sent');
           }
-          const closesAt = new Date(addHours(session.scheduledEndAt, claimLimit));
-          if (at.getTime() >= closesAt.getTime())
-            throw conflict(log, ids, 'not_held_window_passed');
-          await refuseWhileDisputed(tx, log, locked);
+          if (refused !== null) throw conflict(log, ids, refused);
           const claim: Pick<NotHeldClaim, 'by' | 'at' | 'reason' | 'sessionId'> = {
             by: locked.party,
             at,
@@ -452,4 +456,83 @@ export function waitingClaimOf(
 /** `assessment_not_held_answer_hours` as the reads read it (the answer's own setting and schema). */
 export function readAnswerHours(settings: SettingsReader): Promise<number> {
   return settings.read(NOT_HELD_ANSWER_SETTING, windowHours);
+}
+
+// ---------------------------------------------------------------------------------------------
+// B-FA lane k, second run (006:T029; the owner's «أيوة الاتنين» on lane p's Q-p10 (a), 2026-12-01):
+// the claim's admission as one rule, which the claim decides by under its locks and `sessions.get`'s
+// `notHeldClaimOpen` reads with none, so the phone's link and the claim never disagree.
+
+/** Why a claim is refused, in the claim's order (this file's head, THE CLAIM). */
+export type ClaimRefusal =
+  | 'not_held_session'
+  | 'not_held_once'
+  | 'offer_sent'
+  | 'not_held_window_passed'
+  | 'not_held_dispute_open';
+
+/** What the claim's admission is judged on. */
+export interface ClaimCase {
+  readonly session: Pick<ClaimedSession, 'status' | 'scheduledEndAt'>;
+  readonly facts: Pick<AssessmentFacts, 'claim' | 'state'>;
+  /** The database's instant. */
+  readonly at: Date;
+  /** `assessment_not_held_claim_hours`. */
+  readonly claimHours: number;
+  /** Whether a session dispute of the session is open; asked last, only when it decides. */
+  readonly disputeOpen: () => Promise<boolean>;
+}
+
+/**
+ * The claim's refusal on an assessment session of a party, or null when it is admitted: a held
+ * session (`done`, `student_no_show`; a disputed one is refused for its dispute), no claim yet on the
+ * assessment (waiting, refused or agreed), the programme awaiting its offer, before the claim hours
+ * from the scheduled end, no dispute open.
+ */
+export async function claimRefusalOf(claim: ClaimCase): Promise<ClaimRefusal | null> {
+  const { session, facts } = claim;
+  if (!CLAIMABLE.has(session.status) && session.status !== 'disputed') return 'not_held_session';
+  if (facts.claim !== null) return 'not_held_once';
+  if (facts.state !== 'awaiting_offer') return 'offer_sent';
+  const closesAt = new Date(addHours(session.scheduledEndAt, claim.claimHours));
+  if (claim.at.getTime() >= closesAt.getTime()) return 'not_held_window_passed';
+  if (session.status === 'disputed' || (await claim.disputeOpen())) return 'not_held_dispute_open';
+  return null;
+}
+
+/**
+ * `sessions.get`'s `notHeldClaimOpen`: whether a claim by its caller, a party of the session, would be
+ * admitted now, by `claimRefusalOf` after the claim's own checks of `lockedOf` (both accounts active,
+ * the enrollment a programme, the session along its assessment's chain). No lock.
+ */
+export async function notHeldClaimOpenOf(
+  tx: Transaction,
+  asked: {
+    readonly session: Pick<ClaimedSession, 'id' | 'enrollmentId' | 'status' | 'scheduledEndAt'>;
+    readonly facts: AssessmentFacts | null;
+    readonly partiesActive: boolean;
+  },
+  reads: {
+    readonly store: Pick<AssessmentNotHeldStore, 'chainOf' | 'disputeOpenOn'>;
+    readonly at: Date;
+    readonly claimHours: number;
+  },
+): Promise<boolean> {
+  const { session, facts } = asked;
+  if (!asked.partiesActive || facts === null) return false;
+  const chain = await reads.store.chainOf(tx, session.enrollmentId);
+  if (!assessmentChainOf(chain).some(({ id }) => id === session.id)) return false;
+  const refused = await claimRefusalOf({
+    session,
+    facts,
+    at: reads.at,
+    claimHours: reads.claimHours,
+    disputeOpen: () => reads.store.disputeOpenOn(tx, session.id),
+  });
+  return refused === null;
+}
+
+/** `assessment_not_held_claim_hours` as the read reads it (the claim's own setting and schema). */
+export function readClaimHours(settings: SettingsReader): Promise<number> {
+  return settings.read(NOT_HELD_CLAIM_SETTING, windowHours);
 }

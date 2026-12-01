@@ -161,6 +161,8 @@ const SETTINGS: Record<string, unknown> = {
   assessment_no_time_cancel_days: 3,
   // 006:T028 (SRS DEC-116): a recitation renewal's days to pay from its opening.
   renewal_pay_days: 5,
+  // 006:T033 (SRS DEC-116, FR-763): bookAgain's switch, on by default.
+  book_again_enabled: 1,
   // Phase 3 (T001): data-model.md §4 of specs/004-sessions, in its order; `teacher_no_show_threshold`
   // is no longer planted. The default's, the four administrator limits' and the live channel's two
   // are the rows T062's and T063's specs read.

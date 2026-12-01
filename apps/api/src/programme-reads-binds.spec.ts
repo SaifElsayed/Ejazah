@@ -86,12 +86,6 @@ describe('the reads, bound in the API (006:T018)', () => {
     expect(reads).toContain('cardOf: payments.programmeCardOf');
   });
 
-  // B-FA lane x (T030; Q-p5): the offer form's fee, payments' own rule handed in.
-  it('red first: main.ts hands payments’ assessment fee to programme.get’s reads', () => {
-    const [booking] = callsOf('main.ts', 'booking.createBookingServices');
-    expect(booking?.get('programmeReads') ?? '').toContain('payments.assessmentFeeOf');
-  });
-
   it('red first: createBookingServices hands them on to the programme services with its transactions', () => {
     const text = readFileSync(path.join(here, 'modules/booking/booking-slots.service.ts'), 'utf8');
     expect(text).toMatch(/reads: \{ transactions, payments: programmeReads \}/);

@@ -60,7 +60,7 @@ import {
   SettingError,
   type SettingsReader,
 } from '../../apps/api/src/platform/settings/settings-reader.js';
-import { piasters, programmeOfferAmounts } from '../../packages/money/src/index.js';
+import { programmeOfferAmounts } from '../../packages/money/src/index.js';
 import { addDays, addMinutes } from '../../packages/time/src/index.js';
 
 const CAIRO = 'Africa/Cairo';
@@ -333,7 +333,6 @@ function programmes(over: Pick<IdempotencyService<Transaction>, 'run'> = idempot
       payments: {
         payee: { unverifiedInLiveMode: async () => false },
         monthOrders: async () => Promise.reject(new Error('no month to pay here')),
-        assessmentFeeOf: async () => piasters(0),
         cardOf: async () => null,
       },
     },

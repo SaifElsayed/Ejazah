@@ -19,7 +19,6 @@ import {
   createProgrammeAdminReads,
 } from '../../apps/api/src/modules/booking/index';
 import {
-  assessmentFeeOf,
   createProgrammePayee,
   enrollmentOrdersOf,
   programmeCardOf,
@@ -109,9 +108,6 @@ function bookingServices(mode: 'test' | 'live') {
       payee: createProgrammePayee({ paymentMode: mode, cipher }),
       monthOrders: programmeMonthOrdersOf,
       cardOf: programmeCardOf,
-      // B-FA lane x (rule d; Q-p5): the offer form's deduction, as `main.ts` binds it.
-      assessmentFeeOf: (tx, enrollmentId, assessmentKind) =>
-        assessmentFeeOf(tx, { enrollmentId, assessmentKind }),
     },
   });
 }
@@ -488,8 +484,6 @@ describe('programme.get’s teacher-only fields over the real tables (B-P4 round
     expect(teacher.offerTerms).toMatchObject({
       slotMinutes: 60,
       prices: { m30_piasters: 25_000, m45_piasters: 30_000, m60_piasters: 35_000 },
-      // B-FA lane x (rule d; Q-p5): the programme's track.
-      track: 'ijazah_track',
     });
     const student = await reads.get(w.studentId, { enrollmentId: w.enrollmentId });
     expect(student.offerTerms).toBeNull();

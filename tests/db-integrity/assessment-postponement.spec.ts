@@ -609,3 +609,68 @@ describe('«الجلسة لم تتم» after the owner’s change (006:T029 amen
     });
   });
 });
+
+// B-FA lane k, second run (006:T029; the owner's «أيوة الاتنين» on lane p's Q-p10 (a), 2026-12-01; the
+// review session's specs): `sessions.get`'s `notHeldClaimOpen` over the real tables agrees with the
+// claim at each boundary: read, then claim, and the claim is admitted exactly where the read was true.
+// Red first (the field absent before it).
+describe('sessions.get’s notHeldClaimOpen agrees with the claim (006:T029, Q-p10 (a))', () => {
+  const openOf = async (sessionId: string, userId: string) =>
+    (await services.get({ userId }, { sessionId }, log)).notHeldClaimOpen;
+  const admitted = (sessionId: string, userId: string) =>
+    services.assessmentNotHeld
+      .claim(
+        { userId },
+        { sessionId, reason: 'لم تتم الجلسة', idempotencyKey: `probe-${randomUUID()}` },
+        log,
+        noLive,
+      )
+      .then(
+        () => true,
+        (error: unknown) => {
+          if (error instanceof DomainError) return false;
+          throw error;
+        },
+      );
+
+  it('is true inside the 48 h and the claim is admitted; false from the 48th hour and the claim refused', async () => {
+    const inside = await world(47);
+    expect(await openOf(inside.assessment, inside.studentId)).toBe(true);
+    expect(await admitted(inside.assessment, inside.studentId)).toBe(true);
+    const past = await world(48);
+    expect(await openOf(past.assessment, past.studentId)).toBe(false);
+    expect(await admitted(past.assessment, past.studentId)).toBe(false);
+  });
+
+  it('is false to both parties while a claim waits, after a refused one and after an agreed one', async () => {
+    for (const answer of [null, 'refused', 'agreed'] as const) {
+      const w = await world(2);
+      await admitted(w.assessment, w.studentId);
+      if (answer !== null) {
+        await services.assessmentNotHeld.answer(
+          { userId: w.teacherId },
+          { sessionId: w.assessment, answer, idempotencyKey: `probe-${randomUUID()}` },
+          log,
+          noLive,
+        );
+      }
+      for (const party of [w.studentId, w.teacherId]) {
+        expect(await openOf(w.assessment, party)).toBe(false);
+        expect(await admitted(w.assessment, party)).toBe(false);
+      }
+    }
+  });
+
+  it('is false once the offer is sent, and the claim is refused', async () => {
+    const w = await world(2);
+    await db.query(
+      `UPDATE programmes SET state = 'offered', level = 'يحفظ جزء عم', readiness = 'جاهز',
+              expected_length = 'عشرة أشهر', offered_at = now(), pay_by_at = now() + interval '48 hours',
+              month_count = 10
+        WHERE enrollment_id = $1`,
+      [w.enrollmentId],
+    );
+    expect(await openOf(w.assessment, w.studentId)).toBe(false);
+    expect(await admitted(w.assessment, w.studentId)).toBe(false);
+  });
+});

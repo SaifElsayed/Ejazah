@@ -2031,15 +2031,6 @@ export interface ProgrammeReadPayments {
   readonly monthOrders: MonthOrdersOf;
   /** The student's saved card, or null. */
   readonly cardOf: (tx: Transaction, enrollmentId: string) => Promise<ProgrammeCardView | null>;
-  /**
-   * B-FA lane x (T030; Q-p5): the assessment's fee the offer's rest is reduced by, payments' own
-   * rule (the processed assessment order's gross where `paid`, 0 where `free` or `none`).
-   */
-  readonly assessmentFeeOf: (
-    tx: Transaction,
-    enrollmentId: string,
-    kind: AssessmentKind,
-  ) => Promise<Piasters>;
 }
 
 /** What `programme.get` reads of booking's rows and the owners' entries; stood in by a spec. */
@@ -2222,19 +2213,10 @@ export async function readProgramme(
   const pausedAt = view.state === 'paused' ? view.pausedAt : null;
   // B-P4 round 2 (Q-B2 (a), Q-B3 (a)): the teacher's two fields, never read for the student.
   const isTeacher = userId === view.teacherUserId;
-  // B-FA lane x (Q-p5): with the programme's track and the fee payments deducts from the rest.
   const offerTerms =
     isTeacher &&
     (await offerOpen(tx, view, at, dependencies.offerHours, store, dependencies.answerHours))
-      ? {
-          ...(await store.offerTermsOf(tx, enrollmentId)),
-          track: view.track,
-          assessmentDeducted_piasters: await payments.assessmentFeeOf(
-            tx,
-            enrollmentId,
-            view.assessmentKind,
-          ),
-        }
+      ? await store.offerTermsOf(tx, enrollmentId)
       : null;
   const stopRequestOpen = isTeacher && (await store.stopRequestOpen(tx, enrollmentId));
   // B-FA lane x (Q-p3): the student's, never read for the teacher.

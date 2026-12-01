@@ -6,7 +6,6 @@
 //   - the student reads none of them, and an ijazah-track programme carries none;
 //   - another user is NOT_FOUND before the switch is read.
 // Red first against M-r2-3, the switch never read (`renewal` always null), restored and `cmp`-checked.
-import { piasters } from '@ijazah/money';
 import { describe, expect, it } from 'vitest';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -70,7 +69,6 @@ function storeOf(view: ProgrammeView): ProgrammeReadStore {
 const payments: ProgrammeReadPayments = {
   payee: { unverifiedInLiveMode: async () => false },
   monthOrders: async () => Promise.reject(new Error('no month to pay here')),
-  assessmentFeeOf: async () => piasters(0),
   cardOf: async () => null,
 };
 

@@ -10,9 +10,9 @@
 //   - `sessions.get`'s `noTimeCancelOpensAt` (Q-p2): the own student reads the instant (the teacher
 //     postponed Monday 2026-11-30 10:00 Cairo, 3 days: Thursday 00:00 Cairo), the teacher null; no
 //     one else reaches it.
-//   - `programme.get`'s `assessmentKind` and `refundRequestOpen` (Q-p3), and `offerTerms`' `track`
-//     and `assessmentDeducted_piasters` (Q-p5: the paid assessment's 500 EGP): each party its own; the other
-//     gender's parties and a stranger answered as a nonexistent programme.
+//   - `programme.get`'s `assessmentKind` and `refundRequestOpen` (Q-p3), and the teacher's `offerTerms`
+//     the slot and the prices only (Q-p5's track and fee removed, B-FA lane k, the owner's «شيل الخمسة»):
+//     each party its own; the other gender's parties and a stranger answered as a nonexistent programme.
 //   - `discovery.teacher`'s `bookAgainOpen` (Q-p4): false on an ijazah programme package, and the
 //     other gender's student reads no profile at all.
 //   (Q-p8, `teacher.packages.setRenewal`'s late lists' `studentName`, went with the package's switch:
@@ -125,10 +125,7 @@ describe.each(directions)(
       });
       const teacher = await programmeOf(own.teacher.caller, own.enrollmentId);
       expect(teacher).toMatchObject({ assessmentKind: 'paid', refundRequestOpen: false });
-      expect(teacher.offerTerms).toMatchObject({
-        track: 'ijazah_track',
-        assessmentDeducted_piasters: 50_000,
-      });
+      expect(Object.keys(teacher.offerTerms ?? {}).sort()).toEqual(['prices', 'slotMinutes']);
       for (const stranger of [theirs.student, theirs.teacher, surface.student(requester)]) {
         await expectAnswersAsNonexistent(
           () => programmeOf(stranger.caller, own.enrollmentId),

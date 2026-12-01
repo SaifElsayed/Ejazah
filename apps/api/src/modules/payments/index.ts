@@ -486,8 +486,6 @@ export type {
   InquiryOutcome,
   RecordedCharge,
 } from './automatic-charge.js';
-// B-FA lane x (T030; Q-p5): the assessment's fee the rest is reduced by, for the offer form's terms.
-export { feeOf as assessmentFeeOf } from './automatic-charge.js';
 export { deleteProgrammeCard } from './programme-cards.js';
 // 006:T018 (FR-726, FR-727; the owner's approval of lane f's stop, 2026-11-24): the student's saved
 // card for `programme.get` (its last four digits and brand, never its token, SC-707), and every
