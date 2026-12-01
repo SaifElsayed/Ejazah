@@ -249,7 +249,8 @@ describe('the programme’s eight settings (006:T002, R-515)', () => {
     ['assessment_price_piasters', 'piasters', { shape: 'number', value: atLeast(0) }, 0],
     ['assessment_duration_minutes', 'minutes', { shape: 'number', value: atLeast(30, 60) }, 30],
     ['programme_offer_hours', 'hours', { shape: 'number', value: atLeast(1) }, 24],
-    ['programme_pay_rest_hours', 'hours', { shape: 'number', value: atLeast(1) }, 48],
+    // 006:T035 (B-FA lane k, rule d; FR-765; the owner's «خليهم 72 ساعة»): 72 hours, was 48.
+    ['programme_pay_rest_hours', 'hours', { shape: 'number', value: atLeast(1) }, 72],
     ['programme_stop_request_days', 'days', { shape: 'number', value: atLeast(1) }, 7],
     ['programme_renew_early_days', 'days', { shape: 'number', value: atLeast(0) }, 3],
     ['programme_charge_retry_days', 'days', { shape: 'list', each: atLeast(1) }, [1, 3, 5, 7]],
@@ -306,22 +307,23 @@ describe('the programme’s eight settings (006:T002, R-515)', () => {
   });
 
   // 006:T019 (B-P4's conflict check, Q-5 (b), the owner, 2026-11-25; SRS DEC-114, §3.14): the hours
-  // before `payBy` the student's «pay before» line shows from, 12 by default, 1 to 47 (below the 48
-  // hours to pay the rest), on the panel's booking page, bound to its own §3.14 row.
-  it('takes the reminder’s hours as a whole number from 1 to 47, defaulting to 12 (DEC-114)', () => {
+  // before `payBy` the student's «pay before» line shows from, 12 by default. 006:T035 (B-FA lane k,
+  // rule d; FR-765): 1 to 71, below the 72 hours to pay the rest (were 1 to 47 under the 48), on the
+  // panel's booking page, bound to its own §3.14 row.
+  it('takes the reminder’s hours as a whole number from 1 to 71, defaulting to 12 (DEC-114, T035)', () => {
     expect(at('programme_pay_reminder_hours')).toMatchObject({
       unit: 'hours',
-      bounds: { shape: 'number', value: atLeast(1, 47) },
+      bounds: { shape: 'number', value: atLeast(1, 71) },
       group: 'booking',
       default: 12,
       srsRow:
-        "Programme: hours before the deadline to pay the rest that the Student's reminder line shows (hours, 1 to 47)",
+        "Programme: hours before the deadline to pay the rest that the Student's reminder line shows (hours, 1 to 71)",
     });
     expect(seeded.get('programme_pay_reminder_hours')).toBe(12);
     expect(settingRefusal('programme_pay_reminder_hours', 1)).toBeUndefined();
-    expect(settingRefusal('programme_pay_reminder_hours', 47)).toBeUndefined();
+    expect(settingRefusal('programme_pay_reminder_hours', 71)).toBeUndefined();
     expect(settingRefusal('programme_pay_reminder_hours', 0)).not.toBeUndefined();
-    expect(settingRefusal('programme_pay_reminder_hours', 48)).not.toBeUndefined();
+    expect(settingRefusal('programme_pay_reminder_hours', 72)).not.toBeUndefined();
     expect(settingRefusal('programme_pay_reminder_hours', 1.5)).toBe('invalid');
   });
 
@@ -686,5 +688,17 @@ describe('book_again_enabled (006:T033)', () => {
   it('is planted right after renewal_pay_days', () => {
     const keys = [...seeded.keys()];
     expect(keys[keys.indexOf('renewal_pay_days') + 1]).toBe(KEY);
+  });
+});
+
+// 006:T035 (B-FA lane k; FR-765; SRS §3.14's note of 2026-12-01; the owner's «24 ساعة خليها 12 ساعة» and
+// «موافق أ»): the shared first-session lead, 12 hours (was 24), planted 12.
+describe('first_session_lead_hours (006:T035)', () => {
+  it('defaults to 12 in the registry and the seed', () => {
+    expect(SETTINGS_REGISTRY['first_session_lead_hours']).toMatchObject({
+      unit: 'hours',
+      default: 12,
+    });
+    expect(seeded.get('first_session_lead_hours')).toBe(12);
   });
 });

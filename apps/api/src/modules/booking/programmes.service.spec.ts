@@ -726,6 +726,36 @@ describe('programme.offer (006:T007, FR-705, R-506)', () => {
     }
   });
 
+  // 006:T035 (B-FA lane k; FR-765; the owner's «التسميع بيبقى بالشهر …», 2026-12-01): a recitation offer is
+  // one month, at most 4 sessions per weekly time of the enrollment (one today): 4 taken, 5 refused
+  // `recitation_sessions_above_month` with nothing written; the ijazah track keeps its 200. Red first.
+  it('takes a recitation offer of 4 sessions and refuses 5, recitation_sessions_above_month, nothing written (006:T035)', async () => {
+    const recitation = (sessionCount: number) => {
+      const world = offerWorld({
+        enrollment: {
+          id: ENROLLMENT,
+          studentUserId: STUDENT,
+          teacherUserId: TEACHER,
+          packageId: PACKAGE,
+          slotId: SLOT,
+          status: 'confirmed',
+          state: 'awaiting_offer',
+          track: 'recitation',
+          assessmentKind: 'paid',
+          bookedAt: null,
+        },
+      });
+      return { ...world, call: world.offer(TEACHER, { ...OFFER_INPUT, sessionCount }) };
+    };
+    await expect(recitation(4).call).resolves.toBeDefined();
+    const five = recitation(5);
+    expect(await causeOf(five.call)).toBe('recitation_sessions_above_month');
+    expect(five.written).toEqual([]);
+    // The ijazah track is not a month.
+    const { offer } = offerWorld();
+    await expect(offer(TEACHER, { ...OFFER_INPUT, sessionCount: 5 })).resolves.toBeDefined();
+  });
+
   it('accepts a count of 1 and of 200', async () => {
     for (const [sessionCount, monthCount] of [
       [1, 1],

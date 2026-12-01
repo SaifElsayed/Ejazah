@@ -18,11 +18,7 @@ import {
   monthStartOf,
   type PayoutsStore,
 } from './payouts.service.js';
-import type {
-  CheckedRelease,
-  ReleaseRow,
-  ShareOrderRow,
-} from './share-release.repository.js';
+import type { CheckedRelease, ReleaseRow, ShareOrderRow } from './share-release.repository.js';
 import type { ReleaseEnrollment } from './share-release.rules.js';
 
 const id = (n: number) => `0199d0a0-0000-7000-8000-${String(n).padStart(12, '0')}`;
@@ -846,8 +842,8 @@ describe('003:T126 the mark and the unmark name the release and its amount', () 
 // 006:T032 (B-FA; SRS DEC-120, FR-762; the owner's «ب» on DEC-119's excuse and his (b), 2026-12-01;
 // the review session's amendments): an administrator's excused release on a recitation teacher's
 // dropout and its cancel. E6: a recitation package of 10,000 EGP, 10 sessions, the share 70 %, 5
-// delivered, closed on the teacher's stop: the cap is 5 × 700 = 3,500 EGP. The worked example of 12 ×
-// 200 with a 300 fee (822.50) is the cap's rule spec's and the DB spec's.
+// delivered, closed on the teacher's stop: the cap is 5 × 700 = 3,500 EGP. The worked example of 4 ×
+// 200 with a 300 fee and 2 taken (385.00; 006:T035, FR-765) is the cap's rule spec's and the DB spec's.
 describe('payouts.addExcused and payouts.cancelExcused (006:T032, DEC-120)', () => {
   const E6 = id(106);
   const KEY = 'e'.repeat(16);
@@ -864,7 +860,9 @@ describe('payouts.addExcused and payouts.cancelExcused (006:T032, DEC-120)', () 
     const extra: Partial<PayoutsStore> = {
       reads: {
         shareOrdersOf: async (_tx, ids) =>
-          new Map(known(ids) ? [[E6, [{ ...order(fixtures[0] as Fixture), enrollmentId: E6 }]]] : []),
+          new Map(
+            known(ids) ? [[E6, [{ ...order(fixtures[0] as Fixture), enrollmentId: E6 }]]] : [],
+          ),
         releasesOf: async (_tx, ids) =>
           rows.filter((row) => ids.includes(row.enrollmentId) && row.cancelledAt === null),
         enrollmentsAmong: async (_tx, ids) =>
@@ -1035,12 +1033,10 @@ describe('payouts.addExcused and payouts.cancelExcused (006:T032, DEC-120)', () 
     );
     await service.cancelExcused(tx, ADMIN, cancel(EXCUSED));
     await service.addExcused(tx, ADMIN, add(100_000));
-    expect(rows.map(({ amount_piasters, cancelledAt }) => [amount_piasters, cancelledAt])).toEqual(
-      [
-        [350_000, NOW],
-        [100_000, null],
-      ],
-    );
+    expect(rows.map(({ amount_piasters, cancelledAt }) => [amount_piasters, cancelledAt])).toEqual([
+      [350_000, NOW],
+      [100_000, null],
+    ]);
   });
 
   it('red first: refuses an unknown enrollment NOT_FOUND', async () => {

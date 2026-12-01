@@ -125,7 +125,12 @@ describe.each(directions)(
       });
       const teacher = await programmeOf(own.teacher.caller, own.enrollmentId);
       expect(teacher).toMatchObject({ assessmentKind: 'paid', refundRequestOpen: false });
-      expect(Object.keys(teacher.offerTerms ?? {}).sort()).toEqual(['prices', 'slotMinutes']);
+      // 006:T035 (FR-765): and the offer's cap, the teacher's own.
+      expect(Object.keys(teacher.offerTerms ?? {}).sort()).toEqual([
+        'maxSessionCount',
+        'prices',
+        'slotMinutes',
+      ]);
       for (const stranger of [theirs.student, theirs.teacher, surface.student(requester)]) {
         await expectAnswersAsNonexistent(
           () => programmeOf(stranger.caller, own.enrollmentId),

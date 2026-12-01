@@ -142,7 +142,12 @@ describe('programme.get’s assessment kind and refund request (Q-p3)', () => {
 // Red first on the contract that still named them.
 describe('the offer form’s terms: the slot and the prices only (Q-p5 removed)', () => {
   it('names no track and no fee', () => {
-    expect(Object.keys(programmeOfferTerms.shape).sort()).toEqual(['prices', 'slotMinutes']);
+    // 006:T035 (B-FA lane k, rule d; FR-765): and the offer's cap.
+    expect(Object.keys(programmeOfferTerms.shape).sort()).toEqual([
+      'maxSessionCount',
+      'prices',
+      'slotMinutes',
+    ]);
   });
 });
 

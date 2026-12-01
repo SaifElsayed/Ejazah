@@ -59,13 +59,13 @@ const RELEASES = {
   },
 } as const;
 const releaseOf = (releaseId: string) => RELEASES[releaseId as keyof typeof RELEASES];
-/** 006:T032: an excused release of 822.50 EGP on the enrollment of a recitation teacher's dropout. */
+/** 006:T032: an excused release of 385.00 EGP (006:T035's example) on the enrollment of a recitation teacher's dropout. */
 const ENROLLMENT = '0199d0a0-0000-7000-8000-0000000000c9';
 const EXCUSED = {
   releaseId: '0199d0a0-0000-7000-8000-0000000000b9',
   enrollmentId: ENROLLMENT,
   milestone: 'dropout_excused',
-  amount_piasters: piasters(82_250),
+  amount_piasters: piasters(38_500),
 } as const;
 const EXCUSE_REASON = 'the teacher fell ill';
 const KEY = 'mark-key-0000000001';
@@ -115,10 +115,10 @@ function surfaceOver(replayed = false): Surface {
       reached.push(['unmark', tx, adminId, input]);
       return { teacherUserId: TEACHER, release: releaseOf(input.releaseId), replayed };
     },
-    // 006:T032: the excused release written at the cap of 822.50 EGP, and its cancel.
+    // 006:T032: the excused release written at the cap of 385.00 EGP, and its cancel.
     addExcused: async (tx, adminId, input) => {
       reached.push(['addExcused', tx, adminId, input]);
-      return { teacherUserId: TEACHER, release: EXCUSED, cap_piasters: piasters(82_250), replayed };
+      return { teacherUserId: TEACHER, release: EXCUSED, cap_piasters: piasters(38_500), replayed };
     },
     cancelExcused: async (tx, adminId, input) => {
       reached.push(['cancelExcused', tx, adminId, input]);
@@ -187,7 +187,7 @@ describe('the administrator kind', () => {
     'payouts.addExcused': (caller: PayoutsCaller) =>
       caller.payouts.addExcused({
         enrollmentId: ENROLLMENT,
-        amount_piasters: 82_250,
+        amount_piasters: 38_500,
         reason: EXCUSE_REASON,
         idempotencyKey: KEY,
       }),
@@ -489,7 +489,7 @@ describe('payouts.unmark’s limit, the same rate_limit_payout_mark', () => {
 describe('payouts.addExcused and payouts.cancelExcused (006:T032, DEC-120)', () => {
   const input = {
     enrollmentId: ENROLLMENT,
-    amount_piasters: 82_250,
+    amount_piasters: 38_500,
     reason: EXCUSE_REASON,
     idempotencyKey: KEY,
   };
@@ -506,7 +506,7 @@ describe('payouts.addExcused and payouts.cancelExcused (006:T032, DEC-120)', () 
         targetType: 'user',
         targetId: TEACHER,
         reason: EXCUSE_REASON,
-        after: { ...EXCUSED, cap_piasters: 82_250 },
+        after: { ...EXCUSED, cap_piasters: 38_500 },
       },
     ]);
   });

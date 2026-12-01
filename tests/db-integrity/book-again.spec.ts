@@ -11,8 +11,8 @@
 //     (70, 70, no half); the gateway double never called.
 //   - THE CHAT (FR-SESS-6, FR-761). After it both parties send.
 //   - THE OFFER (FR-761, FR-753). The teacher's offer two hours after the booking: open with no
-//     assessment, due 24 hours after the booking, the snapshot the offer's 40 sessions alone, no
-//     month count (rule 92).
+//     assessment, due 24 hours after the booking, the snapshot the offer's 4 sessions alone (006:T035,
+//     FR-765: a recitation offer is a month at most; was 40), no month count (rule 92).
 //   - `assessment_needed`: a student this teacher never assessed; nothing written, the hold
 //     untouched. Red under M-r1 «the pair's assessment not read».
 //   - 006:T034: the recitation creation switch off books as on (`programme_disabled` removed).
@@ -405,7 +405,7 @@ describe('booking.programme.bookAgain (006:T028, FR-761)', () => {
     await expect(send(on.teacherId)).resolves.toBeDefined();
   });
 
-  it('takes the teacher’s offer from the booking: due 24 hours after it, the 40 sessions alone, no months', async () => {
+  it('takes the teacher’s offer from the booking: due 24 hours after it, the 4 sessions alone, no months', async () => {
     const on = await teacher();
     const student = await person();
     await assessedBefore(on, student);
@@ -432,12 +432,12 @@ describe('booking.programme.bookAgain (006:T028, FR-761)', () => {
           readiness: 'جاهز',
           expectedLength: 'عشرة أشهر',
           durationMinutes: 45,
-          sessionCount: 40,
+          sessionCount: 4,
           idempotencyKey: `again-offer-${randomUUID()}`,
         },
         noLive,
       ),
-    ).resolves.toMatchObject({ total_piasters: 1_000_000 });
+    ).resolves.toMatchObject({ total_piasters: 100_000 });
     const row = await database.programme.findUniqueOrThrow({
       where: { enrollmentId },
       select: { state: true, offerDueAt: true, monthCount: true },
@@ -450,7 +450,7 @@ describe('booking.programme.bookAgain (006:T028, FR-761)', () => {
         where: { id: enrollmentId },
         select: { snapshotSessionCount: true, snapshotPricePiasters: true },
       }),
-    ).toEqual({ snapshotSessionCount: 40, snapshotPricePiasters: 1_000_000n });
+    ).toEqual({ snapshotSessionCount: 4, snapshotPricePiasters: 100_000n });
   });
 
   it('refuses a student this teacher never assessed `assessment_needed`: nothing written, the hold untouched', async () => {
@@ -524,7 +524,6 @@ describe('booking.programme.bookAgain (006:T028, FR-761)', () => {
   });
 });
 
-
 // 006:T033 of specs/006-programme (B-FA lane k; FR-763; SRS DEC-116's note; kernel.md's `bookAgain`
 // row; the owner's «موافق على كله», 2026-12-01).
 describe('booking.programme.bookAgain behind book_again_enabled (006:T033, FR-763)', () => {
@@ -542,7 +541,7 @@ describe('booking.programme.bookAgain behind book_again_enabled (006:T033, FR-76
         readiness: 'جاهز',
         expectedLength: 'عشرة أشهر',
         durationMinutes: 45,
-        sessionCount: 40,
+        sessionCount: 4,
         idempotencyKey: `again-offer-${randomUUID()}`,
       },
       noLive,
@@ -609,7 +608,7 @@ describe('booking.programme.bookAgain behind book_again_enabled (006:T033, FR-76
     SETTINGS.book_again_enabled = 0;
     try {
       await expect(offerOf(enrollmentId, on.teacherId)).resolves.toMatchObject({
-        total_piasters: 1_000_000,
+        total_piasters: 100_000,
       });
       const target = await database.$transaction((tx) =>
         checkedProgrammePay(

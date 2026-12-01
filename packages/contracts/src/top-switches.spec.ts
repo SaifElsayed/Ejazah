@@ -17,7 +17,7 @@ import {
 import { listedSession } from './enrollments.js';
 import { packageCreateRefusal } from './packages.js';
 import { publicConfigOutput } from './platform.js';
-import { bookAgainRefusal } from './programme.js';
+import { bookAgainRefusal, programmeOfferRefusal, programmeOfferTerms } from './programme.js';
 import { sessionsAssessmentNotHeldRefusalCause, sessionsGetOutput } from './sessions.js';
 
 const KEY = '0199d0a0-0000-7000-8000-00000000c033';
@@ -143,5 +143,22 @@ describe('the per-track creation switches (006:T034, FR-764)', () => {
 
   it('drops bookAgain’s programme_disabled: the switch no longer closes the booking', () => {
     expect(bookAgainRefusal.options).not.toContain('programme_disabled');
+  });
+});
+
+// B-FA lane k, fourth run (006:T035; FR-765; the owner's «التسميع بيبقى بالشهر … فالحصص المختارة تبقى جوه نطاق
+// الشهر», 2026-12-01): a recitation offer is one month. Red first.
+describe('the recitation offer’s month (006:T035, FR-765)', () => {
+  it('names the offer’s refusal recitation_sessions_above_month', () => {
+    expect(programmeOfferRefusal.options).toContain('recitation_sessions_above_month');
+  });
+
+  it('carries the offer form’s maximum on the teacher’s terms', () => {
+    const terms = {
+      slotMinutes: 45,
+      prices: { m30_piasters: 15_000, m45_piasters: 20_000, m60_piasters: 25_000 },
+      maxSessionCount: 4,
+    };
+    expect(programmeOfferTerms.parse(terms).maxSessionCount).toBe(4);
   });
 });

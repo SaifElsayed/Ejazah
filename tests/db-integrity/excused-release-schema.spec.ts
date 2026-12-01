@@ -40,7 +40,7 @@ afterAll(async () => {
   await db?.end();
 });
 
-/** A release of `milestone` on the enrollment, due once, of 822.50 EGP. */
+/** A release of `milestone` on the enrollment, due once, of 385.00 EGP (006:T035's example). */
 function release(
   enrollment: { readonly enrollmentId: string; readonly teacherId: string },
   milestone: string,
@@ -50,7 +50,7 @@ function release(
     enrollment_id: enrollment.enrollmentId,
     teacher_user_id: enrollment.teacherId,
     milestone,
-    amount_piasters: 82_250,
+    amount_piasters: 38_500,
     due_at: '2026-12-01T08:00:00Z',
     ...extra,
   };
@@ -78,7 +78,11 @@ describe('rule 94: one live excused release per enrollment', () => {
     await inRollback(db, async (probe) => {
       const adminId = await makeAdmin(probe);
       const enrollment = await makeEnrollment(probe);
-      const first = await insertRow(probe, 'teacher_share_releases', release(enrollment, 'dropout_excused'));
+      const first = await insertRow(
+        probe,
+        'teacher_share_releases',
+        release(enrollment, 'dropout_excused'),
+      );
       expect(await tryRelease(probe, release(enrollment, 'dropout_excused'))).toBe(
         SQLSTATE.uniqueViolation,
       );
@@ -89,7 +93,10 @@ describe('rule 94: one live excused release per enrollment', () => {
         [first, adminId],
       );
       expect(
-        await tryRelease(probe, release(enrollment, 'dropout_excused', { amount_piasters: 50_000 })),
+        await tryRelease(
+          probe,
+          release(enrollment, 'dropout_excused', { amount_piasters: 50_000 }),
+        ),
       ).toBeNull();
       // Rule 62 as amended: every other milestone, one per enrollment, as before.
       expect(await tryRelease(probe, release(enrollment, 'recitation_end'))).toBeNull();
@@ -187,7 +194,11 @@ describe('the cancel’s columns (teacher_share_releases_cancel_check)', () => {
       expect(
         await tryRelease(
           probe,
-          release(enrollment, 'dropout_excused', cancelledBy('0199d0a0-0000-7000-8000-0000000000ff')),
+          release(
+            enrollment,
+            'dropout_excused',
+            cancelledBy('0199d0a0-0000-7000-8000-0000000000ff'),
+          ),
         ),
       ).toBe(FOREIGN_KEY_VIOLATION);
     });

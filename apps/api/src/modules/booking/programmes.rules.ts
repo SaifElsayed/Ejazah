@@ -39,8 +39,7 @@ import type { AssessmentOutcome } from '../sessions/index.js';
  * A programme with an assessment counts from session 1's chain (`AssessmentOutcome`); one with none
  * (`assessment_kind = 'none'`, `bookAgain`) from its booking, the enrollment's confirmation.
  */
-export type OfferBasis =
-  AssessmentOutcome | { readonly kind: 'booked'; readonly endsAt: Date };
+export type OfferBasis = AssessmentOutcome | { readonly kind: 'booked'; readonly endsAt: Date };
 
 /** 006:T028: the basis of a programme, its booking when it has no assessment (FR-761). */
 export function offerBasisOf(
@@ -410,4 +409,29 @@ export function nextOccurrenceAt(
     if (startsAt >= after) return startsAt;
     from = calendarWeeksAfter(occurrence.requestedLocalDate, 1);
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// 006:T035 (B-FA lane k; FR-765; SRS DEC-116's note; the owner's «التسميع بيبقى بالشهر … فالحصص المختارة
+// تبقى جوه نطاق الشهر», 2026-12-01): a recitation offer is one month, 4 sessions per weekly time of the
+// enrollment. An enrollment has one weekly time today (`enrollments.slot_id`); several per enrollment
+// are a later batch, which this count reads from. The ijazah track keeps the contract's bound.
+
+/** A month's sessions per weekly time: 4 weeks. */
+export const RECITATION_SESSIONS_PER_WEEKLY_TIME = 4;
+
+/** The weekly times of one enrollment: its one slot (`enrollments.slot_id`). */
+export const WEEKLY_TIMES_PER_ENROLLMENT = 1;
+
+/**
+ * The most sessions an offer of `track` takes, the one rule the offer refuses by and the teacher's
+ * offer read answers (`offerTerms.maxSessionCount`): recitation, a month of the weekly times; the
+ * ijazah track, the contract's `MAX_PROGRAMME_SESSION_COUNT`.
+ */
+export function offerSessionCountMaxOf(
+  track: 'recitation' | 'ijazah_track',
+  weeklyTimes: number,
+  ijazahMax: number,
+): number {
+  return track === 'recitation' ? RECITATION_SESSIONS_PER_WEEKLY_TIME * weeklyTimes : ijazahMax;
 }

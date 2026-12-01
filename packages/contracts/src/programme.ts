@@ -101,6 +101,12 @@ export const programmeCard = z.object({
 export const programmeOfferTerms = z.object({
   slotMinutes: z.int().positive(),
   prices: programmePrices,
+  /**
+   * 006:T035 (B-FA lane k; FR-765; the owner's show-the-state rule): the most sessions the offer takes
+   * now, the server's own cap (a recitation month: 4 per weekly time; the ijazah track's 200), so the
+   * form shows it before a press. Additive (R-API-9).
+   */
+  maxSessionCount: z.int().positive().optional(),
 });
 
 /** B-FA lane x (Q-p3): ERD `assessment_kind`, how the programme's assessment was taken. */
@@ -232,6 +238,9 @@ export const programmeOfferRefusal = z.enum([
   'length_exceeds_slot',
   'count_out_of_bounds',
   'teacher_not_active',
+  // 006:T035 (B-FA lane k; FR-765): a recitation offer above its month, 4 sessions per weekly time of
+  // the enrollment (one today). Additive.
+  'recitation_sessions_above_month',
 ]);
 
 /** `programme.pay`: the first payment of the rest, within `payBy`; no hold (FR-710 to FR-713). */

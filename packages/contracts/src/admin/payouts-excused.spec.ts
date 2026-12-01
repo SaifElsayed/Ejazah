@@ -15,10 +15,10 @@ const RELEASE = '0199d0a0-0000-7000-8000-000000000002';
 const KEY = 'excused-key-0000000001';
 
 describe('payouts.addExcused’s input (006:T032)', () => {
-  it('takes the enrollment, the amount in piasters, a reason and the key: 822.50 EGP', () => {
+  it('takes the enrollment, the amount in piasters, a reason and the key: 385.00 EGP', () => {
     const input = {
       enrollmentId: ENROLLMENT,
-      amount_piasters: 82_250,
+      amount_piasters: 38_500,
       reason: 'the teacher fell ill',
       idempotencyKey: KEY,
     };
