@@ -31,6 +31,7 @@ export { type EnrollmentSessionRow, enrollmentSessionsOf } from './sessions.repo
  */
 export {
   type AssessmentOutcome,
+  type AssessmentOutcomeContext,
   assessmentOutcomeOf,
   type ChainSession,
 } from './assessment-outcome.js';

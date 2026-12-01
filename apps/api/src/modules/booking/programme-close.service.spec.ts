@@ -8,6 +8,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import {
+  assessmentOutcomeHeld,
+  claimHolds,
   closeAssessmentForRefund,
   createAssessmentEnds,
   closeProgrammes,
@@ -355,5 +357,49 @@ describe('the student’s assessment ends (006:T029)', () => {
       .noSuitableTime(TEACHER, w.input, w.live)
       .catch((caught: unknown) => caught);
     expect((error as { code?: string }).code).toBe('NOT_FOUND');
+  });
+});
+
+// 006:T029 (B-FA; SRS DEC-118; FR-756; the owner's Q-13 (a); the coordinator's Q-s10 (a) of
+// 2026-12-01): a «did not happen» claim holds the offer's 24 h only while it waits for its answer and
+// for at most `assessment_not_held_answer_hours` (48) from the claim. The example: a claim on Tuesday
+// 18:00 Cairo, unanswered, still holds on Thursday 17:59 and no longer from Thursday 18:00; an answered
+// claim stops holding at its answer. Written before the rule, run red first.
+describe('a claim holds the offer only while it waits (006:T029, Q-s10 (a))', () => {
+  const CLAIMED = new Date('2026-12-01T16:00:00Z');
+  const claim = (answer: 'agreed' | 'refused' | null) => ({
+    by: 'student' as const,
+    at: CLAIMED,
+    reason: 'لم تتم',
+    sessionId: PROGRAMME,
+    answer,
+    answeredAt: answer === null ? null : new Date('2026-12-02T09:00:00Z'),
+  });
+
+  it('holds on Thursday 17:59 Cairo, unanswered', () => {
+    expect(claimHolds(claim(null), new Date('2026-12-03T15:59:59Z'), 48)).toBe(true);
+  });
+
+  it('no longer holds from Thursday 18:00 Cairo, unanswered', () => {
+    expect(claimHolds(claim(null), new Date('2026-12-03T16:00:00Z'), 48)).toBe(false);
+  });
+
+  it('stops holding at the answer, whichever it is, and never holds with no claim', () => {
+    expect(claimHolds(claim('refused'), new Date('2026-12-02T10:00:00Z'), 48)).toBe(false);
+    expect(claimHolds(claim('agreed'), new Date('2026-12-02T10:00:00Z'), 48)).toBe(false);
+    expect(claimHolds(null, new Date('2026-12-02T10:00:00Z'), 48)).toBe(false);
+  });
+
+  it('reads the outcome waiting while the claim holds, and as sessions say once it no longer does', async () => {
+    const delivered = { kind: 'delivered' as const, endsAt: new Date('2026-12-01T15:30:00Z') };
+    const outcomeAt = (now: string) =>
+      assessmentOutcomeHeld(tx, PROGRAMME, 48, {
+        claimOf: async () => claim(null),
+        clock: async () => new Date(now),
+        outcome: async (_tx, _id, context) =>
+          context?.claimWaiting === true ? { kind: 'waiting' } : delivered,
+      });
+    expect(await outcomeAt('2026-12-03T15:59:59Z')).toEqual({ kind: 'waiting' });
+    expect(await outcomeAt('2026-12-03T16:00:00Z')).toEqual(delivered);
   });
 });

@@ -33,7 +33,7 @@ import type {
   ProgrammeAssessmentEndOutput,
   ProgrammeAssessmentEndRefusal,
 } from '@ijazah/contracts';
-import { localDateIn, startOfLocalDay } from '@ijazah/time';
+import { addHours, localDateIn, startOfLocalDay } from '@ijazah/time';
 import { calendarDaysBefore } from '@ijazah/time/calendar';
 import { z } from 'zod';
 
@@ -51,7 +51,9 @@ import {
   openCompensationCase,
 } from '../moderation/index.js';
 import {
+  type AssessmentOutcome,
   assessmentChainRowsOf,
+  assessmentOutcome,
   cancelRemainingSessions,
   newTimeBookedAfterPostponement,
   teacherAbsentTwice,
@@ -459,4 +461,55 @@ export function createAssessmentEnds(dependencies: AssessmentEndDependencies): A
         (await store.chainFacts(tx, id)).teacherAbsentTwice ? null : 'not_absent_twice',
       ),
   };
+}
+
+// ---------------------------------------------------------------------------------------------
+// 006:T029 (B-FA; SRS DEC-118; FR-756; the owner's Q-13 (a); the coordinator's Q-s10 (a) of
+// 2026-12-01): «while a claim waits, the offer's 24 h and the release wait». A claim holds only while
+// it is unanswered and for at most `assessment_not_held_answer_hours` (48) from the claim, by the
+// database's clock: a claim 47:59 old holds, at 48:00 it no longer does, and an answer ends it at once.
+// Every reader of session 1's outcome in booking reads it through `assessmentOutcomeHeld`, passing the
+// hours its factory read, so a lapsed claim never stalls a programme.
+
+/** `assessment_not_held_answer_hours` (SRS §3.14, 48). */
+export const NOT_HELD_ANSWER_HOURS_SETTING = 'assessment_not_held_answer_hours';
+
+/** The answer hours as a reader reads them (whole hours, at least 1; the registry bounds them). */
+export function answerHoursOf(settings: SettingsReader): Promise<number> {
+  return settings.read(NOT_HELD_ANSWER_HOURS_SETTING, z.int().positive());
+}
+
+/** Whether `claim` holds the offer at `at` (this block's head). Pure. */
+export function claimHolds(claim: AssessmentRow['claim'], at: Date, answerHours: number): boolean {
+  if (claim === null || claim.answer !== null) return false;
+  return at.getTime() < Date.parse(addHours(claim.at, answerHours));
+}
+
+/** What `assessmentOutcomeHeld` reads; faked in a spec. */
+export interface HeldOutcomeReads {
+  claimOf(tx: Transaction, enrollmentId: string): Promise<AssessmentRow['claim']>;
+  clock(tx: Transaction): Promise<Date>;
+  outcome(
+    tx: Transaction,
+    enrollmentId: string,
+    context?: { readonly claimWaiting?: boolean },
+  ): Promise<AssessmentOutcome>;
+}
+
+export const heldOutcomeReads: HeldOutcomeReads = {
+  claimOf: async (tx, enrollmentId) => (await assessmentRowOf(tx, enrollmentId))?.claim ?? null,
+  clock: clockTimestamp,
+  outcome: assessmentOutcome,
+};
+
+/** Session 1's outcome, `waiting` while a claim holds (this block's head). */
+export async function assessmentOutcomeHeld(
+  tx: Transaction,
+  enrollmentId: string,
+  answerHours: number,
+  reads: HeldOutcomeReads = heldOutcomeReads,
+): Promise<AssessmentOutcome> {
+  const claim = await reads.claimOf(tx, enrollmentId);
+  const claimWaiting = claim !== null && claimHolds(claim, await reads.clock(tx), answerHours);
+  return reads.outcome(tx, enrollmentId, { claimWaiting });
 }

@@ -123,18 +123,15 @@ import {
 } from '../catalog/index.js';
 import { displayNamesOf, lockAccount, readStanding } from '../identity/index.js';
 import { openCaseOf } from '../moderation/index.js';
-import {
-  type AssessmentOutcome,
-  assessmentOutcome,
-  type HeldTime,
-  sessionsOfEnrollments,
-} from '../sessions/index.js';
+import { type AssessmentOutcome, type HeldTime, sessionsOfEnrollments } from '../sessions/index.js';
 import { ownActiveHold } from './checkout-holds.repository.js';
 import { type HeldOrders, previousCheckout } from './checkout-holds.service.js';
 import { recordEnrollmentEvents } from './enrollment-events.repository.js';
 import { activeHoldsByIds, type HeldRow } from './holds.repository.js';
 import {
+  answerHoursOf,
   type AssessmentEnds,
+  assessmentOutcomeHeld,
   createAssessmentEnds,
   type DeleteProgrammeCard,
   endProgramme,
@@ -516,7 +513,12 @@ export interface ProgrammeOfferStore {
   lockProgramme(tx: Transaction, enrollmentId: string): Promise<void>;
   lockEnrollment(tx: Transaction, enrollmentId: string): Promise<void>;
   /** 006:T008 (Q-3 (a) amended): session 1's outcome chain, sessions' entry. */
-  assessmentOutcome(tx: Transaction, enrollmentId: string): Promise<AssessmentOutcome>;
+  /** 006:T029 (Q-s10 (a)): `waiting` while a claim holds, for at most `answerHours`. */
+  assessmentOutcome(
+    tx: Transaction,
+    enrollmentId: string,
+    answerHours: number,
+  ): Promise<AssessmentOutcome>;
   /** 006:T008: the latest `extended` `no_offer` item's decision instant. */
   lastExtendedAt(tx: Transaction, enrollmentId: string): Promise<Date | null>;
   /** 006:T008 (Q-3 (a) amended): the derived deadline written while `awaiting_offer`. */
@@ -534,7 +536,7 @@ export const programmeOfferStore: ProgrammeOfferStore = {
   readStanding,
   lockProgramme: (tx, enrollmentId) => lockRows(tx, 'programmes', [enrollmentId]),
   lockEnrollment: (tx, enrollmentId) => lockRows(tx, 'enrollments', [enrollmentId]),
-  assessmentOutcome,
+  assessmentOutcome: assessmentOutcomeHeld,
   lastExtendedAt: (tx, enrollmentId) => lastExtendedAt(tx, enrollmentId, 'no_offer'),
   writeOfferDue,
   readSlot,
@@ -664,11 +666,13 @@ export function createProgrammeServices(
       const { settings } = dependencies;
       // 006:T019, T020 (B-P4): with the stop's days and the reminder's hours, read together.
       // B-P4 round 2 (Q-B2 (a)): and the offer's hours, the window `programme.offer` reads.
-      const [earlyDays, stopDays, reminderHours, offerHours] = await Promise.all([
+      const [earlyDays, stopDays, reminderHours, offerHours, answerHours] = await Promise.all([
         settings.read(PROGRAMME_RENEW_EARLY_DAYS_SETTING, wholeNonNegative),
         settings.read(STOP_REQUEST_DAYS, positiveWhole),
         settings.read(PROGRAMME_PAY_REMINDER_HOURS_SETTING, programmePayReminderHours),
         settings.read(PROGRAMME_OFFER_HOURS_SETTING, positiveWhole),
+        // 006:T029 (Q-s10 (a)): a claim holds the offer for at most these hours.
+        answerHoursOf(settings),
       ]);
       return reads.transactions.run((tx) =>
         readProgramme(tx, userId, enrollmentId, {
@@ -677,6 +681,7 @@ export function createProgrammeServices(
           stopDays,
           reminderHours,
           offerHours,
+          answerHours,
         }),
       );
     },
@@ -757,7 +762,13 @@ class ProgrammeOffers {
     }
     const window = offerWindowOf(
       // 006:T028 (FR-761): a programme with no assessment counts from its booking.
-      await offerBasisOf(enrollment, () => store.assessmentOutcome(tx, enrollment.id)),
+      await offerBasisOf(enrollment, async () =>
+        store.assessmentOutcome(
+          tx,
+          enrollment.id,
+          await answerHoursOf(this.#dependencies.settings),
+        ),
+      ),
       await store.lastExtendedAt(tx, enrollment.id),
       hours.offer,
     );
@@ -883,14 +894,19 @@ export interface ProgrammeCancelStore {
   programmeFactsOf(tx: Transaction, enrollmentId: string): Promise<ProgrammeFacts | null>;
   lockProgramme(tx: Transaction, enrollmentId: string): Promise<void>;
   lockEnrollment(tx: Transaction, enrollmentId: string): Promise<void>;
-  assessmentOutcome(tx: Transaction, enrollmentId: string): Promise<AssessmentOutcome>;
+  /** 006:T029 (Q-s10 (a)): `waiting` while a claim holds, for at most `answerHours`. */
+  assessmentOutcome(
+    tx: Transaction,
+    enrollmentId: string,
+    answerHours: number,
+  ): Promise<AssessmentOutcome>;
 }
 
 export const programmeCancelStore: ProgrammeCancelStore = {
   programmeFactsOf,
   lockProgramme: (tx, enrollmentId) => lockRows(tx, 'programmes', [enrollmentId]),
   lockEnrollment: (tx, enrollmentId) => lockRows(tx, 'enrollments', [enrollmentId]),
-  assessmentOutcome,
+  assessmentOutcome: assessmentOutcomeHeld,
 };
 
 /** The states the student may cancel in: before any payment of the rest. */
@@ -935,8 +951,8 @@ export function cancelProgramme(
       if (facts.status !== 'confirmed' || facts.state === 'closed') throw refused('closed');
       if (!CANCELLABLE.has(facts.state)) throw refused('rest_paid');
       // 006:T028 (FR-761): a programme with no assessment has none to settle.
-      const basis = await offerBasisOf(facts, () =>
-        store.assessmentOutcome(tx, facts.enrollmentId),
+      const basis = await offerBasisOf(facts, async () =>
+        store.assessmentOutcome(tx, facts.enrollmentId, await answerHoursOf(dependencies.settings)),
       );
       if (basis.kind !== 'delivered' && basis.kind !== 'booked') {
         throw refused('assessment_not_settled');
@@ -980,7 +996,12 @@ export interface ProgrammeWindowStore {
   keyShareTeacher(tx: Transaction, teacherUserId: string): Promise<void>;
   lockProgramme(tx: Transaction, enrollmentId: string): Promise<void>;
   lockEnrollment(tx: Transaction, enrollmentId: string): Promise<void>;
-  assessmentOutcome(tx: Transaction, enrollmentId: string): Promise<AssessmentOutcome>;
+  /** 006:T029 (Q-s10 (a)): `waiting` while a claim holds, for at most `answerHours`. */
+  assessmentOutcome(
+    tx: Transaction,
+    enrollmentId: string,
+    answerHours: number,
+  ): Promise<AssessmentOutcome>;
   lastExtendedAt(tx: Transaction, enrollmentId: string): Promise<Date | null>;
   openRequestExists(tx: Transaction, enrollmentId: string, kind: ItemKind): Promise<boolean>;
   lastRequestAt(tx: Transaction, enrollmentId: string, kind: ItemKind): Promise<Date | null>;
@@ -1003,7 +1024,7 @@ export const programmeWindowStore: ProgrammeWindowStore = {
   keyShareTeacher: (tx, teacherUserId) => keyShareRows(tx, 'users', [teacherUserId]),
   lockProgramme: (tx, enrollmentId) => lockRows(tx, 'programmes', [enrollmentId]),
   lockEnrollment: (tx, enrollmentId) => lockRows(tx, 'enrollments', [enrollmentId]),
-  assessmentOutcome,
+  assessmentOutcome: assessmentOutcomeHeld,
   lastExtendedAt: (tx, enrollmentId) => lastExtendedAt(tx, enrollmentId, 'no_offer'),
   openRequestExists,
   lastRequestAt,
@@ -1065,8 +1086,8 @@ export function createProgrammeWindows(
       positiveWhole,
     );
     // 006:T028 (FR-761): a programme with no assessment counts from its booking.
-    const outcome = await offerBasisOf(facts, () =>
-      store.assessmentOutcome(tx, facts.enrollmentId),
+    const outcome = await offerBasisOf(facts, async () =>
+      store.assessmentOutcome(tx, facts.enrollmentId, await answerHoursOf(dependencies.settings)),
     );
     const extendedAt = await store.lastExtendedAt(tx, facts.enrollmentId);
     const openItem = await store.openRequestExists(tx, facts.enrollmentId, 'no_offer');
@@ -1998,7 +2019,12 @@ export interface ProgrammeReadStore {
   /** Moderation's entry: the enrollment's open case of `reason`. */
   openCaseOf(tx: Transaction, enrollmentId: string, reason: string): Promise<string | null>;
   /** B-P4 round 2 (Q-B2 (a)): sessions' entry: session 1's outcome chain, as the offer reads it. */
-  assessmentOutcome(tx: Transaction, enrollmentId: string): Promise<AssessmentOutcome>;
+  /** 006:T029 (Q-s10 (a)): `waiting` while a claim holds, for at most `answerHours`. */
+  assessmentOutcome(
+    tx: Transaction,
+    enrollmentId: string,
+    answerHours: number,
+  ): Promise<AssessmentOutcome>;
   /** B-P4 round 2 (Q-B2 (a)): the latest `no_offer` extension's instant, as the offer reads it. */
   lastExtendedAt(tx: Transaction, enrollmentId: string): Promise<Date | null>;
   /** B-P4 round 2 (Q-B2 (a)): the reserved weekly time's length and the package's three prices. */
@@ -2036,7 +2062,7 @@ export const programmeReadStore: ProgrammeReadStore = {
   standingOf: readStanding,
   clock: clockTimestamp,
   openCaseOf,
-  assessmentOutcome,
+  assessmentOutcome: assessmentOutcomeHeld,
   lastExtendedAt: (tx, enrollmentId) => lastExtendedAt(tx, enrollmentId, 'no_offer'),
   offerTermsOf,
   stopRequestOpen: (tx, enrollmentId) => openRequestExists(tx, enrollmentId, 'stop'),
@@ -2114,6 +2140,8 @@ export async function readProgramme(
     readonly reminderHours: number;
     /** B-P4 round 2 (Q-B2 (a)): `programme_offer_hours` (24), read before the transaction. */
     readonly offerHours: number;
+    /** 006:T029 (Q-s10 (a)): `assessment_not_held_answer_hours`. */
+    readonly answerHours: number;
     readonly store?: ProgrammeReadStore;
   },
 ): Promise<ProgrammeGetOutput> {
@@ -2151,7 +2179,8 @@ export async function readProgramme(
   // B-P4 round 2 (Q-B2 (a), Q-B3 (a)): the teacher's two fields, never read for the student.
   const isTeacher = userId === view.teacherUserId;
   const offerTerms =
-    isTeacher && (await offerOpen(tx, view, at, dependencies.offerHours, store))
+    isTeacher &&
+    (await offerOpen(tx, view, at, dependencies.offerHours, store, dependencies.answerHours))
       ? await store.offerTermsOf(tx, enrollmentId)
       : null;
   const stopRequestOpen = isTeacher && (await store.stopRequestOpen(tx, enrollmentId));
@@ -2196,11 +2225,13 @@ async function offerOpen(
   at: Date,
   offerHours: number,
   store: ProgrammeReadStore,
+  /** 006:T029 (Q-s10 (a)): a claim holds the offer for at most these hours. */
+  answerHours: number,
 ): Promise<boolean> {
   if (view.state !== 'awaiting_offer' || view.status !== 'confirmed') return false;
   const window = offerWindowOf(
     // 006:T028 (FR-761): a programme with no assessment counts from its booking.
-    await offerBasisOf(view, () => store.assessmentOutcome(tx, view.enrollmentId)),
+    await offerBasisOf(view, () => store.assessmentOutcome(tx, view.enrollmentId, answerHours)),
     await store.lastExtendedAt(tx, view.enrollmentId),
     offerHours,
   );
@@ -2253,7 +2284,12 @@ export interface ProgrammeAdminReadStore {
     enrollmentIds: readonly string[],
   ): Promise<ReadonlyMap<string, QueuedProgramme>>;
   /** Sessions' entry: where session 1's outcome chain stands. */
-  assessmentOutcome(tx: Transaction, enrollmentId: string): Promise<AssessmentOutcome>;
+  /** 006:T029 (Q-s10 (a)): `waiting` while a claim holds, for at most `answerHours`. */
+  assessmentOutcome(
+    tx: Transaction,
+    enrollmentId: string,
+    answerHours: number,
+  ): Promise<AssessmentOutcome>;
   /** Identity's: display names by account. */
   namesOf(tx: Transaction, userIds: readonly string[]): Promise<ReadonlyMap<string, string>>;
   clock(tx: Transaction): Promise<Date>;
@@ -2266,7 +2302,7 @@ export const programmeAdminReadStore: ProgrammeAdminReadStore = {
   openItemsPage,
   pausedPage,
   programmesAmong: queuedProgrammesAmong,
-  assessmentOutcome,
+  assessmentOutcome: assessmentOutcomeHeld,
   namesOf: displayNamesOf,
   clock: clockTimestamp,
 };
@@ -2318,7 +2354,8 @@ export function createProgrammeAdminReads(dependencies: {
   const store = dependencies.store ?? programmeAdminReadStore;
   const { payments } = dependencies;
   const held = async (tx: Transaction, enrollmentId: string): Promise<boolean> =>
-    (await store.assessmentOutcome(tx, enrollmentId)).kind === 'delivered';
+    (await store.assessmentOutcome(tx, enrollmentId, await answerHoursOf(dependencies.settings)))
+      .kind === 'delivered';
   const nameIn = (names: ReadonlyMap<string, string>, userId: string) => ({
     displayName: names.get(userId) ?? '',
   });

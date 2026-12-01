@@ -52,7 +52,11 @@ const ASSESSMENT_END = new Date('2026-12-09T18:00:00Z');
 /** The reserved weekly time's length and the programme package's three prices. */
 const OFFER_TERMS = {
   slotMinutes: 60,
-  prices: { m30_piasters: piasters(25_000), m45_piasters: piasters(30_000), m60_piasters: piasters(35_000) },
+  prices: {
+    m30_piasters: piasters(25_000),
+    m45_piasters: piasters(30_000),
+    m60_piasters: piasters(35_000),
+  },
 };
 
 const VIEW: ProgrammeView = {
@@ -182,6 +186,8 @@ const read = (
     stopDays: STOP_DAYS,
     reminderHours: REMINDER_HOURS,
     offerHours: OFFER_HOURS,
+    // 006:T029 (rule d; Q-s10 (a)).
+    answerHours: 48,
     store,
   });
 
@@ -286,7 +292,11 @@ describe('programme.get (006:T018, FR-726)', () => {
   // B-P4 round 2 (Q-B3 (a)): the teacher's stop button gives way to «request sent» while a `stop`
   // request is open; false to the student whatever is open.
   describe('stopRequestOpen (B-P4 round 2, Q-B3 (a))', () => {
-    const paused: ProgrammeView = { ...VIEW, state: 'paused', pausedAt: new Date('2026-11-23T16:00:00Z') };
+    const paused: ProgrammeView = {
+      ...VIEW,
+      state: 'paused',
+      pausedAt: new Date('2026-11-23T16:00:00Z'),
+    };
     const open = readStoreOf({ viewOf: async () => paused, stopRequestOpen: async () => true });
 
     it('answers the teacher true while a stop request is open', async () => {
@@ -349,6 +359,8 @@ describe('programme.get (006:T018, FR-726)', () => {
         stopDays: STOP_DAYS,
         reminderHours: 47,
         offerHours: OFFER_HOURS,
+        // 006:T029 (rule d; Q-s10 (a)).
+        answerHours: 48,
         store,
       });
       expect(answer.payReminderFrom).toBe('2026-11-23T17:00:00.000Z');
@@ -558,6 +570,8 @@ describe('programme.get (006:T018, FR-726)', () => {
 const PAGE_SIZE = 2;
 const settings: SettingsReader = {
   read: async (key, schema) => {
+    // 006:T029 (rule d; Q-s10 (a)): the answer hours a claim holds the outcome for.
+    if (key === 'assessment_not_held_answer_hours') return schema.parse(48);
     if (key !== 'admin_list_page_size') throw new Error(`unexpected setting ${key}`);
     return schema.parse(PAGE_SIZE);
   },
