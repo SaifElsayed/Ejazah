@@ -358,6 +358,8 @@ the teacher's renewal switch is on; a later package with the same teacher needs 
 8 is refused.
 > *(Note 2026-12-01, owner Q-m2 (a).)* The dropout refunds 1,225, not 1,400 (FR-753's note).
 > *(Note 2026-12-01, owner Q-m2 re-asked, SRS DEC-119.)* The teacher gets 0 of it; the platform keeps 1,175.
+> *(Note 2026-12-02, T035, FR-765: a recitation offer is one month, at most 4 sessions.)* The example becomes 4 × 200,
+> the fee 300, 2 taken: the student 250, the teacher 0, the platform 550 (FR-753's note).
 
 **Acceptance Scenarios**:
 
@@ -398,6 +400,10 @@ read «ماتمّتش (باتفاق الطرفين)» and offers a make-up; the 
    and while the claim waited the offer's 24 hours waited.
 4. **Given** the teacher absent at the assessment and at its make-up, **When** the student taps «اطلب استرجاع فلوسي»,
    **Then** an `assessment_refund_request` case opens with the fee.
+> *(Note 2026-12-02, the owner, typed in B-FA's implementing session 2026-12-01: «خلي كل النصوص عربي», the app's and
+> the panel's strings in Modern Standard Arabic.)* The labels quoted above now read «لم تتم (باتفاق الطرفين)» (was
+> «ماتمّتش (باتفاق الطرفين)»), «لا يوجد موعد مناسب؟ تواصل مع المعلم ليضيف موعدًا» (was «مفيش ميعاد مناسب») and «اطلب
+> استرداد المبلغ» (was «اطلب استرجاع فلوسي»). Code names stay.
 
 ---
 
@@ -743,6 +749,9 @@ read «ماتمّتش (باتفاق الطرفين)» and offers a make-up; the 
   > offer restarts the offer's 24 hours from the make-up's outcome (claim Monday 20:00, agreed Tuesday 18:00, make-up
   > Thursday: nothing lapses from Tuesday 20:00, the 24 hours run from Thursday's outcome). An agreement and the offer
   > at once serialize on the programme's row: exactly one wins.
+  > *(Note 2026-12-02, the owner, typed in B-FA's implementing session 2026-12-01: «خلي كل النصوص عربي».)* In the app
+  > and the panel the claim reads «الجلسة لم تتم» (was «الجلسة ماتمّتش») and an agreed one «لم تتم (باتفاق الطرفين)»
+  > (was «ماتمّتش (باتفاق الطرفين)»); this section's heading keeps the old word as history. Code names stay.
 - **FR-757**: After the teacher's postponement, the student's «مفيش ميعاد مناسب» (or no free option) MUST close the
   programme `assessment_not_suitable`: paid, an `assessment_refund_request` case for the fee; free, the count returned.
   > *(Note 2026-12-01, the owner's Q-s8 on B-FA lane s, «ب وافتراضي بعد ٣ أيام، ومجرد ما يتفقوا على موعد خلاص ميقدرش
@@ -755,6 +764,9 @@ read «ماتمّتش (باتفاق الطرفين)» and offers a make-up; the 
   > `assessment_refund_request` case (the administrator decides), free returning the assessment
   > (`teacher_postponed_no_time`). Nothing closes automatically. Example: postponed Monday 10:00 Cairo, nothing booked:
   > refused on Tuesday and Wednesday, admitted from Thursday 00:00 Cairo.
+  > *(Note 2026-12-02, the owner, typed in B-FA's implementing session 2026-12-01: «خلي كل النصوص عربي»; the approved
+  > line.)* The line reads «لا يوجد موعد مناسب؟ تواصل مع المعلم ليضيف موعدًا» (was «مفيش ميعاد مناسب؟ كلّم المعلم
+  > يضيف ميعاد»).
 - **FR-758**: The teacher absent at the assessment MUST give a new time only; absent again at its make-up, the
   student's «اطلب استرجاع فلوسي» MUST open an `assessment_refund_request` case with the fee and close the programme
   (paid), or return the count (free). Both absent: a new time once.
@@ -762,6 +774,9 @@ read «ماتمّتش (باتفاق الطرفين)» and offers a make-up; the 
   > closed `assessment_not_suitable` at once, the button reading «ارجعلي فرصتي المجانية»; paid, «اطلب استرجاع فلوسي».
   > Refused `not_absent_twice` before the second absence. A cancellation by agreement returns no free assessment,
   > whoever asked (Q-s5.1 (a)).
+  > *(Note 2026-12-02, the owner, typed in B-FA's implementing session 2026-12-01: «خلي كل النصوص عربي»; the approved
+  > labels.)* The buttons read «أعد إليّ فرصتي المجانية» (was «ارجعلي فرصتي المجانية») and «اطلب استرداد المبلغ» (was
+  > «اطلب استرجاع فلوسي»).
 
 **Control and records (added 2026-12-01)**
 

@@ -204,6 +204,10 @@ DELETE and TRUNCATE revoked from the application role; UPDATE granted on `ended_
 
 - `packages_programme_shape_check` on both tracks (its track clause dropped).
 - `renewal_enabled` boolean NOT NULL DEFAULT false: the teacher's renewal switch (Q-8 (b) modified).
+  *(2026-12-02, the owner's «لا انا عايز زر التجديد يكون لكل اشتراك», «يبقى شغال ديفولت»; lane r2; ERD changelog row 92.)*
+  Superseded: the switch is each enrollment's, `programmes.renewal_enabled` (boolean NOT NULL DEFAULT true), and
+  `packages.renewal_enabled` is dropped (migration `20261201115318_programme_renewal_switch`). There are no late lists:
+  the teacher sees the late outcome before pressing (`renewalLateOpen`).
 
 ### Changed: enums
 
