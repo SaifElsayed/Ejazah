@@ -33,6 +33,8 @@ const FIXED_COLUMNS = {
   price30Piasters: null,
   price45Piasters: null,
   price60Piasters: null,
+  // 006:T028 (rule d): the renewal switch every package row carries (ERD §15 rule 93).
+  renewalEnabled: false,
 } as const;
 
 /** A programme package's row: the three prices set, today's three NULL. */
@@ -80,6 +82,7 @@ describe('the teacher’s packages read by shape (006:T004)', () => {
         sessionCount: 4,
         sessionDurationMinutes: 45,
         price_piasters: piasters(100_000),
+        renewalEnabled: false,
       },
     ]);
   });
@@ -98,6 +101,7 @@ describe('the teacher’s packages read by shape (006:T004)', () => {
           m45_piasters: piasters(28_000),
           m60_piasters: piasters(35_000),
         },
+        renewalEnabled: false,
       },
     ]);
   });
@@ -136,6 +140,8 @@ describe('the booking sheet’s package by its id (006:T004)', () => {
       id: PACKAGE,
       teacherUserId: TEACHER,
       isProgramme: true,
+      // 006:T028 (rule d): whose switch, fee and length the booking reads.
+      track: 'ijazah_track',
       prices: {
         m30_piasters: piasters(20_000),
         m45_piasters: piasters(28_000),
@@ -315,6 +321,7 @@ const PRICES = { price30Piasters: 20_000n, price45Piasters: 28_000n, price60Pias
 /** The columns `bookablePackageOf` reads besides the id and the teacher. */
 function pick(columns: typeof FIXED_COLUMNS | typeof PROGRAMME_COLUMNS) {
   const {
+    track,
     isProgramme,
     sessionCount,
     sessionDurationMinutes,
@@ -323,6 +330,7 @@ function pick(columns: typeof FIXED_COLUMNS | typeof PROGRAMME_COLUMNS) {
     price60Piasters,
   } = columns;
   return {
+    track,
     isProgramme,
     sessionCount,
     sessionDurationMinutes,

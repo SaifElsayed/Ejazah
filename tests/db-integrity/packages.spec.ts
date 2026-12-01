@@ -95,7 +95,8 @@ const use = createCatalogUse({ settings: { read: async (_key, schema) => schema.
  */
 const switchOffAsSeeded: SettingsReader = {
   read: async (key, schema) =>
-    key === 'programme_enabled'
+    // 006:T028 (rule d; SRS DEC-116): a recitation package reads its own track's switch, off too.
+    key === 'programme_enabled' || key === 'recitation_programme_enabled'
       ? schema.parse(0)
       : Promise.reject(new Error('no setting in this probe')),
 };

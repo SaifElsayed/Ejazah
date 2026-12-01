@@ -47,6 +47,8 @@ const OFFERED_ROW = {
   monthCount: 10,
   pausedAt: null,
   closedAt: null,
+  // 006:T028 (rule d): how the assessment was taken, and the booking.
+  assessmentKind: 'paid',
   enrollment: {
     studentUserId: STUDENT,
     teacherUserId: TEACHER,
@@ -54,6 +56,7 @@ const OFFERED_ROW = {
     snapshotSessionCount: 41,
     snapshotDurationMinutes: 45,
     snapshotPricePiasters: 1_000_000n,
+    confirmedAt: AT,
   },
 };
 
@@ -82,6 +85,8 @@ describe('programmeViewOf (006:T018)', () => {
       monthCount: 10,
       pausedAt: null,
       closedAt: null,
+      assessmentKind: 'paid',
+      bookedAt: AT,
     });
     expect(calls[0]?.[1]).toMatchObject({
       where: { enrollmentId: ENROLLMENT, enrollment: { deletedAt: null } },

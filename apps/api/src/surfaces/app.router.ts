@@ -26,6 +26,8 @@ import {
 import { programmesRouter } from '../modules/booking/index.js';
 // 006:T026 of specs/006-programme (B-FA; SRS DEC-115): booking's `booking.assessment`.
 import { freeAssessmentRouter } from '../modules/booking/index.js';
+// 006:T028 of specs/006-programme (B-FA; SRS DEC-116): booking's `booking.programme`.
+import { bookAgainRouter } from '../modules/booking/index.js';
 // T003 of specs/005-certification: catalog's `teacher.signature`.
 import {
   packagesRouter,
@@ -93,7 +95,11 @@ export const appRouter = createAppRouter({
   discovery: discoveryRouter,
   // 006:T026 of specs/006-programme (B-FA; SRS DEC-115; FR-738 to FR-745): the booking sheet's
   // `booking.assessment.bookFree` and `.freeStatus` beside `booking.slots`.
-  booking: mergeAppRouters(bookingRouter, createAppRouter({ assessment: freeAssessmentRouter })),
+  // 006:T028 of specs/006-programme (B-FA; SRS DEC-116; FR-761): `booking.programme.bookAgain`.
+  booking: mergeAppRouters(
+    bookingRouter,
+    createAppRouter({ assessment: freeAssessmentRouter, programme: bookAgainRouter }),
+  ),
   checkout: checkoutRouter,
   enrollments: enrollmentsRouter,
   // T009 of specs/005-certification: the two parties' certificates.

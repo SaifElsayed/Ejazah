@@ -525,6 +525,17 @@ const services = {
       }),
     programmeOrders: payments.payableProgrammeOrderAmong,
   }),
+  // 006:T028 of specs/006-programme (B-FA; SRS DEC-116; FR-761; kernel.md's `bookAgain` row): a
+  // later recitation package with the same teacher, keyed through the kernel's idempotency, Pay's
+  // check of a payable programme order payments'. No gateway and no session generation are handed
+  // in: `bookAgain` calls neither.
+  bookAgain: booking.createBookAgainServices({
+    database,
+    idempotency,
+    settings,
+    log,
+    programmeOrders: payments.payableProgrammeOrderAmong,
+  }),
 };
 
 // The two upload routes (T024, public-pages.md "The uploads route"), each over the surfaces' upload
