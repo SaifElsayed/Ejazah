@@ -17,11 +17,10 @@
 //   of the half: its end then owes the whole rest.
 // - `ijazah_end`: `ijazah_track`; on the recitation condition. The share less what earlier releases
 //   gave and less the teacher's share of any refund (`shareLeft`, Q-B1-1 (a)).
-// - `teacher_dropout`: recitation only; closed with a case `teacher_ended` or `absence_termination`;
-//   the last counted session's dispute window passed; no case open. The share of the sessions
-//   delivered and of those the student missed (`student_no_show`, consumed: 003:T110, the owner's
-//   answer of 2026-11-18 to Q-C3, (b), «متتردش للطالب لو غابها»). An ijazah dropout owes nothing
-//   more (DEC-85).
+// - `teacher_dropout`: was recitation's share of the sessions delivered and missed on a close
+//   `teacher_ended` or `absence_termination` (003:T110, Q-C3 (b)). 006:T027 (SRS DEC-119, the
+//   owner's Q-m2 re-asked, 2026-12-01): no longer planned on either track; a recitation dropout
+//   releases nothing to the teacher, and an ijazah dropout owes nothing more (DEC-85).
 // - `student_complaint_close`: either track; closed with a case `student_fault_confirmed` or
 //   `student_banned`; the last counted session's dispute window passed; no case open. The share of
 //   the sessions delivered and of those the student missed (`student_no_show`, consumed)
@@ -673,25 +672,10 @@ export function plannedReleases(
       closing?.reason === SUSPENSION_COVERING_END &&
       facts.coversSuspension;
     const release = coveredDropout ? 'teacher_dropout' : closing?.release;
-    if (release === 'teacher_dropout' && enrollment.track === 'recitation') {
-      // 003:T110, Q-C3 (b): a session the student missed is consumed, its share released.
-      // 006:T027 (DEC-116, FR-753): a recitation programme's sessions each by their own order
-      // (`programmePlaces`), a free session 1 by none.
-      const taken = sequencesOf(CONSUMED);
-      const takenSequences = taken.map(valuedSequence);
-      owe(
-        'teacher_dropout',
-        programme === undefined
-          ? shareOfSessions(order.share_piasters, enrollment.sessionCount, takenSequences)
-          : sumByOrder(
-              programmePlaces(facts.orders, sessions),
-              takenSequences,
-              (paid, count, positions) => shareOfSessions(paid.share_piasters, count, positions),
-            ),
-        after(lastToEnd(taken), windowHours),
-        true,
-      );
-    }
+    // 006:T027 (SRS DEC-119; the owner's Q-m2 re-asked, 2026-12-01): a teacher's dropout, on either
+    // track, plans no release: nothing more on the ijazah track (DEC-85), nothing at all on recitation,
+    // the assessment and the sessions delivered or missed included (replacing 003:T110's Q-C3 (b)).
+    // No row is planned rather than one of 0, so nothing waits on a due date or shows as owed.
     // 003:T125 (DEC-104): an end by the administration releases as a complaint close does, under
     // its own name, `direct_end`.
     if (release === 'student_complaint_close' || release === 'direct_end') {

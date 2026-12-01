@@ -156,12 +156,13 @@ function fake({
 describe('payments.caseAmount’s service', () => {
   it('reads every owner for the case’s enrollment on the call’s transaction, a disputed session by its frozen outcome and a make-up by its original', async () => {
     const { reads, asked } = fake();
-    // Sessions 1, 2 (disputed, frozen done) and 11 (making up 3) taken: 3 × 1,000 and 3 × 700.
+    // Sessions 1, 2 (disputed, frozen done) and 11 (making up 3) taken: 7 × 1,000 back, and
+    // nothing released on a recitation dropout (006:T027, rule d; SRS DEC-119).
     expect(await caseAmount(TX, CASE, reads)).toEqual({
       amount: {
         cause: 'recitation_dropout',
         refund_piasters: EGP(7_000),
-        release_piasters: EGP(2_100),
+        release_piasters: EGP(0),
         refunded_piasters: EGP(0),
       },
     });

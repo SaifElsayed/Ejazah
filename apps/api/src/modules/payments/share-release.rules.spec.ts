@@ -389,21 +389,16 @@ describe('the closes that release (Q-5 (a))', () => {
   const closed = (reason: string, sessions: ReleaseSession[] = sessionsWith(3)) =>
     facts({ status: 'cancelled', sessions, caseReasons: [reason] });
 
-  it('releases the delivered sessions’ share on a recitation teacher’s dropout (3 × 700 EGP)', () => {
+  // 006:T027 (SRS DEC-119; the owner's Q-m2 re-asked, 2026-12-01): a recitation teacher's dropout
+  // releases nothing to the teacher, replacing 003:T110's share of the delivered and missed sessions
+  // (Q-C3 (b)); no release row is planned, so none waits and none is written at 0.
+  it('006:T027 red first: releases nothing on a recitation teacher’s dropout, 3 sessions delivered (DEC-119)', () => {
     for (const reason of ['teacher_ended', 'absence_termination']) {
-      expect(plan(closed(reason))).toEqual([
-        {
-          milestone: 'teacher_dropout',
-          amount: 210_000,
-          dueAt: windowAfter(3),
-          due: true,
-          waitsForCase: false,
-        },
-      ]);
+      expect(plan(closed(reason))).toEqual([]);
     }
   });
 
-  it('releases a missed session’s share too on a recitation dropout (003:T110, Q-C3 (b): 4 done + 1 missed = 5 × 700 EGP)', () => {
+  it('006:T027 red first: releases nothing for a missed session either (DEC-119, replacing Q-C3 (b))', () => {
     const sessions = sessionsWith(4).map((one) =>
       one.sequenceNumber === 5
         ? { ...one, outcome: 'student_no_show' }
@@ -411,15 +406,7 @@ describe('the closes that release (Q-5 (a))', () => {
           ? { ...one, outcome: 'cancelled_by_admin' }
           : one,
     );
-    expect(plan(closed('teacher_ended', sessions))).toEqual([
-      {
-        milestone: 'teacher_dropout',
-        amount: 350_000,
-        dueAt: windowAfter(5),
-        due: true,
-        waitsForCase: false,
-      },
-    ]);
+    expect(plan(closed('teacher_ended', sessions))).toEqual([]);
   });
 
   it('releases the delivered and missed sessions’ share on a complaint against the student', () => {
@@ -470,13 +457,15 @@ describe('the closes that release (Q-5 (a))', () => {
     ]);
   });
 
+  // 006:T027 (rule d; DEC-119): the machinery below is shown on the end on a complaint against the
+  // student, the recitation dropout releasing nothing now.
   it('holds a close’s release while its case is open, and inside the last counted window', () => {
-    expect(plan({ ...closed('teacher_ended'), caseOpen: true })).toMatchObject([
-      { milestone: 'teacher_dropout', due: false, waitsForCase: true },
+    expect(plan({ ...closed('student_complaint_ended'), caseOpen: true })).toMatchObject([
+      { milestone: 'student_complaint_close', due: false, waitsForCase: true },
     ]);
-    expect(plan(closed('teacher_ended'), new Date(addHours(endOf(3), 1)))).toMatchObject([
-      { milestone: 'teacher_dropout', due: false, waitsForCase: false },
-    ]);
+    expect(
+      plan(closed('student_complaint_ended'), new Date(addHours(endOf(3), 1))),
+    ).toMatchObject([{ milestone: 'student_complaint_close', due: false, waitsForCase: false }]);
   });
 
   it('values a delivered make-up as the session it makes up (Q-B1-4 (a))', () => {
@@ -490,9 +479,11 @@ describe('the closes that release (Q-5 (a))', () => {
         .map((one) => ({ ...one, outcome: 'cancelled_by_admin' })),
       { sequenceNumber: 11, endsAt: endOf(11), outcome: 'done', madeUpSequence: 3 },
     ];
-    expect(plan(facts({ status: 'cancelled', sessions, caseReasons: ['teacher_ended'] }))).toEqual([
+    expect(
+      plan(facts({ status: 'cancelled', sessions, caseReasons: ['student_complaint_ended'] })),
+    ).toEqual([
       {
-        milestone: 'teacher_dropout',
+        milestone: 'student_complaint_close',
         amount: 210_000,
         dueAt: windowAfter(11),
         due: true,
@@ -505,7 +496,7 @@ describe('the closes that release (Q-5 (a))', () => {
     const base = facts({
       status: 'cancelled',
       count: 3,
-      caseReasons: ['teacher_ended'],
+      caseReasons: ['student_complaint_ended'],
       sessions: [
         at(1, 'done'),
         at(2, 'done'),
@@ -515,7 +506,7 @@ describe('the closes that release (Q-5 (a))', () => {
     });
     expect(
       plan({ ...base, order: { ...base.order, share_piasters: piasters(1_000) } }),
-    ).toMatchObject([{ milestone: 'teacher_dropout', amount: 1_000 }]);
+    ).toMatchObject([{ milestone: 'student_complaint_close', amount: 1_000 }]);
   });
 
   // 003:T125 (SRS DEC-104; an approved rewrite): `admin_ended`, `account_deleted` and
@@ -1121,7 +1112,7 @@ describe('006:T027 the recitation programme’s end and dropout by its own order
     ]);
   });
 
-  it('red first: a teacher’s dropout after 5 sessions releases the assessment’s 210 and 5 of the rest’s 12 sessions, 612.50', () => {
+  it('006:T027 red first: a teacher’s dropout after 5 sessions releases nothing, the assessment’s share included (DEC-119: the teacher 0)', () => {
     expect(
       plan(
         recitationFacts({
@@ -1132,9 +1123,7 @@ describe('006:T027 the recitation programme’s end and dropout by its own order
           caseReasons: ['teacher_ended'],
         }),
       ),
-    ).toMatchObject([
-      { milestone: 'teacher_dropout', amount: 21_000 + 61_250, dueAt: windowAfter(6), due: true },
-    ]);
+    ).toEqual([]);
   });
 });
 
@@ -1638,7 +1627,7 @@ describe('003:T125 an end by the administration releases `direct_end` (DEC-104)'
     ]);
   });
 
-  it('the teacher’s stop on the ijazah track releases nothing more (DEC-85), on recitation `teacher_dropout`', () => {
+  it('006:T027 red first: the teacher’s stop releases nothing more on the ijazah track (DEC-85), and nothing on recitation (DEC-119)', () => {
     const stopped = ended('teacher_ended', 6);
     expect(
       plan({
@@ -1647,9 +1636,7 @@ describe('003:T125 an end by the administration releases `direct_end` (DEC-104)'
         written: [{ milestone: 'ijazah_half', amount_piasters: piasters(175_000) }],
       }),
     ).toEqual([]);
-    expect(plan(ended('teacher_ended'))).toMatchObject([
-      { milestone: 'teacher_dropout', amount: 280_000 },
-    ]);
+    expect(plan(ended('teacher_ended'))).toEqual([]);
   });
 
   describe('a programme (006:T012 as amended)', () => {
@@ -1753,7 +1740,6 @@ describe('003:T127 the refund share an end release takes off (DEC-98)', () => {
         facts({ status: 'cancelled', sessions: sessionsWith(3), caseReasons: [reason] }),
         100_000,
       );
-    expect(takenOff(closed('teacher_ended'))).toEqual([['teacher_dropout', 0]]);
     expect(takenOff(closed('student_banned'))).toEqual([['student_complaint_close', 0]]);
     expect(takenOff(closed('admin_ended'))).toEqual([['direct_end', 0]]);
   });
