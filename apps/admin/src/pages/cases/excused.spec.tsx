@@ -4,7 +4,7 @@
 // add, on a recitation dropout or an end that covered one) offers it; no other case does, nor one
 // whose amount answers no cap. Its dialog states this package's cap now and, before anything is
 // sent, that the teacher who withdraws is paid nothing, that one excused release per package may be added up to the cap (his
-// share of the sessions taken), the worked example (12 × 200, fee 300, 5 taken: 822.50) and that
+// share of the sessions taken), the worked example (4 × 200, fee 300, 2 taken: 385.00) and that
 // nothing is paid until it is executed in Paymob. It asks for the amount in pounds (sent in whole
 // piasters) and a reason, both mandatory, and sends `payouts.addExcused` once with a key. Each
 // refusal in its own words: `not_recitation`, `not_teacher_dropout`, `above_cap`, `excused_live`,
@@ -46,8 +46,8 @@ const enrollment = {
   repeatedAbsence: false,
 };
 
-/** This package's cap now: 12 × 200, fee 300, 5 taken (the batch's example). */
-const CAP_PIASTERS = 82_250;
+/** This package's cap now: 4 × 200, fee 300 (share 210), 2 taken: 210 + 2 × 87.50 (the batch's example). */
+const CAP_PIASTERS = 38_500;
 
 const RECITATION = {
   cause: 'recitation_dropout',
@@ -193,7 +193,7 @@ describe('«صرف بعذر» on the case page (006:T032, FR-762)', () => {
         ] as const) {
           expect(dialog.getByText(t(key))).toBeTruthy();
         }
-        expect(t('admin.money.payouts.excuse.example')).toContain('822.50');
+        expect(t('admin.money.payouts.excuse.example')).toContain('385.00');
         expect(
           dialog.getByText(
             t('admin.money.payouts.excuse.cap', {
@@ -218,7 +218,7 @@ describe('«صرف بعذر» on the case page (006:T032, FR-762)', () => {
     expect(confirmOf(dialog).hasAttribute('disabled')).toBe(true);
     write(dialog, 'admin.money.payouts.excuse.amountLabel', '12.345');
     expect(confirmOf(dialog).hasAttribute('disabled')).toBe(true);
-    write(dialog, 'admin.money.payouts.excuse.amountLabel', '822.50');
+    write(dialog, 'admin.money.payouts.excuse.amountLabel', '385.00');
     write(dialog, 'admin.money.payouts.excuse.reasonLabel', '   ');
     expect(confirmOf(dialog).hasAttribute('disabled')).toBe(true);
     fireEvent.click(confirmOf(dialog));
@@ -228,14 +228,14 @@ describe('«صرف بعذر» on the case page (006:T032, FR-762)', () => {
   it('sends the enrollment, the amount in whole piasters, the trimmed reason and a key, once', async () => {
     const { api } = open();
     const dialog = await openedDialog();
-    write(dialog, 'admin.money.payouts.excuse.amountLabel', '822.50');
+    write(dialog, 'admin.money.payouts.excuse.amountLabel', '385.00');
     write(dialog, 'admin.money.payouts.excuse.reasonLabel', '  وفاة في أسرة المعلم  ');
     fireEvent.click(confirmOf(dialog));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(api.payouts.addExcused.mutate).toHaveBeenCalledTimes(1);
     expect(api.payouts.addExcused.mutate).toHaveBeenCalledWith({
       enrollmentId: ENROLLMENT,
-      amount_piasters: 82_250,
+      amount_piasters: 38_500,
       reason: 'وفاة في أسرة المعلم',
       idempotencyKey: expect.stringMatching(/^[0-9a-f-]{36}$/),
     });
