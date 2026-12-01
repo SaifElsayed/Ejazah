@@ -356,6 +356,7 @@ the teacher's renewal switch is on; a later package with the same teacher needs 
 **Independent Test**: Turn the recitation switch on; old recitation packages are inactive; a recitation offer refuses
 `monthly`; a teacher's dropout after 5 of 12 sessions at 200 refunds 1,400; a late renewal turn-on at day 7 opens, at day
 8 is refused.
+> *(Note 2026-12-01, owner Q-m2 (a).)* The dropout refunds 1,225, not 1,400 (FR-753's note).
 
 **Acceptance Scenarios**:
 
@@ -688,6 +689,10 @@ read «ماتمّتش (باتفاق الطرفين)» and offers a make-up; the 
   the old recitation packages with one audit entry holding their count; turning it off stops no running programme.
 - **FR-753**: A recitation offer MUST be paid in full only (`monthly` refused). A teacher's dropout MUST refund the
   untaken sessions only, never the fee (12 × 200, fee 300, 5 taken: 1,400); the share is released at the package's end.
+  > *(Note 2026-12-01, owner Q-m2 (a), relayed by the review session; `ejazah-tools\track2\b-fa\owner-answers.md`.)*
+  > The example reads **1,225**, not 1,400: the untaken sessions are refunded by their own orders (`programmePlaces`).
+  > The rest paid in full is 2,400 − 300 = 2,100, 175 a session over 12, so 7 untaken refund 1,225; the teacher's
+  > release is 210 + 5 × 122.50 = 822.50 and the platform's part 352.50; the fee is not refunded.
 - **FR-754**: At a recitation package's end the renewal (the same count and length, no assessment, the package's price
   then, 48 hours to pay, the weekly time held) MUST be shown only while the package's renewal switch is on. Turned on
   after the end, the switch MUST open the renewal of a package that ended with it off only within
