@@ -82,6 +82,8 @@ export async function insertAwaitingOffer(
   tx: Pick<Transaction, 'programme' | 'enrollment'>,
   enrollmentId: string,
   rates: ProgrammeRates,
+  // 006:T028 (B-FA; SRS DEC-116, FR-761): `none` for a later package with no assessment.
+  assessmentKind: 'paid' | 'none' = 'paid',
 ): Promise<void> {
   const { snapshotTrack } = await tx.enrollment.findUniqueOrThrow({
     where: { id: enrollmentId },
@@ -92,6 +94,8 @@ export async function insertAwaitingOffer(
       {
         enrollmentId,
         state: 'awaiting_offer',
+        // The column's default is `paid`.
+        ...(assessmentKind === 'none' ? { assessmentKind } : {}),
         track: snapshotTrack,
         teacherSharePercent: rates.teacherSharePercent,
         assessmentTeacherPercent: rates.assessmentTeacherPercent,
@@ -304,6 +308,8 @@ export async function payEnrollmentOf(
 export interface ProgrammeTerms {
   readonly state: ProgrammeState;
   readonly payByAt: Date | null;
+  /** 006:T028 (FR-761): a programme with no assessment has no session 1 (`offerSessionCountOf`). */
+  readonly assessmentKind: AssessmentKind;
 }
 
 export async function programmeTermsOf(
@@ -312,7 +318,7 @@ export async function programmeTermsOf(
 ): Promise<ProgrammeTerms | null> {
   return tx.programme.findUnique({
     where: { enrollmentId },
-    select: { state: true, payByAt: true },
+    select: { state: true, payByAt: true, assessmentKind: true },
   });
 }
 

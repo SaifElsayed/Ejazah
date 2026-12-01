@@ -203,11 +203,11 @@ export async function programmeAvailabilityOf(
   track: PackageTrack = 'ijazah_track',
 ): Promise<ProgrammeAvailability> {
   if (!(await switchOnOf(settings, track))) return { open: false, refusal: 'programme_disabled' };
-  const fee = await assessmentFeeOf(settings, track);
-  if (toPlainNumber(fee) === 0) return { open: false, refusal: 'assessment_fee_unset' };
+  const assessmentPrice_piasters = await assessmentFeeOf(settings, track);
+  if (toPlainNumber(assessmentPrice_piasters) === 0) return { open: false, refusal: 'assessment_fee_unset' };
   return {
     open: true,
-    assessmentPrice_piasters: fee,
+    assessmentPrice_piasters,
     assessmentDurationMinutes: await settings.read(
       ASSESSMENT_DURATION_SETTINGS[track],
       sessionLengthMinutes,

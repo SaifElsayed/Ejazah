@@ -42,7 +42,13 @@ describe('the terms a programme package is booked on, per track (FR-752)', () =>
   it('asks the reader for the package’s own track', async () => {
     const asked: unknown[] = [];
     const terms = await bookingTermsOf(
-      { id: PACKAGE, teacherUserId: TEACHER, isProgramme: true, track: 'recitation', prices: {} } as never,
+      {
+        id: PACKAGE,
+        teacherUserId: TEACHER,
+        isProgramme: true,
+        track: 'recitation',
+        prices: {},
+      } as never,
       async (track) => {
         asked.push(track);
         return {
@@ -187,8 +193,7 @@ describe('programme.offer on a recitation programme with no assessment (FR-761, 
       clock: async () => now,
       store,
     });
-    const offer = () =>
-      services.offer(TEACHER, OFFER, { afterCommit: () => undefined } as never);
+    const offer = () => services.offer(TEACHER, OFFER, { afterCommit: () => undefined } as never);
     return { offer, written, dues };
   }
 
@@ -226,6 +231,9 @@ describe('the confirm step’s payment of a recitation programme (rule 92)', () 
       where: { enrollmentId: ENROLLMENT, track: 'ijazah_track' },
       data: { monthsPaid: 3 },
     });
-    expect(calls).not.toContainEqual({ where: { enrollmentId: ENROLLMENT }, data: { monthsPaid: 3 } });
+    expect(calls).not.toContainEqual({
+      where: { enrollmentId: ENROLLMENT },
+      data: { monthsPaid: 3 },
+    });
   });
 });

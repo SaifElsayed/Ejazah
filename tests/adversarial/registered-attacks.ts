@@ -26,6 +26,8 @@ import type { Registration } from './procedure-harness.js';
 import { programmeAttacks } from './programme.attacks.js';
 // 006:T026 (B-FA): `booking.assessment.bookFree` and `.freeStatus`.
 import { freeAssessmentAttacks } from './free-assessment.attacks.js';
+// 006:T028 (B-FA): `booking.programme.bookAgain`.
+import { bookAgainAttacks } from './book-again.attacks.js';
 // T060: `sessions.complaint.raise`.
 import {
   sessionComplaintAttacks,
@@ -71,4 +73,6 @@ export const registeredAttacks: readonly Registration[] = [
   ...programmeAttacks,
   // 006:T026 of specs/006-programme (B-FA), registered with the mount of `booking.assessment`.
   ...freeAssessmentAttacks,
+  // 006:T028 (B-FA).
+  ...bookAgainAttacks,
 ];

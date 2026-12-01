@@ -65,7 +65,11 @@ describe('a `none` programme’s offer count (no session 1)', () => {
   it('programme.pay reads 40 offer sessions of a 40-session snapshot, so month 1 is 1,000 EGP', async () => {
     const read = await payEnrollmentOf(clientAnswering(rowOf('none', 40)), ENROLLMENT);
     expect(read?.offerSessionCount).toBe(40);
-    const month_piasters = programmeMonthAmount(piasters(Number(TOTAL)), read?.offerSessionCount ?? 0, 1);
+    const month_piasters = programmeMonthAmount(
+      piasters(Number(TOTAL)),
+      read?.offerSessionCount ?? 0,
+      1,
+    );
     expect(toPlainNumber(month_piasters)).toBe(100_000);
     expect(toPlainNumber(read?.total_piasters ?? piasters(0))).toBe(1_000_000);
   });

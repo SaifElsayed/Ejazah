@@ -47,7 +47,10 @@ function settingsOf(values: Record<string, unknown>): SettingsReader {
 }
 
 /** The recitation switch on with a 300 EGP fee, the ijazah switch off. */
-const RECITATION_ON = { recitation_programme_enabled: 1, recitation_assessment_price_piasters: 30_000 };
+const RECITATION_ON = {
+  recitation_programme_enabled: 1,
+  recitation_assessment_price_piasters: 30_000,
+};
 
 function serviceOver(memory: MemoryPackages, settings: SettingsReader) {
   const keyed: unknown[] = [];
@@ -126,7 +129,10 @@ describe('a new recitation package under the recitation switch (FR-752)', () => 
 
   it('on with the recitation fee unset: an active one is refused assessment_fee_unset, a draft made', async () => {
     const memory = grantedMemory();
-    const settings = settingsOf({ recitation_programme_enabled: 1, assessment_price_piasters: 50_000 });
+    const settings = settingsOf({
+      recitation_programme_enabled: 1,
+      assessment_price_piasters: 50_000,
+    });
     const { service } = serviceOver(memory, settings);
     expect(await causeOf(service.create(TEACHER, create({ prices: PRICES }) as never))).toBe(
       'CONFLICT:assessment_fee_unset',
@@ -139,7 +145,10 @@ describe('a new recitation package under the recitation switch (FR-752)', () => 
   it('an old-style recitation package takes the recitation switch’s own key before the account', async () => {
     const memory = grantedMemory();
     await serviceOver(memory, settingsOf({})).service.create(TEACHER, create(FIXED) as never);
-    expect(memory.log.slice(0, 2)).toEqual(['lockProgrammeSwitch:recitation', `lockAccount:${TEACHER}`]);
+    expect(memory.log.slice(0, 2)).toEqual([
+      'lockProgrammeSwitch:recitation',
+      `lockAccount:${TEACHER}`,
+    ]);
   });
 });
 
@@ -261,7 +270,11 @@ describe('teacher.packages.setRenewal (FR-754)', () => {
     const { service } = serviceOver(memory, settingsOf(RECITATION_ON));
     lines.length = 0;
     for (const id of [ijazah, fixed]) {
-      const call = service.setRenewal(TEACHER, { packageId: id, enabled: true, idempotencyKey: KEY }, log);
+      const call = service.setRenewal(
+        TEACHER,
+        { packageId: id, enabled: true, idempotencyKey: KEY },
+        log,
+      );
       expect(await causeOf(call)).toBe('CONFLICT:not_recitation_programme');
       expect(memory.held(id).renewalEnabled).toBe(false);
     }

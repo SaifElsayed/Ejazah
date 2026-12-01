@@ -29,7 +29,11 @@ function administration(before: unknown, { replay }: { readonly replay?: unknown
   const service = createSettingsAdministration({
     log: { info: (fields: unknown, message?: string) => void lines.push([fields, message]) },
     idempotency: {
-      runOn: async <T>(tx: never, _request: IdempotentRequest, effect: (tx: never) => Promise<T>) => {
+      runOn: async <T>(
+        tx: never,
+        _request: IdempotentRequest,
+        effect: (tx: never) => Promise<T>,
+      ) => {
         reached.push(['runOn', tx]);
         if (replay !== undefined) return { outcome: replay as T, replayed: true };
         return { outcome: await effect(KEYED as never), replayed: false };

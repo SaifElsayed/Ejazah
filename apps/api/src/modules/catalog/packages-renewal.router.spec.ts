@@ -137,7 +137,9 @@ describe('teacher.packages.setRenewal (006:T028, FR-754)', () => {
   it('refuses an input naming a teacher, or with no key, VALIDATION_FAILED before the service', async () => {
     const caller = callerAs(sessionOf('approved'));
     expect(
-      await codeOf(caller.teacher.packages.setRenewal({ ...INPUT, teacherUserId: CALLER } as never)),
+      await codeOf(
+        caller.teacher.packages.setRenewal({ ...INPUT, teacherUserId: CALLER } as never),
+      ),
     ).toBe('VALIDATION_FAILED');
     const { idempotencyKey: _dropped, ...unkeyed } = INPUT;
     expect(await codeOf(caller.teacher.packages.setRenewal(unkeyed as never))).toBe(

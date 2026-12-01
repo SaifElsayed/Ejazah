@@ -466,10 +466,14 @@ export async function startProgramme(
   tx: Transaction,
   enrollmentId: string,
   rates: ProgrammeRates,
-  assessment?: { readonly kind: 'free'; readonly offerId: string },
+  assessment?:
+    | { readonly kind: 'free'; readonly offerId: string }
+    // 006:T028 (B-FA; SRS DEC-116, FR-761): a later recitation package with the same teacher,
+    // `bookAgain`'s, with no assessment and no session 1.
+    | { readonly kind: 'none' },
 ): Promise<void> {
-  await insertAwaitingOffer(tx, enrollmentId, rates);
-  if (assessment !== undefined) await markFreeAssessment(tx, enrollmentId, assessment.offerId);
+  await insertAwaitingOffer(tx, enrollmentId, rates, assessment?.kind === 'none' ? 'none' : 'paid');
+  if (assessment?.kind === 'free') await markFreeAssessment(tx, enrollmentId, assessment.offerId);
 }
 
 // ---------------------------------------------------------------------------------------------

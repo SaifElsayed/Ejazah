@@ -356,7 +356,8 @@ describe('the programme as programme.pay reads it (006:T009)', () => {
   it('reads the programme’s state and pay_by_at under its lock for the confirm step, none for no programme', async () => {
     const calls: unknown[] = [];
     const payBy = new Date('2026-11-26T10:00:00Z');
-    const answers = [{ state: 'offered', payByAt: payBy }, null];
+    // 006:T028 (rule d): with the assessment's kind, for the confirm step's count.
+    const answers = [{ state: 'offered', payByAt: payBy, assessmentKind: 'paid' }, null];
     const client = {
       programme: {
         findUnique: async (query: unknown) => {
@@ -368,11 +369,12 @@ describe('the programme as programme.pay reads it (006:T009)', () => {
     await expect(programmeTermsOf(client, ENROLLMENT)).resolves.toStrictEqual({
       state: 'offered',
       payByAt: payBy,
+      assessmentKind: 'paid',
     });
     await expect(programmeTermsOf(client, ENROLLMENT)).resolves.toBeNull();
     expect(calls[0]).toEqual({
       where: { enrollmentId: ENROLLMENT },
-      select: { state: true, payByAt: true },
+      select: { state: true, payByAt: true, assessmentKind: true },
     });
   });
 });

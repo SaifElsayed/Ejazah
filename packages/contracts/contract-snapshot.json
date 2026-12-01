@@ -4277,6 +4277,32 @@
           "$.until": { "required": true, "type": "null|string" }
         }
       },
+      "booking.programme.bookAgain": {
+        "caller": "student",
+        "input": {
+          "$": { "type": "object" },
+          "$.holdId": { "required": true, "type": "string" },
+          "$.idempotencyKey": { "required": true, "type": "string" },
+          "$.quoted": { "required": true, "type": "object" },
+          "$.quoted.price_piasters": { "required": true, "type": "integer" },
+          "$.quoted.sessionCount": { "required": true, "type": "integer" },
+          "$.quoted.sessionDurationMinutes": {
+            "required": true,
+            "type": "number",
+            "values": ["30", "45", "60"]
+          },
+          "$.quoted.track": {
+            "required": true,
+            "type": "string",
+            "values": ["ijazah_track", "recitation"]
+          }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.enrollmentId": { "required": true, "type": "string" }
+        }
+      },
       "booking.slots": {
         "caller": "student",
         "input": {

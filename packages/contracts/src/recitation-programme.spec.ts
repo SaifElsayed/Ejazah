@@ -84,9 +84,9 @@ describe('teacher.packages.setRenewal (FR-754)', () => {
     expect(packagesSetRenewalInput.safeParse({ packageId: PACKAGE, enabled: true }).success).toBe(
       false,
     );
-    expect(
-      packagesSetRenewalInput.safeParse({ ...input, teacherUserId: PACKAGE }).success,
-    ).toBe(false);
+    expect(packagesSetRenewalInput.safeParse({ ...input, teacherUserId: PACKAGE }).success).toBe(
+      false,
+    );
     expect(idempotentProcedures).toContain('teacher.packages.setRenewal');
   });
 
