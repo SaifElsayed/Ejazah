@@ -64,6 +64,8 @@ import { piasters, programmeOfferAmounts } from '../../packages/money/src/index.
 import { addDays, addMinutes } from '../../packages/time/src/index.js';
 
 const CAIRO = 'Africa/Cairo';
+/** The race's window: how long the turn-on waits, after deciding, for the hold to settle. */
+const RACE_WINDOW_MS = 2_000;
 const FEE = 30_000;
 
 const SETTINGS: Record<string, unknown> = {
@@ -500,34 +502,123 @@ describe('the late turn-on: the read and the procedure agree (006:T028, FR-754; 
     expect(await renewalOf(on, student)).toBeNull();
   });
 
-  it('race: a late turn-on against another student’s hold of the same weekly time, one wins', async () => {
+  // B-FA lane r2, the review session's rerun (2026-12-01). What serialises the two paths: both take
+  // the teacher's `users` row FOR UPDATE, then the weekly time's `availability_slots` row FOR UPDATE
+  // (`renewal-switch.service.ts`' `lockedSource`; `holds.service.ts`' `placeHold`, its one `users`
+  // call and then the slot). An idempotency key orders one caller's retries only, and
+  // `idempotency_keys.actor_id` references no row, so it orders nothing here.
+  //
+  // The race: both calls enter their transactions and meet at a barrier before either takes a lock.
+  // The turn-on then decides and, before it writes, waits up to RACE_WINDOW_MS for the hold to
+  // settle. With the shared locks the hold waits on the turn-on's `users` row, the window passes,
+  // the renewal opens and the hold, let through, reads the weekly time taken. Without them
+  // (M-r2-14) the hold commits inside the window and the turn-on, having decided before it, opens
+  // the renewal too: both win, and this case is red. Without the `users` lock alone (M-r2-15) the
+  // turn-on's slot lock and the hold's `users` lock deadlock, red too; without the slot lock alone
+  // it stays green: the teacher's `users` row is what serialises the two.
+  it('race: a late turn-on against another student’s hold of the same weekly time, exactly one wins', async () => {
     const on = await teacher();
     const student = await person();
     const ended = await endedDaysAgo(on, student, 2);
+    // Its final session, so the ended enrollment releases the weekly time (the week after it): the
+    // other student can then hold it, and the two really contend for it.
+    await database.session.create({
+      data: {
+        enrollmentId: ended,
+        teacherUserId: on.teacherId,
+        studentUserId: student,
+        sequenceNumber: 12,
+        scheduledDateLocal: new Date('2026-10-01T00:00:00Z'),
+        scheduledStartTimeLocal: new Date('1970-01-01T09:00:00Z'),
+        timezone: CAIRO,
+        scheduledStartAt: new Date('2026-10-01T06:00:00Z'),
+        scheduledEndAt: new Date('2026-10-01T06:45:00Z'),
+        status: 'done',
+      },
+    });
     const other = await person();
-    let release = (): void => undefined;
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
+
+    // Two parties: each waits here, inside its transaction, until both have arrived.
+    let arrived = 0;
+    let bothIn = (): void => undefined;
+    const met = new Promise<void>((resolve) => {
+      bothIn = resolve;
     });
-    let ran = (): void => undefined;
-    const reached = new Promise<void>((resolve) => {
-      ran = resolve;
+    const barrier = async (): Promise<void> => {
+      arrived += 1;
+      if (arrived === 2) bothIn();
+      await met;
+    };
+    /** The kernel's idempotency, its `run` meeting the barrier inside the transaction it opens. */
+    const atBarrier = (over: IdempotencyService<Transaction>): IdempotencyService<Transaction> =>
+      new Proxy(over, {
+        get: (target, member) => {
+          const value: unknown = Reflect.get(target, member);
+          if (member !== 'run') return typeof value === 'function' ? value.bind(target) : value;
+          const run: IdempotencyService<Transaction>['run'] = (request, effect, replay) =>
+            target.run(
+              request,
+              async (tx) => {
+                await barrier();
+                return effect(tx);
+              },
+              replay,
+            );
+          return run;
+        },
+      });
+
+    let holdSettled = (): void => undefined;
+    const settled = new Promise<void>((resolve) => {
+      holdSettled = resolve;
     });
-    const turnOn = programmes({
-      run: (request, effect) =>
-        idempotency.run(request, async (tx) => {
-          const outcome = await effect(tx);
-          ran();
-          await held;
-          return outcome;
-        }),
-    }).setRenewal(
-      on.teacherId,
-      { enrollmentId: ended, on: true, idempotencyKey: `renewal-${randomUUID()}` },
+    // The turn-on's write starts with this read (`openRenewal`), after its decision.
+    const gated: SettingsReader = {
+      async read(key, schema) {
+        if (key === 'renewal_pay_days') {
+          await Promise.race([
+            settled,
+            new Promise((resolve) => setTimeout(resolve, RACE_WINDOW_MS)),
+          ]);
+        }
+        return settings.read(key, schema);
+      },
+    };
+    const turnOn = createProgrammeServices({
+      idempotency: atBarrier(idempotency),
+      settings: gated,
+      amounts: programmeOfferAmounts,
       log,
-    );
-    await reached;
-    const hold = checkout
+    })
+      .setRenewal(
+        on.teacherId,
+        { enrollmentId: ended, on: true, idempotencyKey: `renewal-${randomUUID()}` },
+        log,
+      )
+      .then(
+        (answer) => (answer.lateOpen?.outcome === 'opened' ? 'opened' : 'answered'),
+        (error: unknown) =>
+          error instanceof DomainError
+            ? `${error.code}:${String(error.details?.[0]?.code)}`
+            : 'error',
+      );
+    const hold = createCheckoutServices({
+      notices: { record: async () => undefined },
+      database,
+      settings,
+      idempotency: atBarrier(idempotency),
+      payment: {
+        createCheckout: async () => {
+          throw new Error('no gateway in this probe');
+        },
+        cancelCheckout: async () => {
+          throw new Error('no gateway in this probe');
+        },
+      },
+      cipher: new ColumnCipher(randomBytes(32).toString('base64')),
+      gateway: 'fake',
+      paymentMode: 'test',
+    })
       .hold(
         { userId: other, gender: 'female' as RequesterGender },
         { packageId: on.packageId, slotId: on.slotId, idempotencyKey: `race-hold-${randomUUID()}` },
@@ -535,12 +626,19 @@ describe('the late turn-on: the read and the procedure agree (006:T028, FR-754; 
       .then(
         () => 'held',
         (error: unknown) => (error instanceof DomainError ? error.code : 'error'),
-      );
-    release();
-    const [answer, holdOutcome] = await Promise.all([turnOn, hold]);
-    expect(answer.lateOpen?.outcome).toBe('opened');
-    expect(holdOutcome).not.toBe('held');
-    expect(await renewalOf(on, student)).not.toBeNull();
+      )
+      .finally(holdSettled);
+    const outcome = await Promise.all([turnOn, hold]);
+    expect(arrived).toBe(2);
+    expect([
+      ['opened', 'SLOT_TAKEN'],
+      ['CONFLICT:time_taken', 'held'],
+    ]).toContainEqual(outcome);
+    const renewal = await renewalOf(on, student);
+    const holds = await database.slotHold.count({
+      where: { slotId: on.slotId, studentUserId: other, releasedAt: null },
+    });
+    expect([renewal === null ? 0 : 1, holds]).toEqual(outcome[0] === 'opened' ? [1, 0] : [0, 1]);
   });
 });
 

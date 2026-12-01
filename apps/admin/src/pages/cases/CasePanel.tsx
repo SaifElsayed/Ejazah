@@ -20,6 +20,8 @@
 // page's) is offered where the case's amount answers this package's cap (`excusableCap_piasters`,
 // lane x's Q-a3: a recitation dropout or an end that covered one, where `payouts.addExcused` would
 // admit an add now), and its dialog states that cap; the add itself decides again under its lock.
+// Where the amount answers an excused release already live (`excusedLive`, Q-a6 (a)), the section
+// says so and links to the teacher's payouts (`/payouts?teacher=`), where it is cancelled.
 import { type Piasters, piasters } from '@ijazah/money';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -267,6 +269,7 @@ function CaseDetailPanel({ view }: { readonly view: CaseView }) {
         {detail.kind === 'compensation_case' ? (
           <CaseAmountSection
             caseId={detail.caseId}
+            teacherUserId={enrollment.teacher.userId}
             onExcuse={(cap_piasters) => setOpened({ kind: 'excuse', cap_piasters })}
           />
         ) : null}
@@ -403,17 +406,22 @@ function useCaseAmount(caseId: string) {
  */
 function CaseAmountSection({
   caseId,
+  teacherUserId,
   onExcuse,
 }: {
   readonly caseId: string;
+  readonly teacherUserId: string;
   readonly onExcuse: (cap_piasters: Piasters) => void;
 }) {
   const t = useT();
+  const navigate = useNavigate();
   const locale = useLocale();
   const amount = useCaseAmount(caseId).data?.amount;
   if (amount === undefined) return null;
   const pounds = (value: number) => formatPounds(piasters(value), locale);
   const cap = 'excusableCap_piasters' in amount ? amount.excusableCap_piasters : undefined;
+  const excusedLive = 'excusedLive' in amount && amount.excusedLive === true;
+  const payoutsHref = `/payouts?teacher=${teacherUserId}`;
   const parts = partsOf(amount, pounds).map((part) => ({
     label: t(part.label),
     value: part.value,
@@ -444,6 +452,19 @@ function CaseAmountSection({
           />
         </span>
       )}
+      {excusedLive ? (
+        <span className="stack gap-1">
+          <p className="text-callout">{t('admin.money.payouts.excuse.liveHere')}</p>
+          <span className="row">
+            <TextLink
+              label={t('admin.money.payouts.userLink')}
+              href={payoutsHref}
+              icon={{ name: 'chevron-right' }}
+              onPress={() => void navigate(payoutsHref)}
+            />
+          </span>
+        </span>
+      ) : null}
     </section>
   );
 }
