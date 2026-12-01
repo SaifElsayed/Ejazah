@@ -95,6 +95,7 @@
 // and withdraws an open stop request, each with one line on this job's log.
 import { z } from 'zod';
 
+import { teacherSharePercent } from '@ijazah/contracts';
 import { addHours } from '@ijazah/time';
 
 import { isExclusionViolation, isUniqueViolation } from '../platform/db/db-errors.js';
@@ -131,6 +132,7 @@ import {
   paidOrderOf,
   type ProcessedProgrammeOrder,
   processedProgrammeOrdersOf,
+  TEACHER_SHARE_SETTING,
 } from '../modules/payments/index.js';
 import {
   enrollmentSessionsOf,
@@ -294,19 +296,24 @@ function monthsToGenerate(
 
 /**
  * 006:T024 (B-FA; SRS DEC-117; the owner's Q-4 (a) and Q-d1 of 2026-12-01): the rates a programme
- * keeps from its assessment order, its teacher share as both the package's and the assessment's
- * (DEC-94 released the assessment at the order's rate), its half as is (null on recitation). An
- * order without a share rate stops the job: no rate is defaulted (every assessment order carries
- * one since T104).
+ * keeps from its start, its half as the assessment order's (null on recitation). 006:T027 (FR-746;
+ * the owner's Q-m1 (a), 2026-12-01): its teacher share is `teacher_share_percent` in force at the
+ * start (`sharePercentNow`), and its assessment percent the order's rate, which checkout created at
+ * `assessment_teacher_share_percent`. An order without a share rate stops the job: no rate is
+ * defaulted (every assessment order carries one since T104).
  */
-export function programmeRatesOf(paymentId: string, terms: OrderTerms): booking.ProgrammeRates {
-  const share = terms.teacherShareRatePercent;
-  if (share === null) {
+export function programmeRatesOf(
+  paymentId: string,
+  terms: OrderTerms,
+  sharePercentNow: number,
+): booking.ProgrammeRates {
+  const assessmentPercent = terms.teacherShareRatePercent;
+  if (assessmentPercent === null) {
     throw new Error(`Assessment order ${paymentId} carries no teacher share rate`);
   }
   return {
-    teacherSharePercent: share,
-    assessmentTeacherPercent: share,
+    teacherSharePercent: sharePercentNow,
+    assessmentTeacherPercent: assessmentPercent,
     halfReleasePercent: terms.halfReleaseRatePercent,
   };
 }
@@ -393,17 +400,20 @@ class Confirmer {
   readonly #terms: HoldTerms;
   readonly #reads: ReservationReads;
   readonly #log: Pick<Logger, 'info'> | undefined;
+  readonly #sharePercentNow: () => Promise<number>;
 
   constructor(
     steps: ConfirmationSteps,
     terms: HoldTerms,
     reads: ReservationReads,
     log: Pick<Logger, 'info'> | undefined,
+    sharePercentNow: () => Promise<number>,
   ) {
     this.#steps = steps;
     this.#terms = terms;
     this.#reads = reads;
     this.#log = log;
+    this.#sharePercentNow = sharePercentNow;
   }
 
   /** One transaction of the job: the locks, then the decision (this file's head). */
@@ -604,7 +614,7 @@ class Confirmer {
       }
     }
     if (terms.kind === 'assessment') {
-      const rates = programmeRatesOf(paymentId, terms);
+      const rates = programmeRatesOf(paymentId, terms, await this.#sharePercentNow());
       await steps.generate(tx, schedule, at, this.#terms.leadHours, ASSESSMENT_PLAN);
       await steps.startProgramme(tx, enrollment.id, rates);
       return;
@@ -661,7 +671,12 @@ export function confirmEnrollment({
     payload: z.object({ paymentId: z.uuid() }),
     run: async ({ paymentId }) => {
       const terms = await booking.readHoldTerms(settings, clock());
-      const confirmer = new Confirmer(steps, terms, enrollments, log);
+      // 006:T027 (Q-m1 (a)): the share in force, read once for the run and only where an assessment
+      // starts a programme, so a package's confirmation reads no setting it does not need.
+      let sharePercent: Promise<number> | undefined;
+      const sharePercentNow = () =>
+        (sharePercent ??= settings.read(TEACHER_SHARE_SETTING, teacherSharePercent));
+      const confirmer = new Confirmer(steps, terms, enrollments, log, sharePercentNow);
       // 005:T016: each attempt with an after-commit list of its own (this file's head).
       const settle = (attempt: Attempt) =>
         booking.withOutcomeNotices(

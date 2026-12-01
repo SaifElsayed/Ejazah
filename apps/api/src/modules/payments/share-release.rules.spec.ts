@@ -389,21 +389,16 @@ describe('the closes that release (Q-5 (a))', () => {
   const closed = (reason: string, sessions: ReleaseSession[] = sessionsWith(3)) =>
     facts({ status: 'cancelled', sessions, caseReasons: [reason] });
 
-  it('releases the delivered sessions’ share on a recitation teacher’s dropout (3 × 700 EGP)', () => {
+  // 006:T027 (SRS DEC-119; the owner's Q-m2 re-asked, 2026-12-01): a recitation teacher's dropout
+  // releases nothing to the teacher, replacing 003:T110's share of the delivered and missed sessions
+  // (Q-C3 (b)); no release row is planned, so none waits and none is written at 0.
+  it('006:T027 red first: releases nothing on a recitation teacher’s dropout, 3 sessions delivered (DEC-119)', () => {
     for (const reason of ['teacher_ended', 'absence_termination']) {
-      expect(plan(closed(reason))).toEqual([
-        {
-          milestone: 'teacher_dropout',
-          amount: 210_000,
-          dueAt: windowAfter(3),
-          due: true,
-          waitsForCase: false,
-        },
-      ]);
+      expect(plan(closed(reason))).toEqual([]);
     }
   });
 
-  it('releases a missed session’s share too on a recitation dropout (003:T110, Q-C3 (b): 4 done + 1 missed = 5 × 700 EGP)', () => {
+  it('006:T027 red first: releases nothing for a missed session either (DEC-119, replacing Q-C3 (b))', () => {
     const sessions = sessionsWith(4).map((one) =>
       one.sequenceNumber === 5
         ? { ...one, outcome: 'student_no_show' }
@@ -411,15 +406,7 @@ describe('the closes that release (Q-5 (a))', () => {
           ? { ...one, outcome: 'cancelled_by_admin' }
           : one,
     );
-    expect(plan(closed('teacher_ended', sessions))).toEqual([
-      {
-        milestone: 'teacher_dropout',
-        amount: 350_000,
-        dueAt: windowAfter(5),
-        due: true,
-        waitsForCase: false,
-      },
-    ]);
+    expect(plan(closed('teacher_ended', sessions))).toEqual([]);
   });
 
   it('releases the delivered and missed sessions’ share on a complaint against the student', () => {
@@ -470,13 +457,15 @@ describe('the closes that release (Q-5 (a))', () => {
     ]);
   });
 
+  // 006:T027 (rule d; DEC-119): the machinery below is shown on the end on a complaint against the
+  // student, the recitation dropout releasing nothing now.
   it('holds a close’s release while its case is open, and inside the last counted window', () => {
-    expect(plan({ ...closed('teacher_ended'), caseOpen: true })).toMatchObject([
-      { milestone: 'teacher_dropout', due: false, waitsForCase: true },
+    expect(plan({ ...closed('student_complaint_ended'), caseOpen: true })).toMatchObject([
+      { milestone: 'student_complaint_close', due: false, waitsForCase: true },
     ]);
-    expect(plan(closed('teacher_ended'), new Date(addHours(endOf(3), 1)))).toMatchObject([
-      { milestone: 'teacher_dropout', due: false, waitsForCase: false },
-    ]);
+    expect(
+      plan(closed('student_complaint_ended'), new Date(addHours(endOf(3), 1))),
+    ).toMatchObject([{ milestone: 'student_complaint_close', due: false, waitsForCase: false }]);
   });
 
   it('values a delivered make-up as the session it makes up (Q-B1-4 (a))', () => {
@@ -490,9 +479,11 @@ describe('the closes that release (Q-5 (a))', () => {
         .map((one) => ({ ...one, outcome: 'cancelled_by_admin' })),
       { sequenceNumber: 11, endsAt: endOf(11), outcome: 'done', madeUpSequence: 3 },
     ];
-    expect(plan(facts({ status: 'cancelled', sessions, caseReasons: ['teacher_ended'] }))).toEqual([
+    expect(
+      plan(facts({ status: 'cancelled', sessions, caseReasons: ['student_complaint_ended'] })),
+    ).toEqual([
       {
-        milestone: 'teacher_dropout',
+        milestone: 'student_complaint_close',
         amount: 210_000,
         dueAt: windowAfter(11),
         due: true,
@@ -505,7 +496,7 @@ describe('the closes that release (Q-5 (a))', () => {
     const base = facts({
       status: 'cancelled',
       count: 3,
-      caseReasons: ['teacher_ended'],
+      caseReasons: ['student_complaint_ended'],
       sessions: [
         at(1, 'done'),
         at(2, 'done'),
@@ -515,7 +506,7 @@ describe('the closes that release (Q-5 (a))', () => {
     });
     expect(
       plan({ ...base, order: { ...base.order, share_piasters: piasters(1_000) } }),
-    ).toMatchObject([{ milestone: 'teacher_dropout', amount: 1_000 }]);
+    ).toMatchObject([{ milestone: 'student_complaint_close', amount: 1_000 }]);
   });
 
   // 003:T125 (SRS DEC-104; an approved rewrite): `admin_ended`, `account_deleted` and
@@ -586,6 +577,15 @@ const REST_IN_FULL = programmeOrder(1, 'rest_in_full', 950_000, 665_000);
 const months = (count: number): ReleaseOrder[] =>
   Array.from({ length: count }, (_, index) =>
     programmeOrder(index + 2, 'instalment', 100_000, 70_000),
+  );
+
+/**
+ * 006:T027 (SRS DEC-117, FR-748): months 1 to `count` paid after the fee, (10,000 − 500) ÷ 40 × 4 =
+ * 95,000 pt each, share 66,500.
+ */
+const monthsAfterFee = (count: number): ReleaseOrder[] =>
+  Array.from({ length: count }, (_, index) =>
+    programmeOrder(index + 2, 'instalment', 95_000, 66_500),
   );
 
 /** The offer sent 2026-10-03 12:00 UTC; its 48 hours end 2026-10-05 12:00 UTC. */
@@ -860,7 +860,7 @@ describe('006:T011 the `assessment` release when the student does not continue (
 });
 
 describe('006:T011 `ijazah_half` once the student continued (FR-728, DEC-94: 25 % of the share of the price as paid)', () => {
-  it('in full: 1,750 EGP (25 % × 70 % × 10,000) after the window of the 21st of 41 delivered, not the first order’s 87.50', () => {
+  it('in full: 1,750 EGP (25 % × 70 % × 10,000) after the window of the 20th of the 40 offer sessions (session 21), not the first order’s 87.50', () => {
     const input = programmeFacts({ orders: [ASSESSMENT, REST_IN_FULL], delivered: 21 });
     expect(plan(input)).toEqual([
       {
@@ -880,12 +880,12 @@ describe('006:T011 `ijazah_half` once the student continued (FR-728, DEC-94: 25 
     ]);
   });
 
-  it('by months: 1,837.50 EGP (25 % × 70 % × (10,000 + the fee 500)), months 1 to 6 paid', () => {
-    const input = programmeFacts({ orders: [ASSESSMENT, ...months(6)], delivered: 21 });
+  it('006:T027 red first: by months: 1,750 EGP too (DEC-117: 25 % × 70 % × the offer’s 10,000, the fee not in the base, not 1,837.50), months 1 to 6 paid', () => {
+    const input = programmeFacts({ orders: [ASSESSMENT, ...monthsAfterFee(6)], delivered: 21 });
     expect(plan(input)).toMatchObject([
-      { milestone: 'ijazah_half', amount: 183_750, dueAt: windowAfter(21), due: true },
-      // The end held: the shares paid so far (35,000 + 6 × 70,000) less the half.
-      { milestone: 'ijazah_end', amount: 271_250, due: false },
+      { milestone: 'ijazah_half', amount: 175_000, dueAt: windowAfter(21), due: true },
+      // The end held: the shares paid so far (35,000 + 6 × 66,500) less the half.
+      { milestone: 'ijazah_end', amount: 259_000, due: false },
     ]);
   });
 
@@ -903,12 +903,227 @@ describe('006:T011 `ijazah_half` once the student continued (FR-728, DEC-94: 25 
     expect(plan(input)).toMatchObject([{ milestone: 'ijazah_half', amount: 70_000 }]);
   });
 
-  it('is held at 20 of 41 delivered, the assessment counted', () => {
+  it('is held at 19 of the 40 offer sessions (sessions 1 to 20 delivered), the assessment never counted', () => {
     const input = programmeFacts({ orders: [ASSESSMENT, REST_IN_FULL], delivered: 20 });
     expect(plan(input)).toMatchObject([
       { milestone: 'ijazah_half', amount: 175_000, dueAt: windowAfter(21), due: false },
       { milestone: 'ijazah_end', due: false },
     ]);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 006:T027 (SRS DEC-116, DEC-117; FR-747 to FR-751, FR-753; the owner's Q-5 (a) to Q-7 (a)): the
+// programme told by its row; the 25 % of the offer's total in both plans; the half over the offer's
+// sessions, the assessment never counted (a `none` programme has no session 1); a free session 1 worth
+// nothing; the recitation programme's end and dropout by its own orders.
+
+/** Session 1 the assessment (no month) when `assessment`, then the offer's sessions in months of 4. */
+const offerSessions = (
+  count: number,
+  delivered: number,
+  { assessment }: { readonly assessment: boolean },
+): ReleaseSession[] =>
+  Array.from({ length: count }, (_, index) => {
+    const offerIndex = assessment ? index - 1 : index;
+    return {
+      ...at(index + 1, index < delivered ? 'done' : 'scheduled'),
+      ...(offerIndex < 0 ? {} : { programmeMonth: Math.floor(offerIndex / 4) + 1 }),
+    };
+  });
+
+/** 006:T027: a recitation programme, 12 sessions × 200 EGP = 2,400, the fee 300 at 70 %. */
+const recitationOrder = (n: number, kind: ReleaseOrder['kind'], gross: number, share: number) => ({
+  ...programmeOrder(n, kind, gross, share),
+  halfPercent: null,
+});
+const RECITATION_ASSESSMENT = recitationOrder(0, 'assessment', 30_000, 21_000);
+const RECITATION_REST = recitationOrder(1, 'rest_in_full', 210_000, 147_000);
+
+function recitationFacts({
+  orders,
+  status,
+  delivered,
+  cancellationReason = null,
+  caseReasons = [],
+}: {
+  readonly orders: readonly ReleaseOrder[];
+  readonly status: ReleaseFacts['enrollment']['status'];
+  readonly delivered: number;
+  readonly cancellationReason?: string | null;
+  readonly caseReasons?: readonly string[];
+}): ReleaseFacts {
+  const base = programmeFacts({ orders, status, cancellationReason, count: 13 });
+  return {
+    ...base,
+    enrollment: {
+      ...base.enrollment,
+      track: 'recitation',
+      programme: {
+        ...(base.enrollment.programme as ReleaseProgramme),
+        total_piasters: piasters(240_000),
+      },
+    },
+    sessions: offerSessions(13, delivered, { assessment: true }).map((one) =>
+      one.outcome === 'scheduled' && status === 'cancelled'
+        ? { ...one, outcome: 'cancelled_by_admin' }
+        : one,
+    ),
+    caseReasons,
+  };
+}
+
+describe('006:T027 the half over the offer’s sessions and the 25 % of its total (FR-749; Q-6 (a))', () => {
+  it('red first: of 41 offer sessions the half is the 21st (session 22), not session 21; of 40 the 20th (session 21)', () => {
+    const odd = {
+      ...programmeFacts({ orders: [ASSESSMENT, REST_IN_FULL], count: 42 }),
+      sessions: offerSessions(42, 21, { assessment: true }),
+    };
+    expect(plan(odd)).toMatchObject([
+      { milestone: 'ijazah_half', dueAt: windowAfter(22), due: false },
+      { milestone: 'ijazah_end', due: false },
+    ]);
+    const even = {
+      ...programmeFacts({ orders: [ASSESSMENT, REST_IN_FULL], count: 41 }),
+      sessions: offerSessions(41, 21, { assessment: true }),
+    };
+    expect(plan(even)).toMatchObject([
+      { milestone: 'ijazah_half', amount: 175_000, dueAt: windowAfter(21), due: true },
+      { milestone: 'ijazah_end', due: false },
+    ]);
+  });
+
+  it('red first: a programme with no assessment session (`none`, DEC-116, 40 sessions by months at 1,000): 1,750 at the 20th, session 20', () => {
+    const input = {
+      ...programmeFacts({ orders: months(6), count: 40 }),
+      sessions: offerSessions(40, 20, { assessment: false }),
+    };
+    expect(plan(input)).toMatchObject([
+      { milestone: 'ijazah_half', amount: 175_000, dueAt: windowAfter(20), due: true },
+      // The end held: the six months' shares less the half.
+      { milestone: 'ijazah_end', amount: 245_000, due: false },
+    ]);
+  });
+});
+
+describe('006:T027 what the teacher gets, paid or free (FR-750, FR-751; Q-7 (a))', () => {
+  const completed = (orders: readonly ReleaseOrder[], total: number): ReleaseFacts => ({
+    ...programmeFacts({
+      orders,
+      status: 'completed',
+      programme: { state: 'active', total_piasters: piasters(total) },
+    }),
+    sessions: offerSessions(41, 41, { assessment: true }),
+  });
+  const sumOfPlan = (input: ReleaseFacts): number =>
+    plan(input).reduce((sum, { amount }) => sum + amount, 0);
+
+  // 006:T027 (FR-751; the owner's Q-m1 (a)): checkout creates the assessment's order at
+  // `assessment_teacher_share_percent`; the release is that order's own share, as the gateway split it.
+  it('red first (mutant M-m1): not continued, the assessment’s order at 60 % releases its 300 of 500, not 70 %’s 350', () => {
+    const atSixty = { ...ASSESSMENT, share_piasters: piasters(30_000), sharePercent: 60 };
+    const input = programmeFacts({
+      orders: [atSixty],
+      status: 'cancelled',
+      cancellationReason: 'offer_declined',
+      programme: { state: 'closed', closedAt: new Date('2026-10-03T18:00:00Z') },
+    });
+    expect(plan(input)).toMatchObject([{ milestone: 'assessment', amount: 30_000, due: true }]);
+  });
+
+  it('red first: free and continued, the offer 9,500: the package share only, 6,650, in either plan, nothing for the assessment', () => {
+    const inFull = completed([programmeOrder(1, 'rest_in_full', 950_000, 665_000)], 950_000);
+    expect(plan(inFull)).toMatchObject([
+      { milestone: 'ijazah_half', amount: 166_250 },
+      { milestone: 'ijazah_end', amount: 498_750 },
+    ]);
+    expect(sumOfPlan(inFull)).toBe(665_000);
+    // By months: (9,500 − 0) ÷ 40 × 4 = 950 a month, 665 its share.
+    const byMonths = completed(
+      Array.from({ length: 10 }, (_, index) =>
+        programmeOrder(index + 2, 'instalment', 95_000, 66_500),
+      ),
+      950_000,
+    );
+    expect(plan(byMonths)).toMatchObject([
+      { milestone: 'ijazah_half', amount: 166_250 },
+      { milestone: 'ijazah_end', amount: 498_750 },
+    ]);
+    expect(milestonesOf(byMonths)).not.toContain('assessment');
+  });
+
+  it('red first: paid and continued: 350 + 6,650 = 7,000, the half 1,750 and the end 5,250 in either plan', () => {
+    const inFull = completed([ASSESSMENT, REST_IN_FULL], 1_000_000);
+    const byMonths = completed([ASSESSMENT, ...monthsAfterFee(10)], 1_000_000);
+    for (const input of [inFull, byMonths]) {
+      expect(plan(input)).toMatchObject([
+        { milestone: 'ijazah_half', amount: 175_000 },
+        { milestone: 'ijazah_end', amount: 525_000 },
+      ]);
+      expect(sumOfPlan(input)).toBe(700_000);
+    }
+  });
+
+  it('red first: a free session 1 is worth nothing at a close: the 5 offer sessions taken by their months, 665 + 166.25 = 831.25', () => {
+    const sessions = offerSessions(9, 6, { assessment: true }).map((one) =>
+      one.outcome === 'scheduled' ? { ...one, outcome: 'cancelled_by_admin' } : one,
+    );
+    const input: ReleaseFacts = {
+      ...programmeFacts({
+        orders: monthsAfterFee(2),
+        status: 'cancelled',
+        cancellationReason: 'admin',
+        count: 9,
+        programme: { state: 'closed', closedAt: new Date('2026-11-01T08:00:00Z') },
+      }),
+      sessions,
+      caseReasons: ['student_complaint_ended'],
+    };
+    expect(plan(input)).toMatchObject([
+      { milestone: 'student_complaint_close', amount: 66_500 + 16_625, dueAt: windowAfter(6) },
+    ]);
+  });
+});
+
+describe('006:T027 the recitation programme’s end and dropout by its own orders (DEC-116, FR-753)', () => {
+  it('red first: lists nothing while the student decides (the assessment taken, no rest paid)', () => {
+    expect(
+      plan(recitationFacts({ orders: [RECITATION_ASSESSMENT], status: 'confirmed', delivered: 1 })),
+    ).toEqual([]);
+  });
+
+  it('red first: the end releases the paid shares, the assessment’s and the rest’s: 210 + 1,470 = 1,680', () => {
+    expect(
+      plan(
+        recitationFacts({
+          orders: [RECITATION_ASSESSMENT, RECITATION_REST],
+          status: 'completed',
+          delivered: 13,
+        }),
+      ),
+    ).toEqual([
+      {
+        milestone: 'recitation_end',
+        amount: 168_000,
+        dueAt: windowAfter(13),
+        due: true,
+        waitsForCase: false,
+      },
+    ]);
+  });
+
+  it('006:T027 red first: a teacher’s dropout after 5 sessions releases nothing, the assessment’s share included (DEC-119: the teacher 0)', () => {
+    expect(
+      plan(
+        recitationFacts({
+          orders: [RECITATION_ASSESSMENT, RECITATION_REST],
+          status: 'cancelled',
+          cancellationReason: 'admin',
+          delivered: 6,
+          caseReasons: ['teacher_ended'],
+        }),
+      ),
+    ).toEqual([]);
   });
 });
 
@@ -995,29 +1210,30 @@ describe('006:T011 `ijazah_end` and `programme_stopped` (U-4; Q-5 (a): − every
     ]);
   });
 
-  it('by months, all 10 paid: the half 1,837.50 and the end 5,512.50 due together', () => {
+  it('by months, all 10 paid: the half 1,750 and the end 5,250 due together (006:T027, DEC-117: the months after the fee, the half of the total)', () => {
     const input = programmeFacts({
-      orders: [ASSESSMENT, ...months(10)],
+      orders: [ASSESSMENT, ...monthsAfterFee(10)],
       status: 'completed',
       delivered: 41,
     });
     expect(plan(input)).toMatchObject([
-      { milestone: 'ijazah_half', amount: 183_750, due: true },
-      { milestone: 'ijazah_end', amount: 551_250, due: true },
+      { milestone: 'ijazah_half', amount: 175_000, due: true },
+      { milestone: 'ijazah_end', amount: 525_000, due: true },
     ]);
   });
 
   it('takes off every release written, a first stop’s included, so a reopened programme never pays it again', () => {
-    // Months 1 to 4 paid, stopped at 12 delivered (315,000 released), reopened, months 5 to 10 paid.
+    // Months 1 to 4 paid, stopped at 12 delivered (35,000 + 4 × 66,500 = 301,000 released),
+    // reopened, months 5 to 10 paid (006:T027: the months after the fee).
     const input = programmeFacts({
-      orders: [ASSESSMENT, ...months(10)],
+      orders: [ASSESSMENT, ...monthsAfterFee(10)],
       status: 'completed',
       delivered: 41,
-      written: [{ milestone: 'programme_stopped', amount_piasters: piasters(315_000) }],
+      written: [{ milestone: 'programme_stopped', amount_piasters: piasters(301_000) }],
     });
     expect(plan(input)).toMatchObject([
-      { milestone: 'ijazah_half', amount: 183_750 },
-      { milestone: 'ijazah_end', amount: 735_000 - 315_000 - 183_750 },
+      { milestone: 'ijazah_half', amount: 175_000 },
+      { milestone: 'ijazah_end', amount: 700_000 - 301_000 - 175_000 },
     ]);
   });
 
@@ -1411,7 +1627,7 @@ describe('003:T125 an end by the administration releases `direct_end` (DEC-104)'
     ]);
   });
 
-  it('the teacher’s stop on the ijazah track releases nothing more (DEC-85), on recitation `teacher_dropout`', () => {
+  it('006:T027 red first: the teacher’s stop releases nothing more on the ijazah track (DEC-85), and nothing on recitation (DEC-119)', () => {
     const stopped = ended('teacher_ended', 6);
     expect(
       plan({
@@ -1420,9 +1636,7 @@ describe('003:T125 an end by the administration releases `direct_end` (DEC-104)'
         written: [{ milestone: 'ijazah_half', amount_piasters: piasters(175_000) }],
       }),
     ).toEqual([]);
-    expect(plan(ended('teacher_ended'))).toMatchObject([
-      { milestone: 'teacher_dropout', amount: 280_000 },
-    ]);
+    expect(plan(ended('teacher_ended'))).toEqual([]);
   });
 
   describe('a programme (006:T012 as amended)', () => {
@@ -1526,7 +1740,6 @@ describe('003:T127 the refund share an end release takes off (DEC-98)', () => {
         facts({ status: 'cancelled', sessions: sessionsWith(3), caseReasons: [reason] }),
         100_000,
       );
-    expect(takenOff(closed('teacher_ended'))).toEqual([['teacher_dropout', 0]]);
     expect(takenOff(closed('student_banned'))).toEqual([['student_complaint_close', 0]]);
     expect(takenOff(closed('admin_ended'))).toEqual([['direct_end', 0]]);
   });

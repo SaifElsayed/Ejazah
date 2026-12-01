@@ -56,11 +56,36 @@ function facts(overrides: Partial<CaseAmountFacts> = {}): CaseAmountFacts {
     sessions: tenWith(),
     releases: [],
     coversSuspension: false,
+    // 006:T027 (FR-747): a package unless the enrollment carries a programme row.
+    programme: false,
     ...overrides,
   };
 }
 
 describe('a teacher’s dropout on the ijazah track (DEC-85)', () => {
+  // 006:T027 (SRS DEC-119): the recitation dropout's 0 to the teacher leaves the ijazah track as
+  // DEC-85 has it, for both closes; red under mutant M-m3 (the 0 applied to the ijazah dropout too).
+  it('006:T027 red first (mutant M-m3): DEC-119 leaves the ijazah dropout whole: 5,250 + 3,000 + 1,750, on both closes', () => {
+    for (const reason of ['teacher_ended', 'absence_termination']) {
+      expect(
+        caseAmountOf(
+          facts({
+            track: 'ijazah_track',
+            reason,
+            sessions: tenWith('done', 'done', 'done', 'done', 'done'),
+            releases: [HALF_MARKED],
+          }),
+        ),
+      ).toMatchObject({
+        cause: 'ijazah_dropout',
+        total_piasters: EGP(10_000),
+        held_piasters: EGP(5_250),
+        platformPart_piasters: EGP(3_000),
+        released_piasters: EGP(1_750),
+      });
+    }
+  });
+
   it('shows 10,000 paid as 5,250 held + 3,000 the platform’s part + 1,750 released', () => {
     expect(
       caseAmountOf(
@@ -122,8 +147,8 @@ describe('a teacher’s dropout on the ijazah track (DEC-85)', () => {
   });
 });
 
-describe('a teacher’s dropout on recitation (DEC-85)', () => {
-  it('refunds the untaken sessions and releases the delivered ones’ share, a make-up valued as its original', () => {
+describe('a teacher’s dropout on recitation (DEC-85; 006:T027, DEC-119)', () => {
+  it('006:T027 red first: refunds the untaken sessions, a make-up valued as its original, and releases nothing to the teacher (DEC-119)', () => {
     // Sessions 1–4 done, 5 a Teacher-No-Show made up by session 11 (done), 6–10 cancelled at the end.
     const sessions = [
       ...tenWith('done', 'done', 'done', 'done', 'teacher_no_show'),
@@ -132,16 +157,16 @@ describe('a teacher’s dropout on recitation (DEC-85)', () => {
     expect(caseAmountOf(facts({ sessions }))).toEqual({
       cause: 'recitation_dropout',
       refund_piasters: EGP(5_000),
-      release_piasters: EGP(3_500),
+      release_piasters: EGP(0),
       refunded_piasters: EGP(0),
     });
   });
 
-  it('never refunds a session the student missed, and releases its share (Q-C3 (b))', () => {
+  it('006:T027 red first: never refunds a session the student missed (Q-C3 (b)), and releases nothing for it (DEC-119)', () => {
     const amount = caseAmountOf(
       facts({ sessions: tenWith('done', 'done', 'done', 'done', 'student_no_show') }),
     );
-    expect(amount).toMatchObject({ refund_piasters: EGP(5_000), release_piasters: EGP(3_500) });
+    expect(amount).toMatchObject({ refund_piasters: EGP(5_000), release_piasters: EGP(0) });
   });
 });
 
@@ -360,9 +385,26 @@ const programmeSessions = (last: number, ...outcomes: string[]): ReleaseSession[
 const done = (count: number): string[] => Array.from({ length: count }, () => 'done');
 
 const programme = (overrides: Partial<CaseAmountFacts>): CaseAmountFacts =>
-  facts({ track: 'ijazah_track', sessionCount: 41, ...overrides });
+  facts({ track: 'ijazah_track', sessionCount: 41, programme: true, ...overrides });
 
 describe('006:T012 a programme’s close on a complaint against the student: each session by its own order', () => {
+  it('006:T027 red first: a free assessment’s programme is told by its row, its session 1 worth nothing: refund 3 × 250, release 4 × 175 + 175 (FR-747, FR-750)', () => {
+    expect(
+      caseAmountOf(
+        programme({
+          reason: 'student_complaint_ended',
+          orders: [monthOrder(1), monthOrder(2)],
+          sessions: programmeSessions(9, ...done(6)),
+        }),
+      ),
+    ).toEqual({
+      cause: 'student_complaint_close',
+      refund_piasters: piasters(75_000),
+      release_piasters: piasters(87_500),
+      refunded_piasters: piasters(0),
+    });
+  });
+
   it('in full, the assessment and 5 sessions taken: refund 35 × 237.50 = 8,312.50 EGP; release 350 + 5 × 166.25 = 1,181.25 EGP', () => {
     expect(
       caseAmountOf(
@@ -591,6 +633,37 @@ describe('003:T125 an end by the administration (DEC-104)', () => {
       held_piasters: EGP(5_250),
       platformPart_piasters: EGP(3_000),
       released_piasters: EGP(1_750),
+      refunded_piasters: EGP(0),
+    });
+  });
+});
+
+// 006:T027 (SRS DEC-116, FR-753; the owner's Q-m2 (a), 2026-12-01): a recitation programme's
+// teacher's dropout refunds the untaken sessions by their own orders (`programmePlaces`), the fee
+// never: 12 × 200 = 2,400 EGP, the fee 300 (share 210), the rest in full 2,100 (share 1,470), 175 a
+// session. Five taken: 7 × 175 = 1,225 back; the teacher's 210 + 5 × 122.50 = 822.50; the platform's
+// part 352.50. 006:T027 (SRS DEC-119, Q-m2 re-asked): the teacher 0, the platform 1,175.
+describe('006:T027 a recitation programme’s teacher dropout (FR-753, Q-m2 (a))', () => {
+  it('006:T027 red first: refunds 1,225 and releases 0 to the teacher (DEC-119: 2,400 − 1,225 = 1,175 the platform’s), the fee not refunded', () => {
+    const amount = caseAmountOf(
+      facts({
+        track: 'recitation',
+        sessionCount: 13,
+        programme: true,
+        orders: [
+          programmeOrder(0, 'assessment', 30_000, 21_000),
+          programmeOrder(1, 'rest_in_full', 210_000, 147_000),
+        ],
+        sessions: Array.from({ length: 13 }, (_, index) => ({
+          ...at(index + 1, index < 6 ? 'done' : 'cancelled_by_admin'),
+          ...(index === 0 ? {} : { programmeMonth: Math.floor((index - 1) / 4) + 1 }),
+        })),
+      }),
+    );
+    expect(amount).toEqual({
+      cause: 'recitation_dropout',
+      refund_piasters: EGP(1_225),
+      release_piasters: piasters(0),
       refunded_piasters: EGP(0),
     });
   });

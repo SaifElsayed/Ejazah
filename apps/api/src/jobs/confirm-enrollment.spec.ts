@@ -80,6 +80,11 @@ interface World {
   /** 006:T024: the order's two rates; 70 and 25 when not named. */
   shareRate?: number | null;
   halfRate?: number | null;
+  /**
+   * 006:T027 (Q-m1 (a)): `teacher_share_percent` in force at the confirm step, 70 when not named;
+   * null when the store holds none.
+   */
+  shareSetting?: number | null;
 }
 
 interface Recorded {
@@ -93,6 +98,8 @@ interface Recorded {
   readonly sent: string[];
   /** 006:T024: the rates each programme was started with. */
   readonly starts: unknown[];
+  /** 006:T027: the settings the job read, by key, in order. */
+  readonly settingReads: string[];
 }
 
 function locked(overrides: Partial<LockedEnrollment>): LockedEnrollment {
@@ -124,6 +131,7 @@ function harness(world: World) {
   const programmePaid: string[] = [];
   const paidLogs: unknown[] = [];
   const starts: unknown[] = [];
+  const settingReads: string[] = [];
   const logged: [object, string][] = [];
   let transactions = 0;
   let failed = false;
@@ -270,7 +278,16 @@ function harness(world: World) {
         return work(tx);
       }) as never,
     },
-    settings,
+    settings: {
+      read: (key, schema) => {
+        settingReads.push(key);
+        if (key !== 'teacher_share_percent') return settings.read(key, schema);
+        const share = world.shareSetting === undefined ? 70 : world.shareSetting;
+        return share === null
+          ? Promise.reject(new Error('Setting "teacher_share_percent" is missing'))
+          : Promise.resolve(schema.parse(share));
+      },
+    },
     // 005:T016: the steps are stand-ins here; the port reaches booking's writer in the real steps.
     notices: { record: () => Promise.reject(new Error('the stand-in steps record no push')) },
     steps,
@@ -290,6 +307,7 @@ function harness(world: World) {
       transactions,
       sent: [...sent],
       starts: [...starts],
+      settingReads: [...settingReads],
     }),
     logged,
   };
@@ -361,14 +379,39 @@ describe('confirm-enrollment: an assessment (006:T005; FR-701, R-504)', () => {
   // 006:T024 (B-FA; the owner's Q-d1 of 2026-12-01): the programme is started with the assessment
   // order's rates, its share as both the package's and the assessment's; an order with no share rate
   // stops the job, nothing written (no rate is defaulted).
-  it('starts the programme with the order’s rates: the share as both, the half', async () => {
+  // 006:T027 (SRS DEC-117; the owner's Q-m1 (a), 2026-12-01): the programme's share is
+  // `teacher_share_percent` in force at the confirm step; its assessment percent the order's rate
+  // (created at `assessment_teacher_share_percent`); its half the order's.
+  it('starts the programme at today’s defaults with 70, 70 and the half 25', async () => {
     expect((await run(paid({ kind: 'assessment', enrollment: assessment }))).starts).toEqual([
       { teacherSharePercent: 70, assessmentTeacherPercent: 70, halfReleasePercent: 25 },
     ]);
-    const recitation = paid({ kind: 'assessment', enrollment: assessment, shareRate: 60, halfRate: null });
-    expect((await run(recitation)).starts).toEqual([
-      { teacherSharePercent: 60, assessmentTeacherPercent: 60, halfReleasePercent: null },
+  });
+
+  it('006:T027 red first: starts the programme with the share in force (70) and the order’s assessment percent (60) (Q-m1 (a))', async () => {
+    const sixty = await run(paid({ kind: 'assessment', enrollment: assessment, shareRate: 60 }));
+    expect(sixty.starts).toEqual([
+      { teacherSharePercent: 70, assessmentTeacherPercent: 60, halfReleasePercent: 25 },
     ]);
+    expect(sixty.settingReads).toContain('teacher_share_percent');
+    const recitation = paid({
+      kind: 'assessment',
+      enrollment: assessment,
+      shareRate: 60,
+      halfRate: null,
+      shareSetting: 65,
+    });
+    expect((await run(recitation)).starts).toEqual([
+      { teacherSharePercent: 65, assessmentTeacherPercent: 60, halfReleasePercent: null },
+    ]);
+  });
+
+  it('006:T027 red first: a missing share setting stops the job, starting no programme (no rate is defaulted)', async () => {
+    const { job, recorded } = harness(
+      paid({ kind: 'assessment', enrollment: assessment, shareSetting: null }),
+    );
+    await expect(job.handle({ paymentId: PAYMENT })).rejects.toThrow(/teacher_share_percent/);
+    expect(recorded().starts).toEqual([]);
   });
 
   it('refuses an assessment order with no share rate, starting no programme', async () => {

@@ -90,6 +90,8 @@ const settings: SettingsReader = {
         first_session_lead_hours: 24,
         slot_release_buffer_weeks: 0,
         teacher_share_percent: 70,
+        // 006:T027 (SRS DEC-117; the owner's Q-4 (a), Q-m1 (a)): a paid assessment's own percent.
+        assessment_teacher_share_percent: 70,
         // 003:T105: the ijazah half's percent, the seed's.
         ijazah_half_release_percent: 25,
         // 006:T005: the programme on, its assessment 30 minutes at 200 EGP.
@@ -210,6 +212,10 @@ interface World {
   readonly payTargetError?: Error;
   /** T104: the teacher's share setting, when not the seed's 70. */
   readonly sharePercent?: number;
+  /** 006:T027 (Q-m1 (a)): the assessment's percent setting, when not the seed's 70. */
+  readonly assessmentPercent?: number;
+  /** 006:T027: the assessment's fee setting, when not 200 EGP. */
+  readonly assessmentFee?: number;
   /** 003:T105: the enrollment a retry reads, when not the recitation one. */
   readonly retryEnrollment?: CheckoutEnrollmentRow;
   /** 003:T105: the ijazah half's percent setting, when not the seed's 25. */
@@ -228,6 +234,8 @@ interface World {
   readonly programmeRefusal?: { readonly at: 'first' | 'record'; readonly error: Error };
   /** 006:T009: the programme's assessment order, when not the default's 500 EGP at 70 % and 25 %. */
   readonly assessmentOrder?: AssessmentOrder;
+  /** 006:T027: no processed assessment order (a free or a `none` programme): the read throws. */
+  readonly assessmentOrderMissing?: boolean;
   /** 006:T009 (Q-C2 (a)): the student's payable programme order; none by default. */
   readonly programmeOrder?: { readonly enrollmentId: string; readonly expiresAt: Date };
   /**
@@ -397,6 +405,9 @@ function setUp(world: World = {}) {
     },
     assessmentOrderOf: async (_tx, enrollmentId) => {
       log.push(['assessment order', enrollmentId]);
+      if (world.assessmentOrderMissing === true) {
+        throw new Error(`Enrollment ${enrollmentId} has no processed assessment order with its rate`);
+      }
       return world.assessmentOrder ?? ASSESSMENT_ORDER;
     },
     // 006:T016: booking's check of programme.renew, before the gateway and under the record's locks.
@@ -460,6 +471,12 @@ function setUp(world: World = {}) {
         }
         if (key === 'ijazah_half_release_percent' && world.halfPercent !== undefined) {
           return Promise.resolve(schema.parse(world.halfPercent));
+        }
+        if (key === 'assessment_teacher_share_percent' && world.assessmentPercent !== undefined) {
+          return Promise.resolve(schema.parse(world.assessmentPercent));
+        }
+        if (key === 'assessment_price_piasters' && world.assessmentFee !== undefined) {
+          return Promise.resolve(schema.parse(world.assessmentFee));
         }
         if (key === 'programme_enabled' && world.programmeEnabled !== undefined) {
           return Promise.resolve(schema.parse(world.programmeEnabled));
@@ -1117,6 +1134,55 @@ describe('the order’s kind (006:T005; FR-701, FR-702, R-504, R-511)', () => {
     ]);
   });
 
+  it('006:T027 red first: creates the assessment’s order at assessment_teacher_share_percent (60), the share staying 70: 500 EGP splits 300 (Q-m1 (a), FR-751)', async () => {
+    const { service, inserted, payees } = setUp({
+      kind: 'assessment',
+      sharePercent: 70,
+      assessmentPercent: 60,
+      assessmentFee: 50_000,
+      recipient: 'rcp_teacher_verified',
+    });
+    await service.pay(student, {
+      ...assessmentQuote,
+      quoted: { ...assessmentQuote.quoted, price_piasters: 50_000 },
+    });
+    expect(inserted).toEqual([
+      expect.objectContaining({
+        kind: 'assessment',
+        gross_piasters: 50_000,
+        teacherShareRatePercent: 60,
+        teacherShare_piasters: 30_000,
+        halfReleaseRatePercent: 25,
+      }),
+    ]);
+    expect(payees).toEqual([{ recipientRef: 'rcp_teacher_verified', share_piasters: 30_000 }]);
+  });
+
+  it('006:T027 red first: an assessment’s Retry takes the assessment’s percent too; a package’s order keeps the share', async () => {
+    const assessment = {
+      ...enrollmentRow,
+      snapshotPricePiasters: 20_000n,
+      snapshotSessionCount: 1,
+      snapshotDurationMinutes: 30,
+      snapshotTrack: 'ijazah_track' as const,
+    };
+    const retried = setUp({
+      kind: 'assessment',
+      retryEnrollment: assessment,
+      sharePercent: 70,
+      assessmentPercent: 60,
+    });
+    await retried.service.retry(student, { enrollmentId: ENROLLMENT, idempotencyKey: KEY });
+    expect(retried.inserted).toEqual([
+      expect.objectContaining({ kind: 'assessment', teacherShareRatePercent: 60 }),
+    ]);
+    const packaged = setUp({ sharePercent: 70, assessmentPercent: 60 });
+    await packaged.service.pay(student, payInput);
+    expect(packaged.inserted).toEqual([
+      expect.objectContaining({ kind: 'package', teacherShareRatePercent: 70 }),
+    ]);
+  });
+
   it('records an assessment’s Retry as an `assessment` at the snapshot’s price', async () => {
     const assessment = {
       ...enrollmentRow,
@@ -1187,25 +1253,33 @@ describe('programme.pay: the first payment of the rest, in full or a month (006:
     ]);
   });
 
-  it('pays month 1 as 4 × the session price: 1,000 EGP, an instalment of month 1', async () => {
+  it('006:T027 red first: pays month 1 after the fee (DEC-117): (10,000 − 500) ÷ 40 × 4 = 950 EGP, an instalment of month 1', async () => {
     const { service, inserted } = setUp();
     await service.programmePay(student, payRest('monthly'), log);
     expect(inserted).toEqual([
       expect.objectContaining({
         kind: 'instalment',
         instalmentMonth: 1,
-        gross_piasters: 100_000,
-        teacherShare_piasters: 70_000,
+        gross_piasters: 95_000,
+        teacherShare_piasters: 66_500,
       }),
     ]);
   });
 
-  it('pays month 1 of an offer of 3 sessions as the whole 3: 750 EGP (the remainder rule, FR-711)', async () => {
+  it('006:T027 red first: pays month 1 of 42 sessions (10,500 − 500) as 4 × 238.10 = 952.40 EGP (Q-5 (a))', async () => {
+    const { service, inserted } = setUp({
+      programme: { offerSessionCount: 42, total_piasters: piasters(1_050_000) },
+    });
+    await service.programmePay(student, payRest('monthly'), log);
+    expect(inserted.map(({ gross_piasters }) => gross_piasters)).toEqual([95_240]);
+  });
+
+  it('006:T027 red first: pays month 1 of an offer of 3 sessions as the whole rest: 750 − 500 = 250 EGP (the remainder rule)', async () => {
     const { service, inserted } = setUp({
       programme: { offerSessionCount: 3, total_piasters: piasters(75_000) },
     });
     await service.programmePay(student, payRest('monthly'), log);
-    expect(inserted.map(({ gross_piasters }) => gross_piasters)).toEqual([75_000]);
+    expect(inserted.map(({ gross_piasters }) => gross_piasters)).toEqual([25_000]);
   });
 
   it('pays the rest of an offer of 3 sessions in full: 750 − 500 = 250 EGP', async () => {
@@ -1241,18 +1315,38 @@ describe('programme.pay: the first payment of the rest, in full or a month (006:
     ]);
   });
 
-  it('pays month 1 of an offer of 2 sessions by months: 500 EGP, nothing refused', async () => {
-    const { service, inserted } = setUp({
+  it('006:T027 red first: refuses rest_not_positive by months too when the total is not above the fee (2 × 250 − 500 = 0), before the gateway, with one line', async () => {
+    lines.length = 0;
+    const {
+      service,
+      log: steps,
+      inserted,
+    } = setUp({
       programme: { offerSessionCount: 2, total_piasters: piasters(50_000) },
     });
-    await service.programmePay(student, payRest('monthly'), log);
-    expect(inserted.map(({ gross_piasters }) => gross_piasters)).toEqual([50_000]);
+    const refused = await refusal(service.programmePay(student, payRest('monthly'), log));
+    expect(refused).toEqual(
+      new DomainError('CONFLICT', undefined, {
+        details: [{ path: 'cause', code: 'rest_not_positive' }],
+      }),
+    );
+    expect(steps.some(([kind]) => kind === 'gateway create')).toBe(false);
+    expect(inserted).toEqual([]);
+    expect(lines).toEqual([
+      [
+        { studentUserId: STUDENT, enrollmentId: ENROLLMENT, reason: 'rest_not_positive' },
+        'A programme payment was refused',
+      ],
+    ]);
   });
 
-  it('copies the rate and the 25 % from the assessment order, whatever the settings say now (R-511)', async () => {
+  it('006:T027 red first: copies the rate and the 25 % from the programme, never the assessment order nor the settings now (FR-746, R-511)', async () => {
     const { service, inserted } = setUp({
       sharePercent: 50,
       halfPercent: 10,
+      programme: {
+        rates: { teacherSharePercent: 72, assessmentTeacherPercent: 65, halfReleasePercent: 22 },
+      },
       assessmentOrder: {
         gross_piasters: piasters(50_000),
         teacherShareRatePercent: 65,
@@ -1262,11 +1356,50 @@ describe('programme.pay: the first payment of the rest, in full or a month (006:
     await service.programmePay(student, payRest('monthly'), log);
     expect(inserted).toEqual([
       expect.objectContaining({
-        teacherShareRatePercent: 65,
-        teacherShare_piasters: 65_000,
-        halfReleaseRatePercent: 20,
+        teacherShareRatePercent: 72,
+        teacherShare_piasters: 68_400,
+        halfReleaseRatePercent: 22,
       }),
     ]);
+  });
+
+  it('006:T027 red first: the assessment at 60 % and the share 70 %: the rest of 9,500 splits 6,650 (Q-m1 (a))', async () => {
+    const { service, inserted } = setUp({
+      programme: {
+        rates: { teacherSharePercent: 70, assessmentTeacherPercent: 60, halfReleasePercent: 25 },
+      },
+      assessmentOrder: {
+        gross_piasters: piasters(50_000),
+        teacherShareRatePercent: 60,
+        halfReleaseRatePercent: 25,
+      },
+    });
+    await service.programmePay(student, payRest('in_full'), log);
+    expect(inserted).toEqual([
+      expect.objectContaining({
+        kind: 'rest_in_full',
+        gross_piasters: 950_000,
+        teacherShareRatePercent: 70,
+        teacherShare_piasters: 665_000,
+      }),
+    ]);
+  });
+
+  it('006:T027 red first: a free or no assessment has no fee and reads no assessment order: 9,500 in full, 950 a month (FR-748, FR-750)', async () => {
+    for (const assessmentKind of ['free', 'none'] as const) {
+      for (const [plan, gross] of [
+        ['in_full', 950_000],
+        ['monthly', 95_000],
+      ] as const) {
+        const { service, inserted, log: steps } = setUp({
+          programme: { assessmentKind, total_piasters: piasters(950_000) },
+          assessmentOrderMissing: true,
+        });
+        await service.programmePay(student, payRest(plan), log);
+        expect(inserted.map(({ gross_piasters }) => gross_piasters)).toEqual([gross]);
+        expect(steps.some(([kind]) => kind === 'assessment order')).toBe(false);
+      }
+    }
   });
 
   it('holds no hold: the order expires at now + slot_hold_ttl_minutes when pay_by_at is later', async () => {
@@ -1275,7 +1408,7 @@ describe('programme.pay: the first payment of the rest, in full or a month (006:
     expect(steps).toContainEqual([
       'gateway create',
       ENROLLMENT,
-      100_000,
+      95_000,
       'EGP',
       ORDER_EXPIRES.toISOString(),
     ]);
@@ -1288,7 +1421,7 @@ describe('programme.pay: the first payment of the rest, in full or a month (006:
     expect(steps).toContainEqual([
       'gateway create',
       ENROLLMENT,
-      100_000,
+      95_000,
       'EGP',
       payBy.toISOString(),
     ]);
@@ -1405,7 +1538,7 @@ describe('programme.pay refuses payee_unverified before the gateway (006:T016; F
   it('live mode with the account verified: the order is created with its payee', async () => {
     const { service, payees } = setUp({ paymentMode: 'live', recipient: 'rcp_verified' });
     await service.programmePay(student, payRest('monthly'), log);
-    expect(payees).toEqual([{ recipientRef: 'rcp_verified', share_piasters: 70_000 }]);
+    expect(payees).toEqual([{ recipientRef: 'rcp_verified', share_piasters: 66_500 }]);
   });
 
   it('test mode refuses nothing: the stand-in charges with no payee', async () => {
@@ -1423,9 +1556,12 @@ describe('programme.renew: the next month by hand (006:T016; FR-713a, FR-715, FR
   const lines: [object, string][] = [];
   const log = { info: (fields: object, message: string) => void lines.push([fields, message]) };
 
-  it('red first: renews month 2 as 4 × the session price: 1,000 EGP, an instalment of month 2, at the assessment’s rates', async () => {
+  it('006:T027 red first: renews month 2 after the fee (DEC-117): (10,000 − 500) ÷ 40 × 4 = 950 EGP, an instalment of month 2, at the programme’s rates, not the assessment order’s', async () => {
     const { service, inserted, saveCards } = setUp({
       sharePercent: 50,
+      renew: {
+        rates: { teacherSharePercent: 72, assessmentTeacherPercent: 65, halfReleasePercent: 22 },
+      },
       assessmentOrder: {
         gross_piasters: piasters(50_000),
         teacherShareRatePercent: 65,
@@ -1440,22 +1576,34 @@ describe('programme.renew: the next month by hand (006:T016; FR-713a, FR-715, FR
         enrollmentId: ENROLLMENT,
         kind: 'instalment',
         instalmentMonth: 2,
-        gross_piasters: 100_000,
-        teacherShareRatePercent: 65,
-        teacherShare_piasters: 65_000,
-        halfReleaseRatePercent: 20,
+        gross_piasters: 95_000,
+        teacherShareRatePercent: 72,
+        teacherShare_piasters: 68_400,
+        halfReleaseRatePercent: 22,
       }),
     ]);
     expect(inserted[0]).not.toHaveProperty('cardConsentAt');
     expect(saveCards).toEqual([undefined]);
   });
 
-  it('red first: the last month takes the remainder: month 11 of 42 sessions is 2 × 250 = 500 EGP', async () => {
+  it('006:T027 red first: renews a free or no-assessment programme with no fee and no assessment order read: 950 a month of 9,500', async () => {
+    for (const assessmentKind of ['free', 'none'] as const) {
+      const { service, inserted, log: steps } = setUp({
+        renew: { assessmentKind, total_piasters: piasters(950_000) },
+        assessmentOrderMissing: true,
+      });
+      await service.programmeRenew(student, renew(), log);
+      expect(inserted.map(({ gross_piasters }) => gross_piasters)).toEqual([95_000]);
+      expect(steps.some(([kind]) => kind === 'assessment order')).toBe(false);
+    }
+  });
+
+  it('006:T027 red first: the last month takes the exact remainder: month 11 of 42 sessions is 10,000 − 10 × 952.40 = 476.00 EGP', async () => {
     const { service, inserted } = setUp({
       renew: { instalmentMonth: 11, offerSessionCount: 42, total_piasters: piasters(1_050_000) },
     });
     await service.programmeRenew(student, renew(), log);
-    expect(inserted.map(({ gross_piasters }) => gross_piasters)).toEqual([50_000]);
+    expect(inserted.map(({ gross_piasters }) => gross_piasters)).toEqual([47_600]);
   });
 
   it('red first: «change card»: a ticked consent is kept on the order and the gateway asked to save the card', async () => {
@@ -1471,7 +1619,7 @@ describe('programme.renew: the next month by hand (006:T016; FR-713a, FR-715, FR
     expect(steps).toContainEqual([
       'gateway create',
       ENROLLMENT,
-      100_000,
+      95_000,
       'EGP',
       ORDER_EXPIRES.toISOString(),
     ]);
@@ -1549,7 +1697,7 @@ describe('programme.renew: the next month by hand (006:T016; FR-713a, FR-715, FR
   it('after a no_payee refusal, once the payout account is verified, takes the month by hand with its payee (PR #153 r4 Minor 1)', async () => {
     const { service, payees } = setUp({ paymentMode: 'live', recipient: 'rcp_verified' });
     await service.programmeRenew(student, renew(), log);
-    expect(payees).toEqual([{ recipientRef: 'rcp_verified', share_piasters: 70_000 }]);
+    expect(payees).toEqual([{ recipientRef: 'rcp_verified', share_piasters: 66_500 }]);
   });
 
   it('test mode refuses nothing: the stand-in charges with no payee', async () => {

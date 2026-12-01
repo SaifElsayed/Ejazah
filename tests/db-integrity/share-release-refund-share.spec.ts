@@ -1,8 +1,9 @@
 // 003:T127 (SRS DEC-98; ERD changelog row 76, §15 rule 83) — the refund share an end release took off,
 // written with its row by the release sweep over the real table: a completed recitation package of
 // 1,000 EGP (100,000 pt, the share 70,000) with 100 EGP refunded writes `recitation_end` 63,000 with
-// 7,000 taken off; a close on the teacher's stop with the same refund writes `teacher_dropout` with
-// nothing taken off, which rule 83 alone admits.
+// 7,000 taken off; a close on a complaint against the student with the same refund writes
+// `student_complaint_close` with nothing taken off, which rule 83 alone admits (006:T027, rule d: the
+// teacher's stop releases nothing on recitation now, SRS DEC-119).
 //
 // The enrollment is a real row (the foreign key); what the sweep judges it by is handed in (its order,
 // its sessions, its cases), so the write is the insert's alone, as `share-release-race.spec.ts` does.
@@ -158,13 +159,13 @@ describe('the refund share an end release took off (003:T127, rule 83)', () => {
     const { run, rows, reported } = await sweepOne({
       status: 'cancelled',
       done: 2,
-      caseReason: 'teacher_ended',
+      caseReason: 'student_complaint_ended',
     });
 
     expect(run.failed).toEqual([]);
     expect(reported).toEqual([]);
     expect(rows).toEqual([
-      { milestone: 'teacher_dropout', amountPiasters: 35_000n, refundTakenOffPiasters: 0n },
+      { milestone: 'student_complaint_close', amountPiasters: 35_000n, refundTakenOffPiasters: 0n },
     ]);
   });
 });

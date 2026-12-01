@@ -251,6 +251,9 @@ async function unknownChargeWorld() {
       attempt: 0,
       offerTotal_piasters: piasters(1_000_000),
       offerSessionCount: 40,
+      // 006:T027 (rule d; W-1 (b)): the programme's kind and rates, booking's request carries them.
+      assessmentKind: 'paid',
+      rates: { teacherSharePercent: 70, assessmentTeacherPercent: 70, halfReleasePercent: 25 },
     }),
   );
   if (recorded.outcome !== 'recorded') throw new Error('month 2 was not recorded');
