@@ -13,6 +13,7 @@ import {
   piasters,
   piastersOfPoundsText,
   poundsText,
+  programmeMonthAmount,
   programmeOfferAmounts,
   RefundPastGrossError,
   SESSIONS_PER_PROGRAMME_MONTH,
@@ -566,6 +567,52 @@ describe('programmeOfferAmounts (006:T007, R-506, R-507)', () => {
       expect(() => programmeOfferAmounts(piasters(100), count)).toThrow(RangeError);
     }
     expect(() => programmeOfferAmounts(piasters(Number.MAX_SAFE_INTEGER), 2)).toThrow(MoneyError);
+  });
+});
+
+describe('programmeMonthAmount (006:T027, SRS DEC-117, FR-748, Q-5 (a))', () => {
+  it('divides 10,000 less a 500 fee over 40 sessions: every one of the 10 months is 950', () => {
+    const rest_piasters = piasters(950_000);
+    for (let month = 1; month <= 10; month += 1) {
+      expect(toPlainNumber(programmeMonthAmount(rest_piasters, 40, month))).toBe(95_000);
+    }
+  });
+
+  it('divides 10,000 over 42 sessions: months 1 to 10 are 952.40, month 11 the exact 476.00', () => {
+    const rest_piasters = piasters(1_000_000);
+    for (let month = 1; month <= 10; month += 1) {
+      expect(toPlainNumber(programmeMonthAmount(rest_piasters, 42, month))).toBe(95_240);
+    }
+    expect(toPlainNumber(programmeMonthAmount(rest_piasters, 42, 11))).toBe(47_600);
+  });
+
+  it('sums back to the rest exactly, the last month taking the remainder', () => {
+    for (const [rest, count] of [
+      [950_000, 40],
+      [1_000_000, 42],
+      [100_001, 7],
+      [333_333, 3],
+      [1, 1],
+    ] as const) {
+      const months = Math.ceil(count / SESSIONS_PER_PROGRAMME_MONTH);
+      const amounts = Array.from({ length: months }, (_, index) =>
+        programmeMonthAmount(piasters(rest), count, index + 1),
+      );
+      expect(toPlainNumber(sumOf(amounts))).toBe(rest);
+    }
+  });
+
+  it('refuses a month outside 1 to the month count, and a count below one', () => {
+    const rest_piasters = piasters(950_000);
+    for (const month of [0, 11, -1, 1.5, Number.NaN]) {
+      expect(() => programmeMonthAmount(rest_piasters, 40, month)).toThrow(RangeError);
+    }
+    expect(() => programmeMonthAmount(rest_piasters, 0, 1)).toThrow(RangeError);
+  });
+
+  it('refuses a rest whose rounded months before the last pass it (no negative month)', () => {
+    // 7 piasters over 12 sessions: 1 a session, months 1 and 2 are 4 each, month 3 would be −1.
+    expect(() => programmeMonthAmount(piasters(7), 12, 3)).toThrow(RangeError);
   });
 });
 

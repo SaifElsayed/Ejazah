@@ -52,9 +52,10 @@
 // recording transaction (the student's account, the own hold, the programme, the enrollments, then
 // their orders): NOT_FOUND for another student, `not_offered`, `pay_by_passed`, `party_suspended`,
 // and FR-BOOK-12's `PREVIOUS_CHECKOUT` while another checkout of the student, or an order of the
-// programme itself, is still payable. The amount is `packages/money`'s (`firstPaymentOf`): in full
-// the offer's total less the assessment's fee as paid (`rest_not_positive` when nothing is left),
-// by months month 1 (4 × the session price, the whole offer below 4 sessions). The rate and the 25 %
+// programme itself, is still payable. The amount is `packages/money`'s (`firstPaymentOf`), from the
+// rest, the offer's total less the assessment's fee as paid (`rest_not_positive` when nothing is
+// left): in full the rest, by months month 1 of it (006:T027, DEC-117: the rest ÷ N a session, 4 a
+// month, the last month the exact remainder). The rate and the 25 %
 // are copied from the assessment order (R-511); the order expires at the checkout's TTL or at
 // `pay_by_at`, whichever is first; a ticked «save my card» is kept as `card_consent_at` (Q-4 (a)).
 // 006:T016 (FR-716, FR-720): `payee_unverified` before the gateway while, in live mode, the
@@ -65,7 +66,8 @@
 // Booking's `checkedProgrammeRenew` runs before the gateway and again in the recording transaction
 // (the accounts, the own hold, the programme, the enrollments, the month's orders, then FR-BOOK-12's),
 // so an automatic order the sweep recorded meanwhile refuses `charge_pending` there and this order is
-// cancelled at the gateway. The amount is `packages/money`'s month (`monthPaymentOf`); the rate and
+// cancelled at the gateway. The amount is `packages/money`'s month of the rest (`monthPaymentOf`,
+// the fee deducted as `programme.pay` deducts it, 006:T027); the rate and
 // the 25 % are copied from the assessment order; the order expires at the checkout's TTL; a ticked
 // consent is kept as `card_consent_at` and its saved card replaces the row («change card», R-510);
 // `payee_unverified` as above. The paid month resumes a paused programme in the confirm step.
@@ -101,10 +103,8 @@ import type {
 import { teacherSharePercent } from '@ijazah/contracts';
 import {
   type Piasters,
-  perSession,
   piasters,
-  programmeOfferAmounts,
-  SESSIONS_PER_PROGRAMME_MONTH,
+  programmeMonthAmount,
   shareLeft,
   teacherShare,
   toPlainNumber,
@@ -183,23 +183,22 @@ import { lockOrder, PaymentsRepository, programmeMonthOrdersOf } from './payment
 import type { ProgrammePayee } from './programme-payee.js';
 
 /**
- * 006:T009 (FR-711, DEC-93; K-5): the first payment's amount, `packages/money`'s. In full: the
- * offer's total less the assessment's fee as paid, null when nothing is left (`rest_not_positive`,
- * U-6). By months: month 1, 4 × the session price, or the whole offer when it has fewer than 4
- * sessions (the remainder rule). 10,000 EGP over 40 sessions with a 500 fee: 9,500, or 1,000.
+ * 006:T009 (FR-711; K-5), 006:T027 (SRS DEC-117, FR-748; Q-5 (a)): the first payment's amount,
+ * `packages/money`'s, from the rest, the offer's total less the assessment's fee as paid; null when
+ * nothing is left (`rest_not_positive`, U-6), in either plan. In full: the rest. By months: month 1
+ * of the rest over the offer's sessions (`programmeMonthAmount`), the whole rest when it has 4
+ * sessions or fewer. 10,000 EGP over 40 sessions with a 500 fee: 9,500, or 950.
  */
 function firstPaymentOf(
   plan: ProgrammePayInput['plan'],
   target: Pick<ProgrammePayTarget, 'offerSessionCount' | 'total_piasters'>,
   fee_piasters: Piasters,
 ): Piasters | null {
-  if (plan === 'in_full') {
-    const rest_piasters = shareLeft(target.total_piasters, [], fee_piasters);
-    return toPlainNumber(rest_piasters) === 0 ? null : rest_piasters;
-  }
-  const sessionPrice_piasters = perSession(target.total_piasters, target.offerSessionCount);
-  const sessions = Math.min(SESSIONS_PER_PROGRAMME_MONTH, target.offerSessionCount);
-  return programmeOfferAmounts(sessionPrice_piasters, sessions).total_piasters;
+  const rest_piasters = shareLeft(target.total_piasters, [], fee_piasters);
+  if (toPlainNumber(rest_piasters) === 0) return null;
+  return plan === 'in_full'
+    ? rest_piasters
+    : programmeMonthAmount(rest_piasters, target.offerSessionCount, 1);
 }
 
 /**
@@ -219,21 +218,22 @@ function programmeRefusal(
 }
 
 /**
- * 006:T016 (FR-711, DEC-93; K-5): month `month`'s amount by hand, `packages/money`'s: its sessions (4,
- * the last month the remainder) at the offer's per-session price. 10,000 EGP over 40 sessions: month
- * 2 is 4 × 250 = 1,000; over 42 sessions, month 11 is the remaining 2 sessions.
+ * 006:T016 (K-5), 006:T027 (SRS DEC-117, FR-748; Q-5 (a)): month `month`'s amount by hand,
+ * `packages/money`'s `programmeMonthAmount`: the offer's total less the assessment's fee as paid,
+ * over the offer's sessions, 4 a month, the last month the exact remainder. 10,000 EGP over 40
+ * sessions with a 500 fee: month 2 is 950; over 42 sessions (10,500), month 11 is 476.00. Booking's
+ * check answers only a month still to pay (`months_paid` < `month_count`); a month past the offer's
+ * is refused by `packages/money`.
  */
 function monthPaymentOf(
   target: Pick<ProgrammeRenewTarget, 'instalmentMonth' | 'offerSessionCount' | 'total_piasters'>,
+  fee_piasters: Piasters,
 ): Piasters {
-  const before = SESSIONS_PER_PROGRAMME_MONTH * (target.instalmentMonth - 1);
-  const sessions = Math.min(SESSIONS_PER_PROGRAMME_MONTH, target.offerSessionCount - before);
-  // Booking's check answers only a month still to pay (`months_paid` < `month_count`).
-  if (sessions < 1) {
-    throw new RangeError(`Month ${String(target.instalmentMonth)} is past the offer's sessions`);
-  }
-  const sessionPrice_piasters = perSession(target.total_piasters, target.offerSessionCount);
-  return programmeOfferAmounts(sessionPrice_piasters, sessions).total_piasters;
+  return programmeMonthAmount(
+    shareLeft(target.total_piasters, [], fee_piasters),
+    target.offerSessionCount,
+    target.instalmentMonth,
+  );
 }
 
 /** The column the hosted checkout's address is encrypted under, bound to the order's id (R-DB-8). */
@@ -1042,7 +1042,7 @@ export class CheckoutService {
     const { checkoutUrl } = await this.#createAndRecord(request, {
       enrollmentId,
       teacherUserId: target.teacherUserId,
-      gross_piasters: monthPaymentOf(target),
+      gross_piasters: monthPaymentOf(target, assessment.gross_piasters),
       track: target.track,
       kind: 'instalment',
       instalmentMonth: target.instalmentMonth,

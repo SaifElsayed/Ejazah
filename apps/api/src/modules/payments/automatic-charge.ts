@@ -6,7 +6,8 @@
 // ORDER BEFORE CALL (`record`, on the sweep's transaction, the programme's and the enrollment's rows
 // held by the caller). The month's order is written `created`, `automatic`, its attempt, with no
 // gateway id and `expires_at` = the database's clock + `slot_hold_ttl_minutes` (10); its gross is the
-// month's sessions at the offer's per-session price, and its rates are the assessment order's
+// month's sessions at the offer's per-session price after the assessment's fee (006:T027, SRS
+// DEC-117: (total − fee) ÷ N, the last month the remainder), and its rates are the assessment order's
 // (R-511), all `packages/money`'s arithmetic. With no saved card nothing is written (`no_card`). In
 // live mode with the teacher's payout account unverified (no payee), the order is written `failed`
 // with a `hard` decline and no gateway id instead (ERD §15 rule 72): no gateway call, no expiry, no
@@ -36,13 +37,7 @@
 // carries none) is asked for its kind; every other settled order answers what it holds, unasked.
 //
 // Every outcome writes one info line of ids and a reason, never an amount, a token or a name.
-import {
-  type Piasters,
-  perSession,
-  programmeOfferAmounts,
-  SESSIONS_PER_PROGRAMME_MONTH,
-  teacherShare,
-} from '@ijazah/money';
+import { type Piasters, programmeMonthAmount, shareLeft, teacherShare } from '@ijazah/money';
 import { addMinutes } from '@ijazah/time';
 import type { ColumnCipher } from '../../platform/crypto/encryption.js';
 import { clockTimestamp } from '../../platform/db/db-clock.js';
@@ -194,7 +189,7 @@ export function createAutomaticCharges(
         payoutRecipientOf(tx, dependencies.cipher, request.teacherUserId),
       ]);
       const { ttlMinutes } = await readHoldTerms(dependencies.settings, now());
-      const gross_piasters = monthGrossOf(request);
+      const gross_piasters = monthGrossOf(request, assessment.gross_piasters);
       const teacherShare_piasters = teacherShare(
         gross_piasters,
         assessment.teacherShareRatePercent,
@@ -303,13 +298,16 @@ function settledOutcomeOf(order: {
   }
 }
 
-/** The month's gross: its sessions (4, or what is left in the last month) at the per-session price. */
-function monthGrossOf(request: AutomaticChargeRequest): Piasters {
-  const before = SESSIONS_PER_PROGRAMME_MONTH * (request.instalmentMonth - 1);
-  const sessions = Math.min(SESSIONS_PER_PROGRAMME_MONTH, request.offerSessionCount - before);
-  if (sessions < 1) {
-    throw new RangeError(`Month ${String(request.instalmentMonth)} is past the offer's sessions`);
-  }
-  const sessionPrice_piasters = perSession(request.offerTotal_piasters, request.offerSessionCount);
-  return programmeOfferAmounts(sessionPrice_piasters, sessions).total_piasters;
+/**
+ * The month's gross, 006:T027 (SRS DEC-117, FR-748; Q-5 (a)): `packages/money`'s month of the rest,
+ * the offer's total less the assessment's fee as paid, over the offer's sessions, 4 a month, the last
+ * month the exact remainder, as `programme.renew` takes it by hand. A month past the offer's is
+ * refused by `packages/money`.
+ */
+function monthGrossOf(request: AutomaticChargeRequest, fee_piasters: Piasters): Piasters {
+  return programmeMonthAmount(
+    shareLeft(request.offerTotal_piasters, [], fee_piasters),
+    request.offerSessionCount,
+    request.instalmentMonth,
+  );
 }

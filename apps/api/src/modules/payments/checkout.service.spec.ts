@@ -1183,25 +1183,33 @@ describe('programme.pay: the first payment of the rest, in full or a month (006:
     ]);
   });
 
-  it('pays month 1 as 4 × the session price: 1,000 EGP, an instalment of month 1', async () => {
+  it('006:T027 red first: pays month 1 after the fee (DEC-117): (10,000 − 500) ÷ 40 × 4 = 950 EGP, an instalment of month 1', async () => {
     const { service, inserted } = setUp();
     await service.programmePay(student, payRest('monthly'), log);
     expect(inserted).toEqual([
       expect.objectContaining({
         kind: 'instalment',
         instalmentMonth: 1,
-        gross_piasters: 100_000,
-        teacherShare_piasters: 70_000,
+        gross_piasters: 95_000,
+        teacherShare_piasters: 66_500,
       }),
     ]);
   });
 
-  it('pays month 1 of an offer of 3 sessions as the whole 3: 750 EGP (the remainder rule, FR-711)', async () => {
+  it('006:T027 red first: pays month 1 of 42 sessions (10,500 − 500) as 4 × 238.10 = 952.40 EGP (Q-5 (a))', async () => {
+    const { service, inserted } = setUp({
+      programme: { offerSessionCount: 42, total_piasters: piasters(1_050_000) },
+    });
+    await service.programmePay(student, payRest('monthly'), log);
+    expect(inserted.map(({ gross_piasters }) => gross_piasters)).toEqual([95_240]);
+  });
+
+  it('006:T027 red first: pays month 1 of an offer of 3 sessions as the whole rest: 750 − 500 = 250 EGP (the remainder rule)', async () => {
     const { service, inserted } = setUp({
       programme: { offerSessionCount: 3, total_piasters: piasters(75_000) },
     });
     await service.programmePay(student, payRest('monthly'), log);
-    expect(inserted.map(({ gross_piasters }) => gross_piasters)).toEqual([75_000]);
+    expect(inserted.map(({ gross_piasters }) => gross_piasters)).toEqual([25_000]);
   });
 
   it('pays the rest of an offer of 3 sessions in full: 750 − 500 = 250 EGP', async () => {
@@ -1237,12 +1245,29 @@ describe('programme.pay: the first payment of the rest, in full or a month (006:
     ]);
   });
 
-  it('pays month 1 of an offer of 2 sessions by months: 500 EGP, nothing refused', async () => {
-    const { service, inserted } = setUp({
+  it('006:T027 red first: refuses rest_not_positive by months too when the total is not above the fee (2 × 250 − 500 = 0), before the gateway, with one line', async () => {
+    lines.length = 0;
+    const {
+      service,
+      log: steps,
+      inserted,
+    } = setUp({
       programme: { offerSessionCount: 2, total_piasters: piasters(50_000) },
     });
-    await service.programmePay(student, payRest('monthly'), log);
-    expect(inserted.map(({ gross_piasters }) => gross_piasters)).toEqual([50_000]);
+    const refused = await refusal(service.programmePay(student, payRest('monthly'), log));
+    expect(refused).toEqual(
+      new DomainError('CONFLICT', undefined, {
+        details: [{ path: 'cause', code: 'rest_not_positive' }],
+      }),
+    );
+    expect(steps.some(([kind]) => kind === 'gateway create')).toBe(false);
+    expect(inserted).toEqual([]);
+    expect(lines).toEqual([
+      [
+        { studentUserId: STUDENT, enrollmentId: ENROLLMENT, reason: 'rest_not_positive' },
+        'A programme payment was refused',
+      ],
+    ]);
   });
 
   it('copies the rate and the 25 % from the assessment order, whatever the settings say now (R-511)', async () => {
@@ -1259,7 +1284,7 @@ describe('programme.pay: the first payment of the rest, in full or a month (006:
     expect(inserted).toEqual([
       expect.objectContaining({
         teacherShareRatePercent: 65,
-        teacherShare_piasters: 65_000,
+        teacherShare_piasters: 61_750,
         halfReleaseRatePercent: 20,
       }),
     ]);
@@ -1271,7 +1296,7 @@ describe('programme.pay: the first payment of the rest, in full or a month (006:
     expect(steps).toContainEqual([
       'gateway create',
       ENROLLMENT,
-      100_000,
+      95_000,
       'EGP',
       ORDER_EXPIRES.toISOString(),
     ]);
@@ -1284,7 +1309,7 @@ describe('programme.pay: the first payment of the rest, in full or a month (006:
     expect(steps).toContainEqual([
       'gateway create',
       ENROLLMENT,
-      100_000,
+      95_000,
       'EGP',
       payBy.toISOString(),
     ]);
@@ -1401,7 +1426,7 @@ describe('programme.pay refuses payee_unverified before the gateway (006:T016; F
   it('live mode with the account verified: the order is created with its payee', async () => {
     const { service, payees } = setUp({ paymentMode: 'live', recipient: 'rcp_verified' });
     await service.programmePay(student, payRest('monthly'), log);
-    expect(payees).toEqual([{ recipientRef: 'rcp_verified', share_piasters: 70_000 }]);
+    expect(payees).toEqual([{ recipientRef: 'rcp_verified', share_piasters: 66_500 }]);
   });
 
   it('test mode refuses nothing: the stand-in charges with no payee', async () => {
@@ -1419,7 +1444,7 @@ describe('programme.renew: the next month by hand (006:T016; FR-713a, FR-715, FR
   const lines: [object, string][] = [];
   const log = { info: (fields: object, message: string) => void lines.push([fields, message]) };
 
-  it('red first: renews month 2 as 4 × the session price: 1,000 EGP, an instalment of month 2, at the assessment’s rates', async () => {
+  it('006:T027 red first: renews month 2 after the fee (DEC-117): (10,000 − 500) ÷ 40 × 4 = 950 EGP, an instalment of month 2, at the assessment’s rates', async () => {
     const { service, inserted, saveCards } = setUp({
       sharePercent: 50,
       assessmentOrder: {
@@ -1436,9 +1461,9 @@ describe('programme.renew: the next month by hand (006:T016; FR-713a, FR-715, FR
         enrollmentId: ENROLLMENT,
         kind: 'instalment',
         instalmentMonth: 2,
-        gross_piasters: 100_000,
+        gross_piasters: 95_000,
         teacherShareRatePercent: 65,
-        teacherShare_piasters: 65_000,
+        teacherShare_piasters: 61_750,
         halfReleaseRatePercent: 20,
       }),
     ]);
@@ -1446,12 +1471,12 @@ describe('programme.renew: the next month by hand (006:T016; FR-713a, FR-715, FR
     expect(saveCards).toEqual([undefined]);
   });
 
-  it('red first: the last month takes the remainder: month 11 of 42 sessions is 2 × 250 = 500 EGP', async () => {
+  it('006:T027 red first: the last month takes the exact remainder: month 11 of 42 sessions is 10,000 − 10 × 952.40 = 476.00 EGP', async () => {
     const { service, inserted } = setUp({
       renew: { instalmentMonth: 11, offerSessionCount: 42, total_piasters: piasters(1_050_000) },
     });
     await service.programmeRenew(student, renew(), log);
-    expect(inserted.map(({ gross_piasters }) => gross_piasters)).toEqual([50_000]);
+    expect(inserted.map(({ gross_piasters }) => gross_piasters)).toEqual([47_600]);
   });
 
   it('red first: «change card»: a ticked consent is kept on the order and the gateway asked to save the card', async () => {
@@ -1467,7 +1492,7 @@ describe('programme.renew: the next month by hand (006:T016; FR-713a, FR-715, FR
     expect(steps).toContainEqual([
       'gateway create',
       ENROLLMENT,
-      100_000,
+      95_000,
       'EGP',
       ORDER_EXPIRES.toISOString(),
     ]);
@@ -1545,7 +1570,7 @@ describe('programme.renew: the next month by hand (006:T016; FR-713a, FR-715, FR
   it('after a no_payee refusal, once the payout account is verified, takes the month by hand with its payee (PR #153 r4 Minor 1)', async () => {
     const { service, payees } = setUp({ paymentMode: 'live', recipient: 'rcp_verified' });
     await service.programmeRenew(student, renew(), log);
-    expect(payees).toEqual([{ recipientRef: 'rcp_verified', share_piasters: 70_000 }]);
+    expect(payees).toEqual([{ recipientRef: 'rcp_verified', share_piasters: 66_500 }]);
   });
 
   it('test mode refuses nothing: the stand-in charges with no payee', async () => {

@@ -56,6 +56,13 @@
 //   nothing (rule 62; not scheduled).
 // 006:T012: a programme's close on a complaint against the student releases each session's share by
 // its own order (`programmePlaces`, `sumByOrder`); a dropout releases nothing more (DEC-85).
+// 006:T027 (SRS DEC-116, DEC-117; FR-747 to FR-751, FR-753; Q-6 (a), Q-7 (a)), amending the above: a
+// programme is told by its row, never by an `assessment` order (a free assessment, or a programme
+// with none, has none); the half's base is the share of the offer's total in both plans (1,750);
+// the half counts the offer's sessions only, the assessment never (40: the 20th offer session); a
+// free assessment holds and releases nothing, its session 1 valued by no order; a recitation
+// programme's end releases its paid shares and its teacher's dropout the sessions taken, each by its
+// own order.
 import type { ShareReleaseMilestone } from '@ijazah/contracts';
 import {
   lowest,
@@ -374,13 +381,17 @@ const CONTINUED_KINDS: ReadonlySet<ReleaseOrder['kind']> = new Set(['rest_in_ful
 
 /** 006:T011 (R-512): a programme's shares as its releases read them. */
 export interface ProgrammeShares {
-  readonly assessment: ReleaseOrder;
+  /**
+   * The assessment's paid order; 006:T027 (DEC-115, DEC-117): none on a free assessment or a
+   * programme with none, which hold and release nothing for it.
+   */
+  readonly assessment: ReleaseOrder | undefined;
   /**
    * The student continued: the rest in full or a month paid. Months are paid in order (T009), so
    * any paid month means month 1 was.
    */
   readonly continued: boolean;
-  /** 25 % × the share of the price as paid (FR-728), before the cap. */
+  /** 25 % × the share of the offer's total (FR-728; 006:T027, FR-749), before the cap. */
   readonly halfBase_piasters: Piasters;
   /** The shares of every paid order, the assessment's included. */
   readonly paidShares_piasters: Piasters;
@@ -388,47 +399,69 @@ export interface ProgrammeShares {
   readonly refund_piasters: Piasters;
 }
 
+/** 006:T027: the kinds of order only a programme has (R-502). */
+const PROGRAMME_KINDS: ReadonlySet<ReleaseOrder['kind']> = new Set([
+  'assessment',
+  ...CONTINUED_KINDS,
+]);
+
 /**
  * 006:T011 FU-E3 (the review session, 2026-11-23): a programme's enrollment read with no programme
  * row. It should not happen (T005 writes both on one transaction); its half is nothing, and the
- * sweep logs one warn line.
+ * sweep logs one warn line. 006:T027: told by orders only a programme has; the row alone tells a
+ * programme (FR-747).
  */
 export function programmeRowMissing(facts: ReleaseFacts): boolean {
-  return facts.enrollment.programme === null && programmeSharesOf(facts) !== undefined;
+  return (
+    facts.enrollment.programme === null &&
+    facts.orders.some(({ kind }) => PROGRAMME_KINDS.has(kind))
+  );
 }
 
 /**
- * 006:T011 (R-512, DEC-94, FR-728): the shares of an enrollment whose orders hold an `assessment`;
- * undefined for a package, whose rules stay today's. The price as paid is the offer's total in full
- * (the fee inside it) or the total and the fee by months: 10,000 or 10,500 EGP, so at 70 % and
- * 25 % the half's base is 1,750 or 1,837.50 EGP.
+ * 006:T011 (R-512, DEC-94, FR-728), 006:T027 (SRS DEC-117; FR-747, FR-749, FR-750): the shares of a
+ * programme, told by its row (`facts.enrollment.programme`), never by an `assessment` order: a free
+ * assessment, or a programme with none, has no such order. Undefined for a package, whose rules
+ * stay today's. The half's base is the teacher's share of the offer's total in both plans, the fee
+ * never in it: 25 % × 70 % × 10,000 EGP = 1,750. Its rates are the ones the programme's orders keep,
+ * each copied from the programme (R-511, ADR 0025 D6), read off the first order of the rest; before
+ * the student continued nothing reads the half. FU-E3: a programme's orders with no row (should not
+ * happen, T005) are read as a programme's with no half, from no other figure.
  */
 export function programmeSharesOf(facts: ReleaseFacts): ProgrammeShares | undefined {
-  const assessment = facts.orders.find(({ kind }) => kind === 'assessment');
-  if (assessment === undefined) return undefined;
   const { programme } = facts.enrollment;
-  const inFull = facts.orders.some(({ kind }) => kind === 'rest_in_full');
+  const rowMissing = programmeRowMissing(facts);
+  if (programme === null && !rowMissing) return undefined;
   const awaited = awaitedOrdersOf(facts.orders);
+  const rest = facts.orders.find(({ kind }) => CONTINUED_KINDS.has(kind));
   return {
-    assessment,
-    continued: facts.orders.some(({ kind }) => CONTINUED_KINDS.has(kind)),
-    // FU-E3: with no programme row read (should not happen, T005), no half from another figure.
+    assessment: facts.orders.find(({ kind }) => kind === 'assessment'),
+    continued: rest !== undefined,
     halfBase_piasters:
-      programme === null
+      programme === null || rest === undefined
         ? piasters(0)
         : teacherShare(
-            teacherShare(
-              inFull
-                ? programme.total_piasters
-                : sumOf([programme.total_piasters, assessment.paid_piasters]),
-              assessment.sharePercent,
-            ),
-            assessment.halfPercent ?? 0,
+            teacherShare(programme.total_piasters, rest.sharePercent),
+            rest.halfPercent ?? 0,
           ),
     // 006:T014 (Q-5 (a)): a duplicate's share and its refunds are the `duplicate_payment` case's.
     paidShares_piasters: sumOf(awaited.map(({ share_piasters }) => share_piasters)),
     refund_piasters: sumOf(awaited.map(refundShareOf)),
   };
+}
+
+/**
+ * 006:T027 (SRS DEC-117, FR-749; the owner's Q-6 (a)): whether a programme's session 1 is its
+ * assessment: numbered 1, no make-up and no programme month (the offer's sessions carry theirs). A
+ * programme with no assessment (`none`, DEC-116) has none, and its sessions are the offer's.
+ */
+function assessmentSessionIn(sessions: readonly ReleaseSession[]): boolean {
+  return sessions.some(
+    (one) =>
+      one.sequenceNumber === 1 &&
+      one.madeUpSequence === undefined &&
+      one.programmeMonth === undefined,
+  );
 }
 
 /**
@@ -543,27 +576,40 @@ export function plannedReleases(
   const closed = enrollment.status === 'cancelled' || enrollment.status === 'terminated_no_show';
   const last = lastToEnd(sessions);
 
-  if (live && enrollment.track === 'recitation') {
+  // 006:T011: a programme's half and end only once the student continued (R-512).
+  const programme = programmeSharesOf(facts);
+  if (live && enrollment.track === 'recitation' && (programme?.continued ?? true)) {
+    // 006:T027 (DEC-116, FR-753): a recitation programme's end releases its paid shares, the
+    // assessment's and the rest's, less the refunds' share.
+    const takenOff_piasters =
+      programme === undefined ? takenOffAtEnd(order) : programme.refund_piasters;
     owe(
       'recitation_end',
-      shareLeft(order.share_piasters, [], takenOffAtEnd(order)),
+      shareLeft(
+        programme === undefined ? order.share_piasters : programme.paidShares_piasters,
+        [],
+        takenOff_piasters,
+      ),
       after(last, windowHours),
       completed,
-      takenOffAtEnd(order),
+      takenOff_piasters,
     );
   }
 
-  // 006:T011: a programme's half and end only once the student continued (R-512).
-  const programme = programmeSharesOf(facts);
   if (live && enrollment.track === 'ijazah_track' && (programme?.continued ?? true)) {
-    const delivered = sequencesOf(DELIVERED).toSorted(
-      (a, b) => a.endsAt.getTime() - b.endsAt.getTime(),
-    );
-    const reached = halfReached(delivered.length, enrollment.sessionCount);
-    const needed = halfCount(enrollment.sessionCount);
+    // 006:T027 (FR-749, Q-6 (a)): a programme's half counts the offer's sessions only, the
+    // assessment (session 1 and its make-ups) never; one with no assessment counts all of its own.
+    const assessed = programme !== undefined && assessmentSessionIn(sessions);
+    const delivered = sequencesOf(DELIVERED)
+      .filter((one) => !assessed || valuedSequence(one) !== 1)
+      .toSorted((a, b) => a.endsAt.getTime() - b.endsAt.getTime());
+    const offerCount = assessed ? enrollment.sessionCount - 1 : enrollment.sessionCount;
+    const reached = halfReached(delivered.length, offerCount);
+    const needed = halfCount(offerCount);
+    const halfSequence = assessed ? needed + 1 : needed;
     const halfSession = reached
       ? delivered[needed - 1]
-      : sessions.find(({ sequenceNumber }) => sequenceNumber === needed);
+      : sessions.find(({ sequenceNumber }) => sequenceNumber === halfSequence);
     const half_piasters =
       programme === undefined
         ? teacherShare(order.share_piasters, order.halfPercent ?? 0)
@@ -595,7 +641,8 @@ export function plannedReleases(
     const reason = enrollment.cancellationReason;
     // PR #158 r1 Follow-up 1 (a): owed only where the assessment was held.
     const owed = !programme.continued && reason !== null && NOT_CONTINUED.has(reason);
-    if (owed && assessmentHeld(sessions)) {
+    // 006:T027 (FR-750): a free assessment, with no order, holds and releases nothing.
+    if (owed && programme.assessment !== undefined && assessmentHeld(sessions)) {
       // DEC-94, FR-706b: the assessment's share, never due while a `pay_blocked` item is open.
       owe(
         'assessment',
@@ -628,10 +675,19 @@ export function plannedReleases(
     const release = coveredDropout ? 'teacher_dropout' : closing?.release;
     if (release === 'teacher_dropout' && enrollment.track === 'recitation') {
       // 003:T110, Q-C3 (b): a session the student missed is consumed, its share released.
+      // 006:T027 (DEC-116, FR-753): a recitation programme's sessions each by their own order
+      // (`programmePlaces`), a free session 1 by none.
       const taken = sequencesOf(CONSUMED);
+      const takenSequences = taken.map(valuedSequence);
       owe(
         'teacher_dropout',
-        shareOfSessions(order.share_piasters, enrollment.sessionCount, taken.map(valuedSequence)),
+        programme === undefined
+          ? shareOfSessions(order.share_piasters, enrollment.sessionCount, takenSequences)
+          : sumByOrder(
+              programmePlaces(facts.orders, sessions),
+              takenSequences,
+              (paid, count, positions) => shareOfSessions(paid.share_piasters, count, positions),
+            ),
         after(lastToEnd(taken), windowHours),
         true,
       );

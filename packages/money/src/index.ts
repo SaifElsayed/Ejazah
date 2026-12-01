@@ -28,7 +28,8 @@ export type Piasters = number & { readonly [piastersBrand]: true };
 // sessions a closed enrollment refunds) and `dropoutParts` (an ijazah dropout's three parts): what a
 // compensation case shows, which an administrator executes by hand (DEC-82). 006:T002 (B-P1 Q-B1
 // (a)) names `piastersOfPoundsText` and `poundsText`: an amount typed in pounds and written back,
-// for the panel's settings page and the phone's package editor.
+// for the panel's settings page and the phone's package editor. 006:T027 (SRS DEC-117, the owner's
+// Q-5 (a)) names `programmeMonthAmount`: a month of a programme paid by months, the fee deducted.
 
 /**
  * Refusal of a value that is not a piaster amount. Named so a caller can identify it without
@@ -322,6 +323,41 @@ export function programmeOfferAmounts(
     sessionPrice_piasters,
     monthCount: Math.ceil(sessionCount / SESSIONS_PER_PROGRAMME_MONTH),
   };
+}
+
+/**
+ * 006:T027 (SRS DEC-117; FR-748; the owner's Q-5 (a) of 2026-12-01): month `month`'s amount of a
+ * programme paid by months. The rest (the offer's total less the assessment's fee, `rest_piasters`)
+ * is divided over the offer's `sessionCount` sessions, rounded half up as `perSession` rounds; a
+ * month is 4 of them, and the last month takes the exact remainder, so the months sum back to the
+ * rest. 9,500 EGP over 40 sessions: every month 950. 10,000 over 42: months 1 to 10 952.40 each
+ * (238.10 a session), month 11 476.00.
+ *
+ * A month outside 1 to ⌈the count ÷ 4⌉ is refused, as is a count `perSession` refuses. A rest so
+ * small that the rounded months before the last pass it leaves no remainder to charge, and is
+ * refused rather than answered with a negative amount.
+ */
+export function programmeMonthAmount(
+  rest_piasters: Piasters,
+  sessionCount: number,
+  month: number,
+): Piasters {
+  const perSession_piasters = perSession(rest_piasters, sessionCount);
+  const monthCount = Math.ceil(sessionCount / SESSIONS_PER_PROGRAMME_MONTH);
+  if (!Number.isSafeInteger(month) || month < 1 || month > monthCount) {
+    throw new RangeError(
+      `programmeMonthAmount: the month must be a whole number from 1 to ${String(monthCount)} — received ${String(month)}`,
+    );
+  }
+  const fullMonth = BigInt(perSession_piasters) * BigInt(SESSIONS_PER_PROGRAMME_MONTH);
+  if (month < monthCount) return piasters(Number(fullMonth));
+  const remainder = BigInt(rest_piasters) - fullMonth * BigInt(monthCount - 1);
+  if (remainder < 0n) {
+    throw new RangeError(
+      `programmeMonthAmount: the months before the last pass the rest of ${String(rest_piasters)}`,
+    );
+  }
+  return piasters(Number(remainder));
 }
 
 /**
