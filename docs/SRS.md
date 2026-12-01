@@ -792,6 +792,7 @@ Every value below shall be adjustable from the admin panel without a code deploy
 | Programme (recitation): the assessment's fee (EGP, one amount for every recitation Teacher; a recitation programme Package is not published while it is unset) *(2026-12-01, DEC-116)* | none (set by an Administrator) | FR-BOOK-13 |
 | Programme (recitation): the assessment session's length (minutes: 30, 45 or 60) *(2026-12-01, DEC-116)* | 30 | FR-BOOK-13 |
 | Programme (recitation): days after a Package's end within which the Teacher's renewal switch, turned on late, still opens its renewal (days, 1 or more) *(2026-12-01, DEC-116)* | 7 | FR-BOOK-14 |
+| Programme (recitation): days a renewal stays payable from its opening, its weekly time held (days, 1 to 28) *(2026-12-01, DEC-116; the owner's addition of 2026-12-01: the renewal's own window, from when it opens; the ijazah track's 48 hours unchanged)* | 5 | FR-BOOK-14 |
 | The assessment: the Teacher's share of a paid assessment's fee (whole percent, 0–100; fixed for a programme at its start) *(2026-12-01, DEC-117)* | 70 | FR-BOOK-13 |
 | Free assessment, recitation track: free assessments per Student in an offer (count, 1 to 100) *(2026-12-01, DEC-115)* | 1 | FR-BOOK-13 |
 | Free assessment, ijazah track: free assessments per Student in an offer (count, 1 to 100) *(2026-12-01, DEC-115)* | 1 | FR-BOOK-13 |

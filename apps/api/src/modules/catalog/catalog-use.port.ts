@@ -29,6 +29,38 @@ export interface CatalogUse {
     tx: Transaction,
     packageIds: readonly string[],
   ): Promise<ReadonlyMap<string, PackageEnrollmentCounts>>;
+  /**
+   * 006:T028 (B-FA; SRS DEC-116; the owner's addition 2): the open recitation renewal holding the
+   * slot now, its student and its window's end; null for none (`renewal_open`).
+   */
+  openRenewalOnSlot(
+    tx: Transaction,
+    slotId: string,
+  ): Promise<{ readonly studentUserId: string; readonly until: Date } | null>;
+  /** 006:T028: of `packageIds`, each one's open renewals' latest window's end (`renewal_lock`). */
+  renewalLocksOf(
+    tx: Transaction,
+    packageIds: readonly string[],
+  ): Promise<ReadonlyMap<string, Date>>;
+  /**
+   * 006:T028 (the owner's Q-r1 (a)): the switch turned on, the late open of the package's ended
+   * programmes' renewals; the caller holds the teacher's account; `log` is the request's.
+   */
+  openLateRenewals(
+    tx: Transaction,
+    teacherUserId: string,
+    packageId: string,
+    log: { info(fields: Readonly<Record<string, unknown>>, message: string): void },
+  ): Promise<LateRenewals>;
+}
+
+/** 006:T028: the late open's answer, as `teacher.packages.setRenewal` answers it. */
+export interface LateRenewals {
+  readonly opened: readonly { readonly endedEnrollmentId: string; readonly enrollmentId: string }[];
+  readonly notOpened: readonly {
+    readonly endedEnrollmentId: string;
+    readonly cause: 'late_open_passed' | 'time_taken';
+  }[];
 }
 
 /** A package's enrollments as `packageEnrollmentCounts` counts them (T018). */

@@ -78,6 +78,11 @@ export const teacherProgrammePackage = z.object({
   isProgramme: z.literal(true),
   prices: programmePrices,
   renewalEnabled: z.boolean(),
+  /**
+   * 006:T028 (the owner's addition 2, «موافق عالكل»): while a renewal of the package is open, the
+   * switch cannot be turned off before this instant, the renewal's window's end; absent otherwise.
+   */
+  renewalLockedUntil: z.iso.datetime().exactOptional(),
   isActive: z.boolean(),
   activeEnrollmentCount: z.int().nonnegative(),
   frozen: z.boolean(),
@@ -162,10 +167,31 @@ export const packagesSetRenewalInput = z
  * Its answer: the switch as stored. The late open's lists (the renewals opened and those not, with
  * `late_open_passed` or `time_taken`) are added when it lands (lane r's Q-r1).
  */
-export const packagesSetRenewalOutput = z.object({ renewalEnabled: z.boolean() });
+export const packagesSetRenewalOutput = z.object({
+  renewalEnabled: z.boolean(),
+  /**
+   * 006:T028 (the owner's Q-r1 (a)): turned on, the renewals of this package's programmes that ended
+   * with it off: opened (the new enrollment), or not, with the cause; absent when turned off. Nothing
+   * of it is stored.
+   */
+  lateOpen: z
+    .object({
+      opened: z.array(z.object({ endedEnrollmentId: z.uuid(), enrollmentId: z.uuid() })),
+      notOpened: z.array(
+        z.object({
+          endedEnrollmentId: z.uuid(),
+          cause: z.enum(['late_open_passed', 'time_taken']),
+        }),
+      ),
+    })
+    .exactOptional(),
+});
 
-/** `teacher.packages.setRenewal`'s `CONFLICT` cause: the package is no recitation programme one. */
-export const packageRenewalRefusal = z.enum(['not_recitation_programme']);
+/**
+ * `teacher.packages.setRenewal`'s `CONFLICT` causes: the package is no recitation programme one; 006:T028
+ * (the owner's addition 2): the switch turned off while a renewal of the package is open.
+ */
+export const packageRenewalRefusal = z.enum(['not_recitation_programme', 'renewal_lock']);
 
 export type SessionLengthMinutes = z.infer<typeof sessionLengthMinutes>;
 export type PackageTrack = z.infer<typeof packageTrack>;
@@ -211,4 +237,3 @@ export const priceAverageMinTeachers = z.int().min(2).max(100);
 
 export type PackagesAveragePriceInput = z.infer<typeof packagesAveragePriceInput>;
 export type PackagesAveragePriceOutput = z.infer<typeof packagesAveragePriceOutput>;
-

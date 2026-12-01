@@ -237,6 +237,8 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   // 006:T029 (B-FA; SRS §3.14, DEC-118's note; Q-s8): the cancel after the teacher's postponement
   // (130 → 131).
   ['assessment_no_time_cancel_days', 3],
+  // 006:T028 (B-FA; SRS §3.14, DEC-116): a recitation renewal's days to pay from its opening (131 → 132).
+  ['renewal_pay_days', 5],
   // T001 (Phase 3, specs/004-sessions/data-model.md §4).
   ['session_evaluation_delay_minutes', 2],
   ['rate_limit_chat_message', { limit: 30, window_seconds: 60 }],

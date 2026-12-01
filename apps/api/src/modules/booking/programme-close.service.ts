@@ -95,6 +95,12 @@ export interface ProgrammeCloseDependencies {
   /** The database's clock on the transaction (`clock_timestamp()`), the close's instant. */
   readonly clock?: (tx: Transaction) => Promise<Date>;
   readonly store?: ProgrammeCloseStore;
+  /**
+   * 006:T028 (B-FA; SRS DEC-116, FR-754; the owner's Q-r1 (a)): a `completed` close's renewal, opened
+   * when the recitation package's renewal switch is on (`renewals.service.ts`' `atEnd`), bound by
+   * the composition roots; none where a caller binds none.
+   */
+  readonly renewal?: (tx: Transaction, endedEnrollmentId: string) => Promise<void>;
 }
 
 /**
@@ -121,6 +127,8 @@ export async function closeProgrammes(
   for (const enrollmentId of closed) {
     await dependencies.deleteProgrammeCard(tx, enrollmentId);
     dependencies.log.info({ enrollmentId, reason: cause }, 'A programme was closed');
+    // 006:T028 (FR-754): at the package's end, its renewal, on the completion's transaction.
+    if (cause === 'completed') await dependencies.renewal?.(tx, enrollmentId);
   }
   return closed;
 }

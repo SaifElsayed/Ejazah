@@ -619,3 +619,36 @@ describe('assessment_no_time_cancel_days (006:T029)', () => {
     expect(keys[keys.indexOf('rate_limit_assessment_not_held') + 1]).toBe(KEY);
   });
 });
+
+// 006:T028 (B-FA; SRS DEC-116, §3.14's row of 2026-12-01; the owner's addition 1 and «موافق عالكل» of
+// 2026-12-01): the days a recitation renewal stays payable from its opening, its weekly time held,
+// 1 to 28 as `assessment_no_time_cancel_days`, default 5, planted right after the 131st (131 → 132).
+describe('renewal_pay_days (006:T028)', () => {
+  const KEY = 'renewal_pay_days';
+  const at = SETTINGS_REGISTRY[KEY];
+
+  it('is days, 1 to 28, default 5, on the booking page, bound to its own §3.14 row', () => {
+    expect(at).toMatchObject({
+      unit: 'days',
+      group: 'booking',
+      default: 5,
+      bounds: { shape: 'number', value: { min: 1, minExclusive: false, max: 28 } },
+      srsRow:
+        'Programme (recitation): days a renewal stays payable from its opening, its weekly time held (days, 1 to 28)',
+    });
+    expect(seeded.get(KEY)).toBe(5);
+  });
+
+  it('refuses 0, 29 and a fraction, and takes 1 and 28', () => {
+    expect(settingRefusal(KEY, 1)).toBeUndefined();
+    expect(settingRefusal(KEY, 28)).toBeUndefined();
+    expect(settingRefusal(KEY, 0)).not.toBeUndefined();
+    expect(settingRefusal(KEY, 29)).not.toBeUndefined();
+    expect(settingRefusal(KEY, 1.5)).toBe('invalid');
+  });
+
+  it('is planted right after assessment_no_time_cancel_days', () => {
+    const keys = [...seeded.keys()];
+    expect(keys[keys.indexOf('assessment_no_time_cancel_days') + 1]).toBe(KEY);
+  });
+});

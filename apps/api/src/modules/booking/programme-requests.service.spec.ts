@@ -1029,3 +1029,65 @@ describe('a claim holds the no_offer decision’s outcome for at most the answer
     expect(ended).toEqual([`cancelled ${ENROLLMENT} assessment_refused`]);
   });
 });
+
+// 006:T028 of specs/006-programme (B-FA; SRS DEC-116, FR-761; lane r's Q-r4, approved 2026-12-01): a
+// programme with no assessment (`none`, `bookAgain` or a renewal) has no session 1, so sessions answer
+// `waiting`; an administrator's extension of its `no_offer` item derives the deadline from its booking
+// and the decision, never nothing.
+describe('the extension of a `none` programme’s no_offer item (006:T028, Q-r4)', () => {
+  it('derives the deadline 24 h after the decision, from the booking, with no session 1', async () => {
+    const now = new Date('2026-12-02T10:00:00Z');
+    const dues: (Date | null)[] = [];
+    const item: ProgrammeRequestRow = {
+      id: REQUEST,
+      enrollmentId: ENROLLMENT,
+      teacherUserId: TEACHER,
+      kind: 'no_offer',
+      status: 'open',
+      reason: null,
+    };
+    const store: ProgrammeDecisionStore = {
+      requestById: async () => item,
+      lockProgramme: async () => undefined,
+      lockEnrollment: async () => undefined,
+      programmeFactsOf: async () => ({
+        ...factsOf('awaiting_offer'),
+        assessmentKind: 'none',
+        bookedAt: new Date('2026-12-01T08:00:00Z'),
+      }),
+      decideRequest: async () => true,
+      assessmentOutcome: async () => ({ kind: 'waiting' }),
+      writeOfferDue: async (_tx, _id, offerDueAt) => {
+        dues.push(offerDueAt);
+      },
+      writePayBy: async () => {
+        throw new Error('a no_offer decision writes no pay-by');
+      },
+      sessionsPending: async () => {
+        throw new Error('a no_offer decision reads no session');
+      },
+    };
+    const decisions = createProgrammeDecisions({
+      idempotency: {
+        runOn: async (keyed, _request, effect) => ({
+          outcome: await effect(keyed),
+          replayed: false,
+        }),
+      },
+      settings: settingsOf({ programme_offer_hours: 24, assessment_not_held_answer_hours: 48 }),
+      deleteProgrammeCard: async () => undefined,
+      log: { info: () => undefined },
+      clock: async () => now,
+      store,
+    });
+    await expect(
+      decisions.decide({} as Transaction, ADMIN, {
+        requestId: REQUEST,
+        decision: 'extend',
+        reason: 'أرسل المعلم أنه سيرسل العرض',
+        idempotencyKey: 'no-offer-none-0001',
+      }),
+    ).resolves.toMatchObject({ answer: { status: 'extended' } });
+    expect(dues).toEqual([new Date('2026-12-03T10:00:00Z')]);
+  });
+});

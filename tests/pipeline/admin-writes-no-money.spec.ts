@@ -96,6 +96,8 @@ const PACKAGES = 'apps/api/src/modules/catalog/packages.repository.ts';
 const PAYMENTS_REPOSITORY = `${PAYMENTS}payments.repository.ts`;
 /** 006:T007: booking's programmes repository, where the offer freezes the enrollment's snapshot. */
 const PROGRAMMES_REPOSITORY = 'apps/api/src/modules/booking/programmes.repository.ts';
+// 006:T028 (B-FA; rule d): the recitation renewal's writer, a no-order confirm path (Q-r5 (i)).
+const RENEWALS_REPOSITORY = 'apps/api/src/modules/booking/renewals.repository.ts';
 /** 006:T004: a programme package's three prices, one per session length (data-model.md). */
 const PROGRAMME_PRICE_KEYS: ReadonlySet<string> = new Set([
   'price30Piasters',
@@ -135,6 +137,15 @@ export function allowedBecause(write: Write): string | null {
     write.name === 'snapshotPricePiasters'
   ) {
     return "006:T007 (FR-705, R-506): the offer's total frozen on the enrollment's snapshot, enrollments.snapshot_price_piasters, written once with the offer by booking's programmes repository from payments' amounts (K-5; PR #156 r2 Minor 2)";
+  }
+  if (
+    write.path === RENEWALS_REPOSITORY &&
+    write.within === 'insertRenewal' &&
+    write.model === 'enrollment' &&
+    ((write.kind === 'amount' && write.name === 'snapshotPricePiasters') ||
+      write.kind === 'confirmedAt')
+  ) {
+    return "006:T028 (SRS DEC-116, FR-754; the owner's Q-r1 (a) and Q-r5 (i)): a recitation renewal's enrollment written confirmed at its opening with no order (no payment shown paid: the student pays through programme.pay, confirmed by the signed webhook), its offer's total frozen on its snapshot by packages/money; named in confirmation-path.spec.ts' NO_ORDER_CONFIRM_PATHS";
   }
   return null;
 }
@@ -731,6 +742,9 @@ describe('the repository’s writes of payments, amounts and the confirmation (S
         `amount ${PACKAGES} changePackage price60Piasters`,
         // 006:T007: the offer's frozen total.
         `amount ${PROGRAMMES_REPOSITORY} writeOffer snapshotPricePiasters`,
+        // 006:T028 (Q-r5 (i)): the renewal writer's total and its confirmation instant.
+        `amount ${RENEWALS_REPOSITORY} insertRenewal snapshotPricePiasters`,
+        `confirmedAt ${RENEWALS_REPOSITORY} insertRenewal confirmedAt`,
       ].sort(),
     );
     const kindsInPayments = new Set(

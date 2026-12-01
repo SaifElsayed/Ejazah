@@ -108,6 +108,8 @@ export interface SlotsStore {
   updateSlot(tx: Transaction, slotId: string, change: SlotChange): Promise<SlotRow>;
   /** 003:T129: the teacher's kept make-up times (`makeup-times.repository.ts`). */
   keptMakeupTimesOf(tx: Transaction, teacherUserId: string): Promise<MakeupTimeRow[]>;
+  /** 006:T028: the users' display names, identity's, for a renewal's hold on the teacher's list. */
+  displayNamesOf(tx: Transaction, userIds: readonly string[]): Promise<ReadonlyMap<string, string>>;
 }
 
 /** `teacher.slots.*`, each on the caller's own slots; `log` is the request's (003:T129). */
@@ -203,8 +205,21 @@ const columnTime = (startTimeLocal: string): LocalTime => `${startTimeLocal}${SE
 const contractTime = (startTimeLocal: LocalTime): string =>
   startTimeLocal.slice(0, -SECONDS.length);
 
-function slotOf(row: SlotRow, state: SlotState): TeacherSlot {
+function slotOf(
+  row: SlotRow,
+  state: SlotState,
+  // 006:T028 (the owner's addition 2): the renewal holding it, the student's name and the window's end.
+  renewalHold?: { readonly studentName: string; readonly until: Date },
+): TeacherSlot {
   return {
+    ...(renewalHold === undefined
+      ? {}
+      : {
+          renewalHold: {
+            studentName: renewalHold.studentName,
+            until: renewalHold.until.toISOString(),
+          },
+        }),
     id: row.id,
     dayOfWeek: row.dayOfWeek,
     startTimeLocal: contractTime(row.startTimeLocal),
@@ -246,7 +261,21 @@ export class SlotsService implements TeacherSlots {
       const timezone = await this.#zoneOf(tx, teacherUserId);
       const rows = await this.#store.slotsOf(tx, teacherUserId);
       const slots: TeacherSlot[] = [];
-      for (const row of rows) slots.push(slotOf(row, await this.#stateOf(tx, row)));
+      for (const row of rows) {
+        // 006:T028 (the owner's addition 2): a renewal's hold shown, the slot's controls disabled.
+        const hold = await this.#use.openRenewalOnSlot(tx, row.id);
+        const names =
+          hold === null ? null : await this.#store.displayNamesOf(tx, [hold.studentUserId]);
+        slots.push(
+          slotOf(
+            row,
+            await this.#stateOf(tx, row),
+            hold === null
+              ? undefined
+              : { studentName: names?.get(hold.studentUserId) ?? '', until: hold.until },
+          ),
+        );
+      }
       return { published, timezone, slots };
     });
   }
@@ -308,6 +337,23 @@ export class SlotsService implements TeacherSlots {
         change.dayOfWeek !== undefined ||
         change.startTimeLocal !== undefined ||
         change.durationMinutes !== undefined;
+      // 006:T028 (B-FA; SRS DEC-116; the owner's addition 2): an open recitation renewal holds the
+      // slot against a move and a deactivation until its window ends: `SLOT_IN_USE` with the cause
+      // `renewal_open`, the enrollment and the window's end, nothing written, one line.
+      if (moves || (change.isActive === false && slot.isActive)) {
+        const renewal = await this.#use.openRenewalOnSlot(tx, slotId);
+        if (renewal !== null) {
+          log.info({ teacherUserId, slotId, cause: 'renewal_open' }, 'A slot change was refused');
+          throw markRefusalLogged(
+            new DomainError('SLOT_IN_USE', undefined, {
+              details: [
+                { path: 'cause', code: 'renewal_open' },
+                { path: 'until', code: renewal.until.toISOString() },
+              ],
+            }),
+          );
+        }
+      }
       if (moves && (await this.#use.slotInUse(tx, slotId))) throw new DomainError('SLOT_IN_USE');
       const next = { ...slot, ...change };
       if (next.isActive && (moves || !slot.isActive)) {

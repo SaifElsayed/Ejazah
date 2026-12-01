@@ -186,6 +186,8 @@ import {
 } from '../../apps/api/src/surfaces/services.fixtures.js';
 import type {
   // 006:T026 (B-FA): `booking.assessment`'s types.
+  BookAgainInput,
+  BookAgainOutput,
   BookFreeInput,
   BookFreeOutput,
   BookingSlotsInput,
@@ -590,6 +592,10 @@ export interface AppCaller {
     readonly assessment: {
       bookFree(input: BookFreeInput): Promise<BookFreeOutput>;
       freeStatus(input: FreeStatusInput): Promise<FreeStatusOutput>;
+    };
+    /** 006:T028 (B-FA): a later recitation package with no assessment, `book-again.attacks.ts`. */
+    readonly programme: {
+      bookAgain(input: BookAgainInput): Promise<BookAgainOutput>;
     };
   };
   readonly checkout: {
