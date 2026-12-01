@@ -15,6 +15,10 @@
 // Each key is minted when the dialog opens, so a retry after a lost answer is the same act, sent once
 // per press. A refusal is said in place by its cause (`startFailure`, `endFailure`); on success the
 // dialog closes and the list is read again.
+//
+// 006:T033 (B-FA; FR-763; «وأي زرار يتحط معاهم يبقى نفس النظام»): the steps' pieces (`STEP_KEYS`,
+// `useStepped`, `actionsOf`, `WordStep`, `Line`, `Refused`) are exported, so the settings page's
+// top switches take the same 3 steps (`settings/SwitchDialog.tsx`).
 import { FREE_OFFER_PERIOD_DAYS_MAX, type FreeOfferPeriodMode } from '@ijazah/contracts/admin';
 import { toPlainNumber } from '@ijazah/money';
 import { useMutation } from '@tanstack/react-query';
@@ -56,7 +60,7 @@ import {
 /** The days an example uses before a valid N is typed, and the field's first value. */
 const DEFAULT_DAYS = 30;
 
-const STEP_KEYS: readonly MessageKey[] = [
+export const STEP_KEYS: readonly MessageKey[] = [
   'admin.freeOffers.dialog.steps.confirm',
   'admin.freeOffers.dialog.steps.word',
   'admin.freeOffers.dialog.steps.effect',
@@ -70,7 +74,7 @@ function daysOf(text: string): number | undefined {
   return days >= 1 && days <= FREE_OFFER_PERIOD_DAYS_MAX ? days : undefined;
 }
 
-function Line({
+export function Line({
   text,
   icon = 'info',
 }: {
@@ -132,7 +136,7 @@ function NumbersNow({ track }: { readonly track: FreeOfferTrack }) {
 }
 
 /** The typed word's field, the word in the panel's language. */
-function WordStep({
+export function WordStep({
   word,
   typed,
   onType,
@@ -149,7 +153,7 @@ function WordStep({
   );
 }
 
-function Refused({ failure }: { readonly failure: ErrorMessage | null }) {
+export function Refused({ failure }: { readonly failure: ErrorMessage | null }) {
   const t = useT();
   return failure === null ? null : (
     <Banner icon={{ name: 'alert-circle' }} tone="danger">
@@ -158,13 +162,13 @@ function Refused({ failure }: { readonly failure: ErrorMessage | null }) {
   );
 }
 
-interface Stepped {
+export interface Stepped {
   readonly step: number;
   readonly back: () => void;
   readonly next: () => void;
 }
 
-function useStepped(): Stepped {
+export function useStepped(): Stepped {
   const [step, setStep] = useState(0);
   return {
     step,
@@ -174,7 +178,7 @@ function useStepped(): Stepped {
 }
 
 /** The actions of a step: the cancel or the back first, then the next or the act. */
-function actionsOf(
+export function actionsOf(
   t: ReturnType<typeof useT>,
   stepped: Stepped,
   {
