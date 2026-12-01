@@ -2045,7 +2045,8 @@
           "teacherDropout": "Package ended on the teacher's withdrawal",
           "assessment": "Assessment session (not continued)",
           "programmeStopped": "Programme stopped: the sessions held",
-          "directEnd": "Ended by the administration"
+          "directEnd": "Ended by the administration",
+          "dropoutExcused": "Recitation package ended on the teacher's withdrawal: excused release"
         },
         "state": {
           "due": "Due",

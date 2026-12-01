@@ -449,7 +449,8 @@
         "studentComplaintClose": "باقة أُغلقت بشكوى ضد الطالب",
         "assessment": "جلسة الاختبار (لم يكمل الطالب)",
         "programmeStopped": "برنامج أُوقف: الحصص التي تمت",
-        "directEnd": "أنهت الإدارة الباقة"
+        "directEnd": "أنهت الإدارة الباقة",
+        "dropoutExcused": "باقة أُنهيت بانسحابك: صرف بعذر"
       },
       "state": {
         "held": "محجوز",

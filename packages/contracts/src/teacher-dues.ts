@@ -28,6 +28,9 @@ export const shareReleaseMilestone = z.enum([
   // 003:T125 (SRS DEC-104; ERD changelog row 77): an administrator's direct end on the student's stop,
   // a student's deletion by an administrator and a gender correction; added, additively (R-API-9).
   'direct_end',
+  // 006:T032 (B-FA; SRS DEC-120; ERD changelog row 91): an administrator's excused release on a
+  // recitation teacher's dropout; added, additively (R-API-9).
+  'dropout_excused',
 ]);
 
 /** Where a release stands: computed and not yet due, due and awaiting the mark, or marked paid. */
