@@ -18,8 +18,9 @@ import type { ReactElement } from 'react';
 import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, translate } from '../../../i18n';
 import type { Direction } from '../../../lib/direction';
-import { formatWallClock, formatWeekday } from '../../../lib/formatters';
+import { formatDate, formatWallClock, formatWeekday } from '../../../lib/formatters';
 import { apiError, fakeApi } from '../../shared/__tests__/api-double';
+import { SlotDisableSheet } from './components/SlotDisableSheet';
 import { SlotEditor } from './components/SlotEditor';
 import { Availability } from './index';
 
@@ -562,5 +563,86 @@ describe('SlotDisableSheet', () => {
       await screen.unmount();
       mockApi = fakeApi();
     }
+  });
+});
+
+// 006:T028 (B-FA; the owner's addition 2 and «موافق عالكل» of 2026-12-01): while a recitation renewal
+// holds a weekly time, the slot shows whose renewal and until when, and its edit and disable buttons
+// are drawn disabled with the same caption; the server's `SLOT_IN_USE` (`renewal_open`) stays the
+// guard.
+describe('A slot a recitation renewal holds (`renewalHold`)', () => {
+  const UNTIL = '2026-12-06T10:00:00.000Z';
+  const STUDENT = 'سارة أحمد';
+  const held = (of: TeacherSlot): TeacherSlot => ({
+    ...of,
+    renewalHold: { studentName: STUDENT, until: UNTIL },
+  });
+  const caption = (direction: Direction) =>
+    said(direction, 'teacher.programme.slotRenewalHold', {
+      name: STUDENT,
+      date: formatDate(UNTIL, ZONE, localeOf(direction)),
+    });
+  const buttonOf = (direction: Direction, key: MessageKey) =>
+    screen.getByRole('button', { name: said(direction, key) });
+
+  it('says on the week whose renewal holds the slot and until when', async () => {
+    listed([held(SAT_BOOKED), SUN_FREE]);
+    await inBothDirections(
+      withQueries(() => <Availability />),
+      async (_rendered, direction) => {
+        expect(await screen.findByText(caption(direction))).toBeTruthy();
+        expect(screen.getAllByText(caption(direction))).toHaveLength(1);
+      },
+    );
+  });
+
+  it('draws a held free slot’s save and disable disabled, with the caption, and sends nothing', async () => {
+    await inBothDirections(
+      withQueries(() => <SlotEditor slot={held(SAT_FREE)} timezone={ZONE} onClose={jest.fn()} />),
+      async (_rendered, direction) => {
+        expect(screen.getByText(caption(direction))).toBeTruthy();
+        const save = buttonOf(direction, 'teacher.availability.editor.save');
+        const disable = buttonOf(direction, 'teacher.availability.editor.disable');
+        expect(save.props['accessibilityState']).toMatchObject({ disabled: true });
+        expect(disable.props['accessibilityState']).toMatchObject({ disabled: true });
+        await fireEvent.press(disable);
+        expect(mockApi.api.teacher.slots.update.mutate).not.toHaveBeenCalled();
+      },
+    );
+  });
+
+  it('draws a held booked slot’s disable disabled, with the caption, and opens no sheet', async () => {
+    await inBothDirections(
+      withQueries(() => <SlotEditor slot={held(SAT_BOOKED)} timezone={ZONE} onClose={jest.fn()} />),
+      async (_rendered, direction) => {
+        expect(screen.getByText(caption(direction))).toBeTruthy();
+        const disable = buttonOf(direction, 'teacher.availability.editor.disable');
+        expect(disable.props['accessibilityState']).toMatchObject({ disabled: true });
+        await fireEvent.press(disable);
+        expect(
+          screen.queryByText(
+            said(direction, 'teacher.availability.disableSheet.title', {
+              day: day(direction, 6),
+              time: time(direction, '10:00'),
+            }),
+          ),
+        ).toBeNull();
+      },
+    );
+  });
+
+  it('keeps the disable sheet’s confirm disabled with the caption, should it open on a held slot', async () => {
+    await inBothDirections(
+      withQueries(() => (
+        <SlotDisableSheet slot={held(SAT_BOOKED)} onCancel={jest.fn()} onDone={jest.fn()} />
+      )),
+      async (_rendered, direction) => {
+        expect(screen.getByText(caption(direction))).toBeTruthy();
+        const confirm = buttonOf(direction, 'teacher.availability.disableSheet.confirm');
+        expect(confirm.props['accessibilityState']).toMatchObject({ disabled: true });
+        await fireEvent.press(confirm);
+        expect(mockApi.api.teacher.slots.update.mutate).not.toHaveBeenCalled();
+      },
+    );
   });
 });

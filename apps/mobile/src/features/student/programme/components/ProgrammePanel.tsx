@@ -14,6 +14,8 @@
 // The cancellation is worded as declining the offer; refused `payment_processing`, it says so.
 // After lane s's contract (Q-3 (a)): the panel hangs on the enrollment's `programme` marker; an
 // enrollment without one reads no `programme.get`, and a failed read says so.
+// 006:T030 (B-FA; SRS DEC-116, FR-753; ERD §15 rule 92): a recitation offer has no months (`monthCount`
+// null) and is paid in full only: «pay in full» alone, no plan to choose.
 import type {
   EnrollmentProgramme,
   ProgrammeCard,
@@ -278,7 +280,9 @@ function OfferPart({
           {t(`programme.student.${view.line}`)}
         </Banner>
       )}
-      {view.pay ? <PayChoice busy={busy === 'pay'} onPay={onPay} /> : null}
+      {view.pay ? (
+        <PayChoice busy={busy === 'pay'} inFullOnly={monthCount === null} onPay={onPay} />
+      ) : null}
       {view.cancel ? (
         <Button
           label={t('programme.student.cancel.action')}
@@ -325,12 +329,17 @@ function OfferText({ label, text }: { readonly label: string; readonly text: str
   );
 }
 
-/** In full or monthly; the consent on «monthly» only, unticked until the student ticks it. */
+/**
+ * In full or monthly; the consent on «monthly» only, unticked until the student ticks it. An offer
+ * with no months (recitation) is paid in full alone.
+ */
 function PayChoice({
   busy,
+  inFullOnly,
   onPay,
 }: {
   readonly busy: boolean;
+  readonly inFullOnly: boolean;
   readonly onPay: (plan: ProgrammePlan, consent: boolean) => void;
 }) {
   const t = useT();
@@ -338,15 +347,17 @@ function PayChoice({
   const [consent, setConsent] = useState(false);
   return (
     <View style={{ gap: tokens.space['3'] }}>
-      <Segmented
-        accessibilityLabel={t('programme.student.pay.plan')}
-        options={[
-          { value: 'in_full', label: t('programme.student.pay.planInFull') },
-          { value: 'monthly', label: t('programme.student.pay.planMonthly') },
-        ]}
-        value={plan}
-        onChange={(value) => setPlan(value === 'monthly' ? 'monthly' : 'in_full')}
-      />
+      {inFullOnly ? null : (
+        <Segmented
+          accessibilityLabel={t('programme.student.pay.plan')}
+          options={[
+            { value: 'in_full', label: t('programme.student.pay.planInFull') },
+            { value: 'monthly', label: t('programme.student.pay.planMonthly') },
+          ]}
+          value={plan}
+          onChange={(value) => setPlan(value === 'monthly' ? 'monthly' : 'in_full')}
+        />
+      )}
       {plan === 'monthly' ? (
         <CheckRow
           label={t('programme.student.consent')}

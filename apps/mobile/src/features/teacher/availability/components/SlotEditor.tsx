@@ -10,6 +10,9 @@
 // Q-7 (a)): the day, the start and the length are `SlotFields`, shared with the make-up time's
 // editor; a new slot refused `CONFLICT` `makeup_times_required` (fewer make-up times than the
 // minimum, read by the server) is said in place in its words.
+// 006:T028 (B-FA; the owner's addition 2 and «موافق عالكل» of 2026-12-01): while a recitation renewal
+// holds the slot (`renewalHold`), its save and its disable are drawn disabled under the caption naming
+// the student and the renewal window's end; the server's `SLOT_IN_USE` (`renewal_open`) stays the guard.
 import type { TeacherSlot } from '@ijazah/contracts';
 import { cityOf } from '@ijazah/time/cities';
 import * as Crypto from 'expo-crypto';
@@ -25,6 +28,7 @@ import { useFormatters } from '../../../../lib/formatters';
 import { useSlotActions } from '../api';
 import { makeupTimesRequired } from '../makeup-times';
 import { changeOf, type SlotLength } from '../week';
+import { RenewalHoldCaption } from './DayBlock';
 import { SlotDisableSheet } from './SlotDisableSheet';
 import { SlotFields, StartTimes } from './SlotFields';
 
@@ -59,6 +63,7 @@ export function SlotEditor({
   const zone = slot?.timezone ?? timezone;
   const city = cityOf(zone, locale) ?? zone;
   const booked = slot?.state === 'booked' ? slot : undefined;
+  const held = slot?.renewalHold;
 
   if (step === 'disable' && slot !== undefined) {
     return <SlotDisableSheet slot={slot} onCancel={() => setStep('form')} onDone={onClose} />;
@@ -95,6 +100,7 @@ export function SlotEditor({
   }
 
   function disable(of: TeacherSlot): void {
+    if (of.renewalHold !== undefined) return;
     if (of.state === 'booked') setStep('disable');
     else void send(() => actions.update({ slotId: of.id, isActive: false }));
   }
@@ -166,7 +172,11 @@ export function SlotEditor({
             layout="block"
             loading={busy}
             disabled={
-              busy || dayOfWeek === undefined || start === undefined || length === undefined
+              busy ||
+              held !== undefined ||
+              dayOfWeek === undefined ||
+              start === undefined ||
+              length === undefined
             }
             onPress={save}
           />
@@ -178,12 +188,16 @@ export function SlotEditor({
               variant="danger"
               size="md"
               layout="block"
-              disabled={busy}
+              disabled={busy || held !== undefined}
               onPress={() => disable(slot)}
             />
-            <Text variant="caption" tone="muted" align="center">
-              {t('teacher.availability.editor.disableNote')}
-            </Text>
+            {held === undefined ? (
+              <Text variant="caption" tone="muted" align="center">
+                {t('teacher.availability.editor.disableNote')}
+              </Text>
+            ) : (
+              <RenewalHoldCaption hold={held} zone={zone} />
+            )}
           </>
         ) : (
           <Button

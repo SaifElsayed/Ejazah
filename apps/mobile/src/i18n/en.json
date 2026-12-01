@@ -1641,6 +1641,10 @@
     }
   },
   "teacher": {
+    "programme": {
+      "renewalLocked": "It cannot be turned off before {date}: a student has an open renewal offer",
+      "slotRenewalHold": "Held for {name}’s renewal until {date}"
+    },
     "account": {
       "credentials": "My ijazahs",
       "credentialsPending": "{count} under review",

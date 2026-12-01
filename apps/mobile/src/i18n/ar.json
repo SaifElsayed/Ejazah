@@ -1641,6 +1641,10 @@
     }
   },
   "teacher": {
+    "programme": {
+      "renewalLocked": "لا يمكن إيقافه قبل {date}، فهناك عرض تجديد مفتوح لطالب",
+      "slotRenewalHold": "محجوز لتجديد الطالب {name} حتى {date}"
+    },
     "account": {
       "credentials": "إجازاتي",
       "credentialsPending": "{count} قيد المراجعة",
