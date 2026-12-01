@@ -731,6 +731,16 @@ read «ماتمّتش (باتفاق الطرفين)» and offers a make-up; the 
   nothing counted and no money, and MUST be shown «ماتمّتش (باتفاق الطرفين)» with the reason and the answer on the panel
   and both phones; refused or unanswered, nothing changes. While a claim waits, the offer's 24 hours and the release
   wait (up to about 96 hours after the end).
+  > *(Note 2026-12-01, the owner's «موافق على كله», typed in B-FA's implementing session; the review session's
+  > additions; SRS DEC-118's note; `tasks.md` T029's amendment.)* A claim on a `done` session (the room recorded both
+  > parties past the attendance threshold) holds nothing: the outcome reads as if no claim waited, so the offer's 24
+  > hours and the release run; the claim still reaches the other party and an agreement still cancels by agreement
+  > with its make-up. A claim on a `student_no_show` session holds as above. An «agreed» answer MUST be refused
+  > `CONFLICT` `not_held_offer_sent`, writing nothing, once the programme no longer awaits its offer (sent, closed) or
+  > its offer's 24 hours (or an extension's) have passed; a «refused» answer stays allowed. An agreement before the
+  > offer restarts the offer's 24 hours from the make-up's outcome (claim Monday 20:00, agreed Tuesday 18:00, make-up
+  > Thursday: nothing lapses from Tuesday 20:00, the 24 hours run from Thursday's outcome). An agreement and the offer
+  > at once serialize on the programme's row: exactly one wins.
 - **FR-757**: After the teacher's postponement, the student's «مفيش ميعاد مناسب» (or no free option) MUST close the
   programme `assessment_not_suitable`: paid, an `assessment_refund_request` case for the fee; free, the count returned.
   > *(Note 2026-12-01, the owner's Q-s8 on B-FA lane s, «ب وافتراضي بعد ٣ أيام، ومجرد ما يتفقوا على موعد خلاص ميقدرش
@@ -766,6 +776,8 @@ read «ماتمّتش (باتفاق الطرفين)» and offers a make-up; the 
   open. With a teacher who never held one it MUST be refused `assessment_needed`.
   > *(Note 2026-12-01, the owner's «يبقى شغال ديفولت»; FR-754's note.)* The enrollment's renewal switch starts ON, as
   > every new enrollment's does.
+  > *(Note 2026-12-01, the owner's top switches, FR-763.)* While `book_again_enabled` is off it MUST be refused
+  > `feature_off`; a programme booked before goes on.
 
 **The excused release (added 2026-12-01, owner «ب» on DEC-119's excuse, SRS DEC-120)**
 
@@ -781,6 +793,23 @@ read «ماتمّتش (باتفاق الطرفين)» and offers a make-up; the 
   is paid until it is executed in Paymob». An unmarked one MAY be cancelled by an administrator, with a reason and one
   audit entry, the row kept, and the correct amount added again (the owner's (b)); a marked one MUST NOT be cancelled
   and a cancelled one MUST NOT be marked; a cancelled one MUST leave the due lists and the teacher's dues.
+
+**The top switches (added 2026-12-01, the owner, typed in B-FA's implementing session: «عايز زرار دايما يفتح الحاجة
+ويقفلها عشان لو لقينا ثغره فحاجة نقفلها», narrowed to one new switch; «الزراير اللي هي محطوطة فوق لوحدها دي يبقى
+التوضيح بتاعها في نافذة وقفلها وفتحها يبقا على ٣ خطوات زي ما عملنا قبل كده / وأي زرار يتحط معاهم يبقى نفس النظام»;
+«موافق على كله»; SRS DEC-94's, DEC-110's and DEC-116's notes)**
+
+- **FR-763**: The settings page's top switches MUST be `programme_enabled`, `recitation_programme_enabled` and
+  `book_again_enabled` (§3.14, 0 or 1, default 1), named by `settings.list` (`topSwitches`) so the panel draws them
+  above the divider; each explained in a window, and turned on and off in FR-736's three steps. `settings.update` of
+  one of them MUST carry the typed word of its action (`confirmation`), checked on the server: «تشغيل» or «turn on» to
+  set 1, «إيقاف» or «turn off» to set 0; with no word, or with the other action's word, it MUST be refused
+  `VALIDATION_FAILED` (`confirmation_word` on `confirmation`), writing nothing and no audit entry. Every other key is
+  changed as before, with no word. `book_again_enabled` off: the profile's `bookAgainOpen` MUST answer false and
+  `booking.programme.bookAgain` MUST be refused `CONFLICT` `feature_off`, the switch read under the booking's locks
+  with its other settings, so a booking racing a turn-off either commits whole or is refused with nothing written; a
+  programme booked before MUST go on (its offer sent and paid). The free offer's own switches (`freeOffers.start` /
+  `.end`) stay as FR-736 words them.
 
 ### Key Entities _(include if feature involves data)_
 
