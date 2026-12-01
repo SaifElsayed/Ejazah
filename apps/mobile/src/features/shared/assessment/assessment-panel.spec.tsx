@@ -269,6 +269,23 @@ describe('«الجلسة لم تتم؟», the small link (FR-756; the owner’s 
     }
   });
 
+  // Q-p10 (a), the owner's «موافق»; lane k's `notHeldClaimOpen`, the claim's own rule: the link only while
+  // the server would admit the request. Session 1 ended Wed 18:45 Cairo: open on Thu, closed from Fri
+  // 18:45 (48 h) and after a refused request; absent, today's rules.
+  it('the link only while notHeldClaimOpen is true; hidden when false (past 48 h, or a request refused)', async () => {
+    jest.setSystemTime(new Date(AFTER));
+    for (const [notHeldClaimOpen, shown] of [
+      [true, true],
+      [false, false],
+      [undefined, true],
+    ] as const) {
+      answering(ended(notHeldClaimOpen === undefined ? {} : { notHeldClaimOpen }));
+      await inBothDirections(panel(), async (_rendered, direction) => {
+        expect(linkOf(direction) !== null).toBe(shown);
+      });
+    }
+  });
+
   it('my request waiting: the line until its answer’s deadline, to either role', async () => {
     jest.setSystemTime(new Date(AFTER));
     for (const viewer of ['student', 'teacher'] as const) {
