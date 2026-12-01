@@ -1,0 +1,448 @@
+// 006:T029 of specs/006-programme (B-FA; SRS DEC-118; FR-756; the owner's Q-10 (a) and Q-13 (a) of
+// 2026-12-01; kernel.md, «the assessment's "did not happen"») — `sessions.assessmentNotHeld.claim`
+// and `.answer` as the service decides them, over a store and a booking side that record what they
+// are asked, in order, beside the transaction's begin and commit. Written before the service, run
+// red first. What the database refuses or serializes is tests/db-integrity/assessment-not-held.spec.ts'.
+import { Writable } from 'node:stream';
+
+import { beforeEach, describe, expect, it } from 'vitest';
+
+import type { Transaction } from '../../platform/db/prisma.repository.js';
+import { DomainError } from '../../platform/errors/domain-error.js';
+import { isRefusalLogged } from '../../platform/errors/logged-refusal.js';
+import type { IdempotentRequest } from '../../platform/idempotency/idempotency.service.js';
+import type { LivePublisher } from '../../platform/live/live-publisher.js';
+import { createLogger, type Logger } from '../../platform/logging/logger.js';
+import type { SettingsReader } from '../../platform/settings/settings-reader.js';
+import type { AssessmentFacts, AssessmentSide, NotHeldClaim } from './assessment-not-held.port.js';
+import type { ClaimedSession } from './assessment-not-held.repository.js';
+import {
+  type AssessmentNotHeld,
+  type AssessmentNotHeldStore,
+  createAssessmentNotHeld,
+} from './assessment-not-held.service.js';
+import type { ChainSession } from './assessment-outcome.js';
+import type { EnrollmentTerms } from './enrollment-side.port.js';
+import type { Offered } from './remedy-offer.service.js';
+import type { SessionEventRecord } from './session-events.repository.js';
+import type { PartyStanding } from './sessions.service.js';
+
+const ENROLLMENT = '0199d0a0-0000-7000-8000-00000000e001';
+const STUDENT = '0199d0a0-0000-7000-8000-00000000c002';
+const TEACHER = '0199d0a0-0000-7000-8000-00000000c001';
+const STRANGER = '0199d0a0-0000-7000-8000-00000000c003';
+const SLOT = '0199d0a0-0000-7000-8000-00000000b001';
+const FIRST = '0199d0a0-0000-7000-8000-00000000a001';
+const MAKEUP = '0199d0a0-0000-7000-8000-00000000a002';
+const OTHER = '0199d0a0-0000-7000-8000-00000000a009';
+const KEY = 'not-held-key-0199d0a0-0001';
+const REASON = 'المعلم ما دخلش';
+
+/** Session 1 ended Monday 2026-11-30 16:00 UTC; the claim's 48 h end Wednesday 16:00. */
+const ENDED = new Date('2026-11-30T16:00:00.000Z');
+const CLAIM_AT = new Date('2026-12-01T22:00:00.000Z');
+const SETTINGS: Record<string, number> = {
+  assessment_not_held_claim_hours: 48,
+  assessment_not_held_answer_hours: 48,
+};
+
+let trace: string[];
+let now: Date;
+let session: ClaimedSession | null;
+let chain: ChainSession[];
+let facts: AssessmentFacts | null;
+let disputeOpen: boolean;
+let standings: Map<string, PartyStanding>;
+let written: string[];
+let events: SessionEventRecord[];
+let keyed: IdempotentRequest[];
+let lines: Record<string, unknown>[];
+let published: { to: readonly string[]; event: unknown }[];
+let offeredFor: string[];
+let log: Logger;
+let service: AssessmentNotHeld;
+
+const tx = {} as Transaction;
+
+const standing = (gender: 'male' | 'female' = 'female'): PartyStanding => ({
+  gender,
+  accountStatus: 'active',
+  teacherApproved: true,
+  displayName: 'اسم',
+});
+
+const terms: EnrollmentTerms = {
+  id: ENROLLMENT,
+  status: 'confirmed',
+  slotId: SLOT,
+  track: 'ijazah_track',
+  timezone: 'Africa/Cairo',
+  durationMinutes: 30,
+  sessionCount: 1,
+  studentUserId: STUDENT,
+  teacherUserId: TEACHER,
+};
+
+const chainSession = (id: string, status: ChainSession['status'], change = {}): ChainSession => ({
+  id,
+  sequenceNumber: id === FIRST ? 1 : 2,
+  status,
+  endsAt: ENDED,
+  makeupForSessionId: id === FIRST ? null : FIRST,
+  remedyStatus: null,
+  ...change,
+});
+
+const claim = (change: Partial<NotHeldClaim> = {}): NotHeldClaim => ({
+  by: 'student',
+  at: CLAIM_AT,
+  reason: REASON,
+  sessionId: FIRST,
+  answer: null,
+  answeredAt: null,
+  ...change,
+});
+
+const store: AssessmentNotHeldStore = {
+  partiesOf: async (_tx, userIds) => {
+    trace.push('read parties');
+    return new Map(
+      userIds.flatMap((id) => {
+        const found = standings.get(id);
+        return found === undefined ? [] : [[id, found] as const];
+      }),
+    );
+  },
+  lockAccounts: async (_tx, userIds) => void trace.push(`lock users ${[...userIds].join(',')}`),
+  lockTeacherSlots: async (_tx, teacher) => void trace.push(`lock key teacher-slots ${teacher}`),
+  lockSessions: async (_tx, ids) => void trace.push(`lock sessions ${[...ids].join(',')}`),
+  lockRemediesOf: async (_tx, sessionId) => void trace.push(`lock remedies of ${sessionId}`),
+  sessionOf: async () => {
+    trace.push('read session');
+    return session;
+  },
+  chainOf: async () => {
+    trace.push('read chain');
+    return chain;
+  },
+  disputeOpenOn: async (_tx, sessionId) => {
+    trace.push(`read disputes of ${sessionId}`);
+    return disputeOpen;
+  },
+  markNotHeldAgreed: async (_tx, sessionId) => {
+    trace.push(`cancel by agreement ${sessionId}`);
+    written.push(`session ${sessionId} cancelled_by_agreement`);
+    return session?.status === 'done' || session?.status === 'student_no_show';
+  },
+  recordEvents: async (_tx, records) => {
+    trace.push(`record ${records.map(({ kind }) => kind).join(',')}`);
+    events.push(...records);
+  },
+};
+
+const assessments: Pick<AssessmentSide, 'assessmentOf' | 'recordClaim' | 'recordAnswer'> = {
+  assessmentOf: async () => {
+    trace.push('read assessment');
+    return facts;
+  },
+  recordClaim: async (_tx, enrollmentId, written_) => {
+    trace.push(`write claim by ${written_.by} on ${written_.sessionId}`);
+    written.push(`claim ${enrollmentId} ${written_.by} ${written_.sessionId}`);
+    return facts?.claim === null;
+  },
+  recordAnswer: async (_tx, enrollmentId, answer) => {
+    trace.push(`write answer ${answer}`);
+    written.push(`answer ${enrollmentId} ${answer}`);
+    return facts?.claim?.answer === null;
+  },
+};
+
+const settings: SettingsReader = {
+  read: async (key, schema) => schema.parse(SETTINGS[key]),
+} as SettingsReader;
+
+const live: LivePublisher = { afterCommit: (to, event) => void published.push({ to, event }) };
+
+beforeEach(() => {
+  trace = [];
+  now = new Date('2026-12-01T22:00:00.000Z');
+  session = { id: FIRST, enrollmentId: ENROLLMENT, status: 'done', scheduledEndAt: ENDED };
+  chain = [chainSession(FIRST, 'done')];
+  facts = {
+    state: 'awaiting_offer',
+    kind: 'paid',
+    studentPostponedAt: null,
+    teacherPostponedAt: null,
+    claim: null,
+  };
+  disputeOpen = false;
+  standings = new Map([
+    [STUDENT, standing()],
+    [TEACHER, standing()],
+    [STRANGER, standing()],
+  ]);
+  written = [];
+  events = [];
+  keyed = [];
+  lines = [];
+  published = [];
+  offeredFor = [];
+  log = createLogger({
+    level: 'info',
+    destination: new Writable({
+      write(chunk: Buffer, _encoding, done) {
+        lines.push(JSON.parse(chunk.toString('utf8')) as Record<string, unknown>);
+        done();
+      },
+    }),
+  });
+  service = createAssessmentNotHeld({
+    idempotency: {
+      run: async <T>(request: IdempotentRequest, effect: (on: Transaction) => Promise<T>) => {
+        keyed.push(request);
+        trace.push('begin');
+        try {
+          const answer = await effect(tx);
+          trace.push('commit');
+          return answer;
+        } catch (error) {
+          trace.push('rollback');
+          throw error;
+        }
+      },
+    },
+    enrollments: {
+      enrollmentFor: async () => {
+        trace.push('read enrollment');
+        return terms;
+      },
+      lockEnrollments: async (_tx, ids) =>
+        void trace.push(`lock programmes+enrollments ${ids.join(',')}`),
+    },
+    assessments,
+    settings,
+    offer: {
+      offerLocked: async (_tx, sessionId) => {
+        trace.push(`offer make-up for ${sessionId}`);
+        offeredFor.push(sessionId);
+        return {
+          remedyId: '0199d0a0-0000-7000-8000-0000000c0001',
+          sessionId,
+          enrollmentId: ENROLLMENT,
+          status: 'proposed',
+          proposedDate: '2026-12-07',
+          reoffered: false,
+          teacherUserId: TEACHER,
+          placement: 'makeup_times',
+          fallbackReason: null,
+        } as Offered;
+      },
+    },
+    store,
+    clock: async () => {
+      trace.push('clock');
+      return now;
+    },
+  });
+});
+
+/** The refusal's code and cause, after checking it wrote nothing and logged one line. */
+async function refused(call: Promise<unknown>): Promise<{ code: string; cause?: string }> {
+  const error = await call.then(
+    () => {
+      throw new Error('expected a refusal');
+    },
+    (caught: unknown) => caught,
+  );
+  expect(error).toBeInstanceOf(DomainError);
+  const domain = error as DomainError;
+  expect(isRefusalLogged(domain)).toBe(true);
+  expect(written).toEqual([]);
+  expect(published).toEqual([]);
+  expect(trace.at(-1)).toBe('rollback');
+  expect(lines).toHaveLength(1);
+  expect(JSON.stringify(lines[0])).not.toContain(REASON);
+  const cause = domain.details?.find(({ path }) => path === 'cause')?.code;
+  return cause === undefined ? { code: domain.code } : { code: domain.code, cause };
+}
+
+const claimOf = (userId: string, sessionId = FIRST) =>
+  service.claim({ userId }, { sessionId, reason: REASON, idempotencyKey: KEY }, log, live);
+const answerOf = (userId: string, answer: 'agreed' | 'refused' = 'agreed', sessionId = FIRST) =>
+  service.answer({ userId }, { sessionId, answer, idempotencyKey: KEY }, log, live);
+
+describe('sessions.assessmentNotHeld.claim (FR-756)', () => {
+  it('writes the claim under kernel.md’s locks and answers its instant and the answer’s deadline', async () => {
+    await expect(claimOf(STUDENT)).resolves.toStrictEqual({
+      sessionId: FIRST,
+      claimedAt: '2026-12-01T22:00:00.000Z',
+      answerBy: '2026-12-03T22:00:00.000Z',
+    });
+    expect(written).toEqual([`claim ${ENROLLMENT} student ${FIRST}`]);
+    const order = [
+      `lock users ${[STUDENT, TEACHER].sort().join(',')}`,
+      `lock key teacher-slots ${TEACHER}`,
+      `lock programmes+enrollments ${ENROLLMENT}`,
+      `lock sessions ${FIRST}`,
+      `lock remedies of ${FIRST}`,
+      'read assessment',
+      `read disputes of ${FIRST}`,
+      `write claim by student on ${FIRST}`,
+    ];
+    const at = order.map((step) => trace.indexOf(step));
+    expect(at.every((index) => index >= 0)).toBe(true);
+    expect(at).toEqual([...at].sort((one, other) => one - other));
+    expect(keyed[0]?.scope).toBe('sessions.assessmentNotHeld.claim');
+    expect(published.map(({ to }) => to)).toContainEqual([TEACHER]);
+    expect(lines.at(-1)).toMatchObject({ enrollmentId: ENROLLMENT, sessionId: FIRST });
+    expect(JSON.stringify(lines)).not.toContain(REASON);
+  });
+
+  it('takes the teacher’s claim on the make-up too, the chain’s session', async () => {
+    session = {
+      id: MAKEUP,
+      enrollmentId: ENROLLMENT,
+      status: 'student_no_show',
+      scheduledEndAt: ENDED,
+    };
+    chain = [chainSession(FIRST, 'teacher_no_show'), chainSession(MAKEUP, 'student_no_show')];
+    await claimOf(TEACHER, MAKEUP);
+    expect(written).toEqual([`claim ${ENROLLMENT} teacher ${MAKEUP}`]);
+  });
+
+  it('admits the claim up to the 48th hour, and refuses it from then: not_held_window_passed', async () => {
+    now = new Date('2026-12-02T15:59:59.999Z');
+    await claimOf(STUDENT);
+    written = [];
+    published = [];
+    lines = [];
+    facts = { ...facts!, claim: null };
+    now = new Date('2026-12-02T16:00:00.000Z');
+    await expect(refused(claimOf(STUDENT))).resolves.toEqual({
+      code: 'CONFLICT',
+      cause: 'not_held_window_passed',
+    });
+  });
+
+  it('refuses a second claim on the assessment, by either party: not_held_once', async () => {
+    facts = { ...facts!, claim: claim({ answer: 'refused', answeredAt: CLAIM_AT }) };
+    await expect(refused(claimOf(TEACHER))).resolves.toEqual({
+      code: 'CONFLICT',
+      cause: 'not_held_once',
+    });
+  });
+
+  it('refuses a claim while a dispute of the session is open: not_held_dispute_open', async () => {
+    disputeOpen = true;
+    await expect(refused(claimOf(STUDENT))).resolves.toEqual({
+      code: 'CONFLICT',
+      cause: 'not_held_dispute_open',
+    });
+  });
+
+  it('refuses a claim once the offer is sent: not_held_window_passed', async () => {
+    facts = { ...facts!, state: 'offered' };
+    await expect(refused(claimOf(STUDENT))).resolves.toEqual({
+      code: 'CONFLICT',
+      cause: 'not_held_window_passed',
+    });
+  });
+
+  it('answers NOT_FOUND to a stranger, the other gender, a session of no assessment, or none', async () => {
+    await expect(refused(claimOf(STRANGER))).resolves.toEqual({ code: 'NOT_FOUND' });
+    lines = [];
+    trace = [];
+    standings.set(TEACHER, standing('male'));
+    await expect(refused(claimOf(STUDENT))).resolves.toEqual({ code: 'NOT_FOUND' });
+    lines = [];
+    standings.set(TEACHER, standing());
+    session = { id: OTHER, enrollmentId: ENROLLMENT, status: 'done', scheduledEndAt: ENDED };
+    await expect(refused(claimOf(STUDENT, OTHER))).resolves.toEqual({ code: 'NOT_FOUND' });
+    lines = [];
+    session = { id: FIRST, enrollmentId: ENROLLMENT, status: 'done', scheduledEndAt: ENDED };
+    facts = null;
+    await expect(refused(claimOf(STUDENT))).resolves.toEqual({ code: 'NOT_FOUND' });
+  });
+
+  it('answers NOT_FOUND on a session that is no held one (the teacher absent: already owed its make-up)', async () => {
+    session = {
+      id: FIRST,
+      enrollmentId: ENROLLMENT,
+      status: 'teacher_no_show',
+      scheduledEndAt: ENDED,
+    };
+    chain = [chainSession(FIRST, 'teacher_no_show')];
+    await expect(refused(claimOf(STUDENT))).resolves.toEqual({ code: 'NOT_FOUND' });
+  });
+});
+
+describe('sessions.assessmentNotHeld.answer (FR-756, Q-10 (a))', () => {
+  beforeEach(() => {
+    facts = { ...facts!, claim: claim() };
+    now = new Date('2026-12-02T09:00:00.000Z');
+  });
+
+  it('agreed: the session cancelled by agreement, its event, the make-up offered, the answer written', async () => {
+    await expect(answerOf(TEACHER)).resolves.toStrictEqual({
+      sessionId: FIRST,
+      answer: 'agreed',
+      answeredAt: '2026-12-02T09:00:00.000Z',
+    });
+    expect(written).toEqual([
+      `session ${FIRST} cancelled_by_agreement`,
+      `answer ${ENROLLMENT} agreed`,
+    ]);
+    expect(events.map(({ kind, sessionId }) => [kind, sessionId])).toEqual([
+      ['cancellation_accepted', FIRST],
+    ]);
+    expect(offeredFor).toEqual([FIRST]);
+    expect(trace.indexOf(`lock remedies of ${FIRST}`)).toBeLessThan(
+      trace.indexOf(`offer make-up for ${FIRST}`),
+    );
+    expect(keyed[0]?.scope).toBe('sessions.assessmentNotHeld.answer');
+    expect(published.map(({ to }) => to)).toContainEqual([STUDENT]);
+  });
+
+  it('refused: only the answer written; the session, its money and its count stay', async () => {
+    await answerOf(TEACHER, 'refused');
+    expect(written).toEqual([`answer ${ENROLLMENT} refused`]);
+    expect(events).toEqual([]);
+    expect(offeredFor).toEqual([]);
+  });
+
+  it('refuses the claimant answering their own claim: not_held_not_yours', async () => {
+    await expect(refused(answerOf(STUDENT))).resolves.toEqual({
+      code: 'CONFLICT',
+      cause: 'not_held_not_yours',
+    });
+  });
+
+  it('refuses a second answer: not_held_once', async () => {
+    facts = { ...facts!, claim: claim({ answer: 'refused', answeredAt: CLAIM_AT }) };
+    await expect(refused(answerOf(TEACHER))).resolves.toEqual({
+      code: 'CONFLICT',
+      cause: 'not_held_once',
+    });
+  });
+
+  it('admits the answer up to the 48th hour after the claim, and refuses it from then', async () => {
+    now = new Date('2026-12-03T22:00:00.000Z');
+    await expect(refused(answerOf(TEACHER))).resolves.toEqual({
+      code: 'CONFLICT',
+      cause: 'not_held_window_passed',
+    });
+  });
+
+  it('refuses an agreement while a dispute of the session is open', async () => {
+    disputeOpen = true;
+    await expect(refused(answerOf(TEACHER))).resolves.toEqual({
+      code: 'CONFLICT',
+      cause: 'not_held_dispute_open',
+    });
+  });
+
+  it('answers NOT_FOUND where no claim names this session', async () => {
+    facts = { ...facts!, claim: claim({ sessionId: MAKEUP }) };
+    await expect(refused(answerOf(TEACHER))).resolves.toEqual({ code: 'NOT_FOUND' });
+  });
+});

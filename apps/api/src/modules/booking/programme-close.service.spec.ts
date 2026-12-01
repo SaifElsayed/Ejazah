@@ -7,7 +7,12 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
-import { closeProgrammes, type ProgrammeCloseStore } from './programme-close.service.js';
+import {
+  closeAssessmentForRefund,
+  closeProgrammes,
+  type ProgrammeCloseStore,
+  returnFreeAssessment,
+} from './programme-close.service.js';
 
 const PROGRAMME = '0199d0a0-0000-7000-8000-00000000c0e1';
 const OTHER_PROGRAMME = '0199d0a0-0000-7000-8000-00000000c0e2';
@@ -74,5 +79,92 @@ describe('the close hook (006:T008, R-510, Q-2 (a))', () => {
     expect(lines).toEqual([
       [{ enrollmentId: PROGRAMME, reason: 'teacher_suspended' }, 'A programme was closed'],
     ]);
+  });
+});
+
+// 006:T029 of specs/006-programme (B-FA; SRS DEC-118; FR-744, FR-757, FR-758; the owner's Q-d3 (a)
+// of 2026-12-01): a free assessment returned automatically (`free_returned_at` and its reason, one
+// info line of ids), and the close of an assessment that will not happen: a paid one's programme
+// closed `assessment_not_suitable` with an `assessment_refund_request` case for the fee (the
+// administrator refunds it by hand, DEC-82; no amount here, R-MONEY-6), a free one's count returned
+// and the programme closed the same way (lane s's Q-s5 (a)). Written before the code, run red first.
+describe('the assessment’s free return and its refund close (006:T029)', () => {
+  function refundWorld(returned = false) {
+    const calls: string[] = [];
+    const lines: [Readonly<Record<string, unknown>>, string][] = [];
+    const deps = {
+      deleteProgrammeCard: async () => void calls.push('card'),
+      log: {
+        info: (fields: Record<string, unknown>, message: string) => lines.push([fields, message]),
+      },
+      clock: async () => NOW,
+      store: {
+        closeProgrammeRows: async (_tx: Transaction, ids: readonly string[]) => {
+          calls.push(`close ${ids.join(',')}`);
+          return [...ids];
+        },
+        withdrawOpenRequests: async () => 0,
+      },
+      end: {
+        moveToCancelled: async (_tx: Transaction, id: string, reason: string) => {
+          calls.push(`cancel ${id} ${reason}`);
+          return true;
+        },
+        cancelRemainingSessions: async () => void calls.push('cancel sessions'),
+        recordCancelled: async (_tx: Transaction, _id: string, reason: string) =>
+          void calls.push(`event cancelled ${reason}`),
+      },
+      refund: {
+        openCase: async (_tx: Transaction, id: string, reason: string) => {
+          calls.push(`case ${id} ${reason}`);
+          return { caseId: 'case-1', opened: true };
+        },
+        returnFree: async (_tx: Transaction, id: string, at: Date, reason: string) => {
+          calls.push(`return ${id} ${reason} at ${at.toISOString()}`);
+          return !returned;
+        },
+      },
+    };
+    return { calls, lines, deps };
+  }
+
+  it('returns a counted free assessment with its reason at the database’s instant, and logs it', async () => {
+    const { calls, lines, deps } = refundWorld();
+    await expect(returnFreeAssessment(tx, PROGRAMME, 'admin_cancelled', deps)).resolves.toBe(true);
+    expect(calls).toEqual([`return ${PROGRAMME} admin_cancelled at ${NOW.toISOString()}`]);
+    expect(lines).toEqual([
+      [{ enrollmentId: PROGRAMME, reason: 'admin_cancelled' }, 'A free assessment was returned'],
+    ]);
+  });
+
+  it('writes and logs nothing more for one already returned (never returned twice)', async () => {
+    const { lines, deps } = refundWorld(true);
+    await expect(returnFreeAssessment(tx, PROGRAMME, 'teacher_absent', deps)).resolves.toBe(false);
+    expect(lines).toEqual([]);
+  });
+
+  it('closes a paid assessment assessment_not_suitable and opens its refund request case', async () => {
+    const { calls, deps } = refundWorld();
+    await expect(
+      closeAssessmentForRefund(tx, PROGRAMME, 'paid', 'teacher_absent', deps),
+    ).resolves.toEqual({ closed: true, caseId: 'case-1', returned: false });
+    expect(calls).toEqual([
+      `cancel ${PROGRAMME} assessment_not_suitable`,
+      'cancel sessions',
+      'event cancelled assessment_not_suitable',
+      `close ${PROGRAMME}`,
+      'card',
+      `case ${PROGRAMME} assessment_refund_request`,
+    ]);
+  });
+
+  it('returns a free one’s count with its reason, closes it the same way, and opens no case', async () => {
+    const { calls, deps } = refundWorld();
+    await expect(
+      closeAssessmentForRefund(tx, PROGRAMME, 'free', 'teacher_postponed_no_time', deps),
+    ).resolves.toEqual({ closed: true, returned: true });
+    expect(calls[0]).toBe(`return ${PROGRAMME} teacher_postponed_no_time at ${NOW.toISOString()}`);
+    expect(calls).toContain(`cancel ${PROGRAMME} assessment_not_suitable`);
+    expect(calls.some((call) => call.startsWith('case'))).toBe(false);
   });
 });

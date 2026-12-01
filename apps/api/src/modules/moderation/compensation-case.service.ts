@@ -91,6 +91,11 @@ export const COMPENSATION_REASONS = [
   // administrator, one case per enrollment it ends, which its sessions' rows name and its open
   // remedies are handed to; T105's release reads it as an end by the administration (`direct_end`).
   'account_deleted',
+  // 006:T029 of specs/006-programme (B-FA; SRS DEC-118; FR-757, FR-758; the owner's Q-d3 (a) of
+  // 2026-12-01, a code value with no migration; ERD changelog row 89): the student's refund request
+  // on a paid assessment the teacher postponed with no suitable time or missed twice; the
+  // administrator decides and refunds the fee by hand (DEC-82). Never a covering reason.
+  'assessment_refund_request',
 ] as const;
 
 /**

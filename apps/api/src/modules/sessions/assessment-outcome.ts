@@ -65,8 +65,8 @@ function settledOf(session: ChainSession): AssessmentOutcome {
   return OWING.has(session.status) ? WAITING : { kind: 'ended', endsAt: session.endsAt };
 }
 
-/** Session 1's outcome chain (this file's head). Pure. */
-export function assessmentOutcomeOf(sessions: readonly ChainSession[]): AssessmentOutcome {
+/** Session 1, then each make-up booked for the one before it, in order (this file's head). */
+export function assessmentChainOf(sessions: readonly ChainSession[]): readonly ChainSession[] {
   const makeupOf = new Map<string, ChainSession>();
   for (const session of sessions) {
     // 003:T131: a withdrawn make-up gives nothing; the chain stays on its original's remedy.
@@ -76,15 +76,58 @@ export function assessmentOutcomeOf(sessions: readonly ChainSession[]): Assessme
       makeupOf.set(session.makeupForSessionId, session);
     }
   }
+  const chain: ChainSession[] = [];
   let current = sessions.find(
     ({ sequenceNumber, makeupForSessionId }) => sequenceNumber === 1 && makeupForSessionId === null,
   );
   // Bounded: each step moves to a later sequence number among the rows read.
-  for (let step = 0; current !== undefined && step <= sessions.length; step += 1) {
+  while (current !== undefined && chain.length <= sessions.length) {
+    chain.push(current);
+    current = makeupOf.get(current.id);
+  }
+  return chain;
+}
+
+/**
+ * 006:T029 (SRS DEC-118; FR-756; the owner's Q-13 (a) of 2026-12-01): `claimWaiting`, a «did not
+ * happen» claim on the assessment waiting for the other party's answer (`programmes.not_held_*`,
+ * booking's, handed in by its reader): the outcome reads `waiting` whatever the sessions say, so the
+ * offer's 24 h and the release wait (up to about 96 h after the end).
+ */
+export interface AssessmentOutcomeContext {
+  readonly claimWaiting?: boolean;
+}
+
+/**
+ * Session 1's outcome chain (this file's head). Pure. 006:T029 (the owner's Q-11 (a)): both absent a
+ * second time along the chain follows the student-absent rule, `delivered` at that session's end,
+ * as `student_no_show` is; the first time is owed its make-up, once.
+ */
+export function assessmentOutcomeOf(
+  sessions: readonly ChainSession[],
+  { claimWaiting = false }: AssessmentOutcomeContext = {},
+): AssessmentOutcome {
+  if (claimWaiting) return WAITING;
+  const chain = assessmentChainOf(sessions);
+  let bothAbsent = 0;
+  for (const [index, current] of chain.entries()) {
     if (CONSUMED.has(current.status) || current.status === 'scheduled') return settledOf(current);
-    const makeup = makeupOf.get(current.id);
-    if (makeup === undefined) return settledOf(current);
-    current = makeup;
+    if (current.status === 'both_no_show') {
+      bothAbsent += 1;
+      if (bothAbsent === 2) return { kind: 'delivered', endsAt: current.endsAt };
+    }
+    if (index === chain.length - 1) return settledOf(current);
   }
   return WAITING;
+}
+
+/**
+ * 006:T029 (SRS DEC-118; FR-758): whether the teacher was absent at the assessment and again at its
+ * make-up, two `teacher_no_show` along session 1's chain, after which the student may ask for the
+ * refund (`programme.requestRefund`). Pure.
+ */
+export function teacherAbsentTwice(sessions: readonly ChainSession[]): boolean {
+  return (
+    assessmentChainOf(sessions).filter(({ status }) => status === 'teacher_no_show').length >= 2
+  );
 }

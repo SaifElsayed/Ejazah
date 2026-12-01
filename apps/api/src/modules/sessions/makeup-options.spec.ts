@@ -34,6 +34,8 @@ const SETTINGS: Record<string, number> = {
   first_session_lead_hours: 24,
   makeup_time_horizon_days: 14,
   makeup_times_minimum: 2,
+  // 006:T029 (SRS DEC-118): a postponed assessment's new time lies within 7 days.
+  assessment_reschedule_days: 7,
 };
 
 const created = new Date('2026-11-01T00:00:00Z');
@@ -60,6 +62,8 @@ let held: HeldTime[];
 let programme: HeldTime[];
 let reserved: ReservedTime[];
 let postponedAt: Date | null;
+/** 006:T029: the enrollment's programme's state; null for an enrollment that is no programme. */
+let programmeState: 'awaiting_offer' | 'offered' | null;
 let subject: MakeupSubject;
 let settings: Record<string, number>;
 
@@ -71,9 +75,13 @@ const overlapping = <T extends { startsAt: Date; endsAt: Date }>(
 function occurrences() {
   return createMakeupOccurrences({
     enrollments: {
-      enrollmentFor: async () => null,
-      heldTimesOf: async (_tx: Transaction, _users: readonly string[], window: { from: Date; to: Date }) =>
-        overlapping(held, window),
+      enrollmentFor: async () =>
+        programmeState === null ? null : { programme: { state: programmeState } },
+      heldTimesOf: async (
+        _tx: Transaction,
+        _users: readonly string[],
+        window: { from: Date; to: Date },
+      ) => overlapping(held, window),
       programmeTimesOf: async (
         _tx: Transaction,
         _students: readonly string[],
@@ -112,6 +120,7 @@ beforeEach(() => {
   programme = [];
   reserved = [];
   postponedAt = null;
+  programmeState = null;
   settings = { ...SETTINGS };
   subject = {
     sessionId: SESSION,
@@ -204,7 +213,9 @@ describe('each occurrence’s state (decision 4)', () => {
       { remedyId: 'r2', sessionId: SESSION, ...at('2026-12-12T14:00:00Z', 60) },
     ];
     const reading = await occurrences().readingOf(tx, subject, SETTLED);
-    expect(reading.occurrences.map(({ state, withOtherTeacher }) => [state, withOtherTeacher])).toEqual([
+    expect(
+      reading.occurrences.map(({ state, withOtherTeacher }) => [state, withOtherTeacher]),
+    ).toEqual([
       ['busy', true],
       ['busy', true],
       ['busy', true],
@@ -256,5 +267,38 @@ describe('the placement (decision 5)', () => {
       placement: 'proposal',
       fallbackReason: 'no_free_occurrence',
     });
+  });
+});
+
+// 006:T029 of specs/006-programme (B-FA; SRS DEC-118; FR-755; the conflict check's §2.4): a postponed
+// assessment (its programme awaiting the offer) is offered its make-up from now + the lead to the
+// request + `assessment_reschedule_days` (7), the «after the week» floor lifted. Written before the
+// window changed, run red first. (The free weekly times as a second source wait on lane s's Q-s3.)
+describe('the postponed assessment’s window (006:T029, FR-755)', () => {
+  // Postponed Mon 11/30 18:00 Cairo; read at the settlement's 18:50: the lead to Tue 12/1 18:50,
+  // the request + 7 days Mon 12/7 18:00.
+  beforeEach(() => {
+    postponedAt = new Date('2026-11-30T16:00:00Z');
+    programmeState = 'awaiting_offer';
+  });
+
+  it('shows the make-up times inside the postponement’s week, up to the request + 7 days', async () => {
+    const reading = await occurrences().readingOf(tx, subject, SETTLED);
+    expect(shown(reading)).toEqual([
+      ['wed', '2026-12-02', 'free'],
+      ['sat', '2026-12-05', 'free'],
+    ]);
+  });
+
+  it('follows assessment_reschedule_days: 3 days end before Saturday', async () => {
+    settings = { ...SETTINGS, assessment_reschedule_days: 3 };
+    const reading = await occurrences().readingOf(tx, subject, SETTLED);
+    expect(shown(reading)).toEqual([['wed', '2026-12-02', 'free']]);
+  });
+
+  it('keeps today’s window once the offer is sent (no assessment any more)', async () => {
+    programmeState = 'offered';
+    const reading = await occurrences().readingOf(tx, subject, SETTLED);
+    expect(shown(reading)[0]).toEqual(['wed', '2026-12-09', 'free']);
   });
 });

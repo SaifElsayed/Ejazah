@@ -105,7 +105,8 @@ async function close(caseId: string, status: 'resolved' | 'dismissed'): Promise<
 }
 
 describe('openCompensationCase opens one system case per reason (T035, FR-DISPUTE-5)', () => {
-  it('has exactly the nineteen reasons of the closed list: Phase 2’s three, R-312’s nine, the manual case’s two, T071’s pause, T082’s direct end, 005:T014’s gender correction, 003:T112’s end on a complaint against the student and 003:T125’s deletion by an administrator', () => {
+  // 006:T029 (rule d): the twentieth, the assessment's refund request.
+  it('has exactly the twenty reasons of the closed list: Phase 2’s three, R-312’s nine, the manual case’s two, T071’s pause, T082’s direct end, 005:T014’s gender correction, 003:T112’s end on a complaint against the student, 003:T125’s deletion by an administrator and 006:T029’s refund request', () => {
     expect([...COMPENSATION_REASONS]).toEqual([
       'slot_unavailable',
       'party_restricted',
@@ -126,6 +127,7 @@ describe('openCompensationCase opens one system case per reason (T035, FR-DISPUT
       'gender_correction',
       'student_complaint_ended',
       'account_deleted',
+      'assessment_refund_request',
     ]);
     expect(COMPENSATION_REASONS).not.toContain('teacher_no_show_threshold');
   });
@@ -391,11 +393,12 @@ describe('the covering rule reads Phase 2’s three reasons only (T004 of specs/
     },
   );
 
-  it('every reason Phase 3, 005:T014, 003:T112 and 003:T125 add is left out, each one open on its own enrollment', async () => {
+  // 006:T029 (rule d): its refund request is one more reason left out (16 → 17).
+  it('every reason Phase 3, 005:T014, 003:T112, 003:T125 and 006:T029 add is left out, each one open on its own enrollment', async () => {
     const added = COMPENSATION_REASONS.filter(
       (reason) => !(COVERING_REASONS as readonly string[]).includes(reason),
     );
-    expect(added).toHaveLength(16);
+    expect(added).toHaveLength(17);
     const enrollments: string[] = [];
     for (const reason of added) {
       const { enrollmentId } = await makeEnrollment(db);

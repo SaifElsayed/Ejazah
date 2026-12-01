@@ -41,6 +41,16 @@
 // the caller, the code and the reason code; a postponement one line with its id, the enrollment, the
 // caller and the sessions, after the commit, and each offer its own (`offeredLine`). Never the reason
 // the person wrote.
+//
+// 006:T029 of specs/006-programme (B-FA; SRS DEC-118; FR-755; the conflict check's §2.4 and §2.6;
+// kernel.md's row, the assessment's branch). A programme's assessment (the enrollment's programme
+// awaiting its offer: its sessions are session 1 and its make-ups) is postponed once per party, the
+// interval not applying: the party's instant on the programme (`student_postponed_at` /
+// `teacher_postponed_at`, booking's columns through `assessments`, read under the programme's lock,
+// which `lockEnrollments` takes before the enrollment's), a second by the same party `CONFLICT`
+// `assessment_postponed_once`, nothing written. The notice, the reason and the week stand as above;
+// the make-up's options are the assessment's (`makeup-options.ts`). Once the offer is sent the
+// programme's sessions follow the interval like any other.
 import type { SessionsPostponeInput, SessionsPostponeOutput } from '@ijazah/contracts';
 import { addHours, addWeeks } from '@ijazah/time';
 import { z } from 'zod';
@@ -58,6 +68,7 @@ import type { LivePublisher } from '../../platform/live/live-publisher.js';
 import type { Logger } from '../../platform/logging/logger.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { sessionPartiesOf } from '../identity/index.js';
+import type { AssessmentParty, AssessmentSide } from './assessment-not-held.port.js';
 import { lockRemediesOf, lockSessions, lockTeacherSlots } from './cancellation.repository.js';
 import type { EnrollmentSide } from './enrollment-side.port.js';
 import {
@@ -177,6 +188,12 @@ export interface PostponementDependencies {
   readonly settings: SettingsReader;
   /** T028: the make-up each postponed session is owed, offered under the postponement's locks. */
   readonly offer: Pick<RemedyOffer, 'offerLocked'>;
+  /**
+   * 006:T029: booking's side of the programme's assessment columns (`assessment-not-held.port.ts`);
+   * absent where a composition root has not bound it yet (lane s's Q-s1), every enrollment then
+   * following the interval as before.
+   */
+  readonly assessments?: Pick<AssessmentSide, 'assessmentOf' | 'markPostponed'>;
   readonly store?: PostponementStore;
   /** The database's clock on a transaction (`clockTimestamp`). */
   readonly clock?: (tx: Transaction) => Promise<Date>;
@@ -189,7 +206,8 @@ type RefusalReason =
   | 'party_not_active'
   | 'enrollment_not_confirmed'
   | 'interval_not_passed'
-  | 'no_session_in_week';
+  | 'no_session_in_week'
+  | 'assessment_postponed_once';
 
 /**
  * Logs the refusal with ids and its reason only, and answers the error to throw, marked «logged» so
@@ -210,7 +228,11 @@ function refusal(
 const conflict = (
   log: Logger,
   ids: { readonly enrollmentId: string; readonly userId: string },
-  cause: 'enrollment_not_confirmed' | 'interval_not_passed' | 'no_session_in_week',
+  cause:
+    | 'enrollment_not_confirmed'
+    | 'interval_not_passed'
+    | 'no_session_in_week'
+    | 'assessment_postponed_once',
 ) => refusal(log, ids, 'CONFLICT', cause, { details: [{ path: 'cause', code: cause }] });
 
 const SCOPE = 'sessions.postpone';
@@ -220,6 +242,7 @@ export function createPostponement({
   enrollments,
   settings,
   offer,
+  assessments,
   store = postponementStore,
   clock = clockTimestamp,
 }: PostponementDependencies): Postponement {
@@ -265,9 +288,20 @@ export function createPostponement({
           }
           if (terms.status !== 'confirmed') throw conflict(log, ids, 'enrollment_not_confirmed');
           const at = await clock(tx);
-          const last = await store.lastPostponementAt(tx, terms.id, userId);
-          if (!intervalPassed(last, at, intervalWeeks)) {
-            throw conflict(log, ids, 'interval_not_passed');
+          // 006:T029: the programme's assessment, read under the programme's lock.
+          const assessment =
+            assessments === undefined ? null : await assessments.assessmentOf(tx, terms.id);
+          const party: AssessmentParty = terms.studentUserId === userId ? 'student' : 'teacher';
+          const onAssessment = assessment?.state === 'awaiting_offer';
+          if (onAssessment) {
+            const before =
+              party === 'student' ? assessment.studentPostponedAt : assessment.teacherPostponedAt;
+            if (before !== null) throw conflict(log, ids, 'assessment_postponed_once');
+          } else {
+            const last = await store.lastPostponementAt(tx, terms.id, userId);
+            if (!intervalPassed(last, at, intervalWeeks)) {
+              throw conflict(log, ids, 'interval_not_passed');
+            }
           }
 
           // The week's sessions, locked, then read again under their locks.
@@ -292,6 +326,11 @@ export function createPostponement({
             createdAt: at,
           });
           await store.postponeSessions(tx, moved, postponementId);
+          if (onAssessment && !(await assessments?.markPostponed(tx, terms.id, party, at))) {
+            throw new Error(
+              'postponement: an assessment read unpostponed under its lock was not marked',
+            );
+          }
           await store.recordEvents(
             tx,
             moved.map((sessionId) => ({

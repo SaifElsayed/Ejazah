@@ -32,6 +32,12 @@
 // here cannot change before the caller's decision; the database's exclusions refuse what a write of
 // another party's session meanwhile would make overlap (`MAKEUP_REFUSED`). Bounded: the teacher's
 // kept times fit in one week, and every read covers the horizon only.
+//
+// 006:T029 of specs/006-programme (B-FA; SRS DEC-118; FR-755; the conflict check's §2.4). A postponed
+// assessment (the session's postponement on an enrollment whose programme awaits its offer, so its
+// sessions are session 1 and its make-ups) is offered from now + the lead to the request +
+// `assessment_reschedule_days` (7, read live), the «after the week» floor lifted: the new time lies
+// within 7 days of the request. The programme's state is booking's, read through `enrollmentFor`.
 import { makeupTimeHorizonDays, makeupTimesMinimum } from '@ijazah/contracts';
 import {
   addDays,
@@ -69,6 +75,11 @@ export const MAKEUP_LEAD_SETTING = 'first_session_lead_hours';
 export const MAKEUP_TIMES_MINIMUM_SETTING = 'makeup_times_minimum';
 /** The days of occurrences shown from the lead on (SRS §3.14, DEC-111). */
 export const MAKEUP_TIME_HORIZON_SETTING = 'makeup_time_horizon_days';
+/** 006:T029: the days from a postponed assessment's request its new time lies within (SRS §3.14, 7). */
+export const ASSESSMENT_RESCHEDULE_SETTING = 'assessment_reschedule_days';
+
+/** The reschedule days' read-site schema: whole days, 1 to 28 (the registry's bounds). */
+const rescheduleDays = z.int().min(1).max(28);
 
 /** The weeks one postponement covers (003:T112, FR-POSTPONE-1). */
 const POSTPONEMENT_WEEKS = 1;
@@ -219,27 +230,42 @@ export function createMakeupOccurrences({
   settings,
   store = makeupOptionsStore,
 }: MakeupOccurrencesDependencies): MakeupOccurrences {
-  /** The first instant an occurrence may start (this file's head, WHICH OCCURRENCES). */
-  async function earliestOf(tx: Transaction, sessionId: string, now: Date): Promise<Date> {
-    const [leadHours, postponedAt] = await Promise.all([
+  /**
+   * The instants an occurrence may start in (this file's head, WHICH OCCURRENCES): from the later
+   * of the lead and a postponement's week's end, for the horizon; a postponed assessment's from the
+   * lead to its request + the reschedule days (006:T029).
+   */
+  async function windowOf(
+    tx: Transaction,
+    subject: MakeupSubject,
+    now: Date,
+  ): Promise<{ readonly from: Date; readonly to: Date }> {
+    const [leadHours, horizonDays, postponedAt] = await Promise.all([
       settings.read(MAKEUP_LEAD_SETTING, wholeHours),
-      store.postponedAtOf(tx, sessionId),
+      settings.read(MAKEUP_TIME_HORIZON_SETTING, makeupTimeHorizonDays),
+      store.postponedAtOf(tx, subject.sessionId),
     ]);
     const lead = new Date(addHours(now, leadHours));
-    if (postponedAt === null) return lead;
-    const weekEnd = new Date(addWeeks(postponedAt, POSTPONEMENT_WEEKS));
-    return weekEnd.getTime() > lead.getTime() ? weekEnd : lead;
+    if (postponedAt !== null) {
+      const terms = await enrollments.enrollmentFor(tx, subject.enrollmentId);
+      if (terms?.programme?.state === 'awaiting_offer') {
+        const days = await settings.read(ASSESSMENT_RESCHEDULE_SETTING, rescheduleDays);
+        return { from: lead, to: new Date(addDays(postponedAt, days)) };
+      }
+    }
+    const weekEnd =
+      postponedAt === null ? lead : new Date(addWeeks(postponedAt, POSTPONEMENT_WEEKS));
+    const from = weekEnd.getTime() > lead.getTime() ? weekEnd : lead;
+    return { from, to: new Date(addDays(from, horizonDays)) };
   }
 
   return {
     readingOf: async (tx, subject, now) => {
-      const [kept, minimum, horizonDays, from] = await Promise.all([
+      const [kept, minimum, window] = await Promise.all([
         store.keptMakeupTimesOf(tx, subject.teacherUserId),
         settings.read(MAKEUP_TIMES_MINIMUM_SETTING, makeupTimesMinimum),
-        settings.read(MAKEUP_TIME_HORIZON_SETTING, makeupTimeHorizonDays),
-        earliestOf(tx, subject.sessionId, now),
+        windowOf(tx, subject, now),
       ]);
-      const window = { from, to: new Date(addDays(from, horizonDays)) };
       const candidates = kept
         .filter(({ durationMinutes }) => durationMinutes >= subject.lengthMinutes)
         .flatMap((time) =>

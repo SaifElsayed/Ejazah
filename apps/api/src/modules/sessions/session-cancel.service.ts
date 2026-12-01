@@ -24,6 +24,13 @@
 // the one already held. The event's insert references the enrollment, the session and the case,
 // each held or written by this transaction, and no account: no `users` row is locked.
 //
+// 006:T029 of specs/006-programme (B-FA; SRS DEC-115; FR-744; T026's Done line; the owner's approval
+// of 2026-12-01): a cancelled free assessment returns its count, `admin_cancelled`, through booking's
+// side on the same transaction, after the session's cancel and under the enrollment's lock (which
+// takes the programme's first); booking writes it only where the programme is free, awaits its offer
+// and is not returned yet, and logs it. The cancellation's line says whether it did. Absent where a
+// composition root has not bound it yet (lane s's Q-s1): nothing returned.
+//
 // THE LOG (the owner's rule). A refusal writes one info line of ids and a reason code, through
 // this file's one `refusal`; a cancellation writes one of ids and whether the case was opened
 // (an automatic action), never the reason, which the audit entry keeps.
@@ -40,6 +47,7 @@ import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import { publisherOn } from '../../platform/live/live-publisher.js';
 import type { Logger } from '../../platform/logging/logger.js';
 import { type CompensationCase, openCompensationCase } from '../moderation/index.js';
+import type { AssessmentSide } from './assessment-not-held.port.js';
 import type { EnrollmentSide } from './enrollment-side.port.js';
 import { participantIdsOfSession, type SessionParties } from './participant-events.repository.js';
 import { cancelByAdmin, lockRows } from './remaining-sessions.repository.js';
@@ -109,7 +117,8 @@ export function createSessionCancel({
   clock = clockTimestamp,
   store = sessionCancelStore,
 }: {
-  readonly enrollments: Pick<EnrollmentSide, 'lockEnrollments'>;
+  readonly enrollments: Pick<EnrollmentSide, 'lockEnrollments'> &
+    Partial<Pick<AssessmentSide, 'returnFreeAssessment'>>;
   readonly log: Pick<Logger, 'info'>;
   /** The database's clock on the call's transaction, the event's instant. */
   readonly clock?: (tx: Transaction) => Promise<Date>;
@@ -134,12 +143,15 @@ export function createSessionCancel({
       }
       const at = await clock(tx);
       await store.cancelByAdmin(tx, [sessionId]);
+      // 006:T029 (FR-744): a free assessment's count returned.
+      const freeReturned =
+        (await enrollments.returnFreeAssessment?.(tx, enrollmentId, 'admin_cancelled')) ?? false;
       const { caseId, opened } = await store.openCase(tx, enrollmentId);
       await store.recordEvents(tx, [
         { enrollmentId, sessionId, kind: 'cancelled_by_admin', caseId, occurredAt: at },
       ]);
       log.info(
-        { adminId, sessionId, enrollmentId, caseId, caseOpened: opened },
+        { adminId, sessionId, enrollmentId, caseId, caseOpened: opened, freeReturned },
         'A session was cancelled by an administrator',
       );
       // T066: both participants, sent once this transaction commits.

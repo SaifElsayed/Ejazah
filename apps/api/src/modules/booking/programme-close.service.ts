@@ -30,9 +30,15 @@
 // the enrollment's reason; R1b's `CLOSE_RELEASES` is not one of these paths.
 import { clockTimestamp } from '../../platform/db/db-clock.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
+import {
+  type CompensationCase,
+  type CompensationReason,
+  openCompensationCase,
+} from '../moderation/index.js';
 import { cancelRemainingSessions } from '../sessions/index.js';
 import { recordEnrollmentEvents } from './enrollment-events.repository.js';
 import { moveEnrollment } from './enrollment-side.repository.js';
+import { type FreeReturnReason, returnFree } from './free-offers.repository.js';
 import { withdrawOpenRequests } from './programme-requests.repository.js';
 import { closeProgrammeRows } from './programmes.repository.js';
 import type { ProgrammeLog } from './programmes.service.js';
@@ -97,7 +103,12 @@ export async function closeProgrammes(
 
 /** The programme's own closings (R-505, R-513, FR-709; 006:T017, FR-725: an approved stop). */
 export type ProgrammeEndReason =
-  'offer_declined' | 'offer_lapsed' | 'assessment_refused' | 'programme_stopped';
+  | 'offer_declined'
+  | 'offer_lapsed'
+  | 'assessment_refused'
+  | 'programme_stopped'
+  // 006:T029 (B-FA; SRS DEC-118; FR-757, FR-758): the assessment will not happen.
+  | 'assessment_not_suitable';
 
 /** What the programme's own end writes, over the owners' entries. */
 export interface ProgrammeEndStore {
@@ -146,4 +157,90 @@ export async function endProgramme(
   await end.recordCancelled(tx, enrollmentId, reason, now);
   await closeProgrammes(tx, [enrollmentId], reason, dependencies);
   return true;
+}
+
+// ---------------------------------------------------------------------------------------------
+// 006:T029 of specs/006-programme (B-FA; SRS DEC-115, DEC-118; FR-744, FR-757, FR-758; the owner's
+// Q-d3 (a) of 2026-12-01).
+//
+// THE FREE RETURN (FR-744). A counted free assessment is given back on the teacher's or an
+// administrator's cancellation, the teacher absent twice, or the teacher's postponement with no
+// suitable time: `free_returned_at` at the database's instant and its reason, together (rule 89),
+// through lane f's one writer (`returnFree`, conditional on the programme free and not returned), so
+// a return is never written twice. One info line of ids and the reason (FR-760); none where nothing
+// was returned. The caller holds the programme's row.
+//
+// THE REFUND CLOSE (FR-757, FR-758). An assessment that will not happen closes its programme
+// `assessment_not_suitable` by the programme's own end (`endProgramme`: the enrollment cancelled, its
+// sessions, the event, the close hook). A paid one opens the enrollment's `assessment_refund_request`
+// case (or joins the open one); the administrator decides the fee and refunds it by hand (DEC-82), so
+// nothing here holds or moves an amount (R-MONEY-6). A free one's count is returned first and no case
+// opens (lane s's Q-s5 (a): the programme closed too). The caller holds the programme's row, then the
+// enrollment's (the close hook's order); the case's own enrollment lock is the one already held.
+
+/** What the return and the refund close write over the owners' entries; faked in a spec. */
+export interface AssessmentRefundStore {
+  openCase(
+    tx: Transaction,
+    enrollmentId: string,
+    reason: CompensationReason,
+  ): Promise<CompensationCase>;
+  returnFree(
+    tx: Transaction,
+    enrollmentId: string,
+    at: Date,
+    reason: FreeReturnReason,
+  ): Promise<boolean>;
+}
+
+export const assessmentRefundStore: AssessmentRefundStore = {
+  openCase: openCompensationCase,
+  returnFree,
+};
+
+/** The dependencies of the return and the refund close. */
+export type AssessmentRefundDependencies = ProgrammeCloseDependencies & {
+  readonly end?: ProgrammeEndStore;
+  readonly refund?: AssessmentRefundStore;
+};
+
+/** The free assessment of `enrollmentId` returned with `reason` (this block's head); whether it was. */
+export async function returnFreeAssessment(
+  tx: Transaction,
+  enrollmentId: string,
+  reason: Exclude<FreeReturnReason, 'admin_returned'>,
+  dependencies: Pick<AssessmentRefundDependencies, 'log' | 'clock' | 'refund'>,
+): Promise<boolean> {
+  const refund = dependencies.refund ?? assessmentRefundStore;
+  const at = await (dependencies.clock ?? clockTimestamp)(tx);
+  if (!(await refund.returnFree(tx, enrollmentId, at, reason))) return false;
+  dependencies.log.info({ enrollmentId, reason }, 'A free assessment was returned');
+  return true;
+}
+
+/** What the refund close did. */
+export interface AssessmentRefundClose {
+  readonly closed: boolean;
+  /** The `assessment_refund_request` case, on a paid assessment. */
+  readonly caseId?: string;
+  /** Whether a free assessment's count was returned. */
+  readonly returned: boolean;
+}
+
+/** The close of an assessment that will not happen (this block's head). */
+export async function closeAssessmentForRefund(
+  tx: Transaction,
+  enrollmentId: string,
+  kind: 'paid' | 'free',
+  freeReturnReason: 'teacher_absent' | 'teacher_postponed_no_time',
+  dependencies: AssessmentRefundDependencies,
+): Promise<AssessmentRefundClose> {
+  const refund = dependencies.refund ?? assessmentRefundStore;
+  const returned =
+    kind === 'free' &&
+    (await returnFreeAssessment(tx, enrollmentId, freeReturnReason, dependencies));
+  const closed = await endProgramme(tx, enrollmentId, 'assessment_not_suitable', dependencies);
+  if (kind === 'free') return { closed, returned };
+  const { caseId } = await refund.openCase(tx, enrollmentId, 'assessment_refund_request');
+  return { closed, caseId, returned };
 }
