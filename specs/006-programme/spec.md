@@ -700,6 +700,8 @@ read «ماتمّتش (باتفاق الطرفين)» and offers a make-up; the 
   > *(Note 2026-12-01, owner Q-m2 re-asked, SRS DEC-119.)* The teacher's dropout releases **nothing** to the teacher:
   > not the assessment, the sessions delivered or the sessions the student missed. The student's refund is unchanged,
   > 1,225; the teacher 0; the platform 1,175. The 822.50 above no longer holds.
+  > *(Note 2026-12-01, owner «ب» on DEC-119's excuse, SRS DEC-120.)* An administrator may add one excused release to
+  > the teacher, up to that 822.50, with a reason (FR-762).
 - **FR-754**: At a recitation package's end the renewal (the same count and length, no assessment, the package's price
   then, 48 hours to pay, the weekly time held) MUST be shown only while the package's renewal switch is on. Turned on
   after the end, the switch MUST open the renewal of a package that ended with it off only within
@@ -737,6 +739,21 @@ read «ماتمّتش (باتفاق الطرفين)» and offers a make-up; the 
   be booked with no assessment: the hold confirmed into the enrollment with no order and no gateway call, the programme
   `assessment_kind = 'none'` at `awaiting_offer` with no session 1, the teacher's 24 hours from the booking, the chat
   open. With a teacher who never held one it MUST be refused `assessment_needed`.
+
+**The excused release (added 2026-12-01, owner «ب» on DEC-119's excuse, SRS DEC-120)**
+
+- **FR-762**: On a recitation enrollment closed as a teacher's dropout (`teacher_ended`, `absence_termination`, or an
+  administrator's end that covered the teacher's suspension), an administrator MAY add one excused release to the
+  teacher, with a reason: whole piasters above zero, at most the teacher's share of the sessions taken, each valued by
+  its own order (`programmePlaces`; 12 × 200, fee 300, 5 taken: 822.50), computed when it is added under the
+  enrollment's lock and kept in its audit entry as the cap then. It MUST be written as a `dropout_excused` release due
+  at once, marked done by hand as every release is, under `rate_limit_payout_mark`, with one audit entry (the
+  administrator, the enrollment, the amount, the cap, the reason), and no gateway call. It MUST be refused `CONFLICT`
+  when the enrollment is not recitation, not closed as a teacher's dropout, the amount is above the cap, one is already
+  live, or the amount is not whole piasters above zero. The panel MUST state the cap, the worked example and «nothing
+  is paid until it is executed in Paymob». An unmarked one MAY be cancelled by an administrator, with a reason and one
+  audit entry, the row kept, and the correct amount added again (the owner's (b)); a marked one MUST NOT be cancelled
+  and a cancelled one MUST NOT be marked; a cancelled one MUST leave the due lists and the teacher's dues.
 
 ### Key Entities _(include if feature involves data)_
 
