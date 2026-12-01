@@ -33,7 +33,13 @@ const OFFER_DATE = '0193a6f0-0000-7000-8000-0000000000b3';
 const OFFER_NEXT = '0193a6f0-0000-7000-8000-0000000000b4';
 const ENDS_AT = '2026-12-31T21:59:59.999Z';
 
-const offerOf = (more: Record<string, unknown>) => ({
+/** An offer as the server answers it; `more` may add or override any field (`startedByName` included). */
+type OfferFixture = Record<string, unknown> & {
+  readonly startedAt: string;
+  readonly endedAt: string | null;
+};
+
+const offerOf = (more: Record<string, unknown>): OfferFixture => ({
   offerId: OFFER_OPEN,
   track: 'recitation',
   startedAt: daysAgo(2),
