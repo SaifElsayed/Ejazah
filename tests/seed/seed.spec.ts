@@ -126,7 +126,8 @@ const SETTINGS: Record<string, unknown> = {
   makeup_fallback_lookback_days: 30,
   // 006:T002 (research R-515; SRS §3.14, DEC-92, DEC-93, DEC-94): the programme's eight, the switch
   // off and the fee unset.
-  programme_enabled: 0,
+  // 006:T034 (B-FA lane k, rule d; FR-764): «creating new packages», on.
+  programme_enabled: 1,
   assessment_price_piasters: 0,
   assessment_duration_minutes: 30,
   programme_offer_hours: 24,
@@ -139,7 +140,7 @@ const SETTINGS: Record<string, unknown> = {
   // 006:T019 (SRS DEC-114, B-P4's conflict check Q-5 (b)): the reminder's hours before `payBy`.
   programme_pay_reminder_hours: 12,
   // 006:T024 (B-FA; SRS §3.14, DEC-115 to DEC-118): the fourteen keys of the conflict check's §2.5.
-  recitation_programme_enabled: 0,
+  recitation_programme_enabled: 1,
   recitation_assessment_price_piasters: 0,
   recitation_assessment_duration_minutes: 30,
   assessment_teacher_share_percent: 70,

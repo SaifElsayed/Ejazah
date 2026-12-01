@@ -195,14 +195,18 @@ describe('createNearestSlots and the programme (006:T004)', () => {
     expect(asked).toEqual([[TX, [TEACHER], 45]]);
   });
 
-  it('hands it none while the switch is off or the assessment’s price is 0', async () => {
-    for (const programme of [
-      { enabled: 0, fee: 50_000 },
-      { enabled: 1, fee: 0 },
-    ] as const) {
-      const { slots, asked } = floorsAsked(programme);
-      await slots.of('female' as RequesterGender, [TEACHER]);
-      expect(asked).toEqual([[TX, [TEACHER], undefined]]);
-    }
+  // 006:T034 (B-FA lane k, rule d; FR-764): only the fee unset closes the programme; the switch is
+  // «creating new packages» and is not read here.
+  it('hands it none while the assessment’s price is 0', async () => {
+    const { slots, asked } = floorsAsked({ enabled: 1, fee: 0 });
+    await slots.of('female' as RequesterGender, [TEACHER]);
+    expect(asked).toEqual([[TX, [TEACHER], undefined]]);
+  });
+
+  it('hands it the floor while the creation switch is off (006:T034)', async () => {
+    const { slots, asked } = floorsAsked({ enabled: 0, fee: 50_000 });
+    await slots.of('female' as RequesterGender, [TEACHER]);
+    expect(asked).toHaveLength(1);
+    expect(asked).not.toEqual([[TX, [TEACHER], undefined]]);
   });
 });

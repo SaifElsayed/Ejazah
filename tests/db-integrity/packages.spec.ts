@@ -17,10 +17,15 @@
 //     application's row after the account's, so it reads the subjects A removed and answers
 //     SUBJECT_NOT_APPROVED.
 //
+// 006:T034 (B-FA lane k, rule d; FR-764): every new package is a programme package, so the creates
+// here make one, under both creation switches on (their default); the edits of today's shape run on
+// an old-style row planted directly, as existing rows are; the creation switches' own cases and races
+// are the 006:T034 describe below, which replaces 006:T002's turn-on retirement and its races.
+//
 // The rows are committed, as in `account-locks.spec.ts`: each probe writes people of its own and
 // leaves them as the other probes here leave theirs.
 // @module-tag database (T124: skipped unless IJAZAH_DB_SPECS=1)
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { piasters } from '../../packages/money/src/index.js';
 
@@ -30,8 +35,6 @@ import {
   PackagesService,
   packagesRouter,
   packagesStore,
-  PROGRAMME_ENABLED_SETTING,
-  retirePreProgrammeIjazahPackages,
   revokeSubjects,
 } from '../../apps/api/src/modules/catalog/index.js';
 import {
@@ -76,7 +79,6 @@ import {
   connectAsApplication,
   type Db,
   insertRow,
-  makeAdmin,
   makeSubject,
   makeUser,
 } from './harness';
@@ -90,16 +92,25 @@ let idempotency: IdempotencyService<Transaction>;
 const use = createCatalogUse({ settings: { read: async (_key, schema) => schema.parse(0) } });
 
 /**
- * 006:T004 (rule d): the programme's switch off, as seeded, which an edit to the ijazah track reads;
- * any other setting is refused, as before.
+ * 006:T034 (rule d; FR-764): both creation switches, on as seeded unless a case turns one off, and
+ * both assessment fees set (an active programme package needs its track's); any other setting is
+ * refused, as before.
  */
-const switchOffAsSeeded: SettingsReader = {
+const SWITCHES: Record<string, number> = {
+  programme_enabled: 1,
+  recitation_programme_enabled: 1,
+  assessment_price_piasters: 50_000,
+  recitation_assessment_price_piasters: 30_000,
+};
+const creationSettings: SettingsReader = {
   read: async (key, schema) =>
-    // 006:T028 (rule d; SRS DEC-116): a recitation package reads its own track's switch, off too.
-    key === 'programme_enabled' || key === 'recitation_programme_enabled'
-      ? schema.parse(0)
+    Object.hasOwn(SWITCHES, key)
+      ? schema.parse(SWITCHES[key])
       : Promise.reject(new Error('no setting in this probe')),
 };
+
+/** 006:T034 (rule d): a programme package's three prices, as the contract carries them. */
+const PRICES_PLAIN = { m30_piasters: 20_000, m45_piasters: 28_000, m60_piasters: 35_000 };
 
 beforeAll(async () => {
   [db, watcher] = await Promise.all([connectAsApplication(), connectAsApplication()]);
@@ -126,8 +137,8 @@ function service(): PackagesService {
     store: packagesStore,
     use,
     idempotency,
-    // 003:T113 (rule d): the probes never ask the average; 006:T004 (rule d): the switch off.
-    settings: switchOffAsSeeded,
+    // 003:T113 (rule d): the probes never ask the average; 006:T034 (rule d): the creation switches.
+    settings: creationSettings,
   });
 }
 
@@ -138,7 +149,7 @@ function serviceOn(tx: Transaction): PackagesService {
     store: packagesStore,
     use,
     idempotency: { run: (_request, effect) => effect(tx) },
-    settings: switchOffAsSeeded,
+    settings: creationSettings,
   });
 }
 
@@ -285,6 +296,7 @@ function key(): string {
   return `probe-packages-${String(Date.now())}-${String(sequence)}`;
 }
 
+/** Today's shape, refused on `prices` since 006:T034 (rule d). */
 function creation(subjectId: string) {
   return {
     subjectId,
@@ -295,6 +307,24 @@ function creation(subjectId: string) {
     isActive: true,
     idempotencyKey: key(),
   };
+}
+
+/** 006:T034 (rule d; FR-764): a programme package's create, the one shape a create takes. */
+function programmeCreation(subjectId: string, track: 'recitation' | 'ijazah_track' = 'recitation') {
+  return { subjectId, track, prices: PRICES_PLAIN, isActive: true, idempotencyKey: key() };
+}
+
+/** 006:T034 (rule d): a committed old-style package of today's shape, as an existing row is. */
+function oldStyle(teacherId: string, subjectId: string): Promise<string> {
+  return insertRow(db, 'packages', {
+    teacher_user_id: teacherId,
+    subject_id: subjectId,
+    track: 'recitation',
+    is_active: true,
+    session_count: 4,
+    session_duration_minutes: 60,
+    price_piasters: 100_000,
+  });
 }
 
 /** The package's row as stored, every column. */
@@ -379,6 +409,8 @@ const OPTIONS = { maxWait: 5_000, timeout: 15_000 };
 async function race<T>(
   first: (tx: Transaction) => Promise<unknown>,
   second: (tx: Transaction) => Promise<T>,
+  // 006:T034 (rule d): what A does last, after B is seen waiting and before A commits.
+  atCommit: () => void = () => undefined,
 ): Promise<{ readonly value: T } | { readonly thrown: unknown }> {
   let release = (): void => undefined;
   const released = new Promise<void>((resolve) => {
@@ -392,6 +424,7 @@ async function race<T>(
     await first(tx);
     ran();
     await released;
+    atCommit();
   }, OPTIONS);
   await Promise.race([firstRan, a]);
   let pidOfB = (_pid: number): void => undefined;
@@ -423,10 +456,11 @@ function refusalOf(outcome: { readonly value: unknown } | { readonly thrown: unk
 }
 
 describe('create and list (T018, FR-311)', () => {
-  it('writes a package on one of the teacher’s subjects, keyed, and lists it with its price per session', async () => {
+  // 006:T034 (rule d; FR-764): a programme package, its three prices.
+  it('writes a package on one of the teacher’s subjects, keyed, and lists it with its prices', async () => {
     const subjectId = await makeSubject(db);
     const teacherId = await approvedTeacher(subjectId, 'female');
-    const input = creation(subjectId);
+    const input = programmeCreation(subjectId);
     const created = await service().create(teacherId, input);
     // A retry with the same key answers the first outcome and writes no second row.
     await expect(service().create(teacherId, input)).resolves.toEqual(created);
@@ -435,21 +469,13 @@ describe('create and list (T018, FR-311)', () => {
       teacher_user_id: teacherId,
       subject_id: subjectId,
       track: 'recitation',
-      session_count: 4,
-      session_duration_minutes: 60,
-      price_piasters: '100000',
+      is_programme: true,
+      price_30_piasters: '20000',
       is_active: true,
     });
     await expect(service().list(teacherId, 'female' as RequesterGender)).resolves.toEqual({
       published: false,
-      packages: [
-        {
-          ...created,
-          perSession_piasters: 25_000,
-          activeEnrollmentCount: 0,
-          frozen: false,
-        },
-      ],
+      packages: [{ ...created, activeEnrollmentCount: 0, frozen: false }],
     });
   });
 
@@ -464,10 +490,17 @@ describe('create and list (T018, FR-311)', () => {
       'VALIDATION_FAILED',
     );
     expect(await packagesOfTeacher(teacherId)).toBe(0);
-    // The same call with 52 is written: the refusal was the count's.
+    // 006:T034 (rule d; FR-764): today's shape is refused whatever its count; a programme package is
+    // written.
+    const fiftyTwo: unknown = await caller.teacher.packages
+      .create({ ...creation(subjectId), sessionCount: 52 })
+      .catch((error: unknown) => error);
+    expect(toErrorShape(fiftyTwo as Parameters<typeof toErrorShape>[0]).body.code).toBe(
+      'VALIDATION_FAILED',
+    );
     await expect(
-      caller.teacher.packages.create({ ...creation(subjectId), sessionCount: 52 }),
-    ).resolves.toMatchObject({ sessionCount: 52 });
+      caller.teacher.packages.create(programmeCreation(subjectId)),
+    ).resolves.toMatchObject({ isProgramme: true });
     expect(await packagesOfTeacher(teacherId)).toBe(1);
   });
 
@@ -477,7 +510,7 @@ describe('create and list (T018, FR-311)', () => {
     const teacherId = await approvedTeacher(held, 'male');
     // Another teacher's subject is not this teacher's.
     await approvedTeacher(notHeld, 'male');
-    expect(await codeOf(service().create(teacherId, creation(notHeld)))).toBe(
+    expect(await codeOf(service().create(teacherId, programmeCreation(notHeld)))).toBe(
       'SUBJECT_NOT_APPROVED',
     );
     expect(await packagesOfTeacher(teacherId)).toBe(0);
@@ -519,7 +552,7 @@ describe('update (T018, FR-312, FR-314, M3)', () => {
     const subjectId = await makeSubject(db);
     const owner = await approvedTeacher(subjectId, 'female');
     const intruder = await approvedTeacher(subjectId, 'female');
-    const { id } = await service().create(owner, creation(subjectId));
+    const id = await oldStyle(owner, subjectId);
     const before = await rowOf(id);
     for (const change of [
       { price_piasters: 1 },
@@ -536,7 +569,7 @@ describe('update (T018, FR-312, FR-314, M3)', () => {
   it('freezes the track and the length once enrolled; the price, the count and the state still change, and the enrollment keeps its snapshot', async () => {
     const subjectId = await makeSubject(db);
     const teacherId = await approvedTeacher(subjectId, 'male');
-    const { id: packageId } = await service().create(teacherId, creation(subjectId));
+    const packageId = await oldStyle(teacherId, subjectId);
     const on = { teacherId, subjectId, packageId, slotId: await slotOf(teacherId) };
     const enrolled = await database.enrollment.create({
       data: await enrollmentData(on, 'pending_payment'),
@@ -547,9 +580,17 @@ describe('update (T018, FR-312, FR-314, M3)', () => {
     expect(
       await codeOf(service().update(teacherId, { packageId, sessionDurationMinutes: 30 })),
     ).toBe('PACKAGE_FROZEN');
-    expect(await codeOf(service().update(teacherId, { packageId, track: 'ijazah_track' }))).toBe(
-      'PACKAGE_FROZEN',
-    );
+    // 006:T034 (rule d): a turn of today's shape to the ijazah track without prices is refused
+    // `programme_switch_on` while that switch is on (the edit's rules, unchanged), so the freeze is
+    // shown with it off.
+    SWITCHES['programme_enabled'] = 0;
+    try {
+      expect(await codeOf(service().update(teacherId, { packageId, track: 'ijazah_track' }))).toBe(
+        'PACKAGE_FROZEN',
+      );
+    } finally {
+      SWITCHES['programme_enabled'] = 1;
+    }
     await expect(
       service().update(teacherId, {
         packageId,
@@ -579,7 +620,7 @@ describe('the locks (T005’s rules)', () => {
   it('an edit of the length waits for the first enrollment inserted under the teacher’s account lock, then answers PACKAGE_FROZEN', async () => {
     const subjectId = await makeSubject(db);
     const teacherId = await approvedTeacher(subjectId, 'female');
-    const { id: packageId } = await service().create(teacherId, creation(subjectId));
+    const packageId = await oldStyle(teacherId, subjectId);
     const on = { teacherId, subjectId, packageId, slotId: await slotOf(teacherId) };
     const data = await enrollmentData(on, 'pending_payment');
     const before = await rowOf(packageId);
@@ -608,7 +649,7 @@ describe('the locks (T005’s rules)', () => {
         });
         await revokeSubjects(tx, teacherId);
       },
-      (tx) => serviceOn(tx).create(teacherId, creation(subjectId)),
+      (tx) => serviceOn(tx).create(teacherId, programmeCreation(subjectId)),
     );
 
     expect(refusalOf(outcome)).toBe('SUBJECT_NOT_APPROVED');
@@ -616,284 +657,173 @@ describe('the locks (T005’s rules)', () => {
   });
 });
 
-// 006:T002 (SRS DEC-110; the note under T002, Q-3 (a)(a)): the programme's switch over the real
-// tables. Its turn-on (`retirePreProgrammeIjazahPackages`, on the setting change's transaction)
-// deactivates every active old-style ijazah-track package (`is_programme = false`) and no other: a
-// recitation package, a programme package and an inactive one stay as they are; it answers how many
-// it changed. Two races, staged as above (A holds, B is seen waiting on a lock, A commits):
-//
-//   - the turn-on first: it locks the account of every teacher holding an old-style ijazah package,
-//     so a reactivation of one waits on the account's lock and then reads the switch on, answering
-//     CONFLICT `programme_switch_on`, the package left inactive;
-//   - the reactivation first: it read the switch off and wrote the package active under the
-//     account's lock; the turn-on waits on that lock, then deactivates it, so no old-style package
-//     is active once the switch is on.
-//
-// The switch's row is planted where none holds it (CI migrates and never seeds), at 0, and put back
-// to 0 after each case, deleted at the end if this file planted it. The turn-on deactivates the
-// old-style ijazah packages other probes left too, committed as theirs are: the count is checked
-// against the active ones counted on the same transaction just before.
-describe('the programme’s switch (006:T002, DEC-110)', () => {
-  let planter = '';
-  let planted = false;
-
-  /** The switch as `teacher.packages.update` reads it: the committed row, on a connection of its own. */
-  const committedSwitch: SettingsReader = {
-    read: async (key, schema) => {
-      const { rows } = await watcher.query<{ value: unknown }>(
-        'SELECT value FROM settings WHERE key = $1',
-        [key],
-      );
-      return schema.parse(rows[0]?.value);
-    },
-  };
-
-  /** The service run on `tx`, reading the switch's committed row. */
-  function switchedServiceOn(tx: Transaction): PackagesService {
-    return new PackagesService({
-      transactions: { run: (work) => work(tx) },
-      store: packagesStore,
-      use,
-      idempotency: { run: (_request, effect) => effect(tx) },
-      settings: committedSwitch,
-    });
-  }
-
-  /**
-   * The turn-on on `tx`: 006:T004 (Q-D1 (a)) the switch's key first, as `settings.update` takes it;
-   * the row set to 1, as the panel's writer sets it, then the catalog entry.
-   */
-  async function turnOn(tx: Transaction): Promise<number> {
-    await lockProgrammeSwitch(tx);
-    await tx.setting.updateMany({ where: { key: PROGRAMME_ENABLED_SETTING }, data: { value: 1 } });
-    return retirePreProgrammeIjazahPackages(tx);
-  }
-
-  async function switchOff(): Promise<void> {
-    await db.query(`UPDATE settings SET value = '0'::jsonb WHERE key = $1`, [
-      PROGRAMME_ENABLED_SETTING,
-    ]);
-  }
-
-  beforeAll(async () => {
-    planter = await makeAdmin(db);
-    const { rowCount } = await db.query(
-      `INSERT INTO settings (key, value, updated_by_admin_id, updated_at) VALUES ($1, '0'::jsonb, $2, now())
-       ON CONFLICT (key) DO NOTHING`,
-      [PROGRAMME_ENABLED_SETTING, planter],
-    );
-    planted = rowCount === 1;
+// 006:T034 of specs/006-programme (B-FA lane k; FR-764; SRS DEC-94's second note; the owner's «ايوة
+// صح» and «لا مينفعش يفتحها», 2026-12-01; kernel.md's 006:T004 row): the two switches mean «creating
+// new packages in the track», over the real tables and locks. 006:T002's turn-on retirement and its
+// races are removed with it (a turn-on deactivates nothing). Off:
+//   - a create in the track is refused `package_creation_off`, nothing written; the other track
+//     creates as before;
+//   - a reactivation of the teacher's own inactive package is refused the same, nothing written; on,
+//     it is reactivated;
+//   - an active package stays listed and active.
+// THE RACES, staged as above (A holds, B is seen waiting on a lock, A commits). A is a switch-off as
+// `settings.update` makes it: the track's advisory key taken, then the value written (here the
+// settings stand-in turned to 0), then the commit. B, a create or a reactivation, takes the key
+// before the account and reads the switch after it, so it waits on A and then reads the switch off:
+// refused, nothing written. Red under M-k5 (the create's read moved before the key) and M-k6 (the
+// reactivation's read moved before the keys).
+describe('the creation switches (006:T034, FR-764)', () => {
+  const programmeCreation = (subjectId: string, track: 'recitation' | 'ijazah_track') => ({
+    subjectId,
+    track,
+    prices: PRICES_PLAIN,
+    isActive: true,
+    idempotencyKey: key(),
   });
 
-  afterEach(switchOff);
-
-  afterAll(async () => {
-    if (planted) {
-      await db.query('DELETE FROM settings WHERE key = $1 AND updated_by_admin_id = $2', [
-        PROGRAMME_ENABLED_SETTING,
-        planter,
-      ]);
-    }
-  });
-
-  /** A committed package of the teacher on the subject: old-style unless `programme`. */
-  function packageRow(
+  /** A committed inactive programme package of the teacher in `track`. */
+  const inactiveProgramme = (
     teacherId: string,
     subjectId: string,
-    values: { readonly track: 'recitation' | 'ijazah_track'; readonly isActive: boolean },
-    programme = false,
-  ): Promise<string> {
-    return insertRow(db, 'packages', {
+    track: 'recitation' | 'ijazah_track',
+  ) =>
+    insertRow(db, 'packages', {
       teacher_user_id: teacherId,
       subject_id: subjectId,
-      track: values.track,
-      is_active: values.isActive,
-      is_programme: programme,
-      ...(programme
-        ? { price_30_piasters: 10_000, price_45_piasters: 15_000, price_60_piasters: 20_000 }
-        : { session_count: 8, session_duration_minutes: 60, price_piasters: 240_000 }),
+      track,
+      is_programme: true,
+      price_30_piasters: 20_000,
+      price_45_piasters: 28_000,
+      price_60_piasters: 35_000,
+      is_active: false,
     });
-  }
 
-  async function activeOf(packageId: string): Promise<boolean | undefined> {
-    return (await rowOf(packageId))?.['is_active'] as boolean | undefined;
-  }
+  const switchedOff = async <T>(key: string, work: () => Promise<T>): Promise<T> => {
+    SWITCHES[key] = 0;
+    try {
+      return await work();
+    } finally {
+      SWITCHES[key] = 1;
+    }
+  };
 
-  it('deactivates every active old-style ijazah package and no other, answering how many', async () => {
+  it('off: a create in the track is refused package_creation_off, nothing written; the other track creates', async () => {
     const subjectId = await makeSubject(db);
     const teacherId = await approvedTeacher(subjectId, 'female');
-    const otherId = await approvedTeacher(subjectId, 'male');
-    const old = await packageRow(teacherId, subjectId, { track: 'ijazah_track', isActive: true });
-    const otherOld = await packageRow(otherId, subjectId, {
-      track: 'ijazah_track',
-      isActive: true,
+    await switchedOff('recitation_programme_enabled', async () => {
+      const thrown: unknown = await service()
+        .create(teacherId, programmeCreation(subjectId, 'recitation'))
+        .catch((error: unknown) => error);
+      expect((thrown as DomainError).details).toEqual([
+        { path: 'track', code: 'package_creation_off' },
+      ]);
+      expect(await packagesOfTeacher(teacherId)).toBe(0);
+      await expect(
+        service().create(teacherId, programmeCreation(subjectId, 'ijazah_track')),
+      ).resolves.toMatchObject({ track: 'ijazah_track', isProgramme: true });
     });
-    const inactiveOld = await packageRow(teacherId, subjectId, {
-      track: 'ijazah_track',
-      isActive: false,
+    expect(await packagesOfTeacher(teacherId)).toBe(1);
+  });
+
+  it('on: a create is a programme package; the old shape is refused in either state', async () => {
+    const subjectId = await makeSubject(db);
+    const teacherId = await approvedTeacher(subjectId, 'male');
+    const created = await service().create(teacherId, programmeCreation(subjectId, 'recitation'));
+    expect(await rowOf(created.id)).toMatchObject({ is_programme: true, track: 'recitation' });
+    for (const value of [1, 0] as const) {
+      SWITCHES['recitation_programme_enabled'] = value;
+      try {
+        expect(await codeOf(service().create(teacherId, creation(subjectId)))).toBe(
+          'VALIDATION_FAILED',
+        );
+      } finally {
+        SWITCHES['recitation_programme_enabled'] = 1;
+      }
+    }
+    expect(await packagesOfTeacher(teacherId)).toBe(1);
+  });
+
+  it('off: a reactivation is refused package_creation_off, nothing written; on, it is reactivated', async () => {
+    const subjectId = await makeSubject(db);
+    const teacherId = await approvedTeacher(subjectId, 'female');
+    const packageId = await inactiveProgramme(teacherId, subjectId, 'recitation');
+    const before = await rowOf(packageId);
+    await switchedOff('recitation_programme_enabled', async () => {
+      const thrown: unknown = await service()
+        .update(teacherId, { packageId, isActive: true })
+        .catch((error: unknown) => error);
+      expect((thrown as DomainError).details).toEqual([
+        { path: 'isActive', code: 'package_creation_off' },
+      ]);
     });
-    const recitation = await packageRow(teacherId, subjectId, {
-      track: 'recitation',
-      isActive: true,
-    });
-    const programme = await packageRow(
-      teacherId,
-      subjectId,
-      { track: 'ijazah_track', isActive: true },
-      true,
+    expect(await rowOf(packageId)).toEqual(before);
+    await expect(service().update(teacherId, { packageId, isActive: true })).resolves.toMatchObject(
+      { isActive: true },
     );
-    const { before, count } = await database.$transaction(async (tx) => {
-      const counted = await tx.package.count({
-        where: { track: 'ijazah_track', isProgramme: false, isActive: true },
+  });
+
+  it('off: an active package stays listed and active', async () => {
+    const subjectId = await makeSubject(db);
+    const teacherId = await approvedTeacher(subjectId, 'male');
+    const created = await service().create(teacherId, programmeCreation(subjectId, 'ijazah_track'));
+    await switchedOff('programme_enabled', async () => {
+      await expect(service().list(teacherId, 'male' as RequesterGender)).resolves.toMatchObject({
+        packages: [{ id: created.id, isActive: true }],
       });
-      return { before: counted, count: await turnOn(tx) };
-    }, OPTIONS);
-    expect(before).toBeGreaterThanOrEqual(2);
-    expect(count).toBe(before);
-    expect(await activeOf(old)).toBe(false);
-    expect(await activeOf(otherOld)).toBe(false);
-    expect(await activeOf(inactiveOld)).toBe(false);
-    expect(await activeOf(recitation)).toBe(true);
-    expect(await activeOf(programme)).toBe(true);
+    });
   });
 
-  it('turned off, reactivates none', async () => {
+  it('THE RACE: a create against a switch-off waits on the key, then answers package_creation_off', async () => {
     const subjectId = await makeSubject(db);
     const teacherId = await approvedTeacher(subjectId, 'female');
-    const old = await packageRow(teacherId, subjectId, { track: 'ijazah_track', isActive: true });
-    await database.$transaction(turnOn, OPTIONS);
-    await switchOff();
-    expect(await activeOf(old)).toBe(false);
+    try {
+      const outcome = await race(
+        async (tx) => {
+          await lockProgrammeSwitch(tx, 'recitation');
+        },
+        (tx) => serviceOn(tx).create(teacherId, programmeCreation(subjectId, 'recitation')),
+        // The switch-off's value, written under the key and committed with it.
+        () => {
+          SWITCHES['recitation_programme_enabled'] = 0;
+        },
+      );
+      expect(refusalOf(outcome)).toBe('CONFLICT');
+      expect((outcome as { thrown: DomainError }).thrown.details).toEqual([
+        { path: 'track', code: 'package_creation_off' },
+      ]);
+    } finally {
+      SWITCHES['recitation_programme_enabled'] = 1;
+    }
+    expect(await packagesOfTeacher(teacherId)).toBe(0);
   });
 
-  it('a reactivation against the turn-on waits on the account’s lock, then answers programme_switch_on', async () => {
-    const subjectId = await makeSubject(db);
-    const teacherId = await approvedTeacher(subjectId, 'female');
-    const packageId = await packageRow(teacherId, subjectId, {
-      track: 'ijazah_track',
-      isActive: false,
-    });
-
-    const outcome = await race(turnOn, (tx) =>
-      switchedServiceOn(tx).update(teacherId, { packageId, isActive: true }),
-    );
-
-    expect('thrown' in outcome && outcome.thrown).toMatchObject({
-      code: 'CONFLICT',
-      details: [{ path: 'isActive', code: 'programme_switch_on' }],
-    });
-    expect(await activeOf(packageId)).toBe(false);
-  });
-
-  it('the turn-on against a reactivation that read the switch off waits on the account’s lock, then deactivates it', async () => {
+  it('THE RACE: a reactivation against a switch-off waits on the key, then answers package_creation_off', async () => {
     const subjectId = await makeSubject(db);
     const teacherId = await approvedTeacher(subjectId, 'male');
-    const packageId = await packageRow(teacherId, subjectId, {
-      track: 'ijazah_track',
-      isActive: false,
-    });
-
-    const outcome = await race(
-      (tx) => switchedServiceOn(tx).update(teacherId, { packageId, isActive: true }),
-      turnOn,
-    );
-
-    expect('value' in outcome && outcome.value).toBeGreaterThanOrEqual(1);
-    expect(await activeOf(packageId)).toBe(false);
-  });
-
-  // 006:T004 (SRS DEC-110; Q-D1 (a), the owner's «موافق على الاتنين (أ)», 2026-11-22): a new
-  // old-style ijazah-track package against the turn-on, by a teacher holding none, whose account
-  // the turn-on never locks. Both take the switch's advisory key before reading or writing it.
-  function oldStyleCreation(subjectId: string) {
-    return { ...creation(subjectId), track: 'ijazah_track' as const };
-  }
-
-  async function packagesOfTeacherRows(teacherId: string) {
-    const { rows } = await db.query<{ is_active: boolean }>(
-      'SELECT is_active FROM packages WHERE teacher_user_id = $1',
-      [teacherId],
-    );
-    return rows;
-  }
-
-  it('a create of an old-style ijazah package against the turn-on waits on the switch’s key, then answers programme_switch_on', async () => {
-    const subjectId = await makeSubject(db);
-    const teacherId = await approvedTeacher(subjectId, 'female');
-
-    const outcome = await race(turnOn, (tx) =>
-      switchedServiceOn(tx).create(teacherId, oldStyleCreation(subjectId)),
-    );
-
-    expect('thrown' in outcome && outcome.thrown).toMatchObject({
-      code: 'CONFLICT',
-      details: [{ path: 'track', code: 'programme_switch_on' }],
-    });
-    expect(await packagesOfTeacherRows(teacherId)).toEqual([]);
-  });
-
-  // 006:T004 (the owner's «موافق على التلاتة (أ)», 2026-11-22): the edit that turns a recitation
-  // package of a teacher holding no old-style one to the ijazah track takes the key too.
-  async function recitationOf(teacherId: string, subjectId: string): Promise<string> {
-    return insertRow(db, 'packages', {
-      teacher_user_id: teacherId,
-      subject_id: subjectId,
-      track: 'recitation',
-      is_active: true,
-      session_count: 8,
-      session_duration_minutes: 60,
-      price_piasters: 240_000,
-    });
-  }
-
-  it('a turn of a recitation package to the ijazah track against the turn-on waits on the switch’s key, then answers programme_switch_on', async () => {
-    const subjectId = await makeSubject(db);
-    const teacherId = await approvedTeacher(subjectId, 'female');
-    const packageId = await recitationOf(teacherId, subjectId);
-
-    const outcome = await race(turnOn, (tx) =>
-      switchedServiceOn(tx).update(teacherId, { packageId, track: 'ijazah_track' }),
-    );
-
-    expect('thrown' in outcome && outcome.thrown).toMatchObject({
-      code: 'CONFLICT',
-      details: [{ path: 'track', code: 'programme_switch_on' }],
-    });
-    expect((await rowOf(packageId))?.['track']).toBe('recitation');
-  });
-
-  it('the turn-on against a turn to the ijazah track that read the switch off waits on the switch’s key, then deactivates it', async () => {
-    const subjectId = await makeSubject(db);
-    const teacherId = await approvedTeacher(subjectId, 'male');
-    const packageId = await recitationOf(teacherId, subjectId);
-
-    const outcome = await race(
-      (tx) => switchedServiceOn(tx).update(teacherId, { packageId, track: 'ijazah_track' }),
-      turnOn,
-    );
-
-    expect('value' in outcome && outcome.value).toBeGreaterThanOrEqual(1);
-    expect(await rowOf(packageId)).toMatchObject({ track: 'ijazah_track', is_active: false });
-  });
-
-  it('the turn-on against a create that read the switch off waits on the switch’s key, then deactivates it', async () => {
-    const subjectId = await makeSubject(db);
-    const teacherId = await approvedTeacher(subjectId, 'male');
-
-    const outcome = await race(
-      (tx) => switchedServiceOn(tx).create(teacherId, oldStyleCreation(subjectId)),
-      turnOn,
-    );
-
-    expect('value' in outcome && outcome.value).toBeGreaterThanOrEqual(1);
-    expect(await packagesOfTeacherRows(teacherId)).toEqual([{ is_active: false }]);
+    const packageId = await inactiveProgramme(teacherId, subjectId, 'ijazah_track');
+    const before = await rowOf(packageId);
+    try {
+      const outcome = await race(
+        async (tx) => {
+          await lockProgrammeSwitch(tx, 'ijazah_track');
+        },
+        (tx) => serviceOn(tx).update(teacherId, { packageId, isActive: true }),
+        // The switch-off's value, written under the key and committed with it.
+        () => {
+          SWITCHES['programme_enabled'] = 0;
+        },
+      );
+      expect(refusalOf(outcome)).toBe('CONFLICT');
+      expect((outcome as { thrown: DomainError }).thrown.details).toEqual([
+        { path: 'isActive', code: 'package_creation_off' },
+      ]);
+    } finally {
+      SWITCHES['programme_enabled'] = 1;
+    }
+    expect(await rowOf(packageId)).toEqual(before);
   });
 });
 
-// 006:T004 (R-503; ERD section 15 rules 73 and 74; the owner's «موافق على التلاتة (أ)»,
-// 2026-11-22): a programme package's row as catalog's store writes it, over the real check. The
-// insert writes `is_programme`, the three prices and the old three NULL; a recitation package
-// turned into a programme one keeps one shape, its old three NULL, and its prices change in place.
 describe('a programme package’s row against rule 73 (006:T004)', () => {
   const PRICES = {
     m30_piasters: piasters(20_000),

@@ -92,19 +92,10 @@ export interface SettingsAdministrationDependencies {
   /** The writer on the call's transaction (`new SettingsRepository(tx)`, bound in `index.ts`). */
   readonly writerOn: (tx: Transaction) => SettingsWriter;
   /**
-   * 006:T002 (SRS DEC-110; Q-3 (a)(a)): catalog's entry, which deactivates every old-style ijazah
-   * package on the change's transaction and answers how many, called when `programme_enabled`
-   * turns from off to on (bound in `index.ts`).
-   */
-  readonly retirePreProgrammeIjazahPackages: (
-    tx: Transaction,
-    // 006:T028 (B-FA; SRS DEC-116, FR-752): the track whose switch turned on.
-    track?: PackageTrack,
-  ) => Promise<number>;
-  /**
    * 006:T004 (SRS DEC-110; Q-D1 (a)): catalog's programme-switch advisory key, taken on the keyed
-   * transaction before `programme_enabled` is written, ahead of its row and the accounts the
-   * turn-on locks (kernel.md, the 006:T004 row; bound in `index.ts`).
+   * transaction before `programme_enabled` is written, ahead of its row (kernel.md, the 006:T004
+   * row; bound in `index.ts`). 006:T034 (FR-764): every create takes it too, so a create and a
+   * switch-off never cross.
    */
   readonly lockProgrammeSwitch: (tx: Transaction, track?: PackageTrack) => Promise<void>;
 }
@@ -130,11 +121,6 @@ export type SettingChange = {
   readonly key: string;
   readonly before: SettingJson;
   readonly after: SettingJson;
-  /**
-   * 006:T002 (Q-3 (a)(a)): set only when the change turned the programme's switch on, the old-style
-   * ijazah packages it deactivated, for the router's `packages.retired_by_switch` entry.
-   */
-  readonly retiredPackages?: number;
 };
 
 export interface SettingsAdministration {
@@ -151,7 +137,7 @@ export interface SettingsAdministration {
 
 const UPDATE_SCOPE = 'settings.update';
 
-/** 006:T002 (SRS §3.14, DEC-94; I-3): the programme's switch's «on». */
+/** 006:T002 (SRS §3.14, DEC-94; I-3): the programme's switch's «on» (006:T034: creation's). */
 const PROGRAMME_ON = 1;
 
 /**
@@ -161,11 +147,6 @@ const PROGRAMME_ON = 1;
 function switchTrackOf(key: string): PackageTrack | null {
   const tracks = Object.keys(PROGRAMME_ENABLED_SETTINGS) as PackageTrack[];
   return tracks.find((track) => PROGRAMME_ENABLED_SETTINGS[track] === key) ?? null;
-}
-
-/** Whether the change turns a programme switch from off (or no value) to on (DEC-110, DEC-116). */
-function turnsProgrammeOn(key: string, before: unknown, after: StoredValue): boolean {
-  return switchTrackOf(key) !== null && after === PROGRAMME_ON && before !== PROGRAMME_ON;
 }
 
 /**
@@ -209,7 +190,6 @@ export function createSettingsAdministration({
   idempotency,
   log,
   writerOn,
-  retirePreProgrammeIjazahPackages,
   lockProgrammeSwitch,
 }: SettingsAdministrationDependencies): SettingsAdministration {
   return {
@@ -271,32 +251,11 @@ export function createSettingsAdministration({
           const track = switchTrackOf(key);
           if (track !== null) await lockProgrammeSwitch(keyed, track);
           const { before } = await writerOn(keyed).update(key, after, adminId);
-          if (track === null || !turnsProgrammeOn(key, before, after)) {
-            return { key, before: before as SettingJson, after };
-          }
-          // 006:T002 (DEC-110): on the change's own transaction, after the value is written;
-          // 006:T028 (DEC-116): the old packages of the track whose switch turned on.
-          const retiredPackages = await retirePreProgrammeIjazahPackages(keyed, track);
-          return { key, before: before as SettingJson, after, retiredPackages };
+          // 006:T034 (FR-764; SRS DEC-110's note): a turn-on deactivates nothing.
+          return { key, before: before as SettingJson, after };
         },
       );
-      if (!replayed) {
-        log.info({ adminId, key }, 'A setting was changed');
-        if (outcome.retiredPackages !== undefined) {
-          const track = switchTrackOf(key);
-          if (track === 'recitation') {
-            log.info(
-              { adminId, track, count: outcome.retiredPackages },
-              'A programme switch deactivated its track’s old packages',
-            );
-          } else {
-            log.info(
-              { adminId, count: outcome.retiredPackages },
-              'The programme switch deactivated the old ijazah packages',
-            );
-          }
-        }
-      }
+      if (!replayed) log.info({ adminId, key }, 'A setting was changed');
       return { ...outcome, replayed };
     },
   };

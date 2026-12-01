@@ -813,15 +813,16 @@ read «ماتمّتش (باتفاق الطرفين)» and offers a make-up; the 
   > *(Note 2026-12-01, the switches redesigned; FR-764.)* `programme_enabled` and `recitation_programme_enabled` stay
   > top switches with their typed word; their meaning is now «creating new packages in the track» (FR-764).
 
-**The creation switches (added 2026-12-01, the owner, typed in B-FA's implementing session 2026-12-01: «يعم الباقة الجديدة هي المعتمدة في المسار مفيش حاجة اسمها مسار قديم بدون برنامج خلاص انساه / ومفيش حاجة اسمها يقدروا يعملوا البرنامج القديم بعد الوقف / انا عايز زرارين زر بيوقف انشاء باقات مسار تسميع جديدة عند فتحه وزر بيوقف انشاء باقات اجازة جديدة عند فتحه / بنفس مواصفات الازرار لكن زر البرنامج ده مينفعش»; his «ايوة صح» on the three points (on = new packages may be created, off = refused; off, existing packages stay shown and bookable and running enrollments go on; both on by default); his «موافق عالاتنين» on a teacher's own inactive package reactivated while off; SRS DEC-94's, DEC-110's and DEC-116's notes)**
+**The creation switches (added 2026-12-01, the owner, typed in B-FA's implementing session 2026-12-01: «يعم الباقة الجديدة هي المعتمدة في المسار مفيش حاجة اسمها مسار قديم بدون برنامج خلاص انساه / ومفيش حاجة اسمها يقدروا يعملوا البرنامج القديم بعد الوقف / انا عايز زرارين زر بيوقف انشاء باقات مسار تسميع جديدة عند فتحه وزر بيوقف انشاء باقات اجازة جديدة عند فتحه / بنفس مواصفات الازرار لكن زر البرنامج ده مينفعش»; his «ايوة صح» on the three points (on = new packages may be created, off = refused; off, existing packages stay shown and bookable and running enrollments go on; both on by default); on a teacher's own inactive package reactivated while off, his «لا مينفعش يفتحها», typed in B-FA's review session 2026-12-01 (it replaced his «موافق عالاتنين», «allowed»); SRS DEC-94's, DEC-110's and DEC-116's notes)**
 
 - **FR-764**: Every new package, in either track, MUST be a programme package (its three prices); the old-style shape
   MUST be refused. `programme_enabled` (ijazah track) and `recitation_programme_enabled` (recitation) MUST mean
   «creating new packages in the track», 1 by default: while one is 0, `teacher.packages.create` in its track MUST be
   refused `CONFLICT` `package_creation_off`, writing nothing, the switch read under the create's locks (its advisory
   key, before the account), so a create racing a switch-off either commits whole or is refused. Off refuses creation
-  only: existing packages MUST stay shown and bookable, running enrollments, `bookAgain`, the renewal and the free
-  offer MUST go on, and a teacher's own inactive package MAY be reactivated. No reader other than the create gates on
+  and reactivation only: a teacher's own inactive package MUST NOT be made active (refused `package_creation_off` on
+  `isActive`, read under the same keys); active packages MUST stay shown and bookable, and running enrollments,
+  `bookAgain`, the renewal and the free offer MUST go on. No reader other than the create and the reactivation gates on
   them; `platform.publicConfig` MUST answer `packageCreation` (`ijazah`, `recitation`) from them, so the phone
   disables «create package» beforehand. A turn-on MUST deactivate nothing and record no `packages.retired_by_switch`.
 

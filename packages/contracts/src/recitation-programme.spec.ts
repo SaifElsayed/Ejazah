@@ -89,12 +89,12 @@ describe('booking.programme.bookAgain (FR-761)', () => {
     expect(idempotentProcedures).toContain('booking.programme.bookAgain');
   });
 
-  it('answers the confirmed enrollment, and refuses `assessment_needed` or `programme_disabled`', () => {
+  it('answers the confirmed enrollment, and refuses `assessment_needed` or `feature_off`', () => {
     expect(bookAgainOutput.parse({ enrollmentId: HOLD })).toStrictEqual({ enrollmentId: HOLD });
     // 006:T033 (B-FA lane k, rule d): the switch's own cause, `feature_off` (FR-763).
     expect(bookAgainRefusal.options).toStrictEqual([
       'assessment_needed',
-      'programme_disabled',
+      // 006:T034 (B-FA lane k, rule d; FR-764): `programme_disabled` removed.
       'feature_off',
     ]);
   });

@@ -1,11 +1,8 @@
 // 006:T028 of specs/006-programme (B-FA; SRS DEC-116, FR-752; the conflict check's §2.4a; lane r's
-// brief, «Points to hold»): turning `recitation_programme_enabled` from 0 to 1 deactivates every
-// old-style recitation package (`is_programme = false`) through catalog's entry, on the change's own
-// keyed transaction, after the value is written, under the recitation switch's own advisory key; the
-// change answers the count for the router's one `packages.retired_by_switch` audit entry and logs one
-// line `{ adminId, track, count }`. No row is deleted (catalog's update deactivates). Turning it off,
-// 1 over 1 and a replay retire nothing; the ijazah switch keeps its own key and retires its own track
-// (006:T002, `settings.service.spec.ts`).
+// brief, «Points to hold»): `recitation_programme_enabled` is changed under its own advisory key, the
+// ijazah switch under its own. 006:T034 (B-FA lane k, rule d; FR-764; SRS DEC-110's note): the
+// switches mean «creating new packages», so a turn-on retires nothing: the retirement's cases are
+// replaced by «nothing retired».
 import type { PackageTrack } from '@ijazah/contracts';
 import { describe, expect, it } from 'vitest';
 
@@ -46,10 +43,6 @@ function administration(before: unknown, { replay }: { readonly replay?: unknown
         return { before };
       },
     }),
-    retirePreProgrammeIjazahPackages: async (tx: unknown, track?: PackageTrack) => {
-      reached.push(['retire', tx, track]);
-      return 4;
-    },
     lockProgrammeSwitch: async (tx: unknown, track?: PackageTrack) => {
       reached.push(['lockSwitch', tx, track]);
     },
@@ -59,32 +52,23 @@ function administration(before: unknown, { replay }: { readonly replay?: unknown
 }
 
 describe('settings.update of the recitation programme’s switch (006:T028, FR-752)', () => {
-  it('turned on from 0: the recitation key, the write, then the old recitation packages retired, the count answered', async () => {
-    const { service, reached } = administration(0);
+  // 006:T034 (B-FA lane k, rule d; FR-764; SRS DEC-110's note): the turn-on retires nothing now; the
+  // turn-on's retirement and its count line are removed with `retirePreProgrammeIjazahPackages`.
+  it('turned on from 0: the recitation key and the write, nothing retired', async () => {
+    const { service, reached, lines } = administration(0);
     expect(await service.update(TX, ADMIN, TURN_ON)).toEqual({
       key: 'recitation_programme_enabled',
       before: 0,
       after: 1,
-      retiredPackages: 4,
       replayed: false,
     });
     expect(reached).toEqual([
       ['runOn', TX],
       ['lockSwitch', KEYED, 'recitation'],
       ['update', KEYED, 'recitation_programme_enabled', 1],
-      ['retire', KEYED, 'recitation'],
     ]);
-  });
-
-  it('logs one line of the administrator, the track and the count', async () => {
-    const { service, lines } = administration(0);
-    await service.update(TX, ADMIN, TURN_ON);
     expect(lines).toEqual([
       [{ adminId: ADMIN, key: 'recitation_programme_enabled' }, 'A setting was changed'],
-      [
-        { adminId: ADMIN, track: 'recitation', count: 4 },
-        'A programme switch deactivated its track’s old packages',
-      ],
     ]);
   });
 
@@ -104,19 +88,18 @@ describe('settings.update of the recitation programme’s switch (006:T028, FR-7
     }
   });
 
-  it('the ijazah switch takes its own key and retires its own track', async () => {
+  it('the ijazah switch takes its own key, nothing retired (006:T034)', async () => {
     const { service, reached } = administration(0);
     await service.update(TX, ADMIN, { ...TURN_ON, key: 'programme_enabled' });
     expect(reached).toEqual([
       ['runOn', TX],
       ['lockSwitch', KEYED, 'ijazah_track'],
       ['update', KEYED, 'programme_enabled', 1],
-      ['retire', KEYED, 'ijazah_track'],
     ]);
   });
 
-  it('a replay retires nothing again and answers the first count', async () => {
-    const first = { key: 'recitation_programme_enabled', before: 0, after: 1, retiredPackages: 4 };
+  it('a replay answers the first change and does nothing again', async () => {
+    const first = { key: 'recitation_programme_enabled', before: 0, after: 1 };
     const { service, reached } = administration(0, { replay: first });
     expect(await service.update(TX, ADMIN, TURN_ON)).toEqual({ ...first, replayed: true });
     expect(reached).toEqual([['runOn', TX]]);

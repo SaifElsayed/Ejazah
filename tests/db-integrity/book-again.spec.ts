@@ -15,7 +15,7 @@
 //     month count (rule 92).
 //   - `assessment_needed`: a student this teacher never assessed; nothing written, the hold
 //     untouched. Red under M-r1 «the pair's assessment not read».
-//   - `programme_disabled`: the recitation switch off; nothing written.
+//   - 006:T034: the recitation creation switch off books as on (`programme_disabled` removed).
 //   - A double tap with one key answers the first's enrollment.
 //   - 006:T033 (B-FA lane k; FR-763; the owner's «موافق على كله», 2026-12-01): `book_again_enabled`
 //     off refuses `feature_off`, nothing written, the hold untouched; a programme booked before the
@@ -479,27 +479,29 @@ describe('booking.programme.bookAgain (006:T028, FR-761)', () => {
     });
   });
 
-  it('refuses `programme_disabled` while the recitation switch is off, nothing written', async () => {
+  // 006:T034 (B-FA lane k, rule d; FR-764; the owner's «ايوة صح», 2026-12-01): the recitation switch
+  // is «creating new recitation packages» now, so off it refuses no booking: `programme_disabled` is
+  // removed and the later package is booked as with it on. Red first on the code that refused.
+  it('holds and books with no assessment while the recitation creation switch is off (006:T034)', async () => {
     const on = await teacher();
     const student = await person();
     await assessedBefore(on, student);
-    const asked = await hold(student, on);
     SETTINGS.recitation_programme_enabled = 0;
     try {
-      expect(
-        await causeOf(
-          services().bookAgain(studentOf(student), {
-            ...asked,
-            idempotencyKey: `again-${randomUUID()}`,
-          }),
-        ),
-      ).toBe('programme_disabled');
+      // An existing programme package stays bookable: its hold is placed while the switch is off.
+      const asked = await hold(student, on);
+      await expect(
+        services().bookAgain(studentOf(student), {
+          ...asked,
+          idempotencyKey: `again-${randomUUID()}`,
+        }),
+      ).resolves.toMatchObject({ enrollmentId: expect.any(String) });
     } finally {
       SETTINGS.recitation_programme_enabled = 1;
     }
     expect(
       await database.enrollment.count({ where: { studentUserId: student, status: 'confirmed' } }),
-    ).toBe(0);
+    ).toBe(1);
   });
 
   it('answers a double tap with one key with the first’s enrollment, one programme written', async () => {

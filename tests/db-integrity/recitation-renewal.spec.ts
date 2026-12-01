@@ -437,6 +437,21 @@ describe('the renewal at the end (006:T028, FR-754; B-FA lane r2: the enrollment
     expect(await database.session.count({ where: { enrollmentId: renewal?.id ?? '' } })).toBe(0);
   });
 
+  // 006:T034 (B-FA lane k; FR-764; the owner's «ايوة صح», 2026-12-01): the recitation switch is
+  // «creating new recitation packages»; off, a running enrollment's renewal opens as before.
+  it('opens it with the recitation creation switch off (006:T034)', async () => {
+    const on = await teacher();
+    const student = await person();
+    const ended = await programmeOf(on, student, 'confirmed', true);
+    SETTINGS.recitation_programme_enabled = 0;
+    try {
+      await database.$transaction((tx: Transaction) => sideWithRenewal().complete(tx, ended));
+    } finally {
+      SETTINGS.recitation_programme_enabled = 1;
+    }
+    expect((await renewalOf(on, student))?.programme).toMatchObject({ state: 'offered' });
+  });
+
   it('opens none with the enrollment’s switch off, whatever another enrollment of the package says', async () => {
     const on = await teacher();
     const student = await person();

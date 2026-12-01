@@ -345,10 +345,12 @@ describe('discovery and the programme package (006:T004)', () => {
     ]);
   });
 
-  it('shows no programme package on the profile while the switch is off', async () => {
+  // 006:T034 (B-FA lane k, rule d; FR-764): the switch is «creating new packages» and closes nothing
+  // here; only the fee unset closes the programme.
+  it('shows the programme package on the profile while the creation switch is off (006:T034)', async () => {
     const { service } = profile({ enabled: 0, fee: 50_000 });
     const { packages } = await service.teacher(TX, MALE, { teacherId: TEACHER });
-    expect(packages.map(({ packageId }) => packageId)).toEqual([PACKAGE]);
+    expect(packages).toHaveLength(2);
   });
 
   it('shows no programme package on the profile while the assessment’s price is 0', async () => {
@@ -428,8 +430,8 @@ describe('discovery and the programme package (006:T004)', () => {
     expect(tabs?.[0]).toEqual({ subjectId: null, count: 2 });
   });
 
-  it('lists no teacher for a programme package, counts none and prices none, while the switch is off', async () => {
-    const { asked, service } = browsing({ enabled: 0, fee: 50_000 });
+  it('lists no teacher for a programme package, counts none and prices none, while the fee is 0', async () => {
+    const { asked, service } = browsing({ enabled: 1, fee: 0 });
     const { cards, tabs } = await service.browse(TX, MALE, {});
     expect(asked[0]?.candidateIds).toEqual([TEACHER]);
     expect(shown(cards)).toEqual([
@@ -440,6 +442,13 @@ describe('discovery and the programme package (006:T004)', () => {
     expect(asked[1]?.candidateIds).toEqual([]);
   });
 
+  // 006:T034 (rule d; FR-764): the creation switch off lists them as open.
+  it('lists a programme package’s teacher while the creation switch is off (006:T034)', async () => {
+    const { asked, service } = browsing({ enabled: 0, fee: 50_000 });
+    await service.browse(TX, MALE, {});
+    expect(asked[0]?.candidateIds).toHaveLength(2);
+  });
+
   it('lists no teacher for a programme package while the assessment’s price is 0', async () => {
     const { asked, service } = browsing({ enabled: 1, fee: 0 });
     await service.browse(TX, MALE, {});
@@ -447,7 +456,8 @@ describe('discovery and the programme package (006:T004)', () => {
   });
 
   it('gives the riwaya filter no value of a teacher of a programme package alone while it is closed', async () => {
-    const { service } = browsing({ enabled: 0, fee: 50_000 });
+    // 006:T034 (rule d): closed by the fee unset; the creation switch closes nothing.
+    const { service } = browsing({ enabled: 1, fee: 0 });
     await expect(service.filters(TX, MALE, { subjectId: SUBJECT.id })).resolves.toEqual({
       riwayas: ['حفص'],
     });
