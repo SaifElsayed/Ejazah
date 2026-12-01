@@ -20,6 +20,7 @@
 // or a close ends it); in live mode with the teacher's payout account unverified at that instant,
 // the item once per deadline, in place of the lapse, and never a lapse; otherwise the lapse,
 // `offer_lapsed`.
+import { RECITATION_SESSIONS_PER_WEEKLY_TIME } from '@ijazah/contracts';
 import {
   addDays,
   addHours,
@@ -417,8 +418,8 @@ export function nextOccurrenceAt(
 // enrollment. An enrollment has one weekly time today (`enrollments.slot_id`); several per enrollment
 // are a later batch, which this count reads from. The ijazah track keeps the contract's bound.
 
-/** A month's sessions per weekly time: 4 weeks. */
-export const RECITATION_SESSIONS_PER_WEEKLY_TIME = 4;
+/** A month's sessions per weekly time: 4 weeks (the contract's definition). */
+export { RECITATION_SESSIONS_PER_WEEKLY_TIME };
 
 /** The weekly times of one enrollment: its one slot (`enrollments.slot_id`). */
 export const WEEKLY_TIMES_PER_ENROLLMENT = 1;

@@ -24,6 +24,14 @@ import { packageTrack, programmePrices, sessionLengthMinutes } from './packages.
  */
 export const MAX_PROGRAMME_SESSION_COUNT = 200;
 
+/**
+ * 006:T035 (FR-765; the owner's «التسميع بيبقى بالشهر», 2026-12-01): a recitation offer is one month,
+ * and a month is 4 weeks, so 4 sessions per weekly time of the enrollment. A definition of the
+ * contract, as `MAX_PROGRAMME_SESSION_COUNT` is (the magic-number gate keeps such units outside the
+ * modules), not an operational number.
+ */
+export const RECITATION_SESSIONS_PER_WEEKLY_TIME = 4;
+
 /** The longest text of the offer and of a request, in characters (ERD section 15 rules 78 and 80). */
 export const PROGRAMME_TEXT_MAX_LENGTH = 500;
 
