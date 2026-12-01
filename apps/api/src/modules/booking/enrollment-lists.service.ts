@@ -121,6 +121,7 @@ import {
   type EnrollmentSessionRow,
   isDisputed,
   latestEndCaseOf,
+  notHeldAgreedOf,
   pendingCancellationsAmong,
   postponementsAmong,
   remedyStatusesAmong,
@@ -131,6 +132,7 @@ import {
   type WindowDays,
   windowDaysOf,
 } from '../sessions/index.js';
+import { agreedClaimsAmong } from './assessment-claims.repository.js';
 import {
   activeEnrollmentsOfStudent,
   activeEnrollmentsOfTeacher,
@@ -228,6 +230,11 @@ export interface EnrollmentListsStore {
     tx: Transaction,
     sessionIds: readonly string[],
   ): Promise<ReadonlyMap<string, NonNullable<ListedSession['postponement']>>>;
+  /**
+   * 006:T029 (B-FA lane k; Q-p9 (a)): of `enrollmentIds`' sessions, those whose «did not happen»
+   * claim was agreed, by `sessions.get`'s own rule (`notHeldAgreedOf`); one read for them all.
+   */
+  notHeldAgreedAmong(tx: Transaction, enrollmentIds: readonly string[]): Promise<ReadonlySet<string>>;
   /** 004:T060: whether the enrollment's complaint of the teacher's absence is open (moderation's). */
   complaintOpenOf(tx: Transaction, enrollmentId: string): Promise<boolean>;
   /** 004:T074: of `enrollmentIds`, each one's compensation cases, newest first (moderation's). */
@@ -271,6 +278,13 @@ export const enrollmentListsStore: Omit<EnrollmentListsStore, JoinedEntries> = {
   pendingCancellationsOf: pendingCancellationsAmong,
   remedyStatusesOf: remedyStatusesAmong,
   postponementsOf: postponementsAmong,
+  // 006:T029 (B-FA lane k; Q-p9 (a)): booking's own claim columns, through sessions' rule.
+  notHeldAgreedAmong: async (tx, enrollmentIds) =>
+    new Set(
+      (await agreedClaimsAmong(tx, enrollmentIds)).flatMap((claim) =>
+        notHeldAgreedOf(claim, claim.sessionId) === null ? [] : [claim.sessionId],
+      ),
+    ),
   complaintOpenOf: async (tx, enrollmentId) => (await openComplaintOf(tx, enrollmentId)) !== null,
   casesAmong: compensationCasesAmong,
 };
@@ -347,6 +361,8 @@ function listedSessionOf(
   remedies: ReadonlyMap<string, NonNullable<ListedSession['remedyStatus']>>,
   // 003:T112 (FR-POSTPONE-5): the postponement that moved each session.
   postponements: ReadonlyMap<string, NonNullable<ListedSession['postponement']>>,
+  // 006:T029 (Q-p9 (a)): the sessions whose «did not happen» claim was agreed.
+  agreed: ReadonlySet<string>,
 ): ListedSession {
   const remedyStatus = remedies.get(session.id);
   const postponement = postponements.get(session.id);
@@ -363,6 +379,7 @@ function listedSessionOf(
     disputed: isDisputed(session.status),
     ...(remedyStatus === undefined ? {} : { remedyStatus }),
     ...(postponement === undefined ? {} : { postponement }),
+    ...(agreed.has(session.id) ? { notHeldAgreed: true } : {}),
   };
 }
 
@@ -417,6 +434,8 @@ interface ItemContext {
   readonly remedies: ReadonlyMap<string, NonNullable<ListedSession['remedyStatus']>>;
   /** 003:T112: the sessions' postponements. */
   readonly postponements: ReadonlyMap<string, NonNullable<ListedSession['postponement']>>;
+  /** 006:T029 (Q-p9 (a)): the sessions whose «did not happen» claim was agreed. */
+  readonly agreed: ReadonlySet<string>;
   readonly now: Date;
   /** 004:T074: the paused enrollments, answered with no session. */
   readonly paused: ReadonlySet<string>;
@@ -433,13 +452,15 @@ async function contextOf(
   windowDays: WindowDays,
 ): Promise<ItemContext> {
   const enrollmentIds = rows.map(({ id }) => id);
-  const [sessions, names, subjects, paused, programmes] = await Promise.all([
+  const [sessions, names, subjects, paused, programmes, agreed] = await Promise.all([
     store.sessionsOf(tx, enrollmentIds),
     store.namesOf(tx, [...new Set(rows.map(otherParty))]),
     store.subjectsOf(tx, [...new Set(rows.map(({ snapshotSubjectId }) => snapshotSubjectId))]),
     pausedAmong(tx, store, rows, now, windowDays),
     // 006:T019, T020 (Q-3 (a)): one read for every enrollment answered.
     store.programmesOf(tx, enrollmentIds),
+    // 006:T029 (Q-p9 (a)): one read for every enrollment answered.
+    store.notHeldAgreedAmong(tx, enrollmentIds),
   ]);
   const sessionIds = [...sessions.values()].flatMap((rows) => rows.map(({ id }) => id));
   const [pending, remedies, postponements] = await Promise.all([
@@ -447,7 +468,18 @@ async function contextOf(
     store.remedyStatusesOf(tx, sessionIds),
     store.postponementsOf(tx, sessionIds),
   ]);
-  return { sessions, names, subjects, pending, remedies, postponements, now, paused, programmes };
+  return {
+    sessions,
+    names,
+    subjects,
+    pending,
+    remedies,
+    postponements,
+    agreed,
+    now,
+    paused,
+    programmes,
+  };
 }
 
 function coreOf(row: ListedEnrollmentRow, context: ItemContext): ItemCore {
@@ -470,6 +502,7 @@ function coreOf(row: ListedEnrollmentRow, context: ItemContext): ItemCore {
             context.pending,
             context.remedies,
             context.postponements,
+            context.agreed,
           ),
         }),
     ...(paused || progress.last === undefined
@@ -480,6 +513,7 @@ function coreOf(row: ListedEnrollmentRow, context: ItemContext): ItemCore {
             context.pending,
             context.remedies,
             context.postponements,
+            context.agreed,
           ),
         }),
     upcoming: progress.upcoming,
@@ -497,7 +531,7 @@ function coreOf(row: ListedEnrollmentRow, context: ItemContext): ItemCore {
 function detailSessionsOf(row: ListedEnrollmentRow, context: ItemContext): ListedSession[] {
   if (context.paused.has(row.id)) return [];
   return (context.sessions.get(row.id) ?? []).map((one) =>
-    listedSessionOf(one, context.pending, context.remedies, context.postponements),
+    listedSessionOf(one, context.pending, context.remedies, context.postponements, context.agreed),
   );
 }
 
@@ -753,6 +787,11 @@ export async function teacherTodayOf(
     tx,
     day.map(({ id }) => id),
   );
+  // 006:T029 (Q-p9 (a)): one read for the day's enrollments.
+  const agreed = await store.notHeldAgreedAmong(
+    tx,
+    rows.map(({ id }) => id),
+  );
   return {
     localDate,
     timezone,
@@ -762,7 +801,7 @@ export async function teacherTodayOf(
       if (row === undefined || paused.has(row.id)) return [];
       return [
         {
-          ...listedSessionOf(session, pending, remedies, postponements),
+          ...listedSessionOf(session, pending, remedies, postponements, agreed),
           enrollmentId: row.id,
           student: studentOf(names, row.studentUserId),
           summary: termsOf(row, subjects),

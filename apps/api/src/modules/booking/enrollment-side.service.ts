@@ -90,10 +90,12 @@ import {
 } from './enrollment-side.repository.js';
 import { FIRST_SESSION_LEAD_SETTING, firstSessionLeadHours } from './nearest-slot.service.js';
 import {
+  answerHoursOf,
   closeProgrammes,
   NO_TIME_CANCEL_DAYS_SETTING,
   noProgrammeCardYet,
   noTimeCancelOpensAtFor,
+  offerStageOverAt,
   type ProgrammeCloseDependencies,
   returnFreeAssessment,
 } from './programme-close.service.js';
@@ -103,7 +105,7 @@ import {
   recordNotHeldAnswer,
   recordNotHeldClaim,
 } from './assessment-claims.repository.js';
-import { programmeTimesOf } from './programmes.service.js';
+import { PROGRAMME_OFFER_HOURS_SETTING, programmeTimesOf } from './programmes.service.js';
 import { packageSessionsOn } from './session-overlap.service.js';
 import {
   isFreeOn,
@@ -266,6 +268,13 @@ export function createEnrollmentSide({
     markPostponed: (tx, id, party, at) => markAssessmentPostponed(tx, id, party, at),
     recordClaim: (tx, id, claim) => recordNotHeldClaim(tx, id, claim),
     recordAnswer: (tx, id, answer, at) => recordNotHeldAnswer(tx, id, answer, at),
+    // 006:T029 amended (B-FA lane k; FR-756's note): the «agreed» answer's stage, by
+    // `programme.offer`'s own rules, under the caller's lock on the programme's row.
+    offerStageOver: async (tx, id, at) =>
+      offerStageOverAt(tx, id, at, {
+        offerHours: await settings.read(PROGRAMME_OFFER_HOURS_SETTING, positiveWhole),
+        answerHours: await answerHoursOf(settings),
+      }),
     // FR-744: only a programme awaiting its offer, so the session in hand is its assessment.
     returnFreeAssessment: async (tx, id, reason) =>
       (await assessmentRowOf(tx, id))?.state === 'awaiting_offer' &&

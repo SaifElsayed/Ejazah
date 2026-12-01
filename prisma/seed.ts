@@ -239,6 +239,9 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   ['assessment_no_time_cancel_days', 3],
   // 006:T028 (B-FA; SRS §3.14, DEC-116): a recitation renewal's days to pay from its opening (131 → 132).
   ['renewal_pay_days', 5],
+  // 006:T033 (B-FA; SRS §3.14, DEC-116's note; FR-763): the later package booked with no assessment,
+  // one of the top switches, on (132 → 133).
+  ['book_again_enabled', 1],
   // T001 (Phase 3, specs/004-sessions/data-model.md §4).
   ['session_evaluation_delay_minutes', 2],
   ['rate_limit_chat_message', { limit: 30, window_seconds: 60 }],

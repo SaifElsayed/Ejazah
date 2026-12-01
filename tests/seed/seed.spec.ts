@@ -434,7 +434,7 @@ describe('the seed (T074)', () => {
     // + makeup_fallback_lookback_days (113 + 1). 006:T024 (B-FA; SRS DEC-115 to DEC-118): + the
     // fourteen of the conflict check's §2.5 (114 + 14). 006:T025: + rate_limit_free_offer_switch (128 + 1).
     // 006:T029: + rate_limit_assessment_not_held (129 + 1), + assessment_no_time_cancel_days (130 + 1).
-    // 006:T028: + renewal_pay_days (131 + 1).
-    expect(counts).toEqual([{ subjects: '5', settings: '132', admins: '1' }]);
+    // 006:T028: + renewal_pay_days (131 + 1). 006:T033: + book_again_enabled (132 + 1).
+    expect(counts).toEqual([{ subjects: '5', settings: '133', admins: '1' }]);
   });
 });

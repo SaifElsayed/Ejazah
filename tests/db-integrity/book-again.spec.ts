@@ -17,6 +17,12 @@
 //     untouched. Red under M-r1 «the pair's assessment not read».
 //   - `programme_disabled`: the recitation switch off; nothing written.
 //   - A double tap with one key answers the first's enrollment.
+//   - 006:T033 (B-FA lane k; FR-763; the owner's «موافق على كله», 2026-12-01): `book_again_enabled`
+//     off refuses `feature_off`, nothing written, the hold untouched; a programme booked before the
+//     switch-off goes on (its offer sent, its pay admitted after it); THE RACE: a switch-off committed
+//     while the booking waits on the student's account is honoured (the switch read under the locks,
+//     at the decision), never a booking decided on a switch read before them. Red first: M-k1 (no
+//     switch read) and M-k2 (the switch read before the transaction).
 //
 // The suite removes every row it wrote through an OWNER connection afterwards.
 // @module-tag database (T124: skipped unless IJAZAH_DB_SPECS=1)
@@ -26,6 +32,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
+  checkedProgrammePay,
   createBookAgainServices,
   createEnrollmentSide,
   createProgrammeServices,
@@ -33,6 +40,7 @@ import {
 import { createChatServices } from '../../apps/api/src/modules/chat/index.js';
 import {
   type CheckoutServices,
+  checkoutOrdersAmong,
   createCheckoutServices,
   payableProgrammeOrderAmong,
   programmeOfferAmountsOf,
@@ -44,6 +52,7 @@ import {
   openDatabase,
   type Transaction,
 } from '../../apps/api/src/platform/db/prisma.repository.js';
+import { lockRows } from '../../apps/api/src/platform/db/row-lock.js';
 import { specDatabaseUrl } from '../../apps/api/src/platform/db/spec-database.fixtures.js';
 import { DomainError } from '../../apps/api/src/platform/errors/domain-error.js';
 import type { RequesterGender } from '../../apps/api/src/platform/guards/requester-gender.js';
@@ -80,6 +89,8 @@ const SETTINGS: Record<string, unknown> = {
   programme_pay_rest_hours: 48,
   chat_page_size: 50,
   document_link_ttl_seconds: 300,
+  // 006:T033 (FR-763): the booking's own switch, on unless a case turns it off.
+  book_again_enabled: 1,
 };
 const settings: SettingsReader = {
   async read(key, schema) {
@@ -508,5 +519,166 @@ describe('booking.programme.bookAgain (006:T028, FR-761)', () => {
         where: { assessmentKind: 'none', enrollment: { studentUserId: student } },
       }),
     ).toBe(1);
+  });
+});
+
+
+// 006:T033 of specs/006-programme (B-FA lane k; FR-763; SRS DEC-116's note; kernel.md's `bookAgain`
+// row; the owner's «موافق على كله», 2026-12-01).
+describe('booking.programme.bookAgain behind book_again_enabled (006:T033, FR-763)', () => {
+  const offerOf = (enrollmentId: string, teacherId: string) =>
+    createProgrammeServices({
+      idempotency,
+      settings,
+      amounts: programmeOfferAmountsOf,
+      log: { info: () => undefined },
+    }).offer(
+      teacherId,
+      {
+        enrollmentId,
+        level: 'يحفظ جزء تبارك',
+        readiness: 'جاهز',
+        expectedLength: 'عشرة أشهر',
+        durationMinutes: 45,
+        sessionCount: 40,
+        idempotencyKey: `again-offer-${randomUUID()}`,
+      },
+      noLive,
+    );
+
+  it('refuses feature_off while the switch is off: nothing written, the hold untouched', async () => {
+    const on = await teacher();
+    const student = await person();
+    await assessedBefore(on, student);
+    const asked = await hold(student, on);
+    SETTINGS.book_again_enabled = 0;
+    try {
+      expect(
+        await causeOf(
+          services().bookAgain(studentOf(student), {
+            ...asked,
+            idempotencyKey: `again-${randomUUID()}`,
+          }),
+        ),
+      ).toBe('feature_off');
+    } finally {
+      SETTINGS.book_again_enabled = 1;
+    }
+    expect(
+      await database.enrollment.count({ where: { studentUserId: student, status: 'confirmed' } }),
+    ).toBe(0);
+    expect(
+      await database.slotHold.findUniqueOrThrow({
+        where: { id: asked.holdId },
+        select: { releasedAt: true, enrollmentId: true },
+      }),
+    ).toEqual({ releasedAt: null, enrollmentId: null });
+    expect(lines).toContainEqual({
+      studentUserId: student,
+      teacherUserId: on.teacherId,
+      cause: 'feature_off',
+    });
+  });
+
+  it('books as today while it is on', async () => {
+    const on = await teacher();
+    const student = await person();
+    await assessedBefore(on, student);
+    const { enrollmentId } = await services().bookAgain(studentOf(student), {
+      ...(await hold(student, on)),
+      idempotencyKey: `again-${randomUUID()}`,
+    });
+    expect(
+      await database.programme.findUniqueOrThrow({
+        where: { enrollmentId },
+        select: { state: true, assessmentKind: true },
+      }),
+    ).toEqual({ state: 'awaiting_offer', assessmentKind: 'none' });
+  });
+
+  it('lets a programme booked before the switch-off go on: its offer sent and its pay admitted after it', async () => {
+    const on = await teacher();
+    const student = await person();
+    await assessedBefore(on, student);
+    const { enrollmentId } = await services().bookAgain(studentOf(student), {
+      ...(await hold(student, on)),
+      idempotencyKey: `again-${randomUUID()}`,
+    });
+    SETTINGS.book_again_enabled = 0;
+    try {
+      await expect(offerOf(enrollmentId, on.teacherId)).resolves.toMatchObject({
+        total_piasters: 1_000_000,
+      });
+      const target = await database.$transaction((tx) =>
+        checkedProgrammePay(
+          tx,
+          { studentUserId: student, enrollmentId, plan: 'in_full' },
+          { orders: checkoutOrdersAmong, log: { info: () => undefined } },
+        ),
+      );
+      expect(target).toBeDefined();
+    } finally {
+      SETTINGS.book_again_enabled = 1;
+    }
+    expect(
+      await database.programme.findUniqueOrThrow({
+        where: { enrollmentId },
+        select: { state: true },
+      }),
+    ).toEqual({ state: 'offered' });
+  });
+
+  it('THE RACE: a switch-off committed while the booking waits on the student’s account refuses it feature_off, nothing written', async () => {
+    const on = await teacher();
+    const student = await person();
+    await assessedBefore(on, student);
+    const asked = await hold(student, on);
+    let letGo: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      letGo = resolve;
+    });
+    let held: () => void = () => undefined;
+    const holding = new Promise<void>((resolve) => {
+      held = resolve;
+    });
+    const holder = database.$transaction(
+      async (tx) => {
+        await lockRows(tx, 'users', [student]);
+        held();
+        await gate;
+      },
+      { timeout: 30_000 },
+    );
+    await holding;
+    let settled = false;
+    const booking = causeOf(
+      services().bookAgain(studentOf(student), {
+        ...asked,
+        idempotencyKey: `again-${randomUUID()}`,
+      }),
+    ).finally(() => {
+      settled = true;
+    });
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 750));
+      const settledWhileHeld = settled;
+      // The switch-off commits while the booking waits on the account.
+      SETTINGS.book_again_enabled = 0;
+      letGo();
+      await holder;
+      expect([settledWhileHeld, await booking]).toEqual([false, 'feature_off']);
+    } finally {
+      letGo();
+      SETTINGS.book_again_enabled = 1;
+    }
+    expect(
+      await database.enrollment.count({ where: { studentUserId: student, status: 'confirmed' } }),
+    ).toBe(0);
+    expect(
+      await database.slotHold.findUniqueOrThrow({
+        where: { id: asked.holdId },
+        select: { releasedAt: true, enrollmentId: true },
+      }),
+    ).toEqual({ releasedAt: null, enrollmentId: null });
   });
 });

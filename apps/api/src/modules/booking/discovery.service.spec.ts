@@ -137,7 +137,9 @@ describe('DiscoveryService.teacher’s bookAgainOpen (B-FA lane x, Q-p4)', () =>
     perSession_piasters: 20_000,
   };
   const profileWith = (packages: unknown[]) => ({ ...PROFILE, packages });
-  function bookAgainWorld(packages: unknown[], held: boolean) {
+  // 006:T033 (B-FA lane k; FR-763): `switchOn`, the switch `book_again_enabled`, on unless a case
+  // turns it off.
+  function bookAgainWorld(packages: unknown[], held: boolean, switchOn = true) {
     const asked: unknown[][] = [];
     const catalog: DiscoveryCatalog = {
       browse: async () => ({ cards: [] }),
@@ -154,6 +156,7 @@ describe('DiscoveryService.teacher’s bookAgainOpen (B-FA lane x, Q-p4)', () =>
           asked.push([studentUserId, teacherUserId]);
           return held;
         },
+        switchOn: async () => switchOn,
       },
     } as ConstructorParameters<typeof DiscoveryService>[0]);
     const read = async () =>
@@ -191,6 +194,14 @@ describe('DiscoveryService.teacher’s bookAgainOpen (B-FA lane x, Q-p4)', () =>
       true,
     );
     expect((await read()).map(({ bookAgainOpen }) => bookAgainOpen)).toEqual([false, true]);
+  });
+
+  // 006:T033 (B-FA lane k; FR-763; the owner's «موافق على كله», 2026-12-01): `book_again_enabled`
+  // off hides the button: false whatever the pair, and the pair check is not asked. Red first.
+  it('is false on it while book_again_enabled is off, the pair check not asked (006:T033)', async () => {
+    const { read, asked } = bookAgainWorld([programmePackage('recitation', 1)], true, false);
+    expect((await read())[0]?.bookAgainOpen).toBe(false);
+    expect(asked).toEqual([]);
   });
 
   it('leaves a fixed package as it is and reads nothing with no recitation programme package', async () => {

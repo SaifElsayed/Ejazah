@@ -933,6 +933,18 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     5,
     { max: ASSESSMENT_RESCHEDULE_DAYS_MAX },
   ),
+  // 006:T033 (B-FA; SRS §3.14's row and DEC-116's note of 2026-12-01; FR-763; the owner's top
+  // switches, «موافق على كله»): a later recitation package booked with no assessment
+  // (`booking.programme.bookAgain`), 0 or 1 as the programme's switches, on by default; one of the
+  // top switches, changed with its typed word (settings 132 → 133).
+  book_again_enabled: whole(
+    programmeEnabled,
+    'count',
+    'booking',
+    'Programme (recitation): a later Package with the same Teacher booked with no assessment turned on (off: the phone hides it and the server refuses a new one; one booked before stays and is paid)',
+    1,
+    { min: 0, max: PROGRAMME_ENABLED_MAX },
+  ),
   session_evaluation_delay_minutes: whole(
     wholeNonNegative,
     'minutes',

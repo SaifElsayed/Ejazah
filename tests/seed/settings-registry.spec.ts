@@ -652,3 +652,36 @@ describe('renewal_pay_days (006:T028)', () => {
     expect(keys[keys.indexOf('assessment_no_time_cancel_days') + 1]).toBe(KEY);
   });
 });
+
+// 006:T033 (B-FA; SRS §3.14's row and DEC-116's note of 2026-12-01; FR-763; the owner's top switches,
+// «موافق على كله»): the switch of a later recitation package booked with no assessment, 0 or 1 as the
+// programme's switches, default 1 (on), planted right after the 132nd (132 → 133).
+describe('book_again_enabled (006:T033)', () => {
+  const KEY = 'book_again_enabled';
+  const at = SETTINGS_REGISTRY[KEY];
+
+  it('is 0 or 1, default 1, on the booking page, bound to its own §3.14 row', () => {
+    expect(at).toMatchObject({
+      unit: 'count',
+      group: 'booking',
+      default: 1,
+      bounds: { shape: 'number', value: { min: 0, minExclusive: false, max: 1 } },
+      srsRow:
+        'Programme (recitation): a later Package with the same Teacher booked with no assessment turned on (off: the phone hides it and the server refuses a new one; one booked before stays and is paid)',
+    });
+    expect(seeded.get(KEY)).toBe(1);
+  });
+
+  it('refuses 2, -1 and a fraction, and takes 0 and 1', () => {
+    expect(settingRefusal(KEY, 0)).toBeUndefined();
+    expect(settingRefusal(KEY, 1)).toBeUndefined();
+    expect(settingRefusal(KEY, 2)).not.toBeUndefined();
+    expect(settingRefusal(KEY, -1)).not.toBeUndefined();
+    expect(settingRefusal(KEY, 0.5)).toBe('invalid');
+  });
+
+  it('is planted right after renewal_pay_days', () => {
+    const keys = [...seeded.keys()];
+    expect(keys[keys.indexOf('renewal_pay_days') + 1]).toBe(KEY);
+  });
+});

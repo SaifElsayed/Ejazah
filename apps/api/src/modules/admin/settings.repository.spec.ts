@@ -574,6 +574,8 @@ describe(
               value: 1,
               reason: REASON,
               idempotencyKey: freshKey(),
+              // 006:T033 (B-FA lane k, rule d; FR-763): the switch's typed word.
+              confirmation: 'تشغيل',
             });
             throw new TurnOnAnswered(answer.retiredPackages);
           },

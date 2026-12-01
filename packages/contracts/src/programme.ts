@@ -465,9 +465,10 @@ export const bookAgainOutput = z.object({ enrollmentId: z.uuid() });
  * held with the student, or the package no recitation programme one (`assessment_needed`: the
  * ordinary booking applies); the recitation programme switched off (`programme_disabled`). Today's
  * hold refusals stand beside them (`HOLD_EXPIRED`, `SUMMARY_CHANGED`, `SLOT_TAKEN`, `NOT_BOOKABLE`,
- * `ACCOUNT_NOT_ACTIVE`).
+ * `ACCOUNT_NOT_ACTIVE`). 006:T033 (B-FA; FR-763; the owner's top switches, 2026-12-01): its own
+ * switch `book_again_enabled` off (`feature_off`); a programme booked before goes on. Additive.
  */
-export const bookAgainRefusal = z.enum(['assessment_needed', 'programme_disabled']);
+export const bookAgainRefusal = z.enum(['assessment_needed', 'programme_disabled', 'feature_off']);
 
 export type ProgrammeState = z.infer<typeof programmeState>;
 export type ProgrammePlan = z.infer<typeof programmePlan>;

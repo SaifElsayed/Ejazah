@@ -9,6 +9,7 @@
 //   - the student may still postpone once;
 //   - THE RACE (two postponements by one party at once, each with its own key): one; the second
 //     waits on the locks the first holds and is refused `assessment_postponed_once`.
+//   - 006:T029 amended (B-FA lane k): the owner's change of 2026-12-01, the last describe below.
 // The service's rows are committed, each case with a world of its own; every connection is the
 // application role.
 // @module-tag database (T124: skipped unless IJAZAH_DB_SPECS=1)
@@ -17,7 +18,15 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { addMinutes, addSeconds } from '../../packages/time/src/index.js';
-import { createEnrollmentSide } from '../../apps/api/src/modules/booking/index.js';
+import {
+  createEnrollmentSide,
+  createProgrammeServices,
+  createProgrammeWindows,
+} from '../../apps/api/src/modules/booking/index.js';
+import {
+  checkoutOrdersAmong,
+  programmeOfferAmountsOf,
+} from '../../apps/api/src/modules/payments/index.js';
 import {
   createSessionsServices,
   type SessionsServices,
@@ -29,6 +38,7 @@ import {
   openDatabase,
   type Transaction,
 } from '../../apps/api/src/platform/db/prisma.repository.js';
+import { lockRows } from '../../apps/api/src/platform/db/row-lock.js';
 import { specDatabaseUrl } from '../../apps/api/src/platform/db/spec-database.fixtures.js';
 import { transactionsOver } from '../../apps/api/src/platform/db/transaction.repository.js';
 import { DomainError } from '../../apps/api/src/platform/errors/domain-error.js';
@@ -72,6 +82,8 @@ const SEEDED: Record<string, unknown> = {
   assessment_not_held_answer_hours: 48,
   // B-FA lane x (rule d; Q-p2): `sessions.get`'s cancel instant reads the cancel's own days.
   assessment_no_time_cancel_days: 3,
+  // 006:T029 amended (B-FA lane k; FR-756's note): the «agreed» answer reads the offer's window.
+  programme_offer_hours: 24,
   admin_list_page_size: 50,
   repeated_absence_flag_count: 5,
 };
@@ -310,5 +322,290 @@ describe('«الجلسة لم تتم» over the real tables (006:T029, FR-756)',
     } else {
       expect(await claimOf(w.enrollmentId)).toEqual({ by: 'student', answer: null });
     }
+  });
+});
+
+// 006:T029 amended of specs/006-programme (B-FA lane k; SRS DEC-118's note of 2026-12-01, the owner's
+// «موافق على كله»; the review session's rule and its additions 5 and 6; FR-756's note; kernel.md's
+// row) over the real tables, through the services `main.ts` binds (`programme.offer`, the claim and
+// its answer, the windows' step):
+//   - a claim on a `done` session holds nothing: the offer is sent while it waits;
+//   - a claim on `student_no_show` holds as before: the offer refused `assessment_not_delivered`;
+//   - an agreement after the offer is refused `not_held_offer_sent`, nothing written; a refusal is
+//     still taken; an agreement after the offer's 24 h passed is refused the same;
+//   - an agreement before the offer restarts the offer's clock from the make-up's outcome: the 24 h
+//     left from the first session never raise the `no_offer` item while the make-up waits;
+//   - THE RACE «agree» against «send the offer» at once: exactly one wins on the programme's row, in
+//     either order, and the loser writes nothing.
+// Red first: old code (the claim held on `done`, no stage read) and M-k4 (the stage not read).
+describe('«الجلسة لم تتم» after the owner’s change (006:T029 amended, FR-756’s note)', () => {
+  const OFFER_SETTINGS: Record<string, unknown> = {
+    ...SEEDED,
+    programme_pay_rest_hours: 48,
+  };
+  const offerSettings: SettingsReader = {
+    read: async (key, schema) => schema.parse(OFFER_SETTINGS[key]),
+  };
+  const programmes = () =>
+    createProgrammeServices({
+      idempotency: new IdempotencyService<Transaction>({
+        store: new IdempotencyRepository(database),
+        settings: offerSettings,
+      }),
+      settings: offerSettings,
+      amounts: programmeOfferAmountsOf,
+      log: { info: () => undefined },
+    });
+  const offer = (enrollmentId: string, teacherId: string) =>
+    programmes().offer(
+      teacherId,
+      {
+        enrollmentId,
+        level: 'يحفظ جزء عم',
+        readiness: 'جاهز',
+        expectedLength: 'عشرة أشهر',
+        durationMinutes: 60,
+        sessionCount: 40,
+        idempotencyKey: `probe-offer-${randomUUID()}`,
+      },
+      noLive,
+    );
+  const claimBy = (sessionId: string, userId: string) =>
+    services.assessmentNotHeld.claim(
+      { userId },
+      { sessionId, reason: 'لم تتم الجلسة', idempotencyKey: `probe-${randomUUID()}` },
+      log,
+      noLive,
+    );
+  const answerBy = (sessionId: string, userId: string, answer: 'agreed' | 'refused') =>
+    services.assessmentNotHeld.answer(
+      { userId },
+      { sessionId, answer, idempotencyKey: `probe-${randomUUID()}` },
+      log,
+      noLive,
+    );
+  const stateOf = async (w: { enrollmentId: string; assessment: string }) => {
+    const { rows } = await db.query<{ state: string; answer: string | null; status: string }>(
+      `SELECT p.state::text AS state, p.not_held_answer::text AS answer, s.status::text AS status
+         FROM programmes p JOIN sessions s ON s.id = $2
+        WHERE p.enrollment_id = $1`,
+      [w.enrollmentId, w.assessment],
+    );
+    return rows[0];
+  };
+
+  /** A world whose package is an ijazah programme one (the offer's prices), session 1 held. */
+  async function offerWorld(heldHoursAgo: number, status: 'done' | 'student_no_show' = 'done') {
+    const w = await world(heldHoursAgo);
+    await db.query(
+      `UPDATE packages
+          SET is_programme = true, track = 'ijazah_track', session_count = NULL,
+              session_duration_minutes = NULL, price_piasters = NULL,
+              price_30_piasters = 20000, price_45_piasters = 30000, price_60_piasters = 40000
+        WHERE id = (SELECT package_id FROM enrollments WHERE id = $1)`,
+      [w.enrollmentId],
+    );
+    if (status !== 'done') {
+      await db.query(`UPDATE sessions SET status = $2::session_status WHERE id = $1`, [
+        w.assessment,
+        status,
+      ]);
+    }
+    return w;
+  }
+
+  it('a claim on a done session holds nothing: the offer is sent while it waits', async () => {
+    const w = await offerWorld(2);
+    await claimBy(w.assessment, w.studentId);
+    await expect(offer(w.enrollmentId, w.teacherId)).resolves.toBeDefined();
+    expect(await stateOf(w)).toEqual({ state: 'offered', answer: null, status: 'done' });
+  });
+
+  it('a claim on student_no_show holds as before: the offer refused assessment_not_delivered', async () => {
+    const w = await offerWorld(2, 'student_no_show');
+    await claimBy(w.assessment, w.teacherId);
+    expect(await causeOf(offer(w.enrollmentId, w.teacherId))).toBe('assessment_not_delivered');
+    expect(await stateOf(w)).toEqual({
+      state: 'awaiting_offer',
+      answer: null,
+      status: 'student_no_show',
+    });
+  });
+
+  it('refuses an agreement after the offer not_held_offer_sent, nothing written; a refusal is still taken', async () => {
+    const w = await offerWorld(2);
+    await claimBy(w.assessment, w.studentId);
+    await offer(w.enrollmentId, w.teacherId);
+    expect(await causeOf(answerBy(w.assessment, w.teacherId, 'agreed'))).toBe(
+      'not_held_offer_sent',
+    );
+    expect(await stateOf(w)).toEqual({ state: 'offered', answer: null, status: 'done' });
+    await answerBy(w.assessment, w.teacherId, 'refused');
+    expect(await stateOf(w)).toEqual({ state: 'offered', answer: 'refused', status: 'done' });
+  });
+
+  it('refuses an agreement once the offer’s 24 h passed, nothing written', async () => {
+    const w = await offerWorld(25);
+    await claimBy(w.assessment, w.studentId);
+    expect(await causeOf(answerBy(w.assessment, w.teacherId, 'agreed'))).toBe(
+      'not_held_offer_sent',
+    );
+    expect(await stateOf(w)).toEqual({ state: 'awaiting_offer', answer: null, status: 'done' });
+  });
+
+  it('an agreement before the offer: the offer then refused while the make-up waits (the agreement first)', async () => {
+    const w = await offerWorld(2);
+    await claimBy(w.assessment, w.studentId);
+    await answerBy(w.assessment, w.teacherId, 'agreed');
+    expect(await causeOf(offer(w.enrollmentId, w.teacherId))).toBe('assessment_not_delivered');
+    expect(await stateOf(w)).toEqual({
+      state: 'awaiting_offer',
+      answer: 'agreed',
+      status: 'cancelled_by_agreement',
+    });
+  });
+
+  it('restarts the offer’s clock from the make-up’s outcome: nothing lapses after the first 24 h, the 24 h run from the make-up', async () => {
+    // Claimed and agreed 22 h after the session's end (Monday 19:30, the claim Monday 20:00, the
+    // agreement Tuesday 17:30): the first 24 h would end two hours later.
+    const w = await offerWorld(22);
+    await claimBy(w.assessment, w.studentId);
+    await answerBy(w.assessment, w.teacherId, 'agreed');
+    const [{ now }] = (await db.query<{ now: Date }>('SELECT clock_timestamp() AS now')).rows as [
+      { now: Date },
+    ];
+    let at = new Date(now);
+    const windows = createProgrammeWindows({
+      transactions: transactionsOver(database),
+      settings: offerSettings,
+      payee: { unverifiedInLiveMode: async () => false },
+      deleteProgrammeCard: async () => undefined,
+      orders: checkoutOrdersAmong,
+      log: { info: () => undefined },
+      clock: async () => at,
+    });
+    const dueOf = async () =>
+      (
+        await db.query<{ due: Date | null }>(
+          'SELECT offer_due_at AS due FROM programmes WHERE enrollment_id = $1',
+          [w.enrollmentId],
+        )
+      ).rows[0]?.due ?? null;
+    // Tuesday 20:00 and after: past the first 24 h, nothing raised, no deadline while the make-up waits.
+    at = new Date(addMinutes(now, 3 * 60));
+    expect(await windows.step(w.enrollmentId)).toBe('none');
+    at = new Date(addMinutes(now, 48 * 60));
+    expect(await windows.step(w.enrollmentId)).toBe('none');
+    expect(await dueOf()).toBeNull();
+    // Thursday: the make-up held; its outcome's 24 h run.
+    const makeup = await w.session(2, 72 * 60 * 60 - 30 * 60, w.assessment, 'done');
+    const makeupEnds = (
+      await db.query<{ ends: Date }>('SELECT scheduled_end_at AS ends FROM sessions WHERE id = $1', [
+        makeup,
+      ])
+    ).rows[0]!.ends;
+    at = new Date(addMinutes(makeupEnds, 23 * 60));
+    expect(await windows.step(w.enrollmentId)).toBe('none');
+    expect((await dueOf())?.getTime()).toBe(new Date(addMinutes(makeupEnds, 24 * 60)).getTime());
+    at = new Date(addMinutes(makeupEnds, 25 * 60));
+    expect(await windows.step(w.enrollmentId)).toBe('no_offer_raised');
+  });
+
+  it('THE RACE «agree» against «send the offer» at once: exactly one wins, the other writes nothing', async () => {
+    const w = await offerWorld(2);
+    await claimBy(w.assessment, w.studentId);
+    const [agreed, offered] = await Promise.allSettled([
+      answerBy(w.assessment, w.teacherId, 'agreed'),
+      offer(w.enrollmentId, w.teacherId),
+    ]);
+    expect([agreed.status, offered.status].filter((s) => s === 'fulfilled')).toHaveLength(1);
+    const causeOfSettled = (settled: PromiseSettledResult<unknown>) =>
+      settled.status === 'rejected'
+        ? (settled.reason as DomainError).details?.find(({ path }) => path === 'cause')?.code
+        : undefined;
+    if (agreed.status === 'fulfilled') {
+      expect(causeOfSettled(offered)).toBe('assessment_not_delivered');
+      expect(await stateOf(w)).toEqual({
+        state: 'awaiting_offer',
+        answer: 'agreed',
+        status: 'cancelled_by_agreement',
+      });
+    } else {
+      expect(causeOfSettled(agreed)).toBe('not_held_offer_sent');
+      expect(await stateOf(w)).toEqual({ state: 'offered', answer: null, status: 'done' });
+    }
+  });
+
+  /**
+   * Both orders made certain: the programme's row held by a third transaction while the first call
+   * reaches it and the second queues behind the first, then let go.
+   */
+  async function inOrder(first: () => Promise<unknown>, second: () => Promise<unknown>, w: {
+    enrollmentId: string;
+  }) {
+    let letGo: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      letGo = resolve;
+    });
+    let held: () => void = () => undefined;
+    const holding = new Promise<void>((resolve) => {
+      held = resolve;
+    });
+    const holder = database.$transaction(
+      async (tx) => {
+        await lockRows(tx, 'programmes', [w.enrollmentId]);
+        held();
+        await gate;
+      },
+      { timeout: 30_000 },
+    );
+    await holding;
+    const firstCall = first().then(
+      () => 'answered',
+      (error: unknown) => error,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    const secondCall = second().then(
+      () => 'answered',
+      (error: unknown) => error,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    letGo();
+    await holder;
+    const causeOf_ = (outcome: unknown) =>
+      outcome instanceof DomainError
+        ? (outcome.details?.find(({ path }) => path === 'cause')?.code ?? outcome.code)
+        : outcome;
+    return [causeOf_(await firstCall), causeOf_(await secondCall)];
+  }
+
+  it('THE RACE, the offer first: the agreement waiting behind it is refused not_held_offer_sent', async () => {
+    const w = await offerWorld(2);
+    await claimBy(w.assessment, w.studentId);
+    expect(
+      await inOrder(
+        () => offer(w.enrollmentId, w.teacherId),
+        () => answerBy(w.assessment, w.teacherId, 'agreed'),
+        w,
+      ),
+    ).toEqual(['answered', 'not_held_offer_sent']);
+    expect(await stateOf(w)).toEqual({ state: 'offered', answer: null, status: 'done' });
+  });
+
+  it('THE RACE, the agreement first: the offer waiting behind it is refused while the make-up waits', async () => {
+    const w = await offerWorld(2);
+    await claimBy(w.assessment, w.studentId);
+    expect(
+      await inOrder(
+        () => answerBy(w.assessment, w.teacherId, 'agreed'),
+        () => offer(w.enrollmentId, w.teacherId),
+        w,
+      ),
+    ).toEqual(['answered', 'assessment_not_delivered']);
+    expect(await stateOf(w)).toEqual({
+      state: 'awaiting_offer',
+      answer: 'agreed',
+      status: 'cancelled_by_agreement',
+    });
   });
 });

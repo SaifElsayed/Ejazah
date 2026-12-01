@@ -41,6 +41,9 @@ export { assessmentOutcome } from './assessment-outcome.repository.js';
 // teacher absent twice.
 export { newTimeBookedAfterPostponement, teacherAbsentTwice } from './assessment-outcome.js';
 export { assessmentChainRowsOf } from './assessment-not-held.repository.js';
+// 006:T029 (B-FA lane k; Q-p9 (a)): the agreed claim's label data, `sessions.get`'s own rule, for
+// booking's lists' `notHeldAgreed`.
+export { notHeldAgreedOf } from './assessment-not-held.service.js';
 
 /**
  * T034 (R-209, FR-368, FR-369): an enrollment's sessions, written on the confirmation's
