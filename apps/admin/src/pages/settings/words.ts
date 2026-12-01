@@ -41,6 +41,18 @@ type Translate = (key: MessageKey, values?: MessageValues) => string;
  */
 export const SIGNED_IN_DEFAULT = 'rate_limit_signed_in_default';
 
+/**
+ * 006:T031 (B-FA; the conflict check's §2.5 and §2.8): the settings whose 0 is «no limit», a free
+ * assessment's days between two and its daily cap per track; their change dialog draws the 0 as a
+ * check beside the number.
+ */
+export const NO_LIMIT_KEYS: ReadonlySet<string> = new Set([
+  'free_assessment_every_days_recitation',
+  'free_assessment_every_days_ijazah',
+  'free_assessment_daily_cap_recitation',
+  'free_assessment_daily_cap_ijazah',
+]);
+
 /** The groups in the page's order: the contract's. */
 export const GROUP_ORDER: readonly Group[] = settingGroup.options;
 

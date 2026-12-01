@@ -7,6 +7,8 @@
 // case's reason with its link (`/cases?case=`). Each release row ends with its actions: «تم الصرف»
 // on a written due row (`MarkDialog`); a due release the sweep has not written yet says it will be;
 // «التراجع عن الصرف» on a written paid row (`UnmarkDialog`; the owner's «موافق», 2026-11-18).
+// 006:T032 (SRS DEC-120, FR-762; the owner's (b)): an excused release («صرف بعذر») not yet marked also
+// offers its cancel (`CancelExcusedDialog`); a cancelled one never arrives from the server.
 import { type Piasters, piasters } from '@ijazah/money';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -24,6 +26,7 @@ import { useLocale, useT } from '../../i18n';
 import { errorMessageKey } from '../../lib/error-message';
 import { dayMonth, formatPounds, timeOfDay } from '../../lib/format';
 import { panelTimeZone } from '../../lib/zone';
+import { CancelExcusedDialog } from './ExcusedDialogs';
 import { MarkDialog } from './MarkDialog';
 import { UnmarkDialog } from './UnmarkDialog';
 import {
@@ -51,7 +54,7 @@ export function PayoutsPanel({ teacherUserId }: { readonly teacherUserId: string
 
 /** The release open in «تم الصرف»'s or «التراجع عن الصرف»'s dialog, with its words. */
 interface Marking {
-  readonly kind: 'mark' | 'unmark';
+  readonly kind: 'mark' | 'unmark' | 'cancelExcused';
   readonly releaseId: string;
   readonly lead: string;
 }
@@ -107,11 +110,20 @@ function TeacherPayoutsPanel({ detail }: { readonly detail: PayoutsDetail }) {
       amount: pounds(piasters(release.amount_piasters)),
     });
     return release.state === 'due' ? (
-      <Button
-        label={t('admin.money.payouts.mark.action')}
-        variant="primary"
-        onPress={() => setMarking({ kind: 'mark', releaseId, lead })}
-      />
+      <>
+        <Button
+          label={t('admin.money.payouts.mark.action')}
+          variant="primary"
+          onPress={() => setMarking({ kind: 'mark', releaseId, lead })}
+        />
+        {release.part === 'dropout_excused' ? (
+          <Button
+            label={t('admin.money.payouts.cancelExcuse.action')}
+            variant="danger"
+            onPress={() => setMarking({ kind: 'cancelExcused', releaseId, lead })}
+          />
+        ) : null}
+      </>
     ) : (
       <Button
         label={t('admin.money.payouts.unmark.action')}
@@ -286,6 +298,14 @@ function TeacherPayoutsPanel({ detail }: { readonly detail: PayoutsDetail }) {
       </Panel>
       {marking?.kind === 'mark' ? (
         <MarkDialog
+          releaseId={marking.releaseId}
+          teacher={detail.teacher.displayName}
+          lead={marking.lead}
+          onClose={() => setMarking(null)}
+        />
+      ) : null}
+      {marking?.kind === 'cancelExcused' ? (
+        <CancelExcusedDialog
           releaseId={marking.releaseId}
           teacher={detail.teacher.displayName}
           lead={marking.lead}
