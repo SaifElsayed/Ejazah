@@ -153,6 +153,9 @@ describe('the programme as the offer reads it (006:T007)', () => {
     const answers: unknown[] = [
       {
         state: 'awaiting_offer',
+        // 006:T028 (rule d): the track, the assessment's kind and the booking.
+        track: 'ijazah_track',
+        assessmentKind: 'paid',
         enrollment: {
           id: ENROLLMENT,
           studentUserId: STUDENT,
@@ -160,6 +163,7 @@ describe('the programme as the offer reads it (006:T007)', () => {
           packageId: PACKAGE,
           slotId: SLOT,
           status: 'confirmed',
+          confirmedAt: null,
         },
       },
       null,
@@ -180,12 +184,17 @@ describe('the programme as the offer reads it (006:T007)', () => {
       slotId: SLOT,
       status: 'confirmed',
       state: 'awaiting_offer',
+      track: 'ijazah_track',
+      assessmentKind: 'paid',
+      bookedAt: null,
     });
     await expect(offerEnrollmentOf(client, ENROLLMENT)).resolves.toBeNull();
     expect(calls[0]).toEqual({
       where: { enrollmentId: ENROLLMENT, enrollment: { deletedAt: null } },
       select: {
         state: true,
+        track: true,
+        assessmentKind: true,
         enrollment: {
           select: {
             id: true,
@@ -194,6 +203,7 @@ describe('the programme as the offer reads it (006:T007)', () => {
             packageId: true,
             slotId: true,
             status: true,
+            confirmedAt: true,
           },
         },
       },
@@ -346,7 +356,8 @@ describe('the programme as programme.pay reads it (006:T009)', () => {
   it('reads the programme’s state and pay_by_at under its lock for the confirm step, none for no programme', async () => {
     const calls: unknown[] = [];
     const payBy = new Date('2026-11-26T10:00:00Z');
-    const answers = [{ state: 'offered', payByAt: payBy }, null];
+    // 006:T028 (rule d): with the assessment's kind, for the confirm step's count.
+    const answers = [{ state: 'offered', payByAt: payBy, assessmentKind: 'paid' }, null];
     const client = {
       programme: {
         findUnique: async (query: unknown) => {
@@ -358,11 +369,12 @@ describe('the programme as programme.pay reads it (006:T009)', () => {
     await expect(programmeTermsOf(client, ENROLLMENT)).resolves.toStrictEqual({
       state: 'offered',
       payByAt: payBy,
+      assessmentKind: 'paid',
     });
     await expect(programmeTermsOf(client, ENROLLMENT)).resolves.toBeNull();
     expect(calls[0]).toEqual({
       where: { enrollmentId: ENROLLMENT },
-      select: { state: true, payByAt: true },
+      select: { state: true, payByAt: true, assessmentKind: true },
     });
   });
 });
@@ -389,7 +401,8 @@ describe('the programme’s payment, written by the confirm step (006:T009, Q-C1
         where: { enrollmentId: ENROLLMENT, state: 'paused' },
         data: { state: 'active', pausedAt: null },
       },
-      { where: { enrollmentId: ENROLLMENT }, data: { monthsPaid: 10 } },
+      // 006:T028 (rule d; rule 92): the months written on an ijazah-track programme only.
+      { where: { enrollmentId: ENROLLMENT, track: 'ijazah_track' }, data: { monthsPaid: 10 } },
     ]);
   });
 

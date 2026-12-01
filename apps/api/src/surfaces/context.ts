@@ -222,6 +222,8 @@ import type { ProgrammeAdminReads } from '../modules/booking/index.js';
 // 006:T025 and T026 of specs/006-programme (B-FA; SRS DEC-115): booking's `freeOffers` (admin) and
 // `booking.assessment` (the student's free booking and status).
 import type { FreeAssessmentServices, FreeOfferAdmin } from '../modules/booking/index.js';
+// 006:T028 of specs/006-programme (B-FA; SRS DEC-116): booking's `booking.programme.bookAgain`.
+import type { BookAgainServices } from '../modules/booking/index.js';
 import type { CatalogServices, SubjectsReader } from '../modules/catalog/index.js';
 // T037 of specs/004-sessions.
 import type { ChatServices } from '../modules/chat/index.js';
@@ -397,6 +399,11 @@ export interface AppServices {
    * it out, and the procedures then fail closed (`teacherDues`' precedent).
    */
   readonly freeAssessment?: FreeAssessmentServices;
+  /**
+   * 006:T028 (B-FA; SRS DEC-116; FR-761): `booking.programme.bookAgain`, booking's, which `main.ts`
+   * always sets; a surface built without it leaves it out, and the procedure then fails closed.
+   */
+  readonly bookAgain?: BookAgainServices;
 }
 
 /** The context of the user surface. `caller` is null for an anonymous request. */

@@ -46,6 +46,8 @@ function settingsWith(minTeachers: unknown = 3): SettingsReader {
     price_average_min_teachers: minTeachers,
     programme_enabled: 0,
     assessment_price_piasters: 0,
+    // 006:T028 (rule d; SRS DEC-116): the recitation switch, off as seeded.
+    recitation_programme_enabled: 0,
   };
   return {
     read: async (key, schema) => {
@@ -526,6 +528,12 @@ describe('update while the programme’s switch is on (006:T002, DEC-110)', () =
   function switchAt(memory: MemoryPackages, value: 0 | 1): SettingsReader {
     return {
       read: async (key, schema) => {
+        // 006:T028 (rule d; SRS DEC-116): the recitation switch is read for a recitation package,
+        // off here.
+        if (key === 'recitation_programme_enabled') {
+          memory.log.push('read:recitation_programme_enabled');
+          return schema.parse(0);
+        }
         if (key !== 'programme_enabled') throw new Error(`no setting ${key} in this spec`);
         memory.log.push('read:programme_enabled');
         return schema.parse(value);
@@ -583,9 +591,11 @@ describe('update while the programme’s switch is on (006:T002, DEC-110)', () =
         isActive: true,
       }),
     );
-    expect(memory.log.slice(0, 4)).toEqual([
-      // 006:T004 (the owner's «موافق على التلاتة (أ)»): a reactivation takes the switch's key first.
+    expect(memory.log.slice(0, 5)).toEqual([
+      // 006:T004 (the owner's «موافق على التلاتة (أ)»): a reactivation takes the switch's key first;
+      // 006:T028 (rule d): both tracks' keys, the ijazah track's first.
       'lockProgrammeSwitch',
+      'lockProgrammeSwitch:recitation',
       `lockAccount:${TEACHER}`,
       'packageOf',
       'read:programme_enabled',
@@ -605,7 +615,8 @@ describe('update while the programme’s switch is on (006:T002, DEC-110)', () =
   });
 
   // PR #156 r1 nit: the rule reads the package the edit leaves, not the one it found.
-  it('activates an old-style ijazah package turned to recitation in the same edit, reading no switch', async () => {
+  // 006:T028 (rule d; SRS DEC-116): the recitation switch is read, off here; the ijazah one is not.
+  it('activates an old-style ijazah package turned to recitation in the same edit, reading no ijazah switch', async () => {
     const memory = new MemoryPackages();
     const id = memory.plant(TEACHER, OLD_IJAZAH);
     await expect(
@@ -618,7 +629,7 @@ describe('update while the programme’s switch is on (006:T002, DEC-110)', () =
     expect(memory.log).not.toContain('read:programme_enabled');
   });
 
-  it('reactivates a recitation package while the switch is on, reading no switch', async () => {
+  it('reactivates a recitation package while the ijazah switch is on, reading no ijazah switch', async () => {
     const memory = new MemoryPackages();
     const id = memory.plant(TEACHER, { ...RECITATION, isActive: false });
     await expect(
@@ -732,6 +743,8 @@ describe('programme packages (006:T004)', () => {
           track: 'ijazah_track',
           isProgramme: true,
           prices: PLAIN_PRICES,
+          // 006:T028 (rule d; FR-754): the renewal switch every programme package answers.
+          renewalEnabled: false,
           isActive: true,
           activeEnrollmentCount: 1,
           frozen: true,
@@ -754,13 +767,20 @@ describe('programme packages (006:T004)', () => {
       idempotencyKey: KEY,
     });
     const [written] = memory.all();
-    expect(written).toStrictEqual({ ...PROGRAMME, id: written?.id, teacherUserId: TEACHER });
+    // 006:T028 (rule d; FR-754): written with its renewal switch off.
+    expect(written).toStrictEqual({
+      ...PROGRAMME,
+      id: written?.id,
+      teacherUserId: TEACHER,
+      renewalEnabled: false,
+    });
     expect(answer).toEqual({
       id: written?.id,
       subject: SUBJECT,
       track: 'ijazah_track',
       isProgramme: true,
       prices: PLAIN_PRICES,
+      renewalEnabled: false,
       isActive: true,
       activeEnrollmentCount: 0,
       frozen: false,
@@ -781,6 +801,9 @@ function programmeSettings(
     assessment_price_piasters: values.fee,
     assessment_duration_minutes: values.length ?? 30,
     price_average_min_teachers: 3,
+    // 006:T028 (rule d; SRS DEC-116): the recitation track's own switch and fee, off and unset.
+    recitation_programme_enabled: 0,
+    recitation_assessment_price_piasters: 0,
   };
   return {
     read: async (key, schema) => {
@@ -902,7 +925,8 @@ describe('create under the programme’s switch (006:T004)', () => {
     });
   });
 
-  it('reads the switch after the locks and the subject, and nothing for a recitation package', async () => {
+  // 006:T028 (rule d; SRS DEC-116): a recitation package reads its own track's switch only.
+  it('reads the switch after the locks and the subject, and the recitation switch only for a recitation package', async () => {
     const memory = new MemoryPackages();
     memory.grant(TEACHER, SUBJECT);
     const settings = programmeSettings({ enabled: 1, fee: 50_000 }, memory.log);
@@ -922,7 +946,7 @@ describe('create under the programme’s switch (006:T004)', () => {
       TEACHER,
       { ...CREATE, track: 'recitation' },
     );
-    expect(log).toEqual([]);
+    expect(log).toEqual(['read:recitation_programme_enabled']);
   });
 
   // Q-D1 (a) (the owner, 2026-11-22): the switch's key before any row lock, so the turn-on, which
@@ -942,7 +966,9 @@ describe('create under the programme’s switch (006:T004)', () => {
     ]);
   });
 
-  it('takes no switch key for a recitation package or a programme package', async () => {
+  // 006:T028 (rule d; SRS DEC-116): an old-style recitation package takes its own track's key
+  // (`packages-recitation.service.spec.ts`), never the ijazah track's.
+  it('takes no ijazah switch key for a recitation package or a programme package', async () => {
     for (const input of [{ ...CREATE, track: 'recitation' as const }, PROGRAMME_CREATE]) {
       const memory = new MemoryPackages();
       memory.grant(TEACHER, SUBJECT);
@@ -970,7 +996,12 @@ describe('update and the switch’s key (006:T004)', () => {
     const memory = new MemoryPackages();
     const id = memory.plant(TEACHER, { ...RECITATION, track: 'ijazah_track', isActive: false });
     await serviceOver(memory).service.update(TEACHER, { packageId: id, isActive: true });
-    expect(memory.log.slice(0, 2)).toEqual(['lockProgrammeSwitch', `lockAccount:${TEACHER}`]);
+    // 006:T028 (rule d): a reactivation takes both tracks' keys, the ijazah track's first.
+    expect(memory.log.slice(0, 3)).toEqual([
+      'lockProgrammeSwitch',
+      'lockProgrammeSwitch:recitation',
+      `lockAccount:${TEACHER}`,
+    ]);
   });
 
   it('takes none for a price, a deactivation, a count or a turn with prices', async () => {
@@ -1079,6 +1110,8 @@ describe('update of a programme package and to one (006:T004)', () => {
       track: 'ijazah_track',
       isProgramme: true,
       prices: NEW_PRICES,
+      // 006:T028 (rule d; FR-754).
+      renewalEnabled: false,
       isActive: true,
       activeEnrollmentCount: 0,
       frozen: false,

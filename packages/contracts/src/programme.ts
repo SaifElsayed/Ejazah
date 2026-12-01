@@ -220,7 +220,8 @@ export const programmeCheckoutOutput = z.object({ checkoutUrl });
 
 /**
  * `programme.pay`'s refusals; `payee_unverified` before the gateway, in live mode only (FR-716),
- * and `rest_not_positive` in full with a total not above the assessment's price (U-6).
+ * and `rest_not_positive` in full with a total not above the assessment's price (U-6). 006:T028
+ * (B-FA; SRS DEC-116, FR-753): `in_full_only`, a recitation offer paid by months. Additive.
  */
 export const programmePayRefusal = z.enum([
   'not_offered',
@@ -228,6 +229,7 @@ export const programmePayRefusal = z.enum([
   'party_suspended',
   'payee_unverified',
   'rest_not_positive',
+  'in_full_only',
 ]);
 
 /** `programme.renew`'s refusals (FR-713a, FR-715, FR-716). */
@@ -363,6 +365,34 @@ export const freeStatusOutput = z.discriminatedUnion('state', [
   z.object({ state: z.literal('period_ended') }),
 ]);
 
+// 006:T028 of specs/006-programme (B-FA; SRS DEC-116; FR-761; the conflict check's §2.2a, §2.5):
+// a later recitation package with the same teacher, booked with no assessment,
+// `booking.programme.bookAgain`. Additive (R-API-9).
+
+/**
+ * `booking.programme.bookAgain`: the student's own open hold of a recitation programme package
+ * whose teacher already held an assessment with them, with what the checkout showed (as Pay sends
+ * it; compared again under the locks, `SUMMARY_CHANGED`). Keyed. No gateway order is created: the
+ * enrollment is confirmed with no session, its programme `awaiting_offer` with no assessment.
+ */
+export const bookAgainInput = z.object({
+  holdId: z.uuid(),
+  quoted: checkoutQuotedSummary,
+  idempotencyKey,
+});
+
+/** The confirmed enrollment `bookAgain` wrote; its programme `awaiting_offer`, `none`. */
+export const bookAgainOutput = z.object({ enrollmentId: z.uuid() });
+
+/**
+ * `booking.programme.bookAgain`'s `CONFLICT` causes (`details.cause`): no assessment this teacher
+ * held with the student, or the package no recitation programme one (`assessment_needed`: the
+ * ordinary booking applies); the recitation programme switched off (`programme_disabled`). Today's
+ * hold refusals stand beside them (`HOLD_EXPIRED`, `SUMMARY_CHANGED`, `SLOT_TAKEN`, `NOT_BOOKABLE`,
+ * `ACCOUNT_NOT_ACTIVE`).
+ */
+export const bookAgainRefusal = z.enum(['assessment_needed', 'programme_disabled']);
+
 export type ProgrammeState = z.infer<typeof programmeState>;
 export type ProgrammePlan = z.infer<typeof programmePlan>;
 export type ProgrammeRequestKind = z.infer<typeof programmeRequestKind>;
@@ -394,3 +424,7 @@ export type BookFreeOutput = z.infer<typeof bookFreeOutput>;
 export type BookFreeRefusal = z.infer<typeof bookFreeRefusal>;
 export type FreeStatusInput = z.infer<typeof freeStatusInput>;
 export type FreeStatusOutput = z.infer<typeof freeStatusOutput>;
+export type BookAgainInput = z.infer<typeof bookAgainInput>;
+export type BookAgainOutput = z.infer<typeof bookAgainOutput>;
+export type BookAgainRefusal = z.infer<typeof bookAgainRefusal>;
+

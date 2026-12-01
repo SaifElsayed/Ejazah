@@ -486,7 +486,12 @@ class Confirmer {
     const at = this.#terms.now;
     const done = () => steps.markConfirmed(tx, paymentId);
     const processed = await steps.programmeOrdersOf(tx, enrollment.id);
-    const months = monthsToGenerate(terms, enrollment.snapshotSessionCount - 1, processed);
+    // 006:T028 (FR-761): the offer's N, all of the snapshot on a programme with no assessment.
+    const offerSessions = booking.offerSessionCountOf(
+      enrollment.snapshotSessionCount,
+      enrollment.programmeAssessmentKind ?? 'paid',
+    );
+    const months = monthsToGenerate(terms, offerSessions, processed);
     const awaited =
       enrollment.status === 'confirmed' && PAYABLE_STATES.has(enrollment.programmeState);
     if (!awaited || months === null) {
