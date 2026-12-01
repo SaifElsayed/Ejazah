@@ -52,6 +52,8 @@ let session: ClaimedSession | null;
 let chain: ChainSession[];
 let facts: AssessmentFacts | null;
 let disputeOpen: boolean;
+/** 006:T029 amended (B-FA lane k): booking's answer to «is the offer's stage over», under the locks. */
+let stageOver: boolean;
 let standings: Map<string, PartyStanding>;
 let written: string[];
 let events: SessionEventRecord[];
@@ -140,7 +142,10 @@ const store: AssessmentNotHeldStore = {
   },
 };
 
-const assessments: Pick<AssessmentSide, 'assessmentOf' | 'recordClaim' | 'recordAnswer'> = {
+const assessments: Pick<
+  AssessmentSide,
+  'assessmentOf' | 'recordClaim' | 'recordAnswer' | 'offerStageOver'
+> = {
   assessmentOf: async () => {
     trace.push('read assessment');
     return facts;
@@ -149,6 +154,11 @@ const assessments: Pick<AssessmentSide, 'assessmentOf' | 'recordClaim' | 'record
     trace.push(`write claim by ${written_.by} on ${written_.sessionId}`);
     written.push(`claim ${enrollmentId} ${written_.by} ${written_.sessionId}`);
     return facts?.claim === null;
+  },
+  // 006:T029 amended (B-FA lane k; FR-756's note): the offer's stage at the answer's instant.
+  offerStageOver: async (_tx, enrollmentId, at) => {
+    trace.push(`read offer stage of ${enrollmentId} at ${at.toISOString()}`);
+    return stageOver;
   },
   recordAnswer: async (_tx, enrollmentId, answer) => {
     trace.push(`write answer ${answer}`);
@@ -176,6 +186,7 @@ beforeEach(() => {
     claim: null,
   };
   disputeOpen = false;
+  stageOver = false;
   standings = new Map([
     [STUDENT, standing()],
     [TEACHER, standing()],
@@ -444,5 +455,53 @@ describe('sessions.assessmentNotHeld.answer (FR-756, Q-10 (a))', () => {
   it('answers NOT_FOUND where no claim names this session', async () => {
     facts = { ...facts!, claim: claim({ sessionId: MAKEUP }) };
     await expect(refused(answerOf(TEACHER))).resolves.toEqual({ code: 'NOT_FOUND' });
+  });
+});
+
+// 006:T029 amended (B-FA lane k; SRS DEC-118's note of 2026-12-01, the owner's «موافق على كله»; the
+// review session's rule; FR-756's note; kernel.md's row): an «agreed» answer is admitted only while
+// the programme still awaits its offer and its 24 h have not passed (booking's `offerStageOver`,
+// asked under the locks at the database's instant); once the offer is sent, the programme closed or
+// the 24 h passed it is refused `not_held_offer_sent` and nothing is written. A «refused» answer
+// stays allowed. The example: claimed Monday 20:00, the offer sent Tuesday 10:00, a later «موافق»
+// changes nothing. Written before the rule, run red first.
+describe('sessions.assessmentNotHeld.answer past the offer’s stage (006:T029 amended)', () => {
+  beforeEach(() => {
+    facts = { ...facts!, claim: claim() };
+    now = new Date('2026-12-02T09:00:00.000Z');
+  });
+
+  it('refuses an agreement once the offer is sent: not_held_offer_sent, nothing written', async () => {
+    facts = { ...facts!, state: 'offered' };
+    stageOver = true;
+    await expect(refused(answerOf(TEACHER))).resolves.toEqual({
+      code: 'CONFLICT',
+      cause: 'not_held_offer_sent',
+    });
+    expect(offeredFor).toEqual([]);
+    expect(events).toEqual([]);
+  });
+
+  it('refuses an agreement once the offer’s 24 h passed, still awaiting it: not_held_offer_sent', async () => {
+    stageOver = true;
+    await expect(refused(answerOf(TEACHER))).resolves.toEqual({
+      code: 'CONFLICT',
+      cause: 'not_held_offer_sent',
+    });
+  });
+
+  it('asks the offer’s stage under the locks, at the database’s instant, before any write', async () => {
+    await answerOf(TEACHER);
+    const asked = trace.indexOf(`read offer stage of ${ENROLLMENT} at 2026-12-02T09:00:00.000Z`);
+    expect(asked).toBeGreaterThan(trace.indexOf(`lock programmes+enrollments ${ENROLLMENT}`));
+    expect(asked).toBeGreaterThan(trace.indexOf('clock'));
+    expect(asked).toBeLessThan(trace.indexOf(`cancel by agreement ${FIRST}`));
+  });
+
+  it('still takes a refusal once the offer is sent', async () => {
+    facts = { ...facts!, state: 'offered' };
+    stageOver = true;
+    await answerOf(TEACHER, 'refused');
+    expect(written).toEqual([`answer ${ENROLLMENT} refused`]);
   });
 });

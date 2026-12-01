@@ -529,12 +529,16 @@ export const sessionsAssessmentNotHeldAnswerOutput = z.object({
  * Why a claim or an answer was refused, as `CONFLICT`'s `details.cause`: past its window (the claim's
  * 48 h from the session's end, the answer's 48 h from the claim); a second claim on the assessment or
  * a second answer; a dispute of the enrollment open (a claim); the claimant answering their own claim.
+ * 006:T029 amended (B-FA; SRS DEC-118's note of 2026-12-01; FR-756's note): an «agreed» answer once
+ * the offer's stage is over, the programme no longer awaiting its offer (sent, closed) or its 24 h
+ * passed (`not_held_offer_sent`); a «refused» one stays allowed. Additive.
  */
 export const sessionsAssessmentNotHeldRefusalCause = z.enum([
   'not_held_window_passed',
   'not_held_once',
   'not_held_dispute_open',
   'not_held_not_yours',
+  'not_held_offer_sent',
 ]);
 
 export type SessionNotHeldAgreed = z.infer<typeof sessionNotHeldAgreed>;

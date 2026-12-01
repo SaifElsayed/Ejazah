@@ -19,7 +19,13 @@ import {
 } from '../../platform/settings/registry.js';
 import { SettingError, type SettingsReader } from '../../platform/settings/settings-reader.js';
 import type { PackageTrack } from '@ijazah/contracts';
+import {
+  freeOfferEndWord,
+  freeOfferStartWord,
+  type SettingSwitchWord,
+} from '@ijazah/contracts/admin';
 
+import { BOOK_AGAIN_SETTING } from '../booking/index.js';
 import { PROGRAMME_ENABLED_SETTINGS } from '../catalog/index.js';
 
 /** Where stored values come from: `settings.repository.ts`, or a fake in a spec. */
@@ -115,6 +121,8 @@ export interface SettingChangeAsked {
   readonly value: SettingJson;
   readonly reason: string;
   readonly idempotencyKey: string;
+  /** 006:T033 (FR-763): the typed word, required on a top switch (`TOP_SWITCHES`) only. */
+  readonly confirmation?: SettingSwitchWord;
 }
 
 /** What a change did, for the router's audit entry and the answer; the key's stored outcome. */
@@ -130,7 +138,10 @@ export type SettingChange = {
 };
 
 export interface SettingsAdministration {
-  list(tx: Transaction, adminId: string): Promise<{ readonly items: ListedSetting[] }>;
+  list(
+    tx: Transaction,
+    adminId: string,
+  ): Promise<{ readonly items: ListedSetting[]; readonly topSwitches: string[] }>;
   update(
     tx: Transaction,
     adminId: string,
@@ -156,6 +167,36 @@ function switchTrackOf(key: string): PackageTrack | null {
 function turnsProgrammeOn(key: string, before: unknown, after: StoredValue): boolean {
   return switchTrackOf(key) !== null && after === PROGRAMME_ON && before !== PROGRAMME_ON;
 }
+
+/**
+ * 006:T033 (B-FA; FR-763; SRS DEC-94's, DEC-110's and DEC-116's notes; the owner's top switches,
+ * «وأي زرار يتحط معاهم يبقى نفس النظام», 2026-12-01): the settings page's top switches, in the order
+ * the panel draws them above the divider, each turned on and off with the typed word of its action.
+ */
+export const TOP_SWITCHES: readonly string[] = [
+  PROGRAMME_ENABLED_SETTINGS.ijazah_track,
+  PROGRAMME_ENABLED_SETTINGS.recitation,
+  BOOK_AGAIN_SETTING,
+];
+
+/** 006:T033 (FR-763, FR-736's words, Q-f6): a top switch's words for 1 (on) and for 0 (off). */
+const SWITCH_WORDS: Readonly<Record<'on' | 'off', readonly string[]>> = {
+  on: freeOfferStartWord.options,
+  off: freeOfferEndWord.options,
+};
+
+/**
+ * 006:T033 (FR-763): whether a change of `key` to `value` lacks its typed word: a top switch with no
+ * word, or with the other action's. Judged after the registry's refusals, so `value` is 0 or 1.
+ */
+function lacksItsWord(key: string, value: SettingJson, confirmation?: string): boolean {
+  if (!TOP_SWITCHES.includes(key)) return false;
+  const words = value === PROGRAMME_ON ? SWITCH_WORDS.on : SWITCH_WORDS.off;
+  return confirmation === undefined || !words.includes(confirmation);
+}
+
+/** 006:T033 (FR-763): the word's refusal, on the path `confirmation`. */
+const WORD_REFUSAL = 'confirmation_word';
 
 /** Where a refusal points: the key the registry does not name, or the value. */
 const REFUSAL_PATH: Readonly<Record<SettingRefusal, 'key' | 'value'>> = {
@@ -193,16 +234,25 @@ export function createSettingsAdministration({
           srsRow,
         };
       });
-      return { items };
+      return { items, topSwitches: [...TOP_SWITCHES] };
     },
 
-    update: async (tx, adminId, { key, value, reason, idempotencyKey }) => {
+    update: async (tx, adminId, { key, value, reason, idempotencyKey, confirmation }) => {
       const refusal = settingRefusal(key, value);
       if (refusal !== undefined) {
         log.info({ adminId, key, reason: refusal }, 'A setting change was refused');
         throw markRefusalLogged(
           new DomainError('VALIDATION_FAILED', undefined, {
             details: [{ path: REFUSAL_PATH[refusal], code: refusal }],
+          }),
+        );
+      }
+      // 006:T033 (FR-763): before anything is keyed, locked or written (kernel.md's row).
+      if (lacksItsWord(key, value, confirmation)) {
+        log.info({ adminId, key, reason: WORD_REFUSAL }, 'A setting change was refused');
+        throw markRefusalLogged(
+          new DomainError('VALIDATION_FAILED', undefined, {
+            details: [{ path: 'confirmation', code: WORD_REFUSAL }],
           }),
         );
       }

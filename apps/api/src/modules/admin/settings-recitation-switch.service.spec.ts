@@ -10,7 +10,7 @@ import type { PackageTrack } from '@ijazah/contracts';
 import { describe, expect, it } from 'vitest';
 
 import type { IdempotentRequest } from '../../platform/idempotency/idempotency.service.js';
-import { createSettingsAdministration } from './settings.service.js';
+import { createSettingsAdministration, type SettingsAdministration } from './settings.service.js';
 
 const TX = { tx: 'call' } as never;
 const KEYED = { tx: 'keyed' };
@@ -54,7 +54,8 @@ function administration(before: unknown, { replay }: { readonly replay?: unknown
       reached.push(['lockSwitch', tx, track]);
     },
   } as never);
-  return { service, reached, lines };
+  // 006:T033 (B-FA lane k, rule d; FR-763): a programme switch now carries its typed word.
+  return { service: withItsWord(service), reached, lines };
 }
 
 describe('settings.update of the recitation programme’s switch (006:T028, FR-752)', () => {
@@ -121,3 +122,15 @@ describe('settings.update of the recitation programme’s switch (006:T028, FR-7
     expect(reached).toEqual([['runOn', TX]]);
   });
 });
+
+/** 006:T033 (B-FA lane k, rule d; FR-763): each change with the typed word of its value. */
+function withItsWord(service: SettingsAdministration): SettingsAdministration {
+  return {
+    ...service,
+    update: (tx, adminId, asked) =>
+      service.update(tx, adminId, {
+        ...asked,
+        confirmation: asked.value === 1 ? 'تشغيل' : 'إيقاف',
+      }),
+  };
+}

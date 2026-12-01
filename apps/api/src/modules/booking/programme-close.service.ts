@@ -63,8 +63,9 @@ import { recordEnrollmentEvents } from './enrollment-events.repository.js';
 import { moveEnrollment } from './enrollment-side.repository.js';
 import { type FreeReturnReason, returnFree } from './free-offers.repository.js';
 import { FREE_ASSESSMENT_ZONE } from './free-offers.service.js';
-import { withdrawOpenRequests } from './programme-requests.repository.js';
+import { lastExtendedAt, withdrawOpenRequests } from './programme-requests.repository.js';
 import { closeProgrammeRows, programmeFactsOf } from './programmes.repository.js';
+import { offerBasisOf, offerDueOf } from './programmes.rules.js';
 import type { ProgrammeLog } from './programmes.service.js';
 
 /** Payments' `deleteProgrammeCard` (T013: the card deleted), handed in: booking imports none. */
@@ -579,7 +580,7 @@ export interface HeldOutcomeReads {
   outcome(
     tx: Transaction,
     enrollmentId: string,
-    context?: { readonly claimWaiting?: boolean },
+    context?: { readonly claimWaiting?: boolean; readonly claimSessionId?: string },
   ): Promise<AssessmentOutcome>;
 }
 
@@ -598,5 +599,59 @@ export async function assessmentOutcomeHeld(
 ): Promise<AssessmentOutcome> {
   const claim = await reads.claimOf(tx, enrollmentId);
   const claimWaiting = claim !== null && claimHolds(claim, await reads.clock(tx), answerHours);
-  return reads.outcome(tx, enrollmentId, { claimWaiting });
+  // 006:T029 amended (FR-756's note): sessions decides by the claim's session (a `done` one holds
+  // nothing), so the claim's session goes with it.
+  if (!claimWaiting) return reads.outcome(tx, enrollmentId, { claimWaiting });
+  return reads.outcome(tx, enrollmentId, { claimWaiting, claimSessionId: claim.sessionId });
+}
+
+// ---------------------------------------------------------------------------------------------
+// 006:T029 amended (B-FA lane k; SRS DEC-118's note of 2026-12-01, the owner's «موافق على كله»; the
+// review session's rule and its additions 5 and 6; FR-756's note; kernel.md's row): an «agreed»
+// answer is admitted only while the offer's stage runs. Over: the programme no longer awaits its
+// offer (sent, active, paused, closed), or its offer's window has passed, by `programme.offer`'s own
+// rules (`offerBasisOf`, `offerDueOf`: session 1's outcome as `assessmentOutcomeHeld` reads it, a
+// later `no_offer` extension, `programme_offer_hours`), so the answer and the offer never disagree.
+// While the outcome waits (a claim on `student_no_show` still holding, a make-up pending) the window
+// has no deadline and the stage runs. Read on the caller's transaction under its lock on the
+// programme's row (`lockEnrollments` takes `programmes` first), at the caller's database instant.
+
+/** The offer's and the answer's hours, read before the transaction (SRS §3.14: 24 and 48). */
+export interface OfferStageHours {
+  readonly offerHours: number;
+  readonly answerHours: number;
+}
+
+/** What `offerStageOverAt` reads; faked in a spec. */
+export interface OfferStageReads {
+  programmeFactsOf: typeof programmeFactsOf;
+  lastExtendedAt(tx: Transaction, enrollmentId: string): Promise<Date | null>;
+  outcome(tx: Transaction, enrollmentId: string, answerHours: number): Promise<AssessmentOutcome>;
+}
+
+export const offerStageReads: OfferStageReads = {
+  programmeFactsOf,
+  lastExtendedAt: (tx, enrollmentId) => lastExtendedAt(tx, enrollmentId, 'no_offer'),
+  outcome: (tx, enrollmentId, answerHours) => assessmentOutcomeHeld(tx, enrollmentId, answerHours),
+};
+
+/** Whether the offer's stage is over at `at` (this block's head). */
+export async function offerStageOverAt(
+  tx: Transaction,
+  enrollmentId: string,
+  at: Date,
+  hours: OfferStageHours,
+  reads: OfferStageReads = offerStageReads,
+): Promise<boolean> {
+  const facts = await reads.programmeFactsOf(tx, enrollmentId);
+  if (facts?.state !== 'awaiting_offer') return true;
+  const outcome = await offerBasisOf(facts, () =>
+    reads.outcome(tx, enrollmentId, hours.answerHours),
+  );
+  const due = offerDueOf({
+    outcome,
+    extendedAt: await reads.lastExtendedAt(tx, enrollmentId),
+    offerHours: hours.offerHours,
+  });
+  return due !== null && at.getTime() > due.getTime();
 }

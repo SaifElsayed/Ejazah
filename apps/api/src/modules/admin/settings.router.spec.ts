@@ -26,6 +26,7 @@ import {
 } from '../../surfaces/procedures.js';
 import { unusedAdminServices } from '../../surfaces/services.fixtures.js';
 import { settingsAdminRouter } from './settings.router.js';
+import { createSettingsAdministration, type SettingsAdministration } from './settings.service.js';
 
 const ADMIN = '0199d0a0-0000-7000-8000-00000000a024';
 const KEY = 'settings-update-key-for-the-spec-03';
@@ -53,9 +54,12 @@ function surface({
   replayed = false,
   refusal,
   answer = { key: 'chat_page_size', before: 50, after: 40 },
+  real,
 }: {
   readonly replayed?: boolean;
   readonly refusal?: Error;
+  // 006:T033 (B-FA lane k): the real administration over a stand-in writer, for the word's cases.
+  readonly real?: SettingsAdministration;
   // 006:T002 (rule d): what the service answers, the switch's turn-on with its count among them.
   readonly answer?: Readonly<Record<string, unknown>>;
 } = {}) {
@@ -73,7 +77,7 @@ function surface({
   };
   const services = new Proxy(unusedAdminServices, {
     get: (target, name, receiver) =>
-      name === 'settings' ? settings : Reflect.get(target, name, receiver),
+      name === 'settings' ? (real ?? settings) : Reflect.get(target, name, receiver),
   }) as AdminSurfaceServices;
   const written: AuditRecord[] = [];
   const counted: unknown[][] = [];
@@ -276,5 +280,88 @@ describe('settings.update of the programme’s switch (006:T002, Q-3)', () => {
     const s = surface({ answer: TURNED_ON, replayed: true });
     await s.verified().settings.update(TURN_ON);
     expect(s.written).toEqual([]);
+  });
+});
+
+// 006:T033 of specs/006-programme (B-FA lane k; FR-763; the owner's top switches, «موافق على كله»,
+// 2026-12-01): through the real administration over a stand-in writer, a top switch's change with
+// no word, or with the other action's word, answers VALIDATION_FAILED `confirmation_word` on
+// `confirmation`, writing nothing and recording no audit entry; with its word it is saved and audited
+// as every change; `settings.list` answers the top switches. Written before the rule, run red first.
+describe('settings.update of a top switch with its typed word (006:T033, FR-763)', () => {
+  function real(before: unknown) {
+    const writes: unknown[] = [];
+    const administration = createSettingsAdministration({
+      log: { info: () => undefined },
+      idempotency: {
+        runOn: async <T>(tx: never, _request: unknown, effect: (tx: never) => Promise<T>) => ({
+          outcome: await effect(tx),
+          replayed: false,
+        }),
+      },
+      writerOn: () => ({
+        valuesOf: async () => new Map(),
+        update: async (key: string, value: unknown) => {
+          writes.push([key, value]);
+          return { before };
+        },
+      }),
+      retirePreProgrammeIjazahPackages: async () => 0,
+      lockProgrammeSwitch: async () => undefined,
+    } as never);
+    return { s: surface({ real: administration }), writes };
+  }
+  const OFF = { key: 'book_again_enabled', value: 0, reason: REASON, idempotencyKey: KEY };
+
+  it('refuses a turn-off with no word confirmation_word: nothing written, no audit entry', async () => {
+    const { s, writes } = real(1);
+    expect(await bodyOf(s.verified().settings.update(OFF))).toMatchObject({
+      code: 'VALIDATION_FAILED',
+      details: [{ path: 'confirmation', code: 'confirmation_word' }],
+    });
+    expect(writes).toEqual([]);
+    expect(s.written).toEqual([]);
+  });
+
+  it('refuses the other action’s word: «تشغيل» to turn it off, nothing written, no audit entry', async () => {
+    const { s, writes } = real(1);
+    expect(
+      await bodyOf(s.verified().settings.update({ ...OFF, confirmation: 'تشغيل' })),
+    ).toMatchObject({
+      code: 'VALIDATION_FAILED',
+      details: [{ path: 'confirmation', code: 'confirmation_word' }],
+    });
+    expect(writes).toEqual([]);
+    expect(s.written).toEqual([]);
+  });
+
+  it('saves it with «إيقاف», audited setting.changed with the reason, before and after', async () => {
+    const { s, writes } = real(1);
+    expect(await s.verified().settings.update({ ...OFF, confirmation: 'إيقاف' })).toEqual({
+      key: 'book_again_enabled',
+      value: 0,
+    });
+    expect(writes).toEqual([['book_again_enabled', 0]]);
+    expect(s.written).toEqual([
+      {
+        action: 'setting.changed',
+        targetType: 'setting',
+        targetId: 'book_again_enabled',
+        reason: REASON,
+        before: { value: 1 },
+        after: { value: 0 },
+        adminId: ADMIN,
+      },
+    ]);
+  });
+
+  it('answers the top switches on settings.list, in order', async () => {
+    const { s } = real(1);
+    const listed = await s.verified().settings.list();
+    expect(listed.topSwitches).toEqual([
+      'programme_enabled',
+      'recitation_programme_enabled',
+      'book_again_enabled',
+    ]);
   });
 });

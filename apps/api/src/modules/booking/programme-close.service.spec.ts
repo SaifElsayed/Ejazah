@@ -16,6 +16,8 @@ import {
   closeProgrammes,
   noTimeCancelOpensAtFor,
   noTimeCancelRefusalOf,
+  type OfferStageReads,
+  offerStageOverAt,
   type ProgrammeCloseStore,
   refundRequestOpenOf,
   returnFreeAssessment,
@@ -405,6 +407,22 @@ describe('a claim holds the offer only while it waits (006:T029, Q-s10 (a))', ()
     expect(await outcomeAt('2026-12-03T15:59:59Z')).toEqual({ kind: 'waiting' });
     expect(await outcomeAt('2026-12-03T16:00:00Z')).toEqual(delivered);
   });
+
+  // 006:T029 amended (B-FA lane k; SRS DEC-118's note of 2026-12-01; FR-756's note): sessions decides
+  // whether a waiting claim holds by its session's status (a `done` one holds nothing), so the reader
+  // hands it the claim's session. Red first.
+  it('hands sessions the waiting claim’s session, so a claim on a done session holds nothing', async () => {
+    const contexts: unknown[] = [];
+    await assessmentOutcomeHeld(tx, PROGRAMME, 48, {
+      claimOf: async () => claim(null),
+      clock: async () => new Date('2026-12-02T10:00:00Z'),
+      outcome: async (_tx, _id, context) => {
+        contexts.push(context);
+        return { kind: 'waiting' };
+      },
+    });
+    expect(contexts).toEqual([{ claimWaiting: true, claimSessionId: PROGRAMME }]);
+  });
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -531,5 +549,72 @@ describe('the read fields agree with the student’s ends (B-FA lane x, Q-p2, Q-
     const w = world({ absentTwice: true, kind: 'none' });
     expect(await w.refundOpen()).toBe(false);
     expect(await w.refund()).toBe('closed');
+  });
+});
+
+// 006:T029 amended (B-FA lane k; SRS DEC-118's note of 2026-12-01, the owner's «موافق على كله»; the
+// review session's rule; FR-756's note): the «agreed» answer's stage, by `programme.offer`'s own
+// rules. The example: the assessment ended Monday 2026-11-30 19:00 Cairo (17:00Z), the offer's 24 h
+// to Tuesday 19:00 Cairo: the stage runs at Tuesday 19:00:00 and is over one second after; sent,
+// active, paused or closed it is over at once; while the outcome waits it has no deadline; a later
+// `no_offer` extension moves it. Written before the rule, run red first.
+describe('the «agreed» answer’s offer stage (006:T029 amended, FR-756’s note)', () => {
+  const ENDED = new Date('2026-11-30T17:00:00Z');
+  const DUE = new Date('2026-12-01T17:00:00Z');
+  const HOURS = { offerHours: 24, answerHours: 48 };
+  type Facts = NonNullable<Awaited<ReturnType<OfferStageReads['programmeFactsOf']>>>;
+  const facts = (state: Facts['state']): Facts =>
+    ({
+      enrollmentId: PROGRAMME,
+      studentUserId: OTHER_PROGRAMME,
+      teacherUserId: OTHER_PROGRAMME,
+      status: 'confirmed',
+      state,
+      offerDueAt: null,
+      payByAt: null,
+      assessmentKind: 'paid',
+      bookedAt: new Date('2026-11-20T10:00:00Z'),
+    }) as Facts;
+  const over = (
+    at: Date,
+    change: {
+      readonly state?: Facts['state'] | null;
+      readonly outcome?: 'delivered' | 'waiting';
+      readonly extendedAt?: Date | null;
+    } = {},
+  ) =>
+    offerStageOverAt(tx, PROGRAMME, at, HOURS, {
+      programmeFactsOf: async () =>
+        change.state === null ? null : facts(change.state ?? 'awaiting_offer'),
+      lastExtendedAt: async () => change.extendedAt ?? null,
+      outcome: async () =>
+        (change.outcome ?? 'delivered') === 'delivered'
+          ? { kind: 'delivered', endsAt: ENDED }
+          : { kind: 'waiting' },
+    });
+
+  it('runs up to the offer’s deadline and is over one second after it', async () => {
+    expect(await over(DUE)).toBe(false);
+    expect(await over(new Date(addSeconds(DUE, 1)))).toBe(true);
+  });
+
+  it('is over at once once the offer is sent, the programme active, paused or closed', async () => {
+    for (const state of ['offered', 'active', 'paused', 'closed'] as const) {
+      expect(await over(new Date('2026-11-30T18:00:00Z'), { state })).toBe(true);
+    }
+  });
+
+  it('is over for an enrollment that is no programme', async () => {
+    expect(await over(DUE, { state: null })).toBe(true);
+  });
+
+  it('runs while the outcome waits (a claim on student_no_show, a make-up pending), however late', async () => {
+    expect(await over(new Date('2026-12-05T17:00:00Z'), { outcome: 'waiting' })).toBe(false);
+  });
+
+  it('runs to an extension’s own 24 h', async () => {
+    const extendedAt = new Date('2026-12-02T09:00:00Z');
+    expect(await over(new Date('2026-12-03T09:00:00Z'), { extendedAt })).toBe(false);
+    expect(await over(new Date('2026-12-03T09:00:01Z'), { extendedAt })).toBe(true);
   });
 });

@@ -5,7 +5,7 @@
       "applicationStatus": ["approved", "in_review", "needs_document", "not_started", "rejected"],
       "assessmentKind": ["free", "none", "paid"],
       "authProvider": ["apple", "google"],
-      "bookAgainRefusal": ["assessment_needed", "programme_disabled"],
+      "bookAgainRefusal": ["assessment_needed", "feature_off", "programme_disabled"],
       "bookFreeRefusal": [
         "assessment_fee_unset",
         "free_cap_today",
@@ -151,6 +151,7 @@
       "sessionsAssessmentNotHeldRefusalCause": [
         "not_held_dispute_open",
         "not_held_not_yours",
+        "not_held_offer_sent",
         "not_held_once",
         "not_held_window_passed"
       ],
@@ -3651,12 +3652,18 @@
             "type": "array|boolean|null|number|object|string"
           },
           "$.items[].value.*": { "type": "recursive" },
-          "$.items[].value[]": { "type": "recursive" }
+          "$.items[].value[]": { "type": "recursive" },
+          "$.topSwitches": { "type": "array" },
+          "$.topSwitches[]": { "type": "string" }
         }
       },
       "settings.update": {
         "input": {
           "$": { "type": "object" },
+          "$.confirmation": {
+            "type": "string",
+            "values": ["turn off", "turn on", "إيقاف", "تشغيل"]
+          },
           "$.idempotencyKey": { "required": true, "type": "string" },
           "$.key": { "required": true, "type": "string" },
           "$.reason": { "required": true, "type": "string" },
@@ -4894,6 +4901,7 @@
           "$.last.disputed": { "required": true, "type": "boolean" },
           "$.last.endsAt": { "required": true, "type": "string" },
           "$.last.localDate": { "required": true, "type": "string" },
+          "$.last.notHeldAgreed": { "type": "boolean" },
           "$.last.pendingCancellation": { "required": true, "type": "boolean" },
           "$.last.postponement": { "type": "object" },
           "$.last.postponement.at": { "required": true, "type": "string" },
@@ -4942,6 +4950,7 @@
           "$.next.disputed": { "required": true, "type": "boolean" },
           "$.next.endsAt": { "required": true, "type": "string" },
           "$.next.localDate": { "required": true, "type": "string" },
+          "$.next.notHeldAgreed": { "type": "boolean" },
           "$.next.pendingCancellation": { "required": true, "type": "boolean" },
           "$.next.postponement": { "type": "object" },
           "$.next.postponement.at": { "required": true, "type": "string" },
@@ -5001,6 +5010,7 @@
           "$.sessions[].disputed": { "required": true, "type": "boolean" },
           "$.sessions[].endsAt": { "required": true, "type": "string" },
           "$.sessions[].localDate": { "required": true, "type": "string" },
+          "$.sessions[].notHeldAgreed": { "type": "boolean" },
           "$.sessions[].pendingCancellation": { "required": true, "type": "boolean" },
           "$.sessions[].postponement": { "type": "object" },
           "$.sessions[].postponement.at": { "required": true, "type": "string" },
@@ -5100,6 +5110,7 @@
           "$.items[].last.disputed": { "required": true, "type": "boolean" },
           "$.items[].last.endsAt": { "required": true, "type": "string" },
           "$.items[].last.localDate": { "required": true, "type": "string" },
+          "$.items[].last.notHeldAgreed": { "type": "boolean" },
           "$.items[].last.pendingCancellation": { "required": true, "type": "boolean" },
           "$.items[].last.postponement": { "type": "object" },
           "$.items[].last.postponement.at": { "required": true, "type": "string" },
@@ -5148,6 +5159,7 @@
           "$.items[].next.disputed": { "required": true, "type": "boolean" },
           "$.items[].next.endsAt": { "required": true, "type": "string" },
           "$.items[].next.localDate": { "required": true, "type": "string" },
+          "$.items[].next.notHeldAgreed": { "type": "boolean" },
           "$.items[].next.pendingCancellation": { "required": true, "type": "boolean" },
           "$.items[].next.postponement": { "type": "object" },
           "$.items[].next.postponement.at": { "required": true, "type": "string" },
@@ -6744,6 +6756,7 @@
           "$.last.disputed": { "required": true, "type": "boolean" },
           "$.last.endsAt": { "required": true, "type": "string" },
           "$.last.localDate": { "required": true, "type": "string" },
+          "$.last.notHeldAgreed": { "type": "boolean" },
           "$.last.pendingCancellation": { "required": true, "type": "boolean" },
           "$.last.postponement": { "type": "object" },
           "$.last.postponement.at": { "required": true, "type": "string" },
@@ -6792,6 +6805,7 @@
           "$.next.disputed": { "required": true, "type": "boolean" },
           "$.next.endsAt": { "required": true, "type": "string" },
           "$.next.localDate": { "required": true, "type": "string" },
+          "$.next.notHeldAgreed": { "type": "boolean" },
           "$.next.pendingCancellation": { "required": true, "type": "boolean" },
           "$.next.postponement": { "type": "object" },
           "$.next.postponement.at": { "required": true, "type": "string" },
@@ -6851,6 +6865,7 @@
           "$.sessions[].disputed": { "required": true, "type": "boolean" },
           "$.sessions[].endsAt": { "required": true, "type": "string" },
           "$.sessions[].localDate": { "required": true, "type": "string" },
+          "$.sessions[].notHeldAgreed": { "type": "boolean" },
           "$.sessions[].pendingCancellation": { "required": true, "type": "boolean" },
           "$.sessions[].postponement": { "type": "object" },
           "$.sessions[].postponement.at": { "required": true, "type": "string" },
@@ -6951,6 +6966,7 @@
           "$.items[].last.disputed": { "required": true, "type": "boolean" },
           "$.items[].last.endsAt": { "required": true, "type": "string" },
           "$.items[].last.localDate": { "required": true, "type": "string" },
+          "$.items[].last.notHeldAgreed": { "type": "boolean" },
           "$.items[].last.pendingCancellation": { "required": true, "type": "boolean" },
           "$.items[].last.postponement": { "type": "object" },
           "$.items[].last.postponement.at": { "required": true, "type": "string" },
@@ -6999,6 +7015,7 @@
           "$.items[].next.disputed": { "required": true, "type": "boolean" },
           "$.items[].next.endsAt": { "required": true, "type": "string" },
           "$.items[].next.localDate": { "required": true, "type": "string" },
+          "$.items[].next.notHeldAgreed": { "type": "boolean" },
           "$.items[].next.pendingCancellation": { "required": true, "type": "boolean" },
           "$.items[].next.postponement": { "type": "object" },
           "$.items[].next.postponement.at": { "required": true, "type": "string" },
@@ -7102,6 +7119,7 @@
           "$.sessions[].endsAt": { "required": true, "type": "string" },
           "$.sessions[].enrollmentId": { "required": true, "type": "string" },
           "$.sessions[].localDate": { "required": true, "type": "string" },
+          "$.sessions[].notHeldAgreed": { "type": "boolean" },
           "$.sessions[].pendingCancellation": { "required": true, "type": "boolean" },
           "$.sessions[].postponement": { "type": "object" },
           "$.sessions[].postponement.at": { "required": true, "type": "string" },
