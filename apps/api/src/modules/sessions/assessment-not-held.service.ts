@@ -29,7 +29,11 @@
 // row `cancellation_accepted`, and its make-up is offered at once by `offerLocked` under these locks,
 // as an accepted cancellation's is. The session's DTO then carries `notHeldAgreed` (the label
 // «ماتمّتش (باتفاق الطرفين)»). A session that moved meanwhile (an administrator's correction) is
-// refused `not_held_window_passed`, nothing written.
+// refused `not_held_window_passed`, nothing written. 006:T029 amended (SRS DEC-118's note of
+// 2026-12-01, the owner's «موافق على كله»; the review session's rule; FR-756's note): `agreed` only
+// while the offer's stage runs, booking's `offerStageOver` under the programme's lock (not sent, not
+// closed, its 24 h not passed); else `not_held_offer_sent`, nothing written. A claim on a `done`
+// session no longer holds the outcome (`assessment-outcome.ts`); `refused` stays allowed.
 //
 // THE LOCKS (kernel.md's row; «cancellation accepted»'s, as the make-up's offer needs). `users` (both
 // parties, one call, id order), the teacher's `lockKey('teacher-slots')`, `programmes` then
@@ -155,7 +159,10 @@ export interface AssessmentNotHeldDependencies {
   readonly idempotency: Pick<IdempotencyService<Transaction>, 'run'>;
   readonly enrollments: Pick<EnrollmentSide, 'enrollmentFor' | 'lockEnrollments'>;
   /** Booking's side of the programme's columns (`assessment-not-held.port.ts`). */
-  readonly assessments: Pick<AssessmentSide, 'assessmentOf' | 'recordClaim' | 'recordAnswer'>;
+  readonly assessments: Pick<
+    AssessmentSide,
+    'assessmentOf' | 'recordClaim' | 'recordAnswer' | 'offerStageOver'
+  >;
   readonly settings: SettingsReader;
   /** T028: the agreed session's make-up, offered under the answer's locks. */
   readonly offer: Pick<RemedyOffer, 'offerLocked'>;
@@ -361,6 +368,12 @@ export function createAssessmentNotHeld({
           if (at.getTime() >= closesAt.getTime())
             throw conflict(log, ids, 'not_held_window_passed');
           if (asked.answer === 'agreed') {
+            // 006:T029 amended (SRS DEC-118's note; FR-756's note): only while the programme still
+            // awaits its offer and its 24 h run, asked under the programme's lock at the clock's
+            // instant; past them the complaint is the route, nothing written.
+            if (await assessments.offerStageOver(tx, locked.terms.id, at)) {
+              throw conflict(log, ids, 'not_held_offer_sent');
+            }
             await refuseWhileDisputed(tx, log, locked);
             if (!(await store.markNotHeldAgreed(tx, asked.sessionId))) {
               throw conflict(log, ids, 'not_held_window_passed', 'session_moved');

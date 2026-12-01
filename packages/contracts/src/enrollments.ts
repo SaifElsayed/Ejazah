@@ -88,6 +88,11 @@ export const listedSession = enrollmentSession.extend({
   // session, absent while none did, so both enrollment screens show it from their own read.
   // Additive (R-API-9).
   postponement: sessionPostponement.optional(),
+  // 006:T029 (B-FA; the owner's Q-p9 (a), «موافق», 2026-12-01; SRS DEC-118, Q-10 (a)): true on the
+  // assessment session whose «did not happen» claim was agreed, by `sessions.get`'s own rule
+  // (`notHeldAgreedOf`), so a list shows «لم تتم (باتفاق الطرفين)»; absent on every other session.
+  // Additive (R-API-9).
+  notHeldAgreed: z.boolean().optional(),
 });
 
 /**

@@ -20,7 +20,12 @@
 //
 // 003:T112 (SRS FR-POSTPONE-5, DEC-90): a postponed session says, under its status, which party
 // postponed it and why, from `sessions.get`'s `postponement` (`PostponementLine`).
-import type { SessionsGetOutput } from '@ijazah/contracts';
+//
+// 006:T030 (B-FA; SRS DEC-118; FR-756; the owner's Q-10 (a) of 2026-12-01): an assessment both parties
+// agreed did not happen keeps `cancelled_by_agreement`; from `notHeldAgreed` its status reads «لم تتم
+// (باتفاق الطرفين)» with its reason, «سبب عدم انعقادها: …» (`AgreedNotHeldLines`; the owner's string 18
+// of 2026-12-01, string 19, who agreed and when, removed).
+import type { SessionNotHeldAgreed, SessionsGetOutput } from '@ijazah/contracts';
 import { router, useLocalSearchParams } from 'expo-router';
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
@@ -176,8 +181,12 @@ function Loaded({
       </Card>
       {state.unavailable ? (
         <View style={{ gap: tokens.space['2'] }}>
-          {session.status === 'scheduled' ? null : (
-            <Text tone="muted">{t(SESSION_STATUS_LABEL[session.status])}</Text>
+          {session.notHeldAgreed === undefined || session.notHeldAgreed === null ? (
+            session.status === 'scheduled' ? null : (
+              <Text tone="muted">{t(SESSION_STATUS_LABEL[session.status])}</Text>
+            )
+          ) : (
+            <AgreedNotHeldLines agreed={session.notHeldAgreed} />
           )}
           <PostponementLine
             postponement={session.postponement}
@@ -235,6 +244,19 @@ function Loaded({
       </List>
       {children}
     </StackScreen>
+  );
+}
+
+/** «لم تتم (باتفاق الطرفين)» and its reason (Q-10 (a); the owner's string 18). */
+function AgreedNotHeldLines({ agreed }: { readonly agreed: SessionNotHeldAgreed }) {
+  const t = useT();
+  return (
+    <>
+      <Text tone="muted">{t('session.assessment.agreed')}</Text>
+      <Text variant="caption" tone="muted">
+        {t('session.assessment.agreedReason', { reason: agreed.reason })}
+      </Text>
+    </>
   );
 }
 

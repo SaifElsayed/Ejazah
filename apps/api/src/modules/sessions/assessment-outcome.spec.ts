@@ -158,14 +158,33 @@ describe('session 1’s outcome chain (006:T008, R-505, Q-3 (a) amended)', () =>
 // 006:T029 of specs/006-programme (B-FA; SRS DEC-118; FR-756, FR-758; the owner's Q-11 (a) and Q-13
 // (a) of 2026-12-01). Written before the walk changed, run red first.
 describe('the assessment’s «did not happen» claim and second absences (006:T029)', () => {
-  it('waits while a claim waits, even on a delivered session (the offer’s 24 h and the release wait)', () => {
-    expect(assessmentOutcomeOf([first('done')], { claimWaiting: true })).toStrictEqual({
-      kind: 'waiting',
-    });
-    expect(assessmentOutcomeOf([first('done')], { claimWaiting: false })).toStrictEqual({
+  // 006:T029 amended (B-FA lane k, rule d; SRS DEC-118's note of 2026-12-01, the owner's «موافق على
+  // كله»; FR-756's note): a claim on a `done` session (the room recorded both parties) holds nothing,
+  // so the offer's 24 h and the release run; on `student_no_show` it holds as before. Red first.
+  it('reads a claim on a done session as if none waited: delivered (the offer’s 24 h run)', () => {
+    const done = first('done');
+    expect(
+      assessmentOutcomeOf([done], { claimWaiting: true, claimSessionId: done.id }),
+    ).toStrictEqual({ kind: 'delivered', endsAt: MONDAY_END });
+    expect(assessmentOutcomeOf([done], { claimWaiting: false })).toStrictEqual({
       kind: 'delivered',
       endsAt: MONDAY_END,
     });
+  });
+
+  it('waits while a claim on a student_no_show session waits (the offer’s 24 h and the release wait)', () => {
+    const absent = first('student_no_show');
+    expect(
+      assessmentOutcomeOf([absent], { claimWaiting: true, claimSessionId: absent.id }),
+    ).toStrictEqual({ kind: 'waiting' });
+  });
+
+  it('reads a claim on a done make-up as if none waited, the chain delivered at the make-up’s end', () => {
+    const one = first('teacher_no_show', { remedyStatus: 'booked' });
+    const makeup = makeupOf(one, 2, 'done', THURSDAY_END);
+    expect(
+      assessmentOutcomeOf([one, makeup], { claimWaiting: true, claimSessionId: makeup.id }),
+    ).toStrictEqual({ kind: 'delivered', endsAt: THURSDAY_END });
   });
 
   it('reads both absent a second time as the student’s absence: delivered at the make-up’s end (Q-11 (a))', () => {

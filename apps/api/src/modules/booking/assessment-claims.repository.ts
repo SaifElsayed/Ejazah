@@ -125,3 +125,48 @@ export async function recordNotHeldAnswer(
   });
   return count === 1;
 }
+
+/**
+ * 006:T029 (B-FA lane k; the owner's Q-p9 (a), «موافق», 2026-12-01): the agreed «did not happen»
+ * claims of `enrollmentIds`' programmes, for the lists' `notHeldAgreed`; one statement over the
+ * programmes' primary key, bounded by the ids the list answers. No lock (a read of history the answer
+ * wrote once). A soft-deleted enrollment's is never asked: the lists answer none.
+ */
+export async function agreedClaimsAmong(
+  tx: Client,
+  enrollmentIds: readonly string[],
+): Promise<NonNullable<AssessmentRow['claim']>[]> {
+  if (enrollmentIds.length === 0) return [];
+  const rows = await tx.programme.findMany({
+    where: { enrollmentId: { in: [...enrollmentIds] }, notHeldAnswer: 'agreed' },
+    select: {
+      notHeldBy: true,
+      notHeldAt: true,
+      notHeldReason: true,
+      notHeldSessionId: true,
+      notHeldAnswer: true,
+      notHeldAnsweredAt: true,
+    },
+  });
+  return rows.flatMap((row) => {
+    const by = row.notHeldBy;
+    if (
+      (by !== 'student' && by !== 'teacher') ||
+      row.notHeldAt === null ||
+      row.notHeldReason === null ||
+      row.notHeldSessionId === null
+    ) {
+      return [];
+    }
+    return [
+      {
+        by,
+        at: row.notHeldAt,
+        reason: row.notHeldReason,
+        sessionId: row.notHeldSessionId,
+        answer: row.notHeldAnswer,
+        answeredAt: row.notHeldAnsweredAt,
+      },
+    ];
+  });
+}

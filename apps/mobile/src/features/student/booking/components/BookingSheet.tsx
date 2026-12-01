@@ -13,11 +13,31 @@
 // weekly time `booking.slots` answers (at least the assessment's length, none overlapping the
 // student's own programme's time) is offered with its own length, and the time chosen says the
 // programme's sessions there last up to that length and when the assessment falls.
-import type { BookingSlot, DiscoveryTeacherPackage } from '@ijazah/contracts';
+// 006:T030 (B-FA; SRS DEC-115; FR-738 to FR-745; the conflict check's §2.2 and §2.8): on a programme
+// package, the student's free allowance on its track (`booking.assessment.freeStatus`): the free
+// assessments left and until when, the next day another may be booked, or the day's places taken;
+// nothing with no open offer, the allowance used up or the period over. While one is available,
+// «احجز مجانًا» beside the pay option holds the time with the choice's key, as the pay option does,
+// then books it free on that hold with the summary the hold answered, keyed once per choice
+// (`booking.assessment.bookFree`): no gateway call; the enrollment opens. Each refusal of the free
+// booking is said in its words and the sheet stays open, the pay option continuing on the same hold.
+// 006:T030 (B-FA; SRS DEC-116, FR-761; Q-p4 (a)): a recitation package the profile answers
+// `bookAgainOpen` on is booked with no assessment: no assessment line, no allowance read, «احجز
+// مجددًا» alone, the time held with the choice's key then booked on that hold, keyed once per choice
+// (`booking.programme.bookAgain`): no gateway call; the enrollment opens. A refusal in a race
+// (`assessment_needed`, `feature_off`, `programme_disabled`) is said in its words, the sheet open.
+import type {
+  BookAgainRefusal,
+  BookFreeRefusal,
+  BookingSlot,
+  CheckoutHoldOutput,
+  DiscoveryTeacherPackage,
+  FreeStatusOutput,
+} from '@ijazah/contracts';
 import { cityOf } from '@ijazah/time/cities';
 import * as Crypto from 'expo-crypto';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 
 import {
@@ -31,20 +51,74 @@ import {
   Text,
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
-import { useLocale, useT } from '../../../../i18n';
+import { type MessageKey, useLocale, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
-import { errorCodeOf } from '../../../../lib/client';
+import { errorCodeOf, errorDetailsOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { useFormatters, weekdayIn } from '../../../../lib/formatters';
 import { useSubjectName } from '../../../../lib/subjects';
 import { NotLoaded } from '../../../shared/states';
+import { quotedOf } from '../../checkout/api';
 import { TRACK_LABEL } from '../../discovery/tracks';
-import { useBookingSlots, useHold } from '../api';
+import { ENROLLMENT_ROUTE } from '../../enrollments/api';
+import { useBookAgain, useBookFree, useBookingSlots, useFreeStatus, useHold } from '../api';
 
 /** The slot chosen and the idempotency key its hold is sent with. */
 interface Choice {
   readonly slotId: string;
   readonly key: string;
+}
+
+/** `booking.assessment.bookFree`'s refusals, each in its words (FR-738 to FR-742). */
+const FREE_REFUSAL: Readonly<Record<Exclude<BookFreeRefusal, 'free_wait_days'>, MessageKey>> = {
+  free_off: 'student.freeAssessment.refused.freeOff',
+  free_used_up: 'student.freeAssessment.refused.usedUp',
+  free_period_ended: 'student.freeAssessment.refused.periodEnded',
+  free_cap_today: 'student.freeAssessment.capToday',
+  assessment_fee_unset: 'student.freeAssessment.refused.feeUnset',
+};
+
+function isFreeRefusal(cause: string): cause is keyof typeof FREE_REFUSAL {
+  return Object.hasOwn(FREE_REFUSAL, cause);
+}
+
+/**
+ * The words for a refused free booking: its cause's, `free_wait_days` with the next day the server
+ * names (a calendar date); any other refusal the generic failure.
+ */
+function freeRefusalOf(caught: unknown, calendarDate: (date: string) => string): ErrorMessage {
+  const details = errorDetailsOf(caught);
+  const cause = details.find(({ path }) => path === 'cause')?.code;
+  if (errorCodeOf(caught) === 'CONFLICT' && cause !== undefined) {
+    const nextDay = details.find(({ path }) => path === 'nextDay')?.code;
+    if (cause === 'free_wait_days' && nextDay !== undefined) {
+      return { key: 'student.freeAssessment.nextDay', values: { date: calendarDate(nextDay) } };
+    }
+    if (isFreeRefusal(cause)) return { key: FREE_REFUSAL[cause] };
+  }
+  return genericErrorKey(caught, 'common.state.actionError');
+}
+
+/**
+ * `booking.programme.bookAgain`'s refusals in a race, each in its words; `feature_off` is the switch
+ * of FR-763, said as the programme's own switch is.
+ */
+const AGAIN_REFUSAL: Readonly<Record<BookAgainRefusal | 'feature_off', MessageKey>> = {
+  assessment_needed: 'student.bookAgain.refused.assessmentNeeded',
+  programme_disabled: 'student.bookAgain.refused.off',
+  feature_off: 'student.bookAgain.refused.off',
+};
+
+function againRefusalOf(caught: unknown): ErrorMessage {
+  const cause = errorDetailsOf(caught).find(({ path }) => path === 'cause')?.code;
+  if (
+    errorCodeOf(caught) === 'CONFLICT' &&
+    cause !== undefined &&
+    Object.hasOwn(AGAIN_REFUSAL, cause)
+  ) {
+    return { key: AGAIN_REFUSAL[cause as keyof typeof AGAIN_REFUSAL] };
+  }
+  return genericErrorKey(caught, 'common.state.actionError');
 }
 
 /** The fraction of the screen the sheet may take; the slots scroll inside it. */
@@ -96,16 +170,29 @@ function Booking({
   const t = useT();
   const format = useFormatters();
   const hold = useHold();
+  const programme = item.isProgramme === true;
+  const again = item.isProgramme === true && item.bookAgainOpen === true;
+  const allowance = useFreeStatus(item.track, programme && !again).data;
+  const bookFree = useBookFree(item.track);
+  const bookAgain = useBookAgain();
   const studentZone = useMe().data?.timezone;
   const [choice, setChoice] = useState<Choice | null>(null);
   const [taken, setTaken] = useState<readonly string[]>([]);
   const [lastTaken, setLastTaken] = useState<BookingSlot | null>(null);
   const [failure, setFailure] = useState<ErrorMessage | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<'pay' | 'free' | 'again' | null>(null);
   const chosen = slots.find(({ slotId }) => slotId === choice?.slotId && !taken.includes(slotId));
   const otherZone =
     studentZone === undefined || studentZone === teacherZone ? undefined : studentZone;
-  const programme = item.isProgramme === true;
+  const freeOpen = programme && !again && allowance?.state === 'available';
+  // 006:T030: the free booking's (or the booking again's) key, drawn on its first send for the choice and kept for it, so a
+  // retry after a lost answer is one booking and another slot is a new one.
+  const freeKeyed = useRef<{ readonly choice: Choice; readonly key: string } | null>(null);
+  const freeKeyOf = (of: Choice): string => {
+    if (freeKeyed.current?.choice !== of)
+      freeKeyed.current = { choice: of, key: Crypto.randomUUID() };
+    return freeKeyed.current.key;
+  };
   const label = (slot: BookingSlot) => {
     const when = t('common.format.dateTime', {
       date: format.weekday(slot.dayOfWeek),
@@ -122,23 +209,19 @@ function Booking({
     setFailure(null);
   }
 
-  async function proceed(): Promise<void> {
-    if (chosen === undefined || choice === null) return;
-    setBusy(true);
-    setFailure(null);
+  /** `slot` held with the choice's key; undefined, said in place, when refused. */
+  async function held(slot: BookingSlot, key: string): Promise<CheckoutHoldOutput | undefined> {
     try {
-      await hold.place({
+      return await hold.place({
         packageId: item.packageId,
-        slotId: chosen.slotId,
-        idempotencyKey: choice.key,
+        slotId: slot.slotId,
+        idempotencyKey: key,
       });
-      onClose();
-      router.push('/(student)/checkout');
     } catch (caught: unknown) {
       const code = errorCodeOf(caught);
       if (code === 'SLOT_TAKEN') {
-        setTaken((before) => [...before, chosen.slotId]);
-        setLastTaken(chosen);
+        setTaken((before) => [...before, slot.slotId]);
+        setLastTaken(slot);
         setChoice(null);
       } else if (code === 'PREVIOUS_CHECKOUT') {
         onClose();
@@ -146,8 +229,64 @@ function Booking({
       } else {
         setFailure(genericErrorKey(caught, 'common.state.actionError'));
       }
+      return undefined;
+    }
+  }
+
+  async function proceed(): Promise<void> {
+    if (chosen === undefined || choice === null) return;
+    setBusy('pay');
+    setFailure(null);
+    try {
+      if ((await held(chosen, choice.key)) === undefined) return;
+      onClose();
+      router.push('/(student)/checkout');
     } finally {
-      setBusy(false);
+      setBusy(null);
+    }
+  }
+
+  /** 006:T030: the chosen slot held, then booked free on that hold; no gateway call (FR-743). */
+  async function proceedFree(): Promise<void> {
+    if (chosen === undefined || choice === null) return;
+    setBusy('free');
+    setFailure(null);
+    try {
+      const answer = await held(chosen, choice.key);
+      if (answer === undefined) return;
+      const { enrollmentId } = await bookFree.book({
+        holdId: answer.holdId,
+        quoted: quotedOf(answer.summary),
+        idempotencyKey: freeKeyOf(choice),
+      });
+      onClose();
+      router.push({ pathname: ENROLLMENT_ROUTE, params: { id: enrollmentId } });
+    } catch (caught: unknown) {
+      setFailure(freeRefusalOf(caught, format.calendarDate));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /** 006:T030: the chosen slot held, then booked with no assessment on that hold; no gateway call. */
+  async function proceedAgain(): Promise<void> {
+    if (chosen === undefined || choice === null) return;
+    setBusy('again');
+    setFailure(null);
+    try {
+      const answer = await held(chosen, choice.key);
+      if (answer === undefined) return;
+      const { enrollmentId } = await bookAgain.book({
+        holdId: answer.holdId,
+        quoted: quotedOf(answer.summary),
+        idempotencyKey: freeKeyOf(choice),
+      });
+      onClose();
+      router.push({ pathname: ENROLLMENT_ROUTE, params: { id: enrollmentId } });
+    } catch (caught: unknown) {
+      setFailure(againRefusalOf(caught));
+    } finally {
+      setBusy(null);
     }
   }
 
@@ -168,6 +307,9 @@ function Booking({
   return (
     <>
       <PackageLine item={item} teacherZone={teacherZone} />
+      {programme && !again ? (
+        <FreeLines allowance={allowance} zone={studentZone ?? teacherZone} />
+      ) : null}
       {lastTaken !== null ? (
         <Alert text={t('student.booking.slotTaken', { slot: label(lastTaken) })} />
       ) : failure !== null ? (
@@ -194,7 +336,7 @@ function Booking({
               />
             ))}
           </View>
-          {chosen === undefined ? null : programme ? (
+          {chosen === undefined || again ? null : programme ? (
             <AssessmentLines slot={chosen} teacherZone={teacherZone} />
           ) : (
             <Text variant="callout" tone="muted">
@@ -207,15 +349,83 @@ function Booking({
           )}
         </View>
       </ScrollView>
-      <Button
-        label={t('student.booking.continueToPayment')}
-        layout="block"
-        loading={busy}
-        disabled={busy || chosen === undefined}
-        onPress={() => void proceed()}
-      />
+      <View style={{ gap: tokens.space['2'] }}>
+        {again ? (
+          <Button
+            label={t('student.bookAgain.action')}
+            layout="block"
+            loading={busy === 'again'}
+            disabled={busy !== null || chosen === undefined}
+            onPress={() => void proceedAgain()}
+          />
+        ) : null}
+        {freeOpen ? (
+          <Button
+            label={t('student.freeAssessment.bookFree')}
+            layout="block"
+            loading={busy === 'free'}
+            disabled={busy !== null || chosen === undefined}
+            onPress={() => void proceedFree()}
+          />
+        ) : null}
+        {again ? null : (
+          <Button
+            label={t('student.booking.continueToPayment')}
+            variant={freeOpen ? 'secondary' : 'primary'}
+            layout="block"
+            loading={busy === 'pay'}
+            disabled={busy !== null || chosen === undefined}
+            onPress={() => void proceed()}
+          />
+        )}
+      </View>
     </>
   );
+}
+
+/**
+ * 006:T030 (FR-745): the free allowance's lines while the track's offer is open: the free
+ * assessments left and, when the period or the offer's end date ends them, until when, in the
+ * student's zone; the next day another may be booked; or the day's places taken. Nothing otherwise.
+ */
+function FreeLines({
+  allowance,
+  zone,
+}: {
+  readonly allowance: FreeStatusOutput | undefined;
+  readonly zone: string;
+}) {
+  const t = useT();
+  const format = useFormatters();
+  if (allowance?.state === 'available') {
+    return (
+      <View style={{ gap: tokens.space['1'] }}>
+        <Text variant="callout" weight="medium">
+          {t('student.freeAssessment.remaining', { count: allowance.remaining })}
+        </Text>
+        {allowance.until === null ? null : (
+          <Text variant="caption" tone="muted">
+            {t('student.freeAssessment.until', { date: format.date(allowance.until, zone) })}
+          </Text>
+        )}
+      </View>
+    );
+  }
+  if (allowance?.state === 'wait') {
+    return (
+      <Text variant="callout" tone="muted">
+        {t('student.freeAssessment.nextDay', { date: format.calendarDate(allowance.nextDay) })}
+      </Text>
+    );
+  }
+  if (allowance?.state === 'cap_today') {
+    return (
+      <Text variant="callout" tone="muted">
+        {t('student.freeAssessment.capToday')}
+      </Text>
+    );
+  }
+  return null;
 }
 
 /** «{subject} · N × M دقيقة · بتوقيت {city}» with the track's badge, in the teacher's city (D5). */

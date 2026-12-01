@@ -27,7 +27,7 @@ import { createRenewals } from './renewals.service.js';
 import { transactionsOver } from '../../platform/db/transaction.repository.js';
 import { assessmentOutcome } from '../sessions/index.js';
 import { pairProgrammesOf } from './book-again.repository.js';
-import { heldAnAssessment } from './book-again.service.js';
+import { bookAgainSwitchOn, heldAnAssessment } from './book-again.service.js';
 
 /**
  * What catalog's `CatalogUse` port asks of booking (T020, R-207), on the caller's transaction:
@@ -153,6 +153,8 @@ export function createDiscoveryServices({
             { programmesOf: pairProgrammesOf, outcome: assessmentOutcome },
           ),
         ),
+      // 006:T033 (FR-763): off, the button hidden, by `bookAgain`'s own switch read.
+      switchOn: () => bookAgainSwitchOn(settings),
     },
   });
 }
@@ -600,6 +602,8 @@ export {
 // step's count).
 export { bookAgainRouter } from './book-again.router.js';
 export {
+  BOOK_AGAIN_SETTING,
+  bookAgainSwitchOn,
   type BookAgainServices,
   createBookAgainServices,
   heldAnAssessment,

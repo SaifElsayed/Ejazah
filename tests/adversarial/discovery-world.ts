@@ -457,7 +457,7 @@ export function excludedFrom(world: World, gender: Gender): SeededTeacher[] {
 }
 
 /** The seeded values of `prisma/seed.ts` the surface reads (data-model §4). */
-const SETTINGS: Readonly<Record<string, unknown>> = {
+const SETTINGS: Record<string, unknown> = {
   discovery_page_size: 20,
   // 006:T004: the programme open (seeded off and 0), so programme packages are shown and attacked.
   programme_enabled: 1,
@@ -544,7 +544,27 @@ const SETTINGS: Readonly<Record<string, unknown>> = {
   assessment_not_held_answer_hours: 48,
   rate_limit_assessment_not_held: { limit: 5, window_seconds: 3600 },
   assessment_no_time_cancel_days: 3,
+  // 006:T033 (B-FA lane k, rule d; FR-763): bookAgain's switch, seeded on.
+  book_again_enabled: 1,
 };
+
+/**
+ * 006:T033 (B-FA lane k; FR-763): the world's setting `key` at `value` for one case's `work`, as an
+ * administrator's change would set it, then as it was.
+ */
+export async function withWorldSetting<T>(
+  key: string,
+  value: unknown,
+  work: () => Promise<T>,
+): Promise<T> {
+  const before = SETTINGS[key];
+  SETTINGS[key] = value;
+  try {
+    return await work();
+  } finally {
+    SETTINGS[key] = before;
+  }
+}
 
 const settings: SettingsReader = {
   async read(key, schema) {

@@ -6,21 +6,39 @@
 // cancellation request (T041) and the dispute (T042), identical for both roles, and the student's
 // remedy (T043). Each reads the session itself (`sessions.get`, cached) and draws nothing when it
 // has nothing to show.
+//
+// 006:T030 (B-FA; SRS DEC-118; FR-755 to FR-757): the assessment's panel (`AssessmentPanel`): its
+// postponement, «الجلسة لم تتم», and, after the teacher postponed it, «لا يوجد موعد مناسب» with the chat.
+// Run 2 (Q-p2 (a)): from `noTimeCancelOpensAt` on, the cancel for no suitable time (`AssessmentEnd`).
 import { useLocalSearchParams } from 'expo-router';
 
+import { STUDENT_CHAT_ROUTE } from '../../chat/api';
+import { AssessmentEnd } from '../../programme';
 import { StudentRemedyPanel } from '../../remedies';
-import { PreSessionScreen } from '../../../shared/room';
+import { AssessmentPanel } from '../../../shared/assessment';
+import { PreSessionScreen, useSessionRead } from '../../../shared/room';
 import { CancellationPanel, DisputePanel } from '../../../shared/sessions';
 import { STUDENT_ROOM_ROUTE } from '../api';
 
 export function PreSession() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const sessionId = typeof id === 'string' ? id : '';
+  const enrollmentId = useSessionRead(sessionId).data?.enrollmentId;
   return (
     <PreSessionScreen counterpartyRole="teacher" roomRoute={STUDENT_ROOM_ROUTE}>
       <CancellationPanel sessionId={sessionId} />
       <DisputePanel sessionId={sessionId} />
       <StudentRemedyPanel sessionId={sessionId} />
+      <AssessmentPanel
+        sessionId={sessionId}
+        viewer="student"
+        chatRoute={STUDENT_CHAT_ROUTE}
+        {...(enrollmentId === undefined
+          ? {}
+          : {
+              noTimeCancel: <AssessmentEnd enrollmentId={enrollmentId} action="noSuitableTime" />,
+            })}
+      />
     </PreSessionScreen>
   );
 }

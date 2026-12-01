@@ -102,6 +102,8 @@ describe('the causes', () => {
       'not_held_once',
       'not_held_dispute_open',
       'not_held_not_yours',
+      // 006:T029 amended (B-FA lane k, rule d; FR-756's note): an agreement past the offer's stage.
+      'not_held_offer_sent',
     ]);
   });
 

@@ -850,6 +850,54 @@
     }
   },
   "session": {
+    "assessment": {
+      "agreed": "Did not happen (both sides agreed)",
+      "agreedReason": "Why it did not happen: {reason}",
+      "noTime": {
+        "line": "No suitable time? Contact the teacher to add one"
+      },
+      "notHeld": {
+        "action": "The session did not happen",
+        "link": "The session did not happen?",
+        "reason": "Reason",
+        "text": "Write why the session did not happen. The other side receives the request to agree or refuse.",
+        "waiting": "Your request awaits the other side’s answer until {when}",
+        "incoming": "The {by, select, teacher {teacher} other {student}} sent a request that the session did not happen: {reason}. Answer by {when}",
+        "agree": "I agree, it did not happen",
+        "disagree": "I do not agree",
+        "refused": {
+          "windowPassed": "The time to send this request has passed. Nothing changed.",
+          "once": "A request that the assessment did not happen was already sent; it can be sent once. Nothing changed.",
+          "disputeOpen": "A complaint on this enrollment is open, so the request is not accepted now. Nothing changed."
+        },
+        "answer": {
+          "refused": {
+            "offerSent": "The programme offer was sent, so the request cannot be agreed to now. Nothing changed.",
+            "windowPassed": "The time to answer this request has passed. Nothing changed.",
+            "once": "This request was already answered. Nothing changed."
+          }
+        }
+      },
+      "postpone": {
+        "action": "Postpone the assessment",
+        "once": "Each side may postpone only once.",
+        "text": "The assessment is postponed, and a new time is offered from the make-up times the teacher adds."
+      },
+      "end": {
+        "noTime": "Cancel the assessment: no suitable time",
+        "refundPaid": "Request a refund",
+        "refundFree": "Give me back my free chance",
+        "paidText": "The programme closes, and a request to refund the assessment fee reaches the administration.",
+        "freeText": "The programme closes, and your free chance is returned to you.",
+        "refused": {
+          "closed": "This programme has already ended. Nothing changed.",
+          "notTeacherPostponed": "The teacher did not postpone the assessment, so it cannot be cancelled. Nothing changed.",
+          "waitNotPassed": "It cannot be cancelled yet: the time after the postponement has not passed. Nothing changed.",
+          "newTimeBooked": "A new time was booked for the assessment. Nothing changed.",
+          "notAbsentTwice": "This cannot be requested now. Nothing changed."
+        }
+      }
+    },
     "cancellation": {
       "accept": "Accept cancellation",
       "accepted": "The cancellation request was accepted; the session is cancelled by agreement.",
@@ -1069,6 +1117,20 @@
     }
   },
   "student": {
+    "freeAssessment": {
+      "bookFree": "Book for free",
+      "capToday": "Today’s free places are taken; try again early tomorrow",
+      "free": "Free",
+      "nextDay": "You can book another free assessment from {date}",
+      "refused": {
+        "feeUnset": "The assessment cannot be booked now. Try again later.",
+        "freeOff": "The free assessment is no longer available; you can continue and pay.",
+        "periodEnded": "The free assessment period has ended; you can continue and pay.",
+        "usedUp": "You have used all your free assessments; you can continue and pay."
+      },
+      "remaining": "You have {count} free assessments",
+      "until": "Available until {date}"
+    },
     "booking": {
       "availableSlots": "Available slots",
       "continueToPayment": "Continue to payment",
@@ -1638,9 +1700,28 @@
       "reviewMeta": "{package} · {date}",
       "summary": "from {count, plural, one {# review} other {# reviews}} · by students who completed an enrollment with him",
       "title": "Reviews of {teacher}"
+    },
+    "bookAgain": {
+      "action": "Book again",
+      "refused": {
+        "assessmentNeeded": "An assessment with the teacher must be booked first. Nothing was booked.",
+        "off": "Booking without an assessment is not available now. Nothing was booked."
+      }
     }
   },
   "teacher": {
+    "programme": {
+      "renewalLocked": "It cannot be turned off before {date}: {name} has an open renewal offer",
+      "slotRenewalHold": "Held for {name}’s renewal until {date}",
+      "renewal": {
+        "title": "Package renewal",
+        "onLine": "When the package ends, {name} is offered its renewal at its price then, and the weekly time stays held for them for {days} days.",
+        "offLine": "{name} is offered no renewal when the package ends, and the weekly time is freed.",
+        "canOpen": "The package ended on {date}. You can open the renewal until {until}.",
+        "latePassed": "The time to open the renewal ended on {until}.",
+        "timeTaken": "The renewal cannot be opened: the weekly time is booked by another student."
+      }
+    },
     "account": {
       "credentials": "My ijazahs",
       "credentialsPending": "{count} under review",
