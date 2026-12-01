@@ -8,6 +8,11 @@
 // B-P4 round 2 (Q-B2 (a)): the lengths are those that fit the reserved weekly time and the price is
 // the programme package's, both from the terms the server answers (`offerTerms`); the panel passes
 // the terms its gate checked, and with none nothing can be sent.
+// 006:T035 (B-FA; FR-765; the owner's «موافق» on the lines, 2026-12-02): the count is at most
+// `offerTerms.maxSessionCount` (a recitation month, 4 for one weekly time); below the ijazah track's 200
+// the field says so before any press («الحد الأقصى {max} حصص، أي شهر واحد.»), a count above it is the
+// field's error and nothing is sent; `recitation_sessions_above_month` in a race is said in its words.
+// Absent, today's 1 to 200.
 import type { ProgrammeOfferTerms, SessionLengthMinutes } from '@ijazah/contracts';
 import {
   MAX_PROGRAMME_SESSION_COUNT,
@@ -50,6 +55,9 @@ const REFUSAL: Readonly<Record<string, ErrorMessage>> = {
     values: { min: MIN_OFFER_SESSIONS, max: MAX_PROGRAMME_SESSION_COUNT },
   },
   teacher_not_active: { key: 'programme.teacher.offer.refusal.teacher_not_active' },
+  recitation_sessions_above_month: {
+    key: 'programme.teacher.offer.refusal.recitation_sessions_above_month',
+  },
 };
 
 function offerRefusalOf(caught: unknown): ErrorMessage {
@@ -110,7 +118,10 @@ export function OfferForm({
   const [failure, setFailure] = useState<ErrorMessage | null>(null);
 
   const texts = [offerTextOf(level), offerTextOf(readiness), offerTextOf(expectedLength)] as const;
-  const sessionCount = offerCountOf(countText);
+  const maxCount = terms?.maxSessionCount ?? MAX_PROGRAMME_SESSION_COUNT;
+  const monthCapped = maxCount < MAX_PROGRAMME_SESSION_COUNT;
+  const typedCount = offerCountOf(countText);
+  const sessionCount = typedCount !== null && typedCount <= maxCount ? typedCount : null;
   const countWrong = countText.trim() !== '' && sessionCount === null;
   const lengths = terms === null ? [] : offerLengthsOf(terms);
   const price_piasters =
@@ -182,11 +193,12 @@ export function OfferForm({
       </Field>
       <Field
         label={t('programme.teacher.offer.sessionCount')}
+        {...(monthCapped ? { hint: t('programme.teacher.offer.monthCap', { max: maxCount }) } : {})}
         {...(countWrong
           ? {
               error: t('programme.teacher.offer.countError', {
                 min: MIN_OFFER_SESSIONS,
-                max: MAX_PROGRAMME_SESSION_COUNT,
+                max: maxCount,
               }),
             }
           : {})}

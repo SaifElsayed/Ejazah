@@ -315,6 +315,76 @@ describe('the offer (FR-705)', () => {
     });
   });
 
+  // 006:T035 (B-FA; FR-765; the owner's «موافق» on the line, 2026-12-02): a recitation offer is at most a
+  // month, `offerTerms.maxSessionCount` (4 for one weekly time): the line under the count before any
+  // press, a count above it refused in the field and nothing sent; the ijazah track's 200 draws no line.
+  describe('the count’s cap (maxSessionCount)', () => {
+    const capped = (maxSessionCount: number) =>
+      programme({ offerTerms: { ...TERMS, maxSessionCount } });
+    const fill = async (direction: Direction, count: string) => {
+      await typeIn(direction, 'programme.teacher.offer.level', OFFER.level);
+      await typeIn(direction, 'programme.teacher.offer.readiness', OFFER.readiness);
+      await typeIn(direction, 'programme.teacher.offer.expectedLength', OFFER.expectedLength);
+      await typeIn(direction, 'programme.teacher.offer.sessionCount', count);
+    };
+    const sendOf = (direction: Direction) =>
+      screen.getByRole('button', { name: said(direction, 'programme.teacher.offer.send') });
+
+    it('recitation (4): the line before any press; 5 refused in the field, nothing sent; 4 sends', async () => {
+      get().mockResolvedValue(capped(4));
+      await inBothDirections(ui, async (_rendered, direction) => {
+        await shown(direction);
+        expect(
+          screen.getByText(said(direction, 'programme.teacher.offer.monthCap', { max: 4 })),
+        ).toBeTruthy();
+        await fill(direction, '5');
+        expect(
+          screen.getByText(
+            said(direction, 'programme.teacher.offer.countError', { min: 1, max: 4 }),
+          ),
+        ).toBeTruthy();
+        expect(sendOf(direction).props.accessibilityState?.disabled).toBe(true);
+        await typeIn(direction, 'programme.teacher.offer.sessionCount', '4');
+        expect(sendOf(direction).props.accessibilityState?.disabled).not.toBe(true);
+      });
+      expect(offer()).not.toHaveBeenCalled();
+    });
+
+    it('the line reads exactly the owner’s words at 4', () => {
+      expect(unmarked(ar('programme.teacher.offer.monthCap', { max: 4 }))).toMatch(
+        /^الحد الأقصى (4|٤) حصص، أي شهر واحد.$/,
+      );
+    });
+
+    it('a race: refused recitation_sessions_above_month, said in its line', async () => {
+      get().mockResolvedValue(capped(4));
+      offer().mockRejectedValue(
+        apiError('CONFLICT', [{ path: 'cause', code: 'recitation_sessions_above_month' }]),
+      );
+      await renderIn('rtl', ui());
+      await shown('rtl');
+      await fill('rtl', '4');
+      await fireEvent.press(sendOf('rtl'));
+      expect(
+        await screen.findByText(
+          ar('programme.teacher.offer.refusal.recitation_sessions_above_month'),
+        ),
+      ).toBeTruthy();
+    });
+
+    it('absent, or the ijazah track’s 200: no line, today’s bounds', async () => {
+      for (const read of [programme(), capped(200)]) {
+        get().mockResolvedValue(read);
+        const rendered = await renderIn('rtl', ui());
+        await shown('rtl');
+        expect(screen.queryByText(/شهر واحد/)).toBeNull();
+        await fill('rtl', '42');
+        expect(sendOf('rtl').props.accessibilityState?.disabled).not.toBe(true);
+        await rendered.unmount();
+      }
+    });
+  });
+
   it('offers only the lengths that fit the reserved weekly time', async () => {
     get().mockResolvedValue(programme({ offerTerms: { ...TERMS, slotMinutes: 45 } }));
     await inBothDirections(ui, async (_rendered, direction) => {
