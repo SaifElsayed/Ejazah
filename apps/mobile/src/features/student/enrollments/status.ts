@@ -32,6 +32,12 @@ export const PAUSED_ENROLLMENT: StatusBadge = {
   tone: 'warning',
 };
 
+/**
+ * 006:T030 (B-FA; the owner's Q-p9 (a), Q-10 (a)): a session whose «did not happen» request both parties
+ * agreed (`listedSession.notHeldAgreed`) reads «لم تتم (باتفاق الطرفين)» in place of its status's word.
+ */
+export const NOT_HELD_AGREED: StatusBadge = { label: 'session.assessment.agreed', tone: 'neutral' };
+
 export const SESSION_STATUS: Readonly<Record<SessionStatus, StatusBadge>> = {
   scheduled: { label: 'status.session.scheduled', tone: 'neutral' },
   done: { label: 'status.session.done', tone: 'success' },

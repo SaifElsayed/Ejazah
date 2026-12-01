@@ -8,6 +8,10 @@
 // (`postponementRefusal`), the sheet kept open with the reason; once it went through, the sheet
 // closes and the enrollment, read again, shows the postponed sessions. The hook and the server
 // decide; this draws.
+// 006:T030 (B-FA; SRS DEC-118, FR-755; the owner's Q-p7 (a), 2026-12-01): nothing is drawn while the
+// enrollment's programme awaits its offer: the assessment is postponed from its session screen only
+// (`AssessmentPanel`), once per party, behind its own confirmation.
+import type { EnrollmentProgramme } from '@ijazah/contracts';
 import { useState } from 'react';
 
 import { Button, Sheet, Text } from '../../../../design/primitives';
@@ -23,6 +27,8 @@ export function PostponePanel({
     readonly enrollmentId: string;
     readonly status: string;
     readonly paused: boolean;
+    /** The enrollment's programme marker; absent on an enrollment that is no programme. */
+    readonly programme?: EnrollmentProgramme | undefined;
   };
 }) {
   const t = useT();
@@ -30,7 +36,7 @@ export function PostponePanel({
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ErrorMessage | undefined>(undefined);
-  if (!postponeOffered(enrollment)) return null;
+  if (!postponeOffered(enrollment) || enrollment.programme?.state === 'awaiting_offer') return null;
   const close = () => {
     setOpen(false);
     setFailure(undefined);

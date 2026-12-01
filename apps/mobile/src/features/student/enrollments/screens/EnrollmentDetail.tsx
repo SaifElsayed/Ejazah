@@ -66,7 +66,7 @@ import { PendingOrderBadge } from '../components/PendingOrderBadge';
 import { SessionWhen, zonesOf } from '../components/SessionWhen';
 import { useConfirmingSchedule, useScheduledRead } from '../confirming';
 import { useOrderStates } from '../order-state';
-import { SESSION_STATUS } from '../status';
+import { NOT_HELD_AGREED, SESSION_STATUS } from '../status';
 
 /** The route's `id`, or '' when the link carries none. */
 function useEnrollmentParam(): string {
@@ -138,11 +138,7 @@ export function EnrollmentDetail() {
       {read.over && isAwaitingPayment(shown) && orders.isConfirming(shown.enrollmentId) ? (
         <ConfirmingNotice enrollmentId={shown.enrollmentId} onCheckAgain={read.retry} />
       ) : null}
-      <ProgrammePanel
-        enrollmentId={shown.enrollmentId}
-        programme={shown.programme}
-        zone={zone}
-      />
+      <ProgrammePanel enrollmentId={shown.enrollmentId} programme={shown.programme} zone={zone} />
       <IjazahRequestPanel enrollment={shown} />
       <ComplaintPanel enrollment={shown} />
       <PostponePanel enrollment={shown} />
@@ -223,7 +219,7 @@ function Overview({
 function SessionRow({ session, zone }: { readonly session: ListedSession; readonly zone: string }) {
   const t = useT();
   const format = useFormatters();
-  const badge = SESSION_STATUS[session.status];
+  const badge = session.notHeldAgreed === true ? NOT_HELD_AGREED : SESSION_STATUS[session.status];
   return (
     <ListRow
       label={

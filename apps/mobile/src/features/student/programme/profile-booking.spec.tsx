@@ -15,7 +15,7 @@ import { cityOf } from '@ijazah/time/cities';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { piasters } from '@ijazah/money';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, screen } from '@testing-library/react-native';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
 
 import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, type MessageValues, translate } from '../../../i18n';
@@ -162,6 +162,87 @@ describe('the profile’s programme card (FR-704)', () => {
       ).toBeTruthy();
     });
   });
+
+  // 006:T030 (B-FA; SRS DEC-116, FR-752): a recitation programme package is drawn with its own
+  // track's badge and its own track's fee, as the server answers them.
+  it('a recitation programme package shows the recitation badge and its own fee', async () => {
+    mockApi.api.discovery.teacher.query.mockResolvedValue({
+      ...teacher,
+      packages: [{ ...programmePackage, track: 'recitation', assessmentPrice_piasters: 30_000 }],
+    });
+    await inBothDirections(profile, async (_rendered, direction) => {
+      expect(await screen.findAllByText(named(direction))).toHaveLength(2);
+      expect(screen.getByText(said(direction, 'common.track.recitation'))).toBeTruthy();
+      expect(screen.queryByText(said(direction, 'common.track.ijazahTrack'))).toBeNull();
+      expect(
+        screen.getByText(
+          said(direction, 'programme.student.profile.fee', { fee: pounds(direction, 30_000) }),
+        ),
+      ).toBeTruthy();
+    });
+  });
+
+  // 006:T030 (B-FA; SRS DEC-116, FR-761; Q-p4 (a)): a recitation package the student may book again
+  // with no assessment (`bookAgainOpen`) shows no assessment fee and no «مجاني», and reads no allowance.
+  it('bookAgainOpen: no assessment fee, no «مجاني», no allowance read', async () => {
+    mockApi.api.booking.assessment.freeStatus.query.mockResolvedValue({
+      state: 'available',
+      remaining: 1,
+      until: null,
+    });
+    mockApi.api.discovery.teacher.query.mockResolvedValue({
+      ...teacher,
+      packages: [
+        {
+          ...programmePackage,
+          track: 'recitation',
+          assessmentPrice_piasters: 30_000,
+          bookAgainOpen: true,
+        },
+      ],
+    });
+    await inBothDirections(profile, async (_rendered, direction) => {
+      expect(await screen.findAllByText(named(direction))).toHaveLength(2);
+      expect(
+        screen.queryByText(
+          said(direction, 'programme.student.profile.fee', { fee: pounds(direction, 30_000) }),
+        ),
+      ).toBeNull();
+      expect(screen.queryByText(said(direction, 'student.freeAssessment.free'))).toBeNull();
+    });
+    expect(mockApi.api.booking.assessment.freeStatus.query).not.toHaveBeenCalled();
+  });
+
+  // 006:T030 (B-FA; SRS DEC-115, FR-745; the conflict check's §2.8): «مجاني» beside the fee while the
+  // student's free assessment on the package's track is available; nothing while it is not.
+  it('«مجاني» beside the fee while a free assessment of the track is available, read on its track', async () => {
+    mockApi.api.booking.assessment.freeStatus.query.mockResolvedValue({
+      state: 'available',
+      remaining: 1,
+      until: null,
+    });
+    await inBothDirections(profile, async (_rendered, direction) => {
+      expect(await screen.findByText(said(direction, 'student.freeAssessment.free'))).toBeTruthy();
+    });
+    expect(mockApi.api.booking.assessment.freeStatus.query).toHaveBeenCalledWith({
+      track: 'ijazah_track',
+    });
+  });
+
+  it.each(['off', 'wait', 'cap_today', 'used_up', 'period_ended'] as const)(
+    'no «مجاني» while the allowance is %s',
+    async (state) => {
+      mockApi.api.booking.assessment.freeStatus.query.mockResolvedValue(
+        state === 'wait' ? { state, nextDay: '2026-12-03' } : { state },
+      );
+      await renderIn('rtl', profile());
+      expect(await screen.findAllByText(named('rtl'))).toHaveLength(2);
+      await waitFor(() =>
+        expect(mockApi.api.booking.assessment.freeStatus.query).toHaveBeenCalled(),
+      );
+      expect(screen.queryByText(said('rtl', 'student.freeAssessment.free'))).toBeNull();
+    },
+  );
 
   it('its bar names the assessment and opens the booking sheet for the package', async () => {
     await inBothDirections(profile, async (_rendered, direction) => {

@@ -7,6 +7,7 @@
 // caller opens through the checkout's `hosted.ts`.
 import type {
   ProgrammeActionOutput,
+  ProgrammeAssessmentEndOutput,
   ProgrammeCheckoutOutput,
   ProgrammeGetOutput,
   ProgrammePlan,
@@ -37,6 +38,9 @@ export interface ProgrammeActions {
   renew(saveCard: boolean): Promise<ProgrammeCheckoutOutput>;
   autoRenewOff(): Promise<ProgrammeActionOutput>;
   cancel(): Promise<ProgrammeActionOutput>;
+  /** 006:T030 (FR-757, FR-758): the student's end of an assessment that will not happen. */
+  noSuitableTime(): Promise<ProgrammeAssessmentEndOutput>;
+  requestRefund(): Promise<ProgrammeAssessmentEndOutput>;
   /** The enrollment's screens read again (after the hosted page closes). */
   readAgain(): Promise<void>;
 }
@@ -48,7 +52,9 @@ export function useProgrammeActions(enrollmentId: string): ProgrammeActions {
   const keyed = useRef<{ readonly input: string; readonly key: string } | null>(null);
   return useMemo(() => {
     const readAgain = () =>
-      queries.invalidateQueries({ predicate: (query) => keyHoldsAny(query.queryKey, [enrollmentId]) });
+      queries.invalidateQueries({
+        predicate: (query) => keyHoldsAny(query.queryKey, [enrollmentId]),
+      });
     async function run<Answer>(input: object, send: (key: string) => Promise<Answer>) {
       const written = JSON.stringify(input);
       if (keyed.current?.input !== written) {
@@ -81,6 +87,14 @@ export function useProgrammeActions(enrollmentId: string): ProgrammeActions {
       cancel: () =>
         run({ action: 'cancel' }, (idempotencyKey) =>
           client.api.programme.cancel.mutate({ enrollmentId, idempotencyKey }),
+        ),
+      noSuitableTime: () =>
+        run({ action: 'noSuitableTime' }, (idempotencyKey) =>
+          client.api.programme.noSuitableTime.mutate({ enrollmentId, idempotencyKey }),
+        ),
+      requestRefund: () =>
+        run({ action: 'requestRefund' }, (idempotencyKey) =>
+          client.api.programme.requestRefund.mutate({ enrollmentId, idempotencyKey }),
         ),
       readAgain,
     };

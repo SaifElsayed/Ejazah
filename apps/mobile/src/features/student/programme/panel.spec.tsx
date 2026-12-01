@@ -284,6 +284,26 @@ describe('the offer (FR-706, FR-710, FR-713)', () => {
     );
   });
 
+  // 006:T030 (B-FA; SRS DEC-116, FR-753; ERD §15 rule 92): a recitation offer has no months
+  // (`monthCount` null, `programmes.service.ts:801`) and is paid in full only (`in_full_only`).
+  it('a recitation offer (no months) offers «pay in full» alone: no plan choice, no months row', async () => {
+    get().mockResolvedValue(offered({ monthCount: null }));
+    await inBothDirections(ui, async (_rendered, direction) => {
+      await shown(direction);
+      expect(screen.queryAllByRole('radio')).toHaveLength(0);
+      expect(screen.queryByText(said(direction, 'programme.student.offer.months'))).toBeNull();
+      expect(button(direction, 'programme.student.pay.monthly')).toBeNull();
+      expect(button(direction, 'programme.student.pay.inFull')).toBeTruthy();
+    });
+    await renderIn('rtl', ui());
+    await shown('rtl');
+    await fireEvent.press(screen.getByRole('button', { name: ar('programme.student.pay.inFull') }));
+    await waitFor(() => expect(mockApi.api.programme.pay.mutate).toHaveBeenCalled());
+    expect(mockApi.api.programme.pay.mutate).toHaveBeenCalledWith(
+      expect.objectContaining({ plan: 'in_full', saveCard: false }),
+    );
+  });
+
   it('no pay button while payeePending: the line, the cancellation kept', async () => {
     get().mockResolvedValue(offered({ payeePending: true }));
     await inBothDirections(ui, async (_rendered, direction) => {
