@@ -712,6 +712,9 @@ read «ماتمّتش (باتفاق الطرفين)» and offers a make-up; the 
   `postponement_notice_hours` before, with a reason, without the 4-week interval; a second by the same party MUST be
   refused `assessment_postponed_once`. Its options MUST be the teacher's make-up times and free weekly times from now +
   24 hours to the request + `assessment_reschedule_days` (7).
+  > *(Note 2026-12-01, the owner's Q-s3 (b) on B-FA lane s, `ejazah-tools	rack2-faowner-answers.md`; SRS
+  > DEC-118's note.)* The options are the teacher's make-up times only, within the 7 days; the free weekly times are
+  > not offered. A make-up time the teacher adds later is offered only when it falls within them.
 - **FR-756**: Either party MAY claim «الجلسة ماتمّتش» within `assessment_not_held_claim_hours` (48) of the session's
   end, with a reason, once per assessment, refused while a dispute is open; the other party MAY agree within
   `assessment_not_held_answer_hours` (48). Agreed, the session MUST become Cancelled-By-Agreement with a make-up offered,
@@ -720,9 +723,23 @@ read «ماتمّتش (باتفاق الطرفين)» and offers a make-up; the 
   wait (up to about 96 hours after the end).
 - **FR-757**: After the teacher's postponement, the student's «مفيش ميعاد مناسب» (or no free option) MUST close the
   programme `assessment_not_suitable`: paid, an `assessment_refund_request` case for the fee; free, the count returned.
+  > *(Note 2026-12-01, the owner's Q-s8 on B-FA lane s, «ب وافتراضي بعد ٣ أيام، ومجرد ما يتفقوا على موعد خلاص ميقدرش
+  > يلغي», `ejazah-tools	rack2-faowner-answers.md`; SRS DEC-118's note; supersedes «or no free option».)* After
+  > the teacher's postponement the student is first shown «مفيش ميعاد مناسب؟ كلّم المعلم يضيف ميعاد» with the chat, so
+  > the teacher adds a make-up time within the 7 days. `programme.noSuitableTime` (the student's cancel) MUST be refused
+  > `not_teacher_postponed` with no teacher's postponement of the assessment, `no_time_wait_not_passed` before
+  > `assessment_no_time_cancel_days` (3) Cairo days have passed since it, and `new_time_booked` once a new time is booked
+  > (the phone hides the cancel then); admitted, it closes the programme `assessment_not_suitable`, paid opening the
+  > `assessment_refund_request` case (the administrator decides), free returning the assessment
+  > (`teacher_postponed_no_time`). Nothing closes automatically. Example: postponed Monday 10:00 Cairo, nothing booked:
+  > refused on Tuesday and Wednesday, admitted from Thursday 00:00 Cairo.
 - **FR-758**: The teacher absent at the assessment MUST give a new time only; absent again at its make-up, the
   student's «اطلب استرجاع فلوسي» MUST open an `assessment_refund_request` case with the fee and close the programme
   (paid), or return the count (free). Both absent: a new time once.
+  > *(Note 2026-12-01, the owner's Q-s5.2 (a) on B-FA lane s.)* Free, the assessment is returned and the programme
+  > closed `assessment_not_suitable` at once, the button reading «ارجعلي فرصتي المجانية»; paid, «اطلب استرجاع فلوسي».
+  > Refused `not_absent_twice` before the second absence. A cancellation by agreement returns no free assessment,
+  > whoever asked (Q-s5.1 (a)).
 
 **Control and records (added 2026-12-01)**
 
