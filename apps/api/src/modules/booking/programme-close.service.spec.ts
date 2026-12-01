@@ -10,6 +10,7 @@ import type { Transaction } from '../../platform/db/prisma.repository.js';
 import {
   closeAssessmentForRefund,
   closeProgrammes,
+  noTimeCancelRefusalOf,
   type ProgrammeCloseStore,
   returnFreeAssessment,
 } from './programme-close.service.js';
@@ -166,5 +167,44 @@ describe('the assessment’s free return and its refund close (006:T029)', () =>
     expect(calls[0]).toBe(`return ${PROGRAMME} teacher_postponed_no_time at ${NOW.toISOString()}`);
     expect(calls).toContain(`cancel ${PROGRAMME} assessment_not_suitable`);
     expect(calls.some((call) => call.startsWith('case'))).toBe(false);
+  });
+});
+
+// 006:T029 (B-FA; SRS DEC-118's note; FR-757's note; the owner's Q-s8 of 2026-12-01, «ب وافتراضي بعد ٣
+// أيام، ومجرد ما يتفقوا على موعد خلاص ميقدرش يلغي»): the student's cancel after the teacher's
+// postponement, admitted only once `assessment_no_time_cancel_days` (3) Cairo days have passed since
+// it with no new time booked. Postponed Monday 2026-11-30 10:00 Cairo (08:00 UTC). Written before the
+// rule, run red first; each cause on its own.
+describe('the cancel after the teacher’s postponement with no new time (006:T029, Q-s8)', () => {
+  const POSTPONED = new Date('2026-11-30T08:00:00Z');
+  const facts = (
+    now: string,
+    change: Partial<Parameters<typeof noTimeCancelRefusalOf>[0]> = {},
+  ) => ({
+    teacherPostponedAt: POSTPONED,
+    newTimeBooked: false,
+    now: new Date(now),
+    days: 3,
+    ...change,
+  });
+
+  it('refuses it on the second Cairo day: no_time_wait_not_passed', () => {
+    expect(noTimeCancelRefusalOf(facts('2026-12-02T21:59:59Z'))).toBe('no_time_wait_not_passed');
+  });
+
+  it('admits it from the third Cairo day’s start (Thursday 00:00 Cairo)', () => {
+    expect(noTimeCancelRefusalOf(facts('2026-12-02T22:00:00Z'))).toBeNull();
+  });
+
+  it('refuses it once a new time is booked, whatever the days: new_time_booked', () => {
+    expect(noTimeCancelRefusalOf(facts('2026-12-10T10:00:00Z', { newTimeBooked: true }))).toBe(
+      'new_time_booked',
+    );
+  });
+
+  it('refuses it with no teacher’s postponement: not_teacher_postponed', () => {
+    expect(noTimeCancelRefusalOf(facts('2026-12-10T10:00:00Z', { teacherPostponedAt: null }))).toBe(
+      'not_teacher_postponed',
+    );
   });
 });

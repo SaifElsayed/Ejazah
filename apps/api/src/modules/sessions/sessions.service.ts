@@ -115,6 +115,7 @@ import {
 } from './postponement.service.js';
 import { type RemedyViewRow, remedyViewRowOf } from './remedy-offer.repository.js';
 import { createRemedyOffer, type RemedyOffer } from './remedy-offer.service.js';
+import { type AssessmentNotHeld, createAssessmentNotHeld } from './assessment-not-held.service.js';
 import { remedyViewOf } from './remedy-offer.view.js';
 import { createRemedyServices, type RemedyServices, type RemedyStore } from './remedy.service.js';
 import {
@@ -208,6 +209,8 @@ export interface SessionsServices extends DisputeRaise {
   readonly complaint: AbsenceComplaint;
   /** 003:T112: `sessions.postpone`, a party's one-week postponement. */
   readonly postpone: Postponement['postpone'];
+  /** 006:T029: `sessions.assessmentNotHeld.claim` and `.answer`. */
+  readonly assessmentNotHeld: AssessmentNotHeld;
   /** 004:T084: `sessions.encryptionFailed`, a participant's phone that could not encrypt. */
   encryptionFailed(
     caller: SessionsCaller,
@@ -395,6 +398,12 @@ export function createSessionsServices({
         const counterpartyInRoom = await inRoom(tx, session.id, counterpartyId);
         // 003:T112 (FR-POSTPONE-5): the postponement that moved it, to both parties.
         const postponement = (await store.postponementsOf(tx, [session.id])).get(session.id);
+        // 006:T029 (Q-10 (a)): an agreed «did not happen» on this session, the label's data.
+        const claim = (await enrollmentSide.assessmentOf(tx, session.enrollmentId))?.claim ?? null;
+        const notHeldAgreed =
+          claim?.sessionId === session.id && claim.answer === 'agreed' && claim.answeredAt !== null
+            ? { by: claim.by, reason: claim.reason, answeredAt: claim.answeredAt.toISOString() }
+            : null;
         return {
           sessionId: session.id,
           enrollmentId: session.enrollmentId,
@@ -425,6 +434,7 @@ export function createSessionsServices({
           ...(remedy === undefined ? {} : { remedy }),
           counterpartyInRoom,
           ...(postponement === undefined ? {} : { postponement }),
+          ...(notHeldAgreed === null ? {} : { notHeldAgreed }),
         };
       });
     },
@@ -446,9 +456,22 @@ export function createSessionsServices({
       enrollments: enrollmentSide,
       settings,
       offer: remedyOffer,
+      // 006:T029 (Q-s1 (a)): the programme's assessment, once per party, through the side.
+      assessments: enrollmentSide,
       clock,
       ...(postponementStore === undefined ? {} : { store: postponementStore }),
     }).postpone,
+
+    // 006:T029 (SRS DEC-118, FR-756): «الجلسة لم تتم», the claim and its answer
+    // (`assessment-not-held.service.ts`), the agreed session's make-up offered by the same offer.
+    assessmentNotHeld: createAssessmentNotHeld({
+      idempotency,
+      enrollments: enrollmentSide,
+      assessments: enrollmentSide,
+      settings,
+      offer: remedyOffer,
+      clock,
+    }),
 
     remedy: createRemedyServices({
       transactions,

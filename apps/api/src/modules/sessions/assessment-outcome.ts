@@ -131,3 +131,14 @@ export function teacherAbsentTwice(sessions: readonly ChainSession[]): boolean {
     assessmentChainOf(sessions).filter(({ status }) => status === 'teacher_no_show').length >= 2
   );
 }
+
+/**
+ * 006:T029 (SRS DEC-118's note; the owner's Q-s8 of 2026-12-01): whether a new time is booked after
+ * a postponement of the assessment, a make-up of a postponed session along session 1's chain (a
+ * withdrawn one gives nothing, `assessmentChainOf`). Once it is, the student's cancel after the
+ * postponement is refused (`new_time_booked`). Pure.
+ */
+export function newTimeBookedAfterPostponement(sessions: readonly ChainSession[]): boolean {
+  const chain = assessmentChainOf(sessions);
+  return chain.some((_session, index) => index > 0 && chain[index - 1]?.status === 'postponed');
+}

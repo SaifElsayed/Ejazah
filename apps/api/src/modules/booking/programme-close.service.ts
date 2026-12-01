@@ -28,6 +28,9 @@
 // four reasons is in the occupancy's held closings (`slot-occupancy.repository.ts`). A stop's
 // release is payments' own `programme_stopped` branch (`share-release.rules.ts`, T011), reached by
 // the enrollment's reason; R1b's `CLOSE_RELEASES` is not one of these paths.
+import { localDateIn, startOfLocalDay } from '@ijazah/time';
+import { calendarDaysBefore } from '@ijazah/time/calendar';
+
 import { clockTimestamp } from '../../platform/db/db-clock.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import {
@@ -39,6 +42,7 @@ import { cancelRemainingSessions } from '../sessions/index.js';
 import { recordEnrollmentEvents } from './enrollment-events.repository.js';
 import { moveEnrollment } from './enrollment-side.repository.js';
 import { type FreeReturnReason, returnFree } from './free-offers.repository.js';
+import { FREE_ASSESSMENT_ZONE } from './free-offers.service.js';
 import { withdrawOpenRequests } from './programme-requests.repository.js';
 import { closeProgrammeRows } from './programmes.repository.js';
 import type { ProgrammeLog } from './programmes.service.js';
@@ -243,4 +247,29 @@ export async function closeAssessmentForRefund(
   if (kind === 'free') return { closed, returned };
   const { caseId } = await refund.openCase(tx, enrollmentId, 'assessment_refund_request');
   return { closed, caseId, returned };
+}
+
+/**
+ * 006:T029 (SRS DEC-118's note; FR-757's note; the owner's Q-s8 of 2026-12-01): why the student's
+ * cancel after the teacher's postponement is refused, or null where it is admitted: no teacher's
+ * postponement of the assessment; a new time booked since (never cancelled this way again); or fewer
+ * than `days` (`assessment_no_time_cancel_days`, 3) Cairo days since the postponement's own, the
+ * cancel admitted from the start of that Cairo day (postponed Monday: admitted from Thursday 00:00
+ * Cairo), counted by `packages/time` (R-TIME-2). Pure; nothing closes by itself.
+ */
+export type NoTimeCancelRefusal =
+  'not_teacher_postponed' | 'new_time_booked' | 'no_time_wait_not_passed';
+
+export function noTimeCancelRefusalOf(facts: {
+  readonly teacherPostponedAt: Date | null;
+  readonly newTimeBooked: boolean;
+  readonly now: Date;
+  readonly days: number;
+}): NoTimeCancelRefusal | null {
+  if (facts.teacherPostponedAt === null) return 'not_teacher_postponed';
+  if (facts.newTimeBooked) return 'new_time_booked';
+  const postponedDay = localDateIn(facts.teacherPostponedAt, FREE_ASSESSMENT_ZONE);
+  const openDay = calendarDaysBefore(postponedDay, -facts.days);
+  const opensAt = Date.parse(startOfLocalDay(openDay, FREE_ASSESSMENT_ZONE));
+  return facts.now.getTime() < opensAt ? 'no_time_wait_not_passed' : null;
 }

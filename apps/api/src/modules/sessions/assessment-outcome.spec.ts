@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import {
   type ChainSession,
   assessmentOutcomeOf,
+  newTimeBookedAfterPostponement,
   teacherAbsentTwice,
 } from './assessment-outcome.js';
 
@@ -187,5 +188,29 @@ describe('the assessment’s «did not happen» claim and second absences (006:T
     expect(teacherAbsentTwice([both, makeupOf(both, 2, 'teacher_no_show', SATURDAY_END)])).toBe(
       false,
     );
+  });
+});
+
+// 006:T029 (Q-s8): whether a new time is booked after a postponement of the assessment: a make-up of
+// a postponed session along the chain (a withdrawn one gives nothing). Written before the read, red
+// first.
+describe('a new time booked after the assessment’s postponement (006:T029, Q-s8)', () => {
+  it('is booked once a make-up of the postponed session is on the chain', () => {
+    const one = first('postponed');
+    expect(newTimeBookedAfterPostponement([one])).toBe(false);
+    expect(newTimeBookedAfterPostponement([one, makeupOf(one, 2, 'scheduled', THURSDAY_END)])).toBe(
+      true,
+    );
+  });
+
+  it('is not booked by a make-up of a session that was not postponed, nor a withdrawn one', () => {
+    const absent = first('teacher_no_show');
+    expect(
+      newTimeBookedAfterPostponement([absent, makeupOf(absent, 2, 'scheduled', THURSDAY_END)]),
+    ).toBe(false);
+    const one = first('postponed');
+    expect(
+      newTimeBookedAfterPostponement([one, makeupOf(one, 2, 'makeup_withdrawn', THURSDAY_END)]),
+    ).toBe(false);
   });
 });
