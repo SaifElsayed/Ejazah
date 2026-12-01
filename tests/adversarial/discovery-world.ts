@@ -231,6 +231,12 @@ import type {
   IjazahRequestsSendOutput,
   ProgrammeActionInput,
   ProgrammeActionOutput,
+  // 006:T029 (B-FA, rule d): the assessment's two ends and «did not happen».
+  ProgrammeAssessmentEndOutput,
+  SessionsAssessmentNotHeldAnswerInput,
+  SessionsAssessmentNotHeldAnswerOutput,
+  SessionsAssessmentNotHeldClaimInput,
+  SessionsAssessmentNotHeldClaimOutput,
   ProgrammeCheckoutOutput,
   ProgrammeGetInput,
   ProgrammeGetOutput,
@@ -524,6 +530,13 @@ const SETTINGS: Readonly<Record<string, unknown>> = {
   // 003:T130 (rule d): the make-up-only times every offer now reads, as seeded.
   makeup_times_minimum: 2,
   makeup_time_horizon_days: 14,
+  // 006:T029 (B-FA, rule d; SRS §3.14, DEC-118, Q-13 (a)): «did not happen»'s two windows and its
+  // limit, and the student's cancel after the teacher's postponement, as seeded. Every reader of
+  // session 1's outcome reads the answer hours (Q-s10 (a)).
+  assessment_not_held_claim_hours: 48,
+  assessment_not_held_answer_hours: 48,
+  rate_limit_assessment_not_held: { limit: 5, window_seconds: 3600 },
+  assessment_no_time_cancel_days: 3,
 };
 
 const settings: SettingsReader = {
@@ -631,6 +644,18 @@ export interface AppCaller {
     postpone(input: SessionsPostponeInput): Promise<SessionsPostponeOutput>;
     /** 004:T084: a phone that could not encrypt, attacked in `sessions-encryption.attacks.ts`. */
     encryptionFailed(input: SessionsEncryptionFailedInput): Promise<void>;
+    /**
+     * 006:T029 (B-FA, rule d): «the assessment did not happen», attacked in
+     * `sessions-assessment-not-held.attacks.ts`.
+     */
+    readonly assessmentNotHeld: {
+      claim(
+        input: SessionsAssessmentNotHeldClaimInput,
+      ): Promise<SessionsAssessmentNotHeldClaimOutput>;
+      answer(
+        input: SessionsAssessmentNotHeldAnswerInput,
+      ): Promise<SessionsAssessmentNotHeldAnswerOutput>;
+    };
   };
   /** T037 of specs/004-sessions: an enrollment's chat read and written, attacked in `chat.attacks.ts`. */
   readonly chat: {
@@ -653,6 +678,9 @@ export interface AppCaller {
     renew(input: ProgrammeRenewInput): Promise<ProgrammeCheckoutOutput>;
     /** 006:T018: either party's read of the programme, attacked in the same file. */
     get(input: ProgrammeGetInput): Promise<ProgrammeGetOutput>;
+    /** 006:T029 (B-FA, rule d): the student's two ends of the assessment, in the same file. */
+    noSuitableTime(input: ProgrammeActionInput): Promise<ProgrammeAssessmentEndOutput>;
+    requestRefund(input: ProgrammeActionInput): Promise<ProgrammeAssessmentEndOutput>;
   };
 }
 
@@ -698,6 +726,14 @@ export interface ProgrammePair {
   readonly enrollmentId: string;
   readonly student: SessionParty;
   readonly teacher: SessionParty;
+}
+
+/**
+ * 006:T029 (B-FA, rule d): a `ProgrammePair` with its assessment's id (session 1, `done`, its end an
+ * hour ago, inside the 48 hours a «did not happen» claim is taken in).
+ */
+export interface AssessmentProgramme extends ProgrammePair {
+  readonly assessmentSessionId: string;
 }
 
 /** A signed-in student and the bearer token the sign-in issued. */
@@ -778,6 +814,12 @@ export interface DiscoverySurface {
    * another checkout of the student wait.
    */
   offeredProgramme(gender: Gender): Promise<ProgrammePair>;
+  /**
+   * 006:T029 (B-FA, rule d): a programme of `gender` awaiting its offer (`AssessmentProgramme`), made
+   * on each call and never cached: a claim is written once per assessment, so an attack that claims
+   * keeps the programme it made.
+   */
+  assessmentProgramme(gender: Gender): Promise<AssessmentProgramme>;
   /**
    * T031 of specs/004-sessions: a new session of the pair of `gender`, a Teacher-No-Show over ten
    * days before, with its remedy `proposed`: offered an hour ago, its choice window open a week, its
@@ -1626,6 +1668,15 @@ async function build(): Promise<Built> {
     programmePair: (gender) => makeProgramme(gender),
     // 006:T009.
     offeredProgramme: (gender) => makeOfferedProgramme(gender),
+    // 006:T029 (B-FA, rule d): the programme pair and its session 1, read back by its number.
+    async assessmentProgramme(gender) {
+      const pair = await makeProgramme(gender);
+      const { id } = await database.session.findFirstOrThrow({
+        where: { enrollmentId: pair.enrollmentId, sequenceNumber: 1 },
+        select: { id: true },
+      });
+      return { ...pair, assessmentSessionId: id };
+    },
     sessionPair(gender) {
       const made = pairs.get(gender);
       if (made !== undefined) return made;
