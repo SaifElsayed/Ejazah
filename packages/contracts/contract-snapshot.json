@@ -3,6 +3,7 @@
     "contracts": {
       "accountStatus": ["active", "banned", "suspended", "verification_required"],
       "applicationStatus": ["approved", "in_review", "needs_document", "not_started", "rejected"],
+      "assessmentKind": ["free", "none", "paid"],
       "authProvider": ["apple", "google"],
       "bookAgainRefusal": ["assessment_needed", "programme_disabled"],
       "bookFreeRefusal": [
@@ -67,7 +68,6 @@
       ],
       "makeupTimesDeleteRefusalCause": ["makeup_time_booked", "makeup_times_minimum"],
       "packageReactivationRefusal": ["programme_switch_on"],
-      "packageRenewalRefusal": ["not_recitation_programme", "renewal_lock"],
       "packageTrack": ["ijazah_track", "recitation"],
       "paymentMode": ["live", "test"],
       "paymentStatus": ["created", "expired", "failed", "paid", "refunded"],
@@ -120,6 +120,12 @@
         "too_early"
       ],
       "programmeRequestStatus": ["approved", "declined", "extended", "open", "withdrawn"],
+      "programmeSetRenewalRefusal": [
+        "late_open_passed",
+        "not_recitation_programme",
+        "renewal_lock",
+        "time_taken"
+      ],
       "programmeStartRefusal": ["assessment_fee_unset", "programme_disabled"],
       "programmeState": ["active", "awaiting_offer", "closed", "offered", "paused"],
       "remedyFallbackReason": ["no_free_occurrence", "too_few_times"],
@@ -1693,6 +1699,7 @@
           },
           "$.endedAt": { "required": true, "type": "null|string" },
           "$.endedBy": { "required": true, "type": "null|string" },
+          "$.endedByName": { "type": "null|string" },
           "$.endsAt": { "required": true, "type": "null|string" },
           "$.offerId": { "required": true, "type": "string" },
           "$.periodDays": { "required": true, "type": "integer|null" },
@@ -1703,6 +1710,7 @@
           },
           "$.startedAt": { "required": true, "type": "string" },
           "$.startedBy": { "required": true, "type": "string" },
+          "$.startedByName": { "type": "string" },
           "$.startedWith": { "required": true, "type": "object" },
           "$.startedWith.count": { "required": true, "type": "integer" },
           "$.startedWith.dailyCap": { "required": true, "type": "integer" },
@@ -1728,6 +1736,7 @@
           },
           "$.items[].endedAt": { "required": true, "type": "null|string" },
           "$.items[].endedBy": { "required": true, "type": "null|string" },
+          "$.items[].endedByName": { "type": "null|string" },
           "$.items[].endsAt": { "required": true, "type": "null|string" },
           "$.items[].offerId": { "required": true, "type": "string" },
           "$.items[].periodDays": { "required": true, "type": "integer|null" },
@@ -1738,6 +1747,7 @@
           },
           "$.items[].startedAt": { "required": true, "type": "string" },
           "$.items[].startedBy": { "required": true, "type": "string" },
+          "$.items[].startedByName": { "type": "string" },
           "$.items[].startedWith": { "required": true, "type": "object" },
           "$.items[].startedWith.count": { "required": true, "type": "integer" },
           "$.items[].startedWith.dailyCap": { "required": true, "type": "integer" },
@@ -1792,6 +1802,7 @@
           },
           "$.endedAt": { "required": true, "type": "null|string" },
           "$.endedBy": { "required": true, "type": "null|string" },
+          "$.endedByName": { "type": "null|string" },
           "$.endsAt": { "required": true, "type": "null|string" },
           "$.offerId": { "required": true, "type": "string" },
           "$.periodDays": { "required": true, "type": "integer|null" },
@@ -1802,6 +1813,7 @@
           },
           "$.startedAt": { "required": true, "type": "string" },
           "$.startedBy": { "required": true, "type": "string" },
+          "$.startedByName": { "type": "string" },
           "$.startedWith": { "required": true, "type": "object" },
           "$.startedWith.count": { "required": true, "type": "integer" },
           "$.startedWith.dailyCap": { "required": true, "type": "integer" },
@@ -2279,6 +2291,8 @@
             ]
           },
           "$.amount.decision_piasters": { "required": true, "type": "integer" },
+          "$.amount.excusableCap_piasters": { "type": "integer" },
+          "$.amount.excusedLive": { "type": "boolean", "values": ["true"] },
           "$.amount.held_piasters": { "required": true, "type": "integer" },
           "$.amount.owed_piasters": { "required": true, "type": "integer" },
           "$.amount.platformPart_piasters": { "required": true, "type": "integer" },
@@ -2671,12 +2685,37 @@
         "output": {
           "$": { "type": "object" },
           "$.assessmentHeld": { "type": "boolean" },
+          "$.assessmentKind": { "type": "string", "values": ["free", "none", "paid"] },
           "$.cardSaved": { "required": true, "type": "boolean" },
           "$.closedAt": { "required": true, "type": "null|string" },
           "$.enrollmentId": { "required": true, "type": "string" },
+          "$.freeReturn": { "type": "null|object" },
+          "$.freeReturn.reason": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "admin_cancelled",
+              "admin_returned",
+              "teacher_absent",
+              "teacher_cancelled",
+              "teacher_postponed_no_time"
+            ]
+          },
+          "$.freeReturn.returnedAt": { "required": true, "type": "string" },
           "$.monthCount": { "required": true, "type": "integer|null" },
           "$.monthsPaid": { "required": true, "type": "integer" },
           "$.nextDueAt": { "required": true, "type": "null|string" },
+          "$.notHeld": { "type": "null|object" },
+          "$.notHeld.answer": {
+            "required": true,
+            "type": "null|string",
+            "values": ["agreed", "refused"]
+          },
+          "$.notHeld.answeredAt": { "required": true, "type": "null|string" },
+          "$.notHeld.by": { "required": true, "type": "string", "values": ["student", "teacher"] },
+          "$.notHeld.claimedAt": { "required": true, "type": "string" },
+          "$.notHeld.reason": { "required": true, "type": "string" },
+          "$.notHeld.sessionId": { "required": true, "type": "string" },
           "$.offer": { "required": true, "type": "null|object" },
           "$.offer.durationMinutes": {
             "required": true,
@@ -2711,6 +2750,9 @@
           "$.pausedAt": { "required": true, "type": "null|string" },
           "$.payBy": { "required": true, "type": "null|string" },
           "$.plan": { "required": true, "type": "null|string", "values": ["in_full", "monthly"] },
+          "$.postponements": { "type": "object" },
+          "$.postponements.studentPostponedAt": { "required": true, "type": "null|string" },
+          "$.postponements.teacherPostponedAt": { "required": true, "type": "null|string" },
           "$.requests": { "required": true, "type": "array" },
           "$.requests[]": { "type": "object" },
           "$.requests[].assessmentHeld": { "type": "boolean" },
@@ -3157,6 +3199,14 @@
           "$.sessions[].makeupFor": { "type": "object" },
           "$.sessions[].makeupFor.sequenceNumber": { "required": true, "type": "integer" },
           "$.sessions[].makeupFor.sessionId": { "required": true, "type": "string" },
+          "$.sessions[].notHeldAgreed": { "type": "object" },
+          "$.sessions[].notHeldAgreed.answeredAt": { "required": true, "type": "string" },
+          "$.sessions[].notHeldAgreed.by": {
+            "required": true,
+            "type": "string",
+            "values": ["student", "teacher"]
+          },
+          "$.sessions[].notHeldAgreed.reason": { "required": true, "type": "string" },
           "$.sessions[].outcomeUnderDispute": {
             "type": "string",
             "values": [
@@ -4775,6 +4825,7 @@
           "$.packages": { "required": true, "type": "array" },
           "$.packages[]": { "type": "object" },
           "$.packages[].assessmentPrice_piasters": { "required": true, "type": "integer" },
+          "$.packages[].bookAgainOpen": { "type": "boolean" },
           "$.packages[].isProgramme": {
             "required": true,
             "type": "boolean",
@@ -5280,6 +5331,8 @@
           "$.checkout.processingPollSeconds": { "required": true, "type": "integer" },
           "$.paymentMode": { "required": true, "type": "string", "values": ["live", "test"] },
           "$.programmeEnabled": { "required": true, "type": "boolean" },
+          "$.recitationProgrammeEnabled": { "type": "boolean" },
+          "$.renewalPayDays": { "type": "integer" },
           "$.supportEmail": { "required": true, "type": "string" },
           "$.teacherSharePercent": { "required": true, "type": "integer" },
           "$.termsVersion": { "required": true, "type": "string" }
@@ -5320,6 +5373,7 @@
         "kind": "query",
         "output": {
           "$": { "type": "object" },
+          "$.assessmentKind": { "type": "string", "values": ["free", "none", "paid"] },
           "$.card": { "required": true, "type": "null|object" },
           "$.card.brand": { "required": true, "type": "string" },
           "$.card.last4": { "required": true, "type": "string" },
@@ -5342,11 +5396,13 @@
           "$.offer.total_piasters": { "required": true, "type": "integer" },
           "$.offerDueAt": { "required": true, "type": "null|string" },
           "$.offerTerms": { "required": true, "type": "null|object" },
+          "$.offerTerms.assessmentDeducted_piasters": { "type": "integer" },
           "$.offerTerms.prices": { "required": true, "type": "object" },
           "$.offerTerms.prices.m30_piasters": { "required": true, "type": "integer" },
           "$.offerTerms.prices.m45_piasters": { "required": true, "type": "integer" },
           "$.offerTerms.prices.m60_piasters": { "required": true, "type": "integer" },
           "$.offerTerms.slotMinutes": { "required": true, "type": "integer" },
+          "$.offerTerms.track": { "type": "string", "values": ["ijazah_track", "recitation"] },
           "$.paused": { "required": true, "type": "null|object" },
           "$.paused.since": { "required": true, "type": "string" },
           "$.payBlocked": { "required": true, "type": "boolean" },
@@ -5354,7 +5410,18 @@
           "$.payReminderFrom": { "required": true, "type": "null|string" },
           "$.payeePending": { "required": true, "type": "boolean" },
           "$.plan": { "required": true, "type": "null|string", "values": ["in_full", "monthly"] },
+          "$.refundRequestOpen": { "type": "boolean" },
           "$.renewOpen": { "required": true, "type": "boolean" },
+          "$.renewalEnabled": { "type": "boolean" },
+          "$.renewalLateOpen": { "type": "object" },
+          "$.renewalLateOpen.endedAt": { "required": true, "type": "string" },
+          "$.renewalLateOpen.state": {
+            "required": true,
+            "type": "string",
+            "values": ["can_open", "late_open_passed", "time_taken"]
+          },
+          "$.renewalLateOpen.until": { "required": true, "type": "string" },
+          "$.renewalLockedUntil": { "type": "string" },
           "$.state": {
             "required": true,
             "type": "string",
@@ -5463,6 +5530,23 @@
             "type": "string",
             "values": ["case_opened", "free_returned"]
           }
+        }
+      },
+      "programme.setRenewal": {
+        "caller": "teacher",
+        "input": {
+          "$": { "type": "object" },
+          "$.enrollmentId": { "required": true, "type": "string" },
+          "$.idempotencyKey": { "required": true, "type": "string" },
+          "$.on": { "required": true, "type": "boolean" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.lateOpen": { "type": "object" },
+          "$.lateOpen.enrollmentId": { "required": true, "type": "string" },
+          "$.lateOpen.outcome": { "required": true, "type": "string", "values": ["opened"] },
+          "$.renewalEnabled": { "required": true, "type": "boolean" }
         }
       },
       "reports.create": {
@@ -5648,6 +5732,7 @@
           "$.localDate": { "required": true, "type": "string" },
           "$.makeupFor": { "type": "object" },
           "$.makeupFor.sequenceNumber": { "required": true, "type": "integer" },
+          "$.noTimeCancelOpensAt": { "type": "null|string" },
           "$.notHeldAgreed": { "type": "null|object" },
           "$.notHeldAgreed.answeredAt": { "required": true, "type": "string" },
           "$.notHeldAgreed.by": {
@@ -5656,6 +5741,15 @@
             "values": ["student", "teacher"]
           },
           "$.notHeldAgreed.reason": { "required": true, "type": "string" },
+          "$.notHeldClaim": { "type": "null|object" },
+          "$.notHeldClaim.answerBy": { "required": true, "type": "string" },
+          "$.notHeldClaim.by": {
+            "required": true,
+            "type": "string",
+            "values": ["student", "teacher"]
+          },
+          "$.notHeldClaim.claimedAt": { "required": true, "type": "string" },
+          "$.notHeldClaim.reason": { "required": true, "type": "string" },
           "$.postponement": { "type": "object" },
           "$.postponement.at": { "required": true, "type": "string" },
           "$.postponement.by": {
@@ -6362,8 +6456,6 @@
           "$.prices.m30_piasters": { "required": true, "type": "integer" },
           "$.prices.m45_piasters": { "required": true, "type": "integer" },
           "$.prices.m60_piasters": { "required": true, "type": "integer" },
-          "$.renewalEnabled": { "required": true, "type": "boolean" },
-          "$.renewalLockedUntil": { "type": "string" },
           "$.sessionCount": { "required": true, "type": "integer" },
           "$.sessionDurationMinutes": {
             "required": true,
@@ -6404,8 +6496,6 @@
           "$.packages[].prices.m30_piasters": { "required": true, "type": "integer" },
           "$.packages[].prices.m45_piasters": { "required": true, "type": "integer" },
           "$.packages[].prices.m60_piasters": { "required": true, "type": "integer" },
-          "$.packages[].renewalEnabled": { "required": true, "type": "boolean" },
-          "$.packages[].renewalLockedUntil": { "type": "string" },
           "$.packages[].sessionCount": { "required": true, "type": "integer" },
           "$.packages[].sessionDurationMinutes": {
             "required": true,
@@ -6422,33 +6512,6 @@
             "values": ["ijazah_track", "recitation"]
           },
           "$.published": { "required": true, "type": "boolean" }
-        }
-      },
-      "teacher.packages.setRenewal": {
-        "caller": "teacher",
-        "input": {
-          "$": { "type": "object" },
-          "$.enabled": { "required": true, "type": "boolean" },
-          "$.idempotencyKey": { "required": true, "type": "string" },
-          "$.packageId": { "required": true, "type": "string" }
-        },
-        "kind": "mutation",
-        "output": {
-          "$": { "type": "object" },
-          "$.lateOpen": { "type": "object" },
-          "$.lateOpen.notOpened": { "required": true, "type": "array" },
-          "$.lateOpen.notOpened[]": { "type": "object" },
-          "$.lateOpen.notOpened[].cause": {
-            "required": true,
-            "type": "string",
-            "values": ["late_open_passed", "time_taken"]
-          },
-          "$.lateOpen.notOpened[].endedEnrollmentId": { "required": true, "type": "string" },
-          "$.lateOpen.opened": { "required": true, "type": "array" },
-          "$.lateOpen.opened[]": { "type": "object" },
-          "$.lateOpen.opened[].endedEnrollmentId": { "required": true, "type": "string" },
-          "$.lateOpen.opened[].enrollmentId": { "required": true, "type": "string" },
-          "$.renewalEnabled": { "required": true, "type": "boolean" }
         }
       },
       "teacher.packages.update": {
@@ -6480,8 +6543,6 @@
           "$.prices.m30_piasters": { "required": true, "type": "integer" },
           "$.prices.m45_piasters": { "required": true, "type": "integer" },
           "$.prices.m60_piasters": { "required": true, "type": "integer" },
-          "$.renewalEnabled": { "required": true, "type": "boolean" },
-          "$.renewalLockedUntil": { "type": "string" },
           "$.sessionCount": { "required": true, "type": "integer" },
           "$.sessionDurationMinutes": {
             "required": true,

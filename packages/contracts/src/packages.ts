@@ -67,9 +67,9 @@ export const programmePrices = z.object({
 /**
  * 006:T003 (R-503, K-3): a programme package, an `ijazah_track` one created while
  * `programme_enabled` is on: its three prices, and no count, length or total. 006:T028 (B-FA; SRS
- * DEC-116, FR-752, FR-754): or a recitation one created while `recitation_programme_enabled` is on;
- * `renewalEnabled` is the teacher's renewal switch (`packages.renewal_enabled`, ERD §15 rule 93),
- * read on a recitation programme package only.
+ * DEC-116, FR-752, FR-754): or a recitation one created while `recitation_programme_enabled` is on.
+ * B-FA lane r2 (2026-12-01, the owner's «لا انا عايز زر التجديد يكون لكل اشتراك»): no renewal switch
+ * here any more; it is each enrollment's (`programme.get`, `programme.setRenewal`).
  */
 export const teacherProgrammePackage = z.object({
   id: z.uuid(),
@@ -77,12 +77,6 @@ export const teacherProgrammePackage = z.object({
   track: packageTrack,
   isProgramme: z.literal(true),
   prices: programmePrices,
-  renewalEnabled: z.boolean(),
-  /**
-   * 006:T028 (the owner's addition 2, «موافق عالكل»): while a renewal of the package is open, the
-   * switch cannot be turned off before this instant, the renewal's window's end; absent otherwise.
-   */
-  renewalLockedUntil: z.iso.datetime().exactOptional(),
   isActive: z.boolean(),
   activeEnrollmentCount: z.int().nonnegative(),
   frozen: z.boolean(),
@@ -151,48 +145,6 @@ export const packagesUpdateInput = z.object({
   isActive: z.boolean().optional(),
 });
 
-// 006:T028 of specs/006-programme (B-FA; SRS DEC-116; FR-754; the conflict check's §2.4a, §2.5):
-// the teacher's renewal switch on a recitation programme package. Additive (R-API-9).
-
-/**
- * `teacher.packages.setRenewal`: the caller's own recitation programme package's renewal switch
- * on or off, keyed (scope `teacher.packages.setRenewal`). Strict: the teacher is the session's,
- * never the input's (R-GENDER-4).
- */
-export const packagesSetRenewalInput = z
-  .object({ packageId: z.uuid(), enabled: z.boolean(), idempotencyKey })
-  .strict();
-
-/**
- * Its answer: the switch as stored. The late open's lists (the renewals opened and those not, with
- * `late_open_passed` or `time_taken`) are added when it lands (lane r's Q-r1).
- */
-export const packagesSetRenewalOutput = z.object({
-  renewalEnabled: z.boolean(),
-  /**
-   * 006:T028 (the owner's Q-r1 (a)): turned on, the renewals of this package's programmes that ended
-   * with it off: opened (the new enrollment), or not, with the cause; absent when turned off. Nothing
-   * of it is stored.
-   */
-  lateOpen: z
-    .object({
-      opened: z.array(z.object({ endedEnrollmentId: z.uuid(), enrollmentId: z.uuid() })),
-      notOpened: z.array(
-        z.object({
-          endedEnrollmentId: z.uuid(),
-          cause: z.enum(['late_open_passed', 'time_taken']),
-        }),
-      ),
-    })
-    .exactOptional(),
-});
-
-/**
- * `teacher.packages.setRenewal`'s `CONFLICT` causes: the package is no recitation programme one; 006:T028
- * (the owner's addition 2): the switch turned off while a renewal of the package is open.
- */
-export const packageRenewalRefusal = z.enum(['not_recitation_programme', 'renewal_lock']);
-
 export type SessionLengthMinutes = z.infer<typeof sessionLengthMinutes>;
 export type PackageTrack = z.infer<typeof packageTrack>;
 export type TeacherPackage = z.infer<typeof teacherPackage>;
@@ -203,9 +155,6 @@ export type PackageReactivationRefusal = z.infer<typeof packageReactivationRefus
 export type PackagesListOutput = z.infer<typeof packagesListOutput>;
 export type PackagesCreateInput = z.infer<typeof packagesCreateInput>;
 export type PackagesUpdateInput = z.infer<typeof packagesUpdateInput>;
-export type PackagesSetRenewalInput = z.infer<typeof packagesSetRenewalInput>;
-export type PackagesSetRenewalOutput = z.infer<typeof packagesSetRenewalOutput>;
-export type PackageRenewalRefusal = z.infer<typeof packageRenewalRefusal>;
 
 // 003:T113 (SRS DEC-88, FR-PROFILE-2 as amended): the package editor's average-price hint.
 

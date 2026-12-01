@@ -87,7 +87,6 @@ import {
   packagesOf,
   peerPackagesOf,
   preProgrammeIjazahOwners,
-  writeRenewal,
 } from './packages.repository.js';
 import {
   PackagesService,
@@ -165,10 +164,7 @@ export type { CatalogUse, PackageEnrollmentCounts };
  */
 export interface CatalogServices {
   /** `teacher.packages.*` (T018). */
-  readonly packages: Pick<
-    PackagesService,
-    'list' | 'create' | 'update' | 'averagePrice' | 'setRenewal'
-  >;
+  readonly packages: Pick<PackagesService, 'list' | 'create' | 'update' | 'averagePrice'>;
   /** `teacher.slots.*` (T019). */
   readonly slots: TeacherSlots;
   /** 003:T129: `teacher.makeupTimes.*` (SRS DEC-111). */
@@ -289,8 +285,6 @@ export const packagesStore: PackagesStore = {
   packageOf,
   insert: insertPackage,
   change: changePackage,
-  // 006:T028 (FR-754): the renewal switch of a recitation programme package.
-  writeRenewal,
   // 003:T113: the average-price hint's pool, and identity's predicate over its teachers.
   peerPackages: peerPackagesOf,
   visibleTeacherIds: async (tx, requester, teacherIds) =>

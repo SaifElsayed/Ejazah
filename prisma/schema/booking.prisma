@@ -231,6 +231,10 @@ model Programme {
   // enrollment's `snapshot_track`, copied so a check can hold a recitation programme to `in_full`
   // with no month count; the composite foreign key keeps it equal to the enrollment's.
   track                    PackageTrack
+  // 006:T028 amended (B-FA lane r2; SRS DEC-116's note of 2026-12-01; ERD changelog row 92, §15 rule
+  // 93 as amended): the teacher's renewal switch of this enrollment, read on a recitation programme
+  // only; on by default; a renewal's programme copies the one it renews.
+  renewalEnabled           Boolean      @default(true) @map("renewal_enabled")
 
   enrollment      Enrollment           @relation(fields: [enrollmentId], references: [id])
   enrollmentTrack Enrollment           @relation("ProgrammeTrack", fields: [enrollmentId, track], references: [id, snapshotTrack], onDelete: Restrict, onUpdate: Cascade)

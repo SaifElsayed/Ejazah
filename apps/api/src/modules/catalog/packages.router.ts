@@ -10,8 +10,6 @@ import {
   packagesAveragePriceOutput,
   packagesCreateInput,
   packagesListOutput,
-  packagesSetRenewalInput,
-  packagesSetRenewalOutput,
   packagesUpdateInput,
   teacherPackage,
 } from '@ijazah/contracts';
@@ -46,15 +44,5 @@ export const packagesRouter = createAppRouter({
     output: packagesAveragePriceOutput,
   }).query(({ ctx, input }) =>
     ctx.services.catalog.packages.averagePrice(ctx.caller.userId, ctx.caller.gender, input),
-  ),
-
-  // 006:T028 of specs/006-programme (B-FA; SRS DEC-116; FR-754): the renewal switch of the
-  // teacher's own recitation programme package, keyed; the request's logger for the refusal's line.
-  setRenewal: teacherProcedure({
-    admits: 'approved',
-    input: packagesSetRenewalInput,
-    output: packagesSetRenewalOutput,
-  }).mutation(({ ctx, input }) =>
-    ctx.services.catalog.packages.setRenewal(ctx.caller.userId, input, ctx.log),
   ),
 });

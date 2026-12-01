@@ -146,6 +146,8 @@ const booking: BookingServices = {
     // 006:T029 (rule d): the assessment's two ends.
     noSuitableTime: unreached('programme.noSuitableTime'),
     requestRefund: unreached('programme.requestRefund'),
+    // B-FA lane r2 (rule d): `programme.setRenewal` too.
+    setRenewal: unreached('programme.setRenewal'),
   },
   enrollments: unreached('enrollments.list'),
   enrollment: unreached('enrollments.get'),

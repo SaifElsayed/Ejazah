@@ -142,6 +142,18 @@ const ACTION_TEXT: Readonly<Record<string, MessageKey>> = {
   // and on the enrollment.
   'programmes.listed': 'admin.audit.actions.programmesListed',
   'programmes.viewed': 'admin.audit.actions.programmesViewed',
+  // 006:T031 (B-FA; FR-759): the free offers' list, switch and end on its date (by the administrator
+  // who set it, Q-f4), on the reader (`admin`); the two corrections of a student's free assessment,
+  // on the enrollment.
+  'free_offers.listed': 'admin.audit.actions.freeOffers.listed',
+  'free_offer.started': 'admin.audit.actions.freeOffers.started',
+  'free_offer.ended': 'admin.audit.actions.freeOffers.ended',
+  'free_offer.ended_on_date': 'admin.audit.actions.freeOffers.endedOnDate',
+  'free_offer.allowance_returned': 'admin.audit.actions.freeOffers.allowanceReturned',
+  'free_offer.allowance_counted_again': 'admin.audit.actions.freeOffers.allowanceCountedAgain',
+  // 006:T032 (B-FA; SRS DEC-120, FR-762): the excused release's add and cancel, on the teacher.
+  'payout_release.excused_added': 'admin.money.audit.payoutReleaseExcusedAdded',
+  'payout_release.excused_cancelled': 'admin.money.audit.payoutReleaseExcusedCancelled',
 };
 
 const TARGET_TEXT: Readonly<Record<AuditRow['targetType'], MessageKey>> = {

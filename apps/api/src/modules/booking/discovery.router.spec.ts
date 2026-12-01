@@ -200,10 +200,10 @@ describe('the namespace', () => {
     expect(calls).toEqual([
       ['browse', 'female', { subjectId: SUBJECT }],
       ['filters', 'female', { subjectId: SUBJECT }],
-      ['teacher', 'female', { teacherId: TEACHER }],
+      ['teacher', 'female', { teacherId: TEACHER }, CALLER],
       ['browse', 'male', { subjectId: SUBJECT }],
       ['filters', 'male', { subjectId: SUBJECT }],
-      ['teacher', 'male', { teacherId: TEACHER }],
+      ['teacher', 'male', { teacherId: TEACHER }, CALLER],
     ]);
   });
 });
@@ -238,5 +238,15 @@ describe("'discovery.teacher' (T027, FR-331, FR-336)", () => {
       'VALIDATION_FAILED',
     );
     expect(calls).toEqual([]);
+  });
+});
+
+// B-FA lane x (T030; Q-p4, the owner's «موافق», 2026-12-01): the profile's `bookAgainOpen` is the
+// asking student's, so the service is handed the session's own user id, never one from the input.
+describe("'discovery.teacher' hands the session's own id (B-FA lane x, Q-p4)", () => {
+  it('hands the caller’s user id from the session, whatever the input carries', async () => {
+    const caller = callerAs(sessionOf('student', 'female'));
+    await caller.discovery.teacher({ teacherId: TEACHER, studentUserId: TEACHER } as never);
+    expect(calls.at(-1)).toEqual(['teacher', 'female', { teacherId: TEACHER }, CALLER]);
   });
 });

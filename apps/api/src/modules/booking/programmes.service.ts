@@ -76,6 +76,8 @@ import type {
   ProgrammeOfferTerms,
   ProgrammeRequestInput,
   ProgrammeRequestOutput,
+  ProgrammeSetRenewalInput,
+  ProgrammeSetRenewalOutput,
   PackageTrack,
 } from '@ijazah/contracts';
 import type {
@@ -137,7 +139,11 @@ import {
   endProgramme,
   noProgrammeCardYet,
   type ProgrammeEndStore,
+  refundRequestOpenOf,
 } from './programme-close.service.js';
+// B-FA lane x (Q-a1): the assessment's columns and a free return, the administrator's lines.
+import { type AssessmentRow, assessmentRowOf } from './assessment-claims.repository.js';
+import { type FreeProgrammeRow, freeProgrammeOf } from './free-offers.repository.js';
 import {
   insertRequest,
   lastExtendedAt,
@@ -208,6 +214,9 @@ import {
   payWindowStep,
 } from './programmes.rules.js';
 import type { SessionsBetween } from './session-overlap.service.js';
+// 006:T028 amended (B-FA lane r2): the renewal switch per enrollment, and its teacher read.
+import { createRenewalSwitch } from './renewal-switch.service.js';
+import { createRenewals, type RenewalSwitchView } from './renewals.service.js';
 
 /** The programme's availability now (catalog's `programmeAvailabilityOf`, bound to settings). */
 /**
@@ -623,6 +632,15 @@ export interface ProgrammeServices {
     input: ProgrammeActionInput,
     live: Pick<LivePublisher, 'afterCommit'>,
   ): Promise<ProgrammeActionOutput>;
+  /**
+   * 006:T028 amended (B-FA lane r2; SRS DEC-116's note of 2026-12-01): `programme.setRenewal`, the
+   * teacher's renewal switch of one recitation enrollment (`renewal-switch.service.ts`).
+   */
+  setRenewal(
+    teacherUserId: string,
+    input: ProgrammeSetRenewalInput,
+    log: ProgrammeLog,
+  ): Promise<ProgrammeSetRenewalOutput>;
 }
 
 /** The programme's services over `dependencies` (this file's head, THE OFFER; 006:T008 below). */
@@ -645,7 +663,12 @@ export function createProgrammeServices(
     deleteProgrammeCard: dependencies.deleteProgrammeCard ?? noProgrammeCardYet,
     ...(dependencies.clock === undefined ? {} : { clock: dependencies.clock }),
   });
+  // 006:T028 amended (B-FA lane r2): the renewals over the same settings, for the switch and the
+  // teacher's read of it (one rule for both, `renewal-late-open.rules.ts`).
+  const renewals = createRenewals({ settings: dependencies.settings });
+  const renewalSwitch = createRenewalSwitch({ idempotency: dependencies.idempotency, renewals });
   return {
+    setRenewal: (teacherUserId, input, log) => renewalSwitch.setRenewal(teacherUserId, input, log),
     noSuitableTime: (studentUserId, input, live) =>
       assessmentEnds.noSuitableTime(studentUserId, input, live),
     requestRefund: (studentUserId, input, live) =>
@@ -682,6 +705,7 @@ export function createProgrammeServices(
           reminderHours,
           offerHours,
           answerHours,
+          renewalSwitch: renewals.switchOf,
         }),
       );
     },
@@ -2007,6 +2031,15 @@ export interface ProgrammeReadPayments {
   readonly monthOrders: MonthOrdersOf;
   /** The student's saved card, or null. */
   readonly cardOf: (tx: Transaction, enrollmentId: string) => Promise<ProgrammeCardView | null>;
+  /**
+   * B-FA lane x (T030; Q-p5): the assessment's fee the offer's rest is reduced by, payments' own
+   * rule (the processed assessment order's gross where `paid`, 0 where `free` or `none`).
+   */
+  readonly assessmentFeeOf: (
+    tx: Transaction,
+    enrollmentId: string,
+    kind: AssessmentKind,
+  ) => Promise<Piasters>;
 }
 
 /** What `programme.get` reads of booking's rows and the owners' entries; stood in by a spec. */
@@ -2031,6 +2064,8 @@ export interface ProgrammeReadStore {
   offerTermsOf(tx: Transaction, enrollmentId: string): Promise<ProgrammeOfferTerms>;
   /** B-P4 round 2 (Q-B3 (a)): whether a `stop` request is open (rule 79: at most one). */
   stopRequestOpen(tx: Transaction, enrollmentId: string): Promise<boolean>;
+  /** B-FA lane x (Q-p3): `programme.requestRefund`'s own read (`refundRequestOpenOf`). */
+  refundRequestOpen(tx: Transaction, enrollmentId: string): Promise<boolean>;
 }
 
 /**
@@ -2066,6 +2101,7 @@ export const programmeReadStore: ProgrammeReadStore = {
   lastExtendedAt: (tx, enrollmentId) => lastExtendedAt(tx, enrollmentId, 'no_offer'),
   offerTermsOf,
   stopRequestOpen: (tx, enrollmentId) => openRequestExists(tx, enrollmentId, 'stop'),
+  refundRequestOpen: (tx, enrollmentId) => refundRequestOpenOf(tx, enrollmentId),
 };
 
 /** The account states in which the teacher is unavailable to the student (FR-BOOK-19). */
@@ -2143,6 +2179,14 @@ export async function readProgramme(
     /** 006:T029 (Q-s10 (a)): `assessment_not_held_answer_hours`. */
     readonly answerHours: number;
     readonly store?: ProgrammeReadStore;
+    /**
+     * 006:T028 amended (B-FA lane r2): a recitation enrollment's renewal switch, its lock and the late
+     * turn-on's outcome (`renewals.switchOf`), read for its teacher alone; none read where unbound.
+     */
+    readonly renewalSwitch?: (
+      tx: Transaction,
+      enrollmentId: string,
+    ) => Promise<RenewalSwitchView | null>;
   },
 ): Promise<ProgrammeGetOutput> {
   const store = dependencies.store ?? programmeReadStore;
@@ -2178,12 +2222,29 @@ export async function readProgramme(
   const pausedAt = view.state === 'paused' ? view.pausedAt : null;
   // B-P4 round 2 (Q-B2 (a), Q-B3 (a)): the teacher's two fields, never read for the student.
   const isTeacher = userId === view.teacherUserId;
+  // B-FA lane x (Q-p5): with the programme's track and the fee payments deducts from the rest.
   const offerTerms =
     isTeacher &&
     (await offerOpen(tx, view, at, dependencies.offerHours, store, dependencies.answerHours))
-      ? await store.offerTermsOf(tx, enrollmentId)
+      ? {
+          ...(await store.offerTermsOf(tx, enrollmentId)),
+          track: view.track,
+          assessmentDeducted_piasters: await payments.assessmentFeeOf(
+            tx,
+            enrollmentId,
+            view.assessmentKind,
+          ),
+        }
       : null;
   const stopRequestOpen = isTeacher && (await store.stopRequestOpen(tx, enrollmentId));
+  // B-FA lane x (Q-p3): the student's, never read for the teacher.
+  const refundRequestOpen =
+    userId === view.studentUserId && (await store.refundRequestOpen(tx, enrollmentId));
+  // 006:T028 amended (B-FA lane r2; the owner's «موافق»): the teacher's switch, never the student's.
+  const renewal =
+    isTeacher && view.track === 'recitation' && dependencies.renewalSwitch !== undefined
+      ? await dependencies.renewalSwitch(tx, enrollmentId)
+      : null;
   return {
     state: view.state,
     offerDueAt: isoOrNull(view.offerDueAt),
@@ -2210,6 +2271,30 @@ export async function readProgramme(
     payReminderFrom: isoOrNull(payReminderFromOf(view, dependencies.reminderHours)),
     offerTerms,
     stopRequestOpen,
+    assessmentKind: view.assessmentKind,
+    refundRequestOpen,
+    ...(renewal === null ? {} : renewalFieldsOf(renewal)),
+  };
+}
+
+/** 006:T028 amended (B-FA lane r2): the teacher's switch fields, each only when it holds. */
+function renewalFieldsOf(
+  renewal: RenewalSwitchView,
+): Pick<ProgrammeGetOutput, 'renewalEnabled' | 'renewalLockedUntil' | 'renewalLateOpen'> {
+  return {
+    renewalEnabled: renewal.renewalEnabled,
+    ...(renewal.lockedUntil === null
+      ? {}
+      : { renewalLockedUntil: renewal.lockedUntil.toISOString() }),
+    ...(renewal.lateOpen === null
+      ? {}
+      : {
+          renewalLateOpen: {
+            state: renewal.lateOpen.state,
+            endedAt: renewal.lateOpen.endedAt.toISOString(),
+            until: renewal.lateOpen.until.toISOString(),
+          },
+        }),
   };
 }
 
@@ -2293,9 +2378,18 @@ export interface ProgrammeAdminReadStore {
   /** Identity's: display names by account. */
   namesOf(tx: Transaction, userIds: readonly string[]): Promise<ReadonlyMap<string, string>>;
   clock(tx: Transaction): Promise<Date>;
+  /** B-FA lane x (Q-a1): the assessment's columns (both postponements, the claim and its answer). */
+  assessmentOf(tx: Transaction, enrollmentId: string): Promise<AssessmentRow | null>;
+  /** B-FA lane x (Q-a1): the free return's instant and reason. */
+  freeReturnOf(
+    tx: Transaction,
+    enrollmentId: string,
+  ): Promise<Pick<FreeProgrammeRow, 'freeReturnedAt' | 'freeReturnReason'> | null>;
 }
 
 export const programmeAdminReadStore: ProgrammeAdminReadStore = {
+  assessmentOf: assessmentRowOf,
+  freeReturnOf: freeProgrammeOf,
   viewOf: programmeViewOf,
   sessionsOf: programmeReadStore.sessionsOf,
   requestsOf: programmeRequestsOf,
@@ -2443,6 +2537,9 @@ export function createProgrammeAdminReads(dependencies: {
       const unreleased =
         view.state === 'closed' && !(await payments.assessmentReleased(tx, enrollmentId));
       const names = await store.namesOf(tx, [view.studentUserId, view.teacherUserId]);
+      // B-FA lane x (Q-a1): the assessment's lines, in turn on the one transaction.
+      const assessment = await store.assessmentOf(tx, enrollmentId);
+      const free = await store.freeReturnOf(tx, enrollmentId);
       return {
         enrollmentId,
         teacher: nameIn(names, view.teacherUserId),
@@ -2462,7 +2559,30 @@ export function createProgrammeAdminReads(dependencies: {
         // Whether a card is saved, never a card detail (Q-9 (a), SC-707).
         cardSaved: month.cardSaved === true,
         ...(unreleased && assessmentHeld !== undefined ? { assessmentHeld } : {}),
+        assessmentKind: view.assessmentKind,
+        freeReturn:
+          free === null || free.freeReturnedAt === null || free.freeReturnReason === null
+            ? null
+            : { returnedAt: free.freeReturnedAt.toISOString(), reason: free.freeReturnReason },
+        postponements: {
+          studentPostponedAt: isoOrNull(assessment?.studentPostponedAt ?? null),
+          teacherPostponedAt: isoOrNull(assessment?.teacherPostponedAt ?? null),
+        },
+        notHeld: notHeldLineOf(assessment?.claim ?? null),
       };
     },
+  };
+}
+
+/** B-FA lane x (Q-a1): the claim as the administrator's page shows it, or null when none was made. */
+function notHeldLineOf(claim: AssessmentRow['claim']): ProgrammesGetOutput['notHeld'] {
+  if (claim === null) return null;
+  return {
+    by: claim.by,
+    reason: claim.reason,
+    claimedAt: claim.at.toISOString(),
+    sessionId: claim.sessionId,
+    answer: claim.answer,
+    answeredAt: isoOrNull(claim.answeredAt),
   };
 }

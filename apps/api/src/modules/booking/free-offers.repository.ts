@@ -41,6 +41,9 @@ export interface FreeOfferRow {
   readonly periodMode: FreeOfferPeriodMode;
   readonly periodDays: number | null;
   readonly startedWith: FreeOfferNumbers;
+  /** B-FA lane x (Q-a2): the administrators' display names, read by the list's page alone. */
+  readonly startedByName?: string;
+  readonly endedByName?: string | null;
 }
 
 function offerOf(row: {
@@ -152,9 +155,17 @@ export async function offersPage(
       periodMode: true,
       periodDays: true,
       startedWith: true,
+      // B-FA lane x (Q-a2): the administrators' display names through the offer's own relations
+      // (the precedent: `catalog/credential-review.repository.ts`' `reviewedByAdmin`).
+      startedByAdmin: { select: { displayName: true } },
+      endedByAdmin: { select: { displayName: true } },
     },
   });
-  return rows.map(offerOf);
+  return rows.map(({ startedByAdmin, endedByAdmin, ...row }) => ({
+    ...offerOf(row),
+    startedByName: startedByAdmin.displayName,
+    endedByName: endedByAdmin?.displayName ?? null,
+  }));
 }
 
 /**

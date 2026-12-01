@@ -9,6 +9,7 @@
 // `NOT_FOUND`, and `RATE_LIMITED` with when to try again through T058's `errorMessageKey`, which
 // keeps the generic words for any other failure.
 import type {
+  FreeOffersAllowanceRefusal,
   ProgrammeRequestItem,
   ProgrammesDecideRefusal,
   ProgrammesDecision,
@@ -25,6 +26,7 @@ import type { ProgrammeDetail } from './queries';
 type State = ProgrammeDetail['state'];
 type Kind = ProgrammeRequestItem['kind'];
 type RequestStatus = ProgrammeRequestItem['status'];
+type FreeReturnReason = NonNullable<ProgrammeDetail['freeReturn']>['reason'];
 
 /** The queue's tabs, in the task's order; no `refusal` tab (SRS DEC-112). */
 export const QUEUE_TABS: readonly {
@@ -226,3 +228,32 @@ export const decideFailure = failureBy(DECIDE_REFUSED, 'admin.programme.decide.r
 
 /** The words of a refused reopen. */
 export const reopenFailure = failureBy(REOPEN_REFUSED, 'admin.programme.reopen.refused.notFound');
+
+// 006:T031 (Q-a1): a programme's assessment by its kind, a free one's return by its reason, and a
+// refused correction («إعادة الفرصة المجانية», «احتسابها مجددًا») by its cause.
+export const ASSESSMENT_KIND: Readonly<
+  Record<NonNullable<ProgrammeDetail['assessmentKind']>, MessageKey>
+> = {
+  paid: 'admin.programme.assessment.kind.paid',
+  free: 'admin.programme.assessment.kind.free',
+  none: 'admin.programme.assessment.kind.none',
+};
+
+export const FREE_RETURN_REASON: Readonly<Record<FreeReturnReason, MessageKey>> = {
+  teacher_cancelled: 'admin.programme.assessment.returnReason.teacherCancelled',
+  admin_cancelled: 'admin.programme.assessment.returnReason.adminCancelled',
+  teacher_absent: 'admin.programme.assessment.returnReason.teacherAbsent',
+  teacher_postponed_no_time: 'admin.programme.assessment.returnReason.teacherPostponedNoTime',
+  admin_returned: 'admin.programme.assessment.returnReason.adminReturned',
+};
+
+const ALLOWANCE_REFUSED: Readonly<Record<FreeOffersAllowanceRefusal, MessageKey>> = {
+  already_returned: 'admin.programme.assessment.refused.alreadyReturned',
+  not_returned: 'admin.programme.assessment.refused.notReturned',
+};
+
+/** The words of a refused return or re-count. */
+export const allowanceFailure = failureBy(
+  ALLOWANCE_REFUSED,
+  'admin.programme.assessment.refused.notFound',
+);

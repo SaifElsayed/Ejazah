@@ -263,6 +263,22 @@ const sessionsRefund = {
 };
 
 /**
+ * B-FA lane x (T032's panel; Q-a3, the owner's «موافق», 2026-12-01; SRS DEC-120, FR-762): the cap of
+ * an excused release («صرف بعذر») as `payouts.addExcused` would admit one now (`excusedCapOf`: a
+ * recitation enrollment closed as a teacher's dropout, no live excused release); absent where none
+ * may be added. 12 × 200 EGP, the fee 300, 5 taken: 822.50. A figure, never a planned release.
+ */
+const excusableCap = {
+  excusableCap_piasters: casePiasters.optional(),
+  /**
+   * B-FA lane r2 (the review session's Q-a6 (a), under the owner's Q-a3 approval, 2026-12-01): an
+   * excused release is already live on the enrollment (`excusedAddOf`'s `excused_live`), so none may
+   * be added and no cap is shown; absent otherwise. Admin-only, additive (R-API-9).
+   */
+  excusedLive: z.literal(true).optional(),
+};
+
+/**
  * The amount by its cause. `refunded_piasters` is the refunds already recorded on the orders the
  * amount is computed from (T102), shown beside it and never taken off it (Q-C1 (a)).
  */
@@ -281,7 +297,7 @@ export const paymentsCaseAmount = z.discriminatedUnion('cause', [
     refunded_piasters: casePiasters,
   }),
   /** A teacher's dropout on recitation. */
-  z.object({ cause: z.literal('recitation_dropout'), ...sessionsRefund }),
+  z.object({ cause: z.literal('recitation_dropout'), ...sessionsRefund, ...excusableCap }),
   /** A close on a complaint against the student. */
   z.object({ cause: z.literal('student_complaint_close'), ...sessionsRefund }),
   /**
@@ -311,7 +327,7 @@ export const paymentsCaseAmount = z.discriminatedUnion('cause', [
    * correction (`gender_correction`): the refund of the sessions not taken, and the teacher's
    * release of those consumed less what was already released. Added, additively (R-API-9).
    */
-  z.object({ cause: z.literal('direct_end'), ...sessionsRefund }),
+  z.object({ cause: z.literal('direct_end'), ...sessionsRefund, ...excusableCap }),
 ]);
 
 /** Absent `amount`: the case's reason is not one that closes with an amount (Q-5 (a)). */

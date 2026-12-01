@@ -6,11 +6,14 @@
 // and the reason are both there. Its key is minted when it opens, so a retry after a lost answer is
 // the same change, and it is sent once per press (`settings.update`). A refusal is said in place by
 // its own words (`changeFailure`); on success the dialog closes and the list is read again.
+// 006:T031 (B-FA; the conflict check's §2.8): on a setting whose 0 is «no limit» (`NO_LIMIT_KEYS`),
+// a check beside the number: checked (as it opens on a 0), the number field is closed and 0 is
+// sent; cleared, the number typed.
 import { adminReason } from '@ijazah/contracts/admin';
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 
-import { Banner, Dialog, Field, Icon, IconTile, Input } from '../../design/components';
+import { Banner, CheckRow, Dialog, Field, Icon, IconTile, Input } from '../../design/components';
 import { useLocale, useT } from '../../i18n';
 import type { ErrorMessage } from '../../lib/error-message';
 import { mintIdempotencyKey } from '../_shared/idempotency-key';
@@ -21,6 +24,7 @@ import {
   type Draft,
   draftOf,
   labelKey,
+  NO_LIMIT_KEYS,
   parsedDraft,
   SIGNED_IN_DEFAULT,
   valueText,
@@ -42,6 +46,8 @@ export function SettingDialog({
   const [idempotencyKey] = useState(mintIdempotencyKey);
   const [draft, setDraft] = useState<Draft>(() => draftOf(setting));
   const [reason, setReason] = useState('');
+  const offersNoLimit = NO_LIMIT_KEYS.has(setting.key);
+  const [noLimit, setNoLimit] = useState(() => offersNoLimit && setting.value === 0);
   const [failure, setFailure] = useState<ErrorMessage | null>(null);
   const send = useMutation({
     mutationFn: (asked: {
@@ -51,7 +57,7 @@ export function SettingDialog({
   });
 
   // 006:T002 (Q-6): the setting's unit, so an amount is typed in pounds and sent in piasters.
-  const value = parsedDraft(setting, draft);
+  const value = noLimit ? 0 : parsedDraft(setting, draft);
   const trimmed = reason.trim();
   const sendable =
     value !== undefined && value !== null && trimmed !== '' && trimmed.length <= REASON_MAX;
@@ -66,11 +72,13 @@ export function SettingDialog({
     text: string,
     write: (next: string) => void,
     hint?: string,
+    disabled = false,
   ) => (
     <Field label={t(label)} {...(hint === undefined ? {} : { hint })}>
       <Input
         value={text}
         onChangeText={write}
+        disabled={disabled}
         ltr
         {...(setting.bounds.shape === 'text' || setting.bounds.shape === 'list'
           ? {}
@@ -141,8 +149,21 @@ export function SettingDialog({
           setting.bounds.shape === 'list'
             ? `${t('admin.dialogs.confirm.changeSetting.listHint')} · ${bounds}`
             : bounds,
+          noLimit,
         )
       )}
+      {offersNoLimit ? (
+        <div className="stack gap-1">
+          <CheckRow
+            label={t('admin.dialogs.confirm.changeSetting.noLimit')}
+            checked={noLimit}
+            onChange={setNoLimit}
+          />
+          <p className="text-caption tone-muted">
+            {t('admin.dialogs.confirm.changeSetting.noLimitHint')}
+          </p>
+        </div>
+      ) : null}
       <Field label={t('admin.settings.reasonLabel')}>
         <Input
           value={reason}

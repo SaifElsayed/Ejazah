@@ -9,8 +9,8 @@
 //   - an old-style recitation package's create takes the recitation switch's own key first;
 //   - the switch's turn-on retires the old recitation packages (`retirePreProgrammeIjazahPackages`
 //     for the track: the owners' accounts locked in one call, then one update; no row deleted);
-//   - `teacher.packages.setRenewal`: keyed; the caller's own recitation programme package's switch
-//     written and answered; another package `not_recitation_programme`, nothing written, one line.
+//   (`teacher.packages.setRenewal` went with the package's switch: B-FA lane r2, 2026-12-01; the
+//   switch is each enrollment's, `booking/renewal-switch.service.spec.ts`.)
 // Red first against the code before T028 (`git show HEAD:…`), restored and `cmp`-checked.
 import type { PackageTrack } from '@ijazah/contracts';
 import { describe, expect, it } from 'vitest';
@@ -103,7 +103,6 @@ describe('a new recitation package under the recitation switch (FR-752)', () => 
       track: 'recitation',
       isProgramme: true,
       prices: PRICES,
-      renewalEnabled: false,
       isActive: true,
     });
   });
@@ -214,98 +213,5 @@ describe('the programme’s availability per track (FR-752)', () => {
       open: false,
       refusal: 'programme_disabled',
     });
-  });
-});
-
-describe('teacher.packages.setRenewal (FR-754)', () => {
-  const lines: unknown[][] = [];
-  const log = { info: (fields: unknown, message?: string) => void lines.push([fields, message]) };
-
-  function recitationProgramme(memory: MemoryPackages, teacher = TEACHER): string {
-    return memory.plant(teacher, {
-      subject: SUBJECT,
-      track: 'recitation',
-      isProgramme: true,
-      prices: PRICES as never,
-      isActive: true,
-    });
-  }
-
-  it('keyed, writes the caller’s recitation programme package’s switch under the account’s lock and answers it', async () => {
-    const memory = grantedMemory();
-    const id = recitationProgramme(memory);
-    const { service, keyed } = serviceOver(memory, settingsOf(RECITATION_ON));
-    await expect(
-      service.setRenewal(TEACHER, { packageId: id, enabled: true, idempotencyKey: KEY }, log),
-    ).resolves.toEqual({ renewalEnabled: true, lateOpen: { opened: [], notOpened: [] } });
-    expect(keyed).toEqual([
-      {
-        scope: 'teacher.packages.setRenewal',
-        key: KEY,
-        actorId: TEACHER,
-        input: { packageId: id, enabled: true },
-      },
-    ]);
-    expect(memory.log).toEqual([
-      `lockAccount:${TEACHER}`,
-      'packageOf',
-      'writeRenewal:true',
-      // 006:T028's second part: turned on, the late open through booking's port.
-      `openLateRenewals:${id}`,
-    ]);
-    expect(memory.held(id).renewalEnabled).toBe(true);
-  });
-
-  it('refuses a package that is no recitation programme one, nothing written, one line of ids and the cause', async () => {
-    const memory = grantedMemory();
-    const ijazah = memory.plant(TEACHER, {
-      subject: SUBJECT,
-      track: 'ijazah_track',
-      isProgramme: true,
-      prices: PRICES as never,
-      isActive: true,
-    });
-    const fixed = memory.plant(TEACHER, {
-      subject: SUBJECT,
-      track: 'recitation',
-      isProgramme: false,
-      ...FIXED,
-      price_piasters: 240_000 as never,
-      isActive: true,
-    });
-    const { service } = serviceOver(memory, settingsOf(RECITATION_ON));
-    lines.length = 0;
-    for (const id of [ijazah, fixed]) {
-      const call = service.setRenewal(
-        TEACHER,
-        { packageId: id, enabled: true, idempotencyKey: KEY },
-        log,
-      );
-      expect(await causeOf(call)).toBe('CONFLICT:not_recitation_programme');
-      expect(memory.held(id).renewalEnabled).toBe(false);
-    }
-    expect(memory.log).not.toContain('writeRenewal:true');
-    expect(lines).toEqual(
-      [ijazah, fixed].map((packageId) => [
-        { teacherUserId: TEACHER, packageId, cause: 'not_recitation_programme' },
-        'A renewal switch change was refused',
-      ]),
-    );
-  });
-
-  it('answers NOT_FOUND for another teacher’s package, nothing written', async () => {
-    const memory = grantedMemory();
-    const theirs = recitationProgramme(memory, OTHER_TEACHER);
-    const call = serviceOver(memory, settingsOf(RECITATION_ON)).service.setRenewal(
-      TEACHER,
-      { packageId: theirs, enabled: true, idempotencyKey: KEY },
-      log,
-    );
-    const thrown: unknown = await call.then(
-      () => undefined,
-      (error: unknown) => error,
-    );
-    expect(thrown instanceof DomainError && thrown.code).toBe('NOT_FOUND');
-    expect(memory.held(theirs).renewalEnabled).toBe(false);
   });
 });

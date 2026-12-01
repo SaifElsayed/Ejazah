@@ -66,10 +66,7 @@ import {
   type PackagesAveragePriceInput,
   type PackagesAveragePriceOutput,
   type PackagesCreateInput,
-  type PackageRenewalRefusal,
   type PackagesListOutput,
-  type PackagesSetRenewalInput,
-  type PackagesSetRenewalOutput,
   type PackagesUpdateInput,
   priceAverageMinTeachers,
   type ProgrammePrices,
@@ -85,8 +82,6 @@ import type { Transactions } from '../../platform/db/transaction.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import type { RequesterGender } from '../../platform/guards/requester-gender.js';
 import type { IdempotencyService } from '../../platform/idempotency/idempotency.service.js';
-import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
-import type { Logger } from '../../platform/logging/logger.js';
 import { assessmentPricePiasters, programmeEnabled } from '../../platform/settings/registry.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import type { CatalogUse, PackageEnrollmentCounts } from './catalog-use.port.js';
@@ -253,7 +248,7 @@ export interface PackagesStore {
   isPublished(tx: Transaction, requester: RequesterGender, teacherUserId: string): Promise<boolean>;
   /** Whether the subject is one of the teacher's `teacher_subjects`. */
   holdsSubject(tx: Transaction, teacherUserId: string, subjectId: string): Promise<boolean>;
-  /** The teacher's packages, oldest first, with their renewal switch (006:T028). */
+  /** The teacher's packages, oldest first. */
   packagesOf(tx: Transaction, teacherUserId: string): Promise<TeacherPackageRow[]>;
   /** The teacher's package of that id; null for an unknown id and for another teacher's. */
   packageOf(
@@ -261,16 +256,6 @@ export interface PackagesStore {
     teacherUserId: string,
     packageId: string,
   ): Promise<TeacherPackageRow | null>;
-  /**
-   * 006:T028 (FR-754): the teacher's package's renewal switch written; whether it was (false for
-   * another teacher's id).
-   */
-  writeRenewal(
-    tx: Transaction,
-    teacherUserId: string,
-    packageId: string,
-    enabled: boolean,
-  ): Promise<boolean>;
   insert(tx: Transaction, row: NewPackageRow): Promise<TeacherPackageRow>;
   /** Changes the teacher's package; whether it did. */
   change(
@@ -319,12 +304,7 @@ function pricesOfInput(prices: ProgrammePrices): ProgrammePriceRow {
   };
 }
 
-function answerOf(
-  row: TeacherPackageRow,
-  enrollments: PackageEnrollmentCounts,
-  // 006:T028 (the owner's addition 2): its open renewals' latest window's end, if any.
-  lockedUntil?: Date,
-): TeacherPackage {
+function answerOf(row: TeacherPackageRow, enrollments: PackageEnrollmentCounts): TeacherPackage {
   const held = {
     isActive: row.isActive,
     activeEnrollmentCount: enrollments.active,
@@ -338,9 +318,6 @@ function answerOf(
       track: row.track,
       isProgramme: true,
       prices: plainPrices(row.prices),
-      // 006:T028 (FR-754): the renewal switch, read on a recitation programme package only.
-      renewalEnabled: row.renewalEnabled,
-      ...(lockedUntil === undefined ? {} : { renewalLockedUntil: lockedUntil.toISOString() }),
       ...held,
     };
   }
@@ -490,11 +467,9 @@ export class PackagesService {
       const rows = await this.#store.packagesOf(tx, teacherUserId);
       const ids = rows.map(({ id }) => id);
       const counts = await this.#use.packageEnrollmentCounts(tx, ids);
-      // 006:T028 (the owner's addition 2): the switch locked while a renewal is open.
-      const locks = await this.#use.renewalLocksOf(tx, ids);
       return {
         published,
-        packages: rows.map((row) => answerOf(row, counts.get(row.id) ?? NONE, locks.get(row.id))),
+        packages: rows.map((row) => answerOf(row, counts.get(row.id) ?? NONE)),
       };
     });
   }
@@ -633,76 +608,6 @@ export class PackagesService {
     if (programme && activated && !(await this.#feeSet(track))) {
       programmeRefused('isActive', 'assessment_fee_unset');
     }
-  }
-
-  /**
-   * `teacher.packages.setRenewal` (006:T028; B-FA; SRS DEC-116; FR-754; the conflict check's §2.4a,
-   * §2.5): the caller's own recitation programme package's renewal switch, keyed (scope
-   * `teacher.packages.setRenewal`). The teacher's account locked first (the package's lock, every
-   * package writer's), then the package read under it: another teacher's id or an unknown one
-   * NOT_FOUND; a package that is no recitation programme one `CONFLICT` `not_recitation_programme`,
-   * nothing written, one line of ids and the cause (FR-760). The switch is written as asked, the
-   * same value included, and answered as stored. 006:T028's second part (the owner's Q-r1 (a), addition
-   * 2): turned off while a renewal of the package is open, refused `renewal_lock` with the window's
-   * end; turned on, the late open of the package's ended programmes' renewals through booking's port
-   * (`openLateRenewals`, the teacher's account held), its lists answered and nothing of them stored.
-   */
-  setRenewal(
-    teacherUserId: string,
-    { idempotencyKey, ...input }: PackagesSetRenewalInput,
-    log: Pick<Logger, 'info'>,
-  ): Promise<PackagesSetRenewalOutput> {
-    return this.#idempotency.run(
-      { scope: 'teacher.packages.setRenewal', key: idempotencyKey, actorId: teacherUserId, input },
-      async (tx) => {
-        await this.#store.lockAccount(tx, teacherUserId);
-        const current = await this.#store.packageOf(tx, teacherUserId, input.packageId);
-        if (current === null) throw new DomainError('NOT_FOUND');
-        if (!current.isProgramme || current.track !== 'recitation') {
-          const cause: PackageRenewalRefusal = 'not_recitation_programme';
-          log.info(
-            { teacherUserId, packageId: input.packageId, cause },
-            'A renewal switch change was refused',
-          );
-          throw markRefusalLogged(
-            new DomainError('CONFLICT', undefined, { details: [{ path: 'cause', code: cause }] }),
-          );
-        }
-        // 006:T028 (the owner's addition 2): never turned off while a renewal of it is open.
-        if (!input.enabled) {
-          const until = (await this.#use.renewalLocksOf(tx, [current.id])).get(current.id);
-          if (until !== undefined) {
-            const cause: PackageRenewalRefusal = 'renewal_lock';
-            log.info(
-              { teacherUserId, packageId: current.id, cause },
-              'A renewal switch change was refused',
-            );
-            throw markRefusalLogged(
-              new DomainError('CONFLICT', undefined, {
-                details: [
-                  { path: 'cause', code: cause },
-                  { path: 'until', code: until.toISOString() },
-                ],
-              }),
-            );
-          }
-        }
-        if (!(await this.#store.writeRenewal(tx, teacherUserId, current.id, input.enabled))) {
-          throw new Error('packages: the package left its teacher during the renewal switch');
-        }
-        log.info(
-          { teacherUserId, packageId: current.id, renewalEnabled: input.enabled },
-          'A renewal switch was set',
-        );
-        if (!input.enabled) return { renewalEnabled: false };
-        // 006:T028 (the owner's Q-r1 (a)): turned on, the late open of this package's renewals.
-        const late = await this.#use.openLateRenewals(tx, teacherUserId, current.id, log);
-        return {
-          renewalEnabled: true,
-          lateOpen: { opened: [...late.opened], notOpened: [...late.notOpened] },
-        };
-      },
-    );
   }
 
   /**

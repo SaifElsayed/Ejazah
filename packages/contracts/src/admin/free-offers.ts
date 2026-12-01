@@ -63,6 +63,13 @@ export const freeOfferItem = z.object({
   /** Null exactly for `none`. */
   periodDays: z.int().min(1).max(FREE_OFFER_PERIOD_DAYS_MAX).nullable(),
   startedWith: freeOfferNumbers,
+  /**
+   * B-FA lane x (T031; Q-a2, the owner's «موافق», 2026-12-01): the display names of `startedBy` and
+   * `endedBy` (null where `endedBy` is), so the row reads «انتهى في تاريخ النهاية الذي حدده <name>».
+   * Additive (R-API-9).
+   */
+  startedByName: z.string().optional(),
+  endedByName: z.string().nullable().optional(),
 });
 
 /** A page starts after this offer, in the list's order (newest first). */

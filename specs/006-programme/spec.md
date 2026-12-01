@@ -707,6 +707,14 @@ read «ماتمّتش (باتفاق الطرفين)» and offers a make-up; the 
   after the end, the switch MUST open the renewal of a package that ended with it off only within
   `renewal_late_open_days` (7) of the end and only while the weekly time is free; else it answers `late_open_passed` or
   `time_taken`, each shown to the teacher (the end + 7 days opens; + 8 days is refused).
+  > *(Note 2026-12-01, the owner, typed in the implementing session: «لا انا عايز زر التجديد يكون لكل اشتراك», «يبقى
+  > شغال ديفولت», «ايوة»; SRS DEC-116's note.)* The switch is each enrollment's (`programmes.renewal_enabled`), not the
+  > package's: ON for every new enrollment (a paid booking, `bookAgain`, a free booking), set by the teacher on that
+  > student's enrollment (`programme.setRenewal`, recitation only, `not_recitation_programme` otherwise), and copied to
+  > the renewal's own programme. Turned off while that enrollment's renewal is open: refused `renewal_lock`. Turned on
+  > after that enrollment's end: one outcome for it, opened, or refused `late_open_passed` / `time_taken` with the switch
+  > left off; the teacher's `programme.get` shows the same outcome before pressing (`renewalLateOpen`, one rule for both;
+  > the owner's «موافق», 2026-12-01). `renewal_pay_days` (5) is in the public config for the phone's line.
 
 **The assessment's postponement and «ماتمّتش» (added 2026-12-01, SRS DEC-118)**
 
@@ -756,6 +764,8 @@ read «ماتمّتش (باتفاق الطرفين)» and offers a make-up; the 
   be booked with no assessment: the hold confirmed into the enrollment with no order and no gateway call, the programme
   `assessment_kind = 'none'` at `awaiting_offer` with no session 1, the teacher's 24 hours from the booking, the chat
   open. With a teacher who never held one it MUST be refused `assessment_needed`.
+  > *(Note 2026-12-01, the owner's «يبقى شغال ديفولت»; FR-754's note.)* The enrollment's renewal switch starts ON, as
+  > every new enrollment's does.
 
 **The excused release (added 2026-12-01, owner «ب» on DEC-119's excuse, SRS DEC-120)**
 

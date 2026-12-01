@@ -14,7 +14,9 @@
 // suspension case is closed `ended_meanwhile` by the end (a reinstatement's note is `reinstated`), and
 // an enrollment ends once, so the end that closed it is this case: moderation's cases of the
 // enrollment, then each `teacher_suspended` one's record (bounded by the enrollment's cases).
+import type { PackageTrack } from '@ijazah/contracts';
 import type { PaymentsCaseAmountOutput } from '@ijazah/contracts/admin';
+import { type Piasters, toPlainNumber } from '@ijazah/money';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
@@ -30,12 +32,15 @@ import { caseAmountOf, type CaseOrder } from './case-amount.rules.js';
 import { type ReleaseRow, releasesOf } from './share-release.repository.js';
 import {
   closingCauseOf,
+  type ExcusedAdd,
+  excusedAddOf,
   type ReleaseEnrollment,
   type ReleaseSession,
   SUSPENSION_COVERING_END,
 } from './share-release.rules.js';
 import {
   releaseReads,
+  releasesAmong,
   releaseSessionsOf,
   suspensionsCoveredAmong,
 } from './share-release.service.js';
@@ -66,6 +71,11 @@ export interface CaseAmountReads {
     tx: Transaction,
     enrollmentIds: readonly string[],
   ): Promise<ReadonlyMap<string, readonly EnrollmentCase[]>>;
+  /**
+   * B-FA lane x (Q-a3): `payouts.addExcused`'s admission for the enrollment now (`excusedAddOf` over
+   * the releases' own facts, `releasesAmong`).
+   */
+  excusedAddOf(tx: Transaction, enrollmentId: string, track: PackageTrack): Promise<ExcusedAdd>;
 }
 
 /** The reads over payments' own queries and the owners' entries, the releases' own where shared. */
@@ -77,6 +87,8 @@ export const caseAmountReads: CaseAmountReads = {
   sessionsAmong: releaseReads.sessionsAmong,
   makeupsAmong: releaseReads.makeupsAmong,
   casesAmong: compensationCasesAmong,
+  excusedAddOf: async (tx, enrollmentId, track) =>
+    excusedAddOf(track, (await releasesAmong(tx, [enrollmentId]))[0]),
 };
 
 /** 006:T012: the enrollment's sessions as the rules read them, each offer session with its month. */
@@ -145,5 +157,32 @@ export async function caseAmount(
       marked: markedAt !== null,
     })),
   });
-  return amount === undefined ? {} : { amount };
+  if (amount === undefined) return {};
+  const cap = await excusableCapOf(tx, amount, found.enrollmentId, enrollment.track, reads);
+  return { amount: { ...amount, ...cap } };
+}
+
+/** The causes an excused release may follow: a recitation dropout, or an end that covered one. */
+const EXCUSABLE: ReadonlySet<string> = new Set(['recitation_dropout', 'direct_end']);
+
+/**
+ * B-FA lane x (T032's panel; Q-a3, the owner's «موافق», 2026-12-01; SRS DEC-120): the cap an
+ * administrator's excused release may take now, where `payouts.addExcused` would admit one (its own
+ * `excusedAddOf`) and some amount above zero fits; nothing on the ijazah track, never read there.
+ * B-FA lane r2 (Q-a6 (a)): or `excusedLive` while one is live (no cap then).
+ */
+async function excusableCapOf(
+  tx: Transaction,
+  amount: { readonly cause: string },
+  enrollmentId: string,
+  track: PackageTrack,
+  reads: CaseAmountReads,
+): Promise<{ readonly excusableCap_piasters?: Piasters; readonly excusedLive?: true }> {
+  if (track !== 'recitation' || !EXCUSABLE.has(amount.cause)) return {};
+  const admission = await reads.excusedAddOf(tx, enrollmentId, track);
+  // B-FA lane r2 (Q-a6 (a)): the same answer says one is live already.
+  if (admission.cause === 'excused_live') return { excusedLive: true };
+  return admission.cause === 'capped' && toPlainNumber(admission.cap_piasters) > 0
+    ? { excusableCap_piasters: admission.cap_piasters }
+    : {};
 }

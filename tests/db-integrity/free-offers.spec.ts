@@ -68,6 +68,8 @@ const settings: SettingsReader = {
           free_assessment_count_recitation: 1,
           free_assessment_every_days_recitation: 1,
           free_assessment_daily_cap_recitation: 20,
+          // B-FA lane x (Q-a2): the list's page.
+          admin_list_page_size: 20,
         } as Record<string, unknown>
       )[key],
     ),
@@ -224,6 +226,70 @@ describe('the end at the end date (006:T025; FR-737; the owner’s change to Q-f
       });
     } finally {
       // No offer of this case is left open for another run (rule 88).
+      await endOpen('recitation', starter);
+    }
+  });
+});
+
+// B-FA lane x (T031; Q-a2, the owner's «موافق», 2026-12-01): the list's page read names the
+// administrators who started and ended each offer, read through the offer's own relations to
+// `admin_users` (the precedent: `catalog/credential-review.repository.ts`' `reviewedByAdmin`).
+// Written before the read, run red first.
+describe('the offers list names the administrators (B-FA lane x, Q-a2)', () => {
+  it('answers each offer’s starter and ender by display name', async () => {
+    const named = async (displayName: string) =>
+      (
+        await database.adminUser.create({
+          data: {
+            email: `probe-admin-${randomUUID()}@example.invalid`,
+            passwordHash: 'probe-hash',
+            mfaSecretEncrypted: Buffer.from('probe'),
+            displayName,
+            isActive: true,
+          },
+          select: { id: true },
+        })
+      ).id;
+    const starter = await named(`بادئ ${randomUUID().slice(0, 8)}`);
+    const ender = await named(`منهي ${randomUUID().slice(0, 8)}`);
+    await endOpen('recitation', starter);
+    const offers = createFreeOfferAdmin({
+      settings,
+      log,
+      idempotency: {
+        runOn: async <T>(
+          tx: Transaction,
+          _request: unknown,
+          effect: (on: Transaction) => Promise<T>,
+        ) => ({ outcome: await effect(tx), replayed: false }),
+      },
+    });
+    try {
+      const started = await database.$transaction((tx: Transaction) =>
+        offers.start(tx, starter, {
+          track: 'recitation',
+          confirmation: 'تشغيل',
+          period: { mode: 'none' },
+          idempotencyKey: `free-offer-names-${randomUUID()}`,
+        }),
+      );
+      await database.$transaction((tx: Transaction) =>
+        offers.end(tx, ender, {
+          track: 'recitation',
+          confirmation: 'إيقاف',
+          idempotencyKey: `free-offer-names-${randomUUID()}`,
+        }),
+      );
+      const { items } = await database.$transaction((tx: Transaction) => offers.list(tx, {}));
+      const shown = items.find(({ offerId }) => offerId === started.outcome.offer.offerId);
+      const names = await database.adminUser.findMany({
+        where: { id: { in: [starter, ender] } },
+        select: { id: true, displayName: true },
+      });
+      const nameOf = (adminId: string) => names.find(({ id }) => id === adminId)?.displayName;
+      expect(shown?.startedByName).toBe(nameOf(starter));
+      expect(shown?.endedByName).toBe(nameOf(ender));
+    } finally {
       await endOpen('recitation', starter);
     }
   });

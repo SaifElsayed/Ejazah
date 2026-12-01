@@ -148,6 +148,13 @@ export const discoveryProgrammePackage = z.object({
     highest_piasters: packagePricePiasters,
   }),
   assessmentPrice_piasters: packagePricePiasters,
+  /**
+   * B-FA lane x (T030; Q-p4, the owner's «موافق», 2026-12-01): `booking.programme.bookAgain` would
+   * take a hold of this package for the asking student: a recitation package of a teacher who
+   * already held an assessment with them (`bookAgain`'s pair check); false otherwise. Booking
+   * completes the profile with it. Additive (R-API-9).
+   */
+  bookAgainOpen: z.boolean().optional(),
 });
 
 /**
