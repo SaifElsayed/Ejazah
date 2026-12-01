@@ -242,7 +242,10 @@ async function recitationTeacher(tx: Transaction, gender: Gender) {
 
 type RecitationTeacher = Awaited<ReturnType<typeof recitationTeacher>>;
 
-/** The student's recitation programme, its switch off, completed `daysAgo` days (and a minute) ago. */
+/**
+ * The student's recitation programme (4 sessions, a month: 006:T035, FR-765), its switch off,
+ * completed `daysAgo` days (and a minute) ago.
+ */
 async function endedDaysAgo(
   tx: Transaction,
   on: RecitationTeacher,
@@ -255,8 +258,8 @@ async function endedDaysAgo(
       teacherUserId: on.teacherId,
       packageId: on.packageId,
       slotId: on.slotId,
-      snapshotPricePiasters: 300_000n,
-      snapshotSessionCount: 13,
+      snapshotPricePiasters: 100_000n,
+      snapshotSessionCount: 5,
       snapshotDurationMinutes: 45,
       snapshotSubjectId: on.subjectId,
       snapshotSlotTimezone: 'Africa/Cairo',
@@ -279,7 +282,7 @@ async function endedDaysAgo(
       readiness: 'جاهز',
       expectedLength: 'ثلاثة أشهر',
       offeredAt: new Date('2026-08-02T07:00:00Z'),
-      payByAt: new Date('2026-08-04T07:00:00Z'),
+      payByAt: new Date('2026-08-05T07:00:00Z'),
       paymentPlan: 'in_full',
       state: 'closed',
       closedAt: new Date('2026-11-01T07:00:00Z'),

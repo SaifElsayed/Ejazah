@@ -5,7 +5,7 @@
 //   - Q-a1: `programmes.get`'s assessment kind, free return, both postponements and the «did not
 //     happen» claim with its answer; the session monitor's `notHeldAgreed`;
 //   - Q-a2: the free offers list names the administrators who started and ended each offer;
-//   - Q-a3: the case amount's `excusableCap_piasters` (12 × 200, fee 300, 5 taken: 822.50).
+//   - Q-a3: the case amount's `excusableCap_piasters` (4 × 200, fee 300, 2 taken: 385.00; 006:T035).
 import { describe, expect, it } from 'vitest';
 
 import { freeOfferItem } from './free-offers.js';
@@ -150,27 +150,27 @@ describe('the free offers list names the administrators (Q-a2)', () => {
 });
 
 describe('the case amount’s excusable cap (Q-a3)', () => {
-  // 12 × 200 EGP, the fee 300, 5 taken: the untaken 1,225 refunded, nothing released (DEC-119); the
-  // excused release's cap 210 + 5 × 122.50 = 822.50 (DEC-120).
+  // 006:T035 (FR-765): 4 × 200 EGP, the fee 300, 2 taken: the untaken 250 refunded, nothing released
+  // (DEC-119); the excused release's cap 210 + 2 × 87.50 = 385.00 (DEC-120).
   const DROPOUT = {
     cause: 'recitation_dropout',
-    refund_piasters: 122_500,
+    refund_piasters: 25_000,
     release_piasters: 0,
     refunded_piasters: 0,
   } as const;
 
   it('carries the cap on a recitation dropout', () => {
-    const amount = { ...DROPOUT, excusableCap_piasters: 82_250 };
+    const amount = { ...DROPOUT, excusableCap_piasters: 38_500 };
     expect(paymentsCaseAmountOutput.parse({ amount }).amount).toEqual(amount);
   });
 
   it('carries the cap on an end by the administration that covered a suspension', () => {
     const amount = {
       cause: 'direct_end',
-      refund_piasters: 122_500,
+      refund_piasters: 25_000,
       release_piasters: 0,
       refunded_piasters: 0,
-      excusableCap_piasters: 82_250,
+      excusableCap_piasters: 38_500,
     };
     expect(paymentsCaseAmountOutput.parse({ amount }).amount).toEqual(amount);
   });
@@ -191,7 +191,7 @@ describe('the case amount’s excusable cap (Q-a3)', () => {
 describe('the case amount’s live excused release (Q-a6 (a))', () => {
   const DROPOUT = {
     cause: 'recitation_dropout',
-    refund_piasters: 122_500,
+    refund_piasters: 25_000,
     release_piasters: 0,
     refunded_piasters: 0,
   } as const;

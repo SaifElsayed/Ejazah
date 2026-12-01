@@ -9,6 +9,7 @@
 //   - `programmes.get`: the orders by kind, the items with their reasons, `cardSaved` a boolean, and
 //     whether the assessment was held on a closed programme with no `assessment` release.
 // The rows against Postgres are `tests/db-integrity/programme-reads.spec.ts`'.
+import { MAX_PROGRAMME_SESSION_COUNT } from '@ijazah/contracts';
 import { piasters } from '@ijazah/money';
 import { describe, expect, it } from 'vitest';
 
@@ -31,7 +32,12 @@ import type {
   ProgrammeRequestView,
   ProgrammeView,
 } from './programmes.repository.js';
-import type { AutomaticOrderFacts, MonthOrders } from './programmes.rules.js';
+import {
+  type AutomaticOrderFacts,
+  type MonthOrders,
+  offerSessionCountMaxOf,
+  WEEKLY_TIMES_PER_ENROLLMENT,
+} from './programmes.rules.js';
 
 const tx = {} as Transaction;
 const id = (n: number) => `0199d0a0-0000-7000-8000-${String(n).padStart(12, '0')}`;
@@ -59,6 +65,9 @@ const OFFER_TERMS = {
     m60_piasters: piasters(35_000),
   },
 };
+
+/** 006:T035 (B-FA lane k, rule d; FR-765): the terms as the read shows them, with the offer's cap. */
+const OFFER_TERMS_SHOWN = { ...OFFER_TERMS, maxSessionCount: 200 };
 
 const VIEW: ProgrammeView = {
   enrollmentId: ENROLLMENT,
@@ -255,7 +264,7 @@ describe('programme.get (006:T018, FR-726)', () => {
 
     it('answers the teacher the slot’s length and the three prices while the offer is open', async () => {
       const store = readStoreOf({ viewOf: async () => awaiting });
-      expect((await read(TEACHER, { store })).offerTerms).toEqual(OFFER_TERMS);
+      expect((await read(TEACHER, { store })).offerTerms).toEqual(OFFER_TERMS_SHOWN);
     });
 
     it('answers the student null on the same programme', async () => {
@@ -272,7 +281,7 @@ describe('programme.get (006:T018, FR-726)', () => {
         clock: async () => late,
         lastExtendedAt: async () => new Date('2026-12-10T12:00:00Z'),
       });
-      expect((await read(TEACHER, { store: extended })).offerTerms).toEqual(OFFER_TERMS);
+      expect((await read(TEACHER, { store: extended })).offerTerms).toEqual(OFFER_TERMS_SHOWN);
     });
 
     it('answers null while the assessment is not delivered', async () => {
@@ -927,7 +936,7 @@ describe('a claim holds the outcome for at most the answer hours, per reader (00
 
     it('answers the teacher the terms from 48 h on, within the extension', async () => {
       expect((await read(TEACHER, { store: storeAt(CLAIM_LAPSED_AT) })).offerTerms).toEqual(
-        OFFER_TERMS,
+        OFFER_TERMS_SHOWN,
       );
     });
   });
@@ -1027,7 +1036,12 @@ describe('offerTerms carry the slot and the prices only (B-FA lane k, Q-p5 remov
     async (kind) => {
       const store = readStoreOf({ viewOf: async () => awaiting(kind) });
       const terms = (await read(TEACHER, { store }))?.offerTerms;
-      expect(terms === null ? null : Object.keys(terms).sort()).toEqual(['prices', 'slotMinutes']);
+      // 006:T035 (rule d): and the offer's cap.
+      expect(terms === null ? null : Object.keys(terms).sort()).toEqual([
+        'maxSessionCount',
+        'prices',
+        'slotMinutes',
+      ]);
     },
   );
 });
@@ -1105,5 +1119,35 @@ describe('programmes.get’s assessment lines (B-FA lane x, Q-a1)', () => {
       }),
     });
     expect((await adminReads(store).get(tx, ENROLLMENT)).notHeld).toBeNull();
+  });
+});
+
+// 006:T035 (B-FA lane k; FR-765; the owner's «التسميع بيبقى بالشهر …», 2026-12-01): the teacher's offer
+// read answers the offer's own cap, so the form shows it before a press: a recitation programme 4 (a
+// month of its one weekly time), the ijazah track 200; equal to the rule the offer refuses by. Red
+// first on the read before the field.
+describe('offerTerms’ maxSessionCount (006:T035, FR-765)', () => {
+  const awaiting = (track: ProgrammeView['track']): ProgrammeView => ({
+    ...VIEW,
+    state: 'awaiting_offer',
+    offer: null,
+    plan: null,
+    monthsPaid: 0,
+    monthCount: null,
+    payByAt: null,
+    assessmentKind: 'paid',
+    track,
+  });
+
+  it.each([
+    ['recitation', 4],
+    ['ijazah_track', 200],
+  ] as const)('answers the %s offer’s cap, %i, the offer’s own rule', async (track, cap) => {
+    const store = readStoreOf({ viewOf: async () => awaiting(track) });
+    const terms = (await read(TEACHER, { store }))?.offerTerms;
+    expect(terms?.maxSessionCount).toBe(cap);
+    expect(terms?.maxSessionCount).toBe(
+      offerSessionCountMaxOf(track, WEEKLY_TIMES_PER_ENROLLMENT, MAX_PROGRAMME_SESSION_COUNT),
+    );
   });
 });

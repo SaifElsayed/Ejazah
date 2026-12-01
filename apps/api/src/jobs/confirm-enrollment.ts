@@ -79,10 +79,11 @@
 //     `party_restricted` case instead of the sessions, and one log line of ids and a reason;
 //   - otherwise generation only: the month's sessions (4, the last month the remainder; the rest in
 //     full all N), numbered from the highest + 1, each with its `programme_month`, from the first weekly
-//     occurrence at least the lead after the payment and after the last session (R-507); 006:T009:
-//     the first payment (the rest in full or month 1) from the first weekly occurrence after the
-//     programme's `pay_by_at` and the last session, with no lead (the conflict check's settled reading),
-//     and (006:T015, PR #158 r1 Follow-up 3) after the confirm instant;
+//     occurrence at least the lead after the payment and after the last session (R-507); 006:T035
+//     (B-FA lane k; FR-765; the owner's «تبدأ من أول حد …» and «24 ساعة خليها 12 ساعة», 2026-12-01):
+//     the first payment (the rest in full or month 1) too, no longer after the programme's
+//     `pay_by_at` (006:T009's reading withdrawn), the payment's instant the database's clock read
+//     under these locks (`programmeMonthStartOf`);
 //   - a generation the database refuses never cancels the programme: the order stays paid, one
 //     `slot_unavailable` case, one log line `{ enrollmentId, paymentId, reason }`.
 // A month's case and its marker are written in the same transaction, so a replay opens no second.
@@ -98,6 +99,7 @@ import { z } from 'zod';
 import { teacherSharePercent } from '@ijazah/contracts';
 import { addHours } from '@ijazah/time';
 
+import { clockTimestamp } from '../platform/db/db-clock.js';
 import { isExclusionViolation, isUniqueViolation } from '../platform/db/db-errors.js';
 import type { Database, Transaction } from '../platform/db/prisma.repository.js';
 import type { Logger } from '../platform/logging/logger.js';
@@ -167,12 +169,21 @@ export interface ConfirmationSteps {
    * 006:T005: the confirmed assessment's programme, `awaiting_offer` (booking's entry); 006:T024:
    * with the assessment order's rates (`programmeRatesOf`).
    */
-  startProgramme(tx: Transaction, enrollmentId: string, rates: booking.ProgrammeRates): Promise<void>;
+  startProgramme(
+    tx: Transaction,
+    enrollmentId: string,
+    rates: booking.ProgrammeRates,
+  ): Promise<void>;
   /**
    * 006:T006: the per-order marker (payments' entry), under the order's lock; 006:T009 (PR #156 r2
    * Follow-up 1): at the database's clock read there, so no instant of the job's is handed in.
    */
   markConfirmed(tx: Transaction, paymentId: string): Promise<void>;
+  /**
+   * 006:T035 (FR-765): the database's clock on the transaction, under the locks, the instant a
+   * programme month's start counts its lead from.
+   */
+  clock(tx: Transaction): Promise<Date>;
   /**
    * 006:T009 (the owner's Q-C1 (a)): the programme's payment, through booking's entry, under the
    * programme's lock: `offered` to `active` with its plan, and the months paid. 006:T016 (FR-722,
@@ -331,6 +342,7 @@ export function confirmationStepsOf(notices: PaymentOutcomeNotices): Confirmatio
     orderTermsOf,
     startProgramme: booking.startProgramme,
     markConfirmed: markOrderConfirmed,
+    clock: clockTimestamp,
     recordProgrammePaid: (tx, enrollmentId, payment, log) =>
       booking.recordProgrammePaid(tx, enrollmentId, payment, log),
     programmeOrdersOf: processedProgrammeOrdersOf,
@@ -483,7 +495,6 @@ class Confirmer {
     attempt: Attempt,
   ): Promise<void> {
     const steps = this.#steps;
-    const at = this.#terms.now;
     const done = () => steps.markConfirmed(tx, paymentId);
     const processed = await steps.programmeOrdersOf(tx, enrollment.id);
     // 006:T028 (FR-761): the offer's N, all of the snapshot on a programme with no assessment.
@@ -537,37 +548,18 @@ class Confirmer {
     const sessions = await steps.sessionsOf(tx, enrollment.id);
     const highest = Math.max(0, ...sessions.map(({ sequenceNumber }) => sequenceNumber));
     const lastEnd = Math.max(0, ...sessions.map(({ endsAt }) => endsAt.getTime()));
-    const [from, leadHours] =
-      awaitedAfter(processed).next === 1
-        ? this.#afterPayBy(enrollment, lastEnd, at)
-        : this.#afterLead(at, lastEnd);
+    // 006:T035 (FR-765): every month, the first one too, from the database's clock and the lead.
+    const [from, leadHours] = programmeMonthStartOf(
+      await steps.clock(tx),
+      lastEnd,
+      this.#terms.leadHours,
+    );
     await steps.generate(tx, scheduleOf(enrollment, slot), from, leadHours, {
       count: months.length,
       firstSequenceNumber: highest + 1,
       months,
     });
     await done();
-  }
-
-  /**
-   * 006:T009 (the conflict check's settled reading; the hidden-times rule): the first payment, the
-   * rest in full or month 1, starts at the first weekly occurrence after `pay_by_at` (and after the
-   * last session, a make-up of the assessment included), with no lead, so no session falls inside
-   * the 48 hours whose weekly time stayed reserved. 006:T015 (PR #158 r1 Follow-up 3, settled by its
-   * text): and after the confirm instant `at`, so a payment processed after the first occurrence
-   * past `pay_by_at` writes no session already begun.
-   */
-  #afterPayBy(enrollment: LockedEnrollment, lastEnd: number, at: Date): readonly [Date, number] {
-    const payBy = enrollment.programmePayByAt;
-    // The offer writes `pay_by_at` with `offered` (R-505); a first payment is awaited only after it.
-    if (payBy === null) throw new Error(`Programme ${enrollment.id} has no pay_by_at`);
-    return [new Date(Math.max(lastEnd, payBy.getTime(), at.getTime())), 0];
-  }
-
-  /** A later month: the first weekly occurrence the lead after the payment and the last session. */
-  #afterLead(at: Date, lastEnd: number): readonly [Date, number] {
-    const leadEnd = new Date(addHours(at, this.#terms.leadHours)).getTime();
-    return lastEnd > leadEnd ? [new Date(lastEnd), 0] : [at, this.#terms.leadHours];
   }
 
   /** A paid programme order that generated nothing: its case and one log line (ids and a reason). */
@@ -696,4 +688,20 @@ export function confirmEnrollment({
       }
     },
   });
+}
+
+/**
+ * 006:T035 (B-FA lane k; FR-765; SRS FR-BOOK-15's note): where a programme's paid month starts, the
+ * first one included: the first weekly occurrence at least `leadHours` after the payment's
+ * confirmation `at` (the boundary admitted, `firstOccurrenceAfter`), or after the last session when it
+ * ends past that lead (the assessment's make-up), then with no lead. Pure: `[from, leadHours]` for
+ * `generate`. Sunday 18:00, the lead 12: paid Sunday 06:00, this Sunday; 06:00:00.001, the next.
+ */
+export function programmeMonthStartOf(
+  at: Date,
+  lastEnd: number,
+  leadHours: number,
+): readonly [Date, number] {
+  const leadEnd = new Date(addHours(at, leadHours)).getTime();
+  return lastEnd > leadEnd ? [new Date(lastEnd), 0] : [at, leadHours];
 }

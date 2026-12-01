@@ -415,11 +415,11 @@ describe('payments.caseAmount’s excusable cap (B-FA lane x, Q-a3)', () => {
     };
   };
 
-  it('shows the cap where an excused release may be added (822.50)', async () => {
-    const { reads } = withAdmission({ cause: 'capped', cap_piasters: piasters(82_250) });
+  it('shows the cap where an excused release may be added (385.00, 006:T035’s example)', async () => {
+    const { reads } = withAdmission({ cause: 'capped', cap_piasters: piasters(38_500) });
     expect((await caseAmount(TX, CASE, reads)).amount).toMatchObject({
       cause: 'recitation_dropout',
-      excusableCap_piasters: 82_250,
+      excusableCap_piasters: 38_500,
     });
   });
 
@@ -456,11 +456,11 @@ describe('payments.caseAmount’s excusable cap (B-FA lane x, Q-a3)', () => {
       await caseAmount(
         TX,
         CASE,
-        withAdmission({ cause: 'capped', cap_piasters: piasters(82_250) }).reads,
+        withAdmission({ cause: 'capped', cap_piasters: piasters(38_500) }).reads,
       )
     ).amount;
     expect(open).not.toHaveProperty('excusedLive');
-    expect(open).toMatchObject({ excusableCap_piasters: 82_250 });
+    expect(open).toMatchObject({ excusableCap_piasters: 38_500 });
   });
 
   it('says neither on the ijazah track, an end by the administration included', async () => {
@@ -473,7 +473,7 @@ describe('payments.caseAmount’s excusable cap (B-FA lane x, Q-a3)', () => {
   it('never reads it on the ijazah track, an end by the administration included', async () => {
     for (const reason of ['teacher_ended', 'account_deleted']) {
       const { reads, asked } = withAdmission(
-        { cause: 'capped', cap_piasters: piasters(82_250) },
+        { cause: 'capped', cap_piasters: piasters(38_500) },
         'ijazah_track',
         reason,
       );

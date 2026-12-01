@@ -465,9 +465,9 @@ describe('the closes that release (Q-5 (a))', () => {
     expect(plan({ ...closed('student_complaint_ended'), caseOpen: true })).toMatchObject([
       { milestone: 'student_complaint_close', due: false, waitsForCase: true },
     ]);
-    expect(
-      plan(closed('student_complaint_ended'), new Date(addHours(endOf(3), 1))),
-    ).toMatchObject([{ milestone: 'student_complaint_close', due: false, waitsForCase: false }]);
+    expect(plan(closed('student_complaint_ended'), new Date(addHours(endOf(3), 1)))).toMatchObject([
+      { milestone: 'student_complaint_close', due: false, waitsForCase: false },
+    ]);
   });
 
   it('values a delivered make-up as the session it makes up (Q-B1-4 (a))', () => {
@@ -934,13 +934,16 @@ const offerSessions = (
     };
   });
 
-/** 006:T027: a recitation programme, 12 sessions × 200 EGP = 2,400, the fee 300 at 70 %. */
+/**
+ * 006:T027: a recitation programme, the fee 300 at 70 %. 006:T035 (B-FA lane k, rule d; FR-765): one
+ * month, 4 sessions × 200 EGP = 800 (was 12 × 200 = 2,400), the rest in full 500 (share 350).
+ */
 const recitationOrder = (n: number, kind: ReleaseOrder['kind'], gross: number, share: number) => ({
   ...programmeOrder(n, kind, gross, share),
   halfPercent: null,
 });
 const RECITATION_ASSESSMENT = recitationOrder(0, 'assessment', 30_000, 21_000);
-const RECITATION_REST = recitationOrder(1, 'rest_in_full', 210_000, 147_000);
+const RECITATION_REST = recitationOrder(1, 'rest_in_full', 50_000, 35_000);
 
 function recitationFacts({
   orders,
@@ -955,7 +958,7 @@ function recitationFacts({
   readonly cancellationReason?: string | null;
   readonly caseReasons?: readonly string[];
 }): ReleaseFacts {
-  const base = programmeFacts({ orders, status, cancellationReason, count: 13 });
+  const base = programmeFacts({ orders, status, cancellationReason, count: 5 });
   return {
     ...base,
     enrollment: {
@@ -963,10 +966,10 @@ function recitationFacts({
       track: 'recitation',
       programme: {
         ...(base.enrollment.programme as ReleaseProgramme),
-        total_piasters: piasters(240_000),
+        total_piasters: piasters(80_000),
       },
     },
-    sessions: offerSessions(13, delivered, { assessment: true }).map((one) =>
+    sessions: offerSessions(5, delivered, { assessment: true }).map((one) =>
       one.outcome === 'scheduled' && status === 'cancelled'
         ? { ...one, outcome: 'cancelled_by_admin' }
         : one,
@@ -1094,34 +1097,34 @@ describe('006:T027 the recitation programme’s end and dropout by its own order
     ).toEqual([]);
   });
 
-  it('red first: the end releases the paid shares, the assessment’s and the rest’s: 210 + 1,470 = 1,680', () => {
+  it('red first: the end releases the paid shares, the assessment’s and the rest’s: 210 + 350 = 560', () => {
     expect(
       plan(
         recitationFacts({
           orders: [RECITATION_ASSESSMENT, RECITATION_REST],
           status: 'completed',
-          delivered: 13,
+          delivered: 5,
         }),
       ),
     ).toEqual([
       {
         milestone: 'recitation_end',
-        amount: 168_000,
-        dueAt: windowAfter(13),
+        amount: 56_000,
+        dueAt: windowAfter(5),
         due: true,
         waitsForCase: false,
       },
     ]);
   });
 
-  it('006:T027 red first: a teacher’s dropout after 5 sessions releases nothing, the assessment’s share included (DEC-119: the teacher 0)', () => {
+  it('006:T027 red first: a teacher’s dropout after 2 sessions releases nothing, the assessment’s share included (DEC-119: the teacher 0)', () => {
     expect(
       plan(
         recitationFacts({
           orders: [RECITATION_ASSESSMENT, RECITATION_REST],
           status: 'cancelled',
           cancellationReason: 'admin',
-          delivered: 6,
+          delivered: 3,
           caseReasons: ['teacher_ended'],
         }),
       ),
@@ -1785,7 +1788,8 @@ describe('003:T127 the refund share an end release takes off (DEC-98)', () => {
 describe('006:T032 the excused release’s cap (DEC-120, FR-762)', () => {
   const dropout = (overrides: Parameters<typeof recitationFacts>[0]) => recitationFacts(overrides);
 
-  it('red first: 12 × 200, the fee 300, 5 taken: the cap is 210 + 5 × 122.50 = 822.50, on either close', () => {
+  // 006:T035 (rule d; FR-765): the example is one month now, 4 × 200 with 2 taken.
+  it('red first: 4 × 200, the fee 300, 2 taken: the cap is 210 + 2 × 87.50 = 385.00, on either close', () => {
     for (const reason of ['teacher_ended', 'absence_termination']) {
       expect(
         excusedCapOf(
@@ -1793,11 +1797,11 @@ describe('006:T032 the excused release’s cap (DEC-120, FR-762)', () => {
             orders: [RECITATION_ASSESSMENT, RECITATION_REST],
             status: 'cancelled',
             cancellationReason: 'admin',
-            delivered: 6,
+            delivered: 3,
             caseReasons: [reason],
           }),
         ),
-      ).toEqual({ cause: 'capped', cap_piasters: piasters(82_250) });
+      ).toEqual({ cause: 'capped', cap_piasters: piasters(38_500) });
     }
   });
 
@@ -1820,12 +1824,12 @@ describe('006:T032 the excused release’s cap (DEC-120, FR-762)', () => {
         orders: [RECITATION_ASSESSMENT, RECITATION_REST],
         status: 'cancelled',
         cancellationReason: 'admin',
-        delivered: 6,
+        delivered: 3,
         caseReasons: ['admin_ended'],
       }),
       coversSuspension: true,
     };
-    expect(excusedCapOf(covered)).toEqual({ cause: 'capped', cap_piasters: piasters(82_250) });
+    expect(excusedCapOf(covered)).toEqual({ cause: 'capped', cap_piasters: piasters(38_500) });
     expect(excusedCapOf({ ...covered, coversSuspension: false })).toEqual({
       cause: 'not_teacher_dropout',
     });
@@ -1856,14 +1860,14 @@ describe('B-FA lane x: the excused release’s admission (Q-a3)', () => {
       orders: [RECITATION_ASSESSMENT, RECITATION_REST],
       status: 'cancelled',
       cancellationReason: 'admin',
-      delivered: 6,
+      delivered: 3,
       caseReasons: ['teacher_ended'],
     });
 
-  it('admits a recitation dropout with no excused release, at the cap (822.50)', () => {
+  it('admits a recitation dropout with no excused release, at the cap (385.00)', () => {
     expect(excusedAddOf('recitation', { facts: closed(), written: [] })).toEqual({
       cause: 'capped',
-      cap_piasters: piasters(82_250),
+      cap_piasters: piasters(38_500),
     });
   });
 
