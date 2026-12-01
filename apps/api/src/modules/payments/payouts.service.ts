@@ -88,8 +88,7 @@ import {
 import {
   awaitedOrdersOf,
   END_RELEASES,
-  type ExcusedCap,
-  excusedCapOf,
+  excusedAddOf,
   plannedReleases,
   programmeSharesOf,
   type RefundPart,
@@ -842,15 +841,10 @@ export function createPayouts({
           });
           if (enrollment.track !== 'recitation') throw refuse('not_recitation');
           const [one] = await releasesAmong(on, [enrollmentId], store.reads);
-          // With no paid order there is nothing the teacher would have had: the cap is nothing.
-          const cap: ExcusedCap =
-            one === undefined
-              ? { cause: 'capped', cap_piasters: piasters(0) }
-              : excusedCapOf(one.facts);
+          // B-FA lane x (Q-a3): the admission the case amount's cap reads too (`excusedAddOf`);
+          // with no paid order there is nothing the teacher would have had: the cap is nothing.
+          const cap = excusedAddOf(enrollment.track, one);
           if (cap.cause !== 'capped') throw refuse(cap.cause);
-          if (one?.written.some(({ milestone }) => milestone === 'dropout_excused') === true) {
-            throw refuse('excused_live');
-          }
           if (amount_piasters > cap.cap_piasters) throw refuse('above_cap');
           const at = await clock(on);
           const row = await store.insertExcused(on, {

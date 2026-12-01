@@ -42,6 +42,8 @@ const STORED: Readonly<Record<string, unknown>> = {
   teacher_share_percent: 65,
   // B-P4 round 2 (Q-B1 (a)): on, not the seed's 0, so the answer can only come from the row.
   programme_enabled: 1,
+  // B-FA lane x (Q-p6): on, not the seed's 0, so the answer can only come from the row.
+  recitation_programme_enabled: 1,
 };
 
 const CHECKOUT_KEYS = [
@@ -123,6 +125,8 @@ describe('platform.publicConfig (T038, FR-145)', () => {
       paymentMode: 'test',
       // B-P4 round 2 (Q-B1 (a)): the programme's switch, from its row.
       programmeEnabled: true,
+      // B-FA lane x (rule d; Q-p6): the recitation programme's switch, from its row.
+      recitationProgrammeEnabled: true,
     });
   });
 
@@ -214,4 +218,30 @@ describe('platform.publicConfig (T038, FR-145)', () => {
       }
     },
   );
+});
+
+// B-FA lane x (T030; Q-p6, the owner's «موافق», 2026-12-01; SRS DEC-116): the recitation programme's
+// switch, `recitation_programme_enabled`, read on every call by catalog's own `switchOnOf` (1 on, 0
+// off), so the phone makes a new recitation package a programme one only while it is on; a missing
+// or invalid row fails closed. Written before the field, run red first.
+describe('platform.publicConfig’s recitationProgrammeEnabled (B-FA lane x, Q-p6)', () => {
+  it('answers it on from its row', async () => {
+    await expect(fixture().caller.platform.publicConfig()).resolves.toMatchObject({
+      recitationProgrammeEnabled: true,
+    });
+  });
+
+  it('answers it off from its row, the ijazah programme’s switch on', async () => {
+    await expect(
+      fixture({ recitation_programme_enabled: 0 }).caller.platform.publicConfig(),
+    ).resolves.toMatchObject({ programmeEnabled: true, recitationProgrammeEnabled: false });
+  });
+
+  it('fails closed when it is not stored or is not 0 or 1', async () => {
+    for (const value of [undefined, 2, true, '1']) {
+      await expect(
+        fixture({ recitation_programme_enabled: value }).caller.platform.publicConfig(),
+      ).rejects.toMatchObject({ cause: expect.any(SettingError) });
+    }
+  });
 });

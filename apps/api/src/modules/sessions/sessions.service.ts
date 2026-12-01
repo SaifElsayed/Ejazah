@@ -115,7 +115,13 @@ import {
 } from './postponement.service.js';
 import { type RemedyViewRow, remedyViewRowOf } from './remedy-offer.repository.js';
 import { createRemedyOffer, type RemedyOffer } from './remedy-offer.service.js';
-import { type AssessmentNotHeld, createAssessmentNotHeld } from './assessment-not-held.service.js';
+import {
+  type AssessmentNotHeld,
+  createAssessmentNotHeld,
+  notHeldAgreedOf,
+  readAnswerHours,
+  waitingClaimOf,
+} from './assessment-not-held.service.js';
 import { remedyViewOf } from './remedy-offer.view.js';
 import { createRemedyServices, type RemedyServices, type RemedyStore } from './remedy.service.js';
 import {
@@ -408,10 +414,21 @@ export function createSessionsServices({
             : assessment?.teacherPostponedAt;
         const assessmentPostponeOpen =
           assessment?.state === 'awaiting_offer' ? postponedAt === null : undefined;
-        const notHeldAgreed =
-          claim?.sessionId === session.id && claim.answer === 'agreed' && claim.answeredAt !== null
-            ? { by: claim.by, reason: claim.reason, answeredAt: claim.answeredAt.toISOString() }
-            : null;
+        const notHeldAgreed = notHeldAgreedOf(claim, session.id);
+        // B-FA lane x (Q-p1): a claim on this session still waiting, by the answer's own window.
+        const notHeldClaim =
+          assessment === null
+            ? undefined
+            : claim?.sessionId === session.id && claim.answer === null
+              ? waitingClaimOf(claim, session.id, await clock(tx), await readAnswerHours(settings))
+              : null;
+        // B-FA lane x (Q-p2): the student's cancel's instant, booking's own rule; null to the teacher.
+        const noTimeCancelOpensAt =
+          assessment?.state !== 'awaiting_offer'
+            ? undefined
+            : userId === terms.studentUserId
+              ? await enrollmentSide.noTimeCancelOpensAt(tx, session.enrollmentId)
+              : null;
         return {
           sessionId: session.id,
           enrollmentId: session.enrollmentId,
@@ -444,6 +461,10 @@ export function createSessionsServices({
           ...(postponement === undefined ? {} : { postponement }),
           ...(notHeldAgreed === null ? {} : { notHeldAgreed }),
           ...(assessmentPostponeOpen === undefined ? {} : { assessmentPostponeOpen }),
+          ...(notHeldClaim === undefined ? {} : { notHeldClaim }),
+          ...(noTimeCancelOpensAt === undefined
+            ? {}
+            : { noTimeCancelOpensAt: noTimeCancelOpensAt?.toISOString() ?? null }),
         };
       });
     },

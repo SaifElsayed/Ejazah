@@ -120,6 +120,9 @@ export function freeOfferItemOf(row: FreeOfferRow): FreeOfferItem {
     periodMode: row.periodMode,
     periodDays: row.periodDays,
     startedWith: row.startedWith,
+    // B-FA lane x (Q-a2): the names, where the read carried them (the list's page).
+    ...(row.startedByName === undefined ? {} : { startedByName: row.startedByName }),
+    ...(row.endedByName === undefined ? {} : { endedByName: row.endedByName }),
   };
 }
 

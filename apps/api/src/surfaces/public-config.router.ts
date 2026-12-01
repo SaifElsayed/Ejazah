@@ -26,6 +26,10 @@
 // B-P4 round 2 (the owner's delegation to the review session, 2026-11-25; Q-B1 (a)): it answers
 // whether the programme is turned on, `programme_enabled` read on every call (0 off, 1 on), so the
 // phone shows the programme's entries only while it is on; a missing or invalid row fails closed.
+//
+// B-FA lane x (T030; Q-p6, the owner's «موافق», 2026-12-01; SRS DEC-116): and whether the recitation
+// programme is turned on, `recitation_programme_enabled` read on every call by catalog's own
+// `switchOnOf`, so the phone makes a new recitation package a programme one only while it is on.
 import {
   checkoutPolling,
   publicConfigOutput,
@@ -33,7 +37,7 @@ import {
   termsVersion,
 } from '@ijazah/contracts';
 import { z } from 'zod';
-import { PROGRAMME_ENABLED_SETTING } from '../modules/catalog/index.js';
+import { PROGRAMME_ENABLED_SETTING, switchOnOf } from '../modules/catalog/index.js';
 import { TEACHER_SHARE_SETTING } from '../modules/payments/index.js';
 import { TERMS_VERSION_SETTING } from '../platform/settings/keys.js';
 import { programmeEnabled } from '../platform/settings/registry.js';
@@ -68,6 +72,7 @@ export const platformRouter = createAppRouter({
       confirmingPollWindowMinutes,
       sharePercent,
       programmeSwitch,
+      recitationProgrammeEnabled,
     ] = await Promise.all([
       settings.read(TERMS_VERSION_SETTING, termsVersion),
       read('confirmationTimeoutSeconds'),
@@ -77,6 +82,8 @@ export const platformRouter = createAppRouter({
       settings.read(TEACHER_SHARE_SETTING, teacherSharePercent),
       // B-P4 round 2 (Q-B1 (a)): the programme's switch, 0 or 1 (the registry's read-site schema).
       settings.read(PROGRAMME_ENABLED_SETTING, programmeEnabled),
+      // B-FA lane x (Q-p6): the recitation programme's switch, catalog's own read of it.
+      switchOnOf(settings, 'recitation'),
     ]);
     const { paymentMode } = ctx.services.publicConfig;
     if (paymentMode === undefined) {
@@ -94,6 +101,7 @@ export const platformRouter = createAppRouter({
       teacherSharePercent: sharePercent,
       paymentMode,
       programmeEnabled: programmeSwitch === PROGRAMME_ON,
+      recitationProgrammeEnabled,
     };
   }),
 });

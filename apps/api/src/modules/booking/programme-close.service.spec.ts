@@ -4,6 +4,7 @@
 // `deleteProgrammeCard` called for each (T013: the card deleted; asserted here), one line of ids
 // and the reason each; an enrollment that is no programme, or one already closed, touches nothing.
 // The rows over the real tables are `tests/db-integrity/programme-windows.spec.ts`'.
+import { addSeconds } from '@ijazah/time';
 import { describe, expect, it } from 'vitest';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -13,8 +14,10 @@ import {
   closeAssessmentForRefund,
   createAssessmentEnds,
   closeProgrammes,
+  noTimeCancelOpensAtFor,
   noTimeCancelRefusalOf,
   type ProgrammeCloseStore,
+  refundRequestOpenOf,
   returnFreeAssessment,
 } from './programme-close.service.js';
 
@@ -401,5 +404,132 @@ describe('a claim holds the offer only while it waits (006:T029, Q-s10 (a))', ()
       });
     expect(await outcomeAt('2026-12-03T15:59:59Z')).toEqual({ kind: 'waiting' });
     expect(await outcomeAt('2026-12-03T16:00:00Z')).toEqual(delivered);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// B-FA lane x (T030; Q-p2, Q-p3, the owner's «موافق», 2026-12-01; the review session's condition
+// «one rule, one place»): the phone's two read fields are computed by the rule the student's ends
+// enforce, never a second copy, and agree with them at the boundary. The example: the teacher
+// postponed Monday 2026-11-30 10:00 Cairo, 3 days: the cancel is admitted from Thursday 2026-12-03
+// 00:00 Cairo (2026-12-02T22:00Z), refused one second before. The refund: once absent refused, twice
+// admitted. Written before the reads, run red first.
+describe('the read fields agree with the student’s ends (B-FA lane x, Q-p2, Q-p3)', () => {
+  const STUDENT = '0199d0a0-0000-7000-8000-00000000c002';
+  const TEACHER = '0199d0a0-0000-7000-8000-00000000c001';
+  const POSTPONED = new Date('2026-11-30T08:00:00Z');
+  const OPENS = new Date('2026-12-02T22:00:00Z');
+
+  function world(
+    change: {
+      teacherPostponedAt?: Date | null;
+      newTimeBooked?: boolean;
+      absentTwice?: boolean;
+      state?: 'awaiting_offer' | 'closed';
+      kind?: 'paid' | 'free' | 'none';
+      now?: Date;
+    } = {},
+  ) {
+    const store = {
+      programmeFactsOf: async () => ({
+        studentUserId: STUDENT,
+        teacherUserId: TEACHER,
+        status: 'confirmed',
+      }),
+      lockProgramme: async () => undefined,
+      lockEnrollment: async () => undefined,
+      assessmentOf: async () => ({
+        state: change.state ?? ('awaiting_offer' as const),
+        kind: change.kind ?? ('paid' as const),
+        studentPostponedAt: null,
+        teacherPostponedAt:
+          change.teacherPostponedAt === undefined ? POSTPONED : change.teacherPostponedAt,
+        claim: null,
+      }),
+      chainFacts: async () => ({
+        newTimeBooked: change.newTimeBooked ?? false,
+        teacherAbsentTwice: change.absentTwice ?? false,
+      }),
+    };
+    const ends = createAssessmentEnds({
+      idempotency: { run: async (_request, effect) => effect(tx) },
+      settings: { read: async (_key, schema) => schema.parse(3) },
+      log: { info: () => undefined },
+      deleteProgrammeCard: async () => undefined,
+      clock: async () => change.now ?? OPENS,
+      store,
+      close: async (_tx, _id, kind) =>
+        kind === 'paid'
+          ? { closed: true, caseId: 'case-1', returned: false }
+          : { closed: true, returned: true },
+    });
+    const input = { enrollmentId: PROGRAMME, idempotencyKey: 'end-key-0002' };
+    const live = { afterCommit: () => undefined };
+    const cause = async (call: Promise<unknown>) =>
+      (
+        (await call.then(
+          () => null,
+          (caught: unknown) => caught,
+        )) as { details?: { path: string; code: string }[] } | null
+      )?.details?.find(({ path }) => path === 'cause')?.code ?? 'admitted';
+    return {
+      opensAt: () => noTimeCancelOpensAtFor(tx, PROGRAMME, 3, store),
+      refundOpen: () => refundRequestOpenOf(tx, PROGRAMME, store),
+      cancel: () => cause(ends.noSuitableTime(STUDENT, input, live)),
+      refund: () => cause(ends.requestRefund(STUDENT, input, live)),
+    };
+  }
+
+  it('the cancel’s instant: Thursday 00:00 Cairo after a Monday postponement', async () => {
+    expect(await world().opensAt()).toEqual(OPENS);
+  });
+
+  it('day 2 (one second before it): the instant is still ahead, and the procedure refuses no_time_wait_not_passed', async () => {
+    const now = new Date(addSeconds(OPENS, -1));
+    const w = world({ now });
+    expect(await w.opensAt()).toEqual(new Date(addSeconds(now, 1)));
+    expect(await w.cancel()).toBe('no_time_wait_not_passed');
+  });
+
+  it('day 3 (at it): the instant is now, and the procedure admits the cancel', async () => {
+    const w = world({ now: OPENS });
+    expect((await w.opensAt())?.getTime()).toBe(OPENS.getTime());
+    expect(await w.cancel()).toBe('admitted');
+  });
+
+  it('no teacher’s postponement: no instant, and the procedure refuses not_teacher_postponed', async () => {
+    const w = world({ teacherPostponedAt: null });
+    expect(await w.opensAt()).toBeNull();
+    expect(await w.cancel()).toBe('not_teacher_postponed');
+  });
+
+  it('a new time booked: no instant, and the procedure refuses new_time_booked', async () => {
+    const w = world({ newTimeBooked: true });
+    expect(await w.opensAt()).toBeNull();
+    expect(await w.cancel()).toBe('new_time_booked');
+  });
+
+  it('a programme past its offer: no instant, and the procedure refuses closed', async () => {
+    const w = world({ state: 'closed' });
+    expect(await w.opensAt()).toBeNull();
+    expect(await w.cancel()).toBe('closed');
+  });
+
+  it('the teacher absent once: refundRequestOpen false, the procedure refuses not_absent_twice', async () => {
+    const w = world();
+    expect(await w.refundOpen()).toBe(false);
+    expect(await w.refund()).toBe('not_absent_twice');
+  });
+
+  it('the teacher absent twice: refundRequestOpen true, the procedure admits it', async () => {
+    const w = world({ absentTwice: true });
+    expect(await w.refundOpen()).toBe(true);
+    expect(await w.refund()).toBe('admitted');
+  });
+
+  it('absent twice on a programme with no assessment: false, and the procedure refuses closed', async () => {
+    const w = world({ absentTwice: true, kind: 'none' });
+    expect(await w.refundOpen()).toBe(false);
+    expect(await w.refund()).toBe('closed');
   });
 });

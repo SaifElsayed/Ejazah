@@ -176,11 +176,20 @@ export const packagesSetRenewalOutput = z.object({
    */
   lateOpen: z
     .object({
-      opened: z.array(z.object({ endedEnrollmentId: z.uuid(), enrollmentId: z.uuid() })),
+      // B-FA lane x (T030; Q-p8, the owner's «موافق», 2026-12-01): each names the teacher's own
+      // student (their display name; absent for an account with none). Additive (R-API-9).
+      opened: z.array(
+        z.object({
+          endedEnrollmentId: z.uuid(),
+          enrollmentId: z.uuid(),
+          studentName: z.string().optional(),
+        }),
+      ),
       notOpened: z.array(
         z.object({
           endedEnrollmentId: z.uuid(),
           cause: z.enum(['late_open_passed', 'time_taken']),
+          studentName: z.string().optional(),
         }),
       ),
     })

@@ -62,7 +62,7 @@
 // free assessment holds and releases nothing, its session 1 valued by no order; a recitation
 // programme's end releases its paid shares and its teacher's dropout the sessions taken, each by its
 // own order.
-import type { ShareReleaseMilestone } from '@ijazah/contracts';
+import type { PackageTrack, ShareReleaseMilestone } from '@ijazah/contracts';
 import {
   lowest,
   type Piasters,
@@ -779,4 +779,32 @@ export function excusedCapOf(facts: ReleaseFacts): ExcusedCap {
             shareOfSessions(paid.share_piasters, count, positions),
           ),
   };
+}
+
+/** B-FA lane x (Q-a3): what an excused release's admission answers. */
+export type ExcusedAdd = ExcusedCap | { readonly cause: 'excused_live' };
+
+/**
+ * B-FA lane x (T032's panel; Q-a3, the owner's «موافق», 2026-12-01): `payouts.addExcused`'s admission
+ * after the amount, one rule for the add and the case amount's `excusableCap_piasters`: the ijazah
+ * track refused; the cap (`excusedCapOf`; nothing where no order was paid, `one` absent); then one
+ * live excused release refused `excused_live`. Pure.
+ */
+export function excusedAddOf(
+  track: PackageTrack,
+  one:
+    | {
+        readonly facts: ReleaseFacts;
+        readonly written: readonly { readonly milestone: string }[];
+      }
+    | undefined,
+): ExcusedAdd {
+  if (track !== 'recitation') return { cause: 'not_recitation' };
+  const cap: ExcusedCap =
+    one === undefined ? { cause: 'capped', cap_piasters: piasters(0) } : excusedCapOf(one.facts);
+  if (cap.cause !== 'capped') return cap;
+  if (one?.written.some(({ milestone }) => milestone === 'dropout_excused') === true) {
+    return { cause: 'excused_live' };
+  }
+  return cap;
 }
