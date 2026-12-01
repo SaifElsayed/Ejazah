@@ -730,7 +730,7 @@ read «ماتمّتش (باتفاق الطرفين)» and offers a make-up; the 
   `postponement_notice_hours` before, with a reason, without the 4-week interval; a second by the same party MUST be
   refused `assessment_postponed_once`. Its options MUST be the teacher's make-up times and free weekly times from now +
   24 hours to the request + `assessment_reschedule_days` (7).
-  > *(Note 2026-12-01, the owner's Q-s3 (b) on B-FA lane s, `ejazah-tools	rack2-faowner-answers.md`; SRS
+  > *(Note 2026-12-01, the owner's Q-s3 (b) on B-FA lane s, `ejazah-tools\track2\b-fa\owner-answers.md`; SRS
   > DEC-118's note.)* The options are the teacher's make-up times only, within the 7 days; the free weekly times are
   > not offered. A make-up time the teacher adds later is offered only when it falls within them.
 - **FR-756**: Either party MAY claim «الجلسة ماتمّتش» within `assessment_not_held_claim_hours` (48) of the session's
@@ -755,7 +755,7 @@ read «ماتمّتش (باتفاق الطرفين)» and offers a make-up; the 
 - **FR-757**: After the teacher's postponement, the student's «مفيش ميعاد مناسب» (or no free option) MUST close the
   programme `assessment_not_suitable`: paid, an `assessment_refund_request` case for the fee; free, the count returned.
   > *(Note 2026-12-01, the owner's Q-s8 on B-FA lane s, «ب وافتراضي بعد ٣ أيام، ومجرد ما يتفقوا على موعد خلاص ميقدرش
-  > يلغي», `ejazah-tools	rack2-faowner-answers.md`; SRS DEC-118's note; supersedes «or no free option».)* After
+  > يلغي», `ejazah-tools\track2\b-fa\owner-answers.md`; SRS DEC-118's note; supersedes «or no free option».)* After
   > the teacher's postponement the student is first shown «مفيش ميعاد مناسب؟ كلّم المعلم يضيف ميعاد» with the chat, so
   > the teacher adds a make-up time within the 7 days. `programme.noSuitableTime` (the student's cancel) MUST be refused
   > `not_teacher_postponed` with no teacher's postponement of the assessment, `no_time_wait_not_passed` before

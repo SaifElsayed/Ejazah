@@ -1172,6 +1172,10 @@ their lanes' commits.
   > claim is a «طلب», never a «بلاغ»: the 130th setting's label now reads «حد طلبات «الجلسة لم تتم» والرد عليها» (lane
   > a's second run). Code names stay.
   > **Amended 2026-12-01 (the switches redesigned; the owner, typed in B-FA's implementing session 2026-12-01: «يعم الباقة الجديدة هي المعتمدة في المسار مفيش حاجة اسمها مسار قديم بدون برنامج خلاص انساه / ومفيش حاجة اسمها يقدروا يعملوا البرنامج القديم بعد الوقف / انا عايز زرارين زر بيوقف انشاء باقات مسار تسميع جديدة عند فتحه وزر بيوقف انشاء باقات اجازة جديدة عند فتحه / بنفس مواصفات الازرار لكن زر البرنامج ده مينفعش»; his «ايوة صح» on the three points (on = new packages may be created, off = refused; off, existing packages stay shown and bookable and running enrollments go on; both on by default); on a teacher's own inactive package reactivated while off, his «لا مينفعش يفتحها», typed in B-FA's review session 2026-12-01 (it replaced his «موافق عالاتنين», «allowed»); SRS DEC-94's second note, FR-764; T034). Stays [x].** `programme_enabled` and `recitation_programme_enabled` default to 1 in the registry and the seed (were 0).
+  > *(2026-12-02, T028's lane r2 note, ERD changelog row 92; T035.)* The line's `packages.renewal_enabled` was dropped
+  > (migration `20261201115318_programme_renewal_switch`): the renewal switch is each enrollment's
+  > (`programmes.renewal_enabled`, NOT NULL DEFAULT true). The pay window of `programme_pay_rest_hours` counts from the
+  > offer (the panel's label «from the offer», Q-d5 (a)) and is now 72 h (T035; was 48).
 - [x] T025 [US7] The free offers (FR-735 to FR-737; DEC-115). `freeOffers.list`, `.start` (keyed, the typed word, the period mode and days stored on the row, refused `free_offer_open`, `assessment_fee_unset`), `.end` (keyed, `free_offer_not_open`), `.returnAllowance` / `.countAgain` (reason, audited); `audit_logs` `free_offer.started` / `.ended` with the numbers; the `end-free-offers` job ends an offer at `ends_at` (one info line, an audit row by the system); `rate_limit_free_offer_switch`. Race spec: two turn-ons. Each refusal red first. B-FA
   > *(2026-12-01, B-FA lane f; the owner's answers to lane f's questions, «موافق عالكل», recorded in
   > `ejazah-tools\track2\b-fa\owner-answers.md`, «Lane f questions».)*
@@ -1273,6 +1277,12 @@ their lanes' commits.
   > **Follow-up (B-FA lane k, 2026-12-01; a failing test that is not lane k's).** At the integration `2c84b381`, `apps/api/src/programme-cards-binds.spec.ts:77` (two cases, `main.ts` and `worker.ts`) expects the `programmes` binding of sessions' `EnrollmentSide` to be exactly `{ deleteProgrammeCard: payments.deleteProgrammeCard, log }`; lane r's `80402128` added `renewal: booking.createRenewals({ settings, log }).atEnd` to both. The spec's expected text gains the renewal, rule d; lane r's or the integration's (`track2/runs/b-fa/lane-k/run2-modules-1.log`).
   > **Answered (B-FA integration, 2026-12-01; `396676a1`).** The spec's expected text gains lane r's `renewal:`
   > binding in `main.ts` and `worker.ts`; 4 of 4 pass.
+  > *(2026-12-02, T034's line and notes; lane r2's note above; T035.)* T034 removed the turn-on's retirement:
+  > `recitation_programme_enabled` now means «creating new recitation packages», and turning it on deactivates nothing
+  > (no `packages.retired_by_switch`). Each enrollment's `programme.setRenewal` (lane r2) replaced
+  > `teacher.packages.setRenewal`, which was never released. The line's «48 h to pay with the time held» is the
+  > renewal's pay window: it is now `renewal_pay_days` (setting 132, 5 days, 1 to 28), counted from the renewal's
+  > opening with the weekly time held. It is not `programme_pay_rest_hours`, which is 72 h since T035.
 - [x] T029 [US9] The assessment's postponement and «ماتمّتش» (FR-755 to FR-758; DEC-118). `sessions.postpone` on the assessment: once per party (`assessment_postponed_once`), 12 h, a reason, no 4-week interval, options within `assessment_reschedule_days` from the make-up times and the free weekly times; `programme.noSuitableTime`; `sessions.assessmentNotHeld.claim` / `.answer` (48 h / 48 h, once, not while a dispute is open; agreed → `cancelled_by_agreement`, a make-up offered, the session's DTO carrying `notHeldAgreed` for the label; while a claim waits the offer's 24 h and the release wait); `programme.requestRefund` after the second teacher absence (an `assessment_refund_request` case); free returns. kernel.md rows; race specs: a claim against a dispute, two postponements. Adversarial for each new procedure. B-FA
   > **The owner's answers on lane s's questions (2026-12-01, typed in B-FA's review session; `ejazah-tools\track2\b-fa\
   > owner-answers.md`, «Lane s questions»).** Q-s3 (b): the postponed assessment's new time from the teacher's make-up
@@ -1434,7 +1444,7 @@ their lanes' commits.
 - **B-P3:** T013 first; T014 after T013; T015 after T014 and T008; T016 after T015; T017 after T015, T011 and T013;
   T018 after T017.
 - **B-P4:** T019 to T021 after their procedures; T022 after every procedure; T023 last.
-- **B-FA:** T024 first, alone; T025 with T026 (one lane) beside T027, after T024; T028 after T026 merges (`programmes.service.ts`); T029 after T027 merges, beside T028; T030 and T031 after T028 and T029; T032 (added 2026-12-01, SRS DEC-120) after T027: its API and migration in lane m, its panel with T031 (lane a), its dues label with T030 (lane p); the integration last.
+- **B-FA:** T024 first, alone; T025 with T026 (one lane) beside T027, after T024; T028 after T026 merges (`programmes.service.ts`); T029 after T027 merges, beside T028; T030 and T031 after T028 and T029; T032 (added 2026-12-01, SRS DEC-120) after T027: its API and migration in lane m, its panel with T031 (lane a), its dues label with T030 (lane p); T033 (added 2026-12-01, FR-763) after T029 and T032's API; T034 (added 2026-12-01, FR-764) after T033; T035 (added 2026-12-01, FR-765) after T034; the integration last. *(2026-12-02: T033 to T035 added to this line.)*
 - **Two tracks:** this file is track 2's (`tracks-coordination.md` §2). Shared with track 1 (sessions' area,
   coordinated as T112 was):
   - `kernel.md` (T006's row);
@@ -1449,7 +1459,7 @@ their lanes' commits.
 | 11/23–11/24 | B-P2 | T007, T008, T009, T010, T011, T012 | The offer, the 48 hours and the refusal, the first payment, the completion gate, the releases, the case amounts |
 | 11/25–11/26 | B-P3 | T013, T014, T015, T016, T017, T018 | Saved cards and the close hook, the automatic charge, the sweep, renewal, the stop and the reopen, the reads |
 | 11/27–11/29 | B-P4 | T019, T020, T021, T022, T023 | The phone, the panel, the adversarial reach, the close |
-| 12/1 | B-FA | T024, T025, T026, T027, T028, T029, T030, T031, T032 | The free assessment, recitation as a programme, the assessment's money and postponement, and the excused release on a recitation teacher's dropout (SRS DEC-115 to DEC-120; added 2026-12-01, alone and first: the owner, 2026-11-30) |
+| 12/1 | B-FA | T024, T025, T026, T027, T028, T029, T030, T031, T032, T033, T034, T035 | The free assessment, recitation as a programme, the assessment's money and postponement, and the excused release on a recitation teacher's dropout (SRS DEC-115 to DEC-120; added 2026-12-01, alone and first: the owner, 2026-11-30); the top switches, the per-track package-creation switches, and the 72-hour pay window with recitation as one month (T033 to T035, added 2026-12-01, SRS FR-763 to FR-765; added to this row 2026-12-02) |
 | 11/30–12/1 | — | — | The programme's own money review, at the full review's depth, and its fixes (`PLAN.md`, «The calendar to the closed test», 2026-11-21; the fallback to v1.1 is removed, DEC-92 as amended). It checks, among the rest (PR #153's review, round 4): the close hook's lock order (the follow-up under T006), and that the webhook matched by merchant reference writes `gatewayOrderId` (T014) |
 
 - **B-P1 is cut from `develop` after PR #155 merges** (T001's `programme_request_kind` carries `pay_blocked`).

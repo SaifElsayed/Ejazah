@@ -227,3 +227,8 @@ In track 2's seed block after `programme_pay_reminder_hours`, each with its regi
 `assessment_not_held_claim_hours` (48, 1–72), `assessment_not_held_answer_hours` (48, 1–72),
 `renewal_late_open_days` (7, 1 or more). The existing `assessment_price_piasters` and `assessment_duration_minutes`
 keep their keys and are the ijazah track's.
+
+*(2026-12-02, checked against `apps/api/src/platform/settings/registry.ts` and `tests/seed/seed.spec.ts`.)* The
+registry now has 133 settings. B-FA added five more after these 14: `rate_limit_free_offer_switch` (129, T025),
+`rate_limit_assessment_not_held` (130, T029), `assessment_no_time_cancel_days` (131, T029), `renewal_pay_days` (132,
+T028) and `book_again_enabled` (133, T033). Since T034, `recitation_programme_enabled` defaults to 1 (was 0, above).
