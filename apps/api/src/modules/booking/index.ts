@@ -494,6 +494,16 @@ export {
   SWEEP_SUSPENSIONS,
 } from './programmes.service.js';
 export { programmesToSweep, type SweptProgramme } from './programmes.repository.js';
+// 006:T026 (B-FA; the owner's W-1 (b) of 2026-12-01): the programme's rows payments' targets are built
+// from, each carrying the assessment's kind and the programme's rates; read with no lock by
+// `tests/db-integrity/programme-targets.spec.ts`, under the callers' locks by booking's checks.
+export {
+  type AssessmentKind,
+  type PayEnrollment,
+  payEnrollmentOf,
+  programmeMonthOf,
+  type ProgrammeMonthRow,
+} from './programmes.repository.js';
 export {
   createProgrammeDecisions,
   // 006:T021 (B-P4, Q-1 (a) amended): payments' entries a `charge_unknown` decision is handed.

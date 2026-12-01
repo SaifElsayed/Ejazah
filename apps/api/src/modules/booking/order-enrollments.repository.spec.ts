@@ -46,6 +46,8 @@ describe('enrollmentsAmong: the programme (006:T011)', () => {
           state: 'offered',
           payByAt: new Date('2026-10-05T12:00:00Z'),
           closedAt: null,
+          // 006:T026 (W-1 (b)).
+          assessmentKind: 'free',
         },
         programmeRequests: [{ id: id(700) }],
       }),
@@ -55,6 +57,7 @@ describe('enrollmentsAmong: the programme (006:T011)', () => {
 
     expect(one?.programme).toEqual({
       state: 'offered',
+      assessmentKind: 'free',
       total_piasters: 1_000_000,
       payByAt: new Date('2026-10-05T12:00:00Z'),
       closedAt: null,
@@ -71,6 +74,7 @@ describe('enrollmentsAmong: the programme (006:T011)', () => {
           state: 'closed',
           payByAt: new Date('2026-10-05T12:00:00Z'),
           closedAt: new Date('2026-10-03T18:00:00Z'),
+          assessmentKind: 'paid',
         },
         programmeRequests: [],
       }),
@@ -80,6 +84,7 @@ describe('enrollmentsAmong: the programme (006:T011)', () => {
 
     expect(one?.programme).toEqual({
       state: 'closed',
+      assessmentKind: 'paid',
       total_piasters: 1_000_000,
       payByAt: new Date('2026-10-05T12:00:00Z'),
       closedAt: new Date('2026-10-03T18:00:00Z'),
@@ -122,7 +127,9 @@ describe('enrollmentsAmong: the programme (006:T011)', () => {
         where: { id: { in: [PROGRAMME] } },
         select: expect.objectContaining({
           snapshotPricePiasters: true,
-          programme: { select: { state: true, payByAt: true, closedAt: true } },
+          programme: {
+            select: { state: true, payByAt: true, closedAt: true, assessmentKind: true },
+          },
           programmeRequests: {
             where: { kind: 'pay_blocked', status: 'open' },
             select: { id: true },

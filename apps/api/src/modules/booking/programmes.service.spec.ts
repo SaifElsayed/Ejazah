@@ -802,6 +802,9 @@ describe('programme.pay’s check (006:T009; FR-710, R-509, FR-BOOK-12)', () => 
     offerSessionCount: 40,
     total_piasters: piasters(1_000_000),
     track: 'ijazah_track',
+    // 006:T026 (W-1 (b)): the programme's assessment kind and rates.
+    assessmentKind: 'free',
+    rates: { teacherSharePercent: 70, assessmentTeacherPercent: 70, halfReleasePercent: 25 },
   };
 
   function payWorld(change: Partial<PayWorld> = {}) {
@@ -871,6 +874,9 @@ describe('programme.pay’s check (006:T009; FR-710, R-509, FR-BOOK-12)', () => 
       payByAt: PAY_BY,
       offerSessionCount: 40,
       total_piasters: piasters(1_000_000),
+      // 006:T026 (W-1 (b)): the target carries the programme's kind and rates (here a free one).
+      assessmentKind: 'free',
+      rates: { teacherSharePercent: 70, assessmentTeacherPercent: 70, halfReleasePercent: 25 },
     });
     expect(calls).toEqual([
       `read ${ENROLLMENT}`,
