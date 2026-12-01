@@ -268,7 +268,15 @@ const sessionsRefund = {
  * recitation enrollment closed as a teacher's dropout, no live excused release); absent where none
  * may be added. 12 × 200 EGP, the fee 300, 5 taken: 822.50. A figure, never a planned release.
  */
-const excusableCap = { excusableCap_piasters: casePiasters.optional() };
+const excusableCap = {
+  excusableCap_piasters: casePiasters.optional(),
+  /**
+   * B-FA lane r2 (the review session's Q-a6 (a), under the owner's Q-a3 approval, 2026-12-01): an
+   * excused release is already live on the enrollment (`excusedAddOf`'s `excused_live`), so none may
+   * be added and no cap is shown; absent otherwise. Admin-only, additive (R-API-9).
+   */
+  excusedLive: z.literal(true).optional(),
+};
 
 /**
  * The amount by its cause. `refunded_piasters` is the refunds already recorded on the orders the
