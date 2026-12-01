@@ -15,8 +15,10 @@ import {
   settingWordRefusal,
 } from './admin/settings.js';
 import { listedSession } from './enrollments.js';
+import { packageCreateRefusal } from './packages.js';
+import { publicConfigOutput } from './platform.js';
 import { bookAgainRefusal } from './programme.js';
-import { sessionsAssessmentNotHeldRefusalCause } from './sessions.js';
+import { sessionsAssessmentNotHeldRefusalCause, sessionsGetOutput } from './sessions.js';
 
 const KEY = '0199d0a0-0000-7000-8000-00000000c033';
 
@@ -88,5 +90,58 @@ describe('the lists’ notHeldAgreed (Q-p9 (a))', () => {
 
   it('still parses a session with none', () => {
     expect(listedSession.parse(LISTED).notHeldAgreed).toBeUndefined();
+  });
+});
+
+// B-FA lane k, second run (the owner's «أيوة الاتنين» on lane p's Q-p10 (a), 2026-12-01): `sessions.get`'s
+// `notHeldClaimOpen`, whether a claim by the caller would be admitted now. Red first.
+describe('sessions.get’s notHeldClaimOpen (Q-p10 (a))', () => {
+  const GOT = {
+    sessionId: KEY,
+    enrollmentId: '0199d0a0-0000-7000-8000-00000000c034',
+    sequenceNumber: 1,
+    localDate: '2026-12-02',
+    startTimeLocal: '17:00',
+    timezone: 'Africa/Cairo',
+    startsAt: '2026-12-02T15:00:00.000Z',
+    endsAt: '2026-12-02T15:30:00.000Z',
+    lengthMinutes: 30,
+    status: 'done',
+    counterparty: {
+      userId: '0199d0a0-0000-7000-8000-00000000c035',
+      displayName: 'أحمد سالم',
+      deleted: false,
+    },
+    join: { opensAt: '2026-12-02T14:50:00.000Z', closesAt: '2026-12-02T15:30:00.000Z' },
+    counterpartyInRoom: false,
+  } as const;
+
+  it('carries true and false', () => {
+    expect(sessionsGetOutput.parse({ ...GOT, notHeldClaimOpen: true }).notHeldClaimOpen).toBe(true);
+    expect(sessionsGetOutput.parse({ ...GOT, notHeldClaimOpen: false }).notHeldClaimOpen).toBe(
+      false,
+    );
+  });
+
+  it('still parses an answer with none', () => {
+    expect(sessionsGetOutput.parse(GOT).notHeldClaimOpen).toBeUndefined();
+  });
+});
+
+// B-FA lane k, third run (006:T034; FR-764; the owner's «ايوة صح» and «موافق عالاتنين», 2026-12-01; the
+// review session's decision on the public config): the creation switches' contract. Red first.
+describe('the per-track creation switches (006:T034, FR-764)', () => {
+  it('names the create refusal package_creation_off', () => {
+    expect(packageCreateRefusal.options).toEqual(['package_creation_off']);
+  });
+
+  it('answers packageCreation per track on the public config, and recitationProgrammeEnabled no more', () => {
+    const shape = publicConfigOutput.shape as Record<string, unknown>;
+    expect(Object.keys(shape)).toContain('packageCreation');
+    expect(Object.keys(shape)).not.toContain('recitationProgrammeEnabled');
+  });
+
+  it('drops bookAgain’s programme_disabled: the switch no longer closes the booking', () => {
+    expect(bookAgainRefusal.options).not.toContain('programme_disabled');
   });
 });

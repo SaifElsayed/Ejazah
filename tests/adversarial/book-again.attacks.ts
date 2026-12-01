@@ -5,7 +5,7 @@
 //
 // The student's own hold of a visible teacher's programme package (`programmePackageId`, the ijazah
 // track's in the world, with no earlier assessment) reaches `bookAgain`'s checks, answered CONFLICT
-// `assessment_needed` (or `programme_disabled`); anyone else's hold, the other gender's above all,
+// `assessment_needed` (or `feature_off`); anyone else's hold, the other gender's above all,
 // answers exactly as a hold that never existed, and nothing is written on it.
 //
 //   directCall            the own hold reaches the checks; the other gender's student's hold is hidden.
@@ -36,7 +36,8 @@ import {
 const key = () => randomUUID();
 
 /** `bookAgain`'s refusals: each proves the call reached the checks past the hold's owner. */
-const BOOK_AGAIN_CAUSES = ['assessment_needed', 'programme_disabled'];
+// 006:T034 (B-FA lane k, rule d; FR-764): the creation switch closes no booking.
+const BOOK_AGAIN_CAUSES = ['assessment_needed', 'feature_off'];
 
 /** The requester's hold of the teacher's programme package: the hold and the summary it showed. */
 async function programmeHeldBy(caller: AppCaller, teacher: SeededTeacher | undefined) {

@@ -101,13 +101,6 @@ export const programmeCard = z.object({
 export const programmeOfferTerms = z.object({
   slotMinutes: z.int().positive(),
   prices: programmePrices,
-  /**
-   * B-FA lane x (T030; Q-p5, the owner's «موافق», 2026-12-01): the programme's track (recitation is
-   * paid in full, no months) and the fee the rest is reduced by: the assessment's processed order's
-   * gross where it was `paid`, 0 where `free` or `none` (payments' rule). Additive (R-API-9).
-   */
-  track: packageTrack.optional(),
-  assessmentDeducted_piasters: z.int().nonnegative().optional(),
 });
 
 /** B-FA lane x (Q-p3): ERD `assessment_kind`, how the programme's assessment was taken. */
@@ -463,12 +456,13 @@ export const bookAgainOutput = z.object({ enrollmentId: z.uuid() });
 /**
  * `booking.programme.bookAgain`'s `CONFLICT` causes (`details.cause`): no assessment this teacher
  * held with the student, or the package no recitation programme one (`assessment_needed`: the
- * ordinary booking applies); the recitation programme switched off (`programme_disabled`). Today's
+ * ordinary booking applies). 006:T034 (FR-764): the creation switch closes no booking, so lane r's
+ * unreleased `programme_disabled` is removed. Today's
  * hold refusals stand beside them (`HOLD_EXPIRED`, `SUMMARY_CHANGED`, `SLOT_TAKEN`, `NOT_BOOKABLE`,
  * `ACCOUNT_NOT_ACTIVE`). 006:T033 (B-FA; FR-763; the owner's top switches, 2026-12-01): its own
  * switch `book_again_enabled` off (`feature_off`); a programme booked before goes on. Additive.
  */
-export const bookAgainRefusal = z.enum(['assessment_needed', 'programme_disabled', 'feature_off']);
+export const bookAgainRefusal = z.enum(['assessment_needed', 'feature_off']);
 
 export type ProgrammeState = z.infer<typeof programmeState>;
 export type ProgrammePlan = z.infer<typeof programmePlan>;

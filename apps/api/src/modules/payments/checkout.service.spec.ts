@@ -1202,15 +1202,12 @@ describe('the order’s kind (006:T005; FR-701, FR-702, R-504, R-511)', () => {
     ]);
   });
 
-  it('refuses a programme package’s Pay while the switch is off, before the gateway, writing nothing', async () => {
+  // 006:T034 (B-FA lane k, rule d; FR-764; the owner's «ايوة صح»): the switch is «creating new
+  // packages»; off, an existing programme package is still booked and paid, so Pay reaches the gateway.
+  it('lets a programme package’s Pay reach the gateway while the creation switch is off (006:T034)', async () => {
     const { service, log } = setUp({ kind: 'assessment', programmeEnabled: 0 });
-    const refused = await refusal(service.pay(student, assessmentQuote));
-    expect(refused).toEqual(
-      new DomainError('CONFLICT', undefined, {
-        details: [{ path: 'cause', code: 'programme_disabled' }],
-      }),
-    );
-    expect(log.some(([kind]) => kind === 'gateway create' || kind === 'transaction')).toBe(false);
+    await service.pay(student, assessmentQuote).catch(() => undefined);
+    expect(log.some(([kind]) => kind === 'gateway create')).toBe(true);
   });
 });
 

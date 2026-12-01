@@ -27,9 +27,11 @@
 // whether the programme is turned on, `programme_enabled` read on every call (0 off, 1 on), so the
 // phone shows the programme's entries only while it is on; a missing or invalid row fails closed.
 //
-// B-FA lane x (T030; Q-p6, the owner's «موافق», 2026-12-01; SRS DEC-116): and whether the recitation
-// programme is turned on, `recitation_programme_enabled` read on every call by catalog's own
-// `switchOnOf`, so the phone makes a new recitation package a programme one only while it is on.
+// 006:T034 (B-FA lane k; FR-764; the owner's «ايوة صح» and the review session's decision, 2026-12-01):
+// every package is a programme one, so `programmeEnabled` is always true, and the two switches are
+// each track's «creating new packages»: `packageCreation` (`ijazah`, `recitation`), read on every call
+// by catalog's own `switchOnOf` (a missing or invalid row fails closed), so the phone disables
+// «create package» before a press. It replaces lane x's unreleased `recitationProgrammeEnabled`.
 // B-FA lane r2 (006:T028 amended; the review session's rule, 2026-12-01): and `renewal_pay_days`, so
 // the phone says «محجوزًا له {days}» under a renewal.
 import {
@@ -40,10 +42,10 @@ import {
 } from '@ijazah/contracts';
 import { z } from 'zod';
 import { RENEWAL_PAY_DAYS_SETTING } from '../modules/booking/index.js';
-import { PROGRAMME_ENABLED_SETTING, switchOnOf } from '../modules/catalog/index.js';
+import { switchOnOf } from '../modules/catalog/index.js';
 import { TEACHER_SHARE_SETTING } from '../modules/payments/index.js';
 import { TERMS_VERSION_SETTING } from '../platform/settings/keys.js';
-import { positiveWhole, programmeEnabled } from '../platform/settings/registry.js';
+import { positiveWhole } from '../platform/settings/registry.js';
 import { PUBLIC_PAGE_RATE_LIMIT } from '../platform/web/route.js';
 import { createAppRouter, publicProcedure } from './procedures.js';
 
@@ -54,9 +56,6 @@ const CHECKOUT_SETTINGS = {
   confirmingPollSeconds: 'checkout_confirming_poll_seconds',
   confirmingPollWindowMinutes: 'checkout_confirming_poll_window_minutes',
 } as const;
-
-/** `programme_enabled`'s value while the programme is on (SRS §3.14, DEC-94: 0 off, 1 on). */
-const PROGRAMME_ON = 1;
 
 export const platformRouter = createAppRouter({
   publicConfig: publicProcedure({
@@ -74,8 +73,8 @@ export const platformRouter = createAppRouter({
       confirmingPollSeconds,
       confirmingPollWindowMinutes,
       sharePercent,
-      programmeSwitch,
-      recitationProgrammeEnabled,
+      ijazahCreation,
+      recitationCreation,
       renewalPayDays,
     ] = await Promise.all([
       settings.read(TERMS_VERSION_SETTING, termsVersion),
@@ -84,9 +83,8 @@ export const platformRouter = createAppRouter({
       read('confirmingPollSeconds'),
       read('confirmingPollWindowMinutes'),
       settings.read(TEACHER_SHARE_SETTING, teacherSharePercent),
-      // B-P4 round 2 (Q-B1 (a)): the programme's switch, 0 or 1 (the registry's read-site schema).
-      settings.read(PROGRAMME_ENABLED_SETTING, programmeEnabled),
-      // B-FA lane x (Q-p6): the recitation programme's switch, catalog's own read of it.
+      // 006:T034 (FR-764): each track's creation switch, catalog's own read of it.
+      switchOnOf(settings, 'ijazah_track'),
       switchOnOf(settings, 'recitation'),
       // B-FA lane r2 (006:T028 amended): a recitation renewal's days to pay, from its opening.
       settings.read(RENEWAL_PAY_DAYS_SETTING, positiveWhole),
@@ -106,8 +104,9 @@ export const platformRouter = createAppRouter({
       },
       teacherSharePercent: sharePercent,
       paymentMode,
-      programmeEnabled: programmeSwitch === PROGRAMME_ON,
-      recitationProgrammeEnabled,
+      // 006:T034 (FR-764): every package is a programme one.
+      programmeEnabled: true,
+      packageCreation: { ijazah: ijazahCreation, recitation: recitationCreation },
       renewalPayDays,
     };
   }),

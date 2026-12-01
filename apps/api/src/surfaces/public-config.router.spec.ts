@@ -42,7 +42,7 @@ const STORED: Readonly<Record<string, unknown>> = {
   teacher_share_percent: 65,
   // B-P4 round 2 (Q-B1 (a)): on, not the seed's 0, so the answer can only come from the row.
   programme_enabled: 1,
-  // B-FA lane x (Q-p6): on, not the seed's 0, so the answer can only come from the row.
+  // 006:T034 (rule d): the recitation track's creation switch, on as seeded.
   recitation_programme_enabled: 1,
   // B-FA lane r2 (006:T028 amended): not the seed's 5, so the answer can only come from the row.
   renewal_pay_days: 6,
@@ -127,8 +127,8 @@ describe('platform.publicConfig (T038, FR-145)', () => {
       paymentMode: 'test',
       // B-P4 round 2 (Q-B1 (a)): the programme's switch, from its row.
       programmeEnabled: true,
-      // B-FA lane x (rule d; Q-p6): the recitation programme's switch, from its row.
-      recitationProgrammeEnabled: true,
+      // 006:T034 (B-FA lane k, rule d; FR-764): each track's creation switch, from its row.
+      packageCreation: { ijazah: true, recitation: true },
       // B-FA lane r2 (rule d; 006:T028 amended): the renewal's days to pay, from its row.
       renewalPayDays: 6,
     });
@@ -137,13 +137,16 @@ describe('platform.publicConfig (T038, FR-145)', () => {
   // B-P4 round 2 (the owner's delegation to the review session, 2026-11-25; Q-B1 (a); SRS §3.14,
   // DEC-94): whether the programme is turned on, read on every call from `programme_enabled` (1 on,
   // 0 off), so the phone shows the programme's entries only while it is on.
-  it('answers programmeEnabled from the programme_enabled setting: 1 on, 0 off (B-P4, Q-B1 (a))', async () => {
+  // 006:T034 (B-FA lane k, rule d; FR-764; the owner's «ايوة صح», 2026-12-01): every package is a
+  // programme one and the switch is the ijazah track's creation, so programmeEnabled is true whatever
+  // it says; the switch reaches the phone as `packageCreation.ijazah`.
+  it('answers programmeEnabled true whatever programme_enabled says (006:T034)', async () => {
     await expect(fixture().caller.platform.publicConfig()).resolves.toMatchObject({
       programmeEnabled: true,
     });
     await expect(
       fixture({ programme_enabled: 0 }).caller.platform.publicConfig(),
-    ).resolves.toMatchObject({ programmeEnabled: false });
+    ).resolves.toMatchObject({ programmeEnabled: true, packageCreation: { ijazah: false } });
   });
 
   it('fails closed when programme_enabled is not stored or is not 0 or 1 (B-P4, Q-B1 (a))', async () => {
@@ -224,24 +227,27 @@ describe('platform.publicConfig (T038, FR-145)', () => {
   );
 });
 
-// B-FA lane x (T030; Q-p6, the owner's «موافق», 2026-12-01; SRS DEC-116): the recitation programme's
-// switch, `recitation_programme_enabled`, read on every call by catalog's own `switchOnOf` (1 on, 0
-// off), so the phone makes a new recitation package a programme one only while it is on; a missing
-// or invalid row fails closed. Written before the field, run red first.
-describe('platform.publicConfig’s recitationProgrammeEnabled (B-FA lane x, Q-p6)', () => {
-  it('answers it on from its row', async () => {
-    await expect(fixture().caller.platform.publicConfig()).resolves.toMatchObject({
-      recitationProgrammeEnabled: true,
-    });
+// 006:T034 (B-FA lane k; FR-764; the review session's decision of 2026-12-01): whether each track takes
+// a new package, `packageCreation`, from the creation switches read on every call by catalog's own
+// `switchOnOf` (1 on, 0 off), so the phone disables «create package» before a press; a missing or
+// invalid row fails closed. Replaces lane x's unreleased `recitationProgrammeEnabled`. Red first.
+describe('platform.publicConfig’s packageCreation (006:T034)', () => {
+  it('answers both tracks on from their rows, and no recitationProgrammeEnabled', async () => {
+    const answer = await fixture().caller.platform.publicConfig();
+    expect(answer.packageCreation).toEqual({ ijazah: true, recitation: true });
+    expect(answer).not.toHaveProperty('recitationProgrammeEnabled');
   });
 
-  it('answers it off from its row, the ijazah programme’s switch on', async () => {
+  it('answers each track off from its own row, the other untouched', async () => {
     await expect(
       fixture({ recitation_programme_enabled: 0 }).caller.platform.publicConfig(),
-    ).resolves.toMatchObject({ programmeEnabled: true, recitationProgrammeEnabled: false });
+    ).resolves.toMatchObject({ packageCreation: { ijazah: true, recitation: false } });
+    await expect(
+      fixture({ programme_enabled: 0 }).caller.platform.publicConfig(),
+    ).resolves.toMatchObject({ packageCreation: { ijazah: false, recitation: true } });
   });
 
-  it('fails closed when it is not stored or is not 0 or 1', async () => {
+  it('fails closed when the recitation row is not stored or is not 0 or 1', async () => {
     for (const value of [undefined, 2, true, '1']) {
       await expect(
         fixture({ recitation_programme_enabled: value }).caller.platform.publicConfig(),

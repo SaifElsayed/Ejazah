@@ -78,22 +78,14 @@ import {
 } from './makeup-times.service.js';
 import {
   changePackage,
-  deactivatePreProgrammeIjazah,
   lockProgrammeSwitch,
   holdsSubject,
   insertPackage,
-  lockPackageOwners,
   packageOf,
   packagesOf,
   peerPackagesOf,
-  preProgrammeIjazahOwners,
 } from './packages.repository.js';
-import {
-  PackagesService,
-  type PackagesStore,
-  type PreProgrammeRetirementStore,
-  retirePreProgrammeIjazahPackages as retireOver,
-} from './packages.service.js';
+import { PackagesService, type PackagesStore } from './packages.service.js';
 import { SubjectsRepository } from './subjects.repository.js';
 import { type SubjectsReader, SubjectsService } from './subjects.service.js';
 import { signatureOf, writeSignature } from './teacher-signature.repository.js';
@@ -292,24 +284,6 @@ export const packagesStore: PackagesStore = {
 };
 export { PackagesService };
 
-/**
- * 006:T002 (SRS DEC-110; the note under T002, Q-3 (a)(a)): the programme's switch turned on
- * deactivates every old-style ijazah-track package (`is_programme = false`), on the setting
- * change's transaction `tx`, the owners' accounts locked first; answers how many. The admin
- * module's `settings.update` calls it on the turn from 0 to 1 and records the count.
- */
-export const preProgrammeRetirementStore: PreProgrammeRetirementStore = {
-  preProgrammeIjazahOwners,
-  lockAccounts: lockPackageOwners,
-  deactivatePreProgrammeIjazah,
-};
-export function retirePreProgrammeIjazahPackages(
-  tx: Transaction,
-  // 006:T028 (B-FA; SRS DEC-116, FR-752): the recitation switch's turn-on retires its own track's.
-  track: PackageTrack = 'ijazah_track',
-): Promise<number> {
-  return retireOver(preProgrammeRetirementStore, tx, track);
-}
 /**
  * 006:T028 (B-FA; SRS DEC-116, FR-752): each track's programme switch key; the admin module's
  * `settings.update` tells a turn-on by it.
