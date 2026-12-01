@@ -24,6 +24,8 @@ import { liveAttacks } from './live.attacks.js';
 import type { Registration } from './procedure-harness.js';
 // 006:T007 of specs/006-programme: `programme.offer`.
 import { programmeAttacks } from './programme.attacks.js';
+// 006:T026 (B-FA): `booking.assessment.bookFree` and `.freeStatus`.
+import { freeAssessmentAttacks } from './free-assessment.attacks.js';
 // T060: `sessions.complaint.raise`.
 import {
   sessionComplaintAttacks,
@@ -67,4 +69,6 @@ export const registeredAttacks: readonly Registration[] = [
   ...genderFlagsAttacks,
   // 006:T007 of specs/006-programme, registered with its mount of `programme`.
   ...programmeAttacks,
+  // 006:T026 of specs/006-programme (B-FA), registered with the mount of `booking.assessment`.
+  ...freeAssessmentAttacks,
 ];

@@ -60,6 +60,8 @@ const PROGRAMME: ProgrammePayTarget = {
   payByAt: new Date('2026-11-05T08:00:00Z'),
   offerSessionCount: 40,
   total_piasters: piasters(1_000_000),
+  assessmentKind: 'paid',
+  rates: { teacherSharePercent: 70, assessmentTeacherPercent: 70, halfReleasePercent: 25 },
 };
 /** 006:T016: month 2 of that offer by hand, 4 × 250 = 1,000 EGP. */
 const RENEW: ProgrammeRenewTarget = {
@@ -70,6 +72,8 @@ const RENEW: ProgrammeRenewTarget = {
   instalmentMonth: 2,
   offerSessionCount: 40,
   total_piasters: piasters(1_000_000),
+  assessmentKind: 'paid',
+  rates: { teacherSharePercent: 70, assessmentTeacherPercent: 70, halfReleasePercent: 25 },
 };
 const ASSESSMENT_ORDER: AssessmentOrder = {
   gross_piasters: piasters(50_000),

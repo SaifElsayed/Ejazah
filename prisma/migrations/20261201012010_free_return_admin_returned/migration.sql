@@ -1,0 +1,13 @@
+-- 006:T025 of specs/006-programme/tasks.md (B-FA; SRS DEC-115, FR-759; the owner's Q-14 (a) and his
+-- answer (b) of 2026-12-01 to lane f's Q-f5, «موافق عالكل», recorded in track 2's
+-- `b-fa\owner-answers.md`, «Lane f questions»; ERD changelog row 87, §15 rule 89). One enum value at
+-- the end of `free_return_reason`: `admin_returned`, an administrator's return by hand of one
+-- student's free assessment (`freeOffers.returnAllowance`), told apart from `admin_cancelled`, an
+-- administrator's cancellation of the session.
+--
+-- The value is added alone, `IF NOT EXISTS`, and nothing in this script names it, so PostgreSQL's
+-- refusal to use a value in the transaction that added it (55P04) cannot meet it; the code that
+-- writes it lands with it, after the migrate (`20261129132754_remedy_lapsed_by_ruling`'s precedent).
+-- No row exists with it, so no check is refused: rule 89 only sets the instant and the reason
+-- together, whatever the reason.
+ALTER TYPE "free_return_reason" ADD VALUE IF NOT EXISTS 'admin_returned';

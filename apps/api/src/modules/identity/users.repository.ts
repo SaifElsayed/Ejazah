@@ -175,6 +175,24 @@ export async function accountTimezone(
   return user?.timezone ?? null;
 }
 
+/**
+ * 006:T026 of specs/006-programme (B-FA; SRS DEC-115; the owner's Q-3 (a) of 2026-12-01, and his
+ * approval of this read for lane f, 2026-12-01): when the live account was created
+ * (`users.created_at`; sign-up signs the student in at once), on the caller's transaction; null
+ * for a person not there or deleted. Booking's free booking counts the period
+ * «days_from_signup» from it. Read-only.
+ */
+export async function accountCreatedAt(
+  tx: Pick<Transaction, 'user'>,
+  userId: string,
+): Promise<Date | null> {
+  const user = await tx.user.findFirst({
+    where: { id: userId, deletedAt: null },
+    select: { createdAt: true },
+  });
+  return user?.createdAt ?? null;
+}
+
 /** What a session's party is, by identity's records (T011 of specs/004-sessions, FR-432). */
 export interface SessionPartyRecord {
   readonly gender: 'male' | 'female';

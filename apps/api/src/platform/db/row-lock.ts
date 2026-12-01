@@ -189,8 +189,12 @@ export async function keyShareRows(
  * id, taken in rule 2's place of the slot (R-206); 006:T004 (SRS DEC-110, Q-D1 (a)):
  * `'programme-switch'`, the programme's switch, taken before it is read for a new old-style
  * ijazah-track package and before it is written, ahead of every row lock of either path.
+ * 006:T025/T026 (B-FA; SRS DEC-115; kernel.md's `bookFree` and `freeOffers` rows):
+ * `'free-assessment'`, a track's free offer by the track, taken after the accounts and before the
+ * slot: it serializes the offer's turn-on and turn-off, the end-date job, an allowance's correction and
+ * the free bookings' count and daily cap per track, which no row lock or constraint holds.
  */
-export type LockScope = 'teacher-slots' | 'programme-switch';
+export type LockScope = 'teacher-slots' | 'programme-switch' | 'free-assessment';
 
 /**
  * Takes the advisory lock of `scope` and `id` until the transaction ends, at commit or rollback; a

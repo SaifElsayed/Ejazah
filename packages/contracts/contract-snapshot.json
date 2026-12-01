@@ -4,6 +4,14 @@
       "accountStatus": ["active", "banned", "suspended", "verification_required"],
       "applicationStatus": ["approved", "in_review", "needs_document", "not_started", "rejected"],
       "authProvider": ["apple", "google"],
+      "bookFreeRefusal": [
+        "assessment_fee_unset",
+        "free_cap_today",
+        "free_off",
+        "free_period_ended",
+        "free_used_up",
+        "free_wait_days"
+      ],
       "certificateLinkRefusal": ["not_ready", "revoked"],
       "chatAttachmentMime": ["application/pdf", "text/plain"],
       "credentialStatus": ["approved", "needs_document", "pending", "rejected"],
@@ -219,6 +227,7 @@
       "FreeOfferPeriodMode": ["days_from_signup", "none", "same_day_for_all"],
       "FreeReturnReason": [
         "admin_cancelled",
+        "admin_returned",
         "teacher_absent",
         "teacher_cancelled",
         "teacher_postponed_no_time"
@@ -1627,6 +1636,160 @@
           "$": { "type": "object" },
           "$.enrollmentId": { "required": true, "type": "string" },
           "$.slotReleasedAt": { "required": true, "type": "string" }
+        }
+      },
+      "freeOffers.countAgain": {
+        "input": {
+          "$": { "type": "object" },
+          "$.enrollmentId": { "required": true, "type": "string" },
+          "$.idempotencyKey": { "required": true, "type": "string" },
+          "$.reason": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.returnedAt": { "required": true, "type": "null|string" }
+        }
+      },
+      "freeOffers.end": {
+        "input": {
+          "$": { "type": "object" },
+          "$.confirmation": { "required": true, "type": "string", "values": ["turn off", "إيقاف"] },
+          "$.idempotencyKey": { "required": true, "type": "string" },
+          "$.track": {
+            "required": true,
+            "type": "string",
+            "values": ["ijazah_track", "recitation"]
+          }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.endReason": {
+            "required": true,
+            "type": "null|string",
+            "values": ["admin", "end_date"]
+          },
+          "$.endedAt": { "required": true, "type": "null|string" },
+          "$.endedBy": { "required": true, "type": "null|string" },
+          "$.endsAt": { "required": true, "type": "null|string" },
+          "$.offerId": { "required": true, "type": "string" },
+          "$.periodDays": { "required": true, "type": "integer|null" },
+          "$.periodMode": {
+            "required": true,
+            "type": "string",
+            "values": ["days_from_signup", "none", "same_day_for_all"]
+          },
+          "$.startedAt": { "required": true, "type": "string" },
+          "$.startedBy": { "required": true, "type": "string" },
+          "$.startedWith": { "required": true, "type": "object" },
+          "$.startedWith.count": { "required": true, "type": "integer" },
+          "$.startedWith.dailyCap": { "required": true, "type": "integer" },
+          "$.startedWith.everyDays": { "required": true, "type": "integer" },
+          "$.track": {
+            "required": true,
+            "type": "string",
+            "values": ["ijazah_track", "recitation"]
+          }
+        }
+      },
+      "freeOffers.list": {
+        "input": { "$": { "type": "object" }, "$.cursor": { "type": "string" } },
+        "kind": "query",
+        "output": {
+          "$": { "type": "object" },
+          "$.items": { "required": true, "type": "array" },
+          "$.items[]": { "type": "object" },
+          "$.items[].endReason": {
+            "required": true,
+            "type": "null|string",
+            "values": ["admin", "end_date"]
+          },
+          "$.items[].endedAt": { "required": true, "type": "null|string" },
+          "$.items[].endedBy": { "required": true, "type": "null|string" },
+          "$.items[].endsAt": { "required": true, "type": "null|string" },
+          "$.items[].offerId": { "required": true, "type": "string" },
+          "$.items[].periodDays": { "required": true, "type": "integer|null" },
+          "$.items[].periodMode": {
+            "required": true,
+            "type": "string",
+            "values": ["days_from_signup", "none", "same_day_for_all"]
+          },
+          "$.items[].startedAt": { "required": true, "type": "string" },
+          "$.items[].startedBy": { "required": true, "type": "string" },
+          "$.items[].startedWith": { "required": true, "type": "object" },
+          "$.items[].startedWith.count": { "required": true, "type": "integer" },
+          "$.items[].startedWith.dailyCap": { "required": true, "type": "integer" },
+          "$.items[].startedWith.everyDays": { "required": true, "type": "integer" },
+          "$.items[].track": {
+            "required": true,
+            "type": "string",
+            "values": ["ijazah_track", "recitation"]
+          },
+          "$.nextCursor": { "type": "string" }
+        }
+      },
+      "freeOffers.returnAllowance": {
+        "input": {
+          "$": { "type": "object" },
+          "$.enrollmentId": { "required": true, "type": "string" },
+          "$.idempotencyKey": { "required": true, "type": "string" },
+          "$.reason": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.returnedAt": { "required": true, "type": "null|string" }
+        }
+      },
+      "freeOffers.start": {
+        "input": {
+          "$": { "type": "object" },
+          "$.confirmation": { "required": true, "type": "string", "values": ["turn on", "تشغيل"] },
+          "$.endsOn": { "type": "string" },
+          "$.idempotencyKey": { "required": true, "type": "string" },
+          "$.period": { "required": true, "type": "object" },
+          "$.period.days": { "required": true, "type": "integer" },
+          "$.period.mode": {
+            "required": true,
+            "type": "string",
+            "values": ["days_from_signup", "none", "same_day_for_all"]
+          },
+          "$.track": {
+            "required": true,
+            "type": "string",
+            "values": ["ijazah_track", "recitation"]
+          }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.endReason": {
+            "required": true,
+            "type": "null|string",
+            "values": ["admin", "end_date"]
+          },
+          "$.endedAt": { "required": true, "type": "null|string" },
+          "$.endedBy": { "required": true, "type": "null|string" },
+          "$.endsAt": { "required": true, "type": "null|string" },
+          "$.offerId": { "required": true, "type": "string" },
+          "$.periodDays": { "required": true, "type": "integer|null" },
+          "$.periodMode": {
+            "required": true,
+            "type": "string",
+            "values": ["days_from_signup", "none", "same_day_for_all"]
+          },
+          "$.startedAt": { "required": true, "type": "string" },
+          "$.startedBy": { "required": true, "type": "string" },
+          "$.startedWith": { "required": true, "type": "object" },
+          "$.startedWith.count": { "required": true, "type": "integer" },
+          "$.startedWith.dailyCap": { "required": true, "type": "integer" },
+          "$.startedWith.everyDays": { "required": true, "type": "integer" },
+          "$.track": {
+            "required": true,
+            "type": "string",
+            "values": ["ijazah_track", "recitation"]
+          }
         }
       },
       "genderFlags.correct": {
@@ -4061,6 +4224,55 @@
         "input": { "$": { "type": "object" } },
         "kind": "mutation",
         "output": { "$": { "type": "unknown" } }
+      },
+      "booking.assessment.bookFree": {
+        "caller": "student",
+        "input": {
+          "$": { "type": "object" },
+          "$.holdId": { "required": true, "type": "string" },
+          "$.idempotencyKey": { "required": true, "type": "string" },
+          "$.quoted": { "required": true, "type": "object" },
+          "$.quoted.price_piasters": { "required": true, "type": "integer" },
+          "$.quoted.sessionCount": { "required": true, "type": "integer" },
+          "$.quoted.sessionDurationMinutes": {
+            "required": true,
+            "type": "number",
+            "values": ["30", "45", "60"]
+          },
+          "$.quoted.track": {
+            "required": true,
+            "type": "string",
+            "values": ["ijazah_track", "recitation"]
+          }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.enrollmentId": { "required": true, "type": "string" }
+        }
+      },
+      "booking.assessment.freeStatus": {
+        "caller": "student",
+        "input": {
+          "$": { "type": "object" },
+          "$.track": {
+            "required": true,
+            "type": "string",
+            "values": ["ijazah_track", "recitation"]
+          }
+        },
+        "kind": "query",
+        "output": {
+          "$": { "type": "object" },
+          "$.nextDay": { "required": true, "type": "string" },
+          "$.remaining": { "required": true, "type": "integer" },
+          "$.state": {
+            "required": true,
+            "type": "string",
+            "values": ["available", "cap_today", "off", "period_ended", "used_up", "wait"]
+          },
+          "$.until": { "required": true, "type": "null|string" }
+        }
       },
       "booking.slots": {
         "caller": "student",

@@ -302,6 +302,9 @@ describe('programme.renew’s check (006:T016; FR-715, FR-716, FR-720, FR-BOOK-1
     timezone: 'Africa/Cairo',
     offerSessionCount: 40,
     offerTotal_piasters: piasters(1_000_000),
+    // 006:T026 (W-1 (b)): the programme's assessment kind and rates.
+    assessmentKind: 'paid',
+    rates: { teacherSharePercent: 70, assessmentTeacherPercent: 70, halfReleasePercent: 25 },
   };
   const monthOne: MonthSession[] = [
     { endsAt: new Date('2026-11-01T08:00:00Z') },
@@ -393,6 +396,9 @@ describe('programme.renew’s check (006:T016; FR-715, FR-716, FR-720, FR-BOOK-1
       instalmentMonth: 2,
       offerSessionCount: 40,
       total_piasters: piasters(1_000_000),
+      // 006:T026 (W-1 (b)): the target carries the programme's kind and rates.
+      assessmentKind: 'paid',
+      rates: { teacherSharePercent: 70, assessmentTeacherPercent: 70, halfReleasePercent: 25 },
     });
     expect(calls).toEqual([
       `read ${ENROLLMENT}`,

@@ -59,6 +59,13 @@ export async function activeProgrammeSlotsOf(
  * keeps from its start, which every later order and release reads (ERD §15 rule 90). The half is
  * null on a recitation programme.
  */
+/**
+ * 006:T026 of specs/006-programme (B-FA; SRS DEC-115, DEC-117; FR-746, FR-748; the owner's W-1 (b) of
+ * 2026-12-01): how the programme's assessment was taken (ERD `assessment_kind`), which payments
+ * reads to price the rest (the fee 0 for `free` and `none`) beside the rates below.
+ */
+export type AssessmentKind = 'paid' | 'free' | 'none';
+
 export interface ProgrammeRates {
   readonly teacherSharePercent: number;
   readonly assessmentTeacherPercent: number;
@@ -223,6 +230,9 @@ export interface PayEnrollment {
   /** The offer's total, N × the session price, frozen on the snapshot (R-506). */
   readonly total_piasters: Piasters;
   readonly track: 'recitation' | 'ijazah_track';
+  /** 006:T026 (W-1 (b)): how its assessment was taken, and the rates it keeps (FR-746). */
+  readonly assessmentKind: AssessmentKind;
+  readonly rates: ProgrammeRates;
 }
 
 export async function payEnrollmentOf(
@@ -234,6 +244,11 @@ export async function payEnrollmentOf(
     select: {
       state: true,
       payByAt: true,
+      // 006:T026 (W-1 (b)): the assessment's kind and the programme's rates, for payments.
+      assessmentKind: true,
+      teacherSharePercent: true,
+      assessmentTeacherPercent: true,
+      halfReleasePercent: true,
       enrollment: {
         select: {
           id: true,
@@ -259,6 +274,8 @@ export async function payEnrollmentOf(
     offerSessionCount: enrollment.snapshotSessionCount - 1,
     total_piasters: piasters(Number(enrollment.snapshotPricePiasters)),
     track: enrollment.snapshotTrack,
+    assessmentKind: row.assessmentKind,
+    rates: ratesOf(row),
   };
 }
 
@@ -495,6 +512,22 @@ export interface ProgrammeMonthRow {
   readonly offerSessionCount: number;
   /** The offer's frozen total (R-506). */
   readonly offerTotal_piasters: Piasters;
+  /** 006:T026 (W-1 (b)): how its assessment was taken, and the rates it keeps (FR-746). */
+  readonly assessmentKind: AssessmentKind;
+  readonly rates: ProgrammeRates;
+}
+
+/** 006:T026 (W-1 (b)): a programme row's three rates (ERD §15 rule 90). */
+function ratesOf(row: {
+  readonly teacherSharePercent: number;
+  readonly assessmentTeacherPercent: number;
+  readonly halfReleasePercent: number | null;
+}): ProgrammeRates {
+  return {
+    teacherSharePercent: row.teacherSharePercent,
+    assessmentTeacherPercent: row.assessmentTeacherPercent,
+    halfReleasePercent: row.halfReleasePercent,
+  };
 }
 
 /** The enrollment's programme for the month steps, or null for none or a soft-deleted enrollment. */
@@ -512,6 +545,11 @@ export async function programmeMonthOf(
       nextDueAt: true,
       firstFailureAt: true,
       retriesDone: true,
+      // 006:T026 (W-1 (b)): the assessment's kind and the programme's rates, for payments.
+      assessmentKind: true,
+      teacherSharePercent: true,
+      assessmentTeacherPercent: true,
+      halfReleasePercent: true,
       enrollment: {
         select: {
           studentUserId: true,
@@ -543,6 +581,8 @@ export async function programmeMonthOf(
     timezone: enrollment.snapshotSlotTimezone,
     offerSessionCount: enrollment.snapshotSessionCount - 1,
     offerTotal_piasters: piasters(Number(enrollment.snapshotPricePiasters)),
+    assessmentKind: row.assessmentKind,
+    rates: ratesOf(row),
   };
 }
 

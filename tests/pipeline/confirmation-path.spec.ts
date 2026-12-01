@@ -47,7 +47,13 @@
 // administrator's reopen of a programme an approved stop closed, `cancelled` `programme_stopped` of
 // an enrollment a payment once confirmed back to `confirmed`, only `status` there through the
 // `enrollment` delegate, never `confirmed_at`; its one reach, the reopen's store in
-// `programme-requests.service.ts`, read below as `markOrderConfirmed`'s is. Everything else is refused.
+// `programme-requests.service.ts`, read below as `markOrderConfirmed`'s is. And (006:T026 of
+// specs/006-programme; SRS DEC-115, FR-743; the owner's Q-f1 (a) of 2026-12-01, recorded in track
+// 2's `b-fa\owner-answers.md`, «Lane f questions»; this file approved as lane f's outside file) the
+// free assessment's confirm with no order: the second call of `markConfirmed`, inside
+// `confirmation.service`'s `confirmFreeEnrollment`, which writes no `confirmed` event and no push
+// (no payment exists to show confirmed); its one reach, `free-assessment.service.ts`' `bookFree`,
+// read below by name (T028's `bookAgain` joins it there). Everything else is refused.
 // The real tree must show exactly those sites, so a scanner that saw nothing could not pass.
 //
 // NOT SEEN (the reviewer's, R-HONEST-1's second mechanism). A `status` key whose value is a variable
@@ -86,6 +92,9 @@ const SIDE_REPOSITORY = `${BOOKING}/enrollment-side.repository.ts`;
 const SIDE_SERVICE = `${BOOKING}/enrollment-side.service.ts`;
 /** 006:T006: payments' repository, where an order's own marker is written (this file's head). */
 const PAYMENTS_REPOSITORY = 'apps/api/src/modules/payments/payments.repository.ts';
+/** 006:T026: the free assessment's confirm with no order, and its one reach (this file's head). */
+const FREE_CONFIRM = 'confirmFreeEnrollment';
+const FREE_SERVICE = `${BOOKING}/free-assessment.service.ts`;
 /** 006:T017: the reopen's writer of the status, and its one reach (this file's head). */
 const REOPEN_WRITER = 'reopenStoppedEnrollment';
 const REOPEN_SERVICE = `${BOOKING}/programme-requests.service.ts`;
@@ -134,7 +143,11 @@ export function allowed(site: Site): boolean {
           site.delegate === 'enrollment')
       );
     case 'markConfirmed':
-      return site.path === SERVICE && site.within === 'confirmEnrollment';
+      return (
+        site.path === SERVICE &&
+        // 006:T026 (Q-f1 (a)): the free assessment's confirm with no order (this file's head).
+        (site.within === 'confirmEnrollment' || site.within === FREE_CONFIRM)
+      );
     case 'restoreEnrollment':
       return site.path === SIDE_SERVICE && site.within === 'restore';
     case 'confirmEnrollment':
@@ -1290,6 +1303,8 @@ describe('the repository’s confirmation path (R-HONEST-1, FR-366, SC-307)', ()
         `write ${REPOSITORY} markConfirmed`,
         `write ${REPOSITORY} markConfirmed`,
         `markConfirmed ${SERVICE} confirmEnrollment`,
+        // 006:T026 (Q-f1 (a)): the free assessment's confirm with no order.
+        `markConfirmed ${SERVICE} ${FREE_CONFIRM}`,
         `confirmEnrollment ${ENTRY} -`,
         // 005:T016 (rule d): the job's one reach, inside the steps' builder that hands booking the pushes' port.
         `confirmEnrollment ${JOB} confirmationStepsOf`,
@@ -1309,6 +1324,16 @@ describe('the repository’s confirmation path (R-HONEST-1, FR-366, SC-307)', ()
       `${SIDE_REPOSITORY} ${REOPEN_WRITER}`,
       `${REOPEN_SERVICE} -`,
       `${REOPEN_SERVICE} programmeReopenStoreOver`,
+    ]);
+  });
+
+  // 006:T026 (SRS DEC-115, FR-743; the owner's Q-f1 (a) of 2026-12-01): the free confirm is reached
+  // by the free booking alone, inside the free assessment's services; booking's entry exports none.
+  it('has one reach of confirmFreeEnrollment: the free booking', () => {
+    expect(identifierSites(files, FREE_CONFIRM)).toEqual([
+      `${SERVICE} ${FREE_CONFIRM}`,
+      `${FREE_SERVICE} -`,
+      `${FREE_SERVICE} createFreeAssessmentServices`,
     ]);
   });
 

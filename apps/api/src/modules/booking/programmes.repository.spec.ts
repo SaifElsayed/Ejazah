@@ -280,6 +280,11 @@ describe('the programme as programme.pay reads it (006:T009)', () => {
       {
         state: 'offered',
         payByAt: payBy,
+        // 006:T026 (W-1 (b)).
+        assessmentKind: 'paid',
+        teacherSharePercent: 70,
+        assessmentTeacherPercent: 70,
+        halfReleasePercent: 25,
         enrollment: {
           id: ENROLLMENT,
           studentUserId: STUDENT,
@@ -310,6 +315,8 @@ describe('the programme as programme.pay reads it (006:T009)', () => {
       offerSessionCount: 40,
       total_piasters: piasters(1_000_000),
       track: 'ijazah_track',
+      assessmentKind: 'paid',
+      rates: { teacherSharePercent: 70, assessmentTeacherPercent: 70, halfReleasePercent: 25 },
     });
     await expect(payEnrollmentOf(client, ENROLLMENT)).resolves.toBeNull();
     expect(calls[0]).toEqual({
@@ -317,6 +324,10 @@ describe('the programme as programme.pay reads it (006:T009)', () => {
       select: {
         state: true,
         payByAt: true,
+        assessmentKind: true,
+        teacherSharePercent: true,
+        assessmentTeacherPercent: true,
+        halfReleasePercent: true,
         enrollment: {
           select: {
             id: true,
