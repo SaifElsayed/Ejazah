@@ -56,10 +56,15 @@ export function assessmentPostponeShown(session: SessionsGetOutput): boolean {
   return session.assessmentPostponeOpen === true && session.status === 'scheduled';
 }
 
-/** «الجلسة لم تتم؟» is offered on the assessment session at `now`: past its end, no request waiting. */
+/**
+ * «الجلسة لم تتم؟» is offered on the assessment session at `now`: past its end, no request waiting, and
+ * while the server would admit one (`notHeldClaimOpen`, Q-p10 (a): false past the 48 hours or after a
+ * request was refused); with the field absent, these rules alone.
+ */
 export function notHeldClaimShown(session: SessionsGetOutput, now: Date): boolean {
   return (
     isAssessment(session) &&
+    session.notHeldClaimOpen !== false &&
     (session.notHeldAgreed ?? null) === null &&
     (session.notHeldClaim ?? null) === null &&
     !NOT_CLAIMABLE.has(session.status) &&
