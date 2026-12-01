@@ -59,6 +59,12 @@ export const publicConfigOutput = z.object({
    * a programme one only while it is on. Additive (R-API-9).
    */
   recitationProgrammeEnabled: z.boolean().optional(),
+  /**
+   * 006:T028 amended (B-FA lane r2; the review session's rule, 2026-12-01): `renewal_pay_days`, a
+   * recitation renewal's days to pay from its opening, so the phone says «محجوزًا له {days}». Additive
+   * (R-API-9).
+   */
+  renewalPayDays: z.int().positive().optional(),
 });
 
 export type PublicConfig = z.infer<typeof publicConfigOutput>;

@@ -37,36 +37,6 @@ export interface CatalogUse {
     tx: Transaction,
     slotId: string,
   ): Promise<{ readonly studentUserId: string; readonly until: Date } | null>;
-  /** 006:T028: of `packageIds`, each one's open renewals' latest window's end (`renewal_lock`). */
-  renewalLocksOf(
-    tx: Transaction,
-    packageIds: readonly string[],
-  ): Promise<ReadonlyMap<string, Date>>;
-  /**
-   * 006:T028 (the owner's Q-r1 (a)): the switch turned on, the late open of the package's ended
-   * programmes' renewals; the caller holds the teacher's account; `log` is the request's.
-   */
-  openLateRenewals(
-    tx: Transaction,
-    teacherUserId: string,
-    packageId: string,
-    log: { info(fields: Readonly<Record<string, unknown>>, message: string): void },
-  ): Promise<LateRenewals>;
-}
-
-/** 006:T028: the late open's answer, as `teacher.packages.setRenewal` answers it. */
-export interface LateRenewals {
-  /** B-FA lane x (Q-p8): each names the teacher's own student (absent for an account with none). */
-  readonly opened: readonly {
-    readonly endedEnrollmentId: string;
-    readonly enrollmentId: string;
-    readonly studentName?: string;
-  }[];
-  readonly notOpened: readonly {
-    readonly endedEnrollmentId: string;
-    readonly cause: 'late_open_passed' | 'time_taken';
-    readonly studentName?: string;
-  }[];
 }
 
 /** A package's enrollments as `packageEnrollmentCounts` counts them (T018). */

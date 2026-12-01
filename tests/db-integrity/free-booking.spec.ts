@@ -434,9 +434,12 @@ describe('the free path (FR-743): no order, no gateway, the programme free on it
           assessmentTeacherPercent: true,
           halfReleasePercent: true,
           track: true,
+          // B-FA lane r2 (006:T028 amended; the owner's «يبقى شغال ديفولت»): the switch starts on.
+          renewalEnabled: true,
         },
       }),
     ).toEqual({
+      renewalEnabled: true,
       state: 'awaiting_offer',
       assessmentKind: 'free',
       freeOfferId: offerId,

@@ -184,3 +184,30 @@ describe('the case amount’s excusable cap (Q-a3)', () => {
     }
   });
 });
+
+// B-FA lane r2 (the review session's Q-a6 (a), under the owner's Q-a3 approval, 2026-12-01): the
+// case amount says an excused release is already live (`excusedLive: true`), from the same
+// `excusedAddOf` answer; admin-only, additive (R-API-9). Written before the field, run red first.
+describe('the case amount’s live excused release (Q-a6 (a))', () => {
+  const DROPOUT = {
+    cause: 'recitation_dropout',
+    refund_piasters: 122_500,
+    release_piasters: 0,
+    refunded_piasters: 0,
+  } as const;
+
+  it('carries excusedLive on a recitation dropout and on an end that covered one', () => {
+    for (const amount of [
+      { ...DROPOUT, excusedLive: true },
+      { ...DROPOUT, cause: 'direct_end', excusedLive: true },
+    ]) {
+      expect(paymentsCaseAmountOutput.parse({ amount }).amount).toEqual(amount);
+    }
+  });
+
+  it('takes only true', () => {
+    expect(
+      paymentsCaseAmountOutput.safeParse({ amount: { ...DROPOUT, excusedLive: false } }).success,
+    ).toBe(false);
+  });
+});

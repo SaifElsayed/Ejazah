@@ -1,24 +1,28 @@
 // 006:T028 of specs/006-programme (B-FA; SRS DEC-116; FR-754, FR-760; kernel.md's renewal rows; the
 // owner's Q-r1 (a), additions 1 and 2, the amendment and «موافق عالكل» of 2026-12-01) over the real
-// tables, as the application role, through the services `main.ts` binds.
+// tables, as the application role, through the services `main.ts` binds. B-FA lane r2 (2026-12-01,
+// the owner's «لا انا عايز زر التجديد يكون لكل اشتراك», «يبقى شغال ديفولت», «ايوة», and his «موافق» on
+// the outcome shown before pressing): the switch is each enrollment's (`programmes.renewal_enabled`),
+// turned by `programme.setRenewal` and read by `programme.get`.
 //
-//   - AT THE END. A recitation programme completed with its package's renewal switch on opens its
-//     renewal on the completion's transaction: a new enrollment of the same student and weekly time,
-//     `confirmed` with no order and no session, its programme `offered`, `none`, `recitation`, the
-//     same 12 sessions of 45 minutes at the package's price now (12 × 250 = 3,000 EGP), the texts
-//     copied, no month count, `pay_by_at` = its opening + `renewal_pay_days` (5). Switch off: none.
-//   - THE LATE OPEN (`teacher.packages.setRenewal` turned on): ended 7 days ago, opened; 8 days ago,
-//     `late_open_passed`; the weekly time taken by another student's enrollment, `time_taken`. Ended
-//     on a Monday and opened on the Saturday, its window ends on the Thursday: the opening + 5 days,
-//     never the end + 5.
+//   - AT THE END. A recitation programme completed with its switch on opens its renewal on the
+//     completion's transaction: a new enrollment of the same student and weekly time, `confirmed`
+//     with no order and no session, its programme `offered`, `none`, `recitation`, the same 12
+//     sessions of 45 minutes at the package's price now (12 × 250 = 3,000 EGP), the texts copied, no
+//     month count, `pay_by_at` = its opening + `renewal_pay_days` (5), and the switch inherited (on).
+//     Switch off: none.
+//   - THE LATE TURN-ON, ONE RULE FOR THE READ AND THE PROCEDURE. Ended 7 days ago: the teacher's
+//     read says `can_open` and the turn-on opens it (its switch inherited on); 8 days ago: the read
+//     says `late_open_passed` and the turn-on is refused `late_open_passed`, the switch left off;
+//     the weekly time taken by another student's enrollment: `time_taken` on both. Ended on a Monday
+//     and opened on the Saturday, its window ends on the Thursday: the opening + 5 days.
 //   - THE RACE. A late turn-on against another student's hold of the same weekly time: the turn-on
-//     holds the teacher's account, which the hold takes first too, so the hold, run while the turn-on
-//     is held open, waits and then reads the slot taken (`SLOT_TAKEN`); one wins, never both.
-//   - THE GUARD. While the renewal is open, the slot's move and its deactivation answer `SLOT_IN_USE`
-//     with `cause: renewal_open`, the teacher's list shows the hold (the student's name and the
-//     window's end), and the switch cannot be turned off (`renewal_lock`, the window's end in the
-//     answer and on the package). Once the window has passed (the lapse), the slot and the switch
-//     change again.
+//     holds the teacher's account, which the hold takes too, so the hold, run while the turn-on is
+//     held open, waits and then reads the slot taken; one wins, never both.
+//   - THE GUARD. While the renewal is open, the slot's move and its deactivation answer
+//     `SLOT_IN_USE` with `cause: renewal_open`, the teacher's list shows the hold, and the ended
+//     enrollment's switch cannot be turned off (`renewal_lock`, the window's end in the refusal and
+//     on the teacher's read). Once the renewal is paid, or its window has passed, it turns off again.
 //
 // The suite removes every row it wrote through an OWNER connection afterwards.
 // @module-tag database (T124: skipped unless IJAZAH_DB_SPECS=1)
@@ -30,6 +34,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   createCatalogUse,
   createEnrollmentSide,
+  createProgrammeServices,
   createRenewals,
 } from '../../apps/api/src/modules/booking/index.js';
 import { createCatalogServices } from '../../apps/api/src/modules/catalog/index.js';
@@ -45,6 +50,7 @@ import {
   type Transaction,
 } from '../../apps/api/src/platform/db/prisma.repository.js';
 import { specDatabaseUrl } from '../../apps/api/src/platform/db/spec-database.fixtures.js';
+import { transactionsOver } from '../../apps/api/src/platform/db/transaction.repository.js';
 import { DomainError } from '../../apps/api/src/platform/errors/domain-error.js';
 import type { RequesterGender } from '../../apps/api/src/platform/guards/requester-gender.js';
 import { IdempotencyRepository } from '../../apps/api/src/platform/idempotency/idempotency.repository.js';
@@ -54,6 +60,7 @@ import {
   SettingError,
   type SettingsReader,
 } from '../../apps/api/src/platform/settings/settings-reader.js';
+import { piasters, programmeOfferAmounts } from '../../packages/money/src/index.js';
 import { addDays, addMinutes } from '../../packages/time/src/index.js';
 
 const CAIRO = 'Africa/Cairo';
@@ -77,6 +84,12 @@ const SETTINGS: Record<string, unknown> = {
   recitation_assessment_duration_minutes: 30,
   renewal_pay_days: 5,
   renewal_late_open_days: 7,
+  // B-FA lane r2: `programme.get`'s own settings.
+  programme_renew_early_days: 3,
+  programme_stop_request_days: 7,
+  programme_pay_reminder_hours: 12,
+  programme_offer_hours: 24,
+  assessment_not_held_answer_hours: 48,
   makeup_times_minimum: 0,
   price_average_min_teachers: 3,
 };
@@ -185,7 +198,7 @@ interface Teacher {
 }
 
 /** A teacher with a recitation programme package (45 minutes at 250 EGP) and one weekly time. */
-async function teacher(renewalEnabled: boolean): Promise<Teacher> {
+async function teacher(): Promise<Teacher> {
   const teacherId = await person();
   await database.teacherProfile.create({
     data: {
@@ -212,7 +225,6 @@ async function teacher(renewalEnabled: boolean): Promise<Teacher> {
       price45Piasters: 25_000n,
       price60Piasters: 30_000n,
       isActive: true,
-      renewalEnabled,
     },
     select: { id: true },
   });
@@ -230,11 +242,15 @@ async function teacher(renewalEnabled: boolean): Promise<Teacher> {
   return { teacherId, packageId, subjectId, slotId };
 }
 
-/** A recitation programme of 12 sessions of 45 minutes on the teacher's weekly time, in `status`. */
+/**
+ * A recitation programme of 12 sessions of 45 minutes on the teacher's weekly time, in `status`,
+ * its renewal switch as given (B-FA lane r2: each enrollment's).
+ */
 async function programmeOf(
   on: Teacher,
   studentId: string,
   status: 'confirmed' | 'completed',
+  renewalEnabled = true,
 ): Promise<string> {
   const { id: enrollmentId } = await database.enrollment.create({
     data: {
@@ -268,6 +284,7 @@ async function programmeOf(
       offeredAt: new Date('2026-08-02T07:00:00Z'),
       payByAt: new Date('2026-08-04T07:00:00Z'),
       paymentPlan: 'in_full',
+      renewalEnabled,
       ...(status === 'completed'
         ? { state: 'closed', closedAt: new Date('2026-11-01T07:00:00Z') }
         : { state: 'active' }),
@@ -276,9 +293,9 @@ async function programmeOf(
   return enrollmentId;
 }
 
-/** An ended programme whose `completed` event is `daysAgo` days (and a minute) before now. */
+/** An ended programme, its switch off, its `completed` event `daysAgo` days (and a minute) ago. */
 async function endedDaysAgo(on: Teacher, studentId: string, daysAgo: number): Promise<string> {
-  const enrollmentId = await programmeOf(on, studentId, 'completed');
+  const enrollmentId = await programmeOf(on, studentId, 'completed', false);
   const now = await database.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS now`;
   const at = now[0]?.now ?? new Date();
   await database.enrollmentEvent.create({
@@ -302,12 +319,45 @@ function catalog() {
   });
 }
 
-const setRenewal = (on: Teacher, enabled: boolean) =>
-  catalog().packages.setRenewal(
+/** Booking's `programme` services as `main.ts` binds them, payments' reads stood in. */
+function programmes(over: Pick<IdempotencyService<Transaction>, 'run'> = idempotency) {
+  return createProgrammeServices({
+    idempotency: over,
+    settings,
+    amounts: programmeOfferAmounts,
+    log,
+    reads: {
+      transactions: transactionsOver(database),
+      payments: {
+        payee: { unverifiedInLiveMode: async () => false },
+        monthOrders: async () => Promise.reject(new Error('no month to pay here')),
+        assessmentFeeOf: async () => piasters(0),
+        cardOf: async () => null,
+      },
+    },
+  });
+}
+
+/** `programme.setRenewal` on the enrollment, as its teacher. */
+const setRenewal = (on: Teacher, enrollmentId: string, enabled: boolean) =>
+  programmes().setRenewal(
     on.teacherId,
-    { packageId: on.packageId, enabled, idempotencyKey: `renewal-${randomUUID()}` },
+    { enrollmentId, on: enabled, idempotencyKey: `renewal-${randomUUID()}` },
     log,
   );
+
+/** The teacher's `programme.get` of the enrollment. */
+const teacherRead = (on: Teacher, enrollmentId: string) =>
+  programmes().get(on.teacherId, { enrollmentId });
+
+/** The switch of the enrollment's programme. */
+const switchOf = async (enrollmentId: string) =>
+  (
+    await database.programme.findUniqueOrThrow({
+      where: { enrollmentId },
+      select: { renewalEnabled: true },
+    })
+  ).renewalEnabled;
 
 /** The renewal of `studentId` on the teacher's package (the enrollment written after the ended one). */
 async function renewalOf(on: Teacher, studentId: string) {
@@ -333,6 +383,7 @@ async function renewalOf(on: Teacher, studentId: string) {
           payByAt: true,
           monthCount: true,
           level: true,
+          renewalEnabled: true,
         },
       },
     },
@@ -348,20 +399,23 @@ async function causeOf(call: Promise<unknown>): Promise<string> {
   return `${thrown.code}:${String(thrown.details?.[0]?.code)}`;
 }
 
-describe('the renewal at the package’s end (006:T028, FR-754)', () => {
-  it('opens it on the completion with the switch on: confirmed, no order, no session, offered at the price now, 5 days from its opening', async () => {
-    const on = await teacher(true);
+function sideWithRenewal() {
+  return createEnrollmentSide({
+    settings,
+    programmes: {
+      deleteProgrammeCard: async () => undefined,
+      log,
+      renewal: createRenewals({ settings, log }).atEnd,
+    },
+  });
+}
+
+describe('the renewal at the end (006:T028, FR-754; B-FA lane r2: the enrollment’s switch)', () => {
+  it('opens it on the completion with the switch on: confirmed, no order, no session, offered at the price now, 5 days from its opening, the switch inherited on', async () => {
+    const on = await teacher();
     const student = await person();
-    const ended = await programmeOf(on, student, 'confirmed');
-    const side = createEnrollmentSide({
-      settings,
-      programmes: {
-        deleteProgrammeCard: async () => undefined,
-        log,
-        renewal: createRenewals({ settings, log }).atEnd,
-      },
-    });
-    await database.$transaction((tx: Transaction) => side.complete(tx, ended));
+    const ended = await programmeOf(on, student, 'confirmed', true);
+    await database.$transaction((tx: Transaction) => sideWithRenewal().complete(tx, ended));
     const renewal = await renewalOf(on, student);
     expect(renewal).not.toBeNull();
     expect(renewal?.slotId).toBe(on.slotId);
@@ -373,6 +427,7 @@ describe('the renewal at the package’s end (006:T028, FR-754)', () => {
       track: 'recitation',
       monthCount: null,
       level: 'يحفظ جزء عم',
+      renewalEnabled: true,
     });
     const offeredAt = renewal?.programme?.offeredAt ?? new Date(0);
     expect(renewal?.confirmedAt).toEqual(offeredAt);
@@ -381,83 +436,74 @@ describe('the renewal at the package’s end (006:T028, FR-754)', () => {
     expect(await database.session.count({ where: { enrollmentId: renewal?.id ?? '' } })).toBe(0);
   });
 
-  it('opens none with the switch off', async () => {
-    const on = await teacher(false);
+  it('opens none with the enrollment’s switch off, whatever another enrollment of the package says', async () => {
+    const on = await teacher();
     const student = await person();
-    const ended = await programmeOf(on, student, 'confirmed');
-    const side = createEnrollmentSide({
-      settings,
-      programmes: {
-        deleteProgrammeCard: async () => undefined,
-        log,
-        renewal: createRenewals({ settings, log }).atEnd,
-      },
-    });
-    await database.$transaction((tx: Transaction) => side.complete(tx, ended));
+    // Another student's enrollment on the same package with its switch on: not this one's switch.
+    await programmeOf(on, await person(), 'completed', true);
+    const ended = await programmeOf(on, student, 'confirmed', false);
+    await database.$transaction((tx: Transaction) => sideWithRenewal().complete(tx, ended));
     expect(await renewalOf(on, student)).toBeNull();
   });
 });
 
-describe('the late open (006:T028, FR-754)', () => {
-  it('opens a renewal ended 7 days ago, its window from the opening', async () => {
-    const on = await teacher(false);
+describe('the late turn-on: the read and the procedure agree (006:T028, FR-754; the owner’s «موافق»)', () => {
+  it('day 7: the read says can_open, the turn-on opens it, its window from the opening, the switch inherited on', async () => {
+    const on = await teacher();
     const student = await person();
     const ended = await endedDaysAgo(on, student, 7);
-    const answer = await setRenewal(on, true);
+    const before = await teacherRead(on, ended);
+    expect(before.renewalEnabled).toBe(false);
+    expect(before.renewalLateOpen?.state).toBe('can_open');
+    const answer = await setRenewal(on, ended, true);
     const renewal = await renewalOf(on, student);
-    expect(answer.lateOpen).toEqual({
-      // B-FA lane x (rule d; Q-p8): with the student's name.
-      opened: [
-        { endedEnrollmentId: ended, enrollmentId: renewal?.id, studentName: 'Probe person' },
-      ],
-      notOpened: [],
+    expect(answer).toEqual({
+      renewalEnabled: true,
+      lateOpen: { outcome: 'opened', enrollmentId: renewal?.id },
     });
+    expect(await switchOf(ended)).toBe(true);
+    expect(renewal?.programme?.renewalEnabled).toBe(true);
     const offeredAt = renewal?.programme?.offeredAt ?? new Date(0);
     expect(renewal?.programme?.payByAt).toEqual(new Date(addDays(offeredAt, 5)));
   });
 
   it('counts the window from the opening, never the end: ended Monday, opened Saturday, due Thursday', async () => {
-    const on = await teacher(false);
+    const on = await teacher();
     const student = await person();
-    await endedDaysAgo(on, student, 5);
-    await setRenewal(on, true);
+    const ended = await endedDaysAgo(on, student, 5);
+    await setRenewal(on, ended, true);
     const renewal = await renewalOf(on, student);
     const offeredAt = renewal?.programme?.offeredAt ?? new Date(0);
-    const payBy = renewal?.programme?.payByAt ?? new Date(0);
-    expect(payBy).toEqual(new Date(addDays(offeredAt, 5)));
+    expect(renewal?.programme?.payByAt).toEqual(new Date(addDays(offeredAt, 5)));
   });
 
-  it('answers late_open_passed 8 days after the end, nothing written', async () => {
-    const on = await teacher(false);
+  it('day 8: the read says late_open_passed, the turn-on is refused late_open_passed, nothing written', async () => {
+    const on = await teacher();
     const student = await person();
     const ended = await endedDaysAgo(on, student, 8);
-    const answer = await setRenewal(on, true);
-    expect(answer.lateOpen).toEqual({
-      opened: [],
-      notOpened: [
-        { endedEnrollmentId: ended, cause: 'late_open_passed', studentName: 'Probe person' },
-      ],
-    });
+    const before = await teacherRead(on, ended);
+    expect(before.renewalLateOpen?.state).toBe('late_open_passed');
+    expect(await causeOf(setRenewal(on, ended, true))).toBe('CONFLICT:late_open_passed');
+    expect(await switchOf(ended)).toBe(false);
     expect(await renewalOf(on, student)).toBeNull();
+    expect((await teacherRead(on, ended)).renewalLateOpen?.state).toBe('late_open_passed');
   });
 
-  it('answers time_taken while another student holds the weekly time, nothing written', async () => {
-    const on = await teacher(false);
+  it('a taken time: the read says time_taken, the turn-on is refused time_taken, nothing written', async () => {
+    const on = await teacher();
     const student = await person();
     const ended = await endedDaysAgo(on, student, 2);
     await programmeOf(on, await person(), 'confirmed');
-    const answer = await setRenewal(on, true);
-    expect(answer.lateOpen).toEqual({
-      opened: [],
-      notOpened: [{ endedEnrollmentId: ended, cause: 'time_taken', studentName: 'Probe person' }],
-    });
+    expect((await teacherRead(on, ended)).renewalLateOpen?.state).toBe('time_taken');
+    expect(await causeOf(setRenewal(on, ended, true))).toBe('CONFLICT:time_taken');
+    expect(await switchOf(ended)).toBe(false);
     expect(await renewalOf(on, student)).toBeNull();
   });
 
   it('race: a late turn-on against another student’s hold of the same weekly time, one wins', async () => {
-    const on = await teacher(false);
+    const on = await teacher();
     const student = await person();
-    await endedDaysAgo(on, student, 2);
+    const ended = await endedDaysAgo(on, student, 2);
     const other = await person();
     let release = (): void => undefined;
     const held = new Promise<void>((resolve) => {
@@ -467,24 +513,17 @@ describe('the late open (006:T028, FR-754)', () => {
     const reached = new Promise<void>((resolve) => {
       ran = resolve;
     });
-    const services = createCatalogServices({
-      database,
-      use: createCatalogUse({ settings }),
-      idempotency: {
-        run: (request, effect) =>
-          idempotency.run(request, async (tx) => {
-            const outcome = await effect(tx);
-            ran();
-            await held;
-            return outcome;
-          }),
-      } as typeof idempotency,
-      settings,
-      makeupTimeBookings: { nextBookedOf: async () => new Map() },
-    });
-    const turnOn = services.packages.setRenewal(
+    const turnOn = programmes({
+      run: (request, effect) =>
+        idempotency.run(request, async (tx) => {
+          const outcome = await effect(tx);
+          ran();
+          await held;
+          return outcome;
+        }),
+    }).setRenewal(
       on.teacherId,
-      { packageId: on.packageId, enabled: true, idempotencyKey: `renewal-${randomUUID()}` },
+      { enrollmentId: ended, on: true, idempotencyKey: `renewal-${randomUUID()}` },
       log,
     );
     await reached;
@@ -499,18 +538,18 @@ describe('the late open (006:T028, FR-754)', () => {
       );
     release();
     const [answer, holdOutcome] = await Promise.all([turnOn, hold]);
-    expect(answer.lateOpen?.opened).toHaveLength(1);
+    expect(answer.lateOpen?.outcome).toBe('opened');
     expect(holdOutcome).not.toBe('held');
     expect(await renewalOf(on, student)).not.toBeNull();
   });
 });
 
-describe('the renewal’s guard (006:T028, the owner’s addition 2)', () => {
-  it('holds the slot and the switch while open, shows the hold, and frees both once the window has passed', async () => {
-    const on = await teacher(false);
+describe('the renewal’s guard (006:T028, the owner’s addition 2; B-FA lane r2: the enrollment’s switch)', () => {
+  it('holds the slot and the ended enrollment’s switch while open, shows both, and frees them once the window has passed', async () => {
+    const on = await teacher();
     const student = await person('مريم');
-    await endedDaysAgo(on, student, 1);
-    await setRenewal(on, true);
+    const ended = await endedDaysAgo(on, student, 1);
+    await setRenewal(on, ended, true);
     const renewal = await renewalOf(on, student);
     const until = renewal?.programme?.payByAt?.toISOString();
     const slots = catalog().slots;
@@ -529,11 +568,15 @@ describe('the renewal’s guard (006:T028, the owner’s addition 2)', () => {
       until,
     });
 
-    expect(await causeOf(setRenewal(on, false))).toBe('CONFLICT:renewal_lock');
-    const packages = await catalog().packages.list(on.teacherId, 'female' as RequesterGender);
-    expect(packages.packages.find(({ id }) => id === on.packageId)).toMatchObject({
+    expect(await causeOf(setRenewal(on, ended, false))).toBe('CONFLICT:renewal_lock');
+    expect(await switchOf(ended)).toBe(true);
+    expect(await teacherRead(on, ended)).toMatchObject({
       renewalEnabled: true,
       renewalLockedUntil: until,
+    });
+    // The renewal's own switch is not locked: it is its own enrollment's, for its own end.
+    await expect(setRenewal(on, renewal?.id ?? '', false)).resolves.toEqual({
+      renewalEnabled: false,
     });
 
     // The window passed unpaid (the sweep's lapse is `programme-windows.spec.ts`'s): both free again.
@@ -541,34 +584,25 @@ describe('the renewal’s guard (006:T028, the owner’s addition 2)', () => {
       where: { enrollmentId: renewal?.id ?? '' },
       data: { payByAt: new Date('2026-01-01T00:00:00Z') },
     });
-    await expect(setRenewal(on, false)).resolves.toMatchObject({ renewalEnabled: false });
+    expect(await teacherRead(on, ended)).not.toHaveProperty('renewalLockedUntil');
+    await expect(setRenewal(on, ended, false)).resolves.toEqual({ renewalEnabled: false });
     await expect(
       slots.update(on.teacherId, { slotId: on.slotId, isActive: false }, log),
     ).resolves.toMatchObject({ isActive: false });
   });
-});
 
-// B-FA lane x (T030; Q-p8, the owner's «موافق», 2026-12-01; his words «يعرض الطلاب اللي اتفتح لهم
-// واللي لا»): each entry of the late open's lists names the teacher's own student by display name.
-// Written before the names, run red first.
-describe('the late open names the students (B-FA lane x, Q-p8)', () => {
-  it('names the student of a renewal opened', async () => {
-    const on = await teacher(false);
-    const student = await person('آمال المفتوح لها');
-    await endedDaysAgo(on, student, 3);
-    const answer = await setRenewal(on, true);
-    expect(answer.lateOpen?.opened.map(({ studentName }) => studentName)).toEqual([
-      'آمال المفتوح لها',
-    ]);
-  });
-
-  it('names the student of a renewal not opened', async () => {
-    const on = await teacher(false);
-    const student = await person('منى غير المفتوح لها');
-    await endedDaysAgo(on, student, 8);
-    const answer = await setRenewal(on, true);
-    expect(answer.lateOpen?.notOpened.map(({ studentName }) => studentName)).toEqual([
-      'منى غير المفتوح لها',
-    ]);
+  it('frees the switch once the renewal is paid (its programme no longer offered)', async () => {
+    const on = await teacher();
+    const student = await person();
+    const ended = await endedDaysAgo(on, student, 1);
+    await setRenewal(on, ended, true);
+    const renewal = await renewalOf(on, student);
+    expect(await causeOf(setRenewal(on, ended, false))).toBe('CONFLICT:renewal_lock');
+    // Paid in full: the confirm step moves it `active` (`programme-confirmation.spec.ts`'s).
+    await database.programme.update({
+      where: { enrollmentId: renewal?.id ?? '' },
+      data: { state: 'active', paymentPlan: 'in_full' },
+    });
+    await expect(setRenewal(on, ended, false)).resolves.toEqual({ renewalEnabled: false });
   });
 });

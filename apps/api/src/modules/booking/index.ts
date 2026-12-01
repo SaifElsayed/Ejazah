@@ -58,7 +58,9 @@ export function createCatalogUse({
     // T070 of specs/004-sessions: a closing's hold keeps the slot in use; its window read when needed.
     windowDays: windowDaysOf(settings),
   };
-  // 006:T028 (B-FA; SRS DEC-116): the renewals' reads and the late open, over the same settings.
+  // 006:T028 (B-FA; SRS DEC-116): the renewal's slot read, over the same settings. B-FA lane r2
+  // (2026-12-01): the switch's lock and the late open went with the package's switch (now each
+  // enrollment's, `programme.setRenewal`).
   const renewals = createRenewals({ settings });
   return {
     slotInUse: (tx, slotId) => slotInUse(tx, slotId, release),
@@ -68,9 +70,6 @@ export function createCatalogUse({
       const open = await renewals.openOnSlot(tx, slotId);
       return open === null ? null : { studentUserId: open.studentUserId, until: open.payByAt };
     },
-    renewalLocksOf: (tx, packageIds) => renewals.lockedUntil(tx, packageIds),
-    openLateRenewals: (tx, teacherUserId, packageId, log) =>
-      renewals.lateOpen(tx, teacherUserId, packageId, log),
   };
 }
 
@@ -608,7 +607,13 @@ export {
 export { offerSessionCountOf } from './programmes.repository.js';
 // 006:T028 (SRS DEC-116, FR-754): the recitation renewal, its writer at the package's end bound into
 // the close hook by the composition roots (`main.ts`, `worker.ts`).
-export { createRenewals, type LateOpen, type Renewals } from './renewals.service.js';
+// B-FA lane r2 (006:T028 amended): and the renewal's days to pay, read by `platform.publicConfig`.
+export {
+  createRenewals,
+  RENEWAL_PAY_DAYS_SETTING,
+  type Renewals,
+  type RenewalSwitchView,
+} from './renewals.service.js';
 // 006:T026 (B-FA; SRS DEC-115, FR-743): the programme's own end (`offer_declined`, `offer_lapsed`,
 // `assessment_refused`, `programme_stopped`), booking's one close of a programme's enrollment, the
 // caller holding the programme's row, then the enrollment's; `free-booking.spec.ts` closes a free

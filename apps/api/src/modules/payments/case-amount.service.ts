@@ -169,6 +169,7 @@ const EXCUSABLE: ReadonlySet<string> = new Set(['recitation_dropout', 'direct_en
  * B-FA lane x (T032's panel; Q-a3, the owner's «موافق», 2026-12-01; SRS DEC-120): the cap an
  * administrator's excused release may take now, where `payouts.addExcused` would admit one (its own
  * `excusedAddOf`) and some amount above zero fits; nothing on the ijazah track, never read there.
+ * B-FA lane r2 (Q-a6 (a)): or `excusedLive` while one is live (no cap then).
  */
 async function excusableCapOf(
   tx: Transaction,
@@ -176,9 +177,11 @@ async function excusableCapOf(
   enrollmentId: string,
   track: PackageTrack,
   reads: CaseAmountReads,
-): Promise<{ readonly excusableCap_piasters?: Piasters }> {
+): Promise<{ readonly excusableCap_piasters?: Piasters; readonly excusedLive?: true }> {
   if (track !== 'recitation' || !EXCUSABLE.has(amount.cause)) return {};
   const admission = await reads.excusedAddOf(tx, enrollmentId, track);
+  // B-FA lane r2 (Q-a6 (a)): the same answer says one is live already.
+  if (admission.cause === 'excused_live') return { excusedLive: true };
   return admission.cause === 'capped' && toPlainNumber(admission.cap_piasters) > 0
     ? { excusableCap_piasters: admission.cap_piasters }
     : {};

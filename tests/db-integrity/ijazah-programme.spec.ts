@@ -197,7 +197,7 @@ const ENUMS: readonly (readonly [name: string, labels: readonly string[]])[] = [
 
 /**
  * The labels each existing enum gained (each added at its end, ERD changelog row 65), then the labels a
- * later batch appended after them (R1b's `direct_end`, ERD changelog row 77).
+ * later batch appended after them (R1b's `direct_end`, ERD changelog row 77; B-FA's `dropout_excused`, row 91).
  */
 const ADDED: readonly (readonly [
   name: string,
@@ -211,7 +211,7 @@ const ADDED: readonly (readonly [
     // `20261130235000_free_assessment_and_recitation_programme`.
     ['assessment_not_suitable'],
   ],
-  ['share_release_milestone', ['assessment', 'programme_stopped'], ['direct_end']],
+  ['share_release_milestone', ['assessment', 'programme_stopped'], ['direct_end', 'dropout_excused']],
   [
     'enrollment_event_kind',
     ['programme_offered', 'programme_paused', 'programme_resumed', 'programme_reopened'],

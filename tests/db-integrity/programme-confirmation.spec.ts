@@ -166,6 +166,8 @@ const programmesOf = (enrollmentId: string) =>
       teacherSharePercent: true,
       assessmentTeacherPercent: true,
       halfReleasePercent: true,
+      // B-FA lane r2 (006:T028 amended; the owner's «يبقى شغال ديفولت»): the switch starts on.
+      renewalEnabled: true,
     },
   });
 
@@ -200,6 +202,7 @@ describe('the assessment’s confirmation (006:T005; FR-701, R-504)', () => {
           teacherSharePercent: 70,
           assessmentTeacherPercent: 70,
           halfReleasePercent: 25,
+          renewalEnabled: true,
         },
       ],
       events: ['confirmed'],
