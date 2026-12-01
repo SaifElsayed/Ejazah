@@ -4,7 +4,7 @@
 // `AddExcusedDialog`, opened from a case whose amount answers this package's cap: before anything is
 // sent it says that a teacher who withdraws is paid nothing, that one excused release per package may
 // be added up to the cap (his share of the sessions taken, each valued by its own order), the worked
-// example (12 × 200, fee 300, 5 taken: 822.50), this package's cap now as the case's amount answered
+// example (4 × 200, fee 300, 2 taken: 385.00), this package's cap now as the case's amount answered
 // it (`excusableCap_piasters`, lane x's Q-a3; the add computes it again under the enrollment's lock
 // and refuses `above_cap`), and that nothing is paid until it is executed in Paymob. The amount is
 // typed in pounds, at most two decimals, and sent in whole piasters (`piastersOfPoundsText`); the
