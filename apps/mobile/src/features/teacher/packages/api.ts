@@ -2,8 +2,11 @@
 // The list is one query, read by the tab and the editor; a change sends its call and reads the list
 // again. `create` is keyed: the editor holds one key for the package it drafts, so a retry after a
 // lost answer is the same request (FR-106).
+// 006:T034 (B-FA; FR-764; the owner's «يبان مقفول من الأول», 2026-12-01): whether a track's creation is
+// off (`platform.publicConfig.packageCreation`), its line, and a race's `package_creation_off` refusal.
 import type {
   PackagesCreateInput,
+  PublicConfig,
   PackagesListOutput,
   PackagesUpdateInput,
   PackageTrack,
@@ -12,7 +15,9 @@ import type {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 
+import type { MessageKey } from '../../../i18n';
 import { useApi } from '../../../lib/api';
+import { errorCodeOf, errorDetailsOf } from '../../../lib/client';
 
 export const PACKAGES_QUERY_KEY = ['teacher', 'packages'] as const;
 
@@ -93,5 +98,37 @@ export function useProgrammeEnabled(): boolean {
       queryFn: () => client.publicConfig(),
       select: (config) => config.programmeEnabled,
     }).data === true
+  );
+}
+
+/** The tracks' creation switches; undefined until read, and when the server answers none. */
+export type PackageCreation = PublicConfig['packageCreation'];
+
+export function usePackageCreation(): PackageCreation {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: PUBLIC_CONFIG_QUERY_KEY,
+    queryFn: () => client.publicConfig(),
+    select: (config) => config.packageCreation,
+  }).data;
+}
+
+/** Creating or reactivating in `track` is off now; never while `packageCreation` is unknown. */
+export function creationOffIn(creation: PackageCreation, track: PackageTrack): boolean {
+  if (creation === undefined) return false;
+  return !(track === 'ijazah_track' ? creation.ijazah : creation.recitation);
+}
+
+/** The owner's line for `track` while its creation is off. */
+export const CREATION_OFF_LINE: Readonly<Record<PackageTrack, MessageKey>> = {
+  recitation: 'teacher.packages.creationOff.recitation',
+  ijazah_track: 'teacher.packages.creationOff.ijazah',
+};
+
+/** A create or a reactivation refused in a race because the track's creation went off. */
+export function isCreationOffRefusal(caught: unknown): boolean {
+  return (
+    errorCodeOf(caught) === 'CONFLICT' &&
+    errorDetailsOf(caught).some(({ code }) => code === 'package_creation_off')
   );
 }

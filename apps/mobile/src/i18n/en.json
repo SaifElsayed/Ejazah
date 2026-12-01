@@ -2178,7 +2178,11 @@
       "pausedGroup": "Paused {count}",
       "perSession": "Per session",
       "price": "Price",
-      "title": "Packages"
+      "title": "Packages",
+      "creationOff": {
+        "recitation": "Creating new packages or reactivating a paused package in the recitation track is paused for now.",
+        "ijazah": "Creating new packages or reactivating a paused package in the ijazah track is paused for now."
+      }
     },
     "payout": {
       "honest": {

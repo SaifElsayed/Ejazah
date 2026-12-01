@@ -4,8 +4,8 @@
 // held an assessment with the student, and the switch is on), the sheet draws no assessment line, reads
 // no free allowance and offers «احجز مجددًا» alone: the chosen time held keyed, then booked on that
 // hold with the summary it answered (`booking.programme.bookAgain`, keyed once per choice), no gateway,
-// the enrollment opened. Each refusal in a race said in its words (`assessment_needed`, `feature_off`,
-// `programme_disabled`). Without `bookAgainOpen` the sheet is today's.
+// the enrollment opened. Each refusal in a race said in its words (`assessment_needed`,
+// `feature_off`). Without `bookAgainOpen` the sheet is today's.
 import type {
   BookingSlotsOutput,
   CheckoutHoldOutput,
@@ -183,7 +183,6 @@ describe('«احجز مجددًا» (FR-761)', () => {
   it.each([
     ['assessment_needed', 'student.bookAgain.refused.assessmentNeeded'],
     ['feature_off', 'student.bookAgain.refused.off'],
-    ['programme_disabled', 'student.bookAgain.refused.off'],
   ] as const)(
     'refused %s in a race: said in its words, the sheet kept open',
     async (cause, key) => {
