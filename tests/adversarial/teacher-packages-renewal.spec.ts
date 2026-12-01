@@ -83,7 +83,12 @@ type Gender = 'male' | 'female';
 const DIRECTIONS: readonly Gender[] = ['male', 'female'];
 const otherGender = (gender: Gender): Gender => (gender === 'male' ? 'female' : 'male');
 
-const use = createCatalogUse({ settings: { read: async (_key, schema) => schema.parse(0) } });
+// The release buffer at its default of 0 weeks; the late open's days at 7 (006:T028's second part).
+const use = createCatalogUse({
+  settings: {
+    read: async (key, schema) => schema.parse(key === 'renewal_late_open_days' ? 7 : 0),
+  },
+});
 
 function catalogOn(tx: Transaction) {
   const on = new Proxy(database, {
@@ -219,7 +224,7 @@ describe.each(DIRECTIONS)('teacher.packages.setRenewal, a %s teacher (006:T028)'
           enabled: true,
           idempotencyKey: `renewal-${randomUUID()}`,
         }),
-      ).resolves.toEqual({ renewalEnabled: true });
+      ).resolves.toEqual({ renewalEnabled: true, lateOpen: { opened: [], notOpened: [] } });
       expect(await switchOf(tx, own.packageId)).toBe(true);
     });
   });

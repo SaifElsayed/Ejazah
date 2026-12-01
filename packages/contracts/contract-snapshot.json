@@ -67,7 +67,7 @@
       ],
       "makeupTimesDeleteRefusalCause": ["makeup_time_booked", "makeup_times_minimum"],
       "packageReactivationRefusal": ["programme_switch_on"],
-      "packageRenewalRefusal": ["not_recitation_programme"],
+      "packageRenewalRefusal": ["not_recitation_programme", "renewal_lock"],
       "packageTrack": ["ijazah_track", "recitation"],
       "paymentMode": ["live", "test"],
       "paymentStatus": ["created", "expired", "failed", "paid", "refunded"],
@@ -6363,6 +6363,7 @@
           "$.prices.m45_piasters": { "required": true, "type": "integer" },
           "$.prices.m60_piasters": { "required": true, "type": "integer" },
           "$.renewalEnabled": { "required": true, "type": "boolean" },
+          "$.renewalLockedUntil": { "type": "string" },
           "$.sessionCount": { "required": true, "type": "integer" },
           "$.sessionDurationMinutes": {
             "required": true,
@@ -6404,6 +6405,7 @@
           "$.packages[].prices.m45_piasters": { "required": true, "type": "integer" },
           "$.packages[].prices.m60_piasters": { "required": true, "type": "integer" },
           "$.packages[].renewalEnabled": { "required": true, "type": "boolean" },
+          "$.packages[].renewalLockedUntil": { "type": "string" },
           "$.packages[].sessionCount": { "required": true, "type": "integer" },
           "$.packages[].sessionDurationMinutes": {
             "required": true,
@@ -6433,6 +6435,19 @@
         "kind": "mutation",
         "output": {
           "$": { "type": "object" },
+          "$.lateOpen": { "type": "object" },
+          "$.lateOpen.notOpened": { "required": true, "type": "array" },
+          "$.lateOpen.notOpened[]": { "type": "object" },
+          "$.lateOpen.notOpened[].cause": {
+            "required": true,
+            "type": "string",
+            "values": ["late_open_passed", "time_taken"]
+          },
+          "$.lateOpen.notOpened[].endedEnrollmentId": { "required": true, "type": "string" },
+          "$.lateOpen.opened": { "required": true, "type": "array" },
+          "$.lateOpen.opened[]": { "type": "object" },
+          "$.lateOpen.opened[].endedEnrollmentId": { "required": true, "type": "string" },
+          "$.lateOpen.opened[].enrollmentId": { "required": true, "type": "string" },
           "$.renewalEnabled": { "required": true, "type": "boolean" }
         }
       },
@@ -6466,6 +6481,7 @@
           "$.prices.m45_piasters": { "required": true, "type": "integer" },
           "$.prices.m60_piasters": { "required": true, "type": "integer" },
           "$.renewalEnabled": { "required": true, "type": "boolean" },
+          "$.renewalLockedUntil": { "type": "string" },
           "$.sessionCount": { "required": true, "type": "integer" },
           "$.sessionDurationMinutes": {
             "required": true,
@@ -6570,6 +6586,9 @@
           "$.durationMinutes": { "required": true, "type": "number", "values": ["30", "45", "60"] },
           "$.id": { "required": true, "type": "string" },
           "$.isActive": { "required": true, "type": "boolean" },
+          "$.renewalHold": { "type": "object" },
+          "$.renewalHold.studentName": { "required": true, "type": "string" },
+          "$.renewalHold.until": { "required": true, "type": "string" },
           "$.startTimeLocal": { "required": true, "type": "string" },
           "$.state": {
             "required": true,
@@ -6596,6 +6615,9 @@
           },
           "$.slots[].id": { "required": true, "type": "string" },
           "$.slots[].isActive": { "required": true, "type": "boolean" },
+          "$.slots[].renewalHold": { "type": "object" },
+          "$.slots[].renewalHold.studentName": { "required": true, "type": "string" },
+          "$.slots[].renewalHold.until": { "required": true, "type": "string" },
           "$.slots[].startTimeLocal": { "required": true, "type": "string" },
           "$.slots[].state": {
             "required": true,
@@ -6623,6 +6645,9 @@
           "$.durationMinutes": { "required": true, "type": "number", "values": ["30", "45", "60"] },
           "$.id": { "required": true, "type": "string" },
           "$.isActive": { "required": true, "type": "boolean" },
+          "$.renewalHold": { "type": "object" },
+          "$.renewalHold.studentName": { "required": true, "type": "string" },
+          "$.renewalHold.until": { "required": true, "type": "string" },
           "$.startTimeLocal": { "required": true, "type": "string" },
           "$.state": {
             "required": true,

@@ -159,6 +159,8 @@ const SETTINGS: Record<string, unknown> = {
   rate_limit_assessment_not_held: { limit: 5, window_seconds: 3600 },
   // 006:T029 (Q-s8): the cancel after the teacher's postponement.
   assessment_no_time_cancel_days: 3,
+  // 006:T028 (SRS DEC-116): a recitation renewal's days to pay from its opening.
+  renewal_pay_days: 5,
   // Phase 3 (T001): data-model.md §4 of specs/004-sessions, in its order; `teacher_no_show_threshold`
   // is no longer planted. The default's, the four administrator limits' and the live channel's two
   // are the rows T062's and T063's specs read.
@@ -432,6 +434,7 @@ describe('the seed (T074)', () => {
     // + makeup_fallback_lookback_days (113 + 1). 006:T024 (B-FA; SRS DEC-115 to DEC-118): + the
     // fourteen of the conflict check's §2.5 (114 + 14). 006:T025: + rate_limit_free_offer_switch (128 + 1).
     // 006:T029: + rate_limit_assessment_not_held (129 + 1), + assessment_no_time_cancel_days (130 + 1).
-    expect(counts).toEqual([{ subjects: '5', settings: '131', admins: '1' }]);
+    // 006:T028: + renewal_pay_days (131 + 1).
+    expect(counts).toEqual([{ subjects: '5', settings: '132', admins: '1' }]);
   });
 });

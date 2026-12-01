@@ -204,7 +204,8 @@ export async function programmeAvailabilityOf(
 ): Promise<ProgrammeAvailability> {
   if (!(await switchOnOf(settings, track))) return { open: false, refusal: 'programme_disabled' };
   const assessmentPrice_piasters = await assessmentFeeOf(settings, track);
-  if (toPlainNumber(assessmentPrice_piasters) === 0) return { open: false, refusal: 'assessment_fee_unset' };
+  if (toPlainNumber(assessmentPrice_piasters) === 0)
+    return { open: false, refusal: 'assessment_fee_unset' };
   return {
     open: true,
     assessmentPrice_piasters,
@@ -217,7 +218,9 @@ export async function programmeAvailabilityOf(
 
 /** 006:T028: whether the track's programme switch is on, read at the request. */
 export async function switchOnOf(settings: SettingsReader, track: PackageTrack): Promise<boolean> {
-  return (await settings.read(PROGRAMME_ENABLED_SETTINGS[track], programmeEnabled)) === PROGRAMME_ON;
+  return (
+    (await settings.read(PROGRAMME_ENABLED_SETTINGS[track], programmeEnabled)) === PROGRAMME_ON
+  );
 }
 
 /**
@@ -316,7 +319,12 @@ function pricesOfInput(prices: ProgrammePrices): ProgrammePriceRow {
   };
 }
 
-function answerOf(row: TeacherPackageRow, enrollments: PackageEnrollmentCounts): TeacherPackage {
+function answerOf(
+  row: TeacherPackageRow,
+  enrollments: PackageEnrollmentCounts,
+  // 006:T028 (the owner's addition 2): its open renewals' latest window's end, if any.
+  lockedUntil?: Date,
+): TeacherPackage {
   const held = {
     isActive: row.isActive,
     activeEnrollmentCount: enrollments.active,
@@ -332,6 +340,7 @@ function answerOf(row: TeacherPackageRow, enrollments: PackageEnrollmentCounts):
       prices: plainPrices(row.prices),
       // 006:T028 (FR-754): the renewal switch, read on a recitation programme package only.
       renewalEnabled: row.renewalEnabled,
+      ...(lockedUntil === undefined ? {} : { renewalLockedUntil: lockedUntil.toISOString() }),
       ...held,
     };
   }
@@ -479,13 +488,13 @@ export class PackagesService {
     return this.#transactions.run(async (tx) => {
       const published = await this.#store.isPublished(tx, requester, teacherUserId);
       const rows = await this.#store.packagesOf(tx, teacherUserId);
-      const counts = await this.#use.packageEnrollmentCounts(
-        tx,
-        rows.map(({ id }) => id),
-      );
+      const ids = rows.map(({ id }) => id);
+      const counts = await this.#use.packageEnrollmentCounts(tx, ids);
+      // 006:T028 (the owner's addition 2): the switch locked while a renewal is open.
+      const locks = await this.#use.renewalLocksOf(tx, ids);
       return {
         published,
-        packages: rows.map((row) => answerOf(row, counts.get(row.id) ?? NONE)),
+        packages: rows.map((row) => answerOf(row, counts.get(row.id) ?? NONE, locks.get(row.id))),
       };
     });
   }
@@ -633,8 +642,10 @@ export class PackagesService {
    * package writer's), then the package read under it: another teacher's id or an unknown one
    * NOT_FOUND; a package that is no recitation programme one `CONFLICT` `not_recitation_programme`,
    * nothing written, one line of ids and the cause (FR-760). The switch is written as asked, the
-   * same value included, and answered as stored. Turned on, the late open of the renewals of the
-   * programmes that ended with it off waits on lane r's Q-r1; nothing else is opened here.
+   * same value included, and answered as stored. 006:T028's second part (the owner's Q-r1 (a), addition
+   * 2): turned off while a renewal of the package is open, refused `renewal_lock` with the window's
+   * end; turned on, the late open of the package's ended programmes' renewals through booking's port
+   * (`openLateRenewals`, the teacher's account held), its lists answered and nothing of them stored.
    */
   setRenewal(
     teacherUserId: string,
@@ -657,6 +668,25 @@ export class PackagesService {
             new DomainError('CONFLICT', undefined, { details: [{ path: 'cause', code: cause }] }),
           );
         }
+        // 006:T028 (the owner's addition 2): never turned off while a renewal of it is open.
+        if (!input.enabled) {
+          const until = (await this.#use.renewalLocksOf(tx, [current.id])).get(current.id);
+          if (until !== undefined) {
+            const cause: PackageRenewalRefusal = 'renewal_lock';
+            log.info(
+              { teacherUserId, packageId: current.id, cause },
+              'A renewal switch change was refused',
+            );
+            throw markRefusalLogged(
+              new DomainError('CONFLICT', undefined, {
+                details: [
+                  { path: 'cause', code: cause },
+                  { path: 'until', code: until.toISOString() },
+                ],
+              }),
+            );
+          }
+        }
         if (!(await this.#store.writeRenewal(tx, teacherUserId, current.id, input.enabled))) {
           throw new Error('packages: the package left its teacher during the renewal switch');
         }
@@ -664,7 +694,13 @@ export class PackagesService {
           { teacherUserId, packageId: current.id, renewalEnabled: input.enabled },
           'A renewal switch was set',
         );
-        return { renewalEnabled: input.enabled };
+        if (!input.enabled) return { renewalEnabled: false };
+        // 006:T028 (the owner's Q-r1 (a)): turned on, the late open of this package's renewals.
+        const late = await this.#use.openLateRenewals(tx, teacherUserId, current.id, log);
+        return {
+          renewalEnabled: true,
+          lateOpen: { opened: [...late.opened], notOpened: [...late.notOpened] },
+        };
       },
     );
   }

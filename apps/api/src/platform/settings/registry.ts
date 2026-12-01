@@ -922,6 +922,17 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     3,
     { max: ASSESSMENT_RESCHEDULE_DAYS_MAX },
   ),
+  // 006:T028 (B-FA; SRS §3.14's row of 2026-12-01, DEC-116; the owner's addition 1 and «موافق عالكل»):
+  // the days a recitation renewal stays payable from its opening, its weekly time held; bounded as
+  // `assessment_no_time_cancel_days` (settings 131 → 132).
+  renewal_pay_days: whole(
+    assessmentRescheduleDays,
+    'days',
+    'booking',
+    'Programme (recitation): days a renewal stays payable from its opening, its weekly time held (days, 1 to 28)',
+    5,
+    { max: ASSESSMENT_RESCHEDULE_DAYS_MAX },
+  ),
   session_evaluation_delay_minutes: whole(
     wholeNonNegative,
     'minutes',

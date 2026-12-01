@@ -109,7 +109,9 @@ export class MemoryPackages implements PackagesStore, PreProgrammeRetirementStor
    * track's logged with its track.
    */
   async lockProgrammeSwitch(_tx: Transaction, track?: PackageTrack): Promise<void> {
-    this.log.push(track === 'recitation' ? 'lockProgrammeSwitch:recitation' : 'lockProgrammeSwitch');
+    this.log.push(
+      track === 'recitation' ? 'lockProgrammeSwitch:recitation' : 'lockProgrammeSwitch',
+    );
   }
 
   async isPublished(
@@ -255,7 +257,9 @@ export class MemoryPackages implements PackagesStore, PreProgrammeRetirementStor
     track: PackageTrack = 'ijazah_track',
   ): Promise<number> {
     this.log.push(
-      track === 'recitation' ? 'deactivatePreProgrammeIjazah:recitation' : 'deactivatePreProgrammeIjazah',
+      track === 'recitation'
+        ? 'deactivatePreProgrammeIjazah:recitation'
+        : 'deactivatePreProgrammeIjazah',
     );
     let count = 0;
     for (const row of this.all()) {
@@ -279,6 +283,37 @@ export class MemoryPackages implements PackagesStore, PreProgrammeRetirementStor
     if (row === undefined || row.teacherUserId !== teacherUserId) return false;
     this.#rows.set(packageId, { ...row, renewalEnabled: enabled });
     return true;
+  }
+
+  /** 006:T028: the open renewals' window ends planted per package (the switch's lock). */
+  readonly locks = new Map<string, Date>();
+  /** 006:T028: what the late open answers. */
+  lateOpen: Awaited<ReturnType<CatalogUse['openLateRenewals']>> = { opened: [], notOpened: [] };
+
+  async openRenewalOnSlot(): Promise<null> {
+    return null;
+  }
+
+  async renewalLocksOf(
+    _tx: Transaction,
+    packageIds: readonly string[],
+  ): Promise<ReadonlyMap<string, Date>> {
+    this.log.push('renewalLocksOf');
+    return new Map(
+      packageIds.flatMap((id) => {
+        const until = this.locks.get(id);
+        return until === undefined ? [] : [[id, until] as const];
+      }),
+    );
+  }
+
+  async openLateRenewals(
+    _tx: Transaction,
+    _teacherUserId: string,
+    packageId: string,
+  ): Promise<Awaited<ReturnType<CatalogUse['openLateRenewals']>>> {
+    this.log.push(`openLateRenewals:${packageId}`);
+    return this.lateOpen;
   }
 
   async slotInUse(): Promise<boolean> {

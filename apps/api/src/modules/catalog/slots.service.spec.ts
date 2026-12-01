@@ -171,6 +171,8 @@ function world(
       events.push('read kept make-up times');
       return teacherUserId === TEACHER ? [...makeupTimes] : [];
     },
+    // 006:T028 (rule d): the student's name on a renewal's hold; no renewal here.
+    displayNamesOf: async () => new Map(),
   };
   const use: CatalogUse = {
     slotInUse: async (_tx, slotId) => {
@@ -181,6 +183,14 @@ function world(
       throw new Error('not asked by slots');
     },
     packageEnrollmentCounts: async () => {
+      throw new Error('not asked by slots');
+    },
+    // 006:T028 (rule d): no renewal holds a slot here (`recitation-renewal.spec.ts` has one).
+    openRenewalOnSlot: async () => null,
+    renewalLocksOf: async () => {
+      throw new Error('not asked by slots');
+    },
+    openLateRenewals: async () => {
       throw new Error('not asked by slots');
     },
   };

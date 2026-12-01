@@ -282,7 +282,13 @@ consequences.subscribe(ijazahRequests.deletionConsequence());
 // for the programme closed by `terminateNoShow`, `complete` and `cancel`.
 const enrollmentSide = booking.createEnrollmentSide({
   settings,
-  programmes: { deleteProgrammeCard: payments.deleteProgrammeCard, log },
+  // 006:T028 of specs/006-programme (B-FA; SRS DEC-116, FR-754): a recitation package's renewal at its
+  // end, opened by the close hook's `completed` close.
+  programmes: {
+    deleteProgrammeCard: payments.deleteProgrammeCard,
+    log,
+    renewal: booking.createRenewals({ settings, log }).atEnd,
+  },
 });
 // T003 of specs/005-certification: the teacher's signature, one service for `POST /uploads/signature`
 // and `teacher.signature.get` (R-411).

@@ -22,6 +22,7 @@ import type { PairingParty } from '../moderation/index.js';
 import { enrollmentTermsById } from './enrollment-side.repository.js';
 // 005:T013: `paired`'s one read on the pair (T011's follow-up).
 import { pairedEnrollmentExists } from './enrollment-side.repository.js';
+import { createRenewals } from './renewals.service.js';
 
 /**
  * What catalog's `CatalogUse` port asks of booking (T020, R-207), on the caller's transaction:
@@ -52,10 +53,19 @@ export function createCatalogUse({
     // T070 of specs/004-sessions: a closing's hold keeps the slot in use; its window read when needed.
     windowDays: windowDaysOf(settings),
   };
+  // 006:T028 (B-FA; SRS DEC-116): the renewals' reads and the late open, over the same settings.
+  const renewals = createRenewals({ settings });
   return {
     slotInUse: (tx, slotId) => slotInUse(tx, slotId, release),
     packageHasEnrollment,
     packageEnrollmentCounts,
+    openRenewalOnSlot: async (tx, slotId) => {
+      const open = await renewals.openOnSlot(tx, slotId);
+      return open === null ? null : { studentUserId: open.studentUserId, until: open.payByAt };
+    },
+    renewalLocksOf: (tx, packageIds) => renewals.lockedUntil(tx, packageIds),
+    openLateRenewals: (tx, teacherUserId, packageId, log) =>
+      renewals.lateOpen(tx, teacherUserId, packageId, log),
   };
 }
 
@@ -578,6 +588,9 @@ export {
   heldAnAssessment,
 } from './book-again.service.js';
 export { offerSessionCountOf } from './programmes.repository.js';
+// 006:T028 (SRS DEC-116, FR-754): the recitation renewal, its writer at the package's end bound into
+// the close hook by the composition roots (`main.ts`, `worker.ts`).
+export { createRenewals, type LateOpen, type Renewals } from './renewals.service.js';
 // 006:T026 (B-FA; SRS DEC-115, FR-743): the programme's own end (`offer_declined`, `offer_lapsed`,
 // `assessment_refused`, `programme_stopped`), booking's one close of a programme's enrollment, the
 // caller holding the programme's row, then the enrollment's; `free-booking.spec.ts` closes a free

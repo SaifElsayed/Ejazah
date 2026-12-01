@@ -131,7 +131,7 @@ import {
   writeOfferDue,
   writePayBy,
 } from './programmes.repository.js';
-import { offerDueOf } from './programmes.rules.js';
+import { offerBasisOf, offerDueOf } from './programmes.rules.js';
 import { type MonthOrdersOf, type ProgrammeLog, withProgrammeTimes } from './programmes.service.js';
 import { overlapsAny, partiesBusyBetween, windowOfRuns } from './session-overlap.service.js';
 import {
@@ -459,10 +459,14 @@ export function createProgrammeDecisions(
   ): Promise<boolean> => {
     if (kind === 'no_offer') {
       const offerHours = await dependencies.settings.read(OFFER_HOURS, positiveWhole);
-      const outcome = await store.assessmentOutcome(
-        tx,
-        enrollmentId,
-        await answerHoursOf(dependencies.settings),
+      // 006:T028 (lane r's Q-r4): a programme with no assessment counts from its booking.
+      const answerHours = await answerHoursOf(dependencies.settings);
+      const outcome = await offerBasisOf(
+        (await store.programmeFactsOf(tx, enrollmentId)) ?? {
+          assessmentKind: 'paid',
+          bookedAt: null,
+        },
+        () => store.assessmentOutcome(tx, enrollmentId, answerHours),
       );
       await store.writeOfferDue(
         tx,

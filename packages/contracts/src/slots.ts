@@ -30,6 +30,12 @@ export const teacherSlot = z.object({
   timezone: timeZone,
   isActive: z.boolean(),
   state: slotState,
+  /**
+   * 006:T028 (B-FA; the owner's addition 2, «موافق عالكل»): while a recitation renewal holds the slot,
+   * the student's name and the renewal's window's end; the slot cannot be moved or turned off
+   * before it (`SLOT_IN_USE`, cause `renewal_open`). Absent otherwise. Additive.
+   */
+  renewalHold: z.object({ studentName: z.string(), until: z.iso.datetime() }).exactOptional(),
 });
 
 /**

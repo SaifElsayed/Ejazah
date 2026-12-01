@@ -250,7 +250,13 @@ const notificationWriter = notifications.createNotificationWriter({
 // programme the worker closes has its card deleted and writes its line as the API's does.
 const enrollmentSide = booking.createEnrollmentSide({
   settings,
-  programmes: { deleteProgrammeCard: payments.deleteProgrammeCard, log },
+  // 006:T028 of specs/006-programme (B-FA; SRS DEC-116, FR-754): a recitation package's renewal at its
+  // end, opened by the close hook's `completed` close (the completion runs here).
+  programmes: {
+    deleteProgrammeCard: payments.deleteProgrammeCard,
+    log,
+    renewal: booking.createRenewals({ settings, log }).atEnd,
+  },
 });
 const completion = sessions.createCompletion({ enrollments: enrollmentSide, settings });
 

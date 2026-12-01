@@ -237,7 +237,7 @@ describe('teacher.packages.setRenewal (FR-754)', () => {
     const { service, keyed } = serviceOver(memory, settingsOf(RECITATION_ON));
     await expect(
       service.setRenewal(TEACHER, { packageId: id, enabled: true, idempotencyKey: KEY }, log),
-    ).resolves.toEqual({ renewalEnabled: true });
+    ).resolves.toEqual({ renewalEnabled: true, lateOpen: { opened: [], notOpened: [] } });
     expect(keyed).toEqual([
       {
         scope: 'teacher.packages.setRenewal',
@@ -246,7 +246,13 @@ describe('teacher.packages.setRenewal (FR-754)', () => {
         input: { packageId: id, enabled: true },
       },
     ]);
-    expect(memory.log).toEqual([`lockAccount:${TEACHER}`, 'packageOf', 'writeRenewal:true']);
+    expect(memory.log).toEqual([
+      `lockAccount:${TEACHER}`,
+      'packageOf',
+      'writeRenewal:true',
+      // 006:T028's second part: turned on, the late open through booking's port.
+      `openLateRenewals:${id}`,
+    ]);
     expect(memory.held(id).renewalEnabled).toBe(true);
   });
 

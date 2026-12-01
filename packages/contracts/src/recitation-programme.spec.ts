@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest';
 
 import { discoveryProgrammePackage } from './discovery.js';
 import { idempotentProcedures } from './idempotent-procedures.js';
+import { teacherSlot } from './slots.js';
 import {
   packageRenewalRefusal,
   packagesCreateInput,
@@ -94,7 +95,7 @@ describe('teacher.packages.setRenewal (FR-754)', () => {
     expect(packagesSetRenewalOutput.parse({ renewalEnabled: false })).toStrictEqual({
       renewalEnabled: false,
     });
-    expect(packageRenewalRefusal.options).toStrictEqual(['not_recitation_programme']);
+    expect(packageRenewalRefusal.options).toContain('not_recitation_programme');
   });
 });
 
@@ -127,5 +128,66 @@ describe('booking.programme.bookAgain (FR-761)', () => {
 describe('programme.pay on recitation (FR-753)', () => {
   it('refuses a recitation offer by months with `in_full_only`', () => {
     expect(programmePayRefusal.options).toContain('in_full_only');
+  });
+});
+
+// 006:T028, second part (B-FA; the owner's Q-r1 (a), additions 1 and 2 and «موافق عالكل» of
+// 2026-12-01): the late open's lists, the switch's lock and the slot's renewal hold. Additive.
+describe('the renewal at the end and its guard (FR-754)', () => {
+  it('setRenewal answers the late open’s lists, each not opened with its cause', () => {
+    const answer = {
+      renewalEnabled: true,
+      lateOpen: {
+        opened: [{ endedEnrollmentId: HOLD, enrollmentId: PACKAGE }],
+        notOpened: [
+          { endedEnrollmentId: PACKAGE, cause: 'late_open_passed' },
+          { endedEnrollmentId: SUBJECT, cause: 'time_taken' },
+        ],
+      },
+    };
+    expect(packagesSetRenewalOutput.parse(answer)).toStrictEqual(answer);
+    expect(
+      packagesSetRenewalOutput.safeParse({
+        renewalEnabled: true,
+        lateOpen: { opened: [], notOpened: [{ endedEnrollmentId: HOLD, cause: 'other' }] },
+      }).success,
+    ).toBe(false);
+  });
+
+  it('refuses the switch off while a renewal is open `renewal_lock`', () => {
+    expect(packageRenewalRefusal.options).toStrictEqual([
+      'not_recitation_programme',
+      'renewal_lock',
+    ]);
+  });
+
+  it('answers a programme package locked until an instant, optionally', () => {
+    const answer = {
+      id: PACKAGE,
+      subject: { id: SUBJECT, nameAr: 'تسميع', nameEn: 'Recitation' },
+      track: 'recitation',
+      isProgramme: true,
+      prices: PRICES,
+      renewalEnabled: true,
+      renewalLockedUntil: '2026-12-10T08:00:00.000Z',
+      isActive: true,
+      activeEnrollmentCount: 1,
+      frozen: true,
+    };
+    expect(teacherPackage.parse(answer)).toStrictEqual(answer);
+  });
+
+  it('answers a slot held for a renewal with the student’s name and the window’s end, optionally', () => {
+    const slot = {
+      id: HOLD,
+      dayOfWeek: 4,
+      startTimeLocal: '09:00',
+      durationMinutes: 60,
+      timezone: 'Africa/Cairo',
+      isActive: true,
+      state: 'booked',
+      renewalHold: { studentName: 'مريم', until: '2026-12-10T08:00:00.000Z' },
+    };
+    expect(teacherSlot.parse(slot)).toStrictEqual(slot);
   });
 });

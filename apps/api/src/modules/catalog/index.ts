@@ -31,6 +31,7 @@ import { foldedTexts } from '../../platform/db/folded-name.js';
 import {
   accountTimezone,
   decideApplication,
+  displayNamesOf,
   isApprovedTeacher,
   isPublishedTeacher,
   lockAccount,
@@ -216,6 +217,8 @@ function slotsStoreOver(database: Database): SlotsStore {
     updateSlot,
     // 003:T129: the kept make-up times, which the overlap and the minimum read.
     keptMakeupTimesOf,
+    // 006:T028: the student's name on a renewal's hold.
+    displayNamesOf,
   };
 }
 
