@@ -87,7 +87,12 @@ const CONFIRMED_STATES: ReadonlySet<EnrollmentState['status']> = new Set([
 
 /** The enrollment as the confirm job decides on it, read under `lockForConfirmation`'s locks. */
 export interface LockedEnrollment extends EnrollmentParties, EnrollmentState {
-  /** The enrollment's active hold, or null when it has none (a late payment). */
+  /**
+   * The enrollment's active hold, or null when it has none (a late payment). 006:T039 (ADR 0028 D2):
+   * of a booking of several weekly times, the first of its group in id order, standing for the
+   * group: every time of it carries the enrollment's id (Pay's `linkActiveGroup`, the re-hold), so
+   * `confirmEnrollment` converts them all and `refuseEnrollment`'s release ends the whole group.
+   */
   readonly activeHoldId: string | null;
   /** The order its `confirmed` event names, or null when it has none (FR-375). */
   readonly confirmingPaymentId: string | null;

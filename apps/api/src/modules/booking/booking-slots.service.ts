@@ -43,6 +43,7 @@ import type {
   BookingSlot,
   BookingSlotsInput,
   BookingSlotsOutput,
+  PackageTrack,
   SessionPreview,
 } from '@ijazah/contracts';
 import type { Occurrence } from '@ijazah/time';
@@ -52,6 +53,7 @@ import { transactionsOver } from '../../platform/db/transaction.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import type { RequesterGender } from '../../platform/guards/requester-gender.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
+import { type WeeklyTimesRule, weeklyTimesCapOf, weeklyTimesRuleOf } from './holds.service.js';
 import {
   type BookablePackage,
   bookablePackageOf,
@@ -214,6 +216,7 @@ export async function bookingSlotsOf(
   input: BookingSlotsInput,
   clock: DiscoveryClock,
   programme: ProgrammeReader = closedProgramme,
+  weeklyTimes?: (track: PackageTrack) => Promise<WeeklyTimesRule>,
 ): Promise<BookingSlotsOutput> {
   const pkg = await store.packageOf(tx, input.packageId);
   if (pkg === null || !(await store.bookable(tx, student.gender, pkg.teacherUserId))) {
@@ -223,7 +226,7 @@ export async function bookingSlotsOf(
   if ('refusal' in terms) {
     const zone = await store.teacherTimezone(tx, pkg.teacherUserId);
     if (zone === null) throw new Error('booking.slots: the bookable teacher has no zone');
-    return { teacherTimezone: zone, slots: [] };
+    return { teacherTimezone: zone, slots: [], maxWeeklyTimes: 0 };
   }
   const assessmentMinutes = terms.kind === 'assessment' ? terms.sessionDurationMinutes : undefined;
   const slots = (await store.offeredSlotsOf(tx, [pkg.teacherUserId], assessmentMinutes)).filter(
@@ -250,7 +253,28 @@ export async function bookingSlotsOf(
   const teacherTimezone =
     sharedZoneOf(offered) ?? (await store.teacherTimezone(tx, pkg.teacherUserId));
   if (teacherTimezone === null) throw new Error('booking.slots: the bookable teacher has no zone');
-  return { teacherTimezone, slots: offered.map((one) => bookingSlotOf(one)) };
+  return {
+    teacherTimezone,
+    slots: offered.map((one) => bookingSlotOf(one)),
+    maxWeeklyTimes: await maxWeeklyTimesOf(pkg, weeklyTimes, offered),
+  };
+}
+
+/**
+ * 006:T039 (SRS DEC-121; FR-766, FR-767): the most weekly times the sheet lets the student pick: the
+ * track's cap while the switch is on, one while it is off and for a package that is no programme's,
+ * never more than the distinct days of the offered times (one time a day, ADR 0028 D1); 0 with none.
+ * The hold checks the same under its locks.
+ */
+async function maxWeeklyTimesOf(
+  pkg: BookablePackage,
+  weeklyTimes: ((track: PackageTrack) => Promise<WeeklyTimesRule>) | undefined,
+  offered: readonly Offerable[],
+): Promise<number> {
+  if (offered.length === 0) return 0;
+  const { enabled, cap } = await weeklyTimesCapOf(pkg, weeklyTimes);
+  const days = new Set(offered.map(({ slot }) => slot.dayOfWeek)).size;
+  return Math.min(enabled ? cap : 1, days);
 }
 
 /**
@@ -327,7 +351,16 @@ export function createBookingServices({
         windowDays: windowDaysOf(settings),
       };
       return transactions.run((tx) =>
-        bookingSlotsOf(tx, store, student, input, clock, () => programmeAvailabilityOf(settings)),
+        bookingSlotsOf(
+          tx,
+          store,
+          student,
+          input,
+          clock,
+          () => programmeAvailabilityOf(settings),
+          // 006:T039: the switch and the track's cap of weekly times, as the hold reads them.
+          (track) => weeklyTimesRuleOf(settings, track),
+        ),
       );
     },
     programme: createProgrammeServices({

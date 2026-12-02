@@ -538,7 +538,7 @@ describe.each(STAGINGS)(
           placeHold(
             tx,
             { userId: other, gender: 'male' as RequesterGender },
-            { packageId: w.offer.packageId, slotId: w.mondaySlotId },
+            { packageId: w.offer.packageId, slotIds: [w.mondaySlotId] },
             {
               notices: NO_PUSH,
               terms: {

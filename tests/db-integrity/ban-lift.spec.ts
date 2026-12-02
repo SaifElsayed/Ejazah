@@ -170,7 +170,12 @@ async function confirmed(made: World, roles = true): Promise<World> {
       skipDuplicates: true,
     });
   }
-  await confirmEnrollment({ database, settings: worldSettings, notices: NO_PUSH, clock: () => NOW }).handle({
+  await confirmEnrollment({
+    database,
+    settings: worldSettings,
+    notices: NO_PUSH,
+    clock: () => NOW,
+  }).handle({
     paymentId: await order(made.enrollmentId),
   });
   return made;
@@ -284,7 +289,7 @@ async function otherStudentHold(w: World, on?: Transaction) {
     placeHold(
       tx,
       { userId: other, gender: 'female' as RequesterGender },
-      { packageId: w.packageId, slotId: w.slotId },
+      { packageId: w.packageId, slotIds: [w.slotId] },
       {
         notices: NO_PUSH,
         terms: {

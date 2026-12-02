@@ -21,9 +21,11 @@ import {
   type HoldTerms,
   type OrderStanding,
   placeHold,
+  type RefusalLog,
   releaseExpiredHolds,
   releaseHolds,
   reholdEnrollment,
+  slotTaken,
 } from './holds.service.js';
 import type { SlotOccupancy } from './slot-occupancy.service.js';
 
@@ -44,6 +46,7 @@ const OTHER = id(20);
 const PACKAGE = id(30);
 const SLOT = id(40);
 const ELSEWHERE = id(41);
+const THURSDAY_ID = SLOT;
 
 /** Tuesday 2026-11-03, 10:00 in Cairo. */
 const NOW = new Date('2026-11-03T08:00:00Z');
@@ -142,6 +145,30 @@ function storeOf(world: World) {
           active(hold) &&
           (hold.slotId === scope.slotId || hold.studentUserId === scope.studentUserId),
       ),
+    // 006:T039 (rule d): the placement reads around every slot it takes, and a release its groups.
+    activeHoldsOn: async (_tx, scope) =>
+      holds.filter(
+        (hold) =>
+          active(hold) &&
+          (scope.slotIds.includes(hold.slotId) || hold.studentUserId === scope.studentUserId),
+      ),
+    expiredHoldIdsOn: async (_tx, scope, at) =>
+      holds
+        .filter(
+          (hold) =>
+            active(hold) &&
+            hold.expiresAt <= at &&
+            (scope.slotIds.includes(hold.slotId) || hold.studentUserId === scope.studentUserId),
+        )
+        .map((hold) => hold.id)
+        .toSorted(),
+    groupMemberIds: async (_tx, ids) => {
+      const groups = new Set(
+        holds.filter((hold) => ids.includes(hold.id)).map((hold) => hold.groupId ?? hold.id),
+      );
+      const members = holds.filter((hold) => active(hold) && groups.has(hold.groupId ?? hold.id));
+      return [...new Set([...ids, ...members.map((hold) => hold.id)])].toSorted();
+    },
     markReleased: async (_tx, ids, at, reason) => {
       log.push(['release', [...ids]]);
       for (const hold of holds) {
@@ -197,16 +224,32 @@ const hold = (
   values: Partial<Hold> & Pick<Hold, 'slotId' | 'studentUserId'>,
 ): Hold => ({ id: holdId, enrollmentId: null, expiresAt: PAST, releasedAt: null, ...values });
 
-function place(world: World, request = { packageId: PACKAGE, slotId: SLOT }) {
+function place(
+  world: World,
+  request: { readonly packageId: string; readonly slotIds: readonly string[] } = {
+    packageId: PACKAGE,
+    slotIds: [SLOT],
+  },
+  weekly?: { readonly enabled: boolean; readonly cap: number },
+) {
   const fake = storeOf(world);
   const { programme } = world;
+  const lines: unknown[][] = [];
   const answer = placeHold(tx, { userId: STUDENT, gender: female }, request, {
-    terms: programme === undefined ? terms : { ...terms, programme: async () => programme },
+    terms: {
+      ...terms,
+      ...(programme === undefined ? {} : { programme: async () => programme }),
+      ...(weekly === undefined ? {} : { weeklyTimes: async () => weekly }),
+    },
     orders: fake.orders,
     store: fake.store,
     notices: NOTICES,
+    log: {
+      info: ((fields: unknown, message: string) =>
+        void lines.push([fields, message])) as RefusalLog['info'],
+    },
   });
-  return { ...fake, answer };
+  return { ...fake, answer, lines };
 }
 
 const writes = (log: unknown[][]) =>
@@ -298,13 +341,13 @@ describe('placeHold: SLOT_TAKEN and PREVIOUS_CHECKOUT', () => {
     const placing = place({
       holds: [hold(id(1), { slotId: SLOT, studentUserId: OTHER, expiresAt: LATER })],
     });
-    await expect(placing.answer).rejects.toEqual(new DomainError('SLOT_TAKEN'));
+    await expect(placing.answer).rejects.toEqual(slotTaken(SLOT));
     expect(writes(placing.log)).toEqual([]);
   });
 
   it('answers SLOT_TAKEN for a slot an enrollment occupies', async () => {
     const placing = place({ occupancy: new Map([[SLOT, { kind: 'taken' }]]) });
-    await expect(placing.answer).rejects.toEqual(new DomainError('SLOT_TAKEN'));
+    await expect(placing.answer).rejects.toEqual(slotTaken(SLOT));
     expect(placing.inserted).toEqual([]);
   });
 
@@ -314,7 +357,7 @@ describe('placeHold: SLOT_TAKEN and PREVIOUS_CHECKOUT', () => {
         { startsAt: new Date('2026-11-19T07:30:00Z'), endsAt: new Date('2026-11-19T08:30:00Z') },
       ],
     });
-    await expect(placing.answer).rejects.toEqual(new DomainError('SLOT_TAKEN'));
+    await expect(placing.answer).rejects.toEqual(slotTaken(SLOT));
     expect(placing.inserted).toHaveLength(1);
   });
 
@@ -583,7 +626,7 @@ describe('the payment pushes reach booking’s writer (005:T016, the note under 
     await placeHold(
       tx,
       { userId: STUDENT, gender: female },
-      { packageId: PACKAGE, slotId: SLOT },
+      { packageId: PACKAGE, slotIds: [SLOT] },
       { terms, orders: fake.orders, store: fake.store, notices: NOTICES },
     );
     expect(fake.events).toEqual([
@@ -667,7 +710,7 @@ describe('placeHold: a programme package, held as its assessment (006:T005; FR-7
         { startsAt: new Date('2026-11-05T07:20:00Z'), endsAt: new Date('2026-11-05T07:50:00Z') },
       ],
     });
-    await expect(inside.answer).rejects.toEqual(new DomainError('SLOT_TAKEN'));
+    await expect(inside.answer).rejects.toEqual(slotTaken(SLOT));
   });
 
   it('refuses while the switch is off or the fee is unset, CONFLICT with the cause, before the slot’s lock', async () => {
@@ -694,5 +737,216 @@ describe('placeHold: a programme package, held as its assessment (006:T005; FR-7
     const placing = place({});
     await placing.answer;
     expect(placing.offeredAsked).toEqual([undefined]);
+  });
+});
+
+// 006:T039 (B-MW lane c1; SRS DEC-121; FR-766 to FR-768, FR-770; ADR 0028 D2, D5): a booking holds
+// one to seven weekly times, one hold per time, grouped under the first; the refusals write nothing.
+describe('placeHold: the weekly times (006:T039)', () => {
+  const OPEN: ProgrammeAvailability = {
+    open: true,
+    assessmentPrice_piasters: piasters(20_000),
+    assessmentDurationMinutes: 30,
+  };
+  const SUNDAY = id(42);
+  const TUESDAY = id(43);
+  const SUNDAY_LATE = id(44);
+  const weekly = (dayOfWeek: number, slotId: string, startTimeLocal = '09:00:00'): OfferedSlot => ({
+    ...thursday,
+    id: slotId,
+    dayOfWeek,
+    startTimeLocal,
+  });
+  const sunday = weekly(0, SUNDAY);
+  const tuesday = weekly(2, TUESDAY);
+  const sundayLate = weekly(0, SUNDAY_LATE, '18:00:00');
+  const ON = { enabled: true, cap: 7 };
+  const programmeWorld = (slots: readonly OfferedSlot[], more: World = {}): World => ({
+    pkg: programmePackage,
+    programme: OPEN,
+    slots,
+    ...more,
+  });
+  const asking = (slotIds: readonly string[]) => ({ packageId: PACKAGE, slotIds });
+  const refusal = (cause: string) =>
+    expect.objectContaining({ code: 'CONFLICT', details: [{ path: 'cause', code: cause }] });
+
+  it('holds every time, the first the group lead and the rest naming it, all slots locked in one call in id order', async () => {
+    const placing = place(
+      programmeWorld([sunday, tuesday, thursday]),
+      asking([THURSDAY_ID, SUNDAY, TUESDAY]),
+      ON,
+    );
+    const placed = await placing.answer;
+    const [lead, ...rest] = placing.inserted;
+    expect(placing.inserted.map(({ slotId }) => slotId)).toEqual([THURSDAY_ID, SUNDAY, TUESDAY]);
+    expect(lead?.groupId).toBeUndefined();
+    expect(rest.map(({ groupId }) => groupId)).toEqual([lead?.id, lead?.id]);
+    expect(placed.holdId).toBe(lead?.id);
+    expect(placing.log).toContainEqual([
+      'lock',
+      'availability_slots',
+      [SLOT, SUNDAY, TUESDAY].toSorted(),
+    ]);
+    expect(
+      placing.log.filter(([kind, table]) => kind === 'lock' && table === 'availability_slots'),
+    ).toHaveLength(1);
+  });
+
+  it('answers the earliest chosen time after the lead as the first session (FR-770)', async () => {
+    // Tuesday 2026-11-03 10:00 Cairo, lead 24 hours: Thursday the 5th comes before Sunday the 8th.
+    const placing = place(programmeWorld([sunday, thursday]), asking([SUNDAY, THURSDAY_ID]), ON);
+    const placed = await placing.answer;
+    expect(placed.firstSession.requestedLocalDate).toBe('2026-11-05');
+    expect(placed.slot.id).toBe(THURSDAY_ID);
+    expect(placed.slots.map(({ id: one }) => one)).toEqual([SUNDAY, THURSDAY_ID]);
+  });
+
+  it('refuses two times on one day weekly_times_same_day, writing nothing, logged with ids and the cause', async () => {
+    const placing = place(
+      programmeWorld([sunday, sundayLate, tuesday]),
+      asking([SUNDAY, SUNDAY_LATE]),
+      ON,
+    );
+    await expect(placing.answer).rejects.toEqual(refusal('weekly_times_same_day'));
+    expect(writes(placing.log)).toEqual([]);
+    expect(placing.lines).toEqual([
+      [
+        {
+          studentUserId: STUDENT,
+          teacherUserId: TEACHER,
+          slotIds: [SUNDAY, SUNDAY_LATE],
+          cause: 'weekly_times_same_day',
+        },
+        'A booking of weekly times was refused',
+      ],
+    ]);
+  });
+
+  it('refuses more times than the track’s cap weekly_times_above_cap, before the slots’ lock', async () => {
+    const placing = place(
+      programmeWorld([sunday, tuesday, thursday]),
+      asking([SUNDAY, TUESDAY, THURSDAY_ID]),
+      { enabled: true, cap: 2 },
+    );
+    await expect(placing.answer).rejects.toEqual(refusal('weekly_times_above_cap'));
+    expect(writes(placing.log)).toEqual([]);
+    expect(
+      placing.log.some(([kind, table]) => kind === 'lock' && table === 'availability_slots'),
+    ).toBe(false);
+  });
+
+  it('refuses more times than the teacher’s free days weekly_times_above_cap (FR-767)', async () => {
+    // Free on two days only (Sunday twice, Tuesday): three times asked.
+    const placing = place(
+      programmeWorld([sunday, sundayLate, tuesday]),
+      asking([SUNDAY, SUNDAY_LATE, TUESDAY]),
+      ON,
+    );
+    await expect(placing.answer).rejects.toEqual(refusal('weekly_times_above_cap'));
+    expect(writes(placing.log)).toEqual([]);
+  });
+
+  it('refuses more than one time while the switch is off weekly_times_disabled; one time still books', async () => {
+    const off = { enabled: false, cap: 7 };
+    const two = place(programmeWorld([sunday, tuesday]), asking([SUNDAY, TUESDAY]), off);
+    await expect(two.answer).rejects.toEqual(refusal('weekly_times_disabled'));
+    expect(writes(two.log)).toEqual([]);
+    const one = place(programmeWorld([sunday, tuesday]), asking([SUNDAY]), off);
+    const placed = await one.answer;
+    expect(placed.holdId).toBe(one.inserted[0]?.id);
+    expect(one.inserted).toHaveLength(1);
+  });
+
+  it('refuses times of two zones weekly_times_mixed_zones', async () => {
+    const riyadh = { ...tuesday, timezone: 'Asia/Riyadh' };
+    const placing = place(programmeWorld([sunday, riyadh]), asking([SUNDAY, TUESDAY]), ON);
+    await expect(placing.answer).rejects.toEqual(refusal('weekly_times_mixed_zones'));
+    expect(writes(placing.log)).toEqual([]);
+  });
+
+  it('refuses a time another student holds SLOT_TAKEN with its slot id, writing nothing', async () => {
+    const placing = place(
+      programmeWorld([sunday, tuesday], {
+        holds: [hold(id(1), { slotId: TUESDAY, studentUserId: OTHER, expiresAt: LATER })],
+      }),
+      asking([SUNDAY, TUESDAY]),
+      ON,
+    );
+    await expect(placing.answer).rejects.toEqual(
+      expect.objectContaining({ code: 'SLOT_TAKEN', details: [{ path: 'slotId', code: TUESDAY }] }),
+    );
+    expect(writes(placing.log)).toEqual([]);
+  });
+
+  it('refuses a time an enrollment occupies SLOT_TAKEN with its slot id', async () => {
+    const placing = place(
+      programmeWorld([sunday, tuesday], { occupancy: new Map([[TUESDAY, { kind: 'taken' }]]) }),
+      asking([SUNDAY, TUESDAY]),
+      ON,
+    );
+    await expect(placing.answer).rejects.toEqual(
+      expect.objectContaining({ code: 'SLOT_TAKEN', details: [{ path: 'slotId', code: TUESDAY }] }),
+    );
+    expect(placing.inserted).toEqual([]);
+  });
+
+  it('refuses several times on a package that is no programme’s weekly_times_above_cap (one time)', async () => {
+    const placing = place(
+      { slots: [{ ...sunday, durationMinutes: 60 }, thursday] },
+      asking([SUNDAY, THURSDAY_ID]),
+      ON,
+    );
+    await expect(placing.answer).rejects.toEqual(refusal('weekly_times_above_cap'));
+  });
+});
+
+describe('releaseHolds: a group is released together (006:T039, ADR 0028 D2)', () => {
+  it('releases every hold of the group of the one named, locked in one call, and cancels its enrollment once', async () => {
+    const fake = storeOf({
+      holds: [
+        hold(id(1), { slotId: SLOT, studentUserId: STUDENT, enrollmentId: id(5) }),
+        {
+          ...hold(id(2), { slotId: ELSEWHERE, studentUserId: STUDENT, enrollmentId: id(5) }),
+          groupId: id(1),
+        },
+        hold(id(3), { slotId: id(45), studentUserId: OTHER }),
+      ],
+      pending: [id(5)],
+    });
+    const answer = await releaseHolds(tx, [id(2)], 'checkout_abandoned', {
+      at: NOW,
+      orders: fake.orders,
+      store: fake.store,
+    });
+    expect(answer.released).toEqual([id(1), id(2)]);
+    expect(fake.log).toContainEqual(['lock', 'slot_holds', [id(1), id(2)]]);
+    expect([...fake.cancelled]).toEqual([[id(5), 'checkout_abandoned']]);
+    expect(fake.holds.find(({ id: one }) => one === id(3))?.releasedAt).toBeNull();
+  });
+});
+
+// 006:T039 (B-MW lane c1, the coordinator's handover from lane c2; ADR 0028 D2; FR-BOOK-9): the
+// confirm job's re-hold names every current weekly time of the enrollment (`slotIds`); the re-hold
+// places one group, the enrollment's own `slot_id` its lead, every hold linked to the enrollment,
+// after releasing the expired holds on every time and the student's own.
+describe('reholdEnrollment: every weekly time, one group (006:T039)', () => {
+  it('holds each time once, the enrollment’s slot the lead and the others naming it, after the expired ones on any time', async () => {
+    const fake = storeOf({
+      holds: [hold(id(1), { slotId: ELSEWHERE, studentUserId: OTHER, enrollmentId: id(7) })],
+      pending: [id(7)],
+    });
+    const holdId = await reholdEnrollment(
+      tx,
+      { id: id(5), slotId: SLOT, slotIds: [ELSEWHERE, SLOT], studentUserId: STUDENT },
+      { terms, orders: fake.orders, store: fake.store, notices: NOTICES },
+    );
+    const [lead, follower] = fake.inserted;
+    expect(fake.inserted.map(({ slotId }) => slotId)).toEqual([SLOT, ELSEWHERE]);
+    expect(lead?.groupId).toBeUndefined();
+    expect(follower?.groupId).toBe(lead?.id);
+    expect(fake.inserted.map(({ enrollmentId }) => enrollmentId)).toEqual([id(5), id(5)]);
+    expect(holdId).toBe(lead?.id);
+    expect(fake.holds.find((one) => one.id === id(1))?.releaseReason).toBe('expired');
   });
 });

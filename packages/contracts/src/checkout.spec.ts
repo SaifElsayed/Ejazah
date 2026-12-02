@@ -23,6 +23,7 @@ import {
   checkoutStatusOutput,
   checkoutSummary,
   enrollmentCancellationReason,
+  holdSlotIdsOf,
   enrollmentSession,
   enrollmentStatus,
   paymentStatus,
@@ -578,5 +579,45 @@ describe('the enums mirror the database’s (ERD §7, base.prisma)', () => {
 
   it('an order’s status', () => {
     expect(paymentStatus.options).toEqual(['created', 'paid', 'failed', 'expired', 'refunded']);
+  });
+});
+
+// 006:T039 (B-MW lane c1; SRS DEC-121; FR-766 to FR-768; ADR 0028 D2): the hold takes the student's
+// weekly times, one to seven distinct slots; an old app's one `slotId` is read as one time.
+describe('checkout.hold takes the weekly times (006:T039)', () => {
+  const slots = [1, 2, 3, 4, 5, 6, 7, 8].map(
+    (n) => `0199d0a0-0000-7000-8000-0000000000b${String(n)}`,
+  );
+
+  it('takes one to seven slots as `slotIds`, in the order sent', () => {
+    for (const count of [1, 2, 7]) {
+      const slotIds = slots.slice(0, count);
+      expect(
+        checkoutHoldInput.parse({ packageId: ids.package, slotIds, idempotencyKey: attempt }),
+      ).toEqual({ packageId: ids.package, slotIds, idempotencyKey: attempt });
+    }
+  });
+
+  it('reads an old app’s `slotId` as one time', () => {
+    const sent = { packageId: ids.package, slotId: ids.slot, idempotencyKey: attempt };
+    expect(holdSlotIdsOf(checkoutHoldInput.parse(sent))).toEqual([ids.slot]);
+    expect(holdSlotIdsOf({ slotIds: [ids.slot, slots[1] ?? ''] })).toEqual([ids.slot, slots[1]]);
+  });
+
+  it('refuses none, eight, a repeated slot, a slot that is no id, and both names at once', () => {
+    for (const body of [
+      { slotIds: [] },
+      { slotIds: slots },
+      { slotIds: [slots[0], slots[0]] },
+      { slotIds: [slots[0], 'sunday-5pm'] },
+      { slotIds: [slots[0]], slotId: slots[1] },
+      {},
+    ]) {
+      expect(
+        checkoutHoldInput.safeParse({ packageId: ids.package, idempotencyKey: attempt, ...body })
+          .success,
+        JSON.stringify(body),
+      ).toBe(false);
+    }
   });
 });

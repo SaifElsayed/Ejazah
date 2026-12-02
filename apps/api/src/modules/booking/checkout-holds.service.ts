@@ -33,6 +33,10 @@
 // is still payable (`created`, before its `expires_at`), a new checkout is refused
 // `PREVIOUS_CHECKOUT` `payable` with its enrollment and expiry, read through payments' answer under
 // the student's account; `programme.pay` refuses the other way (`programmes.service.ts`).
+//
+// 006:T039 (ADR 0028 D2). A checkout of several weekly times is its group's lead: the student's
+// current hold, Retry's and the order's are the lead's. A new checkout releases the old one's whole
+// group, locked in one call, and places every time asked.
 import type { CheckoutSummary } from '@ijazah/contracts';
 import { toPlainNumber } from '@ijazah/money';
 import type { Occurrence } from '@ijazah/time';
@@ -57,10 +61,11 @@ import {
 } from './checkout-holds.repository.js';
 import {
   activeHoldsByIds,
-  activeHoldsOf,
+  activeHoldsOn,
+  groupMemberIds,
   type HeldRow,
-  type HoldScope,
   lockRows,
+  type PlacementScope,
 } from './holds.repository.js';
 import type { PaymentOutcomeNotices } from './payment-outcome-notices.port.js';
 import { activeProgrammeSlotsOf } from './programmes.repository.js';
@@ -151,8 +156,10 @@ export interface CheckoutHoldStore {
   packageOf(tx: Transaction, packageId: string): Promise<BookablePackage | null>;
   ownActiveHold(tx: Transaction, studentUserId: string): Promise<HeldRow | null>;
   activeHoldsByIds(tx: Transaction, ids: readonly string[]): Promise<readonly HeldRow[]>;
-  /** 005:T016: the active holds on the slot and of the student, read with no lock. */
-  activeHoldsOf(tx: Transaction, scope: Required<HoldScope>): Promise<readonly HeldRow[]>;
+  /** 005:T016, 006:T039: the active holds on the slots and of the student, read with no lock. */
+  activeHoldsOn(tx: Transaction, scope: PlacementScope): Promise<readonly HeldRow[]>;
+  /** 006:T039 (ADR 0028 D2): the ids with every active hold of their groups. */
+  groupMemberIds(tx: Transaction, holdIds: readonly string[]): Promise<readonly string[]>;
   teacherPackageOf(
     tx: Transaction,
     teacherUserId: string,
@@ -190,7 +197,8 @@ export const checkoutHoldStore: CheckoutHoldStore = {
   packageOf: bookablePackageOf,
   ownActiveHold,
   activeHoldsByIds,
-  activeHoldsOf,
+  activeHoldsOn,
+  groupMemberIds,
   teacherPackageOf,
   teacherName: checkoutTeacherName,
   programmeEnrollmentsOf: async (tx, studentUserId) =>
@@ -285,7 +293,8 @@ async function releaseOwnHold(
   const now = dependencies.terms.now;
   const own = await store.ownActiveHold(tx, studentUserId);
   if (own === null || own.expiresAt.getTime() <= now.getTime()) return;
-  await store.lockRows(tx, 'slot_holds', [own.id]);
+  // 006:T039 (ADR 0028 D2): the checkout's whole group, in one call in id order.
+  await store.lockRows(tx, 'slot_holds', await store.groupMemberIds(tx, [own.id]));
   const [held] = await store.activeHoldsByIds(tx, [own.id]);
   if (held === undefined) return;
   if (held.enrollmentId !== null) {
@@ -343,10 +352,11 @@ export async function placeCheckoutHold(
       await placementAccounts(tx, store, {
         studentUserId: student.userId,
         teacherUserId: named.teacherUserId,
-        slotId: request.slotId,
+        slotIds: request.slotIds,
       }),
     );
-    await store.lockRows(tx, 'availability_slots', [request.slotId]);
+    // 006:T039 (kernel.md): every time of the request in one call, in id order.
+    await store.lockRows(tx, 'availability_slots', [...new Set(request.slotIds)].sort());
     await refuseOverProgrammeOrder(tx, store, student.userId, dependencies);
     await releaseOwnHold(tx, store, student.userId, dependencies);
   }

@@ -511,7 +511,7 @@ describe('P1: checkout.hold against the offer for the same teacher and student (
           await placeHold(
             tx,
             { userId: confirmed.studentId, gender: FEMALE },
-            { packageId, slotId },
+            { packageId, slotIds: [slotId] },
             {
               notices: NO_PUSH,
               terms: {

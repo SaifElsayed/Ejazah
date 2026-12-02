@@ -102,7 +102,7 @@ import type {
   ProgrammePayInput,
   ProgrammeRenewInput,
 } from '@ijazah/contracts';
-import { teacherSharePercent } from '@ijazah/contracts';
+import { holdSlotIdsOf, teacherSharePercent } from '@ijazah/contracts';
 import {
   type Piasters,
   piasters,
@@ -326,7 +326,7 @@ export interface CheckoutSteps {
   placeHold(
     tx: Transaction,
     student: CheckoutStudent,
-    request: { readonly packageId: string; readonly slotId: string },
+    request: { readonly packageId: string; readonly slotIds: readonly string[] },
     dependencies: {
       readonly terms: HoldTerms;
       readonly orders: OrderStandings;
@@ -429,7 +429,9 @@ export function checkoutStepsOver(
     enrollmentStatus: (tx, studentUserId, enrollmentId) =>
       enrollmentStatusOf(tx, studentUserId, enrollmentId),
     payTarget: (tx, request, quoted) => payTargetOf(tx, request, quoted, pay),
-    enrollOnHold: (tx, target, enrolment) => enrollOnHold(tx, target, enrolment, pay),
+    enrollOnHold: async (tx, target, enrolment) => {
+      await enrollOnHold(tx, target, enrolment, pay);
+    },
     transaction: (work) => database.$transaction(work),
     teacherName: checkoutTeacherName,
     placeHold: (tx, student, request, dependencies) =>
@@ -568,12 +570,19 @@ export class CheckoutService {
 
   /** `checkout.hold` (FR-351 to FR-353, FR-BOOK-12, FR-357). */
   async hold(student: CheckoutStudent, input: CheckoutHoldInput): Promise<CheckoutHoldOutput> {
-    const { packageId, slotId } = input;
+    const { packageId } = input;
+    // 006:T039 (FR-766): the weekly times, the old `slotId` read as one; one time is keyed as the
+    // old request was, so a key kept across the change answers its first outcome.
+    const slotIds = holdSlotIdsOf(input);
+    const [only] = slotIds;
     const request = {
       scope: 'checkout.hold' as const,
       key: input.idempotencyKey,
       actorId: student.userId,
-      input: { packageId, slotId },
+      input:
+        slotIds.length === 1 && only !== undefined
+          ? { packageId, slotId: only }
+          : { packageId, slotIds: [...slotIds] },
     };
     const stored = await this.#idempotency.completed<StoredHold>(request);
     if (stored !== undefined) return this.#namedAgain(student, stored);
@@ -590,7 +599,7 @@ export class CheckoutService {
             const held = await this.#steps.placeHold(
               tx,
               student,
-              { packageId, slotId },
+              { packageId, slotIds },
               {
                 terms,
                 orders: orderStandingsOf,
@@ -938,10 +947,7 @@ export class CheckoutService {
   ): Promise<Pick<AssessmentOrder, 'teacherShareRatePercent' | 'halfReleaseRatePercent'>> {
     const teacherShareRatePercent =
       kind === 'assessment'
-        ? await this.#settings.read(
-            ASSESSMENT_TEACHER_SHARE_SETTING,
-            assessmentTeacherSharePercent,
-          )
+        ? await this.#settings.read(ASSESSMENT_TEACHER_SHARE_SETTING, assessmentTeacherSharePercent)
         : await this.#settings.read(TEACHER_SHARE_SETTING, teacherSharePercent);
     // 003:T105 (Q-4 (a)): the ijazah half's percent, read now on an `ijazah_track` order only and
     // kept on it, so a running package keeps the percent it started with (ADR 0025 D6).

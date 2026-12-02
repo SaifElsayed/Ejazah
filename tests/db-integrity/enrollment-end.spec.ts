@@ -316,7 +316,7 @@ async function holdOn(made: World): Promise<string> {
       const placed = await placeHold(
         tx,
         { userId: studentId, gender: FEMALE },
-        { packageId: made.packageId, slotId: made.slotId },
+        { packageId: made.packageId, slotIds: [made.slotId] },
         {
           notices: NO_PUSH,
           terms: {

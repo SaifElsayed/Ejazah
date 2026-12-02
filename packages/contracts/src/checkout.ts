@@ -12,7 +12,7 @@
 // checkout's address leaves the server only on `pay`, `retry` and `continue` (data-model §2.4.1).
 import { z } from 'zod';
 
-import { sessionPreview } from './booking.js';
+import { sessionPreview, weeklySlotIds } from './booking.js';
 import { subjectSummary } from './catalog.js';
 import { idempotencyKey } from './idempotency-key.js';
 import { calendarDate, timeZone } from './onboarding.js';
@@ -89,11 +89,29 @@ export const enrollmentSession = z.object({
   endsAt: z.iso.datetime(),
 });
 
-export const checkoutHoldInput = z.object({
-  packageId: z.uuid(),
-  slotId: z.uuid(),
-  idempotencyKey,
-});
+/**
+ * 006:T039 (B-MW lane c1; SRS DEC-121; FR-766): the package and the student's weekly times,
+ * `slotIds`, one to seven. An app built before sends one `slotId`, read as one time (R-API-9: the
+ * field stays, now optional); never both. The server reads them through `holdSlotIdsOf`.
+ */
+export const checkoutHoldInput = z
+  .object({
+    packageId: z.uuid(),
+    slotIds: weeklySlotIds.optional(),
+    slotId: z.uuid().optional(),
+    idempotencyKey,
+  })
+  .refine(({ slotIds, slotId }) => (slotIds === undefined) !== (slotId === undefined), {
+    message: 'Name the times as `slotIds`, or one as `slotId`',
+  });
+
+/** 006:T039: the hold's weekly times as sent: `slotIds`, or an old app's one `slotId` as one time. */
+export function holdSlotIdsOf(
+  input: Pick<z.infer<typeof checkoutHoldInput>, 'slotIds' | 'slotId'>,
+): readonly string[] {
+  if (input.slotIds !== undefined) return input.slotIds;
+  return input.slotId === undefined ? [] : [input.slotId];
+}
 
 /**
  * Pay is accepted before this instant and refused from it (`HOLD_EXPIRED`): the hold's expiry minus

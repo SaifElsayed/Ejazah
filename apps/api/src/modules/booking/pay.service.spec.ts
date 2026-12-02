@@ -85,6 +85,9 @@ interface World {
   readonly studentActive?: boolean;
   /** 006:T009 (Q-C5 (a)): the student's payable programme order; none by default. */
   readonly programmeOrder?: { readonly enrollmentId: string; readonly expiresAt: Date };
+  /** 006:T039: the hold's group (the hold alone by default) and the slots by id. */
+  readonly group?: readonly { readonly id: string; readonly slotId: string }[];
+  readonly slots?: readonly SlotRow[];
 }
 
 function setUp(world: World = {}) {
@@ -98,7 +101,12 @@ function setUp(world: World = {}) {
     studentHold: async () => (world.hold === undefined ? openHold : world.hold),
     packageTeacher: async () => (current?.isActive === true ? TEACHER : null),
     teacherPackageOf: async () => current,
-    slotById: async () => slot,
+    slotById: async (_tx, slotId) =>
+      (world.slots ?? [slot]).find((one) => one.id === slotId) ?? null,
+    // 006:T039 (rule d): the hold's group, linked and written as the enrollment's times.
+    groupHoldsOf: async () => world.group ?? [{ id: HOLD, slotId: SLOT }],
+    insertEnrollmentTimes: async (_tx, enrollmentId, times) =>
+      void log.push(['times', enrollmentId, times.map((one) => ({ ...one }))]),
     visible: async (_tx, _requester, _teacher, purpose) =>
       purpose === 'discover' ? (world.visible ?? true) : (world.bookable ?? true),
     studentActive: async () => world.studentActive ?? true,
@@ -106,7 +114,7 @@ function setUp(world: World = {}) {
       log.push(['insert enrollment', enrollment.id]);
       written.push(enrollment);
     },
-    linkActiveHold: async (_tx, hold, enrollmentId) => {
+    linkActiveGroup: async (_tx, hold, enrollmentId) => {
       log.push(['link', hold.id, enrollmentId]);
       return world.linked ?? true;
     },
@@ -269,6 +277,8 @@ describe('enrollOnHold: under the locks (FR-354, T005)', () => {
       ['lock', 'slot_holds', [HOLD]],
       ['insert enrollment', ENROLLMENT],
       ['link', HOLD, ENROLLMENT],
+      // 006:T039 (rule d): the enrollment's one weekly time.
+      ['times', ENROLLMENT, [{ slotId: SLOT, dayOfWeek: 4, position: 1 }]],
     ]);
     expect(written).toEqual([
       {
@@ -520,5 +530,111 @@ describe('checkout.pay while a programme order is payable (006:T009, Q-C5 (a))',
     ).resolves.toMatchObject({ kind: 'package' });
     await enrol(store);
     expect(written).toHaveLength(1);
+  });
+});
+
+// 006:T039 (B-MW lane c1; ADR 0028 D1, D2; SRS DEC-121; FR-768, FR-770; kernel.md): Pay on a
+// checkout of several weekly times locks all its times and all its holds, each table in one call,
+// writes the enrollment on the earliest time after the lead (the assessment's), its times in the
+// order their first sessions fall, and links the whole group, or nothing.
+describe('enrollOnHold: a checkout of several weekly times (006:T039)', () => {
+  const SUNDAY = id(42);
+  const TUESDAY = id(43);
+  const timeOf = (slotId: string, dayOfWeek: number, durationMinutes = 60) =>
+    ({ ...slot, id: slotId, dayOfWeek, durationMinutes }) as unknown as SlotRow;
+  const slots = [timeOf(SUNDAY, 0), timeOf(TUESDAY, 2), slot];
+  const group = [
+    { id: HOLD, slotId: SUNDAY },
+    { id: id(51), slotId: TUESDAY },
+    { id: id(52), slotId: SLOT },
+  ];
+  const programmePackage: PackageRow = {
+    id: PACKAGE,
+    subject: { id: id(5), nameAr: 'تجويد', nameEn: 'Tajweed' },
+    track: 'ijazah_track',
+    isProgramme: true,
+    isActive: true,
+    prices: {
+      m30_piasters: piasters(20_000),
+      m45_piasters: piasters(28_000),
+      m60_piasters: piasters(35_000),
+    },
+  };
+  const OPEN: ProgrammeAvailability = {
+    open: true,
+    assessmentPrice_piasters: piasters(20_000),
+    assessmentDurationMinutes: 30,
+  };
+  const seenAssessment: QuotedSummary = {
+    price_piasters: piasters(20_000),
+    sessionCount: 1,
+    sessionDurationMinutes: 30,
+    track: 'ijazah_track',
+  };
+  const hold: PayHoldRow = { ...openHold, slotId: SUNDAY, sessionCount: 1 };
+  const payTarget: PayTarget = {
+    hold,
+    packageId: PACKAGE,
+    teacherUserId: TEACHER,
+    kind: 'assessment',
+    price_piasters: null,
+  };
+  const world: World = { pkg: programmePackage, hold, group, slots };
+
+  it('locks every time in one call and every hold of the group in one call, each in id order', async () => {
+    const { store, log } = setUp(world);
+    await enrol(store, seenAssessment, async () => OPEN, payTarget);
+    expect(log.slice(0, 3)).toEqual([
+      ['lock', 'users', [STUDENT, TEACHER]],
+      ['lock', 'availability_slots', [SLOT, SUNDAY, TUESDAY].toSorted()],
+      ['lock', 'slot_holds', [HOLD, id(51), id(52)]],
+    ]);
+  });
+
+  it('writes the enrollment on the earliest time after the lead and its times in that order', async () => {
+    // Tuesday 2026-11-03 10:00 Cairo, lead 24 hours: Thursday 5th, Sunday 8th, Tuesday 10th.
+    const { store, log, written } = setUp(world);
+    await enrol(store, seenAssessment, async () => OPEN, payTarget);
+    expect(written).toEqual([
+      expect.objectContaining({ slotId: SLOT, quotedFirstSessionLocalDate: '2026-11-05' }),
+    ]);
+    expect(log.slice(3)).toEqual([
+      ['insert enrollment', ENROLLMENT],
+      ['link', HOLD, ENROLLMENT],
+      [
+        'times',
+        ENROLLMENT,
+        [
+          { slotId: SLOT, dayOfWeek: 4, position: 1 },
+          { slotId: SUNDAY, dayOfWeek: 0, position: 2 },
+          { slotId: TUESDAY, dayOfWeek: 2, position: 3 },
+        ],
+      ],
+    ]);
+  });
+
+  it('refuses HOLD_EXPIRED when the group is no longer whole and open, writing no time', async () => {
+    const { store, log } = setUp({ ...world, linked: false });
+    const error = await refusal(enrol(store, seenAssessment, async () => OPEN, payTarget));
+    expect(error.code).toBe('HOLD_EXPIRED');
+    expect(log.some(([kind]) => kind === 'times')).toBe(false);
+  });
+
+  it('refuses SUMMARY_CHANGED when one of the times is now shorter than the assessment', async () => {
+    const short = [timeOf(SUNDAY, 0), timeOf(TUESDAY, 2, 30), slot];
+    const { store, written } = setUp({ ...world, slots: short });
+    const error = await refusal(
+      enrol(
+        store,
+        { ...seenAssessment, sessionDurationMinutes: 45 },
+        async () => ({
+          ...OPEN,
+          assessmentDurationMinutes: 45,
+        }),
+        payTarget,
+      ),
+    );
+    expect(error.code).toBe('SUMMARY_CHANGED');
+    expect(written).toEqual([]);
   });
 });

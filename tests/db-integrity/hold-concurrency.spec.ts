@@ -207,7 +207,7 @@ function placeAlone(who: string, on: Offer): Promise<string> {
         await placeHold(
           tx,
           studentOf(who),
-          { packageId: on.packageId, slotId: on.slotId },
+          { packageId: on.packageId, slotIds: [on.slotId] },
           { terms, orders: orderStandingsOf, notices: NO_PUSH },
         )
       ).holdId,
@@ -315,7 +315,10 @@ describe('a refused hold keeps nothing (FR-351, T033)', () => {
       ),
     );
     expect(sheet.slots).toEqual([]);
-    await expect(placeAlone(who, on)).rejects.toEqual(new DomainError('SLOT_TAKEN'));
+    // 006:T039 (rule d): the refusal names its slot.
+    await expect(placeAlone(who, on)).rejects.toEqual(
+      new DomainError('SLOT_TAKEN', undefined, { details: [{ path: 'slotId', code: on.slotId }] }),
+    );
     expect(await activeHolds({ slotId: on.slotId })).toBe(0);
     expect(await database.slotHold.count({ where: { studentUserId: who } })).toBe(0);
   });
@@ -422,7 +425,7 @@ describe("a teacher's ban racing a booking of the teacher's slot (the note under
     placeHold(
       tx,
       studentOf(who),
-      { packageId: on.packageId, slotId: on.slotId },
+      { packageId: on.packageId, slotIds: [on.slotId] },
       { terms, orders: orderStandingsOf, notices: NO_PUSH },
     );
 
@@ -474,7 +477,7 @@ describe("a teacher's ban racing a booking of the teacher's slot (the note under
           placeHold(
             tx,
             studentOf(who),
-            { packageId: on.packageId, slotId: on.slotId },
+            { packageId: on.packageId, slotIds: [on.slotId] },
             { terms, orders: orderStandingsOf, store: pausing, notices: NO_PUSH },
           ),
         OPTIONS,

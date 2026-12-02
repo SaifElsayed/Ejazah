@@ -9,10 +9,13 @@ import type { HeldRow } from './holds.repository.js';
 
 type Client = Pick<Transaction, 'slotHold' | 'enrollment'>;
 
-/** The student's active hold, expired or not, or null: at most one (ERD §15 rule 18). */
+/**
+ * The student's active hold, expired or not, or null: at most one (ERD §15 rule 18). 006:T039 (ADR
+ * 0028 D2, rule 96): the lead of the student's one active group, which stands for the checkout.
+ */
 export function ownActiveHold(tx: Client, studentUserId: string): Promise<HeldRow | null> {
   return tx.slotHold.findFirst({
-    where: { studentUserId, releasedAt: null },
+    where: { studentUserId, releasedAt: null, groupId: { equals: tx.slotHold.fields.id } },
     select: {
       id: true,
       slotId: true,
@@ -23,10 +26,13 @@ export function ownActiveHold(tx: Client, studentUserId: string): Promise<HeldRo
   });
 }
 
-/** The active hold linked to the enrollment, or null (ADR 0010 D2). */
+/**
+ * The active hold linked to the enrollment, or null (ADR 0010 D2). 006:T039: its group's lead, which
+ * Retry's order is recorded on; every hold of the group is linked to the enrollment together.
+ */
 export function activeHoldOfEnrollment(tx: Client, enrollmentId: string): Promise<HeldRow | null> {
   return tx.slotHold.findFirst({
-    where: { enrollmentId, releasedAt: null },
+    where: { enrollmentId, releasedAt: null, groupId: { equals: tx.slotHold.fields.id } },
     orderBy: { id: 'desc' },
     select: {
       id: true,
@@ -105,10 +111,13 @@ export interface CurrentHoldRow {
   readonly expiresAt: Date;
 }
 
-/** The student's active hold, expired or not, with its package and slot, or null: at most one (rule 18). */
+/**
+ * The student's active hold, expired or not, with its package and slot, or null: at most one (rule
+ * 18). 006:T039: the lead of the student's one active group.
+ */
 export function ownCurrentHold(tx: Client, studentUserId: string): Promise<CurrentHoldRow | null> {
   return tx.slotHold.findFirst({
-    where: { studentUserId, releasedAt: null },
+    where: { studentUserId, releasedAt: null, groupId: { equals: tx.slotHold.fields.id } },
     select: { id: true, packageId: true, slotId: true, enrollmentId: true, expiresAt: true },
   });
 }

@@ -337,8 +337,10 @@ async function causeOf(call: Promise<unknown>): Promise<string> {
   try {
     return `answered ${JSON.stringify(await call)}`;
   } catch (error: unknown) {
-    const details = (error as { details?: readonly { code: string }[] }).details;
-    return details?.[0]?.code ?? (error as { code?: string }).code ?? String(error);
+    const details = (error as { details?: readonly { path: string; code: string }[] }).details;
+    // 006:T039 (rule d): SLOT_TAKEN's detail names its slot, not a cause.
+    const cause = details?.find(({ path }) => path !== 'slotId');
+    return cause?.code ?? (error as { code?: string }).code ?? String(error);
   }
 }
 
@@ -997,7 +999,7 @@ describe('programmes.reopen against a new booking of the same weekly time (006:T
           await placeHold(
             tx as Transaction,
             { userId: other.studentId, gender: 'male' as RequesterGender },
-            { packageId: other.packageId, slotId: world.slotId },
+            { packageId: other.packageId, slotIds: [world.slotId] },
             { terms, orders: orderStandingsOf, notices: NO_PUSH },
           );
         } finally {
@@ -1055,7 +1057,7 @@ describe('programmes.reopen against a new booking of the same weekly time (006:T
         placeHold(
           tx as Transaction,
           { userId: other.studentId, gender: 'male' as RequesterGender },
-          { packageId: other.packageId, slotId: world.slotId },
+          { packageId: other.packageId, slotIds: [world.slotId] },
           { terms, orders: orderStandingsOf, notices: NO_PUSH },
         ),
       ),

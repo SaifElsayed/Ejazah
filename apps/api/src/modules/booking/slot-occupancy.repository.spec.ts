@@ -19,6 +19,12 @@ interface Closed {
   readonly slotId: string;
   readonly status: 'cancelled' | 'terminated_no_show';
   readonly cancellationReason: string | null;
+  /** 006:T039: its weekly times on the slots asked; none by default. */
+  readonly weeklyTimes?: readonly {
+    readonly slotId: string;
+    readonly replacedAt: Date | null;
+    readonly heldUntilAt: Date | null;
+  }[];
 }
 
 interface Case {
@@ -35,9 +41,19 @@ interface Case {
 function world(closed: readonly Closed[], cases: Readonly<Record<string, readonly Case[]>>) {
   const caseReads: string[][] = [];
   let enrollmentReads = 0;
+  let timeReads = 0;
   const tx = {
     slotHold: { findMany: async () => [] },
     enrollment: { findMany: async () => (enrollmentReads++ === 0 ? [] : closed) },
+    // 006:T039 (rule d): the closed enrollments' weekly times, read after the live ones (none).
+    enrollmentSlot: {
+      findMany: async () =>
+        timeReads++ === 0
+          ? []
+          : closed.flatMap(({ weeklyTimes = [], ...enrollment }) =>
+              weeklyTimes.map((time) => ({ ...time, enrollment })),
+            ),
+    },
     dispute: {
       findMany: async ({ where }: { where: { enrollmentId: string | { in: string[] } } }) => {
         const asked =
@@ -131,5 +147,30 @@ describe("slotUses reading the held closings' cases (T070 A1)", () => {
     const uses = await slotUses(tx, slots, windowDays);
     expect(taken(uses, slots)).toEqual([id(1), id(4), id(5)]);
     expect(caseReads.flat().sort()).toEqual(closed.map(({ id: enrollmentId }) => enrollmentId));
+  });
+});
+
+// 006:T039 (B-MW lane c1; ADR 0028 D1): a held closing holds every weekly time of its enrollment on
+// the free slots, not only its `slot_id`; a replaced time no longer held stays free.
+describe('slotUses: a held closing holds every weekly time (006:T039)', () => {
+  it('holds the closing’s second time with its first, and not a time held until before now', async () => {
+    const slots = [id(1), id(2), id(3)];
+    const closed: Closed[] = [
+      {
+        id: id(11),
+        slotId: id(1),
+        status: 'cancelled',
+        cancellationReason: 'admin',
+        weeklyTimes: [
+          { slotId: id(1), replacedAt: null, heldUntilAt: null },
+          { slotId: id(2), replacedAt: null, heldUntilAt: null },
+          { slotId: id(3), replacedAt: daysAgo(3), heldUntilAt: daysAgo(1) },
+        ],
+      },
+    ];
+    const { tx } = world(closed, {
+      [id(11)]: [{ id: id(31), reason: 'student_banned', status: 'open', createdAt: daysAgo(1) }],
+    });
+    expect(taken(await slotUses(tx, slots, windowDays), slots)).toEqual([id(1), id(2)]);
   });
 });

@@ -776,7 +776,7 @@ describe('programme.pay against another checkout of the student (006:T009, FR-BO
           placeCheckoutHold(
             tx,
             { userId: studentUserId, gender: 'female' as RequesterGender },
-            { packageId, slotId },
+            { packageId, slotIds: [slotId] },
             {
               terms,
               orders: orderStandingsOf,
@@ -809,7 +809,7 @@ describe('programme.pay against another checkout of the student (006:T009, FR-BO
       placeCheckoutHold(
         tx,
         student,
-        { packageId, slotId },
+        { packageId, slotIds: [slotId] },
         {
           terms,
           orders: orderStandingsOf,

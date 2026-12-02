@@ -22,6 +22,7 @@ import {
   bookingSlotsOf,
 } from './booking-slots.service.js';
 import type { DiscoveryClock } from './nearest-slot.service.js';
+import type { WeeklyTimesRule } from './holds.service.js';
 import type { SlotOccupancy } from './slot-occupancy.service.js';
 
 const TEACHER = '0199d0a0-0000-7000-8000-0000000000d1';
@@ -245,7 +246,7 @@ describe('the offerable slots (FR-350, R-205)', () => {
 
   it('answers an empty list, with the teacher’s zone, when nothing is offerable', async () => {
     const { answer, reads } = ask({ slots: [] });
-    expect(await answer).toEqual({ teacherTimezone: CAIRO, slots: [] });
+    expect(await answer).toEqual({ teacherTimezone: CAIRO, slots: [], maxWeeklyTimes: 0 });
     expect(reads.map(([name]) => name)).not.toContain('sessionsBetween');
   });
 });
@@ -357,6 +358,8 @@ describe('the zones (R-TIME-6, ADR 0009 D5)', () => {
           firstSession: { localDate: '2026-11-05', startsAt: '2026-11-05T06:00:00Z' },
         }),
       ],
+      // 006:T039 (rule d): a package that is no programme's has one weekly time.
+      maxWeeklyTimes: 1,
     });
     expect(reads.map(([name]) => name)).not.toContain('teacherTimezone');
   });
@@ -424,7 +427,7 @@ describe('a programme package, booked as its assessment (006:T005; FR-701, R-504
         open: false,
         refusal,
       });
-      expect(await answer).toEqual({ teacherTimezone: CAIRO, slots: [] });
+      expect(await answer).toEqual({ teacherTimezone: CAIRO, slots: [], maxWeeklyTimes: 0 });
       expect(reads.map(([name]) => name)).not.toContain('offeredSlotsOf');
     }
   });
@@ -434,5 +437,77 @@ describe('a programme package, booked as its assessment (006:T005; FR-701, R-504
     await answer;
     expect(reads.map(([name]) => name)).not.toContain('programme');
     expect(reads).toContainEqual(['offeredSlotsOf', [TEACHER], undefined]);
+  });
+});
+
+// 006:T039 (B-MW lane c1; SRS DEC-121; FR-766, FR-767): the sheet answers the most weekly times the
+// student may pick: the track's cap while the switch is on (one while off, one for a package that
+// is no programme's), never more than the distinct days of the times it offers, 0 with none.
+describe('the most weekly times the sheet offers (006:T039)', () => {
+  const at = (dayOfWeek: number, startTimeLocal = '09:00:00') =>
+    slot({ dayOfWeek, startTimeLocal, durationMinutes: 60 });
+  const askWeekly = (
+    world: World,
+    rule: WeeklyTimesRule,
+    programme: ProgrammeAvailability = OPEN,
+  ) => {
+    const { store, reads } = storeOf(world);
+    return {
+      reads,
+      answer: bookingSlotsOf(
+        tx,
+        store,
+        student,
+        { packageId: PACKAGE },
+        clockAt(TUESDAY),
+        async () => programme,
+        async (track) => {
+          reads.push(['weeklyTimes', track]);
+          return rule;
+        },
+      ),
+    };
+  };
+  const ON = { enabled: true, cap: 7 };
+
+  it('answers the distinct days of the offered times under the cap: three times on two days is 2', async () => {
+    const { answer, reads } = askWeekly(
+      { pkg: programmePackage, slots: [at(0), at(0, '18:00:00'), at(2)] },
+      ON,
+    );
+    expect((await answer).maxWeeklyTimes).toBe(2);
+    expect(reads).toContainEqual(['weeklyTimes', 'ijazah_track']);
+  });
+
+  it('answers the track’s cap when the days are more: cap 2 over three days is 2', async () => {
+    const { answer } = askWeekly(
+      { pkg: programmePackage, slots: [at(0), at(2), at(4), at(6)] },
+      { enabled: true, cap: 2 },
+    );
+    expect((await answer).maxWeeklyTimes).toBe(2);
+  });
+
+  it('answers 1 while the switch is off', async () => {
+    const { answer } = askWeekly(
+      { pkg: programmePackage, slots: [at(0), at(2), at(4)] },
+      { enabled: false, cap: 7 },
+    );
+    expect((await answer).maxWeeklyTimes).toBe(1);
+  });
+
+  it('answers 1 for a package that is no programme’s, reading no weekly setting', async () => {
+    const { answer, reads } = askWeekly({ slots: [at(0), at(2), at(4)] }, ON);
+    expect((await answer).maxWeeklyTimes).toBe(1);
+    expect(reads.map(([name]) => name)).not.toContain('weeklyTimes');
+  });
+
+  it('answers 0 when the programme is closed, and when no time is free', async () => {
+    const closed = askWeekly({ pkg: programmePackage, slots: [at(0)] }, ON, {
+      open: false,
+      refusal: 'programme_disabled',
+    });
+    expect((await closed.answer).maxWeeklyTimes).toBe(0);
+    const none = askWeekly({ pkg: programmePackage, slots: [] }, ON);
+    expect((await none.answer).maxWeeklyTimes).toBe(0);
   });
 });

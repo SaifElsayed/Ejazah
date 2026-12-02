@@ -16,6 +16,28 @@ export interface EnrollmentTime {
   readonly heldUntilAt: Date | null;
 }
 
+/** A weekly time an enrollment is written with: its slot, the slot's stored day, its position. */
+export interface NewEnrollmentTime {
+  readonly slotId: string;
+  readonly dayOfWeek: number;
+  readonly position: number;
+}
+
+/**
+ * Writes the enrollment's weekly times (006:T039, ADR 0028 D1), in one statement, on the caller's
+ * transaction holding the slots' locks; the database refuses two on one day
+ * (`enrollment_slots_one_per_day_key`, rule 95).
+ */
+export async function insertEnrollmentTimes(
+  tx: Pick<Transaction, 'enrollmentSlot'>,
+  enrollmentId: string,
+  times: readonly NewEnrollmentTime[],
+): Promise<void> {
+  await tx.enrollmentSlot.createMany({
+    data: times.map((time) => ({ enrollmentId, ...time })),
+  });
+}
+
 /** An enrollment's times: the current ones, and the replaced ones still held. */
 export interface EnrollmentTimes {
   readonly current: readonly EnrollmentTime[];
