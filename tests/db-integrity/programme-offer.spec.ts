@@ -441,3 +441,245 @@ describe('programme.offer over the weekly times (006:T040, FR-771)', () => {
     );
   });
 });
+
+// 006:T040 (B-MW lane d; owner-decisions §H 45, the owner's «تمام موافق» of 2026-12-03): the offer
+// swaps a chosen time for one of the teacher's own free regular times. The old time is freed at once
+// and the new one held from the offer (a current `enrollment_slots` row at the old one's position);
+// the student's decline frees it again (the enrollment cancelled); a refusal writes nothing. THE
+// RACES: two offers swapping to one free time take it once, the other `SLOT_TAKEN`; and a placement
+// holding the new slot's row (a booking's lock, kernel.md) makes the offer wait, which then reads the
+// time the placement took and refuses `SLOT_TAKEN`.
+//
+// Observed red: the swap and the decline against the code before the swap (the swap ignored); the
+// races under M6 (the new slots' lock removed), restored and `cmp`-checked.
+describe('programme.offer’s swapped times over the real tables (006:T040, §H 45)', () => {
+  /** A free regular time of the teacher's, 09:00 Cairo, 60 minutes. */
+  async function freeSlot(teacherId: string, dayOfWeek: number): Promise<string> {
+    return (
+      await database.availabilitySlot.create({
+        data: {
+          teacherUserId: teacherId,
+          dayOfWeek,
+          startTimeLocal: THURSDAY_0900,
+          durationMinutes: 60,
+          timezone: CAIRO,
+          isActive: true,
+        },
+        select: { id: true },
+      })
+    ).id;
+  }
+
+  /** The world with two weekly times, Thursday (the booking's) and Sunday, and a free Monday. */
+  async function twoTimes() {
+    const world = await awaitingOffer();
+    const sundayId = await freeSlot(world.teacherId, 0);
+    const mondayId = await freeSlot(world.teacherId, 1);
+    await database.enrollmentSlot.createMany({
+      data: [
+        { enrollmentId: world.enrollmentId, slotId: world.slotId, dayOfWeek: 4, position: 1 },
+        { enrollmentId: world.enrollmentId, slotId: sundayId, dayOfWeek: 0, position: 2 },
+      ],
+    });
+    return { ...world, sundayId, mondayId };
+  }
+
+  /**
+   * A second programme awaiting its offer with the same teacher: another student on the teacher's
+   * Saturday and Tuesday, its session 1 ended two hours ago.
+   */
+  async function secondOn(world: { teacherId: string; packageId: string }) {
+    const saturdayId = await freeSlot(world.teacherId, 6);
+    const tuesdayId = await freeSlot(world.teacherId, 2);
+    const studentId = await person('male');
+    const { subjectId } = await database.package.findUniqueOrThrow({
+      where: { id: world.packageId },
+      select: { subjectId: true },
+    });
+    const { id: enrollmentId } = await database.enrollment.create({
+      data: {
+        studentUserId: studentId,
+        teacherUserId: world.teacherId,
+        packageId: world.packageId,
+        slotId: saturdayId,
+        snapshotPricePiasters: 50_000n,
+        snapshotSessionCount: 1,
+        snapshotDurationMinutes: 30,
+        snapshotSubjectId: subjectId,
+        snapshotSlotTimezone: CAIRO,
+        snapshotTrack: 'ijazah_track',
+        status: 'confirmed',
+        confirmedAt: new Date('2026-11-01T07:01:00Z'),
+        purchasedAt: new Date('2026-11-01T07:00:00Z'),
+        quotedFirstSessionLocalDate: new Date('2026-11-07T00:00:00Z'),
+      },
+      select: { id: true },
+    });
+    await database.programme.create({
+      data: {
+        enrollmentId,
+        state: 'awaiting_offer',
+        track: 'ijazah_track',
+        teacherSharePercent: 70,
+        assessmentTeacherPercent: 70,
+        halfReleasePercent: 25,
+      },
+    });
+    const endsAt = new Date(addHours(new Date(), -2));
+    await database.session.create({
+      data: {
+        enrollmentId,
+        teacherUserId: world.teacherId,
+        studentUserId: studentId,
+        sequenceNumber: 1,
+        scheduledDateLocal: new Date('2026-11-21T00:00:00Z'),
+        scheduledStartTimeLocal: THURSDAY_0900,
+        timezone: CAIRO,
+        scheduledStartAt: new Date(addMinutes(endsAt, -30)),
+        scheduledEndAt: endsAt,
+        status: 'done',
+      },
+    });
+    await database.enrollmentSlot.createMany({
+      data: [
+        { enrollmentId, slotId: saturdayId, dayOfWeek: 6, position: 1 },
+        { enrollmentId, slotId: tuesdayId, dayOfWeek: 2, position: 2 },
+      ],
+    });
+    return { studentId, enrollmentId, saturdayId, tuesdayId };
+  }
+
+  const occupancyClock = {
+    now: new Date(),
+    leadHours: 24,
+    bufferWeeks: async () => 0,
+    windowDays: async () => 14,
+  };
+
+  /** Of `slotIds`, those a slot's occupancy reads taken, on a transaction of their own. */
+  async function takenOf(slotIds: readonly string[]): Promise<string[]> {
+    return database.$transaction(async (tx) => {
+      const occupancy = await bookingSlotsStore.occupancyOf(
+        tx as Transaction,
+        [...slotIds],
+        occupancyClock,
+      );
+      return slotIds.filter((slotId) => occupancy.get(slotId)?.kind === 'taken');
+    });
+  }
+
+  async function currentOn(slotId: string): Promise<number> {
+    return database.enrollmentSlot.count({ where: { slotId, replacedAt: null } });
+  }
+
+  const swapOffer = (enrollmentId: string, fromSlotId: string, toSlotId: string) => ({
+    ...offerOf(enrollmentId),
+    swappedTimes: [{ fromSlotId, toSlotId }],
+  });
+
+  it('swaps Sunday for the free Monday: Sunday freed at once, Monday held from the offer, the months unchanged', async () => {
+    const w = await twoTimes();
+    await expect(
+      services.offer(w.teacherId, swapOffer(w.enrollmentId, w.sundayId, w.mondayId), noSignal),
+    ).resolves.toStrictEqual({
+      total_piasters: 1_000_000,
+      sessionPrice_piasters: 25_000,
+      monthCount: 5,
+    });
+    const { programme } = await rowsOf(w.enrollmentId);
+    expect(
+      await database.enrollmentSlot.findMany({
+        where: { enrollmentId: w.enrollmentId },
+        orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
+        select: { slotId: true, position: true, replacedAt: true, heldUntilAt: true },
+      }),
+    ).toStrictEqual([
+      { slotId: w.slotId, position: 1, replacedAt: null, heldUntilAt: null },
+      { slotId: w.sundayId, position: 2, replacedAt: programme.offeredAt, heldUntilAt: null },
+      { slotId: w.mondayId, position: 2, replacedAt: null, heldUntilAt: null },
+    ]);
+    expect(await takenOf([w.slotId, w.sundayId, w.mondayId])).toStrictEqual([w.slotId, w.mondayId]);
+    expect(lines).toContain('times_swapped');
+  });
+
+  it('frees the new time when the student declines the offer (the enrollment cancelled)', async () => {
+    const w = await twoTimes();
+    await services.offer(w.teacherId, swapOffer(w.enrollmentId, w.sundayId, w.mondayId), noSignal);
+    expect(await takenOf([w.mondayId])).toStrictEqual([w.mondayId]);
+    await services.cancel(
+      w.studentId,
+      { enrollmentId: w.enrollmentId, idempotencyKey: randomUUID() },
+      noSignal,
+    );
+    expect(await takenOf([w.slotId, w.sundayId, w.mondayId])).toStrictEqual([]);
+  });
+
+  it('refuses SLOT_TAKEN for a time another programme holds: nothing written', async () => {
+    const w = await twoTimes();
+    const other = await secondOn(w);
+    const before = [await rowsOf(w.enrollmentId), await currentOn(other.tuesdayId)];
+    const thrown: unknown = await services
+      .offer(w.teacherId, swapOffer(w.enrollmentId, w.sundayId, other.tuesdayId), noSignal)
+      .then(
+        () => new Error('answered instead of refused'),
+        (error: unknown) => error,
+      );
+    expect((thrown as { code?: string }).code).toBe('SLOT_TAKEN');
+    expect((thrown as { details?: unknown }).details).toEqual([
+      { path: 'slotId', code: other.tuesdayId },
+    ]);
+    expect([await rowsOf(w.enrollmentId), await currentOn(other.tuesdayId)]).toStrictEqual(before);
+  });
+
+  it('THE RACE: two offers swapping to one free time take it once, the other SLOT_TAKEN', async () => {
+    const w = await twoTimes();
+    const other = await secondOn(w);
+    const outcomes = await Promise.all([
+      services.offer(w.teacherId, swapOffer(w.enrollmentId, w.sundayId, w.mondayId), noSignal).then(
+        () => 'answered',
+        (error: { code?: string }) => String(error.code),
+      ),
+      services
+        .offer(w.teacherId, swapOffer(other.enrollmentId, other.tuesdayId, w.mondayId), noSignal)
+        .then(
+          () => 'answered',
+          (error: { code?: string }) => String(error.code),
+        ),
+    ]);
+    expect(outcomes.toSorted()).toStrictEqual(['SLOT_TAKEN', 'answered']);
+    expect(await currentOn(w.mondayId)).toBe(1);
+  });
+
+  it('THE RACE: a placement holding the new slot’s row makes the offer wait, which then refuses SLOT_TAKEN', async () => {
+    const w = await twoTimes();
+    const other = await secondOn(w);
+    let offered: Promise<string> | undefined;
+    await database.$transaction(async (tx) => {
+      // As a booking takes it (kernel.md): the slot's row, then the time written under it.
+      await tx.$queryRaw`SELECT id FROM "availability_slots" WHERE id = ${w.mondayId}::uuid FOR UPDATE`;
+      offered = services
+        .offer(w.teacherId, swapOffer(w.enrollmentId, w.sundayId, w.mondayId), noSignal)
+        .then(
+          () => 'answered',
+          (error: { code?: string }) => String(error.code),
+        );
+      // The offer now waits on the Monday row this transaction holds.
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      const { state } = await tx.programme.findUniqueOrThrow({
+        where: { enrollmentId: w.enrollmentId },
+        select: { state: true },
+      });
+      expect(state).toBe('awaiting_offer');
+      await tx.enrollmentSlot.updateMany({
+        where: { enrollmentId: other.enrollmentId, slotId: other.tuesdayId },
+        data: { replacedAt: new Date() },
+      });
+      await tx.enrollmentSlot.create({
+        data: { enrollmentId: other.enrollmentId, slotId: w.mondayId, dayOfWeek: 1, position: 2 },
+      });
+    });
+    expect(await offered).toBe('SLOT_TAKEN');
+    expect(await currentOn(w.mondayId)).toBe(1);
+    expect((await rowsOf(w.enrollmentId)).programme.state).toBe('awaiting_offer');
+  });
+});

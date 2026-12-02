@@ -9,7 +9,12 @@
 //     `offerTerms.preferences` (the student's preferred length and count, information only).
 import { describe, expect, it } from 'vitest';
 
-import { programmeOfferInput, programmeOfferRefusal, programmeOfferTerms } from './programme.js';
+import {
+  programmeOffer,
+  programmeOfferInput,
+  programmeOfferRefusal,
+  programmeOfferTerms,
+} from './programme.js';
 
 const ENROLLMENT = '0199d0a0-0000-7000-8000-0000000d0401';
 const KEY = '0199d0a0-0000-7000-8000-0000000d0402';
@@ -112,5 +117,88 @@ describe('programme.get’s offer terms: the times and the preferences (006:T040
   it('still parses the terms of a server before T040 (no times, no preferences)', () => {
     const parsed = programmeOfferTerms.parse(TERMS);
     expect([parsed.times, parsed.preferences]).toEqual([undefined, undefined]);
+  });
+});
+
+// 006:T040 (B-MW lane d; owner-decisions §H 45, the owner's «تمام موافق» of 2026-12-03): the offer
+// may swap a time for one of the teacher's own free regular times, never adding one; the student sees
+// each swap in the offer; the offer form lists the teacher's free times to swap to.
+describe('programme.offer’s swapped times (006:T040, §H 45)', () => {
+  const swap = (fromSlotId: string, toSlotId: string) => ({ fromSlotId, toSlotId });
+  const FREE = '0199d0a0-0000-7000-8000-0000000d0421';
+  const OTHER_FREE = '0199d0a0-0000-7000-8000-0000000d0422';
+
+  it('carries the times the teacher swaps, each from a held time to a free one', () => {
+    expect(
+      programmeOfferInput.parse({ ...OFFER, swappedTimes: [swap(TIMES[1] ?? '', FREE)] })
+        .swappedTimes,
+    ).toEqual([swap(TIMES[1] ?? '', FREE)]);
+  });
+
+  it('still parses an offer that swaps nothing (an app built before the swap)', () => {
+    expect(programmeOfferInput.parse(OFFER).swappedTimes).toBeUndefined();
+  });
+
+  it('refuses a time swapped twice, two swaps to one time, a swap to itself and a swapped time also removed', () => {
+    const refused = (input: Record<string, unknown>) =>
+      programmeOfferInput.safeParse({ ...OFFER, ...input }).success;
+    expect(
+      refused({ swappedTimes: [swap(TIMES[1] ?? '', FREE), swap(TIMES[1] ?? '', OTHER_FREE)] }),
+    ).toBe(false);
+    expect(
+      refused({ swappedTimes: [swap(TIMES[1] ?? '', FREE), swap(TIMES[2] ?? '', FREE)] }),
+    ).toBe(false);
+    expect(refused({ swappedTimes: [swap(TIMES[1] ?? '', TIMES[1] ?? '')] })).toBe(false);
+    expect(
+      refused({ removedSlotIds: [TIMES[1]], swappedTimes: [swap(TIMES[1] ?? '', FREE)] }),
+    ).toBe(false);
+    expect(
+      refused({ removedSlotIds: [TIMES[2]], swappedTimes: [swap(TIMES[1] ?? '', FREE)] }),
+    ).toBe(true);
+  });
+
+  it('names the swap’s refusals', () => {
+    for (const cause of [
+      'swap_time_not_offered',
+      'weekly_times_same_day',
+      'weekly_times_mixed_zones',
+    ]) {
+      expect(programmeOfferRefusal.options).toContain(cause);
+    }
+  });
+
+  it('shows the student each swap in the offer, from the old time to the new', () => {
+    const time = (slotId: string, dayOfWeek: number) => ({
+      slotId,
+      dayOfWeek,
+      startTimeLocal: '18:00',
+      durationMinutes: 45,
+    });
+    const offer = {
+      level: 'يحفظ جزء عم',
+      readiness: 'جاهز',
+      expectedLength: 'عشرة أشهر',
+      durationMinutes: 45,
+      sessionCount: 40,
+      total_piasters: 1_000_000,
+      sessionPrice_piasters: 25_000,
+      offeredAt: '2026-12-03T10:00:00.000Z',
+    };
+    const swaps = [{ from: time(TIMES[0] ?? '', 0), to: time(FREE, 1) }];
+    expect(programmeOffer.parse({ ...offer, swaps }).swaps).toEqual(swaps);
+    expect(programmeOffer.parse(offer).swaps).toBeUndefined();
+  });
+
+  it('lists the teacher’s free regular times the offer may swap to', () => {
+    const freeTimes = [
+      { slotId: FREE, dayOfWeek: 1, startTimeLocal: '18:00', durationMinutes: 60 },
+    ];
+    expect(
+      programmeOfferTerms.parse({
+        slotMinutes: 45,
+        prices: { m30_piasters: 20_000, m45_piasters: 28_000, m60_piasters: 35_000 },
+        freeTimes,
+      }).freeTimes,
+    ).toEqual(freeTimes);
   });
 });

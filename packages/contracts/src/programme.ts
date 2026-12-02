@@ -84,6 +84,17 @@ export const programmeStartRefusal = z.enum(['programme_disabled', 'assessment_f
 /** One enrollment's programme: the input of `programme.get` and of the student's actions on it. */
 export const programmeGetInput = z.object({ enrollmentId: z.uuid() });
 
+/**
+ * 006:T040 (B-MW lane d; SRS DEC-121): one weekly time as the offer's reads show it, the slot's
+ * stored day (the teacher's zone) and its `HH:MM` start.
+ */
+export const programmeWeeklyTime = z.object({
+  slotId: z.uuid(),
+  dayOfWeek: slotDayOfWeek,
+  startTimeLocal: slotStartTimeLocal,
+  durationMinutes: z.int().positive(),
+});
+
 /** The offer as the teacher sent it, frozen after (R-506). */
 export const programmeOffer = z.object({
   level: programmeText,
@@ -95,6 +106,13 @@ export const programmeOffer = z.object({
   total_piasters: programmePiasters,
   sessionPrice_piasters: programmePiasters,
   offeredAt: z.iso.datetime(),
+  /**
+   * 006:T040 (owner-decisions §H 45, the owner's «تمام موافق» of 2026-12-03): each time the offer
+   * swapped, from the time the student chose to the teacher's free time, which the student sees as
+   * «تم تبديل [old] بـ [new]»; paying is the agreement. Absent when nothing was swapped. Additive
+   * (R-API-9).
+   */
+  swaps: z.array(z.object({ from: programmeWeeklyTime, to: programmeWeeklyTime })).optional(),
 });
 
 /** The student's saved card, to the student only; never its token (R-510, SC-707). */
@@ -122,16 +140,13 @@ export const programmeOfferTerms = z.object({
    * times, in the student's order, which the offer confirms or removes some of (`removedSlotIds`);
    * `slotMinutes` is then the shortest of them. Additive (R-API-9).
    */
-  times: z
-    .array(
-      z.object({
-        slotId: z.uuid(),
-        dayOfWeek: slotDayOfWeek,
-        startTimeLocal: slotStartTimeLocal,
-        durationMinutes: z.int().positive(),
-      }),
-    )
-    .optional(),
+  times: z.array(programmeWeeklyTime).optional(),
+  /**
+   * 006:T040 (owner-decisions §H 45, 2026-12-03): the teacher's own regular times free now, which the
+   * offer may swap a chosen time to (`swappedTimes`), the enrollment's current times left out; a
+   * day already among the kept times is refused `weekly_times_same_day`. Additive (R-API-9).
+   */
+  freeTimes: z.array(programmeWeeklyTime).optional(),
   /**
    * 006:T040 (SRS DEC-121; FR-771; the owner's Q-9 and §A 3): the length and the session count the
    * student preferred at the booking (`programmes.preferred_duration_minutes`,
@@ -259,26 +274,54 @@ export const enrollmentProgramme = z.object({
 });
 
 /** `programme.offer`: the teacher's offer after the delivered assessment (FR-705, R-506). */
-export const programmeOfferInput = z.object({
-  enrollmentId: z.uuid(),
-  level: programmeText,
-  readiness: programmeText,
-  expectedLength: programmeText,
-  /** At most the reserved weekly time's length (`length_exceeds_slot`); 006:T040: every kept time's. */
-  durationMinutes: sessionLengthMinutes,
-  sessionCount: z.int().min(1).max(MAX_PROGRAMME_SESSION_COUNT),
-  /**
-   * 006:T040 (B-MW lane d; SRS DEC-121; FR-771; the owner's §A 2, «يشيل بس»): the weekly times the
-   * teacher removes, each freed at once; absent or empty, the offer confirms every time. The offer
-   * never adds or swaps one. At most six, so one of seven is kept. Additive (R-API-9).
-   */
-  removedSlotIds: z
-    .array(z.uuid())
-    .max(MAX_WEEKLY_TIMES - 1)
-    .refine((ids) => new Set(ids).size === ids.length, { message: 'A slot is named twice' })
-    .optional(),
-  idempotencyKey,
-});
+export const programmeOfferInput = z
+  .object({
+    enrollmentId: z.uuid(),
+    level: programmeText,
+    readiness: programmeText,
+    expectedLength: programmeText,
+    /** At most the reserved weekly time's length (`length_exceeds_slot`); 006:T040: every kept time's. */
+    durationMinutes: sessionLengthMinutes,
+    sessionCount: z.int().min(1).max(MAX_PROGRAMME_SESSION_COUNT),
+    /**
+     * 006:T040 (B-MW lane d; SRS DEC-121; FR-771; the owner's §A 2, «يشيل بس»): the weekly times the
+     * teacher removes, each freed at once; absent or empty, the offer confirms every time. The offer
+     * never adds one (2026-12-03, §H 45: it may swap one, `swappedTimes`). At most six, so one of
+     * seven is kept. Additive (R-API-9).
+     */
+    removedSlotIds: z
+      .array(z.uuid())
+      .max(MAX_WEEKLY_TIMES - 1)
+      .refine((ids) => new Set(ids).size === ids.length, { message: 'A slot is named twice' })
+      .optional(),
+    /**
+     * 006:T040 (owner-decisions §H 45, the owner's «تمام موافق» of 2026-12-03): the times the teacher
+     * swaps, each from a time the enrollment holds to one of the teacher's own free regular times;
+     * the new time is held from the offer, the old freed at once. The count of times is unchanged, so
+     * the price and the months are. Each time swapped once, to a time named once, never to itself.
+     * Additive (R-API-9).
+     */
+    swappedTimes: z
+      .array(z.object({ fromSlotId: z.uuid(), toSlotId: z.uuid() }))
+      .max(MAX_WEEKLY_TIMES)
+      .refine(
+        (swaps) =>
+          new Set(swaps.map(({ fromSlotId }) => fromSlotId)).size === swaps.length &&
+          new Set(swaps.map(({ toSlotId }) => toSlotId)).size === swaps.length &&
+          swaps.every(({ fromSlotId, toSlotId }) => fromSlotId !== toSlotId),
+        {
+          message:
+            'A time is swapped twice, two swaps name one time, or a time is swapped to itself',
+        },
+      )
+      .optional(),
+    idempotencyKey,
+  })
+  .refine(
+    ({ removedSlotIds = [], swappedTimes = [] }) =>
+      swappedTimes.every(({ fromSlotId }) => !removedSlotIds.includes(fromSlotId)),
+    { message: 'A time is both removed and swapped' },
+  );
 
 export const programmeOfferOutput = z.object({
   total_piasters: programmePiasters,
@@ -303,6 +346,12 @@ export const programmeOfferRefusal = z.enum([
   'time_not_held',
   'times_all_removed',
   'first_time_kept',
+  // 006:T040 (owner-decisions §H 45, 2026-12-03): a swap to a time that is not one of the teacher's
+  // own active regular times; to a day among the kept times' (the teacher's zone); to a time in
+  // another zone (ADR 0028 D5). A time taken stays `SLOT_TAKEN` with its id. Additive.
+  'swap_time_not_offered',
+  'weekly_times_same_day',
+  'weekly_times_mixed_zones',
 ]);
 
 /** `programme.pay`: the first payment of the rest, within `payBy`; no hold (FR-710 to FR-713). */

@@ -27,6 +27,7 @@ import { assessmentOutcomeHeld } from './programme-close.service.js';
 import type {
   FrozenOffer,
   OfferEnrollment,
+  OfferSwap,
   PayEnrollment,
   ProgrammeFacts,
 } from './programmes.repository.js';
@@ -419,6 +420,12 @@ interface OfferWorld {
   times: readonly string[];
   /** 006:T040: a time's own length, `slotMinutes` for any time not named. */
   minutesOf: Readonly<Record<string, number>>;
+  /** 006:T040 (§H 45): a time's stored day, 1 (Monday) for any time not named. */
+  daysOf: Readonly<Record<string, number>>;
+  /** 006:T040 (§H 45): every slot of the teacher, active or not (catalog's `teacherSlotsOf`). */
+  teacherSlots: readonly SlotRow[];
+  /** 006:T040 (§H 45): the slots another hold or enrollment uses now. */
+  inUse: readonly string[];
 }
 
 const ACTIVE_TEACHER: Standing = {
@@ -450,6 +457,9 @@ function offerWorld(change: Partial<OfferWorld> = {}) {
     moved: true,
     times: [SLOT],
     minutesOf: {},
+    daysOf: {},
+    teacherSlots: [],
+    inUse: [],
     ...change,
   };
   const calls: string[] = [];
@@ -461,6 +471,7 @@ function offerWorld(change: Partial<OfferWorld> = {}) {
   const priced: [number, number][] = [];
   const dues: (Date | null)[] = [];
   const removed: [readonly string[], Date][] = [];
+  const swapped: [readonly OfferSwap[], Date][] = [];
   const store: ProgrammeOfferStore = {
     offerEnrollmentOf: async (_tx, id) => {
       calls.push(`read ${id}`);
@@ -497,7 +508,7 @@ function offerWorld(change: Partial<OfferWorld> = {}) {
       calls.push(`slot ${id}`);
       return {
         id,
-        dayOfWeek: 1,
+        dayOfWeek: world.daysOf[id] ?? 1,
         startTimeLocal: '17:30',
         durationMinutes: world.minutesOf[id] ?? world.slotMinutes,
         timezone: CAIRO,
@@ -518,6 +529,25 @@ function offerWorld(change: Partial<OfferWorld> = {}) {
       calls.push(`remove ${id} ${slotIds.join(',')}`);
       removed.push([slotIds, at]);
       return slotIds.length;
+    },
+    // 006:T040 (§H 45): the swap's slot locks, the teacher's slots, their use and the swap.
+    lockSlots: async (_tx, slotIds) => {
+      calls.push(`lock availability_slots ${slotIds.join(',')}`);
+    },
+    teacherSlotsOf: async (_tx, teacherUserId) => {
+      calls.push(`teacher slots ${teacherUserId}`);
+      return world.teacherSlots;
+    },
+    slotInUse: async (_tx, slotId) => {
+      calls.push(`in use ${slotId}`);
+      return world.inUse.includes(slotId);
+    },
+    swapTimes: async (_tx, id, swaps, at) => {
+      calls.push(
+        `swap ${id} ${swaps.map(({ fromSlotId, toSlotId }) => `${fromSlotId}>${toSlotId}`).join(',')}`,
+      );
+      swapped.push([swaps, at]);
+      return swaps.length;
     },
     writeOffer: async (_tx, id, offer) => {
       calls.push(`write ${id}`);
@@ -558,7 +588,20 @@ function offerWorld(change: Partial<OfferWorld> = {}) {
   } as unknown as Parameters<ProgrammeServices['offer']>[2];
   const offer = (teacherUserId: string = TEACHER, input: ProgrammeOfferInput = OFFER_INPUT) =>
     services.offer(teacherUserId, input, live);
-  return { world, offer, calls, written, events, keyed, signals, lines, priced, dues, removed };
+  return {
+    world,
+    offer,
+    calls,
+    written,
+    events,
+    keyed,
+    signals,
+    lines,
+    priced,
+    dues,
+    removed,
+    swapped,
+  };
 }
 
 /** The refusal's cause; a failure when the call was not refused `CONFLICT` with one. */
@@ -959,6 +1002,204 @@ describe('programme.offer over the weekly times (006:T040, FR-771, FR-772)', () 
     const { offer, calls } = offerWorld({ times: [] });
     await expect(offer()).resolves.toMatchObject({ monthCount: 10 });
     expect(calls).toContain(`slot ${SLOT}`);
+  });
+});
+
+// 006:T040 (B-MW lane d; owner-decisions §H 45, the owner's «تمام موافق» of 2026-12-03): the offer
+// swaps a chosen time for one of the teacher's own free regular times. The new times' slots are
+// locked in one call in id order after the teacher's account and before the programme (kernel.md's
+// offer row); each swap is checked against the teacher's slots, the kept times' days and zone, the
+// slot's use and the offer's length; the count of times is unchanged, so the months are. Red first
+// against the code before the swap.
+describe('programme.offer’s swapped times (006:T040, §H 45)', () => {
+  const SUNDAY = '0199d0a0-0000-7000-8000-0000000005f2';
+  const TUESDAY = '0199d0a0-0000-7000-8000-0000000005f3';
+  const MONDAY_FREE = '0199d0a0-0000-7000-8000-0000000005f4';
+  const WEDNESDAY_FREE = '0199d0a0-0000-7000-8000-0000000005f0';
+  const THREE = [SLOT, SUNDAY, TUESDAY];
+  const daysOf = { [SLOT]: 4, [SUNDAY]: 0, [TUESDAY]: 2 };
+  const teacherSlot = (id: string, dayOfWeek: number, change: Partial<SlotRow> = {}): SlotRow =>
+    ({
+      id,
+      dayOfWeek,
+      startTimeLocal: '18:00:00',
+      durationMinutes: 60,
+      timezone: CAIRO,
+      isActive: true,
+      createdAt: new Date('2026-11-01T00:00:00Z'),
+      ...change,
+    }) as unknown as SlotRow;
+  const FREE_SLOTS = [teacherSlot(MONDAY_FREE, 1), teacherSlot(WEDNESDAY_FREE, 3)];
+  const swapWorld = (change: Partial<OfferWorld> = {}) =>
+    offerWorld({ times: THREE, daysOf, teacherSlots: FREE_SLOTS, ...change });
+  const swap = (fromSlotId: string, toSlotId: string) => ({ fromSlotId, toSlotId });
+
+  it('swaps Sunday for the free Monday: the new held and the old freed at once, the months unchanged (40 → 4 of 12)', async () => {
+    const { offer, written, swapped, removed, calls, lines } = swapWorld();
+    await expect(
+      offer(TEACHER, { ...OFFER_INPUT, swappedTimes: [swap(SUNDAY, MONDAY_FREE)] }),
+    ).resolves.toMatchObject({ monthCount: 4 });
+    expect(written[0]?.monthCount).toBe(4);
+    expect(removed).toEqual([]);
+    expect(swapped).toEqual([
+      [[{ fromSlotId: SUNDAY, toSlotId: MONDAY_FREE, dayOfWeek: 1 }], TUESDAY_MORNING],
+    ]);
+    expect(calls.slice(-4)).toEqual([
+      `due ${ENROLLMENT}`,
+      `write ${ENROLLMENT}`,
+      `swap ${ENROLLMENT} ${SUNDAY}>${MONDAY_FREE}`,
+      `event ${ENROLLMENT}`,
+    ]);
+    expect(lines).toContainEqual([
+      {
+        teacherUserId: TEACHER,
+        enrollmentId: ENROLLMENT,
+        swaps: [{ fromSlotId: SUNDAY, toSlotId: MONDAY_FREE }],
+        reason: 'times_swapped',
+      },
+      'A programme offer swapped weekly times',
+    ]);
+  });
+
+  it('locks the new times’ slots in one call in id order, after the teacher’s account and before the programme', async () => {
+    const { offer, calls } = swapWorld();
+    await offer(TEACHER, {
+      ...OFFER_INPUT,
+      swappedTimes: [swap(SUNDAY, MONDAY_FREE), swap(TUESDAY, WEDNESDAY_FREE)],
+    });
+    const locks = calls.filter((call) => call.startsWith('lock'));
+    expect(locks).toEqual([
+      `lock users ${TEACHER}`,
+      `lock availability_slots ${WEDNESDAY_FREE},${MONDAY_FREE}`,
+      `lock programmes ${ENROLLMENT}`,
+      `lock enrollments ${ENROLLMENT}`,
+    ]);
+  });
+
+  it('takes no slot’s lock when nothing is swapped', async () => {
+    const { offer, calls } = swapWorld();
+    await offer(TEACHER, { ...OFFER_INPUT, removedSlotIds: [TUESDAY] });
+    expect(calls.some((call) => call.startsWith('lock availability_slots'))).toBe(false);
+  });
+
+  it('swaps and removes together, the removal first: 40 sessions over two times are 5 months of 8', async () => {
+    const { offer, calls } = swapWorld();
+    await expect(
+      offer(TEACHER, {
+        ...OFFER_INPUT,
+        removedSlotIds: [TUESDAY],
+        swappedTimes: [swap(SUNDAY, MONDAY_FREE)],
+      }),
+    ).resolves.toMatchObject({ monthCount: 5 });
+    expect(calls.filter((call) => /^(remove|swap) /.test(call))).toEqual([
+      `remove ${ENROLLMENT} ${TUESDAY}`,
+      `swap ${ENROLLMENT} ${SUNDAY}>${MONDAY_FREE}`,
+    ]);
+  });
+
+  it('keeps the recitation cap at 4 × N: a swap keeps N = 3, 12 taken', async () => {
+    const { offer } = swapWorld({
+      enrollment: {
+        id: ENROLLMENT,
+        studentUserId: STUDENT,
+        teacherUserId: TEACHER,
+        packageId: PACKAGE,
+        slotId: SLOT,
+        status: 'confirmed',
+        state: 'awaiting_offer',
+        track: 'recitation',
+        assessmentKind: 'paid',
+        bookedAt: null,
+      },
+    });
+    await expect(
+      offer(TEACHER, {
+        ...OFFER_INPUT,
+        sessionCount: 12,
+        swappedTimes: [swap(SUNDAY, MONDAY_FREE)],
+      }),
+    ).resolves.toBeDefined();
+  });
+
+  const refusals: [string, Partial<OfferWorld>, ProgrammeOfferInput['swappedTimes'], string][] = [
+    [
+      'a time the enrollment does not hold',
+      {},
+      [swap(MONDAY_FREE, WEDNESDAY_FREE)],
+      'time_not_held',
+    ],
+    ['the booking’s first time', {}, [swap(SLOT, MONDAY_FREE)], 'first_time_kept'],
+    [
+      'a slot that is not the teacher’s',
+      { teacherSlots: [teacherSlot(WEDNESDAY_FREE, 3)] },
+      [swap(SUNDAY, MONDAY_FREE)],
+      'swap_time_not_offered',
+    ],
+    [
+      'a deactivated slot',
+      { teacherSlots: [teacherSlot(MONDAY_FREE, 1, { isActive: false })] },
+      [swap(SUNDAY, MONDAY_FREE)],
+      'swap_time_not_offered',
+    ],
+    [
+      'a day among the kept times (Tuesday kept)',
+      { teacherSlots: [teacherSlot(MONDAY_FREE, 2)] },
+      [swap(SUNDAY, MONDAY_FREE)],
+      'weekly_times_same_day',
+    ],
+    [
+      'two swaps to one day',
+      { teacherSlots: [teacherSlot(MONDAY_FREE, 1), teacherSlot(WEDNESDAY_FREE, 1)] },
+      [swap(SUNDAY, MONDAY_FREE), swap(TUESDAY, WEDNESDAY_FREE)],
+      'weekly_times_same_day',
+    ],
+    [
+      'a time in another zone',
+      { teacherSlots: [teacherSlot(MONDAY_FREE, 1, { timezone: 'Asia/Riyadh' } as never)] },
+      [swap(SUNDAY, MONDAY_FREE)],
+      'weekly_times_mixed_zones',
+    ],
+    [
+      'a time shorter than the offer’s length',
+      { teacherSlots: [teacherSlot(MONDAY_FREE, 1, { durationMinutes: 30 })] },
+      [swap(SUNDAY, MONDAY_FREE)],
+      'length_exceeds_slot',
+    ],
+  ];
+  for (const [name, change, swappedTimes, cause] of refusals) {
+    it(`refuses ${cause} for ${name}: nothing written, the refusal logged`, async () => {
+      const { offer, written, swapped, removed, lines } = swapWorld(change);
+      expect(await causeOf(offer(TEACHER, { ...OFFER_INPUT, swappedTimes }))).toBe(cause);
+      expect([written, swapped, removed]).toEqual([[], [], []]);
+      expect(lines).toContainEqual([
+        { teacherUserId: TEACHER, enrollmentId: ENROLLMENT, reason: cause },
+        'A programme offer was refused',
+      ]);
+    });
+  }
+
+  it('refuses SLOT_TAKEN naming the new time another hold or enrollment uses: nothing written, logged', async () => {
+    const { offer, written, swapped, lines } = swapWorld({ inUse: [MONDAY_FREE] });
+    const error: unknown = await offer(TEACHER, {
+      ...OFFER_INPUT,
+      swappedTimes: [swap(SUNDAY, MONDAY_FREE)],
+    }).then(
+      () => new Error('answered instead of refused'),
+      (thrown: unknown) => thrown,
+    );
+    expect(error).toBeInstanceOf(DomainError);
+    expect((error as DomainError).code).toBe('SLOT_TAKEN');
+    expect((error as DomainError).details).toEqual([{ path: 'slotId', code: MONDAY_FREE }]);
+    expect([written, swapped]).toEqual([[], []]);
+    expect(lines).toContainEqual([
+      {
+        teacherUserId: TEACHER,
+        enrollmentId: ENROLLMENT,
+        slotId: MONDAY_FREE,
+        reason: 'slot_taken',
+      },
+      'A programme offer was refused',
+    ]);
   });
 });
 

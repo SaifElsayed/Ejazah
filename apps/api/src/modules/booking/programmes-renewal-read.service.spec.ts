@@ -63,6 +63,9 @@ function storeOf(view: ProgrammeView): ProgrammeReadStore {
     offerTermsOf: async () => Promise.reject(new Error('no offer form here')),
     stopRequestOpen: async () => false,
     refundRequestOpen: async () => false,
+    // 006:T040 (rule d; §H 45): the offer swapped nothing.
+    offerSwapsOf: async () => [],
+    freeTimesOf: async () => [],
   } as ProgrammeReadStore;
 }
 

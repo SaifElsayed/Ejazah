@@ -472,6 +472,73 @@ export async function removeOfferedTimes(
   return count;
 }
 
+/** 006:T040 (§H 45): one time the offer swaps, the new slot's stored day beside it. */
+export interface OfferSwap {
+  readonly fromSlotId: string;
+  readonly toSlotId: string;
+  /** The new slot's stored day, 0 = Sunday, in the teacher's zone (rule 95). */
+  readonly dayOfWeek: number;
+}
+
+/**
+ * 006:T040 (owner-decisions §H 45, 2026-12-03; ADR 0028 D1): the times the offer swaps. Each old
+ * current row gets `replaced_at` = `at` with no hold, freed at once as a removal is; then each new
+ * time is written current at the old one's position, `created_at` = `at` (the offer's instant, by
+ * which the offer's read pairs it with the old), so it is held from the offer on. The old rows move
+ * first, so the one-per-day index (rule 95) reads the kept days only. The caller holds the
+ * enrollment's lock and the new slots' locks. How many old rows moved.
+ */
+export async function swapOfferedTimes(
+  tx: Pick<Transaction, 'enrollmentSlot'>,
+  enrollmentId: string,
+  swaps: readonly OfferSwap[],
+  at: Date,
+): Promise<number> {
+  const fromSlotIds = swaps.map(({ fromSlotId }) => fromSlotId);
+  const rows = await tx.enrollmentSlot.findMany({
+    where: { enrollmentId, slotId: { in: fromSlotIds }, replacedAt: null },
+    select: { slotId: true, position: true },
+  });
+  const { count } = await tx.enrollmentSlot.updateMany({
+    where: { enrollmentId, slotId: { in: fromSlotIds }, replacedAt: null },
+    data: { replacedAt: at, heldUntilAt: null },
+  });
+  const positionOf = new Map(rows.map(({ slotId, position }) => [slotId, position]));
+  const data = swaps.flatMap(({ fromSlotId, toSlotId, dayOfWeek }) => {
+    const position = positionOf.get(fromSlotId);
+    return position === undefined
+      ? []
+      : [{ enrollmentId, slotId: toSlotId, dayOfWeek, position, createdAt: at }];
+  });
+  await tx.enrollmentSlot.createMany({ data });
+  return count;
+}
+
+/**
+ * 006:T040 (§H 45): the offer's swaps as the student reads them, by slot: each row the offer left
+ * (`replaced_at` = the offer's instant) paired with the row written at the same instant at its
+ * position. A removal (no row written) is not a swap. The enrollment's few rows, over
+ * `enrollment_slots_enrollment_id_idx`.
+ */
+export async function offerSwapsOf(
+  tx: Pick<Transaction, 'enrollmentSlot'>,
+  enrollmentId: string,
+  offeredAt: Date,
+): Promise<readonly { readonly fromSlotId: string; readonly toSlotId: string }[]> {
+  const rows = await tx.enrollmentSlot.findMany({
+    where: { enrollmentId, OR: [{ replacedAt: offeredAt }, { createdAt: offeredAt }] },
+    orderBy: [{ position: 'asc' }, { id: 'asc' }],
+    select: { slotId: true, position: true, replacedAt: true, createdAt: true },
+  });
+  const left = rows.filter(({ replacedAt }) => replacedAt?.getTime() === offeredAt.getTime());
+  return left.flatMap(({ slotId, position }) => {
+    const written = rows.find(
+      (row) => row.position === position && row.createdAt.getTime() === offeredAt.getTime(),
+    );
+    return written === undefined ? [] : [{ fromSlotId: slotId, toSlotId: written.slotId }];
+  });
+}
+
 /** 006:T040: the student's preferences as the offer's terms carry them, each null when not stated. */
 export interface ProgrammePreferences {
   readonly durationMinutes: SessionLengthMinutes | null;

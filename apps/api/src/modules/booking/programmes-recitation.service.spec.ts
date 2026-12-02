@@ -165,6 +165,11 @@ describe('programme.offer on a recitation programme with no assessment (FR-761, 
       // 006:T040 (rule d): the offer reads the enrollment's current weekly times; one here, none removed.
       timesOf: async () => [SLOT],
       removeTimes: async () => 0,
+      // 006:T040 (rule d; §H 45): nothing swapped here.
+      lockSlots: async () => undefined,
+      teacherSlotsOf: async () => [],
+      slotInUse: async () => false,
+      swapTimes: async () => 0,
       packageOf: async () =>
         ({
           id: PACKAGE,

@@ -1664,10 +1664,15 @@ causes: `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disable
   times faded; others hidden), the enrollment screen's times, request card, «الشهر القادم» section with the quiet
   removal link and the price line, the rate limit's line «حاولت عدة مرات، حاول بعد قليل», the swap notice «من [تاريخ
   أول حصة] ستصبح المواعيد: [القائمة]» with the sessions on the old time marked; the MSA strings approved by the owner
-  on 2026-12-02 (`ejazah-tools\track2\b-mw\strings-msa-review.md`); mobile jest.
+  on 2026-12-02 (`ejazah-tools\track2\b-mw\strings-msa-review.md`); mobile jest. *(2026-12-03, owner-decisions §H 45:
+  the student's offer view shows each swap the offer made, «تم تبديل [old] بـ [new]», from `programme.get`'s
+  `offer.swaps`; paying is the agreement.)*
 - [ ] T044 [US10] [US11] The teacher's screens: the offer's times with remove and the preferences, the schedule's
   «محجوز مؤقتًا – طلب في انتظار الرد» colour, the request's accept and refuse, the in-app mark, the next-month notice
-  «قلّل الطالب مواعيده للشهر القادم من [3] إلى [2].»; mobile jest.
+  «قلّل الطالب مواعيده للشهر القادم من [3] إلى [2].»; mobile jest. *(2026-12-03, owner-decisions §H 45: the offer
+  form's swap, a chosen time replaced by one of the teacher's free regular times (`offerTerms.freeTimes`, a day not
+  among the other kept times), sent as `swappedTimes`, its refusals shown: `swap_time_not_offered`,
+  `weekly_times_same_day`, `weekly_times_mixed_zones`, `SLOT_TAKEN`.)*
 - [ ] T045 [US11] The administrator: the enrollment detail lists every time (current, held, replaced) and every request
   with its outcome; cancel an open request and return one to a party's count, each with a reason, audited; every
   refusal and automatic action readable (ids, cause); admin specs.
