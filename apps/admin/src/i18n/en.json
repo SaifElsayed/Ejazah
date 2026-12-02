@@ -241,7 +241,8 @@
         "sessionsReviewViewed": "View a session's connection record",
         "settings": {
           "changed": "Change a setting",
-          "listed": "View settings"
+          "listed": "View settings",
+          "retiredBySwitch": "Deactivate the old ijazah packages when the programme is turned on"
         },
         "studentBan": "Ban student",
         "studentReinstate": "Reinstate student",

@@ -241,7 +241,8 @@
         "sessionsReviewViewed": "عرض بيانات اتصال جلسة",
         "settings": {
           "changed": "تعديل إعداد",
-          "listed": "عرض الإعدادات"
+          "listed": "عرض الإعدادات",
+          "retiredBySwitch": "إيقاف باقات الإجازة القديمة عند تشغيل البرنامج"
         },
         "studentBan": "حظر طالب",
         "studentReinstate": "إعادة تفعيل طالب",

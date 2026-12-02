@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { formattingTag, type MessageKey, setLocale, translate } from '../../i18n';
 import { formatPounds } from '../../lib/format';
+import { actionText } from '../audit/actions';
 import {
   currentPath,
   inBothLocales,
@@ -516,6 +517,22 @@ describe('the assessment’s fee typed in pounds (006:T002, Q-6, Q-B1 (a))', () 
     expect(confirmOf(dialog).hasAttribute('disabled')).toBe(true);
     fireEvent.click(confirmOf(dialog));
     expect(api.settings.update.mutate).not.toHaveBeenCalled();
+  });
+});
+
+// 006:T002 (SRS DEC-110; the note under T002, Q-3 (a)(a)): the switch's turn-on wrote its own audit
+// entry, `packages.retired_by_switch`, on the switch's key. PR #165 r1, Saif's nit 2: T034 removed the
+// retirement and its write, but `audit_logs` is append-only and old rows still carry the action, so
+// the audit list keeps naming it by the catalogue's sentence in both languages, never by the code.
+describe('the switch’s audit entry by name (006:T002, Q-3)', () => {
+  it('packages.retired_by_switch reads its sentence in Arabic and in English', () => {
+    const action = 'packages.retired_by_switch';
+    expect(actionText(action, (key: MessageKey) => translate('ar', key))).toBe(
+      'إيقاف باقات الإجازة القديمة عند تشغيل البرنامج',
+    );
+    expect(actionText(action, (key: MessageKey) => translate('en', key))).toBe(
+      'Deactivate the old ijazah packages when the programme is turned on',
+    );
   });
 });
 
