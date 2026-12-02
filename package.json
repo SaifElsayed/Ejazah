@@ -55,6 +55,9 @@
     "vitest": "4.1.11"
   },
   "pnpm": {
+    "overrides": {
+      "cross-spawn@>=7.0.0 <7.1.0": "^7.1.0"
+    },
     "packageExtensions": {
       "@react-native/jest-preset@0.88.0": {
         "peerDependencies": {
