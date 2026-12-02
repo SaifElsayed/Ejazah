@@ -3345,7 +3345,8 @@
         "invalid": "The value is not in this setting's form: a number, a list of numbers separated by commas, a limit with a window, or a text. Nothing changed.",
         "outOfBounds": "The value is outside this setting's bounds: {bounds}. Nothing changed.",
         "unknown": "The platform does not know this setting. Nothing changed; read the page again.",
-        "confirmationWord": "The typed word does not match this action. Nothing changed."
+        "confirmationWord": "The typed word does not match this action. Nothing changed.",
+        "nextMonthCutoff": "Can't save: the deadline for sending next month's requests must be shorter than how long the next-month section shows. For example, if the section shows for 7 days (168 hours), the deadline must be under 168 hours."
       },
       "reminderOffsets": {
         "hint": "Before every session a reminder reaches both parties at these times.",

@@ -1586,9 +1586,21 @@ causes: `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disable
   > **Follow-up (B-MW lane a, 2026-12-02; T038).** The panel shows every CONFLICT of `settings.update` as a reused
   > key (`apps/admin/src/pages/settings/words.ts`, `changeFailure`): `next_month_cutoff_outside_window` needs its own
   > words.
-- [ ] T038 [US11] Every setting change in three steps (DEC-126): `SettingDialog.tsx` stepped as `SwitchDialog.tsx` is
+- [x] T038 [US11] Every setting change in three steps (DEC-126): `SettingDialog.tsx` stepped as `SwitchDialog.tsx` is
   (confirm, typed word, old → new with the reason); the red «منطقة الخطر» section with its divider and the shaded
   «تغيير المواعيد» group (`AdminSettings.tsx`, `TopSwitches.tsx`); `settings.spec.tsx` for each step.
+  > **Done (B-MW lane b, 2026-12-02; `d458a816`, `03bf0a31` and the commit of this line).** `SettingDialog` in the
+  > top switches' three steps (the free offer's pieces): the value in its shape, the typed word «تغيير» / `Change`,
+  > then «القيمة الحالية … ← الجديدة …», the effect and the reason; only the last step sends. The top switches under a
+  > red «منطقة الخطر» above the divider; the three time-change switches in the shaded «تغيير المواعيد» group right after
+  > «تعدد المواعيد» (keys aligned with T037's `TOP_SWITCHES`). The review of `d458a816` (rule d, B-FA T033's
+  > precedent): the server checks the word on every key, `settingChangeWord` in the contract, a switch's word on
+  > another key or «تغيير» on a switch refused `confirmation_word`, nothing written. Lane a's follow-up above: the
+  > CONFLICT `next_month_cutoff_outside_window` said in its own words (`words.ts`, the owner's «موافق ب»), any other
+  > CONFLICT still a reused key. Red first: each step (old code or stub), the group and the section (stub), the word's
+  > cases (old code and stub), the cut-off's words (old code); mutants 1–14 with `cmp`. Rule d: `ar.json`,
+  > `en.json`, `words.ts`, `packages/contracts/src/admin/settings.ts` and its spec, `settings.service.ts` and the
+  > admin module's settings specs. The contract snapshot is the integration's.
 - [ ] T039 [US10] Booking takes 1 to N times (DEC-121; FR-BOOK-9, -12, -13): `checkout.hold` and the free booking take
   `slotIds` (old `slotId` read as one); grouped holds placed, released and converted together; the refusals
   `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disabled`, `weekly_times_mixed_zones`, a taken time

@@ -293,6 +293,9 @@ export function switchFailure(error: unknown): ErrorMessage {
   return changeFailure(error, '');
 }
 
+/** 006:T038 (SRS DEC-124, FR-789): the cross-setting rule's CONFLICT detail, on `value`. */
+const NEXT_MONTH_CUTOFF_REFUSAL = 'next_month_cutoff_outside_window';
+
 /** The words of a refused change; `bounds` is the setting's, said with an out-of-bounds value. */
 export function changeFailure(error: unknown, bounds: string): ErrorMessage {
   switch (errorCodeOf(error)) {
@@ -306,6 +309,10 @@ export function changeFailure(error: unknown, bounds: string): ErrorMessage {
         : { key: REFUSED[refusal] };
     }
     case 'CONFLICT':
+      // 006:T038 (FR-789; the owner's «موافق ب»): the next-month cut-off kept below the section.
+      if (errorDetailsOf(error).some(({ code }) => code === NEXT_MONTH_CUTOFF_REFUSAL)) {
+        return { key: 'admin.settings.refused.nextMonthCutoff' };
+      }
       return { key: 'admin.shared.keyReused' };
   }
   return errorMessageKey(error, 'admin.dialogs.submitError');
