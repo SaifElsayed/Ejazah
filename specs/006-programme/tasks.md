@@ -1623,7 +1623,7 @@ causes: `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disable
   > (`main.ts`, carried as `notices` is), regenerated the contract snapshot, and fixed by rule d the enum count of
   > `contract-snapshot.spec.ts` (T036's two) and the clean-up of `checkout.spec.ts` and `book-again.spec.ts`
   > (Pay's `enrollment_slots`). The student's own times shown faded (owner-decisions §E 30) are T043's booking sheet.
-- [x] T040 [US10] Months and the offer (DEC-122; FR-BOOK-14, -16): a month = 4 × N in the confirm job
+- [ ] T040 [US10] Months and the offer (DEC-122; FR-BOOK-14, -16): a month = 4 × N in the confirm job
   (`SESSIONS_PER_MONTH`) and `packages/money` (`SESSIONS_PER_PROGRAMME_MONTH`), the months ⌈count ÷ 4N⌉, the amounts
   per session after the fee with the owner's numbers as specs (10,000, fee 500, 40 sessions: N = 2 → 5 × 1,900; N = 3
   → 2,850, 2,850, 2,850, 950); the recitation cap 4 × N (`WEEKLY_TIMES_PER_ENROLLMENT` replaced by the row count); the
