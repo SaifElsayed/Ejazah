@@ -1335,6 +1335,18 @@ their lanes' commits.
   >   - `payee_unverified`: «لا يمكن تشغيل التجديد قبل التحقق من حساب استلام الأرباح.»
   >   - `party_suspended`: «لا يمكن تجديد هذا الاشتراك حاليًا.» It is neutral on purpose: the teacher never
   >     learns which party.
+  > *(Same day, the review session's decision on lane F1's question: the wire value renamed. It carries out the
+  > owner's approved intent, that the teacher must never learn the student is suspended.)* `party_suspended` was
+  > still on the wire: a teacher who reads it while using the app can infer that the student is the suspended
+  > party. Everything the teacher reads now carries `renewal_unavailable`, which names no party:
+  > - `programme.get`'s `renewalLateOpen.state`;
+  > - `programme.setRenewal`'s `CONFLICT` cause;
+  > - the contract's `programmeSetRenewalRefusal`;
+  > - the phone's map.
+  > `party_suspended` stays the internal cause: `partiesRefusal`'s answer, `openAtEnd`'s reason, the sweep's
+  > log-once record and every log line. The late open's rule is the one place the internal cause becomes the
+  > wire's; the internal one rides beside it for the log only. An adversarial spec checks that neither the
+  > teacher's read nor the refusal body carries «suspend», in both gender directions.
 - [x] T029 [US9] The assessment's postponement and «ماتمّتش» (FR-755 to FR-758; DEC-118). `sessions.postpone` on the assessment: once per party (`assessment_postponed_once`), 12 h, a reason, no 4-week interval, options within `assessment_reschedule_days` from the make-up times and the free weekly times; `programme.noSuitableTime`; `sessions.assessmentNotHeld.claim` / `.answer` (48 h / 48 h, once, not while a dispute is open; agreed → `cancelled_by_agreement`, a make-up offered, the session's DTO carrying `notHeldAgreed` for the label; while a claim waits the offer's 24 h and the release wait); `programme.requestRefund` after the second teacher absence (an `assessment_refund_request` case); free returns. kernel.md rows; race specs: a claim against a dispute, two postponements. Adversarial for each new procedure. B-FA
   > **The owner's answers on lane s's questions (2026-12-01, typed in B-FA's review session; `ejazah-tools\track2\b-fa\
   > owner-answers.md`, «Lane s questions»).** Q-s3 (b): the postponed assessment's new time from the teacher's make-up

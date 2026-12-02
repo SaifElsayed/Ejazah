@@ -506,15 +506,16 @@ describe('the late turn-on: Follow-up 1’s checks, read and refused alike (the 
     expect(await renewalOf(on, student)).toBeNull();
   });
 
-  it('the student suspended: party_suspended on the read and the turn-on, nothing written', async () => {
+  it('the student suspended: renewal_unavailable on the read and the turn-on, nothing written, no «suspend» on the wire', async () => {
     const on = await teacher();
     const student = await person();
     const ended = await endedDaysAgo(on, student, 2);
     await database.user.update({ where: { id: student }, data: { accountStatus: 'suspended' } });
     const read = await teacherRead(on, ended);
-    expect(read.renewalLateOpen?.state).toBe('party_suspended');
+    expect(read.renewalLateOpen?.state).toBe('renewal_unavailable');
+    expect(JSON.stringify(read)).not.toMatch(/suspend/i);
     expect(JSON.stringify(read)).not.toMatch(/student_suspended|suspended_party|accountStatus/);
-    expect(await causeOf(setRenewal(on, ended, true))).toBe('CONFLICT:party_suspended');
+    expect(await causeOf(setRenewal(on, ended, true))).toBe('CONFLICT:renewal_unavailable');
     expect(await switchOf(ended)).toBe(false);
     expect(await renewalOf(on, student)).toBeNull();
   });

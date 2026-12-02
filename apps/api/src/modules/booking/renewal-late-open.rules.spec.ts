@@ -91,8 +91,14 @@ describe('renewalLateOpenOf (FR-754)', () => {
 describe('renewalLateOpenOf: Follow-up 1’s three states (the owner’s «موافق ب»)', () => {
   const at = new Date(addDays(ENDED, 2));
 
-  for (const refusal of ['package_inactive', 'payee_unverified', 'party_suspended'] as const) {
-    it(`is ${refusal} within the days, before the weekly time is read`, async () => {
+  // PR #165 r1, the review session (2026-12-02): `party_suspended` is answered on the wire as
+  // `renewal_unavailable`, which names no party; the internal cause rides beside it for the log.
+  for (const [refusal, state] of [
+    ['package_inactive', 'package_inactive'],
+    ['payee_unverified', 'payee_unverified'],
+    ['party_suspended', 'renewal_unavailable'],
+  ] as const) {
+    it(`is ${state} within the days (the check's ${refusal}), before the weekly time is read`, async () => {
       let timeRead = 0;
       const answer = await renewalLateOpenOf({
         endedAt: ENDED,
@@ -104,7 +110,7 @@ describe('renewalLateOpenOf: Follow-up 1’s three states (the owner’s «مو�
           return true;
         },
       });
-      expect(answer).toStrictEqual({ state: refusal, endedAt: ENDED, until: UNTIL });
+      expect(answer).toStrictEqual({ state, endedAt: ENDED, until: UNTIL, cause: refusal });
       expect(timeRead).toBe(0);
     });
   }

@@ -214,12 +214,18 @@ describe('programme.setRenewal: on', () => {
   });
 
   // PR #165 r1, the owner's «موافق ب» (2026-12-02): Follow-up 1's three, decided under the locks.
-  it.each(['package_inactive', 'payee_unverified', 'party_suspended'] as const)(
-    'late, %s: refused with that cause and nothing else, nothing written, one line of ids and the cause',
-    async (state) => {
+  // The review session (2026-12-02): the wire names no party (`renewal_unavailable`); the log line
+  // keeps the internal cause.
+  it.each([
+    ['package_inactive', 'package_inactive'],
+    ['payee_unverified', 'payee_unverified'],
+    ['renewal_unavailable', 'party_suspended'],
+  ] as const)(
+    'late, %s: refused with that cause and nothing else, nothing written, one line of ids and the cause %s',
+    async (state, cause) => {
       const world = worldOf({
         source: { ...SOURCE, status: 'completed', renewalEnabled: false },
-        late: { state, endedAt: ENDED, until: UNTIL },
+        late: { state, endedAt: ENDED, until: UNTIL, cause },
       });
       const refusal = await refusalOf(world.set(true));
       expect([refusal.code, refusal.details]).toEqual([
@@ -228,9 +234,7 @@ describe('programme.setRenewal: on', () => {
       ]);
       expect(world.writes).toEqual([]);
       expect(world.calls).not.toContain('open');
-      expect(world.lines).toEqual([
-        { teacherUserId: TEACHER, enrollmentId: ENROLLMENT, cause: state },
-      ]);
+      expect(world.lines).toEqual([{ teacherUserId: TEACHER, enrollmentId: ENROLLMENT, cause }]);
     },
   );
 

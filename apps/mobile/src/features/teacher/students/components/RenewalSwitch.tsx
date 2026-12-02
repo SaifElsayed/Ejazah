@@ -8,7 +8,7 @@
 // the caption naming the student and the date. Ended with the switch off, the late open's state is
 // drawn before any press (`renewalLateOpen`): `can_open` with the end and the last day, the switch
 // enabled; `late_open_passed`, `time_taken` and (PR #165 r1, the owner's «موافق ب»: «يبان مقفول من
-// الأول، مش يضغط ويترفض») `package_inactive`, `payee_unverified` and `party_suspended` with their
+// الأول، مش يضغط ويترفض») `package_inactive`, `payee_unverified` and `renewal_unavailable` with their
 // lines, the switch faded and disabled. A
 // press sends `programme.setRenewal`, keyed per wanted state (the same key after a failure); the
 // enrollment's screens are read again after any answer of the server. A refusal in a race is said in
@@ -73,12 +73,13 @@ type Words = { readonly key: MessageKey; readonly values?: Record<string, string
 
 /**
  * PR #165 r1, the owner's «موافق ب» (2026-12-02): Follow-up 1's three, each with the owner's line, the
- * same before a press and after a refused one. `party_suspended`'s line names no party.
+ * same before a press and after a refused one. `renewal_unavailable` (a suspended party, never named
+ * on the wire: the review session, 2026-12-02) has a line that names no party.
  */
 const FOLLOW_UP_LINES = {
   package_inactive: 'teacher.programme.renewal.packageInactive',
   payee_unverified: 'teacher.programme.renewal.payeeUnverified',
-  party_suspended: 'teacher.programme.renewal.unavailable',
+  renewal_unavailable: 'teacher.programme.renewal.unavailable',
 } as const satisfies Record<string, MessageKey>;
 
 const isFollowUpCause = (cause: string | undefined): cause is keyof typeof FOLLOW_UP_LINES =>
@@ -159,7 +160,7 @@ function stateOf(
       return { pressable: false, line: { key: 'teacher.programme.renewal.timeTaken' } };
     case 'package_inactive':
     case 'payee_unverified':
-    case 'party_suspended':
+    case 'renewal_unavailable':
       return { pressable: false, line: { key: FOLLOW_UP_LINES[late.state] } };
   }
 }

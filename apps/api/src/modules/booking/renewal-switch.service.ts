@@ -69,8 +69,11 @@ function refused(
   ids: Readonly<Record<string, string>>,
   cause: ProgrammeSetRenewalRefusal,
   until?: Date,
+  internalCause?: string,
 ): DomainError {
-  log.info({ ...ids, cause }, 'A renewal switch change was refused');
+  // The review session (2026-12-02): the log keeps the internal cause (`party_suspended`); the
+  // refusal carries the wire's (`renewal_unavailable`), which names no party.
+  log.info({ ...ids, cause: internalCause ?? cause }, 'A renewal switch change was refused');
   return markRefusalLogged(
     new DomainError('CONFLICT', undefined, {
       details: [
@@ -121,6 +124,7 @@ export function createRenewalSwitch({
               ids,
               late.state,
               late.state === 'late_open_passed' ? late.until : undefined,
+              late.cause,
             );
           }
           await store.writeSwitch(tx, source.enrollmentId, true);

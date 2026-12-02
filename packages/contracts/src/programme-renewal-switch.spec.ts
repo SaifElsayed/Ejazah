@@ -55,7 +55,7 @@ describe('programme.setRenewal (FR-754’s note)', () => {
       'time_taken',
       'package_inactive',
       'payee_unverified',
-      'party_suspended',
+      'renewal_unavailable',
     ]);
   });
 });
@@ -100,7 +100,7 @@ describe('programme.get’s renewal switch (the teacher’s)', () => {
       'time_taken',
       'package_inactive',
       'payee_unverified',
-      'party_suspended',
+      'renewal_unavailable',
     ] as const) {
       const answer = {
         ...ENDED,

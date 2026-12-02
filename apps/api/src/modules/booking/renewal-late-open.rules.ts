@@ -8,19 +8,32 @@
 // PR #165 r1, the owner's «موافق ب» (2026-12-02; «يبان مقفول من الأول، مش يضغط ويترفض»): within the
 // days, Follow-up 1's checks are read before the weekly time (`package_inactive`, `payee_unverified`,
 // `party_suspended`, the step's own function), so each shows before a press and is refused alike.
+// The review session (2026-12-02): the answer is the wire's, so `party_suspended` is answered
+// `renewal_unavailable`, which names no party (the owner's intent: the teacher never learns the
+// student is suspended). This rule is the one place the internal cause becomes the wire's; the
+// internal one rides beside it in `cause`, for the log line only.
 import { addDays } from '@ijazah/time';
 
 /** Follow-up 1's three causes, read by the step at the end and by the late turn-on alike. */
 export type RenewalPartiesRefusal = 'package_inactive' | 'payee_unverified' | 'party_suspended';
 
+/** Each internal cause as the teacher reads it (`programme.get`, the `CONFLICT` cause). */
+const WIRE_STATE = {
+  package_inactive: 'package_inactive',
+  payee_unverified: 'payee_unverified',
+  party_suspended: 'renewal_unavailable',
+} as const satisfies Record<RenewalPartiesRefusal, string>;
+
 export type RenewalLateOpenState =
-  'can_open' | 'late_open_passed' | 'time_taken' | RenewalPartiesRefusal;
+  'can_open' | 'late_open_passed' | 'time_taken' | (typeof WIRE_STATE)[RenewalPartiesRefusal];
 
 /** A late turn-on's outcome for one ended enrollment. */
 export interface RenewalLateOpen {
   readonly state: RenewalLateOpenState;
   readonly endedAt: Date;
   readonly until: Date;
+  /** For one of Follow-up 1's three: the internal cause, for the log line only, never the wire. */
+  readonly cause?: RenewalPartiesRefusal;
 }
 
 export async function renewalLateOpenOf(facts: {
@@ -35,15 +48,9 @@ export async function renewalLateOpenOf(facts: {
   readonly timeTaken: () => Promise<boolean>;
 }): Promise<RenewalLateOpen> {
   const until = new Date(addDays(facts.endedAt, facts.lateDays));
-  return { state: await stateOf(facts, until), endedAt: facts.endedAt, until };
-}
-
-async function stateOf(
-  facts: Parameters<typeof renewalLateOpenOf>[0],
-  until: Date,
-): Promise<RenewalLateOpenState> {
-  if (facts.at.getTime() > until.getTime()) return 'late_open_passed';
-  const refusal = await facts.refusal();
-  if (refusal !== null) return refusal;
-  return (await facts.timeTaken()) ? 'time_taken' : 'can_open';
+  const outcome = { endedAt: facts.endedAt, until };
+  if (facts.at.getTime() > until.getTime()) return { state: 'late_open_passed', ...outcome };
+  const cause = await facts.refusal();
+  if (cause !== null) return { state: WIRE_STATE[cause], ...outcome, cause };
+  return { state: (await facts.timeTaken()) ? 'time_taken' : 'can_open', ...outcome };
 }
