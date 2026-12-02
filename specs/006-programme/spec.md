@@ -1059,8 +1059,8 @@ decisions of 2026-12-03, `owner-decisions.md` §I 46–48; `tasks.md` T046)**
   recitation one: the hold confirmed into the enrollment with no order and no gateway call, the programme
   `assessment_kind = 'none'` at `awaiting_offer` with no session 1, the teacher's 24 hours from the booking, the chat
   open, one to the track's cap of weekly times (FR-766), under `rate_limit_payment_initiation` (FR-760), at the rates in
-  force (FR-746), the ijazah half included as the free ijazah booking reads it (`ijazah_half_release_percent`) *(open:
-  the reviewer confirms this reading of FR-746 for an ijazah `none` programme; money)*. It MUST be allowed only when
+  force at the booking (FR-746), `ijazah_half_release_percent` included, exactly as the free ijazah booking reads them:
+  it is a new ijazah programme (the reviewer's ruling of 2026-12-03, B-MW's review session). It MUST be allowed only when
   the teacher held an assessment with the student on the ijazah track (a programme of the pair on that track whose
   session 1, or its make-up, was delivered); otherwise `CONFLICT` `assessment_needed`, nothing written (DEC-127 A1).
   The recitation path keeps FR-761's rule unchanged.
@@ -1094,9 +1094,11 @@ decisions of 2026-12-03, `owner-decisions.md` §I 46–48; `tasks.md` T046)**
   level, readiness and expected length, the set ones joined by a line break in that order (none set: NULL), stops if
   a joined text is above 1,000 characters, then drops the three columns; no row is deleted (the old three are test data
   only, the owner's words). The contracts' `level`, `readiness` and `expectedLength` MUST NOT be removed (R-API-9): kept
-  deprecated, accepted and ignored on input, no longer sent on output. *(open: whether
-  `contract:snapshot --check` accepts a required output field made optional; if it refuses, the reviewer and the owner
-  decide.)* The migrate on `ijazah_integrity_b` waits for the owner's word typed in the implementing session.
+  deprecated, accepted and ignored on input. On output (the reviewer's ruling of 2026-12-03, B-MW's review session):
+  if `contract:snapshot --check` accepts them optional, they are optional and no longer sent; if it refuses, they stay
+  required and deprecated, and `level`, `readiness` and `expectedLength` each carry the notes' text, so an old build
+  parses and shows it. They are removed in a later task, after the store's minimum build moves. Never `--no-verify`
+  and never a hand edit to the snapshot. The migrate on `ijazah_integrity_b` waits for the owner's word typed in the implementing session.
 - **FR-798**: In user text the track's Arabic name MUST be «مسار التسميع», never «التلاوة»; the mobile app's
   `recitationEnd` «باقة تلاوة» becomes «باقة تسميع» (approved). Code names (`recitation`) stay (DEC-128).
 

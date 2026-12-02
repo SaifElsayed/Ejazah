@@ -1669,12 +1669,15 @@ causes: `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disable
   FR-763's three steps and typed word; the seed's and the registry spec's counts 148 → 149; `book_again_enabled` read
   on the recitation track only. **The path**: `booking.programme.bookAgain` on an ijazah-track package
   (`book-again.service.ts`'s recitation-only gate widened), allowed only on a delivered ijazah-track assessment of the
-  pair, else `assessment_needed`; `feature_off` read under the booking's locks; the rates in force (FR-746; FR-791's
-  open marker); both plans with no fee (a `none` programme, the fee 0), the owner's numbers as specs (40 × 250 =
+  pair, else `assessment_needed`; `feature_off` read under the booking's locks; the rates in force at the booking,
+  `ijazah_half_release_percent` included, as the free ijazah booking reads them (FR-746, FR-791; the reviewer's ruling
+  of 2026-12-03), with a spec; both plans with no fee (a `none` programme, the fee 0), the owner's numbers as specs (40 × 250 =
   10,000, N = 2 → 5 × 2,000; in full 10,000); the profile's book-again answer per track; kernel.md's `bookAgain` row.
   **The notes**: the contracts' `assessmentNotes` (1–1,000) on the offer's input and output and the pair's last notes
-  on the teacher's offer read (nullable, additive), the old three fields kept deprecated (R-API-9; FR-797's open
-  marker; `contract:snapshot --check`); the API writes and reads them; the admin programme panel shows them; the
+  on the teacher's offer read (nullable, additive), the old three fields kept deprecated (R-API-9; FR-797, the
+  reviewer's ruling of 2026-12-03: optional on output if `contract:snapshot --check` accepts it, else required and each
+  carrying the notes' text; removed in a later task after the store's minimum build moves; no `--no-verify`, no hand
+  edit to the snapshot); the API writes and reads them; the admin programme panel shows them; the
   mobile teacher's offer form (one field, its track's hint and «تظهر هذه الملاحظات للطالب.», prefilled on a programme
   booked again) and the student's and the teacher's offer views. The strings approved by the owner on 2026-12-03
   (§I 47: «ملاحظات التقييم», the two hints, the line under the field); any other new string goes to the owner first

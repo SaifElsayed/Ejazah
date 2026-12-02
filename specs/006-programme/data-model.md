@@ -313,7 +313,12 @@ DEC-128; ERD changelog row 97, §15 rule 101 (rule 78 as amended); spec FR-791 t
   `offered_at` whose notes are set, read on the path `pairProgrammesOf` already reads; no new index (R-DB-9). The
   teacher's sent text is the new programme's own; the earlier rows are never changed.
 - An ijazah programme booked again is a `none` programme as on recitation (no session 1, no fee); its plan is
-  `in_full` or `monthly`.
+  `in_full` or `monthly`. Its `teacher_share_percent`, `assessment_teacher_percent` and `half_release_percent` are
+  the rates in force at the booking, `ijazah_half_release_percent` included, as the free ijazah booking copies them
+  (FR-746, FR-791; the reviewer's ruling of 2026-12-03).
+- The contracts' `level`, `readiness` and `expectedLength` stay deprecated (R-API-9; FR-797, the reviewer's ruling of
+  2026-12-03): optional on output if `contract:snapshot --check` accepts it, else required, each carrying the notes'
+  text; removed in a later task after the store's minimum build moves.
 
 ### Settings (148 → 149, T046)
 
