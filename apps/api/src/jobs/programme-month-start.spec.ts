@@ -75,3 +75,47 @@ describe('the first session after a programme’s payment (006:T035, FR-765)', (
     expect(datesPaidAt('2026-12-05T03:00:00.000Z', makeupEnds)[0]).toBe(NEXT_SUNDAY);
   });
 });
+
+// PR #165 r1, Saif's Minor 2 (his probe `r1-runs/08-time-probe.spec.ts.txt`): the same rule in a zone
+// with no DST, and in Cairo's DST week (the clocks move on Friday 2027-04-30 00:00, so Saturday 18:00
+// is 15:00Z), each occurrence resolved on its own date. They passed on the cut, written after the rule.
+describe('the first session in other zones and across a DST change (PR #165 r1 Minor 2)', () => {
+  const weeklyAt = (zone: string, dayOfWeek: 0 | 6): EnrollmentToSchedule =>
+    ({
+      ...schedule,
+      snapshotSlotTimezone: zone,
+      slot: { dayOfWeek, startTimeLocal: '18:00:00' },
+    }) as EnrollmentToSchedule;
+  const monthOf = (weekly: EnrollmentToSchedule, paidAt: string) => {
+    const [from, lead] = programmeMonthStartOf(new Date(paidAt), 0, LEAD);
+    return sessionsFor(weekly, from, lead, { count: 4, firstSequenceNumber: 2 });
+  };
+
+  it('Asia/Riyadh, Sunday 18:00 (15:00Z): paid 13 h before, that Sunday; 11 h before, the next', () => {
+    const riyadh = weeklyAt('Asia/Riyadh', 0);
+    expect(monthOf(riyadh, '2027-04-25T02:00:00.000Z')[0]?.scheduledDateLocal).toBe('2027-04-25');
+    expect(monthOf(riyadh, '2027-04-25T04:00:00.000Z')[0]?.scheduledDateLocal).toBe('2027-05-02');
+  });
+
+  it('Africa/Cairo, Saturday 1 May 2027 18:00 in the DST week: paid 13 h before, that Saturday; 11 h before, the next', () => {
+    const cairo = weeklyAt('Africa/Cairo', 6);
+    expect(monthOf(cairo, '2027-05-01T02:00:00.000Z')[0]?.scheduledDateLocal).toBe('2027-05-01');
+    expect(monthOf(cairo, '2027-05-01T04:00:00.000Z')[0]?.scheduledDateLocal).toBe('2027-05-08');
+  });
+
+  it('paid Thursday 29 Apr 2027, before the change: 1, 8, 15 and 22 May at 18:00 on the wall clock', () => {
+    const month = monthOf(weeklyAt('Africa/Cairo', 6), '2027-04-29T08:00:00.000Z');
+    expect(
+      month.map(({ scheduledDateLocal, scheduledStartTimeLocal, scheduledStartAt }) => [
+        scheduledDateLocal,
+        scheduledStartTimeLocal,
+        new Date(scheduledStartAt).toISOString(),
+      ]),
+    ).toEqual([
+      ['2027-05-01', '18:00:00', '2027-05-01T15:00:00.000Z'],
+      ['2027-05-08', '18:00:00', '2027-05-08T15:00:00.000Z'],
+      ['2027-05-15', '18:00:00', '2027-05-15T15:00:00.000Z'],
+      ['2027-05-22', '18:00:00', '2027-05-22T15:00:00.000Z'],
+    ]);
+  });
+});
