@@ -360,6 +360,7 @@ the teacher's renewal switch is on; a later package with the same teacher needs 
 > *(Note 2026-12-01, owner Q-m2 re-asked, SRS DEC-119.)* The teacher gets 0 of it; the platform keeps 1,175.
 > *(Note 2026-12-02, T035, FR-765: a recitation offer is one month, at most 4 sessions.)* The example becomes 4 × 200,
 > the fee 300, 2 taken: the student 250, the teacher 0, the platform 550 (FR-753's note).
+> *(Note 2026-12-02, DEC-122: 4 per weekly time.)*
 
 **Acceptance Scenarios**:
 
@@ -407,6 +408,75 @@ read «ماتمّتش (باتفاق الطرفين)» and offers a make-up; the 
 > the panel's strings in Modern Standard Arabic.)* The labels quoted above now read «لم تتم (باتفاق الطرفين)» (was
 > «ماتمّتش (باتفاق الطرفين)»), «لا يوجد موعد مناسب؟ تواصل مع المعلم ليضيف موعدًا» (was «مفيش ميعاد مناسب») and «اطلب
 > استرداد المبلغ» (was «اطلب استرجاع فلوسي»). Code names stay.
+
+---
+
+### User Story 10 - A student books several weekly times and the teacher confirms them (Priority: P1)
+
+*(Added 2026-12-02, SRS DEC-121, DEC-122; ADR 0028.)* With the assessment the student chooses one to the track's cap
+(default 7) of the teacher's free regular weekly times, never two on one day in the teacher's zone; they are held from
+the booking. The offer confirms them or removes some. A month is four sessions per weekly time, on both tracks.
+
+**Why this priority**: The owner, 2026-12-01 («من ميعاد ل 7 مواعيد / مينفعش ميعادين في نفس اليوم / في دفعة لوحدها»)
+and his answers of 2026-12-02 (`ejazah-tools\track2\b-mw\owner-decisions.md` §A, §B).
+
+**Independent Test**: Book an assessment with three times (one same-day pair refused); the teacher removes one in the
+offer and it is freed at once; the months and amounts follow 4 × N.
+
+**Acceptance Scenarios**:
+
+1. **Given** a teacher with free regular times on Sunday, Tuesday and Thursday, **When** the student books the
+   assessment with all three, **Then** three holds of one group are placed and each time is refused to other students;
+   the assessment is one session on the earliest chosen time after the lead.
+2. **Given** two times on the same day in the teacher's zone, **When** the student books them, **Then**
+   `CONFLICT` `weekly_times_same_day`, nothing written.
+3. **Given** a teacher with free times on two distinct days, **When** the student asks for three, **Then** the sheet
+   offers at most two and the server refuses `weekly_times_above_cap`.
+4. **Given** the booking sheet, **When** it shows the choice, **Then** it says plainly that the times are held now and
+   that the preferred length and session count are information the teacher confirms in the offer.
+5. **Given** an ijazah offer of 40 sessions at 10,000 with the fee 500 (237.50 a session), **When** N = 2, **Then** 5
+   months of 1,900; **When** N = 3, **Then** 2,850, 2,850, 2,850, 950.
+6. **Given** three held times, **When** the teacher's offer removes one, **Then** it is freed at once; the offer never
+   adds or swaps a time; a recitation offer carries at most 4 × N sessions.
+7. **Given** the switch «تعدد المواعيد» off, **When** a booking asks for two times, **Then** `weekly_times_disabled`;
+   running enrollments keep theirs.
+
+---
+
+### User Story 11 - Times are swapped in a subscription, and changed for the next month (Priority: P1)
+
+*(Added 2026-12-02, SRS DEC-123 to DEC-126.)* During a subscription a time is only swapped, by a request the other
+party accepts, inside each session's own month. At a recitation renewal the student may remove a time alone, or ask to
+add or swap one. One open request per enrollment, limited per party.
+
+**Why this priority**: The owner's answers of 2026-12-02 (`owner-decisions.md` §C, §D, §E), «لازم الحتة دي فيها تركيز
+شديد».
+
+**Independent Test**: A swap accepted applies 24 hours later inside each block of the fixed month; the count never
+changes; the next-month removal and an add request; the request limit and its wait.
+
+**Acceptance Scenarios**:
+
+1. **Given** a month running the 1st to the 28th and a Tuesday swapped for a Thursday, **When** the swap applies,
+   **Then** the Tuesday 25th moves to Thursday 26th; swapped for a Sunday, it moves to Sunday 23rd, never 30th.
+2. **Given** a swap accepted on Wednesday with the old session on Thursday and the new day Monday already past in that
+   block, **When** it applies, **Then** that block keeps Thursday and the swap starts from the next block.
+3. **Given** any swap, **When** it applies, **Then** the session count is the same, every date is inside its month, no
+   two sessions share a day, and the old time stays held until the last session still on it ends.
+4. **Given** a request open for 48 hours with no answer, **When** the window ends, **Then** it closes as refused and the
+   proposed time is freed; a suspension pauses the window, which restarts in full on the restore.
+5. **Given** a party with 2 counted requests, **When** it sends a third within 7 days of the second, **Then** it is
+   refused and the button reads «يمكنك إرسال طلب جديد بعد [التاريخ]»; within the first 10 minutes an edit or a
+   withdrawal is not counted.
+6. **Given** a recitation enrollment in its last 7 days with its renewal switch on, **When** the student removes a time,
+   **Then** no request is made, the teacher sees «قلّل الطالب مواعيده للشهر القادم من [3] إلى [2]», and the time is
+   freed when the next month is paid or the renewal lapses.
+7. **Given** an add request still open when the renewal opens, **When** it opens, **Then** the request closes as refused
+   and the renewal opens with the old times.
+8. **Given** the recitation cap lowered to 2 and a student with 3 times who chose nothing, **When** the renewal opens,
+   **Then** the first 2 times in week order from Saturday renew and the third is freed (logged).
+9. **Given** a teacher who deactivates a time a student holds, **When** the renewal opens, **Then** it opens on that
+   time (FR-PROFILE-9 as amended).
 
 ---
 
@@ -708,6 +778,7 @@ read «ماتمّتش (باتفاق الطرفين)» and offers a make-up; the 
   > release is 210 + 5 × 122.50 = 822.50 and the platform's part 352.50; the fee is not refunded.
   > *(Note 2026-12-01, T035, FR-765: a recitation offer is one month, at most 4 sessions.)* The example becomes
   > 4 × 200 = 800 EGP, the fee 300 (the rest in full 500, 125 a session), 2 sessions taken: the Student 250, the Teacher 0, the platform 550; the excused release's cap 210 + 2 × 87.50 = 385.00.
+  > *(Note 2026-12-02, DEC-122: 4 per weekly time.)*
   > *(Note 2026-12-01, owner Q-m2 re-asked, SRS DEC-119.)* The teacher's dropout releases **nothing** to the teacher:
   > not the assessment, the sessions delivered or the sessions the student missed. The student's refund is unchanged,
   > 1,225; the teacher 0; the platform 1,175. The 822.50 above no longer holds.
@@ -815,6 +886,7 @@ read «ماتمّتش (باتفاق الطرفين)» and offers a make-up; the 
   and a cancelled one MUST NOT be marked; a cancelled one MUST leave the due lists and the teacher's dues.
   > *(Note 2026-12-01, T035, FR-765.)* The example becomes 4 × 200, the fee 300, 2 taken: the cap 210 + 2 × 87.50 =
   > 385.00 (was 822.50).
+  > *(Note 2026-12-02, DEC-122: 4 per weekly time.)*
 
 **The top switches (added 2026-12-01, the owner, typed in B-FA's implementing session: «عايز زرار دايما يفتح الحاجة
 ويقفلها عشان لو لقينا ثغره فحاجة نقفلها», narrowed to one new switch; «الزراير اللي هي محطوطة فوق لوحدها دي يبقى
@@ -859,6 +931,76 @@ DEC-114's, DEC-116's, DEC-119's and DEC-120's notes)**
   weekly time of the enrollment (1 today, so 4), refused `CONFLICT` `recitation_sessions_above_month` with nothing
   written; the teacher's offer read MUST answer that maximum (`offerTerms.maxSessionCount`) so the form shows it
   before a press. The worked example: 4 × 200 = 800 EGP, the fee 300 (the rest in full 500, 125 a session), 2 sessions taken: the Student 250, the Teacher 0, the platform 550; the excused release's cap 210 + 2 × 87.50 = 385.00.
+
+**Multiple weekly times (added 2026-12-02, SRS DEC-121 to DEC-126, ADR 0028; `owner-decisions.md` §A–§G).**
+
+- **FR-766**: A booking (paid or free assessment, and `bookAgain`) MUST take one to the track's cap (default 7, bounds
+  1–7) of the teacher's free regular weekly times, never two on one day read in the teacher's zone (the slot's stored
+  day), refused `CONFLICT` `weekly_times_same_day` with nothing written; make-up-only times MUST never be offered
+  (DEC-121).
+- **FR-767**: N MUST be at most the number of distinct days on which the teacher has a free regular time, and at most
+  the track's cap; above either, `CONFLICT` `weekly_times_above_cap` (DEC-121).
+- **FR-768**: Every chosen time MUST be held from the booking, one hold per time, grouped as one checkout (ADR 0028
+  D2); a taken time MUST be refused `SLOT_TAKEN` with its slot id; the group is placed, released and converted
+  together; times of two zones are refused `weekly_times_mixed_zones` (DEC-121, ADR 0028 D5).
+- **FR-769**: The booking MUST state plainly which times are held and that the preferred length and session count
+  (optional) are information the teacher confirms in the offer (DEC-121).
+- **FR-770**: The assessment MUST be one session on the earliest chosen time after the lead; a free assessment counts
+  once whatever N is (DEC-121).
+- **FR-771**: The offer MUST confirm the times or remove some, each removed time freed at once, and MUST never add or
+  swap one; it shows the student's preferences as information (DEC-121).
+- **FR-772**: A month MUST be four sessions per weekly time on both tracks; the months ⌈count ÷ 4N⌉; a month's amount its
+  sessions × the per-session amount after the fee, the last the remainder (10,000, fee 500, 40 sessions: N = 2 →
+  5 × 1,900; N = 3 → 2,850 three times and 950); a recitation offer at most 4 × N sessions (DEC-122).
+- **FR-773**: Generation MUST merge the N times in instant order; a pause starts at the next occurrence of any time
+  (ADR 0028 D4).
+- **FR-774**: During a subscription a time MUST only be swapped: either party proposes one of the teacher's free regular
+  times (the replaced time's day counts as free), held until the answer; the other accepts within the answer window
+  (48 hours, §3.14) or it closes as refused and the time is freed (DEC-123).
+- **FR-775**: An accepted swap MUST apply 24 hours (§3.14) after the acceptance, inside each session's own month: the
+  anchor is the month's first session as first generated, never moved; four 7-day blocks in the teacher's zone; each
+  moved session to the new weekday in its own block; a block whose old session or new occurrence is past or under 24
+  hours away keeps the old time; a session with anything open stays; a move outside [anchor, anchor + 28 days) is
+  refused and logged; the count never changes; no money moves (DEC-123).
+- **FR-776**: A time left by a swap MUST stay held, hidden from others, until the last session still on it ends
+  (DEC-123).
+- **FR-777**: A time a student holds (current, a swap's accepted or next month's) MUST never be taken away by the
+  teacher; a deactivation only hides it from new students, and a renewal opens on it (DEC-123, FR-PROFILE-9).
+- **FR-778**: At a recitation renewal, the «الشهر القادم» section MUST show in the last 7 days (§3.14) while the
+  enrollment's renewal switch is on, with the times that renew, any recorded change and the new price in numbers
+  (DEC-124).
+- **FR-779**: The student alone MAY remove a time for the next month, through a quiet link, until the renewal opens;
+  the teacher sees it in the app; the time is freed when the next month is paid or the renewal lapses (DEC-124).
+- **FR-780**: Adding or swapping a time for the next month MUST be a request the teacher answers, the time held
+  meanwhile, sent until 48 hours (§3.14) before the month's last session and open until the renewal opens; still open
+  then, it closes as refused and the renewal opens with the old times; the ijazah track never adds or removes
+  (DEC-124).
+- **FR-781**: A lowered recitation cap MUST apply at the next renewal: the section asks the student to choose; with no
+  choice by the opening, the first times in week order from Saturday are kept and the rest freed, logged; a lowered
+  ijazah cap binds new students only (DEC-121, DEC-124).
+- **FR-782**: One open time request per enrollment (swap and next month together); in the first 10 minutes (§3.14) the
+  sender edits or withdraws it uncounted; after, a withdrawal counts (DEC-125).
+- **FR-783**: Each party MUST have its own count per enrollment: after 2 counted requests of any outcome (§3.14) it
+  waits 7 days (§3.14) from the second, the button faded with «يمكنك إرسال طلب جديد بعد [التاريخ]» (DEC-125).
+- **FR-784**: A request MUST close automatically as refused, the held time freed, when the enrollment ends, on a final
+  ban after the restore window, when the renewal switch is turned off (next-month requests), or when the teacher
+  deactivates the proposed time («الموعد لم يعد متاحًا»); a suspension pauses the window, which restarts in full on the
+  restore (DEC-125).
+- **FR-785**: The administrator MUST see every request and its outcome, cancel an open one and return one to a party's
+  count, each with a reason, audited (DEC-125).
+- **FR-786**: Every list of times MUST show only times that pass every rule: the student's own current times faded and
+  untappable, others hidden; the teacher's schedule marks a time held for a request «محجوز مؤقتًا – طلب في انتظار
+  الرد» (DEC-125).
+- **FR-787**: Four switches, default on, MUST stand in the settings page's top «منطقة الخطر»: «تعدد المواعيد» and the
+  shaded group «تغيير المواعيد» (add, swap, remove); off, the action is hidden and the server refuses new ones, open
+  requests run to their end, and running enrollments keep their N (DEC-121, DEC-124, DEC-126).
+- **FR-788**: Every settings change MUST take three steps: a confirm, the typed word, and the old → new value with the
+  mandatory reason (DEC-126).
+- **FR-789**: The next-month cut-off hours MUST stay below the section's days × 24; a change of either breaking it is
+  refused `CONFLICT` `next_month_cutoff_outside_window` (DEC-124).
+- **FR-790**: Each time-request write MUST be rate limited per caller (10 per 3,600 s) and each administrator action
+  per administrator (30 per 3,600 s); their explanation says they are against automated use or an attack, not people;
+  the user's refusal line reads «حاولت عدة مرات، حاول بعد قليل» (DEC-125; the owner's answer of 2026-12-02).
 
 ### Key Entities _(include if feature involves data)_
 

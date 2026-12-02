@@ -55,6 +55,8 @@ session length once it has an enrollment.
   4 times, then paid by hand. A month unpaid at its first session pauses the package (D3.1), and a late renewal pays
   the full month with the paused sessions added at the end.
 
+*(Amended 2026-12-02, SRS DEC-122, [ADR 0028](0028-an-enrollment-owns-one-to-seven-weekly-times.md) D4: a month is four sessions per weekly time.)*
+
 ### D3 — Renewal: the grace stays open, and only an administrator closes
 
 1. The grace stays open. The package is paused, its slots stay reserved, and the student can renew at any time. There

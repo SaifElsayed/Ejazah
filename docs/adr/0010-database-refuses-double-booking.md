@@ -164,6 +164,8 @@ ALTER TABLE sessions ADD CONSTRAINT sessions_teacher_no_overlap EXCLUDE USING gi
 None of these can be written in the schema language, so they are raw SQL in a
 migration, as the partial unique indexes on `users` already are (research R-6).
 
+*(Amended 2026-12-02, [ADR 0028](0028-an-enrollment-owns-one-to-seven-weekly-times.md) D2: the per-slot index above is unchanged; a checkout may hold several slots, one hold per slot, grouped.)*
+
 ### D2 — The columns the guards read
 
 A constraint cannot span tables, and `sessions` carries only `enrollment_id`.
@@ -330,6 +332,8 @@ without asking the gateway, and a payment that still completes on it follows
 D5. OPEN-11 gains the criterion that the gateway can cancel an unpaid order;
 Stripe documents it for a Checkout Session, and case 3 is the fallback for a
 gateway that does not.
+
+*(Amended 2026-12-02, [ADR 0028](0028-an-enrollment-owns-one-to-seven-weekly-times.md) D2: the per-student index is now on the group's lead hold, `WHERE released_at IS NULL AND id = group_id`; one checkout = one hold group of one to seven holds.)*
 
 ### D7 — An enrollment follows its hold
 

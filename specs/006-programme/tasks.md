@@ -1520,6 +1520,91 @@ their lanes' commits.
   > the unused `programmePayByAt`, `28f83558` the magic-number literal), lane a's panel (`9a5a637a`), lane p's phone
   > (`0f686a32`, its panel spec fix `4057d665`).
 
+**Owed follow-ups (carried 2026-12-02 from PRs #165 and #166; not B-FA's tasks, written here as B-MW's tasks commit
+records them).**
+
+- > **Follow-up (PR #165 r2, 2026-12-02, Minor).** No spec covers the prune that keeps the sweep's log-once map bounded
+  > (`apps/api/src/jobs/advance-programmes.ts:225-228`); mutant MR12 stays green.
+- > **Follow-up (PR #165 r2, 2026-12-02, Follow-up).** The renewals-due page scans every closed programme each minute,
+  > only the `state` prefix being indexed; a partial index later needs an ADR, and R-DB-9 waits for a measured slow
+  > query.
+- > **Follow-up (PR #165 r2, 2026-12-02, Nit 1).** Minor 1's case checks the confirm rule, not the enrollment-status
+  > read (`firstSessionMoved`).
+- > **Follow-up (PR #165 r2, 2026-12-02, Nit 2).** kernel.md's «red on 581dc974» describes the lane's earlier draft.
+- > **Recorded (PR #165, 2026-12-02, outside file).** `specs/006-programme/contracts/jobs.md`, one line (the sweep's
+  > renewals-due page), approved after the fact by the owner («موافق», B-FA's review session).
+- > **Follow-up (PR #166 r1, 2026-12-02, FU1).** `scripts/dependency-alerts.ts:2-14` fails on any open critical
+  > Dependabot alert, and GitHub raises them against `main`; the GHSA-ghv9-86vm-4v8m alert stays open until `main`
+  > carries cross-spawn 7.1.x or the owner dismisses it with a reason. The owner's call.
+- > **Done (PR #166 r1, 2026-12-02, Nit 2; the owner's «موافق» of 2026-12-02 on the outside file).**
+  > `specs/001-foundations/tasks.md:624`, T179's bracket reworded in B-MW's tasks commit.
+
+---
+
+## Phase 6: Multiple weekly times, their swap and the next month (B-MW; added 2026-12-02)
+
+The owner's words of 2026-12-01 («من ميعاد ل 7 مواعيد / مينفعش ميعادين في نفس اليوم / في دفعة لوحدها») and his answers
+of 2026-12-02 on B-MW's conflict check and its open items (`ejazah-tools\track2\b-mw\owner-decisions.md` §A–§G); SRS
+DEC-121 to DEC-126; ADR 0028; ADR 0010 D1 and D6 and ADR 0024 D2 noted. Cut from `develop` `7d5ed590`. The ERD
+changelog rows 93–96 and §15 rules 95–100 (57 tables), `data-model.md`, the contracts' docs and the kernel.md rows go
+in their lanes' commits. Settings 133 → 148. A taken time is `SLOT_TAKEN` with the slot's id; the new `CONFLICT`
+causes: `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disabled`, `weekly_times_mixed_zones`,
+`next_month_cutoff_outside_window`, and the request causes T041 names.
+
+- [ ] T036 [US10] The data (ADR 0028 D1–D3, D5; ERD rows 93–96, rules 95–100): one migration with
+  `enrollment_slots`, `enrollment_time_requests`, `slot_holds.group_id` and the moved per-student unique, the
+  preferences on `programmes` (`preferred_duration_minutes`, `preferred_session_count`), the enums
+  (`time_request_kind`, `time_request_state`), the backfill (`enrollment_slots` from `enrollments.slot_id` at position
+  1, `group_id = id`); the schema files, ERD, data-model.md; the migration spec (backfill of every enrollment at
+  position 1, the same-day unique, one open request, one group per student) red first.
+- [ ] T037 [US10] [US11] The 15 settings (SRS §3.14's rows of 2026-12-02; the owner's §G 35): registry, seed, bounds;
+  `seed.spec.ts` 133 → 148; the four switches in the top group; the two rate limits' «i» explanation says plainly they
+  are against automated use or an attack, not people (`owner-decisions.md` §G 35's text); the cross-setting rule (the
+  next-month cut-off hours below the section's days × 24, either change breaking it refused
+  `next_month_cutoff_outside_window`, red first).
+- [ ] T038 [US11] Every setting change in three steps (DEC-126): `SettingDialog.tsx` stepped as `SwitchDialog.tsx` is
+  (confirm, typed word, old → new with the reason); the red «منطقة الخطر» section with its divider and the shaded
+  «تغيير المواعيد» group (`AdminSettings.tsx`, `TopSwitches.tsx`); `settings.spec.tsx` for each step.
+- [ ] T039 [US10] Booking takes 1 to N times (DEC-121; FR-BOOK-9, -12, -13): `checkout.hold` and the free booking take
+  `slotIds` (old `slotId` read as one); grouped holds placed, released and converted together; the refusals
+  `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disabled`, `weekly_times_mixed_zones`, a taken time
+  `SLOT_TAKEN` with its id; the distinct-days maximum; make-up times never offered; Pay, the confirm job and its rehold
+  on every time; occupancy and the student's programme times from `enrollment_slots`; generation over N times in
+  instant order; restore, release, make-up and counter checks over the enrollment's times. kernel.md rows; DB race
+  specs (two students on overlapping sets, a double tap, the same-day unique, a slot edit vs an N-time hold);
+  `tests/adversarial` both gender directions.
+- [ ] T040 [US10] Months and the offer (DEC-122; FR-BOOK-14, -16): a month = 4 × N in the confirm job
+  (`SESSIONS_PER_MONTH`) and `packages/money` (`SESSIONS_PER_PROGRAMME_MONTH`), the months ⌈count ÷ 4N⌉, the amounts
+  per session after the fee with the owner's numbers as specs (10,000, fee 500, 40 sessions: N = 2 → 5 × 1,900; N = 3
+  → 2,850, 2,850, 2,850, 950); the recitation cap 4 × N (`WEEKLY_TIMES_PER_ENROLLMENT` replaced by the row count); the
+  pause at the next occurrence of any time; the offer confirms or removes times (freed at once) and shows the
+  preferences; `bookAgain` takes N times.
+- [ ] T041 [US11] The mid-subscription swap and the request rules (DEC-123, DEC-125): send, edit, withdraw, answer, with
+  the 48 h window paused by a suspension, the 24 h start, the month anchor, blocks and hard guard, the old time held
+  until its last session; one open request; the 10-minute grace; the per-party count and wait; the automatic closings;
+  the administrator's cancel and return; the 2 rate limits (the user's line «حاولت عدة مرات، حاول بعد قليل»). The edge
+  specs of `owner-decisions.md` §C1 item 13 (day 28; Tue → Sun; a mid-week start; N > 1; DST; recitation; ijazah by
+  months; ijazah in full; the new occurrence already past in its block while the old is ahead: accepted Wednesday, old
+  Thursday, new Monday → the block keeps Thursday), each asserting the same count, every date inside its month and no
+  two on one day.
+- [ ] T042 [US11] The next month at a recitation renewal (DEC-124): the section's window, the removal (no request;
+  freed at payment or lapse), the add and swap requests (cut-off 48 h before the last session; closed as refused at the
+  opening), the renewal built from the next month's times; the lowered cap at renewal (the choice, else the first X in
+  week order from Saturday, logged); the switch-off closings; a spec pinning that a renewal opens on a deactivated time
+  (`owner-decisions.md` §C 25, verified on `7d5ed590`: `renewals.service.ts:203-243`, `:265-290` and
+  `renewals.repository.ts:130` never read `is_active`).
+- [ ] T043 [US10] [US11] The student's screens: the booking sheet (1–N times; held vs information said plainly; own
+  times faded; others hidden), the enrollment screen's times, request card, «الشهر القادم» section with the quiet
+  removal link and the price line, the rate limit's line «حاولت عدة مرات، حاول بعد قليل», the swap notice «من [تاريخ
+  أول حصة] ستصبح المواعيد: [القائمة]» with the sessions on the old time marked; the MSA strings approved by the owner
+  on 2026-12-02 (`ejazah-tools\track2\b-mw\strings-msa-review.md`); mobile jest.
+- [ ] T044 [US10] [US11] The teacher's screens: the offer's times with remove and the preferences, the schedule's
+  «محجوز مؤقتًا – طلب في انتظار الرد» colour, the request's accept and refuse, the in-app mark, the next-month notice
+  «قلّل الطالب مواعيده للشهر القادم من [3] إلى [2].»; mobile jest.
+- [ ] T045 [US11] The administrator: the enrollment detail lists every time (current, held, replaced) and every request
+  with its outcome; cancel an open request and return one to a party's count, each with a reason, audited; every
+  refusal and automatic action readable (ids, cause); admin specs.
+
 ## Dependencies and Execution Order
 
 - **B-P1:** T001 first; T002 and T003 in parallel lanes; T004 and T005 after T001 and T003; T006 after T005.
@@ -1529,6 +1614,7 @@ their lanes' commits.
   T018 after T017.
 - **B-P4:** T019 to T021 after their procedures; T022 after every procedure; T023 last.
 - **B-FA:** T024 first, alone; T025 with T026 (one lane) beside T027, after T024; T028 after T026 merges (`programmes.service.ts`); T029 after T027 merges, beside T028; T030 and T031 after T028 and T029; T032 (added 2026-12-01, SRS DEC-120) after T027: its API and migration in lane m, its panel with T031 (lane a), its dues label with T030 (lane p); T033 (added 2026-12-01, FR-763) after T029 and T032's API; T034 (added 2026-12-01, FR-764) after T033; T035 (added 2026-12-01, FR-765) after T034; the integration last. *(2026-12-02: T033 to T035 added to this line.)*
+- **B-MW:** T036 and T037 (lane a) beside T038 (lane b, admin only); T039 after T036 (lanes c1 and c2, c2 importing c1's `enrollment_slots` reader); T040 after T039 merges (`confirm-enrollment.ts`); T041 after T040; T042 after T041 merges (the request service); T043 and T044 after T039's contracts and T041/T042's; T045 after T041 (`ejazah-tools\track2\b-mw\lane-plan.md`).
 - **Two tracks:** this file is track 2's (`tracks-coordination.md` §2). Shared with track 1 (sessions' area,
   coordinated as T112 was):
   - `kernel.md` (T006's row);
@@ -1544,6 +1630,7 @@ their lanes' commits.
 | 11/25–11/26 | B-P3 | T013, T014, T015, T016, T017, T018 | Saved cards and the close hook, the automatic charge, the sweep, renewal, the stop and the reopen, the reads |
 | 11/27–11/29 | B-P4 | T019, T020, T021, T022, T023 | The phone, the panel, the adversarial reach, the close |
 | 12/1 | B-FA | T024, T025, T026, T027, T028, T029, T030, T031, T032, T033, T034, T035 | The free assessment, recitation as a programme, the assessment's money and postponement, and the excused release on a recitation teacher's dropout (SRS DEC-115 to DEC-120; added 2026-12-01, alone and first: the owner, 2026-11-30); the top switches, the per-track package-creation switches, and the 72-hour pay window with recitation as one month (T033 to T035, added 2026-12-01, SRS FR-763 to FR-765; added to this row 2026-12-02) |
+| 12/2– | B-MW | T036, T037, T038, T039, T040, T041, T042, T043, T044, T045 | Multiple weekly times (1 to 7, never two on one day), the months 4N, the mid-subscription swap, the next month at a recitation renewal, every setting in three steps; track 2, alone |
 | 11/30–12/1 | — | — | The programme's own money review, at the full review's depth, and its fixes (`PLAN.md`, «The calendar to the closed test», 2026-11-21; the fallback to v1.1 is removed, DEC-92 as amended). It checks, among the rest (PR #153's review, round 4): the close hook's lock order (the follow-up under T006), and that the webhook matched by merchant reference writes `gatewayOrderId` (T014) |
 
 - **B-P1 is cut from `develop` after PR #155 merges** (T001's `programme_request_kind` carries `pay_blocked`).
