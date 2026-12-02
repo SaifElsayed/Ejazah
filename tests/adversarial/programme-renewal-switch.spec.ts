@@ -111,6 +111,9 @@ const settings = {
 
 const quiet = createLogger({ level: 'info', destination: { write: () => undefined } });
 
+/** PR #165 r1, the owner's «موافق ب»: the payee as payments reads it, unverified in a case that says so. */
+let payeeUnverified = false;
+
 /** Booking's `programme` services, every transaction the case's own. */
 function programmeOn(tx: Transaction) {
   return createProgrammeServices({
@@ -121,7 +124,7 @@ function programmeOn(tx: Transaction) {
     reads: {
       transactions: { run: (work) => work(tx) },
       payments: {
-        payee: { unverifiedInLiveMode: async () => false },
+        payee: { unverifiedInLiveMode: async () => payeeUnverified },
         monthOrders: async () => Promise.reject(new Error('no month to pay here')),
         cardOf: async () => null,
       },
@@ -391,6 +394,78 @@ describe.each(directions)(
         expect(await switchOf(tx, enrollmentId)).toBe(false);
       });
     });
+
+    // PR #165 r1, the owner's «موافق ب» (2026-12-02): Follow-up 1's three causes on the late path. The
+    // own teacher reads each before a press and is refused it, nothing written; the other gender's
+    // teacher and a stranger still read nothing; `party_suspended` names no party.
+    const followUpCases: readonly {
+      readonly cause: 'package_inactive' | 'payee_unverified' | 'party_suspended';
+      readonly make: (tx: Transaction, world: Awaited<ReturnType<typeof worldOf>>) => Promise<void>;
+    }[] = [
+      {
+        cause: 'package_inactive',
+        make: async (tx, { owner }) => {
+          await tx.package.update({ where: { id: owner.packageId }, data: { isActive: false } });
+        },
+      },
+      {
+        cause: 'payee_unverified',
+        make: async () => {
+          payeeUnverified = true;
+        },
+      },
+      {
+        cause: 'party_suspended',
+        make: async (tx, { studentId }) => {
+          await tx.user.update({ where: { id: studentId }, data: { accountStatus: 'suspended' } });
+        },
+      },
+    ];
+    for (const { cause, make } of followUpCases) {
+      it(`${cause}: the own teacher reads it before pressing and is refused it; the others read nothing`, async () => {
+        try {
+          await inRollback(async (tx) => {
+            const world = await worldOf(tx, requester, other);
+            await make(tx, world);
+            const caller = callerAs(tx, world.owner.teacherId, requester);
+            const before = await caller.programme.get({ enrollmentId: world.enrollmentId });
+            expect(before.renewalLateOpen).toStrictEqual({
+              state: cause,
+              endedAt: expect.any(String),
+              until: expect.any(String),
+            });
+            const refused: unknown = await setRenewal(caller, world.enrollmentId).catch(
+              (error: unknown) => error,
+            );
+            const shape = toErrorShape(refused as Parameters<typeof toErrorShape>[0]);
+            expect(shape.body.code).toBe('CONFLICT');
+            // The cause alone: no party, no account, no id beyond the caller's own enrollment.
+            expect(JSON.stringify(shape.body)).not.toContain(world.studentId);
+            expect(JSON.stringify(shape.body)).not.toMatch(
+              /student|teacher_suspended|accountStatus/,
+            );
+            expect(JSON.stringify(shape.body)).toContain(cause);
+            expect(await switchOf(tx, world.enrollmentId)).toBe(false);
+            for (const [teacher, gender] of [
+              [world.theirs, other],
+              [world.stranger, requester],
+            ] as const) {
+              const stranger = callerAs(tx, teacher.teacherId, gender);
+              await expectAnswersAsNonexistent(
+                () => setRenewal(stranger, world.enrollmentId),
+                () => setRenewal(stranger, randomUUID()),
+              );
+              await expectAnswersAsNonexistent(
+                () => stranger.programme.get({ enrollmentId: world.enrollmentId }),
+                () => stranger.programme.get({ enrollmentId: randomUUID() }),
+              );
+            }
+          });
+        } finally {
+          payeeUnverified = false;
+        }
+      });
+    }
 
     it('refuses an input naming a teacher VALIDATION_FAILED before any read', async () => {
       await inRollback(async (tx) => {

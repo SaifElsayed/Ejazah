@@ -166,7 +166,13 @@ function worldOf({
     },
     store,
   });
-  return { calls, inserted, lines, openAtEnd: () => renewals.openAtEnd(tx, ENDED) };
+  return {
+    calls,
+    inserted,
+    lines,
+    openAtEnd: () => renewals.openAtEnd(tx, ENDED),
+    lateOpenOf: (source: RenewalSource) => renewals.lateOpenOf(tx, source, NOW),
+  };
 }
 
 describe('renewals.openAtEnd, the sweep’s step (PR #165 r1 Major 1; kernel.md’s row)', () => {
@@ -269,5 +275,39 @@ describe('the renewal’s quoted first session (PR #165 r1 Minor 1; T035’s rul
     expect(firstOccurrenceAfter(slot, paid, 12).requestedLocalDate).toBe(
       world.inserted[0]?.quotedFirstSessionLocalDate,
     );
+  });
+});
+
+// PR #165 r1, the owner's «موافق ب» (2026-12-02): the late turn-on reads Follow-up 1's checks through
+// the same function as the step, and answers each as a state the teacher sees before a press.
+describe('renewals.lateOpenOf: Follow-up 1’s states (the owner’s «موافق ب»)', () => {
+  /** Ended a minute ago with its switch off: a late turn-on's candidate. */
+  const ENDED_OFF: RenewalSource = { ...SOURCE, renewalEnabled: false };
+
+  it.each([
+    ['package_inactive', { packageActive: false }],
+    ['payee_unverified', { payeeUnverified: true }],
+    ['party_suspended', { student: 'suspended' }],
+    ['party_suspended', { teacher: 'banned' }],
+  ] as const)('answers %s, the weekly time never read', async (state, world) => {
+    const { calls, lateOpenOf } = worldOf(world as World);
+    expect(await lateOpenOf(ENDED_OFF)).toMatchObject({ state, endedAt: ENDED_AT });
+    expect(calls.some((call) => call.startsWith('slotTaken'))).toBe(false);
+  });
+
+  it('answers can_open with the checks passed and the time free, and time_taken with it taken', async () => {
+    expect((await worldOf().lateOpenOf(ENDED_OFF))?.state).toBe('can_open');
+    expect((await worldOf({ timeTaken: true }).lateOpenOf(ENDED_OFF))?.state).toBe('time_taken');
+  });
+
+  it('the same checks as the step: each read once, the package, the payee, then both parties', async () => {
+    const { calls, lateOpenOf } = worldOf();
+    await lateOpenOf(ENDED_OFF);
+    const checks = calls
+      .map((call) => call.replace(' BEFORE THE LOCKS', ''))
+      .filter((call) =>
+        ['package', 'payee', 'standing student', 'standing teacher'].includes(call),
+      );
+    expect(checks).toEqual(['package', 'payee', 'standing student', 'standing teacher']);
   });
 });

@@ -669,7 +669,11 @@ export function createProgrammeServices(
   });
   // 006:T028 amended (B-FA lane r2): the renewals over the same settings, for the switch and the
   // teacher's read of it (one rule for both, `renewal-late-open.rules.ts`).
-  const renewals = createRenewals({ settings: dependencies.settings });
+  // PR #165 r1, the owner's «موافق ب»: the late turn-on reads the payee as `programme.pay` reads it.
+  const renewals = createRenewals({
+    settings: dependencies.settings,
+    ...(dependencies.reads === undefined ? {} : { payee: dependencies.reads.payments.payee }),
+  });
   const renewalSwitch = createRenewalSwitch({ idempotency: dependencies.idempotency, renewals });
   return {
     setRenewal: (teacherUserId, input, log) => renewalSwitch.setRenewal(teacherUserId, input, log),

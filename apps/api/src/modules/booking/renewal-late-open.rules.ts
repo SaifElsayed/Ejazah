@@ -5,9 +5,16 @@
 // never disagree. Within `renewal_late_open_days` of the enrollment's end, the end + the days
 // included, and with its weekly time free: `can_open`; past the days: `late_open_passed`, the time
 // never read; else `time_taken`. `until` is the end + the days, whole days by `packages/time`.
+// PR #165 r1, the owner's «موافق ب» (2026-12-02; «يبان مقفول من الأول، مش يضغط ويترفض»): within the
+// days, Follow-up 1's checks are read before the weekly time (`package_inactive`, `payee_unverified`,
+// `party_suspended`, the step's own function), so each shows before a press and is refused alike.
 import { addDays } from '@ijazah/time';
 
-export type RenewalLateOpenState = 'can_open' | 'late_open_passed' | 'time_taken';
+/** Follow-up 1's three causes, read by the step at the end and by the late turn-on alike. */
+export type RenewalPartiesRefusal = 'package_inactive' | 'payee_unverified' | 'party_suspended';
+
+export type RenewalLateOpenState =
+  'can_open' | 'late_open_passed' | 'time_taken' | RenewalPartiesRefusal;
 
 /** A late turn-on's outcome for one ended enrollment. */
 export interface RenewalLateOpen {
@@ -22,15 +29,21 @@ export async function renewalLateOpenOf(facts: {
   /** The database's clock. */
   readonly at: Date;
   readonly lateDays: number;
+  /** Follow-up 1's checks, read only within the days, before the weekly time; null when they pass. */
+  readonly refusal: () => Promise<RenewalPartiesRefusal | null>;
   /** Whether the weekly time is taken now, read only within the days. */
   readonly timeTaken: () => Promise<boolean>;
 }): Promise<RenewalLateOpen> {
   const until = new Date(addDays(facts.endedAt, facts.lateDays));
-  const state: RenewalLateOpenState =
-    facts.at.getTime() > until.getTime()
-      ? 'late_open_passed'
-      : (await facts.timeTaken())
-        ? 'time_taken'
-        : 'can_open';
-  return { state, endedAt: facts.endedAt, until };
+  return { state: await stateOf(facts, until), endedAt: facts.endedAt, until };
+}
+
+async function stateOf(
+  facts: Parameters<typeof renewalLateOpenOf>[0],
+  until: Date,
+): Promise<RenewalLateOpenState> {
+  if (facts.at.getTime() > until.getTime()) return 'late_open_passed';
+  const refusal = await facts.refusal();
+  if (refusal !== null) return refusal;
+  return (await facts.timeTaken()) ? 'time_taken' : 'can_open';
 }

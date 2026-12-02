@@ -324,8 +324,14 @@ function catalog() {
   });
 }
 
-/** Booking's `programme` services as `main.ts` binds them, payments' reads stood in. */
-function programmes(over: Pick<IdempotencyService<Transaction>, 'run'> = idempotency) {
+/**
+ * Booking's `programme` services as `main.ts` binds them, payments' reads stood in; the payee
+ * verified unless `unverified` (PR #165 r1, the owner's «موافق ب»: the late turn-on reads it).
+ */
+function programmes(
+  over: Pick<IdempotencyService<Transaction>, 'run'> = idempotency,
+  unverified = false,
+) {
   return createProgrammeServices({
     idempotency: over,
     settings,
@@ -334,7 +340,7 @@ function programmes(over: Pick<IdempotencyService<Transaction>, 'run'> = idempot
     reads: {
       transactions: transactionsOver(database),
       payments: {
-        payee: { unverifiedInLiveMode: async () => false },
+        payee: { unverifiedInLiveMode: async () => unverified },
         monthOrders: async () => Promise.reject(new Error('no month to pay here')),
         cardOf: async () => null,
       },
@@ -343,16 +349,16 @@ function programmes(over: Pick<IdempotencyService<Transaction>, 'run'> = idempot
 }
 
 /** `programme.setRenewal` on the enrollment, as its teacher. */
-const setRenewal = (on: Teacher, enrollmentId: string, enabled: boolean) =>
-  programmes().setRenewal(
+const setRenewal = (on: Teacher, enrollmentId: string, enabled: boolean, unverified = false) =>
+  programmes(idempotency, unverified).setRenewal(
     on.teacherId,
     { enrollmentId, on: enabled, idempotencyKey: `renewal-${randomUUID()}` },
     log,
   );
 
 /** The teacher's `programme.get` of the enrollment. */
-const teacherRead = (on: Teacher, enrollmentId: string) =>
-  programmes().get(on.teacherId, { enrollmentId });
+const teacherRead = (on: Teacher, enrollmentId: string, unverified = false) =>
+  programmes(idempotency, unverified).get(on.teacherId, { enrollmentId });
 
 /** The switch of the enrollment's programme. */
 const switchOf = async (enrollmentId: string) =>
@@ -471,6 +477,45 @@ describe('the renewal at the end (006:T028, FR-754; B-FA lane r2: the enrollment
     await programmeOf(on, await person(), 'completed', true);
     const ended = await programmeOf(on, student, 'confirmed', false);
     await completeThenStep(ended);
+    expect(await renewalOf(on, student)).toBeNull();
+  });
+});
+
+// PR #165 r1, the owner's «موافق ب» (2026-12-02; «يبان مقفول من الأول، مش يضغط ويترفض»): Follow-up 1's
+// checks on the late path too. Each state is read before a press and refused under the locks, nothing
+// written. The teacher's read never names which party is suspended.
+describe('the late turn-on: Follow-up 1’s checks, read and refused alike (the owner’s «موافق ب»)', () => {
+  it('the package inactive: package_inactive on the read and the turn-on, nothing written', async () => {
+    const on = await teacher();
+    const student = await person();
+    const ended = await endedDaysAgo(on, student, 2);
+    await database.package.update({ where: { id: on.packageId }, data: { isActive: false } });
+    expect((await teacherRead(on, ended)).renewalLateOpen?.state).toBe('package_inactive');
+    expect(await causeOf(setRenewal(on, ended, true))).toBe('CONFLICT:package_inactive');
+    expect(await switchOf(ended)).toBe(false);
+    expect(await renewalOf(on, student)).toBeNull();
+  });
+
+  it('the payee unverified in live mode: payee_unverified on the read and the turn-on, nothing written', async () => {
+    const on = await teacher();
+    const student = await person();
+    const ended = await endedDaysAgo(on, student, 2);
+    expect((await teacherRead(on, ended, true)).renewalLateOpen?.state).toBe('payee_unverified');
+    expect(await causeOf(setRenewal(on, ended, true, true))).toBe('CONFLICT:payee_unverified');
+    expect(await switchOf(ended)).toBe(false);
+    expect(await renewalOf(on, student)).toBeNull();
+  });
+
+  it('the student suspended: party_suspended on the read and the turn-on, nothing written', async () => {
+    const on = await teacher();
+    const student = await person();
+    const ended = await endedDaysAgo(on, student, 2);
+    await database.user.update({ where: { id: student }, data: { accountStatus: 'suspended' } });
+    const read = await teacherRead(on, ended);
+    expect(read.renewalLateOpen?.state).toBe('party_suspended');
+    expect(JSON.stringify(read)).not.toMatch(/student_suspended|suspended_party|accountStatus/);
+    expect(await causeOf(setRenewal(on, ended, true))).toBe('CONFLICT:party_suspended');
+    expect(await switchOf(ended)).toBe(false);
     expect(await renewalOf(on, student)).toBeNull();
   });
 });
@@ -615,6 +660,15 @@ describe('the late turn-on: the read and the procedure agree (006:T028, FR-754; 
       settings: gated,
       amounts: programmeOfferAmounts,
       log,
+      // PR #165 r1, the owner's «موافق ب»: the late turn-on reads the payee, as `main.ts` binds it.
+      reads: {
+        transactions: transactionsOver(database),
+        payments: {
+          payee: { unverifiedInLiveMode: async () => false },
+          monthOrders: async () => Promise.reject(new Error('no month to pay here')),
+          cardOf: async () => null,
+        },
+      },
     })
       .setRenewal(
         on.teacherId,

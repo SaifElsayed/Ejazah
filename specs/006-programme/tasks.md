@@ -1320,6 +1320,21 @@ their lanes' commits.
   > off/on there shows no reason; within the days and with the time free, it opens the renewal. This is left to
   > the review session. Nit 1's scope note in `platform/db/row-lock.ts` (the `LockScope` doc), approved
   > as an outside file, now says what kernel.md :100 says.
+  > *(Same day, the owner's «موافق ب», typed in the review session, with his standing rule «يبان مقفول من الأول، مش
+  > يضغط ويترفض»; it answers the ⚠️ above.)* The late turn-on runs Follow-up 1's checks too, through one shared
+  > function (`renewals.service.ts`' `partiesRefusal`) that both it and `openAtEnd` take, with the same
+  > readings. The late open's one rule (`renewal-late-open.rules.ts`) answers three more states, read within the
+  > days, before the weekly time: `package_inactive`, `payee_unverified`, `party_suspended`.
+  > - `programme.get`'s `renewalLateOpen.state` carries them (additive).
+  > - `programme.setRenewal` (on, late) refuses each with `CONFLICT` and that cause, nothing written, under its
+  >   locks.
+  > - The phone shows each before a press: the switch off, faded and disabled, with its line under it. A
+  >   refused press in a race keeps it off with the same line.
+  > - The lines, MSA, approved by the owner:
+  >   - `package_inactive`: «لا يمكن تشغيل التجديد لأن هذه الباقة متوقفة.»
+  >   - `payee_unverified`: «لا يمكن تشغيل التجديد قبل التحقق من حساب استلام الأرباح.»
+  >   - `party_suspended`: «لا يمكن تجديد هذا الاشتراك حاليًا.» It is neutral on purpose: the teacher never
+  >     learns which party.
 - [x] T029 [US9] The assessment's postponement and «ماتمّتش» (FR-755 to FR-758; DEC-118). `sessions.postpone` on the assessment: once per party (`assessment_postponed_once`), 12 h, a reason, no 4-week interval, options within `assessment_reschedule_days` from the make-up times and the free weekly times; `programme.noSuitableTime`; `sessions.assessmentNotHeld.claim` / `.answer` (48 h / 48 h, once, not while a dispute is open; agreed → `cancelled_by_agreement`, a make-up offered, the session's DTO carrying `notHeldAgreed` for the label; while a claim waits the offer's 24 h and the release wait); `programme.requestRefund` after the second teacher absence (an `assessment_refund_request` case); free returns. kernel.md rows; race specs: a claim against a dispute, two postponements. Adversarial for each new procedure. B-FA
   > **The owner's answers on lane s's questions (2026-12-01, typed in B-FA's review session; `ejazah-tools\track2\b-fa\
   > owner-answers.md`, «Lane s questions»).** Q-s3 (b): the postponed assessment's new time from the teacher's make-up

@@ -46,12 +46,16 @@ describe('programme.setRenewal (FR-754’s note)', () => {
     ).toBe(false);
   });
 
-  it('refuses with four causes: no recitation programme, the lock, the days passed, the time taken', () => {
+  // PR #165 r1, the owner's «موافق ب» (2026-12-02): Follow-up 1's three, added after the four (R-API-9).
+  it('refuses with seven causes: no recitation programme, the lock, the days passed, the time taken, then the package, the payee and the parties', () => {
     expect(programmeSetRenewalRefusal.options).toStrictEqual([
       'not_recitation_programme',
       'renewal_lock',
       'late_open_passed',
       'time_taken',
+      'package_inactive',
+      'payee_unverified',
+      'party_suspended',
     ]);
   });
 });
@@ -89,8 +93,15 @@ describe('programme.get’s renewal switch (the teacher’s)', () => {
     expect(programmeGetOutput.parse(answer)).toStrictEqual(answer);
   });
 
-  it('carries the late turn-on’s outcome beforehand, each of the three, with the end and the last day', () => {
-    for (const state of ['can_open', 'late_open_passed', 'time_taken'] as const) {
+  it('carries the late turn-on’s outcome beforehand, each of the six, with the end and the last day', () => {
+    for (const state of [
+      'can_open',
+      'late_open_passed',
+      'time_taken',
+      'package_inactive',
+      'payee_unverified',
+      'party_suspended',
+    ] as const) {
       const answer = {
         ...ENDED,
         renewalEnabled: false,
