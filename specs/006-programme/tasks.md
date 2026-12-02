@@ -1623,12 +1623,29 @@ causes: `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disable
   > (`main.ts`, carried as `notices` is), regenerated the contract snapshot, and fixed by rule d the enum count of
   > `contract-snapshot.spec.ts` (T036's two) and the clean-up of `checkout.spec.ts` and `book-again.spec.ts`
   > (Pay's `enrollment_slots`). The student's own times shown faded (owner-decisions §E 30) are T043's booking sheet.
-- [ ] T040 [US10] Months and the offer (DEC-122; FR-BOOK-14, -16): a month = 4 × N in the confirm job
+- [x] T040 [US10] Months and the offer (DEC-122; FR-BOOK-14, -16): a month = 4 × N in the confirm job
   (`SESSIONS_PER_MONTH`) and `packages/money` (`SESSIONS_PER_PROGRAMME_MONTH`), the months ⌈count ÷ 4N⌉, the amounts
   per session after the fee with the owner's numbers as specs (10,000, fee 500, 40 sessions: N = 2 → 5 × 1,900; N = 3
   → 2,850, 2,850, 2,850, 950); the recitation cap 4 × N (`WEEKLY_TIMES_PER_ENROLLMENT` replaced by the row count); the
   pause at the next occurrence of any time; the offer confirms or removes times (freed at once) and shows the
   preferences; `bookAgain` takes N times.
+  > **Follow-up (B-MW lane d, 2026-12-02; T040).** Waiting for the owner (lane d's `questions.md`): Q-d1, the offer
+  > removing the booking's first time (ADR 0028 D1 keeps it in `enrollments.slot_id`, which still occupies it; the
+  > interim refusal `first_time_kept`, unreleased); Q-d2, the student's preferences at a paid booking (no column
+  > before payment; the offer's terms read `programmes`' and show them). Outside the lane's files, before any
+  > programme of N > 1 times is paid: payments' `checkout.service.ts` and `automatic-charge.ts` call
+  > `programmeMonthAmount` with no N (one time: 950 a month where 4 × 2 × 237.50 = 1,900 is due); kernel.md's offer row
+  > (the removal under the enrollment's lock, no slot's lock); the phone's offer form counts one time. The reopen's slot
+  > lock, `slot_inactive` and `slot_taken` read the first time only (its count and `time_taken` read every time).
+  > **Done (B-MW lane d, 2026-12-02; `8c925a79` and the commit of this line).** `packages/money`: a month 4 × N
+  > (`programmeMonthSessions`), the months ⌈count ÷ 4N⌉, the owner's numbers as specs; the confirm job's
+  > `SESSIONS_PER_MONTH` over the enrollment's current times; the recitation cap 4 × N over the offer's kept times
+  > (`WEEKLY_TIMES_PER_ENROLLMENT` removed); the pause at the next occurrence of any time; the offer's
+  > `removedSlotIds` (refusals `time_not_held`, `times_all_removed`, `first_time_kept`), each removed time freed at
+  > once (`replaced_at`, no hold; logged `times_removed`); the offer's terms list every current time, the shortest
+  > length and the preferences; the reopen's count 4 × N; `bookAgain` over two times (DB spec). Red first: stubs, old
+  > code and mutants M1–M5 with `cmp`. Rule d: `programme-read-fields.spec.ts`, `programmes-recitation.service.spec.ts`,
+  > the confirm job's N-time case, `book-again.spec.ts`' settings. The contract snapshot is the integration's.
 - [ ] T041 [US11] The mid-subscription swap and the request rules (DEC-123, DEC-125): send, edit, withdraw, answer, with
   the 48 h window paused by a suspension, the 24 h start, the month anchor, blocks and hard guard, the old time held
   until its last session; one open request; the 10-minute grace; the per-party count and wait; the automatic closings;
