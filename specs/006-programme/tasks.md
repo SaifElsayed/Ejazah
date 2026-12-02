@@ -1601,7 +1601,7 @@ causes: `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disable
   > cases (old code and stub), the cut-off's words (old code); mutants 1–14 with `cmp`. Rule d: `ar.json`,
   > `en.json`, `words.ts`, `packages/contracts/src/admin/settings.ts` and its spec, `settings.service.ts` and the
   > admin module's settings specs. The contract snapshot is the integration's.
-- [ ] T039 [US10] Booking takes 1 to N times (DEC-121; FR-BOOK-9, -12, -13): `checkout.hold` and the free booking take
+- [x] T039 [US10] Booking takes 1 to N times (DEC-121; FR-BOOK-9, -12, -13): `checkout.hold` and the free booking take
   `slotIds` (old `slotId` read as one); grouped holds placed, released and converted together; the refusals
   `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disabled`, `weekly_times_mixed_zones`, a taken time
   `SLOT_TAKEN` with its id; the distinct-days maximum; make-up times never offered; Pay, the confirm job and its rehold
@@ -1616,6 +1616,13 @@ causes: `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disable
   > checks the source's first time only: T042's. Sessions' `weeklyTimeOn` throws for a date on a replaced time: T041
   > decides how a swap's remedy reads it. `heldTimesOf` projects `session_count` weeks per hold, so N grouped holds
   > over-reserve (safe, not exact).
+  > **Done (B-MW lanes c1 and c2, 2026-12-02; `5060a2db`, `2381166a`, `f4333c2e`, `f7e22708`, the merges
+  > `ef68f379`, `6afb1c67` and the integration's commits).** The follow-up's `reholdEnrollment` is closed: it
+  > re-holds the job's `slotIds` as one group (c1), and the confirm job's conversion of the group needs no change
+  > (`convertHoldOf` by the enrollment). The integration bound the process's logger into `checkout.hold`'s placement
+  > (`main.ts`, carried as `notices` is), regenerated the contract snapshot, and fixed by rule d the enum count of
+  > `contract-snapshot.spec.ts` (T036's two) and the clean-up of `checkout.spec.ts` and `book-again.spec.ts`
+  > (Pay's `enrollment_slots`). The student's own times shown faded (owner-decisions §E 30) are T043's booking sheet.
 - [ ] T040 [US10] Months and the offer (DEC-122; FR-BOOK-14, -16): a month = 4 × N in the confirm job
   (`SESSIONS_PER_MONTH`) and `packages/money` (`SESSIONS_PER_PROGRAMME_MONTH`), the months ⌈count ÷ 4N⌉, the amounts
   per session after the fee with the owner's numbers as specs (10,000, fee 500, 40 sessions: N = 2 → 5 × 1,900; N = 3
