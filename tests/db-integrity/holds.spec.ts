@@ -311,7 +311,7 @@ const place = (
   student: { userId: string; gender: RequesterGender },
   packageId: string,
   slotId: string,
-) => placeHold(tx, student, { packageId, slotId }, { terms, orders, notices: NO_PUSH });
+) => placeHold(tx, student, { packageId, slotIds: [slotId] }, { terms, orders, notices: NO_PUSH });
 
 async function activeHolds(tx: Transaction, where: { slotId?: string; studentUserId?: string }) {
   return tx.slotHold.findMany({ where: { ...where, releasedAt: null } });
@@ -469,7 +469,10 @@ describe('placeHold: the expired holds first (FR-351, FR-363, the owner’s deci
       await hold(tx, on.thursday, other, EARLIER, paid);
       const student = (await person(tx)).id;
       await expect(place(tx, studentOf(student), on.packageId, on.thursday)).rejects.toEqual(
-        new DomainError('SLOT_TAKEN'),
+        // 006:T039 (rule d): the refusal names its slot.
+        new DomainError('SLOT_TAKEN', undefined, {
+          details: [{ path: 'slotId', code: on.thursday }],
+        }),
       );
       expect(await enrollmentState(tx, paid)).toEqual({
         status: 'pending_payment',
@@ -485,7 +488,10 @@ describe('placeHold: the expired holds first (FR-351, FR-363, the owner’s deci
       await hold(tx, on.thursday, other, LATER);
       const student = (await person(tx)).id;
       await expect(place(tx, studentOf(student), on.packageId, on.thursday)).rejects.toEqual(
-        new DomainError('SLOT_TAKEN'),
+        // 006:T039 (rule d): the refusal names its slot.
+        new DomainError('SLOT_TAKEN', undefined, {
+          details: [{ path: 'slotId', code: on.thursday }],
+        }),
       );
       await hold(tx, on.saturday, student, LATER);
       const elsewhere = await offer(tx);
@@ -526,7 +532,10 @@ describe('the one overlap check, every session and both axes (FR-351, FR-BOOK-5,
       );
       expect(sheet.slots.map(({ slotId }) => slotId)).toEqual([on.saturday]);
       await expect(place(tx, studentOf(student), on.packageId, on.thursday)).rejects.toEqual(
-        new DomainError('SLOT_TAKEN'),
+        // 006:T039 (rule d): the refusal names its slot.
+        new DomainError('SLOT_TAKEN', undefined, {
+          details: [{ path: 'slotId', code: on.thursday }],
+        }),
       );
     });
   });
@@ -561,7 +570,10 @@ describe('the one overlap check, every session and both axes (FR-351, FR-BOOK-5,
       );
       expect(sheet.slots.map(({ slotId }) => slotId)).not.toContain(on.thursday);
       await expect(place(tx, studentOf(student), on.packageId, on.thursday)).rejects.toEqual(
-        new DomainError('SLOT_TAKEN'),
+        // 006:T039 (rule d): the refusal names its slot.
+        new DomainError('SLOT_TAKEN', undefined, {
+          details: [{ path: 'slotId', code: on.thursday }],
+        }),
       );
     });
   });

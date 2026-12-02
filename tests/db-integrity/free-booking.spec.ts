@@ -90,6 +90,10 @@ const SETTINGS: Record<string, unknown> = {
   free_assessment_every_days_recitation: 0,
   free_assessment_daily_cap_recitation: 0,
   chat_page_size: 50,
+  // 006:T039 (rule d): the weekly times' switch and caps, which a booking of two times reads.
+  multiple_weekly_times_enabled: 1,
+  weekly_times_cap_ijazah: 7,
+  weekly_times_cap_recitation: 7,
   document_link_ttl_seconds: 300,
 };
 const settings: SettingsReader = {
@@ -166,6 +170,9 @@ afterAll(async () => {
       users,
     ]);
     await owner.query(`DELETE FROM "programmes" WHERE enrollment_id IN (${enrollments})`, [users]);
+    await owner.query(`DELETE FROM "enrollment_slots" WHERE enrollment_id IN (${enrollments})`, [
+      users,
+    ]);
     await owner.query(
       'DELETE FROM "slot_holds" WHERE student_user_id = ANY($1) OR slot_id IN (SELECT id FROM "availability_slots" WHERE teacher_user_id = ANY($1))',
       [users],
@@ -221,12 +228,12 @@ async function admin(): Promise<string> {
 interface Teacher {
   readonly teacherId: string;
   readonly packageId: string;
-  /** Two weekly times, Thursday and Sunday 09:00 Cairo, 60 minutes. */
+  /** Two weekly times, Thursday and Sunday 09:00 Cairo, 60 minutes (006:T039: or the days asked). */
   readonly slotIds: readonly [string, string];
 }
 
 /** An approved, payable teacher with an ijazah programme package and two weekly times. */
-async function teacher(): Promise<Teacher> {
+async function teacher(days: readonly [number, number] = [4, 0]): Promise<Teacher> {
   const teacherId = await person();
   await database.teacherProfile.create({
     data: {
@@ -270,7 +277,7 @@ async function teacher(): Promise<Teacher> {
         select: { id: true },
       })
     ).id;
-  return { teacherId, packageId, slotIds: [await slot(4), await slot(0)] };
+  return { teacherId, packageId, slotIds: [await slot(days[0]), await slot(days[1])] };
 }
 
 const studentOf = (id: string) => ({ userId: id, gender: 'female' as RequesterGender });
@@ -658,5 +665,68 @@ describe('a booking against a turn-off (kernel.md’s bookFree and freeOffers ro
     expect(await booking).toBe('free_off');
     expect(await database.enrollment.count({ where: { studentUserId: student } })).toBe(0);
     expect(await database.programme.count({ where: { freeOfferId: offerId } })).toBe(0);
+  });
+});
+
+// 006:T039 (B-MW lane c1; SRS DEC-121; FR-768, FR-770; ADR 0028 D1, D2): a free assessment booked
+// on two weekly times converts both holds, writes both times in the order their first sessions
+// fall, and generates session 1 on the earliest time after the lead, not on the first time asked.
+// The lead's day is today's in Cairo (its first time at least six days on); the other's is three
+// days on, whatever the hour. Red first against the old `bookFree`, which generated on the hold's.
+describe('a free booking of two weekly times (006:T039)', () => {
+  it('converts both holds, writes both times, and generates session 1 on the earliest time', async () => {
+    await freshOffer();
+    const [today] = await database.$queryRaw<{ dow: number }[]>`
+      SELECT extract(dow FROM clock_timestamp() AT TIME ZONE 'Africa/Cairo')::int AS dow`;
+    const later = today?.dow ?? 0;
+    const earlier = (later + 3) % 7;
+    const on = await teacher([later, earlier]);
+    const [laterSlot, earlierSlot] = on.slotIds;
+    const student = await person();
+    const held = await checkout.hold(studentOf(student), {
+      packageId: on.packageId,
+      slotIds: [laterSlot, earlierSlot],
+      idempotencyKey: `free-hold-${randomUUID()}`,
+    });
+    const { price_piasters, sessionCount, sessionDurationMinutes, track } = held.summary;
+
+    const { enrollmentId } = await freeServices().bookFree(studentOf(student), {
+      holdId: held.holdId,
+      quoted: { price_piasters, sessionCount, sessionDurationMinutes, track },
+      idempotencyKey: `free-book-${randomUUID()}`,
+    });
+
+    expect(
+      await database.slotHold.findMany({
+        where: { groupId: held.holdId },
+        orderBy: { slotId: 'asc' },
+        select: { slotId: true, enrollmentId: true, releaseReason: true },
+      }),
+    ).toEqual(
+      [laterSlot, earlierSlot]
+        .toSorted()
+        .map((slotId) => ({ slotId, enrollmentId, releaseReason: 'converted' })),
+    );
+    expect(
+      await database.enrollmentSlot.findMany({
+        where: { enrollmentId },
+        orderBy: { position: 'asc' },
+        select: { slotId: true, dayOfWeek: true, position: true, replacedAt: true },
+      }),
+    ).toEqual([
+      { slotId: earlierSlot, dayOfWeek: earlier, position: 1, replacedAt: null },
+      { slotId: laterSlot, dayOfWeek: later, position: 2, replacedAt: null },
+    ]);
+    expect(
+      await database.enrollment.findUniqueOrThrow({
+        where: { id: enrollmentId },
+        select: { slotId: true },
+      }),
+    ).toEqual({ slotId: earlierSlot });
+    const sessions = await database.$queryRaw<{ sequence_number: number; dow: number }[]>`
+      SELECT sequence_number,
+             extract(dow FROM scheduled_start_at AT TIME ZONE 'Africa/Cairo')::int AS dow
+        FROM sessions WHERE enrollment_id = ${enrollmentId}::uuid`;
+    expect(sessions).toEqual([{ sequence_number: 1, dow: earlier }]);
   });
 });

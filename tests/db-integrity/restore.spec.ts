@@ -141,7 +141,12 @@ async function confirmedWorld(): Promise<World> {
       { userId: made.teacherId, role: 'teacher', status: 'active' },
     ],
   });
-  await confirmEnrollment({ database, settings: worldSettings, notices: NO_PUSH, clock: () => NOW }).handle({
+  await confirmEnrollment({
+    database,
+    settings: worldSettings,
+    notices: NO_PUSH,
+    clock: () => NOW,
+  }).handle({
     paymentId: await order(made.enrollmentId),
   });
   return made;
@@ -441,7 +446,7 @@ describe('SC-416: a restore against another student’s hold on the same slot', 
         placeHold(
           tx,
           { userId: other, gender: 'female' as RequesterGender },
-          { packageId: w.packageId, slotId: w.slotId },
+          { packageId: w.packageId, slotIds: [w.slotId] },
           {
             notices: NO_PUSH,
             terms: {
@@ -514,7 +519,7 @@ describe('T073: the restore’s amendments (FR-454 as amended, FR-507; R-322 ste
       placeHold(
         tx,
         { userId: other, gender: 'female' as RequesterGender },
-        { packageId: w.packageId, slotId: w.slotId },
+        { packageId: w.packageId, slotIds: [w.slotId] },
         {
           notices: NO_PUSH,
           terms: {

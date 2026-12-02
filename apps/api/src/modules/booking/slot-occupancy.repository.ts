@@ -10,11 +10,67 @@
 // enrollment's lock (`moderation/compensation-case.service.ts`, «CLOSING A CASE»), so a read that
 // raced it sees the slot still held: a conservative refusal, never a double booking (B42a's conflict
 // check, §3).
+//
+// 006:T039 (SRS DEC-121; ADR 0028 D1; FR-767, FR-768). An enrollment uses every weekly time of its
+// `enrollment_slots` rows, current or replaced and still held (`held_until_at` after the database's
+// clock), beside its `enrollments.slot_id`, which stays read: an enrollment written with no such
+// rows (a renewal's, `renewals.repository.ts`) still takes its slot. The union is the conservative
+// reading: a time is never offered while any row says an enrollment uses it.
 import { clockTimestamp } from '../../platform/db/db-clock.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { compensationCasesAmong } from '../moderation/index.js';
 import { closingOf, latestEndCaseOf, restorableUntil, type WindowDays } from '../sessions/index.js';
 import type { SlotUse } from './slot-occupancy.service.js';
+
+/** 006:T039: an enrollment's weekly time read for occupancy, with its enrollment. */
+interface TimeRow<E> {
+  readonly slotId: string;
+  readonly replacedAt: Date | null;
+  readonly heldUntilAt: Date | null;
+  readonly enrollment: E;
+}
+
+/**
+ * 006:T039: the times that still hold: current ones, and replaced ones held after the database's
+ * clock, read only when a replaced row is held.
+ */
+async function holdingTimes<E>(
+  tx: Transaction,
+  times: readonly TimeRow<E>[],
+): Promise<readonly TimeRow<E>[]> {
+  if (!times.some(({ replacedAt, heldUntilAt }) => replacedAt !== null && heldUntilAt !== null)) {
+    return times.filter(({ replacedAt }) => replacedAt === null);
+  }
+  const now = await clockTimestamp(tx);
+  return times.filter(
+    ({ replacedAt, heldUntilAt }) =>
+      replacedAt === null || (heldUntilAt !== null && heldUntilAt.getTime() > now.getTime()),
+  );
+}
+
+/** One enrollment's use of the slots asked, by its `slot_id` and by its weekly times. */
+interface EnrollmentOnSlots<E> {
+  readonly enrollment: E;
+  readonly slotIds: Set<string>;
+}
+
+/** 006:T039: each enrollment once, in id order, with every slot asked about it uses. */
+function byEnrollment<E extends { readonly id: string }>(
+  bySlot: readonly (E & { readonly slotId: string })[],
+  byTime: readonly TimeRow<E>[],
+): EnrollmentOnSlots<E>[] {
+  const gathered = new Map<string, EnrollmentOnSlots<E>>();
+  const add = (enrollment: E, slotId: string) => {
+    const one = gathered.get(enrollment.id) ?? { enrollment, slotIds: new Set<string>() };
+    one.slotIds.add(slotId);
+    gathered.set(enrollment.id, one);
+  };
+  for (const row of bySlot) add(row, row.slotId);
+  for (const row of byTime) add(row.enrollment, row.slotId);
+  return [...gathered.values()].toSorted((one, other) =>
+    one.enrollment.id < other.enrollment.id ? -1 : 1,
+  );
+}
 
 /** A slot's use while its rows are read. */
 interface Gathered {
@@ -32,8 +88,9 @@ interface Gathered {
  * as amended on 2026-11-10, the owner's rule; the follow-up under T027). A completed enrollment
  * frees its slot from the week after its final session plus `slot_release_buffer_weeks` (T015 of
  * specs/004-sessions; the note under 003:T026, nit 6). Two statements over `slot_holds.slot_id` and
- * `enrollments.slot_id`'s indexes. One active hold per slot (the partial unique index), and a slot's
- * enrollments are the few it has carried, so both reads are bounded by the slots asked about.
+ * `enrollments.slot_id`'s indexes, and (006:T039) a third over `enrollment_slots.slot_id`'s. One
+ * active hold per slot (the partial unique index), and a slot's enrollments are the few it has
+ * carried, so the reads are bounded by the slots asked about.
  * `exceptEnrollmentId`, when given, leaves that enrollment's own use out: a make-up or a restore
  * asks whether another enrollment uses its slot (T008 of specs/004-sessions, `slotWeekTaken`; the
  * owner's decision of 2026-11-07 on lane C's questions).
@@ -43,11 +100,11 @@ interface Gathered {
  * left out) has `slot_released_at` NULL, a closing the one closing rule admits with its case open
  * (sessions' `closingOf`, its latest end case read through moderation's entry), and the hold of that
  * closing still running: the case's opening plus its kind's window (`restorableUntil`, the windows
- * read through `windowDays`), against the database's clock. A third statement over the same index,
+ * read through `windowDays`), against the database's clock. Statements over the same indexes,
  * bounded by the slots asked about, then one read of every such enrollment's cases (T070 A1,
  * moderation's `compensationCasesAmong`, one statement over `disputes_enrollment_id_idx`); none when
- * no closed enrollment is on a free slot. Each closing is then judged in id order until its slot is
- * found held.
+ * no closed enrollment is on a free slot. Each closing is then judged in id order until its slots
+ * are found held.
  */
 export async function slotUses(
   tx: Transaction,
@@ -68,25 +125,48 @@ export async function slotUses(
     select: { slotId: true },
   });
   for (const { slotId } of holds) useOf(slotId).taken = true;
+  const live = {
+    status: { in: ['pending_payment' as const, 'confirmed' as const, 'completed' as const] },
+    ...except,
+  };
   const enrollments = await tx.enrollment.findMany({
-    where: {
-      slotId: { in: [...slotIds] },
-      status: { in: ['pending_payment', 'confirmed', 'completed'] },
-      ...except,
-    },
+    where: { slotId: { in: [...slotIds] }, ...live },
     orderBy: { id: 'asc' },
-    select: { id: true, slotId: true, status: true, snapshotSlotTimezone: true },
+    select: { id: true, status: true, snapshotSlotTimezone: true, slotId: true },
   });
-  for (const { id, slotId, status, snapshotSlotTimezone } of enrollments) {
-    const use = useOf(slotId);
-    if (status === 'completed')
-      use.completed.push({ enrollmentId: id, timezone: snapshotSlotTimezone });
-    else use.taken = true;
+  // 006:T039: and by a weekly time on the slots asked (this file's head).
+  const liveTimes = await holdingTimes(
+    tx,
+    await tx.enrollmentSlot.findMany({
+      where: {
+        slotId: { in: [...slotIds] },
+        OR: [{ replacedAt: null }, { heldUntilAt: { not: null } }],
+        enrollment: { ...live, deletedAt: null },
+      },
+      orderBy: { id: 'asc' },
+      select: {
+        slotId: true,
+        replacedAt: true,
+        heldUntilAt: true,
+        enrollment: { select: { id: true, status: true, snapshotSlotTimezone: true } },
+      },
+    }),
+  );
+  for (const { enrollment, slotIds: used } of byEnrollment(enrollments, liveTimes)) {
+    const { id, status, snapshotSlotTimezone } = enrollment;
+    for (const slotId of used) {
+      const use = useOf(slotId);
+      if (status === 'completed')
+        use.completed.push({ enrollmentId: id, timezone: snapshotSlotTimezone });
+      else use.taken = true;
+    }
   }
   // T070: the held closings, on the slots still free.
   const free = slotIds.filter((slotId) => uses.get(slotId)?.taken !== true);
   if (free.length === 0) return uses;
-  const closed = await tx.enrollment.findMany({
+  // The closing filter written in place in both reads: the confirmation-path gate reads a
+  // `confirmedAt` only inside a query's own `where` (tests/pipeline/confirmation-path.spec.ts).
+  const closedBySlot = await tx.enrollment.findMany({
     where: {
       slotId: { in: free },
       confirmedAt: { not: null },
@@ -98,22 +178,55 @@ export async function slotUses(
       ...except,
     },
     orderBy: { id: 'asc' },
-    select: { id: true, slotId: true, status: true, cancellationReason: true },
+    select: { id: true, status: true, cancellationReason: true, slotId: true },
   });
+  // 006:T039: a closed enrollment holds every weekly time of it (this file's head).
+  const closedTimes = await holdingTimes(
+    tx,
+    await tx.enrollmentSlot.findMany({
+      where: {
+        slotId: { in: free },
+        OR: [{ replacedAt: null }, { heldUntilAt: { not: null } }],
+        enrollment: {
+          confirmedAt: { not: null },
+          slotReleasedAt: null,
+          OR: [
+            { status: 'terminated_no_show' },
+            { status: 'cancelled', cancellationReason: { in: ['admin', 'teacher_suspended'] } },
+          ],
+          ...except,
+          deletedAt: null,
+        },
+      },
+      orderBy: { id: 'asc' },
+      select: {
+        slotId: true,
+        replacedAt: true,
+        heldUntilAt: true,
+        enrollment: { select: { id: true, status: true, cancellationReason: true } },
+      },
+    }),
+  );
+  const closed = byEnrollment(closedBySlot, closedTimes);
   if (closed.length === 0) return uses;
   const now = await clockTimestamp(tx);
   // T070 A1: every candidate's cases in one statement, not one per enrollment.
-  const casesOf = await compensationCasesAmong(tx, closed.map(({ id }) => id));
-  for (const { id, slotId, status, cancellationReason } of closed) {
-    if (uses.get(slotId)?.taken === true) continue;
-    const closing = closingOf({
+  const casesOf = await compensationCasesAmong(
+    tx,
+    closed.map(({ enrollment }) => enrollment.id),
+  );
+  for (const { enrollment, slotIds: used } of closed) {
+    const { id, status, cancellationReason } = enrollment;
+    const open = [...used].filter((slotId) => uses.get(slotId)?.taken !== true);
+    if (open.length === 0) continue;
+    const ending = closingOf({
       status,
       lastCancellationReason: cancellationReason,
       endCase: latestEndCaseOf(casesOf.get(id) ?? []),
     });
-    if (closing === undefined || !closing.restorable) continue;
-    const until = await restorableUntil(closing.closingCase.createdAt, closing.kind, windowDays);
-    if (now.getTime() < until.getTime()) useOf(slotId).taken = true;
+    if (ending === undefined || !ending.restorable) continue;
+    const until = await restorableUntil(ending.closingCase.createdAt, ending.kind, windowDays);
+    if (now.getTime() < until.getTime()) for (const slotId of open) useOf(slotId).taken = true;
   }
   return uses;
 }

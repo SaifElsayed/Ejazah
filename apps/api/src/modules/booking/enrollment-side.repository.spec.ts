@@ -394,8 +394,16 @@ describe('activeHoldsAmong (T008, F5)', () => {
 describe("slotUses leaving out the asking enrollment (T008, R-205; the owner's decision of 2026-11-07)", () => {
   it("reads the slot's other enrollments only, and every one without an exception", async () => {
     const calls: unknown[] = [];
+    // 006:T039 (rule d): the weekly times read beside each, on the enrollment's relation.
+    const timeCalls: unknown[] = [];
     const client = {
       slotHold: { findMany: async () => [] },
+      enrollmentSlot: {
+        findMany: async (args: unknown) => {
+          timeCalls.push(args);
+          return [];
+        },
+      },
       enrollment: {
         findMany: async (args: unknown) => {
           calls.push(args);
@@ -416,5 +424,14 @@ describe("slotUses leaving out the asking enrollment (T008, R-205; the owner's d
       expect((asked as { where: object }).where).not.toHaveProperty('id');
     }
     expect(calls).toHaveLength(4);
+    for (const asked of [timeCalls[0], timeCalls[1]]) {
+      expect(asked).toMatchObject({ where: { enrollment: { id: { not: id(1) } } } });
+    }
+    for (const asked of [timeCalls[2], timeCalls[3]]) {
+      expect((asked as { where: { enrollment: object } }).where.enrollment).not.toHaveProperty(
+        'id',
+      );
+    }
+    expect(timeCalls).toHaveLength(4);
   });
 });

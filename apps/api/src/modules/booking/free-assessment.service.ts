@@ -362,7 +362,13 @@ export function createFreeAssessmentServices({
     }
     await lockRows(tx, 'users', [...new Set([student.userId, target.teacherUserId])].sort());
     await lockKey(tx, 'free-assessment', track);
-    await lockRows(tx, 'availability_slots', [target.hold.slotId]);
+    // 006:T039 (kernel.md): every time of the checkout's group in one call, in id order, as Pay's.
+    const group = await payStore.groupHoldsOf(tx, target.hold.id);
+    await lockRows(
+      tx,
+      'availability_slots',
+      [...new Set(group.map(({ slotId }) => slotId))].sort(),
+    );
     const seen = await openOfferOf(tx, track);
     if (seen !== null) await lockRows(tx, 'free_assessment_offers', [seen.id]);
     // Read again under the offer's row (T005's rule 1): a turn-off that held it has committed.
@@ -385,7 +391,7 @@ export function createFreeAssessmentServices({
     }
     const offer = open as FreeOfferRow;
     const { enrollmentId } = read;
-    await enrollOnHold(
+    const enrolled = await enrollOnHold(
       tx,
       target,
       {
@@ -401,8 +407,9 @@ export function createFreeAssessmentServices({
     if ((await confirmFreeEnrollment(tx, { enrollmentId, at })) !== 'confirmed') {
       throw new DomainError('HOLD_EXPIRED');
     }
-    const slot = await readSlot(tx, target.hold.slotId);
-    if (slot === null) throw new Error(`bookFree: a hold without its slot ${target.hold.slotId}`);
+    // 006:T039 (FR-770): session 1 on the enrollment's first time, the earliest after the lead.
+    const slot = await readSlot(tx, enrolled.slotId);
+    if (slot === null) throw new Error(`bookFree: a hold without its slot ${enrolled.slotId}`);
     await generate(
       tx,
       {

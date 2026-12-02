@@ -271,13 +271,18 @@ describe('booking.slots and checkout.hold read the remedy’s status (the note u
         await placeHold(
           tx,
           { userId: confirmed.studentId, gender: FEMALE },
-          { packageId: elsewhere.packageId, slotId: elsewhere.slotId },
+          { packageId: elsewhere.packageId, slotIds: [elsewhere.slotId] },
           { terms: holdTerms, orders: orderStandingsOf, notices: NO_PUSH },
         );
         throw new Placed('probe: placed, rolled back');
       });
 
-    await expect(place()).rejects.toEqual(new DomainError('SLOT_TAKEN'));
+    // 006:T039 (rule d): the refusal names its slot.
+    await expect(place()).rejects.toEqual(
+      new DomainError('SLOT_TAKEN', undefined, {
+        details: [{ path: 'slotId', code: elsewhere.slotId }],
+      }),
+    );
     await setStatus(remedyId, 'frozen');
     await expect(place()).rejects.toBeInstanceOf(Placed);
     expect(await database.slotHold.count({ where: { slotId: elsewhere.slotId } })).toBe(0);
@@ -496,7 +501,11 @@ describe('every release and the conversion write their reason (rule 48, GAP-8)',
     // Every reason releases a hold; `expired` only one past its expiry.
     const at = reason === 'expired' ? new Date('2026-11-03T09:00:00Z') : NOW;
     await database.$transaction((tx) =>
-      releaseHolds(tx, [running.holdId], reason, { at, orders: orderStandingsOf, notices: NO_PUSH }),
+      releaseHolds(tx, [running.holdId], reason, {
+        at,
+        orders: orderStandingsOf,
+        notices: NO_PUSH,
+      }),
     );
     expect(
       await database.slotHold.findUniqueOrThrow({
