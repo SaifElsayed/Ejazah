@@ -340,12 +340,11 @@ export const programmeOfferRefusal = z.enum([
   // 006:T035 (B-FA lane k; FR-765): a recitation offer above its month, 4 sessions per weekly time of
   // the enrollment (006:T040: 4 × N, N the times the offer keeps). Additive.
   'recitation_sessions_above_month',
-  // 006:T040 (B-MW lane d; FR-771): a removed time the enrollment does not hold; every time removed;
-  // the booking's first time (`enrollments.slot_id`) removed, refused until the owner answers lane
-  // d's question on it (unreleased: removable with the answer). Additive.
+  // 006:T040 (B-MW lane d; FR-771): a removed time the enrollment does not hold; every time removed.
+  // Additive. (The interim `first_time_kept`, never released, went with owner-decisions §H 52 (2),
+  // Q-d1 (a): the first time's removal or swap moves `enrollments.slot_id` to the first kept time.)
   'time_not_held',
   'times_all_removed',
-  'first_time_kept',
   // 006:T040 (owner-decisions §H 45, 2026-12-03): a swap to a time that is not one of the teacher's
   // own active regular times; to a day among the kept times' (the teacher's zone); to a time in
   // another zone (ADR 0028 D5). A time taken stays `SLOT_TAKEN` with its id. Additive.

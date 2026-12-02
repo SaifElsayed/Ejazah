@@ -426,6 +426,8 @@ interface OfferWorld {
   teacherSlots: readonly SlotRow[];
   /** 006:T040 (§H 45): the slots another hold or enrollment uses now. */
   inUse: readonly string[];
+  /** 006:T040 (§H 52 (2), Q-d1 (a)): whether `enrollments.slot_id` still named the first time. */
+  firstMoved: boolean;
 }
 
 const ACTIVE_TEACHER: Standing = {
@@ -460,6 +462,7 @@ function offerWorld(change: Partial<OfferWorld> = {}) {
     daysOf: {},
     teacherSlots: [],
     inUse: [],
+    firstMoved: true,
     ...change,
   };
   const calls: string[] = [];
@@ -548,6 +551,11 @@ function offerWorld(change: Partial<OfferWorld> = {}) {
       );
       swapped.push([swaps, at]);
       return swaps.length;
+    },
+    // 006:T040 (§H 52 (2), Q-d1 (a)): `enrollments.slot_id` moved to the first kept time.
+    moveFirstTime: async (_tx, id, fromSlotId, toSlotId) => {
+      calls.push(`first ${id} ${fromSlotId}>${toSlotId}`);
+      return world.firstMoved;
     },
     writeOffer: async (_tx, id, offer) => {
       calls.push(`write ${id}`);
@@ -978,12 +986,39 @@ describe('programme.offer over the weekly times (006:T040, FR-771, FR-772)', () 
     expect([written, removed]).toEqual([[], []]);
   });
 
-  it('refuses first_time_kept for the booking’s first time (enrollments.slot_id), the open question', async () => {
-    const { offer, written, removed } = offerWorld({ times: [SLOT, SUNDAY] });
-    expect(await causeOf(offer(TEACHER, { ...OFFER_INPUT, removedSlotIds: [SLOT] }))).toBe(
-      'first_time_kept',
+  it('006:T040 red first (§H 52 (2), Q-d1 (a)): removing the booking’s first time moves enrollments.slot_id to the first kept time, after the removal', async () => {
+    const { offer, removed, calls, lines } = offerWorld({ times: [SLOT, SUNDAY] });
+    await expect(offer(TEACHER, { ...OFFER_INPUT, removedSlotIds: [SLOT] })).resolves.toBeDefined();
+    expect(removed.map(([slotIds]) => slotIds)).toEqual([[SLOT]]);
+    expect(calls.slice(-3)).toEqual([
+      `remove ${ENROLLMENT} ${SLOT}`,
+      `first ${ENROLLMENT} ${SLOT}>${SUNDAY}`,
+      `event ${ENROLLMENT}`,
+    ]);
+    expect(lines).toContainEqual([
+      {
+        teacherUserId: TEACHER,
+        enrollmentId: ENROLLMENT,
+        fromSlotId: SLOT,
+        toSlotId: SUNDAY,
+        reason: 'first_time_moved',
+      },
+      'A programme offer moved the first weekly time',
+    ]);
+  });
+
+  it('006:T040 (§H 52 (2)): removing another time leaves enrollments.slot_id as it is', async () => {
+    const { offer, calls } = offerWorld({ times: [SLOT, SUNDAY] });
+    await offer(TEACHER, { ...OFFER_INPUT, removedSlotIds: [SUNDAY] });
+    expect(calls.some((call) => call.startsWith('first '))).toBe(false);
+  });
+
+  it('006:T040 red first (§H 52 (2)): throws, keeping nothing, when enrollments.slot_id no longer named the first time read under the lock', async () => {
+    const { offer, lines } = offerWorld({ times: [SLOT, SUNDAY], firstMoved: false });
+    await expect(offer(TEACHER, { ...OFFER_INPUT, removedSlotIds: [SLOT] })).rejects.toThrow(
+      'programme.offer: the first weekly time read under its lock did not move',
     );
-    expect([written, removed]).toEqual([[], []]);
+    expect(lines.some(([fields]) => fields['reason'] === 'first_time_moved')).toBe(false);
   });
 
   it('fits the length inside every kept time: 60 refused beside a 45-minute time, taken once it is removed', async () => {
@@ -1097,6 +1132,34 @@ describe('programme.offer’s swapped times (006:T040, §H 45)', () => {
     ]);
   });
 
+  it('006:T040 red first (§H 52 (2), Q-d1 (a)): swapping the booking’s first time moves enrollments.slot_id to its new time, after the swap', async () => {
+    const { offer, calls } = swapWorld();
+    await expect(
+      offer(TEACHER, { ...OFFER_INPUT, swappedTimes: [swap(SLOT, MONDAY_FREE)] }),
+    ).resolves.toBeDefined();
+    expect(calls.slice(-3)).toEqual([
+      `swap ${ENROLLMENT} ${SLOT}>${MONDAY_FREE}`,
+      `first ${ENROLLMENT} ${SLOT}>${MONDAY_FREE}`,
+      `event ${ENROLLMENT}`,
+    ]);
+  });
+
+  it('006:T040 red first (§H 52 (2)): removing the first time and swapping the second moves enrollments.slot_id to the second’s new time, the first kept by position', async () => {
+    const { offer, calls } = swapWorld();
+    await expect(
+      offer(TEACHER, {
+        ...OFFER_INPUT,
+        removedSlotIds: [SLOT],
+        swappedTimes: [swap(SUNDAY, MONDAY_FREE)],
+      }),
+    ).resolves.toBeDefined();
+    expect(calls.filter((call) => /^(remove|swap|first) /.test(call))).toEqual([
+      `remove ${ENROLLMENT} ${SLOT}`,
+      `swap ${ENROLLMENT} ${SUNDAY}>${MONDAY_FREE}`,
+      `first ${ENROLLMENT} ${SLOT}>${MONDAY_FREE}`,
+    ]);
+  });
+
   it('keeps the recitation cap at 4 × N: a swap keeps N = 3, 12 taken', async () => {
     const { offer } = swapWorld({
       enrollment: {
@@ -1128,7 +1191,6 @@ describe('programme.offer’s swapped times (006:T040, §H 45)', () => {
       [swap(MONDAY_FREE, WEDNESDAY_FREE)],
       'time_not_held',
     ],
-    ['the booking’s first time', {}, [swap(SLOT, MONDAY_FREE)], 'first_time_kept'],
     [
       'a slot that is not the teacher’s',
       { teacherSlots: [teacherSlot(WEDNESDAY_FREE, 3)] },

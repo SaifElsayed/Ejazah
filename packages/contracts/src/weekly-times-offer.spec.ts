@@ -60,9 +60,13 @@ describe('programme.offer’s removed times (006:T040, FR-771)', () => {
   });
 
   it('names the removal’s refusals', () => {
-    for (const cause of ['time_not_held', 'times_all_removed', 'first_time_kept']) {
+    for (const cause of ['time_not_held', 'times_all_removed']) {
       expect(programmeOfferRefusal.options).toContain(cause);
     }
+  });
+
+  it('006:T040 red first (§H 52 (2), Q-d1 (a)): drops the interim first_time_kept, never released', () => {
+    expect(programmeOfferRefusal.options).not.toContain('first_time_kept');
   });
 });
 

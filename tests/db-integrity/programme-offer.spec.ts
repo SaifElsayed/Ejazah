@@ -440,6 +440,57 @@ describe('programme.offer over the weekly times (006:T040, FR-771)', () => {
       `answered ${JSON.stringify({ total_piasters: 1_000_000, sessionPrice_piasters: 25_000, monthCount: 5 })}`,
     );
   });
+
+  // 006:T040 (owner-decisions §H 52 (2), Q-d1 (a), 2026-12-03): the booking's first time removed
+  // moves `enrollments.slot_id` to the first kept time, so Thursday is freed at once. Observed red
+  // against the code before it (the interim `first_time_kept` refusal).
+  async function firstTimeOf(enrollmentId: string): Promise<string> {
+    return (
+      await database.enrollment.findUniqueOrThrow({
+        where: { id: enrollmentId },
+        select: { slotId: true },
+      })
+    ).slotId;
+  }
+
+  it('006:T040 red first (§H 52 (2)): removes the booking’s Thursday: enrollments.slot_id moves to Sunday and Thursday is freed at once', async () => {
+    const world = await threeTimes();
+    await expect(
+      services.offer(
+        world.teacherId,
+        { ...offerOf(world.enrollmentId), removedSlotIds: [world.slotId] },
+        noSignal,
+      ),
+    ).resolves.toMatchObject({ monthCount: 5 });
+    expect(await firstTimeOf(world.enrollmentId)).toBe(world.sundayId);
+    expect(await database.$transaction((tx) => takenOf(tx as Transaction, world))).toStrictEqual([
+      world.sundayId,
+      world.tuesdayId,
+    ]);
+    expect(lines).toContain('first_time_moved');
+  });
+
+  it('006:T040 red first (§H 52 (2), (4)): takes no slot’s lock for the first time: a placement holding the Thursday row waits on nothing, then reads it free', async () => {
+    const world = await threeTimes();
+    let offered: string | undefined;
+    await database.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "availability_slots" WHERE id = ${world.slotId}::uuid FOR UPDATE`;
+      offered = await causeOf(
+        services.offer(
+          world.teacherId,
+          { ...offerOf(world.enrollmentId), removedSlotIds: [world.slotId] },
+          noSignal,
+        ),
+      );
+      expect(await takenOf(tx as Transaction, world)).toStrictEqual([
+        world.sundayId,
+        world.tuesdayId,
+      ]);
+    });
+    expect(offered).toBe(
+      `answered ${JSON.stringify({ total_piasters: 1_000_000, sessionPrice_piasters: 25_000, monthCount: 5 })}`,
+    );
+  });
 });
 
 // 006:T040 (B-MW lane d; owner-decisions §H 45, the owner's «تمام موافق» of 2026-12-03): the offer
@@ -600,6 +651,22 @@ describe('programme.offer’s swapped times over the real tables (006:T040, §H 
     ]);
     expect(await takenOf([w.slotId, w.sundayId, w.mondayId])).toStrictEqual([w.slotId, w.mondayId]);
     expect(lines).toContain('times_swapped');
+  });
+
+  it('006:T040 red first (§H 52 (2)): swaps the booking’s Thursday for Monday: enrollments.slot_id moves to Monday and Thursday is freed at once', async () => {
+    const w = await twoTimes();
+    await expect(
+      services.offer(w.teacherId, swapOffer(w.enrollmentId, w.slotId, w.mondayId), noSignal),
+    ).resolves.toMatchObject({ monthCount: 5 });
+    const { slotId } = await database.enrollment.findUniqueOrThrow({
+      where: { id: w.enrollmentId },
+      select: { slotId: true },
+    });
+    expect(slotId).toBe(w.mondayId);
+    expect(await takenOf([w.slotId, w.sundayId, w.mondayId])).toStrictEqual([
+      w.sundayId,
+      w.mondayId,
+    ]);
   });
 
   it('frees the new time when the student declines the offer (the enrollment cancelled)', async () => {

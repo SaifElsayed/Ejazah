@@ -188,6 +188,7 @@ import {
   type QueuedProgramme,
   queuedProgrammesAmong,
   removeOfferedTimes,
+  moveFirstTime,
   offerEnrollmentOf,
   type OfferSwap,
   offerSwapsOf,
@@ -603,6 +604,33 @@ export interface ProgrammeOfferStore {
     swaps: readonly OfferSwap[],
     at: Date,
   ): Promise<number>;
+  /**
+   * 006:T040 (§H 52 (2), Q-d1 (a)): `enrollments.slot_id` moved from the removed or swapped first
+   * time to the first kept one; whether it moved.
+   */
+  moveFirstTime(
+    tx: Transaction,
+    enrollmentId: string,
+    fromSlotId: string,
+    toSlotId: string,
+  ): Promise<boolean>;
+}
+
+/**
+ * 006:T040 (owner-decisions §H 52 (2), Q-d1 (a)): the first time the offer keeps, in the student's
+ * order: the current times less the removed ones, each swapped one in its place as its new time.
+ */
+export function firstKeptOf(
+  current: readonly string[],
+  removed: readonly string[],
+  swaps: readonly { readonly fromSlotId: string; readonly toSlotId: string }[],
+): string {
+  const [first] = current
+    .filter((slotId) => !removed.includes(slotId))
+    .map((slotId) => swaps.find(({ fromSlotId }) => fromSlotId === slotId)?.toSlotId ?? slotId);
+  // `#keptTimes` refused `times_all_removed` before any write.
+  if (first === undefined) throw new Error('programme.offer: no weekly time kept');
+  return first;
 }
 
 export const programmeOfferStore: ProgrammeOfferStore = {
@@ -625,6 +653,7 @@ export const programmeOfferStore: ProgrammeOfferStore = {
   teacherSlotsOf,
   slotInUse,
   swapTimes: swapOfferedTimes,
+  moveFirstTime,
 };
 
 /** The lines the offer writes: ids and a reason. */
@@ -943,6 +972,13 @@ class ProgrammeOffers {
     if (times.removed.length > 0) await this.#removeTimes(tx, ids, times.removed, now);
     // After the removal, so the one-per-day index reads the kept days only (rule 95).
     if (swaps.length > 0) await this.#swapTimes(tx, ids, placed, swaps, now);
+    // 006:T040 (§H 52 (2), Q-d1 (a)): after both, so the first kept time is the enrollment's own.
+    await this.#moveFirstTime(
+      tx,
+      ids,
+      enrollment.slotId,
+      firstKeptOf(times.current, times.removed, swaps),
+    );
     await store.recordOffered(tx, enrollment.id, now);
     this.#dependencies.log.info({ ...ids, reason: 'offered' }, 'A programme offer was sent');
     return {
@@ -972,17 +1008,21 @@ class ProgrammeOffers {
   /**
    * 006:T040 (SRS DEC-121; FR-771; the owner's §A 2, «يشيل بس»): the enrollment's current times, read
    * under its lock (`enrollments.slot_id` alone with no `enrollment_slots` row), split into those the
-   * offer keeps and those it removes. A removal names only a time the enrollment holds
-   * (`time_not_held`: the offer never adds or swaps one), keeps at least one (`times_all_removed`),
-   * and never the booking's first time (`first_time_kept`, refused until the owner answers lane d's
-   * question: `enrollments.slot_id` still occupies it, so removing it would not free it).
+   * offer keeps and those it removes. A removal or a swap names only a time the enrollment holds
+   * (`time_not_held`), and the offer keeps at least one (`times_all_removed`). The booking's first
+   * time may be removed or swapped (owner-decisions §H 52 (2), Q-d1 (a)): `#moveFirstTime` then
+   * moves `enrollments.slot_id`. `current` is in the student's order, for the first kept time.
    */
   async #keptTimes(
     tx: Transaction,
     enrollment: OfferEnrollment,
     named: { readonly removed: readonly string[]; readonly swapped: readonly string[] },
     ids: OfferIds,
-  ): Promise<{ readonly kept: readonly string[]; readonly removed: readonly string[] }> {
+  ): Promise<{
+    readonly current: readonly string[];
+    readonly kept: readonly string[];
+    readonly removed: readonly string[];
+  }> {
     const read = await this.#store.timesOf(tx, enrollment.id);
     const current = read.length === 0 ? [enrollment.slotId] : read;
     const left = [...named.removed, ...named.swapped];
@@ -991,9 +1031,7 @@ class ProgrammeOffers {
     }
     const kept = current.filter((slotId) => !named.removed.includes(slotId));
     if (kept.length === 0) throw this.#refused(ids, 'times_all_removed');
-    // 006:T040 (§H 45): a swap of the first time is refused as its removal is, until Q-d1.
-    if (left.includes(enrollment.slotId)) throw this.#refused(ids, 'first_time_kept');
-    return { kept, removed: current.filter((slotId) => named.removed.includes(slotId)) };
+    return { current, kept, removed: current.filter((slotId) => named.removed.includes(slotId)) };
   }
 
   /**
@@ -1113,6 +1151,28 @@ class ProgrammeOffers {
     this.#dependencies.log.info(
       { ...ids, slotIds, reason: 'times_removed' },
       'A programme offer removed weekly times',
+    );
+  }
+
+  /**
+   * 006:T040 (owner-decisions §H 52 (2), Q-d1 (a); ADR 0028 D1's note of 2026-12-03): when the offer
+   * removed or swapped the booking's first time, `enrollments.slot_id` moves to the first kept time,
+   * under the enrollment's lock, freeing the old slot at once, with one line of ids and a reason.
+   * The column was read under that lock, so it moves.
+   */
+  async #moveFirstTime(
+    tx: Transaction,
+    ids: OfferIds,
+    firstSlotId: string,
+    firstKept: string,
+  ): Promise<void> {
+    if (firstKept === firstSlotId) return;
+    if (!(await this.#store.moveFirstTime(tx, ids.enrollmentId, firstSlotId, firstKept))) {
+      throw new Error('programme.offer: the first weekly time read under its lock did not move');
+    }
+    this.#dependencies.log.info(
+      { ...ids, fromSlotId: firstSlotId, toSlotId: firstKept, reason: 'first_time_moved' },
+      'A programme offer moved the first weekly time',
     );
   }
 

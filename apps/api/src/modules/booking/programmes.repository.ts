@@ -477,6 +477,27 @@ export async function removeOfferedTimes(
   return count;
 }
 
+/**
+ * 006:T040 (owner-decisions §H 52 (2), Q-d1 (a), 2026-12-03; ADR 0028 D1's note): the booking's
+ * first time moved to the first time the offer keeps, when the offer removed or swapped it, so the old
+ * slot is freed at once (slot occupancy reads `enrollments.slot_id` beside `enrollment_slots`). One
+ * conditional statement on the primary key: it moves only while the column still names `fromSlotId`.
+ * The caller holds the enrollment's lock; the new first time is already the enrollment's own, so no
+ * slot is locked. Whether the row moved.
+ */
+export async function moveFirstTime(
+  tx: Pick<Transaction, 'enrollment'>,
+  enrollmentId: string,
+  fromSlotId: string,
+  toSlotId: string,
+): Promise<boolean> {
+  const { count } = await tx.enrollment.updateMany({
+    where: { id: enrollmentId, slotId: fromSlotId },
+    data: { slotId: toSlotId },
+  });
+  return count === 1;
+}
+
 /** 006:T040 (§H 45): one time the offer swaps, the new slot's stored day beside it. */
 export interface OfferSwap {
   readonly fromSlotId: string;
