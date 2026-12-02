@@ -7,10 +7,24 @@
 // first page answers it (an open offer is its track's newest), and the way to «العروض المجانية» on
 // `/programmes`, where its own 3-step dialogs are; none duplicated here. While the offers' read is
 // missing or failed, its rows say no state.
+// 006:T038 (SRS DEC-126; FR-787; the owner's §D 27–28, 2026-12-02): the group stands apart under a
+// red «منطقة الخطر» heading (the design's danger tone and its alert icon), above the page's divider.
+// The three time-change switches (add, swap, remove; `TIME_CHANGE_SWITCHES`) are drawn in a shaded
+// group «تغيير المواعيد» (the design's surface card) beside «تعدد المواعيد» (`MULTIPLE_TIMES_SWITCH`),
+// right after it, or after the other switches while it is not listed; only the keys the read names.
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
-import { Badge, Button, InfoButton, List, ListRow, TextLink } from '../../design/components';
+import {
+  Badge,
+  Button,
+  Card,
+  Icon,
+  InfoButton,
+  List,
+  ListRow,
+  TextLink,
+} from '../../design/components';
 import { type MessageKey, useT } from '../../i18n';
 import { FREE_OFFER_TRACKS, TRACK_LABEL } from '../programmes/free-offer-words';
 import { type FreeOfferTrack, useFreeOffersPage } from '../programmes/queries';
@@ -19,6 +33,16 @@ import { SwitchDialog } from './SwitchDialog';
 import { labelKey, switchIsOn } from './words';
 
 const PROGRAMMES_PATH = '/programmes';
+
+/** 006:T038 (FR-787): «تعدد المواعيد»'s key, the shaded group drawn beside it. */
+export const MULTIPLE_TIMES_SWITCH = 'multiple_weekly_times_enabled';
+
+/** 006:T038 (FR-787): the «تغيير المواعيد» group's keys, add, swap and remove, in that order. */
+export const TIME_CHANGE_SWITCHES: readonly string[] = [
+  'time_change_add_enabled',
+  'time_change_swap_enabled',
+  'time_change_remove_enabled',
+];
 
 /** A key's explanation, the page's own (`admin.settings.explain.<key>`). */
 const explainKey = (key: string) => `admin.settings.explain.${key}` as MessageKey;
@@ -107,12 +131,30 @@ export function TopSwitchesSection({
     );
   };
 
+  const grouped = switches.filter((setting) => TIME_CHANGE_SWITCHES.includes(setting.key));
+  const plain = switches.filter((setting) => !TIME_CHANGE_SWITCHES.includes(setting.key));
+  const multiple = plain.findIndex((setting) => setting.key === MULTIPLE_TIMES_SWITCH);
+  const cut = multiple < 0 ? plain.length : multiple + 1;
+
   return (
     <section className="section" aria-label={t('admin.settings.top.title')}>
-      <h2 className="group-label">{t('admin.settings.top.title')}</h2>
+      <h2 className="section__title tone-danger row gap-2">
+        <Icon name="triangle-alert" size="sm" />
+        <span>{t('admin.settings.top.dangerZone')}</span>
+      </h2>
+      <h3 className="group-label">{t('admin.settings.top.title')}</h3>
       <p className="text-caption tone-muted">{t('admin.settings.top.lede')}</p>
+      <List>{plain.slice(0, cut).map(switchRow)}</List>
+      {grouped.length === 0 ? null : (
+        <Card variant="surface">
+          <section className="section" aria-label={t('admin.settings.top.timeChanges')}>
+            <h3 className="group-label">{t('admin.settings.top.timeChanges')}</h3>
+            <List>{grouped.map(switchRow)}</List>
+          </section>
+        </Card>
+      )}
       <List>
-        {switches.map(switchRow)}
+        {plain.slice(cut).map(switchRow)}
         {FREE_OFFER_TRACKS.map(offerRow)}
       </List>
       {switching === null ? null : (

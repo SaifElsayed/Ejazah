@@ -14,6 +14,7 @@ import {
   adminSettingsListOutput,
   adminSettingsUpdateInput,
   adminSettingsUpdateOutput,
+  settingChangeWord,
   settingGroup,
   settingUnit,
   settingUpdateRefusal,
@@ -170,5 +171,34 @@ describe('settings.update', () => {
 
   it('is a keyed procedure', () => {
     expect(isIdempotentProcedure('settings.update')).toBe(true);
+  });
+});
+
+// 006:T038 (SRS DEC-126; FR-788; the review of d458a816): every change takes the typed word, checked
+// by the server: «تغيير» / `Change` on any key that is not a top switch, beside the switches' own.
+describe('settings.update’s typed word on every key (006:T038, DEC-126)', () => {
+  it('names the change’s words, either language’s', () => {
+    expect(settingChangeWord.options).toEqual(['تغيير', 'Change']);
+  });
+
+  it.each(['تغيير', 'Change'])('carries the word «%s»', (word) => {
+    expect(adminSettingsUpdateInput.parse({ ...UPDATE, confirmation: word }).confirmation).toBe(
+      word,
+    );
+  });
+
+  it.each(['تشغيل', 'turn on', 'إيقاف', 'turn off'])(
+    'still carries the switch word «%s»',
+    (word) => {
+      expect(adminSettingsUpdateInput.parse({ ...UPDATE, confirmation: word }).confirmation).toBe(
+        word,
+      );
+    },
+  );
+
+  it.each(['change', 'تغير', 'نعم'])('refuses «%s», no action’s word', (word) => {
+    expect(adminSettingsUpdateInput.safeParse({ ...UPDATE, confirmation: word }).success).toBe(
+      false,
+    );
   });
 });

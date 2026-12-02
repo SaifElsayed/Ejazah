@@ -23,6 +23,7 @@ import { addDays, wholeHoursSince } from '@ijazah/time';
 import {
   freeOfferEndWord,
   freeOfferStartWord,
+  settingChangeWord,
   type SettingSwitchWord,
 } from '@ijazah/contracts/admin';
 
@@ -115,7 +116,7 @@ export interface SettingChangeAsked {
   readonly value: SettingJson;
   readonly reason: string;
   readonly idempotencyKey: string;
-  /** 006:T033 (FR-763): the typed word, required on a top switch (`TOP_SWITCHES`) only. */
+  /** 006:T033 (FR-763): the typed word; 006:T038 (DEC-126): required on every key. */
   readonly confirmation?: SettingSwitchWord;
 }
 
@@ -175,13 +176,20 @@ const SWITCH_WORDS: Readonly<Record<'on' | 'off', readonly string[]>> = {
   off: freeOfferEndWord.options,
 };
 
+/** 006:T038 (SRS DEC-126; FR-788): any other key's word, «تغيير» / `Change`. */
+const CHANGE_WORDS: readonly string[] = settingChangeWord.options;
+
 /**
  * 006:T033 (FR-763): whether a change of `key` to `value` lacks its typed word: a top switch with no
- * word, or with the other action's. Judged after the registry's refusals, so `value` is 0 or 1.
+ * word, or with another action's (judged after the registry's refusals, so a switch's `value` is 0
+ * or 1). 006:T038 (DEC-126): any other key with no word, or with a switch's.
  */
 function lacksItsWord(key: string, value: SettingJson, confirmation?: string): boolean {
-  if (!TOP_SWITCHES.includes(key)) return false;
-  const words = value === PROGRAMME_ON ? SWITCH_WORDS.on : SWITCH_WORDS.off;
+  const words = !TOP_SWITCHES.includes(key)
+    ? CHANGE_WORDS
+    : value === PROGRAMME_ON
+      ? SWITCH_WORDS.on
+      : SWITCH_WORDS.off;
   return confirmation === undefined || !words.includes(confirmation);
 }
 

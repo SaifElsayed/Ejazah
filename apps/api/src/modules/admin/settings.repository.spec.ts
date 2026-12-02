@@ -409,7 +409,13 @@ describe(
       const adminId = await committedAdministrator();
       const before = Number((await rowOf()).value);
       const after = before + 7;
-      const change = { key: KEY, value: after, reason: REASON, idempotencyKey: freshKey() };
+      const change = {
+        key: KEY,
+        value: after,
+        reason: REASON,
+        idempotencyKey: freshKey(),
+        confirmation: 'تغيير',
+      } as const;
 
       expect(await callerAs(adminId).settings.update(change)).toEqual({ key: KEY, value: after });
       expect(await rowOf()).toEqual({ value: after, updatedByAdminId: adminId });
@@ -478,6 +484,7 @@ describe(
         value: firstValue,
         reason: REASON,
         idempotencyKey: freshKey(),
+        confirmation: 'تغيير',
       });
       await firstChanged;
 
@@ -494,6 +501,7 @@ describe(
         value: secondValue,
         reason: REASON,
         idempotencyKey: freshKey(),
+        confirmation: 'تغيير',
       });
       await secondReached;
       await new Promise((resolve) => setTimeout(resolve, 500));
