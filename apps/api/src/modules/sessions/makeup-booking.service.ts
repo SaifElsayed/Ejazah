@@ -78,7 +78,8 @@
 // `makeup_for_session_id`, `makeup_time_id` and its original's `programme_month` (Q-12 (a), every
 // make-up's insert alike); the database's exclusion `MAKEUP_REFUSED`; the remedy `booked`, one
 // `makeup_booked` row. At the deadline with none free it answers `none_free`, nothing written, its
-// caller placing the weekly slot then.
+// caller placing the weekly slot then; PR #165 r1 Major 2: with the reading's `postponedAssessment`,
+// whose caller never places the weekly slot.
 import {
   addMinutes,
   calendarDateOf,
@@ -152,8 +153,11 @@ export interface MakeupTimeBookingInput {
 /** 003:T130: what a booking on a make-up time did. */
 export type MakeupTimeBooked =
   | { readonly outcome: 'booked'; readonly booked: MakeupBooked }
-  /** At the deadline: no free occurrence left, nothing written (its caller books the weekly slot). */
-  | { readonly outcome: 'none_free' }
+  /**
+   * At the deadline: no free occurrence left, nothing written (its caller books the weekly slot, never
+   * for a postponed assessment: PR #165 r1 Major 2).
+   */
+  | { readonly outcome: 'none_free'; readonly postponedAssessment: boolean }
   /** At the deadline: not past it yet, or no longer a `makeup_times` remedy open. */
   | { readonly outcome: 'not_due' };
 
@@ -577,7 +581,9 @@ export function createMakeupBooking({
     const free = reading.occurrences.filter(({ state }) => state === 'free');
     const chosen = chosenOf(occurrence, free);
     if (chosen === undefined) {
-      if (atDeadline && nearest === undefined) return { outcome: 'none_free' };
+      if (atDeadline && nearest === undefined) {
+        return { outcome: 'none_free', postponedAssessment: reading.postponedAssessment };
+      }
       throw refusal(ids, 'SLOT_NOT_OFFERED', 'not_offered');
     }
     const sequenceNumber = (await store.lastSequenceOf(tx, enrollmentId)) + 1;

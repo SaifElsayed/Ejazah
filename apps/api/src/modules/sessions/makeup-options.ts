@@ -38,6 +38,13 @@
 // sessions are session 1 and its make-ups) is offered from now + the lead to the request +
 // `assessment_reschedule_days` (7, read live), the «after the week» floor lifted: the new time lies
 // within 7 days of the request. The programme's state is booking's, read through `enrollmentFor`.
+//
+// PR #165 r1, Saif's Major 2 (the owner's Q-s3 (b); SRS DEC-118's note, FR-755's note). Whether the
+// session is such a postponed assessment is decided here once (`postponedAssessment`, the pair the
+// window reads) and carried on the reading. Its new time comes from the make-up times only: the offer,
+// the sweep's check and the choice window's end never fall back to the weekly time for it
+// (`remedy-offer.service.ts`, `remedy.service.ts`). Whether `makeup_times_minimum` applies to it is
+// open with the owner (the fix plan's Q2); THE PLACEMENT keeps it until his answer.
 import { makeupTimeHorizonDays, makeupTimesMinimum } from '@ijazah/contracts';
 import {
   addDays,
@@ -57,7 +64,7 @@ import { z } from 'zod';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { keptMakeupTimesOf, type MakeupTimeRow } from '../catalog/index.js';
-import type { EnrollmentSide } from './enrollment-side.port.js';
+import type { EnrollmentSide, ProgrammeState } from './enrollment-side.port.js';
 import {
   type PartiedSessionTime,
   partiedSessionsBetween,
@@ -126,6 +133,8 @@ export interface MakeupReading {
   readonly minimum: number;
   /** The occurrences shown, nearest first, then by time id. */
   readonly occurrences: readonly MakeupOccurrence[];
+  /** PR #165 r1 Major 2: the session is a postponed assessment (`postponedAssessment`). */
+  readonly postponedAssessment: boolean;
 }
 
 /** Where a reading places the remedy (this file's head, THE PLACEMENT). */
@@ -171,7 +180,24 @@ export interface MakeupOccurrencesDependencies {
   readonly store?: MakeupOptionsStore;
 }
 
-/** Where `reading` places a remedy (this file's head, THE PLACEMENT). */
+/**
+ * PR #165 r1 Major 2 (006:T029; SRS DEC-118's note, the owner's Q-s3 (b)): whether a session is a
+ * postponed assessment: moved by a postponement (`postponedAt`, its request) while its enrollment's
+ * programme awaits its offer. Its new time comes from the make-up times only, within
+ * `assessment_reschedule_days`. The one decision of it; the reading carries it to every caller. Pure.
+ */
+export function postponedAssessment(
+  postponedAt: Date | null,
+  programmeState: ProgrammeState | undefined,
+): boolean {
+  return postponedAt !== null && programmeState === 'awaiting_offer';
+}
+
+/**
+ * Where `reading` places a remedy (this file's head, THE PLACEMENT). A postponed assessment's reading
+ * (`reading.postponedAssessment`) is placed by the same rule, the minimum included, while the owner's
+ * answer on it waits (the fix plan's Q2); its callers never write the proposal for it.
+ */
 export function placementOf(reading: MakeupReading): MakeupPlacement {
   if (reading.kept < reading.minimum) {
     return { placement: 'proposal', fallbackReason: 'too_few_times' };
@@ -239,29 +265,37 @@ export function createMakeupOccurrences({
     tx: Transaction,
     subject: MakeupSubject,
     now: Date,
-  ): Promise<{ readonly from: Date; readonly to: Date }> {
+  ): Promise<{
+    readonly window: { readonly from: Date; readonly to: Date };
+    readonly postponedAssessment: boolean;
+  }> {
     const [leadHours, horizonDays, postponedAt] = await Promise.all([
       settings.read(MAKEUP_LEAD_SETTING, wholeHours),
       settings.read(MAKEUP_TIME_HORIZON_SETTING, makeupTimeHorizonDays),
       store.postponedAtOf(tx, subject.sessionId),
     ]);
     const lead = new Date(addHours(now, leadHours));
-    if (postponedAt !== null) {
-      const terms = await enrollments.enrollmentFor(tx, subject.enrollmentId);
-      if (terms?.programme?.state === 'awaiting_offer') {
-        const days = await settings.read(ASSESSMENT_RESCHEDULE_SETTING, rescheduleDays);
-        return { from: lead, to: new Date(addDays(postponedAt, days)) };
-      }
+    const terms =
+      postponedAt === null ? null : await enrollments.enrollmentFor(tx, subject.enrollmentId);
+    if (postponedAt !== null && postponedAssessment(postponedAt, terms?.programme?.state)) {
+      const days = await settings.read(ASSESSMENT_RESCHEDULE_SETTING, rescheduleDays);
+      return {
+        window: { from: lead, to: new Date(addDays(postponedAt, days)) },
+        postponedAssessment: true,
+      };
     }
     const weekEnd =
       postponedAt === null ? lead : new Date(addWeeks(postponedAt, POSTPONEMENT_WEEKS));
     const from = weekEnd.getTime() > lead.getTime() ? weekEnd : lead;
-    return { from, to: new Date(addDays(from, horizonDays)) };
+    return {
+      window: { from, to: new Date(addDays(from, horizonDays)) },
+      postponedAssessment: false,
+    };
   }
 
   return {
     readingOf: async (tx, subject, now) => {
-      const [kept, minimum, window] = await Promise.all([
+      const [kept, minimum, { window, postponedAssessment: assessment }] = await Promise.all([
         store.keptMakeupTimesOf(tx, subject.teacherUserId),
         settings.read(MAKEUP_TIMES_MINIMUM_SETTING, makeupTimesMinimum),
         windowOf(tx, subject, now),
@@ -276,7 +310,9 @@ export function createMakeupOccurrences({
             endsAt: new Date(occurrence.endsAt),
           })),
         );
-      if (candidates.length === 0) return { kept: kept.length, minimum, occurrences: [] };
+      if (candidates.length === 0) {
+        return { kept: kept.length, minimum, occurrences: [], postponedAssessment: assessment };
+      }
 
       const reach = {
         from: new Date(Math.min(...candidates.map(({ startsAt }) => startsAt.getTime()))),
@@ -331,7 +367,7 @@ export function createMakeupOccurrences({
             one.startsAt.getTime() - other.startsAt.getTime() ||
             (one.makeupTimeId < other.makeupTimeId ? -1 : 1),
         );
-      return { kept: kept.length, minimum, occurrences };
+      return { kept: kept.length, minimum, occurrences, postponedAssessment: assessment };
     },
   };
 }

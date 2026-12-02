@@ -16,6 +16,7 @@ import {
   type MakeupSubject,
   nearestFree,
   placementOf,
+  postponedAssessment,
 } from './makeup-options.js';
 import type { ReservedTime } from './reservations.service.js';
 
@@ -301,4 +302,53 @@ describe('the postponed assessment’s window (006:T029, FR-755)', () => {
     const reading = await occurrences().readingOf(tx, subject, SETTLED);
     expect(shown(reading)[0]).toEqual(['wed', '2026-12-09', 'free']);
   });
+});
+
+// PR #165 r1, Saif's Major 2 (the owner's Q-s3 (b); SRS DEC-118's note, FR-755's note): a postponed
+// assessment's new time comes from the make-up times only, within the 7 days. Whether a session is
+// one is decided here once (`postponedAssessment`: moved by a postponement while its programme awaits
+// its offer, the pair the window reads) and carried on the reading to the offer, the sweep's check
+// and the deadline, which never fall back to the weekly time for it. Written before the field, run
+// red first.
+describe('the postponed assessment on the reading (PR #165 r1 Major 2)', () => {
+  const REQUESTED = new Date('2026-11-30T16:00:00Z');
+  it.each([
+    ['postponed, the programme awaiting its offer: true', REQUESTED, 'awaiting_offer', true],
+    ['postponed, the offer sent: false', REQUESTED, 'offered', false],
+    ['postponed, no programme: false', REQUESTED, undefined, false],
+    ['not postponed, the programme awaiting its offer: false', null, 'awaiting_offer', false],
+    ['not postponed, no programme: false', null, undefined, false],
+  ] as const)('postponedAssessment, %s', (_case, at, state, expected) => {
+    expect(postponedAssessment(at, state)).toBe(expected);
+  });
+
+  it('marks the reading of a postponed session whose programme awaits its offer', async () => {
+    postponedAt = new Date('2026-11-30T16:00:00Z');
+    programmeState = 'awaiting_offer';
+    expect((await occurrences().readingOf(tx, subject, SETTLED)).postponedAssessment).toBe(true);
+  });
+
+  it('marks it with no make-up time kept at all (nothing to resolve)', async () => {
+    postponedAt = new Date('2026-11-30T16:00:00Z');
+    programmeState = 'awaiting_offer';
+    kept = [];
+    const reading = await occurrences().readingOf(tx, subject, SETTLED);
+    expect(reading).toMatchObject({ kept: 0, occurrences: [], postponedAssessment: true });
+  });
+
+  it.each([
+    ['a postponed session once the offer is sent', new Date('2026-11-30T16:00:00Z'), 'offered'],
+    ['a postponed session of no programme', new Date('2026-11-30T16:00:00Z'), null],
+    ['an assessment not postponed (the teacher absent)', null, 'awaiting_offer'],
+  ] as const)('leaves it unmarked for %s', async (_case, at, state) => {
+    postponedAt = at;
+    programmeState = state;
+    expect((await occurrences().readingOf(tx, subject, SETTLED)).postponedAssessment).toBe(false);
+  });
+
+  // ⛔ Q2, open with the owner (the fix plan's «Major 2»): whether `makeup_times_minimum` (2) applies
+  // to a postponed assessment. The code keeps today's placement, (a), until his answer.
+  it.todo(
+    'a postponed assessment with 1 kept make-up time, free inside the 7 days: (a) the minimum applies, nothing offered; or (b) it does not, that time offered',
+  );
 });

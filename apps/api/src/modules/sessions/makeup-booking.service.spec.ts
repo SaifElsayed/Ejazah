@@ -118,7 +118,7 @@ function world({
   slotTaken = false,
   programme = [],
   lockedFromRead = 3,
-  reading = { kept: 0, minimum: 2, occurrences: [] },
+  reading = { kept: 0, minimum: 2, postponedAssessment: false, occurrences: [] },
 }: Options) {
   const journal: string[] = [];
   const logged: { fields: Record<string, unknown>; message: string }[] = [];
@@ -717,7 +717,12 @@ describe("a make-up's programme month (003:T130, Q-12 (a))", () => {
     const { booking, inserted } = world({
       first: remedy,
       lockedFromRead: 2,
-      reading: { kept: 2, minimum: 2, occurrences: [free(TIME_A, '2026-11-18')] },
+      reading: {
+        kept: 2,
+        minimum: 2,
+        postponedAssessment: false,
+        occurrences: [free(TIME_A, '2026-11-18')],
+      },
     });
     await booking.bookOnTime(tx, PICK);
     expect(inserted).toEqual([expect.objectContaining({ programmeMonth: 2 })]);
@@ -765,6 +770,7 @@ describe('a make-up booked at once on a make-up time (003:T130)', () => {
       reading: {
         kept: 2,
         minimum: 2,
+        postponedAssessment: false,
         occurrences: [free(TIME_B, '2026-11-14', 'taken'), free(TIME_A, '2026-11-18')],
       },
     });
@@ -822,7 +828,12 @@ describe('a make-up booked at once on a make-up time (003:T130)', () => {
       const { booking, journal, logged } = world({
         first: onTimes(),
         lockedFromRead: 2,
-        reading: { kept: 2, minimum: 2, occurrences: [free(TIME_A, '2026-11-18', state)] },
+        reading: {
+          kept: 2,
+          minimum: 2,
+          postponedAssessment: false,
+          occurrences: [free(TIME_A, '2026-11-18', state)],
+        },
       });
       const refused = await refusalOf(booking.bookOnTime(tx, PICK));
       expect(refused.code).toBe('SLOT_NOT_OFFERED');
@@ -847,7 +858,12 @@ describe('a make-up booked at once on a make-up time (003:T130)', () => {
     const { booking, journal } = world({
       first: onTimes(),
       lockedFromRead: 2,
-      reading: { kept: 2, minimum: 2, occurrences: [free(TIME_A, '2026-11-25')] },
+      reading: {
+        kept: 2,
+        minimum: 2,
+        postponedAssessment: false,
+        occurrences: [free(TIME_A, '2026-11-25')],
+      },
     });
     expect((await refusalOf(booking.bookOnTime(tx, PICK))).code).toBe('SLOT_NOT_OFFERED');
     expect(journal).not.toContain('insert');
@@ -864,7 +880,12 @@ describe('a make-up booked at once on a make-up time (003:T130)', () => {
         first: onTimes(),
         decided,
         lockedFromRead: 2,
-        reading: { kept: 2, minimum: 2, occurrences: [free(TIME_A, '2026-11-18')] },
+        reading: {
+          kept: 2,
+          minimum: 2,
+          postponedAssessment: false,
+          occurrences: [free(TIME_A, '2026-11-18')],
+        },
       });
       expect((await refusalOf(booking.bookOnTime(tx, PICK))).code).toBe('REMEDY_NOT_OPEN');
       expect(journal).not.toContain('insert');
@@ -878,7 +899,12 @@ describe('a make-up booked at once on a make-up time (003:T130)', () => {
       first: onTimes(),
       decided: onTimes({ sessionStatus: 'disputed' }),
       lockedFromRead: 2,
-      reading: { kept: 2, minimum: 2, occurrences: [free(TIME_A, '2026-11-18')] },
+      reading: {
+        kept: 2,
+        minimum: 2,
+        postponedAssessment: false,
+        occurrences: [free(TIME_A, '2026-11-18')],
+      },
     });
     expect((await refusalOf(booking.bookOnTime(tx, PICK))).code).toBe('REMEDY_NOT_OPEN');
     expect(journal).not.toContain('insert');
@@ -890,7 +916,12 @@ describe('a make-up booked at once on a make-up time (003:T130)', () => {
       first: onTimes(),
       decided: onTimes({ sessionStatus: 'disputed' }),
       lockedFromRead: 2,
-      reading: { kept: 2, minimum: 2, occurrences: [free(TIME_A, '2026-11-18')] },
+      reading: {
+        kept: 2,
+        minimum: 2,
+        postponedAssessment: false,
+        occurrences: [free(TIME_A, '2026-11-18')],
+      },
     });
     expect(
       await booking.bookOnTime(tx, {
@@ -907,7 +938,12 @@ describe('a make-up booked at once on a make-up time (003:T130)', () => {
       first: onTimes(),
       lockedFromRead: 2,
       insertThrows: exclusion('sessions_student_no_overlap'),
-      reading: { kept: 2, minimum: 2, occurrences: [free(TIME_A, '2026-11-18')] },
+      reading: {
+        kept: 2,
+        minimum: 2,
+        postponedAssessment: false,
+        occurrences: [free(TIME_A, '2026-11-18')],
+      },
     });
     const refused = await refusalOf(booking.bookOnTime(tx, PICK));
     expect(refused.code).toBe('MAKEUP_REFUSED');
@@ -924,6 +960,7 @@ describe('a make-up booked at once on a make-up time (003:T130)', () => {
       reading: {
         kept: 2,
         minimum: 2,
+        postponedAssessment: false,
         occurrences: [
           free(TIME_B, '2026-11-14', 'busy'),
           free(TIME_A, '2026-11-18'),
@@ -954,9 +991,17 @@ describe('a make-up booked at once on a make-up time (003:T130)', () => {
     const none = world({
       first: onTimes(),
       lockedFromRead: 2,
-      reading: { kept: 2, minimum: 2, occurrences: [free(TIME_A, '2026-11-18', 'taken')] },
+      reading: {
+        kept: 2,
+        minimum: 2,
+        postponedAssessment: false,
+        occurrences: [free(TIME_A, '2026-11-18', 'taken')],
+      },
     });
-    expect(await none.booking.bookOnTime(tx, deadline)).toEqual({ outcome: 'none_free' });
+    expect(await none.booking.bookOnTime(tx, deadline)).toEqual({
+      outcome: 'none_free',
+      postponedAssessment: false,
+    });
     const settled = world({
       first: onTimes(),
       decided: onTimes({ status: 'booked' }),
@@ -965,6 +1010,31 @@ describe('a make-up booked at once on a make-up time (003:T130)', () => {
     expect(await settled.booking.bookOnTime(tx, deadline)).toEqual({ outcome: 'not_due' });
     expect([...none.journal, ...settled.journal]).not.toContain('insert');
     expect([...none.logged, ...settled.logged]).toEqual([]);
+  });
+
+  // PR #165 r1, Saif's Major 2: `none_free` carries the reading's `postponedAssessment`, so the
+  // deadline never places a postponed assessment on the weekly time (`remedy.service.ts`). Written
+  // before the field, run red first.
+  it('answers none_free with the reading’s postponed assessment, nothing written', async () => {
+    const postponed = world({
+      first: onTimes(),
+      lockedFromRead: 2,
+      reading: {
+        kept: 1,
+        minimum: 2,
+        postponedAssessment: true,
+        occurrences: [free(TIME_A, '2026-11-18', 'busy')],
+      },
+    });
+    expect(
+      await postponed.booking.bookOnTime(tx, {
+        remedyId: REMEDY,
+        occurrence: 'nearest_at_deadline',
+        operation: 'advance-remedies',
+      }),
+    ).toEqual({ outcome: 'none_free', postponedAssessment: true });
+    expect(postponed.journal).not.toContain('insert');
+    expect(postponed.logged).toEqual([]);
   });
 });
 
