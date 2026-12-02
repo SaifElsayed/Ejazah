@@ -22,7 +22,7 @@ import {
   retryTargetOf,
 } from './checkout-holds.service.js';
 import type { HeldRow } from './holds.repository.js';
-import type { HoldTerms, PlacedHold } from './holds.service.js';
+import type { HoldTerms, PlacedHold, placeHold, RefusalLog } from './holds.service.js';
 
 const tx = {} as Transaction;
 const female = 'female' as RequesterGender;
@@ -114,10 +114,13 @@ interface World {
   /** 006:T039: the weekly times asked (one, SLOT, by default) and the own hold's group. */
   readonly slotIds?: readonly string[];
   readonly ownGroup?: readonly string[];
+  /** 006:T039 (integration): the log the weekly times' refusals are written to. */
+  readonly refusalLog?: RefusalLog;
 }
 
 function setUp(world: World = {}) {
   const log: unknown[][] = [];
+  const placedWith: Parameters<typeof placeHold>[3][] = [];
   const store: CheckoutHoldStore = {
     lockRows: async (_tx, table, ids) => void log.push(['lock', table, [...ids]]),
     packageOf: async () => (world.pkg === undefined ? bookable : world.pkg),
@@ -180,7 +183,9 @@ function setUp(world: World = {}) {
           return world.programmeOrder ?? null;
         },
         store,
-        place: async () => {
+        ...(world.refusalLog === undefined ? {} : { log: world.refusalLog }),
+        place: async (_tx, _student, _request, dependencies) => {
+          placedWith.push(dependencies);
           log.push(['place']);
           return placed;
         },
@@ -190,7 +195,7 @@ function setUp(world: World = {}) {
         },
       },
     );
-  return { log, run };
+  return { log, placedWith, run };
 }
 
 const ownHold = (values: Partial<HeldRow> = {}): HeldRow => ({
@@ -506,5 +511,13 @@ describe('placeCheckoutHold: the weekly times (006:T039)', () => {
     expect(log.filter(([kind, table]) => kind === 'lock' && table === 'slot_holds')).toHaveLength(
       1,
     );
+  });
+
+  it('hands the placement the log its refusals are written to (the integration, 006:T039)', async () => {
+    const refusalLog: RefusalLog = { info: () => undefined };
+    const { placedWith, run } = setUp({ refusalLog });
+    await run();
+    expect(placedWith).toHaveLength(1);
+    expect(placedWith[0]?.log).toBe(refusalLog);
   });
 });

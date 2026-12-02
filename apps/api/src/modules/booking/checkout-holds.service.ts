@@ -77,6 +77,7 @@ import {
   type PlacedHold,
   placeHold,
   placementAccounts,
+  type RefusalLog,
   type ReleasedHolds,
   releaseHolds,
 } from './holds.service.js';
@@ -222,6 +223,8 @@ export interface CheckoutHoldDependencies {
   readonly programmeOrders: PayableProgrammeOrderOf;
   /** 005:T016: the pushes of the expired holds the placement releases (`placeHold`). */
   readonly notices: PaymentOutcomeNotices;
+  /** 006:T039: where the placement logs a refusal of the weekly times (`placeHold`). */
+  readonly log?: RefusalLog;
   readonly store?: CheckoutHoldStore;
   /** T033's placement and release; replaced in a spec. */
   readonly place?: typeof placeHold;
@@ -364,6 +367,7 @@ export async function placeCheckoutHold(
     terms: dependencies.terms,
     orders: dependencies.orders,
     notices: dependencies.notices,
+    ...(dependencies.log === undefined ? {} : { log: dependencies.log }),
   });
   const teacherUserId = placed.package.teacherUserId;
   const [pkg, displayName] = await Promise.all([

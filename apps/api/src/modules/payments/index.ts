@@ -308,6 +308,7 @@ export function createCheckoutServices({
   notices,
   paymentMode,
   now,
+  log,
 }: {
   readonly database: Database;
   readonly settings: SettingsReader;
@@ -323,6 +324,8 @@ export function createCheckoutServices({
    */
   readonly paymentMode: PaymentMode;
   readonly now?: () => Date;
+  /** 006:T039: where `checkout.hold` logs a refusal of the weekly times (ids and the cause). */
+  readonly log?: Pick<Logger, 'info'>;
 }): CheckoutServices {
   const service = new CheckoutService({
     settings,
@@ -330,7 +333,7 @@ export function createCheckoutServices({
     payment,
     cipher,
     gateway,
-    steps: checkoutStepsOver(database, cipher, notices, now),
+    steps: checkoutStepsOver(database, cipher, notices, now, log),
     ...(now === undefined ? {} : { now }),
     payee: createProgrammePayee({ paymentMode, cipher }),
   });

@@ -470,6 +470,9 @@ const services = {
     // 006:T016 (FR-716, FR-720): the payment mode T008's «unverified in live mode» is read over, so
     // `programme.pay` and `programme.renew` refuse `payee_unverified` before the gateway in live mode.
     paymentMode: config.PAYMENT_MODE,
+    // 006:T039 of specs/006-programme (B-MW integration; FR-766, FR-767): the process's logger, to
+    // which `checkout.hold` writes a refusal of the weekly times (ids and the cause).
+    log,
   }),
   // `sessions.get` and `sessions.join` (T011 of specs/004-sessions): the session read under both
   // accounts' locks, the room and the token through the video port after the commit. The kernel's

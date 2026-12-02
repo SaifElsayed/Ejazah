@@ -121,6 +121,7 @@ import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import { reportError } from '../../platform/errors/reporting.js';
 import type { RequesterGender } from '../../platform/guards/requester-gender.js';
 import type { IdempotencyService } from '../../platform/idempotency/idempotency.service.js';
+import type { Logger } from '../../platform/logging/logger.js';
 import type { PaymentPort } from '../../platform/ports/payment/payment.port.js';
 import {
   assessmentTeacherSharePercent,
@@ -416,12 +417,14 @@ export interface CheckoutSteps {
 /**
  * The steps over the process's client and the owners' entries; 005:T016: `notices`, the payment
  * pushes' port, handed to the placement (the failed order's record pushes nothing, Major 2).
+ * 006:T039: `log`, where the placement logs a refusal of the weekly times.
  */
 export function checkoutStepsOver(
   database: Database,
   cipher: Pick<ColumnCipher, 'decrypt'>,
   notices: PaymentOutcomeNotices,
   now: () => Date = () => new Date(),
+  log?: Pick<Logger, 'info'>,
 ): CheckoutSteps {
   const pay = payStoreOver(payableProgrammeOrderAmong);
   return {
@@ -435,7 +438,11 @@ export function checkoutStepsOver(
     transaction: (work) => database.$transaction(work),
     teacherName: checkoutTeacherName,
     placeHold: (tx, student, request, dependencies) =>
-      placeCheckoutHold(tx, student, request, { ...dependencies, notices }),
+      placeCheckoutHold(tx, student, request, {
+        ...dependencies,
+        notices,
+        ...(log === undefined ? {} : { log }),
+      }),
     retryTarget: (tx, studentUserId, enrollmentId) =>
       retryTargetOf(tx, studentUserId, enrollmentId),
     lockOrderTarget: (tx, target, stillPayable) => lockOrderTarget(tx, target, stillPayable),
