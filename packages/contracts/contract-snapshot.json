@@ -125,7 +125,10 @@
       "programmeSetRenewalRefusal": [
         "late_open_passed",
         "not_recitation_programme",
+        "package_inactive",
+        "payee_unverified",
         "renewal_lock",
+        "renewal_unavailable",
         "time_taken"
       ],
       "programmeStartRefusal": ["assessment_fee_unset", "programme_disabled"],
@@ -5433,7 +5436,14 @@
           "$.renewalLateOpen.state": {
             "required": true,
             "type": "string",
-            "values": ["can_open", "late_open_passed", "time_taken"]
+            "values": [
+              "can_open",
+              "late_open_passed",
+              "package_inactive",
+              "payee_unverified",
+              "renewal_unavailable",
+              "time_taken"
+            ]
           },
           "$.renewalLateOpen.until": { "required": true, "type": "string" },
           "$.renewalLockedUntil": { "type": "string" },
