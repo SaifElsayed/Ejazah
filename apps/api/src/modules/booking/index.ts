@@ -609,8 +609,8 @@ export {
   heldAnAssessment,
 } from './book-again.service.js';
 export { offerSessionCountOf } from './programmes.repository.js';
-// 006:T028 (SRS DEC-116, FR-754): the recitation renewal, its writer at the package's end bound into
-// the close hook by the composition roots (`main.ts`, `worker.ts`).
+// 006:T028 (SRS DEC-116, FR-754): the recitation renewal; at the package's end its page (`due`) and its
+// step (`openAtEnd`), run by the `advance-programmes` sweep (PR #165 r1 Major 1, not the close hook).
 // B-FA lane r2 (006:T028 amended): and the renewal's days to pay, read by `platform.publicConfig`.
 export {
   createRenewals,

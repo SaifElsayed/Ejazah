@@ -11,8 +11,9 @@
 //   - THE CHAT (FR-SESS-6, FR-743). After the free booking both parties send; after a «not
 //     continued» close (`offer_declined`) `chat.send` answers CHAT_CLOSED.
 //   - THE LAST FREE PLACE OF THE DAY (one place left): two students of two teachers, the first
-//     booking held open before its commit, the second waits on the track's key (and on the offer's
-//     row), then reads the first's: `free_cap_today`, its hold untouched. Red first against M-f6 «no
+//     booking held open before its commit, the second waits on the track's open offer row (`FOR
+//     UPDATE`), which serialises the free bookings (the track key before it is a cheap first wait),
+//     then reads the first's: `free_cap_today`, its hold untouched. Red first against M-f6 «no
 //     track key, no offer lock» and M-f7 «no account lock, no track key, no offer lock».
 //   - A DOUBLE TAP: one key, the second answers the first's enrollment (red against M-f8 «the key not
 //     kept»); two keys, the second waits on the student's account (the key's own row references it),

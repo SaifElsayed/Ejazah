@@ -5,8 +5,9 @@
 // the outcome shown before pressing): the switch is each enrollment's (`programmes.renewal_enabled`),
 // turned by `programme.setRenewal` and read by `programme.get`.
 //
-//   - AT THE END. A recitation programme completed with its switch on opens its renewal on the
-//     completion's transaction: a new enrollment of the same student and weekly time, `confirmed`
+//   - AT THE END. A recitation programme completed with its switch on opens its renewal (PR #165 r1
+//     Major 1: by the `advance-programmes` sweep's step after the completion, no longer on the
+//     completion's transaction): a new enrollment of the same student and weekly time, `confirmed`
 //     with no order and no session, its programme `offered`, `none`, `recitation`, the same 4
 //     sessions of 45 minutes at the package's price now (4 × 250 = 1,000 EGP; 006:T035, FR-765: a
 //     recitation programme is at most a month, the example was 12 × 250), the texts copied, no
@@ -402,23 +403,32 @@ async function causeOf(call: Promise<unknown>): Promise<string> {
   return `${thrown.code}:${String(thrown.details?.[0]?.code)}`;
 }
 
-function sideWithRenewal() {
-  return createEnrollmentSide({
-    settings,
-    programmes: {
-      deleteProgrammeCard: async () => undefined,
+/**
+ * PR #165 r1 Major 1: the completion through the side as `main.ts` binds it (no renewal on its
+ * transaction), then the `advance-programmes` sweep's step in a transaction of its own.
+ */
+async function completeThenStep(ended: string): Promise<void> {
+  await database.$transaction((tx: Transaction) =>
+    createEnrollmentSide({
+      settings,
+      programmes: { deleteProgrammeCard: async () => undefined, log },
+    }).complete(tx, ended),
+  );
+  await transactionsOver(database).run((tx) =>
+    createRenewals({
+      settings,
       log,
-      renewal: createRenewals({ settings, log }).atEnd,
-    },
-  });
+      payee: { unverifiedInLiveMode: async () => false },
+    }).openAtEnd(tx, ended),
+  );
 }
 
 describe('the renewal at the end (006:T028, FR-754; B-FA lane r2: the enrollment’s switch)', () => {
-  it('opens it on the completion with the switch on: confirmed, no order, no session, offered at the price now, 5 days from its opening, the switch inherited on', async () => {
+  it('opens it at the end (the sweep’s step after the completion) with the switch on: confirmed, no order, no session, offered at the price now, 5 days from its opening, the switch inherited on', async () => {
     const on = await teacher();
     const student = await person();
     const ended = await programmeOf(on, student, 'confirmed', true);
-    await database.$transaction((tx: Transaction) => sideWithRenewal().complete(tx, ended));
+    await completeThenStep(ended);
     const renewal = await renewalOf(on, student);
     expect(renewal).not.toBeNull();
     expect(renewal?.slotId).toBe(on.slotId);
@@ -447,7 +457,7 @@ describe('the renewal at the end (006:T028, FR-754; B-FA lane r2: the enrollment
     const ended = await programmeOf(on, student, 'confirmed', true);
     SETTINGS.recitation_programme_enabled = 0;
     try {
-      await database.$transaction((tx: Transaction) => sideWithRenewal().complete(tx, ended));
+      await completeThenStep(ended);
     } finally {
       SETTINGS.recitation_programme_enabled = 1;
     }
@@ -460,7 +470,7 @@ describe('the renewal at the end (006:T028, FR-754; B-FA lane r2: the enrollment
     // Another student's enrollment on the same package with its switch on: not this one's switch.
     await programmeOf(on, await person(), 'completed', true);
     const ended = await programmeOf(on, student, 'confirmed', false);
-    await database.$transaction((tx: Transaction) => sideWithRenewal().complete(tx, ended));
+    await completeThenStep(ended);
     expect(await renewalOf(on, student)).toBeNull();
   });
 });
@@ -520,8 +530,8 @@ describe('the late turn-on: the read and the procedure agree (006:T028, FR-754; 
 
   // B-FA lane r2, the review session's rerun (2026-12-01). What serialises the two paths: both take
   // the teacher's `users` row FOR UPDATE, then the weekly time's `availability_slots` row FOR UPDATE
-  // (`renewal-switch.service.ts`' `lockedSource`; `holds.service.ts`' `placeHold`, its one `users`
-  // call and then the slot). An idempotency key orders one caller's retries only, and
+  // (`renewal-locks.ts`' `lockedRenewalSource`, PR #165 r1; `holds.service.ts`' `placeHold`, its one
+  // `users` call and then the slot). An idempotency key orders one caller's retries only, and
   // `idempotency_keys.actor_id` references no row, so it orders nothing here.
   //
   // The race: both calls enter their transactions and meet at a barrier before either takes a lock.

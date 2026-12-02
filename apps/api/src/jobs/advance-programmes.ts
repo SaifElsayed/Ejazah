@@ -20,15 +20,23 @@
 //   a transaction of its own under the programme's row lock; a step that recorded an automatic order
 //   hands back its gateway call, which runs here after that step's commit, once, never under a lock
 //   (R-509).
+// THEN THE RENEWALS AT A PACKAGE'S END (006:T028, PR #165 r1 Major 1; kernel.md's renewal-at-the-end
+// row), a page at a time by the ended enrollment's id: booking's page of recitation programmes closed
+// `completed` within `renewal_late_open_days`, their switch on, not renewed since (`renewals.due`),
+// those with an open suspension case left out as above; then each row's `renewals.openAtEnd` in a
+// transaction of its own, under `programme.setRenewal`'s locks, its failure caught, logged by its id
+// and reported. The completion's transaction writes no renewal.
 //
 // ⚠️ AUTOMATIC, every minute: a charge started (due, retry), an inquiry's answer applied, the
-// `charge_unknown` item opened or withdrawn, a first failure written, a pause, a lapse. Each writes
-// one info line of ids and a reason in its own module (no card detail, no amount, no name).
+// `charge_unknown` item opened or withdrawn, a first failure written, a pause, a lapse, a renewal
+// opened at a package's end. Each writes one info line of ids and a reason in its own module (no
+// card detail, no amount, no name).
 //
 // IDEMPOTENT (R-API-14): every step reads the state it moves from under its lock (an order recorded
-// for the month, the failure written, the item open or withdrawn, the programme paused or closed),
-// so a second run, or two runs at once, change nothing more; an automatic order's gateway call is
-// sent once by payments (the order's id recorded before the payment).
+// for the month, the failure written, the item open or withdrawn, the programme paused or closed, a
+// renewal written since the end), so a second run, or two runs at once, change nothing more; an
+// automatic order's gateway call is sent once by payments (the order's id recorded before the
+// payment).
 import { z } from 'zod';
 
 import * as booking from '../modules/booking/index.js';
@@ -75,6 +83,16 @@ export interface ProgrammeSweep {
   };
   /** Payments' inquiry about an automatic order, with no lock (lane b's `inquire`). */
   inquire(paymentId: string): Promise<string>;
+  /** PR #165 r1 Major 1: booking's renewals at a package's end, each read and step on its own transaction. */
+  readonly renewals: {
+    /** The page of renewals due after `after`, at most `take` candidates, and the next cursor. */
+    due(
+      after: string | undefined,
+      take: number,
+    ): Promise<{ readonly due: readonly string[]; readonly next: string | undefined }>;
+    /** The step for one ended enrollment: opened, or the refusal's reason. */
+    openAtEnd(endedEnrollmentId: string): Promise<string>;
+  };
 }
 
 export interface AdvanceProgrammesOptions {
@@ -121,22 +139,50 @@ export function advanceProgrammes({
     }
   }
 
+  /** One renewal at a package's end, its failure caught as a programme's is. */
+  async function renewal(enrollmentId: string): Promise<void> {
+    try {
+      await sweep.renewals.openAtEnd(enrollmentId);
+    } catch (error: unknown) {
+      log.error({ enrollmentId }, 'A renewal at the package’s end failed');
+      report(error instanceof Error ? error : new Error(String(error)));
+    }
+  }
+
+  async function programmes(): Promise<void> {
+    let after: string | undefined;
+    for (;;) {
+      const page = await sweep.page(after, pageSize);
+      const paused = await sweep.suspended(page.map(({ enrollmentId }) => enrollmentId));
+      // One programme at a time: each step holds one connection of the pool.
+      for (const row of page) {
+        if (!paused.has(row.enrollmentId)) await one(row);
+      }
+      if (page.length < pageSize) return;
+      after = page.at(-1)?.enrollmentId;
+    }
+  }
+
+  async function renewals(): Promise<void> {
+    let after: string | undefined;
+    for (;;) {
+      const page = await sweep.renewals.due(after, pageSize);
+      const paused = await sweep.suspended(page.due);
+      for (const enrollmentId of page.due) {
+        if (!paused.has(enrollmentId)) await renewal(enrollmentId);
+      }
+      if (page.next === undefined) return;
+      after = page.next;
+    }
+  }
+
   return defineJob({
     name: ADVANCE_PROGRAMMES,
     payload: z.object({}),
     schedule: EVERY_MINUTE,
     run: async () => {
-      let after: string | undefined;
-      for (;;) {
-        const page = await sweep.page(after, pageSize);
-        const paused = await sweep.suspended(page.map(({ enrollmentId }) => enrollmentId));
-        // One programme at a time: each step holds one connection of the pool.
-        for (const row of page) {
-          if (!paused.has(row.enrollmentId)) await one(row);
-        }
-        if (page.length < pageSize) return;
-        after = page.at(-1)?.enrollmentId;
-      }
+      await programmes();
+      await renewals();
     },
   });
 }
@@ -174,6 +220,8 @@ export function programmeSweepOver({
 }: ProgrammeSweepDependencies): ProgrammeSweep {
   const transactions = transactionsOver(database);
   const suspensions: ReadonlySet<string> = new Set(booking.SWEEP_SUSPENSIONS);
+  // PR #165 r1 Major 1: the renewals at a package's end, payments' payee read as `programme.pay` reads it.
+  const renewals = booking.createRenewals({ settings, log, payee });
   return {
     page: (after, take) =>
       transactions.run(async (tx) =>
@@ -206,5 +254,10 @@ export function programmeSweepOver({
       log,
     }),
     inquire: (paymentId) => charges.inquire(paymentId),
+    renewals: {
+      due: (after, take) => transactions.run((tx) => renewals.due(tx, after, take)),
+      openAtEnd: (endedEnrollmentId) =>
+        transactions.run((tx) => renewals.openAtEnd(tx, endedEnrollmentId)),
+    },
   };
 }

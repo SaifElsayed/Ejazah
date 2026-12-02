@@ -10,6 +10,8 @@
 // student, one call, id order: the order a hold takes the pair in); its weekly time
 // (`availability_slots`) and the live holds on it (`slot_holds`); then `programmes` and
 // `enrollments`; everything decided read again under them at the database's clock (T005's rule 1).
+// PR #165 r1 Major 1: the order is `renewal-locks.ts`' `lockedRenewalSource`, the one function the
+// renewal at the package's end (`renewals.openAtEnd`) takes too.
 //   - An ijazah-track programme: `CONFLICT` `not_recitation_programme`.
 //   - Off while this enrollment's renewal is open: `CONFLICT` `renewal_lock` with the window's end
 //     (`until`); otherwise written.
@@ -25,34 +27,21 @@ import type {
   ProgrammeSetRenewalRefusal,
 } from '@ijazah/contracts';
 
-import { clockTimestamp } from '../../platform/db/db-clock.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
-import { type LockedTable, lockRows } from '../../platform/db/row-lock.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import type { IdempotencyService } from '../../platform/idempotency/idempotency.service.js';
+import { lockedRenewalSource, type RenewalLockStore, renewalLockStore } from './renewal-locks.js';
+import { writeRenewalSwitch } from './renewals.repository.js';
 import type { Renewals } from './renewals.service.js';
-import {
-  activeHoldIdsOnSlot,
-  type RenewalSource,
-  renewalSourceOf,
-  writeRenewalSwitch,
-} from './renewals.repository.js';
 
 /** The switch's reads, locks and write, stood in by a spec. */
-export interface RenewalSwitchStore {
-  sourceOf(tx: Transaction, enrollmentId: string): Promise<RenewalSource | null>;
-  lockRows(tx: Transaction, table: LockedTable, ids: readonly string[]): Promise<void>;
-  activeHoldIdsOnSlot(tx: Transaction, slotId: string, at: Date): Promise<string[]>;
-  clock(tx: Transaction): Promise<Date>;
+export interface RenewalSwitchStore extends RenewalLockStore {
   writeSwitch(tx: Transaction, enrollmentId: string, on: boolean): Promise<void>;
 }
 
 const renewalSwitchStore: RenewalSwitchStore = {
-  sourceOf: renewalSourceOf,
-  lockRows,
-  activeHoldIdsOnSlot,
-  clock: clockTimestamp,
+  ...renewalLockStore,
   writeSwitch: writeRenewalSwitch,
 };
 
@@ -98,25 +87,6 @@ export function createRenewalSwitch({
   renewals,
   store = renewalSwitchStore,
 }: RenewalSwitchDependencies): RenewalSwitch {
-  /** The locks in the one order, then the enrollment read again under them. */
-  const lockedSource = async (
-    tx: Transaction,
-    seen: RenewalSource,
-  ): Promise<RenewalSource | null> => {
-    // The same set whatever the status read: an enrollment may end between the read and the locks,
-    // and its late turn-on is then decided under the weekly time's locks too.
-    await store.lockRows(tx, 'users', [seen.teacherUserId, seen.studentUserId].sort());
-    await store.lockRows(tx, 'availability_slots', [seen.slotId]);
-    await store.lockRows(
-      tx,
-      'slot_holds',
-      await store.activeHoldIdsOnSlot(tx, seen.slotId, await store.clock(tx)),
-    );
-    await store.lockRows(tx, 'programmes', [seen.enrollmentId]);
-    await store.lockRows(tx, 'enrollments', [seen.enrollmentId]);
-    return store.sourceOf(tx, seen.enrollmentId);
-  };
-
   return {
     setRenewal: (teacherUserId, { idempotencyKey, ...input }, log) =>
       idempotency.run(
@@ -127,7 +97,9 @@ export function createRenewalSwitch({
           if (seen === null || seen.teacherUserId !== teacherUserId) {
             throw new DomainError('NOT_FOUND');
           }
-          const source = await lockedSource(tx, seen);
+          // The same set whatever the status read: an enrollment may end between the read and the
+          // locks, and its late turn-on is then decided under the weekly time's locks too.
+          const source = await lockedRenewalSource(tx, seen, store);
           if (source === null || source.teacherUserId !== teacherUserId) {
             throw new DomainError('NOT_FOUND');
           }

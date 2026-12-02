@@ -151,6 +151,71 @@ export async function slotTakenExcept(
   return enrollment !== null || hold !== null;
 }
 
+/** A page of the renewals due at a package's end, and the cursor of the next page (none at the end). */
+export interface RenewalsDuePage {
+  readonly due: readonly string[];
+  readonly next: string | undefined;
+}
+
+/**
+ * PR #165 r1 Major 1 (kernel.md's renewal-at-the-end row): the `advance-programmes` sweep's second
+ * page, read with no lock, by the ended enrollment's id after `after`, at most `take` candidates: each
+ * recitation programme closed with its enrollment `completed` (undeleted) on or after `since`, its
+ * switch on, of whose student no other enrollment on the package was written after its close
+ * (`renewedAfter`'s rule, read for the page at once). `next` is the last candidate's id while the
+ * candidates filled `take`. The step reads everything again under its locks.
+ */
+export async function renewalsDue(
+  tx: Pick<Transaction, 'programme' | 'enrollment'>,
+  since: Date,
+  after: string | undefined,
+  take: number,
+): Promise<RenewalsDuePage> {
+  const candidates = await tx.programme.findMany({
+    where: {
+      ...(after === undefined ? {} : { enrollmentId: { gt: after } }),
+      state: 'closed',
+      track: 'recitation',
+      renewalEnabled: true,
+      closedAt: { gte: since },
+      enrollment: { status: 'completed', deletedAt: null },
+    },
+    orderBy: { enrollmentId: 'asc' },
+    take,
+    select: {
+      enrollmentId: true,
+      closedAt: true,
+      enrollment: { select: { studentUserId: true, packageId: true } },
+    },
+  });
+  const next = candidates.length < take ? undefined : candidates.at(-1)?.enrollmentId;
+  if (candidates.length === 0) return { due: [], next };
+  // Bounded by the page: the page's students' enrollments on the page's packages since its earliest
+  // close (`enrollments_student_user_id_idx`).
+  const earliest = Math.min(...candidates.map(({ closedAt }) => closedAt?.getTime() ?? 0));
+  const later = await tx.enrollment.findMany({
+    where: {
+      studentUserId: { in: [...new Set(candidates.map((row) => row.enrollment.studentUserId))] },
+      packageId: { in: [...new Set(candidates.map((row) => row.enrollment.packageId))] },
+      createdAt: { gt: new Date(earliest) },
+    },
+    select: { id: true, studentUserId: true, packageId: true, createdAt: true },
+  });
+  const due = candidates
+    .filter(
+      ({ enrollmentId, closedAt, enrollment }) =>
+        !later.some(
+          (row) =>
+            row.id !== enrollmentId &&
+            row.studentUserId === enrollment.studentUserId &&
+            row.packageId === enrollment.packageId &&
+            row.createdAt.getTime() > (closedAt?.getTime() ?? 0),
+        ),
+    )
+    .map(({ enrollmentId }) => enrollmentId);
+  return { due, next };
+}
+
 /** The active holds on the slot, for the caller's lock, by id. */
 export async function activeHoldIdsOnSlot(
   tx: Pick<Transaction, 'slotHold'>,

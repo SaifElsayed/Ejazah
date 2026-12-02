@@ -1283,6 +1283,25 @@ their lanes' commits.
   > `teacher.packages.setRenewal`, which was never released. The line's «48 h to pay with the time held» is the
   > renewal's pay window: it is now `renewal_pay_days` (setting 132, 5 days, 1 to 28), counted from the renewal's
   > opening with the weekly time held. It is not `programme_pay_rest_hours`, which is 72 h since T035.
+  > **2026-12-02, PR #165 r1 (Saif's Major 1 and Minor 1, Follow-up 1; the owner's «موافق» on the one-minute gap,
+  > typed in the implementing session, and his «س٢ أ» on Follow-up 1, typed in the review session, both
+  > 2026-12-02).** The renewal at the package's end leaves the completion's transaction: the close hook opens
+  > none (its `renewal` member, both bindings and `Renewals.atEnd` removed). The `advance-programmes` sweep opens it
+  > instead: a second page, booking's `renewalsDue` (a recitation programme closed `completed` within
+  > `renewal_late_open_days`, its switch on, not renewed since, no open suspension case), then per row
+  > `renewals.openAtEnd` in a transaction of its own, under the switch's own locks, now one shared function
+  > (`renewal-locks.ts`' `lockedRenewalSource`, used by `programme.setRenewal` too): `users` (teacher and student,
+  > one call, id order) → `availability_slots` → `slot_holds` (the live holds on the slot) → `programmes` →
+  > `enrollments`. Under them it reads again, at the database's clock: still `completed` (`not_completed`), the
+  > switch on (`switch_off`), no renewal since (`already_renewed`); Follow-up 1, answered «أ» (yes): the package
+  > active (`package_inactive`); the teacher's payout account verified (`payee_unverified`, read as
+  > `programme.pay` reads it: payments' payee, «unverified in live mode»); both accounts `active` (`party_suspended`,
+  > read as the reopen and the hold read a party's standing: identity's `readStanding`); the weekly time not taken by another enrollment (`time_taken`). A refusal writes nothing
+  > and logs one info line of ids and the reason. ⚠️ The one behaviour change: up to a minute passes between the end
+  > and the opening; another student who books that exact weekly time in that minute takes it, and the renewal is
+  > refused `time_taken`, logged (the owner's «موافق», reading (a): no hold in the gap). Minor 1: the renewal's
+  > quoted first session is the first weekly occurrence at least `first_session_lead_hours` after its opening, the
+  > rule the confirm step applies at payment (T035), no longer after `pay_by_at`.
 - [x] T029 [US9] The assessment's postponement and «ماتمّتش» (FR-755 to FR-758; DEC-118). `sessions.postpone` on the assessment: once per party (`assessment_postponed_once`), 12 h, a reason, no 4-week interval, options within `assessment_reschedule_days` from the make-up times and the free weekly times; `programme.noSuitableTime`; `sessions.assessmentNotHeld.claim` / `.answer` (48 h / 48 h, once, not while a dispute is open; agreed → `cancelled_by_agreement`, a make-up offered, the session's DTO carrying `notHeldAgreed` for the label; while a claim waits the offer's 24 h and the release wait); `programme.requestRefund` after the second teacher absence (an `assessment_refund_request` case); free returns. kernel.md rows; race specs: a claim against a dispute, two postponements. Adversarial for each new procedure. B-FA
   > **The owner's answers on lane s's questions (2026-12-01, typed in B-FA's review session; `ejazah-tools\track2\b-fa\
   > owner-answers.md`, «Lane s questions»).** Q-s3 (b): the postponed assessment's new time from the teacher's make-up
