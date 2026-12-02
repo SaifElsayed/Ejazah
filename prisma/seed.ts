@@ -246,6 +246,24 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   // 006:T033 (B-FA; SRS §3.14, DEC-116's note; FR-763): the later package booked with no assessment,
   // one of the top switches, on (132 → 133).
   ['book_again_enabled', 1],
+  // 006:T037 (B-MW; SRS §3.14, DEC-121 to DEC-125; the owner's §D 26–29 and §G 35): the four top
+  // switches on, the caps per track, the time requests' windows, count, wait and grace, and their
+  // two rate limits (133 → 148).
+  ['multiple_weekly_times_enabled', 1],
+  ['time_change_add_enabled', 1],
+  ['time_change_swap_enabled', 1],
+  ['time_change_remove_enabled', 1],
+  ['weekly_times_cap_recitation', 7],
+  ['weekly_times_cap_ijazah', 7],
+  ['time_request_answer_hours', 48],
+  ['time_swap_start_hours', 24],
+  ['next_month_cutoff_hours', 48],
+  ['next_month_section_days', 7],
+  ['time_request_count', 2],
+  ['time_request_wait_days', 7],
+  ['time_request_grace_minutes', 10],
+  ['rate_limit_time_request', { limit: 10, window_seconds: 3600 }],
+  ['rate_limit_time_request_admin', { limit: 30, window_seconds: 3600 }],
   // T001 (Phase 3, specs/004-sessions/data-model.md §4).
   ['session_evaluation_delay_minutes', 2],
   ['rate_limit_chat_message', { limit: 30, window_seconds: 60 }],

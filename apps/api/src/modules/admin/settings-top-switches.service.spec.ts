@@ -56,7 +56,17 @@ function administration(before: unknown) {
   return { service, reached, lines };
 }
 
-const TOP = ['programme_enabled', 'recitation_programme_enabled', 'book_again_enabled'] as const;
+// 006:T037 (B-MW; SRS §3.14, DEC-121, DEC-124): multiple weekly times and the three time changes join
+// the top switches, after the later package's.
+const TOP = [
+  'programme_enabled',
+  'recitation_programme_enabled',
+  'book_again_enabled',
+  'multiple_weekly_times_enabled',
+  'time_change_add_enabled',
+  'time_change_swap_enabled',
+  'time_change_remove_enabled',
+] as const;
 
 async function refusalOf(call: Promise<unknown>): Promise<DomainError> {
   const thrown: unknown = await call.then(
@@ -68,7 +78,7 @@ async function refusalOf(call: Promise<unknown>): Promise<DomainError> {
 }
 
 describe('settings.list’s top switches (006:T033, FR-763)', () => {
-  it('names the three top switches, in order, each a registry key of 0 or 1', async () => {
+  it('names the seven top switches, in order, each a registry key of 0 or 1', async () => {
     const { service } = administration(0);
     const listed = await service.list(TX, ADMIN);
     expect(listed.topSwitches).toEqual([...TOP]);
