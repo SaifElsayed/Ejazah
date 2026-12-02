@@ -31,6 +31,7 @@ two on one day» in the database (the slot's stored day, the Teacher's zone). A 
 row with `replaced_at` and `held_until` (the end of the last session still on it), so it stays held and hidden from
 others until then. `enrollments.slot_id` stays as the first time (the booking's); the migration back-fills every
 enrollment at position 1.
+*(Note 2026-12-02, the owner's Q-a1 (a): the column is named `held_until_at`, ERD §0.)*
 
 ### D2 — Grouped holds
 `slot_holds.group_id` (the lead hold's id; a single hold is its own group). The per-student active unique moves to

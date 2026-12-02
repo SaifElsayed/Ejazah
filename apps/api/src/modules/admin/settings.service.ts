@@ -19,6 +19,7 @@ import {
 } from '../../platform/settings/registry.js';
 import { SettingError, type SettingsReader } from '../../platform/settings/settings-reader.js';
 import type { PackageTrack } from '@ijazah/contracts';
+import { addDays, wholeHoursSince } from '@ijazah/time';
 import {
   freeOfferEndWord,
   freeOfferStartWord,
@@ -82,6 +83,8 @@ export type StoredValue = Exclude<SettingJson, null>;
 /** The settings table, as the panel's two procedures reach it: `settings.repository.ts`. */
 export interface SettingsWriter {
   valuesOf(keys: readonly string[]): Promise<ReadonlyMap<string, unknown>>;
+  /** 006:T037: `valuesOf` after the keys' rows are locked in key order (the cross-setting rule). */
+  lockedValuesOf(keys: readonly string[]): Promise<ReadonlyMap<string, unknown>>;
   update(key: string, value: StoredValue, adminId: string): Promise<{ readonly before: unknown }>;
 }
 
@@ -158,6 +161,12 @@ export const TOP_SWITCHES: readonly string[] = [
   PROGRAMME_ENABLED_SETTINGS.ijazah_track,
   PROGRAMME_ENABLED_SETTINGS.recitation,
   BOOK_AGAIN_SETTING,
+  // 006:T037 (B-MW; SRS §3.14, DEC-121, DEC-124): multiple weekly times and the three time changes,
+  // registry keys of 0 or 1 read by booking's later tasks (T039–T042).
+  'multiple_weekly_times_enabled',
+  'time_change_add_enabled',
+  'time_change_swap_enabled',
+  'time_change_remove_enabled',
 ];
 
 /** 006:T033 (FR-763, FR-736's words, Q-f6): a top switch's words for 1 (on) and for 0 (off). */
@@ -178,6 +187,47 @@ function lacksItsWord(key: string, value: SettingJson, confirmation?: string): b
 
 /** 006:T033 (FR-763): the word's refusal, on the path `confirmation`. */
 const WORD_REFUSAL = 'confirmation_word';
+
+/**
+ * 006:T037 (B-MW; SRS §3.14's `next_month_cutoff_hours` row, DEC-124; the owner's §D 28): the pair
+ * the cross-setting rule binds, each key to the other: the cut-off's hours stay below the section's
+ * days × 24. Both rows are locked in key order before the other's value is read (`lockedValuesOf`,
+ * the owner's §H 42), so two administrators changing the two keys at once run one after the other
+ * and the second reads the first's value.
+ */
+const NEXT_MONTH_PAIR: Readonly<Record<string, string>> = {
+  next_month_cutoff_hours: 'next_month_section_days',
+  next_month_section_days: 'next_month_cutoff_hours',
+};
+
+/** 006:T037: the cross-setting rule's refusal, on the path `value`. */
+const CROSS_REFUSAL = 'next_month_cutoff_outside_window';
+
+/** An origin to measure a span from: the unit conversion stays in `@ijazah/time` (R-MONEY-12's gate). */
+const SPAN_ORIGIN = new Date(0);
+
+/**
+ * 006:T037 (DEC-124): whether changing `key` to `after` keeps the cut-off below the section, the
+ * other key's value the one stored, read under the pair's lock on `writer`'s transaction and parsed
+ * as its schema reads it (fails closed: a missing or unreadable value throws `SettingError`). True
+ * for any other key, which takes no lock beyond its own row's.
+ */
+async function keepsTheNextMonthWindow(
+  writer: SettingsWriter,
+  key: string,
+  after: StoredValue,
+): Promise<boolean> {
+  const partner = NEXT_MONTH_PAIR[key];
+  if (partner === undefined) return true;
+  const stored = (await writer.lockedValuesOf([key, partner])).get(partner);
+  if (stored === undefined) throw new SettingError(partner, 'missing');
+  const parsed = (SETTINGS_REGISTRY[partner] as SettingEntry).schema.safeParse(stored);
+  if (!parsed.success) throw new SettingError(partner, 'invalid');
+  const [hours, days] =
+    key === 'next_month_cutoff_hours' ? [after, parsed.data] : [parsed.data, after];
+  const sectionHours = wholeHoursSince(SPAN_ORIGIN, new Date(addDays(SPAN_ORIGIN, days as number)));
+  return (hours as number) < sectionHours;
+}
 
 /** Where a refusal points: the key the registry does not name, or the value. */
 const REFUSAL_PATH: Readonly<Record<SettingRefusal, 'key' | 'value'>> = {
@@ -250,7 +300,17 @@ export function createSettingsAdministration({
           // 006:T028 (FR-752): each track's switch its own key.
           const track = switchTrackOf(key);
           if (track !== null) await lockProgrammeSwitch(keyed, track);
-          const { before } = await writerOn(keyed).update(key, after, adminId);
+          const writer = writerOn(keyed);
+          // 006:T037 (DEC-124): before the row is written; a refusal rolls the keyed call back.
+          if (!(await keepsTheNextMonthWindow(writer, key, after))) {
+            log.info({ adminId, key, reason: CROSS_REFUSAL }, 'A setting change was refused');
+            throw markRefusalLogged(
+              new DomainError('CONFLICT', undefined, {
+                details: [{ path: 'value', code: CROSS_REFUSAL }],
+              }),
+            );
+          }
+          const { before } = await writer.update(key, after, adminId);
           // 006:T034 (FR-764; SRS DEC-110's note): a turn-on deactivates nothing.
           return { key, before: before as SettingJson, after };
         },

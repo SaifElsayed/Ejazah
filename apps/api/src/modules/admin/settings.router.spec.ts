@@ -326,6 +326,11 @@ describe('settings.update of a top switch with its typed word (006:T033, FR-763)
       'programme_enabled',
       'recitation_programme_enabled',
       'book_again_enabled',
+      // 006:T037 (B-MW): the four switches of multiple weekly times.
+      'multiple_weekly_times_enabled',
+      'time_change_add_enabled',
+      'time_change_swap_enabled',
+      'time_change_remove_enabled',
     ]);
   });
 });

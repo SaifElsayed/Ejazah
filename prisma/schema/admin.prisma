@@ -72,6 +72,9 @@ model AdminUser {
   // only.
   startedFreeOffers    FreeAssessmentOffer[] @relation("FreeOfferStartedBy")
   endedFreeOffers      FreeAssessmentOffer[] @relation("FreeOfferEndedBy")
+  // 006:T036 (B-MW; ADR 0028 D3): the time requests an administrator returned to a party's count, a
+  // back-relation only.
+  returnedTimeRequests EnrollmentTimeRequest[]
   moderatedReviews     Review[]
   resolvedDisputes     Dispute[]
   resolvedGenderFlags  GenderFlag[]
