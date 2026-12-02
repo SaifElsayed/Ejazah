@@ -20,6 +20,7 @@ const TEACHER = '0199d0a0-0000-7000-8000-0000000000a2';
 const ENROLLMENT = '0199d0a0-0000-7000-8000-0000000000e1';
 const SLOT = '0199d0a0-0000-7000-8000-0000000000b1';
 const COUNTER_SLOT = '0199d0a0-0000-7000-8000-0000000000b2';
+const SUNDAY_SLOT = '0199d0a0-0000-7000-8000-0000000000b3';
 const REMEDY = '0199d0a0-0000-7000-8000-0000000000c1';
 const SESSION = '0199d0a0-0000-7000-8000-0000000000d1';
 
@@ -64,17 +65,28 @@ function storeOf(
     },
     // The enrollment's slot, Thursday 09:00 Cairo.
     slotOf: async (_tx: Transaction, slotId: string) =>
-      slotId === SLOT
+      // 006:T039: a second weekly time of the enrollment, Sunday 18:00 Cairo.
+      slotId === SUNDAY_SLOT
         ? {
-            id: SLOT,
-            dayOfWeek: 4,
-            startTimeLocal: '09:00:00',
+            id: SUNDAY_SLOT,
+            dayOfWeek: 0,
+            startTimeLocal: '18:00:00',
             durationMinutes: 60,
             timezone: CAIRO,
             isActive: true,
             createdAt: new Date('2026-01-01T00:00:00Z'),
           }
-        : null,
+        : slotId === SLOT
+          ? {
+              id: SLOT,
+              dayOfWeek: 4,
+              startTimeLocal: '09:00:00',
+              durationMinutes: 60,
+              timezone: CAIRO,
+              isActive: true,
+              createdAt: new Date('2026-01-01T00:00:00Z'),
+            }
+          : null,
     clock: async () => {
       store.clockReads += 1;
       return now;
@@ -204,5 +216,28 @@ describe('reservedTimesOf (T027, FR-466, H3, Q7 (a))', () => {
     const store = storeOf([row()]);
     expect(await reservedTimesOf(tx, [], YEAR, reads, store)).toEqual([]);
     expect(store.asked).toEqual([]);
+  });
+});
+
+describe('reservedTimesOf over N weekly times (006:T039 of specs/006-programme; ADR 0028 D1)', () => {
+  it('reserves a Sunday proposal at the Sunday time’s start, the Thursday time first', async () => {
+    const times = await reservedTimesOf(
+      tx,
+      [STUDENT],
+      YEAR,
+      {
+        enrollmentFor: async (_tx: Transaction, id: string) =>
+          id === ENROLLMENT ? { ...TERMS, slotIds: [SLOT, SUNDAY_SLOT] } : null,
+      },
+      storeOf([row({ proposedDate: new Date('2026-12-06T00:00:00Z') })]),
+    );
+    expect(times).toEqual([
+      {
+        remedyId: REMEDY,
+        sessionId: SESSION,
+        startsAt: new Date('2026-12-06T16:00:00Z'),
+        endsAt: new Date('2026-12-06T17:00:00Z'),
+      },
+    ]);
   });
 });

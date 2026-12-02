@@ -81,7 +81,7 @@ function world(options: WorldOptions = {}) {
       return reads === 1 ? seen : locked;
     },
     lockTeacherSlots: async (_tx, teacherUserId) => void calls.push(`key ${teacherUserId}`),
-    lockSlot: async (_tx, slotId) => void calls.push(`slot ${slotId}`),
+    lockSlots: async (_tx, slotIds) => void calls.push(`slot ${slotIds.join(',')}`),
     lockEnrollment: async (_tx, id) => void calls.push(`enrollment ${id}`),
     casesOf: async (_tx, id) => {
       calls.push(`cases ${id}`);
@@ -378,5 +378,25 @@ describe('releaseHeldSlot, the release’s core (T082, Q-R15 (a))', () => {
     ).toEqual({ released: false, reason });
     expect(one.writes).toEqual([]);
     expect(one.lines).toEqual([]);
+  });
+});
+
+// 006:T039 of specs/006-programme (ADR 0028 D1, D6; SRS DEC-121, FR-BOOK-10 as amended): the release
+// frees every weekly time the closed enrollment holds, so it locks all of them in one call.
+describe('enrollments.releaseSlot over N weekly times (006:T039; ADR 0028 D6)', () => {
+  const SECOND = '0199d0a0-0000-7000-8000-000000000904';
+  const THIRD = '0199d0a0-0000-7000-8000-000000000905';
+
+  it('locks every time the enrollment holds in one call, between the key and the enrollment', async () => {
+    const { calls, releaseSlot } = world({
+      seen: enrollment({ slotIds: [SLOT, THIRD, SECOND] }),
+    });
+    await releaseSlot();
+    expect(calls.slice(0, 4)).toEqual([
+      `read ${ENROLLMENT}`,
+      `key ${TEACHER}`,
+      `slot ${[SLOT, THIRD, SECOND].join(',')}`,
+      `enrollment ${ENROLLMENT}`,
+    ]);
   });
 });

@@ -17,7 +17,10 @@
 // (`moderation/compensation-case.service.ts`, «CLOSING A CASE»), which is held. No `users` lock: no
 // row written references an account (the `enrollment_events` row references the enrollment only).
 // Against a hold (users, then the slot) and the restore (users, the key, the slot, the enrollment)
-// the order is the same, so neither waits in a cycle.
+// the order is the same, so neither waits in a cycle. 006:T039 of specs/006-programme (ADR 0028 D1,
+// D6; SRS FR-BOOK-10 as amended): «the slot» is every weekly time the enrollment holds, current or
+// replaced and still held (booking's reader), all locked in one `lockRows` call in id order; a
+// closed enrollment's times never change, so the read with no lock names them.
 //
 // WHAT IS REFUSED, each `CONFLICT` with `details.cause` `slot_not_held`, writing nothing, with one
 // info line of ids and a reason code: the enrollment not closed (`cancelled` with `confirmed_at` set,
@@ -70,7 +73,8 @@ export type { HeldEnrollment } from './slot-release.repository.js';
 export interface SlotReleaseStore {
   enrollmentOf(tx: Transaction, enrollmentId: string): Promise<HeldEnrollment | null>;
   lockTeacherSlots(tx: Transaction, teacherUserId: string): Promise<void>;
-  lockSlot(tx: Transaction, slotId: string): Promise<void>;
+  /** 006:T039 (ADR 0028 D6): every weekly time the enrollment holds, in one call, id order. */
+  lockSlots(tx: Transaction, slotIds: readonly string[]): Promise<void>;
   lockEnrollment(tx: Transaction, enrollmentId: string): Promise<void>;
   /** Moderation's: the enrollment's compensation cases, newest first, with no lock. */
   casesOf(tx: Transaction, enrollmentId: string): Promise<readonly EnrollmentCase[]>;
@@ -82,7 +86,7 @@ export interface SlotReleaseStore {
 export const slotReleaseStore: SlotReleaseStore = {
   enrollmentOf: heldEnrollmentOf,
   lockTeacherSlots: (tx, teacherUserId) => lockKey(tx, 'teacher-slots', teacherUserId),
-  lockSlot: (tx, slotId) => lockRows(tx, 'availability_slots', [slotId]),
+  lockSlots: (tx, slotIds) => lockRows(tx, 'availability_slots', slotIds),
   lockEnrollment: (tx, enrollmentId) => lockRows(tx, 'enrollments', [enrollmentId]),
   casesOf: compensationCasesOf,
   markReleased: markSlotReleased,
@@ -173,7 +177,7 @@ export async function releaseHeldSlot(
   const seen = await store.enrollmentOf(tx, enrollmentId);
   if (seen === null) return { released: false, reason: 'not_found' };
   await store.lockTeacherSlots(tx, seen.teacherUserId);
-  await store.lockSlot(tx, seen.slotId);
+  await store.lockSlots(tx, seen.slotIds ?? [seen.slotId]);
   await store.lockEnrollment(tx, enrollmentId);
   const enrollment = await store.enrollmentOf(tx, enrollmentId);
   if (enrollment === null) return { released: false, reason: 'not_found' };

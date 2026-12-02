@@ -58,11 +58,12 @@ import type { Logger } from '../../platform/logging/logger.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { sessionPartiesOf } from '../identity/index.js';
 import { compensationCasesAmong, type EnrollmentCase } from '../moderation/index.js';
-import type {
-  EnrollmentPageFilter,
-  EnrollmentPageItem,
-  EnrollmentSide,
-  EnrollmentStatus,
+import {
+  type EnrollmentPageFilter,
+  type EnrollmentPageItem,
+  type EnrollmentSide,
+  type EnrollmentStatus,
+  weeklySlotIdsOf,
 } from './enrollment-side.port.js';
 import { lockSlots } from './makeup-booking.repository.js';
 import { lockRemedies, lockSessions, lockTeacherSlots } from './remedy-case.repository.js';
@@ -299,7 +300,8 @@ export function createBanLift({
       const terms = await Promise.all(
         seen.map(async ({ enrollmentId }) => enrollments.enrollmentFor(tx, enrollmentId)),
       );
-      const slotIds = terms.flatMap((one) => (one === null ? [] : [one.slotId]));
+      // 006:T039 (ADR 0028 D6): every weekly time of each enrollment, in the one slots call.
+      const slotIds = terms.flatMap((one) => (one === null ? [] : weeklySlotIdsOf(one)));
       // L1: each teacher's key in ascending teacher id, then the slots and the enrollments.
       for (const teacherUserId of sortedUnique(seen.map(({ teacherUserId }) => teacherUserId))) {
         await store.lockTeacherSlots(tx, teacherUserId);

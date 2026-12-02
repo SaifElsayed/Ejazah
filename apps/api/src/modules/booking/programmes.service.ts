@@ -131,6 +131,7 @@ import { type AssessmentOutcome, type HeldTime, sessionsOfEnrollments } from '..
 import { ownActiveHold } from './checkout-holds.repository.js';
 import { type HeldOrders, previousCheckout } from './checkout-holds.service.js';
 import { recordEnrollmentEvents } from './enrollment-events.repository.js';
+import { enrollmentTimes } from './enrollment-slots.repository.js';
 import { activeHoldsByIds, type HeldRow } from './holds.repository.js';
 import {
   answerHoursOf,
@@ -322,9 +323,16 @@ export interface ProgrammeTimesStore {
     exceptEnrollmentId?: string,
   ): Promise<ActiveProgrammeSlot[]>;
   readSlot(tx: Transaction, slotId: string): Promise<SlotRow | null>;
+  /** 006:T039 (ADR 0028 D1): the enrollment's current weekly times; none before its rows exist. */
+  currentSlotIdsOf(tx: Transaction, enrollmentId: string): Promise<readonly string[]>;
 }
 
-export const programmeTimesStore: ProgrammeTimesStore = { activeProgrammeSlotsOf, readSlot };
+export const programmeTimesStore: ProgrammeTimesStore = {
+  activeProgrammeSlotsOf,
+  readSlot,
+  currentSlotIdsOf: async (tx, enrollmentId) =>
+    (await enrollmentTimes(tx, enrollmentId)).current.map(({ slotId }) => slotId),
+};
 
 /** Whether `[startsAt, endsAt)` overlaps `window`; a range holds its start and not its end. */
 function overlaps(time: HeldTime, window: { readonly from: Date; readonly to: Date }): boolean {
@@ -373,10 +381,18 @@ export async function programmeTimesOf(
     options.exceptEnrollmentId,
   );
   if (programmes.length === 0) return [];
+  // 006:T039 (ADR 0028 D1): every current weekly time of each programme, `enrollments.slot_id` the
+  // one time of an enrollment with no `enrollment_slots` row.
+  const weekly = await Promise.all(
+    programmes.map(async ({ enrollmentId, slotId, timezone }) => {
+      const current = await store.currentSlotIdsOf(tx, enrollmentId);
+      return (current.length === 0 ? [slotId] : current).map((id) => ({ slotId: id, timezone }));
+    }),
+  );
   const slots = await Promise.all(
-    programmes.map(async ({ slotId, timezone }) => {
+    weekly.flat().map(async ({ slotId, timezone }) => {
       const slot = await store.readSlot(tx, slotId);
-      // `enrollments.slot_id` is a foreign key to the slot (ERD `enrollments`).
+      // `enrollments.slot_id` and `enrollment_slots.slot_id` are foreign keys to the slot (ERD).
       if (slot === null) throw new Error('programmeTimesOf: a programme without its slot');
       return weeksOf(slot, timezone, window);
     }),

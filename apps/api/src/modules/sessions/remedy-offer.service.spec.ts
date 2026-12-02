@@ -60,6 +60,8 @@ let teacherSuspended: boolean;
 let standingReads: string[];
 let lastReached: Date | null;
 let takenDates: Set<string>;
+/** 006:T039: `<slot id>/<local date>` taken for that weekly time only. */
+let takenSlotDates: Set<string>;
 /** Every week of the slot taken: the bug the search's bound guards against. */
 let everyWeekTaken: boolean;
 let warnings: { readonly fields: unknown; readonly message: string }[];
@@ -131,8 +133,8 @@ const enrollments = {
   enrollmentFor: async () => terms,
   lockEnrollments: async (_tx: Transaction, ids: readonly string[]) =>
     void trace.push(`lock enrollments ${ids.join(',')}`),
-  slotWeekTaken: async (_tx: Transaction, _slot: string, date: string) =>
-    everyWeekTaken || takenDates.has(date),
+  slotWeekTaken: async (_tx: Transaction, slot: string, date: string) =>
+    everyWeekTaken || takenDates.has(date) || takenSlotDates.has(`${slot}/${date}`),
   heldTimesOf: async (
     _tx: Transaction,
     _users: readonly string[],
@@ -197,6 +199,7 @@ beforeEach(() => {
   standingReads = [];
   lastReached = new Date('2026-11-26T00:00:00Z');
   takenDates = new Set();
+  takenSlotDates = new Set();
   everyWeekTaken = false;
   warnings = [];
   ownSessions = [];
@@ -1095,5 +1098,51 @@ describe('remedy offer: a postponed assessment never falls back to the weekly ti
       expect(await offerOf().recheck(tx, SESSION)).toMatchObject({ outcome: 'switched' });
       expect(switched.map(({ row }) => row.placement)).toEqual(['proposal']);
     });
+  });
+});
+
+// 006:T039 of specs/006-programme (ADR 0028 D1; SRS DEC-121; owner-decisions §F: a make-up stays per
+// session): the proposal is the first free week of any of the enrollment's weekly times, each time's
+// weeks checked on that time.
+describe('remedy offer: the proposal over N weekly times (006:T039)', () => {
+  const SUNDAY_SLOT = '0199d0a0-0000-7000-8000-0000000000b2';
+  const slots = new Map([
+    [SLOT, { dayOfWeek: 4, startTimeLocal: '09:00:00' }],
+    [SUNDAY_SLOT, { dayOfWeek: 0, startTimeLocal: '18:00:00' }],
+  ]);
+  const twoTimes = () =>
+    offerOf({
+      slotOf: async (_tx, id) => {
+        const time = slots.get(id);
+        return time === undefined
+          ? null
+          : {
+              id,
+              ...time,
+              durationMinutes: 60,
+              timezone: CAIRO,
+              isActive: true,
+              createdAt: new Date('2026-01-01T00:00:00Z'),
+            };
+      },
+    });
+
+  beforeEach(() => {
+    if (terms !== null) terms = { ...terms, slotIds: [SLOT, SUNDAY_SLOT] };
+  });
+
+  it('proposes the earliest free week of any time: Sunday 12-13 before Thursday 12-17', async () => {
+    // The bound is 2026-12-10 08:00Z; Thursday 12-10 09:00 Cairo is before it.
+    expect((await twoTimes().offerLocked(tx, SESSION))?.proposedDate).toBe('2026-12-13');
+  });
+
+  it('reads each week on its own time: the Sunday taken, the Thursday proposed', async () => {
+    takenSlotDates = new Set([`${SUNDAY_SLOT}/2026-12-13`]);
+    expect((await twoTimes().offerLocked(tx, SESSION))?.proposedDate).toBe('2026-12-17');
+  });
+
+  it('never reads the Thursday as taken for the Sunday’s week', async () => {
+    takenSlotDates = new Set([`${SLOT}/2026-12-13`]);
+    expect((await twoTimes().offerLocked(tx, SESSION))?.proposedDate).toBe('2026-12-13');
   });
 });

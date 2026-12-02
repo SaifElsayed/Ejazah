@@ -5,7 +5,8 @@
 //
 // THE LOCKS (T005's rules, `platform/db/row-lock.ts`; the notes under T039). `lockForConfirmation`
 // takes every lock the job's transaction needs, before anything is decided, in the one order: both
-// accounts in one `lockRows(tx, 'users', …)` call, the slot, the active holds on the slot and of the
+// accounts in one `lockRows(tx, 'users', …)` call, the slot (006:T039: every current weekly time of
+// the enrollment, one call), the active holds on the slot and of the
 // student (the enrollment's own among them), the enrollments of those holds with this one in one
 // call, then, through payments' `orders` handed in by the caller, those enrollments' orders in one
 // call. Each table's rows in id order. The parties and the slot are read first with no lock, an
@@ -57,6 +58,7 @@ import {
   type EnrollmentCancellationReason,
   recordEnrollmentEvents,
 } from './enrollment-events.repository.js';
+import { enrollmentTimes } from './enrollment-slots.repository.js';
 import { activeHoldsByIds, activeHoldsOf, lockRows } from './holds.repository.js';
 import {
   type AssessmentKind,
@@ -135,10 +137,15 @@ export async function lockForConfirmation(
   // student's active holds, read with no lock, so the re-hold's release of another student's expired
   // hold records that student's push holding the account already (kernel.md, «a push recorded by a
   // producer»).
-  const around = await activeHoldsOf(tx, {
-    slotId: parties.slotId,
-    studentUserId: parties.studentUserId,
-  });
+  // 006:T039 (ADR 0028 D1, D6; the owner's approval, §H 44): every current weekly time of the
+  // enrollment, read with no lock as its slot is (`enrollments.slot_id` alone with no row).
+  const times = (await enrollmentTimes(tx, parties.id)).current.map(({ slotId }) => slotId);
+  const slotIds = sortedUnique(times.length === 0 ? [parties.slotId] : times);
+  const around = (
+    await Promise.all(
+      slotIds.map((slotId) => activeHoldsOf(tx, { slotId, studentUserId: parties.studentUserId })),
+    )
+  ).flat();
   await lockRows(
     tx,
     'users',
@@ -148,8 +155,12 @@ export async function lockForConfirmation(
       ...around.map(({ studentUserId }) => studentUserId),
     ]),
   );
-  await lockRows(tx, 'availability_slots', [parties.slotId]);
-  const holdIds = await activeHoldIdsAround(tx, parties);
+  await lockRows(tx, 'availability_slots', slotIds);
+  const holdIds = sortedUnique(
+    (
+      await Promise.all(slotIds.map((slotId) => activeHoldIdsAround(tx, { ...parties, slotId })))
+    ).flat(),
+  );
   if (holdIds.length > 0) await lockRows(tx, 'slot_holds', holdIds);
   const held = await activeHoldsByIds(tx, holdIds);
   // 006:T006: the programme's row, keyed by the enrollment, between the holds and the enrollments.

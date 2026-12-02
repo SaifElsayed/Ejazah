@@ -108,6 +108,9 @@ interface Options {
   readonly lockedFromRead?: number;
   /** 003:T130: the teacher's make-up times as the booking reads them under its locks. */
   readonly reading?: MakeupReading;
+  /** 006:T039: the enrollment's terms (TERMS) and its weekly times' slots by id, when named. */
+  readonly terms?: EnrollmentTerms;
+  readonly slots?: ReadonlyMap<string, { dayOfWeek: number; startTimeLocal: string }>;
 }
 
 function world({
@@ -119,6 +122,8 @@ function world({
   programme = [],
   lockedFromRead = 3,
   reading = { kept: 0, minimum: 2, postponedAssessment: false, occurrences: [] },
+  terms = TERMS,
+  slots,
 }: Options) {
   const journal: string[] = [];
   const logged: { fields: Record<string, unknown>; message: string }[] = [];
@@ -147,11 +152,12 @@ function world({
       journal.push(`lock remedies ${ids.join(',')}`);
     },
     slotOf: async (_tx, slotId) => {
-      expect(slotId).toBe(ENROLLMENT_SLOT);
+      const time = slots?.get(slotId);
+      if (time === undefined) expect(slotId).toBe(ENROLLMENT_SLOT);
       return {
-        id: ENROLLMENT_SLOT,
-        dayOfWeek: 0,
-        startTimeLocal: '09:00:00',
+        id: slotId,
+        dayOfWeek: time?.dayOfWeek ?? 0,
+        startTimeLocal: time?.startTimeLocal ?? '09:00:00',
         durationMinutes: 60,
         timezone: 'Africa/Cairo',
         isActive: true,
@@ -208,7 +214,7 @@ function world({
     enrollments: {
       enrollmentFor: async (_tx, id) => {
         expect(id).toBe(ENROLLMENT);
-        return TERMS;
+        return terms;
       },
       lockEnrollments: async (_tx, ids) => {
         journal.push(`lock enrollments ${ids.join(',')}`);
@@ -1074,4 +1080,61 @@ describe('a booking while the session made up is disputed (PR #164 r1 Minor 2)',
       ]);
     },
   );
+});
+
+// 006:T039 of specs/006-programme (ADR 0028 D1, D6; SRS DEC-121; owner-decisions §F): an enrollment
+// of two weekly times, Sunday 09:00 and Tuesday 17:00. The booking locks every time with a counter's
+// slot in one call, and books a proposal at the start of the time its date falls on.
+describe("a make-up's booking over N weekly times (006:T039)", () => {
+  const TUESDAY_SLOT = '0199d0a0-0000-7000-8000-0000000000d2';
+  const twoTimes = {
+    terms: { ...TERMS, slotIds: [ENROLLMENT_SLOT, TUESDAY_SLOT] },
+    slots: new Map([
+      [ENROLLMENT_SLOT, { dayOfWeek: 0, startTimeLocal: '09:00:00' }],
+      [TUESDAY_SLOT, { dayOfWeek: 2, startTimeLocal: '17:00:00' }],
+    ]),
+  };
+
+  it('books a proposal on the Tuesday at the Tuesday time’s start, every time locked in one call', async () => {
+    const { booking, journal } = world({
+      ...twoTimes,
+      // Tuesday 2026-12-08, Cairo at +02:00: 17:00 local is 15:00Z.
+      first: remedyIn('proposed', false, { proposedDate: new Date('2026-12-08T00:00:00Z') }),
+    });
+    const booked = await booking.bookOn(tx, PROPOSAL);
+    expect(journal.slice(0, 9)).toEqual(locksWith([ENROLLMENT_SLOT, TUESDAY_SLOT].join(',')));
+    expect([booked.startsAt, booked.endsAt]).toEqual([
+      new Date('2026-12-08T15:00:00Z'),
+      new Date('2026-12-08T16:00:00Z'),
+    ]);
+  });
+
+  it('books a proposal on the Sunday at the Sunday time’s start', async () => {
+    const { booking } = world(twoTimes);
+    expect((await booking.bookOn(tx, PROPOSAL)).startsAt).toEqual(new Date('2026-12-06T07:00:00Z'));
+  });
+
+  it('locks a counter’s slot with every time, in one call, id order', async () => {
+    const { booking, journal } = world({ ...twoTimes, first: remedyIn('counter_proposed') });
+    await booking.bookOn(tx, COUNTER_INPUT);
+    expect(journal).toContain(
+      `lock slots ${[COUNTER_SLOT, ENROLLMENT_SLOT, TUESDAY_SLOT].join(',')}`,
+    );
+  });
+
+  it('locks every time before a make-up time is booked', async () => {
+    const { booking, journal } = world({
+      ...twoTimes,
+      first: onTimes(),
+      lockedFromRead: 2,
+      reading: {
+        kept: 2,
+        minimum: 2,
+        postponedAssessment: false,
+        occurrences: [free(TIME_A, '2026-11-18')],
+      },
+    });
+    await booking.bookOnTime(tx, PICK);
+    expect(journal).toContain(`lock slots ${[ENROLLMENT_SLOT, TUESDAY_SLOT].join(',')}`);
+  });
 });

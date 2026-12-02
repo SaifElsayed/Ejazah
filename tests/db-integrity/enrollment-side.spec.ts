@@ -258,6 +258,8 @@ describe('EnrollmentSide.enrollmentFor (T008, FR-424)', () => {
         id: enrollmentId,
         status: 'confirmed',
         slotId: rows[0]?.slot_id,
+        // 006:T039 (rule d): its weekly times, the one slot while no `enrollment_slots` row exists.
+        slotIds: [rows[0]?.slot_id],
         track: 'recitation',
         timezone: 'Africa/Cairo',
         durationMinutes: 60,
