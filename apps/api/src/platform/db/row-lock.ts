@@ -192,7 +192,8 @@ export async function keyShareRows(
  * 006:T025/T026 (B-FA; SRS DEC-115; kernel.md's `bookFree` and `freeOffers` rows):
  * `'free-assessment'`, a track's free offer by the track, taken after the accounts and before the
  * slot: it serializes the offer's turn-on and turn-off, the end-date job, an allowance's correction and
- * the free bookings' count and daily cap per track, which no row lock or constraint holds.
+ * the free bookings; the track's open offer row (`FOR UPDATE`) serialises the free bookings, and for
+ * them the key stays as a cheap first wait (PR #165 r1 nit 1).
  */
 export type LockScope = 'teacher-slots' | 'programme-switch' | 'free-assessment';
 

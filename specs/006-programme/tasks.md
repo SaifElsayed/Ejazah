@@ -1301,7 +1301,25 @@ their lanes' commits.
   > and the opening; another student who books that exact weekly time in that minute takes it, and the renewal is
   > refused `time_taken`, logged (the owner's «موافق», reading (a): no hold in the gap). Minor 1: the renewal's
   > quoted first session is the first weekly occurrence at least `first_session_lead_hours` after its opening, the
-  > rule the confirm step applies at payment (T035), no longer after `pay_by_at`.
+  > rule the confirm step applies at payment (T035), no longer after `pay_by_at`. *(Same day, the review
+  > session's decision 3 (b): a refusal logged once, then retried silently.)* The step writes nothing for a
+  > refusal and logs none; the sweep logs it. A due row refused `time_taken`, `package_inactive`,
+  > `payee_unverified` or `party_suspended` comes back every minute within `renewal_late_open_days`. The sweep
+  > logs its line once per row and reason; later refusals for the same reason write nothing. A new reason logs
+  > once more. A cleared cause still opens the renewal on a retry, with its `renewal_opened` line. The record
+  > is the worker process's own: in the job's closure, the (enrollment, reason) pairs already logged, pruned at
+  > the end of each run to the ids still on the due page, so it never grows past the page. It survives a sweep
+  > outage, since it is not a time window. A restart forgets it, and each still-refused row then logs once
+  > again (accepted). No stateless rule covers an outage without a schema change. The other refusals
+  > (`not_completed`, `switch_off`, `already_renewed`) do not come back on the page and are logged each time.
+  > *(Same day, the owner's «موافق», typed in the review session: (a) on both.)* The teacher's line, accepted
+  > as is: in the gap case (`time_taken`) and for Follow-up 1's refusals, the teacher's renewal switch shows on,
+  > with no «الموعد محجوز» or other line. `programme.get`'s `renewalLateOpen` is read only for a switch that is
+  > off. For `time_taken` the reason shows only after the teacher turns the switch off and on again (the late
+  > turn-on's outcome). No code change. ⚠️ The late turn-on reads none of Follow-up 1's three causes, so an
+  > off/on there shows no reason; within the days and with the time free, it opens the renewal. This is left to
+  > the review session. Nit 1's scope note in `platform/db/row-lock.ts` (the `LockScope` doc), approved
+  > as an outside file, now says what kernel.md :100 says.
 - [x] T029 [US9] The assessment's postponement and «ماتمّتش» (FR-755 to FR-758; DEC-118). `sessions.postpone` on the assessment: once per party (`assessment_postponed_once`), 12 h, a reason, no 4-week interval, options within `assessment_reschedule_days` from the make-up times and the free weekly times; `programme.noSuitableTime`; `sessions.assessmentNotHeld.claim` / `.answer` (48 h / 48 h, once, not while a dispute is open; agreed → `cancelled_by_agreement`, a make-up offered, the session's DTO carrying `notHeldAgreed` for the label; while a claim waits the offer's 24 h and the release wait); `programme.requestRefund` after the second teacher absence (an `assessment_refund_request` case); free returns. kernel.md rows; race specs: a claim against a dispute, two postponements. Adversarial for each new procedure. B-FA
   > **The owner's answers on lane s's questions (2026-12-01, typed in B-FA's review session; `ejazah-tools\track2\b-fa\
   > owner-answers.md`, «Lane s questions»).** Q-s3 (b): the postponed assessment's new time from the teacher's make-up

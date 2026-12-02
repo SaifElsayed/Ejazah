@@ -7,7 +7,8 @@
 //     enrollment; every decision read after them;
 //   - opened: the renewal's INSERTs (its count, length and price now, `pay_by_at` = the opening + 5
 //     days, the switch copied) and one `renewal_opened` line;
-//   - each refusal on its own, nothing written, one info line of ids and its reason: `not_completed`,
+//   - each refusal on its own, nothing written and no line (the sweep logs it, once per row and reason
+//     where a later minute can clear it, the review session's decision 3 (b)): `not_completed`,
 //     `switch_off` (the switch read again under the locks), `already_renewed`, Follow-up 1's
 //     `package_inactive`, `payee_unverified` and `party_suspended` (either party), `time_taken`;
 //   - Minor 1 (Saif's example): Sunday 18:00 Cairo, opened Thu 3 Dec 2026 10:00 Cairo, the lead 12 h:
@@ -243,11 +244,11 @@ describe('renewals.openAtEnd, the sweepâ€™s step (PR #165 r1 Major 1; kernel.mdâ
       { timeTaken: true },
       'time_taken',
     ],
-  ] as const)('%s: nothing written, one info line', async (_name, world, reason) => {
+  ] as const)('%s: nothing written, no line of its own', async (_name, world, reason) => {
     const { inserted, lines, openAtEnd } = worldOf(world as World);
     await expect(openAtEnd()).resolves.toBe(reason);
     expect(inserted).toEqual([]);
-    expect(lines).toEqual([{ endedEnrollmentId: ENDED, packageId: PACKAGE, reason }]);
+    expect(lines).toEqual([]);
   });
 });
 

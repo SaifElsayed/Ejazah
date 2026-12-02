@@ -25,7 +25,10 @@
 // `completed` within `renewal_late_open_days`, their switch on, not renewed since (`renewals.due`),
 // those with an open suspension case left out as above; then each row's `renewals.openAtEnd` in a
 // transaction of its own, under `programme.setRenewal`'s locks, its failure caught, logged by its id
-// and reported. The completion's transaction writes no renewal.
+// and reported. The completion's transaction writes no renewal. A refusal is logged here, not by the
+// step: `time_taken`, `package_inactive`, `payee_unverified` and `party_suspended` bring the row back
+// every minute, so each is logged once per row and reason by this process (the review session's
+// decision 3 (b), `loggedRefusals`), the others each time.
 //
 // ⚠️ AUTOMATIC, every minute: a charge started (due, retry), an inquiry's answer applied, the
 // `charge_unknown` item opened or withdrawn, a first failure written, a pause, a lapse, a renewal
@@ -97,7 +100,11 @@ export interface ProgrammeSweep {
 
 export interface AdvanceProgrammesOptions {
   readonly sweep: ProgrammeSweep;
-  readonly log: { error(fields: Readonly<Record<string, unknown>>, message: string): void };
+  readonly log: {
+    error(fields: Readonly<Record<string, unknown>>, message: string): void;
+    /** A renewal at the end not opened: its line of ids and the reason. */
+    info(fields: Readonly<Record<string, unknown>>, message: string): void;
+  };
   /** Error tracking; `reportError` unless a spec sets one. */
   readonly report?: (error: Error) => void;
   readonly pageSize?: number;
@@ -105,6 +112,18 @@ export interface AdvanceProgrammesOptions {
 
 const WINDOW_STATES: ReadonlySet<SweptRow['state']> = new Set(['awaiting_offer', 'offered']);
 const MONTH_STATES: ReadonlySet<SweptRow['state']> = new Set(['active', 'paused']);
+
+/**
+ * PR #165 r1, the review session's decision 3 (b): the renewal's refusals a later minute can clear,
+ * so the row comes back on the due page every minute within `renewal_late_open_days`; each is logged
+ * once per row and reason by this process, then retried silently.
+ */
+const RETRIED_REFUSALS: ReadonlySet<string> = new Set([
+  'time_taken',
+  'package_inactive',
+  'payee_unverified',
+  'party_suspended',
+]);
 
 export function advanceProgrammes({
   sweep,
@@ -139,10 +158,34 @@ export function advanceProgrammes({
     }
   }
 
+  /**
+   * Decision 3 (b): the ended enrollments whose retried refusal this process has logged, and the
+   * reason logged; pruned to the due page at the end of each run (`renewals`). Not a time window, so a
+   * sweep outage does not log a row again; a restart starts it empty, and a still-refused row then
+   * logs once more.
+   */
+  const loggedRefusals = new Map<string, string>();
+
+  /** A refusal's line: once per row and reason for a retried one, each time for any other. */
+  function refused(enrollmentId: string, outcome: string): void {
+    if (outcome === 'renewal_opened') {
+      loggedRefusals.delete(enrollmentId);
+      return;
+    }
+    if (RETRIED_REFUSALS.has(outcome)) {
+      if (loggedRefusals.get(enrollmentId) === outcome) return;
+      loggedRefusals.set(enrollmentId, outcome);
+    }
+    log.info(
+      { endedEnrollmentId: enrollmentId, reason: outcome },
+      'A recitation renewal was not opened at the package’s end',
+    );
+  }
+
   /** One renewal at a package's end, its failure caught as a programme's is. */
   async function renewal(enrollmentId: string): Promise<void> {
     try {
-      await sweep.renewals.openAtEnd(enrollmentId);
+      refused(enrollmentId, await sweep.renewals.openAtEnd(enrollmentId));
     } catch (error: unknown) {
       log.error({ enrollmentId }, 'A renewal at the package’s end failed');
       report(error instanceof Error ? error : new Error(String(error)));
@@ -164,15 +207,21 @@ export function advanceProgrammes({
   }
 
   async function renewals(): Promise<void> {
+    const onPage = new Set<string>();
     let after: string | undefined;
     for (;;) {
       const page = await sweep.renewals.due(after, pageSize);
       const paused = await sweep.suspended(page.due);
       for (const enrollmentId of page.due) {
+        onPage.add(enrollmentId);
         if (!paused.has(enrollmentId)) await renewal(enrollmentId);
       }
-      if (page.next === undefined) return;
+      if (page.next === undefined) break;
       after = page.next;
+    }
+    // A complete run: what left the due page is forgotten, so the record never outgrows the page.
+    for (const enrollmentId of loggedRefusals.keys()) {
+      if (!onPage.has(enrollmentId)) loggedRefusals.delete(enrollmentId);
     }
   }
 

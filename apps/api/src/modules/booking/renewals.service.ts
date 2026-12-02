@@ -25,8 +25,10 @@
 // (`not_completed`), the switch on (`switch_off`), no renewal since its end (`already_renewed`),
 // Follow-up 1's parties and package (`partiesRefusal`), and the weekly time free of any other
 // enrollment or live hold (`time_taken`: another student who booked it in the minute between the end
-// and the step). A refusal writes nothing and logs one info line of ids and the reason; an opening
-// one `renewal_opened` line. The renewal's programme copies the switch.
+// and the step). A refusal writes nothing and returns its reason; the sweep logs it, once per row and
+// reason where a later minute can clear it (the review session's decision 3 (b), 2026-12-02;
+// `advance-programmes.ts`). An opening logs one `renewal_opened` line. The renewal's programme copies
+// the switch.
 //
 // THE LATE TURN-ON (`lateOpenOf`, `openLate`; `programme.setRenewal` turned on for an enrollment
 // that ended with it off, and `programme.get`'s `renewalLateOpen` beforehand, the owner's «موافق»
@@ -312,15 +314,8 @@ export function createRenewals({
       const source = seen === null ? null : await lockedRenewalSource(tx, seen, store);
       const at = await store.clock(tx);
       const refusal = await refusalAtEnd(tx, source, at);
-      const packageId = source?.packageId ?? seen?.packageId;
-      if (refusal !== null || source === null) {
-        const reason = refusal ?? 'not_completed';
-        log.info(
-          { endedEnrollmentId, ...(packageId === undefined ? {} : { packageId }), reason },
-          'A recitation renewal was not opened at the package’s end',
-        );
-        return reason;
-      }
+      // The refusal's line is the sweep's, once per row and reason (decision 3 (b), this file's head).
+      if (refusal !== null || source === null) return refusal ?? 'not_completed';
       const enrollmentId = await openRenewal(tx, source, at, true);
       // A recitation programme's package stays a programme one (R-503: never edited back).
       if (enrollmentId === null)
