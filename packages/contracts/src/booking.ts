@@ -51,6 +51,24 @@ export const weeklySlotIds = z
   .refine((ids) => new Set(ids).size === ids.length, { message: 'A slot is named twice' });
 
 /**
+ * 006:T040 (B-MW lane d; owner-decisions §H 52 (3), Q-d2 (a)): the most sessions a student may prefer,
+ * the offer's most (`programme.ts`' `MAX_PROGRAMME_SESSION_COUNT`, equal by `checkout.spec.ts`;
+ * `checkout.ts` cannot import `programme.ts`, which imports it).
+ */
+export const MAX_PREFERRED_SESSION_COUNT = 200;
+
+/**
+ * 006:T040 (§H 52 (3), Q-d2 (a); the owner's Q-9; SRS DEC-121): the student's preferences at the
+ * hold, information only for the teacher's offer and never binding: a length the offer may take
+ * and a count of 1 to the offer's most, each optional. A recitation count above 4 × the times chosen
+ * is the server's refusal (`preferred_count_above_month`), which knows the track.
+ */
+export const holdPreferences = z.object({
+  durationMinutes: sessionLengthMinutes.optional(),
+  sessionCount: z.int().min(1).max(MAX_PREFERRED_SESSION_COUNT).optional(),
+});
+
+/**
  * A booking's `CONFLICT` causes for its weekly times (`details.cause`): two on one day in the
  * teacher's zone; more than the track's cap or the teacher's free days; more than one while the
  * switch «تعدد المواعيد» is off; times of two zones. A taken time stays `SLOT_TAKEN`, its id in
@@ -61,6 +79,9 @@ export const weeklyTimesRefusal = z.enum([
   'weekly_times_above_cap',
   'weekly_times_disabled',
   'weekly_times_mixed_zones',
+  // 006:T040 (§H 52 (3); Q-9): a recitation programme's preferred count above 4 × the times chosen.
+  // Additive.
+  'preferred_count_above_month',
 ]);
 
 /**

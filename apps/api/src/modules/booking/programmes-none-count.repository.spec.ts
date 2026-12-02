@@ -93,3 +93,18 @@ describe('a `none` programme’s offer count (no session 1)', () => {
     expect((await programmeViewOf(client, ENROLLMENT))?.offer?.sessionCount).toBe(40);
   });
 });
+
+// 006:T040 (owner-decisions §H 52 (1); ADR 0028 D1): N for an enrollment with no current
+// `enrollment_slots` row is its `slot_id` alone, one weekly time, as the confirm job's month count
+// and `#scheduleOf` read it; never 0, which `programmeMonthSessions` refuses.
+describe('the weekly times of an enrollment with no `enrollment_slots` row', () => {
+  it('programme.pay and the month steps read one weekly time, its `slot_id`', async () => {
+    const row = rowOf('none', 40);
+    const client = clientAnswering({
+      ...row,
+      enrollment: { ...row.enrollment, _count: { weeklyTimes: 0 } },
+    });
+    expect((await payEnrollmentOf(client, ENROLLMENT))?.weeklyTimes).toBe(1);
+    expect((await programmeMonthOf(client, ENROLLMENT))?.weeklyTimes).toBe(1);
+  });
+});

@@ -278,6 +278,8 @@ function setUp(world: World = {}) {
   const handed: string[] = [];
   /** 006:T039: the weekly times each placement was asked. */
   const asked: (readonly string[])[] = [];
+  // 006:T040 (§H 52 (3)): the preferences handed to the placement.
+  const preferred: unknown[] = [];
   const steps: CheckoutSteps = {
     transaction: async (work) => work({} as Transaction),
     // T175: booking's read through the visibility predicate, as `checkoutHoldStore` reads it.
@@ -294,6 +296,7 @@ function setUp(world: World = {}) {
         dependencies.terms.now.toISOString(),
       ]);
       asked.push(request.slotIds);
+      preferred.push(request.preferences);
       // 006:T009: payments' read of the student's payable programme orders, handed in.
       handed.push(typeof dependencies.programmeOrders);
       const outcomes = world.placements ?? [heldAnswer];
@@ -537,6 +540,7 @@ function setUp(world: World = {}) {
     readers,
     handed,
     asked,
+    preferred,
   };
 }
 
@@ -1846,5 +1850,37 @@ describe('checkout.hold: the weekly times (006:T039)', () => {
       { packageId: PACKAGE, slotId: SLOT },
       { packageId: PACKAGE, slotId: SLOT },
     ]);
+  });
+});
+
+// 006:T040 (B-MW lane d; owner-decisions §H 52 (3), Q-d2 (a)): `checkout.hold` hands the student's
+// optional preferences to the placement, which writes them on the lead hold; they are keyed with the
+// times, and a request without them is keyed as before.
+describe('checkout.hold: the student’s preferences (006:T040, §H 52 (3))', () => {
+  const SECOND = id(41);
+
+  it('red first: hands the preferences to the placement and keys them with the times', async () => {
+    const { service, preferred, idempotency } = setUp();
+    await service.hold(student, {
+      packageId: PACKAGE,
+      slotIds: [SLOT, SECOND],
+      preferences: { durationMinutes: 45, sessionCount: 40 },
+      idempotencyKey: KEY,
+    });
+    expect(preferred).toEqual([{ durationMinutes: 45, sessionCount: 40 }]);
+    expect(idempotency.keyed).toEqual([
+      {
+        packageId: PACKAGE,
+        slotIds: [SLOT, SECOND],
+        preferences: { durationMinutes: 45, sessionCount: 40 },
+      },
+    ]);
+  });
+
+  it('hands none and keys as before when none is stated', async () => {
+    const { service, preferred, idempotency } = setUp();
+    await service.hold(student, holdInput);
+    expect(preferred).toEqual([undefined]);
+    expect(idempotency.keyed).toEqual([{ packageId: PACKAGE, slotId: SLOT }]);
   });
 });

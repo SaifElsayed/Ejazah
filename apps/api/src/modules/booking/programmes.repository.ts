@@ -80,10 +80,14 @@ export interface ProgrammeRates {
  * Writes the programme of a just-confirmed assessment, `awaiting_offer` (R-504); nothing when it is
  * there already, so a second run of the confirm step writes no second row (R-API-14). The caller
  * holds the enrollment's lock. 006:T024: with the enrollment's track (ADR 0027, held equal to it by
- * the composite foreign key) and the rates the confirm step hands in.
+ * the composite foreign key) and the rates the confirm step hands in. 006:T040 (owner-decisions
+ * §H 52 (3), Q-d2 (a); ERD changelog row 98): with the student's preferences from the enrollment's
+ * first hold that carries them (the lead hold of its checkout, rule 102; a later re-hold carries
+ * none), each written only when stated. One read over `slot_holds_enrollment_id_idx`, bounded by
+ * the enrollment's few holds.
  */
 export async function insertAwaitingOffer(
-  tx: Pick<Transaction, 'programme' | 'enrollment'>,
+  tx: Pick<Transaction, 'programme' | 'enrollment' | 'slotHold'>,
   enrollmentId: string,
   rates: ProgrammeRates,
   // 006:T028 (B-FA; SRS DEC-116, FR-761): `none` for a later package with no assessment.
@@ -92,6 +96,14 @@ export async function insertAwaitingOffer(
   const { snapshotTrack } = await tx.enrollment.findUniqueOrThrow({
     where: { id: enrollmentId },
     select: { snapshotTrack: true },
+  });
+  const preferred = await tx.slotHold.findFirst({
+    where: {
+      enrollmentId,
+      OR: [{ preferredDurationMinutes: { not: null } }, { preferredSessionCount: { not: null } }],
+    },
+    orderBy: { id: 'asc' },
+    select: { preferredDurationMinutes: true, preferredSessionCount: true },
   });
   await tx.programme.createMany({
     data: [
@@ -104,6 +116,12 @@ export async function insertAwaitingOffer(
         teacherSharePercent: rates.teacherSharePercent,
         assessmentTeacherPercent: rates.assessmentTeacherPercent,
         halfReleasePercent: rates.halfReleasePercent,
+        ...(preferred?.preferredDurationMinutes == null
+          ? {}
+          : { preferredDurationMinutes: preferred.preferredDurationMinutes }),
+        ...(preferred?.preferredSessionCount == null
+          ? {}
+          : { preferredSessionCount: preferred.preferredSessionCount }),
       },
     ],
     skipDuplicates: true,
@@ -266,6 +284,14 @@ export interface PayEnrollment {
   readonly rates: ProgrammeRates;
 }
 
+/**
+ * 006:T040 (§H 52 (1); ADR 0028 D1): N, the current `enrollment_slots` rows; one for an enrollment
+ * with none, its `slot_id` alone, as the confirm job and `#scheduleOf` read it.
+ */
+function weeklyTimesOf(currentRows: number): number {
+  return Math.max(1, currentRows);
+}
+
 export async function payEnrollmentOf(
   tx: Client,
   enrollmentId: string,
@@ -305,7 +331,7 @@ export async function payEnrollmentOf(
     state: row.state,
     payByAt: row.payByAt,
     offerSessionCount: offerSessionCountOf(enrollment.snapshotSessionCount, row.assessmentKind),
-    weeklyTimes: enrollment._count.weeklyTimes,
+    weeklyTimes: weeklyTimesOf(enrollment._count.weeklyTimes),
     total_piasters: piasters(Number(enrollment.snapshotPricePiasters)),
     track: enrollment.snapshotTrack,
     assessmentKind: row.assessmentKind,
@@ -782,7 +808,7 @@ export async function programmeMonthOf(
     slotId: enrollment.slotId,
     timezone: enrollment.snapshotSlotTimezone,
     offerSessionCount: offerSessionCountOf(enrollment.snapshotSessionCount, row.assessmentKind),
-    weeklyTimes: enrollment._count.weeklyTimes,
+    weeklyTimes: weeklyTimesOf(enrollment._count.weeklyTimes),
     offerTotal_piasters: piasters(Number(enrollment.snapshotPricePiasters)),
     assessmentKind: row.assessmentKind,
     rates: ratesOf(row),

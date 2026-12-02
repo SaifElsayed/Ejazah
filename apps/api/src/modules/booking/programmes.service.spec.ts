@@ -341,6 +341,8 @@ describe('the programme row (R-504)', () => {
         },
       },
       enrollment: { findUniqueOrThrow: async () => ({ snapshotTrack: 'recitation' }) },
+      // 006:T040 (rule d; §H 52 (3)): no hold carries preferences.
+      slotHold: { findFirst: async () => null },
     } as unknown as Transaction;
     // 006:T024 (the owner's Q-d1 and Q-d2 (b)): the order's rates and the enrollment's track.
     await startProgramme(client, ENROLLMENT, {

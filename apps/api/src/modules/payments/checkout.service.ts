@@ -334,7 +334,15 @@ export interface CheckoutSteps {
   placeHold(
     tx: Transaction,
     student: CheckoutStudent,
-    request: { readonly packageId: string; readonly slotIds: readonly string[] },
+    request: {
+      readonly packageId: string;
+      readonly slotIds: readonly string[];
+      /** 006:T040 (owner-decisions §H 52 (3)): the student's optional preferences. */
+      readonly preferences?: {
+        readonly durationMinutes?: number | undefined;
+        readonly sessionCount?: number | undefined;
+      };
+    },
     dependencies: {
       readonly terms: HoldTerms;
       readonly orders: OrderStandings;
@@ -584,7 +592,7 @@ export class CheckoutService {
 
   /** `checkout.hold` (FR-351 to FR-353, FR-BOOK-12, FR-357). */
   async hold(student: CheckoutStudent, input: CheckoutHoldInput): Promise<CheckoutHoldOutput> {
-    const { packageId } = input;
+    const { packageId, preferences } = input;
     // 006:T039 (FR-766): the weekly times, the old `slotId` read as one; one time is keyed as the
     // old request was, so a key kept across the change answers its first outcome.
     const slotIds = holdSlotIdsOf(input);
@@ -593,10 +601,13 @@ export class CheckoutService {
       scope: 'checkout.hold' as const,
       key: input.idempotencyKey,
       actorId: student.userId,
-      input:
-        slotIds.length === 1 && only !== undefined
+      // 006:T040 (owner-decisions §H 52 (3)): the preferences keyed with the times when stated.
+      input: {
+        ...(slotIds.length === 1 && only !== undefined
           ? { packageId, slotId: only }
-          : { packageId, slotIds: [...slotIds] },
+          : { packageId, slotIds: [...slotIds] }),
+        ...(preferences === undefined ? {} : { preferences }),
+      },
     };
     const stored = await this.#idempotency.completed<StoredHold>(request);
     if (stored !== undefined) return this.#namedAgain(student, stored);
@@ -613,7 +624,7 @@ export class CheckoutService {
             const held = await this.#steps.placeHold(
               tx,
               student,
-              { packageId, slotIds },
+              { packageId, slotIds, ...(preferences === undefined ? {} : { preferences }) },
               {
                 terms,
                 orders: orderStandingsOf,

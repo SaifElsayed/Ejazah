@@ -151,12 +151,13 @@ describe('booking.slots answers the most weekly times (006:T039)', () => {
     expect(bookingSlotsOutput.parse(output)).toEqual(output);
   });
 
-  it('names the four causes a booking of several times is refused with', () => {
+  it('names the causes a booking of several times is refused with; 006:T040 (§H 52 (3), red first): a recitation count preferred above 4 × N', () => {
     expect(weeklyTimesRefusal.options).toEqual([
       'weekly_times_same_day',
       'weekly_times_above_cap',
       'weekly_times_disabled',
       'weekly_times_mixed_zones',
+      'preferred_count_above_month',
     ]);
     expect(MAX_WEEKLY_TIMES).toBe(7);
   });

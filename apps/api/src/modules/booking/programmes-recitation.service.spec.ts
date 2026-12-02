@@ -172,6 +172,8 @@ describe('programme.offer on a recitation programme with no assessment (FR-761, 
       teacherSlotsOf: async () => [],
       slotInUse: async () => false,
       swapTimes: async () => 0,
+      // 006:T040 (rule d; §H 52 (2)): the first time's move.
+      moveFirstTime: async () => true,
       packageOf: async () =>
         ({
           id: PACKAGE,
