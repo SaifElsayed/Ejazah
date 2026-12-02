@@ -91,6 +91,10 @@ const SETTINGS: Record<string, unknown> = {
   document_link_ttl_seconds: 300,
   // 006:T033 (FR-763): the booking's own switch, on unless a case turns it off.
   book_again_enabled: 1,
+  // 006:T040 (FR-766): a booking may take several weekly times, the switch on.
+  multiple_weekly_times_enabled: 1,
+  weekly_times_cap_recitation: 7,
+  weekly_times_cap_ijazah: 7,
 };
 const settings: SettingsReader = {
   async read(key, schema) {
@@ -525,6 +529,142 @@ describe('booking.programme.bookAgain (006:T028, FR-761)', () => {
         where: { assessmentKind: 'none', enrollment: { studentUserId: student } },
       }),
     ).toBe(1);
+  });
+
+  // 006:T040 (B-MW lane d; SRS DEC-121, DEC-122; FR-761, FR-765): `bookAgain` takes the hold's N
+  // weekly times, as Pay does, and the offer's recitation month is then 4 × N. Red under M5 (the
+  // offer's cap over one time, the code before T040).
+  it('takes two weekly times: both written, the offer then a month of 8 sessions, 9 refused (006:T040)', async () => {
+    const on = await teacher();
+    const student = await person();
+    await assessedBefore(on, student);
+    const { id: tuesdayId } = await database.availabilitySlot.create({
+      data: {
+        teacherUserId: on.teacherId,
+        dayOfWeek: 2,
+        startTimeLocal: new Date('1970-01-01T09:00:00Z'),
+        durationMinutes: 60,
+        timezone: CAIRO,
+        isActive: true,
+      },
+      select: { id: true },
+    });
+    const held = await checkout.hold(studentOf(student), {
+      packageId: on.packageId,
+      slotIds: [on.slotIds[0], tuesdayId],
+      idempotencyKey: `again-hold-${randomUUID()}`,
+    });
+    const { price_piasters, sessionCount, sessionDurationMinutes, track } = held.summary;
+    const { enrollmentId } = await services().bookAgain(studentOf(student), {
+      holdId: held.holdId,
+      quoted: { price_piasters, sessionCount, sessionDurationMinutes, track },
+      idempotencyKey: `again-${randomUUID()}`,
+    });
+    // Pay orders the times by their first session (the booking's order), which the run's date decides.
+    const times = await database.enrollmentSlot.findMany({
+      where: { enrollmentId },
+      orderBy: { slotId: 'asc' },
+      select: { slotId: true, dayOfWeek: true, replacedAt: true },
+    });
+    expect(times).toEqual(
+      [
+        { slotId: on.slotIds[0], dayOfWeek: 4, replacedAt: null },
+        { slotId: tuesdayId, dayOfWeek: 2, replacedAt: null },
+      ].sort((a, b) => a.slotId.localeCompare(b.slotId)),
+    );
+    const programme = createProgrammeServices({
+      idempotency,
+      settings,
+      amounts: programmeOfferAmountsOf,
+      log: { info: () => undefined },
+    });
+    const offer = (count: number) =>
+      programme.offer(
+        on.teacherId,
+        {
+          enrollmentId,
+          level: 'يحفظ جزء تبارك',
+          readiness: 'جاهز',
+          expectedLength: 'شهر',
+          durationMinutes: 45,
+          sessionCount: count,
+          idempotencyKey: `again-offer-${randomUUID()}`,
+        },
+        noLive,
+      );
+    expect(await causeOf(offer(9))).toBe('recitation_sessions_above_month');
+    await expect(offer(8)).resolves.toMatchObject({ total_piasters: 200_000 });
+    expect(
+      await database.enrollment.findUniqueOrThrow({
+        where: { id: enrollmentId },
+        select: { snapshotSessionCount: true },
+      }),
+    ).toEqual({ snapshotSessionCount: 8 });
+  });
+
+  // 006:T040 (B-MW lane d; owner-decisions §H 52 (3), Q-d2 (a), 2026-12-03; ERD changelog row 98):
+  // the student's preferences, stated at `checkout.hold`, ride on the lead hold and are copied to the
+  // programme `bookAgain` starts; a recitation count above 4 × N is refused at the hold, nothing held.
+  // Red against the code before it (the preferences dropped).
+  it('006:T040 red first (§H 52 (3)): carries the hold’s preferences, 45 minutes and 8 sessions over two times, to the programme', async () => {
+    const on = await teacher();
+    const student = await person();
+    await assessedBefore(on, student);
+    const { id: tuesdayId } = await database.availabilitySlot.create({
+      data: {
+        teacherUserId: on.teacherId,
+        dayOfWeek: 2,
+        startTimeLocal: new Date('1970-01-01T09:00:00Z'),
+        durationMinutes: 60,
+        timezone: CAIRO,
+        isActive: true,
+      },
+      select: { id: true },
+    });
+    const held = await checkout.hold(studentOf(student), {
+      packageId: on.packageId,
+      slotIds: [on.slotIds[0], tuesdayId],
+      preferences: { durationMinutes: 45, sessionCount: 8 },
+      idempotencyKey: `again-hold-${randomUUID()}`,
+    });
+    expect(
+      await database.slotHold.findMany({
+        where: { groupId: held.holdId },
+        orderBy: { id: 'asc' },
+        select: { id: true, preferredDurationMinutes: true, preferredSessionCount: true },
+      }),
+    ).toEqual([
+      { id: held.holdId, preferredDurationMinutes: 45, preferredSessionCount: 8 },
+      { id: expect.any(String), preferredDurationMinutes: null, preferredSessionCount: null },
+    ]);
+    const { price_piasters, sessionCount, sessionDurationMinutes, track } = held.summary;
+    const { enrollmentId } = await services().bookAgain(studentOf(student), {
+      holdId: held.holdId,
+      quoted: { price_piasters, sessionCount, sessionDurationMinutes, track },
+      idempotencyKey: `again-${randomUUID()}`,
+    });
+    expect(
+      await database.programme.findUniqueOrThrow({
+        where: { enrollmentId },
+        select: { preferredDurationMinutes: true, preferredSessionCount: true },
+      }),
+    ).toEqual({ preferredDurationMinutes: 45, preferredSessionCount: 8 });
+  });
+
+  it('006:T040 red first (§H 52 (3); Q-9): refuses a recitation count above 4 × N at the hold, preferred_count_above_month, nothing held', async () => {
+    const on = await teacher();
+    const student = await person();
+    expect(
+      await causeOf(
+        checkout.hold(studentOf(student), {
+          packageId: on.packageId,
+          slotId: on.slotIds[0],
+          preferences: { sessionCount: 5 },
+          idempotencyKey: `again-hold-${randomUUID()}`,
+        }),
+      ),
+    ).toBe('preferred_count_above_month');
+    expect(await database.slotHold.count({ where: { studentUserId: student } })).toBe(0);
   });
 });
 

@@ -283,11 +283,17 @@ DELETE and TRUNCATE revoked. A party's count is derived from its rows (counted, 
 - The per-student unique `slot_holds_student_user_id_active_key` re-created under its name on
   (`student_user_id`) WHERE `released_at IS NULL AND id = group_id`: one active group per student (ADR 0028 D2,
   superseding ADR 0010 D6's index). The per-slot unique unchanged.
+- *(2026-12-03, T040; owner-decisions §H 52 (3), Q-d2 (a); ERD changelog row 98, §15 rule 102.)*
+  `preferred_duration_minutes` smallint NULL (30, 45 or 60) and `preferred_session_count` smallint NULL (≥ 1),
+  check `slot_holds_preferences_check`: the student's preferences at `checkout.hold`, on a programme package's lead
+  hold only; the confirmation, the free booking and `bookAgain` copy them to `programmes` from the enrollment's
+  first lead hold.
 
 ### Changed: `programmes`
 
 - `preferred_duration_minutes` smallint NULL (30, 45 or 60) and `preferred_session_count` smallint NULL (≥ 1): the
   student's preferences at the booking, information only for the offer (Q-9).
+  *(2026-12-03, T040, §H 52 (3).)* Copied from the lead hold's `preferred_*` when the programme is started.
 
 ### Settings (133 → 148, T037)
 

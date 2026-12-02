@@ -306,6 +306,7 @@ describe('programme.renew’s check (006:T016; FR-715, FR-716, FR-720, FR-BOOK-1
     slotId: '0199d0a0-0000-7000-8000-0000000016f9',
     timezone: 'Africa/Cairo',
     offerSessionCount: 40,
+    weeklyTimes: 2,
     offerTotal_piasters: piasters(1_000_000),
     // 006:T026 (W-1 (b)): the programme's assessment kind and rates.
     assessmentKind: 'paid',
@@ -400,6 +401,7 @@ describe('programme.renew’s check (006:T016; FR-715, FR-716, FR-720, FR-BOOK-1
       track: 'ijazah_track',
       instalmentMonth: 2,
       offerSessionCount: 40,
+      weeklyTimes: 2,
       total_piasters: piasters(1_000_000),
       // 006:T026 (W-1 (b)): the target carries the programme's kind and rates.
       assessmentKind: 'paid',

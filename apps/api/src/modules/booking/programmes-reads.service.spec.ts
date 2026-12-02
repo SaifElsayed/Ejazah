@@ -36,7 +36,6 @@ import {
   type AutomaticOrderFacts,
   type MonthOrders,
   offerSessionCountMaxOf,
-  WEEKLY_TIMES_PER_ENROLLMENT,
 } from './programmes.rules.js';
 
 const tx = {} as Transaction;
@@ -143,6 +142,8 @@ function monthRowOf(view: ProgrammeView): ProgrammeMonthRow {
     slotId: id(6),
     timezone: 'Africa/Cairo',
     offerSessionCount: 40,
+    // 006:T040 (rule d; §H 52 (1)): the current weekly times.
+    weeklyTimes: 1,
     offerTotal_piasters: piasters(1_000_000),
     // 006:T026 (W-1 (b), rule d).
     assessmentKind: 'paid',
@@ -168,6 +169,9 @@ function readStoreOf(overrides: Partial<ProgrammeReadStore> = {}): ProgrammeRead
     stopRequestOpen: async () => false,
     // B-FA lane x (rule d; Q-p3).
     refundRequestOpen: async () => false,
+    // 006:T040 (rule d; §H 45): no swap, no free time unless a case names them.
+    offerSwapsOf: async () => [],
+    freeTimesOf: async () => [],
     ...overrides,
   } as ProgrammeReadStore;
 }
@@ -1147,7 +1151,97 @@ describe('offerTerms’ maxSessionCount (006:T035, FR-765)', () => {
     const terms = (await read(TEACHER, { store }))?.offerTerms;
     expect(terms?.maxSessionCount).toBe(cap);
     expect(terms?.maxSessionCount).toBe(
-      offerSessionCountMaxOf(track, WEEKLY_TIMES_PER_ENROLLMENT, MAX_PROGRAMME_SESSION_COUNT),
+      // 006:T040 (rule d): `WEEKLY_TIMES_PER_ENROLLMENT` is gone; terms with no times read as one.
+      offerSessionCountMaxOf(track, 1, MAX_PROGRAMME_SESSION_COUNT),
     );
+  });
+
+  // 006:T040 (B-MW lane d; SRS DEC-122; FR-BOOK-14's note of 2026-12-02): the cap is 4 × N, N the
+  // enrollment's current times as the offer's terms list them: three times, a recitation cap of 12.
+  it('answers a recitation cap of 4 × N over the terms’ times: 12 for three (006:T040)', async () => {
+    const times = [id(901), id(902), id(903)].map((slotId, index) => ({
+      slotId,
+      dayOfWeek: index * 2,
+      startTimeLocal: '18:00',
+      durationMinutes: 60,
+    }));
+    const store = readStoreOf({
+      viewOf: async () => awaiting('recitation'),
+      offerTermsOf: async () => ({ ...OFFER_TERMS, times }),
+    });
+    const terms = (await read(TEACHER, { store }))?.offerTerms;
+    expect(terms?.maxSessionCount).toBe(12);
+    expect(terms?.times).toEqual(times);
+  });
+});
+
+// 006:T040 (B-MW lane d; owner-decisions §H 45, the owner's «تمام موافق» of 2026-12-03): the offer's
+// swaps to both parties (the student sees «تم تبديل [old] بـ [new]»), and the teacher's free regular
+// times the offer form may swap to, read only for the teacher while the offer is open.
+describe('programme.get’s swaps and free times (006:T040, §H 45)', () => {
+  const time = (slotId: string, dayOfWeek: number) => ({
+    slotId,
+    dayOfWeek,
+    startTimeLocal: '18:00',
+    durationMinutes: 60,
+  });
+  const SWAPS = [{ from: time(id(911), 0), to: time(id(912), 1) }];
+  const occupancy = { bufferWeeks: async () => 0, windowDays: async () => 14 } as never;
+  const readWith = (userId: string, store: ProgrammeReadStore) =>
+    readProgramme(tx, userId, ENROLLMENT, {
+      payments: paymentsOf(),
+      earlyDays: EARLY_DAYS,
+      stopDays: STOP_DAYS,
+      reminderHours: REMINDER_HOURS,
+      offerHours: OFFER_HOURS,
+      answerHours: 48,
+      occupancy,
+      store,
+    });
+
+  it('shows both parties each swap the offer made, from the old time to the new', async () => {
+    const asked: [string, string][] = [];
+    const store = readStoreOf({
+      offerSwapsOf: async (_tx, enrollmentId, offeredAt) => {
+        asked.push([enrollmentId, offeredAt.toISOString()]);
+        return SWAPS;
+      },
+    });
+    expect((await readWith(STUDENT, store)).offer?.swaps).toEqual(SWAPS);
+    expect((await readWith(TEACHER, store)).offer?.swaps).toEqual(SWAPS);
+    expect(asked[0]).toEqual([ENROLLMENT, VIEW.offer?.offeredAt.toISOString()]);
+  });
+
+  it('leaves `swaps` out when the offer swapped nothing', async () => {
+    const store = readStoreOf({ offerSwapsOf: async () => [] });
+    expect(Object.keys((await readWith(STUDENT, store)).offer ?? {})).not.toContain('swaps');
+  });
+
+  it('answers the teacher his free regular times while the offer is open, the current times left out', async () => {
+    const free = [time(id(913), 1), time(id(914), 3)];
+    const asked: (readonly string[])[] = [];
+    const awaiting: ProgrammeView = {
+      ...VIEW,
+      state: 'awaiting_offer',
+      offer: null,
+      plan: null,
+      monthsPaid: 0,
+      monthCount: null,
+      payByAt: null,
+    };
+    const times = [time(id(901), 0), time(id(902), 2)];
+    const store = readStoreOf({
+      viewOf: async () => awaiting,
+      offerTermsOf: async () => ({ ...OFFER_TERMS, times }),
+      freeTimesOf: async (_tx, teacherUserId, except) => {
+        expect(teacherUserId).toBe(TEACHER);
+        asked.push(except);
+        return free;
+      },
+    });
+    expect((await readWith(TEACHER, store)).offerTerms?.freeTimes).toEqual(free);
+    expect(asked).toEqual([[id(901), id(902)]]);
+    expect(await readWith(STUDENT, store)).toMatchObject({ offerTerms: null });
+    expect(asked).toHaveLength(1);
   });
 });

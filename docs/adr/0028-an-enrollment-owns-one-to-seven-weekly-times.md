@@ -32,6 +32,18 @@ row with `replaced_at` and `held_until` (the end of the last session still on it
 others until then. `enrollments.slot_id` stays as the first time (the booking's); the migration back-fills every
 enrollment at position 1.
 *(Note 2026-12-02, the owner's Q-a1 (a): the column is named `held_until_at`, ERD §0.)*
+*(Note 2026-12-03, the owner's «تمام موافق», typed 2026-12-03 in B-MW's review session; `b-mw\owner-decisions.md` §H 45: the offer may swap a time. The old row gets `replaced_at` = the offer's instant
+with no `held_until_at` (freed at once, as a removal); the new time is a current row at the old one's `position`,
+`created_at` = the offer's instant, held from the offer and freed with the Enrollment when the offer lapses or is
+declined. The offer locks the new times' slots in one call in id order, after the Teacher's `users` row and before the
+programme (kernel.md's offer row). Swapping `enrollments.slot_id` is refused `first_time_kept` until lane d's Q-d1 is
+answered.)* *(Superseded the same day by the next note.)*
+*(Note 2026-12-03, the owner's «Approve all four», typed 2026-12-03 in B-MW's implementing session;
+`b-mwowner-decisions.md` §H 52 (2), Q-d1 (a): when the offer removes or swaps the booking's first time,
+`enrollments.slot_id` moves to the first kept time (the student's order, a swapped time in its place), in the offer's
+transaction under the Enrollment's lock, so the old time is freed at once; the column then means «the first kept
+time». The interim `first_time_kept` refusal is gone, never released. The move takes no slot's lock: the new first
+time is already the Enrollment's own.)*
 
 ### D2 — Grouped holds
 `slot_holds.group_id` (the lead hold's id; a single hold is its own group). The per-student active unique moves to

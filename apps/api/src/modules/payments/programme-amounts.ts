@@ -8,7 +8,9 @@ export type { ProgrammeOfferAmounts };
 
 /**
  * The offer's total (the count × the package's price for the offer's length), that price, and its
- * months (⌈the count ÷ 4⌉), `packages/money`'s `programmeOfferAmounts`.
+ * months at one weekly time (⌈the count ÷ 4⌉), `packages/money`'s `programmeOfferAmounts`. 006:T040
+ * (owner-decisions §H 52 (1); SRS DEC-122): the offer counts its months over the enrollment's N kept
+ * times itself (⌈the count ÷ 4N⌉, `programmes.service.ts`), and every month's amount is 4N sessions.
  */
 export function programmeOfferAmountsOf(
   sessionPrice_piasters: Piasters,

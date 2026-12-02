@@ -59,6 +59,7 @@ const PROGRAMME: ProgrammePayTarget = {
   track: 'ijazah_track',
   payByAt: new Date('2026-11-05T08:00:00Z'),
   offerSessionCount: 40,
+  weeklyTimes: 1,
   total_piasters: piasters(1_000_000),
   assessmentKind: 'paid',
   rates: { teacherSharePercent: 70, assessmentTeacherPercent: 70, halfReleasePercent: 25 },
@@ -71,6 +72,7 @@ const RENEW: ProgrammeRenewTarget = {
   track: 'ijazah_track',
   instalmentMonth: 2,
   offerSessionCount: 40,
+  weeklyTimes: 1,
   total_piasters: piasters(1_000_000),
   assessmentKind: 'paid',
   rates: { teacherSharePercent: 70, assessmentTeacherPercent: 70, halfReleasePercent: 25 },
@@ -276,6 +278,8 @@ function setUp(world: World = {}) {
   const handed: string[] = [];
   /** 006:T039: the weekly times each placement was asked. */
   const asked: (readonly string[])[] = [];
+  // 006:T040 (§H 52 (3)): the preferences handed to the placement.
+  const preferred: unknown[] = [];
   const steps: CheckoutSteps = {
     transaction: async (work) => work({} as Transaction),
     // T175: booking's read through the visibility predicate, as `checkoutHoldStore` reads it.
@@ -292,6 +296,7 @@ function setUp(world: World = {}) {
         dependencies.terms.now.toISOString(),
       ]);
       asked.push(request.slotIds);
+      preferred.push(request.preferences);
       // 006:T009: payments' read of the student's payable programme orders, handed in.
       handed.push(typeof dependencies.programmeOrders);
       const outcomes = world.placements ?? [heldAnswer];
@@ -535,6 +540,7 @@ function setUp(world: World = {}) {
     readers,
     handed,
     asked,
+    preferred,
   };
 }
 
@@ -1291,6 +1297,18 @@ describe('programme.pay: the first payment of the rest, in full or a month (006:
     expect(inserted.map(({ gross_piasters }) => gross_piasters)).toEqual([95_240]);
   });
 
+  it('006:T040 red first (§H 52 (1)): pays month 1 over 2 weekly times as 8 × 237.50 = 1,900 EGP of the 9,500 rest', async () => {
+    const { service, inserted } = setUp({ programme: { weeklyTimes: 2 } });
+    await service.programmePay(student, payRest('monthly'), log);
+    expect(inserted.map(({ gross_piasters }) => gross_piasters)).toEqual([190_000]);
+  });
+
+  it('006:T040 red first (§H 52 (1)): pays month 1 over 3 weekly times as 12 × 237.50 = 2,850 EGP', async () => {
+    const { service, inserted } = setUp({ programme: { weeklyTimes: 3 } });
+    await service.programmePay(student, payRest('monthly'), log);
+    expect(inserted.map(({ gross_piasters }) => gross_piasters)).toEqual([285_000]);
+  });
+
   it('006:T027 red first: pays month 1 of an offer of 3 sessions as the whole rest: 750 − 500 = 250 EGP (the remainder rule)', async () => {
     const { service, inserted } = setUp({
       programme: { offerSessionCount: 3, total_piasters: piasters(75_000) },
@@ -1631,6 +1649,25 @@ describe('programme.renew: the next month by hand (006:T016; FR-713a, FR-715, FR
     expect(inserted.map(({ gross_piasters }) => gross_piasters)).toEqual([47_600]);
   });
 
+  it('006:T040 red first (§H 52 (1)): over 2 weekly times the 9,500 rest is 5 months of 1,900: month 5 is 1,900 and month 6 is refused', async () => {
+    const { service, inserted } = setUp({ renew: { instalmentMonth: 5, weeklyTimes: 2 } });
+    await service.programmeRenew(student, renew(), log);
+    expect(inserted.map(({ gross_piasters }) => gross_piasters)).toEqual([190_000]);
+    const past = setUp({ renew: { instalmentMonth: 6, weeklyTimes: 2 } });
+    await expect(past.service.programmeRenew(student, renew(), log)).rejects.toThrow(RangeError);
+    expect(past.inserted).toEqual([]);
+  });
+
+  it('006:T040 red first (§H 52 (1)): over 3 weekly times months 2 and 3 are 2,850 and month 4 the remainder 950', async () => {
+    const months: number[] = [];
+    for (const instalmentMonth of [2, 3, 4]) {
+      const { service, inserted } = setUp({ renew: { instalmentMonth, weeklyTimes: 3 } });
+      await service.programmeRenew(student, renew(), log);
+      months.push(...inserted.map(({ gross_piasters }) => Number(gross_piasters)));
+    }
+    expect(months).toEqual([285_000, 285_000, 95_000]);
+  });
+
   it('red first: «change card»: a ticked consent is kept on the order and the gateway asked to save the card', async () => {
     const { service, inserted, saveCards } = setUp();
     await service.programmeRenew(student, renew(true), log);
@@ -1813,5 +1850,37 @@ describe('checkout.hold: the weekly times (006:T039)', () => {
       { packageId: PACKAGE, slotId: SLOT },
       { packageId: PACKAGE, slotId: SLOT },
     ]);
+  });
+});
+
+// 006:T040 (B-MW lane d; owner-decisions §H 52 (3), Q-d2 (a)): `checkout.hold` hands the student's
+// optional preferences to the placement, which writes them on the lead hold; they are keyed with the
+// times, and a request without them is keyed as before.
+describe('checkout.hold: the student’s preferences (006:T040, §H 52 (3))', () => {
+  const SECOND = id(41);
+
+  it('red first: hands the preferences to the placement and keys them with the times', async () => {
+    const { service, preferred, idempotency } = setUp();
+    await service.hold(student, {
+      packageId: PACKAGE,
+      slotIds: [SLOT, SECOND],
+      preferences: { durationMinutes: 45, sessionCount: 40 },
+      idempotencyKey: KEY,
+    });
+    expect(preferred).toEqual([{ durationMinutes: 45, sessionCount: 40 }]);
+    expect(idempotency.keyed).toEqual([
+      {
+        packageId: PACKAGE,
+        slotIds: [SLOT, SECOND],
+        preferences: { durationMinutes: 45, sessionCount: 40 },
+      },
+    ]);
+  });
+
+  it('hands none and keys as before when none is stated', async () => {
+    const { service, preferred, idempotency } = setUp();
+    await service.hold(student, holdInput);
+    expect(preferred).toEqual([undefined]);
+    expect(idempotency.keyed).toEqual([{ packageId: PACKAGE, slotId: SLOT }]);
   });
 });

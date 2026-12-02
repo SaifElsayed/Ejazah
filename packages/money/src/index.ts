@@ -290,9 +290,42 @@ export function sumOf(amounts_piasters: readonly Piasters[]): Piasters {
 /**
  * 006:T007 (R-507; SRS DEC-93): a month of an ijazah programme holds 4 of the offer's sessions, the
  * last month the remainder. A definition of the programme, not an operational number (analyze
- * K-2, settled), so it is written here and never read from settings.
+ * K-2, settled), so it is written here and never read from settings. 006:T040 (SRS DEC-122): a month
+ * is four weeks, so these 4 are the sessions of ONE weekly time; a month of N times holds 4 × N
+ * (`programmeMonthSessions`).
  */
 export const SESSIONS_PER_PROGRAMME_MONTH = 4;
+
+/** A number of weekly times is a whole number of at least one; anything else is a programming error. */
+function assertWeeklyTimes(caller: string, weeklyTimes: number): void {
+  if (!Number.isSafeInteger(weeklyTimes) || weeklyTimes < 1) {
+    throw new RangeError(
+      `${caller}: the weekly times must be a whole number of at least one — received ${String(weeklyTimes)}`,
+    );
+  }
+}
+
+/**
+ * 006:T040 (SRS DEC-122; FR-BOOK-16's note of 2026-12-02; the owner's §B 7): a month's sessions on
+ * both tracks, four per weekly time: N = 1 is 4, N = 2 is 8, N = 3 is 12.
+ */
+export function programmeMonthSessions(weeklyTimes: number): number {
+  assertWeeklyTimes('programmeMonthSessions', weeklyTimes);
+  return SESSIONS_PER_PROGRAMME_MONTH * weeklyTimes;
+}
+
+/**
+ * 006:T040 (SRS DEC-122): the months of an offer of `sessionCount` sessions over N weekly times,
+ * ⌈count ÷ 4N⌉: 40 sessions are 10, 5 and 4 months at N = 1, 2 and 3.
+ */
+export function programmeMonthCount(sessionCount: number, weeklyTimes: number): number {
+  if (!Number.isSafeInteger(sessionCount) || sessionCount < 1) {
+    throw new RangeError(
+      `programmeMonthCount: the session count must be a whole number of at least one — received ${String(sessionCount)}`,
+    );
+  }
+  return Math.ceil(sessionCount / programmeMonthSessions(weeklyTimes));
+}
 
 /** An offer's amounts (006:T007, R-506): its total, the price of one of its sessions, its months. */
 export interface ProgrammeOfferAmounts {
@@ -303,14 +336,18 @@ export interface ProgrammeOfferAmounts {
 
 /**
  * An offer's amounts (006:T007; FR-705, R-506, R-507; K-5): `sessionCount` times the package's price
- * for the offer's length, exact in `bigint` (40 × 25,000 is 1,000,000), that price, and ⌈the count
- * ÷ 4⌉ months (40 is 10, 42 is 11, 3 is 1). A count below one or not whole is refused, as
- * `perSession` refuses it: the offer's count is 1 to 200 by its contract, so such a count is a
- * programming error, not an offer.
+ * for the offer's length, exact in `bigint` (40 × 25,000 is 1,000,000), that price, and its months
+ * (006:T040, SRS DEC-122: ⌈the count ÷ 4N⌉ over the enrollment's N weekly times; at N = 1, 40 is 10,
+ * 42 is 11, 3 is 1; at N = 3, 40 is 4). A count below one or not whole is refused, as `perSession`
+ * refuses it: the offer's count is 1 to 200 by its contract, so such a count is a programming error,
+ * not an offer; so is a number of weekly times below one. `weeklyTimes` reads as one where a caller
+ * does not pass it: the callers written before T040 (payments' checkout and automatic charge, and the
+ * phone's offer form) still count one weekly time.
  */
 export function programmeOfferAmounts(
   sessionPrice_piasters: Piasters,
   sessionCount: number,
+  weeklyTimes = 1,
 ): ProgrammeOfferAmounts {
   if (!Number.isSafeInteger(sessionCount) || sessionCount < 1) {
     throw new RangeError(
@@ -321,7 +358,7 @@ export function programmeOfferAmounts(
   return {
     total_piasters: piasters(Number(total)),
     sessionPrice_piasters,
-    monthCount: Math.ceil(sessionCount / SESSIONS_PER_PROGRAMME_MONTH),
+    monthCount: programmeMonthCount(sessionCount, weeklyTimes),
   };
 }
 
@@ -329,11 +366,13 @@ export function programmeOfferAmounts(
  * 006:T027 (SRS DEC-117; FR-748; the owner's Q-5 (a) of 2026-12-01): month `month`'s amount of a
  * programme paid by months. The rest (the offer's total less the assessment's fee, `rest_piasters`)
  * is divided over the offer's `sessionCount` sessions, rounded half up as `perSession` rounds; a
- * month is 4 of them, and the last month takes the exact remainder, so the months sum back to the
+ * month is 4 of them per weekly time (006:T040, SRS DEC-122: 4 × `weeklyTimes`, one where a caller
+ * does not pass it), and the last month takes the exact remainder, so the months sum back to the
  * rest. 9,500 EGP over 40 sessions: every month 950. 10,000 over 42: months 1 to 10 952.40 each
- * (238.10 a session), month 11 476.00.
+ * (238.10 a session), month 11 476.00. The owner's numbers (§B 7): 9,500 over 40 is 237.50 a
+ * session; N = 2, 5 months of 1,900; N = 3, 2,850, 2,850, 2,850 and 950.
  *
- * A month outside 1 to ⌈the count ÷ 4⌉ is refused, as is a count `perSession` refuses. A rest so
+ * A month outside 1 to ⌈the count ÷ 4N⌉ is refused, as is a count `perSession` refuses. A rest so
  * small that the rounded months before the last pass it leaves no remainder to charge, and is
  * refused rather than answered with a negative amount.
  */
@@ -341,15 +380,16 @@ export function programmeMonthAmount(
   rest_piasters: Piasters,
   sessionCount: number,
   month: number,
+  weeklyTimes = 1,
 ): Piasters {
   const perSession_piasters = perSession(rest_piasters, sessionCount);
-  const monthCount = Math.ceil(sessionCount / SESSIONS_PER_PROGRAMME_MONTH);
+  const monthCount = programmeMonthCount(sessionCount, weeklyTimes);
   if (!Number.isSafeInteger(month) || month < 1 || month > monthCount) {
     throw new RangeError(
       `programmeMonthAmount: the month must be a whole number from 1 to ${String(monthCount)} — received ${String(month)}`,
     );
   }
-  const fullMonth = BigInt(perSession_piasters) * BigInt(SESSIONS_PER_PROGRAMME_MONTH);
+  const fullMonth = BigInt(perSession_piasters) * BigInt(programmeMonthSessions(weeklyTimes));
   if (month < monthCount) return piasters(Number(fullMonth));
   const remainder = BigInt(rest_piasters) - fullMonth * BigInt(monthCount - 1);
   if (remainder < 0n) {

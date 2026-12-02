@@ -623,6 +623,8 @@ interface ReopenWorld {
   readonly slot?: 'active' | 'inactive' | 'gone';
   /** The parties' busy times the store answers. */
   readonly busy?: readonly { readonly startsAt: Date; readonly endsAt: Date }[];
+  /** 006:T040: the enrollment's current weekly times, 09:00 each; Thursday alone by default. */
+  readonly times?: readonly { readonly slotId: string; readonly dayOfWeek: number }[];
 }
 
 const party = (overrides: Partial<SessionPartyRecord> = {}): SessionPartyRecord => ({
@@ -641,6 +643,7 @@ function reopenWorld({
   closing = {},
   slot = 'active',
   busy = [],
+  times = [{ slotId: SLOT, dayOfWeek: 4 }],
 }: ReopenWorld = {}) {
   const calls: string[] = [];
   const lines: [Readonly<Record<string, unknown>>, string][] = [];
@@ -687,13 +690,15 @@ function reopenWorld({
         [TEACHER, party({ teacherApproved: true, ...teacher })],
       ]);
     },
-    slotOf: async () => {
+    // 006:T040: the current times' slot ids, and each time's slot.
+    timesOf: async () => times.map(({ slotId }) => slotId),
+    slotOf: async (_tx, slotId) => {
       calls.push('slot');
       return slot === 'gone'
         ? null
         : {
-            id: SLOT,
-            dayOfWeek: 4,
+            id: slotId,
+            dayOfWeek: times.find((time) => time.slotId === slotId)?.dayOfWeek ?? 4,
             startTimeLocal: '09:00:00',
             durationMinutes: 60,
             timezone: 'Africa/Cairo',
@@ -814,6 +819,23 @@ describe('programmes.reopen: the refusals the owner added (006:T017; Q-e2 (a), Q
     });
     await expect(reopen()).resolves.toMatchObject({ answer: { state: 'paused' } });
     expect(writes()).toHaveLength(3);
+  });
+
+  // 006:T040 (B-MW lane d; SRS DEC-122): a paid month is 4 × N sessions, so the sessions still to come
+  // are the offer's count less 4N a paid month, over every current time merged in instant order. 40
+  // sessions at N = 2 with month 1 paid: 32 to come, 16 Sundays and 16 Thursdays, the first Sunday
+  // 2026-11-29 09:00 Cairo (07:00Z), the last Thursday 2027-03-18 09:00–10:00 Cairo (UTC+2).
+  it('reads the busy times over the 32 sessions still to come at N = 2, both times merged (006:T040)', async () => {
+    const { reopen, windows } = reopenWorld({
+      times: [
+        { slotId: SLOT, dayOfWeek: 4 },
+        { slotId: '0199d0a0-0000-7000-8000-0000000017a8', dayOfWeek: 0 },
+      ],
+    });
+    await reopen();
+    expect(windows).toEqual([
+      { from: new Date('2026-11-29T07:00:00Z'), to: new Date('2027-03-18T08:00:00Z') },
+    ]);
   });
 });
 

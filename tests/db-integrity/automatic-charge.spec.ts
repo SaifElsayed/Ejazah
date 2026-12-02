@@ -293,6 +293,8 @@ const month2 = (world: { teacherId: string; enrollmentId: string }) => ({
   attempt: 0,
   offerTotal_piasters: piasters(1_000_000),
   offerSessionCount: 40,
+  // 006:T040 (§H 52 (1)): the enrollment's current weekly times, booking's.
+  weeklyTimes: 1,
   // 006:T026 (W-1 (b)), 006:T027: booking's request carries the programme's kind and rates.
   assessmentKind: 'paid' as const,
   rates: { teacherSharePercent: 70, assessmentTeacherPercent: 70, halfReleasePercent: 25 },
@@ -425,6 +427,26 @@ describe('order before call (006:T014, R-509)', () => {
       [world.enrollmentId],
     );
     expect(rows).toEqual([{ gross: true, share: true }]);
+  });
+
+  it('006:T040 red first (§H 52 (1)): charges a month of 4N sessions: 1,900 EGP over 2 weekly times, 2,850 over 3, of the 9,500 rest', async () => {
+    const grosses: boolean[] = [];
+    for (const [weeklyTimes, gross] of [
+      [2, 190_000],
+      [3, 285_000],
+    ] as const) {
+      const world = await programmeWorld();
+      const answer = await database.$transaction((tx) =>
+        charges().record(tx as Transaction, { ...month2(world), weeklyTimes }),
+      );
+      expect(answer.outcome).toBe('recorded');
+      const { rows } = await observer.query<{ gross: boolean }>(
+        'SELECT gross_piasters = $2 AS gross FROM payments WHERE enrollment_id = $1 AND automatic',
+        [world.enrollmentId, gross],
+      );
+      grosses.push(...rows.map((row) => row.gross));
+    }
+    expect(grosses).toEqual([true, true]);
   });
 
   it('records nothing with no saved card', async () => {

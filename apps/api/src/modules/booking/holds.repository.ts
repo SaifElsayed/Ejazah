@@ -51,6 +51,12 @@ export interface NewHold {
    * (`slot_holds_own_group`).
    */
   readonly groupId?: string;
+  /**
+   * 006:T040 (owner-decisions §H 52 (3), Q-d2 (a); ERD §15 rule 102): the student's preferences, on a
+   * programme package's lead hold only; the programme copies them when it starts.
+   */
+  readonly preferredDurationMinutes?: number;
+  readonly preferredSessionCount?: number;
 }
 
 /** The active holds on the scope's slot or of its student (either, when both are given). */

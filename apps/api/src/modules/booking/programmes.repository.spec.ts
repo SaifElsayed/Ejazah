@@ -24,7 +24,11 @@ const ENROLLMENT = '0199d0a0-0000-7000-8000-0000000006e1';
 const SLOT = '0199d0a0-0000-7000-8000-0000000006f1';
 const REQUEST = '0199d0a0-0000-7000-8000-0000000006a1';
 
-function clientOf(rows: readonly unknown[]) {
+function clientOf(
+  rows: readonly unknown[],
+  // 006:T040 (§H 52 (3)): the enrollment's hold that carries the student's preferences, if any.
+  preferredHold: unknown = null,
+) {
   const calls: [string, unknown][] = [];
   const client = {
     programme: {
@@ -44,7 +48,13 @@ function clientOf(rows: readonly unknown[]) {
         return { snapshotTrack: 'ijazah_track' };
       },
     },
-  } as unknown as Pick<Transaction, 'programme' | 'enrollment'>;
+    slotHold: {
+      findFirst: async (query: unknown) => {
+        calls.push(['slotHold', query]);
+        return preferredHold;
+      },
+    },
+  } as unknown as Pick<Transaction, 'programme' | 'enrollment' | 'slotHold'>;
   return { client, calls };
 }
 
@@ -101,9 +111,20 @@ describe('the confirmed assessment’s programme (R-504)', () => {
     const { client, calls } = clientOf([]);
     await insertAwaitingOffer(client, ENROLLMENT, RATES);
     expect(calls).toEqual([
+      ['enrollment', { where: { id: ENROLLMENT }, select: { snapshotTrack: true } }],
       [
-        'enrollment',
-        { where: { id: ENROLLMENT }, select: { snapshotTrack: true } },
+        'slotHold',
+        {
+          where: {
+            enrollmentId: ENROLLMENT,
+            OR: [
+              { preferredDurationMinutes: { not: null } },
+              { preferredSessionCount: { not: null } },
+            ],
+          },
+          orderBy: { id: 'asc' },
+          select: { preferredDurationMinutes: true, preferredSessionCount: true },
+        },
       ],
       [
         'createMany',
@@ -122,6 +143,30 @@ describe('the confirmed assessment’s programme (R-504)', () => {
         },
       ],
     ]);
+  });
+});
+
+describe('the programme copies the hold’s preferences (006:T040, §H 52 (3), Q-d2 (a))', () => {
+  it('red first: writes the lead hold’s 45 minutes and 40 sessions on the programme', async () => {
+    const { client, calls } = clientOf([], {
+      preferredDurationMinutes: 45,
+      preferredSessionCount: 40,
+    });
+    await insertAwaitingOffer(client, ENROLLMENT, RATES);
+    expect(calls.at(-1)?.[1]).toMatchObject({
+      data: [{ preferredDurationMinutes: 45, preferredSessionCount: 40 }],
+    });
+  });
+
+  it('red first: writes the one stated, the other left NULL', async () => {
+    const { client, calls } = clientOf([], {
+      preferredDurationMinutes: null,
+      preferredSessionCount: 8,
+    });
+    await insertAwaitingOffer(client, ENROLLMENT, RATES);
+    const [row] = (calls.at(-1)?.[1] as { data: Record<string, unknown>[] }).data;
+    expect(row).toMatchObject({ preferredSessionCount: 8 });
+    expect(row).not.toHaveProperty('preferredDurationMinutes');
   });
 });
 
@@ -303,6 +348,8 @@ describe('the programme as programme.pay reads it (006:T009)', () => {
           snapshotSessionCount: 41,
           snapshotPricePiasters: 1_000_000n,
           snapshotTrack: 'ijazah_track',
+          // 006:T040 (§H 52 (1)): two current weekly times.
+          _count: { weeklyTimes: 2 },
         },
       },
       null,
@@ -323,6 +370,7 @@ describe('the programme as programme.pay reads it (006:T009)', () => {
       state: 'offered',
       payByAt: payBy,
       offerSessionCount: 40,
+      weeklyTimes: 2,
       total_piasters: piasters(1_000_000),
       track: 'ijazah_track',
       assessmentKind: 'paid',
@@ -347,6 +395,7 @@ describe('the programme as programme.pay reads it (006:T009)', () => {
             snapshotSessionCount: true,
             snapshotPricePiasters: true,
             snapshotTrack: true,
+            _count: { select: { weeklyTimes: { where: { replacedAt: null } } } },
           },
         },
       },

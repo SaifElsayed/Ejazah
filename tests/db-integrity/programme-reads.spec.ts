@@ -57,6 +57,8 @@ const VALUES: Record<string, unknown> = {
   programme_pay_reminder_hours: 12,
   // B-P4 round 2 (Q-B2 (a)): the offer's 24 hours, the window `programme.get`'s terms follow.
   programme_offer_hours: 24,
+  // 006:T040 (§H 45): the offer this suite sends, its pay window.
+  programme_pay_rest_hours: 48,
   // 006:T029 (B-FA, Q-s10 (a)): every reader of session 1's outcome reads the answer hours.
   assessment_not_held_answer_hours: 48,
   // The lists' page size (`LIST_PAGE_SIZE_SETTING`), read by the enrollment lists.
@@ -253,7 +255,7 @@ async function monthlyWorld({ card, endedAgoHours }: { card: boolean; endedAgoHo
       },
     });
   }
-  return { teacherId, studentId, enrollmentId, endsAt };
+  return { teacherId, studentId, enrollmentId, endsAt, slotId };
 }
 
 describe('programme.get over the real tables (006:T018, FR-726)', () => {
@@ -437,9 +439,9 @@ describe('programme.get’s instants and the enrollment reads’ marker over the
     const list = enrollmentsListOutput.parse(
       await services.enrollments(w.studentId, { tab: 'active' }),
     );
-    expect(list.items.find(({ enrollmentId }) => enrollmentId === w.enrollmentId)?.programme).toEqual(
-      marker,
-    );
+    expect(
+      list.items.find(({ enrollmentId }) => enrollmentId === w.enrollmentId)?.programme,
+    ).toEqual(marker);
     const teacherList = teacherStudentsListOutput.parse(
       await services.students(w.teacherId, { tab: 'active' }),
     );
@@ -496,9 +498,9 @@ describe('programme.get’s teacher-only fields over the real tables (B-P4 round
       data: { state: 'paused', pausedAt: new Date('2026-11-01T16:00:00Z') },
     });
     const reads = programmeGet('test');
-    expect(
-      (await reads.get(w.teacherId, { enrollmentId: w.enrollmentId })).stopRequestOpen,
-    ).toBe(false);
+    expect((await reads.get(w.teacherId, { enrollmentId: w.enrollmentId })).stopRequestOpen).toBe(
+      false,
+    );
     await database.programmeRequest.create({
       data: {
         enrollmentId: w.enrollmentId,
@@ -512,5 +514,136 @@ describe('programme.get’s teacher-only fields over the real tables (B-P4 round
     const student = await reads.get(w.studentId, { enrollmentId: w.enrollmentId });
     expect(teacher).toMatchObject({ stopRequestOpen: true, offerTerms: null });
     expect(student.stopRequestOpen).toBe(false);
+  });
+
+  // 006:T040 (B-MW lane d; SRS DEC-121, DEC-122; FR-771): the offer's terms list every current
+  // weekly time in the student's order (the slot's day and `HH:MM` start), `slotMinutes` the
+  // shortest, the recitation-free ijazah cap unchanged, and the student's preferences as stored.
+  it('answers the teacher the current times, the shortest length and the preferences (006:T040)', async () => {
+    const w = await monthlyWorld({ card: false, endedAgoHours: 1 });
+    await database.programme.update({
+      where: { enrollmentId: w.enrollmentId },
+      data: {
+        state: 'awaiting_offer',
+        offeredAt: null,
+        level: null,
+        readiness: null,
+        expectedLength: null,
+        payByAt: null,
+        monthCount: null,
+        paymentPlan: null,
+        monthsPaid: 0,
+        preferredDurationMinutes: 60,
+        preferredSessionCount: 40,
+      },
+    });
+    const { id: sundayId } = await database.availabilitySlot.create({
+      data: {
+        teacherUserId: w.teacherId,
+        dayOfWeek: 0,
+        startTimeLocal: new Date('1970-01-01T18:30:00Z'),
+        durationMinutes: 45,
+        timezone: CAIRO,
+        isActive: true,
+      },
+      select: { id: true },
+    });
+    await database.enrollmentSlot.createMany({
+      data: [
+        { enrollmentId: w.enrollmentId, slotId: w.slotId, dayOfWeek: 4, position: 1 },
+        { enrollmentId: w.enrollmentId, slotId: sundayId, dayOfWeek: 0, position: 2 },
+      ],
+    });
+    const teacher = await programmeGet('test').get(w.teacherId, { enrollmentId: w.enrollmentId });
+    expect(teacher.offerTerms).toMatchObject({
+      slotMinutes: 45,
+      maxSessionCount: 200,
+      times: [
+        { slotId: w.slotId, dayOfWeek: 4, startTimeLocal: '09:00', durationMinutes: 60 },
+        { slotId: sundayId, dayOfWeek: 0, startTimeLocal: '18:30', durationMinutes: 45 },
+      ],
+      preferences: { durationMinutes: 60, sessionCount: 40 },
+    });
+  });
+
+  // 006:T040 (owner-decisions §H 45, the owner's «تمام موافق» of 2026-12-03): the offer form lists the
+  // teacher's free regular times (his current times, a deactivated one and one another programme
+  // holds left out); after the offer swaps Sunday for Monday, both parties read the swap.
+  it('answers the teacher his free times, then both parties the offer’s swap (006:T040, §H 45)', async () => {
+    const w = await monthlyWorld({ card: false, endedAgoHours: 1 });
+    await database.programme.update({
+      where: { enrollmentId: w.enrollmentId },
+      data: {
+        state: 'awaiting_offer',
+        offeredAt: null,
+        level: null,
+        readiness: null,
+        expectedLength: null,
+        payByAt: null,
+        monthCount: null,
+        paymentPlan: null,
+        monthsPaid: 0,
+      },
+    });
+    const slot = async (dayOfWeek: number, isActive = true) =>
+      (
+        await database.availabilitySlot.create({
+          data: {
+            teacherUserId: w.teacherId,
+            dayOfWeek,
+            startTimeLocal: new Date('1970-01-01T18:30:00Z'),
+            durationMinutes: 60,
+            timezone: CAIRO,
+            isActive,
+          },
+          select: { id: true },
+        })
+      ).id;
+    const sundayId = await slot(0);
+    const mondayId = await slot(1);
+    const wednesdayId = await slot(3);
+    await slot(5, false);
+    await database.enrollmentSlot.createMany({
+      data: [
+        { enrollmentId: w.enrollmentId, slotId: w.slotId, dayOfWeek: 4, position: 1 },
+        { enrollmentId: w.enrollmentId, slotId: sundayId, dayOfWeek: 0, position: 2 },
+      ],
+    });
+    // Another enrollment holds Wednesday (the occupancy reads the slot's rows).
+    const other = await monthlyWorld({ card: false, endedAgoHours: 3 });
+    await database.enrollmentSlot.create({
+      data: { enrollmentId: other.enrollmentId, slotId: wednesdayId, dayOfWeek: 3, position: 1 },
+    });
+    const reads = programmeGet('test');
+    const terms = (await reads.get(w.teacherId, { enrollmentId: w.enrollmentId })).offerTerms;
+    expect(terms?.freeTimes).toEqual([
+      { slotId: mondayId, dayOfWeek: 1, startTimeLocal: '18:30', durationMinutes: 60 },
+    ]);
+    await reads.offer(
+      w.teacherId,
+      {
+        enrollmentId: w.enrollmentId,
+        level: 'يحفظ جزء عم',
+        readiness: 'جاهز',
+        expectedLength: 'عشرة أشهر',
+        durationMinutes: 45,
+        sessionCount: 40,
+        swappedTimes: [{ fromSlotId: sundayId, toSlotId: mondayId }],
+        idempotencyKey: randomUUID(),
+      },
+      { afterCommit: () => undefined },
+    );
+    const swaps = [
+      {
+        from: { slotId: sundayId, dayOfWeek: 0, startTimeLocal: '18:30', durationMinutes: 60 },
+        to: { slotId: mondayId, dayOfWeek: 1, startTimeLocal: '18:30', durationMinutes: 60 },
+      },
+    ];
+    expect((await reads.get(w.studentId, { enrollmentId: w.enrollmentId })).offer?.swaps).toEqual(
+      swaps,
+    );
+    expect((await reads.get(w.teacherId, { enrollmentId: w.enrollmentId })).offer?.swaps).toEqual(
+      swaps,
+    );
   });
 });

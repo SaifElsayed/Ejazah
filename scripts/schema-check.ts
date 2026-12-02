@@ -109,6 +109,8 @@ const AGGREGATE_NAMES_ALLOWED: ReadonlyMap<string, string> = new Map([
   ['programmes.month_count', "the offer's month count, frozen at the offer, a snapshot"],
   // 006:T036 (B-MW; SRS DEC-121, ERD rule 100): the student's preferred count, information only.
   ['programmes.preferred_session_count', "the student's stated preference, information only"],
+  // 006:T040 (B-MW; owner-decisions §H 52 (3), ERD rule 102): the same, held until the programme.
+  ['slot_holds.preferred_session_count', "the student's stated preference, information only"],
 ]);
 
 // Prisma's own bookkeeping table: its columns are Prisma's, not this schema's.

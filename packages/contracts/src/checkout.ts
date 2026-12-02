@@ -12,7 +12,7 @@
 // checkout's address leaves the server only on `pay`, `retry` and `continue` (data-model §2.4.1).
 import { z } from 'zod';
 
-import { sessionPreview, weeklySlotIds } from './booking.js';
+import { holdPreferences, sessionPreview, weeklySlotIds } from './booking.js';
 import { subjectSummary } from './catalog.js';
 import { idempotencyKey } from './idempotency-key.js';
 import { calendarDate, timeZone } from './onboarding.js';
@@ -92,13 +92,16 @@ export const enrollmentSession = z.object({
 /**
  * 006:T039 (B-MW lane c1; SRS DEC-121; FR-766): the package and the student's weekly times,
  * `slotIds`, one to seven. An app built before sends one `slotId`, read as one time (R-API-9: the
- * field stays, now optional); never both. The server reads them through `holdSlotIdsOf`.
+ * field stays, now optional); never both. The server reads them through `holdSlotIdsOf`. 006:T040
+ * (§H 52 (3)): the student's optional preferences, carried on the hold to the programme.
  */
 export const checkoutHoldInput = z
   .object({
     packageId: z.uuid(),
     slotIds: weeklySlotIds.optional(),
     slotId: z.uuid().optional(),
+    // 006:T040 (owner-decisions §H 52 (3), Q-d2 (a)): optional, additive (R-API-9).
+    preferences: holdPreferences.optional(),
     idempotencyKey,
   })
   .refine(({ slotIds, slotId }) => (slotIds === undefined) !== (slotId === undefined), {

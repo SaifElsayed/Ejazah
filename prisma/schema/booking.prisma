@@ -47,6 +47,11 @@ model SlotHold {
   // migration's trigger (`slot_holds_own_group`), so the column has no default the schema can state.
   // One active group per student: the per-student unique sits on the lead hold (`id = group_id`).
   groupId       String             @default(dbgenerated()) @map("group_id") @db.Uuid
+  // 006:T040 (B-MW lane d; owner-decisions §H 52 (3), Q-d2 (a); ERD changelog row 98, §15 rule 102):
+  // the student's preferences at `checkout.hold`, on a programme package's lead hold only, copied to
+  // the programme when it starts; information only, the length 30, 45 or 60, the count at least 1.
+  preferredDurationMinutes Int? @map("preferred_duration_minutes") @db.SmallInt
+  preferredSessionCount    Int? @map("preferred_session_count") @db.SmallInt
 
   slot       AvailabilitySlot @relation(fields: [slotId], references: [id])
   package    Package          @relation(fields: [packageId], references: [id])

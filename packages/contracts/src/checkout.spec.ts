@@ -28,7 +28,9 @@ import {
   enrollmentStatus,
   paymentStatus,
 } from './checkout.js';
+import { MAX_PREFERRED_SESSION_COUNT } from './booking.js';
 import { idempotentProcedures, isIdempotentProcedure } from './idempotent-procedures.js';
+import { MAX_PROGRAMME_SESSION_COUNT } from './programme.js';
 
 const ids = {
   subject: '0199d0a0-0000-7000-8000-000000000051',
@@ -619,5 +621,43 @@ describe('checkout.hold takes the weekly times (006:T039)', () => {
         JSON.stringify(body),
       ).toBe(false);
     }
+  });
+});
+
+// 006:T040 (B-MW lane d; owner-decisions §H 52 (3), Q-d2 (a), 2026-12-03; the owner's Q-9): the
+// student's preferences at the hold, both optional, information only: the length 30, 45 or 60, the
+// count 1 to the offer's most (recitation's 4 × N is the server's, which knows N).
+describe('checkout.hold takes the student’s preferences (006:T040, §H 52 (3))', () => {
+  const hold = (preferences: unknown) =>
+    checkoutHoldInput.safeParse({
+      packageId: ids.package,
+      slotIds: [ids.slot],
+      preferences,
+      idempotencyKey: attempt,
+    });
+
+  it('red first: takes a length and a count, either alone, and none', () => {
+    expect(hold({ durationMinutes: 45, sessionCount: 40 }).data?.preferences).toEqual({
+      durationMinutes: 45,
+      sessionCount: 40,
+    });
+    expect(hold({ durationMinutes: 30 }).success).toBe(true);
+    expect(hold({ sessionCount: MAX_PROGRAMME_SESSION_COUNT }).success).toBe(true);
+    expect(hold(undefined).success).toBe(true);
+  });
+
+  it('red first: refuses another length, a count below one or above the offer’s most, a fraction', () => {
+    for (const preferences of [
+      { durationMinutes: 50 },
+      { sessionCount: 0 },
+      { sessionCount: MAX_PROGRAMME_SESSION_COUNT + 1 },
+      { sessionCount: 2.5 },
+    ]) {
+      expect(hold(preferences).success, JSON.stringify(preferences)).toBe(false);
+    }
+  });
+
+  it('red first: bounds the count by the offer’s most, programme.ts’ own', () => {
+    expect(MAX_PREFERRED_SESSION_COUNT).toBe(MAX_PROGRAMME_SESSION_COUNT);
   });
 });

@@ -15,6 +15,7 @@
 // it already holds, over the sessions generation would write, and takes the refusal branch
 // (`slot_unavailable`, a case) when one would overlap, re-holding nothing; the branch converting a
 // still-active hold reads none. Over the real tables: `tests/db-integrity/remedy-reservations.spec.ts`.
+import { addDays } from '@ijazah/time';
 import { describe, expect, it } from 'vitest';
 
 import type { LockedEnrollment } from '../modules/booking/index.js';
@@ -1361,8 +1362,111 @@ describe('confirm-enrollment: N weekly times (006:T039; ADR 0028 D4)', () => {
         sessions: [{ sequenceNumber: 5, endsAt: new Date('2026-12-03T08:00:00Z') }],
       }),
     );
+    // 006:T040 (SRS DEC-122): two times make a month of 8, so month 2 of the offer's 10 is its last 2.
     expect(recorded.calls).toContain(
-      'generate 4 from 6 months 2,2,2,2 after 2026-12-03T08:00:00.000Z lead 0',
+      'generate 2 from 6 months 2,2 after 2026-12-03T08:00:00.000Z lead 0',
     );
+  });
+});
+
+// 006:T040 of specs/006-programme (B-MW lane d; SRS DEC-122; FR-BOOK-16's note of 2026-12-02; spec
+// FR-772; ADR 0024 D2's note): a month is four sessions per weekly time, on both tracks, so the job
+// numbers the offer's sessions into months of 4 × N, N the enrollment's current times read under the
+// locks; the months are ⌈count ÷ 4N⌉, the last the remainder.
+describe('confirm-enrollment: a month of 4 × N sessions (006:T040; DEC-122)', () => {
+  const programmeOf = (state: 'offered' | 'active') => ({
+    status: 'confirmed' as const,
+    activeHoldId: null,
+    confirmed: true,
+    confirmingPaymentId: OTHER_PAYMENT,
+    // The offer's 10 sessions and the assessment.
+    snapshotSessionCount: 11,
+    snapshotDurationMinutes: 60,
+    programmeState: state,
+  });
+  const assessment = [{ sequenceNumber: 1, endsAt: new Date('2026-10-29T08:00:00Z') }];
+  const TUESDAY = {
+    slotId: '019a4a00-0000-7000-8000-000000000009',
+    dayOfWeek: 2,
+    startTimeLocal: '09:00:00',
+  };
+  const THREE = [THURSDAY, SUNDAY, TUESDAY];
+
+  it('numbers the rest in full into months of 8 at N = 2: 8 of month 1, 2 of month 2', async () => {
+    const recorded = await run(
+      paid({
+        kind: 'rest_in_full',
+        times: [THURSDAY, SUNDAY],
+        enrollment: programmeOf('offered'),
+        sessions: assessment,
+      }),
+    );
+    expect(recorded.calls).toContain(
+      'generate 10 from 2 months 1,1,1,1,1,1,1,1,2,2 after 2026-11-03T08:00:00.000Z lead 24',
+    );
+  });
+
+  it('generates month 1’s 8 sessions at N = 2', async () => {
+    const recorded = await run(
+      paid({
+        kind: 'instalment',
+        instalmentMonth: 1,
+        times: [THURSDAY, SUNDAY],
+        enrollment: programmeOf('offered'),
+        sessions: assessment,
+      }),
+    );
+    expect(recorded.calls).toContain(
+      'generate 8 from 2 months 1,1,1,1,1,1,1,1 after 2026-11-03T08:00:00.000Z lead 24',
+    );
+  });
+
+  it('generates month 2’s remainder at N = 2: the offer’s last 2 sessions, from 10', async () => {
+    const monthOne = Array.from({ length: 9 }, (_, index) => ({
+      sequenceNumber: index + 1,
+      endsAt: new Date(addDays(new Date('2026-11-01T08:00:00Z'), index)),
+    }));
+    const recorded = await run(
+      paid({
+        kind: 'instalment',
+        instalmentMonth: 2,
+        times: [THURSDAY, SUNDAY],
+        enrollment: programmeOf('active'),
+        processed: [{ kind: 'instalment', instalmentMonth: 1 }],
+        sessions: monthOne,
+      }),
+    );
+    expect(recorded.calls).toContain(
+      'generate 2 from 10 months 2,2 after 2026-11-09T08:00:00.000Z lead 0',
+    );
+  });
+
+  it('holds the whole offer of 10 in month 1 at N = 3 (a month of 12)', async () => {
+    const recorded = await run(
+      paid({
+        kind: 'instalment',
+        instalmentMonth: 1,
+        times: THREE,
+        enrollment: programmeOf('offered'),
+        sessions: assessment,
+      }),
+    );
+    expect(recorded.calls).toContain(
+      'generate 10 from 2 months 1,1,1,1,1,1,1,1,1,1 after 2026-11-03T08:00:00.000Z lead 24',
+    );
+  });
+
+  it('refuses a month past ⌈count ÷ 4N⌉ as duplicate_payment: month 2 of 10 sessions at N = 3', async () => {
+    const recorded = await run(
+      paid({
+        kind: 'instalment',
+        instalmentMonth: 2,
+        times: THREE,
+        enrollment: programmeOf('active'),
+        processed: [{ kind: 'instalment', instalmentMonth: 1 }],
+        sessions: assessment,
+      }),
+    );
+    expect(recorded.calls).toEqual([...PREAMBLE, 'case duplicate_payment', 'mark confirmed']);
   });
 });
