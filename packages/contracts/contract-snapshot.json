@@ -196,6 +196,12 @@
         "rejected",
         "revoked",
         "suspended"
+      ],
+      "weeklyTimesRefusal": [
+        "weekly_times_above_cap",
+        "weekly_times_disabled",
+        "weekly_times_mixed_zones",
+        "weekly_times_same_day"
       ]
     },
     "prisma": {
@@ -417,6 +423,8 @@
         "revoked",
         "suspended"
       ],
+      "TimeRequestKind": ["next_add", "next_swap", "swap"],
+      "TimeRequestState": ["accepted", "cancelled", "expired", "open", "refused", "withdrawn"],
       "UserReportContext": ["chat", "profile", "session"],
       "UserReportStatus": ["actioned", "dismissed", "open"],
       "VerificationCallOutcome": ["suitable", "unsuitable"],
@@ -3667,7 +3675,7 @@
           "$": { "type": "object" },
           "$.confirmation": {
             "type": "string",
-            "values": ["turn off", "turn on", "إيقاف", "تشغيل"]
+            "values": ["Change", "turn off", "turn on", "إيقاف", "تشغيل", "تغيير"]
           },
           "$.idempotencyKey": { "required": true, "type": "string" },
           "$.key": { "required": true, "type": "string" },
@@ -4415,6 +4423,7 @@
         "kind": "query",
         "output": {
           "$": { "type": "object" },
+          "$.maxWeeklyTimes": { "type": "integer" },
           "$.slots": { "required": true, "type": "array" },
           "$.slots[]": { "type": "object" },
           "$.slots[].dayOfWeek": { "required": true, "type": "integer" },
@@ -4609,7 +4618,9 @@
           "$": { "type": "object" },
           "$.idempotencyKey": { "required": true, "type": "string" },
           "$.packageId": { "required": true, "type": "string" },
-          "$.slotId": { "required": true, "type": "string" }
+          "$.slotId": { "type": "string" },
+          "$.slotIds": { "type": "array" },
+          "$.slotIds[]": { "type": "string" }
         },
         "kind": "mutation",
         "output": {
