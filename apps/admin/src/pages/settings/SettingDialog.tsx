@@ -12,8 +12,8 @@
 // 006:T038 (SRS DEC-126; FR-788; the owner's §D 28, 2026-12-02): every change takes the top switches'
 // three steps (`SwitchDialog`, the free offer's pieces): a confirm, where the value is typed in its
 // shape and the next step waits for a value; the typed word in the panel's language, «تغيير» /
-// "Change" (the change's own button word), checked here only, since the server checks a word on a
-// top switch alone and none is sent; then what happens: the value now → the new one, the effect,
+// "Change" (the change's own button word), sent as `confirmation` and checked by the server on
+// every key (the review of d458a816); then what happens: the value now → the new one, the effect,
 // and the mandatory reason. Only the last step sends.
 import { adminReason } from '@ijazah/contracts/admin';
 import { useMutation } from '@tanstack/react-query';
@@ -59,6 +59,7 @@ export function SettingDialog({
   const change = useSettingChange();
   const stepped = useStepped();
   const [typed, setTyped] = useState('');
+  const word = t('admin.settings.change');
   const [idempotencyKey] = useState(mintIdempotencyKey);
   const [draft, setDraft] = useState<Draft>(() => draftOf(setting));
   const [reason, setReason] = useState('');
@@ -69,13 +70,20 @@ export function SettingDialog({
     mutationFn: (asked: {
       readonly value: NonNullable<SettingRow['value']>;
       readonly reason: string;
-    }) => change({ key: setting.key, value: asked.value, reason: asked.reason, idempotencyKey }),
+    }) =>
+      change({
+        key: setting.key,
+        value: asked.value,
+        reason: asked.reason,
+        // 006:T038 (DEC-126; the review of d458a816): the typed word, checked by the server.
+        confirmation: word as NonNullable<Parameters<typeof change>[0]['confirmation']>,
+        idempotencyKey,
+      }),
   });
 
   // 006:T002 (Q-6): the setting's unit, so an amount is typed in pounds and sent in piasters.
   const value = noLimit ? 0 : parsedDraft(setting, draft);
   const valued = value !== undefined && value !== null;
-  const word = t('admin.settings.change');
   const trimmed = reason.trim();
   const sendable = valued && trimmed !== '' && trimmed.length <= REASON_MAX;
   const bounds = boundsText(t, locale, setting);

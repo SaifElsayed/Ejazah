@@ -99,17 +99,28 @@ export const adminSettingsListOutput = z.object({
 });
 
 /**
- * 006:T033 (FR-763, FR-736's words, Q-f6): a top switch's typed word, either language's, the free
- * offer's own words reused: «تشغيل» / `turn on` to set 1, «إيقاف» / `turn off` to set 0.
+ * 006:T038 (SRS DEC-126; FR-788; the review of d458a816): the typed word of a change of any key that
+ * is not a top switch, either language's, the panel's own «تغيير» / `Change`.
  */
-export const settingSwitchWord = z.union([freeOfferStartWord, freeOfferEndWord]);
+export const settingChangeWord = z.enum(['تغيير', 'Change']);
+
+/**
+ * 006:T033 (FR-763, FR-736's words, Q-f6): a top switch's typed word, either language's, the free
+ * offer's own words reused: «تشغيل» / `turn on` to set 1, «إيقاف» / `turn off` to set 0. 006:T038
+ * (DEC-126): with the change's word (`settingChangeWord`) for every other key. Additive.
+ */
+export const settingSwitchWord = z.union([freeOfferStartWord, freeOfferEndWord, settingChangeWord]);
 
 export const adminSettingsUpdateInput = z.object({
   key: settingKey,
   value: settingValue,
   reason: adminReason,
   idempotencyKey,
-  /** 006:T033 (FR-763): the typed word, required by the server on a top switch only. Additive. */
+  /**
+   * 006:T033 (FR-763): the typed word. 006:T038 (DEC-126): required by the server on every key, a top
+   * switch its action's word, any other key the change's; optional here so that the server's refusal
+   * (`confirmation_word`) names it. Additive.
+   */
   confirmation: settingSwitchWord.optional(),
 });
 
@@ -120,7 +131,8 @@ export const settingUpdateRefusal = z.enum(['unknown', 'invalid', 'out_of_bounds
 
 /**
  * 006:T033 (FR-763): a top switch's change with no word, or with the other action's word: a
- * VALIDATION_FAILED detail on the path `confirmation`, nothing written and no audit entry.
+ * VALIDATION_FAILED detail on the path `confirmation`, nothing written and no audit entry. 006:T038
+ * (DEC-126): any other key's change with no word, or with a switch's word, the same.
  */
 export const settingWordRefusal = z.enum(['confirmation_word']);
 

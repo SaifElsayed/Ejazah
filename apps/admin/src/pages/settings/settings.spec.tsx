@@ -383,6 +383,7 @@ describe('a change (FR-624: a reason, audited before and after)', () => {
         value,
         reason: 'تعديل بعد المراجعة',
         idempotencyKey: expect.any(String),
+        confirmation: 'تغيير',
       });
       await waitFor(() => expect(api.settings.list.query).toHaveBeenCalledTimes(2));
     },
@@ -771,6 +772,7 @@ describe('the «no limit» check of the free assessment’s N days and daily cap
       value: 0,
       reason: 'بلا حد للأيام',
       idempotencyKey: expect.any(String),
+      confirmation: 'تغيير',
     });
   });
 
@@ -791,6 +793,7 @@ describe('the «no limit» check of the free assessment’s N days and daily cap
       value: 25,
       reason: 'حد يومي',
       idempotencyKey: expect.any(String),
+      confirmation: 'تغيير',
     });
   });
 
@@ -804,8 +807,8 @@ describe('the «no limit» check of the free assessment’s N days and daily cap
 // 006:T038 (SRS DEC-126; FR-788; the owner's §D 28, 2026-12-02): every change of a setting takes the
 // top switches' three steps: a confirm (the value typed in the setting's shape), the typed word in the
 // panel's language («تغيير» / "Change"), then what happens: the value now → the new one, the change's
-// effect and the mandatory reason. Only the last step sends, with no word on the wire (the server
-// checks a word on a top switch only).
+// effect and the mandatory reason. Only the last step sends, with the word as `confirmation`, which
+// the server checks on every key (the review of d458a816).
 describe('every change in three steps (006:T038; DEC-126, FR-788)', () => {
   async function openChange(t: Translate) {
     const row = await rowOf(holdTtl, t);
@@ -867,7 +870,7 @@ describe('every change in three steps (006:T038; DEC-126, FR-788)', () => {
     );
   });
 
-  it('step 3, what happens: the value now → the new, the effect and the mandatory reason; sent once with no word, in both languages', async () => {
+  it('step 3, what happens: the value now → the new, the effect and the mandatory reason; sent once with the word, in both languages', async () => {
     const apis: ReturnType<typeof fakeApi>[] = [];
     await inBothLocales(
       () => {
@@ -904,6 +907,7 @@ describe('every change in three steps (006:T038; DEC-126, FR-788)', () => {
           value: 12,
           reason: 'تعديل بعد المراجعة',
           idempotencyKey: expect.any(String),
+          confirmation: t('admin.settings.change'),
         });
       },
     );
