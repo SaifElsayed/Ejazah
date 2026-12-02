@@ -250,13 +250,9 @@ const notificationWriter = notifications.createNotificationWriter({
 // programme the worker closes has its card deleted and writes its line as the API's does.
 const enrollmentSide = booking.createEnrollmentSide({
   settings,
-  // 006:T028 of specs/006-programme (B-FA; SRS DEC-116, FR-754): a recitation package's renewal at its
-  // end, opened by the close hook's `completed` close (the completion runs here).
-  programmes: {
-    deleteProgrammeCard: payments.deleteProgrammeCard,
-    log,
-    renewal: booking.createRenewals({ settings, log }).atEnd,
-  },
+  // 006:T028, PR #165 r1 Major 1: the close hook opens no renewal; the `advance-programmes` sweep
+  // below does, in a transaction of its own (`programmeSweepOver`'s renewals).
+  programmes: { deleteProgrammeCard: payments.deleteProgrammeCard, log },
 });
 const completion = sessions.createCompletion({ enrollments: enrollmentSide, settings });
 

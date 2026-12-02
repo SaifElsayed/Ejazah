@@ -11,7 +11,9 @@
 // open item»); then payments' `deleteProgrammeCard`, handed in (booking imports no payments, R-208;
 // R-API-6: each module writes its own tables), once per programme closed: since T013 it deletes the
 // card's row, its call asserted by the specs. One info line per programme closed, its id and the
-// reason only. An enrollment that is no programme, or one already closed, is not touched.
+// reason only. An enrollment that is no programme, or one already closed, is not touched. It opens
+// no renewal (PR #165 r1 Major 1): a recitation renewal at the package's end is the
+// `advance-programmes` sweep's, in a transaction of its own (`renewals.service.ts`' `openAtEnd`).
 //
 // THE LOCKS (kernel.md, 006:T008's row). The caller holds the programmes' rows, taken before the
 // enrollments' (`lockRows(tx, 'programmes', …)`, the one order: … `slot_holds`, `programmes`,
@@ -96,12 +98,6 @@ export interface ProgrammeCloseDependencies {
   /** The database's clock on the transaction (`clock_timestamp()`), the close's instant. */
   readonly clock?: (tx: Transaction) => Promise<Date>;
   readonly store?: ProgrammeCloseStore;
-  /**
-   * 006:T028 (B-FA; SRS DEC-116, FR-754; the owner's Q-r1 (a)): a `completed` close's renewal, opened
-   * when the recitation package's renewal switch is on (`renewals.service.ts`' `atEnd`), bound by
-   * the composition roots; none where a caller binds none.
-   */
-  readonly renewal?: (tx: Transaction, endedEnrollmentId: string) => Promise<void>;
 }
 
 /**
@@ -128,8 +124,6 @@ export async function closeProgrammes(
   for (const enrollmentId of closed) {
     await dependencies.deleteProgrammeCard(tx, enrollmentId);
     dependencies.log.info({ enrollmentId, reason: cause }, 'A programme was closed');
-    // 006:T028 (FR-754): at the package's end, its renewal, on the completion's transaction.
-    if (cause === 'completed') await dependencies.renewal?.(tx, enrollmentId);
   }
   return closed;
 }

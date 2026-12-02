@@ -7,7 +7,11 @@
 // world whose steps read the state they move from.
 import { describe, expect, it } from 'vitest';
 
-import { ADVANCE_PROGRAMMES, advanceProgrammes, type ProgrammeSweep } from './advance-programmes.js';
+import {
+  ADVANCE_PROGRAMMES,
+  advanceProgrammes,
+  type ProgrammeSweep,
+} from './advance-programmes.js';
 import { runOnceAndTwice } from './double-run.js';
 import { EVERY_MINUTE } from './expire-cancellation-requests.js';
 
@@ -72,7 +76,31 @@ function sweepOf(world: World, change: Partial<ProgrammeSweep> = {}): ProgrammeS
       world.order = 'answered';
       return 'paid';
     },
+    // PR #165 r1 Major 1: no renewal due unless a case says so.
+    renewals: { due: async () => ({ due: [], next: undefined }), openAtEnd: async () => 'none' },
     ...change,
+  };
+}
+
+// PR #165 r1 Major 1 (kernel.md's renewal-at-the-end row): after the programmes, the renewals' page
+// (booking's `renewalsDue`), each due row's `openAtEnd` in turn, a suspended one left out as on the
+// first page, paged by the page's own cursor; one row's failure logged by its id and reported.
+const R1 = '019a4a00-0000-7000-8000-0000000000b1';
+const R2 = '019a4a00-0000-7000-8000-0000000000b2';
+
+/** The renewals' stand-in: two pages, the first with a suspended row (C), its steps recorded. */
+function renewalsOf(world: World, failOn?: string): ProgrammeSweep['renewals'] {
+  const name = (id: string) => (id === R1 ? 'R1' : id === R2 ? 'R2' : 'C');
+  return {
+    due: async (after) => {
+      world.calls.push(`renewals after ${after === undefined ? '-' : name(after)}`);
+      return after === undefined ? { due: [R1, C], next: C } : { due: [R2], next: undefined };
+    },
+    openAtEnd: async (id) => {
+      world.calls.push(`openAtEnd ${name(id)}`);
+      if (id === failOn) throw new Error('renewal boom');
+      return 'renewal_opened';
+    },
   };
 }
 
@@ -144,6 +172,25 @@ describe('advance-programmes (006:T015; R-508)', () => {
     expect(world.lines).toEqual([{ enrollmentId: A }]);
     expect(world.errors.map(({ message }) => message)).toEqual(['boom']);
     expect(world.calls).toContain('step due');
+  });
+
+  it('red first: after the programmes, runs the renewals’ step per due row, none for a suspended one, page after page', async () => {
+    const world = fresh();
+    await jobOver(world, { renewals: renewalsOf(world) }).handle({});
+    expect(world.calls.slice(world.calls.indexOf('charge after commit') + 1)).toEqual([
+      'renewals after -',
+      'openAtEnd R1',
+      'renewals after C',
+      'openAtEnd R2',
+    ]);
+  });
+
+  it('red first: one renewal’s failure is logged by its id and reported; the next still runs', async () => {
+    const world = fresh();
+    await jobOver(world, { renewals: renewalsOf(world, R1) }).handle({});
+    expect(world.lines).toEqual([{ enrollmentId: R1 }]);
+    expect(world.errors.map(({ message }) => message)).toEqual(['renewal boom']);
+    expect(world.calls).toContain('openAtEnd R2');
   });
 
   it('double run: the second run records nothing more and calls the gateway no second time (R-API-14)', async () => {

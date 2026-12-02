@@ -99,6 +99,8 @@ const SETTINGS: Record<string, number> = {
   programme_pay_reminder_hours: 12,
   programme_offer_hours: 24,
   assessment_not_held_answer_hours: 48,
+  // PR #165 r1 Minor 1: the renewal's quote, the first weekly time the lead after its opening.
+  first_session_lead_hours: 12,
 };
 const settings = {
   read: async <T>(key: string, schema: { parse(value: unknown): T }): Promise<T> => {

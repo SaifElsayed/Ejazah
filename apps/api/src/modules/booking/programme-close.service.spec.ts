@@ -89,6 +89,29 @@ describe('the close hook (006:T008, R-510, Q-2 (a))', () => {
       [{ enrollmentId: PROGRAMME, reason: 'teacher_suspended' }, 'A programme was closed'],
     ]);
   });
+
+  // PR #165 r1 Major 1 (kernel.md's renewal-at-the-end row): the completion's transaction writes no
+  // renewal; the `advance-programmes` sweep opens it in a transaction of its own. A renewal entry
+  // handed in as before (the binding 581dc974 had) is never called.
+  it('a completed close opens no renewal on its transaction', async () => {
+    const renewed: string[] = [];
+    const dependencies = {
+      deleteProgrammeCard: async () => undefined,
+      log: { info: () => undefined },
+      clock: async () => NOW,
+      store: {
+        closeProgrammeRows: async (_tx: Transaction, ids: readonly string[]) => [...ids],
+        withdrawOpenRequests: async () => 0,
+      },
+      renewal: async (_tx: Transaction, id: string) => {
+        renewed.push(id);
+      },
+    } as Parameters<typeof closeProgrammes>[3];
+    await expect(closeProgrammes(tx, [PROGRAMME], 'completed', dependencies)).resolves.toEqual([
+      PROGRAMME,
+    ]);
+    expect(renewed).toEqual([]);
+  });
 });
 
 // 006:T029 of specs/006-programme (B-FA; SRS DEC-118; FR-744, FR-757, FR-758; the owner's Q-d3 (a)
