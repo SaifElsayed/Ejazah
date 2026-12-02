@@ -63,6 +63,7 @@ const change = (key: string, value: number) => ({
   value,
   reason: REASON,
   idempotencyKey: `settings-cross-${key}-${value}`,
+  confirmation: 'تغيير' as const,
 });
 
 async function refusalOf(call: Promise<unknown>): Promise<DomainError> {

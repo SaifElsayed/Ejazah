@@ -552,11 +552,11 @@ describe(
           await held;
           return answer;
         },
-      }).settings.update({ key: CUTOFF, value: 160, reason: REASON, idempotencyKey: freshKey() });
+      }).settings.update({ key: CUTOFF, value: 160, reason: REASON, idempotencyKey: freshKey(), confirmation: 'تغيير' });
       await firstChanged;
 
       const secondCall = callerAs(second)
-        .settings.update({ key: DAYS, value: 3, reason: REASON, idempotencyKey: freshKey() })
+        .settings.update({ key: DAYS, value: 3, reason: REASON, idempotencyKey: freshKey(), confirmation: 'تغيير' })
         .then(
           () => undefined,
           (error: unknown) => error,
