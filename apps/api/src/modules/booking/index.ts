@@ -623,3 +623,11 @@ export {
 // caller holding the programme's row, then the enrollment's; `free-booking.spec.ts` closes a free
 // assessment «not continued» through it, as the programme's own paths do.
 export { endProgramme, type ProgrammeEndReason } from './programme-close.service.js';
+// 006:T039 (B-MW lane c1; ADR 0028 D1; SRS DEC-121): an enrollment's weekly times from
+// `enrollment_slots`, current in the student's order and the replaced ones still held; sessions'
+// generation, restore and make-up read them through this entry (lane c2).
+export {
+  type EnrollmentTime,
+  type EnrollmentTimes,
+  enrollmentTimes,
+} from './enrollment-slots.repository.js';
