@@ -512,9 +512,10 @@ the refusal while the recitation path stays open.
 5. **Given** the teacher's offer form, **When** it is sent with empty notes, blank notes or notes above 1,000
    characters, **Then** `VALIDATION_FAILED`, nothing written; the field shows its track's hint and «تظهر هذه الملاحظات
    للطالب.».
-6. **Given** an earlier offer of the pair with notes, **When** the teacher opens the offer of a package booked again,
-   **Then** the last notes are prefilled and editable; the sent text is the new programme's notes and the earlier
-   programme's notes are unchanged.
+6. **Given** an earlier offer of the pair on the same track with notes, **When** the teacher opens the offer of a
+   package booked again, **Then** the last notes of that track are prefilled and editable; the sent text is the new
+   programme's notes and the earlier programme's notes are unchanged. **Given** the pair's latest notes are on the
+   other track, **Then** only the same track's last notes are prefilled (§I 51).
 7. **Given** an offer sent, **When** the student opens it and an administrator opens the programme, **Then** both see
    the notes; another teacher or another student is refused as today (both gender directions).
 8. **Given** a programme written before T046 with a level, a readiness and an expected length, **When** the migration
@@ -1074,8 +1075,26 @@ decisions of 2026-12-03, `owner-decisions.md` §I 46–48; `tasks.md` T046)**
   MUST be false and an ijazah-track `booking.programme.bookAgain` MUST be refused `CONFLICT` `feature_off`, the switch
   read under the booking's locks with its other settings, so a booking racing a turn-off either commits whole or is
   refused with nothing written; a programme booked before MUST go on (its offer sent and paid). `book_again_enabled`
-  MUST then govern the recitation track only; neither switch reads the other (DEC-127 A3). *(open: the switch's Arabic
-  label and its window's text wait for the owner's approval.)*
+  MUST then govern the recitation track only; neither switch reads the other (DEC-127 A3).
+  > *(2026-12-03, the strings approved by the owner's «موافق», `owner-decisions.md` §I 50; the English to match.)*
+  > The labels: `book_again_enabled` «حجز باقة تسميع جديدة مع المعلم نفسه دون جلسة تقييم» ("Booking a new recitation
+  > package with the same teacher with no assessment session"); `ijazah_book_again_enabled` «حجز باقة إجازة جديدة مع
+  > المعلم نفسه دون جلسة تقييم» ("Booking a new ijazah package with the same teacher with no assessment session").
+  > The new switch's window, four lines:
+  > 1. «يسمح للطالب الذي حضر جلسة تقييم في مسار الإجازة مع معلم من قبل بأن يحجز باقة إجازة جديدة مع المعلم نفسه دون
+  >    جلسة تقييم جديدة، وتُحجز له المواعيد الأسبوعية التي اختارها إلى أن يدفع.» ("Lets a student who has already
+  >    attended an ijazah-track assessment session with a teacher book a new ijazah package with the same teacher with
+  >    no new assessment session; the weekly times they chose are held for them until they pay.")
+  > 2. «عند الإيقاف: يختفي زر «احجز مجددًا» لباقات الإجازة من التطبيق، ويرفض الخادم أي حجز جديد بهذه الطريقة.» ("When
+  >    turned off: the «Book again» button for ijazah packages disappears from the app, and the server refuses any new
+  >    booking made this way.")
+  > 3. «الحجز الذي تم قبل الإيقاف يبقى كما هو، ويستطيع الطالب أن يدفعه.» ("A booking made before it was turned off
+  >    stays as it is, and the student can pay it.")
+  > 4. «عند التشغيل: يظهر الزر مرة أخرى لكل طالب حضر جلسة تقييم إجازة مع المعلم.» ("When turned on: the button shows
+  >    again for every student who attended an ijazah assessment session with the teacher.")
+  >
+  > In the old switch's window, «موعد المعلم الأسبوعي» becomes «المواعيد الأسبوعية التي اختارها» ("The teacher's
+  > weekly time is held" becomes "The weekly times they chose are held").
 - **FR-794**: Every offer (FR-705), on both tracks, MUST carry one field, `assessmentNotes` («ملاحظات التقييم»),
   replacing the level, the readiness and the expected length: trimmed, required, 1 to 1,000 characters, not blank;
   else `VALIDATION_FAILED`, nothing written. The form MUST show its track's hint, ijazah «مثال: مستوى الإتقان، وسلامة
@@ -1085,11 +1104,11 @@ decisions of 2026-12-03, `owner-decisions.md` §I 46–48; `tasks.md` T046)**
   programme's panel, and to no one else: every read that returns them stays behind today's ownership and visibility
   guards, attacked in both gender directions (DEC-128).
 - **FR-796**: The notes MUST stay with the student–teacher pair: the teacher's offer read of a programme booked again
-  MUST answer the pair's last notes (the notes of the pair's programme with the latest `offered_at` whose notes are set,
-  read on the path the book-again rule already reads), and the form MUST prefill them, editable; the text sent is the
-  new programme's own and the earlier programmes' notes are unchanged. An offer after an assessment starts empty, the
-  owner's words naming the offer booked again only (DEC-128). *(open: the pair's last notes are read across both
-  tracks, as the owner said «the pair»; reading them per track waits for his word.)*
+  MUST answer the pair's last notes on the same track (the notes of the pair's programme on that track with the latest
+  `offered_at` whose notes are set, read on the path the book-again rule already reads; the owner's «موافق» on (a),
+  2026-12-03, `owner-decisions.md` §I 51), and the form MUST prefill them, editable; the text sent is the new
+  programme's own and the earlier programmes' notes are unchanged. Notes of the other track are never prefilled. An
+  offer after an assessment starts empty, the owner's words naming the offer booked again only (DEC-128).
 - **FR-797**: The rows written before T046 MUST keep their words: the migration writes each programme's notes from its
   level, readiness and expected length, the set ones joined by a line break in that order (none set: NULL), stops if
   a joined text is above 1,000 characters, then drops the three columns; no row is deleted (the old three are test data

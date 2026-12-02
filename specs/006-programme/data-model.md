@@ -309,8 +309,9 @@ DEC-128; ERD changelog row 97, §15 rule 101 (rule 78 as amended); spec FR-791 t
   that order (none set: NULL); the migration stops on a joined text above 1,000 characters. Then the three columns and
   `programmes_offer_words_check` are dropped (the old three are test data only, the owner's words).
 - The pair's last notes: the teacher's offer read of a programme booked again (`assessment_kind = 'none'`) answers the
-  notes of the pair's programme (the same student and teacher on `enrollments`, not deleted) with the latest
-  `offered_at` whose notes are set, read on the path `pairProgrammesOf` already reads; no new index (R-DB-9). The
+  notes of the pair's programme on the same track (the same student and teacher on `enrollments`, not deleted, and
+  `programmes.track` equal to the new programme's) with the latest `offered_at` whose notes are set (the owner's
+  «موافق» on (a), 2026-12-03, `owner-decisions.md` §I 51), read on the path `pairProgrammesOf` already reads; no new index (R-DB-9). The
   teacher's sent text is the new programme's own; the earlier rows are never changed.
 - An ijazah programme booked again is a `none` programme as on recitation (no session 1, no fee); its plan is
   `in_full` or `monthly`. Its `teacher_share_percent`, `assessment_teacher_percent` and `half_release_percent` are

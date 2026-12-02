@@ -1674,17 +1674,20 @@ causes: `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disable
   of 2026-12-03), with a spec; both plans with no fee (a `none` programme, the fee 0), the owner's numbers as specs (40 × 250 =
   10,000, N = 2 → 5 × 2,000; in full 10,000); the profile's book-again answer per track; kernel.md's `bookAgain` row.
   **The notes**: the contracts' `assessmentNotes` (1–1,000) on the offer's input and output and the pair's last notes
-  on the teacher's offer read (nullable, additive), the old three fields kept deprecated (R-API-9; FR-797, the
+  on the same track on the teacher's offer read (nullable, additive; the pair's programme on that track with the latest
+  `offered_at` whose notes are set; §I 51), the old three fields kept deprecated (R-API-9; FR-797, the
   reviewer's ruling of 2026-12-03: optional on output if `contract:snapshot --check` accepts it, else required and each
   carrying the notes' text; removed in a later task after the store's minimum build moves; no `--no-verify`, no hand
   edit to the snapshot); the API writes and reads them; the admin programme panel shows them; the
   mobile teacher's offer form (one field, its track's hint and «تظهر هذه الملاحظات للطالب.», prefilled on a programme
   booked again) and the student's and the teacher's offer views. The strings approved by the owner on 2026-12-03
-  (§I 47: «ملاحظات التقييم», the two hints, the line under the field); any other new string goes to the owner first
-  (the switch's label and window text among them). «باقة تلاوة» → «باقة تسميع» (`apps/mobile/src/i18n/ar.json`
+  (§I 47: «ملاحظات التقييم», the two hints, the line under the field; §I 50: the two switch labels, the new
+  switch's four-line window and the old window's «موعد المعلم الأسبوعي» → «المواعيد الأسبوعية التي اختارها», with the
+  English to match, as FR-793's note gives them; the admin `ar.json` and `en.json` in the lane); any other new string
+  goes to the owner first. «باقة تلاوة» → «باقة تسميع» (`apps/mobile/src/i18n/ar.json`
   `recitationEnd`, approved; may ride in lane f, T043/T044). **Specs, each red first**: the back-fill and its stop; the
   gate on a recitation-only assessment (`assessment_needed`); the switch both ways and independent of
-  `book_again_enabled`; the by-months and in-full amounts; the notes' bounds; the prefill read; the visibility in both
+  `book_again_enabled`; the by-months and in-full amounts; the notes' bounds; the prefill read (the same track's last notes, never the other track's); the visibility in both
   gender directions. The migrate on `ijazah_integrity_b` waits for the owner's word typed in the implementing session.
 
 ## Dependencies and Execution Order
