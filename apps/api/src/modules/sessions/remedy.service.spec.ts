@@ -190,6 +190,8 @@ let keyed: IdempotentRequest[];
 let reading: MakeupReading;
 let timeBookings: MakeupTimeBookingInput[];
 let timeOutcome: MakeupTimeBooked['outcome'];
+/** PR #165 r1 Major 2: whether the deadline's `none_free` reading is a postponed assessment's. */
+let timePostponedAssessment: boolean;
 let timeRefusal: unknown;
 let deadlineWeek: string | null;
 let proposalBounds: Date[];
@@ -397,6 +399,10 @@ function dependencies() {
         calls.push(['bookOnTime', input]);
         timeBookings.push(input);
         if (timeRefusal !== undefined) throw timeRefusal;
+        // PR #165 r1 Major 2: `none_free` carries the reading's postponed assessment.
+        if (timeOutcome === 'none_free') {
+          return { outcome: 'none_free', postponedAssessment: timePostponedAssessment };
+        }
         if (timeOutcome !== 'booked') return { outcome: timeOutcome };
         if (remedy !== null) remedy = { ...remedy, status: 'booked' };
         return {
@@ -484,9 +490,10 @@ beforeEach(() => {
   reported = [];
   lines = [];
   keyed = [];
-  reading = { kept: 2, minimum: 2, occurrences: [] };
+  reading = { kept: 2, minimum: 2, postponedAssessment: false, occurrences: [] };
   timeBookings = [];
   timeOutcome = 'booked';
+  timePostponedAssessment = false;
   timeRefusal = undefined;
   deadlineWeek = null;
   proposalBounds = [];
@@ -1643,6 +1650,7 @@ describe('sessions.remedy.makeupOptions (003:T130; Q-2, Q-3, Q-6 (a))', () => {
     reading = {
       kept: 2,
       minimum: 2,
+      postponedAssessment: false,
       occurrences: [
         occurrenceOf(TIME_A, '2026-11-11', 'free'),
         occurrenceOf(TIME_B, '2026-11-14', 'taken'),
@@ -1688,6 +1696,7 @@ describe('sessions.remedy.makeupOptions (003:T130; Q-2, Q-3, Q-6 (a))', () => {
     reading = {
       kept: 2,
       minimum: 2,
+      postponedAssessment: false,
       occurrences: [occurrenceOf(TIME_A, '2026-11-18', 'busy', true)],
     };
     for (const userId of [TEACHER, STRANGER]) {
@@ -1719,7 +1728,12 @@ describe('sessions.remedy.makeupOptions (003:T130; Q-2, Q-3, Q-6 (a))', () => {
   // the ruling, so no option is read and none is booked.
   it('answers REMEDY_NOT_OPEN while the session is disputed, one info line, reading nothing', async () => {
     session = { ...SESSION_ROW, status: 'disputed' };
-    reading = { kept: 2, minimum: 2, occurrences: [occurrenceOf(TIME_A, '2026-11-11', 'free')] };
+    reading = {
+      kept: 2,
+      minimum: 2,
+      postponedAssessment: false,
+      occurrences: [occurrenceOf(TIME_A, '2026-11-11', 'free')],
+    };
     const refused = await refusalOf(
       services().makeupOptions({ userId: STUDENT }, { sessionId: SESSION }, log),
     );
@@ -1975,6 +1989,39 @@ describe('advance-remedies: a make-up times remedy at its deadline (003:T130; Q-
     expect(booked).toEqual([]);
     expect(linesAt('warn')).toEqual([
       { sessionId: SESSION, enrollmentId: ENROLLMENT, reason: 'no_free_week' },
+    ]);
+  });
+
+  // PR #165 r1, Saif's Major 2 (the fix plan's third path; the owner's Q-s3 (b); SRS DEC-118's note):
+  // a postponed assessment's remedy at its deadline with none free is never placed on the weekly time.
+  // It waits (`not_due`), nothing written or logged, and each later run books the nearest free make-up
+  // time inside the window as soon as one appears. Written before the rule, run red first.
+  it('a postponed assessment with none free waits: nothing placed, booked or logged; a later run books the nearest free', async () => {
+    timeOutcome = 'none_free';
+    timePostponedAssessment = true;
+    deadlineWeek = '2026-11-15';
+    expect(await windows().bookAtChoiceEnd(REMEDY)).toBe('not_due');
+    expect(calls.some(([name]) => name === 'proposalAt')).toBe(false);
+    expect(calls.some(([name]) => name === 'placeOnProposalAtDeadline')).toBe(false);
+    expect(booked).toEqual([]);
+    expect(remedy?.placement).toBe('makeup_times');
+    expect(lines).toEqual([]);
+    timeOutcome = 'booked';
+    expect(await windows().bookAtChoiceEnd(REMEDY)).toBe('booked');
+    expect(linesAt('info')).toEqual([
+      expect.objectContaining({ action: 'booked_at_deadline', placement: 'makeup_times' }),
+    ]);
+  });
+
+  it('guard: an ordinary remedy with none free is still placed on the weekly time', async () => {
+    timeOutcome = 'none_free';
+    timePostponedAssessment = false;
+    deadlineWeek = '2026-11-15';
+    expect(await windows().bookAtChoiceEnd(REMEDY)).toBe('booked');
+    expect(calls.some(([name]) => name === 'placeOnProposalAtDeadline')).toBe(true);
+    expect(linesAt('info')).toEqual([
+      expect.objectContaining({ action: 'placed_at_deadline', placement: 'proposal' }),
+      expect.objectContaining({ action: 'booked' }),
     ]);
   });
 });

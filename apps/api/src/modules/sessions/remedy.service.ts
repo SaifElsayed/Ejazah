@@ -1351,6 +1351,9 @@ export function createRemedyWindows({
    * 003:T130 (Q-4 (a), FR-MAKEUP-4 as amended): a remedy on the make-up times at its deadline, under
    * the booking's locks (this file's head, AT ITS DEADLINE): the nearest free occurrence booked, else
    * the weekly slot's first free week after the last session, at least L ahead, booked at once.
+   * PR #165 r1 Major 2 (006:T029; the owner's Q-s3 (b); SRS DEC-118's note): a postponed assessment's
+   * is never placed on the weekly slot: with none free it waits (`not_due`), nothing written or
+   * logged, and each later run books the nearest free make-up time inside its window once one appears.
    */
   async function bookMakeupTimesAtDeadline(
     tx: Transaction,
@@ -1368,7 +1371,7 @@ export function createRemedyWindows({
     if (made.outcome === 'booked') {
       return { outcome: 'booked_at_deadline', enrollmentId, placement: 'makeup_times' };
     }
-    if (made.outcome === 'not_due') return { outcome: 'not_due' };
+    if (made.outcome === 'not_due' || made.postponedAssessment) return { outcome: 'not_due' };
     const bound = new Date(addHours(now, remedy.snapshotFirstSessionLeadHours));
     const week = await proposals.proposalAt(tx, remedy.sessionId, bound);
     if (week === null) return { outcome: 'no_free_week', enrollmentId };

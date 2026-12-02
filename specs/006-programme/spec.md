@@ -392,6 +392,9 @@ read «ماتمّتش (باتفاق الطرفين)» and offers a make-up; the 
 1. **Given** an assessment more than 12 hours away, **When** the student postpones it with a reason, **Then** the
    options are the teacher's make-up and free weekly times within 7 days; **When** the student postpones again, **Then**
    `assessment_postponed_once`.
+   > *(Note 2026-12-02, PR #165's review, round 1, Major 2; SRS DEC-118's note, the owner's Q-s3 (b) of 2026-12-01;
+   > FR-755's note.)* The postponed assessment's new time comes from the teacher's make-up times only, within the 7
+   > days; the free weekly times are not offered.
 2. **Given** the teacher's postponement and no suitable time, **When** the student taps «مفيش ميعاد مناسب», **Then** the
    programme closes `assessment_not_suitable`: paid, an `assessment_refund_request` case for the fee; free, the count
    returns.

@@ -209,7 +209,7 @@ beforeEach(() => {
   inserted = [];
   reoffered = [];
   events = [];
-  reading = { kept: 0, minimum: 2, occurrences: [] };
+  reading = { kept: 0, minimum: 2, postponedAssessment: false, occurrences: [] };
   switched = [];
 });
 
@@ -683,7 +683,12 @@ describe('remedy offer: the placement on the make-up times (003:T130)', () => {
   });
 
   it('places it on the make-up times with the minimum and one free occurrence: no proposal date', async () => {
-    reading = { kept: 2, minimum: 2, occurrences: [occurrence('taken'), occurrence('free')] };
+    reading = {
+      kept: 2,
+      minimum: 2,
+      postponedAssessment: false,
+      occurrences: [occurrence('taken'), occurrence('free')],
+    };
     const offered = await offerOf().offerLocked(tx, SESSION);
     expect(inserted).toEqual([
       {
@@ -712,7 +717,12 @@ describe('remedy offer: the placement on the make-up times (003:T130)', () => {
     ['too_few_times', { kept: 1, minimum: 2, free: true }],
     ['no_free_occurrence', { kept: 3, minimum: 2, free: false }],
   ] as const)('falls back to the proposal, %s', async (reason, { kept, minimum, free }) => {
-    reading = { kept, minimum, occurrences: [occurrence(free ? 'free' : 'busy')] };
+    reading = {
+      kept,
+      minimum,
+      postponedAssessment: false,
+      occurrences: [occurrence(free ? 'free' : 'busy')],
+    };
     const offered = await offerOf().offerLocked(tx, SESSION);
     expect(
       inserted.map(({ row }) => [row.placement, row.fallbackReason, row.proposedDate]),
@@ -774,7 +784,12 @@ describe('remedy offer: the placement on the make-up times (003:T130)', () => {
     ['cancelled_by_admin', { clearedSuspension: true }],
   ] as const)('places a %s session’s remedy on the make-up times too', async (status, options) => {
     session = { ...session, status };
-    reading = { kept: 2, minimum: 2, occurrences: [occurrence('free')] };
+    reading = {
+      kept: 2,
+      minimum: 2,
+      postponedAssessment: false,
+      occurrences: [occurrence('free')],
+    };
     await offerOf().offerLocked(tx, SESSION, options);
     expect(inserted.map(({ row }) => row.placement)).toEqual(['makeup_times']);
   });
@@ -783,7 +798,12 @@ describe('remedy offer: the placement on the make-up times (003:T130)', () => {
   // again once the ruling leaves its session owing, with a fresh horizon.
   it('offers a held remedy again as a new offer once the session owes', async () => {
     existing = { id: REMEDY, status: 'held', kind: 'makeup', caseId: null };
-    reading = { kept: 2, minimum: 2, occurrences: [occurrence('free')] };
+    reading = {
+      kept: 2,
+      minimum: 2,
+      postponedAssessment: false,
+      occurrences: [occurrence('free')],
+    };
     const offered = await offerOf().offerLocked(tx, SESSION);
     expect(offered).toMatchObject({ reoffered: true, placement: 'makeup_times' });
     expect(reoffered.map(({ remedyId, row }) => [remedyId, row.offeredAt])).toEqual([
@@ -827,7 +847,7 @@ describe('remedy offer: the sweep’s check of a make-up times remedy (003:T130)
   });
 
   it('switches it to the proposal with a fresh choice window when none is free, under the offer’s locks', async () => {
-    reading = { kept: 2, minimum: 2, occurrences: [busy] };
+    reading = { kept: 2, minimum: 2, postponedAssessment: false, occurrences: [busy] };
     const done = await offerOf().recheck(tx, SESSION);
     expect(done).toMatchObject({
       outcome: 'switched',
@@ -854,20 +874,25 @@ describe('remedy offer: the sweep’s check of a make-up times remedy (003:T130)
   });
 
   it('keeps it while one occurrence is free, and writes nothing', async () => {
-    reading = { kept: 2, minimum: 2, occurrences: [busy, { ...busy, state: 'free' }] };
+    reading = {
+      kept: 2,
+      minimum: 2,
+      postponedAssessment: false,
+      occurrences: [busy, { ...busy, state: 'free' }],
+    };
     expect(await offerOf().recheck(tx, SESSION)).toEqual({ outcome: 'kept' });
     expect(switched).toEqual([]);
   });
 
   it('keeps it past its deadline, which the choice window’s end books', async () => {
-    reading = { kept: 2, minimum: 2, occurrences: [busy] };
+    reading = { kept: 2, minimum: 2, postponedAssessment: false, occurrences: [busy] };
     now = new Date('2026-12-06T08:00:00Z');
     expect(await offerOf().recheck(tx, SESSION)).toEqual({ outcome: 'kept' });
     expect(switched).toEqual([]);
   });
 
   it('leaves a proposal remedy, or one no longer proposed, as it is', async () => {
-    reading = { kept: 2, minimum: 2, occurrences: [busy] };
+    reading = { kept: 2, minimum: 2, postponedAssessment: false, occurrences: [busy] };
     existing = {
       id: REMEDY,
       status: 'proposed',
@@ -943,5 +968,132 @@ describe('remedy offer: the assessment both absent a second time (006:T029, Q-11
     now = new Date('2026-11-26T08:01:00Z');
     const once = offerOf({ assessmentChainOf: async () => chainWith('teacher_no_show') as never });
     expect(await once.offerLocked(tx, SESSION)).toMatchObject({ remedyId: REMEDY });
+  });
+});
+
+// PR #165 r1, Saif's Major 2 (the owner's Q-s3 (b): «مواعيد التعويض بس»; SRS DEC-118's note, FR-755's
+// note): a postponed assessment (the reading's `postponedAssessment`, decided in `makeup-options.ts`)
+// gets its new time from the teacher's make-up times only, within the 7 days. Where an ordinary
+// remedy falls back to the enrollment's weekly time, its offer writes nothing and logs nothing (the
+// next run of `advance-remedies` tries again), and the sweep's check keeps it; an ordinary remedy in
+// the same state still gets its proposal (the guards). Written before the rule, run red first on the
+// cut's code.
+describe('remedy offer: a postponed assessment never falls back to the weekly time (PR #165 r1 Major 2)', () => {
+  const TIME = '0199d0a0-0000-7000-8000-0000000000f1';
+  const occurrence = (state: MakeupOccurrence['state']): MakeupOccurrence => ({
+    makeupTimeId: TIME,
+    localDate: '2026-12-02',
+    startTimeLocal: '20:00:00',
+    timezone: CAIRO,
+    startsAt: new Date('2026-12-02T18:00:00Z'),
+    endsAt: new Date('2026-12-02T19:00:00Z'),
+    durationMinutes: 60,
+    state,
+  });
+  /** The ordinary remedy's two fallbacks (the guards). */
+  const STATES = [
+    ['too few times kept (one, free)', { kept: 1, state: 'free' }],
+    ['kept times but none free', { kept: 3, state: 'busy' }],
+  ] as const;
+  /** A postponed assessment's states with nothing to offer (Q2 answered: no minimum for it). */
+  const NOTHING_FREE = [
+    ['one kept time, none free', { kept: 1, state: 'busy' }],
+    ['kept times but none free', { kept: 3, state: 'busy' }],
+  ] as const;
+
+  beforeEach(() => {
+    session = { ...session, status: 'postponed' };
+  });
+
+  it.each(NOTHING_FREE)(
+    'offers nothing for %s: no remedy, no event, no warn',
+    async (_case, { kept, state }) => {
+      reading = { kept, minimum: 2, postponedAssessment: true, occurrences: [occurrence(state)] };
+      expect(await offerOf().offerLocked(tx, SESSION)).toBeNull();
+      expect(inserted).toEqual([]);
+      expect(events).toEqual([]);
+      expect(warnings).toEqual([]);
+    },
+  );
+
+  it.each(NOTHING_FREE)(
+    'writes no warn line for %s even when no week of the weekly time is free',
+    async (_case, { kept, state }) => {
+      everyWeekTaken = true;
+      reading = { kept, minimum: 2, postponedAssessment: true, occurrences: [occurrence(state)] };
+      expect(await offerOf().offerLocked(tx, SESSION)).toBeNull();
+      expect(warnings).toEqual([]);
+    },
+  );
+
+  // Q2, answered (the owner's «س١ أ», 2026-12-02): no minimum for a postponed assessment.
+  it('places it on the make-up times with one kept time, free, under the minimum', async () => {
+    reading = { kept: 1, minimum: 2, postponedAssessment: true, occurrences: [occurrence('free')] };
+    expect(await offerOf().offerLocked(tx, SESSION)).toMatchObject({
+      placement: 'makeup_times',
+      proposedDate: null,
+    });
+    expect(inserted.map(({ row }) => [row.placement, row.fallbackReason])).toEqual([
+      ['makeup_times', null],
+    ]);
+  });
+
+  it('still places it on the make-up times once one is free with the minimum kept', async () => {
+    reading = {
+      kept: 2,
+      minimum: 2,
+      postponedAssessment: true,
+      occurrences: [occurrence('busy'), occurrence('free')],
+    };
+    const offered = await offerOf().offerLocked(tx, SESSION);
+    expect(offered).toMatchObject({ placement: 'makeup_times', proposedDate: null });
+    expect(inserted.map(({ row }) => row.placement)).toEqual(['makeup_times']);
+  });
+
+  it.each(STATES)(
+    'guard: an ordinary postponed remedy with %s still gets its proposal',
+    async (_case, { kept, state }) => {
+      reading = { kept, minimum: 2, postponedAssessment: false, occurrences: [occurrence(state)] };
+      expect(await offerOf().offerLocked(tx, SESSION)).toMatchObject({ placement: 'proposal' });
+      expect(inserted.map(({ row }) => row.proposedDate)).toEqual([
+        new Date('2026-12-17T00:00:00Z'),
+      ]);
+    },
+  );
+
+  describe('the sweep’s check', () => {
+    beforeEach(() => {
+      existing = {
+        id: REMEDY,
+        status: 'proposed',
+        kind: 'makeup',
+        caseId: null,
+        placement: 'makeup_times',
+        choiceClosesAt: new Date('2026-12-06T08:00:00Z'),
+      };
+    });
+
+    it('keeps a postponed assessment’s make-up times remedy with nothing free, and writes nothing', async () => {
+      reading = {
+        kept: 2,
+        minimum: 2,
+        postponedAssessment: true,
+        occurrences: [occurrence('busy')],
+      };
+      expect(await offerOf().recheck(tx, SESSION)).toEqual({ outcome: 'kept' });
+      expect(switched).toEqual([]);
+      expect(warnings).toEqual([]);
+    });
+
+    it('guard: an ordinary one with nothing free is still switched to the proposal', async () => {
+      reading = {
+        kept: 2,
+        minimum: 2,
+        postponedAssessment: false,
+        occurrences: [occurrence('busy')],
+      };
+      expect(await offerOf().recheck(tx, SESSION)).toMatchObject({ outcome: 'switched' });
+      expect(switched.map(({ row }) => row.placement)).toEqual(['proposal']);
+    });
   });
 });
