@@ -397,9 +397,10 @@ describe.each(directions)(
 
     // PR #165 r1, the owner's «موافق ب» (2026-12-02): Follow-up 1's three causes on the late path. The
     // own teacher reads each before a press and is refused it, nothing written; the other gender's
-    // teacher and a stranger still read nothing; `party_suspended` names no party.
+    // teacher and a stranger still read nothing. The review session (2026-12-02): a suspended party is
+    // answered `renewal_unavailable`, and nothing the teacher reads or is refused carries «suspend».
     const followUpCases: readonly {
-      readonly cause: 'package_inactive' | 'payee_unverified' | 'party_suspended';
+      readonly cause: 'package_inactive' | 'payee_unverified' | 'renewal_unavailable';
       readonly make: (tx: Transaction, world: Awaited<ReturnType<typeof worldOf>>) => Promise<void>;
     }[] = [
       {
@@ -415,7 +416,7 @@ describe.each(directions)(
         },
       },
       {
-        cause: 'party_suspended',
+        cause: 'renewal_unavailable',
         make: async (tx, { studentId }) => {
           await tx.user.update({ where: { id: studentId }, data: { accountStatus: 'suspended' } });
         },
@@ -429,6 +430,7 @@ describe.each(directions)(
             await make(tx, world);
             const caller = callerAs(tx, world.owner.teacherId, requester);
             const before = await caller.programme.get({ enrollmentId: world.enrollmentId });
+            expect(JSON.stringify(before)).not.toMatch(/suspend/i);
             expect(before.renewalLateOpen).toStrictEqual({
               state: cause,
               endedAt: expect.any(String),
@@ -445,6 +447,7 @@ describe.each(directions)(
               /student|teacher_suspended|accountStatus/,
             );
             expect(JSON.stringify(shape.body)).toContain(cause);
+            expect(JSON.stringify(shape.body)).not.toMatch(/suspend/i);
             expect(await switchOf(tx, world.enrollmentId)).toBe(false);
             for (const [teacher, gender] of [
               [world.theirs, other],

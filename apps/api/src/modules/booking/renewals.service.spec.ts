@@ -287,8 +287,8 @@ describe('renewals.lateOpenOf: Follow-up 1’s states (the owner’s «مواف�
   it.each([
     ['package_inactive', { packageActive: false }],
     ['payee_unverified', { payeeUnverified: true }],
-    ['party_suspended', { student: 'suspended' }],
-    ['party_suspended', { teacher: 'banned' }],
+    ['renewal_unavailable', { student: 'suspended' }],
+    ['renewal_unavailable', { teacher: 'banned' }],
   ] as const)('answers %s, the weekly time never read', async (state, world) => {
     const { calls, lateOpenOf } = worldOf(world as World);
     expect(await lateOpenOf(ENDED_OFF)).toMatchObject({ state, endedAt: ENDED_AT });

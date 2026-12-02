@@ -386,12 +386,13 @@ describe('the renewal switch of a recitation enrollment (FR-754, the owner 2026-
 
   // PR #165 r1, the owner's «موافق ب» (2026-12-02; «يبان مقفول من الأول، مش يضغط ويترفض»): Follow-up 1's
   // three states are shown before a press, as `time_taken` is, and a race's refusal of each keeps the
-  // switch off with the same line. `party_suspended`'s line names no party and no suspension.
+  // switch off with the same line. `renewal_unavailable` (the review session, 2026-12-02: a suspended
+  // party, never named on the wire) has a line that names no party and no suspension.
   describe('Follow-up 1’s three: closed before a press, and the same line after a refused one', () => {
     const states = [
       { state: 'package_inactive', key: 'teacher.programme.renewal.packageInactive' },
       { state: 'payee_unverified', key: 'teacher.programme.renewal.payeeUnverified' },
-      { state: 'party_suspended', key: 'teacher.programme.renewal.unavailable' },
+      { state: 'renewal_unavailable', key: 'teacher.programme.renewal.unavailable' },
     ] as const;
 
     for (const { state, key } of states) {

@@ -208,7 +208,9 @@ export const programmeGetOutput = z.object({
         'time_taken',
         'package_inactive',
         'payee_unverified',
-        'party_suspended',
+        // The review session (2026-12-02): either party's account not active, never named, so the
+        // teacher never learns the student is suspended.
+        'renewal_unavailable',
       ]),
       endedAt: z.iso.datetime(),
       until: z.iso.datetime(),
@@ -399,10 +401,11 @@ export const programmeSetRenewalRefusal = z.enum([
   'late_open_passed',
   'time_taken',
   // PR #165 r1, the owner's «موافق ب» (2026-12-02): a late turn-on with the package inactive, the
-  // payee unverified in live mode, or either party's account not active (the party never named).
+  // payee unverified in live mode, or either party's account not active (`renewal_unavailable`: the
+  // party never named, the review session's decision of 2026-12-02).
   'package_inactive',
   'payee_unverified',
-  'party_suspended',
+  'renewal_unavailable',
 ]);
 
 // 006:T026 of specs/006-programme (B-FA; SRS DEC-115; FR-738 to FR-745; the conflict check's
