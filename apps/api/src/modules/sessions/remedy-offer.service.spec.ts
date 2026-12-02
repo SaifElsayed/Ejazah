@@ -990,8 +990,14 @@ describe('remedy offer: a postponed assessment never falls back to the weekly ti
     durationMinutes: 60,
     state,
   });
+  /** The ordinary remedy's two fallbacks (the guards). */
   const STATES = [
     ['too few times kept (one, free)', { kept: 1, state: 'free' }],
+    ['kept times but none free', { kept: 3, state: 'busy' }],
+  ] as const;
+  /** A postponed assessment's states with nothing to offer (Q2 answered: no minimum for it). */
+  const NOTHING_FREE = [
+    ['one kept time, none free', { kept: 1, state: 'busy' }],
     ['kept times but none free', { kept: 3, state: 'busy' }],
   ] as const;
 
@@ -999,7 +1005,7 @@ describe('remedy offer: a postponed assessment never falls back to the weekly ti
     session = { ...session, status: 'postponed' };
   });
 
-  it.each(STATES)(
+  it.each(NOTHING_FREE)(
     'offers nothing for %s: no remedy, no event, no warn',
     async (_case, { kept, state }) => {
       reading = { kept, minimum: 2, postponedAssessment: true, occurrences: [occurrence(state)] };
@@ -1010,7 +1016,7 @@ describe('remedy offer: a postponed assessment never falls back to the weekly ti
     },
   );
 
-  it.each(STATES)(
+  it.each(NOTHING_FREE)(
     'writes no warn line for %s even when no week of the weekly time is free',
     async (_case, { kept, state }) => {
       everyWeekTaken = true;
@@ -1019,6 +1025,18 @@ describe('remedy offer: a postponed assessment never falls back to the weekly ti
       expect(warnings).toEqual([]);
     },
   );
+
+  // Q2, answered (the owner's «س١ أ», 2026-12-02): no minimum for a postponed assessment.
+  it('places it on the make-up times with one kept time, free, under the minimum', async () => {
+    reading = { kept: 1, minimum: 2, postponedAssessment: true, occurrences: [occurrence('free')] };
+    expect(await offerOf().offerLocked(tx, SESSION)).toMatchObject({
+      placement: 'makeup_times',
+      proposedDate: null,
+    });
+    expect(inserted.map(({ row }) => [row.placement, row.fallbackReason])).toEqual([
+      ['makeup_times', null],
+    ]);
+  });
 
   it('still places it on the make-up times once one is free with the minimum kept', async () => {
     reading = {

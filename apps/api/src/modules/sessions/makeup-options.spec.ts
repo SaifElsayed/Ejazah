@@ -346,9 +346,45 @@ describe('the postponed assessment on the reading (PR #165 r1 Major 2)', () => {
     expect((await occurrences().readingOf(tx, subject, SETTLED)).postponedAssessment).toBe(false);
   });
 
-  // ⛔ Q2, open with the owner (the fix plan's «Major 2»): whether `makeup_times_minimum` (2) applies
-  // to a postponed assessment. The code keeps today's placement, (a), until his answer.
-  it.todo(
-    'a postponed assessment with 1 kept make-up time, free inside the 7 days: (a) the minimum applies, nothing offered; or (b) it does not, that time offered',
+  // Q2, answered (the owner's «س١ أ», 2026-12-02): `makeup_times_minimum` does not apply to a postponed
+  // assessment, so one kept make-up time free inside the 7 days is offered; an ordinary remedy keeps
+  // the minimum. Written before the condition, run red first.
+  it('places a postponed assessment with 1 kept make-up time, free inside the 7 days, on the make-up times', async () => {
+    postponedAt = new Date('2026-11-30T16:00:00Z');
+    programmeState = 'awaiting_offer';
+    kept = [wednesday];
+    const reading = await occurrences().readingOf(tx, subject, SETTLED);
+    expect(shown(reading)).toEqual([['wed', '2026-12-02', 'free']]);
+    expect(placementOf(reading)).toEqual({ placement: 'makeup_times' });
+  });
+
+  it('a postponed assessment with 1 kept time and none free is no_free_occurrence (its callers offer nothing)', async () => {
+    postponedAt = new Date('2026-11-30T16:00:00Z');
+    programmeState = 'awaiting_offer';
+    kept = [wednesday];
+    held = [at('2026-12-02T18:00:00Z', 60)];
+    const reading = await occurrences().readingOf(tx, subject, SETTLED);
+    expect(placementOf(reading)).toEqual({
+      placement: 'proposal',
+      fallbackReason: 'no_free_occurrence',
+    });
+  });
+
+  it.each([
+    ['an ordinary remedy', null, null],
+    ['a postponed session once the offer is sent', new Date('2026-11-30T16:00:00Z'), 'offered'],
+  ] as const)(
+    'guard: %s with 1 kept time, free, is still too_few_times',
+    async (_case, at, state) => {
+      postponedAt = at;
+      programmeState = state;
+      kept = [wednesday];
+      const reading = await occurrences().readingOf(tx, subject, SETTLED);
+      expect(reading.occurrences.some(({ state: one }) => one === 'free')).toBe(true);
+      expect(placementOf(reading)).toEqual({
+        placement: 'proposal',
+        fallbackReason: 'too_few_times',
+      });
+    },
   );
 });

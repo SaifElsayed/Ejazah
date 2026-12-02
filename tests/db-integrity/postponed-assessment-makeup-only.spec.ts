@@ -4,12 +4,15 @@
 // free weekly time. Saif's worked example over the real tables, its instants relative to the
 // database's clock (his: weekly time Sunday 18:00 Cairo, session 1 Sun 6 Dec 2026, the teacher
 // postponing Sat 5 Dec 10:00, about 32 hours before, and keeping one make-up time):
-//   - one kept make-up time, free inside the 7 days (under `makeup_times_minimum`, 2): the
-//     postponement offers nothing, no `session_remedies` row and no `remedy_offered` event (before
-//     the fix, a proposal on the weekly time 15 days later);
+//   - one kept make-up time with nothing free inside the 7 days (it is shorter than the session):
+//     the postponement offers nothing, no `session_remedies` row and no `remedy_offered` event
+//     (before the fix, a proposal on the weekly time 15 days later);
 //   - after 3 Cairo days with no time booked (`assessment_no_time_cancel_days`, the programme's
 //     `teacher_postponed_at` moved back by the spec), the student's `programme.noSuitableTime` is
 //     accepted, not refused `new_time_booked`: the programme closes;
+//   - one kept make-up time, free inside the window: the remedy is on the make-up times, the
+//     minimum (`makeup_times_minimum`, 2) not applying to a postponed assessment (Q2, the owner's
+//     «س١ أ» of 2026-12-02);
 //   - two kept, one of them free inside the window (the other shorter than the session): the remedy
 //     is on the make-up times.
 // Written before the fix, run red first on the cut's code. Every connection is the application role.
@@ -227,8 +230,8 @@ async function offeredEventsOf(sessionId: string): Promise<number> {
 }
 
 describe('a postponed assessment offers only the make-up times (PR #165 r1 Major 2)', () => {
-  it('one kept make-up time, free inside the 7 days: the offer writes no remedy; after 3 Cairo days the no-time cancel is accepted', async () => {
-    const w = await world([{ days: 3, minutes: 60 }]);
+  it('one kept make-up time, none free inside the 7 days: the offer writes no remedy; after 3 Cairo days the no-time cancel is accepted', async () => {
+    const w = await world([{ days: 3, minutes: 30 }]);
     await teacherPostpones(w);
     expect(await remediesOf(w.assessment)).toEqual([]);
     expect(await offeredEventsOf(w.assessment)).toBe(0);
@@ -251,6 +254,13 @@ describe('a postponed assessment offers only the make-up times (PR #165 r1 Major
       [w.enrollmentId],
     );
     expect(rows).toEqual([{ state: 'closed' }]);
+  });
+
+  it('one kept make-up time, free inside the 7 days: the remedy is on the make-up times (Q2, no minimum)', async () => {
+    const w = await world([{ days: 3, minutes: 60 }]);
+    await teacherPostpones(w);
+    expect(await remediesOf(w.assessment)).toEqual([{ placement: 'makeup_times', reason: null }]);
+    expect(await offeredEventsOf(w.assessment)).toBe(1);
   });
 
   it('two kept, one free inside the window (the other shorter than the session): the remedy is on the make-up times', async () => {

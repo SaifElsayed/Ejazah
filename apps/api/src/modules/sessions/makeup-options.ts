@@ -43,8 +43,8 @@
 // session is such a postponed assessment is decided here once (`postponedAssessment`, the pair the
 // window reads) and carried on the reading. Its new time comes from the make-up times only: the offer,
 // the sweep's check and the choice window's end never fall back to the weekly time for it
-// (`remedy-offer.service.ts`, `remedy.service.ts`). Whether `makeup_times_minimum` applies to it is
-// open with the owner (the fix plan's Q2); THE PLACEMENT keeps it until his answer.
+// (`remedy-offer.service.ts`, `remedy.service.ts`). `makeup_times_minimum` does not apply to it (Q2,
+// the owner's «س١ أ» of 2026-12-02): one kept make-up time free inside the window is offered.
 import { makeupTimeHorizonDays, makeupTimesMinimum } from '@ijazah/contracts';
 import {
   addDays,
@@ -195,11 +195,11 @@ export function postponedAssessment(
 
 /**
  * Where `reading` places a remedy (this file's head, THE PLACEMENT). A postponed assessment's reading
- * (`reading.postponedAssessment`) is placed by the same rule, the minimum included, while the owner's
- * answer on it waits (the fix plan's Q2); its callers never write the proposal for it.
+ * (`reading.postponedAssessment`) skips the minimum (Q2, the owner's «س١ أ» of 2026-12-02), so it is
+ * placed on the make-up times once one is free; with none free its callers write no proposal for it.
  */
 export function placementOf(reading: MakeupReading): MakeupPlacement {
-  if (reading.kept < reading.minimum) {
+  if (!reading.postponedAssessment && reading.kept < reading.minimum) {
     return { placement: 'proposal', fallbackReason: 'too_few_times' };
   }
   if (!reading.occurrences.some(({ state }) => state === 'free')) {
