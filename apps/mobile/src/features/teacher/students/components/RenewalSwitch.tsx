@@ -7,10 +7,13 @@
 // is. While the renewal is open (`renewalLockedUntil`) the switch stays on, faded and disabled, with
 // the caption naming the student and the date. Ended with the switch off, the late open's state is
 // drawn before any press (`renewalLateOpen`): `can_open` with the end and the last day, the switch
-// enabled; `late_open_passed` and `time_taken` with their lines, the switch faded and disabled. A
+// enabled; `late_open_passed`, `time_taken` and (PR #165 r1, the owner's «موافق ب»: «يبان مقفول من
+// الأول، مش يضغط ويترفض») `package_inactive`, `payee_unverified` and `party_suspended` with their
+// lines, the switch faded and disabled. A
 // press sends `programme.setRenewal`, keyed per wanted state (the same key after a failure); the
 // enrollment's screens are read again after any answer of the server. A refusal in a race is said in
-// its words (`renewal_lock` with its date, `late_open_passed`, `time_taken`), any other the generic
+// its words (`renewal_lock` with its date, `late_open_passed`, `time_taken`, Follow-up 1's three,
+// the switch left off), any other the generic
 // failure. Dates in the teacher's zone. React Native's own `Switch`, in the design's tokens.
 import type { ProgrammeGetOutput, TeacherStudentsGetOutput } from '@ijazah/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -68,6 +71,19 @@ function useSetRenewal(enrollmentId: string) {
 
 type Words = { readonly key: MessageKey; readonly values?: Record<string, string | number> };
 
+/**
+ * PR #165 r1, the owner's «موافق ب» (2026-12-02): Follow-up 1's three, each with the owner's line, the
+ * same before a press and after a refused one. `party_suspended`'s line names no party.
+ */
+const FOLLOW_UP_LINES = {
+  package_inactive: 'teacher.programme.renewal.packageInactive',
+  payee_unverified: 'teacher.programme.renewal.payeeUnverified',
+  party_suspended: 'teacher.programme.renewal.unavailable',
+} as const satisfies Record<string, MessageKey>;
+
+const isFollowUpCause = (cause: string | undefined): cause is keyof typeof FOLLOW_UP_LINES =>
+  cause !== undefined && Object.hasOwn(FOLLOW_UP_LINES, cause);
+
 /** A refusal in a race, in the words the screen draws before any press; else the generic failure. */
 function renewalRefusalOf(
   caught: unknown,
@@ -85,6 +101,7 @@ function renewalRefusalOf(
       return { key: 'teacher.programme.renewal.latePassed', values: { until: dateOf(until) } };
     }
     if (cause === 'time_taken') return { key: 'teacher.programme.renewal.timeTaken' };
+    if (isFollowUpCause(cause)) return { key: FOLLOW_UP_LINES[cause] };
   }
   return genericErrorKey(caught, 'common.state.actionError');
 }
@@ -140,6 +157,10 @@ function stateOf(
       };
     case 'time_taken':
       return { pressable: false, line: { key: 'teacher.programme.renewal.timeTaken' } };
+    case 'package_inactive':
+    case 'payee_unverified':
+    case 'party_suspended':
+      return { pressable: false, line: { key: FOLLOW_UP_LINES[late.state] } };
   }
 }
 

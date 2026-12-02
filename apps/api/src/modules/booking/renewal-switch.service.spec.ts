@@ -213,6 +213,27 @@ describe('programme.setRenewal: on', () => {
     expect(world.calls).not.toContain('open');
   });
 
+  // PR #165 r1, the owner's «موافق ب» (2026-12-02): Follow-up 1's three, decided under the locks.
+  it.each(['package_inactive', 'payee_unverified', 'party_suspended'] as const)(
+    'late, %s: refused with that cause and nothing else, nothing written, one line of ids and the cause',
+    async (state) => {
+      const world = worldOf({
+        source: { ...SOURCE, status: 'completed', renewalEnabled: false },
+        late: { state, endedAt: ENDED, until: UNTIL },
+      });
+      const refusal = await refusalOf(world.set(true));
+      expect([refusal.code, refusal.details]).toEqual([
+        'CONFLICT',
+        [{ path: 'cause', code: state }],
+      ]);
+      expect(world.writes).toEqual([]);
+      expect(world.calls).not.toContain('open');
+      expect(world.lines).toEqual([
+        { teacherUserId: TEACHER, enrollmentId: ENROLLMENT, cause: state },
+      ]);
+    },
+  );
+
   it('takes kernel.md’s locks in order before deciding a late turn-on', async () => {
     const world = worldOf({
       source: { ...SOURCE, status: 'completed', renewalEnabled: false },

@@ -59,7 +59,11 @@ import { readStanding } from '../identity/index.js';
 import { FIRST_SESSION_LEAD_SETTING, firstSessionLeadHours } from './nearest-slot.service.js';
 import { offerSessionCountOf, type ProgrammeRates } from './programmes.repository.js';
 import { lockedRenewalSource, type RenewalLockStore, renewalLockStore } from './renewal-locks.js';
-import { type RenewalLateOpen, renewalLateOpenOf } from './renewal-late-open.rules.js';
+import {
+  type RenewalLateOpen,
+  renewalLateOpenOf,
+  type RenewalPartiesRefusal,
+} from './renewal-late-open.rules.js';
 import {
   completedAtOf,
   insertRenewal,
@@ -239,18 +243,18 @@ export function createRenewals({
   };
 
   /**
-   * Follow-up 1 (the owner's «س٢ أ», 2026-12-02): the package and both parties, read under the
-   * step's `users` locks, which each of their writers takes first (the package's edit, the payout
-   * verdict, a standing move). Null when the renewal may open.
+   * Follow-up 1 (the owner's «س٢ أ», 2026-12-02), the one function the step at the end and the late
+   * turn-on both take (his «موافق ب», 2026-12-02): the package and both parties, read under the
+   * `users` locks each caller holds, which each of their writers takes first (the package's edit, the
+   * payout verdict, a standing move). `programme.get` reads it with no lock. Null when they pass.
    */
   const partiesRefusal = async (
     tx: Transaction,
     source: RenewalSource,
-  ): Promise<RenewalAtEndRefusal | null> => {
+  ): Promise<RenewalPartiesRefusal | null> => {
     const pkg = await store.packageOf(tx, source.teacherUserId, source.packageId);
     if (pkg === null || !pkg.isActive) return 'package_inactive';
-    if (payee === undefined)
-      throw new Error('renewal: the end’s renewal is bound without the payee');
+    if (payee === undefined) throw new Error('renewal: the renewals are bound without the payee');
     if (await payee.unverifiedInLiveMode(tx, source.teacherUserId)) return 'payee_unverified';
     // One query at a time on the one transaction.
     for (const userId of [source.studentUserId, source.teacherUserId]) {
@@ -291,14 +295,15 @@ export function createRenewals({
     if (source.track !== 'recitation' || source.status !== 'completed' || source.renewalEnabled) {
       return null;
     }
-    const endedAt = await completedAtOf(tx, source.enrollmentId);
+    const endedAt = await store.completedAtOf(tx, source.enrollmentId);
     if (endedAt === null) return null;
-    if (await renewedAfter(tx, source, source.packageId, endedAt)) return null;
+    if (await store.renewedAfter(tx, source, source.packageId, endedAt)) return null;
     return renewalLateOpenOf({
       endedAt,
       at,
       lateDays: await settings.read(RENEWAL_LATE_OPEN_DAYS_SETTING, positiveWhole),
-      timeTaken: () => slotTakenExcept(tx, source.slotId, source.enrollmentId, at),
+      refusal: () => partiesRefusal(tx, source),
+      timeTaken: () => store.slotTakenExcept(tx, source.slotId, source.enrollmentId, at),
     });
   };
 

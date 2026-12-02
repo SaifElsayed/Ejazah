@@ -201,7 +201,15 @@ export const programmeGetOutput = z.object({
    */
   renewalLateOpen: z
     .object({
-      state: z.enum(['can_open', 'late_open_passed', 'time_taken']),
+      // PR #165 r1, the owner's «موافق ب» (2026-12-02): Follow-up 1's three, added (R-API-9).
+      state: z.enum([
+        'can_open',
+        'late_open_passed',
+        'time_taken',
+        'package_inactive',
+        'payee_unverified',
+        'party_suspended',
+      ]),
       endedAt: z.iso.datetime(),
       until: z.iso.datetime(),
     })
@@ -390,6 +398,11 @@ export const programmeSetRenewalRefusal = z.enum([
   'renewal_lock',
   'late_open_passed',
   'time_taken',
+  // PR #165 r1, the owner's «موافق ب» (2026-12-02): a late turn-on with the package inactive, the
+  // payee unverified in live mode, or either party's account not active (the party never named).
+  'package_inactive',
+  'payee_unverified',
+  'party_suspended',
 ]);
 
 // 006:T026 of specs/006-programme (B-FA; SRS DEC-115; FR-738 to FR-745; the conflict check's

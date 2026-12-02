@@ -15,18 +15,31 @@ const DAYS = 7;
 const UNTIL = new Date(addDays(ENDED, DAYS));
 const free = async () => false;
 const taken = async () => true;
+const none = async () => null;
 
 describe('renewalLateOpenOf (FR-754)', () => {
   it('can open on day 7, to the end + 7 days exactly', async () => {
     expect(
-      await renewalLateOpenOf({ endedAt: ENDED, at: UNTIL, lateDays: DAYS, timeTaken: free }),
+      await renewalLateOpenOf({
+        endedAt: ENDED,
+        at: UNTIL,
+        lateDays: DAYS,
+        refusal: none,
+        timeTaken: free,
+      }),
     ).toStrictEqual({ state: 'can_open', endedAt: ENDED, until: UNTIL });
   });
 
   it('is late_open_passed on day 8, a second past the end + 7 days', async () => {
     const at = new Date(addSeconds(UNTIL, 1));
     expect(
-      await renewalLateOpenOf({ endedAt: ENDED, at, lateDays: DAYS, timeTaken: free }),
+      await renewalLateOpenOf({
+        endedAt: ENDED,
+        at,
+        lateDays: DAYS,
+        refusal: none,
+        timeTaken: free,
+      }),
     ).toStrictEqual({ state: 'late_open_passed', endedAt: ENDED, until: UNTIL });
     expect(
       (
@@ -34,6 +47,7 @@ describe('renewalLateOpenOf (FR-754)', () => {
           endedAt: ENDED,
           at: new Date(addDays(ENDED, DAYS + 1)),
           lateDays: DAYS,
+          refusal: none,
           timeTaken: free,
         })
       ).state,
@@ -43,7 +57,13 @@ describe('renewalLateOpenOf (FR-754)', () => {
   it('is time_taken within the days while the weekly time is taken', async () => {
     const at = new Date(addDays(ENDED, 2));
     expect(
-      await renewalLateOpenOf({ endedAt: ENDED, at, lateDays: DAYS, timeTaken: taken }),
+      await renewalLateOpenOf({
+        endedAt: ENDED,
+        at,
+        lateDays: DAYS,
+        refusal: none,
+        timeTaken: taken,
+      }),
     ).toStrictEqual({ state: 'time_taken', endedAt: ENDED, until: UNTIL });
   });
 
@@ -54,6 +74,7 @@ describe('renewalLateOpenOf (FR-754)', () => {
       endedAt: ENDED,
       at,
       lateDays: DAYS,
+      refusal: none,
       timeTaken: async () => {
         read += 1;
         return true;
@@ -61,5 +82,60 @@ describe('renewalLateOpenOf (FR-754)', () => {
     });
     expect(answer.state).toBe('late_open_passed');
     expect(read).toBe(0);
+  });
+});
+
+// PR #165 r1, the owner's «موافق ب» (2026-12-02; his rule «يبان مقفول من الأول، مش يضغط ويترفض»): the
+// late turn-on reads Follow-up 1's checks too, within the days and before the weekly time, so the
+// teacher sees each before a press and `programme.setRenewal` refuses it under its locks.
+describe('renewalLateOpenOf: Follow-up 1’s three states (the owner’s «موافق ب»)', () => {
+  const at = new Date(addDays(ENDED, 2));
+
+  for (const refusal of ['package_inactive', 'payee_unverified', 'party_suspended'] as const) {
+    it(`is ${refusal} within the days, before the weekly time is read`, async () => {
+      let timeRead = 0;
+      const answer = await renewalLateOpenOf({
+        endedAt: ENDED,
+        at,
+        lateDays: DAYS,
+        refusal: async () => refusal,
+        timeTaken: async () => {
+          timeRead += 1;
+          return true;
+        },
+      });
+      expect(answer).toStrictEqual({ state: refusal, endedAt: ENDED, until: UNTIL });
+      expect(timeRead).toBe(0);
+    });
+  }
+
+  it('answers the days passed first, and reads no check once they have', async () => {
+    let read = 0;
+    const answer = await renewalLateOpenOf({
+      endedAt: ENDED,
+      at: new Date(addDays(ENDED, DAYS + 1)),
+      lateDays: DAYS,
+      refusal: async () => {
+        read += 1;
+        return 'party_suspended';
+      },
+      timeTaken: taken,
+    });
+    expect(answer.state).toBe('late_open_passed');
+    expect(read).toBe(0);
+  });
+
+  it('can open only with no refusal and the time free', async () => {
+    expect(
+      (
+        await renewalLateOpenOf({
+          endedAt: ENDED,
+          at,
+          lateDays: DAYS,
+          refusal: async () => null,
+          timeTaken: free,
+        })
+      ).state,
+    ).toBe('can_open');
   });
 });
