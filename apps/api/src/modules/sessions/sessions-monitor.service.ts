@@ -91,6 +91,7 @@ import type {
 import { isCorrectable } from './outcome-correction.js';
 import { type SessionProgress, sessionProgress } from './progress.js';
 import { answerClosesAt, bookingRetriedUntil } from './remedy-deadlines.js';
+import { weeklyTimeOn, weeklyTimesOf } from './remedy-weekly-times.js';
 import { TIME_FREEING_STATUSES } from './sessions.repository.js';
 
 /** 003:T131: the statuses that free a session's time: such a make-up never started. */
@@ -161,7 +162,10 @@ export interface SessionsMonitorStore {
     sessionIds: readonly string[],
   ): Promise<ReadonlySet<string>>;
   /** Catalog's: the slot's local start, `HH:MM:SS`. */
-  slotOf(tx: Transaction, slotId: string): Promise<{ readonly startTimeLocal: string } | null>;
+  slotOf(
+    tx: Transaction,
+    slotId: string,
+  ): Promise<{ readonly startTimeLocal: string; readonly dayOfWeek: number } | null>;
 }
 
 /** The store over sessions' queries and the owners' entries (R-API-6). */
@@ -432,13 +436,18 @@ export function createSessionsMonitor({
   /** A remedy as the administrator sees it, its deadlines derived at `now`. */
   const remedyOf = (
     remedy: MonitoredRemedyRow,
-    proposalTime: { readonly startTimeLocal: string; readonly timezone: string },
+    // 006:T039: the time the proposal's date falls on, with the enrollment's zone.
+    proposalTime: (proposedDate: string) => {
+      readonly startTimeLocal: string;
+      readonly timezone: string;
+    },
     now: Date,
   ): RemedyMonitor => {
+    const at = remedy.proposedDate === null ? undefined : proposalTime(remedy.proposedDate);
     const proposal =
-      remedy.proposedDate === null
+      remedy.proposedDate === null || at === undefined
         ? undefined
-        : timeOn(remedy.proposedDate, proposalTime.startTimeLocal, proposalTime.timezone);
+        : timeOn(remedy.proposedDate, at.startTimeLocal, at.timezone);
     const retriedUntil = bookingRetriedUntil(
       {
         status: remedy.status,
@@ -525,16 +534,15 @@ export function createSessionsMonitor({
       if (item === undefined || terms === null) {
         throw refusal(log, { adminId, enrollmentId }, 'NOT_FOUND', 'not_found');
       }
-      const [sessions, enrollmentEvents, sessionEvents, requests, cases, slot] = await Promise.all([
+      const [sessions, enrollmentEvents, sessionEvents, requests, cases, slots] = await Promise.all([
         store.monitoredSessionsOf(tx, enrollmentId),
         enrollments.eventsOf(tx, enrollmentId),
         store.sessionEventsOf(tx, enrollmentId),
         store.cancellationRequestsOf(tx, enrollmentId),
         store.casesOf(tx, enrollmentId),
-        store.slotOf(tx, terms.slotId),
+        // 006:T039 (ADR 0028 D1): every current weekly time; a proposal shows its weekday's.
+        weeklyTimesOf(tx, terms, store.slotOf),
       ]);
-      // `enrollments.slot_id` is a foreign key to the slot (ERD `enrollments`).
-      if (slot === null) throw new Error('sessions monitor: an enrollment without its slot');
       // B-FA lane x (Q-a1): the «did not happen» claim, its agreed one labelled per session.
       const claim = (await enrollments.assessmentOf(tx, enrollmentId))?.claim ?? null;
       const windowDays = windowDaysOf(settings);
@@ -563,7 +571,10 @@ export function createSessionsMonitor({
               windowDays,
             );
       const heldUntil = hold.releasedAt === undefined ? until : undefined;
-      const proposalTime = { startTimeLocal: slot.startTimeLocal, timezone: terms.timezone };
+      const proposalTime = (proposedDate: string) => ({
+        startTimeLocal: weeklyTimeOn(slots, proposedDate).startTimeLocal,
+        timezone: terms.timezone,
+      });
       // 003:T131 (Q-8d (a)): each session's make-up's own start, the earliest that holds time.
       const makeupStartsAt = new Map<string, Date>();
       for (const one of sessions) {

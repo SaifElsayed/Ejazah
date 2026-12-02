@@ -74,7 +74,7 @@ import {
   openComplaintOf,
   openCompensationCase,
 } from '../moderation/index.js';
-import type { EnrollmentSide } from './enrollment-side.port.js';
+import { type EnrollmentSide, weeklySlotIdsOf } from './enrollment-side.port.js';
 import { lockSlots } from './makeup-booking.repository.js';
 import { lockTeacherSlots } from './remedy-case.repository.js';
 import {
@@ -93,7 +93,8 @@ export interface EnrollmentEndStore extends PausedCaseStore {
   /** Q-E1 (a): the accounts, `FOR KEY SHARE`, one call in id order (`keyShareRows`). */
   keyShareAccounts(tx: Transaction, userIds: readonly string[]): Promise<void>;
   lockTeacherSlots(tx: Transaction, teacherUserId: string): Promise<void>;
-  lockSlot(tx: Transaction, slotId: string): Promise<void>;
+  /** 006:T039 (ADR 0028 D6): every weekly time of the enrollment, one call, id order. */
+  lockSlots(tx: Transaction, slotIds: readonly string[]): Promise<void>;
   /** Moderation's: the enrollment's open complaint of the teacher's absence, null for none. */
   openComplaintOf(tx: Transaction, enrollmentId: string): Promise<string | null>;
   /**
@@ -118,7 +119,7 @@ export interface EnrollmentEndStore extends PausedCaseStore {
 export const enrollmentEndStore: EnrollmentEndStore = {
   keyShareAccounts: (tx, userIds) => keyShareRows(tx, 'users', userIds),
   lockTeacherSlots,
-  lockSlot: (tx, slotId) => lockSlots(tx, [slotId]),
+  lockSlots,
   openComplaintOf,
   openEndCase: (tx, enrollmentId, reason) => openCompensationCase(tx, enrollmentId, reason),
   cancelRemaining: (tx, enrollmentIds, now, caseOf) =>
@@ -207,7 +208,7 @@ export function createEnrollmentEnd({
       // again; their key-share is taken first, in the accounts' place of the one order.
       await store.keyShareAccounts(tx, sortedUnique([seen.studentUserId, seen.teacherUserId]));
       await store.lockTeacherSlots(tx, seen.teacherUserId);
-      await store.lockSlot(tx, seen.slotId);
+      await store.lockSlots(tx, sortedUnique(weeklySlotIdsOf(seen)));
     }
     await enrollments.lockEnrollments(tx, [enrollmentId]);
     const terms = await enrollments.enrollmentFor(tx, enrollmentId);

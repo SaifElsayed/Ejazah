@@ -9,16 +9,21 @@ import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { SlotRow } from '../catalog/index.js';
 import { type EnrollmentTerms, weeklySlotIdsOf } from './enrollment-side.port.js';
 
+/** What a weekly time is matched to a date by: its weekday (catalog's `SlotRow` has it). */
+export interface WeeklyTime {
+  readonly dayOfWeek: number;
+}
+
 /**
  * The enrollment's current weekly times, in the student's order, each read through catalog's entry
  * one at a time on the caller's transaction (under the caller's locks, when it holds them).
  */
-export async function weeklyTimesOf(
+export async function weeklyTimesOf<Slot extends WeeklyTime = SlotRow>(
   tx: Transaction,
   terms: Pick<EnrollmentTerms, 'slotId' | 'slotIds'>,
-  slotOf: (tx: Transaction, slotId: string) => Promise<SlotRow | null>,
-): Promise<SlotRow[]> {
-  const slots: SlotRow[] = [];
+  slotOf: (tx: Transaction, slotId: string) => Promise<Slot | null>,
+): Promise<Slot[]> {
+  const slots: Slot[] = [];
   for (const slotId of weeklySlotIdsOf(terms)) {
     const slot = await slotOf(tx, slotId);
     // `enrollments.slot_id` and `enrollment_slots.slot_id` are foreign keys to the slot (ERD).
@@ -29,7 +34,10 @@ export async function weeklyTimesOf(
 }
 
 /** The weekly time `localDate` falls on: its weekday's; the one time of a one-time enrollment. */
-export function weeklyTimeOn(slots: readonly SlotRow[], localDate: LocalDate): SlotRow {
+export function weeklyTimeOn<Slot extends WeeklyTime>(
+  slots: readonly Slot[],
+  localDate: LocalDate,
+): Slot {
   const [only] = slots;
   if (slots.length === 1 && only !== undefined) return only;
   const weekday = dateColumnOf(localDate).getUTCDay();

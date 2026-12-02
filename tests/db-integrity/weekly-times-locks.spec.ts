@@ -10,13 +10,19 @@
 //
 // - `enrollments.releaseSlot` (T070's core): waits, then answers its refusal (`slot_not_held`, the
 //   enrollment is not closed);
+// - `sessions.endEnrollment` releasing the slot (§H 44): waits, then refuses (no longer confirmed);
 // - `sessions.restore`'s core (`restoreClosed`): waits, then refuses (the enrollment is not closed);
 // - a make-up's booking (`bookOn`, which `sessions.remedy.accept`, `answerCounter` and the sweep
-//   book through): waits, then books the proposal.
+//   book through): waits, then books the proposal;
+// - the confirm job (`lockForConfirmation`, the owner's approval of the outside files, §H 44): a
+//   pending enrollment of a Thursday and a Sunday time, its order paid, waits on the Sunday time
+//   (any backend seen blocked by A, the job opening its own transaction), then confirms.
 //
 // Committed rows, each probe a world of its own.
 // @module-tag database (T124: skipped unless IJAZAH_DB_SPECS=1)
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { confirmEnrollment } from '../../apps/api/src/jobs/confirm-enrollment';
 
 import {
   createEnrollmentSide,
@@ -24,6 +30,7 @@ import {
 } from '../../apps/api/src/modules/booking/index.js';
 import { refundedOf } from '../../apps/api/src/modules/payments/index.js';
 import {
+  createEnrollmentEnd,
   createMakeupBooking,
   createRemedyOffer,
   createRestore,
@@ -48,6 +55,7 @@ import {
   makeOffer,
   makeUser,
 } from './harness';
+import { confirmationWorld, NOW, settings as worldSettings } from './confirmation-world';
 
 const OPTIONS = { maxWait: 5_000, timeout: 20_000 };
 const SILENT = { info: () => undefined, warn: () => undefined };
@@ -209,6 +217,30 @@ describe('an enrollment of two weekly times is locked by every time (006:T039; A
     expect(causeOf(ended)).toBe('slot_not_held');
   });
 
+  // The owner's approval of the outside files (§H 44): a direct end that releases the slot.
+  it('sessions.endEnrollment with the slot released waits on the second time, then refuses', async () => {
+    const enrollment = await twoTimes();
+    await db.query(
+      "UPDATE enrollments SET status = 'cancelled', cancellation_reason = 'admin' WHERE id = $1::uuid",
+      [enrollment.id],
+    );
+    const ender = createEnrollmentEnd({
+      enrollments,
+      idempotency: new IdempotencyService({ store: new IdempotencyRepository(database), settings }),
+      log: SILENT,
+    });
+    const ended = await behindTheSlot(enrollment.tuesday, (tx) =>
+      ender.endEnrollment(tx, admin, {
+        enrollmentId: enrollment.id,
+        partyReason: 'تعذر استمرار الاشتراك',
+        slot: 'release',
+        cause: 'admin_ended',
+        idempotencyKey: `end-${enrollment.id}`,
+      }),
+    );
+    expect('thrown' in ended && ended.thrown instanceof DomainError).toBe(true);
+  });
+
   it('the restore’s core waits on the second time, then refuses', async () => {
     const enrollment = await twoTimes();
     const restore = createRestore({
@@ -272,3 +304,80 @@ describe('an enrollment of two weekly times is locked by every time (006:T039; A
     expect(rows).toEqual([{ starts: '2026-12-06T07:00' }]);
   });
 });
+
+describe('the confirm job locks every weekly time (006:T039; the owner’s §H 44)', () => {
+  const { world, order } = confirmationWorld(() => database);
+
+  it('waits on the second time, then confirms the enrollment', async () => {
+    const made = await world();
+    const sunday = await database.availabilitySlot.create({
+      data: {
+        teacherUserId: made.teacherId,
+        dayOfWeek: 0,
+        startTimeLocal: new Date('1970-01-01T18:00:00Z'),
+        durationMinutes: 60,
+        timezone: 'Africa/Cairo',
+        isActive: true,
+      },
+      select: { id: true },
+    });
+    await database.enrollmentSlot.createMany({
+      data: [
+        { enrollmentId: made.enrollmentId, slotId: made.slotId, dayOfWeek: 4, position: 1 },
+        { enrollmentId: made.enrollmentId, slotId: sunday.id, dayOfWeek: 0, position: 2 },
+      ],
+    });
+    const paymentId = await order(made.enrollmentId);
+    let release = (): void => undefined;
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let heldBy = (_pid: number): void => undefined;
+    const held = new Promise<number>((resolve) => {
+      heldBy = resolve;
+    });
+    const a = database.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM availability_slots WHERE id = ${sunday.id}::uuid FOR UPDATE`;
+      const [row] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+      heldBy(row?.pid ?? 0);
+      await released;
+    }, OPTIONS);
+    const pidOfA = await Promise.race([held, a.then(() => 0)]);
+    const job = confirmEnrollment({
+      database,
+      settings: worldSettings,
+      notices: { record: async () => undefined },
+      clock: () => NOW,
+    })
+      .handle({ paymentId })
+      .then(
+        () => ({ done: true }),
+        (thrown: unknown) => ({ thrown }),
+      );
+    try {
+      await seenBlockedBy(pidOfA);
+    } finally {
+      release();
+      await a;
+    }
+    expect(await job).toEqual({ done: true });
+    const { rows } = await db.query<{ status: string }>(
+      'SELECT status::text FROM enrollments WHERE id = $1::uuid',
+      [made.enrollmentId],
+    );
+    expect(rows).toEqual([{ status: 'confirmed' }]);
+  });
+});
+
+/** Resolves once some backend waits on a lock `pid` holds; fails after about four seconds. */
+async function seenBlockedBy(pid: number): Promise<void> {
+  for (let look = 0; look < 200; look += 1) {
+    const { rows } = await watcher.query<{ blocked: boolean }>(
+      'SELECT count(*) > 0 AS blocked FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))',
+      [pid],
+    );
+    if (rows[0]?.blocked === true) return;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error(`no backend ever waited on ${String(pid)}`);
+}

@@ -22,8 +22,13 @@ import { addMinutes, calendarDateOf, localTimeOf, resolveLocalDateTime } from '@
 import { clockTimestamp } from '../../platform/db/db-clock.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { readSlot, type SlotRow } from '../catalog/index.js';
-import type { EnrollmentSide, EnrollmentTerms } from './enrollment-side.port.js';
+import {
+  type EnrollmentSide,
+  type EnrollmentTerms,
+  weeklySlotIdsOf,
+} from './enrollment-side.port.js';
 import { answerClosesAt } from './remedy-deadlines.js';
+import { weeklyTimeOn } from './remedy-weekly-times.js';
 import { type ReservingRemedyRow, reservingRemediesOf } from './reservations.repository.js';
 
 /** One reserved time: its remedy, its session, and `[startsAt, endsAt)` (Q7 (a)). */
@@ -119,7 +124,13 @@ export async function reservedTimesOf(
   const proposing = rows.filter(({ proposedDate }) => proposedDate !== null);
   const [slots, now] = await Promise.all([
     readEach<SlotRow>(
-      sortedUnique(proposing.map(({ enrollmentId }) => terms.get(enrollmentId)?.slotId ?? '')),
+      // 006:T039 (ADR 0028 D1): every current weekly time of each proposing enrollment.
+      sortedUnique(
+        proposing.flatMap(({ enrollmentId }) => {
+          const one = terms.get(enrollmentId);
+          return one === undefined ? [] : weeklySlotIdsOf(one);
+        }),
+      ),
       (id) => store.slotOf(tx, id),
       'slot',
     ),
@@ -130,7 +141,14 @@ export async function reservedTimesOf(
     const enrollment = terms.get(row.enrollmentId);
     if (enrollment === undefined) continue;
     const named = { remedyId: row.remedyId, sessionId: row.sessionId };
-    const slot = slots.get(enrollment.slotId);
+    // 006:T039: the proposal at the time its date falls on (ERD §15 rule 95).
+    const slot =
+      row.proposedDate === null
+        ? undefined
+        : weeklyTimeOn(
+            weeklySlotIdsOf(enrollment).flatMap((id) => slots.get(id) ?? []),
+            calendarDateOf(row.proposedDate),
+          );
     if (row.proposedDate !== null && slot !== undefined) {
       times.push({
         ...named,

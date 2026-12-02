@@ -72,7 +72,7 @@ import type {
   SessionsJoinInput,
   SessionsJoinOutput,
 } from '@ijazah/contracts';
-import { addMinutes } from '@ijazah/time';
+import { addMinutes, calendarDateOf } from '@ijazah/time';
 import { z } from 'zod';
 
 import { clockTimestamp } from '../../platform/db/db-clock.js';
@@ -105,7 +105,7 @@ import {
   type DisputeRaiseStore,
 } from './dispute-raise.service.js';
 import { createDisputeView, type DisputeView } from './dispute-view.js';
-import type { EnrollmentSide } from './enrollment-side.port.js';
+import type { EnrollmentSide, EnrollmentTerms } from './enrollment-side.port.js';
 import { inRoomOf } from './participant-events.repository.js';
 import { postponementsAmong } from './postponement.repository.js';
 import {
@@ -127,6 +127,7 @@ import {
   waitingClaimOf,
 } from './assessment-not-held.service.js';
 import { remedyViewOf } from './remedy-offer.view.js';
+import { weeklyTimeOn, weeklyTimesOf } from './remedy-weekly-times.js';
 import { createRemedyServices, type RemedyServices, type RemedyStore } from './remedy.service.js';
 import {
   lockEventsEnrollment,
@@ -177,7 +178,10 @@ export interface SessionsStore {
   /** T028: the session's remedy with its booked make-up, else null; no lock. */
   remedyOf(tx: Transaction, sessionId: string): Promise<RemedyViewRow | null>;
   /** T028: the enrollment's slot's local start, `HH:MM:SS` (catalog's entry). */
-  slotOf(tx: Transaction, slotId: string): Promise<{ readonly startTimeLocal: string } | null>;
+  slotOf(
+    tx: Transaction,
+    slotId: string,
+  ): Promise<{ readonly startTimeLocal: string; readonly dayOfWeek: number } | null>;
   /** 003:T112: of `sessionIds`, the postponement that moved each; no lock. */
   postponementsOf(
     tx: Transaction,
@@ -376,13 +380,15 @@ export function createSessionsServices({
   const remedyOf = async (
     tx: Transaction,
     sessionId: string,
-    terms: { readonly slotId: string; readonly timezone: string },
+    terms: Pick<EnrollmentTerms, 'slotId' | 'slotIds' | 'timezone'>,
   ) => {
     const row = await store.remedyOf(tx, sessionId);
     if (row === null) return undefined;
-    const slot = await store.slotOf(tx, terms.slotId);
-    // `enrollments.slot_id` is a foreign key to the slot (ERD `enrollments`).
-    if (slot === null) throw new Error('sessions: an enrollment without its slot');
+    // 006:T039 (ADR 0028 D1): the proposal at the time its date falls on (ERD §15 rule 95).
+    const slots = await weeklyTimesOf(tx, terms, store.slotOf);
+    const slot =
+      row.proposedDate === null ? slots[0] : weeklyTimeOn(slots, calendarDateOf(row.proposedDate));
+    if (slot === undefined) throw new Error('sessions: an enrollment without its slot');
     return remedyViewOf(row, { startTimeLocal: slot.startTimeLocal, timezone: terms.timezone });
   };
 

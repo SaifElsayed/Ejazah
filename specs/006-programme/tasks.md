@@ -1597,14 +1597,13 @@ causes: `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disable
   instant order; restore, release, make-up and counter checks over the enrollment's times. kernel.md rows; DB race
   specs (two students on overlapping sets, a double tap, the same-day unique, a slot edit vs an N-time hold);
   `tests/adversarial` both gender directions.
-  > **Follow-up (B-MW lane c2, 2026-12-02; T039).** Paths that still read `enrollments.slot_id` alone, outside c2's
-  > files, waiting for the owner: `booking/confirmation.service.ts` `lockForConfirmation` (the confirm job's slot lock,
-  > all times needed before the re-hold); `booking/holds.service.ts` `reholdEnrollment` (c1's: the job now hands it
-  > `slotIds`, `EnrollmentToRehold`); sessions' `reservations.service.ts:122-133` (a proposal's reserved start),
-  > `enrollment-end.service.ts:210`, `ban-lift.service.ts:302`, `sessions-monitor.service.ts:534`,
-  > `sessions.service.ts:383`. `renewals.*` `slotTakenExcept` checks the source's first time only: T042's. Sessions'
-  > `weeklyTimeOn` throws for a date on a replaced time: T041 decides how a swap's remedy reads it. `heldTimesOf`
-  > projects `session_count` weeks per hold, so N grouped holds over-reserve (safe, not exact).
+  > **Follow-up (B-MW lane c2, 2026-12-02; T039).** The six outside paths the owner approved (owner-decisions §H 44)
+  > read or lock every current time since lane c2's second commit: `lockForConfirmation`, sessions' reservations,
+  > `endEnrollment`'s release, the ban lift, the monitor and `sessions.get`. Still open: `booking/holds.service.ts`
+  > `reholdEnrollment` takes `slotIds` (c1's; the job hands it `EnrollmentToRehold`). `renewals.*` `slotTakenExcept`
+  > checks the source's first time only: T042's. Sessions' `weeklyTimeOn` throws for a date on a replaced time: T041
+  > decides how a swap's remedy reads it. `heldTimesOf` projects `session_count` weeks per hold, so N grouped holds
+  > over-reserve (safe, not exact).
 - [ ] T040 [US10] Months and the offer (DEC-122; FR-BOOK-14, -16): a month = 4 × N in the confirm job
   (`SESSIONS_PER_MONTH`) and `packages/money` (`SESSIONS_PER_PROGRAMME_MONTH`), the months ⌈count ÷ 4N⌉, the amounts
   per session after the fee with the owner's numbers as specs (10,000, fee 500, 40 sessions: N = 2 → 5 × 1,900; N = 3

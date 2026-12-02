@@ -232,7 +232,10 @@ const store: SessionsStore = {
   },
   slotOf: async (_tx, slotId) => {
     trace.push(`read slot ${slotId}`);
-    return { startTimeLocal: '16:30:00' };
+    // 006:T039: a second weekly time, Sunday 19:00; every other slot a Thursday 16:30.
+    return slotId === SUNDAY_SLOT
+      ? { startTimeLocal: '19:00:00', dayOfWeek: 0 }
+      : { startTimeLocal: '16:30:00', dayOfWeek: 4 };
   },
   // T084: the enrollment's lock and the events' writer.
   lockEnrollment: async (_tx, enrollmentId) => {
@@ -251,6 +254,10 @@ const store: SessionsStore = {
       }),
     ),
 };
+
+/** 006:T039: the enrollment's weekly times, when a case gives it more than its one slot. */
+const SUNDAY_SLOT = '0199d0a0-0000-7000-8000-00000000f0b9';
+let weeklySlotIds: readonly string[] | undefined;
 
 const terms: EnrollmentTerms = {
   id: ENROLLMENT,
@@ -282,7 +289,12 @@ let assessmentClaim: NonNullable<Awaited<ReturnType<EnrollmentSide['assessmentOf
   null;
 
 const enrollmentSide = {
-  enrollmentFor: async (_tx: Transaction, id: string) => (id === ENROLLMENT ? terms : null),
+  enrollmentFor: async (_tx: Transaction, id: string) =>
+    id === ENROLLMENT
+      ? weeklySlotIds === undefined
+        ? terms
+        : { ...terms, slotIds: weeklySlotIds }
+      : null,
   // B-FA lane x (rule d; Q-p2): no cancel's instant unless a case sets one.
   noTimeCancelOpensAt: async () => null,
   // 006:T029: no programme unless a case sets a claim or the facts.
@@ -961,6 +973,24 @@ describe('sessions.get: the remedy (T028)', () => {
     expect(
       (await services.get({ userId: STUDENT }, { sessionId: SESSION }, log)).remedy,
     ).toBeUndefined();
+  });
+
+  // 006:T039 of specs/006-programme (ADR 0028 D1; ERD §15 rule 95): with N weekly times the proposal
+  // shows the start of the time its date falls on, read by its weekday.
+  it('shows a Sunday proposal at the Sunday time’s start, the Thursday time first (006:T039)', async () => {
+    weeklySlotIds = [terms.slotId, SUNDAY_SLOT];
+    try {
+      remedies.set(SESSION, offered({ proposedDate: new Date('2026-12-06T00:00:00Z') }));
+      const answer = await services.get({ userId: STUDENT }, { sessionId: SESSION }, log);
+      expect(answer.remedy?.proposal).toEqual({
+        localDate: '2026-12-06',
+        startTimeLocal: '19:00',
+        timezone: 'Africa/Cairo',
+        startsAt: '2026-12-06T17:00:00Z',
+      });
+    } finally {
+      weeklySlotIds = undefined;
+    }
   });
 });
 
