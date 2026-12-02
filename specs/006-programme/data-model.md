@@ -232,3 +232,63 @@ keep their keys and are the ijazah track's.
 registry now has 133 settings. B-FA added five more after these 14: `rate_limit_free_offer_switch` (129, T025),
 `rate_limit_assessment_not_held` (130, T029), `assessment_no_time_cancel_days` (131, T029), `renewal_pay_days` (132,
 T028) and `book_again_enabled` (133, T033). Since T034, `recitation_programme_enabled` defaults to 1 (was 0, above).
+
+## B-MW (T036, 2026-12-02): one to seven weekly times, their swap and the next month
+
+One forward migration, `20261202155654_multiple_weekly_times`, stamped after
+`20261201115318_programme_renewal_switch`. ADR 0028 D1–D3, D5; SRS DEC-121 to DEC-125; ERD changelog rows 93 to 96,
+§15 rules 95 to 100; the owner's answers of 2026-12-02 (`ejazah-tools\track2\b-mw\owner-decisions.md`). No row is
+deleted. 55 → 57 tables; 58 → 60 enums.
+
+### New: `enrollment_slots` (booking; the 56th table)
+
+| Column | Type | Rule |
+|---|---|---|
+| `id` | uuid v7 | |
+| `enrollment_id` | FK `enrollments` RESTRICT | never two current times on one day: a partial unique on (`enrollment_id`, `day_of_week`) WHERE `replaced_at IS NULL` |
+| `slot_id` | FK `availability_slots` RESTRICT | the weekly time; a deactivation never takes it from the student (DEC-123) |
+| `day_of_week` | smallint 0–6 | copied from the slot at the booking: the slot's stored day, the teacher's zone (Q-2) |
+| `position` | smallint 1–7 | the order the student sees |
+| `replaced_at` | timestamptz NULL | set when a swap, the offer or the next month left the time; the row is kept |
+| `created_at`, `updated_at` | | |
+
+DELETE and TRUNCATE revoked. The back-fill: every enrollment's `slot_id` at position 1 with its slot's day, one
+already holding a time skipped. `enrollments.slot_id` stays as the first time (the booking's); a reader that means
+«the times» reads this table.
+
+### New: `enrollment_time_requests` (booking; the 57th table)
+
+| Column | Type | Rule |
+|---|---|---|
+| `id` | uuid v7 | |
+| `enrollment_id` | FK `enrollments` RESTRICT | one open request per enrollment: a partial unique WHERE `state = 'open'` |
+| `sent_by` | enum `role` | the party who sent it |
+| `kind` | new enum `time_request_kind` (`swap` · `next_add` · `next_swap`) | |
+| `replaced_enrollment_slot_id` | FK `enrollment_slots` NULL | set exactly on `swap` and `next_swap` |
+| `proposed_slot_id` | FK `availability_slots` | held while open |
+| `state` | new enum `time_request_state` (`open` · `accepted` · `refused` · `withdrawn` · `expired` · `cancelled`) | an automatic closing is `refused` (§C3 24) |
+| `answer_due_at`, `paused_at` | timestamptz NULL | the window; a suspension pauses it, the restore restarts it in full |
+| `is_counted` | boolean DEFAULT true | false for a withdrawal within the grace minutes |
+| `closed_at` | timestamptz NULL | set exactly once not open |
+| `returned_at`, `returned_by_admin_id`, `return_reason` | NULL | an administrator's return to the sender's count, set together, the reason 1–500 |
+| `created_at`, `updated_at` | | `created_at` is the send |
+
+DELETE and TRUNCATE revoked. A party's count is derived from its rows (counted, not returned), never stored (R-DB-4).
+
+### Changed: `slot_holds`
+
+- `group_id` uuid NOT NULL, FK `slot_holds` RESTRICT: the lead hold's id, a single hold its own; back-filled `= id`;
+  a BEFORE INSERT trigger `slot_holds_own_group` sets it to the row's `id` when an insert names none.
+- The per-student unique `slot_holds_student_user_id_active_key` re-created under its name on
+  (`student_user_id`) WHERE `released_at IS NULL AND id = group_id`: one active group per student (ADR 0028 D2,
+  superseding ADR 0010 D6's index). The per-slot unique unchanged.
+
+### Changed: `programmes`
+
+- `preferred_duration_minutes` smallint NULL (30, 45 or 60) and `preferred_session_count` smallint NULL (≥ 1): the
+  student's preferences at the booking, information only for the offer (Q-9).
+
+### Settings (133 → 148, T037)
+
+The fifteen keys of SRS §3.14's rows of 2026-12-02, in the seed after `book_again_enabled`; see the registry
+(`apps/api/src/platform/settings/registry.ts`) for the names and bounds.

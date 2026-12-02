@@ -419,6 +419,33 @@ enum NotHeldAnswer {
   @@map("not_held_answer")
 }
 
+// 006:T036 (B-MW; ADR 0028 D3; SRS DEC-123 to DEC-125; ERD changelog row 94, §15 rules 97 to 99):
+// what a time request asks. `swap`, a mid-subscription swap of one weekly time for one of the
+// teacher's free regular times (either party, both tracks); `next_add` and `next_swap`, adding or
+// swapping a time for the next month at a recitation renewal.
+enum TimeRequestKind {
+  swap
+  next_add
+  next_swap
+
+  @@map("time_request_kind")
+}
+
+// 006:T036 (ADR 0028 D3; SRS DEC-125): a time request's state. `open` until answered or closed;
+// `accepted` and `refused` by the other party (an automatic closing is `refused`: the enrollment's
+// end, a final ban, the renewal switch turned off, the proposed time deactivated); `withdrawn` by its
+// sender; `expired`, unanswered in the window; `cancelled`, by an administrator.
+enum TimeRequestState {
+  open
+  accepted
+  refused
+  withdrawn
+  expired
+  cancelled
+
+  @@map("time_request_state")
+}
+
 // Phase 1 (T012, ADR 0018 D1): every package has a track, and the enrollment keeps it in its
 // snapshot (DEC-24). An ijazah can be requested only from the ijazah track (FR-IJAZAH-1).
 enum PackageTrack {

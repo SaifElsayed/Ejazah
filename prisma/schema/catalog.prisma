@@ -103,6 +103,10 @@ model AvailabilitySlot {
 
   slotHolds       SlotHold[]
   enrollments     Enrollment[]
+  // 006:T036 (ADR 0028 D1, D3): booking's weekly times of an enrollment and the times its requests
+  // propose, back-relations only.
+  enrollmentSlots        EnrollmentSlot[]
+  proposedInTimeRequests EnrollmentTimeRequest[]
   // Phase 3 (T001): the slot a pending counter-proposal names, and its history (sessions' own).
   counterRemedies SessionRemedy[]
   counterEvents   SessionEvent[]
