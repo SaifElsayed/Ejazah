@@ -1623,20 +1623,24 @@ causes: `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disable
   > (`main.ts`, carried as `notices` is), regenerated the contract snapshot, and fixed by rule d the enum count of
   > `contract-snapshot.spec.ts` (T036's two) and the clean-up of `checkout.spec.ts` and `book-again.spec.ts`
   > (Pay's `enrollment_slots`). The student's own times shown faded (owner-decisions §E 30) are T043's booking sheet.
-- [ ] T040 [US10] Months and the offer (DEC-122; FR-BOOK-14, -16): a month = 4 × N in the confirm job
+- [x] T040 [US10] Months and the offer (DEC-122; FR-BOOK-14, -16): a month = 4 × N in the confirm job
   (`SESSIONS_PER_MONTH`) and `packages/money` (`SESSIONS_PER_PROGRAMME_MONTH`), the months ⌈count ÷ 4N⌉, the amounts
   per session after the fee with the owner's numbers as specs (10,000, fee 500, 40 sessions: N = 2 → 5 × 1,900; N = 3
   → 2,850, 2,850, 2,850, 950); the recitation cap 4 × N (`WEEKLY_TIMES_PER_ENROLLMENT` replaced by the row count); the
   pause at the next occurrence of any time; the offer confirms or removes times (freed at once) and shows the
   preferences; `bookAgain` takes N times.
-  > **Follow-up (B-MW lane d, 2026-12-02; T040).** Waiting for the owner (lane d's `questions.md`): Q-d1, the offer
-  > removing the booking's first time (ADR 0028 D1 keeps it in `enrollments.slot_id`, which still occupies it; the
-  > interim refusal `first_time_kept`, unreleased); Q-d2, the student's preferences at a paid booking (no column
-  > before payment; the offer's terms read `programmes`' and show them). Outside the lane's files, before any
-  > programme of N > 1 times is paid: payments' `checkout.service.ts` and `automatic-charge.ts` call
-  > `programmeMonthAmount` with no N (one time: 950 a month where 4 × 2 × 237.50 = 1,900 is due); kernel.md's offer row
-  > (the removal under the enrollment's lock, no slot's lock); the phone's offer form counts one time. The reopen's slot
-  > lock, `slot_inactive` and `slot_taken` read the first time only (its count and `time_taken` read every time).
+  > **Follow-up (B-MW lane d, 2026-12-02; T040; settled 2026-12-03 but for the last three points).** Q-d1, Q-d2,
+  > payments' N and kernel.md's offer row were answered by the owner (owner-decisions §H 52, «Approve all four») and
+  > built (the Done of 2026-12-03 below). Still open: the phone's offer form counts one time (lane f's, T044); the
+  > reopen's slot lock, `slot_inactive` and `slot_taken` read the first time only (its count and `time_taken` read
+  > every time); and (2026-12-03) the offer's swap checks the new time against holds and enrollments only, not the
+  > two parties' other sessions at it (the booking's overlap check), which the confirmation's session generation
+  > then meets.
+  > **Follow-up (B-MW lane d, 2026-12-03; a failing test that is not lane d's change).**
+  > `tests/db-integrity/automatic-charge.spec.ts`' first case («records the month `created` … expiring in 10 minutes»)
+  > failed once, `ten_minutes` false, run beside two other files (`runs/b-mw/lane-d/pay-n-db-green-1.txt`), and passed
+  > alone with no change (`pay-n-db-green-2.txt`, 22 of 22) and in the full run: a timing flake of the file's first
+  > case under load. Left as is.
   > **Done (B-MW lane d, 2026-12-02; `8c925a79` and the commit of this line).** `packages/money`: a month 4 × N
   > (`programmeMonthSessions`), the months ⌈count ÷ 4N⌉, the owner's numbers as specs; the confirm job's
   > `SESSIONS_PER_MONTH` over the enrollment's current times; the recitation cap 4 × N over the offer's kept times
@@ -1646,6 +1650,23 @@ causes: `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disable
   > length and the preferences; the reopen's count 4 × N; `bookAgain` over two times (DB spec). Red first: stubs, old
   > code and mutants M1–M5 with `cmp`. Rule d: `programme-read-fields.spec.ts`, `programmes-recitation.service.spec.ts`,
   > the confirm job's N-time case, `book-again.spec.ts`' settings. The contract snapshot is the integration's.
+  > **Done (B-MW lane d, 2026-12-03; `9c8f444f`, `390a473f`, `618dedd1`, `1a2a8645` and the commit of this
+  > line).** The offer's swap (owner-decisions §H 45): `swappedTimes`, each new time one of the teacher's own free
+  > active regular times on a day no other kept time is on, held from the offer, the old freed at once, the new freed on
+  > a lapse or decline; refusals `swap_time_not_offered`, `weekly_times_same_day`, `weekly_times_mixed_zones`,
+  > `SLOT_TAKEN` with its id; the new slots locked in one id-ordered call after the teacher; the offer's terms answer
+  > the teacher's free times and `programme.get` the swaps. §H 52 (1): `programme.pay`, `programme.renew` and the
+  > automatic charge pass the enrollment's current N to `programmeMonthAmount` (N = 2: 5 × 1,900; N = 3: 2,850 ×
+  > 3, 950). §H 52 (2): a removed or swapped first time moves `enrollments.slot_id` to the first kept time, freed at
+  > once; `first_time_kept` gone. §H 52 (3): `slot_holds.preferred_duration_minutes` / `preferred_session_count`
+  > (ERD row 98, rule 102, `20261202232143_slot_hold_preferences`), written by `checkout.hold` on a programme's lead
+  > hold, a recitation count above 4 × N refused `preferred_count_above_month`, copied to the programme by the
+  > confirmation, the free booking and `bookAgain`. §H 52 (4): kernel.md's offer row. Red first: stubs, old code and
+  > mutants M0, M6–M13 with `cmp`. Rule d: `programme-read-fields.spec.ts`, the renewal-read, recitation, reads and
+  > none-count specs, `programme-charge-unknown.spec.ts`. Outside files, the owner's word (§H 52): payments'
+  > `checkout.service.ts`, `automatic-charge.ts`, `programme-amounts.ts`, the hold's contract and placement;
+  > `scripts/schema-check.ts` names `slot_holds.preferred_session_count` (006:T036's precedent). N of an enrollment
+  > with no current `enrollment_slots` row reads 1, its `slot_id`, as the confirm job reads it.
 - [ ] T041 [US11] The mid-subscription swap and the request rules (DEC-123, DEC-125): send, edit, withdraw, answer, with
   the 48 h window paused by a suspension, the 24 h start, the month anchor, blocks and hard guard, the old time held
   until its last session; one open request; the 10-minute grace; the per-party count and wait; the automatic closings;
