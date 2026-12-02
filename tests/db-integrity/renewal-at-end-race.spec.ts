@@ -15,7 +15,8 @@
 //   - TWO STEPS AT ONCE, from a barrier: one renewal; the other reads it (`already_renewed`). A step
 //     after that renewal lapsed opens none either.
 //   - THE TIME TAKEN IN THE GAP: another student's enrollment takes the weekly time between the
-//     completion and the step: no renewal, one `time_taken` line.
+//     completion and the step: no renewal, `time_taken`, and no line of the step's own (the sweep logs
+//     it once, the review session's decision 3 (b): `advance-programmes.spec.ts`).
 //   - THE DUE PAGE: an ended programme with its switch on is listed; with it off, renewed since, or
 //     ended past `renewal_late_open_days`, it is not.
 //
@@ -400,9 +401,6 @@ describe('the sweep’s step against the switch-off (PR #165 r1 Major 1; kernel.
     const outcome = await Promise.all([off, step(ended)]);
     expect(outcome).toEqual(['answered false', 'switch_off']);
     expect(await renewalsOf(on, student, ended)).toEqual([]);
-    expect(lines).toContainEqual(
-      expect.objectContaining({ endedEnrollmentId: ended, reason: 'switch_off' }),
-    );
   }, 30_000);
 
   it('the step first: one renewal, and the switch-off then reads it open, refused renewal_lock', async () => {
@@ -463,7 +461,7 @@ describe('the sweep’s step, run twice (PR #165 r1 Major 1; R-API-14)', () => {
 });
 
 describe('the time taken in the gap (PR #165 r1 Major 1; the owner’s «موافق», reading (a))', () => {
-  it('another student’s enrollment of the weekly time before the step: no renewal, one time_taken line', async () => {
+  it('another student’s enrollment of the weekly time before the step: no renewal, time_taken, no line of its own', async () => {
     const on = await teacher();
     const student = await person();
     const ended = await running(on, student, true);
@@ -473,7 +471,7 @@ describe('the time taken in the gap (PR #165 r1 Major 1; the owner’s «موا�
     expect(await renewalsOf(on, student, ended)).toEqual([]);
     expect(
       lines.filter((line) => line.endedEnrollmentId === ended && line.reason === 'time_taken'),
-    ).toHaveLength(1);
+    ).toHaveLength(0);
   });
 });
 

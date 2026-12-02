@@ -26,6 +26,8 @@ interface World {
   calls: string[];
   errors: Error[];
   lines: Readonly<Record<string, unknown>>[];
+  /** The info lines: the job's refusal lines, and the stand-in step's own `renewal_opened`. */
+  info: Readonly<Record<string, unknown>>[];
 }
 
 function sweepOf(world: World, change: Partial<ProgrammeSweep> = {}): ProgrammeSweep {
@@ -107,7 +109,10 @@ function renewalsOf(world: World, failOn?: string): ProgrammeSweep['renewals'] {
 function jobOver(world: World, change: Partial<ProgrammeSweep> = {}, pageSize?: number) {
   return advanceProgrammes({
     sweep: sweepOf(world, change),
-    log: { error: (fields) => world.lines.push(fields) },
+    log: {
+      error: (fields) => world.lines.push(fields),
+      info: (fields) => world.info.push(fields),
+    },
     report: (error) => world.errors.push(error),
     ...(pageSize === undefined ? {} : { pageSize }),
   });
@@ -118,7 +123,28 @@ const fresh = (order: World['order'] = 'none'): World => ({
   calls: [],
   errors: [],
   lines: [],
+  info: [],
 });
+
+/**
+ * PR #165 r1, the review session's decision 3 (b): one due row (R1) whose step answers, run after
+ * run, the next of `outcomes`; the step's own `renewal_opened` line written as the real step writes
+ * it.
+ */
+function oneRowRenewals(world: World, outcomes: string[]): ProgrammeSweep['renewals'] {
+  return {
+    due: async () => ({ due: [R1], next: undefined }),
+    openAtEnd: async (id) => {
+      const outcome = outcomes.shift() ?? 'none';
+      if (outcome === 'renewal_opened') {
+        world.info.push({ endedEnrollmentId: id, reason: 'renewal_opened' });
+      }
+      return outcome;
+    },
+  };
+}
+
+const refusalLine = (reason: string) => ({ endedEnrollmentId: R1, reason });
 
 describe('advance-programmes (006:T015; R-508)', () => {
   it('runs every minute with no payload', () => {
@@ -191,6 +217,56 @@ describe('advance-programmes (006:T015; R-508)', () => {
     expect(world.lines).toEqual([{ enrollmentId: R1 }]);
     expect(world.errors.map(({ message }) => message)).toEqual(['renewal boom']);
     expect(world.calls).toContain('openAtEnd R2');
+  });
+
+  // PR #165 r1, the review session's decision 3 (b): a refusal a later minute can clear is logged
+  // once per row and reason by this worker process, then retried silently.
+  it('red first: the same refused row on two runs writes one line', async () => {
+    const world = fresh();
+    const job = jobOver(world, { renewals: oneRowRenewals(world, ['time_taken', 'time_taken']) });
+    await job.handle({});
+    await job.handle({});
+    expect(world.info).toEqual([refusalLine('time_taken')]);
+  });
+
+  it('red first: a reason change writes a second line, once', async () => {
+    const world = fresh();
+    const job = jobOver(world, {
+      renewals: oneRowRenewals(world, [
+        'time_taken',
+        'party_suspended',
+        'party_suspended',
+        'package_inactive',
+      ]),
+    });
+    for (let run = 0; run < 4; run += 1) await job.handle({});
+    expect(world.info).toEqual([
+      refusalLine('time_taken'),
+      refusalLine('party_suspended'),
+      refusalLine('package_inactive'),
+    ]);
+  });
+
+  it('red first: a cleared cause still runs the step, and the renewal opens with its line', async () => {
+    const world = fresh();
+    const job = jobOver(world, {
+      renewals: oneRowRenewals(world, ['payee_unverified', 'payee_unverified', 'renewal_opened']),
+    });
+    for (let run = 0; run < 3; run += 1) await job.handle({});
+    expect(world.info).toEqual([
+      refusalLine('payee_unverified'),
+      { endedEnrollmentId: R1, reason: 'renewal_opened' },
+    ]);
+  });
+
+  it('red first: a new job instance (a restart) logs the still-refused row once again', async () => {
+    const world = fresh();
+    const renewals = oneRowRenewals(world, ['time_taken', 'time_taken', 'time_taken']);
+    const before = jobOver(world, { renewals });
+    await before.handle({});
+    await before.handle({});
+    await jobOver(world, { renewals }).handle({});
+    expect(world.info).toEqual([refusalLine('time_taken'), refusalLine('time_taken')]);
   });
 
   it('double run: the second run records nothing more and calls the gateway no second time (R-API-14)', async () => {
