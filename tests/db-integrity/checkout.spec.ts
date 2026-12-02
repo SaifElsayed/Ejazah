@@ -199,6 +199,10 @@ afterAll(async () => {
     await owner.query(`DELETE FROM "payments" WHERE enrollment_id IN (${enrollments})`, [users]);
     // 006:T022: the programme row of the automatic-order case.
     await owner.query(`DELETE FROM "programmes" WHERE enrollment_id IN (${enrollments})`, [users]);
+    // 006:T039 (rule d): Pay writes the enrollment's weekly times (`enrollment_slots`, RESTRICT).
+    await owner.query(`DELETE FROM "enrollment_slots" WHERE enrollment_id IN (${enrollments})`, [
+      users,
+    ]);
     await owner.query(
       'DELETE FROM "slot_holds" WHERE student_user_id = ANY($1) OR slot_id IN (SELECT id FROM "availability_slots" WHERE teacher_user_id = ANY($1))',
       [users],
