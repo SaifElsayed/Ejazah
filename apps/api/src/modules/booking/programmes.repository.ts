@@ -256,6 +256,8 @@ export interface PayEnrollment {
   readonly payByAt: Date | null;
   /** The offer's count N: the snapshot's N + 1 less the assessment, session 1 (R-501). */
   readonly offerSessionCount: number;
+  /** 006:T040 (owner-decisions §H 52 (1); SRS DEC-122): the enrollment's current weekly times. */
+  readonly weeklyTimes: number;
   /** The offer's total, N × the session price, frozen on the snapshot (R-506). */
   readonly total_piasters: Piasters;
   readonly track: 'recitation' | 'ijazah_track';
@@ -287,6 +289,8 @@ export async function payEnrollmentOf(
           snapshotSessionCount: true,
           snapshotPricePiasters: true,
           snapshotTrack: true,
+          // 006:T040 (owner-decisions §H 52 (1)): the current weekly times, a month 4 sessions of each.
+          _count: { select: { weeklyTimes: { where: { replacedAt: null } } } },
         },
       },
     },
@@ -301,6 +305,7 @@ export async function payEnrollmentOf(
     state: row.state,
     payByAt: row.payByAt,
     offerSessionCount: offerSessionCountOf(enrollment.snapshotSessionCount, row.assessmentKind),
+    weeklyTimes: enrollment._count.weeklyTimes,
     total_piasters: piasters(Number(enrollment.snapshotPricePiasters)),
     track: enrollment.snapshotTrack,
     assessmentKind: row.assessmentKind,
@@ -669,6 +674,8 @@ export interface ProgrammeMonthRow {
   readonly timezone: string;
   /** The offer's count N, the assessment left out (R-501). */
   readonly offerSessionCount: number;
+  /** 006:T040 (owner-decisions §H 52 (1); SRS DEC-122): the enrollment's current weekly times. */
+  readonly weeklyTimes: number;
   /** The offer's frozen total (R-506). */
   readonly offerTotal_piasters: Piasters;
   /** 006:T026 (W-1 (b)): how its assessment was taken, and the rates it keeps (FR-746). */
@@ -730,6 +737,8 @@ export async function programmeMonthOf(
           snapshotSlotTimezone: true,
           snapshotSessionCount: true,
           snapshotPricePiasters: true,
+          // 006:T040 (owner-decisions §H 52 (1)): the current weekly times, a month 4 sessions of each.
+          _count: { select: { weeklyTimes: { where: { replacedAt: null } } } },
         },
       },
     },
@@ -752,6 +761,7 @@ export async function programmeMonthOf(
     slotId: enrollment.slotId,
     timezone: enrollment.snapshotSlotTimezone,
     offerSessionCount: offerSessionCountOf(enrollment.snapshotSessionCount, row.assessmentKind),
+    weeklyTimes: enrollment._count.weeklyTimes,
     offerTotal_piasters: piasters(Number(enrollment.snapshotPricePiasters)),
     assessmentKind: row.assessmentKind,
     rates: ratesOf(row),

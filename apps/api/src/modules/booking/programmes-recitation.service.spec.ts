@@ -74,6 +74,8 @@ describe('programme.pay on recitation (FR-753)', () => {
       // 006:T035 (B-FA lane k, rule d; FR-765): a month, 4 × 200, paid within the 72 hours.
       payByAt: hoursAfter(72),
       offerSessionCount: 4,
+      // 006:T040 (rule d; §H 52 (1)): the current weekly times.
+      weeklyTimes: 1,
       total_piasters: piasters(80_000),
       track,
       assessmentKind: 'paid',

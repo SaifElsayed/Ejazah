@@ -1460,6 +1460,8 @@ export interface ProgrammePayTarget {
   readonly payByAt: Date;
   /** The offer's count N, the assessment left out (R-501). */
   readonly offerSessionCount: number;
+  /** 006:T040 (owner-decisions §H 52 (1); SRS DEC-122): the enrollment's current weekly times. */
+  readonly weeklyTimes: number;
   /** The offer's total, N × the session price (R-506). */
   readonly total_piasters: Piasters;
   /**
@@ -1611,6 +1613,7 @@ export async function checkedProgrammePay(
     track: programme.track,
     payByAt: programme.payByAt,
     offerSessionCount: programme.offerSessionCount,
+    weeklyTimes: programme.weeklyTimes,
     total_piasters: programme.total_piasters,
     assessmentKind: programme.assessmentKind,
     rates: programme.rates,
@@ -1695,6 +1698,8 @@ export interface ProgrammeChargeRequest {
   readonly attempt: number;
   readonly offerTotal_piasters: Piasters;
   readonly offerSessionCount: number;
+  /** 006:T040 (owner-decisions §H 52 (1); SRS DEC-122): the enrollment's current weekly times. */
+  readonly weeklyTimes: number;
   /** 006:T026 (W-1 (b)): how the assessment was taken, and the programme's rates (FR-746). */
   readonly assessmentKind: AssessmentKind;
   readonly rates: ProgrammeRates;
@@ -1893,6 +1898,7 @@ export function createProgrammeMonths(dependencies: ProgrammeMonthDependencies):
       attempt,
       offerTotal_piasters: row.offerTotal_piasters,
       offerSessionCount: row.offerSessionCount,
+      weeklyTimes: row.weeklyTimes,
       assessmentKind: row.assessmentKind,
       rates: row.rates,
     });
@@ -2099,6 +2105,8 @@ export interface ProgrammeRenewTarget {
   readonly instalmentMonth: number;
   /** The offer's count N, the assessment left out (R-501). */
   readonly offerSessionCount: number;
+  /** 006:T040 (owner-decisions §H 52 (1); SRS DEC-122): the enrollment's current weekly times. */
+  readonly weeklyTimes: number;
   /** The offer's frozen total (R-506). */
   readonly total_piasters: Piasters;
   /** 006:T026 (W-1 (b)): how the assessment was taken, and the programme's rates (FR-746). */
@@ -2246,6 +2254,7 @@ export async function checkedProgrammeRenew(
     track: row.track,
     instalmentMonth: row.monthsPaid + 1,
     offerSessionCount: row.offerSessionCount,
+    weeklyTimes: row.weeklyTimes,
     total_piasters: row.offerTotal_piasters,
     assessmentKind: row.assessmentKind,
     rates: row.rates,

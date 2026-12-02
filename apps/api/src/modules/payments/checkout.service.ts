@@ -194,18 +194,20 @@ import type { ProgrammePayee } from './programme-payee.js';
  * `packages/money`'s, from the rest, the offer's total less the assessment's fee as paid; null when
  * nothing is left (`rest_not_positive`, U-6), in either plan. In full: the rest. By months: month 1
  * of the rest over the offer's sessions (`programmeMonthAmount`), the whole rest when it has 4
- * sessions or fewer. 10,000 EGP over 40 sessions with a 500 fee: 9,500, or 950.
+ * sessions or fewer. 10,000 EGP over 40 sessions with a 500 fee: 9,500, or 950. 006:T040 (owner-decisions
+ * §H 52 (1); SRS DEC-122): a month is 4 sessions of each of the enrollment's N weekly times: 1,900 at
+ * N = 2 (5 months), 2,850 at N = 3.
  */
 function firstPaymentOf(
   plan: ProgrammePayInput['plan'],
-  target: Pick<ProgrammePayTarget, 'offerSessionCount' | 'total_piasters'>,
+  target: Pick<ProgrammePayTarget, 'offerSessionCount' | 'weeklyTimes' | 'total_piasters'>,
   fee_piasters: Piasters,
 ): Piasters | null {
   const rest_piasters = shareLeft(target.total_piasters, [], fee_piasters);
   if (toPlainNumber(rest_piasters) === 0) return null;
   return plan === 'in_full'
     ? rest_piasters
-    : programmeMonthAmount(rest_piasters, target.offerSessionCount, 1);
+    : programmeMonthAmount(rest_piasters, target.offerSessionCount, 1, target.weeklyTimes);
 }
 
 /**
@@ -230,16 +232,21 @@ function programmeRefusal(
  * over the offer's sessions, 4 a month, the last month the exact remainder. 10,000 EGP over 40
  * sessions with a 500 fee: month 2 is 950; over 42 sessions (10,500), month 11 is 476.00. Booking's
  * check answers only a month still to pay (`months_paid` < `month_count`); a month past the offer's
- * is refused by `packages/money`.
+ * is refused by `packages/money`. 006:T040 (§H 52 (1)): 4 × N sessions a month over the enrollment's N
+ * weekly times: at N = 3, months 1 to 3 are 2,850 and month 4 the remainder 950.
  */
 function monthPaymentOf(
-  target: Pick<ProgrammeRenewTarget, 'instalmentMonth' | 'offerSessionCount' | 'total_piasters'>,
+  target: Pick<
+    ProgrammeRenewTarget,
+    'instalmentMonth' | 'offerSessionCount' | 'weeklyTimes' | 'total_piasters'
+  >,
   fee_piasters: Piasters,
 ): Piasters {
   return programmeMonthAmount(
     shareLeft(target.total_piasters, [], fee_piasters),
     target.offerSessionCount,
     target.instalmentMonth,
+    target.weeklyTimes,
   );
 }
 

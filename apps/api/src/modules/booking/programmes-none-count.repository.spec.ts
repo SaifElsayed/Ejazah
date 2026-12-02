@@ -57,6 +57,8 @@ function rowOf(kind: 'paid' | 'none', snapshotSessionCount: number) {
       snapshotDurationMinutes: 45,
       snapshotPricePiasters: TOTAL,
       snapshotTrack: 'recitation',
+      // 006:T040 (rule d; §H 52 (1)): the current weekly times.
+      _count: { weeklyTimes: 1 },
     },
   };
 }

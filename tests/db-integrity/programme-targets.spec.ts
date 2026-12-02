@@ -53,6 +53,9 @@ afterAll(async () => {
     const enrollments =
       'SELECT id FROM "enrollments" WHERE teacher_user_id = ANY($1) OR student_user_id = ANY($1)';
     await owner.query(`DELETE FROM "programmes" WHERE enrollment_id IN (${enrollments})`, [users]);
+    await owner.query(`DELETE FROM "enrollment_slots" WHERE enrollment_id IN (${enrollments})`, [
+      users,
+    ]);
     await owner.query(
       'DELETE FROM "enrollments" WHERE teacher_user_id = ANY($1) OR student_user_id = ANY($1)',
       [users],
@@ -236,5 +239,58 @@ describe.each([
     const enrollmentId = await programme(kind, rates);
     const [row] = await enrollmentsAmong(database, [enrollmentId]);
     expect(row?.programme).toMatchObject({ assessmentKind: kind });
+  });
+});
+
+/**
+ * 006:T040 (owner-decisions §H 52 (1); SRS DEC-122): the rows payments' month amounts are built from
+ * carry the enrollment's current weekly times, a replaced one not counted: a month is 4 sessions of
+ * each, so 10,000 EGP less the 500 fee over 40 sessions at two times is 1,900 a month.
+ */
+describe('the rows for payments carry the enrollment’s current weekly times (§H 52 (1))', () => {
+  async function twoCurrentOneReplaced(): Promise<string> {
+    const enrollmentId = await programme('paid', PAID);
+    const { teacherUserId, slotId } = await database.enrollment.findUniqueOrThrow({
+      where: { id: enrollmentId },
+      select: { teacherUserId: true, slotId: true },
+    });
+    const slotOn = async (dayOfWeek: number) =>
+      (
+        await database.availabilitySlot.create({
+          data: {
+            teacherUserId,
+            dayOfWeek,
+            startTimeLocal: new Date('1970-01-01T09:00:00Z'),
+            durationMinutes: 60,
+            timezone: CAIRO,
+            isActive: true,
+          },
+          select: { id: true },
+        })
+      ).id;
+    await database.enrollmentSlot.createMany({
+      data: [
+        { enrollmentId, slotId, dayOfWeek: 4, position: 1 },
+        { enrollmentId, slotId: await slotOn(1), dayOfWeek: 1, position: 2 },
+        {
+          enrollmentId,
+          slotId: await slotOn(2),
+          dayOfWeek: 2,
+          position: 2,
+          replacedAt: new Date('2026-11-02T08:00:00Z'),
+        },
+      ],
+    });
+    return enrollmentId;
+  }
+
+  it('006:T040 red first: programme.pay’s row counts two current times, the replaced one left out', async () => {
+    const enrollmentId = await twoCurrentOneReplaced();
+    expect(await payEnrollmentOf(database, enrollmentId)).toMatchObject({ weeklyTimes: 2 });
+  });
+
+  it('006:T040 red first: the month steps’ and the renewal’s row counts two current times', async () => {
+    const enrollmentId = await twoCurrentOneReplaced();
+    expect(await programmeMonthOf(database, enrollmentId)).toMatchObject({ weeklyTimes: 2 });
   });
 });

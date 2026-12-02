@@ -76,6 +76,7 @@ function worldOf(change: Partial<World> = {}): World {
       slotId: SLOT,
       timezone: 'Africa/Cairo',
       offerSessionCount: 10,
+      weeklyTimes: 2,
       offerTotal_piasters: piasters(1_000_000),
       // 006:T026 (W-1 (b)): the programme's assessment kind and rates, handed to payments.
       assessmentKind: 'paid',
@@ -290,6 +291,7 @@ describe('the due step and the retries (R-508 steps 2, 3; R-509)', () => {
         attempt: 0,
         offerTotal_piasters: piasters(1_000_000),
         offerSessionCount: 10,
+        weeklyTimes: 2,
         // 006:T026 (W-1 (b)): the request carries the programme's kind and rates.
         assessmentKind: 'paid',
         rates: { teacherSharePercent: 70, assessmentTeacherPercent: 70, halfReleasePercent: 25 },

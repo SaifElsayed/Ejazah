@@ -1253,6 +1253,7 @@ describe('programme.pay’s check (006:T009; FR-710, R-509, FR-BOOK-12)', () => 
     state: 'offered',
     payByAt: PAY_BY,
     offerSessionCount: 40,
+    weeklyTimes: 2,
     total_piasters: piasters(1_000_000),
     track: 'ijazah_track',
     // 006:T026 (W-1 (b)): the programme's assessment kind and rates.
@@ -1326,6 +1327,7 @@ describe('programme.pay’s check (006:T009; FR-710, R-509, FR-BOOK-12)', () => 
       track: 'ijazah_track',
       payByAt: PAY_BY,
       offerSessionCount: 40,
+      weeklyTimes: 2,
       total_piasters: piasters(1_000_000),
       // 006:T026 (W-1 (b)): the target carries the programme's kind and rates (here a free one).
       assessmentKind: 'free',

@@ -142,6 +142,8 @@ function monthRowOf(view: ProgrammeView): ProgrammeMonthRow {
     slotId: id(6),
     timezone: 'Africa/Cairo',
     offerSessionCount: 40,
+    // 006:T040 (rule d; §H 52 (1)): the current weekly times.
+    weeklyTimes: 1,
     offerTotal_piasters: piasters(1_000_000),
     // 006:T026 (W-1 (b), rule d).
     assessmentKind: 'paid',
