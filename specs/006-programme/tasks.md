@@ -1551,17 +1551,41 @@ in their lanes' commits. Settings 133 → 148. A taken time is `SLOT_TAKEN` with
 causes: `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disabled`, `weekly_times_mixed_zones`,
 `next_month_cutoff_outside_window`, and the request causes T041 names.
 
-- [ ] T036 [US10] The data (ADR 0028 D1–D3, D5; ERD rows 93–96, rules 95–100): one migration with
+- [x] T036 [US10] The data (ADR 0028 D1–D3, D5; ERD rows 93–96, rules 95–100): one migration with
   `enrollment_slots`, `enrollment_time_requests`, `slot_holds.group_id` and the moved per-student unique, the
   preferences on `programmes` (`preferred_duration_minutes`, `preferred_session_count`), the enums
   (`time_request_kind`, `time_request_state`), the backfill (`enrollment_slots` from `enrollments.slot_id` at position
   1, `group_id = id`); the schema files, ERD, data-model.md; the migration spec (backfill of every enrollment at
   position 1, the same-day unique, one open request, one group per student) red first.
-- [ ] T037 [US10] [US11] The 15 settings (SRS §3.14's rows of 2026-12-02; the owner's §G 35): registry, seed, bounds;
+  > **Done (B-MW lane a, 2026-12-02; `5dfced6d`, `c855ec09`, `8ac314ff`).** `20261202155654_multiple_weekly_times`:
+  > `enrollment_slots` (with `held_until_at`, set only on a replaced time, the owner's Q-a1 (a), ADR 0028 D1's dated
+  > note) and `enrollment_time_requests` (55 → 57 tables), `slot_holds.group_id` (the trigger `slot_holds_own_group`,
+  > the per-student unique re-created on the lead hold under its old name), the programme's two preferences, the two
+  > enums, the back-fills; ERD rows 93–96 and rules 95–100, data-model.md. Applied to `ijazah_integrity_b` on the
+  > owner's word (§H). `tests/db-integrity/multiple-weekly-times-schema.spec.ts` red first (19 of 19 before the
+  > migrate, the `held_until_at` case on its own), 20 of 20 after; three mutants of the migration's back-fills red
+  > (`track2/runs/b-mw/lane-a/`). seed.spec, migrate-from-empty.spec, the schema check and tests/db-integrity
+  > (1813 of 1813) pass. Rule d: `packages/config/module-tables.json` (006:T024's precedent),
+  > `tests/lint-plugin/table-ownership.spec.ts` and `tests/seed/migrate-from-empty.spec.ts` (55 → 57),
+  > `scripts/schema-check.ts` (`programmes.preferred_session_count`, beside 006:T001's `programmes.month_count`).
+- [x] T037 [US10] [US11] The 15 settings (SRS §3.14's rows of 2026-12-02; the owner's §G 35): registry, seed, bounds;
   `seed.spec.ts` 133 → 148; the four switches in the top group; the two rate limits' «i» explanation says plainly they
   are against automated use or an attack, not people (`owner-decisions.md` §G 35's text); the cross-setting rule (the
   next-month cut-off hours below the section's days × 24, either change breaking it refused
   `next_month_cutoff_outside_window`, red first).
+  > **Done (B-MW lane a, 2026-12-02; `5b2fbcb4`, `c47f6025`, `a71a518d`).** The 15 settings (133 → 148) in the
+  > registry and the seed after `book_again_enabled`; the four switches in `TOP_SWITCHES`; the labels and «i»
+  > explanations as `strings-ar.md` was approved (§G 35's three lines as the owner wrote them). The cross-setting rule
+  > in `settings.service.ts`: both rows of the pair locked in key order (the kernel's `lockSettings`, the owner's
+  > §H 42; kernel.md's 006:T037 row) before the other value is read, refused CONFLICT
+  > `next_month_cutoff_outside_window` with nothing written; every other key keeps its one-row path. Red first: the
+  > registry (29), the top switches (9), the rule's unit spec (7 of 8), `lockSettings` (its statement), the pair's race
+  > in `settings.repository.spec.ts`; mutants `<=` and the days unchecked (unit), the lock taken out (race).
+  > Rule d: `settings.router.spec.ts` (the top switches' list), `apps/api/src/platform/db/row-lock.ts` and
+  > `specs/004-sessions/contracts/kernel.md` (B-FA lane d's precedent).
+  > **Follow-up (B-MW lane a, 2026-12-02; T038).** The panel shows every CONFLICT of `settings.update` as a reused
+  > key (`apps/admin/src/pages/settings/words.ts`, `changeFailure`): `next_month_cutoff_outside_window` needs its own
+  > words.
 - [ ] T038 [US11] Every setting change in three steps (DEC-126): `SettingDialog.tsx` stepped as `SwitchDialog.tsx` is
   (confirm, typed word, old → new with the reason); the red «منطقة الخطر» section with its divider and the shaded
   «تغيير المواعيد» group (`AdminSettings.tsx`, `TopSwitches.tsx`); `settings.spec.tsx` for each step.
