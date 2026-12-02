@@ -57,6 +57,7 @@ CREATE TABLE "enrollment_slots" (
     "day_of_week" SMALLINT NOT NULL,
     "position" SMALLINT NOT NULL,
     "replaced_at" TIMESTAMPTZ(6),
+    "held_until_at" TIMESTAMPTZ(6),
     "created_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(6) NOT NULL,
 
@@ -170,6 +171,11 @@ ALTER TABLE "enrollment_slots" ADD CONSTRAINT "enrollment_slots_day_check"
 
 ALTER TABLE "enrollment_slots" ADD CONSTRAINT "enrollment_slots_position_check"
     CHECK ("position" BETWEEN 1 AND 7);
+
+-- Rule 95 (ADR 0028 D1; the owner's Q-a1 (a), 2026-12-02): a time left by an accepted swap stays
+-- held until the last session still on it ends; the instant is set only on a replaced row.
+ALTER TABLE "enrollment_slots" ADD CONSTRAINT "enrollment_slots_held_until_check"
+    CHECK ("held_until_at" IS NULL OR "replaced_at" IS NOT NULL);
 
 -- Rule 95: a weekly time ends with its enrollment, which is never removed, and a replaced one keeps
 -- its row (`20261129105931_makeup_times`' REVOKE DELETE, TRUNCATE, rule 85).

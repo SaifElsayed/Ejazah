@@ -250,6 +250,7 @@ deleted. 55 → 57 tables; 58 → 60 enums.
 | `day_of_week` | smallint 0–6 | copied from the slot at the booking: the slot's stored day, the teacher's zone (Q-2) |
 | `position` | smallint 1–7 | the order the student sees |
 | `replaced_at` | timestamptz NULL | set when a swap, the offer or the next month left the time; the row is kept |
+| `held_until_at` | timestamptz NULL | set only on a replaced time (check `enrollment_slots_held_until_check`): the end of the last session still on it; until then the time stays held and hidden from others (ADR 0028 D1, Q-a1 (a)) |
 | `created_at`, `updated_at` | | |
 
 DELETE and TRUNCATE revoked. The back-fill: every enrollment's `slot_id` at position 1 with its slot's day, one

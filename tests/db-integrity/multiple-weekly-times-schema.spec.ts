@@ -3,8 +3,9 @@
 //
 //   - RULE 95: `enrollment_slots`, one row per weekly time of an enrollment: never two current times
 //     on one day (a partial unique over the rows not replaced; the slot's stored day, the teacher's
-//     zone); a replaced time frees its day; the day 0–6 and the position 1–7; DELETE and TRUNCATE
-//     refused to the application role, a replacement written by UPDATE; the back-fill, every
+//     zone); a replaced time frees its day; `held_until_at` only on a replaced time; the day 0–6
+//     and the position 1–7; DELETE and TRUNCATE refused to the application role, a replacement
+//     written by UPDATE; the back-fill, every
 //     enrollment at position 1 with its slot's day, as the migration writes it, over temporary
 //     tables that shadow the real ones in this transaction;
 //   - RULE 96: `slot_holds.group_id`: a hold inserted with no group is its own group; one active
@@ -147,6 +148,37 @@ describe('rule 95: an enrollment’s weekly times, never two on one day', () => 
       expect(
         await tryRow(probe, 'enrollment_slots', timeOf(enrollmentId, randomUUID(), 1, 1)),
       ).toBe(FOREIGN_KEY_VIOLATION);
+    });
+  });
+
+  it('holds `held_until_at` only on a replaced time, NULL by default (Q-a1 (a))', async () => {
+    await inRollback(db, async (probe) => {
+      const { enrollmentId, teacherId } = await makeEnrollment(probe);
+      const monday = await slotOf(probe, teacherId, 1);
+      const thursday = await slotOf(probe, teacherId, 4);
+      const until = '2026-12-13T17:00:00Z';
+      expect(
+        await tryRow(probe, 'enrollment_slots', {
+          ...timeOf(enrollmentId, monday, 1, 1),
+          held_until_at: until,
+        }),
+      ).toBe(SQLSTATE.checkViolation);
+      const id = await insertRow(probe, 'enrollment_slots', timeOf(enrollmentId, thursday, 4, 1));
+      const { rows } = await probe.query<{ held_until_at: Date | null }>(
+        'SELECT held_until_at FROM enrollment_slots WHERE id = $1',
+        [id],
+      );
+      expect(rows[0]?.held_until_at).toBeNull();
+      expect(
+        await attempt(
+          probe,
+          'UPDATE enrollment_slots SET replaced_at = now(), held_until_at = $2 WHERE id = $1',
+          [id, until],
+        ),
+      ).toBeNull();
+      expect(
+        await attempt(probe, 'UPDATE enrollment_slots SET replaced_at = NULL WHERE id = $1', [id]),
+      ).toBe(SQLSTATE.checkViolation);
     });
   });
 

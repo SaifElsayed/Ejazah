@@ -355,6 +355,9 @@ model EnrollmentSlot {
   position     Int       @db.SmallInt
   // Set when an accepted swap or the next month left this time; the row is kept (rule 95).
   replacedAt   DateTime? @map("replaced_at") @db.Timestamptz(6)
+  // A replaced time stays held, hidden from others, until the last session still on it ends;
+  // set only on a replaced row (rule 95; ADR 0028 D1, named held_until_at by ERD §0, Q-a1 (a)).
+  heldUntilAt  DateTime? @map("held_until_at") @db.Timestamptz(6)
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
