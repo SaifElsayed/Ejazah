@@ -83,6 +83,8 @@ export type StoredValue = Exclude<SettingJson, null>;
 /** The settings table, as the panel's two procedures reach it: `settings.repository.ts`. */
 export interface SettingsWriter {
   valuesOf(keys: readonly string[]): Promise<ReadonlyMap<string, unknown>>;
+  /** 006:T037: `valuesOf` after the keys' rows are locked in key order (the cross-setting rule). */
+  lockedValuesOf(keys: readonly string[]): Promise<ReadonlyMap<string, unknown>>;
   update(key: string, value: StoredValue, adminId: string): Promise<{ readonly before: unknown }>;
 }
 
@@ -189,9 +191,9 @@ const WORD_REFUSAL = 'confirmation_word';
 /**
  * 006:T037 (B-MW; SRS §3.14's `next_month_cutoff_hours` row, DEC-124; the owner's §D 28): the pair
  * the cross-setting rule binds, each key to the other: the cut-off's hours stay below the section's
- * days × 24. The other key is read without its row's lock: two administrators changing the two keys
- * at once could each pass; the pair lock waits on approval (`settings.repository.ts`, outside the
- * lane's files).
+ * days × 24. Both rows are locked in key order before the other's value is read (`lockedValuesOf`,
+ * the owner's §H 42), so two administrators changing the two keys at once run one after the other
+ * and the second reads the first's value.
  */
 const NEXT_MONTH_PAIR: Readonly<Record<string, string>> = {
   next_month_cutoff_hours: 'next_month_section_days',
@@ -206,8 +208,9 @@ const SPAN_ORIGIN = new Date(0);
 
 /**
  * 006:T037 (DEC-124): whether changing `key` to `after` keeps the cut-off below the section, the
- * other key's value the one stored, read on `writer`'s transaction and parsed as its schema reads
- * it (fails closed: a missing or unreadable value throws `SettingError`). True for any other key.
+ * other key's value the one stored, read under the pair's lock on `writer`'s transaction and parsed
+ * as its schema reads it (fails closed: a missing or unreadable value throws `SettingError`). True
+ * for any other key, which takes no lock beyond its own row's.
  */
 async function keepsTheNextMonthWindow(
   writer: SettingsWriter,
@@ -216,7 +219,7 @@ async function keepsTheNextMonthWindow(
 ): Promise<boolean> {
   const partner = NEXT_MONTH_PAIR[key];
   if (partner === undefined) return true;
-  const stored = (await writer.valuesOf([partner])).get(partner);
+  const stored = (await writer.lockedValuesOf([key, partner])).get(partner);
   if (stored === undefined) throw new SettingError(partner, 'missing');
   const parsed = (SETTINGS_REGISTRY[partner] as SettingEntry).schema.safeParse(stored);
   if (!parsed.success) throw new SettingError(partner, 'invalid');

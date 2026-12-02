@@ -3,8 +3,9 @@
 // section's days × 24, so a request can still be sent while the section shows. A change of either
 // key that would break it is refused CONFLICT (`next_month_cutoff_outside_window` on the path
 // `value`), with one line of the administrator, the key and the reason, before the key's row is
-// written; the other key's value is the one stored. A change that keeps it is written as any other,
-// and no other key reads the pair. Written before the rule, run red first, each case on its own.
+// written; the other key's value is the one stored, read after both rows are locked in key order
+// (the owner's §H 42). A change that keeps it is written as any other, and no other key reads or
+// locks the pair. Written before the rule, run red first, each case on its own.
 import { describe, expect, it } from 'vitest';
 
 import { DomainError } from '../../platform/errors/domain-error.js';
@@ -36,8 +37,11 @@ function administration(stored: Readonly<Record<string, unknown>>) {
       },
     },
     writerOn: (tx: unknown) => ({
-      valuesOf: async (keys: readonly string[]) => {
-        reached.push(['valuesOf', tx, [...keys]]);
+      valuesOf: async () => {
+        throw new Error('the pair is read under its lock only');
+      },
+      lockedValuesOf: async (keys: readonly string[]) => {
+        reached.push(['lockedValuesOf', tx, [...keys]]);
         return new Map(
           keys.filter((key) => key in stored).map((key) => [key, stored[key]] as const),
         );
@@ -89,14 +93,14 @@ function expectRefused(
 }
 
 describe('settings.update of next_month_cutoff_hours (006:T037, DEC-124)', () => {
-  it('writes 167 under 7 days (167 < 168), reading the days on the keyed transaction', async () => {
+  it('writes 167 under 7 days (167 < 168), reading the days under the pair’s lock on the keyed transaction', async () => {
     const { service, reached } = administration({ [CUTOFF]: 48, [DAYS]: 7 });
     await expect(service.update(TX, ADMIN, change(CUTOFF, 167))).resolves.toMatchObject({
       key: CUTOFF,
       before: 48,
       after: 167,
     });
-    expect(reached).toContainEqual(['valuesOf', KEYED, [DAYS]]);
+    expect(reached).toContainEqual(['lockedValuesOf', KEYED, [CUTOFF, DAYS]]);
     expect(reached).toContainEqual(['update', CUTOFF, 167]);
   });
 
@@ -137,7 +141,7 @@ describe('settings.update of next_month_section_days (006:T037, DEC-124)', () =>
       before: 7,
       after: 3,
     });
-    expect(reached).toContainEqual(['valuesOf', KEYED, [CUTOFF]]);
+    expect(reached).toContainEqual(['lockedValuesOf', KEYED, [DAYS, CUTOFF]]);
     expect(reached).toContainEqual(['update', DAYS, 3]);
   });
 
@@ -168,6 +172,6 @@ describe('settings.update of any other key (006:T037)', () => {
     await expect(
       service.update(TX, ADMIN, change('time_request_answer_hours', 168)),
     ).resolves.toMatchObject({ after: 168 });
-    expect(reached.filter(([step]) => step === 'valuesOf')).toEqual([]);
+    expect(reached.filter(([step]) => step === 'lockedValuesOf')).toEqual([]);
   });
 });
