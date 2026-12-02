@@ -27,6 +27,11 @@ session length once it has an enrollment.
   sessions and their length (30, 45 or 60 minutes). The student receives one offer with one total price; a session's
   price is derived from it. The count and the length are set once, at the offer, and frozen from then on, as FR-312
   freezes them for a package today.
+- *(Amended 2026-12-03, SRS DEC-128; `specs/006-programme/tasks.md` T046:)* the level, the readiness and the expected
+  length are replaced by one required field, «ملاحظات التقييم» (at most 1,000 characters), seen by the teacher, the
+  student in the offer and an administrator, and kept with the student–teacher pair: in a later offer booked with no
+  assessment (SRS DEC-116's note, DEC-127, which opens it on the ijazah track too) the pair's last notes are prefilled
+  and editable.
 - After the assessment the package's slots stay reserved while the student decides: cancel, or pay the rest within
   **two days (48 hours)**. The first regular session is the first weekly occurrence of the package's slot after the
   two days end, even when the student pays on the first day. A cancellation, or no payment by the deadline, offers the

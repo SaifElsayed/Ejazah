@@ -468,7 +468,8 @@ One row per programme, keyed by the `ijazah_track` enrollment its assessment cre
 | state | enum awaiting_offer · offered · active · paused · closed | `programme_state` |
 | offer_due_at | timestamptz, nullable | The delivered assessment's end + `programme_offer_hours` (24); an extension adds 24 h (R-505) |
 | pay_by_at | timestamptz, nullable | The spec's «pay_by»: the offer's time + `programme_pay_rest_hours` (48), set at the offer (R-505) |
-| level / readiness / expected_length | text, nullable | The teacher's words at the offer, 1 to 500 characters, not blank (§15 rule 78) |
+| level / readiness / expected_length | text, nullable | The teacher's words at the offer, 1 to 500 characters, not blank (§15 rule 78). *(2026-12-03, SRS DEC-128; 006:T046; changelog row 97: dropped, their words moved into `assessment_notes`.)* |
+| assessment_notes | text, nullable | *(2026-12-03, SRS DEC-128; 006:T046; changelog row 97.)* The teacher's «ملاحظات التقييم» at the offer, replacing the three columns above: 1 to 1,000 characters, not blank (§15 rule 101); NULL before the offer, required by the offer's contract. Seen by the teacher, the student in the offer and an administrator. The pair's last notes, prefilled in an offer booked again, are those of the pair's programme with the latest `offered_at` whose notes are set |
 | offered_at | timestamptz, nullable | Set once, at the offer; set while `offered`, `active` or `paused` (§15 rule 76). The count (N+1), length and total are frozen on the enrollment then |
 | month_count | smallint, nullable | ⌈N ÷ 4⌉, frozen at the offer (R-507); ≥ 1 (§15 rule 78) |
 | payment_plan | enum in_full · monthly, nullable | `programme_plan`; NULL until the first payment |
@@ -1319,7 +1320,7 @@ Rules that must hold even if application code is buggy — so they live in the s
 
 77. `programmes`: `(paused_at IS NOT NULL) = (state = 'paused')` and `(closed_at IS NOT NULL) = (state = 'closed')` — checks `programmes_paused_at_check` and `programmes_closed_at_check`: the pause's and the close's instants exactly in their states, so a payment that forgets to clear the pause, or a close that forgets its instant, is refused (R-508, R-510; 006:T001; changelog row 71).
 
-78. `programmes`: `(month_count IS NULL OR month_count >= 1) AND months_paid >= 0 AND months_paid <= COALESCE(month_count, 0)` — check `programmes_months_paid_check`: no paid month before the offer sets the count, and never more than the count; `retries_done BETWEEN 0 AND 4` — check `programmes_retries_done_check` (R-508); `level`, `readiness` and `expected_length` each NULL or 1 to 500 characters and not blank — check `programmes_offer_words_check` (rule 65's bounds) (006:T001; changelog row 71).
+78. `programmes`: `(month_count IS NULL OR month_count >= 1) AND months_paid >= 0 AND months_paid <= COALESCE(month_count, 0)` — check `programmes_months_paid_check`: no paid month before the offer sets the count, and never more than the count; `retries_done BETWEEN 0 AND 4` — check `programmes_retries_done_check` (R-508); `level`, `readiness` and `expected_length` each NULL or 1 to 500 characters and not blank — check `programmes_offer_words_check` (rule 65's bounds) (006:T001; changelog row 71). *(Amended 2026-12-03, SRS DEC-128; 006:T046; changelog row 97: the three columns and `programmes_offer_words_check` are dropped; rule 101 bounds `assessment_notes`.)*
 
 79. `programme_requests`: one open item per enrollment and kind — partial unique `programme_requests_one_open_key` on `(enrollment_id, kind) WHERE status = 'open'`, so two sweeps or two requests at once leave one (R-513; 006:T001; changelog row 72).
 
@@ -1364,6 +1365,8 @@ Rules that must hold even if application code is buggy — so they live in the s
 99. `enrollment_time_requests`: DELETE and TRUNCATE revoked from the application role: the rows are each party's count (derived, R-DB-4) and the record of the administrator's decisions (006:T036; changelog row 94).
 
 100. `programmes`: `(preferred_duration_minutes IS NULL OR preferred_duration_minutes IN (30, 45, 60)) AND (preferred_session_count IS NULL OR preferred_session_count >= 1)` — check `programmes_preferences_check`: the student's preferences, information only (SRS DEC-121; the owner's Q-9; 006:T036; changelog row 96).
+
+101. `programmes`: `assessment_notes IS NULL OR (length(btrim(assessment_notes)) > 0 AND char_length(assessment_notes) <= 1000)` — check `programmes_assessment_notes_check`: the teacher's «ملاحظات التقييم», rule 65's pattern with the bound 1,000, replacing rule 78's `programmes_offer_words_check` (SRS DEC-128; 006:T046; changelog row 97).
 
 Rule 10 is the one to appreciate: the guarantee that a person, a lesson, a purchase, a certificate or an administrator's action cannot be destroyed stops being a code-review item and becomes physics.
 
@@ -1827,3 +1830,9 @@ Amended on 2026-12-02 for T036 of `specs/006-programme/tasks.md` (B-MW, lane a),
 | 94 | §5 new table `enrollment_time_requests` (`id`, `enrollment_id` FK `enrollments` RESTRICT, `sent_by` enum `role`, `kind` new enum `time_request_kind` (`swap`, `next_add`, `next_swap`), `replaced_enrollment_slot_id` FK `enrollment_slots` RESTRICT, `proposed_slot_id` FK `availability_slots` RESTRICT, `state` new enum `time_request_state` (`open`, `accepted`, `refused`, `withdrawn`, `expired`, `cancelled`), `answer_due_at`, `paused_at`, `is_counted` (default true), `closed_at`, `returned_at`, `returned_by_admin_id` FK `admin_users` RESTRICT, `return_reason`, `created_at`, `updated_at`; every foreign key with a plain index), owned by `booking`; §14's partial unique of one open request per enrollment; §15 rules 97 to 99 | the same |
 | 95 | §5 `slot_holds.group_id` (uuid NOT NULL, FK `slot_holds` RESTRICT, plain index; back-filled `= id`; the trigger `slot_holds_own_group` sets it to the row's `id` when an insert names none); the per-student unique `slot_holds_student_user_id_active_key` re-created under its name on the lead hold only (§15 rule 96, superseding rule 18's predicate; ADR 0028 D2) | the same |
 | 96 | §5 `programmes.preferred_duration_minutes` and `preferred_session_count` (smallint, nullable; NULL on every existing row), the student's preferences, information only; §15 rule 100 | the same |
+
+Amended on 2026-12-03 for T046 of `specs/006-programme/tasks.md` (B-MW), on the owner's decisions of 2026-12-03, typed in B-MW's review session and relayed by the reviewer (`ejazah-tools\track2\b-mw\owner-decisions.md` §I 47; SRS DEC-128; the numbers reserved by the tasks commit, row 97 and rule 101). No table or enum is added: 57 tables, 60 enums.
+
+| # | Change | Migration |
+|---|---|---|
+| 97 | §5 `programmes.assessment_notes` (text, nullable; §15 rule 101), the teacher's «ملاحظات التقييم» at the offer, replacing `level`, `readiness` and `expected_length`: every existing row back-filled with the set ones of the three joined by a line break in that order (none set: NULL), the migration stopping on a joined text above 1,000 characters; then the three columns and `programmes_offer_words_check` dropped (rule 78 as amended); no row deleted. The pair's last notes are read from the pair's programmes by `offered_at`, on the path the book-again rule already reads (no new index, R-DB-9) | `<stamp>_assessment_notes` (B-MW, T046) |

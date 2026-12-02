@@ -56,7 +56,7 @@ changes. One more in B-P2 (`<stamp>_programme_card_consent`, stamped after
 | `state` | enum `programme_state`: `awaiting_offer` · `offered` · `active` · `paused` · `closed` | |
 | `offer_due_at` | timestamptz NULL | the delivered assessment's end + `programme_offer_hours` (24); derived by booking from session 1's current outcome chain (settled `done` or `student_no_show`, or its make-up's delivery) on every read while `awaiting_offer`, the column holding the last derived value (R-505, I-2 (a); B-P2, Q-3 (a) amended, 2026-11-23); an extension adds 24 h |
 | `pay_by_at` | timestamptz NULL | the spec's «pay_by»: the offer's time + `programme_pay_rest_hours` (48), set at the offer (R-505); named `_at` by ERD §0 (B-P1, Q-A1 (a), 2026-11-22) |
-| `level`, `readiness`, `expected_length` | text NULL (1–500) | set at the offer |
+| `level`, `readiness`, `expected_length` | text NULL (1–500) | set at the offer *(2026-12-03, T046: replaced by `assessment_notes`, see «B-MW (T046)» below)* |
 | `offered_at` | timestamptz NULL | set once; the count (N+1), length and total frozen on the enrollment then |
 | `month_count` | smallint NULL | ⌈N ÷ 4⌉, set at the offer |
 | `payment_plan` | enum `programme_plan`: `in_full` · `monthly`, NULL until the first payment | |
@@ -293,3 +293,29 @@ DELETE and TRUNCATE revoked. A party's count is derived from its rows (counted, 
 
 The fifteen keys of SRS §3.14's rows of 2026-12-02, in the seed after `book_again_enabled`; see the registry
 (`apps/api/src/platform/settings/registry.ts`) for the names and bounds.
+
+## B-MW (T046, 2026-12-03): the ijazah track booked again and the assessment's notes
+
+One forward migration, `<stamp>_assessment_notes`, stamped after the last migration of T040–T042. SRS DEC-127,
+DEC-128; ERD changelog row 97, §15 rule 101 (rule 78 as amended); spec FR-791 to FR-798; the owner's decisions of
+2026-12-03 (`ejazah-tools\track2\b-mw\owner-decisions.md` §I 46–48). No row is deleted. 57 tables; 60 enums.
+
+### Changed: `programmes`
+
+- `assessment_notes` text NULL (1–1,000, not blank; `programmes_assessment_notes_check`): the teacher's «ملاحظات
+  التقييم», set at the offer on both tracks and required by the offer's contract, replacing `level`, `readiness` and
+  `expected_length`.
+- Back-fill: each row's notes are the set ones of `level`, `readiness`, `expected_length` joined by a line break in
+  that order (none set: NULL); the migration stops on a joined text above 1,000 characters. Then the three columns and
+  `programmes_offer_words_check` are dropped (the old three are test data only, the owner's words).
+- The pair's last notes: the teacher's offer read of a programme booked again (`assessment_kind = 'none'`) answers the
+  notes of the pair's programme (the same student and teacher on `enrollments`, not deleted) with the latest
+  `offered_at` whose notes are set, read on the path `pairProgrammesOf` already reads; no new index (R-DB-9). The
+  teacher's sent text is the new programme's own; the earlier rows are never changed.
+- An ijazah programme booked again is a `none` programme as on recitation (no session 1, no fee); its plan is
+  `in_full` or `monthly`.
+
+### Settings (148 → 149, T046)
+
+`ijazah_book_again_enabled` (0 or 1, default 1): a top switch beside `book_again_enabled` (`topSwitches`), turned on and
+off with the typed word; `book_again_enabled` reads on the recitation track only.

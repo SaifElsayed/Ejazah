@@ -1551,6 +1551,11 @@ in their lanes' commits. Settings 133 → 148. A taken time is `SLOT_TAKEN` with
 causes: `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disabled`, `weekly_times_mixed_zones`,
 `next_month_cutoff_outside_window`, and the request causes T041 names.
 
+> *(Added 2026-12-03, T046: the owner's decisions of 2026-12-03, typed in B-MW's review session and relayed by the
+> reviewer, `owner-decisions.md` §I 46–48; SRS DEC-127, DEC-128; spec FR-791 to FR-798, User Story 12.)* ERD changelog
+> row 97 and §15 rule 101 (57 tables, 60 enums unchanged); settings 148 → 149 (`ijazah_book_again_enabled`). No new
+> `CONFLICT` cause: an ijazah booking again reuses `assessment_needed` and `feature_off`.
+
 - [x] T036 [US10] The data (ADR 0028 D1–D3, D5; ERD rows 93–96, rules 95–100): one migration with
   `enrollment_slots`, `enrollment_time_requests`, `slot_holds.group_id` and the moved per-student unique, the
   preferences on `programmes` (`preferred_duration_minutes`, `preferred_session_count`), the enums
@@ -1654,6 +1659,30 @@ causes: `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disable
 - [ ] T045 [US11] The administrator: the enrollment detail lists every time (current, held, replaced) and every request
   with its outcome; cancel an open request and return one to a party's count, each with a reason, audited; every
   refusal and automatic action readable (ids, cause); admin specs.
+- [ ] T046 [US12] The ijazah track booked again and the assessment's notes (SRS DEC-127, DEC-128; FR-791 to FR-798;
+  `ejazah-tools\track2\b-mw\owner-decisions.md` §I 46–48; added 2026-12-03). **The data**: one migration
+  `<stamp>_assessment_notes` (ERD row 97, §15 rule 101, rule 78 as amended): `programmes.assessment_notes` text NULL
+  (1–1,000, not blank), back-filled from `level`, `readiness` and `expected_length` (the set ones joined by a line
+  break in that order, none set NULL), the migration stopping on a joined text above 1,000; then the three columns and
+  `programmes_offer_words_check` dropped; no row deleted; the schema file, ERD, data-model.md. **The switch**: setting
+  149 `ijazah_book_again_enabled` (0 or 1, default 1), a top switch beside `book_again_enabled` in `topSwitches`, with
+  FR-763's three steps and typed word; the seed's and the registry spec's counts 148 → 149; `book_again_enabled` read
+  on the recitation track only. **The path**: `booking.programme.bookAgain` on an ijazah-track package
+  (`book-again.service.ts`'s recitation-only gate widened), allowed only on a delivered ijazah-track assessment of the
+  pair, else `assessment_needed`; `feature_off` read under the booking's locks; the rates in force (FR-746; FR-791's
+  open marker); both plans with no fee (a `none` programme, the fee 0), the owner's numbers as specs (40 × 250 =
+  10,000, N = 2 → 5 × 2,000; in full 10,000); the profile's book-again answer per track; kernel.md's `bookAgain` row.
+  **The notes**: the contracts' `assessmentNotes` (1–1,000) on the offer's input and output and the pair's last notes
+  on the teacher's offer read (nullable, additive), the old three fields kept deprecated (R-API-9; FR-797's open
+  marker; `contract:snapshot --check`); the API writes and reads them; the admin programme panel shows them; the
+  mobile teacher's offer form (one field, its track's hint and «تظهر هذه الملاحظات للطالب.», prefilled on a programme
+  booked again) and the student's and the teacher's offer views. The strings approved by the owner on 2026-12-03
+  (§I 47: «ملاحظات التقييم», the two hints, the line under the field); any other new string goes to the owner first
+  (the switch's label and window text among them). «باقة تلاوة» → «باقة تسميع» (`apps/mobile/src/i18n/ar.json`
+  `recitationEnd`, approved; may ride in lane f, T043/T044). **Specs, each red first**: the back-fill and its stop; the
+  gate on a recitation-only assessment (`assessment_needed`); the switch both ways and independent of
+  `book_again_enabled`; the by-months and in-full amounts; the notes' bounds; the prefill read; the visibility in both
+  gender directions. The migrate on `ijazah_integrity_b` waits for the owner's word typed in the implementing session.
 
 ## Dependencies and Execution Order
 
@@ -1664,7 +1693,7 @@ causes: `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disable
   T018 after T017.
 - **B-P4:** T019 to T021 after their procedures; T022 after every procedure; T023 last.
 - **B-FA:** T024 first, alone; T025 with T026 (one lane) beside T027, after T024; T028 after T026 merges (`programmes.service.ts`); T029 after T027 merges, beside T028; T030 and T031 after T028 and T029; T032 (added 2026-12-01, SRS DEC-120) after T027: its API and migration in lane m, its panel with T031 (lane a), its dues label with T030 (lane p); T033 (added 2026-12-01, FR-763) after T029 and T032's API; T034 (added 2026-12-01, FR-764) after T033; T035 (added 2026-12-01, FR-765) after T034; the integration last. *(2026-12-02: T033 to T035 added to this line.)*
-- **B-MW:** T036 and T037 (lane a) beside T038 (lane b, admin only); T039 after T036 (lanes c1 and c2, c2 importing c1's `enrollment_slots` reader); T040 after T039 merges (`confirm-enrollment.ts`); T041 after T040; T042 after T041 merges (the request service); T043 and T044 after T039's contracts and T041/T042's; T045 after T041 (`ejazah-tools\track2\b-mw\lane-plan.md`).
+- **B-MW:** T036 and T037 (lane a) beside T038 (lane b, admin only); T039 after T036 (lanes c1 and c2, c2 importing c1's `enrollment_slots` reader); T040 after T039 merges (`confirm-enrollment.ts`); T041 after T040; T042 after T041 merges (the request service); T043 and T044 after T039's contracts and T041/T042's; T045 after T041 (`ejazah-tools\track2\b-mw\lane-plan.md`). *(2026-12-03, the owner's A4: T046 after the T040–T042 chain merges (`book-again.service.ts`, the offer, the months); its «باقة تسميع» string may ride in lane f with T043/T044.)*
 - **Two tracks:** this file is track 2's (`tracks-coordination.md` §2). Shared with track 1 (sessions' area,
   coordinated as T112 was):
   - `kernel.md` (T006's row);
@@ -1680,7 +1709,7 @@ causes: `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disable
 | 11/25–11/26 | B-P3 | T013, T014, T015, T016, T017, T018 | Saved cards and the close hook, the automatic charge, the sweep, renewal, the stop and the reopen, the reads |
 | 11/27–11/29 | B-P4 | T019, T020, T021, T022, T023 | The phone, the panel, the adversarial reach, the close |
 | 12/1 | B-FA | T024, T025, T026, T027, T028, T029, T030, T031, T032, T033, T034, T035 | The free assessment, recitation as a programme, the assessment's money and postponement, and the excused release on a recitation teacher's dropout (SRS DEC-115 to DEC-120; added 2026-12-01, alone and first: the owner, 2026-11-30); the top switches, the per-track package-creation switches, and the 72-hour pay window with recitation as one month (T033 to T035, added 2026-12-01, SRS FR-763 to FR-765; added to this row 2026-12-02) |
-| 12/2– | B-MW | T036, T037, T038, T039, T040, T041, T042, T043, T044, T045 | Multiple weekly times (1 to 7, never two on one day), the months 4N, the mid-subscription swap, the next month at a recitation renewal, every setting in three steps; track 2, alone |
+| 12/2– | B-MW | T036, T037, T038, T039, T040, T041, T042, T043, T044, T045, T046 | Multiple weekly times (1 to 7, never two on one day), the months 4N, the mid-subscription swap, the next month at a recitation renewal, every setting in three steps; track 2, alone; the ijazah track booked again and the assessment's notes (T046, added 2026-12-03, SRS DEC-127, DEC-128) |
 | 11/30–12/1 | — | — | The programme's own money review, at the full review's depth, and its fixes (`PLAN.md`, «The calendar to the closed test», 2026-11-21; the fallback to v1.1 is removed, DEC-92 as amended). It checks, among the rest (PR #153's review, round 4): the close hook's lock order (the follow-up under T006), and that the webhook matched by merchant reference writes `gatewayOrderId` (T014) |
 
 - **B-P1 is cut from `develop` after PR #155 merges** (T001's `programme_request_kind` carries `pay_blocked`).
