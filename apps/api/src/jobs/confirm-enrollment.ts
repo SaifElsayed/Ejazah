@@ -81,7 +81,7 @@
 //     (FR-718), the enrollment unchanged;
 //   - while a `teacher_suspended` or `student_suspended` case is open (a suspension pauses), one
 //     `party_restricted` case instead of the sessions, and one log line of ids and a reason;
-//   - otherwise generation only: the month's sessions (4, the last month the remainder; the rest in
+//   - otherwise generation only: the month's sessions (4 × N, the last the remainder; the rest in
 //     full all N), numbered from the highest + 1, each with its `programme_month`, from the first weekly
 //     occurrence at least the lead after the payment and after the last session (R-507); 006:T035
 //     (B-FA lane k; FR-765; the owner's «تبدأ من أول حد …» and «24 ساعة خليها 12 ساعة», 2026-12-01):
@@ -101,6 +101,7 @@
 import { z } from 'zod';
 
 import { teacherSharePercent } from '@ijazah/contracts';
+import { programmeMonthSessions } from '@ijazah/money';
 import { addHours } from '@ijazah/time';
 
 import { clockTimestamp } from '../platform/db/db-clock.js';
@@ -259,9 +260,11 @@ const ASSESSMENT_PLAN: GenerationPlan = { count: 1, firstSequenceNumber: 1 };
 
 /**
  * 006:T006 (R-507; DEC-93): a month holds 4 of the offer's sessions, the last month the remainder.
- * A definition of the programme, not an operational number (analyze K-2).
+ * A definition of the programme, not an operational number (analyze K-2). 006:T040 (SRS DEC-122;
+ * ADR 0024 D2's note of 2026-12-02): a month is four weeks, 4 sessions per weekly time, so a month of
+ * the enrollment's N current times holds 4 × N (`packages/money`'s `programmeMonthSessions`).
  */
-const SESSIONS_PER_MONTH = 4;
+const SESSIONS_PER_MONTH: (weeklyTimes: number) => number = programmeMonthSessions;
 
 /** The programme states a month's or the rest's payment is awaited in (R-502). */
 const PAYABLE_STATES: ReadonlySet<LockedEnrollment['programmeState']> = new Set([
@@ -276,9 +279,9 @@ const SUSPENSION_REASONS = ['teacher_suspended', 'student_suspended'] as const;
 /** Why a paid programme order generated nothing, as its one log line names it. */
 type UngeneratedReason = 'party_suspended' | 'generation_refused';
 
-/** Each offer session's month, the k-th (from 1) in month ⌈k ÷ 4⌉ (R-507). */
-function monthOfOfferSession(position: number): number {
-  return Math.ceil(position / SESSIONS_PER_MONTH);
+/** Each offer session's month, the k-th (from 1) in month ⌈k ÷ 4N⌉ (R-507; 006:T040, DEC-122). */
+function monthOfOfferSession(position: number, weeklyTimes: number): number {
+  return Math.ceil(position / SESSIONS_PER_MONTH(weeklyTimes));
 }
 
 /**
@@ -308,12 +311,14 @@ function awaitedAfter(processed: readonly ProcessedProgrammeOrder[]): {
  */
 function monthsToGenerate(
   terms: OrderTerms,
-  offerSessions: number,
+  offer: { readonly sessions: number; readonly weeklyTimes: number },
   processed: readonly ProcessedProgrammeOrder[],
 ): readonly number[] | null {
   const { next, inFull } = awaitedAfter(processed);
   if (inFull) return null;
-  const all = Array.from({ length: offerSessions }, (_, index) => monthOfOfferSession(index + 1));
+  const all = Array.from({ length: offer.sessions }, (_, index) =>
+    monthOfOfferSession(index + 1, offer.weeklyTimes),
+  );
   if (terms.kind === 'rest_in_full') return next === 1 ? all : null;
   const month = terms.instalmentMonth;
   if (month === null || month !== next) return null;
@@ -520,7 +525,10 @@ class Confirmer {
       enrollment.snapshotSessionCount,
       enrollment.programmeAssessmentKind ?? 'paid',
     );
-    const months = monthsToGenerate(terms, offerSessions, processed);
+    // 006:T040 (SRS DEC-122): months of 4 × N, N the current times read under the locks (one for an
+    // enrollment with no `enrollment_slots` row, its `slot_id` alone, as `#scheduleOf` reads it).
+    const weeklyTimes = Math.max(1, (await steps.timesOf(tx, enrollment.id)).length);
+    const months = monthsToGenerate(terms, { sessions: offerSessions, weeklyTimes }, processed);
     const awaited =
       enrollment.status === 'confirmed' && PAYABLE_STATES.has(enrollment.programmeState);
     if (!awaited || months === null) {

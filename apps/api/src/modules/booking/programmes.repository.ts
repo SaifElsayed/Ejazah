@@ -4,7 +4,11 @@
 //
 // Bounded: a student's active programmes are few (one per programme enrollment of theirs), read by
 // the enrollments' `student_user_id` index and the programmes' primary key.
-import type { EnrollmentStatus } from '@ijazah/contracts';
+import {
+  type EnrollmentStatus,
+  type SessionLengthMinutes,
+  sessionLengthMinutes,
+} from '@ijazah/contracts';
 import { type Piasters, piasters, toPlainNumber } from '@ijazah/money';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -447,6 +451,51 @@ export async function writeOfferDue(
     where: { enrollmentId, state: 'awaiting_offer' },
     data: { offerDueAt },
   });
+}
+
+/**
+ * 006:T040 (SRS DEC-121; FR-771; ADR 0028 D1): the weekly times the offer removes, freed at once:
+ * each current row of `slotIds` gets `replaced_at` = `at` and keeps `held_until_at` NULL, so no
+ * reader holds it any longer (`enrollmentTimes`, slot occupancy). One statement over
+ * `enrollment_slots_enrollment_id_idx`; the caller holds the enrollment's lock. How many rows moved.
+ */
+export async function removeOfferedTimes(
+  tx: Pick<Transaction, 'enrollmentSlot'>,
+  enrollmentId: string,
+  slotIds: readonly string[],
+  at: Date,
+): Promise<number> {
+  const { count } = await tx.enrollmentSlot.updateMany({
+    where: { enrollmentId, slotId: { in: [...slotIds] }, replacedAt: null },
+    data: { replacedAt: at, heldUntilAt: null },
+  });
+  return count;
+}
+
+/** 006:T040: the student's preferences as the offer's terms carry them, each null when not stated. */
+export interface ProgrammePreferences {
+  readonly durationMinutes: SessionLengthMinutes | null;
+  readonly sessionCount: number | null;
+}
+
+/**
+ * 006:T040 (SRS DEC-121; FR-771; ERD §15 rule 100): the length and the session count the student
+ * preferred at the booking, information only for the teacher's offer; both null when not stated (and
+ * on every programme written before T036). The column's check holds the length to 30, 45 or 60.
+ */
+export async function programmePreferencesOf(
+  tx: Client,
+  enrollmentId: string,
+): Promise<ProgrammePreferences> {
+  const row = await tx.programme.findUnique({
+    where: { enrollmentId },
+    select: { preferredDurationMinutes: true, preferredSessionCount: true },
+  });
+  const minutes = sessionLengthMinutes.safeParse(row?.preferredDurationMinutes);
+  return {
+    durationMinutes: minutes.success ? minutes.data : null,
+    sessionCount: row?.preferredSessionCount ?? null,
+  };
 }
 
 /** An administrator's extension of a `pay_blocked` item: `pay_by_at` moved, only while `offered`. */

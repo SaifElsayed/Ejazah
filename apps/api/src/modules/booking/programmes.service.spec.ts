@@ -415,6 +415,10 @@ interface OfferWorld {
   pkg: PackageRow | null;
   now: Date;
   moved: boolean;
+  /** 006:T040: the enrollment's current weekly times; SLOT alone unless a spec names more. */
+  times: readonly string[];
+  /** 006:T040: a time's own length, `slotMinutes` for any time not named. */
+  minutesOf: Readonly<Record<string, number>>;
 }
 
 const ACTIVE_TEACHER: Standing = {
@@ -444,6 +448,8 @@ function offerWorld(change: Partial<OfferWorld> = {}) {
     pkg: OFFER_PACKAGE,
     now: TUESDAY_MORNING,
     moved: true,
+    times: [SLOT],
+    minutesOf: {},
     ...change,
   };
   const calls: string[] = [];
@@ -454,6 +460,7 @@ function offerWorld(change: Partial<OfferWorld> = {}) {
   const lines: [Readonly<Record<string, unknown>>, string][] = [];
   const priced: [number, number][] = [];
   const dues: (Date | null)[] = [];
+  const removed: [readonly string[], Date][] = [];
   const store: ProgrammeOfferStore = {
     offerEnrollmentOf: async (_tx, id) => {
       calls.push(`read ${id}`);
@@ -492,7 +499,7 @@ function offerWorld(change: Partial<OfferWorld> = {}) {
         id,
         dayOfWeek: 1,
         startTimeLocal: '17:30',
-        durationMinutes: world.slotMinutes,
+        durationMinutes: world.minutesOf[id] ?? world.slotMinutes,
         timezone: CAIRO,
         isActive: true,
         createdAt: new Date('2026-11-01T00:00:00Z'),
@@ -501,6 +508,16 @@ function offerWorld(change: Partial<OfferWorld> = {}) {
     packageOf: async (_tx, teacherUserId, packageId) => {
       calls.push(`package ${teacherUserId} ${packageId}`);
       return world.pkg;
+    },
+    // 006:T040: the current times, and the removal that frees some.
+    timesOf: async (_tx, id) => {
+      calls.push(`times ${id}`);
+      return world.times;
+    },
+    removeTimes: async (_tx, id, slotIds, at) => {
+      calls.push(`remove ${id} ${slotIds.join(',')}`);
+      removed.push([slotIds, at]);
+      return slotIds.length;
     },
     writeOffer: async (_tx, id, offer) => {
       calls.push(`write ${id}`);
@@ -541,7 +558,7 @@ function offerWorld(change: Partial<OfferWorld> = {}) {
   } as unknown as Parameters<ProgrammeServices['offer']>[2];
   const offer = (teacherUserId: string = TEACHER, input: ProgrammeOfferInput = OFFER_INPUT) =>
     services.offer(teacherUserId, input, live);
-  return { world, offer, calls, written, events, keyed, signals, lines, priced, dues };
+  return { world, offer, calls, written, events, keyed, signals, lines, priced, dues, removed };
 }
 
 /** The refusal's cause; a failure when the call was not refused `CONFLICT` with one. */
@@ -591,6 +608,7 @@ describe('programme.offer (006:T007, FR-705, R-506)', () => {
       `read ${ENROLLMENT}`,
       `outcome ${ENROLLMENT}`,
       `extended ${ENROLLMENT}`,
+      `times ${ENROLLMENT}`,
       `slot ${SLOT}`,
       `package ${TEACHER} ${PACKAGE}`,
       `due ${ENROLLMENT}`,
@@ -812,6 +830,135 @@ describe('programme.offer (006:T007, FR-705, R-506)', () => {
     expect(await causeOf(offer())).toBe('not_awaiting_offer');
     expect(signals).toEqual([]);
     expect(events).toEqual([]);
+  });
+});
+
+// 006:T040 of specs/006-programme (B-MW lane d; SRS DEC-121, DEC-122; FR-BOOK-14's and FR-BOOK-16's
+// notes of 2026-12-02; spec FR-771, FR-772, US10 scenarios 5 and 6; the owner's §A 2, §B 7, §B 8):
+// the offer confirms the enrollment's times or removes some, each removed time freed at once, never
+// adding or swapping one; the months and the recitation cap count the times it keeps.
+describe('programme.offer over the weekly times (006:T040, FR-771, FR-772)', () => {
+  const SUNDAY = '0199d0a0-0000-7000-8000-0000000005f2';
+  const TUESDAY = '0199d0a0-0000-7000-8000-0000000005f3';
+  const THREE = [SLOT, SUNDAY, TUESDAY];
+  const recitationEnrollment: OfferEnrollment = {
+    id: ENROLLMENT,
+    studentUserId: STUDENT,
+    teacherUserId: TEACHER,
+    packageId: PACKAGE,
+    slotId: SLOT,
+    status: 'confirmed',
+    state: 'awaiting_offer',
+    track: 'recitation',
+    assessmentKind: 'paid',
+    bookedAt: null,
+  };
+
+  it('confirms three times: removes none, and counts 40 sessions as 4 months of 12', async () => {
+    const { offer, written, removed, calls } = offerWorld({ times: THREE });
+    await expect(offer()).resolves.toMatchObject({ monthCount: 4 });
+    expect(written[0]?.monthCount).toBe(4);
+    expect(removed).toEqual([]);
+    expect(calls.some((call) => call.startsWith('remove'))).toBe(false);
+  });
+
+  it('removes one of three at the offer’s instant, once the offer is written: 40 sessions are 5 months of 8', async () => {
+    const { offer, written, removed, calls, lines } = offerWorld({ times: THREE });
+    await expect(
+      offer(TEACHER, { ...OFFER_INPUT, removedSlotIds: [TUESDAY] }),
+    ).resolves.toMatchObject({ monthCount: 5 });
+    expect(written[0]?.monthCount).toBe(5);
+    expect(removed).toEqual([[[TUESDAY], TUESDAY_MORNING]]);
+    expect(calls.slice(-4)).toEqual([
+      `due ${ENROLLMENT}`,
+      `write ${ENROLLMENT}`,
+      `remove ${ENROLLMENT} ${TUESDAY}`,
+      `event ${ENROLLMENT}`,
+    ]);
+    // An automatic-looking, irreversible act of the teacher: one line of ids and a reason.
+    expect(lines).toContainEqual([
+      {
+        teacherUserId: TEACHER,
+        enrollmentId: ENROLLMENT,
+        slotIds: [TUESDAY],
+        reason: 'times_removed',
+      },
+      'A programme offer removed weekly times',
+    ]);
+  });
+
+  it('caps a recitation offer at 4 × N: 12 taken and 13 refused with three times, nothing written', async () => {
+    const twelve = offerWorld({ enrollment: recitationEnrollment, times: THREE });
+    await expect(
+      twelve.offer(TEACHER, { ...OFFER_INPUT, sessionCount: 12 }),
+    ).resolves.toBeDefined();
+    const thirteen = offerWorld({ enrollment: recitationEnrollment, times: THREE });
+    expect(await causeOf(thirteen.offer(TEACHER, { ...OFFER_INPUT, sessionCount: 13 }))).toBe(
+      'recitation_sessions_above_month',
+    );
+    expect(thirteen.written).toEqual([]);
+  });
+
+  it('caps a recitation offer at the times it keeps: one of three removed, 8 taken and 9 refused, nothing freed', async () => {
+    const removing = { removedSlotIds: [TUESDAY] };
+    const eight = offerWorld({ enrollment: recitationEnrollment, times: THREE });
+    await expect(
+      eight.offer(TEACHER, { ...OFFER_INPUT, ...removing, sessionCount: 8 }),
+    ).resolves.toBeDefined();
+    const nine = offerWorld({ enrollment: recitationEnrollment, times: THREE });
+    expect(
+      await causeOf(nine.offer(TEACHER, { ...OFFER_INPUT, ...removing, sessionCount: 9 })),
+    ).toBe('recitation_sessions_above_month');
+    expect([nine.written, nine.removed]).toEqual([[], []]);
+  });
+
+  it('refuses time_not_held for a time the enrollment does not hold: it never adds or swaps one', async () => {
+    const OTHER = '0199d0a0-0000-7000-8000-0000000005f9';
+    const { offer, written, removed, lines } = offerWorld({ times: [SLOT, SUNDAY] });
+    expect(await causeOf(offer(TEACHER, { ...OFFER_INPUT, removedSlotIds: [OTHER] }))).toBe(
+      'time_not_held',
+    );
+    expect([written, removed]).toEqual([[], []]);
+    expect(lines).toEqual([
+      [
+        { teacherUserId: TEACHER, enrollmentId: ENROLLMENT, reason: 'time_not_held' },
+        'A programme offer was refused',
+      ],
+    ]);
+  });
+
+  it('refuses times_all_removed when every time is removed, nothing written', async () => {
+    const { offer, written, removed } = offerWorld({ times: [SLOT, SUNDAY] });
+    expect(await causeOf(offer(TEACHER, { ...OFFER_INPUT, removedSlotIds: [SLOT, SUNDAY] }))).toBe(
+      'times_all_removed',
+    );
+    expect([written, removed]).toEqual([[], []]);
+  });
+
+  it('refuses first_time_kept for the booking’s first time (enrollments.slot_id), the open question', async () => {
+    const { offer, written, removed } = offerWorld({ times: [SLOT, SUNDAY] });
+    expect(await causeOf(offer(TEACHER, { ...OFFER_INPUT, removedSlotIds: [SLOT] }))).toBe(
+      'first_time_kept',
+    );
+    expect([written, removed]).toEqual([[], []]);
+  });
+
+  it('fits the length inside every kept time: 60 refused beside a 45-minute time, taken once it is removed', async () => {
+    const minutesOf = { [SUNDAY]: 45 };
+    const refused = offerWorld({ times: [SLOT, SUNDAY], minutesOf });
+    expect(await causeOf(refused.offer(TEACHER, { ...OFFER_INPUT, durationMinutes: 60 }))).toBe(
+      'length_exceeds_slot',
+    );
+    const kept = offerWorld({ times: [SLOT, SUNDAY], minutesOf });
+    await expect(
+      kept.offer(TEACHER, { ...OFFER_INPUT, durationMinutes: 60, removedSlotIds: [SUNDAY] }),
+    ).resolves.toMatchObject({ monthCount: 10 });
+  });
+
+  it('reads `enrollments.slot_id` as the one time of an enrollment with no `enrollment_slots` row', async () => {
+    const { offer, calls } = offerWorld({ times: [] });
+    await expect(offer()).resolves.toMatchObject({ monthCount: 10 });
+    expect(calls).toContain(`slot ${SLOT}`);
   });
 });
 

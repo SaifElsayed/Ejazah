@@ -19,6 +19,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
+  bookingSlotsStore,
   createProgrammeServices,
   type ProgrammeServices,
 } from '../../apps/api/src/modules/booking/index';
@@ -164,7 +165,7 @@ async function awaitingOffer(status: 'done' | 'scheduled' = 'done', endedHoursAg
       status,
     },
   });
-  return { teacherId, studentId, packageId, enrollmentId };
+  return { teacherId, studentId, packageId, enrollmentId, slotId };
 }
 
 function offerOf(enrollmentId: string, key: string = randomUUID()) {
@@ -307,5 +308,136 @@ describe('programme.offer over the real tables (006:T007, FR-705, R-506)', () =>
       `answered ${JSON.stringify({ total_piasters: 1_200_000, sessionPrice_piasters: 30_000, monthCount: 10 })}`,
     );
     expect((await rowsOf(enrollmentId)).enrollment.snapshotPricePiasters).toBe(1_200_000n);
+  });
+});
+
+// 006:T040 (B-MW lane d; SRS DEC-121, DEC-122; FR-771; the owner's §A 2, «يشيل بس»): the offer keeps
+// the enrollment's weekly times or removes some, each removed time freed at once (`replaced_at` at
+// the offer's instant, no `held_until_at`), the months ⌈count ÷ 4N⌉ over the kept times; a refusal
+// writes nothing; and the removal takes no slot's lock, so a placement holding the removed slot's
+// row does not hold the offer back, and its next read finds the time free.
+//
+// Observed red: the removal and the race under M3 (`#removeTimes` writing nothing), the refusal
+// under M4 (`time_not_held`'s check removed), each restored and `cmp`-checked.
+describe('programme.offer over the weekly times (006:T040, FR-771)', () => {
+  /** The world with three weekly times: Thursday (the booking's), Sunday and Tuesday, 09:00. */
+  async function threeTimes() {
+    const world = await awaitingOffer();
+    const slot = async (dayOfWeek: number) =>
+      (
+        await database.availabilitySlot.create({
+          data: {
+            teacherUserId: world.teacherId,
+            dayOfWeek,
+            startTimeLocal: THURSDAY_0900,
+            durationMinutes: 60,
+            timezone: CAIRO,
+            isActive: true,
+          },
+          select: { id: true },
+        })
+      ).id;
+    const sundayId = await slot(0);
+    const tuesdayId = await slot(2);
+    await database.enrollmentSlot.createMany({
+      data: [
+        { enrollmentId: world.enrollmentId, slotId: world.slotId, dayOfWeek: 4, position: 1 },
+        { enrollmentId: world.enrollmentId, slotId: sundayId, dayOfWeek: 0, position: 2 },
+        { enrollmentId: world.enrollmentId, slotId: tuesdayId, dayOfWeek: 2, position: 3 },
+      ],
+    });
+    return { ...world, sundayId, tuesdayId };
+  }
+
+  const clock = {
+    now: new Date(),
+    leadHours: 24,
+    bufferWeeks: async () => 0,
+    windowDays: async () => 14,
+  };
+
+  /** Of the three times, those a slot's occupancy reads taken, on `tx`. */
+  async function takenOf(
+    tx: Transaction,
+    world: { slotId: string; sundayId: string; tuesdayId: string },
+  ): Promise<string[]> {
+    const slots = [world.slotId, world.sundayId, world.tuesdayId];
+    const occupancy = await bookingSlotsStore.occupancyOf(tx, slots, clock);
+    return slots.filter((slotId) => occupancy.get(slotId)?.kind === 'taken');
+  }
+
+  async function timesRows(enrollmentId: string) {
+    return database.enrollmentSlot.findMany({
+      where: { enrollmentId },
+      orderBy: { position: 'asc' },
+      select: { slotId: true, replacedAt: true, heldUntilAt: true },
+    });
+  }
+
+  it('removes the Tuesday time, freed at once; the months over the two kept, ⌈40 ÷ 8⌉ = 5', async () => {
+    const world = await threeTimes();
+    await expect(
+      services.offer(
+        world.teacherId,
+        { ...offerOf(world.enrollmentId), removedSlotIds: [world.tuesdayId] },
+        noSignal,
+      ),
+    ).resolves.toStrictEqual({
+      total_piasters: 1_000_000,
+      sessionPrice_piasters: 25_000,
+      monthCount: 5,
+    });
+    const { programme } = await rowsOf(world.enrollmentId);
+    expect(programme.monthCount).toBe(5);
+    expect(await timesRows(world.enrollmentId)).toStrictEqual([
+      { slotId: world.slotId, replacedAt: null, heldUntilAt: null },
+      { slotId: world.sundayId, replacedAt: null, heldUntilAt: null },
+      { slotId: world.tuesdayId, replacedAt: programme.offeredAt, heldUntilAt: null },
+    ]);
+    expect(await database.$transaction((tx) => takenOf(tx as Transaction, world))).toStrictEqual([
+      world.slotId,
+      world.sundayId,
+    ]);
+    expect(lines).toContain('times_removed');
+  });
+
+  it('writes nothing on time_not_held: a slot the enrollment does not hold', async () => {
+    const world = await threeTimes();
+    const other = await threeTimes();
+    const before = [await rowsOf(world.enrollmentId), await timesRows(world.enrollmentId)];
+    expect(
+      await causeOf(
+        services.offer(
+          world.teacherId,
+          { ...offerOf(world.enrollmentId), removedSlotIds: [other.tuesdayId] },
+          noSignal,
+        ),
+      ),
+    ).toBe('time_not_held');
+    expect([await rowsOf(world.enrollmentId), await timesRows(world.enrollmentId)]).toStrictEqual(
+      before,
+    );
+  });
+
+  it('takes no slot’s lock: a placement holding the Tuesday row waits on nothing, then reads it free', async () => {
+    const world = await threeTimes();
+    let offered: string | undefined;
+    await database.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "availability_slots" WHERE id = ${world.tuesdayId}::uuid FOR UPDATE`;
+      expect(await takenOf(tx as Transaction, world)).toContain(world.tuesdayId);
+      offered = await causeOf(
+        services.offer(
+          world.teacherId,
+          { ...offerOf(world.enrollmentId), removedSlotIds: [world.tuesdayId] },
+          noSignal,
+        ),
+      );
+      // The offer committed while this transaction still holds the slot's row; the next statement
+      // reads the committed removal (READ COMMITTED).
+      expect(await takenOf(tx as Transaction, world)).toStrictEqual([world.slotId, world.sundayId]);
+    });
+    expect(offered).toBe(
+      `answered ${JSON.stringify({ total_piasters: 1_000_000, sessionPrice_piasters: 25_000, monthCount: 5 })}`,
+    );
   });
 });

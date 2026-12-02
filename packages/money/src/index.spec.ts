@@ -14,6 +14,8 @@ import {
   piastersOfPoundsText,
   poundsText,
   programmeMonthAmount,
+  programmeMonthCount,
+  programmeMonthSessions,
   programmeOfferAmounts,
   RefundPastGrossError,
   SESSIONS_PER_PROGRAMME_MONTH,
@@ -613,6 +615,79 @@ describe('programmeMonthAmount (006:T027, SRS DEC-117, FR-748, Q-5 (a))', () => 
   it('refuses a rest whose rounded months before the last pass it (no negative month)', () => {
     // 7 piasters over 12 sessions: 1 a session, months 1 and 2 are 4 each, month 3 would be −1.
     expect(() => programmeMonthAmount(piasters(7), 12, 3)).toThrow(RangeError);
+  });
+});
+
+// 006:T040 (B-MW lane d; SRS DEC-122; FR-BOOK-16's note of 2026-12-02; spec FR-772, US10 scenario 5;
+// the owner's §B 7): a month is four weeks, four sessions per weekly time, on both tracks; the months
+// ⌈count ÷ 4N⌉; a month its sessions × the per-session amount after the fee, the last the remainder.
+describe('a month of N weekly times (006:T040, DEC-122)', () => {
+  /** The owner's numbers: 10,000 less a fee of 500 over 40 sessions, 237.50 a session. */
+  const rest_piasters = piasters(950_000);
+
+  it('holds four sessions per weekly time: N = 1 is 4, N = 2 is 8, N = 3 is 12, N = 7 is 28', () => {
+    expect([1, 2, 3, 7].map((weeklyTimes) => programmeMonthSessions(weeklyTimes))).toEqual([
+      4, 8, 12, 28,
+    ]);
+  });
+
+  it('counts the months ⌈count ÷ 4N⌉: 40 sessions are 10, 5 and 4 months at N = 1, 2 and 3', () => {
+    expect(programmeMonthCount(40, 1)).toBe(10);
+    expect(programmeMonthCount(40, 2)).toBe(5);
+    expect(programmeMonthCount(40, 3)).toBe(4);
+    expect(programmeMonthCount(1, 7)).toBe(1);
+    expect(programmeMonthCount(29, 7)).toBe(2);
+  });
+
+  it('the offer’s amounts count the months of its N: 40 sessions at N = 3 are 4 months, the total unchanged', () => {
+    const amounts = programmeOfferAmounts(piasters(25_000), 40, 3);
+    expect(amounts.monthCount).toBe(4);
+    expect(toPlainNumber(amounts.total_piasters)).toBe(1_000_000);
+    expect(programmeOfferAmounts(piasters(25_000), 40, 2).monthCount).toBe(5);
+  });
+
+  it('N = 2: five months of 1,900 (8 × 237.50)', () => {
+    expect(
+      [1, 2, 3, 4, 5].map((month) =>
+        toPlainNumber(programmeMonthAmount(rest_piasters, 40, month, 2)),
+      ),
+    ).toEqual([190_000, 190_000, 190_000, 190_000, 190_000]);
+  });
+
+  it('N = 3: 2,850, 2,850, 2,850 and the remainder 950', () => {
+    expect(
+      [1, 2, 3, 4].map((month) => toPlainNumber(programmeMonthAmount(rest_piasters, 40, month, 3))),
+    ).toEqual([285_000, 285_000, 285_000, 95_000]);
+  });
+
+  it('sums back to the rest exactly for every N from 1 to 7, the last month the remainder', () => {
+    for (const [rest, count] of [
+      [950_000, 40],
+      [1_000_000, 42],
+      [100_001, 7],
+      [333_333, 3],
+    ] as const) {
+      for (let weeklyTimes = 1; weeklyTimes <= 7; weeklyTimes += 1) {
+        const months = programmeMonthCount(count, weeklyTimes);
+        const amounts = Array.from({ length: months }, (_, index) =>
+          programmeMonthAmount(piasters(rest), count, index + 1, weeklyTimes),
+        );
+        expect(toPlainNumber(sumOf(amounts))).toBe(rest);
+      }
+    }
+  });
+
+  it('refuses a month past ⌈count ÷ 4N⌉: month 5 of 40 sessions at N = 3', () => {
+    expect(() => programmeMonthAmount(rest_piasters, 40, 5, 3)).toThrow(RangeError);
+  });
+
+  it('refuses a number of weekly times below one or not whole', () => {
+    for (const weeklyTimes of [0, -1, 1.5, Number.NaN]) {
+      expect(() => programmeMonthSessions(weeklyTimes)).toThrow(RangeError);
+      expect(() => programmeMonthCount(40, weeklyTimes)).toThrow(RangeError);
+      expect(() => programmeMonthAmount(rest_piasters, 40, 1, weeklyTimes)).toThrow(RangeError);
+      expect(() => programmeOfferAmounts(piasters(25_000), 40, weeklyTimes)).toThrow(RangeError);
+    }
   });
 });
 

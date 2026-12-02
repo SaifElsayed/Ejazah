@@ -36,7 +36,6 @@ import {
   type AutomaticOrderFacts,
   type MonthOrders,
   offerSessionCountMaxOf,
-  WEEKLY_TIMES_PER_ENROLLMENT,
 } from './programmes.rules.js';
 
 const tx = {} as Transaction;
@@ -1147,7 +1146,26 @@ describe('offerTerms’ maxSessionCount (006:T035, FR-765)', () => {
     const terms = (await read(TEACHER, { store }))?.offerTerms;
     expect(terms?.maxSessionCount).toBe(cap);
     expect(terms?.maxSessionCount).toBe(
-      offerSessionCountMaxOf(track, WEEKLY_TIMES_PER_ENROLLMENT, MAX_PROGRAMME_SESSION_COUNT),
+      // 006:T040 (rule d): `WEEKLY_TIMES_PER_ENROLLMENT` is gone; terms with no times read as one.
+      offerSessionCountMaxOf(track, 1, MAX_PROGRAMME_SESSION_COUNT),
     );
+  });
+
+  // 006:T040 (B-MW lane d; SRS DEC-122; FR-BOOK-14's note of 2026-12-02): the cap is 4 × N, N the
+  // enrollment's current times as the offer's terms list them: three times, a recitation cap of 12.
+  it('answers a recitation cap of 4 × N over the terms’ times: 12 for three (006:T040)', async () => {
+    const times = [id(901), id(902), id(903)].map((slotId, index) => ({
+      slotId,
+      dayOfWeek: index * 2,
+      startTimeLocal: '18:00',
+      durationMinutes: 60,
+    }));
+    const store = readStoreOf({
+      viewOf: async () => awaiting('recitation'),
+      offerTermsOf: async () => ({ ...OFFER_TERMS, times }),
+    });
+    const terms = (await read(TEACHER, { store }))?.offerTerms;
+    expect(terms?.maxSessionCount).toBe(12);
+    expect(terms?.times).toEqual(times);
   });
 });

@@ -412,17 +412,31 @@ export function nextOccurrenceAt(
   }
 }
 
+/**
+ * 006:T040 (B-MW lane d; ADR 0028 D4; spec FR-773): the earliest first occurrence, starting at or
+ * after `after`, of any of the enrollment's weekly times, each resolved on its own (`nextOccurrenceAt`)
+ * in the enrollment's one zone (ADR 0028 D5). The pause starts there. At least one time is required.
+ */
+export function nextOccurrenceOfAny(
+  slots: readonly Parameters<typeof nextOccurrenceAt>[0][],
+  timezone: string,
+  after: Date,
+): Date {
+  const starts = slots.map((slot) => nextOccurrenceAt(slot, timezone, after).getTime());
+  if (starts.length === 0)
+    throw new Error('nextOccurrenceOfAny: an enrollment with no weekly time');
+  return new Date(Math.min(...starts));
+}
+
 // ---------------------------------------------------------------------------------------------
 // 006:T035 (B-FA lane k; FR-765; SRS DEC-116's note; the owner's «التسميع بيبقى بالشهر … فالحصص المختارة
 // تبقى جوه نطاق الشهر», 2026-12-01): a recitation offer is one month, 4 sessions per weekly time of the
-// enrollment. An enrollment has one weekly time today (`enrollments.slot_id`); several per enrollment
-// are a later batch, which this count reads from. The ijazah track keeps the contract's bound.
+// enrollment. 006:T040 (SRS DEC-122; FR-BOOK-14's note of 2026-12-02): the weekly times are the
+// enrollment's current `enrollment_slots` rows, so a recitation offer is at most 4 × N; the hook
+// `WEEKLY_TIMES_PER_ENROLLMENT = 1` is gone. The ijazah track keeps the contract's bound.
 
 /** A month's sessions per weekly time: 4 weeks (the contract's definition). */
 export { RECITATION_SESSIONS_PER_WEEKLY_TIME };
-
-/** The weekly times of one enrollment: its one slot (`enrollments.slot_id`). */
-export const WEEKLY_TIMES_PER_ENROLLMENT = 1;
 
 /**
  * The most sessions an offer of `track` takes, the one rule the offer refuses by and the teacher's

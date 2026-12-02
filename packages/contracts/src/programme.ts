@@ -12,10 +12,12 @@
 // once merged (R-API-9).
 import { z } from 'zod';
 
+import { MAX_WEEKLY_TIMES } from './booking.js';
 import { checkoutQuotedSummary, checkoutUrl } from './checkout.js';
 import { idempotencyKey } from './idempotency-key.js';
 import { calendarDate } from './onboarding.js';
 import { packageTrack, programmePrices, sessionLengthMinutes } from './packages.js';
+import { slotDayOfWeek, slotStartTimeLocal } from './slots.js';
 
 /**
  * The most offer sessions a programme may have (R-506, analyze U-6): a definition of the contract,
@@ -115,6 +117,32 @@ export const programmeOfferTerms = z.object({
    * form shows it before a press. Additive (R-API-9).
    */
   maxSessionCount: z.int().positive().optional(),
+  /**
+   * 006:T040 (B-MW lane d; SRS DEC-121; FR-771; the owner's §A 2): the enrollment's current weekly
+   * times, in the student's order, which the offer confirms or removes some of (`removedSlotIds`);
+   * `slotMinutes` is then the shortest of them. Additive (R-API-9).
+   */
+  times: z
+    .array(
+      z.object({
+        slotId: z.uuid(),
+        dayOfWeek: slotDayOfWeek,
+        startTimeLocal: slotStartTimeLocal,
+        durationMinutes: z.int().positive(),
+      }),
+    )
+    .optional(),
+  /**
+   * 006:T040 (SRS DEC-121; FR-771; the owner's Q-9 and §A 3): the length and the session count the
+   * student preferred at the booking (`programmes.preferred_duration_minutes`,
+   * `preferred_session_count`), information only, never binding; each null when not stated.
+   */
+  preferences: z
+    .object({
+      durationMinutes: sessionLengthMinutes.nullable(),
+      sessionCount: z.int().positive().nullable(),
+    })
+    .optional(),
 });
 
 /** B-FA lane x (Q-p3): ERD `assessment_kind`, how the programme's assessment was taken. */
@@ -236,9 +264,19 @@ export const programmeOfferInput = z.object({
   level: programmeText,
   readiness: programmeText,
   expectedLength: programmeText,
-  /** At most the reserved weekly time's length (`length_exceeds_slot`). */
+  /** At most the reserved weekly time's length (`length_exceeds_slot`); 006:T040: every kept time's. */
   durationMinutes: sessionLengthMinutes,
   sessionCount: z.int().min(1).max(MAX_PROGRAMME_SESSION_COUNT),
+  /**
+   * 006:T040 (B-MW lane d; SRS DEC-121; FR-771; the owner's §A 2, «يشيل بس»): the weekly times the
+   * teacher removes, each freed at once; absent or empty, the offer confirms every time. The offer
+   * never adds or swaps one. At most six, so one of seven is kept. Additive (R-API-9).
+   */
+  removedSlotIds: z
+    .array(z.uuid())
+    .max(MAX_WEEKLY_TIMES - 1)
+    .refine((ids) => new Set(ids).size === ids.length, { message: 'A slot is named twice' })
+    .optional(),
   idempotencyKey,
 });
 
@@ -257,8 +295,14 @@ export const programmeOfferRefusal = z.enum([
   'count_out_of_bounds',
   'teacher_not_active',
   // 006:T035 (B-FA lane k; FR-765): a recitation offer above its month, 4 sessions per weekly time of
-  // the enrollment (one today). Additive.
+  // the enrollment (006:T040: 4 × N, N the times the offer keeps). Additive.
   'recitation_sessions_above_month',
+  // 006:T040 (B-MW lane d; FR-771): a removed time the enrollment does not hold; every time removed;
+  // the booking's first time (`enrollments.slot_id`) removed, refused until the owner answers lane
+  // d's question on it (unreleased: removable with the answer). Additive.
+  'time_not_held',
+  'times_all_removed',
+  'first_time_kept',
 ]);
 
 /** `programme.pay`: the first payment of the rest, within `payBy`; no hold (FR-710 to FR-713). */

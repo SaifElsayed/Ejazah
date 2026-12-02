@@ -162,6 +162,9 @@ describe('programme.offer on a recitation programme with no assessment (FR-761, 
         dues.push(due);
       },
       readSlot: async () => ({ id: SLOT, durationMinutes: 60 }) as unknown as SlotRow,
+      // 006:T040 (rule d): the offer reads the enrollment's current weekly times; one here, none removed.
+      timesOf: async () => [SLOT],
+      removeTimes: async () => 0,
       packageOf: async () =>
         ({
           id: PACKAGE,
