@@ -195,11 +195,19 @@ function refusal(
   ids: Readonly<Record<string, string>>,
   cause: string,
   message: string,
+  more: readonly { readonly path: string; readonly code: string }[] = [],
 ): DomainError {
   log.info({ ...ids, reason: cause }, message);
   return markRefusalLogged(
-    new DomainError('CONFLICT', undefined, { details: [{ path: 'cause', code: cause }] }),
+    new DomainError('CONFLICT', undefined, {
+      details: [{ path: 'cause', code: cause }, ...more],
+    }),
   );
+}
+
+/** 006:T040: the reopen's weekly times, `enrollments.slot_id` among them, sorted and unique. */
+function timesToLock(firstSlotId: string, current: readonly string[]): readonly string[] {
+  return [...new Set([firstSlotId, ...current])].sort();
 }
 
 /** §3.14: the pause's days before a teacher may ask to stop (7). */
@@ -656,7 +664,8 @@ export interface ProgrammeReopenStore {
   programmeOf(tx: Transaction, enrollmentId: string): Promise<StoppedProgrammeRow | null>;
   lockAccounts(tx: Transaction, userIds: readonly string[]): Promise<void>;
   lockTeacherSlots(tx: Transaction, teacherUserId: string): Promise<void>;
-  lockSlot(tx: Transaction, slotId: string): Promise<void>;
+  /** 006:T040: every current weekly time's slot, in one call, the ids sorted by the caller. */
+  lockSlots(tx: Transaction, slotIds: readonly string[]): Promise<void>;
   lockProgramme(tx: Transaction, enrollmentId: string): Promise<void>;
   lockEnrollment(tx: Transaction, enrollmentId: string): Promise<void>;
   partiesOf(
@@ -696,7 +705,7 @@ export function programmeReopenStoreOver(settings: SettingsReader): ProgrammeReo
     programmeOf: stoppedProgrammeOf,
     lockAccounts: (tx, userIds) => lockRows(tx, 'users', userIds),
     lockTeacherSlots: (tx, teacherUserId) => lockKey(tx, 'teacher-slots', teacherUserId),
-    lockSlot: (tx, slotId) => lockRows(tx, 'availability_slots', [slotId]),
+    lockSlots: (tx, slotIds) => lockRows(tx, 'availability_slots', slotIds),
     lockProgramme: (tx, enrollmentId) => lockRows(tx, 'programmes', [enrollmentId]),
     lockEnrollment: (tx, enrollmentId) => lockRows(tx, 'enrollments', [enrollmentId]),
     partiesOf: sessionPartiesOf,
@@ -770,9 +779,13 @@ function reopenOver(dependencies: ProgrammeDecisionDependencies): ProgrammeDecis
     const ids = { adminId, enrollmentId: seen.enrollmentId };
     const refused = (cause: ProgrammesReopenRefusal) =>
       refusal(log, ids, cause, 'A programme reopen was refused');
+    // 006:T040 (the review of 2026-12-03): every current weekly time, read with no lock (a closed
+    // enrollment's times never change, kernel.md, 006:T039's row) and locked in one id-ordered call,
+    // as the confirm job locks them; `enrollments.slot_id` is one of them.
+    const slotIds = timesToLock(seen.slotId, await store.timesOf(tx, seen.enrollmentId));
     await store.lockAccounts(tx, [seen.studentUserId, seen.teacherUserId].sort());
     await store.lockTeacherSlots(tx, seen.teacherUserId);
-    await store.lockSlot(tx, seen.slotId);
+    await store.lockSlots(tx, slotIds);
     await store.lockProgramme(tx, seen.enrollmentId);
     await store.lockEnrollment(tx, seen.enrollmentId);
     const current = await store.programmeOf(tx, seen.enrollmentId);
@@ -792,19 +805,25 @@ function reopenOver(dependencies: ProgrammeDecisionDependencies): ProgrammeDecis
     // The pairing's two declared genders, read under both accounts' locks; neither is logged.
     if (student.gender !== teacher.gender) throw refused('gender_mismatch');
     const at = await clock(tx);
-    const slot = await store.slotOf(tx, current.slotId);
-    if (slot === null || !slot.isActive) throw refused('slot_inactive');
-    if (await store.slotTaken(tx, current.slotId, at)) throw refused('slot_taken');
-    // Q-e6: the coming weeks against either party's other bookings, as restore reads them; 006:T040:
-    // over every current time (`enrollments.slot_id`'s, read above, and the others').
-    const slots = [slot];
-    for (const slotId of await store.timesOf(tx, current.enrollmentId)) {
-      if (slotId === current.slotId) continue;
-      const other = await store.slotOf(tx, slotId);
-      // `enrollment_slots.slot_id` is a foreign key to the slot (ERD).
-      if (other === null) throw new Error('programmes.reopen: an enrollment without its slot');
-      slots.push(other);
+    const locked = timesToLock(current.slotId, await store.timesOf(tx, current.enrollmentId));
+    if (locked.join() !== slotIds.join()) {
+      throw new Error('programmes.reopen: the weekly times of a closed enrollment moved');
     }
+    // 006:T040: each time active and used by no other hold or enrollment, refused with its slot id.
+    const timeRefused = (cause: ProgrammesReopenRefusal, slotId: string) =>
+      refusal(log, { ...ids, slotId }, cause, 'A programme reopen was refused', [
+        { path: 'slotId', code: slotId },
+      ]);
+    const slots: SlotRow[] = [];
+    // One read at a time on the one transaction, the times being few (seven at most).
+    for (const slotId of slotIds) {
+      const slot = await store.slotOf(tx, slotId);
+      if (slot === null || !slot.isActive) throw timeRefused('slot_inactive', slotId);
+      if (await store.slotTaken(tx, slotId, at)) throw timeRefused('slot_taken', slotId);
+      slots.push(slot);
+    }
+    // Q-e6: the coming weeks against either party's other bookings, as restore reads them; 006:T040:
+    // over every current time.
     const weeks = comingWeeksOf(slots, current, at);
     if (weeks.length > 0) {
       const busy = await store.busyTimesOf(
