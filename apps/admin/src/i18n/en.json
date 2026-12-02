@@ -951,7 +951,8 @@
           "valueLabel": "New value",
           "windowLabel": "Window (seconds)",
           "noLimit": "No limit",
-          "noLimitHint": "The setting is saved as 0, which means no limit. Clear the check to type a number."
+          "noLimitHint": "The setting is saved as 0, which means no limit. Clear the check to type a number.",
+          "oldToNew": "Current value {old} → new {new}"
         },
         "common": {
           "cancel": "Cancel",
@@ -3353,7 +3354,9 @@
         "turnOnA11y": "Turn on: {setting}",
         "turnOffA11y": "Turn off: {setting}",
         "freeOffer": "Free offer: {track}",
-        "freeOfferHint": "Turned on and off in its three steps on the «Ijazah programmes» page."
+        "freeOfferHint": "Turned on and off in its three steps on the «Ijazah programmes» page.",
+        "dangerZone": "Danger zone",
+        "timeChanges": "Changing times"
       },
       "switch": {
         "onLede": "«{setting}» is off now. Once turned on, it is on for everyone at once.",
