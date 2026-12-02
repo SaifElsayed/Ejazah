@@ -384,6 +384,60 @@ describe('the renewal switch of a recitation enrollment (FR-754, the owner 2026-
     }
   });
 
+  // PR #165 r1, the owner's «موافق ب» (2026-12-02; «يبان مقفول من الأول، مش يضغط ويترفض»): Follow-up 1's
+  // three states are shown before a press, as `time_taken` is, and a race's refusal of each keeps the
+  // switch off with the same line. `party_suspended`'s line names no party and no suspension.
+  describe('Follow-up 1’s three: closed before a press, and the same line after a refused one', () => {
+    const states = [
+      { state: 'package_inactive', key: 'teacher.programme.renewal.packageInactive' },
+      { state: 'payee_unverified', key: 'teacher.programme.renewal.payeeUnverified' },
+      { state: 'party_suspended', key: 'teacher.programme.renewal.unavailable' },
+    ] as const;
+
+    for (const { state, key } of states) {
+      it(`${state}: said before any press, the switch off, faded and disabled, nothing sent`, async () => {
+        planting(
+          enrollment({ status: 'completed' }),
+          programme({
+            state: 'closed',
+            renewalEnabled: false,
+            renewalLateOpen: { state, endedAt: ENDED_AT, until: LATE_UNTIL },
+          }),
+        );
+        await inBothDirections(within(<TeacherEnrollment />), async (_rendered, direction) => {
+          const toggle = await theSwitch(direction);
+          expect(toggle.props.value).toBe(false);
+          expect(toggle.props.disabled).toBe(true);
+          expect(faded(toggle)).toBe(true);
+          expect(screen.getByText(said(direction, key))).toBeTruthy();
+          expect(screen.queryByText(new RegExp(state))).toBeNull();
+        });
+        expect(mockApi.api.programme.setRenewal.mutate).not.toHaveBeenCalled();
+      });
+
+      for (const direction of ['rtl', 'ltr'] as const) {
+        it(`${state}, ${direction}: a refused press in a race keeps the switch off with the same line`, async () => {
+          planting(
+            enrollment({ status: 'completed' }),
+            programme({
+              state: 'closed',
+              renewalEnabled: false,
+              renewalLateOpen: { state: 'can_open', endedAt: ENDED_AT, until: LATE_UNTIL },
+            }),
+          );
+          mockApi.api.programme.setRenewal.mutate.mockRejectedValue(
+            apiError('CONFLICT', [{ path: 'cause', code: state }]),
+          );
+          await renderIn(direction, within(<TeacherEnrollment />)());
+          fireEvent(await theSwitch(direction), 'valueChange', true);
+          expect(await screen.findByText(said(direction, key))).toBeTruthy();
+          expect((await theSwitch(direction)).props.value).toBe(false);
+          expect(screen.queryByText(new RegExp(state))).toBeNull();
+        });
+      }
+    }
+  });
+
   it('no switch on an ijazah programme (the read carries none), nor on an enrollment that is no programme', async () => {
     planting(
       enrollment({

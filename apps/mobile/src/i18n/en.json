@@ -1721,7 +1721,10 @@
         "offLine": "{name} is offered no renewal when the package ends, and the weekly time is freed.",
         "canOpen": "The package ended on {date}. You can open the renewal until {until}.",
         "latePassed": "The time to open the renewal ended on {until}.",
-        "timeTaken": "The renewal cannot be opened: the weekly time is booked by another student."
+        "timeTaken": "The renewal cannot be opened: the weekly time is booked by another student.",
+        "packageInactive": "The renewal cannot be turned on because this package is paused.",
+        "payeeUnverified": "The renewal cannot be turned on before your payout account is verified.",
+        "unavailable": "This subscription cannot be renewed at the moment."
       }
     },
     "account": {
