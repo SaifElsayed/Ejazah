@@ -710,8 +710,10 @@ describe('the real contract (T084)', () => {
     // (002:T174): the actions of the application's and of the credential's decision history, and the
     // programme's six (specs/006-programme T001): its state, plan, request kind and status, an
     // order's kind and a decline's kind (PR #156 r1, rule (d)), and B-MK's two (003:T129): a
-    // remedy's placement and its fallback reason.
-    expect(Object.keys(declared)).toHaveLength(53);
+    // remedy's placement and its fallback reason, and B-FA's five (006:T024): a programme's
+    // assessment kind, a free offer's end reason and its period mode, a free assessment's return
+    // reason, and the answer to «the session did not happen» (the owner's Q-d4 (a)).
+    expect(Object.keys(declared)).toHaveLength(58);
     expect(snapshot.enums.prisma).toEqual(declared);
     expect(Object.keys(snapshot.procedures)).toEqual(['admin', 'app']);
   });

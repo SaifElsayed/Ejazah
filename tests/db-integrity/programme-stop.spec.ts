@@ -85,6 +85,9 @@ const VALUES: Record<string, unknown> = {
   programme_charge_retry_days: [1, 3, 5, 7],
   programme_charge_inquiry_tries: 6,
   idempotency_key_ttl_hours: 24,
+  // PR #165 r1 Major 1: the sweep's second page, the renewals at a package's end (§3.14 defaults).
+  renewal_late_open_days: 7,
+  renewal_pay_days: 5,
 };
 const settings: SettingsReader = { read: async (key, schema) => schema.parse(VALUES[key]) };
 const silent = createLogger({ level: 'error', destination: { write: () => undefined } });
@@ -253,6 +256,11 @@ async function pausedWorld(pausedDaysAgo: number) {
   await database.programme.create({
     data: {
       enrollmentId,
+      // 006:T024 (rule d): the track and the rates every programme carries.
+      track: 'ijazah_track',
+      teacherSharePercent: 70,
+      assessmentTeacherPercent: 70,
+      halfReleasePercent: 25,
       state: 'paused',
       offeredAt: new Date('2026-10-02T07:00:00Z'),
       payByAt: new Date('2026-10-04T07:00:00Z'),

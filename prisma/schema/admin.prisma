@@ -62,9 +62,16 @@ model AdminUser {
   ijazahBarsImposed    IjazahBar[]           @relation("IjazahBarBarredBy")
   ijazahBarsLifted     IjazahBar[]           @relation("IjazahBarLiftedBy")
   // 003:T105: the releases of a teacher's share an administrator marked done, a back-relation only.
-  markedShareReleases  TeacherShareRelease[]
+  // 006:T032: the relation named, as a second one to the releases now exists (no column changes).
+  markedShareReleases  TeacherShareRelease[] @relation("ShareReleaseMarkedBy")
+  // 006:T032 (B-FA; SRS DEC-120): the excused releases an administrator cancelled, a back-relation only.
+  cancelledShareReleases TeacherShareRelease[] @relation("ShareReleaseCancelledBy")
   // 006:T001: the programme items an administrator decided, a back-relation only.
   decidedProgrammeRequests ProgrammeRequest[]
+  // 006:T024 (B-FA): the free assessment offers an administrator turned on and off, back-relations
+  // only.
+  startedFreeOffers    FreeAssessmentOffer[] @relation("FreeOfferStartedBy")
+  endedFreeOffers      FreeAssessmentOffer[] @relation("FreeOfferEndedBy")
   moderatedReviews     Review[]
   resolvedDisputes     Dispute[]
   resolvedGenderFlags  GenderFlag[]

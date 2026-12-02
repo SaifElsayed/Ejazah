@@ -37,7 +37,14 @@ function clientOf(rows: readonly unknown[]) {
         return { count: 1 };
       },
     },
-  } as unknown as Pick<Transaction, 'programme'>;
+    // 006:T024: the enrollment's track, read for the programme's copy (ADR 0027).
+    enrollment: {
+      findUniqueOrThrow: async (query: unknown) => {
+        calls.push(['enrollment', query]);
+        return { snapshotTrack: 'ijazah_track' };
+      },
+    },
+  } as unknown as Pick<Transaction, 'programme' | 'enrollment'>;
   return { client, calls };
 }
 
@@ -85,14 +92,34 @@ describe('a student’s active programmes (U-1)', () => {
   });
 });
 
+// 006:T024 (B-FA; the owner's Q-d1 and Q-d2 (b) of 2026-12-01; ADR 0027): the row carries the
+// enrollment's track and the three rates the confirm step copied from the assessment order.
+const RATES = { teacherSharePercent: 70, assessmentTeacherPercent: 70, halfReleasePercent: 25 };
+
 describe('the confirmed assessment’s programme (R-504)', () => {
-  it('writes it `awaiting_offer`, a second write skipped', async () => {
+  it('writes it `awaiting_offer` with the enrollment’s track and the order’s rates, a second write skipped', async () => {
     const { client, calls } = clientOf([]);
-    await insertAwaitingOffer(client, ENROLLMENT);
+    await insertAwaitingOffer(client, ENROLLMENT, RATES);
     expect(calls).toEqual([
       [
+        'enrollment',
+        { where: { id: ENROLLMENT }, select: { snapshotTrack: true } },
+      ],
+      [
         'createMany',
-        { data: [{ enrollmentId: ENROLLMENT, state: 'awaiting_offer' }], skipDuplicates: true },
+        {
+          data: [
+            {
+              enrollmentId: ENROLLMENT,
+              state: 'awaiting_offer',
+              track: 'ijazah_track',
+              teacherSharePercent: 70,
+              assessmentTeacherPercent: 70,
+              halfReleasePercent: 25,
+            },
+          ],
+          skipDuplicates: true,
+        },
       ],
     ]);
   });
@@ -126,6 +153,9 @@ describe('the programme as the offer reads it (006:T007)', () => {
     const answers: unknown[] = [
       {
         state: 'awaiting_offer',
+        // 006:T028 (rule d): the track, the assessment's kind and the booking.
+        track: 'ijazah_track',
+        assessmentKind: 'paid',
         enrollment: {
           id: ENROLLMENT,
           studentUserId: STUDENT,
@@ -133,6 +163,7 @@ describe('the programme as the offer reads it (006:T007)', () => {
           packageId: PACKAGE,
           slotId: SLOT,
           status: 'confirmed',
+          confirmedAt: null,
         },
       },
       null,
@@ -153,12 +184,17 @@ describe('the programme as the offer reads it (006:T007)', () => {
       slotId: SLOT,
       status: 'confirmed',
       state: 'awaiting_offer',
+      track: 'ijazah_track',
+      assessmentKind: 'paid',
+      bookedAt: null,
     });
     await expect(offerEnrollmentOf(client, ENROLLMENT)).resolves.toBeNull();
     expect(calls[0]).toEqual({
       where: { enrollmentId: ENROLLMENT, enrollment: { deletedAt: null } },
       select: {
         state: true,
+        track: true,
+        assessmentKind: true,
         enrollment: {
           select: {
             id: true,
@@ -167,6 +203,7 @@ describe('the programme as the offer reads it (006:T007)', () => {
             packageId: true,
             slotId: true,
             status: true,
+            confirmedAt: true,
           },
         },
       },
@@ -253,6 +290,11 @@ describe('the programme as programme.pay reads it (006:T009)', () => {
       {
         state: 'offered',
         payByAt: payBy,
+        // 006:T026 (W-1 (b)).
+        assessmentKind: 'paid',
+        teacherSharePercent: 70,
+        assessmentTeacherPercent: 70,
+        halfReleasePercent: 25,
         enrollment: {
           id: ENROLLMENT,
           studentUserId: STUDENT,
@@ -283,6 +325,8 @@ describe('the programme as programme.pay reads it (006:T009)', () => {
       offerSessionCount: 40,
       total_piasters: piasters(1_000_000),
       track: 'ijazah_track',
+      assessmentKind: 'paid',
+      rates: { teacherSharePercent: 70, assessmentTeacherPercent: 70, halfReleasePercent: 25 },
     });
     await expect(payEnrollmentOf(client, ENROLLMENT)).resolves.toBeNull();
     expect(calls[0]).toEqual({
@@ -290,6 +334,10 @@ describe('the programme as programme.pay reads it (006:T009)', () => {
       select: {
         state: true,
         payByAt: true,
+        assessmentKind: true,
+        teacherSharePercent: true,
+        assessmentTeacherPercent: true,
+        halfReleasePercent: true,
         enrollment: {
           select: {
             id: true,
@@ -305,10 +353,11 @@ describe('the programme as programme.pay reads it (006:T009)', () => {
     });
   });
 
-  it('reads the programme’s state and pay_by_at under its lock for the confirm step, none for no programme', async () => {
+  it('reads the programme’s state under its lock for the confirm step, none for no programme', async () => {
     const calls: unknown[] = [];
-    const payBy = new Date('2026-11-26T10:00:00Z');
-    const answers = [{ state: 'offered', payByAt: payBy }, null];
+    // 006:T028 (rule d): with the assessment's kind, for the confirm step's count. 006:T035: no
+    // pay_by_at any more (the first month starts by the lead).
+    const answers = [{ state: 'offered', assessmentKind: 'paid' }, null];
     const client = {
       programme: {
         findUnique: async (query: unknown) => {
@@ -319,12 +368,12 @@ describe('the programme as programme.pay reads it (006:T009)', () => {
     } as unknown as Pick<Transaction, 'programme'>;
     await expect(programmeTermsOf(client, ENROLLMENT)).resolves.toStrictEqual({
       state: 'offered',
-      payByAt: payBy,
+      assessmentKind: 'paid',
     });
     await expect(programmeTermsOf(client, ENROLLMENT)).resolves.toBeNull();
     expect(calls[0]).toEqual({
       where: { enrollmentId: ENROLLMENT },
-      select: { state: true, payByAt: true },
+      select: { state: true, assessmentKind: true },
     });
   });
 });
@@ -351,7 +400,8 @@ describe('the programme’s payment, written by the confirm step (006:T009, Q-C1
         where: { enrollmentId: ENROLLMENT, state: 'paused' },
         data: { state: 'active', pausedAt: null },
       },
-      { where: { enrollmentId: ENROLLMENT }, data: { monthsPaid: 10 } },
+      // 006:T028 (rule d; rule 92): the months written on an ijazah-track programme only.
+      { where: { enrollmentId: ENROLLMENT, track: 'ijazah_track' }, data: { monthsPaid: 10 } },
     ]);
   });
 

@@ -18,6 +18,7 @@ import { z } from 'zod';
 import { paymentStatus } from '../checkout.js';
 import { idempotencyKey } from '../idempotency-key.js';
 import {
+  assessmentKind,
   PROGRAMME_TEXT_MAX_LENGTH,
   programmeOffer,
   programmePlan,
@@ -104,6 +105,15 @@ export const programmeOrderItem = z.object({
   createdAt: z.iso.datetime(),
 });
 
+/** B-FA lane x (Q-a1): ERD `free_return_reason`, why a free assessment was given back. */
+export const freeReturnReason = z.enum([
+  'teacher_cancelled',
+  'admin_cancelled',
+  'teacher_absent',
+  'teacher_postponed_no_time',
+  'admin_returned',
+]);
+
 /** `programmes.get`'s answer: the programme, its months and orders by kind, its requests. */
 export const programmesGetOutput = z.object({
   enrollmentId: z.uuid(),
@@ -129,6 +139,38 @@ export const programmesGetOutput = z.object({
    * Absent on any other programme.
    */
   assessmentHeld: z.boolean().optional(),
+  /**
+   * B-FA lane x (T031; Q-a1, the owner's «موافق», 2026-12-01): how the assessment was taken, so the
+   * panel offers the return and the re-count on a `free` one only. Additive (R-API-9).
+   */
+  assessmentKind: assessmentKind.optional(),
+  /** B-FA lane x (Q-a1): a free assessment given back, its instant and why (rule 89); else null. */
+  freeReturn: z
+    .object({ returnedAt: z.iso.datetime(), reason: freeReturnReason })
+    .nullable()
+    .optional(),
+  /** B-FA lane x (Q-a1): each party's one postponement of the assessment (rule 91), null if none. */
+  postponements: z
+    .object({
+      studentPostponedAt: z.iso.datetime().nullable(),
+      teacherPostponedAt: z.iso.datetime().nullable(),
+    })
+    .optional(),
+  /**
+   * B-FA lane x (Q-a1): the «did not happen» claim (rule 91), the session it names, and the other
+   * party's answer and its instant (both null while it waits); null when none was made.
+   */
+  notHeld: z
+    .object({
+      by: z.enum(['teacher', 'student']),
+      reason: z.string().trim().min(1).max(PROGRAMME_TEXT_MAX_LENGTH),
+      claimedAt: z.iso.datetime(),
+      sessionId: z.uuid(),
+      answer: z.enum(['agreed', 'refused']).nullable(),
+      answeredAt: z.iso.datetime().nullable(),
+    })
+    .nullable()
+    .optional(),
 });
 
 /**

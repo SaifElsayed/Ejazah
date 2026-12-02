@@ -18,7 +18,15 @@ import {
   settingRefusal,
 } from '../../platform/settings/registry.js';
 import { SettingError, type SettingsReader } from '../../platform/settings/settings-reader.js';
-import { PROGRAMME_ENABLED_SETTING } from '../catalog/index.js';
+import type { PackageTrack } from '@ijazah/contracts';
+import {
+  freeOfferEndWord,
+  freeOfferStartWord,
+  type SettingSwitchWord,
+} from '@ijazah/contracts/admin';
+
+import { BOOK_AGAIN_SETTING } from '../booking/index.js';
+import { PROGRAMME_ENABLED_SETTINGS } from '../catalog/index.js';
 
 /** Where stored values come from: `settings.repository.ts`, or a fake in a spec. */
 export interface StoredSettings {
@@ -84,17 +92,12 @@ export interface SettingsAdministrationDependencies {
   /** The writer on the call's transaction (`new SettingsRepository(tx)`, bound in `index.ts`). */
   readonly writerOn: (tx: Transaction) => SettingsWriter;
   /**
-   * 006:T002 (SRS DEC-110; Q-3 (a)(a)): catalog's entry, which deactivates every old-style ijazah
-   * package on the change's transaction and answers how many, called when `programme_enabled`
-   * turns from off to on (bound in `index.ts`).
-   */
-  readonly retirePreProgrammeIjazahPackages: (tx: Transaction) => Promise<number>;
-  /**
    * 006:T004 (SRS DEC-110; Q-D1 (a)): catalog's programme-switch advisory key, taken on the keyed
-   * transaction before `programme_enabled` is written, ahead of its row and the accounts the
-   * turn-on locks (kernel.md, the 006:T004 row; bound in `index.ts`).
+   * transaction before `programme_enabled` is written, ahead of its row (kernel.md, the 006:T004
+   * row; bound in `index.ts`). 006:T034 (FR-764): every create takes it too, so a create and a
+   * switch-off never cross.
    */
-  readonly lockProgrammeSwitch: (tx: Transaction) => Promise<void>;
+  readonly lockProgrammeSwitch: (tx: Transaction, track?: PackageTrack) => Promise<void>;
 }
 
 /** One setting as `settings.list` answers it (contracts/admin/settings.ts, `adminSetting`). */
@@ -109,6 +112,8 @@ export interface SettingChangeAsked {
   readonly value: SettingJson;
   readonly reason: string;
   readonly idempotencyKey: string;
+  /** 006:T033 (FR-763): the typed word, required on a top switch (`TOP_SWITCHES`) only. */
+  readonly confirmation?: SettingSwitchWord;
 }
 
 /** What a change did, for the router's audit entry and the answer; the key's stored outcome. */
@@ -116,15 +121,13 @@ export type SettingChange = {
   readonly key: string;
   readonly before: SettingJson;
   readonly after: SettingJson;
-  /**
-   * 006:T002 (Q-3 (a)(a)): set only when the change turned the programme's switch on, the old-style
-   * ijazah packages it deactivated, for the router's `packages.retired_by_switch` entry.
-   */
-  readonly retiredPackages?: number;
 };
 
 export interface SettingsAdministration {
-  list(tx: Transaction, adminId: string): Promise<{ readonly items: ListedSetting[] }>;
+  list(
+    tx: Transaction,
+    adminId: string,
+  ): Promise<{ readonly items: ListedSetting[]; readonly topSwitches: string[] }>;
   update(
     tx: Transaction,
     adminId: string,
@@ -134,13 +137,47 @@ export interface SettingsAdministration {
 
 const UPDATE_SCOPE = 'settings.update';
 
-/** 006:T002 (SRS §3.14, DEC-94; I-3): the programme's switch's «on». */
+/** 006:T002 (SRS §3.14, DEC-94; I-3): the programme's switch's «on» (006:T034: creation's). */
 const PROGRAMME_ON = 1;
 
-/** Whether the change turns the programme's switch from off (or no value) to on (DEC-110). */
-function turnsProgrammeOn(key: string, before: unknown, after: StoredValue): boolean {
-  return key === PROGRAMME_ENABLED_SETTING && after === PROGRAMME_ON && before !== PROGRAMME_ON;
+/**
+ * 006:T028 (B-FA; SRS DEC-116, FR-752): the track whose programme switch `key` is, or null for any
+ * other key: `programme_enabled` the ijazah track's, `recitation_programme_enabled` recitation's.
+ */
+function switchTrackOf(key: string): PackageTrack | null {
+  const tracks = Object.keys(PROGRAMME_ENABLED_SETTINGS) as PackageTrack[];
+  return tracks.find((track) => PROGRAMME_ENABLED_SETTINGS[track] === key) ?? null;
 }
+
+/**
+ * 006:T033 (B-FA; FR-763; SRS DEC-94's, DEC-110's and DEC-116's notes; the owner's top switches,
+ * «وأي زرار يتحط معاهم يبقى نفس النظام», 2026-12-01): the settings page's top switches, in the order
+ * the panel draws them above the divider, each turned on and off with the typed word of its action.
+ */
+export const TOP_SWITCHES: readonly string[] = [
+  PROGRAMME_ENABLED_SETTINGS.ijazah_track,
+  PROGRAMME_ENABLED_SETTINGS.recitation,
+  BOOK_AGAIN_SETTING,
+];
+
+/** 006:T033 (FR-763, FR-736's words, Q-f6): a top switch's words for 1 (on) and for 0 (off). */
+const SWITCH_WORDS: Readonly<Record<'on' | 'off', readonly string[]>> = {
+  on: freeOfferStartWord.options,
+  off: freeOfferEndWord.options,
+};
+
+/**
+ * 006:T033 (FR-763): whether a change of `key` to `value` lacks its typed word: a top switch with no
+ * word, or with the other action's. Judged after the registry's refusals, so `value` is 0 or 1.
+ */
+function lacksItsWord(key: string, value: SettingJson, confirmation?: string): boolean {
+  if (!TOP_SWITCHES.includes(key)) return false;
+  const words = value === PROGRAMME_ON ? SWITCH_WORDS.on : SWITCH_WORDS.off;
+  return confirmation === undefined || !words.includes(confirmation);
+}
+
+/** 006:T033 (FR-763): the word's refusal, on the path `confirmation`. */
+const WORD_REFUSAL = 'confirmation_word';
 
 /** Where a refusal points: the key the registry does not name, or the value. */
 const REFUSAL_PATH: Readonly<Record<SettingRefusal, 'key' | 'value'>> = {
@@ -153,7 +190,6 @@ export function createSettingsAdministration({
   idempotency,
   log,
   writerOn,
-  retirePreProgrammeIjazahPackages,
   lockProgrammeSwitch,
 }: SettingsAdministrationDependencies): SettingsAdministration {
   return {
@@ -178,16 +214,25 @@ export function createSettingsAdministration({
           srsRow,
         };
       });
-      return { items };
+      return { items, topSwitches: [...TOP_SWITCHES] };
     },
 
-    update: async (tx, adminId, { key, value, reason, idempotencyKey }) => {
+    update: async (tx, adminId, { key, value, reason, idempotencyKey, confirmation }) => {
       const refusal = settingRefusal(key, value);
       if (refusal !== undefined) {
         log.info({ adminId, key, reason: refusal }, 'A setting change was refused');
         throw markRefusalLogged(
           new DomainError('VALIDATION_FAILED', undefined, {
             details: [{ path: REFUSAL_PATH[refusal], code: refusal }],
+          }),
+        );
+      }
+      // 006:T033 (FR-763): before anything is keyed, locked or written (kernel.md's row).
+      if (lacksItsWord(key, value, confirmation)) {
+        log.info({ adminId, key, reason: WORD_REFUSAL }, 'A setting change was refused');
+        throw markRefusalLogged(
+          new DomainError('VALIDATION_FAILED', undefined, {
+            details: [{ path: 'confirmation', code: WORD_REFUSAL }],
           }),
         );
       }
@@ -202,25 +247,15 @@ export function createSettingsAdministration({
         },
         async (keyed): Promise<SettingChange> => {
           // 006:T004 (Q-D1 (a)): the switch's key before its row, as a create takes it.
-          if (key === PROGRAMME_ENABLED_SETTING) await lockProgrammeSwitch(keyed);
+          // 006:T028 (FR-752): each track's switch its own key.
+          const track = switchTrackOf(key);
+          if (track !== null) await lockProgrammeSwitch(keyed, track);
           const { before } = await writerOn(keyed).update(key, after, adminId);
-          if (!turnsProgrammeOn(key, before, after)) {
-            return { key, before: before as SettingJson, after };
-          }
-          // 006:T002 (DEC-110): on the change's own transaction, after the value is written.
-          const retiredPackages = await retirePreProgrammeIjazahPackages(keyed);
-          return { key, before: before as SettingJson, after, retiredPackages };
+          // 006:T034 (FR-764; SRS DEC-110's note): a turn-on deactivates nothing.
+          return { key, before: before as SettingJson, after };
         },
       );
-      if (!replayed) {
-        log.info({ adminId, key }, 'A setting was changed');
-        if (outcome.retiredPackages !== undefined) {
-          log.info(
-            { adminId, count: outcome.retiredPackages },
-            'The programme switch deactivated the old ijazah packages',
-          );
-        }
-      }
+      if (!replayed) log.info({ adminId, key }, 'A setting was changed');
       return { ...outcome, replayed };
     },
   };

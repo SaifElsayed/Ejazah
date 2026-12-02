@@ -115,6 +115,17 @@ import {
 } from './postponement.service.js';
 import { type RemedyViewRow, remedyViewRowOf } from './remedy-offer.repository.js';
 import { createRemedyOffer, type RemedyOffer } from './remedy-offer.service.js';
+import {
+  type AssessmentNotHeld,
+  type AssessmentNotHeldStore,
+  assessmentNotHeldStore,
+  createAssessmentNotHeld,
+  notHeldAgreedOf,
+  notHeldClaimOpenOf,
+  readAnswerHours,
+  readClaimHours,
+  waitingClaimOf,
+} from './assessment-not-held.service.js';
 import { remedyViewOf } from './remedy-offer.view.js';
 import { createRemedyServices, type RemedyServices, type RemedyStore } from './remedy.service.js';
 import {
@@ -208,6 +219,8 @@ export interface SessionsServices extends DisputeRaise {
   readonly complaint: AbsenceComplaint;
   /** 003:T112: `sessions.postpone`, a party's one-week postponement. */
   readonly postpone: Postponement['postpone'];
+  /** 006:T029: `sessions.assessmentNotHeld.claim` and `.answer`. */
+  readonly assessmentNotHeld: AssessmentNotHeld;
   /** 004:T084: `sessions.encryptionFailed`, a participant's phone that could not encrypt. */
   encryptionFailed(
     caller: SessionsCaller,
@@ -256,6 +269,11 @@ export interface SessionsDependencies {
   readonly inRoom?: (tx: Transaction, sessionId: string, userId: string) => Promise<boolean>;
   /** 003:T112: the postponement's store; `postponementStore` unless a spec fakes it. */
   readonly postponementStore?: PostponementStore;
+  /**
+   * B-FA lane k (006:T029; Q-p10 (a)): the claim's own reads `sessions.get`'s `notHeldClaimOpen`
+   * takes (the assessment's chain, an open dispute); the claim's store unless a spec fakes them.
+   */
+  readonly notHeldReads?: Pick<AssessmentNotHeldStore, 'chainOf' | 'disputeOpenOn'>;
 }
 
 /** Why a read or a join was refused, as its one log line names it. */
@@ -341,6 +359,7 @@ export function createSessionsServices({
   remedyStore,
   inRoom = inRoomOf,
   postponementStore,
+  notHeldReads = assessmentNotHeldStore,
 }: SessionsDependencies): SessionsServices {
   const leadMinutes = () => settings.read(EARLY_JOIN_LEAD_SETTING, wholeMinutes);
   const opensAtOf = (session: PartySessionRow, lead: number) =>
@@ -378,7 +397,13 @@ export function createSessionsServices({
         if (session === null) {
           throw refusal(log, { sessionId, userId }, 'NOT_FOUND', 'not_a_party');
         }
-        const { counterparty, counterpartyId } = await partiesSeen(tx, store, session, userId, log);
+        const { counterparty, counterpartyId, own } = await partiesSeen(
+          tx,
+          store,
+          session,
+          userId,
+          log,
+        );
         const terms = await enrollmentSide.enrollmentFor(tx, session.enrollmentId);
         // `sessions.enrollment_id` is a foreign key to the enrollment (ERD `sessions`).
         if (terms === null) throw new Error('sessions: a session without its enrollment');
@@ -395,6 +420,51 @@ export function createSessionsServices({
         const counterpartyInRoom = await inRoom(tx, session.id, counterpartyId);
         // 003:T112 (FR-POSTPONE-5): the postponement that moved it, to both parties.
         const postponement = (await store.postponementsOf(tx, [session.id])).get(session.id);
+        // 006:T029 (Q-10 (a)): an agreed «did not happen» on this session, the label's data.
+        const assessment = await enrollmentSide.assessmentOf(tx, session.enrollmentId);
+        const claim = assessment?.claim ?? null;
+        // 006:T029 (FR-755): whether the caller's party may still postpone the awaited assessment.
+        const postponedAt =
+          userId === terms.studentUserId
+            ? assessment?.studentPostponedAt
+            : assessment?.teacherPostponedAt;
+        const assessmentPostponeOpen =
+          assessment?.state === 'awaiting_offer' ? postponedAt === null : undefined;
+        const notHeldAgreed = notHeldAgreedOf(claim, session.id);
+        // B-FA lane x (Q-p1): a claim on this session still waiting, by the answer's own window.
+        const notHeldClaim =
+          assessment === null
+            ? undefined
+            : claim?.sessionId === session.id && claim.answer === null
+              ? waitingClaimOf(claim, session.id, await clock(tx), await readAnswerHours(settings))
+              : null;
+        // B-FA lane k (006:T029; Q-p10 (a)): whether the caller's claim would be admitted now, by the
+        // claim's own rule (`notHeldClaimOpenOf`); on a programme's session only.
+        const notHeldClaimOpen =
+          assessment === null
+            ? undefined
+            : await notHeldClaimOpenOf(
+                tx,
+                {
+                  session: {
+                    id: session.id,
+                    enrollmentId: session.enrollmentId,
+                    status: session.status,
+                    scheduledEndAt: session.endsAt,
+                  },
+                  facts: assessment,
+                  partiesActive:
+                    own?.accountStatus === 'active' && counterparty?.accountStatus === 'active',
+                },
+                { store: notHeldReads, at: await clock(tx), claimHours: await readClaimHours(settings) },
+              );
+        // B-FA lane x (Q-p2): the student's cancel's instant, booking's own rule; null to the teacher.
+        const noTimeCancelOpensAt =
+          assessment?.state !== 'awaiting_offer'
+            ? undefined
+            : userId === terms.studentUserId
+              ? await enrollmentSide.noTimeCancelOpensAt(tx, session.enrollmentId)
+              : null;
         return {
           sessionId: session.id,
           enrollmentId: session.enrollmentId,
@@ -425,6 +495,13 @@ export function createSessionsServices({
           ...(remedy === undefined ? {} : { remedy }),
           counterpartyInRoom,
           ...(postponement === undefined ? {} : { postponement }),
+          ...(notHeldAgreed === null ? {} : { notHeldAgreed }),
+          ...(assessmentPostponeOpen === undefined ? {} : { assessmentPostponeOpen }),
+          ...(notHeldClaim === undefined ? {} : { notHeldClaim }),
+          ...(notHeldClaimOpen === undefined ? {} : { notHeldClaimOpen }),
+          ...(noTimeCancelOpensAt === undefined
+            ? {}
+            : { noTimeCancelOpensAt: noTimeCancelOpensAt?.toISOString() ?? null }),
         };
       });
     },
@@ -446,9 +523,22 @@ export function createSessionsServices({
       enrollments: enrollmentSide,
       settings,
       offer: remedyOffer,
+      // 006:T029 (Q-s1 (a)): the programme's assessment, once per party, through the side.
+      assessments: enrollmentSide,
       clock,
       ...(postponementStore === undefined ? {} : { store: postponementStore }),
     }).postpone,
+
+    // 006:T029 (SRS DEC-118, FR-756): «الجلسة لم تتم», the claim and its answer
+    // (`assessment-not-held.service.ts`), the agreed session's make-up offered by the same offer.
+    assessmentNotHeld: createAssessmentNotHeld({
+      idempotency,
+      enrollments: enrollmentSide,
+      assessments: enrollmentSide,
+      settings,
+      offer: remedyOffer,
+      clock,
+    }),
 
     remedy: createRemedyServices({
       transactions,

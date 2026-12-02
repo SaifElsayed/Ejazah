@@ -2,6 +2,8 @@
 
 > **Amended 2026-11-21 (the owner's decisions on the full-codebase review; SRS DEC-100 and DEC-92 as amended; PLAN.md).** The programme ships in the first release, built before the design week and the store's preparation, its screens on today's design. The lines below that say «beside the design week», «the screens after it, on the new design» or «merged by 12/4, else v1.1» are replaced by this; the fallback to v1.1 is removed.
 
+> **Amended 2026-12-01 (the owner's decisions of 2026-11-30 and his answers of 2026-12-01 on B-FA's conflict check; SRS DEC-115 to DEC-118; ADR 0024 amended; `tasks.md` T024–T031).** The programme is each track's: recitation joins it behind its own switch, paid in full, its renewal following the teacher's renewal switch, and a later package with the same teacher needs no assessment. Per track an administrator may run a free assessment offer; a free assessment is booked with no gateway order, confirms the enrollment (the chat opens) and pays the teacher nothing. The assessment is money only, never one of the offer's sessions; by months the fee is deducted. The assessment may be postponed once per party and redone once when both agree it did not happen. The lines below that say the programme is the ijazah track's only, that a recitation package is bought as today, that by months the fee is not deducted, or that the half counts the assessment, are amended by User Stories 7 to 9 and FR-735 to FR-761.
+
 **Feature Branch**: `Ejazah_app/003-booking/T108` (the cycle, `specs/003-booking/tasks.md` T108); the programme's batches then run as `Ejazah_app/006-programme/<task ids>`
 
 **Created**: 2026-11-19
@@ -38,9 +40,14 @@ On the ijazah track that changes:
   - **25 %** of the teacher's share of the programme's whole price (in full: the offer's total; by months: the total and the fee), the assessment included, at half the sessions delivered (the
     assessment counted);
   - the rest at the end, or at a close as DEC-81 lists.
+  > *(Amended 2026-12-01, DEC-117.)* The assessment is money only, never one of the offer's sessions: the 25 % is of the
+  > teacher's share of the offer's total in both plans (10,000 → 1,750), the half counts the offer's sessions only
+  > (40 → 20), and a free assessment pays the teacher nothing (FR-746 to FR-751).
 
 **Scope boundary.** The programme is the **ijazah track's** (DEC-92): every ijazah-track package starts with the
 assessment. A recitation package is bought exactly as today.
+> *(Amended 2026-12-01, DEC-116.)* The programme is each track's: while `recitation_programme_enabled` is on, a
+> recitation package is a programme too, paid in full only (FR-752 to FR-754, FR-761).
 - This specification delivers:
   - the assessment (FR-BOOK-13);
   - the offer (FR-BOOK-14);
@@ -306,6 +313,103 @@ declining keeps the pause; a reopen restores the package as paused, awaiting pay
 
 ---
 
+### User Story 7 - A student books a free assessment under the track's offer (Priority: P1)
+
+*(Added 2026-12-01, SRS DEC-115, DEC-117.)* An administrator turns a track's free offer on in three steps, choosing its
+period. A student whose allowance permits books the assessment free: no payment screen, the enrollment confirmed, the
+chat open. When free is not available, the student pays as in User Story 1.
+
+**Why this priority**: The owner's first item of track 2 (plan-3 points 1–16); every later rule of the free assessment
+rests on it.
+
+**Independent Test**: Turn the recitation offer on (count 1, «كل طالب ليه 7 أيام من وقت ما يسجّل»); a student books free;
+no `payments` row and no gateway call exist; the chat accepts a message; a second free booking is refused.
+
+**Acceptance Scenarios**:
+
+1. **Given** no fee set on the track, **When** an administrator turns the offer on, **Then** it is refused
+   `assessment_fee_unset`.
+2. **Given** an open offer with count 1 and a student with none counted, **When** the student books free, **Then** the
+   enrollment is confirmed with no order, the programme is `free` with the offer's id, the status line disappears, and
+   both parties can send a chat message.
+3. **Given** the same student, **When** they book free again, **Then** it is refused `free_used_up` and the pay option is
+   offered.
+4. **Given** a daily cap of 1 already used today, **When** another student books free, **Then** it is refused
+   `free_cap_today` and the student reads «الفرص المجانية خلصت النهارده، حاول بكرة بدري».
+5. **Given** a free assessment the teacher cancels, **When** it is cancelled, **Then** the count returns; **Given** one
+   the student misses, **Then** it stays counted.
+6. **Given** a free assessment and a continuing student, **When** the teacher's offer is 9,500, **Then** the student
+   pays 9,500 and the teacher's share is 6,650; not continuing, **Then** nothing is released to anyone.
+7. **Given** an open offer, **When** an administrator turns it off in three steps, **Then** the line disappears for
+   every student and the next assessment is paid.
+
+---
+
+### User Story 8 - Recitation is a programme, renewed by the teacher's switch (Priority: P1)
+
+*(Added 2026-12-01, SRS DEC-116.)* While the recitation switch is on, a recitation package is a programme: three
+per-session prices, the assessment first, the offer paid in full. At the package's end the renewal is shown only while
+the teacher's renewal switch is on; a later package with the same teacher needs no assessment.
+
+**Why this priority**: The owner's recitation items (plan-3 points 20–22, the night items 5 and 6).
+
+**Independent Test**: Turn the recitation switch on; old recitation packages are inactive; a recitation offer refuses
+`monthly`; a teacher's dropout after 5 of 12 sessions at 200 refunds 1,400; a late renewal turn-on at day 7 opens, at day
+8 is refused.
+> *(Note 2026-12-01, owner Q-m2 (a).)* The dropout refunds 1,225, not 1,400 (FR-753's note).
+> *(Note 2026-12-01, owner Q-m2 re-asked, SRS DEC-119.)* The teacher gets 0 of it; the platform keeps 1,175.
+> *(Note 2026-12-02, T035, FR-765: a recitation offer is one month, at most 4 sessions.)* The example becomes 4 × 200,
+> the fee 300, 2 taken: the student 250, the teacher 0, the platform 550 (FR-753's note).
+
+**Acceptance Scenarios**:
+
+1. **Given** the switch turned on, **When** it saves, **Then** every old recitation package is inactive and one audit
+   entry holds their count.
+2. **Given** a recitation offer, **When** the student chooses months, **Then** it is refused; in full is accepted.
+3. **Given** a package ending with the renewal switch on, **When** its last session settles, **Then** the renewal is
+   shown at the package's price, 48 hours to pay, the weekly time held.
+4. **Given** a package that ended with the switch off, **When** the teacher turns it on within 7 days and the weekly time
+   is free, **Then** the renewal opens; with the time taken, **Then** `time_taken`; after 7 days, **Then**
+   `late_open_passed`; the teacher sees each.
+5. **Given** a student whose assessment this teacher held, **When** they book another of the teacher's recitation
+   packages, **Then** no assessment: the enrollment is confirmed, the chat opens, the offer is due in 24 hours.
+
+---
+
+### User Story 9 - The assessment is postponed, or redone when it did not happen (Priority: P1)
+
+*(Added 2026-12-01, SRS DEC-118.)* Each party may postpone the assessment once, with a reason, to a time within 7 days.
+When a session did not happen, either party says so within 48 hours and the other agrees within 48 hours: the session is
+redone, nothing counted, no money.
+
+**Why this priority**: The night item 7 and `postpone-and-absence.pdf` §2, approved by the owner.
+
+**Independent Test**: Postpone an assessment once per party; the second is refused; a claim agreed makes the session
+read «ماتمّتش (باتفاق الطرفين)» and offers a make-up; the teacher absent twice lets the student request a refund.
+
+**Acceptance Scenarios**:
+
+1. **Given** an assessment more than 12 hours away, **When** the student postpones it with a reason, **Then** the
+   options are the teacher's make-up and free weekly times within 7 days; **When** the student postpones again, **Then**
+   `assessment_postponed_once`.
+   > *(Note 2026-12-02, PR #165's review, round 1, Major 2; SRS DEC-118's note, the owner's Q-s3 (b) of 2026-12-01;
+   > FR-755's note.)* The postponed assessment's new time comes from the teacher's make-up times only, within the 7
+   > days; the free weekly times are not offered.
+2. **Given** the teacher's postponement and no suitable time, **When** the student taps «مفيش ميعاد مناسب», **Then** the
+   programme closes `assessment_not_suitable`: paid, an `assessment_refund_request` case for the fee; free, the count
+   returns.
+3. **Given** a session's end 30 hours ago, **When** the student claims it did not happen and the teacher agrees, **Then**
+   it is Cancelled-By-Agreement, shown «ماتمّتش (باتفاق الطرفين)» with the reason and the answer, a make-up is offered,
+   and while the claim waited the offer's 24 hours waited.
+4. **Given** the teacher absent at the assessment and at its make-up, **When** the student taps «اطلب استرجاع فلوسي»,
+   **Then** an `assessment_refund_request` case opens with the fee.
+> *(Note 2026-12-02, the owner, typed in B-FA's implementing session 2026-12-01: «خلي كل النصوص عربي», the app's and
+> the panel's strings in Modern Standard Arabic.)* The labels quoted above now read «لم تتم (باتفاق الطرفين)» (was
+> «ماتمّتش (باتفاق الطرفين)»), «لا يوجد موعد مناسب؟ تواصل مع المعلم ليضيف موعدًا» (was «مفيش ميعاد مناسب») and «اطلب
+> استرداد المبلغ» (was «اطلب استرجاع فلوسي»). Code names stay.
+
+---
+
 ### Edge Cases
 
 - A session of a paid month postponed (DEC-86, DEC-90) or made up (DEC-84) belongs to its original month: it is paid,
@@ -339,6 +443,9 @@ declining keeps the pause; a reopen restores the package as paused, awaiting pay
   > *(2026-11-22, SRS DEC-110, the owner's Q-3 (a)(a) on B-P1's conflict check.)* While the switch is on, reactivating
   > an old-style ijazah package is refused with a named code; the switch's deactivation is its own audit entry with the
   > count.
+  > *(Amended 2026-12-01, DEC-115, DEC-116.)* The programme is each track's, behind its own switch; the assessment MAY
+  > be booked free under the track's open offer, with no gateway order (FR-738 to FR-745); a recitation package is a
+  > programme while `recitation_programme_enabled` is on (FR-752).
 - **FR-702**: The assessment's fee MUST NOT be refunded, except as part of an ijazah teacher's dropout (DEC-85); its
   order MUST carry the rate in force (70 % by default) and the 25 % in force, which become the programme's for every
   later order (ADR 0025 D6, Q6).
@@ -350,11 +457,16 @@ declining keeps the pause; a reopen restores the package as paused, awaiting pay
   > only where the assessment was held: session 1, or its make-up, settled `done` or `student_no_show`. Where it was
   > never held (an approved refusal after the teacher's no-show whose remedy lapsed), nothing is released to the
   > teacher; the fee is left to the administrator's compensation case (fee 500 EGP: the teacher's 350 not owed).
+  > *(Amended 2026-12-01, DEC-117.)* The share is `assessment_teacher_share_percent` of the fee, copied to the programme
+  > at its start; a free assessment holds and releases nothing; continued, the assessment is money within the package's
+  > price, never one of its sessions (FR-749 to FR-751).
 - **FR-704**: The assessment's fee MUST be one platform-wide amount and its session length one length, both §3.14
   settings an Administrator sets (the length 30 minutes by default; the fee with no default). An ijazah-track package
   MUST NOT be published while the fee is unset. The teacher's ijazah-track package MUST set a price per session for
   each of 30, 45 and 60 minutes; the catalogue MUST show the student the assessment's fee and the teacher's
   per-session range (lowest to highest of the three) before booking (DEC-93).
+  > *(Amended 2026-12-01, DEC-116.)* The fee and the length are per track: the two existing settings are the ijazah
+  > track's, and the recitation track has its own (§3.14).
 - **FR-704a**: The package editor's average price (DEC-88) MUST be shown per length on the ijazah track, beside each of
   the three prices, over the other teachers' ijazah-track prices for that length.
 
@@ -415,6 +527,8 @@ declining keeps the pause; a reopen restores the package as paused, awaiting pay
 - **FR-711**: A month MUST be 4 consecutive sessions of the weekly time, its amount 4 × the offer's session price; the
   last month takes the remainder (the sessions and the amount left). Paying in full MUST cost the offer's total less
   the assessment fee; paying by months MUST cost the offer's total, the fee not deducted (DEC-93).
+  > *(Amended 2026-12-01, DEC-117.)* By months the fee is deducted too: `(total − fee) ÷ N` per session, 4 sessions a
+  > month, the last month the exact remainder (10,000 − 500 with 40 sessions: 10 × 950; FR-748).
 - **FR-712**: A month's sessions MUST open only when its order is paid (FR-BOOK-4 as amended).
 - **FR-713**: Paying the first month by card MUST save the card for the automatic charge, with the student's explicit
   consent in words at that moment, the words saying that the automatic renewal can be turned off at any time; a
@@ -505,6 +619,8 @@ declining keeps the pause; a reopen restores the package as paused, awaiting pay
   what the gateway holds of the orders paid by then, at half the programme's sessions delivered with no case open,
   the assessment counted as its first session (41 sessions: the half at 21), counted by sessions (a postponed or
   make-up session counted once delivered); the rest at the end (DEC-81, N2, DEC-94).
+  > *(Amended 2026-12-01, DEC-117.)* The base is the teacher's share of the offer's total in both plans (1,750 at 70 %),
+  > and the half counts the offer's sessions only, the assessment never counted (40 sessions: the half at 20; FR-749).
 - **FR-729**: A teacher suspended, banned or gone MUST be handled as for any enrollment today (FR-SESS-16): a
   suspension pauses the programme, its case open; a ban, a departure, or an Administrator's end of a suspended
   programme ends it, and the compensation case of FR-DISPUTE-5 then shows every order's whole gross, the assessment
@@ -525,6 +641,225 @@ declining keeps the pause; a reopen restores the package as paused, awaiting pay
 - **FR-734**: No user MUST be able to read or act on another's programme, offer, months or card, in both gender
   directions (R-GENDER).
 
+**The free assessment (added 2026-12-01, SRS DEC-115)**
+
+- **FR-735**: An administrator's turn-on of a track's free assessment MUST create a new `free_assessment_offers` row:
+  the track, the start, the administrator, the count, N days and daily cap then in force, the period mode and days
+  chosen in the dialog, and an optional end date. At most one offer per track MUST be open (a second turn-on refused
+  `free_offer_open`). The period mode and days MUST be fixed for the offer, a change being a new offer; a new offer
+  zeroes every older unused allowance.
+- **FR-736**: The turn-on and the turn-off MUST each take three steps: a confirm, the typed word («تشغيل» / «إيقاف»)
+  checked on the server, and a window stating the consequences with the numbers in force. The turn-on dialog MUST show
+  the period as three named choices, «كل الطلبة لحد نفس اليوم», «كل طالب ليه N أيام من وقت ما يسجّل» and «من غير مدة»,
+  each with a dated example line. The turn-on MUST be refused `assessment_fee_unset` while the track's fee is 0.
+- **FR-737** *(Note 2026-12-01, B-FA lane f, the owner's change to lane f's Q-f4: the audit row of the end at
+  the end date names as its actor the Administrator who started the offer and set the date, with its own
+  action `free_offer.ended_on_date`, never read as an end by hand; `audit_logs` names an Administrator on
+  every row.)*: An offer whose end date passes MUST be ended by the `end-free-offers` job (`end_reason = end_date`), with
+  one info line and an audit row by the system; every turn-on and turn-off MUST write an `audit_logs` row with its
+  numbers.
+- **FR-738**: A free booking MUST be refused `free_off` while the track has no open offer or its end date has passed.
+- **FR-739**: A free booking MUST be refused `free_used_up` once the student's counted free assessments in the offer
+  reach the count.
+- **FR-740**: A free booking MUST be refused `free_period_ended` once the offer's period has ended: the offer's start
+  (`same_day_for_all`), or the later of the offer's start and the account's creation (`days_from_signup`), plus the
+  period days; never for `none`. The offer's end cuts every period.
+- **FR-741**: A free booking MUST be refused `free_wait_days`, with the next allowed Cairo day, while the student's last
+  counted free booking was fewer than N Cairo days ago (N = 0: no limit).
+- **FR-742**: A free booking MUST be refused `free_cap_today` once the track's free bookings made that Cairo day and not
+  returned reach the daily cap (0: no cap), and `assessment_fee_unset` while the track's fee is 0.
+- **FR-743**: A free booking MUST confirm the hold into the enrollment with no `payments` row and no gateway call, and
+  start the programme with `assessment_kind = 'free'` and the offer's id. The enrollment being confirmed, the chat is
+  open (FR-SESS-6): after the booking both parties can send; after a «not continued» close sending is refused
+  `CHAT_CLOSED`.
+- **FR-744**: A free assessment MUST stay counted when the student cancels or is absent; it MUST be returned
+  (`free_returned_at` and the reason) on a teacher's or an administrator's cancellation, the teacher absent twice, or a
+  teacher's postponement with no suitable time. A returned one is not counted for the N days or the daily cap.
+- **FR-745**: Only while the track's offer is open, the student MUST see «عندك X تقييم مجاني … لحد [يوم]», or the next
+  allowed day, or «الفرص المجانية خلصت النهارده، حاول بكرة بدري», with the pay option beside it.
+
+**The assessment's money (added 2026-12-01, SRS DEC-117)**
+
+- **FR-746**: A programme MUST carry the teacher's share percent, the assessment percent and the half percent in force
+  at its start; every later order MUST copy them from the programme. Programmes started before MUST be back-filled from
+  their assessment order.
+- **FR-747**: A programme MUST be detected by its programme row, never by a paid order of kind «assessment».
+- **FR-748**: In full the rest MUST be the total less the fee; by months each session MUST cost `(total − fee) ÷ N` and a
+  month 4 sessions, the last month the exact remainder (10,000 − 500 over 40 sessions: 10 × 950; over 42: 10 × 952.40
+  and 476.00). With a free assessment or none the fee is 0.
+- **FR-749**: The 25 % release MUST be of the teacher's share of the offer's total in both plans (10,000 at 70 %:
+  1,750), at half the offer's N sessions delivered, the assessment never counted (40: at 20).
+- **FR-750**: A free assessment MUST hold and release nothing. Continued, the student pays the offer's whole total and
+  the teacher's share is the package share only.
+- **FR-751**: A paid assessment not continued MUST release `assessment_teacher_share_percent` of its fee (500 at 70 %:
+  350) under FR-703's conditions; continued, the teacher gets that percent of the fee and the package percent of the
+  rest (350 + 6,650 = 7,000).
+
+**Recitation as a programme (added 2026-12-01, SRS DEC-116)**
+
+- **FR-752**: While `recitation_programme_enabled` is on, a new recitation package MUST be a programme, with the three
+  per-session prices and the recitation track's own assessment fee and length. Turning the switch on MUST deactivate
+  the old recitation packages with one audit entry holding their count; turning it off stops no running programme.
+- **FR-753**: A recitation offer MUST be paid in full only (`monthly` refused). A teacher's dropout MUST refund the
+  untaken sessions only, never the fee (12 × 200, fee 300, 5 taken: 1,400); the share is released at the package's end.
+  > *(Note 2026-12-01, owner Q-m2 (a), relayed by the review session; `ejazah-tools\track2\b-fa\owner-answers.md`.)*
+  > The example reads **1,225**, not 1,400: the untaken sessions are refunded by their own orders (`programmePlaces`).
+  > The rest paid in full is 2,400 − 300 = 2,100, 175 a session over 12, so 7 untaken refund 1,225; the teacher's
+  > release is 210 + 5 × 122.50 = 822.50 and the platform's part 352.50; the fee is not refunded.
+  > *(Note 2026-12-01, T035, FR-765: a recitation offer is one month, at most 4 sessions.)* The example becomes
+  > 4 × 200 = 800 EGP, the fee 300 (the rest in full 500, 125 a session), 2 sessions taken: the Student 250, the Teacher 0, the platform 550; the excused release's cap 210 + 2 × 87.50 = 385.00.
+  > *(Note 2026-12-01, owner Q-m2 re-asked, SRS DEC-119.)* The teacher's dropout releases **nothing** to the teacher:
+  > not the assessment, the sessions delivered or the sessions the student missed. The student's refund is unchanged,
+  > 1,225; the teacher 0; the platform 1,175. The 822.50 above no longer holds.
+  > *(Note 2026-12-01, owner «ب» on DEC-119's excuse, SRS DEC-120.)* An administrator may add one excused release to
+  > the teacher, up to that 822.50, with a reason (FR-762).
+- **FR-754**: At a recitation package's end the renewal (the same count and length, no assessment, the package's price
+  then, 48 hours to pay, the weekly time held) MUST be shown only while the package's renewal switch is on. Turned on
+  after the end, the switch MUST open the renewal of a package that ended with it off only within
+  `renewal_late_open_days` (7) of the end and only while the weekly time is free; else it answers `late_open_passed` or
+  `time_taken`, each shown to the teacher (the end + 7 days opens; + 8 days is refused).
+  > *(Note 2026-12-01, the owner, typed in the implementing session: «لا انا عايز زر التجديد يكون لكل اشتراك», «يبقى
+  > شغال ديفولت», «ايوة»; SRS DEC-116's note.)* The switch is each enrollment's (`programmes.renewal_enabled`), not the
+  > package's: ON for every new enrollment (a paid booking, `bookAgain`, a free booking), set by the teacher on that
+  > student's enrollment (`programme.setRenewal`, recitation only, `not_recitation_programme` otherwise), and copied to
+  > the renewal's own programme. Turned off while that enrollment's renewal is open: refused `renewal_lock`. Turned on
+  > after that enrollment's end: one outcome for it, opened, or refused `late_open_passed` / `time_taken` with the switch
+  > left off; the teacher's `programme.get` shows the same outcome before pressing (`renewalLateOpen`, one rule for both;
+  > the owner's «موافق», 2026-12-01). `renewal_pay_days` (5) is in the public config for the phone's line.
+
+**The assessment's postponement and «ماتمّتش» (added 2026-12-01, SRS DEC-118)**
+
+- **FR-755**: The assessment (session 1 or its make-up, not yet held) MAY be postponed once per party, at least
+  `postponement_notice_hours` before, with a reason, without the 4-week interval; a second by the same party MUST be
+  refused `assessment_postponed_once`. Its options MUST be the teacher's make-up times and free weekly times from now +
+  24 hours to the request + `assessment_reschedule_days` (7).
+  > *(Note 2026-12-01, the owner's Q-s3 (b) on B-FA lane s, `ejazah-tools\track2\b-fa\owner-answers.md`; SRS
+  > DEC-118's note.)* The options are the teacher's make-up times only, within the 7 days; the free weekly times are
+  > not offered. A make-up time the teacher adds later is offered only when it falls within them.
+- **FR-756**: Either party MAY claim «الجلسة ماتمّتش» within `assessment_not_held_claim_hours` (48) of the session's
+  end, with a reason, once per assessment, refused while a dispute is open; the other party MAY agree within
+  `assessment_not_held_answer_hours` (48). Agreed, the session MUST become Cancelled-By-Agreement with a make-up offered,
+  nothing counted and no money, and MUST be shown «ماتمّتش (باتفاق الطرفين)» with the reason and the answer on the panel
+  and both phones; refused or unanswered, nothing changes. While a claim waits, the offer's 24 hours and the release
+  wait (up to about 96 hours after the end).
+  > *(Note 2026-12-01, the owner's «موافق على كله», typed in B-FA's implementing session; the review session's
+  > additions; SRS DEC-118's note; `tasks.md` T029's amendment.)* A claim on a `done` session (the room recorded both
+  > parties past the attendance threshold) holds nothing: the outcome reads as if no claim waited, so the offer's 24
+  > hours and the release run; the claim still reaches the other party and an agreement still cancels by agreement
+  > with its make-up. A claim on a `student_no_show` session holds as above. An «agreed» answer MUST be refused
+  > `CONFLICT` `not_held_offer_sent`, writing nothing, once the programme no longer awaits its offer (sent, closed) or
+  > its offer's 24 hours (or an extension's) have passed; a «refused» answer stays allowed. An agreement before the
+  > offer restarts the offer's 24 hours from the make-up's outcome (claim Monday 20:00, agreed Tuesday 18:00, make-up
+  > Thursday: nothing lapses from Tuesday 20:00, the 24 hours run from Thursday's outcome). An agreement and the offer
+  > at once serialize on the programme's row: exactly one wins.
+  > *(Note 2026-12-02, the owner, typed in B-FA's implementing session 2026-12-01: «خلي كل النصوص عربي».)* In the app
+  > and the panel the claim reads «الجلسة لم تتم» (was «الجلسة ماتمّتش») and an agreed one «لم تتم (باتفاق الطرفين)»
+  > (was «ماتمّتش (باتفاق الطرفين)»); this section's heading keeps the old word as history. Code names stay.
+- **FR-757**: After the teacher's postponement, the student's «مفيش ميعاد مناسب» (or no free option) MUST close the
+  programme `assessment_not_suitable`: paid, an `assessment_refund_request` case for the fee; free, the count returned.
+  > *(Note 2026-12-01, the owner's Q-s8 on B-FA lane s, «ب وافتراضي بعد ٣ أيام، ومجرد ما يتفقوا على موعد خلاص ميقدرش
+  > يلغي», `ejazah-tools\track2\b-fa\owner-answers.md`; SRS DEC-118's note; supersedes «or no free option».)* After
+  > the teacher's postponement the student is first shown «مفيش ميعاد مناسب؟ كلّم المعلم يضيف ميعاد» with the chat, so
+  > the teacher adds a make-up time within the 7 days. `programme.noSuitableTime` (the student's cancel) MUST be refused
+  > `not_teacher_postponed` with no teacher's postponement of the assessment, `no_time_wait_not_passed` before
+  > `assessment_no_time_cancel_days` (3) Cairo days have passed since it, and `new_time_booked` once a new time is booked
+  > (the phone hides the cancel then); admitted, it closes the programme `assessment_not_suitable`, paid opening the
+  > `assessment_refund_request` case (the administrator decides), free returning the assessment
+  > (`teacher_postponed_no_time`). Nothing closes automatically. Example: postponed Monday 10:00 Cairo, nothing booked:
+  > refused on Tuesday and Wednesday, admitted from Thursday 00:00 Cairo.
+  > *(Note 2026-12-02, the owner, typed in B-FA's implementing session 2026-12-01: «خلي كل النصوص عربي»; the approved
+  > line.)* The line reads «لا يوجد موعد مناسب؟ تواصل مع المعلم ليضيف موعدًا» (was «مفيش ميعاد مناسب؟ كلّم المعلم
+  > يضيف ميعاد»).
+- **FR-758**: The teacher absent at the assessment MUST give a new time only; absent again at its make-up, the
+  student's «اطلب استرجاع فلوسي» MUST open an `assessment_refund_request` case with the fee and close the programme
+  (paid), or return the count (free). Both absent: a new time once.
+  > *(Note 2026-12-01, the owner's Q-s5.2 (a) on B-FA lane s.)* Free, the assessment is returned and the programme
+  > closed `assessment_not_suitable` at once, the button reading «ارجعلي فرصتي المجانية»; paid, «اطلب استرجاع فلوسي».
+  > Refused `not_absent_twice` before the second absence. A cancellation by agreement returns no free assessment,
+  > whoever asked (Q-s5.1 (a)).
+  > *(Note 2026-12-02, the owner, typed in B-FA's implementing session 2026-12-01: «خلي كل النصوص عربي»; the approved
+  > labels.)* The buttons read «أعد إليّ فرصتي المجانية» (was «ارجعلي فرصتي المجانية») and «اطلب استرداد المبلغ» (was
+  > «اطلب استرجاع فلوسي»).
+
+**Control and records (added 2026-12-01)**
+
+- **FR-759**: An administrator MUST see every offer with its period and numbers, and on each programme the assessment's
+  kind, the allowance, the returns, the postponements, the claim and its answer, the refund request and a late
+  renewal's outcome; an administrator MAY return or count again one allowance with a reason, audited.
+- **FR-760**: Every refusal MUST write nothing and log one line of ids and its cause; every automatic action (an offer's
+  end, a return, a late renewal opened or not) MUST log one line. The free booking and `bookAgain` take
+  `rate_limit_payment_initiation`, the offer's switch `rate_limit_free_offer_switch`, the claim and its answer
+  `rate_limit_assessment_not_held`; every new procedure is attacked in both gender directions.
+- **FR-761**: A later recitation package with the same teacher, who already held an assessment with the student, MUST
+  be booked with no assessment: the hold confirmed into the enrollment with no order and no gateway call, the programme
+  `assessment_kind = 'none'` at `awaiting_offer` with no session 1, the teacher's 24 hours from the booking, the chat
+  open. With a teacher who never held one it MUST be refused `assessment_needed`.
+  > *(Note 2026-12-01, the owner's «يبقى شغال ديفولت»; FR-754's note.)* The enrollment's renewal switch starts ON, as
+  > every new enrollment's does.
+  > *(Note 2026-12-01, the owner's top switches, FR-763.)* While `book_again_enabled` is off it MUST be refused
+  > `feature_off`; a programme booked before goes on.
+
+**The excused release (added 2026-12-01, owner «ب» on DEC-119's excuse, SRS DEC-120)**
+
+- **FR-762**: On a recitation enrollment closed as a teacher's dropout (`teacher_ended`, `absence_termination`, or an
+  administrator's end that covered the teacher's suspension), an administrator MAY add one excused release to the
+  teacher, with a reason: whole piasters above zero, at most the teacher's share of the sessions taken, each valued by
+  its own order (`programmePlaces`; 12 × 200, fee 300, 5 taken: 822.50), computed when it is added under the
+  enrollment's lock and kept in its audit entry as the cap then. It MUST be written as a `dropout_excused` release due
+  at once, marked done by hand as every release is, under `rate_limit_payout_mark`, with one audit entry (the
+  administrator, the enrollment, the amount, the cap, the reason), and no gateway call. It MUST be refused `CONFLICT`
+  when the enrollment is not recitation, not closed as a teacher's dropout, the amount is above the cap, one is already
+  live, or the amount is not whole piasters above zero. The panel MUST state the cap, the worked example and «nothing
+  is paid until it is executed in Paymob». An unmarked one MAY be cancelled by an administrator, with a reason and one
+  audit entry, the row kept, and the correct amount added again (the owner's (b)); a marked one MUST NOT be cancelled
+  and a cancelled one MUST NOT be marked; a cancelled one MUST leave the due lists and the teacher's dues.
+  > *(Note 2026-12-01, T035, FR-765.)* The example becomes 4 × 200, the fee 300, 2 taken: the cap 210 + 2 × 87.50 =
+  > 385.00 (was 822.50).
+
+**The top switches (added 2026-12-01, the owner, typed in B-FA's implementing session: «عايز زرار دايما يفتح الحاجة
+ويقفلها عشان لو لقينا ثغره فحاجة نقفلها», narrowed to one new switch; «الزراير اللي هي محطوطة فوق لوحدها دي يبقى
+التوضيح بتاعها في نافذة وقفلها وفتحها يبقا على ٣ خطوات زي ما عملنا قبل كده / وأي زرار يتحط معاهم يبقى نفس النظام»;
+«موافق على كله»; SRS DEC-94's, DEC-110's and DEC-116's notes)**
+
+- **FR-763**: The settings page's top switches MUST be `programme_enabled`, `recitation_programme_enabled` and
+  `book_again_enabled` (§3.14, 0 or 1, default 1), named by `settings.list` (`topSwitches`) so the panel draws them
+  above the divider; each explained in a window, and turned on and off in FR-736's three steps. `settings.update` of
+  one of them MUST carry the typed word of its action (`confirmation`), checked on the server: «تشغيل» or «turn on» to
+  set 1, «إيقاف» or «turn off» to set 0; with no word, or with the other action's word, it MUST be refused
+  `VALIDATION_FAILED` (`confirmation_word` on `confirmation`), writing nothing and no audit entry. Every other key is
+  changed as before, with no word. `book_again_enabled` off: the profile's `bookAgainOpen` MUST answer false and
+  `booking.programme.bookAgain` MUST be refused `CONFLICT` `feature_off`, the switch read under the booking's locks
+  with its other settings, so a booking racing a turn-off either commits whole or is refused with nothing written; a
+  programme booked before MUST go on (its offer sent and paid). The free offer's own switches (`freeOffers.start` /
+  `.end`) stay as FR-736 words them.
+  > *(Note 2026-12-01, the switches redesigned; FR-764.)* `programme_enabled` and `recitation_programme_enabled` stay
+  > top switches with their typed word; their meaning is now «creating new packages in the track» (FR-764).
+
+**The creation switches (added 2026-12-01, the owner, typed in B-FA's implementing session 2026-12-01: «يعم الباقة الجديدة هي المعتمدة في المسار مفيش حاجة اسمها مسار قديم بدون برنامج خلاص انساه / ومفيش حاجة اسمها يقدروا يعملوا البرنامج القديم بعد الوقف / انا عايز زرارين زر بيوقف انشاء باقات مسار تسميع جديدة عند فتحه وزر بيوقف انشاء باقات اجازة جديدة عند فتحه / بنفس مواصفات الازرار لكن زر البرنامج ده مينفعش»; his «ايوة صح» on the three points (on = new packages may be created, off = refused; off, existing packages stay shown and bookable and running enrollments go on; both on by default); on a teacher's own inactive package reactivated while off, his «لا مينفعش يفتحها», typed in B-FA's review session 2026-12-01 (it replaced his «موافق عالاتنين», «allowed»); SRS DEC-94's, DEC-110's and DEC-116's notes)**
+
+- **FR-764**: Every new package, in either track, MUST be a programme package (its three prices); the old-style shape
+  MUST be refused. `programme_enabled` (ijazah track) and `recitation_programme_enabled` (recitation) MUST mean
+  «creating new packages in the track», 1 by default: while one is 0, `teacher.packages.create` in its track MUST be
+  refused `CONFLICT` `package_creation_off`, writing nothing, the switch read under the create's locks (its advisory
+  key, before the account), so a create racing a switch-off either commits whole or is refused. Off refuses creation
+  and reactivation only: a teacher's own inactive package MUST NOT be made active (refused `package_creation_off` on
+  `isActive`, read under the same keys); active packages MUST stay shown and bookable, and running enrollments,
+  `bookAgain`, the renewal and the free offer MUST go on. No reader other than the create and the reactivation gates on
+  them; `platform.publicConfig` MUST answer `packageCreation` (`ijazah`, `recitation`) from them, so the phone
+  disables «create package» beforehand. A turn-on MUST deactivate nothing and record no `packages.retired_by_switch`.
+
+**The pay window, the first session, recitation one month (added 2026-12-01, the owner, typed in B-FA's review session 2026-12-01: «لو ما دفعش في الـ 48 ساعة خليهم 72 ساعة», «تبدأ من أول حد … مش المفروض لو دفع علطول لو اكتر من 24 ساعة على الحلقة الاوى يبقى هي دي انما لو اقل يبقى اللي البداية من اللي بعدها», «التسميع بيبقى بالشهر … فالحصص المختارة تبقى جوه نطاق الشهر», then «24 ساعة خليها 12 ساعة / موافق على الباقي»; and «موافق أ» on the shared lead; SRS FR-BOOK-15's, DEC-94's,
+DEC-114's, DEC-116's, DEC-119's and DEC-120's notes)**
+
+- **FR-765**: `programme_pay_rest_hours` MUST default to 72 (both tracks) and `programme_pay_reminder_hours` be
+  bounded 1 to 71. The first regular session after the rest's (or month 1's) payment MUST be the first occurrence of
+  the enrollment's weekly time that starts at least `first_session_lead_hours` (12 by default, was 24) after the
+  payment's confirmation by the database's clock, never after the pay window's end; the boundary is admitted (Sunday
+  18:00: paid Sunday 06:00, this Sunday; 06:00:00.001, next). A recitation offer MUST carry at most 4 sessions per
+  weekly time of the enrollment (1 today, so 4), refused `CONFLICT` `recitation_sessions_above_month` with nothing
+  written; the teacher's offer read MUST answer that maximum (`offerTerms.maxSessionCount`) so the form shows it
+  before a press. The worked example: 4 × 200 = 800 EGP, the fee 300 (the rest in full 500, 125 a session), 2 sessions taken: the Student 250, the Teacher 0, the platform 550; the excused release's cap 210 + 2 × 87.50 = 385.00.
+
 ### Key Entities _(include if feature involves data)_
 
 - **Ijazah-track prices**: a teacher's price per session for 30, 45 and 60 minutes on their ijazah-track package.
@@ -542,6 +877,11 @@ declining keeps the pause; a reopen restores the package as paused, awaiting pay
 - **Refusal request**: after the assessment, teacher, reason, decision.
   > *(Amended 2026-11-23, SRS DEC-112.)* None is raised: the refusal is a decided `no_offer` item, its reason the
   > administrator's record of what the teacher sent to support (FR-709); the kind's `refusal` value stays unused.
+- **Free offer** *(added 2026-12-01, DEC-115)*: a track's free assessment offer: start, end (by hand, at its end date),
+  the administrator, the numbers it started with, its period mode and days; one open per track.
+- **Programme** *(amended 2026-12-01, DEC-115 to DEC-118)*: also its assessment's kind (paid, free, none), its free
+  offer and any return, the three rates in force at its start, each party's postponement, and a «did not happen» claim
+  with its session, reason and answer.
 
 ## Success Criteria _(mandatory)_
 

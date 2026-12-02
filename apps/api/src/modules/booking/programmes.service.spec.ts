@@ -23,19 +23,28 @@ import type {
 } from '../catalog/index.js';
 import type { AssessmentOutcome } from '../sessions/index.js';
 import type { HeldRow } from './holds.repository.js';
-import type { FrozenOffer, OfferEnrollment, PayEnrollment } from './programmes.repository.js';
+import { assessmentOutcomeHeld } from './programme-close.service.js';
+import type {
+  FrozenOffer,
+  OfferEnrollment,
+  PayEnrollment,
+  ProgrammeFacts,
+} from './programmes.repository.js';
 import {
   bookingTermsOf,
   checkedProgrammePay,
   createProgrammeServices,
+  createProgrammeWindows,
   fitsSlot,
   offerWindowOf,
+  type ProgrammeCancelStore,
   type ProgrammeOfferStore,
   type ProgrammePayOrders,
   type ProgrammePayStore,
   type ProgrammeServiceDependencies,
   type ProgrammeServices,
   type ProgrammeTimesStore,
+  type ProgrammeWindowStore,
   programmeTimesOf,
   purchaseTermsOf,
   refusedStart,
@@ -69,6 +78,8 @@ const programme: BookablePackage = {
   id: PACKAGE,
   teacherUserId: TEACHER,
   isProgramme: true,
+  // 006:T028 (rule d): whose switch, fee and length the booking reads.
+  track: 'ijazah_track',
   prices: PRICES,
 };
 const SUBJECT = { id: '0199d0a0-0000-7000-8000-000000000561', nameAr: 'القرآن', nameEn: "Qur'an" };
@@ -314,10 +325,28 @@ describe('the programme row (R-504)', () => {
           return { count: 1 };
         },
       },
+      enrollment: { findUniqueOrThrow: async () => ({ snapshotTrack: 'recitation' }) },
     } as unknown as Transaction;
-    await startProgramme(client, ENROLLMENT);
+    // 006:T024 (the owner's Q-d1 and Q-d2 (b)): the order's rates and the enrollment's track.
+    await startProgramme(client, ENROLLMENT, {
+      teacherSharePercent: 70,
+      assessmentTeacherPercent: 70,
+      halfReleasePercent: null,
+    });
     expect(calls).toEqual([
-      { data: [{ enrollmentId: ENROLLMENT, state: 'awaiting_offer' }], skipDuplicates: true },
+      {
+        data: [
+          {
+            enrollmentId: ENROLLMENT,
+            state: 'awaiting_offer',
+            track: 'recitation',
+            teacherSharePercent: 70,
+            assessmentTeacherPercent: 70,
+            halfReleasePercent: null,
+          },
+        ],
+        skipDuplicates: true,
+      },
     ]);
   });
 });
@@ -364,6 +393,8 @@ interface OfferWorld {
   enrollment: OfferEnrollment | null;
   standing: Standing;
   outcome: AssessmentOutcome;
+  /** 006:T029 (Q-s10 (a)): the outcome read through the shared reader, in place of `outcome`. */
+  outcomeOf?: ProgrammeOfferStore['assessmentOutcome'];
   /** 006:T008: the latest `extended` `no_offer` item's decision instant. */
   extendedAt: Date | null;
   slotMinutes: number;
@@ -387,6 +418,10 @@ function offerWorld(change: Partial<OfferWorld> = {}) {
       slotId: SLOT,
       status: 'confirmed',
       state: 'awaiting_offer',
+      // 006:T028 (rule d): an ijazah-track programme after a paid assessment.
+      track: 'ijazah_track',
+      assessmentKind: 'paid',
+      bookedAt: null,
     },
     standing: ACTIVE_TEACHER,
     outcome: delivered(MONDAY_END),
@@ -423,9 +458,11 @@ function offerWorld(change: Partial<OfferWorld> = {}) {
     lockEnrollment: async (_tx, id) => {
       calls.push(`lock enrollments ${id}`);
     },
-    assessmentOutcome: async (_tx, id) => {
+    assessmentOutcome: async (readTx, id, answerHours) => {
       calls.push(`outcome ${id}`);
-      return world.outcome;
+      return world.outcomeOf === undefined
+        ? world.outcome
+        : world.outcomeOf(readTx, id, answerHours);
     },
     lastExtendedAt: async (_tx, id) => {
       calls.push(`extended ${id}`);
@@ -464,6 +501,8 @@ function offerWorld(change: Partial<OfferWorld> = {}) {
   const hours: Readonly<Record<string, number>> = {
     programme_offer_hours: 24,
     programme_pay_rest_hours: 48,
+    // 006:T029 (Q-s10 (a)): a claim holds the outcome for at most these hours.
+    assessment_not_held_answer_hours: 48,
   };
   const services = createProgrammeServices({
     idempotency: {
@@ -687,6 +726,36 @@ describe('programme.offer (006:T007, FR-705, R-506)', () => {
     }
   });
 
+  // 006:T035 (B-FA lane k; FR-765; the owner's «التسميع بيبقى بالشهر …», 2026-12-01): a recitation offer is
+  // one month, at most 4 sessions per weekly time of the enrollment (one today): 4 taken, 5 refused
+  // `recitation_sessions_above_month` with nothing written; the ijazah track keeps its 200. Red first.
+  it('takes a recitation offer of 4 sessions and refuses 5, recitation_sessions_above_month, nothing written (006:T035)', async () => {
+    const recitation = (sessionCount: number) => {
+      const world = offerWorld({
+        enrollment: {
+          id: ENROLLMENT,
+          studentUserId: STUDENT,
+          teacherUserId: TEACHER,
+          packageId: PACKAGE,
+          slotId: SLOT,
+          status: 'confirmed',
+          state: 'awaiting_offer',
+          track: 'recitation',
+          assessmentKind: 'paid',
+          bookedAt: null,
+        },
+      });
+      return { ...world, call: world.offer(TEACHER, { ...OFFER_INPUT, sessionCount }) };
+    };
+    await expect(recitation(4).call).resolves.toBeDefined();
+    const five = recitation(5);
+    expect(await causeOf(five.call)).toBe('recitation_sessions_above_month');
+    expect(five.written).toEqual([]);
+    // The ijazah track is not a month.
+    const { offer } = offerWorld();
+    await expect(offer(TEACHER, { ...OFFER_INPUT, sessionCount: 5 })).resolves.toBeDefined();
+  });
+
   it('accepts a count of 1 and of 200', async () => {
     for (const [sessionCount, monthCount] of [
       [1, 1],
@@ -784,6 +853,9 @@ describe('programme.pay’s check (006:T009; FR-710, R-509, FR-BOOK-12)', () => 
     offerSessionCount: 40,
     total_piasters: piasters(1_000_000),
     track: 'ijazah_track',
+    // 006:T026 (W-1 (b)): the programme's assessment kind and rates.
+    assessmentKind: 'free',
+    rates: { teacherSharePercent: 70, assessmentTeacherPercent: 70, halfReleasePercent: 25 },
   };
 
   function payWorld(change: Partial<PayWorld> = {}) {
@@ -853,6 +925,9 @@ describe('programme.pay’s check (006:T009; FR-710, R-509, FR-BOOK-12)', () => 
       payByAt: PAY_BY,
       offerSessionCount: 40,
       total_piasters: piasters(1_000_000),
+      // 006:T026 (W-1 (b)): the target carries the programme's kind and rates (here a free one).
+      assessmentKind: 'free',
+      rates: { teacherSharePercent: 70, assessmentTeacherPercent: 70, halfReleasePercent: 25 },
     });
     expect(calls).toEqual([
       `read ${ENROLLMENT}`,
@@ -1010,5 +1085,187 @@ describe('programme.pay’s check (006:T009; FR-710, R-509, FR-BOOK-12)', () => 
       orders: new Map([[ENROLLMENT, { payable: null, paid: true, programmeProcessing: false }]]),
     });
     await expect(check()).resolves.toMatchObject({ enrollmentId: ENROLLMENT });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 006:T029 (B-FA; SRS DEC-118; FR-756; the owner's Q-13 (a); the coordinator's Q-s10 (a) of
+// 2026-12-01): each reader of session 1's outcome in this file holds it `waiting` while a «did not
+// happen» claim waits, for at most `assessment_not_held_answer_hours` (48) read at its own site. The
+// example: session 1 delivered Monday 18:00 Cairo, the student's claim Tuesday 12:00 Cairo (10:00Z),
+// unanswered. Thursday 11:59 (47 h 59 min on) the claim still holds; from Thursday 12:00 (48 h) it no
+// longer does and the outcome reads as sessions answer it: delivered Monday, so the offer's 24 h have
+// already passed (the teacher's offer is late at once, or the administrator's item opens).
+
+/** 47 h 59 min after the claim: Thursday 11:59 Cairo. */
+const CLAIM_HOLDS_AT = new Date('2026-11-26T09:59:00Z');
+/** 48 h after the claim: Thursday 12:00 Cairo. */
+const CLAIM_LAPSED_AT = new Date('2026-11-26T10:00:00Z');
+
+/** The store's outcome read bound to the shared reader: the claim unanswered, its clock at `now`. */
+function heldOutcomeAt(now: Date): ProgrammeOfferStore['assessmentOutcome'] {
+  return (readTx, enrollmentId, answerHours) =>
+    assessmentOutcomeHeld(readTx, enrollmentId, answerHours, {
+      claimOf: async () => ({
+        by: 'student',
+        at: TUESDAY_MORNING,
+        reason: 'لم تتم',
+        sessionId: ENROLLMENT,
+        answer: null,
+        answeredAt: null,
+      }),
+      clock: async () => now,
+      outcome: async (_tx, _id, context) =>
+        context?.claimWaiting === true ? WAITING : delivered(MONDAY_END),
+    });
+}
+
+/** The programme awaiting its offer after a paid assessment, no deadline written yet. */
+const AWAITING: ProgrammeFacts = {
+  enrollmentId: ENROLLMENT,
+  studentUserId: STUDENT,
+  teacherUserId: TEACHER,
+  status: 'confirmed',
+  state: 'awaiting_offer',
+  offerDueAt: null,
+  payByAt: null,
+  assessmentKind: 'paid',
+  bookedAt: null,
+};
+
+/** The close hook's two writes, on a stand-in transaction. */
+const hookTx = {
+  programme: {
+    findMany: async () => [{ enrollmentId: ENROLLMENT }],
+    updateMany: async () => ({ count: 1 }),
+  },
+  programmeRequest: { updateMany: async () => ({ count: 0 }) },
+} as unknown as Transaction;
+
+describe('a claim holds the offer’s 24 h for at most the answer hours, per reader (006:T029, Q-s10 (a))', () => {
+  describe('programme.offer', () => {
+    it('refuses assessment_not_delivered 47 h 59 min after the claim', async () => {
+      const { offer } = offerWorld({
+        outcomeOf: heldOutcomeAt(CLAIM_HOLDS_AT),
+        now: CLAIM_HOLDS_AT,
+      });
+      expect(await causeOf(offer())).toBe('assessment_not_delivered');
+    });
+
+    it('reads the delivered Monday from 48 h on: the 24 h already passed, offer_due_passed', async () => {
+      const { offer } = offerWorld({
+        outcomeOf: heldOutcomeAt(CLAIM_LAPSED_AT),
+        now: CLAIM_LAPSED_AT,
+      });
+      expect(await causeOf(offer())).toBe('offer_due_passed');
+    });
+  });
+
+  describe('programme.cancel', () => {
+    function cancelWorld(now: Date) {
+      const ended: string[] = [];
+      const cancelStore: ProgrammeCancelStore = {
+        programmeFactsOf: async () => AWAITING,
+        lockProgramme: async () => undefined,
+        lockEnrollment: async () => undefined,
+        assessmentOutcome: heldOutcomeAt(now),
+      };
+      const services = createProgrammeServices({
+        idempotency: {
+          run: async (_request, effect) => effect(hookTx),
+        } as ProgrammeServiceDependencies['idempotency'],
+        settings: {
+          read: async (key: string, schema: { parse(value: unknown): unknown }) =>
+            schema.parse(key === 'assessment_not_held_answer_hours' ? 48 : undefined),
+        } as unknown as ProgrammeServiceDependencies['settings'],
+        amounts: programmeOfferAmounts,
+        log: { info: () => undefined },
+        clock: async () => now,
+        cancelStore,
+        end: {
+          moveToCancelled: async (_tx, id, reason) => {
+            ended.push(`cancelled ${id} ${reason}`);
+            return true;
+          },
+          cancelRemainingSessions: async () => undefined,
+          recordCancelled: async () => undefined,
+        },
+        deleteProgrammeCard: async () => undefined,
+      });
+      const live = { afterCommit: () => undefined } as unknown as Parameters<
+        ProgrammeServices['cancel']
+      >[2];
+      const cancel = () =>
+        services.cancel(STUDENT, { enrollmentId: ENROLLMENT, idempotencyKey: KEY }, live);
+      return { cancel, ended };
+    }
+
+    it('refuses assessment_not_settled 47 h 59 min after the claim, ending nothing', async () => {
+      const { cancel, ended } = cancelWorld(CLAIM_HOLDS_AT);
+      expect(await causeOf(cancel())).toBe('assessment_not_settled');
+      expect(ended).toEqual([]);
+    });
+
+    it('ends the programme offer_declined from 48 h on', async () => {
+      const { cancel, ended } = cancelWorld(CLAIM_LAPSED_AT);
+      await expect(cancel()).resolves.toEqual({ ok: true });
+      expect(ended).toEqual([`cancelled ${ENROLLMENT} offer_declined`]);
+    });
+  });
+
+  describe('the windows’ step (awaitingOffer)', () => {
+    function windowWorld(now: Date) {
+      const dues: (Date | null)[] = [];
+      const raised: string[] = [];
+      const store: ProgrammeWindowStore = {
+        programmeFactsOf: async () => AWAITING,
+        keyShareTeacher: async () => undefined,
+        lockProgramme: async () => undefined,
+        lockEnrollment: async () => undefined,
+        assessmentOutcome: heldOutcomeAt(now),
+        lastExtendedAt: async () => null,
+        openRequestExists: async () => false,
+        lastRequestAt: async () => null,
+        writeOfferDue: async (_tx, _id, offerDueAt) => {
+          dues.push(offerDueAt);
+        },
+        insertItem: async (_tx, { kind }) => {
+          raised.push(kind);
+          return KEY;
+        },
+        openCaseOf: async () => null,
+      };
+      const settingValues: Readonly<Record<string, number>> = {
+        programme_offer_hours: 24,
+        assessment_not_held_answer_hours: 48,
+      };
+      const windows = createProgrammeWindows({
+        transactions: { run: async (effect) => effect(tx) } as Parameters<
+          typeof createProgrammeWindows
+        >[0]['transactions'],
+        settings: { read: async (key, schema) => schema.parse(settingValues[key]) },
+        payee: { unverifiedInLiveMode: async () => false },
+        deleteProgrammeCard: async () => undefined,
+        orders: async () => new Map(),
+        log: { info: () => undefined },
+        clock: async () => now,
+        store,
+      });
+      return { step: () => windows.step(ENROLLMENT), dues, raised };
+    }
+
+    it('raises nothing and derives no deadline 47 h 59 min after the claim', async () => {
+      const { step, dues, raised } = windowWorld(CLAIM_HOLDS_AT);
+      expect(await step()).toBe('none');
+      expect(dues).toEqual([]);
+      expect(raised).toEqual([]);
+    });
+
+    it('writes the deadline from the delivered Monday and raises the no_offer item from 48 h on', async () => {
+      const { step, dues, raised } = windowWorld(CLAIM_LAPSED_AT);
+      expect(await step()).toBe('no_offer_raised');
+      expect(dues).toEqual([new Date('2026-11-24T16:00:00Z')]);
+      expect(raised).toEqual(['no_offer']);
+    });
   });
 });

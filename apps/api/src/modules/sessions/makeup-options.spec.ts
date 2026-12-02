@@ -16,6 +16,7 @@ import {
   type MakeupSubject,
   nearestFree,
   placementOf,
+  postponedAssessment,
 } from './makeup-options.js';
 import type { ReservedTime } from './reservations.service.js';
 
@@ -34,6 +35,8 @@ const SETTINGS: Record<string, number> = {
   first_session_lead_hours: 24,
   makeup_time_horizon_days: 14,
   makeup_times_minimum: 2,
+  // 006:T029 (SRS DEC-118): a postponed assessment's new time lies within 7 days.
+  assessment_reschedule_days: 7,
 };
 
 const created = new Date('2026-11-01T00:00:00Z');
@@ -60,6 +63,8 @@ let held: HeldTime[];
 let programme: HeldTime[];
 let reserved: ReservedTime[];
 let postponedAt: Date | null;
+/** 006:T029: the enrollment's programme's state; null for an enrollment that is no programme. */
+let programmeState: 'awaiting_offer' | 'offered' | null;
 let subject: MakeupSubject;
 let settings: Record<string, number>;
 
@@ -71,9 +76,13 @@ const overlapping = <T extends { startsAt: Date; endsAt: Date }>(
 function occurrences() {
   return createMakeupOccurrences({
     enrollments: {
-      enrollmentFor: async () => null,
-      heldTimesOf: async (_tx: Transaction, _users: readonly string[], window: { from: Date; to: Date }) =>
-        overlapping(held, window),
+      enrollmentFor: async () =>
+        programmeState === null ? null : { programme: { state: programmeState } },
+      heldTimesOf: async (
+        _tx: Transaction,
+        _users: readonly string[],
+        window: { from: Date; to: Date },
+      ) => overlapping(held, window),
       programmeTimesOf: async (
         _tx: Transaction,
         _students: readonly string[],
@@ -112,6 +121,7 @@ beforeEach(() => {
   programme = [];
   reserved = [];
   postponedAt = null;
+  programmeState = null;
   settings = { ...SETTINGS };
   subject = {
     sessionId: SESSION,
@@ -204,7 +214,9 @@ describe('each occurrence’s state (decision 4)', () => {
       { remedyId: 'r2', sessionId: SESSION, ...at('2026-12-12T14:00:00Z', 60) },
     ];
     const reading = await occurrences().readingOf(tx, subject, SETTLED);
-    expect(reading.occurrences.map(({ state, withOtherTeacher }) => [state, withOtherTeacher])).toEqual([
+    expect(
+      reading.occurrences.map(({ state, withOtherTeacher }) => [state, withOtherTeacher]),
+    ).toEqual([
       ['busy', true],
       ['busy', true],
       ['busy', true],
@@ -257,4 +269,122 @@ describe('the placement (decision 5)', () => {
       fallbackReason: 'no_free_occurrence',
     });
   });
+});
+
+// 006:T029 of specs/006-programme (B-FA; SRS DEC-118; FR-755; the conflict check's §2.4): a postponed
+// assessment (its programme awaiting the offer) is offered its make-up from now + the lead to the
+// request + `assessment_reschedule_days` (7), the «after the week» floor lifted. Written before the
+// window changed, run red first. (The free weekly times as a second source wait on lane s's Q-s3.)
+describe('the postponed assessment’s window (006:T029, FR-755)', () => {
+  // Postponed Mon 11/30 18:00 Cairo; read at the settlement's 18:50: the lead to Tue 12/1 18:50,
+  // the request + 7 days Mon 12/7 18:00.
+  beforeEach(() => {
+    postponedAt = new Date('2026-11-30T16:00:00Z');
+    programmeState = 'awaiting_offer';
+  });
+
+  it('shows the make-up times inside the postponement’s week, up to the request + 7 days', async () => {
+    const reading = await occurrences().readingOf(tx, subject, SETTLED);
+    expect(shown(reading)).toEqual([
+      ['wed', '2026-12-02', 'free'],
+      ['sat', '2026-12-05', 'free'],
+    ]);
+  });
+
+  it('follows assessment_reschedule_days: 3 days end before Saturday', async () => {
+    settings = { ...SETTINGS, assessment_reschedule_days: 3 };
+    const reading = await occurrences().readingOf(tx, subject, SETTLED);
+    expect(shown(reading)).toEqual([['wed', '2026-12-02', 'free']]);
+  });
+
+  it('keeps today’s window once the offer is sent (no assessment any more)', async () => {
+    programmeState = 'offered';
+    const reading = await occurrences().readingOf(tx, subject, SETTLED);
+    expect(shown(reading)[0]).toEqual(['wed', '2026-12-09', 'free']);
+  });
+});
+
+// PR #165 r1, Saif's Major 2 (the owner's Q-s3 (b); SRS DEC-118's note, FR-755's note): a postponed
+// assessment's new time comes from the make-up times only, within the 7 days. Whether a session is
+// one is decided here once (`postponedAssessment`: moved by a postponement while its programme awaits
+// its offer, the pair the window reads) and carried on the reading to the offer, the sweep's check
+// and the deadline, which never fall back to the weekly time for it. Written before the field, run
+// red first.
+describe('the postponed assessment on the reading (PR #165 r1 Major 2)', () => {
+  const REQUESTED = new Date('2026-11-30T16:00:00Z');
+  it.each([
+    ['postponed, the programme awaiting its offer: true', REQUESTED, 'awaiting_offer', true],
+    ['postponed, the offer sent: false', REQUESTED, 'offered', false],
+    ['postponed, no programme: false', REQUESTED, undefined, false],
+    ['not postponed, the programme awaiting its offer: false', null, 'awaiting_offer', false],
+    ['not postponed, no programme: false', null, undefined, false],
+  ] as const)('postponedAssessment, %s', (_case, at, state, expected) => {
+    expect(postponedAssessment(at, state)).toBe(expected);
+  });
+
+  it('marks the reading of a postponed session whose programme awaits its offer', async () => {
+    postponedAt = new Date('2026-11-30T16:00:00Z');
+    programmeState = 'awaiting_offer';
+    expect((await occurrences().readingOf(tx, subject, SETTLED)).postponedAssessment).toBe(true);
+  });
+
+  it('marks it with no make-up time kept at all (nothing to resolve)', async () => {
+    postponedAt = new Date('2026-11-30T16:00:00Z');
+    programmeState = 'awaiting_offer';
+    kept = [];
+    const reading = await occurrences().readingOf(tx, subject, SETTLED);
+    expect(reading).toMatchObject({ kept: 0, occurrences: [], postponedAssessment: true });
+  });
+
+  it.each([
+    ['a postponed session once the offer is sent', new Date('2026-11-30T16:00:00Z'), 'offered'],
+    ['a postponed session of no programme', new Date('2026-11-30T16:00:00Z'), null],
+    ['an assessment not postponed (the teacher absent)', null, 'awaiting_offer'],
+  ] as const)('leaves it unmarked for %s', async (_case, at, state) => {
+    postponedAt = at;
+    programmeState = state;
+    expect((await occurrences().readingOf(tx, subject, SETTLED)).postponedAssessment).toBe(false);
+  });
+
+  // Q2, answered (the owner's «س١ أ», 2026-12-02): `makeup_times_minimum` does not apply to a postponed
+  // assessment, so one kept make-up time free inside the 7 days is offered; an ordinary remedy keeps
+  // the minimum. Written before the condition, run red first.
+  it('places a postponed assessment with 1 kept make-up time, free inside the 7 days, on the make-up times', async () => {
+    postponedAt = new Date('2026-11-30T16:00:00Z');
+    programmeState = 'awaiting_offer';
+    kept = [wednesday];
+    const reading = await occurrences().readingOf(tx, subject, SETTLED);
+    expect(shown(reading)).toEqual([['wed', '2026-12-02', 'free']]);
+    expect(placementOf(reading)).toEqual({ placement: 'makeup_times' });
+  });
+
+  it('a postponed assessment with 1 kept time and none free is no_free_occurrence (its callers offer nothing)', async () => {
+    postponedAt = new Date('2026-11-30T16:00:00Z');
+    programmeState = 'awaiting_offer';
+    kept = [wednesday];
+    held = [at('2026-12-02T18:00:00Z', 60)];
+    const reading = await occurrences().readingOf(tx, subject, SETTLED);
+    expect(placementOf(reading)).toEqual({
+      placement: 'proposal',
+      fallbackReason: 'no_free_occurrence',
+    });
+  });
+
+  it.each([
+    ['an ordinary remedy', null, null],
+    ['a postponed session once the offer is sent', new Date('2026-11-30T16:00:00Z'), 'offered'],
+  ] as const)(
+    'guard: %s with 1 kept time, free, is still too_few_times',
+    async (_case, at, state) => {
+      postponedAt = at;
+      programmeState = state;
+      kept = [wednesday];
+      const reading = await occurrences().readingOf(tx, subject, SETTLED);
+      expect(reading.occurrences.some(({ state: one }) => one === 'free')).toBe(true);
+      expect(placementOf(reading)).toEqual({
+        placement: 'proposal',
+        fallbackReason: 'too_few_times',
+      });
+    },
+  );
 });

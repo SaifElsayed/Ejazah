@@ -59,6 +59,15 @@ const RELEASES = {
   },
 } as const;
 const releaseOf = (releaseId: string) => RELEASES[releaseId as keyof typeof RELEASES];
+/** 006:T032: an excused release of 385.00 EGP (006:T035's example) on the enrollment of a recitation teacher's dropout. */
+const ENROLLMENT = '0199d0a0-0000-7000-8000-0000000000c9';
+const EXCUSED = {
+  releaseId: '0199d0a0-0000-7000-8000-0000000000b9',
+  enrollmentId: ENROLLMENT,
+  milestone: 'dropout_excused',
+  amount_piasters: piasters(38_500),
+} as const;
+const EXCUSE_REASON = 'the teacher fell ill';
 const KEY = 'mark-key-0000000001';
 const REASON = 'marked by mistake: the transfer did not go through';
 const TX = { stand: 'in' };
@@ -105,6 +114,15 @@ function surfaceOver(replayed = false): Surface {
     unmark: async (tx, adminId, input) => {
       reached.push(['unmark', tx, adminId, input]);
       return { teacherUserId: TEACHER, release: releaseOf(input.releaseId), replayed };
+    },
+    // 006:T032: the excused release written at the cap of 385.00 EGP, and its cancel.
+    addExcused: async (tx, adminId, input) => {
+      reached.push(['addExcused', tx, adminId, input]);
+      return { teacherUserId: TEACHER, release: EXCUSED, cap_piasters: piasters(38_500), replayed };
+    },
+    cancelExcused: async (tx, adminId, input) => {
+      reached.push(['cancelExcused', tx, adminId, input]);
+      return { teacherUserId: TEACHER, release: EXCUSED, replayed };
     },
   };
   const services = new Proxy(unusedAdminServices, {
@@ -165,6 +183,20 @@ describe('the administrator kind', () => {
       caller.payouts.mark({ releaseId: RELEASE, idempotencyKey: KEY }),
     'payouts.unmark': (caller: PayoutsCaller) =>
       caller.payouts.unmark({ releaseId: RELEASE, reason: REASON, idempotencyKey: KEY }),
+    // 006:T032 (SRS DEC-120).
+    'payouts.addExcused': (caller: PayoutsCaller) =>
+      caller.payouts.addExcused({
+        enrollmentId: ENROLLMENT,
+        amount_piasters: 38_500,
+        reason: EXCUSE_REASON,
+        idempotencyKey: KEY,
+      }),
+    'payouts.cancelExcused': (caller: PayoutsCaller) =>
+      caller.payouts.cancelExcused({
+        releaseId: EXCUSED.releaseId,
+        reason: EXCUSE_REASON,
+        idempotencyKey: KEY,
+      }),
   } as const;
 
   it.each(Object.keys(calls) as (keyof typeof calls)[])(
@@ -447,5 +479,82 @@ describe('payouts.unmark’s limit, the same rate_limit_payout_mark', () => {
     expect(transactions).toBe(1);
     expect(reached).toEqual([ADMIN]);
     expect(written).toHaveLength(1);
+  });
+});
+
+// 006:T032 (B-FA; SRS DEC-120, FR-762; the owner's «ب» on DEC-119's excuse and his (b), 2026-12-01):
+// the add is audited `payout_release.excused_added` on the teacher with its reason, the release and
+// the cap in force then; the cancel `payout_release.excused_cancelled` with its reason and the
+// release; a replay writes none; both under the mark's own limit (`rate_limit_payout_mark`).
+describe('payouts.addExcused and payouts.cancelExcused (006:T032, DEC-120)', () => {
+  const input = {
+    enrollmentId: ENROLLMENT,
+    amount_piasters: 38_500,
+    reason: EXCUSE_REASON,
+    idempotencyKey: KEY,
+  };
+
+  it('red first: adds on the call’s transaction, audited on the teacher with its reason, the release and the cap then', async () => {
+    const surface = surfaceOver();
+    await surface.verified().payouts.addExcused(input);
+
+    expect(surface.reached).toEqual([['addExcused', TX, ADMIN, input]]);
+    expect(surface.written).toEqual([
+      {
+        adminId: ADMIN,
+        action: 'payout_release.excused_added',
+        targetType: 'user',
+        targetId: TEACHER,
+        reason: EXCUSE_REASON,
+        after: { ...EXCUSED, cap_piasters: 38_500 },
+      },
+    ]);
+  });
+
+  it('red first: cancels on the call’s transaction, audited on the teacher with its reason and the release', async () => {
+    const surface = surfaceOver();
+    const cancel = { releaseId: EXCUSED.releaseId, reason: 'wrong amount', idempotencyKey: KEY };
+    await surface.verified().payouts.cancelExcused(cancel);
+
+    expect(surface.reached).toEqual([['cancelExcused', TX, ADMIN, cancel]]);
+    expect(surface.written).toEqual([
+      {
+        adminId: ADMIN,
+        action: 'payout_release.excused_cancelled',
+        targetType: 'user',
+        targetId: TEACHER,
+        reason: 'wrong amount',
+        after: EXCUSED,
+      },
+    ]);
+  });
+
+  it('red first: writes no entry on a replay of either', async () => {
+    const surface = surfaceOver(true);
+    await surface.verified().payouts.addExcused(input);
+    await surface
+      .verified()
+      .payouts.cancelExcused({ releaseId: EXCUSED.releaseId, reason: 'r', idempotencyKey: KEY });
+
+    expect(surface.written).toEqual([]);
+  });
+
+  it('red first: refuses no reason, or an empty one, as VALIDATION_FAILED, reaching nothing', async () => {
+    const surface = surfaceOver();
+    for (const reason of [undefined, '', '   ']) {
+      expect(
+        await codeOf(surface.verified().payouts.addExcused({ ...input, reason } as never)),
+      ).toBe('VALIDATION_FAILED');
+      expect(
+        await codeOf(
+          surface.verified().payouts.cancelExcused({
+            releaseId: EXCUSED.releaseId,
+            reason,
+            idempotencyKey: KEY,
+          } as never),
+        ),
+      ).toBe('VALIDATION_FAILED');
+    }
+    expect(surface.reached).toEqual([]);
   });
 });

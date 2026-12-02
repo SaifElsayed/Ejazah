@@ -14,6 +14,7 @@ import { z } from 'zod';
 
 import { idempotencyKey } from '../idempotency-key.js';
 import { adminReason } from './admins.js';
+import { freeOfferEndWord, freeOfferStartWord } from './free-offers.js';
 
 /** A settings key as the seed writes it: lower-case words joined by `_`. */
 export const settingKey = z
@@ -88,19 +89,42 @@ export const adminSetting = z.object({
   srsRow: z.string(),
 });
 
-export const adminSettingsListOutput = z.object({ items: z.array(adminSetting) });
+/**
+ * 006:T033 (B-FA; FR-763; the owner's top switches, 2026-12-01): the keys the panel draws above the
+ * divider, in order, each turned on and off with its typed word. Additive (R-API-9).
+ */
+export const adminSettingsListOutput = z.object({
+  items: z.array(adminSetting),
+  topSwitches: z.array(settingKey).optional(),
+});
+
+/**
+ * 006:T033 (FR-763, FR-736's words, Q-f6): a top switch's typed word, either language's, the free
+ * offer's own words reused: «تشغيل» / `turn on` to set 1, «إيقاف» / `turn off` to set 0.
+ */
+export const settingSwitchWord = z.union([freeOfferStartWord, freeOfferEndWord]);
 
 export const adminSettingsUpdateInput = z.object({
   key: settingKey,
   value: settingValue,
   reason: adminReason,
   idempotencyKey,
+  /** 006:T033 (FR-763): the typed word, required by the server on a top switch only. Additive. */
+  confirmation: settingSwitchWord.optional(),
 });
 
 export const adminSettingsUpdateOutput = z.object({ key: settingKey, value: settingValue });
 
 /** Why a change was refused: the registry's `SettingRefusal`, a VALIDATION_FAILED detail's code. */
 export const settingUpdateRefusal = z.enum(['unknown', 'invalid', 'out_of_bounds']);
+
+/**
+ * 006:T033 (FR-763): a top switch's change with no word, or with the other action's word: a
+ * VALIDATION_FAILED detail on the path `confirmation`, nothing written and no audit entry.
+ */
+export const settingWordRefusal = z.enum(['confirmation_word']);
+
+export type SettingSwitchWord = z.infer<typeof settingSwitchWord>;
 
 export type AdminSetting = z.infer<typeof adminSetting>;
 export type AdminSettingsUpdateInput = z.infer<typeof adminSettingsUpdateInput>;

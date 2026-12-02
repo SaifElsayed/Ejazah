@@ -57,6 +57,8 @@ const deleteProgrammeCard = async (_tx: Transaction, enrollmentId: string): Prom
 const VALUES: Record<string, unknown> = {
   programme_offer_hours: 24,
   programme_pay_rest_hours: 48,
+  // T029's `answerHoursOf` reads it on the cancel (B-FA, the integration's rule d fix).
+  assessment_not_held_answer_hours: 48,
   idempotency_key_ttl_hours: 24,
 };
 const settings: SettingsReader = { read: async (key, schema) => schema.parse(VALUES[key]) };
@@ -172,6 +174,11 @@ async function offered(passedMinutesAgo = 5) {
   await database.programme.create({
     data: {
       enrollmentId,
+      // 006:T024 (rule d): the track and the rates every programme carries.
+      track: 'ijazah_track',
+      teacherSharePercent: 70,
+      assessmentTeacherPercent: 70,
+      halfReleasePercent: 25,
       state: 'offered',
       level: 'يحفظ جزء عم',
       readiness: 'جاهز',

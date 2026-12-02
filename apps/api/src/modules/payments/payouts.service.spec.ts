@@ -18,7 +18,7 @@ import {
   monthStartOf,
   type PayoutsStore,
 } from './payouts.service.js';
-import type { ReleaseRow, ShareOrderRow } from './share-release.repository.js';
+import type { CheckedRelease, ReleaseRow, ShareOrderRow } from './share-release.repository.js';
 import type { ReleaseEnrollment } from './share-release.rules.js';
 
 const id = (n: number) => `0199d0a0-0000-7000-8000-${String(n).padStart(12, '0')}`;
@@ -193,7 +193,11 @@ function store(overrides: Partial<PayoutsStore> = {}): {
       written.filter((row) => after === undefined || row.id > after).slice(0, take),
     namesOf: async (_tx, ids) => new Map(ids.map((one) => [one, `name-${one.slice(-3)}`])),
     payoutReferenceOf: async (_tx, teacherUserId) => (teacherUserId === T1 ? 'rcp_00001234' : null),
-    releaseById: async (_tx, releaseId) => written.find((row) => row.id === releaseId) ?? null,
+    // 006:T032 (rule d): the release with its cancel's instant, none cancelled here.
+    releaseById: async (_tx, releaseId) => {
+      const row = written.find((one) => one.id === releaseId);
+      return row === undefined ? null : { ...row, cancelledAt: null };
+    },
     // 003:T105's undo: true only while the release is marked (`WHERE marked_at IS NOT NULL`).
     unmarkRelease: async (_tx, releaseId) => {
       unmarks.push(releaseId);
@@ -203,6 +207,10 @@ function store(overrides: Partial<PayoutsStore> = {}): {
       marks.push(mark);
       return written.find((row) => row.id === mark.releaseId)?.markedAt === null;
     },
+    // 006:T032 (rule d): none of the reads above writes an excused release.
+    lockForExcuse: () => Promise.reject(new Error('no excused release in this fixture')),
+    insertExcused: () => Promise.reject(new Error('no excused release in this fixture')),
+    cancelExcused: () => Promise.reject(new Error('no excused release in this fixture')),
   };
   return { store: { ...base, ...overrides }, marks, unmarks };
 }
@@ -728,7 +736,11 @@ describe('003:T126 the mark and the unmark name the release and its amount', () 
       return true;
     };
     return {
-      releaseById: async (_tx, releaseId) => rows.find((row) => row.id === releaseId) ?? null,
+      // 006:T032 (rule d): the release with its cancel's instant, none cancelled here.
+      releaseById: async (_tx, releaseId) => {
+        const row = rows.find((one) => one.id === releaseId);
+        return row === undefined ? null : { ...row, cancelledAt: null };
+      },
       releasesAfter: async (_tx, after, take) =>
         rows.filter((row) => after === undefined || row.id > after).slice(0, take),
       markRelease: async (_tx, mark) => write(mark.releaseId, mark.at),
@@ -823,5 +835,294 @@ describe('003:T126 the mark and the unmark name the release and its amount', () 
       release: named(first),
       replayed: true,
     });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 006:T032 (B-FA; SRS DEC-120, FR-762; the owner's «ب» on DEC-119's excuse and his (b), 2026-12-01;
+// the review session's amendments): an administrator's excused release on a recitation teacher's
+// dropout and its cancel. E6: a recitation package of 10,000 EGP, 10 sessions, the share 70 %, 5
+// delivered, closed on the teacher's stop: the cap is 5 × 700 = 3,500 EGP. The worked example of 4 ×
+// 200 with a 300 fee and 2 taken (385.00; 006:T035, FR-765) is the cap's rule spec's and the DB spec's.
+describe('payouts.addExcused and payouts.cancelExcused (006:T032, DEC-120)', () => {
+  const E6 = id(106);
+  const KEY = 'e'.repeat(16);
+  const REASON = 'the teacher fell ill';
+  const EXCUSED = id(506);
+  const dropout = (
+    overrides: { readonly track?: 'recitation' | 'ijazah_track'; readonly reason?: string } = {},
+  ) => {
+    const added: unknown[] = [];
+    const locks: unknown[] = [];
+    const cancels: unknown[] = [];
+    const rows: (ReleaseRow & { markedAt: Date | null; cancelledAt: Date | null })[] = [];
+    const known = (ids: readonly string[]) => ids.includes(E6);
+    const extra: Partial<PayoutsStore> = {
+      reads: {
+        shareOrdersOf: async (_tx, ids) =>
+          new Map(
+            known(ids) ? [[E6, [{ ...order(fixtures[0] as Fixture), enrollmentId: E6 }]]] : [],
+          ),
+        releasesOf: async (_tx, ids) =>
+          rows.filter((row) => ids.includes(row.enrollmentId) && row.cancelledAt === null),
+        enrollmentsAmong: async (_tx, ids) =>
+          new Map(
+            known(ids)
+              ? [
+                  [
+                    E6,
+                    {
+                      enrollmentId: E6,
+                      teacherUserId: T1,
+                      studentUserId: id(206),
+                      track: overrides.track ?? 'recitation',
+                      status: 'cancelled' as const,
+                      sessionCount: 10,
+                      cancellationReason: 'admin',
+                      programme: null,
+                    },
+                  ],
+                ]
+              : [],
+          ),
+        sessionsAmong: async (_tx, ids) => new Map(known(ids) ? [[E6, sessions(5)]] : []),
+        casesAmong: async (_tx, ids) =>
+          new Map(
+            known(ids)
+              ? [
+                  [
+                    E6,
+                    [
+                      {
+                        caseId: id(406),
+                        reason: overrides.reason ?? 'teacher_ended',
+                        status: 'open' as const,
+                        createdAt: NOW,
+                      },
+                    ],
+                  ],
+                ]
+              : [],
+          ),
+        openMattersAmong: async () => new Set(),
+        caseRecordOf: async () => null,
+        makeupsAmong: async () => new Map(),
+      },
+      lockForExcuse: async (_tx, ids) => void locks.push(ids),
+      insertExcused: async (_tx, release) => {
+        added.push(release);
+        const row = {
+          id: rows.length === 0 ? EXCUSED : id(507),
+          enrollmentId: release.enrollmentId,
+          teacherUserId: release.teacherUserId,
+          milestone: 'dropout_excused' as const,
+          amount_piasters: release.amount_piasters,
+          dueAt: release.dueAt,
+          markedAt: null,
+          refundTakenOff_piasters: piasters(0),
+          cancelledAt: null,
+        };
+        rows.push(row);
+        return row;
+      },
+      releaseById: async (_tx, releaseId) =>
+        rows.find((row) => row.id === releaseId) ??
+        ((): CheckedRelease | null => {
+          const one = written.find((row) => row.id === releaseId);
+          return one === undefined ? null : { ...one, cancelledAt: null };
+        })(),
+      cancelExcused: async (_tx, cancel) => {
+        cancels.push(cancel);
+        const row = rows.find((one) => one.id === cancel.releaseId);
+        if (row === undefined || row.markedAt !== null || row.cancelledAt !== null) return false;
+        row.cancelledAt = cancel.at;
+        return true;
+      },
+      markRelease: async (_tx, mark) => {
+        const row = rows.find((one) => one.id === mark.releaseId);
+        return row !== undefined && row.markedAt === null && row.cancelledAt === null;
+      },
+    };
+    return { ...payouts(extra), added, locks, cancels, rows };
+  };
+  const add = (amount: number) => ({
+    enrollmentId: E6,
+    amount_piasters: amount,
+    reason: REASON,
+    idempotencyKey: KEY,
+  });
+  const cancel = (releaseId: string, reason = 'the wrong amount was typed') => ({
+    releaseId,
+    reason,
+    idempotencyKey: KEY,
+  });
+  const refusalOf = (call: Promise<unknown>): Promise<DomainError | undefined> =>
+    call.then(
+      () => undefined,
+      (error: unknown) => error as DomainError,
+    );
+  const conflict = (cause: string, path = 'enrollmentId') =>
+    new DomainError('CONFLICT', undefined, { details: [{ path, code: cause }] });
+
+  it('red first: adds at the cap, 3,500 EGP, under the account’s and the enrollment’s locks, due at once, the cap kept for the audit', async () => {
+    const { service, added, locks, lines } = dropout();
+    expect(await service.addExcused(tx, ADMIN, add(350_000))).toEqual({
+      teacherUserId: T1,
+      release: {
+        releaseId: EXCUSED,
+        enrollmentId: E6,
+        milestone: 'dropout_excused',
+        amount_piasters: 350_000,
+      },
+      cap_piasters: 350_000,
+      replayed: false,
+    });
+    expect(locks).toEqual([{ teacherUserId: T1, enrollmentId: E6 }]);
+    expect(added).toEqual([
+      { enrollmentId: E6, teacherUserId: T1, amount_piasters: 350_000, dueAt: NOW },
+    ]);
+    expect(lines).toEqual([
+      [
+        { adminId: ADMIN, enrollmentId: E6, releaseId: EXCUSED, teacherUserId: T1 },
+        "An excused release of the teacher's share was added",
+      ],
+    ]);
+    expect(JSON.stringify(lines)).not.toContain('ill');
+  });
+
+  it('red first: refuses one piaster above the cap, above_cap, writing nothing', async () => {
+    const { service, added, lines } = dropout();
+    expect(await refusalOf(service.addExcused(tx, ADMIN, add(350_001)))).toEqual(
+      conflict('above_cap'),
+    );
+    expect(added).toEqual([]);
+    expect(lines).toEqual([
+      [
+        { adminId: ADMIN, enrollmentId: E6, errorCode: 'CONFLICT', reason: 'above_cap' },
+        "A payout release's excused add was refused",
+      ],
+    ]);
+  });
+
+  it('red first: refuses an amount not whole piasters above zero, amount_invalid, before any lock', async () => {
+    for (const amount of [0, -1, 1.5]) {
+      const { service, added, locks } = dropout();
+      expect(await refusalOf(service.addExcused(tx, ADMIN, add(amount)))).toEqual(
+        conflict('amount_invalid'),
+      );
+      expect([added, locks]).toEqual([[], []]);
+    }
+  });
+
+  it('red first: refuses the ijazah track, not_recitation, and a close that is no teacher’s dropout, not_teacher_dropout', async () => {
+    expect(
+      await refusalOf(dropout({ track: 'ijazah_track' }).service.addExcused(tx, ADMIN, add(100))),
+    ).toEqual(conflict('not_recitation'));
+    expect(
+      await refusalOf(
+        dropout({ reason: 'student_complaint_ended' }).service.addExcused(tx, ADMIN, add(100)),
+      ),
+    ).toEqual(conflict('not_teacher_dropout'));
+  });
+
+  it('red first: refuses a second live one, excused_live; after a cancel, adds the correct amount again', async () => {
+    const { service, rows } = dropout();
+    await service.addExcused(tx, ADMIN, add(350_000));
+    expect(await refusalOf(service.addExcused(tx, ADMIN, add(100_000)))).toEqual(
+      conflict('excused_live'),
+    );
+    await service.cancelExcused(tx, ADMIN, cancel(EXCUSED));
+    await service.addExcused(tx, ADMIN, add(100_000));
+    expect(rows.map(({ amount_piasters, cancelledAt }) => [amount_piasters, cancelledAt])).toEqual([
+      [350_000, NOW],
+      [100_000, null],
+    ]);
+  });
+
+  it('red first: refuses an unknown enrollment NOT_FOUND', async () => {
+    const refused = await refusalOf(
+      dropout().service.addExcused(tx, ADMIN, { ...add(100), enrollmentId: id(199) }),
+    );
+    expect(refused?.code).toBe('NOT_FOUND');
+  });
+
+  it('red first: cancels an unmarked excused release with its reason, one line of ids', async () => {
+    const { service, cancels, lines } = dropout();
+    await service.addExcused(tx, ADMIN, add(350_000));
+    lines.length = 0;
+    expect(await service.cancelExcused(tx, ADMIN, cancel(EXCUSED))).toEqual({
+      teacherUserId: T1,
+      release: {
+        releaseId: EXCUSED,
+        enrollmentId: E6,
+        milestone: 'dropout_excused',
+        amount_piasters: 350_000,
+      },
+      replayed: false,
+    });
+    expect(cancels).toEqual([
+      { releaseId: EXCUSED, adminId: ADMIN, at: NOW, reason: 'the wrong amount was typed' },
+    ]);
+    expect(lines).toEqual([
+      [
+        { adminId: ADMIN, releaseId: EXCUSED, enrollmentId: E6, teacherUserId: T1 },
+        "An excused release of the teacher's share was cancelled",
+      ],
+    ]);
+    expect(JSON.stringify(lines)).not.toContain('wrong');
+  });
+
+  it('red first: refuses a cancel of a marked one already_marked, of a cancelled one cancelled, of another release not_excused, of none NOT_FOUND', async () => {
+    const marked = dropout();
+    await marked.service.addExcused(tx, ADMIN, add(350_000));
+    (marked.rows[0] as { markedAt: Date | null }).markedAt = NOW;
+    expect(await refusalOf(marked.service.cancelExcused(tx, ADMIN, cancel(EXCUSED)))).toEqual(
+      conflict('already_marked', 'releaseId'),
+    );
+    const twice = dropout();
+    await twice.service.addExcused(tx, ADMIN, add(350_000));
+    await twice.service.cancelExcused(tx, ADMIN, cancel(EXCUSED));
+    expect(await refusalOf(twice.service.cancelExcused(tx, ADMIN, cancel(EXCUSED)))).toEqual(
+      conflict('cancelled', 'releaseId'),
+    );
+    const other = dropout();
+    expect(await refusalOf(other.service.cancelExcused(tx, ADMIN, cancel(id(502))))).toEqual(
+      conflict('not_excused', 'releaseId'),
+    );
+    expect((await refusalOf(other.service.cancelExcused(tx, ADMIN, cancel(id(599)))))?.code).toBe(
+      'NOT_FOUND',
+    );
+  });
+
+  it('red first: refuses to mark a cancelled excused release, cancelled (the review session’s amendment 1)', async () => {
+    const { service, lines } = dropout();
+    await service.addExcused(tx, ADMIN, add(350_000));
+    await service.cancelExcused(tx, ADMIN, cancel(EXCUSED));
+    lines.length = 0;
+    expect(
+      await refusalOf(service.mark(tx, ADMIN, { releaseId: EXCUSED, idempotencyKey: KEY })),
+    ).toEqual(conflict('cancelled', 'releaseId'));
+    expect(lines).toEqual([
+      [
+        { adminId: ADMIN, releaseId: EXCUSED, errorCode: 'CONFLICT', reason: 'cancelled' },
+        "A payout release's mark was refused",
+      ],
+    ]);
+  });
+
+  it('red first: answers a replay of either from the key, writing nothing again', async () => {
+    const { service, added, cancels } = (() => {
+      const once = dropout();
+      return { ...once, service: payouts({}, true).service };
+    })();
+    expect(await service.addExcused(tx, ADMIN, add(350_000))).toEqual({
+      teacherUserId: T1,
+      replayed: true,
+    });
+    expect(await service.cancelExcused(tx, ADMIN, cancel(EXCUSED))).toEqual({
+      teacherUserId: T1,
+      replayed: true,
+    });
+    expect([added, cancels]).toEqual([[], []]);
   });
 });

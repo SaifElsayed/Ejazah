@@ -3,6 +3,7 @@
 // read is an audited `payouts.listed` or `payouts.viewed` on the server, so a page is kept a little
 // while and the last page stays while the next of the same filter loads. The mark («تم الصرف») is
 // keyed by the caller, and once it is done the list and the teacher's detail are read again.
+import type { Piasters } from '@ijazah/money';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useAdmin } from '../../lib/admin-context';
@@ -59,6 +60,31 @@ export function useUnmarkPaid(releaseId: string, idempotencyKey: string) {
   return useMutation({
     mutationFn: (reason: string) =>
       client.api.payouts.unmark.mutate({ releaseId, reason, idempotencyKey }),
+    onSuccess: () => queries.invalidateQueries({ queryKey: PAYOUTS }),
+  });
+}
+
+/**
+ * 006:T032 (SRS DEC-120, FR-762): «صرف بعذر» on a recitation teacher's dropout, its amount in whole
+ * piasters and its reason, under the key its dialog minted; the payouts are read again after it.
+ */
+export function useAddExcused(enrollmentId: string, idempotencyKey: string) {
+  const { client } = useAdmin();
+  const queries = useQueryClient();
+  return useMutation({
+    mutationFn: (asked: { readonly amount_piasters: Piasters; readonly reason: string }) =>
+      client.api.payouts.addExcused.mutate({ enrollmentId, ...asked, idempotencyKey }),
+    onSuccess: () => queries.invalidateQueries({ queryKey: PAYOUTS }),
+  });
+}
+
+/** 006:T032 (the owner's (b)): the cancel of an unmarked excused release, with its reason. */
+export function useCancelExcused(releaseId: string, idempotencyKey: string) {
+  const { client } = useAdmin();
+  const queries = useQueryClient();
+  return useMutation({
+    mutationFn: (reason: string) =>
+      client.api.payouts.cancelExcused.mutate({ releaseId, reason, idempotencyKey }),
     onSuccess: () => queries.invalidateQueries({ queryKey: PAYOUTS }),
   });
 }

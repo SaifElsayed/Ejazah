@@ -29,6 +29,14 @@ export interface CatalogUse {
     tx: Transaction,
     packageIds: readonly string[],
   ): Promise<ReadonlyMap<string, PackageEnrollmentCounts>>;
+  /**
+   * 006:T028 (B-FA; SRS DEC-116; the owner's addition 2): the open recitation renewal holding the
+   * slot now, its student and its window's end; null for none (`renewal_open`).
+   */
+  openRenewalOnSlot(
+    tx: Transaction,
+    slotId: string,
+  ): Promise<{ readonly studentUserId: string; readonly until: Date } | null>;
 }
 
 /** A package's enrollments as `packageEnrollmentCounts` counts them (T018). */

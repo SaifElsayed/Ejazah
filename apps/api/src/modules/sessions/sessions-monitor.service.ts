@@ -79,6 +79,8 @@ import {
   type EnrollmentCase,
   sessionsEverDisputedAmong,
 } from '../moderation/index.js';
+import type { NotHeldClaim } from './assessment-not-held.port.js';
+import { notHeldAgreedOf } from './assessment-not-held.service.js';
 import { DISPUTE_WINDOW_SETTING, disputeWindowHours } from './completion.service.js';
 import type {
   EnrollmentEventEntry,
@@ -311,6 +313,15 @@ function timelineOf(
   return rows.toSorted((one, other) => other.at.getTime() - one.at.getTime()).map(({ event }) => event);
 }
 
+/** B-FA lane x (Q-a1): the agreed claim on the session, the phone's rule; absent otherwise. */
+function agreedOn(
+  claim: NotHeldClaim | null,
+  sessionId: string,
+): Pick<MonitorSession, 'notHeldAgreed'> {
+  const notHeldAgreed = notHeldAgreedOf(claim, sessionId);
+  return notHeldAgreed === null ? {} : { notHeldAgreed };
+}
+
 export function createSessionsMonitor({
   enrollments,
   settings,
@@ -318,7 +329,10 @@ export function createSessionsMonitor({
   clock = clockTimestamp,
   store = sessionsMonitorStore,
 }: {
-  readonly enrollments: Pick<EnrollmentSide, 'enrollmentPage' | 'eventsOf' | 'enrollmentFor'>;
+  readonly enrollments: Pick<
+    EnrollmentSide,
+    'enrollmentPage' | 'eventsOf' | 'enrollmentFor' | 'assessmentOf'
+  >;
   readonly settings: SettingsReader;
   readonly log: Pick<Logger, 'info'>;
   /** The database's clock on the call's transaction. */
@@ -521,6 +535,8 @@ export function createSessionsMonitor({
       ]);
       // `enrollments.slot_id` is a foreign key to the slot (ERD `enrollments`).
       if (slot === null) throw new Error('sessions monitor: an enrollment without its slot');
+      // B-FA lane x (Q-a1): the «did not happen» claim, its agreed one labelled per session.
+      const claim = (await enrollments.assessmentOf(tx, enrollmentId))?.claim ?? null;
       const windowDays = windowDaysOf(settings);
       const [disputed, now, windowHours, enrollmentRestoreWindowDays] = await Promise.all([
         store.sessionsEverDisputedAmong(
@@ -596,6 +612,7 @@ export function createSessionsMonitor({
             ...(session.remedy === null
               ? {}
               : { remedy: remedyOf(session.remedy, proposalTime, now) }),
+            ...agreedOn(claim, session.id),
           }),
         ),
         cases: cases.map(({ caseId, reason, status }) => ({

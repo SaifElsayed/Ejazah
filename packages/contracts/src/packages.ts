@@ -66,12 +66,15 @@ export const programmePrices = z.object({
 
 /**
  * 006:T003 (R-503, K-3): a programme package, an `ijazah_track` one created while
- * `programme_enabled` is on: its three prices, and no count, length or total.
+ * `programme_enabled` is on: its three prices, and no count, length or total. 006:T028 (B-FA; SRS
+ * DEC-116, FR-752, FR-754): or a recitation one created while `recitation_programme_enabled` is on.
+ * B-FA lane r2 (2026-12-01, the owner's «لا انا عايز زر التجديد يكون لكل اشتراك»): no renewal switch
+ * here any more; it is each enrollment's (`programme.get`, `programme.setRenewal`).
  */
 export const teacherProgrammePackage = z.object({
   id: z.uuid(),
   subject: subjectSummary,
-  track: z.literal('ijazah_track'),
+  track: packageTrack,
   isProgramme: z.literal(true),
   prices: programmePrices,
   isActive: z.boolean(),
@@ -101,21 +104,22 @@ const packageCreateTerms = z.object({
   sessionCount: sessionCount.optional(),
   sessionDurationMinutes: sessionLengthMinutes.optional(),
   price_piasters: packagePricePiasters.optional(),
-  /** 006:T003 (R-503): a programme package's three prices, on `ijazah_track` only. */
+  /** 006:T003 (R-503): a programme package's three prices; 006:T028 (FR-752): on either track. */
   prices: programmePrices.optional(),
   isActive: z.boolean(),
   idempotencyKey,
 });
 
 /**
- * 006:T003 (R-503, FR-704): a package has its count, length and price, or, on `ijazah_track`, a
- * programme package's three prices and none of the three. Which one the switch allows is the
- * service's (`programme_enabled`, T004); a mixed shape is refused here.
+ * 006:T003 (R-503, FR-704): a package has its count, length and price, or a programme package's
+ * three prices and none of the three; 006:T028 (FR-752): on either track. Which one the track's
+ * switch allows is the service's (`programme_enabled`, `recitation_programme_enabled`); a mixed
+ * shape is refused here.
  */
 function hasOneShape(terms: z.infer<typeof packageCreateTerms>): boolean {
   const fixed = [terms.sessionCount, terms.sessionDurationMinutes, terms.price_piasters];
   if (terms.prices === undefined) return fixed.every((value) => value !== undefined);
-  return terms.track === 'ijazah_track' && fixed.every((value) => value === undefined);
+  return fixed.every((value) => value === undefined);
 }
 
 export const packagesCreateInput = packageCreateTerms.refine(hasOneShape, {
@@ -123,11 +127,21 @@ export const packagesCreateInput = packageCreateTerms.refine(hasOneShape, {
 });
 
 /**
+ * 006:T034 (B-FA; FR-764; SRS DEC-94's second note; the owner's «ايوة صح», 2026-12-01): every new
+ * package is a programme package (its three prices; the old shape refused `VALIDATION_FAILED` on
+ * `prices`), and `teacher.packages.create` is refused `CONFLICT` with this code on `track` while the
+ * track's creation switch is off (`programme_enabled`, `recitation_programme_enabled`). Additive.
+ */
+export const packageCreateRefusal = z.enum(['package_creation_off']);
+
+/**
  * 006:T003 (FR-701, SRS DEC-110, the owner's Q-3 (a)(a); lane b's T002): `teacher.packages.update`
  * refuses reactivating an old-style ijazah-track package while `programme_enabled` is on, a
- * `CONFLICT` with this code on `isActive`; turning the switch off reactivates none.
+ * `CONFLICT` with this code on `isActive`; turning the switch off reactivates none. 006:T034 (B-FA;
+ * FR-764; the owner's «لا مينفعش يفتحها», 2026-12-01): and any inactive package's reactivation while
+ * its track's creation switch is off, `package_creation_off` on `isActive`. Additive.
  */
-export const packageReactivationRefusal = z.enum(['programme_switch_on']);
+export const packageReactivationRefusal = z.enum(['programme_switch_on', 'package_creation_off']);
 
 /** The subject never changes; the service refuses track and length on a frozen package. */
 export const packagesUpdateInput = z.object({
@@ -182,3 +196,4 @@ export const priceAverageMinTeachers = z.int().min(2).max(100);
 
 export type PackagesAveragePriceInput = z.infer<typeof packagesAveragePriceInput>;
 export type PackagesAveragePriceOutput = z.infer<typeof packagesAveragePriceOutput>;
+export type PackageCreateRefusal = z.infer<typeof packageCreateRefusal>;

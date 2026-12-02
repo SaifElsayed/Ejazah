@@ -21,6 +21,7 @@ import { randomUUID } from 'node:crypto';
 import { Writable } from 'node:stream';
 
 import type { SessionsGetOutput } from '@ijazah/contracts';
+import { addSeconds } from '@ijazah/time';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -65,7 +66,15 @@ const SETTINGS: Record<string, number> = {
   early_join_lead_minutes: 15,
   video_empty_timeout_seconds: 300,
   video_departure_timeout_seconds: 20,
+  // B-FA lane x (rule d; Q-p1): the answer's window `notHeldClaim` reads.
+  assessment_not_held_answer_hours: 48,
+  // B-FA lane k (rule d; Q-p10 (a)): the claim's window `notHeldClaimOpen` reads.
+  assessment_not_held_claim_hours: 48,
 };
+
+/** B-FA lane k (Q-p10 (a)): the assessment's chain and an open dispute, as the claim reads them. */
+let notHeldChainStatus: 'done' | 'scheduled' = 'done';
+let notHeldDisputeOpen = false;
 
 const settings: SettingsReader = {
   read: async (key, schema) => schema.parse(SETTINGS[key]),
@@ -266,11 +275,35 @@ const disputeView: DisputeView = {
   },
 };
 
+/** 006:T029 (rule d): the programme's claim `sessions.get` reads; none unless a case sets it. */
+/** 006:T029: the programme's assessment facts `sessions.get` reads; null for no programme. */
+let assessmentFacts: Awaited<ReturnType<EnrollmentSide['assessmentOf']>> = null;
+let assessmentClaim: NonNullable<Awaited<ReturnType<EnrollmentSide['assessmentOf']>>>['claim'] =
+  null;
+
 const enrollmentSide = {
   enrollmentFor: async (_tx: Transaction, id: string) => (id === ENROLLMENT ? terms : null),
+  // B-FA lane x (rule d; Q-p2): no cancel's instant unless a case sets one.
+  noTimeCancelOpensAt: async () => null,
+  // 006:T029: no programme unless a case sets a claim or the facts.
+  assessmentOf: async () =>
+    assessmentFacts ??
+    (assessmentClaim === null
+      ? null
+      : {
+          state: 'offered',
+          kind: 'paid',
+          studentPostponedAt: null,
+          teacherPostponedAt: null,
+          claim: assessmentClaim,
+        }),
 } as unknown as EnrollmentSide;
 
 beforeEach(() => {
+  assessmentClaim = null;
+  assessmentFacts = null;
+  notHeldChainStatus = 'done';
+  notHeldDisputeOpen = false;
   trace = [];
   recorded = [];
   sessions = new Map([[SESSION, row()]]);
@@ -320,6 +353,20 @@ beforeEach(() => {
     inRoom: async (_tx, sessionId, userId) => {
       trace.push(`read presence of ${userId} in ${sessionId}`);
       return inRoom.has(`${sessionId} ${userId}`);
+    },
+    // B-FA lane k (rule d; Q-p10 (a)): the session as the assessment's session 1.
+    notHeldReads: {
+      chainOf: async () => [
+        {
+          id: SESSION,
+          sequenceNumber: 1,
+          status: notHeldChainStatus,
+          endsAt: ENDS,
+          makeupForSessionId: null,
+          remedyStatus: null,
+        },
+      ],
+      disputeOpenOn: async () => notHeldDisputeOpen,
     },
   });
 });
@@ -1029,5 +1076,234 @@ describe('sessions.encryptionFailed (T084, DEC-105)', () => {
     ).rejects.toThrow('the insert failed');
     expect(trace.at(-1)).toBe('rollback');
     expect(lines).toEqual([]);
+  });
+});
+
+// 006:T029 of specs/006-programme (B-FA; SRS DEC-118; Q-10 (a)): an agreed «did not happen» on the
+// session reaches both parties as `notHeldAgreed` (who claimed, the reason, when it was agreed), the
+// label's data; a claim on another session, or one refused or waiting, carries nothing.
+describe('sessions.get: the agreed «did not happen» (006:T029, Q-10 (a))', () => {
+  const claimOn = (sessionId: string, answer: 'agreed' | 'refused' | null) => ({
+    by: 'student' as const,
+    at: new Date('2026-11-08T18:00:00Z'),
+    reason: 'المعلم لم يدخل',
+    sessionId,
+    answer,
+    answeredAt: answer === null ? null : new Date('2026-11-09T09:00:00Z'),
+  });
+
+  it('carries the agreed claim on this session to the caller', async () => {
+    assessmentClaim = claimOn(SESSION, 'agreed');
+    const got = await services.get({ userId: STUDENT }, { sessionId: SESSION }, log);
+    expect(got.notHeldAgreed).toEqual({
+      by: 'student',
+      reason: 'المعلم لم يدخل',
+      answeredAt: '2026-11-09T09:00:00.000Z',
+    });
+  });
+
+  it('carries nothing for a refused or waiting claim, or a claim on another session', async () => {
+    for (const claim of [
+      claimOn(SESSION, 'refused'),
+      claimOn(SESSION, null),
+      claimOn('0199d0a0-0000-7000-8000-0000000000ff', 'agreed'),
+    ]) {
+      assessmentClaim = claim;
+      expect(
+        (await services.get({ userId: STUDENT }, { sessionId: SESSION }, log)).notHeldAgreed,
+      ).toBeUndefined();
+    }
+  });
+});
+
+// 006:T029 (the coordinator's word for lane p): `assessmentPostponeOpen`, whether the caller's party
+// may still postpone the programme's assessment; absent where the programme no longer awaits its offer
+// or there is none. Written before the field, run red first.
+describe('sessions.get: assessmentPostponeOpen (006:T029)', () => {
+  const facts = (
+    studentPostponedAt: Date | null,
+    state: 'awaiting_offer' | 'offered' = 'awaiting_offer',
+  ) => ({
+    state,
+    kind: 'paid' as const,
+    studentPostponedAt,
+    teacherPostponedAt: null,
+    claim: null,
+  });
+  const read = async (userId: string) =>
+    (await services.get({ userId }, { sessionId: SESSION }, log)).assessmentPostponeOpen;
+
+  it('is true for each party that has not postponed, false for one that has', async () => {
+    assessmentFacts = facts(new Date('2026-11-01T10:00:00Z'));
+    expect(await read(STUDENT)).toBe(false);
+    expect(await read(TEACHER)).toBe(true);
+  });
+
+  it('is absent once the offer is sent, and with no programme', async () => {
+    assessmentFacts = facts(null, 'offered');
+    expect(await read(STUDENT)).toBeUndefined();
+    assessmentFacts = null;
+    expect(await read(STUDENT)).toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// B-FA lane x (T030; Q-p1, Q-p2, the owner's «موافق», 2026-12-01): two read fields for the phone.
+//   - `notHeldClaim`: the claim on this session still waiting for its answer, to both parties, with
+//     the answer's deadline (`answerClosesAtOf`, the answer's own window: the claim + 48 h); null
+//     once answered, from that deadline, or on another session. The example: a teacher's claim Sun
+//     2026-11-08 20:00 Cairo, answerable until Tue 2026-11-10 20:00 Cairo.
+//   - `noTimeCancelOpensAt`: to the student of an assessment awaiting its offer, booking's own read
+//     (`noTimeCancelOpensAtFor`, the cancel's rule) through the side; null to the teacher, absent
+//     once the offer is sent. Written before the fields, run red first.
+describe('sessions.get: the waiting «did not happen» claim (B-FA lane x, Q-p1)', () => {
+  const CLAIMED = new Date('2026-11-08T18:00:00Z');
+  const ANSWER_BY = '2026-11-10T18:00:00.000Z';
+  const waiting = (change: Record<string, unknown> = {}) => ({
+    state: 'awaiting_offer' as const,
+    kind: 'paid' as const,
+    studentPostponedAt: null,
+    teacherPostponedAt: null,
+    claim: {
+      by: 'teacher' as const,
+      at: CLAIMED,
+      reason: 'الطالب لم يدخل',
+      sessionId: SESSION,
+      answer: null,
+      answeredAt: null,
+      ...change,
+    },
+  });
+  const claimOf = async (userId: string) =>
+    (await services.get({ userId }, { sessionId: SESSION }, log)).notHeldClaim;
+
+  it('reaches the other party with who, the reason, when and the answer’s deadline', async () => {
+    assessmentFacts = waiting();
+    expect(await claimOf(STUDENT)).toEqual({
+      by: 'teacher',
+      reason: 'الطالب لم يدخل',
+      claimedAt: '2026-11-08T18:00:00.000Z',
+      answerBy: ANSWER_BY,
+    });
+  });
+
+  it('reaches the claimant too', async () => {
+    assessmentFacts = waiting();
+    expect((await claimOf(TEACHER))?.by).toBe('teacher');
+  });
+
+  it('is null once answered', async () => {
+    assessmentFacts = waiting({ answer: 'refused', answeredAt: new Date('2026-11-09T09:00:00Z') });
+    expect(await claimOf(STUDENT)).toBeNull();
+  });
+
+  it('is null from the answer’s deadline (the answer refused from it too)', async () => {
+    assessmentFacts = waiting();
+    databaseNow = new Date(ANSWER_BY);
+    expect(await claimOf(STUDENT)).toBeNull();
+  });
+
+  it('is still waiting one second before the deadline', async () => {
+    assessmentFacts = waiting();
+    databaseNow = new Date(addSeconds(new Date(ANSWER_BY), -1));
+    expect((await claimOf(STUDENT))?.answerBy).toBe(ANSWER_BY);
+  });
+
+  it('is null for a claim on another session', async () => {
+    assessmentFacts = waiting({ sessionId: '0199d0a0-0000-7000-8000-0000000000ff' });
+    expect(await claimOf(STUDENT)).toBeNull();
+  });
+});
+
+describe('sessions.get: noTimeCancelOpensAt (B-FA lane x, Q-p2)', () => {
+  const OPENS_AT = new Date('2026-12-03T22:00:00Z');
+  const awaiting = (state: 'awaiting_offer' | 'offered' = 'awaiting_offer') => ({
+    state,
+    kind: 'paid' as const,
+    studentPostponedAt: null,
+    teacherPostponedAt: new Date('2026-11-30T08:00:00Z'),
+    claim: null,
+  });
+  const asked: string[] = [];
+  const opensAtOf = async (userId: string) => {
+    asked.length = 0;
+    (enrollmentSide as { noTimeCancelOpensAt?: unknown }).noTimeCancelOpensAt = async (
+      _tx: Transaction,
+      enrollmentId: string,
+    ) => {
+      asked.push(enrollmentId);
+      return OPENS_AT;
+    };
+    return (await services.get({ userId }, { sessionId: SESSION }, log)).noTimeCancelOpensAt;
+  };
+
+  it('answers the student booking’s instant for the enrollment', async () => {
+    assessmentFacts = awaiting();
+    expect(await opensAtOf(STUDENT)).toBe('2026-12-03T22:00:00.000Z');
+    expect(asked).toEqual([ENROLLMENT]);
+  });
+
+  it('answers the teacher null, never asking', async () => {
+    assessmentFacts = awaiting();
+    expect(await opensAtOf(TEACHER)).toBeNull();
+    expect(asked).toEqual([]);
+  });
+
+  it('is absent once the offer is sent, never asking', async () => {
+    assessmentFacts = awaiting('offered');
+    expect(await opensAtOf(STUDENT)).toBeUndefined();
+    expect(asked).toEqual([]);
+  });
+});
+
+// B-FA lane k, second run (006:T029; the owner's «أيوة الاتنين» on lane p's Q-p10 (a), 2026-12-01):
+// `sessions.get`'s `notHeldClaimOpen`, the claim's own rule (`notHeldClaimOpenOf`) for the caller,
+// on a programme's session only; the rule's boundaries are `assessment-not-held.service.spec.ts`'.
+// The session ended Sunday 15:45Z: open until Tuesday 15:44:59.999Z. Red first.
+describe('sessions.get: notHeldClaimOpen (B-FA lane k, Q-p10 (a))', () => {
+  const awaiting = { state: 'awaiting_offer' as const, kind: 'paid' as const, studentPostponedAt: null, teacherPostponedAt: null, claim: null };
+  const openOf = async (userId: string) =>
+    (await services.get({ userId }, { sessionId: SESSION }, log)).notHeldClaimOpen;
+
+  beforeEach(() => {
+    sessions = new Map([[SESSION, row({ status: 'done' })]]);
+    databaseNow = new Date('2026-11-09T10:00:00.000Z');
+  });
+
+  it('is true to both parties on a held assessment awaiting its offer, inside the 48 h', async () => {
+    assessmentFacts = awaiting;
+    expect(await openOf(STUDENT)).toBe(true);
+    expect(await openOf(TEACHER)).toBe(true);
+  });
+
+  it('is false from the 48th hour, once a claim was made, and once the offer is sent', async () => {
+    assessmentFacts = awaiting;
+    databaseNow = new Date('2026-11-10T15:45:00.000Z');
+    expect(await openOf(STUDENT)).toBe(false);
+    databaseNow = new Date('2026-11-09T10:00:00.000Z');
+    assessmentFacts = {
+      ...awaiting,
+      claim: {
+        by: 'teacher',
+        at: new Date('2026-11-08T18:00:00Z'),
+        reason: 'لم تتم',
+        sessionId: SESSION,
+        answer: 'refused',
+        answeredAt: new Date('2026-11-09T08:00:00Z'),
+      },
+    };
+    expect(await openOf(STUDENT)).toBe(false);
+    assessmentFacts = { ...awaiting, state: 'offered' };
+    expect(await openOf(STUDENT)).toBe(false);
+  });
+
+  it('is false while the counterparty’s account is not active', async () => {
+    assessmentFacts = awaiting;
+    parties.set(TEACHER, { ...active('female', 'المعلمة سارة'), accountStatus: 'suspended' });
+    expect(await openOf(STUDENT)).toBe(false);
+  });
+
+  it('is absent on a session of no programme', async () => {
+    expect(await openOf(STUDENT)).toBeUndefined();
   });
 });

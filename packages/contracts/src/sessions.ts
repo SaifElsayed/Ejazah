@@ -93,6 +93,31 @@ export const remedyView = z.object({
   fallbackReason: remedyFallbackReason.optional(),
 });
 
+/**
+ * 006:T029 of specs/006-programme (B-FA; SRS DEC-118; FR-756; the owner's Q-10 (a) of 2026-12-01):
+ * an agreed «the session did not happen» on this session (`programmes.not_held_session_id` the
+ * session and `not_held_answer = 'agreed'`). The session keeps `cancelled_by_agreement`; the phones
+ * and the panel label it «ماتمّتش (باتفاق الطرفين)» from this field: the party who said it did not
+ * happen (`by`), the reason they wrote (1 to 500 characters, as a postponement's) and when the other
+ * party agreed. Null or absent on any other session.
+ */
+export const sessionNotHeldAgreed = z.object({
+  by: z.enum(['teacher', 'student']),
+  reason: z.string().trim().min(1).max(500),
+  answeredAt: z.iso.datetime(),
+});
+
+/**
+ * B-FA lane x (T030; Q-p1, the owner's «موافق», 2026-12-01): a «did not happen» claim still waiting
+ * for the other party's answer, as `sessions.get` shows it (`programmes.not_held_*`, rule 91).
+ */
+export const sessionNotHeldClaim = z.object({
+  by: z.enum(['teacher', 'student']),
+  reason: z.string().trim().min(1).max(500),
+  claimedAt: z.iso.datetime(),
+  answerBy: z.iso.datetime(),
+});
+
 /** The pre-session screen's data (FR-434), and what the session's later screens add to it. */
 export const sessionsGetOutput = z.object({
   sessionId: z.uuid(),
@@ -145,6 +170,37 @@ export const sessionsGetOutput = z.object({
    * did (`sessionPostponement`, the lists' shape). Additive (R-API-9).
    */
   postponement: sessionPostponement.optional(),
+  /** 006:T029 (Q-10 (a)): the agreed claim, `sessionNotHeldAgreed`. Additive (R-API-9). */
+  notHeldAgreed: sessionNotHeldAgreed.nullable().optional(),
+  /**
+   * 006:T029 (SRS DEC-118, FR-755): on a programme's assessment awaiting the offer, whether the
+   * caller's party may still postpone it (once per party); absent on other sessions. Additive (R-API-9).
+   */
+  assessmentPostponeOpen: z.boolean().optional(),
+  /**
+   * B-FA lane x (T030; Q-p1): the «did not happen» claim on this session still waiting for its
+   * answer, to both parties: who made it, the reason, when, and the answer's deadline (`answerBy`,
+   * the claim + `assessment_not_held_answer_hours`, the answer's own window); null once answered or
+   * from `answerBy`, and on any other session. Additive (R-API-9).
+   */
+  notHeldClaim: sessionNotHeldClaim.nullable().optional(),
+  /**
+   * 006:T029 (B-FA lane k; the owner's «أيوة الاتنين» on lane p's Q-p10 (a), 2026-12-01): whether a
+   * «did not happen» claim by the caller on this session would be admitted now, by the claim's own
+   * rules (`claimRefusalOf`): a held session of the assessment's chain, before
+   * `assessment_not_held_claim_hours` from its scheduled end by the database's clock, the programme
+   * awaiting its offer, no claim yet on the assessment (waiting, refused or agreed), no open dispute,
+   * both accounts active; false on any other session. Additive (R-API-9).
+   */
+  notHeldClaimOpen: z.boolean().optional(),
+  /**
+   * B-FA lane x (T030; Q-p2): to the student of a programme's assessment awaiting its offer, after
+   * the teacher's postponement with no new time booked, the instant `programme.noSuitableTime` is
+   * admitted from (the start of the Cairo day `assessment_no_time_cancel_days` after the
+   * postponement's; the server's `no_time_wait_not_passed` rule), so the phone reads no setting;
+   * null otherwise and to the teacher. Additive (R-API-9).
+   */
+  noTimeCancelOpensAt: z.iso.datetime().nullable().optional(),
 });
 
 /**
@@ -428,8 +484,83 @@ export const sessionsPostponeRefusalCause = z.enum([
   'enrollment_not_confirmed',
   'no_session_in_week',
   'interval_not_passed',
+  // 006:T029 (SRS DEC-118, FR-755): a party's second postponement of the programme's assessment
+  // (session 1 or its make-up, not yet held); once per party, never the 4-week interval.
+  'assessment_postponed_once',
 ]);
 
 export type SessionsPostponeInput = z.infer<typeof sessionsPostponeInput>;
 export type SessionsPostponeOutput = z.infer<typeof sessionsPostponeOutput>;
 export type SessionsPostponeRefusalCause = z.infer<typeof sessionsPostponeRefusalCause>;
+
+// ---------------------------------------------------------------------------------------------
+// 006:T029 of specs/006-programme (B-FA; SRS DEC-118; FR-756; the owner's Q-10 (a) and Q-13 (a) of
+// 2026-12-01): «الجلسة ماتمّتش», `sessions.assessmentNotHeld.claim` and `.answer`, each keyed by the
+// kernel's idempotency (`idempotent-procedures.ts`) under `rate_limit_assessment_not_held`. Either
+// party of a programme's assessment (session 1 or its make-up) says it did not happen within
+// `assessment_not_held_claim_hours` (48) of its scheduled end, with a reason, once per assessment and
+// never while a dispute of the enrollment is open; the other party agrees or refuses within
+// `assessment_not_held_answer_hours` (48) of the claim. Agreed, the session becomes
+// `cancelled_by_agreement` and its make-up is offered; refused or unanswered, nothing changes. The
+// caller names the session and nothing of who asks (R-GENDER-4); a session that is no assessment of
+// the caller's answers `NOT_FOUND`. Refused `CONFLICT` with `details.cause` one of
+// `sessionsAssessmentNotHeldRefusalCause`, each writing nothing.
+
+/** The session said not to have happened, the party's reason and the client's idempotency key. */
+export const sessionsAssessmentNotHeldClaimInput = z.object({
+  sessionId: z.uuid(),
+  reason: z.string().trim().min(1).max(PARTICIPANT_REASON_MAX_LENGTH),
+  idempotencyKey,
+});
+
+/** The claim written: its instant and the other party's deadline to answer. */
+export const sessionsAssessmentNotHeldClaimOutput = z.object({
+  sessionId: z.uuid(),
+  claimedAt: z.iso.datetime(),
+  answerBy: z.iso.datetime(),
+});
+
+/** The other party's answer to the claim on the session. */
+export const sessionsAssessmentNotHeldAnswerInput = z.object({
+  sessionId: z.uuid(),
+  answer: z.enum(['agreed', 'refused']),
+  idempotencyKey,
+});
+
+/** The answer written and its instant. */
+export const sessionsAssessmentNotHeldAnswerOutput = z.object({
+  sessionId: z.uuid(),
+  answer: z.enum(['agreed', 'refused']),
+  answeredAt: z.iso.datetime(),
+});
+
+/**
+ * Why a claim or an answer was refused, as `CONFLICT`'s `details.cause`: past its window (the claim's
+ * 48 h from the session's end, the answer's 48 h from the claim); a second claim on the assessment or
+ * a second answer; a dispute of the enrollment open (a claim); the claimant answering their own claim.
+ * 006:T029 amended (B-FA; SRS DEC-118's note of 2026-12-01; FR-756's note): an «agreed» answer once
+ * the offer's stage is over, the programme no longer awaiting its offer (sent, closed) or its 24 h
+ * passed (`not_held_offer_sent`); a «refused» one stays allowed. Additive.
+ */
+export const sessionsAssessmentNotHeldRefusalCause = z.enum([
+  'not_held_window_passed',
+  'not_held_once',
+  'not_held_dispute_open',
+  'not_held_not_yours',
+  'not_held_offer_sent',
+]);
+
+export type SessionNotHeldAgreed = z.infer<typeof sessionNotHeldAgreed>;
+export type SessionsAssessmentNotHeldClaimInput = z.infer<typeof sessionsAssessmentNotHeldClaimInput>;
+export type SessionsAssessmentNotHeldClaimOutput = z.infer<
+  typeof sessionsAssessmentNotHeldClaimOutput
+>;
+export type SessionsAssessmentNotHeldAnswerInput = z.infer<
+  typeof sessionsAssessmentNotHeldAnswerInput
+>;
+export type SessionsAssessmentNotHeldAnswerOutput = z.infer<
+  typeof sessionsAssessmentNotHeldAnswerOutput
+>;
+export type SessionsAssessmentNotHeldRefusalCause = z.infer<
+  typeof sessionsAssessmentNotHeldRefusalCause
+>;

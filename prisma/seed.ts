@@ -161,7 +161,8 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   ['rate_limit_provider_nonce_budget', { limit: 1000, window_seconds: 900 }],
   // T002 (Phase 2, specs/003-booking/data-model.md §4): the first session's lead, the three numbers
   // the phone polls a checkout by (FR-383), and the discovery page's size.
-  ['first_session_lead_hours', 24],
+  // 006:T035 (B-FA lane k; FR-765): 12, was 24.
+  ['first_session_lead_hours', 12],
   ['checkout_processing_poll_seconds', 2],
   ['checkout_confirming_poll_seconds', 30],
   ['checkout_confirming_poll_window_minutes', 10],
@@ -195,11 +196,13 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   // piasters, 0 until an Administrator sets it (named `_price_`, B-P1 Q-B4 (a)); the assessment's
   // length; the offer's 24 hours; the 48 hours to pay the rest, from the offer; a pause's 7 days
   // before a stop request; the 3 days before a paid month ends; and the four retries' days.
-  ['programme_enabled', 0],
+  // 006:T034 (B-FA lane k; FR-764): «creating new ijazah-track packages», on.
+  ['programme_enabled', 1],
   ['assessment_price_piasters', 0],
   ['assessment_duration_minutes', 30],
   ['programme_offer_hours', 24],
-  ['programme_pay_rest_hours', 48],
+  // 006:T035 (B-FA lane k; FR-765): 72, was 48.
+  ['programme_pay_rest_hours', 72],
   ['programme_stop_request_days', 7],
   ['programme_renew_early_days', 3],
   ['programme_charge_retry_days', [1, 3, 5, 7]],
@@ -209,6 +212,40 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   // 006:T019 (SRS §3.14, DEC-114; B-P4's conflict check, Q-5 (b)): the hours before `pay_by_at` the
   // student's «pay before» line shows from.
   ['programme_pay_reminder_hours', 12],
+  // 006:T024 (B-FA; SRS §3.14's fourteen rows of 2026-12-01, DEC-115 to DEC-118; the conflict
+  // check's §2.5): recitation's programme switch (off), its assessment's fee (0 until an
+  // Administrator sets it) and length; the assessment's teacher percent for both tracks; per track
+  // the free allowance's count, its days between two free assessments and the platform's daily cap
+  // (0 = no limit); a postponed assessment's days; «did not happen»'s claim and answer hours; and
+  // the days after a package's end that a late renewal switch still opens its renewal.
+  // 006:T034 (B-FA lane k; FR-764): «creating new recitation packages», on.
+  ['recitation_programme_enabled', 1],
+  ['recitation_assessment_price_piasters', 0],
+  ['recitation_assessment_duration_minutes', 30],
+  ['assessment_teacher_share_percent', 70],
+  ['free_assessment_count_recitation', 1],
+  ['free_assessment_every_days_recitation', 1],
+  ['free_assessment_daily_cap_recitation', 20],
+  ['free_assessment_count_ijazah', 1],
+  ['free_assessment_every_days_ijazah', 1],
+  ['free_assessment_daily_cap_ijazah', 10],
+  ['assessment_reschedule_days', 7],
+  ['assessment_not_held_claim_hours', 48],
+  ['assessment_not_held_answer_hours', 48],
+  ['renewal_late_open_days', 7],
+  // 006:T025 (B-FA; SRS §3.14, DEC-115): the free offer's switch, per administrator (128 → 129).
+  ['rate_limit_free_offer_switch', { limit: 5, window_seconds: 3600 }],
+  // 006:T029 (B-FA; SRS §3.14, DEC-118): the assessment's «did not happen» claim and answer, per
+  // caller (129 → 130).
+  ['rate_limit_assessment_not_held', { limit: 5, window_seconds: 3600 }],
+  // 006:T029 (B-FA; SRS §3.14, DEC-118's note; Q-s8): the cancel after the teacher's postponement
+  // (130 → 131).
+  ['assessment_no_time_cancel_days', 3],
+  // 006:T028 (B-FA; SRS §3.14, DEC-116): a recitation renewal's days to pay from its opening (131 → 132).
+  ['renewal_pay_days', 5],
+  // 006:T033 (B-FA; SRS §3.14, DEC-116's note; FR-763): the later package booked with no assessment,
+  // one of the top switches, on (132 → 133).
+  ['book_again_enabled', 1],
   // T001 (Phase 3, specs/004-sessions/data-model.md §4).
   ['session_evaluation_delay_minutes', 2],
   ['rate_limit_chat_message', { limit: 30, window_seconds: 60 }],

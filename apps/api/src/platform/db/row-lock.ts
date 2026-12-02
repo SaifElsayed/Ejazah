@@ -79,6 +79,9 @@ export type LockedTable =
   // time's row): a teacher's make-up times, after the weekly slots and after the teacher's
   // `lockKey('teacher-slots', …)`.
   | 'makeup_times'
+  // 006:T024 of specs/006-programme (B-FA; SRS DEC-115; the conflict check's §2.6, kernel.md's
+  // `bookFree` row): a track's open free offer, after the make-up times and before the holds.
+  | 'free_assessment_offers'
   | 'slot_holds'
   // 006:T006 of specs/006-programme (the owner's approval of 2026-11-22; kernel.md, the confirm
   // step's row): a programme, keyed by its enrollment, after the holds and before the enrollments.
@@ -118,6 +121,9 @@ export async function lockRows(
       return;
     case 'makeup_times':
       await tx.$queryRaw`SELECT 1 FROM makeup_times WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;
+      return;
+    case 'free_assessment_offers':
+      await tx.$queryRaw`SELECT 1 FROM free_assessment_offers WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;
       return;
     case 'slot_holds':
       await tx.$queryRaw`SELECT 1 FROM slot_holds WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;
@@ -183,8 +189,13 @@ export async function keyShareRows(
  * id, taken in rule 2's place of the slot (R-206); 006:T004 (SRS DEC-110, Q-D1 (a)):
  * `'programme-switch'`, the programme's switch, taken before it is read for a new old-style
  * ijazah-track package and before it is written, ahead of every row lock of either path.
+ * 006:T025/T026 (B-FA; SRS DEC-115; kernel.md's `bookFree` and `freeOffers` rows):
+ * `'free-assessment'`, a track's free offer by the track, taken after the accounts and before the
+ * slot: it serializes the offer's turn-on and turn-off, the end-date job, an allowance's correction and
+ * the free bookings; the track's open offer row (`FOR UPDATE`) serialises the free bookings, and for
+ * them the key stays as a cheap first wait (PR #165 r1 nit 1).
  */
-export type LockScope = 'teacher-slots' | 'programme-switch';
+export type LockScope = 'teacher-slots' | 'programme-switch' | 'free-assessment';
 
 /**
  * Takes the advisory lock of `scope` and `id` until the transaction ends, at commit or rollback; a

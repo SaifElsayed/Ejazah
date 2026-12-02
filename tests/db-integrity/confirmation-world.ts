@@ -21,6 +21,9 @@ export const SETTINGS: Record<string, number> = {
   slot_hold_grace_minutes: 5,
   first_session_lead_hours: 24,
   slot_release_buffer_weeks: 0,
+  // 006:T027 (rule d; the owner's Q-m1 (a)): the share in force the confirm step copies to a
+  // programme it starts, the seed's.
+  teacher_share_percent: 70,
 };
 export const settings: SettingsReader = {
   read: async (key, schema) => schema.parse(SETTINGS[key]),

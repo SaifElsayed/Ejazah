@@ -55,13 +55,53 @@ export async function activeProgrammeSlotsOf(
 }
 
 /**
+ * 006:T024 (B-FA; SRS DEC-117; the owner's Q-4 (a) and Q-d1 of 2026-12-01): the rates a programme
+ * keeps from its start, which every later order and release reads (ERD §15 rule 90). The half is
+ * null on a recitation programme.
+ */
+/**
+ * 006:T026 of specs/006-programme (B-FA; SRS DEC-115, DEC-117; FR-746, FR-748; the owner's W-1 (b) of
+ * 2026-12-01): how the programme's assessment was taken (ERD `assessment_kind`), which payments
+ * reads to price the rest (the fee 0 for `free` and `none`) beside the rates below.
+ */
+export type AssessmentKind = 'paid' | 'free' | 'none';
+
+export interface ProgrammeRates {
+  readonly teacherSharePercent: number;
+  readonly assessmentTeacherPercent: number;
+  readonly halfReleasePercent: number | null;
+}
+
+/**
  * Writes the programme of a just-confirmed assessment, `awaiting_offer` (R-504); nothing when it is
  * there already, so a second run of the confirm step writes no second row (R-API-14). The caller
- * holds the enrollment's lock.
+ * holds the enrollment's lock. 006:T024: with the enrollment's track (ADR 0027, held equal to it by
+ * the composite foreign key) and the rates the confirm step hands in.
  */
-export async function insertAwaitingOffer(tx: Client, enrollmentId: string): Promise<void> {
+export async function insertAwaitingOffer(
+  tx: Pick<Transaction, 'programme' | 'enrollment'>,
+  enrollmentId: string,
+  rates: ProgrammeRates,
+  // 006:T028 (B-FA; SRS DEC-116, FR-761): `none` for a later package with no assessment.
+  assessmentKind: 'paid' | 'none' = 'paid',
+): Promise<void> {
+  const { snapshotTrack } = await tx.enrollment.findUniqueOrThrow({
+    where: { id: enrollmentId },
+    select: { snapshotTrack: true },
+  });
   await tx.programme.createMany({
-    data: [{ enrollmentId, state: 'awaiting_offer' }],
+    data: [
+      {
+        enrollmentId,
+        state: 'awaiting_offer',
+        // The column's default is `paid`.
+        ...(assessmentKind === 'none' ? { assessmentKind } : {}),
+        track: snapshotTrack,
+        teacherSharePercent: rates.teacherSharePercent,
+        assessmentTeacherPercent: rates.assessmentTeacherPercent,
+        halfReleasePercent: rates.halfReleasePercent,
+      },
+    ],
     skipDuplicates: true,
   });
 }
@@ -95,6 +135,14 @@ export interface OfferEnrollment {
   readonly slotId: string;
   readonly status: EnrollmentStatus;
   readonly state: ProgrammeState;
+  /**
+   * 006:T028 (B-FA; SRS DEC-116; FR-753, FR-761): the programme's track (a recitation offer has no
+   * months, rule 92), how its assessment was taken, and the enrollment's confirmation, the booking
+   * a programme with no assessment counts its offer's 24 hours from.
+   */
+  readonly track: 'recitation' | 'ijazah_track';
+  readonly assessmentKind: AssessmentKind;
+  readonly bookedAt: Date | null;
 }
 
 export async function offerEnrollmentOf(
@@ -105,6 +153,9 @@ export async function offerEnrollmentOf(
     where: { enrollmentId, enrollment: { deletedAt: null } },
     select: {
       state: true,
+      // 006:T028: the track, the assessment's kind and the booking.
+      track: true,
+      assessmentKind: true,
       enrollment: {
         select: {
           id: true,
@@ -113,11 +164,20 @@ export async function offerEnrollmentOf(
           packageId: true,
           slotId: true,
           status: true,
+          confirmedAt: true,
         },
       },
     },
   });
-  return row === null ? null : { ...row.enrollment, state: row.state };
+  if (row === null) return null;
+  const { confirmedAt, ...enrollment } = row.enrollment;
+  return {
+    ...enrollment,
+    state: row.state,
+    track: row.track,
+    assessmentKind: row.assessmentKind,
+    bookedAt: confirmedAt,
+  };
 }
 
 /** The offer as it is frozen (R-506): the teacher's words, the programme's times, the snapshot. */
@@ -128,7 +188,8 @@ export interface FrozenOffer {
   readonly offeredAt: Date;
   /** The offer + `programme_pay_rest_hours` (R-505; data-model.md: set at the offer). */
   readonly payByAt: Date;
-  readonly monthCount: number;
+  /** ⌈N ÷ 4⌉; 006:T028 (rule 92): null on a recitation programme, paid in full only. */
+  readonly monthCount: number | null;
   /** The enrollment's snapshot: the offer's count + the assessment, its length, its total. */
   readonly snapshot: {
     readonly sessionCount: number;
@@ -194,6 +255,9 @@ export interface PayEnrollment {
   /** The offer's total, N × the session price, frozen on the snapshot (R-506). */
   readonly total_piasters: Piasters;
   readonly track: 'recitation' | 'ijazah_track';
+  /** 006:T026 (W-1 (b)): how its assessment was taken, and the rates it keeps (FR-746). */
+  readonly assessmentKind: AssessmentKind;
+  readonly rates: ProgrammeRates;
 }
 
 export async function payEnrollmentOf(
@@ -205,6 +269,11 @@ export async function payEnrollmentOf(
     select: {
       state: true,
       payByAt: true,
+      // 006:T026 (W-1 (b)): the assessment's kind and the programme's rates, for payments.
+      assessmentKind: true,
+      teacherSharePercent: true,
+      assessmentTeacherPercent: true,
+      halfReleasePercent: true,
       enrollment: {
         select: {
           id: true,
@@ -227,16 +296,22 @@ export async function payEnrollmentOf(
     status: enrollment.status,
     state: row.state,
     payByAt: row.payByAt,
-    offerSessionCount: enrollment.snapshotSessionCount - 1,
+    offerSessionCount: offerSessionCountOf(enrollment.snapshotSessionCount, row.assessmentKind),
     total_piasters: piasters(Number(enrollment.snapshotPricePiasters)),
     track: enrollment.snapshotTrack,
+    assessmentKind: row.assessmentKind,
+    rates: ratesOf(row),
   };
 }
 
-/** The programme's state and `pay_by_at`, read under its lock by the confirm step (R-507). */
+/**
+ * The programme's state, read under its lock by the confirm step (R-507). 006:T035 (FR-765): its
+ * `pay_by_at` is no longer read here; the first month starts by the lead, not after the window.
+ */
 export interface ProgrammeTerms {
   readonly state: ProgrammeState;
-  readonly payByAt: Date | null;
+  /** 006:T028 (FR-761): a programme with no assessment has no session 1 (`offerSessionCountOf`). */
+  readonly assessmentKind: AssessmentKind;
 }
 
 export async function programmeTermsOf(
@@ -245,7 +320,7 @@ export async function programmeTermsOf(
 ): Promise<ProgrammeTerms | null> {
   return tx.programme.findUnique({
     where: { enrollmentId },
-    select: { state: true, payByAt: true },
+    select: { state: true, assessmentKind: true },
   });
 }
 
@@ -276,8 +351,11 @@ export async function writeProgrammePaid(
     where: { enrollmentId, state: 'paused' },
     data: { state: 'active', pausedAt: null },
   });
+  // 006:T028 (B-FA; SRS DEC-116; ERD §15 rule 92): a recitation programme has no month count, so it
+  // records no months (`months_paid` stays 0, at most COALESCE(`month_count`, 0)); its payment in
+  // full is its state and plan.
   await tx.programme.updateMany({
-    where: { enrollmentId },
+    where: { enrollmentId, track: 'ijazah_track' },
     data: { monthsPaid: payment.monthsPaid },
   });
   return resumed === 1;
@@ -318,6 +396,9 @@ export interface ProgrammeFacts {
   readonly state: ProgrammeState;
   readonly offerDueAt: Date | null;
   readonly payByAt: Date | null;
+  /** 006:T028 (FR-761): how the assessment was taken, and the booking a `none` one counts from. */
+  readonly assessmentKind: AssessmentKind;
+  readonly bookedAt: Date | null;
 }
 
 /** The enrollment's programme, or null for an enrollment that is no programme or is soft-deleted. */
@@ -331,7 +412,11 @@ export async function programmeFactsOf(
       state: true,
       offerDueAt: true,
       payByAt: true,
-      enrollment: { select: { studentUserId: true, teacherUserId: true, status: true } },
+      // 006:T028 (FR-761).
+      assessmentKind: true,
+      enrollment: {
+        select: { studentUserId: true, teacherUserId: true, status: true, confirmedAt: true },
+      },
     },
   });
   return row === null
@@ -344,6 +429,8 @@ export async function programmeFactsOf(
         state: row.state,
         offerDueAt: row.offerDueAt,
         payByAt: row.payByAt,
+        assessmentKind: row.assessmentKind,
+        bookedAt: row.enrollment.confirmedAt,
       };
 }
 
@@ -450,6 +537,8 @@ export interface ProgrammeMonthRow {
   readonly enrollmentId: string;
   readonly studentUserId: string;
   readonly teacherUserId: string;
+  /** 006:T028 (B-FA; SRS DEC-116; ADR 0027): the programme's track, the enrollment's. */
+  readonly track: 'recitation' | 'ijazah_track';
   readonly status: EnrollmentStatus;
   readonly state: ProgrammeState;
   readonly plan: 'in_full' | 'monthly' | null;
@@ -466,6 +555,32 @@ export interface ProgrammeMonthRow {
   readonly offerSessionCount: number;
   /** The offer's frozen total (R-506). */
   readonly offerTotal_piasters: Piasters;
+  /** 006:T026 (W-1 (b)): how its assessment was taken, and the rates it keeps (FR-746). */
+  readonly assessmentKind: AssessmentKind;
+  readonly rates: ProgrammeRates;
+}
+
+/**
+ * 006:T028 (B-FA; SRS DEC-116, FR-761; lane r's brief): the offer's count N from the enrollment's
+ * snapshot. The snapshot holds the offer's sessions and the assessment, session 1 (R-501), so N is
+ * the snapshot less one; a programme with no assessment (`none`, `bookAgain`) has no session 1 and
+ * its snapshot is N itself (40 × 250 EGP by months: 1,000 a month, never 1,025.64).
+ */
+export function offerSessionCountOf(snapshotSessionCount: number, kind: AssessmentKind): number {
+  return kind === 'none' ? snapshotSessionCount : snapshotSessionCount - 1;
+}
+
+/** 006:T026 (W-1 (b)): a programme row's three rates (ERD §15 rule 90). */
+function ratesOf(row: {
+  readonly teacherSharePercent: number;
+  readonly assessmentTeacherPercent: number;
+  readonly halfReleasePercent: number | null;
+}): ProgrammeRates {
+  return {
+    teacherSharePercent: row.teacherSharePercent,
+    assessmentTeacherPercent: row.assessmentTeacherPercent,
+    halfReleasePercent: row.halfReleasePercent,
+  };
 }
 
 /** The enrollment's programme for the month steps, or null for none or a soft-deleted enrollment. */
@@ -483,6 +598,13 @@ export async function programmeMonthOf(
       nextDueAt: true,
       firstFailureAt: true,
       retriesDone: true,
+      // 006:T026 (W-1 (b)): the assessment's kind and the programme's rates, for payments.
+      assessmentKind: true,
+      teacherSharePercent: true,
+      assessmentTeacherPercent: true,
+      halfReleasePercent: true,
+      // 006:T028: the track (ADR 0027).
+      track: true,
       enrollment: {
         select: {
           studentUserId: true,
@@ -502,6 +624,7 @@ export async function programmeMonthOf(
     enrollmentId,
     studentUserId: enrollment.studentUserId,
     teacherUserId: enrollment.teacherUserId,
+    track: row.track,
     status: enrollment.status,
     state: row.state,
     plan: row.paymentPlan,
@@ -512,8 +635,10 @@ export async function programmeMonthOf(
     retriesDone: row.retriesDone,
     slotId: enrollment.slotId,
     timezone: enrollment.snapshotSlotTimezone,
-    offerSessionCount: enrollment.snapshotSessionCount - 1,
+    offerSessionCount: offerSessionCountOf(enrollment.snapshotSessionCount, row.assessmentKind),
     offerTotal_piasters: piasters(Number(enrollment.snapshotPricePiasters)),
+    assessmentKind: row.assessmentKind,
+    rates: ratesOf(row),
   };
 }
 
@@ -628,6 +753,11 @@ export interface ProgrammeView {
   readonly monthCount: number | null;
   readonly pausedAt: Date | null;
   readonly closedAt: Date | null;
+  /** 006:T028 (FR-761): how the assessment was taken, and the booking a `none` one counts from. */
+  readonly assessmentKind: AssessmentKind;
+  readonly bookedAt: Date | null;
+  /** B-FA lane x: the programme's track (rule 92's copy), which the renewal fields read. */
+  readonly track: 'recitation' | 'ijazah_track';
 }
 
 export async function programmeViewOf(
@@ -649,6 +779,10 @@ export async function programmeViewOf(
       monthCount: true,
       pausedAt: true,
       closedAt: true,
+      // 006:T028: a programme with no assessment has no session 1 (`offerSessionCountOf`).
+      assessmentKind: true,
+      // B-FA lane x: the programme's track.
+      track: true,
       enrollment: {
         select: {
           studentUserId: true,
@@ -657,6 +791,8 @@ export async function programmeViewOf(
           snapshotSessionCount: true,
           snapshotDurationMinutes: true,
           snapshotPricePiasters: true,
+          // 006:T028 (FR-761): the booking a programme with no assessment counts its offer from.
+          confirmedAt: true,
         },
       },
     },
@@ -681,7 +817,7 @@ export async function programmeViewOf(
             expectedLength,
             offeredAt,
             durationMinutes: enrollment.snapshotDurationMinutes,
-            sessionCount: enrollment.snapshotSessionCount - 1,
+            sessionCount: offerSessionCountOf(enrollment.snapshotSessionCount, row.assessmentKind),
             total_piasters: piasters(Number(enrollment.snapshotPricePiasters)),
           },
     plan: row.paymentPlan,
@@ -689,6 +825,9 @@ export async function programmeViewOf(
     monthCount: row.monthCount,
     pausedAt: row.pausedAt,
     closedAt: row.closedAt,
+    assessmentKind: row.assessmentKind,
+    bookedAt: enrollment.confirmedAt,
+    track: row.track,
   };
 }
 

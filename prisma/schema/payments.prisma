@@ -136,16 +136,24 @@ model TeacherShareRelease {
   // Both or neither (ERD section 15 rule 63).
   markedAt        DateTime?             @map("marked_at") @db.Timestamptz(6)
   markedByAdminId String?               @map("marked_by_admin_id") @db.Uuid
+  // 006:T032 (B-FA; SRS DEC-120; the owner's (b); ERD section 15 rule 94): an unmarked excused
+  // release cancelled, its instant, administrator and reason (1 to 500) set together; never on a
+  // marked one, and only on `dropout_excused` (the migration's check).
+  cancelledAt        DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  cancelledByAdminId String?   @map("cancelled_by_admin_id") @db.Uuid
+  cancelReason       String?   @map("cancel_reason")
 
-  enrollment    Enrollment @relation(fields: [enrollmentId], references: [id])
-  teacher       User       @relation(fields: [teacherUserId], references: [id])
-  markedByAdmin AdminUser? @relation(fields: [markedByAdminId], references: [id], onDelete: Restrict)
+  enrollment       Enrollment @relation(fields: [enrollmentId], references: [id])
+  teacher          User       @relation(fields: [teacherUserId], references: [id])
+  markedByAdmin    AdminUser? @relation("ShareReleaseMarkedBy", fields: [markedByAdminId], references: [id], onDelete: Restrict)
+  cancelledByAdmin AdminUser? @relation("ShareReleaseCancelledBy", fields: [cancelledByAdminId], references: [id], onDelete: Restrict)
 
-  // One release per enrollment and milestone (ERD section 15 rule 62); it serves the enrollment's
-  // foreign key too.
-  @@unique([enrollmentId, milestone])
+  // 006:T032 (ERD section 15 rules 62 as amended and 94): the uniques are partial indexes, written by
+  // hand in `20261201061636_share_release_cancel` (Prisma holds no partial unique): one release per
+  // enrollment and milestone but `dropout_excused`, and one live `dropout_excused` per enrollment.
   @@index([teacherUserId])
   @@index([markedByAdminId])
+  @@index([cancelledByAdminId])
   @@map("teacher_share_releases")
 }
 

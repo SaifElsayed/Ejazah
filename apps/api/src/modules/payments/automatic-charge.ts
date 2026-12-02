@@ -6,8 +6,10 @@
 // ORDER BEFORE CALL (`record`, on the sweep's transaction, the programme's and the enrollment's rows
 // held by the caller). The month's order is written `created`, `automatic`, its attempt, with no
 // gateway id and `expires_at` = the database's clock + `slot_hold_ttl_minutes` (10); its gross is the
-// month's sessions at the offer's per-session price, and its rates are the assessment order's
-// (R-511), all `packages/money`'s arithmetic. With no saved card nothing is written (`no_card`). In
+// month's sessions at the offer's per-session price after the assessment's fee (006:T027, SRS
+// DEC-117: (total − fee) ÷ N, the last month the remainder; the fee only where the assessment was
+// paid), and its rates are the programme's (R-511; 006:T027, FR-746: booking's request carries
+// them, never the assessment order's), all `packages/money`'s arithmetic. With no saved card nothing is written (`no_card`). In
 // live mode with the teacher's payout account unverified (no payee), the order is written `failed`
 // with a `hard` decline and no gateway id instead (ERD §15 rule 72): no gateway call, no expiry, no
 // retry, and no `payment_failed` push (the push is the webhook's, through booking's
@@ -38,9 +40,9 @@
 // Every outcome writes one info line of ids and a reason, never an amount, a token or a name.
 import {
   type Piasters,
-  perSession,
-  programmeOfferAmounts,
-  SESSIONS_PER_PROGRAMME_MONTH,
+  piasters,
+  programmeMonthAmount,
+  shareLeft,
   teacherShare,
 } from '@ijazah/money';
 import { addMinutes } from '@ijazah/time';
@@ -82,6 +84,16 @@ export interface AutomaticChargeRequest {
   /** The offer's frozen total and session count, as booking holds them. */
   readonly offerTotal_piasters: Piasters;
   readonly offerSessionCount: number;
+  /**
+   * 006:T026 (W-1 (b)), 006:T027 (FR-746, FR-748): how the programme's assessment was taken (the fee
+   * deducted only where `paid`) and the programme's rates, every month's.
+   */
+  readonly assessmentKind: 'paid' | 'free' | 'none';
+  readonly rates: {
+    readonly teacherSharePercent: number;
+    readonly assessmentTeacherPercent: number;
+    readonly halfReleasePercent: number | null;
+  };
 }
 
 /** What `charge` did (this file's head, THE CALL). */
@@ -188,17 +200,15 @@ export function createAutomaticCharges(
         log.info({ enrollmentId, instalmentMonth, attempt, reason: 'no_card' }, LOG_RECORDED);
         return { outcome: 'no_card' };
       }
-      const [assessment, at, recipientRef] = await Promise.all([
-        assessmentOrderOf(tx, enrollmentId),
+      const [fee_piasters, at, recipientRef] = await Promise.all([
+        feeOf(tx, request),
         clockTimestamp(tx),
         payoutRecipientOf(tx, dependencies.cipher, request.teacherUserId),
       ]);
       const { ttlMinutes } = await readHoldTerms(dependencies.settings, now());
-      const gross_piasters = monthGrossOf(request);
-      const teacherShare_piasters = teacherShare(
-        gross_piasters,
-        assessment.teacherShareRatePercent,
-      );
+      const gross_piasters = monthGrossOf(request, fee_piasters);
+      const { teacherSharePercent, halfReleasePercent } = request.rates;
+      const teacherShare_piasters = teacherShare(gross_piasters, teacherSharePercent);
       const refused = dependencies.paymentMode === 'live' && recipientRef === null;
       const expiresAt = new Date(addMinutes(at, ttlMinutes));
       const paymentId = await insertAutomaticOrder(tx, {
@@ -207,9 +217,9 @@ export function createAutomaticCharges(
         gross_piasters,
         currency: ORDER_CURRENCY,
         expiresAt,
-        teacherShareRatePercent: assessment.teacherShareRatePercent,
+        teacherShareRatePercent: teacherSharePercent,
         teacherShare_piasters,
-        halfReleaseRatePercent: assessment.halfReleaseRatePercent,
+        halfReleaseRatePercent: halfReleasePercent,
         instalmentMonth,
         attempt,
         status: refused ? 'failed' : 'created',
@@ -303,13 +313,29 @@ function settledOutcomeOf(order: {
   }
 }
 
-/** The month's gross: its sessions (4, or what is left in the last month) at the per-session price. */
-function monthGrossOf(request: AutomaticChargeRequest): Piasters {
-  const before = SESSIONS_PER_PROGRAMME_MONTH * (request.instalmentMonth - 1);
-  const sessions = Math.min(SESSIONS_PER_PROGRAMME_MONTH, request.offerSessionCount - before);
-  if (sessions < 1) {
-    throw new RangeError(`Month ${String(request.instalmentMonth)} is past the offer's sessions`);
-  }
-  const sessionPrice_piasters = perSession(request.offerTotal_piasters, request.offerSessionCount);
-  return programmeOfferAmounts(sessionPrice_piasters, sessions).total_piasters;
+/**
+ * 006:T027 (FR-748; W-1 (b)): the assessment's fee as paid, the processed assessment order's gross
+ * where the assessment was `paid`; nothing where `free` or `none`, whose programmes have no such
+ * order and never read one.
+ */
+async function feeOf(
+  tx: Transaction,
+  request: Pick<AutomaticChargeRequest, 'enrollmentId' | 'assessmentKind'>,
+): Promise<Piasters> {
+  if (request.assessmentKind !== 'paid') return piasters(0);
+  return (await assessmentOrderOf(tx, request.enrollmentId)).gross_piasters;
+}
+
+/**
+ * The month's gross, 006:T027 (SRS DEC-117, FR-748; Q-5 (a)): `packages/money`'s month of the rest,
+ * the offer's total less the assessment's fee as paid, over the offer's sessions, 4 a month, the last
+ * month the exact remainder, as `programme.renew` takes it by hand. A month past the offer's is
+ * refused by `packages/money`.
+ */
+function monthGrossOf(request: AutomaticChargeRequest, fee_piasters: Piasters): Piasters {
+  return programmeMonthAmount(
+    shareLeft(request.offerTotal_piasters, [], fee_piasters),
+    request.offerSessionCount,
+    request.instalmentMonth,
+  );
 }

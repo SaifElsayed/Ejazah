@@ -25,6 +25,9 @@
 //
 // 003:T129 (SRS DEC-111; the owner's Q-1 (a), 2026-11-29; contracts/kernel.md, the make-up time's row)
 // widens it to `makeup_times`, after `availability_slots`: its statement, and that the role may run it.
+//
+// 006:T024 (B-FA; SRS DEC-115; the conflict check's §2.6) widens it to `free_assessment_offers`, after
+// `makeup_times` and before `slot_holds`: its statement, and that the role may run it.
 import { randomUUID } from 'node:crypto';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -73,6 +76,9 @@ describe('lockRows (T126, T005)', () => {
     // 003:T129 (SRS DEC-111; kernel.md, the make-up time's row): a teacher's make-up times, after the
     // weekly slots.
     'makeup_times',
+    // 006:T024 (B-FA; SRS DEC-115): a track's open free offer, after the make-up times and before
+    // the holds.
+    'free_assessment_offers',
     'slot_holds',
     'enrollments',
     'sessions',
@@ -241,6 +247,8 @@ describe(
       'availability_slots',
       // 003:T129 (SRS DEC-111).
       'makeup_times',
+      // 006:T024 (B-FA; SRS DEC-115).
+      'free_assessment_offers',
       'slot_holds',
       'enrollments',
       'payments',

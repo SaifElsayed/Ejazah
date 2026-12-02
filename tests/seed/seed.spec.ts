@@ -103,7 +103,8 @@ const SETTINGS: Record<string, unknown> = {
   rate_limit_admin_authentication_budget: { limit: 1000, window_seconds: 900 },
   rate_limit_provider_nonce_budget: { limit: 1000, window_seconds: 900 },
   // Phase 2 (T002): data-model.md §4 of specs/003-booking, in its order.
-  first_session_lead_hours: 24,
+  // 006:T035 (B-FA lane k, rule d; FR-765): 12, was 24.
+  first_session_lead_hours: 12,
   checkout_processing_poll_seconds: 2,
   checkout_confirming_poll_seconds: 30,
   checkout_confirming_poll_window_minutes: 10,
@@ -126,11 +127,13 @@ const SETTINGS: Record<string, unknown> = {
   makeup_fallback_lookback_days: 30,
   // 006:T002 (research R-515; SRS §3.14, DEC-92, DEC-93, DEC-94): the programme's eight, the switch
   // off and the fee unset.
-  programme_enabled: 0,
+  // 006:T034 (B-FA lane k, rule d; FR-764): «creating new packages», on.
+  programme_enabled: 1,
   assessment_price_piasters: 0,
   assessment_duration_minutes: 30,
   programme_offer_hours: 24,
-  programme_pay_rest_hours: 48,
+  // 006:T035 (B-FA lane k, rule d; FR-765): 72, was 48.
+  programme_pay_rest_hours: 72,
   programme_stop_request_days: 7,
   programme_renew_early_days: 3,
   programme_charge_retry_days: [1, 3, 5, 7],
@@ -138,6 +141,31 @@ const SETTINGS: Record<string, unknown> = {
   programme_charge_inquiry_tries: 6,
   // 006:T019 (SRS DEC-114, B-P4's conflict check Q-5 (b)): the reminder's hours before `payBy`.
   programme_pay_reminder_hours: 12,
+  // 006:T024 (B-FA; SRS §3.14, DEC-115 to DEC-118): the fourteen keys of the conflict check's §2.5.
+  recitation_programme_enabled: 1,
+  recitation_assessment_price_piasters: 0,
+  recitation_assessment_duration_minutes: 30,
+  assessment_teacher_share_percent: 70,
+  free_assessment_count_recitation: 1,
+  free_assessment_every_days_recitation: 1,
+  free_assessment_daily_cap_recitation: 20,
+  free_assessment_count_ijazah: 1,
+  free_assessment_every_days_ijazah: 1,
+  free_assessment_daily_cap_ijazah: 10,
+  assessment_reschedule_days: 7,
+  assessment_not_held_claim_hours: 48,
+  assessment_not_held_answer_hours: 48,
+  renewal_late_open_days: 7,
+  // 006:T025 (B-FA; SRS §3.14, DEC-115): the free offer's switch, per administrator.
+  rate_limit_free_offer_switch: { limit: 5, window_seconds: 3600 },
+  // 006:T029 (B-FA; SRS §3.14, DEC-118): the assessment's «did not happen» claim and answer.
+  rate_limit_assessment_not_held: { limit: 5, window_seconds: 3600 },
+  // 006:T029 (Q-s8): the cancel after the teacher's postponement.
+  assessment_no_time_cancel_days: 3,
+  // 006:T028 (SRS DEC-116): a recitation renewal's days to pay from its opening.
+  renewal_pay_days: 5,
+  // 006:T033 (SRS DEC-116, FR-763): bookAgain's switch, on by default.
+  book_again_enabled: 1,
   // Phase 3 (T001): data-model.md §4 of specs/004-sessions, in its order; `teacher_no_show_threshold`
   // is no longer planted. The default's, the four administrator limits' and the live channel's two
   // are the rows T062's and T063's specs read.
@@ -372,8 +400,8 @@ describe('the seed (T074)', () => {
           AND table_name <> '_prisma_migrations'`,
     );
     const others = rows.map((row) => row.table_name).filter((name) => !SEEDED_TABLES.has(name));
-    // 54 tables (T003, T094, T097, Phase 2's T004, Phase 3's T001, Phase 4's T001, 003:T105, 003:T112, 002:T174, 006:T001, 003:T129) less the three seeded ones.
-    expect(others).toHaveLength(51);
+    // 55 tables (T003, T094, T097, Phase 2's T004, Phase 3's T001, Phase 4's T001, 003:T105, 003:T112, 002:T174, 006:T001, 003:T129, 006:T024) less the three seeded ones.
+    expect(others).toHaveLength(52);
     for (const table of others) {
       const { rows: present } = await db.query(
         `SELECT 1 FROM ${pg.escapeIdentifier(table)} LIMIT 1`,
@@ -408,7 +436,10 @@ describe('the seed (T074)', () => {
     // + programme_charge_inquiry_tries (108 + 1). 006:T019 (SRS DEC-114): + programme_pay_reminder_hours
     // (109 + 1). 002:T184 (R3, DEC-99): + min_app_build (110 + 1). 003:T129 (SRS DEC-111):
     // + makeup_times_minimum and makeup_time_horizon_days (111 + 2). 003:T134 (Q-p-4 (a)):
-    // + makeup_fallback_lookback_days (113 + 1).
-    expect(counts).toEqual([{ subjects: '5', settings: '114', admins: '1' }]);
+    // + makeup_fallback_lookback_days (113 + 1). 006:T024 (B-FA; SRS DEC-115 to DEC-118): + the
+    // fourteen of the conflict check's §2.5 (114 + 14). 006:T025: + rate_limit_free_offer_switch (128 + 1).
+    // 006:T029: + rate_limit_assessment_not_held (129 + 1), + assessment_no_time_cancel_days (130 + 1).
+    // 006:T028: + renewal_pay_days (131 + 1). 006:T033: + book_again_enabled (132 + 1).
+    expect(counts).toEqual([{ subjects: '5', settings: '133', admins: '1' }]);
   });
 });

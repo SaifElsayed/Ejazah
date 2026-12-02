@@ -75,6 +75,8 @@ describe('the close hook’s card entry and log, bound in both processes (006:T0
       expect(calls.length).toBeGreaterThan(0);
       for (const properties of calls) {
         expect(properties.get('programmes')).toBe(
+          // PR #165 r1 Major 1: the close hook opens no renewal again (lane r's `renewal:` binding of
+          // 80402128 removed); the `advance-programmes` sweep opens it.
           '{ deleteProgrammeCard: payments.deleteProgrammeCard, log }',
         );
       }

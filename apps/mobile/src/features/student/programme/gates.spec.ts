@@ -109,7 +109,11 @@ describe('the renewal (FR-713a, FR-715, FR-716)', () => {
 
   it('paused: the renewal stays, and the line says since when', () => {
     const view = programmeViewOf(
-      programme({ state: 'paused', renewOpen: true, paused: { since: '2026-12-21T18:00:00.000Z' } }),
+      programme({
+        state: 'paused',
+        renewOpen: true,
+        paused: { since: '2026-12-21T18:00:00.000Z' },
+      }),
     );
     expect(view.renewal?.buttons).toEqual(['renewNow']);
     expect(view.pausedSince).toBe('2026-12-21T18:00:00.000Z');
@@ -182,7 +186,7 @@ describe('what the payments send (FR-713)', () => {
   });
 });
 
-describe('the reminder before the 48 hours end (FR-708, SRS DEC-114)', () => {
+describe('the reminder before the 72 hours end (FR-708, SRS DEC-114)', () => {
   // The offer Mon 23 Nov 18:00 Cairo, `payBy` Wed 25 Nov 18:00, the line from Wed 06:00 (12 h before).
   const PAY_BY = '2026-11-25T16:00:00.000Z';
   const FROM = '2026-11-25T04:00:00.000Z';

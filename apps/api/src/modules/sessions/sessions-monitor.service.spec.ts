@@ -124,6 +124,8 @@ interface WorldOptions {
   readonly requests?: readonly CancellationRequestRow[];
   readonly cases?: Awaited<ReturnType<SessionsMonitorStore['casesOf']>>;
   readonly disputed?: readonly string[];
+  // B-FA lane x (Q-a1): the programme's assessment, none unless a case sets it.
+  readonly assessment?: Awaited<ReturnType<EnrollmentSide['assessmentOf']>>;
 }
 
 function world(options: WorldOptions = {}) {
@@ -131,7 +133,12 @@ function world(options: WorldOptions = {}) {
   const asked: string[] = [];
   const logged: { fields: Record<string, unknown>; message: string }[] = [];
   const all = options.pages ?? [];
-  const enrollments: Pick<EnrollmentSide, 'enrollmentPage' | 'eventsOf' | 'enrollmentFor'> = {
+  const enrollments: Pick<
+    EnrollmentSide,
+    'enrollmentPage' | 'eventsOf' | 'enrollmentFor' | 'assessmentOf'
+  > = {
+    // B-FA lane x (rule d; Q-a1).
+    assessmentOf: async () => options.assessment ?? null,
     enrollmentPage: async (_tx, filter, cursor, batchSize): Promise<EnrollmentPage> => {
       pages.push({
         filter,
@@ -995,5 +1002,55 @@ describe('sessions.monitor.get (T024, FR-479; R-323 GAP-1, GAP-4; FR-439; FR-454
         message: 'An enrollment monitor read was refused',
       },
     ]);
+  });
+});
+
+// B-FA lane x (T031; Q-a1, the owner's «موافق», 2026-12-01; Q-10 (a)): the monitor's session carries
+// an agreed «did not happen» on it as the phone's `sessions.get` does (one rule, `notHeldAgreedOf`),
+// so the panel labels it «ماتمّتش (باتفاق الطرفين)» with the reason. Written first, run red.
+describe('sessions.monitor.get: the agreed «did not happen» (B-FA lane x, Q-a1)', () => {
+  const claim = (sessionId: string, answer: 'agreed' | 'refused' | null) => ({
+    state: 'awaiting_offer' as const,
+    kind: 'free' as const,
+    studentPostponedAt: null,
+    teacherPostponedAt: null,
+    claim: {
+      by: 'student' as const,
+      at: new Date('2026-11-03T16:00:00Z'),
+      reason: 'المعلم لم يدخل',
+      sessionId,
+      answer,
+      answeredAt: answer === null ? null : new Date('2026-11-04T09:00:00Z'),
+    },
+  });
+  const sessionsOf = async (assessment: ReturnType<typeof claim>) => {
+    const { monitor } = world({
+      pages: [item(1)],
+      sessions: [
+        session(1, '2026-11-03', 'cancelled_by_agreement'),
+        session(2, '2026-11-09', 'done'),
+      ],
+      assessment,
+    });
+    return (await monitor.get(tx, ADMIN, { enrollmentId: id(1) })).sessions;
+  };
+
+  it('carries the agreed claim on its session', async () => {
+    const [first] = await sessionsOf(claim(id(1), 'agreed'));
+    expect(first?.notHeldAgreed).toEqual({
+      by: 'student',
+      reason: 'المعلم لم يدخل',
+      answeredAt: '2026-11-04T09:00:00.000Z',
+    });
+  });
+
+  it('carries nothing on the other session', async () => {
+    const [, second] = await sessionsOf(claim(id(1), 'agreed'));
+    expect(second).not.toHaveProperty('notHeldAgreed');
+  });
+
+  it('carries nothing for a refused claim', async () => {
+    const [first] = await sessionsOf(claim(id(1), 'refused'));
+    expect(first).not.toHaveProperty('notHeldAgreed');
   });
 });

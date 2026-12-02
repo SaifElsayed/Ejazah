@@ -6,6 +6,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Database } from '../../platform/db/prisma.repository.js';
 import {
+  accountCreatedAt,
   displayNamesOf,
   userDirectoryPage,
   userRecordOf,
@@ -238,5 +239,25 @@ describe('userDirectoryPage and userRecordOf (T058 of specs/004-sessions)', () =
   it('answers null for no such user', async () => {
     const findUnique = vi.fn(async () => null);
     expect(await userRecordOf(deletedClient({ findUnique }), USER)).toBeNull();
+  });
+});
+
+// 006:T026 of specs/006-programme (B-FA; SRS DEC-115; Q-3 (a)): the live account's creation, read
+// by booking's «days_from_signup» period; a deleted or unknown person null. Over a scripted client.
+describe('accountCreatedAt (006:T026)', () => {
+  it('reads the live account’s created_at', async () => {
+    const created = new Date('2026-11-28T09:30:00Z');
+    const findFirst = vi.fn(async () => ({ createdAt: created }));
+    const tx = { user: { findFirst } } as never;
+    await expect(accountCreatedAt(tx, USER)).resolves.toEqual(created);
+    expect(findFirst).toHaveBeenCalledWith({
+      where: { id: USER, deletedAt: null },
+      select: { createdAt: true },
+    });
+  });
+
+  it('answers null for a person not there or deleted', async () => {
+    const tx = { user: { findFirst: vi.fn(async () => null) } } as never;
+    await expect(accountCreatedAt(tx, USER)).resolves.toBeNull();
   });
 });

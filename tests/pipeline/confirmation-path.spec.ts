@@ -47,7 +47,13 @@
 // administrator's reopen of a programme an approved stop closed, `cancelled` `programme_stopped` of
 // an enrollment a payment once confirmed back to `confirmed`, only `status` there through the
 // `enrollment` delegate, never `confirmed_at`; its one reach, the reopen's store in
-// `programme-requests.service.ts`, read below as `markOrderConfirmed`'s is. Everything else is refused.
+// `programme-requests.service.ts`, read below as `markOrderConfirmed`'s is. And (006:T026 of
+// specs/006-programme; SRS DEC-115, FR-743; the owner's Q-f1 (a) of 2026-12-01, recorded in track
+// 2's `b-fa\owner-answers.md`, «Lane f questions»; this file approved as lane f's outside file) the
+// free assessment's confirm with no order: the second call of `markConfirmed`, inside
+// `confirmation.service`'s `confirmFreeEnrollment`, which writes no `confirmed` event and no push
+// (no payment exists to show confirmed); its one reach, `free-assessment.service.ts`' `bookFree`,
+// read below by name (T028's `bookAgain` joins it there). Everything else is refused.
 // The real tree must show exactly those sites, so a scanner that saw nothing could not pass.
 //
 // NOT SEEN (the reviewer's, R-HONEST-1's second mechanism). A `status` key whose value is a variable
@@ -86,6 +92,13 @@ const SIDE_REPOSITORY = `${BOOKING}/enrollment-side.repository.ts`;
 const SIDE_SERVICE = `${BOOKING}/enrollment-side.service.ts`;
 /** 006:T006: payments' repository, where an order's own marker is written (this file's head). */
 const PAYMENTS_REPOSITORY = 'apps/api/src/modules/payments/payments.repository.ts';
+/** 006:T026: the free assessment's confirm with no order, and its one reach (this file's head). */
+const FREE_CONFIRM = 'confirmFreeEnrollment';
+const FREE_SERVICE = `${BOOKING}/free-assessment.service.ts`;
+// 006:T028 (Q-r5 (i)): the other two no-order confirm paths.
+const BOOK_AGAIN_SERVICE = `${BOOKING}/book-again.service.ts`;
+const RENEWALS_SERVICE = `${BOOKING}/renewals.service.ts`;
+const RENEWALS_REPOSITORY = `${BOOKING}/renewals.repository.ts`;
 /** 006:T017: the reopen's writer of the status, and its one reach (this file's head). */
 const REOPEN_WRITER = 'reopenStoppedEnrollment';
 const REOPEN_SERVICE = `${BOOKING}/programme-requests.service.ts`;
@@ -131,10 +144,18 @@ export function allowed(site: Site): boolean {
         (site.path === SIDE_REPOSITORY &&
           site.within === REOPEN_WRITER &&
           site.column === 'status' &&
+          site.delegate === 'enrollment') ||
+        // 006:T028 (Q-r5 (i)): the renewal writer, a no-order confirm path (`NO_ORDER_CONFIRM_PATHS`).
+        (site.path === RENEWALS_REPOSITORY &&
+          site.within === 'insertRenewal' &&
           site.delegate === 'enrollment')
       );
     case 'markConfirmed':
-      return site.path === SERVICE && site.within === 'confirmEnrollment';
+      return (
+        site.path === SERVICE &&
+        // 006:T026 (Q-f1 (a)): the free assessment's confirm with no order (this file's head).
+        (site.within === 'confirmEnrollment' || site.within === FREE_CONFIRM)
+      );
     case 'restoreEnrollment':
       return site.path === SIDE_SERVICE && site.within === 'restore';
     case 'confirmEnrollment':
@@ -1290,6 +1311,8 @@ describe('the repository’s confirmation path (R-HONEST-1, FR-366, SC-307)', ()
         `write ${REPOSITORY} markConfirmed`,
         `write ${REPOSITORY} markConfirmed`,
         `markConfirmed ${SERVICE} confirmEnrollment`,
+        // 006:T026 (Q-f1 (a)): the free assessment's confirm with no order.
+        `markConfirmed ${SERVICE} ${FREE_CONFIRM}`,
         `confirmEnrollment ${ENTRY} -`,
         // 005:T016 (rule d): the job's one reach, inside the steps' builder that hands booking the pushes' port.
         `confirmEnrollment ${JOB} confirmationStepsOf`,
@@ -1299,6 +1322,9 @@ describe('the repository’s confirmation path (R-HONEST-1, FR-366, SC-307)', ()
         `write ${PAYMENTS_REPOSITORY} markOrderConfirmed`,
         // 006:T017 (Q-e1 (a)): the reopen's status write.
         `write ${SIDE_REPOSITORY} ${REOPEN_WRITER}`,
+        // 006:T028 (Q-r5 (i)): the renewal writer, its status and its confirmation instant.
+        `write ${RENEWALS_REPOSITORY} insertRenewal`,
+        `write ${RENEWALS_REPOSITORY} insertRenewal`,
       ].sort(),
     );
   });
@@ -1309,6 +1335,30 @@ describe('the repository’s confirmation path (R-HONEST-1, FR-366, SC-307)', ()
       `${SIDE_REPOSITORY} ${REOPEN_WRITER}`,
       `${REOPEN_SERVICE} -`,
       `${REOPEN_SERVICE} programmeReopenStoreOver`,
+    ]);
+  });
+
+  // 006:T026 (SRS DEC-115, FR-743; the owner's Q-f1 (a) of 2026-12-01): the free confirm is reached
+  // by the free booking alone, inside the free assessment's services; booking's entry exports none.
+  // 006:T028 (B-FA; SRS DEC-116, FR-754, FR-761; the owner's Q-r5 (i) of 2026-12-01): ONE named list of
+  // every path that confirms an enrollment with no order: the free booking and `bookAgain` through
+  // `confirmFreeEnrollment` (a hold converted), the renewal writer through `insertRenewal` (written
+  // `confirmed` at its opening). None shows a payment as paid; each payment stays the signed webhook's.
+  const NO_ORDER_CONFIRM_PATHS = {
+    'the free booking': [`${FREE_SERVICE} -`, `${FREE_SERVICE} createFreeAssessmentServices`],
+    bookAgain: [`${BOOK_AGAIN_SERVICE} -`, `${BOOK_AGAIN_SERVICE} createBookAgainServices`],
+    'the renewal writer': [`${RENEWALS_SERVICE} -`, `${RENEWALS_SERVICE} createRenewals`],
+  } as const;
+
+  it('has three no-order confirm paths, each named: the free booking, bookAgain, the renewal writer', () => {
+    expect(identifierSites(files, FREE_CONFIRM)).toEqual([
+      ...NO_ORDER_CONFIRM_PATHS.bookAgain,
+      `${SERVICE} ${FREE_CONFIRM}`,
+      ...NO_ORDER_CONFIRM_PATHS['the free booking'],
+    ]);
+    expect(identifierSites(files, 'insertRenewal')).toEqual([
+      `${RENEWALS_REPOSITORY} insertRenewal`,
+      ...NO_ORDER_CONFIRM_PATHS['the renewal writer'],
     ]);
   });
 

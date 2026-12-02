@@ -265,6 +265,9 @@ enum CancellationReason {
   offer_lapsed
   assessment_refused
   programme_stopped
+  // 006:T024 (B-FA; SRS DEC-118; ERD changelog row 89): the student's «no suitable time» after the
+  // teacher postponed the assessment closes the programme; committed before any use (55P04).
+  assessment_not_suitable
 
   @@map("cancellation_reason")
 }
@@ -357,6 +360,63 @@ enum ProgrammeRequestStatus {
   extended
 
   @@map("programme_request_status")
+}
+
+// 006:T024 (B-FA; SRS DEC-115, DEC-116; ERD changelog row 87, §15 rule 89): how a programme's
+// assessment was taken. `paid` through the gateway (every programme before B-FA); `free` on a free
+// offer (`free_offer_id` set); `none`, a later recitation package with the same teacher, with no
+// session 1.
+enum AssessmentKind {
+  paid
+  free
+  none
+
+  @@map("assessment_kind")
+}
+
+// 006:T024 (SRS DEC-115; ERD changelog row 86, §15 rule 88): why a free offer ended: an
+// administrator's turn-off, or its end date reached (the `end-free-offers` job).
+enum FreeOfferEndReason {
+  admin
+  end_date
+
+  @@map("free_offer_end_reason")
+}
+
+// 006:T024 (SRS DEC-115, the owner's Q-2 (c); ERD changelog row 86): a free offer's period, chosen at
+// its turn-on and fixed for the offer: every student until the same day (the offer's start plus its
+// days), each student the days from the account's creation, or no period.
+enum FreeOfferPeriodMode {
+  same_day_for_all
+  days_from_signup
+  none
+
+  @@map("free_offer_period_mode")
+}
+
+// 006:T024 (SRS DEC-115, DEC-118; ERD changelog row 87, §15 rule 89): why a counted free assessment
+// was given back to the student: the teacher's or an administrator's cancellation, the teacher absent
+// twice, or the teacher's postponement with no suitable time. 006:T025 (the owner's Q-f5 (b) of
+// 2026-12-01; migration `20261201012010_free_return_admin_returned`): `admin_returned`, an
+// administrator's return by hand (`freeOffers.returnAllowance`), at the end.
+enum FreeReturnReason {
+  teacher_cancelled
+  admin_cancelled
+  teacher_absent
+  teacher_postponed_no_time
+  admin_returned
+
+  @@map("free_return_reason")
+}
+
+// 006:T024 (SRS DEC-118; the owner's Q-d4 (a) of 2026-12-01; ERD changelog row 89, §15 rule 91): the
+// other party's answer to «the session did not happen»: agreed (a new time, nothing counted) or
+// refused.
+enum NotHeldAnswer {
+  agreed
+  refused
+
+  @@map("not_held_answer")
 }
 
 // Phase 1 (T012, ADR 0018 D1): every package has a track, and the enrollment keeps it in its
@@ -576,6 +636,9 @@ enum ShareReleaseMilestone {
   // 003:T125 (SRS DEC-104; ERD changelog row 77): an administrator's direct end on the student's
   // stop, a student's deletion by an administrator and a gender correction.
   direct_end
+  // 006:T032 (B-FA; SRS DEC-120; ERD changelog row 91, §15 rule 94): an administrator's excused
+  // release on a recitation teacher's dropout.
+  dropout_excused
 
   @@map("share_release_milestone")
 }

@@ -1,4 +1,6 @@
 // PUBLIC ENTRY of the catalog module (T017). Other modules import this file and nothing below it (R-API-3).
+import type { PackageTrack } from '@ijazah/contracts';
+
 import { clockTimestamp } from '../../platform/db/db-clock.js';
 import type { Database, Transaction } from '../../platform/db/prisma.repository.js';
 import { transactionsOver } from '../../platform/db/transaction.repository.js';
@@ -29,6 +31,7 @@ import { foldedTexts } from '../../platform/db/folded-name.js';
 import {
   accountTimezone,
   decideApplication,
+  displayNamesOf,
   isApprovedTeacher,
   isPublishedTeacher,
   lockAccount,
@@ -75,22 +78,14 @@ import {
 } from './makeup-times.service.js';
 import {
   changePackage,
-  deactivatePreProgrammeIjazah,
   lockProgrammeSwitch,
   holdsSubject,
   insertPackage,
-  lockPackageOwners,
   packageOf,
   packagesOf,
   peerPackagesOf,
-  preProgrammeIjazahOwners,
 } from './packages.repository.js';
-import {
-  PackagesService,
-  type PackagesStore,
-  type PreProgrammeRetirementStore,
-  retirePreProgrammeIjazahPackages as retireOver,
-} from './packages.service.js';
+import { PackagesService, type PackagesStore } from './packages.service.js';
 import { SubjectsRepository } from './subjects.repository.js';
 import { type SubjectsReader, SubjectsService } from './subjects.service.js';
 import { signatureOf, writeSignature } from './teacher-signature.repository.js';
@@ -210,6 +205,8 @@ function slotsStoreOver(database: Database): SlotsStore {
     updateSlot,
     // 003:T129: the kept make-up times, which the overlap and the minimum read.
     keptMakeupTimesOf,
+    // 006:T028: the student's name on a renewal's hold.
+    displayNamesOf,
   };
 }
 
@@ -288,19 +285,10 @@ export const packagesStore: PackagesStore = {
 export { PackagesService };
 
 /**
- * 006:T002 (SRS DEC-110; the note under T002, Q-3 (a)(a)): the programme's switch turned on
- * deactivates every old-style ijazah-track package (`is_programme = false`), on the setting
- * change's transaction `tx`, the owners' accounts locked first; answers how many. The admin
- * module's `settings.update` calls it on the turn from 0 to 1 and records the count.
+ * 006:T028 (B-FA; SRS DEC-116, FR-752): each track's programme switch key; the admin module's
+ * `settings.update` tells a turn-on by it.
  */
-export const preProgrammeRetirementStore: PreProgrammeRetirementStore = {
-  preProgrammeIjazahOwners,
-  lockAccounts: lockPackageOwners,
-  deactivatePreProgrammeIjazah,
-};
-export function retirePreProgrammeIjazahPackages(tx: Transaction): Promise<number> {
-  return retireOver(preProgrammeRetirementStore, tx);
-}
+export { PROGRAMME_ENABLED_SETTINGS } from './packages.service.js';
 /** 006:T002: the switch's key, which `teacher.packages.update` and the admin module read. */
 export { PROGRAMME_ENABLED_SETTING } from './packages.service.js';
 /**
@@ -377,6 +365,10 @@ export {
   type ProgrammeAvailability,
   programmeAvailabilityOf,
 } from './packages.service.js';
+/** 006:T025 and T026 (B-FA; SRS DEC-115, DEC-116; Q-12 (a)): each track's own assessment fee. */
+export { ASSESSMENT_PRICE_SETTINGS, assessmentFeeOf } from './packages.service.js';
+/** 006:T028 (B-FA; SRS DEC-116, FR-752): each track's switch, read at the request. */
+export { switchOnOf } from './packages.service.js';
 /**
  * A teacher's package by its id, with its subject, track and price, on the caller's transaction:
  * the checkout's payment summary (T036, FR-358). Null for an unknown id and for another teacher's.

@@ -201,6 +201,37 @@ describe('TeacherDues («مستحقاتي»)', () => {
     },
   );
 
+  // 006:T032 (SRS DEC-120, FR-762; the owner's «موافق الباقي» of 2026-12-01): an administrator's excused
+  // release on a recitation teacher's dropout, 822.50 on 12 × 200, fee 300, 5 taken. A cancelled one
+  // never reaches the phone: the server leaves it out of the dues.
+  it('names an excused release on the teacher’s own dropout («باقة أُنهيت بانسحابك: صرف بعذر», `dropout_excused`)', async () => {
+    get.mockResolvedValue({
+      ...dues,
+      held_piasters: 0,
+      paid_piasters: 0,
+      releases: [
+        {
+          part: 'dropout_excused',
+          amount_piasters: 82_250,
+          state: 'due',
+          fallsDueAt: DUE_AT,
+          waitsForCase: false,
+        },
+      ],
+      deductions: [],
+    });
+    await inBothDirections(
+      withQueries(() => <TeacherDues />),
+      async (_rendered, direction) => {
+        expect(
+          await screen.findByText(said(direction, 'money.dues.part.dropoutExcused')),
+        ).toBeTruthy();
+        expect(screen.getByText(pounds(direction, piasters(82_250)))).toBeTruthy();
+        expect(screen.getByText(said(direction, 'money.dues.dueAwaiting'))).toBeTruthy();
+      },
+    );
+  });
+
   it('draws «عليه»: his own share of each refund, with the reason when one is given', async () => {
     await inBothDirections(
       withQueries(() => <TeacherDues />),

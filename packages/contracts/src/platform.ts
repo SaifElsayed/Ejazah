@@ -50,9 +50,23 @@ export const publicConfigOutput = z.object({
   /**
    * B-P4 round 2 (the owner's delegation to the review session, 2026-11-25; Q-B1 (a); SRS §3.14,
    * DEC-94): the programme's switch, `programme_enabled` 1, so the phone shows the programme's
-   * entries only while it is on. Additive (R-API-9).
+   * entries only while it is on. Additive (R-API-9). 006:T034 (FR-764): every package is a programme
+   * one, so it is always true; creation is `packageCreation`'s.
    */
   programmeEnabled: z.boolean(),
+  /**
+   * 006:T034 (B-FA lane k; FR-764; the review session's decision of 2026-12-01): whether a teacher may
+   * create a new package in each track now, the creation switches `programme_enabled` (`ijazah`) and
+   * `recitation_programme_enabled` (`recitation`), so the phone disables «create package» before a
+   * press. Replaces lane x's unreleased `recitationProgrammeEnabled`. Additive (R-API-9).
+   */
+  packageCreation: z.object({ ijazah: z.boolean(), recitation: z.boolean() }).optional(),
+  /**
+   * 006:T028 amended (B-FA lane r2; the review session's rule, 2026-12-01): `renewal_pay_days`, a
+   * recitation renewal's days to pay from its opening, so the phone says «محجوزًا له {days}». Additive
+   * (R-API-9).
+   */
+  renewalPayDays: z.int().positive().optional(),
 });
 
 export type PublicConfig = z.infer<typeof publicConfigOutput>;

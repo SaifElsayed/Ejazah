@@ -6,8 +6,12 @@
 // cancellation request (T041) and the dispute (T042), identical for both roles, and the teacher's
 // answer to a counter-proposal (T044). Each reads the session itself (`sessions.get`, cached) and
 // draws nothing when it has nothing to show.
+//
+// 006:T030 (B-FA; SRS DEC-118; FR-755, FR-756): the assessment's panel (`AssessmentPanel`): its
+// postponement and «الجلسة لم تتم».
 import { useLocalSearchParams } from 'expo-router';
 
+import { AssessmentPanel } from '../../../shared/assessment';
 import { PreSessionScreen } from '../../../shared/room';
 import { CancellationPanel, DisputePanel } from '../../../shared/sessions';
 import { TEACHER_ROOM_ROUTE } from '../api';
@@ -21,6 +25,7 @@ export function TeacherPreSession() {
       <CancellationPanel sessionId={sessionId} />
       <DisputePanel sessionId={sessionId} />
       <CounterAnswerPanel sessionId={sessionId} />
+      <AssessmentPanel sessionId={sessionId} viewer="teacher" />
     </PreSessionScreen>
   );
 }

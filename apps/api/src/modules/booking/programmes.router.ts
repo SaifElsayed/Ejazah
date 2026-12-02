@@ -15,9 +15,16 @@
 // payments' checkout, which owns the orders and the gateway (R-208), with the session's account and
 // gender and the request's log for its refusals' lines (`chat.router.ts`' precedent). Keyed (scope
 // `programme.pay`). Another student's enrollment answers NOT_FOUND.
+//
+// 006:T028 amended (B-FA lane r2; SRS DEC-116's note of 2026-12-01; the owner's «لا انا عايز زر
+// التجديد يكون لكل اشتراك»): `programme.setRenewal`, the teacher kind admitting an approved teacher, as
+// the offer; keyed (scope `programme.setRenewal`); the service handed the session's own account and
+// the request's log for its refusals' lines. Another teacher's enrollment answers NOT_FOUND. It
+// replaces the package's `teacher.packages.setRenewal` (never released).
 import {
   programmeActionInput,
   programmeActionOutput,
+  programmeAssessmentEndOutput,
   programmeCheckoutOutput,
   programmeGetInput,
   programmeGetOutput,
@@ -27,6 +34,8 @@ import {
   programmeRenewInput,
   programmeRequestInput,
   programmeRequestOutput,
+  programmeSetRenewalInput,
+  programmeSetRenewalOutput,
 } from '@ijazah/contracts';
 
 import { defaultRateLimits } from '../../platform/guards/rate-limit.guard.js';
@@ -50,6 +59,21 @@ export const programmesRouter = createAppRouter({
   ),
   // 006:T008 (FR-706, R-505; contracts/app-surface.md `programme.cancel`): the student kind; the
   // student's own programme before any payment of the rest, keyed (`programme.cancel`).
+  // 006:T029 (SRS DEC-118's note; FR-757's and FR-758's notes; lane s's Q-s4 (a)): the student's
+  // end of an assessment that will not happen, keyed (`programme.noSuitableTime`,
+  // `programme.requestRefund`), the student kind, the signed-in default limit.
+  noSuitableTime: studentProcedure({
+    input: programmeActionInput,
+    output: programmeAssessmentEndOutput,
+  }).mutation(({ ctx, input }) =>
+    ctx.services.booking.programme.noSuitableTime(ctx.caller.userId, input, ctx.live),
+  ),
+  requestRefund: studentProcedure({
+    input: programmeActionInput,
+    output: programmeAssessmentEndOutput,
+  }).mutation(({ ctx, input }) =>
+    ctx.services.booking.programme.requestRefund(ctx.caller.userId, input, ctx.live),
+  ),
   cancel: studentProcedure({ input: programmeActionInput, output: programmeActionOutput }).mutation(
     ({ ctx, input }) => ctx.services.booking.programme.cancel(ctx.caller.userId, input, ctx.live),
   ),
@@ -105,5 +129,14 @@ export const programmesRouter = createAppRouter({
       input,
       ctx.log,
     ),
+  ),
+
+  // 006:T028 amended (B-FA lane r2): the teacher's renewal switch of one recitation enrollment.
+  setRenewal: teacherProcedure({
+    admits: 'approved',
+    input: programmeSetRenewalInput,
+    output: programmeSetRenewalOutput,
+  }).mutation(({ ctx, input }) =>
+    ctx.services.booking.programme.setRenewal(ctx.caller.userId, input, ctx.log),
   ),
 });

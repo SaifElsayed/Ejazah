@@ -118,8 +118,9 @@ const ACTION_TEXT: Readonly<Record<string, MessageKey>> = {
   // 005:T024 (B49; FR-624): the settings page's read, on the reader, and its change, on the key.
   'settings.listed': 'admin.audit.actions.settings.listed',
   'setting.changed': 'admin.audit.actions.settings.changed',
-  // 006:T002 (SRS DEC-110, Q-3 (a)(a)): the programme's switch turned on deactivates the old ijazah
-  // packages, its own entry on the switch's key, so no new target type.
+  // 006:T002 (SRS DEC-110, Q-3 (a)(a)): the programme's switch turned on deactivated the old ijazah
+  // packages, its own entry on the switch's key, so no new target type. PR #165 r1 nit 2: T034
+  // removed that write; the label stays for the rows already in the append-only log.
   'packages.retired_by_switch': 'admin.audit.actions.settings.retiredBySwitch',
   // 003:T105 (track 2, B-M2; SRS DEC-89): «تحويلات المعلمين», its two reads and the mark «تم الصرف»,
   // each on the reader or the teacher (`admin`, `user`), so no new target type.
@@ -142,6 +143,18 @@ const ACTION_TEXT: Readonly<Record<string, MessageKey>> = {
   // and on the enrollment.
   'programmes.listed': 'admin.audit.actions.programmesListed',
   'programmes.viewed': 'admin.audit.actions.programmesViewed',
+  // 006:T031 (B-FA; FR-759): the free offers' list, switch and end on its date (by the administrator
+  // who set it, Q-f4), on the reader (`admin`); the two corrections of a student's free assessment,
+  // on the enrollment.
+  'free_offers.listed': 'admin.audit.actions.freeOffers.listed',
+  'free_offer.started': 'admin.audit.actions.freeOffers.started',
+  'free_offer.ended': 'admin.audit.actions.freeOffers.ended',
+  'free_offer.ended_on_date': 'admin.audit.actions.freeOffers.endedOnDate',
+  'free_offer.allowance_returned': 'admin.audit.actions.freeOffers.allowanceReturned',
+  'free_offer.allowance_counted_again': 'admin.audit.actions.freeOffers.allowanceCountedAgain',
+  // 006:T032 (B-FA; SRS DEC-120, FR-762): the excused release's add and cancel, on the teacher.
+  'payout_release.excused_added': 'admin.money.audit.payoutReleaseExcusedAdded',
+  'payout_release.excused_cancelled': 'admin.money.audit.payoutReleaseExcusedCancelled',
 };
 
 const TARGET_TEXT: Readonly<Record<AuditRow['targetType'], MessageKey>> = {

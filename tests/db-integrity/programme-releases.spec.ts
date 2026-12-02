@@ -5,12 +5,14 @@
 // only that enrollment's rows.
 //
 // The worked numbers: an offer of 4 sessions × 250 EGP = 1,000 EGP (100,000 pt), the assessment's
-// fee 500 EGP (50,000 pt, share 35,000), month 1 1,000 EGP (share 70,000), the share 70 %, the half
-// 25 %; the snapshot's count N + 1 = 5, the half at 3.
+// fee 500 EGP (50,000 pt, share 35,000), month 1 after the fee (1,000 − 500) = 500 EGP (share 35,000;
+// 006:T027, SRS DEC-117), the share 70 %, the half 25 %; the snapshot's count N + 1 = 5, the half at
+// the 2nd of the 4 offer sessions (the assessment never counted).
 // - An offer lapsed while its `pay_blocked` item is open: no release; once the item is withdrawn,
 //   the assessment's 350 EGP.
-// - Continued by months: the half 25 % × 70 % × (100,000 + 50,000) = 26,250 pt; capped at the paid
-//   orders' shares (105,000) less a stop's 90,000 already written: 15,000 pt.
+// - Continued by months: the half 25 % × 70 % × the offer's 100,000 = 17,500 pt (006:T027: the fee
+//   not in the base); capped at the paid orders' shares (70,000) less a stop's 60,000 already
+//   written: 10,000 pt.
 //
 // Observed red: the item's case under M-E1 (the `pay_blocked` gate dropped), the cap's case under
 // M-E5 (the cap dropped), each restored and `cmp`-checked.
@@ -170,6 +172,11 @@ async function programmeWorld(asked: ProgrammeWorld) {
     data: lapsed
       ? {
           enrollmentId,
+          // 006:T024 (rule d): the track and the rates every programme carries.
+          track: 'ijazah_track',
+          teacherSharePercent: 70,
+          assessmentTeacherPercent: 70,
+          halfReleasePercent: 25,
           state: 'closed',
           offeredAt: new Date('2026-10-02T07:00:00Z'),
           payByAt: new Date('2026-10-04T07:00:00Z'),
@@ -178,6 +185,11 @@ async function programmeWorld(asked: ProgrammeWorld) {
         }
       : {
           enrollmentId,
+          // 006:T024 (rule d): the track and the rates every programme carries.
+          track: 'ijazah_track',
+          teacherSharePercent: 70,
+          assessmentTeacherPercent: 70,
+          halfReleasePercent: 25,
           state: 'active',
           offeredAt: new Date('2026-10-02T07:00:00Z'),
           payByAt: new Date('2026-10-04T07:00:00Z'),
@@ -203,7 +215,7 @@ async function programmeWorld(asked: ProgrammeWorld) {
     })),
   });
   const assessmentId = await order(enrollmentId, 'assessment', 50_000, 35_000);
-  if (!lapsed) await order(enrollmentId, 'instalment', 100_000, 70_000);
+  if (!lapsed) await order(enrollmentId, 'instalment', 50_000, 35_000);
   const item = lapsed
     ? await database.programmeRequest.create({
         data: { enrollmentId, teacherUserId: teacherId, kind: 'pay_blocked', status: 'open' },
@@ -275,22 +287,22 @@ describe('the programme’s releases over the real tables (006:T011)', () => {
     expect(await releasesOf(w.enrollmentId)).toEqual([['assessment', 35_000]]);
   });
 
-  it('writes the half by months once the student continued: 25 % × 70 % × (1,000 + 500 EGP) = 262.50 EGP', async () => {
+  it('006:T027 red first: writes the half by months once the student continued: 25 % × 70 % × the offer’s 1,000 EGP = 175 EGP, the fee not in the base', async () => {
     const w = await programmeWorld({ kind: 'continued' });
 
     await sweep(w.enrollmentId, w.assessmentId);
 
-    expect(await releasesOf(w.enrollmentId)).toEqual([['ijazah_half', 26_250]]);
+    expect(await releasesOf(w.enrollmentId)).toEqual([['ijazah_half', 17_500]]);
   });
 
-  it('caps the half at the paid orders’ shares less the releases written: 105,000 − 90,000 = 15,000 pt', async () => {
-    const w = await programmeWorld({ kind: 'continued', stopReleased: 90_000 });
+  it('caps the half at the paid orders’ shares less the releases written: 70,000 − 60,000 = 10,000 pt', async () => {
+    const w = await programmeWorld({ kind: 'continued', stopReleased: 60_000 });
 
     await sweep(w.enrollmentId, w.assessmentId);
 
     expect(await releasesOf(w.enrollmentId)).toEqual([
-      ['programme_stopped', 90_000],
-      ['ijazah_half', 15_000],
+      ['programme_stopped', 60_000],
+      ['ijazah_half', 10_000],
     ]);
   });
 });

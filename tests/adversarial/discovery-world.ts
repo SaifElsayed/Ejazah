@@ -80,6 +80,9 @@ import { afterAll } from 'vitest';
 import {
   createBookingServices,
   createDiscoveryServices,
+  // 006:T026 (B-FA): `booking.assessment`, bound as `main.ts` binds it.
+  createBookAgainServices,
+  createFreeAssessmentServices,
   createEnrollmentSide,
   createOngoingEnrollments,
   // 005:T011 (Q-X1): the `Pairings` bodies.
@@ -120,6 +123,8 @@ import {
   // 006:T018: `programme.get`'s payments reads, as `main.ts` binds them.
   createProgrammePayee,
   orderStandingsOf,
+  // 006:T026 (B-FA): Pay's check of a payable programme order, as `main.ts` hands it in.
+  payableProgrammeOrderAmong,
   PAYMENT_WEBHOOK_PATH,
   programmeCardOf,
   programmeMonthOrdersOf,
@@ -134,6 +139,8 @@ import {
 } from '../../apps/api/src/modules/moderation/index.js';
 import {
   createSessionsServices,
+  // 006:T026 (B-FA): the free assessment's session 1, as `main.ts` hands it in.
+  generateForEnrollment,
   partyOfSession,
   sessionsStore,
 } from '../../apps/api/src/modules/sessions/index.js';
@@ -178,8 +185,15 @@ import {
   unusedVerificationServices,
 } from '../../apps/api/src/surfaces/services.fixtures.js';
 import type {
+  // 006:T026 (B-FA): `booking.assessment`'s types.
+  BookAgainInput,
+  BookAgainOutput,
+  BookFreeInput,
+  BookFreeOutput,
   BookingSlotsInput,
   BookingSlotsOutput,
+  FreeStatusInput,
+  FreeStatusOutput,
   // 005:T009 (rule d): the `certificates` procedures' types.
   CertificatesLinkInput,
   CertificatesLinkOutput,
@@ -219,6 +233,12 @@ import type {
   IjazahRequestsSendOutput,
   ProgrammeActionInput,
   ProgrammeActionOutput,
+  // 006:T029 (B-FA, rule d): the assessment's two ends and «did not happen».
+  ProgrammeAssessmentEndOutput,
+  SessionsAssessmentNotHeldAnswerInput,
+  SessionsAssessmentNotHeldAnswerOutput,
+  SessionsAssessmentNotHeldClaimInput,
+  SessionsAssessmentNotHeldClaimOutput,
   ProgrammeCheckoutOutput,
   ProgrammeGetInput,
   ProgrammeGetOutput,
@@ -228,6 +248,9 @@ import type {
   ProgrammeRenewInput,
   ProgrammeRequestInput,
   ProgrammeRequestOutput,
+  // B-FA lane r2 (rule d): the renewal switch per enrollment.
+  ProgrammeSetRenewalInput,
+  ProgrammeSetRenewalOutput,
   SessionsCancellationAnswerInput,
   SessionsCancellationAnswerOutput,
   SessionsCancellationRequestInput,
@@ -432,7 +455,7 @@ export function excludedFrom(world: World, gender: Gender): SeededTeacher[] {
 }
 
 /** The seeded values of `prisma/seed.ts` the surface reads (data-model §4). */
-const SETTINGS: Readonly<Record<string, unknown>> = {
+const SETTINGS: Record<string, unknown> = {
   discovery_page_size: 20,
   // 006:T004: the programme open (seeded off and 0), so programme packages are shown and attacked.
   programme_enabled: 1,
@@ -462,6 +485,19 @@ const SETTINGS: Readonly<Record<string, unknown>> = {
   programme_pay_reminder_hours: 12,
   // 003:T104 (ADR 0025 D1): the teacher's share setting, read when an order is created.
   teacher_share_percent: 70,
+  // 006:T026 (B-FA; SRS §3.14, DEC-115, DEC-117): the free booking's numbers and the rates it starts
+  // a programme with (the seed's), read before its transaction.
+  assessment_teacher_share_percent: 70,
+  ijazah_half_release_percent: 25,
+  recitation_assessment_price_piasters: 0,
+  // 006:T028 (B-FA; SRS §3.14 :791, DEC-116): `bookAgain` reads the recitation switch (the seed's).
+  recitation_programme_enabled: 0,
+  free_assessment_count_ijazah: 1,
+  free_assessment_every_days_ijazah: 1,
+  free_assessment_daily_cap_ijazah: 10,
+  free_assessment_count_recitation: 1,
+  free_assessment_every_days_recitation: 1,
+  free_assessment_daily_cap_recitation: 20,
   // 004:T070: a closed enrollment's slot is held through its kind's window (the seed's values, T069).
   enrollment_restore_window_days: 14,
   ban_restore_window_days: 14,
@@ -499,7 +535,34 @@ const SETTINGS: Readonly<Record<string, unknown>> = {
   // 003:T130 (rule d): the make-up-only times every offer now reads, as seeded.
   makeup_times_minimum: 2,
   makeup_time_horizon_days: 14,
+  // 006:T029 (B-FA, rule d; SRS §3.14, DEC-118, Q-13 (a)): «did not happen»'s two windows and its
+  // limit, and the student's cancel after the teacher's postponement, as seeded. Every reader of
+  // session 1's outcome reads the answer hours (Q-s10 (a)).
+  assessment_not_held_claim_hours: 48,
+  assessment_not_held_answer_hours: 48,
+  rate_limit_assessment_not_held: { limit: 5, window_seconds: 3600 },
+  assessment_no_time_cancel_days: 3,
+  // 006:T033 (B-FA lane k, rule d; FR-763): bookAgain's switch, seeded on.
+  book_again_enabled: 1,
 };
+
+/**
+ * 006:T033 (B-FA lane k; FR-763): the world's setting `key` at `value` for one case's `work`, as an
+ * administrator's change would set it, then as it was.
+ */
+export async function withWorldSetting<T>(
+  key: string,
+  value: unknown,
+  work: () => Promise<T>,
+): Promise<T> {
+  const before = SETTINGS[key];
+  SETTINGS[key] = value;
+  try {
+    return await work();
+  } finally {
+    SETTINGS[key] = before;
+  }
+}
 
 const settings: SettingsReader = {
   async read(key, schema) {
@@ -548,6 +611,15 @@ export interface AppCaller {
   };
   readonly booking: {
     slots(input: BookingSlotsInput): Promise<BookingSlotsOutput>;
+    /** 006:T026 (B-FA): the free assessment, attacked in `free-assessment.attacks.ts`. */
+    readonly assessment: {
+      bookFree(input: BookFreeInput): Promise<BookFreeOutput>;
+      freeStatus(input: FreeStatusInput): Promise<FreeStatusOutput>;
+    };
+    /** 006:T028 (B-FA): a later recitation package with no assessment, `book-again.attacks.ts`. */
+    readonly programme: {
+      bookAgain(input: BookAgainInput): Promise<BookAgainOutput>;
+    };
   };
   readonly checkout: {
     hold(input: CheckoutHoldInput): Promise<CheckoutHoldOutput>;
@@ -601,6 +673,18 @@ export interface AppCaller {
     postpone(input: SessionsPostponeInput): Promise<SessionsPostponeOutput>;
     /** 004:T084: a phone that could not encrypt, attacked in `sessions-encryption.attacks.ts`. */
     encryptionFailed(input: SessionsEncryptionFailedInput): Promise<void>;
+    /**
+     * 006:T029 (B-FA, rule d): «the assessment did not happen», attacked in
+     * `sessions-assessment-not-held.attacks.ts`.
+     */
+    readonly assessmentNotHeld: {
+      claim(
+        input: SessionsAssessmentNotHeldClaimInput,
+      ): Promise<SessionsAssessmentNotHeldClaimOutput>;
+      answer(
+        input: SessionsAssessmentNotHeldAnswerInput,
+      ): Promise<SessionsAssessmentNotHeldAnswerOutput>;
+    };
   };
   /** T037 of specs/004-sessions: an enrollment's chat read and written, attacked in `chat.attacks.ts`. */
   readonly chat: {
@@ -623,6 +707,11 @@ export interface AppCaller {
     renew(input: ProgrammeRenewInput): Promise<ProgrammeCheckoutOutput>;
     /** 006:T018: either party's read of the programme, attacked in the same file. */
     get(input: ProgrammeGetInput): Promise<ProgrammeGetOutput>;
+    /** 006:T029 (B-FA, rule d): the student's two ends of the assessment, in the same file. */
+    noSuitableTime(input: ProgrammeActionInput): Promise<ProgrammeAssessmentEndOutput>;
+    requestRefund(input: ProgrammeActionInput): Promise<ProgrammeAssessmentEndOutput>;
+    /** B-FA lane r2 (rule d): the teacher's renewal switch, attacked in the same file. */
+    setRenewal(input: ProgrammeSetRenewalInput): Promise<ProgrammeSetRenewalOutput>;
   };
 }
 
@@ -668,6 +757,14 @@ export interface ProgrammePair {
   readonly enrollmentId: string;
   readonly student: SessionParty;
   readonly teacher: SessionParty;
+}
+
+/**
+ * 006:T029 (B-FA, rule d): a `ProgrammePair` with its assessment's id (session 1, `done`, its end an
+ * hour ago, inside the 48 hours a «did not happen» claim is taken in).
+ */
+export interface AssessmentProgramme extends ProgrammePair {
+  readonly assessmentSessionId: string;
 }
 
 /** A signed-in student and the bearer token the sign-in issued. */
@@ -748,6 +845,12 @@ export interface DiscoverySurface {
    * another checkout of the student wait.
    */
   offeredProgramme(gender: Gender): Promise<ProgrammePair>;
+  /**
+   * 006:T029 (B-FA, rule d): a programme of `gender` awaiting its offer (`AssessmentProgramme`), made
+   * on each call and never cached: a claim is written once per assessment, so an attack that claims
+   * keeps the programme it made.
+   */
+  assessmentProgramme(gender: Gender): Promise<AssessmentProgramme>;
   /**
    * T031 of specs/004-sessions: a new session of the pair of `gender`, a Teacher-No-Show over ten
    * days before, with its remedy `proposed`: offered an hour ago, its choice window open a week, its
@@ -1095,6 +1198,28 @@ async function build(): Promise<Built> {
         cardOf: programmeCardOf,
       },
     }),
+    // 006:T026 (B-FA): `booking.assessment`, as `main.ts` binds it: keyed, session 1 sessions',
+    // Pay's check payments'; no gateway handed in.
+    freeAssessment: createFreeAssessmentServices({
+      database,
+      idempotency,
+      settings,
+      log,
+      generate: (tx, schedule, confirmedAt, leadHours) =>
+        generateForEnrollment(tx, schedule, confirmedAt, leadHours, {
+          count: 1,
+          firstSequenceNumber: 1,
+        }),
+      programmeOrders: payableProgrammeOrderAmong,
+    }),
+    // 006:T028 (B-FA): `booking.programme.bookAgain`, as `main.ts` binds it.
+    bookAgain: createBookAgainServices({
+      database,
+      idempotency,
+      settings,
+      log,
+      programmeOrders: payableProgrammeOrderAmong,
+    }),
     // As `main.ts` binds it (T036): the checkout over the stand-in gateway, keyed in two steps.
     checkout: createCheckoutServices({
       notices: NO_PUSH,
@@ -1332,7 +1457,28 @@ async function build(): Promise<Built> {
       },
       select: { id: true },
     });
-    await database.programme.create({ data: { enrollmentId, state: 'awaiting_offer' } });
+    await database.programme.create({
+      data: {
+        enrollmentId,
+        state: 'awaiting_offer',
+        // 006:T024 (rule d): the track and the rates every programme carries.
+        track: 'ijazah_track',
+        teacherSharePercent: 70,
+        assessmentTeacherPercent: 70,
+        halfReleasePercent: 25,
+      },
+    });
+    // B-FA lane x (rule d): its assessment order as the confirm step leaves it (paid, its marker
+    // set), by SQL (the amount column is named only in payments, R-MONEY-6), as a paid programme has
+    // it. It was `makeOfferedProgramme`'s before.
+    await database.$executeRaw`
+      INSERT INTO payments (enrollment_id, gateway, gateway_order_id, gross_piasters, currency,
+                            status, expires_at, updated_at, kind, confirmed_at,
+                            teacher_share_rate_percent, teacher_share_piasters,
+                            half_release_rate_percent)
+      VALUES (${enrollmentId}::uuid, 'fake', ${`world-assessment-${randomUUID()}`},
+              ${WORLD_ASSESSMENT_PRICE}, 'EGP', 'paid'::payment_status, now(), now(),
+              'assessment'::order_kind, now(), 70, 35000, 25)`;
     // Session 1, the assessment, `done`: it ended an hour ago, so the offer's 24 hours are open.
     const startsAt = new Date(addMinutes(now, -90));
     await database.session.create({
@@ -1356,9 +1502,8 @@ async function build(): Promise<Built> {
     };
   };
 
-  // 006:T009: `offeredProgramme`, each call a new one: offered through the real procedure, then its
-  // assessment order as the confirm step leaves it (paid, its marker set), by SQL (the amount column
-  // is named only in payments, R-MONEY-6).
+  // 006:T009: `offeredProgramme`, each call a new one: offered through the real procedure; its
+  // assessment order is `makeProgramme`'s since B-FA lane x (rule d).
   const makeOfferedProgramme = async (gender: Gender): Promise<ProgrammePair> => {
     const pair = await makeProgramme(gender);
     await pair.teacher.caller.programme.offer({
@@ -1370,14 +1515,6 @@ async function build(): Promise<Built> {
       sessionCount: 40,
       idempotencyKey: randomUUID(),
     });
-    await database.$executeRaw`
-      INSERT INTO payments (enrollment_id, gateway, gateway_order_id, gross_piasters, currency,
-                            status, expires_at, updated_at, kind, confirmed_at,
-                            teacher_share_rate_percent, teacher_share_piasters,
-                            half_release_rate_percent)
-      VALUES (${pair.enrollmentId}::uuid, 'fake', ${`world-assessment-${randomUUID()}`},
-              ${WORLD_ASSESSMENT_PRICE}, 'EGP', 'paid'::payment_status, now(), now(),
-              'assessment'::order_kind, now(), 70, 35000, 25)`;
     return pair;
   };
 
@@ -1564,6 +1701,15 @@ async function build(): Promise<Built> {
     programmePair: (gender) => makeProgramme(gender),
     // 006:T009.
     offeredProgramme: (gender) => makeOfferedProgramme(gender),
+    // 006:T029 (B-FA, rule d): the programme pair and its session 1, read back by its number.
+    async assessmentProgramme(gender) {
+      const pair = await makeProgramme(gender);
+      const { id } = await database.session.findFirstOrThrow({
+        where: { enrollmentId: pair.enrollmentId, sequenceNumber: 1 },
+        select: { id: true },
+      });
+      return { ...pair, assessmentSessionId: id };
+    },
     sessionPair(gender) {
       const made = pairs.get(gender);
       if (made !== undefined) return made;

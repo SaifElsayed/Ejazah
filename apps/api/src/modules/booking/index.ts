@@ -22,6 +22,12 @@ import type { PairingParty } from '../moderation/index.js';
 import { enrollmentTermsById } from './enrollment-side.repository.js';
 // 005:T013: `paired`'s one read on the pair (T011's follow-up).
 import { pairedEnrollmentExists } from './enrollment-side.repository.js';
+import { createRenewals } from './renewals.service.js';
+// B-FA lane x (Q-p4): the profile's `bookAgainOpen`, `bookAgain`'s own pair check and reads.
+import { transactionsOver } from '../../platform/db/transaction.repository.js';
+import { assessmentOutcome } from '../sessions/index.js';
+import { pairProgrammesOf } from './book-again.repository.js';
+import { bookAgainSwitchOn, heldAnAssessment } from './book-again.service.js';
 
 /**
  * What catalog's `CatalogUse` port asks of booking (T020, R-207), on the caller's transaction:
@@ -52,10 +58,18 @@ export function createCatalogUse({
     // T070 of specs/004-sessions: a closing's hold keeps the slot in use; its window read when needed.
     windowDays: windowDaysOf(settings),
   };
+  // 006:T028 (B-FA; SRS DEC-116): the renewal's slot read, over the same settings. B-FA lane r2
+  // (2026-12-01): the switch's lock and the late open went with the package's switch (now each
+  // enrollment's, `programme.setRenewal`).
+  const renewals = createRenewals({ settings });
   return {
     slotInUse: (tx, slotId) => slotInUse(tx, slotId, release),
     packageHasEnrollment,
     packageEnrollmentCounts,
+    openRenewalOnSlot: async (tx, slotId) => {
+      const open = await renewals.openOnSlot(tx, slotId);
+      return open === null ? null : { studentUserId: open.studentUserId, until: open.payByAt };
+    },
   };
 }
 
@@ -124,9 +138,24 @@ export function createDiscoveryServices({
   readonly settings: SettingsReader;
   readonly now?: () => Date;
 }): DiscoveryServices {
+  const reads = transactionsOver(database);
   return new DiscoveryService({
     catalog,
     nearest: createNearestSlots({ database, settings, ...(now === undefined ? {} : { now }) }),
+    // B-FA lane x (T030; Q-p4): the profile's `bookAgainOpen`, `bookAgain`'s own pair check over
+    // its own reads (`book-again.service.ts`), on a read transaction of its own.
+    bookAgain: {
+      heldWith: (studentUserId, teacherUserId) =>
+        reads.run((tx) =>
+          heldAnAssessment(
+            tx,
+            { studentUserId, teacherUserId },
+            { programmesOf: pairProgrammesOf, outcome: assessmentOutcome },
+          ),
+        ),
+      // 006:T033 (FR-763): off, the button hidden, by `bookAgain`'s own switch read.
+      switchOn: () => bookAgainSwitchOn(settings),
+    },
   });
 }
 
@@ -432,6 +461,7 @@ export { keyShareStudentsOfHolds } from './holds.repository.js';
 // sessions.
 export {
   closedProgramme,
+  type ProgrammeRates,
   type ProgrammeReader,
   programmeTimesOf,
   startProgramme,
@@ -493,6 +523,16 @@ export {
   SWEEP_SUSPENSIONS,
 } from './programmes.service.js';
 export { programmesToSweep, type SweptProgramme } from './programmes.repository.js';
+// 006:T026 (B-FA; the owner's W-1 (b) of 2026-12-01): the programme's rows payments' targets are built
+// from, each carrying the assessment's kind and the programme's rates; read with no lock by
+// `tests/db-integrity/programme-targets.spec.ts`, under the callers' locks by booking's checks.
+export {
+  type AssessmentKind,
+  type PayEnrollment,
+  payEnrollmentOf,
+  programmeMonthOf,
+  type ProgrammeMonthRow,
+} from './programmes.repository.js';
 export {
   createProgrammeDecisions,
   // 006:T021 (B-P4, Q-1 (a) amended): payments' entries a `charge_unknown` decision is handed.
@@ -533,3 +573,53 @@ export {
   type ProgrammeAdminReads,
   type ProgrammeReadPayments,
 } from './programmes.service.js';
+// 006:T025 of specs/006-programme (B-FA; SRS DEC-115; FR-735 to FR-737, FR-759): a track's free
+// assessment offer, the administrators' `freeOffers` (mounted under `freeOffers` by
+// `admin.router.ts`, its `006:` block), over the services `main.ts` builds; and the end-date step
+// `end-free-offers` runs, with the admin module's audit writer `worker.ts` hands in.
+export { freeOffersAdminRouter } from './free-offers.router.js';
+export {
+  createFreeOfferAdmin,
+  createFreeOfferEnds,
+  type FreeOfferAdmin,
+  type FreeOfferEnds,
+} from './free-offers.service.js';
+// 006:T026 of specs/006-programme (B-FA; SRS DEC-115; FR-738 to FR-745): the student's free
+// assessment, `booking.assessment.bookFree` and `.freeStatus` (merged into `booking` by
+// `app.router.ts`, its `006:` block), over the services `main.ts` builds with sessions' generation
+// and payments' payable programme order handed in.
+export { freeAssessmentRouter } from './free-assessment.router.js';
+export {
+  createFreeAssessmentServices,
+  type FreeAssessmentSchedule,
+  type FreeAssessmentServices,
+  type GenerateAssessment,
+} from './free-assessment.service.js';
+// 006:T028 of specs/006-programme (B-FA; SRS DEC-116; FR-761): a later recitation package with the
+// same teacher, booked with no assessment, `booking.programme.bookAgain` (merged into `booking` by
+// `app.router.ts`, its `006:` block), over the services `main.ts` builds with payments' payable
+// programme order handed in; `offerSessionCountOf`, the offer's N from the snapshot (the confirm
+// step's count).
+export { bookAgainRouter } from './book-again.router.js';
+export {
+  BOOK_AGAIN_SETTING,
+  bookAgainSwitchOn,
+  type BookAgainServices,
+  createBookAgainServices,
+  heldAnAssessment,
+} from './book-again.service.js';
+export { offerSessionCountOf } from './programmes.repository.js';
+// 006:T028 (SRS DEC-116, FR-754): the recitation renewal; at the package's end its page (`due`) and its
+// step (`openAtEnd`), run by the `advance-programmes` sweep (PR #165 r1 Major 1, not the close hook).
+// B-FA lane r2 (006:T028 amended): and the renewal's days to pay, read by `platform.publicConfig`.
+export {
+  createRenewals,
+  RENEWAL_PAY_DAYS_SETTING,
+  type Renewals,
+  type RenewalSwitchView,
+} from './renewals.service.js';
+// 006:T026 (B-FA; SRS DEC-115, FR-743): the programme's own end (`offer_declined`, `offer_lapsed`,
+// `assessment_refused`, `programme_stopped`), booking's one close of a programme's enrollment, the
+// caller holding the programme's row, then the enrollment's; `free-booking.spec.ts` closes a free
+// assessment «not continued» through it, as the programme's own paths do.
+export { endProgramme, type ProgrammeEndReason } from './programme-close.service.js';

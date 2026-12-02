@@ -20,6 +20,7 @@
 // or a close ends it); in live mode with the teacher's payout account unverified at that instant,
 // the item once per deadline, in place of the lapse, and never a lapse; otherwise the lapse,
 // `offer_lapsed`.
+import { RECITATION_SESSIONS_PER_WEEKLY_TIME } from '@ijazah/contracts';
 import {
   addDays,
   addHours,
@@ -34,9 +35,32 @@ import { calendarDaysBefore } from '@ijazah/time/calendar';
 
 import type { AssessmentOutcome } from '../sessions/index.js';
 
+/**
+ * 006:T028 (B-FA; SRS DEC-116; FR-761; the conflict check's §2.2a): what the offer's hours run from.
+ * A programme with an assessment counts from session 1's chain (`AssessmentOutcome`); one with none
+ * (`assessment_kind = 'none'`, `bookAgain`) from its booking, the enrollment's confirmation.
+ */
+export type OfferBasis = AssessmentOutcome | { readonly kind: 'booked'; readonly endsAt: Date };
+
+/** 006:T028: the basis of a programme, its booking when it has no assessment (FR-761). */
+export function offerBasisOf(
+  programme: { readonly assessmentKind: 'paid' | 'free' | 'none'; readonly bookedAt: Date | null },
+  outcome: () => Promise<AssessmentOutcome>,
+): Promise<OfferBasis> {
+  if (programme.assessmentKind !== 'none') return outcome();
+  // A `none` programme is written on the booking's transaction, its enrollment confirmed there.
+  if (programme.bookedAt === null) throw new Error('a programme with no assessment and no booking');
+  return Promise.resolve({ kind: 'booked', endsAt: programme.bookedAt });
+}
+
+/** Whether the offer's window is open on `basis`: the assessment delivered, or the booking (FR-761). */
+export function offerOpenOn(basis: OfferBasis): boolean {
+  return basis.kind === 'delivered' || basis.kind === 'booked';
+}
+
 /** What the offer's deadline is derived from (this file's head). */
 export interface OfferDueFacts {
-  readonly outcome: AssessmentOutcome;
+  readonly outcome: OfferBasis;
   /** The latest `extended` `no_offer` item's decision instant; null for none. */
   readonly extendedAt: Date | null;
   readonly offerHours: number;
@@ -50,9 +74,13 @@ function latest(instants: readonly Date[]): Date | null {
   );
 }
 
-/** The offer's deadline (this file's head); null while session 1 waits for its make-up. */
+/**
+ * The offer's deadline (this file's head); null while session 1 waits for its make-up. 006:T028
+ * (FR-761): the booking branch, a programme with no assessment due `offerHours` after its booking.
+ */
 export function offerDueOf({ outcome, extendedAt, offerHours }: OfferDueFacts): Date | null {
   if (outcome.kind === 'waiting') return null;
+  // The assessment's end, or the booking (`booked`).
   const deadlines = [new Date(addHours(outcome.endsAt, offerHours))];
   if (extendedAt !== null) deadlines.push(new Date(addHours(extendedAt, offerHours)));
   return latest(deadlines);
@@ -382,4 +410,29 @@ export function nextOccurrenceAt(
     if (startsAt >= after) return startsAt;
     from = calendarWeeksAfter(occurrence.requestedLocalDate, 1);
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// 006:T035 (B-FA lane k; FR-765; SRS DEC-116's note; the owner's «التسميع بيبقى بالشهر … فالحصص المختارة
+// تبقى جوه نطاق الشهر», 2026-12-01): a recitation offer is one month, 4 sessions per weekly time of the
+// enrollment. An enrollment has one weekly time today (`enrollments.slot_id`); several per enrollment
+// are a later batch, which this count reads from. The ijazah track keeps the contract's bound.
+
+/** A month's sessions per weekly time: 4 weeks (the contract's definition). */
+export { RECITATION_SESSIONS_PER_WEEKLY_TIME };
+
+/** The weekly times of one enrollment: its one slot (`enrollments.slot_id`). */
+export const WEEKLY_TIMES_PER_ENROLLMENT = 1;
+
+/**
+ * The most sessions an offer of `track` takes, the one rule the offer refuses by and the teacher's
+ * offer read answers (`offerTerms.maxSessionCount`): recitation, a month of the weekly times; the
+ * ijazah track, the contract's `MAX_PROGRAMME_SESSION_COUNT`.
+ */
+export function offerSessionCountMaxOf(
+  track: 'recitation' | 'ijazah_track',
+  weeklyTimes: number,
+  ijazahMax: number,
+): number {
+  return track === 'recitation' ? RECITATION_SESSIONS_PER_WEEKLY_TIME * weeklyTimes : ijazahMax;
 }

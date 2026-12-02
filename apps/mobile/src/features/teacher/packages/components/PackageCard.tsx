@@ -17,6 +17,7 @@ import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useLocale, useT } from '../../../../i18n';
 import { formatPoundAmount, formatPounds, useFormatters } from '../../../../lib/formatters';
 import { useSubjectName } from '../../../../lib/subjects';
+import { CREATION_OFF_LINE } from '../api';
 import { UnpublishedBadge } from './Unpublished';
 
 export const TRACK_LABEL: Readonly<Record<PackageTrack, MessageKey>> = {
@@ -36,6 +37,7 @@ export function PackageCard({
   published,
   onEdit,
   onToggle,
+  activationOff = false,
 }: {
   readonly item: TeacherPackage;
   /** Whether students see the teacher's packages (the list's `published`). */
@@ -43,6 +45,11 @@ export function PackageCard({
   readonly onEdit: () => void;
   /** «إيقاف» on an active package, «تفعيل» on a paused one. */
   readonly onToggle: () => void;
+  /**
+   * 006:T034 (FR-764): a paused package whose track's creation is off: «تفعيل» disabled before any
+   * press, with the owner's line for its track under the buttons.
+   */
+  readonly activationOff?: boolean;
 }) {
   const t = useT();
   const locale = useLocale();
@@ -130,9 +137,15 @@ export function PackageCard({
           variant="secondary"
           size="md"
           layout="grow"
+          disabled={!item.isActive && activationOff}
           onPress={onToggle}
         />
       </View>
+      {!item.isActive && activationOff ? (
+        <Text variant="caption" tone="muted">
+          {t(CREATION_OFF_LINE[item.track])}
+        </Text>
+      ) : null}
     </Card>
   );
 }

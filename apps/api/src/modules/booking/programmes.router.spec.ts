@@ -143,6 +143,15 @@ function callerAs(who: UserSession | null) {
         if (input.enrollmentId === OTHERS) throw new DomainError('NOT_FOUND');
         return { ok: true, studentUserId: CALLER } as never;
       },
+      // 006:T029 (rule d: the services' new members).
+      noSuitableTime: async (...args: unknown[]) => {
+        calls.push(['noSuitableTime', ...args]);
+        return { closed: true, refund: 'case_opened', studentUserId: CALLER } as never;
+      },
+      requestRefund: async (...args: unknown[]) => {
+        calls.push(['requestRefund', ...args]);
+        return { closed: true, refund: 'free_returned' } as never;
+      },
       request: async (...args: unknown[]) => {
         calls.push(['request', ...args]);
         const [, input] = args as [string, { enrollmentId: string }];
@@ -159,6 +168,14 @@ function callerAs(who: UserSession | null) {
           ...GET_ANSWER,
           card: { ...GET_ANSWER.card, token: 'placeholder-card-token' },
         } as never;
+      },
+      // 006:T028 amended (B-FA lane r2): the renewal switch, recorded; another's enrollment
+      // NOT_FOUND; a field no schema names stripped.
+      setRenewal: async (...args: unknown[]) => {
+        calls.push(['setRenewal', ...args]);
+        const [, input] = args as [string, { enrollmentId: string }];
+        if (input.enrollmentId === OTHERS) throw new DomainError('NOT_FOUND');
+        return { renewalEnabled: true, teacherUserId: CALLER } as never;
       },
       // 006:T016: the automatic renewal off, recorded; another's enrollment NOT_FOUND.
       autoRenewOff: async (...args: unknown[]) => {
@@ -646,6 +663,121 @@ describe("'programme.get' callers (006:T018)", () => {
     expect(toErrorShape(thrown as Parameters<typeof toErrorShape>[0]).body).toEqual({
       code: 'NOT_FOUND',
       message: 'Not found.',
+    });
+  });
+});
+
+// 006:T029 (B-FA; SRS DEC-118's note; FR-757's and FR-758's notes; lane s's Q-s4 (a)): the student's
+// `programme.noSuitableTime` and `programme.requestRefund`, keyed mutations of the student kind.
+// Written before the procedures, run red first.
+describe("'programme.noSuitableTime' and 'programme.requestRefund' callers (006:T029)", () => {
+  // Each path named in its own test, as the authorization-test gate reads it (T028).
+  it("refuses an anonymous caller UNAUTHENTICATED and a teacher FORBIDDEN before the service: 'programme.noSuitableTime'", async () => {
+    const anonymous = callerAs(null);
+    await expect(anonymous.caller.programme.noSuitableTime(ACTION)).rejects.toEqual(
+      refused('UNAUTHENTICATED'),
+    );
+    const teacher = callerAs(sessionOf('approved'));
+    await expect(teacher.caller.programme.noSuitableTime(ACTION)).rejects.toEqual(
+      refused('FORBIDDEN'),
+    );
+    expect([...anonymous.calls, ...teacher.calls]).toEqual([]);
+  });
+
+  it("refuses an anonymous caller UNAUTHENTICATED and a teacher FORBIDDEN before the service: 'programme.requestRefund'", async () => {
+    const anonymous = callerAs(null);
+    await expect(anonymous.caller.programme.requestRefund(ACTION)).rejects.toEqual(
+      refused('UNAUTHENTICATED'),
+    );
+    const teacher = callerAs(sessionOf('approved'));
+    await expect(teacher.caller.programme.requestRefund(ACTION)).rejects.toEqual(
+      refused('FORBIDDEN'),
+    );
+    expect([...anonymous.calls, ...teacher.calls]).toEqual([]);
+  });
+
+  it("hands the service the student's own account and the input, and strips what the output does not name: 'programme.noSuitableTime', 'programme.requestRefund'", async () => {
+    const { caller, calls } = callerAs(sessionOf('student'));
+    await expect(caller.programme.noSuitableTime(ACTION)).resolves.toStrictEqual({
+      closed: true,
+      refund: 'case_opened',
+    });
+    await expect(caller.programme.requestRefund(ACTION)).resolves.toStrictEqual({
+      closed: true,
+      refund: 'free_returned',
+    });
+    expect(calls.map(([name, account, input]) => [name, account, input])).toEqual([
+      ['noSuitableTime', CALLER, ACTION],
+      ['requestRefund', CALLER, ACTION],
+    ]);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 006:T028 amended (B-FA lane r2; SRS DEC-116's note of 2026-12-01; the owner's «لا انا عايز زر
+// التجديد يكون لكل اشتراك»): `programme.setRenewal`, the teacher kind admitting an approved teacher,
+// keyed; the service handed the session's own account, the validated input and the request's log.
+// Red first against a stub mounted as a public procedure that never reaches the service.
+
+const SWITCH = { enrollmentId: OWN, on: true, idempotencyKey: KEY };
+
+describe("'programme.setRenewal' callers (006:T028 amended)", () => {
+  it("refuses an anonymous caller UNAUTHENTICATED, a student and an applicant FORBIDDEN before the service: 'programme.setRenewal'", async () => {
+    const anonymous = callerAs(null);
+    await expect(anonymous.caller.programme.setRenewal(SWITCH)).rejects.toEqual(
+      refused('UNAUTHENTICATED'),
+    );
+    expect(anonymous.calls).toEqual([]);
+    for (const who of ['student', 'applicant'] as const) {
+      const { caller, calls } = callerAs(sessionOf(who));
+      await expect(caller.programme.setRenewal(SWITCH), who).rejects.toEqual(refused('FORBIDDEN'));
+      expect(calls).toEqual([]);
+    }
+  });
+
+  it("refuses a suspended or a banned teacher ACCOUNT_RESTRICTED before the service: 'programme.setRenewal'", async () => {
+    for (const who of ['suspended teacher', 'banned teacher'] as const) {
+      const { caller, calls } = callerAs(sessionOf(who));
+      await expect(caller.programme.setRenewal(SWITCH), who).rejects.toEqual(
+        refused('ACCOUNT_RESTRICTED'),
+      );
+      expect(calls).toEqual([]);
+    }
+  });
+
+  it("hands the service the teacher's own account, the validated input and the log, and strips what the output does not name: 'programme.setRenewal'", async () => {
+    const { caller, calls } = callerAs(sessionOf('approved'));
+    await expect(caller.programme.setRenewal(SWITCH)).resolves.toStrictEqual({
+      renewalEnabled: true,
+    });
+    const [name, account, input, log] = calls[0] ?? [];
+    expect([name, account, input]).toEqual(['setRenewal', CALLER, SWITCH]);
+    expect(log).toHaveProperty('info');
+  });
+
+  it("refuses an input naming a teacher or with no key VALIDATION_FAILED before the service: 'programme.setRenewal'", async () => {
+    const { idempotencyKey: _dropped, ...unkeyed } = SWITCH;
+    for (const input of [{ ...SWITCH, teacherUserId: OTHERS }, unkeyed]) {
+      const { caller, calls } = callerAs(sessionOf('approved'));
+      const thrown: unknown = await caller.programme
+        .setRenewal(input as never)
+        .catch((error: unknown) => error);
+      expect(toErrorShape(thrown as Parameters<typeof toErrorShape>[0]).body.code).toBe(
+        'VALIDATION_FAILED',
+      );
+      expect(calls).toEqual([]);
+    }
+  });
+
+  it("sends another teacher's enrollment NOT_FOUND with no field: 'programme.setRenewal'", async () => {
+    const { caller } = callerAs(sessionOf('approved'));
+    const thrown: unknown = await caller.programme
+      .setRenewal({ ...SWITCH, enrollmentId: OTHERS })
+      .catch((error: unknown) => error);
+    expect(toErrorShape(thrown as Parameters<typeof toErrorShape>[0])).toEqual({
+      status: 404,
+      body: { code: 'NOT_FOUND', message: 'Not found.' },
+      unexpected: false,
     });
   });
 });

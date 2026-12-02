@@ -9,6 +9,14 @@
 //
 // Committed worlds, as `confirm-enrollment.spec.ts`' (the job runs its own transactions).
 //
+// 006:T035 (B-FA lane k, rule d; FR-765; the owner's «تبدأ من أول حد …» and «24 ساعة خليها 12 ساعة»,
+// 2026-12-01): a paid month, the first one too, starts at the first weekly occurrence at least the
+// lead after the confirmation by the database's clock (`clock_timestamp()` under the locks), never
+// after `pay_by_at`. The months' dates are therefore read against that clock, taken before and after
+// the confirm (the month starts by one of the two), and computed here on the wall calendar apart from
+// the rule. «Pay then confirm» at each side of the lead (12 hours): the weekly time 30 minutes past
+// it, this week's; 30 minutes inside it, next week's. Red first on the code before T035.
+//
 // Observed red: every case against T005's code (no path with no hold, no marker), and the lock's
 // case under M-E25 (the programme's lock removed from `lockForConfirmation`), restored and
 // `cmp`-checked.
@@ -46,6 +54,17 @@ import {
 import { lockRows } from '../../apps/api/src/platform/db/row-lock';
 import { specDatabaseUrl } from '../../apps/api/src/platform/db/spec-database.fixtures';
 import { piasters } from '../../packages/money/src/index';
+import {
+  addDays,
+  addHours,
+  addMinutes,
+  calendarWeeksAfter,
+  dateColumnOf,
+  localDateIn,
+  resolveLocalDateTime,
+  timeColumnOf,
+} from '../../packages/time/src/index.js';
+import type { SettingsReader } from '../../apps/api/src/platform/settings/settings-reader';
 import {
   CAIRO,
   confirmationWorld,
@@ -112,7 +131,11 @@ async function order(
  * 09:00 for 60 minutes: its assessment (session 1, done) and month 1 (sessions 2 to 5, the last
  * ending 2026-10-29) already paid and processed.
  */
-async function activeProgramme(offered?: { readonly payByAt: Date }) {
+async function activeProgramme(offered?: {
+  readonly payByAt: Date;
+  /** 006:T035: the weekly time when it is not Thursday 09:00. */
+  readonly slot?: WeeklyTime;
+}) {
   const teacherId = await person('female');
   await database.teacherProfile.create({
     data: {
@@ -143,8 +166,9 @@ async function activeProgramme(offered?: { readonly payByAt: Date }) {
   const { id: slotId } = await database.availabilitySlot.create({
     data: {
       teacherUserId: teacherId,
-      dayOfWeek: 4,
-      startTimeLocal: THURSDAY_0900,
+      dayOfWeek: offered?.slot?.dayOfWeek ?? 4,
+      startTimeLocal:
+        offered?.slot === undefined ? THURSDAY_0900 : timeColumnOf(offered.slot.localTime),
       durationMinutes: 60,
       timezone: CAIRO,
       isActive: true,
@@ -176,6 +200,11 @@ async function activeProgramme(offered?: { readonly payByAt: Date }) {
       offered === undefined
         ? {
             enrollmentId,
+            // 006:T024 (rule d): the track and the rates every programme carries.
+            track: 'ijazah_track',
+            teacherSharePercent: 70,
+            assessmentTeacherPercent: 70,
+            halfReleasePercent: 25,
             state: 'active',
             offeredAt: new Date('2026-10-02T07:00:00Z'),
             monthCount: 3,
@@ -185,6 +214,11 @@ async function activeProgramme(offered?: { readonly payByAt: Date }) {
         : // 006:T009: offered, awaiting its first payment until pay_by_at; only session 1 is written.
           {
             enrollmentId,
+            // 006:T024 (rule d): the track and the rates every programme carries.
+            track: 'ijazah_track',
+            teacherSharePercent: 70,
+            assessmentTeacherPercent: 70,
+            halfReleasePercent: 25,
             state: 'offered',
             offeredAt: new Date('2026-10-02T07:00:00Z'),
             payByAt: offered.payByAt,
@@ -264,16 +298,98 @@ async function markerOf(paymentId: string) {
   ).confirmedAt;
 }
 
-/** Month 2's four Thursdays, 09:00 Cairo, from the first at least 24 hours after NOW (11-03). */
-const MONTH_TWO = [
-  [6, '2026-11-05T07:00:00.000Z', 2],
-  [7, '2026-11-12T07:00:00.000Z', 2],
-  [8, '2026-11-19T07:00:00.000Z', 2],
-  [9, '2026-11-26T07:00:00.000Z', 2],
-];
+/** A weekly time on Cairo's wall clock. */
+interface WeeklyTime {
+  readonly dayOfWeek: number;
+  readonly localTime: string;
+}
+
+const THURSDAY: WeeklyTime = { dayOfWeek: 4, localTime: '09:00:00' };
+const WEEKDAYS: readonly string[] = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/** 006:T035: the database's clock now, as the confirm step reads it under its locks. */
+async function databaseNow(): Promise<Date> {
+  const [row] = await database.$queryRaw<{ at: Date }[]>`SELECT clock_timestamp() AS at`;
+  if (row === undefined) throw new Error('clock_timestamp() answered no row');
+  return row.at;
+}
+
+/** `at` on Cairo's wall clock, to its whole minute: the weekly time it falls on, and its date. */
+function cairoWallOf(at: Date): WeeklyTime & { readonly localDate: string } {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: CAIRO,
+    weekday: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(at);
+  const part = (type: string) => parts.find((one) => one.type === type)?.value ?? '';
+  return {
+    dayOfWeek: WEEKDAYS.indexOf(part('weekday')),
+    localTime: `${part('hour')}:${part('minute')}:00`,
+    localDate: localDateIn(at, CAIRO),
+  };
+}
+
+/** The instant `localTime` on `localDate` in Cairo, as `sessionsOf` reads it. */
+function cairoInstant(localDate: string, localTime: string): string {
+  return new Date(
+    resolveLocalDateTime({ localDate, localTime, timezone: CAIRO }).startsAt,
+  ).toISOString();
+}
+
+/**
+ * The weekly time's `count` occurrences from the first starting at least `leadHours` after `at`, as
+ * `sessionsOf` reads them, numbered from `first`, of `month`: on the wall calendar, apart from the
+ * rule under test (R-TIME-2).
+ */
+function weeklyFrom(
+  at: Date,
+  leadHours: number,
+  {
+    first,
+    month,
+    count = 4,
+    slot = THURSDAY,
+  }: {
+    readonly first: number;
+    readonly month: number;
+    readonly count?: number;
+    readonly slot?: WeeklyTime;
+  },
+): (string | number)[][] {
+  const leadEnd = new Date(addHours(at, leadHours)).getTime();
+  const start = Array.from({ length: 15 }, (_, index) =>
+    localDateIn(new Date(addDays(at, index)), CAIRO),
+  ).find(
+    (day) =>
+      dateColumnOf(day).getUTCDay() === slot.dayOfWeek &&
+      new Date(cairoInstant(day, slot.localTime)).getTime() >= leadEnd,
+  );
+  if (start === undefined) throw new Error('no occurrence in two weeks');
+  return Array.from({ length: count }, (_, index) => [
+    first + index,
+    cairoInstant(calendarWeeksAfter(start, index), slot.localTime),
+    month,
+  ]);
+}
+
+/** Month 2's four Thursdays, 09:00 Cairo, from the first at least the world's 24 hours after `at`. */
+const monthTwoFrom = (at: Date) => weeklyFrom(at, 24, { first: 6, month: 2 });
+
+/** The confirm read the database's clock between `before` and `after`: the month starts by one. */
+function expectMonthBetween(
+  actual: unknown,
+  before: Date,
+  after: Date,
+  expected: (at: Date) => unknown,
+): void {
+  expect([expected(before), expected(after)]).toContainEqual(actual);
+}
 
 describe('a month paid, the path with no hold (006:T006; FR-718, R-502, R-507)', () => {
   it('generates month 2 from the last number + 1 with its month and writes the order’s marker; twice as once', async () => {
+    const before = await databaseNow();
     const { once, twice } = await runOnceAndTwice({
       world: async () => {
         const { enrollmentId } = await activeProgramme();
@@ -286,7 +402,14 @@ describe('a month paid, the path with no hold (006:T006; FR-718, R-502, R-507)',
         cases: (await casesOf(enrollmentId)).length,
       }),
     });
-    expect(once).toEqual({ sessions: MONTH_TWO, marked: true, cases: 0 });
+    const after = await databaseNow();
+    expect(once).toMatchObject({ marked: true, cases: 0 });
+    expectMonthBetween(
+      (once as { readonly sessions: unknown }).sessions,
+      before,
+      after,
+      monthTwoFrom,
+    );
     expect(twice).toEqual(once);
   });
 
@@ -296,8 +419,10 @@ describe('a month paid, the path with no hold (006:T006; FR-718, R-502, R-507)',
       openCompensationCase(tx, enrollmentId, 'duplicate_payment'),
     );
     const paymentId = await order(enrollmentId, 'instalment', 2, false);
+    const before = await databaseNow();
     await confirm(paymentId);
-    expect((await sessionsOf(enrollmentId)).slice(5)).toEqual(MONTH_TWO);
+    const after = await databaseNow();
+    expectMonthBetween((await sessionsOf(enrollmentId)).slice(5), before, after, monthTwoFrom);
     expect((await casesOf(enrollmentId)).map(({ reason }) => reason)).toEqual([
       'duplicate_payment',
     ]);
@@ -307,8 +432,10 @@ describe('a month paid, the path with no hold (006:T006; FR-718, R-502, R-507)',
     const { enrollmentId } = await activeProgramme();
     const first = await order(enrollmentId, 'instalment', 2, false);
     const second = await order(enrollmentId, 'instalment', 2, false);
+    const before = await databaseNow();
     await Promise.all([confirm(first), confirm(second)]);
-    expect((await sessionsOf(enrollmentId)).slice(5)).toEqual(MONTH_TWO);
+    const after = await databaseNow();
+    expectMonthBetween((await sessionsOf(enrollmentId)).slice(5), before, after, monthTwoFrom);
     expect((await casesOf(enrollmentId)).map(({ reason }) => reason)).toEqual([
       'duplicate_payment',
     ]);
@@ -327,8 +454,11 @@ describe('a month paid, the path with no hold (006:T006; FR-718, R-502, R-507)',
   it('generates month 2 after month 1 was paid again and processed as a duplicate', async () => {
     const { enrollmentId } = await activeProgramme();
     await confirm(await order(enrollmentId, 'instalment', 1, false));
-    await confirm(await order(enrollmentId, 'instalment', 2, false));
-    expect((await sessionsOf(enrollmentId)).slice(5)).toEqual(MONTH_TWO);
+    const paymentId = await order(enrollmentId, 'instalment', 2, false);
+    const before = await databaseNow();
+    await confirm(paymentId);
+    const after = await databaseNow();
+    expectMonthBetween((await sessionsOf(enrollmentId)).slice(5), before, after, monthTwoFrom);
     expect((await casesOf(enrollmentId)).map(({ reason }) => reason)).toEqual([
       'duplicate_payment',
     ]);
@@ -349,17 +479,18 @@ describe('a month paid, the path with no hold (006:T006; FR-718, R-502, R-507)',
     expect(await casesOf(enrollmentId)).toEqual([]);
   });
 
-  // 006:T009 (the conflict check's settled reading): month 1 starts at the first Thursday after
-  // pay_by_at (Friday 2026-11-06 10:00Z), with no lead: 11-12, not 11-05 (NOW + the 24 hours' lead).
-  it('generates month 1 from the first weekly occurrence after pay_by_at, with no lead', async () => {
-    const { enrollmentId } = await activeProgramme({ payByAt: new Date('2026-11-06T10:00:00Z') });
+  // 006:T009's reading (month 1 after pay_by_at, with no lead) withdrawn by 006:T035 (FR-765): month 1
+  // starts at the first Thursday at least the lead after the confirmation by the database's clock.
+  // pay_by_at 8 days out, so the withdrawn reading would wait at least a week more.
+  it('generates month 1 from the first weekly occurrence at least the lead after the confirmation, never after pay_by_at (006:T035)', async () => {
+    const before = await databaseNow();
+    const payByAt = new Date(addDays(before, 8));
+    const { enrollmentId } = await activeProgramme({ payByAt });
     await confirm(await order(enrollmentId, 'instalment', 1, false));
-    expect((await sessionsOf(enrollmentId)).slice(1)).toEqual([
-      [2, '2026-11-12T07:00:00.000Z', 1],
-      [3, '2026-11-19T07:00:00.000Z', 1],
-      [4, '2026-11-26T07:00:00.000Z', 1],
-      [5, '2026-12-03T07:00:00.000Z', 1],
-    ]);
+    const after = await databaseNow();
+    const month = (await sessionsOf(enrollmentId)).slice(1);
+    expectMonthBetween(month, before, after, (at) => weeklyFrom(at, 24, { first: 2, month: 1 }));
+    expect(new Date(String(month[0]?.[1])).getTime()).toBeLessThan(payByAt.getTime());
   });
 
   // 006:T009 (the owner's Q-C1 (a)): the first payment moves the programme to active with its plan
@@ -399,9 +530,12 @@ describe('a month paid, the path with no hold (006:T006; FR-718, R-502, R-507)',
   it('walks month 2 after month 1 when month 2’s job read its clock before month 1’s marker, then month 3 generates', async () => {
     const { enrollmentId } = await activeProgramme();
     // 1 ms before PROCESSED_AT, month 1's marker.
-    const before = new Date('2026-10-20T06:59:59.999Z');
-    await confirm(await order(enrollmentId, 'instalment', 2, false), before);
-    expect((await sessionsOf(enrollmentId)).slice(5)).toEqual(MONTH_TWO);
+    const jobClock = new Date('2026-10-20T06:59:59.999Z');
+    const paymentId = await order(enrollmentId, 'instalment', 2, false);
+    const before = await databaseNow();
+    await confirm(paymentId, jobClock);
+    const after = await databaseNow();
+    expectMonthBetween((await sessionsOf(enrollmentId)).slice(5), before, after, monthTwoFrom);
     await confirm(await order(enrollmentId, 'instalment', 3, false));
     expect((await casesOf(enrollmentId)).map(({ reason }) => reason)).toEqual([]);
     expect((await sessionsOf(enrollmentId)).slice(9).map(([, , month]) => month)).toEqual([3, 3]);
@@ -512,6 +646,51 @@ async function waitsUntil(call: () => Promise<unknown>, release: () => void) {
   release();
   return { waited, outcome: await outcome };
 }
+
+describe('pay then confirm at each side of the lead, the database’s clock (006:T035, FR-765)', () => {
+  /** The lead's new default (the owner's «24 ساعة خليها 12 ساعة»). */
+  const LEAD = 12;
+  const leadTwelve: SettingsReader = {
+    read: async (key, schema) =>
+      key === 'first_session_lead_hours' ? schema.parse(LEAD) : settings.read(key, schema),
+  };
+
+  /**
+   * A programme whose weekly time falls `minutesPastLead` after the lead from the database's clock
+   * now (to its whole minute), month 1 paid within its 72 hours, then confirmed: its first session.
+   */
+  async function firstSessionWhenTheWeeklyTimeIs(minutesPastLead: number) {
+    const now = await databaseNow();
+    const target = cairoWallOf(new Date(addMinutes(now, LEAD * 60 + minutesPastLead)));
+    const { enrollmentId } = await activeProgramme({
+      payByAt: new Date(addHours(now, 72)),
+      slot: target,
+    });
+    const paymentId = await order(enrollmentId, 'instalment', 1, false);
+    await confirmEnrollment({
+      database,
+      settings: leadTwelve,
+      notices: writer,
+      clock: () => NOW,
+    }).handle({ paymentId });
+    const [first] = (await sessionsOf(enrollmentId)).slice(1);
+    return { first, target };
+  }
+
+  it('the weekly time 30 minutes past the lead: this week’s occurrence', async () => {
+    const { first, target } = await firstSessionWhenTheWeeklyTimeIs(30);
+    expect(first).toEqual([2, cairoInstant(target.localDate, target.localTime), 1]);
+  });
+
+  it('the weekly time 30 minutes inside the lead: next week’s', async () => {
+    const { first, target } = await firstSessionWhenTheWeeklyTimeIs(-30);
+    expect(first).toEqual([
+      2,
+      cairoInstant(calendarWeeksAfter(target.localDate, 1), target.localTime),
+      1,
+    ]);
+  });
+});
 
 describe('programme.pay against another checkout of the student (006:T009, FR-BOOK-12)', () => {
   it('a second first payment waits on the first, then is refused PREVIOUS_CHECKOUT naming its order', async () => {

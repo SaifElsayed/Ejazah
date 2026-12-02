@@ -82,6 +82,8 @@ const deleteProgrammeCard = async (_tx: Transaction, enrollmentId: string): Prom
 const HOURS: Record<string, number> = {
   programme_offer_hours: 24,
   programme_pay_rest_hours: 48,
+  // 006:T029 (B-FA, Q-s10 (a)): every reader of session 1's outcome reads the answer hours.
+  assessment_not_held_answer_hours: 48,
   idempotency_key_ttl_hours: 24,
 };
 const settings: SettingsReader = { read: async (key, schema) => schema.parse(HOURS[key]) };
@@ -207,7 +209,17 @@ async function awaitingOffer(
     },
     select: { id: true },
   });
-  await database.programme.create({ data: { enrollmentId, state: 'awaiting_offer' } });
+  await database.programme.create({
+    data: {
+      enrollmentId,
+      state: 'awaiting_offer',
+      // 006:T024 (rule d): the track and the rates every programme carries.
+      track: 'ijazah_track',
+      teacherSharePercent: 70,
+      assessmentTeacherPercent: 70,
+      halfReleasePercent: 25,
+    },
+  });
   const endsAt = new Date(addHours(await dbNow(), -endedHoursAgo));
   const { id: sessionId } = await database.session.create({
     data: {

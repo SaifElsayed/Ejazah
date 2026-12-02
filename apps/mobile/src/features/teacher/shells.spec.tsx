@@ -12,6 +12,13 @@ import { TeacherHomeEmpty } from './home';
 import { PackagesLocked } from './packages';
 import { TeacherStudentsEmpty } from './students';
 
+// 006:T034 (B-FA, rule d): the packages' frame now reads the tracks' creation switches from the public
+// config; these shells have no data path, so the read answers nothing (today's behaviour, no line).
+jest.mock('./packages/api', () => ({
+  ...jest.requireActual<Record<string, unknown>>('./packages/api'),
+  usePackageCreation: () => undefined,
+}));
+
 const mockNavigate = jest.fn();
 jest.mock('expo-router', () => ({
   router: {

@@ -9,9 +9,9 @@
 // - A teacher's dropout on the ijazah track: the whole of every order, in three parts (`dropoutParts`):
 //   the share the gateway still holds, the platform's own part, and the share already released, the
 //   releases marked done.
-// - A teacher's dropout on recitation: the refund of the sessions not taken, and the teacher's release
-//   of the share of those taken: delivered, or missed by the student (`student_no_show`, consumed;
-//   the owner's answer of 2026-11-18 to Q-C3, (b), «متتردش للطالب لو غابها»; T105's `teacher_dropout`).
+// - A teacher's dropout on recitation: the refund of the sessions not taken (a session the student
+//   missed is consumed, not refunded: Q-C3 (b)), and no release to the teacher (006:T027, SRS DEC-119,
+//   the owner's Q-m2 re-asked, 2026-12-01: 0, replacing the share of the sessions taken).
 // - A close on a complaint against the student: the refund of the sessions not consumed, and the
 //   teacher's release of the share of those delivered and of those the student missed, less what an
 //   earlier release gave (T105's `student_complaint_close`, Q-B1-5 (a)). Since 003:T112 (Q-4 (a)) that
@@ -31,15 +31,22 @@
 // A delivered make-up takes the value of the session it makes up (Q-B1-4 (a)). Beside each amount,
 // the refunds already recorded on its orders (Q-C1 (a)), nothing taken off it.
 //
-// 006:T012 (FR-729, FR-730; R-512; analyze G-3, G-4; DEC-85, DEC-94). A PROGRAMME (its orders hold an
-// `assessment`) values each session by its own order (`programmePlaces`): the assessment the fee, in
-// full (total − fee) ÷ N, by months the month ÷ its sessions; an offer of 10,000 EGP with a 500 fee
+// 006:T012 (FR-729, FR-730; R-512; analyze G-3, G-4; DEC-85, DEC-94). A PROGRAMME (006:T027, FR-747:
+// told by its row, `facts.programme`; a free session 1 is valued by no order) values each session
+// by its own order (`programmePlaces`): the assessment the fee, in full (total − fee) ÷ N, by months the month ÷ its sessions; an offer of 10,000 EGP with a 500 fee
 // gives 500, 237.50 and 250 EGP. Its refunds and releases sum the orders' own; the refunds already
 // recorded are every order's. Its dropout set is `teacher_ended`, `absence_termination` and an
 // `admin_ended` that covered its open `teacher_suspended` case (`coversSuspension`), each the whole of
 // every order (DEC-85); a direct end of an unsuspended programme is the student's stop (T125), and
 // an open suspension case is a pause and shows none. A package keeps the rules above on its first order.
-import { dropoutParts, type Piasters, shareOfSessions, sumOf, untakenValue } from '@ijazah/money';
+import {
+  dropoutParts,
+  type Piasters,
+  piasters,
+  shareOfSessions,
+  sumOf,
+  untakenValue,
+} from '@ijazah/money';
 
 import {
   closingCauseOf,
@@ -88,6 +95,12 @@ export interface CaseAmountFacts {
    * administrator's end of a suspended programme, `closePausedCaseOnEnd`).
    */
   readonly coversSuspension: boolean;
+  /**
+   * 006:T027 (FR-747; the owner's W-1 (b)): the enrollment carries a programme row. A programme is
+   * told by it, never by an `assessment` order: a free assessment, or a programme with none, has no
+   * such order.
+   */
+  readonly programme: boolean;
 }
 
 export type CaseAmount =
@@ -194,7 +207,7 @@ export function caseAmountOf(facts: CaseAmountFacts): CaseAmount | undefined {
   const [order] = facts.orders;
   if (order === undefined) return undefined;
   const { sessionCount, sessions, releases } = facts;
-  const programme = facts.orders.some(({ kind }) => kind === 'assessment');
+  const { programme } = facts;
   // 006:T012 (FR-729): an administrator's end of a suspended programme is a dropout (DEC-85).
   const coveredSuspension =
     programme && facts.reason === SUSPENSION_COVERING_END && facts.coversSuspension;
@@ -216,7 +229,8 @@ export function caseAmountOf(facts: CaseAmountFacts): CaseAmount | undefined {
     return {
       cause: 'recitation_dropout',
       refund_piasters: values.untaken(consumed),
-      release_piasters: values.share(consumed),
+      // 006:T027 (SRS DEC-119): nothing is released to a teacher who drops out on recitation.
+      release_piasters: piasters(0),
       refunded_piasters: values.refunded_piasters,
     };
   }

@@ -49,13 +49,37 @@ export interface DiscoveryCatalog {
   ): Promise<z.input<typeof discoveryTeacherOutput>>;
 }
 
+/**
+ * B-FA lane x (T030; Q-p4): `booking.programme.bookAgain`'s pair check (`heldAnAssessment`), each
+ * call on a read transaction of its own; `index.ts` binds it over the process's client.
+ */
+export interface BookAgainPairs {
+  heldWith(studentUserId: string, teacherUserId: string): Promise<boolean>;
+  /** 006:T033 (FR-763): `book_again_enabled` on (`bookAgainSwitchOn`, `bookAgain`'s own rule). */
+  switchOn(): Promise<boolean>;
+}
+
+/** The profile's package, as catalog answers it. */
+type ProfilePackage = z.input<typeof discoveryTeacherOutput>['packages'][number];
+
 export class DiscoveryService {
   readonly #catalog: DiscoveryCatalog;
   readonly #nearest: NearestSlots;
+  readonly #bookAgain: BookAgainPairs | undefined;
 
-  constructor({ catalog, nearest }: { catalog: DiscoveryCatalog; nearest: NearestSlots }) {
+  constructor({
+    catalog,
+    nearest,
+    bookAgain,
+  }: {
+    catalog: DiscoveryCatalog;
+    nearest: NearestSlots;
+    /** B-FA lane x (Q-p4): absent, the profile is catalog's as it is. */
+    bookAgain?: BookAgainPairs;
+  }) {
     this.#catalog = catalog;
     this.#nearest = nearest;
+    this.#bookAgain = bookAgain;
   }
 
   /** `discovery.browse`: catalog's page, each card with its teacher's nearest free slot when one is. */
@@ -82,12 +106,33 @@ export class DiscoveryService {
     return this.#catalog.filters(requester, input);
   }
 
-  /** `discovery.teacher`: the profile, catalog's answer as it is (T027, FR-331, FR-336). */
-  teacher(
+  /**
+   * `discovery.teacher`: the profile, catalog's answer (T027, FR-331, FR-336). B-FA lane x (Q-p4):
+   * each programme package completed with `bookAgainOpen`, `bookAgain`'s own pair check for the
+   * asking student and the profile's teacher on a recitation one, false on an ijazah one (refused
+   * `assessment_needed`); read once, only where a recitation programme package is shown. 006:T033
+   * (FR-763): false on every one while `book_again_enabled` is off, the pair not read then.
+   */
+  async teacher(
     requester: RequesterGender,
     input: DiscoveryTeacherInput,
+    studentUserId: string,
   ): Promise<z.input<typeof discoveryTeacherOutput>> {
-    return this.#catalog.teacher(requester, input);
+    const profile = await this.#catalog.teacher(requester, input);
+    const bookAgain = this.#bookAgain;
+    if (bookAgain === undefined) return profile;
+    const recitation = (one: ProfilePackage) =>
+      one.isProgramme === true && one.track === 'recitation';
+    const held =
+      profile.packages.some(recitation) &&
+      (await bookAgain.switchOn()) &&
+      (await bookAgain.heldWith(studentUserId, profile.teacherId));
+    return {
+      ...profile,
+      packages: profile.packages.map((one) =>
+        one.isProgramme === true ? { ...one, bookAgainOpen: held && recitation(one) } : one,
+      ),
+    };
   }
 }
 

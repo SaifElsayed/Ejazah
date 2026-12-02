@@ -90,11 +90,22 @@ import {
 } from './enrollment-side.repository.js';
 import { FIRST_SESSION_LEAD_SETTING, firstSessionLeadHours } from './nearest-slot.service.js';
 import {
+  answerHoursOf,
   closeProgrammes,
+  NO_TIME_CANCEL_DAYS_SETTING,
   noProgrammeCardYet,
+  noTimeCancelOpensAtFor,
+  offerStageOverAt,
   type ProgrammeCloseDependencies,
+  returnFreeAssessment,
 } from './programme-close.service.js';
-import { programmeTimesOf } from './programmes.service.js';
+import {
+  assessmentRowOf,
+  markAssessmentPostponed,
+  recordNotHeldAnswer,
+  recordNotHeldClaim,
+} from './assessment-claims.repository.js';
+import { PROGRAMME_OFFER_HOURS_SETTING, programmeTimesOf } from './programmes.service.js';
 import { packageSessionsOn } from './session-overlap.service.js';
 import {
   isFreeOn,
@@ -251,6 +262,30 @@ export function createEnrollmentSide({
       occurredAt,
     }));
   return {
+    // 006:T029 (Q-s1 (a)): the programme's assessment columns (`assessment-claims.repository.ts`),
+    // the caller holding the programme's row through `lockEnrollments`.
+    assessmentOf: (tx, id) => assessmentRowOf(tx, id),
+    markPostponed: (tx, id, party, at) => markAssessmentPostponed(tx, id, party, at),
+    recordClaim: (tx, id, claim) => recordNotHeldClaim(tx, id, claim),
+    recordAnswer: (tx, id, answer, at) => recordNotHeldAnswer(tx, id, answer, at),
+    // 006:T029 amended (B-FA lane k; FR-756's note): the «agreed» answer's stage, by
+    // `programme.offer`'s own rules, under the caller's lock on the programme's row.
+    offerStageOver: async (tx, id, at) =>
+      offerStageOverAt(tx, id, at, {
+        offerHours: await settings.read(PROGRAMME_OFFER_HOURS_SETTING, positiveWhole),
+        answerHours: await answerHoursOf(settings),
+      }),
+    // FR-744: only a programme awaiting its offer, so the session in hand is its assessment.
+    returnFreeAssessment: async (tx, id, reason) =>
+      (await assessmentRowOf(tx, id))?.state === 'awaiting_offer' &&
+      returnFreeAssessment(tx, id, reason, programmes),
+    // B-FA lane x (Q-p2): `sessions.get`'s instant, by `programme.noSuitableTime`'s own rule.
+    noTimeCancelOpensAt: async (tx, id) =>
+      noTimeCancelOpensAtFor(
+        tx,
+        id,
+        await settings.read(NO_TIME_CANCEL_DAYS_SETTING, positiveWhole),
+      ),
     enrollmentFor: (tx, id) => store.enrollmentTermsById(tx, id),
     // 006:T008 (Q-2 (a)): the programmes before the enrollments (this file's head).
     lockEnrollments: async (tx, ids) => {

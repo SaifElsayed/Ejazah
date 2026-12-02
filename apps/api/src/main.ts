@@ -282,6 +282,8 @@ consequences.subscribe(ijazahRequests.deletionConsequence());
 // for the programme closed by `terminateNoShow`, `complete` and `cancel`.
 const enrollmentSide = booking.createEnrollmentSide({
   settings,
+  // 006:T028, PR #165 r1 Major 1: the close hook opens no renewal; the `advance-programmes` sweep does
+  // (`worker.ts`, its own transaction).
   programmes: { deleteProgrammeCard: payments.deleteProgrammeCard, log },
 });
 // T003 of specs/005-certification: the teacher's signature, one service for `POST /uploads/signature`
@@ -508,6 +510,34 @@ const services = {
   moderation: { reports: userReports, genderFlags },
   // 003:T105: `teacher.dues.get`, the service above.
   teacherDues: payouts.teacher,
+  // 006:T026 of specs/006-programme (B-FA; SRS DEC-115; FR-738 to FR-745; kernel.md's `bookFree`
+  // row): `booking.assessment.*`, keyed through the kernel's idempotency; session 1 written by
+  // sessions' generation at the assessment's plan (one session, numbered 1), and Pay's check of a
+  // payable programme order payments' (booking imports neither). No gateway is handed in: the free
+  // booking calls none.
+  freeAssessment: booking.createFreeAssessmentServices({
+    database,
+    idempotency,
+    settings,
+    log,
+    generate: (tx, schedule, confirmedAt, leadHours) =>
+      sessionsModule.generateForEnrollment(tx, schedule, confirmedAt, leadHours, {
+        count: 1,
+        firstSequenceNumber: 1,
+      }),
+    programmeOrders: payments.payableProgrammeOrderAmong,
+  }),
+  // 006:T028 of specs/006-programme (B-FA; SRS DEC-116; FR-761; kernel.md's `bookAgain` row): a
+  // later recitation package with the same teacher, keyed through the kernel's idempotency, Pay's
+  // check of a payable programme order payments'. No gateway and no session generation are handed
+  // in: `bookAgain` calls neither.
+  bookAgain: booking.createBookAgainServices({
+    database,
+    idempotency,
+    settings,
+    log,
+    programmeOrders: payments.payableProgrammeOrderAmong,
+  }),
 };
 
 // The two upload routes (T024, public-pages.md "The uploads route"), each over the surfaces' upload
@@ -710,6 +740,10 @@ const adminServices = {
       },
     }),
   },
+  // 006:T025 of specs/006-programme (B-FA; SRS DEC-115; FR-735 to FR-737, FR-759): `freeOffers.*`,
+  // a track's free offer turned on and off and an allowance's correction, keyed on the kind's
+  // transaction, the track's fee and numbers read through the settings.
+  freeOffers: booking.createFreeOfferAdmin({ idempotency, settings, log }),
 };
 
 const application = await createApplication({

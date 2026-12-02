@@ -10,6 +10,8 @@
 // whole days, and the programme's state. Pages by the server's cursor; a new tab starts at the
 // first page. A row opens its programme beside the table and `?programme=` opens one at once:
 // `ProgrammePanel`, handed the row so a `pay_blocked` item says whether the account is verified now.
+// 006:T031 (B-FA; FR-759; the conflict check's §2.8): under the queue, «العروض المجانية»
+// (`FreeOffersSection`).
 import { secondsUntil } from '@ijazah/time/calendar';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
@@ -30,6 +32,7 @@ import { useLocale, useT } from '../../i18n';
 import { errorMessageKey } from '../../lib/error-message';
 import { dayMonth } from '../../lib/format';
 import { panelTimeZone } from '../../lib/zone';
+import { FreeOffersSection } from './FreeOffers';
 import { ProgrammePanel } from './ProgrammePanel';
 import { type ProgrammeQueueRow, useProgrammesPage } from './queries';
 import { PROGRAMME_STATE, QUEUE_TABS, REQUEST_KIND } from './words';
@@ -240,6 +243,7 @@ export function AdminProgrammes() {
               ),
             })}
       />
+      <FreeOffersSection />
     </Page>
   );
 }

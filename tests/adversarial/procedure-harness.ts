@@ -483,6 +483,8 @@ const SEARCH = 'T052’s line, the three name searches (the owner’s decision o
 const FOLLOW_UP = 'T052’s follow-up (B42c’s conflict check, Q-R16 (a))';
 const PHASE_FOUR = '005:T025’s note (B49, Q-X1 (a)): T001’s six keys';
 const R1B = '004:T084’s note (R1b; the owner’s Q-C1-1 (a), SRS DEC-106)';
+const BFA =
+  '006:T025 and T026 (B-FA; SRS DEC-115, FR-760; the review session’s answer (a) of 2026-12-01)';
 
 /**
  * Every limit T052's line and its follow-up name, per surface: the user kinds' `rateLimit` and the
@@ -501,6 +503,8 @@ export const DECLARED_LIMITS: {
     { path: 'genderFlags.raise', key: 'rate_limit_gender_flag', source: PHASE_FOUR },
     { path: 'teacher.ijazahRequests.send', key: 'rate_limit_ijazah_request', source: PHASE_FOUR },
     { path: 'sessions.encryptionFailed', key: 'rate_limit_encryption_failure', source: R1B },
+    // 006:T026 (B-FA): the free booking, as `checkout.pay`.
+    { path: 'booking.assessment.bookFree', key: 'rate_limit_payment_initiation', source: BFA },
   ],
   admin: [
     { path: 'disputes.revise', key: 'rate_limit_dispute_revision', source: LINE },
@@ -544,6 +548,9 @@ export const DECLARED_LIMITS: {
     { path: 'genderFlags.correct', key: 'rate_limit_gender_decision', source: PHASE_FOUR },
     { path: 'genderFlags.fraudBan', key: 'rate_limit_gender_decision', source: PHASE_FOUR },
     { path: 'settings.update', key: 'rate_limit_settings_update', source: PHASE_FOUR },
+    // 006:T025 (B-FA): the free offer's switch.
+    { path: 'freeOffers.start', key: 'rate_limit_free_offer_switch', source: BFA },
+    { path: 'freeOffers.end', key: 'rate_limit_free_offer_switch', source: BFA },
   ],
 };
 

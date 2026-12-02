@@ -38,8 +38,6 @@ const TEACHER = '019a4a00-0000-7000-8000-000000000005';
 const SLOT = '019a4a00-0000-7000-8000-000000000006';
 const HOLD = '019a4a00-0000-7000-8000-000000000007';
 const PAID_AT = new Date('2026-11-03T07:59:00Z');
-/** 006:T009: an offer's pay_by_at, the offer + 48 hours, after NOW. */
-const PAY_BY = new Date('2026-11-04T10:00:00Z');
 
 const SETTINGS: Record<string, number> = {
   slot_hold_ttl_minutes: 10,
@@ -77,6 +75,14 @@ interface World {
   suspension?: 'teacher_suspended' | 'student_suspended';
   /** 006:T006: the enrollment's sessions, by number and end. */
   sessions?: readonly { sequenceNumber: number; endsAt: Date }[];
+  /** 006:T024: the order's two rates; 70 and 25 when not named. */
+  shareRate?: number | null;
+  halfRate?: number | null;
+  /**
+   * 006:T027 (Q-m1 (a)): `teacher_share_percent` in force at the confirm step, 70 when not named;
+   * null when the store holds none.
+   */
+  shareSetting?: number | null;
 }
 
 interface Recorded {
@@ -88,6 +94,10 @@ interface Recorded {
   readonly transactions: number;
   /** 005:T016: the work each attempt queued on its own after-commit list, as it was sent. */
   readonly sent: string[];
+  /** 006:T024: the rates each programme was started with. */
+  readonly starts: unknown[];
+  /** 006:T027: the settings the job read, by key, in order. */
+  readonly settingReads: string[];
 }
 
 function locked(overrides: Partial<LockedEnrollment>): LockedEnrollment {
@@ -108,7 +118,6 @@ function locked(overrides: Partial<LockedEnrollment>): LockedEnrollment {
     // 006:T006 (rule d): no programme unless the world names one.
     programmeState: null,
     // 006:T009 (rule d): no programme, no pay_by.
-    programmePayByAt: null,
     ...overrides,
   };
 }
@@ -118,6 +127,8 @@ function harness(world: World) {
   const sent: string[] = [];
   const programmePaid: string[] = [];
   const paidLogs: unknown[] = [];
+  const starts: unknown[] = [];
+  const settingReads: string[] = [];
   const logged: [object, string][] = [];
   let transactions = 0;
   let failed = false;
@@ -151,6 +162,8 @@ function harness(world: World) {
         kind: world.kind ?? 'package',
         instalmentMonth: world.instalmentMonth ?? null,
         confirmedAt: world.confirmedAt ?? null,
+        teacherShareRatePercent: world.shareRate === undefined ? 70 : world.shareRate,
+        halfReleaseRatePercent: world.halfRate === undefined ? 25 : world.halfRate,
       };
     },
     // 006:T006: the per-order marker, the processed programme orders, a suspension, the sessions.
@@ -161,6 +174,8 @@ function harness(world: World) {
       programmePaid.push(`${payment.plan} ${String(payment.monthsPaid)}`);
     },
     // 006:T009, PR #156 r2 Follow-up 1: no instant of the job's; the marker reads the database's.
+    // 006:T035 (B-FA lane k, rule d; FR-765): the database's clock under the locks, NOW here.
+    clock: async () => NOW,
     markConfirmed: async (...args: unknown[]) => {
       expect(args.slice(1)).toEqual([PAYMENT]);
       calls.push('mark confirmed');
@@ -177,8 +192,9 @@ function harness(world: World) {
       expect(enrollmentId).toBe(ENROLLMENT);
       return world.sessions ?? [];
     },
-    startProgramme: async (_tx, enrollmentId) => {
+    startProgramme: async (_tx, enrollmentId, rates) => {
       expect(enrollmentId).toBe(ENROLLMENT);
+      starts.push(rates);
       calls.push('programme awaiting_offer');
     },
     casesOf: async (_tx, enrollmentId) => {
@@ -261,7 +277,16 @@ function harness(world: World) {
         return work(tx);
       }) as never,
     },
-    settings,
+    settings: {
+      read: (key, schema) => {
+        settingReads.push(key);
+        if (key !== 'teacher_share_percent') return settings.read(key, schema);
+        const share = world.shareSetting === undefined ? 70 : world.shareSetting;
+        return share === null
+          ? Promise.reject(new Error('Setting "teacher_share_percent" is missing'))
+          : Promise.resolve(schema.parse(share));
+      },
+    },
     // 005:T016: the steps are stand-ins here; the port reaches booking's writer in the real steps.
     notices: { record: () => Promise.reject(new Error('the stand-in steps record no push')) },
     steps,
@@ -280,6 +305,8 @@ function harness(world: World) {
       paidLogs: [...paidLogs],
       transactions,
       sent: [...sent],
+      starts: [...starts],
+      settingReads: [...settingReads],
     }),
     logged,
   };
@@ -346,6 +373,52 @@ describe('confirm-enrollment: an assessment (006:T005; FR-701, R-504)', () => {
       'programme awaiting_offer',
       'mark confirmed',
     ]);
+  });
+
+  // 006:T024 (B-FA; the owner's Q-d1 of 2026-12-01): the programme is started with the assessment
+  // order's rates, its share as both the package's and the assessment's; an order with no share rate
+  // stops the job, nothing written (no rate is defaulted).
+  // 006:T027 (SRS DEC-117; the owner's Q-m1 (a), 2026-12-01): the programme's share is
+  // `teacher_share_percent` in force at the confirm step; its assessment percent the order's rate
+  // (created at `assessment_teacher_share_percent`); its half the order's.
+  it('starts the programme at today’s defaults with 70, 70 and the half 25', async () => {
+    expect((await run(paid({ kind: 'assessment', enrollment: assessment }))).starts).toEqual([
+      { teacherSharePercent: 70, assessmentTeacherPercent: 70, halfReleasePercent: 25 },
+    ]);
+  });
+
+  it('006:T027 red first: starts the programme with the share in force (70) and the order’s assessment percent (60) (Q-m1 (a))', async () => {
+    const sixty = await run(paid({ kind: 'assessment', enrollment: assessment, shareRate: 60 }));
+    expect(sixty.starts).toEqual([
+      { teacherSharePercent: 70, assessmentTeacherPercent: 60, halfReleasePercent: 25 },
+    ]);
+    expect(sixty.settingReads).toContain('teacher_share_percent');
+    const recitation = paid({
+      kind: 'assessment',
+      enrollment: assessment,
+      shareRate: 60,
+      halfRate: null,
+      shareSetting: 65,
+    });
+    expect((await run(recitation)).starts).toEqual([
+      { teacherSharePercent: 65, assessmentTeacherPercent: 60, halfReleasePercent: null },
+    ]);
+  });
+
+  it('006:T027 red first: a missing share setting stops the job, starting no programme (no rate is defaulted)', async () => {
+    const { job, recorded } = harness(
+      paid({ kind: 'assessment', enrollment: assessment, shareSetting: null }),
+    );
+    await expect(job.handle({ paymentId: PAYMENT })).rejects.toThrow(/teacher_share_percent/);
+    expect(recorded().starts).toEqual([]);
+  });
+
+  it('refuses an assessment order with no share rate, starting no programme', async () => {
+    const { job, recorded } = harness(
+      paid({ kind: 'assessment', enrollment: assessment, shareRate: null }),
+    );
+    await expect(job.handle({ paymentId: PAYMENT })).rejects.toThrow(/no teacher share rate/);
+    expect(recorded().starts).toEqual([]);
   });
 
   it('does the same on a late payment, after the parties’ check and the re-hold', async () => {
@@ -753,7 +826,6 @@ describe('confirm-enrollment: a month paid, the path with no hold (006:T006; FR-
     snapshotDurationMinutes: 60,
     programmeState: state,
     // 006:T009: the offer's 48 hours end on Wednesday 2026-11-04 at 10:00Z.
-    programmePayByAt: PAY_BY,
   });
   /** Month 1's four sessions after the assessment, the last ending 2026-12-03 08:00Z. */
   const monthOne = [
@@ -816,9 +888,10 @@ describe('confirm-enrollment: a month paid, the path with no hold (006:T006; FR-
     );
   });
 
-  // 006:T009 (the conflict check's settled reading): the first payment's sessions start at the first
-  // weekly occurrence after pay_by_at, with no lead, so none falls inside the 48 hours.
-  it('generates the rest in full, every session from 2 with its month, from after pay_by_at with no lead', async () => {
+  // 006:T009 (the conflict check's settled reading): the first payment's sessions. 006:T035 (B-FA lane
+  // k; FR-765; the owner's «تبدأ من أول حد …»): from the first weekly occurrence at least the lead after
+  // the confirmation by the database's clock, never after pay_by_at (an early payment does not wait).
+  it('generates the rest in full, every session from 2 with its month, from the confirmation with the lead (006:T035)', async () => {
     const recorded = await run(
       paid({
         kind: 'rest_in_full',
@@ -828,12 +901,33 @@ describe('confirm-enrollment: a month paid, the path with no hold (006:T006; FR-
     );
     expect(recorded.calls).toEqual([
       ...PREAMBLE,
-      'generate 10 from 2 months 1,1,1,1,2,2,2,2,3,3 after 2026-11-04T10:00:00.000Z lead 0',
+      'generate 10 from 2 months 1,1,1,1,2,2,2,2,3,3 after 2026-11-03T08:00:00.000Z lead 24',
       'mark confirmed',
     ]);
   });
 
-  it('generates month 1’s four sessions from 2, from after pay_by_at with no lead (006:T009)', async () => {
+  // 006:T028 of specs/006-programme (B-FA; SRS DEC-116; FR-761; lane r's Q-r3): a programme with no
+  // assessment (`bookAgain`) has no session 1, its snapshot the offer's N alone: all N sessions are
+  // generated, numbered from 1 (never N − 1: 10 paid, 9 given).
+  it('generates every one of a `none` programme’s N sessions, from 1, in full', async () => {
+    const recorded = await run(
+      paid({
+        kind: 'rest_in_full',
+        enrollment: {
+          ...offered('offered'),
+          snapshotSessionCount: 10,
+          programmeAssessmentKind: 'none',
+        },
+        sessions: [],
+      }),
+    );
+    // 006:T035 (rule d): from the confirmation with the lead.
+    expect(recorded.calls).toContain(
+      'generate 10 from 1 months 1,1,1,1,2,2,2,2,3,3 after 2026-11-03T08:00:00.000Z lead 24',
+    );
+  });
+
+  it('generates month 1’s four sessions from 2, from the confirmation with the lead (006:T035)', async () => {
     const recorded = await run(
       paid({
         kind: 'instalment',
@@ -844,12 +938,12 @@ describe('confirm-enrollment: a month paid, the path with no hold (006:T006; FR-
     );
     expect(recorded.calls).toEqual([
       ...PREAMBLE,
-      'generate 4 from 2 months 1,1,1,1 after 2026-11-04T10:00:00.000Z lead 0',
+      'generate 4 from 2 months 1,1,1,1 after 2026-11-03T08:00:00.000Z lead 24',
       'mark confirmed',
     ]);
   });
 
-  it('generates month 1 after the assessment’s make-up when it ends after pay_by_at (006:T009)', async () => {
+  it('generates month 1 after the assessment’s make-up when it ends past the lead (006:T035)', async () => {
     const recorded = await run(
       paid({
         kind: 'instalment',
@@ -867,19 +961,19 @@ describe('confirm-enrollment: a month paid, the path with no hold (006:T006; FR-
   });
 
   // 006:T015 (PR #158 r1 Follow-up 3, settled by its text): a first payment confirmed after
-  // `pay_by_at` (paid in time, processed late) starts after the confirm instant, with no lead, so no
-  // session is written already begun.
+  // `pay_by_at` (paid in time, processed late) starts after the confirm instant. 006:T035 (rule d;
+  // FR-765): with the lead, as every month.
   it('generates month 1 after the confirm instant when it is processed after pay_by_at (006:T015, FU3)', async () => {
     const recorded = await run(
       paid({
         kind: 'instalment',
         instalmentMonth: 1,
-        enrollment: { ...offered('offered'), programmePayByAt: new Date('2026-11-01T10:00:00Z') },
+        enrollment: offered('offered'),
         sessions: [{ sequenceNumber: 1, endsAt: new Date('2026-10-29T08:00:00Z') }],
       }),
     );
     expect(recorded.calls.filter((call) => call.startsWith('generate'))).toEqual([
-      'generate 4 from 2 months 1,1,1,1 after 2026-11-03T08:00:00.000Z lead 0',
+      'generate 4 from 2 months 1,1,1,1 after 2026-11-03T08:00:00.000Z lead 24',
     ]);
   });
 
@@ -887,12 +981,12 @@ describe('confirm-enrollment: a month paid, the path with no hold (006:T006; FR-
     const recorded = await run(
       paid({
         kind: 'rest_in_full',
-        enrollment: { ...offered('offered'), programmePayByAt: new Date('2026-11-01T10:00:00Z') },
+        enrollment: offered('offered'),
         sessions: [{ sequenceNumber: 1, endsAt: new Date('2026-10-29T08:00:00Z') }],
       }),
     );
     expect(recorded.calls.filter((call) => call.startsWith('generate'))).toEqual([
-      'generate 10 from 2 months 1,1,1,1,2,2,2,2,3,3 after 2026-11-03T08:00:00.000Z lead 0',
+      'generate 10 from 2 months 1,1,1,1,2,2,2,2,3,3 after 2026-11-03T08:00:00.000Z lead 24',
     ]);
   });
 
@@ -1077,7 +1171,6 @@ describe('confirm-enrollment: the programme’s payment written (006:T009, Q-C1 
     snapshotSessionCount: 11,
     snapshotDurationMinutes: 60,
     programmeState: state,
-    programmePayByAt: PAY_BY,
   });
   const assessmentOnly = [{ sequenceNumber: 1, endsAt: new Date('2026-10-29T08:00:00Z') }];
 

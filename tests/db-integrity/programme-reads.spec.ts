@@ -57,6 +57,8 @@ const VALUES: Record<string, unknown> = {
   programme_pay_reminder_hours: 12,
   // B-P4 round 2 (Q-B2 (a)): the offer's 24 hours, the window `programme.get`'s terms follow.
   programme_offer_hours: 24,
+  // 006:T029 (B-FA, Q-s10 (a)): every reader of session 1's outcome reads the answer hours.
+  assessment_not_held_answer_hours: 48,
   // The lists' page size (`LIST_PAGE_SIZE_SETTING`), read by the enrollment lists.
   discovery_page_size: 20,
   admin_list_page_size: 100,
@@ -188,6 +190,11 @@ async function monthlyWorld({ card, endedAgoHours }: { card: boolean; endedAgoHo
   await database.programme.create({
     data: {
       enrollmentId,
+      // 006:T024 (rule d): the track and the rates every programme carries.
+      track: 'ijazah_track',
+      teacherSharePercent: 70,
+      assessmentTeacherPercent: 70,
+      halfReleasePercent: 25,
       state: 'active',
       level: 'يحفظ جزء عم',
       readiness: 'جاهز',
@@ -474,7 +481,7 @@ describe('programme.get’s teacher-only fields over the real tables (B-P4 round
     });
     const reads = programmeGet('test');
     const teacher = await reads.get(w.teacherId, { enrollmentId: w.enrollmentId });
-    expect(teacher.offerTerms).toEqual({
+    expect(teacher.offerTerms).toMatchObject({
       slotMinutes: 60,
       prices: { m30_piasters: 25_000, m45_piasters: 30_000, m60_piasters: 35_000 },
     });

@@ -571,6 +571,8 @@ describe('the enums mirror the database’s (ERD §7, base.prisma)', () => {
       'offer_lapsed',
       'assessment_refused',
       'programme_stopped',
+      // 006:T024 (B-FA, rule d; SRS DEC-118): the student's «no suitable time», additively.
+      'assessment_not_suitable',
     ]);
   });
 

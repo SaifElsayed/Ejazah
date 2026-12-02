@@ -165,11 +165,13 @@ export const programmeChargeRetryDays = z
  * The reminder's most hours (006:T019; SRS §3.14, DEC-114: «hours, 1 to 47»): below the 48 hours to
  * pay the rest by default, so the line never shows from the offer's own instant.
  */
-const PROGRAMME_PAY_REMINDER_HOURS_MAX = 47;
+// 006:T035 (B-FA lane k; FR-765): below the 72 hours to pay the rest (was 47 under the 48).
+const PROGRAMME_PAY_REMINDER_HOURS_MAX = 71;
 
 /**
  * `programme_pay_reminder_hours` (006:T019; SRS §3.14, DEC-114; B-P4's conflict check, Q-5 (b)): the
- * hours before `payBy` from which the student's «pay before» line shows, a whole number from 1 to 47.
+ * hours before `payBy` from which the student's «pay before» line shows, a whole number from 1 to 71
+ * (006:T035; was 1 to 47).
  * The read site's schema: booking's `programme.get` and enrollment reads import it from here.
  */
 export const programmePayReminderHours = z.int().min(1).max(PROGRAMME_PAY_REMINDER_HOURS_MAX);
@@ -177,6 +179,59 @@ export const programmePayReminderHours = z.int().min(1).max(PROGRAMME_PAY_REMIND
 /** The assessment's shortest and longest lengths, the contract's 30, 45 or 60 (006:T002, DEC-93). */
 const ASSESSMENT_LENGTH_MIN = 30;
 const ASSESSMENT_LENGTH_MAX = 60;
+
+/**
+ * `assessment_teacher_share_percent` (006:T024; SRS §3.14, DEC-117; the owner's Q-4 (a)): the
+ * teacher's share of a paid assessment's fee, one whole percent from 0 to 100 for both tracks,
+ * copied to the programme at its start. The read site's schema: booking imports it from here.
+ */
+export const assessmentTeacherSharePercent = z.int().min(0).max(PERCENT_MAX);
+
+/** The free allowance's most per student and offer: SRS §3.14's row, «count, 1 to 100» (006:T024). */
+const FREE_ASSESSMENT_COUNT_MAX = 100;
+
+/** The free offer's days between two free assessments: §3.14's row, «days, 0 to 365» (006:T024). */
+const FREE_ASSESSMENT_EVERY_DAYS_MAX = 365;
+
+/** The platform's free bookings per Cairo day: §3.14's row, «count, 0 to 10,000» (006:T024). */
+const FREE_ASSESSMENT_DAILY_CAP_MAX = 10_000;
+
+/**
+ * `free_assessment_count_<track>` (006:T024; SRS §3.14, DEC-115): a student's free assessments in
+ * one offer, a whole number from 1 to 100. The read site's schema: booking imports it from here.
+ */
+export const freeAssessmentCount = z.int().min(1).max(FREE_ASSESSMENT_COUNT_MAX);
+
+/**
+ * `free_assessment_every_days_<track>` (006:T024; SRS §3.14, DEC-115): at most one free assessment
+ * every N Cairo days, a whole number from 0 to 365, 0 = no limit.
+ */
+export const freeAssessmentEveryDays = z.int().min(0).max(FREE_ASSESSMENT_EVERY_DAYS_MAX);
+
+/**
+ * `free_assessment_daily_cap_<track>` (006:T024; SRS §3.14, DEC-115): the track's free bookings per
+ * Cairo day on the platform, a whole number from 0 to 10,000, 0 = no cap.
+ */
+export const freeAssessmentDailyCap = z.int().min(0).max(FREE_ASSESSMENT_DAILY_CAP_MAX);
+
+/** A postponed assessment's new time lies within this many days: §3.14's row, «1 to 28» (006:T024). */
+const ASSESSMENT_RESCHEDULE_DAYS_MAX = 28;
+
+/**
+ * `assessment_reschedule_days` (006:T024; SRS §3.14, DEC-118): the days within which a postponed
+ * assessment's new time lies, a whole number from 1 to 28. The read site's schema: sessions imports
+ * it from here.
+ */
+export const assessmentRescheduleDays = z.int().min(1).max(ASSESSMENT_RESCHEDULE_DAYS_MAX);
+
+/** «The session did not happen»'s windows: §3.14's rows, «hours, 1 to 72» (006:T024, DEC-118). */
+const ASSESSMENT_NOT_HELD_HOURS_MAX = 72;
+
+/**
+ * `assessment_not_held_claim_hours` and `assessment_not_held_answer_hours` (006:T024; SRS §3.14,
+ * DEC-118; the owner's Q-13 (a)): each a whole number of hours from 1 to 72.
+ */
+export const assessmentNotHeldHours = z.int().min(1).max(ASSESSMENT_NOT_HELD_HOURS_MAX);
 
 /** `makeup_times_minimum`'s ceiling: SRS §3.14's row, «count, 1 to 7» (003:T129, DEC-111). */
 const MAKEUP_TIMES_MINIMUM_MAX = 7;
@@ -533,7 +588,8 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     'hours',
     'booking',
     'First session lead after confirmation (hours)',
-    24,
+    // 006:T035 (B-FA lane k; FR-765; the owner's «موافق أ», 2026-12-01): was 24.
+    12,
     { min: 0 },
   ),
   checkout_processing_poll_seconds: whole(
@@ -646,12 +702,14 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   // 006:T002 (research R-515; spec.md FR-732; SRS §3.14's eight programme rows, DEC-92, DEC-93,
   // DEC-94; I-3, P1 (a)): track 2's programme block, on the panel's booking page. The switch is off;
   // the assessment's fee is 0 until an Administrator sets it, named `_price_` (B-P1 Q-B4 (a)).
+  // 006:T034 (B-FA lane k; FR-764; SRS DEC-94's second note; the owner's «ايوة صح», 2026-12-01):
+  // «creating new ijazah-track packages», on by default; off refuses a new package's creation only.
   programme_enabled: whole(
     programmeEnabled,
     'count',
     'booking',
-    'Programme: the programme turned on (off: ijazah-track Packages sold as before)',
-    0,
+    'Programme: creating new ijazah-track Packages turned on (off: no new ijazah-track Package is created; existing ones stay shown and booked)',
+    1,
     { min: 0, max: PROGRAMME_ENABLED_MAX },
   ),
   assessment_price_piasters: whole(
@@ -682,7 +740,8 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     'hours',
     'booking',
     'Programme: time to pay the rest after the assessment (hours)',
-    48,
+    // 006:T035 (B-FA lane k; FR-765; the owner's «خليهم 72 ساعة», 2026-12-01): was 48.
+    72,
   ),
   programme_stop_request_days: whole(
     positiveWhole,
@@ -723,9 +782,175 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     programmePayReminderHours,
     'hours',
     'booking',
-    "Programme: hours before the deadline to pay the rest that the Student's reminder line shows (hours, 1 to 47)",
+    "Programme: hours before the deadline to pay the rest that the Student's reminder line shows (hours, 1 to 71)",
     12,
     { min: 1, max: PROGRAMME_PAY_REMINDER_HOURS_MAX },
+  ),
+  // 006:T024 (B-FA; SRS §3.14's fourteen rows of 2026-12-01, DEC-115 to DEC-118; the conflict check's
+  // §2.5): recitation's programme switch, fee and length on the ijazah track's schemas (off, 0 until
+  // set, 30); the assessment's teacher percent for both tracks; per track the free allowance's
+  // count, its days between two free assessments and the platform's daily cap (0 = no limit); the
+  // postponed assessment's days; «did not happen»'s two windows; the late renewal's days.
+  // 006:T034 (B-FA lane k; FR-764): «creating new recitation packages», on by default.
+  recitation_programme_enabled: whole(
+    programmeEnabled,
+    'count',
+    'booking',
+    'Programme (recitation): creating new recitation Packages turned on (off: no new recitation Package is created; existing ones stay shown and booked)',
+    1,
+    { min: 0, max: PROGRAMME_ENABLED_MAX },
+  ),
+  recitation_assessment_price_piasters: whole(
+    assessmentPricePiasters,
+    'piasters',
+    'booking',
+    "Programme (recitation): the assessment's fee (EGP, one amount for every recitation Teacher; a recitation programme Package is not published while it is unset)",
+    0,
+    { min: 0 },
+  ),
+  recitation_assessment_duration_minutes: whole(
+    sessionLengthMinutes,
+    'minutes',
+    'booking',
+    "Programme (recitation): the assessment session's length (minutes: 30, 45 or 60)",
+    30,
+    { min: ASSESSMENT_LENGTH_MIN, max: ASSESSMENT_LENGTH_MAX },
+  ),
+  assessment_teacher_share_percent: whole(
+    assessmentTeacherSharePercent,
+    'percent',
+    'booking',
+    "The assessment: the Teacher's share of a paid assessment's fee (whole percent, 0–100; fixed for a programme at its start)",
+    70,
+    { min: 0, max: PERCENT_MAX },
+  ),
+  free_assessment_count_recitation: whole(
+    freeAssessmentCount,
+    'count',
+    'booking',
+    'Free assessment, recitation track: free assessments per Student in an offer (count, 1 to 100)',
+    1,
+    { max: FREE_ASSESSMENT_COUNT_MAX },
+  ),
+  free_assessment_every_days_recitation: whole(
+    freeAssessmentEveryDays,
+    'days',
+    'booking',
+    'Free assessment, recitation track: at most one free assessment every N Cairo days (days, 0 to 365; 0 = no limit)',
+    1,
+    { min: 0, max: FREE_ASSESSMENT_EVERY_DAYS_MAX },
+  ),
+  free_assessment_daily_cap_recitation: whole(
+    freeAssessmentDailyCap,
+    'count',
+    'booking',
+    'Free assessment, recitation track: free assessments booked per Cairo day on the platform (count, 0 to 10,000; 0 = no cap)',
+    20,
+    { min: 0, max: FREE_ASSESSMENT_DAILY_CAP_MAX },
+  ),
+  free_assessment_count_ijazah: whole(
+    freeAssessmentCount,
+    'count',
+    'booking',
+    'Free assessment, ijazah track: free assessments per Student in an offer (count, 1 to 100)',
+    1,
+    { max: FREE_ASSESSMENT_COUNT_MAX },
+  ),
+  free_assessment_every_days_ijazah: whole(
+    freeAssessmentEveryDays,
+    'days',
+    'booking',
+    'Free assessment, ijazah track: at most one free assessment every N Cairo days (days, 0 to 365; 0 = no limit)',
+    1,
+    { min: 0, max: FREE_ASSESSMENT_EVERY_DAYS_MAX },
+  ),
+  free_assessment_daily_cap_ijazah: whole(
+    freeAssessmentDailyCap,
+    'count',
+    'booking',
+    'Free assessment, ijazah track: free assessments booked per Cairo day on the platform (count, 0 to 10,000; 0 = no cap)',
+    10,
+    { min: 0, max: FREE_ASSESSMENT_DAILY_CAP_MAX },
+  ),
+  assessment_reschedule_days: whole(
+    assessmentRescheduleDays,
+    'days',
+    'booking',
+    "The assessment: days within which a postponed assessment's new time lies (days, 1 to 28)",
+    7,
+    { max: ASSESSMENT_RESCHEDULE_DAYS_MAX },
+  ),
+  assessment_not_held_claim_hours: whole(
+    assessmentNotHeldHours,
+    'hours',
+    'booking',
+    'The assessment: hours after its end in which a party may say it did not happen (hours, 1 to 72)',
+    48,
+    { max: ASSESSMENT_NOT_HELD_HOURS_MAX },
+  ),
+  assessment_not_held_answer_hours: whole(
+    assessmentNotHeldHours,
+    'hours',
+    'booking',
+    'The assessment: hours for the other party to agree that it did not happen (hours, 1 to 72)',
+    48,
+    { max: ASSESSMENT_NOT_HELD_HOURS_MAX },
+  ),
+  // The read site's schema is `programme_stop_request_days`' (the conflict check's §2.5, round 4).
+  renewal_late_open_days: whole(
+    positiveWhole,
+    'days',
+    'booking',
+    "Programme (recitation): days after a Package's end within which the Teacher's renewal switch, turned on late, still opens its renewal (days, 1 or more)",
+    7,
+  ),
+  // 006:T025 (B-FA; SRS §3.14's row of 2026-12-01, DEC-115; the review session's answer (a) on the
+  // open limit): the free offer's switch, `freeOffers.start` and `.end`, per administrator, as
+  // `rate_limit_payout_mark` is (settings 128 → 129).
+  rate_limit_free_offer_switch: rateLimit(
+    'Free assessment offer turn-on or turn-off rate limit (per Administrator, per window)',
+    { limit: 5, window_seconds: 3600 },
+  ),
+  // 006:T029 (B-FA; SRS §3.14's row of 2026-12-01, DEC-118, FR-760; the review session's answer (a)
+  // of 2026-12-01): «الجلسة ماتمّتش», `sessions.assessmentNotHeld.claim` and `.answer`, per caller,
+  // as `rate_limit_encryption_failure` is (settings 129 → 130).
+  rate_limit_assessment_not_held: rateLimit(
+    "The assessment's «did not happen» claim or answer rate limit (per caller, per window)",
+    { limit: 5, window_seconds: 3600 },
+  ),
+  // 006:T029 (B-FA; SRS §3.14's row of 2026-12-01, DEC-118's note; the owner's Q-s8): the Cairo days
+  // after the teacher's postponement, with no new time booked, before the student may cancel the
+  // assessment; bounded as `assessment_reschedule_days` (settings 130 → 131).
+  assessment_no_time_cancel_days: whole(
+    assessmentRescheduleDays,
+    'days',
+    'booking',
+    "The assessment: Cairo days after the Teacher's postponement, with no new time booked, before the Student may cancel it (days, 1 to 28)",
+    3,
+    { max: ASSESSMENT_RESCHEDULE_DAYS_MAX },
+  ),
+  // 006:T028 (B-FA; SRS §3.14's row of 2026-12-01, DEC-116; the owner's addition 1 and «موافق عالكل»):
+  // the days a recitation renewal stays payable from its opening, its weekly time held; bounded as
+  // `assessment_no_time_cancel_days` (settings 131 → 132).
+  renewal_pay_days: whole(
+    assessmentRescheduleDays,
+    'days',
+    'booking',
+    'Programme (recitation): days a renewal stays payable from its opening, its weekly time held (days, 1 to 28)',
+    5,
+    { max: ASSESSMENT_RESCHEDULE_DAYS_MAX },
+  ),
+  // 006:T033 (B-FA; SRS §3.14's row and DEC-116's note of 2026-12-01; FR-763; the owner's top
+  // switches, «موافق على كله»): a later recitation package booked with no assessment
+  // (`booking.programme.bookAgain`), 0 or 1 as the programme's switches, on by default; one of the
+  // top switches, changed with its typed word (settings 132 → 133).
+  book_again_enabled: whole(
+    programmeEnabled,
+    'count',
+    'booking',
+    'Programme (recitation): a later Package with the same Teacher booked with no assessment turned on (off: the phone hides it and the server refuses a new one; one booked before stays and is paid)',
+    1,
+    { min: 0, max: PROGRAMME_ENABLED_MAX },
   ),
   session_evaluation_delay_minutes: whole(
     wholeNonNegative,

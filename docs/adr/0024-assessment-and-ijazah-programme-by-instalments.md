@@ -88,6 +88,8 @@ whatever OPEN-12 decides.
 
 *(Amended 2026-11-16, the owner's decision, SRS DEC-83:)* **closed: there is no return after a close.** A package closed by an administrator on the teacher's stop request frees its slots at once (D3.4); a student who wants to continue starts as a new student, with a new subscription and a new paid, never-refunded assessment (D1). The proposal of 2026-11-09 is dropped. Of what hung on it: a reinstated teacher makes no return possible, since there is none; and the gateway's subscription may be cancelled at a close. D3.6's reopening of a closed package by an administrator stays.
 
+*(Amended 2026-12-01, the owner's decisions of 2026-11-30 and his answers of 2026-12-01 on B-FA's conflict check, SRS DEC-115 to DEC-118; `specs/006-programme/tasks.md` T024–T031:)* **the programme is each track's, and its assessment may be free.** Recitation joins it, paid in full, and a later recitation Package with the same Teacher starts with no assessment. An assessment may be free under a recorded per-track offer (`free_assessment_offers`, which also keeps the offer's period), booked with no gateway order; the programme then carries the rates in force, which every later order copies (R-511 read them from the assessment order, which a free or assessment-less programme lacks). The assessment is money only, never one of the offer's sessions; by months the fee is deducted. The assessment may be postponed once per party, and redone once when both agree it did not happen. The decisions above are otherwise unchanged; the SRS rows as amended govern. No platform-paid amount (the owner, 2026-11-30 night).
+
 ## Consequences
 
 - No code before the programme's own Spec Kit cycle on 11/23 (R-PROC-1); the build runs 11/24 to 11/30, and nothing of

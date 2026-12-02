@@ -520,9 +520,10 @@ describe('the assessment’s fee typed in pounds (006:T002, Q-6, Q-B1 (a))', () 
   });
 });
 
-// 006:T002 (SRS DEC-110; the note under T002, Q-3 (a)(a)): the switch's turn-on writes its own
-// audit entry, `packages.retired_by_switch`, on the switch's key; the audit list names it by the
-// catalogue's sentence in both languages, never by the stored code.
+// 006:T002 (SRS DEC-110; the note under T002, Q-3 (a)(a)): the switch's turn-on wrote its own audit
+// entry, `packages.retired_by_switch`, on the switch's key. PR #165 r1, Saif's nit 2: T034 removed the
+// retirement and its write, but `audit_logs` is append-only and old rows still carry the action, so
+// the audit list keeps naming it by the catalogue's sentence in both languages, never by the code.
 describe('the switch’s audit entry by name (006:T002, Q-3)', () => {
   it('packages.retired_by_switch reads its sentence in Arabic and in English', () => {
     const action = 'packages.retired_by_switch';
@@ -538,8 +539,8 @@ describe('the switch’s audit entry by name (006:T002, Q-3)', () => {
 // 006:T021 (B-P4's conflict check, Q-7, the owner's design, 2026-11-25: «لكل الزراير»): beside each
 // setting's name an «i» button, named for its setting, whose hover hint says «اضغط للشرح»; a press
 // opens a dialog titled by the setting's name with its explanation (`admin.settings.explain.<key>`),
-// each line a paragraph. `programme_enabled`'s says what turning it on and off does, and that off
-// reactivates no package.
+// each line a paragraph. `programme_enabled`'s (006:T034, the creation switch) says what it allows,
+// what off refuses, what stays, and what on brings back.
 const explainOf = (key: string) => `admin.settings.explain.${key}` as MessageKey;
 
 async function explanation(setting: { readonly key: string }, t: Translate = ar) {
@@ -579,15 +580,15 @@ describe('the «i» beside each setting (006:T021, Q-7)', () => {
     );
   });
 
-  it('explains the programme’s switch: on, off, and that off reactivates no package', async () => {
+  it('explains the ijazah track’s creation switch: what it allows, off, what stays, on', async () => {
     const programmeEnabled = {
       key: 'programme_enabled',
-      value: 0,
-      default: 0,
+      value: 1,
+      default: 1,
       bounds: { shape: 'number', value: from(0, 1) },
       unit: 'count',
       group: 'booking',
-      srsRow: 'Programme: the programme turned on (off: ijazah-track Packages sold as before)',
+      srsRow: 'Ijazah track: creating new packages',
     } as const;
     const api = fakeApi();
     api.settings.list.query.mockResolvedValue({ items: [programmeEnabled] });
@@ -597,8 +598,7 @@ describe('the «i» beside each setting (006:T021, Q-7)', () => {
         const { dialog } = await explanation(programmeEnabled, t);
         const paragraphs = paragraphsOf(dialog);
         expect(paragraphs).toEqual(t(explainOf('programme_enabled')).split('\n'));
-        expect(paragraphs).toHaveLength(3);
-        expect(paragraphs[2]?.startsWith('⚠️')).toBe(true);
+        expect(paragraphs).toHaveLength(4);
         fireEvent.click(
           dialog.getByRole('button', { name: t('admin.settings.explainButton.close') }),
         );
@@ -654,5 +654,115 @@ describe('the «i» beside each setting (006:T021, Q-7)', () => {
     const { dialog } = await explanation(attendance);
     fireEvent.click(dialog.getByRole('button', { name: ar('admin.settings.explainButton.close') }));
     expect(api.settings.update.mutate).not.toHaveBeenCalled();
+  });
+});
+
+// 006:T031 (B-FA; FR-759; the conflict check's §2.5 and §2.8): the 0 of a free assessment's N days and
+// of its daily cap is «no limit», a check beside the number in the change dialog; checked, the field
+// is closed and 0 is sent; cleared, the typed number is sent. No other setting has the check.
+describe('the «no limit» check of the free assessment’s N days and daily cap (006:T031)', () => {
+  const cap = {
+    key: 'free_assessment_daily_cap_recitation',
+    value: 0,
+    default: 20,
+    bounds: { shape: 'number', value: from(0, 10_000) },
+    unit: 'count',
+    group: 'booking',
+    srsRow: 'Free assessments a day, recitation track (0 = no cap)',
+  } as const;
+  const everyDays = {
+    key: 'free_assessment_every_days_ijazah',
+    value: 3,
+    default: 1,
+    bounds: { shape: 'number', value: from(0, 365) },
+    unit: 'days',
+    group: 'booking',
+    srsRow: 'Days between two free assessments, ijazah track (0 = no limit)',
+  } as const;
+
+  function openWith(...items: readonly object[]) {
+    const api = fakeApi();
+    api.settings.list.query.mockResolvedValue({ items: [...ITEMS, ...items] });
+    return open(api);
+  }
+
+  const valueField = (dialog: ReturnType<typeof within>) =>
+    dialog.getByLabelText(ar('admin.dialogs.confirm.changeSetting.valueLabel')) as HTMLInputElement;
+
+  it('opens checked on a value of 0, the number field closed, in both languages', async () => {
+    await inBothLocales(
+      () => openWith(cap),
+      async (t) => {
+        const row = await rowOf(cap, t);
+        fireEvent.click(
+          row.getByRole('button', {
+            name: t('admin.settings.changeA11y', { setting: t(labelOf(cap.key)) }),
+          }),
+        );
+        const dialog = within(await screen.findByRole('dialog'));
+        const check = dialog.getByRole('checkbox', {
+          name: t('admin.dialogs.confirm.changeSetting.noLimit'),
+        }) as HTMLInputElement;
+        expect(check.checked).toBe(true);
+        expect(
+          (
+            dialog.getByLabelText(
+              t('admin.dialogs.confirm.changeSetting.valueLabel'),
+            ) as HTMLInputElement
+          ).disabled,
+        ).toBe(true);
+        expect(dialog.getByText(t('admin.dialogs.confirm.changeSetting.noLimitHint'))).toBeTruthy();
+        fireEvent.click(
+          dialog.getByRole('button', { name: t('admin.dialogs.confirm.common.cancel') }),
+        );
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      },
+    );
+  });
+
+  it('opens cleared on a number, and checking it sends 0', async () => {
+    const { api } = openWith(everyDays);
+    const dialog = await changeDialog(everyDays);
+    const check = dialog.getByRole('checkbox', {
+      name: ar('admin.dialogs.confirm.changeSetting.noLimit'),
+    }) as HTMLInputElement;
+    expect(check.checked).toBe(false);
+    expect(valueField(dialog).disabled).toBe(false);
+    fireEvent.click(check);
+    expect(valueField(dialog).disabled).toBe(true);
+    write(dialog, 'admin.settings.reasonLabel', 'بلا حد للأيام');
+    fireEvent.click(confirmOf(dialog));
+    await waitFor(() => expect(api.settings.update.mutate).toHaveBeenCalledTimes(1));
+    expect(api.settings.update.mutate).toHaveBeenCalledWith({
+      key: everyDays.key,
+      value: 0,
+      reason: 'بلا حد للأيام',
+      idempotencyKey: expect.any(String),
+    });
+  });
+
+  it('cleared, sends the number typed', async () => {
+    const { api } = openWith(cap);
+    const dialog = await changeDialog(cap);
+    fireEvent.click(
+      dialog.getByRole('checkbox', { name: ar('admin.dialogs.confirm.changeSetting.noLimit') }),
+    );
+    expect(valueField(dialog).disabled).toBe(false);
+    write(dialog, 'admin.dialogs.confirm.changeSetting.valueLabel', '25');
+    write(dialog, 'admin.settings.reasonLabel', 'حد يومي');
+    fireEvent.click(confirmOf(dialog));
+    await waitFor(() => expect(api.settings.update.mutate).toHaveBeenCalledTimes(1));
+    expect(api.settings.update.mutate).toHaveBeenCalledWith({
+      key: cap.key,
+      value: 25,
+      reason: 'حد يومي',
+      idempotencyKey: expect.any(String),
+    });
+  });
+
+  it('is offered on no other setting', async () => {
+    open();
+    const dialog = await changeDialog(holdTtl);
+    expect(dialog.queryByRole('checkbox')).toBeNull();
   });
 });

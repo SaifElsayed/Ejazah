@@ -37,6 +37,15 @@ import { apiError, fakeApi } from '../../shared/__tests__/api-double';
 import { EnrollmentDetail } from '../enrollments';
 
 let mockApi = fakeApi();
+// 006:T035 follow-up (B-FA lane p, 2026-12-02): the screen asks for pushes once the enrollment is read
+// (`useAskForPush`), and the real binding's first `require('expo-notifications')` held this file's first
+// render about 1.2 s (122 ms with the stand-in), past `findByText`'s 1 s. Pushes are not under test here.
+jest.mock('../../shared/push/binding', () => {
+  const actual = jest.requireActual<typeof import('../../shared/push/binding')>(
+    '../../shared/push/binding',
+  );
+  return { ...actual, pushBinding: actual.standInPush };
+});
 jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
 const mockRouter = { push: jest.fn(), navigate: jest.fn(), replace: jest.fn(), back: jest.fn() };
 jest.mock('expo-router', () => ({
@@ -110,8 +119,8 @@ const OFFER = {
   offeredAt: '2026-11-23T16:00:00.000Z',
 } as const;
 const CARD = { last4: '4242', brand: 'Visa' } as const;
-/** Wednesday 18:00 in Cairo: the offer of Monday 18:00 plus its 48 hours. */
-const PAY_BY = '2026-11-25T16:00:00.000Z';
+/** Thursday 18:00 in Cairo: the offer of Monday 18:00 plus its 72 hours (006:T035). */
+const PAY_BY = '2026-11-26T16:00:00.000Z';
 const NEXT_DUE = '2026-12-21T18:00:00.000Z';
 const SINCE = '2026-12-21T18:00:00.000Z';
 
@@ -210,9 +219,7 @@ describe('the offer (FR-706, FR-710, FR-713)', () => {
       expect(screen.getByText(OFFER.readiness)).toBeTruthy();
       expect(screen.getByText(OFFER.expectedLength)).toBeTruthy();
       expect(
-        screen.getByText(
-          said(direction, 'common.format.packageLine', { count: 40, minutes: 60 }),
-        ),
+        screen.getByText(said(direction, 'common.format.packageLine', { count: 40, minutes: 60 })),
       ).toBeTruthy();
       expect(screen.getByText(formatPounds(piasters(1_000_000), locale))).toBeTruthy();
       expect(screen.getByText(formatNumber(10, locale))).toBeTruthy();
@@ -243,9 +250,13 @@ describe('the offer (FR-706, FR-710, FR-713)', () => {
     get().mockResolvedValue(offered());
     await renderIn('rtl', ui());
     await shown('rtl');
-    await fireEvent.press(screen.getByRole('radio', { name: ar('programme.student.pay.planMonthly') }));
+    await fireEvent.press(
+      screen.getByRole('radio', { name: ar('programme.student.pay.planMonthly') }),
+    );
     await fireEvent.press(screen.getByRole('checkbox'));
-    await fireEvent.press(screen.getByRole('button', { name: ar('programme.student.pay.monthly') }));
+    await fireEvent.press(
+      screen.getByRole('button', { name: ar('programme.student.pay.monthly') }),
+    );
     await waitFor(() => expect(readAfterTheHostedPage()).toBe(true));
     expect(mockApi.api.programme.pay.mutate).toHaveBeenCalledWith({
       enrollmentId: ENROLLMENT_ID,
@@ -262,8 +273,12 @@ describe('the offer (FR-706, FR-710, FR-713)', () => {
     get().mockResolvedValue(offered());
     await renderIn('rtl', ui());
     await shown('rtl');
-    await fireEvent.press(screen.getByRole('radio', { name: ar('programme.student.pay.planMonthly') }));
-    await fireEvent.press(screen.getByRole('button', { name: ar('programme.student.pay.monthly') }));
+    await fireEvent.press(
+      screen.getByRole('radio', { name: ar('programme.student.pay.planMonthly') }),
+    );
+    await fireEvent.press(
+      screen.getByRole('button', { name: ar('programme.student.pay.monthly') }),
+    );
     await waitFor(() => expect(mockApi.api.programme.pay.mutate).toHaveBeenCalled());
     expect(mockApi.api.programme.pay.mutate).toHaveBeenCalledWith(
       expect.objectContaining({ plan: 'monthly', saveCard: false }),
@@ -274,9 +289,33 @@ describe('the offer (FR-706, FR-710, FR-713)', () => {
     get().mockResolvedValue(offered());
     await renderIn('rtl', ui());
     await shown('rtl');
-    await fireEvent.press(screen.getByRole('radio', { name: ar('programme.student.pay.planMonthly') }));
+    await fireEvent.press(
+      screen.getByRole('radio', { name: ar('programme.student.pay.planMonthly') }),
+    );
     await fireEvent.press(screen.getByRole('checkbox'));
-    await fireEvent.press(screen.getByRole('radio', { name: ar('programme.student.pay.planInFull') }));
+    await fireEvent.press(
+      screen.getByRole('radio', { name: ar('programme.student.pay.planInFull') }),
+    );
+    await fireEvent.press(screen.getByRole('button', { name: ar('programme.student.pay.inFull') }));
+    await waitFor(() => expect(mockApi.api.programme.pay.mutate).toHaveBeenCalled());
+    expect(mockApi.api.programme.pay.mutate).toHaveBeenCalledWith(
+      expect.objectContaining({ plan: 'in_full', saveCard: false }),
+    );
+  });
+
+  // 006:T030 (B-FA; SRS DEC-116, FR-753; ERD §15 rule 92): a recitation offer has no months
+  // (`monthCount` null, `programmes.service.ts:801`) and is paid in full only (`in_full_only`).
+  it('a recitation offer (no months) offers «pay in full» alone: no plan choice, no months row', async () => {
+    get().mockResolvedValue(offered({ monthCount: null }));
+    await inBothDirections(ui, async (_rendered, direction) => {
+      await shown(direction);
+      expect(screen.queryAllByRole('radio')).toHaveLength(0);
+      expect(screen.queryByText(said(direction, 'programme.student.offer.months'))).toBeNull();
+      expect(button(direction, 'programme.student.pay.monthly')).toBeNull();
+      expect(button(direction, 'programme.student.pay.inFull')).toBeTruthy();
+    });
+    await renderIn('rtl', ui());
+    await shown('rtl');
     await fireEvent.press(screen.getByRole('button', { name: ar('programme.student.pay.inFull') }));
     await waitFor(() => expect(mockApi.api.programme.pay.mutate).toHaveBeenCalled());
     expect(mockApi.api.programme.pay.mutate).toHaveBeenCalledWith(
@@ -314,7 +353,9 @@ describe('the offer (FR-706, FR-710, FR-713)', () => {
       await fireEvent.press(
         screen.getByRole('button', { name: said(direction, 'programme.student.cancel.action') }),
       );
-      expect(screen.getByText(said(direction, 'programme.student.cancel.dialog.text'))).toBeTruthy();
+      expect(
+        screen.getByText(said(direction, 'programme.student.cancel.dialog.text')),
+      ).toBeTruthy();
       await fireEvent.press(
         screen.getByRole('button', {
           name: said(direction, 'programme.student.cancel.dialog.confirm'),
@@ -357,7 +398,9 @@ describe('the offer (FR-706, FR-710, FR-713)', () => {
     );
     await renderIn('rtl', ui());
     await shown('rtl');
-    await fireEvent.press(screen.getByRole('button', { name: ar('programme.student.cancel.action') }));
+    await fireEvent.press(
+      screen.getByRole('button', { name: ar('programme.student.cancel.action') }),
+    );
     await fireEvent.press(
       screen.getByRole('button', { name: ar('programme.student.cancel.dialog.confirm') }),
     );
@@ -464,7 +507,9 @@ describe('a running programme (FR-713a, FR-715, FR-716, FR-726)', () => {
     await fireEvent.press(
       screen.getByRole('button', { name: ar('programme.student.renew.changeCard') }),
     );
-    await fireEvent.press(screen.getByRole('button', { name: ar('programme.student.renew.payNow') }));
+    await fireEvent.press(
+      screen.getByRole('button', { name: ar('programme.student.renew.payNow') }),
+    );
     await waitFor(() => expect(readAfterTheHostedPage()).toBe(true));
     expect(mockApi.api.programme.renew.mutate).toHaveBeenCalledTimes(1);
     expect(mockApi.api.programme.renew.mutate).toHaveBeenCalledWith({
@@ -500,9 +545,7 @@ describe('a running programme (FR-713a, FR-715, FR-716, FR-726)', () => {
     await inBothDirections(ui, async (_rendered, direction) => {
       await shown(direction);
       expect(
-        screen.getByText(
-          said(direction, 'programme.student.autoRenew.cardLine', CARD),
-        ),
+        screen.getByText(said(direction, 'programme.student.autoRenew.cardLine', CARD)),
       ).toBeTruthy();
       await fireEvent.press(
         screen.getByRole('button', { name: said(direction, 'programme.student.autoRenew.off') }),
@@ -568,7 +611,7 @@ describe('an enrollment that is not a programme', () => {
   });
 });
 
-describe('the reminder before the 48 hours end (FR-708, SRS DEC-114)', () => {
+describe('the reminder before the 72 hours end (FR-708, SRS DEC-114)', () => {
   /** The phone's clock is real here: an instant long past, and one far ahead. */
   const PAST = '2026-01-01T00:00:00.000Z';
   const FUTURE = '2099-01-01T00:00:00.000Z';

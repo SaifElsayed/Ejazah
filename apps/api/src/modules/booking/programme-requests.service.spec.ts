@@ -20,7 +20,7 @@ import type { DomainError } from '../../platform/errors/domain-error.js';
 import { bindToTransaction, type LivePublisher } from '../../platform/live/live-publisher.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import type { SessionPartyRecord } from '../identity/index.js';
-import type { ProgrammeEndStore } from './programme-close.service.js';
+import { assessmentOutcomeHeld, type ProgrammeEndStore } from './programme-close.service.js';
 import type { ProgrammeRequestRow } from './programme-requests.repository.js';
 import type { AutomaticOrderFacts } from './programmes.rules.js';
 import {
@@ -65,6 +65,9 @@ function factsOf(state: ProgrammeState, status: ProgrammeFacts['status'] = 'conf
     state,
     offerDueAt: null,
     payByAt: null,
+    // 006:T028 (rule d): after a paid assessment.
+    assessmentKind: 'paid',
+    bookedAt: null,
   } satisfies ProgrammeFacts;
 }
 
@@ -549,7 +552,12 @@ describe('programmes.decide on a charge_unknown item (006:T021, Q-1 (a) amended)
       expect(calls.filter((call) => /^(expire|first failure|decide)/.test(call))).toEqual([]);
       expect(lines).toEqual([
         [
-          { adminId: ADMIN, requestId: REQUEST, enrollmentId: ENROLLMENT, reason: 'charge_answered' },
+          {
+            adminId: ADMIN,
+            requestId: REQUEST,
+            enrollmentId: ENROLLMENT,
+            reason: 'charge_answered',
+          },
           'A programme decision was refused',
         ],
       ]);
@@ -902,5 +910,184 @@ describe('programmes.reopen (006:T017, FR-725, R-513)', () => {
     ]);
     expect(taken.signals).toEqual([]);
     expect(JSON.stringify([...done.lines, ...taken.lines])).not.toContain(ADMIN_REASON);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 006:T029 (B-FA; SRS DEC-118; FR-756; the owner's Q-13 (a); the coordinator's Q-s10 (a) of
+// 2026-12-01): the decision on a `no_offer` item reads session 1's outcome `waiting` while a «did not
+// happen» claim waits, for at most `assessment_not_held_answer_hours` (48), at both its sites: the
+// extension's derived deadline and the approval's make-up check. The example: session 1 delivered
+// Monday 18:00 Cairo (16:00Z), the claim Tuesday 12:00 Cairo (10:00Z), unanswered; at 47 h 59 min
+// (Thursday 11:59) it holds, from 48 h (Thursday 12:00) it no longer does.
+const ASSESSMENT_DELIVERED = new Date('2026-11-23T16:00:00Z');
+const CLAIMED_AT = new Date('2026-11-24T10:00:00Z');
+const CLAIM_HOLDS_AT = new Date('2026-11-26T09:59:00Z');
+const CLAIM_LAPSED_AT = new Date('2026-11-26T10:00:00Z');
+
+function noOfferWorld(now: Date) {
+  const dues: (Date | null)[] = [];
+  const ended: string[] = [];
+  const item: ProgrammeRequestRow = {
+    id: REQUEST,
+    enrollmentId: ENROLLMENT,
+    teacherUserId: TEACHER,
+    kind: 'no_offer',
+    status: 'open',
+    reason: null,
+  };
+  const store: ProgrammeDecisionStore = {
+    requestById: async () => item,
+    lockProgramme: async () => undefined,
+    lockEnrollment: async () => undefined,
+    programmeFactsOf: async () => factsOf('awaiting_offer'),
+    decideRequest: async () => true,
+    assessmentOutcome: (readTx, enrollmentId, answerHours) =>
+      assessmentOutcomeHeld(readTx, enrollmentId, answerHours, {
+        claimOf: async () => ({
+          by: 'student',
+          at: CLAIMED_AT,
+          reason: 'لم تتم',
+          sessionId: REQUEST,
+          answer: null,
+          answeredAt: null,
+        }),
+        clock: async () => now,
+        outcome: async (_tx, _id, context) =>
+          context?.claimWaiting === true
+            ? { kind: 'waiting' }
+            : { kind: 'delivered', endsAt: ASSESSMENT_DELIVERED },
+      }),
+    writeOfferDue: async (_tx, _id, offerDueAt) => {
+      dues.push(offerDueAt);
+    },
+    writePayBy: async () => {
+      throw new Error('a no_offer decision writes no pay-by');
+    },
+    sessionsPending: async () => {
+      throw new Error('a no_offer decision reads no session');
+    },
+  };
+  const end: ProgrammeEndStore = {
+    moveToCancelled: async (_tx, id, reason) => {
+      ended.push(`cancelled ${id} ${reason}`);
+      return true;
+    },
+    cancelRemainingSessions: async () => undefined,
+    recordCancelled: async () => undefined,
+  };
+  const hookTx = {
+    programme: {
+      findMany: async () => [{ enrollmentId: ENROLLMENT }],
+      updateMany: async () => ({ count: 1 }),
+    },
+    programmeRequest: { updateMany: async () => ({ count: 0 }) },
+  } as unknown as Transaction;
+  const decisions = createProgrammeDecisions({
+    idempotency: {
+      runOn: async (keyed, _request, effect) => ({ outcome: await effect(keyed), replayed: false }),
+    },
+    settings: settingsOf({ programme_offer_hours: 24, assessment_not_held_answer_hours: 48 }),
+    deleteProgrammeCard: async () => undefined,
+    log: { info: () => undefined },
+    clock: async () => now,
+    store,
+    end,
+  });
+  const decide = (decision: ProgrammesDecideInput['decision']) =>
+    decisions.decide(hookTx, ADMIN, {
+      requestId: REQUEST,
+      decision,
+      reason: 'أرسل المعلم أن الجلسة لم تتم',
+      idempotencyKey: 'no-offer-decision-0001',
+    });
+  return { dues, ended, decide };
+}
+
+describe('a claim holds the no_offer decision’s outcome for at most the answer hours (006:T029, Q-s10 (a))', () => {
+  it('an extension 47 h 59 min after the claim derives no deadline', async () => {
+    const { decide, dues } = noOfferWorld(CLAIM_HOLDS_AT);
+    await expect(decide('extend')).resolves.toMatchObject({ answer: { status: 'extended' } });
+    expect(dues).toEqual([null]);
+  });
+
+  it('an extension from 48 h on derives the deadline 24 h after the decision', async () => {
+    const { decide, dues } = noOfferWorld(CLAIM_LAPSED_AT);
+    await expect(decide('extend')).resolves.toMatchObject({ answer: { status: 'extended' } });
+    expect(dues).toEqual([new Date('2026-11-27T10:00:00Z')]);
+  });
+
+  it('an approval 47 h 59 min after the claim is refused makeup_pending, ending nothing', async () => {
+    const { decide, ended } = noOfferWorld(CLAIM_HOLDS_AT);
+    expect(await causeOf(decide('approve'))).toBe('makeup_pending');
+    expect(ended).toEqual([]);
+  });
+
+  it('an approval from 48 h on ends the programme assessment_refused', async () => {
+    const { decide, ended } = noOfferWorld(CLAIM_LAPSED_AT);
+    await expect(decide('approve')).resolves.toMatchObject({ answer: { status: 'approved' } });
+    expect(ended).toEqual([`cancelled ${ENROLLMENT} assessment_refused`]);
+  });
+});
+
+// 006:T028 of specs/006-programme (B-FA; SRS DEC-116, FR-761; lane r's Q-r4, approved 2026-12-01): a
+// programme with no assessment (`none`, `bookAgain` or a renewal) has no session 1, so sessions answer
+// `waiting`; an administrator's extension of its `no_offer` item derives the deadline from its booking
+// and the decision, never nothing.
+describe('the extension of a `none` programme’s no_offer item (006:T028, Q-r4)', () => {
+  it('derives the deadline 24 h after the decision, from the booking, with no session 1', async () => {
+    const now = new Date('2026-12-02T10:00:00Z');
+    const dues: (Date | null)[] = [];
+    const item: ProgrammeRequestRow = {
+      id: REQUEST,
+      enrollmentId: ENROLLMENT,
+      teacherUserId: TEACHER,
+      kind: 'no_offer',
+      status: 'open',
+      reason: null,
+    };
+    const store: ProgrammeDecisionStore = {
+      requestById: async () => item,
+      lockProgramme: async () => undefined,
+      lockEnrollment: async () => undefined,
+      programmeFactsOf: async () => ({
+        ...factsOf('awaiting_offer'),
+        assessmentKind: 'none',
+        bookedAt: new Date('2026-12-01T08:00:00Z'),
+      }),
+      decideRequest: async () => true,
+      assessmentOutcome: async () => ({ kind: 'waiting' }),
+      writeOfferDue: async (_tx, _id, offerDueAt) => {
+        dues.push(offerDueAt);
+      },
+      writePayBy: async () => {
+        throw new Error('a no_offer decision writes no pay-by');
+      },
+      sessionsPending: async () => {
+        throw new Error('a no_offer decision reads no session');
+      },
+    };
+    const decisions = createProgrammeDecisions({
+      idempotency: {
+        runOn: async (keyed, _request, effect) => ({
+          outcome: await effect(keyed),
+          replayed: false,
+        }),
+      },
+      settings: settingsOf({ programme_offer_hours: 24, assessment_not_held_answer_hours: 48 }),
+      deleteProgrammeCard: async () => undefined,
+      log: { info: () => undefined },
+      clock: async () => now,
+      store,
+    });
+    await expect(
+      decisions.decide({} as Transaction, ADMIN, {
+        requestId: REQUEST,
+        decision: 'extend',
+        reason: 'أرسل المعلم أنه سيرسل العرض',
+        idempotencyKey: 'no-offer-none-0001',
+      }),
+    ).resolves.toMatchObject({ answer: { status: 'extended' } });
+    expect(dues).toEqual([new Date('2026-12-03T10:00:00Z')]);
   });
 });

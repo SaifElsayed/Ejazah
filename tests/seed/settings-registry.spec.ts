@@ -244,11 +244,13 @@ describe('the programme’s eight settings (006:T002, R-515)', () => {
   const atLeast = (min: number, max: number | null = null) => ({ min, minExclusive: false, max });
 
   it.each([
-    ['programme_enabled', 'count', { shape: 'number', value: atLeast(0, 1) }, 0],
+    // 006:T034 (B-FA lane k, rule d; FR-764): «creating new packages», on by default.
+    ['programme_enabled', 'count', { shape: 'number', value: atLeast(0, 1) }, 1],
     ['assessment_price_piasters', 'piasters', { shape: 'number', value: atLeast(0) }, 0],
     ['assessment_duration_minutes', 'minutes', { shape: 'number', value: atLeast(30, 60) }, 30],
     ['programme_offer_hours', 'hours', { shape: 'number', value: atLeast(1) }, 24],
-    ['programme_pay_rest_hours', 'hours', { shape: 'number', value: atLeast(1) }, 48],
+    // 006:T035 (B-FA lane k, rule d; FR-765; the owner's «خليهم 72 ساعة»): 72 hours, was 48.
+    ['programme_pay_rest_hours', 'hours', { shape: 'number', value: atLeast(1) }, 72],
     ['programme_stop_request_days', 'days', { shape: 'number', value: atLeast(1) }, 7],
     ['programme_renew_early_days', 'days', { shape: 'number', value: atLeast(0) }, 3],
     ['programme_charge_retry_days', 'days', { shape: 'list', each: atLeast(1) }, [1, 3, 5, 7]],
@@ -272,8 +274,9 @@ describe('the programme’s eight settings (006:T002, R-515)', () => {
         ].map((key) => [key, at(key)?.srsRow]),
       ),
     ).toEqual({
+      // 006:T034 (B-FA lane k, rule d; FR-764): the row's new meaning.
       programme_enabled:
-        'Programme: the programme turned on (off: ijazah-track Packages sold as before)',
+        'Programme: creating new ijazah-track Packages turned on (off: no new ijazah-track Package is created; existing ones stay shown and booked)',
       assessment_price_piasters:
         "Programme: the assessment's fee (EGP, one amount for every ijazah-track Teacher; an ijazah-track Package is not published while it is unset)",
       assessment_duration_minutes:
@@ -304,22 +307,23 @@ describe('the programme’s eight settings (006:T002, R-515)', () => {
   });
 
   // 006:T019 (B-P4's conflict check, Q-5 (b), the owner, 2026-11-25; SRS DEC-114, §3.14): the hours
-  // before `payBy` the student's «pay before» line shows from, 12 by default, 1 to 47 (below the 48
-  // hours to pay the rest), on the panel's booking page, bound to its own §3.14 row.
-  it('takes the reminder’s hours as a whole number from 1 to 47, defaulting to 12 (DEC-114)', () => {
+  // before `payBy` the student's «pay before» line shows from, 12 by default. 006:T035 (B-FA lane k,
+  // rule d; FR-765): 1 to 71, below the 72 hours to pay the rest (were 1 to 47 under the 48), on the
+  // panel's booking page, bound to its own §3.14 row.
+  it('takes the reminder’s hours as a whole number from 1 to 71, defaulting to 12 (DEC-114, T035)', () => {
     expect(at('programme_pay_reminder_hours')).toMatchObject({
       unit: 'hours',
-      bounds: { shape: 'number', value: atLeast(1, 47) },
+      bounds: { shape: 'number', value: atLeast(1, 71) },
       group: 'booking',
       default: 12,
       srsRow:
-        "Programme: hours before the deadline to pay the rest that the Student's reminder line shows (hours, 1 to 47)",
+        "Programme: hours before the deadline to pay the rest that the Student's reminder line shows (hours, 1 to 71)",
     });
     expect(seeded.get('programme_pay_reminder_hours')).toBe(12);
     expect(settingRefusal('programme_pay_reminder_hours', 1)).toBeUndefined();
-    expect(settingRefusal('programme_pay_reminder_hours', 47)).toBeUndefined();
+    expect(settingRefusal('programme_pay_reminder_hours', 71)).toBeUndefined();
     expect(settingRefusal('programme_pay_reminder_hours', 0)).not.toBeUndefined();
-    expect(settingRefusal('programme_pay_reminder_hours', 48)).not.toBeUndefined();
+    expect(settingRefusal('programme_pay_reminder_hours', 72)).not.toBeUndefined();
     expect(settingRefusal('programme_pay_reminder_hours', 1.5)).toBe('invalid');
   });
 
@@ -376,5 +380,325 @@ describe('the build floor’s setting (002:T184)', () => {
     expect(settingRefusal(MIN_APP_BUILD_SETTING, -1)).toBe('invalid');
     expect(settingRefusal(MIN_APP_BUILD_SETTING, 1.5)).toBe('invalid');
     expect(settingRefusal(MIN_APP_BUILD_SETTING, '3')).toBe('invalid');
+  });
+});
+
+// 006:T024 (B-FA; SRS DEC-115 to DEC-118, §3.14's fourteen rows of 2026-12-01; the conflict check's
+// §2.5): the fourteen keys in track 2's block after `programme_pay_reminder_hours`, on the panel's
+// booking page, each with its unit, its bounds, its default and its own §3.14 row. The free offer's
+// count, days and cap are per track; 0 on the days and the cap is «no limit»; the period's mode and
+// days live on the offer row, not here (the owner's Q-2 (c)).
+describe('B-FA’s fourteen settings (006:T024)', () => {
+  const at = (key: string) => SETTINGS_REGISTRY[key];
+  const atLeast = (min: number, max: number | null = null) => ({ min, minExclusive: false, max });
+
+  const KEYS = [
+    [
+      'recitation_programme_enabled',
+      'count',
+      atLeast(0, 1),
+      // 006:T034 (B-FA lane k, rule d; FR-764): «creating new packages», on by default.
+      1,
+      'Programme (recitation): creating new recitation Packages turned on (off: no new recitation Package is created; existing ones stay shown and booked)',
+    ],
+    [
+      'recitation_assessment_price_piasters',
+      'piasters',
+      atLeast(0),
+      0,
+      "Programme (recitation): the assessment's fee (EGP, one amount for every recitation Teacher; a recitation programme Package is not published while it is unset)",
+    ],
+    [
+      'recitation_assessment_duration_minutes',
+      'minutes',
+      atLeast(30, 60),
+      30,
+      "Programme (recitation): the assessment session's length (minutes: 30, 45 or 60)",
+    ],
+    [
+      'assessment_teacher_share_percent',
+      'percent',
+      atLeast(0, 100),
+      70,
+      "The assessment: the Teacher's share of a paid assessment's fee (whole percent, 0–100; fixed for a programme at its start)",
+    ],
+    [
+      'free_assessment_count_recitation',
+      'count',
+      atLeast(1, 100),
+      1,
+      'Free assessment, recitation track: free assessments per Student in an offer (count, 1 to 100)',
+    ],
+    [
+      'free_assessment_every_days_recitation',
+      'days',
+      atLeast(0, 365),
+      1,
+      'Free assessment, recitation track: at most one free assessment every N Cairo days (days, 0 to 365; 0 = no limit)',
+    ],
+    [
+      'free_assessment_daily_cap_recitation',
+      'count',
+      atLeast(0, 10_000),
+      20,
+      'Free assessment, recitation track: free assessments booked per Cairo day on the platform (count, 0 to 10,000; 0 = no cap)',
+    ],
+    [
+      'free_assessment_count_ijazah',
+      'count',
+      atLeast(1, 100),
+      1,
+      'Free assessment, ijazah track: free assessments per Student in an offer (count, 1 to 100)',
+    ],
+    [
+      'free_assessment_every_days_ijazah',
+      'days',
+      atLeast(0, 365),
+      1,
+      'Free assessment, ijazah track: at most one free assessment every N Cairo days (days, 0 to 365; 0 = no limit)',
+    ],
+    [
+      'free_assessment_daily_cap_ijazah',
+      'count',
+      atLeast(0, 10_000),
+      10,
+      'Free assessment, ijazah track: free assessments booked per Cairo day on the platform (count, 0 to 10,000; 0 = no cap)',
+    ],
+    [
+      'assessment_reschedule_days',
+      'days',
+      atLeast(1, 28),
+      7,
+      "The assessment: days within which a postponed assessment's new time lies (days, 1 to 28)",
+    ],
+    [
+      'assessment_not_held_claim_hours',
+      'hours',
+      atLeast(1, 72),
+      48,
+      'The assessment: hours after its end in which a party may say it did not happen (hours, 1 to 72)',
+    ],
+    [
+      'assessment_not_held_answer_hours',
+      'hours',
+      atLeast(1, 72),
+      48,
+      'The assessment: hours for the other party to agree that it did not happen (hours, 1 to 72)',
+    ],
+    [
+      'renewal_late_open_days',
+      'days',
+      atLeast(1),
+      7,
+      "Programme (recitation): days after a Package's end within which the Teacher's renewal switch, turned on late, still opens its renewal (days, 1 or more)",
+    ],
+  ] as const;
+
+  it.each(KEYS)(
+    '%s: unit %s, bounds %j, default %j, group booking, its own §3.14 row',
+    (key, unit, value, defaultValue, srsRow) => {
+      expect(at(key)).toMatchObject({
+        unit,
+        bounds: { shape: 'number', value },
+        group: 'booking',
+        default: defaultValue,
+        srsRow,
+      });
+      expect(seeded.get(key)).toStrictEqual(defaultValue);
+    },
+  );
+
+  it('plants the fourteen in track 2’s block, right after programme_pay_reminder_hours', () => {
+    const keys = [...seeded.keys()];
+    const from = keys.indexOf('programme_pay_reminder_hours');
+    expect(from).toBeGreaterThanOrEqual(0);
+    expect(keys.slice(from + 1, from + 1 + KEYS.length)).toEqual(KEYS.map(([key]) => key));
+  });
+
+  it.each(KEYS)('%s: the bound’s edges, and a fraction refused', (key, _unit, value) => {
+    expect(settingRefusal(key, value.min)).toBeUndefined();
+    expect(settingRefusal(key, value.min - 1)).not.toBeUndefined();
+    if (value.max !== null) {
+      expect(settingRefusal(key, value.max)).toBeUndefined();
+      expect(settingRefusal(key, value.max + 1)).not.toBeUndefined();
+    }
+    expect(settingRefusal(key, value.min + 0.5)).toBe('invalid');
+  });
+
+  it('takes the recitation assessment’s length as 30, 45 or 60 only, as the ijazah track’s', () => {
+    expect(settingRefusal('recitation_assessment_duration_minutes', 45)).toBeUndefined();
+    expect(settingRefusal('recitation_assessment_duration_minutes', 40)).toBe('invalid');
+    expect(at('recitation_assessment_duration_minutes')?.schema).toBe(
+      at('assessment_duration_minutes')?.schema,
+    );
+  });
+
+  it('reads the recitation switch and fee with the ijazah track’s schemas', () => {
+    expect(at('recitation_programme_enabled')?.schema).toBe(at('programme_enabled')?.schema);
+    expect(at('recitation_assessment_price_piasters')?.schema).toBe(
+      at('assessment_price_piasters')?.schema,
+    );
+  });
+});
+
+// 006:T025 (B-FA; SRS DEC-115, FR-735, FR-736; the review session's answer (a) of 2026-12-01 on the
+// open limit, `rate_limit_payout_mark`'s shape): the free offer's switch, `freeOffers.start` and
+// `.end`, counted per administrator, 5 per 3600 s, its own §3.14 row, planted right after B-FA's
+// fourteen (settings 128 → 129).
+describe('rate_limit_free_offer_switch (006:T025)', () => {
+  const KEY = 'rate_limit_free_offer_switch';
+
+  it('is a rate limit of 5 per 3600 s, bound to its own §3.14 row', () => {
+    expect(SETTINGS_REGISTRY[KEY]).toMatchObject({
+      unit: 'rate_limit',
+      group: 'rateLimits',
+      default: { limit: 5, window_seconds: 3600 },
+      srsRow:
+        'Free assessment offer turn-on or turn-off rate limit (per Administrator, per window)',
+    });
+    expect(SETTINGS_REGISTRY[KEY]?.schema).toBe(rateLimitSetting);
+    expect(seeded.get(KEY)).toStrictEqual({ limit: 5, window_seconds: 3600 });
+  });
+
+  it('is planted right after renewal_late_open_days, the last of B-FA’s fourteen', () => {
+    const keys = [...seeded.keys()];
+    expect(keys[keys.indexOf('renewal_late_open_days') + 1]).toBe(KEY);
+  });
+});
+
+// 006:T029 (B-FA; SRS DEC-118, FR-756, FR-760; the review session's answer (a) of 2026-12-01, lane f's
+// note under T024): «الجلسة ماتمّتش», `sessions.assessmentNotHeld.claim` and `.answer`, counted per
+// caller, 5 per 3600 s, its own §3.14 row, planted right after the free offer's switch (settings
+// 129 → 130).
+describe('rate_limit_assessment_not_held (006:T029)', () => {
+  const KEY = 'rate_limit_assessment_not_held';
+
+  it('is a rate limit of 5 per 3600 s, bound to its own §3.14 row', () => {
+    expect(SETTINGS_REGISTRY[KEY]).toMatchObject({
+      unit: 'rate_limit',
+      group: 'rateLimits',
+      default: { limit: 5, window_seconds: 3600 },
+      srsRow:
+        "The assessment's «did not happen» claim or answer rate limit (per caller, per window)",
+    });
+    expect(SETTINGS_REGISTRY[KEY]?.schema).toBe(rateLimitSetting);
+    expect(seeded.get(KEY)).toStrictEqual({ limit: 5, window_seconds: 3600 });
+  });
+
+  it('is planted right after rate_limit_free_offer_switch', () => {
+    const keys = [...seeded.keys()];
+    expect(keys[keys.indexOf('rate_limit_free_offer_switch') + 1]).toBe(KEY);
+  });
+});
+
+// 006:T029 (B-FA; SRS DEC-118's note, §3.14's row of 2026-12-01; FR-757's note; the owner's Q-s8): the
+// Cairo days after the teacher's postponement, with no new time booked, before the student may cancel
+// the assessment (`programme.noSuitableTime`), 1 to 28 as `assessment_reschedule_days`, default 3,
+// planted right after the 130th (settings 130 → 131).
+describe('assessment_no_time_cancel_days (006:T029)', () => {
+  const KEY = 'assessment_no_time_cancel_days';
+  const at = SETTINGS_REGISTRY[KEY];
+
+  it('is days, 1 to 28, default 3, on the booking page, bound to its own §3.14 row', () => {
+    expect(at).toMatchObject({
+      unit: 'days',
+      group: 'booking',
+      default: 3,
+      bounds: { shape: 'number', value: { min: 1, minExclusive: false, max: 28 } },
+      srsRow:
+        "The assessment: Cairo days after the Teacher's postponement, with no new time booked, before the Student may cancel it (days, 1 to 28)",
+    });
+    expect(seeded.get(KEY)).toBe(3);
+  });
+
+  it('refuses 0, 29 and a fraction, and takes 1 and 28', () => {
+    expect(settingRefusal(KEY, 1)).toBeUndefined();
+    expect(settingRefusal(KEY, 28)).toBeUndefined();
+    expect(settingRefusal(KEY, 0)).not.toBeUndefined();
+    expect(settingRefusal(KEY, 29)).not.toBeUndefined();
+    expect(settingRefusal(KEY, 1.5)).toBe('invalid');
+  });
+
+  it('is planted right after rate_limit_assessment_not_held', () => {
+    const keys = [...seeded.keys()];
+    expect(keys[keys.indexOf('rate_limit_assessment_not_held') + 1]).toBe(KEY);
+  });
+});
+
+// 006:T028 (B-FA; SRS DEC-116, §3.14's row of 2026-12-01; the owner's addition 1 and «موافق عالكل» of
+// 2026-12-01): the days a recitation renewal stays payable from its opening, its weekly time held,
+// 1 to 28 as `assessment_no_time_cancel_days`, default 5, planted right after the 131st (131 → 132).
+describe('renewal_pay_days (006:T028)', () => {
+  const KEY = 'renewal_pay_days';
+  const at = SETTINGS_REGISTRY[KEY];
+
+  it('is days, 1 to 28, default 5, on the booking page, bound to its own §3.14 row', () => {
+    expect(at).toMatchObject({
+      unit: 'days',
+      group: 'booking',
+      default: 5,
+      bounds: { shape: 'number', value: { min: 1, minExclusive: false, max: 28 } },
+      srsRow:
+        'Programme (recitation): days a renewal stays payable from its opening, its weekly time held (days, 1 to 28)',
+    });
+    expect(seeded.get(KEY)).toBe(5);
+  });
+
+  it('refuses 0, 29 and a fraction, and takes 1 and 28', () => {
+    expect(settingRefusal(KEY, 1)).toBeUndefined();
+    expect(settingRefusal(KEY, 28)).toBeUndefined();
+    expect(settingRefusal(KEY, 0)).not.toBeUndefined();
+    expect(settingRefusal(KEY, 29)).not.toBeUndefined();
+    expect(settingRefusal(KEY, 1.5)).toBe('invalid');
+  });
+
+  it('is planted right after assessment_no_time_cancel_days', () => {
+    const keys = [...seeded.keys()];
+    expect(keys[keys.indexOf('assessment_no_time_cancel_days') + 1]).toBe(KEY);
+  });
+});
+
+// 006:T033 (B-FA; SRS §3.14's row and DEC-116's note of 2026-12-01; FR-763; the owner's top switches,
+// «موافق على كله»): the switch of a later recitation package booked with no assessment, 0 or 1 as the
+// programme's switches, default 1 (on), planted right after the 132nd (132 → 133).
+describe('book_again_enabled (006:T033)', () => {
+  const KEY = 'book_again_enabled';
+  const at = SETTINGS_REGISTRY[KEY];
+
+  it('is 0 or 1, default 1, on the booking page, bound to its own §3.14 row', () => {
+    expect(at).toMatchObject({
+      unit: 'count',
+      group: 'booking',
+      default: 1,
+      bounds: { shape: 'number', value: { min: 0, minExclusive: false, max: 1 } },
+      srsRow:
+        'Programme (recitation): a later Package with the same Teacher booked with no assessment turned on (off: the phone hides it and the server refuses a new one; one booked before stays and is paid)',
+    });
+    expect(seeded.get(KEY)).toBe(1);
+  });
+
+  it('refuses 2, -1 and a fraction, and takes 0 and 1', () => {
+    expect(settingRefusal(KEY, 0)).toBeUndefined();
+    expect(settingRefusal(KEY, 1)).toBeUndefined();
+    expect(settingRefusal(KEY, 2)).not.toBeUndefined();
+    expect(settingRefusal(KEY, -1)).not.toBeUndefined();
+    expect(settingRefusal(KEY, 0.5)).toBe('invalid');
+  });
+
+  it('is planted right after renewal_pay_days', () => {
+    const keys = [...seeded.keys()];
+    expect(keys[keys.indexOf('renewal_pay_days') + 1]).toBe(KEY);
+  });
+});
+
+// 006:T035 (B-FA lane k; FR-765; SRS §3.14's note of 2026-12-01; the owner's «24 ساعة خليها 12 ساعة» and
+// «موافق أ»): the shared first-session lead, 12 hours (was 24), planted 12.
+describe('first_session_lead_hours (006:T035)', () => {
+  it('defaults to 12 in the registry and the seed', () => {
+    expect(SETTINGS_REGISTRY['first_session_lead_hours']).toMatchObject({
+      unit: 'hours',
+      default: 12,
+    });
+    expect(seeded.get('first_session_lead_hours')).toBe(12);
   });
 });

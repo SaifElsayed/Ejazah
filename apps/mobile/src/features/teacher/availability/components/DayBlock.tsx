@@ -4,6 +4,9 @@
 // one to be disabled (the owner's decision of 2026-11-02, B26). While the teacher is not published, a
 // day with an active slot carries «غير منشورة» beside its name, as an active package does (T069,
 // FR-315).
+// 006:T028 (B-FA; the owner's addition 2 and «موافق عالكل» of 2026-12-01): a slot a recitation renewal
+// holds says under the day whose renewal and until when (`renewalHold`); it still opens the editor,
+// where its buttons are drawn disabled.
 import type { SlotState, TeacherSlot } from '@ijazah/contracts';
 import { View } from 'react-native';
 
@@ -86,7 +89,32 @@ export function DayBlock({
           );
         })}
       </View>
+      {slots.map((slot) =>
+        slot.renewalHold === undefined ? null : (
+          <RenewalHoldCaption key={slot.id} hold={slot.renewalHold} zone={slot.timezone} />
+        ),
+      )}
     </View>
+  );
+}
+
+/** «محجوز لتجديد الطالب {name} حتى {date}»: the renewal holding a slot, the date in the slot's zone. */
+export function RenewalHoldCaption({
+  hold,
+  zone,
+}: {
+  readonly hold: NonNullable<TeacherSlot['renewalHold']>;
+  readonly zone: string;
+}) {
+  const t = useT();
+  const format = useFormatters();
+  return (
+    <Text variant="caption" tone="muted">
+      {t('teacher.programme.slotRenewalHold', {
+        name: hold.studentName,
+        date: format.date(hold.until, zone),
+      })}
+    </Text>
   );
 }
 

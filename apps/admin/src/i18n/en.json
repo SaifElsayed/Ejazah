@@ -267,7 +267,15 @@
         "teacherKeptDataEraseDateSet": "Set the erase date of a deleted teacher's kept data",
         "teacherKeptDataEraseDateCleared": "Clear the erase date of a deleted teacher's kept data",
         "teacherKeptDataErased": "Erase a deleted teacher's kept data",
-        "userDeletedByAdmin": "Delete an account at its owner's request"
+        "userDeletedByAdmin": "Delete an account at its owner's request",
+        "freeOffers": {
+          "listed": "View the free offers",
+          "started": "Turn on a free assessment offer",
+          "ended": "Turn off a free assessment offer",
+          "endedOnDate": "Free assessment offer ended on the end date the administrator set",
+          "allowanceReturned": "Return a student's free assessment",
+          "allowanceCountedAgain": "Count a student's free assessment again"
+        }
       },
       "clearAll": "Clear all",
       "columns": {
@@ -322,7 +330,17 @@
         "status": "Status",
         "subjectIds": "Subjects",
         "tariq": "Tariq",
-        "verificationStatus": "Verification status"
+        "verificationStatus": "Verification status",
+        "cap": "Cap at the time",
+        "offerId": "Offer",
+        "periodDays": "Days",
+        "endedAt": "Ended at",
+        "endReason": "Why it ended",
+        "count": "Free assessments per student",
+        "everyDays": "Days between two free assessments",
+        "dailyCap": "Free bookings a day",
+        "freeReturnedAt": "Free assessment returned at",
+        "freeReturnReason": "Why the free assessment was returned"
       },
       "lede": "Every binding decision an admin takes, with its reason and what was before and after. The log is append-only.",
       "pagerSummary": "{shown} of {total} · last {days} days · {city} time",
@@ -366,7 +384,11 @@
           "rejected": "Rejected",
           "revoked": "Approval revoked"
         },
-        "yes": "Yes"
+        "yes": "Yes",
+        "endReason": {
+          "admin": "Turned off by an administrator",
+          "endDate": "It reached its end date"
+        }
       }
     },
     "cases": {
@@ -511,7 +533,8 @@
         "adminEnded": "The administration ended the enrollment directly, the student having chosen to stop",
         "genderCorrection": "A party’s declared gender was corrected, ending the enrollment",
         "studentComplaintEnded": "The administration ended the enrollment on a complaint against the student",
-        "accountDeleted": "The administration deleted the student’s account at their request, ending the enrollment"
+        "accountDeleted": "The administration deleted the student’s account at their request, ending the enrollment",
+        "assessmentRefundRequest": "Assessment fee refund request"
       },
       "status": {
         "dismissed": "Dismissed",
@@ -926,7 +949,9 @@
           "subtitle": "Now: {value}",
           "title": "Change {setting}",
           "valueLabel": "New value",
-          "windowLabel": "Window (seconds)"
+          "windowLabel": "Window (seconds)",
+          "noLimit": "No limit",
+          "noLimitHint": "The setting is saved as 0, which means no limit. Clear the check to type a number."
         },
         "common": {
           "cancel": "Cancel",
@@ -1971,7 +1996,9 @@
         "payoutReleaseMarked": "Mark a teacher's release paid",
         "payoutReleaseUnmarked": "Undo a teacher's release paid mark",
         "payoutsListed": "View teacher payouts",
-        "payoutsViewed": "View a teacher's payouts"
+        "payoutsViewed": "View a teacher's payouts",
+        "payoutReleaseExcusedAdded": "Add a teacher's excused release",
+        "payoutReleaseExcusedCancelled": "Cancel a teacher's excused release"
       },
       "payouts": {
         "columns": {
@@ -2031,7 +2058,8 @@
           "lead": "{part} · {amount}",
           "refused": {
             "alreadyMarked": "This release was already marked paid. Nothing changed.",
-            "notFound": "This release was not found. Nothing changed."
+            "notFound": "This release was not found. Nothing changed.",
+            "cancelled": "This excused release was cancelled, so it cannot be marked paid. Nothing changed."
           },
           "title": "Mark {teacher}'s release paid"
         },
@@ -2045,7 +2073,8 @@
           "teacherDropout": "Package ended on the teacher's withdrawal",
           "assessment": "Assessment session (not continued)",
           "programmeStopped": "Programme stopped: the sessions held",
-          "directEnd": "Ended by the administration"
+          "directEnd": "Ended by the administration",
+          "dropoutExcused": "Recitation package ended on the teacher's withdrawal: excused release"
         },
         "state": {
           "due": "Due",
@@ -2076,13 +2105,51 @@
           },
           "title": "Undo the payment mark of {teacher}'s release"
         },
-        "userLink": "Teacher payouts"
+        "userLink": "Teacher payouts",
+        "excuse": {
+          "action": "Excused release",
+          "title": "Excused release for {teacher}",
+          "effect": "On the recitation track a teacher who withdraws is paid nothing. You may make one excused release per package, of at most the cap: his share of the sessions taken, each valued by its own order.",
+          "example": "Example: a package of 4 sessions × 200 EGP with a 300 EGP assessment fee, 2 sessions taken: the cap is 385.00 EGP.",
+          "paymob": "Nothing is paid until it is executed by hand in Paymob's dashboard, then marked paid here.",
+          "amountLabel": "Amount (EGP)",
+          "amountHint": "Above zero and not above the cap, with at most two decimals.",
+          "reasonLabel": "Reason for the excused release",
+          "reasonHint": "From 1 to {max} characters.",
+          "reasonTooLong": "The reason is longer than {max} characters.",
+          "confirm": "Add the excused release",
+          "footer": "The excused release, its amount, the cap at the time and its reason are recorded under your name in the audit log.",
+          "refused": {
+            "notFound": "This package was not found. Nothing changed.",
+            "notRecitation": "This package is not on the recitation track. Nothing changed.",
+            "notTeacherDropout": "This package did not end on the teacher's withdrawal. Nothing changed.",
+            "aboveCap": "The amount is above the cap: the teacher's share of the sessions taken. Nothing changed.",
+            "excusedLive": "This package already has an excused release. Cancel it first to add another amount. Nothing changed.",
+            "amountInvalid": "The amount must be above zero, in whole piasters. Nothing changed."
+          },
+          "cap": "This package's cap now: {cap}",
+          "liveHere": "This package has an excused release. To cancel it and add another amount, open the teacher's payouts page."
+        },
+        "cancelExcuse": {
+          "action": "Cancel the excused release",
+          "title": "Cancel {teacher}'s excused release",
+          "effect": "The excused release is cancelled before it is paid and stays in the record as cancelled; you can then add the correct amount. This moves no money in Paymob.",
+          "reasonLabel": "Reason for the cancellation",
+          "confirm": "Cancel the excused release",
+          "back": "Back",
+          "footer": "The cancellation and its reason are recorded under your name in the audit log.",
+          "refused": {
+            "notExcused": "Only an excused release can be cancelled. Nothing changed.",
+            "alreadyMarked": "This release is marked paid, so it cannot be cancelled. Nothing changed.",
+            "cancelled": "This excused release was already cancelled. Nothing changed."
+          }
+        }
       },
       "caseAmount": {
         "title": "The amount closing the enrollment gives",
         "cause": {
           "ijazahDropout": "The teacher’s dropout on the ijazah track: the student gets back all they paid.",
-          "recitationDropout": "The teacher’s dropout on recitation: the sessions not taken are refunded to the student, and the teacher is released the share of those taken.",
+          "recitationDropout": "The teacher’s dropout on the recitation track: the sessions not taken are refunded to the student, and nothing is paid to the teacher.",
           "studentComplaintClose": "Closed on a complaint against the student: the sessions after the close are refunded to the student, and the teacher is released the share of the sessions attended and missed up to the close.",
           "studentFaultClose": "Closed on the student’s ban or confirmed fault: nothing is refunded automatically; the sessions owed to the student before the close are refunded, the teacher is released the share of the sessions attended and missed, and the administration decides the rest not taken.",
           "directEnd": "Ended by the administration: the sessions not taken are refunded to the student, and the teacher is released the share of the sessions attended and missed, less what was already released."
@@ -2335,7 +2402,8 @@
         "offerDeclined": "The student declined the programme's offer",
         "offerLapsed": "The programme's offer lapsed unpaid",
         "assessmentRefused": "The teacher declined to continue after the assessment",
-        "programmeStopped": "The programme was stopped on an approved stop request"
+        "programmeStopped": "The programme was stopped on an approved stop request",
+        "assessmentNotSuitable": "The student found no suitable time after the teacher postponed the assessment"
       },
       "enrollmentFilter": "One enrollment's orders",
       "holdReasons": {
@@ -2559,6 +2627,53 @@
         "noOffer": "The time to send the offer passed and the teacher sent none. A late offer is refused until you decide.",
         "payBlocked": "The time to pay the rest passed while the teacher's payout account was not verified, so the student could not pay. While the item is open the offer does not lapse and the student cannot pay, even once the account is verified.",
         "stop": "The teacher asked to stop the programme after it paused for non-payment."
+      },
+      "assessment": {
+        "title": "The assessment",
+        "kindLabel": "Kind",
+        "kind": {
+          "paid": "Paid",
+          "free": "Free",
+          "none": "No assessment (a later recitation package with the same teacher)"
+        },
+        "allowanceLabel": "The free assessment",
+        "allowanceCounted": "Counted against the student",
+        "allowanceReturned": "Returned to the student on {date}: {reason}",
+        "returnReason": {
+          "teacherCancelled": "The teacher cancelled",
+          "adminCancelled": "The administration cancelled",
+          "teacherAbsent": "The teacher was absent",
+          "teacherPostponedNoTime": "The teacher postponed and no time was booked",
+          "adminReturned": "An administrator returned it"
+        },
+        "postponementsLabel": "Postponement",
+        "postponedByStudent": "The student postponed it on {date}",
+        "postponedByTeacher": "The teacher postponed it on {date}",
+        "notPostponed": "Neither party postponed it",
+        "claimLabel": "The «did not happen» request",
+        "correctExplain": "If the free assessment was returned or counted in error, correct it here, with a reason recorded under your name in the audit log.",
+        "effects": {
+          "programmeSame": "Nothing changes in the programme or its sessions."
+        },
+        "return": {
+          "action": "Return the free assessment",
+          "title": "Return the free assessment to {student}",
+          "effect": "This free assessment no longer counts against the student, who may book another free one within the open offer and the settings.",
+          "reasonLabel": "Reason for the return",
+          "confirm": "Return it"
+        },
+        "countAgain": {
+          "action": "Count it again",
+          "title": "Count {student}'s free assessment again",
+          "effect": "This free assessment counts against the student again, as before its return.",
+          "reasonLabel": "Reason for counting it again",
+          "confirm": "Count it"
+        },
+        "refused": {
+          "alreadyReturned": "This free assessment was already returned. Nothing changed.",
+          "notReturned": "This free assessment already counts. Nothing changed.",
+          "notFound": "This programme has no free assessment. Nothing changed."
+        }
       }
     },
     "reports": {
@@ -2882,7 +2997,11 @@
         "admin_session_idle_minutes": "The minutes of inactivity after which an administrator’s panel session ends.",
         "admin_session_max_hours": "The longest an administrator’s session lasts, in hours, whatever the activity; then they sign in again.",
         "assessment_duration_minutes": "The assessment session’s length in minutes: 30, 45 or 60.",
+        "assessment_not_held_answer_hours": "The hours the other party has to agree that the assessment did not happen. Agreed: a new time, nothing counted. Refused or not answered: nothing changes. 1 to 72.",
+        "assessment_not_held_claim_hours": "The hours after the assessment's scheduled end in which either party may ask for it to count as not held, with a reason. 1 to 72. While a request waits, the teacher's time to send the offer and the share's release wait too.",
         "assessment_price_piasters": "The assessment’s fee, one amount for every ijazah-track teacher. While it is zero no programme package is published and no assessment is booked.",
+        "assessment_reschedule_days": "The days from a postponement request within which the assessment's new time must lie, from the make-up times the teacher adds. 1 to 28.",
+        "assessment_teacher_share_percent": "The teacher's share of a paid assessment's fee, for both tracks, copied to the programme when it starts; a change reaches new programmes only. Example: a fee of 500 EGP at 70% gives the teacher 350. A free assessment pays the teacher nothing.",
         "attendance_threshold_pct": "The share of the scheduled session time both parties must be connected together for the session to count as done. Below it, the session is judged by the attendance rules.",
         "ban_restore_window_days": "The days the weekly times stay held after enrollments end by a ban or a revocation, so a restore finds them free.",
         "cancellation_requests_recent_days": "The recent period, in days, over which a user’s cancellation requests are counted on their record in the panel, as a sign of repetition.",
@@ -2900,6 +3019,12 @@
         "early_join_lead_minutes": "How many minutes before the session starts the parties may enter the room, at most.",
         "enrollment_restore_window_days": "The days a weekly time stays held after the administration ends an enrollment that can be restored, so nobody else books it and a restore finds it free.",
         "first_session_lead_hours": "The fewest hours between the payment’s confirmation and an enrollment’s first generated session.",
+        "free_assessment_count_ijazah": "How many free assessments each student may take in one free offer of the ijazah track. 1 to 100.",
+        "free_assessment_count_recitation": "How many free assessments each student may take in one free offer of the recitation track. 1 to 100.",
+        "free_assessment_daily_cap_ijazah": "The ijazah track's free bookings per Cairo day on the whole platform. Once reached, students read «Today's free places have run out, try early tomorrow» and may still pay. 0 = no cap.",
+        "free_assessment_daily_cap_recitation": "The recitation track's free bookings per Cairo day on the whole platform. Once reached, students read «Today's free places have run out, try early tomorrow» and may still pay. 0 = no cap.",
+        "free_assessment_every_days_ijazah": "At most one free ijazah assessment per student every this many Cairo days. 0 = no limit. Example: 1 day; booked today, the next free one from tomorrow.",
+        "free_assessment_every_days_recitation": "At most one free recitation assessment per student every this many Cairo days. 0 = no limit. Example: 1 day; booked today, the next free one from tomorrow.",
         "idempotency_key_ttl_hours": "The hours a request’s key is kept, so a repeated request with the same key gets the first answer instead of running twice.",
         "identity_document_retention_days": "The days an identity document on a live account is kept after its decision, then erased. It does not apply to a teacher once approved.",
         "ijazah_half_release_percent": "The part of the teacher’s share on the ijazah track released at half the sessions. Fixed for a programme at its first order.",
@@ -2923,9 +3048,9 @@
         "price_average_min_teachers": "The fewest other teachers needed for the package editor to show the average price per session. Below it no average is shown, so no single teacher’s price is revealed.",
         "programme_charge_inquiry_tries": "How many times Paymob is asked about an automatic charge it has not answered, once per payment order’s lifetime, before a «charge unanswered» item opens for the administration.",
         "programme_charge_retry_days": "The days after a failed automatic charge on which the saved card is charged again, at most four times, only on a soft decline. A hard decline is never retried.",
-        "programme_enabled": "On: the old-style ijazah-track packages are deactivated, with one audit entry recording their count, and programme packages and assessments open.\nOff: no new programme package or assessment, and teachers create ijazah-track packages the old way; running programmes go on.\n⚠️ Turning it off reactivates no package deactivated when it was turned on.",
+        "programme_enabled": "Lets ijazah-track teachers create new packages and activate a package of theirs that is stopped.\nWhen turned off: a teacher can neither create a new ijazah-track package nor activate a stopped one of theirs; the server refuses both.\nPackages active before the turn-off stay shown and can be booked, and running enrollments go on as they are.\nWhen turned on: teachers can create new packages and activate stopped ones again.",
         "programme_offer_hours": "The hours the teacher has after the assessment to send the offer. If none is sent an administration item opens and the programme does not end by itself. Also the length of an administrator’s extension of this time.",
-        "programme_pay_reminder_hours": "The hours before the deadline to pay the rest from which the student sees the «pay before…» line on the enrollment’s card and page. 1 to 47.",
+        "programme_pay_reminder_hours": "The hours before the deadline to pay the rest from which the student sees the «pay before…» line on the enrollment’s card and page. 1 to 71.",
         "programme_pay_rest_hours": "The hours the student has, from the offer, to pay the rest. After them the offer lapses and the assessment fee is kept. But if the teacher’s payout account is not verified when they end, the offer does not lapse: it becomes an item for the administration to decide. Also the length of an administrator’s extension of this time.",
         "programme_renew_early_days": "The days before a paid month ends during which a student with no saved card may renew the next month by hand.",
         "programme_stop_request_days": "The days a programme must stay paused for non-payment before the teacher may ask the administration to stop it.",
@@ -2946,6 +3071,11 @@
         "rate_limit_enrollment_end": "Enrollments an administrator ends within the window. Anything over the limit is refused until the window passes.",
         "rate_limit_enrollment_restore": "Enrollment restores per administrator within the window. Anything over the limit is refused until the window passes.",
         "rate_limit_failed_one_time_code": "Failed one-time codes per e-mail address and purpose within the window, after which no new code is sent to that address until the window passes.",
+        "rate_limit_free_offer_switch": "Turn-ons and turn-offs of a track’s free assessment offer per administrator within the window. Anything over the limit is refused until the window passes.",
+        "assessment_no_time_cancel_days": "Cairo days after the teacher postpones the assessment with no new time booked, after which the student may cancel it. A cancel opens the fee refund request on a paid assessment and returns the free chance on a free one. Once a new time is booked, this cancel is not allowed. 1 to 28.",
+        "renewal_pay_days": "The days a student has to pay a recitation package's renewal from when the renewal opens; the weekly time stays held for them meanwhile. Unpaid by then, the renewal closes, the time is free, and nothing is owed. Default: 5 days.",
+        "book_again_enabled": "Lets a student who has already attended an assessment session with a teacher book a new package with the same teacher with no new assessment session. The teacher's weekly time is held for the student until they pay.\nWhen turned off: the «Book again» button disappears from the app, and the server refuses any new booking made this way.\nA booking made before it was turned off stays as it is, and the student can pay it.\nWhen turned on: the button shows again for every student who attended an assessment session with the teacher.",
+        "rate_limit_assessment_not_held": "How many times a user may send a «session did not happen» request or answer one within the window. Anything over the limit is refused until the window passes.",
         "rate_limit_gender_decision": "Gender-flag decisions per administrator within the window, each kind counted on its own: raise, dismiss, correct and fraud ban. Anything over the limit is refused until the window passes.",
         "rate_limit_gender_flag": "Gender flags one user raises within the window. Anything over the limit is refused until the window passes.",
         "rate_limit_ijazah_decision": "Ijazah decisions per administrator within the window, each kind counted on its own: approve, reject, sign off, re-render, revoke, bar and the certificate name’s change. Anything over the limit is refused until the window passes.",
@@ -2970,7 +3100,11 @@
         "rate_limit_token_refresh": "Sign-in renewals per token within the window. Anything over the limit is refused until the window passes.",
         "rate_limit_upload": "Files one user uploads within the window. Anything over the limit is refused until the window passes.",
         "rate_limit_user_report": "Reports one user makes about others within the window. Anything over the limit is refused until the window passes.",
+        "recitation_assessment_duration_minutes": "The recitation assessment session's length in minutes: 30, 45 or 60.",
+        "recitation_assessment_price_piasters": "The recitation assessment's fee, one amount for every recitation teacher. While it is zero no recitation programme package is published, no recitation assessment is booked and no free offer of this track can be turned on.",
+        "recitation_programme_enabled": "Lets recitation-track teachers create new packages and activate a package of theirs that is stopped.\nWhen turned off: a teacher can neither create a new recitation-track package nor activate a stopped one of theirs; the server refuses both.\nPackages active before the turn-off stay shown and can be booked, and running enrollments go on as they are.\nWhen turned on: teachers can create new packages and activate stopped ones again.",
         "reminder_offsets_minutes": "When both parties are reminded before each session, in minutes before it starts; one value per reminder.",
+        "renewal_late_open_days": "If a teacher turns the renewal switch on after a recitation package has ended, its renewal still opens within this many days of the end, and only while its weekly time is free. Example: 7 days; ended Monday, it can open until the next Monday; on day 8 it cannot.",
         "repeated_absence_flag_count": "The number of teacher no-shows in one enrollment after which the enrollment shows the «repeated absence» mark, to administrators only. No number ends an enrollment by itself.",
         "room_close_grace_minutes": "The minutes after a session’s scheduled end after which its video room is closed, whatever the session’s status. Zero closes it at the end.",
         "room_close_retry_minutes": "The period after the end plus the grace during which the video provider is asked each minute to close the room, until it reports the room ended.",
@@ -3068,9 +3202,23 @@
         "price_average_min_teachers": "Fewest teachers for the average price",
         "programme_charge_inquiry_tries": "Ijazah programme: unanswered asks about an automatic charge before an Administrator item",
         "programme_charge_retry_days": "Ijazah programme: retry days of a failed automatic charge",
-        "programme_enabled": "Ijazah programme: turned on",
+        "programme_enabled": "Ijazah track: creating new packages",
         "programme_offer_hours": "Ijazah programme: time to send the offer after the assessment",
         "programme_pay_reminder_hours": "Ijazah programme: hours before the deadline to pay the rest that the payment reminder shows",
+        "recitation_programme_enabled": "Recitation track: creating new packages",
+        "recitation_assessment_price_piasters": "Recitation programme: the assessment's fee",
+        "recitation_assessment_duration_minutes": "Recitation programme: the assessment session's length",
+        "assessment_teacher_share_percent": "The assessment: the teacher's share of a paid assessment's fee",
+        "free_assessment_count_recitation": "Free assessment, recitation: free assessments per student in an offer",
+        "free_assessment_every_days_recitation": "Free assessment, recitation: days between two free assessments",
+        "free_assessment_daily_cap_recitation": "Free assessment, recitation: free bookings per day on the platform",
+        "free_assessment_count_ijazah": "Free assessment, ijazah: free assessments per student in an offer",
+        "free_assessment_every_days_ijazah": "Free assessment, ijazah: days between two free assessments",
+        "free_assessment_daily_cap_ijazah": "Free assessment, ijazah: free bookings per day on the platform",
+        "assessment_reschedule_days": "The assessment: days for a postponed assessment's new time",
+        "assessment_not_held_claim_hours": "The assessment: time to send a «session did not happen» request",
+        "assessment_not_held_answer_hours": "The assessment: hours for the other party to agree it did not happen",
+        "renewal_late_open_days": "Recitation programme: days after a package's end that a late renewal switch still opens its renewal",
         "programme_pay_rest_hours": "Ijazah programme: time to pay the rest, from the offer",
         "programme_renew_early_days": "Ijazah programme: renewal by hand before a paid month ends",
         "programme_stop_request_days": "Ijazah programme: pause before a stop request",
@@ -3091,6 +3239,11 @@
         "rate_limit_enrollment_restore": "Enrollment restores",
         "rate_limit_failed_one_time_code": "Wrong one-time codes before no more codes are sent",
         "rate_limit_encryption_failure": "Encryption failure reports",
+        "rate_limit_free_offer_switch": "Free assessment offer switch",
+        "assessment_no_time_cancel_days": "The assessment: days before the student may cancel after the teacher’s postponement",
+        "renewal_pay_days": "Recitation track: days to pay a renewal",
+        "book_again_enabled": "Booking a new package with the same teacher with no assessment session",
+        "rate_limit_assessment_not_held": "«Session did not take place» requests and answers limit",
         "rate_limit_gender_decision": "Gender decisions",
         "rate_limit_gender_flag": "Gender flags",
         "rate_limit_ijazah_decision": "Ijazah decisions",
@@ -3160,7 +3313,8 @@
       "refused": {
         "invalid": "The value is not in this setting's form: a number, a list of numbers separated by commas, a limit with a window, or a text. Nothing changed.",
         "outOfBounds": "The value is outside this setting's bounds: {bounds}. Nothing changed.",
-        "unknown": "The platform does not know this setting. Nothing changed; read the page again."
+        "unknown": "The platform does not know this setting. Nothing changed; read the page again.",
+        "confirmationWord": "The typed word does not match this action. Nothing changed."
       },
       "reminderOffsets": {
         "hint": "Before every session a reminder reaches both parties at these times.",
@@ -3188,7 +3342,33 @@
         "missing": "Not set",
         "rateLimit": "{limit} per {window} s"
       },
-      "withinMinute": "Applies within 60 s"
+      "withinMinute": "Applies within 60 s",
+      "top": {
+        "title": "On/off switches",
+        "lede": "Each switch here turns a feature on or off for everyone at once, in three steps. Press «i» to see what it does.",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        },
+        "turnOnA11y": "Turn on: {setting}",
+        "turnOffA11y": "Turn off: {setting}",
+        "freeOffer": "Free offer: {track}",
+        "freeOfferHint": "Turned on and off in its three steps on the «Ijazah programmes» page."
+      },
+      "switch": {
+        "onLede": "«{setting}» is off now. Once turned on, it is on for everyone at once.",
+        "offLede": "«{setting}» is on now. Once turned off, it is off for everyone at once.",
+        "effects": {
+          "bookAgainShow": "The «Book again» button shows again for every student who attended an assessment session with the teacher.",
+          "bookAgainHide": "The «Book again» button disappears from the app, and the server refuses any new booking made this way.",
+          "bookAgainKept": "A booking made before it was turned off stays as it is, and the student can pay it.",
+          "ijazahOn": "Ijazah-track teachers can create new packages and activate a stopped package of theirs.",
+          "ijazahOff": "Ijazah-track teachers can neither create a new package nor activate a stopped one of theirs; the server refuses both.",
+          "recitationOn": "Recitation-track teachers can create new packages and activate a stopped package of theirs.",
+          "recitationOff": "Recitation-track teachers can neither create a new package nor activate a stopped one of theirs; the server refuses both.",
+          "keptActive": "Packages active now stay shown and can be booked, and running enrollments go on as they are."
+        }
+      }
     },
     "shared": {
       "correction": {
@@ -3697,7 +3877,8 @@
         "teacherSuspended": "The teacher suspended (the enrollment paused)",
         "adminEnded": "The administration ended the enrollment",
         "genderCorrection": "Correction of a declared gender",
-        "accountDeleted": "The administration deleted the student’s account at their request"
+        "accountDeleted": "The administration deleted the student’s account at their request",
+        "assessmentRefundRequest": "Assessment fee refund request"
       },
       "caseStatus": {
         "open": "Open",
@@ -3803,7 +3984,7 @@
         "adminEnded": "The student chose to stop",
         "teacherEnded": "The teacher stopped",
         "adminEndedEffect": "Once the administration resolves the case, the student is owed what was not taken, and the teacher is released the share of the sessions taken, less what was already released.",
-        "teacherEndedEffect": "Once the administration resolves the case: on recitation the student is owed what was not taken and the teacher released the share of what was taken; on the ijazah track the teacher is released nothing more and the student is owed everything paid.",
+        "teacherEndedEffect": "Once the administration resolves the case: on the recitation track the student is owed what was not taken and nothing is paid to the teacher; on the ijazah track the teacher is released nothing more and the student is owed everything paid.",
         "studentComplaintEnded": "A complaint against the student",
         "studentComplaintEffect": "On the teacher’s report: the sessions the student missed up to the end stay the student’s absences, the teacher is released their share and that of the sessions attended, and the sessions after the end are refunded to the student.",
         "caseReason": "The administration ended the enrollment on a complaint against the student",
@@ -3829,6 +4010,122 @@
           "openComplaint": "Open the complaint"
         }
       }
+    },
+    "freeOffers": {
+      "title": "Free offers",
+      "lede": "Each track's free assessment offer: a student books the assessment session without paying, within the count, the days and the daily cap in the settings, and within the offer's period. The teacher is paid nothing for a free assessment.",
+      "track": {
+        "recitation": "Recitation track",
+        "ijazah": "Ijazah track"
+      },
+      "state": {
+        "open": "On",
+        "closed": "Off"
+      },
+      "openSince": "On since {date}",
+      "endsOn": "Ends at the end of {date}",
+      "noEndDate": "No end date",
+      "turnOn": "Turn on",
+      "turnOff": "Turn off",
+      "turnOnA11y": "Turn on the free offer: {track}",
+      "turnOffA11y": "Turn off the free offer: {track}",
+      "list": {
+        "title": "Offers, newest first",
+        "columns": {
+          "track": "Track",
+          "started": "Started",
+          "period": "Period",
+          "endDate": "End date",
+          "state": "State",
+          "numbers": "Numbers at the turn-on"
+        },
+        "periodDays": "Days: {days}",
+        "endedByAdmin": "Turned off by hand on {date}",
+        "endedOnDate": "Ended on its end date, {date}",
+        "count": "Per student: {value}",
+        "every": "Between two: {value}",
+        "cap": "A day on the platform: {value}",
+        "empty": "No free offer has been turned on yet.",
+        "pagerPage": "Page {page}",
+        "endedOnDateBy": "Ended on the end date set by {name}"
+      },
+      "period": {
+        "legend": "The offer's period",
+        "sameDayForAll": "Every student, until one set day",
+        "daysFromSignup": "Each student, N days from the day his account was made",
+        "none": "No period",
+        "example": {
+          "sameDayForAll": "Example: turned on today, {today}, with N = {days}: every student may book free until {end}.",
+          "daysFromSignup": "Example: with N = {days}: a student whose account was made on or before today, {today}, may book free until {end}; a student who makes his account on {later}, until {laterEnd}.",
+          "none": "Example: turned on today, {today}, with no period: a student may book free while the offer is on and he has a free assessment left."
+        },
+        "daysLabel": "N: the number of days (1 to 365)"
+      },
+      "endsOnField": {
+        "label": "End date (optional)",
+        "hint": "The last day, Cairo time, the offer is on; it ends by itself at that day's end. Leave it empty to keep it on until you turn it off."
+      },
+      "dialog": {
+        "steps": {
+          "confirm": "Confirm",
+          "word": "Typed word",
+          "effect": "What happens"
+        },
+        "next": "Next",
+        "back": "Back",
+        "wordLabel": "Type “{word}” to continue",
+        "numbersTitle": "The numbers in force now",
+        "numbers": {
+          "count": "Free assessments per student: {value}",
+          "every": "Days between two free assessments of a student: {value}",
+          "cap": "Free bookings a day on the platform: {value}",
+          "fee": "This track's assessment fee: {value}",
+          "notRead": "The settings could not be read now; their values at the turn-on apply."
+        },
+        "feeUnset": "This track's assessment fee is 0, so the turn-on will be refused. Set it on the settings page first.",
+        "turnOn": {
+          "title": "Turn on the free offer: {track}",
+          "lede": "Choose the offer's period, and its end date if you want one. The period does not change after the turn-on except by turning the offer off and on again.",
+          "period": "Period: {period}",
+          "endsOn": "End date: {date}",
+          "effect": {
+            "book": "Students see «book free» on this track until the offer is turned off or ends.",
+            "live": "The count, the days and the daily cap are settings: a change applies to this offer at once. The period and the end date stay as set for this offer."
+          },
+          "confirm": "Turn the offer on",
+          "footer": "The turn-on and the numbers in force are recorded under your name in the audit log."
+        },
+        "turnOff": {
+          "title": "Turn off the free offer: {track}",
+          "lede": "Free booking on this track stops now.",
+          "effect": {
+            "book": "No student books a free assessment on this track after the turn-off; paying stays possible.",
+            "kept": "The free assessments booked before the turn-off stay as they are; nothing is cancelled."
+          },
+          "confirm": "Turn the offer off",
+          "footer": "The turn-off and the numbers in force are recorded under your name in the audit log."
+        },
+        "word": {
+          "start": "turn on",
+          "end": "turn off"
+        }
+      },
+      "refused": {
+        "open": "This track already has an offer on. Nothing changed.",
+        "feeUnset": "This track's assessment fee is 0. Set it in the settings first. Nothing changed.",
+        "notOpen": "This track has no offer on. Nothing changed.",
+        "endsOnPast": "The end date must be today or later. Nothing changed."
+      }
+    },
+    "notHeld": {
+      "agreedLabel": "Did not happen (both agreed)",
+      "byStudent": "The student sent a request that the session did not happen",
+      "byTeacher": "The teacher sent a request that the session did not happen",
+      "reasonLabel": "The request's reason",
+      "claimedAt": "Asked on {date}",
+      "agreedAt": "The other party agreed on {date}",
+      "refusedAt": "The other party refused on {date}",
+      "noAnswer": "No answer from the other party is recorded"
     }
   }
 }

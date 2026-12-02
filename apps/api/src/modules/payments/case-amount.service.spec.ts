@@ -49,7 +49,10 @@ const session = (n: number, status: string, outcomeUnderDispute?: string): Enrol
     ...(outcomeUnderDispute === undefined ? {} : { outcomeUnderDispute }),
   }) as unknown as EnrollmentSessionRow;
 
-const enrollment = (track: ReleaseEnrollment['track'] = 'recitation'): ReleaseEnrollment => ({
+const enrollment = (
+  track: ReleaseEnrollment['track'] = 'recitation',
+  programme = false,
+): ReleaseEnrollment => ({
   enrollmentId: ENROLLMENT,
   teacherUserId: TEACHER,
   studentUserId: STUDENT,
@@ -57,7 +60,16 @@ const enrollment = (track: ReleaseEnrollment['track'] = 'recitation'): ReleaseEn
   status: 'cancelled',
   sessionCount: 10,
   cancellationReason: null,
-  programme: null,
+  // 006:T027 (rule d; FR-747): a programme's enrollment carries its row, which tells it.
+  programme: programme
+    ? {
+        state: 'closed',
+        total_piasters: EGP(10_000),
+        payByAt: null,
+        closedAt: new Date('2026-11-01T08:00:00Z'),
+        payBlockedOpen: false,
+      }
+    : null,
 });
 
 interface Fake {
@@ -69,6 +81,7 @@ function fake({
   found = record(),
   track = 'recitation',
   known = true,
+  programme = false,
   sessions = [
     session(1, 'done'),
     session(2, 'disputed', 'done'),
@@ -93,6 +106,8 @@ function fake({
   readonly found?: CaseRecord | null;
   readonly track?: ReleaseEnrollment['track'];
   readonly known?: boolean;
+  /** 006:T027: the enrollment carries a programme row. */
+  readonly programme?: boolean;
   readonly sessions?: readonly EnrollmentSessionRow[];
   readonly releases?: readonly ReleaseRow[];
   readonly orders?: readonly CaseOrder[];
@@ -123,7 +138,7 @@ function fake({
       },
       enrollmentsAmong: async (tx, ids) => {
         asked.push(['enrollments', tx, ids]);
-        return new Map(known ? [[ENROLLMENT, enrollment(track)]] : []);
+        return new Map(known ? [[ENROLLMENT, enrollment(track, programme)]] : []);
       },
       sessionsAmong: async (tx, ids) => {
         asked.push(['sessions', tx, ids]);
@@ -134,6 +149,8 @@ function fake({
         asked.push(['makeups', tx, ids]);
         return new Map([[id(111), id(103)]]);
       },
+      // B-FA lane x (rule d; Q-a3): no excused release admitted unless a case says so.
+      excusedAddOf: async () => ({ cause: 'not_teacher_dropout' as const }),
     },
   };
 }
@@ -141,12 +158,13 @@ function fake({
 describe('payments.caseAmount’s service', () => {
   it('reads every owner for the case’s enrollment on the call’s transaction, a disputed session by its frozen outcome and a make-up by its original', async () => {
     const { reads, asked } = fake();
-    // Sessions 1, 2 (disputed, frozen done) and 11 (making up 3) taken: 3 × 1,000 and 3 × 700.
+    // Sessions 1, 2 (disputed, frozen done) and 11 (making up 3) taken: 7 × 1,000 back, and
+    // nothing released on a recitation dropout (006:T027, rule d; SRS DEC-119).
     expect(await caseAmount(TX, CASE, reads)).toEqual({
       amount: {
         cause: 'recitation_dropout',
         refund_piasters: EGP(7_000),
-        release_piasters: EGP(2_100),
+        release_piasters: EGP(0),
         refunded_piasters: EGP(0),
       },
     });
@@ -265,6 +283,7 @@ describe('payments.caseAmount’s service on a programme (006:T012)', () => {
     const { reads } = fake({
       found: record({ reason: 'student_complaint_ended' }),
       track: 'ijazah_track',
+      programme: true,
       orders: [
         ASSESSMENT,
         programmeOrder(2, 'instalment', 100_000, 70_000, 1),
@@ -284,10 +303,34 @@ describe('payments.caseAmount’s service on a programme (006:T012)', () => {
     });
   });
 
+  it('006:T027 red first: hands the rules the programme row: a free assessment’s programme, no assessment order, session 1 worth nothing (FR-747)', async () => {
+    const { reads } = fake({
+      found: record({ reason: 'student_complaint_ended' }),
+      track: 'ijazah_track',
+      programme: true,
+      orders: [
+        programmeOrder(2, 'instalment', 100_000, 70_000, 1),
+        programmeOrder(3, 'instalment', 100_000, 70_000, 2),
+      ],
+      sessions: [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) =>
+        programmeSession(n, n <= 6 ? 'done' : 'cancelled_by_admin'),
+      ),
+    });
+    expect(await caseAmount(TX, CASE, reads)).toEqual({
+      amount: {
+        cause: 'student_complaint_close',
+        refund_piasters: piasters(75_000),
+        release_piasters: piasters(87_500),
+        refunded_piasters: piasters(0),
+      },
+    });
+  });
+
   const suspended = (notes: string, reason = 'teacher_suspended') =>
     fake({
       found: record({ reason: 'admin_ended' }),
       track: 'ijazah_track',
+      programme: true,
       orders: [ASSESSMENT, REST_IN_FULL],
       cases: [
         { caseId: CASE, reason: 'admin_ended', status: 'open', createdAt: new Date('2026-10-20') },
@@ -341,8 +384,103 @@ describe('payments.caseAmount’s service on a programme (006:T012)', () => {
     const { reads } = fake({
       found: record({ reason: 'admin_ended' }),
       track: 'ijazah_track',
+      programme: true,
       orders: [ASSESSMENT, REST_IN_FULL],
     });
     expect(await caseAmount(TX, CASE, reads)).toMatchObject({ amount: { cause: 'direct_end' } });
+  });
+});
+
+// B-FA lane x (T032's panel; Q-a3, the owner's «موافق», 2026-12-01): a recitation close that admits an
+// excused release shows its cap, `payouts.addExcused`'s own admission (`excusedAddOf`) read through
+// `excusedAddOf`; absent where the add would be refused, and never read on the ijazah track. Written
+// before the field, run red first.
+describe('payments.caseAmount’s excusable cap (B-FA lane x, Q-a3)', () => {
+  const withAdmission = (
+    admission: unknown,
+    track: ReleaseEnrollment['track'] = 'recitation',
+    reason = 'teacher_ended',
+  ) => {
+    const asked: string[] = [];
+    const { reads } = fake({ track, found: record({ reason }) });
+    return {
+      asked,
+      reads: {
+        ...reads,
+        excusedAddOf: async (_tx: Transaction, enrollmentId: string) => {
+          asked.push(enrollmentId);
+          return admission;
+        },
+      } as CaseAmountReads,
+    };
+  };
+
+  it('shows the cap where an excused release may be added (385.00, 006:T035’s example)', async () => {
+    const { reads } = withAdmission({ cause: 'capped', cap_piasters: piasters(38_500) });
+    expect((await caseAmount(TX, CASE, reads)).amount).toMatchObject({
+      cause: 'recitation_dropout',
+      excusableCap_piasters: 38_500,
+    });
+  });
+
+  it('shows none while an excused release is live', async () => {
+    const { reads } = withAdmission({ cause: 'excused_live' });
+    expect((await caseAmount(TX, CASE, reads)).amount).not.toHaveProperty('excusableCap_piasters');
+  });
+
+  it('shows none at a cap of nothing (no amount above zero is admitted)', async () => {
+    const { reads } = withAdmission({ cause: 'capped', cap_piasters: piasters(0) });
+    expect((await caseAmount(TX, CASE, reads)).amount).not.toHaveProperty('excusableCap_piasters');
+  });
+
+  // B-FA lane r2 (the review session's Q-a6 (a), under the owner's Q-a3 approval, 2026-12-01): the
+  // same answer says an excused release is live, so the panel shows it instead of an add. Red first.
+  it('says excusedLive, with no cap, while an excused release is live', async () => {
+    const { reads } = withAdmission({ cause: 'excused_live' });
+    const { amount } = await caseAmount(TX, CASE, reads);
+    expect(amount).toMatchObject({ cause: 'recitation_dropout', excusedLive: true });
+    expect(amount).not.toHaveProperty('excusableCap_piasters');
+  });
+
+  it('says neither at a cap of nothing, nor on a close with no add yet beside its cap', async () => {
+    const nothing = (
+      await caseAmount(
+        TX,
+        CASE,
+        withAdmission({ cause: 'capped', cap_piasters: piasters(0) }).reads,
+      )
+    ).amount;
+    expect(nothing).not.toHaveProperty('excusedLive');
+    expect(nothing).not.toHaveProperty('excusableCap_piasters');
+    const open = (
+      await caseAmount(
+        TX,
+        CASE,
+        withAdmission({ cause: 'capped', cap_piasters: piasters(38_500) }).reads,
+      )
+    ).amount;
+    expect(open).not.toHaveProperty('excusedLive');
+    expect(open).toMatchObject({ excusableCap_piasters: 38_500 });
+  });
+
+  it('says neither on the ijazah track, an end by the administration included', async () => {
+    for (const reason of ['teacher_ended', 'account_deleted']) {
+      const { reads } = withAdmission({ cause: 'excused_live' }, 'ijazah_track', reason);
+      expect((await caseAmount(TX, CASE, reads)).amount, reason).not.toHaveProperty('excusedLive');
+    }
+  });
+
+  it('never reads it on the ijazah track, an end by the administration included', async () => {
+    for (const reason of ['teacher_ended', 'account_deleted']) {
+      const { reads, asked } = withAdmission(
+        { cause: 'capped', cap_piasters: piasters(38_500) },
+        'ijazah_track',
+        reason,
+      );
+      expect((await caseAmount(TX, CASE, reads)).amount, reason).not.toHaveProperty(
+        'excusableCap_piasters',
+      );
+      expect(asked, reason).toEqual([]);
+    }
   });
 });

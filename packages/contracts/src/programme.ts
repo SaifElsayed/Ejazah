@@ -12,9 +12,10 @@
 // once merged (R-API-9).
 import { z } from 'zod';
 
-import { checkoutUrl } from './checkout.js';
+import { checkoutQuotedSummary, checkoutUrl } from './checkout.js';
 import { idempotencyKey } from './idempotency-key.js';
-import { programmePrices, sessionLengthMinutes } from './packages.js';
+import { calendarDate } from './onboarding.js';
+import { packageTrack, programmePrices, sessionLengthMinutes } from './packages.js';
 
 /**
  * The most offer sessions a programme may have (R-506, analyze U-6): a definition of the contract,
@@ -22,6 +23,14 @@ import { programmePrices, sessionLengthMinutes } from './packages.js';
  * assessment.
  */
 export const MAX_PROGRAMME_SESSION_COUNT = 200;
+
+/**
+ * 006:T035 (FR-765; the owner's «التسميع بيبقى بالشهر», 2026-12-01): a recitation offer is one month,
+ * and a month is 4 weeks, so 4 sessions per weekly time of the enrollment. A definition of the
+ * contract, as `MAX_PROGRAMME_SESSION_COUNT` is (the magic-number gate keeps such units outside the
+ * modules), not an operational number.
+ */
+export const RECITATION_SESSIONS_PER_WEEKLY_TIME = 4;
 
 /** The longest text of the offer and of a request, in characters (ERD section 15 rules 78 and 80). */
 export const PROGRAMME_TEXT_MAX_LENGTH = 500;
@@ -100,7 +109,16 @@ export const programmeCard = z.object({
 export const programmeOfferTerms = z.object({
   slotMinutes: z.int().positive(),
   prices: programmePrices,
+  /**
+   * 006:T035 (B-FA lane k; FR-765; the owner's show-the-state rule): the most sessions the offer takes
+   * now, the server's own cap (a recitation month: 4 per weekly time; the ijazah track's 200), so the
+   * form shows it before a press. Additive (R-API-9).
+   */
+  maxSessionCount: z.int().positive().optional(),
 });
+
+/** B-FA lane x (Q-p3): ERD `assessment_kind`, how the programme's assessment was taken. */
+export const assessmentKind = z.enum(['paid', 'free', 'none']);
 
 /**
  * `programme.get`'s answer (FR-726). `card` is the student's alone, null to the teacher;
@@ -156,6 +174,48 @@ export const programmeGetOutput = z.object({
   offerTerms: programmeOfferTerms.nullable(),
   /** B-P4 round 2 (Q-B3 (a)): a `stop` request is open; the teacher's, false to the student. */
   stopRequestOpen: z.boolean(),
+  /**
+   * B-FA lane x (T030; Q-p3, the owner's «موافق», 2026-12-01): how the assessment was taken, to both
+   * parties, so the phone words the refund «paid» or «free». Additive (R-API-9).
+   */
+  assessmentKind: assessmentKind.optional(),
+  /**
+   * B-FA lane x (Q-p3): `programme.requestRefund` would be admitted now (the programme awaits its
+   * offer, its assessment paid or free, the teacher absent at it and at its make-up: the server's
+   * `closed` and `not_absent_twice` rules); the student's, false to the teacher. Additive (R-API-9).
+   */
+  refundRequestOpen: z.boolean().optional(),
+  /**
+   * 006:T028 amended (B-FA lane r2; SRS DEC-116's note of 2026-12-01; the owner's «لا انا عايز زر
+   * التجديد يكون لكل اشتراك»): the enrollment's renewal switch (`programmes.renewal_enabled`), the
+   * teacher's, on a recitation programme only; absent otherwise and to the student. Additive (R-API-9).
+   */
+  renewalEnabled: z.boolean().optional(),
+  /** While this enrollment's renewal is open: its window's end, before which the switch stays on. */
+  renewalLockedUntil: z.iso.datetime().optional(),
+  /**
+   * The owner's «موافق» (2026-12-01): a late turn-on's outcome, shown before the teacher presses it,
+   * by the rule `programme.setRenewal` decides with (`renewalLateOpenOf`); present only while the
+   * enrollment has ended (completed), not renewed since, with its switch off. `until` is its end +
+   * `renewal_late_open_days`.
+   */
+  renewalLateOpen: z
+    .object({
+      // PR #165 r1, the owner's «موافق ب» (2026-12-02): Follow-up 1's three, added (R-API-9).
+      state: z.enum([
+        'can_open',
+        'late_open_passed',
+        'time_taken',
+        'package_inactive',
+        'payee_unverified',
+        // The review session (2026-12-02): either party's account not active, never named, so the
+        // teacher never learns the student is suspended.
+        'renewal_unavailable',
+      ]),
+      endedAt: z.iso.datetime(),
+      until: z.iso.datetime(),
+    })
+    .optional(),
 });
 
 /**
@@ -196,6 +256,9 @@ export const programmeOfferRefusal = z.enum([
   'length_exceeds_slot',
   'count_out_of_bounds',
   'teacher_not_active',
+  // 006:T035 (B-FA lane k; FR-765): a recitation offer above its month, 4 sessions per weekly time of
+  // the enrollment (one today). Additive.
+  'recitation_sessions_above_month',
 ]);
 
 /** `programme.pay`: the first payment of the rest, within `payBy`; no hold (FR-710 to FR-713). */
@@ -219,7 +282,8 @@ export const programmeCheckoutOutput = z.object({ checkoutUrl });
 
 /**
  * `programme.pay`'s refusals; `payee_unverified` before the gateway, in live mode only (FR-716),
- * and `rest_not_positive` in full with a total not above the assessment's price (U-6).
+ * and `rest_not_positive` in full with a total not above the assessment's price (U-6). 006:T028
+ * (B-FA; SRS DEC-116, FR-753): `in_full_only`, a recitation offer paid by months. Additive.
  */
 export const programmePayRefusal = z.enum([
   'not_offered',
@@ -227,6 +291,7 @@ export const programmePayRefusal = z.enum([
   'party_suspended',
   'payee_unverified',
   'rest_not_positive',
+  'in_full_only',
 ]);
 
 /** `programme.renew`'s refusals (FR-713a, FR-715, FR-716). */
@@ -303,6 +368,135 @@ export const programmeActionInput = z.object({
 /** `programme.autoRenewOff`'s and `programme.cancel`'s answer. */
 export const programmeActionOutput = z.object({ ok: z.literal(true) });
 
+// 006:T028 amended (B-FA lane r2; SRS DEC-116's note, FR-754's note of 2026-12-01; the owner's «لا
+// انا عايز زر التجديد يكون لكل اشتراك», «يبقى شغال ديفولت», «ايوة»): the renewal switch per enrollment,
+// replacing the package's `teacher.packages.setRenewal` (never released).
+
+/**
+ * `programme.setRenewal`: the caller's own recitation enrollment's renewal switch on or off, keyed
+ * (scope `programme.setRenewal`). Strict: the teacher is the session's, never the input's
+ * (R-GENDER-4).
+ */
+export const programmeSetRenewalInput = z
+  .object({ enrollmentId: z.uuid(), on: z.boolean(), idempotencyKey })
+  .strict();
+
+/**
+ * Its answer: the switch as stored; on a late turn-on (the enrollment ended with it off), the one
+ * renewal it opened. A late turn-on that cannot open is refused, the switch left off.
+ */
+export const programmeSetRenewalOutput = z.object({
+  renewalEnabled: z.boolean(),
+  lateOpen: z.object({ outcome: z.literal('opened'), enrollmentId: z.uuid() }).exactOptional(),
+});
+
+/**
+ * `programme.setRenewal`'s `CONFLICT` causes: the programme is no recitation one; the switch turned
+ * off while this enrollment's renewal is open (`until`: its window's end); a late turn-on past
+ * `renewal_late_open_days` (`until`: the last instant) or with the weekly time taken.
+ */
+export const programmeSetRenewalRefusal = z.enum([
+  'not_recitation_programme',
+  'renewal_lock',
+  'late_open_passed',
+  'time_taken',
+  // PR #165 r1, the owner's «موافق ب» (2026-12-02): a late turn-on with the package inactive, the
+  // payee unverified in live mode, or either party's account not active (`renewal_unavailable`: the
+  // party never named, the review session's decision of 2026-12-02).
+  'package_inactive',
+  'payee_unverified',
+  'renewal_unavailable',
+]);
+
+// 006:T026 of specs/006-programme (B-FA; SRS DEC-115; FR-738 to FR-745; the conflict check's
+// §2.2): the free assessment, `booking.assessment.bookFree` and `booking.assessment.freeStatus`.
+// Additive (R-API-9).
+
+/**
+ * `booking.assessment.bookFree`: the student's own open hold of a programme package booked free
+ * under the track's open offer, with what the checkout showed (the fee and the length, as Pay sends
+ * it; the package is compared again under the locks, `SUMMARY_CHANGED`). Keyed. No gateway order
+ * is created: the enrollment is confirmed and its session 1 written (FR-743).
+ */
+export const bookFreeInput = z.object({
+  holdId: z.uuid(),
+  quoted: checkoutQuotedSummary,
+  idempotencyKey,
+});
+
+/** The confirmed enrollment the free booking wrote; its programme `awaiting_offer`, `free`. */
+export const bookFreeOutput = z.object({ enrollmentId: z.uuid() });
+
+/**
+ * `booking.assessment.bookFree`'s `CONFLICT` causes (`details.cause`), in the order they are read
+ * (FR-738 to FR-742): no open offer of the track or its end date passed; the student's counted free
+ * assessments in the offer at the count; the offer's period over; fewer than N Cairo days since the
+ * last counted one (`details.nextDay`, the next allowed Cairo day); the track's daily cap reached;
+ * the track's fee unset. Today's hold refusals stand beside them (`HOLD_EXPIRED`, `SUMMARY_CHANGED`,
+ * `SLOT_TAKEN`, `NOT_BOOKABLE`, `ACCOUNT_NOT_ACTIVE`).
+ */
+export const bookFreeRefusal = z.enum([
+  'free_off',
+  'free_used_up',
+  'free_period_ended',
+  'free_wait_days',
+  'free_cap_today',
+  'assessment_fee_unset',
+]);
+
+/** `booking.assessment.freeStatus`: the student's free allowance on a track, for the booking sheet. */
+export const freeStatusInput = z.object({ track: packageTrack });
+
+/**
+ * The student's free allowance (FR-745), shown only while the track's offer is open: `off` shows
+ * nothing (no open offer, or the fee unset); `available` with the free assessments left and the
+ * instant the allowance lasts to (the period's end or the offer's end date, the earlier; null with
+ * neither); `wait` with the next allowed Cairo day; `cap_today`; `used_up` and `period_ended`, the
+ * pay option alone.
+ */
+export const freeStatusOutput = z.discriminatedUnion('state', [
+  z.object({ state: z.literal('off') }),
+  z.object({
+    state: z.literal('available'),
+    remaining: z.int().positive(),
+    until: z.iso.datetime().nullable(),
+  }),
+  z.object({ state: z.literal('wait'), nextDay: calendarDate }),
+  z.object({ state: z.literal('cap_today') }),
+  z.object({ state: z.literal('used_up') }),
+  z.object({ state: z.literal('period_ended') }),
+]);
+
+// 006:T028 of specs/006-programme (B-FA; SRS DEC-116; FR-761; the conflict check's §2.2a, §2.5):
+// a later recitation package with the same teacher, booked with no assessment,
+// `booking.programme.bookAgain`. Additive (R-API-9).
+
+/**
+ * `booking.programme.bookAgain`: the student's own open hold of a recitation programme package
+ * whose teacher already held an assessment with them, with what the checkout showed (as Pay sends
+ * it; compared again under the locks, `SUMMARY_CHANGED`). Keyed. No gateway order is created: the
+ * enrollment is confirmed with no session, its programme `awaiting_offer` with no assessment.
+ */
+export const bookAgainInput = z.object({
+  holdId: z.uuid(),
+  quoted: checkoutQuotedSummary,
+  idempotencyKey,
+});
+
+/** The confirmed enrollment `bookAgain` wrote; its programme `awaiting_offer`, `none`. */
+export const bookAgainOutput = z.object({ enrollmentId: z.uuid() });
+
+/**
+ * `booking.programme.bookAgain`'s `CONFLICT` causes (`details.cause`): no assessment this teacher
+ * held with the student, or the package no recitation programme one (`assessment_needed`: the
+ * ordinary booking applies). 006:T034 (FR-764): the creation switch closes no booking, so lane r's
+ * unreleased `programme_disabled` is removed. Today's
+ * hold refusals stand beside them (`HOLD_EXPIRED`, `SUMMARY_CHANGED`, `SLOT_TAKEN`, `NOT_BOOKABLE`,
+ * `ACCOUNT_NOT_ACTIVE`). 006:T033 (B-FA; FR-763; the owner's top switches, 2026-12-01): its own
+ * switch `book_again_enabled` off (`feature_off`); a programme booked before goes on. Additive.
+ */
+export const bookAgainRefusal = z.enum(['assessment_needed', 'feature_off']);
+
 export type ProgrammeState = z.infer<typeof programmeState>;
 export type ProgrammePlan = z.infer<typeof programmePlan>;
 export type ProgrammeRequestKind = z.infer<typeof programmeRequestKind>;
@@ -329,3 +523,40 @@ export type ProgrammeCancelRefusal = z.infer<typeof programmeCancelRefusal>;
 export type ProgrammeAutoRenewOffRefusal = z.infer<typeof programmeAutoRenewOffRefusal>;
 export type ProgrammeActionInput = z.infer<typeof programmeActionInput>;
 export type ProgrammeActionOutput = z.infer<typeof programmeActionOutput>;
+export type BookFreeInput = z.infer<typeof bookFreeInput>;
+export type BookFreeOutput = z.infer<typeof bookFreeOutput>;
+export type BookFreeRefusal = z.infer<typeof bookFreeRefusal>;
+export type FreeStatusInput = z.infer<typeof freeStatusInput>;
+export type FreeStatusOutput = z.infer<typeof freeStatusOutput>;
+export type BookAgainInput = z.infer<typeof bookAgainInput>;
+export type BookAgainOutput = z.infer<typeof bookAgainOutput>;
+export type BookAgainRefusal = z.infer<typeof bookAgainRefusal>;
+
+// 006:T029 of specs/006-programme (B-FA; SRS DEC-118's note; FR-757's and FR-758's notes; the owner's
+// Q-s5.2 (a) and Q-s8 of 2026-12-01): the student's end of an assessment that will not happen,
+// `programme.noSuitableTime` (admitted `assessment_no_time_cancel_days` Cairo days after the teacher's
+// postponement with no new time booked) and `programme.requestRefund` (after the teacher's absence at
+// the assessment and at its make-up), each keyed, taking `programmeActionInput`. The programme closes
+// `assessment_not_suitable`; a paid one opens the administrator's `assessment_refund_request` case,
+// a free one is returned. Refused `CONFLICT` with `details.cause` one of these, each writing nothing.
+
+/** What the close did: the refund case opened (paid), or the free assessment returned (free). */
+export const programmeAssessmentEndOutput = z.object({
+  closed: z.literal(true),
+  refund: z.enum(['case_opened', 'free_returned']),
+});
+
+/** Why the end was refused, as `CONFLICT`'s `details.cause`. */
+export const programmeAssessmentEndRefusal = z.enum([
+  'closed',
+  'not_teacher_postponed',
+  'no_time_wait_not_passed',
+  'new_time_booked',
+  'not_absent_twice',
+]);
+
+export type ProgrammeAssessmentEndOutput = z.infer<typeof programmeAssessmentEndOutput>;
+export type ProgrammeAssessmentEndRefusal = z.infer<typeof programmeAssessmentEndRefusal>;
+export type ProgrammeSetRenewalInput = z.infer<typeof programmeSetRenewalInput>;
+export type ProgrammeSetRenewalOutput = z.infer<typeof programmeSetRenewalOutput>;
+export type ProgrammeSetRenewalRefusal = z.infer<typeof programmeSetRenewalRefusal>;

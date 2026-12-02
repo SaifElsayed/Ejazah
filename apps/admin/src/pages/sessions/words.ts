@@ -163,6 +163,8 @@ export const CASE_REASON: Readonly<Record<MonitoredCase['reason'], MessageKey>> 
   student_complaint_ended: 'admin.sessions.endCause.caseReason',
   // 003:T125 (SRS DEC-96): the case of a student's deletion by an administrator.
   account_deleted: 'admin.sessions.caseReason.accountDeleted',
+  // 006:T029 (SRS DEC-118; Q-d3 (a)): the student's refund request on a paid assessment.
+  assessment_refund_request: 'admin.sessions.caseReason.assessmentRefundRequest',
 };
 
 export const CASE_STATUS: Readonly<Record<MonitoredCase['status'], Drawn>> = {
@@ -237,6 +239,9 @@ const CANCELLATION_REASON: Readonly<
   offer_lapsed: 'admin.payments.cancellationReasons.offerLapsed',
   assessment_refused: 'admin.payments.cancellationReasons.assessmentRefused',
   programme_stopped: 'admin.payments.cancellationReasons.programmeStopped',
+  // 006:T024 (B-FA; SRS DEC-118): the student's «no suitable time» after the teacher postponed the
+  // assessment.
+  assessment_not_suitable: 'admin.payments.cancellationReasons.assessmentNotSuitable',
 };
 
 /** An instant in the panel's zone: «14 أكتوبر · 2:00 م». */

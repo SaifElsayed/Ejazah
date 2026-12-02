@@ -485,6 +485,8 @@ const teacher: ProcedureAttacks = {
             highest_piasters: WORLD_PROGRAMME_PRICES.m60_piasters,
           },
           assessmentPrice_piasters: WORLD_ASSESSMENT_PRICE,
+          // B-FA lane x (rule d; Q-p4): an ijazah programme package is never booked again.
+          bookAgainOpen: false,
         });
       }
       for (const one of excluded) {

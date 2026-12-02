@@ -1,0 +1,90 @@
+// 006:T029 of specs/006-programme (B-FA; SRS DEC-118; FR-755 to FR-758; ERD §15 rule 91): what
+// sessions needs of a programme's assessment that only booking can answer. `programmes` is booking's
+// table (R-API-6) and booking imports sessions, so sessions takes this port, which booking binds over
+// its repository and the composition root hands in (the binding waits on lane s's Q-s1).
+//
+// THE LOCKS. Every function runs on the caller's transaction and takes no lock: the caller holds the
+// programme's row first, through `EnrollmentSide.lockEnrollments`, which takes `programmes` before
+// `enrollments` (kernel.md, 006:T008's row), and reads it again under that lock (T005's rule 1). Each
+// write is conditional on the state the caller read under the lock, so a write that finds the row
+// moved changes nothing and answers `false`.
+import type { Transaction } from '../../platform/db/prisma.repository.js';
+import type { ProgrammeState } from './enrollment-side.port.js';
+
+/** A party of the assessment, as the programme's columns name it (`role`). */
+export type AssessmentParty = 'student' | 'teacher';
+
+/** `programmes.assessment_kind` (ERD §5, rule 89). */
+export type AssessmentKind = 'paid' | 'free' | 'none';
+
+/** «The session did not happen», as `programmes.not_held_*` hold it (rule 91). */
+export interface NotHeldClaim {
+  readonly by: AssessmentParty;
+  readonly at: Date;
+  /** The claimant's own text, 1 to 500 characters; never logged. */
+  readonly reason: string;
+  /** Session 1 or its make-up, the session said not to have happened. */
+  readonly sessionId: string;
+  /** The other party's answer and its instant, null while it waits. */
+  readonly answer: 'agreed' | 'refused' | null;
+  readonly answeredAt: Date | null;
+}
+
+/** The programme's assessment, as the postponement and the claim decide on it. */
+export interface AssessmentFacts {
+  readonly state: ProgrammeState;
+  readonly kind: AssessmentKind;
+  /** `student_postponed_at` / `teacher_postponed_at`: each party's one postponement (rule 91). */
+  readonly studentPostponedAt: Date | null;
+  readonly teacherPostponedAt: Date | null;
+  readonly claim: NotHeldClaim | null;
+}
+
+export interface AssessmentSide {
+  /** The enrollment's programme's assessment, or null for an enrollment that is no programme. */
+  assessmentOf(tx: Transaction, enrollmentId: string): Promise<AssessmentFacts | null>;
+  /** The party's postponement at `at`, only where that party has none yet; whether it wrote. */
+  markPostponed(
+    tx: Transaction,
+    enrollmentId: string,
+    party: AssessmentParty,
+    at: Date,
+  ): Promise<boolean>;
+  /** The claim, only where the programme carries none yet; whether it wrote. */
+  recordClaim(
+    tx: Transaction,
+    enrollmentId: string,
+    claim: Pick<NotHeldClaim, 'by' | 'at' | 'reason' | 'sessionId'>,
+  ): Promise<boolean>;
+  /**
+   * FR-744: the programme's free assessment returned with `reason` at the database's instant, only
+   * where the programme is free, awaits its offer (so the session in hand is its assessment) and is
+   * not returned yet; whether it was (booking's `returnFreeAssessment`, one info line).
+   */
+  returnFreeAssessment(
+    tx: Transaction,
+    enrollmentId: string,
+    reason:
+      'teacher_cancelled' | 'admin_cancelled' | 'teacher_absent' | 'teacher_postponed_no_time',
+  ): Promise<boolean>;
+  /**
+   * 006:T029 amended (B-FA; SRS DEC-118's note of 2026-12-01; FR-756's note): whether the offer's
+   * stage is over at `at`: the programme no longer awaits its offer (sent, closed), or its offer's
+   * window (`programme.offer`'s own: session 1's outcome as booking reads it, a later `no_offer`
+   * extension, `programme_offer_hours`) has passed. Asked under the caller's lock on the programme's
+   * row; an «agreed» answer is refused `not_held_offer_sent` when it is.
+   */
+  offerStageOver(tx: Transaction, enrollmentId: string, at: Date): Promise<boolean>;
+  /** The answer at `at`, only where the claim waits; whether it wrote. */
+  recordAnswer(
+    tx: Transaction,
+    enrollmentId: string,
+    answer: 'agreed' | 'refused',
+    at: Date,
+  ): Promise<boolean>;
+  /**
+   * B-FA lane x (T030; Q-p2): the instant `programme.noSuitableTime` is admitted from, booking's own
+   * rule (`noTimeCancelOpensAtFor`), or null where the cancel is refused otherwise; no lock.
+   */
+  noTimeCancelOpensAt(tx: Transaction, enrollmentId: string): Promise<Date | null>;
+}

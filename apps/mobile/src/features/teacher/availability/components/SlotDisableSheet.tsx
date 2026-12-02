@@ -3,6 +3,8 @@
 // it can be enabled again. The board's line naming the student, the subject and the enrollment's
 // end is not drawn: `teacher.slots.list` answers no enrollment, and the task asks for none. «إلغاء»
 // returns to the editor, as does dismissing the sheet.
+// 006:T028 (B-FA; the owner's «موافق عالكل» of 2026-12-01): a slot a recitation renewal holds keeps its
+// confirm disabled under the caption, should the sheet open on it.
 import type { TeacherSlot } from '@ijazah/contracts';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -13,6 +15,7 @@ import { useT } from '../../../../i18n';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { useFormatters } from '../../../../lib/formatters';
 import { useSlotActions } from '../api';
+import { RenewalHoldCaption } from './DayBlock';
 
 export function SlotDisableSheet({
   slot,
@@ -29,7 +32,10 @@ export function SlotDisableSheet({
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ErrorMessage | null>(null);
 
+  const held = slot.renewalHold;
+
   async function disable(): Promise<void> {
+    if (held !== undefined) return;
     setBusy(true);
     setFailure(null);
     try {
@@ -53,6 +59,7 @@ export function SlotDisableSheet({
           })}
         </Text>
         <Text tone="muted">{t('teacher.availability.disableSheet.textBooked')}</Text>
+        {held === undefined ? null : <RenewalHoldCaption hold={held} zone={slot.timezone} />}
       </View>
       {failure !== null ? (
         <Banner icon={{ name: 'alert-circle' }} tone="danger">
@@ -65,7 +72,7 @@ export function SlotDisableSheet({
           variant="danger"
           layout="block"
           loading={busy}
-          disabled={busy}
+          disabled={busy || held !== undefined}
           onPress={() => void disable()}
         />
         <Button

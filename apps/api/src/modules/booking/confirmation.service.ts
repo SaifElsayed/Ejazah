@@ -58,7 +58,11 @@ import {
   recordEnrollmentEvents,
 } from './enrollment-events.repository.js';
 import { activeHoldsByIds, activeHoldsOf, lockRows } from './holds.repository.js';
-import { type ProgrammeState, programmeTermsOf } from './programmes.repository.js';
+import {
+  type AssessmentKind,
+  type ProgrammeState,
+  programmeTermsOf,
+} from './programmes.repository.js';
 import { type OrderStandings, releaseHolds } from './holds.service.js';
 import type { PaymentOutcomeNotices } from './payment-outcome-notices.port.js';
 
@@ -94,10 +98,10 @@ export interface LockedEnrollment extends EnrollmentParties, EnrollmentState {
   /** 006:T006: its programme's state under the programme's lock; null when it is no programme. */
   readonly programmeState: ProgrammeState | null;
   /**
-   * 006:T009 (the conflict check's settled reading): its programme's `pay_by_at`, read with the
-   * state; the first payment's sessions start after it. Null before the offer or for no programme.
+   * 006:T028 (B-FA; SRS DEC-116, FR-761): how its programme's assessment was taken; a `none` one
+   * has no session 1. Null for no programme.
    */
-  readonly programmePayByAt: Date | null;
+  readonly programmeAssessmentKind?: AssessmentKind | null;
 }
 
 /** The enrollment's parties and slot, read with no lock (the notes under T039). */
@@ -167,7 +171,7 @@ export async function lockForConfirmation(
       state.cancellationReason !== null &&
       TERMINATION_REASONS.has(state.cancellationReason),
     programmeState: programme?.state ?? null,
-    programmePayByAt: programme?.payByAt ?? null,
+    programmeAssessmentKind: programme?.assessmentKind ?? null,
   };
 }
 
@@ -197,6 +201,28 @@ export async function confirmEnrollment(
     [{ kind: 'confirmed', enrollmentId, paymentId, occurredAt: at }],
     notices,
   );
+  return 'confirmed';
+}
+
+/**
+ * 006:T026 of specs/006-programme (B-FA; SRS DEC-115, FR-743; the owner's Q-f1 (a) of 2026-12-01,
+ * recorded in track 2's `b-fa\owner-answers.md`, «Lane f questions»): the free assessment's confirm,
+ * with no order. It converts the enrollment's active hold and confirms the enrollment through
+ * `markConfirmed`, still the one writer of `confirmed_at` (R-HONEST-1: no payment is shown confirmed,
+ * none exists), and writes no `enrollment_events(confirmed)` row, whose rule 39 names an order, and no
+ * payment push: the record is `confirmed_at`, the programme row (`free`, its offer) and the free
+ * booking's info line. `'no_active_hold'`, writing nothing, when it has no hold to convert. Reached
+ * only from `free-assessment.service.ts`' `bookFree` (`tests/pipeline/confirmation-path.spec.ts`),
+ * under its locks (kernel.md's `bookFree` row).
+ */
+export async function confirmFreeEnrollment(
+  tx: Transaction,
+  { enrollmentId, at }: Omit<Confirmation, 'paymentId'>,
+): Promise<'confirmed' | 'no_active_hold'> {
+  if (!(await convertHoldOf(tx, enrollmentId, at))) return 'no_active_hold';
+  if (!(await markConfirmed(tx, enrollmentId, at))) {
+    throw new Error(`Enrollment ${enrollmentId} is neither awaiting payment nor cancelled`);
+  }
   return 'confirmed';
 }
 

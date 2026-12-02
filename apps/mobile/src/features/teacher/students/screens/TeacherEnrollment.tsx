@@ -25,6 +25,8 @@
 // 006:T020 (FR-705, FR-706b, FR-723, FR-726; B-P4's conflict check, Q-3 (a)): an enrollment the
 // read marks as a programme draws its panel beside the ijazah's (`TeacherProgrammePanel`): the offer
 // after the delivered assessment, the months paid, «late since» and the stop request.
+// 006:T030 (B-FA; FR-754's note of 2026-12-01; the owner's «لا انا عايز زر التجديد يكون لكل اشتراك»): a
+// recitation programme's enrollment draws its own renewal switch under the panel (`RenewalSwitch`).
 import type { ListedSession, TeacherStudentsGetOutput } from '@ijazah/contracts';
 import { cityOf } from '@ijazah/time/cities';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -59,6 +61,7 @@ import { isEnrollmentId, useTeacherEnrollment } from '../api';
 import { EnrollmentBadges, SessionStatusBadge } from '../components/Badges';
 import { EndedByAdmin } from '../components/EndedByAdmin';
 import { IjazahRequestCard } from '../components/IjazahRequestCard';
+import { RenewalSwitch } from '../components/RenewalSwitch';
 import { initialOf } from '../components/StudentRow';
 import { type SessionRow, sessionRows } from '../session-rows';
 import { useInViewerZone } from '../zone';
@@ -140,6 +143,7 @@ function EnrollmentBody({ enrollment }: { readonly enrollment: TeacherStudentsGe
       </Card>
       <ChatEntry enrollmentId={enrollment.enrollmentId} status={enrollment.status} />
       <TeacherProgrammePanel enrollment={enrollment} />
+      <RenewalSwitch enrollment={enrollment} />
       <IjazahRequestCard enrollment={enrollment} />
       <PostponePanel enrollment={enrollment} />
       {rows.length === 0 ? null : (
@@ -247,7 +251,9 @@ function SessionLine({ row }: { readonly row: SessionRow }) {
           <TeacherRemedyStatusLine status={session.remedyStatus} />
         </View>
       }
-      trailing={<SessionStatusBadge status={session.status} />}
+      trailing={
+        <SessionStatusBadge status={session.status} notHeldAgreed={session.notHeldAgreed} />
+      }
       onPress={() =>
         router.push({ pathname: TEACHER_PRE_SESSION_ROUTE, params: { id: session.sessionId } })
       }

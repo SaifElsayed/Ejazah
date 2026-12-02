@@ -88,13 +88,32 @@ const PRICES = { price_30_piasters: 15_000, price_45_piasters: 20_000, price_60_
 const NO_OLD = { session_count: null, session_duration_minutes: null, price_piasters: null };
 const PROGRAMME_PACKAGE = { track: 'ijazah_track', is_programme: true, ...NO_OLD, ...PRICES };
 
+/**
+ * 006:T024 (rule d; ERD §15 rules 90 and 92): an ijazah-track programme's track and three rates, its
+ * enrollment moved to the ijazah track so the composite foreign key holds.
+ */
+const IJAZAH_RATES = {
+  track: 'ijazah_track',
+  teacher_share_percent: 70,
+  assessment_teacher_percent: 70,
+  half_release_percent: 25,
+};
+
+async function ijazahEnrollment(probe: Db): Promise<string> {
+  const { enrollmentId } = await makeEnrollment(probe);
+  await probe.query(`UPDATE enrollments SET snapshot_track = 'ijazah_track' WHERE id = $1`, [
+    enrollmentId,
+  ]);
+  return enrollmentId;
+}
+
 /** A programme of a fresh enrollment, in the state and columns given. */
 async function tryProgramme(
   probe: Db,
   values: Readonly<Record<string, unknown>>,
 ): Promise<string | null> {
-  const { enrollmentId } = await makeEnrollment(probe);
-  return tryRow(probe, 'programmes', { enrollment_id: enrollmentId, ...values });
+  const enrollmentId = await ijazahEnrollment(probe);
+  return tryRow(probe, 'programmes', { enrollment_id: enrollmentId, ...IJAZAH_RATES, ...values });
 }
 
 const OFFERED = { offered_at: '2026-11-22T09:00:00Z', month_count: 10 };
@@ -178,7 +197,7 @@ const ENUMS: readonly (readonly [name: string, labels: readonly string[]])[] = [
 
 /**
  * The labels each existing enum gained (each added at its end, ERD changelog row 65), then the labels a
- * later batch appended after them (R1b's `direct_end`, ERD changelog row 77).
+ * later batch appended after them (R1b's `direct_end`, ERD changelog row 77; B-FA's `dropout_excused`, row 91).
  */
 const ADDED: readonly (readonly [
   name: string,
@@ -188,9 +207,11 @@ const ADDED: readonly (readonly [
   [
     'cancellation_reason',
     ['offer_declined', 'offer_lapsed', 'assessment_refused', 'programme_stopped'],
-    [],
+    // 006:T024 (B-FA, rule d; ERD changelog row 89): `assessment_not_suitable` appended by
+    // `20261130235000_free_assessment_and_recitation_programme`.
+    ['assessment_not_suitable'],
   ],
-  ['share_release_milestone', ['assessment', 'programme_stopped'], ['direct_end']],
+  ['share_release_milestone', ['assessment', 'programme_stopped'], ['direct_end', 'dropout_excused']],
   [
     'enrollment_event_kind',
     ['programme_offered', 'programme_paused', 'programme_resumed', 'programme_reopened'],
@@ -443,23 +464,23 @@ describe('the index on (enrollment_id, kind, instalment_month) is not unique (FR
 });
 
 describe('ERD §15 rule 73: a package is a programme one, its prices set, or else its old three set', () => {
-  it('admits a recitation package, a pre-switch ijazah-track one and a programme one', async () => {
+  // 006:T024 (B-FA, rule d; SRS DEC-116; ERD §15 rule 92): a recitation programme package is
+  // admitted since `20261130235000_free_assessment_and_recitation_programme` dropped the track clause.
+  it('admits a recitation package, a pre-switch ijazah-track one and a programme one on either track', async () => {
     await inRollback(db, async (probe) => {
       expect(await tryPackage(probe, RECITATION)).toBeNull();
       expect(await tryPackage(probe, { ...RECITATION, track: 'ijazah_track' })).toBeNull();
       expect(await tryPackage(probe, PROGRAMME_PACKAGE)).toBeNull();
+      expect(await tryPackage(probe, { ...PROGRAMME_PACKAGE, track: 'recitation' })).toBeNull();
     });
   });
 
-  it('refuses a programme package with an old column, a price missing or on the recitation track', async () => {
+  it('refuses a programme package with an old column or a price missing', async () => {
     await inRollback(db, async (probe) => {
       expect(await tryPackage(probe, { ...PROGRAMME_PACKAGE, session_count: 4 })).toBe(
         SQLSTATE.checkViolation,
       );
       expect(await tryPackage(probe, { ...PROGRAMME_PACKAGE, price_45_piasters: null })).toBe(
-        SQLSTATE.checkViolation,
-      );
-      expect(await tryPackage(probe, { ...PROGRAMME_PACKAGE, track: 'recitation' })).toBe(
         SQLSTATE.checkViolation,
       );
     });
@@ -608,8 +629,8 @@ describe('ERD §15 rule 78: the offer words 1 to 500 characters, not blank', () 
 describe('a programme per enrollment, a card per programme (the primary keys)', () => {
   it('refuses a second programme and a second card for one enrollment, and lets the card go', async () => {
     await inRollback(db, async (probe) => {
-      const { enrollmentId } = await makeEnrollment(probe);
-      const programme = { enrollment_id: enrollmentId, state: 'awaiting_offer' };
+      const enrollmentId = await ijazahEnrollment(probe);
+      const programme = { enrollment_id: enrollmentId, state: 'awaiting_offer', ...IJAZAH_RATES };
       expect(await tryRow(probe, 'programmes', programme)).toBeNull();
       expect(await tryRow(probe, 'programmes', programme)).toBe(SQLSTATE.uniqueViolation);
       const card = {

@@ -147,6 +147,8 @@ interface Asked {
   readonly ijazahRequests: (readonly string[])[];
   /** 006:T019, T020: each read of the programmes' markers, by the enrollments asked. */
   readonly programmes: (readonly string[])[];
+  /** 006:T029 (Q-p9 (a)): each read of the agreed claims, by the enrollments asked. */
+  readonly agreed: (readonly string[])[];
 }
 
 function storeOf(
@@ -174,6 +176,8 @@ function storeOf(
     ijazahRequests?: Record<string, EnrollmentIjazahRequest>;
     /** 006:T019, T020: each programme's marker, as booking's composed entry answers it. */
     programmes?: Record<string, EnrollmentProgramme>;
+    /** 006:T029 (Q-p9 (a)): the sessions whose «did not happen» claim was agreed. */
+    agreed?: readonly string[];
   } = {},
 ): { store: EnrollmentListsStore; asked: Asked } {
   const asked: Asked = {
@@ -185,6 +189,7 @@ function storeOf(
     cases: [],
     ijazahRequests: [],
     programmes: [],
+    agreed: [],
   };
   const store: EnrollmentListsStore = {
     activeOfStudent: async () => data.active ?? [],
@@ -253,6 +258,11 @@ function storeOf(
           return request === undefined ? [] : [[id, request] as const];
         }),
       );
+    },
+    // 006:T029 (Q-p9 (a)).
+    notHeldAgreedAmong: async (_tx, enrollmentIds) => {
+      asked.agreed.push(enrollmentIds);
+      return new Set(data.agreed ?? []);
     },
     // 006:T019, T020.
     programmesOf: async (_tx, enrollmentIds) => {
@@ -923,6 +933,60 @@ describe('postponement (003:T112)', () => {
     expect(taught.sessions[0]?.postponement).toEqual(BY_TEACHER);
     const today = await teacherTodayOf(tx, store, TEACHER, NOW, WINDOWS);
     expect(today.sessions[0]?.postponement).toEqual(BY_TEACHER);
+  });
+});
+
+// 006:T029 (B-FA lane k; the owner's Q-p9 (a), «موافق», 2026-12-01; SRS DEC-118, Q-10 (a)): each
+// session the lists answer carries `notHeldAgreed: true` where its «did not happen» claim was agreed,
+// by `sessions.get`'s own rule (`notHeldAgreedOf`, booking's `notHeldAgreedAmong`), absent on every
+// other; one read for the list's enrollments, never one per session. Written before the field, run
+// red first.
+describe('notHeldAgreed (006:T029, Q-p9 (a))', () => {
+  const AGREED = session(1, '2026-11-10T09:00:00Z', 'cancelled_by_agreement');
+  const NEXT = session(2, '2026-11-24T12:00:00Z');
+
+  function agreedWorld() {
+    return storeOf({
+      active: [row(E1)],
+      listed: row(E1),
+      sessions: { [E1]: [AGREED, NEXT] },
+      day: [{ enrollmentId: E1, ...AGREED }],
+      names: { [TEACHER]: 'أحمد سالم', [STUDENT]: 'يوسف علي' },
+      agreed: [AGREED.id],
+    });
+  }
+
+  it('answers it on the agreed session in the details, the teacher’s view and the day, and on no other', async () => {
+    const { store } = agreedWorld();
+    const [item] = (
+      await studentEnrollmentsOf(tx, store, STUDENT, { tab: 'active' }, CLOCK, WINDOWS)
+    ).items;
+    // The item's next is the scheduled session; a cancelled one is never its next or last.
+    expect(item?.next?.sessionId).toBe(NEXT.id);
+    expect(item?.next).not.toHaveProperty('notHeldAgreed');
+    const detail = await studentEnrollmentOf(
+      tx,
+      store,
+      STUDENT,
+      { enrollmentId: E1 },
+      NOW,
+      WINDOWS,
+    );
+    expect(detail.sessions.map(({ notHeldAgreed }) => notHeldAgreed)).toEqual([true, undefined]);
+    const taught = await teacherStudentOf(tx, store, TEACHER, { enrollmentId: E1 }, NOW, WINDOWS);
+    expect(taught.sessions[0]?.notHeldAgreed).toBe(true);
+    const today = await teacherTodayOf(tx, store, TEACHER, NOW, WINDOWS);
+    expect(today.sessions[0]?.notHeldAgreed).toBe(true);
+  });
+
+  it('reads the agreed claims once for the list’s enrollments', async () => {
+    const { store, asked } = storeOf({
+      active: [row(E1), row(E2)],
+      sessions: { [E1]: [AGREED], [E2]: [NEXT] },
+      names: { [TEACHER]: 'أحمد سالم' },
+    });
+    await studentEnrollmentsOf(tx, store, STUDENT, { tab: 'active' }, CLOCK, WINDOWS);
+    expect(asked.agreed).toEqual([[E1, E2]]);
   });
 });
 

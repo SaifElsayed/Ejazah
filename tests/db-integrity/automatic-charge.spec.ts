@@ -167,8 +167,21 @@ function charges(
   });
 }
 
-/** An active programme of 40 offer sessions, its assessment paid at 70 %, with a saved card. */
-async function programmeWorld({ card = true }: { readonly card?: boolean } = {}) {
+/**
+ * An active programme of 40 offer sessions (10,000 EGP), its assessment's fee 500 EGP paid at 70 %,
+ * with a saved card (006:T027: the worked example of SRS DEC-117).
+ */
+async function programmeWorld({
+  card = true,
+  assessment = 'paid',
+  assessmentRate = 70,
+}: {
+  readonly card?: boolean;
+  /** 006:T027: `none` writes no assessment order (a programme with no assessment, DEC-116). */
+  readonly assessment?: 'paid' | 'none';
+  /** 006:T027 (Q-m1 (a)): the assessment order's rate, `assessment_teacher_share_percent`'s. */
+  readonly assessmentRate?: 60 | 70;
+} = {}) {
   const teacherId = await person('female');
   await database.teacherProfile.create({
     data: {
@@ -230,6 +243,12 @@ async function programmeWorld({ card = true }: { readonly card?: boolean } = {})
   await database.programme.create({
     data: {
       enrollmentId,
+      // 006:T024 (rule d): the track and the rates every programme carries.
+      track: 'ijazah_track',
+      teacherSharePercent: 70,
+      assessmentTeacherPercent: assessmentRate,
+      halfReleasePercent: 25,
+      assessmentKind: assessment,
       state: 'active',
       offeredAt: new Date('2026-11-20T07:00:00Z'),
       monthCount: 10,
@@ -238,12 +257,15 @@ async function programmeWorld({ card = true }: { readonly card?: boolean } = {})
     },
   });
   // The assessment's order, processed, with its rate (R-511); by SQL (R-MONEY-6).
-  await database.$executeRaw`
+  if (assessment === 'paid') {
+    await database.$executeRaw`
     INSERT INTO payments (enrollment_id, gateway, gateway_order_id, gross_piasters, currency, status,
                           expires_at, kind, teacher_share_rate_percent, teacher_share_piasters,
                           confirmed_at, updated_at)
-    VALUES (${enrollmentId}::uuid, 'fake', ${`fake_ord_${randomUUID()}`}, 25000, 'EGP', 'paid',
-            '2026-11-01T07:10:00Z', 'assessment', 70, 17500, '2026-11-01T07:01:00Z', now())`;
+    VALUES (${enrollmentId}::uuid, 'fake', ${`fake_ord_${randomUUID()}`}, 50000, 'EGP', 'paid',
+            '2026-11-01T07:10:00Z', 'assessment', ${assessmentRate}, ${assessmentRate * 500},
+            '2026-11-01T07:01:00Z', now())`;
+  }
   if (card) {
     await database.programmeCard.create({
       data: {
@@ -260,7 +282,10 @@ async function programmeWorld({ card = true }: { readonly card?: boolean } = {})
   return { teacherId, studentId, enrollmentId };
 }
 
-/** Month 2's first automatic charge: 4 sessions at 25,000 piasters each (40 for 1,000,000). */
+/**
+ * Month 2's first automatic charge. 006:T027 (SRS DEC-117, FR-748): the offer's 10,000 EGP less the
+ * 500 fee over its 40 sessions, 4 a month: 950 EGP, 665 the teacher's at 70 %.
+ */
 const month2 = (world: { teacherId: string; enrollmentId: string }) => ({
   enrollmentId: world.enrollmentId,
   teacherUserId: world.teacherId,
@@ -268,6 +293,9 @@ const month2 = (world: { teacherId: string; enrollmentId: string }) => ({
   attempt: 0,
   offerTotal_piasters: piasters(1_000_000),
   offerSessionCount: 40,
+  // 006:T026 (W-1 (b)), 006:T027: booking's request carries the programme's kind and rates.
+  assessmentKind: 'paid' as const,
+  rates: { teacherSharePercent: 70, assessmentTeacherPercent: 70, halfReleasePercent: 25 },
 });
 
 type OrderRow = {
@@ -289,8 +317,8 @@ async function automaticOrdersOf(enrollmentId: string): Promise<OrderRow[]> {
   const { rows } = await observer.query<OrderRow>(
     `SELECT id::text, status::text, automatic, attempt, kind::text, instalment_month,
             gateway_order_id, decline_kind::text,
-            gross_piasters = 100000 AS month_gross,
-            teacher_share_piasters = 70000 AND teacher_share_rate_percent = 70 AS share_at_rate,
+            gross_piasters = 95000 AS month_gross,
+            teacher_share_piasters = 66500 AND teacher_share_rate_percent = 70 AS share_at_rate,
             expires_at - created_at BETWEEN interval '9 minutes 59 seconds' AND interval '10 minutes 1 second'
               AS ten_minutes
        FROM payments WHERE enrollment_id = $1 AND automatic ORDER BY id`,
@@ -345,7 +373,7 @@ async function deliver({ rawBody, headers }: { rawBody: Buffer; headers: Record<
 }
 
 describe('order before call (006:T014, R-509)', () => {
-  it('records the month `created`, automatic, its attempt, no gateway id, expiring in 10 minutes, at the month’s gross and the assessment’s rate', async () => {
+  it('006:T027 red first: records the month `created`, automatic, its attempt, no gateway id, expiring in 10 minutes, at the month’s gross after the fee and the assessment’s rate', async () => {
     const world = await programmeWorld();
 
     const answer = await recorded(world);
@@ -365,6 +393,38 @@ describe('order before call (006:T014, R-509)', () => {
         ten_minutes: true,
       },
     ]);
+  });
+
+  it('006:T027 red first: the assessment at 60 % and the share 70 %: the month splits at the programme’s 70 %, not the order’s 60 (Q-m1 (a))', async () => {
+    const world = await programmeWorld({ assessmentRate: 60 });
+
+    await database.$transaction((tx) =>
+      charges().record(tx as Transaction, {
+        ...month2(world),
+        rates: { teacherSharePercent: 70, assessmentTeacherPercent: 60, halfReleasePercent: 25 },
+      }),
+    );
+
+    expect(await automaticOrdersOf(world.enrollmentId)).toMatchObject([
+      { month_gross: true, share_at_rate: true },
+    ]);
+  });
+
+  it('006:T027 red first: a programme with no assessment reads no assessment order and deducts no fee: 1,000 a month of 10,000 (FR-748)', async () => {
+    const world = await programmeWorld({ assessment: 'none' });
+
+    const answer = await database.$transaction((tx) =>
+      charges().record(tx as Transaction, { ...month2(world), assessmentKind: 'none' }),
+    );
+
+    expect(answer.outcome).toBe('recorded');
+    const { rows } = await observer.query<{ gross: boolean; share: boolean }>(
+      `SELECT gross_piasters = 100000 AS gross,
+              teacher_share_piasters = 70000 AND teacher_share_rate_percent = 70 AS share
+         FROM payments WHERE enrollment_id = $1 AND automatic`,
+      [world.enrollmentId],
+    );
+    expect(rows).toEqual([{ gross: true, share: true }]);
   });
 
   it('records nothing with no saved card', async () => {

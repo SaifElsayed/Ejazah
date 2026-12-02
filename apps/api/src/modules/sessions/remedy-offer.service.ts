@@ -71,6 +71,13 @@
 // no free one left before its deadline is switched to the proposal (`no_free_occurrence`, a fresh
 // choice window from the switch), one warn line by its caller; none found, it stays as it is and the
 // next run tries again.
+//
+// PR #165 r1, Saif's Major 2 (006:T029; the owner's Q-s3 (b); SRS DEC-118's note, FR-755's note): a
+// postponed assessment (the reading's `postponedAssessment`, `makeup-options.ts`) gets its new time
+// from the make-up times only, within `assessment_reschedule_days`. Where the placement falls back,
+// its offer writes nothing and logs nothing (the next run of `advance-remedies` offers once a make-up
+// time inside the window is free), and the sweep's check keeps its `makeup_times` remedy, never
+// switching it to the proposal.
 import {
   addDays,
   addHours,
@@ -91,6 +98,8 @@ import type { Logger } from '../../platform/logging/logger.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { readSlot, type SlotRow } from '../catalog/index.js';
 import { readStanding } from '../identity/index.js';
+import { assessmentChainRowsOf } from './assessment-not-held.repository.js';
+import { bothAbsentAgain, type ChainSession } from './assessment-outcome.js';
 import type { EnrollmentSide, EnrollmentTerms } from './enrollment-side.port.js';
 import {
   createMakeupOccurrences,
@@ -130,6 +139,8 @@ const wholeHours = z.int().nonnegative();
 
 /** What an offer reads and writes besides the enrollment side; faked or narrowed in a spec. */
 export interface RemedyOfferStore {
+  /** 006:T029 (Q-s7 (a)): session 1's chain, read only for a programme's awaited assessment. */
+  assessmentChainOf(tx: Transaction, enrollmentId: string): Promise<readonly ChainSession[]>;
   offerSessionOf(tx: Transaction, sessionId: string): Promise<OfferSession | null>;
   remedyOfSession(tx: Transaction, sessionId: string): Promise<ExistingRemedy | null>;
   lockAccounts(tx: Transaction, userIds: readonly string[]): Promise<void>;
@@ -174,6 +185,7 @@ export interface RemedyOfferStore {
 }
 
 export const remedyOfferStore: RemedyOfferStore = {
+  assessmentChainOf: assessmentChainRowsOf,
   offerSessionOf,
   remedyOfSession,
   lockAccounts: (tx, ids) => lockRows(tx, 'users', ids),
@@ -498,9 +510,19 @@ export function createRemedyOffer({
     if (decided === null) return null;
     const { session, terms } = decided;
     if (!owes(session, options)) return null;
+    // 006:T029 (SRS DEC-118; the owner's Q-11 (a), lane s's Q-s7 (a)): a programme's assessment both
+    // absent a second time follows the student-absent rule: no make-up, the outcome delivered.
+    if (
+      session.status === 'both_no_show' &&
+      terms.programme?.state === 'awaiting_offer' &&
+      bothAbsentAgain(await store.assessmentChainOf(tx, session.enrollmentId), session.id)
+    ) {
+      return null;
+    }
     const now = await clock(tx);
     // 003:T130 (decision 5): on the make-up times when the teacher keeps enough and one is free.
-    const placement = placementOf(await readingFor(tx, session, terms, now));
+    const reading = await readingFor(tx, session, terms, now);
+    const placement = placementOf(reading);
     let written: { readonly row: OfferedRow; readonly proposedDate: LocalDate | null } | null;
     if (placement.placement === 'makeup_times') {
       const windows = await windowsAt(now);
@@ -518,6 +540,9 @@ export function createRemedyOffer({
         },
       };
     } else {
+      // PR #165 r1 Major 2: never the weekly time for a postponed assessment; nothing written or
+      // logged, the sweep retries every run (this file's head).
+      if (reading.postponedAssessment) return null;
       written = await proposalRow(tx, session, terms, now, placement.fallbackReason);
     }
     if (written === null) return null;
@@ -581,6 +606,8 @@ export function createRemedyOffer({
       // Only no free occurrence left switches it (FR-MAKEUP-3 as amended: «every occurrence becomes
       // busy before a pick»); a time deleted since, its free ones still shown, does not.
       if (reading.occurrences.some(({ state }) => state === 'free')) return { outcome: 'kept' };
+      // PR #165 r1 Major 2: a postponed assessment's is never switched to the weekly time.
+      if (reading.postponedAssessment) return { outcome: 'kept' };
       const written = await proposalRow(tx, session, terms, now, 'no_free_occurrence');
       if (written === null) return { outcome: 'kept' };
       if (!(await store.switchToProposal(tx, remedy.id, written.row))) {

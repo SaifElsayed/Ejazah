@@ -6,6 +6,8 @@ import { randomUUID } from 'node:crypto';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { RequesterGender } from '../../platform/guards/requester-gender.js';
+import type { PackageTrack } from '@ijazah/contracts';
+
 import type { CatalogUse, PackageEnrollmentCounts } from './catalog-use.port.js';
 import type {
   NewPackageRow,
@@ -13,9 +15,10 @@ import type {
   PackageRow,
   PeerPackageRow,
   PeerPackagesQuery,
+  TeacherPackageRow,
 } from './packages.repository.js';
 import { priceForLength } from './packages.repository.js';
-import type { PackagesStore, PreProgrammeRetirementStore } from './packages.service.js';
+import type { PackagesStore } from './packages.service.js';
 
 export const TEACHER = '0199d0a0-0000-7000-8000-0000000000d1';
 export const OTHER_TEACHER = '0199d0a0-0000-7000-8000-0000000000d2';
@@ -37,7 +40,8 @@ function fail(reason: string): never {
 /** Stands in for the call's transaction, which the memory store never reads. */
 export const TX = {} as Transaction;
 
-type Held = PackageRow & { readonly teacherUserId: string };
+/** Every row held with its teacher. */
+type Held = TeacherPackageRow & { readonly teacherUserId: string };
 
 /** A package as planted: either shape, without its id (006:T004). */
 export type PlantedPackage = PackageRow extends infer Row
@@ -46,7 +50,7 @@ export type PlantedPackage = PackageRow extends infer Row
     : never
   : never;
 
-export class MemoryPackages implements PackagesStore, PreProgrammeRetirementStore, CatalogUse {
+export class MemoryPackages implements PackagesStore, CatalogUse {
   /** Every lock and question, in order: `lockAccount:<id>`, `holdsSubject`, `packageOf`, … */
   readonly log: string[] = [];
   readonly #rows = new Map<string, Held>();
@@ -96,9 +100,14 @@ export class MemoryPackages implements PackagesStore, PreProgrammeRetirementStor
     this.log.push(`lockApplication:${userId}`);
   }
 
-  /** 006:T004 (Q-D1 (a)): the programme switch's advisory key. */
-  async lockProgrammeSwitch(_tx: Transaction): Promise<void> {
-    this.log.push('lockProgrammeSwitch');
+  /**
+   * 006:T004 (Q-D1 (a)): the programme switch's advisory key; 006:T028 (FR-752): the recitation
+   * track's logged with its track.
+   */
+  async lockProgrammeSwitch(_tx: Transaction, track?: PackageTrack): Promise<void> {
+    this.log.push(
+      track === 'recitation' ? 'lockProgrammeSwitch:recitation' : 'lockProgrammeSwitch',
+    );
   }
 
   async isPublished(
@@ -115,7 +124,7 @@ export class MemoryPackages implements PackagesStore, PreProgrammeRetirementStor
     return this.#subjects.has(`${teacherUserId}:${subjectId}`);
   }
 
-  async packagesOf(_tx: Transaction, teacherUserId: string): Promise<PackageRow[]> {
+  async packagesOf(_tx: Transaction, teacherUserId: string): Promise<TeacherPackageRow[]> {
     this.log.push('packagesOf');
     return this.all()
       .filter((row) => row.teacherUserId === teacherUserId)
@@ -126,7 +135,7 @@ export class MemoryPackages implements PackagesStore, PreProgrammeRetirementStor
     _tx: Transaction,
     teacherUserId: string,
     packageId: string,
-  ): Promise<PackageRow | null> {
+  ): Promise<TeacherPackageRow | null> {
     this.log.push('packageOf');
     const row = this.#rows.get(packageId);
     if (row === undefined || row.teacherUserId !== teacherUserId) return null;
@@ -134,7 +143,7 @@ export class MemoryPackages implements PackagesStore, PreProgrammeRetirementStor
     return rest;
   }
 
-  async insert(_tx: Transaction, row: NewPackageRow): Promise<PackageRow> {
+  async insert(_tx: Transaction, row: NewPackageRow): Promise<TeacherPackageRow> {
     this.log.push('insert');
     const subject = [SUBJECT, OTHER_SUBJECT].find(({ id }) => id === row.subjectId);
     if (subject === undefined) throw new Error(`no subject ${row.subjectId}`);
@@ -163,7 +172,8 @@ export class MemoryPackages implements PackagesStore, PreProgrammeRetirementStor
         id,
         subject,
         teacherUserId: teacher,
-        track: 'ijazah_track',
+        // 006:T028 (FR-752): the track the edit leaves, either one.
+        track: fields.track ?? row.track,
         isProgramme: true,
         prices: prices ?? kept ?? fail('a programme package with no prices'),
         isActive: fields.isActive ?? isActive,
@@ -211,34 +221,9 @@ export class MemoryPackages implements PackagesStore, PreProgrammeRetirementStor
     return teacherIds.filter((id) => this.#published.has(`${id}:${requester}`));
   }
 
-  /** 006:T002: the teachers of every old-style ijazah package, active or not, ascending. */
-  async preProgrammeIjazahOwners(_tx: Transaction): Promise<string[]> {
-    this.log.push('preProgrammeIjazahOwners');
-    return [
-      ...new Set(
-        this.all()
-          .filter((row) => row.track === 'ijazah_track' && !row.isProgramme)
-          .map((row) => row.teacherUserId),
-      ),
-    ].sort();
-  }
 
-  /** 006:T002: the accounts' locks, in one call. */
-  async lockAccounts(_tx: Transaction, userIds: readonly string[]): Promise<void> {
-    this.log.push(`lockAccounts:${userIds.join(',')}`);
-  }
-
-  /** 006:T002: deactivates every active old-style ijazah package; how many. */
-  async deactivatePreProgrammeIjazah(_tx: Transaction): Promise<number> {
-    this.log.push('deactivatePreProgrammeIjazah');
-    let count = 0;
-    for (const row of this.all()) {
-      if (row.track === 'ijazah_track' && !row.isProgramme && row.isActive) {
-        this.#rows.set(row.id, { ...row, isActive: false });
-        count += 1;
-      }
-    }
-    return count;
+  async openRenewalOnSlot(): Promise<null> {
+    return null;
   }
 
   async slotInUse(): Promise<boolean> {

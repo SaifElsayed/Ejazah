@@ -4,10 +4,24 @@
 // `deleteProgrammeCard` called for each (T013: the card deleted; asserted here), one line of ids
 // and the reason each; an enrollment that is no programme, or one already closed, touches nothing.
 // The rows over the real tables are `tests/db-integrity/programme-windows.spec.ts`'.
+import { addSeconds } from '@ijazah/time';
 import { describe, expect, it } from 'vitest';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
-import { closeProgrammes, type ProgrammeCloseStore } from './programme-close.service.js';
+import {
+  assessmentOutcomeHeld,
+  claimHolds,
+  closeAssessmentForRefund,
+  createAssessmentEnds,
+  closeProgrammes,
+  noTimeCancelOpensAtFor,
+  noTimeCancelRefusalOf,
+  type OfferStageReads,
+  offerStageOverAt,
+  type ProgrammeCloseStore,
+  refundRequestOpenOf,
+  returnFreeAssessment,
+} from './programme-close.service.js';
 
 const PROGRAMME = '0199d0a0-0000-7000-8000-00000000c0e1';
 const OTHER_PROGRAMME = '0199d0a0-0000-7000-8000-00000000c0e2';
@@ -74,5 +88,556 @@ describe('the close hook (006:T008, R-510, Q-2 (a))', () => {
     expect(lines).toEqual([
       [{ enrollmentId: PROGRAMME, reason: 'teacher_suspended' }, 'A programme was closed'],
     ]);
+  });
+
+  // PR #165 r1 Major 1 (kernel.md's renewal-at-the-end row): the completion's transaction writes no
+  // renewal; the `advance-programmes` sweep opens it in a transaction of its own. A renewal entry
+  // handed in as before (the binding 581dc974 had) is never called.
+  it('a completed close opens no renewal on its transaction', async () => {
+    const renewed: string[] = [];
+    const dependencies = {
+      deleteProgrammeCard: async () => undefined,
+      log: { info: () => undefined },
+      clock: async () => NOW,
+      store: {
+        closeProgrammeRows: async (_tx: Transaction, ids: readonly string[]) => [...ids],
+        withdrawOpenRequests: async () => 0,
+      },
+      renewal: async (_tx: Transaction, id: string) => {
+        renewed.push(id);
+      },
+    } as Parameters<typeof closeProgrammes>[3];
+    await expect(closeProgrammes(tx, [PROGRAMME], 'completed', dependencies)).resolves.toEqual([
+      PROGRAMME,
+    ]);
+    expect(renewed).toEqual([]);
+  });
+});
+
+// 006:T029 of specs/006-programme (B-FA; SRS DEC-118; FR-744, FR-757, FR-758; the owner's Q-d3 (a)
+// of 2026-12-01): a free assessment returned automatically (`free_returned_at` and its reason, one
+// info line of ids), and the close of an assessment that will not happen: a paid one's programme
+// closed `assessment_not_suitable` with an `assessment_refund_request` case for the fee (the
+// administrator refunds it by hand, DEC-82; no amount here, R-MONEY-6), a free one's count returned
+// and the programme closed the same way (lane s's Q-s5 (a)). Written before the code, run red first.
+describe('the assessment’s free return and its refund close (006:T029)', () => {
+  function refundWorld(returned = false) {
+    const calls: string[] = [];
+    const lines: [Readonly<Record<string, unknown>>, string][] = [];
+    const deps = {
+      deleteProgrammeCard: async () => void calls.push('card'),
+      log: {
+        info: (fields: Record<string, unknown>, message: string) => lines.push([fields, message]),
+      },
+      clock: async () => NOW,
+      store: {
+        closeProgrammeRows: async (_tx: Transaction, ids: readonly string[]) => {
+          calls.push(`close ${ids.join(',')}`);
+          return [...ids];
+        },
+        withdrawOpenRequests: async () => 0,
+      },
+      end: {
+        moveToCancelled: async (_tx: Transaction, id: string, reason: string) => {
+          calls.push(`cancel ${id} ${reason}`);
+          return true;
+        },
+        cancelRemainingSessions: async () => void calls.push('cancel sessions'),
+        recordCancelled: async (_tx: Transaction, _id: string, reason: string) =>
+          void calls.push(`event cancelled ${reason}`),
+      },
+      refund: {
+        openCase: async (_tx: Transaction, id: string, reason: string) => {
+          calls.push(`case ${id} ${reason}`);
+          return { caseId: 'case-1', opened: true };
+        },
+        returnFree: async (_tx: Transaction, id: string, at: Date, reason: string) => {
+          calls.push(`return ${id} ${reason} at ${at.toISOString()}`);
+          return !returned;
+        },
+      },
+    };
+    return { calls, lines, deps };
+  }
+
+  it('returns a counted free assessment with its reason at the database’s instant, and logs it', async () => {
+    const { calls, lines, deps } = refundWorld();
+    await expect(returnFreeAssessment(tx, PROGRAMME, 'admin_cancelled', deps)).resolves.toBe(true);
+    expect(calls).toEqual([`return ${PROGRAMME} admin_cancelled at ${NOW.toISOString()}`]);
+    expect(lines).toEqual([
+      [{ enrollmentId: PROGRAMME, reason: 'admin_cancelled' }, 'A free assessment was returned'],
+    ]);
+  });
+
+  it('writes and logs nothing more for one already returned (never returned twice)', async () => {
+    const { lines, deps } = refundWorld(true);
+    await expect(returnFreeAssessment(tx, PROGRAMME, 'teacher_absent', deps)).resolves.toBe(false);
+    expect(lines).toEqual([]);
+  });
+
+  it('closes a paid assessment assessment_not_suitable and opens its refund request case', async () => {
+    const { calls, deps } = refundWorld();
+    await expect(
+      closeAssessmentForRefund(tx, PROGRAMME, 'paid', 'teacher_absent', deps),
+    ).resolves.toEqual({ closed: true, caseId: 'case-1', returned: false });
+    expect(calls).toEqual([
+      `cancel ${PROGRAMME} assessment_not_suitable`,
+      'cancel sessions',
+      'event cancelled assessment_not_suitable',
+      `close ${PROGRAMME}`,
+      'card',
+      `case ${PROGRAMME} assessment_refund_request`,
+    ]);
+  });
+
+  it('returns a free one’s count with its reason, closes it the same way, and opens no case', async () => {
+    const { calls, deps } = refundWorld();
+    await expect(
+      closeAssessmentForRefund(tx, PROGRAMME, 'free', 'teacher_postponed_no_time', deps),
+    ).resolves.toEqual({ closed: true, returned: true });
+    expect(calls[0]).toBe(`return ${PROGRAMME} teacher_postponed_no_time at ${NOW.toISOString()}`);
+    expect(calls).toContain(`cancel ${PROGRAMME} assessment_not_suitable`);
+    expect(calls.some((call) => call.startsWith('case'))).toBe(false);
+  });
+});
+
+// 006:T029 (B-FA; SRS DEC-118's note; FR-757's note; the owner's Q-s8 of 2026-12-01, «ب وافتراضي بعد ٣
+// أيام، ومجرد ما يتفقوا على موعد خلاص ميقدرش يلغي»): the student's cancel after the teacher's
+// postponement, admitted only once `assessment_no_time_cancel_days` (3) Cairo days have passed since
+// it with no new time booked. Postponed Monday 2026-11-30 10:00 Cairo (08:00 UTC). Written before the
+// rule, run red first; each cause on its own.
+describe('the cancel after the teacher’s postponement with no new time (006:T029, Q-s8)', () => {
+  const POSTPONED = new Date('2026-11-30T08:00:00Z');
+  const facts = (
+    now: string,
+    change: Partial<Parameters<typeof noTimeCancelRefusalOf>[0]> = {},
+  ) => ({
+    teacherPostponedAt: POSTPONED,
+    newTimeBooked: false,
+    now: new Date(now),
+    days: 3,
+    ...change,
+  });
+
+  it('refuses it on the second Cairo day: no_time_wait_not_passed', () => {
+    expect(noTimeCancelRefusalOf(facts('2026-12-02T21:59:59Z'))).toBe('no_time_wait_not_passed');
+  });
+
+  it('admits it from the third Cairo day’s start (Thursday 00:00 Cairo)', () => {
+    expect(noTimeCancelRefusalOf(facts('2026-12-02T22:00:00Z'))).toBeNull();
+  });
+
+  it('refuses it once a new time is booked, whatever the days: new_time_booked', () => {
+    expect(noTimeCancelRefusalOf(facts('2026-12-10T10:00:00Z', { newTimeBooked: true }))).toBe(
+      'new_time_booked',
+    );
+  });
+
+  it('refuses it with no teacher’s postponement: not_teacher_postponed', () => {
+    expect(noTimeCancelRefusalOf(facts('2026-12-10T10:00:00Z', { teacherPostponedAt: null }))).toBe(
+      'not_teacher_postponed',
+    );
+  });
+});
+
+// 006:T029 (B-FA; SRS DEC-118's note; FR-757's and FR-758's notes; the owner's Q-s5.2 (a), Q-s8; lane
+// s's Q-s4 (a)): `programme.noSuitableTime` and `programme.requestRefund`, keyed, over a recorded
+// store: the programme read with no lock, then `programmes` and `enrollments`, read again; the
+// refusals in order, each writing nothing and logging one line; the close through
+// `closeAssessmentForRefund`. Written before the service, run red first.
+describe('the student’s assessment ends (006:T029)', () => {
+  const STUDENT = '0199d0a0-0000-7000-8000-00000000c002';
+  const TEACHER = '0199d0a0-0000-7000-8000-00000000c001';
+  const POSTPONED = new Date('2026-11-30T08:00:00Z');
+
+  function endsWorld(
+    change: {
+      kind?: 'paid' | 'free';
+      teacherPostponedAt?: Date | null;
+      newTimeBooked?: boolean;
+      absentTwice?: boolean;
+      state?: 'awaiting_offer' | 'closed';
+      now?: Date;
+    } = {},
+  ) {
+    const calls: string[] = [];
+    const lines: Record<string, unknown>[] = [];
+    const ends = createAssessmentEnds({
+      idempotency: {
+        run: async <T>(_request: unknown, effect: (on: Transaction) => Promise<T>) => {
+          calls.push('begin');
+          try {
+            const out = await effect(tx);
+            calls.push('commit');
+            return out;
+          } catch (error) {
+            calls.push('rollback');
+            throw error;
+          }
+        },
+      },
+      settings: { read: async (_key, schema) => schema.parse(3) },
+      log: { info: (fields: Record<string, unknown>) => void lines.push(fields) },
+      deleteProgrammeCard: async () => undefined,
+      clock: async () => change.now ?? new Date('2026-12-03T10:00:00Z'),
+      store: {
+        programmeFactsOf: async () => {
+          calls.push('read programme');
+          return {
+            studentUserId: STUDENT,
+            teacherUserId: TEACHER,
+            status: 'confirmed' as const,
+          };
+        },
+        lockProgramme: async () => void calls.push('lock programmes'),
+        lockEnrollment: async () => void calls.push('lock enrollments'),
+        assessmentOf: async () => ({
+          state: change.state ?? ('awaiting_offer' as const),
+          kind: change.kind ?? ('paid' as const),
+          studentPostponedAt: null,
+          teacherPostponedAt:
+            change.teacherPostponedAt === undefined ? POSTPONED : change.teacherPostponedAt,
+          claim: null,
+        }),
+        chainFacts: async () => ({
+          newTimeBooked: change.newTimeBooked ?? false,
+          teacherAbsentTwice: change.absentTwice ?? false,
+        }),
+      },
+      close: async (_tx, id, kind, reason) => {
+        calls.push(`close ${id} ${kind} ${reason}`);
+        return kind === 'paid'
+          ? { closed: true, caseId: 'case-1', returned: false }
+          : { closed: true, returned: true };
+      },
+    });
+    const live = { afterCommit: () => undefined };
+    const input = { enrollmentId: PROGRAMME, idempotencyKey: 'end-key-0001' };
+    return { calls, lines, ends, live, input };
+  }
+
+  const causeOf = async (call: Promise<unknown>) => {
+    const error = await call.then(
+      () => null,
+      (caught: unknown) => caught,
+    );
+    return (error as { details?: { path: string; code: string }[] } | null)?.details?.find(
+      ({ path }) => path === 'cause',
+    )?.code;
+  };
+
+  it('noSuitableTime: closes a paid one with its case, under the programme’s then the enrollment’s lock', async () => {
+    const w = endsWorld();
+    await expect(w.ends.noSuitableTime(STUDENT, w.input, w.live)).resolves.toEqual({
+      closed: true,
+      refund: 'case_opened',
+    });
+    expect(w.calls).toEqual([
+      'begin',
+      'read programme',
+      'lock programmes',
+      'lock enrollments',
+      'read programme',
+      `close ${PROGRAMME} paid teacher_postponed_no_time`,
+      'commit',
+    ]);
+  });
+
+  it('noSuitableTime: returns a free one', async () => {
+    const w = endsWorld({ kind: 'free' });
+    await expect(w.ends.noSuitableTime(STUDENT, w.input, w.live)).resolves.toEqual({
+      closed: true,
+      refund: 'free_returned',
+    });
+  });
+
+  it('noSuitableTime: each refusal on its own, nothing closed, one line', async () => {
+    const cases = [
+      [{ teacherPostponedAt: null }, 'not_teacher_postponed'],
+      [{ newTimeBooked: true }, 'new_time_booked'],
+      [{ now: new Date('2026-12-02T21:59:59Z') }, 'no_time_wait_not_passed'],
+      [{ state: 'closed' }, 'closed'],
+    ] as const;
+    for (const [change, cause] of cases) {
+      const w = endsWorld(change);
+      expect(await causeOf(w.ends.noSuitableTime(STUDENT, w.input, w.live)), cause).toBe(cause);
+      expect(w.calls.some((call) => call.startsWith('close'))).toBe(false);
+      expect(w.lines).toHaveLength(1);
+    }
+  });
+
+  it('requestRefund: refused not_absent_twice before the second absence; closes after it', async () => {
+    const before = endsWorld();
+    expect(await causeOf(before.ends.requestRefund(STUDENT, before.input, before.live))).toBe(
+      'not_absent_twice',
+    );
+    const after = endsWorld({ absentTwice: true, kind: 'free' });
+    await expect(after.ends.requestRefund(STUDENT, after.input, after.live)).resolves.toEqual({
+      closed: true,
+      refund: 'free_returned',
+    });
+    expect(after.calls).toContain(`close ${PROGRAMME} free teacher_absent`);
+  });
+
+  it('answers NOT_FOUND to anyone but the programme’s student', async () => {
+    const w = endsWorld();
+    const error: unknown = await w.ends
+      .noSuitableTime(TEACHER, w.input, w.live)
+      .catch((caught: unknown) => caught);
+    expect((error as { code?: string }).code).toBe('NOT_FOUND');
+  });
+});
+
+// 006:T029 (B-FA; SRS DEC-118; FR-756; the owner's Q-13 (a); the coordinator's Q-s10 (a) of
+// 2026-12-01): a «did not happen» claim holds the offer's 24 h only while it waits for its answer and
+// for at most `assessment_not_held_answer_hours` (48) from the claim. The example: a claim on Tuesday
+// 18:00 Cairo, unanswered, still holds on Thursday 17:59 and no longer from Thursday 18:00; an answered
+// claim stops holding at its answer. Written before the rule, run red first.
+describe('a claim holds the offer only while it waits (006:T029, Q-s10 (a))', () => {
+  const CLAIMED = new Date('2026-12-01T16:00:00Z');
+  const claim = (answer: 'agreed' | 'refused' | null) => ({
+    by: 'student' as const,
+    at: CLAIMED,
+    reason: 'لم تتم',
+    sessionId: PROGRAMME,
+    answer,
+    answeredAt: answer === null ? null : new Date('2026-12-02T09:00:00Z'),
+  });
+
+  it('holds on Thursday 17:59 Cairo, unanswered', () => {
+    expect(claimHolds(claim(null), new Date('2026-12-03T15:59:59Z'), 48)).toBe(true);
+  });
+
+  it('no longer holds from Thursday 18:00 Cairo, unanswered', () => {
+    expect(claimHolds(claim(null), new Date('2026-12-03T16:00:00Z'), 48)).toBe(false);
+  });
+
+  it('stops holding at the answer, whichever it is, and never holds with no claim', () => {
+    expect(claimHolds(claim('refused'), new Date('2026-12-02T10:00:00Z'), 48)).toBe(false);
+    expect(claimHolds(claim('agreed'), new Date('2026-12-02T10:00:00Z'), 48)).toBe(false);
+    expect(claimHolds(null, new Date('2026-12-02T10:00:00Z'), 48)).toBe(false);
+  });
+
+  it('reads the outcome waiting while the claim holds, and as sessions say once it no longer does', async () => {
+    const delivered = { kind: 'delivered' as const, endsAt: new Date('2026-12-01T15:30:00Z') };
+    const outcomeAt = (now: string) =>
+      assessmentOutcomeHeld(tx, PROGRAMME, 48, {
+        claimOf: async () => claim(null),
+        clock: async () => new Date(now),
+        outcome: async (_tx, _id, context) =>
+          context?.claimWaiting === true ? { kind: 'waiting' } : delivered,
+      });
+    expect(await outcomeAt('2026-12-03T15:59:59Z')).toEqual({ kind: 'waiting' });
+    expect(await outcomeAt('2026-12-03T16:00:00Z')).toEqual(delivered);
+  });
+
+  // 006:T029 amended (B-FA lane k; SRS DEC-118's note of 2026-12-01; FR-756's note): sessions decides
+  // whether a waiting claim holds by its session's status (a `done` one holds nothing), so the reader
+  // hands it the claim's session. Red first.
+  it('hands sessions the waiting claim’s session, so a claim on a done session holds nothing', async () => {
+    const contexts: unknown[] = [];
+    await assessmentOutcomeHeld(tx, PROGRAMME, 48, {
+      claimOf: async () => claim(null),
+      clock: async () => new Date('2026-12-02T10:00:00Z'),
+      outcome: async (_tx, _id, context) => {
+        contexts.push(context);
+        return { kind: 'waiting' };
+      },
+    });
+    expect(contexts).toEqual([{ claimWaiting: true, claimSessionId: PROGRAMME }]);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// B-FA lane x (T030; Q-p2, Q-p3, the owner's «موافق», 2026-12-01; the review session's condition
+// «one rule, one place»): the phone's two read fields are computed by the rule the student's ends
+// enforce, never a second copy, and agree with them at the boundary. The example: the teacher
+// postponed Monday 2026-11-30 10:00 Cairo, 3 days: the cancel is admitted from Thursday 2026-12-03
+// 00:00 Cairo (2026-12-02T22:00Z), refused one second before. The refund: once absent refused, twice
+// admitted. Written before the reads, run red first.
+describe('the read fields agree with the student’s ends (B-FA lane x, Q-p2, Q-p3)', () => {
+  const STUDENT = '0199d0a0-0000-7000-8000-00000000c002';
+  const TEACHER = '0199d0a0-0000-7000-8000-00000000c001';
+  const POSTPONED = new Date('2026-11-30T08:00:00Z');
+  const OPENS = new Date('2026-12-02T22:00:00Z');
+
+  function world(
+    change: {
+      teacherPostponedAt?: Date | null;
+      newTimeBooked?: boolean;
+      absentTwice?: boolean;
+      state?: 'awaiting_offer' | 'closed';
+      kind?: 'paid' | 'free' | 'none';
+      now?: Date;
+    } = {},
+  ) {
+    const store = {
+      programmeFactsOf: async () => ({
+        studentUserId: STUDENT,
+        teacherUserId: TEACHER,
+        status: 'confirmed',
+      }),
+      lockProgramme: async () => undefined,
+      lockEnrollment: async () => undefined,
+      assessmentOf: async () => ({
+        state: change.state ?? ('awaiting_offer' as const),
+        kind: change.kind ?? ('paid' as const),
+        studentPostponedAt: null,
+        teacherPostponedAt:
+          change.teacherPostponedAt === undefined ? POSTPONED : change.teacherPostponedAt,
+        claim: null,
+      }),
+      chainFacts: async () => ({
+        newTimeBooked: change.newTimeBooked ?? false,
+        teacherAbsentTwice: change.absentTwice ?? false,
+      }),
+    };
+    const ends = createAssessmentEnds({
+      idempotency: { run: async (_request, effect) => effect(tx) },
+      settings: { read: async (_key, schema) => schema.parse(3) },
+      log: { info: () => undefined },
+      deleteProgrammeCard: async () => undefined,
+      clock: async () => change.now ?? OPENS,
+      store,
+      close: async (_tx, _id, kind) =>
+        kind === 'paid'
+          ? { closed: true, caseId: 'case-1', returned: false }
+          : { closed: true, returned: true },
+    });
+    const input = { enrollmentId: PROGRAMME, idempotencyKey: 'end-key-0002' };
+    const live = { afterCommit: () => undefined };
+    const cause = async (call: Promise<unknown>) =>
+      (
+        (await call.then(
+          () => null,
+          (caught: unknown) => caught,
+        )) as { details?: { path: string; code: string }[] } | null
+      )?.details?.find(({ path }) => path === 'cause')?.code ?? 'admitted';
+    return {
+      opensAt: () => noTimeCancelOpensAtFor(tx, PROGRAMME, 3, store),
+      refundOpen: () => refundRequestOpenOf(tx, PROGRAMME, store),
+      cancel: () => cause(ends.noSuitableTime(STUDENT, input, live)),
+      refund: () => cause(ends.requestRefund(STUDENT, input, live)),
+    };
+  }
+
+  it('the cancel’s instant: Thursday 00:00 Cairo after a Monday postponement', async () => {
+    expect(await world().opensAt()).toEqual(OPENS);
+  });
+
+  it('day 2 (one second before it): the instant is still ahead, and the procedure refuses no_time_wait_not_passed', async () => {
+    const now = new Date(addSeconds(OPENS, -1));
+    const w = world({ now });
+    expect(await w.opensAt()).toEqual(new Date(addSeconds(now, 1)));
+    expect(await w.cancel()).toBe('no_time_wait_not_passed');
+  });
+
+  it('day 3 (at it): the instant is now, and the procedure admits the cancel', async () => {
+    const w = world({ now: OPENS });
+    expect((await w.opensAt())?.getTime()).toBe(OPENS.getTime());
+    expect(await w.cancel()).toBe('admitted');
+  });
+
+  it('no teacher’s postponement: no instant, and the procedure refuses not_teacher_postponed', async () => {
+    const w = world({ teacherPostponedAt: null });
+    expect(await w.opensAt()).toBeNull();
+    expect(await w.cancel()).toBe('not_teacher_postponed');
+  });
+
+  it('a new time booked: no instant, and the procedure refuses new_time_booked', async () => {
+    const w = world({ newTimeBooked: true });
+    expect(await w.opensAt()).toBeNull();
+    expect(await w.cancel()).toBe('new_time_booked');
+  });
+
+  it('a programme past its offer: no instant, and the procedure refuses closed', async () => {
+    const w = world({ state: 'closed' });
+    expect(await w.opensAt()).toBeNull();
+    expect(await w.cancel()).toBe('closed');
+  });
+
+  it('the teacher absent once: refundRequestOpen false, the procedure refuses not_absent_twice', async () => {
+    const w = world();
+    expect(await w.refundOpen()).toBe(false);
+    expect(await w.refund()).toBe('not_absent_twice');
+  });
+
+  it('the teacher absent twice: refundRequestOpen true, the procedure admits it', async () => {
+    const w = world({ absentTwice: true });
+    expect(await w.refundOpen()).toBe(true);
+    expect(await w.refund()).toBe('admitted');
+  });
+
+  it('absent twice on a programme with no assessment: false, and the procedure refuses closed', async () => {
+    const w = world({ absentTwice: true, kind: 'none' });
+    expect(await w.refundOpen()).toBe(false);
+    expect(await w.refund()).toBe('closed');
+  });
+});
+
+// 006:T029 amended (B-FA lane k; SRS DEC-118's note of 2026-12-01, the owner's «موافق على كله»; the
+// review session's rule; FR-756's note): the «agreed» answer's stage, by `programme.offer`'s own
+// rules. The example: the assessment ended Monday 2026-11-30 19:00 Cairo (17:00Z), the offer's 24 h
+// to Tuesday 19:00 Cairo: the stage runs at Tuesday 19:00:00 and is over one second after; sent,
+// active, paused or closed it is over at once; while the outcome waits it has no deadline; a later
+// `no_offer` extension moves it. Written before the rule, run red first.
+describe('the «agreed» answer’s offer stage (006:T029 amended, FR-756’s note)', () => {
+  const ENDED = new Date('2026-11-30T17:00:00Z');
+  const DUE = new Date('2026-12-01T17:00:00Z');
+  const HOURS = { offerHours: 24, answerHours: 48 };
+  type Facts = NonNullable<Awaited<ReturnType<OfferStageReads['programmeFactsOf']>>>;
+  const facts = (state: Facts['state']): Facts =>
+    ({
+      enrollmentId: PROGRAMME,
+      studentUserId: OTHER_PROGRAMME,
+      teacherUserId: OTHER_PROGRAMME,
+      status: 'confirmed',
+      state,
+      offerDueAt: null,
+      payByAt: null,
+      assessmentKind: 'paid',
+      bookedAt: new Date('2026-11-20T10:00:00Z'),
+    }) as Facts;
+  const over = (
+    at: Date,
+    change: {
+      readonly state?: Facts['state'] | null;
+      readonly outcome?: 'delivered' | 'waiting';
+      readonly extendedAt?: Date | null;
+    } = {},
+  ) =>
+    offerStageOverAt(tx, PROGRAMME, at, HOURS, {
+      programmeFactsOf: async () =>
+        change.state === null ? null : facts(change.state ?? 'awaiting_offer'),
+      lastExtendedAt: async () => change.extendedAt ?? null,
+      outcome: async () =>
+        (change.outcome ?? 'delivered') === 'delivered'
+          ? { kind: 'delivered', endsAt: ENDED }
+          : { kind: 'waiting' },
+    });
+
+  it('runs up to the offer’s deadline and is over one second after it', async () => {
+    expect(await over(DUE)).toBe(false);
+    expect(await over(new Date(addSeconds(DUE, 1)))).toBe(true);
+  });
+
+  it('is over at once once the offer is sent, the programme active, paused or closed', async () => {
+    for (const state of ['offered', 'active', 'paused', 'closed'] as const) {
+      expect(await over(new Date('2026-11-30T18:00:00Z'), { state })).toBe(true);
+    }
+  });
+
+  it('is over for an enrollment that is no programme', async () => {
+    expect(await over(DUE, { state: null })).toBe(true);
+  });
+
+  it('runs while the outcome waits (a claim on student_no_show, a make-up pending), however late', async () => {
+    expect(await over(new Date('2026-12-05T17:00:00Z'), { outcome: 'waiting' })).toBe(false);
+  });
+
+  it('runs to an extension’s own 24 h', async () => {
+    const extendedAt = new Date('2026-12-02T09:00:00Z');
+    expect(await over(new Date('2026-12-03T09:00:00Z'), { extendedAt })).toBe(false);
+    expect(await over(new Date('2026-12-03T09:00:01Z'), { extendedAt })).toBe(true);
   });
 });

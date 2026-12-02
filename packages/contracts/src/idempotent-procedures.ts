@@ -25,6 +25,10 @@ export const idempotentProcedures = [
   // 003:T112 (SRS §3.8.6, FR-POSTPONE-1, DEC-90): `sessions.postpone`, keyed as
   // `sessions.cancellation.request` is.
   'sessions.postpone',
+  // 006:T029 (B-FA; SRS DEC-118, FR-756): «الجلسة ماتمّتش», the claim and its answer, keyed as
+  // `sessions.postpone` is.
+  'sessions.assessmentNotHeld.claim',
+  'sessions.assessmentNotHeld.answer',
   // Phase 3 (specs/004-sessions/contracts/app-surface.md, "`sessions.dispute`"; T026).
   'sessions.dispute.raise',
   // Phase 3 (specs/004-sessions/contracts/app-surface.md, "`sessions.remedy`"; T031, Q14 (a)).
@@ -117,6 +121,27 @@ export const idempotentProcedures = [
   // 003:T130 (SRS DEC-111, FR-MAKEUP-3 as amended): the student's booking at once of a make-up
   // time's occurrence, keyed as `sessions.remedy.counter` is.
   'sessions.remedy.book',
+  // 006:T025 (B-FA; SRS DEC-115; FR-735, FR-736, FR-759): an administrator's turn-on and turn-off
+  // of a track's free offer and the correction of one allowance, on the kind's transaction (runOn).
+  'freeOffers.start',
+  'freeOffers.end',
+  'freeOffers.returnAllowance',
+  'freeOffers.countAgain',
+  // 006:T026 (FR-743): the student's free booking, in its own transaction (run).
+  'booking.assessment.bookFree',
+  // 006:T029 (SRS DEC-118's note): the student's end of an assessment that will not happen.
+  'programme.noSuitableTime',
+  'programme.requestRefund',
+  // 006:T028 (B-FA; SRS DEC-116; FR-754, FR-761): the teacher's renewal switch and the student's
+  // later recitation package with the same teacher, each in its own transaction (run). B-FA lane r2
+  // (2026-12-01, the owner's «لا انا عايز زر التجديد يكون لكل اشتراك»): the switch per enrollment,
+  // `programme.setRenewal`, replacing the package's (never released).
+  'programme.setRenewal',
+  'booking.programme.bookAgain',
+  // 006:T032 (B-FA; SRS DEC-120, FR-762): an administrator's excused release on a recitation
+  // teacher's dropout and its cancel, on the kind's transaction (runOn).
+  'payouts.addExcused',
+  'payouts.cancelExcused',
 ] as const;
 
 /** A scope the idempotency service accepts: one of the keyed procedures. */

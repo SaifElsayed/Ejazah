@@ -87,6 +87,9 @@ model Session {
   // Phase 4 (T001 of specs/005-certification): notifications' reminders, a back-relation only.
   sessionReminders     SessionReminder[]
   remedy               SessionRemedy?
+  // 006:T024 (B-FA; SRS DEC-118): the programmes whose «did not happen» claim names this session, a
+  // back-relation only.
+  notHeldProgrammes    Programme[]
   events               SessionEvent[]
 
   // Ordered session lists (ERD section 14).

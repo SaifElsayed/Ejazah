@@ -136,6 +136,8 @@ describe('the booking sheet’s package by its id (006:T004)', () => {
       id: PACKAGE,
       teacherUserId: TEACHER,
       isProgramme: true,
+      // 006:T028 (rule d): whose switch, fee and length the booking reads.
+      track: 'ijazah_track',
       prices: {
         m30_piasters: piasters(20_000),
         m45_piasters: piasters(28_000),
@@ -315,6 +317,7 @@ const PRICES = { price30Piasters: 20_000n, price45Piasters: 28_000n, price60Pias
 /** The columns `bookablePackageOf` reads besides the id and the teacher. */
 function pick(columns: typeof FIXED_COLUMNS | typeof PROGRAMME_COLUMNS) {
   const {
+    track,
     isProgramme,
     sessionCount,
     sessionDurationMinutes,
@@ -323,6 +326,7 @@ function pick(columns: typeof FIXED_COLUMNS | typeof PROGRAMME_COLUMNS) {
     price60Piasters,
   } = columns;
   return {
+    track,
     isProgramme,
     sessionCount,
     sessionDurationMinutes,

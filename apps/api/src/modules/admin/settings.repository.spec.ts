@@ -48,7 +48,7 @@ import {
   toErrorShape,
 } from '../../surfaces/procedures.js';
 import { unusedAdminServices } from '../../surfaces/services.fixtures.js';
-import { lockProgrammeSwitch, retirePreProgrammeIjazahPackages } from '../catalog/index.js';
+import { lockProgrammeSwitch } from '../catalog/index.js';
 import { openSpecDatabase, rolledBack, SPEC_ENCRYPTION_KEY } from './__fixtures__/admin.js';
 import { MFA_SECRET_COLUMN } from './admin-users.repository.js';
 import { AuditRepository } from './audit.repository.js';
@@ -359,10 +359,6 @@ describe(
             },
           };
         },
-        // 006:T002 (rule d): these cases never turn the programme's switch on.
-        retirePreProgrammeIjazahPackages: async () => {
-          throw new Error('the programme switch is not turned on in this spec');
-        },
         // 006:T004 (rule d): these cases never write the programme's switch.
         lockProgrammeSwitch: async () => {
           throw new Error('the programme switch is not written in this spec');
@@ -514,8 +510,8 @@ describe(
     });
 
     // 006:T004 (Q-D1 (a); PR #156 r1 Minor 1): the turn-on as the panel runs it, `settings.update`
-    // over the real writer and idempotency with catalog's two entries, as `index.ts` binds them,
-    // waits on the switch's advisory key a create of an old-style package holds (catalog's entry,
+    // over the real writer and idempotency with catalog's entry, as `index.ts` binds it,
+    // waits on the switch's advisory key a create holds (006:T034: every create) (catalog's entry,
     // taken and held here). The turn-on's transaction is rolled back once it answers, its row
     // planted on it too, so nothing it writes or deactivates outlives the case. Red with the key
     // taken out of `settings.service.ts` (M11): the turn-on then reaches the writer at once.
@@ -538,7 +534,7 @@ describe(
             },
           };
         },
-        retirePreProgrammeIjazahPackages,
+        // 006:T034 (rule d; FR-764): the turn-on retires nothing, so no retirement is bound.
         lockProgrammeSwitch,
       });
 
@@ -574,8 +570,10 @@ describe(
               value: 1,
               reason: REASON,
               idempotencyKey: freshKey(),
+              // 006:T033 (B-FA lane k, rule d; FR-763): the switch's typed word.
+              confirmation: 'تشغيل',
             });
-            throw new TurnOnAnswered(answer.retiredPackages);
+            throw new TurnOnAnswered(answer.after);
           },
           { timeout: 30_000 },
         )
@@ -597,9 +595,10 @@ describe(
 /** The programme's switch (006:T002), turned on by the case above on a transaction rolled back. */
 const PROGRAMME_SWITCH = 'programme_enabled';
 
-/** How the case above rolls its turn-on back once it answered: what the turn-on retired. */
+/** How the case above rolls its turn-on back once it answered: the value it wrote. */
 class TurnOnAnswered extends Error {
-  constructor(readonly retiredPackages: number | undefined) {
-    super(`the turn-on answered (retired ${String(retiredPackages)}); rolled back`);
+  // 006:T034 (rule d; FR-764): the value it wrote; a turn-on retires nothing now.
+  constructor(readonly after: unknown) {
+    super(`the turn-on answered (wrote ${String(after)}); rolled back`);
   }
 }

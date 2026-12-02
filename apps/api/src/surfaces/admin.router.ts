@@ -22,6 +22,8 @@ import { settingsAdminRouter } from '../modules/admin/index.js';
 import { enrollmentsAdminRouter } from '../modules/booking/index.js';
 // 006:T008 of specs/006-programme (Q-7 (a)): booking's `programmes` namespace.
 import { programmesAdminRouter } from '../modules/booking/index.js';
+// 006:T025 of specs/006-programme (B-FA; SRS DEC-115): booking's `freeOffers` namespace.
+import { freeOffersAdminRouter } from '../modules/booking/index.js';
 // T007 of specs/005-certification: certification's `ijazahRequests`; T010 and T032 its `ijazahs`.
 import { ijazahRequestsAdminRouter, ijazahsAdminRouter } from '../modules/certification/index.js';
 // 005:T011 (B47): moderation's administrators' `reports`.
@@ -70,6 +72,9 @@ export const adminRouter = createAdminRouter({
   payouts: payoutsAdminRouter,
   // 006:T008 of specs/006-programme (Q-7 (a)): an administrator's decision on a programme's item.
   programmes: programmesAdminRouter,
+  // 006:T025 of specs/006-programme (B-FA; SRS DEC-115; FR-735 to FR-737, FR-759): a track's free
+  // assessment offer turned on and off, its list, and one allowance's return and re-count.
+  freeOffers: freeOffersAdminRouter,
 });
 
 /** The administrator surface's type, for apps/admin only. */
