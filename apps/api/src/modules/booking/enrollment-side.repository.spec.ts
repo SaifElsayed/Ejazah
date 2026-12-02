@@ -19,15 +19,22 @@ import { slotUses } from './slot-occupancy.repository.js';
 const id = (n: number) => `0199d0a0-0000-7000-8000-${String(n).padStart(12, '0')}`;
 const AT = new Date('2026-11-08T09:00:00Z');
 
-type Client = Pick<Transaction, 'enrollment' | 'enrollmentEvent'>;
+type Client = Transaction;
 
-function recorded(answers: { findUnique?: unknown; updateMany?: number; findMany?: unknown[] }) {
+function recorded(answers: {
+  findUnique?: unknown;
+  updateMany?: number;
+  findMany?: unknown[];
+  /** 006:T039: the enrollment's `enrollment_slots` rows, read by c1's reader (not recorded). */
+  weeklyTimes?: unknown[];
+}) {
   const calls: { method: string; args: unknown }[] = [];
   const record = (method: string, answer: unknown) => async (args: unknown) => {
     calls.push({ method, args });
     return answer;
   };
   const client = {
+    enrollmentSlot: { findMany: async () => answers.weeklyTimes ?? [] },
     enrollment: {
       findUnique: record('enrollment.findUnique', answers.findUnique ?? null),
       updateMany: record('enrollment.updateMany', { count: answers.updateMany ?? 0 }),
@@ -60,6 +67,7 @@ describe('enrollmentTermsById (T008)', () => {
       id: id(1),
       status: 'confirmed',
       slotId: id(2),
+      slotIds: [id(2)],
       track: 'ijazah_track',
       timezone: 'Africa/Cairo',
       durationMinutes: 45,
@@ -71,6 +79,50 @@ describe('enrollmentTermsById (T008)', () => {
 
   it('answers null for no enrollment', async () => {
     expect(await enrollmentTermsById(recorded({}).client, id(1))).toBeNull();
+  });
+
+  // 006:T039 of specs/006-programme (ADR 0028 D1; SRS DEC-121): every current weekly time, through
+  // booking's one reader (`enrollmentTimes`), so restore, release and make-up act on all of them.
+  it("answers every current weekly time in the student's order, a replaced one left out (006:T039)", async () => {
+    const time = (slot: number, position: number, replacedAt: Date | null = null) => ({
+      id: id(10 + slot),
+      enrollmentId: id(1),
+      slotId: id(slot),
+      dayOfWeek: position,
+      position,
+      replacedAt,
+      heldUntilAt: null,
+    });
+    const { client } = recorded({
+      findUnique: {
+        id: id(1),
+        status: 'confirmed',
+        slotId: id(2),
+        snapshotTrack: 'recitation',
+        snapshotSlotTimezone: 'Africa/Cairo',
+        snapshotDurationMinutes: 45,
+        snapshotSessionCount: 12,
+        programme: null,
+      },
+      weeklyTimes: [time(2, 1), time(5, 2, AT), time(3, 3)],
+    });
+    expect((await enrollmentTermsById(client, id(1)))?.slotIds).toEqual([id(2), id(3)]);
+  });
+
+  it('reads an enrollment with no weekly-time row as its one slot (006:T039)', async () => {
+    const { client } = recorded({
+      findUnique: {
+        id: id(1),
+        status: 'confirmed',
+        slotId: id(2),
+        snapshotTrack: 'recitation',
+        snapshotSlotTimezone: 'Africa/Cairo',
+        snapshotDurationMinutes: 45,
+        snapshotSessionCount: 12,
+        programme: null,
+      },
+    });
+    expect((await enrollmentTermsById(client, id(1)))?.slotIds).toEqual([id(2)]);
   });
 
   // 006:T010 of specs/006-programme (R-501 V-1; B-P2's conflict check, Q-8 (a)): the completion
@@ -94,6 +146,7 @@ describe('enrollmentTermsById (T008)', () => {
       id: id(1),
       status: 'confirmed',
       slotId: id(2),
+      slotIds: [id(2)],
       track: 'ijazah_track',
       timezone: 'Africa/Cairo',
       durationMinutes: 45,

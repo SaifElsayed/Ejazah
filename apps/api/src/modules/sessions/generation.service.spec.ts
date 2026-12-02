@@ -351,3 +351,112 @@ describe('generateForEnrollment: a programme month on each session (006:T006; R-
     expect(row).not.toHaveProperty('programmeMonth');
   });
 });
+
+describe('sessionsFor: N weekly times merged in instant order (006:T039; ADR 0028 D4; DEC-121)', () => {
+  /** Sunday 18:00 and Tuesday 10:00 in Cairo, handed in Tuesday first. */
+  const sundayAndTuesday = enrollment(
+    { dayOfWeek: 0, startTimeLocal: '18:00:00' },
+    {
+      snapshotSessionCount: 5,
+      slots: [
+        { dayOfWeek: 2, startTimeLocal: '10:00:00' },
+        { dayOfWeek: 0, startTimeLocal: '18:00:00' },
+      ],
+    },
+  );
+
+  it('numbers the times’ occurrences together by their instants, one count over all', () => {
+    // Wednesday 2026-11-04 10:00 in Cairo; the lead of 24 hours reaches Thursday 10:00.
+    expect(
+      sessionsFor(sundayAndTuesday, new Date('2026-11-04T08:00:00Z'), LEAD).map(scheduleOf),
+    ).toEqual([
+      [1, '2026-11-08 18:00:00', '2026-11-08T16:00:00Z', '2026-11-08T17:00:00Z'],
+      [2, '2026-11-10 10:00:00', '2026-11-10T08:00:00Z', '2026-11-10T09:00:00Z'],
+      [3, '2026-11-15 18:00:00', '2026-11-15T16:00:00Z', '2026-11-15T17:00:00Z'],
+      [4, '2026-11-17 10:00:00', '2026-11-17T08:00:00Z', '2026-11-17T09:00:00Z'],
+      [5, '2026-11-22 18:00:00', '2026-11-22T16:00:00Z', '2026-11-22T17:00:00Z'],
+    ]);
+  });
+
+  it('takes each time’s own first occurrence after the lead', () => {
+    // Wednesday 12:00 is inside the lead this week; Thursday 10:00 is exactly the lead.
+    const wednesdayAndThursday = enrollment(
+      { dayOfWeek: 3, startTimeLocal: '12:00:00' },
+      {
+        snapshotSessionCount: 3,
+        slots: [
+          { dayOfWeek: 3, startTimeLocal: '12:00:00' },
+          { dayOfWeek: 4, startTimeLocal: '10:00:00' },
+        ],
+      },
+    );
+    expect(
+      sessionsFor(wednesdayAndThursday, new Date('2026-11-04T08:00:00Z'), LEAD).map(scheduleOf),
+    ).toEqual([
+      [1, '2026-11-05 10:00:00', '2026-11-05T08:00:00Z', '2026-11-05T09:00:00Z'],
+      [2, '2026-11-11 12:00:00', '2026-11-11T10:00:00Z', '2026-11-11T11:00:00Z'],
+      [3, '2026-11-12 10:00:00', '2026-11-12T08:00:00Z', '2026-11-12T09:00:00Z'],
+    ]);
+  });
+
+  it('resolves each occurrence on its own date across Cairo’s April gap', () => {
+    const fridayAndTuesday = enrollment(
+      { dayOfWeek: 5, startTimeLocal: '00:30:00' },
+      {
+        slots: [
+          { dayOfWeek: 5, startTimeLocal: '00:30:00' },
+          { dayOfWeek: 2, startTimeLocal: '10:00:00' },
+        ],
+      },
+    );
+    expect(
+      sessionsFor(fridayAndTuesday, new Date('2026-04-15T12:00:00Z'), LEAD).map(scheduleOf),
+    ).toEqual([
+      [1, '2026-04-17 00:30:00', '2026-04-16T22:30:00Z', '2026-04-16T23:30:00Z'],
+      [2, '2026-04-21 10:00:00', '2026-04-21T08:00:00Z', '2026-04-21T09:00:00Z'],
+      [3, '2026-04-24 00:30:00', '2026-04-23T22:30:00Z', '2026-04-23T23:30:00Z'],
+      // Tuesday 10:00 after the change is +03:00.
+      [4, '2026-04-28 10:00:00', '2026-04-28T07:00:00Z', '2026-04-28T08:00:00Z'],
+    ]);
+  });
+
+  it('places a plan’s count and first number over the merged times (T061’s plan)', () => {
+    expect(
+      sessionsFor(sundayAndTuesday, new Date('2026-11-04T08:00:00Z'), LEAD, {
+        count: 3,
+        firstSequenceNumber: 7,
+      }).map(({ sequenceNumber, scheduledDateLocal }) => [sequenceNumber, scheduledDateLocal]),
+    ).toEqual([
+      [7, '2026-11-08'],
+      [8, '2026-11-10'],
+      [9, '2026-11-15'],
+    ]);
+  });
+
+  it('writes the merged rows in instant order, each month on its own session', async () => {
+    const createMany = vi.fn().mockResolvedValue({ count: 3 });
+    await generateForEnrollment(
+      transactionWith(createMany),
+      sundayAndTuesday,
+      new Date('2026-11-04T08:00:00Z'),
+      LEAD,
+      { count: 3, firstSequenceNumber: 1, months: [1, 1, 2] },
+    );
+    const data = (
+      createMany.mock.calls[0]?.[0] as {
+        data: { sequenceNumber: number; scheduledStartAt: Date; programmeMonth?: number }[];
+      }
+    ).data;
+    expect(
+      data.map(({ sequenceNumber, scheduledStartAt, programmeMonth }) => [
+        sequenceNumber,
+        scheduledStartAt.toISOString(),
+        programmeMonth,
+      ]),
+    ).toEqual([
+      [1, '2026-11-08T16:00:00.000Z', 1],
+      [2, '2026-11-10T08:00:00.000Z', 1],
+      [3, '2026-11-15T16:00:00.000Z', 2],
+    ]);
+  });
+});

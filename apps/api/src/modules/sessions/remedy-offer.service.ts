@@ -126,6 +126,7 @@ import {
 } from './reservations.service.js';
 import { recordSessionEvents, type SessionEventRecord } from './session-events.repository.js';
 import { partiesSessionsBetween, type SessionTime } from './sessions.repository.js';
+import { weeklyTimesOf } from './remedy-weekly-times.js';
 
 /** The days the student has to choose (SRS §3.14, FR-463). */
 export const MAKEUP_CHOICE_WINDOW_SETTING = 'makeup_choice_window_days';
@@ -344,7 +345,9 @@ export function createRemedyOffer({
    * T028, amended 2026-11-11: a guard against bugs only, the slot being kept until the package is
    * completed; weeks other sessions, reservations or holds block are stepped over, uncounted). A
    * week over the student's other programme's weekly time counts as a taken one: it recurs on every
-   * date too (006:T005, N-12; PR #156 r1 Major 2).
+   * date too (006:T005, N-12; PR #156 r1 Major 2). 006:T039 of specs/006-programme (ADR 0028 D1;
+   * owner-decisions §F): over every current weekly time, each searched on its own as above, its
+   * weeks read taken on that time; the earliest week found is proposed (its weekday names its time).
    */
   async function proposalOf(
     tx: Transaction,
@@ -352,9 +355,26 @@ export function createRemedyOffer({
     terms: EnrollmentTerms,
     bound: Date,
   ): Promise<LocalDate | null> {
-    const slot = await store.slotOf(tx, terms.slotId);
-    // `enrollments.slot_id` is a foreign key to the slot (ERD `enrollments`).
-    if (slot === null) throw new Error('remedy offer: an enrollment without its slot');
+    const reached = await store.lastReachedDateOf(tx, session.enrollmentId, session.id);
+    let earliest: { readonly date: LocalDate; readonly startsAt: Date } | null = null;
+    for (const slot of await weeklyTimesOf(tx, terms, store.slotOf)) {
+      const found = await firstFreeWeekOn(tx, session, terms, slot, bound, reached);
+      if (found !== null && (earliest === null || found.startsAt < earliest.startsAt)) {
+        earliest = found;
+      }
+    }
+    return earliest?.date ?? null;
+  }
+
+  /** `proposalOf`'s search on one weekly time: its first free week and that week's instant. */
+  async function firstFreeWeekOn(
+    tx: Transaction,
+    session: OfferSession,
+    terms: EnrollmentTerms,
+    slot: SlotRow,
+    bound: Date,
+    reached: Date | null,
+  ): Promise<{ readonly date: LocalDate; readonly startsAt: Date } | null> {
     const weekly = {
       // `availability_slots.day_of_week` is 0 to 6 by its check (ERD §15 rule 37).
       dayOfWeek: slot.dayOfWeek as DayOfWeek,
@@ -362,7 +382,6 @@ export function createRemedyOffer({
       durationMinutes: terms.durationMinutes,
       timezone: terms.timezone,
     };
-    const reached = await store.lastReachedDateOf(tx, session.enrollmentId, session.id);
     const boundDate = localDateIn(bound, terms.timezone);
     const after = reached === null ? null : calendarDateOf(reached);
     // The search starts on the later of the bound's date and the day after the last reached date.
@@ -382,7 +401,7 @@ export function createRemedyOffer({
       if (time.startsAt.getTime() < bound.getTime()) continue;
       const window = { from: time.startsAt, to: time.endsAt };
       const [taken, own, reserved, held, programme] = await Promise.all([
-        enrollments.slotWeekTaken(tx, terms.slotId, date, session.enrollmentId),
+        enrollments.slotWeekTaken(tx, slot.id, date, session.enrollmentId),
         store.sessionsBetween(tx, parties, window),
         store.reservedTimesOf(tx, people, window, enrollments),
         enrollments.heldTimesOf(tx, people, window),
@@ -399,7 +418,7 @@ export function createRemedyOffer({
       if (overlapsAny(time, own) || overlapsAny(time, reserved) || overlapsAny(time, held)) {
         continue;
       }
-      return date;
+      return { date, startsAt: time.startsAt };
     }
     return null;
   }

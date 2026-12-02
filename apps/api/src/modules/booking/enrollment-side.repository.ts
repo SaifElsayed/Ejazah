@@ -20,6 +20,7 @@ import type {
   EnrollmentPageItem,
   EnrollmentTerms,
 } from '../sessions/index.js';
+import { enrollmentTimes } from './enrollment-slots.repository.js';
 
 type Client = Pick<Transaction, 'enrollment' | 'enrollmentEvent'>;
 
@@ -27,8 +28,14 @@ type Client = Pick<Transaction, 'enrollment' | 'enrollmentEvent'>;
  * The enrollment's snapshot, slot, status and two parties (the note under T064, B34); null when
  * there is none. 006:T010 (R-501 V-1; Q-8 (a)): and its `programmes` row's state, month count,
  * months paid and plan, in the same read, absent when it is no programme, for the completion gate.
+ * 006:T039 (ADR 0028 D1; SRS DEC-121): and its current weekly times, `slotIds`, through booking's
+ * one reader (`enrollmentTimes`, one bounded read of its few rows), in the student's order; an
+ * enrollment with no row yet (none is written before T039's booking) is read as its one slot.
  */
-export async function enrollmentTermsById(tx: Client, id: string): Promise<EnrollmentTerms | null> {
+export async function enrollmentTermsById(
+  tx: Transaction,
+  id: string,
+): Promise<EnrollmentTerms | null> {
   const row = await tx.enrollment.findUnique({
     where: { id },
     select: {
@@ -47,10 +54,12 @@ export async function enrollmentTermsById(tx: Client, id: string): Promise<Enrol
     },
   });
   if (row === null) return null;
+  const { current } = await enrollmentTimes(tx, id);
   return {
     id: row.id,
     status: row.status,
     slotId: row.slotId,
+    slotIds: current.length === 0 ? [row.slotId] : current.map(({ slotId }) => slotId),
     track: row.snapshotTrack,
     timezone: row.snapshotSlotTimezone,
     durationMinutes: row.snapshotDurationMinutes,

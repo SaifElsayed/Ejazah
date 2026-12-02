@@ -208,16 +208,30 @@ const thursdayNine: SlotRow = {
   createdAt: new Date('2026-10-01T00:00:00Z'),
 };
 
-function timesStoreOf(rows: { enrollmentId: string; slotId: string; timezone: string }[]) {
+/** 006:T039: a second weekly time, Sunday 18:00 for 60 minutes. */
+const SUNDAY_SLOT = '0199d0a0-0000-7000-8000-0000000005b9';
+const sundayEighteen: SlotRow = {
+  ...thursdayNine,
+  id: SUNDAY_SLOT,
+  dayOfWeek: 0,
+  startTimeLocal: '18:00:00',
+};
+
+function timesStoreOf(
+  rows: { enrollmentId: string; slotId: string; timezone: string }[],
+  weeklyTimes: ReadonlyMap<string, readonly string[]> = new Map(),
+) {
   const reads: unknown[][] = [];
   const store: ProgrammeTimesStore = {
+    // 006:T039: an enrollment with no `enrollment_slots` row answers none (its one slot).
+    currentSlotIdsOf: async (_tx, enrollmentId) => weeklyTimes.get(enrollmentId) ?? [],
     activeProgrammeSlotsOf: async (_tx, studentUserIds, exceptEnrollmentId) => {
       reads.push(['activeProgrammeSlotsOf', studentUserIds, exceptEnrollmentId]);
       return rows.filter(({ enrollmentId }) => enrollmentId !== exceptEnrollmentId);
     },
     readSlot: async (_tx, slotId) => {
       reads.push(['readSlot', slotId]);
-      return slotId === SLOT ? thursdayNine : null;
+      return [thursdayNine, sundayEighteen].find(({ id }) => id === slotId) ?? null;
     },
   };
   return { store, reads };
@@ -1267,5 +1281,36 @@ describe('a claim holds the offer’s 24 h for at most the answer hours, per rea
       expect(dues).toEqual([new Date('2026-11-24T16:00:00Z')]);
       expect(raised).toEqual(['no_offer']);
     });
+  });
+});
+
+describe('a programme’s N weekly times (006:T039 of specs/006-programme; ADR 0028 D1)', () => {
+  const window = { from: new Date('2026-11-03T00:00:00Z'), to: new Date('2026-11-20T00:00:00Z') };
+
+  it('answers every current time’s occurrences, merged by start', async () => {
+    const { store, reads } = timesStoreOf(
+      [{ enrollmentId: ENROLLMENT, slotId: SLOT, timezone: CAIRO }],
+      new Map([[ENROLLMENT, [SUNDAY_SLOT, SLOT]]]),
+    );
+    const times = await programmeTimesOf(tx, [STUDENT], window, { store });
+    expect(asText(times)).toEqual([
+      ['2026-11-05T07:00:00.000Z', '2026-11-05T08:00:00.000Z'],
+      ['2026-11-08T16:00:00.000Z', '2026-11-08T17:00:00.000Z'],
+      ['2026-11-12T07:00:00.000Z', '2026-11-12T08:00:00.000Z'],
+      ['2026-11-15T16:00:00.000Z', '2026-11-15T17:00:00.000Z'],
+      ['2026-11-19T07:00:00.000Z', '2026-11-19T08:00:00.000Z'],
+    ]);
+    expect(reads.filter(([name]) => name === 'readSlot')).toHaveLength(2);
+  });
+
+  it('reads the current times, not `enrollments.slot_id`, when they name another slot', async () => {
+    const { store } = timesStoreOf(
+      [{ enrollmentId: ENROLLMENT, slotId: SLOT, timezone: CAIRO }],
+      new Map([[ENROLLMENT, [SUNDAY_SLOT]]]),
+    );
+    expect(asText(await programmeTimesOf(tx, [STUDENT], window, { store }))).toEqual([
+      ['2026-11-08T16:00:00.000Z', '2026-11-08T17:00:00.000Z'],
+      ['2026-11-15T16:00:00.000Z', '2026-11-15T17:00:00.000Z'],
+    ]);
   });
 });

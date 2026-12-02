@@ -101,7 +101,8 @@
 // order), the teacher's `lockKey('teacher-slots')`, the enrollment, the session, the session's
 // remedy, and a hand-off's `disputes` after them (T030). `accept`, a counter's acceptance, its release
 // and the choice window's end take «make-up booking»'s: the same with the slots after the key and
-// before the enrollment (the enrollment's own, and for a counter the counter's, read under the
+// before the enrollment (the enrollment's own, every current weekly time since 006:T039, ADR 0028
+// D6, and for a counter the counter's, read under the
 // accounts and the key, in one call, id order, L2), so T029's `bookOn`, which takes them again, waits
 // on nothing it does not hold. Every decision is read again under the locks, the database's clock
 // after them (Q8 (a)). A counter's `counter_slot_id` key-shares the teacher's slot while the session
@@ -188,7 +189,11 @@ import type { Logger } from '../../platform/logging/logger.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { keptMakeupTimesOf, readSlot, type SlotRow, teacherSlotsOf } from '../catalog/index.js';
 import { sessionPartiesOf } from '../identity/index.js';
-import type { EnrollmentSide, EnrollmentTerms } from './enrollment-side.port.js';
+import {
+  type EnrollmentSide,
+  type EnrollmentTerms,
+  weeklySlotIdsOf,
+} from './enrollment-side.port.js';
 import { lockMakeupTimes, lockSlots } from './makeup-booking.repository.js';
 import {
   createMakeupBooking,
@@ -213,6 +218,7 @@ import {
 } from './remedy-offer.repository.js';
 import { createRemedyOffer, type RemedyOffer } from './remedy-offer.service.js';
 import { remedyViewOf } from './remedy-offer.view.js';
+import { weeklyTimeOn, weeklyTimesOf } from './remedy-weekly-times.js';
 import {
   chooseMakeup,
   type CounterWrite,
@@ -547,7 +553,8 @@ function lockerOver(
       const terms = await enrollments.enrollmentFor(tx, seen.enrollmentId);
       // `sessions.enrollment_id` is a foreign key to the enrollment (ERD `sessions`).
       if (terms === null) throw new Error('sessions: a session without its enrollment');
-      const ids = [terms.slotId];
+      // 006:T039 (ADR 0028 D6): every current weekly time of the enrollment, in the one call.
+      const ids = weeklySlotIdsOf(terms);
       if (slots === 'own_and_counter') {
         // Read under the accounts and the key: no counter is written or withdrawn meanwhile.
         const counter = (await store.remedyOf(tx, seen.sessionId))?.counter;
@@ -837,12 +844,16 @@ export function createRemedyServices({
     session: PartySessionRow,
     terms: EnrollmentTerms,
   ): Promise<RemedyView> {
-    const [row, slot] = await Promise.all([
+    const [row, slots] = await Promise.all([
       store.viewRowOf(tx, session.id),
-      store.slotOf(tx, terms.slotId),
+      weeklyTimesOf(tx, terms, store.slotOf),
     ]);
-    // `enrollments.slot_id` is a foreign key to the slot (ERD `enrollments`).
-    if (slot === null) throw new Error('sessions: an enrollment without its slot');
+    // 006:T039: a proposal shows the start of the time its date falls on (rule 95).
+    const slot =
+      row?.proposedDate === null || row?.proposedDate === undefined
+        ? slots[0]
+        : weeklyTimeOn(slots, calendarDateOf(row.proposedDate));
+    if (slot === undefined) throw new Error('sessions: an enrollment without its slot');
     const view =
       row === null
         ? undefined
@@ -1453,8 +1464,11 @@ export function createRemedyWindows({
             }
             const terms = await enrollments.enrollmentFor(tx, remedy.enrollmentId);
             if (terms === null) throw new Error('sessions: a remedy without its enrollment');
-            const slot = await store.slotOf(tx, terms.slotId);
-            if (slot === null) throw new Error('sessions: an enrollment without its slot');
+            // 006:T039: the time the proposal's date falls on (ERD §15 rule 95).
+            const slot = weeklyTimeOn(
+              await weeklyTimesOf(tx, terms, store.slotOf),
+              calendarDateOf(remedy.proposedDate),
+            );
             const proposal = proposalTime(remedy.proposedDate, slot, terms);
             const retriedUntil = bookingRetriedUntil(
               {
