@@ -1020,3 +1020,53 @@ describe('the danger zone and the «تغيير المواعيد» group (006:T03
     );
   });
 });
+
+// 006:T038 (SRS DEC-124's cross-setting rule, FR-789; the owner's «موافق ب», 2026-12-02): a change
+// refused CONFLICT `next_month_cutoff_outside_window` on `value` is said in its own words, never as a
+// reused key; any other CONFLICT is still a reused key.
+describe('the next-month cut-off’s refusal in its own words (006:T038, FR-789)', () => {
+  const cutOff = refusal('CONFLICT', [{ path: 'value', code: 'next_month_cutoff_outside_window' }]);
+
+  function openRefusing(error: unknown) {
+    const api = fakeApi();
+    api.settings.update.mutate.mockRejectedValueOnce(error);
+    return open(api);
+  }
+
+  async function refusedWith(t: Translate) {
+    const row = await rowOf(holdTtl, t);
+    fireEvent.click(
+      row.getByRole('button', {
+        name: t('admin.settings.changeA11y', { setting: t(labelOf(holdTtl.key)) }),
+      }),
+    );
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.change(dialog.getByLabelText(t('admin.dialogs.confirm.changeSetting.valueLabel')), {
+      target: { value: '12' },
+    });
+    throughWord(dialog, t);
+    fireEvent.change(dialog.getByLabelText(t('admin.settings.reasonLabel')), {
+      target: { value: 'تعديل' },
+    });
+    fireEvent.click(confirmOf(dialog, t));
+    return dialog;
+  }
+
+  it('says the cut-off must stay below the section, not a reused key, in both languages', async () => {
+    await inBothLocales(
+      () => openRefusing(cutOff),
+      async (t) => {
+        const dialog = await refusedWith(t);
+        expect(await dialog.findByText(t('admin.settings.refused.nextMonthCutoff'))).toBeTruthy();
+        expect(dialog.queryByText(t('admin.shared.keyReused'))).toBeNull();
+      },
+    );
+  });
+
+  it('still says any other CONFLICT as a reused key', async () => {
+    openRefusing(refusal('CONFLICT'));
+    const dialog = await refusedWith(ar);
+    expect(await dialog.findByText(ar('admin.shared.keyReused'))).toBeTruthy();
+    expect(dialog.queryByText(ar('admin.settings.refused.nextMonthCutoff'))).toBeNull();
+  });
+});
