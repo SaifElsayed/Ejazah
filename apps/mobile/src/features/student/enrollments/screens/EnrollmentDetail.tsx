@@ -25,6 +25,8 @@
 // 006:T019 (FR-706 to FR-726): a programme's enrollment, marked by the server (`programme`), shows
 // its programme read from `programme.get` (`ProgrammePanel`), and from `payReminderFrom` the reminder
 // «ادفع قبل {date} {time}» under the teacher (`PayReminder`, FR-708).
+// 006:T043 (B-MW lane f; FR-774 to FR-786): on a confirmed programme's enrollment, its open time request
+// (`TimeRequestCard`) and the «الشهر القادم» section while the server shows it (`NextMonthSection`).
 import type { EnrollmentsGetOutput, ListedSession } from '@ijazah/contracts';
 import { cityOf } from '@ijazah/time/cities';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -62,8 +64,10 @@ import { ConfirmingNotice } from '../components/ConfirmingNotice';
 import { EndedByAdmin } from '../components/EndedByAdmin';
 import { EnrollmentStatusBadge, PackageLine, SessionCounts } from '../components/EnrollmentCard';
 import { IjazahRequestPanel } from '../components/IjazahRequestPanel';
+import { NextMonthSection } from '../components/NextMonthSection';
 import { PendingOrderBadge } from '../components/PendingOrderBadge';
 import { SessionWhen, zonesOf } from '../components/SessionWhen';
+import { TimeRequestCard } from '../components/TimeRequestCard';
 import { useConfirmingSchedule, useScheduledRead } from '../confirming';
 import { useOrderStates } from '../order-state';
 import { NOT_HELD_AGREED, SESSION_STATUS } from '../status';
@@ -139,6 +143,12 @@ export function EnrollmentDetail() {
         <ConfirmingNotice enrollmentId={shown.enrollmentId} onCheckAgain={read.retry} />
       ) : null}
       <ProgrammePanel enrollmentId={shown.enrollmentId} programme={shown.programme} zone={zone} />
+      {shown.programme !== undefined && shown.status === 'confirmed' ? (
+        <>
+          <TimeRequestCard enrollmentId={shown.enrollmentId} zone={zone} />
+          <NextMonthSection enrollmentId={shown.enrollmentId} zone={zone} />
+        </>
+      ) : null}
       <IjazahRequestPanel enrollment={shown} />
       <ComplaintPanel enrollment={shown} />
       <PostponePanel enrollment={shown} />

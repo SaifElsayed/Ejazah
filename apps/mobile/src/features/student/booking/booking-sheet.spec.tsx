@@ -6,6 +6,10 @@
 // hold keyed (FR-106) and goes to the checkout. `SLOT_TAKEN` keeps the sheet with the taken slot
 // marked and disabled; `PREVIOUS_CHECKOUT` goes to `CheckoutPrevious`. Each case waits for the
 // slots themselves before reading them (PR #120's pipeline).
+// 006:T043 (B-MW lane f; SRS DEC-121; FR-766 to FR-770; owner-decisions §A 1 to 4, §E 30, §H 58):
+// one to `maxWeeklyTimes` weekly times, never two on one day in the teacher's zone; continue waits
+// for the count chosen; what is held and what is information only said plainly; the preferred
+// length alone, optional; the hold sends `slotIds`; each `CONFLICT` cause in its words.
 import type { BookingSlotsOutput, DiscoveryTeacherPackage, MeOutput } from '@ijazah/contracts';
 import { cityOf } from '@ijazah/time/cities';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
@@ -18,6 +22,7 @@ import { type MessageKey, type MessageValues, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import {
   formatDate,
+  formatNumber,
   formatTime,
   formatWallClock,
   formatWeekday,
@@ -102,7 +107,7 @@ const said = (direction: Direction, key: MessageKey, values?: MessageValues) =>
   translate(localeOf(direction), key, values);
 const ar = (key: MessageKey, values?: MessageValues) => translate('ar', key, values);
 
-type Slot = typeof thursday | typeof saturday;
+type Slot = BookingSlotsOutput['slots'][number];
 
 /** A slot as the teacher set it, in the teacher's zone: «الخميس · 8:00 م». */
 const slotLabel = (direction: Direction, slot: Slot) =>
@@ -205,7 +210,7 @@ describe('BookingSheet (FR-350, FR-386)', () => {
     await fireEvent.press(continueButton());
     expect(mockApi.api.checkout.hold.mutate).toHaveBeenCalledWith({
       packageId: item.packageId,
-      slotId: thursday.slotId,
+      slotIds: [thursday.slotId],
       idempotencyKey: 'hold-key-1',
     });
     expect(onClose).toHaveBeenCalled();
@@ -312,5 +317,186 @@ describe('BookingSheet (FR-350, FR-386)', () => {
     expect(await screen.findByText(slotLabel('rtl', thursday))).toBeTruthy();
     await fireEvent.press(screen.getByRole('button', { name: ar('common.a11y.close') }));
     expect(onClose).toHaveBeenCalled();
+  });
+});
+
+// 006:T043 (B-MW lane f; SRS DEC-121; FR-766 to FR-770; owner-decisions §A 1 to 4, §E 30, §H 58).
+describe('BookingSheet, several weekly times (006:T043)', () => {
+  /** Thursday 21:30 in Cairo: a second time on Thursday, the teacher's day. */
+  const thursdayLate = {
+    slotId: '0193a6f0-0000-7000-8000-0000000000e3',
+    dayOfWeek: 4,
+    startTimeLocal: '21:30',
+    durationMinutes: 45,
+    firstSession: { localDate: '2026-11-12', startsAt: '2026-11-12T19:30:00.000Z' },
+    lastSession: { localDate: '2026-12-31', startsAt: '2026-12-31T19:30:00.000Z' },
+  } as const;
+  const several: BookingSlotsOutput = {
+    teacherTimezone: TEACHER_ZONE,
+    slots: [thursday, thursdayLate, saturday],
+    maxWeeklyTimes: 3,
+  };
+  const programmeItem: DiscoveryTeacherPackage = {
+    packageId: '0193a6f0-0000-7000-8000-0000000000b9',
+    subject: QURAN,
+    track: 'recitation',
+    isProgramme: true,
+    prices: { m30_piasters: 15_000, m45_piasters: 20_000, m60_piasters: 25_000 },
+    priceRange: { lowest_piasters: 15_000, highest_piasters: 25_000 },
+    assessmentPrice_piasters: 30_000,
+  };
+  const programmeSheet = (): ReactElement => (
+    <QueryClientProvider client={queries}>
+      <BookingSheet item={programmeItem} onClose={onClose} />
+    </QueryClientProvider>
+  );
+  const countOption = (direction: Direction, count: number) =>
+    screen.getByRole('radio', { name: formatNumber(count, localeOf(direction)) });
+  const chooseLine = (direction: Direction, count: number) =>
+    said(direction, 'weeklyTimes.booking.choose', { count });
+
+  beforeEach(() => {
+    mockApi.api.booking.slots.query.mockResolvedValue(several);
+  });
+
+  it('offers the count up to maxWeeklyTimes, and continue waits for that many times', async () => {
+    await inBothDirections(sheet, async (_rendered, direction) => {
+      expect(await screen.findByText(slotLabel(direction, thursday))).toBeTruthy();
+      expect(screen.getByText(said(direction, 'weeklyTimes.booking.count'))).toBeTruthy();
+      expect(screen.getAllByRole('radio')).toHaveLength(several.maxWeeklyTimes ?? 0);
+      await fireEvent.press(countOption(direction, 2));
+      expect(screen.getByText(chooseLine(direction, 2))).toBeTruthy();
+      await fireEvent.press(screen.getByText(slotLabel(direction, thursday)));
+      expect(continueButton(direction).props.accessibilityState).toMatchObject({ disabled: true });
+      await fireEvent.press(screen.getByText(slotLabel(direction, saturday)));
+      expect(continueButton(direction).props.accessibilityState).toMatchObject({ disabled: false });
+    });
+    await renderIn('rtl', sheet());
+    await screen.findByText(slotLabel('rtl', saturday));
+    await fireEvent.press(countOption('rtl', 2));
+    await fireEvent.press(screen.getByText(slotLabel('rtl', saturday)));
+    await fireEvent.press(screen.getByText(slotLabel('rtl', thursday)));
+    await fireEvent.press(continueButton());
+    expect(mockApi.api.checkout.hold.mutate).toHaveBeenLastCalledWith({
+      packageId: item.packageId,
+      slotIds: [saturday.slotId, thursday.slotId],
+      idempotencyKey: expect.any(String),
+    });
+  });
+
+  it("refuses a second time on a day already chosen, read in the teacher's zone (§A 4)", async () => {
+    await inBothDirections(sheet, async (_rendered, direction) => {
+      await screen.findByText(slotLabel(direction, thursday));
+      await fireEvent.press(countOption(direction, 2));
+      await fireEvent.press(screen.getByText(slotLabel(direction, thursday)));
+      await fireEvent.press(screen.getByText(slotLabel(direction, thursdayLate)));
+      expect(screen.getByText(said(direction, 'weeklyTimes.booking.sameDay'))).toBeTruthy();
+      const late = screen.getByRole('button', { name: slotLabel(direction, thursdayLate) });
+      expect(late.props.accessibilityState).toMatchObject({ selected: false });
+      expect(continueButton(direction).props.accessibilityState).toMatchObject({ disabled: true });
+    });
+  });
+
+  it('shows no count with maxWeeklyTimes absent or one, and one press replaces the time', async () => {
+    mockApi.api.booking.slots.query.mockResolvedValue({ ...several, maxWeeklyTimes: 1 });
+    await renderIn('rtl', sheet());
+    await fireEvent.press(await screen.findByText(slotLabel('rtl', thursday)));
+    await fireEvent.press(screen.getByText(slotLabel('rtl', thursdayLate)));
+    expect(screen.queryByText(ar('weeklyTimes.booking.count'))).toBeNull();
+    expect(screen.queryByText(ar('weeklyTimes.booking.sameDay'))).toBeNull();
+    await fireEvent.press(continueButton());
+    expect(mockApi.api.checkout.hold.mutate).toHaveBeenLastCalledWith(
+      expect.objectContaining({ slotIds: [thursdayLate.slotId] }),
+    );
+  });
+
+  it('says what is held and what is information, and sends the preferred length alone (§A 3, §H 58)', async () => {
+    await inBothDirections(programmeSheet, async (_rendered, direction) => {
+      await fireEvent.press(await screen.findByText(slotLabel(direction, thursday), { exact: false }));
+      expect(screen.getByText(said(direction, 'weeklyTimes.booking.held'))).toBeTruthy();
+      expect(screen.getByText(said(direction, 'weeklyTimes.booking.info'))).toBeTruthy();
+      expect(screen.getByText(said(direction, 'weeklyTimes.booking.preferredLength'))).toBeTruthy();
+    });
+    await renderIn('rtl', programmeSheet());
+    await fireEvent.press(await screen.findByText(slotLabel('rtl', thursday), { exact: false }));
+    await fireEvent.press(
+      screen.getByRole('button', {
+        name: ar('teacher.packages.editor.durationOption', { minutes: 45 }),
+      }),
+    );
+    await fireEvent.press(continueButton());
+    expect(mockApi.api.checkout.hold.mutate).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        slotIds: [thursday.slotId],
+        preferences: { durationMinutes: 45 },
+      }),
+    );
+  });
+
+  it('sends no preferences when no length is chosen', async () => {
+    await renderIn('rtl', programmeSheet());
+    await fireEvent.press(await screen.findByText(slotLabel('rtl', thursday), { exact: false }));
+    await fireEvent.press(continueButton());
+    const [input] = mockApi.api.checkout.hold.mutate.mock.calls.at(-1) ?? [];
+    expect(input).not.toHaveProperty('preferences');
+  });
+
+  it('puts the assessment on the earliest chosen time (FR-770)', async () => {
+    await renderIn('rtl', programmeSheet());
+    await screen.findByText(slotLabel('rtl', thursday), { exact: false });
+    await fireEvent.press(countOption('rtl', 2));
+    await fireEvent.press(screen.getByText(slotLabel('rtl', thursday), { exact: false }));
+    await fireEvent.press(screen.getByText(slotLabel('rtl', saturday), { exact: false }));
+    expect(
+      screen.getByText(
+        ar('weeklyTimes.booking.assessmentEarliest', {
+          when: ar('common.format.dateTime', {
+            date: formatDate(saturday.firstSession.startsAt, TEACHER_ZONE, 'ar'),
+            time: formatTime(saturday.firstSession.startsAt, TEACHER_ZONE, 'ar'),
+          }),
+        }),
+      ),
+    ).toBeTruthy();
+  });
+
+  it.each([
+    ['weekly_times_same_day', 'weeklyTimes.booking.sameDay'],
+    ['weekly_times_above_cap', 'weeklyTimes.booking.aboveCap'],
+    ['weekly_times_disabled', 'weeklyTimes.booking.disabled'],
+    ['weekly_times_mixed_zones', 'weeklyTimes.booking.mixedZones'],
+  ] as const)('says the refusal %s in its words, the sheet open', async (cause, key) => {
+    mockApi.api.checkout.hold.mutate.mockRejectedValue(
+      apiError('CONFLICT', [{ path: 'cause', code: cause }]),
+    );
+    await renderIn('rtl', sheet());
+    await screen.findByText(slotLabel('rtl', thursday));
+    await fireEvent.press(countOption('rtl', 2));
+    await fireEvent.press(screen.getByText(slotLabel('rtl', thursday)));
+    await fireEvent.press(screen.getByText(slotLabel('rtl', saturday)));
+    await fireEvent.press(continueButton());
+    expect(await screen.findByText(ar(key))).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('on SLOT_TAKEN marks the slot the server names, keeping the others chosen', async () => {
+    mockApi.api.checkout.hold.mutate.mockRejectedValue(
+      apiError('SLOT_TAKEN', [{ path: 'slotId', code: saturday.slotId }]),
+    );
+    await renderIn('rtl', sheet());
+    await screen.findByText(slotLabel('rtl', thursday));
+    await fireEvent.press(countOption('rtl', 2));
+    await fireEvent.press(screen.getByText(slotLabel('rtl', thursday)));
+    await fireEvent.press(screen.getByText(slotLabel('rtl', saturday)));
+    await fireEvent.press(continueButton());
+    const label = slotLabel('rtl', saturday);
+    expect(await screen.findByText(ar('student.booking.slotTaken', { slot: label }))).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: ar('student.booking.slotBooked', { slot: label }) }).props
+        .accessibilityState,
+    ).toMatchObject({ disabled: true });
+    expect(
+      screen.getByRole('button', { name: slotLabel('rtl', thursday) }).props.accessibilityState,
+    ).toMatchObject({ selected: true });
+    expect(continueButton().props.accessibilityState).toMatchObject({ disabled: true });
   });
 });

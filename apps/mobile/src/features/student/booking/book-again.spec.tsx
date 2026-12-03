@@ -155,7 +155,7 @@ describe('«احجز مجددًا» (FR-761)', () => {
     );
     expect(mockApi.api.checkout.hold.mutate).toHaveBeenCalledWith({
       packageId: again.packageId,
-      slotId: monday.slotId,
+      slotIds: [monday.slotId],
       idempotencyKey: 'key-1',
     });
     expect(onClose).toHaveBeenCalled();
