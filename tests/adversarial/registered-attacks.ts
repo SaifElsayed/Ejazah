@@ -28,6 +28,8 @@ import { programmeAttacks } from './programme.attacks.js';
 import { freeAssessmentAttacks } from './free-assessment.attacks.js';
 // 006:T028 (B-FA): `booking.programme.bookAgain`.
 import { bookAgainAttacks } from './book-again.attacks.js';
+// 006:T041 (B-MW lane e1): `programme.timeRequests.*`.
+import { timeRequestsAttacks } from './time-requests.attacks.js';
 // T060: `sessions.complaint.raise`.
 import {
   sessionComplaintAttacks,
@@ -79,4 +81,6 @@ export const registeredAttacks: readonly Registration[] = [
   ...freeAssessmentAttacks,
   // 006:T028 (B-FA).
   ...bookAgainAttacks,
+  // 006:T041 (B-MW lane e1), registered with its mount under `programme`.
+  ...timeRequestsAttacks,
 ];

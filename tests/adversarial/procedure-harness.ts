@@ -485,6 +485,8 @@ const PHASE_FOUR = '005:T025’s note (B49, Q-X1 (a)): T001’s six keys';
 const R1B = '004:T084’s note (R1b; the owner’s Q-C1-1 (a), SRS DEC-106)';
 const BFA =
   '006:T025 and T026 (B-FA; SRS DEC-115, FR-760; the review session’s answer (a) of 2026-12-01)';
+// 006:T041 (B-MW lane e1): the time requests' two limits (SRS §3.14, DEC-125; the seed's).
+const BMW = '006:T041 (B-MW lane e1; SRS §3.14, DEC-125)';
 
 /**
  * Every limit T052's line and its follow-up name, per surface: the user kinds' `rateLimit` and the
@@ -505,6 +507,12 @@ export const DECLARED_LIMITS: {
     { path: 'sessions.encryptionFailed', key: 'rate_limit_encryption_failure', source: R1B },
     // 006:T026 (B-FA): the free booking, as `checkout.pay`.
     { path: 'booking.assessment.bookFree', key: 'rate_limit_payment_initiation', source: BFA },
+    // 006:T041 (B-MW lane e1): every time request's mutation.
+    { path: 'programme.timeRequests.send', key: 'rate_limit_time_request', source: BMW },
+    { path: 'programme.timeRequests.edit', key: 'rate_limit_time_request', source: BMW },
+    { path: 'programme.timeRequests.withdraw', key: 'rate_limit_time_request', source: BMW },
+    { path: 'programme.timeRequests.accept', key: 'rate_limit_time_request', source: BMW },
+    { path: 'programme.timeRequests.refuse', key: 'rate_limit_time_request', source: BMW },
   ],
   admin: [
     { path: 'disputes.revise', key: 'rate_limit_dispute_revision', source: LINE },
@@ -551,6 +559,9 @@ export const DECLARED_LIMITS: {
     // 006:T025 (B-FA): the free offer's switch.
     { path: 'freeOffers.start', key: 'rate_limit_free_offer_switch', source: BFA },
     { path: 'freeOffers.end', key: 'rate_limit_free_offer_switch', source: BFA },
+    // 006:T041 (B-MW lane e1): the administrator's cancel and return of a time request.
+    { path: 'enrollments.cancelTimeRequest', key: 'rate_limit_time_request_admin', source: BMW },
+    { path: 'enrollments.returnTimeRequest', key: 'rate_limit_time_request_admin', source: BMW },
   ],
 };
 
