@@ -27,7 +27,7 @@ import {
   type SettingSwitchWord,
 } from '@ijazah/contracts/admin';
 
-import { BOOK_AGAIN_SETTING } from '../booking/index.js';
+import { BOOK_AGAIN_SETTING, IJAZAH_BOOK_AGAIN_SETTING } from '../booking/index.js';
 import { PROGRAMME_ENABLED_SETTINGS } from '../catalog/index.js';
 
 /** Where stored values come from: `settings.repository.ts`, or a fake in a spec. */
@@ -162,6 +162,8 @@ export const TOP_SWITCHES: readonly string[] = [
   PROGRAMME_ENABLED_SETTINGS.ijazah_track,
   PROGRAMME_ENABLED_SETTINGS.recitation,
   BOOK_AGAIN_SETTING,
+  // 006:T046 (B-MW; SRS DEC-127; FR-793; the owner's A3): the ijazah track's booking again, beside it.
+  IJAZAH_BOOK_AGAIN_SETTING,
   // 006:T037 (B-MW; SRS §3.14, DEC-121, DEC-124): multiple weekly times and the three time changes,
   // registry keys of 0 or 1 read by booking's later tasks (T039–T042).
   'multiple_weekly_times_enabled',

@@ -5,7 +5,8 @@
 // surface against Postgres (`discovery-world.ts`), in both directions: a male requester and a female
 // requester.
 //
-//   - `booking.programme.bookAgain` while `book_again_enabled` is off (FR-763): the student's own hold
+//   - `booking.programme.bookAgain` while its switch is off (FR-763; 006:T046, FR-793: the ijazah
+//     track's own, `ijazah_book_again_enabled`): the student's own hold
 //     reaches the checks and is refused by its cause (the world's programme package is an ijazah one,
 //     so `assessment_needed` or `feature_off`); the other gender's student's hold and the own hold
 //     named by a same-gender stranger answer as holds that never existed: the switch leaks nothing.
@@ -75,9 +76,7 @@ const claimOf = (caller: AppCaller, sessionId: string) =>
 const offerOf = (programme: AssessmentProgramme) =>
   programme.teacher.caller.programme.offer({
     enrollmentId: programme.enrollmentId,
-    level: 'يحفظ جزء عم',
-    readiness: 'جاهز',
-    expectedLength: 'عشرة أشهر',
+    assessmentNotes: 'يحفظ جزء عم',
     durationMinutes: 45,
     sessionCount: 40,
     idempotencyKey: key(),
@@ -109,7 +108,8 @@ describe.each(directions)(
       const stranger = await surface.assessmentProgramme(requester);
       const mine = surface.student(requester).caller;
       try {
-        await withWorldSetting('book_again_enabled', 0, async () => {
+        // 006:T046 (rule d; FR-793): the world's programme package is an ijazah one, so its own switch.
+        await withWorldSetting('ijazah_book_again_enabled', 0, async () => {
           const reached = await refusalOf(() => bookAgainOf(mine, own.holdId, own.quoted));
           expect(reached.code).toBe('CONFLICT');
           expect(['assessment_needed', 'feature_off']).toContain(reached.cause);

@@ -361,9 +361,7 @@ describe('«الجلسة لم تتم» after the owner’s change (006:T029 amen
       teacherId,
       {
         enrollmentId,
-        level: 'يحفظ جزء عم',
-        readiness: 'جاهز',
-        expectedLength: 'عشرة أشهر',
+        assessmentNotes: 'يحفظ جزء عم',
         durationMinutes: 60,
         sessionCount: 40,
         idempotencyKey: `probe-offer-${randomUUID()}`,
@@ -664,8 +662,8 @@ describe('sessions.get’s notHeldClaimOpen agrees with the claim (006:T029, Q-p
   it('is false once the offer is sent, and the claim is refused', async () => {
     const w = await world(2);
     await db.query(
-      `UPDATE programmes SET state = 'offered', level = 'يحفظ جزء عم', readiness = 'جاهز',
-              expected_length = 'عشرة أشهر', offered_at = now(), pay_by_at = now() + interval '48 hours',
+      `UPDATE programmes SET state = 'offered', assessment_notes = 'يحفظ جزء عم',
+              offered_at = now(), pay_by_at = now() + interval '48 hours',
               month_count = 10
         WHERE enrollment_id = $1`,
       [w.enrollmentId],

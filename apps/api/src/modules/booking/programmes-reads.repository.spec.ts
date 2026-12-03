@@ -38,9 +38,8 @@ const OFFERED_ROW = {
   state: 'active',
   offerDueAt: AT,
   payByAt: AT,
-  level: 'يحفظ جزء عم',
-  readiness: 'جاهز',
-  expectedLength: 'عشرة أشهر',
+  // 006:T046 (rule d): the notes in place of the three.
+  assessmentNotes: 'يحفظ جزء عم',
   offeredAt: AT,
   paymentPlan: 'monthly',
   monthsPaid: 2,
@@ -74,9 +73,8 @@ describe('programmeViewOf (006:T018)', () => {
       offerDueAt: AT,
       payByAt: AT,
       offer: {
-        level: 'يحفظ جزء عم',
-        readiness: 'جاهز',
-        expectedLength: 'عشرة أشهر',
+        // 006:T046 (rule d): the notes in place of the three.
+        assessmentNotes: 'يحفظ جزء عم',
         offeredAt: AT,
         durationMinutes: 45,
         sessionCount: 40,
@@ -100,9 +98,8 @@ describe('programmeViewOf (006:T018)', () => {
     const awaiting = {
       ...OFFERED_ROW,
       state: 'awaiting_offer',
-      level: null,
-      readiness: null,
-      expectedLength: null,
+      // 006:T046 (rule d): the notes in place of the three.
+      assessmentNotes: null,
       offeredAt: null,
       paymentPlan: null,
       monthsPaid: 0,

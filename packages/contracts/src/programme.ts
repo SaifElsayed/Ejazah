@@ -39,6 +39,22 @@ export const PROGRAMME_TEXT_MAX_LENGTH = 500;
 
 const programmeText = z.string().trim().min(1).max(PROGRAMME_TEXT_MAX_LENGTH);
 
+/**
+ * 006:T046 (SRS DEC-128; FR-794; ERD §15 rule 101): the longest «ملاحظات التقييم», in characters.
+ */
+export const PROGRAMME_NOTES_MAX_LENGTH = 1000;
+
+/** 006:T046 (FR-794): the notes, trimmed, 1 to 1,000 characters, not blank. */
+const assessmentNotes = z.string().trim().min(1).max(PROGRAMME_NOTES_MAX_LENGTH);
+
+/**
+ * 006:T046 (FR-797; the reviewer's ruling of 2026-12-03): the old `level`, `readiness` and
+ * `expectedLength` on the reads. `contract:snapshot --check` refuses an output field that stops being
+ * required, so each stays required and carries the notes' text (up to 1,000), which an old build
+ * parses and shows. Removed in a later task, after the store's minimum build moves.
+ */
+const deprecatedOfferText = assessmentNotes;
+
 /** A whole number of piasters above zero (ERD section 0). */
 const programmePiasters = z.int().positive();
 
@@ -97,9 +113,14 @@ export const programmeWeeklyTime = z.object({
 
 /** The offer as the teacher sent it, frozen after (R-506). */
 export const programmeOffer = z.object({
-  level: programmeText,
-  readiness: programmeText,
-  expectedLength: programmeText,
+  /** 006:T046 (SRS DEC-128; FR-794, FR-795): the teacher's «ملاحظات التقييم». Additive (R-API-9). */
+  assessmentNotes,
+  /** @deprecated 006:T046 (FR-797): the notes' text; read `assessmentNotes`. */
+  level: deprecatedOfferText,
+  /** @deprecated 006:T046 (FR-797): the notes' text; read `assessmentNotes`. */
+  readiness: deprecatedOfferText,
+  /** @deprecated 006:T046 (FR-797): the notes' text; read `assessmentNotes`. */
+  expectedLength: deprecatedOfferText,
   durationMinutes: sessionLengthMinutes,
   sessionCount: z.int().min(1).max(MAX_PROGRAMME_SESSION_COUNT),
   /** The count × the package's price for that length, read under the package's lock (R-506). */
@@ -157,6 +178,14 @@ export const programmeOfferTerms = z.object({
       durationMinutes: sessionLengthMinutes.nullable(),
     })
     .optional(),
+  /**
+   * 006:T046 (SRS DEC-128; FR-796; the owner's «موافق» on (a), owner-decisions §I 51): on a
+   * programme booked again (`assessmentKind` `none`), the pair's last notes on the same track, those
+   * of the pair's programme on that track with the latest offer whose notes are set, which the form
+   * prefills, editable; null when there are none, and on an offer after an assessment, which starts
+   * empty. Additive (R-API-9).
+   */
+  lastNotes: assessmentNotes.nullable().optional(),
 });
 
 /** B-FA lane x (Q-p3): ERD `assessment_kind`, how the programme's assessment was taken. */
@@ -284,9 +313,18 @@ export const enrollmentProgramme = z.object({
 export const programmeOfferInput = z
   .object({
     enrollmentId: z.uuid(),
-    level: programmeText,
-    readiness: programmeText,
-    expectedLength: programmeText,
+    /**
+     * 006:T046 (SRS DEC-128; FR-794): the teacher's «ملاحظات التقييم», required: the refinement
+     * below refuses its absence (VALIDATION_FAILED), since `contract:snapshot --check` refuses a new
+     * required field on a published input. Additive (R-API-9).
+     */
+    assessmentNotes: assessmentNotes.optional(),
+    /** @deprecated 006:T046 (FR-797): accepted and ignored; send `assessmentNotes`. */
+    level: programmeText.optional(),
+    /** @deprecated 006:T046 (FR-797): accepted and ignored; send `assessmentNotes`. */
+    readiness: programmeText.optional(),
+    /** @deprecated 006:T046 (FR-797): accepted and ignored; send `assessmentNotes`. */
+    expectedLength: programmeText.optional(),
     /** At most the reserved weekly time's length (`length_exceeds_slot`); 006:T040: every kept time's. */
     durationMinutes: sessionLengthMinutes,
     sessionCount: z.int().min(1).max(MAX_PROGRAMME_SESSION_COUNT),
@@ -328,7 +366,11 @@ export const programmeOfferInput = z
     ({ removedSlotIds = [], swappedTimes = [] }) =>
       swappedTimes.every(({ fromSlotId }) => !removedSlotIds.includes(fromSlotId)),
     { message: 'A time is both removed and swapped' },
-  );
+  )
+  .refine(({ assessmentNotes: notes }) => notes !== undefined, {
+    path: ['assessmentNotes'],
+    message: 'The assessment notes are required',
+  });
 
 export const programmeOfferOutput = z.object({
   total_piasters: programmePiasters,
@@ -575,6 +617,8 @@ export const freeStatusOutput = z.discriminatedUnion('state', [
  * whose teacher already held an assessment with them, with what the checkout showed (as Pay sends
  * it; compared again under the locks, `SUMMARY_CHANGED`). Keyed. No gateway order is created: the
  * enrollment is confirmed with no session, its programme `awaiting_offer` with no assessment.
+ * 006:T046 (B-MW; SRS DEC-127; FR-791): or of an ijazah programme package, whose teacher already
+ * held an ijazah-track assessment with them; its offer takes either plan, with no fee.
  */
 export const bookAgainInput = z.object({
   holdId: z.uuid(),
@@ -593,6 +637,8 @@ export const bookAgainOutput = z.object({ enrollmentId: z.uuid() });
  * hold refusals stand beside them (`HOLD_EXPIRED`, `SUMMARY_CHANGED`, `SLOT_TAKEN`, `NOT_BOOKABLE`,
  * `ACCOUNT_NOT_ACTIVE`). 006:T033 (B-FA; FR-763; the owner's top switches, 2026-12-01): its own
  * switch `book_again_enabled` off (`feature_off`); a programme booked before goes on. Additive.
+ * 006:T046 (FR-791, FR-793): on the ijazah track, `assessment_needed` with no ijazah-track
+ * assessment of the pair, `feature_off` with `ijazah_book_again_enabled` off; no new cause.
  */
 export const bookAgainRefusal = z.enum(['assessment_needed', 'feature_off']);
 

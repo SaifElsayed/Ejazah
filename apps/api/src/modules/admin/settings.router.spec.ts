@@ -371,6 +371,8 @@ describe('settings.update of a top switch with its typed word (006:T033, FR-763)
       'programme_enabled',
       'recitation_programme_enabled',
       'book_again_enabled',
+      // 006:T046 (rule d; FR-793): the ijazah track's booking again, beside it.
+      'ijazah_book_again_enabled',
       // 006:T037 (B-MW): the four switches of multiple weekly times.
       'multiple_weekly_times_enabled',
       'time_change_add_enabled',

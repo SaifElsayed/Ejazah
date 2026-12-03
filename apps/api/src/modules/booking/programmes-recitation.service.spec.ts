@@ -126,9 +126,8 @@ describe('programme.pay on recitation (FR-753)', () => {
 describe('programme.offer on a recitation programme with no assessment (FR-761, FR-753)', () => {
   const OFFER: ProgrammeOfferInput = {
     enrollmentId: ENROLLMENT,
-    level: 'يحفظ جزء تبارك',
-    readiness: 'جاهز',
-    expectedLength: 'عشرة أشهر',
+    // 006:T046 (rule d): the notes in place of the three.
+    assessmentNotes: 'يحفظ جزء تبارك',
     durationMinutes: 45,
     // 006:T035 (rule d; FR-765): a recitation offer is at most a month, 4 (was 40).
     sessionCount: 4,

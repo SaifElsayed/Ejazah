@@ -184,6 +184,8 @@ const SETTINGS: Record<string, unknown> = {
   time_request_grace_minutes: 10,
   rate_limit_time_request: { limit: 10, window_seconds: 3600 },
   rate_limit_time_request_admin: { limit: 30, window_seconds: 3600 },
+  // 006:T046 (SRS DEC-127, FR-793): the ijazah track's bookAgain switch, on by default.
+  ijazah_book_again_enabled: 1,
   // Phase 3 (T001): data-model.md §4 of specs/004-sessions, in its order; `teacher_no_show_threshold`
   // is no longer planted. The default's, the four administrator limits' and the live channel's two
   // are the rows T062's and T063's specs read.
@@ -458,7 +460,8 @@ describe('the seed (T074)', () => {
     // fourteen of the conflict check's §2.5 (114 + 14). 006:T025: + rate_limit_free_offer_switch (128 + 1).
     // 006:T029: + rate_limit_assessment_not_held (129 + 1), + assessment_no_time_cancel_days (130 + 1).
     // 006:T028: + renewal_pay_days (131 + 1). 006:T033: + book_again_enabled (132 + 1).
-    // 006:T037 (B-MW): + the fifteen of SRS §3.14's rows of 2026-12-02 (133 + 15).
-    expect(counts).toEqual([{ subjects: '5', settings: '148', admins: '1' }]);
+    // 006:T037 (B-MW): + the fifteen of SRS §3.14's rows of 2026-12-02 (133 + 15). 006:T046:
+    // + ijazah_book_again_enabled (148 + 1).
+    expect(counts).toEqual([{ subjects: '5', settings: '149', admins: '1' }]);
   });
 });

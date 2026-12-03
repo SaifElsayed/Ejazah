@@ -570,6 +570,8 @@ const SETTINGS: Record<string, unknown> = {
   assessment_no_time_cancel_days: 3,
   // 006:T033 (B-FA lane k, rule d; FR-763): bookAgain's switch, seeded on.
   book_again_enabled: 1,
+  // 006:T046 (B-MW, rule d; FR-793): the ijazah track's bookAgain switch, seeded on.
+  ijazah_book_again_enabled: 1,
   // 006:T041 (B-MW lane e1; SRS §3.14, DEC-125): the time requests' switch, windows, count, wait,
   // grace and limit, as seeded.
   time_change_swap_enabled: 1,
@@ -1700,9 +1702,7 @@ async function build(): Promise<Built> {
     const pair = await makeProgramme(gender);
     await pair.teacher.caller.programme.offer({
       enrollmentId: pair.enrollmentId,
-      level: 'يحفظ جزء عم',
-      readiness: 'جاهز',
-      expectedLength: 'عشرة أشهر',
+      assessmentNotes: 'يحفظ جزء عم',
       durationMinutes: 45,
       sessionCount: 40,
       idempotencyKey: randomUUID(),

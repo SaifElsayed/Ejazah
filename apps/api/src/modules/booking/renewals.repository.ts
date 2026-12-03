@@ -35,9 +35,8 @@ export interface RenewalSource {
   readonly snapshotSessionCount: number;
   readonly durationMinutes: number;
   readonly assessmentKind: 'paid' | 'free' | 'none';
-  readonly level: string | null;
-  readonly readiness: string | null;
-  readonly expectedLength: string | null;
+  /** 006:T046 (SRS DEC-128): the ended programme's notes, carried to its renewal. */
+  readonly assessmentNotes: string | null;
   readonly track: 'recitation' | 'ijazah_track';
   /** B-FA lane r2: the enrollment's status, and its renewal switch (`programmes.renewal_enabled`). */
   readonly status: EnrollmentStatus;
@@ -54,9 +53,7 @@ export async function renewalSourceOf(
     select: {
       track: true,
       assessmentKind: true,
-      level: true,
-      readiness: true,
-      expectedLength: true,
+      assessmentNotes: true,
       renewalEnabled: true,
       enrollment: {
         select: {
@@ -86,9 +83,7 @@ export async function renewalSourceOf(
     snapshotSessionCount: enrollment.snapshotSessionCount,
     durationMinutes: enrollment.snapshotDurationMinutes,
     assessmentKind: row.assessmentKind,
-    level: row.level,
-    readiness: row.readiness,
-    expectedLength: row.expectedLength,
+    assessmentNotes: row.assessmentNotes,
     track: row.track,
     status: enrollment.status,
     renewalEnabled: row.renewalEnabled,
@@ -348,9 +343,7 @@ export async function insertRenewal(tx: Client, renewal: NewRenewal): Promise<st
       state: 'offered',
       assessmentKind: 'none',
       track: 'recitation',
-      level: source.level,
-      readiness: source.readiness,
-      expectedLength: source.expectedLength,
+      assessmentNotes: source.assessmentNotes,
       offeredAt: renewal.openedAt,
       payByAt: renewal.payByAt,
       teacherSharePercent: renewal.rates.teacherSharePercent,

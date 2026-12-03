@@ -2906,6 +2906,7 @@
           "$.notHeld.reason": { "required": true, "type": "string" },
           "$.notHeld.sessionId": { "required": true, "type": "string" },
           "$.offer": { "required": true, "type": "null|object" },
+          "$.offer.assessmentNotes": { "required": true, "type": "string" },
           "$.offer.durationMinutes": {
             "required": true,
             "type": "number",
@@ -5607,6 +5608,7 @@
           "$.monthsPaid": { "required": true, "type": "integer" },
           "$.nextDueAt": { "required": true, "type": "null|string" },
           "$.offer": { "required": true, "type": "null|object" },
+          "$.offer.assessmentNotes": { "required": true, "type": "string" },
           "$.offer.durationMinutes": {
             "required": true,
             "type": "number",
@@ -5639,6 +5641,7 @@
           "$.offerTerms.freeTimes[].durationMinutes": { "required": true, "type": "integer" },
           "$.offerTerms.freeTimes[].slotId": { "required": true, "type": "string" },
           "$.offerTerms.freeTimes[].startTimeLocal": { "required": true, "type": "string" },
+          "$.offerTerms.lastNotes": { "type": "null|string" },
           "$.offerTerms.maxSessionCount": { "type": "integer" },
           "$.offerTerms.preferences": { "type": "object" },
           "$.offerTerms.preferences.durationMinutes": {
@@ -5715,12 +5718,13 @@
         "caller": "teacher",
         "input": {
           "$": { "type": "object" },
+          "$.assessmentNotes": { "type": "string" },
           "$.durationMinutes": { "required": true, "type": "number", "values": ["30", "45", "60"] },
           "$.enrollmentId": { "required": true, "type": "string" },
-          "$.expectedLength": { "required": true, "type": "string" },
+          "$.expectedLength": { "type": "string" },
           "$.idempotencyKey": { "required": true, "type": "string" },
-          "$.level": { "required": true, "type": "string" },
-          "$.readiness": { "required": true, "type": "string" },
+          "$.level": { "type": "string" },
+          "$.readiness": { "type": "string" },
           "$.removedSlotIds": { "type": "array" },
           "$.removedSlotIds[]": { "type": "string" },
           "$.sessionCount": { "required": true, "type": "integer" },
