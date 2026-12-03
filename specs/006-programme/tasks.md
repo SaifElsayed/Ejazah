@@ -1809,6 +1809,11 @@ causes: `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disable
   > suites had passed. On the private 2-core runner, jest's default is one worker, so it runs in band and one process
   > keeps every file's memory. `apps/mobile/jest.config.js` sets no `workerIdleMemoryLimit`. B-MW's large phone specs
   > grew the run past the limit.
+  > **Follow-up (PR #167 CI, 2026-12-03, run 47169172043 at dfaae4ce; the phone step never started).** Recorded before
+  > any fix. The root suite passed (814 files, 15,154 tests). The phone step failed in 0.4 s with pnpm's
+  > «Unknown option: 'maxWorkers'»: in `pnpm --filter @ijazah/mobile test --maxWorkers=2` (ci.yml `:166`), pnpm 9.12.0
+  > read the flag as its own option. The implementer checked jest locally through `pnpm exec jest`, never the step's own
+  > line. `pnpm --filter @ijazah/mobile exec jest --maxWorkers=2` is accepted (`--listTests` lists 154 files).
 
 ## Dependencies and Execution Order
 
