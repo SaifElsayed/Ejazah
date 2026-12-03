@@ -1762,6 +1762,87 @@
           }
         }
       },
+      "enrollments.timeRequests": {
+        "input": {
+          "$": { "type": "object" },
+          "$.enrollmentId": { "required": true, "type": "string" }
+        },
+        "kind": "query",
+        "output": {
+          "$": { "type": "object" },
+          "$.enrollmentId": { "required": true, "type": "string" },
+          "$.requests": { "required": true, "type": "array" },
+          "$.requests[]": { "type": "object" },
+          "$.requests[].answerDueAt": { "required": true, "type": "null|string" },
+          "$.requests[].closeCause": {
+            "required": true,
+            "type": "null|string",
+            "values": [
+              "accepted",
+              "cancelled_by_admin",
+              "closed_at_renewal",
+              "closed_enrollment_ended",
+              "closed_renewal_off",
+              "closed_time_inactive",
+              "expired",
+              "refused_by_receiver",
+              "withdrawn"
+            ]
+          },
+          "$.requests[].closedAt": { "required": true, "type": "null|string" },
+          "$.requests[].createdAt": { "required": true, "type": "string" },
+          "$.requests[].id": { "required": true, "type": "string" },
+          "$.requests[].isCounted": { "required": true, "type": "boolean" },
+          "$.requests[].kind": {
+            "required": true,
+            "type": "string",
+            "values": ["next_add", "next_swap", "swap"]
+          },
+          "$.requests[].pausedAt": { "required": true, "type": "null|string" },
+          "$.requests[].proposed": { "required": true, "type": "object" },
+          "$.requests[].proposed.dayOfWeek": { "required": true, "type": "integer" },
+          "$.requests[].proposed.slotId": { "required": true, "type": "string" },
+          "$.requests[].proposed.startTimeLocal": { "required": true, "type": "string" },
+          "$.requests[].proposedActive": { "required": true, "type": "boolean" },
+          "$.requests[].replaced": { "required": true, "type": "null|object" },
+          "$.requests[].replaced.dayOfWeek": { "required": true, "type": "integer" },
+          "$.requests[].replaced.slotId": { "required": true, "type": "string" },
+          "$.requests[].replaced.startTimeLocal": { "required": true, "type": "string" },
+          "$.requests[].returnReason": { "required": true, "type": "null|string" },
+          "$.requests[].returnedAt": { "required": true, "type": "null|string" },
+          "$.requests[].returnedByAdminId": { "required": true, "type": "null|string" },
+          "$.requests[].sentBy": {
+            "required": true,
+            "type": "string",
+            "values": ["student", "teacher"]
+          },
+          "$.requests[].state": {
+            "required": true,
+            "type": "string",
+            "values": ["accepted", "cancelled", "expired", "open", "refused", "withdrawn"]
+          },
+          "$.terms": { "required": true, "type": "object" },
+          "$.terms.answerHours": { "required": true, "type": "integer" },
+          "$.terms.count": { "required": true, "type": "integer" },
+          "$.terms.graceMinutes": { "required": true, "type": "integer" },
+          "$.terms.waitDays": { "required": true, "type": "integer" },
+          "$.times": { "required": true, "type": "array" },
+          "$.times[]": { "type": "object" },
+          "$.times[].dayOfWeek": { "required": true, "type": "integer" },
+          "$.times[].enrollmentSlotId": { "required": true, "type": "null|string" },
+          "$.times[].heldUntilAt": { "required": true, "type": "null|string" },
+          "$.times[].position": { "required": true, "type": "integer" },
+          "$.times[].replacedAt": { "required": true, "type": "null|string" },
+          "$.times[].slotId": { "required": true, "type": "string" },
+          "$.times[].startTimeLocal": { "required": true, "type": "string" },
+          "$.times[].status": {
+            "required": true,
+            "type": "string",
+            "values": ["current", "held", "replaced"]
+          },
+          "$.timezone": { "required": true, "type": "string" }
+        }
+      },
       "freeOffers.countAgain": {
         "input": {
           "$": { "type": "object" },

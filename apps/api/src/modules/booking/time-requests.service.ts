@@ -146,6 +146,7 @@ import {
   SLOT_RELEASE_BUFFER_SETTING,
   slotReleaseBufferWeeks,
 } from './slot-occupancy.service.js';
+import { type AdminTimeRequestsRead, createAdminTimeRequestsRead } from './time-requests-admin.read.js';
 import {
   acceptedNextChangesOf,
   type AcceptedNextRow,
@@ -398,6 +399,8 @@ export interface TimeRequestAdmin {
     input: EnrollmentsReturnTimeRequestInput,
     live: Live,
   ): Promise<{ readonly answer: EnrollmentsTimeRequestActionOutput; readonly replayed: boolean }>;
+  /** 006:T045 (B-MW lane g; FR-785): the enrollment's times and every request (`time-requests-admin.read.ts`). */
+  timeRequests: AdminTimeRequestsRead['timeRequests'];
 }
 
 /** What one sweep step did to an open request. */
@@ -507,7 +510,10 @@ const isSubscription = (enrollment: RequestEnrollment): boolean =>
   enrollment.programmeState !== null &&
   SUBSCRIBED_STATES.has(enrollment.programmeState);
 
-class TimeRequests implements TimeRequestServices, TimeRequestAdmin, TimeRequestSweep {
+// 006:T045: the administrator's read lives in `time-requests-admin.read.ts` (`createTimeRequestAdmin`).
+class TimeRequests
+  implements TimeRequestServices, Omit<TimeRequestAdmin, 'timeRequests'>, TimeRequestSweep
+{
   readonly #dependencies: TimeRequestDependencies;
   readonly #store: TimeRequestStore;
   readonly #clock: (tx: Transaction) => Promise<Date>;
@@ -2044,7 +2050,12 @@ export function createTimeRequestAdmin(
   },
 ): TimeRequestAdmin {
   const requests = new TimeRequests(dependencies);
+  const read = createAdminTimeRequestsRead({
+    log: dependencies.log,
+    settings: dependencies.settings,
+  });
   return {
+    timeRequests: (tx, adminId, input) => read.timeRequests(tx, adminId, input),
     cancelTimeRequest: (tx, adminId, input, live) =>
       requests.cancelTimeRequest(tx, adminId, input, live),
     returnTimeRequest: (tx, adminId, input, live) =>

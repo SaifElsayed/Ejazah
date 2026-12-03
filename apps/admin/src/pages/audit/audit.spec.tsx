@@ -953,6 +953,32 @@ describe('006:T031, T032: the free offers’ and the excused release’s actions
   );
 });
 
+// 006:T045 (B-MW lane g; Q-e1-4, Q-g3; FR-785): the time requests' entries by name, each on the
+// enrollment: lane e1's cancel and return, and this lane's read of the times and requests.
+const B_MW_ACTIONS: readonly (readonly [string, string, string])[] = [
+  ['time_request.cancelled', 'إلغاء طلب تغيير موعد', 'Cancelled a time change request'],
+  [
+    'time_request.returned',
+    'استبعاد طلب تغيير موعد من العدّ',
+    'Excluded a time change request from the count',
+  ],
+  [
+    'time_requests.viewed',
+    'عرض مواعيد الاشتراك وطلبات تغييرها',
+    "Viewed an enrollment's times and change requests",
+  ],
+];
+
+describe('006:T045: the time requests’ actions by name', () => {
+  it.each(B_MW_ACTIONS)(
+    '%s reads «%s» and "%s", never the stored code',
+    (action, arText, enText) => {
+      expect(actionText(action, (key: MessageKey) => translate('ar', key))).toBe(arText);
+      expect(actionText(action, (key: MessageKey) => translate('en', key))).toBe(enText);
+    },
+  );
+});
+
 // 006:T031, T032 (B-FA; lane a's Q-a4, the owner's «موافق», 2026-12-01): the new entries' `after`
 // fields in words, in both languages. An excused release's `cap_piasters` reads as the cap then, in
 // pounds; a free offer's track, period, end reason and instants in words, its numbers with 0 as «no

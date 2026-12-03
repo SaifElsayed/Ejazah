@@ -275,6 +275,11 @@
           "endedOnDate": "Free assessment offer ended on the end date the administrator set",
           "allowanceReturned": "Return a student's free assessment",
           "allowanceCountedAgain": "Count a student's free assessment again"
+        },
+        "timeRequests": {
+          "cancelled": "Cancelled a time change request",
+          "excluded": "Excluded a time change request from the count",
+          "viewed": "Viewed an enrollment's times and change requests"
         }
       },
       "clearAll": "Clear all",
@@ -1693,7 +1698,82 @@
         "placeholder": "Student or teacher name"
       },
       "teacherFilterChip": "Teacher: {name}",
-      "title": "Enrollments and sessions"
+      "title": "Enrollments and sessions",
+      "times": {
+        "title": "Weekly times and change requests",
+        "lede": "Current times are the ones sessions are generated on. A replaced time that still has sessions on it stays held for this enrollment, hidden from others, until the last session on it ends; then it is freed.",
+        "rules": "The rules in force now: a swap request is answered within {hours, plural, one {# hour} other {# hours}}, and the sender may edit or withdraw it uncounted within {minutes, plural, one {# minute} other {# minutes}} of sending. Each party has {count, plural, one {# counted request} other {# counted requests}}, then waits {days, plural, one {# day} other {# days}} from the last before a new one. A next-month request stays open until the renewal opens.",
+        "timesTitle": "Times",
+        "requestsTitle": "Time change requests",
+        "requestsEmpty": "No requests on this enrollment.",
+        "day": "{day, select, 0 {Sunday} 1 {Monday} 2 {Tuesday} 3 {Wednesday} 4 {Thursday} 5 {Friday} 6 {Saturday} other {—}}",
+        "time": "{day} {time} · {city}",
+        "status": {
+          "current": "Current",
+          "held": "Replaced, still held",
+          "replaced": "Replaced, freed"
+        },
+        "heldUntil": "Replaced on {replaced}; held for this enrollment until {until}.",
+        "replacedAt": "Replaced on {replaced}; freed.",
+        "kind": {
+          "swap": "Swap {old} for {new}",
+          "nextSwap": "Next month: swap {old} for {new}",
+          "nextAdd": "Next month: add {new}"
+        },
+        "party": "{party, select, student {the student} teacher {the teacher} other {—}}",
+        "sent": "Sent by {party} on {when}",
+        "requestId": "Request no.: {id}",
+        "state": {
+          "open": "Open",
+          "accepted": "Accepted",
+          "refused": "Refused",
+          "withdrawn": "Withdrawn",
+          "expired": "Expired",
+          "cancelled": "Cancelled by an administrator"
+        },
+        "outcome": {
+          "due": "Waiting for an answer until {when}",
+          "paused": "The answer window has been paused since {when} while a party is suspended; it starts again in full when the suspension is lifted.",
+          "untilRenewal": "Stays open until the renewal opens.",
+          "accepted": "Accepted on {when}.",
+          "withdrawnCounted": "Withdrawn by its sender on {when}, after the edit window, so it counts.",
+          "withdrawnFree": "Withdrawn by its sender on {when}, within the edit window, so it does not count.",
+          "expired": "Closed automatically on {when} when the answer window ended; the proposed time was freed.",
+          "cancelled": "Cancelled by an administrator on {when}; the proposed time was freed. The reason is in the audit log.",
+          "refusedByReceiver": "Refused by {party} on {when}; the proposed time was freed.",
+          "closedEnrollmentEnded": "Closed automatically on {when} because the enrollment ended; the proposed time was freed.",
+          "closedTimeInactive": "Closed automatically on {when} because the teacher deactivated the proposed time.",
+          "closedRenewalOff": "Closed automatically on {when} because the renewal was turned off; the proposed time was freed.",
+          "closedAtRenewal": "Closed automatically on {when} when the renewal opened; the proposed time was freed and the enrollment renewed on its current times without this change.",
+          "refusedNoCause": "Closed on {when} without being accepted; the closing cause was not recorded."
+        },
+        "counted": "Counts against {party}",
+        "notCounted": "Not counted",
+        "excluded": "Excluded from {party}'s request count on {when}. Reason: {reason}",
+        "proposedInactive": "The time is no longer available",
+        "cancel": {
+          "action": "Cancel the request",
+          "title": "Cancel a time change request",
+          "effect": "The request closes at once and the proposed time is freed. It still counts against its sender; to exclude it from the count, use \"Exclude from the count\" after cancelling. A cancel cannot be undone, and it is recorded with its reason in the audit log.",
+          "reasonLabel": "Reason for cancelling",
+          "confirm": "Cancel the request"
+        },
+        "exclude": {
+          "action": "Exclude from the count",
+          "title": "Exclude the request from {party}'s request count",
+          "effect": "This request no longer counts against {party}, so their counted requests go down by one. The request's outcome and the times do not change. This cannot be undone, and it is recorded with its reason in the audit log.",
+          "reasonLabel": "Reason for excluding",
+          "confirm": "Exclude the request"
+        },
+        "refused": {
+          "notOpen": "This request is no longer open: it was answered or closed. Refresh the page. Nothing changed.",
+          "open": "The request is still open, so it cannot be excluded from the count before it closes. Nothing changed.",
+          "excluded": "This request was already excluded from the count. Nothing changed.",
+          "notCounted": "This request does not count: it was withdrawn within the edit window. Nothing changed.",
+          "notFound": "This request was not found. Nothing changed."
+        },
+        "footer": "Cancelling a request closes it and frees the proposed time; it still counts against its sender. Excluding it from the count takes it off its sender's request count and does not change its outcome. Each takes a mandatory reason, recorded in the audit log."
+      }
     },
     "gender": {
       "columns": {

@@ -155,3 +155,87 @@ describe('006:T041 enrollments.cancelTimeRequest and enrollments.returnTimeReque
     expect(written).toEqual([]);
   });
 });
+
+// 006:T045 (B-MW lane g; FR-785): `enrollments.timeRequests`, the administrator's read of an
+// enrollment's weekly times and every time request, audited `time_requests.viewed` on the enrollment.
+describe('006:T045 enrollments.timeRequests (FR-785)', () => {
+  const READ = {
+    enrollmentId: ENROLLMENT,
+    timezone: 'Africa/Cairo',
+    times: [
+      {
+        enrollmentSlotId: '0199d0a0-0000-7000-8000-0000000e8011',
+        slotId: '0199d0a0-0000-7000-8000-0000000e8012',
+        dayOfWeek: 4,
+        startTimeLocal: '18:00',
+        position: 1,
+        status: 'current',
+        replacedAt: null,
+        heldUntilAt: null,
+      },
+    ],
+    requests: [],
+    terms: { answerHours: 48, graceMinutes: 10, count: 2, waitDays: 7 },
+  } as const;
+
+  function reader(answer: typeof READ | Error) {
+    const reached: unknown[][] = [];
+    const contexts = adminContextsOver({
+      enrollmentTimeRequests: {
+        timeRequests: async (_tx: unknown, adminId: string, input: unknown) => {
+          reached.push([adminId, input]);
+          if (answer instanceof Error) throw answer;
+          return answer;
+        },
+      } as unknown as Actions,
+    });
+    return {
+      reached,
+      written: contexts.written,
+      as: (session: Parameters<typeof contexts.contextFor>[0]) =>
+        callerFor(contexts.contextFor(session)),
+    };
+  }
+
+  it('refuses an anonymous caller and an unverified second factor, reading nothing', async () => {
+    const { as, written, reached } = reader(READ);
+    const asked = { enrollmentId: ENROLLMENT };
+    expect((await shapeOf(as(null).enrollments.timeRequests(asked))).code).toBe('UNAUTHENTICATED');
+    expect(
+      (await shapeOf(as({ ...VERIFIED, mfaVerified: false }).enrollments.timeRequests(asked))).code,
+    ).toBe('MFA_REQUIRED');
+    expect(written).toEqual([]);
+    expect(reached).toEqual([]);
+  });
+
+  it('answers the read for the session’s administrator and audits time_requests.viewed on the enrollment', async () => {
+    const { as, written, reached } = reader(READ);
+    expect(await as(VERIFIED).enrollments.timeRequests({ enrollmentId: ENROLLMENT })).toEqual(READ);
+    expect(reached).toEqual([[SPEC_ADMIN, { enrollmentId: ENROLLMENT }]]);
+    expect(written).toEqual([
+      {
+        adminId: SPEC_ADMIN,
+        action: 'time_requests.viewed',
+        targetType: 'enrollment',
+        targetId: ENROLLMENT,
+      },
+    ]);
+  });
+
+  it('refuses an enrollment id that is not one VALIDATION_FAILED, reading and writing nothing', async () => {
+    const { as, written, reached } = reader(READ);
+    expect(
+      (await shapeOf(as(VERIFIED).enrollments.timeRequests({ enrollmentId: 'enrollment-1' }))).code,
+    ).toBe('VALIDATION_FAILED');
+    expect(written).toEqual([]);
+    expect(reached).toEqual([]);
+  });
+
+  it('answers the service’s NOT_FOUND and keeps no entry', async () => {
+    const { as, written } = reader(new DomainError('NOT_FOUND'));
+    expect(
+      (await shapeOf(as(VERIFIED).enrollments.timeRequests({ enrollmentId: ENROLLMENT }))).code,
+    ).toBe('NOT_FOUND');
+    expect(written).toEqual([]);
+  });
+});
