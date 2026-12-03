@@ -109,6 +109,12 @@ export interface EnrollmentTerms {
    * booking's side always answers it, and absent (a spec's terms) it is read as `[slotId]`.
    */
   readonly slotIds?: readonly string[];
+  /**
+   * 006:T041 (Q-e1-2; owner-decisions §H 59 group 3, §H 61): the weekly times a swap replaced that
+   * stay held (`held_until_at` after the database's clock: a session still stands on each), named only
+   * when there is one. Never offered; a remedy's or a make-up's date on one reads it (`weeklyTimeOn`).
+   */
+  readonly heldSlotIds?: readonly string[];
   /** `snapshot_track` (ADR 0018 D1). */
   readonly track: EnrollmentTrack;
   /** `snapshot_slot_timezone`, the zone every session of it is resolved in (R-TIME-2). */

@@ -124,11 +124,12 @@ export async function reservedTimesOf(
   const proposing = rows.filter(({ proposedDate }) => proposedDate !== null);
   const [slots, now] = await Promise.all([
     readEach<SlotRow>(
-      // 006:T039 (ADR 0028 D1): every current weekly time of each proposing enrollment.
+      // 006:T039 (ADR 0028 D1): every current weekly time of each proposing enrollment, and
+      // (006:T041, Q-e1-2) every replaced one still held.
       sortedUnique(
         proposing.flatMap(({ enrollmentId }) => {
           const one = terms.get(enrollmentId);
-          return one === undefined ? [] : weeklySlotIdsOf(one);
+          return one === undefined ? [] : [...weeklySlotIdsOf(one), ...(one.heldSlotIds ?? [])];
         }),
       ),
       (id) => store.slotOf(tx, id),
@@ -148,6 +149,7 @@ export async function reservedTimesOf(
         : weeklyTimeOn(
             weeklySlotIdsOf(enrollment).flatMap((id) => slots.get(id) ?? []),
             calendarDateOf(row.proposedDate),
+            (enrollment.heldSlotIds ?? []).flatMap((id) => slots.get(id) ?? []),
           );
     if (row.proposedDate !== null && slot !== undefined) {
       times.push({
