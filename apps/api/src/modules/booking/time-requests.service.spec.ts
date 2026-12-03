@@ -938,6 +938,19 @@ describe('006:T041 the sweep (DEC-125; §C3 24)', () => {
 // held, with the end of the hold) and the last accepted swap with the instant it applies from (the
 // accept plus `time_swap_start_hours`, 24 h here), so the phone shows the times, sends a swap, marks
 // the old time's sessions and fades the student's own times. Written before the fields, red first.
+// B-MW lane h, round 6 (the coordinator's item 1 after the return): «المتبقي لك: {left} من {total}».
+describe('programme.timeRequests.get’s requests left of the live count', () => {
+  it('answers the caller’s requests left in the cycle of time_request_count', async () => {
+    const world = newWorld();
+    const read = () => servicesOver(world).get(STUDENT, { enrollmentId: ENROLLMENT });
+    expect((await read()).requests).toEqual({ left: 2, total: 2 });
+    world.counted = [new Date('2026-08-01T10:00:00.000Z')];
+    expect((await read()).requests).toEqual({ left: 1, total: 2 });
+    world.counted = [new Date('2026-07-31T10:00:00.000Z'), new Date('2026-08-01T10:00:00.000Z')];
+    expect((await read()).requests).toEqual({ left: 0, total: 2 });
+  });
+});
+
 describe('006:T043/T044 programme.timeRequests.get’s times and last swap (Q-f1)', () => {
   // Accepted Monday 3 August 2026 at 10:00 UTC: Tuesday 18:00 → Thursday 18:00, the old time held
   // until the end of the last session left on it, Tuesday 4 August 19:00 in Cairo (16:00 UTC).

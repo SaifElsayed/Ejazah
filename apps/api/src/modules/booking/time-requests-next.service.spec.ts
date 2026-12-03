@@ -819,6 +819,36 @@ describe('006:T042 programme.timeRequests.nextMonth, the section (FR-778)', () =
     });
   });
 
+  // B-MW lane h, round 6 (the coordinator's item 2 after the return): each next-month time an
+  // accepted request brought names it, so the phone tells an add's time from a swap's new one.
+  it('marks each time an accepted change brought: the add’s, and the swap’s new one with its old', async () => {
+    const world = newWorld();
+    world.accepted = [
+      { requestId: id(31), kind: 'next_add', replacedSlotId: null, proposedSlotId: MON },
+      { requestId: id(32), kind: 'next_swap', replacedSlotId: TUE, proposedSlotId: THU },
+    ];
+    const section = await servicesOver(world).nextMonth(STUDENT, { enrollmentId: ENROLLMENT });
+    expect(section.times).toEqual([
+      {
+        slotId: THU,
+        dayOfWeek: 4,
+        startTimeLocal: '18:00',
+        acceptedChange: {
+          kind: 'next_swap',
+          requestId: id(32),
+          replaced: { slotId: TUE, dayOfWeek: 2, startTimeLocal: '18:00' },
+        },
+      },
+      { slotId: SAT, dayOfWeek: 6, startTimeLocal: '18:00' },
+      {
+        slotId: MON,
+        dayOfWeek: 1,
+        startTimeLocal: '17:00',
+        acceptedChange: { kind: 'next_add', requestId: id(31), replaced: null },
+      },
+    ]);
+  });
+
   it('an accepted add: 8 × 100 = 800 → 12 × 100 = 1,200 (the owner’s example)', async () => {
     const world = newWorld();
     world.accepted = [

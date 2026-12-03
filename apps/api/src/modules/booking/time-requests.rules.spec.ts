@@ -21,6 +21,7 @@ import {
   monthAnchorOf,
   monthAnchorsOf,
   nextAllowedAt,
+  requestsLeftOf,
   nextMonthStateOf,
   nextMonthTimesOf,
   nextMonthWindowOf,
@@ -432,6 +433,33 @@ describe('006:T041 nextAllowedAt: a party’s count and its wait (FR-783)', () =
     expect(nextAllowedAt(fourth, rule, new Date('2026-08-13T00:00:00Z'))?.toISOString()).toBe(
       '2026-08-19T00:00:00.000Z',
     );
+  });
+});
+
+// B-MW lane h, round 6 (the coordinator's item 1 after the return): the party's requests left in its
+// cycle, for «المتبقي لك: {left} من {total}», by nextAllowedAt's walk.
+describe('requestsLeftOf: the requests a party has left before the wait (FR-783)', () => {
+  const rule = { count: 2, waitDays: 7 };
+  const now = new Date('2026-08-05T00:00:00Z');
+
+  it('counts down the cycle: 2, then 1, then 0 while waiting', () => {
+    expect(requestsLeftOf([], rule, now)).toBe(2);
+    expect(requestsLeftOf([new Date('2026-08-01T00:00:00Z')], rule, now)).toBe(1);
+    const counted = [new Date('2026-08-01T00:00:00Z'), new Date('2026-08-03T09:00:00Z')];
+    expect(requestsLeftOf(counted, rule, now)).toBe(0);
+  });
+
+  it('is the whole count again at the wait’s end, and counts the new cycle from there', () => {
+    const counted = [new Date('2026-08-01T00:00:00Z'), new Date('2026-08-03T09:00:00Z')];
+    expect(requestsLeftOf(counted, rule, new Date('2026-08-10T09:00:00Z'))).toBe(2);
+    const third = [...counted, new Date('2026-08-11T00:00:00Z')];
+    expect(requestsLeftOf(third, rule, new Date('2026-08-12T00:00:00Z'))).toBe(1);
+  });
+
+  it('follows a lowered count: none left once the cycle holds as many', () => {
+    const counted = [new Date('2026-08-01T00:00:00Z'), new Date('2026-08-02T00:00:00Z')];
+    expect(requestsLeftOf(counted, { count: 3, waitDays: 7 }, now)).toBe(1);
+    expect(requestsLeftOf(counted.slice(0, 1), { count: 1, waitDays: 7 }, now)).toBe(0);
   });
 });
 

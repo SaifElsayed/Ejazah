@@ -184,6 +184,7 @@ import {
   nextMonthTimesOf,
   nextMonthWindowOf,
   nextSessionCountOf,
+  requestsLeftOf,
   type NextTime,
   type PlannedSession,
   SESSIONS_PER_TIME_A_MONTH,
@@ -821,6 +822,8 @@ class TimeRequests
       return {
         open: open === null ? null : await this.#viewOf(tx, enrollment, open, terms),
         nextAllowedAt: next?.toISOString() ?? null,
+        // B-MW lane h, round 6: «المتبقي لك: {left} من {total}», of the live count.
+        requests: { left: requestsLeftOf(counted, terms, now), total: terms.count },
         ...(await this.#timesRead(tx, enrollment)),
       };
     });
@@ -1157,7 +1160,25 @@ class TimeRequests
       sendable: state === 'open',
       opensAt: section.window.opensAt.toISOString(),
       cutoffAt: section.window.cutoffAt.toISOString(),
-      times: times.map(({ slotId }) => timeOf(this.#slotOf(slots, slotId))),
+      // B-MW lane h, round 6: a time an accepted change brought names it (an add's, a swap's new one).
+      times: times.map(({ slotId }) => {
+        const change = accepted.find(({ proposedSlotId }) => proposedSlotId === slotId);
+        return {
+          ...timeOf(this.#slotOf(slots, slotId)),
+          ...(change === undefined
+            ? {}
+            : {
+                acceptedChange: {
+                  kind: change.kind,
+                  requestId: change.requestId,
+                  replaced:
+                    change.replacedSlotId === null
+                      ? null
+                      : timeOf(this.#slotOf(slots, change.replacedSlotId)),
+                },
+              }),
+        };
+      }),
       cap: terms.cap,
       cut: cut.map(({ slotId }) => slotId),
       leaving: [...leaving],

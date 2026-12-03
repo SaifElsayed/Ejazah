@@ -134,6 +134,14 @@ export const timeRequestGetOutput = z.object({
   times: z.array(timeRequestEnrollmentTime).optional(),
   /** 006:T043/T044 (Q-f1): the last accepted swap, or null with none. Additive (R-API-9). */
   lastSwap: timeRequestLastSwap.nullable().optional(),
+  /**
+   * B-MW lane h, round 6: the caller's requests left before the wait (FR-783), of the live
+   * `time_request_count` (`total`): «المتبقي لك: {left} من {total}». Additive (R-API-9).
+   */
+  requests: z
+    .object({ left: z.int().nonnegative(), total: z.int().positive() })
+    .refine(({ left, total }) => left <= total, { message: 'left within total', path: ['left'] })
+    .exactOptional(),
 });
 
 /** `programme.timeRequests.options`: the times a swap of `replacedSlotId` may propose. */
@@ -293,7 +301,22 @@ export const timeRequestNextMonthOutput = z.object({
   sendable: z.boolean(),
   opensAt: z.iso.datetime().nullable(),
   cutoffAt: z.iso.datetime().nullable(),
-  times: z.array(timeRequestTime),
+  /**
+   * B-MW lane h, round 6: a time an accepted next-month request brought carries `acceptedChange`:
+   * its kind, its request, and on a swap the time it replaced (null on an add); absent on a current
+   * time. Additive (R-API-9).
+   */
+  times: z.array(
+    timeRequestTime.extend({
+      acceptedChange: z
+        .object({
+          kind: z.enum(['next_add', 'next_swap']),
+          requestId: z.uuid(),
+          replaced: timeRequestTime.nullable(),
+        })
+        .exactOptional(),
+    }),
+  ),
   cap: z.int().min(1).max(7),
   cut: z.array(z.uuid()),
   leaving: z.array(z.uuid()),

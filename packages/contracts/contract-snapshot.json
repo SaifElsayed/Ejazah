@@ -5967,6 +5967,9 @@
             "type": "string",
             "values": ["accepted", "cancelled", "expired", "open", "refused", "withdrawn"]
           },
+          "$.requests": { "type": "object" },
+          "$.requests.left": { "required": true, "type": "integer" },
+          "$.requests.total": { "required": true, "type": "integer" },
           "$.times": { "type": "array" },
           "$.times[]": { "type": "object" },
           "$.times[].dayOfWeek": { "required": true, "type": "integer" },
@@ -6017,6 +6020,20 @@
           "$.shown": { "required": true, "type": "boolean" },
           "$.times": { "required": true, "type": "array" },
           "$.times[]": { "type": "object" },
+          "$.times[].acceptedChange": { "type": "object" },
+          "$.times[].acceptedChange.kind": {
+            "required": true,
+            "type": "string",
+            "values": ["next_add", "next_swap"]
+          },
+          "$.times[].acceptedChange.replaced": { "required": true, "type": "null|object" },
+          "$.times[].acceptedChange.replaced.dayOfWeek": { "required": true, "type": "integer" },
+          "$.times[].acceptedChange.replaced.slotId": { "required": true, "type": "string" },
+          "$.times[].acceptedChange.replaced.startTimeLocal": {
+            "required": true,
+            "type": "string"
+          },
+          "$.times[].acceptedChange.requestId": { "required": true, "type": "string" },
           "$.times[].dayOfWeek": { "required": true, "type": "integer" },
           "$.times[].slotId": { "required": true, "type": "string" },
           "$.times[].startTimeLocal": { "required": true, "type": "string" },
@@ -6082,6 +6099,20 @@
           "$.shown": { "required": true, "type": "boolean" },
           "$.times": { "required": true, "type": "array" },
           "$.times[]": { "type": "object" },
+          "$.times[].acceptedChange": { "type": "object" },
+          "$.times[].acceptedChange.kind": {
+            "required": true,
+            "type": "string",
+            "values": ["next_add", "next_swap"]
+          },
+          "$.times[].acceptedChange.replaced": { "required": true, "type": "null|object" },
+          "$.times[].acceptedChange.replaced.dayOfWeek": { "required": true, "type": "integer" },
+          "$.times[].acceptedChange.replaced.slotId": { "required": true, "type": "string" },
+          "$.times[].acceptedChange.replaced.startTimeLocal": {
+            "required": true,
+            "type": "string"
+          },
+          "$.times[].acceptedChange.requestId": { "required": true, "type": "string" },
           "$.times[].dayOfWeek": { "required": true, "type": "integer" },
           "$.times[].slotId": { "required": true, "type": "string" },
           "$.times[].startTimeLocal": { "required": true, "type": "string" },

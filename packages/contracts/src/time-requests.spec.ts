@@ -284,6 +284,43 @@ describe('006:T042 programme.timeRequests, the next month', () => {
     ).toBe(false);
   });
 
+  // B-MW lane h, round 6 (the coordinator’s items after the return): additive, both optional.
+  it('answers the requests left within the count, and a next-month time’s accepted change', () => {
+    const base = { open: null, nextAllowedAt: null };
+    expect(timeRequestGetOutput.parse({ ...base, requests: { left: 1, total: 2 } }).requests).toEqual({
+      left: 1,
+      total: 2,
+    });
+    expect(timeRequestGetOutput.safeParse({ ...base, requests: { left: 3, total: 2 } }).success).toBe(
+      false,
+    );
+    expect(timeRequestGetOutput.safeParse({ ...base, requests: { left: 0, total: 0 } }).success).toBe(
+      false,
+    );
+    const old = { slotId: OLD, dayOfWeek: 2, startTimeLocal: '18:00' };
+    const swapped = {
+      slotId: NEW,
+      dayOfWeek: 4,
+      startTimeLocal: '18:00',
+      acceptedChange: { kind: 'next_swap', requestId: ENROLLMENT, replaced: old },
+    };
+    const section = {
+      shown: true,
+      sendable: true,
+      opensAt: '2026-12-20T16:45:00.000Z',
+      cutoffAt: '2026-12-25T16:00:00.000Z',
+      times: [swapped, old],
+      cap: 3,
+      cut: [],
+      leaving: [],
+      current: null,
+      next: null,
+    };
+    expect(timeRequestNextMonthOutput.parse(section)).toEqual(section);
+    const returned = { ...swapped, acceptedChange: { ...swapped.acceptedChange, kind: 'next_return' } };
+    expect(timeRequestNextMonthOutput.safeParse({ ...section, times: [returned] }).success).toBe(false);
+  });
+
   // 006:T042 (§C2 16; §H 59 (1); red first): the student's removal, the whole set of his times
   // leaving at once (none: every time taken back), keyed, the times distinct.
   it('takes the student’s leaving times as one set, keyed', () => {

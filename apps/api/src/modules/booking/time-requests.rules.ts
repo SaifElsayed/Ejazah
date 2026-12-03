@@ -250,6 +250,30 @@ export function nextAllowedAt(
   return until !== null && now.getTime() < until.getTime() ? until : null;
 }
 
+/**
+ * B-MW lane h, round 6: the requests a party has left before the wait, by `nextAllowedAt`'s walk of
+ * its counted requests in cycles of `count`: none while it waits, the whole count once the wait is
+ * over, otherwise `count` less those in the cycle (never below none, a count lowered meanwhile).
+ */
+export function requestsLeftOf(
+  counted: readonly Date[],
+  rule: { readonly count: number; readonly waitDays: number },
+  now: Date,
+): number {
+  let inCycle = 0;
+  let until: Date | null = null;
+  for (const at of counted.toSorted((one, other) => one.getTime() - other.getTime())) {
+    if (until !== null && at.getTime() >= until.getTime()) {
+      inCycle = 0;
+      until = null;
+    }
+    inCycle += 1;
+    if (inCycle >= rule.count) until = new Date(addDays(at, rule.waitDays));
+  }
+  if (until === null) return Math.max(rule.count - inCycle, 0);
+  return now.getTime() < until.getTime() ? 0 : rule.count;
+}
+
 // 006:T042 of specs/006-programme (B-MW lane e2; SRS DEC-124; FR-778, FR-780, FR-781; owner-decisions
 // §C2 15 to 17, §D 26, §G 36): the next month at a recitation renewal, pure.
 //
