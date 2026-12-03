@@ -14,9 +14,10 @@ on:
     branches: [develop, main]
 
 # The owner's word (2026-12-03): a new push to a pull request cancels that pull request's run still in
-# progress, so no minutes go to a run already replaced. Runs on develop and main are never cancelled.
+# progress, so no minutes go to a run already replaced. A run on develop or main gets a group of its own
+# (its run id), so none is cancelled, even pending (PR #167 r7, Minor 1).
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -358,7 +359,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # The API's build compiles against the generated client's types (T102).
       - run: pnpm db:generate
+      # B-MW (PR #167 run 47187987331, the owner's word): the API's `tsc -p` ran out of Node's default
+      # heap (about 2 GB on the private runner); 4 GB, as built-entrypoints.spec.ts gives the same build.
       - run: pnpm build
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
 
   secret-scan:
     # Independent of the pre-commit hook on purpose (SC-010). Scans full history including specs/.
