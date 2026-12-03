@@ -12,6 +12,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { publicConfigOutput } from './platform.js';
+import { programmeGetOutput } from './programme.js';
 import { teacherSlot } from './slots.js';
 import { timeRequestGetOutput, timeRequestNextMonthOutput } from './time-requests.js';
 
@@ -172,5 +173,22 @@ describe('teacher.slots.list’s requestHold (Q-h1)', () => {
 
   it('is optional, so an older answer still parses (R-API-9)', () => {
     expect(teacherSlot.parse(slot)).not.toHaveProperty('requestHold');
+  });
+});
+
+// B-MW lane h, Q-h2 (owner-decisions §H 68 (4); lane f's Q-f3): the assessment's fee as paid, which the
+// offer and the months split deduct; 0 where it was free or there was none. Additive (R-API-9).
+describe('programme.get’s assessmentPaid_piasters (Q-h2)', () => {
+  const fee = () => programmeGetOutput.shape.assessmentPaid_piasters;
+
+  it('carries a whole number of piasters, 0 included, never negative or a fraction', () => {
+    expect(fee().safeParse(50_000).success).toBe(true);
+    expect(fee().safeParse(0).success).toBe(true);
+    expect(fee().safeParse(-1).success).toBe(false);
+    expect(fee().safeParse(0.5).success).toBe(false);
+  });
+
+  it('is optional, so an older answer still parses (R-API-9)', () => {
+    expect(fee().safeParse(undefined).success).toBe(true);
   });
 });

@@ -27,6 +27,7 @@ import type {
 } from '@ijazah/contracts';
 // 003:T110: the case's amount, the monitor's third read.
 import type { PaymentsCaseAmountOutput } from '@ijazah/contracts/admin';
+import type { Piasters } from '@ijazah/money';
 
 import type { ColumnCipher, EncryptedColumn } from '../../platform/crypto/encryption.js';
 import type { Database, Transaction } from '../../platform/db/prisma.repository.js';
@@ -48,7 +49,7 @@ import {
   markPayoutVerified,
   payoutRefHash,
 } from '../identity/index.js';
-import type { PaymentGateway } from './checkout.repository.js';
+import { assessmentOrderOf, type PaymentGateway } from './checkout.repository.js';
 import { type CheckoutStudent, CheckoutService, checkoutStepsOver } from './checkout.service.js';
 import { type ConfirmationQueue, OrderEventsService } from './order-events.service.js';
 import { caseAmount } from './case-amount.service.js';
@@ -517,3 +518,12 @@ export {
   heldOrdersOf,
   payableProgrammeOrderAmong,
 } from './checkout.repository.js';
+
+/**
+ * B-MW lane h (Q-h2 / Q-h4 (a); owner-decisions §H 68): what the student paid for the assessment, its
+ * processed order's gross, that `programme.get` answers; bound by `main.ts` into booking's reads
+ * (booking imports no payments). Asked only of a paid assessment, which has one.
+ */
+export async function assessmentPaidOf(tx: Transaction, enrollmentId: string): Promise<Piasters> {
+  return (await assessmentOrderOf(tx, enrollmentId)).gross_piasters;
+}

@@ -47,7 +47,7 @@ export interface AdminTimeRow {
 export interface AdminRequestRow {
   readonly id: string;
   readonly sentBy: TimeRequestSender;
-  readonly kind: 'swap' | 'next_add' | 'next_swap';
+  readonly kind: 'swap' | 'next_add' | 'next_swap' | 'next_return';
   readonly replacedSlotId: string | null;
   readonly proposedSlotId: string;
   readonly state: 'open' | 'accepted' | 'refused' | 'withdrawn' | 'expired' | 'cancelled';
@@ -63,6 +63,8 @@ export interface AdminRequestRow {
   /** B-MW lane h (§H 66 (3)): the student's undo of an accepted next-month change (rule 105). */
   readonly undoneAt: Date | null;
   readonly undoCause: TimeRequestUndoCause | null;
+  /** §H 67 (ERD §15 rule 106): the accepted swap a return returns from; null otherwise. */
+  readonly returnsRequestId: string | null;
   readonly createdAt: Date;
 }
 
@@ -200,6 +202,7 @@ function requestOf(row: AdminRequestRow, slots: ReadonlyMap<string, SlotRow>): R
     proposedActive: proposed.isActive,
     undoneAt: row.undoneAt?.toISOString() ?? null,
     undoCause: row.undoCause,
+    returnsRequestId: row.returnsRequestId,
   };
 }
 

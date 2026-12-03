@@ -19,6 +19,7 @@ import {
   createProgrammeAdminReads,
 } from '../../apps/api/src/modules/booking/index';
 import {
+  assessmentPaidOf,
   createProgrammePayee,
   enrollmentOrdersOf,
   programmeCardOf,
@@ -110,6 +111,8 @@ function bookingServices(mode: 'test' | 'live') {
       payee: createProgrammePayee({ paymentMode: mode, cipher }),
       monthOrders: programmeMonthOrdersOf,
       cardOf: programmeCardOf,
+      // B-MW lane h (Q-h2): the paid assessment's fee as paid, as `main.ts` binds it.
+      assessmentPaidOf,
     },
   });
 }
@@ -281,6 +284,9 @@ describe('programme.get over the real tables (006:T018, FR-726)', () => {
     const teacher = await reads.get(w.teacherId, { enrollmentId: w.enrollmentId });
     expect(teacher.card).toBeNull();
     expect(JSON.stringify(teacher)).not.toMatch(/4242|Visa/);
+    // B-MW lane h (Q-h2 / Q-h4 (a)): the processed assessment order's gross, to both parties.
+    expect(student.assessmentPaid_piasters).toBe(25_000);
+    expect(teacher.assessmentPaid_piasters).toBe(25_000);
   });
 
   it('answers anyone but the two parties NOT_FOUND, as an unknown enrollment', async () => {

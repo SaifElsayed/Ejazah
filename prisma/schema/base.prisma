@@ -424,11 +424,14 @@ enum NotHeldAnswer {
 // 006:T036 (B-MW; ADR 0028 D3; SRS DEC-123 to DEC-125; ERD changelog row 94, §15 rules 97 to 99):
 // what a time request asks. `swap`, a mid-subscription swap of one weekly time for one of the
 // teacher's free regular times (either party, both tracks); `next_add` and `next_swap`, adding or
-// swapping a time for the next month at a recitation renewal.
+// swapping a time for the next month at a recitation renewal. §H 67 (B-MW lane h; ERD changelog row
+// 101, §15 rule 106): `next_return`, the student's return from an accepted `next_swap` to the time it
+// replaced, answered by the teacher.
 enum TimeRequestKind {
   swap
   next_add
   next_swap
+  next_return
 
   @@map("time_request_kind")
 }
@@ -466,9 +469,12 @@ enum TimeRequestCloseCause {
 }
 
 // Finding 3 (a1) of B-MW (lane h; owner-decisions §H 63 (1); ERD changelog row 100, §15 rule 105):
-// why an accepted next-month request was undone. Additive: a later cause is a new value.
+// why an accepted next-month request was undone. Additive: a later cause is a new value. §H 67
+// (changelog row 101): `returned_by_request`, a `next_swap` undone by the teacher's accept of the
+// student's return.
 enum TimeRequestUndoCause {
   removed_by_student
+  returned_by_request
 
   @@map("time_request_undo_cause")
 }

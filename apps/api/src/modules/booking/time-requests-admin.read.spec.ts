@@ -83,6 +83,7 @@ function request(n: number, more: Partial<AdminRequestRow> = {}): AdminRequestRo
     returnReason: null,
     undoneAt: null,
     undoCause: null,
+    returnsRequestId: null,
     createdAt: SENT[n] ?? NOW,
     ...more,
   };
@@ -256,6 +257,7 @@ describe('006:T045 the administrator’s read of an enrollment’s times and req
       proposedActive: false,
       undoneAt: null,
       undoCause: null,
+      returnsRequestId: null,
     });
     expect(answer.requests[1]).toMatchObject({
       state: 'withdrawn',

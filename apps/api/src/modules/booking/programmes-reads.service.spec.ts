@@ -180,6 +180,8 @@ function paymentsOf(overrides: Partial<ProgrammeReadPayments> = {}): ProgrammeRe
   return {
     payee: { unverifiedInLiveMode: async () => false },
     monthOrders: async () => ({ ...NO_ORDERS, cardSaved: true }),
+    // B-MW lane h, Q-h2 (§H 68 (4)): the processed assessment order's gross, 500 EGP.
+    assessmentPaidOf: async () => piasters(50_000),
     // A stand-in that knows more than it should say: the read hands on last4 and brand alone.
     cardOf: async () =>
       ({ last4: '4242', brand: 'Visa', token: 'placeholder-card-token' }) as {
@@ -245,6 +247,8 @@ describe('programme.get (006:T018, FR-726)', () => {
       // B-FA lane x (rule d; Q-p3).
       assessmentKind: 'paid',
       refundRequestOpen: false,
+      // B-MW lane h, Q-h2 (rule d).
+      assessmentPaid_piasters: piasters(50_000),
     });
   });
 
@@ -968,6 +972,37 @@ describe('a claim holds the outcome for at most the answer hours, per reader (00
 //   - Q-p3: `programme.get`'s assessment kind (both parties) and `refundRequestOpen` (the student's,
 //     `programme.requestRefund`'s own read; false to the teacher);
 //   - Q-a1: `programmes.get`'s assessment kind, free return, both postponements and the claim.
+
+// B-MW lane h, Q-h2 (owner-decisions §H 66 (2), §H 68 (4); lane f's Q-f3): the assessment's fee as
+// paid, which the offer and the months split deduct (SRS DEC-117: 10,000 − 500 = 9,500): the processed
+// assessment order's gross where the assessment was paid, 0 where it was free or there was none (no
+// such order, so none is asked for), to both parties.
+describe('programme.get’s assessment fee as paid (Q-h2)', () => {
+  const asked: string[] = [];
+  const payments = paymentsOf({
+    assessmentPaidOf: async (_tx, enrollmentId) => {
+      asked.push(enrollmentId);
+      return piasters(50_000);
+    },
+  });
+
+  it('answers both parties the paid assessment order’s gross', async () => {
+    asked.length = 0;
+    expect((await read(STUDENT, { payments })).assessmentPaid_piasters).toBe(50_000);
+    expect((await read(TEACHER, { payments })).assessmentPaid_piasters).toBe(50_000);
+    expect(asked).toEqual([ENROLLMENT, ENROLLMENT]);
+  });
+
+  it.each(['free', 'none'] as const)(
+    'answers 0 where the assessment was %s, asking payments nothing',
+    async (kind) => {
+      asked.length = 0;
+      const store = readStoreOf({ viewOf: async () => ({ ...VIEW, assessmentKind: kind }) });
+      expect((await read(STUDENT, { store, payments })).assessmentPaid_piasters).toBe(0);
+      expect(asked).toEqual([]);
+    },
+  );
+});
 
 describe('programme.get’s assessment fields (B-FA lane x, Q-p3)', () => {
   const awaiting: ProgrammeView = {

@@ -56,7 +56,7 @@ import {
   unusedTeacherProfileServices,
   unusedVerificationServices,
 } from '../../apps/api/src/surfaces/services.fixtures.js';
-import { programmeOfferAmounts } from '../../packages/money/src/index.js';
+import { piasters, programmeOfferAmounts } from '../../packages/money/src/index.js';
 import { addDays, addMinutes } from '../../packages/time/src/index.js';
 import { directions, expectAnswersAsNonexistent } from './procedure-harness.js';
 
@@ -127,6 +127,8 @@ function programmeOn(tx: Transaction) {
         payee: { unverifiedInLiveMode: async () => payeeUnverified },
         monthOrders: async () => Promise.reject(new Error('no month to pay here')),
         cardOf: async () => null,
+        // B-MW lane h (Q-h2; rule d): no assessment order is seeded; the fee is not under test.
+        assessmentPaidOf: async () => piasters(0),
       },
     },
   });

@@ -97,6 +97,7 @@ function TimesDetail({ times }: { readonly times: EnrollmentTimes }) {
                 <RequestRow
                   key={request.id}
                   request={request}
+                  returned={times.requests.find(({ id }) => id === request.returnsRequestId)}
                   zone={times.timezone}
                   onCancel={() => setOpened({ action: 'cancel', request })}
                   onReturn={() => setOpened({ action: 'return', request })}
@@ -145,11 +146,14 @@ function TimeRow({ time, zone }: { readonly time: AdminTime; readonly zone: stri
 
 function RequestRow({
   request,
+  returned,
   zone,
   onCancel,
   onReturn,
 }: {
   readonly request: AdminTimeRequest;
+  /** §H 67: the swap a return names, from the same list. */
+  readonly returned: AdminTimeRequest | undefined;
   readonly zone: string;
   readonly onCancel: () => void;
   readonly onReturn: () => void;
@@ -162,7 +166,7 @@ function RequestRow({
   return (
     <li className="stack gap-1 text-callout">
       <span className="row wrap gap-2">
-        <strong>{requestTitle(request, zone, t, locale)}</strong>
+        <strong>{requestTitle(request, zone, t, locale, returned)}</strong>
         <Badge label={t(state.label)} tone={state.tone} />
         <Badge
           label={
@@ -175,7 +179,7 @@ function RequestRow({
         {request.proposedActive ? null : (
           <Badge label={t('admin.enrollments.times.proposedInactive')} tone="warning" />
         )}
-        {request.undoCause === null || request.undoCause === undefined ? null : (
+        {request.undoCause !== 'removed_by_student' ? null : (
           <Badge label={t('admin.enrollments.times.undoneBadge')} tone="neutral" />
         )}
       </span>
@@ -186,7 +190,7 @@ function RequestRow({
         })}
       </span>
       <span>{outcomeOf(request, t, locale, panelZone)}</span>
-      {request.undoCause === null || request.undoCause === undefined ? null : (
+      {request.undoCause === null ? null : (
         <span className="tone-muted">{t(UNDO_CAUSE[request.undoCause])}</span>
       )}
       {request.returnedAt === null ? null : (

@@ -58,6 +58,10 @@ describe('programme.get through the programme services (006:T018)', () => {
             throw new Error('not reached');
           },
           cardOf: async () => null,
+          // B-MW lane h (Q-h2; rule d): no paid assessment is read here.
+          assessmentPaidOf: async () => {
+            throw new Error('not reached');
+          },
         },
       },
       asked,

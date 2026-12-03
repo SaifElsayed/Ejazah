@@ -46,7 +46,7 @@ export interface TimeRequestRow {
   readonly id: string;
   readonly enrollmentId: string;
   readonly sentBy: TimeRequestSender;
-  readonly kind: 'swap' | 'next_add' | 'next_swap';
+  readonly kind: 'swap' | 'next_add' | 'next_swap' | 'next_return';
   readonly replacedEnrollmentSlotId: string | null;
   /** The replaced row's slot, null on a next-month add. */
   readonly replacedSlotId: string | null;
@@ -58,6 +58,10 @@ export interface TimeRequestRow {
   readonly closedAt: Date | null;
   readonly returnedAt: Date | null;
   readonly createdAt: Date;
+  /** §H 67 (ERD §15 rule 106): the accepted `next_swap` a `next_return` returns from; null otherwise. */
+  readonly returnsRequestId: string | null;
+  /** Finding 3 (a1) (rule 105): when an accepted next-month change was undone; null otherwise. */
+  readonly undoneAt: Date | null;
 }
 
 interface RequestColumns extends Omit<TimeRequestRow, 'replacedSlotId' | 'sentBy'> {
@@ -125,6 +129,8 @@ async function requestWhere(
       closedAt: true,
       returnedAt: true,
       createdAt: true,
+      returnsRequestId: true,
+      undoneAt: true,
       replacedEnrollmentSlot: { select: { slotId: true } },
     },
   });
@@ -205,7 +211,8 @@ export async function acceptedSwapsOf(
 
 /**
  * A new open request, its id: a `swap` (the default) or, 006:T042, a next-month `next_add` (no
- * replaced time, rule 98) or `next_swap`.
+ * replaced time, rule 98) or `next_swap`; §H 67, a `next_return` naming the swap it returns from
+ * (rule 106).
  */
 export async function insertTimeRequest(
   tx: Pick<Client, 'enrollmentTimeRequest'>,
@@ -218,6 +225,7 @@ export async function insertTimeRequest(
     readonly kind?: TimeRequestRow['kind'];
     readonly replacedEnrollmentSlotId: string | null;
     readonly proposedSlotId: string;
+    readonly returnsRequestId?: string | null;
     readonly answerDueAt: Date | null;
     readonly pausedAt: Date | null;
     readonly createdAt: Date;
@@ -265,7 +273,7 @@ export async function acceptedNextChangesOf(
     },
   });
   return rows.flatMap(({ id, kind, proposedSlotId, replacedEnrollmentSlot }) =>
-    kind === 'swap'
+    kind === 'swap' || kind === 'next_return'
       ? []
       : [
           {
@@ -335,7 +343,7 @@ export async function undoneNextChangesOf(
   });
   return rows.flatMap(
     ({ id, kind, proposedSlotId, undoneAt, undoCause, replacedEnrollmentSlot }) =>
-      kind === 'swap' || undoneAt === null || undoCause === null
+      kind === 'swap' || kind === 'next_return' || undoneAt === null || undoCause === null
         ? []
         : [
             {
@@ -568,19 +576,18 @@ export async function adminTimeRequestsOf(
       undoneAt: true,
       undoCause: true,
       createdAt: true,
+      returnsRequestId: true,
       replacedEnrollmentSlot: { select: { slotId: true } },
     },
   });
-  return rows.map(
-    ({ closeCause, returnedByAdminId, returnReason, undoneAt, undoCause, ...row }) => {
-      const {
-        enrollmentId: _enrollment,
-        replacedEnrollmentSlotId: _row,
-        ...request
-      } = requestOf(row);
-      return { ...request, closeCause, returnedByAdminId, returnReason, undoneAt, undoCause };
-    },
-  );
+  return rows.map(({ closeCause, returnedByAdminId, returnReason, undoCause, ...row }) => {
+    const {
+      enrollmentId: _enrollment,
+      replacedEnrollmentSlotId: _row,
+      ...request
+    } = requestOf(row);
+    return { ...request, closeCause, returnedByAdminId, returnReason, undoCause };
+  });
 }
 
 /**

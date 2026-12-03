@@ -14,7 +14,7 @@ import { inBothLocales, mutation, query, refusal } from '../../test/app-harness'
 import { renderPiece } from '../_shared/piece-harness';
 import type { AdminTimeRequest, EnrollmentTimes } from './queries';
 import { TimesSection } from './TimesSection';
-import { instant } from './words';
+import { instant, weeklyTime } from './words';
 
 afterEach(() => setLocale('ar'));
 
@@ -56,6 +56,8 @@ function request(n: number, more: Partial<AdminTimeRequest> = {}): AdminTimeRequ
     proposedActive: true,
     undoneAt: null,
     undoCause: null,
+    // §H 67 (lane h; rule d): a return names the swap it returns from.
+    returnsRequestId: null,
     ...more,
   };
 }
@@ -331,6 +333,57 @@ describe('006:T045 an enrollment’s times and requests (FR-785)', () => {
           ),
         ).toBeTruthy();
         expect(plain.queryByText(t('admin.enrollments.times.undoneBadge'))).toBeNull();
+      },
+    );
+  });
+
+  // §H 67 (B-MW lane h; owner-decisions §H 69, the three admin strings): a return's title, and the
+  // swap it undid with its outcome and cause; the student's-removal badge stays off it.
+  it('names a return from a next-month swap, and the swap it undid with both instants and the cause', async () => {
+    const swap = request(2, {
+      kind: 'next_swap',
+      replaced: time(TUE, 2),
+      proposed: time(THU, 4),
+      state: 'accepted',
+      closeCause: 'accepted',
+      undoneAt: '2027-02-06T12:00:00.000Z',
+      undoCause: 'returned_by_request',
+    });
+    const back = request(1, {
+      kind: 'next_return',
+      replaced: null,
+      proposed: time(TUE, 2),
+      state: 'accepted',
+      closeCause: 'accepted',
+      closedAt: '2027-02-06T12:00:00.000Z',
+      returnsRequestId: swap.id,
+    });
+    await inBothLocales(
+      () => open(fakeApi({ ...TIMES, requests: [swap, back] })),
+      async (t, locale) => {
+        await screen.findByText(t('admin.enrollments.times.title'));
+        const row = within(rowOf(back.id, locale));
+        expect(
+          row.getByText(
+            t('admin.enrollments.times.kind.nextReturn', {
+              old: weeklyTime(time(TUE, 2), ZONE, t, locale),
+              new: weeklyTime(time(THU, 4), ZONE, t, locale),
+            }),
+          ),
+        ).toBeTruthy();
+        const undone = within(rowOf(swap.id, locale));
+        expect(
+          undone.getByText(
+            t('admin.enrollments.times.outcome.acceptedThenReturned', {
+              accepted: at('2027-02-05T10:00:00.000Z', locale),
+              undone: at('2027-02-06T12:00:00.000Z', locale),
+            }),
+          ),
+        ).toBeTruthy();
+        expect(
+          undone.getByText(t('admin.enrollments.times.undoCause.returned_by_request')),
+        ).toBeTruthy();
+        expect(undone.queryByText(t('admin.enrollments.times.undoneBadge'))).toBeNull();
       },
     );
   });
