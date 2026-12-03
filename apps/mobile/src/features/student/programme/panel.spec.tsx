@@ -810,8 +810,7 @@ describe('the offer’s weekly times (006:T043; Q-f4)', () => {
   });
 
   it.each<[string, Partial<ProgrammeGetOutput>]>([
-    // Lane h makes the field nullable (null: unknown); the cast goes once that lands here.
-    ['null', { assessmentPaid_piasters: null } as unknown as Partial<ProgrammeGetOutput>],
+    ['null', { assessmentPaid_piasters: null }],
     ['absent', {}],
   ])('no amounts while the fee as paid is %s, the sessions kept', async (_case, paid) => {
     timesOf(sunday, tuesday, thursday);
