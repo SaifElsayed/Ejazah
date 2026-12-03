@@ -217,6 +217,7 @@ const SUBSCRIBED_STATES: ReadonlySet<string> = new Set(['active', 'paused']);
 
 /** Every refusal's cause (the contract's `timeRequestRefusal`, `timeRequestAdminRefusal`). */
 type Refusal =
+  | 'open_matter'
   | 'not_in_subscription'
   | 'feature_off'
   | 'time_request_open'
@@ -1663,6 +1664,17 @@ class TimeRequests
     const current = await this.#currentTimes(tx, enrollment, proposal.materialize, slots);
     const replaced = current.find(({ slotId }) => slotId === proposal.replacedSlotId);
     if (replaced === undefined) throw this.#refused(ids, 'time_not_held');
+    // PR #167 r1 Minor 1: a time an accepted next-month swap already replaces stays until the
+    // renewal, or the next month would drop that change silently (`nextMonthTimesOf`). An open
+    // next-month request cannot be beside a swap: one request is open at a time.
+    const nextChanges = await this.#store.acceptedNextChanges(tx, enrollment.id);
+    if (
+      nextChanges.some(
+        ({ kind, replacedSlotId }) => kind === 'next_swap' && replacedSlotId === replaced.slotId,
+      )
+    ) {
+      throw this.#refused(ids, 'open_matter');
+    }
     const proposed = slots.get(proposal.proposedSlotId);
     if (
       proposed === undefined ||

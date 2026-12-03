@@ -13,6 +13,7 @@ import type { SlotRow } from '../catalog/index.js';
 import type { SessionTime, SwapSession, SwapSessionMove } from '../sessions/index.js';
 import type { EnrollmentTime } from './enrollment-slots.repository.js';
 import type {
+  AcceptedNextRow,
   AcceptedSwapRow,
   RequestEnrollment,
   TimeRequestRow,
@@ -106,6 +107,8 @@ interface World {
   requests: TimeRequestRow[];
   /** 006:T043/T044 (lane h, Q-f1): the accepted swaps, oldest first. */
   swaps: AcceptedSwapRow[];
+  /** PR #167 r1 Minor 1: the accepted, not undone, next-month changes; none unless set. */
+  nextAccepted?: AcceptedNextRow[];
   counted: Date[];
   taken: Set<string>;
   busy: SessionTime[];
@@ -309,7 +312,7 @@ function servicesOver(world: World) {
         .map(({ id: one, enrollmentId }) => ({ id: one, enrollmentId })),
     // 006:T042 (lane e2): the next month's reads, unused by the swap's cases.
     renewalSource: async () => null,
-    acceptedNextChanges: async () => [],
+    acceptedNextChanges: async () => world.nextAccepted ?? [],
     packageOf: async () => null,
   };
   const values: Readonly<Record<string, number>> = {
@@ -518,6 +521,32 @@ describe('006:T041 programme.timeRequests.send', () => {
       await refusalOf(servicesOver(world).send(STUDENT, { ...SEND, ...change }, live(world))),
     ).toEqual(['CONFLICT', cause]);
     expect(writes(world)).toEqual([]);
+  });
+
+  // PR #167 r1 Minor 1 (Saif): a time an accepted next-month swap already replaces is not swapped
+  // mid-month, or the next month would drop that change silently (`nextMonthTimesOf`).
+  it('refuses open_matter on a time an accepted next-month swap replaces, writing nothing', async () => {
+    const world = newWorld();
+    world.nextAccepted = [
+      { requestId: id(41), kind: 'next_swap', replacedSlotId: TUE, proposedSlotId: SAT_LATE },
+    ];
+    expect(await refusalOf(servicesOver(world).send(STUDENT, SEND, live(world)))).toEqual([
+      'CONFLICT',
+      'open_matter',
+    ]);
+    expect(writes(world)).toEqual([]);
+  });
+
+  it('sends where the accepted next-month change is an add, or a swap of another time', async () => {
+    for (const change of [
+      { requestId: id(41), kind: 'next_add', replacedSlotId: null, proposedSlotId: SAT_LATE },
+      { requestId: id(42), kind: 'next_swap', replacedSlotId: SAT, proposedSlotId: SAT_LATE },
+    ] as const) {
+      const world = newWorld();
+      world.nextAccepted = [change];
+      const { request } = await servicesOver(world).send(STUDENT, SEND, live(world));
+      expect(request.state).toBe('open');
+    }
   });
 
   it('counts the replaced time’s day as free (§C1 10)', async () => {

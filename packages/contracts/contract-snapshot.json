@@ -216,6 +216,7 @@
       "timeRequestRefusal": [
         "feature_off",
         "not_in_subscription",
+        "open_matter",
         "swap_time_not_offered",
         "time_not_held",
         "time_request_expired",

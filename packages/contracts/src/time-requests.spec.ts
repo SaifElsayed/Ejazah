@@ -109,6 +109,11 @@ describe('006:T041 programme.timeRequests (user surface)', () => {
       ]),
     );
   });
+
+  // PR #167 r1 Minor 1: a time an accepted next-month swap replaces is not swapped mid-month.
+  it('names open_matter, a time an accepted next-month swap replaces', () => {
+    expect(timeRequestRefusal.options).toContain('open_matter');
+  });
 });
 
 describe('006:T041 enrollments.cancelTimeRequest and .returnTimeRequest (administrator)', () => {

@@ -170,7 +170,8 @@ export const timeRequestOptionsOutput = z.object({
  * `time_request_not_open`, `time_request_own` (answering one's own request), `time_request_other`
  * (editing or withdrawing the other party's), `time_request_grace_passed` (an edit after the grace
  * minutes), `time_request_paused` (answered while a suspension pauses it), `time_request_expired`
- * (answered after the window).
+ * (answered after the window). PR #167 r1 Minor 1, additive (R-API-9): `open_matter`, the replaced
+ * time is one an accepted next-month swap already replaces.
  */
 export const timeRequestRefusal = z.enum([
   'not_in_subscription',
@@ -187,6 +188,7 @@ export const timeRequestRefusal = z.enum([
   'time_request_grace_passed',
   'time_request_paused',
   'time_request_expired',
+  'open_matter',
 ]);
 
 // 006:T042 of specs/006-programme (B-MW lane e2; SRS DEC-124; FR-778 to FR-781, FR-786; owner-
