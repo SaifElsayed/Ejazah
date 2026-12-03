@@ -37,6 +37,7 @@ import {
   type LocalDate,
   type LocalTime,
   moveInMonthBlock,
+  type Occurrence,
   resolveOccurrences,
   type TimeZoneId,
 } from '@ijazah/time';
@@ -83,6 +84,8 @@ export interface SessionMove {
   readonly startTimeLocal: LocalTime;
   readonly startsAt: Date;
   readonly endsAt: Date;
+  /** The new place as `packages/time` resolved it, for the booking's overlap check. */
+  readonly occurrence: Occurrence;
 }
 
 /** What an accepted swap does to the enrollment's sessions. */
@@ -204,6 +207,7 @@ export function swapPlan(input: {
       startTimeLocal: occurrence.requestedStartTimeLocal,
       startsAt: new Date(occurrence.startsAt),
       endsAt: new Date(occurrence.endsAt),
+      occurrence,
     });
   }
   const movedIds = new Set(moves.map(({ sessionId }) => sessionId));

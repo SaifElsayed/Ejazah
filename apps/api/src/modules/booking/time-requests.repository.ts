@@ -1,0 +1,329 @@
+// 006:T041 of specs/006-programme (B-MW lane e1; SRS DEC-123, DEC-125; ADR 0028 D1, D3; ERD §15
+// rules 95, 97 to 99): the time requests' reads and writes over booking's own tables
+// (`enrollment_time_requests`, `enrollment_slots`, `enrollments`, `programmes`), each on the caller's
+// transaction. The reads take no lock: the service locks in kernel.md's T041 row and reads again
+// under the locks. A soft-deleted enrollment is left out by the client's extension (T148).
+//
+// A request is never removed (rule 99, DELETE revoked): it moves from `open` once, to `accepted`,
+// `refused`, `withdrawn`, `expired` or `cancelled`, `closed_at` set with it (rule 98), each write
+// guarded by `state = 'open'` so a second writer moves nothing. A party's count is derived from the
+// rows (R-DB-4): its requests `is_counted` and not returned, by `sent_by`.
+import type { Transaction } from '../../platform/db/prisma.repository.js';
+
+type Client = Pick<
+  Transaction,
+  'enrollment' | 'enrollmentSlot' | 'enrollmentTimeRequest' | 'programme'
+>;
+
+/** The two parties' roles, as `sent_by` stores them. */
+export type TimeRequestSender = 'student' | 'teacher';
+
+/** The enrollment a request is about, as the rules read it. */
+export interface RequestEnrollment {
+  readonly id: string;
+  readonly studentUserId: string;
+  readonly teacherUserId: string;
+  /** The booking's first time (`enrollments.slot_id`, Q-d1 (a)). */
+  readonly slotId: string;
+  readonly status: string;
+  /** The zone the enrollment snapshot its slot in, the sessions' and the times' (ADR 0028 D5). */
+  readonly timezone: string;
+  readonly durationMinutes: number;
+  /** The programme's state, null for an enrollment that is no programme's. */
+  readonly programmeState: string | null;
+}
+
+/** One request as the rules read it. */
+export interface TimeRequestRow {
+  readonly id: string;
+  readonly enrollmentId: string;
+  readonly sentBy: TimeRequestSender;
+  readonly kind: 'swap' | 'next_add' | 'next_swap';
+  readonly replacedEnrollmentSlotId: string | null;
+  /** The replaced row's slot, null on a next-month add. */
+  readonly replacedSlotId: string | null;
+  readonly proposedSlotId: string;
+  readonly state: 'open' | 'accepted' | 'refused' | 'withdrawn' | 'expired' | 'cancelled';
+  readonly answerDueAt: Date | null;
+  readonly pausedAt: Date | null;
+  readonly isCounted: boolean;
+  readonly closedAt: Date | null;
+  readonly returnedAt: Date | null;
+  readonly createdAt: Date;
+}
+
+interface RequestColumns extends Omit<TimeRequestRow, 'replacedSlotId' | 'sentBy'> {
+  readonly sentBy: string;
+  readonly replacedEnrollmentSlot: { readonly slotId: string } | null;
+}
+
+function requestOf({ replacedEnrollmentSlot, sentBy, ...row }: RequestColumns): TimeRequestRow {
+  // `sent_by` is one of the enrollment's two parties: the service writes only these (rule 98).
+  if (sentBy !== 'student' && sentBy !== 'teacher') {
+    throw new Error('enrollment_time_requests: a sender that is neither party');
+  }
+  return { ...row, sentBy, replacedSlotId: replacedEnrollmentSlot?.slotId ?? null };
+}
+
+/** The enrollment with its programme's state, or null (soft-deleted or unknown). */
+export async function requestEnrollmentOf(
+  tx: Pick<Client, 'enrollment'>,
+  enrollmentId: string,
+): Promise<RequestEnrollment | null> {
+  const row = await tx.enrollment.findFirst({
+    where: { id: enrollmentId },
+    select: {
+      id: true,
+      studentUserId: true,
+      teacherUserId: true,
+      slotId: true,
+      status: true,
+      snapshotSlotTimezone: true,
+      snapshotDurationMinutes: true,
+      programme: { select: { state: true } },
+    },
+  });
+  if (row === null) return null;
+  return {
+    id: row.id,
+    studentUserId: row.studentUserId,
+    teacherUserId: row.teacherUserId,
+    slotId: row.slotId,
+    status: row.status,
+    timezone: row.snapshotSlotTimezone,
+    durationMinutes: row.snapshotDurationMinutes,
+    programmeState: row.programme?.state ?? null,
+  };
+}
+
+/** The one request `where` names, or null (the select in place, R-DB-3's rule). */
+async function requestWhere(
+  tx: Pick<Client, 'enrollmentTimeRequest'>,
+  where: { readonly id: string } | { readonly enrollmentId: string; readonly state: 'open' },
+): Promise<TimeRequestRow | null> {
+  const row = await tx.enrollmentTimeRequest.findFirst({
+    where,
+    select: {
+      id: true,
+      enrollmentId: true,
+      sentBy: true,
+      kind: true,
+      replacedEnrollmentSlotId: true,
+      proposedSlotId: true,
+      state: true,
+      answerDueAt: true,
+      pausedAt: true,
+      isCounted: true,
+      closedAt: true,
+      returnedAt: true,
+      createdAt: true,
+      replacedEnrollmentSlot: { select: { slotId: true } },
+    },
+  });
+  return row === null ? null : requestOf(row);
+}
+
+/** The request, or null. Over the primary key. */
+export async function timeRequestOf(
+  tx: Pick<Client, 'enrollmentTimeRequest'>,
+  requestId: string,
+): Promise<TimeRequestRow | null> {
+  return requestWhere(tx, { id: requestId });
+}
+
+/** The enrollment's open request, or null: one at most (rule 97's partial unique). */
+export async function openTimeRequestOf(
+  tx: Pick<Client, 'enrollmentTimeRequest'>,
+  enrollmentId: string,
+): Promise<TimeRequestRow | null> {
+  return requestWhere(tx, { enrollmentId, state: 'open' });
+}
+
+/**
+ * When each of the party's counted requests on the enrollment was sent, oldest first (FR-783): not
+ * withdrawn within the grace minutes (`is_counted`), not returned by an administrator. Over
+ * `enrollment_time_requests_enrollment_id_idx`, bounded by the enrollment's requests.
+ */
+export async function countedRequestTimes(
+  tx: Pick<Client, 'enrollmentTimeRequest'>,
+  enrollmentId: string,
+  sentBy: TimeRequestSender,
+): Promise<readonly Date[]> {
+  const rows = await tx.enrollmentTimeRequest.findMany({
+    where: { enrollmentId, sentBy, isCounted: true, returnedAt: null },
+    orderBy: { createdAt: 'asc' },
+    select: { createdAt: true },
+  });
+  return rows.map(({ createdAt }) => createdAt);
+}
+
+/** An accepted mid-subscription swap: the slot it replaced, the slot it took and when. */
+export interface AcceptedSwapRow {
+  readonly fromSlotId: string;
+  readonly toSlotId: string;
+  readonly at: Date;
+}
+
+/** The enrollment's accepted swaps, oldest first (the month anchor's walk back). */
+export async function acceptedSwapsOf(
+  tx: Pick<Client, 'enrollmentTimeRequest'>,
+  enrollmentId: string,
+): Promise<readonly AcceptedSwapRow[]> {
+  const rows = await tx.enrollmentTimeRequest.findMany({
+    where: { enrollmentId, kind: 'swap', state: 'accepted' },
+    orderBy: { closedAt: 'asc' },
+    select: {
+      proposedSlotId: true,
+      closedAt: true,
+      replacedEnrollmentSlot: { select: { slotId: true } },
+    },
+  });
+  return rows.flatMap(({ proposedSlotId, closedAt, replacedEnrollmentSlot }) =>
+    replacedEnrollmentSlot === null || closedAt === null
+      ? []
+      : [{ fromSlotId: replacedEnrollmentSlot.slotId, toSlotId: proposedSlotId, at: closedAt }],
+  );
+}
+
+/** A new open request, its id. */
+export async function insertTimeRequest(
+  tx: Pick<Client, 'enrollmentTimeRequest'>,
+  row: {
+    readonly enrollmentId: string;
+    readonly sentBy: TimeRequestSender;
+    readonly replacedEnrollmentSlotId: string;
+    readonly proposedSlotId: string;
+    readonly answerDueAt: Date | null;
+    readonly pausedAt: Date | null;
+    readonly createdAt: Date;
+  },
+): Promise<string> {
+  const { id } = await tx.enrollmentTimeRequest.create({
+    data: { ...row, kind: 'swap', state: 'open' },
+    select: { id: true },
+  });
+  return id;
+}
+
+/** The open request's new proposed time; whether it moved. */
+export async function editProposedTime(
+  tx: Pick<Client, 'enrollmentTimeRequest'>,
+  requestId: string,
+  proposedSlotId: string,
+): Promise<boolean> {
+  const { count } = await tx.enrollmentTimeRequest.updateMany({
+    where: { id: requestId, state: 'open' },
+    data: { proposedSlotId },
+  });
+  return count === 1;
+}
+
+/** Closes the open request in `state` at `at`; `isCounted` when it changes it; whether it moved. */
+/** How a request closes: its final state, the instant, and its count when the close changes it. */
+export interface TimeRequestClose {
+  readonly state: 'accepted' | 'refused' | 'withdrawn' | 'expired' | 'cancelled';
+  readonly at: Date;
+  readonly isCounted?: boolean;
+}
+
+export async function closeTimeRequest(
+  tx: Pick<Client, 'enrollmentTimeRequest'>,
+  requestId: string,
+  close: TimeRequestClose,
+): Promise<boolean> {
+  const { count } = await tx.enrollmentTimeRequest.updateMany({
+    where: { id: requestId, state: 'open' },
+    data: {
+      state: close.state,
+      closedAt: close.at,
+      ...(close.isCounted === undefined ? {} : { isCounted: close.isCounted }),
+    },
+  });
+  return count === 1;
+}
+
+/** Pauses the open request's window at `at` (a party suspended, DEC-125); whether it moved. */
+export async function pauseTimeRequest(
+  tx: Pick<Client, 'enrollmentTimeRequest'>,
+  requestId: string,
+  at: Date,
+): Promise<boolean> {
+  const { count } = await tx.enrollmentTimeRequest.updateMany({
+    where: { id: requestId, state: 'open', pausedAt: null },
+    data: { pausedAt: at, answerDueAt: null },
+  });
+  return count === 1;
+}
+
+/** Restarts the paused request's window in full, to `answerDueAt` (DEC-125); whether it moved. */
+export async function restartTimeRequest(
+  tx: Pick<Client, 'enrollmentTimeRequest'>,
+  requestId: string,
+  answerDueAt: Date,
+): Promise<boolean> {
+  const { count } = await tx.enrollmentTimeRequest.updateMany({
+    where: { id: requestId, state: 'open', pausedAt: { not: null } },
+    data: { pausedAt: null, answerDueAt },
+  });
+  return count === 1;
+}
+
+/**
+ * An administrator's return of a closed, counted request to its sender's count (rule 98: the three
+ * columns together); whether it moved.
+ */
+export async function returnTimeRequest(
+  tx: Pick<Client, 'enrollmentTimeRequest'>,
+  requestId: string,
+  returned: { readonly adminId: string; readonly reason: string; readonly at: Date },
+): Promise<boolean> {
+  const { count } = await tx.enrollmentTimeRequest.updateMany({
+    where: { id: requestId, state: { not: 'open' }, isCounted: true, returnedAt: null },
+    data: {
+      returnedAt: returned.at,
+      returnedByAdminId: returned.adminId,
+      returnReason: returned.reason,
+    },
+  });
+  return count === 1;
+}
+
+/**
+ * The replaced weekly time left by an accepted swap: `replaced_at` at the accept, held until
+ * `heldUntilAt` (the end of the last session still on it, null when none is: freed at once, ADR
+ * 0028 D1); whether it moved. Read current under the enrollment's lock.
+ */
+export async function replaceEnrollmentTime(
+  tx: Pick<Client, 'enrollmentSlot'>,
+  enrollmentSlotId: string,
+  replaced: { readonly at: Date; readonly heldUntilAt: Date | null },
+): Promise<boolean> {
+  const { count } = await tx.enrollmentSlot.updateMany({
+    where: { id: enrollmentSlotId, replacedAt: null },
+    data: { replacedAt: replaced.at, heldUntilAt: replaced.heldUntilAt },
+  });
+  return count === 1;
+}
+
+/** An open request's id and its enrollment's, for the sweep's pages. */
+export interface OpenRequestRef {
+  readonly id: string;
+  readonly enrollmentId: string;
+}
+
+/**
+ * A page of the open requests in id order after `after` (the sweep, `expire-time-requests`). Over
+ * rule 97's partial unique index on open requests; bounded by `limit`.
+ */
+export async function openTimeRequestsAfter(
+  tx: Pick<Client, 'enrollmentTimeRequest'>,
+  after: string | undefined,
+  limit: number,
+): Promise<readonly OpenRequestRef[]> {
+  return tx.enrollmentTimeRequest.findMany({
+    where: { state: 'open', ...(after === undefined ? {} : { id: { gt: after } }) },
+    orderBy: { id: 'asc' },
+    take: limit,
+    select: { id: true, enrollmentId: true },
+  });
+}

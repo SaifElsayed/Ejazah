@@ -34,11 +34,21 @@ interface Case {
   readonly createdAt: Date;
 }
 
+/** 006:T041: an open time request, its enrollment and the slot it proposes. */
+interface OpenRequest {
+  readonly enrollmentId: string;
+  readonly proposedSlotId: string;
+}
+
 /**
  * A client with no active hold and no live enrollment, whose held closings are `closed` and whose
  * `disputes` hold `cases` by enrollment; it records the enrollments each case read asked.
  */
-function world(closed: readonly Closed[], cases: Readonly<Record<string, readonly Case[]>>) {
+function world(
+  closed: readonly Closed[],
+  cases: Readonly<Record<string, readonly Case[]>>,
+  requests: readonly OpenRequest[] = [],
+) {
   const caseReads: string[][] = [];
   let enrollmentReads = 0;
   let timeReads = 0;
@@ -53,6 +63,26 @@ function world(closed: readonly Closed[], cases: Readonly<Record<string, readonl
           : closed.flatMap(({ weeklyTimes = [], ...enrollment }) =>
               weeklyTimes.map((time) => ({ ...time, enrollment })),
             ),
+    },
+    // 006:T041 (rule d): the open time requests' proposed slots, read after the weekly times.
+    enrollmentTimeRequest: {
+      findMany: async ({
+        where,
+      }: {
+        where: {
+          proposedSlotId: { in: string[] };
+          state: string;
+          enrollmentId?: { not: string };
+        };
+      }) =>
+        requests
+          .filter(
+            ({ proposedSlotId, enrollmentId }) =>
+              where.state === 'open' &&
+              where.proposedSlotId.in.includes(proposedSlotId) &&
+              enrollmentId !== where.enrollmentId?.not,
+          )
+          .map(({ proposedSlotId }) => ({ proposedSlotId })),
     },
     dispute: {
       findMany: async ({ where }: { where: { enrollmentId: string | { in: string[] } } }) => {
@@ -172,5 +202,17 @@ describe('slotUses: a held closing holds every weekly time (006:T039)', () => {
       [id(11)]: [{ id: id(31), reason: 'student_banned', status: 'open', createdAt: daysAgo(1) }],
     });
     expect(taken(await slotUses(tx, slots, windowDays), slots)).toEqual([id(1), id(2)]);
+  });
+});
+
+describe('006:T041 slotUses holding an open time request’s proposed slot (SRS DEC-123, §C1 11)', () => {
+  it('takes the slot another enrollment’s open request proposes, and leaves the caller’s own out', async () => {
+    const slots = [id(1), id(2)];
+    const { tx } = world([], {}, [
+      { enrollmentId: id(41), proposedSlotId: id(1) },
+      { enrollmentId: id(42), proposedSlotId: id(2) },
+    ]);
+    expect(taken(await slotUses(tx, slots, windowDays), slots)).toEqual([id(1), id(2)]);
+    expect(taken(await slotUses(tx, slots, windowDays, id(42)), slots)).toEqual([id(1)]);
   });
 });

@@ -161,6 +161,18 @@ export async function slotUses(
       else use.taken = true;
     }
   }
+  // 006:T041 (SRS DEC-123; owner-decisions §C1 11): the time an open time request proposes is held
+  // until the answer, for every other enrollment (`exceptEnrollmentId`'s own request left out). Over
+  // `enrollment_time_requests_proposed_slot_id_idx`; an enrollment has one open request at most.
+  const proposed = await tx.enrollmentTimeRequest.findMany({
+    where: {
+      proposedSlotId: { in: [...slotIds] },
+      state: 'open',
+      ...(exceptEnrollmentId === undefined ? {} : { enrollmentId: { not: exceptEnrollmentId } }),
+    },
+    select: { proposedSlotId: true },
+  });
+  for (const { proposedSlotId } of proposed) useOf(proposedSlotId).taken = true;
   // T070: the held closings, on the slots still free.
   const free = slotIds.filter((slotId) => uses.get(slotId)?.taken !== true);
   if (free.length === 0) return uses;
