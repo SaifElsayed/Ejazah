@@ -579,11 +579,11 @@ describe('rule 100: a programme’s preferences, information only', () => {
       });
       await probe.query(sql.replace(/ RETURNING id$/, ''), params);
       const { rows } = await probe.query(
-        `SELECT preferred_duration_minutes, preferred_session_count FROM programmes
-          WHERE enrollment_id = $1`,
+        `SELECT preferred_duration_minutes FROM programmes WHERE enrollment_id = $1`,
         [enrollmentId],
       );
-      expect(rows).toEqual([{ preferred_duration_minutes: null, preferred_session_count: null }]);
+      // 006:T042 (rule d; §H 58, rule 100 amended): the count preference is dropped.
+      expect(rows).toEqual([{ preferred_duration_minutes: null }]);
       for (const minutes of [30, 45, 60]) {
         expect(
           await programme({ preferred_duration_minutes: minutes }),
@@ -591,8 +591,6 @@ describe('rule 100: a programme’s preferences, information only', () => {
         ).toBeNull();
       }
       expect(await programme({ preferred_duration_minutes: 40 })).toBe(SQLSTATE.checkViolation);
-      expect(await programme({ preferred_session_count: 1 })).toBeNull();
-      expect(await programme({ preferred_session_count: 0 })).toBe(SQLSTATE.checkViolation);
     });
   });
 });

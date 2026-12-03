@@ -1639,8 +1639,10 @@ causes: `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disable
   > built (the Done of 2026-12-03 below). Still open: the phone's offer form counts one time (lane f's, T044).
   > Fixed after the review of 2026-12-03: the reopen locks and checks every current time, a refusal naming it
   > (`f6f858de`); the offer's swap checks the new time against both parties' sessions, both accounts locked
-  > (`2dc6f51b`). The panel's reopen refusal does not yet show the time the `slotId` detail names (apps/admin, not
-  > lane d's: waiting on the coordinator).
+  > (`2dc6f51b`). The panel names the refused time (owner-decisions §H 59 group 1 (a)): the refusal carries
+  > `dayOfWeek` and `startTimeLocal` beside `slotId` (`417e5f25`), the panel prints «الأحد 09:00»; a removed time
+  > has no row to read, so its refusal carries the slot id alone and the panel says the line without a time. The
+  > panel's two new lines wait on the owner's approval of the strings.
   > **Follow-up (B-MW lane d, 2026-12-03; a failing test that is not lane d's change).**
   > `tests/db-integrity/automatic-charge.spec.ts`' first case («records the month `created` … expiring in 10 minutes»)
   > failed once, `ten_minutes` false, run beside two other files (`runs/b-mw/lane-d/pay-n-db-green-1.txt`), and passed
@@ -1700,7 +1702,7 @@ causes: `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disable
   > (T039's follow-up): Q-e1-2 proposes a fallback to a replaced time still held, in sessions, waiting for a word.
   > `tests/adversarial/read-fields.spec.ts` (`programme.get`'s `offerTerms` keys) fails on this branch's base: T040
   > added `times`, `freeTimes`, `preferences`; not touched here.
-- [ ] T042 [US11] The next month at a recitation renewal (DEC-124): the section's window, the removal (no request;
+- [x] T042 [US11] The next month at a recitation renewal (DEC-124): the section's window, the removal (no request;
   freed at payment or lapse), the add and swap requests (cut-off 48 h before the last session; closed as refused at the
   opening), the renewal built from the next month's times; the lowered cap at renewal (the choice, else the first X in
   week order from Saturday, logged); the switch-off closings; a spec pinning that a renewal opens on a deactivated time
@@ -1711,19 +1713,44 @@ causes: `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disable
   > the closings at the opening and at a switch-off, the §C 25 spec. Not built, waiting for a word: the student's
   > removal and his choice of the kept times have no column in the ERD (Q-e2-1, `runs/b-mw/lane-e2/questions.md`),
   > so T042 stays open; Q-e2-2 to Q-e2-8 beside it.
+  > *(2026-12-03, the owner's «Approve all», `owner-decisions.md` §H 54, §H 58, §H 59; the reviewer's rulings on Q-e2-5
+  > and Q-e2-8.)* T042 also carries the batch's one migration (ERD changelog row 99): `enrollment_slots.leaves_at` (the
+  > removal through a quiet path behind `time_change_remove_enabled`, and the kept-times choice under a lowered cap),
+  > `enrollment_time_requests.close_cause` written at every close (e1's and e2's paths), the `times_cut_at_renewal`
+  > event with its slot, and the student's count preference dropped (`preferred_session_count` on both tables,
+  > `preferred_count_above_month`, the contracts' field, booking, the confirm job and `bookAgain`). A time cut or
+  > removed is freed once the renewal is confirmed without it (booking's occupancy), else by the enrollment's own
+  > release on a lapse; a renewal is found by any of its current times (Q-e2-8, d587f954). A recitation offer and
+  > renewal are exactly 4 × N (§H 54, settling Q-e2-2), the free offer and `bookAgain` included.
+  > **Done (B-MW lane e2, 2026-12-03; `1fae1bfd`, `d587f954`, `5659f9bf`, `43d11bf4` and the commit of this line).**
+  > The migration `20261203190000_next_month_times` (on `ijazah_integrity_b` only); `programme.timeRequests.nextLeaving`;
+  > the opening without the leaving times, 4 × N, one `times_cut_at_renewal` event per cut time (no outcome read shows
+  > it); occupancy freeing a time a paid renewal does not carry (Q-e2-5 (a)). The DB asserts written after the code bite
+  > under two mutants, each restored and `cmp`-checked: M-DB-CUT-EVENT (`renewals.repository.ts`, the cut events not
+  > written: the cap-cut case red) and M-DB-LEAVING-CARRIED (`renewals.service.ts`, the leaving times carried: the
+  > removal case red).
+  > **Follow-ups.** (1) A clearer cause for the exactly-4 × N refusal (today `recitation_sessions_above_month`, also
+  > for fewer). (2) The renewal's cut times in the admin timeline (the sessions port's `EnrollmentEventKind` and the
+  > admin `enrollmentOutcomeKind` with its labels; the outcome reads leave them out today).
 - [ ] T043 [US10] [US11] The student's screens: the booking sheet (1–N times; held vs information said plainly; own
   times faded; others hidden), the enrollment screen's times, request card, «الشهر القادم» section with the quiet
   removal link and the price line, the rate limit's line «حاولت عدة مرات، حاول بعد قليل», the swap notice «من [تاريخ
   أول حصة] ستصبح المواعيد: [القائمة]» with the sessions on the old time marked; the MSA strings approved by the owner
   on 2026-12-02 (`ejazah-tools\track2\b-mw\strings-msa-review.md`); mobile jest. *(2026-12-03, owner-decisions §H 45:
   the student's offer view shows each swap the offer made, «تم تبديل [old] بـ [new]», from `programme.get`'s
-  `offer.swaps`; paying is the agreement.)*
+  `offer.swaps`; paying is the agreement.)* *(2026-12-03, owner-decisions §H 56, §H 58: the student's offer view shows
+  live how the count splits into months and their amounts (40 sessions on 3 times: 3 months of 12 at 2,850, then 4 at
+  950, total 9,500; recitation its fixed 4 × N); the booking sheet asks no session count, the preferred length only;
+  the MSA strings to the owner before commit.)*
 - [ ] T044 [US10] [US11] The teacher's screens: the offer's times with remove and the preferences, the schedule's
   «محجوز مؤقتًا – طلب في انتظار الرد» colour, the request's accept and refuse, the in-app mark, the next-month notice
   «قلّل الطالب مواعيده للشهر القادم من [3] إلى [2].»; mobile jest. *(2026-12-03, owner-decisions §H 45: the offer
   form's swap, a chosen time replaced by one of the teacher's free regular times (`offerTerms.freeTimes`, a day not
   among the other kept times), sent as `swappedTimes`, its refusals shown: `swap_time_not_offered`,
-  `weekly_times_same_day`, `weekly_times_mixed_zones`, `SLOT_TAKEN`.)*
+  `weekly_times_same_day`, `weekly_times_mixed_zones`, `SLOT_TAKEN`.)* *(2026-12-03, owner-decisions §H 56, §H 58: the
+  offer form shows live how the count splits into months and their amounts as the teacher sets it (40 sessions on 3
+  times: 3 months of 12 at 2,850, then 4 at 950, total 9,500); recitation shows its fixed 4 × N, not chosen; the
+  student's preference shown is the length only; the MSA strings to the owner before commit.)*
 - [ ] T045 [US11] The administrator: the enrollment detail lists every time (current, held, replaced) and every request
   with its outcome; cancel an open request and return one to a party's count, each with a reason, audited; every
   refusal and automatic action readable (ids, cause); admin specs.

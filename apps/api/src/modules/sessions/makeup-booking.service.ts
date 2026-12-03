@@ -128,7 +128,7 @@ import {
   lockSessions,
   lockTeacherSlots,
 } from './remedy-case.repository.js';
-import { weeklyTimeOn, weeklyTimesOf } from './remedy-weekly-times.js';
+import { heldTimesOf, weeklyTimeOn, weeklyTimesOf } from './remedy-weekly-times.js';
 import {
   type ReservationReads,
   type ReservedTime,
@@ -401,7 +401,12 @@ export function createMakeupBooking({
     if (remedy.proposedDate === null) return null;
     // 006:T039 (ADR 0028 D1): the weekly time the proposal's date falls on, its weekday's.
     const date = calendarDateOf(remedy.proposedDate);
-    const slot = weeklyTimeOn(await weeklyTimesOf(tx, terms, store.slotOf), date);
+    const [slots, held] = await Promise.all([
+      weeklyTimesOf(tx, terms, store.slotOf),
+      // 006:T041 (Q-e1-2): a date on a replaced time still held reads it.
+      heldTimesOf(tx, terms, store.slotOf),
+    ]);
+    const slot = weeklyTimeOn(slots, date, held);
     return timeOf(date, slot.startTimeLocal, terms.timezone, terms.durationMinutes);
   }
 

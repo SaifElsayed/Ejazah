@@ -60,16 +60,15 @@ describe('rule 102: a hold’s preferences, information only', () => {
         released_at: '2026-12-03T10:00:00Z',
       });
       const { rows } = await probe.query(
-        'SELECT preferred_duration_minutes, preferred_session_count FROM slot_holds WHERE id = $1',
+        'SELECT preferred_duration_minutes FROM slot_holds WHERE id = $1',
         [id],
       );
-      expect(rows).toEqual([{ preferred_duration_minutes: null, preferred_session_count: null }]);
+      // 006:T042 (rule d; §H 58, rule 102 amended): the count preference is dropped.
+      expect(rows).toEqual([{ preferred_duration_minutes: null }]);
       for (const minutes of [30, 45, 60]) {
         expect(await hold({ preferred_duration_minutes: minutes }), String(minutes)).toBeNull();
       }
       expect(await hold({ preferred_duration_minutes: 40 })).toBe(SQLSTATE.checkViolation);
-      expect(await hold({ preferred_session_count: 1 })).toBeNull();
-      expect(await hold({ preferred_session_count: 0 })).toBe(SQLSTATE.checkViolation);
     });
   });
 });

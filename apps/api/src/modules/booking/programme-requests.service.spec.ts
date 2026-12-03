@@ -878,6 +878,9 @@ describe('programmes.reopen over every current weekly time (006:T040)', () => {
     expect(await refusalOf(reopen())).toEqual([
       { path: 'cause', code: 'slot_taken' },
       { path: 'slotId', code: SUNDAY },
+      // §H 59 group 1 (a): the time's day and start, for the panel to name it.
+      { path: 'dayOfWeek', code: '0' },
+      { path: 'startTimeLocal', code: '09:00:00' },
     ]);
     expect(writes()).toEqual([]);
     expect(lines).toEqual([
@@ -893,8 +896,18 @@ describe('programmes.reopen over every current weekly time (006:T040)', () => {
     expect(await refusalOf(reopen())).toEqual([
       { path: 'cause', code: 'slot_inactive' },
       { path: 'slotId', code: SUNDAY },
+      { path: 'dayOfWeek', code: '0' },
+      { path: 'startTimeLocal', code: '09:00:00' },
     ]);
     expect(writes()).toEqual([]);
+  });
+
+  it('refuses slot_inactive with the slot id alone when the time was removed (no row to read)', async () => {
+    const { reopen } = reopenWorld({ slot: 'gone' });
+    expect(await refusalOf(reopen())).toEqual([
+      { path: 'cause', code: 'slot_inactive' },
+      { path: 'slotId', code: SLOT },
+    ]);
   });
 });
 

@@ -211,11 +211,16 @@ const ADDED: readonly (readonly [
     // `20261130235000_free_assessment_and_recitation_programme`.
     ['assessment_not_suitable'],
   ],
-  ['share_release_milestone', ['assessment', 'programme_stopped'], ['direct_end', 'dropout_excused']],
+  [
+    'share_release_milestone',
+    ['assessment', 'programme_stopped'],
+    ['direct_end', 'dropout_excused'],
+  ],
   [
     'enrollment_event_kind',
     ['programme_offered', 'programme_paused', 'programme_resumed', 'programme_reopened'],
-    [],
+    // 006:T042 (ERD changelog row 99): one member after T001's four.
+    ['times_cut_at_renewal'],
   ],
   ['payment_event_type', ['card_saved'], []],
 ];

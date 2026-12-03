@@ -148,14 +148,13 @@ export const programmeOfferTerms = z.object({
    */
   freeTimes: z.array(programmeWeeklyTime).optional(),
   /**
-   * 006:T040 (SRS DEC-121; FR-771; the owner's Q-9 and §A 3): the length and the session count the
-   * student preferred at the booking (`programmes.preferred_duration_minutes`,
-   * `preferred_session_count`), information only, never binding; each null when not stated.
+   * 006:T040 (SRS DEC-121; FR-771; the owner's Q-9 and §A 3): the length the student preferred at the
+   * booking (`programmes.preferred_duration_minutes`), information only, never binding; null when
+   * not stated. 006:T042 (§H 58): the count preference removed.
    */
   preferences: z
     .object({
       durationMinutes: sessionLengthMinutes.nullable(),
-      sessionCount: z.int().positive().nullable(),
     })
     .optional(),
 });

@@ -288,12 +288,15 @@ DELETE and TRUNCATE revoked. A party's count is derived from its rows (counted, 
   check `slot_holds_preferences_check`: the student's preferences at `checkout.hold`, on a programme package's lead
   hold only; the confirmation, the free booking and `bookAgain` copy them to `programmes` from the enrollment's
   first lead hold.
+  *(2026-12-03, T042, §H 58; ERD changelog row 99: `preferred_session_count` dropped with its bound; the length alone
+  stays.)*
 
 ### Changed: `programmes`
 
 - `preferred_duration_minutes` smallint NULL (30, 45 or 60) and `preferred_session_count` smallint NULL (≥ 1): the
   student's preferences at the booking, information only for the offer (Q-9).
   *(2026-12-03, T040, §H 52 (3).)* Copied from the lead hold's `preferred_*` when the programme is started.
+  *(2026-12-03, T042, §H 58; ERD changelog row 99: `preferred_session_count` dropped; the length alone is copied.)*
 
 ### Settings (133 → 148, T037)
 
@@ -331,3 +334,36 @@ DEC-128; ERD changelog row 97, §15 rule 101 (rule 78 as amended); spec FR-791 t
 
 `ijazah_book_again_enabled` (0 or 1, default 1): a top switch beside `book_again_enabled` (`topSwitches`), turned on and
 off with the typed word; `book_again_enabled` reads on the recitation track only.
+
+## B-MW (T042, 2026-12-03): the next month's times, the close causes, the cut event, the count dropped
+
+The owner's «Approve all», typed 2026-12-03 in B-MW's implementing session (`owner-decisions.md` §H 54, §H 58,
+§H 59); ERD changelog row 99, §15 rules 103 and 104 (rules 100 and 102 amended). One migration, four parts; one
+enum added (61).
+
+### Changed: `enrollment_slots`
+
+- `leaves_at` timestamptz NULL: the student's next-month removal, or his kept-times choice under a lowered cap, on
+  a current time; the end of the month's last held session at the choice. The time stays current and held until the
+  month ends; the renewal does not carry it; it is freed once the renewal is confirmed without it (booking's
+  occupancy), or by the enrollment's own release when the renewal lapses. Cleared when he takes it back before the
+  renewal opens.
+
+### Changed: `enrollment_time_requests`
+
+- `close_cause` enum `time_request_close_cause` NULL (accepted · refused_by_receiver · withdrawn · expired ·
+  cancelled_by_admin · closed_enrollment_ended · closed_time_inactive · closed_renewal_off · closed_at_renewal),
+  written at every close and agreeing with `state` (check `enrollment_time_requests_close_cause_check`); NULL on
+  the rows closed before.
+
+### Changed: `enrollment_events`
+
+- `enrollment_event_kind` gains `times_cut_at_renewal`; `slot_id` FK `availability_slots` RESTRICT NULL, plain
+  index, set exactly on that kind (check `enrollment_events_slot_check`): one row per weekly time a lowered cap cut
+  at a renewal's opening, on the ended enrollment.
+
+### Changed: `slot_holds` and `programmes`
+
+- `preferred_session_count` dropped from both, with its bound (`slot_holds_preferences_check` and
+  `programmes_preferences_check` re-created on the length alone); the refusal `preferred_count_above_month` is
+  removed (§H 58). A recitation offer is exactly 4 × N sessions (§H 54).

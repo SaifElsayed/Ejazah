@@ -204,8 +204,10 @@
       ],
       "timeRequestKind": ["next_add", "next_swap", "swap"],
       "timeRequestNextRefusal": [
+        "next_leaving_student_only",
         "next_month_cutoff_passed",
         "next_month_not_open",
+        "next_times_none_kept",
         "weekly_times_above_cap"
       ],
       "timeRequestParty": ["student", "teacher"],
@@ -227,7 +229,6 @@
       ],
       "timeRequestState": ["accepted", "cancelled", "expired", "open", "refused", "withdrawn"],
       "weeklyTimesRefusal": [
-        "preferred_count_above_month",
         "weekly_times_above_cap",
         "weekly_times_disabled",
         "weekly_times_mixed_zones",
@@ -280,7 +281,8 @@
         "restored",
         "slot_hold_ended",
         "slot_released",
-        "terminated_no_show"
+        "terminated_no_show",
+        "times_cut_at_renewal"
       ],
       "EnrollmentStatus": [
         "cancelled",
@@ -452,6 +454,17 @@
         "rejected",
         "revoked",
         "suspended"
+      ],
+      "TimeRequestCloseCause": [
+        "accepted",
+        "cancelled_by_admin",
+        "closed_at_renewal",
+        "closed_enrollment_ended",
+        "closed_renewal_off",
+        "closed_time_inactive",
+        "expired",
+        "refused_by_receiver",
+        "withdrawn"
       ],
       "TimeRequestKind": ["next_add", "next_swap", "swap"],
       "TimeRequestState": ["accepted", "cancelled", "expired", "open", "refused", "withdrawn"],
@@ -4768,7 +4781,6 @@
           "$.packageId": { "required": true, "type": "string" },
           "$.preferences": { "type": "object" },
           "$.preferences.durationMinutes": { "type": "number", "values": ["30", "45", "60"] },
-          "$.preferences.sessionCount": { "type": "integer" },
           "$.slotId": { "type": "string" },
           "$.slotIds": { "type": "array" },
           "$.slotIds[]": { "type": "string" }
@@ -5602,7 +5614,6 @@
             "type": "null|number",
             "values": ["30", "45", "60"]
           },
-          "$.offerTerms.preferences.sessionCount": { "required": true, "type": "integer|null" },
           "$.offerTerms.prices": { "required": true, "type": "object" },
           "$.offerTerms.prices.m30_piasters": { "required": true, "type": "integer" },
           "$.offerTerms.prices.m45_piasters": { "required": true, "type": "integer" },
@@ -5902,6 +5913,41 @@
           }
         }
       },
+      "programme.timeRequests.nextLeaving": {
+        "caller": "participant",
+        "input": {
+          "$": { "type": "object" },
+          "$.enrollmentId": { "required": true, "type": "string" },
+          "$.idempotencyKey": { "required": true, "type": "string" },
+          "$.leavingSlotIds": { "required": true, "type": "array" },
+          "$.leavingSlotIds[]": { "type": "string" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.cap": { "required": true, "type": "integer" },
+          "$.current": { "required": true, "type": "null|object" },
+          "$.current.sessionCount": { "required": true, "type": "integer" },
+          "$.current.total_piasters": { "required": true, "type": "integer" },
+          "$.cut": { "required": true, "type": "array" },
+          "$.cut[]": { "type": "string" },
+          "$.cutoffAt": { "required": true, "type": "null|string" },
+          "$.leaving": { "required": true, "type": "array" },
+          "$.leaving[]": { "type": "string" },
+          "$.next": { "required": true, "type": "null|object" },
+          "$.next.sessionCount": { "required": true, "type": "integer" },
+          "$.next.sessionPrice_piasters": { "required": true, "type": "integer" },
+          "$.next.total_piasters": { "required": true, "type": "integer" },
+          "$.opensAt": { "required": true, "type": "null|string" },
+          "$.sendable": { "required": true, "type": "boolean" },
+          "$.shown": { "required": true, "type": "boolean" },
+          "$.times": { "required": true, "type": "array" },
+          "$.times[]": { "type": "object" },
+          "$.times[].dayOfWeek": { "required": true, "type": "integer" },
+          "$.times[].slotId": { "required": true, "type": "string" },
+          "$.times[].startTimeLocal": { "required": true, "type": "string" }
+        }
+      },
       "programme.timeRequests.nextMonth": {
         "caller": "participant",
         "input": {
@@ -5918,6 +5964,8 @@
           "$.cut": { "required": true, "type": "array" },
           "$.cut[]": { "type": "string" },
           "$.cutoffAt": { "required": true, "type": "null|string" },
+          "$.leaving": { "required": true, "type": "array" },
+          "$.leaving[]": { "type": "string" },
           "$.next": { "required": true, "type": "null|object" },
           "$.next.sessionCount": { "required": true, "type": "integer" },
           "$.next.sessionPrice_piasters": { "required": true, "type": "integer" },

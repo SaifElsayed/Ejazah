@@ -515,6 +515,8 @@ export const DECLARED_LIMITS: {
     { path: 'programme.timeRequests.refuse', key: 'rate_limit_time_request', source: BMW },
     // 006:T042 (B-MW lane e2): the next month's request.
     { path: 'programme.timeRequests.sendNext', key: 'rate_limit_time_request', source: BMW },
+    // 006:T042 (§H 59 (1)): the student's removal.
+    { path: 'programme.timeRequests.nextLeaving', key: 'rate_limit_time_request', source: BMW },
   ],
   admin: [
     { path: 'disputes.revise', key: 'rate_limit_dispute_revision', source: LINE },

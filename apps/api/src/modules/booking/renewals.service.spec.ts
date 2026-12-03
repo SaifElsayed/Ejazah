@@ -107,8 +107,11 @@ interface World {
   readonly student?: 'active' | 'suspended';
   readonly teacher?: 'active' | 'banned';
   readonly timeTaken?: boolean;
-  /** 006:T042: the ended enrollment's current weekly times (none: its `slot_id` alone). */
-  readonly current?: readonly (readonly [string, number])[];
+  /**
+   * 006:T042: the ended enrollment's current weekly times (none: its `slot_id` alone); `true` third
+   * when the student marked it leaving (`leaves_at`, §H 59 (1)).
+   */
+  readonly current?: readonly (readonly [string, number, boolean?])[];
   readonly accepted?: readonly AcceptedNextRow[];
   readonly cap?: number;
   readonly openRequests?: readonly string[];
@@ -163,17 +166,16 @@ function worldOf({
     openRequestIdsOf: async () => openRequests,
     currentTimes: async () => {
       read('currentTimes');
-      return current.map(
-        ([slotId, position], index): EnrollmentTime => ({
-          id: `row-${index}`,
-          enrollmentId: ENDED,
-          slotId,
-          dayOfWeek: SLOT_ROWS.get(slotId)?.dayOfWeek ?? 0,
-          position,
-          replacedAt: null,
-          heldUntilAt: null,
-        }),
-      );
+      return current.map(([slotId, position, leaving], index): EnrollmentTime => ({
+        id: `row-${index}`,
+        enrollmentId: ENDED,
+        slotId,
+        dayOfWeek: SLOT_ROWS.get(slotId)?.dayOfWeek ?? 0,
+        position,
+        replacedAt: null,
+        heldUntilAt: null,
+        leavesAt: leaving === true ? new Date('2026-11-30T17:00:00Z') : null,
+      }));
     },
     acceptedNextChanges: async () => {
       read('acceptedNextChanges');
@@ -388,8 +390,9 @@ describe('renewals.lateOpenOf: Follow-up 1’s states (the owner’s «مواف�
 // 006:T042 of specs/006-programme (B-MW lane e2; SRS DEC-124; FR-779 to FR-781; owner-decisions
 // §C2 15 to 17, §C 25): the renewal opens with the next month's times: the ended enrollment's
 // current times with its accepted next-month requests applied, cut at the recitation cap in week order
-// from Saturday (logged), its count the ended one while the number of times is unchanged and four a
-// time otherwise; every time checked free; the open requests closed as refused (logged).
+// from Saturday (logged, and one `times_cut_at_renewal` event per cut time), its count exactly four
+// a time (§H 54); every time checked free; the open requests closed as refused (logged). A time the
+// student marked leaving (`leaves_at`, §H 59 (1)) is not carried, so his kept choice wins the cut.
 describe('006:T042 the renewal opens with the next month’s times', () => {
   /** Snapshot 9 with the paid assessment: the ended N is 8, at 250 EGP the 45 minutes. */
   const EIGHT = { underLocks: { snapshotSessionCount: 9 } } as const;
@@ -453,6 +456,8 @@ describe('006:T042 the renewal opens with the next month’s times', () => {
         { slotId: SAT, position: 2 },
       ],
       sessionCount: 8,
+      // §H 59 (3) (red first): the cut written as events on the ended enrollment.
+      cutSlotIds: [TUE],
     });
     expect(world.lines).toContainEqual({
       endedEnrollmentId: ENDED,
@@ -460,6 +465,45 @@ describe('006:T042 the renewal opens with the next month’s times', () => {
       cutSlotIds: [TUE],
       cap: 2,
       reason: 'times_cut_at_renewal',
+    });
+  });
+
+  it('§H 59 (1): a time the student marked leaving is not carried; nothing cut, 4 a time', async () => {
+    const world = worldOf({
+      current: [
+        [SLOT, 1],
+        [TUE, 2, true],
+        [SAT, 3],
+      ],
+    });
+    await expect(world.openAtEnd()).resolves.toBe('renewal_opened');
+    expect(world.inserted[0]).toMatchObject({
+      times: [
+        { slotId: SLOT, position: 1 },
+        { slotId: SAT, position: 2 },
+      ],
+      sessionCount: 8,
+      cutSlotIds: [],
+    });
+    expect(world.lines.some((line) => line.reason === 'times_cut_at_renewal')).toBe(false);
+  });
+
+  it('§H 59 (1): under a lowered cap the student’s kept choice wins the default cut', async () => {
+    const world = worldOf({
+      cap: 2,
+      current: [
+        [SLOT, 1],
+        [TUE, 2],
+        [SAT, 3, true],
+      ],
+    });
+    await expect(world.openAtEnd()).resolves.toBe('renewal_opened');
+    expect(world.inserted[0]).toMatchObject({
+      times: [
+        { slotId: SLOT, position: 1 },
+        { slotId: TUE, position: 2 },
+      ],
+      cutSlotIds: [],
     });
   });
 
@@ -497,7 +541,10 @@ describe('006:T042 the renewal opens with the next month’s times', () => {
   it('closes the ended enrollment’s open requests as refused at the opening, locked after the enrollment, one line each', async () => {
     const world = worldOf({ openRequests: [REQUEST] });
     await expect(world.openAtEnd()).resolves.toBe('renewal_opened');
-    expect(world.closed).toEqual([[REQUEST, { state: 'refused', at: NOW }]]);
+    // 006:T042 (§H 59 (2); red first): closed at the opening, its cause recorded.
+    expect(world.closed).toEqual([
+      [REQUEST, { state: 'refused', cause: 'closed_at_renewal', at: NOW }],
+    ]);
     const locks = world.calls.filter((call) => call.startsWith('lock:'));
     expect(locks.at(-1)).toBe(`lock:enrollment_time_requests:${REQUEST}`);
     expect(world.lines).toContainEqual({
@@ -511,7 +558,10 @@ describe('006:T042 the renewal opens with the next month’s times', () => {
   it('§C 25: opens on a weekly time the teacher deactivated during the month', async () => {
     const world = worldOf({ inactive: true });
     await expect(world.openAtEnd()).resolves.toBe('renewal_opened');
-    expect(world.inserted[0]).toMatchObject({ slotId: SLOT, times: [{ slotId: SLOT, position: 1 }] });
+    expect(world.inserted[0]).toMatchObject({
+      slotId: SLOT,
+      times: [{ slotId: SLOT, position: 1 }],
+    });
   });
 
   it('the late turn-on reads every kept time: time_taken on an added one', async () => {
@@ -519,6 +569,8 @@ describe('006:T042 the renewal opens with the next month’s times', () => {
       accepted: [{ kind: 'next_add', replacedSlotId: null, proposedSlotId: MON }],
       takenSlots: [MON],
     });
-    expect((await world.lateOpenOf({ ...SOURCE, renewalEnabled: false }))?.state).toBe('time_taken');
+    expect((await world.lateOpenOf({ ...SOURCE, renewalEnabled: false }))?.state).toBe(
+      'time_taken',
+    );
   });
 });

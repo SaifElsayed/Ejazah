@@ -56,7 +56,6 @@ export interface NewHold {
    * programme package's lead hold only; the programme copies them when it starts.
    */
   readonly preferredDurationMinutes?: number;
-  readonly preferredSessionCount?: number;
 }
 
 /** The active holds on the scope's slot or of its student (either, when both are given). */

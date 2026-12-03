@@ -56,6 +56,7 @@ import type {
   TimeRequestGetInput,
   TimeRequestGetOutput,
   TimeRequestNextMonthInput,
+  TimeRequestNextLeavingInput,
   TimeRequestNextMonthOutput,
   TimeRequestNextOptionsInput,
   TimeRequestOptionsInput,
@@ -105,7 +106,12 @@ import {
   weeklyTimesCap,
 } from '../../platform/settings/registry.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
-import { priceForLength, type SlotRow, teacherPackageOf, teacherSlotsOf } from '../catalog/index.js';
+import {
+  priceForLength,
+  type SlotRow,
+  teacherPackageOf,
+  teacherSlotsOf,
+} from '../catalog/index.js';
 import { openCaseOf, openComplaintOf } from '../moderation/index.js';
 import {
   lockSwapSessions,
@@ -121,13 +127,18 @@ import {
   type EnrollmentTime,
   enrollmentTimes,
   insertEnrollmentTimes,
+  markLeavingTimes,
   type NewEnrollmentTime,
 } from './enrollment-slots.repository.js';
 import { MULTIPLE_WEEKLY_TIMES_SETTING, WEEKLY_TIMES_CAP_SETTING } from './holds.service.js';
 import { FIRST_SESSION_LEAD_SETTING, firstSessionLeadHours } from './nearest-slot.service.js';
 import { moveFirstTime, offerSessionCountOf } from './programmes.repository.js';
 import { type RenewalSource, renewalSourceOf } from './renewals.repository.js';
-import { overlapsAny, partiesBusyBetween, type SessionsBetween } from './session-overlap.service.js';
+import {
+  overlapsAny,
+  partiesBusyBetween,
+  type SessionsBetween,
+} from './session-overlap.service.js';
 import {
   isFreeOn,
   occupancyOf,
@@ -213,7 +224,9 @@ type Refusal =
   | 'time_request_not_counted'
   | 'next_month_not_open'
   | 'next_month_cutoff_passed'
-  | 'weekly_times_above_cap';
+  | 'weekly_times_above_cap'
+  | 'next_leaving_student_only'
+  | 'next_times_none_kept';
 
 /** What the requests read and write, over the owners' entries (catalog, sessions, moderation). */
 export interface TimeRequestStore {
@@ -233,6 +246,8 @@ export interface TimeRequestStore {
     enrollmentId: string,
     times: readonly NewEnrollmentTime[],
   ): Promise<void>;
+  /** 006:T042 (§H 59 (1)): the current times leaving at `at`, the others taken back. */
+  markLeaving: typeof markLeavingTimes;
   /** Every slot of the teacher, active or not (catalog's entry). */
   teacherSlots(tx: Transaction, teacherUserId: string): Promise<readonly SlotRow[]>;
   /** Whether another hold, enrollment or open request uses the slot now (booking's occupancy). */
@@ -294,6 +309,7 @@ export const timeRequestStore: TimeRequestStore = {
   acceptedSwaps: acceptedSwapsOf,
   currentTimes: async (tx, enrollmentId) => (await enrollmentTimes(tx, enrollmentId)).current,
   insertTimes: insertEnrollmentTimes,
+  markLeaving: markLeavingTimes,
   teacherSlots: teacherSlotsOf,
   slotTaken: slotTakenExcept,
   busyBetween: partiesBusyBetween,
@@ -356,9 +372,17 @@ export interface TimeRequestServices {
   /** 006:T042: a next-month add or swap request. */
   sendNext(userId: string, input: TimeRequestSendNextInput, live: Live): Promise<TimeRequestOutput>;
   /** 006:T042: the times a next-month add or swap may propose. */
-  nextOptions(userId: string, input: TimeRequestNextOptionsInput): Promise<TimeRequestOptionsOutput>;
+  nextOptions(
+    userId: string,
+    input: TimeRequestNextOptionsInput,
+  ): Promise<TimeRequestOptionsOutput>;
   /** 006:T042: the «الشهر القادم» section. */
   nextMonth(userId: string, input: TimeRequestNextMonthInput): Promise<TimeRequestNextMonthOutput>;
+  /** 006:T042 (§C2 16, §H 59 (1)): the student's next-month removal, no request. */
+  nextLeaving(
+    userId: string,
+    input: TimeRequestNextLeavingInput,
+  ): Promise<TimeRequestNextMonthOutput>;
 }
 
 /** The administrator's actions, keyed on the call's transaction (`runOn`). */
@@ -425,6 +449,7 @@ interface CheckedProposal {
 /** The settings the next month reads beside the request's (SRS §3.14, 006:T042). */
 export const NEXT_MONTH_SETTINGS = {
   addEnabled: 'time_change_add_enabled',
+  removeEnabled: 'time_change_remove_enabled',
   sectionDays: 'next_month_section_days',
   cutoffHours: 'next_month_cutoff_hours',
 } as const;
@@ -618,7 +643,12 @@ class TimeRequests implements TimeRequestServices, TimeRequestAdmin, TimeRequest
         const now = await this.#clock(tx);
         // DEC-125: within the grace minutes a withdrawal counts nothing; after them it counts.
         const isCounted = now.getTime() >= this.#graceEndOf(request, terms).getTime();
-        await this.#close(tx, request, { state: 'withdrawn', at: now, isCounted });
+        await this.#close(tx, request, {
+          state: 'withdrawn',
+          cause: 'withdrawn',
+          at: now,
+          isCounted,
+        });
         this.#dependencies.log.info(
           { ...ids, isCounted, reason: 'withdrawn' },
           'A time request was withdrawn',
@@ -637,8 +667,12 @@ class TimeRequests implements TimeRequestServices, TimeRequestAdmin, TimeRequest
     return this.#run(
       { scope: 'programme.timeRequests.refuse', key: idempotencyKey, actorId: userId, input },
       async (tx) => {
-        const { enrollment, request, ids, now } = await this.#answerable(tx, input.requestId, userId);
-        await this.#close(tx, request, { state: 'refused', at: now });
+        const { enrollment, request, ids, now } = await this.#answerable(
+          tx,
+          input.requestId,
+          userId,
+        );
+        await this.#close(tx, request, { state: 'refused', cause: 'refused_by_receiver', at: now });
         this.#dependencies.log.info({ ...ids, reason: 'refused' }, 'A time request was refused');
         return this.#answered(tx, enrollment, request.id, terms, live);
       },
@@ -654,7 +688,11 @@ class TimeRequests implements TimeRequestServices, TimeRequestAdmin, TimeRequest
     return this.#run(
       { scope: 'programme.timeRequests.accept', key: idempotencyKey, actorId: userId, input },
       async (tx) => {
-        const { enrollment, request, ids, now } = await this.#answerable(tx, input.requestId, userId);
+        const { enrollment, request, ids, now } = await this.#answerable(
+          tx,
+          input.requestId,
+          userId,
+        );
         this.#subscribed(enrollment, ids);
         if (request.kind !== 'swap') {
           // DEC-124: an accept after the cut-off stands (the request is open until the opening);
@@ -669,7 +707,7 @@ class TimeRequests implements TimeRequestServices, TimeRequestAdmin, TimeRequest
             terms: nextTerms,
             materialize: false,
           });
-          await this.#close(tx, request, { state: 'accepted', at: now });
+          await this.#close(tx, request, { state: 'accepted', cause: 'accepted', at: now });
           this.#dependencies.log.info(
             { ...ids, kind: request.kind, reason: 'accepted' },
             'A time request was accepted',
@@ -698,7 +736,7 @@ class TimeRequests implements TimeRequestServices, TimeRequestAdmin, TimeRequest
           materialize: false,
         });
         await this.#applySwap(tx, enrollment, proposal, now, ids);
-        await this.#close(tx, request, { state: 'accepted', at: now });
+        await this.#close(tx, request, { state: 'accepted', cause: 'accepted', at: now });
         this.#dependencies.log.info(
           {
             ...ids,
@@ -864,13 +902,17 @@ class TimeRequests implements TimeRequestServices, TimeRequestAdmin, TimeRequest
       const now = await this.#clock(tx);
       const section = await this.#nextOpen(tx, enrollment, terms, now, ids, true);
       const slots = await this.#slotsOf(tx, enrollment);
-      const { times } = await this.#nextTimes(tx, enrollment, slots, false);
+      const { times, leaving } = await this.#nextTimes(tx, enrollment, slots, false);
       if (kind === 'next_swap' && !times.some(({ slotId }) => slotId === replacedSlotId)) {
         throw this.#refused(ids, 'time_not_held');
       }
-      const own = times.map(({ slotId }) => ({ ...timeOf(this.#slotOf(slots, slotId)), own: true }));
+      const own = times.map(({ slotId }) => ({
+        ...timeOf(this.#slotOf(slots, slotId)),
+        own: true,
+      }));
       if (kind === 'next_add' && times.length >= terms.cap) return { times: own };
-      const held = new Set(times.map(({ slotId }) => slotId));
+      // §H 59 (1): a time the student took out is taken back by `nextLeaving`, never proposed.
+      const held = new Set([...times.map(({ slotId }) => slotId), ...leaving]);
       const otherDays = new Set(
         times.filter(({ slotId }) => slotId !== replacedSlotId).map(({ dayOfWeek }) => dayOfWeek),
       );
@@ -902,35 +944,93 @@ class TimeRequests implements TimeRequestServices, TimeRequestAdmin, TimeRequest
       const ids: Ids = { userId, enrollmentId };
       const enrollment = await this.#store.enrollmentOf(tx, enrollmentId);
       if (enrollment === null || partyOf(enrollment, userId) === null) throw this.#notFound(ids);
-      const hidden: TimeRequestNextMonthOutput = {
-        shown: false,
-        sendable: false,
-        opensAt: null,
-        cutoffAt: null,
-        times: [],
-        cap: terms.cap,
-        cut: [],
-        current: null,
-        next: null,
-      };
-      const section = await this.#nextSection(tx, enrollment, terms);
-      if (section === null) return hidden;
-      const state = nextMonthStateOf(section.window, await this.#clock(tx));
-      if (state === 'before') return hidden;
-      const slots = await this.#slotsOf(tx, enrollment);
-      const { current, times } = await this.#nextTimes(tx, enrollment, slots, false);
-      const { kept, cut } = capCutOf(times, terms.cap);
-      return {
-        shown: true,
-        sendable: state === 'open',
-        opensAt: section.window.opensAt.toISOString(),
-        cutoffAt: section.window.cutoffAt.toISOString(),
-        times: times.map(({ slotId }) => timeOf(this.#slotOf(slots, slotId))),
-        cap: terms.cap,
-        cut: cut.map(({ slotId }) => slotId),
-        ...(await this.#nextPrices(tx, section.source, current.length, kept.length)),
-      };
+      return this.#sectionOf(tx, enrollment, terms);
     });
+  }
+
+  async nextLeaving(
+    userId: string,
+    { idempotencyKey, ...input }: TimeRequestNextLeavingInput,
+  ): Promise<TimeRequestNextMonthOutput> {
+    const terms = await this.#nextTerms();
+    return this.#run(
+      { scope: 'programme.timeRequests.nextLeaving', key: idempotencyKey, actorId: userId, input },
+      async (tx) => {
+        const ids: Ids = { userId, enrollmentId: input.enrollmentId };
+        const seen = await this.#partyEnrollment(tx, input.enrollmentId, userId, ids);
+        // No slot is locked: no slot is taken, and the opening reads the times under the
+        // enrollment's lock (kernel.md's T042 row).
+        await this.#lockParties(tx, seen, []);
+        const { enrollment, party } = await this.#lockedEnrollment(tx, seen.id, userId, ids);
+        if (party !== 'student') throw this.#refused(ids, 'next_leaving_student_only');
+        const enabled = await this.#dependencies.settings.read(
+          NEXT_MONTH_SETTINGS.removeEnabled,
+          programmeEnabled,
+        );
+        if (enabled !== 1) throw this.#refused(ids, 'feature_off');
+        const now = await this.#clock(tx);
+        // §C2 16: until the renewal opens, past the cut-off too.
+        const section = await this.#nextOpen(tx, enrollment, terms, now, ids, false);
+        const slots = await this.#slotsOf(tx, enrollment);
+        const leaving = new Set(input.leavingSlotIds);
+        const { current, carried } = await this.#nextTimes(tx, enrollment, slots, leaving.size > 0);
+        const own = new Set(current.map(({ slotId }) => slotId));
+        const next = new Set(carried.map(({ slotId }) => slotId));
+        if ([...leaving].some((slotId) => !own.has(slotId) || !next.has(slotId))) {
+          throw this.#refused(ids, 'time_not_held');
+        }
+        if (carried.every(({ slotId }) => leaving.has(slotId))) {
+          throw this.#refused(ids, 'next_times_none_kept');
+        }
+        await this.#store.markLeaving(tx, enrollment.id, {
+          slotIds: input.leavingSlotIds,
+          at: section.window.lastSessionEndsAt,
+        });
+        this.#dependencies.log.info(
+          { ...ids, leavingSlotIds: input.leavingSlotIds, reason: 'next_leaving_set' },
+          'The student set the times leaving at the next month',
+        );
+        return this.#sectionOf(tx, enrollment, terms);
+      },
+    );
+  }
+
+  /** The section (FR-778) of `enrollment`, read on `tx`. */
+  async #sectionOf(
+    tx: Transaction,
+    enrollment: RequestEnrollment,
+    terms: NextTerms,
+  ): Promise<TimeRequestNextMonthOutput> {
+    const hidden: TimeRequestNextMonthOutput = {
+      shown: false,
+      sendable: false,
+      opensAt: null,
+      cutoffAt: null,
+      times: [],
+      cap: terms.cap,
+      cut: [],
+      leaving: [],
+      current: null,
+      next: null,
+    };
+    const section = await this.#nextSection(tx, enrollment, terms);
+    if (section === null) return hidden;
+    const state = nextMonthStateOf(section.window, await this.#clock(tx));
+    if (state === 'before') return hidden;
+    const slots = await this.#slotsOf(tx, enrollment);
+    const { times, leaving } = await this.#nextTimes(tx, enrollment, slots, false);
+    const { kept, cut } = capCutOf(times, terms.cap);
+    return {
+      shown: true,
+      sendable: state === 'open',
+      opensAt: section.window.opensAt.toISOString(),
+      cutoffAt: section.window.cutoffAt.toISOString(),
+      times: times.map(({ slotId }) => timeOf(this.#slotOf(slots, slotId))),
+      cap: terms.cap,
+      cut: cut.map(({ slotId }) => slotId),
+      leaving: [...leaving],
+      ...(await this.#nextPrices(tx, section.source, kept.length)),
+    };
   }
 
   // ---- the administrator's ------------------------------------------------------------------
@@ -945,12 +1045,20 @@ class TimeRequests implements TimeRequestServices, TimeRequestAdmin, TimeRequest
       tx,
       { scope: 'enrollments.cancelTimeRequest', key: idempotencyKey, actorId: adminId, input },
       async (keyed) => {
-        const { request, enrollment, ids } = await this.#adminLocked(keyed, adminId, input.requestId);
+        const { request, enrollment, ids } = await this.#adminLocked(
+          keyed,
+          adminId,
+          input.requestId,
+        );
         if (request.state !== 'open') throw this.#refused(ids, 'time_request_not_open');
         const now = await this.#clock(keyed);
         // §C3 23: the administrator's cancel frees the proposed time; it stays counted (a return is
         // the administrator's other action).
-        await this.#close(keyed, request, { state: 'cancelled', at: now });
+        await this.#close(keyed, request, {
+          state: 'cancelled',
+          cause: 'cancelled_by_admin',
+          at: now,
+        });
         this.#dependencies.log.info(
           { ...ids, reason: 'cancelled_by_admin' },
           'A time request was cancelled',
@@ -959,7 +1067,12 @@ class TimeRequests implements TimeRequestServices, TimeRequestAdmin, TimeRequest
           type: 'enrollment',
           enrollmentId: enrollment.id,
         });
-        return { requestId: request.id, enrollmentId: enrollment.id, state: 'cancelled', returned: false };
+        return {
+          requestId: request.id,
+          enrollmentId: enrollment.id,
+          state: 'cancelled',
+          returned: false,
+        };
       },
     );
     return { answer: outcome as EnrollmentsTimeRequestActionOutput, replayed };
@@ -975,7 +1088,11 @@ class TimeRequests implements TimeRequestServices, TimeRequestAdmin, TimeRequest
       tx,
       { scope: 'enrollments.returnTimeRequest', key: idempotencyKey, actorId: adminId, input },
       async (keyed) => {
-        const { request, enrollment, ids } = await this.#adminLocked(keyed, adminId, input.requestId);
+        const { request, enrollment, ids } = await this.#adminLocked(
+          keyed,
+          adminId,
+          input.requestId,
+        );
         if (request.state === 'open') throw this.#refused(ids, 'time_request_open');
         if (request.returnedAt !== null) throw this.#refused(ids, 'time_request_returned');
         if (!request.isCounted) throw this.#refused(ids, 'time_request_not_counted');
@@ -985,7 +1102,10 @@ class TimeRequests implements TimeRequestServices, TimeRequestAdmin, TimeRequest
           reason: input.reason,
           at: now,
         });
-        if (!moved) throw new Error('enrollments.returnTimeRequest: a request read under its lock did not move');
+        if (!moved)
+          throw new Error(
+            'enrollments.returnTimeRequest: a request read under its lock did not move',
+          );
         this.#dependencies.log.info(
           { ...ids, reason: 'returned_by_admin' },
           'A time request was returned to its sender’s count',
@@ -994,7 +1114,12 @@ class TimeRequests implements TimeRequestServices, TimeRequestAdmin, TimeRequest
           type: 'enrollment',
           enrollmentId: enrollment.id,
         });
-        return { requestId: request.id, enrollmentId: enrollment.id, state: request.state, returned: true };
+        return {
+          requestId: request.id,
+          enrollmentId: enrollment.id,
+          state: request.state,
+          returned: true,
+        };
       },
     );
     return { answer: outcome as EnrollmentsTimeRequestActionOutput, replayed };
@@ -1043,19 +1168,30 @@ class TimeRequests implements TimeRequestServices, TimeRequestAdmin, TimeRequest
       const ids: Ids = { enrollmentId: enrollment.id, requestId };
       const now = await this.#clock(tx);
       if (!isSubscription(enrollment)) {
-        await this.#close(tx, request, { state: 'refused', at: now });
+        await this.#close(tx, request, {
+          state: 'refused',
+          cause: 'closed_enrollment_ended',
+          at: now,
+        });
         return this.#swept(ids, 'closed_enrollment_ended');
       }
       const proposed = (await this.#store.teacherSlots(tx, enrollment.teacherUserId)).find(
         ({ id }) => id === request.proposedSlotId,
       );
       if (proposed === undefined || !proposed.isActive) {
-        await this.#close(tx, request, { state: 'refused', at: now });
+        await this.#close(tx, request, {
+          state: 'refused',
+          cause: 'closed_time_inactive',
+          at: now,
+        });
         return this.#swept(ids, 'closed_time_inactive');
       }
       // §C3 24: the renewal switch turned off closes a next-month request as refused.
-      if (request.kind !== 'swap' && !renewsMonthly(await this.#store.renewalSource(tx, enrollment.id))) {
-        await this.#close(tx, request, { state: 'refused', at: now });
+      if (
+        request.kind !== 'swap' &&
+        !renewsMonthly(await this.#store.renewalSource(tx, enrollment.id))
+      ) {
+        await this.#close(tx, request, { state: 'refused', cause: 'closed_renewal_off', at: now });
         return this.#swept(ids, 'closed_renewal_off');
       }
       const suspended = await this.#store.suspended(tx, enrollment.id);
@@ -1077,7 +1213,7 @@ class TimeRequests implements TimeRequestServices, TimeRequestAdmin, TimeRequest
         request.answerDueAt !== null &&
         now.getTime() >= request.answerDueAt.getTime()
       ) {
-        await this.#close(tx, request, { state: 'expired', at: now });
+        await this.#close(tx, request, { state: 'expired', cause: 'expired', at: now });
         return this.#swept(ids, 'expired');
       }
       return 'none';
@@ -1088,13 +1224,15 @@ class TimeRequests implements TimeRequestServices, TimeRequestAdmin, TimeRequest
 
   get #run(): IdempotencyService<Transaction>['run'] {
     const { run } = this.#dependencies.idempotency;
-    if (run === undefined) throw new Error('timeRequests: the user surface’s idempotency is not bound');
+    if (run === undefined)
+      throw new Error('timeRequests: the user surface’s idempotency is not bound');
     return run.bind(this.#dependencies.idempotency);
   }
 
   get #runOn(): IdempotencyService<Transaction>['runOn'] {
     const { runOn } = this.#dependencies.idempotency;
-    if (runOn === undefined) throw new Error('timeRequests: the administrator’s idempotency is not bound');
+    if (runOn === undefined)
+      throw new Error('timeRequests: the administrator’s idempotency is not bound');
     return runOn.bind(this.#dependencies.idempotency);
   }
 
@@ -1112,8 +1250,10 @@ class TimeRequests implements TimeRequestServices, TimeRequestAdmin, TimeRequest
 
   async #swapEnabled(): Promise<boolean> {
     return (
-      (await this.#dependencies.settings.read(TIME_REQUEST_SETTINGS.swapEnabled, programmeEnabled)) ===
-      1
+      (await this.#dependencies.settings.read(
+        TIME_REQUEST_SETTINGS.swapEnabled,
+        programmeEnabled,
+      )) === 1
     );
   }
 
@@ -1192,7 +1332,11 @@ class TimeRequests implements TimeRequestServices, TimeRequestAdmin, TimeRequest
     readonly ids: Ids;
   }> {
     const seen = await this.#store.requestOf(tx, requestId);
-    const ids: Ids = { userId, requestId, ...(seen === null ? {} : { enrollmentId: seen.enrollmentId }) };
+    const ids: Ids = {
+      userId,
+      requestId,
+      ...(seen === null ? {} : { enrollmentId: seen.enrollmentId }),
+    };
     if (seen === null) throw this.#notFound(ids);
     const enrollmentSeen = await this.#partyEnrollment(tx, seen.enrollmentId, userId, ids);
     await this.#lockParties(tx, enrollmentSeen, [...slotIds, seen.proposedSlotId]);
@@ -1281,6 +1425,7 @@ class TimeRequests implements TimeRequestServices, TimeRequestAdmin, TimeRequest
           position: 1,
           replacedAt: null,
           heldUntilAt: null,
+          leavesAt: null,
         },
       ];
     }
@@ -1301,7 +1446,8 @@ class TimeRequests implements TimeRequestServices, TimeRequestAdmin, TimeRequest
   #slotOf(slots: ReadonlyMap<string, SlotRow>, slotId: string): SlotRow {
     const slot = slots.get(slotId);
     // An enrollment's times are foreign keys to the teacher's own slots (ERD).
-    if (slot === undefined) throw new Error('timeRequests: an enrollment time that is not its teacher’s');
+    if (slot === undefined)
+      throw new Error('timeRequests: an enrollment time that is not its teacher’s');
     return slot;
   }
 
@@ -1334,7 +1480,9 @@ class TimeRequests implements TimeRequestServices, TimeRequestAdmin, TimeRequest
       throw this.#refused(ids, 'weekly_times_mixed_zones');
     }
     // §C1 10: the replaced time's day counts as free.
-    if (current.some(({ id, dayOfWeek }) => id !== replaced.id && dayOfWeek === proposed.dayOfWeek)) {
+    if (
+      current.some(({ id, dayOfWeek }) => id !== replaced.id && dayOfWeek === proposed.dayOfWeek)
+    ) {
       throw this.#refused(ids, 'weekly_times_same_day');
     }
     const reads = { ...this.#occupancyReads(), now: proposal.now };
@@ -1376,7 +1524,9 @@ class TimeRequests implements TimeRequestServices, TimeRequestAdmin, TimeRequest
     const accepted: AcceptedSwap[] = swaps.flatMap(({ fromSlotId, toSlotId, at }) => {
       const from = slots.get(fromSlotId);
       const to = slots.get(toSlotId);
-      return from === undefined || to === undefined ? [] : [{ from: keyOf(from), to: keyOf(to), at }];
+      return from === undefined || to === undefined
+        ? []
+        : [{ from: keyOf(from), to: keyOf(to), at }];
     });
     return { sessions: planned, anchors: monthAnchorsOf(planned, accepted) };
   }
@@ -1488,8 +1638,12 @@ class TimeRequests implements TimeRequestServices, TimeRequestAdmin, TimeRequest
         );
       }
     }
-    if (!(await this.#store.replaceTime(tx, replaced.id, { at: now, heldUntilAt: plan.heldUntilAt }))) {
-      throw new Error('timeRequests.accept: a current weekly time read under its lock did not move');
+    if (
+      !(await this.#store.replaceTime(tx, replaced.id, { at: now, heldUntilAt: plan.heldUntilAt }))
+    ) {
+      throw new Error(
+        'timeRequests.accept: a current weekly time read under its lock did not move',
+      );
     }
     // After the replacement, so the one-per-day index reads the kept days only (rule 95).
     await this.#store.insertTimes(tx, enrollment.id, [
@@ -1498,7 +1652,9 @@ class TimeRequests implements TimeRequestServices, TimeRequestAdmin, TimeRequest
     // Q-d1 (a) (§H 52 (2)): the booking's first time follows the swap.
     if (enrollment.slotId === replaced.slotId) {
       if (!(await this.#store.moveFirstTime(tx, enrollment.id, replaced.slotId, proposed.id))) {
-        throw new Error('timeRequests.accept: the first weekly time read under its lock did not move');
+        throw new Error(
+          'timeRequests.accept: the first weekly time read under its lock did not move',
+        );
       }
     }
     this.#dependencies.log.info(
@@ -1567,13 +1723,21 @@ class TimeRequests implements TimeRequestServices, TimeRequestAdmin, TimeRequest
     return section;
   }
 
-  /** The current times, and the next month's: the current with the accepted requests applied. */
+  /**
+   * The current times; the next month's carried, the current with the accepted requests applied;
+   * `times`, those the student did not take out (§H 59 (1)), and `leaving`, the ones he did.
+   */
   async #nextTimes(
     tx: Transaction,
     enrollment: RequestEnrollment,
     slots: ReadonlyMap<string, SlotRow>,
     materialize: boolean,
-  ): Promise<{ readonly current: readonly EnrollmentTime[]; readonly times: readonly NextTime[] }> {
+  ): Promise<{
+    readonly current: readonly EnrollmentTime[];
+    readonly carried: readonly NextTime[];
+    readonly times: readonly NextTime[];
+    readonly leaving: readonly string[];
+  }> {
     const [current, accepted] = await Promise.all([
       this.#currentTimes(tx, enrollment, materialize, slots),
       this.#store.acceptedNextChanges(tx, enrollment.id),
@@ -1583,7 +1747,7 @@ class TimeRequests implements TimeRequestServices, TimeRequestAdmin, TimeRequest
       dayOfWeek,
       startTimeLocal,
     });
-    const times = nextMonthTimesOf(
+    const carried = nextMonthTimesOf(
       current.map(({ slotId, position }) => ({ ...asTime(this.#slotOf(slots, slotId)), position })),
       accepted.map(({ kind, replacedSlotId, proposedSlotId }) => ({
         kind,
@@ -1591,7 +1755,9 @@ class TimeRequests implements TimeRequestServices, TimeRequestAdmin, TimeRequest
         proposed: asTime(this.#slotOf(slots, proposedSlotId)),
       })),
     );
-    return { current, times };
+    const leaving = current.filter(({ leavesAt }) => leavesAt !== null).map(({ slotId }) => slotId);
+    const times = carried.filter(({ slotId }) => !leaving.includes(slotId));
+    return { current, carried, times, leaving };
   }
 
   /**
@@ -1641,7 +1807,8 @@ class TimeRequests implements TimeRequestServices, TimeRequestAdmin, TimeRequest
       const first = months.get(slot.id)?.[0];
       if (first === undefined) continue;
       const at = { ...reads, now: new Date(first.startsAt) };
-      if (await this.#store.slotTaken(tx, slot.id, enrollment.id, at)) uses.set(slot.id, 'slot_taken');
+      if (await this.#store.slotTaken(tx, slot.id, enrollment.id, at))
+        uses.set(slot.id, 'slot_taken');
     }
     const rest = slots.filter(({ id }) => !uses.has(id));
     const occurrences = rest.flatMap(({ id }) => months.get(id) ?? []);
@@ -1675,7 +1842,12 @@ class TimeRequests implements TimeRequestServices, TimeRequestAdmin, TimeRequest
     },
   ): Promise<{ readonly replaced: EnrollmentTime | null; readonly proposed: SlotRow }> {
     const slots = await this.#slotsOf(tx, enrollment);
-    const { current, times } = await this.#nextTimes(tx, enrollment, slots, proposal.materialize);
+    const { current, times, leaving } = await this.#nextTimes(
+      tx,
+      enrollment,
+      slots,
+      proposal.materialize,
+    );
     let replaced: EnrollmentTime | null = null;
     if (proposal.kind === 'next_swap') {
       // A swap replaces one of the enrollment's own times the next month still has.
@@ -1691,7 +1863,8 @@ class TimeRequests implements TimeRequestServices, TimeRequestAdmin, TimeRequest
     if (
       proposed === undefined ||
       !proposed.isActive ||
-      times.some(({ slotId }) => slotId === proposed.id)
+      times.some(({ slotId }) => slotId === proposed.id) ||
+      leaving.includes(proposed.id)
     ) {
       throw this.#refused(ids, 'swap_time_not_offered');
     }
@@ -1718,7 +1891,6 @@ class TimeRequests implements TimeRequestServices, TimeRequestAdmin, TimeRequest
   async #nextPrices(
     tx: Transaction,
     source: RenewalSource,
-    endedTimes: number,
     nextTimes: number,
   ): Promise<Pick<TimeRequestNextMonthOutput, 'current' | 'next'>> {
     const pkg = await this.#store.packageOf(tx, source.teacherUserId, source.packageId);
@@ -1730,7 +1902,7 @@ class TimeRequests implements TimeRequestServices, TimeRequestAdmin, TimeRequest
       sessionLengthMinutes.parse(source.durationMinutes),
     );
     const endedCount = offerSessionCountOf(source.snapshotSessionCount, source.assessmentKind);
-    const nextCount = nextSessionCountOf({ endedCount, endedTimes, nextTimes });
+    const nextCount = nextSessionCountOf(nextTimes);
     return {
       current: {
         sessionCount: endedCount,
@@ -1744,11 +1916,7 @@ class TimeRequests implements TimeRequestServices, TimeRequestAdmin, TimeRequest
     };
   }
 
-  async #close(
-    tx: Transaction,
-    request: TimeRequestRow,
-    close: TimeRequestClose,
-  ): Promise<void> {
+  async #close(tx: Transaction, request: TimeRequestRow, close: TimeRequestClose): Promise<void> {
     if (!(await this.#store.closeRequest(tx, request.id, close))) {
       throw new Error('timeRequests: an open request read under its lock did not close');
     }
@@ -1763,7 +1931,8 @@ class TimeRequests implements TimeRequestServices, TimeRequestAdmin, TimeRequest
     live: Live,
   ): Promise<TimeRequestOutput> {
     const request = await this.#store.requestOf(tx, requestId);
-    if (request === null) throw new Error('timeRequests: a request written on this transaction is gone');
+    if (request === null)
+      throw new Error('timeRequests: a request written on this transaction is gone');
     live.afterCommit([enrollment.studentUserId, enrollment.teacherUserId], {
       type: 'enrollment',
       enrollmentId: enrollment.id,
@@ -1865,6 +2034,7 @@ export function createTimeRequests(
     sendNext: (userId, input, live) => requests.sendNext(userId, input, live),
     nextOptions: (userId, input) => requests.nextOptions(userId, input),
     nextMonth: (userId, input) => requests.nextMonth(userId, input),
+    nextLeaving: (userId, input) => requests.nextLeaving(userId, input),
     sweep: (pageSize) => requests.sweep(pageSize),
     step: (requestId) => requests.step(requestId),
   };

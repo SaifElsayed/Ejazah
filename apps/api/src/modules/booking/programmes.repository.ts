@@ -97,13 +97,11 @@ export async function insertAwaitingOffer(
     where: { id: enrollmentId },
     select: { snapshotTrack: true },
   });
+  // 006:T042 (§H 58): the preferred length alone; the count preference removed.
   const preferred = await tx.slotHold.findFirst({
-    where: {
-      enrollmentId,
-      OR: [{ preferredDurationMinutes: { not: null } }, { preferredSessionCount: { not: null } }],
-    },
+    where: { enrollmentId, preferredDurationMinutes: { not: null } },
     orderBy: { id: 'asc' },
-    select: { preferredDurationMinutes: true, preferredSessionCount: true },
+    select: { preferredDurationMinutes: true },
   });
   await tx.programme.createMany({
     data: [
@@ -119,9 +117,6 @@ export async function insertAwaitingOffer(
         ...(preferred?.preferredDurationMinutes == null
           ? {}
           : { preferredDurationMinutes: preferred.preferredDurationMinutes }),
-        ...(preferred?.preferredSessionCount == null
-          ? {}
-          : { preferredSessionCount: preferred.preferredSessionCount }),
       },
     ],
     skipDuplicates: true,
@@ -591,16 +586,15 @@ export async function offerSwapsOf(
   });
 }
 
-/** 006:T040: the student's preferences as the offer's terms carry them, each null when not stated. */
+/** 006:T040: the student's preference as the offer's terms carry it, null when not stated. */
 export interface ProgrammePreferences {
   readonly durationMinutes: SessionLengthMinutes | null;
-  readonly sessionCount: number | null;
 }
 
 /**
- * 006:T040 (SRS DEC-121; FR-771; ERD §15 rule 100): the length and the session count the student
- * preferred at the booking, information only for the teacher's offer; both null when not stated (and
- * on every programme written before T036). The column's check holds the length to 30, 45 or 60.
+ * 006:T040 (SRS DEC-121; FR-771; ERD §15 rule 100): the length the student preferred at the booking,
+ * information only for the teacher's offer; null when not stated (and on every programme written
+ * before T036). The column's check holds it to 30, 45 or 60. 006:T042 (§H 58): no count.
  */
 export async function programmePreferencesOf(
   tx: Client,
@@ -608,13 +602,10 @@ export async function programmePreferencesOf(
 ): Promise<ProgrammePreferences> {
   const row = await tx.programme.findUnique({
     where: { enrollmentId },
-    select: { preferredDurationMinutes: true, preferredSessionCount: true },
+    select: { preferredDurationMinutes: true },
   });
   const minutes = sessionLengthMinutes.safeParse(row?.preferredDurationMinutes);
-  return {
-    durationMinutes: minutes.success ? minutes.data : null,
-    sessionCount: row?.preferredSessionCount ?? null,
-  };
+  return { durationMinutes: minutes.success ? minutes.data : null };
 }
 
 /** An administrator's extension of a `pay_blocked` item: `pay_by_at` moved, only while `offered`. */

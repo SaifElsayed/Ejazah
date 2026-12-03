@@ -1018,6 +1018,9 @@ describe('programmes.reopen over every current weekly time (006:T040)', () => {
     expect(details).toEqual([
       { path: 'cause', code: 'slot_taken' },
       { path: 'slotId', code: sundayId },
+      // §H 59 group 1 (a): the time's day and start, for the panel to name it.
+      { path: 'dayOfWeek', code: '0' },
+      { path: 'startTimeLocal', code: '09:00:00' },
     ]);
     expect((await rowsOf(world.enrollmentId)).enrollment.cancellationReason).toBe(
       'programme_stopped',

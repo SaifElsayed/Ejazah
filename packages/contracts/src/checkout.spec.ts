@@ -28,9 +28,7 @@ import {
   enrollmentStatus,
   paymentStatus,
 } from './checkout.js';
-import { MAX_PREFERRED_SESSION_COUNT } from './booking.js';
 import { idempotentProcedures, isIdempotentProcedure } from './idempotent-procedures.js';
-import { MAX_PROGRAMME_SESSION_COUNT } from './programme.js';
 
 const ids = {
   subject: '0199d0a0-0000-7000-8000-000000000051',
@@ -636,28 +634,16 @@ describe('checkout.hold takes the student’s preferences (006:T040, §H 52 (3))
       idempotencyKey: attempt,
     });
 
-  it('red first: takes a length and a count, either alone, and none', () => {
+  // 006:T042 (§H 58, red first): the count preference is dropped; a count sent is not carried.
+  it('takes a length, and none; a count is not carried', () => {
     expect(hold({ durationMinutes: 45, sessionCount: 40 }).data?.preferences).toEqual({
       durationMinutes: 45,
-      sessionCount: 40,
     });
     expect(hold({ durationMinutes: 30 }).success).toBe(true);
-    expect(hold({ sessionCount: MAX_PROGRAMME_SESSION_COUNT }).success).toBe(true);
     expect(hold(undefined).success).toBe(true);
   });
 
-  it('red first: refuses another length, a count below one or above the offer’s most, a fraction', () => {
-    for (const preferences of [
-      { durationMinutes: 50 },
-      { sessionCount: 0 },
-      { sessionCount: MAX_PROGRAMME_SESSION_COUNT + 1 },
-      { sessionCount: 2.5 },
-    ]) {
-      expect(hold(preferences).success, JSON.stringify(preferences)).toBe(false);
-    }
-  });
-
-  it('red first: bounds the count by the offer’s most, programme.ts’ own', () => {
-    expect(MAX_PREFERRED_SESSION_COUNT).toBe(MAX_PROGRAMME_SESSION_COUNT);
+  it('refuses another length', () => {
+    expect(hold({ durationMinutes: 50 }).success).toBe(false);
   });
 });

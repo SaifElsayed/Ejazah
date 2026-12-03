@@ -88,33 +88,22 @@ describe('programme.get’s offer terms: the times and the preferences (006:T040
     expect(programmeOfferTerms.parse({ ...TERMS, times }).times).toEqual(times);
   });
 
-  it('carries the student’s preferences, each null when not stated', () => {
+  // 006:T042 (§H 58, red first): the preferred length only; the count preference is dropped.
+  it('carries the student’s preferred length, null when not stated, and no count', () => {
     expect(
       programmeOfferTerms.parse({
         ...TERMS,
         preferences: { durationMinutes: 60, sessionCount: 40 },
       }).preferences,
-    ).toEqual({ durationMinutes: 60, sessionCount: 40 });
+    ).toEqual({ durationMinutes: 60 });
     expect(
-      programmeOfferTerms.parse({
-        ...TERMS,
-        preferences: { durationMinutes: null, sessionCount: null },
-      }).preferences,
-    ).toEqual({ durationMinutes: null, sessionCount: null });
+      programmeOfferTerms.parse({ ...TERMS, preferences: { durationMinutes: null } }).preferences,
+    ).toEqual({ durationMinutes: null });
   });
 
-  it('refuses a preferred length outside 30, 45 and 60, and a count below one', () => {
+  it('refuses a preferred length outside 30, 45 and 60', () => {
     expect(
-      programmeOfferTerms.safeParse({
-        ...TERMS,
-        preferences: { durationMinutes: 50, sessionCount: 40 },
-      }).success,
-    ).toBe(false);
-    expect(
-      programmeOfferTerms.safeParse({
-        ...TERMS,
-        preferences: { durationMinutes: 30, sessionCount: 0 },
-      }).success,
+      programmeOfferTerms.safeParse({ ...TERMS, preferences: { durationMinutes: 50 } }).success,
     ).toBe(false);
   });
 

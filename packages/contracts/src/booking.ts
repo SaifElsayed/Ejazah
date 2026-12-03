@@ -51,21 +51,13 @@ export const weeklySlotIds = z
   .refine((ids) => new Set(ids).size === ids.length, { message: 'A slot is named twice' });
 
 /**
- * 006:T040 (B-MW lane d; owner-decisions §H 52 (3), Q-d2 (a)): the most sessions a student may prefer,
- * the offer's most (`programme.ts`' `MAX_PROGRAMME_SESSION_COUNT`, equal by `checkout.spec.ts`;
- * `checkout.ts` cannot import `programme.ts`, which imports it).
- */
-export const MAX_PREFERRED_SESSION_COUNT = 200;
-
-/**
  * 006:T040 (§H 52 (3), Q-d2 (a); the owner's Q-9; SRS DEC-121): the student's preferences at the
- * hold, information only for the teacher's offer and never binding: a length the offer may take
- * and a count of 1 to the offer's most, each optional. A recitation count above 4 × the times chosen
- * is the server's refusal (`preferred_count_above_month`), which knows the track.
+ * hold, information only for the teacher's offer and never binding: a length the offer may take,
+ * optional. 006:T042 (owner-decisions §H 58, the owner's «Approve all» of 2026-12-03): the count
+ * preference is removed on both tracks; a recitation offer is 4 × N, an ijazah one the teacher's.
  */
 export const holdPreferences = z.object({
   durationMinutes: sessionLengthMinutes.optional(),
-  sessionCount: z.int().min(1).max(MAX_PREFERRED_SESSION_COUNT).optional(),
 });
 
 /**
@@ -79,9 +71,8 @@ export const weeklyTimesRefusal = z.enum([
   'weekly_times_above_cap',
   'weekly_times_disabled',
   'weekly_times_mixed_zones',
-  // 006:T040 (§H 52 (3); Q-9): a recitation programme's preferred count above 4 × the times chosen.
-  // Additive.
-  'preferred_count_above_month',
+  // 006:T040's `preferred_count_above_month` removed by 006:T042 with the count preference (§H 58,
+  // the owner's «Approve all» of 2026-12-03).
 ]);
 
 /**

@@ -20,6 +20,7 @@ import type {
   EnrollmentPageItem,
   EnrollmentTerms,
 } from '../sessions/index.js';
+import { notTimesCut, TIMES_CUT } from './enrollment-events.repository.js';
 import { enrollmentTimes } from './enrollment-slots.repository.js';
 
 type Client = Pick<Transaction, 'enrollment' | 'enrollmentEvent'>;
@@ -54,12 +55,14 @@ export async function enrollmentTermsById(
     },
   });
   if (row === null) return null;
-  const { current } = await enrollmentTimes(tx, id);
+  const { current, held } = await enrollmentTimes(tx, id);
   return {
     id: row.id,
     status: row.status,
     slotId: row.slotId,
     slotIds: current.length === 0 ? [row.slotId] : current.map(({ slotId }) => slotId),
+    // 006:T041 (Q-e1-2): the replaced times still held, named only when there is one.
+    ...(held.length === 0 ? {} : { heldSlotIds: held.map(({ slotId }) => slotId) }),
     track: row.snapshotTrack,
     timezone: row.snapshotSlotTimezone,
     durationMinutes: row.snapshotDurationMinutes,
@@ -189,13 +192,15 @@ export async function enrollmentEventsOf(
   enrollmentId: string,
 ): Promise<EnrollmentEventEntry[]> {
   const rows = await tx.enrollmentEvent.findMany({
-    where: { enrollmentId },
+    where: { enrollmentId, kind: { not: TIMES_CUT } },
     orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }],
     select: { kind: true, cancellationReason: true, occurredAt: true },
   });
-  return rows.map(({ kind, cancellationReason, occurredAt }) =>
-    cancellationReason === null ? { kind, occurredAt } : { kind, cancellationReason, occurredAt },
-  );
+  return rows
+    .filter(notTimesCut)
+    .map(({ kind, cancellationReason, occurredAt }) =>
+      cancellationReason === null ? { kind, occurredAt } : { kind, cancellationReason, occurredAt },
+    );
 }
 
 /**

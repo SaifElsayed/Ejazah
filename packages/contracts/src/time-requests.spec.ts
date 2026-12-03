@@ -14,6 +14,7 @@ import {
   timeRequestNextMonthInput,
   timeRequestNextMonthOutput,
   timeRequestNextOptionsInput,
+  timeRequestNextLeavingInput,
   timeRequestNextRefusal,
   timeRequestOptionsOutput,
   timeRequestRefusal,
@@ -28,7 +29,12 @@ const OLD = '0199d0a0-0000-7000-8000-0000000e1011';
 const NEW = '0199d0a0-0000-7000-8000-0000000e1012';
 const KEY = 'time-request-key-0001';
 
-const SEND = { enrollmentId: ENROLLMENT, replacedSlotId: OLD, proposedSlotId: NEW, idempotencyKey: KEY };
+const SEND = {
+  enrollmentId: ENROLLMENT,
+  replacedSlotId: OLD,
+  proposedSlotId: NEW,
+  idempotencyKey: KEY,
+};
 
 const VIEW = {
   id: REQUEST,
@@ -123,7 +129,12 @@ describe('006:T041 enrollments.cancelTimeRequest and .returnTimeRequest (adminis
   });
 
   it('answers the request’s state and whether it is returned', () => {
-    const out = { requestId: REQUEST, enrollmentId: ENROLLMENT, state: 'cancelled', returned: false };
+    const out = {
+      requestId: REQUEST,
+      enrollmentId: ENROLLMENT,
+      state: 'cancelled',
+      returned: false,
+    };
     expect(enrollmentsTimeRequestActionOutput.parse(out)).toEqual(out);
   });
 
@@ -146,7 +157,12 @@ describe('006:T042 programme.timeRequests, the next month', () => {
     proposedSlotId: NEW,
     idempotencyKey: KEY,
   };
-  const NEXT_ADD = { enrollmentId: ENROLLMENT, kind: 'next_add', proposedSlotId: NEW, idempotencyKey: KEY };
+  const NEXT_ADD = {
+    enrollmentId: ENROLLMENT,
+    kind: 'next_add',
+    proposedSlotId: NEW,
+    idempotencyKey: KEY,
+  };
 
   it('sends a next-month swap naming the time it replaces, and an add naming none', () => {
     expect(timeRequestSendNextInput.parse(NEXT_SWAP)).toEqual(NEXT_SWAP);
@@ -156,24 +172,33 @@ describe('006:T042 programme.timeRequests, the next month', () => {
   it('refuses a swap with no replaced time and an add naming one', () => {
     const { replacedSlotId: _replaced, ...swapWithout } = NEXT_SWAP;
     expect(timeRequestSendNextInput.safeParse(swapWithout).success).toBe(false);
-    expect(timeRequestSendNextInput.safeParse({ ...NEXT_ADD, replacedSlotId: OLD }).success).toBe(false);
+    expect(timeRequestSendNextInput.safeParse({ ...NEXT_ADD, replacedSlotId: OLD }).success).toBe(
+      false,
+    );
   });
 
   it('refuses the mid-subscription kind, a party, a gender, and no key', () => {
     expect(timeRequestSendNextInput.safeParse({ ...NEXT_SWAP, kind: 'swap' }).success).toBe(false);
-    expect(timeRequestSendNextInput.safeParse({ ...NEXT_SWAP, gender: 'male' }).success).toBe(false);
-    expect(timeRequestSendNextInput.safeParse({ ...NEXT_SWAP, sentBy: 'student' }).success).toBe(false);
+    expect(timeRequestSendNextInput.safeParse({ ...NEXT_SWAP, gender: 'male' }).success).toBe(
+      false,
+    );
+    expect(timeRequestSendNextInput.safeParse({ ...NEXT_SWAP, sentBy: 'student' }).success).toBe(
+      false,
+    );
     const { idempotencyKey: _key, ...unkeyed } = NEXT_ADD;
     expect(timeRequestSendNextInput.safeParse(unkeyed).success).toBe(false);
   });
 
   it('asks the options of an add or a swap the same way', () => {
-    expect(timeRequestNextOptionsInput.parse({ enrollmentId: ENROLLMENT, kind: 'next_add' })).toEqual({
+    expect(
+      timeRequestNextOptionsInput.parse({ enrollmentId: ENROLLMENT, kind: 'next_add' }),
+    ).toEqual({
       enrollmentId: ENROLLMENT,
       kind: 'next_add',
     });
     expect(
-      timeRequestNextOptionsInput.safeParse({ enrollmentId: ENROLLMENT, kind: 'next_swap' }).success,
+      timeRequestNextOptionsInput.safeParse({ enrollmentId: ENROLLMENT, kind: 'next_swap' })
+        .success,
     ).toBe(false);
   });
 
@@ -186,20 +211,43 @@ describe('006:T042 programme.timeRequests, the next month', () => {
       times: [{ slotId: OLD, dayOfWeek: 2, startTimeLocal: '18:00' }],
       cap: 3,
       cut: [],
+      leaving: [NEW],
       current: { sessionCount: 8, total_piasters: 80_000 },
       next: { sessionCount: 12, sessionPrice_piasters: 10_000, total_piasters: 120_000 },
     };
     expect(timeRequestNextMonthOutput.parse(section)).toEqual(section);
-    expect(timeRequestNextMonthInput.safeParse({ enrollmentId: ENROLLMENT, userId: OLD }).success).toBe(
-      false,
-    );
+    expect(
+      timeRequestNextMonthInput.safeParse({ enrollmentId: ENROLLMENT, userId: OLD }).success,
+    ).toBe(false);
   });
 
-  it('names the next month’s three causes', () => {
+  it('names the next month’s causes: the three, and the student’s removal’s two (§H 59 (1))', () => {
     expect(timeRequestNextRefusal.options).toEqual([
       'next_month_not_open',
       'next_month_cutoff_passed',
       'weekly_times_above_cap',
+      'next_leaving_student_only',
+      'next_times_none_kept',
     ]);
+  });
+
+  // 006:T042 (§C2 16; §H 59 (1); red first): the student's removal, the whole set of his times
+  // leaving at once (none: every time taken back), keyed, the times distinct.
+  it('takes the student’s leaving times as one set, keyed', () => {
+    const leaving = { enrollmentId: ENROLLMENT, leavingSlotIds: [OLD], idempotencyKey: KEY };
+    expect(timeRequestNextLeavingInput.parse(leaving)).toEqual(leaving);
+    expect(timeRequestNextLeavingInput.parse({ ...leaving, leavingSlotIds: [] })).toEqual({
+      ...leaving,
+      leavingSlotIds: [],
+    });
+    expect(
+      timeRequestNextLeavingInput.safeParse({ ...leaving, leavingSlotIds: [OLD, OLD] }).success,
+    ).toBe(false);
+    expect(
+      timeRequestNextLeavingInput.safeParse({ ...leaving, leavingSlotIds: ['x'] }).success,
+    ).toBe(false);
+    const { idempotencyKey: _key, ...unkeyed } = leaving;
+    expect(timeRequestNextLeavingInput.safeParse(unkeyed).success).toBe(false);
+    expect(timeRequestNextLeavingInput.safeParse({ ...leaving, userId: OLD }).success).toBe(false);
   });
 });
