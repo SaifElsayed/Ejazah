@@ -375,3 +375,78 @@ export async function openTimeRequestsAfter(
     select: { id: true, enrollmentId: true },
   });
 }
+
+/**
+ * 006:T045 (B-MW lane g; FR-785): every `enrollment_slots` row of the enrollment, replaced or not,
+ * for the administrator's read. Over `enrollment_slots_enrollment_id_idx`, bounded by the
+ * enrollment's rows (at most seven current, and those a swap or the next month replaced).
+ */
+export async function allEnrollmentTimesOf(
+  tx: Pick<Client, 'enrollmentSlot'>,
+  enrollmentId: string,
+): Promise<
+  readonly {
+    readonly id: string;
+    readonly slotId: string;
+    readonly dayOfWeek: number;
+    readonly position: number;
+    readonly replacedAt: Date | null;
+    readonly heldUntilAt: Date | null;
+  }[]
+> {
+  return tx.enrollmentSlot.findMany({
+    where: { enrollmentId },
+    orderBy: [{ position: 'asc' }, { id: 'asc' }],
+    select: {
+      id: true,
+      slotId: true,
+      dayOfWeek: true,
+      position: true,
+      replacedAt: true,
+      heldUntilAt: true,
+    },
+  });
+}
+
+/**
+ * 006:T045 (B-MW lane g; FR-785): every request of the enrollment, newest first, with the
+ * administrator's return, for the administrator's read. Over
+ * `enrollment_time_requests_enrollment_id_idx`, bounded by the enrollment's requests (FR-783's count
+ * and wait per party).
+ */
+export async function adminTimeRequestsOf(
+  tx: Pick<Client, 'enrollmentTimeRequest'>,
+  enrollmentId: string,
+): Promise<
+  readonly (Omit<TimeRequestRow, 'enrollmentId' | 'replacedEnrollmentSlotId'> & {
+    readonly returnedByAdminId: string | null;
+    readonly returnReason: string | null;
+  })[]
+> {
+  const rows = await tx.enrollmentTimeRequest.findMany({
+    where: { enrollmentId },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    select: {
+      id: true,
+      enrollmentId: true,
+      sentBy: true,
+      kind: true,
+      replacedEnrollmentSlotId: true,
+      proposedSlotId: true,
+      state: true,
+      answerDueAt: true,
+      pausedAt: true,
+      isCounted: true,
+      closedAt: true,
+      returnedAt: true,
+      returnedByAdminId: true,
+      returnReason: true,
+      createdAt: true,
+      replacedEnrollmentSlot: { select: { slotId: true } },
+    },
+  });
+  return rows.map(({ returnedByAdminId, returnReason, ...row }) => {
+    const { enrollmentId: _enrollment, replacedEnrollmentSlotId: _row, ...request } = requestOf(row);
+    return { ...request, returnedByAdminId, returnReason };
+  });
+}

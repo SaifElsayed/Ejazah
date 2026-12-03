@@ -17,12 +17,19 @@
 // its mandatory reason, counted under `rate_limit_time_request_admin` by the administrator, keyed on
 // the kind's transaction (`runOn`) and audited on the request's enrollment (a target type the labels
 // know, ADR 0021 D2) on its first run only (`time_request.cancelled`, `time_request.returned`). What they do is `time-requests.service.ts`'.
+//
+// 006:T045 (B-MW lane g; FR-785; owner-decisions §C3 23): `enrollments.timeRequests`, the
+// enrollment's weekly times (current, held, replaced) and every time request with its outcome, a read
+// audited `time_requests.viewed` on the enrollment as `sessions.monitor.get` is. What it reads is
+// `time-requests-admin.read.ts`'.
 import {
   enrollmentsCancelTimeRequestInput,
   enrollmentsReleaseSlotInput,
   enrollmentsReleaseSlotOutput,
   enrollmentsReturnTimeRequestInput,
   enrollmentsTimeRequestActionOutput,
+  enrollmentsTimeRequestsInput,
+  enrollmentsTimeRequestsOutput,
 } from '@ijazah/contracts/admin';
 
 import { adminProcedure, createAdminRouter } from '../../surfaces/procedures.js';
@@ -96,6 +103,22 @@ export const enrollmentsAdminRouter = createAdminRouter({
       targetType: 'enrollment',
       targetId: answer.enrollmentId,
       reason: input.reason,
+    });
+    return answer;
+  }),
+  timeRequests: adminProcedure({
+    input: enrollmentsTimeRequestsInput,
+    output: enrollmentsTimeRequestsOutput,
+  }).query(async ({ ctx, input }) => {
+    const answer = await ctx.services.enrollmentTimeRequests.timeRequests(
+      ctx.tx,
+      ctx.administrator.adminId,
+      input,
+    );
+    ctx.audit.record({
+      action: 'time_requests.viewed',
+      targetType: 'enrollment',
+      targetId: input.enrollmentId,
     });
     return answer;
   }),

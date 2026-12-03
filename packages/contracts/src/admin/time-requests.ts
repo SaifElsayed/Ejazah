@@ -7,6 +7,12 @@
 import { z } from 'zod';
 
 import { idempotencyKey } from '../idempotency-key.js';
+import {
+  timeRequestKind,
+  timeRequestParty,
+  timeRequestState,
+  timeRequestTime,
+} from '../time-requests.js';
 
 /** The reason's bounds, `enrollment_time_requests.return_reason`'s (ERD §15 rule 98). */
 export const TIME_REQUEST_REASON_MAX_LENGTH = 500;
@@ -47,3 +53,93 @@ export type EnrollmentsTimeRequestActionOutput = z.infer<
   typeof enrollmentsTimeRequestActionOutput
 >;
 export type TimeRequestAdminRefusal = z.infer<typeof timeRequestAdminRefusal>;
+
+// 006:T045 of specs/006-programme (B-MW lane g; SRS DEC-125; FR-785; owner-decisions §C3 23, §C1 14):
+// the administrator's read of one enrollment's weekly times and every time request with its outcome
+// (`enrollments.timeRequests`), audited on the enrollment as any administrative read is. Additive
+// (R-API-9). No amount crosses.
+
+export const enrollmentsTimeRequestsInput = z.object({ enrollmentId: z.uuid() }).strict();
+
+/**
+ * Where a weekly time stands (ADR 0028 D1): `current`, one the enrollment books on now; `held`, one
+ * a swap or the next month replaced, still held, hidden from other students, until the last session
+ * on it ends (`heldUntilAt` after the database's clock); `replaced`, one replaced whose hold is over.
+ */
+export const enrollmentTimeStatus = z.enum(['current', 'held', 'replaced']);
+
+/** One weekly time in the teacher's zone: a current one with no replacement, a held one with its hold. */
+export const enrollmentTimeAdminView = timeRequestTime
+  .extend({
+    /** The `enrollment_slots` row; null on an enrollment booked on its `slot_id` alone. */
+    enrollmentSlotId: z.uuid().nullable(),
+    position: z.int().min(1).max(7),
+    status: enrollmentTimeStatus,
+    replacedAt: z.iso.datetime().nullable(),
+    heldUntilAt: z.iso.datetime().nullable(),
+  })
+  .refine(({ status, replacedAt }) => (status === 'current') === (replacedAt === null), {
+    message: 'a current time has no replacement, a held or replaced one has',
+    path: ['replacedAt'],
+  })
+  .refine(({ status, heldUntilAt }) => status !== 'held' || heldUntilAt !== null, {
+    message: 'a held time names the end of its hold',
+    path: ['heldUntilAt'],
+  });
+
+/** A request as the administrator reads it: its outcome, its count and an administrator's return. */
+export const timeRequestAdminView = z
+  .object({
+    id: z.uuid(),
+    kind: timeRequestKind,
+    sentBy: timeRequestParty,
+    state: timeRequestState,
+    /** The time it replaces (a swap's); null on a next-month add. */
+    replaced: timeRequestTime.nullable(),
+    proposed: timeRequestTime,
+    answerDueAt: z.iso.datetime().nullable(),
+    pausedAt: z.iso.datetime().nullable(),
+    createdAt: z.iso.datetime(),
+    closedAt: z.iso.datetime().nullable(),
+    /** Whether it counts toward its sender's requests (not withdrawn within the grace minutes). */
+    isCounted: z.boolean(),
+    returnedAt: z.iso.datetime().nullable(),
+    returnedByAdminId: z.uuid().nullable(),
+    returnReason: z.string().nullable(),
+    /** Whether the proposed time is still one of the teacher's active times. */
+    proposedActive: z.boolean(),
+  })
+  .refine(
+    ({ returnedAt, returnedByAdminId, returnReason }) =>
+      (returnedAt === null) === (returnedByAdminId === null) &&
+      (returnedAt === null) === (returnReason === null),
+    { message: 'a return is set whole (ERD §15 rule 98)', path: ['returnReason'] },
+  );
+
+/**
+ * The enrollment's times, current by position then held then replaced, and its requests newest
+ * first, every one (bounded by the enrollment's requests: FR-783's count and wait), in the zone the
+ * enrollment snapshot its times in.
+ */
+export const enrollmentsTimeRequestsOutput = z.object({
+  enrollmentId: z.uuid(),
+  timezone: z.string().min(1),
+  times: z.array(enrollmentTimeAdminView),
+  requests: z.array(timeRequestAdminView),
+  /**
+   * The rules in force now (SRS §3.14), for the panel's explanation: the hours to answer a swap,
+   * the minutes a sender edits or withdraws uncounted, the requests per party before the wait, and
+   * the wait's days.
+   */
+  terms: z.object({
+    answerHours: z.int().positive(),
+    graceMinutes: z.int().positive(),
+    count: z.int().positive(),
+    waitDays: z.int().positive(),
+  }),
+});
+
+export type EnrollmentsTimeRequestsInput = z.infer<typeof enrollmentsTimeRequestsInput>;
+export type EnrollmentsTimeRequestsOutput = z.infer<typeof enrollmentsTimeRequestsOutput>;
+export type EnrollmentTimeAdminView = z.infer<typeof enrollmentTimeAdminView>;
+export type TimeRequestAdminView = z.infer<typeof timeRequestAdminView>;

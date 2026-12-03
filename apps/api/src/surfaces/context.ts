@@ -157,6 +157,9 @@ import type {
   enrollmentsCancelTimeRequestInput,
   enrollmentsReturnTimeRequestInput,
   enrollmentsTimeRequestActionOutput,
+  // 006:T045 (B-MW lane g): the administrator's read of an enrollment's times and requests.
+  enrollmentsTimeRequestsInput,
+  enrollmentsTimeRequestsOutput,
   // T072.
   banLiftEnrollment,
   // T077 of specs/004-sessions: a deleted teacher's kept data.
@@ -916,6 +919,13 @@ export interface AdminSurfaceServices {
   // administrator cancels an open time request or returns a closed one to its sender's count, keyed on
   // the call's transaction (`enrollments.cancelTimeRequest`, `.returnTimeRequest`).
   readonly enrollmentTimeRequests: {
+    // 006:T045 (B-MW lane g; FR-785): the enrollment's times and every request
+    // (`enrollments.timeRequests`), read on the call's transaction.
+    timeRequests(
+      tx: Transaction,
+      actorId: string,
+      input: z.output<typeof enrollmentsTimeRequestsInput>,
+    ): Promise<z.input<typeof enrollmentsTimeRequestsOutput>>;
     cancelTimeRequest(
       tx: Transaction,
       actorId: string,
