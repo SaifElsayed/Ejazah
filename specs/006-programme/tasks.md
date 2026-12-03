@@ -1672,7 +1672,7 @@ causes: `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disable
   > `checkout.service.ts`, `automatic-charge.ts`, `programme-amounts.ts`, the hold's contract and placement;
   > `scripts/schema-check.ts` names `slot_holds.preferred_session_count` (006:T036's precedent). N of an enrollment
   > with no current `enrollment_slots` row reads 1, its `slot_id`, as the confirm job reads it.
-- [ ] T041 [US11] The mid-subscription swap and the request rules (DEC-123, DEC-125): send, edit, withdraw, answer, with
+- [x] T041 [US11] The mid-subscription swap and the request rules (DEC-123, DEC-125): send, edit, withdraw, answer, with
   the 48 h window paused by a suspension, the 24 h start, the month anchor, blocks and hard guard, the old time held
   until its last session; one open request; the 10-minute grace; the per-party count and wait; the automatic closings;
   the administrator's cancel and return; the 2 rate limits (the user's line «حاولت عدة مرات، حاول بعد قليل»). The edge
@@ -1680,6 +1680,26 @@ causes: `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disable
   months; ijazah in full; the new occurrence already past in its block while the old is ahead: accepted Wednesday, old
   Thursday, new Monday → the block keeps Thursday), each asserting the same count, every date inside its month and no
   two on one day.
+  > **Done (B-MW lane e1, 2026-12-03; `a9c3eb67`, `08b59461`, `c010af42`, `53c632c7`, `d18a9f8c` and the commit of
+  > this line).** `programme.timeRequests.*` (send, edit, withdraw, accept, refuse, get, options) and the
+  > administrator's `enrollments.cancelTimeRequest` / `.returnTimeRequest` (audited on the enrollment, with the
+  > reason); `rate_limit_time_request` and `rate_limit_time_request_admin`; the `expire-time-requests` sweep every
+  > minute (expired, paused and restarted in full, closed as refused when the subscription ends or the proposed time is
+  > deactivated). The month-block rule is pure (`time-requests.rules.ts`, `moveInMonthBlock` in `packages/time`), the
+  > anchor derived from the sessions and the accepted swaps (no column, Q-e1-1); every §C1 13 edge spec asserts the same
+  > count, every date in its month and no two on one day. The swap runs the booking's overlap check
+  > (`session-overlap.service.ts`) for both parties on every session it would move, refused `SLOT_TAKEN` (the
+  > reviewer's addition of 2026-12-03). Sessions move through sessions' `swap-move.repository.ts`; booking's occupancy
+  > holds an open request's proposed time. kernel.md's T041 row; DB race specs
+  > (`tests/db-integrity/time-requests.spec.ts`); `tests/adversarial/time-requests.attacks.ts` both directions. Red
+  > first: stubs and mutants M1–M23, M-DB1–M-DB5, M-ADV1–M-ADV3, M-JOB2 with `cmp`. Rule d:
+  > `enrollment-side.repository.spec.ts`, `enrollments.router.spec.ts`, `teacher-students.router.spec.ts`, the admin
+  > surface fixture, `row-lock.ts`. Outside files: `slot-occupancy.repository.ts`, `booking-slots.service.ts`,
+  > `programmes.router.ts`, `enrollments-admin.router.ts`, the adversarial world, harness and registry.
+  > **Follow-up (B-MW lane e1, 2026-12-03).** Sessions' `weeklyTimeOn` still throws for a date on a replaced time
+  > (T039's follow-up): Q-e1-2 proposes a fallback to a replaced time still held, in sessions, waiting for a word.
+  > `tests/adversarial/read-fields.spec.ts` (`programme.get`'s `offerTerms` keys) fails on this branch's base: T040
+  > added `times`, `freeTimes`, `preferences`; not touched here.
 - [ ] T042 [US11] The next month at a recitation renewal (DEC-124): the section's window, the removal (no request;
   freed at payment or lapse), the add and swap requests (cut-off 48 h before the last session; closed as refused at the
   opening), the renewal built from the next month's times; the lowered cap at renewal (the choice, else the first X in
