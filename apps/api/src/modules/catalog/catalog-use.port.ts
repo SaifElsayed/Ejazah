@@ -40,9 +40,9 @@ export interface CatalogUse {
   /**
    * B-MW lane h, Q-h1 (owner-decisions §H 66 (1)): of `slotIds`, each slot a time request awaiting
    * its answer proposes, with the end of its window (null with none); a slot with none is absent.
-   * One question for the teacher's list. Optional: a binding with no time requests answers none.
+   * One question for the teacher's list.
    */
-  requestHoldsOf?(
+  requestHoldsOf(
     tx: Transaction,
     slotIds: readonly string[],
   ): Promise<ReadonlyMap<string, { readonly until: Date | null }>>;

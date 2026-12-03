@@ -52,6 +52,9 @@ const REQUEST_VIEW = {
   returnedByAdminId: ADMIN,
   returnReason: 'خطأ في التطبيق',
   proposedActive: true,
+  // B-MW lane h, round 5 (rule d; the reviewer's ruling): the undo, required and nullable (rule 105).
+  undoneAt: null,
+  undoCause: null,
 };
 const OUTPUT = {
   enrollmentId: ENROLLMENT,
@@ -138,6 +141,30 @@ describe('006:T045 enrollments.timeRequests (administrator read)', () => {
       timeRequestAdminView.safeParse({ ...REQUEST_VIEW, state: 'cancelled', closeCause: 'cancelled_by_admin' })
         .success,
     ).toBe(true);
+  });
+
+  // B-MW lane h, round 5 (the reviewer's ruling; owner-decisions §H 66 (3)): the student's undo of an
+  // accepted next-month change, always sent (null when none), set whole and only where rule 105 admits.
+  it('requires the undo, set whole, only on an accepted next-month request (ERD §15 rule 105)', () => {
+    const { undoneAt: _at, undoCause: _cause, ...older } = REQUEST_VIEW;
+    expect(timeRequestAdminView.safeParse(older).success).toBe(false);
+    const undone = {
+      ...REQUEST_VIEW,
+      kind: 'next_add',
+      replaced: null,
+      state: 'accepted',
+      closeCause: 'accepted',
+      undoneAt: '2027-02-06T12:00:00.000Z',
+      undoCause: 'removed_by_student',
+    };
+    expect(timeRequestAdminView.safeParse(undone).success).toBe(true);
+    expect(timeRequestAdminView.safeParse({ ...undone, undoCause: null }).success).toBe(false);
+    expect(timeRequestAdminView.safeParse({ ...undone, kind: 'swap' }).success).toBe(false);
+    expect(
+      timeRequestAdminView.safeParse({ ...undone, state: 'refused', closeCause: 'refused_by_receiver' })
+        .success,
+    ).toBe(false);
+    expect(timeRequestAdminView.safeParse({ ...undone, undoCause: 'other' }).success).toBe(false);
   });
 
   it('refuses an unknown state or kind', () => {

@@ -175,7 +175,7 @@ function RequestRow({
         {request.proposedActive ? null : (
           <Badge label={t('admin.enrollments.times.proposedInactive')} tone="warning" />
         )}
-        {request.undoCause === null || request.undoCause === undefined ? null : (
+        {request.undoCause === null ? null : (
           <Badge label={t('admin.enrollments.times.undoneBadge')} tone="neutral" />
         )}
       </span>
@@ -186,7 +186,7 @@ function RequestRow({
         })}
       </span>
       <span>{outcomeOf(request, t, locale, panelZone)}</span>
-      {request.undoCause === null || request.undoCause === undefined ? null : (
+      {request.undoCause === null ? null : (
         <span className="tone-muted">{t(UNDO_CAUSE[request.undoCause])}</span>
       )}
       {request.returnedAt === null ? null : (
