@@ -123,10 +123,10 @@ export function TimeRequestDialog({
           confirm: t('admin.enrollments.times.cancel.confirm'),
         }
       : {
-          title: t('admin.enrollments.times.return.title', { party }),
-          effect: t('admin.enrollments.times.return.effect', { party }),
-          reasonLabel: t('admin.enrollments.times.return.reasonLabel'),
-          confirm: t('admin.enrollments.times.return.confirm'),
+          title: t('admin.enrollments.times.exclude.title', { party }),
+          effect: t('admin.enrollments.times.exclude.effect', { party }),
+          reasonLabel: t('admin.enrollments.times.exclude.reasonLabel'),
+          confirm: t('admin.enrollments.times.exclude.confirm'),
         };
   return (
     <ReasonDialog

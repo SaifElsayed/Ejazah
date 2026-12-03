@@ -1751,7 +1751,7 @@ causes: `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disable
   offer form shows live how the count splits into months and their amounts as the teacher sets it (40 sessions on 3
   times: 3 months of 12 at 2,850, then 4 at 950, total 9,500); recitation shows its fixed 4 × N, not chosen; the
   student's preference shown is the length only; the MSA strings to the owner before commit.)*
-- [ ] T045 [US11] The administrator: the enrollment detail lists every time (current, held, replaced) and every request
+- [x] T045 [US11] The administrator: the enrollment detail lists every time (current, held, replaced) and every request
   with its outcome; cancel an open request and return one to a party's count, each with a reason, audited; every
   refusal and automatic action readable (ids, cause); admin specs.
 - [ ] T046 [US12] The ijazah track booked again and the assessment's notes (SRS DEC-127, DEC-128; FR-791 to FR-798;

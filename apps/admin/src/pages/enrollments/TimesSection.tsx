@@ -184,7 +184,7 @@ function RequestRow({
       <span>{outcomeOf(request, t, locale, panelZone)}</span>
       {request.returnedAt === null ? null : (
         <span>
-          {t('admin.enrollments.times.returned', {
+          {t('admin.enrollments.times.excluded', {
             party,
             when: instant(request.returnedAt, t, locale, panelZone),
             reason: request.returnReason ?? '',
@@ -203,7 +203,7 @@ function RequestRow({
       ) : returnable(request) ? (
         <span className="row wrap gap-2">
           <Button
-            label={t('admin.enrollments.times.return.action')}
+            label={t('admin.enrollments.times.exclude.action')}
             variant="secondary"
             onPress={onReturn}
           />

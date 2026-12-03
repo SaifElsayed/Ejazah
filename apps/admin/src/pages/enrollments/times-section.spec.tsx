@@ -280,7 +280,7 @@ describe('006:T045 an enrollment’s times and requests (FR-785)', () => {
     const party = ar('admin.enrollments.times.party', { party: 'student' });
     expect(
       within(rowOf(RETURNED.id)).getByText(
-        ar('admin.enrollments.times.returned', {
+        ar('admin.enrollments.times.excluded', {
           party,
           when: at('2027-02-07T10:00:00.000Z'),
           reason: 'خطأ في التطبيق',
@@ -309,7 +309,7 @@ describe('006:T045 an enrollment’s times and requests (FR-785)', () => {
     open();
     await screen.findByText(ar('admin.enrollments.times.title'));
     const cancel = ar('admin.enrollments.times.cancel.action');
-    const back = ar('admin.enrollments.times.return.action');
+    const back = ar('admin.enrollments.times.exclude.action');
     expect(within(rowOf(OPEN.id)).queryByRole('button', { name: cancel })).toBeTruthy();
     expect(within(rowOf(OPEN.id)).queryByRole('button', { name: back })).toBeNull();
     expect(within(rowOf(EXPIRED.id)).queryByRole('button', { name: back })).toBeTruthy();
@@ -368,18 +368,18 @@ describe('006:T045 an enrollment’s times and requests (FR-785)', () => {
         await screen.findByText(t('admin.enrollments.times.title'));
         fireEvent.click(
           within(rowOf(EXPIRED.id, locale)).getByRole('button', {
-            name: t('admin.enrollments.times.return.action'),
+            name: t('admin.enrollments.times.exclude.action'),
           }),
         );
         const party = t('admin.enrollments.times.party', { party: 'student' });
-        const box = await dialog(t('admin.enrollments.times.return.title', { party }));
-        expect(box.getByText(t('admin.enrollments.times.return.effect', { party }))).toBeTruthy();
-        fireEvent.change(box.getByLabelText(t('admin.enrollments.times.return.reasonLabel')), {
+        const box = await dialog(t('admin.enrollments.times.exclude.title', { party }));
+        expect(box.getByText(t('admin.enrollments.times.exclude.effect', { party }))).toBeTruthy();
+        fireEvent.change(box.getByLabelText(t('admin.enrollments.times.exclude.reasonLabel')), {
           target: { value: 'error' },
         });
-        fireEvent.click(box.getByRole('button', { name: t('admin.enrollments.times.return.confirm') }));
+        fireEvent.click(box.getByRole('button', { name: t('admin.enrollments.times.exclude.confirm') }));
         await waitFor(() =>
-          expect(screen.queryByRole('heading', { level: 2, name: t('admin.enrollments.times.return.title', { party }) })).toBeNull(),
+          expect(screen.queryByRole('heading', { level: 2, name: t('admin.enrollments.times.exclude.title', { party }) })).toBeNull(),
         );
       },
     );
@@ -387,7 +387,7 @@ describe('006:T045 an enrollment’s times and requests (FR-785)', () => {
 
   it.each([
     ['time_request_not_open', 'admin.enrollments.times.refused.notOpen'],
-    ['time_request_returned', 'admin.enrollments.times.refused.returned'],
+    ['time_request_returned', 'admin.enrollments.times.refused.excluded'],
   ] as const)(
     'says the refusal %s in place and reuses the key on the retry',
     async (cause, words) => {

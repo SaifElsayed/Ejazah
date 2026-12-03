@@ -139,7 +139,7 @@ export function returnable(request: AdminTimeRequest): boolean {
 const REFUSED: Readonly<Record<string, MessageKey>> = {
   time_request_not_open: 'admin.enrollments.times.refused.notOpen',
   time_request_open: 'admin.enrollments.times.refused.open',
-  time_request_returned: 'admin.enrollments.times.refused.returned',
+  time_request_returned: 'admin.enrollments.times.refused.excluded',
   time_request_not_counted: 'admin.enrollments.times.refused.notCounted',
 };
 

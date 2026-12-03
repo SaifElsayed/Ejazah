@@ -959,8 +959,8 @@ const B_MW_ACTIONS: readonly (readonly [string, string, string])[] = [
   ['time_request.cancelled', 'إلغاء طلب تغيير موعد', 'Cancelled a time change request'],
   [
     'time_request.returned',
-    'إعادة طلب تغيير موعد إلى رصيد الطرف',
-    "Returned a time change request to the party's count",
+    'استبعاد طلب تغيير موعد من العدّ',
+    'Excluded a time change request from the count',
   ],
   [
     'time_requests.viewed',
