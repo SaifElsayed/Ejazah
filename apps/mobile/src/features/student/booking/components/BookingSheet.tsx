@@ -33,7 +33,8 @@
 // what goes to the teacher as information only (the preferred length, optional, the one preference
 // left). The hold sends `slotIds`, keyed once per set of times; the assessment falls on the earliest
 // chosen time. Each `CONFLICT` cause of the times is said in its words; `SLOT_TAKEN` marks the slot
-// the server names.
+// the server names. Q-f5 (owner-decisions §H 63: off = hidden): `platform.publicConfig.weeklyTimes.
+// multiple` off, the sheet asks for one time; unread or not sent, `maxWeeklyTimes` alone decides.
 import {
   type BookAgainRefusal,
   type BookFreeRefusal,
@@ -73,6 +74,7 @@ import { useFormatters, weekdayIn } from '../../../../lib/formatters';
 import { useSubjectName } from '../../../../lib/subjects';
 import { NotLoaded } from '../../../shared/states';
 import { quotedOf } from '../../checkout/api';
+import { usePublicConfig } from '../../checkout/outcome-api';
 import { TRACK_LABEL } from '../../discovery/tracks';
 import { ENROLLMENT_ROUTE } from '../../enrollments/api';
 import { useBookAgain, useBookFree, useBookingSlots, useFreeStatus, useHold } from '../api';
@@ -172,6 +174,7 @@ export function BookingSheet({
   const t = useT();
   const slots = useBookingSlots(item.packageId);
   const answer = slots.data;
+  const multiple = usePublicConfig().data?.weeklyTimes?.multiple ?? true;
   return (
     <Sheet open onClose={onClose} title={t('student.booking.title')} snapPoints={[SHEET_HEIGHT]}>
       {answer === undefined ? (
@@ -186,7 +189,7 @@ export function BookingSheet({
           item={item}
           teacherZone={answer.teacherTimezone}
           slots={answer.slots}
-          maxTimes={Math.max(1, answer.maxWeeklyTimes ?? 1)}
+          maxTimes={multiple ? Math.max(1, answer.maxWeeklyTimes ?? 1) : 1}
           onClose={onClose}
         />
       )}
@@ -217,7 +220,9 @@ function Booking({
   const bookFree = useBookFree(item.track);
   const bookAgain = useBookAgain();
   const studentZone = useMe().data?.timezone;
-  const [count, setCount] = useState(1);
+  const [wanted, setCount] = useState(1);
+  // The switch may turn several times off after a count was chosen: the count follows it.
+  const count = Math.min(wanted, maxTimes);
   const [choice, setChoice] = useState<Choice | null>(null);
   const [preferred, setPreferred] = useState<SessionLengthMinutes | null>(null);
   const [taken, setTaken] = useState<readonly string[]>([]);

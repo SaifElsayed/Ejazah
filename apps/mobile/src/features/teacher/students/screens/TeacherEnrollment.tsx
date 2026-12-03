@@ -29,7 +29,8 @@
 // recitation programme's enrollment draws its own renewal switch under the panel (`RenewalSwitch`).
 // 006:T044 (B-MW lane f; FR-779, FR-782, FR-786): on a confirmed programme's enrollment, its open time
 // request with the in-app mark and the answers (`TeacherTimeRequestCard`), and the student's removal
-// for the next month (`NextMonthNotice`).
+// for the next month (`NextMonthNotice`). 006:T044 round 4 (Q-f1, Q-f5): the student's weekly times
+// and the teacher's swap of one (`TeacherTimes`).
 import type { ListedSession, TeacherStudentsGetOutput } from '@ijazah/contracts';
 import { cityOf } from '@ijazah/time/cities';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -68,6 +69,7 @@ import { NextMonthNotice } from '../components/NextMonthNotice';
 import { RenewalSwitch } from '../components/RenewalSwitch';
 import { initialOf } from '../components/StudentRow';
 import { TeacherTimeRequestCard } from '../components/TeacherTimeRequestCard';
+import { TeacherTimes } from '../components/TeacherTimes';
 import { type SessionRow, sessionRows } from '../session-rows';
 import { useInViewerZone } from '../zone';
 
@@ -152,6 +154,7 @@ function EnrollmentBody({ enrollment }: { readonly enrollment: TeacherStudentsGe
       <TeacherProgrammePanel enrollment={enrollment} />
       {subscribed ? (
         <>
+          <TeacherTimes enrollmentId={enrollment.enrollmentId} zone={zone} />
           <TeacherTimeRequestCard enrollmentId={enrollment.enrollmentId} zone={zone} />
           <NextMonthNotice enrollmentId={enrollment.enrollmentId} />
         </>

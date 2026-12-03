@@ -2500,6 +2500,7 @@
       "reduce": "Remove a time",
       "reduceTitle": "Choose the times you want to remove from next month",
       "reduceConfirm": "Confirm the removal",
+      "nextOnlyFinal": "You added this time with an earlier request; removing it is final, and adding it again needs a new request.",
       "undo": "Undo the removal",
       "reduced": "You removed times from next month; they are now {to} instead of {from}.",
       "add": "Add a time",

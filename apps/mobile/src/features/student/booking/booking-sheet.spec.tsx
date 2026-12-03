@@ -14,7 +14,7 @@ import type { BookingSlotsOutput, DiscoveryTeacherPackage, MeOutput } from '@ija
 import { cityOf } from '@ijazah/time/cities';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, screen } from '@testing-library/react-native';
+import { fireEvent, screen, waitFor } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 
 import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
@@ -407,6 +407,24 @@ describe('BookingSheet, several weekly times (006:T043)', () => {
     await fireEvent.press(continueButton());
     expect(mockApi.api.checkout.hold.mutate).toHaveBeenLastCalledWith(
       expect.objectContaining({ slotIds: [thursdayLate.slotId] }),
+    );
+  });
+
+  // Q-f5 (owner-decisions §H 63: off = hidden): `platform.publicConfig.weeklyTimes.multiple` off, the
+  // sheet asks for one time whatever `maxWeeklyTimes` says; the server refuses more as well.
+  it('the multiple-times switch off: no count, one time', async () => {
+    const base = mockApi.value.client.publicConfig.getMockImplementation();
+    mockApi.value.client.publicConfig.mockImplementation(async () => ({
+      ...(await base!()),
+      weeklyTimes: { multiple: false, add: true, swap: true, remove: true },
+    }));
+    await renderIn('rtl', sheet());
+    await fireEvent.press(await screen.findByText(slotLabel('rtl', thursday)));
+    await waitFor(() => expect(mockApi.value.client.publicConfig).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByText(ar('weeklyTimes.booking.count'))).toBeNull());
+    await fireEvent.press(continueButton());
+    expect(mockApi.api.checkout.hold.mutate).toHaveBeenLastCalledWith(
+      expect.objectContaining({ slotIds: [thursday.slotId] }),
     );
   });
 

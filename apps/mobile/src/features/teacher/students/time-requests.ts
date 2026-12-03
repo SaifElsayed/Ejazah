@@ -5,8 +5,12 @@
 // the enrollment's id, so the live channel's `enrollment` signal reads them again; each write takes
 // one key per action and request, the same after a failure; after any answer every read of the
 // enrollment is read again.
+// 006:T044 round 4 (Q-f1, Q-f5; owner-decisions §H 63): the swap's options for a replaced time
+// (`options`) and its keyed send (`send`), and the weekly times' switches from `platform.publicConfig`
+// (off = hidden; unread or not sent, every action shows and the server's refusal is said).
 import type {
   TimeRequestGetOutput,
+  TimeRequestOptionsOutput,
   TimeRequestNextMonthOutput,
   TimeRequestOutput,
 } from '@ijazah/contracts';
@@ -18,6 +22,7 @@ import { useApi } from '../../../lib/api';
 import { errorCodeOf, errorDetailsOf } from '../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../lib/error-message';
 import { keyHoldsAny } from '../../../lib/live-channel';
+import { PUBLIC_CONFIG_QUERY_KEY } from '../packages/api';
 
 /** `programme.timeRequests.get` on the enrollment; idle until `enabled`. */
 export function useTeacherTimeRequest(enrollmentId: string, enabled: boolean) {
@@ -37,6 +42,76 @@ export function useTeacherNextMonth(enrollmentId: string, enabled: boolean) {
     queryFn: () => client.api.programme.timeRequests.nextMonth.query({ enrollmentId }),
     enabled,
   });
+}
+
+/** The times a swap of `replacedSlotId` may propose; idle while it is null. */
+export function useTeacherTimeOptions(enrollmentId: string, replacedSlotId: string | null) {
+  const { client } = useApi();
+  return useQuery<TimeRequestOptionsOutput>({
+    queryKey: ['teacher', 'timeRequests', 'options', enrollmentId, replacedSlotId],
+    queryFn: () =>
+      replacedSlotId === null
+        ? Promise.resolve({ times: [] })
+        : client.api.programme.timeRequests.options.query({ enrollmentId, replacedSlotId }),
+    enabled: replacedSlotId !== null,
+  });
+}
+
+export interface TeacherWeeklySwitches {
+  readonly multiple: boolean;
+  readonly add: boolean;
+  readonly swap: boolean;
+  readonly remove: boolean;
+}
+
+const ALL_ON: TeacherWeeklySwitches = { multiple: true, add: true, swap: true, remove: true };
+
+/** The weekly times' four switches (`platform.publicConfig.weeklyTimes`); unread or absent, all on. */
+export function useTeacherWeeklySwitches(): TeacherWeeklySwitches {
+  const { client } = useApi();
+  return (
+    useQuery({
+      queryKey: PUBLIC_CONFIG_QUERY_KEY,
+      queryFn: () => client.publicConfig(),
+      select: (config) => config.weeklyTimes,
+    }).data ?? ALL_ON
+  );
+}
+
+/** The teacher's keyed swap of one of the enrollment's current times (`programme.timeRequests.send`). */
+export function useTeacherSwapSend(
+  enrollmentId: string,
+): (replacedSlotId: string, proposedSlotId: string) => Promise<TimeRequestOutput> {
+  const { client } = useApi();
+  const queries = useQueryClient();
+  const keyed = useRef<{ readonly input: string; readonly key: string } | null>(null);
+  return useMemo(() => {
+    const readAgain = () =>
+      queries.invalidateQueries({
+        predicate: (query) => keyHoldsAny(query.queryKey, [enrollmentId]),
+      });
+    return async (replacedSlotId, proposedSlotId) => {
+      const written = `send:${replacedSlotId}:${proposedSlotId}`;
+      if (keyed.current?.input !== written) {
+        keyed.current = { input: written, key: Crypto.randomUUID() };
+      }
+      let answer: TimeRequestOutput;
+      try {
+        answer = await client.api.programme.timeRequests.send.mutate({
+          enrollmentId,
+          replacedSlotId,
+          proposedSlotId,
+          idempotencyKey: keyed.current.key,
+        });
+      } catch (error) {
+        if (errorCodeOf(error) !== undefined) await readAgain();
+        throw error;
+      }
+      keyed.current = null;
+      await readAgain();
+      return answer;
+    };
+  }, [client, queries, enrollmentId]);
 }
 
 export type TeacherRequestAction = 'accept' | 'refuse' | 'withdraw';
@@ -81,6 +156,7 @@ const REFUSAL: Readonly<Record<string, ErrorMessage['key']>> = {
   time_request_expired: 'weeklyTimes.request.expired',
   swap_time_not_offered: 'weeklyTimes.request.unavailable',
   feature_off: 'weeklyTimes.request.featureOff',
+  time_request_open: 'weeklyTimes.request.openAlready',
 };
 
 /** The words for a refused answer: the rate limit's line (§G 35), a taken time, each cause its own. */

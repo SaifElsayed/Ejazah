@@ -7,7 +7,10 @@
 // answers, its times from `nextOptions` (his own faded); past his count, the buttons faded with
 // «يمكنك إرسال طلب جديد بعد [التاريخ]». His removal needs no request: a quiet link at the bottom,
 // never a button, so nothing nudges him to reduce; once removed, the line saying so and a link to take
-// it back. Each refusal in its words.
+// it back. Each refusal in its words. Q-f5 (owner-decisions §H 63: off = hidden): add, swap and the
+// removal with its take-back each hide while its switch (`platform.publicConfig.weeklyTimes`) is off.
+// Finding 3 (a1) (§H 65, §H 66): a time that exists only next month may leave too, which is final;
+// «هذا الموعد أضفته بطلب سابق؛ إزالته نهائية…» shows before the confirm while one is chosen.
 import type { TimeRequestNextMonthOutput, TimeRequestTime } from '@ijazah/contracts';
 import { piasters } from '@ijazah/money';
 import { useState } from 'react';
@@ -33,6 +36,7 @@ import {
   useTimeOptions,
   useTimeRequest,
   useTimeRequestActions,
+  useWeeklySwitches,
 } from '../time-requests';
 import { TimeOptions, useTimeLabel } from './TimeOptions';
 
@@ -71,6 +75,7 @@ function Section({
   const label = useTimeLabel();
   const requests = useTimeRequest(enrollmentId, true).data;
   const actions = useTimeRequestActions(enrollmentId);
+  const switches = useWeeklySwitches();
   const [step, setStep] = useState<Step>({ kind: 'idle' });
   const [marked, setMarked] = useState<readonly string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -100,11 +105,23 @@ function Section({
     overCap
       ? [...section.leaving, ...section.times.filter(({ slotId }) => !marked.includes(slotId)).map(({ slotId }) => slotId)]
       : [...section.leaving, ...marked];
+  // Finding 3 (a1), §H 65: a time only next month (an accepted add's, or a swap's new time) is not
+  // among the current ones; removing it is final, said before the confirm (§H 66).
+  const current = requests?.times?.filter(({ heldUntil }) => heldUntil === null);
+  const nextOnly = (slotId: string) =>
+    current !== undefined && !current.some((time) => time.slotId === slotId);
+  const finalRemoval = leavingOf().some(
+    (slotId) => !section.leaving.includes(slotId) && nextOnly(slotId),
+  );
   const choiceValid = overCap
     ? marked.length >= 1 && marked.length <= section.cap
     : marked.length >= 1 && marked.length < section.times.length;
   const canRequest =
-    section.sendable && requests !== undefined && requests.open === null && !overCap;
+    (switches.add || switches.swap) &&
+    section.sendable &&
+    requests !== undefined &&
+    requests.open === null &&
+    !overCap;
   const waitUntil = requests?.nextAllowedAt ?? null;
 
   return (
@@ -133,6 +150,11 @@ function Section({
               onChange={() => toggle(time.slotId)}
             />
           ))}
+          {finalRemoval ? (
+            <Text variant="caption" tone="warning">
+              {t('weeklyTimes.nextMonth.nextOnlyFinal')}
+            </Text>
+          ) : null}
           <Button
             label={t(overCap ? 'weeklyTimes.nextMonth.keepConfirm' : 'weeklyTimes.nextMonth.reduceConfirm')}
             layout="block"
@@ -200,6 +222,7 @@ function Section({
             </Text>
           )}
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space['2'] }}>
+            {switches.add ? (
             <Button
               label={t('weeklyTimes.nextMonth.add')}
               variant="secondary"
@@ -207,6 +230,8 @@ function Section({
               disabled={waitUntil !== null || busy}
               onPress={() => setStep({ kind: 'propose', of: { kind: 'next_add' } })}
             />
+            ) : null}
+            {switches.swap ? (
             <Button
               label={t('weeklyTimes.nextMonth.swap')}
               variant="secondary"
@@ -214,10 +239,11 @@ function Section({
               disabled={waitUntil !== null || busy}
               onPress={() => setStep({ kind: 'replaced' })}
             />
+            ) : null}
           </View>
         </View>
       ) : null}
-      {section.leaving.length > 0 ? (
+      {!switches.remove ? null : section.leaving.length > 0 ? (
         <TextLink
           label={t('weeklyTimes.nextMonth.undo')}
           variant="muted"

@@ -32,7 +32,14 @@ import { inBothDirections, renderIn } from '../../../design/primitives/__tests__
 import { type MessageKey, type MessageValues, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
-import { formatDate, formatNumber, formatPounds, formatTime } from '../../../lib/formatters';
+import {
+  formatDate,
+  formatNumber,
+  formatPounds,
+  formatTime,
+  formatWallClock,
+  formatWeekday,
+} from '../../../lib/formatters';
 import { apiError, fakeApi } from '../../shared/__tests__/api-double';
 import { EnrollmentDetail } from '../enrollments';
 
@@ -677,5 +684,109 @@ describe('a programme of more than 51 sessions (Q-4 (a))', () => {
         screen.getByText(said(direction, 'programme.student.months', { paid: 2, count: 15 })),
       ).toBeTruthy();
     });
+  });
+});
+
+// 006:T043 round 4 (Q-f4, owner-decisions §H 63; §H 45, §H 54 to §H 56): the offer as the student
+// reads it says each time the teacher swapped, «تم تبديل [old] بـ [new]» (`offer.swaps`), and how an
+// ijazah offer's sessions split into months by the enrollment's weekly times N
+// (`programme.timeRequests.get` `times`, the current ones): ⌈count ÷ 4N⌉ months of 4N, the last the
+// remainder. The money of each month waits for the assessment fee (Q-f3).
+describe('the offer’s weekly times (006:T043; Q-f4)', () => {
+  const weekly = (id: string, dayOfWeek: number, startTimeLocal = '20:00') => ({
+    slotId: `0193a6f0-0000-7000-8000-0000000008${id}`,
+    dayOfWeek,
+    startTimeLocal,
+    durationMinutes: 60,
+  });
+  const sunday = weekly('01', 0);
+  const tuesday = weekly('02', 2);
+  const thursday = weekly('03', 4);
+  const friday = weekly('12', 5, '18:00');
+  const timesOf = (...times: readonly ReturnType<typeof weekly>[]) =>
+    Object.assign(mockApi.api.programme, {
+      timeRequests: {
+        get: {
+          query: jest.fn(async () => ({
+            open: null,
+            nextAllowedAt: null,
+            times: times.map(({ slotId, dayOfWeek, startTimeLocal }, index) => ({
+              slotId,
+              dayOfWeek,
+              startTimeLocal,
+              position: index + 1,
+              heldUntil: null,
+            })),
+          })),
+        },
+      },
+    });
+  const labelOf = (direction: Direction, of: { dayOfWeek: number; startTimeLocal: string }) =>
+    said(direction, 'common.format.dateTime', {
+      date: formatWeekday(of.dayOfWeek, localeOf(direction)),
+      time: formatWallClock(of.startTimeLocal, localeOf(direction)),
+    });
+
+  it('each swap «تم تبديل [old] بـ [new]»', async () => {
+    timesOf(sunday, friday);
+    get().mockResolvedValue(offered({ offer: { ...OFFER, swaps: [{ from: thursday, to: friday }] } }));
+    await inBothDirections(ui, async (_rendered, direction) => {
+      await shown(direction);
+      expect(
+        await screen.findByText(
+          said(direction, 'weeklyTimes.studentOffer.swapped', {
+            old: labelOf(direction, thursday),
+            new: labelOf(direction, friday),
+          }),
+        ),
+      ).toBeTruthy();
+    });
+  });
+
+  it('forty sessions on three times: three months of twelve, then a last of four', async () => {
+    timesOf(sunday, tuesday, thursday);
+    get().mockResolvedValue(offered({ monthCount: 4 }));
+    await inBothDirections(ui, async (_rendered, direction) => {
+      await shown(direction);
+      expect(
+        await screen.findByText(
+          said(direction, 'weeklyTimes.offer.monthsFull', { months: 3, sessions: 12 }),
+        ),
+      ).toBeTruthy();
+      expect(
+        screen.getByText(said(direction, 'weeklyTimes.offer.monthsLast', { sessions: 4 })),
+      ).toBeTruthy();
+    });
+  });
+
+  it('forty sessions on two times: five months of eight, no last month', async () => {
+    timesOf(sunday, tuesday);
+    get().mockResolvedValue(offered({ monthCount: 5 }));
+    await renderIn('rtl', ui());
+    expect(
+      await screen.findByText(ar('weeklyTimes.offer.monthsFull', { months: 5, sessions: 8 })),
+    ).toBeTruthy();
+    expect(screen.queryByText(ar('weeklyTimes.offer.monthsLast', { sessions: 8 }))).toBeNull();
+  });
+
+  it('no split while the times are unread, and none on a recitation offer', async () => {
+    get().mockResolvedValue(offered());
+    await renderIn('rtl', ui());
+    await shown('rtl');
+    expect(screen.queryByText(ar('weeklyTimes.offer.monthsFull', { months: 10, sessions: 4 }))).toBeNull();
+    await cleanup();
+    queries.clear();
+    queries.setQueryData(ME_QUERY_KEY, me);
+    timesOf(sunday);
+    get().mockResolvedValue(offered({ monthCount: null }));
+    await renderIn('rtl', ui());
+    await shown('rtl');
+    await waitFor(() =>
+      expect(
+        (mockApi.api.programme as unknown as { timeRequests: { get: { query: jest.Mock } } })
+          .timeRequests.get.query,
+      ).toHaveBeenCalled(),
+    );
+    expect(screen.queryByText(ar('weeklyTimes.offer.monthsFull', { months: 10, sessions: 4 }))).toBeNull();
   });
 });

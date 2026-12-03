@@ -20,6 +20,7 @@ import { useApi } from '../../../lib/api';
 import { errorCodeOf, errorDetailsOf } from '../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../lib/error-message';
 import { keyHoldsAny } from '../../../lib/live-channel';
+import { usePublicConfig } from '../checkout/outcome-api';
 
 export const timeRequestQueryKey = (enrollmentId: string) =>
   ['student', 'timeRequests', 'get', enrollmentId] as const;
@@ -71,6 +72,7 @@ export function useTimeOptions(enrollmentId: string, of: OptionsOf | null) {
 }
 
 export interface TimeRequestActions {
+  send(replacedSlotId: string, proposedSlotId: string): Promise<TimeRequestOutput>;
   edit(requestId: string, proposedSlotId: string): Promise<TimeRequestOutput>;
   withdraw(requestId: string): Promise<TimeRequestOutput>;
   accept(requestId: string): Promise<TimeRequestOutput>;
@@ -110,6 +112,10 @@ export function useTimeRequestActions(enrollmentId: string): TimeRequestActions 
     }
     const requests = client.api.programme.timeRequests;
     return {
+      send: (replacedSlotId, proposedSlotId) =>
+        run({ action: 'send', replacedSlotId, proposedSlotId }, (idempotencyKey) =>
+          requests.send.mutate({ enrollmentId, replacedSlotId, proposedSlotId, idempotencyKey }),
+        ),
       edit: (requestId, proposedSlotId) =>
         run({ action: 'edit', requestId, proposedSlotId }, (idempotencyKey) =>
           requests.edit.mutate({ requestId, proposedSlotId, idempotencyKey }),
@@ -177,4 +183,24 @@ export function requestRefusalOf(
   return code === 'CONFLICT' && worded !== undefined
     ? { key: worded }
     : genericErrorKey(caught, 'common.state.actionError');
+}
+
+/** The weekly times' four switches (`platform.publicConfig.weeklyTimes`). */
+export interface WeeklySwitches {
+  readonly multiple: boolean;
+  readonly add: boolean;
+  readonly swap: boolean;
+  readonly remove: boolean;
+}
+
+const ALL_ON: WeeklySwitches = { multiple: true, add: true, swap: true, remove: true };
+
+/**
+ * Q-f5 (owner-decisions §H 63: off = hidden): the four switches as `platform.publicConfig` answers
+ * them. Unread, or an older server that sends none, every action shows and the server's refusal
+ * (`feature_off`, `weekly_times_disabled`) is said in its words.
+ */
+export function useWeeklySwitches(): WeeklySwitches {
+  const config = usePublicConfig().data;
+  return config?.weeklyTimes ?? ALL_ON;
 }
