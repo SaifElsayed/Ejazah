@@ -687,6 +687,8 @@ export const programmeOfferStore: ProgrammeOfferStore = {
 /** The lines the offer writes: ids and a reason. */
 export interface ProgrammeLog {
   info(fields: Readonly<Record<string, unknown>>, message: string): void;
+  /** B-MW lane h, round 7: a line for the administrator; at info where a caller binds no warn. */
+  warn?(fields: Readonly<Record<string, unknown>>, message: string): void;
 }
 
 /** What the programme's services are built over; `main.ts` binds them. */
@@ -833,6 +835,7 @@ export function createProgrammeServices(
       return reads.transactions.run((tx) =>
         readProgramme(tx, userId, enrollmentId, {
           payments: reads.payments,
+          log: dependencies.log,
           earlyDays,
           stopDays,
           reminderHours,
@@ -2476,9 +2479,12 @@ export interface ProgrammeReadPayments {
   readonly cardOf: (tx: Transaction, enrollmentId: string) => Promise<ProgrammeCardView | null>;
   /**
    * B-MW lane h (Q-h2 / Q-h4 (a)): the paid assessment's fee as paid, its processed order's gross;
-   * asked only of a `paid` assessment, which has one.
+   * asked only of a `paid` assessment. Round 7: with none processed yet, its orders' ids instead.
    */
-  readonly assessmentPaidOf: (tx: Transaction, enrollmentId: string) => Promise<Piasters>;
+  readonly assessmentPaidOf: (
+    tx: Transaction,
+    enrollmentId: string,
+  ) => Promise<Piasters | { readonly unprocessed: readonly string[] }>;
 }
 
 /** What `programme.get` reads of booking's rows and the owners' entries; stood in by a spec. */
@@ -2747,6 +2753,8 @@ export async function readProgramme(
   enrollmentId: string,
   dependencies: {
     readonly payments: ProgrammeReadPayments;
+    /** B-MW lane h, round 7: the read's one line, a paid assessment not processed yet. */
+    readonly log: ProgrammeLog;
     /** `programme_renew_early_days`, read before the transaction. */
     readonly earlyDays: number;
     /** 006:T020: `programme_stop_request_days` (7), read before the transaction. */
@@ -2854,14 +2862,40 @@ export async function readProgramme(
     offerTerms,
     stopRequestOpen,
     assessmentKind: view.assessmentKind,
-    // B-MW lane h (Q-h2 / Q-h4 (a)): the fee as paid; a free or absent assessment paid nothing.
+    // B-MW lane h (Q-h2 / Q-h4 (a)): the fee as paid; a free or absent assessment paid nothing;
+    // round 7: null, unknown, while the paid order is not processed yet.
     assessmentPaid_piasters:
       view.assessmentKind === 'paid'
-        ? await payments.assessmentPaidOf(tx, enrollmentId)
+        ? await assessmentPaidRead(tx, enrollmentId, payments, dependencies.log)
         : piasters(0),
     refundRequestOpen,
     ...(renewal === null ? {} : renewalFieldsOf(renewal)),
   };
+}
+
+/**
+ * B-MW lane h, round 7 (the reviewer's ruling): a paid assessment's fee as paid, or null (unknown)
+ * while its order is not processed yet (a late webhook), with one line of ids and a reason, no amount.
+ */
+async function assessmentPaidRead(
+  tx: Transaction,
+  enrollmentId: string,
+  payments: ProgrammeReadPayments,
+  log: ProgrammeLog,
+): Promise<Piasters | null> {
+  const paid = await payments.assessmentPaidOf(tx, enrollmentId);
+  if (typeof paid === 'number') return paid;
+  const line = {
+    enrollmentId,
+    // A programme's id is its enrollment's (ERD §5 `programmes.enrollment_id`).
+    programmeId: enrollmentId,
+    paymentIds: paid.unprocessed,
+    reason: 'assessment_order_unprocessed',
+  };
+  const message = 'A paid assessment has no processed order yet';
+  if (log.warn === undefined) log.info(line, message);
+  else log.warn(line, message);
+  return null;
 }
 
 /** 006:T028 amended (B-FA lane r2): the teacher's switch fields, each only when it holds. */

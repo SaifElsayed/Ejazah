@@ -82,6 +82,8 @@ function readWith(view: ProgrammeView, userId: string, renewal: RenewalSwitchVie
   const reads: string[] = [];
   const answer = readProgramme(tx, userId, ENROLLMENT, {
     payments,
+    // B-MW lane h, round 7 (rule d): the read's log.
+    log: { info: () => undefined },
     earlyDays: 3,
     stopDays: 7,
     reminderHours: 12,

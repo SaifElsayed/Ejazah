@@ -96,7 +96,10 @@ function programmeGet(mode: 'test' | 'live') {
 }
 
 /** Booking's services composed as `main.ts` composes them, in `mode` (006:T019: the enrollment reads). */
-function bookingServices(mode: 'test' | 'live') {
+function bookingServices(
+  mode: 'test' | 'live',
+  log: Parameters<typeof createBookingServices>[0]['log'] = { info: () => undefined },
+) {
   return createBookingServices({
     database,
     settings,
@@ -105,7 +108,7 @@ function bookingServices(mode: 'test' | 'live') {
       store: new IdempotencyRepository(database),
       settings,
     }),
-    log: { info: () => undefined },
+    log,
     programmeAmounts: programmeOfferAmountsOf,
     programmeReads: {
       payee: createProgrammePayee({ paymentMode: mode, cipher }),
@@ -134,7 +137,16 @@ const adminReads = createProgrammeAdminReads({
  * ago; the assessment and month 1 paid; a saved card when `card`. The teacher's payout account is
  * not verified.
  */
-async function monthlyWorld({ card, endedAgoHours }: { card: boolean; endedAgoHours: number }) {
+async function monthlyWorld({
+  card,
+  endedAgoHours,
+  assessmentProcessed = true,
+}: {
+  card: boolean;
+  endedAgoHours: number;
+  /** B-MW lane h, round 7: false leaves the paid assessment order unprocessed (a late webhook). */
+  assessmentProcessed?: boolean;
+}) {
   const teacherId = await person('female');
   await database.teacherProfile.create({
     data: {
@@ -215,13 +227,15 @@ async function monthlyWorld({ card, endedAgoHours }: { card: boolean; endedAgoHo
     ['assessment', null, 25_000, 17_500],
     ['instalment', 1, 100_000, 70_000],
   ] as const) {
+    const processedAt =
+      kind === 'assessment' && !assessmentProcessed ? null : new Date('2026-10-01T07:01:00Z');
     await database.$executeRaw`
       INSERT INTO payments (enrollment_id, gateway, gateway_order_id, gross_piasters, currency,
                             status, expires_at, kind, instalment_month, teacher_share_rate_percent,
                             teacher_share_piasters, confirmed_at, updated_at)
       VALUES (${enrollmentId}::uuid, 'fake', ${`fake_ord_${randomUUID()}`}, ${gross}, 'EGP', 'paid',
               '2026-10-01T07:10:00Z', ${kind}::order_kind, ${month}, 70, ${share},
-              '2026-10-01T07:01:00Z', now())`;
+              ${processedAt}::timestamptz, now())`;
   }
   const endsAt = new Date(addHours(await dbNow(), -endedAgoHours));
   for (const [sequenceNumber, programmeMonth] of [
@@ -287,6 +301,32 @@ describe('programme.get over the real tables (006:T018, FR-726)', () => {
     // B-MW lane h (Q-h2 / Q-h4 (a)): the processed assessment order's gross, to both parties.
     expect(student.assessmentPaid_piasters).toBe(25_000);
     expect(teacher.assessmentPaid_piasters).toBe(25_000);
+  });
+
+  // B-MW lane h, round 7 (the reviewer's ruling): the paid assessment order not processed yet (a late
+  // webhook): null, unknown, the rest of the read intact, one warn line of ids and a reason.
+  it('answers null where the paid assessment order is not processed yet, and warns', async () => {
+    const w = await monthlyWorld({ card: false, endedAgoHours: 1, assessmentProcessed: false });
+    const lines: unknown[] = [];
+    const reads = bookingServices('test', {
+      info: () => undefined,
+      warn: (fields) => lines.push(fields),
+    }).programme;
+    const student = await reads.get(w.studentId, { enrollmentId: w.enrollmentId });
+    expect(student.assessmentPaid_piasters).toBeNull();
+    expect(student).toMatchObject({ state: 'active', plan: 'monthly', monthsPaid: 1 });
+    const order = await database.payment.findFirstOrThrow({
+      where: { enrollmentId: w.enrollmentId, kind: 'assessment' },
+      select: { id: true },
+    });
+    expect(lines).toEqual([
+      {
+        enrollmentId: w.enrollmentId,
+        programmeId: w.enrollmentId,
+        paymentIds: [order.id],
+        reason: 'assessment_order_unprocessed',
+      },
+    ]);
   });
 
   it('answers anyone but the two parties NOT_FOUND, as an unknown enrollment', async () => {
