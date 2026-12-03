@@ -434,6 +434,7 @@ export async function adminTimeRequestsOf(
   enrollmentId: string,
 ): Promise<
   readonly (Omit<TimeRequestRow, 'enrollmentId' | 'replacedEnrollmentSlotId'> & {
+    readonly closeCause: $Enums.TimeRequestCloseCause | null;
     readonly returnedByAdminId: string | null;
     readonly returnReason: string | null;
   })[]
@@ -454,14 +455,15 @@ export async function adminTimeRequestsOf(
       isCounted: true,
       closedAt: true,
       returnedAt: true,
+      closeCause: true,
       returnedByAdminId: true,
       returnReason: true,
       createdAt: true,
       replacedEnrollmentSlot: { select: { slotId: true } },
     },
   });
-  return rows.map(({ returnedByAdminId, returnReason, ...row }) => {
+  return rows.map(({ closeCause, returnedByAdminId, returnReason, ...row }) => {
     const { enrollmentId: _enrollment, replacedEnrollmentSlotId: _row, ...request } = requestOf(row);
-    return { ...request, returnedByAdminId, returnReason };
+    return { ...request, closeCause, returnedByAdminId, returnReason };
   });
 }

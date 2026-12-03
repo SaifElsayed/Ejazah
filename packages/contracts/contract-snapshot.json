@@ -1774,6 +1774,21 @@
           "$.requests": { "required": true, "type": "array" },
           "$.requests[]": { "type": "object" },
           "$.requests[].answerDueAt": { "required": true, "type": "null|string" },
+          "$.requests[].closeCause": {
+            "required": true,
+            "type": "null|string",
+            "values": [
+              "accepted",
+              "cancelled_by_admin",
+              "closed_at_renewal",
+              "closed_enrollment_ended",
+              "closed_renewal_off",
+              "closed_time_inactive",
+              "expired",
+              "refused_by_receiver",
+              "withdrawn"
+            ]
+          },
           "$.requests[].closedAt": { "required": true, "type": "null|string" },
           "$.requests[].createdAt": { "required": true, "type": "string" },
           "$.requests[].id": { "required": true, "type": "string" },

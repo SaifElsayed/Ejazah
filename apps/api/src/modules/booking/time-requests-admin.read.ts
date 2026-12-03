@@ -10,7 +10,7 @@
 // its count and an administrator's return; the proposed time's `is_active` beside it. Unknown or
 // soft-deleted → NOT_FOUND, one line of ids and a reason. The rules in force beside them (SRS §3.14), the
 // panel's explanation's numbers, read as the requests read them (`TIME_REQUEST_SETTINGS`' keys).
-import type { EnrollmentsTimeRequestsOutput } from '@ijazah/contracts/admin';
+import type { EnrollmentsTimeRequestsOutput, TimeRequestCloseCause } from '@ijazah/contracts/admin';
 
 import { clockTimestamp } from '../../platform/db/db-clock.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -54,6 +54,8 @@ export interface AdminRequestRow {
   readonly pausedAt: Date | null;
   readonly isCounted: boolean;
   readonly closedAt: Date | null;
+  /** `close_cause` (§H 59 (2)); null while open, and on a row closed before it was recorded. */
+  readonly closeCause: TimeRequestCloseCause | null;
   readonly returnedAt: Date | null;
   readonly returnedByAdminId: string | null;
   readonly returnReason: string | null;
@@ -186,6 +188,7 @@ function requestOf(row: AdminRequestRow, slots: ReadonlyMap<string, SlotRow>): R
     pausedAt: row.pausedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
     closedAt: row.closedAt?.toISOString() ?? null,
+    closeCause: row.closeCause,
     isCounted: row.isCounted,
     returnedAt: row.returnedAt?.toISOString() ?? null,
     returnedByAdminId: row.returnedByAdminId,

@@ -46,6 +46,7 @@ const REQUEST_VIEW = {
   pausedAt: null,
   createdAt: '2027-02-04T10:00:00.000Z',
   closedAt: '2027-02-05T10:00:00.000Z',
+  closeCause: 'closed_at_renewal',
   isCounted: true,
   returnedAt: '2027-02-07T10:00:00.000Z',
   returnedByAdminId: ADMIN,
@@ -115,6 +116,27 @@ describe('006:T045 enrollments.timeRequests (administrator read)', () => {
         returnedByAdminId: null,
         returnReason: null,
       }).success,
+    ).toBe(true);
+  });
+
+  it('names the cause of a close (§H 59 (2)), null while open or on a row closed before', () => {
+    expect(timeRequestAdminView.safeParse({ ...REQUEST_VIEW, closeCause: 'teacher_left' }).success).toBe(
+      false,
+    );
+    expect(
+      timeRequestAdminView.safeParse({ ...REQUEST_VIEW, state: 'open', closedAt: null, closeCause: null })
+        .success,
+    ).toBe(true);
+    expect(timeRequestAdminView.safeParse({ ...REQUEST_VIEW, closeCause: null }).success).toBe(true);
+  });
+
+  it('refuses a cause that disagrees with the state (ERD §15 rule 103)', () => {
+    expect(timeRequestAdminView.safeParse({ ...REQUEST_VIEW, closeCause: 'expired' }).success).toBe(
+      false,
+    );
+    expect(
+      timeRequestAdminView.safeParse({ ...REQUEST_VIEW, state: 'cancelled', closeCause: 'cancelled_by_admin' })
+        .success,
     ).toBe(true);
   });
 

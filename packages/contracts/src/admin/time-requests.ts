@@ -87,6 +87,37 @@ export const enrollmentTimeAdminView = timeRequestTime
     path: ['heldUntilAt'],
   });
 
+/**
+ * How a request closed (ERD `time_request_close_cause`, owner-decisions §H 59 (2)): the receiver's
+ * answer, its sender's withdrawal, the window's end, an administrator's cancel, or an automatic
+ * closing as refused (the enrollment ended, the proposed time deactivated, the renewal switch turned
+ * off, the renewal opened).
+ */
+export const timeRequestCloseCause = z.enum([
+  'accepted',
+  'refused_by_receiver',
+  'withdrawn',
+  'expired',
+  'cancelled_by_admin',
+  'closed_enrollment_ended',
+  'closed_time_inactive',
+  'closed_renewal_off',
+  'closed_at_renewal',
+]);
+
+/** The state each cause closes in (ERD §15 rule 103). */
+const STATE_OF_CAUSE: Readonly<Record<z.infer<typeof timeRequestCloseCause>, string>> = {
+  accepted: 'accepted',
+  refused_by_receiver: 'refused',
+  withdrawn: 'withdrawn',
+  expired: 'expired',
+  cancelled_by_admin: 'cancelled',
+  closed_enrollment_ended: 'refused',
+  closed_time_inactive: 'refused',
+  closed_renewal_off: 'refused',
+  closed_at_renewal: 'refused',
+};
+
 /** A request as the administrator reads it: its outcome, its count and an administrator's return. */
 export const timeRequestAdminView = z
   .object({
@@ -101,6 +132,8 @@ export const timeRequestAdminView = z
     pausedAt: z.iso.datetime().nullable(),
     createdAt: z.iso.datetime(),
     closedAt: z.iso.datetime().nullable(),
+    /** How it closed; null while open, and on a row closed before the cause was recorded. */
+    closeCause: timeRequestCloseCause.nullable(),
     /** Whether it counts toward its sender's requests (not withdrawn within the grace minutes). */
     isCounted: z.boolean(),
     returnedAt: z.iso.datetime().nullable(),
@@ -114,7 +147,11 @@ export const timeRequestAdminView = z
       (returnedAt === null) === (returnedByAdminId === null) &&
       (returnedAt === null) === (returnReason === null),
     { message: 'a return is set whole (ERD §15 rule 98)', path: ['returnReason'] },
-  );
+  )
+  .refine(({ state, closeCause }) => closeCause === null || STATE_OF_CAUSE[closeCause] === state, {
+    message: 'a close’s cause agrees with its state (ERD §15 rule 103)',
+    path: ['closeCause'],
+  });
 
 /**
  * The enrollment's times, current by position then held then replaced, and its requests newest
@@ -143,3 +180,4 @@ export type EnrollmentsTimeRequestsInput = z.infer<typeof enrollmentsTimeRequest
 export type EnrollmentsTimeRequestsOutput = z.infer<typeof enrollmentsTimeRequestsOutput>;
 export type EnrollmentTimeAdminView = z.infer<typeof enrollmentTimeAdminView>;
 export type TimeRequestAdminView = z.infer<typeof timeRequestAdminView>;
+export type TimeRequestCloseCause = z.infer<typeof timeRequestCloseCause>;

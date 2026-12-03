@@ -510,7 +510,10 @@ const isSubscription = (enrollment: RequestEnrollment): boolean =>
   enrollment.programmeState !== null &&
   SUBSCRIBED_STATES.has(enrollment.programmeState);
 
-class TimeRequests implements TimeRequestServices, TimeRequestAdmin, TimeRequestSweep {
+// 006:T045: the administrator's read lives in `time-requests-admin.read.ts` (`createTimeRequestAdmin`).
+class TimeRequests
+  implements TimeRequestServices, Omit<TimeRequestAdmin, 'timeRequests'>, TimeRequestSweep
+{
   readonly #dependencies: TimeRequestDependencies;
   readonly #store: TimeRequestStore;
   readonly #clock: (tx: Transaction) => Promise<Date>;

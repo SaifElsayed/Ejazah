@@ -77,6 +77,7 @@ function request(n: number, more: Partial<AdminRequestRow> = {}): AdminRequestRo
     pausedAt: null,
     isCounted: true,
     closedAt: new Date('2027-02-05T10:00:00.000Z'),
+    closeCause: 'closed_renewal_off',
     returnedAt: null,
     returnedByAdminId: null,
     returnReason: null,
@@ -219,7 +220,7 @@ describe('006:T045 the administrator’s read of an enrollment’s times and req
           returnedByAdminId: ADMIN,
           returnReason: 'خطأ في التطبيق',
         }),
-        request(2, { state: 'withdrawn', isCounted: false, answerDueAt: null }),
+        request(2, { state: 'withdrawn', closeCause: 'withdrawn', isCounted: false, answerDueAt: null }),
         request(3, {
           kind: 'next_add',
           sentBy: 'teacher',
@@ -227,6 +228,7 @@ describe('006:T045 the administrator’s read of an enrollment’s times and req
           proposedSlotId: MON,
           state: 'open',
           closedAt: null,
+          closeCause: null,
           answerDueAt: null,
         }),
       ],
@@ -244,15 +246,21 @@ describe('006:T045 the administrator’s read of an enrollment’s times and req
       pausedAt: null,
       createdAt: '2027-02-03T10:00:00.000Z',
       closedAt: null,
+      closeCause: null,
       isCounted: true,
       returnedAt: null,
       returnedByAdminId: null,
       returnReason: null,
       proposedActive: false,
     });
-    expect(answer.requests[1]).toMatchObject({ state: 'withdrawn', isCounted: false });
+    expect(answer.requests[1]).toMatchObject({
+      state: 'withdrawn',
+      closeCause: 'withdrawn',
+      isCounted: false,
+    });
     expect(answer.requests[2]).toMatchObject({
       state: 'refused',
+      closeCause: 'closed_renewal_off',
       replaced: { slotId: TUE, dayOfWeek: 2, startTimeLocal: '18:00' },
       proposedActive: true,
       returnedAt: '2027-02-07T10:00:00.000Z',
