@@ -2471,6 +2471,7 @@
     "request": {
       "title": "Time change request",
       "swap": "Swap {old} for {new}",
+      "firstOnNew": "First session at the new time: {date}",
       "nextSwap": "Swap {old} for {new} next month",
       "nextAdd": "Add {new} next month",
       "waitingUntil": "Waiting for an answer until {when}",

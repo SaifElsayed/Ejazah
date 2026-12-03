@@ -6,8 +6,10 @@
 // keeps the screen's own line (`fallback`). Inside a subscription, while no request is open and the
 // swap switch is on (off = hidden), «تبديل موعد»: the time replaced first, then the options for it
 // (his own faded), sent keyed (`programme.timeRequests.send`); past his count, faded with the date he
-// may send again. Each refusal in its words.
+// may send again. Each refusal in its words. Round 5 (§H 66): after an accepted swap, «أول حصة على
+// الموعد الجديد: [التاريخ والوقت]» from `lastSwap.appliesFrom` while it is to come; none when null.
 import type { ListedSession, TimeRequestEnrollmentTime } from '@ijazah/contracts';
+import { secondsUntil } from '@ijazah/time/calendar';
 import { cityOf } from '@ijazah/time/cities';
 import { type ReactNode, useState } from 'react';
 import { View } from 'react-native';
@@ -76,6 +78,7 @@ export function EnrollmentTimes({
           teacherZone={teacherZone}
         />
       ))}
+      <FirstOnNew appliesFrom={read?.lastSwap?.appliesFrom ?? null} zone={zone} />
       {swappable && read !== undefined && read.open === null ? (
         <Swap
           enrollmentId={enrollmentId}
@@ -85,6 +88,23 @@ export function EnrollmentTimes({
         />
       ) : null}
     </View>
+  );
+}
+
+/** «أول حصة على الموعد الجديد: …» while the swap's first session at the new time is to come. */
+function FirstOnNew({ appliesFrom, zone }: { readonly appliesFrom: string | null; readonly zone: string }) {
+  const t = useT();
+  const format = useFormatters();
+  if (appliesFrom === null || secondsUntil(appliesFrom, new Date()) === 0) return null;
+  return (
+    <Text variant="callout">
+      {t('weeklyTimes.request.firstOnNew', {
+        date: t('common.format.dateTime', {
+          date: format.date(appliesFrom, zone),
+          time: format.time(appliesFrom, zone),
+        }),
+      })}
+    </Text>
   );
 }
 

@@ -720,3 +720,46 @@ describe('removing a time that exists only next month (finding 3 (a1); §H 66)',
     expect(await screen.findByText(final())).toBeTruthy();
   });
 });
+
+// 006:T043 round 5 (owner-decisions §H 66; lane h's Q-h3 (b)): after an accepted swap, the first
+// session at the new time, «أول حصة على الموعد الجديد: [التاريخ والوقت]» in the student's zone, from
+// `lastSwap.appliesFrom` while it is still to come; nothing when it is null (the subscription ends
+// first) or once it has begun.
+describe('the swap’s first session at the new time (006:T043; §H 66)', () => {
+  const lastSwap = (appliesFrom: string | null) => ({
+    requestId: REQUEST_ID,
+    from: tuesday,
+    to: monday,
+    acceptedAt: PAST,
+    appliesFrom,
+  });
+  const firstLine = (direction: Direction, instant: string) =>
+    said(direction, 'weeklyTimes.request.firstOnNew', {
+      date: said(direction, 'common.format.dateTime', {
+        date: formatDate(instant, ZONE, localeOf(direction)),
+        time: formatTime(instant, ZONE, localeOf(direction)),
+      }),
+    });
+
+  it('shows the first session at the new time while it is to come', async () => {
+    requests.get.query.mockResolvedValue(
+      got({ times: [current(sunday, 1), current(monday, 2)], lastSwap: lastSwap(FAR) }),
+    );
+    await inBothDirections(() => timesPart(), async (_rendered, direction) => {
+      expect(await screen.findByText(firstLine(direction, FAR))).toBeTruthy();
+    });
+  });
+
+  it.each<[string, string | null]>([
+    ['null', null],
+    ['begun', PAST],
+  ])('nothing with appliesFrom %s', async (_case, appliesFrom) => {
+    requests.get.query.mockResolvedValue(
+      got({ times: [current(sunday, 1), current(monday, 2)], lastSwap: lastSwap(appliesFrom) }),
+    );
+    await renderIn('rtl', timesPart());
+    expect(await screen.findByText(ar('weeklyTimes.nextMonth.swap'))).toBeTruthy();
+    expect(screen.queryByText(firstLine('rtl', PAST))).toBeNull();
+    expect(screen.queryByText(/أول حصة على الموعد الجديد/)).toBeNull();
+  });
+});

@@ -346,3 +346,40 @@ describe('the student’s times and the teacher’s swap (006:T044; Q-f1, Q-f5)'
     expect(button('rtl', 'weeklyTimes.nextMonth.swap')).toBeNull();
   });
 });
+
+// 006:T044 round 5 (§H 66): the teacher sees the swap's first session at the new time too, in his
+// zone, while it is to come; nothing when `appliesFrom` is null.
+describe('the swap’s first session at the new time, for the teacher (006:T044; §H 66)', () => {
+  const FAR = '2099-01-01T00:00:00.000Z';
+  const timesPart = (): ReactElement => (
+    <QueryClientProvider client={queries}>
+      <TeacherTimes enrollmentId={ENROLLMENT_ID} zone={ZONE} />
+    </QueryClientProvider>
+  );
+  const withSwap = (appliesFrom: string | null) =>
+    requests['get']!.query.mockResolvedValue({
+      ...got(null),
+      times: [{ ...sunday, position: 1, heldUntil: null }],
+      lastSwap: { requestId: REQUEST_ID, from: tuesday, to: sunday, acceptedAt: PAST, appliesFrom },
+    });
+  const firstLine = (direction: Direction) =>
+    said(direction, 'weeklyTimes.request.firstOnNew', {
+      date: said(direction, 'common.format.dateTime', {
+        date: formatDate(FAR, ZONE, localeOf(direction)),
+        time: formatTime(FAR, ZONE, localeOf(direction)),
+      }),
+    });
+
+  it('shows it while it is to come, nothing when null', async () => {
+    withSwap(FAR);
+    await inBothDirections(timesPart, async (_rendered, direction) => {
+      expect(await screen.findByText(firstLine(direction))).toBeTruthy();
+    });
+    await cleanup();
+    queries.clear();
+    withSwap(null);
+    await renderIn('rtl', timesPart());
+    expect(await screen.findByText(ar('weeklyTimes.offer.times'))).toBeTruthy();
+    expect(screen.queryByText(firstLine('rtl'))).toBeNull();
+  });
+});

@@ -2471,6 +2471,7 @@
     "request": {
       "title": "طلب تغيير موعد",
       "swap": "تبديل {old} بـ {new}",
+      "firstOnNew": "أول حصة على الموعد الجديد: {date}",
       "nextSwap": "تبديل {old} بـ {new} في الشهر القادم",
       "nextAdd": "إضافة {new} في الشهر القادم",
       "waitingUntil": "في انتظار الرد حتى {when}",

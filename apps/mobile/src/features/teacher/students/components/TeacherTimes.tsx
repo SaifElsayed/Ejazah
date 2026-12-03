@@ -4,8 +4,10 @@
 // them), each as the slot holds it. While no request is open and the swap switch is on (off =
 // hidden), «تبديل موعد»: the time replaced first, then the options for it, the student's own times
 // shown and not choosable, sent keyed (`programme.timeRequests.send`); each refusal in its words.
-// Nothing on an older server that sends no `times`.
+// Nothing on an older server that sends no `times`. Round 5 (§H 66): after an accepted swap, «أول حصة
+// على الموعد الجديد: [التاريخ والوقت]» from `lastSwap.appliesFrom` while it is to come; none when null.
 import type { TimeRequestTime } from '@ijazah/contracts';
+import { secondsUntil } from '@ijazah/time/calendar';
 import { useState } from 'react';
 import { View } from 'react-native';
 
@@ -56,6 +58,7 @@ export function TeacherTimes({
           </Text>
         ))}
       </View>
+      <FirstOnNew appliesFrom={read.lastSwap?.appliesFrom ?? null} zone={zone} />
       {read.open === null ? (
         <Swap
           enrollmentId={enrollmentId}
@@ -65,6 +68,23 @@ export function TeacherTimes({
         />
       ) : null}
     </Card>
+  );
+}
+
+/** «أول حصة على الموعد الجديد: …» while the swap's first session at the new time is to come. */
+function FirstOnNew({ appliesFrom, zone }: { readonly appliesFrom: string | null; readonly zone: string }) {
+  const t = useT();
+  const format = useFormatters();
+  if (appliesFrom === null || secondsUntil(appliesFrom, new Date()) === 0) return null;
+  return (
+    <Text variant="callout">
+      {t('weeklyTimes.request.firstOnNew', {
+        date: t('common.format.dateTime', {
+          date: format.date(appliesFrom, zone),
+          time: format.time(appliesFrom, zone),
+        }),
+      })}
+    </Text>
   );
 }
 
