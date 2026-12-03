@@ -101,6 +101,11 @@ import {
   type SlotOccupancy,
   slotReleaseBufferWeeks,
 } from './slot-occupancy.service.js';
+import {
+  createTimeRequests,
+  type TimeRequestLog,
+  type TimeRequestServices,
+} from './time-requests.service.js';
 
 /** The student asking, from the session: never from input (R-GENDER-4). */
 export interface BookingStudent {
@@ -285,6 +290,8 @@ export interface BookingServices extends EnrollmentListServices {
   slots(student: BookingStudent, input: BookingSlotsInput): Promise<BookingSlotsOutput>;
   /** 006:T007 (FR-705; Q-A1 (a)): the `programme` namespace's services, `programme.offer`. */
   readonly programme: ProgrammeServices;
+  /** 006:T041 (SRS DEC-123, DEC-125): `programme.timeRequests.*` (`time-requests.service.ts`). */
+  readonly timeRequests: TimeRequestServices;
 }
 
 /**
@@ -318,7 +325,7 @@ export function createBookingServices({
    * hands in (booking imports nothing of payments, R-208).
    */
   readonly idempotency: ProgrammeServiceDependencies['idempotency'];
-  readonly log: ProgrammeServiceDependencies['log'];
+  readonly log: ProgrammeServiceDependencies['log'] & Partial<Pick<TimeRequestLog, 'warn'>>;
   readonly programmeAmounts: ProgrammeServiceDependencies['amounts'];
   /**
    * 006:T013 (DEC-112 Q-B2 (a)): payments' `deleteProgrammeCard` for the close hook of
@@ -363,6 +370,8 @@ export function createBookingServices({
         ),
       );
     },
+    // 006:T041: the time requests, keyed through the same idempotency, on the same client and log.
+    timeRequests: createTimeRequests({ idempotency, transactions, settings, log }),
     programme: createProgrammeServices({
       idempotency,
       settings,

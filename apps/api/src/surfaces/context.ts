@@ -153,6 +153,10 @@ import type {
   // T070.
   enrollmentsReleaseSlotInput,
   enrollmentsReleaseSlotOutput,
+  // 006:T041 (B-MW lane e1): an administrator's cancel and return of a time request.
+  enrollmentsCancelTimeRequestInput,
+  enrollmentsReturnTimeRequestInput,
+  enrollmentsTimeRequestActionOutput,
   // T072.
   banLiftEnrollment,
   // T077 of specs/004-sessions: a deleted teacher's kept data.
@@ -905,6 +909,29 @@ export interface AdminSurfaceServices {
       input: z.output<typeof enrollmentsReleaseSlotInput>,
     ): Promise<{
       readonly answer: z.input<typeof enrollmentsReleaseSlotOutput>;
+      readonly replayed: boolean;
+    }>;
+  };
+  // 006:T041 of specs/006-programme (B-MW lane e1; SRS DEC-125; owner-decisions §C3 23): an
+  // administrator cancels an open time request or returns a closed one to its sender's count, keyed on
+  // the call's transaction (`enrollments.cancelTimeRequest`, `.returnTimeRequest`).
+  readonly enrollmentTimeRequests: {
+    cancelTimeRequest(
+      tx: Transaction,
+      actorId: string,
+      input: z.output<typeof enrollmentsCancelTimeRequestInput>,
+      live: LivePublisher,
+    ): Promise<{
+      readonly answer: z.input<typeof enrollmentsTimeRequestActionOutput>;
+      readonly replayed: boolean;
+    }>;
+    returnTimeRequest(
+      tx: Transaction,
+      actorId: string,
+      input: z.output<typeof enrollmentsReturnTimeRequestInput>,
+      live: LivePublisher,
+    ): Promise<{
+      readonly answer: z.input<typeof enrollmentsTimeRequestActionOutput>;
       readonly replayed: boolean;
     }>;
   };
