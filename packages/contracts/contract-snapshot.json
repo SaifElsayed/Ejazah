@@ -228,6 +228,7 @@
         "weekly_times_same_day"
       ],
       "timeRequestState": ["accepted", "cancelled", "expired", "open", "refused", "withdrawn"],
+      "timeRequestUndoCause": ["removed_by_student"],
       "weeklyTimesRefusal": [
         "weekly_times_above_cap",
         "weekly_times_disabled",
@@ -468,6 +469,7 @@
       ],
       "TimeRequestKind": ["next_add", "next_swap", "swap"],
       "TimeRequestState": ["accepted", "cancelled", "expired", "open", "refused", "withdrawn"],
+      "TimeRequestUndoCause": ["removed_by_student"],
       "UserReportContext": ["chat", "profile", "session"],
       "UserReportStatus": ["actioned", "dismissed", "open"],
       "VerificationCallOutcome": ["suitable", "unsuitable"],
@@ -5543,7 +5545,12 @@
           "$.renewalPayDays": { "type": "integer" },
           "$.supportEmail": { "required": true, "type": "string" },
           "$.teacherSharePercent": { "required": true, "type": "integer" },
-          "$.termsVersion": { "required": true, "type": "string" }
+          "$.termsVersion": { "required": true, "type": "string" },
+          "$.weeklyTimes": { "type": "object" },
+          "$.weeklyTimes.add": { "required": true, "type": "boolean" },
+          "$.weeklyTimes.multiple": { "required": true, "type": "boolean" },
+          "$.weeklyTimes.remove": { "required": true, "type": "boolean" },
+          "$.weeklyTimes.swap": { "required": true, "type": "boolean" }
         }
       },
       "programme.autoRenewOff": {
@@ -5897,6 +5904,18 @@
         "kind": "query",
         "output": {
           "$": { "type": "object" },
+          "$.lastSwap": { "type": "null|object" },
+          "$.lastSwap.acceptedAt": { "required": true, "type": "string" },
+          "$.lastSwap.appliesFrom": { "required": true, "type": "string" },
+          "$.lastSwap.from": { "required": true, "type": "object" },
+          "$.lastSwap.from.dayOfWeek": { "required": true, "type": "integer" },
+          "$.lastSwap.from.slotId": { "required": true, "type": "string" },
+          "$.lastSwap.from.startTimeLocal": { "required": true, "type": "string" },
+          "$.lastSwap.requestId": { "required": true, "type": "string" },
+          "$.lastSwap.to": { "required": true, "type": "object" },
+          "$.lastSwap.to.dayOfWeek": { "required": true, "type": "integer" },
+          "$.lastSwap.to.slotId": { "required": true, "type": "string" },
+          "$.lastSwap.to.startTimeLocal": { "required": true, "type": "string" },
           "$.nextAllowedAt": { "required": true, "type": "null|string" },
           "$.open": { "required": true, "type": "null|object" },
           "$.open.answerDueAt": { "required": true, "type": "null|string" },
@@ -5925,7 +5944,14 @@
             "required": true,
             "type": "string",
             "values": ["accepted", "cancelled", "expired", "open", "refused", "withdrawn"]
-          }
+          },
+          "$.times": { "type": "array" },
+          "$.times[]": { "type": "object" },
+          "$.times[].dayOfWeek": { "required": true, "type": "integer" },
+          "$.times[].heldUntil": { "required": true, "type": "null|string" },
+          "$.times[].position": { "required": true, "type": "integer" },
+          "$.times[].slotId": { "required": true, "type": "string" },
+          "$.times[].startTimeLocal": { "required": true, "type": "string" }
         }
       },
       "programme.timeRequests.nextLeaving": {
@@ -5960,7 +5986,29 @@
           "$.times[]": { "type": "object" },
           "$.times[].dayOfWeek": { "required": true, "type": "integer" },
           "$.times[].slotId": { "required": true, "type": "string" },
-          "$.times[].startTimeLocal": { "required": true, "type": "string" }
+          "$.times[].startTimeLocal": { "required": true, "type": "string" },
+          "$.undone": { "type": "array" },
+          "$.undone[]": { "type": "object" },
+          "$.undone[].cause": {
+            "required": true,
+            "type": "string",
+            "values": ["removed_by_student"]
+          },
+          "$.undone[].kind": {
+            "required": true,
+            "type": "string",
+            "values": ["next_add", "next_swap"]
+          },
+          "$.undone[].proposed": { "required": true, "type": "object" },
+          "$.undone[].proposed.dayOfWeek": { "required": true, "type": "integer" },
+          "$.undone[].proposed.slotId": { "required": true, "type": "string" },
+          "$.undone[].proposed.startTimeLocal": { "required": true, "type": "string" },
+          "$.undone[].replaced": { "required": true, "type": "null|object" },
+          "$.undone[].replaced.dayOfWeek": { "required": true, "type": "integer" },
+          "$.undone[].replaced.slotId": { "required": true, "type": "string" },
+          "$.undone[].replaced.startTimeLocal": { "required": true, "type": "string" },
+          "$.undone[].requestId": { "required": true, "type": "string" },
+          "$.undone[].undoneAt": { "required": true, "type": "string" }
         }
       },
       "programme.timeRequests.nextMonth": {
@@ -5992,7 +6040,29 @@
           "$.times[]": { "type": "object" },
           "$.times[].dayOfWeek": { "required": true, "type": "integer" },
           "$.times[].slotId": { "required": true, "type": "string" },
-          "$.times[].startTimeLocal": { "required": true, "type": "string" }
+          "$.times[].startTimeLocal": { "required": true, "type": "string" },
+          "$.undone": { "type": "array" },
+          "$.undone[]": { "type": "object" },
+          "$.undone[].cause": {
+            "required": true,
+            "type": "string",
+            "values": ["removed_by_student"]
+          },
+          "$.undone[].kind": {
+            "required": true,
+            "type": "string",
+            "values": ["next_add", "next_swap"]
+          },
+          "$.undone[].proposed": { "required": true, "type": "object" },
+          "$.undone[].proposed.dayOfWeek": { "required": true, "type": "integer" },
+          "$.undone[].proposed.slotId": { "required": true, "type": "string" },
+          "$.undone[].proposed.startTimeLocal": { "required": true, "type": "string" },
+          "$.undone[].replaced": { "required": true, "type": "null|object" },
+          "$.undone[].replaced.dayOfWeek": { "required": true, "type": "integer" },
+          "$.undone[].replaced.slotId": { "required": true, "type": "string" },
+          "$.undone[].replaced.startTimeLocal": { "required": true, "type": "string" },
+          "$.undone[].requestId": { "required": true, "type": "string" },
+          "$.undone[].undoneAt": { "required": true, "type": "string" }
         }
       },
       "programme.timeRequests.nextOptions": {

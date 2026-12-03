@@ -67,6 +67,15 @@ export const publicConfigOutput = z.object({
    * (R-API-9).
    */
   renewalPayDays: z.int().positive().optional(),
+  /**
+   * 006:T043/T044 (B-MW lane h, Q-f5; owner-decisions §H 63): the four switches of the weekly times,
+   * `multiple_weekly_times_enabled`, `time_change_add_enabled`, `time_change_swap_enabled` and
+   * `time_change_remove_enabled`, so the phone hides an action while its switch is off; the server
+   * refuses it as well (`feature_off`, `weekly_times_disabled`). Additive (R-API-9).
+   */
+  weeklyTimes: z
+    .object({ multiple: z.boolean(), add: z.boolean(), swap: z.boolean(), remove: z.boolean() })
+    .optional(),
 });
 
 export type PublicConfig = z.infer<typeof publicConfigOutput>;

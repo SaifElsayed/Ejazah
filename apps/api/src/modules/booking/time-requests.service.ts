@@ -169,6 +169,9 @@ import {
   type TimeRequestRow,
   type TimeRequestSender,
   timeRequestOf,
+  type TimeRequestUndoCause,
+  undoNextChange,
+  undoneNextChangesOf,
 } from './time-requests.repository.js';
 import {
   type AcceptedSwap,
@@ -197,6 +200,9 @@ export const TIME_REQUEST_SETTINGS = {
   waitDays: 'time_request_wait_days',
   graceMinutes: 'time_request_grace_minutes',
 } as const;
+
+/** Finding 3 (a1): the cause of the student's undo of an accepted next-month change (rule 105). */
+const UNDO_CAUSE = 'removed_by_student' satisfies TimeRequestUndoCause;
 
 /** The two suspensions that pause a request's window (DEC-125). */
 const SUSPENSIONS = ['teacher_suspended', 'student_suspended'] as const;
@@ -241,6 +247,8 @@ export interface TimeRequestStore {
   acceptedSwaps(tx: Transaction, enrollmentId: string): Promise<readonly AcceptedSwapRow[]>;
   /** The enrollment's current weekly times (booking's `enrollment_slots` reader). */
   currentTimes(tx: Transaction, enrollmentId: string): Promise<readonly EnrollmentTime[]>;
+  /** 006:T043/T044 (lane h, Q-f1): its replaced times still held at the database's clock. */
+  heldTimes(tx: Transaction, enrollmentId: string): Promise<readonly EnrollmentTime[]>;
   insertTimes(
     tx: Transaction,
     enrollmentId: string,
@@ -286,6 +294,10 @@ export interface TimeRequestStore {
   acceptedNextChanges(tx: Transaction, enrollmentId: string): Promise<readonly AcceptedNextRow[]>;
   /** 006:T042: the package's prices now (catalog's entry). */
   packageOf: typeof teacherPackageOf;
+  /** Finding 3 (a1): an accepted next-month change undone, guarded (rule 105). */
+  undoNextChange: typeof undoNextChange;
+  /** Finding 3 (a1): the undone next-month changes, oldest first. */
+  undoneNextChanges: typeof undoneNextChangesOf;
 }
 
 /** Booking's occupancy of one slot, its own enrollment's use left out (`slotInUse`'s rule). */
@@ -308,6 +320,7 @@ export const timeRequestStore: TimeRequestStore = {
   countedTimes: countedRequestTimes,
   acceptedSwaps: acceptedSwapsOf,
   currentTimes: async (tx, enrollmentId) => (await enrollmentTimes(tx, enrollmentId)).current,
+  heldTimes: async (tx, enrollmentId) => (await enrollmentTimes(tx, enrollmentId)).held,
   insertTimes: insertEnrollmentTimes,
   markLeaving: markLeavingTimes,
   teacherSlots: teacherSlotsOf,
@@ -337,6 +350,8 @@ export const timeRequestStore: TimeRequestStore = {
   renewalSource: renewalSourceOf,
   acceptedNextChanges: acceptedNextChangesOf,
   packageOf: teacherPackageOf,
+  undoNextChange,
+  undoneNextChanges: undoneNextChangesOf,
 };
 
 /** The lines the requests write: ids and a reason. */
@@ -770,6 +785,7 @@ class TimeRequests
       return {
         open: open === null ? null : await this.#viewOf(tx, enrollment, open, terms),
         nextAllowedAt: next?.toISOString() ?? null,
+        ...(await this.#timesRead(tx, enrollment, terms)),
       };
     });
   }
@@ -838,6 +854,46 @@ class TimeRequests
         ],
       };
     });
+  }
+
+  /**
+   * 006:T043/T044 (B-MW lane h, Q-f1; owner-decisions §H 63): the enrollment's times with their slot
+   * ids, current in position order then the replaced ones still held, and the last accepted swap,
+   * applying from its accept plus `time_swap_start_hours` (the rule the accept moved the sessions by,
+   * read as it is now: the accept stores no instant of its own). Read with no lock.
+   */
+  async #timesRead(
+    tx: Transaction,
+    enrollment: RequestEnrollment,
+    terms: RequestTerms,
+  ): Promise<Pick<TimeRequestGetOutput, 'times' | 'lastSwap'>> {
+    const slots = await this.#slotsOf(tx, enrollment);
+    const [current, held, swaps] = await Promise.all([
+      this.#currentTimes(tx, enrollment, false, slots),
+      this.#store.heldTimes(tx, enrollment.id),
+      this.#store.acceptedSwaps(tx, enrollment.id),
+    ]);
+    const asTime = ({ slotId, position, heldUntilAt }: EnrollmentTime) => ({
+      ...timeOf(this.#slotOf(slots, slotId)),
+      position,
+      heldUntil: heldUntilAt?.toISOString() ?? null,
+    });
+    const last = swaps.at(-1);
+    return {
+      times: [...current.toSorted((one, other) => one.position - other.position), ...held].map(
+        asTime,
+      ),
+      lastSwap:
+        last === undefined
+          ? null
+          : {
+              requestId: last.requestId,
+              from: timeOf(this.#slotOf(slots, last.fromSlotId)),
+              to: timeOf(this.#slotOf(slots, last.toSlotId)),
+              acceptedAt: last.at.toISOString(),
+              appliesFrom: new Date(addHours(last.at, terms.swapStartHours)).toISOString(),
+            },
+    };
   }
 
   // ---- the next month (006:T042) ---------------------------------------------------------------
@@ -961,9 +1017,10 @@ class TimeRequests
       async (tx) => {
         const ids: Ids = { userId, enrollmentId: input.enrollmentId };
         const seen = await this.#partyEnrollment(tx, input.enrollmentId, userId, ids);
-        // No slot is locked: no slot is taken, and the opening reads the times under the
-        // enrollment's lock (kernel.md's T042 row).
-        await this.#lockParties(tx, seen, []);
+        // Finding 3 (a1) (kernel.md's T042 row as amended): the named slots, in id order after both
+        // accounts, since a time that exists only next month is released; no slot is taken, and the
+        // opening reads the times under the enrollment's lock.
+        await this.#lockParties(tx, seen, input.leavingSlotIds);
         const { enrollment, party } = await this.#lockedEnrollment(tx, seen.id, userId, ids);
         if (party !== 'student') throw this.#refused(ids, 'next_leaving_student_only');
         const enabled = await this.#dependencies.settings.read(
@@ -976,21 +1033,40 @@ class TimeRequests
         const section = await this.#nextOpen(tx, enrollment, terms, now, ids, false);
         const slots = await this.#slotsOf(tx, enrollment);
         const leaving = new Set(input.leavingSlotIds);
-        const { current, carried } = await this.#nextTimes(tx, enrollment, slots, leaving.size > 0);
+        const { current, carried, accepted } = await this.#nextTimes(
+          tx,
+          enrollment,
+          slots,
+          leaving.size > 0,
+        );
         const own = new Set(current.map(({ slotId }) => slotId));
         const next = new Set(carried.map(({ slotId }) => slotId));
-        if ([...leaving].some((slotId) => !own.has(slotId) || !next.has(slotId))) {
+        // Every leaving time is one the next month has: a current one, or (finding 3 (a1)) one that
+        // exists only next month, an accepted change's.
+        if ([...leaving].some((slotId) => !next.has(slotId))) {
           throw this.#refused(ids, 'time_not_held');
         }
         if (carried.every(({ slotId }) => leaving.has(slotId))) {
           throw this.#refused(ids, 'next_times_none_kept');
         }
+        const undone = accepted.filter(
+          ({ proposedSlotId }) => leaving.has(proposedSlotId) && !own.has(proposedSlotId),
+        );
+        await this.#undoNextChanges(tx, undone, now, ids);
+        // A swap undone: its old (current) time leaves like any removal.
+        const swappedBack = undone.flatMap(({ replacedSlotId }) =>
+          replacedSlotId === null ? [] : [replacedSlotId],
+        );
+        const currentLeaving = [
+          ...input.leavingSlotIds.filter((slotId) => own.has(slotId)),
+          ...swappedBack,
+        ];
         await this.#store.markLeaving(tx, enrollment.id, {
-          slotIds: input.leavingSlotIds,
+          slotIds: currentLeaving,
           at: section.window.lastSessionEndsAt,
         });
         this.#dependencies.log.info(
-          { ...ids, leavingSlotIds: input.leavingSlotIds, reason: 'next_leaving_set' },
+          { ...ids, leavingSlotIds: currentLeaving, reason: 'next_leaving_set' },
           'The student set the times leaving at the next month',
         );
         return this.#sectionOf(tx, enrollment, terms);
@@ -1032,6 +1108,7 @@ class TimeRequests
       cap: terms.cap,
       cut: cut.map(({ slotId }) => slotId),
       leaving: [...leaving],
+      undone: await this.#undoneOf(tx, enrollment, slots),
       ...(await this.#nextPrices(tx, section.source, kept.length)),
     };
   }
@@ -1740,6 +1817,8 @@ class TimeRequests
     readonly carried: readonly NextTime[];
     readonly times: readonly NextTime[];
     readonly leaving: readonly string[];
+    /** The accepted next-month changes applied, undone ones left out (finding 3 (a1)). */
+    readonly accepted: readonly AcceptedNextRow[];
   }> {
     const [current, accepted] = await Promise.all([
       this.#currentTimes(tx, enrollment, materialize, slots),
@@ -1760,7 +1839,7 @@ class TimeRequests
     );
     const leaving = current.filter(({ leavesAt }) => leavesAt !== null).map(({ slotId }) => slotId);
     const times = carried.filter(({ slotId }) => !leaving.includes(slotId));
-    return { current, carried, times, leaving };
+    return { current, carried, times, leaving, accepted };
   }
 
   /**
@@ -1917,6 +1996,54 @@ class TimeRequests
         total_piasters: programmeOfferAmounts(price_piasters, nextCount).total_piasters,
       },
     };
+  }
+
+  /**
+   * Finding 3 (a1) (owner-decisions §H 63 (1); ERD §15 rule 105): each accepted next-month change whose
+   * time the student took out undone at `now`, read under the enrollment's lock and written guarded;
+   * one line each of ids and the cause. Not a request: nothing is counted.
+   */
+  async #undoNextChanges(
+    tx: Transaction,
+    changes: readonly AcceptedNextRow[],
+    now: Date,
+    ids: Ids,
+  ): Promise<void> {
+    for (const { requestId, kind, proposedSlotId } of changes) {
+      if (!(await this.#store.undoNextChange(tx, requestId, { at: now, cause: UNDO_CAUSE }))) {
+        throw new Error(
+          'timeRequests.nextLeaving: an accepted change read under its lock did not move',
+        );
+      }
+      this.#dependencies.log.info(
+        {
+          ...ids,
+          requestId,
+          kind,
+          slotId: proposedSlotId,
+          cause: UNDO_CAUSE,
+          reason: 'next_change_undone',
+        },
+        'The student undid an accepted next-month change',
+      );
+    }
+  }
+
+  /** Finding 3 (a1): the undone next-month changes as both parties see them. */
+  async #undoneOf(
+    tx: Transaction,
+    enrollment: RequestEnrollment,
+    slots: ReadonlyMap<string, SlotRow>,
+  ): Promise<NonNullable<TimeRequestNextMonthOutput['undone']>> {
+    const rows = await this.#store.undoneNextChanges(tx, enrollment.id);
+    return rows.map(({ requestId, kind, replacedSlotId, proposedSlotId, undoneAt, cause }) => ({
+      requestId,
+      kind,
+      replaced: replacedSlotId === null ? null : timeOf(this.#slotOf(slots, replacedSlotId)),
+      proposed: timeOf(this.#slotOf(slots, proposedSlotId)),
+      undoneAt: undoneAt.toISOString(),
+      cause,
+    }));
   }
 
   async #close(tx: Transaction, request: TimeRequestRow, close: TimeRequestClose): Promise<void> {

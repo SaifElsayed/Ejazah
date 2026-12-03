@@ -8,6 +8,12 @@
 // `refused`, `withdrawn`, `expired` or `cancelled`, `closed_at` set with it (rule 98), each write
 // guarded by `state = 'open'` so a second writer moves nothing. A party's count is derived from the
 // rows (R-DB-4): its requests `is_counted` and not returned, by `sent_by`.
+//
+// Finding 3 (a1) (B-MW lane h; owner-decisions §H 63 (1); ERD §15 rule 105, rule 98's note): an
+// accepted next-month request may later be undone, once, by the student's removal of the time it
+// added: `undone_at` and `undo_cause` set together, guarded by `state = 'accepted'` and
+// `undone_at IS NULL`; the row stays `accepted`. Every read of the accepted next-month changes here
+// leaves an undone one out.
 import type { $Enums } from '@prisma/client';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -161,6 +167,8 @@ export async function countedRequestTimes(
 
 /** An accepted mid-subscription swap: the slot it replaced, the slot it took and when. */
 export interface AcceptedSwapRow {
+  /** 006:T043/T044 (lane h, Q-f1): the request, for the phone's last swap. */
+  readonly requestId: string;
   readonly fromSlotId: string;
   readonly toSlotId: string;
   readonly at: Date;
@@ -175,15 +183,23 @@ export async function acceptedSwapsOf(
     where: { enrollmentId, kind: 'swap', state: 'accepted' },
     orderBy: { closedAt: 'asc' },
     select: {
+      id: true,
       proposedSlotId: true,
       closedAt: true,
       replacedEnrollmentSlot: { select: { slotId: true } },
     },
   });
-  return rows.flatMap(({ proposedSlotId, closedAt, replacedEnrollmentSlot }) =>
+  return rows.flatMap(({ id, proposedSlotId, closedAt, replacedEnrollmentSlot }) =>
     replacedEnrollmentSlot === null || closedAt === null
       ? []
-      : [{ fromSlotId: replacedEnrollmentSlot.slotId, toSlotId: proposedSlotId, at: closedAt }],
+      : [
+          {
+            requestId: id,
+            fromSlotId: replacedEnrollmentSlot.slotId,
+            toSlotId: proposedSlotId,
+            at: closedAt,
+          },
+        ],
   );
 }
 
@@ -216,6 +232,8 @@ export async function insertTimeRequest(
 
 /** 006:T042: an accepted next-month request: its kind, the time it replaces (a swap's) and the time it adds. */
 export interface AcceptedNextRow {
+  /** Finding 3 (a1): the request, which the student's removal of its time undoes. */
+  readonly requestId: string;
   readonly kind: 'next_add' | 'next_swap';
   readonly replacedSlotId: string | null;
   readonly proposedSlotId: string;
@@ -231,18 +249,104 @@ export async function acceptedNextChangesOf(
   enrollmentId: string,
 ): Promise<readonly AcceptedNextRow[]> {
   const rows = await tx.enrollmentTimeRequest.findMany({
-    where: { enrollmentId, kind: { in: ['next_add', 'next_swap'] }, state: 'accepted' },
+    where: {
+      enrollmentId,
+      kind: { in: ['next_add', 'next_swap'] },
+      state: 'accepted',
+      // Finding 3 (a1): an undone change is not applied.
+      undoneAt: null,
+    },
     orderBy: [{ closedAt: 'asc' }, { id: 'asc' }],
     select: {
+      id: true,
       kind: true,
       proposedSlotId: true,
       replacedEnrollmentSlot: { select: { slotId: true } },
     },
   });
-  return rows.flatMap(({ kind, proposedSlotId, replacedEnrollmentSlot }) =>
+  return rows.flatMap(({ id, kind, proposedSlotId, replacedEnrollmentSlot }) =>
     kind === 'swap'
       ? []
-      : [{ kind, proposedSlotId, replacedSlotId: replacedEnrollmentSlot?.slotId ?? null }],
+      : [
+          {
+            requestId: id,
+            kind,
+            proposedSlotId,
+            replacedSlotId: replacedEnrollmentSlot?.slotId ?? null,
+          },
+        ],
+  );
+}
+
+/** Finding 3 (a1): why an accepted next-month change was undone (ERD `time_request_undo_cause`). */
+export type TimeRequestUndoCause = $Enums.TimeRequestUndoCause;
+
+/** Finding 3 (a1): an accepted next-month change the student undid, when and why. */
+export interface UndoneNextRow extends AcceptedNextRow {
+  readonly undoneAt: Date;
+  readonly cause: TimeRequestUndoCause;
+}
+
+/**
+ * Finding 3 (a1): undoes the accepted next-month request at `at` with its cause (rule 105); whether
+ * it moved. Guarded, so a second writer moves nothing: the caller holds the enrollment's lock.
+ */
+export async function undoNextChange(
+  tx: Pick<Client, 'enrollmentTimeRequest'>,
+  requestId: string,
+  undo: { readonly at: Date; readonly cause: TimeRequestUndoCause },
+): Promise<boolean> {
+  const { count } = await tx.enrollmentTimeRequest.updateMany({
+    where: {
+      id: requestId,
+      state: 'accepted',
+      kind: { in: ['next_add', 'next_swap'] },
+      undoneAt: null,
+    },
+    data: { undoneAt: undo.at, undoCause: undo.cause },
+  });
+  return count === 1;
+}
+
+/**
+ * Finding 3 (a1): the enrollment's undone next-month changes, oldest first, for the section both
+ * parties read. Over `enrollment_time_requests_enrollment_id_idx`, bounded by its requests.
+ */
+export async function undoneNextChangesOf(
+  tx: Pick<Client, 'enrollmentTimeRequest'>,
+  enrollmentId: string,
+): Promise<readonly UndoneNextRow[]> {
+  const rows = await tx.enrollmentTimeRequest.findMany({
+    where: {
+      enrollmentId,
+      kind: { in: ['next_add', 'next_swap'] },
+      state: 'accepted',
+      undoneAt: { not: null },
+    },
+    orderBy: [{ undoneAt: 'asc' }, { id: 'asc' }],
+    select: {
+      id: true,
+      kind: true,
+      proposedSlotId: true,
+      undoneAt: true,
+      undoCause: true,
+      replacedEnrollmentSlot: { select: { slotId: true } },
+    },
+  });
+  return rows.flatMap(
+    ({ id, kind, proposedSlotId, undoneAt, undoCause, replacedEnrollmentSlot }) =>
+      kind === 'swap' || undoneAt === null || undoCause === null
+        ? []
+        : [
+            {
+              requestId: id,
+              kind,
+              proposedSlotId,
+              replacedSlotId: replacedEnrollmentSlot?.slotId ?? null,
+              undoneAt,
+              cause: undoCause,
+            },
+          ],
   );
 }
 
