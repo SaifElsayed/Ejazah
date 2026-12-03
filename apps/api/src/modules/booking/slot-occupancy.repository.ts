@@ -27,6 +27,10 @@
 // before the ended enrollment's last session, the time is freed when it completes; a renewal that
 // lapses (`cancelled`) leaves the ordinary release. A booking of the freed time reads it under the
 // slot's lock as every booking does; two at once meet the per-slot partial unique index.
+//
+// Finding 3 (a1) (B-MW lane h; owner-decisions §H 63 (1); ERD §15 rule 105): an accepted next-month
+// request the student undid (`undone_at` set) holds nothing: both reads of the accepted next-month
+// requests leave it out, so its time is free at once.
 import { clockTimestamp } from '../../platform/db/db-clock.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { compensationCasesAmong } from '../moderation/index.js';
@@ -111,7 +115,7 @@ async function paidRenewalTimes(
       slotId: true,
       weeklyTimes: { where: { replacedAt: null }, select: { slotId: true } },
       timeRequests: {
-        where: { kind: { in: ['next_add', 'next_swap'] }, state: 'accepted' },
+        where: { kind: { in: ['next_add', 'next_swap'] }, state: 'accepted', undoneAt: null },
         select: { proposedSlotId: true },
       },
     },
@@ -263,6 +267,8 @@ export async function slotUses(
       proposedSlotId: { in: [...slotIds] },
       state: 'accepted',
       kind: { in: ['next_add', 'next_swap'] },
+      // Finding 3 (a1): an undone change holds nothing.
+      undoneAt: null,
       enrollment: { ...live, deletedAt: null },
     },
     orderBy: { id: 'asc' },

@@ -404,7 +404,9 @@ describe('006:T042 the renewal opens with the next month’s times', () => {
         [SLOT, 1],
         [TUE, 2],
       ],
-      accepted: [{ kind: 'next_add', replacedSlotId: null, proposedSlotId: MON }],
+      accepted: [
+        { requestId: REQUEST, kind: 'next_add', replacedSlotId: null, proposedSlotId: MON },
+      ],
     });
     await expect(world.openAtEnd()).resolves.toBe('renewal_opened');
     expect(world.inserted[0]).toMatchObject({
@@ -427,7 +429,9 @@ describe('006:T042 the renewal opens with the next month’s times', () => {
         [SLOT, 1],
         [TUE, 2],
       ],
-      accepted: [{ kind: 'next_swap', replacedSlotId: TUE, proposedSlotId: THU }],
+      accepted: [
+        { requestId: REQUEST, kind: 'next_swap', replacedSlotId: TUE, proposedSlotId: THU },
+      ],
     });
     await world.openAtEnd();
     expect(world.inserted[0]).toMatchObject({
@@ -521,7 +525,9 @@ describe('006:T042 the renewal opens with the next month’s times', () => {
 
   it('quotes the earliest first session of the kept times: Friday 4 December', async () => {
     const world = worldOf({
-      accepted: [{ kind: 'next_add', replacedSlotId: null, proposedSlotId: FRI }],
+      accepted: [
+        { requestId: REQUEST, kind: 'next_add', replacedSlotId: null, proposedSlotId: FRI },
+      ],
     });
     await world.openAtEnd();
     expect(world.inserted[0]?.quotedFirstSessionLocalDate).toBe('2026-12-04');
@@ -529,7 +535,9 @@ describe('006:T042 the renewal opens with the next month’s times', () => {
 
   it('time_taken when another enrollment or hold took an added time: nothing written', async () => {
     const world = worldOf({
-      accepted: [{ kind: 'next_add', replacedSlotId: null, proposedSlotId: MON }],
+      accepted: [
+        { requestId: REQUEST, kind: 'next_add', replacedSlotId: null, proposedSlotId: MON },
+      ],
       openRequests: [REQUEST],
       takenSlots: [MON],
     });
@@ -566,7 +574,9 @@ describe('006:T042 the renewal opens with the next month’s times', () => {
 
   it('the late turn-on reads every kept time: time_taken on an added one', async () => {
     const world = worldOf({
-      accepted: [{ kind: 'next_add', replacedSlotId: null, proposedSlotId: MON }],
+      accepted: [
+        { requestId: REQUEST, kind: 'next_add', replacedSlotId: null, proposedSlotId: MON },
+      ],
       takenSlots: [MON],
     });
     expect((await world.lateOpenOf({ ...SOURCE, renewalEnabled: false }))?.state).toBe(

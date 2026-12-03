@@ -24,6 +24,7 @@ import type {
   AcceptedNextRow,
   RequestEnrollment,
   TimeRequestRow,
+  UndoneNextRow,
 } from './time-requests.repository.js';
 import {
   createTimeRequests,
@@ -109,6 +110,8 @@ interface World {
   source: RenewalSource | null;
   times: EnrollmentTime[];
   accepted: AcceptedNextRow[];
+  /** Finding 3 (a1) (lane h): the accepted changes undone, oldest first. */
+  undone: UndoneNextRow[];
   requests: TimeRequestRow[];
   counted: Date[];
   taken: Set<string>;
@@ -175,6 +178,7 @@ function newWorld(): World {
       },
     ],
     accepted: [],
+    undone: [],
     requests: [],
     counted: [],
     taken: new Set(),
@@ -214,6 +218,8 @@ function servicesOver(world: World) {
     countedTimes: async () => world.counted,
     acceptedSwaps: async () => [],
     currentTimes: async () => world.times.filter(({ replacedAt }) => replacedAt === null),
+    // 006:T043/T044 (lane h, Q-f1; rule d): no time here is replaced and held.
+    heldTimes: async () => [],
     insertTimes: async (_tx, enrollmentId, times) => {
       world.calls.push(['insertTimes', enrollmentId, times]);
     },
@@ -302,6 +308,16 @@ function servicesOver(world: World) {
         .map(({ id: one, enrollmentId }) => ({ id: one, enrollmentId })),
     renewalSource: async () => (world.source === null ? null : { ...world.source }),
     acceptedNextChanges: async () => world.accepted,
+    // Finding 3 (a1) (lane h): the guarded undo moves the change out of the accepted ones.
+    undoNextChange: async (_tx, requestId, undo) => {
+      world.calls.push(['undoNextChange', requestId, undo]);
+      const change = world.accepted.find((one) => one.requestId === requestId);
+      if (change === undefined) return false;
+      world.accepted = world.accepted.filter((one) => one.requestId !== requestId);
+      world.undone.push({ ...change, undoneAt: undo.at, cause: undo.cause });
+      return true;
+    },
+    undoneNextChanges: async () => world.undone,
     packageOf: async () =>
       ({
         id: PACKAGE,
@@ -493,7 +509,9 @@ describe('006:T042 programme.timeRequests.sendNext', () => {
   it('counts an accepted add toward the cap', async () => {
     const world = newWorld();
     world.values.weekly_times_cap_recitation = 3;
-    world.accepted = [{ kind: 'next_add', replacedSlotId: null, proposedSlotId: MON }];
+    world.accepted = [
+      { requestId: id(31), kind: 'next_add', replacedSlotId: null, proposedSlotId: MON },
+    ];
     await expectRefused(world, servicesOver(world).sendNext(STUDENT, ADD, live(world)), [
       'CONFLICT',
       'weekly_times_above_cap',
@@ -533,7 +551,9 @@ describe('006:T042 programme.timeRequests.sendNext', () => {
 
   it('refuses a swap of a time the next month no longer has (time_not_held)', async () => {
     const world = newWorld();
-    world.accepted = [{ kind: 'next_swap', replacedSlotId: TUE, proposedSlotId: MON }];
+    world.accepted = [
+      { requestId: id(31), kind: 'next_swap', replacedSlotId: TUE, proposedSlotId: MON },
+    ];
     await expectRefused(world, servicesOver(world).sendNext(STUDENT, SWAP, live(world)), [
       'CONFLICT',
       'time_not_held',
@@ -779,6 +799,8 @@ describe('006:T042 programme.timeRequests.nextMonth, the section (FR-778)', () =
       cap: 7,
       cut: [],
       leaving: [],
+      // Finding 3 (a1) (lane h, rule d): no change undone.
+      undone: [],
       current: { sessionCount: 8, total_piasters: 80_000 },
       next: { sessionCount: 8, sessionPrice_piasters: 10_000, total_piasters: 80_000 },
     });
@@ -786,7 +808,9 @@ describe('006:T042 programme.timeRequests.nextMonth, the section (FR-778)', () =
 
   it('an accepted add: 8 × 100 = 800 → 12 × 100 = 1,200 (the owner’s example)', async () => {
     const world = newWorld();
-    world.accepted = [{ kind: 'next_add', replacedSlotId: null, proposedSlotId: MON }];
+    world.accepted = [
+      { requestId: id(31), kind: 'next_add', replacedSlotId: null, proposedSlotId: MON },
+    ];
     const section = await servicesOver(world).nextMonth(TEACHER, { enrollmentId: ENROLLMENT });
     expect(section.times.map(({ slotId }) => slotId)).toEqual([TUE, SAT, MON]);
     expect(section.next).toEqual({
@@ -962,7 +986,9 @@ describe('006:T042 programme.timeRequests.nextLeaving (§C2 16, §H 59 (1))', ()
     ]);
     // A time an accepted next-month swap already replaces is not the next month's.
     const swapped = newWorld();
-    swapped.accepted = [{ kind: 'next_swap', replacedSlotId: SAT, proposedSlotId: THU }];
+    swapped.accepted = [
+      { requestId: id(31), kind: 'next_swap', replacedSlotId: SAT, proposedSlotId: THU },
+    ];
     await expectRefused(swapped, servicesOver(swapped).nextLeaving(STUDENT, LEAVE([SAT])), [
       'CONFLICT',
       'time_not_held',
@@ -1028,5 +1054,150 @@ describe('006:T042 programme.timeRequests.nextOptions (FR-786)', () => {
         servicesOver(world).nextOptions(STUDENT, { enrollmentId: ENROLLMENT, kind: 'next_add' }),
       ),
     ).toEqual(['CONFLICT', 'next_month_cutoff_passed']);
+  });
+});
+
+// Finding 3 (a1) of B-MW (lane h; owner-decisions §H 63 (1); runs/b-mw/lane-e2/finding3-plan-a.md and
+// the reviewer's ruling under it; ERD §15 rule 105): the student's removal of a time that exists only
+// next month (an accepted add's, or an accepted swap's new time) undoes that accepted change: the
+// added time leaves the next month and is freed; a swap's new time is freed and its old (current)
+// time leaves like any removal. Not a request, not counted; logged with its cause; final (sending the
+// set again without it does not bring it back). Written before the code, each case red first; the
+// same over the real tables, with the opening, the occupancy and the race, is
+// `tests/db-integrity/next-month-undo.spec.ts`'s.
+describe('finding 3 (a1): nextLeaving undoes an accepted next-month change', () => {
+  const LEAVE = (leavingSlotIds: string[]): TimeRequestNextLeavingInput => ({
+    enrollmentId: ENROLLMENT,
+    leavingSlotIds,
+    idempotencyKey: KEY,
+  });
+  const MONTH_END = new Date('2026-08-25T16:00:00.000Z');
+  const ADDED = id(31);
+  const SWAPPED = id(32);
+  const UNDO = { at: NOW, cause: 'removed_by_student' };
+
+  it('an add: the change undone at the clock with its cause, its time out of the next month, nothing marked leaving', async () => {
+    const world = newWorld();
+    world.accepted = [
+      { requestId: ADDED, kind: 'next_add', replacedSlotId: null, proposedSlotId: THU },
+    ];
+    const section = await servicesOver(world).nextLeaving(STUDENT, LEAVE([THU]));
+    expect(world.calls.filter(([kind]) => kind !== 'lock')).toEqual([
+      ['undoNextChange', ADDED, UNDO],
+      ['markLeaving', ENROLLMENT, [], MONTH_END],
+    ]);
+    expect(section).toMatchObject({
+      times: [{ slotId: TUE }, { slotId: SAT }],
+      leaving: [],
+      next: { sessionCount: 8, total_piasters: 80_000 },
+    });
+  });
+
+  it('a swap’s new time: the change undone, the old (current) time leaving at the month’s end', async () => {
+    const world = newWorld();
+    world.accepted = [
+      { requestId: SWAPPED, kind: 'next_swap', replacedSlotId: TUE, proposedSlotId: THU },
+    ];
+    const section = await servicesOver(world).nextLeaving(STUDENT, LEAVE([THU]));
+    expect(world.calls.filter(([kind]) => kind !== 'lock')).toEqual([
+      ['undoNextChange', SWAPPED, UNDO],
+      ['markLeaving', ENROLLMENT, [TUE], MONTH_END],
+    ]);
+    expect(section).toMatchObject({ times: [{ slotId: SAT }], leaving: [TUE] });
+  });
+
+  it('locks the named slots in id order after both accounts, before the programme and the enrollment (kernel.md)', async () => {
+    const world = newWorld();
+    world.accepted = [
+      { requestId: ADDED, kind: 'next_add', replacedSlotId: null, proposedSlotId: THU },
+    ];
+    await servicesOver(world).nextLeaving(STUDENT, LEAVE([THU, SAT]));
+    expect(world.calls.filter(([kind]) => kind === 'lock')).toEqual([
+      ['lock', 'users', [STUDENT, TEACHER].sort()],
+      ['lock', 'availability_slots', [THU, SAT].sort()],
+      ['lock', 'programmes', [ENROLLMENT]],
+      ['lock', 'enrollments', [ENROLLMENT]],
+    ]);
+  });
+
+  it('is final: the set sent again without the time does not bring the change back', async () => {
+    const world = newWorld();
+    world.accepted = [
+      { requestId: ADDED, kind: 'next_add', replacedSlotId: null, proposedSlotId: THU },
+    ];
+    await servicesOver(world).nextLeaving(STUDENT, LEAVE([THU]));
+    world.calls.length = 0;
+    const section = await servicesOver(world).nextLeaving(STUDENT, LEAVE([]));
+    expect(world.calls.filter(([kind]) => kind === 'undoNextChange')).toEqual([]);
+    expect(section.times.map(({ slotId }) => slotId)).toEqual([TUE, SAT]);
+    // Sent again with it, the time is no longer the next month's.
+    world.calls.length = 0;
+    await expectRefused(world, servicesOver(world).nextLeaving(STUDENT, LEAVE([THU])), [
+      'CONFLICT',
+      'time_not_held',
+    ]);
+  });
+
+  it('refuses every next-month time leaving, the added one included (next_times_none_kept), writing nothing', async () => {
+    const world = newWorld();
+    world.accepted = [
+      { requestId: ADDED, kind: 'next_add', replacedSlotId: null, proposedSlotId: THU },
+    ];
+    await expectRefused(world, servicesOver(world).nextLeaving(STUDENT, LEAVE([TUE, SAT, THU])), [
+      'CONFLICT',
+      'next_times_none_kept',
+    ]);
+    const swapped = newWorld();
+    swapped.times = [swapped.times[0]!];
+    swapped.accepted = [
+      { requestId: SWAPPED, kind: 'next_swap', replacedSlotId: TUE, proposedSlotId: THU },
+    ];
+    await expectRefused(swapped, servicesOver(swapped).nextLeaving(STUDENT, LEAVE([THU])), [
+      'CONFLICT',
+      'next_times_none_kept',
+    ]);
+  });
+
+  it('logs the undo with its ids and cause, and both parties see it in the section with the cause', async () => {
+    const world = newWorld();
+    world.accepted = [
+      { requestId: ADDED, kind: 'next_add', replacedSlotId: null, proposedSlotId: THU },
+    ];
+    const section = await servicesOver(world).nextLeaving(STUDENT, LEAVE([THU]));
+    expect(world.lines.map(([fields]) => fields)).toContainEqual({
+      userId: STUDENT,
+      enrollmentId: ENROLLMENT,
+      requestId: ADDED,
+      kind: 'next_add',
+      slotId: THU,
+      cause: 'removed_by_student',
+      reason: 'next_change_undone',
+    });
+    const undone = [
+      {
+        requestId: ADDED,
+        kind: 'next_add',
+        replaced: null,
+        proposed: { slotId: THU, dayOfWeek: 4, startTimeLocal: '18:00' },
+        undoneAt: NOW.toISOString(),
+        cause: 'removed_by_student',
+      },
+    ];
+    expect(section.undone).toEqual(undone);
+    expect(
+      (await servicesOver(world).nextMonth(TEACHER, { enrollmentId: ENROLLMENT })).undone,
+    ).toEqual(undone);
+  });
+
+  it('is refused once the renewal opened (the ended enrollment no longer a subscription), nothing undone', async () => {
+    const world = newWorld();
+    world.accepted = [
+      { requestId: ADDED, kind: 'next_add', replacedSlotId: null, proposedSlotId: THU },
+    ];
+    world.enrollment = { ...world.enrollment, status: 'completed', programmeState: 'closed' };
+    await expectRefused(world, servicesOver(world).nextLeaving(STUDENT, LEAVE([THU])), [
+      'CONFLICT',
+      'not_in_subscription',
+    ]);
   });
 });

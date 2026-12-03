@@ -465,6 +465,14 @@ enum TimeRequestCloseCause {
   @@map("time_request_close_cause")
 }
 
+// Finding 3 (a1) of B-MW (lane h; owner-decisions §H 63 (1); ERD changelog row 100, §15 rule 105):
+// why an accepted next-month request was undone. Additive: a later cause is a new value.
+enum TimeRequestUndoCause {
+  removed_by_student
+
+  @@map("time_request_undo_cause")
+}
+
 // Phase 1 (T012, ADR 0018 D1): every package has a track, and the enrollment keeps it in its
 // snapshot (DEC-24). An ijazah can be requested only from the ijazah track (FR-IJAZAH-1).
 enum PackageTrack {

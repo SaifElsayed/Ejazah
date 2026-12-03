@@ -136,7 +136,7 @@ export async function renewedAfter(
  *
  * 006:T042: and, as booking's occupancy reads them (T039, T041), such an enrollment's weekly time
  * (current, or replaced and held after `at`), an open time request's proposed time, and an accepted
- * next-month request's of such an enrollment. Over `enrollment_slots.slot_id`'s and
+ * next-month request's of such an enrollment, an undone one left out (finding 3 (a1)). Over `enrollment_slots.slot_id`'s and
  * `enrollment_time_requests_proposed_slot_id_idx`; bounded by the slot's few rows.
  */
 export async function slotTakenExcept(
@@ -169,6 +169,8 @@ export async function slotTakenExcept(
           {
             state: 'accepted',
             kind: { in: ['next_add', 'next_swap'] },
+            // Finding 3 (a1) (ERD §15 rule 105): an undone change holds nothing.
+            undoneAt: null,
             enrollment: other,
           },
         ],
@@ -200,6 +202,8 @@ export async function renewalSlotIdsOf(
         enrollmentId,
         kind: { in: ['next_add', 'next_swap'] },
         state: { in: ['open', 'accepted'] },
+        // Finding 3 (a1): an undone change is not opened on (an open request is never undone).
+        undoneAt: null,
       },
       select: { proposedSlotId: true },
     }),
