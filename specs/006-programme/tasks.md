@@ -1795,6 +1795,14 @@ causes: `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disable
   > (4) `tests/db-integrity/next-month-undo-schema.spec.ts:89`: the spec reads the newest request by `created_at`,
   > and CI's database holds another spec's committed request dated 2027-02-25, so the spec's own row isn't the one read.
   > None of the four ran locally: the pipeline tests were left to CI, and the DB spec passed on `_b`, which had no later row.
+  > **Follow-up (PR #167 CI, 2026-12-03, run 47147924725 at dc480706, one failing phone test).** Recorded before any fix.
+  > `apps/mobile/src/features/student/remedies/enrollment-rows.spec.tsx`, «draws each remedy status once on its
+  > session's row» and «draws no remedy line for a session with none» (`:118`, `:130`): «Unable to find an element with
+  > text: الشيخ أحمد». CI's dump at the failure already holds the name, so the screen did draw it, but after
+  > `findByText`'s default 1 s. The spec's enrollment has no `programme`, so B-MW's time-request and next-month parts
+  > don't mount; what B-MW adds here is the weekly-times line and its hooks. Locally (`--maxWorkers=3`), one run passed
+  > and a second run on a loaded machine exceeded jest's 5 s test timeout on the same test. Each test draws the full
+  > screen four times (both directions, both colour schemes).
 
 ## Dependencies and Execution Order
 
