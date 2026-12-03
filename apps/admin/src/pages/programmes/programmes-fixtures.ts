@@ -57,9 +57,12 @@ export function detailOf(more: Record<string, unknown> = {}) {
     offerDueAt: null,
     payBy: null,
     offer: {
-      level: 'يحفظ عشرة أجزاء',
-      readiness: 'جاهز بعد المراجعة',
-      expectedLength: 'عشرة أشهر',
+      assessmentNotes: 'يحفظ عشرة أجزاء، وجاهز بعد المراجعة',
+      // 006:T046 (FR-797): deprecated, the server's copy of the notes; text of their own here, so the
+      // panel is seen to read `assessmentNotes`.
+      level: 'نص قديم مهمل',
+      readiness: 'نص قديم مهمل',
+      expectedLength: 'نص قديم مهمل',
       durationMinutes: 60,
       sessionCount: 40,
       total_piasters: 1_000_000,
