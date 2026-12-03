@@ -1,0 +1,237 @@
+// 006:T044 (B-MW lane f; SRS DEC-124, DEC-125; FR-779, FR-782, FR-784, FR-790; owner-decisions §C 18,
+// §C2 16, §C3, §E 32, §G 35): the teacher's time requests on his enrollment screen, in Arabic and
+// English. The student's request: the in-app mark «طلب في انتظار ردك», what it asks, accept and
+// refuse, each keyed; his own: waiting until when, and withdraw; a proposed time gone, its line and
+// accept off; the refusals in their words, the rate limit's line among them. The next-month notice
+// «قلّل الطالب مواعيده للشهر القادم من 3 إلى 2.» while a time leaves, nothing otherwise.
+import type {
+  TimeRequestGetOutput,
+  TimeRequestNextMonthOutput,
+  TimeRequestView,
+} from '@ijazah/contracts';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
+import type { ReactElement } from 'react';
+
+import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
+import { type MessageKey, type MessageValues, translate } from '../../../i18n';
+import type { Direction } from '../../../lib/direction';
+import { formatDate, formatTime, formatWallClock, formatWeekday } from '../../../lib/formatters';
+import { apiError, fakeApi, type Procedure } from '../../shared/__tests__/api-double';
+import { NextMonthNotice } from './components/NextMonthNotice';
+import { TeacherTimeRequestCard } from './components/TeacherTimeRequestCard';
+
+let mockApi = fakeApi();
+jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
+let mockKey = 0;
+jest.mock('expo-crypto', () => ({ randomUUID: () => `answer-key-${String(++mockKey)}` }));
+
+const ZONE = 'Africa/Cairo';
+const ENROLLMENT_ID = '0193a6f0-0000-7000-8000-0000000000e1';
+const REQUEST_ID = '0193a6f0-0000-7000-8000-0000000000f1';
+const time = (id: string, dayOfWeek: number) => ({
+  slotId: `0193a6f0-0000-7000-8000-0000000009${id}`,
+  dayOfWeek,
+  startTimeLocal: '20:00',
+});
+const sunday = time('01', 0);
+const tuesday = time('02', 2);
+const thursday = time('03', 4);
+const monday = time('11', 1);
+const DUE = '2026-12-10T18:00:00.000Z';
+const PAST = '2026-01-01T00:00:00.000Z';
+
+let requests: Record<string, { query: Procedure; mutate: Procedure }>;
+
+function request(of: Partial<TimeRequestView> = {}): TimeRequestView {
+  return {
+    id: REQUEST_ID,
+    enrollmentId: ENROLLMENT_ID,
+    kind: 'swap',
+    sentBy: 'student',
+    state: 'open',
+    replaced: tuesday,
+    proposed: monday,
+    answerDueAt: DUE,
+    pausedAt: null,
+    graceEndsAt: PAST,
+    createdAt: PAST,
+    closedAt: null,
+    proposedActive: true,
+    ...of,
+  };
+}
+const got = (open: TimeRequestView | null): TimeRequestGetOutput => ({ open, nextAllowedAt: null });
+const section = (of: Partial<TimeRequestNextMonthOutput> = {}): TimeRequestNextMonthOutput => ({
+  shown: true,
+  sendable: true,
+  opensAt: PAST,
+  cutoffAt: DUE,
+  times: [sunday, tuesday],
+  cap: 7,
+  cut: [],
+  leaving: [thursday.slotId],
+  current: null,
+  next: null,
+  ...of,
+});
+
+const localeOf = (direction: Direction) => (direction === 'rtl' ? 'ar' : 'en');
+const said = (direction: Direction, key: MessageKey, values?: MessageValues) =>
+  translate(localeOf(direction), key, values);
+const ar = (key: MessageKey, values?: MessageValues) => translate('ar', key, values);
+const labelOf = (direction: Direction, of: { dayOfWeek: number; startTimeLocal: string }) =>
+  said(direction, 'common.format.dateTime', {
+    date: formatWeekday(of.dayOfWeek, localeOf(direction)),
+    time: formatWallClock(of.startTimeLocal, localeOf(direction)),
+  });
+const button = (direction: Direction, key: MessageKey) =>
+  screen.queryByRole('button', { name: said(direction, key) });
+
+let queries: QueryClient;
+const card = (): ReactElement => (
+  <QueryClientProvider client={queries}>
+    <TeacherTimeRequestCard enrollmentId={ENROLLMENT_ID} zone={ZONE} />
+  </QueryClientProvider>
+);
+const notice = (): ReactElement => (
+  <QueryClientProvider client={queries}>
+    <NextMonthNotice enrollmentId={ENROLLMENT_ID} />
+  </QueryClientProvider>
+);
+
+beforeEach(() => {
+  mockApi = fakeApi();
+  mockKey = 0;
+  const procedure = () =>
+    ({ query: jest.fn(async () => undefined), mutate: jest.fn(async () => undefined) }) as unknown as {
+      query: Procedure;
+      mutate: Procedure;
+    };
+  requests = {
+    get: procedure(),
+    nextMonth: procedure(),
+    accept: procedure(),
+    refuse: procedure(),
+    withdraw: procedure(),
+  };
+  Object.assign(mockApi.api.programme, { timeRequests: requests });
+  requests['get']!.query.mockResolvedValue(got(null));
+  requests['nextMonth']!.query.mockResolvedValue(section({ shown: false }));
+  for (const write of ['accept', 'refuse', 'withdraw']) {
+    requests[write]!.mutate.mockResolvedValue({ request: request() });
+  }
+  queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+});
+
+afterEach(async () => {
+  await cleanup();
+  queries.clear();
+});
+
+describe('the student’s request (006:T044; §C 18, §E 32)', () => {
+  it('the in-app mark, what it asks, accept and refuse; no withdraw', async () => {
+    requests['get']!.query.mockResolvedValue(got(request()));
+    await inBothDirections(card, async (_rendered, direction) => {
+      expect(await screen.findByText(said(direction, 'weeklyTimes.request.awaitingYou'))).toBeTruthy();
+      expect(
+        screen.getByText(
+          said(direction, 'weeklyTimes.request.swap', {
+            old: labelOf(direction, tuesday),
+            new: labelOf(direction, monday),
+          }),
+        ),
+      ).toBeTruthy();
+      expect(button(direction, 'weeklyTimes.request.accept')).toBeTruthy();
+      expect(button(direction, 'weeklyTimes.request.refuse')).toBeTruthy();
+      expect(button(direction, 'weeklyTimes.request.withdraw')).toBeNull();
+    });
+  });
+
+  it.each(['accept', 'refuse'] as const)('%s sends the request keyed', async (action) => {
+    requests['get']!.query.mockResolvedValue(got(request()));
+    await renderIn('rtl', card());
+    await fireEvent.press(
+      await screen.findByRole('button', { name: ar(`weeklyTimes.request.${action}`) }),
+    );
+    await waitFor(() =>
+      expect(requests[action]!.mutate).toHaveBeenCalledWith({
+        requestId: REQUEST_ID,
+        idempotencyKey: 'answer-key-1',
+      }),
+    );
+  });
+
+  it.each([
+    ['RATE_LIMITED', [], 'weeklyTimes.request.rateLimited'],
+    ['CONFLICT', [{ path: 'cause', code: 'time_request_expired' }], 'weeklyTimes.request.expired'],
+    ['CONFLICT', [{ path: 'cause', code: 'time_request_not_open' }], 'weeklyTimes.request.notOpen'],
+    ['SLOT_TAKEN', [], 'weeklyTimes.request.unavailable'],
+  ] as const)('a refusal %s %j says its words', async (code, details, key) => {
+    requests['get']!.query.mockResolvedValue(got(request()));
+    requests['accept']!.mutate.mockRejectedValueOnce(apiError(code, details));
+    await renderIn('rtl', card());
+    await fireEvent.press(await screen.findByRole('button', { name: ar('weeklyTimes.request.accept') }));
+    expect(await screen.findByText(ar(key))).toBeTruthy();
+  });
+
+  it('a proposed time no longer active: its line, accept off', async () => {
+    requests['get']!.query.mockResolvedValue(got(request({ proposedActive: false })));
+    await renderIn('rtl', card());
+    expect(await screen.findByText(ar('weeklyTimes.request.unavailable'))).toBeTruthy();
+    expect(button('rtl', 'weeklyTimes.request.accept')?.props.accessibilityState).toMatchObject({
+      disabled: true,
+    });
+  });
+});
+
+describe('his own request (006:T044)', () => {
+  it('waiting until when and withdraw; no mark, no answer', async () => {
+    requests['get']!.query.mockResolvedValue(got(request({ sentBy: 'teacher' })));
+    await inBothDirections(card, async (_rendered, direction) => {
+      const until = said(direction, 'common.format.dateTime', {
+        date: formatDate(DUE, ZONE, localeOf(direction)),
+        time: formatTime(DUE, ZONE, localeOf(direction)),
+      });
+      expect(
+        await screen.findByText(said(direction, 'weeklyTimes.request.waitingUntil', { when: until })),
+      ).toBeTruthy();
+      expect(screen.queryByText(said(direction, 'weeklyTimes.request.awaitingYou'))).toBeNull();
+      expect(button(direction, 'weeklyTimes.request.withdraw')).toBeTruthy();
+      expect(button(direction, 'weeklyTimes.request.accept')).toBeNull();
+    });
+  });
+
+  it('nothing while no request is open', async () => {
+    await renderIn('rtl', card());
+    await waitFor(() => expect(requests['get']!.query).toHaveBeenCalled());
+    expect(screen.queryByText(ar('weeklyTimes.request.title'))).toBeNull();
+  });
+});
+
+describe('the next-month notice (006:T044; FR-779, §C2 16)', () => {
+  it('«قلّل الطالب مواعيده للشهر القادم من 3 إلى 2.» while a time leaves', async () => {
+    requests['nextMonth']!.query.mockResolvedValue(section());
+    await inBothDirections(notice, async (_rendered, direction) => {
+      expect(
+        await screen.findByText(
+          said(direction, 'weeklyTimes.nextMonth.teacherReduced', { from: 3, to: 2 }),
+        ),
+      ).toBeTruthy();
+    });
+  });
+
+  it.each<[string, Parameters<typeof section>[0]]>([
+    ['no time leaving', { leaving: [] }],
+    ['the section not shown', { shown: false }],
+  ])('nothing with %s', async (_case, of) => {
+    requests['nextMonth']!.query.mockResolvedValue(section(of));
+    await renderIn('rtl', notice());
+    await waitFor(() => expect(requests['nextMonth']!.query).toHaveBeenCalled());
+    expect(
+      screen.queryByText(ar('weeklyTimes.nextMonth.teacherReduced', { from: 3, to: 2 })),
+    ).toBeNull();
+    expect(screen.queryByText(ar('weeklyTimes.nextMonth.teacherReduced', { from: 2, to: 2 }))).toBeNull();
+  });
+});

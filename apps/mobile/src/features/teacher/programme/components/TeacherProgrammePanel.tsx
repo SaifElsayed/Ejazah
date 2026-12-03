@@ -103,6 +103,7 @@ function Programme({
       {view.offerForm ? (
         <OfferForm
           terms={programme.offerTerms}
+          track={enrollment.summary.track}
           offerDueAt={programme.offerDueAt}
           when={when}
           onSend={actions.offer}
