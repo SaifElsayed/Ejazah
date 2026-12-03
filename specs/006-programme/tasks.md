@@ -1711,19 +1711,34 @@ causes: `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disable
   > the closings at the opening and at a switch-off, the §C 25 spec. Not built, waiting for a word: the student's
   > removal and his choice of the kept times have no column in the ERD (Q-e2-1, `runs/b-mw/lane-e2/questions.md`),
   > so T042 stays open; Q-e2-2 to Q-e2-8 beside it.
+  > *(2026-12-03, the owner's «Approve all», `owner-decisions.md` §H 54, §H 58, §H 59; the reviewer's rulings on Q-e2-5
+  > and Q-e2-8.)* T042 also carries the batch's one migration (ERD changelog row 99): `enrollment_slots.leaves_at` (the
+  > removal through a quiet path behind `time_change_remove_enabled`, and the kept-times choice under a lowered cap),
+  > `enrollment_time_requests.close_cause` written at every close (e1's and e2's paths), the `times_cut_at_renewal`
+  > event with its slot, and the student's count preference dropped (`preferred_session_count` on both tables,
+  > `preferred_count_above_month`, the contracts' field, booking, the confirm job and `bookAgain`). A time cut or
+  > removed is freed once the renewal is confirmed without it (booking's occupancy), else by the enrollment's own
+  > release on a lapse; a renewal is found by any of its current times (Q-e2-8, d587f954). A recitation offer and
+  > renewal are exactly 4 × N (§H 54, settling Q-e2-2), the free offer and `bookAgain` included.
 - [ ] T043 [US10] [US11] The student's screens: the booking sheet (1–N times; held vs information said plainly; own
   times faded; others hidden), the enrollment screen's times, request card, «الشهر القادم» section with the quiet
   removal link and the price line, the rate limit's line «حاولت عدة مرات، حاول بعد قليل», the swap notice «من [تاريخ
   أول حصة] ستصبح المواعيد: [القائمة]» with the sessions on the old time marked; the MSA strings approved by the owner
   on 2026-12-02 (`ejazah-tools\track2\b-mw\strings-msa-review.md`); mobile jest. *(2026-12-03, owner-decisions §H 45:
   the student's offer view shows each swap the offer made, «تم تبديل [old] بـ [new]», from `programme.get`'s
-  `offer.swaps`; paying is the agreement.)*
+  `offer.swaps`; paying is the agreement.)* *(2026-12-03, owner-decisions §H 56, §H 58: the student's offer view shows
+  live how the count splits into months and their amounts (40 sessions on 3 times: 3 months of 12 at 2,850, then 4 at
+  950, total 9,500; recitation its fixed 4 × N); the booking sheet asks no session count, the preferred length only;
+  the MSA strings to the owner before commit.)*
 - [ ] T044 [US10] [US11] The teacher's screens: the offer's times with remove and the preferences, the schedule's
   «محجوز مؤقتًا – طلب في انتظار الرد» colour, the request's accept and refuse, the in-app mark, the next-month notice
   «قلّل الطالب مواعيده للشهر القادم من [3] إلى [2].»; mobile jest. *(2026-12-03, owner-decisions §H 45: the offer
   form's swap, a chosen time replaced by one of the teacher's free regular times (`offerTerms.freeTimes`, a day not
   among the other kept times), sent as `swappedTimes`, its refusals shown: `swap_time_not_offered`,
-  `weekly_times_same_day`, `weekly_times_mixed_zones`, `SLOT_TAKEN`.)*
+  `weekly_times_same_day`, `weekly_times_mixed_zones`, `SLOT_TAKEN`.)* *(2026-12-03, owner-decisions §H 56, §H 58: the
+  offer form shows live how the count splits into months and their amounts as the teacher sets it (40 sessions on 3
+  times: 3 months of 12 at 2,850, then 4 at 950, total 9,500); recitation shows its fixed 4 × N, not chosen; the
+  student's preference shown is the length only; the MSA strings to the owner before commit.)*
 - [ ] T045 [US11] The administrator: the enrollment detail lists every time (current, held, replaced) and every request
   with its outcome; cancel an open request and return one to a party's count, each with a reason, audited; every
   refusal and automatic action readable (ids, cause); admin specs.
