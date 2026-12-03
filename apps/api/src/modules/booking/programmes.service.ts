@@ -962,10 +962,16 @@ class ProgrammeOffers {
     // 006:T040 (§H 45): each swap's new time checked under its lock; N unchanged.
     const placed = await this.#swapTargets(tx, enrollment, times.kept, swaps, ids, now);
     // 006:T035 (FR-765): a recitation offer is one month of the enrollment's weekly times; 006:T040
-    // (DEC-122): 4 × N, N the times the offer keeps.
+    // (DEC-122): 4 × N, N the times the offer keeps. 006:T042 (owner-decisions §H 54): a recitation
+    // offer is exactly 4 × N, so fewer is refused too, under the same cause.
+    const most = offerSessionCountMaxOf(
+      enrollment.track,
+      times.kept.length,
+      MAX_PROGRAMME_SESSION_COUNT,
+    );
     if (
-      input.sessionCount >
-      offerSessionCountMaxOf(enrollment.track, times.kept.length, MAX_PROGRAMME_SESSION_COUNT)
+      input.sessionCount > most ||
+      (enrollment.track === 'recitation' && input.sessionCount !== most)
     ) {
       throw this.#refused(ids, 'recitation_sessions_above_month');
     }

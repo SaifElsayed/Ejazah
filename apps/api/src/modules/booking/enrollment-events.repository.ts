@@ -32,6 +32,20 @@ import {
   type PaymentOutcomeNotices,
 } from './payment-outcome-notices.port.js';
 
+/**
+ * 006:T042 (§H 59 (3); ERD §15 rule 104): a renewal's cut times, one row per time on the ended
+ * enrollment, written by `renewals.repository.ts`'s `insertRenewal`; a record of the times, never
+ * one of the enrollment's outcomes, so the outcome reads leave them out.
+ */
+export const TIMES_CUT = 'times_cut_at_renewal';
+
+/** 006:T042: an `enrollment_events` row that is an outcome, not a renewal's cut time. */
+export function notTimesCut<R extends { readonly kind: string }>(
+  row: R,
+): row is R & { readonly kind: Exclude<R['kind'], typeof TIMES_CUT> } {
+  return row.kind !== TIMES_CUT;
+}
+
 /** `cancellation_reason`, as an `enrollment_events` row and an enrollment carry it (ADR 0010 D7). */
 export type EnrollmentCancellationReason =
   | 'payment_expired'

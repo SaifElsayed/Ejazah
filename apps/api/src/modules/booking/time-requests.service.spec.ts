@@ -129,8 +129,26 @@ function newWorld(): World {
       programmeState: 'active',
     },
     times: [
-      { id: id(51), enrollmentId: ENROLLMENT, slotId: TUE, dayOfWeek: 2, position: 1, replacedAt: null, heldUntilAt: null },
-      { id: id(52), enrollmentId: ENROLLMENT, slotId: SAT, dayOfWeek: 6, position: 2, replacedAt: null, heldUntilAt: null },
+      {
+        id: id(51),
+        enrollmentId: ENROLLMENT,
+        slotId: TUE,
+        dayOfWeek: 2,
+        position: 1,
+        replacedAt: null,
+        heldUntilAt: null,
+        leavesAt: null,
+      },
+      {
+        id: id(52),
+        enrollmentId: ENROLLMENT,
+        slotId: SAT,
+        dayOfWeek: 6,
+        position: 2,
+        replacedAt: null,
+        heldUntilAt: null,
+        leavesAt: null,
+      },
     ],
     requests: [],
     counted: [],
@@ -159,10 +177,21 @@ function servicesOver(world: World) {
     countedTimes: async () => world.counted,
     acceptedSwaps: async () => [],
     currentTimes: async () => world.times.filter(({ replacedAt }) => replacedAt === null),
+    // 006:T042 (rule d): the next month's removal, which no case here reaches.
+    markLeaving: async () => {
+      throw new Error('time-requests spec: markLeaving is not reached');
+    },
     insertTimes: async (_tx, enrollmentId, times) => {
       world.calls.push(['insertTimes', enrollmentId, times]);
       for (const time of times) {
-        world.times.push({ id: id(60 + world.times.length), enrollmentId, ...time, replacedAt: null, heldUntilAt: null });
+        world.times.push({
+          id: id(60 + world.times.length),
+          enrollmentId,
+          ...time,
+          replacedAt: null,
+          heldUntilAt: null,
+          leavesAt: null,
+        });
       }
     },
     teacherSlots: async () => SLOTS,
@@ -179,7 +208,10 @@ function servicesOver(world: World) {
       world.calls.push(['lock', 'sessions', [...ids].sort()]);
     },
     moveSessions: async (_tx, moves: readonly SwapSessionMove[]) => {
-      world.calls.push(['moveSessions', moves.map(({ sessionId, dateLocal }) => [sessionId, dateLocal])]);
+      world.calls.push([
+        'moveSessions',
+        moves.map(({ sessionId, dateLocal }) => [sessionId, dateLocal]),
+      ]);
       return moves.length;
     },
     insertRequest: async (_tx, row) => {
@@ -190,7 +222,8 @@ function servicesOver(world: World) {
         sentBy: row.sentBy,
         kind: 'swap',
         replacedEnrollmentSlotId: row.replacedEnrollmentSlotId,
-        replacedSlotId: world.times.find(({ id: one }) => one === row.replacedEnrollmentSlotId)?.slotId ?? null,
+        replacedSlotId:
+          world.times.find(({ id: one }) => one === row.replacedEnrollmentSlotId)?.slotId ?? null,
         proposedSlotId: row.proposedSlotId,
         state: 'open',
         answerDueAt: row.answerDueAt,
@@ -235,7 +268,11 @@ function servicesOver(world: World) {
     replaceTime: async (_tx, enrollmentSlotId, replaced) => {
       world.calls.push(['replaceTime', enrollmentSlotId, replaced]);
       const index = world.times.findIndex(({ id: one }) => one === enrollmentSlotId);
-      world.times[index] = { ...world.times[index]!, replacedAt: replaced.at, heldUntilAt: replaced.heldUntilAt };
+      world.times[index] = {
+        ...world.times[index]!,
+        replacedAt: replaced.at,
+        heldUntilAt: replaced.heldUntilAt,
+      };
       return true;
     },
     moveFirstTime: async (_tx, enrollmentId, from, to) => {
@@ -243,7 +280,9 @@ function servicesOver(world: World) {
       return true;
     },
     openRequestsAfter: async () =>
-      world.requests.filter(({ state }) => state === 'open').map(({ id: one, enrollmentId }) => ({ id: one, enrollmentId })),
+      world.requests
+        .filter(({ state }) => state === 'open')
+        .map(({ id: one, enrollmentId }) => ({ id: one, enrollmentId })),
     // 006:T042 (lane e2): the next month's reads, unused by the swap's cases.
     renewalSource: async () => null,
     acceptedNextChanges: async () => [],
@@ -280,12 +319,17 @@ function servicesOver(world: World) {
   };
   return {
     ...createTimeRequests({ ...dependencies, idempotency: { run: dependencies.idempotency.run! } }),
-    ...createTimeRequestAdmin({ ...dependencies, idempotency: { runOn: dependencies.idempotency.runOn! } }),
+    ...createTimeRequestAdmin({
+      ...dependencies,
+      idempotency: { runOn: dependencies.idempotency.runOn! },
+    }),
   };
 }
 
 const live = (world: World) =>
-  ({ afterCommit: (to: readonly string[], event: unknown) => world.signals.push([to, event]) }) as never;
+  ({
+    afterCommit: (to: readonly string[], event: unknown) => world.signals.push([to, event]),
+  }) as never;
 
 const SEND: TimeRequestSendInput = {
   enrollmentId: ENROLLMENT,
@@ -300,7 +344,11 @@ async function refusalOf(act: Promise<unknown>): Promise<[string, string | undef
     await act;
   } catch (error: unknown) {
     if (!(error instanceof DomainError)) throw error;
-    return [error.code, error.details?.find(({ path }) => path !== 'cause' && path !== 'nextAllowedAt')?.code ?? error.details?.[0]?.code];
+    return [
+      error.code,
+      error.details?.find(({ path }) => path !== 'cause' && path !== 'nextAllowedAt')?.code ??
+        error.details?.[0]?.code,
+    ];
   }
   throw new Error('expected a refusal');
 }
@@ -330,7 +378,9 @@ describe('006:T041 programme.timeRequests.send', () => {
       pausedAt: null,
       graceEndsAt: new Date(addMinutes(NOW, 10)).toISOString(),
     });
-    expect(world.signals).toEqual([[[STUDENT, TEACHER], { type: 'enrollment', enrollmentId: ENROLLMENT }]]);
+    expect(world.signals).toEqual([
+      [[STUDENT, TEACHER], { type: 'enrollment', enrollmentId: ENROLLMENT }],
+    ]);
     expect(world.lines.at(-1)?.[0]).toMatchObject({ reason: 'sent' });
   });
 
@@ -349,7 +399,11 @@ describe('006:T041 programme.timeRequests.send', () => {
     const world = newWorld();
     world.suspended = true;
     const { request } = await servicesOver(world).send(TEACHER, SEND, live(world));
-    expect(request).toMatchObject({ sentBy: 'teacher', answerDueAt: null, pausedAt: NOW.toISOString() });
+    expect(request).toMatchObject({
+      sentBy: 'teacher',
+      answerDueAt: null,
+      pausedAt: NOW.toISOString(),
+    });
   });
 
   it('answers NOT_FOUND to anyone but the two parties, writing nothing', async () => {
@@ -359,17 +413,40 @@ describe('006:T041 programme.timeRequests.send', () => {
       undefined,
     ]);
     expect(writes(world)).toEqual([]);
-    expect(world.lines).toEqual([[{ userId: STRANGER, enrollmentId: ENROLLMENT, reason: 'not_found' }, 'A time request was refused']]);
+    expect(world.lines).toEqual([
+      [
+        { userId: STRANGER, enrollmentId: ENROLLMENT, reason: 'not_found' },
+        'A time request was refused',
+      ],
+    ]);
   });
 
   it.each([
-    ['feature_off', (world: World) => { world.swapEnabled = 0; }],
-    ['not_in_subscription', (world: World) => { world.enrollment = { ...world.enrollment, programmeState: 'offered' }; }],
-    ['not_in_subscription', (world: World) => { world.enrollment = { ...world.enrollment, status: 'completed' }; }],
+    [
+      'feature_off',
+      (world: World) => {
+        world.swapEnabled = 0;
+      },
+    ],
+    [
+      'not_in_subscription',
+      (world: World) => {
+        world.enrollment = { ...world.enrollment, programmeState: 'offered' };
+      },
+    ],
+    [
+      'not_in_subscription',
+      (world: World) => {
+        world.enrollment = { ...world.enrollment, status: 'completed' };
+      },
+    ],
   ] as const)('refuses %s, writing nothing', async (cause, arrange) => {
     const world = newWorld();
     arrange(world);
-    expect(await refusalOf(servicesOver(world).send(STUDENT, SEND, live(world)))).toEqual(['CONFLICT', cause]);
+    expect(await refusalOf(servicesOver(world).send(STUDENT, SEND, live(world)))).toEqual([
+      'CONFLICT',
+      cause,
+    ]);
     expect(writes(world)).toEqual([]);
     expect(world.lines.at(-1)?.[0]).toMatchObject({ reason: cause });
   });
@@ -409,23 +486,29 @@ describe('006:T041 programme.timeRequests.send', () => {
     ['weekly_times_same_day', { proposedSlotId: SAT_LATE }],
   ] as const)('refuses %s, writing nothing', async (cause, change) => {
     const world = newWorld();
-    expect(await refusalOf(servicesOver(world).send(STUDENT, { ...SEND, ...change }, live(world)))).toEqual([
-      'CONFLICT',
-      cause,
-    ]);
+    expect(
+      await refusalOf(servicesOver(world).send(STUDENT, { ...SEND, ...change }, live(world))),
+    ).toEqual(['CONFLICT', cause]);
     expect(writes(world)).toEqual([]);
   });
 
   it('counts the replaced time’s day as free (§C1 10)', async () => {
     const world = newWorld();
-    const { request } = await servicesOver(world).send(STUDENT, { ...SEND, proposedSlotId: TUE_LATE }, live(world));
+    const { request } = await servicesOver(world).send(
+      STUDENT,
+      { ...SEND, proposedSlotId: TUE_LATE },
+      live(world),
+    );
     expect(request.proposed.slotId).toBe(TUE_LATE);
   });
 
   it('refuses SLOT_TAKEN, with the slot’s id, when another enrollment, hold or request uses it', async () => {
     const world = newWorld();
     world.taken.add(THU);
-    expect(await refusalOf(servicesOver(world).send(STUDENT, SEND, live(world)))).toEqual(['SLOT_TAKEN', THU]);
+    expect(await refusalOf(servicesOver(world).send(STUDENT, SEND, live(world)))).toEqual([
+      'SLOT_TAKEN',
+      THU,
+    ]);
     expect(writes(world)).toEqual([]);
     expect(world.lines.at(-1)?.[0]).toMatchObject({ slotId: THU, reason: 'slot_taken' });
   });
@@ -435,8 +518,16 @@ describe('006:T041 programme.timeRequests.send', () => {
     async () => {
       const world = newWorld();
       // Thursday 13 August 18:00 Cairo, where Tuesday 11's session would move.
-      world.busy = [{ startsAt: new Date('2026-08-13T15:30:00.000Z'), endsAt: new Date('2026-08-13T16:30:00.000Z') }];
-      expect(await refusalOf(servicesOver(world).send(STUDENT, SEND, live(world)))).toEqual(['SLOT_TAKEN', THU]);
+      world.busy = [
+        {
+          startsAt: new Date('2026-08-13T15:30:00.000Z'),
+          endsAt: new Date('2026-08-13T16:30:00.000Z'),
+        },
+      ];
+      expect(await refusalOf(servicesOver(world).send(STUDENT, SEND, live(world)))).toEqual([
+        'SLOT_TAKEN',
+        THU,
+      ]);
       expect(writes(world)).toEqual([]);
       expect(world.lines.at(-1)?.[0]).toMatchObject({ slotId: THU, reason: 'sessions_overlap' });
     },
@@ -477,7 +568,11 @@ describe('006:T041 edit and withdraw (the sender, DEC-125)', () => {
     world.now = new Date(addMinutes(NOW, 10));
     expect(
       await refusalOf(
-        servicesOver(world).edit(STUDENT, { requestId: REQUEST, proposedSlotId: TUE_LATE, idempotencyKey: KEY }, live(world)),
+        servicesOver(world).edit(
+          STUDENT,
+          { requestId: REQUEST, proposedSlotId: TUE_LATE, idempotencyKey: KEY },
+          live(world),
+        ),
       ),
     ).toEqual(['CONFLICT', 'time_request_grace_passed']);
     expect(writes(world)).toEqual([]);
@@ -488,7 +583,9 @@ describe('006:T041 edit and withdraw (the sender, DEC-125)', () => {
     await withOpen(world);
     const services = servicesOver(world);
     expect(
-      await refusalOf(services.withdraw(TEACHER, { requestId: REQUEST, idempotencyKey: KEY }, live(world))),
+      await refusalOf(
+        services.withdraw(TEACHER, { requestId: REQUEST, idempotencyKey: KEY }, live(world)),
+      ),
     ).toEqual(['CONFLICT', 'time_request_other']);
     expect(writes(world)).toEqual([]);
   });
@@ -497,20 +594,42 @@ describe('006:T041 edit and withdraw (the sender, DEC-125)', () => {
     const world = newWorld();
     await withOpen(world);
     world.now = new Date(addMinutes(NOW, 9));
-    await servicesOver(world).withdraw(STUDENT, { requestId: REQUEST, idempotencyKey: KEY }, live(world));
-    expect(world.calls.find(([kind]) => kind === 'closeRequest')?.[2]).toMatchObject({ state: 'withdrawn', isCounted: false });
+    await servicesOver(world).withdraw(
+      STUDENT,
+      { requestId: REQUEST, idempotencyKey: KEY },
+      live(world),
+    );
+    expect(world.calls.find(([kind]) => kind === 'closeRequest')?.[2]).toMatchObject({
+      state: 'withdrawn',
+      cause: 'withdrawn',
+      isCounted: false,
+    });
     const later = newWorld();
     await withOpen(later);
     later.now = new Date(addMinutes(NOW, 10));
-    await servicesOver(later).withdraw(STUDENT, { requestId: REQUEST, idempotencyKey: KEY }, live(later));
-    expect(later.calls.find(([kind]) => kind === 'closeRequest')?.[2]).toMatchObject({ state: 'withdrawn', isCounted: true });
+    await servicesOver(later).withdraw(
+      STUDENT,
+      { requestId: REQUEST, idempotencyKey: KEY },
+      live(later),
+    );
+    expect(later.calls.find(([kind]) => kind === 'closeRequest')?.[2]).toMatchObject({
+      state: 'withdrawn',
+      cause: 'withdrawn',
+      isCounted: true,
+    });
   });
 
   it('answers NOT_FOUND for a request of an enrollment the caller is no party of', async () => {
     const world = newWorld();
     await withOpen(world);
     expect(
-      await refusalOf(servicesOver(world).withdraw(STRANGER, { requestId: REQUEST, idempotencyKey: KEY }, live(world))),
+      await refusalOf(
+        servicesOver(world).withdraw(
+          STRANGER,
+          { requestId: REQUEST, idempotencyKey: KEY },
+          live(world),
+        ),
+      ),
     ).toEqual(['NOT_FOUND', undefined]);
   });
 });
@@ -555,6 +674,11 @@ describe('006:T041 accept and refuse (the other party)', () => {
     const { request } = await servicesOver(world).refuse(TEACHER, action, live(world));
     expect(request.state).toBe('refused');
     expect(writes(world)).toEqual(['closeRequest']);
+    // 006:T042 (§H 59 (2); red first): the receiver's refusal.
+    expect(world.calls.find(([kind]) => kind === 'closeRequest')?.[2]).toMatchObject({
+      state: 'refused',
+      cause: 'refused_by_receiver',
+    });
   });
 
   it('accepts: the moves inside their blocks from 24 h on, the old time held, the new at its position, the first time moved', async () => {
@@ -582,7 +706,18 @@ describe('006:T041 accept and refuse (the other party)', () => {
       TUE,
       THU,
     ]);
-    expect(writes(world)).toEqual(['moveSessions', 'replaceTime', 'insertTimes', 'moveFirstTime', 'closeRequest']);
+    expect(writes(world)).toEqual([
+      'moveSessions',
+      'replaceTime',
+      'insertTimes',
+      'moveFirstTime',
+      'closeRequest',
+    ]);
+    // 006:T042 (§H 59 (2); red first).
+    expect(world.calls.find(([kind]) => kind === 'closeRequest')?.[2]).toMatchObject({
+      state: 'accepted',
+      cause: 'accepted',
+    });
   });
 
   it('locks in kernel.md’s order: accounts, slot, programme, enrollment, request, then the moved sessions', async () => {
@@ -605,14 +740,25 @@ describe('006:T041 accept and refuse (the other party)', () => {
     await withOpen(world);
     await servicesOver(world).accept(TEACHER, action, live(world));
     const kept = world.sessions.find(({ id: one }) => one === 's5')!;
-    expect(world.calls.find(([kind]) => kind === 'replaceTime')?.[2]).toEqual({ at: NOW, heldUntilAt: kept.endsAt });
+    expect(world.calls.find(([kind]) => kind === 'replaceTime')?.[2]).toEqual({
+      at: NOW,
+      heldUntilAt: kept.endsAt,
+    });
   });
 
   it('refuses SLOT_TAKEN at the accept when a party took the new time meanwhile, writing nothing', async () => {
     const world = newWorld();
     await withOpen(world);
-    world.busy = [{ startsAt: new Date('2026-08-20T15:00:00.000Z'), endsAt: new Date('2026-08-20T16:00:00.000Z') }];
-    expect(await refusalOf(servicesOver(world).accept(TEACHER, action, live(world)))).toEqual(['SLOT_TAKEN', THU]);
+    world.busy = [
+      {
+        startsAt: new Date('2026-08-20T15:00:00.000Z'),
+        endsAt: new Date('2026-08-20T16:00:00.000Z'),
+      },
+    ];
+    expect(await refusalOf(servicesOver(world).accept(TEACHER, action, live(world)))).toEqual([
+      'SLOT_TAKEN',
+      THU,
+    ]);
     expect(writes(world)).toEqual([]);
   });
 });
@@ -624,26 +770,42 @@ describe('006:T041 the administrator’s cancel and return (§C3 23)', () => {
     const world = newWorld();
     await withOpen(world);
     const { answer } = await servicesOver(world).cancelTimeRequest(TX, ADMIN, ACTION, live(world));
-    expect(answer).toEqual({ requestId: REQUEST, enrollmentId: ENROLLMENT, state: 'cancelled', returned: false });
-    expect(world.calls.find(([kind]) => kind === 'closeRequest')?.[2]).toEqual({ state: 'cancelled', at: NOW });
+    expect(answer).toEqual({
+      requestId: REQUEST,
+      enrollmentId: ENROLLMENT,
+      state: 'cancelled',
+      returned: false,
+    });
+    expect(world.calls.find(([kind]) => kind === 'closeRequest')?.[2]).toEqual({
+      state: 'cancelled',
+      cause: 'cancelled_by_admin',
+      at: NOW,
+    });
   });
 
   it('refuses to cancel a closed request (time_request_not_open)', async () => {
     const world = newWorld();
     await withOpen(world);
-    await servicesOver(world).refuse(TEACHER, { requestId: REQUEST, idempotencyKey: KEY }, live(world));
+    await servicesOver(world).refuse(
+      TEACHER,
+      { requestId: REQUEST, idempotencyKey: KEY },
+      live(world),
+    );
     world.calls.length = 0;
-    expect(await refusalOf(servicesOver(world).cancelTimeRequest(TX, ADMIN, ACTION, live(world)))).toEqual([
-      'CONFLICT',
-      'time_request_not_open',
-    ]);
+    expect(
+      await refusalOf(servicesOver(world).cancelTimeRequest(TX, ADMIN, ACTION, live(world))),
+    ).toEqual(['CONFLICT', 'time_request_not_open']);
     expect(writes(world)).toEqual([]);
   });
 
   it('returns a closed counted request to its sender’s count, with the reason', async () => {
     const world = newWorld();
     await withOpen(world);
-    await servicesOver(world).refuse(TEACHER, { requestId: REQUEST, idempotencyKey: KEY }, live(world));
+    await servicesOver(world).refuse(
+      TEACHER,
+      { requestId: REQUEST, idempotencyKey: KEY },
+      live(world),
+    );
     const { answer } = await servicesOver(world).returnTimeRequest(TX, ADMIN, ACTION, live(world));
     expect(answer).toMatchObject({ state: 'refused', returned: true });
     expect(world.calls.find(([kind]) => kind === 'returnRequest')?.[2]).toEqual({
@@ -655,16 +817,25 @@ describe('006:T041 the administrator’s cancel and return (§C3 23)', () => {
 
   it.each([
     ['time_request_open', (world: World) => world],
-    ['time_request_returned', (world: World) => { world.requests[0] = { ...world.requests[0]!, state: 'refused', returnedAt: NOW }; }],
-    ['time_request_not_counted', (world: World) => { world.requests[0] = { ...world.requests[0]!, state: 'withdrawn', isCounted: false }; }],
+    [
+      'time_request_returned',
+      (world: World) => {
+        world.requests[0] = { ...world.requests[0]!, state: 'refused', returnedAt: NOW };
+      },
+    ],
+    [
+      'time_request_not_counted',
+      (world: World) => {
+        world.requests[0] = { ...world.requests[0]!, state: 'withdrawn', isCounted: false };
+      },
+    ],
   ] as const)('refuses a return: %s', async (cause, arrange) => {
     const world = newWorld();
     await withOpen(world);
     arrange(world);
-    expect(await refusalOf(servicesOver(world).returnTimeRequest(TX, ADMIN, ACTION, live(world)))).toEqual([
-      'CONFLICT',
-      cause,
-    ]);
+    expect(
+      await refusalOf(servicesOver(world).returnTimeRequest(TX, ADMIN, ACTION, live(world))),
+    ).toEqual(['CONFLICT', cause]);
     expect(writes(world)).toEqual([]);
   });
 });
@@ -679,7 +850,9 @@ describe('006:T041 the sweep (DEC-125; §C3 24)', () => {
     world.suspended = false;
     world.now = new Date(addHours(NOW, 100));
     expect(await servicesOver(world).step(REQUEST)).toBe('restarted');
-    expect(world.calls.find(([kind]) => kind === 'restart')?.[2]).toEqual(new Date(addHours(world.now, 48)));
+    expect(world.calls.find(([kind]) => kind === 'restart')?.[2]).toEqual(
+      new Date(addHours(world.now, 48)),
+    );
   });
 
   it('expires an unanswered request at the end of its window', async () => {
@@ -689,17 +862,36 @@ describe('006:T041 the sweep (DEC-125; §C3 24)', () => {
     expect(await servicesOver(world).step(REQUEST)).toBe('none');
     world.now = new Date(addHours(NOW, 48));
     expect(await servicesOver(world).step(REQUEST)).toBe('expired');
+    // 006:T042 (§H 59 (2); red first).
+    expect(world.calls.find(([kind]) => kind === 'closeRequest')?.[2]).toMatchObject({
+      state: 'expired',
+      cause: 'expired',
+    });
   });
 
   it.each([
-    ['closed_enrollment_ended', (world: World) => { world.enrollment = { ...world.enrollment, status: 'terminated_no_show' }; }],
-    ['closed_time_inactive', (world: World) => { world.requests[0] = { ...world.requests[0]!, proposedSlotId: THU_LATE }; }],
+    [
+      'closed_enrollment_ended',
+      (world: World) => {
+        world.enrollment = { ...world.enrollment, status: 'terminated_no_show' };
+      },
+    ],
+    [
+      'closed_time_inactive',
+      (world: World) => {
+        world.requests[0] = { ...world.requests[0]!, proposedSlotId: THU_LATE };
+      },
+    ],
   ] as const)('closes as refused: %s', async (action, arrange) => {
     const world = newWorld();
     await withOpen(world);
     arrange(world);
     expect(await servicesOver(world).step(REQUEST)).toBe(action);
-    expect(world.calls.find(([kind]) => kind === 'closeRequest')?.[2]).toMatchObject({ state: 'refused' });
+    // 006:T042 (owner-decisions §H 59 (2); red first): the close's cause is the sweep's action.
+    expect(world.calls.find(([kind]) => kind === 'closeRequest')?.[2]).toMatchObject({
+      state: 'refused',
+      cause: action,
+    });
   });
 
   it('run twice, does what one run does', async () => {

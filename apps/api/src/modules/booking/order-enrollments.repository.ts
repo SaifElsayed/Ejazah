@@ -11,9 +11,11 @@ import type { EnrollmentStatus, PackageTrack, ProgrammeState } from '@ijazah/con
 import { type Piasters, piasters } from '@ijazah/money';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
-import type {
-  EnrollmentCancellationReason,
-  EnrollmentOutcome,
+import {
+  type EnrollmentCancellationReason,
+  type EnrollmentOutcome,
+  notTimesCut,
+  TIMES_CUT,
 } from './enrollment-events.repository.js';
 
 /** One enrollment as the monitor reads it: its parties, its state and its snapshot's package line. */
@@ -107,17 +109,19 @@ export async function enrollmentsAmong(
 /**
  * The enrollment's outcomes, every kind (`enrollmentOutcomeKind`, Phase 3's `completed`,
  * `terminated_no_show` and `restored` among them since B42's T047, the follow-up under T047), oldest
- * first, the id breaking a tie of one transaction's instant.
+ * first, the id breaking a tie of one transaction's instant; 006:T042: a renewal's cut times are no
+ * outcome (`notTimesCut`).
  */
-export function outcomesOf(
+export async function outcomesOf(
   tx: Pick<Transaction, 'enrollmentEvent'>,
   enrollmentId: string,
 ): Promise<OutcomeRow[]> {
-  return tx.enrollmentEvent.findMany({
-    where: { enrollmentId },
+  const rows = await tx.enrollmentEvent.findMany({
+    where: { enrollmentId, kind: { not: TIMES_CUT } },
     orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }],
     select: { kind: true, cancellationReason: true, paymentId: true, occurredAt: true },
   });
+  return rows.filter(notTimesCut);
 }
 
 /**

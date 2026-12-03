@@ -184,6 +184,23 @@ export const timeRequestNextOptionsInput = z
   .strict()
   .refine(replacedExactlyOnSwap, replacedMessage);
 
+/**
+ * 006:T042 (§C2 16; owner-decisions §H 59 (1); ERD changelog row 99): `programme.timeRequests.
+ * nextLeaving`, the student's removal with no request: the whole set of his current times that leave
+ * at the next month (none: every time taken back), each kept to the month's end and not carried into
+ * the renewal; under a lowered cap his kept choice. Until the renewal opens; one time kept at least.
+ */
+export const timeRequestNextLeavingInput = z
+  .object({
+    enrollmentId: z.uuid(),
+    leavingSlotIds: z
+      .array(z.uuid())
+      .max(7)
+      .refine((ids) => new Set(ids).size === ids.length, { message: 'each time once' }),
+    idempotencyKey,
+  })
+  .strict();
+
 /** `programme.timeRequests.nextMonth`: the «الشهر القادم» section of an enrollment. */
 export const timeRequestNextMonthInput = z.object({ enrollmentId: z.uuid() }).strict();
 
@@ -195,7 +212,8 @@ const nextMonthPiasters = z.int().positive();
  * renewal opens; a request is sent until `cutoffAt` (the last session's start less
  * `next_month_cutoff_hours`). `times` are the times that renew (the current ones with the accepted
  * next-month requests applied); above `cap` the opening keeps the first in week order from Saturday
- * and frees `cut` (FR-781). The price in numbers: this month's count and total, and the next's
+ * and frees `cut` (FR-781). `leaving` (006:T042, §H 59 (1)): the current times the student took out
+ * of the next month, not among `times`, both parties shown. The price in numbers: this month's count and total, and the next's
  * count, price a session now and total (`_piasters` from `packages/money`), both at the package's
  * price now; null on an enrollment that is no recitation programme or whose package is gone.
  */
@@ -207,6 +225,7 @@ export const timeRequestNextMonthOutput = z.object({
   times: z.array(timeRequestTime),
   cap: z.int().min(1).max(7),
   cut: z.array(z.uuid()),
+  leaving: z.array(z.uuid()),
   current: z
     .object({ sessionCount: z.int().positive(), total_piasters: nextMonthPiasters })
     .nullable(),
@@ -222,12 +241,16 @@ export const timeRequestNextMonthOutput = z.object({
 /**
  * The next month's `CONFLICT` causes beside the swap's: `next_month_not_open` (no section now: not
  * a recitation subscription, its renewal switch off, or before `opensAt`), `next_month_cutoff_passed`
- * (at or after `cutoffAt`), `weekly_times_above_cap` (an add above the recitation cap).
+ * (at or after `cutoffAt`), `weekly_times_above_cap` (an add above the recitation cap); the
+ * student's removal's (§H 59 (1)): `next_leaving_student_only` (the teacher's call),
+ * `next_times_none_kept` (every next-month time leaving).
  */
 export const timeRequestNextRefusal = z.enum([
   'next_month_not_open',
   'next_month_cutoff_passed',
   'weekly_times_above_cap',
+  'next_leaving_student_only',
+  'next_times_none_kept',
 ]);
 
 export type TimeRequestKind = z.infer<typeof timeRequestKind>;
@@ -247,5 +270,6 @@ export type TimeRequestRefusal = z.infer<typeof timeRequestRefusal>;
 export type TimeRequestSendNextInput = z.infer<typeof timeRequestSendNextInput>;
 export type TimeRequestNextOptionsInput = z.infer<typeof timeRequestNextOptionsInput>;
 export type TimeRequestNextMonthInput = z.infer<typeof timeRequestNextMonthInput>;
+export type TimeRequestNextLeavingInput = z.infer<typeof timeRequestNextLeavingInput>;
 export type TimeRequestNextMonthOutput = z.infer<typeof timeRequestNextMonthOutput>;
 export type TimeRequestNextRefusal = z.infer<typeof timeRequestNextRefusal>;

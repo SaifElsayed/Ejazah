@@ -301,6 +301,8 @@ export interface NewRenewal {
   /** The offer's N (the renewal has no session 1: `none`). */
   readonly sessionCount: number;
   readonly total_piasters: Piasters;
+  /** 006:T042 (§H 59 (3)): the ended enrollment's times cut at the cap, one event each. */
+  readonly cutSlotIds: readonly string[];
   readonly openedAt: Date;
   readonly payByAt: Date;
   readonly quotedFirstSessionLocalDate: LocalDate;
@@ -367,6 +369,17 @@ export async function insertRenewal(tx: Client, renewal: NewRenewal): Promise<st
       occurredAt: renewal.openedAt,
     },
   });
+  // 006:T042 (§H 59 (3); ERD §15 rule 104): each cut time, on the ended enrollment.
+  if (renewal.cutSlotIds.length > 0) {
+    await tx.enrollmentEvent.createMany({
+      data: renewal.cutSlotIds.map((slotId) => ({
+        enrollmentId: renewal.source.enrollmentId,
+        kind: 'times_cut_at_renewal' as const,
+        slotId,
+        occurredAt: renewal.openedAt,
+      })),
+    });
+  }
   return enrollmentId;
 }
 
@@ -400,7 +413,12 @@ export async function openRenewalOnSlot(
   at: Date,
 ): Promise<OpenRenewal | null> {
   const row = await tx.enrollment.findFirst({
-    where: { ...onAnyOf([slotId]), status: 'confirmed', deletedAt: null, programme: openProgramme(at) },
+    where: {
+      ...onAnyOf([slotId]),
+      status: 'confirmed',
+      deletedAt: null,
+      programme: openProgramme(at),
+    },
     orderBy: { id: 'asc' },
     select: { id: true, studentUserId: true, programme: { select: { payByAt: true } } },
   });

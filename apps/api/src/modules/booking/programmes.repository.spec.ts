@@ -115,15 +115,10 @@ describe('the confirmed assessment’s programme (R-504)', () => {
       [
         'slotHold',
         {
-          where: {
-            enrollmentId: ENROLLMENT,
-            OR: [
-              { preferredDurationMinutes: { not: null } },
-              { preferredSessionCount: { not: null } },
-            ],
-          },
+          // 006:T042 (§H 58, red first): the preferred length alone.
+          where: { enrollmentId: ENROLLMENT, preferredDurationMinutes: { not: null } },
           orderBy: { id: 'asc' },
-          select: { preferredDurationMinutes: true, preferredSessionCount: true },
+          select: { preferredDurationMinutes: true },
         },
       ],
       [
@@ -147,25 +142,18 @@ describe('the confirmed assessment’s programme (R-504)', () => {
 });
 
 describe('the programme copies the hold’s preferences (006:T040, §H 52 (3), Q-d2 (a))', () => {
-  it('red first: writes the lead hold’s 45 minutes and 40 sessions on the programme', async () => {
-    const { client, calls } = clientOf([], {
-      preferredDurationMinutes: 45,
-      preferredSessionCount: 40,
-    });
-    await insertAwaitingOffer(client, ENROLLMENT, RATES);
-    expect(calls.at(-1)?.[1]).toMatchObject({
-      data: [{ preferredDurationMinutes: 45, preferredSessionCount: 40 }],
-    });
-  });
-
-  it('red first: writes the one stated, the other left NULL', async () => {
-    const { client, calls } = clientOf([], {
-      preferredDurationMinutes: null,
-      preferredSessionCount: 8,
-    });
+  it('writes the lead hold’s 45 minutes on the programme, and no count (006:T042, §H 58)', async () => {
+    const { client, calls } = clientOf([], { preferredDurationMinutes: 45 });
     await insertAwaitingOffer(client, ENROLLMENT, RATES);
     const [row] = (calls.at(-1)?.[1] as { data: Record<string, unknown>[] }).data;
-    expect(row).toMatchObject({ preferredSessionCount: 8 });
+    expect(row).toMatchObject({ preferredDurationMinutes: 45 });
+    expect(row).not.toHaveProperty('preferredSessionCount');
+  });
+
+  it('writes no preference when none was stated', async () => {
+    const { client, calls } = clientOf([], null);
+    await insertAwaitingOffer(client, ENROLLMENT, RATES);
+    const [row] = (calls.at(-1)?.[1] as { data: Record<string, unknown>[] }).data;
     expect(row).not.toHaveProperty('preferredDurationMinutes');
   });
 });

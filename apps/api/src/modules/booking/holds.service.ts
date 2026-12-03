@@ -65,11 +65,7 @@
 // order (D6), the students around each among the users. The answer's first session is the earliest
 // chosen time's after the lead (FR-770). A release takes the whole group of any hold it names,
 // locked in one call; a time is never released alone.
-import {
-  MAX_PROGRAMME_SESSION_COUNT,
-  type PackageTrack,
-  type WeeklyTimesRefusal,
-} from '@ijazah/contracts';
+import { type PackageTrack, type WeeklyTimesRefusal } from '@ijazah/contracts';
 import { addMinutes, type Occurrence } from '@ijazah/time';
 import { z } from 'zod';
 
@@ -97,7 +93,6 @@ import {
   recordEnrollmentEvents,
 } from './enrollment-events.repository.js';
 import type { PaymentOutcomeNotices } from './payment-outcome-notices.port.js';
-import { offerSessionCountMaxOf } from './programmes.rules.js';
 import {
   activeHoldsByIds,
   activeHoldsOf,
@@ -561,10 +556,12 @@ export interface HoldRequest {
   readonly preferences?: HoldPreferences;
 }
 
-/** 006:T040 (§H 52 (3); the owner's Q-9): a length and a count, each optional, information only. */
+/**
+ * 006:T040 (§H 52 (3); the owner's Q-9): a length, optional, information only. 006:T042 (§H 58): the
+ * count preference removed.
+ */
 export interface HoldPreferences {
   readonly durationMinutes?: number | undefined;
-  readonly sessionCount?: number | undefined;
 }
 
 /**
@@ -596,20 +593,15 @@ export interface PlacementDependencies {
 }
 
 /**
- * 006:T040 (§H 52 (3)): the lead hold's preference columns, each only when stated (rule 102: NULL
+ * 006:T040 (§H 52 (3)): the lead hold's preference column, only when stated (rule 102: NULL
  * otherwise).
  */
 function preferredColumnsOf(
   preferences: HoldPreferences | undefined,
-): Pick<NewHold, 'preferredDurationMinutes' | 'preferredSessionCount'> {
-  return {
-    ...(preferences?.durationMinutes === undefined
-      ? {}
-      : { preferredDurationMinutes: preferences.durationMinutes }),
-    ...(preferences?.sessionCount === undefined
-      ? {}
-      : { preferredSessionCount: preferences.sessionCount }),
-  };
+): Pick<NewHold, 'preferredDurationMinutes'> {
+  return preferences?.durationMinutes === undefined
+    ? {}
+    : { preferredDurationMinutes: preferences.durationMinutes };
 }
 
 /** Writes the hold, naming the database's refusal of a second active one (ERD §15 rules 17–18). */
@@ -713,16 +705,8 @@ export async function placeHold(
     if (pkg.isProgramme && !enabled) throw refuse('weekly_times_disabled');
     if (slotIds.length > cap) throw refuse('weekly_times_above_cap');
   }
-  // 006:T040 (§H 52 (3); Q-9): a recitation count preferred above a month of the times chosen.
+  // 006:T040 (§H 52 (3); Q-9): the preferred length, a programme package's only.
   const preferred = pkg.isProgramme ? preferredColumnsOf(request.preferences) : {};
-  if (
-    pkg.isProgramme &&
-    preferred.preferredSessionCount !== undefined &&
-    preferred.preferredSessionCount >
-      offerSessionCountMaxOf(pkg.track, slotIds.length, MAX_PROGRAMME_SESSION_COUNT)
-  ) {
-    throw refuse('preferred_count_above_month');
-  }
   // kernel.md (006:T039): every time of the request in one call, in id order.
   await store.lockRows(tx, 'availability_slots', [...slotIds].sort());
   const fitting = (

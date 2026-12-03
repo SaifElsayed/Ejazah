@@ -87,7 +87,6 @@ interface Hold extends HeldRow {
   releaseReason?: string;
   // 006:T040 (§H 52 (3)): the lead hold's preferences, as written.
   preferredDurationMinutes?: number;
-  preferredSessionCount?: number;
 }
 
 interface World {
@@ -235,7 +234,6 @@ function place(
     readonly slotIds: readonly string[];
     readonly preferences?: {
       readonly durationMinutes?: 30 | 45 | 60;
-      readonly sessionCount?: number;
     };
   } = {
     packageId: PACKAGE,
@@ -912,70 +910,42 @@ describe('placeHold: the weekly times (006:T039)', () => {
   });
 
   // 006:T040 (B-MW lane d; owner-decisions §H 52 (3), Q-d2 (a); the owner's Q-9): the student's
-  // preferences ride on the lead hold of a programme package only; a recitation count above 4 × N is
-  // refused before the slots' lock, nothing written, logged with the ids and the cause.
+  // preferred length rides on the lead hold of a programme package only. 006:T042 (§H 58): the count
+  // preference is removed, so a recitation hold of any N is taken with no count check.
   const recitation: BookablePackage = { ...programmePackage, track: 'recitation' };
-  const preferring = (slotIds: readonly string[], sessionCount: number) => ({
+  const preferring = (slotIds: readonly string[]) => ({
     ...asking(slotIds),
-    preferences: { durationMinutes: 45 as const, sessionCount },
+    preferences: { durationMinutes: 45 as const },
   });
 
-  it('red first (§H 52 (3)): writes the preferences on the lead hold only, the followers none', async () => {
+  it('writes the preferred length on the lead hold only, the followers none, and no count', async () => {
     const placing = place(
       programmeWorld([sunday, tuesday, thursday]),
-      preferring([THURSDAY_ID, SUNDAY], 40),
+      preferring([THURSDAY_ID, SUNDAY]),
       ON,
     );
     await placing.answer;
     expect(
-      placing.inserted.map(({ preferredDurationMinutes, preferredSessionCount }) => [
-        preferredDurationMinutes,
-        preferredSessionCount,
-      ]),
-    ).toEqual([
-      [45, 40],
-      [undefined, undefined],
-    ]);
+      placing.inserted.map(({ preferredDurationMinutes }) => preferredDurationMinutes),
+    ).toEqual([45, undefined]);
+    // 006:T042 (§H 58, red first): no count is written on any hold.
+    for (const inserted of placing.inserted)
+      expect(inserted).not.toHaveProperty('preferredSessionCount');
   });
 
-  it('red first (§H 52 (3)): takes a recitation count of 4 × N, 8 over two times', async () => {
+  it('takes a recitation hold on two times with no count check', async () => {
     const placing = place(
       programmeWorld([sunday, tuesday, thursday], { pkg: recitation }),
-      preferring([THURSDAY_ID, SUNDAY], 8),
+      preferring([THURSDAY_ID, SUNDAY]),
       ON,
     );
     await placing.answer;
-    expect(placing.inserted[0]).toMatchObject({ preferredSessionCount: 8 });
+    expect(placing.inserted[0]).toMatchObject({ preferredDurationMinutes: 45 });
   });
 
-  it('red first (§H 52 (3)): refuses a recitation count above 4 × N preferred_count_above_month, before the slots’ lock, nothing written', async () => {
-    const placing = place(
-      programmeWorld([sunday, tuesday, thursday], { pkg: recitation }),
-      preferring([THURSDAY_ID, SUNDAY], 9),
-      ON,
-    );
-    await expect(placing.answer).rejects.toEqual(refusal('preferred_count_above_month'));
-    expect(writes(placing.log)).toEqual([]);
-    expect(
-      placing.log.some(([kind, table]) => kind === 'lock' && table === 'availability_slots'),
-    ).toBe(false);
-    expect(placing.lines).toEqual([
-      [
-        {
-          studentUserId: STUDENT,
-          teacherUserId: TEACHER,
-          slotIds: [THURSDAY_ID, SUNDAY],
-          cause: 'preferred_count_above_month',
-        },
-        'A booking of weekly times was refused',
-      ],
-    ]);
-  });
-
-  it('red first (§H 52 (3)): writes no preferences on a package that is no programme’s', async () => {
-    const placing = place({ slots: [thursday] }, preferring([THURSDAY_ID], 4));
+  it('writes no preferences on a package that is no programme’s', async () => {
+    const placing = place({ slots: [thursday] }, preferring([THURSDAY_ID]));
     await placing.answer;
-    expect(placing.inserted[0]).not.toHaveProperty('preferredSessionCount');
     expect(placing.inserted[0]).not.toHaveProperty('preferredDurationMinutes');
   });
 });

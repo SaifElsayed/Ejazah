@@ -286,8 +286,9 @@ describe('enrollmentEventsOf (T008, R-323 GAP-1, FR-497)', () => {
       { kind: 'confirmed', occurredAt: AT },
       { kind: 'cancelled', cancellationReason: 'admin', occurredAt: AT },
     ]);
+    // 006:T042 (§H 59 (3)): a renewal's cut times are no outcome, left out.
     expect(calls[0]?.args).toEqual({
-      where: { enrollmentId: id(1) },
+      where: { enrollmentId: id(1), kind: { not: 'times_cut_at_renewal' } },
       orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }],
       select: { kind: true, cancellationReason: true, occurredAt: true },
     });
@@ -498,13 +499,25 @@ describe("slotUses leaving out the asking enrollment (T008, R-205; the owner's d
     // own enrollment left out as its weekly times are.
     const [openAsked, acceptedAsked, openAll, acceptedAll] = requestCalls;
     expect([openAsked, openAll]).toEqual([
-      { where: { proposedSlotId: { in: [id(2)] }, state: 'open', enrollmentId: { not: id(1) } }, select: { proposedSlotId: true } },
-      { where: { proposedSlotId: { in: [id(2)] }, state: 'open' }, select: { proposedSlotId: true } },
+      {
+        where: { proposedSlotId: { in: [id(2)] }, state: 'open', enrollmentId: { not: id(1) } },
+        select: { proposedSlotId: true },
+      },
+      {
+        where: { proposedSlotId: { in: [id(2)] }, state: 'open' },
+        select: { proposedSlotId: true },
+      },
     ]);
     expect(acceptedAsked).toMatchObject({
-      where: { state: 'accepted', kind: { in: ['next_add', 'next_swap'] }, enrollment: { id: { not: id(1) } } },
+      where: {
+        state: 'accepted',
+        kind: { in: ['next_add', 'next_swap'] },
+        enrollment: { id: { not: id(1) } },
+      },
     });
-    expect((acceptedAll as { where: { enrollment: object } }).where.enrollment).not.toHaveProperty('id');
+    expect((acceptedAll as { where: { enrollment: object } }).where.enrollment).not.toHaveProperty(
+      'id',
+    );
     expect(requestCalls).toHaveLength(4);
   });
 });

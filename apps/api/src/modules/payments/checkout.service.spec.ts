@@ -1859,20 +1859,21 @@ describe('checkout.hold: the weekly times (006:T039)', () => {
 describe('checkout.hold: the student’s preferences (006:T040, §H 52 (3))', () => {
   const SECOND = id(41);
 
+  // 006:T042 (rule d; §H 58): the count preference is dropped.
   it('red first: hands the preferences to the placement and keys them with the times', async () => {
     const { service, preferred, idempotency } = setUp();
     await service.hold(student, {
       packageId: PACKAGE,
       slotIds: [SLOT, SECOND],
-      preferences: { durationMinutes: 45, sessionCount: 40 },
+      preferences: { durationMinutes: 45 },
       idempotencyKey: KEY,
     });
-    expect(preferred).toEqual([{ durationMinutes: 45, sessionCount: 40 }]);
+    expect(preferred).toEqual([{ durationMinutes: 45 }]);
     expect(idempotency.keyed).toEqual([
       {
         packageId: PACKAGE,
         slotIds: [SLOT, SECOND],
-        preferences: { durationMinutes: 45, sessionCount: 40 },
+        preferences: { durationMinutes: 45 },
       },
     ]);
   });

@@ -20,7 +20,9 @@ swapped mid-subscription by a request the other party accepts, and changed at a 
 **Worked example.** Ijazah, 250 EGP a 45-minute session, fee 500, offer 40 sessions = 10,000 → 237.50 a session after
 the fee. Times Sunday and Tuesday (N = 2): a month is 8 sessions, 5 months of 1,900. Times Sunday, Tuesday, Thursday
 (N = 3): 2,850, 2,850, 2,850, 950. A month running the 1st to the 28th with a Tuesday swapped for a Thursday: the
-Tuesday 25th moves to Thursday 26th; a Tuesday swapped for a Sunday moves to Sunday 23rd, never 30th.
+Tuesday 25th moves to Thursday 27th; a Tuesday swapped for a Sunday moves to Sunday 23rd, never 30th.
+*(Note 2026-12-03, B-MW lane e2 at the reviewer's request: «Thursday 26th» corrected to «Thursday 27th»; the
+Thursday after Tuesday the 25th is the 27th.)*
 
 ## Decision
 
@@ -44,6 +46,10 @@ answered.)* *(Superseded the same day by the next note.)*
 transaction under the Enrollment's lock, so the old time is freed at once; the column then means «the first kept
 time». The interim `first_time_kept` refusal is gone, never released. The move takes no slot's lock: the new first
 time is already the Enrollment's own.)*
+*(Note 2026-12-03, the owner's «Approve all», typed 2026-12-03 in B-MW's implementing session; `ejazah-tools\track2\b-mw\owner-decisions.md` §H 59 (1);
+ERD changelog row 99: `enrollment_slots.leaves_at` records the student's next-month removal and his kept-times choice
+under a lowered cap. The time stays current until the month ends and is not carried into the renewal; it is freed
+once the renewal is confirmed without it, or by the Enrollment's own release when the renewal lapses.)*
 
 ### D2 — Grouped holds
 `slot_holds.group_id` (the lead hold's id; a single hold is its own group). The per-student active unique moves to
@@ -56,12 +62,16 @@ One row per request: the enrollment, the party who sent it, its kind (`swap`, `n
 time (for a swap), the proposed slot (held while open), its state, the answer deadline (paused by a suspension), the
 counted flag and the Administrator's return. A partial unique keeps one open request per enrollment. A party's count
 is derived from the rows, never stored (R-DB-4).
+*(Note 2026-12-03, `ejazah-tools\track2\b-mw\owner-decisions.md` §H 59 (2); ERD changelog row 99: every close records its cause, `close_cause`, beside its
+state: the receiver's answer, the sender's withdrawal, the expiry, an Administrator's cancel, or an automatic close.)*
 
 ### D4 — Generation and the month
 Generation merges the N times in instant order. A month is the 28 days from its first session as first generated, an
 anchor that never moves, read in the Teacher's zone, in four 7-day blocks; a swapped session moves to the new weekday
 inside its own block, and a move whose date falls outside [anchor, anchor + 28 days) is refused (the session keeps its
 time, the refusal logged). A month is four sessions per weekly time (DEC-122).
+*(Note 2026-12-03, the owner's «أيوه 4 بالظبط»; `ejazah-tools\track2\b-mw\owner-decisions.md` §H 54, §H 58: a recitation offer is exactly 4 × N sessions,
+not at most, and a recitation renewal 4 × the next month's N; the Student states no preferred count, on either track.)*
 
 ### D5 — One zone per enrollment
 All times of an enrollment share the Teacher's zone (`snapshot_slot_timezone`); times of two zones are refused

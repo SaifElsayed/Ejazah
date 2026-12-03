@@ -9,7 +9,7 @@
 // August at 16:00 UTC (7 days before its end) and sends stop on 23 August at 15:00 UTC (48 hours before
 // its start). The clock: Friday 21 August, 10:00 UTC. The package's hour: 100 EGP, so 8 × 100 = 800
 // today and 12 × 100 = 1,200 with a third time (the owner's example, §C2 15).
-import type { TimeRequestSendNextInput } from '@ijazah/contracts';
+import type { TimeRequestNextLeavingInput, TimeRequestSendNextInput } from '@ijazah/contracts';
 import { piasters } from '@ijazah/money';
 import { addMinutes, addSeconds, type DayOfWeek, resolveOccurrences } from '@ijazah/time';
 import { describe, expect, it } from 'vitest';
@@ -153,8 +153,26 @@ function newWorld(): World {
       renewalEnabled: true,
     },
     times: [
-      { id: id(51), enrollmentId: ENROLLMENT, slotId: TUE, dayOfWeek: 2, position: 1, replacedAt: null, heldUntilAt: null },
-      { id: id(52), enrollmentId: ENROLLMENT, slotId: SAT, dayOfWeek: 6, position: 2, replacedAt: null, heldUntilAt: null },
+      {
+        id: id(51),
+        enrollmentId: ENROLLMENT,
+        slotId: TUE,
+        dayOfWeek: 2,
+        position: 1,
+        replacedAt: null,
+        heldUntilAt: null,
+        leavesAt: null,
+      },
+      {
+        id: id(52),
+        enrollmentId: ENROLLMENT,
+        slotId: SAT,
+        dayOfWeek: 6,
+        position: 2,
+        replacedAt: null,
+        heldUntilAt: null,
+        leavesAt: null,
+      },
     ],
     accepted: [],
     requests: [],
@@ -165,6 +183,7 @@ function newWorld(): World {
     suspended: false,
     values: {
       time_change_add_enabled: 1,
+      time_change_remove_enabled: 1,
       time_change_swap_enabled: 1,
       multiple_weekly_times_enabled: 1,
       next_month_section_days: 7,
@@ -197,6 +216,14 @@ function servicesOver(world: World) {
     currentTimes: async () => world.times.filter(({ replacedAt }) => replacedAt === null),
     insertTimes: async (_tx, enrollmentId, times) => {
       world.calls.push(['insertTimes', enrollmentId, times]);
+    },
+    markLeaving: async (_tx, enrollmentId, leaving) => {
+      world.calls.push(['markLeaving', enrollmentId, [...leaving.slotIds], leaving.at]);
+      world.times = world.times.map((time) =>
+        time.replacedAt === null
+          ? { ...time, leavesAt: leaving.slotIds.includes(time.slotId) ? leaving.at : null }
+          : time,
+      );
     },
     teacherSlots: async () => SLOTS,
     slotTaken: async (_tx, slotId) => world.taken.has(slotId),
@@ -275,18 +302,19 @@ function servicesOver(world: World) {
         .map(({ id: one, enrollmentId }) => ({ id: one, enrollmentId })),
     renewalSource: async () => (world.source === null ? null : { ...world.source }),
     acceptedNextChanges: async () => world.accepted,
-    packageOf: async () => ({
-      id: PACKAGE,
-      subject: { id: id(12), nameAr: 'تسميع', nameEn: 'Recitation' },
-      isActive: true,
-      track: 'recitation',
-      isProgramme: true,
-      prices: {
-        m30_piasters: piasters(6_000),
-        m45_piasters: piasters(8_000),
-        m60_piasters: piasters(10_000),
-      },
-    }) as Awaited<ReturnType<TimeRequestStore['packageOf']>>,
+    packageOf: async () =>
+      ({
+        id: PACKAGE,
+        subject: { id: id(12), nameAr: 'تسميع', nameEn: 'Recitation' },
+        isActive: true,
+        track: 'recitation',
+        isProgramme: true,
+        prices: {
+          m30_piasters: piasters(6_000),
+          m45_piasters: piasters(8_000),
+          m60_piasters: piasters(10_000),
+        },
+      }) as Awaited<ReturnType<TimeRequestStore['packageOf']>>,
   };
   const dependencies: TimeRequestDependencies = {
     idempotency: {
@@ -303,11 +331,16 @@ function servicesOver(world: World) {
     clock: async () => world.now,
     store,
   };
-  return createTimeRequests({ ...dependencies, idempotency: { run: dependencies.idempotency.run! } });
+  return createTimeRequests({
+    ...dependencies,
+    idempotency: { run: dependencies.idempotency.run! },
+  });
 }
 
 const live = (world: World) =>
-  ({ afterCommit: (to: readonly string[], event: unknown) => world.signals.push([to, event]) }) as never;
+  ({
+    afterCommit: (to: readonly string[], event: unknown) => world.signals.push([to, event]),
+  }) as never;
 
 const ADD: TimeRequestSendNextInput = {
   enrollmentId: ENROLLMENT,
@@ -367,7 +400,9 @@ describe('006:T042 programme.timeRequests.sendNext', () => {
       answerDueAt: null,
       pausedAt: null,
     });
-    expect(world.signals).toEqual([[[STUDENT, TEACHER], { type: 'enrollment', enrollmentId: ENROLLMENT }]]);
+    expect(world.signals).toEqual([
+      [[STUDENT, TEACHER], { type: 'enrollment', enrollmentId: ENROLLMENT }],
+    ]);
     expect(world.lines.at(-1)?.[0]).toMatchObject({ reason: 'sent', kind: 'next_add' });
   });
 
@@ -517,7 +552,10 @@ describe('006:T042 programme.timeRequests.sendNext', () => {
   it('runs the parties’ overlap check on the next month’s occurrences: Thursday 27 August 18:00 taken', async () => {
     const world = newWorld();
     world.busy = [
-      { startsAt: new Date('2026-08-27T15:30:00.000Z'), endsAt: new Date('2026-08-27T16:30:00.000Z') },
+      {
+        startsAt: new Date('2026-08-27T15:30:00.000Z'),
+        endsAt: new Date('2026-08-27T16:30:00.000Z'),
+      },
     ];
     await expectRefused(world, servicesOver(world).sendNext(STUDENT, ADD, live(world)), [
       'SLOT_TAKEN',
@@ -603,6 +641,10 @@ describe('006:T042 edit, accept and refuse a next-month request', () => {
     );
     expect(request.state).toBe('accepted');
     expect(writes(world)).toEqual(['closeRequest']);
+    // 006:T042 (§H 59 (2); red first).
+    expect(world.calls.find(([kind]) => kind === 'closeRequest')?.[2]).toMatchObject({
+      cause: 'accepted',
+    });
     expect(world.calls.some(([, table]) => table === 'sessions')).toBe(false);
     expect(world.lines.at(-1)?.[0]).toMatchObject({ reason: 'accepted', kind: 'next_add' });
   });
@@ -642,7 +684,10 @@ describe('006:T042 edit, accept and refuse a next-month request', () => {
     const world = newWorld();
     await withOpen(world);
     world.busy = [
-      { startsAt: new Date('2026-09-03T15:00:00.000Z'), endsAt: new Date('2026-09-03T16:00:00.000Z') },
+      {
+        startsAt: new Date('2026-09-03T15:00:00.000Z'),
+        endsAt: new Date('2026-09-03T16:00:00.000Z'),
+      },
     ];
     await expectRefused(
       world,
@@ -670,8 +715,16 @@ describe('006:T042 the sweep on next-month requests (§C3 24)', () => {
     await withOpen(world);
     world.source = { ...world.source!, renewalEnabled: false };
     await expect(servicesOver(world).step(REQUEST)).resolves.toBe('closed_renewal_off');
+    // 006:T042 (§H 59 (2); red first).
+    expect(world.calls.find(([kind]) => kind === 'closeRequest')?.[2]).toMatchObject({
+      state: 'refused',
+      cause: 'closed_renewal_off',
+    });
     expect(world.requests[0]?.state).toBe('refused');
-    expect(world.lines.at(-1)?.[0]).toMatchObject({ reason: 'closed_renewal_off', requestId: REQUEST });
+    expect(world.lines.at(-1)?.[0]).toMatchObject({
+      reason: 'closed_renewal_off',
+      requestId: REQUEST,
+    });
   });
 
   it('never expires it by time; a restore after a pause restarts it with no due instant', async () => {
@@ -712,7 +765,9 @@ describe('006:T042 the sweep on next-month requests (§C3 24)', () => {
 describe('006:T042 programme.timeRequests.nextMonth, the section (FR-778)', () => {
   it('shows the window, the times that renew and the price in numbers: 8 × 100 = 800', async () => {
     const world = newWorld();
-    await expect(servicesOver(world).nextMonth(STUDENT, { enrollmentId: ENROLLMENT })).resolves.toEqual({
+    await expect(
+      servicesOver(world).nextMonth(STUDENT, { enrollmentId: ENROLLMENT }),
+    ).resolves.toEqual({
       shown: true,
       sendable: true,
       opensAt: OPENS_AT.toISOString(),
@@ -723,6 +778,7 @@ describe('006:T042 programme.timeRequests.nextMonth, the section (FR-778)', () =
       ],
       cap: 7,
       cut: [],
+      leaving: [],
       current: { sessionCount: 8, total_piasters: 80_000 },
       next: { sessionCount: 8, sessionPrice_piasters: 10_000, total_piasters: 80_000 },
     });
@@ -733,7 +789,11 @@ describe('006:T042 programme.timeRequests.nextMonth, the section (FR-778)', () =
     world.accepted = [{ kind: 'next_add', replacedSlotId: null, proposedSlotId: MON }];
     const section = await servicesOver(world).nextMonth(TEACHER, { enrollmentId: ENROLLMENT });
     expect(section.times.map(({ slotId }) => slotId)).toEqual([TUE, SAT, MON]);
-    expect(section.next).toEqual({ sessionCount: 12, sessionPrice_piasters: 10_000, total_piasters: 120_000 });
+    expect(section.next).toEqual({
+      sessionCount: 12,
+      sessionPrice_piasters: 10_000,
+      total_piasters: 120_000,
+    });
   });
 
   it('a cap lowered to 1: Saturday kept in week order from Saturday, Tuesday cut, 4 × 100 = 400', async () => {
@@ -750,7 +810,9 @@ describe('006:T042 programme.timeRequests.nextMonth, the section (FR-778)', () =
   it('hidden before the window and with the switch off; shown and not sendable past the cut-off', async () => {
     const before = newWorld();
     before.now = new Date(addSeconds(OPENS_AT, -1));
-    expect(await servicesOver(before).nextMonth(STUDENT, { enrollmentId: ENROLLMENT })).toMatchObject({
+    expect(
+      await servicesOver(before).nextMonth(STUDENT, { enrollmentId: ENROLLMENT }),
+    ).toMatchObject({
       shown: false,
       sendable: false,
     });
@@ -762,16 +824,20 @@ describe('006:T042 programme.timeRequests.nextMonth, the section (FR-778)', () =
     });
     const late = newWorld();
     late.now = CUTOFF_AT;
-    expect(await servicesOver(late).nextMonth(STUDENT, { enrollmentId: ENROLLMENT })).toMatchObject({
-      shown: true,
-      sendable: false,
-    });
+    expect(await servicesOver(late).nextMonth(STUDENT, { enrollmentId: ENROLLMENT })).toMatchObject(
+      {
+        shown: true,
+        sendable: false,
+      },
+    );
   });
 
   it('on the ijazah track: hidden, no price', async () => {
     const world = newWorld();
     world.source = { ...world.source!, track: 'ijazah_track' };
-    expect(await servicesOver(world).nextMonth(STUDENT, { enrollmentId: ENROLLMENT })).toMatchObject({
+    expect(
+      await servicesOver(world).nextMonth(STUDENT, { enrollmentId: ENROLLMENT }),
+    ).toMatchObject({
       shown: false,
       sendable: false,
       current: null,
@@ -781,9 +847,139 @@ describe('006:T042 programme.timeRequests.nextMonth, the section (FR-778)', () =
 
   it('answers NOT_FOUND to anyone but the two parties', async () => {
     const world = newWorld();
-    expect(await refusalOf(servicesOver(world).nextMonth(STRANGER, { enrollmentId: ENROLLMENT }))).toEqual([
+    expect(
+      await refusalOf(servicesOver(world).nextMonth(STRANGER, { enrollmentId: ENROLLMENT })),
+    ).toEqual(['NOT_FOUND', undefined]);
+  });
+});
+
+// 006:T042 (§C2 16; owner-decisions §H 59 (1); red first): the student's removal with no request, a
+// quiet path behind `time_change_remove_enabled`: his whole set of leaving times, each kept to the
+// month's end (Tuesday 25 August 16:00 UTC, the last session's end) and not carried; under a lowered
+// cap his kept choice. Until the renewal opens (past the cut-off too); one time kept at least.
+describe('006:T042 programme.timeRequests.nextLeaving (§C2 16, §H 59 (1))', () => {
+  const LEAVE = (leavingSlotIds: string[]): TimeRequestNextLeavingInput => ({
+    enrollmentId: ENROLLMENT,
+    leavingSlotIds,
+    idempotencyKey: KEY,
+  });
+  const MONTH_END = new Date('2026-08-25T16:00:00.000Z');
+
+  it('writes the leaving set at the month’s end; the section shows it apart, 4 × 100 = 400', async () => {
+    const world = newWorld();
+    const section = await servicesOver(world).nextLeaving(STUDENT, LEAVE([SAT]));
+    expect(world.calls.filter(([kind]) => kind === 'markLeaving')).toEqual([
+      ['markLeaving', ENROLLMENT, [SAT], MONTH_END],
+    ]);
+    expect(section).toMatchObject({
+      times: [{ slotId: TUE, dayOfWeek: 2, startTimeLocal: '18:00' }],
+      leaving: [SAT],
+      cut: [],
+      next: { sessionCount: 4, sessionPrice_piasters: 10_000, total_piasters: 40_000 },
+    });
+    expect(world.lines.at(-1)?.[0]).toEqual({
+      userId: STUDENT,
+      enrollmentId: ENROLLMENT,
+      leavingSlotIds: [SAT],
+      reason: 'next_leaving_set',
+    });
+    // The teacher reads it in the section too (§C2 16).
+    expect(
+      await servicesOver(world).nextMonth(TEACHER, { enrollmentId: ENROLLMENT }),
+    ).toMatchObject({
+      leaving: [SAT],
+    });
+  });
+
+  it('takes a time back with the empty set; locks both accounts, the programme, then the enrollment', async () => {
+    const world = newWorld();
+    await servicesOver(world).nextLeaving(STUDENT, LEAVE([SAT]));
+    world.calls.length = 0;
+    const section = await servicesOver(world).nextLeaving(STUDENT, LEAVE([]));
+    expect(section.leaving).toEqual([]);
+    expect(world.calls).toEqual([
+      ['lock', 'users', [STUDENT, TEACHER].sort()],
+      ['lock', 'programmes', [ENROLLMENT]],
+      ['lock', 'enrollments', [ENROLLMENT]],
+      ['markLeaving', ENROLLMENT, [], MONTH_END],
+    ]);
+  });
+
+  it('under a cap lowered to 1, the student’s kept choice wins the default cut', async () => {
+    const world = newWorld();
+    world.values.weekly_times_cap_recitation = 1;
+    const section = await servicesOver(world).nextLeaving(STUDENT, LEAVE([SAT]));
+    expect(section).toMatchObject({ times: [{ slotId: TUE }], cut: [], leaving: [SAT] });
+  });
+
+  it('is allowed past the cut-off, until the renewal opens', async () => {
+    const world = newWorld();
+    world.now = new Date(addSeconds(CUTOFF_AT, 1));
+    await expect(servicesOver(world).nextLeaving(STUDENT, LEAVE([SAT]))).resolves.toMatchObject({
+      leaving: [SAT],
+    });
+  });
+
+  it('refuses the teacher (next_leaving_student_only) and with the switch off (feature_off)', async () => {
+    const teacher = newWorld();
+    await expectRefused(teacher, servicesOver(teacher).nextLeaving(TEACHER, LEAVE([SAT])), [
+      'CONFLICT',
+      'next_leaving_student_only',
+    ]);
+    const off = newWorld();
+    off.values.time_change_remove_enabled = 0;
+    await expectRefused(off, servicesOver(off).nextLeaving(STUDENT, LEAVE([SAT])), [
+      'CONFLICT',
+      'feature_off',
+    ]);
+  });
+
+  it('refuses before the section opens and with the renewal switch off (next_month_not_open)', async () => {
+    const before = newWorld();
+    before.now = new Date(addSeconds(OPENS_AT, -1));
+    await expectRefused(before, servicesOver(before).nextLeaving(STUDENT, LEAVE([SAT])), [
+      'CONFLICT',
+      'next_month_not_open',
+    ]);
+    const off = newWorld();
+    off.source = { ...off.source!, renewalEnabled: false };
+    await expectRefused(off, servicesOver(off).nextLeaving(STUDENT, LEAVE([SAT])), [
+      'CONFLICT',
+      'next_month_not_open',
+    ]);
+  });
+
+  it('refuses every time leaving (next_times_none_kept), and a time not among the next month’s (time_not_held)', async () => {
+    const all = newWorld();
+    await expectRefused(all, servicesOver(all).nextLeaving(STUDENT, LEAVE([TUE, SAT])), [
+      'CONFLICT',
+      'next_times_none_kept',
+    ]);
+    const stranger = newWorld();
+    await expectRefused(stranger, servicesOver(stranger).nextLeaving(STUDENT, LEAVE([THU])), [
+      'CONFLICT',
+      'time_not_held',
+    ]);
+    // A time an accepted next-month swap already replaces is not the next month's.
+    const swapped = newWorld();
+    swapped.accepted = [{ kind: 'next_swap', replacedSlotId: SAT, proposedSlotId: THU }];
+    await expectRefused(swapped, servicesOver(swapped).nextLeaving(STUDENT, LEAVE([SAT])), [
+      'CONFLICT',
+      'time_not_held',
+    ]);
+  });
+
+  it('answers NOT_FOUND to anyone but the two parties, and refuses outside a subscription', async () => {
+    const world = newWorld();
+    expect(await refusalOf(servicesOver(world).nextLeaving(STRANGER, LEAVE([SAT])))).toEqual([
       'NOT_FOUND',
       undefined,
+    ]);
+    const ended = newWorld();
+    ended.enrollment = { ...ended.enrollment, status: 'completed', programmeState: 'closed' };
+    await expectRefused(ended, servicesOver(ended).nextLeaving(STUDENT, LEAVE([SAT])), [
+      'CONFLICT',
+      'not_in_subscription',
     ]);
   });
 });
@@ -810,10 +1006,17 @@ describe('006:T042 programme.timeRequests.nextOptions (FR-786)', () => {
       kind: 'next_swap',
       replacedSlotId: TUE,
     });
-    expect(times.filter(({ own }) => !own).map(({ slotId }) => slotId)).toEqual([MON, TUE_LATE, THU]);
+    expect(times.filter(({ own }) => !own).map(({ slotId }) => slotId)).toEqual([
+      MON,
+      TUE_LATE,
+      THU,
+    ]);
     const full = newWorld();
     full.values.weekly_times_cap_recitation = 2;
-    const atCap = await servicesOver(full).nextOptions(STUDENT, { enrollmentId: ENROLLMENT, kind: 'next_add' });
+    const atCap = await servicesOver(full).nextOptions(STUDENT, {
+      enrollmentId: ENROLLMENT,
+      kind: 'next_add',
+    });
     expect(atCap.times.filter(({ own }) => !own)).toEqual([]);
   });
 
@@ -821,7 +1024,9 @@ describe('006:T042 programme.timeRequests.nextOptions (FR-786)', () => {
     const world = newWorld();
     world.now = CUTOFF_AT;
     expect(
-      await refusalOf(servicesOver(world).nextOptions(STUDENT, { enrollmentId: ENROLLMENT, kind: 'next_add' })),
+      await refusalOf(
+        servicesOver(world).nextOptions(STUDENT, { enrollmentId: ENROLLMENT, kind: 'next_add' }),
+      ),
     ).toEqual(['CONFLICT', 'next_month_cutoff_passed']);
   });
 });

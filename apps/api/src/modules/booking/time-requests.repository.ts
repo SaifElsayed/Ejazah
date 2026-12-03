@@ -8,6 +8,8 @@
 // `refused`, `withdrawn`, `expired` or `cancelled`, `closed_at` set with it (rule 98), each write
 // guarded by `state = 'open'` so a second writer moves nothing. A party's count is derived from the
 // rows (R-DB-4): its requests `is_counted` and not returned, by `sent_by`.
+import type { $Enums } from '@prisma/client';
+
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 
 type Client = Pick<
@@ -191,7 +193,10 @@ export async function acceptedSwapsOf(
  */
 export async function insertTimeRequest(
   tx: Pick<Client, 'enrollmentTimeRequest'>,
-  { kind = 'swap', ...row }: {
+  {
+    kind = 'swap',
+    ...row
+  }: {
     readonly enrollmentId: string;
     readonly sentBy: TimeRequestSender;
     readonly kind?: TimeRequestRow['kind'];
@@ -228,7 +233,11 @@ export async function acceptedNextChangesOf(
   const rows = await tx.enrollmentTimeRequest.findMany({
     where: { enrollmentId, kind: { in: ['next_add', 'next_swap'] }, state: 'accepted' },
     orderBy: [{ closedAt: 'asc' }, { id: 'asc' }],
-    select: { kind: true, proposedSlotId: true, replacedEnrollmentSlot: { select: { slotId: true } } },
+    select: {
+      kind: true,
+      proposedSlotId: true,
+      replacedEnrollmentSlot: { select: { slotId: true } },
+    },
   });
   return rows.flatMap(({ kind, proposedSlotId, replacedEnrollmentSlot }) =>
     kind === 'swap'
@@ -263,13 +272,18 @@ export async function editProposedTime(
   return count === 1;
 }
 
-/** Closes the open request in `state` at `at`; `isCounted` when it changes it; whether it moved. */
-/** How a request closes: its final state, the instant, and its count when the close changes it. */
+/**
+ * How a request closes: its final state, the cause beside it (006:T042, owner-decisions §H 59 (2);
+ * ERD §15 rule 103 pairs them), the instant, and its count when the close changes it.
+ */
 export interface TimeRequestClose {
   readonly state: 'accepted' | 'refused' | 'withdrawn' | 'expired' | 'cancelled';
+  readonly cause: $Enums.TimeRequestCloseCause;
   readonly at: Date;
   readonly isCounted?: boolean;
 }
+
+/** Closes the open request in `state` at `at` with its cause; `isCounted` when it changes it; whether it moved. */
 
 export async function closeTimeRequest(
   tx: Pick<Client, 'enrollmentTimeRequest'>,
@@ -280,6 +294,7 @@ export async function closeTimeRequest(
     where: { id: requestId, state: 'open' },
     data: {
       state: close.state,
+      closeCause: close.cause,
       closedAt: close.at,
       ...(close.isCounted === undefined ? {} : { isCounted: close.isCounted }),
     },

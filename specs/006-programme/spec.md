@@ -982,6 +982,7 @@ DEC-114's, DEC-116's, DEC-119's and DEC-120's notes)**
   weekly time of the enrollment (1 today, so 4), refused `CONFLICT` `recitation_sessions_above_month` with nothing
   written; the teacher's offer read MUST answer that maximum (`offerTerms.maxSessionCount`) so the form shows it
   before a press. The worked example: 4 × 200 = 800 EGP, the fee 300 (the rest in full 500, 125 a session), 2 sessions taken: the Student 250, the Teacher 0, the platform 550; the excused release's cap 210 + 2 × 87.50 = 385.00.
+  *(Note 2026-12-03, `owner-decisions.md` §H 54: a recitation offer carries exactly 4 sessions per weekly time (4 × N), not at most.)*
 
 **Multiple weekly times (added 2026-12-02, SRS DEC-121 to DEC-126, ADR 0028; `owner-decisions.md` §A–§G).**
 
@@ -989,20 +990,25 @@ DEC-114's, DEC-116's, DEC-119's and DEC-120's notes)**
   1–7) of the teacher's free regular weekly times, never two on one day read in the teacher's zone (the slot's stored
   day), refused `CONFLICT` `weekly_times_same_day` with nothing written; make-up-only times MUST never be offered
   (DEC-121).
+  *(Note 2026-12-03, `owner-decisions.md` §H 58: a booking, `bookAgain` included, states no preferred session count; the preferred length stays.)*
 - **FR-767**: N MUST be at most the number of distinct days on which the teacher has a free regular time, and at most
   the track's cap; above either, `CONFLICT` `weekly_times_above_cap` (DEC-121).
 - **FR-768**: Every chosen time MUST be held from the booking, one hold per time, grouped as one checkout (ADR 0028
   D2); a taken time MUST be refused `SLOT_TAKEN` with its slot id; the group is placed, released and converted
   together; times of two zones are refused `weekly_times_mixed_zones` (DEC-121, ADR 0028 D5).
+  *(Note 2026-12-03, `owner-decisions.md` §H 58, §H 59: the hold keeps the preferred length only; `slot_holds.preferred_session_count` and its refusal `preferred_count_above_month` are dropped.)*
 - **FR-769**: The booking MUST state plainly which times are held and that the preferred length and session count
   (optional) are information the teacher confirms in the offer (DEC-121).
+  *(Note 2026-12-03, `owner-decisions.md` §H 58: the preferred session count is removed; the booking states the preferred length only.)*
 - **FR-770**: The assessment MUST be one session on the earliest chosen time after the lead; a free assessment counts
   once whatever N is (DEC-121).
 - **FR-771**: The offer MUST confirm the times or remove some, each removed time freed at once, and MUST never add or
   swap one; it shows the student's preferences as information (DEC-121).
+  *(Note 2026-12-03, `owner-decisions.md` §H 58: the student's preferences shown are the length only; the preferred session count is removed on both tracks.)*
 - **FR-772**: A month MUST be four sessions per weekly time on both tracks; the months ⌈count ÷ 4N⌉; a month's amount its
   sessions × the per-session amount after the fee, the last the remainder (10,000, fee 500, 40 sessions: N = 2 →
   5 × 1,900; N = 3 → 2,850 three times and 950); a recitation offer at most 4 × N sessions (DEC-122).
+  *(Note 2026-12-03, `owner-decisions.md` §H 54, §H 55: a recitation offer is exactly 4 × N sessions, «at most» becoming «exactly»; a recitation renewal 4 × the next month's N; the ijazah total stays the teacher's.)*
 - **FR-773**: Generation MUST merge the N times in instant order; a pause starts at the next occurrence of any time
   (ADR 0028 D4).
 - **FR-774**: During a subscription a time MUST only be swapped: either party proposes one of the teacher's free regular

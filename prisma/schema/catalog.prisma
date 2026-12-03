@@ -107,6 +107,8 @@ model AvailabilitySlot {
   // propose, back-relations only.
   enrollmentSlots        EnrollmentSlot[]
   proposedInTimeRequests EnrollmentTimeRequest[]
+  // 006:T042: the cuts at a renewal's opening (`enrollment_events.slot_id`).
+  cutInEvents            EnrollmentEvent[]
   // Phase 3 (T001): the slot a pending counter-proposal names, and its history (sessions' own).
   counterRemedies SessionRemedy[]
   counterEvents   SessionEvent[]
