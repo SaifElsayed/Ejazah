@@ -2492,7 +2492,8 @@
       "chooseNew": "Choose the new time",
       "own": "{slot} · one of your times",
       "noOptions": "No time is available now.",
-      "oldTimeSession": "This session stays at the old time."
+      "oldTimeSession": "This session stays at the old time.",
+      "nextSwapAccepted": "This time can’t be swapped now; swapping it next month was already accepted. The request was not sent."
     },
     "nextMonth": {
       "title": "Next month",

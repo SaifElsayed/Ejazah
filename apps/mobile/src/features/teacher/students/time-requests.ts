@@ -157,6 +157,8 @@ const REFUSAL: Readonly<Record<string, ErrorMessage['key']>> = {
   swap_time_not_offered: 'weeklyTimes.request.unavailable',
   feature_off: 'weeklyTimes.request.featureOff',
   time_request_open: 'weeklyTimes.request.openAlready',
+  // PR #167 r1 Minor 1 (§H 77): the time is replaced by an accepted next-month swap.
+  open_matter: 'weeklyTimes.request.nextSwapAccepted',
 };
 
 /** The words for a refused answer: the rate limit's line (§G 35), a taken time, each cause its own. */

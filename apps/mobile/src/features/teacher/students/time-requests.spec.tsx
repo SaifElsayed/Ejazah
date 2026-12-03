@@ -537,3 +537,40 @@ describe('the student’s return, for the teacher (006:T044; §H 67)', () => {
     expect(screen.queryByText(/من الشهر القادم/)).toBeNull();
   });
 });
+
+// PR #167 r1 Minor 1 (§H 77): the teacher's swap of a time an accepted next-month swap already
+// replaces is refused `open_matter`, said in its words.
+describe('a swap of a time swapped next month, for the teacher (PR #167 r1 Minor 1; §H 77)', () => {
+  const friday = time('12', 5);
+
+  it('says the refusal in its words', async () => {
+    requests['get']!.query.mockResolvedValue({
+      ...got(null),
+      times: [
+        { ...sunday, position: 1, heldUntil: null },
+        { ...thursday, position: 2, heldUntil: null },
+      ],
+    });
+    requests['options'] = {
+      query: jest.fn(async () => ({ times: [{ ...friday, own: false }] })),
+      mutate: jest.fn(async () => undefined),
+    } as unknown as { query: Procedure; mutate: Procedure };
+    requests['send'] = {
+      query: jest.fn(async () => undefined),
+      mutate: jest.fn(async () => {
+        throw apiError('CONFLICT', [{ path: 'cause', code: 'open_matter' }]);
+      }),
+    } as unknown as { query: Procedure; mutate: Procedure };
+    await renderIn('rtl', (
+      <QueryClientProvider client={queries}>
+        <TeacherTimes enrollmentId={ENROLLMENT_ID} zone={ZONE} sessions={[]} />
+      </QueryClientProvider>
+    ));
+    await fireEvent.press(
+      await screen.findByRole('button', { name: ar('weeklyTimes.nextMonth.swap') }),
+    );
+    await fireEvent.press(screen.getByRole('button', { name: labelOf('rtl', thursday) }));
+    await fireEvent.press(await screen.findByRole('button', { name: labelOf('rtl', friday) }));
+    expect(await screen.findByText(ar('weeklyTimes.request.nextSwapAccepted'))).toBeTruthy();
+  });
+});

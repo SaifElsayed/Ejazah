@@ -1160,3 +1160,35 @@ describe('a swapped-away time stays leaving (PR #167 r1 Major 1)', () => {
     );
   });
 });
+
+// PR #167 r1 Minor 1 (§H 77): a swap of a time an accepted next-month swap already replaces is
+// refused `open_matter`; sending it or editing to it says so in its words.
+describe('a swap of a time swapped next month (PR #167 r1 Minor 1; §H 77)', () => {
+  const refused = () => apiError('CONFLICT', [{ path: 'cause', code: 'open_matter' }]);
+  const words = () => ar('weeklyTimes.request.nextSwapAccepted');
+
+  it('sending it', async () => {
+    requests.get.query.mockResolvedValue(
+      got({ times: [current(sunday, 1), current(thursday, 2)] }),
+    );
+    requests.options.query.mockResolvedValue({ times: [{ ...friday, own: false }] });
+    requests.send.mutate.mockRejectedValueOnce(refused());
+    await renderIn('rtl', timesPart());
+    await fireEvent.press(
+      await screen.findByRole('button', { name: ar('weeklyTimes.nextMonth.swap') }),
+    );
+    await fireEvent.press(screen.getByRole('button', { name: labelOf('rtl', thursday) }));
+    await fireEvent.press(await screen.findByRole('button', { name: labelOf('rtl', friday) }));
+    expect(await screen.findByText(words())).toBeTruthy();
+  });
+
+  it('editing to it', async () => {
+    requests.get.query.mockResolvedValue(got({ open: request() }));
+    requests.options.query.mockResolvedValue({ times: [{ ...friday, own: false }] });
+    requests.edit.mutate.mockRejectedValueOnce(refused());
+    await renderIn('rtl', card());
+    await fireEvent.press(await screen.findByRole('button', { name: ar('weeklyTimes.request.edit') }));
+    await fireEvent.press(await screen.findByRole('button', { name: labelOf('rtl', friday) }));
+    expect(await screen.findByText(words())).toBeTruthy();
+  });
+});

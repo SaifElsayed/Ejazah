@@ -163,6 +163,8 @@ export function useTimeRequestActions(enrollmentId: string): TimeRequestActions 
 /** A request's `CONFLICT` causes, each in its words (FR-782 to FR-784, FR-790). */
 const REFUSAL: Readonly<Record<string, ErrorMessage['key']>> = {
   time_request_open: 'weeklyTimes.request.openAlready',
+  // PR #167 r1 Minor 1 (§H 77): the time is replaced by an accepted next-month swap.
+  open_matter: 'weeklyTimes.request.nextSwapAccepted',
   swap_time_not_offered: 'weeklyTimes.request.unavailable',
   feature_off: 'weeklyTimes.request.featureOff',
   time_request_grace_passed: 'weeklyTimes.request.gracePassed',
