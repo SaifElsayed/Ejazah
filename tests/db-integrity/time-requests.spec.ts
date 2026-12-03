@@ -456,7 +456,7 @@ describe('the swap accepted over the real tables (006:T041, FR-774 to FR-786, §
     const holds = () =>
       database.$transaction(async (tx) =>
         Object.fromEntries(
-          (await use.requestHoldsOf!(tx as Transaction, [world.slots.thu, world.slots.sat])).entries(),
+          (await use.requestHoldsOf(tx as Transaction, [world.slots.thu, world.slots.sat])).entries(),
         ),
       );
     expect(await holds()).toEqual({});

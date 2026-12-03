@@ -145,10 +145,10 @@ export const timeRequestAdminView = z
     /**
      * B-MW lane h (owner-decisions §H 66 (3); ERD §15 rule 105): when the student undid this accepted
      * next-month change by removing its time before the renewal opened, and why; null otherwise.
-     * Additive (R-API-9): an older answer omits them.
+     * Always sent (round 5, the reviewer's ruling): the admin panel and the API deploy together.
      */
-    undoneAt: z.iso.datetime().nullable().exactOptional(),
-    undoCause: timeRequestUndoCause.nullable().exactOptional(),
+    undoneAt: z.iso.datetime().nullable(),
+    undoCause: timeRequestUndoCause.nullable(),
   })
   .refine(
     ({ returnedAt, returnedByAdminId, returnReason }) =>
@@ -161,7 +161,7 @@ export const timeRequestAdminView = z
     path: ['closeCause'],
   })
   .refine(
-    ({ state, kind, undoneAt = null, undoCause = null }) =>
+    ({ state, kind, undoneAt, undoCause }) =>
       (undoneAt === null) === (undoCause === null) &&
       (undoneAt === null || (state === 'accepted' && kind !== 'swap')),
     {

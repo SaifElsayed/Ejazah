@@ -116,7 +116,7 @@ export function outcomeOf(
         : t('admin.enrollments.times.outcome.due', { when: at(request.answerDueAt) });
     case 'accepted':
       // B-MW lane h (§H 66 (3)): an accepted next-month change the student later undid (rule 105).
-      return request.undoneAt === null || request.undoneAt === undefined
+      return request.undoneAt === null
         ? t('admin.enrollments.times.outcome.accepted', { when: at(request.closedAt) })
         : t('admin.enrollments.times.outcome.acceptedThenUndone', {
             accepted: at(request.closedAt),
