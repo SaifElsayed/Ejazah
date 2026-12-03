@@ -1754,7 +1754,7 @@ causes: `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disable
 - [x] T045 [US11] The administrator: the enrollment detail lists every time (current, held, replaced) and every request
   with its outcome; cancel an open request and return one to a party's count, each with a reason, audited; every
   refusal and automatic action readable (ids, cause); admin specs.
-- [ ] T046 [US12] The ijazah track booked again and the assessment's notes (SRS DEC-127, DEC-128; FR-791 to FR-798;
+- [x] T046 [US12] The ijazah track booked again and the assessment's notes (SRS DEC-127, DEC-128; FR-791 to FR-798;
   `ejazah-tools\track2\b-mw\owner-decisions.md` §I 46–48; added 2026-12-03). **The data**: one migration
   `<stamp>_assessment_notes` (ERD row 97, §15 rule 101, rule 78 as amended): `programmes.assessment_notes` text NULL
   (1–1,000, not blank), back-filled from `level`, `readiness` and `expected_length` (the set ones joined by a line
@@ -1783,7 +1783,7 @@ causes: `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disable
   `recitationEnd`, approved; may ride in lane f, T043/T044). **Specs, each red first**: the back-fill and its stop; the
   gate on a recitation-only assessment (`assessment_needed`); the switch both ways and independent of
   `book_again_enabled`; the by-months and in-full amounts; the notes' bounds; the prefill read (the same track's last notes, never the other track's); the visibility in both
-  gender directions. The migrate on `ijazah_integrity_b` waits for the owner's word typed in the implementing session.
+  gender directions. The migrate on `ijazah_integrity_b` waits for the owner's word typed in the implementing session. *(2026-12-03, done in B-MW lane i: migration `20261203190300_assessment_notes` on `_b` on the owner's word (§H 73); `booking/renewals.repository.ts` copies the notes into a renewal (§H 74); the offer's `assessmentNotes` input is optional with a refine and a service refusal, because the snapshot refuses a required input field, and pre-T046 builds can't send an offer (the reviewer's Q1 (a)).)*
 
 ## Dependencies and Execution Order
 
