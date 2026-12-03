@@ -101,7 +101,9 @@ import {
   addHours,
   calendarWeeksAfter,
   type DayOfWeek,
+  firstOccurrenceAfter,
   localDateIn,
+  type Occurrence,
   resolveOccurrences,
 } from '@ijazah/time';
 import { calendarDaysBefore } from '@ijazah/time/calendar';
@@ -234,7 +236,14 @@ import {
   payByPassed,
   payWindowStep,
 } from './programmes.rules.js';
-import type { SessionsBetween } from './session-overlap.service.js';
+import { FIRST_SESSION_LEAD_SETTING, firstSessionLeadHours } from './nearest-slot.service.js';
+import {
+  overlapsAny,
+  packageSessionsOn,
+  partiesBusyBetween,
+  type SessionsBetween,
+  windowOfRuns,
+} from './session-overlap.service.js';
 import {
   isFreeOn,
   type OccupancyReads,
@@ -563,6 +572,8 @@ export function offerWindowOf(
 export interface ProgrammeOfferStore {
   offerEnrollmentOf(tx: Transaction, enrollmentId: string): Promise<OfferEnrollment | null>;
   lockAccount(tx: Transaction, userId: string): Promise<void>;
+  /** 006:T040 (the review of 2026-12-03): a swap's two accounts, one call, the ids sorted. */
+  lockAccounts(tx: Transaction, userIds: readonly string[]): Promise<void>;
   readStanding(tx: Transaction, userId: string): ReturnType<typeof readStanding>;
   lockProgramme(tx: Transaction, enrollmentId: string): Promise<void>;
   lockEnrollment(tx: Transaction, enrollmentId: string): Promise<void>;
@@ -597,6 +608,17 @@ export interface ProgrammeOfferStore {
   teacherSlotsOf(tx: Transaction, teacherUserId: string): Promise<readonly SlotRow[]>;
   /** 006:T040 (§H 45): whether a hold or an enrollment uses the slot now (booking's occupancy). */
   slotInUse(tx: Transaction, slotId: string, release: SlotRelease): Promise<boolean>;
+  /**
+   * 006:T040 (the review of 2026-12-03): both parties' busy times in `window`, as a hold reads them
+   * (their sessions and reserved times, the student's other programmes' weekly times), the
+   * enrollment's own left out.
+   */
+  busyTimesOf(
+    tx: Transaction,
+    parties: { readonly studentUserId: string; readonly teacherUserId: string },
+    window: { readonly from: Date; readonly to: Date },
+    exceptEnrollmentId: string,
+  ): ReturnType<SessionsBetween>;
   /** 006:T040 (§H 45): the swaps written at `at`; how many old rows moved. */
   swapTimes(
     tx: Transaction,
@@ -636,6 +658,7 @@ export function firstKeptOf(
 export const programmeOfferStore: ProgrammeOfferStore = {
   offerEnrollmentOf,
   lockAccount,
+  lockAccounts: (tx, userIds) => lockRows(tx, 'users', userIds),
   readStanding,
   lockProgramme: (tx, enrollmentId) => lockRows(tx, 'programmes', [enrollmentId]),
   lockEnrollment: (tx, enrollmentId) => lockRows(tx, 'enrollments', [enrollmentId]),
@@ -653,6 +676,10 @@ export const programmeOfferStore: ProgrammeOfferStore = {
   teacherSlotsOf,
   slotInUse,
   swapTimes: swapOfferedTimes,
+  busyTimesOf: (tx, parties, window, exceptEnrollmentId) =>
+    withProgrammeTimes(partiesBusyBetween, (readTx, studentUserIds, span) =>
+      programmeTimesOf(readTx, studentUserIds, span, { exceptEnrollmentId }),
+    )(tx, parties, window),
   moveFirstTime,
 };
 
@@ -881,13 +908,20 @@ class ProgrammeOffers {
     const ids: OfferIds = { teacherUserId, enrollmentId: input.enrollmentId };
     const seen = await store.offerEnrollmentOf(tx, input.enrollmentId);
     if (seen === null || seen.teacherUserId !== teacherUserId) throw new DomainError('NOT_FOUND');
-    await store.lockAccount(tx, teacherUserId);
+    const swaps = input.swappedTimes ?? [];
+    // 006:T040 (the review of 2026-12-03; kernel.md's offer row): a swap takes both accounts in one
+    // call in id order, as a hold does, so its overlap read waits on every path placing a session of
+    // either party (an enrollment's student never changes, read above with no lock).
+    if (swaps.length > 0) {
+      await store.lockAccounts(tx, [teacherUserId, seen.studentUserId].sort());
+    } else {
+      await store.lockAccount(tx, teacherUserId);
+    }
     if (!isActiveTeacher(await store.readStanding(tx, teacherUserId))) {
       throw this.#refused(ids, 'teacher_not_active');
     }
     // 006:T040 (§H 45; kernel.md's offer row): the new times' slots, in one call in id order, after
-    // the teacher's account and before the programme, as a hold locks its slots.
-    const swaps = input.swappedTimes ?? [];
+    // the accounts and before the programme, as a hold locks its slots.
     if (swaps.length > 0) {
       await store.lockSlots(tx, [...new Set(swaps.map(({ toSlotId }) => toSlotId))].sort());
     }
@@ -939,6 +973,12 @@ class ProgrammeOffers {
     if (placed.some(({ durationMinutes }) => input.durationMinutes > durationMinutes)) {
       throw this.#refused(ids, 'length_exceeds_slot');
     }
+    const payByAt = new Date(addHours(now, hours.payRest));
+    if (swaps.length > 0) {
+      const fresh = placed.filter(({ id }) => swaps.some(({ toSlotId }) => toSlotId === id));
+      const run = { ...input, weeklyTimes: times.kept.length, from: [now, payByAt] };
+      await this.#freeOfPartiesSessions(tx, enrollment, fresh, run, ids);
+    }
     const priced = this.#dependencies.amounts(
       await this.#priceFor(tx, enrollment, input.durationMinutes),
       input.sessionCount,
@@ -956,7 +996,7 @@ class ProgrammeOffers {
       readiness: input.readiness,
       expectedLength: input.expectedLength,
       offeredAt: now,
-      payByAt: new Date(addHours(now, hours.payRest)),
+      payByAt,
       // 006:T028 (B-FA; SRS DEC-116, FR-753; ERD §15 rule 92): recitation is paid in full only,
       // with no months.
       monthCount: enrollment.track === 'recitation' ? null : amounts.monthCount,
@@ -1100,6 +1140,65 @@ class ProgrammeOffers {
       }
     }
     return placed;
+  }
+
+  /**
+   * 006:T040 (the review of 2026-12-03, the coordinator's item 1): each swapped-in time against both
+   * parties' own bookings, as a booking's times are (`session-overlap.service`, FR-BOOK-5): its
+   * share of the offer's sessions, ⌈count ÷ N⌉ over the kept times, from its first occurrence the
+   * lead after each of `from` (the offer and its pay-by: the first payment starts within them),
+   * each resolved on its own date (R-TIME-2); one read of the busy times over every run, under the
+   * locks this offer holds. A time a party is busy on is refused `SLOT_TAKEN` with its id, logged.
+   */
+  async #freeOfPartiesSessions(
+    tx: Transaction,
+    enrollment: OfferEnrollment,
+    fresh: readonly SlotRow[],
+    run: Pick<ProgrammeOfferInput, 'durationMinutes' | 'sessionCount'> & {
+      readonly weeklyTimes: number;
+      readonly from: readonly Date[];
+    },
+    ids: OfferIds,
+  ): Promise<void> {
+    const perTime = Math.ceil(run.sessionCount / run.weeklyTimes);
+    const leadHours = await this.#dependencies.settings.read(
+      FIRST_SESSION_LEAD_SETTING,
+      firstSessionLeadHours,
+    );
+    const runs = fresh
+      .toSorted((one, other) => (one.id < other.id ? -1 : 1))
+      .map((slot) => ({
+        slot,
+        sessions: run.from.flatMap((instant): readonly Occurrence[] =>
+          packageSessionsOn(
+            { ...slot, durationMinutes: run.durationMinutes },
+            // `availability_slots.day_of_week` is 0 to 6 by its check (ERD §15 rule 37).
+            firstOccurrenceAfter(
+              { ...slot, dayOfWeek: slot.dayOfWeek as DayOfWeek },
+              instant,
+              leadHours,
+            ),
+            perTime,
+          ),
+        ),
+      }));
+    const busy = await this.#store.busyTimesOf(
+      tx,
+      { studentUserId: enrollment.studentUserId, teacherUserId: enrollment.teacherUserId },
+      windowOfRuns(runs.map(({ sessions }) => sessions)),
+      enrollment.id,
+    );
+    const overlapping = runs.find(({ sessions }) => overlapsAny(sessions, busy));
+    if (overlapping === undefined) return;
+    this.#dependencies.log.info(
+      { ...ids, slotId: overlapping.slot.id, reason: 'session_overlap' },
+      'A programme offer was refused',
+    );
+    throw markRefusalLogged(
+      new DomainError('SLOT_TAKEN', undefined, {
+        details: [{ path: 'slotId', code: overlapping.slot.id }],
+      }),
+    );
   }
 
   /**
