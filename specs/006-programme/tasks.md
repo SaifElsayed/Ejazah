@@ -1803,6 +1803,12 @@ causes: `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disable
   > don't mount; what B-MW adds here is the weekly-times line and its hooks. Locally (`--maxWorkers=3`), one run passed
   > and a second run on a loaded machine exceeded jest's 5 s test timeout on the same test. Each test draws the full
   > screen four times (both directions, both colour schemes).
+  > **Follow-up (PR #167 CI, 2026-12-03, run 47159917625 at 52219226; the phone test step out of memory).** Recorded before
+  > any fix. No test failed. The step «Phone tests (Jest, apps/mobile)» (`pnpm --filter @ijazah/mobile test`, ci.yml
+  > `:162`) died with «JavaScript heap out of memory» (Mark-Compact at about 1,977 MB, Node's default heap) after 120
+  > suites had passed. On the private 2-core runner, jest's default is one worker, so it runs in band and one process
+  > keeps every file's memory. `apps/mobile/jest.config.js` sets no `workerIdleMemoryLimit`. B-MW's large phone specs
+  > grew the run past the limit.
 
 ## Dependencies and Execution Order
 
