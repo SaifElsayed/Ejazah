@@ -97,6 +97,8 @@ function world(
     readonly makeupTimes?: readonly MakeupTimeRow[];
     /** 003:T129: `makeup_times_minimum`, 2 by default (the seed's). */
     readonly minimum?: number;
+    /** Q-h1 (§H 66 (1)): the time requests awaiting an answer that propose a slot, by slot. */
+    readonly requestHolds?: ReadonlyMap<string, { readonly until: Date | null }>;
   } = {},
 ) {
   const events: string[] = [];
@@ -187,6 +189,13 @@ function world(
     },
     // 006:T028 (rule d): no renewal holds a slot here (`recitation-renewal.spec.ts` has one).
     openRenewalOnSlot: async () => null,
+    // Q-h1 (§H 66 (1)): one question for the list's slots.
+    requestHoldsOf: async (_tx, slotIds) => {
+      events.push(`request holds? ${slotIds.join(',')}`);
+      return new Map(
+        [...(options.requestHolds ?? new Map())].filter(([slotId]) => slotIds.includes(slotId)),
+      );
+    },
   };
   const service = new SlotsService({
     store,
@@ -662,6 +671,32 @@ describe('teacher.slots.list (FR-313, R-207)', () => {
       timezone: 'Africa/Cairo',
       slots: [],
     });
+  });
+
+  // Q-h1 (owner-decisions §H 66 (1); lane f's Q-f2): the schedule's held colour «محجوز مؤقتًا – طلب في
+  // انتظار الرد»: a slot a time request awaiting its answer proposes, with the end of its window.
+  it('marks a slot a request awaiting its answer proposes, asked once for every slot', async () => {
+    const due = stored({ dayOfWeek: 1, startTimeLocal: '09:00:00' });
+    const untilRenewal = stored({ dayOfWeek: 2, startTimeLocal: '09:00:00' });
+    const free = stored({ dayOfWeek: 3, startTimeLocal: '09:00:00' });
+    const until = new Date('2026-08-05T10:00:00.000Z');
+    const { service, events } = world({
+      slots: [due, untilRenewal, free],
+      requestHolds: new Map([
+        [due.id, { until }],
+        [untilRenewal.id, { until: null }],
+      ]),
+    });
+    const { slots } = await service.list(TEACHER, REQUESTER);
+    expect(slots.map(({ id, requestHold }) => ({ id, requestHold }))).toEqual([
+      { id: due.id, requestHold: { until: until.toISOString() } },
+      { id: untilRenewal.id, requestHold: { until: null } },
+      { id: free.id, requestHold: undefined },
+    ]);
+    expect(slots[2]).not.toHaveProperty('requestHold');
+    expect(events.filter((event) => event.startsWith('request holds?'))).toEqual([
+      `request holds? ${due.id},${untilRenewal.id},${free.id}`,
+    ]);
   });
 
   it('takes no lock: the list decides nothing', async () => {

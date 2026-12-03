@@ -23,6 +23,8 @@ import { enrollmentTermsById } from './enrollment-side.repository.js';
 // 005:T013: `paired`'s one read on the pair (T011's follow-up).
 import { pairedEnrollmentExists } from './enrollment-side.repository.js';
 import { createRenewals } from './renewals.service.js';
+// B-MW lane h, Q-h1 (§H 66 (1)): the teacher's schedule's held colour.
+import { openRequestHoldsOn } from './time-requests.repository.js';
 // B-FA lane x (Q-p4): the profile's `bookAgainOpen`, `bookAgain`'s own pair check and reads.
 import { transactionsOver } from '../../platform/db/transaction.repository.js';
 import { assessmentOutcome } from '../sessions/index.js';
@@ -70,6 +72,7 @@ export function createCatalogUse({
       const open = await renewals.openOnSlot(tx, slotId);
       return open === null ? null : { studentUserId: open.studentUserId, until: open.payByAt };
     },
+    requestHoldsOf: openRequestHoldsOn,
   };
 }
 

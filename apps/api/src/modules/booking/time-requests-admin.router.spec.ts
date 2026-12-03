@@ -238,4 +238,51 @@ describe('006:T045 enrollments.timeRequests (FR-785)', () => {
     ).toBe('NOT_FOUND');
     expect(written).toEqual([]);
   });
+
+  // B-MW lane h (owner-decisions §H 66 (3); ERD §15 rule 105): the output carries an undone change, and
+  // its parser refuses an undo the database would refuse (an instant with no cause, or on a request not
+  // accepted), so a broken read never reaches the panel.
+  it('answers an undone next-month change, and refuses an undo rule 105 refuses', async () => {
+    const undone = {
+      id: '0199d0a0-0000-7000-8000-0000000e8021',
+      kind: 'next_add',
+      sentBy: 'student',
+      state: 'accepted',
+      replaced: null,
+      proposed: {
+        slotId: '0199d0a0-0000-7000-8000-0000000e8013',
+        dayOfWeek: 1,
+        startTimeLocal: '18:00',
+      },
+      answerDueAt: null,
+      pausedAt: null,
+      createdAt: '2027-02-03T10:00:00.000Z',
+      closedAt: '2027-02-05T10:00:00.000Z',
+      closeCause: 'accepted',
+      isCounted: true,
+      returnedAt: null,
+      returnedByAdminId: null,
+      returnReason: null,
+      proposedActive: true,
+      undoneAt: '2027-02-06T12:00:00.000Z',
+      undoCause: 'removed_by_student',
+    } as const;
+    const read = { ...READ, requests: [undone] } as unknown as typeof READ;
+    expect(
+      await reader(read).as(VERIFIED).enrollments.timeRequests({ enrollmentId: ENROLLMENT }),
+    ).toEqual(read);
+    for (const broken of [
+      { ...undone, undoCause: null },
+      { ...undone, state: 'refused', closeCause: 'refused_by_receiver' },
+    ]) {
+      const answer = { ...READ, requests: [broken] } as unknown as typeof READ;
+      expect(
+        (
+          await shapeOf(
+            reader(answer).as(VERIFIED).enrollments.timeRequests({ enrollmentId: ENROLLMENT }),
+          )
+        ).code,
+      ).toBe('INTERNAL');
+    }
+  });
 });

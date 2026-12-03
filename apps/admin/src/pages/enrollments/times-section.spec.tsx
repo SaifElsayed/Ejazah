@@ -54,6 +54,8 @@ function request(n: number, more: Partial<AdminTimeRequest> = {}): AdminTimeRequ
     returnedByAdminId: null,
     returnReason: null,
     proposedActive: true,
+    undoneAt: null,
+    undoCause: null,
     ...more,
   };
 }
@@ -283,6 +285,55 @@ describe('006:T045 an enrollment’s times and requests (FR-785)', () => {
       );
     },
   );
+
+  // B-MW lane h (owner-decisions §H 66 (3), (4); the reviewer's edits in runs/b-mw/lane-h/admin-strings.md):
+  // an accepted next-month change the student later undid, with both instants, a badge and its cause;
+  // an accepted one not undone keeps its plain outcome.
+  it('says an accepted next-month change the student undid, with both instants, a badge and the cause', async () => {
+    const undone = request(2, {
+      kind: 'next_add',
+      replaced: null,
+      proposed: time(MON, 1),
+      state: 'accepted',
+      closeCause: 'accepted',
+      undoneAt: '2027-02-06T12:00:00.000Z',
+      undoCause: 'removed_by_student',
+    });
+    const kept = request(1, {
+      kind: 'next_add',
+      replaced: null,
+      state: 'accepted',
+      closeCause: 'accepted',
+    });
+    await inBothLocales(
+      () => open(fakeApi({ ...TIMES, requests: [undone, kept] })),
+      async (t, locale) => {
+        await screen.findByText(t('admin.enrollments.times.title'));
+        const row = within(rowOf(undone.id, locale));
+        expect(
+          row.getByText(
+            t('admin.enrollments.times.outcome.acceptedThenUndone', {
+              accepted: at('2027-02-05T10:00:00.000Z', locale),
+              undone: at('2027-02-06T12:00:00.000Z', locale),
+            }),
+          ),
+        ).toBeTruthy();
+        expect(row.getByText(t('admin.enrollments.times.undoneBadge'))).toBeTruthy();
+        expect(
+          row.getByText(t('admin.enrollments.times.undoCause.removed_by_student')),
+        ).toBeTruthy();
+        const plain = within(rowOf(kept.id, locale));
+        expect(
+          plain.getByText(
+            t('admin.enrollments.times.outcome.accepted', {
+              when: at('2027-02-05T10:00:00.000Z', locale),
+            }),
+          ),
+        ).toBeTruthy();
+        expect(plain.queryByText(t('admin.enrollments.times.undoneBadge'))).toBeNull();
+      },
+    );
+  });
 
   it('shows an administrator’s return with its reason, and who the request counts against', async () => {
     open();

@@ -33,6 +33,7 @@ import {
   requestTitle,
   returnable,
   TIME_STATUS,
+  UNDO_CAUSE,
   weeklyTime,
 } from './words';
 
@@ -174,6 +175,9 @@ function RequestRow({
         {request.proposedActive ? null : (
           <Badge label={t('admin.enrollments.times.proposedInactive')} tone="warning" />
         )}
+        {request.undoCause === null || request.undoCause === undefined ? null : (
+          <Badge label={t('admin.enrollments.times.undoneBadge')} tone="neutral" />
+        )}
       </span>
       <span className="tone-muted">
         {t('admin.enrollments.times.sent', {
@@ -182,6 +186,9 @@ function RequestRow({
         })}
       </span>
       <span>{outcomeOf(request, t, locale, panelZone)}</span>
+      {request.undoCause === null || request.undoCause === undefined ? null : (
+        <span className="tone-muted">{t(UNDO_CAUSE[request.undoCause])}</span>
+      )}
       {request.returnedAt === null ? null : (
         <span>
           {t('admin.enrollments.times.excluded', {

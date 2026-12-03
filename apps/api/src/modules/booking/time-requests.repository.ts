@@ -541,6 +541,9 @@ export async function adminTimeRequestsOf(
     readonly closeCause: $Enums.TimeRequestCloseCause | null;
     readonly returnedByAdminId: string | null;
     readonly returnReason: string | null;
+    // B-MW lane h (§H 66 (3)): the student's undo of an accepted next-month change (rule 105).
+    readonly undoneAt: Date | null;
+    readonly undoCause: TimeRequestUndoCause | null;
   })[]
 > {
   const rows = await tx.enrollmentTimeRequest.findMany({
@@ -562,12 +565,47 @@ export async function adminTimeRequestsOf(
       closeCause: true,
       returnedByAdminId: true,
       returnReason: true,
+      undoneAt: true,
+      undoCause: true,
       createdAt: true,
       replacedEnrollmentSlot: { select: { slotId: true } },
     },
   });
-  return rows.map(({ closeCause, returnedByAdminId, returnReason, ...row }) => {
-    const { enrollmentId: _enrollment, replacedEnrollmentSlotId: _row, ...request } = requestOf(row);
-    return { ...request, closeCause, returnedByAdminId, returnReason };
+  return rows.map(
+    ({ closeCause, returnedByAdminId, returnReason, undoneAt, undoCause, ...row }) => {
+      const {
+        enrollmentId: _enrollment,
+        replacedEnrollmentSlotId: _row,
+        ...request
+      } = requestOf(row);
+      return { ...request, closeCause, returnedByAdminId, returnReason, undoneAt, undoCause };
+    },
+  );
+}
+
+/**
+ * B-MW lane h, Q-h1 (owner-decisions §H 66 (1)): of `slotIds`, each slot an open time request
+ * proposes, with the end of its window (`answer_due_at`; null on a next-month request or a paused
+ * window), for the teacher's schedule. A slot is proposed by one open request at most (the send's
+ * `slot_taken`); were there two, the later end wins and a null (no end) over any. Over
+ * `enrollment_time_requests_proposed_slot_id_idx`, bounded by the teacher's slots. No lock.
+ */
+export async function openRequestHoldsOn(
+  tx: Pick<Client, 'enrollmentTimeRequest'>,
+  slotIds: readonly string[],
+): Promise<ReadonlyMap<string, { readonly until: Date | null }>> {
+  if (slotIds.length === 0) return new Map();
+  const rows = await tx.enrollmentTimeRequest.findMany({
+    where: { proposedSlotId: { in: [...slotIds] }, state: 'open' },
+    orderBy: { id: 'asc' },
+    select: { proposedSlotId: true, answerDueAt: true },
   });
+  const holds = new Map<string, { readonly until: Date | null }>();
+  for (const { proposedSlotId, answerDueAt } of rows) {
+    const seen = holds.get(proposedSlotId)?.until;
+    const kept =
+      seen === null || (seen !== undefined && answerDueAt !== null && answerDueAt <= seen);
+    if (!kept) holds.set(proposedSlotId, { until: answerDueAt });
+  }
+  return holds;
 }

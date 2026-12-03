@@ -12,6 +12,7 @@ import {
   timeRequestParty,
   timeRequestState,
   timeRequestTime,
+  timeRequestUndoCause,
 } from '../time-requests.js';
 
 /** The reason's bounds, `enrollment_time_requests.return_reason`'s (ERD §15 rule 98). */
@@ -141,6 +142,13 @@ export const timeRequestAdminView = z
     returnReason: z.string().nullable(),
     /** Whether the proposed time is still one of the teacher's active times. */
     proposedActive: z.boolean(),
+    /**
+     * B-MW lane h (owner-decisions §H 66 (3); ERD §15 rule 105): when the student undid this accepted
+     * next-month change by removing its time before the renewal opened, and why; null otherwise.
+     * Additive (R-API-9): an older answer omits them.
+     */
+    undoneAt: z.iso.datetime().nullable().exactOptional(),
+    undoCause: timeRequestUndoCause.nullable().exactOptional(),
   })
   .refine(
     ({ returnedAt, returnedByAdminId, returnReason }) =>
@@ -151,7 +159,16 @@ export const timeRequestAdminView = z
   .refine(({ state, closeCause }) => closeCause === null || STATE_OF_CAUSE[closeCause] === state, {
     message: 'a close’s cause agrees with its state (ERD §15 rule 103)',
     path: ['closeCause'],
-  });
+  })
+  .refine(
+    ({ state, kind, undoneAt = null, undoCause = null }) =>
+      (undoneAt === null) === (undoCause === null) &&
+      (undoneAt === null || (state === 'accepted' && kind !== 'swap')),
+    {
+      message: 'an undo is set whole, on an accepted next-month request (ERD §15 rule 105)',
+      path: ['undoneAt'],
+    },
+  );
 
 /**
  * The enrollment's times, current by position then held then replaced, and its requests newest

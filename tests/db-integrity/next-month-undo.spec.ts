@@ -19,6 +19,9 @@
 // 7. The undo's line and the section both parties read carry the cause.
 // 8. A replay of the same key writes nothing again; the undo is never written twice.
 // 9. Once the renewal opened, the undo is refused (the ended enrollment is no longer a subscription).
+// Round 2 (the coordinator's item 1): the undo skip in occupancy's `paidRenewalTimes` (a later
+// enrollment on an undone add's time is no paid renewal: the completed enrollment keeps its time; red
+// under M6) and in `renewalSlotIdsOf` (an open renewal on it does not lock the switch; red under M7).
 //
 // Committed worlds of their own, each with new accounts (next-month.spec.ts's way). The requests'
 // clock is injected (Thursday 25 February 2027, 10:00 in Cairo), inside the section of a month whose
@@ -33,6 +36,7 @@ import {
   createEnrollmentSide,
   createProgrammeServices,
   createRenewals,
+  createTimeRequestAdmin,
   createTimeRequests,
   holdsStore,
   placeHold,
@@ -635,6 +639,33 @@ describe('finding 3 (a1): the record (specs 7 to 9)', () => {
     }
   });
 
+  // B-MW lane h (owner-decisions §H 66 (3)): the administrator's read of the enrollment's requests
+  // shows the undo with its instant and cause, over the real tables (`adminTimeRequestsOf`).
+  it('7b. the administrator reads the undone change with its instant and cause', async () => {
+    const on = await teacher();
+    const world = await subscription(on, ['tue', 'sat']);
+    const requestId = await accepted(world, { kind: 'next_add' }, on.slots.thu);
+    await leave(world, [on.slots.thu]);
+    const admin = createTimeRequestAdmin({
+      idempotency,
+      transactions: {
+        run: <T>(work: (tx: Transaction) => Promise<T>) => database.$transaction(work),
+      },
+      settings,
+      log,
+      clock: async () => NOW,
+    });
+    const read = await database.$transaction((tx) =>
+      admin.timeRequests(tx as Transaction, randomUUID(), { enrollmentId: world.enrollmentId }),
+    );
+    expect(read.requests.find(({ id }) => id === requestId)).toMatchObject({
+      state: 'accepted',
+      closeCause: 'accepted',
+      undoneAt: NOW.toISOString(),
+      undoCause: 'removed_by_student',
+    });
+  });
+
   it('8. a replay of the same key writes nothing again; a new key finds the time gone', async () => {
     const on = await teacher();
     const world = await subscription(on, ['tue', 'sat']);
@@ -657,5 +688,92 @@ describe('finding 3 (a1): the record (specs 7 to 9)', () => {
     expect(await causeOf(leave(world, [on.slots.thu]))).toBe('CONFLICT:not_in_subscription');
     expect(await requestRow(requestId)).toMatchObject({ undoneAt: null });
     expect((await renewalOf(world)).times).toEqual([on.slots.tue, on.slots.sat, on.slots.thu]);
+  });
+});
+
+/**
+ * Round 2 (the coordinator's item 1): a later enrollment of the same student and package, confirmed,
+ * on `time` alone; its programme `active` (a paid renewal, as occupancy reads one) or `offered` with
+ * no assessment and its window open (an open renewal, as `openRenewalOf` reads one).
+ */
+async function laterEnrollmentOn(
+  on: Teacher,
+  world: Subscription,
+  time: keyof Teacher['slots'],
+  programme: 'active' | 'offered',
+) {
+  const days = { sat: 6, mon: 1, tue: 2, thu: 4 } as const;
+  const { id: enrollmentId } = await database.enrollment.create({
+    data: {
+      studentUserId: world.studentId,
+      teacherUserId: on.teacherId,
+      packageId: on.packageId,
+      slotId: on.slots[time],
+      snapshotPricePiasters: 120_000n,
+      snapshotSessionCount: 4,
+      snapshotDurationMinutes: 60,
+      snapshotSubjectId: on.subjectId,
+      snapshotSlotTimezone: CAIRO,
+      snapshotTrack: 'recitation',
+      status: 'confirmed',
+      confirmedAt: new Date('2027-02-25T07:00:00Z'),
+      purchasedAt: new Date('2027-02-25T07:00:00Z'),
+      quotedFirstSessionLocalDate: dateColumnOf('2027-03-04'),
+    },
+    select: { id: true },
+  });
+  await database.enrollmentSlot.create({
+    data: { enrollmentId, slotId: on.slots[time], dayOfWeek: days[time], position: 1 },
+  });
+  await database.programme.create({
+    data: {
+      enrollmentId,
+      state: programme,
+      track: 'recitation',
+      assessmentKind: 'none',
+      teacherSharePercent: 70,
+      assessmentTeacherPercent: 70,
+      halfReleasePercent: null,
+      offeredAt: new Date('2027-02-25T07:00:00Z'),
+      payByAt: new Date('2027-03-07T07:00:00Z'),
+      paymentPlan: 'in_full',
+      renewalEnabled: true,
+    },
+  });
+  return enrollmentId;
+}
+
+describe('finding 3 (a1), round 2: the undone change is no time the ended enrollment renews on', () => {
+  // `slot-occupancy.repository.ts`' `paidRenewalTimes`: a completed enrollment's time is left out only
+  // where its paid renewal does not hold it; a later enrollment on an undone add's time alone is no
+  // renewal of it, so the completed enrollment still holds its own time until its release (M6).
+  it('occupancy: a completed enrollment keeps its time; a later enrollment on its undone add is no paid renewal', async () => {
+    const on = await teacher();
+    const world = await subscription(on, ['sat']);
+    await accepted(world, { kind: 'next_add' }, on.slots.mon);
+    await leave(world, [on.slots.mon]);
+    await database.$transaction((tx: Transaction) =>
+      createEnrollmentSide({ settings }).complete(tx, world.enrollmentId),
+    );
+    await laterEnrollmentOn(on, world, 'mon', 'active');
+    expect(await heldForOthers(on.slots.sat)).toBe(true);
+    expect(await holdOn(on, on.slots.sat)).toBe('SLOT_TAKEN');
+  });
+
+  // `renewals.repository.ts`' `renewalSlotIdsOf`, read by `openRenewalOf`: an open renewal on an
+  // undone add's time alone is no renewal of this enrollment, so its switch is not locked (M7).
+  it('the renewal switch: an open renewal on the undone add’s time alone does not lock it', async () => {
+    const on = await teacher();
+    const world = await subscription(on, ['tue', 'sat']);
+    await accepted(world, { kind: 'next_add' }, on.slots.thu);
+    await leave(world, [on.slots.thu]);
+    await laterEnrollmentOn(on, world, 'thu', 'offered');
+    expect(await causeOf(setRenewal(world, false))).toBe('answered');
+    expect(
+      await database.programme.findUniqueOrThrow({
+        where: { enrollmentId: world.enrollmentId },
+        select: { renewalEnabled: true },
+      }),
+    ).toEqual({ renewalEnabled: false });
   });
 });
