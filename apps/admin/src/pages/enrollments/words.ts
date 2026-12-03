@@ -1,6 +1,6 @@
 // 006:T045 of specs/006-programme (B-MW lane g; SRS DEC-125; FR-785; owner-decisions §C3 23, 24):
 // the words of an enrollment's times and requests: a time's status, a request's kind, state and
-// outcome (every automatic closing in plain words, with its instant), and the administrator's two
+// outcome (every automatic closing in its own words from `close_cause`, with its instant), and the administrator's two
 // refusals' causes. Times print in the enrollment's zone with its city; instants in the panel's.
 import type { StatusTone } from '../../design/components';
 import type { Locale, MessageKey, useT } from '../../i18n';
@@ -72,6 +72,31 @@ export function partyWord(party: AdminTimeRequest['sentBy'], t: Translate): stri
   return t('admin.enrollments.times.party', { party });
 }
 
+/** A refused request's own cause (`close_cause`, §H 59 (2)): the receiver, or the automatic closing. */
+const REFUSED_CAUSE: Readonly<Record<string, MessageKey>> = {
+  closed_enrollment_ended: 'admin.enrollments.times.outcome.closedEnrollmentEnded',
+  closed_time_inactive: 'admin.enrollments.times.outcome.closedTimeInactive',
+  closed_renewal_off: 'admin.enrollments.times.outcome.closedRenewalOff',
+  closed_at_renewal: 'admin.enrollments.times.outcome.closedAtRenewal',
+};
+
+const RECEIVER: Readonly<Record<AdminTimeRequest['sentBy'], AdminTimeRequest['sentBy']>> = {
+  student: 'teacher',
+  teacher: 'student',
+};
+
+function refusedOutcome(request: AdminTimeRequest, when: string, t: Translate): string {
+  if (request.closeCause === 'refused_by_receiver') {
+    return t('admin.enrollments.times.outcome.refusedByReceiver', {
+      party: partyWord(RECEIVER[request.sentBy], t),
+      when,
+    });
+  }
+  const cause = request.closeCause === null ? undefined : REFUSED_CAUSE[request.closeCause];
+  // A row closed before the cause was recorded carries none (ERD §15 rule 103).
+  return t(cause ?? 'admin.enrollments.times.outcome.refusedNoCause', { when });
+}
+
 /** Where the request stands or how it closed, with its instant in the panel's zone. */
 export function outcomeOf(
   request: AdminTimeRequest,
@@ -91,7 +116,7 @@ export function outcomeOf(
     case 'accepted':
       return t('admin.enrollments.times.outcome.accepted', { when: at(request.closedAt) });
     case 'refused':
-      return t('admin.enrollments.times.outcome.refused', { when: at(request.closedAt) });
+      return refusedOutcome(request, at(request.closedAt), t);
     case 'withdrawn':
       return t(
         request.isCounted

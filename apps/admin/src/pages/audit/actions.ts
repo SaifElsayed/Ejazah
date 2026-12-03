@@ -155,6 +155,11 @@ const ACTION_TEXT: Readonly<Record<string, MessageKey>> = {
   // 006:T032 (B-FA; SRS DEC-120, FR-762): the excused release's add and cancel, on the teacher.
   'payout_release.excused_added': 'admin.money.audit.payoutReleaseExcusedAdded',
   'payout_release.excused_cancelled': 'admin.money.audit.payoutReleaseExcusedCancelled',
+  // 006:T045 (B-MW lane g; Q-e1-4, Q-g3; FR-785): on the enrollment, lane e1's cancel and return of
+  // a time request, and the read of its times and requests.
+  'time_request.cancelled': 'admin.audit.actions.timeRequests.cancelled',
+  'time_request.returned': 'admin.audit.actions.timeRequests.returned',
+  'time_requests.viewed': 'admin.audit.actions.timeRequests.viewed',
 };
 
 const TARGET_TEXT: Readonly<Record<AuditRow['targetType'], MessageKey>> = {

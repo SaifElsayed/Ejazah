@@ -6,8 +6,7 @@
 // - Every time: current by position, then held (until when), then replaced (since when), each in
 //   the enrollment's zone with its city.
 // - Every request, newest first: what it asks, who sent it and when, its state, its outcome in plain
-//   words (the automatic closings named: the window's end; a closing as refused names every cause it
-//   may stand for, its own cause in the server's log under the request's number, which is shown), its
+//   words (each automatic closing by its own cause, `close_cause`; the request's number shown), its
 //   count, an administrator's return with its reason, and «الموعد لم يعد متاحًا» when the proposed
 //   time is no longer active.
 // - The actions, each shown only while the server would take it, each a dialog with its reason:

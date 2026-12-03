@@ -48,6 +48,7 @@ function request(n: number, more: Partial<AdminTimeRequest> = {}): AdminTimeRequ
     pausedAt: null,
     createdAt: `2027-02-0${n}T10:00:00.000Z`,
     closedAt: '2027-02-05T10:00:00.000Z',
+    closeCause: 'refused_by_receiver',
     isCounted: true,
     returnedAt: null,
     returnedByAdminId: null,
@@ -60,13 +61,15 @@ function request(n: number, more: Partial<AdminTimeRequest> = {}): AdminTimeRequ
 const OPEN = request(9, {
   state: 'open',
   closedAt: null,
+  closeCause: null,
   answerDueAt: '2027-02-11T10:00:00.000Z',
 });
-const EXPIRED = request(8, { state: 'expired', closedAt: '2027-02-08T10:00:00.000Z' });
+const EXPIRED = request(8, { state: 'expired', closeCause: 'expired', closedAt: '2027-02-08T10:00:00.000Z' });
 const REFUSED = request(7, { sentBy: 'teacher', proposedActive: false });
-const WITHDRAWN_FREE = request(6, { state: 'withdrawn', isCounted: false });
+const WITHDRAWN_FREE = request(6, { state: 'withdrawn', closeCause: 'withdrawn', isCounted: false });
 const RETURNED = request(5, {
   state: 'cancelled',
+  closeCause: 'cancelled_by_admin',
   returnedAt: '2027-02-07T10:00:00.000Z',
   returnedByAdminId: ADMIN,
   returnReason: 'خطأ في التطبيق',
@@ -77,11 +80,13 @@ const NEXT_ADD = request(4, {
   proposed: time(MON, 1),
   state: 'open',
   closedAt: null,
+  closeCause: null,
   answerDueAt: null,
 });
 const PAUSED = request(3, {
   state: 'open',
   closedAt: null,
+  closeCause: null,
   answerDueAt: null,
   pausedAt: '2027-02-03T12:00:00.000Z',
 });
@@ -223,7 +228,8 @@ describe('006:T045 an enrollment’s times and requests (FR-785)', () => {
         const refused = within(rowOf(REFUSED.id, locale));
         expect(
           refused.getByText(
-            t('admin.enrollments.times.outcome.refused', {
+            t('admin.enrollments.times.outcome.refusedByReceiver', {
+              party: t('admin.enrollments.times.party', { party: 'student' }),
               when: at('2027-02-05T10:00:00.000Z', locale),
             }),
           ),
@@ -244,6 +250,29 @@ describe('006:T045 an enrollment’s times and requests (FR-785)', () => {
       },
     );
   });
+
+  it.each([
+    ['closed_enrollment_ended', 'admin.enrollments.times.outcome.closedEnrollmentEnded'],
+    ['closed_time_inactive', 'admin.enrollments.times.outcome.closedTimeInactive'],
+    ['closed_renewal_off', 'admin.enrollments.times.outcome.closedRenewalOff'],
+    ['closed_at_renewal', 'admin.enrollments.times.outcome.closedAtRenewal'],
+    [null, 'admin.enrollments.times.outcome.refusedNoCause'],
+  ] as const)(
+    'names the automatic closing %s in its own words, with no line about the server’s log',
+    async (cause, words) => {
+      await inBothLocales(
+        () => open(fakeApi({ ...TIMES, requests: [request(7, { closeCause: cause })] })),
+        async (t, locale) => {
+          await screen.findByText(t('admin.enrollments.times.title'));
+          const row = rowOf(REQ(7), locale);
+          expect(
+            within(row).getByText(t(words, { when: at('2027-02-05T10:00:00.000Z', locale) })),
+          ).toBeTruthy();
+          expect(row.textContent).not.toContain(locale === 'ar' ? 'سجل الخادم' : 'server log');
+        },
+      );
+    },
+  );
 
   it('shows an administrator’s return with its reason, and who the request counts against', async () => {
     open();
