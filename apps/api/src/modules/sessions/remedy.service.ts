@@ -218,7 +218,7 @@ import {
 } from './remedy-offer.repository.js';
 import { createRemedyOffer, type RemedyOffer } from './remedy-offer.service.js';
 import { remedyViewOf } from './remedy-offer.view.js';
-import { weeklyTimeOn, weeklyTimesOf } from './remedy-weekly-times.js';
+import { heldTimesOf, weeklyTimeOn, weeklyTimesOf } from './remedy-weekly-times.js';
 import {
   chooseMakeup,
   type CounterWrite,
@@ -844,15 +844,17 @@ export function createRemedyServices({
     session: PartySessionRow,
     terms: EnrollmentTerms,
   ): Promise<RemedyView> {
-    const [row, slots] = await Promise.all([
+    const [row, slots, held] = await Promise.all([
       store.viewRowOf(tx, session.id),
       weeklyTimesOf(tx, terms, store.slotOf),
+      // 006:T041 (Q-e1-2): a date on a replaced time still held reads it.
+      heldTimesOf(tx, terms, store.slotOf),
     ]);
     // 006:T039: a proposal shows the start of the time its date falls on (rule 95).
     const slot =
       row?.proposedDate === null || row?.proposedDate === undefined
         ? slots[0]
-        : weeklyTimeOn(slots, calendarDateOf(row.proposedDate));
+        : weeklyTimeOn(slots, calendarDateOf(row.proposedDate), held);
     if (slot === undefined) throw new Error('sessions: an enrollment without its slot');
     const view =
       row === null
@@ -1465,10 +1467,12 @@ export function createRemedyWindows({
             const terms = await enrollments.enrollmentFor(tx, remedy.enrollmentId);
             if (terms === null) throw new Error('sessions: a remedy without its enrollment');
             // 006:T039: the time the proposal's date falls on (ERD §15 rule 95).
-            const slot = weeklyTimeOn(
-              await weeklyTimesOf(tx, terms, store.slotOf),
-              calendarDateOf(remedy.proposedDate),
-            );
+            const [slots, heldTimes] = await Promise.all([
+              weeklyTimesOf(tx, terms, store.slotOf),
+              // 006:T041 (Q-e1-2): a date on a replaced time still held reads it.
+              heldTimesOf(tx, terms, store.slotOf),
+            ]);
+            const slot = weeklyTimeOn(slots, calendarDateOf(remedy.proposedDate), heldTimes);
             const proposal = proposalTime(remedy.proposedDate, slot, terms);
             const retriedUntil = bookingRetriedUntil(
               {

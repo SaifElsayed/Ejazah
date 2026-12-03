@@ -35,6 +35,8 @@ function recorded(answers: {
   };
   const client = {
     enrollmentSlot: { findMany: async () => answers.weeklyTimes ?? [] },
+    // 006:T041 (rule d): the database's clock, read when a replaced row carries a hold.
+    $queryRaw: async () => [{ at: new Date('2026-12-03T00:00:00Z') }],
     enrollment: {
       findUnique: record('enrollment.findUnique', answers.findUnique ?? null),
       updateMany: record('enrollment.updateMany', { count: answers.updateMany ?? 0 }),
@@ -123,6 +125,59 @@ describe('enrollmentTermsById (T008)', () => {
       },
     });
     expect((await enrollmentTermsById(client, id(1)))?.slotIds).toEqual([id(2)]);
+  });
+
+  // 006:T041 (Q-e1-2; owner-decisions §H 59 group 3, §H 61): a time a swap replaced, held while a
+  // session still stands on it, answered apart so a remedy's date on it is read (`weeklyTimeOn`).
+  it('answers the replaced times still held as heldSlotIds, a lapsed one left out (006:T041)', async () => {
+    const LATER = new Date('2999-01-01T00:00:00Z');
+    const row = (
+      slot: number,
+      dayOfWeek: number,
+      replacedAt: Date | null,
+      heldUntilAt: Date | null,
+    ) => ({
+      id: id(10 + slot),
+      enrollmentId: id(1),
+      slotId: id(slot),
+      dayOfWeek,
+      position: 1,
+      replacedAt,
+      heldUntilAt,
+      leavesAt: null,
+    });
+    const { client } = recorded({
+      findUnique: {
+        id: id(1),
+        status: 'confirmed',
+        slotId: id(4),
+        snapshotTrack: 'ijazah_track',
+        snapshotSlotTimezone: 'Africa/Cairo',
+        snapshotDurationMinutes: 60,
+        snapshotSessionCount: 9,
+        programme: null,
+      },
+      weeklyTimes: [row(2, 2, AT, LATER), row(3, 3, AT, AT), row(4, 4, null, null)],
+    });
+    const terms = await enrollmentTermsById(client, id(1));
+    expect(terms?.slotIds).toEqual([id(4)]);
+    expect(terms?.heldSlotIds).toEqual([id(2)]);
+  });
+
+  it('names no heldSlotIds when nothing replaced is held (006:T041)', async () => {
+    const { client } = recorded({
+      findUnique: {
+        id: id(1),
+        status: 'confirmed',
+        slotId: id(2),
+        snapshotTrack: 'recitation',
+        snapshotSlotTimezone: 'Africa/Cairo',
+        snapshotDurationMinutes: 45,
+        snapshotSessionCount: 12,
+        programme: null,
+      },
+    });
+    expect(await enrollmentTermsById(client, id(1))).not.toHaveProperty('heldSlotIds');
   });
 
   // 006:T010 of specs/006-programme (R-501 V-1; B-P2's conflict check, Q-8 (a)): the completion

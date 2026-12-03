@@ -55,12 +55,14 @@ export async function enrollmentTermsById(
     },
   });
   if (row === null) return null;
-  const { current } = await enrollmentTimes(tx, id);
+  const { current, held } = await enrollmentTimes(tx, id);
   return {
     id: row.id,
     status: row.status,
     slotId: row.slotId,
     slotIds: current.length === 0 ? [row.slotId] : current.map(({ slotId }) => slotId),
+    // 006:T041 (Q-e1-2): the replaced times still held, named only when there is one.
+    ...(held.length === 0 ? {} : { heldSlotIds: held.map(({ slotId }) => slotId) }),
     track: row.snapshotTrack,
     timezone: row.snapshotSlotTimezone,
     durationMinutes: row.snapshotDurationMinutes,
