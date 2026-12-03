@@ -159,8 +159,11 @@ jobs:
         run: pnpm test -- --coverage --exclude 'tests/db-integrity/**'
       # B6 — the phone's specs: Jest with jest-expo and React Native Testing Library, the toolchain
       # Expo documents (owner's decision, 2026-10-19); Vitest cannot load React Native.
+      # B-MW (PR #167, 2026-12-03, the owner's word): on the private 2-core runner, jest's default is
+      # one worker, which runs in band, and that one process ran out of heap. Two workers let
+      # jest.config.js's workerIdleMemoryLimit replace a grown worker; both fit in the ~7 GB runner.
       - name: Phone tests (Jest, apps/mobile)
-        run: pnpm --filter @ijazah/mobile test
+        run: pnpm --filter @ijazah/mobile test --maxWorkers=2
 
   stage-3-type-aware-lint-schema-snapshot:
     runs-on: ubuntu-latest

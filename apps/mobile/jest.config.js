@@ -53,4 +53,8 @@ module.exports = {
   transformIgnorePatterns: [
     `node_modules/(?!(?:\\.pnpm/[^/]+/node_modules/)?(${transpiled.join('|')}))`,
   ],
+  // B-MW (PR #167 CI, 2026-12-03, the owner's word): one process kept every file's memory and ran out
+  // of Node's default heap after 120 suites. A worker past 1 GB after a file is replaced. This
+  // applies only with two workers or more, not in band (ci.yml's phone step passes --maxWorkers=2).
+  workerIdleMemoryLimit: '1GB',
 };
