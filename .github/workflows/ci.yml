@@ -13,6 +13,12 @@ on:
   push:
     branches: [develop, main]
 
+# The owner's word (2026-12-03): a new push to a pull request cancels that pull request's run still in
+# progress, so no minutes go to a run already replaced. Runs on develop and main are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   stage-1-typecheck-and-fast-lint:
     runs-on: ubuntu-latest
@@ -159,15 +165,21 @@ jobs:
         run: pnpm test -- --coverage --exclude 'tests/db-integrity/**'
       # B6 — the phone's specs: Jest with jest-expo and React Native Testing Library, the toolchain
       # Expo documents (owner's decision, 2026-10-19); Vitest cannot load React Native.
-      # B-MW (PR #167, 2026-12-03, the owner's word): on the private 2-core runner, jest's default is
-      # one worker, which runs in band, and that one process ran out of heap. Two workers let
-      # jest.config.js's workerIdleMemoryLimit replace a grown worker; both fit in the ~7 GB runner.
+      # B-MW (PR #167, 2026-12-03, the owner's word): one jest process ran out of heap; jest.config.js's
+      # workerIdleMemoryLimit replaces a grown worker (alone enough in jest 30.5.2, PR #167 r6), and
+      # two workers on the 2-core runner add speed; both fit in the ~7 GB runner.
+      # The owner's word (2026-12-03): the phone tests run even when the root suite above failed, so
+      # one run shows both suites' errors. `exec jest`, not `test`: pnpm 9 reads a flag after `test` as its
+      # own option and refused --maxWorkers (PR #167 run 47169172043).
       - name: Phone tests (Jest, apps/mobile)
-        run: pnpm --filter @ijazah/mobile test --maxWorkers=2
+        if: ${{ !cancelled() }}
+        run: pnpm --filter @ijazah/mobile exec jest --maxWorkers=2
 
+  # The owner's word (2026-12-03): stages 3 and 4 wait only for stage 1, beside stage 2, so one run
+  # shows every stage's errors; the build still waits for all three.
   stage-3-type-aware-lint-schema-snapshot:
     runs-on: ubuntu-latest
-    needs: stage-2-unit-and-property-tests
+    needs: stage-1-typecheck-and-fast-lint
     # The schema check reads the live catalogue of a migrated database (T070).
     services:
       postgres:
@@ -274,7 +286,7 @@ jobs:
 
   stage-4-database-integrity-probes:
     runs-on: ubuntu-latest
-    needs: stage-3-type-aware-lint-schema-snapshot
+    needs: stage-1-typecheck-and-fast-lint
     # The probes connect as the application role and clean up as the owner, so both URLs are set
     # (notes under T142 and T065). One probe, `confirmation-retry.spec.ts` (T040), runs a BullMQ
     # queue of its own name, so the job has stage 2's Redis too (PR #120's pipeline, the note under
@@ -332,7 +344,10 @@ jobs:
 
   stage-5-build:
     runs-on: ubuntu-latest
-    needs: stage-4-database-integrity-probes
+    needs:
+      - stage-2-unit-and-property-tests
+      - stage-3-type-aware-lint-schema-snapshot
+      - stage-4-database-integrity-probes
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
