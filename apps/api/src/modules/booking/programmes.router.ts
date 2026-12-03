@@ -45,6 +45,7 @@ import {
   studentProcedure,
   teacherProcedure,
 } from '../../surfaces/procedures.js';
+import { timeRequestsRouter } from './time-requests.router.js';
 
 // The caller the student kind authenticated, never a value computed here (T062).
 const initiation = { key: defaultRateLimits.paymentInitiation, subject: 'caller' } as const;
@@ -132,6 +133,10 @@ export const programmesRouter = createAppRouter({
   ),
 
   // 006:T028 amended (B-FA lane r2): the teacher's renewal switch of one recitation enrollment.
+  // 006:T041 (B-MW lane e1; SRS DEC-123, DEC-125): the mid-subscription swap and the rules of every
+  // time request, either party (`time-requests.router.ts`).
+  timeRequests: timeRequestsRouter,
+
   setRenewal: teacherProcedure({
     admits: 'approved',
     input: programmeSetRenewalInput,

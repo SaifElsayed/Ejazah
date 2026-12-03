@@ -49,6 +49,8 @@ export * from './teacher-dues.js';
 // 006: specs/006-programme (ADR 0024).
 // 006:T003: the `programme` namespace, the ijazah programme's assessment, offer and months.
 export * from './programme.js';
+// 006:T041 (B-MW lane e1; SRS DEC-123, DEC-125): `programme.timeRequests`, the mid-subscription swap.
+export * from './time-requests.js';
 // 003: specs/003-booking (B-MK).
 // 003:T129: the `teacher.makeupTimes` namespace, a teacher's make-up-only times.
 export * from './makeup-times.js';

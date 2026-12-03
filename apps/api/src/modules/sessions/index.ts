@@ -715,3 +715,14 @@ export { scheduledEndingWithin, type SessionToRemind } from './sessions.reposito
 // 003:T129 (SRS DEC-111; the owner's «موافق (أ)» of 2026-11-29): catalog's `MakeupTimeBookings`
 // port's answer, the earliest scheduled make-up booked on each make-up time, bound by `main.ts`.
 export { makeupTimeBookingsOf } from './makeup-time-bookings.repository.js';
+
+// 006:T041 of specs/006-programme (B-MW lane e1; SRS DEC-123; FR-775, FR-776): the mid-subscription
+// swap's read of the enrollment's sessions, the lock on the sessions it moves and the move itself,
+// for booking's time requests (`swap-move.repository.ts`' head).
+export {
+  lockSwapSessions,
+  moveSwapSessions,
+  type SwapSession,
+  type SwapSessionMove,
+  swapSessionsOf,
+} from './swap-move.repository.js';

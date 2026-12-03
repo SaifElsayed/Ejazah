@@ -129,6 +129,9 @@ export function surfaceOf(
     settings: unusedAdminServices.settings,
     // 006:T008 (rule d): the programmes' decision has its own router spec (`booking/programmes-admin.router.spec.ts`).
     programmes: unusedAdminServices.programmes,
+    // 006:T041 (rule d): the time requests' cancel and return have their own router spec
+    // (`booking/time-requests-admin.router.spec.ts`).
+    enrollmentTimeRequests: unusedAdminServices.enrollmentTimeRequests,
   };
   const administration = {
     transactions: transactionsOver(database),

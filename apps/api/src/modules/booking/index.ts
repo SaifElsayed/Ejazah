@@ -631,3 +631,16 @@ export {
   type EnrollmentTimes,
   enrollmentTimes,
 } from './enrollment-slots.repository.js';
+
+// 006:T041 of specs/006-programme (B-MW lane e1; SRS DEC-123, DEC-125; ADR 0028 D3, D4): the time
+// requests. `createTimeRequestAdmin`, the administrator's cancel and return, bound by `main.ts`;
+// `createTimeRequests`' sweep, `expire-time-requests`, bound by `worker.ts` (the user surface's are
+// `createBookingServices`' own).
+export {
+  createTimeRequestAdmin,
+  createTimeRequests,
+  type SweepAction,
+  type TimeRequestAdmin,
+  type TimeRequestServices,
+  type TimeRequestSweep,
+} from './time-requests.service.js';

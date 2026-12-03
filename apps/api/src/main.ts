@@ -747,6 +747,14 @@ const adminServices = {
   // a track's free offer turned on and off and an allowance's correction, keyed on the kind's
   // transaction, the track's fee and numbers read through the settings.
   freeOffers: booking.createFreeOfferAdmin({ idempotency, settings, log }),
+  // 006:T041 of specs/006-programme (B-MW lane e1; SRS DEC-125; owner-decisions §C3 23):
+  // `enrollments.cancelTimeRequest` and `.returnTimeRequest`, keyed on the kind's transaction.
+  enrollmentTimeRequests: booking.createTimeRequestAdmin({
+    idempotency,
+    transactions: { run: (work) => database.$transaction(work) },
+    settings,
+    log,
+  }),
 };
 
 const application = await createApplication({
