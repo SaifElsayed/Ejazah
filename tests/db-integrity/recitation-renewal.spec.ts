@@ -392,7 +392,8 @@ async function renewalOf(on: Teacher, studentId: string) {
           offeredAt: true,
           payByAt: true,
           monthCount: true,
-          level: true,
+          // 006:T046 (rule d; FR-797): the renewal carries the notes, the three words gone.
+          assessmentNotes: true,
           renewalEnabled: true,
         },
       },
@@ -445,7 +446,7 @@ describe('the renewal at the end (006:T028, FR-754; B-FA lane r2: the enrollment
       state: 'offered',
       track: 'recitation',
       monthCount: null,
-      level: 'يحفظ جزء عم',
+      assessmentNotes: 'يحفظ جزء عم',
       renewalEnabled: true,
     });
     const offeredAt = renewal?.programme?.offeredAt ?? new Date(0);

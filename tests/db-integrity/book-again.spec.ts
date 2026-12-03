@@ -281,7 +281,13 @@ async function assessedBefore(
   on: Teacher,
   studentId: string,
   track: PackageTrack = 'recitation',
-  offer?: { readonly notes: string; readonly offeredAt: Date },
+  offer?: {
+    readonly notes: string;
+    readonly offeredAt: Date;
+    /** Its session 1's Cairo date and instant, 09:00 Cairo: one teacher's earlier sessions apart. */
+    readonly sessionDate: Date;
+    readonly sessionStartAt: Date;
+  },
 ): Promise<void> {
   const { id: enrollmentId } = await database.enrollment.create({
     data: {
@@ -314,17 +320,21 @@ async function assessedBefore(
       ...(offer === undefined ? {} : { assessmentNotes: offer.notes, offeredAt: offer.offeredAt }),
     },
   });
+  // 006:T046: each earlier programme of one teacher on its own day (the offer's session 1), so they
+  // never overlap (`sessions_teacher_no_overlap`).
+  const sessionDate = offer?.sessionDate ?? new Date('2026-10-04T00:00:00Z');
+  const sessionStartAt = offer?.sessionStartAt ?? new Date('2026-10-04T07:00:00Z');
   await database.session.create({
     data: {
       enrollmentId,
       teacherUserId: on.teacherId,
       studentUserId: studentId,
       sequenceNumber: 1,
-      scheduledDateLocal: new Date('2026-10-04T00:00:00Z'),
+      scheduledDateLocal: sessionDate,
       scheduledStartTimeLocal: new Date('1970-01-01T09:00:00Z'),
       timezone: CAIRO,
-      scheduledStartAt: new Date('2026-10-04T07:00:00Z'),
-      scheduledEndAt: new Date(addMinutes(new Date('2026-10-04T07:00:00Z'), 30)),
+      scheduledStartAt: sessionStartAt,
+      scheduledEndAt: new Date(addMinutes(sessionStartAt, 30)),
       status: 'done',
     },
   });
@@ -1107,14 +1117,20 @@ describe('booking.programme.bookAgain on the ijazah track (006:T046, FR-791)', (
     await assessedBefore(on, student, 'ijazah_track', {
       notes: 'الملاحظات الأقدم',
       offeredAt: new Date('2026-10-02T00:00:00Z'),
+      sessionDate: new Date('2026-10-01T00:00:00Z'),
+      sessionStartAt: new Date('2026-10-01T06:00:00Z'),
     });
     await assessedBefore(on, student, 'ijazah_track', {
       notes: 'آخر ملاحظات الإجازة',
       offeredAt: new Date('2026-10-05T00:00:00Z'),
+      sessionDate: new Date('2026-10-04T00:00:00Z'),
+      sessionStartAt: new Date('2026-10-04T06:00:00Z'),
     });
     await assessedBefore(await withPackage(on, 'recitation'), student, 'recitation', {
       notes: 'ملاحظات التسميع الأحدث',
       offeredAt: new Date('2026-10-09T00:00:00Z'),
+      sessionDate: new Date('2026-10-08T00:00:00Z'),
+      sessionStartAt: new Date('2026-10-08T06:00:00Z'),
     });
     const { enrollmentId } = await services().bookAgain(studentOf(student), {
       ...(await hold(student, on)),
