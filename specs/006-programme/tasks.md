@@ -1732,7 +1732,7 @@ causes: `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disable
   > **Follow-ups.** (1) A clearer cause for the exactly-4 × N refusal (today `recitation_sessions_above_month`, also
   > for fewer). (2) The renewal's cut times in the admin timeline (the sessions port's `EnrollmentEventKind` and the
   > admin `enrollmentOutcomeKind` with its labels; the outcome reads leave them out today).
-- [ ] T043 [US10] [US11] The student's screens: the booking sheet (1–N times; held vs information said plainly; own
+- [x] T043 [US10] [US11] The student's screens: the booking sheet (1–N times; held vs information said plainly; own
   times faded; others hidden), the enrollment screen's times, request card, «الشهر القادم» section with the quiet
   removal link and the price line, the rate limit's line «حاولت عدة مرات، حاول بعد قليل», the swap notice «من [تاريخ
   أول حصة] ستصبح المواعيد: [القائمة]» with the sessions on the old time marked; the MSA strings approved by the owner
@@ -1741,8 +1741,8 @@ causes: `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disable
   `offer.swaps`; paying is the agreement.)* *(2026-12-03, owner-decisions §H 56, §H 58: the student's offer view shows
   live how the count splits into months and their amounts (40 sessions on 3 times: 3 months of 12 at 2,850, then 4 at
   950, total 9,500; recitation its fixed 4 × N); the booking sheet asks no session count, the preferred length only;
-  the MSA strings to the owner before commit.)*
-- [ ] T044 [US10] [US11] The teacher's screens: the offer's times with remove and the preferences, the schedule's
+  the MSA strings to the owner before commit.)* *(2026-12-03, done in B-MW lane f. Own times faded in the booking sheet: dropped by the reviewer, because the server refuses the student's own time with words; a post-launch row in feature-work.md. The swap notice reads «أول حصة على الموعد الجديد: {date}» (§H 66), from the first session at the new time. Also built, on the owner's words: the switches hide their actions (§H 63), the final removal of a next-only time with its warning and the add-again line (§H 65, §H 69, §H 71), and the return request first (§H 67, §H 70).)*
+- [x] T044 [US10] [US11] The teacher's screens: the offer's times with remove and the preferences, the schedule's
   «محجوز مؤقتًا – طلب في انتظار الرد» colour, the request's accept and refuse, the in-app mark, the next-month notice
   «قلّل الطالب مواعيده للشهر القادم من [3] إلى [2].»; mobile jest. *(2026-12-03, owner-decisions §H 45: the offer
   form's swap, a chosen time replaced by one of the teacher's free regular times (`offerTerms.freeTimes`, a day not
@@ -1750,7 +1750,7 @@ causes: `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disable
   `weekly_times_same_day`, `weekly_times_mixed_zones`, `SLOT_TAKEN`.)* *(2026-12-03, owner-decisions §H 56, §H 58: the
   offer form shows live how the count splits into months and their amounts as the teacher sets it (40 sessions on 3
   times: 3 months of 12 at 2,850, then 4 at 950, total 9,500); recitation shows its fixed 4 × N, not chosen; the
-  student's preference shown is the length only; the MSA strings to the owner before commit.)*
+  student's preference shown is the length only; the MSA strings to the owner before commit.)* *(2026-12-03, done in B-MW lanes f and h. The held time is marked by the caption «محجوز مؤقتًا – طلب في انتظار الرد» (DEC-125's mark); its own colour is on the design-revision list, by the reviewer's ruling. The offer form's months amounts use the assessment as paid, hidden while unknown.)*
 - [x] T045 [US11] The administrator: the enrollment detail lists every time (current, held, replaced) and every request
   with its outcome; cancel an open request and return one to a party's count, each with a reason, audited; every
   refusal and automatic action readable (ids, cause); admin specs.
