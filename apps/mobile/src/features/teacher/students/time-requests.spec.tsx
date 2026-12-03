@@ -222,6 +222,30 @@ describe('the next-month notice (006:T044; FR-779, §C2 16)', () => {
     });
   });
 
+  // Lane e2's `nextMonth` (time-requests.service.ts #nextTimes): `times` are the carried times (the
+  // current ones with the accepted next-month requests applied) less `leaving`, and `leaving` only
+  // current times. So `times` + `leaving` is the month the student reduced from, an accepted add in it.
+  it('an accepted next-month add counts in the month he reduced from: 3 to 2', async () => {
+    // Current: sunday and thursday; monday added for the next month; thursday leaving.
+    requests['nextMonth']!.query.mockResolvedValue(
+      section({ times: [sunday, monday], leaving: [thursday.slotId] }),
+    );
+    await renderIn('rtl', notice());
+    expect(
+      await screen.findByText(ar('weeklyTimes.nextMonth.teacherReduced', { from: 3, to: 2 })),
+    ).toBeTruthy();
+  });
+
+  it('a cap lowered after the reduction: «to» is the times the renewal keeps, not those it cuts', async () => {
+    requests['nextMonth']!.query.mockResolvedValue(
+      section({ times: [sunday, tuesday, monday], cap: 2, cut: [monday.slotId], leaving: [thursday.slotId] }),
+    );
+    await renderIn('rtl', notice());
+    expect(
+      await screen.findByText(ar('weeklyTimes.nextMonth.teacherReduced', { from: 4, to: 2 })),
+    ).toBeTruthy();
+  });
+
   it.each<[string, Parameters<typeof section>[0]]>([
     ['no time leaving', { leaving: [] }],
     ['the section not shown', { shown: false }],
