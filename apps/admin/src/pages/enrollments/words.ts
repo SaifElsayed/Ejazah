@@ -47,14 +47,24 @@ export function weeklyTime(time: WeeklyTime, zone: string, t: Translate, locale:
   });
 }
 
-/** What a request asks: a swap, a next-month swap or a next-month add. */
+/**
+ * What a request asks: a swap, a next-month swap or a next-month add; §H 67, a return to `proposed`
+ * from the swap it names (`returned`, found in the same list), its new time freed.
+ */
 export function requestTitle(
   request: AdminTimeRequest,
   zone: string,
   t: Translate,
   locale: Locale,
+  returned?: AdminTimeRequest,
 ): string {
   const proposed = weeklyTime(request.proposed, zone, t, locale);
+  if (request.kind === 'next_return' && returned !== undefined) {
+    return t('admin.enrollments.times.kind.nextReturn', {
+      old: proposed,
+      new: weeklyTime(returned.proposed, zone, t, locale),
+    });
+  }
   if (request.replaced === null) {
     return t('admin.enrollments.times.kind.nextAdd', { new: proposed });
   }
@@ -116,12 +126,16 @@ export function outcomeOf(
         : t('admin.enrollments.times.outcome.due', { when: at(request.answerDueAt) });
     case 'accepted':
       // B-MW lane h (§H 66 (3)): an accepted next-month change the student later undid (rule 105).
-      return request.undoneAt === null
-        ? t('admin.enrollments.times.outcome.accepted', { when: at(request.closedAt) })
-        : t('admin.enrollments.times.outcome.acceptedThenUndone', {
-            accepted: at(request.closedAt),
-            undone: at(request.undoneAt),
-          });
+      if (request.undoneAt === null) {
+        return t('admin.enrollments.times.outcome.accepted', { when: at(request.closedAt) });
+      }
+      // §H 67: a swap the teacher's accept of the student's return undid.
+      return t(
+        request.undoCause === 'returned_by_request'
+          ? 'admin.enrollments.times.outcome.acceptedThenReturned'
+          : 'admin.enrollments.times.outcome.acceptedThenUndone',
+        { accepted: at(request.closedAt), undone: at(request.undoneAt) },
+      );
     case 'refused':
       return refusedOutcome(request, at(request.closedAt), t);
     case 'withdrawn':
@@ -142,6 +156,7 @@ export function outcomeOf(
 export const UNDO_CAUSE: Readonly<Record<NonNullable<AdminTimeRequest['undoCause']>, MessageKey>> =
   {
     removed_by_student: 'admin.enrollments.times.undoCause.removed_by_student',
+    returned_by_request: 'admin.enrollments.times.undoCause.returned_by_request',
   };
 
 /** Whether the administrator may return it: closed, counted and not returned yet (T041's refusals). */

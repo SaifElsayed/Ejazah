@@ -205,6 +205,9 @@ export const TIME_REQUEST_SETTINGS = {
 /** Finding 3 (a1): the cause of the student's undo of an accepted next-month change (rule 105). */
 const UNDO_CAUSE = 'removed_by_student' satisfies TimeRequestUndoCause;
 
+/** §H 67 (lane h): the cause of a swap undone by the teacher's accept of the student's return. */
+const RETURN_CAUSE = 'returned_by_request' satisfies TimeRequestUndoCause;
+
 /** The two suspensions that pause a request's window (DEC-125). */
 const SUSPENSIONS = ['teacher_suspended', 'student_suspended'] as const;
 
@@ -233,7 +236,9 @@ type Refusal =
   | 'next_month_cutoff_passed'
   | 'weekly_times_above_cap'
   | 'next_leaving_student_only'
-  | 'next_times_none_kept';
+  | 'next_times_none_kept'
+  | 'next_return_not_returnable'
+  | 'next_return_student_only';
 
 /** What the requests read and write, over the owners' entries (catalog, sessions, moderation). */
 export interface TimeRequestStore {
@@ -472,6 +477,13 @@ export const NEXT_MONTH_SETTINGS = {
 
 type NextKind = 'next_add' | 'next_swap';
 
+/** §H 67: what the return's two steps carry from their procedure. */
+interface ReturnContext {
+  readonly terms: RequestTerms;
+  readonly ids: Ids;
+  readonly live: Live;
+}
+
 /** The settings a next-month call reads. */
 interface NextTerms {
   readonly sectionDays: number;
@@ -626,6 +638,8 @@ class TimeRequests
         if (now.getTime() >= this.#graceEndOf(request, terms).getTime()) {
           throw this.#refused(ids, 'time_request_grace_passed');
         }
+        // §H 67: a return proposes the swap's old time and no other.
+        if (request.kind === 'next_return') throw this.#refused(ids, 'swap_time_not_offered');
         this.#subscribed(enrollment, ids);
         if (request.kind !== 'swap') {
           const nextTerms = await this.#nextTerms();
@@ -731,6 +745,9 @@ class TimeRequests
           userId,
         );
         this.#subscribed(enrollment, ids);
+        if (request.kind === 'next_return') {
+          return this.#acceptReturn(tx, enrollment, request, { terms, ids, now, live });
+        }
         if (request.kind !== 'swap') {
           // DEC-124: an accept after the cut-off stands (the request is open until the opening);
           // it moves no session and writes no weekly time, the renewal opens with it.
@@ -934,6 +951,9 @@ class TimeRequests
       async (tx) => {
         const ids: Ids = { userId, enrollmentId: input.enrollmentId };
         const seen = await this.#partyEnrollment(tx, input.enrollmentId, userId, ids);
+        if (input.kind === 'next_return') {
+          return this.#sendReturn(tx, seen, userId, input, { terms, nextTerms, ids, live });
+        }
         await this.#lockParties(tx, seen, [input.proposedSlotId]);
         const { enrollment, party } = await this.#lockedEnrollment(tx, seen.id, userId, ids);
         if (!(await this.#nextKindEnabled(input.kind))) throw this.#refused(ids, 'feature_off');
@@ -1077,7 +1097,15 @@ class TimeRequests
         const undone = accepted.filter(
           ({ proposedSlotId }) => leaving.has(proposedSlotId) && !own.has(proposedSlotId),
         );
-        await this.#undoNextChanges(tx, undone, now, ids);
+        // §H 67: the swap a return is open on is the teacher's to answer, not undone under it.
+        const open = await this.#store.openRequestOf(tx, enrollment.id);
+        if (
+          open?.kind === 'next_return' &&
+          undone.some(({ requestId }) => requestId === open.returnsRequestId)
+        ) {
+          throw this.#refused(ids, 'time_request_open');
+        }
+        await this.#undoNextChanges(tx, undone, now, ids, UNDO_CAUSE);
         // A swap undone: its old (current) time leaves like any removal.
         const swappedBack = undone.flatMap(({ replacedSlotId }) =>
           replacedSlotId === null ? [] : [replacedSlotId],
@@ -1122,7 +1150,7 @@ class TimeRequests
     const state = nextMonthStateOf(section.window, await this.#clock(tx));
     if (state === 'before') return hidden;
     const slots = await this.#slotsOf(tx, enrollment);
-    const { times, leaving } = await this.#nextTimes(tx, enrollment, slots, false);
+    const { times, leaving, accepted } = await this.#nextTimes(tx, enrollment, slots, false);
     const { kept, cut } = capCutOf(times, terms.cap);
     return {
       shown: true,
@@ -1134,6 +1162,18 @@ class TimeRequests
       cut: cut.map(({ slotId }) => slotId),
       leaving: [...leaving],
       undone: await this.#undoneOf(tx, enrollment, slots),
+      // §H 67: the accepted swaps not undone, each one the student may return from.
+      returnable: accepted.flatMap(({ requestId, kind, replacedSlotId, proposedSlotId }) =>
+        kind === 'next_swap' && replacedSlotId !== null
+          ? [
+              {
+                requestId,
+                from: timeOf(this.#slotOf(slots, replacedSlotId)),
+                to: timeOf(this.#slotOf(slots, proposedSlotId)),
+              },
+            ]
+          : [],
+      ),
       ...(await this.#nextPrices(tx, section.source, kept.length)),
     };
   }
@@ -1444,10 +1484,24 @@ class TimeRequests
     };
     if (seen === null) throw this.#notFound(ids);
     const enrollmentSeen = await this.#partyEnrollment(tx, seen.enrollmentId, userId, ids);
-    await this.#lockParties(tx, enrollmentSeen, [...slotIds, seen.proposedSlotId]);
+    // §H 67 (kernel.md's T042 row): a return's swap, its new time beside the old, its row with the
+    // return's, in id order; read again under the locks by the accept.
+    const swapSeen =
+      seen.returnsRequestId === null
+        ? null
+        : await this.#store.requestOf(tx, seen.returnsRequestId);
+    await this.#lockParties(tx, enrollmentSeen, [
+      ...slotIds,
+      seen.proposedSlotId,
+      ...(swapSeen === null ? [] : [swapSeen.proposedSlotId]),
+    ]);
     await this.#store.lockRows(tx, 'programmes', [enrollmentSeen.id]);
     await this.#store.lockRows(tx, 'enrollments', [enrollmentSeen.id]);
-    await this.#store.lockRows(tx, 'enrollment_time_requests', [requestId]);
+    await this.#store.lockRows(
+      tx,
+      'enrollment_time_requests',
+      [requestId, ...(seen.returnsRequestId === null ? [] : [seen.returnsRequestId])].sort(),
+    );
     const [enrollment, request] = await Promise.all([
       this.#store.enrollmentOf(tx, enrollmentSeen.id),
       this.#store.requestOf(tx, requestId),
@@ -1774,6 +1828,160 @@ class TimeRequests
     );
   }
 
+  // ---- the return (§H 67) ---------------------------------------------------------------------
+
+  /**
+   * §H 67 (B-MW lane h; runs/b-mw/lane-h/return-request-plan.md): the student's return from an
+   * accepted next-month swap to the time it replaced. kernel.md's order (T042's row as amended):
+   * `users` (both), the two slots (the old one proposed, the swap's new one), `programmes`,
+   * `enrollments`, then the swap's row; under them the student alone, the swap's switch, one open
+   * request, the count and the wait, the cut-off, and the swap still returnable.
+   */
+  async #sendReturn(
+    tx: Transaction,
+    seen: RequestEnrollment,
+    userId: string,
+    input: Omit<TimeRequestSendNextInput, 'idempotencyKey'>,
+    { terms, nextTerms, ids, live }: ReturnContext & { readonly nextTerms: NextTerms },
+  ): Promise<TimeRequestOutput> {
+    const swapId = input.returnsRequestId;
+    const swapSeen = swapId === undefined ? null : await this.#store.requestOf(tx, swapId);
+    await this.#lockParties(tx, seen, [
+      input.proposedSlotId,
+      ...(swapSeen === null ? [] : [swapSeen.proposedSlotId]),
+    ]);
+    const { enrollment, party } = await this.#lockedEnrollment(tx, seen.id, userId, ids);
+    if (swapId !== undefined) await this.#store.lockRows(tx, 'enrollment_time_requests', [swapId]);
+    if (party !== 'student') throw this.#refused(ids, 'next_return_student_only');
+    if (!(await this.#swapEnabled())) throw this.#refused(ids, 'feature_off');
+    if ((await this.#store.openRequestOf(tx, enrollment.id)) !== null) {
+      throw this.#refused(ids, 'time_request_open');
+    }
+    const now = await this.#clock(tx);
+    await this.#waitPassed(tx, enrollment.id, party, terms, now, ids);
+    const section = await this.#nextOpen(tx, enrollment, nextTerms, now, ids, true);
+    const { swap } = await this.#returnChecked(tx, enrollment, ids, {
+      returnsRequestId: swapId,
+      proposedSlotId: input.proposedSlotId,
+      window: section.window,
+      terms: nextTerms,
+    });
+    const paused = await this.#store.suspended(tx, enrollment.id);
+    const requestId = await this.#store.insertRequest(tx, {
+      enrollmentId: enrollment.id,
+      sentBy: party,
+      kind: 'next_return',
+      replacedEnrollmentSlotId: null,
+      proposedSlotId: input.proposedSlotId,
+      returnsRequestId: swap.id,
+      // Open until the renewal opens, as every next-month request (DEC-124).
+      answerDueAt: null,
+      pausedAt: paused ? now : null,
+      createdAt: now,
+    });
+    this.#dependencies.log.info(
+      { ...ids, requestId, kind: 'next_return', returnsRequestId: swap.id, paused, reason: 'sent' },
+      'A time request was sent',
+    );
+    return this.#answered(tx, enrollment, requestId, terms, live);
+  }
+
+  /**
+   * §H 67: the teacher's accept of a return, under `#lockedRequest`'s locks (the swap's row and both
+   * slots among them), the swap read again: it undone (`returned_by_request`), the old time taken back
+   * if marked leaving, the return closed `accepted`. Its new time is freed by the undo (occupancy and
+   * the opening leave undone rows out).
+   */
+  async #acceptReturn(
+    tx: Transaction,
+    enrollment: RequestEnrollment,
+    request: TimeRequestRow,
+    { terms, ids, now, live }: ReturnContext & { readonly now: Date },
+  ): Promise<TimeRequestOutput> {
+    const nextTerms = await this.#nextTerms();
+    const section = await this.#nextOpen(tx, enrollment, nextTerms, now, ids, false);
+    const { swap, old } = await this.#returnChecked(tx, enrollment, ids, {
+      returnsRequestId: request.returnsRequestId ?? undefined,
+      proposedSlotId: request.proposedSlotId,
+      window: section.window,
+      terms: nextTerms,
+    });
+    await this.#undoNextChanges(
+      tx,
+      [
+        {
+          requestId: swap.id,
+          kind: 'next_swap',
+          replacedSlotId: old.id,
+          proposedSlotId: swap.proposedSlotId,
+        },
+      ],
+      now,
+      ids,
+      RETURN_CAUSE,
+    );
+    const current = await this.#store.currentTimes(tx, enrollment.id);
+    const leavesAt = current.find(({ slotId }) => slotId === old.id)?.leavesAt ?? null;
+    if (leavesAt !== null) {
+      await this.#store.markLeaving(tx, enrollment.id, {
+        slotIds: current
+          .filter(({ slotId, leavesAt: at }) => at !== null && slotId !== old.id)
+          .map(({ slotId }) => slotId),
+        at: leavesAt,
+      });
+    }
+    await this.#close(tx, request, { state: 'accepted', cause: 'accepted', at: now });
+    this.#dependencies.log.info(
+      { ...ids, kind: 'next_return', returnsRequestId: swap.id, reason: 'accepted' },
+      'A time request was accepted',
+    );
+    return this.#answered(tx, enrollment, request.id, terms, live);
+  }
+
+  /**
+   * §H 67: the swap a return names, read under the locks: this enrollment's accepted `next_swap`, not
+   * undone (a removal of its new time undoes it: `next_return_not_returnable`); the return proposes
+   * its old time (`swap_time_not_offered`), still one of the teacher's active times
+   * (`swap_time_not_offered`) and used by no other enrollment, hold or request in the next month
+   * (`SLOT_TAKEN`).
+   */
+  async #returnChecked(
+    tx: Transaction,
+    enrollment: RequestEnrollment,
+    ids: Ids,
+    proposal: {
+      readonly returnsRequestId: string | undefined;
+      readonly proposedSlotId: string;
+      readonly window: NextMonthWindow;
+      readonly terms: NextTerms;
+    },
+  ): Promise<{ readonly swap: TimeRequestRow; readonly old: SlotRow }> {
+    const swap =
+      proposal.returnsRequestId === undefined
+        ? null
+        : await this.#store.requestOf(tx, proposal.returnsRequestId);
+    if (
+      swap === null ||
+      swap.enrollmentId !== enrollment.id ||
+      swap.kind !== 'next_swap' ||
+      swap.state !== 'accepted' ||
+      swap.undoneAt !== null ||
+      swap.replacedSlotId === null
+    ) {
+      throw this.#refused(ids, 'next_return_not_returnable');
+    }
+    if (proposal.proposedSlotId !== swap.replacedSlotId) {
+      throw this.#refused(ids, 'swap_time_not_offered');
+    }
+    const old = (await this.#slotsOf(tx, enrollment)).get(swap.replacedSlotId);
+    if (old === undefined || !old.isActive) throw this.#refused(ids, 'swap_time_not_offered');
+    const use = (await this.#nextUses(tx, enrollment, [old], proposal.window, proposal.terms)).get(
+      old.id,
+    );
+    if (use !== 'free') throw this.#slotTaken(ids, old.id, use ?? 'slot_taken');
+    return { swap, old };
+  }
+
   // ---- the next month's steps (006:T042) ------------------------------------------------------
 
   async #nextTerms(): Promise<NextTerms> {
@@ -2033,9 +2241,10 @@ class TimeRequests
     changes: readonly AcceptedNextRow[],
     now: Date,
     ids: Ids,
+    cause: TimeRequestUndoCause,
   ): Promise<void> {
     for (const { requestId, kind, proposedSlotId } of changes) {
-      if (!(await this.#store.undoNextChange(tx, requestId, { at: now, cause: UNDO_CAUSE }))) {
+      if (!(await this.#store.undoNextChange(tx, requestId, { at: now, cause }))) {
         throw new Error(
           'timeRequests.nextLeaving: an accepted change read under its lock did not move',
         );
@@ -2046,7 +2255,7 @@ class TimeRequests
           requestId,
           kind,
           slotId: proposedSlotId,
-          cause: UNDO_CAUSE,
+          cause,
           reason: 'next_change_undone',
         },
         'The student undid an accepted next-month change',
@@ -2104,6 +2313,11 @@ class TimeRequests
     const slots = await this.#slotsOf(tx, enrollment);
     const proposed = this.#slotOf(slots, request.proposedSlotId);
     const replaced = request.replacedSlotId === null ? null : slots.get(request.replacedSlotId);
+    // §H 67: a return frees its swap's new time.
+    const returned =
+      request.returnsRequestId === null
+        ? null
+        : await this.#store.requestOf(tx, request.returnsRequestId);
     return {
       id: request.id,
       enrollmentId: request.enrollmentId,
@@ -2118,6 +2332,12 @@ class TimeRequests
       createdAt: request.createdAt.toISOString(),
       closedAt: request.closedAt?.toISOString() ?? null,
       proposedActive: proposed.isActive,
+      ...(request.kind === 'next_return'
+        ? {
+            freed:
+              returned === null ? null : timeOf(this.#slotOf(slots, returned.proposedSlotId)),
+          }
+        : {}),
     };
   }
 

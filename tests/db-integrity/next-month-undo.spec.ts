@@ -19,6 +19,9 @@
 // 7. The undo's line and the section both parties read carry the cause.
 // 8. A replay of the same key writes nothing again; the undo is never written twice.
 // 9. Once the renewal opened, the undo is refused (the ended enrollment is no longer a subscription).
+// §H 67 (lane h, round 6): the return from an accepted swap, accepted, refused, the schema's rule
+// 106 and rule 105 amended, the races against a booking of the new time and a deactivation of the
+// old one, and the administrator's read (the describe at the end).
 // Round 2 (the coordinator's item 1): the undo skip in occupancy's `paidRenewalTimes` (a later
 // enrollment on an undone add's time is no paid renewal: the completed enrollment keeps its time; red
 // under M6) and in `renewalSlotIdsOf` (an open renewal on it does not lock the switch; red under M7).
@@ -777,5 +780,250 @@ describe('finding 3 (a1), round 2: the undone change is no time the ended enroll
         select: { renewalEnabled: true },
       }),
     ).toEqual({ renewalEnabled: false });
+  });
+});
+
+// §H 67 (B-MW lane h; runs/b-mw/lane-h/return-request-plan.md, spec 8; owner-decisions §H 68; ERD §15
+// rule 106; kernel.md's T042 row as amended): the student's return from an accepted next-month swap,
+// over the real tables. Tuesday swapped for Thursday next month (accepted), then returned.
+describe('§H 67: the return request over the real tables (spec 8, races 6 and 7)', () => {
+  /** Tuesday swapped for Thursday next month, accepted: the world and the swap's id. */
+  async function swapped() {
+    const on = await teacher();
+    const world = await subscription(on, ['tue', 'sat']);
+    const swapId = await accepted(
+      world,
+      { kind: 'next_swap', replacedSlotId: on.slots.tue },
+      on.slots.thu,
+    );
+    return { on, world, swapId };
+  }
+  /** The student's return from `swapId`: its request's id. */
+  async function sendReturn(world: Subscription, swapId: string, oldSlotId: string) {
+    const { request } = await requests.sendNext(
+      world.studentId,
+      {
+        enrollmentId: world.enrollmentId,
+        kind: 'next_return',
+        returnsRequestId: swapId,
+        proposedSlotId: oldSlotId,
+        idempotencyKey: KEY(),
+      },
+      noSignal,
+    );
+    return request.id;
+  }
+  const returnRow = (requestId: string) =>
+    database.enrollmentTimeRequest.findUniqueOrThrow({
+      where: { id: requestId },
+      select: { kind: true, state: true, returnsRequestId: true, replacedEnrollmentSlotId: true },
+    });
+
+  it('the accept undoes the swap (returned_by_request): Tuesday renews, Thursday is freed, once', async () => {
+    const { on, world, swapId } = await swapped();
+    const returnId = await sendReturn(world, swapId, on.slots.tue);
+    expect(await returnRow(returnId)).toEqual({
+      kind: 'next_return',
+      state: 'open',
+      returnsRequestId: swapId,
+      replacedEnrollmentSlotId: null,
+    });
+    expect(await heldForOthers(on.slots.thu)).toBe(true);
+    const key = KEY();
+    const once = await requests.accept(
+      world.teacherId,
+      { requestId: returnId, idempotencyKey: key },
+      noSignal,
+    );
+    await expect(
+      requests.accept(world.teacherId, { requestId: returnId, idempotencyKey: key }, noSignal),
+    ).resolves.toEqual(once);
+    expect(
+      await causeOf(
+        requests.accept(world.teacherId, { requestId: returnId, idempotencyKey: KEY() }, noSignal),
+      ),
+    ).toBe('CONFLICT:time_request_not_open');
+    expect(await requestRow(swapId)).toMatchObject({
+      state: 'accepted',
+      undoneAt: NOW,
+      undoCause: 'returned_by_request',
+    });
+    expect(await returnRow(returnId)).toMatchObject({ state: 'accepted' });
+    expect(
+      lines.filter((line) => line.requestId === swapId && line.reason === 'next_change_undone'),
+    ).toHaveLength(1);
+    const section = await requests.nextMonth(world.studentId, { enrollmentId: world.enrollmentId });
+    expect(section.times.map(({ slotId }) => slotId)).toEqual([on.slots.tue, on.slots.sat]);
+    expect(section.returnable).toEqual([]);
+    expect(await leavesOf(world.enrollmentId)).toEqual([
+      { slotId: on.slots.tue, leavesAt: null },
+      { slotId: on.slots.sat, leavesAt: null },
+    ]);
+    expect(await heldForOthers(on.slots.thu)).toBe(false);
+  });
+
+  it('the refuse changes nothing: the swap stays accepted, Thursday stays held', async () => {
+    const { on, world, swapId } = await swapped();
+    const returnId = await sendReturn(world, swapId, on.slots.tue);
+    await requests.refuse(
+      world.teacherId,
+      { requestId: returnId, idempotencyKey: KEY() },
+      noSignal,
+    );
+    expect(await requestRow(swapId)).toMatchObject({ state: 'accepted', undoneAt: null });
+    expect(await heldForOthers(on.slots.thu)).toBe(true);
+  });
+
+  it('the schema refuses a return with no swap, a swap naming one, and returned_by_request on an add (rule 106)', async () => {
+    const { on, world, swapId } = await swapped();
+    const base = {
+      enrollmentId: world.enrollmentId,
+      sentBy: 'student' as const,
+      proposedSlotId: on.slots.tue,
+      state: 'open' as const,
+    };
+    await expect(
+      database.enrollmentTimeRequest.create({ data: { ...base, kind: 'next_return' } }),
+    ).rejects.toThrow(/enrollment_time_requests_returns_check/);
+    const [time] = await leavesOf(world.enrollmentId);
+    const row = await database.enrollmentSlot.findFirstOrThrow({
+      where: { enrollmentId: world.enrollmentId, slotId: time!.slotId },
+      select: { id: true },
+    });
+    await expect(
+      database.enrollmentTimeRequest.create({
+        data: {
+          ...base,
+          kind: 'next_swap',
+          replacedEnrollmentSlotId: row.id,
+          returnsRequestId: swapId,
+        },
+      }),
+    ).rejects.toThrow(/enrollment_time_requests_returns_check/);
+    await expect(
+      database.enrollmentTimeRequest.create({
+        data: {
+          ...base,
+          kind: 'next_add',
+          state: 'accepted',
+          closedAt: NOW,
+          undoneAt: NOW,
+          undoCause: 'returned_by_request',
+        },
+      }),
+    ).rejects.toThrow(/enrollment_time_requests_undone_check/);
+  });
+
+  it('race 7: a booking of Thursday waits on the accept’s locks, then takes the freed time', async () => {
+    const { on, world, swapId } = await swapped();
+    const returnId = await sendReturn(world, swapId, on.slots.tue);
+    let reached!: () => void;
+    let release!: () => void;
+    const atClock = new Promise<void>((resolve) => (reached = resolve));
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let first = true;
+    const gated = requestsWith(async () => {
+      if (!first) return;
+      first = false;
+      reached();
+      await released;
+    });
+    const accept = gated.accept(
+      world.teacherId,
+      { requestId: returnId, idempotencyKey: KEY() },
+      noSignal,
+    );
+    // The accept holds its locks (both accounts, both slots, the programme, the enrollment, the rows).
+    await atClock;
+    const hold = holdOn(on, on.slots.thu);
+    await new Promise((resolve) => setTimeout(resolve, RACE_WINDOW_MS));
+    release();
+    await expect(accept).resolves.toMatchObject({ request: { state: 'accepted' } });
+    expect(await hold).not.toBe('SLOT_TAKEN');
+    expect(
+      await database.slotHold.count({ where: { slotId: on.slots.thu, releasedAt: null } }),
+    ).toBe(1);
+  });
+
+  it('race 6: the teacher’s deactivation of Tuesday waits on the accept; deactivated first, the accept writes nothing', async () => {
+    const { on, world, swapId } = await swapped();
+    const returnId = await sendReturn(world, swapId, on.slots.tue);
+    let reached!: () => void;
+    let release!: () => void;
+    const atClock = new Promise<void>((resolve) => (reached = resolve));
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let first = true;
+    const gated = requestsWith(async () => {
+      if (!first) return;
+      first = false;
+      reached();
+      await released;
+    });
+    const accept = gated.accept(
+      world.teacherId,
+      { requestId: returnId, idempotencyKey: KEY() },
+      noSignal,
+    );
+    await atClock;
+    let deactivatedAt = 0;
+    const deactivation = database.availabilitySlot
+      .update({ where: { id: on.slots.tue }, data: { isActive: false }, select: { id: true } })
+      .then(() => (deactivatedAt = Date.now()));
+    await new Promise((resolve) => setTimeout(resolve, RACE_WINDOW_MS));
+    const releasedAt = Date.now();
+    release();
+    await expect(accept).resolves.toMatchObject({ request: { state: 'accepted' } });
+    await deactivation;
+    expect(deactivatedAt).toBeGreaterThanOrEqual(releasedAt);
+    const first2 = await swapped();
+    const returnId2 = await sendReturn(first2.world, first2.swapId, first2.on.slots.tue);
+    await database.availabilitySlot.update({
+      where: { id: first2.on.slots.tue },
+      data: { isActive: false },
+    });
+    expect(
+      await causeOf(
+        requests.accept(
+          first2.world.teacherId,
+          { requestId: returnId2, idempotencyKey: KEY() },
+          noSignal,
+        ),
+      ),
+    ).toBe('CONFLICT:swap_time_not_offered');
+    expect(await requestRow(first2.swapId)).toMatchObject({ undoneAt: null });
+    expect(await returnRow(returnId2)).toMatchObject({ state: 'open' });
+  });
+
+  it('the administrator reads the return and the swap it undid, with its cause', async () => {
+    const { on, world, swapId } = await swapped();
+    const returnId = await sendReturn(world, swapId, on.slots.tue);
+    await requests.accept(
+      world.teacherId,
+      { requestId: returnId, idempotencyKey: KEY() },
+      noSignal,
+    );
+    const admin = createTimeRequestAdmin({
+      idempotency,
+      transactions: {
+        run: <T>(work: (tx: Transaction) => Promise<T>) => database.$transaction(work),
+      },
+      settings,
+      log,
+      clock: async () => NOW,
+    });
+    const read = await database.$transaction((tx) =>
+      admin.timeRequests(tx as Transaction, randomUUID(), { enrollmentId: world.enrollmentId }),
+    );
+    expect(read.requests.find(({ id }) => id === returnId)).toMatchObject({
+      kind: 'next_return',
+      state: 'accepted',
+      returnsRequestId: swapId,
+      replaced: null,
+    });
+    expect(read.requests.find(({ id }) => id === swapId)).toMatchObject({
+      undoneAt: NOW.toISOString(),
+      undoCause: 'returned_by_request',
+      returnsRequestId: null,
+    });
   });
 });

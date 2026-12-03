@@ -149,6 +149,11 @@ export const timeRequestAdminView = z
      */
     undoneAt: z.iso.datetime().nullable(),
     undoCause: timeRequestUndoCause.nullable(),
+    /**
+     * §H 67 (B-MW lane h; ERD §15 rule 106): on a `next_return`, the accepted swap it returns from (in
+     * the same list); null on the other kinds. Always sent: the panel and the API deploy together.
+     */
+    returnsRequestId: z.uuid().nullable(),
   })
   .refine(
     ({ returnedAt, returnedByAdminId, returnReason }) =>
@@ -163,7 +168,9 @@ export const timeRequestAdminView = z
   .refine(
     ({ state, kind, undoneAt, undoCause }) =>
       (undoneAt === null) === (undoCause === null) &&
-      (undoneAt === null || (state === 'accepted' && kind !== 'swap')),
+      (undoneAt === null ||
+        (state === 'accepted' &&
+          (kind === 'next_swap' || (kind === 'next_add' && undoCause !== 'returned_by_request')))),
     {
       message: 'an undo is set whole, on an accepted next-month request (ERD §15 rule 105)',
       path: ['undoneAt'],

@@ -202,11 +202,13 @@
         "revoked",
         "suspended"
       ],
-      "timeRequestKind": ["next_add", "next_swap", "swap"],
+      "timeRequestKind": ["next_add", "next_return", "next_swap", "swap"],
       "timeRequestNextRefusal": [
         "next_leaving_student_only",
         "next_month_cutoff_passed",
         "next_month_not_open",
+        "next_return_not_returnable",
+        "next_return_student_only",
         "next_times_none_kept",
         "weekly_times_above_cap"
       ],
@@ -228,7 +230,7 @@
         "weekly_times_same_day"
       ],
       "timeRequestState": ["accepted", "cancelled", "expired", "open", "refused", "withdrawn"],
-      "timeRequestUndoCause": ["removed_by_student"],
+      "timeRequestUndoCause": ["removed_by_student", "returned_by_request"],
       "weeklyTimesRefusal": [
         "weekly_times_above_cap",
         "weekly_times_disabled",
@@ -467,9 +469,9 @@
         "refused_by_receiver",
         "withdrawn"
       ],
-      "TimeRequestKind": ["next_add", "next_swap", "swap"],
+      "TimeRequestKind": ["next_add", "next_return", "next_swap", "swap"],
       "TimeRequestState": ["accepted", "cancelled", "expired", "open", "refused", "withdrawn"],
-      "TimeRequestUndoCause": ["removed_by_student"],
+      "TimeRequestUndoCause": ["removed_by_student", "returned_by_request"],
       "UserReportContext": ["chat", "profile", "session"],
       "UserReportStatus": ["actioned", "dismissed", "open"],
       "VerificationCallOutcome": ["suitable", "unsuitable"],
@@ -1798,7 +1800,7 @@
           "$.requests[].kind": {
             "required": true,
             "type": "string",
-            "values": ["next_add", "next_swap", "swap"]
+            "values": ["next_add", "next_return", "next_swap", "swap"]
           },
           "$.requests[].pausedAt": { "required": true, "type": "null|string" },
           "$.requests[].proposed": { "required": true, "type": "object" },
@@ -1813,6 +1815,7 @@
           "$.requests[].returnReason": { "required": true, "type": "null|string" },
           "$.requests[].returnedAt": { "required": true, "type": "null|string" },
           "$.requests[].returnedByAdminId": { "required": true, "type": "null|string" },
+          "$.requests[].returnsRequestId": { "required": true, "type": "null|string" },
           "$.requests[].sentBy": {
             "required": true,
             "type": "string",
@@ -1826,7 +1829,7 @@
           "$.requests[].undoCause": {
             "required": true,
             "type": "null|string",
-            "values": ["removed_by_student"]
+            "values": ["removed_by_student", "returned_by_request"]
           },
           "$.requests[].undoneAt": { "required": true, "type": "null|string" },
           "$.terms": { "required": true, "type": "object" },
@@ -5828,12 +5831,16 @@
           "$.request.closedAt": { "required": true, "type": "null|string" },
           "$.request.createdAt": { "required": true, "type": "string" },
           "$.request.enrollmentId": { "required": true, "type": "string" },
+          "$.request.freed": { "type": "null|object" },
+          "$.request.freed.dayOfWeek": { "required": true, "type": "integer" },
+          "$.request.freed.slotId": { "required": true, "type": "string" },
+          "$.request.freed.startTimeLocal": { "required": true, "type": "string" },
           "$.request.graceEndsAt": { "required": true, "type": "string" },
           "$.request.id": { "required": true, "type": "string" },
           "$.request.kind": {
             "required": true,
             "type": "string",
-            "values": ["next_add", "next_swap", "swap"]
+            "values": ["next_add", "next_return", "next_swap", "swap"]
           },
           "$.request.pausedAt": { "required": true, "type": "null|string" },
           "$.request.proposed": { "required": true, "type": "object" },
@@ -5873,12 +5880,16 @@
           "$.request.closedAt": { "required": true, "type": "null|string" },
           "$.request.createdAt": { "required": true, "type": "string" },
           "$.request.enrollmentId": { "required": true, "type": "string" },
+          "$.request.freed": { "type": "null|object" },
+          "$.request.freed.dayOfWeek": { "required": true, "type": "integer" },
+          "$.request.freed.slotId": { "required": true, "type": "string" },
+          "$.request.freed.startTimeLocal": { "required": true, "type": "string" },
           "$.request.graceEndsAt": { "required": true, "type": "string" },
           "$.request.id": { "required": true, "type": "string" },
           "$.request.kind": {
             "required": true,
             "type": "string",
-            "values": ["next_add", "next_swap", "swap"]
+            "values": ["next_add", "next_return", "next_swap", "swap"]
           },
           "$.request.pausedAt": { "required": true, "type": "null|string" },
           "$.request.proposed": { "required": true, "type": "object" },
@@ -5929,12 +5940,16 @@
           "$.open.closedAt": { "required": true, "type": "null|string" },
           "$.open.createdAt": { "required": true, "type": "string" },
           "$.open.enrollmentId": { "required": true, "type": "string" },
+          "$.open.freed": { "type": "null|object" },
+          "$.open.freed.dayOfWeek": { "required": true, "type": "integer" },
+          "$.open.freed.slotId": { "required": true, "type": "string" },
+          "$.open.freed.startTimeLocal": { "required": true, "type": "string" },
           "$.open.graceEndsAt": { "required": true, "type": "string" },
           "$.open.id": { "required": true, "type": "string" },
           "$.open.kind": {
             "required": true,
             "type": "string",
-            "values": ["next_add", "next_swap", "swap"]
+            "values": ["next_add", "next_return", "next_swap", "swap"]
           },
           "$.open.pausedAt": { "required": true, "type": "null|string" },
           "$.open.proposed": { "required": true, "type": "object" },
@@ -5987,6 +6002,17 @@
           "$.next.sessionPrice_piasters": { "required": true, "type": "integer" },
           "$.next.total_piasters": { "required": true, "type": "integer" },
           "$.opensAt": { "required": true, "type": "null|string" },
+          "$.returnable": { "type": "array" },
+          "$.returnable[]": { "type": "object" },
+          "$.returnable[].from": { "required": true, "type": "object" },
+          "$.returnable[].from.dayOfWeek": { "required": true, "type": "integer" },
+          "$.returnable[].from.slotId": { "required": true, "type": "string" },
+          "$.returnable[].from.startTimeLocal": { "required": true, "type": "string" },
+          "$.returnable[].requestId": { "required": true, "type": "string" },
+          "$.returnable[].to": { "required": true, "type": "object" },
+          "$.returnable[].to.dayOfWeek": { "required": true, "type": "integer" },
+          "$.returnable[].to.slotId": { "required": true, "type": "string" },
+          "$.returnable[].to.startTimeLocal": { "required": true, "type": "string" },
           "$.sendable": { "required": true, "type": "boolean" },
           "$.shown": { "required": true, "type": "boolean" },
           "$.times": { "required": true, "type": "array" },
@@ -5999,7 +6025,7 @@
           "$.undone[].cause": {
             "required": true,
             "type": "string",
-            "values": ["removed_by_student"]
+            "values": ["removed_by_student", "returned_by_request"]
           },
           "$.undone[].kind": {
             "required": true,
@@ -6041,6 +6067,17 @@
           "$.next.sessionPrice_piasters": { "required": true, "type": "integer" },
           "$.next.total_piasters": { "required": true, "type": "integer" },
           "$.opensAt": { "required": true, "type": "null|string" },
+          "$.returnable": { "type": "array" },
+          "$.returnable[]": { "type": "object" },
+          "$.returnable[].from": { "required": true, "type": "object" },
+          "$.returnable[].from.dayOfWeek": { "required": true, "type": "integer" },
+          "$.returnable[].from.slotId": { "required": true, "type": "string" },
+          "$.returnable[].from.startTimeLocal": { "required": true, "type": "string" },
+          "$.returnable[].requestId": { "required": true, "type": "string" },
+          "$.returnable[].to": { "required": true, "type": "object" },
+          "$.returnable[].to.dayOfWeek": { "required": true, "type": "integer" },
+          "$.returnable[].to.slotId": { "required": true, "type": "string" },
+          "$.returnable[].to.startTimeLocal": { "required": true, "type": "string" },
           "$.sendable": { "required": true, "type": "boolean" },
           "$.shown": { "required": true, "type": "boolean" },
           "$.times": { "required": true, "type": "array" },
@@ -6053,7 +6090,7 @@
           "$.undone[].cause": {
             "required": true,
             "type": "string",
-            "values": ["removed_by_student"]
+            "values": ["removed_by_student", "returned_by_request"]
           },
           "$.undone[].kind": {
             "required": true,
@@ -6124,12 +6161,16 @@
           "$.request.closedAt": { "required": true, "type": "null|string" },
           "$.request.createdAt": { "required": true, "type": "string" },
           "$.request.enrollmentId": { "required": true, "type": "string" },
+          "$.request.freed": { "type": "null|object" },
+          "$.request.freed.dayOfWeek": { "required": true, "type": "integer" },
+          "$.request.freed.slotId": { "required": true, "type": "string" },
+          "$.request.freed.startTimeLocal": { "required": true, "type": "string" },
           "$.request.graceEndsAt": { "required": true, "type": "string" },
           "$.request.id": { "required": true, "type": "string" },
           "$.request.kind": {
             "required": true,
             "type": "string",
-            "values": ["next_add", "next_swap", "swap"]
+            "values": ["next_add", "next_return", "next_swap", "swap"]
           },
           "$.request.pausedAt": { "required": true, "type": "null|string" },
           "$.request.proposed": { "required": true, "type": "object" },
@@ -6170,12 +6211,16 @@
           "$.request.closedAt": { "required": true, "type": "null|string" },
           "$.request.createdAt": { "required": true, "type": "string" },
           "$.request.enrollmentId": { "required": true, "type": "string" },
+          "$.request.freed": { "type": "null|object" },
+          "$.request.freed.dayOfWeek": { "required": true, "type": "integer" },
+          "$.request.freed.slotId": { "required": true, "type": "string" },
+          "$.request.freed.startTimeLocal": { "required": true, "type": "string" },
           "$.request.graceEndsAt": { "required": true, "type": "string" },
           "$.request.id": { "required": true, "type": "string" },
           "$.request.kind": {
             "required": true,
             "type": "string",
-            "values": ["next_add", "next_swap", "swap"]
+            "values": ["next_add", "next_return", "next_swap", "swap"]
           },
           "$.request.pausedAt": { "required": true, "type": "null|string" },
           "$.request.proposed": { "required": true, "type": "object" },
@@ -6205,9 +6250,14 @@
           "$": { "type": "object" },
           "$.enrollmentId": { "required": true, "type": "string" },
           "$.idempotencyKey": { "required": true, "type": "string" },
-          "$.kind": { "required": true, "type": "string", "values": ["next_add", "next_swap"] },
+          "$.kind": {
+            "required": true,
+            "type": "string",
+            "values": ["next_add", "next_return", "next_swap"]
+          },
           "$.proposedSlotId": { "required": true, "type": "string" },
-          "$.replacedSlotId": { "type": "string" }
+          "$.replacedSlotId": { "type": "string" },
+          "$.returnsRequestId": { "type": "string" }
         },
         "kind": "mutation",
         "output": {
@@ -6217,12 +6267,16 @@
           "$.request.closedAt": { "required": true, "type": "null|string" },
           "$.request.createdAt": { "required": true, "type": "string" },
           "$.request.enrollmentId": { "required": true, "type": "string" },
+          "$.request.freed": { "type": "null|object" },
+          "$.request.freed.dayOfWeek": { "required": true, "type": "integer" },
+          "$.request.freed.slotId": { "required": true, "type": "string" },
+          "$.request.freed.startTimeLocal": { "required": true, "type": "string" },
           "$.request.graceEndsAt": { "required": true, "type": "string" },
           "$.request.id": { "required": true, "type": "string" },
           "$.request.kind": {
             "required": true,
             "type": "string",
-            "values": ["next_add", "next_swap", "swap"]
+            "values": ["next_add", "next_return", "next_swap", "swap"]
           },
           "$.request.pausedAt": { "required": true, "type": "null|string" },
           "$.request.proposed": { "required": true, "type": "object" },
@@ -6261,12 +6315,16 @@
           "$.request.closedAt": { "required": true, "type": "null|string" },
           "$.request.createdAt": { "required": true, "type": "string" },
           "$.request.enrollmentId": { "required": true, "type": "string" },
+          "$.request.freed": { "type": "null|object" },
+          "$.request.freed.dayOfWeek": { "required": true, "type": "integer" },
+          "$.request.freed.slotId": { "required": true, "type": "string" },
+          "$.request.freed.startTimeLocal": { "required": true, "type": "string" },
           "$.request.graceEndsAt": { "required": true, "type": "string" },
           "$.request.id": { "required": true, "type": "string" },
           "$.request.kind": {
             "required": true,
             "type": "string",
-            "values": ["next_add", "next_swap", "swap"]
+            "values": ["next_add", "next_return", "next_swap", "swap"]
           },
           "$.request.pausedAt": { "required": true, "type": "null|string" },
           "$.request.proposed": { "required": true, "type": "object" },

@@ -253,6 +253,8 @@ function servicesOver(world: World) {
         isCounted: true,
         closedAt: null,
         returnedAt: null,
+        returnsRequestId: null,
+        undoneAt: null,
         createdAt: row.createdAt,
       });
       return REQUEST;
