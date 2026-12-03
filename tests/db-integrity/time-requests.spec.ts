@@ -40,6 +40,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
   bookingSlotsStore,
+  createCatalogUse,
   createEnrollmentSide,
   createTimeRequestAdmin,
   createTimeRequests,
@@ -445,6 +446,29 @@ describe('the swap accepted over the real tables (006:T041, FR-774 to FR-786, §
     expect(await takenForOthers(world.slots.tue)).toBe(false);
     expect(await takenForOthers(world.slots.thu)).toBe(true);
     expect(linesOf(world.enrollmentId)).toEqual(['sent', 'time_swapped', 'accepted']);
+  });
+
+  // Q-h1 of B-MW lane h (owner-decisions §H 66 (1)): the teacher's schedule marks the proposed time
+  // while the request awaits its answer, until its window's end, and no longer once it is answered.
+  it('answers the proposed slot held by the open request until its window ends, then nothing', async () => {
+    const world = await subscription();
+    const use = createCatalogUse({ settings });
+    const holds = () =>
+      database.$transaction(async (tx) =>
+        Object.fromEntries(
+          (await use.requestHoldsOf!(tx as Transaction, [world.slots.thu, world.slots.sat])).entries(),
+        ),
+      );
+    expect(await holds()).toEqual({});
+    const { request } = await requests.send(world.studentId, sendOf(world), noSignal);
+    const { answerDueAt } = await database.enrollmentTimeRequest.findUniqueOrThrow({
+      where: { id: request.id },
+      select: { answerDueAt: true },
+    });
+    expect(answerDueAt).not.toBeNull();
+    expect(await holds()).toEqual({ [world.slots.thu]: { until: answerDueAt } });
+    await requests.accept(world.teacherId, { requestId: request.id, idempotencyKey: SWAP_KEY() }, noSignal);
+    expect(await holds()).toEqual({});
   });
 
   // Round 3 of B-MW lane h (the reviewer's ruling on Q-h3 (b)): `get`'s last swap applies from the

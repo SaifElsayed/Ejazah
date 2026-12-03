@@ -571,3 +571,30 @@ export async function adminTimeRequestsOf(
     return { ...request, closeCause, returnedByAdminId, returnReason };
   });
 }
+
+/**
+ * B-MW lane h, Q-h1 (owner-decisions §H 66 (1)): of `slotIds`, each slot an open time request
+ * proposes, with the end of its window (`answer_due_at`; null on a next-month request or a paused
+ * window), for the teacher's schedule. A slot is proposed by one open request at most (the send's
+ * `slot_taken`); were there two, the later end wins and a null (no end) over any. Over
+ * `enrollment_time_requests_proposed_slot_id_idx`, bounded by the teacher's slots. No lock.
+ */
+export async function openRequestHoldsOn(
+  tx: Pick<Client, 'enrollmentTimeRequest'>,
+  slotIds: readonly string[],
+): Promise<ReadonlyMap<string, { readonly until: Date | null }>> {
+  if (slotIds.length === 0) return new Map();
+  const rows = await tx.enrollmentTimeRequest.findMany({
+    where: { proposedSlotId: { in: [...slotIds] }, state: 'open' },
+    orderBy: { id: 'asc' },
+    select: { proposedSlotId: true, answerDueAt: true },
+  });
+  const holds = new Map<string, { readonly until: Date | null }>();
+  for (const { proposedSlotId, answerDueAt } of rows) {
+    const seen = holds.get(proposedSlotId)?.until;
+    const kept =
+      seen === null || (seen !== undefined && answerDueAt !== null && answerDueAt <= seen);
+    if (!kept) holds.set(proposedSlotId, { until: answerDueAt });
+  }
+  return holds;
+}

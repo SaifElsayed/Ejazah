@@ -7,9 +7,12 @@
 //   - Q-f1: `programme.timeRequests.get`'s enrollment times (current, and replaced but still held,
 //     with their slot ids) and the last accepted swap with the instant it applies from.
 //   - Finding 3 (a1): `programme.timeRequests.nextMonth`'s undone next-month changes, with the cause.
+//   - Q-h1 (owner-decisions §H 66 (1)): `teacherSlot`'s `requestHold`, a time request awaiting its
+//     answer that proposes the slot, with the end of its window (null: open until the renewal opens).
 import { describe, expect, it } from 'vitest';
 
 import { publicConfigOutput } from './platform.js';
+import { teacherSlot } from './slots.js';
 import { timeRequestGetOutput, timeRequestNextMonthOutput } from './time-requests.js';
 
 const SLOT = '0199d0a0-0000-7000-8000-00000000c101';
@@ -142,5 +145,32 @@ describe('programme.timeRequests.nextMonth’s undone changes (finding 3 (a1))',
 
   it('is optional, so an older answer still parses (R-API-9)', () => {
     expect(timeRequestNextMonthOutput.safeParse(section).success).toBe(true);
+  });
+});
+
+describe('teacher.slots.list’s requestHold (Q-h1)', () => {
+  const slot = {
+    id: SLOT,
+    dayOfWeek: 4,
+    startTimeLocal: '18:00',
+    durationMinutes: 60,
+    timezone: 'Africa/Cairo',
+    isActive: true,
+    state: 'free',
+  };
+
+  it('carries a request awaiting its answer with the end of its window, or null', () => {
+    const until = '2026-08-05T10:00:00.000Z';
+    expect(teacherSlot.parse({ ...slot, requestHold: { until } }).requestHold).toStrictEqual({
+      until,
+    });
+    expect(teacherSlot.parse({ ...slot, requestHold: { until: null } }).requestHold).toStrictEqual({
+      until: null,
+    });
+    expect(teacherSlot.safeParse({ ...slot, requestHold: { until: 'x' } }).success).toBe(false);
+  });
+
+  it('is optional, so an older answer still parses (R-API-9)', () => {
+    expect(teacherSlot.parse(slot)).not.toHaveProperty('requestHold');
   });
 });
