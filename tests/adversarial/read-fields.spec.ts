@@ -127,9 +127,14 @@ describe.each(directions)(
       expect(teacher).toMatchObject({ assessmentKind: 'paid', refundRequestOpen: false });
       // 006:T035 (FR-765): and the offer's cap, the teacher's own.
       expect(Object.keys(teacher.offerTerms ?? {}).sort()).toEqual([
+        // 006:T040 (2026-12-03, FR-771, §H 45 and 52): the enrollment's times, the teacher's own free times
+        // for a swap and the student's preferences, all on the teacher's own offer.
+        'freeTimes',
         'maxSessionCount',
+        'preferences',
         'prices',
         'slotMinutes',
+        'times',
       ]);
       for (const stranger of [theirs.student, theirs.teacher, surface.student(requester)]) {
         await expectAnswersAsNonexistent(
