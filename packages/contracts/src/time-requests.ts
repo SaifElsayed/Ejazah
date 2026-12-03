@@ -103,15 +103,16 @@ export const timeRequestEnrollmentTime = timeRequestTime.extend({
 
 /**
  * 006:T043/T044 (Q-f1): the enrollment's last accepted mid-subscription swap: the time it replaced,
- * the time it took, the accept, and the instant it applies from (the accept plus
- * `time_swap_start_hours`, the rule the accept moved the sessions by; the setting as it is now).
+ * the time it took, the accept, and `appliesFrom`, the start of the first session at the new time
+ * (the earliest of the enrollment's sessions, not a make-up, on the new time from the accept on;
+ * round 3, the reviewer's ruling on Q-h3 (b)); null with none (the subscription ends first).
  */
 export const timeRequestLastSwap = z.object({
   requestId: z.uuid(),
   from: timeRequestTime,
   to: timeRequestTime,
   acceptedAt: z.iso.datetime(),
-  appliesFrom: z.iso.datetime(),
+  appliesFrom: z.iso.datetime().nullable(),
 });
 
 export const timeRequestGetOutput = z.object({

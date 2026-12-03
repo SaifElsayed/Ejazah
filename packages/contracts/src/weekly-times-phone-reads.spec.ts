@@ -96,6 +96,14 @@ describe('programme.timeRequests.get’s times and last swap (Q-f1)', () => {
   it('is optional, so an older answer still parses (R-API-9)', () => {
     expect(timeRequestGetOutput.safeParse(base).success).toBe(true);
   });
+
+  // Round 3 (the reviewer's ruling on Q-h3 (b)): the first session at the new time, or null with none.
+  it('carries a last swap with no session at its new time yet: appliesFrom null', () => {
+    expect(
+      timeRequestGetOutput.parse({ ...base, times, lastSwap: { ...lastSwap, appliesFrom: null } })
+        .lastSwap,
+    ).toStrictEqual({ ...lastSwap, appliesFrom: null });
+  });
 });
 
 describe('programme.timeRequests.nextMonth’s undone changes (finding 3 (a1))', () => {

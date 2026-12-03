@@ -447,6 +447,26 @@ describe('the swap accepted over the real tables (006:T041, FR-774 to FR-786, §
     expect(linesOf(world.enrollmentId)).toEqual(['sent', 'time_swapped', 'accepted']);
   });
 
+  // Round 3 of B-MW lane h (the reviewer's ruling on Q-h3 (b)): `get`'s last swap applies from the
+  // first session at the new time, over the real sessions and slots; an administrator's later change
+  // of `time_swap_start_hours` moves nothing shown.
+  it('answers the last swap from the first Thursday session, unmoved by a later setting change', async () => {
+    const world = await subscription();
+    const { request } = await requests.send(world.studentId, sendOf(world), noSignal);
+    await requests.accept(world.teacherId, { requestId: request.id, idempotencyKey: SWAP_KEY() }, noSignal);
+    const first = new Date(weekly(4, '18:00', '2027-02-11', 1)[0]!.startsAt).toISOString();
+    const read = async () =>
+      (await requests.get(world.studentId, { enrollmentId: world.enrollmentId })).lastSwap;
+    expect(await read()).toMatchObject({ requestId: request.id, appliesFrom: first });
+    const was = VALUES.time_swap_start_hours;
+    VALUES.time_swap_start_hours = 168;
+    try {
+      expect((await read())?.appliesFrom).toBe(first);
+    } finally {
+      VALUES.time_swap_start_hours = was;
+    }
+  });
+
   it('keeps a session with a pending cancellation on Tuesday and holds Tuesday until it ends', async () => {
     const world = await subscription();
     const kept = world.sessions['2027-02-16']!;

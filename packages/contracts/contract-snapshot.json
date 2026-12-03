@@ -5906,7 +5906,7 @@
           "$": { "type": "object" },
           "$.lastSwap": { "type": "null|object" },
           "$.lastSwap.acceptedAt": { "required": true, "type": "string" },
-          "$.lastSwap.appliesFrom": { "required": true, "type": "string" },
+          "$.lastSwap.appliesFrom": { "required": true, "type": "null|string" },
           "$.lastSwap.from": { "required": true, "type": "object" },
           "$.lastSwap.from.dayOfWeek": { "required": true, "type": "integer" },
           "$.lastSwap.from.slotId": { "required": true, "type": "string" },

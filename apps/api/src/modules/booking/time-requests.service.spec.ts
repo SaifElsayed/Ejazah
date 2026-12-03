@@ -114,6 +114,8 @@ interface World {
   complaint: string | null;
   suspended: boolean;
   swapEnabled: number;
+  /** Round 3 (Q-h3 (b)): `time_swap_start_hours` as an administrator set it later; 24 when unset. */
+  swapStartHours?: number;
   /** Every lock and write, in order. */
   calls: unknown[][];
   lines: [Readonly<Record<string, unknown>>, string][];
@@ -328,7 +330,11 @@ function servicesOver(world: World) {
     transactions: { run: (work) => work(TX) },
     settings: {
       read: async (key: string) =>
-        key === 'time_change_swap_enabled' ? world.swapEnabled : values[key],
+        key === 'time_change_swap_enabled'
+          ? world.swapEnabled
+          : key === 'time_swap_start_hours' && world.swapStartHours !== undefined
+            ? world.swapStartHours
+            : values[key],
     } as unknown as TimeRequestDependencies['settings'],
     log: {
       info: (fields, message) => world.lines.push([fields, message]),
@@ -952,7 +958,34 @@ describe('006:T043/T044 programme.timeRequests.get’s times and last swap (Q-f1
       },
     ];
     world.swaps = [{ requestId: REQUEST, fromSlotId: TUE, toSlotId: THU, at: ACCEPTED_AT }];
+    // Round 3 (Q-h3 (b)): Tuesday 4 August stays on the old time; the rest moved to Thursday.
+    world.sessions = [
+      ...monthOne().filter(({ dateLocal }) => dateLocal <= '2026-08-04'),
+      ...thursdays('2026-08-13', 3, 7),
+    ];
   }
+
+  /** `count` sessions on Thursday 18:00 from `from`, numbered from `first`. */
+  function thursdays(from: string, count: number, first: number, isMakeup = false): SwapSession[] {
+    return resolveOccurrences(
+      { dayOfWeek: 4 as DayOfWeek, startTimeLocal: '18:00:00', durationMinutes: 60, timezone: TZ },
+      { fromLocalDate: from, count },
+    ).map((occurrence, index) => ({
+      id: `thu${first + index}`,
+      programmeMonth: 1,
+      sequenceNumber: first + index,
+      dateLocal: occurrence.requestedLocalDate,
+      startTimeLocal: occurrence.requestedStartTimeLocal,
+      startsAt: new Date(occurrence.startsAt),
+      endsAt: new Date(occurrence.endsAt),
+      status: 'scheduled',
+      isMakeup,
+      createdAt: new Date('2026-07-30T10:00:00.000Z'),
+    }));
+  }
+
+  /** Thursday 13 August 2026, 18:00 in Cairo: the first session at the new time. */
+  const FIRST_ON_THU = () => thursdays('2026-08-13', 1, 7)[0]!.startsAt.toISOString();
 
   it('answers the current times in position order, then the replaced one still held, with its end', async () => {
     const world = newWorld();
@@ -972,7 +1005,7 @@ describe('006:T043/T044 programme.timeRequests.get’s times and last swap (Q-f1
     ]);
   });
 
-  it('answers the last accepted swap, applying 24 h after the accept, to either party', async () => {
+  it('answers the last accepted swap, applying from the first session at the new time, to either party', async () => {
     const world = newWorld();
     swapped(world);
     world.swaps = [
@@ -989,12 +1022,37 @@ describe('006:T043/T044 programme.timeRequests.get’s times and last swap (Q-f1
       from: { slotId: TUE, dayOfWeek: 2, startTimeLocal: '18:00' },
       to: { slotId: THU, dayOfWeek: 4, startTimeLocal: '18:00' },
       acceptedAt: ACCEPTED_AT.toISOString(),
-      appliesFrom: new Date(addHours(ACCEPTED_AT, 24)).toISOString(),
+      appliesFrom: FIRST_ON_THU(),
     };
     for (const caller of [STUDENT, TEACHER]) {
       const { lastSwap } = await servicesOver(world).get(caller, { enrollmentId: ENROLLMENT });
       expect(lastSwap).toEqual(expected);
     }
+  });
+
+  // Round 3 (the reviewer's ruling on Q-h3 (b)): the accept moved the sessions by the setting as it
+  // was then; an administrator's later change moves none, so the instant shown does not move either.
+  it('keeps appliesFrom when an administrator changes time_swap_start_hours after the accept', async () => {
+    const world = newWorld();
+    swapped(world);
+    const before = (await servicesOver(world).get(STUDENT, { enrollmentId: ENROLLMENT })).lastSwap;
+    world.swapStartHours = 168;
+    const after = (await servicesOver(world).get(STUDENT, { enrollmentId: ENROLLMENT })).lastSwap;
+    expect(before?.appliesFrom).toBe(FIRST_ON_THU());
+    expect(after?.appliesFrom).toBe(FIRST_ON_THU());
+  });
+
+  it('answers appliesFrom null with no session at the new time from the accept on', async () => {
+    const world = newWorld();
+    swapped(world);
+    // A Thursday session before the accept, and a make-up on Thursday after it, are neither.
+    world.sessions = [
+      ...monthOne(),
+      ...thursdays('2026-07-30', 1, 20),
+      ...thursdays('2026-08-13', 1, 21, true),
+    ];
+    const { lastSwap } = await servicesOver(world).get(TEACHER, { enrollmentId: ENROLLMENT });
+    expect(lastSwap).toMatchObject({ requestId: REQUEST, appliesFrom: null });
   });
 
   it('answers no last swap with none accepted, and a renewal’s slot_id alone as its one time', async () => {
