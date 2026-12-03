@@ -104,6 +104,7 @@ function Programme({
         <OfferForm
           terms={programme.offerTerms}
           track={enrollment.summary.track}
+          assessmentPaid={programme.assessmentPaid_piasters ?? null}
           offerDueAt={programme.offerDueAt}
           when={when}
           onSend={actions.offer}

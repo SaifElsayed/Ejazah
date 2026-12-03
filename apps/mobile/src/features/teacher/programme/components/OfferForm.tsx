@@ -22,6 +22,9 @@
 // is the teacher's, and the form shows live how it splits into months of 4N, the last the remainder.
 // The new refusals in their words: `time_not_held`, `times_all_removed`, `swap_time_not_offered`,
 // `weekly_times_same_day`, `weekly_times_mixed_zones`, and `SLOT_TAKEN` (the new time taken).
+// Round 8 (§H 56): each month's amount beside its line, of the rest (the total less the assessment as
+// paid, `programme.get`'s `assessmentPaid_piasters`), as the checkout charges it
+// (`programmeMonthAmount`); unknown (null, or an older server that sends none), no amounts.
 import type {
   PackageTrack,
   ProgrammeOfferTerms,
@@ -33,7 +36,14 @@ import {
   RECITATION_SESSIONS_PER_WEEKLY_TIME,
   SESSION_LENGTHS_MINUTES,
 } from '@ijazah/contracts';
-import { programmeOfferAmounts } from '@ijazah/money';
+import {
+  type Piasters,
+  piasters,
+  programmeMonthAmount,
+  programmeOfferAmounts,
+  shareLeft,
+  toPlainNumber,
+} from '@ijazah/money';
 import { useState } from 'react';
 import { View } from 'react-native';
 
@@ -124,6 +134,7 @@ function OfferText({
 export function OfferForm({
   terms,
   track,
+  assessmentPaid,
   offerDueAt,
   when,
   onSend,
@@ -132,6 +143,8 @@ export function OfferForm({
   readonly terms: ProgrammeOfferTerms | null;
   /** 006:T044: the enrollment's track; a recitation offer's count is 4 × N, not chosen. */
   readonly track: PackageTrack;
+  /** The assessment's fee as paid; null while unknown. */
+  readonly assessmentPaid: number | null;
   /** The offer's deadline (`offerDueAt`), drawn while the server answers one. */
   readonly offerDueAt: string | null;
   /** An instant as a date and a time in the teacher's zone. */
@@ -280,7 +293,15 @@ export function OfferForm({
         </Field>
       )}
       {recitation || sessionCount === null ? null : (
-        <MonthsLines sessionCount={sessionCount} weeklyTimes={weeklyTimes} />
+        <MonthsLines
+          sessionCount={sessionCount}
+          weeklyTimes={weeklyTimes}
+          rest_piasters={
+            amounts === undefined || assessmentPaid === null
+              ? null
+              : shareLeft(amounts.total_piasters, [], piasters(assessmentPaid))
+          }
+        />
       )}
       {amounts === undefined ? null : (
         <Summary
@@ -313,29 +334,59 @@ export function OfferForm({
   );
 }
 
-/** 006:T044 (§H 56): the count split into months as it is typed: the full months, then the last. */
+/**
+ * 006:T044 (§H 56): the count split into months as it is typed: the full months, then the last, each
+ * with its month's amount of the rest while the fee is known.
+ */
 function MonthsLines({
   sessionCount,
   weeklyTimes,
+  rest_piasters,
 }: {
   readonly sessionCount: number;
   readonly weeklyTimes: number;
+  /** The offer's total less the assessment as paid; null while either is unknown. */
+  readonly rest_piasters: Piasters | null;
 }) {
   const t = useT();
+  const locale = useLocale();
   const split = monthsSplitOf(sessionCount, weeklyTimes);
+  const months = split.last === null ? split.fullMonths : split.fullMonths + 1;
+  const amountOf = (month: number) =>
+    rest_piasters === null || toPlainNumber(rest_piasters) === 0
+      ? null
+      : formatPounds(programmeMonthAmount(rest_piasters, sessionCount, month, weeklyTimes), locale);
   return (
     <View style={{ gap: tokens.space['1'] }}>
       {split.fullMonths === 0 ? null : (
-        <Text variant="callout" tone="muted">
-          {t('weeklyTimes.offer.monthsFull', {
+        <MonthLine
+          line={t('weeklyTimes.offer.monthsFull', {
             months: split.fullMonths,
             sessions: split.perMonth,
           })}
-        </Text>
+          amount={amountOf(1)}
+        />
       )}
       {split.last === null ? null : (
-        <Text variant="callout" tone="muted">
-          {t('weeklyTimes.offer.monthsLast', { sessions: split.last })}
+        <MonthLine
+          line={t('weeklyTimes.offer.monthsLast', { sessions: split.last })}
+          amount={amountOf(months)}
+        />
+      )}
+    </View>
+  );
+}
+
+/** A months line, then its month's amount when known. */
+function MonthLine({ line, amount }: { readonly line: string; readonly amount: string | null }) {
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space['2'] }}>
+      <Text variant="callout" tone="muted">
+        {line}
+      </Text>
+      {amount === null ? null : (
+        <Text variant="callout" weight="bold">
+          {amount}
         </Text>
       )}
     </View>

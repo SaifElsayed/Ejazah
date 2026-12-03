@@ -851,6 +851,43 @@ describe('the offer’s weekly times (006:T044)', () => {
     });
   });
 
+  // §H 56 (round 8): each month's amount beside its line, of the rest (the total less the assessment
+  // as paid, `programme.get`'s `assessmentPaid_piasters`), live as the count and the times change:
+  // 40 sessions of 30 minutes at 160 are 6,400; less a 400 fee, 6,000, so 1,800 a month of 12 and 600
+  // for the last 4; on two times, 1,200 a month of 8. Unknown (null) or absent, the amounts hide.
+  it('each month’s amount of the rest, live as the count and the times change', async () => {
+    withTimes();
+    get().mockResolvedValue(programme({ offerTerms: WEEKLY_TERMS, assessmentPaid_piasters: 40_000 }));
+    await inBothDirections(ui, async (_rendered, direction) => {
+      const locale = localeOf(direction);
+      await shown(direction);
+      await typeIn(direction, 'programme.teacher.offer.sessionCount', '40');
+      expect(await screen.findByText(formatPounds(piasters(180_000), locale))).toBeTruthy();
+      expect(screen.getByText(formatPounds(piasters(60_000), locale))).toBeTruthy();
+      await fireEvent.press(removeButtons(direction)[0]!);
+      expect(await screen.findByText(formatPounds(piasters(120_000), locale))).toBeTruthy();
+      expect(screen.queryByText(formatPounds(piasters(180_000), locale))).toBeNull();
+    });
+  });
+
+  it.each<[string, Partial<ProgrammeGetOutput>]>([
+    ['null', { assessmentPaid_piasters: null }],
+    ['absent', {}],
+  ])('no amounts while the fee as paid is %s, the sessions kept', async (_case, paid) => {
+    withTimes();
+    get().mockResolvedValue(programme({ offerTerms: WEEKLY_TERMS, ...paid }));
+    await renderIn('rtl', ui());
+    await shown('rtl');
+    await typeIn('rtl', 'programme.teacher.offer.sessionCount', '40');
+    expect(
+      screen.getByText(ar('weeklyTimes.offer.monthsFull', { months: 3, sessions: 12 })),
+    ).toBeTruthy();
+    // Neither the rest's months nor the whole total's (no fee taken as 0).
+    for (const amount of [180_000, 60_000, 192_000, 64_000]) {
+      expect(screen.queryByText(formatPounds(piasters(amount), 'ar'))).toBeNull();
+    }
+  });
+
   it('says each new refusal in its words', async () => {
     withTimes();
     const words: [Error, string][] = [
