@@ -1148,6 +1148,53 @@ describe('finding 3 (a1): nextLeaving undoes an accepted next-month change', () 
     expect(section).toMatchObject({ times: [{ slotId: SAT }], leaving: [TUE] });
   });
 
+  // PR #167 r1 Major 1 (Saif): a swap's new time removed, its old time stays leaving whatever the
+  // student sends after; only the teacher-answered return brings it back (§H 67).
+  it('a swap undone stays undone: the removal undone again (an empty set) keeps the old time leaving', async () => {
+    const world = newWorld();
+    world.accepted = [
+      { requestId: SWAPPED, kind: 'next_swap', replacedSlotId: TUE, proposedSlotId: THU },
+    ];
+    await servicesOver(world).nextLeaving(STUDENT, LEAVE([THU]));
+    world.calls.length = 0;
+    const section = await servicesOver(world).nextLeaving(STUDENT, LEAVE([]));
+    expect(world.calls.filter(([kind]) => kind === 'markLeaving')).toEqual([
+      ['markLeaving', ENROLLMENT, [TUE], MONTH_END],
+    ]);
+    expect(section).toMatchObject({ times: [{ slotId: SAT }], leaving: [TUE] });
+  });
+
+  it('counts the undone swap’s old time as leaving: the last other time leaving is next_times_none_kept', async () => {
+    const world = newWorld();
+    world.accepted = [
+      { requestId: SWAPPED, kind: 'next_swap', replacedSlotId: TUE, proposedSlotId: THU },
+    ];
+    await servicesOver(world).nextLeaving(STUDENT, LEAVE([THU]));
+    world.calls.length = 0;
+    await expectRefused(world, servicesOver(world).nextLeaving(STUDENT, LEAVE([SAT])), [
+      'CONFLICT',
+      'next_times_none_kept',
+    ]);
+  });
+
+  it('a swap returned by the teacher’s accept (returned_by_request) keeps nothing leaving', async () => {
+    const world = newWorld();
+    world.undone = [
+      {
+        requestId: SWAPPED,
+        kind: 'next_swap',
+        replacedSlotId: TUE,
+        proposedSlotId: THU,
+        undoneAt: NOW,
+        cause: 'returned_by_request',
+      },
+    ];
+    await servicesOver(world).nextLeaving(STUDENT, LEAVE([]));
+    expect(world.calls.filter(([kind]) => kind === 'markLeaving')).toEqual([
+      ['markLeaving', ENROLLMENT, [], MONTH_END],
+    ]);
+  });
+
   it('locks the named slots in id order after both accounts, before the programme and the enrollment (kernel.md)', async () => {
     const world = newWorld();
     world.accepted = [

@@ -516,6 +516,27 @@ describe('finding 3 (a1): an accepted next-month change undone (specs 1 to 4)', 
     expect(await heldForOthers(on.slots.thu)).toBe(false);
   });
 
+  // PR #167 r1 Major 1 (Saif): the removal undone again (an empty set) after a swap's undo.
+  it('3b. a swap undone: the set sent again empty keeps the old time leaving, out of the next month', async () => {
+    const on = await teacher();
+    const world = await subscription(on, ['tue', 'sat']);
+    const requestId = await accepted(
+      world,
+      { kind: 'next_swap', replacedSlotId: on.slots.tue },
+      on.slots.thu,
+    );
+    await leave(world, [on.slots.thu]);
+    const section = await leave(world, []);
+    expect(section).toMatchObject({ leaving: [on.slots.tue] });
+    expect(section.times.map(({ slotId }) => slotId)).toEqual([on.slots.sat]);
+    expect(await leavesOf(world.enrollmentId)).toEqual([
+      { slotId: on.slots.tue, leavesAt: MONTH_END },
+      { slotId: on.slots.sat, leavesAt: null },
+    ]);
+    expect(await requestRow(requestId)).toMatchObject({ undoneAt: NOW, undoCause: 'removed_by_student' });
+    expect(await causeOf(leave(world, [on.slots.sat]))).toBe('CONFLICT:next_times_none_kept');
+  });
+
   it('4. every next-month time leaving, the added one included: next_times_none_kept, nothing written', async () => {
     const on = await teacher();
     const world = await subscription(on, ['tue']);

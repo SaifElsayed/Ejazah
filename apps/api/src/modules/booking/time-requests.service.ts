@@ -1094,7 +1094,19 @@ class TimeRequests
         if ([...leaving].some((slotId) => !next.has(slotId))) {
           throw this.#refused(ids, 'time_not_held');
         }
-        if (carried.every(({ slotId }) => leaving.has(slotId))) {
+        // PR #167 r1 Major 1: a swap the student undid keeps its old time leaving whatever is sent
+        // after; only the teacher's accept of a return brings it back (§H 67, `returned_by_request`).
+        const swappedAway = (await this.#store.undoneNextChanges(tx, enrollment.id)).flatMap(
+          ({ kind, cause, replacedSlotId }) =>
+            kind === 'next_swap' &&
+            cause === UNDO_CAUSE &&
+            replacedSlotId !== null &&
+            own.has(replacedSlotId)
+              ? [replacedSlotId]
+              : [],
+        );
+        const kept = new Set([...leaving, ...swappedAway]);
+        if (carried.every(({ slotId }) => kept.has(slotId))) {
           throw this.#refused(ids, 'next_times_none_kept');
         }
         const undone = accepted.filter(
@@ -1114,8 +1126,11 @@ class TimeRequests
           replacedSlotId === null ? [] : [replacedSlotId],
         );
         const currentLeaving = [
-          ...input.leavingSlotIds.filter((slotId) => own.has(slotId)),
-          ...swappedBack,
+          ...new Set([
+            ...input.leavingSlotIds.filter((slotId) => own.has(slotId)),
+            ...swappedBack,
+            ...swappedAway,
+          ]),
         ];
         await this.#store.markLeaving(tx, enrollment.id, {
           slotIds: currentLeaving,
