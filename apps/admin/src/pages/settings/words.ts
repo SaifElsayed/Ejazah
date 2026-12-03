@@ -89,6 +89,14 @@ export const SWITCH_EFFECTS: Readonly<
       'admin.settings.switch.effects.bookAgainKept',
     ],
   },
+  // 006:T046 (B-MW; FR-793; the owner's A3, §I 50): the ijazah track's own bookAgain switch.
+  ijazah_book_again_enabled: {
+    on: ['admin.settings.switch.effects.ijazahBookAgainShow'],
+    off: [
+      'admin.settings.switch.effects.ijazahBookAgainHide',
+      'admin.settings.switch.effects.bookAgainKept',
+    ],
+  },
 };
 
 /** The groups in the page's order: the contract's. */

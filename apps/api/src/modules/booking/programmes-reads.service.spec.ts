@@ -69,6 +69,9 @@ const OFFER_TERMS = {
 /** 006:T035 (B-FA lane k, rule d; FR-765): the terms as the read shows them, with the offer's cap. */
 const OFFER_TERMS_SHOWN = { ...OFFER_TERMS, maxSessionCount: 200 };
 
+/** 006:T046 (SRS DEC-128): the teacher's «ملاحظات التقييم» at the offer. */
+const NOTES = 'يحفظ جزء عم\nجاهز\nعشرة أشهر';
+
 const VIEW: ProgrammeView = {
   enrollmentId: ENROLLMENT,
   studentUserId: STUDENT,
@@ -78,9 +81,8 @@ const VIEW: ProgrammeView = {
   offerDueAt: new Date('2026-10-02T10:00:00Z'),
   payByAt: new Date('2026-10-03T10:00:00Z'),
   offer: {
-    level: 'يحفظ جزء عم',
-    readiness: 'جاهز',
-    expectedLength: 'عشرة أشهر',
+    // 006:T046 (FR-794): the teacher's notes.
+    assessmentNotes: NOTES,
     offeredAt: new Date('2026-10-01T10:00:00Z'),
     durationMinutes: 45,
     sessionCount: 40,
@@ -229,9 +231,11 @@ describe('programme.get (006:T018, FR-726)', () => {
       offerDueAt: '2026-10-02T10:00:00.000Z',
       payBy: '2026-10-03T10:00:00.000Z',
       offer: {
-        level: 'يحفظ جزء عم',
-        readiness: 'جاهز',
-        expectedLength: 'عشرة أشهر',
+        // 006:T046 (FR-794, FR-797): the notes, each old field carrying them.
+        assessmentNotes: NOTES,
+        level: NOTES,
+        readiness: NOTES,
+        expectedLength: NOTES,
         durationMinutes: 45,
         sessionCount: 40,
         total_piasters: piasters(1_000_000),
@@ -813,9 +817,11 @@ describe('programmes.get (006:T018, FR-727)', () => {
       offerDueAt: '2026-10-02T10:00:00.000Z',
       payBy: '2026-10-03T10:00:00.000Z',
       offer: {
-        level: 'يحفظ جزء عم',
-        readiness: 'جاهز',
-        expectedLength: 'عشرة أشهر',
+        // 006:T046 (FR-794, FR-797): the notes, each old field carrying them.
+        assessmentNotes: NOTES,
+        level: NOTES,
+        readiness: NOTES,
+        expectedLength: NOTES,
         durationMinutes: 45,
         sessionCount: 40,
         total_piasters: piasters(1_000_000),
@@ -1324,5 +1330,85 @@ describe('programme.get’s swaps and free times (006:T040, §H 45)', () => {
     expect(asked).toEqual([[id(901), id(902)]]);
     expect(await readWith(STUDENT, store)).toMatchObject({ offerTerms: null });
     expect(asked).toHaveLength(1);
+  });
+});
+
+// 006:T046 (B-MW; SRS DEC-128; FR-796; the owner's «موافق» on (a), owner-decisions §I 51): the
+// teacher's offer form on a programme booked again (`none`) carries the pair's last notes on the
+// same track, which the form prefills; an offer after an assessment starts empty, the read asked
+// nothing. Red first on the read before the field.
+describe('offerTerms.lastNotes: the pair’s last notes on a programme booked again (006:T046)', () => {
+  const awaiting = (
+    assessmentKind: ProgrammeView['assessmentKind'],
+    track: ProgrammeView['track'],
+  ): ProgrammeView => ({
+    ...VIEW,
+    state: 'awaiting_offer',
+    offer: null,
+    plan: null,
+    monthsPaid: 0,
+    monthCount: null,
+    payByAt: null,
+    assessmentKind,
+    // A `none` programme counts its 24 hours from the booking (FR-761).
+    bookedAt: ASSESSMENT_END,
+    track,
+  });
+
+  it.each(['ijazah_track', 'recitation'] as const)(
+    'answers the pair’s last notes on the %s track, asked with the pair and that track',
+    async (track) => {
+      const asked: unknown[] = [];
+      const store = readStoreOf({
+        viewOf: async () => awaiting('none', track),
+        pairLastNotesOf: async (_tx, pair) => {
+          asked.push(pair);
+          return NOTES;
+        },
+      });
+      expect((await read(TEACHER, { store })).offerTerms?.lastNotes).toBe(NOTES);
+      expect(asked).toEqual([{ studentUserId: STUDENT, teacherUserId: TEACHER, track }]);
+    },
+  );
+
+  it('answers null when the pair has no notes on that track', async () => {
+    const store = readStoreOf({
+      viewOf: async () => awaiting('none', 'ijazah_track'),
+      pairLastNotesOf: async () => null,
+    });
+    const terms = (await read(TEACHER, { store })).offerTerms;
+    expect(terms).not.toBeNull();
+    expect(terms?.lastNotes).toBeNull();
+  });
+
+  it.each(['paid', 'free'] as const)(
+    'carries no last notes after a %s assessment, and asks nothing',
+    async (kind) => {
+      const asked: unknown[] = [];
+      const store = readStoreOf({
+        viewOf: async () => awaiting(kind, 'ijazah_track'),
+        pairLastNotesOf: async (_tx, pair) => {
+          asked.push(pair);
+          return NOTES;
+        },
+      });
+      const terms = (await read(TEACHER, { store })).offerTerms;
+      expect(terms).not.toBeNull();
+      expect(terms).not.toHaveProperty('lastNotes');
+      expect(asked).toEqual([]);
+    },
+  );
+
+  it('never reads the notes for the student', async () => {
+    const asked: unknown[] = [];
+    const store = readStoreOf({
+      viewOf: async () => awaiting('none', 'ijazah_track'),
+      pairLastNotesOf: async (_tx, pair) => {
+        asked.push(pair);
+        return NOTES;
+      },
+    });
+    expect((await read(STUDENT, { store })).offerTerms).toBeNull();
+    expect(asked).toEqual([]);
   });
 });

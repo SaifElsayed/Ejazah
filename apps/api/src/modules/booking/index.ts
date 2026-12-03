@@ -29,7 +29,7 @@ import { openRequestHoldsOn } from './time-requests.repository.js';
 import { transactionsOver } from '../../platform/db/transaction.repository.js';
 import { assessmentOutcome } from '../sessions/index.js';
 import { pairProgrammesOf } from './book-again.repository.js';
-import { bookAgainSwitchOn, heldAnAssessment } from './book-again.service.js';
+import { bookAgainSwitchOn, heldAnAssessment, heldOnTrackOf } from './book-again.service.js';
 
 /**
  * What catalog's `CatalogUse` port asks of booking (T020, R-207), on the caller's transaction:
@@ -148,16 +148,17 @@ export function createDiscoveryServices({
     // B-FA lane x (T030; Q-p4): the profile's `bookAgainOpen`, `bookAgain`'s own pair check over
     // its own reads (`book-again.service.ts`), on a read transaction of its own.
     bookAgain: {
-      heldWith: (studentUserId, teacherUserId) =>
+      // 006:T046 (FR-791, FR-793): per track, on that track's rule and its own switch.
+      heldWith: (studentUserId, teacherUserId, track) =>
         reads.run((tx) =>
           heldAnAssessment(
             tx,
-            { studentUserId, teacherUserId },
+            { studentUserId, teacherUserId, track: heldOnTrackOf(track) },
             { programmesOf: pairProgrammesOf, outcome: assessmentOutcome },
           ),
         ),
       // 006:T033 (FR-763): off, the button hidden, by `bookAgain`'s own switch read.
-      switchOn: () => bookAgainSwitchOn(settings),
+      switchOn: (track) => bookAgainSwitchOn(settings, track),
     },
   });
 }
@@ -607,6 +608,8 @@ export { bookAgainRouter } from './book-again.router.js';
 export {
   BOOK_AGAIN_SETTING,
   bookAgainSwitchOn,
+  // 006:T046 (FR-793): the ijazah track's own switch, a top switch.
+  IJAZAH_BOOK_AGAIN_SETTING,
   type BookAgainServices,
   createBookAgainServices,
   heldAnAssessment,

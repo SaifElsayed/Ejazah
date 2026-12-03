@@ -305,7 +305,7 @@ The fifteen keys of SRS §3.14's rows of 2026-12-02, in the seed after `book_aga
 
 ## B-MW (T046, 2026-12-03): the ijazah track booked again and the assessment's notes
 
-One forward migration, `<stamp>_assessment_notes`, stamped after the last migration of T040–T042. SRS DEC-127,
+One forward migration, `20261203190300_assessment_notes`, stamped after the last migration of T040–T042. SRS DEC-127,
 DEC-128; ERD changelog row 97, §15 rule 101 (rule 78 as amended); spec FR-791 to FR-798; the owner's decisions of
 2026-12-03 (`ejazah-tools\track2\b-mw\owner-decisions.md` §I 46–48). No row is deleted. 57 tables; 60 enums.
 

@@ -199,9 +199,8 @@ export async function offerEnrollmentOf(
 
 /** The offer as it is frozen (R-506): the teacher's words, the programme's times, the snapshot. */
 export interface FrozenOffer {
-  readonly level: string;
-  readonly readiness: string;
-  readonly expectedLength: string;
+  /** 006:T046 (SRS DEC-128; FR-794): the teacher's «ملاحظات التقييم». */
+  readonly assessmentNotes: string;
   readonly offeredAt: Date;
   /** The offer + `programme_pay_rest_hours` (R-505; data-model.md: set at the offer). */
   readonly payByAt: Date;
@@ -230,9 +229,7 @@ export async function writeOffer(
     where: { enrollmentId, state: 'awaiting_offer' },
     data: {
       state: 'offered',
-      level: offer.level,
-      readiness: offer.readiness,
-      expectedLength: offer.expectedLength,
+      assessmentNotes: offer.assessmentNotes,
       offeredAt: offer.offeredAt,
       payByAt: offer.payByAt,
       monthCount: offer.monthCount,
@@ -892,9 +889,8 @@ export async function withdrawOpenItem(
 
 /** The frozen offer as the reads show it (R-506): the teacher's words, N, the length and the total. */
 export interface ProgrammeOfferView {
-  readonly level: string;
-  readonly readiness: string;
-  readonly expectedLength: string;
+  /** 006:T046 (SRS DEC-128; FR-795): the teacher's «ملاحظات التقييم». */
+  readonly assessmentNotes: string;
   readonly offeredAt: Date;
   readonly durationMinutes: number;
   /** The offer's count N, the assessment left out (R-501). */
@@ -934,9 +930,7 @@ export async function programmeViewOf(
       state: true,
       offerDueAt: true,
       payByAt: true,
-      level: true,
-      readiness: true,
-      expectedLength: true,
+      assessmentNotes: true,
       offeredAt: true,
       paymentPlan: true,
       monthsPaid: true,
@@ -962,7 +956,7 @@ export async function programmeViewOf(
     },
   });
   if (row === null) return null;
-  const { enrollment, offeredAt, level, readiness, expectedLength } = row;
+  const { enrollment, offeredAt, assessmentNotes } = row;
   return {
     enrollmentId,
     studentUserId: enrollment.studentUserId,
@@ -973,12 +967,10 @@ export async function programmeViewOf(
     payByAt: row.payByAt,
     // Set together at the offer (R-506), and the snapshot with them: N + 1, the length, the total.
     offer:
-      offeredAt === null || level === null || readiness === null || expectedLength === null
+      offeredAt === null || assessmentNotes === null
         ? null
         : {
-            level,
-            readiness,
-            expectedLength,
+            assessmentNotes,
             offeredAt,
             durationMinutes: enrollment.snapshotDurationMinutes,
             sessionCount: offerSessionCountOf(enrollment.snapshotSessionCount, row.assessmentKind),

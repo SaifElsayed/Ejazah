@@ -150,9 +150,8 @@ function newWorld(): World {
       snapshotSessionCount: 8,
       durationMinutes: 60,
       assessmentKind: 'none',
-      level: null,
-      readiness: null,
-      expectedLength: null,
+      // 006:T046 (rule d): the notes in place of the three.
+      assessmentNotes: null,
       track: 'recitation',
       status: 'confirmed',
       renewalEnabled: true,

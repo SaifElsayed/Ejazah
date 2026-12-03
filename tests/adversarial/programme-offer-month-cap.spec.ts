@@ -298,9 +298,7 @@ async function worldOf(tx: Transaction, requester: Gender, other: Gender) {
 const offerOf = (caller: ReturnType<typeof callerAs>, enrollmentId: string, sessionCount: number) =>
   caller.programme.offer({
     enrollmentId,
-    level: 'يحفظ جزء عم',
-    readiness: 'جاهز',
-    expectedLength: 'شهر',
+    assessmentNotes: 'يحفظ جزء عم',
     durationMinutes: 45,
     sessionCount,
     idempotencyKey: `offer-month-cap-${randomUUID()}`,

@@ -30,6 +30,8 @@ const TIMES = [
 
 const OFFER = {
   enrollmentId: ENROLLMENT,
+  // 006:T046 (rule d): the notes, the old three still accepted.
+  assessmentNotes: 'يحفظ جزء عم، جاهز، عشرة أشهر',
   level: 'يحفظ جزء عم',
   readiness: 'جاهز',
   expectedLength: 'عشرة أشهر',
@@ -168,6 +170,7 @@ describe('programme.offer’s swapped times (006:T040, §H 45)', () => {
       durationMinutes: 45,
     });
     const offer = {
+      assessmentNotes: 'يحفظ جزء عم',
       level: 'يحفظ جزء عم',
       readiness: 'جاهز',
       expectedLength: 'عشرة أشهر',

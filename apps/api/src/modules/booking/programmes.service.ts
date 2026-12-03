@@ -28,8 +28,9 @@
 // `awaiting_offer` on its transaction, once.
 //
 // THE OFFER (006:T007; FR-705, FR-706a; R-505, R-506, R-507; contracts/app-surface.md
-// `programme.offer`). The teacher's offer after the delivered assessment: the student's level,
-// readiness and the programme's expected length (texts), the session length and the count N.
+// `programme.offer`). The teacher's offer after the delivered assessment: the assessment's notes
+// (006:T046, SRS DEC-128: one text replacing the level, the readiness and the expected length), the
+// session length and the count N.
 // - The locks, kernel.md's one order (the owner's settled reading of B-P2's conflict check). The
 //   enrollment is read once with no lock for its teacher; any other caller answers NOT_FOUND, as an
 //   unknown id does. Then the teacher's `users` row, the lock every price writer takes («the
@@ -142,6 +143,7 @@ import {
   sessionsOfEnrollments,
   windowDaysOf,
 } from '../sessions/index.js';
+import { type NotesPair, pairLastNotesOf } from './book-again.repository.js';
 import { ownActiveHold } from './checkout-holds.repository.js';
 import { type HeldOrders, previousCheckout } from './checkout-holds.service.js';
 import { recordEnrollmentEvents } from './enrollment-events.repository.js';
@@ -865,6 +867,11 @@ interface OfferHours {
   readonly payRest: number;
 }
 
+/** 006:T046 (FR-794): the offer as sent, its notes present (`offer`'s check). */
+type OfferSent = Omit<ProgrammeOfferInput, 'idempotencyKey' | 'assessmentNotes'> & {
+  readonly assessmentNotes: string;
+};
+
 class ProgrammeOffers {
   readonly #dependencies: ProgrammeServiceDependencies;
   readonly #store: ProgrammeOfferStore;
@@ -879,9 +886,14 @@ class ProgrammeOffers {
   /** `programme.offer` (this file's head, THE OFFER). */
   async offer(
     teacherUserId: string,
-    { idempotencyKey, ...input }: ProgrammeOfferInput,
+    { idempotencyKey, ...sent }: ProgrammeOfferInput,
     live: Pick<LivePublisher, 'afterCommit'>,
   ): Promise<ProgrammeOfferOutput> {
+    // 006:T046 (FR-794): the contract's refinement requires the notes; a caller that bypassed the
+    // parse is refused the same way, before anything is read.
+    const { assessmentNotes } = sent;
+    if (assessmentNotes === undefined) throw new DomainError('VALIDATION_FAILED');
+    const input: OfferSent = { ...sent, assessmentNotes };
     const { idempotency, settings } = this.#dependencies;
     const [offerHours, payRestHours] = await Promise.all([
       settings.read(PROGRAMME_OFFER_HOURS_SETTING, positiveWhole),
@@ -905,7 +917,7 @@ class ProgrammeOffers {
   async #offerLocked(
     tx: Transaction,
     teacherUserId: string,
-    input: Omit<ProgrammeOfferInput, 'idempotencyKey'>,
+    input: OfferSent,
     hours: OfferHours,
   ): Promise<{ readonly answer: ProgrammeOfferOutput; readonly studentUserId: string }> {
     const store = this.#store;
@@ -1002,9 +1014,9 @@ class ProgrammeOffers {
     // 006:T008 (Q-3 (a) amended): the column holds the last derived deadline.
     await store.writeOfferDue(tx, enrollment.id, window.offerDueAt);
     const moved = await store.writeOffer(tx, enrollment.id, {
-      level: input.level,
-      readiness: input.readiness,
-      expectedLength: input.expectedLength,
+      // 006:T046 (SRS DEC-128; FR-794, FR-797): the notes alone; the old three, which an old build
+      // may still send, are ignored. Required by `offer` above.
+      assessmentNotes: input.assessmentNotes,
       offeredAt: now,
       payByAt,
       // 006:T028 (B-FA; SRS DEC-116, FR-753; ERD §15 rule 92): recitation is paid in full only,
@@ -2513,6 +2525,8 @@ export interface ProgrammeReadStore {
   refundRequestOpen(tx: Transaction, enrollmentId: string): Promise<boolean>;
   /** 006:T040 (§H 45): the offer's swaps, each from the old time to the new. */
   offerSwapsOf(tx: Transaction, enrollmentId: string, offeredAt: Date): Promise<OfferSwapsShown>;
+  /** 006:T046 (FR-796, §I 51): the pair's last notes on the track (`pairLastNotesOf`). */
+  pairLastNotesOf(tx: Transaction, pair: NotesPair): Promise<string | null>;
   /** 006:T040 (§H 45): the teacher's active regular times free now, `exceptSlotIds` left out. */
   freeTimesOf(
     tx: Transaction,
@@ -2672,6 +2686,26 @@ function withOfferCap(
   };
 }
 
+/**
+ * 006:T046 (SRS DEC-128; FR-796; the owner's «موافق» on (a), owner-decisions §I 51): on a programme
+ * booked again (`none`), the offer form's terms with the pair's last notes on the programme's own
+ * track, which the form prefills; an offer after an assessment starts empty, nothing read.
+ */
+async function withLastNotes(
+  tx: Transaction,
+  terms: ProgrammeOfferTerms,
+  view: ProgrammeView,
+  store: ProgrammeReadStore,
+): Promise<ProgrammeOfferTerms> {
+  if (view.assessmentKind !== 'none') return terms;
+  const lastNotes = await store.pairLastNotesOf(tx, {
+    studentUserId: view.studentUserId,
+    teacherUserId: view.teacherUserId,
+    track: view.track,
+  });
+  return { ...terms, lastNotes };
+}
+
 export const programmeReadStore: ProgrammeReadStore = {
   viewOf: programmeViewOf,
   sessionsOf: async (tx, enrollmentId) =>
@@ -2687,6 +2721,7 @@ export const programmeReadStore: ProgrammeReadStore = {
   refundRequestOpen: (tx, enrollmentId) => refundRequestOpenOf(tx, enrollmentId),
   offerSwapsOf: offerSwapsShownOf,
   freeTimesOf,
+  pairLastNotesOf,
 };
 
 /** The account states in which the teacher is unavailable to the student (FR-BOOK-19). */
@@ -2697,9 +2732,12 @@ function offerOf(view: ProgrammeView): ProgrammeGetOutput['offer'] {
   const { offer } = view;
   if (offer === null) return null;
   return {
-    level: offer.level,
-    readiness: offer.readiness,
-    expectedLength: offer.expectedLength,
+    assessmentNotes: offer.assessmentNotes,
+    // 006:T046 (FR-797; the reviewer's ruling of 2026-12-03): still required on the reads, each
+    // carrying the notes' text, so an old build parses and shows them.
+    level: offer.assessmentNotes,
+    readiness: offer.assessmentNotes,
+    expectedLength: offer.assessmentNotes,
     durationMinutes: sessionLengthMinutes.parse(offer.durationMinutes),
     sessionCount: offer.sessionCount,
     total_piasters: offer.total_piasters,
@@ -2814,10 +2852,15 @@ export async function readProgramme(
   const offerTerms =
     isTeacher &&
     (await offerOpen(tx, view, at, dependencies.offerHours, store, dependencies.answerHours))
-      ? await withFreeTimes(
+      ? await withLastNotes(
           tx,
-          withOfferCap(await store.offerTermsOf(tx, enrollmentId), view.track),
-          { teacherUserId: view.teacherUserId, at, store, occupancy: dependencies.occupancy },
+          await withFreeTimes(
+            tx,
+            withOfferCap(await store.offerTermsOf(tx, enrollmentId), view.track),
+            { teacherUserId: view.teacherUserId, at, store, occupancy: dependencies.occupancy },
+          ),
+          view,
+          store,
         )
       : null;
   // 006:T040 (§H 45): the offer's swaps, to both parties.

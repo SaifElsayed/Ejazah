@@ -1116,6 +1116,17 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     'Time request administrator action rate limit (per Administrator, per window; against automated use or an attack)',
     { limit: 30, window_seconds: 3600 },
   ),
+  // 006:T046 (B-MW; SRS §3.14's row of 2026-12-03, DEC-127; FR-793; the owner's A3): the ijazah
+  // track's later package booked with no assessment (`booking.programme.bookAgain`), 0 or 1 as
+  // `book_again_enabled`, on by default; a top switch beside it (settings 148 → 149).
+  ijazah_book_again_enabled: whole(
+    programmeEnabled,
+    'count',
+    'booking',
+    'Programme (ijazah track): a later Package with the same Teacher booked with no assessment turned on (off: the phone hides it and the server refuses a new one; one booked before stays and is paid)',
+    1,
+    { min: 0, max: PROGRAMME_ENABLED_MAX },
+  ),
   session_evaluation_delay_minutes: whole(
     wholeNonNegative,
     'minutes',

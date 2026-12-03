@@ -34,15 +34,20 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   checkedProgrammePay,
   createBookAgainServices,
+  createBookingServices,
   createEnrollmentSide,
   createProgrammeServices,
 } from '../../apps/api/src/modules/booking/index.js';
 import { createChatServices } from '../../apps/api/src/modules/chat/index.js';
 import {
+  assessmentPaidOf,
   type CheckoutServices,
   checkoutOrdersAmong,
   createCheckoutServices,
+  createProgrammePayee,
   payableProgrammeOrderAmong,
+  programmeCardOf,
+  programmeMonthOrdersOf,
   programmeOfferAmountsOf,
 } from '../../apps/api/src/modules/payments/index.js';
 import { ColumnCipher } from '../../apps/api/src/platform/crypto/encryption.js';
@@ -64,6 +69,8 @@ import {
   SettingError,
   type SettingsReader,
 } from '../../apps/api/src/platform/settings/settings-reader.js';
+import type { PackageTrack } from '../../packages/contracts/src/index.js';
+import { programmeMonthAmount, toPlainNumber } from '../../packages/money/src/index.js';
 import { addHours, addMinutes } from '../../packages/time/src/index.js';
 
 const CAIRO = 'Africa/Cairo';
@@ -91,6 +98,13 @@ const SETTINGS: Record<string, unknown> = {
   document_link_ttl_seconds: 300,
   // 006:T033 (FR-763): the booking's own switch, on unless a case turns it off.
   book_again_enabled: 1,
+  // 006:T046 (FR-793): the ijazah track's own switch, on unless a case turns it off.
+  ijazah_book_again_enabled: 1,
+  // 006:T046 (FR-796): `programme.get`'s reads, the prefill's path, as seeded.
+  programme_renew_early_days: 3,
+  programme_stop_request_days: 7,
+  programme_pay_reminder_hours: 12,
+  assessment_not_held_answer_hours: 48,
   // 006:T040 (FR-766): a booking may take several weekly times, the switch on.
   multiple_weekly_times_enabled: 1,
   weekly_times_cap_recitation: 7,
@@ -211,8 +225,8 @@ interface Teacher {
   readonly slotIds: readonly [string, string];
 }
 
-/** An approved, payable teacher with a recitation programme package and two weekly times. */
-async function teacher(): Promise<Teacher> {
+/** An approved, payable teacher with a programme package on `track` (006:T046) and two weekly times. */
+async function teacher(track: PackageTrack = 'recitation'): Promise<Teacher> {
   const teacherId = await person();
   await database.teacherProfile.create({
     data: {
@@ -233,7 +247,7 @@ async function teacher(): Promise<Teacher> {
     data: {
       teacherUserId: teacherId,
       subjectId,
-      track: 'recitation',
+      track,
       isProgramme: true,
       price30Piasters: 20_000n,
       price45Piasters: 25_000n,
@@ -259,8 +273,22 @@ async function teacher(): Promise<Teacher> {
   return { teacherId, packageId, subjectId, slotIds: [await slot(4), await slot(0)] };
 }
 
-/** An earlier recitation programme of the pair on the second weekly time, its session 1 `done`. */
-async function assessedBefore(on: Teacher, studentId: string): Promise<void> {
+/**
+ * An earlier programme of the pair on `track` (006:T046; recitation unless named) on the second weekly
+ * time, its session 1 `done`; `notes` and `offeredAt` its offer's, when given (FR-796's prefill).
+ */
+async function assessedBefore(
+  on: Teacher,
+  studentId: string,
+  track: PackageTrack = 'recitation',
+  offer?: {
+    readonly notes: string;
+    readonly offeredAt: Date;
+    /** Its session 1's Cairo date and instant, 09:00 Cairo: one teacher's earlier sessions apart. */
+    readonly sessionDate: Date;
+    readonly sessionStartAt: Date;
+  },
+): Promise<void> {
   const { id: enrollmentId } = await database.enrollment.create({
     data: {
       studentUserId: studentId,
@@ -272,7 +300,7 @@ async function assessedBefore(on: Teacher, studentId: string): Promise<void> {
       snapshotDurationMinutes: 30,
       snapshotSubjectId: on.subjectId,
       snapshotSlotTimezone: CAIRO,
-      snapshotTrack: 'recitation',
+      snapshotTrack: track,
       status: 'completed',
       confirmedAt: new Date('2026-10-01T07:01:00Z'),
       purchasedAt: new Date('2026-10-01T07:00:00Z'),
@@ -285,23 +313,28 @@ async function assessedBefore(on: Teacher, studentId: string): Promise<void> {
       enrollmentId,
       state: 'closed',
       closedAt: new Date('2026-10-10T00:00:00Z'),
-      track: 'recitation',
+      track,
       teacherSharePercent: 70,
       assessmentTeacherPercent: 70,
-      halfReleasePercent: null,
+      halfReleasePercent: track === 'ijazah_track' ? 25 : null,
+      ...(offer === undefined ? {} : { assessmentNotes: offer.notes, offeredAt: offer.offeredAt }),
     },
   });
+  // 006:T046: each earlier programme of one teacher on its own day (the offer's session 1), so they
+  // never overlap (`sessions_teacher_no_overlap`).
+  const sessionDate = offer?.sessionDate ?? new Date('2026-10-04T00:00:00Z');
+  const sessionStartAt = offer?.sessionStartAt ?? new Date('2026-10-04T07:00:00Z');
   await database.session.create({
     data: {
       enrollmentId,
       teacherUserId: on.teacherId,
       studentUserId: studentId,
       sequenceNumber: 1,
-      scheduledDateLocal: new Date('2026-10-04T00:00:00Z'),
+      scheduledDateLocal: sessionDate,
       scheduledStartTimeLocal: new Date('1970-01-01T09:00:00Z'),
       timezone: CAIRO,
-      scheduledStartAt: new Date('2026-10-04T07:00:00Z'),
-      scheduledEndAt: new Date(addMinutes(new Date('2026-10-04T07:00:00Z'), 30)),
+      scheduledStartAt: sessionStartAt,
+      scheduledEndAt: new Date(addMinutes(sessionStartAt, 30)),
       status: 'done',
     },
   });
@@ -310,10 +343,10 @@ async function assessedBefore(on: Teacher, studentId: string): Promise<void> {
 const studentOf = (id: string) => ({ userId: id, gender: 'female' as RequesterGender });
 
 /** The student's hold of the first weekly time, and what the checkout showed. */
-async function hold(student: string, on: Teacher) {
+async function hold(student: string, on: Teacher, slotId: string = on.slotIds[0]) {
   const held = await checkout.hold(studentOf(student), {
     packageId: on.packageId,
-    slotId: on.slotIds[0],
+    slotId,
     idempotencyKey: `again-hold-${randomUUID()}`,
   });
   const { price_piasters, sessionCount, sessionDurationMinutes, track } = held.summary;
@@ -321,6 +354,22 @@ async function hold(student: string, on: Teacher) {
     holdId: held.holdId,
     quoted: { price_piasters, sessionCount, sessionDurationMinutes, track },
   };
+}
+
+/** A third weekly time of the teacher's, Tuesday 09:00 Cairo, 60 minutes (006:T046). */
+async function tuesdayOf(on: Teacher): Promise<string> {
+  const { id } = await database.availabilitySlot.create({
+    data: {
+      teacherUserId: on.teacherId,
+      dayOfWeek: 2,
+      startTimeLocal: new Date('1970-01-01T09:00:00Z'),
+      durationMinutes: 60,
+      timezone: CAIRO,
+      isActive: true,
+    },
+    select: { id: true },
+  });
+  return id;
 }
 
 function services() {
@@ -436,9 +485,7 @@ describe('booking.programme.bookAgain (006:T028, FR-761)', () => {
         on.teacherId,
         {
           enrollmentId,
-          level: 'يحفظ جزء تبارك',
-          readiness: 'جاهز',
-          expectedLength: 'عشرة أشهر',
+          assessmentNotes: 'يحفظ جزء تبارك',
           durationMinutes: 45,
           sessionCount: 4,
           idempotencyKey: `again-offer-${randomUUID()}`,
@@ -583,9 +630,7 @@ describe('booking.programme.bookAgain (006:T028, FR-761)', () => {
         on.teacherId,
         {
           enrollmentId,
-          level: 'يحفظ جزء تبارك',
-          readiness: 'جاهز',
-          expectedLength: 'شهر',
+          assessmentNotes: 'يحفظ جزء تبارك',
           durationMinutes: 45,
           sessionCount: count,
           idempotencyKey: `again-offer-${randomUUID()}`,
@@ -680,9 +725,7 @@ describe('booking.programme.bookAgain behind book_again_enabled (006:T033, FR-76
       teacherId,
       {
         enrollmentId,
-        level: 'يحفظ جزء تبارك',
-        readiness: 'جاهز',
-        expectedLength: 'عشرة أشهر',
+        assessmentNotes: 'يحفظ جزء تبارك',
         durationMinutes: 45,
         sessionCount: 4,
         idempotencyKey: `again-offer-${randomUUID()}`,
@@ -824,5 +867,279 @@ describe('booking.programme.bookAgain behind book_again_enabled (006:T033, FR-76
         select: { releasedAt: true, enrollmentId: true },
       }),
     ).toEqual({ releasedAt: null, enrollmentId: null });
+  });
+});
+
+// 006:T046 (B-MW; SRS DEC-127, DEC-128; FR-791, FR-793, FR-796; the owner's A1 to A3 and §I 51):
+// the ijazah track booked again over the real tables. Red first under the named mutants s1 (one
+// switch for both tracks), s2 (any track's assessment opens the ijazah track) and p2 (the notes of the
+// other track prefilled).
+describe('booking.programme.bookAgain on the ijazah track (006:T046, FR-791)', () => {
+  /** A second programme package of the teacher's, on `track`, her two weekly times kept. */
+  async function withPackage(on: Teacher, track: PackageTrack): Promise<Teacher> {
+    const { id: packageId } = await database.package.create({
+      data: {
+        teacherUserId: on.teacherId,
+        subjectId: on.subjectId,
+        track,
+        isProgramme: true,
+        price30Piasters: 20_000n,
+        price45Piasters: 25_000n,
+        price60Piasters: 30_000n,
+        isActive: true,
+      },
+      select: { id: true },
+    });
+    return { ...on, packageId };
+  }
+
+  function programmeServices() {
+    return createProgrammeServices({
+      idempotency,
+      settings,
+      amounts: programmeOfferAmountsOf,
+      log: { info: () => undefined },
+    });
+  }
+
+  /** `programme.get` composed as `main.ts` composes it, in test mode. */
+  function programmeGet() {
+    return createBookingServices({
+      database,
+      settings,
+      ijazahRequests: { of: async () => new Map() },
+      idempotency,
+      log: { info: () => undefined },
+      programmeAmounts: programmeOfferAmountsOf,
+      programmeReads: {
+        payee: createProgrammePayee({
+          paymentMode: 'test',
+          cipher: new ColumnCipher(randomBytes(32).toString('base64')),
+        }),
+        monthOrders: programmeMonthOrdersOf,
+        cardOf: programmeCardOf,
+        assessmentPaidOf,
+      },
+    }).programme;
+  }
+
+  async function withSettings<T>(
+    values: Readonly<Record<string, unknown>>,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    const before = Object.fromEntries(Object.keys(values).map((key) => [key, SETTINGS[key]]));
+    Object.assign(SETTINGS, values);
+    try {
+      return await work();
+    } finally {
+      Object.assign(SETTINGS, before);
+    }
+  }
+
+  it('confirms with no order and no session; the programme `none` on the ijazah track, at 70, 70 and the half 25', async () => {
+    const on = await teacher('ijazah_track');
+    const student = await person();
+    await assessedBefore(on, student, 'ijazah_track');
+    const asked = await hold(student, on);
+    expect(asked.quoted.track).toBe('ijazah_track');
+    const { enrollmentId } = await services().bookAgain(studentOf(student), {
+      ...asked,
+      idempotencyKey: `again-${randomUUID()}`,
+    });
+    expect(
+      await database.enrollment.findUniqueOrThrow({
+        where: { id: enrollmentId },
+        select: { status: true },
+      }),
+    ).toEqual({ status: 'confirmed' });
+    expect(await database.payment.count({ where: { enrollmentId } })).toBe(0);
+    expect(await database.session.count({ where: { enrollmentId } })).toBe(0);
+    expect(
+      await database.programme.findUniqueOrThrow({
+        where: { enrollmentId },
+        select: {
+          state: true,
+          assessmentKind: true,
+          track: true,
+          teacherSharePercent: true,
+          assessmentTeacherPercent: true,
+          halfReleasePercent: true,
+        },
+      }),
+    ).toEqual({
+      state: 'awaiting_offer',
+      assessmentKind: 'none',
+      track: 'ijazah_track',
+      teacherSharePercent: 70,
+      assessmentTeacherPercent: 70,
+      halfReleasePercent: 25,
+    });
+    expect(gatewayCalls).toEqual([]);
+    expect(lines).toContainEqual(
+      expect.objectContaining({ enrollmentId, action: 'booked_again', track: 'ijazah_track' }),
+    );
+  });
+
+  it('refuses `assessment_needed` when the pair’s only assessment was on recitation: nothing written', async () => {
+    const on = await teacher('ijazah_track');
+    const student = await person();
+    await assessedBefore(await withPackage(on, 'recitation'), student, 'recitation');
+    const asked = await hold(student, on);
+    const before = await database.programme.count({
+      where: { enrollment: { studentUserId: student } },
+    });
+    expect(
+      await causeOf(
+        services().bookAgain(studentOf(student), {
+          ...asked,
+          idempotencyKey: `again-${randomUUID()}`,
+        }),
+      ),
+    ).toBe('assessment_needed');
+    expect(
+      await database.programme.count({ where: { enrollment: { studentUserId: student } } }),
+    ).toBe(before);
+    expect(
+      await database.slotHold.findUniqueOrThrow({
+        where: { id: asked.holdId },
+        select: { releasedAt: true, enrollmentId: true },
+      }),
+    ).toEqual({ releasedAt: null, enrollmentId: null });
+  });
+
+  it('still books a recitation package on an ijazah-track assessment (FR-761 unchanged)', async () => {
+    const on = await teacher('ijazah_track');
+    const student = await person();
+    await assessedBefore(on, student, 'ijazah_track');
+    const recitation = await withPackage(on, 'recitation');
+    const { enrollmentId } = await services().bookAgain(studentOf(student), {
+      ...(await hold(student, recitation)),
+      idempotencyKey: `again-${randomUUID()}`,
+    });
+    expect(
+      await database.programme.findUniqueOrThrow({
+        where: { enrollmentId },
+        select: { track: true, assessmentKind: true },
+      }),
+    ).toEqual({ track: 'recitation', assessmentKind: 'none' });
+  });
+
+  it('reads its own switch: ijazah off refuses `feature_off` while recitation books; recitation off leaves the ijazah track booking', async () => {
+    const on = await teacher('ijazah_track');
+    const student = await person();
+    await assessedBefore(on, student, 'ijazah_track');
+    const recitation = await withPackage(on, 'recitation');
+    await withSettings({ ijazah_book_again_enabled: 0, book_again_enabled: 1 }, async () => {
+      const asked = await hold(student, on);
+      expect(
+        await causeOf(
+          services().bookAgain(studentOf(student), {
+            ...asked,
+            idempotencyKey: `again-${randomUUID()}`,
+          }),
+        ),
+      ).toBe('feature_off');
+      // The ijazah hold keeps Thursday; the recitation package is held on a Tuesday time.
+      await expect(
+        services().bookAgain(studentOf(student), {
+          ...(await hold(student, recitation, await tuesdayOf(on))),
+          idempotencyKey: `again-${randomUUID()}`,
+        }),
+      ).resolves.toMatchObject({ enrollmentId: expect.any(String) });
+    });
+    const fresh = await teacher('ijazah_track');
+    const other = await person();
+    await assessedBefore(fresh, other, 'ijazah_track');
+    await withSettings({ ijazah_book_again_enabled: 1, book_again_enabled: 0 }, async () => {
+      await expect(
+        services().bookAgain(studentOf(other), {
+          ...(await hold(other, fresh)),
+          idempotencyKey: `again-${randomUUID()}`,
+        }),
+      ).resolves.toMatchObject({ enrollmentId: expect.any(String) });
+    });
+  });
+
+  it('takes the offer by months with no fee to deduct: 40 × 250 = 10,000 over two times, 5 months of 2,000, or 10,000 in full (A2)', async () => {
+    const on = await teacher('ijazah_track');
+    const student = await person();
+    await assessedBefore(on, student, 'ijazah_track');
+    const held = await checkout.hold(studentOf(student), {
+      packageId: on.packageId,
+      slotIds: [on.slotIds[0], await tuesdayOf(on)],
+      idempotencyKey: `again-hold-${randomUUID()}`,
+    });
+    const { price_piasters, sessionCount, sessionDurationMinutes, track } = held.summary;
+    const { enrollmentId } = await services().bookAgain(studentOf(student), {
+      holdId: held.holdId,
+      quoted: { price_piasters, sessionCount, sessionDurationMinutes, track },
+      idempotencyKey: `again-${randomUUID()}`,
+    });
+    await expect(
+      programmeServices().offer(
+        on.teacherId,
+        {
+          enrollmentId,
+          assessmentNotes: 'يحفظ نصف القرآن',
+          durationMinutes: 45,
+          sessionCount: 40,
+          idempotencyKey: `again-offer-${randomUUID()}`,
+        },
+        noLive,
+      ),
+    ).resolves.toStrictEqual({
+      total_piasters: 1_000_000,
+      sessionPrice_piasters: 25_000,
+      monthCount: 5,
+    });
+    const payOf = (plan: 'in_full' | 'monthly') =>
+      database.$transaction((tx) =>
+        checkedProgrammePay(
+          tx,
+          { studentUserId: student, enrollmentId, plan },
+          { orders: checkoutOrdersAmong, log: { info: () => undefined } },
+        ),
+      );
+    const monthly = await payOf('monthly');
+    expect(toPlainNumber(monthly.total_piasters)).toBe(1_000_000);
+    expect(monthly.weeklyTimes).toBe(2);
+    expect(monthly.offerSessionCount).toBe(40);
+    // No assessment order: the fee as paid is nothing, so a month is the total's 8 sessions.
+    expect(await database.payment.count({ where: { enrollmentId } })).toBe(0);
+    expect(toPlainNumber(programmeMonthAmount(monthly.total_piasters, 40, 1, 2))).toBe(200_000);
+    expect(toPlainNumber(programmeMonthAmount(monthly.total_piasters, 40, 5, 2))).toBe(200_000);
+    expect(toPlainNumber((await payOf('in_full')).total_piasters)).toBe(1_000_000);
+  });
+
+  it('prefills the offer with the pair’s last notes on the same track only (FR-796, §I 51)', async () => {
+    const on = await teacher('ijazah_track');
+    const student = await person();
+    await assessedBefore(on, student, 'ijazah_track', {
+      notes: 'الملاحظات الأقدم',
+      offeredAt: new Date('2026-10-02T00:00:00Z'),
+      sessionDate: new Date('2026-10-01T00:00:00Z'),
+      sessionStartAt: new Date('2026-10-01T06:00:00Z'),
+    });
+    await assessedBefore(on, student, 'ijazah_track', {
+      notes: 'آخر ملاحظات الإجازة',
+      offeredAt: new Date('2026-10-05T00:00:00Z'),
+      sessionDate: new Date('2026-10-04T00:00:00Z'),
+      sessionStartAt: new Date('2026-10-04T06:00:00Z'),
+    });
+    await assessedBefore(await withPackage(on, 'recitation'), student, 'recitation', {
+      notes: 'ملاحظات التسميع الأحدث',
+      offeredAt: new Date('2026-10-09T00:00:00Z'),
+      sessionDate: new Date('2026-10-08T00:00:00Z'),
+      sessionStartAt: new Date('2026-10-08T06:00:00Z'),
+    });
+    const { enrollmentId } = await services().bookAgain(studentOf(student), {
+      ...(await hold(student, on)),
+      idempotencyKey: `again-${randomUUID()}`,
+    });
+    const read = programmeGet();
+    const teacherView = await read.get(on.teacherId, { enrollmentId });
+    expect(teacherView.offerTerms?.lastNotes).toBe('آخر ملاحظات الإجازة');
+    const studentView = await read.get(student, { enrollmentId });
+    expect(studentView.offerTerms).toBeNull();
   });
 });

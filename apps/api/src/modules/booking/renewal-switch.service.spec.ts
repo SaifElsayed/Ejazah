@@ -45,9 +45,8 @@ const SOURCE: RenewalSource = {
   snapshotSessionCount: 13,
   durationMinutes: 45,
   assessmentKind: 'paid',
-  level: null,
-  readiness: null,
-  expectedLength: null,
+  // 006:T046 (rule d): the notes in place of the three.
+  assessmentNotes: null,
   track: 'recitation',
   status: 'confirmed',
   renewalEnabled: true,

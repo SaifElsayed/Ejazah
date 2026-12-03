@@ -272,9 +272,7 @@ async function offered(passedMinutesAgo = 5, options: { readonly payoutVerified?
     where: { enrollmentId: world.enrollmentId },
     data: {
       state: 'offered',
-      level: 'يحفظ جزء عم',
-      readiness: 'جاهز',
-      expectedLength: 'عشرة أشهر',
+      assessmentNotes: 'يحفظ جزء عم',
       offeredAt: new Date(addHours(payByAt, -48)),
       payByAt,
       monthCount: 10,
@@ -286,9 +284,7 @@ async function offered(passedMinutesAgo = 5, options: { readonly payoutVerified?
 function offerOf(enrollmentId: string) {
   return {
     enrollmentId,
-    level: 'يحفظ جزء عم',
-    readiness: 'جاهز',
-    expectedLength: 'عشرة أشهر',
+    assessmentNotes: 'يحفظ جزء عم',
     durationMinutes: 45 as const,
     sessionCount: 40,
     idempotencyKey: randomUUID(),

@@ -182,9 +182,7 @@ async function awaitingOffer(status: 'done' | 'scheduled' = 'done', endedHoursAg
 function offerOf(enrollmentId: string, key: string = randomUUID()) {
   return {
     enrollmentId,
-    level: 'يحفظ جزء عم',
-    readiness: 'جاهز',
-    expectedLength: 'عشرة أشهر',
+    assessmentNotes: 'يحفظ جزء عم',
     durationMinutes: 45 as const,
     sessionCount: 40,
     idempotencyKey: key,
@@ -196,9 +194,7 @@ async function rowsOf(enrollmentId: string) {
     where: { enrollmentId },
     select: {
       state: true,
-      level: true,
-      readiness: true,
-      expectedLength: true,
+      assessmentNotes: true,
       offeredAt: true,
       payByAt: true,
       monthCount: true,
@@ -244,9 +240,7 @@ describe('programme.offer over the real tables (006:T007, FR-705, R-506)', () =>
     expect(offeredEvents).toStrictEqual([{ occurredAt: programme.offeredAt }]);
     expect(programme).toMatchObject({
       state: 'offered',
-      level: 'يحفظ جزء عم',
-      readiness: 'جاهز',
-      expectedLength: 'عشرة أشهر',
+      assessmentNotes: 'يحفظ جزء عم',
       monthCount: 10,
     });
     // `packages/time` adds whole hours to the instant to the second, its fraction dropped.

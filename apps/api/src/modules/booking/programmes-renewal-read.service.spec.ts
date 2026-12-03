@@ -67,6 +67,8 @@ function storeOf(view: ProgrammeView): ProgrammeReadStore {
     // 006:T040 (rule d; §H 45): the offer swapped nothing.
     offerSwapsOf: async () => [],
     freeTimesOf: async () => [],
+    // 006:T046 (rule d; FR-796): no notes read here.
+    pairLastNotesOf: async () => null,
   } as ProgrammeReadStore;
 }
 

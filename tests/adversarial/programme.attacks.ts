@@ -127,9 +127,7 @@ function offer(party: SessionParty, enrollmentId: string, extra: object = {}) {
   return recorded(
     party.caller.programme.offer({
       enrollmentId,
-      level: 'يحفظ جزء عم',
-      readiness: 'جاهز',
-      expectedLength: 'عشرة أشهر',
+      assessmentNotes: 'يحفظ جزء عم',
       durationMinutes: 45,
       sessionCount: 40,
       idempotencyKey: randomUUID(),
@@ -218,9 +216,7 @@ const offerAttacks: ProcedureAttacks = {
         await expectUnauthenticated(() =>
           tampered.programme.offer({
             enrollmentId: own.enrollmentId,
-            level: 'x',
-            readiness: 'x',
-            expectedLength: 'x',
+            assessmentNotes: 'x',
             durationMinutes: 45,
             sessionCount: 40,
             idempotencyKey: randomUUID(),

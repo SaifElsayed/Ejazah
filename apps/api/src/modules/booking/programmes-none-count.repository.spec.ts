@@ -30,9 +30,8 @@ function rowOf(kind: 'paid' | 'none', snapshotSessionCount: number) {
     state: 'offered',
     payByAt: AT,
     offerDueAt: AT,
-    level: 'يحفظ جزء عم',
-    readiness: 'جاهز',
-    expectedLength: 'ثلاثة أشهر',
+    // 006:T046 (rule d): the notes in place of the three.
+    assessmentNotes: 'يحفظ جزء عم',
     offeredAt: AT,
     paymentPlan: null,
     monthsPaid: 0,

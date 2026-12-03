@@ -202,10 +202,10 @@ model Programme {
   // The spec's «pay_by»: the offer's time + `programme_pay_rest_hours` (48), set at the offer
   // (R-505).
   payByAt        DateTime?      @map("pay_by_at") @db.Timestamptz(6)
-  // The teacher's words at the offer, 1 to 500 characters each.
-  level          String?
-  readiness      String?
-  expectedLength String?        @map("expected_length")
+  // 006:T046 (SRS DEC-128; ERD changelog row 97, §15 rule 101): the teacher's «ملاحظات التقييم» at
+  // the offer, 1 to 1,000 characters, not blank, replacing the level, the readiness and the expected
+  // length (back-filled from them, then dropped).
+  assessmentNotes String?       @map("assessment_notes")
   // Set once, at the offer; set in every state from `offered` to `paused` (rule 76).
   offeredAt      DateTime?      @map("offered_at") @db.Timestamptz(6)
   // ⌈N ÷ 4⌉, set at the offer (R-507).

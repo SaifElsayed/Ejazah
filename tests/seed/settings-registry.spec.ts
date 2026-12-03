@@ -862,6 +862,40 @@ describe('B-MW’s fifteen settings (006:T037)', () => {
     const fifteen = [...NUMBERS.map(([key]) => key), ...RATE_LIMITS.map(([key]) => key)];
     expect(fifteen).toHaveLength(15);
     expect(keys.slice(from + 1, from + 1 + fifteen.length)).toEqual(fifteen);
-    expect(registryKeys).toHaveLength(148);
+    // 006:T046 (rule d): + ijazah_book_again_enabled (148 + 1).
+    expect(registryKeys).toHaveLength(149);
+  });
+});
+
+// 006:T046 (B-MW; SRS §3.14's row of 2026-12-03, DEC-127; FR-793; the owner's A3): the ijazah track's
+// later package booked with no assessment, its own switch beside `book_again_enabled`, 0 or 1,
+// default 1 (on), planted right after the fifteen (148 → 149).
+describe('ijazah_book_again_enabled (006:T046)', () => {
+  const KEY = 'ijazah_book_again_enabled';
+
+  it('is 0 or 1, default 1, on the booking page, bound to its own §3.14 row', () => {
+    expect(SETTINGS_REGISTRY[KEY]).toMatchObject({
+      unit: 'count',
+      group: 'booking',
+      default: 1,
+      bounds: { shape: 'number', value: { min: 0, minExclusive: false, max: 1 } },
+      srsRow:
+        'Programme (ijazah track): a later Package with the same Teacher booked with no assessment turned on (off: the phone hides it and the server refuses a new one; one booked before stays and is paid)',
+    });
+    expect(seeded.get(KEY)).toBe(1);
+  });
+
+  it('refuses 2, -1 and a fraction, and takes 0 and 1', () => {
+    expect(settingRefusal(KEY, 0)).toBeUndefined();
+    expect(settingRefusal(KEY, 1)).toBeUndefined();
+    expect(settingRefusal(KEY, 2)).not.toBeUndefined();
+    expect(settingRefusal(KEY, -1)).not.toBeUndefined();
+    expect(settingRefusal(KEY, 0.5)).toBe('invalid');
+  });
+
+  it('is planted right after rate_limit_time_request_admin, the 149th', () => {
+    const keys = [...seeded.keys()];
+    expect(keys[keys.indexOf('rate_limit_time_request_admin') + 1]).toBe(KEY);
+    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(149);
   });
 });

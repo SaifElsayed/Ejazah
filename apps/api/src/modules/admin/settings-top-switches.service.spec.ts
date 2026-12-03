@@ -63,6 +63,8 @@ const TOP = [
   'programme_enabled',
   'recitation_programme_enabled',
   'book_again_enabled',
+  // 006:T046 (B-MW; SRS DEC-127; FR-793; the owner's A3): the ijazah track's booking again, beside it.
+  'ijazah_book_again_enabled',
   'multiple_weekly_times_enabled',
   'time_change_add_enabled',
   'time_change_swap_enabled',
@@ -79,7 +81,7 @@ async function refusalOf(call: Promise<unknown>): Promise<DomainError> {
 }
 
 describe('settings.list’s top switches (006:T033, FR-763)', () => {
-  it('names the seven top switches, in order, each a registry key of 0 or 1', async () => {
+  it('names the eight top switches, in order, each a registry key of 0 or 1', async () => {
     const { service } = administration(0);
     const listed = await service.list(TX, ADMIN);
     expect(listed.topSwitches).toEqual([...TOP]);

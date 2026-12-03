@@ -394,8 +394,13 @@ const TUESDAY_MORNING = new Date('2026-11-24T10:00:00Z');
 const delivered = (endsAt: Date): AssessmentOutcome => ({ kind: 'delivered', endsAt });
 const WAITING: AssessmentOutcome = { kind: 'waiting' };
 
+/** 006:T046 (SRS DEC-128; FR-794): the teacher's «ملاحظات التقييم», two lines. */
+const OFFER_NOTES = 'يحفظ جزء عم\nجاهز للإجازة بعد المراجعة';
+
 const OFFER_INPUT: ProgrammeOfferInput = {
   enrollmentId: ENROLLMENT,
+  // 006:T046 (FR-794, FR-797): the notes; the old three, sent by an old build, are ignored.
+  assessmentNotes: OFFER_NOTES,
   level: 'يحفظ جزء عم',
   readiness: 'جاهز',
   expectedLength: 'عشرة أشهر',
@@ -654,9 +659,8 @@ describe('programme.offer (006:T007, FR-705, R-506)', () => {
     expect(priced).toEqual([[25_000, 40]]);
     expect(written).toStrictEqual([
       {
-        level: 'يحفظ جزء عم',
-        readiness: 'جاهز',
-        expectedLength: 'عشرة أشهر',
+        // 006:T046 (FR-794): the notes alone, never the old three.
+        assessmentNotes: OFFER_NOTES,
         offeredAt: TUESDAY_MORNING,
         payByAt: new Date('2026-11-26T10:00:00Z'),
         monthCount: 10,

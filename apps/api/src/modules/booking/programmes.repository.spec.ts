@@ -246,9 +246,8 @@ describe('the programme as the offer reads it (006:T007)', () => {
 
 describe('the offer and the snapshot, written once (006:T007, R-506)', () => {
   const OFFER = {
-    level: 'level',
-    readiness: 'readiness',
-    expectedLength: 'ten months',
+    // 006:T046 (rule d): the notes in place of the three.
+    assessmentNotes: 'notes',
     offeredAt: new Date('2026-11-24T10:00:00Z'),
     payByAt: new Date('2026-11-26T10:00:00Z'),
     monthCount: 10,
@@ -284,9 +283,7 @@ describe('the offer and the snapshot, written once (006:T007, R-506)', () => {
           where: { enrollmentId: ENROLLMENT, state: 'awaiting_offer' },
           data: {
             state: 'offered',
-            level: 'level',
-            readiness: 'readiness',
-            expectedLength: 'ten months',
+            assessmentNotes: 'notes',
             offeredAt: OFFER.offeredAt,
             payByAt: OFFER.payByAt,
             monthCount: 10,

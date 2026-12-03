@@ -14,6 +14,7 @@ import type {
   discoveryFiltersOutput,
   DiscoveryTeacherInput,
   discoveryTeacherOutput,
+  PackageTrack,
 } from '@ijazah/contracts';
 import type { z } from 'zod';
 
@@ -51,12 +52,13 @@ export interface DiscoveryCatalog {
 
 /**
  * B-FA lane x (T030; Q-p4): `booking.programme.bookAgain`'s pair check (`heldAnAssessment`), each
- * call on a read transaction of its own; `index.ts` binds it over the process's client.
+ * call on a read transaction of its own; `index.ts` binds it over the process's client. 006:T046
+ * (SRS DEC-127; FR-791, FR-793): per track, the pair check on that track's rule and its own switch.
  */
 export interface BookAgainPairs {
-  heldWith(studentUserId: string, teacherUserId: string): Promise<boolean>;
-  /** 006:T033 (FR-763): `book_again_enabled` on (`bookAgainSwitchOn`, `bookAgain`'s own rule). */
-  switchOn(): Promise<boolean>;
+  heldWith(studentUserId: string, teacherUserId: string, track: PackageTrack): Promise<boolean>;
+  /** 006:T033 (FR-763), 006:T046 (FR-793): the track's switch on (`bookAgainSwitchOn`). */
+  switchOn(track: PackageTrack): Promise<boolean>;
 }
 
 /** The profile's package, as catalog answers it. */
@@ -109,9 +111,9 @@ export class DiscoveryService {
   /**
    * `discovery.teacher`: the profile, catalog's answer (T027, FR-331, FR-336). B-FA lane x (Q-p4):
    * each programme package completed with `bookAgainOpen`, `bookAgain`'s own pair check for the
-   * asking student and the profile's teacher on a recitation one, false on an ijazah one (refused
-   * `assessment_needed`); read once, only where a recitation programme package is shown. 006:T033
-   * (FR-763): false on every one while `book_again_enabled` is off, the pair not read then.
+   * asking student and the profile's teacher. 006:T046 (SRS DEC-127; FR-791, FR-793): per track,
+   * each read once, only where a programme package of that track is shown and its own switch is on
+   * (006:T033, FR-763: off, false on that track's, the pair not read then).
    */
   async teacher(
     requester: RequesterGender,
@@ -121,16 +123,22 @@ export class DiscoveryService {
     const profile = await this.#catalog.teacher(requester, input);
     const bookAgain = this.#bookAgain;
     if (bookAgain === undefined) return profile;
-    const recitation = (one: ProfilePackage) =>
-      one.isProgramme === true && one.track === 'recitation';
-    const held =
-      profile.packages.some(recitation) &&
-      (await bookAgain.switchOn()) &&
-      (await bookAgain.heldWith(studentUserId, profile.teacherId));
+    const shown = (one: ProfilePackage): PackageTrack | null =>
+      one.isProgramme === true ? one.track : null;
+    const open = new Map<PackageTrack, boolean>();
+    // One track at a time, in the order shown: two at most, each its own read transaction.
+    for (const track of new Set(profile.packages.map(shown))) {
+      if (track === null) continue;
+      open.set(
+        track,
+        (await bookAgain.switchOn(track)) &&
+          (await bookAgain.heldWith(studentUserId, profile.teacherId, track)),
+      );
+    }
     return {
       ...profile,
       packages: profile.packages.map((one) =>
-        one.isProgramme === true ? { ...one, bookAgainOpen: held && recitation(one) } : one,
+        one.isProgramme === true ? { ...one, bookAgainOpen: open.get(one.track) === true } : one,
       ),
     };
   }

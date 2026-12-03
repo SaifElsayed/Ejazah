@@ -13,8 +13,10 @@
 //   - `programme.get`'s `assessmentKind` and `refundRequestOpen` (Q-p3), and the teacher's `offerTerms`
 //     the slot and the prices only (Q-p5's track and fee removed, B-FA lane k, the owner's «شيل الخمسة»):
 //     each party its own; the other gender's parties and a stranger answered as a nonexistent programme.
-//   - `discovery.teacher`'s `bookAgainOpen` (Q-p4): false on an ijazah programme package, and the
-//     other gender's student reads no profile at all.
+//   - 006:T046: `programme.get`'s `offer.assessmentNotes`, both parties alike; no one else reaches it.
+//   - `discovery.teacher`'s `bookAgainOpen` (Q-p4): 006:T046 (FR-791, rule d) true on the ijazah
+//     programme package for the student this teacher assessed on that track, false for a student of
+//     the same gender she never assessed; the other gender's student reads no profile at all.
 //   (Q-p8, `teacher.packages.setRenewal`'s late lists' `studentName`, went with the package's switch:
 //   B-FA lane r2, 2026-12-01; the switch is each enrollment's, `programme-renewal-switch.spec.ts`.)
 //
@@ -144,7 +146,34 @@ describe.each(directions)(
       }
     });
 
-    it('discovery.teacher’s bookAgainOpen: false on an ijazah programme package; the other gender reads no profile', async () => {
+    // 006:T046 (SRS DEC-128; FR-794, FR-795): the offer's «ملاحظات التقييم» reach the programme's two
+    // parties; the other gender's parties and a stranger of the same gender read no programme.
+    it('programme.get’s offer.assessmentNotes: both parties read the notes sent; no one else reaches them', async () => {
+      const surface = await discoverySurface();
+      const own = await surface.assessmentProgramme(requester);
+      const theirs = await surface.assessmentProgramme(other);
+      const notes = 'يحفظ جزء عم، وتجويده يحتاج إلى مراجعة';
+      await own.teacher.caller.programme.offer({
+        enrollmentId: own.enrollmentId,
+        assessmentNotes: notes,
+        durationMinutes: 45,
+        sessionCount: 40,
+        idempotencyKey: randomUUID(),
+      });
+      for (const party of [own.student, own.teacher]) {
+        expect((await programmeOf(party.caller, own.enrollmentId)).offer).toMatchObject({
+          assessmentNotes: notes,
+        });
+      }
+      for (const stranger of [theirs.student, theirs.teacher, surface.student(requester)]) {
+        await expectAnswersAsNonexistent(
+          () => programmeOf(stranger.caller, own.enrollmentId),
+          () => programmeOf(stranger.caller, randomUUID()),
+        );
+      }
+    });
+
+    it('discovery.teacher’s bookAgainOpen: true on the ijazah package for the assessed student (006:T046), false for another; the other gender reads no profile', async () => {
       const surface = await discoverySurface();
       const own = await surface.assessmentProgramme(requester);
       const theirs = await surface.assessmentProgramme(other);
@@ -152,6 +181,12 @@ describe.each(directions)(
       const programmes = profile.packages.filter((one) => one.isProgramme === true);
       expect(programmes.length).toBeGreaterThan(0);
       for (const one of programmes) {
+        expect(one).toMatchObject({ track: 'ijazah_track', bookAgainOpen: true });
+      }
+      const stranger = await surface.student(requester).caller.discovery.teacher({
+        teacherId: own.teacher.userId,
+      });
+      for (const one of stranger.packages.filter((each) => each.isProgramme === true)) {
         expect(one).toMatchObject({ track: 'ijazah_track', bookAgainOpen: false });
       }
       await expectAnswersAsNonexistent(

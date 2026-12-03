@@ -147,6 +147,8 @@ describe('the offer form’s terms: the slot and the prices only (Q-p5 removed)'
     // swap to.
     expect(Object.keys(programmeOfferTerms.shape).sort()).toEqual([
       'freeTimes',
+      // 006:T046 (rule d; FR-796): the pair's last notes.
+      'lastNotes',
       'maxSessionCount',
       'preferences',
       'prices',

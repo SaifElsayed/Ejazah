@@ -77,9 +77,8 @@ function sessionOf(who: Who): UserSession {
 
 const INPUT = {
   enrollmentId: OWN,
-  level: 'يحفظ جزء عم',
-  readiness: 'جاهز',
-  expectedLength: 'عشرة أشهر',
+  // 006:T046 (rule d): the notes in place of the three.
+  assessmentNotes: 'يحفظ جزء عم',
   durationMinutes: 45 as const,
   sessionCount: 40,
   idempotencyKey: KEY,
