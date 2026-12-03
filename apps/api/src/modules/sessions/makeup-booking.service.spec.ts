@@ -1114,6 +1114,23 @@ describe("a make-up's booking over N weekly times (006:T039)", () => {
     expect((await booking.bookOn(tx, PROPOSAL)).startsAt).toEqual(new Date('2026-12-06T07:00:00Z'));
   });
 
+  // 006:T041 (Q-e1-2; owner-decisions §H 59 group 3, §H 61): a swap replaced Monday 18:00, held
+  // while a session stands on it; a Monday proposal books at the held time's start.
+  it('books a proposal on the Monday at the held Monday time’s start after a swap (006:T041)', async () => {
+    const MONDAY_SLOT = '0199d0a0-0000-7000-8000-0000000000d9';
+    const { booking } = world({
+      terms: { ...twoTimes.terms, heldSlotIds: [MONDAY_SLOT] },
+      slots: new Map([...twoTimes.slots, [MONDAY_SLOT, { dayOfWeek: 1, startTimeLocal: '18:00:00' }]]),
+      // Monday 2026-12-07, Cairo at +02:00: 18:00 local is 16:00Z.
+      first: remedyIn('proposed', false, { proposedDate: new Date('2026-12-07T00:00:00Z') }),
+    });
+    const booked = await booking.bookOn(tx, PROPOSAL);
+    expect([booked.startsAt, booked.endsAt]).toEqual([
+      new Date('2026-12-07T16:00:00Z'),
+      new Date('2026-12-07T17:00:00Z'),
+    ]);
+  });
+
   it('locks a counter’s slot with every time, in one call, id order', async () => {
     const { booking, journal } = world({ ...twoTimes, first: remedyIn('counter_proposed') });
     await booking.bookOn(tx, COUNTER_INPUT);

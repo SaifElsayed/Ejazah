@@ -2149,4 +2149,31 @@ describe('N weekly times (006:T039 of specs/006-programme; ADR 0028 D1, D6; ERD 
     expect(await windows().bookAtChoiceEnd(REMEDY)).toBe('refused');
     expect(booked).toEqual([]);
   });
+
+  // 006:T041 (Q-e1-2; owner-decisions §H 59 group 3, §H 61): a swap replaced Monday, held while a
+  // session stands on it; Sunday and Tuesday are current. A Monday proposal reads the held time.
+  it('the view shows a Monday proposal at the held Monday time after a swap (006:T041)', async () => {
+    terms = { ...TERMS, slotIds: [OWN_SLOT, SHORT_SLOT], heldSlotIds: [MONDAY_SLOT] };
+    remedy = remedyRow({ proposedDate: MONDAY_PROPOSED });
+    const view = await services().accept({ userId: STUDENT }, { sessionId: SESSION }, log);
+    expect(view.proposal).toMatchObject({
+      localDate: '2026-12-07',
+      startTimeLocal: '18:00',
+      startsAt: '2026-12-07T16:00:00Z',
+    });
+  });
+
+  it('the sweep reads a Monday proposal at the held Monday time after a swap (006:T041)', async () => {
+    terms = { ...TERMS, slotIds: [OWN_SLOT, SHORT_SLOT], heldSlotIds: [MONDAY_SLOT] };
+    now = CHOICE_CLOSES;
+    remedy = remedyRow({ proposedDate: MONDAY_PROPOSED });
+    busy.held = [
+      {
+        startsAt: new Date('2026-12-07T16:30:00.000Z'),
+        endsAt: new Date('2026-12-07T17:30:00.000Z'),
+      },
+    ];
+    expect(await windows().bookAtChoiceEnd(REMEDY)).toBe('refused');
+    expect(booked).toEqual([]);
+  });
 });
