@@ -18,7 +18,7 @@ import type {
 } from '@ijazah/contracts/admin';
 
 import type { StatusTone } from '../../design/components';
-import type { MessageKey } from '../../i18n';
+import { formattingTag, type Locale, type MessageKey } from '../../i18n';
 import { errorCodeOf, errorDetailsOf } from '../../lib/client';
 import { type ErrorMessage, errorMessageKey } from '../../lib/error-message';
 import type { ProgrammeDetail } from './queries';
@@ -226,8 +226,66 @@ function failureBy(
 /** The words of a refused decision. */
 export const decideFailure = failureBy(DECIDE_REFUSED, 'admin.programme.decide.refused.notFound');
 
-/** The words of a refused reopen. */
-export const reopenFailure = failureBy(REOPEN_REFUSED, 'admin.programme.reopen.refused.notFound');
+const reopenFailure = failureBy(REOPEN_REFUSED, 'admin.programme.reopen.refused.notFound');
+
+// 006:T040 (owner-decisions §H 59 group 1 (a)): a weekly time the reopen refuses, named by the day
+// and start its refusal carries beside the slot id; a removed time carries no row, so its line is
+// said without a time.
+const REOPEN_REFUSED_AT: Readonly<Partial<Record<ProgrammesReopenRefusal, MessageKey>>> = {
+  slot_taken: 'admin.programme.reopen.refused.slotTakenAt',
+  slot_inactive: 'admin.programme.reopen.refused.slotInactiveAt',
+};
+
+/**
+ * One calendar day of each weekday, Sunday (0) to Saturday (6), at noon UTC: only its weekday's
+ * name is printed, so no instant is computed (R-TIME-1).
+ */
+const WEEKDAYS = [
+  '2026-01-04T12:00:00Z',
+  '2026-01-05T12:00:00Z',
+  '2026-01-06T12:00:00Z',
+  '2026-01-07T12:00:00Z',
+  '2026-01-08T12:00:00Z',
+  '2026-01-09T12:00:00Z',
+  '2026-01-10T12:00:00Z',
+] as const;
+/** A slot's stored local start, `HH:MM` or `HH:MM:SS`. */
+const LOCAL_TIME = /^(\d{2}:\d{2})(?::\d{2})?$/;
+
+/**
+ * «الأحد 09:00», "Sunday 09:00": a weekly time's day in `locale` and its stored local start, the
+ * wall clock the teacher set, printed as stored; null for a detail the panel cannot read.
+ */
+function weeklyTimeName(dayOfWeek: string, startTimeLocal: string, locale: Locale): string | null {
+  const weekday = WEEKDAYS[Number(dayOfWeek)];
+  const start = LOCAL_TIME.exec(startTimeLocal)?.[1];
+  if (!/^\d$/.test(dayOfWeek) || weekday === undefined || start === undefined) return null;
+  const tag = locale === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : formattingTag(locale);
+  const name = new Intl.DateTimeFormat(tag, { weekday: 'long', timeZone: 'UTC' }).format(
+    new Date(weekday),
+  );
+  return `${name} ${start}`;
+}
+
+/** The words of a refused reopen in `locale`, a refused weekly time named when it can be. */
+export function reopenFailureIn(locale: Locale): (error: unknown) => ErrorMessage {
+  return (error) => {
+    const failure = reopenFailure(error);
+    if (errorCodeOf(error) !== 'CONFLICT') return failure;
+    const details = errorDetailsOf(error);
+    const codeAt = (path: string) => details.find((detail) => detail.path === path)?.code;
+    const cause = codeAt('cause');
+    const key =
+      cause !== undefined && Object.hasOwn(REOPEN_REFUSED_AT, cause)
+        ? REOPEN_REFUSED_AT[cause as ProgrammesReopenRefusal]
+        : undefined;
+    const day = codeAt('dayOfWeek');
+    const start = codeAt('startTimeLocal');
+    if (key === undefined || day === undefined || start === undefined) return failure;
+    const time = weeklyTimeName(day, start, locale);
+    return time === null ? failure : { key, values: { time } };
+  };
+}
 
 // 006:T031 (Q-a1): a programme's assessment by its kind, a free one's return by its reason, and a
 // refused correction («إعادة الفرصة المجانية», «احتسابها مجددًا») by its cause.

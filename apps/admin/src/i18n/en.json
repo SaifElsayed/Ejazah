@@ -2583,7 +2583,9 @@
           "notStopped": "This programme was not closed by an approved stop, so it cannot be reopened. Nothing changed.",
           "partyRestricted": "One party's account is not active, or the teacher is no longer approved. Nothing changed.",
           "slotInactive": "The teacher deactivated or removed this weekly time. Nothing changed.",
+          "slotInactiveAt": "The teacher deactivated or removed the weekly time {time}. Nothing changed.",
           "slotTaken": "The weekly time is now taken by another enrollment. Nothing changed.",
+          "slotTakenAt": "The weekly time {time} is now taken by another enrollment. Nothing changed.",
           "timeTaken": "One party has another session or booking at this time in the coming weeks. Nothing changed."
         },
         "title": "Reopen the programme?"

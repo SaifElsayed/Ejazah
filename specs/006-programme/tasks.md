@@ -1642,7 +1642,7 @@ causes: `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disable
   > (`2dc6f51b`). The panel names the refused time (owner-decisions §H 59 group 1 (a)): the refusal carries
   > `dayOfWeek` and `startTimeLocal` beside `slotId` (`417e5f25`), the panel prints «الأحد 09:00»; a removed time
   > has no row to read, so its refusal carries the slot id alone and the panel says the line without a time. The
-  > panel's two new lines wait on the owner's approval of the strings.
+  > panel's two new lines (`66fdc1e7`) were approved by the reviewer on the owner's delegation, 2026-12-03 (§H 62).
   > **Follow-up (B-MW lane d, 2026-12-03; a failing test that is not lane d's change).**
   > `tests/db-integrity/automatic-charge.spec.ts`' first case («records the month `created` … expiring in 10 minutes»)
   > failed once, `ten_minutes` false, run beside two other files (`runs/b-mw/lane-d/pay-n-db-green-1.txt`), and passed

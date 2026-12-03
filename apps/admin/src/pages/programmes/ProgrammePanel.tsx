@@ -59,7 +59,7 @@ import {
   PROGRAMME_STATE,
   REQUEST_KIND,
   REQUEST_STATUS,
-  reopenFailure,
+  reopenFailureIn,
   WHY_OPENED,
 } from './words';
 
@@ -337,7 +337,7 @@ function ProgrammeRecord({
           reasonLabel={t('admin.programme.reopen.reasonLabel')}
           confirm={t('admin.programme.reopen.confirm')}
           run={(reason, _extra, key) => actions.reopen(programme.enrollmentId, reason, key)}
-          failureOf={reopenFailure}
+          failureOf={reopenFailureIn(locale)}
           onClose={() => setReopening(false)}
         />
       ) : null}
