@@ -29,6 +29,10 @@
 // 006:T024 (B-FA; SRS DEC-115; the conflict check's §2.6) widens it to `free_assessment_offers`, after
 // `makeup_times` and before `slot_holds`: its statement, and that the role may run it.
 //
+// 006:T041 (B-MW lane e1; ADR 0028 D6; kernel.md, T041's rows) widens it to
+// `enrollment_time_requests`, after `enrollments` and before `sessions`: its statement, and that the
+// role may run it.
+//
 // 006:T037 (B-MW; SRS DEC-124; the owner's §H 42; kernel.md, the `settings.update` row) adds
 // `lockSettings`, the settings rows of the keys asked, in key order: its statement, no statement for
 // no keys, and that the role may run it. The pair's race is `settings.repository.spec.ts`.
@@ -86,6 +90,9 @@ describe('lockRows (T126, T005)', () => {
     'free_assessment_offers',
     'slot_holds',
     'enrollments',
+    // 006:T041 (B-MW lane e1; ADR 0028 D6): a time request, after its enrollment and before the
+    // sessions a swap moves.
+    'enrollment_time_requests',
     'sessions',
     'session_remedies',
     'cancellation_requests',
@@ -276,6 +283,8 @@ describe(
       'free_assessment_offers',
       'slot_holds',
       'enrollments',
+      // 006:T041 (B-MW lane e1; ADR 0028 D6).
+      'enrollment_time_requests',
       'payments',
       // T077 of specs/004-sessions (Q-R4 (a)).
       'verification_documents',

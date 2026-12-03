@@ -1,0 +1,158 @@
+// 006:T041 of specs/006-programme (B-MW lane e1; SRS DEC-123, DEC-125; FR-774 to FR-777, FR-782 to
+// FR-786, FR-790; ADR 0028 D3, D4, D6; owner-decisions §C1, §C3, §E): the `programme.timeRequests`
+// namespace of the user surface, the mid-subscription swap of a weekly time and the rules of every
+// time request.
+//
+// Either party of a subscription (a confirmed enrollment whose programme is `active` or `paused`)
+// proposes one of the teacher's free regular times in place of one of the enrollment's own; the
+// other accepts or refuses within `time_request_answer_hours`, paused while a party is suspended.
+// One open request per enrollment; the sender edits or withdraws it uncounted within
+// `time_request_grace_minutes`; each party has its own count (`time_request_count`, then a wait of
+// `time_request_wait_days` from the last counted one). Every mutation takes the kernel's idempotency
+// key and is counted under `rate_limit_time_request` per caller; every refusal answers `CONFLICT`
+// with one of the causes below as `details.cause` (or `SLOT_TAKEN` naming the slot), writes nothing
+// and logs one line of ids and a reason. Inputs name the enrollment or the request and never who
+// asks (R-GENDER-4): anyone but its two parties is answered NOT_FOUND. No money crosses: a swap
+// changes no count, price or length (DEC-123). Additive only once merged (R-API-9). The next
+// month's kinds (`next_add`, `next_swap`) are T042's.
+import { z } from 'zod';
+
+import { idempotencyKey } from './idempotency-key.js';
+import { slotDayOfWeek, slotStartTimeLocal } from './slots.js';
+
+/** ERD `time_request_kind` (ADR 0028 D3). */
+export const timeRequestKind = z.enum(['swap', 'next_add', 'next_swap']);
+
+/** ERD `time_request_state` (ADR 0028 D3). */
+export const timeRequestState = z.enum([
+  'open',
+  'accepted',
+  'refused',
+  'withdrawn',
+  'expired',
+  'cancelled',
+]);
+
+/** Who sent a request: one of the enrollment's two parties. */
+export const timeRequestParty = z.enum(['student', 'teacher']);
+
+/** `programme.timeRequests.send`: swap one of the enrollment's current times for a teacher's free one. */
+export const timeRequestSendInput = z
+  .object({
+    enrollmentId: z.uuid(),
+    /** The enrollment's current weekly time to replace. */
+    replacedSlotId: z.uuid(),
+    /** One of the teacher's own free regular times. */
+    proposedSlotId: z.uuid(),
+    idempotencyKey,
+  })
+  .strict();
+
+/** `programme.timeRequests.edit`: the sender's new proposed time, within the grace minutes. */
+export const timeRequestEditInput = z
+  .object({ requestId: z.uuid(), proposedSlotId: z.uuid(), idempotencyKey })
+  .strict();
+
+/** `withdraw` (the sender), `accept` and `refuse` (the other party): the request named. */
+export const timeRequestActionInput = z.object({ requestId: z.uuid(), idempotencyKey }).strict();
+
+/** A weekly time as both parties see it, in the teacher's zone. */
+export const timeRequestTime = z.object({
+  slotId: z.uuid(),
+  dayOfWeek: slotDayOfWeek,
+  startTimeLocal: slotStartTimeLocal,
+});
+
+/** A request as its two parties see it. */
+export const timeRequestView = z.object({
+  id: z.uuid(),
+  enrollmentId: z.uuid(),
+  kind: timeRequestKind,
+  sentBy: timeRequestParty,
+  state: timeRequestState,
+  /** The time it replaces (a swap's); null on a next-month add. */
+  replaced: timeRequestTime.nullable(),
+  proposed: timeRequestTime,
+  /** The end of the answer window; null while a suspension pauses it. */
+  answerDueAt: z.iso.datetime().nullable(),
+  /** Set while a party's suspension pauses the window (DEC-125). */
+  pausedAt: z.iso.datetime().nullable(),
+  /** Until when the sender may edit or withdraw it uncounted. */
+  graceEndsAt: z.iso.datetime(),
+  createdAt: z.iso.datetime(),
+  closedAt: z.iso.datetime().nullable(),
+  /** Whether the proposed time is still one of the teacher's active times («الموعد لم يعد متاحًا»). */
+  proposedActive: z.boolean(),
+});
+
+/** What a send, an edit, a withdrawal or an answer leaves: the request. */
+export const timeRequestOutput = z.object({ request: timeRequestView });
+
+/** `programme.timeRequests.get`: the enrollment's open request and the caller's own count. */
+export const timeRequestGetInput = z.object({ enrollmentId: z.uuid() }).strict();
+
+export const timeRequestGetOutput = z.object({
+  open: timeRequestView.nullable(),
+  /** When the caller may send again after the wait; null when he may now (FR-783). */
+  nextAllowedAt: z.iso.datetime().nullable(),
+});
+
+/** `programme.timeRequests.options`: the times a swap of `replacedSlotId` may propose. */
+export const timeRequestOptionsInput = z
+  .object({ enrollmentId: z.uuid(), replacedSlotId: z.uuid() })
+  .strict();
+
+/**
+ * Only times that pass every rule (FR-786): the teacher's free active regular times in the
+ * enrollment's zone, on no day of another current time, free of both parties' sessions on every
+ * session the swap would move; the enrollment's own current times listed with `own` true, shown
+ * faded and untappable; times others hold, held for a request or ruled out are absent.
+ */
+export const timeRequestOptionsOutput = z.object({
+  times: z.array(timeRequestTime.extend({ own: z.boolean() })),
+});
+
+/**
+ * Every request's `CONFLICT` causes (beside `SLOT_TAKEN`, the proposed time or a moved session
+ * taken, the booking's cause, with the slot's id): `not_in_subscription` (no confirmed enrollment
+ * with an active or paused programme), `feature_off` (`time_change_swap_enabled` off; open requests
+ * run to their end), `time_request_open` (another is open), `time_request_wait` (the party's count
+ * reached; `details` carries `nextAllowedAt`), `time_not_held` (the replaced time is not the
+ * enrollment's current one), `swap_time_not_offered` (not one of the teacher's active regular
+ * times, or the replaced one itself), `weekly_times_same_day`, `weekly_times_mixed_zones`,
+ * `time_request_not_open`, `time_request_own` (answering one's own request), `time_request_other`
+ * (editing or withdrawing the other party's), `time_request_grace_passed` (an edit after the grace
+ * minutes), `time_request_paused` (answered while a suspension pauses it), `time_request_expired`
+ * (answered after the window).
+ */
+export const timeRequestRefusal = z.enum([
+  'not_in_subscription',
+  'feature_off',
+  'time_request_open',
+  'time_request_wait',
+  'time_not_held',
+  'swap_time_not_offered',
+  'weekly_times_same_day',
+  'weekly_times_mixed_zones',
+  'time_request_not_open',
+  'time_request_own',
+  'time_request_other',
+  'time_request_grace_passed',
+  'time_request_paused',
+  'time_request_expired',
+]);
+
+export type TimeRequestKind = z.infer<typeof timeRequestKind>;
+export type TimeRequestState = z.infer<typeof timeRequestState>;
+export type TimeRequestParty = z.infer<typeof timeRequestParty>;
+export type TimeRequestSendInput = z.infer<typeof timeRequestSendInput>;
+export type TimeRequestEditInput = z.infer<typeof timeRequestEditInput>;
+export type TimeRequestActionInput = z.infer<typeof timeRequestActionInput>;
+export type TimeRequestTime = z.infer<typeof timeRequestTime>;
+export type TimeRequestView = z.infer<typeof timeRequestView>;
+export type TimeRequestOutput = z.infer<typeof timeRequestOutput>;
+export type TimeRequestGetInput = z.infer<typeof timeRequestGetInput>;
+export type TimeRequestGetOutput = z.infer<typeof timeRequestGetOutput>;
+export type TimeRequestOptionsInput = z.infer<typeof timeRequestOptionsInput>;
+export type TimeRequestOptionsOutput = z.infer<typeof timeRequestOptionsOutput>;
+export type TimeRequestRefusal = z.infer<typeof timeRequestRefusal>;

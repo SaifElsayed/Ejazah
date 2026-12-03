@@ -87,6 +87,9 @@ export type LockedTable =
   // step's row): a programme, keyed by its enrollment, after the holds and before the enrollments.
   | 'programmes'
   | 'enrollments'
+  // 006:T041 of specs/006-programme (B-MW lane e1; ADR 0028 D6; kernel.md, T041's rows): a time
+  // request, after its enrollment and before the sessions an accepted swap moves.
+  | 'enrollment_time_requests'
   | 'sessions'
   | 'session_remedies'
   | 'cancellation_requests'
@@ -133,6 +136,9 @@ export async function lockRows(
       return;
     case 'enrollments':
       await tx.$queryRaw`SELECT 1 FROM enrollments WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;
+      return;
+    case 'enrollment_time_requests':
+      await tx.$queryRaw`SELECT 1 FROM enrollment_time_requests WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;
       return;
     case 'sessions':
       await tx.$queryRaw`SELECT 1 FROM sessions WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;
