@@ -1823,6 +1823,8 @@
             "type": "string",
             "values": ["accepted", "cancelled", "expired", "open", "refused", "withdrawn"]
           },
+          "$.requests[].undoCause": { "type": "null|string", "values": ["removed_by_student"] },
+          "$.requests[].undoneAt": { "type": "null|string" },
           "$.terms": { "required": true, "type": "object" },
           "$.terms.answerHours": { "required": true, "type": "integer" },
           "$.terms.count": { "required": true, "type": "integer" },

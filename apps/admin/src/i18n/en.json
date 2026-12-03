@@ -1736,6 +1736,7 @@
           "paused": "The answer window has been paused since {when} while a party is suspended; it starts again in full when the suspension is lifted.",
           "untilRenewal": "Stays open until the renewal opens.",
           "accepted": "Accepted on {when}.",
+          "acceptedThenUndone": "Accepted on {accepted}; then on {undone} the student removed this time from next month before the renewal opened, so the change lapsed and the time was freed. This cannot be undone, and it was not counted as a new request.",
           "withdrawnCounted": "Withdrawn by its sender on {when}, after the edit window, so it counts.",
           "withdrawnFree": "Withdrawn by its sender on {when}, within the edit window, so it does not count.",
           "expired": "Closed automatically on {when} when the answer window ended; the proposed time was freed.",
@@ -1751,6 +1752,10 @@
         "notCounted": "Not counted",
         "excluded": "Excluded from {party}'s request count on {when}. Reason: {reason}",
         "proposedInactive": "The time is no longer available",
+        "undoneBadge": "Removed by the student",
+        "undoCause": {
+          "removed_by_student": "The student removed the time from next month"
+        },
         "cancel": {
           "action": "Cancel the request",
           "title": "Cancel a time change request",

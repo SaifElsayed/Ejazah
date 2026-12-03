@@ -36,6 +36,7 @@ import {
   createEnrollmentSide,
   createProgrammeServices,
   createRenewals,
+  createTimeRequestAdmin,
   createTimeRequests,
   holdsStore,
   placeHold,
@@ -636,6 +637,33 @@ describe('finding 3 (a1): the record (specs 7 to 9)', () => {
         (await requests.nextMonth(party, { enrollmentId: world.enrollmentId })).undone,
       ).toEqual(undone);
     }
+  });
+
+  // B-MW lane h (owner-decisions §H 66 (3)): the administrator's read of the enrollment's requests
+  // shows the undo with its instant and cause, over the real tables (`adminTimeRequestsOf`).
+  it('7b. the administrator reads the undone change with its instant and cause', async () => {
+    const on = await teacher();
+    const world = await subscription(on, ['tue', 'sat']);
+    const requestId = await accepted(world, { kind: 'next_add' }, on.slots.thu);
+    await leave(world, [on.slots.thu]);
+    const admin = createTimeRequestAdmin({
+      idempotency,
+      transactions: {
+        run: <T>(work: (tx: Transaction) => Promise<T>) => database.$transaction(work),
+      },
+      settings,
+      log,
+      clock: async () => NOW,
+    });
+    const read = await database.$transaction((tx) =>
+      admin.timeRequests(tx as Transaction, randomUUID(), { enrollmentId: world.enrollmentId }),
+    );
+    expect(read.requests.find(({ id }) => id === requestId)).toMatchObject({
+      state: 'accepted',
+      closeCause: 'accepted',
+      undoneAt: NOW.toISOString(),
+      undoCause: 'removed_by_student',
+    });
   });
 
   it('8. a replay of the same key writes nothing again; a new key finds the time gone', async () => {

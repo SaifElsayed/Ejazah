@@ -115,7 +115,13 @@ export function outcomeOf(
         ? t('admin.enrollments.times.outcome.untilRenewal')
         : t('admin.enrollments.times.outcome.due', { when: at(request.answerDueAt) });
     case 'accepted':
-      return t('admin.enrollments.times.outcome.accepted', { when: at(request.closedAt) });
+      // B-MW lane h (§H 66 (3)): an accepted next-month change the student later undid (rule 105).
+      return request.undoneAt === null || request.undoneAt === undefined
+        ? t('admin.enrollments.times.outcome.accepted', { when: at(request.closedAt) })
+        : t('admin.enrollments.times.outcome.acceptedThenUndone', {
+            accepted: at(request.closedAt),
+            undone: at(request.undoneAt),
+          });
     case 'refused':
       return refusedOutcome(request, at(request.closedAt), t);
     case 'withdrawn':
@@ -131,6 +137,12 @@ export function outcomeOf(
       return t('admin.enrollments.times.outcome.cancelled', { when: at(request.closedAt) });
   }
 }
+
+/** B-MW lane h (§H 66 (3)): an undo's cause in plain words (rule 105), by `undo_cause`. */
+export const UNDO_CAUSE: Readonly<Record<NonNullable<AdminTimeRequest['undoCause']>, MessageKey>> =
+  {
+    removed_by_student: 'admin.enrollments.times.undoCause.removed_by_student',
+  };
 
 /** Whether the administrator may return it: closed, counted and not returned yet (T041's refusals). */
 export function returnable(request: AdminTimeRequest): boolean {

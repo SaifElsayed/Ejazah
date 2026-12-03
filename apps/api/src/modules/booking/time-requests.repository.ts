@@ -541,6 +541,9 @@ export async function adminTimeRequestsOf(
     readonly closeCause: $Enums.TimeRequestCloseCause | null;
     readonly returnedByAdminId: string | null;
     readonly returnReason: string | null;
+    // B-MW lane h (§H 66 (3)): the student's undo of an accepted next-month change (rule 105).
+    readonly undoneAt: Date | null;
+    readonly undoCause: TimeRequestUndoCause | null;
   })[]
 > {
   const rows = await tx.enrollmentTimeRequest.findMany({
@@ -562,14 +565,22 @@ export async function adminTimeRequestsOf(
       closeCause: true,
       returnedByAdminId: true,
       returnReason: true,
+      undoneAt: true,
+      undoCause: true,
       createdAt: true,
       replacedEnrollmentSlot: { select: { slotId: true } },
     },
   });
-  return rows.map(({ closeCause, returnedByAdminId, returnReason, ...row }) => {
-    const { enrollmentId: _enrollment, replacedEnrollmentSlotId: _row, ...request } = requestOf(row);
-    return { ...request, closeCause, returnedByAdminId, returnReason };
-  });
+  return rows.map(
+    ({ closeCause, returnedByAdminId, returnReason, undoneAt, undoCause, ...row }) => {
+      const {
+        enrollmentId: _enrollment,
+        replacedEnrollmentSlotId: _row,
+        ...request
+      } = requestOf(row);
+      return { ...request, closeCause, returnedByAdminId, returnReason, undoneAt, undoCause };
+    },
+  );
 }
 
 /**
