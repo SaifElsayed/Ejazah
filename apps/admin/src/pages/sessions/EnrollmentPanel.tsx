@@ -47,6 +47,8 @@ import { UserText } from '../../i18n/UserText';
 import { errorMessageKey } from '../../lib/error-message';
 import { panelTimeZone } from '../../lib/zone';
 import { CorrectionDialog, ManualCaseDialog, NoShowMark, partyLabel, PartyName } from '../_shared';
+// 006:T045 (B-MW lane g; FR-785; the owner's §H 59 group 4): the weekly times and time requests.
+import { TimesSection } from '../enrollments/TimesSection';
 import {
   type MonitorDetail,
   type MonitoredRemedy,
@@ -281,6 +283,7 @@ function EnrollmentDetail({ detail }: { readonly detail: MonitorDetail }) {
           )}
         </section>
       </Panel>
+      <TimesSection enrollmentId={enrollment.enrollmentId} />
       {opened?.action === 'cancel' ? (
         <CancelSessionDialog
           sessionId={opened.session.sessionId}

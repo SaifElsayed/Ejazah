@@ -289,8 +289,8 @@ describe(
       });
 
     beforeAll(async () => {
-      planted = await plantSettings(database, [KEY, BOUNDED_KEY], committedAdministrator);
-      for (const key of [KEY, BOUNDED_KEY]) originals.set(key, await rowOf(key));
+      planted = await plantSettings(database, [KEY, BOUNDED_KEY, ...PAIR], committedAdministrator);
+      for (const key of [KEY, BOUNDED_KEY, ...PAIR]) originals.set(key, await rowOf(key));
     });
 
     afterAll(async () => {
@@ -353,6 +353,7 @@ describe(
           const writer = new SettingsRepository(tx);
           return {
             valuesOf: (keys) => writer.valuesOf(keys),
+            lockedValuesOf: (keys) => writer.lockedValuesOf(keys),
             update: (key, value, actor) => {
               entered();
               return writer.update(key, value, actor);
@@ -408,7 +409,13 @@ describe(
       const adminId = await committedAdministrator();
       const before = Number((await rowOf()).value);
       const after = before + 7;
-      const change = { key: KEY, value: after, reason: REASON, idempotencyKey: freshKey() };
+      const change = {
+        key: KEY,
+        value: after,
+        reason: REASON,
+        idempotencyKey: freshKey(),
+        confirmation: 'تغيير',
+      } as const;
 
       expect(await callerAs(adminId).settings.update(change)).toEqual({ key: KEY, value: after });
       expect(await rowOf()).toEqual({ value: after, updatedByAdminId: adminId });
@@ -477,6 +484,7 @@ describe(
         value: firstValue,
         reason: REASON,
         idempotencyKey: freshKey(),
+        confirmation: 'تغيير',
       });
       await firstChanged;
 
@@ -493,6 +501,7 @@ describe(
         value: secondValue,
         reason: REASON,
         idempotencyKey: freshKey(),
+        confirmation: 'تغيير',
       });
       await secondReached;
       await new Promise((resolve) => setTimeout(resolve, 500));
@@ -507,6 +516,64 @@ describe(
       expect((await changesBy(second)).map(({ before, after }) => [before, after])).toEqual([
         [{ value: firstValue }, { value: secondValue }],
       ]);
+    });
+
+    // 006:T037 (B-MW; SRS §3.14, DEC-124; the owner's §H 42): the cross-setting rule under two
+    // administrators at once. One raises the cut-off to 160 hours under 7 days (160 < 168), the
+    // other lowers the section to 3 days under a 48-hour cut-off (48 < 72): each alone is kept, both
+    // together break the rule (160 ≥ 72). The first holds its transaction open after its write; the
+    // second takes the pair's rows in key order (`lockSettings`), so it waits on the first's row
+    // and reads its 160 once it commits, and is refused CONFLICT `next_month_cutoff_outside_window`.
+    // Red with the pair's lock taken out (M-pair): the second reads 48 and writes 3.
+    it('two changes of the pair at once never leave the cut-off at or above the section', async () => {
+      const [first, second] = [await committedAdministrator(), await committedAdministrator()];
+      const admin = await committedAdministrator();
+      await database.setting.update({
+        where: { key: CUTOFF },
+        data: { value: 48, updatedByAdminId: admin },
+      });
+      await database.setting.update({
+        where: { key: DAYS },
+        data: { value: 7, updatedByAdminId: admin },
+      });
+
+      let letGo: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        letGo = resolve;
+      });
+      let changed: () => void = () => undefined;
+      const firstChanged = new Promise<void>((resolve) => {
+        changed = resolve;
+      });
+      const firstCall = callerAs(first, {
+        around: async (work) => {
+          const answer = await work();
+          changed();
+          await held;
+          return answer;
+        },
+      }).settings.update({ key: CUTOFF, value: 160, reason: REASON, idempotencyKey: freshKey(), confirmation: 'تغيير' });
+      await firstChanged;
+
+      const secondCall = callerAs(second)
+        .settings.update({ key: DAYS, value: 3, reason: REASON, idempotencyKey: freshKey(), confirmation: 'تغيير' })
+        .then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      letGo();
+      await firstCall;
+      const refused = await secondCall;
+
+      expect(refused).toBeDefined();
+      expect(toErrorShape(refused as Parameters<typeof toErrorShape>[0]).body).toMatchObject({
+        code: 'CONFLICT',
+        details: [{ path: 'value', code: 'next_month_cutoff_outside_window' }],
+      });
+      expect((await rowOf(CUTOFF)).value).toBe(160);
+      expect((await rowOf(DAYS)).value).toBe(7);
+      expect(await changesBy(second)).toEqual([]);
     });
 
     // 006:T004 (Q-D1 (a); PR #156 r1 Minor 1): the turn-on as the panel runs it, `settings.update`
@@ -528,6 +595,7 @@ describe(
           const writer = new SettingsRepository(tx);
           return {
             valuesOf: (keys) => writer.valuesOf(keys),
+            lockedValuesOf: (keys) => writer.lockedValuesOf(keys),
             update: (key, value, actor) => {
               entered = true;
               return writer.update(key, value, actor);
@@ -591,6 +659,11 @@ describe(
     });
   },
 );
+
+/** 006:T037: the pair the cross-setting rule binds (`settings.service.ts`). */
+const CUTOFF = 'next_month_cutoff_hours';
+const DAYS = 'next_month_section_days';
+const PAIR = [CUTOFF, DAYS] as const;
 
 /** The programme's switch (006:T002), turned on by the case above on a transaction rolled back. */
 const PROGRAMME_SWITCH = 'programme_enabled';

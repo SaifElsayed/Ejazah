@@ -11,9 +11,16 @@ import { type Piasters, toPlainNumber } from '@ijazah/money';
 import { dateColumnOf, type LocalDate } from '@ijazah/time';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
+import type { NewEnrollmentTime } from './enrollment-slots.repository.js';
 import type { ProgrammeRates } from './programmes.repository.js';
 
-type Client = Pick<Transaction, 'enrollment' | 'programme' | 'slotHold' | 'enrollmentEvent'>;
+type Client = Pick<
+  Transaction,
+  'enrollment' | 'programme' | 'slotHold' | 'enrollmentEvent' | 'enrollmentSlot'
+>;
+
+/** 006:T042: the statuses whose enrollment takes its times whatever the date. */
+const TAKING = ['pending_payment', 'confirmed'] as const;
 
 /** An ended recitation programme as its renewal reads it. */
 export interface RenewalSource {
@@ -28,9 +35,8 @@ export interface RenewalSource {
   readonly snapshotSessionCount: number;
   readonly durationMinutes: number;
   readonly assessmentKind: 'paid' | 'free' | 'none';
-  readonly level: string | null;
-  readonly readiness: string | null;
-  readonly expectedLength: string | null;
+  /** 006:T046 (SRS DEC-128): the ended programme's notes, carried to its renewal. */
+  readonly assessmentNotes: string | null;
   readonly track: 'recitation' | 'ijazah_track';
   /** B-FA lane r2: the enrollment's status, and its renewal switch (`programmes.renewal_enabled`). */
   readonly status: EnrollmentStatus;
@@ -47,9 +53,7 @@ export async function renewalSourceOf(
     select: {
       track: true,
       assessmentKind: true,
-      level: true,
-      readiness: true,
-      expectedLength: true,
+      assessmentNotes: true,
       renewalEnabled: true,
       enrollment: {
         select: {
@@ -79,9 +83,7 @@ export async function renewalSourceOf(
     snapshotSessionCount: enrollment.snapshotSessionCount,
     durationMinutes: enrollment.snapshotDurationMinutes,
     assessmentKind: row.assessmentKind,
-    level: row.level,
-    readiness: row.readiness,
-    expectedLength: row.expectedLength,
+    assessmentNotes: row.assessmentNotes,
     track: row.track,
     status: enrollment.status,
     renewalEnabled: row.renewalEnabled,
@@ -126,29 +128,87 @@ export async function renewedAfter(
 /**
  * Whether the weekly slot is taken at `at` by anyone but `exceptEnrollmentId`: an enrollment awaiting
  * payment or confirmed, or an unexpired, unreleased hold. The caller holds the slot's row.
+ *
+ * 006:T042: and, as booking's occupancy reads them (T039, T041), such an enrollment's weekly time
+ * (current, or replaced and held after `at`), an open time request's proposed time, and an accepted
+ * next-month request's of such an enrollment, an undone one left out (finding 3 (a1)). Over `enrollment_slots.slot_id`'s and
+ * `enrollment_time_requests_proposed_slot_id_idx`; bounded by the slot's few rows.
  */
 export async function slotTakenExcept(
-  tx: Pick<Transaction, 'enrollment' | 'slotHold'>,
+  tx: Pick<Transaction, 'enrollment' | 'slotHold' | 'enrollmentSlot' | 'enrollmentTimeRequest'>,
   slotId: string,
   exceptEnrollmentId: string,
   at: Date,
 ): Promise<boolean> {
-  const [enrollment, hold] = await Promise.all([
-    tx.enrollment.findFirst({
-      where: {
-        slotId,
-        id: { not: exceptEnrollmentId },
-        status: { in: ['pending_payment', 'confirmed'] },
-        deletedAt: null,
-      },
-      select: { id: true },
-    }),
+  const other = { id: { not: exceptEnrollmentId }, status: { in: [...TAKING] }, deletedAt: null };
+  const [enrollment, hold, time, request] = await Promise.all([
+    tx.enrollment.findFirst({ where: { slotId, ...other }, select: { id: true } }),
     tx.slotHold.findFirst({
       where: { slotId, releasedAt: null, expiresAt: { gt: at } },
       select: { id: true },
     }),
+    tx.enrollmentSlot.findFirst({
+      where: {
+        slotId,
+        OR: [{ replacedAt: null }, { heldUntilAt: { gt: at } }],
+        enrollment: other,
+      },
+      select: { id: true },
+    }),
+    tx.enrollmentTimeRequest.findFirst({
+      where: {
+        proposedSlotId: slotId,
+        enrollmentId: { not: exceptEnrollmentId },
+        OR: [
+          { state: 'open' },
+          {
+            state: 'accepted',
+            kind: { in: ['next_add', 'next_swap'] },
+            // Finding 3 (a1) (ERD §15 rule 105): an undone change holds nothing.
+            undoneAt: null,
+            enrollment: other,
+          },
+        ],
+      },
+      select: { id: true },
+    }),
   ]);
-  return enrollment !== null || hold !== null;
+  return enrollment !== null || hold !== null || time !== null || request !== null;
+}
+
+/**
+ * 006:T042: every weekly slot an enrollment's renewal may open on, by id: its current weekly times
+ * and the times its open and accepted next-month requests propose (the caller adds its `slot_id`).
+ * Read under the parties' `users` locks, which every writer of these rows takes first (kernel.md's
+ * T041 and T042 rows), so the set read is the set the renewal decides on. Over the two tables'
+ * `enrollment_id` indexes, bounded by the enrollment's few rows.
+ */
+export async function renewalSlotIdsOf(
+  tx: Pick<Transaction, 'enrollmentSlot' | 'enrollmentTimeRequest'>,
+  enrollmentId: string,
+): Promise<string[]> {
+  const [times, requests] = await Promise.all([
+    tx.enrollmentSlot.findMany({
+      where: { enrollmentId, replacedAt: null },
+      select: { slotId: true },
+    }),
+    tx.enrollmentTimeRequest.findMany({
+      where: {
+        enrollmentId,
+        kind: { in: ['next_add', 'next_swap'] },
+        state: { in: ['open', 'accepted'] },
+        // Finding 3 (a1): an undone change is not opened on (an open request is never undone).
+        undoneAt: null,
+      },
+      select: { proposedSlotId: true },
+    }),
+  ]);
+  return [
+    ...new Set([
+      ...times.map(({ slotId }) => slotId),
+      ...requests.map(({ proposedSlotId }) => proposedSlotId),
+    ]),
+  ].sort();
 }
 
 /** A page of the renewals due at a package's end, and the cursor of the next page (none at the end). */
@@ -233,9 +293,15 @@ export async function activeHoldIdsOnSlot(
 /** A renewal to write: the new enrollment, its frozen offer and its programme. */
 export interface NewRenewal {
   readonly source: RenewalSource;
+  /** 006:T042: its first weekly time (`enrollments.slot_id`), one of `times`. */
+  readonly slotId: string;
+  /** 006:T042: its weekly times, the next month's (`enrollment_slots`, positions from 1). */
+  readonly times: readonly NewEnrollmentTime[];
   /** The offer's N (the renewal has no session 1: `none`). */
   readonly sessionCount: number;
   readonly total_piasters: Piasters;
+  /** 006:T042 (§H 59 (3)): the ended enrollment's times cut at the cap, one event each. */
+  readonly cutSlotIds: readonly string[];
   readonly openedAt: Date;
   readonly payByAt: Date;
   readonly quotedFirstSessionLocalDate: LocalDate;
@@ -257,7 +323,7 @@ export async function insertRenewal(tx: Client, renewal: NewRenewal): Promise<st
       studentUserId: source.studentUserId,
       teacherUserId: source.teacherUserId,
       packageId: source.packageId,
-      slotId: source.slotId,
+      slotId: renewal.slotId,
       snapshotPricePiasters: BigInt(toPlainNumber(renewal.total_piasters)),
       snapshotSessionCount: renewal.sessionCount,
       snapshotDurationMinutes: source.durationMinutes,
@@ -277,9 +343,7 @@ export async function insertRenewal(tx: Client, renewal: NewRenewal): Promise<st
       state: 'offered',
       assessmentKind: 'none',
       track: 'recitation',
-      level: source.level,
-      readiness: source.readiness,
-      expectedLength: source.expectedLength,
+      assessmentNotes: source.assessmentNotes,
       offeredAt: renewal.openedAt,
       payByAt: renewal.payByAt,
       teacherSharePercent: renewal.rates.teacherSharePercent,
@@ -288,6 +352,13 @@ export async function insertRenewal(tx: Client, renewal: NewRenewal): Promise<st
       renewalEnabled: renewal.renewalEnabled,
     },
   });
+  // 006:T042 (ADR 0028 D1): its weekly times, as a booking writes them (`pay.service.ts`), when it
+  // has more than one; one is its `slot_id` alone, as every renewal before (`slot-occupancy` reads it).
+  if (renewal.times.length > 1) {
+    await tx.enrollmentSlot.createMany({
+      data: renewal.times.map((time) => ({ enrollmentId, ...time })),
+    });
+  }
   await tx.enrollmentEvent.create({
     data: {
       enrollmentId,
@@ -295,6 +366,17 @@ export async function insertRenewal(tx: Client, renewal: NewRenewal): Promise<st
       occurredAt: renewal.openedAt,
     },
   });
+  // 006:T042 (§H 59 (3); ERD §15 rule 104): each cut time, on the ended enrollment.
+  if (renewal.cutSlotIds.length > 0) {
+    await tx.enrollmentEvent.createMany({
+      data: renewal.cutSlotIds.map((slotId) => ({
+        enrollmentId: renewal.source.enrollmentId,
+        kind: 'times_cut_at_renewal' as const,
+        slotId,
+        occurredAt: renewal.openedAt,
+      })),
+    });
+  }
   return enrollmentId;
 }
 
@@ -309,6 +391,18 @@ export interface OpenRenewal {
 const openProgramme = (at: Date) =>
   ({ state: 'offered', assessmentKind: 'none', track: 'recitation', payByAt: { gt: at } }) as const;
 
+/**
+ * 006:T042 (the reviewer's ruling on Q-e2-8): a renewal on any of `slotIds`, by its `slot_id` or by a
+ * current weekly time (`enrollment_slots`), so a renewal whose first time moved is found by each of
+ * its times. Over `enrollments.slot_id`'s and `enrollment_slots.slot_id`'s indexes.
+ */
+const onAnyOf = (slotIds: readonly string[]) => ({
+  OR: [
+    { slotId: { in: [...slotIds] } },
+    { weeklyTimes: { some: { slotId: { in: [...slotIds] }, replacedAt: null } } },
+  ],
+});
+
 /** The open renewal holding the slot at `at` (addition 2), or null. */
 export async function openRenewalOnSlot(
   tx: Pick<Transaction, 'enrollment'>,
@@ -316,7 +410,12 @@ export async function openRenewalOnSlot(
   at: Date,
 ): Promise<OpenRenewal | null> {
   const row = await tx.enrollment.findFirst({
-    where: { slotId, status: 'confirmed', deletedAt: null, programme: openProgramme(at) },
+    where: {
+      ...onAnyOf([slotId]),
+      status: 'confirmed',
+      deletedAt: null,
+      programme: openProgramme(at),
+    },
     orderBy: { id: 'asc' },
     select: { id: true, studentUserId: true, programme: { select: { payByAt: true } } },
   });
@@ -328,19 +427,22 @@ export async function openRenewalOnSlot(
 
 /**
  * B-FA lane r2 (2026-12-01): the open renewal of `source` at `at`, or null: an enrollment of the same
- * student, package and weekly time, confirmed, its programme open (`openProgramme` above).
+ * student, package and weekly time, confirmed, its programme open (`openProgramme` above). 006:T042
+ * (Q-e2-8): «weekly time» is any time the renewal may have opened on (`renewalSlotIdsOf` and the
+ * source's `slot_id`), matched against any of the renewal's current times (`onAnyOf`).
  */
 export async function openRenewalOf(
-  tx: Pick<Transaction, 'enrollment'>,
+  tx: Pick<Transaction, 'enrollment' | 'enrollmentSlot' | 'enrollmentTimeRequest'>,
   source: Pick<RenewalSource, 'enrollmentId' | 'studentUserId' | 'packageId' | 'slotId'>,
   at: Date,
 ): Promise<OpenRenewal | null> {
+  const slotIds = [source.slotId, ...(await renewalSlotIdsOf(tx, source.enrollmentId))];
   const row = await tx.enrollment.findFirst({
     where: {
       id: { not: source.enrollmentId },
       studentUserId: source.studentUserId,
       packageId: source.packageId,
-      slotId: source.slotId,
+      ...onAnyOf(slotIds),
       status: 'confirmed',
       deletedAt: null,
       programme: openProgramme(at),

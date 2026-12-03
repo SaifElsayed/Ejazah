@@ -13,6 +13,13 @@ on:
   push:
     branches: [develop, main]
 
+# The owner's word (2026-12-03): a new push to a pull request cancels that pull request's run still in
+# progress, so no minutes go to a run already replaced. A run on develop or main gets a group of its own
+# (its run id), so none is cancelled, even pending (PR #167 r7, Minor 1).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   stage-1-typecheck-and-fast-lint:
     runs-on: ubuntu-latest
@@ -32,9 +39,13 @@ jobs:
       # T081 — the typecheck and the fast lint run side by side (research R-13), each to its own log,
       # printed after both end, so a lint failure is reported even when the typecheck fails too.
       # T048 — `pnpm lint` is the fast, syntax-only rule set, the same one the pre-commit hook runs.
+      # B-MW (PR #167, 2026-12-03): Node's default heap ran out in the typecheck (exit 134, "JavaScript
+      # heap out of memory"); 5 GB for the typecheck alone, the owner's decision. The repository is
+      # private since 2026-12-03, and a private repository's standard Linux runner has about 7 GB of
+      # memory, not 16 GB, so 5 GB plus the fast lint beside it (Node's default) stays under it.
       - name: Typecheck and fast lint, in parallel (research R-13)
         run: |
-          pnpm typecheck > "$RUNNER_TEMP/typecheck.log" 2>&1 &
+          NODE_OPTIONS=--max-old-space-size=5120 pnpm typecheck > "$RUNNER_TEMP/typecheck.log" 2>&1 &
           typecheck_pid=$!
           pnpm lint > "$RUNNER_TEMP/lint.log" 2>&1 &
           lint_pid=$!
@@ -155,12 +166,21 @@ jobs:
         run: pnpm test -- --coverage --exclude 'tests/db-integrity/**'
       # B6 — the phone's specs: Jest with jest-expo and React Native Testing Library, the toolchain
       # Expo documents (owner's decision, 2026-10-19); Vitest cannot load React Native.
+      # B-MW (PR #167, 2026-12-03, the owner's word): one jest process ran out of heap; jest.config.js's
+      # workerIdleMemoryLimit replaces a grown worker (alone enough in jest 30.5.2, PR #167 r6), and
+      # two workers on the 2-core runner add speed; both fit in the ~7 GB runner.
+      # The owner's word (2026-12-03): the phone tests run even when the root suite above failed, so
+      # one run shows both suites' errors. `exec jest`, not `test`: pnpm 9 reads a flag after `test` as its
+      # own option and refused --maxWorkers (PR #167 run 47169172043).
       - name: Phone tests (Jest, apps/mobile)
-        run: pnpm --filter @ijazah/mobile test
+        if: ${{ !cancelled() }}
+        run: pnpm --filter @ijazah/mobile exec jest --maxWorkers=2
 
+  # The owner's word (2026-12-03): stages 3 and 4 wait only for stage 1, beside stage 2, so one run
+  # shows every stage's errors; the build still waits for all three.
   stage-3-type-aware-lint-schema-snapshot:
     runs-on: ubuntu-latest
-    needs: stage-2-unit-and-property-tests
+    needs: stage-1-typecheck-and-fast-lint
     # The schema check reads the live catalogue of a migrated database (T070).
     services:
       postgres:
@@ -267,7 +287,7 @@ jobs:
 
   stage-4-database-integrity-probes:
     runs-on: ubuntu-latest
-    needs: stage-3-type-aware-lint-schema-snapshot
+    needs: stage-1-typecheck-and-fast-lint
     # The probes connect as the application role and clean up as the owner, so both URLs are set
     # (notes under T142 and T065). One probe, `confirmation-retry.spec.ts` (T040), runs a BullMQ
     # queue of its own name, so the job has stage 2's Redis too (PR #120's pipeline, the note under
@@ -325,7 +345,10 @@ jobs:
 
   stage-5-build:
     runs-on: ubuntu-latest
-    needs: stage-4-database-integrity-probes
+    needs:
+      - stage-2-unit-and-property-tests
+      - stage-3-type-aware-lint-schema-snapshot
+      - stage-4-database-integrity-probes
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
@@ -336,7 +359,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # The API's build compiles against the generated client's types (T102).
       - run: pnpm db:generate
+      # B-MW (PR #167 run 47187987331, the owner's word): the API's `tsc -p` ran out of Node's default
+      # heap (about 2 GB on the private runner); 4 GB, as built-entrypoints.spec.ts gives the same build.
       - run: pnpm build
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
 
   secret-scan:
     # Independent of the pre-commit hook on purpose (SC-010). Scans full history including specs/.

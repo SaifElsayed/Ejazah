@@ -265,7 +265,7 @@ async function hold(tx: Transaction, on: Offer): Promise<string> {
     const placed = await placeHold(
       tx,
       { userId: studentId, gender: FEMALE },
-      { packageId: on.packageId, slotId: on.slotId },
+      { packageId: on.packageId, slotIds: [on.slotId] },
       {
         notices: NO_PUSH,
         terms: {

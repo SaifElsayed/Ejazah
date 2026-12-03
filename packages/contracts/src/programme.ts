@@ -12,10 +12,12 @@
 // once merged (R-API-9).
 import { z } from 'zod';
 
+import { MAX_WEEKLY_TIMES } from './booking.js';
 import { checkoutQuotedSummary, checkoutUrl } from './checkout.js';
 import { idempotencyKey } from './idempotency-key.js';
 import { calendarDate } from './onboarding.js';
 import { packageTrack, programmePrices, sessionLengthMinutes } from './packages.js';
+import { slotDayOfWeek, slotStartTimeLocal } from './slots.js';
 
 /**
  * The most offer sessions a programme may have (R-506, analyze U-6): a definition of the contract,
@@ -36,6 +38,22 @@ export const RECITATION_SESSIONS_PER_WEEKLY_TIME = 4;
 export const PROGRAMME_TEXT_MAX_LENGTH = 500;
 
 const programmeText = z.string().trim().min(1).max(PROGRAMME_TEXT_MAX_LENGTH);
+
+/**
+ * 006:T046 (SRS DEC-128; FR-794; ERD §15 rule 101): the longest «ملاحظات التقييم», in characters.
+ */
+export const PROGRAMME_NOTES_MAX_LENGTH = 1000;
+
+/** 006:T046 (FR-794): the notes, trimmed, 1 to 1,000 characters, not blank. */
+const assessmentNotes = z.string().trim().min(1).max(PROGRAMME_NOTES_MAX_LENGTH);
+
+/**
+ * 006:T046 (FR-797; the reviewer's ruling of 2026-12-03): the old `level`, `readiness` and
+ * `expectedLength` on the reads. `contract:snapshot --check` refuses an output field that stops being
+ * required, so each stays required and carries the notes' text (up to 1,000), which an old build
+ * parses and shows. Removed in a later task, after the store's minimum build moves.
+ */
+const deprecatedOfferText = assessmentNotes;
 
 /** A whole number of piasters above zero (ERD section 0). */
 const programmePiasters = z.int().positive();
@@ -82,17 +100,40 @@ export const programmeStartRefusal = z.enum(['programme_disabled', 'assessment_f
 /** One enrollment's programme: the input of `programme.get` and of the student's actions on it. */
 export const programmeGetInput = z.object({ enrollmentId: z.uuid() });
 
+/**
+ * 006:T040 (B-MW lane d; SRS DEC-121): one weekly time as the offer's reads show it, the slot's
+ * stored day (the teacher's zone) and its `HH:MM` start.
+ */
+export const programmeWeeklyTime = z.object({
+  slotId: z.uuid(),
+  dayOfWeek: slotDayOfWeek,
+  startTimeLocal: slotStartTimeLocal,
+  durationMinutes: z.int().positive(),
+});
+
 /** The offer as the teacher sent it, frozen after (R-506). */
 export const programmeOffer = z.object({
-  level: programmeText,
-  readiness: programmeText,
-  expectedLength: programmeText,
+  /** 006:T046 (SRS DEC-128; FR-794, FR-795): the teacher's «ملاحظات التقييم». Additive (R-API-9). */
+  assessmentNotes,
+  /** @deprecated 006:T046 (FR-797): the notes' text; read `assessmentNotes`. */
+  level: deprecatedOfferText,
+  /** @deprecated 006:T046 (FR-797): the notes' text; read `assessmentNotes`. */
+  readiness: deprecatedOfferText,
+  /** @deprecated 006:T046 (FR-797): the notes' text; read `assessmentNotes`. */
+  expectedLength: deprecatedOfferText,
   durationMinutes: sessionLengthMinutes,
   sessionCount: z.int().min(1).max(MAX_PROGRAMME_SESSION_COUNT),
   /** The count × the package's price for that length, read under the package's lock (R-506). */
   total_piasters: programmePiasters,
   sessionPrice_piasters: programmePiasters,
   offeredAt: z.iso.datetime(),
+  /**
+   * 006:T040 (owner-decisions §H 45, the owner's «تمام موافق» of 2026-12-03): each time the offer
+   * swapped, from the time the student chose to the teacher's free time, which the student sees as
+   * «تم تبديل [old] بـ [new]»; paying is the agreement. Absent when nothing was swapped. Additive
+   * (R-API-9).
+   */
+  swaps: z.array(z.object({ from: programmeWeeklyTime, to: programmeWeeklyTime })).optional(),
 });
 
 /** The student's saved card, to the student only; never its token (R-510, SC-707). */
@@ -115,6 +156,36 @@ export const programmeOfferTerms = z.object({
    * form shows it before a press. Additive (R-API-9).
    */
   maxSessionCount: z.int().positive().optional(),
+  /**
+   * 006:T040 (B-MW lane d; SRS DEC-121; FR-771; the owner's §A 2): the enrollment's current weekly
+   * times, in the student's order, which the offer confirms or removes some of (`removedSlotIds`);
+   * `slotMinutes` is then the shortest of them. Additive (R-API-9).
+   */
+  times: z.array(programmeWeeklyTime).optional(),
+  /**
+   * 006:T040 (owner-decisions §H 45, 2026-12-03): the teacher's own regular times free now, which the
+   * offer may swap a chosen time to (`swappedTimes`), the enrollment's current times left out; a
+   * day already among the kept times is refused `weekly_times_same_day`. Additive (R-API-9).
+   */
+  freeTimes: z.array(programmeWeeklyTime).optional(),
+  /**
+   * 006:T040 (SRS DEC-121; FR-771; the owner's Q-9 and §A 3): the length the student preferred at the
+   * booking (`programmes.preferred_duration_minutes`), information only, never binding; null when
+   * not stated. 006:T042 (§H 58): the count preference removed.
+   */
+  preferences: z
+    .object({
+      durationMinutes: sessionLengthMinutes.nullable(),
+    })
+    .optional(),
+  /**
+   * 006:T046 (SRS DEC-128; FR-796; the owner's «موافق» on (a), owner-decisions §I 51): on a
+   * programme booked again (`assessmentKind` `none`), the pair's last notes on the same track, those
+   * of the pair's programme on that track with the latest offer whose notes are set, which the form
+   * prefills, editable; null when there are none, and on an offer after an assessment, which starts
+   * empty. Additive (R-API-9).
+   */
+  lastNotes: assessmentNotes.nullable().optional(),
 });
 
 /** B-FA lane x (Q-p3): ERD `assessment_kind`, how the programme's assessment was taken. */
@@ -180,6 +251,14 @@ export const programmeGetOutput = z.object({
    */
   assessmentKind: assessmentKind.optional(),
   /**
+   * B-MW lane h (Q-h2 / Q-h4 (a); owner-decisions §H 68): the assessment's fee as paid, the processed
+   * assessment order's gross (`_piasters`, `packages/money`), to both parties, so the offer and the
+   * months split read it; 0 when the assessment was free or there was none. Additive (R-API-9).
+   * Round 7 (the reviewer's ruling): null, unknown, while the paid order is not processed yet (a late
+   * webhook); the phone then shows no months split.
+   */
+  assessmentPaid_piasters: z.int().nonnegative().nullable().optional(),
+  /**
    * B-FA lane x (Q-p3): `programme.requestRefund` would be admitted now (the programme awaits its
    * offer, its assessment paid or free, the teacher absent at it and at its make-up: the server's
    * `closed` and `not_absent_twice` rules); the student's, false to the teacher. Additive (R-API-9).
@@ -231,16 +310,67 @@ export const enrollmentProgramme = z.object({
 });
 
 /** `programme.offer`: the teacher's offer after the delivered assessment (FR-705, R-506). */
-export const programmeOfferInput = z.object({
-  enrollmentId: z.uuid(),
-  level: programmeText,
-  readiness: programmeText,
-  expectedLength: programmeText,
-  /** At most the reserved weekly time's length (`length_exceeds_slot`). */
-  durationMinutes: sessionLengthMinutes,
-  sessionCount: z.int().min(1).max(MAX_PROGRAMME_SESSION_COUNT),
-  idempotencyKey,
-});
+export const programmeOfferInput = z
+  .object({
+    enrollmentId: z.uuid(),
+    /**
+     * 006:T046 (SRS DEC-128; FR-794): the teacher's «ملاحظات التقييم», required: the refinement
+     * below refuses its absence (VALIDATION_FAILED), since `contract:snapshot --check` refuses a new
+     * required field on a published input. Additive (R-API-9).
+     */
+    assessmentNotes: assessmentNotes.optional(),
+    /** @deprecated 006:T046 (FR-797): accepted and ignored; send `assessmentNotes`. */
+    level: programmeText.optional(),
+    /** @deprecated 006:T046 (FR-797): accepted and ignored; send `assessmentNotes`. */
+    readiness: programmeText.optional(),
+    /** @deprecated 006:T046 (FR-797): accepted and ignored; send `assessmentNotes`. */
+    expectedLength: programmeText.optional(),
+    /** At most the reserved weekly time's length (`length_exceeds_slot`); 006:T040: every kept time's. */
+    durationMinutes: sessionLengthMinutes,
+    sessionCount: z.int().min(1).max(MAX_PROGRAMME_SESSION_COUNT),
+    /**
+     * 006:T040 (B-MW lane d; SRS DEC-121; FR-771; the owner's §A 2, «يشيل بس»): the weekly times the
+     * teacher removes, each freed at once; absent or empty, the offer confirms every time. The offer
+     * never adds one (2026-12-03, §H 45: it may swap one, `swappedTimes`). At most six, so one of
+     * seven is kept. Additive (R-API-9).
+     */
+    removedSlotIds: z
+      .array(z.uuid())
+      .max(MAX_WEEKLY_TIMES - 1)
+      .refine((ids) => new Set(ids).size === ids.length, { message: 'A slot is named twice' })
+      .optional(),
+    /**
+     * 006:T040 (owner-decisions §H 45, the owner's «تمام موافق» of 2026-12-03): the times the teacher
+     * swaps, each from a time the enrollment holds to one of the teacher's own free regular times;
+     * the new time is held from the offer, the old freed at once. The count of times is unchanged, so
+     * the price and the months are. Each time swapped once, to a time named once, never to itself.
+     * Additive (R-API-9).
+     */
+    swappedTimes: z
+      .array(z.object({ fromSlotId: z.uuid(), toSlotId: z.uuid() }))
+      .max(MAX_WEEKLY_TIMES)
+      .refine(
+        (swaps) =>
+          new Set(swaps.map(({ fromSlotId }) => fromSlotId)).size === swaps.length &&
+          new Set(swaps.map(({ toSlotId }) => toSlotId)).size === swaps.length &&
+          swaps.every(({ fromSlotId, toSlotId }) => fromSlotId !== toSlotId),
+        {
+          message:
+            'A time is swapped twice, two swaps name one time, or a time is swapped to itself',
+        },
+      )
+      .optional(),
+    idempotencyKey,
+  })
+  .refine(
+    ({ removedSlotIds = [], swappedTimes = [] }) =>
+      swappedTimes.every(({ fromSlotId }) => !removedSlotIds.includes(fromSlotId)),
+    { message: 'A time is both removed and swapped' },
+  )
+  .refine(({ assessmentNotes: notes }) => notes !== undefined, {
+    path: ['assessmentNotes'],
+    message: 'The assessment notes are required',
+  });
 
 export const programmeOfferOutput = z.object({
   total_piasters: programmePiasters,
@@ -257,8 +387,19 @@ export const programmeOfferRefusal = z.enum([
   'count_out_of_bounds',
   'teacher_not_active',
   // 006:T035 (B-FA lane k; FR-765): a recitation offer above its month, 4 sessions per weekly time of
-  // the enrollment (one today). Additive.
+  // the enrollment (006:T040: 4 × N, N the times the offer keeps). Additive.
   'recitation_sessions_above_month',
+  // 006:T040 (B-MW lane d; FR-771): a removed time the enrollment does not hold; every time removed.
+  // Additive. (The interim `first_time_kept`, never released, went with owner-decisions §H 52 (2),
+  // Q-d1 (a): the first time's removal or swap moves `enrollments.slot_id` to the first kept time.)
+  'time_not_held',
+  'times_all_removed',
+  // 006:T040 (owner-decisions §H 45, 2026-12-03): a swap to a time that is not one of the teacher's
+  // own active regular times; to a day among the kept times' (the teacher's zone); to a time in
+  // another zone (ADR 0028 D5). A time taken stays `SLOT_TAKEN` with its id. Additive.
+  'swap_time_not_offered',
+  'weekly_times_same_day',
+  'weekly_times_mixed_zones',
 ]);
 
 /** `programme.pay`: the first payment of the rest, within `payBy`; no hold (FR-710 to FR-713). */
@@ -476,6 +617,8 @@ export const freeStatusOutput = z.discriminatedUnion('state', [
  * whose teacher already held an assessment with them, with what the checkout showed (as Pay sends
  * it; compared again under the locks, `SUMMARY_CHANGED`). Keyed. No gateway order is created: the
  * enrollment is confirmed with no session, its programme `awaiting_offer` with no assessment.
+ * 006:T046 (B-MW; SRS DEC-127; FR-791): or of an ijazah programme package, whose teacher already
+ * held an ijazah-track assessment with them; its offer takes either plan, with no fee.
  */
 export const bookAgainInput = z.object({
   holdId: z.uuid(),
@@ -494,6 +637,8 @@ export const bookAgainOutput = z.object({ enrollmentId: z.uuid() });
  * hold refusals stand beside them (`HOLD_EXPIRED`, `SUMMARY_CHANGED`, `SLOT_TAKEN`, `NOT_BOOKABLE`,
  * `ACCOUNT_NOT_ACTIVE`). 006:T033 (B-FA; FR-763; the owner's top switches, 2026-12-01): its own
  * switch `book_again_enabled` off (`feature_off`); a programme booked before goes on. Additive.
+ * 006:T046 (FR-791, FR-793): on the ijazah track, `assessment_needed` with no ijazah-track
+ * assessment of the pair, `feature_off` with `ijazah_book_again_enabled` off; no new cause.
  */
 export const bookAgainRefusal = z.enum(['assessment_needed', 'feature_off']);
 

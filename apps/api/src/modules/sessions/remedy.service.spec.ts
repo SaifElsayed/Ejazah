@@ -2096,3 +2096,84 @@ describe('a proposal remedy while its session is disputed (PR #164 r1 Minor 2)',
     expect(reported).toEqual([]);
   });
 });
+
+describe('N weekly times (006:T039 of specs/006-programme; ADR 0028 D1, D6; ERD §15 rule 95)', () => {
+  /** A Sunday 09:00 and a Monday 18:00 enrollment; its proposal on the Monday. */
+  const MONDAY_PROPOSED = new Date('2026-12-07T00:00:00.000Z');
+
+  beforeEach(() => {
+    terms = { ...TERMS, slotIds: [MONDAY_SLOT, OWN_SLOT] };
+  });
+
+  it('accept locks every current time with the proposal, in one call, id order', async () => {
+    await services().accept({ userId: STUDENT }, { sessionId: SESSION }, log);
+    expect(locks()).toContainEqual(['lockSlots', [OWN_SLOT, MONDAY_SLOT]]);
+    expect(locks().filter(([name]) => name === 'lockSlots')).toHaveLength(1);
+  });
+
+  it('answerCounter locks every current time and the counter’s slot, in one call, id order', async () => {
+    remedy = remedyRow({
+      status: 'counter_proposed',
+      counter: { ...PENDING_COUNTER, slotId: SHORT_SLOT },
+    });
+    terms = { ...TERMS, slotIds: [MONDAY_SLOT, OWN_SLOT] };
+    await services().answerCounter({ userId: TEACHER }, { sessionId: SESSION, accept: true }, log);
+    expect(locks().filter(([name]) => name === 'lockSlots')).toEqual([
+      ['lockSlots', [OWN_SLOT, MONDAY_SLOT, SHORT_SLOT]],
+    ]);
+  });
+
+  it('the view shows a Monday proposal at the Monday time’s start', async () => {
+    // The Sunday time first: the first time is not the one a Monday date falls on.
+    terms = { ...TERMS, slotIds: [OWN_SLOT, MONDAY_SLOT] };
+    remedy = remedyRow({ proposedDate: MONDAY_PROPOSED });
+    const view = await services().accept({ userId: STUDENT }, { sessionId: SESSION }, log);
+    expect(view.proposal).toMatchObject({
+      localDate: '2026-12-07',
+      startTimeLocal: '18:00',
+      startsAt: '2026-12-07T16:00:00Z',
+    });
+  });
+
+  it('the sweep reads a Monday proposal at the Monday time: a hold over it refuses the retry', async () => {
+    // The Sunday time first: the first time is not the one a Monday date falls on.
+    terms = { ...TERMS, slotIds: [OWN_SLOT, MONDAY_SLOT] };
+    now = CHOICE_CLOSES;
+    remedy = remedyRow({ proposedDate: MONDAY_PROPOSED });
+    busy.held = [
+      {
+        startsAt: new Date('2026-12-07T16:30:00.000Z'),
+        endsAt: new Date('2026-12-07T17:30:00.000Z'),
+      },
+    ];
+    expect(await windows().bookAtChoiceEnd(REMEDY)).toBe('refused');
+    expect(booked).toEqual([]);
+  });
+
+  // 006:T041 (Q-e1-2; owner-decisions §H 59 group 3, §H 61): a swap replaced Monday, held while a
+  // session stands on it; Sunday and Tuesday are current. A Monday proposal reads the held time.
+  it('the view shows a Monday proposal at the held Monday time after a swap (006:T041)', async () => {
+    terms = { ...TERMS, slotIds: [OWN_SLOT, SHORT_SLOT], heldSlotIds: [MONDAY_SLOT] };
+    remedy = remedyRow({ proposedDate: MONDAY_PROPOSED });
+    const view = await services().accept({ userId: STUDENT }, { sessionId: SESSION }, log);
+    expect(view.proposal).toMatchObject({
+      localDate: '2026-12-07',
+      startTimeLocal: '18:00',
+      startsAt: '2026-12-07T16:00:00Z',
+    });
+  });
+
+  it('the sweep reads a Monday proposal at the held Monday time after a swap (006:T041)', async () => {
+    terms = { ...TERMS, slotIds: [OWN_SLOT, SHORT_SLOT], heldSlotIds: [MONDAY_SLOT] };
+    now = CHOICE_CLOSES;
+    remedy = remedyRow({ proposedDate: MONDAY_PROPOSED });
+    busy.held = [
+      {
+        startsAt: new Date('2026-12-07T16:30:00.000Z'),
+        endsAt: new Date('2026-12-07T17:30:00.000Z'),
+      },
+    ];
+    expect(await windows().bookAtChoiceEnd(REMEDY)).toBe('refused');
+    expect(booked).toEqual([]);
+  });
+});

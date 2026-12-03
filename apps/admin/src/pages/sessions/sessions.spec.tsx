@@ -224,7 +224,8 @@ function fakeApi() {
       endEnrollment: mutation(),
       review: { revise: mutation() },
     },
-    enrollments: { releaseSlot: mutation() },
+    // 006:T045 (B-MW lane g; the owner's §H 59 group 4): the times and requests section's read.
+    enrollments: { releaseSlot: mutation(), timeRequests: query() },
     cases: { openManual: mutation() },
     payments: { list: query(), get: query() },
     home: { summary: query() },
@@ -246,6 +247,13 @@ function fakeApi() {
     latestActions: [],
   });
   api.auth.me.query.mockResolvedValue({ adminId: id('99'), displayName: 'سارة', email: 'a@b.c' });
+  api.enrollments.timeRequests.query.mockImplementation(async (input) => ({
+    enrollmentId: (input as { enrollmentId: string }).enrollmentId,
+    timezone: 'Africa/Cairo',
+    times: [],
+    requests: [],
+    terms: { answerHours: 48, graceMinutes: 10, count: 2, waitDays: 7 },
+  }));
   return api;
 }
 
@@ -1705,5 +1713,28 @@ describe('T084: a phone that could not encrypt, on the timeline with its side', 
         en: { title: "A party's phone could not encrypt the session", detail: en },
       });
     }
+  });
+});
+
+// 006:T045 of specs/006-programme (B-MW lane g; FR-785; the owner's §H 59 group 4): the enrollment's
+// weekly times and time requests show in its detail, read for the enrollment selected.
+describe('006:T045 the enrollment’s weekly times and time requests in its detail', () => {
+  it('shows the section for the enrollment selected, in both languages', async () => {
+    await inBothLocales(
+      () => open(fakeApi(), `/sessions?enrollment=${E2}`),
+      async (t) => {
+        const aside = await screen.findByRole('complementary', {
+          name: t('admin.sessions.detail.a11y'),
+        });
+        expect(await within(aside).findByText(t('admin.enrollments.times.title'))).toBeTruthy();
+      },
+    );
+  });
+
+  it('reads the times of the enrollment selected', async () => {
+    const { api } = await openDetail();
+    await waitFor(() =>
+      expect(api.enrollments.timeRequests.query).toHaveBeenCalledWith({ enrollmentId: E2 }),
+    );
   });
 });

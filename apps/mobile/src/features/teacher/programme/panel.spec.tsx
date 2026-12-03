@@ -1,7 +1,7 @@
 // 006:T020 (FR-705, FR-706b, FR-723, FR-726; SRS DEC-112; B-P4's conflict check, Q-2 (a), Q-3 (a)):
 // the teacher's programme on `TeacherEnrollment`, in Arabic and English, read from `programme.get`
 // only for an enrollment the read marks as a programme. After the delivered assessment, while
-// awaiting the offer: the offer form (level, readiness, expected length, each 1 to 500; the session
+// awaiting the offer: the offer form (006:T046: the assessment notes, 1 to 1,000, at the end; the session
 // length; the count 1 to 200), its deadline as a date and a time, the total and the months as
 // `packages/money` computes them from the teacher's price for the length; the offer sent keyed, each
 // refusal in its own words. Never the form before the assessment is delivered or once the offer is
@@ -36,7 +36,14 @@ import {
 import { type MessageKey, type MessageValues, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
-import { formatDate, formatNumber, formatPounds, formatTime } from '../../../lib/formatters';
+import {
+  formatDate,
+  formatNumber,
+  formatPounds,
+  formatTime,
+  formatWallClock,
+  formatWeekday,
+} from '../../../lib/formatters';
 import { apiError, fakeApi } from '../../shared/__tests__/api-double';
 import { TeacherEnrollment } from '../students';
 
@@ -101,9 +108,12 @@ function enrollment(of: Partial<TeacherStudentsGetOutput> = {}): TeacherStudents
 const { programme: _marker, ...notAProgramme } = enrollment();
 
 const OFFER = {
-  level: 'حافظ لعشرة أجزاء',
-  readiness: 'جاهز للإجازة بعد المراجعة',
-  expectedLength: 'سنة تقريبًا',
+  // 006:T046 (FR-795, FR-797): the notes; the deprecated three carry text of their own here, so the
+  // screens are seen to read `assessmentNotes`.
+  assessmentNotes: 'حافظ لعشرة أجزاء، وجاهز للإجازة بعد المراجعة',
+  level: 'نص قديم مهمل',
+  readiness: 'نص قديم مهمل',
+  expectedLength: 'نص قديم مهمل',
   durationMinutes: 60,
   sessionCount: 40,
   total_piasters: 1_000_000,
@@ -275,9 +285,7 @@ describe('the offer (FR-705)', () => {
         ),
       ).toBeTruthy();
       for (const label of [
-        'programme.teacher.offer.level',
-        'programme.teacher.offer.readiness',
-        'programme.teacher.offer.expectedLength',
+        'programme.teacher.offer.notes',
         'programme.teacher.offer.sessionCount',
       ] as const) {
         expect(screen.getByLabelText(said(direction, label))).toBeTruthy();
@@ -322,9 +330,7 @@ describe('the offer (FR-705)', () => {
     const capped = (maxSessionCount: number) =>
       programme({ offerTerms: { ...TERMS, maxSessionCount } });
     const fill = async (direction: Direction, count: string) => {
-      await typeIn(direction, 'programme.teacher.offer.level', OFFER.level);
-      await typeIn(direction, 'programme.teacher.offer.readiness', OFFER.readiness);
-      await typeIn(direction, 'programme.teacher.offer.expectedLength', OFFER.expectedLength);
+      await typeIn(direction, 'programme.teacher.offer.notes', OFFER.assessmentNotes);
       await typeIn(direction, 'programme.teacher.offer.sessionCount', count);
     };
     const sendOf = (direction: Direction) =>
@@ -415,9 +421,7 @@ describe('the offer (FR-705)', () => {
     get().mockResolvedValue(programme());
     await renderIn('rtl', ui());
     await shown('rtl');
-    await typeIn('rtl', 'programme.teacher.offer.level', `  ${OFFER.level} `);
-    await typeIn('rtl', 'programme.teacher.offer.readiness', OFFER.readiness);
-    await typeIn('rtl', 'programme.teacher.offer.expectedLength', OFFER.expectedLength);
+    await typeIn('rtl', 'programme.teacher.offer.notes', `  ${OFFER.assessmentNotes} `);
     await fireEvent.press(
       screen.getByRole('radio', {
         name: ar('teacher.packages.editor.durationOption', { minutes: 60 }),
@@ -429,9 +433,7 @@ describe('the offer (FR-705)', () => {
     await waitFor(() =>
       expect(offer()).toHaveBeenCalledWith({
         enrollmentId: ENROLLMENT_ID,
-        level: OFFER.level,
-        readiness: OFFER.readiness,
-        expectedLength: OFFER.expectedLength,
+        assessmentNotes: OFFER.assessmentNotes,
         durationMinutes: 60,
         sessionCount: 40,
         idempotencyKey: 'programme-key-1',
@@ -444,13 +446,11 @@ describe('the offer (FR-705)', () => {
     get().mockResolvedValue(programme());
     await renderIn('rtl', ui());
     await shown('rtl');
-    await typeIn('rtl', 'programme.teacher.offer.level', OFFER.level);
-    await typeIn('rtl', 'programme.teacher.offer.readiness', '   ');
-    await typeIn('rtl', 'programme.teacher.offer.expectedLength', OFFER.expectedLength);
+    await typeIn('rtl', 'programme.teacher.offer.notes', '   ');
     await typeIn('rtl', 'programme.teacher.offer.sessionCount', '40');
     const send = () => screen.getByRole('button', { name: ar('programme.teacher.offer.send') });
     expect(send().props.accessibilityState).toMatchObject({ disabled: true });
-    await typeIn('rtl', 'programme.teacher.offer.readiness', OFFER.readiness);
+    await typeIn('rtl', 'programme.teacher.offer.notes', OFFER.assessmentNotes);
     await typeIn('rtl', 'programme.teacher.offer.sessionCount', '201');
     expect(
       screen.getByText(ar('programme.teacher.offer.countError', { min: 1, max: 200 })),
@@ -474,9 +474,7 @@ describe('the offer (FR-705)', () => {
       offer().mockRejectedValueOnce(apiError('CONFLICT', [{ path: 'cause', code: cause }]));
       const rendered = await renderIn('rtl', ui());
       await shown('rtl');
-      await typeIn('rtl', 'programme.teacher.offer.level', OFFER.level);
-      await typeIn('rtl', 'programme.teacher.offer.readiness', OFFER.readiness);
-      await typeIn('rtl', 'programme.teacher.offer.expectedLength', OFFER.expectedLength);
+      await typeIn('rtl', 'programme.teacher.offer.notes', OFFER.assessmentNotes);
       await typeIn('rtl', 'programme.teacher.offer.sessionCount', '40');
       await fireEvent.press(
         screen.getByRole('button', { name: ar('programme.teacher.offer.send') }),
@@ -507,7 +505,10 @@ describe('the offer (FR-705)', () => {
       expect(button(direction, 'programme.teacher.offer.send')).toBeNull();
       expect(screen.getByText(said(direction, 'programme.teacher.state.offered'))).toBeTruthy();
       expect(screen.getByText(said(direction, 'programme.teacher.sent.title'))).toBeTruthy();
-      expect(screen.getByText(OFFER.level)).toBeTruthy();
+      // 006:T046 (FR-795): the notes under their label; the deprecated words never shown.
+      expect(screen.getByText(said(direction, 'programme.teacher.offer.notes'))).toBeTruthy();
+      expect(screen.getByText(OFFER.assessmentNotes)).toBeTruthy();
+      expect(screen.queryByText(OFFER.level)).toBeNull();
       expect(
         screen.getByText(said(direction, 'common.format.packageLine', { count: 40, minutes: 60 })),
       ).toBeTruthy();
@@ -679,5 +680,309 @@ describe('no refusal (SRS DEC-112)', () => {
     for (const [input] of request().mock.calls) {
       expect(input).toMatchObject({ kind: 'stop' });
     }
+  });
+});
+
+// 006:T044 (B-MW lane f; SRS DEC-121, DEC-122; FR-771, FR-772; owner-decisions §A 2, §H 45, §H 54
+// to §H 58): the offer's weekly times kept, removed or swapped; the preference, the length alone;
+// the recitation count fixed at 4 × N; the ijazah count's months split live; the new refusals.
+describe('the offer’s weekly times (006:T044)', () => {
+  const weekly = (id: string, dayOfWeek: number, startTimeLocal = '20:00') => ({
+    slotId: `0193a6f0-0000-7000-8000-0000000007${id}`,
+    dayOfWeek,
+    startTimeLocal,
+    durationMinutes: 60,
+  });
+  const sunday = weekly('01', 0);
+  const tuesday = weekly('02', 2);
+  const thursday = weekly('03', 4);
+  const monday = weekly('11', 1);
+  const tuesdayEarly = weekly('12', 2, '18:00');
+  const friday = weekly('13', 5);
+  const WEEKLY_TERMS = {
+    ...TERMS,
+    times: [sunday, tuesday, thursday],
+    freeTimes: [monday, tuesdayEarly, friday],
+    preferences: { durationMinutes: 45 as const },
+  };
+  const withTimes = (track: 'recitation' | 'ijazah_track' = 'ijazah_track') => {
+    mockApi.api.teacher.students.get.query.mockResolvedValue(
+      enrollment({
+        summary: { subject: QURAN, track, sessionCount: 1, sessionDurationMinutes: 30 },
+      }),
+    );
+    get().mockResolvedValue(programme({ offerTerms: WEEKLY_TERMS }));
+  };
+  const labelOf = (direction: Direction, time: { dayOfWeek: number; startTimeLocal: string }) =>
+    said(direction, 'common.format.dateTime', {
+      date: formatWeekday(time.dayOfWeek, localeOf(direction)),
+      time: formatWallClock(time.startTimeLocal, localeOf(direction)),
+    });
+  const fill = async (direction: Direction, count?: string) => {
+    await typeIn(direction, 'programme.teacher.offer.notes', OFFER.assessmentNotes);
+    if (count !== undefined) await typeIn(direction, 'programme.teacher.offer.sessionCount', count);
+  };
+  const sendOf = (direction: Direction) =>
+    screen.getByRole('button', { name: said(direction, 'programme.teacher.offer.send') });
+  const removeButtons = (direction: Direction) =>
+    screen.getAllByRole('button', { name: said(direction, 'weeklyTimes.offer.remove') });
+  const swapButtons = (direction: Direction) =>
+    screen.getAllByRole('button', { name: said(direction, 'weeklyTimes.offer.swap') });
+
+  it('lists the student’s times, each with remove and swap, and the preferred length alone', async () => {
+    withTimes();
+    await inBothDirections(ui, async (_rendered, direction) => {
+      await shown(direction);
+      expect(screen.getByText(said(direction, 'weeklyTimes.offer.times'))).toBeTruthy();
+      for (const time of [sunday, tuesday, thursday]) {
+        expect(screen.getByRole('button', { name: labelOf(direction, time) })).toBeTruthy();
+      }
+      expect(removeButtons(direction)).toHaveLength(3);
+      expect(swapButtons(direction)).toHaveLength(3);
+      expect(
+        screen.getByText(said(direction, 'weeklyTimes.offer.preference', { minutes: 45 })),
+      ).toBeTruthy();
+    });
+  });
+
+  it('sends a removed time as removedSlotIds; the last kept time cannot be removed', async () => {
+    withTimes();
+    await renderIn('rtl', ui());
+    await shown('rtl');
+    await fireEvent.press(removeButtons('rtl')[0]!);
+    await fireEvent.press(removeButtons('rtl')[0]!);
+    expect(removeButtons('rtl')[0]!.props.accessibilityState).toMatchObject({ disabled: true });
+    await fill('rtl', '40');
+    await fireEvent.press(sendOf('rtl'));
+    await waitFor(() =>
+      expect(offer()).toHaveBeenCalledWith(
+        expect.objectContaining({ removedSlotIds: [sunday.slotId, tuesday.slotId] }),
+      ),
+    );
+    expect(offer().mock.calls[0]?.[0]).not.toHaveProperty('swappedTimes');
+  });
+
+  it('swaps a time to a free one on no other kept day, says so, and sends swappedTimes (§H 45)', async () => {
+    withTimes();
+    await inBothDirections(ui, async (_rendered, direction) => {
+      await shown(direction);
+      await fireEvent.press(swapButtons(direction)[0]!);
+      expect(screen.getByText(said(direction, 'weeklyTimes.offer.chooseNew'))).toBeTruthy();
+      expect(screen.getByRole('button', { name: labelOf(direction, monday) })).toBeTruthy();
+      expect(screen.getByRole('button', { name: labelOf(direction, friday) })).toBeTruthy();
+      // Tuesday is another kept time's day: never offered for Sunday.
+      expect(screen.queryByRole('button', { name: labelOf(direction, tuesdayEarly) })).toBeNull();
+      await fireEvent.press(screen.getByRole('button', { name: labelOf(direction, monday) }));
+      expect(
+        screen.getByText(
+          said(direction, 'weeklyTimes.offer.swapped', {
+            old: labelOf(direction, sunday),
+            new: labelOf(direction, monday),
+          }),
+        ),
+      ).toBeTruthy();
+    });
+    await renderIn('rtl', ui());
+    await shown('rtl');
+    await fireEvent.press(swapButtons('rtl')[0]!);
+    await fireEvent.press(screen.getByRole('button', { name: labelOf('rtl', monday) }));
+    await fill('rtl', '40');
+    await fireEvent.press(sendOf('rtl'));
+    await waitFor(() =>
+      expect(offer()).toHaveBeenCalledWith(
+        expect.objectContaining({
+          swappedTimes: [{ fromSlotId: sunday.slotId, toSlotId: monday.slotId }],
+        }),
+      ),
+    );
+  });
+
+  it('recitation: the count is not chosen, 4 × N said and sent; a removal makes it 4 × 2 (§H 54)', async () => {
+    withTimes('recitation');
+    await inBothDirections(ui, async (_rendered, direction) => {
+      await shown(direction);
+      expect(screen.queryByLabelText(said(direction, 'programme.teacher.offer.sessionCount'))).toBeNull();
+      expect(
+        screen.getByText(
+          said(direction, 'weeklyTimes.offer.recitationCount', { count: 12, times: 3, perTime: 4 }),
+        ),
+      ).toBeTruthy();
+    });
+    await renderIn('rtl', ui());
+    await shown('rtl');
+    await fireEvent.press(removeButtons('rtl')[2]!);
+    expect(
+      screen.getByText(ar('weeklyTimes.offer.recitationCount', { count: 8, times: 2, perTime: 4 })),
+    ).toBeTruthy();
+    await fill('rtl');
+    await fireEvent.press(sendOf('rtl'));
+    await waitFor(() =>
+      expect(offer()).toHaveBeenCalledWith(
+        expect.objectContaining({ sessionCount: 8, removedSlotIds: [thursday.slotId] }),
+      ),
+    );
+  });
+
+  it('ijazah: 40 sessions on 3 times split live into 3 months of 12 and a last of 4 (§H 56)', async () => {
+    withTimes();
+    await inBothDirections(ui, async (_rendered, direction) => {
+      await shown(direction);
+      await typeIn(direction, 'programme.teacher.offer.sessionCount', '40');
+      expect(
+        screen.getByText(said(direction, 'weeklyTimes.offer.monthsFull', { months: 3, sessions: 12 })),
+      ).toBeTruthy();
+      expect(
+        screen.getByText(said(direction, 'weeklyTimes.offer.monthsLast', { sessions: 4 })),
+      ).toBeTruthy();
+      expect(screen.getByText(formatNumber(4, localeOf(direction)))).toBeTruthy();
+      await fireEvent.press(removeButtons(direction)[0]!);
+      expect(
+        screen.getByText(said(direction, 'weeklyTimes.offer.monthsFull', { months: 5, sessions: 8 })),
+      ).toBeTruthy();
+      expect(screen.queryByText(said(direction, 'weeklyTimes.offer.monthsLast', { sessions: 4 }))).toBeNull();
+    });
+  });
+
+  // §H 56 (round 8): each month's amount beside its line, of the rest (the total less the assessment
+  // as paid, `programme.get`'s `assessmentPaid_piasters`), live as the count and the times change:
+  // 40 sessions of 30 minutes at 160 are 6,400; less a 400 fee, 6,000, so 1,800 a month of 12 and 600
+  // for the last 4; on two times, 1,200 a month of 8. Unknown (null) or absent, the amounts hide.
+  it('each month’s amount of the rest, live as the count and the times change', async () => {
+    withTimes();
+    get().mockResolvedValue(programme({ offerTerms: WEEKLY_TERMS, assessmentPaid_piasters: 40_000 }));
+    await inBothDirections(ui, async (_rendered, direction) => {
+      const locale = localeOf(direction);
+      await shown(direction);
+      await typeIn(direction, 'programme.teacher.offer.sessionCount', '40');
+      expect(await screen.findByText(formatPounds(piasters(180_000), locale))).toBeTruthy();
+      expect(screen.getByText(formatPounds(piasters(60_000), locale))).toBeTruthy();
+      await fireEvent.press(removeButtons(direction)[0]!);
+      expect(await screen.findByText(formatPounds(piasters(120_000), locale))).toBeTruthy();
+      expect(screen.queryByText(formatPounds(piasters(180_000), locale))).toBeNull();
+    });
+  });
+
+  it.each<[string, Partial<ProgrammeGetOutput>]>([
+    ['null', { assessmentPaid_piasters: null }],
+    ['absent', {}],
+  ])('no amounts while the fee as paid is %s, the sessions kept', async (_case, paid) => {
+    withTimes();
+    get().mockResolvedValue(programme({ offerTerms: WEEKLY_TERMS, ...paid }));
+    await renderIn('rtl', ui());
+    await shown('rtl');
+    await typeIn('rtl', 'programme.teacher.offer.sessionCount', '40');
+    expect(
+      screen.getByText(ar('weeklyTimes.offer.monthsFull', { months: 3, sessions: 12 })),
+    ).toBeTruthy();
+    // Neither the rest's months nor the whole total's (no fee taken as 0).
+    for (const amount of [180_000, 60_000, 192_000, 64_000]) {
+      expect(screen.queryByText(formatPounds(piasters(amount), 'ar'))).toBeNull();
+    }
+  });
+
+  it('says each new refusal in its words', async () => {
+    withTimes();
+    const words: [Error, string][] = [
+      ...(
+        [
+          'time_not_held',
+          'times_all_removed',
+          'swap_time_not_offered',
+          'weekly_times_same_day',
+          'weekly_times_mixed_zones',
+        ] as const
+      ).map((cause): [Error, string] => [
+        apiError('CONFLICT', [{ path: 'cause', code: cause }]),
+        ar(`weeklyTimes.offer.refusal.${cause}`),
+      ]),
+      [apiError('SLOT_TAKEN', [{ path: 'slotId', code: monday.slotId }]), ar('weeklyTimes.offer.refusal.slotTaken')],
+    ];
+    for (const [refusal, line] of words) {
+      offer().mockRejectedValueOnce(refusal);
+      const rendered = await renderIn('rtl', ui());
+      await shown('rtl');
+      await fill('rtl', '40');
+      await fireEvent.press(sendOf('rtl'));
+      expect(await screen.findByText(line)).toBeTruthy();
+      await rendered.unmount();
+    }
+  });
+});
+
+// 006:T046 (SRS DEC-128; FR-794, FR-796; owner-decisions §I 47, §I 51): one field, «ملاحظات التقييم»,
+// its example by the track and the line that the student reads it; 1 to 1,000 characters; on a
+// programme booked again, prefilled with the pair's last notes on the track and editable.
+describe('the offer’s assessment notes (006:T046)', () => {
+  const onTrack = (track: 'recitation' | 'ijazah_track') =>
+    mockApi.api.teacher.students.get.query.mockResolvedValue(
+      enrollment({
+        summary: { subject: QURAN, track, sessionCount: 1, sessionDurationMinutes: 30 },
+      }),
+    );
+
+  it('shows the one field with the ijazah track’s example and the line that the student reads it', async () => {
+    get().mockResolvedValue(programme());
+    await inBothDirections(ui, async (_rendered, direction) => {
+      await shown(direction);
+      expect(screen.getByLabelText(said(direction, 'programme.teacher.offer.notes'))).toBeTruthy();
+      expect(
+        screen.getByText(said(direction, 'programme.teacher.offer.notesHintIjazah')),
+      ).toBeTruthy();
+      expect(
+        screen.queryByText(said(direction, 'programme.teacher.offer.notesHintRecitation')),
+      ).toBeNull();
+      expect(screen.getByText(said(direction, 'programme.teacher.offer.notesShown'))).toBeTruthy();
+    });
+  });
+
+  it('shows the recitation track’s example on a recitation programme', async () => {
+    onTrack('recitation');
+    get().mockResolvedValue(programme());
+    await inBothDirections(ui, async (_rendered, direction) => {
+      await shown(direction);
+      expect(
+        screen.getByText(said(direction, 'programme.teacher.offer.notesHintRecitation')),
+      ).toBeTruthy();
+      expect(
+        screen.queryByText(said(direction, 'programme.teacher.offer.notesHintIjazah')),
+      ).toBeNull();
+    });
+  });
+
+  it('takes 1,000 characters and refuses 1,001 in the field, nothing sendable', async () => {
+    get().mockResolvedValue(programme());
+    await renderIn('rtl', ui());
+    await shown('rtl');
+    await typeIn('rtl', 'programme.teacher.offer.sessionCount', '40');
+    const send = () => screen.getByRole('button', { name: ar('programme.teacher.offer.send') });
+    await typeIn('rtl', 'programme.teacher.offer.notes', 'ا'.repeat(1001));
+    expect(screen.getByText(ar('programme.teacher.offer.textError', { max: 1000 }))).toBeTruthy();
+    expect(send().props.accessibilityState).toMatchObject({ disabled: true });
+    await typeIn('rtl', 'programme.teacher.offer.notes', 'ا'.repeat(1000));
+    expect(screen.queryByText(ar('programme.teacher.offer.textError', { max: 1000 }))).toBeNull();
+    expect(send().props.accessibilityState).not.toMatchObject({ disabled: true });
+  });
+
+  it('opens on the pair’s last notes on a programme booked again, and sends them as edited', async () => {
+    const last = 'يحفظ نصف القرآن، ويحتاج إلى ضبط المدود';
+    get().mockResolvedValue(programme({ offerTerms: { ...TERMS, lastNotes: last } }));
+    await renderIn('rtl', ui());
+    await shown('rtl');
+    expect(screen.getByLabelText(ar('programme.teacher.offer.notes')).props.value).toBe(last);
+    await typeIn('rtl', 'programme.teacher.offer.notes', `${last}، وأتم المراجعة`);
+    await typeIn('rtl', 'programme.teacher.offer.sessionCount', '40');
+    await fireEvent.press(screen.getByRole('button', { name: ar('programme.teacher.offer.send') }));
+    await waitFor(() =>
+      expect(offer()).toHaveBeenCalledWith(
+        expect.objectContaining({ assessmentNotes: `${last}، وأتم المراجعة` }),
+      ),
+    );
+  });
+
+  it('opens empty when there are no last notes', async () => {
+    get().mockResolvedValue(programme({ offerTerms: { ...TERMS, lastNotes: null } }));
+    await renderIn('rtl', ui());
+    await shown('rtl');
+    expect(screen.getByLabelText(ar('programme.teacher.offer.notes')).props.value).toBe('');
   });
 });

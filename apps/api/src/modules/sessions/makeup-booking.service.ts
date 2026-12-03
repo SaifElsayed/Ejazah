@@ -11,6 +11,8 @@
 // zone as the fact and the instants as the cache (ADR 0009); the remedy `booked` with `decided_at`, a
 // pending counter's five columns cleared; one `makeup_booked` row. The enrollment's end and its slot's
 // release follow the new final session by themselves (`lastSessionDateOf`, FR-BOOK-10, FR-MAKEUP-5).
+// (006:T039 of specs/006-programme; ADR 0028 D1) With N weekly times the proposal is booked at the
+// start of the time its `proposed_date` falls on, read by its weekday (`weeklyTimeOn`; ERD §15 rule 95).
 // The proposal is booked from `awaiting_choice`, `proposed` or `counter_proposed`, the counter from
 // `counter_proposed` only; any other state (`frozen` included) is refused `REMEDY_NOT_OPEN`, and so
 // (PR #164 r1 Minor 2 (a)) is every booking while the session made up is `disputed`. The
@@ -48,6 +50,7 @@
 // that writes a counter-proposal takes those two first (kernel.md's offer row), so the remedy read
 // again under them names the counter's slot for good. Then `availability_slots`, the enrollment's
 // own and, for a counter, the counter's, in one call in id order, one when they are the same (L2):
+// (006:T039; ADR 0028 D6) the enrollment's own is every current weekly time, all in that one call;
 // the enrollment's own in both cases, since the booking moves the enrollment's final session, which
 // its slot's use reads (`003:T026`, nit 5). Then the enrollment, the session and the remedy, and the
 // remedy read again under them (rule 1) for the decision. The insert references both accounts, the
@@ -103,7 +106,11 @@ import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import type { Logger } from '../../platform/logging/logger.js';
 import { keptMakeupTimesOf, type MakeupTimeRow, readSlot, type SlotRow } from '../catalog/index.js';
 import type { RemedyStatus } from './completion.repository.js';
-import type { EnrollmentSide, EnrollmentTerms } from './enrollment-side.port.js';
+import {
+  type EnrollmentSide,
+  type EnrollmentTerms,
+  weeklySlotIdsOf,
+} from './enrollment-side.port.js';
 import {
   insertMakeup,
   lastSequenceOf,
@@ -121,6 +128,7 @@ import {
   lockSessions,
   lockTeacherSlots,
 } from './remedy-case.repository.js';
+import { heldTimesOf, weeklyTimeOn, weeklyTimesOf } from './remedy-weekly-times.js';
 import {
   type ReservationReads,
   type ReservedTime,
@@ -391,15 +399,15 @@ export function createMakeupBooking({
       );
     }
     if (remedy.proposedDate === null) return null;
-    const slot = await store.slotOf(tx, terms.slotId);
-    // The enrollment's slot is a row an enrollment references; it is never deleted.
-    if (slot === null) throw new Error("sessions: an enrollment's slot is not there to read");
-    return timeOf(
-      calendarDateOf(remedy.proposedDate),
-      slot.startTimeLocal,
-      terms.timezone,
-      terms.durationMinutes,
-    );
+    // 006:T039 (ADR 0028 D1): the weekly time the proposal's date falls on, its weekday's.
+    const date = calendarDateOf(remedy.proposedDate);
+    const [slots, held] = await Promise.all([
+      weeklyTimesOf(tx, terms, store.slotOf),
+      // 006:T041 (Q-e1-2): a date on a replaced time still held reads it.
+      heldTimesOf(tx, terms, store.slotOf),
+    ]);
+    const slot = weeklyTimeOn(slots, date, held);
+    return timeOf(date, slot.startTimeLocal, terms.timezone, terms.durationMinutes);
   }
 
   const bookOn = async (
@@ -417,7 +425,8 @@ export function createMakeupBooking({
     const terms = await enrollments.enrollmentFor(tx, enrollmentId);
     // A session's enrollment is never deleted (T148 soft-deletes; its terms stay readable).
     if (terms === null) throw new Error("sessions: a remedy's enrollment is not there to read");
-    const slots = [terms.slotId];
+    // 006:T039 (ADR 0028 D6): every weekly time of the enrollment, with a counter's slot.
+    const slots = weeklySlotIdsOf(terms);
     if (booking === 'counter' && counterSeen !== null) slots.push(counterSeen.slotId);
     await store.lockSlots(tx, [...new Set(slots)].sort());
     await enrollments.lockEnrollments(tx, [enrollmentId]);
@@ -546,7 +555,7 @@ export function createMakeupBooking({
     const terms = await enrollments.enrollmentFor(tx, enrollmentId);
     // A session's enrollment is never deleted (T148 soft-deletes; its terms stay readable).
     if (terms === null) throw new Error("sessions: a remedy's enrollment is not there to read");
-    await store.lockSlots(tx, [terms.slotId]);
+    await store.lockSlots(tx, [...new Set(weeklySlotIdsOf(terms))].sort());
     // Read under the key, which every make-up time's write takes first: the set cannot change.
     const kept = await store.keptMakeupTimesOf(tx, teacherUserId);
     await store.lockMakeupTimes(tx, kept.map(({ id }) => id).sort());

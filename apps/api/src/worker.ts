@@ -77,6 +77,8 @@ const [
   programmeJobs,
   // 006:T025 (B-FA; SRS DEC-115, FR-737): the free offers' end at their end date.
   { endFreeOffers },
+  // 006:T041 (B-MW lane e1; SRS DEC-125): the time requests' sweep.
+  { expireTimeRequests },
 ] = await Promise.all([
   import('./platform/errors/reporting.js'),
   import('./platform/logging/logger.js'),
@@ -128,6 +130,8 @@ const [
   import('./jobs/advance-programmes.js'),
   // 006:T025.
   import('./jobs/end-free-offers.js'),
+  // 006:T041.
+  import('./jobs/expire-time-requests.js'),
 ]);
 
 // R3 T183 (Q-B3 (a), the owner's «worker أ»): the crash reports' environment and release, as the API's.
@@ -401,6 +405,18 @@ const jobs: readonly Job[] = [
     ends: booking.createFreeOfferEnds({
       transactions: { run: (work) => database.$transaction(work) },
       audit: admin.createAuditWriter(),
+      log,
+    }),
+  }),
+  // 006:T041 of specs/006-programme (B-MW lane e1; SRS DEC-125; owner-decisions §C3 24), every minute
+  // ⚠️ automatic: each open time request expired at its window's end, paused while a party is
+  // suspended and restarted in full on the restore, closed as refused when its enrollment ends or its
+  // proposed time is deactivated, one info line of ids and the reason each.
+  expireTimeRequests({
+    requests: booking.createTimeRequests({
+      idempotency,
+      transactions: { run: (work) => database.$transaction(work) },
+      settings,
       log,
     }),
   }),

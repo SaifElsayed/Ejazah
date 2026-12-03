@@ -143,7 +143,8 @@ const CHECKS: readonly (readonly [table: string, name: string])[] = [
   ['programmes', 'programmes_closed_at_check'],
   ['programmes', 'programmes_months_paid_check'],
   ['programmes', 'programmes_retries_done_check'],
-  ['programmes', 'programmes_offer_words_check'],
+  // 006:T046 (rule 78 as amended, rule 101): the words' check went with the three columns.
+  ['programmes', 'programmes_assessment_notes_check'],
   ['programme_requests', 'programme_requests_reason_check'],
   ['programme_requests', 'programme_requests_extended_check'],
   ['programme_requests', 'programme_requests_decided_check'],
@@ -211,11 +212,16 @@ const ADDED: readonly (readonly [
     // `20261130235000_free_assessment_and_recitation_programme`.
     ['assessment_not_suitable'],
   ],
-  ['share_release_milestone', ['assessment', 'programme_stopped'], ['direct_end', 'dropout_excused']],
+  [
+    'share_release_milestone',
+    ['assessment', 'programme_stopped'],
+    ['direct_end', 'dropout_excused'],
+  ],
   [
     'enrollment_event_kind',
     ['programme_offered', 'programme_paused', 'programme_resumed', 'programme_reopened'],
-    [],
+    // 006:T042 (ERD changelog row 99): one member after T001's four.
+    ['times_cut_at_renewal'],
   ],
   ['payment_event_type', ['card_saved'], []],
 ];
@@ -603,24 +609,20 @@ describe('ERD §15 rule 78: the retries from 0 to 4', () => {
   });
 });
 
-describe('ERD §15 rule 78: the offer words 1 to 500 characters, not blank', () => {
-  it('admits 500 characters, and refuses empty, blank and 501 in each of the three', async () => {
+// 006:T046 (rule 78 as amended; rule 101): the three words went with their check; the one notes
+// field, 1 to 1,000 characters and not blank, is held in tests/db-integrity/assessment-notes-schema.
+describe('ERD §15 rule 101: the assessment notes 1 to 1,000 characters, not blank', () => {
+  it('admits 1,000 characters and none, and refuses empty, blank and 1,001', async () => {
     await inRollback(db, async (probe) => {
       const offered = { state: 'offered', ...OFFERED };
       expect(
-        await tryProgramme(probe, {
-          ...offered,
-          level: 'ا'.repeat(500),
-          readiness: 'جاهز',
-          expected_length: 'سنة',
-        }),
+        await tryProgramme(probe, { ...offered, assessment_notes: 'ا'.repeat(1000) }),
       ).toBeNull();
-      for (const column of ['level', 'readiness', 'expected_length']) {
-        for (const words of ['', '   ', 'ا'.repeat(501)]) {
-          expect(await tryProgramme(probe, { ...offered, [column]: words })).toBe(
-            SQLSTATE.checkViolation,
-          );
-        }
+      expect(await tryProgramme(probe, { ...offered, assessment_notes: null })).toBeNull();
+      for (const words of ['', '   ', 'ا'.repeat(1001)]) {
+        expect(await tryProgramme(probe, { ...offered, assessment_notes: words })).toBe(
+          SQLSTATE.checkViolation,
+        );
       }
     });
   });

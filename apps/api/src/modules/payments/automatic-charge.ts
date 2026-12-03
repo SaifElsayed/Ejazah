@@ -84,6 +84,8 @@ export interface AutomaticChargeRequest {
   /** The offer's frozen total and session count, as booking holds them. */
   readonly offerTotal_piasters: Piasters;
   readonly offerSessionCount: number;
+  /** 006:T040 (owner-decisions §H 52 (1); SRS DEC-122): the enrollment's current weekly times. */
+  readonly weeklyTimes: number;
   /**
    * 006:T026 (W-1 (b)), 006:T027 (FR-746, FR-748): how the programme's assessment was taken (the fee
    * deducted only where `paid`) and the programme's rates, every month's.
@@ -329,7 +331,8 @@ async function feeOf(
 /**
  * The month's gross, 006:T027 (SRS DEC-117, FR-748; Q-5 (a)): `packages/money`'s month of the rest,
  * the offer's total less the assessment's fee as paid, over the offer's sessions, 4 a month, the last
- * month the exact remainder, as `programme.renew` takes it by hand. A month past the offer's is
+ * month the exact remainder, as `programme.renew` takes it by hand; 006:T040 (§H 52 (1)): 4 × N a month
+ * over the enrollment's N weekly times. A month past the offer's is
  * refused by `packages/money`.
  */
 function monthGrossOf(request: AutomaticChargeRequest, fee_piasters: Piasters): Piasters {
@@ -337,5 +340,6 @@ function monthGrossOf(request: AutomaticChargeRequest, fee_piasters: Piasters): 
     shareLeft(request.offerTotal_piasters, [], fee_piasters),
     request.offerSessionCount,
     request.instalmentMonth,
+    request.weeklyTimes,
   );
 }

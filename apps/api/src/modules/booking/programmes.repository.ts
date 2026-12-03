@@ -4,7 +4,11 @@
 //
 // Bounded: a student's active programmes are few (one per programme enrollment of theirs), read by
 // the enrollments' `student_user_id` index and the programmes' primary key.
-import type { EnrollmentStatus } from '@ijazah/contracts';
+import {
+  type EnrollmentStatus,
+  type SessionLengthMinutes,
+  sessionLengthMinutes,
+} from '@ijazah/contracts';
 import { type Piasters, piasters, toPlainNumber } from '@ijazah/money';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -76,10 +80,14 @@ export interface ProgrammeRates {
  * Writes the programme of a just-confirmed assessment, `awaiting_offer` (R-504); nothing when it is
  * there already, so a second run of the confirm step writes no second row (R-API-14). The caller
  * holds the enrollment's lock. 006:T024: with the enrollment's track (ADR 0027, held equal to it by
- * the composite foreign key) and the rates the confirm step hands in.
+ * the composite foreign key) and the rates the confirm step hands in. 006:T040 (owner-decisions
+ * §H 52 (3), Q-d2 (a); ERD changelog row 98): with the student's preferences from the enrollment's
+ * first hold that carries them (the lead hold of its checkout, rule 102; a later re-hold carries
+ * none), each written only when stated. One read over `slot_holds_enrollment_id_idx`, bounded by
+ * the enrollment's few holds.
  */
 export async function insertAwaitingOffer(
-  tx: Pick<Transaction, 'programme' | 'enrollment'>,
+  tx: Pick<Transaction, 'programme' | 'enrollment' | 'slotHold'>,
   enrollmentId: string,
   rates: ProgrammeRates,
   // 006:T028 (B-FA; SRS DEC-116, FR-761): `none` for a later package with no assessment.
@@ -88,6 +96,12 @@ export async function insertAwaitingOffer(
   const { snapshotTrack } = await tx.enrollment.findUniqueOrThrow({
     where: { id: enrollmentId },
     select: { snapshotTrack: true },
+  });
+  // 006:T042 (§H 58): the preferred length alone; the count preference removed.
+  const preferred = await tx.slotHold.findFirst({
+    where: { enrollmentId, preferredDurationMinutes: { not: null } },
+    orderBy: { id: 'asc' },
+    select: { preferredDurationMinutes: true },
   });
   await tx.programme.createMany({
     data: [
@@ -100,6 +114,9 @@ export async function insertAwaitingOffer(
         teacherSharePercent: rates.teacherSharePercent,
         assessmentTeacherPercent: rates.assessmentTeacherPercent,
         halfReleasePercent: rates.halfReleasePercent,
+        ...(preferred?.preferredDurationMinutes == null
+          ? {}
+          : { preferredDurationMinutes: preferred.preferredDurationMinutes }),
       },
     ],
     skipDuplicates: true,
@@ -182,9 +199,8 @@ export async function offerEnrollmentOf(
 
 /** The offer as it is frozen (R-506): the teacher's words, the programme's times, the snapshot. */
 export interface FrozenOffer {
-  readonly level: string;
-  readonly readiness: string;
-  readonly expectedLength: string;
+  /** 006:T046 (SRS DEC-128; FR-794): the teacher's «ملاحظات التقييم». */
+  readonly assessmentNotes: string;
   readonly offeredAt: Date;
   /** The offer + `programme_pay_rest_hours` (R-505; data-model.md: set at the offer). */
   readonly payByAt: Date;
@@ -213,9 +229,7 @@ export async function writeOffer(
     where: { enrollmentId, state: 'awaiting_offer' },
     data: {
       state: 'offered',
-      level: offer.level,
-      readiness: offer.readiness,
-      expectedLength: offer.expectedLength,
+      assessmentNotes: offer.assessmentNotes,
       offeredAt: offer.offeredAt,
       payByAt: offer.payByAt,
       monthCount: offer.monthCount,
@@ -252,12 +266,22 @@ export interface PayEnrollment {
   readonly payByAt: Date | null;
   /** The offer's count N: the snapshot's N + 1 less the assessment, session 1 (R-501). */
   readonly offerSessionCount: number;
+  /** 006:T040 (owner-decisions §H 52 (1); SRS DEC-122): the enrollment's current weekly times. */
+  readonly weeklyTimes: number;
   /** The offer's total, N × the session price, frozen on the snapshot (R-506). */
   readonly total_piasters: Piasters;
   readonly track: 'recitation' | 'ijazah_track';
   /** 006:T026 (W-1 (b)): how its assessment was taken, and the rates it keeps (FR-746). */
   readonly assessmentKind: AssessmentKind;
   readonly rates: ProgrammeRates;
+}
+
+/**
+ * 006:T040 (§H 52 (1); ADR 0028 D1): N, the current `enrollment_slots` rows; one for an enrollment
+ * with none, its `slot_id` alone, as the confirm job and `#scheduleOf` read it.
+ */
+function weeklyTimesOf(currentRows: number): number {
+  return Math.max(1, currentRows);
 }
 
 export async function payEnrollmentOf(
@@ -283,6 +307,8 @@ export async function payEnrollmentOf(
           snapshotSessionCount: true,
           snapshotPricePiasters: true,
           snapshotTrack: true,
+          // 006:T040 (owner-decisions §H 52 (1)): the current weekly times, a month 4 sessions of each.
+          _count: { select: { weeklyTimes: { where: { replacedAt: null } } } },
         },
       },
     },
@@ -297,6 +323,7 @@ export async function payEnrollmentOf(
     state: row.state,
     payByAt: row.payByAt,
     offerSessionCount: offerSessionCountOf(enrollment.snapshotSessionCount, row.assessmentKind),
+    weeklyTimes: weeklyTimesOf(enrollment._count.weeklyTimes),
     total_piasters: piasters(Number(enrollment.snapshotPricePiasters)),
     track: enrollment.snapshotTrack,
     assessmentKind: row.assessmentKind,
@@ -449,6 +476,135 @@ export async function writeOfferDue(
   });
 }
 
+/**
+ * 006:T040 (SRS DEC-121; FR-771; ADR 0028 D1): the weekly times the offer removes, freed at once:
+ * each current row of `slotIds` gets `replaced_at` = `at` and keeps `held_until_at` NULL, so no
+ * reader holds it any longer (`enrollmentTimes`, slot occupancy). One statement over
+ * `enrollment_slots_enrollment_id_idx`; the caller holds the enrollment's lock. How many rows moved.
+ */
+export async function removeOfferedTimes(
+  tx: Pick<Transaction, 'enrollmentSlot'>,
+  enrollmentId: string,
+  slotIds: readonly string[],
+  at: Date,
+): Promise<number> {
+  const { count } = await tx.enrollmentSlot.updateMany({
+    where: { enrollmentId, slotId: { in: [...slotIds] }, replacedAt: null },
+    data: { replacedAt: at, heldUntilAt: null },
+  });
+  return count;
+}
+
+/**
+ * 006:T040 (owner-decisions §H 52 (2), Q-d1 (a), 2026-12-03; ADR 0028 D1's note): the booking's
+ * first time moved to the first time the offer keeps, when the offer removed or swapped it, so the old
+ * slot is freed at once (slot occupancy reads `enrollments.slot_id` beside `enrollment_slots`). One
+ * conditional statement on the primary key: it moves only while the column still names `fromSlotId`.
+ * The caller holds the enrollment's lock; the new first time is already the enrollment's own, so no
+ * slot is locked. Whether the row moved.
+ */
+export async function moveFirstTime(
+  tx: Pick<Transaction, 'enrollment'>,
+  enrollmentId: string,
+  fromSlotId: string,
+  toSlotId: string,
+): Promise<boolean> {
+  const { count } = await tx.enrollment.updateMany({
+    where: { id: enrollmentId, slotId: fromSlotId },
+    data: { slotId: toSlotId },
+  });
+  return count === 1;
+}
+
+/** 006:T040 (§H 45): one time the offer swaps, the new slot's stored day beside it. */
+export interface OfferSwap {
+  readonly fromSlotId: string;
+  readonly toSlotId: string;
+  /** The new slot's stored day, 0 = Sunday, in the teacher's zone (rule 95). */
+  readonly dayOfWeek: number;
+}
+
+/**
+ * 006:T040 (owner-decisions §H 45, 2026-12-03; ADR 0028 D1): the times the offer swaps. Each old
+ * current row gets `replaced_at` = `at` with no hold, freed at once as a removal is; then each new
+ * time is written current at the old one's position, `created_at` = `at` (the offer's instant, by
+ * which the offer's read pairs it with the old), so it is held from the offer on. The old rows move
+ * first, so the one-per-day index (rule 95) reads the kept days only. The caller holds the
+ * enrollment's lock and the new slots' locks. How many old rows moved.
+ */
+export async function swapOfferedTimes(
+  tx: Pick<Transaction, 'enrollmentSlot'>,
+  enrollmentId: string,
+  swaps: readonly OfferSwap[],
+  at: Date,
+): Promise<number> {
+  const fromSlotIds = swaps.map(({ fromSlotId }) => fromSlotId);
+  const rows = await tx.enrollmentSlot.findMany({
+    where: { enrollmentId, slotId: { in: fromSlotIds }, replacedAt: null },
+    select: { slotId: true, position: true },
+  });
+  const { count } = await tx.enrollmentSlot.updateMany({
+    where: { enrollmentId, slotId: { in: fromSlotIds }, replacedAt: null },
+    data: { replacedAt: at, heldUntilAt: null },
+  });
+  const positionOf = new Map(rows.map(({ slotId, position }) => [slotId, position]));
+  const data = swaps.flatMap(({ fromSlotId, toSlotId, dayOfWeek }) => {
+    const position = positionOf.get(fromSlotId);
+    return position === undefined
+      ? []
+      : [{ enrollmentId, slotId: toSlotId, dayOfWeek, position, createdAt: at }];
+  });
+  await tx.enrollmentSlot.createMany({ data });
+  return count;
+}
+
+/**
+ * 006:T040 (§H 45): the offer's swaps as the student reads them, by slot: each row the offer left
+ * (`replaced_at` = the offer's instant) paired with the row written at the same instant at its
+ * position. A removal (no row written) is not a swap. The enrollment's few rows, over
+ * `enrollment_slots_enrollment_id_idx`.
+ */
+export async function offerSwapsOf(
+  tx: Pick<Transaction, 'enrollmentSlot'>,
+  enrollmentId: string,
+  offeredAt: Date,
+): Promise<readonly { readonly fromSlotId: string; readonly toSlotId: string }[]> {
+  const rows = await tx.enrollmentSlot.findMany({
+    where: { enrollmentId, OR: [{ replacedAt: offeredAt }, { createdAt: offeredAt }] },
+    orderBy: [{ position: 'asc' }, { id: 'asc' }],
+    select: { slotId: true, position: true, replacedAt: true, createdAt: true },
+  });
+  const left = rows.filter(({ replacedAt }) => replacedAt?.getTime() === offeredAt.getTime());
+  return left.flatMap(({ slotId, position }) => {
+    const written = rows.find(
+      (row) => row.position === position && row.createdAt.getTime() === offeredAt.getTime(),
+    );
+    return written === undefined ? [] : [{ fromSlotId: slotId, toSlotId: written.slotId }];
+  });
+}
+
+/** 006:T040: the student's preference as the offer's terms carry it, null when not stated. */
+export interface ProgrammePreferences {
+  readonly durationMinutes: SessionLengthMinutes | null;
+}
+
+/**
+ * 006:T040 (SRS DEC-121; FR-771; ERD §15 rule 100): the length the student preferred at the booking,
+ * information only for the teacher's offer; null when not stated (and on every programme written
+ * before T036). The column's check holds it to 30, 45 or 60. 006:T042 (§H 58): no count.
+ */
+export async function programmePreferencesOf(
+  tx: Client,
+  enrollmentId: string,
+): Promise<ProgrammePreferences> {
+  const row = await tx.programme.findUnique({
+    where: { enrollmentId },
+    select: { preferredDurationMinutes: true },
+  });
+  const minutes = sessionLengthMinutes.safeParse(row?.preferredDurationMinutes);
+  return { durationMinutes: minutes.success ? minutes.data : null };
+}
+
 /** An administrator's extension of a `pay_blocked` item: `pay_by_at` moved, only while `offered`. */
 export async function writePayBy(
   tx: Client,
@@ -553,6 +709,8 @@ export interface ProgrammeMonthRow {
   readonly timezone: string;
   /** The offer's count N, the assessment left out (R-501). */
   readonly offerSessionCount: number;
+  /** 006:T040 (owner-decisions §H 52 (1); SRS DEC-122): the enrollment's current weekly times. */
+  readonly weeklyTimes: number;
   /** The offer's frozen total (R-506). */
   readonly offerTotal_piasters: Piasters;
   /** 006:T026 (W-1 (b)): how its assessment was taken, and the rates it keeps (FR-746). */
@@ -614,6 +772,8 @@ export async function programmeMonthOf(
           snapshotSlotTimezone: true,
           snapshotSessionCount: true,
           snapshotPricePiasters: true,
+          // 006:T040 (owner-decisions §H 52 (1)): the current weekly times, a month 4 sessions of each.
+          _count: { select: { weeklyTimes: { where: { replacedAt: null } } } },
         },
       },
     },
@@ -636,6 +796,7 @@ export async function programmeMonthOf(
     slotId: enrollment.slotId,
     timezone: enrollment.snapshotSlotTimezone,
     offerSessionCount: offerSessionCountOf(enrollment.snapshotSessionCount, row.assessmentKind),
+    weeklyTimes: weeklyTimesOf(enrollment._count.weeklyTimes),
     offerTotal_piasters: piasters(Number(enrollment.snapshotPricePiasters)),
     assessmentKind: row.assessmentKind,
     rates: ratesOf(row),
@@ -728,9 +889,8 @@ export async function withdrawOpenItem(
 
 /** The frozen offer as the reads show it (R-506): the teacher's words, N, the length and the total. */
 export interface ProgrammeOfferView {
-  readonly level: string;
-  readonly readiness: string;
-  readonly expectedLength: string;
+  /** 006:T046 (SRS DEC-128; FR-795): the teacher's «ملاحظات التقييم». */
+  readonly assessmentNotes: string;
   readonly offeredAt: Date;
   readonly durationMinutes: number;
   /** The offer's count N, the assessment left out (R-501). */
@@ -770,9 +930,7 @@ export async function programmeViewOf(
       state: true,
       offerDueAt: true,
       payByAt: true,
-      level: true,
-      readiness: true,
-      expectedLength: true,
+      assessmentNotes: true,
       offeredAt: true,
       paymentPlan: true,
       monthsPaid: true,
@@ -798,7 +956,7 @@ export async function programmeViewOf(
     },
   });
   if (row === null) return null;
-  const { enrollment, offeredAt, level, readiness, expectedLength } = row;
+  const { enrollment, offeredAt, assessmentNotes } = row;
   return {
     enrollmentId,
     studentUserId: enrollment.studentUserId,
@@ -809,12 +967,10 @@ export async function programmeViewOf(
     payByAt: row.payByAt,
     // Set together at the offer (R-506), and the snapshot with them: N + 1, the length, the total.
     offer:
-      offeredAt === null || level === null || readiness === null || expectedLength === null
+      offeredAt === null || assessmentNotes === null
         ? null
         : {
-            level,
-            readiness,
-            expectedLength,
+            assessmentNotes,
             offeredAt,
             durationMinutes: enrollment.snapshotDurationMinutes,
             sessionCount: offerSessionCountOf(enrollment.snapshotSessionCount, row.assessmentKind),

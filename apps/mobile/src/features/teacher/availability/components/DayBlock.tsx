@@ -7,6 +7,9 @@
 // 006:T028 (B-FA; the owner's addition 2 and «موافق عالكل» of 2026-12-01): a slot a recitation renewal
 // holds says under the day whose renewal and until when (`renewalHold`); it still opens the editor,
 // where its buttons are drawn disabled.
+// 006:T044 (B-MW lane f, Q-f2; FR-786, owner-decisions §H 31): a time an open time request proposes
+// (`requestHold`, whatever its `until`) is marked «محجوز مؤقتًا – طلب في انتظار الرد» under the day,
+// beside its own time.
 import type { SlotState, TeacherSlot } from '@ijazah/contracts';
 import { View } from 'react-native';
 
@@ -94,6 +97,9 @@ export function DayBlock({
           <RenewalHoldCaption key={slot.id} hold={slot.renewalHold} zone={slot.timezone} />
         ),
       )}
+      {slots.map((slot) =>
+        slot.requestHold === undefined ? null : <RequestHoldCaption key={slot.id} slot={slot} />,
+      )}
     </View>
   );
 }
@@ -115,6 +121,25 @@ export function RenewalHoldCaption({
         date: format.date(hold.until, zone),
       })}
     </Text>
+  );
+}
+
+/** The held time, then «محجوز مؤقتًا – طلب في انتظار الرد»: a time an open request holds. */
+function RequestHoldCaption({ slot }: { readonly slot: TeacherSlot }) {
+  const t = useT();
+  const format = useFormatters();
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space['2'] }}>
+      <Text variant="caption" weight="bold">
+        {t('teacher.availability.slot', {
+          time: format.wallClock(slot.startTimeLocal),
+          minutes: slot.durationMinutes,
+        })}
+      </Text>
+      <Text variant="caption" tone="muted">
+        {t('weeklyTimes.schedule.requestHold')}
+      </Text>
+    </View>
   );
 }
 

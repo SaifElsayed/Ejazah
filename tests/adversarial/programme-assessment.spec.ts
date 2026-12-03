@@ -289,7 +289,7 @@ const place = (
   placeHold(
     tx,
     student,
-    { packageId, slotId },
+    { packageId, slotIds: [slotId] },
     { terms: termsWith(programme), orders: orderStandingsOf, notices: NO_PUSH },
   );
 
@@ -360,7 +360,10 @@ describe.each(GENDERS)(
           const sheet = await sheetOf(tx, student, other.packageId);
           expect(sheet.slots.map(({ slotId }) => slotId)).toEqual([other.saturday]);
           await expect(place(tx, student, other.packageId, other.thursday)).rejects.toEqual(
-            new DomainError('SLOT_TAKEN'),
+            // 006:T039 (rule d): the refusal names its slot.
+            new DomainError('SLOT_TAKEN', undefined, {
+              details: [{ path: 'slotId', code: other.thursday }],
+            }),
           );
         });
       });

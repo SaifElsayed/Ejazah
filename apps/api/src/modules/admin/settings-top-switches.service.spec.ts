@@ -6,8 +6,9 @@
 // free offer's own words (FR-736, Q-f6), checked here: «تشغيل» / `turn on` to set 1, «إيقاف» /
 // `turn off` to set 0. With no word, or with the other action's word, it is refused VALIDATION_FAILED
 // (`confirmation_word` on the path `confirmation`) before anything is keyed, locked or written, with
-// one line of the administrator, the key and the reason. Any other key changes as before, with no
-// word. Written before the rule, run red first.
+// one line of the administrator, the key and the reason. 006:T038 (SRS DEC-126; FR-788; the review
+// of d458a816): every other key takes the change's word, «تغيير» / `Change`, refused the same way
+// with no word or with a switch's word; a switch refuses the change's word. Red first.
 import type { PackageTrack } from '@ijazah/contracts';
 import type { SettingSwitchWord } from '@ijazah/contracts/admin';
 import { describe, expect, it } from 'vitest';
@@ -56,7 +57,19 @@ function administration(before: unknown) {
   return { service, reached, lines };
 }
 
-const TOP = ['programme_enabled', 'recitation_programme_enabled', 'book_again_enabled'] as const;
+// 006:T037 (B-MW; SRS §3.14, DEC-121, DEC-124): multiple weekly times and the three time changes join
+// the top switches, after the later package's.
+const TOP = [
+  'programme_enabled',
+  'recitation_programme_enabled',
+  'book_again_enabled',
+  // 006:T046 (B-MW; SRS DEC-127; FR-793; the owner's A3): the ijazah track's booking again, beside it.
+  'ijazah_book_again_enabled',
+  'multiple_weekly_times_enabled',
+  'time_change_add_enabled',
+  'time_change_swap_enabled',
+  'time_change_remove_enabled',
+] as const;
 
 async function refusalOf(call: Promise<unknown>): Promise<DomainError> {
   const thrown: unknown = await call.then(
@@ -68,7 +81,7 @@ async function refusalOf(call: Promise<unknown>): Promise<DomainError> {
 }
 
 describe('settings.list’s top switches (006:T033, FR-763)', () => {
-  it('names the three top switches, in order, each a registry key of 0 or 1', async () => {
+  it('names the eight top switches, in order, each a registry key of 0 or 1', async () => {
     const { service } = administration(0);
     const listed = await service.list(TX, ADMIN);
     expect(listed.topSwitches).toEqual([...TOP]);
@@ -142,21 +155,60 @@ describe.each(TOP)('settings.update of the top switch %s (006:T033, FR-763)', (k
     expect(refusedOff.details).toEqual([{ path: 'confirmation', code: 'confirmation_word' }]);
     expect(off.reached).toEqual([]);
   });
+
+  it.each(['تغيير', 'Change'] as const)(
+    'refuses the change’s word «%s» on it (006:T038), keying, locking and writing nothing',
+    async (word) => {
+      const { service, reached } = administration(1);
+      const refused = await refusalOf(service.update(TX, ADMIN, change(0, word)));
+      expect(refused.details).toEqual([{ path: 'confirmation', code: 'confirmation_word' }]);
+      expect(reached).toEqual([]);
+    },
+  );
 });
 
-describe('settings.update of any other key (006:T033, FR-763)', () => {
-  it('changes chat_page_size with no word, as before', async () => {
+describe('settings.update of any other key, with the change’s word (006:T038, DEC-126)', () => {
+  const ordinary = (confirmation?: SettingSwitchWord) => ({
+    key: 'chat_page_size',
+    value: 40,
+    reason: REASON,
+    idempotencyKey: `settings-chat-page-size-${confirmation ?? 'none'}`,
+    ...(confirmation === undefined ? {} : { confirmation }),
+  });
+
+  it.each(['تغيير', 'Change'] as const)('changes chat_page_size with «%s»', async (word) => {
     const { service, reached } = administration(50);
-    await expect(
-      service.update(TX, ADMIN, {
-        key: 'chat_page_size',
-        value: 40,
-        reason: REASON,
-        idempotencyKey: 'settings-chat-page-size',
-      }),
-    ).resolves.toMatchObject({ key: 'chat_page_size', after: 40 });
+    await expect(service.update(TX, ADMIN, ordinary(word))).resolves.toMatchObject({
+      key: 'chat_page_size',
+      after: 40,
+    });
     expect(reached).toContainEqual(['update', 'chat_page_size', 40]);
   });
+
+  it('refuses it with no word confirmation_word, keying and writing nothing, one line', async () => {
+    const { service, reached, lines } = administration(50);
+    const refused = await refusalOf(service.update(TX, ADMIN, ordinary()));
+    expect(refused.code).toBe('VALIDATION_FAILED');
+    expect(refused.details).toEqual([{ path: 'confirmation', code: 'confirmation_word' }]);
+    expect(isRefusalLogged(refused)).toBe(true);
+    expect(reached).toEqual([]);
+    expect(lines).toEqual([
+      [
+        { adminId: ADMIN, key: 'chat_page_size', reason: 'confirmation_word' },
+        'A setting change was refused',
+      ],
+    ]);
+  });
+
+  it.each(['تشغيل', 'turn on', 'إيقاف', 'turn off'] as const)(
+    'refuses a switch’s word «%s» on it, keying and writing nothing',
+    async (word) => {
+      const { service, reached } = administration(50);
+      const refused = await refusalOf(service.update(TX, ADMIN, ordinary(word)));
+      expect(refused.details).toEqual([{ path: 'confirmation', code: 'confirmation_word' }]);
+      expect(reached).toEqual([]);
+    },
+  );
 });
 
 // 006:T034 (B-FA lane k, third run; FR-764; SRS DEC-110's note; the owner's «ايوة صح», 2026-12-01): the

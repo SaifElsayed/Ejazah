@@ -18,6 +18,12 @@
 // null) and is paid in full only: «pay in full» alone, no plan to choose.
 // 006:T030 (B-FA; FR-758; Q-p3 (a)): after the teacher's second absence at the assessment, the refund
 // request of its kind while `refundRequestOpen` (`AssessmentEnd`).
+// 006:T043 round 4 (Q-f4; owner-decisions §H 45, §H 54 to §H 56, §H 63): the offer says each time
+// the teacher swapped, «تم تبديل [old] بـ [new]» (`offer.swaps`, the teacher's zone), and an ijazah
+// offer's sessions by month for the enrollment's N weekly times: ⌈count ÷ 4N⌉ months of 4N, the last
+// the remainder (`packages/money`). Round 6 (Q-f3): each month's amount beside its line, of the rest
+// (the total less the assessment as paid, `assessmentPaid_piasters`), as the checkout charges it
+// (`programmeMonthAmount`); unknown (null, or an older server that sends none), no amounts.
 import type {
   EnrollmentProgramme,
   ProgrammeCard,
@@ -26,7 +32,15 @@ import type {
   ProgrammePlan,
   ProgrammeState,
 } from '@ijazah/contracts';
-import { piasters } from '@ijazah/money';
+import {
+  type Piasters,
+  piasters,
+  programmeMonthAmount,
+  programmeMonthCount,
+  programmeMonthSessions,
+  shareLeft,
+  toPlainNumber,
+} from '@ijazah/money';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -88,17 +102,27 @@ export function ProgrammePanel({
   enrollmentId,
   programme,
   zone,
+  weeklyTimes,
 }: {
   readonly enrollmentId: string;
   /** The enrollment's marker (Q-3 (a)); absent on an enrollment that is no programme. */
   readonly programme: EnrollmentProgramme | undefined;
   /** The student's zone, every date and time is shown in. */
   readonly zone: string;
+  /** The enrollment's current weekly times, N; unread, no months split. */
+  readonly weeklyTimes?: number | undefined;
 }) {
   const read = useProgramme(enrollmentId, programme !== undefined);
   if (programme === undefined) return null;
   if (read.data !== undefined) {
-    return <Programme enrollmentId={enrollmentId} programme={read.data} zone={zone} />;
+    return (
+      <Programme
+        enrollmentId={enrollmentId}
+        programme={read.data}
+        zone={zone}
+        weeklyTimes={weeklyTimes}
+      />
+    );
   }
   if (read.isError) return <LoadError error={read.error} onRetry={() => void read.refetch()} />;
   return null;
@@ -108,10 +132,12 @@ function Programme({
   enrollmentId,
   programme,
   zone,
+  weeklyTimes,
 }: {
   readonly enrollmentId: string;
   readonly programme: ProgrammeGetOutput;
   readonly zone: string;
+  readonly weeklyTimes: number | undefined;
 }) {
   const t = useT();
   const actions = useProgrammeActions(enrollmentId);
@@ -172,6 +198,8 @@ function Programme({
           offer={programme.offer}
           payBy={programme.payBy}
           monthCount={programme.monthCount}
+          weeklyTimes={weeklyTimes}
+          assessmentPaid={programme.assessmentPaid_piasters ?? null}
           view={view.offer}
           zone={zone}
           busy={busy}
@@ -239,6 +267,8 @@ function OfferPart({
   offer,
   payBy,
   monthCount,
+  weeklyTimes,
+  assessmentPaid,
   view,
   zone,
   busy,
@@ -248,6 +278,9 @@ function OfferPart({
   readonly offer: ProgrammeOffer;
   readonly payBy: string | null;
   readonly monthCount: number | null;
+  readonly weeklyTimes: number | undefined;
+  /** The assessment's fee as paid; null while unknown. */
+  readonly assessmentPaid: number | null;
   readonly view: OfferView;
   readonly zone: string;
   readonly busy: Busy;
@@ -259,6 +292,11 @@ function OfferPart({
   const format = useFormatters();
   const when = useWhen(zone);
   const [cancelling, setCancelling] = useState(false);
+  const timeLabel = (time: { readonly dayOfWeek: number; readonly startTimeLocal: string }) =>
+    t('common.format.dateTime', {
+      date: format.weekday(time.dayOfWeek),
+      time: format.wallClock(time.startTimeLocal),
+    });
   const rows: { readonly label: string; readonly value: string; readonly kind?: 'total' }[] = [
     {
       label: t('programme.student.offer.sessions'),
@@ -280,10 +318,25 @@ function OfferPart({
   return (
     <View style={{ gap: tokens.space['3'] }}>
       <Text variant="headline">{t('programme.student.offer.title')}</Text>
-      <OfferText label={t('programme.student.offer.level')} text={offer.level} />
-      <OfferText label={t('programme.student.offer.readiness')} text={offer.readiness} />
-      <OfferText label={t('programme.student.offer.expectedLength')} text={offer.expectedLength} />
+      {/* 006:T046 (SRS DEC-128; FR-795): the teacher's assessment notes, as sent. */}
+      <OfferText label={t('programme.student.offer.notes')} text={offer.assessmentNotes} />
       <Summary rows={rows} />
+      {(offer.swaps ?? []).map(({ from, to }) => (
+        <Text key={from.slotId} variant="callout">
+          {t('weeklyTimes.studentOffer.swapped', { old: timeLabel(from), new: timeLabel(to) })}
+        </Text>
+      ))}
+      {monthCount === null || weeklyTimes === undefined ? null : (
+        <MonthsSplit
+          sessionCount={offer.sessionCount}
+          weeklyTimes={weeklyTimes}
+          rest_piasters={
+            assessmentPaid === null
+              ? null
+              : shareLeft(piasters(offer.total_piasters), [], piasters(assessmentPaid))
+          }
+        />
+      )}
       {view.line === null ? null : (
         <Banner icon={{ name: view.line === 'payBlocked' ? 'hourglass' : 'info' }} tone="info">
           {t(`programme.student.${view.line}`)}
@@ -322,6 +375,62 @@ function OfferPart({
       >
         {t('programme.student.cancel.dialog.text')}
       </Dialog>
+    </View>
+  );
+}
+
+/**
+ * «3 أشهر، في كل شهر 12 حصة» «ثم شهر أخير فيه 4 حصص»: the count split by month for N weekly times,
+ * each month 4N sessions (`programmeMonthSessions`), ⌈count ÷ 4N⌉ months (`programmeMonthCount`).
+ */
+function MonthsSplit({
+  sessionCount,
+  weeklyTimes,
+  rest_piasters,
+}: {
+  readonly sessionCount: number;
+  readonly weeklyTimes: number;
+  /** The offer's total less the assessment as paid; null while the fee is unknown. */
+  readonly rest_piasters: Piasters | null;
+}) {
+  const t = useT();
+  const locale = useLocale();
+  const perMonth = programmeMonthSessions(weeklyTimes);
+  const months = programmeMonthCount(sessionCount, weeklyTimes);
+  const last = sessionCount - perMonth * (months - 1);
+  const full = last === perMonth ? months : months - 1;
+  const amountOf = (month: number) =>
+    rest_piasters === null || toPlainNumber(rest_piasters) === 0
+      ? null
+      : formatPounds(programmeMonthAmount(rest_piasters, sessionCount, month, weeklyTimes), locale);
+  return (
+    <View style={{ gap: tokens.space['1'] }}>
+      {full === 0 ? null : (
+        <MonthLine
+          line={t('weeklyTimes.offer.monthsFull', { months: full, sessions: perMonth })}
+          amount={amountOf(1)}
+        />
+      )}
+      {last === perMonth ? null : (
+        <MonthLine
+          line={t('weeklyTimes.offer.monthsLast', { sessions: last })}
+          amount={amountOf(months)}
+        />
+      )}
+    </View>
+  );
+}
+
+/** A months line, then its month's amount when known. */
+function MonthLine({ line, amount }: { readonly line: string; readonly amount: string | null }) {
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space['2'] }}>
+      <Text variant="callout">{line}</Text>
+      {amount === null ? null : (
+        <Text variant="callout" weight="bold">
+          {amount}
+        </Text>
+      )}
     </View>
   );
 }

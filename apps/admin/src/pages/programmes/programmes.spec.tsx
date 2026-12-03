@@ -286,7 +286,10 @@ describe('a programme’s page (FR-726, FR-727)', () => {
             }),
           ),
         ).toBeTruthy();
-        expect(box.getByText('يحفظ عشرة أجزاء')).toBeTruthy();
+        // 006:T046 (FR-795): the one notes row, the deprecated words never shown.
+        expect(box.getByText(t('admin.programme.detail.offerNotes'))).toBeTruthy();
+        expect(box.getByText('يحفظ عشرة أجزاء، وجاهز بعد المراجعة')).toBeTruthy();
+        expect(box.queryByText('نص قديم مهمل')).toBeNull();
         expect(box.getByText(t('admin.programme.detail.cardSaved'))).toBeTruthy();
         expect(box.getByText(t('admin.common.yes'))).toBeTruthy();
         expect(box.getByText(t('admin.programme.state.paused'))).toBeTruthy();

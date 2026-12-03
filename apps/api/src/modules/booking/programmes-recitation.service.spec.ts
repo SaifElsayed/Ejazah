@@ -74,6 +74,8 @@ describe('programme.pay on recitation (FR-753)', () => {
       // 006:T035 (B-FA lane k, rule d; FR-765): a month, 4 × 200, paid within the 72 hours.
       payByAt: hoursAfter(72),
       offerSessionCount: 4,
+      // 006:T040 (rule d; §H 52 (1)): the current weekly times.
+      weeklyTimes: 1,
       total_piasters: piasters(80_000),
       track,
       assessmentKind: 'paid',
@@ -124,9 +126,8 @@ describe('programme.pay on recitation (FR-753)', () => {
 describe('programme.offer on a recitation programme with no assessment (FR-761, FR-753)', () => {
   const OFFER: ProgrammeOfferInput = {
     enrollmentId: ENROLLMENT,
-    level: 'يحفظ جزء تبارك',
-    readiness: 'جاهز',
-    expectedLength: 'عشرة أشهر',
+    // 006:T046 (rule d): the notes in place of the three.
+    assessmentNotes: 'يحفظ جزء تبارك',
     durationMinutes: 45,
     // 006:T035 (rule d; FR-765): a recitation offer is at most a month, 4 (was 40).
     sessionCount: 4,
@@ -162,6 +163,19 @@ describe('programme.offer on a recitation programme with no assessment (FR-761, 
         dues.push(due);
       },
       readSlot: async () => ({ id: SLOT, durationMinutes: 60 }) as unknown as SlotRow,
+      // 006:T040 (rule d): the offer reads the enrollment's current weekly times; one here, none removed.
+      timesOf: async () => [SLOT],
+      removeTimes: async () => 0,
+      // 006:T040 (rule d; §H 45): nothing swapped here.
+      lockSlots: async () => undefined,
+      teacherSlotsOf: async () => [],
+      slotInUse: async () => false,
+      swapTimes: async () => 0,
+      // 006:T040 (rule d; the review of 2026-12-03): the swap's overlap read, none here.
+      busyTimesOf: async () => [],
+      lockAccounts: async () => undefined,
+      // 006:T040 (rule d; §H 52 (2)): the first time's move.
+      moveFirstTime: async () => true,
       packageOf: async () =>
         ({
           id: PACKAGE,

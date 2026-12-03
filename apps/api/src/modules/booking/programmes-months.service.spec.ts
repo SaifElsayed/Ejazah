@@ -48,6 +48,12 @@ interface World {
   recorded: ProgrammeChargeRequest[];
   charged: number;
   signals: unknown[];
+  /** 006:T040: the enrollment's current weekly times; Thursday 18:00 alone unless a spec names more. */
+  times: readonly {
+    readonly slotId: string;
+    readonly dayOfWeek: number;
+    readonly startTimeLocal: string;
+  }[];
 }
 
 function worldOf(change: Partial<World> = {}): World {
@@ -70,6 +76,7 @@ function worldOf(change: Partial<World> = {}): World {
       slotId: SLOT,
       timezone: 'Africa/Cairo',
       offerSessionCount: 10,
+      weeklyTimes: 2,
       offerTotal_piasters: piasters(1_000_000),
       // 006:T026 (W-1 (b)): the programme's assessment kind and rates, handed to payments.
       assessmentKind: 'paid',
@@ -83,6 +90,7 @@ function worldOf(change: Partial<World> = {}): World {
     recorded: [],
     charged: 0,
     signals: [],
+    times: [{ slotId: SLOT, dayOfWeek: 4, startTimeLocal: '18:00:00' }],
     ...change,
   };
 }
@@ -119,10 +127,12 @@ function monthsOver(world: World) {
       { endsAt: at('2026-10-29T16:00:00Z') },
       { programmeMonth: 1, endsAt: MONTH_ONE_END },
     ],
-    readSlot: async () => ({
-      id: SLOT,
-      dayOfWeek: 4,
-      startTimeLocal: '18:00:00',
+    // 006:T040: the current times' slot ids, and each time's slot.
+    timesOf: async () => world.times.map(({ slotId }) => slotId),
+    readSlot: async (_tx, slotId) => ({
+      id: slotId,
+      dayOfWeek: world.times.find((time) => time.slotId === slotId)?.dayOfWeek ?? -1,
+      startTimeLocal: world.times.find((time) => time.slotId === slotId)?.startTimeLocal ?? '',
       durationMinutes: 30,
       timezone: 'Africa/Cairo',
       isActive: true,
@@ -183,7 +193,9 @@ function monthsOver(world: World) {
     },
     settings,
     orders: async (_tx, enrollmentId, month) => {
-      world.calls.push(`orders ${enrollmentId === ENROLLMENT ? 'this' : '?'} month ${String(month)}`);
+      world.calls.push(
+        `orders ${enrollmentId === ENROLLMENT ? 'this' : '?'} month ${String(month)}`,
+      );
       return world.orders;
     },
     charges: {
@@ -279,6 +291,7 @@ describe('the due step and the retries (R-508 steps 2, 3; R-509)', () => {
         attempt: 0,
         offerTotal_piasters: piasters(1_000_000),
         offerSessionCount: 10,
+        weeklyTimes: 2,
         // 006:T026 (W-1 (b)): the request carries the programme's kind and rates.
         assessmentKind: 'paid',
         rates: { teacherSharePercent: 70, assessmentTeacherPercent: 70, halfReleasePercent: 25 },
@@ -355,9 +368,9 @@ describe('the charge_unknown item (Q-1 (a))', () => {
         automatic: automatic({ status: 'paid' }),
       },
     });
-    expect((await monthsOver(world).step('item', ENROLLMENT, { askedNoAnswer: false })).action).toBe(
-      'withdraw_item',
-    );
+    expect(
+      (await monthsOver(world).step('item', ENROLLMENT, { askedNoAnswer: false })).action,
+    ).toBe('withdraw_item');
     expect(world.item.open).toBe(false);
   });
 });
@@ -385,7 +398,40 @@ describe('the pause (R-508 step 4; FU-A1 (a); N-15)', () => {
     expect((await months.step('pause', ENROLLMENT, { askedNoAnswer: false })).action).toBe('none');
     expect(world.signals).toHaveLength(1);
   });
+
+  // 006:T040 (B-MW lane d; ADR 0028 D4; spec FR-773): the pause starts at the next occurrence of ANY of
+  // the enrollment's weekly times after the due point, never the first time's alone.
+  it('pauses at the next occurrence of any time: Saturday 10:00 before the next Thursday (006:T040)', async () => {
+    /** Saturday 2026-11-28 10:00 Cairo (08:00Z), after month 1's end on Thursday the 26th. */
+    const NEXT_SATURDAY = at('2026-11-28T08:00:00Z');
+    const world = worldOf({
+      now: NEXT_SATURDAY,
+      orders: { cardSaved: false, payable: false, processing: false, automatic: null },
+      times: [THURSDAY_TIME, SATURDAY_TIME],
+    });
+    const months = monthsOver(world);
+    expect((await months.step('pause', ENROLLMENT, { askedNoAnswer: false })).action).toBe('pause');
+    expect(world.calls).toContain(`paused ${NEXT_SATURDAY.toISOString()}`);
+  });
+
+  it('does not pause before the earliest next occurrence: Saturday 09:59 Cairo (006:T040)', async () => {
+    const world = worldOf({
+      now: at('2026-11-28T07:59:00Z'),
+      orders: { cardSaved: false, payable: false, processing: false, automatic: null },
+      times: [SATURDAY_TIME, THURSDAY_TIME],
+    });
+    const months = monthsOver(world);
+    expect((await months.step('pause', ENROLLMENT, { askedNoAnswer: false })).action).toBe('none');
+  });
 });
+
+/** 006:T040: the enrollment's two weekly times, Thursday 18:00 and Saturday 10:00 Cairo. */
+const THURSDAY_TIME = { slotId: SLOT, dayOfWeek: 4, startTimeLocal: '18:00:00' };
+const SATURDAY_TIME = {
+  slotId: '019a4a00-0000-7000-8000-0000000000e6',
+  dayOfWeek: 6,
+  startTimeLocal: '10:00:00',
+};
 
 describe('the survey (no lock)', () => {
   it('names the steps that may act and the order to ask about on this minute', async () => {

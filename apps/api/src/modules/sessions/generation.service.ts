@@ -24,6 +24,14 @@
 // month (`months`, one per session), written as `programme_month`; a plan that names none writes
 // none, as before (the assessment's session 1 and every other enrollment's).
 //
+// N WEEKLY TIMES (006:T039 of specs/006-programme; ADR 0028 D4; SRS DEC-121). An enrollment owns one
+// to seven weekly times (`enrollment_slots`); `slots` names them all, `slot` alone meaning one, as
+// before. Each time's occurrences start at its own first occurrence at least the lead after the
+// confirmation and are each resolved on its own date (R-TIME-2); the times' occurrences are merged
+// by their instants and the first `count` numbered in that order, so 10 sessions on Sunday and
+// Wednesday take 5 weeks and 9 end on the fifth Sunday. Two current times never share a day (rule
+// 95), so no two instants tie.
+//
 // THE LOCKS (T005's rules, `platform/db/row-lock.ts`). A `sessions` row references both accounts
 // and the enrollment, so this function takes the caller's transaction and expects it to hold, in
 // this order: both accounts in one `lockRows(tx, 'users', [studentUserId, teacherUserId])` call,
@@ -60,6 +68,11 @@ export interface EnrollmentToSchedule {
   readonly snapshotDurationMinutes: number;
   readonly snapshotSlotTimezone: TimeZoneId;
   readonly slot: { readonly dayOfWeek: number; readonly startTimeLocal: LocalTime };
+  /**
+   * 006:T039 (ADR 0028 D4): every current weekly time of the enrollment, in any order, read by the
+   * caller under the slots' locks; absent, the one `slot`.
+   */
+  readonly slots?: readonly { readonly dayOfWeek: number; readonly startTimeLocal: LocalTime }[];
 }
 
 /** One generated session: the requested local fields, its zone and the cached instants. */
@@ -72,15 +85,15 @@ export interface ScheduledSession {
   readonly scheduledEndAt: UtcInstant;
 }
 
-/** The enrollment's slot as `packages/time` resolves it: the snapshot's length and zone. */
-function recurringSlotOf(enrollment: EnrollmentToSchedule): RecurringSlot {
-  return {
+/** The enrollment's weekly times as `packages/time` resolves them: the snapshot's length and zone. */
+function recurringSlotsOf(enrollment: EnrollmentToSchedule): RecurringSlot[] {
+  return (enrollment.slots ?? [enrollment.slot]).map((slot) => ({
     // `availability_slots.day_of_week` is 0 to 6 by its check (ERD §15 rule 37); the package asserts it.
-    dayOfWeek: enrollment.slot.dayOfWeek as DayOfWeek,
-    startTimeLocal: enrollment.slot.startTimeLocal,
+    dayOfWeek: slot.dayOfWeek as DayOfWeek,
+    startTimeLocal: slot.startTimeLocal,
     durationMinutes: enrollment.snapshotDurationMinutes,
     timezone: enrollment.snapshotSlotTimezone,
-  };
+  }));
 }
 
 /** T061: how many sessions to place, and the number of the first (FR-424). */
@@ -102,12 +115,17 @@ export function sessionsFor(
   plan: GenerationPlan = { count: enrollment.snapshotSessionCount, firstSequenceNumber: 1 },
 ): readonly ScheduledSession[] {
   if (plan.count === 0) return [];
-  const slot = recurringSlotOf(enrollment);
-  const first = firstOccurrenceAfter(slot, confirmedAt, leadHours);
-  return resolveOccurrences(slot, {
-    fromLocalDate: first.requestedLocalDate,
-    count: plan.count,
-  }).map((occurrence, index) => ({
+  // No time gives more than `count` of the first `count` merged occurrences (this file's head).
+  const merged = recurringSlotsOf(enrollment)
+    .flatMap((slot) =>
+      resolveOccurrences(slot, {
+        fromLocalDate: firstOccurrenceAfter(slot, confirmedAt, leadHours).requestedLocalDate,
+        count: plan.count,
+      }),
+    )
+    .sort((one, other) => Date.parse(one.startsAt) - Date.parse(other.startsAt))
+    .slice(0, plan.count);
+  return merged.map((occurrence, index) => ({
     sequenceNumber: plan.firstSequenceNumber + index,
     scheduledDateLocal: occurrence.requestedLocalDate,
     scheduledStartTimeLocal: occurrence.requestedStartTimeLocal,

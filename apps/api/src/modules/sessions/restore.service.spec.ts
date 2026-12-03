@@ -162,7 +162,16 @@ let given: {
   refunded: boolean;
   parties: Map<string, PartyStanding>;
   slot: { dayOfWeek: number; startTimeLocal: string; timezone: string; isActive: boolean } | null;
+  /** 006:T039: each weekly time's slot by its id; `slot` for every id when not named. */
+  slots?: Map<
+    string,
+    { dayOfWeek: number; startTimeLocal: string; timezone: string; isActive: boolean }
+  >;
   takenDates: Set<string>;
+  /** 006:T039: `<slot id>/<local date>` taken for that slot only. */
+  takenSlotDates?: Set<string>;
+  /** 006:T039: the enrollment generation was handed. */
+  scheduled?: unknown;
   own: { startsAt: Date; endsAt: Date }[];
   held: HeldTime[];
   /** 006:T010: the weekly times of the student's other active programmes. */
@@ -206,7 +215,7 @@ beforeEach(() => {
 const store: RestoreStore = {
   lockAccounts: async (_tx, ids) => void calls.push(['lockAccounts', ids]),
   lockTeacherSlots: async (_tx, id) => void calls.push(['lockTeacherSlots', id]),
-  lockSlot: async (_tx, id) => void calls.push(['lockSlot', id]),
+  lockSlots: async (_tx, ids) => void calls.push(['lockSlots', ids]),
   lockSessions: async (_tx, ids) => void calls.push(['lockSessions', ids]),
   lockRemedies: async (_tx, ids) => void calls.push(['lockRemedies', ids]),
   sessionsOf: async () => {
@@ -225,16 +234,16 @@ const store: RestoreStore = {
     calls.push(['partiesOf', ids]);
     return given.parties;
   },
-  slotOf: async () => {
+  slotOf: async (_tx, id) => {
     calls.push(['slotOf']);
-    return given.slot === null
-      ? null
-      : { id: SLOT, durationMinutes: 60, createdAt: NOW, ...given.slot };
+    const slot = given.slots === undefined ? given.slot : (given.slots.get(id) ?? null);
+    return slot === null ? null : { id, durationMinutes: 60, createdAt: NOW, ...slot };
   },
   sessionsBetween: async () => given.own,
   reservedTimesOf: async () => given.reserved,
   generate: async (_tx, enrollment, at, lead, plan) => {
     calls.push(['generate', enrollment.snapshotSessionCount, at, lead, plan]);
+    given.scheduled = enrollment;
     if (given.generateFails !== undefined) throw given.generateFails;
     return [];
   },
@@ -263,7 +272,8 @@ function restoreOf(overrides: Partial<RestoreDependencies> = {}) {
         calls.push(['restore']);
         return given.restored;
       },
-      slotWeekTaken: async (_tx, _slot, date) => given.takenDates.has(date),
+      slotWeekTaken: async (_tx, slot, date) =>
+        given.takenDates.has(date) || (given.takenSlotDates?.has(`${slot}/${date}`) ?? false),
       heldTimesOf: async () => given.held,
       programmeTimesOf: async (_tx, students, _window, except) => {
         given.programmeAsked.push([students, except]);
@@ -399,7 +409,7 @@ describe('sessions.restore: the restore (FR-455)', () => {
       ['enrollmentFor'],
       ['lockAccounts', [STUDENT, TEACHER]],
       ['lockTeacherSlots', TEACHER],
-      ['lockSlot', SLOT],
+      ['lockSlots', [SLOT]],
       ['lockEnrollments', [ENROLLMENT]],
       ['sessionsOf'],
       ['lockSessions', [sid(1), sid(2), sid(3), sid(4), sid(5)]],
@@ -1033,5 +1043,69 @@ describe('T072: the mark «refused after a write»', () => {
   it('marks nothing else: an error of any other kind, or none', () => {
     expect(isRefusedAfterWrite(new DomainError('RESTORE_REFUSED'))).toBe(false);
     expect(isRefusedAfterWrite(undefined)).toBe(false);
+  });
+});
+
+// 006:T039 of specs/006-programme (ADR 0028 D1, D4, D6; SRS DEC-121; owner-decisions §F: a restore
+// acts on the whole enrollment): an enrollment of two weekly times, Thursday 09:00 and Sunday 18:00.
+describe('sessions.restore over N weekly times (006:T039)', () => {
+  const SUNDAY_SLOT = '0199d0a0-0000-7000-8000-00000000b052';
+  const thursday = { dayOfWeek: 4, startTimeLocal: '09:00:00', timezone: CAIRO, isActive: true };
+  const sunday = { dayOfWeek: 0, startTimeLocal: '18:00:00', timezone: CAIRO, isActive: true };
+
+  beforeEach(() => {
+    // The two times, the Sunday one's own delivered session, so each time stands where it was.
+    given.terms = { ...terms(), slotIds: [SLOT, SUNDAY_SLOT], sessionCount: 5 };
+    given.slots = new Map([
+      [SLOT, thursday],
+      [SUNDAY_SLOT, sunday],
+    ]);
+    given.sessions = [
+      ...closedSessions(),
+      session(6, 'done', {
+        scheduledDateLocal: dateColumnOf('2026-11-08'),
+        scheduledStartTimeLocal: new Date('1970-01-01T18:00:00Z'),
+      }),
+    ];
+  });
+
+  it('locks every time in one call between the teacher’s key and the enrollment, and generates over both', async () => {
+    const { answer } = await restore();
+    const order = calls.map(([name]) => name);
+    expect(calls).toContainEqual(['lockSlots', [SLOT, SUNDAY_SLOT].sort()]);
+    expect(order.indexOf('lockSlots')).toBe(order.indexOf('lockTeacherSlots') + 1);
+    expect(order.indexOf('lockEnrollments')).toBe(order.indexOf('lockSlots') + 1);
+    expect(given.scheduled).toMatchObject({
+      slots: [
+        { dayOfWeek: 4, startTimeLocal: '09:00:00' },
+        { dayOfWeek: 0, startTimeLocal: '18:00:00' },
+      ],
+    });
+    // K = 2 after number 6, merged: Thursday 11-12, then Sunday 11-15.
+    expect(answer.sessionsCreated.map(({ localDate }) => localDate)).toEqual([
+      '2026-11-12',
+      '2026-11-15',
+    ]);
+  });
+
+  it('slot_inactive: the second time deactivated', async () => {
+    given.slots?.set(SUNDAY_SLOT, { ...sunday, isActive: false });
+    await expectRefused('slot_inactive');
+  });
+
+  it('slot_changed: the second time moved since the closing', async () => {
+    given.slots?.set(SUNDAY_SLOT, { ...sunday, startTimeLocal: '19:00:00' });
+    await expectRefused('slot_changed');
+  });
+
+  it('slot_taken: a week of the second time taken, read on that time', async () => {
+    given.takenSlotDates = new Set([`${SUNDAY_SLOT}/2026-11-15`]);
+    await expectRefused('slot_taken');
+  });
+
+  it('takes no week of the first time for the second one', async () => {
+    // Thursday's slot taken on the Sunday's date only: no week of Thursday falls on it.
+    given.takenSlotDates = new Set([`${SLOT}/2026-11-15`]);
+    expect((await restore()).replayed).toBe(false);
   });
 });

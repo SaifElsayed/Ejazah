@@ -61,6 +61,10 @@ const STUDENT = id(901);
 const TEACHER = id(902);
 const SLOT = id(903);
 const CAIRO = 'Africa/Cairo';
+/** 006:T039: a second weekly time of the enrollment. */
+const TUESDAY_SLOT = id(904);
+/** 006:T041 (Q-e1-2): a replaced weekly time, Monday 18:00, held while a session stands on it. */
+const MONDAY_SLOT = id(905);
 
 const SETTINGS: Readonly<Record<string, number>> = {
   admin_list_page_size: 2,
@@ -212,7 +216,11 @@ function world(options: WorldOptions = {}) {
       new Set(ids.filter((one) => (options.disputed ?? []).includes(one))),
     slotOf: async (_tx, slotId) => {
       asked.push(`slot ${slotId}`);
-      return { startTimeLocal: '14:00:00' };
+      // 006:T039: the enrollment's Sunday 14:00, and a second weekly time, Tuesday 19:00.
+      if (slotId === MONDAY_SLOT) return { startTimeLocal: '18:00:00', dayOfWeek: 1 };
+      return slotId === TUESDAY_SLOT
+        ? { startTimeLocal: '19:00:00', dayOfWeek: 2 }
+        : { startTimeLocal: '14:00:00', dayOfWeek: 0 };
     },
   };
   const settings: SettingsReader = {
@@ -1052,5 +1060,96 @@ describe('sessions.monitor.get: the agreed «did not happen» (B-FA lane x, Q-a1
   it('carries nothing for a refused claim', async () => {
     const [first] = await sessionsOf(claim(id(1), 'refused'));
     expect(first).not.toHaveProperty('notHeldAgreed');
+  });
+});
+
+describe('sessions.monitor.get: N weekly times (006:T039 of specs/006-programme; ADR 0028 D1)', () => {
+  it('shows a Tuesday proposal at the Tuesday time’s start, the Sunday time first', async () => {
+    const owed = session(1, '2026-11-08', 'teacher_no_show', {
+      remedy: {
+        id: id(71),
+        kind: 'makeup',
+        status: 'proposed',
+        offeredAt: new Date('2026-11-08T20:00:00Z'),
+        choiceClosesAt: new Date('2026-11-15T20:00:00Z'),
+        proposedDate: '2026-12-01',
+        snapshotAnswerWindowHours: 72,
+        snapshotFirstSessionLeadHours: 24,
+        counter: null,
+        caseId: null,
+        decidedAt: null,
+        placement: 'proposal',
+        fallbackReason: null,
+      },
+    });
+    const { monitor } = world({
+      pages: [item(1)],
+      sessions: [owed],
+      terms: {
+        id: id(1),
+        status: 'confirmed',
+        slotId: SLOT,
+        slotIds: [SLOT, TUESDAY_SLOT],
+        track: 'recitation',
+        timezone: CAIRO,
+        durationMinutes: 60,
+        sessionCount: 8,
+        studentUserId: STUDENT,
+        teacherUserId: TEACHER,
+      },
+    });
+    const answer = await monitor.get(tx, ADMIN, { enrollmentId: id(1) });
+    expect(answer.sessions[0]?.remedy?.proposal).toEqual({
+      localDate: '2026-12-01',
+      startTimeLocal: '19:00',
+      timezone: CAIRO,
+      startsAt: '2026-12-01T17:00:00.000Z',
+    });
+  });
+
+  // 006:T041 (Q-e1-2; owner-decisions §H 59 group 3, §H 61): a swap replaced Monday, held while a
+  // session stands on it; Sunday and Tuesday are current. A Monday proposal shows the held time.
+  it('shows a Monday proposal at the held Monday time’s start after a swap (006:T041)', async () => {
+    const owed = session(1, '2026-11-08', 'teacher_no_show', {
+      remedy: {
+        id: id(71),
+        kind: 'makeup',
+        status: 'proposed',
+        offeredAt: new Date('2026-11-08T20:00:00Z'),
+        choiceClosesAt: new Date('2026-11-15T20:00:00Z'),
+        proposedDate: '2026-11-30',
+        snapshotAnswerWindowHours: 72,
+        snapshotFirstSessionLeadHours: 24,
+        counter: null,
+        caseId: null,
+        decidedAt: null,
+        placement: 'proposal',
+        fallbackReason: null,
+      },
+    });
+    const { monitor } = world({
+      pages: [item(1)],
+      sessions: [owed],
+      terms: {
+        id: id(1),
+        status: 'confirmed',
+        slotId: SLOT,
+        slotIds: [SLOT, TUESDAY_SLOT],
+        heldSlotIds: [MONDAY_SLOT],
+        track: 'recitation',
+        timezone: CAIRO,
+        durationMinutes: 60,
+        sessionCount: 8,
+        studentUserId: STUDENT,
+        teacherUserId: TEACHER,
+      },
+    });
+    const answer = await monitor.get(tx, ADMIN, { enrollmentId: id(1) });
+    expect(answer.sessions[0]?.remedy?.proposal).toEqual({
+      localDate: '2026-11-30',
+      startTimeLocal: '18:00',
+      timezone: CAIRO,
+      startsAt: '2026-11-30T16:00:00.000Z',
+    });
   });
 });

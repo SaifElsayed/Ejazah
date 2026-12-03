@@ -23,6 +23,7 @@ import {
   checkoutStatusOutput,
   checkoutSummary,
   enrollmentCancellationReason,
+  holdSlotIdsOf,
   enrollmentSession,
   enrollmentStatus,
   paymentStatus,
@@ -578,5 +579,71 @@ describe('the enums mirror the database’s (ERD §7, base.prisma)', () => {
 
   it('an order’s status', () => {
     expect(paymentStatus.options).toEqual(['created', 'paid', 'failed', 'expired', 'refunded']);
+  });
+});
+
+// 006:T039 (B-MW lane c1; SRS DEC-121; FR-766 to FR-768; ADR 0028 D2): the hold takes the student's
+// weekly times, one to seven distinct slots; an old app's one `slotId` is read as one time.
+describe('checkout.hold takes the weekly times (006:T039)', () => {
+  const slots = [1, 2, 3, 4, 5, 6, 7, 8].map(
+    (n) => `0199d0a0-0000-7000-8000-0000000000b${String(n)}`,
+  );
+
+  it('takes one to seven slots as `slotIds`, in the order sent', () => {
+    for (const count of [1, 2, 7]) {
+      const slotIds = slots.slice(0, count);
+      expect(
+        checkoutHoldInput.parse({ packageId: ids.package, slotIds, idempotencyKey: attempt }),
+      ).toEqual({ packageId: ids.package, slotIds, idempotencyKey: attempt });
+    }
+  });
+
+  it('reads an old app’s `slotId` as one time', () => {
+    const sent = { packageId: ids.package, slotId: ids.slot, idempotencyKey: attempt };
+    expect(holdSlotIdsOf(checkoutHoldInput.parse(sent))).toEqual([ids.slot]);
+    expect(holdSlotIdsOf({ slotIds: [ids.slot, slots[1] ?? ''] })).toEqual([ids.slot, slots[1]]);
+  });
+
+  it('refuses none, eight, a repeated slot, a slot that is no id, and both names at once', () => {
+    for (const body of [
+      { slotIds: [] },
+      { slotIds: slots },
+      { slotIds: [slots[0], slots[0]] },
+      { slotIds: [slots[0], 'sunday-5pm'] },
+      { slotIds: [slots[0]], slotId: slots[1] },
+      {},
+    ]) {
+      expect(
+        checkoutHoldInput.safeParse({ packageId: ids.package, idempotencyKey: attempt, ...body })
+          .success,
+        JSON.stringify(body),
+      ).toBe(false);
+    }
+  });
+});
+
+// 006:T040 (B-MW lane d; owner-decisions §H 52 (3), Q-d2 (a), 2026-12-03; the owner's Q-9): the
+// student's preferences at the hold, both optional, information only: the length 30, 45 or 60, the
+// count 1 to the offer's most (recitation's 4 × N is the server's, which knows N).
+describe('checkout.hold takes the student’s preferences (006:T040, §H 52 (3))', () => {
+  const hold = (preferences: unknown) =>
+    checkoutHoldInput.safeParse({
+      packageId: ids.package,
+      slotIds: [ids.slot],
+      preferences,
+      idempotencyKey: attempt,
+    });
+
+  // 006:T042 (§H 58, red first): the count preference is dropped; a count sent is not carried.
+  it('takes a length, and none; a count is not carried', () => {
+    expect(hold({ durationMinutes: 45, sessionCount: 40 }).data?.preferences).toEqual({
+      durationMinutes: 45,
+    });
+    expect(hold({ durationMinutes: 30 }).success).toBe(true);
+    expect(hold(undefined).success).toBe(true);
+  });
+
+  it('refuses another length', () => {
+    expect(hold({ durationMinutes: 50 }).success).toBe(false);
   });
 });

@@ -20,6 +20,7 @@ const OFFERED = {
   offerDueAt: null,
   payBy: '2026-11-25T16:00:00.000Z',
   offer: {
+    assessmentNotes: 'جزء عم',
     level: 'جزء عم',
     readiness: 'جاهز',
     expectedLength: 'سنة',

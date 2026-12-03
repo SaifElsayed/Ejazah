@@ -3,12 +3,18 @@
 // locks in kernel.md's order before it reads the enrollment again and writes (T005's rule 1).
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { EnrollmentCancellationReason } from './enrollment-events.repository.js';
+import { enrollmentTimes } from './enrollment-slots.repository.js';
 
 /** What the release reads of an enrollment: its slot and teacher, its closing and its release. */
 export interface HeldEnrollment {
   readonly id: string;
   readonly teacherUserId: string;
   readonly slotId: string;
+  /**
+   * 006:T039 (ADR 0028 D1): every weekly time it holds, current or replaced and still held, each
+   * once; absent (a spec's row) read as `[slotId]`.
+   */
+  readonly slotIds?: readonly string[];
   readonly status:
     'pending_payment' | 'confirmed' | 'completed' | 'terminated_no_show' | 'cancelled';
   /** Set once a payment confirmed it (R-HONEST-1); a closing that can be held was confirmed. */
@@ -18,9 +24,16 @@ export interface HeldEnrollment {
   readonly slotReleasedAt: Date | null;
 }
 
-/** The enrollment, with no lock; null when there is none (a soft-deleted one left out, T148). */
-export function heldEnrollmentOf(tx: Transaction, id: string): Promise<HeldEnrollment | null> {
-  return tx.enrollment.findUnique({
+/**
+ * The enrollment, with no lock; null when there is none (a soft-deleted one left out, T148).
+ * 006:T039: with its weekly times through booking's reader, `enrollments.slot_id` alone for an
+ * enrollment with no row yet.
+ */
+export async function heldEnrollmentOf(
+  tx: Transaction,
+  id: string,
+): Promise<HeldEnrollment | null> {
+  const row = await tx.enrollment.findUnique({
     where: { id },
     select: {
       id: true,
@@ -32,6 +45,10 @@ export function heldEnrollmentOf(tx: Transaction, id: string): Promise<HeldEnrol
       slotReleasedAt: true,
     },
   });
+  if (row === null) return null;
+  const { current, held } = await enrollmentTimes(tx, id);
+  const slotIds = [...new Set([...current, ...held].map(({ slotId }) => slotId))];
+  return { ...row, slotIds: slotIds.length === 0 ? [row.slotId] : slotIds };
 }
 
 /**

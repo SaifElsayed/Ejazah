@@ -30,9 +30,8 @@ function rowOf(kind: 'paid' | 'none', snapshotSessionCount: number) {
     state: 'offered',
     payByAt: AT,
     offerDueAt: AT,
-    level: 'يحفظ جزء عم',
-    readiness: 'جاهز',
-    expectedLength: 'ثلاثة أشهر',
+    // 006:T046 (rule d): the notes in place of the three.
+    assessmentNotes: 'يحفظ جزء عم',
     offeredAt: AT,
     paymentPlan: null,
     monthsPaid: 0,
@@ -57,6 +56,8 @@ function rowOf(kind: 'paid' | 'none', snapshotSessionCount: number) {
       snapshotDurationMinutes: 45,
       snapshotPricePiasters: TOTAL,
       snapshotTrack: 'recitation',
+      // 006:T040 (rule d; §H 52 (1)): the current weekly times.
+      _count: { weeklyTimes: 1 },
     },
   };
 }
@@ -89,5 +90,20 @@ describe('a `none` programme’s offer count (no session 1)', () => {
     expect((await payEnrollmentOf(client, ENROLLMENT))?.offerSessionCount).toBe(40);
     expect((await programmeMonthOf(client, ENROLLMENT))?.offerSessionCount).toBe(40);
     expect((await programmeViewOf(client, ENROLLMENT))?.offer?.sessionCount).toBe(40);
+  });
+});
+
+// 006:T040 (owner-decisions §H 52 (1); ADR 0028 D1): N for an enrollment with no current
+// `enrollment_slots` row is its `slot_id` alone, one weekly time, as the confirm job's month count
+// and `#scheduleOf` read it; never 0, which `programmeMonthSessions` refuses.
+describe('the weekly times of an enrollment with no `enrollment_slots` row', () => {
+  it('programme.pay and the month steps read one weekly time, its `slot_id`', async () => {
+    const row = rowOf('none', 40);
+    const client = clientAnswering({
+      ...row,
+      enrollment: { ...row.enrollment, _count: { weeklyTimes: 0 } },
+    });
+    expect((await payEnrollmentOf(client, ENROLLMENT))?.weeklyTimes).toBe(1);
+    expect((await programmeMonthOf(client, ENROLLMENT))?.weeklyTimes).toBe(1);
   });
 });

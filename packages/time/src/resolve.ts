@@ -183,3 +183,58 @@ export function weeklyIntervalIn(
     durationMinutes,
   };
 }
+
+/**
+ * 006:T041 of specs/006-programme (SRS DEC-123; ADR 0028 D4; owner-decisions §C1 13): a month of a
+ * programme is the 28 days from its anchor, four blocks of seven.
+ */
+export const MONTH_BLOCK_DAYS = 7;
+export const MONTH_BLOCKS = 4;
+
+/** Where the month-block rule puts a swapped session: its new date, or refused by the hard guard. */
+export type BlockMove =
+  | { readonly kind: 'moved'; readonly date: LocalDate }
+  | { readonly kind: 'outside_month' };
+
+/** The weekday of a local date, Sunday 0 … Saturday 6 (Postgres DOW, `availability_slots.day_of_week`). */
+export function dayOfWeekOfDate(localDate: LocalDate): DayOfWeek {
+  const day = Temporal.PlainDate.from(assertLocalDate('localDate', localDate));
+  return (day.dayOfWeek % DAYS_IN_WEEK) as DayOfWeek;
+}
+
+/** The latest date on or before `localDate` that falls on `dayOfWeek`, on the wall calendar. */
+export function latestOnOrBefore(localDate: LocalDate, dayOfWeek: DayOfWeek): LocalDate {
+  const day = Temporal.PlainDate.from(assertLocalDate('localDate', localDate));
+  const back = (day.dayOfWeek % DAYS_IN_WEEK) - assertDayOfWeek(dayOfWeek) + DAYS_IN_WEEK;
+  return day.subtract({ days: back % DAYS_IN_WEEK }).toString();
+}
+
+/**
+ * The date a session on `date` moves to when its weekly time is swapped to `dayOfWeek`, inside its
+ * own block of the month anchored at `anchor` (SRS DEC-123: four 7-day blocks from the month's first
+ * session as first generated, read in the teacher's zone, the anchor never moving). Every weekday
+ * occurs once per block, so the new date is always the block's own: Tuesday 25 of a month from
+ * Saturday 1 to Friday 28 goes to Thursday 27 or Sunday 23, never Sunday 30. A date outside
+ * [anchor, anchor + 28 days) is refused (`outside_month`, the hard guard): the caller keeps the
+ * session where it is and logs it. Calendar days only (R-TIME-2): the instants, the 24-hour start
+ * and the session's length are the caller's.
+ */
+export function moveInMonthBlock(input: {
+  readonly anchor: LocalDate;
+  readonly date: LocalDate;
+  readonly dayOfWeek: DayOfWeek;
+}): BlockMove {
+  const anchor = Temporal.PlainDate.from(assertLocalDate('anchor', input.anchor));
+  const date = Temporal.PlainDate.from(assertLocalDate('date', input.date));
+  const dayOfWeek = assertDayOfWeek(input.dayOfWeek);
+  const monthDays = MONTH_BLOCK_DAYS * MONTH_BLOCKS;
+  const offset = anchor.until(date, { largestUnit: 'days' }).days;
+  if (offset < 0 || offset >= monthDays) return { kind: 'outside_month' };
+  const blockStart = anchor.add({ days: Math.floor(offset / MONTH_BLOCK_DAYS) * MONTH_BLOCK_DAYS });
+  const moved = firstOnOrAfter(blockStart.toString(), dayOfWeek);
+  // The hard guard (owner-decisions §C1 13): never a date outside the month, whatever the inputs.
+  const end = anchor.add({ days: monthDays });
+  const before = Temporal.PlainDate.compare(moved, anchor) < 0;
+  if (before || Temporal.PlainDate.compare(moved, end) >= 0) return { kind: 'outside_month' };
+  return { kind: 'moved', date: moved.toString() };
+}

@@ -102,7 +102,7 @@ import type {
   ProgrammePayInput,
   ProgrammeRenewInput,
 } from '@ijazah/contracts';
-import { teacherSharePercent } from '@ijazah/contracts';
+import { holdSlotIdsOf, teacherSharePercent } from '@ijazah/contracts';
 import {
   type Piasters,
   piasters,
@@ -121,6 +121,7 @@ import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import { reportError } from '../../platform/errors/reporting.js';
 import type { RequesterGender } from '../../platform/guards/requester-gender.js';
 import type { IdempotencyService } from '../../platform/idempotency/idempotency.service.js';
+import type { Logger } from '../../platform/logging/logger.js';
 import type { PaymentPort } from '../../platform/ports/payment/payment.port.js';
 import {
   assessmentTeacherSharePercent,
@@ -193,18 +194,20 @@ import type { ProgrammePayee } from './programme-payee.js';
  * `packages/money`'s, from the rest, the offer's total less the assessment's fee as paid; null when
  * nothing is left (`rest_not_positive`, U-6), in either plan. In full: the rest. By months: month 1
  * of the rest over the offer's sessions (`programmeMonthAmount`), the whole rest when it has 4
- * sessions or fewer. 10,000 EGP over 40 sessions with a 500 fee: 9,500, or 950.
+ * sessions or fewer. 10,000 EGP over 40 sessions with a 500 fee: 9,500, or 950. 006:T040 (owner-decisions
+ * §H 52 (1); SRS DEC-122): a month is 4 sessions of each of the enrollment's N weekly times: 1,900 at
+ * N = 2 (5 months), 2,850 at N = 3.
  */
 function firstPaymentOf(
   plan: ProgrammePayInput['plan'],
-  target: Pick<ProgrammePayTarget, 'offerSessionCount' | 'total_piasters'>,
+  target: Pick<ProgrammePayTarget, 'offerSessionCount' | 'weeklyTimes' | 'total_piasters'>,
   fee_piasters: Piasters,
 ): Piasters | null {
   const rest_piasters = shareLeft(target.total_piasters, [], fee_piasters);
   if (toPlainNumber(rest_piasters) === 0) return null;
   return plan === 'in_full'
     ? rest_piasters
-    : programmeMonthAmount(rest_piasters, target.offerSessionCount, 1);
+    : programmeMonthAmount(rest_piasters, target.offerSessionCount, 1, target.weeklyTimes);
 }
 
 /**
@@ -229,16 +232,21 @@ function programmeRefusal(
  * over the offer's sessions, 4 a month, the last month the exact remainder. 10,000 EGP over 40
  * sessions with a 500 fee: month 2 is 950; over 42 sessions (10,500), month 11 is 476.00. Booking's
  * check answers only a month still to pay (`months_paid` < `month_count`); a month past the offer's
- * is refused by `packages/money`.
+ * is refused by `packages/money`. 006:T040 (§H 52 (1)): 4 × N sessions a month over the enrollment's N
+ * weekly times: at N = 3, months 1 to 3 are 2,850 and month 4 the remainder 950.
  */
 function monthPaymentOf(
-  target: Pick<ProgrammeRenewTarget, 'instalmentMonth' | 'offerSessionCount' | 'total_piasters'>,
+  target: Pick<
+    ProgrammeRenewTarget,
+    'instalmentMonth' | 'offerSessionCount' | 'weeklyTimes' | 'total_piasters'
+  >,
   fee_piasters: Piasters,
 ): Piasters {
   return programmeMonthAmount(
     shareLeft(target.total_piasters, [], fee_piasters),
     target.offerSessionCount,
     target.instalmentMonth,
+    target.weeklyTimes,
   );
 }
 
@@ -326,7 +334,15 @@ export interface CheckoutSteps {
   placeHold(
     tx: Transaction,
     student: CheckoutStudent,
-    request: { readonly packageId: string; readonly slotId: string },
+    request: {
+      readonly packageId: string;
+      readonly slotIds: readonly string[];
+      /** 006:T040 (owner-decisions §H 52 (3)): the student's optional preferences. */
+      readonly preferences?: {
+        readonly durationMinutes?: number | undefined;
+        readonly sessionCount?: number | undefined;
+      };
+    },
     dependencies: {
       readonly terms: HoldTerms;
       readonly orders: OrderStandings;
@@ -416,12 +432,14 @@ export interface CheckoutSteps {
 /**
  * The steps over the process's client and the owners' entries; 005:T016: `notices`, the payment
  * pushes' port, handed to the placement (the failed order's record pushes nothing, Major 2).
+ * 006:T039: `log`, where the placement logs a refusal of the weekly times.
  */
 export function checkoutStepsOver(
   database: Database,
   cipher: Pick<ColumnCipher, 'decrypt'>,
   notices: PaymentOutcomeNotices,
   now: () => Date = () => new Date(),
+  log?: Pick<Logger, 'info'>,
 ): CheckoutSteps {
   const pay = payStoreOver(payableProgrammeOrderAmong);
   return {
@@ -429,11 +447,17 @@ export function checkoutStepsOver(
     enrollmentStatus: (tx, studentUserId, enrollmentId) =>
       enrollmentStatusOf(tx, studentUserId, enrollmentId),
     payTarget: (tx, request, quoted) => payTargetOf(tx, request, quoted, pay),
-    enrollOnHold: (tx, target, enrolment) => enrollOnHold(tx, target, enrolment, pay),
+    enrollOnHold: async (tx, target, enrolment) => {
+      await enrollOnHold(tx, target, enrolment, pay);
+    },
     transaction: (work) => database.$transaction(work),
     teacherName: checkoutTeacherName,
     placeHold: (tx, student, request, dependencies) =>
-      placeCheckoutHold(tx, student, request, { ...dependencies, notices }),
+      placeCheckoutHold(tx, student, request, {
+        ...dependencies,
+        notices,
+        ...(log === undefined ? {} : { log }),
+      }),
     retryTarget: (tx, studentUserId, enrollmentId) =>
       retryTargetOf(tx, studentUserId, enrollmentId),
     lockOrderTarget: (tx, target, stillPayable) => lockOrderTarget(tx, target, stillPayable),
@@ -568,12 +592,22 @@ export class CheckoutService {
 
   /** `checkout.hold` (FR-351 to FR-353, FR-BOOK-12, FR-357). */
   async hold(student: CheckoutStudent, input: CheckoutHoldInput): Promise<CheckoutHoldOutput> {
-    const { packageId, slotId } = input;
+    const { packageId, preferences } = input;
+    // 006:T039 (FR-766): the weekly times, the old `slotId` read as one; one time is keyed as the
+    // old request was, so a key kept across the change answers its first outcome.
+    const slotIds = holdSlotIdsOf(input);
+    const [only] = slotIds;
     const request = {
       scope: 'checkout.hold' as const,
       key: input.idempotencyKey,
       actorId: student.userId,
-      input: { packageId, slotId },
+      // 006:T040 (owner-decisions §H 52 (3)): the preferences keyed with the times when stated.
+      input: {
+        ...(slotIds.length === 1 && only !== undefined
+          ? { packageId, slotId: only }
+          : { packageId, slotIds: [...slotIds] }),
+        ...(preferences === undefined ? {} : { preferences }),
+      },
     };
     const stored = await this.#idempotency.completed<StoredHold>(request);
     if (stored !== undefined) return this.#namedAgain(student, stored);
@@ -590,7 +624,7 @@ export class CheckoutService {
             const held = await this.#steps.placeHold(
               tx,
               student,
-              { packageId, slotId },
+              { packageId, slotIds, ...(preferences === undefined ? {} : { preferences }) },
               {
                 terms,
                 orders: orderStandingsOf,
@@ -938,10 +972,7 @@ export class CheckoutService {
   ): Promise<Pick<AssessmentOrder, 'teacherShareRatePercent' | 'halfReleaseRatePercent'>> {
     const teacherShareRatePercent =
       kind === 'assessment'
-        ? await this.#settings.read(
-            ASSESSMENT_TEACHER_SHARE_SETTING,
-            assessmentTeacherSharePercent,
-          )
+        ? await this.#settings.read(ASSESSMENT_TEACHER_SHARE_SETTING, assessmentTeacherSharePercent)
         : await this.#settings.read(TEACHER_SHARE_SETTING, teacherSharePercent);
     // 003:T105 (Q-4 (a)): the ijazah half's percent, read now on an `ijazah_track` order only and
     // kept on it, so a running package keeps the percent it started with (ADR 0025 D6).

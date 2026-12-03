@@ -110,15 +110,18 @@ describe('DiscoveryService.teacher (T027, FR-336)', () => {
   });
 });
 
-// B-FA lane x (T030; Q-p4, the owner's «موافق», 2026-12-01): the profile's recitation programme
-// package carries `bookAgainOpen`, `booking.programme.bookAgain`'s own pair check
-// (`heldAnAssessment`) for the asking student and the profile's teacher; an ijazah programme package
-// false (bookAgain refuses it `assessment_needed`); no read where no recitation programme package
-// is shown. Written before the field, run red first.
-describe('DiscoveryService.teacher’s bookAgainOpen (B-FA lane x, Q-p4)', () => {
+// B-FA lane x (T030; Q-p4, the owner's «موافق», 2026-12-01): the profile's programme package carries
+// `bookAgainOpen`, `booking.programme.bookAgain`'s own pair check (`heldAnAssessment`) for the asking
+// student and the profile's teacher. 006:T046 (B-MW; SRS DEC-127; FR-791, FR-793; the owner's A1 and
+// A3): per track. The ijazah package is open only on an ijazah-track assessment of the pair and while
+// `ijazah_book_again_enabled` is on; the recitation one by FR-761's rule (any track's assessment) and
+// `book_again_enabled`; neither switch reads the other; no read where no programme package of the
+// track is shown or its switch is off. Rewritten for T046 before the code (red first).
+describe('DiscoveryService.teacher’s bookAgainOpen, per track (B-FA lane x, Q-p4; 006:T046)', () => {
+  type Track = 'recitation' | 'ijazah_track';
   const STUDENT = '0199d0a0-0000-7000-8000-0000000000d9';
   const PRICES = { m30_piasters: 15_000, m45_piasters: 20_000, m60_piasters: 25_000 };
-  const programmePackage = (track: 'recitation' | 'ijazah_track', n: number) => ({
+  const programmePackage = (track: Track, n: number) => ({
     packageId: `0199d0a0-0000-7000-8000-00000000${String(n).padStart(4, '0')}`,
     subject: SUBJECT,
     track,
@@ -137,9 +140,13 @@ describe('DiscoveryService.teacher’s bookAgainOpen (B-FA lane x, Q-p4)', () =>
     perSession_piasters: 20_000,
   };
   const profileWith = (packages: unknown[]) => ({ ...PROFILE, packages });
-  // 006:T033 (B-FA lane k; FR-763): `switchOn`, the switch `book_again_enabled`, on unless a case
-  // turns it off.
-  function bookAgainWorld(packages: unknown[], held: boolean, switchOn = true) {
+  const BOTH: Readonly<Record<Track, boolean>> = { recitation: true, ijazah_track: true };
+  /** `held` and `switches` per track; both on unless a case says otherwise. */
+  function bookAgainWorld(
+    packages: unknown[],
+    held: Readonly<Record<Track, boolean>> = BOTH,
+    switches: Readonly<Record<Track, boolean>> = BOTH,
+  ) {
     const asked: unknown[][] = [];
     const catalog: DiscoveryCatalog = {
       browse: async () => ({ cards: [] }),
@@ -152,11 +159,11 @@ describe('DiscoveryService.teacher’s bookAgainOpen (B-FA lane x, Q-p4)', () =>
       catalog,
       nearest,
       bookAgain: {
-        heldWith: async (studentUserId: string, teacherUserId: string) => {
-          asked.push([studentUserId, teacherUserId]);
-          return held;
+        heldWith: async (studentUserId: string, teacherUserId: string, track: Track) => {
+          asked.push([studentUserId, teacherUserId, track]);
+          return held[track];
         },
-        switchOn: async () => switchOn,
+        switchOn: async (track: Track) => switches[track],
       },
     } as ConstructorParameters<typeof DiscoveryService>[0]);
     const read = async () =>
@@ -169,46 +176,73 @@ describe('DiscoveryService.teacher’s bookAgainOpen (B-FA lane x, Q-p4)', () =>
           ) => ReturnType<DiscoveryService['teacher']>
         )(FEMALE, { teacherId: FIRST }, STUDENT)
       ).packages as Record<string, unknown>[];
-    return { asked, read };
+    const open = async () => (await read()).map(({ bookAgainOpen }) => bookAgainOpen);
+    return { asked, read, open };
   }
+  const NONE: Readonly<Record<Track, boolean>> = { recitation: false, ijazah_track: false };
 
-  it('is true on a recitation programme package of a teacher who held an assessment with the student', async () => {
-    const { read } = bookAgainWorld([programmePackage('recitation', 1)], true);
-    expect((await read())[0]?.bookAgainOpen).toBe(true);
+  it('is true on each track’s programme package when the pair held an assessment on it', async () => {
+    const { open } = bookAgainWorld([
+      programmePackage('ijazah_track', 2),
+      programmePackage('recitation', 1),
+    ]);
+    expect(await open()).toEqual([true, true]);
   });
 
-  it('asks the pair check for the asking student and the profile’s teacher', async () => {
-    const { read, asked } = bookAgainWorld([programmePackage('recitation', 1)], true);
+  it('asks the pair check once per track shown, for the asking student and the profile’s teacher', async () => {
+    const { read, asked } = bookAgainWorld([
+      programmePackage('recitation', 1),
+      programmePackage('ijazah_track', 2),
+      programmePackage('recitation', 3),
+    ]);
     await read();
-    expect(asked).toEqual([[STUDENT, FIRST]]);
+    expect(asked).toEqual([
+      [STUDENT, FIRST, 'recitation'],
+      [STUDENT, FIRST, 'ijazah_track'],
+    ]);
   });
 
-  it('is false on it with no earlier assessment of the pair', async () => {
-    const { read } = bookAgainWorld([programmePackage('recitation', 1)], false);
-    expect((await read())[0]?.bookAgainOpen).toBe(false);
-  });
-
-  it('is false on an ijazah programme package, held or not', async () => {
-    const { read } = bookAgainWorld(
+  it('is false on both with no earlier assessment of the pair', async () => {
+    const { open } = bookAgainWorld(
       [programmePackage('ijazah_track', 2), programmePackage('recitation', 1)],
-      true,
+      NONE,
     );
-    expect((await read()).map(({ bookAgainOpen }) => bookAgainOpen)).toEqual([false, true]);
+    expect(await open()).toEqual([false, false]);
   });
 
-  // 006:T033 (B-FA lane k; FR-763; the owner's «موافق على كله», 2026-12-01): `book_again_enabled`
-  // off hides the button: false whatever the pair, and the pair check is not asked. Red first.
-  it('is false on it while book_again_enabled is off, the pair check not asked (006:T033)', async () => {
-    const { read, asked } = bookAgainWorld([programmePackage('recitation', 1)], true, false);
-    expect((await read())[0]?.bookAgainOpen).toBe(false);
-    expect(asked).toEqual([]);
+  it('is false on the ijazah package after a recitation-only assessment, true on the recitation one (A1)', async () => {
+    const { open } = bookAgainWorld(
+      [programmePackage('ijazah_track', 2), programmePackage('recitation', 1)],
+      { recitation: true, ijazah_track: false },
+    );
+    expect(await open()).toEqual([false, true]);
   });
 
-  it('leaves a fixed package as it is and reads nothing with no recitation programme package', async () => {
-    const { read, asked } = bookAgainWorld([fixed, programmePackage('ijazah_track', 2)], true);
+  it('is false on the ijazah package alone while ijazah_book_again_enabled is off, its pair not asked (A3)', async () => {
+    const { open, asked } = bookAgainWorld(
+      [programmePackage('ijazah_track', 2), programmePackage('recitation', 1)],
+      BOTH,
+      { recitation: true, ijazah_track: false },
+    );
+    expect(await open()).toEqual([false, true]);
+    expect(asked).toEqual([[STUDENT, FIRST, 'recitation']]);
+  });
+
+  // 006:T033 (FR-763): `book_again_enabled` off hides the recitation button only (006:T046).
+  it('is false on the recitation package alone while book_again_enabled is off, its pair not asked', async () => {
+    const { open, asked } = bookAgainWorld(
+      [programmePackage('ijazah_track', 2), programmePackage('recitation', 1)],
+      BOTH,
+      { recitation: false, ijazah_track: true },
+    );
+    expect(await open()).toEqual([true, false]);
+    expect(asked).toEqual([[STUDENT, FIRST, 'ijazah_track']]);
+  });
+
+  it('leaves a fixed package as it is and reads nothing with no programme package', async () => {
+    const { read, asked } = bookAgainWorld([fixed]);
     const packages = await read();
     expect(packages[0]).not.toHaveProperty('bookAgainOpen');
-    expect(packages[1]?.bookAgainOpen).toBe(false);
     expect(asked).toEqual([]);
   });
 });

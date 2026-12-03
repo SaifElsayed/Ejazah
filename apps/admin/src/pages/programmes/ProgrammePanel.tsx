@@ -59,7 +59,7 @@ import {
   PROGRAMME_STATE,
   REQUEST_KIND,
   REQUEST_STATUS,
-  reopenFailure,
+  reopenFailureIn,
   WHY_OPENED,
 } from './words';
 
@@ -194,17 +194,10 @@ function ProgrammeRecord({
             </p>
             <KeyValue
               items={[
+                // 006:T046 (SRS DEC-128; FR-795): the one notes field the teacher wrote.
                 {
-                  label: t('admin.programme.detail.offerLevel'),
-                  value: <UserText>{programme.offer.level}</UserText>,
-                },
-                {
-                  label: t('admin.programme.detail.offerReadiness'),
-                  value: <UserText>{programme.offer.readiness}</UserText>,
-                },
-                {
-                  label: t('admin.programme.detail.offerExpectedLength'),
-                  value: <UserText>{programme.offer.expectedLength}</UserText>,
+                  label: t('admin.programme.detail.offerNotes'),
+                  value: <UserText>{programme.offer.assessmentNotes}</UserText>,
                 },
               ]}
             />
@@ -337,7 +330,7 @@ function ProgrammeRecord({
           reasonLabel={t('admin.programme.reopen.reasonLabel')}
           confirm={t('admin.programme.reopen.confirm')}
           run={(reason, _extra, key) => actions.reopen(programme.enrollmentId, reason, key)}
-          failureOf={reopenFailure}
+          failureOf={reopenFailureIn(locale)}
           onClose={() => setReopening(false)}
         />
       ) : null}

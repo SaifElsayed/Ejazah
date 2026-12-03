@@ -702,3 +702,200 @@ describe('first_session_lead_hours (006:T035)', () => {
     expect(seeded.get('first_session_lead_hours')).toBe(12);
   });
 });
+
+// 006:T037 (B-MW; SRS §3.14's fifteen rows of 2026-12-02, DEC-121 to DEC-125; the owner's §D 26–29
+// and §G 35): the fifteen keys planted right after `book_again_enabled` (133 → 148), each with its
+// unit, its bounds, its default, its group and its own §3.14 row: the four switches (0 or 1, on), the
+// two caps per track (1 to 7, 7), the windows, the request count and its wait, the grace, and the two
+// rate limits (10 and 30 per 3,600 s).
+describe('B-MW’s fifteen settings (006:T037)', () => {
+  const at = (key: string) => SETTINGS_REGISTRY[key];
+  const atLeast = (min: number, max: number) => ({ min, minExclusive: false, max });
+
+  const NUMBERS = [
+    [
+      'multiple_weekly_times_enabled',
+      'count',
+      atLeast(0, 1),
+      1,
+      'Multiple weekly times turned on (off: a booking takes one time and the server refuses more; running Enrollments keep theirs)',
+    ],
+    [
+      'time_change_add_enabled',
+      'count',
+      atLeast(0, 1),
+      1,
+      'Changing times: adding a time (next month) turned on',
+    ],
+    [
+      'time_change_swap_enabled',
+      'count',
+      atLeast(0, 1),
+      1,
+      'Changing times: swapping a time (mid-subscription and next month, either party) turned on',
+    ],
+    [
+      'time_change_remove_enabled',
+      'count',
+      atLeast(0, 1),
+      1,
+      'Changing times: removing a time (next month) turned on',
+    ],
+    [
+      'weekly_times_cap_recitation',
+      'count',
+      atLeast(1, 7),
+      7,
+      'Weekly times per Enrollment, recitation: the most (1 to 7; lowered, a running recitation Enrollment follows it at its next renewal)',
+    ],
+    [
+      'weekly_times_cap_ijazah',
+      'count',
+      atLeast(1, 7),
+      7,
+      'Weekly times per Enrollment, ijazah track: the most (1 to 7; lowered, new Students only)',
+    ],
+    [
+      'time_request_answer_hours',
+      'hours',
+      atLeast(1, 168),
+      48,
+      'A mid-subscription swap request: hours for the other party to answer (hours, 1 to 168; a next-month request stays open until the renewal opens, DEC-124)',
+    ],
+    [
+      'time_swap_start_hours',
+      'hours',
+      atLeast(1, 168),
+      24,
+      'A swap: hours after its acceptance before it applies (hours, 1 to 168)',
+    ],
+    [
+      'next_month_cutoff_hours',
+      'hours',
+      atLeast(1, 168),
+      48,
+      "Next month: hours before the month's last session after which no add or swap request is sent (hours, 1 to 168; must be below the section's days × 24, a change breaking it refused `CONFLICT` `next_month_cutoff_outside_window`, and the same for a change of the days)",
+    ],
+    [
+      'next_month_section_days',
+      'days',
+      atLeast(1, 27),
+      7,
+      "Next month: days before the month's end the next-month section shows (days, 1 to 27)",
+    ],
+    [
+      'time_request_count',
+      'count',
+      atLeast(1, 20),
+      2,
+      'Time requests: requests per party per Enrollment before the wait (count, 1 to 20)',
+    ],
+    [
+      'time_request_wait_days',
+      'days',
+      atLeast(1, 60),
+      7,
+      'Time requests: days to wait after the last counted request (days, 1 to 60)',
+    ],
+    [
+      'time_request_grace_minutes',
+      'minutes',
+      atLeast(1, 60),
+      10,
+      'Time requests: minutes after sending in which the sender edits or withdraws uncounted (minutes, 1 to 60)',
+    ],
+  ] as const;
+
+  const RATE_LIMITS = [
+    [
+      'rate_limit_time_request',
+      { limit: 10, window_seconds: 3600 },
+      'Time request rate limit (per caller, per window; against automated use or an attack, never reached by a person; separate from the two-request count)',
+    ],
+    [
+      'rate_limit_time_request_admin',
+      { limit: 30, window_seconds: 3600 },
+      'Time request administrator action rate limit (per Administrator, per window; against automated use or an attack)',
+    ],
+  ] as const;
+
+  it.each(NUMBERS)(
+    '%s: unit %s, bounds %j, default %j, group booking, its own §3.14 row',
+    (key, unit, value, defaultValue, srsRow) => {
+      expect(at(key)).toMatchObject({
+        unit,
+        bounds: { shape: 'number', value },
+        group: 'booking',
+        default: defaultValue,
+        srsRow,
+      });
+      expect(seeded.get(key)).toStrictEqual(defaultValue);
+    },
+  );
+
+  it.each(NUMBERS)('%s: the bound’s edges, and a fraction refused', (key, _unit, value) => {
+    expect(settingRefusal(key, value.min)).toBeUndefined();
+    expect(settingRefusal(key, value.max)).toBeUndefined();
+    expect(settingRefusal(key, value.min - 1)).not.toBeUndefined();
+    expect(settingRefusal(key, value.max + 1)).not.toBeUndefined();
+    expect(settingRefusal(key, value.min + 0.5)).toBe('invalid');
+  });
+
+  it.each(RATE_LIMITS)(
+    '%s: a rate limit of %j, on the rate limits’ page, its own §3.14 row',
+    (key, defaultValue, srsRow) => {
+      expect(at(key)).toMatchObject({
+        schema: rateLimitSetting,
+        unit: 'rate_limit',
+        group: 'rateLimits',
+        default: defaultValue,
+        srsRow,
+      });
+      expect(seeded.get(key)).toStrictEqual(defaultValue);
+    },
+  );
+
+  it('plants the fifteen in order, right after book_again_enabled (133 → 148)', () => {
+    const keys = [...seeded.keys()];
+    const from = keys.indexOf('book_again_enabled');
+    expect(from).toBeGreaterThanOrEqual(0);
+    const fifteen = [...NUMBERS.map(([key]) => key), ...RATE_LIMITS.map(([key]) => key)];
+    expect(fifteen).toHaveLength(15);
+    expect(keys.slice(from + 1, from + 1 + fifteen.length)).toEqual(fifteen);
+    // 006:T046 (rule d): + ijazah_book_again_enabled (148 + 1).
+    expect(registryKeys).toHaveLength(149);
+  });
+});
+
+// 006:T046 (B-MW; SRS §3.14's row of 2026-12-03, DEC-127; FR-793; the owner's A3): the ijazah track's
+// later package booked with no assessment, its own switch beside `book_again_enabled`, 0 or 1,
+// default 1 (on), planted right after the fifteen (148 → 149).
+describe('ijazah_book_again_enabled (006:T046)', () => {
+  const KEY = 'ijazah_book_again_enabled';
+
+  it('is 0 or 1, default 1, on the booking page, bound to its own §3.14 row', () => {
+    expect(SETTINGS_REGISTRY[KEY]).toMatchObject({
+      unit: 'count',
+      group: 'booking',
+      default: 1,
+      bounds: { shape: 'number', value: { min: 0, minExclusive: false, max: 1 } },
+      srsRow:
+        'Programme (ijazah track): a later Package with the same Teacher booked with no assessment turned on (off: the phone hides it and the server refuses a new one; one booked before stays and is paid)',
+    });
+    expect(seeded.get(KEY)).toBe(1);
+  });
+
+  it('refuses 2, -1 and a fraction, and takes 0 and 1', () => {
+    expect(settingRefusal(KEY, 0)).toBeUndefined();
+    expect(settingRefusal(KEY, 1)).toBeUndefined();
+    expect(settingRefusal(KEY, 2)).not.toBeUndefined();
+    expect(settingRefusal(KEY, -1)).not.toBeUndefined();
+    expect(settingRefusal(KEY, 0.5)).toBe('invalid');
+  });
+
+  it('is planted right after rate_limit_time_request_admin, the 149th', () => {
+    const keys = [...seeded.keys()];
+    expect(keys[keys.indexOf('rate_limit_time_request_admin') + 1]).toBe(KEY);
+    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(149);
+  });
+});

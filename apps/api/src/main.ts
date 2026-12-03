@@ -453,6 +453,8 @@ const services = {
       payee: programmePayee,
       monthOrders: payments.programmeMonthOrdersOf,
       cardOf: payments.programmeCardOf,
+      // B-MW lane h (Q-h2 / Q-h4 (a)): the paid assessment's fee as paid.
+      assessmentPaidOf: payments.assessmentPaidOf,
     },
   }),
   // `checkout` (T036): the payments module's, the gateway's orders created outside any transaction
@@ -470,6 +472,9 @@ const services = {
     // 006:T016 (FR-716, FR-720): the payment mode T008's «unverified in live mode» is read over, so
     // `programme.pay` and `programme.renew` refuse `payee_unverified` before the gateway in live mode.
     paymentMode: config.PAYMENT_MODE,
+    // 006:T039 of specs/006-programme (B-MW integration; FR-766, FR-767): the process's logger, to
+    // which `checkout.hold` writes a refusal of the weekly times (ids and the cause).
+    log,
   }),
   // `sessions.get` and `sessions.join` (T011 of specs/004-sessions): the session read under both
   // accounts' locks, the room and the token through the video port after the commit. The kernel's
@@ -744,6 +749,14 @@ const adminServices = {
   // a track's free offer turned on and off and an allowance's correction, keyed on the kind's
   // transaction, the track's fee and numbers read through the settings.
   freeOffers: booking.createFreeOfferAdmin({ idempotency, settings, log }),
+  // 006:T041 of specs/006-programme (B-MW lane e1; SRS DEC-125; owner-decisions §C3 23):
+  // `enrollments.cancelTimeRequest` and `.returnTimeRequest`, keyed on the kind's transaction.
+  enrollmentTimeRequests: booking.createTimeRequestAdmin({
+    idempotency,
+    transactions: { run: (work) => database.$transaction(work) },
+    settings,
+    log,
+  }),
 };
 
 const application = await createApplication({

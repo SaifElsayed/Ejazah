@@ -48,7 +48,14 @@ const ITEM = {
   srsRow: 'Chat page size (messages)',
 };
 
-const UPDATE = { key: 'chat_page_size', value: 40, reason: REASON, idempotencyKey: KEY };
+// 006:T038 (DEC-126): every change carries its typed word, «تغيير» on a key that is not a switch.
+const UPDATE = {
+  key: 'chat_page_size',
+  value: 40,
+  reason: REASON,
+  idempotencyKey: KEY,
+  confirmation: 'تغيير',
+} as const;
 
 function surface({
   replayed = false,
@@ -319,6 +326,44 @@ describe('settings.update of a top switch with its typed word (006:T033, FR-763)
     ]);
   });
 
+  // 006:T038 (SRS DEC-126; FR-788; the review of d458a816): any other key takes «تغيير» / `Change`.
+  const PLAIN = { key: 'chat_page_size', value: 40, reason: REASON, idempotencyKey: KEY };
+
+  it('refuses another key with no word confirmation_word (006:T038): nothing written, no audit entry', async () => {
+    const { s, writes } = real(50);
+    expect(await bodyOf(s.verified().settings.update(PLAIN))).toMatchObject({
+      code: 'VALIDATION_FAILED',
+      details: [{ path: 'confirmation', code: 'confirmation_word' }],
+    });
+    expect(writes).toEqual([]);
+    expect(s.written).toEqual([]);
+  });
+
+  it('refuses a switch’s word «تشغيل» on another key (006:T038): nothing written, no audit entry', async () => {
+    const { s, writes } = real(50);
+    expect(
+      await bodyOf(s.verified().settings.update({ ...PLAIN, confirmation: 'تشغيل' })),
+    ).toMatchObject({
+      code: 'VALIDATION_FAILED',
+      details: [{ path: 'confirmation', code: 'confirmation_word' }],
+    });
+    expect(writes).toEqual([]);
+    expect(s.written).toEqual([]);
+  });
+
+  it.each(['تغيير', 'Change'] as const)(
+    'saves another key with «%s» (006:T038), audited setting.changed',
+    async (word) => {
+      const { s, writes } = real(50);
+      expect(await s.verified().settings.update({ ...PLAIN, confirmation: word })).toEqual({
+        key: 'chat_page_size',
+        value: 40,
+      });
+      expect(writes).toEqual([['chat_page_size', 40]]);
+      expect(s.written.map(({ action }) => action)).toEqual(['setting.changed']);
+    },
+  );
+
   it('answers the top switches on settings.list, in order', async () => {
     const { s } = real(1);
     const listed = await s.verified().settings.list();
@@ -326,6 +371,13 @@ describe('settings.update of a top switch with its typed word (006:T033, FR-763)
       'programme_enabled',
       'recitation_programme_enabled',
       'book_again_enabled',
+      // 006:T046 (rule d; FR-793): the ijazah track's booking again, beside it.
+      'ijazah_book_again_enabled',
+      // 006:T037 (B-MW): the four switches of multiple weekly times.
+      'multiple_weekly_times_enabled',
+      'time_change_add_enabled',
+      'time_change_swap_enabled',
+      'time_change_remove_enabled',
     ]);
   });
 });

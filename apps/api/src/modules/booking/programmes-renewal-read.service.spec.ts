@@ -6,6 +6,7 @@
 //   - the student reads none of them, and an ijazah-track programme carries none;
 //   - another user is NOT_FOUND before the switch is read.
 // Red first against M-r2-3, the switch never read (`renewal` always null), restored and `cmp`-checked.
+import { piasters } from '@ijazah/money';
 import { describe, expect, it } from 'vitest';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -63,6 +64,11 @@ function storeOf(view: ProgrammeView): ProgrammeReadStore {
     offerTermsOf: async () => Promise.reject(new Error('no offer form here')),
     stopRequestOpen: async () => false,
     refundRequestOpen: async () => false,
+    // 006:T040 (rule d; §H 45): the offer swapped nothing.
+    offerSwapsOf: async () => [],
+    freeTimesOf: async () => [],
+    // 006:T046 (rule d; FR-796): no notes read here.
+    pairLastNotesOf: async () => null,
   } as ProgrammeReadStore;
 }
 
@@ -70,12 +76,16 @@ const payments: ProgrammeReadPayments = {
   payee: { unverifiedInLiveMode: async () => false },
   monthOrders: async () => Promise.reject(new Error('no month to pay here')),
   cardOf: async () => null,
+  // B-MW lane h (Q-h2; rule d): the paid assessment's fee, 500 EGP.
+  assessmentPaidOf: async () => piasters(50_000),
 };
 
 function readWith(view: ProgrammeView, userId: string, renewal: RenewalSwitchView | null) {
   const reads: string[] = [];
   const answer = readProgramme(tx, userId, ENROLLMENT, {
     payments,
+    // B-MW lane h, round 7 (rule d): the read's log.
+    log: { info: () => undefined },
     earlyDays: 3,
     stopDays: 7,
     reminderHours: 12,

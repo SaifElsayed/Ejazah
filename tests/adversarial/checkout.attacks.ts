@@ -60,6 +60,24 @@ function expectHoldHidden(caller: AppCaller, packageId: string, slotId: string):
   );
 }
 
+/**
+ * 006:T039 (FR-766; ADR 0028 D2): several weekly times named as `slotIds`; a package the requester
+ * may not book answers as one that never existed, whatever times are named with it.
+ */
+const holdTimesOf = (caller: AppCaller, packageId: string, slotIds: readonly string[]) =>
+  caller.checkout.hold({ packageId, slotIds: [...slotIds], idempotencyKey: key() });
+
+function expectTimesHidden(
+  caller: AppCaller,
+  packageId: string,
+  slotIds: readonly string[],
+): Promise<void> {
+  return expectAnswersAsNonexistent(
+    () => holdTimesOf(caller, packageId, slotIds),
+    () => holdTimesOf(caller, randomUUID(), slotIds),
+  );
+}
+
 /** A visible teacher's package is held on the teacher's slot, the summary naming that teacher. */
 async function expectHeld(caller: AppCaller, teacher: SeededTeacher, packageId: string) {
   const answer = await holdOf(caller, packageId, teacher.slotId);
@@ -81,6 +99,16 @@ const hold: ProcedureAttacks = {
         for (const teacher of excluded) {
           for (const packageId of teacher.packageIds) {
             await expectHoldHidden(caller, packageId, teacher.slotId);
+          }
+        }
+        // 006:T039: the same through `slotIds`, the excluded teacher's time beside a visible one's.
+        const [seen] = visible;
+        for (const teacher of excluded) {
+          for (const packageId of teacher.packageIds) {
+            await expectTimesHidden(caller, packageId, [
+              teacher.slotId,
+              seen?.slotId ?? randomUUID(),
+            ]);
           }
         }
       } finally {
@@ -105,6 +133,16 @@ const hold: ProcedureAttacks = {
         // A slot id sent as a package id, and the package on another teacher's slot (round 2 N2).
         await expectHoldHidden(caller, own.slotId, own.slotId);
         await expectHoldHidden(caller, packageId, other.slotId);
+        // 006:T039: the other gender's packages through `slotIds`, with the own teacher's time too.
+        for (const teacher of forged) {
+          for (const forgedPackage of teacher.packageIds) {
+            await expectTimesHidden(caller, forgedPackage, [teacher.slotId, own.slotId]);
+          }
+        }
+        // 006:T039: one time named as `slotIds` is held as the old `slotId`.
+        const asTimes = await holdTimesOf(caller, packageId, [own.slotId]);
+        expect(asTimes.summary.teacher.teacherId).toBe(own.id);
+        await surface.endHolds(direction.requester);
         await expectHeld(caller, own, packageId);
       } finally {
         await surface.endHolds(direction.requester);

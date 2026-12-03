@@ -45,9 +45,8 @@ const SOURCE: RenewalSource = {
   snapshotSessionCount: 13,
   durationMinutes: 45,
   assessmentKind: 'paid',
-  level: null,
-  readiness: null,
-  expectedLength: null,
+  // 006:T046 (rule d): the notes in place of the three.
+  assessmentNotes: null,
   track: 'recitation',
   status: 'confirmed',
   renewalEnabled: true,
@@ -77,6 +76,9 @@ function worldOf({ source = SOURCE, lockedUntil = null, late = null, underLocks 
       calls.push(`lock:${table}:${ids.join(',')}`);
     },
     activeHoldIdsOnSlot: async () => [HOLD],
+    // 006:T042 (rule d): the renewal's other weekly times and the open requests, none here.
+    slotIdsOf: async () => [],
+    openRequestIdsOf: async () => [],
     clock: async () => NOW,
     writeSwitch: async (_tx, enrollmentId, on) => {
       calls.push(`write:${enrollmentId}:${String(on)}`);

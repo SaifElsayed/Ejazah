@@ -22,6 +22,7 @@ import {
   createProgrammeAdminReads,
   type ProgrammeAdminReadPayments,
   type ProgrammeAdminReadStore,
+  type ProgrammeLog,
   type ProgrammeReadPayments,
   type ProgrammeReadStore,
   type ProgrammeRenewStore,
@@ -36,7 +37,6 @@ import {
   type AutomaticOrderFacts,
   type MonthOrders,
   offerSessionCountMaxOf,
-  WEEKLY_TIMES_PER_ENROLLMENT,
 } from './programmes.rules.js';
 
 const tx = {} as Transaction;
@@ -69,6 +69,9 @@ const OFFER_TERMS = {
 /** 006:T035 (B-FA lane k, rule d; FR-765): the terms as the read shows them, with the offer's cap. */
 const OFFER_TERMS_SHOWN = { ...OFFER_TERMS, maxSessionCount: 200 };
 
+/** 006:T046 (SRS DEC-128): the teacher's «ملاحظات التقييم» at the offer. */
+const NOTES = 'يحفظ جزء عم\nجاهز\nعشرة أشهر';
+
 const VIEW: ProgrammeView = {
   enrollmentId: ENROLLMENT,
   studentUserId: STUDENT,
@@ -78,9 +81,8 @@ const VIEW: ProgrammeView = {
   offerDueAt: new Date('2026-10-02T10:00:00Z'),
   payByAt: new Date('2026-10-03T10:00:00Z'),
   offer: {
-    level: 'يحفظ جزء عم',
-    readiness: 'جاهز',
-    expectedLength: 'عشرة أشهر',
+    // 006:T046 (FR-794): the teacher's notes.
+    assessmentNotes: NOTES,
     offeredAt: new Date('2026-10-01T10:00:00Z'),
     durationMinutes: 45,
     sessionCount: 40,
@@ -143,6 +145,8 @@ function monthRowOf(view: ProgrammeView): ProgrammeMonthRow {
     slotId: id(6),
     timezone: 'Africa/Cairo',
     offerSessionCount: 40,
+    // 006:T040 (rule d; §H 52 (1)): the current weekly times.
+    weeklyTimes: 1,
     offerTotal_piasters: piasters(1_000_000),
     // 006:T026 (W-1 (b), rule d).
     assessmentKind: 'paid',
@@ -168,6 +172,9 @@ function readStoreOf(overrides: Partial<ProgrammeReadStore> = {}): ProgrammeRead
     stopRequestOpen: async () => false,
     // B-FA lane x (rule d; Q-p3).
     refundRequestOpen: async () => false,
+    // 006:T040 (rule d; §H 45): no swap, no free time unless a case names them.
+    offerSwapsOf: async () => [],
+    freeTimesOf: async () => [],
     ...overrides,
   } as ProgrammeReadStore;
 }
@@ -176,6 +183,8 @@ function paymentsOf(overrides: Partial<ProgrammeReadPayments> = {}): ProgrammeRe
   return {
     payee: { unverifiedInLiveMode: async () => false },
     monthOrders: async () => ({ ...NO_ORDERS, cardSaved: true }),
+    // B-MW lane h, Q-h2 (§H 68 (4)): the processed assessment order's gross, 500 EGP.
+    assessmentPaidOf: async () => piasters(50_000),
     // A stand-in that knows more than it should say: the read hands on last4 and brand alone.
     cardOf: async () =>
       ({ last4: '4242', brand: 'Visa', token: 'placeholder-card-token' }) as {
@@ -186,16 +195,26 @@ function paymentsOf(overrides: Partial<ProgrammeReadPayments> = {}): ProgrammeRe
   };
 }
 
+/** B-MW lane h, round 7: a log that writes nowhere. */
+const QUIET: ProgrammeLog = { info: () => undefined };
+
 const read = (
   userId: string,
   {
     store = readStoreOf(),
     payments = paymentsOf(),
     enrollmentId = ENROLLMENT,
-  }: { store?: ProgrammeReadStore; payments?: ProgrammeReadPayments; enrollmentId?: string } = {},
+    log = QUIET,
+  }: {
+    store?: ProgrammeReadStore;
+    payments?: ProgrammeReadPayments;
+    enrollmentId?: string;
+    log?: ProgrammeLog;
+  } = {},
 ) =>
   readProgramme(tx, userId, enrollmentId, {
     payments,
+    log,
     earlyDays: EARLY_DAYS,
     stopDays: STOP_DAYS,
     reminderHours: REMINDER_HOURS,
@@ -212,9 +231,11 @@ describe('programme.get (006:T018, FR-726)', () => {
       offerDueAt: '2026-10-02T10:00:00.000Z',
       payBy: '2026-10-03T10:00:00.000Z',
       offer: {
-        level: 'يحفظ جزء عم',
-        readiness: 'جاهز',
-        expectedLength: 'عشرة أشهر',
+        // 006:T046 (FR-794, FR-797): the notes, each old field carrying them.
+        assessmentNotes: NOTES,
+        level: NOTES,
+        readiness: NOTES,
+        expectedLength: NOTES,
         durationMinutes: 45,
         sessionCount: 40,
         total_piasters: piasters(1_000_000),
@@ -241,6 +262,8 @@ describe('programme.get (006:T018, FR-726)', () => {
       // B-FA lane x (rule d; Q-p3).
       assessmentKind: 'paid',
       refundRequestOpen: false,
+      // B-MW lane h, Q-h2 (rule d).
+      assessmentPaid_piasters: piasters(50_000),
     });
   });
 
@@ -372,6 +395,8 @@ describe('programme.get (006:T018, FR-726)', () => {
     it('takes the hours the setting holds, 47 its most', async () => {
       const answer = await readProgramme(tx, STUDENT, ENROLLMENT, {
         payments: paymentsOf(),
+        // B-MW lane h, round 7 (rule d): the read's log.
+        log: QUIET,
         earlyDays: EARLY_DAYS,
         stopDays: STOP_DAYS,
         reminderHours: 47,
@@ -792,9 +817,11 @@ describe('programmes.get (006:T018, FR-727)', () => {
       offerDueAt: '2026-10-02T10:00:00.000Z',
       payBy: '2026-10-03T10:00:00.000Z',
       offer: {
-        level: 'يحفظ جزء عم',
-        readiness: 'جاهز',
-        expectedLength: 'عشرة أشهر',
+        // 006:T046 (FR-794, FR-797): the notes, each old field carrying them.
+        assessmentNotes: NOTES,
+        level: NOTES,
+        readiness: NOTES,
+        expectedLength: NOTES,
         durationMinutes: 45,
         sessionCount: 40,
         total_piasters: piasters(1_000_000),
@@ -964,6 +991,68 @@ describe('a claim holds the outcome for at most the answer hours, per reader (00
 //   - Q-p3: `programme.get`'s assessment kind (both parties) and `refundRequestOpen` (the student's,
 //     `programme.requestRefund`'s own read; false to the teacher);
 //   - Q-a1: `programmes.get`'s assessment kind, free return, both postponements and the claim.
+
+// B-MW lane h, Q-h2 (owner-decisions §H 66 (2), §H 68 (4); lane f's Q-f3): the assessment's fee as
+// paid, which the offer and the months split deduct (SRS DEC-117: 10,000 − 500 = 9,500): the processed
+// assessment order's gross where the assessment was paid, 0 where it was free or there was none (no
+// such order, so none is asked for), to both parties.
+describe('programme.get’s assessment fee as paid (Q-h2)', () => {
+  const asked: string[] = [];
+  const payments = paymentsOf({
+    assessmentPaidOf: async (_tx, enrollmentId) => {
+      asked.push(enrollmentId);
+      return piasters(50_000);
+    },
+  });
+
+  it('answers both parties the paid assessment order’s gross', async () => {
+    asked.length = 0;
+    expect((await read(STUDENT, { payments })).assessmentPaid_piasters).toBe(50_000);
+    expect((await read(TEACHER, { payments })).assessmentPaid_piasters).toBe(50_000);
+    expect(asked).toEqual([ENROLLMENT, ENROLLMENT]);
+  });
+
+  it.each(['free', 'none'] as const)(
+    'answers 0 where the assessment was %s, asking payments nothing',
+    async (kind) => {
+      asked.length = 0;
+      const store = readStoreOf({ viewOf: async () => ({ ...VIEW, assessmentKind: kind }) });
+      expect((await read(STUDENT, { store, payments })).assessmentPaid_piasters).toBe(0);
+      expect(asked).toEqual([]);
+    },
+  );
+
+  // B-MW lane h, round 7 (the reviewer's ruling): a paid assessment whose order is not processed yet
+  // (a late webhook) answers null, unknown, neither 0 nor a throw, the rest of the read intact; one
+  // line of ids and a reason, no amount and no name.
+  const PAYMENT = '0199d0a0-0000-7000-8000-00000000a5e1';
+  const unprocessed = paymentsOf({ assessmentPaidOf: async () => ({ unprocessed: [PAYMENT] }) });
+  const LINE = {
+    enrollmentId: ENROLLMENT,
+    programmeId: ENROLLMENT,
+    paymentIds: [PAYMENT],
+    reason: 'assessment_order_unprocessed',
+  };
+
+  it('answers null where the paid assessment has no processed order, the rest read, and warns', async () => {
+    const lines: unknown[] = [];
+    const log = {
+      info: (fields: Readonly<Record<string, unknown>>) => lines.push(['info', fields]),
+      warn: (fields: Readonly<Record<string, unknown>>) => lines.push(['warn', fields]),
+    };
+    const answer = await read(STUDENT, { payments: unprocessed, log });
+    expect(answer.assessmentPaid_piasters).toBeNull();
+    expect(answer).toMatchObject({ state: 'active', plan: 'monthly', monthsPaid: 2 });
+    expect(lines).toEqual([['warn', LINE]]);
+  });
+
+  it('logs the same line at info where the caller binds no warn', async () => {
+    const lines: unknown[] = [];
+    const log = { info: (fields: Readonly<Record<string, unknown>>) => lines.push(['info', fields]) };
+    expect((await read(TEACHER, { payments: unprocessed, log })).assessmentPaid_piasters).toBeNull();
+    expect(lines).toEqual([['info', LINE]]);
+  });
+});
 
 describe('programme.get’s assessment fields (B-FA lane x, Q-p3)', () => {
   const awaiting: ProgrammeView = {
@@ -1147,7 +1236,179 @@ describe('offerTerms’ maxSessionCount (006:T035, FR-765)', () => {
     const terms = (await read(TEACHER, { store }))?.offerTerms;
     expect(terms?.maxSessionCount).toBe(cap);
     expect(terms?.maxSessionCount).toBe(
-      offerSessionCountMaxOf(track, WEEKLY_TIMES_PER_ENROLLMENT, MAX_PROGRAMME_SESSION_COUNT),
+      // 006:T040 (rule d): `WEEKLY_TIMES_PER_ENROLLMENT` is gone; terms with no times read as one.
+      offerSessionCountMaxOf(track, 1, MAX_PROGRAMME_SESSION_COUNT),
     );
+  });
+
+  // 006:T040 (B-MW lane d; SRS DEC-122; FR-BOOK-14's note of 2026-12-02): the cap is 4 × N, N the
+  // enrollment's current times as the offer's terms list them: three times, a recitation cap of 12.
+  it('answers a recitation cap of 4 × N over the terms’ times: 12 for three (006:T040)', async () => {
+    const times = [id(901), id(902), id(903)].map((slotId, index) => ({
+      slotId,
+      dayOfWeek: index * 2,
+      startTimeLocal: '18:00',
+      durationMinutes: 60,
+    }));
+    const store = readStoreOf({
+      viewOf: async () => awaiting('recitation'),
+      offerTermsOf: async () => ({ ...OFFER_TERMS, times }),
+    });
+    const terms = (await read(TEACHER, { store }))?.offerTerms;
+    expect(terms?.maxSessionCount).toBe(12);
+    expect(terms?.times).toEqual(times);
+  });
+});
+
+// 006:T040 (B-MW lane d; owner-decisions §H 45, the owner's «تمام موافق» of 2026-12-03): the offer's
+// swaps to both parties (the student sees «تم تبديل [old] بـ [new]»), and the teacher's free regular
+// times the offer form may swap to, read only for the teacher while the offer is open.
+describe('programme.get’s swaps and free times (006:T040, §H 45)', () => {
+  const time = (slotId: string, dayOfWeek: number) => ({
+    slotId,
+    dayOfWeek,
+    startTimeLocal: '18:00',
+    durationMinutes: 60,
+  });
+  const SWAPS = [{ from: time(id(911), 0), to: time(id(912), 1) }];
+  const occupancy = { bufferWeeks: async () => 0, windowDays: async () => 14 } as never;
+  const readWith = (userId: string, store: ProgrammeReadStore) =>
+    readProgramme(tx, userId, ENROLLMENT, {
+      payments: paymentsOf(),
+      // B-MW lane h, round 7 (rule d): the read's log.
+      log: QUIET,
+      earlyDays: EARLY_DAYS,
+      stopDays: STOP_DAYS,
+      reminderHours: REMINDER_HOURS,
+      offerHours: OFFER_HOURS,
+      answerHours: 48,
+      occupancy,
+      store,
+    });
+
+  it('shows both parties each swap the offer made, from the old time to the new', async () => {
+    const asked: [string, string][] = [];
+    const store = readStoreOf({
+      offerSwapsOf: async (_tx, enrollmentId, offeredAt) => {
+        asked.push([enrollmentId, offeredAt.toISOString()]);
+        return SWAPS;
+      },
+    });
+    expect((await readWith(STUDENT, store)).offer?.swaps).toEqual(SWAPS);
+    expect((await readWith(TEACHER, store)).offer?.swaps).toEqual(SWAPS);
+    expect(asked[0]).toEqual([ENROLLMENT, VIEW.offer?.offeredAt.toISOString()]);
+  });
+
+  it('leaves `swaps` out when the offer swapped nothing', async () => {
+    const store = readStoreOf({ offerSwapsOf: async () => [] });
+    expect(Object.keys((await readWith(STUDENT, store)).offer ?? {})).not.toContain('swaps');
+  });
+
+  it('answers the teacher his free regular times while the offer is open, the current times left out', async () => {
+    const free = [time(id(913), 1), time(id(914), 3)];
+    const asked: (readonly string[])[] = [];
+    const awaiting: ProgrammeView = {
+      ...VIEW,
+      state: 'awaiting_offer',
+      offer: null,
+      plan: null,
+      monthsPaid: 0,
+      monthCount: null,
+      payByAt: null,
+    };
+    const times = [time(id(901), 0), time(id(902), 2)];
+    const store = readStoreOf({
+      viewOf: async () => awaiting,
+      offerTermsOf: async () => ({ ...OFFER_TERMS, times }),
+      freeTimesOf: async (_tx, teacherUserId, except) => {
+        expect(teacherUserId).toBe(TEACHER);
+        asked.push(except);
+        return free;
+      },
+    });
+    expect((await readWith(TEACHER, store)).offerTerms?.freeTimes).toEqual(free);
+    expect(asked).toEqual([[id(901), id(902)]]);
+    expect(await readWith(STUDENT, store)).toMatchObject({ offerTerms: null });
+    expect(asked).toHaveLength(1);
+  });
+});
+
+// 006:T046 (B-MW; SRS DEC-128; FR-796; the owner's «موافق» on (a), owner-decisions §I 51): the
+// teacher's offer form on a programme booked again (`none`) carries the pair's last notes on the
+// same track, which the form prefills; an offer after an assessment starts empty, the read asked
+// nothing. Red first on the read before the field.
+describe('offerTerms.lastNotes: the pair’s last notes on a programme booked again (006:T046)', () => {
+  const awaiting = (
+    assessmentKind: ProgrammeView['assessmentKind'],
+    track: ProgrammeView['track'],
+  ): ProgrammeView => ({
+    ...VIEW,
+    state: 'awaiting_offer',
+    offer: null,
+    plan: null,
+    monthsPaid: 0,
+    monthCount: null,
+    payByAt: null,
+    assessmentKind,
+    // A `none` programme counts its 24 hours from the booking (FR-761).
+    bookedAt: ASSESSMENT_END,
+    track,
+  });
+
+  it.each(['ijazah_track', 'recitation'] as const)(
+    'answers the pair’s last notes on the %s track, asked with the pair and that track',
+    async (track) => {
+      const asked: unknown[] = [];
+      const store = readStoreOf({
+        viewOf: async () => awaiting('none', track),
+        pairLastNotesOf: async (_tx, pair) => {
+          asked.push(pair);
+          return NOTES;
+        },
+      });
+      expect((await read(TEACHER, { store })).offerTerms?.lastNotes).toBe(NOTES);
+      expect(asked).toEqual([{ studentUserId: STUDENT, teacherUserId: TEACHER, track }]);
+    },
+  );
+
+  it('answers null when the pair has no notes on that track', async () => {
+    const store = readStoreOf({
+      viewOf: async () => awaiting('none', 'ijazah_track'),
+      pairLastNotesOf: async () => null,
+    });
+    const terms = (await read(TEACHER, { store })).offerTerms;
+    expect(terms).not.toBeNull();
+    expect(terms?.lastNotes).toBeNull();
+  });
+
+  it.each(['paid', 'free'] as const)(
+    'carries no last notes after a %s assessment, and asks nothing',
+    async (kind) => {
+      const asked: unknown[] = [];
+      const store = readStoreOf({
+        viewOf: async () => awaiting(kind, 'ijazah_track'),
+        pairLastNotesOf: async (_tx, pair) => {
+          asked.push(pair);
+          return NOTES;
+        },
+      });
+      const terms = (await read(TEACHER, { store })).offerTerms;
+      expect(terms).not.toBeNull();
+      expect(terms).not.toHaveProperty('lastNotes');
+      expect(asked).toEqual([]);
+    },
+  );
+
+  it('never reads the notes for the student', async () => {
+    const asked: unknown[] = [];
+    const store = readStoreOf({
+      viewOf: async () => awaiting('none', 'ijazah_track'),
+      pairLastNotesOf: async (_tx, pair) => {
+        asked.push(pair);
+        return NOTES;
+      },
+    });
+    expect((await read(STUDENT, { store })).offerTerms).toBeNull();
+    expect(asked).toEqual([]);
   });
 });

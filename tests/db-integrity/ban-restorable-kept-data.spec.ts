@@ -364,6 +364,8 @@ describe('enrollment_event_kind gains slot_released and slot_hold_ended (T069; F
       'programme_paused',
       'programme_resumed',
       'programme_reopened',
+      // 006:T042 (§H 59 (3); ERD changelog row 99): a renewal's cut time.
+      'times_cut_at_renewal',
     ]);
   });
 

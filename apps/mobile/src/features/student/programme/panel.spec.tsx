@@ -32,7 +32,14 @@ import { inBothDirections, renderIn } from '../../../design/primitives/__tests__
 import { type MessageKey, type MessageValues, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
-import { formatDate, formatNumber, formatPounds, formatTime } from '../../../lib/formatters';
+import {
+  formatDate,
+  formatNumber,
+  formatPounds,
+  formatTime,
+  formatWallClock,
+  formatWeekday,
+} from '../../../lib/formatters';
 import { apiError, fakeApi } from '../../shared/__tests__/api-double';
 import { EnrollmentDetail } from '../enrollments';
 
@@ -109,9 +116,12 @@ const detail: EnrollmentsGetOutput = {
 const { programme: _marker, ...notAProgramme } = detail;
 
 const OFFER = {
-  level: 'حافظ لعشرة أجزاء',
-  readiness: 'جاهز للإجازة بعد المراجعة',
-  expectedLength: 'سنة تقريبًا',
+  // 006:T046 (FR-795, FR-797): the notes; the deprecated three carry text of their own here, so the
+  // screens are seen to read `assessmentNotes`.
+  assessmentNotes: 'حافظ لعشرة أجزاء، وجاهز للإجازة بعد المراجعة',
+  level: 'نص قديم مهمل',
+  readiness: 'نص قديم مهمل',
+  expectedLength: 'نص قديم مهمل',
   durationMinutes: 60,
   sessionCount: 40,
   total_piasters: 1_000_000,
@@ -215,9 +225,10 @@ describe('the offer (FR-706, FR-710, FR-713)', () => {
       await shown(direction);
       expect(screen.getByText(said(direction, 'programme.student.state.offered'))).toBeTruthy();
       expect(screen.getByText(said(direction, 'programme.student.offer.title'))).toBeTruthy();
-      expect(screen.getByText(OFFER.level)).toBeTruthy();
-      expect(screen.getByText(OFFER.readiness)).toBeTruthy();
-      expect(screen.getByText(OFFER.expectedLength)).toBeTruthy();
+      // 006:T046 (FR-795): the notes under their label; the deprecated words never shown.
+      expect(screen.getByText(said(direction, 'programme.student.offer.notes'))).toBeTruthy();
+      expect(screen.getByText(OFFER.assessmentNotes)).toBeTruthy();
+      expect(screen.queryByText(OFFER.level)).toBeNull();
       expect(
         screen.getByText(said(direction, 'common.format.packageLine', { count: 40, minutes: 60 })),
       ).toBeTruthy();
@@ -677,5 +688,145 @@ describe('a programme of more than 51 sessions (Q-4 (a))', () => {
         screen.getByText(said(direction, 'programme.student.months', { paid: 2, count: 15 })),
       ).toBeTruthy();
     });
+  });
+});
+
+// 006:T043 round 4 (Q-f4, owner-decisions §H 63; §H 45, §H 54 to §H 56): the offer as the student
+// reads it says each time the teacher swapped, «تم تبديل [old] بـ [new]» (`offer.swaps`), and how an
+// ijazah offer's sessions split into months by the enrollment's weekly times N
+// (`programme.timeRequests.get` `times`, the current ones): ⌈count ÷ 4N⌉ months of 4N, the last the
+// remainder. The money of each month waits for the assessment fee (Q-f3).
+describe('the offer’s weekly times (006:T043; Q-f4)', () => {
+  const weekly = (id: string, dayOfWeek: number, startTimeLocal = '20:00') => ({
+    slotId: `0193a6f0-0000-7000-8000-0000000008${id}`,
+    dayOfWeek,
+    startTimeLocal,
+    durationMinutes: 60,
+  });
+  const sunday = weekly('01', 0);
+  const tuesday = weekly('02', 2);
+  const thursday = weekly('03', 4);
+  const friday = weekly('12', 5, '18:00');
+  const timesOf = (...times: readonly ReturnType<typeof weekly>[]) =>
+    Object.assign(mockApi.api.programme, {
+      timeRequests: {
+        get: {
+          query: jest.fn(async () => ({
+            open: null,
+            nextAllowedAt: null,
+            times: times.map(({ slotId, dayOfWeek, startTimeLocal }, index) => ({
+              slotId,
+              dayOfWeek,
+              startTimeLocal,
+              position: index + 1,
+              heldUntil: null,
+            })),
+          })),
+        },
+      },
+    });
+  const labelOf = (direction: Direction, of: { dayOfWeek: number; startTimeLocal: string }) =>
+    said(direction, 'common.format.dateTime', {
+      date: formatWeekday(of.dayOfWeek, localeOf(direction)),
+      time: formatWallClock(of.startTimeLocal, localeOf(direction)),
+    });
+
+  it('each swap «تم تبديل [old] بـ [new]»', async () => {
+    timesOf(sunday, friday);
+    get().mockResolvedValue(offered({ offer: { ...OFFER, swaps: [{ from: thursday, to: friday }] } }));
+    await inBothDirections(ui, async (_rendered, direction) => {
+      await shown(direction);
+      expect(
+        await screen.findByText(
+          said(direction, 'weeklyTimes.studentOffer.swapped', {
+            old: labelOf(direction, thursday),
+            new: labelOf(direction, friday),
+          }),
+        ),
+      ).toBeTruthy();
+    });
+  });
+
+  it('forty sessions on three times: three months of twelve, then a last of four', async () => {
+    timesOf(sunday, tuesday, thursday);
+    get().mockResolvedValue(offered({ monthCount: 4 }));
+    await inBothDirections(ui, async (_rendered, direction) => {
+      await shown(direction);
+      expect(
+        await screen.findByText(
+          said(direction, 'weeklyTimes.offer.monthsFull', { months: 3, sessions: 12 }),
+        ),
+      ).toBeTruthy();
+      expect(
+        screen.getByText(said(direction, 'weeklyTimes.offer.monthsLast', { sessions: 4 })),
+      ).toBeTruthy();
+    });
+  });
+
+  it('forty sessions on two times: five months of eight, no last month', async () => {
+    timesOf(sunday, tuesday);
+    get().mockResolvedValue(offered({ monthCount: 5 }));
+    await renderIn('rtl', ui());
+    expect(
+      await screen.findByText(ar('weeklyTimes.offer.monthsFull', { months: 5, sessions: 8 })),
+    ).toBeTruthy();
+    expect(screen.queryByText(ar('weeklyTimes.offer.monthsLast', { sessions: 8 }))).toBeNull();
+  });
+
+  it('no split while the times are unread, and none on a recitation offer', async () => {
+    get().mockResolvedValue(offered());
+    await renderIn('rtl', ui());
+    await shown('rtl');
+    expect(screen.queryByText(ar('weeklyTimes.offer.monthsFull', { months: 10, sessions: 4 }))).toBeNull();
+    await cleanup();
+    queries.clear();
+    queries.setQueryData(ME_QUERY_KEY, me);
+    timesOf(sunday);
+    get().mockResolvedValue(offered({ monthCount: null }));
+    await renderIn('rtl', ui());
+    await shown('rtl');
+    await waitFor(() =>
+      expect(
+        (mockApi.api.programme as unknown as { timeRequests: { get: { query: jest.Mock } } })
+          .timeRequests.get.query,
+      ).toHaveBeenCalled(),
+    );
+    expect(screen.queryByText(ar('weeklyTimes.offer.monthsFull', { months: 10, sessions: 4 }))).toBeNull();
+  });
+
+  // Q-f3 (§B 7, §H 55): each month's amount beside its line, of the rest (the total less the
+  // assessment as paid, `assessmentPaid_piasters`): 10,000 with a 500 fee over 40 sessions on three
+  // times is 2,850 a month, then 950. Unknown (null, a paid assessment not yet processed; or an older
+  // server), the amounts hide and the sessions stay.
+  it('each month’s amount of the rest: 2,850, then 950', async () => {
+    timesOf(sunday, tuesday, thursday);
+    get().mockResolvedValue(offered({ monthCount: 4, assessmentPaid_piasters: 50_000 }));
+    await inBothDirections(ui, async (_rendered, direction) => {
+      const locale = localeOf(direction);
+      expect(
+        await screen.findByText(
+          said(direction, 'weeklyTimes.offer.monthsFull', { months: 3, sessions: 12 }),
+        ),
+      ).toBeTruthy();
+      expect(screen.getByText(formatPounds(piasters(285_000), locale))).toBeTruthy();
+      expect(screen.getByText(formatPounds(piasters(95_000), locale))).toBeTruthy();
+    });
+  });
+
+  it.each<[string, Partial<ProgrammeGetOutput>]>([
+    ['null', { assessmentPaid_piasters: null }],
+    ['absent', {}],
+  ])('no amounts while the fee as paid is %s, the sessions kept', async (_case, paid) => {
+    timesOf(sunday, tuesday, thursday);
+    get().mockResolvedValue(offered({ monthCount: 4, ...paid }));
+    await renderIn('rtl', ui());
+    expect(
+      await screen.findByText(ar('weeklyTimes.offer.monthsFull', { months: 3, sessions: 12 })),
+    ).toBeTruthy();
+    expect(screen.getByText(ar('weeklyTimes.offer.monthsLast', { sessions: 4 }))).toBeTruthy();
+    // Neither the rest's months nor the whole total's (no fee taken as 0).
+    for (const amount of [285_000, 95_000, 300_000, 100_000]) {
+      expect(screen.queryByText(formatPounds(piasters(amount), 'ar'))).toBeNull();
+    }
   });
 });

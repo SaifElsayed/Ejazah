@@ -46,6 +46,14 @@
 // refused `PREVIOUS_CHECKOUT` `payable` with that enrollment and the order's expiry: before the
 // gateway, and again under the student's account (the accounts' lock, first in `enrollOnHold`),
 // the lock `programme.pay`'s check and a new hold take first, so the two cannot both pass.
+//
+// 006:T039 (FR-768, FR-770; ADR 0028 D1, D2; kernel.md). Pay on a checkout of several weekly times
+// locks all its times in one call and then all its group's holds in one call, each in id order;
+// checks the summary at the shortest time's length; writes the enrollment on the time whose first
+// session comes first after the lead (its `slot_id`, the assessment's time) and its
+// `enrollment_slots` rows in that order (positions 1 to N); and links the whole group by one
+// conditional update, `HOLD_EXPIRED` unless every hold of it was still open. Only the lead is a
+// hold Pay can be asked for; a follower is `NOT_FOUND`, as another's.
 import type { PackageTrack } from '@ijazah/contracts';
 import type { Piasters } from '@ijazah/money';
 import { type DayOfWeek, firstOccurrenceAfter } from '@ijazah/time';
@@ -72,9 +80,12 @@ import {
   purchaseTermsOf,
   refusedStart,
 } from './programmes.service.js';
+import { insertEnrollmentTimes, type NewEnrollmentTime } from './enrollment-slots.repository.js';
 import {
+  type GroupHold,
+  groupHoldsOf,
   insertEnrollment,
-  linkActiveHold,
+  linkActiveGroup,
   type NewEnrollment,
   type PayHoldRow,
   studentHold,
@@ -165,12 +176,22 @@ export interface PayStore {
   ): Promise<boolean>;
   studentActive(tx: Transaction, userId: string): Promise<boolean>;
   insertEnrollment(tx: Transaction, enrollment: NewEnrollment): Promise<void>;
-  linkActiveHold(
+  /** 006:T039: the hold's group, the lead's own included. */
+  groupHoldsOf(tx: Transaction, leadId: string): Promise<readonly GroupHold[]>;
+  /** 006:T039: links the whole group, or answers false and links none that counts. */
+  linkActiveGroup(
     tx: Transaction,
     hold: { readonly id: string; readonly studentUserId: string },
     enrollmentId: string,
     at: Date,
+    groupSize: number,
   ): Promise<boolean>;
+  /** 006:T039 (ADR 0028 D1): the enrollment's weekly times. */
+  insertEnrollmentTimes(
+    tx: Transaction,
+    enrollmentId: string,
+    times: readonly NewEnrollmentTime[],
+  ): Promise<void>;
   /**
    * 006:T009 (Q-C5 (a)): the student's programme order still payable at `at`, or null: booking's
    * active programmes of the student, then payments' answer among them (no lock).
@@ -207,7 +228,9 @@ export function payStoreOver(programmeOrders: PayableProgrammeOrderOf): PayStore
     visible: holdsStore.visible,
     studentActive: holdsStore.studentActive,
     insertEnrollment,
-    linkActiveHold,
+    groupHoldsOf,
+    linkActiveGroup,
+    insertEnrollmentTimes,
   };
 }
 
@@ -234,9 +257,26 @@ function seenAssessment(quoted: QuotedSummary): PurchaseTerms {
   };
 }
 
-/** The count the hold checked and the held slot's length. */
-function heldTermsOf(hold: PayHoldRow, slot: SlotRow): HeldTerms {
-  return { sessionCount: hold.sessionCount, slotLengthMinutes: slot.durationMinutes };
+/** The count the hold checked and the held slots' length (006:T039: the shortest of them). */
+function heldTermsOf(hold: PayHoldRow, slots: readonly SlotRow[]): HeldTerms {
+  return {
+    sessionCount: hold.sessionCount,
+    slotLengthMinutes: Math.min(...slots.map(({ durationMinutes }) => durationMinutes)),
+  };
+}
+
+/** 006:T039: the group's slots, read through catalog's entry; every hold names one. */
+async function groupSlotsOf(
+  tx: Transaction,
+  store: PayStore,
+  group: readonly GroupHold[],
+): Promise<SlotRow[]> {
+  const slotIds = [...new Set(group.map(({ slotId }) => slotId))].sort();
+  const slots = await Promise.all(slotIds.map((slotId) => store.slotById(tx, slotId)));
+  return slots.map((slot) => {
+    if (slot === null) throw new Error('pay: a hold without its slot');
+    return slot;
+  });
 }
 
 /**
@@ -279,12 +319,11 @@ export async function payTargetOf(
   await refuseOverProgrammeOrder(tx, store, request.studentUserId, request.at);
   const { packageId } = hold;
   const teacherUserId = await store.packageTeacher(tx, packageId);
-  const [pkg, slot] = await Promise.all([
+  const [pkg, slots] = await Promise.all([
     teacherUserId === null ? null : store.teacherPackageOf(tx, teacherUserId, packageId),
-    store.slotById(tx, hold.slotId),
+    store.groupHoldsOf(tx, hold.id).then((group) => groupSlotsOf(tx, store, group)),
   ]);
-  if (slot === null) throw new Error('pay: a hold without its slot');
-  refuseChanged(summaryChanges(pkg, quoted, heldTermsOf(hold, slot), seenAssessment(quoted)));
+  refuseChanged(summaryChanges(pkg, quoted, heldTermsOf(hold, slots), seenAssessment(quoted)));
   if (pkg === null || teacherUserId === null) throw new Error('pay: unreachable');
   return pkg.isProgramme
     ? { hold, packageId, teacherUserId, kind: 'assessment', price_piasters: null }
@@ -341,24 +380,65 @@ export interface Enrolment {
   readonly programme?: ProgrammeReader;
 }
 
+/** What `enrollOnHold` wrote: the enrollment's first time, the assessment's (006:T039, FR-770). */
+export interface Enrolled {
+  readonly slotId: string;
+}
+
+/**
+ * 006:T039 (FR-770; ADR 0028 D1): the times in the order their first sessions fall after `at`
+ * with the lead, the earliest first (the enrollment's `slot_id`, the assessment's time); ties by
+ * the slot's id.
+ */
+function timesInOrder(
+  slots: readonly SlotRow[],
+  at: Date,
+  leadHours: number,
+): { readonly slot: SlotRow; readonly first: ReturnType<typeof firstOccurrenceAfter> }[] {
+  return slots
+    .map((slot) => ({
+      slot,
+      first: firstOccurrenceAfter(
+        // `availability_slots.day_of_week` is 0 to 6 by its check (ERD §15 rule 37).
+        { ...slot, dayOfWeek: slot.dayOfWeek as DayOfWeek },
+        at,
+        leadHours,
+      ),
+    }))
+    .toSorted((one, other) => {
+      if (one.first.startsAt !== other.first.startsAt) {
+        return one.first.startsAt < other.first.startsAt ? -1 : 1;
+      }
+      return one.slot.id < other.slot.id ? -1 : 1;
+    });
+}
+
 /**
  * Pay's transaction on booking's side (this file's head): locks, reads again, writes the enrollment
- * and links the hold. Takes every lock it needs, the caller holding none; the caller inserts the
- * order after it. Any refusal is thrown and the transaction must keep nothing.
+ * and its weekly times, and links the hold's group. Takes every lock it needs, the caller holding
+ * none; the caller inserts the order after it. Any refusal is thrown and the transaction must keep
+ * nothing.
  */
 export async function enrollOnHold(
   tx: Transaction,
   target: PayTarget,
   enrolment: Enrolment,
   store: PayStore,
-): Promise<void> {
+): Promise<Enrolled> {
   const { student, at } = enrolment;
   const { hold, teacherUserId, packageId } = target;
   await store.lockRows(tx, 'users', [...new Set([student.userId, teacherUserId])].sort());
   // 006:T009 (Q-C5 (a)): read again under the student's account, which `programme.pay` takes first.
   await refuseOverProgrammeOrder(tx, store, student.userId, at);
-  await store.lockRows(tx, 'availability_slots', [hold.slotId]);
-  await store.lockRows(tx, 'slot_holds', [hold.id]);
+  // 006:T039 (kernel.md): every time of the checkout in one call, then every hold of its group in
+  // one call, each in id order.
+  const group = await store.groupHoldsOf(tx, hold.id);
+  await store.lockRows(
+    tx,
+    'availability_slots',
+    [...new Set(group.map(({ slotId }) => slotId))].sort(),
+  );
+  await store.lockRows(tx, 'slot_holds', group.map(({ id }) => id).sort());
   if (!(await store.visible(tx, student.gender, teacherUserId, 'discover'))) {
     throw new DomainError('NOT_FOUND');
   }
@@ -368,29 +448,26 @@ export async function enrollOnHold(
   if (!(await store.studentActive(tx, student.userId))) {
     throw new DomainError('ACCOUNT_NOT_ACTIVE');
   }
-  const [pkg, slot] = await Promise.all([
+  const [pkg, slots] = await Promise.all([
     store.teacherPackageOf(tx, teacherUserId, packageId),
-    store.slotById(tx, hold.slotId),
+    groupSlotsOf(tx, store, group),
   ]);
-  if (slot === null) throw new Error('pay: a hold without its slot');
   const now =
     pkg === null ? null : await purchaseTermsOf(pkg, enrolment.programme ?? closedProgramme);
   if (pkg?.isActive === true && now !== null && 'refusal' in now) throw refusedStart(now.refusal);
   const terms = now === null || 'refusal' in now ? undefined : now;
-  refuseChanged(summaryChanges(pkg, enrolment.quoted, heldTermsOf(hold, slot), terms));
+  refuseChanged(summaryChanges(pkg, enrolment.quoted, heldTermsOf(hold, slots), terms));
   if (pkg === null || terms === undefined) throw new Error('pay: unreachable');
-  const first = firstOccurrenceAfter(
-    // `availability_slots.day_of_week` is 0 to 6 by its check (ERD §15 rule 37); the package asserts it.
-    { ...slot, dayOfWeek: slot.dayOfWeek as DayOfWeek },
-    at,
-    enrolment.leadHours,
-  );
+  const times = timesInOrder(slots, at, enrolment.leadHours);
+  const [earliest] = times;
+  if (earliest === undefined) throw new Error('pay: a hold without its slot');
+  const { slot, first } = earliest;
   await store.insertEnrollment(tx, {
     id: enrolment.enrollmentId,
     studentUserId: student.userId,
     teacherUserId,
     packageId,
-    slotId: hold.slotId,
+    slotId: slot.id,
     price_piasters: terms.price_piasters,
     sessionCount: terms.sessionCount,
     sessionDurationMinutes: terms.sessionDurationMinutes,
@@ -400,7 +477,17 @@ export async function enrollOnHold(
     purchasedAt: at,
     quotedFirstSessionLocalDate: first.requestedLocalDate,
   });
-  if (!(await store.linkActiveHold(tx, hold, enrolment.enrollmentId, at))) {
+  if (!(await store.linkActiveGroup(tx, hold, enrolment.enrollmentId, at, group.length))) {
     throw new DomainError('HOLD_EXPIRED');
   }
+  await store.insertEnrollmentTimes(
+    tx,
+    enrolment.enrollmentId,
+    times.map(({ slot: time }, index) => ({
+      slotId: time.id,
+      dayOfWeek: time.dayOfWeek,
+      position: index + 1,
+    })),
+  );
+  return { slotId: slot.id };
 }

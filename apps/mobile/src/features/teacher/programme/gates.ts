@@ -18,7 +18,7 @@ import type {
   ProgrammeState,
   SessionLengthMinutes,
 } from '@ijazah/contracts';
-import { PROGRAMME_TEXT_MAX_LENGTH, SESSION_LENGTHS_MINUTES } from '@ijazah/contracts';
+import { PROGRAMME_NOTES_MAX_LENGTH, SESSION_LENGTHS_MINUTES } from '@ijazah/contracts';
 import { type Piasters, piasters } from '@ijazah/money';
 import { secondsUntil } from '@ijazah/time/calendar';
 
@@ -65,10 +65,13 @@ export function stopRequestShown(
   return !programme.stopRequestOpen && from !== null && secondsUntil(from, now) === 0;
 }
 
-/** One of the offer's texts, trimmed, while it is 1 to 500 characters (the contract's bound). */
-export function offerTextOf(text: string): string | null {
+/**
+ * 006:T046 (SRS DEC-128; FR-794): the offer's «ملاحظات التقييم», trimmed, while it is 1 to 1,000
+ * characters (the contract's bound); null otherwise.
+ */
+export function offerNotesOf(text: string): string | null {
   const trimmed = text.trim();
-  return trimmed.length > 0 && trimmed.length <= PROGRAMME_TEXT_MAX_LENGTH ? trimmed : null;
+  return trimmed.length > 0 && trimmed.length <= PROGRAMME_NOTES_MAX_LENGTH ? trimmed : null;
 }
 
 const PRICE_OF_LENGTH = {

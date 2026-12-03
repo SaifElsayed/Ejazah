@@ -20,6 +20,11 @@ export interface HeldRow {
   readonly studentUserId: string;
   readonly enrollmentId: string | null;
   readonly expiresAt: Date;
+  /**
+   * 006:T039 (ADR 0028 D2): the lead hold's id; a single hold is its own group. The new checkout and
+   * the placement read a group as one checkout.
+   */
+  readonly groupId?: string;
 }
 
 /** Which active holds a lookup is about: those on a slot, those of a student, or either. */
@@ -40,6 +45,17 @@ export interface NewHold {
   readonly sessionCount: number;
   readonly enrollmentId: string | null;
   readonly expiresAt: Date;
+  /**
+   * 006:T039 (ADR 0028 D2): a follower of a checkout's group names its lead hold; the lead, and a
+   * single hold, name none and are made their own group by the database's trigger
+   * (`slot_holds_own_group`).
+   */
+  readonly groupId?: string;
+  /**
+   * 006:T040 (owner-decisions §H 52 (3), Q-d2 (a); ERD §15 rule 102): the student's preferences, on a
+   * programme package's lead hold only; the programme copies them when it starts.
+   */
+  readonly preferredDurationMinutes?: number;
 }
 
 /** The active holds on the scope's slot or of its student (either, when both are given). */
@@ -216,10 +232,84 @@ export async function enrollmentTermsOf(
   return row === null ? null : { packageId: row.packageId, sessionCount: row.snapshotSessionCount };
 }
 
-/** Writes the hold and answers its id. */
+/** Writes the hold and answers its id; with no `groupId` the hold is its own group (rule 96). */
 export async function insertHold(tx: Client, hold: NewHold): Promise<string> {
-  const { id } = await tx.slotHold.create({ data: hold, select: { id: true } });
+  const { groupId, ...columns } = hold;
+  const { id } = await tx.slotHold.create({
+    data: groupId === undefined ? columns : { ...columns, groupId },
+    select: { id: true },
+  });
   return id;
+}
+
+// 006:T039 (B-MW lane c1; ADR 0028 D2; SRS DEC-121; ERD §15 rule 96): a checkout holds one row per
+// weekly time, grouped under its lead hold. The placement reads around every slot it takes, and a
+// release ends whole groups. Each read is bounded: at most one active hold per slot (rule 17), one
+// active group of at most seven per student (rule 96), and the groups of the ids a caller names.
+
+/** The slots a placement takes and its student: the active holds around them. */
+export interface PlacementScope {
+  readonly slotIds: readonly string[];
+  readonly studentUserId: string;
+}
+
+function aroundPlacement(scope: PlacementScope) {
+  return {
+    releasedAt: null,
+    OR: [{ slotId: { in: [...scope.slotIds] } }, { studentUserId: scope.studentUserId }],
+  };
+}
+
+/** The active holds on any of the scope's slots or of its student, expired or not, in id order. */
+export function activeHoldsOn(tx: Client, scope: PlacementScope): Promise<HeldRow[]> {
+  return tx.slotHold.findMany({
+    where: aroundPlacement(scope),
+    orderBy: { id: 'asc' },
+    select: {
+      id: true,
+      slotId: true,
+      studentUserId: true,
+      enrollmentId: true,
+      expiresAt: true,
+      groupId: true,
+    },
+  });
+}
+
+/** The ids of the scope's active holds expired at `at`, in id order. */
+export async function expiredHoldIdsOn(
+  tx: Client,
+  scope: PlacementScope,
+  at: Date,
+): Promise<readonly string[]> {
+  const rows = await tx.slotHold.findMany({
+    where: { ...aroundPlacement(scope), expiresAt: { lte: at } },
+    orderBy: { id: 'asc' },
+    select: { id: true },
+  });
+  return rows.map(({ id }) => id);
+}
+
+/**
+ * `holdIds` with every still-active hold of their groups, in id order: what a release ends, so a
+ * checkout's times are released together (ADR 0028 D2). Read with no lock: a hold's group never
+ * changes; the release locks them all in one call and reads them again.
+ */
+export async function groupMemberIds(
+  tx: Client,
+  holdIds: readonly string[],
+): Promise<readonly string[]> {
+  if (holdIds.length === 0) return [];
+  const named = await tx.slotHold.findMany({
+    where: { id: { in: [...holdIds] } },
+    select: { groupId: true },
+  });
+  const groups = [...new Set(named.map(({ groupId }) => groupId))];
+  const members = await tx.slotHold.findMany({
+    where: { groupId: { in: groups }, releasedAt: null },
+    select: { id: true },
+  });
+  return [...new Set([...holdIds, ...members.map(({ id }) => id)])].sort();
 }
 
 /**

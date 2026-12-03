@@ -36,6 +36,13 @@ export const teacherSlot = z.object({
    * before it (`SLOT_IN_USE`, cause `renewal_open`). Absent otherwise. Additive.
    */
   renewalHold: z.object({ studentName: z.string(), until: z.iso.datetime() }).exactOptional(),
+  /**
+   * B-MW lane h, Q-h1 (owner-decisions §H 66 (1); lane f's Q-f2): while a time request awaiting its
+   * answer proposes the slot, the end of its window (`answer_due_at`); null when it has none (a
+   * next-month request, open until the renewal opens, or a window paused by a suspension). The
+   * schedule's colour «محجوز مؤقتًا – طلب في انتظار الرد». Absent otherwise. Additive.
+   */
+  requestHold: z.object({ until: z.iso.datetime().nullable() }).exactOptional(),
 });
 
 /**

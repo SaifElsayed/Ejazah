@@ -166,6 +166,26 @@ const SETTINGS: Record<string, unknown> = {
   renewal_pay_days: 5,
   // 006:T033 (SRS DEC-116, FR-763): bookAgain's switch, on by default.
   book_again_enabled: 1,
+  // 006:T037 (B-MW; SRS §3.14's fifteen rows of 2026-12-02, DEC-121 to DEC-125; the owner's §G 35):
+  // the four switches, the two caps, the windows, the request count, its wait, the grace and the
+  // two rate limits.
+  multiple_weekly_times_enabled: 1,
+  time_change_add_enabled: 1,
+  time_change_swap_enabled: 1,
+  time_change_remove_enabled: 1,
+  weekly_times_cap_recitation: 7,
+  weekly_times_cap_ijazah: 7,
+  time_request_answer_hours: 48,
+  time_swap_start_hours: 24,
+  next_month_cutoff_hours: 48,
+  next_month_section_days: 7,
+  time_request_count: 2,
+  time_request_wait_days: 7,
+  time_request_grace_minutes: 10,
+  rate_limit_time_request: { limit: 10, window_seconds: 3600 },
+  rate_limit_time_request_admin: { limit: 30, window_seconds: 3600 },
+  // 006:T046 (SRS DEC-127, FR-793): the ijazah track's bookAgain switch, on by default.
+  ijazah_book_again_enabled: 1,
   // Phase 3 (T001): data-model.md §4 of specs/004-sessions, in its order; `teacher_no_show_threshold`
   // is no longer planted. The default's, the four administrator limits' and the live channel's two
   // are the rows T062's and T063's specs read.
@@ -400,8 +420,8 @@ describe('the seed (T074)', () => {
           AND table_name <> '_prisma_migrations'`,
     );
     const others = rows.map((row) => row.table_name).filter((name) => !SEEDED_TABLES.has(name));
-    // 55 tables (T003, T094, T097, Phase 2's T004, Phase 3's T001, Phase 4's T001, 003:T105, 003:T112, 002:T174, 006:T001, 003:T129, 006:T024) less the three seeded ones.
-    expect(others).toHaveLength(52);
+    // 57 tables (T003, T094, T097, Phase 2's T004, Phase 3's T001, Phase 4's T001, 003:T105, 003:T112, 002:T174, 006:T001, 003:T129, 006:T024, 006:T036) less the three seeded ones.
+    expect(others).toHaveLength(54);
     for (const table of others) {
       const { rows: present } = await db.query(
         `SELECT 1 FROM ${pg.escapeIdentifier(table)} LIMIT 1`,
@@ -440,6 +460,8 @@ describe('the seed (T074)', () => {
     // fourteen of the conflict check's §2.5 (114 + 14). 006:T025: + rate_limit_free_offer_switch (128 + 1).
     // 006:T029: + rate_limit_assessment_not_held (129 + 1), + assessment_no_time_cancel_days (130 + 1).
     // 006:T028: + renewal_pay_days (131 + 1). 006:T033: + book_again_enabled (132 + 1).
-    expect(counts).toEqual([{ subjects: '5', settings: '133', admins: '1' }]);
+    // 006:T037 (B-MW): + the fifteen of SRS §3.14's rows of 2026-12-02 (133 + 15). 006:T046:
+    // + ijazah_book_again_enabled (148 + 1).
+    expect(counts).toEqual([{ subjects: '5', settings: '149', admins: '1' }]);
   });
 });

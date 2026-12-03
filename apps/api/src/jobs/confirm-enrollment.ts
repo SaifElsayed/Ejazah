@@ -34,6 +34,10 @@
 //      exclusions see no reservation, so a session over one takes the refusal (`slot_unavailable`),
 //      with one info line of ids and a reason; then FR-PAYG-19's re-hold, confirmed and generated.
 //      Branch 5 reads none: no reservation is made over an open hold (F5, H2).
+// N WEEKLY TIMES (006:T039 of specs/006-programme; ADR 0028 D1, D4). The enrollment's current
+// times (booking's `enrollmentTimes`; `enrollments.slot_id` alone for an enrollment with no
+// `enrollment_slots` row) are read under the enrollment's lock; 6's re-hold takes every one of
+// them, and the sessions are generated over all of them in instant order (`generateForEnrollment`).
 // A refusal (4, 6) releases what the enrollment holds, cancels it with one `cancelled` row, and
 // opens one case through moderation's entry (FR-362).
 //
@@ -77,7 +81,7 @@
 //     (FR-718), the enrollment unchanged;
 //   - while a `teacher_suspended` or `student_suspended` case is open (a suspension pauses), one
 //     `party_restricted` case instead of the sessions, and one log line of ids and a reason;
-//   - otherwise generation only: the month's sessions (4, the last month the remainder; the rest in
+//   - otherwise generation only: the month's sessions (4 × N, the last the remainder; the rest in
 //     full all N), numbered from the highest + 1, each with its `programme_month`, from the first weekly
 //     occurrence at least the lead after the payment and after the last session (R-507); 006:T035
 //     (B-FA lane k; FR-765; the owner's «تبدأ من أول حد …» and «24 ساعة خليها 12 ساعة», 2026-12-01):
@@ -97,6 +101,7 @@
 import { z } from 'zod';
 
 import { teacherSharePercent } from '@ijazah/contracts';
+import { programmeMonthSessions } from '@ijazah/money';
 import { addHours } from '@ijazah/time';
 
 import { clockTimestamp } from '../platform/db/db-clock.js';
@@ -211,7 +216,16 @@ export interface ConfirmationSteps {
   openCase(tx: Transaction, enrollmentId: string, reason: CompensationReason): Promise<unknown>;
   confirm(tx: Transaction, confirmation: Confirmation): Promise<'confirmed' | 'no_active_hold'>;
   bookablePair(tx: Transaction, studentUserId: string, teacherUserId: string): Promise<boolean>;
-  rehold(tx: Transaction, enrollment: EnrollmentToHold, terms: HoldTerms): Promise<unknown>;
+  /**
+   * 006:T039 (ADR 0028 D2; FR-BOOK-9): FR-PAYG-19's new hold on every current weekly time of the
+   * enrollment, one group (booking's entry).
+   */
+  rehold(tx: Transaction, enrollment: EnrollmentToRehold, terms: HoldTerms): Promise<unknown>;
+  /**
+   * 006:T039 (ADR 0028 D1): the enrollment's current weekly times' slot ids, in the student's order
+   * (booking's reader, `enrollmentTimes`), read under the locks.
+   */
+  timesOf(tx: Transaction, enrollmentId: string): Promise<readonly string[]>;
   refuse(
     tx: Transaction,
     enrollment: LockedEnrollment,
@@ -235,6 +249,9 @@ export interface ConfirmationSteps {
   ): Promise<unknown>;
 }
 
+/** 006:T039: the enrollment FR-PAYG-19 holds again, with every current weekly time. */
+export type EnrollmentToRehold = EnrollmentToHold & { readonly slotIds: readonly string[] };
+
 /** Sessions' generation plan: a count and the first sequence number (T061). */
 type GenerationPlan = NonNullable<Parameters<typeof generateForEnrollment>[4]>;
 
@@ -243,9 +260,11 @@ const ASSESSMENT_PLAN: GenerationPlan = { count: 1, firstSequenceNumber: 1 };
 
 /**
  * 006:T006 (R-507; DEC-93): a month holds 4 of the offer's sessions, the last month the remainder.
- * A definition of the programme, not an operational number (analyze K-2).
+ * A definition of the programme, not an operational number (analyze K-2). 006:T040 (SRS DEC-122;
+ * ADR 0024 D2's note of 2026-12-02): a month is four weeks, 4 sessions per weekly time, so a month of
+ * the enrollment's N current times holds 4 × N (`packages/money`'s `programmeMonthSessions`).
  */
-const SESSIONS_PER_MONTH = 4;
+const SESSIONS_PER_MONTH: (weeklyTimes: number) => number = programmeMonthSessions;
 
 /** The programme states a month's or the rest's payment is awaited in (R-502). */
 const PAYABLE_STATES: ReadonlySet<LockedEnrollment['programmeState']> = new Set([
@@ -260,9 +279,9 @@ const SUSPENSION_REASONS = ['teacher_suspended', 'student_suspended'] as const;
 /** Why a paid programme order generated nothing, as its one log line names it. */
 type UngeneratedReason = 'party_suspended' | 'generation_refused';
 
-/** Each offer session's month, the k-th (from 1) in month ⌈k ÷ 4⌉ (R-507). */
-function monthOfOfferSession(position: number): number {
-  return Math.ceil(position / SESSIONS_PER_MONTH);
+/** Each offer session's month, the k-th (from 1) in month ⌈k ÷ 4N⌉ (R-507; 006:T040, DEC-122). */
+function monthOfOfferSession(position: number, weeklyTimes: number): number {
+  return Math.ceil(position / SESSIONS_PER_MONTH(weeklyTimes));
 }
 
 /**
@@ -292,12 +311,14 @@ function awaitedAfter(processed: readonly ProcessedProgrammeOrder[]): {
  */
 function monthsToGenerate(
   terms: OrderTerms,
-  offerSessions: number,
+  offer: { readonly sessions: number; readonly weeklyTimes: number },
   processed: readonly ProcessedProgrammeOrder[],
 ): readonly number[] | null {
   const { next, inFull } = awaitedAfter(processed);
   if (inFull) return null;
-  const all = Array.from({ length: offerSessions }, (_, index) => monthOfOfferSession(index + 1));
+  const all = Array.from({ length: offer.sessions }, (_, index) =>
+    monthOfOfferSession(index + 1, offer.weeklyTimes),
+  );
   if (terms.kind === 'rest_in_full') return next === 1 ? all : null;
   const month = terms.instalmentMonth;
   if (month === null || month !== next) return null;
@@ -354,6 +375,8 @@ export function confirmationStepsOf(notices: PaymentOutcomeNotices): Confirmatio
     bookablePair: isBookablePair,
     rehold: (tx, enrollment, terms) =>
       booking.reholdEnrollment(tx, enrollment, { terms, orders: orderStandingsOf, notices }),
+    timesOf: async (tx, enrollmentId) =>
+      (await booking.enrollmentTimes(tx, enrollmentId)).current.map(({ slotId }) => slotId),
     refuse: (tx, enrollment, refusal, at) =>
       booking.refuseEnrollment(tx, enrollment, refusal, { at, orders: orderStandingsOf, notices }),
     slotOf: readSlot,
@@ -502,7 +525,10 @@ class Confirmer {
       enrollment.snapshotSessionCount,
       enrollment.programmeAssessmentKind ?? 'paid',
     );
-    const months = monthsToGenerate(terms, offerSessions, processed);
+    // 006:T040 (SRS DEC-122): months of 4 × N, N the current times read under the locks (one for an
+    // enrollment with no `enrollment_slots` row, its `slot_id` alone, as `#scheduleOf` reads it).
+    const weeklyTimes = Math.max(1, (await steps.timesOf(tx, enrollment.id)).length);
+    const months = monthsToGenerate(terms, { sessions: offerSessions, weeklyTimes }, processed);
     const awaited =
       enrollment.status === 'confirmed' && PAYABLE_STATES.has(enrollment.programmeState);
     if (!awaited || months === null) {
@@ -543,8 +569,7 @@ class Confirmer {
       await done();
       return;
     }
-    const slot = await steps.slotOf(tx, enrollment.slotId);
-    if (slot === null) throw new Error(`No slot has the id ${enrollment.slotId}`);
+    const { schedule } = await this.#scheduleOf(tx, enrollment);
     const sessions = await steps.sessionsOf(tx, enrollment.id);
     const highest = Math.max(0, ...sessions.map(({ sequenceNumber }) => sequenceNumber));
     const lastEnd = Math.max(0, ...sessions.map(({ endsAt }) => endsAt.getTime()));
@@ -554,7 +579,7 @@ class Confirmer {
       lastEnd,
       this.#terms.leadHours,
     );
-    await steps.generate(tx, scheduleOf(enrollment, slot), from, leadHours, {
+    await steps.generate(tx, schedule, from, leadHours, {
       count: months.length,
       firstSequenceNumber: highest + 1,
       months,
@@ -587,9 +612,7 @@ class Confirmer {
     const steps = this.#steps;
     const at = this.#terms.now;
     const confirmation = { enrollmentId: enrollment.id, paymentId, at };
-    const slot = await steps.slotOf(tx, enrollment.slotId);
-    if (slot === null) throw new Error(`No slot has the id ${enrollment.slotId}`);
-    const schedule = scheduleOf(enrollment, slot);
+    const { schedule, slotIds } = await this.#scheduleOf(tx, enrollment);
     if ((await steps.confirm(tx, confirmation)) === 'no_active_hold') {
       const { studentUserId, teacherUserId } = enrollment;
       if (!(await steps.bookablePair(tx, studentUserId, teacherUserId))) {
@@ -605,7 +628,7 @@ class Confirmer {
         return;
       }
       const { id, slotId } = enrollment;
-      await steps.rehold(tx, { id, slotId, studentUserId }, this.#terms);
+      await steps.rehold(tx, { id, slotId, slotIds, studentUserId }, this.#terms);
       if ((await steps.confirm(tx, confirmation)) === 'no_active_hold') {
         throw new Error(`Enrollment ${enrollment.id} has no hold after its re-hold`);
       }
@@ -634,6 +657,26 @@ class Confirmer {
     return overlapsReserved(sessions, reserved);
   }
 
+  /**
+   * 006:T039 (ADR 0028 D1, D4): the enrollment as generation reads it, over every current weekly
+   * time read under the locks (`enrollments.slot_id` alone for an enrollment with no row yet), each
+   * time's day and start through catalog's entry, one read at a time on the one transaction.
+   */
+  async #scheduleOf(
+    tx: Transaction,
+    enrollment: LockedEnrollment,
+  ): Promise<{ readonly schedule: EnrollmentToSchedule; readonly slotIds: readonly string[] }> {
+    const read = await this.#steps.timesOf(tx, enrollment.id);
+    const slotIds = read.length === 0 ? [enrollment.slotId] : read;
+    const slots: SlotTime[] = [];
+    for (const slotId of slotIds) {
+      const slot = await this.#steps.slotOf(tx, slotId);
+      if (slot === null) throw new Error(`No slot has the id ${slotId}`);
+      slots.push({ dayOfWeek: slot.dayOfWeek, startTimeLocal: slot.startTimeLocal });
+    }
+    return { schedule: scheduleOf(enrollment, slots), slotIds };
+  }
+
   /** FR-362's refusal: booking's release and cancellation, then one case of `refusal`. */
   async #refuse(tx: Transaction, enrollment: LockedEnrollment, refusal: Refusal): Promise<void> {
     await this.#steps.refuse(tx, enrollment, refusal, this.#terms.now);
@@ -641,8 +684,16 @@ class Confirmer {
   }
 }
 
-/** The enrollment as generation reads it: its accounts, its snapshot and its slot's day and start. */
-function scheduleOf(enrollment: LockedEnrollment, slot: SlotTime): EnrollmentToSchedule {
+/**
+ * The enrollment as generation reads it: its accounts, its snapshot and its weekly times' days and
+ * starts (006:T039: every one, the first also as `slot`).
+ */
+function scheduleOf(
+  enrollment: LockedEnrollment,
+  slots: readonly SlotTime[],
+): EnrollmentToSchedule {
+  const [first] = slots;
+  if (first === undefined) throw new Error(`Enrollment ${enrollment.id} has no weekly time`);
   return {
     id: enrollment.id,
     teacherUserId: enrollment.teacherUserId,
@@ -650,7 +701,8 @@ function scheduleOf(enrollment: LockedEnrollment, slot: SlotTime): EnrollmentToS
     snapshotSessionCount: enrollment.snapshotSessionCount,
     snapshotDurationMinutes: enrollment.snapshotDurationMinutes,
     snapshotSlotTimezone: enrollment.snapshotSlotTimezone,
-    slot: { dayOfWeek: slot.dayOfWeek, startTimeLocal: slot.startTimeLocal },
+    slot: first,
+    slots,
   };
 }
 

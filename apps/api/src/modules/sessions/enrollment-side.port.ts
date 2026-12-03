@@ -103,6 +103,18 @@ export interface EnrollmentTerms {
   readonly status: EnrollmentStatus;
   /** Its weekly slot, `enrollments.slot_id`; the slot's own columns are catalog's. */
   readonly slotId: string;
+  /**
+   * 006:T039 of specs/006-programme (ADR 0028 D1; SRS DEC-121): every current weekly time
+   * (`enrollment_slots`, no swap having replaced it), in the student's order, `slotId` the first;
+   * booking's side always answers it, and absent (a spec's terms) it is read as `[slotId]`.
+   */
+  readonly slotIds?: readonly string[];
+  /**
+   * 006:T041 (Q-e1-2; owner-decisions §H 59 group 3, §H 61): the weekly times a swap replaced that
+   * stay held (`held_until_at` after the database's clock: a session still stands on each), named only
+   * when there is one. Never offered; a remedy's or a make-up's date on one reads it (`weeklyTimeOn`).
+   */
+  readonly heldSlotIds?: readonly string[];
   /** `snapshot_track` (ADR 0018 D1). */
   readonly track: EnrollmentTrack;
   /** `snapshot_slot_timezone`, the zone every session of it is resolved in (R-TIME-2). */
@@ -117,6 +129,11 @@ export interface EnrollmentTerms {
   readonly teacherUserId: string;
   /** 006:T010: its `programmes` row; absent on an enrollment that is no programme. */
   readonly programme?: ProgrammeTerms;
+}
+
+/** 006:T039 (ADR 0028 D1): the enrollment's current weekly times, `[slotId]` when none is named. */
+export function weeklySlotIdsOf(terms: Pick<EnrollmentTerms, 'slotId' | 'slotIds'>): string[] {
+  return [...(terms.slotIds ?? [terms.slotId])];
 }
 
 /**

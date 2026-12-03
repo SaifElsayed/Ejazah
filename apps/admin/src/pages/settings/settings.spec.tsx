@@ -9,11 +9,20 @@
 // signed-in default within 60 s); the list is read again. Each refusal in its own words.
 import { piasters } from '@ijazah/money';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
-import { formattingTag, type MessageKey, setLocale, translate } from '../../i18n';
+import {
+  formattingTag,
+  type MessageKey,
+  type MessageValues,
+  setLocale,
+  translate,
+} from '../../i18n';
+import arCatalogue from '../../i18n/ar.json';
+import enCatalogue from '../../i18n/en.json';
 import { formatPounds } from '../../lib/format';
 import { actionText } from '../audit/actions';
+import { STEP_KEYS as STEP_NAMES } from '../programmes/FreeOfferDialogs';
 import {
   currentPath,
   inBothLocales,
@@ -23,6 +32,8 @@ import {
   renderApp,
   type Translate,
 } from '../../test/app-harness';
+import { MULTIPLE_TIMES_SWITCH, TIME_CHANGE_SWITCHES } from './TopSwitches';
+import { valueText } from './words';
 
 afterEach(() => setLocale('ar'));
 
@@ -191,8 +202,24 @@ function write(dialog: ReturnType<typeof within>, label: MessageKey, value: stri
   fireEvent.change(dialog.getByLabelText(ar(label)), { target: { value } });
 }
 
-const confirmOf = (dialog: ReturnType<typeof within>) =>
-  dialog.getByRole('button', { name: ar('admin.dialogs.confirm.changeSetting.confirm') });
+const confirmOf = (dialog: ReturnType<typeof within>, t: Translate = ar) =>
+  dialog.getByRole('button', { name: t('admin.dialogs.confirm.changeSetting.confirm') });
+
+const nextOf = (dialog: ReturnType<typeof within>, t: Translate = ar) =>
+  dialog.getByRole('button', { name: t('admin.freeOffers.dialog.next') });
+
+/** 006:T038: the typed word's field, the word in the panel's language. */
+const wordField = (dialog: ReturnType<typeof within>, t: Translate = ar) =>
+  dialog.getByLabelText(
+    t('admin.freeOffers.dialog.wordLabel', { word: t('admin.settings.change') }),
+  ) as HTMLInputElement;
+
+/** 006:T038 (DEC-126): from the confirm, through the typed word, to what happens. */
+function throughWord(dialog: ReturnType<typeof within>, t: Translate = ar) {
+  fireEvent.click(nextOf(dialog, t));
+  fireEvent.change(wordField(dialog, t), { target: { value: t('admin.settings.change') } });
+  fireEvent.click(nextOf(dialog, t));
+}
 
 describe('the settings page (FR-624)', () => {
   it('lists every key under its group, the groups in order: its label, value with unit, default, bounds and SRS row, in both languages', async () => {
@@ -342,10 +369,11 @@ describe('a change (FR-624: a reason, audited before and after)', () => {
     async (setting, fields, value) => {
       const { api } = open();
       const dialog = await changeDialog(setting);
+      for (const [label, text] of fields) write(dialog, label, text);
+      throughWord(dialog);
       expect(
         dialog.getByText(ar('admin.dialogs.confirm.changeSetting.effects.everyRead')),
       ).toBeTruthy();
-      for (const [label, text] of fields) write(dialog, label, text);
       write(dialog, 'admin.settings.reasonLabel', '  تعديل بعد المراجعة  ');
       fireEvent.click(confirmOf(dialog));
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -355,6 +383,7 @@ describe('a change (FR-624: a reason, audited before and after)', () => {
         value,
         reason: 'تعديل بعد المراجعة',
         idempotencyKey: expect.any(String),
+        confirmation: 'تغيير',
       });
       await waitFor(() => expect(api.settings.list.query).toHaveBeenCalledTimes(2));
     },
@@ -363,6 +392,7 @@ describe('a change (FR-624: a reason, audited before and after)', () => {
   it('says the signed-in default applies within 60 s, not at once', async () => {
     open();
     const dialog = await changeDialog(signedInDefault);
+    throughWord(dialog);
     expect(
       dialog.getByText(ar('admin.dialogs.confirm.changeSetting.effects.withinMinute')),
     ).toBeTruthy();
@@ -382,6 +412,7 @@ describe('a change (FR-624: a reason, audited before and after)', () => {
       ).value,
     ).toBe('10');
     write(dialog, 'admin.dialogs.confirm.changeSetting.valueLabel', '12');
+    throughWord(dialog);
     expect(confirmOf(dialog).hasAttribute('disabled')).toBe(true);
     write(dialog, 'admin.settings.reasonLabel', '   ');
     expect(confirmOf(dialog).hasAttribute('disabled')).toBe(true);
@@ -419,6 +450,7 @@ describe('a change (FR-624: a reason, audited before and after)', () => {
     open(api);
     const dialog = await changeDialog(holdTtl);
     write(dialog, 'admin.dialogs.confirm.changeSetting.valueLabel', '0');
+    throughWord(dialog);
     write(dialog, 'admin.settings.reasonLabel', 'تعديل');
     fireEvent.click(confirmOf(dialog));
     expect(await dialog.findByText(words)).toBeTruthy();
@@ -501,6 +533,7 @@ describe('the assessment’s fee typed in pounds (006:T002, Q-6, Q-B1 (a))', () 
     const { api } = withFee();
     const dialog = await changeDialog(assessmentFee);
     write(dialog, 'admin.dialogs.confirm.changeSetting.valueLabel', typed);
+    throughWord(dialog);
     write(dialog, 'admin.settings.reasonLabel', 'تحديد رسوم الاختبار');
     fireEvent.click(confirmOf(dialog));
     await waitFor(() => expect(api.settings.update.mutate).toHaveBeenCalledTimes(1));
@@ -509,13 +542,13 @@ describe('the assessment’s fee typed in pounds (006:T002, Q-6, Q-B1 (a))', () 
     );
   });
 
-  it('refuses «150.555»: no value, the confirm stays off, nothing sent', async () => {
+  it('refuses «150.555»: no value, the next step stays off, nothing sent', async () => {
     const { api } = withFee();
     const dialog = await changeDialog(assessmentFee);
     write(dialog, 'admin.dialogs.confirm.changeSetting.valueLabel', '150.555');
-    write(dialog, 'admin.settings.reasonLabel', 'تعديل');
-    expect(confirmOf(dialog).hasAttribute('disabled')).toBe(true);
-    fireEvent.click(confirmOf(dialog));
+    expect(nextOf(dialog).hasAttribute('disabled')).toBe(true);
+    fireEvent.click(nextOf(dialog));
+    expect(dialog.queryByLabelText(ar('admin.settings.reasonLabel'))).toBeNull();
     expect(api.settings.update.mutate).not.toHaveBeenCalled();
   });
 });
@@ -730,6 +763,7 @@ describe('the «no limit» check of the free assessment’s N days and daily cap
     expect(valueField(dialog).disabled).toBe(false);
     fireEvent.click(check);
     expect(valueField(dialog).disabled).toBe(true);
+    throughWord(dialog);
     write(dialog, 'admin.settings.reasonLabel', 'بلا حد للأيام');
     fireEvent.click(confirmOf(dialog));
     await waitFor(() => expect(api.settings.update.mutate).toHaveBeenCalledTimes(1));
@@ -738,6 +772,7 @@ describe('the «no limit» check of the free assessment’s N days and daily cap
       value: 0,
       reason: 'بلا حد للأيام',
       idempotencyKey: expect.any(String),
+      confirmation: 'تغيير',
     });
   });
 
@@ -749,6 +784,7 @@ describe('the «no limit» check of the free assessment’s N days and daily cap
     );
     expect(valueField(dialog).disabled).toBe(false);
     write(dialog, 'admin.dialogs.confirm.changeSetting.valueLabel', '25');
+    throughWord(dialog);
     write(dialog, 'admin.settings.reasonLabel', 'حد يومي');
     fireEvent.click(confirmOf(dialog));
     await waitFor(() => expect(api.settings.update.mutate).toHaveBeenCalledTimes(1));
@@ -757,6 +793,7 @@ describe('the «no limit» check of the free assessment’s N days and daily cap
       value: 25,
       reason: 'حد يومي',
       idempotencyKey: expect.any(String),
+      confirmation: 'تغيير',
     });
   });
 
@@ -764,5 +801,272 @@ describe('the «no limit» check of the free assessment’s N days and daily cap
     open();
     const dialog = await changeDialog(holdTtl);
     expect(dialog.queryByRole('checkbox')).toBeNull();
+  });
+});
+
+// 006:T038 (SRS DEC-126; FR-788; the owner's §D 28, 2026-12-02): every change of a setting takes the
+// top switches' three steps: a confirm (the value typed in the setting's shape), the typed word in the
+// panel's language («تغيير» / "Change"), then what happens: the value now → the new one, the change's
+// effect and the mandatory reason. Only the last step sends, with the word as `confirmation`, which
+// the server checks on every key (the review of d458a816).
+describe('every change in three steps (006:T038; DEC-126, FR-788)', () => {
+  async function openChange(t: Translate) {
+    const row = await rowOf(holdTtl, t);
+    fireEvent.click(
+      row.getByRole('button', {
+        name: t('admin.settings.changeA11y', { setting: t(labelOf(holdTtl.key)) }),
+      }),
+    );
+    return within(await screen.findByRole('dialog'));
+  }
+
+  const valueIn = (dialog: ReturnType<typeof within>, t: Translate) =>
+    dialog.getByLabelText(t('admin.dialogs.confirm.changeSetting.valueLabel')) as HTMLInputElement;
+
+  async function cancel(dialog: ReturnType<typeof within>, t: Translate) {
+    fireEvent.click(dialog.getByRole('button', { name: t('admin.dialogs.confirm.common.cancel') }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  }
+
+  it('step 1, the confirm: the three steps named, the value now in its field, nothing to save yet; the next step held until the value is one, in both languages', async () => {
+    await inBothLocales(
+      () => open(),
+      async (t) => {
+        const dialog = await openChange(t);
+        for (const step of STEP_NAMES) expect(dialog.getByText(t(step))).toBeTruthy();
+        expect(valueIn(dialog, t).value).toBe('10');
+        expect(dialog.queryByLabelText(t('admin.settings.reasonLabel'))).toBeNull();
+        expect(
+          dialog.queryByRole('button', { name: t('admin.dialogs.confirm.changeSetting.confirm') }),
+        ).toBeNull();
+        fireEvent.change(valueIn(dialog, t), { target: { value: 'abc' } });
+        expect(nextOf(dialog, t).hasAttribute('disabled')).toBe(true);
+        fireEvent.change(valueIn(dialog, t), { target: { value: '12' } });
+        expect(nextOf(dialog, t).hasAttribute('disabled')).toBe(false);
+        await cancel(dialog, t);
+      },
+    );
+  });
+
+  it('step 2, the typed word: «تغيير» / “Change”; another word holds the next step; back keeps the value typed, in both languages', async () => {
+    await inBothLocales(
+      () => open(),
+      async (t) => {
+        const dialog = await openChange(t);
+        fireEvent.change(valueIn(dialog, t), { target: { value: '12' } });
+        fireEvent.click(nextOf(dialog, t));
+        expect(wordField(dialog, t).value).toBe('');
+        expect(nextOf(dialog, t).hasAttribute('disabled')).toBe(true);
+        fireEvent.change(wordField(dialog, t), {
+          target: { value: t('admin.freeOffers.dialog.word.start') },
+        });
+        expect(nextOf(dialog, t).hasAttribute('disabled')).toBe(true);
+        fireEvent.change(wordField(dialog, t), { target: { value: t('admin.settings.change') } });
+        expect(nextOf(dialog, t).hasAttribute('disabled')).toBe(false);
+        fireEvent.click(dialog.getByRole('button', { name: t('admin.freeOffers.dialog.back') }));
+        expect(valueIn(dialog, t).value).toBe('12');
+        await cancel(dialog, t);
+      },
+    );
+  });
+
+  it('step 3, what happens: the value now → the new, the effect and the mandatory reason; sent once with the word, in both languages', async () => {
+    const apis: ReturnType<typeof fakeApi>[] = [];
+    await inBothLocales(
+      () => {
+        const opened = open();
+        apis.push(opened.api);
+        return opened;
+      },
+      async (t, locale) => {
+        const dialog = await openChange(t);
+        fireEvent.change(valueIn(dialog, t), { target: { value: '12' } });
+        throughWord(dialog, t);
+        const words = (key: MessageKey, values?: MessageValues) => t(key, values as never);
+        expect(
+          dialog.getByText(
+            t('admin.dialogs.confirm.changeSetting.oldToNew', {
+              old: valueText(words, locale, holdTtl),
+              new: valueText(words, locale, { value: 12, unit: holdTtl.unit }),
+            }),
+          ),
+        ).toBeTruthy();
+        expect(
+          dialog.getByText(t('admin.dialogs.confirm.changeSetting.effects.everyRead')),
+        ).toBeTruthy();
+        expect(confirmOf(dialog, t).hasAttribute('disabled')).toBe(true);
+        fireEvent.change(dialog.getByLabelText(t('admin.settings.reasonLabel')), {
+          target: { value: '  تعديل بعد المراجعة  ' },
+        });
+        fireEvent.click(confirmOf(dialog, t));
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        const api = apis.at(-1);
+        expect(api?.settings.update.mutate).toHaveBeenCalledTimes(1);
+        expect(api?.settings.update.mutate).toHaveBeenCalledWith({
+          key: holdTtl.key,
+          value: 12,
+          reason: 'تعديل بعد المراجعة',
+          idempotencyKey: expect.any(String),
+          confirmation: t('admin.settings.change'),
+        });
+      },
+    );
+  });
+});
+
+// 006:T038 (SRS DEC-126; FR-787; the owner's §D 27–28): the top switches stand apart in a red
+// «منطقة الخطر», above the divider; the three time-change switches are the shaded «تغيير المواعيد»
+// group, drawn beside «تعدد المواعيد». The four keys are T037's (another lane): the list here is a
+// stub, and so are their labels and explanations, planted for this block only.
+describe('the danger zone and the «تغيير المواعيد» group (006:T038; DEC-126, FR-787)', () => {
+  const IJAZAH = 'programme_enabled';
+  const BOOK_AGAIN = 'book_again_enabled';
+  const STUBBED = [MULTIPLE_TIMES_SWITCH, ...TIME_CHANGE_SWITCHES];
+  const switchOf = (key: string) => ({
+    key,
+    value: 1,
+    default: 1,
+    bounds: { shape: 'number', value: { min: 0, minExclusive: false, max: 1 } },
+    unit: 'count',
+    group: 'booking',
+    srsRow: `${key} row`,
+  });
+  const planted: (() => void)[] = [];
+
+  beforeAll(() => {
+    for (const catalogue of [arCatalogue, enCatalogue]) {
+      const settings = catalogue.admin.settings as unknown as Record<
+        string,
+        Record<string, string>
+      >;
+      for (const part of ['keys', 'explain'] as const) {
+        const words = settings[part];
+        if (words === undefined) throw new Error(`no admin.settings.${part}`);
+        for (const key of STUBBED) {
+          if (Object.hasOwn(words, key)) continue;
+          words[key] = `${part} ${key}`;
+          planted.push(() => delete words[key]);
+        }
+      }
+    }
+  });
+
+  afterAll(() => {
+    for (const unplant of planted) unplant();
+  });
+
+  function openTop(topSwitches: readonly string[]) {
+    const api = { ...fakeApi(), freeOffers: { list: query() } };
+    api.settings.list.query.mockResolvedValue({
+      items: [...ITEMS, ...topSwitches.map(switchOf)],
+      topSwitches,
+    });
+    api.freeOffers.list.query.mockResolvedValue({ items: [] });
+    return open(api);
+  }
+
+  const topOf = (t: Translate) =>
+    screen.findByRole('region', { name: t('admin.settings.top.title') });
+
+  it('draws the top switches under a red «منطقة الخطر», above the divider, in both languages', async () => {
+    await inBothLocales(
+      () => openTop([IJAZAH, BOOK_AGAIN]),
+      async (t) => {
+        const top = await topOf(t);
+        const heading = within(top).getByRole('heading', {
+          name: t('admin.settings.top.dangerZone'),
+        });
+        expect(heading.classList.contains('tone-danger')).toBe(true);
+        const divider = screen.getByRole('separator');
+        expect(
+          top.compareDocumentPosition(divider) & Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
+        expect(
+          within(top).queryByRole('region', { name: t('admin.settings.top.timeChanges') }),
+        ).toBeNull();
+      },
+    );
+  });
+
+  it('draws the time-change keys it is given in the shaded «تغيير المواعيد» group beside «تعدد المواعيد», in their order, and no other key in it, in both languages', async () => {
+    await inBothLocales(
+      () => openTop([IJAZAH, MULTIPLE_TIMES_SWITCH, ...TIME_CHANGE_SWITCHES, BOOK_AGAIN]),
+      async (t) => {
+        const top = await topOf(t);
+        const group = within(top).getByRole('region', {
+          name: t('admin.settings.top.timeChanges'),
+        });
+        expect(group.closest('.card--surface')).not.toBeNull();
+        const shown = within(group)
+          .getAllByText((_text, element) => element?.tagName === 'STRONG')
+          .map((element) => element.textContent);
+        expect(shown).toEqual(TIME_CHANGE_SWITCHES.map((key) => t(labelOf(key))));
+        const strongOf = (key: string) =>
+          within(top).getByText(
+            (_text, element) =>
+              element?.tagName === 'STRONG' && element.textContent === t(labelOf(key)),
+          );
+        expect(
+          strongOf(MULTIPLE_TIMES_SWITCH).compareDocumentPosition(group) &
+            Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
+        expect(
+          group.compareDocumentPosition(strongOf(BOOK_AGAIN)) & Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
+        for (const key of [IJAZAH, MULTIPLE_TIMES_SWITCH, BOOK_AGAIN]) {
+          expect(within(group).queryByText(t(labelOf(key)))).toBeNull();
+        }
+      },
+    );
+  });
+});
+
+// 006:T038 (SRS DEC-124's cross-setting rule, FR-789; the owner's «موافق ب», 2026-12-02): a change
+// refused CONFLICT `next_month_cutoff_outside_window` on `value` is said in its own words, never as a
+// reused key; any other CONFLICT is still a reused key.
+describe('the next-month cut-off’s refusal in its own words (006:T038, FR-789)', () => {
+  const cutOff = refusal('CONFLICT', [{ path: 'value', code: 'next_month_cutoff_outside_window' }]);
+
+  function openRefusing(error: unknown) {
+    const api = fakeApi();
+    api.settings.update.mutate.mockRejectedValueOnce(error);
+    return open(api);
+  }
+
+  async function refusedWith(t: Translate) {
+    const row = await rowOf(holdTtl, t);
+    fireEvent.click(
+      row.getByRole('button', {
+        name: t('admin.settings.changeA11y', { setting: t(labelOf(holdTtl.key)) }),
+      }),
+    );
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.change(dialog.getByLabelText(t('admin.dialogs.confirm.changeSetting.valueLabel')), {
+      target: { value: '12' },
+    });
+    throughWord(dialog, t);
+    fireEvent.change(dialog.getByLabelText(t('admin.settings.reasonLabel')), {
+      target: { value: 'تعديل' },
+    });
+    fireEvent.click(confirmOf(dialog, t));
+    return dialog;
+  }
+
+  it('says the cut-off must stay below the section, not a reused key, in both languages', async () => {
+    await inBothLocales(
+      () => openRefusing(cutOff),
+      async (t) => {
+        const dialog = await refusedWith(t);
+        expect(await dialog.findByText(t('admin.settings.refused.nextMonthCutoff'))).toBeTruthy();
+        expect(dialog.queryByText(t('admin.shared.keyReused'))).toBeNull();
+      },
+    );
+  });
+
+  it('still says any other CONFLICT as a reused key', async () => {
+    openRefusing(refusal('CONFLICT'));
+    const dialog = await refusedWith(ar);
+    expect(await dialog.findByText(ar('admin.shared.keyReused'))).toBeTruthy();
+    expect(dialog.queryByText(ar('admin.settings.refused.nextMonthCutoff'))).toBeNull();
   });
 });

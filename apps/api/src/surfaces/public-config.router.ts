@@ -34,6 +34,11 @@
 // «create package» before a press. It replaces lane x's unreleased `recitationProgrammeEnabled`.
 // B-FA lane r2 (006:T028 amended; the review session's rule, 2026-12-01): and `renewal_pay_days`, so
 // the phone says «محجوزًا له {days}» under a renewal.
+//
+// 006:T043/T044 (B-MW lane h, Q-f5; owner-decisions §H 63, «off = hide in the app + the server
+// refuses»): the weekly times' four switches, each read on every call (0 off, 1 on; a missing or
+// invalid row fails closed), so the phone hides an action the server would refuse. The keys are
+// named here: booking reads them where it decides and exports none of them.
 import {
   checkoutPolling,
   publicConfigOutput,
@@ -45,9 +50,17 @@ import { RENEWAL_PAY_DAYS_SETTING } from '../modules/booking/index.js';
 import { switchOnOf } from '../modules/catalog/index.js';
 import { TEACHER_SHARE_SETTING } from '../modules/payments/index.js';
 import { TERMS_VERSION_SETTING } from '../platform/settings/keys.js';
-import { positiveWhole } from '../platform/settings/registry.js';
+import { positiveWhole, programmeEnabled } from '../platform/settings/registry.js';
 import { PUBLIC_PAGE_RATE_LIMIT } from '../platform/web/route.js';
 import { createAppRouter, publicProcedure } from './procedures.js';
+
+/** 006:T043/T044 (Q-f5): each weekly-times switch's setting (SRS §3.14, DEC-121, DEC-124). */
+const WEEKLY_TIMES_SETTINGS = {
+  multiple: 'multiple_weekly_times_enabled',
+  add: 'time_change_add_enabled',
+  swap: 'time_change_swap_enabled',
+  remove: 'time_change_remove_enabled',
+} as const;
 
 /** Each checkout number's setting (specs/003-booking/data-model.md §4; SRS §3.14). */
 const CHECKOUT_SETTINGS = {
@@ -66,6 +79,8 @@ export const platformRouter = createAppRouter({
     const { settings } = ctx.services;
     const read = (field: keyof typeof CHECKOUT_SETTINGS) =>
       settings.read(CHECKOUT_SETTINGS[field], checkoutPolling.shape[field]);
+    const on = async (field: keyof typeof WEEKLY_TIMES_SETTINGS) =>
+      (await settings.read(WEEKLY_TIMES_SETTINGS[field], programmeEnabled)) === 1;
     const [
       version,
       confirmationTimeoutSeconds,
@@ -76,6 +91,10 @@ export const platformRouter = createAppRouter({
       ijazahCreation,
       recitationCreation,
       renewalPayDays,
+      multiple,
+      add,
+      swap,
+      remove,
     ] = await Promise.all([
       settings.read(TERMS_VERSION_SETTING, termsVersion),
       read('confirmationTimeoutSeconds'),
@@ -88,6 +107,11 @@ export const platformRouter = createAppRouter({
       switchOnOf(settings, 'recitation'),
       // B-FA lane r2 (006:T028 amended): a recitation renewal's days to pay, from its opening.
       settings.read(RENEWAL_PAY_DAYS_SETTING, positiveWhole),
+      // 006:T043/T044 (Q-f5): the weekly times' four switches.
+      on('multiple'),
+      on('add'),
+      on('swap'),
+      on('remove'),
     ]);
     const { paymentMode } = ctx.services.publicConfig;
     if (paymentMode === undefined) {
@@ -108,6 +132,7 @@ export const platformRouter = createAppRouter({
       programmeEnabled: true,
       packageCreation: { ijazah: ijazahCreation, recitation: recitationCreation },
       renewalPayDays,
+      weeklyTimes: { multiple, add, swap, remove },
     };
   }),
 });

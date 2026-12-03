@@ -138,6 +138,19 @@ export const idempotentProcedures = [
   // `programme.setRenewal`, replacing the package's (never released).
   'programme.setRenewal',
   'booking.programme.bookAgain',
+  // 006:T041 (B-MW lane e1; SRS DEC-123, DEC-125): the time requests, each in its own transaction
+  // (run); the administrator's cancel and return on the kind's transaction (runOn).
+  'programme.timeRequests.send',
+  'programme.timeRequests.edit',
+  'programme.timeRequests.withdraw',
+  'programme.timeRequests.accept',
+  'programme.timeRequests.refuse',
+  // 006:T042 (B-MW lane e2): the next month's request.
+  'programme.timeRequests.sendNext',
+  // 006:T042 (§H 59 (1)): the student's next-month removal.
+  'programme.timeRequests.nextLeaving',
+  'enrollments.cancelTimeRequest',
+  'enrollments.returnTimeRequest',
   // 006:T032 (B-FA; SRS DEC-120, FR-762): an administrator's excused release on a recitation
   // teacher's dropout and its cancel, on the kind's transaction (runOn).
   'payouts.addExcused',

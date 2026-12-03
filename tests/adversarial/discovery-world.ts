@@ -120,6 +120,8 @@ import {
 import {
   createCheckoutServices,
   createPaymentWebhookRoute,
+  // B-MW lane h (Q-h2): the paid assessment's fee as paid, as `main.ts` binds it.
+  assessmentPaidOf,
   // 006:T018: `programme.get`'s payments reads, as `main.ts` binds them.
   createProgrammePayee,
   orderStandingsOf,
@@ -281,6 +283,21 @@ import type {
   SessionsRemedyCounterOptionsInput,
   SessionsRemedyCounterOptionsOutput,
   SessionsRemedyCounterOutput,
+  // 006:T041 (B-MW lane e1): `programme.timeRequests`'s types.
+  TimeRequestActionInput,
+  TimeRequestEditInput,
+  TimeRequestGetInput,
+  TimeRequestGetOutput,
+  TimeRequestOptionsInput,
+  TimeRequestOptionsOutput,
+  TimeRequestOutput,
+  TimeRequestSendInput,
+  // 006:T042 (B-MW lane e2): the next month's types.
+  TimeRequestNextLeavingInput,
+  TimeRequestNextMonthInput,
+  TimeRequestNextMonthOutput,
+  TimeRequestNextOptionsInput,
+  TimeRequestSendNextInput,
 } from '../../packages/contracts/src/index.js';
 // 005:T011 (Q-X1): `reports.create`'s types (the contracts index line is the integration's).
 import type {
@@ -292,7 +309,16 @@ import type {
   GenderFlagsRaiseInput,
   GenderFlagsRaiseOutput,
 } from '../../packages/contracts/src/gender-flags.js';
-import { addDays, addMinutes } from '../../packages/time/src/index.js';
+// 006:T041 (B-MW lane e1, rule d): `dateColumnOf` and `resolveOccurrences`, the subscription's month.
+// 006:T042 (B-MW lane e2): `localDateIn` and `dayOfWeekOfDate`, the next month's pair.
+import {
+  addDays,
+  addMinutes,
+  dateColumnOf,
+  dayOfWeekOfDate,
+  localDateIn,
+  resolveOccurrences,
+} from '../../packages/time/src/index.js';
 import { gatewayStandIn, type GatewayStandIn } from '../support/gateway-stand-in';
 
 // 005:T016 (rule d): the payment and cancellation pushes' port, which records nothing here.
@@ -544,6 +570,26 @@ const SETTINGS: Record<string, unknown> = {
   assessment_no_time_cancel_days: 3,
   // 006:T033 (B-FA lane k, rule d; FR-763): bookAgain's switch, seeded on.
   book_again_enabled: 1,
+  // 006:T046 (B-MW, rule d; FR-793): the ijazah track's bookAgain switch, seeded on.
+  ijazah_book_again_enabled: 1,
+  // 006:T041 (B-MW lane e1; SRS §3.14, DEC-125): the time requests' switch, windows, count, wait,
+  // grace and limit, as seeded.
+  time_change_swap_enabled: 1,
+  time_request_answer_hours: 48,
+  time_swap_start_hours: 24,
+  time_request_count: 2,
+  time_request_wait_days: 7,
+  time_request_grace_minutes: 10,
+  rate_limit_time_request: { limit: 10, window_seconds: 3600 },
+  // 006:T042 (B-MW lane e2; SRS §3.14, DEC-124): the next month's switches, section, cut-off and
+  // recitation cap, as seeded.
+  time_change_add_enabled: 1,
+  // 006:T042 (§H 59 (1)): the student's removal.
+  time_change_remove_enabled: 1,
+  multiple_weekly_times_enabled: 1,
+  next_month_section_days: 7,
+  next_month_cutoff_hours: 48,
+  weekly_times_cap_recitation: 7,
 };
 
 /**
@@ -712,6 +758,22 @@ export interface AppCaller {
     requestRefund(input: ProgrammeActionInput): Promise<ProgrammeAssessmentEndOutput>;
     /** B-FA lane r2 (rule d): the teacher's renewal switch, attacked in the same file. */
     setRenewal(input: ProgrammeSetRenewalInput): Promise<ProgrammeSetRenewalOutput>;
+    /** 006:T041 (B-MW lane e1): the mid-subscription swap, attacked in `time-requests.attacks.ts`. */
+    readonly timeRequests: {
+      send(input: TimeRequestSendInput): Promise<TimeRequestOutput>;
+      edit(input: TimeRequestEditInput): Promise<TimeRequestOutput>;
+      withdraw(input: TimeRequestActionInput): Promise<TimeRequestOutput>;
+      accept(input: TimeRequestActionInput): Promise<TimeRequestOutput>;
+      refuse(input: TimeRequestActionInput): Promise<TimeRequestOutput>;
+      get(input: TimeRequestGetInput): Promise<TimeRequestGetOutput>;
+      options(input: TimeRequestOptionsInput): Promise<TimeRequestOptionsOutput>;
+      /** 006:T042 (B-MW lane e2): the next month, attacked in the same file. */
+      sendNext(input: TimeRequestSendNextInput): Promise<TimeRequestOutput>;
+      nextOptions(input: TimeRequestNextOptionsInput): Promise<TimeRequestOptionsOutput>;
+      nextMonth(input: TimeRequestNextMonthInput): Promise<TimeRequestNextMonthOutput>;
+      /** 006:T042 (§H 59 (1)): the student's removal. */
+      nextLeaving(input: TimeRequestNextLeavingInput): Promise<TimeRequestNextMonthOutput>;
+    };
   };
 }
 
@@ -765,6 +827,19 @@ export interface ProgrammePair {
  */
 export interface AssessmentProgramme extends ProgrammePair {
   readonly assessmentSessionId: string;
+}
+
+/**
+ * 006:T041 (B-MW lane e1): a `ProgrammePair` in its first month: the programme `active`, the
+ * enrollment's weekly time its Thursday 09:00 (`replacedSlotId`, an `enrollment_slots` row), month
+ * 1's four Thursdays from the first one three days or more ahead, and two more free times of the
+ * teacher, Sunday (`proposedSlotId`) and Saturday (`otherSlotId`) 09:00, each inside every week of
+ * the month.
+ */
+export interface SubscriptionPair extends ProgrammePair {
+  readonly replacedSlotId: string;
+  readonly proposedSlotId: string;
+  readonly otherSlotId: string;
 }
 
 /** A signed-in student and the bearer token the sign-in issued. */
@@ -851,6 +926,17 @@ export interface DiscoverySurface {
    * keeps the programme it made.
    */
   assessmentProgramme(gender: Gender): Promise<AssessmentProgramme>;
+  /**
+   * 006:T041 (B-MW lane e1): a programme of `gender` in its first month (`SubscriptionPair`), made
+   * on each call and never cached: a time request writes on it.
+   */
+  subscriptionPair(gender: Gender): Promise<SubscriptionPair>;
+  /**
+   * 006:T042 (B-MW lane e2): a recitation `SubscriptionPair` of `gender` whose next-month section
+   * is open: its renewal switch on and its last session four days ahead (11:00 in Cairo, apart from
+   * the slots), so a next-month request is sent before the cut-off. Made on each call.
+   */
+  nextMonthPair(gender: Gender): Promise<SubscriptionPair>;
   /**
    * T031 of specs/004-sessions: a new session of the pair of `gender`, a Teacher-No-Show over ten
    * days before, with its remedy `proposed`: offered an hour ago, its choice window open a week, its
@@ -1196,6 +1282,7 @@ async function build(): Promise<Built> {
         payee: createProgrammePayee({ paymentMode: 'test', cipher }),
         monthOrders: programmeMonthOrdersOf,
         cardOf: programmeCardOf,
+        assessmentPaidOf,
       },
     }),
     // 006:T026 (B-FA): `booking.assessment`, as `main.ts` binds it: keyed, session 1 sessions',
@@ -1502,15 +1589,120 @@ async function build(): Promise<Built> {
     };
   };
 
+  // 006:T041 (B-MW lane e1): `SubscriptionPair`, each call a new one, over `makeProgramme`'s.
+  const makeSubscription = async (gender: Gender): Promise<SubscriptionPair> => {
+    const pair = await makeProgramme(gender);
+    const { enrollmentId } = pair;
+    const { teacherUserId, studentUserId, slotId } = await database.enrollment.update({
+      where: { id: enrollmentId },
+      data: { snapshotSessionCount: 9, snapshotDurationMinutes: 60 },
+      select: { teacherUserId: true, studentUserId: true, slotId: true },
+    });
+    await database.programme.update({
+      where: { enrollmentId },
+      data: { state: 'active', offeredAt: new Date(), monthCount: 2, monthsPaid: 1 },
+      select: { state: true },
+    });
+    await database.enrollmentSlot.create({
+      data: { enrollmentId, slotId, dayOfWeek: SLOT_DAY, position: 1 },
+      select: { id: true },
+    });
+    const slot = async (dayOfWeek: number) =>
+      (
+        await database.availabilitySlot.create({
+          data: {
+            teacherUserId,
+            dayOfWeek,
+            startTimeLocal: SLOT_START,
+            durationMinutes: 60,
+            timezone: 'Africa/Cairo',
+            isActive: true,
+          },
+          select: { id: true },
+        })
+      ).id;
+    const [proposedSlotId, otherSlotId] = [await slot(0), await slot(6)];
+    // The first Thursday three days or more ahead: every session after the swap's 24 hours.
+    const first = new Date(addDays(new Date(), 3));
+    const month = resolveOccurrences(
+      {
+        dayOfWeek: SLOT_DAY,
+        startTimeLocal: '09:00:00',
+        durationMinutes: 60,
+        timezone: 'Africa/Cairo',
+      },
+      { fromLocalDate: first.toISOString().slice(0, 10), count: 4 },
+    );
+    await database.session.createMany({
+      data: month.map((occurrence, index) => ({
+        enrollmentId,
+        teacherUserId,
+        studentUserId,
+        sequenceNumber: index + 2,
+        programmeMonth: 1,
+        scheduledDateLocal: dateColumnOf(occurrence.requestedLocalDate),
+        scheduledStartTimeLocal: SLOT_START,
+        timezone: 'Africa/Cairo',
+        scheduledStartAt: new Date(occurrence.startsAt),
+        scheduledEndAt: new Date(occurrence.endsAt),
+        status: 'scheduled' as const,
+      })),
+    });
+    return { ...pair, replacedSlotId: slotId, proposedSlotId, otherSlotId };
+  };
+
+  // 006:T042 (B-MW lane e2): `nextMonthPair` over `makeSubscription`'s: a recitation programme
+  // whose month ends four days ahead, its weekly sessions moved to end there.
+  const makeNextMonth = async (gender: Gender): Promise<SubscriptionPair> => {
+    const pair = await makeSubscription(gender);
+    const { enrollmentId } = pair;
+    // One statement: the programme's track follows the enrollment's by a cascading key, and its
+    // checks refuse a recitation row with a half rate or a month count, so both move at once.
+    await database.$executeRaw`
+      WITH moved AS (
+        UPDATE enrollments SET snapshot_track = 'recitation'::package_track
+        WHERE id = ${enrollmentId}::uuid RETURNING id)
+      UPDATE programmes SET track = 'recitation'::package_track, half_release_percent = NULL,
+                            payment_plan = NULL, month_count = NULL, months_paid = 0,
+                            renewal_enabled = true
+      WHERE enrollment_id = (SELECT id FROM moved)`;
+    const zone = 'Africa/Cairo';
+    const last = localDateIn(new Date(addDays(new Date(), 4)), zone);
+    const lastDay = dayOfWeekOfDate(last);
+    const weeks = resolveOccurrences(
+      { dayOfWeek: lastDay, startTimeLocal: '11:00:00', durationMinutes: 60, timezone: zone },
+      { fromLocalDate: localDateIn(new Date(addDays(new Date(), -17)), zone), count: 4 },
+    );
+    // The month's four (sequence 2 on); session 1 is the assessment, already held.
+    const sessions = await database.session.findMany({
+      where: { enrollmentId, sequenceNumber: { gte: 2 } },
+      orderBy: { sequenceNumber: 'asc' },
+      select: { id: true },
+    });
+    for (const [index, { id }] of sessions.entries()) {
+      const occurrence = weeks[index];
+      if (occurrence === undefined) continue;
+      await database.session.update({
+        where: { id },
+        data: {
+          scheduledDateLocal: dateColumnOf(occurrence.requestedLocalDate),
+          scheduledStartTimeLocal: new Date('1970-01-01T11:00:00Z'),
+          scheduledStartAt: new Date(occurrence.startsAt),
+          scheduledEndAt: new Date(occurrence.endsAt),
+        },
+        select: { id: true },
+      });
+    }
+    return pair;
+  };
+
   // 006:T009: `offeredProgramme`, each call a new one: offered through the real procedure; its
   // assessment order is `makeProgramme`'s since B-FA lane x (rule d).
   const makeOfferedProgramme = async (gender: Gender): Promise<ProgrammePair> => {
     const pair = await makeProgramme(gender);
     await pair.teacher.caller.programme.offer({
       enrollmentId: pair.enrollmentId,
-      level: 'يحفظ جزء عم',
-      readiness: 'جاهز',
-      expectedLength: 'عشرة أشهر',
+      assessmentNotes: 'يحفظ جزء عم',
       durationMinutes: 45,
       sessionCount: 40,
       idempotencyKey: randomUUID(),
@@ -1701,6 +1893,9 @@ async function build(): Promise<Built> {
     programmePair: (gender) => makeProgramme(gender),
     // 006:T009.
     offeredProgramme: (gender) => makeOfferedProgramme(gender),
+    // 006:T041 (B-MW lane e1).
+    subscriptionPair: (gender) => makeSubscription(gender),
+    nextMonthPair: (gender) => makeNextMonth(gender),
     // 006:T029 (B-FA, rule d): the programme pair and its session 1, read back by its number.
     async assessmentProgramme(gender) {
       const pair = await makeProgramme(gender);

@@ -62,7 +62,7 @@ import {
   SettingError,
   type SettingsReader,
 } from '../../apps/api/src/platform/settings/settings-reader.js';
-import { programmeOfferAmounts } from '../../packages/money/src/index.js';
+import { piasters, programmeOfferAmounts } from '../../packages/money/src/index.js';
 import { addDays, addMinutes } from '../../packages/time/src/index.js';
 
 const CAIRO = 'Africa/Cairo';
@@ -283,9 +283,7 @@ async function programmeOf(
       teacherSharePercent: 70,
       assessmentTeacherPercent: 70,
       halfReleasePercent: null,
-      level: 'يحفظ جزء عم',
-      readiness: 'جاهز',
-      expectedLength: 'ثلاثة أشهر',
+      assessmentNotes: 'يحفظ جزء عم',
       offeredAt: new Date('2026-08-02T07:00:00Z'),
       payByAt: new Date('2026-08-05T07:00:00Z'),
       paymentPlan: 'in_full',
@@ -343,6 +341,8 @@ function programmes(
         payee: { unverifiedInLiveMode: async () => unverified },
         monthOrders: async () => Promise.reject(new Error('no month to pay here')),
         cardOf: async () => null,
+        // B-MW lane h (Q-h2; rule d): no assessment order is seeded; the fee is not under test.
+        assessmentPaidOf: async () => piasters(0),
       },
     },
   });
@@ -392,7 +392,8 @@ async function renewalOf(on: Teacher, studentId: string) {
           offeredAt: true,
           payByAt: true,
           monthCount: true,
-          level: true,
+          // 006:T046 (rule d; FR-797): the renewal carries the notes, the three words gone.
+          assessmentNotes: true,
           renewalEnabled: true,
         },
       },
@@ -445,7 +446,7 @@ describe('the renewal at the end (006:T028, FR-754; B-FA lane r2: the enrollment
       state: 'offered',
       track: 'recitation',
       monthCount: null,
-      level: 'يحفظ جزء عم',
+      assessmentNotes: 'يحفظ جزء عم',
       renewalEnabled: true,
     });
     const offeredAt = renewal?.programme?.offeredAt ?? new Date(0);
@@ -668,6 +669,8 @@ describe('the late turn-on: the read and the procedure agree (006:T028, FR-754; 
           payee: { unverifiedInLiveMode: async () => false },
           monthOrders: async () => Promise.reject(new Error('no month to pay here')),
           cardOf: async () => null,
+          // B-MW lane h (Q-h2; rule d): no assessment order is seeded; the fee is not under test.
+          assessmentPaidOf: async () => piasters(0),
         },
       },
     })

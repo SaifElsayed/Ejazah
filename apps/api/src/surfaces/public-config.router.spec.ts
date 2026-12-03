@@ -46,6 +46,11 @@ const STORED: Readonly<Record<string, unknown>> = {
   recitation_programme_enabled: 1,
   // B-FA lane r2 (006:T028 amended): not the seed's 5, so the answer can only come from the row.
   renewal_pay_days: 6,
+  // 006:T043/T044 (B-MW lane h, Q-f5): the weekly times' four switches, not all as seeded (1).
+  multiple_weekly_times_enabled: 1,
+  time_change_add_enabled: 0,
+  time_change_swap_enabled: 1,
+  time_change_remove_enabled: 0,
 };
 
 const CHECKOUT_KEYS = [
@@ -131,6 +136,8 @@ describe('platform.publicConfig (T038, FR-145)', () => {
       packageCreation: { ijazah: true, recitation: true },
       // B-FA lane r2 (rule d; 006:T028 amended): the renewal's days to pay, from its row.
       renewalPayDays: 6,
+      // 006:T043/T044 (B-MW lane h, rule d; Q-f5): the weekly times' four switches, from their rows.
+      weeklyTimes: { multiple: true, add: false, swap: true, remove: false },
     });
   });
 
@@ -267,4 +274,47 @@ describe('platform.publicConfig’s renewalPayDays (B-FA lane r2)', () => {
       fixture({ renewal_pay_days: 28 }).caller.platform.publicConfig(),
     ).resolves.toMatchObject({ renewalPayDays: 28 });
   });
+});
+
+// 006:T043/T044 (B-MW lane h, Q-f5; owner-decisions §H 63): the weekly times' four switches, each read
+// on every call from its row (1 on, 0 off), so the phone hides an action the server refuses; a missing
+// or invalid row fails closed. Written before the field, run red first.
+describe('platform.publicConfig’s weeklyTimes (Q-f5)', () => {
+  const KEYS = {
+    multiple: 'multiple_weekly_times_enabled',
+    add: 'time_change_add_enabled',
+    swap: 'time_change_swap_enabled',
+    remove: 'time_change_remove_enabled',
+  } as const;
+  const ALL_ON = Object.fromEntries(Object.values(KEYS).map((key) => [key, 1]));
+
+  it('answers the four switches from their rows', async () => {
+    await expect(fixture().caller.platform.publicConfig()).resolves.toMatchObject({
+      weeklyTimes: { multiple: true, add: false, swap: true, remove: false },
+    });
+  });
+
+  it.each(Object.keys(KEYS) as (keyof typeof KEYS)[])(
+    'answers %s off from its own row, the other three on',
+    async (field) => {
+      const answer = await fixture({ ...ALL_ON, [KEYS[field]]: 0 }).caller.platform.publicConfig();
+      expect(answer.weeklyTimes).toEqual({
+        multiple: field !== 'multiple',
+        add: field !== 'add',
+        swap: field !== 'swap',
+        remove: field !== 'remove',
+      });
+    },
+  );
+
+  it.each(Object.values(KEYS))(
+    'fails closed when %s is not stored or is not 0 or 1',
+    async (key) => {
+      for (const value of [undefined, 2, true, '1']) {
+        await expect(
+          fixture({ [key]: value }).caller.platform.publicConfig(),
+        ).rejects.toMatchObject({ cause: expect.any(SettingError) });
+      }
+    },
+  );
 });

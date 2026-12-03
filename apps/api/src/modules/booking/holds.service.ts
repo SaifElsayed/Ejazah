@@ -52,6 +52,20 @@
 // placement's and the re-hold's releases of expired holds and the sweeps' pass it; a release under
 // another reason pushes nothing and needs none (`recordEnrollmentEvents` refuses a payment outcome
 // without it).
+//
+// 006:T039 (SRS DEC-121; FR-766 to FR-768, FR-770; ADR 0028 D2, D5, D6). A booking holds one to
+// seven weekly times, one `slot_holds` row per time: the first time asked is the group's lead
+// (`group_id` its own id, by the trigger), the others carry its id; the student's one active
+// checkout is the one active lead (rule 96). The refusals are `CONFLICT` with their cause, logged
+// with ids and the cause and nothing written: `weekly_times_disabled` (more than one while the
+// switch is off), `weekly_times_above_cap` (more than the track's cap, read before the slots' lock;
+// more than the distinct days the teacher has a free time on, the chosen counted; a package that is
+// no programme's has one), `weekly_times_mixed_zones` (ADR 0028 D5), `weekly_times_same_day`; a time
+// held or occupied is `SLOT_TAKEN` naming its slot. All the times are locked in one call in id
+// order (D6), the students around each among the users. The answer's first session is the earliest
+// chosen time's after the lead (FR-770). A release takes the whole group of any hold it names,
+// locked in one call; a time is never released alone.
+import { type PackageTrack, type WeeklyTimesRefusal } from '@ijazah/contracts';
 import { addMinutes, type Occurrence } from '@ijazah/time';
 import { z } from 'zod';
 
@@ -59,7 +73,10 @@ import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { LockedTable } from '../../platform/db/row-lock.js';
 import { isUniqueViolation } from '../../platform/db/db-errors.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
+import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import type { RequesterGender } from '../../platform/guards/requester-gender.js';
+import type { Logger } from '../../platform/logging/logger.js';
+import { programmeEnabled, weeklyTimesCap } from '../../platform/settings/registry.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import {
   type BookablePackage,
@@ -80,7 +97,10 @@ import {
   activeHoldsByIds,
   activeHoldsOf,
   cancelPending,
+  activeHoldsOn,
   expiredHoldIds,
+  expiredHoldIdsOn,
+  groupMemberIds,
   type HeldRow,
   type HoldReleaseReason,
   type HoldScope,
@@ -90,6 +110,7 @@ import {
   markReleased,
   type NewHold,
   pendingAmong,
+  type PlacementScope,
 } from './holds.repository.js';
 import {
   FIRST_SESSION_LEAD_SETTING,
@@ -118,7 +139,7 @@ import {
   slotReleaseBufferWeeks,
 } from './slot-occupancy.service.js';
 
-export type { HeldRow, HoldScope, NewHold };
+export type { HeldRow, HoldScope, NewHold, PlacementScope };
 
 /**
  * Why a hold is released without conversion (FR-363, ADR 0010 D7): its expiry, whose reason its
@@ -146,6 +167,8 @@ export type OrderStandings = (
 export interface HoldRows {
   lockRows(tx: Transaction, table: LockedTable, ids: readonly string[]): Promise<void>;
   expiredHoldIds(tx: Transaction, scope: HoldScope, at: Date): Promise<readonly string[]>;
+  /** 006:T039: the expired active holds on any of the slots or of the student. */
+  expiredHoldIdsOn(tx: Transaction, scope: PlacementScope, at: Date): Promise<readonly string[]>;
   activeHoldsByIds(tx: Transaction, ids: readonly string[]): Promise<readonly HeldRow[]>;
   activeHoldsOf(tx: Transaction, scope: Required<HoldScope>): Promise<readonly HeldRow[]>;
   markReleased(
@@ -167,6 +190,11 @@ export interface HoldRows {
     notices?: PaymentOutcomeNotices,
   ): Promise<void>;
   insertHold(tx: Transaction, hold: NewHold): Promise<string>;
+  /**
+   * 006:T039 (ADR 0028 D2): the ids with every active hold of their groups, which a release ends
+   * together; a store with no groups (a spec's) leaves the ids as they are.
+   */
+  groupMemberIds?(tx: Transaction, holdIds: readonly string[]): Promise<readonly string[]>;
   /** The enrollment's package and snapshot count, read under its lock (the re-hold's). */
   enrollmentTerms(
     tx: Transaction,
@@ -184,6 +212,10 @@ export interface PlacementReads {
     purpose: VisibilityPurpose,
   ): Promise<boolean>;
   studentActive(tx: Transaction, userId: string): Promise<boolean>;
+  /** 006:T039: the active holds on any of the placement's slots or of its student. */
+  activeHoldsOn(tx: Transaction, scope: PlacementScope): Promise<readonly HeldRow[]>;
+  /** 006:T039: of those, the ids expired at `at`, in id order. */
+  expiredHoldIdsOn(tx: Transaction, scope: PlacementScope, at: Date): Promise<readonly string[]>;
   /** 006:T004: `programmeMinMinutes`, the assessment's length, offers a programme package's slots. */
   offeredSlotsOf(
     tx: Transaction,
@@ -208,6 +240,7 @@ export type HoldsStore = HoldRows & PlacementReads;
 export const holdRows: HoldRows = {
   lockRows,
   expiredHoldIds,
+  expiredHoldIdsOn,
   activeHoldsByIds,
   activeHoldsOf,
   markReleased,
@@ -216,6 +249,7 @@ export const holdRows: HoldRows = {
   recordEvents: recordEnrollmentEvents,
   insertHold,
   enrollmentTerms: enrollmentTermsOf,
+  groupMemberIds,
 };
 
 /** The placement's store over booking's rows and catalog's, identity's and sessions' entries. */
@@ -225,6 +259,8 @@ export const holdsStore: HoldsStore = {
   visible: async (tx, requester, teacherUserId, purpose) =>
     (await visibleTeachers(tx, requester, { purpose, teacherIds: [teacherUserId] })).length === 1,
   studentActive: async (tx, userId) => (await readStanding(tx, userId))?.accountStatus === 'active',
+  activeHoldsOn,
+  expiredHoldIdsOn,
   offeredSlotsOf,
   occupancyOf,
   // T027: the parties' sessions and the times their open remedies reserve (H3); 006:T005 (U-1):
@@ -243,14 +279,19 @@ export const holdsStore: HoldsStore = {
  */
 export async function placementAccounts(
   tx: Transaction,
-  store: Pick<HoldRows, 'activeHoldsOf'>,
+  store: Pick<PlacementReads, 'activeHoldsOn'>,
   {
     studentUserId,
     teacherUserId,
-    slotId,
-  }: Readonly<Record<'studentUserId' | 'teacherUserId' | 'slotId', string>>,
+    slotIds,
+  }: {
+    readonly studentUserId: string;
+    readonly teacherUserId: string;
+    /** 006:T039: every weekly time the placement takes. */
+    readonly slotIds: readonly string[];
+  },
 ): Promise<string[]> {
-  const around = await store.activeHoldsOf(tx, { slotId, studentUserId });
+  const around = await store.activeHoldsOn(tx, { slotIds, studentUserId });
   return sortedUnique([studentUserId, teacherUserId, ...around.map((hold) => hold.studentUserId)]);
 }
 
@@ -277,6 +318,37 @@ export interface HoldTerms extends OccupancyReads {
    * the programme reads as closed.
    */
   readonly programme?: ProgrammeReader;
+  /**
+   * 006:T039 (DEC-121; §3.14): a programme track's switch «تعدد المواعيد» and cap, read when a
+   * booking asks for more than one time; absent, a booking takes one time.
+   */
+  readonly weeklyTimes?: (track: PackageTrack) => Promise<WeeklyTimesRule>;
+}
+
+/** 006:T039: whether a booking may take several weekly times, and the track's most. */
+export interface WeeklyTimesRule {
+  readonly enabled: boolean;
+  readonly cap: number;
+}
+
+/** 006:T039 (SRS §3.14, DEC-121): the switch «تعدد المواعيد». */
+export const MULTIPLE_WEEKLY_TIMES_SETTING = 'multiple_weekly_times_enabled';
+/** 006:T039: each track's cap of weekly times per enrollment. */
+export const WEEKLY_TIMES_CAP_SETTING: Readonly<Record<PackageTrack, string>> = {
+  recitation: 'weekly_times_cap_recitation',
+  ijazah_track: 'weekly_times_cap_ijazah',
+};
+
+/** 006:T039: the switch and the track's cap, read from settings when a booking needs them. */
+export async function weeklyTimesRuleOf(
+  settings: SettingsReader,
+  track: PackageTrack,
+): Promise<WeeklyTimesRule> {
+  const [enabled, cap] = await Promise.all([
+    settings.read(MULTIPLE_WEEKLY_TIMES_SETTING, programmeEnabled),
+    settings.read(WEEKLY_TIMES_CAP_SETTING[track], weeklyTimesCap),
+  ]);
+  return { enabled: enabled === 1, cap };
 }
 
 /** The hold's terms from settings, read before the caller's transaction (R-MONEY-12). */
@@ -296,6 +368,8 @@ export async function readHoldTerms(settings: SettingsReader, now: Date): Promis
     windowDays: windowDaysOf(settings),
     // 006:T005: a programme package's assessment reads the switch, the fee and the length.
     programme: () => programmeAvailabilityOf(settings),
+    // 006:T039: the switch and the cap, read only for a booking of several times.
+    weeklyTimes: (track) => weeklyTimesRuleOf(settings, track),
   };
 }
 
@@ -371,8 +445,12 @@ async function release(
 ): Promise<ReleasedHolds> {
   const store = dependencies.store ?? holdRows;
   const { at } = dependencies;
-  await lockAll(store, tx, 'slot_holds', sortedUnique(holdIds));
-  const held = (await store.activeHoldsByIds(tx, holdIds)).filter(
+  // 006:T039 (ADR 0028 D2): a checkout's times are released together, all locked in one call.
+  const ids = sortedUnique(
+    store.groupMemberIds === undefined ? holdIds : await store.groupMemberIds(tx, holdIds),
+  );
+  await lockAll(store, tx, 'slot_holds', ids);
+  const held = (await store.activeHoldsByIds(tx, ids)).filter(
     (hold) => reason !== 'expired' || hold.expiresAt.getTime() <= at.getTime(),
   );
   const heldEnrollments = held.flatMap(({ enrollmentId }) =>
@@ -448,26 +526,61 @@ export async function releaseExpiredHolds(
   return release(tx, ids, 'expired', dependencies, []);
 }
 
+/**
+ * 006:T039: the expired holds on any of the placement's slots and of its student, released as
+ * `releaseExpiredHolds` releases them (FR-351), their groups with them.
+ */
+export async function releaseExpiredHoldsOn(
+  tx: Transaction,
+  scope: PlacementScope,
+  dependencies: ReleaseDependencies & { readonly store: HoldsStore },
+): Promise<ReleasedHolds> {
+  const ids = await dependencies.store.expiredHoldIdsOn(tx, scope, dependencies.at);
+  return release(tx, ids, 'expired', dependencies, []);
+}
+
 /** The student placing a hold, from the session: never from input (R-GENDER-4). */
 export interface HoldStudent {
   readonly userId: string;
   readonly gender: RequesterGender;
 }
 
+/**
+ * The package and the weekly times the student chose (006:T039, FR-766): one to seven slots, each
+ * once, in the order the student chose them (the contract's `slotIds`).
+ */
 export interface HoldRequest {
   readonly packageId: string;
-  readonly slotId: string;
+  readonly slotIds: readonly string[];
+  /** 006:T040 (owner-decisions §H 52 (3), Q-d2 (a)): the student's optional preferences. */
+  readonly preferences?: HoldPreferences;
 }
 
-/** A placed hold, with what the checkout shows: the package, the slot and its first and last sessions. */
+/**
+ * 006:T040 (§H 52 (3); the owner's Q-9): a length, optional, information only. 006:T042 (§H 58): the
+ * count preference removed.
+ */
+export interface HoldPreferences {
+  readonly durationMinutes?: number | undefined;
+}
+
+/**
+ * A placed hold, with what the checkout shows: the package, the held slots and the first and last
+ * sessions. 006:T039: `holdId` is the group's lead; `slot` the time the earliest first session falls
+ * on, `slots` every held time in the order asked.
+ */
 export interface PlacedHold {
   readonly holdId: string;
   readonly expiresAt: Date;
   readonly package: BookablePackage;
   readonly slot: OfferedSlot;
+  readonly slots: readonly OfferedSlot[];
   readonly firstSession: Occurrence;
   readonly lastSession: Occurrence;
 }
+
+/** The one line a refusal of the weekly times logs: ids and the cause, never a name (FR-760's rule). */
+export type RefusalLog = Pick<Logger, 'info'>;
 
 export interface PlacementDependencies {
   readonly terms: HoldTerms;
@@ -475,6 +588,20 @@ export interface PlacementDependencies {
   readonly store?: HoldsStore;
   /** 005:T016: the pushes of the expired holds the placement releases. */
   readonly notices: PaymentOutcomeNotices;
+  /** 006:T039: where a refusal of the weekly times is logged; none bound, it is not logged here. */
+  readonly log?: RefusalLog;
+}
+
+/**
+ * 006:T040 (§H 52 (3)): the lead hold's preference column, only when stated (rule 102: NULL
+ * otherwise).
+ */
+function preferredColumnsOf(
+  preferences: HoldPreferences | undefined,
+): Pick<NewHold, 'preferredDurationMinutes'> {
+  return preferences?.durationMinutes === undefined
+    ? {}
+    : { preferredDurationMinutes: preferences.durationMinutes };
 }
 
 /** Writes the hold, naming the database's refusal of a second active one (ERD §15 rules 17–18). */
@@ -483,7 +610,7 @@ async function insertNamed(store: HoldRows, tx: Transaction, hold: NewHold): Pro
     return await store.insertHold(tx, hold);
   } catch (error) {
     if (isUniqueViolation(error, 'slot_holds_slot_id_active_key')) {
-      throw new DomainError('SLOT_TAKEN', undefined, { cause: error });
+      throw slotTaken(hold.slotId, error);
     }
     if (isUniqueViolation(error, 'slot_holds_student_user_id_active_key')) {
       throw new DomainError('PREVIOUS_CHECKOUT', undefined, { cause: error });
@@ -492,10 +619,53 @@ async function insertNamed(store: HoldRows, tx: Transaction, hold: NewHold): Pro
   }
 }
 
+/** 006:T039 (FR-768): a taken time, `SLOT_TAKEN` with its slot's id in `details.slotId`. */
+export function slotTaken(slotId: string, cause?: unknown): DomainError {
+  return new DomainError('SLOT_TAKEN', undefined, {
+    details: [{ path: 'slotId', code: slotId }],
+    ...(cause === undefined ? {} : { cause }),
+  });
+}
+
 /**
- * Places the student's hold on the package's slot, on the caller's transaction (FR-351 to FR-353):
- * the order and the refusals as this file's head says. Takes every lock it needs; the caller holds
- * none. A refusal is thrown, and the caller's transaction must then keep nothing.
+ * 006:T039 (FR-766, FR-767; ADR 0028 D5): the weekly times' refusal, `CONFLICT` with its cause,
+ * logged once with the ids and the cause and marked so (`logged-refusal.ts`).
+ */
+function weeklyTimesRefused(
+  cause: WeeklyTimesRefusal,
+  ids: {
+    readonly studentUserId: string;
+    readonly teacherUserId: string;
+    readonly slotIds: readonly string[];
+  },
+  log: RefusalLog | undefined,
+): DomainError {
+  const error = new DomainError('CONFLICT', undefined, {
+    details: [{ path: 'cause', code: cause }],
+  });
+  if (log === undefined) return error;
+  log.info({ ...ids, slotIds: [...ids.slotIds], cause }, 'A booking of weekly times was refused');
+  return markRefusalLogged(error);
+}
+
+/**
+ * The most times a booking may take before the slots are read: the switch and the track's cap;
+ * `booking.slots` answers the same (006:T039).
+ */
+export async function weeklyTimesCapOf(
+  pkg: BookablePackage,
+  weeklyTimes: HoldTerms['weeklyTimes'],
+): Promise<WeeklyTimesRule> {
+  // A package that is no programme's has one weekly time (DEC-121 names the programme's booking).
+  if (!pkg.isProgramme || weeklyTimes === undefined) return { enabled: false, cap: 1 };
+  return weeklyTimes(pkg.track);
+}
+
+/**
+ * Places the student's hold on the package's weekly times, on the caller's transaction (FR-351 to
+ * FR-353; 006:T039, FR-766 to FR-768): the order and the refusals as this file's head says. Takes
+ * every lock it needs; the caller holds none. A refusal is thrown, and the caller's transaction must
+ * then keep nothing.
  */
 export async function placeHold(
   tx: Transaction,
@@ -505,6 +675,7 @@ export async function placeHold(
 ): Promise<PlacedHold> {
   const store = dependencies.store ?? holdsStore;
   const { terms } = dependencies;
+  const slotIds = [...new Set(request.slotIds)];
   const named = await store.packageOf(tx, request.packageId);
   if (named === null) throw new DomainError('NOT_FOUND');
   const teacherUserId = named.teacherUserId;
@@ -512,11 +683,7 @@ export async function placeHold(
   await store.lockRows(
     tx,
     'users',
-    await placementAccounts(tx, store, {
-      studentUserId: student.userId,
-      teacherUserId,
-      slotId: request.slotId,
-    }),
+    await placementAccounts(tx, store, { studentUserId: student.userId, teacherUserId, slotIds }),
   );
   if (!(await store.visible(tx, student.gender, teacherUserId, 'discover'))) {
     throw new DomainError('NOT_FOUND');
@@ -531,58 +698,122 @@ export async function placeHold(
   if (pkg === null) throw new DomainError('NOT_FOUND');
   const booking = await bookingTermsOf(pkg, terms.programme ?? closedProgramme);
   if ('refusal' in booking) throw refusedStart(booking.refusal);
-  await store.lockRows(tx, 'availability_slots', [request.slotId]);
-  const slot = (
+  const ids = { studentUserId: student.userId, teacherUserId, slotIds };
+  const refuse = (cause: WeeklyTimesRefusal) => weeklyTimesRefused(cause, ids, dependencies.log);
+  if (slotIds.length > 1) {
+    const { enabled, cap } = await weeklyTimesCapOf(pkg, terms.weeklyTimes);
+    if (pkg.isProgramme && !enabled) throw refuse('weekly_times_disabled');
+    if (slotIds.length > cap) throw refuse('weekly_times_above_cap');
+  }
+  // 006:T040 (§H 52 (3); Q-9): the preferred length, a programme package's only.
+  const preferred = pkg.isProgramme ? preferredColumnsOf(request.preferences) : {};
+  // kernel.md (006:T039): every time of the request in one call, in id order.
+  await store.lockRows(tx, 'availability_slots', [...slotIds].sort());
+  const fitting = (
     await store.offeredSlotsOf(
       tx,
       [teacherUserId],
       booking.kind === 'assessment' ? booking.sessionDurationMinutes : undefined,
     )
-  ).find(({ id, durationMinutes }) => id === request.slotId && fitsSlot(booking, durationMinutes));
-  if (slot === undefined) throw new DomainError('NOT_FOUND');
-  await releaseExpiredHolds(
+  ).filter(({ durationMinutes }) => fitsSlot(booking, durationMinutes));
+  const chosen = slotIds.map((slotId) => fitting.find(({ id }) => id === slotId));
+  if (chosen.some((slot) => slot === undefined)) throw new DomainError('NOT_FOUND');
+  const slots = chosen as OfferedSlot[];
+  if (new Set(slots.map(({ timezone }) => timezone)).size > 1) {
+    throw refuse('weekly_times_mixed_zones');
+  }
+  await releaseExpiredHoldsOn(
     tx,
-    { slotId: slot.id, studentUserId: student.userId },
+    { slotIds, studentUserId: student.userId },
     { at: terms.now, orders: dependencies.orders, store, notices: dependencies.notices },
   );
-  const active = await store.activeHoldsOf(tx, {
-    slotId: slot.id,
-    studentUserId: student.userId,
-  });
+  const active = await store.activeHoldsOn(tx, { slotIds, studentUserId: student.userId });
   if (active.some(({ studentUserId }) => studentUserId === student.userId)) {
     throw new DomainError('PREVIOUS_CHECKOUT');
   }
-  if (active.length > 0) throw new DomainError('SLOT_TAKEN');
-  const occupancy = await store.occupancyOf(tx, [slot.id], terms);
-  const [free] = offerableOccurrences([slot], occupancy, terms);
-  if (free === undefined) throw new DomainError('SLOT_TAKEN');
+  // A time another student holds is refused before any occupancy is read: under the slots' locks,
+  // the many placements a popular time draws wait on the first, and each is answered at once.
+  const heldByOther = active.find(({ slotId }) => slotIds.includes(slotId));
+  if (heldByOther !== undefined) throw slotTaken(heldByOther.slotId);
+  // One time reads its own occupancy; several read every fitting time's, for the free days.
+  const read = slotIds.length === 1 ? slots : fitting;
+  const occupancy = await store.occupancyOf(
+    tx,
+    read.map(({ id }) => id),
+    terms,
+  );
+  const free = offerableOccurrences(read, occupancy, terms);
+  // FR-767: at most as many times as the days the teacher has a free time on, the chosen counted.
+  const days = new Set([
+    ...free.map(({ slot }) => slot.dayOfWeek),
+    ...slots.map((s) => s.dayOfWeek),
+  ]);
+  if (slotIds.length > days.size) throw refuse('weekly_times_above_cap');
+  // FR-766: never two on one day, read as the slots' stored day (the teacher's zone).
+  if (new Set(slots.map(({ dayOfWeek }) => dayOfWeek)).size < slots.length) {
+    throw refuse('weekly_times_same_day');
+  }
+  const firsts = slots.map((slot) => {
+    const one = free.find((offered) => offered.slot.id === slot.id);
+    if (one === undefined) throw slotTaken(slot.id);
+    return one;
+  });
   const expiresAt = expiryOf(terms);
-  const holdId = await insertNamed(store, tx, {
-    slotId: slot.id,
+  const holds = {
     studentUserId: student.userId,
     packageId: pkg.id,
     sessionCount: booking.sessionCount,
+  };
+  const [lead, ...followers] = slots;
+  if (lead === undefined) throw new DomainError('NOT_FOUND');
+  const holdId = await insertNamed(store, tx, {
+    ...holds,
+    ...preferred,
+    slotId: lead.id,
     enrollmentId: null,
     expiresAt,
   });
-  const sessions = packageSessionsOn(
-    { ...slot, durationMinutes: booking.sessionDurationMinutes },
-    free.first,
-    booking.sessionCount,
-  );
-  const parties = { studentUserId: student.userId, teacherUserId };
-  if (
-    (await freeOfPartiesSessions(tx, store.sessionsBetween, parties, [{ sessions }])).length === 0
-  ) {
-    throw new DomainError('SLOT_TAKEN');
+  for (const slot of followers) {
+    await insertNamed(store, tx, {
+      ...holds,
+      slotId: slot.id,
+      enrollmentId: null,
+      expiresAt,
+      groupId: holdId,
+    });
   }
+  const runs = firsts.map(({ slot, first }) => ({
+    slot,
+    first,
+    sessions: packageSessionsOn(
+      { ...slot, durationMinutes: booking.sessionDurationMinutes },
+      first,
+      booking.sessionCount,
+    ),
+  }));
+  const parties = { studentUserId: student.userId, teacherUserId };
+  const kept = await freeOfPartiesSessions(tx, store.sessionsBetween, parties, runs);
+  const overlapping = runs.find((run) => !kept.includes(run));
+  if (overlapping !== undefined) throw slotTaken(overlapping.slot.id);
+  // FR-770: the assessment (or a package's run) on the earliest chosen time after the lead.
+  const [earliest] = runs.toSorted((one, other) =>
+    one.first.startsAt === other.first.startsAt
+      ? one.slot.id < other.slot.id
+        ? -1
+        : 1
+      : one.first.startsAt < other.first.startsAt
+        ? -1
+        : 1,
+  );
+  if (earliest === undefined) throw new DomainError('NOT_FOUND');
   return {
     holdId,
     expiresAt,
     package: pkg,
-    slot,
-    firstSession: free.first,
-    lastSession: sessions.at(-1) ?? free.first,
+    slot: earliest.slot,
+    slots,
+    firstSession: earliest.first,
+    lastSession: earliest.sessions.at(-1) ?? earliest.first,
   };
 }
 
@@ -591,6 +822,11 @@ export interface EnrollmentToHold {
   readonly id: string;
   readonly slotId: string;
   readonly studentUserId: string;
+  /**
+   * 006:T039 (ADR 0028 D2): every current weekly time of the enrollment, held as one group; absent,
+   * its `slot_id` alone.
+   */
+  readonly slotIds?: readonly string[];
 }
 
 export interface Rehold {
@@ -608,6 +844,9 @@ export interface Rehold {
  * (one `lockRows(tx, 'users', …)` call) and the slot; takes the holds, then the enrollments, this
  * one among them, in one call (T005). The database's refusal of a second active hold on the slot or
  * for the student is thrown as it is, for the caller to name (`isUniqueViolation`, R-215).
+ * 006:T039 (ADR 0028 D2): every weekly time named (`slotIds`) is held, one group: the expired holds
+ * on any of them and the student's own released first, then the enrollment's `slot_id` the lead and
+ * each other time a hold naming it, all linked to the enrollment; the caller holds every time.
  */
 export async function reholdEnrollment(
   tx: Transaction,
@@ -616,9 +855,11 @@ export async function reholdEnrollment(
 ): Promise<string> {
   const store = dependencies.store ?? holdRows;
   const at = dependencies.terms.now;
-  const ids = await store.expiredHoldIds(
+  const others = (enrollment.slotIds ?? []).filter((slotId) => slotId !== enrollment.slotId);
+  const slotIds = [enrollment.slotId, ...new Set(others)];
+  const ids = await store.expiredHoldIdsOn(
     tx,
-    { slotId: enrollment.slotId, studentUserId: enrollment.studentUserId },
+    { slotIds, studentUserId: enrollment.studentUserId },
     at,
   );
   await release(
@@ -630,12 +871,16 @@ export async function reholdEnrollment(
   );
   const terms = await store.enrollmentTerms(tx, enrollment.id);
   if (terms === null) throw new Error('rehold: the enrollment is not there to read');
-  return store.insertHold(tx, {
-    slotId: enrollment.slotId,
+  const held = {
     studentUserId: enrollment.studentUserId,
     packageId: terms.packageId,
     sessionCount: terms.sessionCount,
     enrollmentId: enrollment.id,
     expiresAt: expiryOf(dependencies.terms),
-  });
+  };
+  const leadId = await store.insertHold(tx, { ...held, slotId: enrollment.slotId });
+  await Promise.all(
+    slotIds.slice(1).map((slotId) => store.insertHold(tx, { ...held, slotId, groupId: leadId })),
+  );
+  return leadId;
 }

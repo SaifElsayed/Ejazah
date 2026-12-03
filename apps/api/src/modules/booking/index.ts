@@ -23,11 +23,13 @@ import { enrollmentTermsById } from './enrollment-side.repository.js';
 // 005:T013: `paired`'s one read on the pair (T011's follow-up).
 import { pairedEnrollmentExists } from './enrollment-side.repository.js';
 import { createRenewals } from './renewals.service.js';
+// B-MW lane h, Q-h1 (§H 66 (1)): the teacher's schedule's held colour.
+import { openRequestHoldsOn } from './time-requests.repository.js';
 // B-FA lane x (Q-p4): the profile's `bookAgainOpen`, `bookAgain`'s own pair check and reads.
 import { transactionsOver } from '../../platform/db/transaction.repository.js';
 import { assessmentOutcome } from '../sessions/index.js';
 import { pairProgrammesOf } from './book-again.repository.js';
-import { bookAgainSwitchOn, heldAnAssessment } from './book-again.service.js';
+import { bookAgainSwitchOn, heldAnAssessment, heldOnTrackOf } from './book-again.service.js';
 
 /**
  * What catalog's `CatalogUse` port asks of booking (T020, R-207), on the caller's transaction:
@@ -70,6 +72,7 @@ export function createCatalogUse({
       const open = await renewals.openOnSlot(tx, slotId);
       return open === null ? null : { studentUserId: open.studentUserId, until: open.payByAt };
     },
+    requestHoldsOf: openRequestHoldsOn,
   };
 }
 
@@ -145,16 +148,17 @@ export function createDiscoveryServices({
     // B-FA lane x (T030; Q-p4): the profile's `bookAgainOpen`, `bookAgain`'s own pair check over
     // its own reads (`book-again.service.ts`), on a read transaction of its own.
     bookAgain: {
-      heldWith: (studentUserId, teacherUserId) =>
+      // 006:T046 (FR-791, FR-793): per track, on that track's rule and its own switch.
+      heldWith: (studentUserId, teacherUserId, track) =>
         reads.run((tx) =>
           heldAnAssessment(
             tx,
-            { studentUserId, teacherUserId },
+            { studentUserId, teacherUserId, track: heldOnTrackOf(track) },
             { programmesOf: pairProgrammesOf, outcome: assessmentOutcome },
           ),
         ),
       // 006:T033 (FR-763): off, the button hidden, by `bookAgain`'s own switch read.
-      switchOn: () => bookAgainSwitchOn(settings),
+      switchOn: (track) => bookAgainSwitchOn(settings, track),
     },
   });
 }
@@ -604,6 +608,8 @@ export { bookAgainRouter } from './book-again.router.js';
 export {
   BOOK_AGAIN_SETTING,
   bookAgainSwitchOn,
+  // 006:T046 (FR-793): the ijazah track's own switch, a top switch.
+  IJAZAH_BOOK_AGAIN_SETTING,
   type BookAgainServices,
   createBookAgainServices,
   heldAnAssessment,
@@ -623,3 +629,24 @@ export {
 // caller holding the programme's row, then the enrollment's; `free-booking.spec.ts` closes a free
 // assessment «not continued» through it, as the programme's own paths do.
 export { endProgramme, type ProgrammeEndReason } from './programme-close.service.js';
+// 006:T039 (B-MW lane c1; ADR 0028 D1; SRS DEC-121): an enrollment's weekly times from
+// `enrollment_slots`, current in the student's order and the replaced ones still held; sessions'
+// generation, restore and make-up read them through this entry (lane c2).
+export {
+  type EnrollmentTime,
+  type EnrollmentTimes,
+  enrollmentTimes,
+} from './enrollment-slots.repository.js';
+
+// 006:T041 of specs/006-programme (B-MW lane e1; SRS DEC-123, DEC-125; ADR 0028 D3, D4): the time
+// requests. `createTimeRequestAdmin`, the administrator's cancel and return, bound by `main.ts`;
+// `createTimeRequests`' sweep, `expire-time-requests`, bound by `worker.ts` (the user surface's are
+// `createBookingServices`' own).
+export {
+  createTimeRequestAdmin,
+  createTimeRequests,
+  type SweepAction,
+  type TimeRequestAdmin,
+  type TimeRequestServices,
+  type TimeRequestSweep,
+} from './time-requests.service.js';

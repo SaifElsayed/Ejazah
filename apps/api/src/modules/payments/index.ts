@@ -27,6 +27,7 @@ import type {
 } from '@ijazah/contracts';
 // 003:T110: the case's amount, the monitor's third read.
 import type { PaymentsCaseAmountOutput } from '@ijazah/contracts/admin';
+import type { Piasters } from '@ijazah/money';
 
 import type { ColumnCipher, EncryptedColumn } from '../../platform/crypto/encryption.js';
 import type { Database, Transaction } from '../../platform/db/prisma.repository.js';
@@ -48,7 +49,7 @@ import {
   markPayoutVerified,
   payoutRefHash,
 } from '../identity/index.js';
-import type { PaymentGateway } from './checkout.repository.js';
+import { assessmentOrdersOf, type PaymentGateway } from './checkout.repository.js';
 import { type CheckoutStudent, CheckoutService, checkoutStepsOver } from './checkout.service.js';
 import { type ConfirmationQueue, OrderEventsService } from './order-events.service.js';
 import { caseAmount } from './case-amount.service.js';
@@ -308,6 +309,7 @@ export function createCheckoutServices({
   notices,
   paymentMode,
   now,
+  log,
 }: {
   readonly database: Database;
   readonly settings: SettingsReader;
@@ -323,6 +325,8 @@ export function createCheckoutServices({
    */
   readonly paymentMode: PaymentMode;
   readonly now?: () => Date;
+  /** 006:T039: where `checkout.hold` logs a refusal of the weekly times (ids and the cause). */
+  readonly log?: Pick<Logger, 'info'>;
 }): CheckoutServices {
   const service = new CheckoutService({
     settings,
@@ -330,7 +334,7 @@ export function createCheckoutServices({
     payment,
     cipher,
     gateway,
-    steps: checkoutStepsOver(database, cipher, notices, now),
+    steps: checkoutStepsOver(database, cipher, notices, now, log),
     ...(now === undefined ? {} : { now }),
     payee: createProgrammePayee({ paymentMode, cipher }),
   });
@@ -514,3 +518,20 @@ export {
   heldOrdersOf,
   payableProgrammeOrderAmong,
 } from './checkout.repository.js';
+
+/**
+ * B-MW lane h (Q-h2 / Q-h4 (a); owner-decisions §H 68): what the student paid for the assessment, its
+ * processed order's gross, that `programme.get` answers; bound by `main.ts` into booking's reads
+ * (booking imports no payments). Asked only of a paid assessment. Round 7 (the reviewer's ruling):
+ * with no processed order yet (a late webhook), the ids of its unprocessed orders instead, none thrown.
+ */
+export async function assessmentPaidOf(
+  tx: Transaction,
+  enrollmentId: string,
+): Promise<Piasters | { readonly unprocessed: readonly string[] }> {
+  const orders = await assessmentOrdersOf(tx, enrollmentId);
+  const processed = orders.find(({ processed: done }) => done);
+  return processed === undefined
+    ? { unprocessed: orders.map(({ id }) => id) }
+    : processed.gross_piasters;
+}

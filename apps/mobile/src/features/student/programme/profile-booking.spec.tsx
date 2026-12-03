@@ -273,10 +273,15 @@ describe('the assessment’s booking (FR-701)', () => {
           }),
         ),
       ).toBeTruthy();
-      // Hidden times: only what `booking.slots` answered is offered.
+      // Hidden times: only what `booking.slots` answered is offered (006:T043: the preferred-length
+      // chips carry a selected state too, so they are left out by their label).
+      const lengths = [30, 45, 60].map((minutes) =>
+        said(direction, 'teacher.packages.editor.durationOption', { minutes }),
+      );
       const offered = screen
         .getAllByRole('button')
-        .filter((node) => node.props.accessibilityState?.selected !== undefined);
+        .filter((node) => node.props.accessibilityState?.selected !== undefined)
+        .filter((node) => !lengths.includes(String(node.props.accessibilityLabel)));
       expect(offered).toHaveLength(answer.slots.length);
     });
   });
@@ -313,7 +318,7 @@ describe('the assessment’s booking (FR-701)', () => {
     );
     expect(mockApi.api.checkout.hold.mutate).toHaveBeenCalledWith({
       packageId: programmePackage.packageId,
-      slotId: monday.slotId,
+      slotIds: [monday.slotId],
       idempotencyKey: 'hold-key-1',
     });
     expect(mockNavigate).toHaveBeenCalledWith('/(student)/checkout');

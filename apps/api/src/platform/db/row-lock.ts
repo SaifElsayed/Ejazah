@@ -87,6 +87,9 @@ export type LockedTable =
   // step's row): a programme, keyed by its enrollment, after the holds and before the enrollments.
   | 'programmes'
   | 'enrollments'
+  // 006:T041 of specs/006-programme (B-MW lane e1; ADR 0028 D6; kernel.md, T041's rows): a time
+  // request, after its enrollment and before the sessions an accepted swap moves.
+  | 'enrollment_time_requests'
   | 'sessions'
   | 'session_remedies'
   | 'cancellation_requests'
@@ -133,6 +136,9 @@ export async function lockRows(
       return;
     case 'enrollments':
       await tx.$queryRaw`SELECT 1 FROM enrollments WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;
+      return;
+    case 'enrollment_time_requests':
+      await tx.$queryRaw`SELECT 1 FROM enrollment_time_requests WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;
       return;
     case 'sessions':
       await tx.$queryRaw`SELECT 1 FROM sessions WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;
@@ -204,4 +210,20 @@ export type LockScope = 'teacher-slots' | 'programme-switch' | 'free-assessment'
 export async function lockKey(tx: Transaction, scope: LockScope, id: string): Promise<void> {
   // `$executeRaw`: the function answers a `void` column, which `$queryRaw` refuses to read.
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${scope}), hashtext(${id}))`;
+}
+
+/**
+ * 006:T037 of specs/006-programme (B-MW; SRS DEC-124; the owner's §H 42; kernel.md, the
+ * `settings.update` row): locks the `settings` rows of `keys`, FOR UPDATE, in key order, until the
+ * transaction ends. `settings` is keyed by its text `key`, not by a uuid, so it is not a
+ * `LockedTable`. Taken by the cross-setting rule's change only, before its own row's write: two
+ * changes of the pair take the two rows in the same order and cannot deadlock, and the second reads
+ * the first's committed value.
+ */
+export async function lockSettings(
+  tx: Pick<Transaction, '$queryRaw'>,
+  keys: readonly string[],
+): Promise<void> {
+  if (keys.length === 0) return;
+  await tx.$queryRaw`SELECT 1 FROM settings WHERE key = ANY(${keys}::text[]) ORDER BY key FOR UPDATE`;
 }

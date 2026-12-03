@@ -360,6 +360,7 @@ the teacher's renewal switch is on; a later package with the same teacher needs 
 > *(Note 2026-12-01, owner Q-m2 re-asked, SRS DEC-119.)* The teacher gets 0 of it; the platform keeps 1,175.
 > *(Note 2026-12-02, T035, FR-765: a recitation offer is one month, at most 4 sessions.)* The example becomes 4 × 200,
 > the fee 300, 2 taken: the student 250, the teacher 0, the platform 550 (FR-753's note).
+> *(Note 2026-12-02, DEC-122: 4 per weekly time.)*
 
 **Acceptance Scenarios**:
 
@@ -407,6 +408,118 @@ read «ماتمّتش (باتفاق الطرفين)» and offers a make-up; the 
 > the panel's strings in Modern Standard Arabic.)* The labels quoted above now read «لم تتم (باتفاق الطرفين)» (was
 > «ماتمّتش (باتفاق الطرفين)»), «لا يوجد موعد مناسب؟ تواصل مع المعلم ليضيف موعدًا» (was «مفيش ميعاد مناسب») and «اطلب
 > استرداد المبلغ» (was «اطلب استرجاع فلوسي»). Code names stay.
+
+---
+
+### User Story 10 - A student books several weekly times and the teacher confirms them (Priority: P1)
+
+*(Added 2026-12-02, SRS DEC-121, DEC-122; ADR 0028.)* With the assessment the student chooses one to the track's cap
+(default 7) of the teacher's free regular weekly times, never two on one day in the teacher's zone; they are held from
+the booking. The offer confirms them or removes some. A month is four sessions per weekly time, on both tracks.
+
+**Why this priority**: The owner, 2026-12-01 («من ميعاد ل 7 مواعيد / مينفعش ميعادين في نفس اليوم / في دفعة لوحدها»)
+and his answers of 2026-12-02 (`ejazah-tools\track2\b-mw\owner-decisions.md` §A, §B).
+
+**Independent Test**: Book an assessment with three times (one same-day pair refused); the teacher removes one in the
+offer and it is freed at once; the months and amounts follow 4 × N.
+
+**Acceptance Scenarios**:
+
+1. **Given** a teacher with free regular times on Sunday, Tuesday and Thursday, **When** the student books the
+   assessment with all three, **Then** three holds of one group are placed and each time is refused to other students;
+   the assessment is one session on the earliest chosen time after the lead.
+2. **Given** two times on the same day in the teacher's zone, **When** the student books them, **Then**
+   `CONFLICT` `weekly_times_same_day`, nothing written.
+3. **Given** a teacher with free times on two distinct days, **When** the student asks for three, **Then** the sheet
+   offers at most two and the server refuses `weekly_times_above_cap`.
+4. **Given** the booking sheet, **When** it shows the choice, **Then** it says plainly that the times are held now and
+   that the preferred length and session count are information the teacher confirms in the offer.
+5. **Given** an ijazah offer of 40 sessions at 10,000 with the fee 500 (237.50 a session), **When** N = 2, **Then** 5
+   months of 1,900; **When** N = 3, **Then** 2,850, 2,850, 2,850, 950.
+6. **Given** three held times, **When** the teacher's offer removes one, **Then** it is freed at once; the offer never
+   adds or swaps a time; a recitation offer carries at most 4 × N sessions.
+7. **Given** the switch «تعدد المواعيد» off, **When** a booking asks for two times, **Then** `weekly_times_disabled`;
+   running enrollments keep theirs.
+
+---
+
+### User Story 11 - Times are swapped in a subscription, and changed for the next month (Priority: P1)
+
+*(Added 2026-12-02, SRS DEC-123 to DEC-126.)* During a subscription a time is only swapped, by a request the other
+party accepts, inside each session's own month. At a recitation renewal the student may remove a time alone, or ask to
+add or swap one. One open request per enrollment, limited per party.
+
+**Why this priority**: The owner's answers of 2026-12-02 (`owner-decisions.md` §C, §D, §E), «لازم الحتة دي فيها تركيز
+شديد».
+
+**Independent Test**: A swap accepted applies 24 hours later inside each block of the fixed month; the count never
+changes; the next-month removal and an add request; the request limit and its wait.
+
+**Acceptance Scenarios**:
+
+1. **Given** a month running the 1st to the 28th and a Tuesday swapped for a Thursday, **When** the swap applies,
+   **Then** the Tuesday 25th moves to Thursday 26th; swapped for a Sunday, it moves to Sunday 23rd, never 30th.
+2. **Given** a swap accepted on Wednesday with the old session on Thursday and the new day Monday already past in that
+   block, **When** it applies, **Then** that block keeps Thursday and the swap starts from the next block.
+3. **Given** any swap, **When** it applies, **Then** the session count is the same, every date is inside its month, no
+   two sessions share a day, and the old time stays held until the last session still on it ends.
+4. **Given** a request open for 48 hours with no answer, **When** the window ends, **Then** it closes as refused and the
+   proposed time is freed; a suspension pauses the window, which restarts in full on the restore.
+5. **Given** a party with 2 counted requests, **When** it sends a third within 7 days of the second, **Then** it is
+   refused and the button reads «يمكنك إرسال طلب جديد بعد [التاريخ]»; within the first 10 minutes an edit or a
+   withdrawal is not counted.
+6. **Given** a recitation enrollment in its last 7 days with its renewal switch on, **When** the student removes a time,
+   **Then** no request is made, the teacher sees «قلّل الطالب مواعيده للشهر القادم من [3] إلى [2]», and the time is
+   freed when the next month is paid or the renewal lapses.
+7. **Given** an add request still open when the renewal opens, **When** it opens, **Then** the request closes as refused
+   and the renewal opens with the old times.
+8. **Given** the recitation cap lowered to 2 and a student with 3 times who chose nothing, **When** the renewal opens,
+   **Then** the first 2 times in week order from Saturday renew and the third is freed (logged).
+9. **Given** a teacher who deactivates a time a student holds, **When** the renewal opens, **Then** it opens on that
+   time (FR-PROFILE-9 as amended).
+
+---
+
+### User Story 12 - The ijazah track is booked again with no assessment, and the assessment's notes stay with the pair (Priority: P1)
+
+*(Added 2026-12-03, SRS DEC-127, DEC-128.)* A student who held an ijazah-track assessment with a teacher books a later
+ijazah package with that teacher with no assessment, and pays its offer in full or by months. Every offer carries one
+required field, «ملاحظات التقييم», in place of the level, the readiness and the expected length; the notes stay with the
+student–teacher pair and are prefilled, editable, in an offer booked again.
+
+**Why this priority**: The owner's decisions of 2026-12-03 (`ejazah-tools\track2\b-mw\owner-decisions.md` §I 46–48):
+«لا عايزين زي التلاوة»; «عايز حاجات تفيده لما يحب ياخد معاه تاني فيفتكره منها ميضطرش يعمل جلسة تقييم».
+
+**Independent Test**: After a delivered ijazah assessment and its offer, book an ijazah package again with the same
+teacher; the teacher's offer shows the last notes prefilled; pay it by months and in full; turn the switch off and see
+the refusal while the recitation path stays open.
+
+**Acceptance Scenarios**:
+
+1. **Given** a student whose ijazah-track assessment with a teacher was delivered, **When** the student books another
+   ijazah package with that teacher, **Then** the enrollment is confirmed with no order and no gateway call, the
+   programme is `assessment_kind = 'none'` at `awaiting_offer` with no session 1, the teacher's 24 hours run from the
+   booking, and the chat is open.
+2. **Given** a student whose only delivered assessment with the teacher was on recitation, **When** the student books an
+   ijazah package with that teacher again, **Then** `CONFLICT` `assessment_needed`, nothing written.
+3. **Given** an ijazah offer booked again of 40 sessions at 250 = 10,000 EGP with N = 2, **When** the student pays by
+   months, **Then** ⌈40 ÷ 8⌉ = 5 months of 2,000 each, no fee deducted; **When** the student pays in full, **Then**
+   10,000.
+4. **Given** `ijazah_book_again_enabled` off, **When** the student opens the teacher's ijazah package, **Then** the
+   phone hides «احجز مجددًا» and the server refuses a booking again `CONFLICT` `feature_off`, nothing written; one
+   booked before goes on and is paid. **Given** `book_again_enabled` off and `ijazah_book_again_enabled` on, **Then**
+   the ijazah path stays open, and the reverse.
+5. **Given** the teacher's offer form, **When** it is sent with empty notes, blank notes or notes above 1,000
+   characters, **Then** `VALIDATION_FAILED`, nothing written; the field shows its track's hint and «تظهر هذه الملاحظات
+   للطالب.».
+6. **Given** an earlier offer of the pair on the same track with notes, **When** the teacher opens the offer of a
+   package booked again, **Then** the last notes of that track are prefilled and editable; the sent text is the new
+   programme's notes and the earlier programme's notes are unchanged. **Given** the pair's latest notes are on the
+   other track, **Then** only the same track's last notes are prefilled (§I 51).
+7. **Given** an offer sent, **When** the student opens it and an administrator opens the programme, **Then** both see
+   the notes; another teacher or another student is refused as today (both gender directions).
+8. **Given** a programme written before T046 with a level, a readiness and an expected length, **When** the migration
+   runs, **Then** its notes hold the three texts joined by a line break, in that order, and no row is deleted.
 
 ---
 
@@ -478,6 +591,8 @@ read «ماتمّتش (باتفاق الطرفين)» and offers a make-up; the 
   MUST fit inside the reserved weekly time (60 → 30, 45 or 60; 45 → 30 or 45; 30 → 30), each session starting at the
   time's start. The count, the length and the total are frozen from then on; a later change of the teacher's prices
   reaches later offers only (FR-BOOK-14, `003` FR-312 as amended, DEC-93).
+  > *(Note 2026-12-03, SRS DEC-128; FR-794 to FR-797.)* The level, the readiness and the expected length are replaced
+  > by one required field, «ملاحظات التقييم», at most 1,000 characters, kept with the student–teacher pair.
 - **FR-706**: The package's weekly time MUST stay reserved from the assessment until the student cancels, or until
   48 hours (§3.14) after the offer is sent pass with the rest unpaid («ال 48 ساعة دي بتبدأ من وقت عرض الباقة», DEC-94);
   then it is offered to anyone again, and the fee is kept (FR-BOOK-15, research R-505).
@@ -708,6 +823,7 @@ read «ماتمّتش (باتفاق الطرفين)» and offers a make-up; the 
   > release is 210 + 5 × 122.50 = 822.50 and the platform's part 352.50; the fee is not refunded.
   > *(Note 2026-12-01, T035, FR-765: a recitation offer is one month, at most 4 sessions.)* The example becomes
   > 4 × 200 = 800 EGP, the fee 300 (the rest in full 500, 125 a session), 2 sessions taken: the Student 250, the Teacher 0, the platform 550; the excused release's cap 210 + 2 × 87.50 = 385.00.
+  > *(Note 2026-12-02, DEC-122: 4 per weekly time.)*
   > *(Note 2026-12-01, owner Q-m2 re-asked, SRS DEC-119.)* The teacher's dropout releases **nothing** to the teacher:
   > not the assessment, the sessions delivered or the sessions the student missed. The student's refund is unchanged,
   > 1,225; the teacher 0; the platform 1,175. The 822.50 above no longer holds.
@@ -798,6 +914,9 @@ read «ماتمّتش (باتفاق الطرفين)» and offers a make-up; the 
   > every new enrollment's does.
   > *(Note 2026-12-01, the owner's top switches, FR-763.)* While `book_again_enabled` is off it MUST be refused
   > `feature_off`; a programme booked before goes on.
+  > *(Note 2026-12-03, SRS DEC-127; FR-791 to FR-793.)* The ijazah track is booked again the same way, opened only by
+  > an ijazah-track assessment of the pair and behind its own switch, `ijazah_book_again_enabled`;
+  > `book_again_enabled` governs this recitation path only.
 
 **The excused release (added 2026-12-01, owner «ب» on DEC-119's excuse, SRS DEC-120)**
 
@@ -815,6 +934,7 @@ read «ماتمّتش (باتفاق الطرفين)» and offers a make-up; the 
   and a cancelled one MUST NOT be marked; a cancelled one MUST leave the due lists and the teacher's dues.
   > *(Note 2026-12-01, T035, FR-765.)* The example becomes 4 × 200, the fee 300, 2 taken: the cap 210 + 2 × 87.50 =
   > 385.00 (was 822.50).
+  > *(Note 2026-12-02, DEC-122: 4 per weekly time.)*
 
 **The top switches (added 2026-12-01, the owner, typed in B-FA's implementing session: «عايز زرار دايما يفتح الحاجة
 ويقفلها عشان لو لقينا ثغره فحاجة نقفلها», narrowed to one new switch; «الزراير اللي هي محطوطة فوق لوحدها دي يبقى
@@ -832,6 +952,9 @@ read «ماتمّتش (باتفاق الطرفين)» and offers a make-up; the 
   with its other settings, so a booking racing a turn-off either commits whole or is refused with nothing written; a
   programme booked before MUST go on (its offer sent and paid). The free offer's own switches (`freeOffers.start` /
   `.end`) stay as FR-736 words them.
+  > *(Note 2026-12-03, SRS DEC-127; FR-793.)* One more top switch, `ijazah_book_again_enabled`, stands
+  > beside `book_again_enabled` with the same three steps and typed word; `book_again_enabled` then governs the
+  > recitation track only.
   > *(Note 2026-12-01, the switches redesigned; FR-764.)* `programme_enabled` and `recitation_programme_enabled` stay
   > top switches with their typed word; their meaning is now «creating new packages in the track» (FR-764).
 
@@ -859,12 +982,157 @@ DEC-114's, DEC-116's, DEC-119's and DEC-120's notes)**
   weekly time of the enrollment (1 today, so 4), refused `CONFLICT` `recitation_sessions_above_month` with nothing
   written; the teacher's offer read MUST answer that maximum (`offerTerms.maxSessionCount`) so the form shows it
   before a press. The worked example: 4 × 200 = 800 EGP, the fee 300 (the rest in full 500, 125 a session), 2 sessions taken: the Student 250, the Teacher 0, the platform 550; the excused release's cap 210 + 2 × 87.50 = 385.00.
+  *(Note 2026-12-03, `owner-decisions.md` §H 54: a recitation offer carries exactly 4 sessions per weekly time (4 × N), not at most.)*
+
+**Multiple weekly times (added 2026-12-02, SRS DEC-121 to DEC-126, ADR 0028; `owner-decisions.md` §A–§G).**
+
+- **FR-766**: A booking (paid or free assessment, and `bookAgain`) MUST take one to the track's cap (default 7, bounds
+  1–7) of the teacher's free regular weekly times, never two on one day read in the teacher's zone (the slot's stored
+  day), refused `CONFLICT` `weekly_times_same_day` with nothing written; make-up-only times MUST never be offered
+  (DEC-121).
+  *(Note 2026-12-03, `owner-decisions.md` §H 58: a booking, `bookAgain` included, states no preferred session count; the preferred length stays.)*
+- **FR-767**: N MUST be at most the number of distinct days on which the teacher has a free regular time, and at most
+  the track's cap; above either, `CONFLICT` `weekly_times_above_cap` (DEC-121).
+- **FR-768**: Every chosen time MUST be held from the booking, one hold per time, grouped as one checkout (ADR 0028
+  D2); a taken time MUST be refused `SLOT_TAKEN` with its slot id; the group is placed, released and converted
+  together; times of two zones are refused `weekly_times_mixed_zones` (DEC-121, ADR 0028 D5).
+  *(Note 2026-12-03, `owner-decisions.md` §H 58, §H 59: the hold keeps the preferred length only; `slot_holds.preferred_session_count` and its refusal `preferred_count_above_month` are dropped.)*
+- **FR-769**: The booking MUST state plainly which times are held and that the preferred length and session count
+  (optional) are information the teacher confirms in the offer (DEC-121).
+  *(Note 2026-12-03, `owner-decisions.md` §H 58: the preferred session count is removed; the booking states the preferred length only.)*
+- **FR-770**: The assessment MUST be one session on the earliest chosen time after the lead; a free assessment counts
+  once whatever N is (DEC-121).
+- **FR-771**: The offer MUST confirm the times or remove some, each removed time freed at once, and MUST never add or
+  swap one; it shows the student's preferences as information (DEC-121).
+  *(Note 2026-12-03, `owner-decisions.md` §H 58: the student's preferences shown are the length only; the preferred session count is removed on both tracks.)*
+- **FR-772**: A month MUST be four sessions per weekly time on both tracks; the months ⌈count ÷ 4N⌉; a month's amount its
+  sessions × the per-session amount after the fee, the last the remainder (10,000, fee 500, 40 sessions: N = 2 →
+  5 × 1,900; N = 3 → 2,850 three times and 950); a recitation offer at most 4 × N sessions (DEC-122).
+  *(Note 2026-12-03, `owner-decisions.md` §H 54, §H 55: a recitation offer is exactly 4 × N sessions, «at most» becoming «exactly»; a recitation renewal 4 × the next month's N; the ijazah total stays the teacher's.)*
+- **FR-773**: Generation MUST merge the N times in instant order; a pause starts at the next occurrence of any time
+  (ADR 0028 D4).
+- **FR-774**: During a subscription a time MUST only be swapped: either party proposes one of the teacher's free regular
+  times (the replaced time's day counts as free), held until the answer; the other accepts within the answer window
+  (48 hours, §3.14) or it closes as refused and the time is freed (DEC-123).
+- **FR-775**: An accepted swap MUST apply 24 hours (§3.14) after the acceptance, inside each session's own month: the
+  anchor is the month's first session as first generated, never moved; four 7-day blocks in the teacher's zone; each
+  moved session to the new weekday in its own block; a block whose old session or new occurrence is past or under 24
+  hours away keeps the old time; a session with anything open stays; a move outside [anchor, anchor + 28 days) is
+  refused and logged; the count never changes; no money moves (DEC-123).
+- **FR-776**: A time left by a swap MUST stay held, hidden from others, until the last session still on it ends
+  (DEC-123).
+- **FR-777**: A time a student holds (current, a swap's accepted or next month's) MUST never be taken away by the
+  teacher; a deactivation only hides it from new students, and a renewal opens on it (DEC-123, FR-PROFILE-9).
+- **FR-778**: At a recitation renewal, the «الشهر القادم» section MUST show in the last 7 days (§3.14) while the
+  enrollment's renewal switch is on, with the times that renew, any recorded change and the new price in numbers
+  (DEC-124).
+- **FR-779**: The student alone MAY remove a time for the next month, through a quiet link, until the renewal opens;
+  the teacher sees it in the app; the time is freed when the next month is paid or the renewal lapses (DEC-124).
+- **FR-780**: Adding or swapping a time for the next month MUST be a request the teacher answers, the time held
+  meanwhile, sent until 48 hours (§3.14) before the month's last session and open until the renewal opens; still open
+  then, it closes as refused and the renewal opens with the old times; the ijazah track never adds or removes
+  (DEC-124).
+- **FR-781**: A lowered recitation cap MUST apply at the next renewal: the section asks the student to choose; with no
+  choice by the opening, the first times in week order from Saturday are kept and the rest freed, logged; a lowered
+  ijazah cap binds new students only (DEC-121, DEC-124).
+- **FR-782**: One open time request per enrollment (swap and next month together); in the first 10 minutes (§3.14) the
+  sender edits or withdraws it uncounted; after, a withdrawal counts (DEC-125).
+- **FR-783**: Each party MUST have its own count per enrollment: after 2 counted requests of any outcome (§3.14) it
+  waits 7 days (§3.14) from the second, the button faded with «يمكنك إرسال طلب جديد بعد [التاريخ]» (DEC-125).
+- **FR-784**: A request MUST close automatically as refused, the held time freed, when the enrollment ends, on a final
+  ban after the restore window, when the renewal switch is turned off (next-month requests), or when the teacher
+  deactivates the proposed time («الموعد لم يعد متاحًا»); a suspension pauses the window, which restarts in full on the
+  restore (DEC-125).
+- **FR-785**: The administrator MUST see every request and its outcome, cancel an open one and return one to a party's
+  count, each with a reason, audited (DEC-125).
+- **FR-786**: Every list of times MUST show only times that pass every rule: the student's own current times faded and
+  untappable, others hidden; the teacher's schedule marks a time held for a request «محجوز مؤقتًا – طلب في انتظار
+  الرد» (DEC-125).
+- **FR-787**: Four switches, default on, MUST stand in the settings page's top «منطقة الخطر»: «تعدد المواعيد» and the
+  shaded group «تغيير المواعيد» (add, swap, remove); off, the action is hidden and the server refuses new ones, open
+  requests run to their end, and running enrollments keep their N (DEC-121, DEC-124, DEC-126).
+- **FR-788**: Every settings change MUST take three steps: a confirm, the typed word, and the old → new value with the
+  mandatory reason (DEC-126).
+- **FR-789**: The next-month cut-off hours MUST stay below the section's days × 24; a change of either breaking it is
+  refused `CONFLICT` `next_month_cutoff_outside_window` (DEC-124).
+- **FR-790**: Each time-request write MUST be rate limited per caller (10 per 3,600 s) and each administrator action
+  per administrator (30 per 3,600 s); their explanation says they are against automated use or an attack, not people;
+  the user's refusal line reads «حاولت عدة مرات، حاول بعد قليل» (DEC-125; the owner's answer of 2026-12-02).
+
+**The ijazah track booked again, and the assessment's notes (added 2026-12-03, SRS DEC-127, DEC-128; the owner's
+decisions of 2026-12-03, `owner-decisions.md` §I 46–48; `tasks.md` T046)**
+
+- **FR-791**: A later ijazah-track package with the same teacher MUST be booked with no assessment as FR-761 books a
+  recitation one: the hold confirmed into the enrollment with no order and no gateway call, the programme
+  `assessment_kind = 'none'` at `awaiting_offer` with no session 1, the teacher's 24 hours from the booking, the chat
+  open, one to the track's cap of weekly times (FR-766), under `rate_limit_payment_initiation` (FR-760), at the rates in
+  force at the booking (FR-746), `ijazah_half_release_percent` included, exactly as the free ijazah booking reads them:
+  it is a new ijazah programme (the reviewer's ruling of 2026-12-03, B-MW's review session). It MUST be allowed only when
+  the teacher held an assessment with the student on the ijazah track (a programme of the pair on that track whose
+  session 1, or its make-up, was delivered); otherwise `CONFLICT` `assessment_needed`, nothing written (DEC-127 A1).
+  The recitation path keeps FR-761's rule unchanged.
+- **FR-792**: The offer of an ijazah package booked again MUST allow both plans, in full or by months. With no
+  assessment fee to deduct, by months the total is spread by FR-772's rule with the fee 0: 40 sessions × 250 =
+  10,000 EGP, N = 2 → ⌈40 ÷ 8⌉ = 5 months of 2,000; in full, 10,000. The releases follow today's rules for a `none`
+  programme unchanged (T027) (DEC-127 A2).
+- **FR-793**: `ijazah_book_again_enabled` (§3.14, 0 or 1, default 1) MUST be a top switch beside `book_again_enabled`,
+  in the same group, named by `settings.list` (`topSwitches`), explained in a window and turned on and off with
+  FR-763's three steps and typed word, checked on the server. Off: the profile's book-again answer for the ijazah track
+  MUST be false and an ijazah-track `booking.programme.bookAgain` MUST be refused `CONFLICT` `feature_off`, the switch
+  read under the booking's locks with its other settings, so a booking racing a turn-off either commits whole or is
+  refused with nothing written; a programme booked before MUST go on (its offer sent and paid). `book_again_enabled`
+  MUST then govern the recitation track only; neither switch reads the other (DEC-127 A3).
+  > *(2026-12-03, the strings approved by the owner's «موافق», `owner-decisions.md` §I 50; the English to match.)*
+  > The labels: `book_again_enabled` «حجز باقة تسميع جديدة مع المعلم نفسه دون جلسة تقييم» ("Booking a new recitation
+  > package with the same teacher with no assessment session"); `ijazah_book_again_enabled` «حجز باقة إجازة جديدة مع
+  > المعلم نفسه دون جلسة تقييم» ("Booking a new ijazah package with the same teacher with no assessment session").
+  > The new switch's window, four lines:
+  > 1. «يسمح للطالب الذي حضر جلسة تقييم في مسار الإجازة مع معلم من قبل بأن يحجز باقة إجازة جديدة مع المعلم نفسه دون
+  >    جلسة تقييم جديدة، وتُحجز له المواعيد الأسبوعية التي اختارها إلى أن يدفع.» ("Lets a student who has already
+  >    attended an ijazah-track assessment session with a teacher book a new ijazah package with the same teacher with
+  >    no new assessment session; the weekly times they chose are held for them until they pay.")
+  > 2. «عند الإيقاف: يختفي زر «احجز مجددًا» لباقات الإجازة من التطبيق، ويرفض الخادم أي حجز جديد بهذه الطريقة.» ("When
+  >    turned off: the «Book again» button for ijazah packages disappears from the app, and the server refuses any new
+  >    booking made this way.")
+  > 3. «الحجز الذي تم قبل الإيقاف يبقى كما هو، ويستطيع الطالب أن يدفعه.» ("A booking made before it was turned off
+  >    stays as it is, and the student can pay it.")
+  > 4. «عند التشغيل: يظهر الزر مرة أخرى لكل طالب حضر جلسة تقييم إجازة مع المعلم.» ("When turned on: the button shows
+  >    again for every student who attended an ijazah assessment session with the teacher.")
+  >
+  > In the old switch's window, «موعد المعلم الأسبوعي» becomes «المواعيد الأسبوعية التي اختارها» ("The teacher's
+  > weekly time is held" becomes "The weekly times they chose are held").
+- **FR-794**: Every offer (FR-705), on both tracks, MUST carry one field, `assessmentNotes` («ملاحظات التقييم»),
+  replacing the level, the readiness and the expected length: trimmed, required, 1 to 1,000 characters, not blank;
+  else `VALIDATION_FAILED`, nothing written. The form MUST show its track's hint, ijazah «مثال: مستوى الإتقان، وسلامة
+  المخارج والصفات، وضبط أحكام التجويد، وطلاقة القراءة.», recitation «مثال: قوة الحفظ وثباته، ونوع الأخطاء الغالبة
+  (نسيان أو تشابه أو تجويد)، وسرعة الاستيعاب.», and under the field on both «تظهر هذه الملاحظات للطالب.» (DEC-128).
+- **FR-795**: The notes MUST be shown to the teacher, to the student in the offer and to an administrator on the
+  programme's panel, and to no one else: every read that returns them stays behind today's ownership and visibility
+  guards, attacked in both gender directions (DEC-128).
+- **FR-796**: The notes MUST stay with the student–teacher pair: the teacher's offer read of a programme booked again
+  MUST answer the pair's last notes on the same track (the notes of the pair's programme on that track with the latest
+  `offered_at` whose notes are set, read on the path the book-again rule already reads; the owner's «موافق» on (a),
+  2026-12-03, `owner-decisions.md` §I 51), and the form MUST prefill them, editable; the text sent is the new
+  programme's own and the earlier programmes' notes are unchanged. Notes of the other track are never prefilled. An
+  offer after an assessment starts empty, the owner's words naming the offer booked again only (DEC-128).
+- **FR-797**: The rows written before T046 MUST keep their words: the migration writes each programme's notes from its
+  level, readiness and expected length, the set ones joined by a line break in that order (none set: NULL), stops if
+  a joined text is above 1,000 characters, then drops the three columns; no row is deleted (the old three are test data
+  only, the owner's words). The contracts' `level`, `readiness` and `expectedLength` MUST NOT be removed (R-API-9): kept
+  deprecated, accepted and ignored on input. On output (the reviewer's ruling of 2026-12-03, B-MW's review session):
+  if `contract:snapshot --check` accepts them optional, they are optional and no longer sent; if it refuses, they stay
+  required and deprecated, and `level`, `readiness` and `expectedLength` each carry the notes' text, so an old build
+  parses and shows it. They are removed in a later task, after the store's minimum build moves. Never `--no-verify`
+  and never a hand edit to the snapshot. The migrate on `ijazah_integrity_b` waits for the owner's word typed in the implementing session.
+- **FR-798**: In user text the track's Arabic name MUST be «مسار التسميع», never «التلاوة»; the mobile app's
+  `recitationEnd` «باقة تلاوة» becomes «باقة تسميع» (approved). Code names (`recitation`) stay (DEC-128).
 
 ### Key Entities _(include if feature involves data)_
 
 - **Ijazah-track prices**: a teacher's price per session for 30, 45 and 60 minutes on their ijazah-track package.
 - **Programme**: the ijazah enrollment with its offer (level, readiness, expected length, count, length, total price,
-  sent and frozen times), its rate and 25 % fixed at the assessment, its state (awaiting offer, offered, active, paused,
+  sent and frozen times) *(2026-12-03, FR-794: the level, readiness and expected length are one field, the assessment's
+  notes)*, its rate and 25 % fixed at the assessment, its state (awaiting offer, offered, active, paused,
   closed), and when paused, since when.
 - **Order kind**: on each gateway order, «assessment», «rest in full» or «instalment», and for an instalment its month.
 - **Month**: a numbered month of a programme, its sessions and amount, due when the previous paid month's last session

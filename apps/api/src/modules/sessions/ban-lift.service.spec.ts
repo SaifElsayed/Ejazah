@@ -38,6 +38,8 @@ const slotOf = (n: number) => `0199d0a0-0000-7000-8000-00000000d2${String(n).pad
 interface Row {
   item: EnrollmentPageItem;
   slotId: string;
+  /** 006:T039: the enrollment's current weekly times, when more than its one slot. */
+  slotIds?: readonly string[];
   events: EnrollmentEventEntry[];
   cases: EnrollmentCase[];
   sessions: RestoreSession[];
@@ -174,6 +176,7 @@ function lift() {
           id,
           status: row.item.status,
           slotId: row.slotId,
+          ...(row.slotIds === undefined ? {} : { slotIds: row.slotIds }),
           track: 'recitation',
           timezone: 'Africa/Cairo',
           durationMinutes: 60,
@@ -305,6 +308,15 @@ describe('restoreClosed: the locks, then each enrollment in id order', () => {
         level: 'info',
         fields: { adminId: ADMIN, userId: STUDENT, side: 'student', restored: 3, refused: 0 },
       },
+    ]);
+  });
+
+  // 006:T039 of specs/006-programme (ADR 0028 D6): every weekly time of each enrollment, one call.
+  it('locks every weekly time of each enrollment in the one slots call, id order (006:T039)', async () => {
+    plant(banClosing(1, TEACHER_A, { slotIds: [slotOf(9), slotOf(1)] }), banClosing(2, TEACHER_A));
+    await restoredOf(STUDENT, 'student', [STUDENT, TEACHER_A].sort());
+    expect(journal.filter((entry) => entry.startsWith('slots:'))).toEqual([
+      `slots:${[slotOf(1), slotOf(2), slotOf(9)].join(',')}`,
     ]);
   });
 

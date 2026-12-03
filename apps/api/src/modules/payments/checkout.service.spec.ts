@@ -59,6 +59,7 @@ const PROGRAMME: ProgrammePayTarget = {
   track: 'ijazah_track',
   payByAt: new Date('2026-11-05T08:00:00Z'),
   offerSessionCount: 40,
+  weeklyTimes: 1,
   total_piasters: piasters(1_000_000),
   assessmentKind: 'paid',
   rates: { teacherSharePercent: 70, assessmentTeacherPercent: 70, halfReleasePercent: 25 },
@@ -71,6 +72,7 @@ const RENEW: ProgrammeRenewTarget = {
   track: 'ijazah_track',
   instalmentMonth: 2,
   offerSessionCount: 40,
+  weeklyTimes: 1,
   total_piasters: piasters(1_000_000),
   assessmentKind: 'paid',
   rates: { teacherSharePercent: 70, assessmentTeacherPercent: 70, halfReleasePercent: 25 },
@@ -107,16 +109,24 @@ const settings: SettingsReader = {
 /** A key store with Postgres's visible behaviour: a repeat answers the first outcome. */
 function fakeIdempotency(log: unknown[][]) {
   const stored = new Map<string, JsonValue>();
+  /** 006:T039: the input each key was read with. */
+  const keyed: unknown[] = [];
   let competitor: JsonValue | undefined;
   return {
     stored,
+    keyed,
     /** The next `run` meets a duplicate that committed this outcome first. */
     duplicateFirst(outcome: JsonValue) {
       competitor = outcome;
     },
     service: {
-      completed: async <T extends JsonValue>(request: { key: string; scope: string }) => {
+      completed: async <T extends JsonValue>(request: {
+        key: string;
+        scope: string;
+        input?: unknown;
+      }) => {
         log.push(['key read', request.scope]);
+        keyed.push(request.input);
         return stored.get(`${request.scope}:${request.key}`) as T | undefined;
       },
       run: async <T extends JsonValue>(
@@ -266,6 +276,10 @@ function setUp(world: World = {}) {
   let renewChecks = 0;
   /** 006:T009: what each placement was handed as payments' read of the programme orders. */
   const handed: string[] = [];
+  /** 006:T039: the weekly times each placement was asked. */
+  const asked: (readonly string[])[] = [];
+  // 006:T040 (§H 52 (3)): the preferences handed to the placement.
+  const preferred: unknown[] = [];
   const steps: CheckoutSteps = {
     transaction: async (work) => work({} as Transaction),
     // T175: booking's read through the visibility predicate, as `checkoutHoldStore` reads it.
@@ -274,7 +288,15 @@ function setUp(world: World = {}) {
       return world.visibleName === undefined ? 'الشيخ' : world.visibleName;
     },
     placeHold: async (_tx, who, request, dependencies) => {
-      log.push(['place', who.userId, request.slotId, dependencies.terms.now.toISOString()]);
+      // 006:T039 (rule d): the weekly times asked, one by default.
+      log.push([
+        'place',
+        who.userId,
+        request.slotIds.join(','),
+        dependencies.terms.now.toISOString(),
+      ]);
+      asked.push(request.slotIds);
+      preferred.push(request.preferences);
       // 006:T009: payments' read of the student's payable programme orders, handed in.
       handed.push(typeof dependencies.programmeOrders);
       const outcomes = world.placements ?? [heldAnswer];
@@ -406,7 +428,9 @@ function setUp(world: World = {}) {
     assessmentOrderOf: async (_tx, enrollmentId) => {
       log.push(['assessment order', enrollmentId]);
       if (world.assessmentOrderMissing === true) {
-        throw new Error(`Enrollment ${enrollmentId} has no processed assessment order with its rate`);
+        throw new Error(
+          `Enrollment ${enrollmentId} has no processed assessment order with its rate`,
+        );
       }
       return world.assessmentOrder ?? ASSESSMENT_ORDER;
     },
@@ -515,6 +539,8 @@ function setUp(world: World = {}) {
     recipientsAsked,
     readers,
     handed,
+    asked,
+    preferred,
   };
 }
 
@@ -1271,6 +1297,18 @@ describe('programme.pay: the first payment of the rest, in full or a month (006:
     expect(inserted.map(({ gross_piasters }) => gross_piasters)).toEqual([95_240]);
   });
 
+  it('006:T040 red first (§H 52 (1)): pays month 1 over 2 weekly times as 8 × 237.50 = 1,900 EGP of the 9,500 rest', async () => {
+    const { service, inserted } = setUp({ programme: { weeklyTimes: 2 } });
+    await service.programmePay(student, payRest('monthly'), log);
+    expect(inserted.map(({ gross_piasters }) => gross_piasters)).toEqual([190_000]);
+  });
+
+  it('006:T040 red first (§H 52 (1)): pays month 1 over 3 weekly times as 12 × 237.50 = 2,850 EGP', async () => {
+    const { service, inserted } = setUp({ programme: { weeklyTimes: 3 } });
+    await service.programmePay(student, payRest('monthly'), log);
+    expect(inserted.map(({ gross_piasters }) => gross_piasters)).toEqual([285_000]);
+  });
+
   it('006:T027 red first: pays month 1 of an offer of 3 sessions as the whole rest: 750 − 500 = 250 EGP (the remainder rule)', async () => {
     const { service, inserted } = setUp({
       programme: { offerSessionCount: 3, total_piasters: piasters(75_000) },
@@ -1388,7 +1426,11 @@ describe('programme.pay: the first payment of the rest, in full or a month (006:
         ['in_full', 950_000],
         ['monthly', 95_000],
       ] as const) {
-        const { service, inserted, log: steps } = setUp({
+        const {
+          service,
+          inserted,
+          log: steps,
+        } = setUp({
           programme: { assessmentKind, total_piasters: piasters(950_000) },
           assessmentOrderMissing: true,
         });
@@ -1585,7 +1627,11 @@ describe('programme.renew: the next month by hand (006:T016; FR-713a, FR-715, FR
 
   it('006:T027 red first: renews a free or no-assessment programme with no fee and no assessment order read: 950 a month of 9,500', async () => {
     for (const assessmentKind of ['free', 'none'] as const) {
-      const { service, inserted, log: steps } = setUp({
+      const {
+        service,
+        inserted,
+        log: steps,
+      } = setUp({
         renew: { assessmentKind, total_piasters: piasters(950_000) },
         assessmentOrderMissing: true,
       });
@@ -1601,6 +1647,25 @@ describe('programme.renew: the next month by hand (006:T016; FR-713a, FR-715, FR
     });
     await service.programmeRenew(student, renew(), log);
     expect(inserted.map(({ gross_piasters }) => gross_piasters)).toEqual([47_600]);
+  });
+
+  it('006:T040 red first (§H 52 (1)): over 2 weekly times the 9,500 rest is 5 months of 1,900: month 5 is 1,900 and month 6 is refused', async () => {
+    const { service, inserted } = setUp({ renew: { instalmentMonth: 5, weeklyTimes: 2 } });
+    await service.programmeRenew(student, renew(), log);
+    expect(inserted.map(({ gross_piasters }) => gross_piasters)).toEqual([190_000]);
+    const past = setUp({ renew: { instalmentMonth: 6, weeklyTimes: 2 } });
+    await expect(past.service.programmeRenew(student, renew(), log)).rejects.toThrow(RangeError);
+    expect(past.inserted).toEqual([]);
+  });
+
+  it('006:T040 red first (§H 52 (1)): over 3 weekly times months 2 and 3 are 2,850 and month 4 the remainder 950', async () => {
+    const months: number[] = [];
+    for (const instalmentMonth of [2, 3, 4]) {
+      const { service, inserted } = setUp({ renew: { instalmentMonth, weeklyTimes: 3 } });
+      await service.programmeRenew(student, renew(), log);
+      months.push(...inserted.map(({ gross_piasters }) => Number(gross_piasters)));
+    }
+    expect(months).toEqual([285_000, 285_000, 95_000]);
   });
 
   it('red first: «change card»: a ticked consent is kept on the order and the gateway asked to save the card', async () => {
@@ -1752,5 +1817,71 @@ describe('checkout.current shows a payable programme order (006:T009, Q-C2 (a), 
   it('answers no programme order when none is payable', async () => {
     const { service } = setUp({ current: null });
     await expect(service.current(student)).resolves.toEqual({});
+  });
+});
+
+// 006:T039 (B-MW lane c1; FR-766; ADR 0028 D2): `checkout.hold` asks the placement for every weekly
+// time named, the old `slotId` read as one; one time is keyed as the old request was, so a retry
+// across the change answers the first outcome.
+describe('checkout.hold: the weekly times (006:T039)', () => {
+  const SECOND = id(41);
+
+  it('asks the placement for every time named, keyed on them', async () => {
+    const { service, asked, idempotency } = setUp();
+    await service.hold(student, {
+      packageId: PACKAGE,
+      slotIds: [SLOT, SECOND],
+      idempotencyKey: KEY,
+    });
+    expect(asked).toEqual([[SLOT, SECOND]]);
+    expect(idempotency.keyed).toEqual([{ packageId: PACKAGE, slotIds: [SLOT, SECOND] }]);
+  });
+
+  it('reads the old slotId as one time, and keys one time as the old request', async () => {
+    const { service, asked, idempotency } = setUp();
+    await service.hold(student, holdInput);
+    await service.hold(student, {
+      packageId: PACKAGE,
+      slotIds: [SLOT],
+      idempotencyKey: 'another-key',
+    });
+    expect(asked).toEqual([[SLOT], [SLOT]]);
+    expect(idempotency.keyed).toEqual([
+      { packageId: PACKAGE, slotId: SLOT },
+      { packageId: PACKAGE, slotId: SLOT },
+    ]);
+  });
+});
+
+// 006:T040 (B-MW lane d; owner-decisions §H 52 (3), Q-d2 (a)): `checkout.hold` hands the student's
+// optional preferences to the placement, which writes them on the lead hold; they are keyed with the
+// times, and a request without them is keyed as before.
+describe('checkout.hold: the student’s preferences (006:T040, §H 52 (3))', () => {
+  const SECOND = id(41);
+
+  // 006:T042 (rule d; §H 58): the count preference is dropped.
+  it('red first: hands the preferences to the placement and keys them with the times', async () => {
+    const { service, preferred, idempotency } = setUp();
+    await service.hold(student, {
+      packageId: PACKAGE,
+      slotIds: [SLOT, SECOND],
+      preferences: { durationMinutes: 45 },
+      idempotencyKey: KEY,
+    });
+    expect(preferred).toEqual([{ durationMinutes: 45 }]);
+    expect(idempotency.keyed).toEqual([
+      {
+        packageId: PACKAGE,
+        slotIds: [SLOT, SECOND],
+        preferences: { durationMinutes: 45 },
+      },
+    ]);
+  });
+
+  it('hands none and keys as before when none is stated', async () => {
+    const { service, preferred, idempotency } = setUp();
+    await service.hold(student, holdInput);
+    expect(preferred).toEqual([undefined]);
+    expect(idempotency.keyed).toEqual([{ packageId: PACKAGE, slotId: SLOT }]);
   });
 });

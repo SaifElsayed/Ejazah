@@ -9,6 +9,11 @@
 //
 // 006:T001 (ADR 0024, specs/006-programme/data-model.md): `programmes` and `programme_requests`; their
 // checks and the partial unique on an open item live in the migration (ERD section 15 rules 76 to 81).
+//
+// 006:T036 (B-MW; ADR 0028; ERD changelog rows 93 to 96): `enrollment_slots` and
+// `enrollment_time_requests`, `slot_holds.group_id` with the per-student unique moved to the group's
+// lead hold, and the programme's two preferences; their checks, partial uniques, trigger and revoked
+// privileges live in the migration (ERD section 15 rules 95 to 100).
 
 // A checkout reservation with a TTL (FR-BOOK-9). NULL `released_at` means active, even past
 // `expires_at`: at most one active hold per slot and per student (T066, ADR 0010 D1, D6).
@@ -37,16 +42,30 @@ model SlotHold {
   releaseReason HoldReleaseReason? @map("release_reason")
   createdAt     DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt     DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  // 006:T036 (B-MW; ADR 0028 D2; ERD changelog row 95, §15 rule 96): the checkout's group, the lead
+  // hold's id; a single hold is its own group. A hold inserted with none is made its own group by the
+  // migration's trigger (`slot_holds_own_group`), so the column has no default the schema can state.
+  // One active group per student: the per-student unique sits on the lead hold (`id = group_id`).
+  groupId       String             @default(dbgenerated()) @map("group_id") @db.Uuid
+  // 006:T040 (B-MW lane d; owner-decisions §H 52 (3), Q-d2 (a); ERD changelog row 98, §15 rule 102):
+  // the student's preferences at `checkout.hold`, on a programme package's lead hold only, copied to
+  // the programme when it starts; information only, the length 30, 45 or 60. 006:T042 (§H 58; ERD
+  // changelog row 99): the count preference dropped.
+  preferredDurationMinutes Int? @map("preferred_duration_minutes") @db.SmallInt
 
   slot       AvailabilitySlot @relation(fields: [slotId], references: [id])
   package    Package          @relation(fields: [packageId], references: [id])
   student    User             @relation(fields: [studentUserId], references: [id])
   enrollment Enrollment?      @relation(fields: [enrollmentId], references: [id], onDelete: Restrict)
+  // 006:T036: the lead hold of this hold's group, and the holds of the group a lead heads.
+  group      SlotHold         @relation("SlotHoldGroup", fields: [groupId], references: [id], onDelete: Restrict)
+  groupHolds SlotHold[]       @relation("SlotHoldGroup")
 
   @@index([slotId])
   @@index([packageId])
   @@index([studentUserId])
   @@index([enrollmentId])
+  @@index([groupId])
   @@map("slot_holds")
 }
 
@@ -123,6 +142,10 @@ model Enrollment {
   // 006:T024 (B-FA; ADR 0027): the programme's copied track, held to the enrollment's by the
   // composite foreign key; a back-relation only.
   trackedProgrammes Programme[]       @relation("ProgrammeTrack")
+  // 006:T036 (B-MW; ADR 0028 D1, D3): the enrollment's weekly times and its time requests;
+  // `slot_id` above stays as the first time (the booking's), at position 1 of the times.
+  weeklyTimes       EnrollmentSlot[]
+  timeRequests      EnrollmentTimeRequest[]
 
   @@index([studentUserId])
   @@index([teacherUserId])
@@ -150,13 +173,18 @@ model EnrollmentEvent {
   paymentId          String?             @map("payment_id") @db.Uuid
   // The instant of the transaction that recorded the outcome.
   occurredAt         DateTime            @map("occurred_at") @db.Timestamptz(6)
+  // 006:T042 (ERD changelog row 99, §15 rule 104): the weekly time a lowered cap cut at a renewal's
+  // opening, set exactly on `times_cut_at_renewal`.
+  slotId             String?             @map("slot_id") @db.Uuid
   createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  enrollment Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  payment    Payment?   @relation(fields: [paymentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  enrollment Enrollment        @relation(fields: [enrollmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  payment    Payment?          @relation(fields: [paymentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  slot       AvailabilitySlot? @relation(fields: [slotId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@index([enrollmentId])
   @@index([paymentId])
+  @@index([slotId])
   @@map("enrollment_events")
 }
 
@@ -174,10 +202,10 @@ model Programme {
   // The spec's «pay_by»: the offer's time + `programme_pay_rest_hours` (48), set at the offer
   // (R-505).
   payByAt        DateTime?      @map("pay_by_at") @db.Timestamptz(6)
-  // The teacher's words at the offer, 1 to 500 characters each.
-  level          String?
-  readiness      String?
-  expectedLength String?        @map("expected_length")
+  // 006:T046 (SRS DEC-128; ERD changelog row 97, §15 rule 101): the teacher's «ملاحظات التقييم» at
+  // the offer, 1 to 1,000 characters, not blank, replacing the level, the readiness and the expected
+  // length (back-filled from them, then dropped).
+  assessmentNotes String?       @map("assessment_notes")
   // Set once, at the offer; set in every state from `offered` to `paused` (rule 76).
   offeredAt      DateTime?      @map("offered_at") @db.Timestamptz(6)
   // ⌈N ÷ 4⌉, set at the offer (R-507).
@@ -235,6 +263,11 @@ model Programme {
   // 93 as amended): the teacher's renewal switch of this enrollment, read on a recitation programme
   // only; on by default; a renewal's programme copies the one it renews.
   renewalEnabled           Boolean      @default(true) @map("renewal_enabled")
+  // 006:T036 (B-MW; SRS DEC-121; the owner's Q-9; ERD changelog row 96, §15 rule 100): the length
+  // and the session count the student prefers, stated at the booking, information only for the
+  // teacher's offer and never binding; the length 30, 45 or 60, optional. 006:T042 (§H 58; ERD
+  // changelog row 99): the count preference dropped.
+  preferredDurationMinutes Int?         @map("preferred_duration_minutes") @db.SmallInt
 
   enrollment      Enrollment           @relation(fields: [enrollmentId], references: [id])
   enrollmentTrack Enrollment           @relation("ProgrammeTrack", fields: [enrollmentId, track], references: [id, snapshotTrack], onDelete: Restrict, onUpdate: Cascade)
@@ -313,4 +346,100 @@ model FreeAssessmentOffer {
   @@index([startedBy])
   @@index([endedBy])
   @@map("free_assessment_offers")
+}
+
+// 006:T036 (B-MW; ADR 0028 D1; SRS DEC-121, DEC-123; ERD changelog row 93, §15 rule 95): one row per
+// weekly time of an enrollment, one to seven. `day_of_week` is copied from the slot at the booking
+// (the slot's stored day, the teacher's zone), so «never two on one day» is a partial unique over the
+// times not replaced, in the migration. A time left by an accepted swap keeps its row with
+// `replaced_at`. `enrollments.slot_id` stays as the first time, back-filled here at position 1. The
+// day's and the position's ranges, the partial unique and the revoked DELETE and TRUNCATE live in the
+// migration.
+model EnrollmentSlot {
+  id           String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  enrollmentId String    @map("enrollment_id") @db.Uuid
+  slotId       String    @map("slot_id") @db.Uuid
+  // 0-6 with 0 = Sunday, the slot's own day (rule 95).
+  dayOfWeek    Int       @map("day_of_week") @db.SmallInt
+  // The order the student sees, 1 to 7 (rule 95).
+  position     Int       @db.SmallInt
+  // Set when an accepted swap or the next month left this time; the row is kept (rule 95).
+  replacedAt   DateTime? @map("replaced_at") @db.Timestamptz(6)
+  // A replaced time stays held, hidden from others, until the last session still on it ends;
+  // set only on a replaced row (rule 95; ADR 0028 D1, named held_until_at by ERD §0, Q-a1 (a)).
+  heldUntilAt  DateTime? @map("held_until_at") @db.Timestamptz(6)
+  // 006:T042 (ERD changelog row 99; owner-decisions §H 59 (1)): the student's next-month removal or
+  // kept-times choice: the end of the month's last held session at the choice; the time stays current
+  // until then and the renewal does not carry it.
+  leavesAt     DateTime? @map("leaves_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  enrollment   Enrollment              @relation(fields: [enrollmentId], references: [id], onDelete: Restrict)
+  slot         AvailabilitySlot        @relation(fields: [slotId], references: [id], onDelete: Restrict)
+  timeRequests EnrollmentTimeRequest[]
+
+  @@index([enrollmentId])
+  @@index([slotId])
+  @@map("enrollment_slots")
+}
+
+// 006:T036 (B-MW; ADR 0028 D3; SRS DEC-123 to DEC-125; ERD changelog row 94, §15 rules 97 to 99): one
+// row per time request: the enrollment, the party who sent it, its kind, the time it replaces (a
+// swap's), the slot it proposes (held while open), its state, the answer deadline (paused by a
+// suspension), the counted flag and the administrator's return. A party's count is derived from the
+// rows, never stored (R-DB-4). One open request per enrollment (a partial unique), the replaced time
+// exactly on a swap's kinds, the close's instant exactly once not open, the return's three columns
+// together, and the revoked DELETE and TRUNCATE live in the migration.
+model EnrollmentTimeRequest {
+  id                       String           @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  enrollmentId             String           @map("enrollment_id") @db.Uuid
+  sentBy                   Role             @map("sent_by")
+  kind                     TimeRequestKind
+  // The weekly time a `swap` or `next_swap` replaces; NULL exactly on `next_add` (rule 98).
+  replacedEnrollmentSlotId String?          @map("replaced_enrollment_slot_id") @db.Uuid
+  proposedSlotId           String           @map("proposed_slot_id") @db.Uuid
+  state                    TimeRequestState
+  // The end of the window to answer; paused by a party's suspension and restarted in full on the
+  // restore (SRS DEC-125).
+  answerDueAt              DateTime?        @map("answer_due_at") @db.Timestamptz(6)
+  // When a party's suspension paused the window, while it is paused.
+  pausedAt                 DateTime?        @map("paused_at") @db.Timestamptz(6)
+  // Whether it counts toward its sender's requests before the wait: not a withdrawal within the
+  // grace minutes (SRS DEC-125).
+  isCounted                Boolean          @default(true) @map("is_counted")
+  // Set exactly once the request is no longer open (rule 98).
+  closedAt                 DateTime?        @map("closed_at") @db.Timestamptz(6)
+  // 006:T042 (ERD changelog row 99, §15 rule 103): why it closed, agreeing with `state`; NULL on the
+  // rows closed before.
+  closeCause               TimeRequestCloseCause? @map("close_cause")
+  // Finding 3 (a1) (ERD changelog row 100, §15 rule 105): an accepted next-month request undone by the
+  // student's removal of the time it added, and why; set together, only on an accepted `next_add` or
+  // `next_swap`. The row stays `accepted` (rules 98 and 103 unchanged).
+  undoneAt                 DateTime?        @map("undone_at") @db.Timestamptz(6)
+  undoCause                TimeRequestUndoCause? @map("undo_cause")
+  // §H 67 (ERD changelog row 101, §15 rule 106): the accepted `next_swap` a `next_return` returns
+  // from; set exactly on a `next_return`.
+  returnsRequestId         String?          @map("returns_request_id") @db.Uuid
+  // An administrator's return of the request to its sender's count, with a reason, audited; the
+  // three set together (rule 98).
+  returnedAt               DateTime?        @map("returned_at") @db.Timestamptz(6)
+  returnedByAdminId        String?          @map("returned_by_admin_id") @db.Uuid
+  returnReason             String?          @map("return_reason")
+  createdAt                DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  enrollment             Enrollment       @relation(fields: [enrollmentId], references: [id], onDelete: Restrict)
+  replacedEnrollmentSlot EnrollmentSlot?  @relation(fields: [replacedEnrollmentSlotId], references: [id], onDelete: Restrict)
+  proposedSlot           AvailabilitySlot @relation(fields: [proposedSlotId], references: [id], onDelete: Restrict)
+  returnedByAdmin        AdminUser?       @relation(fields: [returnedByAdminId], references: [id], onDelete: Restrict)
+  returnsRequest         EnrollmentTimeRequest? @relation("TimeRequestReturn", fields: [returnsRequestId], references: [id], onDelete: Restrict)
+  returnRequests         EnrollmentTimeRequest[] @relation("TimeRequestReturn")
+
+  @@index([enrollmentId])
+  @@index([replacedEnrollmentSlotId])
+  @@index([proposedSlotId])
+  @@index([returnedByAdminId])
+  @@index([returnsRequestId])
+  @@map("enrollment_time_requests")
 }

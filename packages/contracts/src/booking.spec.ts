@@ -7,7 +7,14 @@
 // local time alone (R-TIME-6), computed by FR-368's rule from now (FR-386).
 import { describe, expect, it } from 'vitest';
 
-import { bookingSlot, bookingSlotsInput, bookingSlotsOutput, sessionPreview } from './booking.js';
+import {
+  bookingSlot,
+  bookingSlotsInput,
+  bookingSlotsOutput,
+  MAX_WEEKLY_TIMES,
+  sessionPreview,
+  weeklyTimesRefusal,
+} from './booking.js';
 
 const ids = {
   package: '0199d0a0-0000-7000-8000-0000000000a1',
@@ -66,16 +73,20 @@ describe('a session preview (FR-386, R-TIME-6)', () => {
 
 describe('booking.slots output (FR-350, FR-386)', () => {
   it('answers the teacher’s zone and each offerable slot with its first and last session', () => {
-    const output = { teacherTimezone: 'Africa/Cairo', slots: [slot] };
+    const output = { teacherTimezone: 'Africa/Cairo', slots: [slot], maxWeeklyTimes: 1 };
     expect(bookingSlotsOutput.parse(output)).toEqual(output);
   });
 
   it('answers no slot as an empty list, never as nothing', () => {
-    const empty = { teacherTimezone: 'Africa/Cairo', slots: [] };
+    const empty = { teacherTimezone: 'Africa/Cairo', slots: [], maxWeeklyTimes: 0 };
     expect(bookingSlotsOutput.parse(empty)).toEqual(empty);
-    expect(bookingSlotsOutput.safeParse({ teacherTimezone: 'Africa/Cairo' }).success).toBe(false);
-    expect(bookingSlotsOutput.safeParse({ slots: [] }).success).toBe(false);
-    expect(bookingSlotsOutput.safeParse({ teacherTimezone: '', slots: [] }).success).toBe(false);
+    expect(
+      bookingSlotsOutput.safeParse({ teacherTimezone: 'Africa/Cairo', maxWeeklyTimes: 0 }).success,
+    ).toBe(false);
+    expect(bookingSlotsOutput.safeParse({ slots: [], maxWeeklyTimes: 0 }).success).toBe(false);
+    expect(
+      bookingSlotsOutput.safeParse({ teacherTimezone: '', slots: [], maxWeeklyTimes: 0 }).success,
+    ).toBe(false);
   });
 
   it('refuses a slot the database would refuse (ERD §15 rules 37 and 38)', () => {
@@ -105,10 +116,49 @@ describe('booking.slots output (FR-350, FR-386)', () => {
       teacherTimezone: 'Africa/Cairo',
       teacherUserId: ids.teacher,
       slots: [{ ...slot, isActive: true, heldBy: ids.teacher, enrollmentId: ids.package }],
+      maxWeeklyTimes: 1,
     });
     expect(parsed).not.toHaveProperty('teacherUserId');
     for (const key of ['isActive', 'heldBy', 'enrollmentId']) {
       expect(parsed.slots[0]).not.toHaveProperty(key);
     }
+  });
+});
+
+// 006:T039 (B-MW lane c1; SRS DEC-121; FR-766, FR-767): the most weekly times the sheet offers, and
+// the booking's four new `CONFLICT` causes.
+describe('booking.slots answers the most weekly times (006:T039)', () => {
+  it('answers `maxWeeklyTimes`, one to seven', () => {
+    for (const maxWeeklyTimes of [1, 3, 7]) {
+      const output = { teacherTimezone: 'Africa/Cairo', slots: [slot], maxWeeklyTimes };
+      expect(bookingSlotsOutput.parse(output)).toEqual(output);
+    }
+    for (const maxWeeklyTimes of [-1, 8, 1.5]) {
+      expect(
+        bookingSlotsOutput.safeParse({ teacherTimezone: 'Africa/Cairo', slots: [], maxWeeklyTimes })
+          .success,
+      ).toBe(false);
+    }
+  });
+
+  it('parses an answer without it, as an older server sends (read as one time)', () => {
+    const output = { teacherTimezone: 'Africa/Cairo', slots: [slot] };
+    expect(bookingSlotsOutput.parse(output)).toEqual(output);
+  });
+
+  it('answers zero when no time is free', () => {
+    const output = { teacherTimezone: 'Africa/Cairo', slots: [], maxWeeklyTimes: 0 };
+    expect(bookingSlotsOutput.parse(output)).toEqual(output);
+  });
+
+  // 006:T042 (§H 58, red first): `preferred_count_above_month` removed with the count preference.
+  it('names the causes a booking of several times is refused with', () => {
+    expect(weeklyTimesRefusal.options).toEqual([
+      'weekly_times_same_day',
+      'weekly_times_above_cap',
+      'weekly_times_disabled',
+      'weekly_times_mixed_zones',
+    ]);
+    expect(MAX_WEEKLY_TIMES).toBe(7);
   });
 });

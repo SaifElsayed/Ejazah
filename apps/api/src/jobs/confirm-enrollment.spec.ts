@@ -15,6 +15,7 @@
 // it already holds, over the sessions generation would write, and takes the refusal branch
 // (`slot_unavailable`, a case) when one would overlap, re-holding nothing; the branch converting a
 // still-active hold reads none. Over the real tables: `tests/db-integrity/remedy-reservations.spec.ts`.
+import { addDays } from '@ijazah/time';
 import { describe, expect, it } from 'vitest';
 
 import type { LockedEnrollment } from '../modules/booking/index.js';
@@ -37,6 +38,11 @@ const STUDENT = '019a4a00-0000-7000-8000-000000000004';
 const TEACHER = '019a4a00-0000-7000-8000-000000000005';
 const SLOT = '019a4a00-0000-7000-8000-000000000006';
 const HOLD = '019a4a00-0000-7000-8000-000000000007';
+/** 006:T039: a second weekly time of the enrollment, Sunday 18:00. */
+const SUNDAY_SLOT = '019a4a00-0000-7000-8000-000000000008';
+/** 006:T039: the enrollment's one time when the world names none, Thursday 09:00 (as before T039). */
+const THURSDAY = { slotId: SLOT, dayOfWeek: 4, startTimeLocal: '09:00:00' };
+const SUNDAY = { slotId: SUNDAY_SLOT, dayOfWeek: 0, startTimeLocal: '18:00:00' };
 const PAID_AT = new Date('2026-11-03T07:59:00Z');
 
 const SETTINGS: Record<string, number> = {
@@ -83,6 +89,12 @@ interface World {
    * null when the store holds none.
    */
   shareSetting?: number | null;
+  /**
+   * 006:T039 (ADR 0028 D1): the enrollment's current weekly times, in the student's order; THURSDAY
+   * alone when not named. `window`: the reservations' window generation would cover, when named.
+   */
+  times?: readonly { slotId: string; dayOfWeek: number; startTimeLocal: string }[];
+  window?: { from: Date; to: Date };
 }
 
 interface Recorded {
@@ -219,9 +231,19 @@ function harness(world: World) {
       expect([student, teacher]).toEqual([STUDENT, TEACHER]);
       return world.bookable;
     },
+    // 006:T039: the enrollment's current weekly times (booking's reader).
+    timesOf: async (_tx, enrollmentId) => {
+      expect(enrollmentId).toBe(ENROLLMENT);
+      return (world.times ?? [THURSDAY]).map(({ slotId }) => slotId);
+    },
     rehold: async (_tx, enrollment, terms) => {
       failing('rehold');
-      expect(enrollment).toEqual({ id: ENROLLMENT, slotId: SLOT, studentUserId: STUDENT });
+      expect(enrollment).toEqual({
+        id: ENROLLMENT,
+        slotId: SLOT,
+        slotIds: (world.times ?? [THURSDAY]).map(({ slotId }) => slotId),
+        studentUserId: STUDENT,
+      });
       expect([terms.now, terms.ttlMinutes, terms.graceMinutes]).toEqual([NOW, 10, 5]);
       calls.push('rehold');
     },
@@ -231,8 +253,9 @@ function harness(world: World) {
       publisherOn(_tx)?.afterCommitDo?.(() => void sent.push(`refused ${refusal}`));
     },
     slotOf: async (_tx, slotId) => {
-      expect(slotId).toBe(SLOT);
-      return { dayOfWeek: 4, startTimeLocal: '09:00:00' };
+      const time = (world.times ?? [THURSDAY]).find((one) => one.slotId === slotId);
+      expect(time).toBeDefined();
+      return { dayOfWeek: time?.dayOfWeek ?? -1, startTimeLocal: time?.startTimeLocal ?? '' };
     },
     reservedTimesOf: async (_tx, userIds, window) => {
       calls.push('reserved');
@@ -240,9 +263,10 @@ function harness(world: World) {
       // The four Thursdays generation would write from NOW with a lead of 24 hours; 006:T005: an
       // assessment's one Thursday, for its 30 minutes.
       expect(window).toEqual(
-        world.kind === 'assessment'
-          ? { from: new Date('2026-11-05T07:00:00Z'), to: new Date('2026-11-05T07:30:00Z') }
-          : { from: new Date('2026-11-05T07:00:00Z'), to: new Date('2026-11-26T08:00:00Z') },
+        world.window ??
+          (world.kind === 'assessment'
+            ? { from: new Date('2026-11-05T07:00:00Z'), to: new Date('2026-11-05T07:30:00Z') }
+            : { from: new Date('2026-11-05T07:00:00Z'), to: new Date('2026-11-26T08:00:00Z') }),
       );
       return (world.reserved ?? []).map((time) => ({ remedyId: 'r', sessionId: 's', ...time }));
     },
@@ -256,6 +280,11 @@ function harness(world: World) {
         snapshotDurationMinutes: world.enrollment.snapshotDurationMinutes ?? 60,
         snapshotSlotTimezone: 'Africa/Cairo',
         slot: { dayOfWeek: 4, startTimeLocal: '09:00:00' },
+        // 006:T039 (ADR 0028 D4): every current weekly time, the first one also `slot`.
+        slots: (world.times ?? [THURSDAY]).map(({ dayOfWeek, startTimeLocal }) => ({
+          dayOfWeek,
+          startTimeLocal,
+        })),
       });
       if (plan === undefined || plan.months === undefined) {
         expect([confirmedAt, leadHours]).toEqual([NOW, 24]);
@@ -1251,5 +1280,193 @@ describe('confirm-enrollment: the programme’s payment written (006:T009, Q-C1 
       expect(recorded.programmePaid).toEqual([]);
       expect(recorded.calls).toContain('case duplicate_payment');
     }
+  });
+});
+
+// 006:T039 of specs/006-programme (ADR 0028 D1, D4; SRS DEC-121, FR-BOOK-9): an enrollment of N
+// weekly times. The job reads its current times (booking's reader) under the locks, generates over
+// all of them merged in instant order, reads the reservations over the merged sessions, and the
+// late branch re-holds every time.
+describe('confirm-enrollment: N weekly times (006:T039; ADR 0028 D4)', () => {
+  const twoTimes = [THURSDAY, SUNDAY];
+  const late = { activeHoldId: null, status: 'cancelled' as const };
+
+  it('generates over every current time when the hold is active', async () => {
+    // The harness's `generate` asserts `slots` holds Thursday and Sunday, Thursday as `slot`.
+    expect((await run(paid({ times: twoTimes }))).calls).toEqual([
+      ...PREAMBLE,
+      'confirm',
+      'generate',
+    ]);
+  });
+
+  it('re-holds every time on a late payment, after reading the reservations over the merged sessions', async () => {
+    // From Tuesday 2026-11-03 10:00 Cairo and a lead of 24 hours, the four sessions are Thursday
+    // 11-05 09:00, Sunday 11-08 18:00, Thursday 11-12 09:00 and Sunday 11-15 18:00 (until 19:00).
+    const recorded = await run(
+      paid({
+        enrollment: late,
+        times: twoTimes,
+        window: { from: new Date('2026-11-05T07:00:00Z'), to: new Date('2026-11-15T17:00:00Z') },
+      }),
+    );
+    // The harness's `rehold` asserts the slot ids of both times, in the student's order.
+    expect(recorded.calls).toEqual([
+      ...PREAMBLE,
+      'confirm: no hold',
+      'pair',
+      'reserved',
+      'rehold',
+      'confirm',
+      'generate',
+    ]);
+  });
+
+  it('refuses a late payment whose second time’s session overlaps a reservation', async () => {
+    const recorded = await run(
+      paid({
+        enrollment: late,
+        times: twoTimes,
+        window: { from: new Date('2026-11-05T07:00:00Z'), to: new Date('2026-11-15T17:00:00Z') },
+        // Sunday 2026-11-08 18:00 Cairo, the second time's first session, half reserved.
+        reserved: [
+          { startsAt: new Date('2026-11-08T16:30:00Z'), endsAt: new Date('2026-11-08T17:30:00Z') },
+        ],
+      }),
+    );
+    expect(recorded.calls).toEqual([
+      ...PREAMBLE,
+      'confirm: no hold',
+      'pair',
+      'reserved',
+      'refuse slot_unavailable',
+      'case slot_unavailable',
+    ]);
+  });
+
+  it('generates a paid month over every current time', async () => {
+    const recorded = await run(
+      paid({
+        kind: 'instalment',
+        instalmentMonth: 2,
+        times: twoTimes,
+        enrollment: {
+          status: 'confirmed',
+          activeHoldId: null,
+          confirmed: true,
+          confirmingPaymentId: OTHER_PAYMENT,
+          snapshotSessionCount: 11,
+          programmeState: 'active',
+        },
+        processed: [{ kind: 'instalment', instalmentMonth: 1 }],
+        sessions: [{ sequenceNumber: 5, endsAt: new Date('2026-12-03T08:00:00Z') }],
+      }),
+    );
+    // 006:T040 (SRS DEC-122): two times make a month of 8, so month 2 of the offer's 10 is its last 2.
+    expect(recorded.calls).toContain(
+      'generate 2 from 6 months 2,2 after 2026-12-03T08:00:00.000Z lead 0',
+    );
+  });
+});
+
+// 006:T040 of specs/006-programme (B-MW lane d; SRS DEC-122; FR-BOOK-16's note of 2026-12-02; spec
+// FR-772; ADR 0024 D2's note): a month is four sessions per weekly time, on both tracks, so the job
+// numbers the offer's sessions into months of 4 × N, N the enrollment's current times read under the
+// locks; the months are ⌈count ÷ 4N⌉, the last the remainder.
+describe('confirm-enrollment: a month of 4 × N sessions (006:T040; DEC-122)', () => {
+  const programmeOf = (state: 'offered' | 'active') => ({
+    status: 'confirmed' as const,
+    activeHoldId: null,
+    confirmed: true,
+    confirmingPaymentId: OTHER_PAYMENT,
+    // The offer's 10 sessions and the assessment.
+    snapshotSessionCount: 11,
+    snapshotDurationMinutes: 60,
+    programmeState: state,
+  });
+  const assessment = [{ sequenceNumber: 1, endsAt: new Date('2026-10-29T08:00:00Z') }];
+  const TUESDAY = {
+    slotId: '019a4a00-0000-7000-8000-000000000009',
+    dayOfWeek: 2,
+    startTimeLocal: '09:00:00',
+  };
+  const THREE = [THURSDAY, SUNDAY, TUESDAY];
+
+  it('numbers the rest in full into months of 8 at N = 2: 8 of month 1, 2 of month 2', async () => {
+    const recorded = await run(
+      paid({
+        kind: 'rest_in_full',
+        times: [THURSDAY, SUNDAY],
+        enrollment: programmeOf('offered'),
+        sessions: assessment,
+      }),
+    );
+    expect(recorded.calls).toContain(
+      'generate 10 from 2 months 1,1,1,1,1,1,1,1,2,2 after 2026-11-03T08:00:00.000Z lead 24',
+    );
+  });
+
+  it('generates month 1’s 8 sessions at N = 2', async () => {
+    const recorded = await run(
+      paid({
+        kind: 'instalment',
+        instalmentMonth: 1,
+        times: [THURSDAY, SUNDAY],
+        enrollment: programmeOf('offered'),
+        sessions: assessment,
+      }),
+    );
+    expect(recorded.calls).toContain(
+      'generate 8 from 2 months 1,1,1,1,1,1,1,1 after 2026-11-03T08:00:00.000Z lead 24',
+    );
+  });
+
+  it('generates month 2’s remainder at N = 2: the offer’s last 2 sessions, from 10', async () => {
+    const monthOne = Array.from({ length: 9 }, (_, index) => ({
+      sequenceNumber: index + 1,
+      endsAt: new Date(addDays(new Date('2026-11-01T08:00:00Z'), index)),
+    }));
+    const recorded = await run(
+      paid({
+        kind: 'instalment',
+        instalmentMonth: 2,
+        times: [THURSDAY, SUNDAY],
+        enrollment: programmeOf('active'),
+        processed: [{ kind: 'instalment', instalmentMonth: 1 }],
+        sessions: monthOne,
+      }),
+    );
+    expect(recorded.calls).toContain(
+      'generate 2 from 10 months 2,2 after 2026-11-09T08:00:00.000Z lead 0',
+    );
+  });
+
+  it('holds the whole offer of 10 in month 1 at N = 3 (a month of 12)', async () => {
+    const recorded = await run(
+      paid({
+        kind: 'instalment',
+        instalmentMonth: 1,
+        times: THREE,
+        enrollment: programmeOf('offered'),
+        sessions: assessment,
+      }),
+    );
+    expect(recorded.calls).toContain(
+      'generate 10 from 2 months 1,1,1,1,1,1,1,1,1,1 after 2026-11-03T08:00:00.000Z lead 24',
+    );
+  });
+
+  it('refuses a month past ⌈count ÷ 4N⌉ as duplicate_payment: month 2 of 10 sessions at N = 3', async () => {
+    const recorded = await run(
+      paid({
+        kind: 'instalment',
+        instalmentMonth: 2,
+        times: THREE,
+        enrollment: programmeOf('active'),
+        processed: [{ kind: 'instalment', instalmentMonth: 1 }],
+        sessions: assessment,
+      }),
+    );
+    expect(recorded.calls).toEqual([...PREAMBLE, 'case duplicate_payment', 'mark confirmed']);
   });
 });

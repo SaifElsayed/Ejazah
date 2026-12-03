@@ -37,6 +37,15 @@ export interface CatalogUse {
     tx: Transaction,
     slotId: string,
   ): Promise<{ readonly studentUserId: string; readonly until: Date } | null>;
+  /**
+   * B-MW lane h, Q-h1 (owner-decisions §H 66 (1)): of `slotIds`, each slot a time request awaiting
+   * its answer proposes, with the end of its window (null with none); a slot with none is absent.
+   * One question for the teacher's list.
+   */
+  requestHoldsOf(
+    tx: Transaction,
+    slotIds: readonly string[],
+  ): Promise<ReadonlyMap<string, { readonly until: Date | null }>>;
 }
 
 /** A package's enrollments as `packageEnrollmentCounts` counts them (T018). */

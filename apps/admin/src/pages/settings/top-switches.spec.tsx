@@ -51,9 +51,11 @@ const numberOf = (key: string, value: number, unit: string) => ({
 const IJAZAH = 'programme_enabled';
 const RECITATION = 'recitation_programme_enabled';
 const BOOK_AGAIN = 'book_again_enabled';
-const TOP = [IJAZAH, RECITATION, BOOK_AGAIN];
+// 006:T046 (FR-793; the owner's A3): the ijazah track's own bookAgain switch.
+const IJAZAH_BOOK_AGAIN = 'ijazah_book_again_enabled';
+const TOP = [IJAZAH, RECITATION, BOOK_AGAIN, IJAZAH_BOOK_AGAIN];
 
-/** Ijazah creation on, recitation creation off, bookAgain on, beside four other settings. */
+/** Ijazah creation on, recitation creation off, both bookAgain switches on, beside four other settings. */
 const ITEMS = [
   numberOf('attendance_threshold_pct', 80, 'percent'),
   switchOf(IJAZAH, 1),
@@ -63,6 +65,7 @@ const ITEMS = [
   numberOf('assessment_duration_minutes', 30, 'minutes'),
   numberOf('recitation_assessment_duration_minutes', 45, 'minutes'),
   switchOf(BOOK_AGAIN, 1),
+  switchOf(IJAZAH_BOOK_AGAIN, 1),
 ];
 
 function fakeApi(items: readonly unknown[] = ITEMS, topSwitches: readonly string[] = TOP) {
@@ -394,6 +397,26 @@ describe('turning a top switch on or off in three steps (006:T033, FR-763)', () 
     const second = open(fakeApi(items));
     dialog = await toLastStep(BOOK_AGAIN, 'on');
     expect(dialog.getByText(ar('admin.settings.switch.effects.bookAgainShow'))).toBeTruthy();
+    second.view.unmount();
+  });
+
+  it('ijazah book again (006:T046): off says the ijazah button hides and a booking made before stays payable; on says it shows again', async () => {
+    const first = open();
+    let dialog = await toLastStep(IJAZAH_BOOK_AGAIN, 'off');
+    expect(dialog.getByText(ar('admin.settings.switch.effects.ijazahBookAgainHide'))).toBeTruthy();
+    expect(dialog.getByText(ar('admin.settings.switch.effects.bookAgainKept'))).toBeTruthy();
+    expect(dialog.queryByText(ar('admin.settings.switch.effects.bookAgainHide'))).toBeNull();
+    fireEvent.click(button(dialog, ar('admin.freeOffers.dialog.back')));
+    fireEvent.click(button(dialog, ar('admin.freeOffers.dialog.back')));
+    fireEvent.click(button(dialog, ar('admin.dialogs.confirm.common.cancel')));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    first.view.unmount();
+    const items = ITEMS.map((item) =>
+      item.key === IJAZAH_BOOK_AGAIN ? switchOf(IJAZAH_BOOK_AGAIN, 0) : item,
+    );
+    const second = open(fakeApi(items));
+    dialog = await toLastStep(IJAZAH_BOOK_AGAIN, 'on');
+    expect(dialog.getByText(ar('admin.settings.switch.effects.ijazahBookAgainShow'))).toBeTruthy();
     second.view.unmount();
   });
 

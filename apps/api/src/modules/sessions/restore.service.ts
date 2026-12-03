@@ -16,7 +16,10 @@
 // THE LOCKS (kernel.md's restore row; `003:T005`'s rules). The enrollment is read once with no lock
 // for its parties and slot (they never change). Then both accounts in one call (the sessions it
 // inserts reference both), the teacher's `lockKey('teacher-slots')`, the enrollment's slot
-// (`availability_slots`, as a hold and `slotInUse` take it), the enrollment, its sessions (one call)
+// (`availability_slots`, as a hold and `slotInUse` take it; 006:T039 of specs/006-programme, ADR
+// 0028 D6: every current weekly time, `EnrollmentTerms.slotIds`, in one call in id order, each then
+// checked as steps 5 and 6 say, each recreated week on the time of its weekday, generation merging
+// them, ADR 0028 D4), the enrollment, its sessions (one call)
 // and their remedies (one call), each read again under its lock (rule 1); `disputes` last, the
 // closing's case closed through `closeCase`, whose enrollment lock is the one held. The reservations
 // and the open holds are read under these: every path that places a hold or a reservation locks the
@@ -102,7 +105,7 @@
 // enrollment ended, a marked one refuses the whole lift (Prisma gives no savepoint). The answers of
 // `sessions.restore` are unchanged.
 import type { SessionsRestoreInput, SessionsRestoreOutput } from '@ijazah/contracts/admin';
-import { localTimeOf, type TimeZoneId } from '@ijazah/time';
+import { dateColumnOf, localTimeOf, type TimeZoneId } from '@ijazah/time';
 import { z } from 'zod';
 
 import { clockTimestamp } from '../../platform/db/db-clock.js';
@@ -123,10 +126,11 @@ import {
   type EnrollmentCase,
 } from '../moderation/index.js';
 import type { EnrollmentPayments } from './enrollment-payments.port.js';
-import type {
-  EnrollmentEventEntry,
-  EnrollmentSide,
-  EnrollmentTerms,
+import {
+  type EnrollmentEventEntry,
+  type EnrollmentSide,
+  type EnrollmentTerms,
+  weeklySlotIdsOf,
 } from './enrollment-side.port.js';
 import {
   type EnrollmentToSchedule,
@@ -168,7 +172,8 @@ import type { PartyStanding } from './sessions.service.js';
 export interface RestoreStore {
   lockAccounts(tx: Transaction, userIds: readonly string[]): Promise<void>;
   lockTeacherSlots(tx: Transaction, teacherUserId: string): Promise<void>;
-  lockSlot(tx: Transaction, slotId: string): Promise<void>;
+  /** 006:T039 (ADR 0028 D6): every weekly time of the enrollment, in one call, id order. */
+  lockSlots(tx: Transaction, slotIds: readonly string[]): Promise<void>;
   lockSessions(tx: Transaction, ids: readonly string[]): Promise<void>;
   lockRemedies(tx: Transaction, ids: readonly string[]): Promise<void>;
   sessionsOf(tx: Transaction, enrollmentId: string): Promise<readonly RestoreSession[]>;
@@ -217,7 +222,7 @@ export interface RestoreStore {
 export const restoreStore: RestoreStore = {
   lockAccounts,
   lockTeacherSlots,
-  lockSlot: (tx, slotId) => lockSlots(tx, [slotId]),
+  lockSlots,
   lockSessions,
   lockRemedies,
   sessionsOf: restoreSessionsOf,
@@ -417,17 +422,39 @@ function sessionsStillOwed(
   return Math.max(0, sessionCount - taken);
 }
 
-/** Whether the slot still stands where the enrollment's own generated sessions were asked. */
+/**
+ * Whether the slot still stands where the enrollment's own generated sessions were asked: the
+ * lowest-numbered session that is not a make-up on the slot's weekday (006:T039: each weekly time
+ * has its own day, rule 95) holds its start and zone; with none on that day, the zone alone.
+ */
 function slotUnchanged(slot: SlotRow, terms: EnrollmentTerms, sessions: readonly RestoreSession[]) {
-  const first = sessions.find(({ makeupForSessionId }) => makeupForSessionId === null);
+  const generated = sessions.filter(({ makeupForSessionId }) => makeupForSessionId === null);
+  // `scheduled_date_local` is the day's midnight in UTC; its weekday is the requested one (ERD §5).
+  const onDay = (weekday: number) =>
+    generated.find(({ scheduledDateLocal }) => scheduledDateLocal.getUTCDay() === weekday);
+  const first = weeklySlotIdsOf(terms).length === 1 ? generated[0] : onDay(slot.dayOfWeek);
   if (first === undefined) return slot.timezone === terms.timezone;
   return (
-    // `scheduled_date_local` is the day's midnight in UTC; its weekday is the requested one (ERD §5).
     first.scheduledDateLocal.getUTCDay() === slot.dayOfWeek &&
     localTimeOf(first.scheduledStartTimeLocal) === slot.startTimeLocal &&
     first.timezone === slot.timezone &&
     terms.timezone === slot.timezone
   );
+}
+
+/** 006:T039: a weekly time's day and start, as generation reads it. */
+const timeOf = (slot: SlotRow) => ({
+  dayOfWeek: slot.dayOfWeek,
+  startTimeLocal: slot.startTimeLocal,
+});
+
+/** 006:T039: the weekly time a planned week falls on, the one of its weekday (rule 95). */
+function slotOfWeek(slots: readonly SlotRow[], week: ScheduledSession): SlotRow {
+  if (slots.length === 1 && slots[0] !== undefined) return slots[0];
+  const weekday = dateColumnOf(week.scheduledDateLocal).getUTCDay();
+  const slot = slots.find(({ dayOfWeek }) => dayOfWeek === weekday);
+  if (slot === undefined) throw new Error('restore: a planned week on no weekly time');
+  return slot;
 }
 
 /** Whether `[startsAt, endsAt)` overlaps one of `times`; each range holds its start, not its end. */
@@ -466,11 +493,14 @@ export function createRestore({
   const weeksFree = async (
     tx: Transaction,
     terms: EnrollmentTerms,
+    slots: readonly SlotRow[],
     planned: readonly ScheduledSession[],
     ids: RefusalIds,
   ): Promise<void> => {
     for (const week of planned) {
-      if (await enrollments.slotWeekTaken(tx, terms.slotId, week.scheduledDateLocal, terms.id)) {
+      // 006:T039: each week on the time it was placed on, the one of its weekday (rule 95).
+      const slot = slotOfWeek(slots, week);
+      if (await enrollments.slotWeekTaken(tx, slot.id, week.scheduledDateLocal, terms.id)) {
         throw refused(log, ids, 'slot_taken');
       }
     }
@@ -512,7 +542,7 @@ export function createRestore({
     if (seen === null) throw notFound(log, ids);
     await store.lockAccounts(tx, sortedUnique([seen.studentUserId, seen.teacherUserId]));
     await store.lockTeacherSlots(tx, seen.teacherUserId);
-    await store.lockSlot(tx, seen.slotId);
+    await store.lockSlots(tx, sortedUnique(weeklySlotIdsOf(seen)));
     await enrollments.lockEnrollments(tx, [enrollmentId]);
     await lockSessionsAndRemedies(tx, enrollmentId);
 
@@ -560,12 +590,20 @@ export function createRestore({
     // declared genders, read under both accounts' locks, whatever closed the enrollment, so no
     // restore puts a mixed pairing back after either party's correction. No gender is logged.
     if (student.gender !== teacher.gender) throw refused(log, ids, 'gender_mismatch');
-    // Steps 5 and 6: the slot, read under its lock.
-    const slot = await store.slotOf(tx, terms.slotId);
-    // `enrollments.slot_id` is a foreign key to the slot (ERD `enrollments`).
-    if (slot === null) throw new Error('restore: an enrollment without its slot');
-    if (!slot.isActive) throw refused(log, ids, 'slot_inactive');
-    if (!slotUnchanged(slot, terms, sessions)) throw refused(log, ids, 'slot_changed');
+    // Steps 5 and 6: every weekly time (006:T039), each read under its lock, one at a time.
+    const slots: SlotRow[] = [];
+    for (const slotId of weeklySlotIdsOf(terms)) {
+      const slot = await store.slotOf(tx, slotId);
+      // `enrollments.slot_id` and `enrollment_slots.slot_id` are foreign keys to the slot (ERD).
+      if (slot === null) throw new Error('restore: an enrollment without its slot');
+      slots.push(slot);
+    }
+    if (slots.some(({ isActive }) => !isActive)) throw refused(log, ids, 'slot_inactive');
+    if (!slots.every((slot) => slotUnchanged(slot, terms, sessions))) {
+      throw refused(log, ids, 'slot_changed');
+    }
+    const [first] = slots;
+    if (first === undefined) throw new Error('restore: an enrollment without its slot');
     // Step 4: the count, then the weeks.
     const lastNumber = sessions.reduce(
       (max, { sequenceNumber }) => Math.max(max, sequenceNumber),
@@ -586,10 +624,11 @@ export function createRestore({
       snapshotSessionCount: terms.sessionCount,
       snapshotDurationMinutes: terms.durationMinutes,
       snapshotSlotTimezone: terms.timezone as TimeZoneId,
-      slot: { dayOfWeek: slot.dayOfWeek, startTimeLocal: slot.startTimeLocal },
+      slot: timeOf(first),
+      slots: slots.map(timeOf),
     };
     const planned = sessionsFor(toSchedule, now, leadHours, plan);
-    await weeksFree(tx, terms, planned, ids);
+    await weeksFree(tx, terms, slots, planned, ids);
 
     // The writes.
     if (!(await enrollments.restore(tx, enrollmentId))) throw refused(log, ids, 'not_restorable');

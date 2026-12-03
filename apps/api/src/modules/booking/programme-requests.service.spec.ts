@@ -615,14 +615,19 @@ const ADMIN_REASON = 'سدد الطالب المتأخرات خارج التطب
 interface ReopenWorld {
   readonly student?: Partial<SessionPartyRecord>;
   readonly teacher?: Partial<SessionPartyRecord>;
-  readonly taken?: boolean;
+  /** Another hold or enrollment on the time: every time (`true`) or the times named. */
+  readonly taken?: boolean | readonly string[];
   readonly replayed?: boolean;
   /** The programme's row as read, a stopped one by default. */
   readonly closing?: Partial<StoppedProgrammeRow>;
   /** The weekly time: active by default; `inactive` or `gone`. */
   readonly slot?: 'active' | 'inactive' | 'gone';
+  /** 006:T040 (the review of 2026-12-03): times deactivated since the stop, the others active. */
+  readonly inactive?: readonly string[];
   /** The parties' busy times the store answers. */
   readonly busy?: readonly { readonly startsAt: Date; readonly endsAt: Date }[];
+  /** 006:T040: the enrollment's current weekly times, 09:00 each; Thursday alone by default. */
+  readonly times?: readonly { readonly slotId: string; readonly dayOfWeek: number }[];
 }
 
 const party = (overrides: Partial<SessionPartyRecord> = {}): SessionPartyRecord => ({
@@ -641,6 +646,8 @@ function reopenWorld({
   closing = {},
   slot = 'active',
   busy = [],
+  times = [{ slotId: SLOT, dayOfWeek: 4 }],
+  inactive = [],
 }: ReopenWorld = {}) {
   const calls: string[] = [];
   const lines: [Readonly<Record<string, unknown>>, string][] = [];
@@ -671,8 +678,8 @@ function reopenWorld({
     lockTeacherSlots: async (_tx, id) => {
       calls.push(`lock teacher-slots ${id}`);
     },
-    lockSlot: async (_tx, id) => {
-      calls.push(`lock availability_slots ${id}`);
+    lockSlots: async (_tx, ids) => {
+      calls.push(`lock availability_slots ${ids.join(',')}`);
     },
     lockProgramme: async (_tx, id) => {
       calls.push(`lock programmes ${id}`);
@@ -687,23 +694,25 @@ function reopenWorld({
         [TEACHER, party({ teacherApproved: true, ...teacher })],
       ]);
     },
-    slotOf: async () => {
+    // 006:T040: the current times' slot ids, and each time's slot.
+    timesOf: async () => times.map(({ slotId }) => slotId),
+    slotOf: async (_tx, slotId) => {
       calls.push('slot');
       return slot === 'gone'
         ? null
         : {
-            id: SLOT,
-            dayOfWeek: 4,
+            id: slotId,
+            dayOfWeek: times.find((time) => time.slotId === slotId)?.dayOfWeek ?? 4,
             startTimeLocal: '09:00:00',
             durationMinutes: 60,
             timezone: 'Africa/Cairo',
-            isActive: slot === 'active',
+            isActive: slot === 'active' && !inactive.includes(slotId),
             createdAt: PAUSED_AT,
           };
     },
-    slotTaken: async (_tx, _slotId, at) => {
+    slotTaken: async (_tx, slotId, at) => {
       calls.push(`occupancy at ${at.toISOString()}`);
-      return taken;
+      return taken === true || (taken !== false && taken.includes(slotId));
     },
     busyTimesOf: async (_tx, parties, window) => {
       calls.push(`busy ${parties.studentUserId},${parties.teacherUserId}`);
@@ -815,6 +824,91 @@ describe('programmes.reopen: the refusals the owner added (006:T017; Q-e2 (a), Q
     await expect(reopen()).resolves.toMatchObject({ answer: { state: 'paused' } });
     expect(writes()).toHaveLength(3);
   });
+
+  // 006:T040 (B-MW lane d; SRS DEC-122): a paid month is 4 × N sessions, so the sessions still to come
+  // are the offer's count less 4N a paid month, over every current time merged in instant order. 40
+  // sessions at N = 2 with month 1 paid: 32 to come, 16 Sundays and 16 Thursdays, the first Sunday
+  // 2026-11-29 09:00 Cairo (07:00Z), the last Thursday 2027-03-18 09:00–10:00 Cairo (UTC+2).
+  it('reads the busy times over the 32 sessions still to come at N = 2, both times merged (006:T040)', async () => {
+    const { reopen, windows } = reopenWorld({
+      times: [
+        { slotId: SLOT, dayOfWeek: 4 },
+        { slotId: '0199d0a0-0000-7000-8000-0000000017a8', dayOfWeek: 0 },
+      ],
+    });
+    await reopen();
+    expect(windows).toEqual([
+      { from: new Date('2026-11-29T07:00:00Z'), to: new Date('2027-03-18T08:00:00Z') },
+    ]);
+  });
+});
+
+// 006:T040 (the review of 2026-12-03, the coordinator's item 2): the reopen locks every current time
+// in one id-ordered call, as the confirm job does since 006:T039, and checks each: inactive or used
+// by another hold or enrollment, refused with the time's slot id, so the panel names it.
+describe('programmes.reopen over every current weekly time (006:T040)', () => {
+  const SUNDAY = '0199d0a0-0000-7000-8000-0000000017a8';
+  const both = [
+    { slotId: SUNDAY, dayOfWeek: 0 },
+    { slotId: SLOT, dayOfWeek: 4 },
+  ];
+
+  function refusalOf(call: Promise<unknown>): Promise<unknown> {
+    return call.then(
+      () => 'answered',
+      (error: unknown) => (error as DomainError).details,
+    );
+  }
+
+  it('locks both times in one call in id order, after the teacher’s slots key and before the programme', async () => {
+    const { reopen, calls } = reopenWorld({ times: both });
+    await reopen();
+    const locks = calls.filter((call) => call.startsWith('lock '));
+    expect(locks).toEqual([
+      `lock users ${[STUDENT, TEACHER].sort().join(',')}`,
+      `lock teacher-slots ${TEACHER}`,
+      `lock availability_slots ${[SLOT, SUNDAY].sort().join(',')}`,
+      `lock programmes ${ENROLLMENT}`,
+      `lock enrollments ${ENROLLMENT}`,
+    ]);
+  });
+
+  it('refuses slot_taken naming the second time another student now uses, writing nothing, logged with it', async () => {
+    const { reopen, writes, lines } = reopenWorld({ times: both, taken: [SUNDAY] });
+    expect(await refusalOf(reopen())).toEqual([
+      { path: 'cause', code: 'slot_taken' },
+      { path: 'slotId', code: SUNDAY },
+      // §H 59 group 1 (a): the time's day and start, for the panel to name it.
+      { path: 'dayOfWeek', code: '0' },
+      { path: 'startTimeLocal', code: '09:00:00' },
+    ]);
+    expect(writes()).toEqual([]);
+    expect(lines).toEqual([
+      [
+        { adminId: ADMIN, enrollmentId: ENROLLMENT, slotId: SUNDAY, reason: 'slot_taken' },
+        'A programme reopen was refused',
+      ],
+    ]);
+  });
+
+  it('refuses slot_inactive naming the second time the teacher deactivated, writing nothing', async () => {
+    const { reopen, writes } = reopenWorld({ times: both, inactive: [SUNDAY] });
+    expect(await refusalOf(reopen())).toEqual([
+      { path: 'cause', code: 'slot_inactive' },
+      { path: 'slotId', code: SUNDAY },
+      { path: 'dayOfWeek', code: '0' },
+      { path: 'startTimeLocal', code: '09:00:00' },
+    ]);
+    expect(writes()).toEqual([]);
+  });
+
+  it('refuses slot_inactive with the slot id alone when the time was removed (no row to read)', async () => {
+    const { reopen } = reopenWorld({ slot: 'gone' });
+    expect(await refusalOf(reopen())).toEqual([
+      { path: 'cause', code: 'slot_inactive' },
+      { path: 'slotId', code: SLOT },
+    ]);
+  });
 });
 
 describe('programmes.reopen (006:T017, FR-725, R-513)', () => {
@@ -904,7 +998,7 @@ describe('programmes.reopen (006:T017, FR-725, R-513)', () => {
     await causeOf(taken.reopen());
     expect(taken.lines).toEqual([
       [
-        { adminId: ADMIN, enrollmentId: ENROLLMENT, reason: 'slot_taken' },
+        { adminId: ADMIN, enrollmentId: ENROLLMENT, slotId: SLOT, reason: 'slot_taken' },
         'A programme reopen was refused',
       ],
     ]);

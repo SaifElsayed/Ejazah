@@ -31,6 +31,7 @@ const STUDENT = '0199d0a0-0000-7000-8000-00000000a002';
 const TEACHER = '0199d0a0-0000-7000-8000-00000000a003';
 const ENROLLMENT = '0199d0a0-0000-7000-8000-00000000a0e5';
 const SLOT = '0199d0a0-0000-7000-8000-00000000a0f1';
+const SECOND_SLOT = '0199d0a0-0000-7000-8000-00000000a0f0';
 const NEW_CASE = '0199d0a0-0000-7000-8000-00000000a0c2';
 const COMPLAINT = '0199d0a0-0000-7000-8000-00000000a0c1';
 const PAUSED_CASE = '0199d0a0-0000-7000-8000-00000000a0c3';
@@ -42,11 +43,13 @@ const RELEASED_AT = new Date('2026-11-14T09:00:01Z');
 const PARTY_REASON = 'تعذر استمرار الاشتراك';
 const INTERNAL_NOTE = 'ملاحظة داخلية لا يراها أحد';
 
-function terms(status: EnrollmentStatus): EnrollmentTerms {
+function terms(status: EnrollmentStatus, slotIds?: readonly string[]): EnrollmentTerms {
   return {
     id: ENROLLMENT,
     status,
     slotId: SLOT,
+    // 006:T039: the enrollment's weekly times, when a case gives it more than its one slot.
+    ...(slotIds === undefined ? {} : { slotIds }),
     track: 'recitation',
     timezone: 'Africa/Cairo',
     durationMinutes: 60,
@@ -57,6 +60,8 @@ function terms(status: EnrollmentStatus): EnrollmentTerms {
 }
 
 interface Given {
+  /** 006:T039: the enrollment's current weekly times. */
+  readonly slotIds?: readonly string[];
   /** The enrollment as each read answers it; null for none. */
   readonly reads?: readonly (EnrollmentStatus | null)[];
   readonly complaint?: string;
@@ -82,7 +87,7 @@ function world(given: Given = {}) {
   const store: EnrollmentEndStore = {
     keyShareAccounts: async (_tx, userIds) => void calls.push(['keyShareAccounts', userIds]),
     lockTeacherSlots: async (_tx, userId) => void calls.push(['lockTeacherSlots', userId]),
-    lockSlot: async (_tx, slotId) => void calls.push(['lockSlot', slotId]),
+    lockSlots: async (_tx, slotIds) => void calls.push(['lockSlots', slotIds]),
     openComplaintOf: async (_tx, enrollmentId) => {
       calls.push(['openComplaintOf', enrollmentId]);
       return given.complaint ?? null;
@@ -116,7 +121,7 @@ function world(given: Given = {}) {
       enrollmentFor: async (_tx, id) => {
         calls.push(['enrollmentFor', id]);
         const status = reads.length > 0 ? reads.shift() : 'confirmed';
-        return status === null || status === undefined ? null : terms(status);
+        return status === null || status === undefined ? null : terms(status, given.slotIds);
       },
       lockEnrollments: async (_tx, ids) => void calls.push(['lockEnrollments', ids]),
       cancel: async (_tx, id, reason, partyReason) => {
@@ -263,7 +268,7 @@ describe('sessions.endEnrollment with slot release (FR-513; T070’s release in 
       // Q-E1 (a): both accounts key-shared first, in id order.
       ['keyShareAccounts', [STUDENT, TEACHER].sort()],
       ['lockTeacherSlots', TEACHER],
-      ['lockSlot', SLOT],
+      ['lockSlots', [SLOT]],
       ['lockEnrollments', [ENROLLMENT]],
       ['enrollmentFor', ENROLLMENT],
       ['openComplaintOf', ENROLLMENT],
@@ -275,6 +280,15 @@ describe('sessions.endEnrollment with slot release (FR-513; T070’s release in 
       ['pausedCaseOf', ENROLLMENT],
     ]);
     expect(one.lines).toEqual([expect.objectContaining({ slot: 'release', caseId: NEW_CASE })]);
+  });
+
+  // 006:T039 of specs/006-programme (ADR 0028 D6): every weekly time, in one call, id order.
+  it('locks every weekly time of the enrollment in one call, id order (006:T039)', async () => {
+    const one = world({ slotIds: [SECOND_SLOT, SLOT] });
+    await one.ask({ slot: 'release' });
+    expect(one.calls.filter(([name]) => String(name).startsWith('lockSlot'))).toEqual([
+      ['lockSlots', [SLOT, SECOND_SLOT].sort()],
+    ]);
   });
 
   it('throws, as no refusal, when the core does not release the slot it holds', async () => {
@@ -473,7 +487,7 @@ describe('sessions.endEnrollment on a complaint against the student (003:T112)',
       ['enrollmentFor', ENROLLMENT],
       ['keyShareAccounts', [STUDENT, TEACHER].sort()],
       ['lockTeacherSlots', TEACHER],
-      ['lockSlot', SLOT],
+      ['lockSlots', [SLOT]],
       ['lockEnrollments', [ENROLLMENT]],
       ['enrollmentFor', ENROLLMENT],
       ['openComplaintOf', ENROLLMENT],

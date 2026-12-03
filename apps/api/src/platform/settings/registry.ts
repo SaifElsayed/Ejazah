@@ -248,6 +248,52 @@ const PRICE_AVERAGE_MIN_TEACHERS_MAX = 100;
 /** The signed-in default's ceiling: «a result above 200 sets no number» (SRS NFR-SEC-12). */
 const SIGNED_IN_DEFAULT_LIMIT_MAX = 200;
 
+/** A track's most weekly times per Enrollment: SRS §3.14's rows, «1 to 7» (006:T037, DEC-121). */
+const WEEKLY_TIMES_CAP_MAX = 7;
+
+/**
+ * `weekly_times_cap_<track>` (006:T037; SRS §3.14, DEC-121, DEC-124; the owner's §D 26): a track's
+ * most weekly times per Enrollment, a whole number from 1 to 7. The read site's schema: booking
+ * imports it from here (the kernel depends on no module).
+ */
+export const weeklyTimesCap = z.int().min(1).max(WEEKLY_TIMES_CAP_MAX);
+
+/** The time requests' hour windows' most: SRS §3.14's rows, «hours, 1 to 168» (006:T037). */
+const TIME_WINDOW_HOURS_MAX = 168;
+
+/**
+ * `time_request_answer_hours`, `time_swap_start_hours` and `next_month_cutoff_hours` (006:T037;
+ * SRS §3.14, DEC-123, DEC-124): each a whole number of hours from 1 to 168.
+ */
+export const timeWindowHours = z.int().min(1).max(TIME_WINDOW_HOURS_MAX);
+
+/** The next-month section's most days: SRS §3.14's row, «days, 1 to 27» (006:T037, DEC-124). */
+const NEXT_MONTH_SECTION_DAYS_MAX = 27;
+
+/**
+ * `next_month_section_days` (006:T037; SRS §3.14, DEC-124): the days before the month's end the
+ * next-month section shows, a whole number from 1 to 27.
+ */
+export const nextMonthSectionDays = z.int().min(1).max(NEXT_MONTH_SECTION_DAYS_MAX);
+
+/** A party's requests before the wait: SRS §3.14's row, «count, 1 to 20» (006:T037, DEC-125). */
+const TIME_REQUEST_COUNT_MAX = 20;
+
+/** `time_request_count` (006:T037; SRS §3.14, DEC-125): a whole number from 1 to 20. */
+export const timeRequestCount = z.int().min(1).max(TIME_REQUEST_COUNT_MAX);
+
+/** The wait after the counted requests: SRS §3.14's row, «days, 1 to 60» (006:T037, DEC-125). */
+const TIME_REQUEST_WAIT_DAYS_MAX = 60;
+
+/** `time_request_wait_days` (006:T037; SRS §3.14, DEC-125): a whole number from 1 to 60. */
+export const timeRequestWaitDays = z.int().min(1).max(TIME_REQUEST_WAIT_DAYS_MAX);
+
+/** The uncounted edit or withdrawal's minutes: SRS §3.14's row, «1 to 60» (006:T037, DEC-125). */
+const TIME_REQUEST_GRACE_MINUTES_MAX = 60;
+
+/** `time_request_grace_minutes` (006:T037; SRS §3.14, DEC-125): a whole number from 1 to 60. */
+export const timeRequestGraceMinutes = z.int().min(1).max(TIME_REQUEST_GRACE_MINUTES_MAX);
+
 const atLeast = (min: number, max: number | null = null): SettingBound => ({
   min,
   minExclusive: false,
@@ -949,6 +995,135 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     'count',
     'booking',
     'Programme (recitation): a later Package with the same Teacher booked with no assessment turned on (off: the phone hides it and the server refuses a new one; one booked before stays and is paid)',
+    1,
+    { min: 0, max: PROGRAMME_ENABLED_MAX },
+  ),
+  // 006:T037 (B-MW; SRS §3.14's fifteen rows of 2026-12-02, DEC-121 to DEC-125; the owner's §D 26–29
+  // and §G 35; settings 133 → 148): the four top switches, 0 or 1 as the programme's, on by default
+  // (multiple weekly times; adding, swapping and removing a time); the two caps per track, 1 to 7,
+  // 7; the swap's answer window and its start, the next month's cut-off (below the section's days ×
+  // 24, `settings.service.ts`) and its section's days; a party's requests before the wait, the wait
+  // and the uncounted grace; and the time requests' two rate limits, against automated use.
+  multiple_weekly_times_enabled: whole(
+    programmeEnabled,
+    'count',
+    'booking',
+    'Multiple weekly times turned on (off: a booking takes one time and the server refuses more; running Enrollments keep theirs)',
+    1,
+    { min: 0, max: PROGRAMME_ENABLED_MAX },
+  ),
+  time_change_add_enabled: whole(
+    programmeEnabled,
+    'count',
+    'booking',
+    'Changing times: adding a time (next month) turned on',
+    1,
+    { min: 0, max: PROGRAMME_ENABLED_MAX },
+  ),
+  time_change_swap_enabled: whole(
+    programmeEnabled,
+    'count',
+    'booking',
+    'Changing times: swapping a time (mid-subscription and next month, either party) turned on',
+    1,
+    { min: 0, max: PROGRAMME_ENABLED_MAX },
+  ),
+  time_change_remove_enabled: whole(
+    programmeEnabled,
+    'count',
+    'booking',
+    'Changing times: removing a time (next month) turned on',
+    1,
+    { min: 0, max: PROGRAMME_ENABLED_MAX },
+  ),
+  weekly_times_cap_recitation: whole(
+    weeklyTimesCap,
+    'count',
+    'booking',
+    'Weekly times per Enrollment, recitation: the most (1 to 7; lowered, a running recitation Enrollment follows it at its next renewal)',
+    7,
+    { max: WEEKLY_TIMES_CAP_MAX },
+  ),
+  weekly_times_cap_ijazah: whole(
+    weeklyTimesCap,
+    'count',
+    'booking',
+    'Weekly times per Enrollment, ijazah track: the most (1 to 7; lowered, new Students only)',
+    7,
+    { max: WEEKLY_TIMES_CAP_MAX },
+  ),
+  time_request_answer_hours: whole(
+    timeWindowHours,
+    'hours',
+    'booking',
+    'A mid-subscription swap request: hours for the other party to answer (hours, 1 to 168; a next-month request stays open until the renewal opens, DEC-124)',
+    48,
+    { max: TIME_WINDOW_HOURS_MAX },
+  ),
+  time_swap_start_hours: whole(
+    timeWindowHours,
+    'hours',
+    'booking',
+    'A swap: hours after its acceptance before it applies (hours, 1 to 168)',
+    24,
+    { max: TIME_WINDOW_HOURS_MAX },
+  ),
+  next_month_cutoff_hours: whole(
+    timeWindowHours,
+    'hours',
+    'booking',
+    "Next month: hours before the month's last session after which no add or swap request is sent (hours, 1 to 168; must be below the section's days × 24, a change breaking it refused `CONFLICT` `next_month_cutoff_outside_window`, and the same for a change of the days)",
+    48,
+    { max: TIME_WINDOW_HOURS_MAX },
+  ),
+  next_month_section_days: whole(
+    nextMonthSectionDays,
+    'days',
+    'booking',
+    "Next month: days before the month's end the next-month section shows (days, 1 to 27)",
+    7,
+    { max: NEXT_MONTH_SECTION_DAYS_MAX },
+  ),
+  time_request_count: whole(
+    timeRequestCount,
+    'count',
+    'booking',
+    'Time requests: requests per party per Enrollment before the wait (count, 1 to 20)',
+    2,
+    { max: TIME_REQUEST_COUNT_MAX },
+  ),
+  time_request_wait_days: whole(
+    timeRequestWaitDays,
+    'days',
+    'booking',
+    'Time requests: days to wait after the last counted request (days, 1 to 60)',
+    7,
+    { max: TIME_REQUEST_WAIT_DAYS_MAX },
+  ),
+  time_request_grace_minutes: whole(
+    timeRequestGraceMinutes,
+    'minutes',
+    'booking',
+    'Time requests: minutes after sending in which the sender edits or withdraws uncounted (minutes, 1 to 60)',
+    10,
+    { max: TIME_REQUEST_GRACE_MINUTES_MAX },
+  ),
+  rate_limit_time_request: rateLimit(
+    'Time request rate limit (per caller, per window; against automated use or an attack, never reached by a person; separate from the two-request count)',
+    { limit: 10, window_seconds: 3600 },
+  ),
+  rate_limit_time_request_admin: rateLimit(
+    'Time request administrator action rate limit (per Administrator, per window; against automated use or an attack)',
+    { limit: 30, window_seconds: 3600 },
+  ),
+  // 006:T046 (B-MW; SRS §3.14's row of 2026-12-03, DEC-127; FR-793; the owner's A3): the ijazah
+  // track's later package booked with no assessment (`booking.programme.bookAgain`), 0 or 1 as
+  // `book_again_enabled`, on by default; a top switch beside it (settings 148 → 149).
+  ijazah_book_again_enabled: whole(
+    programmeEnabled,
+    'count',
+    'booking',
+    'Programme (ijazah track): a later Package with the same Teacher booked with no assessment turned on (off: the phone hides it and the server refuses a new one; one booked before stays and is paid)',
     1,
     { min: 0, max: PROGRAMME_ENABLED_MAX },
   ),

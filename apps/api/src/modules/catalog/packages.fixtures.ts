@@ -226,6 +226,11 @@ export class MemoryPackages implements PackagesStore, CatalogUse {
     return null;
   }
 
+  // B-MW lane h, Q-h1 (rule d): no time request proposes a slot in the packages specs.
+  async requestHoldsOf(): Promise<ReadonlyMap<string, { readonly until: Date | null }>> {
+    return new Map();
+  }
+
   async slotInUse(): Promise<boolean> {
     throw new Error('no slot in the packages spec');
   }

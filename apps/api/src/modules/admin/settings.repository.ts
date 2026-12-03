@@ -13,18 +13,27 @@
 // `settings.repository.spec.ts`). No other lock is taken: the row is in no path's one order, and
 // the only rows the transaction references are the administrator's (`admin_users`, key-shared by
 // the two foreign keys), which no path locks before a setting.
+//
+// 006:T037 (B-MW; SRS DEC-124; the owner's §H 42; kernel.md, the `settings.update` row): the
+// cross-setting rule's change takes the pair's two rows first, in key order, through the kernel's
+// `lockSettings` (`lockedValuesOf`), then reads both values under those locks; its own row's
+// `update` then finds the lock already held. No other key takes it.
 import type { Prisma } from '@prisma/client';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
+import { lockSettings } from '../../platform/db/row-lock.js';
 import { isRegisteredSetting } from '../../platform/settings/registry.js';
 import { SettingError } from '../../platform/settings/settings-reader.js';
 import type { StoredSettings } from './settings.service.js';
 
 type Client = Pick<Transaction, 'setting'>;
 
-export class SettingsRepository implements StoredSettings {
-  readonly #database: Client;
+/** 006:T037: a client that can also take the kernel's row lock (a transaction, never the reader's). */
+type LockingClient = Client & Pick<Transaction, '$queryRaw'>;
 
-  constructor(database: Client) {
+export class SettingsRepository<C extends Client = Client> implements StoredSettings {
+  readonly #database: C;
+
+  constructor(database: C) {
     this.#database = database;
   }
 
@@ -45,6 +54,19 @@ export class SettingsRepository implements StoredSettings {
       select: { key: true, value: true },
     });
     return new Map(rows.map(({ key, value }) => [key, value]));
+  }
+
+  /**
+   * 006:T037: the stored values of `keys`, read after their rows are locked FOR UPDATE in key order
+   * (`lockSettings`), so a concurrent change of any of them waits until this transaction ends and
+   * the value read is the one committed (rule 1, lock then read).
+   */
+  async lockedValuesOf(
+    this: SettingsRepository<LockingClient>,
+    keys: readonly string[],
+  ): Promise<ReadonlyMap<string, unknown>> {
+    await lockSettings(this.#database, keys);
+    return this.valuesOf(keys);
   }
 
   /** Every stored key, in one statement selecting the key alone (002:T180's start-up report). */

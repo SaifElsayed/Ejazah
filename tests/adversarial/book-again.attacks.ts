@@ -6,7 +6,9 @@
 // The student's own hold of a visible teacher's programme package (`programmePackageId`, the ijazah
 // track's in the world, with no earlier assessment) reaches `bookAgain`'s checks, answered CONFLICT
 // `assessment_needed` (or `feature_off`); anyone else's hold, the other gender's above all,
-// answers exactly as a hold that never existed, and nothing is written on it.
+// answers exactly as a hold that never existed, and nothing is written on it. 006:T046 (B-MW;
+// FR-791, FR-793): the ijazah track now books again behind its own switch, so these attacks are the
+// ijazah track's path in both directions.
 //
 //   directCall            the own hold reaches the checks; the other gender's student's hold is hidden.
 //   forgedId              the other gender's hold with the own quote, the parties' user ids and the

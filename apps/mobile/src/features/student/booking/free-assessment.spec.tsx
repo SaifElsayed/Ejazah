@@ -243,7 +243,7 @@ describe('booking free (FR-743)', () => {
     await waitFor(() => expect(bookFree()).toHaveBeenCalled());
     expect(mockApi.api.checkout.hold.mutate).toHaveBeenCalledWith({
       packageId: programmePackage.packageId,
-      slotId: monday.slotId,
+      slotIds: [monday.slotId],
       idempotencyKey: 'key-1',
     });
     expect(bookFree()).toHaveBeenCalledWith({

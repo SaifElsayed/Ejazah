@@ -27,6 +27,7 @@ import {
   type SettingsAdministration,
   SettingsService,
   type StoredSettings,
+  TOP_SWITCHES,
 } from './settings.service.js';
 
 function storeOf(values: Record<string, unknown>) {
@@ -179,6 +180,7 @@ describe('settings.update (T024)', () => {
         value: 40,
         reason: REASON,
         idempotencyKey: KEY,
+        confirmation: 'تغيير',
       }),
     ).toEqual({ key: 'chat_page_size', before: 50, after: 40, replayed: false });
     expect(keyed).toEqual([
@@ -205,6 +207,7 @@ describe('settings.update (T024)', () => {
       value: { limit: 5, window_seconds: 60, burst: 3 },
       reason: REASON,
       idempotencyKey: KEY,
+      confirmation: 'تغيير',
     });
     expect(reached[1]).toEqual([
       'update',
@@ -248,6 +251,7 @@ describe('settings.update (T024)', () => {
         value: 40,
         reason: REASON,
         idempotencyKey: KEY,
+        confirmation: 'تغيير',
       }),
     ).toEqual({ key: 'chat_page_size', before: 50, after: 40, replayed: true });
     expect(reached).toEqual([['runOn', TX]]);
@@ -259,10 +263,7 @@ describe('settings.update (T024)', () => {
 // advisory key. 006:T034 (B-FA lane k, rule d; FR-764; SRS DEC-110's note): a turn-on retires nothing
 // now; the retirement's cases (the count, its line) are replaced by «nothing retired».
 describe('settings.update of the programme’s switch (006:T002, Q-3)', () => {
-  function switchAdministration(
-    before: unknown,
-    { replay }: { readonly replay?: unknown } = {},
-  ) {
+  function switchAdministration(before: unknown, { replay }: { readonly replay?: unknown } = {}) {
     const reached: unknown[][] = [];
     const lines: unknown[][] = [];
     const service = createSettingsAdministration({
@@ -374,14 +375,21 @@ describe('settings.update of the programme’s switch (006:T002, Q-3)', () => {
   });
 });
 
-/** 006:T033 (B-FA lane k, rule d; FR-763): each change with the typed word of its value. */
+/**
+ * 006:T033 (B-FA lane k, rule d; FR-763): each change with the typed word of its value; 006:T038
+ * (DEC-126): any key that is not a top switch with the change's word.
+ */
 function withItsWord(service: SettingsAdministration): SettingsAdministration {
   return {
     ...service,
     update: (tx, adminId, asked) =>
       service.update(tx, adminId, {
         ...asked,
-        confirmation: asked.value === 1 ? 'تشغيل' : 'إيقاف',
+        confirmation: TOP_SWITCHES.includes(asked.key)
+          ? asked.value === 1
+            ? 'تشغيل'
+            : 'إيقاف'
+          : 'تغيير',
       }),
   };
 }

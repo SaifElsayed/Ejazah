@@ -22,14 +22,17 @@ export interface PayHoldRow {
   readonly releasedAt: Date | null;
 }
 
-/** The student's own hold of that id, active or not, or null for an unknown one and another's (M3). */
+/**
+ * The student's own hold of that id, active or not, or null for an unknown one and another's (M3).
+ * 006:T039 (ADR 0028 D2): only a group's lead, the hold `checkout.hold` answered; a follower is null.
+ */
 export function studentHold(
   tx: Client,
   holdId: string,
   studentUserId: string,
 ): Promise<PayHoldRow | null> {
   return tx.slotHold.findFirst({
-    where: { id: holdId, studentUserId },
+    where: { id: holdId, studentUserId, groupId: { equals: tx.slotHold.fields.id } },
     select: {
       id: true,
       slotId: true,
@@ -84,19 +87,39 @@ export async function insertEnrollment(tx: Client, enrollment: NewEnrollment): P
   });
 }
 
+/** 006:T039 (ADR 0028 D2): a hold of a checkout's group, and the time it holds. */
+export interface GroupHold {
+  readonly id: string;
+  readonly slotId: string;
+}
+
 /**
- * Links the hold to the enrollment by one conditional update, only while the hold is the
- * student's, active, unexpired at `at` and not yet linked (FR-354, ADR 0010 D2); true when it did.
+ * 006:T039: every hold of the group `leadId` leads, active or not, in id order: at most seven
+ * (rule 96). Read with no lock: a hold's group and slot never change; Pay locks them after.
  */
-export async function linkActiveHold(
+export function groupHoldsOf(tx: Client, leadId: string): Promise<GroupHold[]> {
+  return tx.slotHold.findMany({
+    where: { groupId: leadId },
+    orderBy: { id: 'asc' },
+    select: { id: true, slotId: true },
+  });
+}
+
+/**
+ * Links the hold's whole group to the enrollment by one conditional update, only while every hold
+ * of it is the student's, active, unexpired at `at` and not yet linked (FR-354, ADR 0010 D2;
+ * 006:T039, ADR 0028 D2: the group is converted together); true when all `groupSize` were.
+ */
+export async function linkActiveGroup(
   tx: Client,
   hold: { readonly id: string; readonly studentUserId: string },
   enrollmentId: string,
   at: Date,
+  groupSize: number,
 ): Promise<boolean> {
   const { count } = await tx.slotHold.updateMany({
     where: {
-      id: hold.id,
+      groupId: hold.id,
       studentUserId: hold.studentUserId,
       releasedAt: null,
       enrollmentId: null,
@@ -104,5 +127,5 @@ export async function linkActiveHold(
     },
     data: { enrollmentId },
   });
-  return count === 1;
+  return count === groupSize;
 }

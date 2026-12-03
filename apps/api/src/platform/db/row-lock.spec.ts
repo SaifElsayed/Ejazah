@@ -28,6 +28,14 @@
 //
 // 006:T024 (B-FA; SRS DEC-115; the conflict check's §2.6) widens it to `free_assessment_offers`, after
 // `makeup_times` and before `slot_holds`: its statement, and that the role may run it.
+//
+// 006:T041 (B-MW lane e1; ADR 0028 D6; kernel.md, T041's rows) widens it to
+// `enrollment_time_requests`, after `enrollments` and before `sessions`: its statement, and that the
+// role may run it.
+//
+// 006:T037 (B-MW; SRS DEC-124; the owner's §H 42; kernel.md, the `settings.update` row) adds
+// `lockSettings`, the settings rows of the keys asked, in key order: its statement, no statement for
+// no keys, and that the role may run it. The pair's race is `settings.repository.spec.ts`.
 import { randomUUID } from 'node:crypto';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -45,6 +53,7 @@ import {
   type LockScope,
   lockKey,
   lockRows,
+  lockSettings,
 } from './row-lock.js';
 import { specDatabaseUrl } from './spec-database.fixtures.js';
 
@@ -81,6 +90,9 @@ describe('lockRows (T126, T005)', () => {
     'free_assessment_offers',
     'slot_holds',
     'enrollments',
+    // 006:T041 (B-MW lane e1; ADR 0028 D6): a time request, after its enrollment and before the
+    // sessions a swap moves.
+    'enrollment_time_requests',
     'sessions',
     'session_remedies',
     'cancellation_requests',
@@ -144,6 +156,26 @@ describe('keyShareRows (T002 of specs/004-sessions, H1)', () => {
     // @ts-expect-error T002: `KeySharedTable` is `users` only
     const outside: KeySharedTable = 'sessions';
     expect(outside).toBe('sessions');
+  });
+});
+
+describe('lockSettings (006:T037, DEC-124)', () => {
+  it('locks the settings rows of the keys, in key order, FOR UPDATE, the keys bound as one text array', async () => {
+    const { tx, sent } = recordingTransaction();
+    const keys = ['next_month_section_days', 'next_month_cutoff_hours'];
+    await lockSettings(tx, keys);
+    expect(sent).toEqual([
+      {
+        text: 'SELECT 1 FROM settings WHERE key = ANY($::text[]) ORDER BY key FOR UPDATE',
+        values: [keys],
+      },
+    ]);
+  });
+
+  it('sends no statement for no keys', async () => {
+    const { tx, sent } = recordingTransaction();
+    await lockSettings(tx, []);
+    expect(sent).toEqual([]);
   });
 });
 
@@ -251,6 +283,8 @@ describe(
       'free_assessment_offers',
       'slot_holds',
       'enrollments',
+      // 006:T041 (B-MW lane e1; ADR 0028 D6).
+      'enrollment_time_requests',
       'payments',
       // T077 of specs/004-sessions (Q-R4 (a)).
       'verification_documents',
@@ -262,6 +296,13 @@ describe(
     ])('lockRows on %s is a statement the application role may run', async (table) => {
       await expect(
         database.$transaction((tx) => lockRows(tx, table, [randomUUID()]), OPTIONS),
+      ).resolves.toBeUndefined();
+    });
+
+    // 006:T037: the settings rows' lock, run on keys no row holds, so it locks and writes nothing.
+    it('lockSettings is a statement the application role may run', async () => {
+      await expect(
+        database.$transaction((tx) => lockSettings(tx, [`spec_${randomUUID()}`]), OPTIONS),
       ).resolves.toBeUndefined();
     });
 

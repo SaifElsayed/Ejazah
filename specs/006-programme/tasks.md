@@ -1520,6 +1520,317 @@ their lanes' commits.
   > the unused `programmePayByAt`, `28f83558` the magic-number literal), lane a's panel (`9a5a637a`), lane p's phone
   > (`0f686a32`, its panel spec fix `4057d665`).
 
+**Owed follow-ups (carried 2026-12-02 from PRs #165 and #166; not B-FA's tasks, written here as B-MW's tasks commit
+records them).**
+
+- > **Follow-up (PR #165 r2, 2026-12-02, Minor).** No spec covers the prune that keeps the sweep's log-once map bounded
+  > (`apps/api/src/jobs/advance-programmes.ts:225-228`); mutant MR12 stays green.
+- > **Follow-up (PR #165 r2, 2026-12-02, Follow-up).** The renewals-due page scans every closed programme each minute,
+  > only the `state` prefix being indexed; a partial index later needs an ADR, and R-DB-9 waits for a measured slow
+  > query.
+- > **Follow-up (PR #165 r2, 2026-12-02, Nit 1).** Minor 1's case checks the confirm rule, not the enrollment-status
+  > read (`firstSessionMoved`).
+- > **Follow-up (PR #165 r2, 2026-12-02, Nit 2).** kernel.md's «red on 581dc974» describes the lane's earlier draft.
+- > **Recorded (PR #165, 2026-12-02, outside file).** `specs/006-programme/contracts/jobs.md`, one line (the sweep's
+  > renewals-due page), approved after the fact by the owner («موافق», B-FA's review session).
+- > **Follow-up (PR #166 r1, 2026-12-02, FU1).** `scripts/dependency-alerts.ts:2-14` fails on any open critical
+  > Dependabot alert, and GitHub raises them against `main`; the GHSA-ghv9-86vm-4v8m alert stays open until `main`
+  > carries cross-spawn 7.1.x or the owner dismisses it with a reason. The owner's call.
+- > **Done (PR #166 r1, 2026-12-02, Nit 2; the owner's «موافق» of 2026-12-02 on the outside file).**
+  > `specs/001-foundations/tasks.md:624`, T179's bracket reworded in B-MW's tasks commit.
+
+---
+
+## Phase 6: Multiple weekly times, their swap and the next month (B-MW; added 2026-12-02)
+
+The owner's words of 2026-12-01 («من ميعاد ل 7 مواعيد / مينفعش ميعادين في نفس اليوم / في دفعة لوحدها») and his answers
+of 2026-12-02 on B-MW's conflict check and its open items (`ejazah-tools\track2\b-mw\owner-decisions.md` §A–§G); SRS
+DEC-121 to DEC-126; ADR 0028; ADR 0010 D1 and D6 and ADR 0024 D2 noted. Cut from `develop` `7d5ed590`. The ERD
+changelog rows 93–96 and §15 rules 95–100 (57 tables), `data-model.md`, the contracts' docs and the kernel.md rows go
+in their lanes' commits. Settings 133 → 148. A taken time is `SLOT_TAKEN` with the slot's id; the new `CONFLICT`
+causes: `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disabled`, `weekly_times_mixed_zones`,
+`next_month_cutoff_outside_window`, and the request causes T041 names.
+
+> *(Added 2026-12-03, T046: the owner's decisions of 2026-12-03, typed in B-MW's review session and relayed by the
+> reviewer, `owner-decisions.md` §I 46–48; SRS DEC-127, DEC-128; spec FR-791 to FR-798, User Story 12.)* ERD changelog
+> row 97 and §15 rule 101 (57 tables, 60 enums unchanged); settings 148 → 149 (`ijazah_book_again_enabled`). No new
+> `CONFLICT` cause: an ijazah booking again reuses `assessment_needed` and `feature_off`.
+
+- [x] T036 [US10] The data (ADR 0028 D1–D3, D5; ERD rows 93–96, rules 95–100): one migration with
+  `enrollment_slots`, `enrollment_time_requests`, `slot_holds.group_id` and the moved per-student unique, the
+  preferences on `programmes` (`preferred_duration_minutes`, `preferred_session_count`), the enums
+  (`time_request_kind`, `time_request_state`), the backfill (`enrollment_slots` from `enrollments.slot_id` at position
+  1, `group_id = id`); the schema files, ERD, data-model.md; the migration spec (backfill of every enrollment at
+  position 1, the same-day unique, one open request, one group per student) red first.
+  > **Done (B-MW lane a, 2026-12-02; `5dfced6d`, `c855ec09`, `8ac314ff`).** `20261202155654_multiple_weekly_times`:
+  > `enrollment_slots` (with `held_until_at`, set only on a replaced time, the owner's Q-a1 (a), ADR 0028 D1's dated
+  > note) and `enrollment_time_requests` (55 → 57 tables), `slot_holds.group_id` (the trigger `slot_holds_own_group`,
+  > the per-student unique re-created on the lead hold under its old name), the programme's two preferences, the two
+  > enums, the back-fills; ERD rows 93–96 and rules 95–100, data-model.md. Applied to `ijazah_integrity_b` on the
+  > owner's word (§H). `tests/db-integrity/multiple-weekly-times-schema.spec.ts` red first (19 of 19 before the
+  > migrate, the `held_until_at` case on its own), 20 of 20 after; three mutants of the migration's back-fills red
+  > (`track2/runs/b-mw/lane-a/`). seed.spec, migrate-from-empty.spec, the schema check and tests/db-integrity
+  > (1813 of 1813) pass. Rule d: `packages/config/module-tables.json` (006:T024's precedent),
+  > `tests/lint-plugin/table-ownership.spec.ts` and `tests/seed/migrate-from-empty.spec.ts` (55 → 57),
+  > `scripts/schema-check.ts` (`programmes.preferred_session_count`, beside 006:T001's `programmes.month_count`).
+- [x] T037 [US10] [US11] The 15 settings (SRS §3.14's rows of 2026-12-02; the owner's §G 35): registry, seed, bounds;
+  `seed.spec.ts` 133 → 148; the four switches in the top group; the two rate limits' «i» explanation says plainly they
+  are against automated use or an attack, not people (`owner-decisions.md` §G 35's text); the cross-setting rule (the
+  next-month cut-off hours below the section's days × 24, either change breaking it refused
+  `next_month_cutoff_outside_window`, red first).
+  > **Done (B-MW lane a, 2026-12-02; `5b2fbcb4`, `c47f6025`, `a71a518d`).** The 15 settings (133 → 148) in the
+  > registry and the seed after `book_again_enabled`; the four switches in `TOP_SWITCHES`; the labels and «i»
+  > explanations as `strings-ar.md` was approved (§G 35's three lines as the owner wrote them). The cross-setting rule
+  > in `settings.service.ts`: both rows of the pair locked in key order (the kernel's `lockSettings`, the owner's
+  > §H 42; kernel.md's 006:T037 row) before the other value is read, refused CONFLICT
+  > `next_month_cutoff_outside_window` with nothing written; every other key keeps its one-row path. Red first: the
+  > registry (29), the top switches (9), the rule's unit spec (7 of 8), `lockSettings` (its statement), the pair's race
+  > in `settings.repository.spec.ts`; mutants `<=` and the days unchecked (unit), the lock taken out (race).
+  > Rule d: `settings.router.spec.ts` (the top switches' list), `apps/api/src/platform/db/row-lock.ts` and
+  > `specs/004-sessions/contracts/kernel.md` (B-FA lane d's precedent).
+  > **Follow-up (B-MW lane a, 2026-12-02; T038).** The panel shows every CONFLICT of `settings.update` as a reused
+  > key (`apps/admin/src/pages/settings/words.ts`, `changeFailure`): `next_month_cutoff_outside_window` needs its own
+  > words.
+- [x] T038 [US11] Every setting change in three steps (DEC-126): `SettingDialog.tsx` stepped as `SwitchDialog.tsx` is
+  (confirm, typed word, old → new with the reason); the red «منطقة الخطر» section with its divider and the shaded
+  «تغيير المواعيد» group (`AdminSettings.tsx`, `TopSwitches.tsx`); `settings.spec.tsx` for each step.
+  > **Done (B-MW lane b, 2026-12-02; `d458a816`, `03bf0a31` and the commit of this line).** `SettingDialog` in the
+  > top switches' three steps (the free offer's pieces): the value in its shape, the typed word «تغيير» / `Change`,
+  > then «القيمة الحالية … ← الجديدة …», the effect and the reason; only the last step sends. The top switches under a
+  > red «منطقة الخطر» above the divider; the three time-change switches in the shaded «تغيير المواعيد» group right after
+  > «تعدد المواعيد» (keys aligned with T037's `TOP_SWITCHES`). The review of `d458a816` (rule d, B-FA T033's
+  > precedent): the server checks the word on every key, `settingChangeWord` in the contract, a switch's word on
+  > another key or «تغيير» on a switch refused `confirmation_word`, nothing written. Lane a's follow-up above: the
+  > CONFLICT `next_month_cutoff_outside_window` said in its own words (`words.ts`, the owner's «موافق ب»), any other
+  > CONFLICT still a reused key. Red first: each step (old code or stub), the group and the section (stub), the word's
+  > cases (old code and stub), the cut-off's words (old code); mutants 1–14 with `cmp`. Rule d: `ar.json`,
+  > `en.json`, `words.ts`, `packages/contracts/src/admin/settings.ts` and its spec, `settings.service.ts` and the
+  > admin module's settings specs. The contract snapshot is the integration's.
+- [x] T039 [US10] Booking takes 1 to N times (DEC-121; FR-BOOK-9, -12, -13): `checkout.hold` and the free booking take
+  `slotIds` (old `slotId` read as one); grouped holds placed, released and converted together; the refusals
+  `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disabled`, `weekly_times_mixed_zones`, a taken time
+  `SLOT_TAKEN` with its id; the distinct-days maximum; make-up times never offered; Pay, the confirm job and its rehold
+  on every time; occupancy and the student's programme times from `enrollment_slots`; generation over N times in
+  instant order; restore, release, make-up and counter checks over the enrollment's times. kernel.md rows; DB race
+  specs (two students on overlapping sets, a double tap, the same-day unique, a slot edit vs an N-time hold);
+  `tests/adversarial` both gender directions.
+  > **Follow-up (B-MW lane c2, 2026-12-02; T039).** The six outside paths the owner approved (owner-decisions §H 44)
+  > read or lock every current time since lane c2's second commit: `lockForConfirmation`, sessions' reservations,
+  > `endEnrollment`'s release, the ban lift, the monitor and `sessions.get`. Still open: `booking/holds.service.ts`
+  > `reholdEnrollment` takes `slotIds` (c1's; the job hands it `EnrollmentToRehold`). `renewals.*` `slotTakenExcept`
+  > checks the source's first time only: T042's. Sessions' `weeklyTimeOn` throws for a date on a replaced time: T041
+  > decides how a swap's remedy reads it. `heldTimesOf` projects `session_count` weeks per hold, so N grouped holds
+  > over-reserve (safe, not exact).
+  > **Done (B-MW lanes c1 and c2, 2026-12-02; `5060a2db`, `2381166a`, `f4333c2e`, `f7e22708`, the merges
+  > `ef68f379`, `6afb1c67` and the integration's commits).** The follow-up's `reholdEnrollment` is closed: it
+  > re-holds the job's `slotIds` as one group (c1), and the confirm job's conversion of the group needs no change
+  > (`convertHoldOf` by the enrollment). The integration bound the process's logger into `checkout.hold`'s placement
+  > (`main.ts`, carried as `notices` is), regenerated the contract snapshot, and fixed by rule d the enum count of
+  > `contract-snapshot.spec.ts` (T036's two) and the clean-up of `checkout.spec.ts` and `book-again.spec.ts`
+  > (Pay's `enrollment_slots`). The student's own times shown faded (owner-decisions §E 30) are T043's booking sheet.
+- [x] T040 [US10] Months and the offer (DEC-122; FR-BOOK-14, -16): a month = 4 × N in the confirm job
+  (`SESSIONS_PER_MONTH`) and `packages/money` (`SESSIONS_PER_PROGRAMME_MONTH`), the months ⌈count ÷ 4N⌉, the amounts
+  per session after the fee with the owner's numbers as specs (10,000, fee 500, 40 sessions: N = 2 → 5 × 1,900; N = 3
+  → 2,850, 2,850, 2,850, 950); the recitation cap 4 × N (`WEEKLY_TIMES_PER_ENROLLMENT` replaced by the row count); the
+  pause at the next occurrence of any time; the offer confirms or removes times (freed at once) and shows the
+  preferences; `bookAgain` takes N times.
+  > **Follow-up (B-MW lane d, 2026-12-02; T040; settled 2026-12-03 but for the first point).** Q-d1, Q-d2,
+  > payments' N and kernel.md's offer row were answered by the owner (owner-decisions §H 52, «Approve all four») and
+  > built (the Done of 2026-12-03 below). Still open: the phone's offer form counts one time (lane f's, T044).
+  > Fixed after the review of 2026-12-03: the reopen locks and checks every current time, a refusal naming it
+  > (`f6f858de`); the offer's swap checks the new time against both parties' sessions, both accounts locked
+  > (`2dc6f51b`). The panel names the refused time (owner-decisions §H 59 group 1 (a)): the refusal carries
+  > `dayOfWeek` and `startTimeLocal` beside `slotId` (`417e5f25`), the panel prints «الأحد 09:00»; a removed time
+  > has no row to read, so its refusal carries the slot id alone and the panel says the line without a time. The
+  > panel's two new lines (`66fdc1e7`) were approved by the reviewer on the owner's delegation, 2026-12-03 (§H 62).
+  > **Follow-up (B-MW lane d, 2026-12-03; a failing test that is not lane d's change).**
+  > `tests/db-integrity/automatic-charge.spec.ts`' first case («records the month `created` … expiring in 10 minutes»)
+  > failed once, `ten_minutes` false, run beside two other files (`runs/b-mw/lane-d/pay-n-db-green-1.txt`), and passed
+  > alone with no change (`pay-n-db-green-2.txt`, 22 of 22) and in the full run: a timing flake of the file's first
+  > case under load. Left as is.
+  > **Done (B-MW lane d, 2026-12-02; `8c925a79` and the commit of this line).** `packages/money`: a month 4 × N
+  > (`programmeMonthSessions`), the months ⌈count ÷ 4N⌉, the owner's numbers as specs; the confirm job's
+  > `SESSIONS_PER_MONTH` over the enrollment's current times; the recitation cap 4 × N over the offer's kept times
+  > (`WEEKLY_TIMES_PER_ENROLLMENT` removed); the pause at the next occurrence of any time; the offer's
+  > `removedSlotIds` (refusals `time_not_held`, `times_all_removed`, `first_time_kept`), each removed time freed at
+  > once (`replaced_at`, no hold; logged `times_removed`); the offer's terms list every current time, the shortest
+  > length and the preferences; the reopen's count 4 × N; `bookAgain` over two times (DB spec). Red first: stubs, old
+  > code and mutants M1–M5 with `cmp`. Rule d: `programme-read-fields.spec.ts`, `programmes-recitation.service.spec.ts`,
+  > the confirm job's N-time case, `book-again.spec.ts`' settings. The contract snapshot is the integration's.
+  > **Done (B-MW lane d, 2026-12-03; `9c8f444f`, `390a473f`, `618dedd1`, `1a2a8645` and the commit of this
+  > line).** The offer's swap (owner-decisions §H 45): `swappedTimes`, each new time one of the teacher's own free
+  > active regular times on a day no other kept time is on, held from the offer, the old freed at once, the new freed on
+  > a lapse or decline; refusals `swap_time_not_offered`, `weekly_times_same_day`, `weekly_times_mixed_zones`,
+  > `SLOT_TAKEN` with its id; the new slots locked in one id-ordered call after the teacher; the offer's terms answer
+  > the teacher's free times and `programme.get` the swaps. §H 52 (1): `programme.pay`, `programme.renew` and the
+  > automatic charge pass the enrollment's current N to `programmeMonthAmount` (N = 2: 5 × 1,900; N = 3: 2,850 ×
+  > 3, 950). §H 52 (2): a removed or swapped first time moves `enrollments.slot_id` to the first kept time, freed at
+  > once; `first_time_kept` gone. §H 52 (3): `slot_holds.preferred_duration_minutes` / `preferred_session_count`
+  > (ERD row 98, rule 102, `20261202232143_slot_hold_preferences`), written by `checkout.hold` on a programme's lead
+  > hold, a recitation count above 4 × N refused `preferred_count_above_month`, copied to the programme by the
+  > confirmation, the free booking and `bookAgain`. §H 52 (4): kernel.md's offer row. Red first: stubs, old code and
+  > mutants M0, M6–M13 with `cmp`. Rule d: `programme-read-fields.spec.ts`, the renewal-read, recitation, reads and
+  > none-count specs, `programme-charge-unknown.spec.ts`. Outside files, the owner's word (§H 52): payments'
+  > `checkout.service.ts`, `automatic-charge.ts`, `programme-amounts.ts`, the hold's contract and placement;
+  > `scripts/schema-check.ts` names `slot_holds.preferred_session_count` (006:T036's precedent). N of an enrollment
+  > with no current `enrollment_slots` row reads 1, its `slot_id`, as the confirm job reads it.
+- [x] T041 [US11] The mid-subscription swap and the request rules (DEC-123, DEC-125): send, edit, withdraw, answer, with
+  the 48 h window paused by a suspension, the 24 h start, the month anchor, blocks and hard guard, the old time held
+  until its last session; one open request; the 10-minute grace; the per-party count and wait; the automatic closings;
+  the administrator's cancel and return; the 2 rate limits (the user's line «حاولت عدة مرات، حاول بعد قليل»). The edge
+  specs of `owner-decisions.md` §C1 item 13 (day 28; Tue → Sun; a mid-week start; N > 1; DST; recitation; ijazah by
+  months; ijazah in full; the new occurrence already past in its block while the old is ahead: accepted Wednesday, old
+  Thursday, new Monday → the block keeps Thursday), each asserting the same count, every date inside its month and no
+  two on one day.
+  > **Done (B-MW lane e1, 2026-12-03; `a9c3eb67`, `08b59461`, `c010af42`, `53c632c7`, `d18a9f8c` and the commit of
+  > this line).** `programme.timeRequests.*` (send, edit, withdraw, accept, refuse, get, options) and the
+  > administrator's `enrollments.cancelTimeRequest` / `.returnTimeRequest` (audited on the enrollment, with the
+  > reason); `rate_limit_time_request` and `rate_limit_time_request_admin`; the `expire-time-requests` sweep every
+  > minute (expired, paused and restarted in full, closed as refused when the subscription ends or the proposed time is
+  > deactivated). The month-block rule is pure (`time-requests.rules.ts`, `moveInMonthBlock` in `packages/time`), the
+  > anchor derived from the sessions and the accepted swaps (no column, Q-e1-1); every §C1 13 edge spec asserts the same
+  > count, every date in its month and no two on one day. The swap runs the booking's overlap check
+  > (`session-overlap.service.ts`) for both parties on every session it would move, refused `SLOT_TAKEN` (the
+  > reviewer's addition of 2026-12-03). Sessions move through sessions' `swap-move.repository.ts`; booking's occupancy
+  > holds an open request's proposed time. kernel.md's T041 row; DB race specs
+  > (`tests/db-integrity/time-requests.spec.ts`); `tests/adversarial/time-requests.attacks.ts` both directions. Red
+  > first: stubs and mutants M1–M23, M-DB1–M-DB5, M-ADV1–M-ADV3, M-JOB2 with `cmp`. Rule d:
+  > `enrollment-side.repository.spec.ts`, `enrollments.router.spec.ts`, `teacher-students.router.spec.ts`, the admin
+  > surface fixture, `row-lock.ts`. Outside files: `slot-occupancy.repository.ts`, `booking-slots.service.ts`,
+  > `programmes.router.ts`, `enrollments-admin.router.ts`, the adversarial world, harness and registry.
+  > **Follow-up (B-MW lane e1, 2026-12-03).** Sessions' `weeklyTimeOn` still throws for a date on a replaced time
+  > (T039's follow-up): Q-e1-2 proposes a fallback to a replaced time still held, in sessions, waiting for a word.
+  > `tests/adversarial/read-fields.spec.ts` (`programme.get`'s `offerTerms` keys) fails on this branch's base: T040
+  > added `times`, `freeTimes`, `preferences`; not touched here.
+- [x] T042 [US11] The next month at a recitation renewal (DEC-124): the section's window, the removal (no request;
+  freed at payment or lapse), the add and swap requests (cut-off 48 h before the last session; closed as refused at the
+  opening), the renewal built from the next month's times; the lowered cap at renewal (the choice, else the first X in
+  week order from Saturday, logged); the switch-off closings; a spec pinning that a renewal opens on a deactivated time
+  (`owner-decisions.md` §C 25, verified on `7d5ed590`: `renewals.service.ts:203-243`, `:265-290` and
+  `renewals.repository.ts:130` never read `is_active`).
+  > **Follow-up (B-MW lane e2, 2026-12-03).** Built: the window, the `next_add`/`next_swap` requests over T041's
+  > request service, the renewal from the next month's times, the cap's default cut (logged `times_cut_at_renewal`),
+  > the closings at the opening and at a switch-off, the §C 25 spec. Not built, waiting for a word: the student's
+  > removal and his choice of the kept times have no column in the ERD (Q-e2-1, `runs/b-mw/lane-e2/questions.md`),
+  > so T042 stays open; Q-e2-2 to Q-e2-8 beside it.
+  > *(2026-12-03, the owner's «Approve all», `owner-decisions.md` §H 54, §H 58, §H 59; the reviewer's rulings on Q-e2-5
+  > and Q-e2-8.)* T042 also carries the batch's one migration (ERD changelog row 99): `enrollment_slots.leaves_at` (the
+  > removal through a quiet path behind `time_change_remove_enabled`, and the kept-times choice under a lowered cap),
+  > `enrollment_time_requests.close_cause` written at every close (e1's and e2's paths), the `times_cut_at_renewal`
+  > event with its slot, and the student's count preference dropped (`preferred_session_count` on both tables,
+  > `preferred_count_above_month`, the contracts' field, booking, the confirm job and `bookAgain`). A time cut or
+  > removed is freed once the renewal is confirmed without it (booking's occupancy), else by the enrollment's own
+  > release on a lapse; a renewal is found by any of its current times (Q-e2-8, d587f954). A recitation offer and
+  > renewal are exactly 4 × N (§H 54, settling Q-e2-2), the free offer and `bookAgain` included.
+  > **Done (B-MW lane e2, 2026-12-03; `1fae1bfd`, `d587f954`, `5659f9bf`, `43d11bf4` and the commit of this line).**
+  > The migration `20261203190000_next_month_times` (on `ijazah_integrity_b` only); `programme.timeRequests.nextLeaving`;
+  > the opening without the leaving times, 4 × N, one `times_cut_at_renewal` event per cut time (no outcome read shows
+  > it); occupancy freeing a time a paid renewal does not carry (Q-e2-5 (a)). The DB asserts written after the code bite
+  > under two mutants, each restored and `cmp`-checked: M-DB-CUT-EVENT (`renewals.repository.ts`, the cut events not
+  > written: the cap-cut case red) and M-DB-LEAVING-CARRIED (`renewals.service.ts`, the leaving times carried: the
+  > removal case red).
+  > **Follow-ups.** (1) A clearer cause for the exactly-4 × N refusal (today `recitation_sessions_above_month`, also
+  > for fewer). (2) The renewal's cut times in the admin timeline (the sessions port's `EnrollmentEventKind` and the
+  > admin `enrollmentOutcomeKind` with its labels; the outcome reads leave them out today).
+- [x] T043 [US10] [US11] The student's screens: the booking sheet (1–N times; held vs information said plainly; own
+  times faded; others hidden), the enrollment screen's times, request card, «الشهر القادم» section with the quiet
+  removal link and the price line, the rate limit's line «حاولت عدة مرات، حاول بعد قليل», the swap notice «من [تاريخ
+  أول حصة] ستصبح المواعيد: [القائمة]» with the sessions on the old time marked; the MSA strings approved by the owner
+  on 2026-12-02 (`ejazah-tools\track2\b-mw\strings-msa-review.md`); mobile jest. *(2026-12-03, owner-decisions §H 45:
+  the student's offer view shows each swap the offer made, «تم تبديل [old] بـ [new]», from `programme.get`'s
+  `offer.swaps`; paying is the agreement.)* *(2026-12-03, owner-decisions §H 56, §H 58: the student's offer view shows
+  live how the count splits into months and their amounts (40 sessions on 3 times: 3 months of 12 at 2,850, then 4 at
+  950, total 9,500; recitation its fixed 4 × N); the booking sheet asks no session count, the preferred length only;
+  the MSA strings to the owner before commit.)* *(2026-12-03, done in B-MW lane f. Own times faded in the booking sheet: dropped by the reviewer, because the server refuses the student's own time with words; a post-launch row in feature-work.md. The swap notice reads «أول حصة على الموعد الجديد: {date}» (§H 66), from the first session at the new time. Also built, on the owner's words: the switches hide their actions (§H 63), the final removal of a next-only time with its warning and the add-again line (§H 65, §H 69, §H 71), and the return request first (§H 67, §H 70).)*
+- [x] T044 [US10] [US11] The teacher's screens: the offer's times with remove and the preferences, the schedule's
+  «محجوز مؤقتًا – طلب في انتظار الرد» colour, the request's accept and refuse, the in-app mark, the next-month notice
+  «قلّل الطالب مواعيده للشهر القادم من [3] إلى [2].»; mobile jest. *(2026-12-03, owner-decisions §H 45: the offer
+  form's swap, a chosen time replaced by one of the teacher's free regular times (`offerTerms.freeTimes`, a day not
+  among the other kept times), sent as `swappedTimes`, its refusals shown: `swap_time_not_offered`,
+  `weekly_times_same_day`, `weekly_times_mixed_zones`, `SLOT_TAKEN`.)* *(2026-12-03, owner-decisions §H 56, §H 58: the
+  offer form shows live how the count splits into months and their amounts as the teacher sets it (40 sessions on 3
+  times: 3 months of 12 at 2,850, then 4 at 950, total 9,500); recitation shows its fixed 4 × N, not chosen; the
+  student's preference shown is the length only; the MSA strings to the owner before commit.)* *(2026-12-03, done in B-MW lanes f and h. The held time is marked by the caption «محجوز مؤقتًا – طلب في انتظار الرد» (DEC-125's mark); its own colour is on the design-revision list, by the reviewer's ruling. The offer form's months amounts use the assessment as paid, hidden while unknown.)*
+- [x] T045 [US11] The administrator: the enrollment detail lists every time (current, held, replaced) and every request
+  with its outcome; cancel an open request and return one to a party's count, each with a reason, audited; every
+  refusal and automatic action readable (ids, cause); admin specs.
+- [x] T046 [US12] The ijazah track booked again and the assessment's notes (SRS DEC-127, DEC-128; FR-791 to FR-798;
+  `ejazah-tools\track2\b-mw\owner-decisions.md` §I 46–48; added 2026-12-03). **The data**: one migration
+  `<stamp>_assessment_notes` (ERD row 97, §15 rule 101, rule 78 as amended): `programmes.assessment_notes` text NULL
+  (1–1,000, not blank), back-filled from `level`, `readiness` and `expected_length` (the set ones joined by a line
+  break in that order, none set NULL), the migration stopping on a joined text above 1,000; then the three columns and
+  `programmes_offer_words_check` dropped; no row deleted; the schema file, ERD, data-model.md. **The switch**: setting
+  149 `ijazah_book_again_enabled` (0 or 1, default 1), a top switch beside `book_again_enabled` in `topSwitches`, with
+  FR-763's three steps and typed word; the seed's and the registry spec's counts 148 → 149; `book_again_enabled` read
+  on the recitation track only. **The path**: `booking.programme.bookAgain` on an ijazah-track package
+  (`book-again.service.ts`'s recitation-only gate widened), allowed only on a delivered ijazah-track assessment of the
+  pair, else `assessment_needed`; `feature_off` read under the booking's locks; the rates in force at the booking,
+  `ijazah_half_release_percent` included, as the free ijazah booking reads them (FR-746, FR-791; the reviewer's ruling
+  of 2026-12-03), with a spec; both plans with no fee (a `none` programme, the fee 0), the owner's numbers as specs (40 × 250 =
+  10,000, N = 2 → 5 × 2,000; in full 10,000); the profile's book-again answer per track; kernel.md's `bookAgain` row.
+  **The notes**: the contracts' `assessmentNotes` (1–1,000) on the offer's input and output and the pair's last notes
+  on the same track on the teacher's offer read (nullable, additive; the pair's programme on that track with the latest
+  `offered_at` whose notes are set; §I 51), the old three fields kept deprecated (R-API-9; FR-797, the
+  reviewer's ruling of 2026-12-03: optional on output if `contract:snapshot --check` accepts it, else required and each
+  carrying the notes' text; removed in a later task after the store's minimum build moves; no `--no-verify`, no hand
+  edit to the snapshot); the API writes and reads them; the admin programme panel shows them; the
+  mobile teacher's offer form (one field, its track's hint and «تظهر هذه الملاحظات للطالب.», prefilled on a programme
+  booked again) and the student's and the teacher's offer views. The strings approved by the owner on 2026-12-03
+  (§I 47: «ملاحظات التقييم», the two hints, the line under the field; §I 50: the two switch labels, the new
+  switch's four-line window and the old window's «موعد المعلم الأسبوعي» → «المواعيد الأسبوعية التي اختارها», with the
+  English to match, as FR-793's note gives them; the admin `ar.json` and `en.json` in the lane); any other new string
+  goes to the owner first. «باقة تلاوة» → «باقة تسميع» (`apps/mobile/src/i18n/ar.json`
+  `recitationEnd`, approved; may ride in lane f, T043/T044). **Specs, each red first**: the back-fill and its stop; the
+  gate on a recitation-only assessment (`assessment_needed`); the switch both ways and independent of
+  `book_again_enabled`; the by-months and in-full amounts; the notes' bounds; the prefill read (the same track's last notes, never the other track's); the visibility in both
+  gender directions. The migrate on `ijazah_integrity_b` waits for the owner's word typed in the implementing session. *(2026-12-03, done in B-MW lane i: migration `20261203190300_assessment_notes` on `_b` on the owner's word (§H 73); `booking/renewals.repository.ts` copies the notes into a renewal (§H 74); the offer's `assessmentNotes` input is optional with a refine and a service refusal, because the snapshot refuses a required input field, and pre-T046 builds can't send an offer (the reviewer's Q1 (a)).)*
+  > **Follow-up (PR #167 CI, 2026-12-03, four failing tests in stage 2).** Run 47136735442 at 2048193e. Recorded
+  > before any fix (the owner's 2026-10-29 rule).
+  > (1) `tests/pipeline/built-entrypoints.spec.ts` (beforeAll, `:142`): `pnpm --filter @ijazah/api... run build`
+  > ran out of Node's default heap (exit 134, "JavaScript heap out of memory") on the private ~7 GB runner.
+  > (2) `tests/pipeline/contract-snapshot.spec.ts:717`: the enum count is 62, not 60. B-MW added four enums
+  > (`TimeRequestKind`, `TimeRequestState`, `TimeRequestCloseCause`, `TimeRequestUndoCause`), not two.
+  > (3) `tests/pipeline/magic-number-gate.spec.ts:278`: R-MONEY-12 refuses the literal `20` at
+  > `payments/checkout.repository.ts:247` (`ASSESSMENT_ORDERS_READ`, lane h round 7).
+  > (4) `tests/db-integrity/next-month-undo-schema.spec.ts:89`: the spec reads the newest request by `created_at`,
+  > and CI's database holds another spec's committed request dated 2027-02-25, so the spec's own row isn't the one read.
+  > None of the four ran locally: the pipeline tests were left to CI, and the DB spec passed on `_b`, which had no later row.
+  > **Follow-up (PR #167 CI, 2026-12-03, run 47147924725 at dc480706, one failing phone test).** Recorded before any fix.
+  > `apps/mobile/src/features/student/remedies/enrollment-rows.spec.tsx`, «draws each remedy status once on its
+  > session's row» and «draws no remedy line for a session with none» (`:118`, `:130`): «Unable to find an element with
+  > text: الشيخ أحمد». CI's dump at the failure already holds the name, so the screen did draw it, but after
+  > `findByText`'s default 1 s. The spec's enrollment has no `programme`, so B-MW's time-request and next-month parts
+  > don't mount; what B-MW adds here is the weekly-times line and its hooks. Locally (`--maxWorkers=3`), one run passed
+  > and a second run on a loaded machine exceeded jest's 5 s test timeout on the same test. Each test draws the full
+  > screen four times (both directions, both colour schemes).
+  > **Follow-up (PR #167 CI, 2026-12-03, run 47159917625 at 52219226; the phone test step out of memory).** Recorded before
+  > any fix. No test failed. The step «Phone tests (Jest, apps/mobile)» (`pnpm --filter @ijazah/mobile test`, ci.yml
+  > `:162`) died with «JavaScript heap out of memory» (Mark-Compact at about 1,977 MB, Node's default heap) after 120
+  > suites had passed. On the private 2-core runner, jest's default is one worker, so it runs in band and one process
+  > keeps every file's memory. `apps/mobile/jest.config.js` sets no `workerIdleMemoryLimit`. B-MW's large phone specs
+  > grew the run past the limit.
+  > **Follow-up (PR #167 CI, 2026-12-03, run 47169172043 at dfaae4ce; the phone step never started).** Recorded before
+  > any fix. The root suite passed (814 files, 15,154 tests). The phone step failed in 0.4 s with pnpm's
+  > «Unknown option: 'maxWorkers'»: in `pnpm --filter @ijazah/mobile test --maxWorkers=2` (ci.yml `:166`), pnpm 9.12.0
+  > read the flag as its own option. The implementer checked jest locally through `pnpm exec jest`, never the step's own
+  > line. `pnpm --filter @ijazah/mobile exec jest --maxWorkers=2` is accepted (`--listTests` lists 154 files).
+  > **Follow-up (prepush-full at 70adbb3e, 2026-12-03, before any push; stage 4 has not run on #167 yet).** Recorded
+  > before any fix. `tests/db-integrity/advance-programmes-sweep.spec.ts` (2 tests) and `programme-stop.spec.ts`
+  > (2 tests): the sweep's renewal opening read two settings missing from the specs' own `VALUES` map, so `schema.parse`
+  > threw (ZodError, «expected number, received undefined»):
+  > - `assessment_teacher_share_percent` (B-FA's 006:T028 read);
+  > - `weekly_times_cap_recitation` (B-MW's 006:T042 cap, read when a renewal has two weekly times or more).
+  >
+  > The fix adds both, at their seed defaults 70 and 7 (rule d): 29/29 on `_b`. Also: `tests/adversarial/procedure-harness.spec.ts`,
+  > discovery.browse directCall, «the database did not settle in 5 reads», failed locally on `_b` only. CI's adversarial job
+  > passed at dfaae4ce, on the same code.
+  > **Follow-up (PR #167 CI, 2026-12-03, run 47187987331 at 8685f7f8; stage 5 red, all else green).** Recorded before any fix.
+  > Stages 2, 3 and 4 started together at 19:46 and passed (phone 154 suites, 1,796 tests; stage 4 green). Stage 5's
+  > `pnpm build` ran `apps/api`'s `tsc -p tsconfig.json` out of Node's default heap (exit 134, «JavaScript heap out of
+  > memory», at about 2 GB on the private runner). It's the same limit as built-entrypoints' build, and stage 5 had never
+  > run on #167 before. Locally the default heap is larger, so prepush-full's build passed. The production VPS
+  > (4 GB) will meet the same limit if it builds the API itself: a deploy note for Phase 6.
+
 ## Dependencies and Execution Order
 
 - **B-P1:** T001 first; T002 and T003 in parallel lanes; T004 and T005 after T001 and T003; T006 after T005.
@@ -1529,6 +1840,7 @@ their lanes' commits.
   T018 after T017.
 - **B-P4:** T019 to T021 after their procedures; T022 after every procedure; T023 last.
 - **B-FA:** T024 first, alone; T025 with T026 (one lane) beside T027, after T024; T028 after T026 merges (`programmes.service.ts`); T029 after T027 merges, beside T028; T030 and T031 after T028 and T029; T032 (added 2026-12-01, SRS DEC-120) after T027: its API and migration in lane m, its panel with T031 (lane a), its dues label with T030 (lane p); T033 (added 2026-12-01, FR-763) after T029 and T032's API; T034 (added 2026-12-01, FR-764) after T033; T035 (added 2026-12-01, FR-765) after T034; the integration last. *(2026-12-02: T033 to T035 added to this line.)*
+- **B-MW:** T036 and T037 (lane a) beside T038 (lane b, admin only); T039 after T036 (lanes c1 and c2, c2 importing c1's `enrollment_slots` reader); T040 after T039 merges (`confirm-enrollment.ts`); T041 after T040; T042 after T041 merges (the request service); T043 and T044 after T039's contracts and T041/T042's; T045 after T041 (`ejazah-tools\track2\b-mw\lane-plan.md`). *(2026-12-03, the owner's A4: T046 after the T040–T042 chain merges (`book-again.service.ts`, the offer, the months); its «باقة تسميع» string may ride in lane f with T043/T044.)*
 - **Two tracks:** this file is track 2's (`tracks-coordination.md` §2). Shared with track 1 (sessions' area,
   coordinated as T112 was):
   - `kernel.md` (T006's row);
@@ -1544,6 +1856,7 @@ their lanes' commits.
 | 11/25–11/26 | B-P3 | T013, T014, T015, T016, T017, T018 | Saved cards and the close hook, the automatic charge, the sweep, renewal, the stop and the reopen, the reads |
 | 11/27–11/29 | B-P4 | T019, T020, T021, T022, T023 | The phone, the panel, the adversarial reach, the close |
 | 12/1 | B-FA | T024, T025, T026, T027, T028, T029, T030, T031, T032, T033, T034, T035 | The free assessment, recitation as a programme, the assessment's money and postponement, and the excused release on a recitation teacher's dropout (SRS DEC-115 to DEC-120; added 2026-12-01, alone and first: the owner, 2026-11-30); the top switches, the per-track package-creation switches, and the 72-hour pay window with recitation as one month (T033 to T035, added 2026-12-01, SRS FR-763 to FR-765; added to this row 2026-12-02) |
+| 12/2– | B-MW | T036, T037, T038, T039, T040, T041, T042, T043, T044, T045, T046 | Multiple weekly times (1 to 7, never two on one day), the months 4N, the mid-subscription swap, the next month at a recitation renewal, every setting in three steps; track 2, alone; the ijazah track booked again and the assessment's notes (T046, added 2026-12-03, SRS DEC-127, DEC-128) |
 | 11/30–12/1 | — | — | The programme's own money review, at the full review's depth, and its fixes (`PLAN.md`, «The calendar to the closed test», 2026-11-21; the fallback to v1.1 is removed, DEC-92 as amended). It checks, among the rest (PR #153's review, round 4): the close hook's lock order (the follow-up under T006), and that the webhook matched by merchant reference writes `gatewayOrderId` (T014) |
 
 - **B-P1 is cut from `develop` after PR #155 merges** (T001's `programme_request_kind` carries `pay_blocked`).

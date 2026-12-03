@@ -56,7 +56,7 @@ import {
   unusedTeacherProfileServices,
   unusedVerificationServices,
 } from '../../apps/api/src/surfaces/services.fixtures.js';
-import { programmeOfferAmounts } from '../../packages/money/src/index.js';
+import { piasters, programmeOfferAmounts } from '../../packages/money/src/index.js';
 import { addDays, addMinutes } from '../../packages/time/src/index.js';
 import { directions, expectAnswersAsNonexistent } from './procedure-harness.js';
 
@@ -127,6 +127,8 @@ function programmeOn(tx: Transaction) {
         payee: { unverifiedInLiveMode: async () => payeeUnverified },
         monthOrders: async () => Promise.reject(new Error('no month to pay here')),
         cardOf: async () => null,
+        // B-MW lane h (Q-h2; rule d): no assessment order is seeded; the fee is not under test.
+        assessmentPaidOf: async () => piasters(0),
       },
     },
   });
@@ -283,9 +285,7 @@ async function endedDaysAgo(
       teacherSharePercent: 70,
       assessmentTeacherPercent: 70,
       halfReleasePercent: null,
-      level: 'يحفظ جزء عم',
-      readiness: 'جاهز',
-      expectedLength: 'ثلاثة أشهر',
+      assessmentNotes: 'يحفظ جزء عم',
       offeredAt: new Date('2026-08-02T07:00:00Z'),
       payByAt: new Date('2026-08-05T07:00:00Z'),
       paymentPlan: 'in_full',

@@ -214,6 +214,34 @@ export async function assessmentOrderOf(
   };
 }
 
+/** An assessment order as `assessmentPaidOf` reads it: processed when its confirm step ran. */
+export interface AssessmentOrderRow {
+  readonly id: string;
+  readonly gross_piasters: Piasters;
+  readonly processed: boolean;
+}
+
+/**
+ * B-MW lane h, round 7: an enrollment's assessment orders in id order, with no lock and no rate
+ * required (`programme.get` only reads). Bounded: an enrollment has one assessment order and its
+ * retries.
+ */
+export async function assessmentOrdersOf(
+  tx: Client,
+  enrollmentId: string,
+): Promise<readonly AssessmentOrderRow[]> {
+  const rows = await tx.payment.findMany({
+    where: { enrollmentId, kind: 'assessment' },
+    orderBy: { id: 'asc' },
+    select: { id: true, grossPiasters: true, confirmedAt: true },
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    gross_piasters: piasters(Number(row.grossPiasters)),
+    processed: row.confirmedAt !== null,
+  }));
+}
+
 /** The kinds that pay for a programme's rest (R-502). */
 const PROGRAMME_ORDER_KINDS: ReadonlySet<string> = new Set(['rest_in_full', 'instalment']);
 

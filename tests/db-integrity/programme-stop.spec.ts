@@ -88,6 +88,10 @@ const VALUES: Record<string, unknown> = {
   // PR #165 r1 Major 1: the sweep's second page, the renewals at a package's end (§3.14 defaults).
   renewal_late_open_days: 7,
   renewal_pay_days: 5,
+  // The renewal opening reads the assessment's teacher share too (006:T028; seed default 70).
+  assessment_teacher_share_percent: 70,
+  // 006:T042 (B-MW): a renewal from two weekly times or more reads the track's cap (seed default 7).
+  weekly_times_cap_recitation: 7,
 };
 const settings: SettingsReader = { read: async (key, schema) => schema.parse(VALUES[key]) };
 const silent = createLogger({ level: 'error', destination: { write: () => undefined } });
@@ -337,8 +341,10 @@ async function causeOf(call: Promise<unknown>): Promise<string> {
   try {
     return `answered ${JSON.stringify(await call)}`;
   } catch (error: unknown) {
-    const details = (error as { details?: readonly { code: string }[] }).details;
-    return details?.[0]?.code ?? (error as { code?: string }).code ?? String(error);
+    const details = (error as { details?: readonly { path: string; code: string }[] }).details;
+    // 006:T039 (rule d): SLOT_TAKEN's detail names its slot, not a cause.
+    const cause = details?.find(({ path }) => path !== 'slotId');
+    return cause?.code ?? (error as { code?: string }).code ?? String(error);
   }
 }
 
@@ -967,6 +973,116 @@ describe('programmes.reopen over the real tables (006:T017, FR-725, R-513)', () 
   });
 });
 
+// 006:T040 (the review of 2026-12-03, the coordinator's item 2): the reopen checks every current
+// weekly time, not `enrollments.slot_id` alone: a stopped programme on Thursday and Sunday 09:00 Cairo
+// whose Sunday another student's enrollment took since the stop is refused `slot_taken` naming the
+// Sunday, writing nothing.
+describe('programmes.reopen over every current weekly time (006:T040)', () => {
+  it('red first: refuses slot_taken naming the second time another student now uses, writing nothing', async () => {
+    const world = await stoppedWorld();
+    const { id: sundayId } = await database.availabilitySlot.create({
+      data: {
+        teacherUserId: world.teacherId,
+        dayOfWeek: 0,
+        startTimeLocal: THURSDAY_0900,
+        durationMinutes: 60,
+        timezone: CAIRO,
+        isActive: true,
+      },
+      select: { id: true },
+    });
+    await database.enrollmentSlot.createMany({
+      data: [
+        { enrollmentId: world.enrollmentId, slotId: world.slotId, dayOfWeek: 4, position: 1 },
+        { enrollmentId: world.enrollmentId, slotId: sundayId, dayOfWeek: 0, position: 2 },
+      ],
+    });
+    const other = await takenBy(world);
+    await database.enrollment.create({
+      data: {
+        studentUserId: other.studentId,
+        teacherUserId: world.teacherId,
+        packageId: other.packageId,
+        slotId: sundayId,
+        snapshotPricePiasters: 100_000n,
+        snapshotSessionCount: 4,
+        snapshotDurationMinutes: 60,
+        snapshotSubjectId: world.subjectId,
+        snapshotSlotTimezone: CAIRO,
+        status: 'confirmed',
+        confirmedAt: new Date('2026-11-20T07:01:00Z'),
+        purchasedAt: new Date('2026-11-20T07:00:00Z'),
+        quotedFirstSessionLocalDate: new Date('2026-11-22T00:00:00Z'),
+      },
+    });
+    const details = await reopen(world.adminId, world.enrollmentId).then(
+      () => 'answered',
+      (error: unknown) => (error as { details?: unknown }).details,
+    );
+    expect(details).toEqual([
+      { path: 'cause', code: 'slot_taken' },
+      { path: 'slotId', code: sundayId },
+      // §H 59 group 1 (a): the time's day and start, for the panel to name it.
+      { path: 'dayOfWeek', code: '0' },
+      { path: 'startTimeLocal', code: '09:00:00' },
+    ]);
+    expect((await rowsOf(world.enrollmentId)).enrollment.cancellationReason).toBe(
+      'programme_stopped',
+    );
+  });
+
+  it('red first: while a holder keeps the second time’s slot row, the reopen waits; then it reopens', async () => {
+    const world = await stoppedWorld();
+    const { id: sundayId } = await database.availabilitySlot.create({
+      data: {
+        teacherUserId: world.teacherId,
+        dayOfWeek: 0,
+        startTimeLocal: THURSDAY_0900,
+        durationMinutes: 60,
+        timezone: CAIRO,
+        isActive: true,
+      },
+      select: { id: true },
+    });
+    await database.enrollmentSlot.createMany({
+      data: [
+        { enrollmentId: world.enrollmentId, slotId: world.slotId, dayOfWeek: 4, position: 1 },
+        { enrollmentId: world.enrollmentId, slotId: sundayId, dayOfWeek: 0, position: 2 },
+      ],
+    });
+    let release: () => void = () => undefined;
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let locked: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const holder = database.$transaction(
+      async (tx) => {
+        try {
+          await lockRows(tx as Transaction, 'availability_slots', [sundayId]);
+        } finally {
+          locked();
+          await released;
+        }
+      },
+      { timeout: 30_000 },
+    );
+    await held;
+    let finished = false;
+    const reopened = reopen(world.adminId, world.enrollmentId).then((outcome) => {
+      finished = true;
+      return outcome;
+    });
+    await sleep(400);
+    expect(finished).toBe(false);
+    release();
+    await holder;
+    expect(await reopened).toMatchObject({ answer: { state: 'paused' } });
+  });
+});
+
 describe('programmes.reopen against a new booking of the same weekly time (006:T017; kernel.md, 006:T017’s row)', () => {
   async function termsNow() {
     return {
@@ -997,7 +1113,7 @@ describe('programmes.reopen against a new booking of the same weekly time (006:T
           await placeHold(
             tx as Transaction,
             { userId: other.studentId, gender: 'male' as RequesterGender },
-            { packageId: other.packageId, slotId: world.slotId },
+            { packageId: other.packageId, slotIds: [world.slotId] },
             { terms, orders: orderStandingsOf, notices: NO_PUSH },
           );
         } finally {
@@ -1055,7 +1171,7 @@ describe('programmes.reopen against a new booking of the same weekly time (006:T
         placeHold(
           tx as Transaction,
           { userId: other.studentId, gender: 'male' as RequesterGender },
-          { packageId: other.packageId, slotId: world.slotId },
+          { packageId: other.packageId, slotIds: [world.slotId] },
           { terms, orders: orderStandingsOf, notices: NO_PUSH },
         ),
       ),

@@ -98,6 +98,8 @@ const booking: BookingServices = {
           lastSession: { localDate: '2026-11-26', startsAt: '2026-11-26T07:00:00Z' },
         },
       ],
+      // 006:T039 (rule d): the most weekly times the sheet lets the student pick.
+      maxWeeklyTimes: 1,
     };
   },
 };
