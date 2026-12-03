@@ -3,7 +3,7 @@
 // English. The student's request: the in-app mark «طلب في انتظار ردك», what it asks, accept and
 // refuse, each keyed; his own: waiting until when, and withdraw; a proposed time gone, its line and
 // accept off; the refusals in their words, the rate limit's line among them. The next-month notice
-// «قلّل الطالب مواعيده للشهر القادم من 3 إلى 2.» while a time leaves, nothing otherwise.
+// «أزال الطالب من مواعيده للشهر القادم، فأصبح عددها 2 بدل 3.» while a time leaves, nothing otherwise.
 import type {
   TimeRequestGetOutput,
   TimeRequestNextMonthOutput,
@@ -211,7 +211,7 @@ describe('his own request (006:T044)', () => {
 });
 
 describe('the next-month notice (006:T044; FR-779, §C2 16)', () => {
-  it('«قلّل الطالب مواعيده للشهر القادم من 3 إلى 2.» while a time leaves', async () => {
+  it('«أزال الطالب من مواعيده للشهر القادم، فأصبح عددها 2 بدل 3.» while a time leaves', async () => {
     requests['nextMonth']!.query.mockResolvedValue(section());
     await inBothDirections(notice, async (_rendered, direction) => {
       expect(

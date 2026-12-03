@@ -2486,7 +2486,7 @@
       "expired": "The request was cancelled because the time to answer ended.",
       "rateLimited": "You tried several times; try again in a little while",
       "featureOff": "Changing times is not available now.",
-      "gracePassed": "The time to edit has ended; you can withdraw the request.",
+      "gracePassed": "The time to edit has ended. You can still withdraw the request, but it will count against you.",
       "notOpen": "This request is no longer open.",
       "awaitingYou": "A request is waiting for your answer",
       "chooseNew": "Choose the new time",
@@ -2497,18 +2497,18 @@
       "title": "Next month",
       "renewing": "The times that will renew",
       "price": "{currentCount, plural, one {# session} other {# sessions}} × {price} = {currentTotal} → {nextCount, plural, one {# session} other {# sessions}} = {nextTotal}",
-      "reduce": "Reduce times",
-      "reduceTitle": "Choose the times that will not continue next month",
-      "reduceConfirm": "Confirm the reduction",
-      "undo": "Cancel the reduction",
-      "reduced": "You reduced your times for next month from {from} to {to}.",
+      "reduce": "Remove a time",
+      "reduceTitle": "Choose the times you want to remove from next month",
+      "reduceConfirm": "Confirm the removal",
+      "undo": "Undo the removal",
+      "reduced": "You removed times from next month; they are now {to} instead of {from}.",
       "add": "Add a time",
       "swap": "Swap a time",
       "chooseReplaced": "Choose the time you want to swap",
       "capLowered": "The maximum is now {cap}; choose the times you will continue with.",
       "keepConfirm": "Confirm the times",
       "cutoffPassed": "The time to send next month's requests has ended.",
-      "teacherReduced": "The student reduced their times for next month from {from} to {to}."
+      "teacherReduced": "The student removed times from next month; they are now {to} instead of {from}."
     },
     "offer": {
       "times": "The student's times",
@@ -2518,7 +2518,7 @@
       "undo": "Undo",
       "chooseNew": "Choose one of your free times",
       "preference": "The student's preference (information only): {minutes} minutes",
-      "recitationCount": "Sessions: {count} ({times, plural, one {one time} other {# times}} × {perTime} sessions a month)",
+      "recitationCount": "Sessions: {count} ({perTime} sessions a month per time × {times, plural, one {one time} other {# times}})",
       "monthsFull": "{months, plural, one {one month} other {# months}} of {sessions, plural, one {# session} other {# sessions}} each",
       "monthsLast": "then a last month of {sessions, plural, one {# session} other {# sessions}}",
       "refusal": {
@@ -2526,7 +2526,7 @@
         "times_all_removed": "Keep at least one time. The offer was not sent.",
         "swap_time_not_offered": "The new time is no longer available; choose another. The offer was not sent.",
         "weekly_times_same_day": "Two times cannot be on the same day. The offer was not sent.",
-        "weekly_times_mixed_zones": "This time cannot be chosen; choose another. The offer was not sent.",
+        "weekly_times_mixed_zones": "This time is in a different time zone from the other times; choose another. The offer was not sent.",
         "slotTaken": "The new time was just booked; choose another. The offer was not sent."
       }
     },

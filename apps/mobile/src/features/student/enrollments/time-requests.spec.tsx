@@ -321,7 +321,7 @@ describe('«الشهر القادم» (006:T043; FR-778 to FR-781, §C2)', () =>
     expect(requests.sendNext.mutate).not.toHaveBeenCalled();
   });
 
-  it('once reduced: «قلّلت مواعيدك … من 3 إلى 2» and a quiet link to take it back', async () => {
+  it('once removed: «أزلت من مواعيدك … فأصبح عددها 2 بدل 3» and a quiet link to take it back', async () => {
     requests.nextMonth.query.mockResolvedValue(
       section({ times: [sunday, tuesday], leaving: [thursday.slotId] }),
     );
