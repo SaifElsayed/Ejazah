@@ -15,9 +15,12 @@ import { describe, expect, it } from '@jest/globals';
 import { payInputOf, payReminderOf, programmeViewOf, renewInputOf } from './gates';
 
 const OFFER = {
-  level: 'حافظ لعشرة أجزاء',
-  readiness: 'جاهز للإجازة بعد المراجعة',
-  expectedLength: 'سنة تقريبًا',
+  // 006:T046 (FR-795, FR-797): the notes; the deprecated three carry text of their own here, so the
+  // screens are seen to read `assessmentNotes`.
+  assessmentNotes: 'حافظ لعشرة أجزاء، وجاهز للإجازة بعد المراجعة',
+  level: 'نص قديم مهمل',
+  readiness: 'نص قديم مهمل',
+  expectedLength: 'نص قديم مهمل',
   durationMinutes: 60,
   sessionCount: 40,
   total_piasters: 1_000_000,

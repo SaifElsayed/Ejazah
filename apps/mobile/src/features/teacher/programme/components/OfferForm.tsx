@@ -1,5 +1,7 @@
-// 006:T020 (FR-705, FR-706a, R-506): the teacher's offer after the delivered assessment. The
-// student's level, readiness and the programme's expected length, each 1 to 500 characters; the
+// 006:T020 (FR-705, FR-706a, R-506): the teacher's offer after the delivered assessment. 006:T046
+// (SRS DEC-128; FR-794, FR-796; owner-decisions §I 47, §I 51): one field, «ملاحظات التقييم», 1 to
+// 1,000 characters, its example by the track and «تظهر هذه الملاحظات للطالب.» under it; on a programme
+// booked again, prefilled with the pair's last notes on the track (`offerTerms.lastNotes`); the
 // session length, 30, 45 or 60 minutes (the server refuses one longer than the reserved weekly time,
 // `length_exceeds_slot`, said in its words); the count, 1 to 200. The deadline as a date and a time in
 // the teacher's zone. The total and the months as `packages/money` computes them from the teacher's
@@ -32,7 +34,7 @@ import type {
 } from '@ijazah/contracts';
 import {
   MAX_PROGRAMME_SESSION_COUNT,
-  PROGRAMME_TEXT_MAX_LENGTH,
+  PROGRAMME_NOTES_MAX_LENGTH,
   RECITATION_SESSIONS_PER_WEEKLY_TIME,
   SESSION_LENGTHS_MINUTES,
 } from '@ijazah/contracts';
@@ -64,7 +66,7 @@ import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-messag
 import { formatPounds, useFormatters } from '../../../../lib/formatters';
 import { offerCountOf } from '../../packages';
 import { type OfferTerms } from '../api';
-import { offerLengthsOf, offerPriceOf, offerTextOf } from '../gates';
+import { offerLengthsOf, offerNotesOf, offerPriceOf } from '../gates';
 import {
   keptTimesOf,
   monthsSplitOf,
@@ -107,27 +109,40 @@ function offerRefusalOf(caught: unknown): ErrorMessage {
     : genericErrorKey(caught, 'common.state.actionError');
 }
 
-/** One of the offer's three texts, with its field's error once typed and out of bounds. */
-function OfferText({
-  label,
+/**
+ * 006:T046 (FR-794): the offer's notes, its example by the track, the line that the student reads them,
+ * and its error once typed and out of bounds.
+ */
+function OfferNotes({
+  track,
   value,
   onChange,
 }: {
-  readonly label: string;
+  readonly track: PackageTrack;
   readonly value: string;
   readonly onChange: (text: string) => void;
 }) {
   const t = useT();
-  const wrong = value !== '' && offerTextOf(value) === null;
+  const wrong = value !== '' && offerNotesOf(value) === null;
   return (
-    <Field
-      label={label}
-      {...(wrong
-        ? { error: t('programme.teacher.offer.textError', { max: PROGRAMME_TEXT_MAX_LENGTH }) }
-        : {})}
-    >
-      <Input value={value} onChangeText={onChange} multiline />
-    </Field>
+    <View style={{ gap: tokens.space['1'] }}>
+      <Field
+        label={t('programme.teacher.offer.notes')}
+        hint={t(
+          track === 'recitation'
+            ? 'programme.teacher.offer.notesHintRecitation'
+            : 'programme.teacher.offer.notesHintIjazah',
+        )}
+        {...(wrong
+          ? { error: t('programme.teacher.offer.textError', { max: PROGRAMME_NOTES_MAX_LENGTH }) }
+          : {})}
+      >
+        <Input value={value} onChangeText={onChange} multiline />
+      </Field>
+      <Text variant="caption" tone="muted">
+        {t('programme.teacher.offer.notesShown')}
+      </Text>
+    </View>
   );
 }
 
@@ -154,9 +169,8 @@ export function OfferForm({
   const t = useT();
   const locale = useLocale();
   const format = useFormatters();
-  const [level, setLevel] = useState('');
-  const [readiness, setReadiness] = useState('');
-  const [expectedLength, setExpectedLength] = useState('');
+  // 006:T046 (FR-796): a programme booked again opens on the pair's last notes, editable.
+  const [notes, setNotes] = useState(terms?.lastNotes ?? '');
   const [minutes, setMinutes] = useState<SessionLengthMinutes>(SESSION_LENGTHS_MINUTES[0]);
   const [countText, setCountText] = useState('');
   const [choice, setChoice] = useState<OfferTimesChoice>({ removed: [], swaps: [] });
@@ -169,7 +183,7 @@ export function OfferForm({
   // An answer of a server before 006:T040 names no times: one weekly time, as before.
   const weeklyTimes = times.length === 0 ? 1 : kept.length;
   const recitation = track === 'recitation';
-  const texts = [offerTextOf(level), offerTextOf(readiness), offerTextOf(expectedLength)] as const;
+  const notesText = offerNotesOf(notes);
   const maxCount = terms?.maxSessionCount ?? MAX_PROGRAMME_SESSION_COUNT;
   const monthCapped = !recitation && maxCount < MAX_PROGRAMME_SESSION_COUNT;
   const typedCount = offerCountOf(countText);
@@ -187,23 +201,19 @@ export function OfferForm({
       ? programmeOfferAmounts(price_piasters, sessionCount, weeklyTimes)
       : undefined;
   const ready =
-    texts.every((text) => text !== null) &&
+    notesText !== null &&
     sessionCount !== null &&
     weeklyTimes > 0 &&
     lengths.includes(minutes) &&
     !sending;
 
   async function send(): Promise<void> {
-    const [levelText, readinessText, lengthText] = texts;
-    if (levelText === null || readinessText === null || lengthText === null) return;
-    if (sessionCount === null) return;
+    if (notesText === null || sessionCount === null) return;
     setSending(true);
     setFailure(null);
     try {
       await onSend({
-        level: levelText,
-        readiness: readinessText,
-        expectedLength: lengthText,
+        assessmentNotes: notesText,
         durationMinutes: minutes,
         sessionCount,
         ...(choice.removed.length === 0 ? {} : { removedSlotIds: [...choice.removed] }),
@@ -241,17 +251,7 @@ export function OfferForm({
           {t('weeklyTimes.offer.preference', { minutes: terms.preferences.durationMinutes })}
         </Text>
       )}
-      <OfferText label={t('programme.teacher.offer.level')} value={level} onChange={setLevel} />
-      <OfferText
-        label={t('programme.teacher.offer.readiness')}
-        value={readiness}
-        onChange={setReadiness}
-      />
-      <OfferText
-        label={t('programme.teacher.offer.expectedLength')}
-        value={expectedLength}
-        onChange={setExpectedLength}
-      />
+      <OfferNotes track={track} value={notes} onChange={setNotes} />
       <Field
         label={t('programme.teacher.offer.duration')}
         hint={t('programme.teacher.offer.durationHint')}

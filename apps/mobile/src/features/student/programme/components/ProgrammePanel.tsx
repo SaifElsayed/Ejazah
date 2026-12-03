@@ -318,9 +318,8 @@ function OfferPart({
   return (
     <View style={{ gap: tokens.space['3'] }}>
       <Text variant="headline">{t('programme.student.offer.title')}</Text>
-      <OfferText label={t('programme.student.offer.level')} text={offer.level} />
-      <OfferText label={t('programme.student.offer.readiness')} text={offer.readiness} />
-      <OfferText label={t('programme.student.offer.expectedLength')} text={offer.expectedLength} />
+      {/* 006:T046 (SRS DEC-128; FR-795): the teacher's assessment notes, as sent. */}
+      <OfferText label={t('programme.student.offer.notes')} text={offer.assessmentNotes} />
       <Summary rows={rows} />
       {(offer.swaps ?? []).map(({ from, to }) => (
         <Text key={from.slotId} variant="callout">

@@ -13,15 +13,18 @@ import { describe, expect, it } from '@jest/globals';
 import {
   offerLengthsOf,
   offerPriceOf,
-  offerTextOf,
+  offerNotesOf,
   stopRequestShown,
   teacherProgrammeViewOf,
 } from './gates';
 
 const OFFER = {
-  level: 'حافظ لعشرة أجزاء',
-  readiness: 'جاهز',
-  expectedLength: 'سنة',
+  // 006:T046 (FR-795, FR-797): the notes; the deprecated three carry text of their own here, so the
+  // screens are seen to read `assessmentNotes`.
+  assessmentNotes: 'حافظ لعشرة أجزاء، وجاهز للإجازة بعد المراجعة',
+  level: 'نص قديم مهمل',
+  readiness: 'نص قديم مهمل',
+  expectedLength: 'نص قديم مهمل',
   durationMinutes: 60,
   sessionCount: 40,
   total_piasters: 1_000_000,
@@ -153,15 +156,17 @@ describe('stopRequestShown (SRS DEC-112, FR-723; Q-2 (a))', () => {
   });
 });
 
-describe('offerTextOf (FR-705; 1 to 500 characters)', () => {
-  it('takes a text of 1 to 500 characters once trimmed', () => {
-    expect(offerTextOf('  حافظ  ')).toBe('حافظ');
-    expect(offerTextOf('ا'.repeat(500))).toBe('ا'.repeat(500));
+describe('offerNotesOf (006:T046, FR-794; 1 to 1,000 characters)', () => {
+  it('takes notes of 1 to 1,000 characters once trimmed', () => {
+    expect(offerNotesOf('  حافظ  ')).toBe('حافظ');
+    expect(offerNotesOf('ا'.repeat(1000))).toBe('ا'.repeat(1000));
+    expect(offerNotesOf(` ${'ا'.repeat(1000)} `)).toBe('ا'.repeat(1000));
   });
 
-  it('refuses a blank text and one longer than 500', () => {
-    expect(offerTextOf('   ')).toBeNull();
-    expect(offerTextOf('ا'.repeat(501))).toBeNull();
+  it('refuses blank notes and notes longer than 1,000', () => {
+    expect(offerNotesOf('')).toBeNull();
+    expect(offerNotesOf('   ')).toBeNull();
+    expect(offerNotesOf('ا'.repeat(1001))).toBeNull();
   });
 });
 

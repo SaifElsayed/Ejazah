@@ -188,9 +188,8 @@ function SentOffer({
   return (
     <View style={{ gap: tokens.space['3'] }}>
       <Text variant="headline">{t('programme.teacher.sent.title')}</Text>
-      <SentText label={t('programme.teacher.offer.level')} text={offer.level} />
-      <SentText label={t('programme.teacher.offer.readiness')} text={offer.readiness} />
-      <SentText label={t('programme.teacher.offer.expectedLength')} text={offer.expectedLength} />
+      {/* 006:T046 (SRS DEC-128; FR-795): the one notes field the teacher sent. */}
+      <SentText label={t('programme.teacher.offer.notes')} text={offer.assessmentNotes} />
       <Summary rows={rows} />
     </View>
   );
