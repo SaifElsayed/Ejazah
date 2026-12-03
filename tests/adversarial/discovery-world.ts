@@ -120,6 +120,8 @@ import {
 import {
   createCheckoutServices,
   createPaymentWebhookRoute,
+  // B-MW lane h (Q-h2): the paid assessment's fee as paid, as `main.ts` binds it.
+  assessmentPaidOf,
   // 006:T018: `programme.get`'s payments reads, as `main.ts` binds them.
   createProgrammePayee,
   orderStandingsOf,
@@ -1278,6 +1280,7 @@ async function build(): Promise<Built> {
         payee: createProgrammePayee({ paymentMode: 'test', cipher }),
         monthOrders: programmeMonthOrdersOf,
         cardOf: programmeCardOf,
+        assessmentPaidOf,
       },
     }),
     // 006:T026 (B-FA): `booking.assessment`, as `main.ts` binds it: keyed, session 1 sessions',

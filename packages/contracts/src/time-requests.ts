@@ -20,8 +20,11 @@ import { z } from 'zod';
 import { idempotencyKey } from './idempotency-key.js';
 import { slotDayOfWeek, slotStartTimeLocal } from './slots.js';
 
-/** ERD `time_request_kind` (ADR 0028 D3). */
-export const timeRequestKind = z.enum(['swap', 'next_add', 'next_swap']);
+/**
+ * ERD `time_request_kind` (ADR 0028 D3). §H 67 (B-MW lane h): `next_return`, the student's return from
+ * an accepted next-month swap to the time it replaced. Additive (R-API-9).
+ */
+export const timeRequestKind = z.enum(['swap', 'next_add', 'next_swap', 'next_return']);
 
 /** ERD `time_request_state` (ADR 0028 D3). */
 export const timeRequestState = z.enum([
@@ -83,6 +86,11 @@ export const timeRequestView = z.object({
   closedAt: z.iso.datetime().nullable(),
   /** Whether the proposed time is still one of the teacher's active times («الموعد لم يعد متاحًا»). */
   proposedActive: z.boolean(),
+  /**
+   * §H 67 (B-MW lane h): on a `next_return`, the swap's new time it frees («الرجوع إلى {old} بدل
+   * {new}»: `proposed` the old, `freed` the new); absent on the other kinds. Additive (R-API-9).
+   */
+  freed: timeRequestTime.nullable().exactOptional(),
 });
 
 /** What a send, an edit, a withdrawal or an answer leaves: the request. */
@@ -126,6 +134,14 @@ export const timeRequestGetOutput = z.object({
   times: z.array(timeRequestEnrollmentTime).optional(),
   /** 006:T043/T044 (Q-f1): the last accepted swap, or null with none. Additive (R-API-9). */
   lastSwap: timeRequestLastSwap.nullable().optional(),
+  /**
+   * B-MW lane h, round 6: the caller's requests left before the wait (FR-783), of the live
+   * `time_request_count` (`total`): «المتبقي لك: {left} من {total}». Additive (R-API-9).
+   */
+  requests: z
+    .object({ left: z.int().nonnegative(), total: z.int().positive() })
+    .refine(({ left, total }) => left <= total, { message: 'left within total', path: ['left'] })
+    .exactOptional(),
 });
 
 /** `programme.timeRequests.options`: the times a swap of `replacedSlotId` may propose. */
@@ -180,9 +196,9 @@ export const timeRequestRefusal = z.enum([
 // before the cut-off. The rules of every request (one open, the grace, the count, the rate limit)
 // are the swap's. Additive (R-API-9).
 
-/** A swap names the time it replaces, an add none (ERD §15 rule 98). */
+/** A swap names the time it replaces, an add and a return none (ERD §15 rule 98). */
 const replacedExactlyOnSwap = (input: {
-  readonly kind: 'next_add' | 'next_swap';
+  readonly kind: 'next_add' | 'next_swap' | 'next_return';
   readonly replacedSlotId?: string | undefined;
 }): boolean => (input.kind === 'next_swap') === (input.replacedSlotId !== undefined);
 
@@ -191,19 +207,29 @@ const replacedMessage = {
   path: ['replacedSlotId'],
 };
 
-/** `programme.timeRequests.sendNext`: a next-month add (no replaced time) or swap (the time replaced). */
+/**
+ * `programme.timeRequests.sendNext`: a next-month add (no replaced time) or swap (the time replaced);
+ * §H 67 (B-MW lane h; ERD §15 rule 106), the student's return (`next_return`) naming the accepted swap
+ * it returns from (`returnsRequestId`) and proposing that swap's old time.
+ */
 export const timeRequestSendNextInput = z
   .object({
     enrollmentId: z.uuid(),
-    kind: z.enum(['next_add', 'next_swap']),
-    /** The next month's time a swap replaces; absent on an add. */
+    kind: z.enum(['next_add', 'next_swap', 'next_return']),
+    /** The next month's time a swap replaces; absent on an add and a return. */
     replacedSlotId: z.uuid().optional(),
-    /** One of the teacher's own free regular times. */
+    /** One of the teacher's own free regular times; a return's, the swap's old time. */
     proposedSlotId: z.uuid(),
+    /** §H 67: the accepted `next_swap` a return returns from; on a return only. Additive (R-API-9). */
+    returnsRequestId: z.uuid().optional(),
     idempotencyKey,
   })
   .strict()
-  .refine(replacedExactlyOnSwap, replacedMessage);
+  .refine(replacedExactlyOnSwap, replacedMessage)
+  .refine((input) => (input.kind === 'next_return') === (input.returnsRequestId !== undefined), {
+    message: 'a return names the swap it returns from, an add and a swap none',
+    path: ['returnsRequestId'],
+  });
 
 /** `programme.timeRequests.nextOptions`: the times a next-month add or swap may propose. */
 export const timeRequestNextOptionsInput = z
@@ -241,8 +267,9 @@ const nextMonthPiasters = z.int().positive();
  * Finding 3 (a1) (B-MW lane h; owner-decisions §H 63 (1); ERD changelog row 100, §15 rule 105): why
  * an accepted next-month change was undone. `removed_by_student`: the student took out, through
  * `nextLeaving`, the time that exists only next month (an add's, or a swap's new time).
+ * `returned_by_request` (§H 67): the teacher accepted the student's return from a swap.
  */
-export const timeRequestUndoCause = z.enum(['removed_by_student']);
+export const timeRequestUndoCause = z.enum(['removed_by_student', 'returned_by_request']);
 
 /**
  * Finding 3 (a1): an accepted next-month change undone before the renewal opened, both parties shown
@@ -274,7 +301,22 @@ export const timeRequestNextMonthOutput = z.object({
   sendable: z.boolean(),
   opensAt: z.iso.datetime().nullable(),
   cutoffAt: z.iso.datetime().nullable(),
-  times: z.array(timeRequestTime),
+  /**
+   * B-MW lane h, round 6: a time an accepted next-month request brought carries `acceptedChange`:
+   * its kind, its request, and on a swap the time it replaced (null on an add); absent on a current
+   * time. Additive (R-API-9).
+   */
+  times: z.array(
+    timeRequestTime.extend({
+      acceptedChange: z
+        .object({
+          kind: z.enum(['next_add', 'next_swap']),
+          requestId: z.uuid(),
+          replaced: timeRequestTime.nullable(),
+        })
+        .exactOptional(),
+    }),
+  ),
   cap: z.int().min(1).max(7),
   cut: z.array(z.uuid()),
   leaving: z.array(z.uuid()),
@@ -283,6 +325,14 @@ export const timeRequestNextMonthOutput = z.object({
    * time that exists only next month), oldest first. Additive (R-API-9).
    */
   undone: z.array(timeRequestUndoneChange).exactOptional(),
+  /**
+   * §H 67 (B-MW lane h): the accepted next-month swaps not undone, each one the student may return
+   * from («الرجوع إلى {from}»): the request, the time it replaced (`from`) and the time it took
+   * (`to`). Additive (R-API-9).
+   */
+  returnable: z
+    .array(z.object({ requestId: z.uuid(), from: timeRequestTime, to: timeRequestTime }))
+    .exactOptional(),
   current: z
     .object({ sessionCount: z.int().positive(), total_piasters: nextMonthPiasters })
     .nullable(),
@@ -300,7 +350,9 @@ export const timeRequestNextMonthOutput = z.object({
  * a recitation subscription, its renewal switch off, or before `opensAt`), `next_month_cutoff_passed`
  * (at or after `cutoffAt`), `weekly_times_above_cap` (an add above the recitation cap); the
  * student's removal's (§H 59 (1)): `next_leaving_student_only` (the teacher's call),
- * `next_times_none_kept` (every next-month time leaving).
+ * `next_times_none_kept` (every next-month time leaving); the return's (§H 67):
+ * `next_return_not_returnable` (the swap named is not this enrollment's accepted next-month swap, or
+ * it was undone), `next_return_student_only` (the teacher's call).
  */
 export const timeRequestNextRefusal = z.enum([
   'next_month_not_open',
@@ -308,6 +360,8 @@ export const timeRequestNextRefusal = z.enum([
   'weekly_times_above_cap',
   'next_leaving_student_only',
   'next_times_none_kept',
+  'next_return_not_returnable',
+  'next_return_student_only',
 ]);
 
 export type TimeRequestKind = z.infer<typeof timeRequestKind>;

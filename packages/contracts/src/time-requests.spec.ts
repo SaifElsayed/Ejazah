@@ -11,6 +11,7 @@ import {
 import {
   timeRequestActionInput,
   timeRequestGetOutput,
+  timeRequestKind,
   timeRequestNextMonthInput,
   timeRequestNextMonthOutput,
   timeRequestNextOptionsInput,
@@ -20,6 +21,7 @@ import {
   timeRequestRefusal,
   timeRequestSendInput,
   timeRequestSendNextInput,
+  timeRequestUndoCause,
   timeRequestView,
 } from './time-requests.js';
 
@@ -228,7 +230,95 @@ describe('006:T042 programme.timeRequests, the next month', () => {
       'weekly_times_above_cap',
       'next_leaving_student_only',
       'next_times_none_kept',
+      // §H 67 (lane h; rule d): the return's two.
+      'next_return_not_returnable',
+      'next_return_student_only',
     ]);
+  });
+
+  // §H 67 (B-MW lane h; ERD §15 rule 106): the student's return from an accepted next-month swap.
+  it('sends a return naming the swap it returns from and its old time, and only a return names one', () => {
+    const RETURN = {
+      enrollmentId: ENROLLMENT,
+      kind: 'next_return',
+      returnsRequestId: NEW,
+      proposedSlotId: OLD,
+      idempotencyKey: KEY,
+    };
+    expect(timeRequestSendNextInput.parse(RETURN)).toEqual(RETURN);
+    const { returnsRequestId: _swap, ...unnamed } = RETURN;
+    expect(timeRequestSendNextInput.safeParse(unnamed).success).toBe(false);
+    expect(timeRequestSendNextInput.safeParse({ ...RETURN, replacedSlotId: OLD }).success).toBe(
+      false,
+    );
+    expect(timeRequestSendNextInput.safeParse({ ...NEXT_SWAP, returnsRequestId: NEW }).success).toBe(
+      false,
+    );
+    expect(timeRequestSendNextInput.safeParse({ ...NEXT_ADD, returnsRequestId: NEW }).success).toBe(
+      false,
+    );
+  });
+
+  it('answers a return’s freed time, the section’s returnable swaps, and the undo by a return', () => {
+    expect(timeRequestKind.options).toContain('next_return');
+    expect(timeRequestUndoCause.options).toEqual(['removed_by_student', 'returned_by_request']);
+    const time = { slotId: OLD, dayOfWeek: 2, startTimeLocal: '18:00' };
+    const later = { slotId: NEW, dayOfWeek: 4, startTimeLocal: '18:00' };
+    const section = {
+      shown: true,
+      sendable: true,
+      opensAt: '2026-12-20T16:45:00.000Z',
+      cutoffAt: '2026-12-25T16:00:00.000Z',
+      times: [later],
+      cap: 3,
+      cut: [],
+      leaving: [],
+      returnable: [{ requestId: ENROLLMENT, from: time, to: later }],
+      current: null,
+      next: null,
+    };
+    expect(timeRequestNextMonthOutput.parse(section)).toEqual(section);
+    expect(
+      timeRequestNextMonthOutput.safeParse({ ...section, returnable: [{ requestId: ENROLLMENT }] })
+        .success,
+    ).toBe(false);
+  });
+
+  // B-MW lane h, round 6 (the coordinator’s items after the return): additive, both optional.
+  it('answers the requests left within the count, and a next-month time’s accepted change', () => {
+    const base = { open: null, nextAllowedAt: null };
+    expect(timeRequestGetOutput.parse({ ...base, requests: { left: 1, total: 2 } }).requests).toEqual({
+      left: 1,
+      total: 2,
+    });
+    expect(timeRequestGetOutput.safeParse({ ...base, requests: { left: 3, total: 2 } }).success).toBe(
+      false,
+    );
+    expect(timeRequestGetOutput.safeParse({ ...base, requests: { left: 0, total: 0 } }).success).toBe(
+      false,
+    );
+    const old = { slotId: OLD, dayOfWeek: 2, startTimeLocal: '18:00' };
+    const swapped = {
+      slotId: NEW,
+      dayOfWeek: 4,
+      startTimeLocal: '18:00',
+      acceptedChange: { kind: 'next_swap', requestId: ENROLLMENT, replaced: old },
+    };
+    const section = {
+      shown: true,
+      sendable: true,
+      opensAt: '2026-12-20T16:45:00.000Z',
+      cutoffAt: '2026-12-25T16:00:00.000Z',
+      times: [swapped, old],
+      cap: 3,
+      cut: [],
+      leaving: [],
+      current: null,
+      next: null,
+    };
+    expect(timeRequestNextMonthOutput.parse(section)).toEqual(section);
+    const returned = { ...swapped, acceptedChange: { ...swapped.acceptedChange, kind: 'next_return' } };
+    expect(timeRequestNextMonthOutput.safeParse({ ...section, times: [returned] }).success).toBe(false);
   });
 
   // 006:T042 (§C2 16; §H 59 (1); red first): the student's removal, the whole set of his times

@@ -418,6 +418,9 @@ model EnrollmentTimeRequest {
   // `next_swap`. The row stays `accepted` (rules 98 and 103 unchanged).
   undoneAt                 DateTime?        @map("undone_at") @db.Timestamptz(6)
   undoCause                TimeRequestUndoCause? @map("undo_cause")
+  // §H 67 (ERD changelog row 101, §15 rule 106): the accepted `next_swap` a `next_return` returns
+  // from; set exactly on a `next_return`.
+  returnsRequestId         String?          @map("returns_request_id") @db.Uuid
   // An administrator's return of the request to its sender's count, with a reason, audited; the
   // three set together (rule 98).
   returnedAt               DateTime?        @map("returned_at") @db.Timestamptz(6)
@@ -430,10 +433,13 @@ model EnrollmentTimeRequest {
   replacedEnrollmentSlot EnrollmentSlot?  @relation(fields: [replacedEnrollmentSlotId], references: [id], onDelete: Restrict)
   proposedSlot           AvailabilitySlot @relation(fields: [proposedSlotId], references: [id], onDelete: Restrict)
   returnedByAdmin        AdminUser?       @relation(fields: [returnedByAdminId], references: [id], onDelete: Restrict)
+  returnsRequest         EnrollmentTimeRequest? @relation("TimeRequestReturn", fields: [returnsRequestId], references: [id], onDelete: Restrict)
+  returnRequests         EnrollmentTimeRequest[] @relation("TimeRequestReturn")
 
   @@index([enrollmentId])
   @@index([replacedEnrollmentSlotId])
   @@index([proposedSlotId])
   @@index([returnedByAdminId])
+  @@index([returnsRequestId])
   @@map("enrollment_time_requests")
 }

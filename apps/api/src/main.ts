@@ -453,6 +453,8 @@ const services = {
       payee: programmePayee,
       monthOrders: payments.programmeMonthOrdersOf,
       cardOf: payments.programmeCardOf,
+      // B-MW lane h (Q-h2 / Q-h4 (a)): the paid assessment's fee as paid.
+      assessmentPaidOf: payments.assessmentPaidOf,
     },
   }),
   // `checkout` (T036): the payments module's, the gateway's orders created outside any transaction

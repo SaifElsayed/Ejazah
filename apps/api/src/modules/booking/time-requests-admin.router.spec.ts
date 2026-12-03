@@ -266,6 +266,7 @@ describe('006:T045 enrollments.timeRequests (FR-785)', () => {
       proposedActive: true,
       undoneAt: '2027-02-06T12:00:00.000Z',
       undoCause: 'removed_by_student',
+      returnsRequestId: null,
     } as const;
     const read = { ...READ, requests: [undone] } as unknown as typeof READ;
     expect(

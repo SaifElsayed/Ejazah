@@ -55,6 +55,8 @@ const REQUEST_VIEW = {
   // B-MW lane h, round 5 (rule d; the reviewer's ruling): the undo, required and nullable (rule 105).
   undoneAt: null,
   undoCause: null,
+  // B-MW lane h, round 6 (rule d; §H 67): the swap a return request undoes, null on every other kind.
+  returnsRequestId: null,
 };
 const OUTPUT = {
   enrollmentId: ENROLLMENT,
