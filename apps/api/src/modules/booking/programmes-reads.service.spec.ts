@@ -22,6 +22,7 @@ import {
   createProgrammeAdminReads,
   type ProgrammeAdminReadPayments,
   type ProgrammeAdminReadStore,
+  type ProgrammeLog,
   type ProgrammeReadPayments,
   type ProgrammeReadStore,
   type ProgrammeRenewStore,
@@ -192,16 +193,26 @@ function paymentsOf(overrides: Partial<ProgrammeReadPayments> = {}): ProgrammeRe
   };
 }
 
+/** B-MW lane h, round 7: a log that writes nowhere. */
+const QUIET: ProgrammeLog = { info: () => undefined };
+
 const read = (
   userId: string,
   {
     store = readStoreOf(),
     payments = paymentsOf(),
     enrollmentId = ENROLLMENT,
-  }: { store?: ProgrammeReadStore; payments?: ProgrammeReadPayments; enrollmentId?: string } = {},
+    log = QUIET,
+  }: {
+    store?: ProgrammeReadStore;
+    payments?: ProgrammeReadPayments;
+    enrollmentId?: string;
+    log?: ProgrammeLog;
+  } = {},
 ) =>
   readProgramme(tx, userId, enrollmentId, {
     payments,
+    log,
     earlyDays: EARLY_DAYS,
     stopDays: STOP_DAYS,
     reminderHours: REMINDER_HOURS,
@@ -380,6 +391,8 @@ describe('programme.get (006:T018, FR-726)', () => {
     it('takes the hours the setting holds, 47 its most', async () => {
       const answer = await readProgramme(tx, STUDENT, ENROLLMENT, {
         payments: paymentsOf(),
+        // B-MW lane h, round 7 (rule d): the read's log.
+        log: QUIET,
         earlyDays: EARLY_DAYS,
         stopDays: STOP_DAYS,
         reminderHours: 47,
@@ -1002,6 +1015,37 @@ describe('programme.get’s assessment fee as paid (Q-h2)', () => {
       expect(asked).toEqual([]);
     },
   );
+
+  // B-MW lane h, round 7 (the reviewer's ruling): a paid assessment whose order is not processed yet
+  // (a late webhook) answers null, unknown, neither 0 nor a throw, the rest of the read intact; one
+  // line of ids and a reason, no amount and no name.
+  const PAYMENT = '0199d0a0-0000-7000-8000-00000000a5e1';
+  const unprocessed = paymentsOf({ assessmentPaidOf: async () => ({ unprocessed: [PAYMENT] }) });
+  const LINE = {
+    enrollmentId: ENROLLMENT,
+    programmeId: ENROLLMENT,
+    paymentIds: [PAYMENT],
+    reason: 'assessment_order_unprocessed',
+  };
+
+  it('answers null where the paid assessment has no processed order, the rest read, and warns', async () => {
+    const lines: unknown[] = [];
+    const log = {
+      info: (fields: Readonly<Record<string, unknown>>) => lines.push(['info', fields]),
+      warn: (fields: Readonly<Record<string, unknown>>) => lines.push(['warn', fields]),
+    };
+    const answer = await read(STUDENT, { payments: unprocessed, log });
+    expect(answer.assessmentPaid_piasters).toBeNull();
+    expect(answer).toMatchObject({ state: 'active', plan: 'monthly', monthsPaid: 2 });
+    expect(lines).toEqual([['warn', LINE]]);
+  });
+
+  it('logs the same line at info where the caller binds no warn', async () => {
+    const lines: unknown[] = [];
+    const log = { info: (fields: Readonly<Record<string, unknown>>) => lines.push(['info', fields]) };
+    expect((await read(TEACHER, { payments: unprocessed, log })).assessmentPaid_piasters).toBeNull();
+    expect(lines).toEqual([['info', LINE]]);
+  });
 });
 
 describe('programme.get’s assessment fields (B-FA lane x, Q-p3)', () => {
@@ -1225,6 +1269,8 @@ describe('programme.get’s swaps and free times (006:T040, §H 45)', () => {
   const readWith = (userId: string, store: ProgrammeReadStore) =>
     readProgramme(tx, userId, ENROLLMENT, {
       payments: paymentsOf(),
+      // B-MW lane h, round 7 (rule d): the read's log.
+      log: QUIET,
       earlyDays: EARLY_DAYS,
       stopDays: STOP_DAYS,
       reminderHours: REMINDER_HOURS,

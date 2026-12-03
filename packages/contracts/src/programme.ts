@@ -225,8 +225,10 @@ export const programmeGetOutput = z.object({
    * B-MW lane h (Q-h2 / Q-h4 (a); owner-decisions §H 68): the assessment's fee as paid, the processed
    * assessment order's gross (`_piasters`, `packages/money`), to both parties, so the offer and the
    * months split read it; 0 when the assessment was free or there was none. Additive (R-API-9).
+   * Round 7 (the reviewer's ruling): null, unknown, while the paid order is not processed yet (a late
+   * webhook); the phone then shows no months split.
    */
-  assessmentPaid_piasters: z.int().nonnegative().optional(),
+  assessmentPaid_piasters: z.int().nonnegative().nullable().optional(),
   /**
    * B-FA lane x (Q-p3): `programme.requestRefund` would be admitted now (the programme awaits its
    * offer, its assessment paid or free, the teacher absent at it and at its make-up: the server's

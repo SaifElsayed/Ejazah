@@ -49,7 +49,7 @@ import {
   markPayoutVerified,
   payoutRefHash,
 } from '../identity/index.js';
-import { assessmentOrderOf, type PaymentGateway } from './checkout.repository.js';
+import { assessmentOrdersOf, type PaymentGateway } from './checkout.repository.js';
 import { type CheckoutStudent, CheckoutService, checkoutStepsOver } from './checkout.service.js';
 import { type ConfirmationQueue, OrderEventsService } from './order-events.service.js';
 import { caseAmount } from './case-amount.service.js';
@@ -522,8 +522,16 @@ export {
 /**
  * B-MW lane h (Q-h2 / Q-h4 (a); owner-decisions §H 68): what the student paid for the assessment, its
  * processed order's gross, that `programme.get` answers; bound by `main.ts` into booking's reads
- * (booking imports no payments). Asked only of a paid assessment, which has one.
+ * (booking imports no payments). Asked only of a paid assessment. Round 7 (the reviewer's ruling):
+ * with no processed order yet (a late webhook), the ids of its unprocessed orders instead, none thrown.
  */
-export async function assessmentPaidOf(tx: Transaction, enrollmentId: string): Promise<Piasters> {
-  return (await assessmentOrderOf(tx, enrollmentId)).gross_piasters;
+export async function assessmentPaidOf(
+  tx: Transaction,
+  enrollmentId: string,
+): Promise<Piasters | { readonly unprocessed: readonly string[] }> {
+  const orders = await assessmentOrdersOf(tx, enrollmentId);
+  const processed = orders.find(({ processed: done }) => done);
+  return processed === undefined
+    ? { unprocessed: orders.map(({ id }) => id) }
+    : processed.gross_piasters;
 }

@@ -191,4 +191,9 @@ describe('programme.get’s assessmentPaid_piasters (Q-h2)', () => {
   it('is optional, so an older answer still parses (R-API-9)', () => {
     expect(fee().safeParse(undefined).success).toBe(true);
   });
+
+  // B-MW lane h, round 7 (the reviewer's ruling): null where the paid order is not processed yet.
+  it('is null where the paid amount is not known yet', () => {
+    expect(fee().safeParse(null).success).toBe(true);
+  });
 });
