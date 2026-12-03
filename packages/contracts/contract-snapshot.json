@@ -5595,6 +5595,7 @@
         "output": {
           "$": { "type": "object" },
           "$.assessmentKind": { "type": "string", "values": ["free", "none", "paid"] },
+          "$.assessmentPaid_piasters": { "type": "integer" },
           "$.card": { "required": true, "type": "null|object" },
           "$.card.brand": { "required": true, "type": "string" },
           "$.card.last4": { "required": true, "type": "string" },

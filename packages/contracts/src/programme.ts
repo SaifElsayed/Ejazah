@@ -222,6 +222,12 @@ export const programmeGetOutput = z.object({
    */
   assessmentKind: assessmentKind.optional(),
   /**
+   * B-MW lane h (Q-h2 / Q-h4 (a); owner-decisions §H 68): the assessment's fee as paid, the processed
+   * assessment order's gross (`_piasters`, `packages/money`), to both parties, so the offer and the
+   * months split read it; 0 when the assessment was free or there was none. Additive (R-API-9).
+   */
+  assessmentPaid_piasters: z.int().nonnegative().optional(),
+  /**
    * B-FA lane x (Q-p3): `programme.requestRefund` would be admitted now (the programme awaits its
    * offer, its assessment paid or free, the teacher absent at it and at its make-up: the server's
    * `closed` and `not_absent_twice` rules); the student's, false to the teacher. Additive (R-API-9).

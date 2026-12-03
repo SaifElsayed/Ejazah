@@ -57,7 +57,7 @@ import { IdempotencyRepository } from '../../apps/api/src/platform/idempotency/i
 import { IdempotencyService } from '../../apps/api/src/platform/idempotency/idempotency.service';
 import type { Logger } from '../../apps/api/src/platform/logging/logger';
 import type { SettingsReader } from '../../apps/api/src/platform/settings/settings-reader';
-import { programmeOfferAmounts } from '../../packages/money/src/index.js';
+import { piasters, programmeOfferAmounts } from '../../packages/money/src/index.js';
 import {
   dateColumnOf,
   type DayOfWeek,
@@ -450,6 +450,8 @@ const setRenewal = (world: Subscription, on: boolean) =>
         payee: { unverifiedInLiveMode: async () => false },
         monthOrders: async () => Promise.reject(new Error('no month to pay here')),
         cardOf: async () => null,
+        // B-MW lane h (Q-h2; rule d): no assessment order is seeded; the fee is not under test.
+        assessmentPaidOf: async () => piasters(0),
       },
     },
   }).setRenewal(

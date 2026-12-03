@@ -93,6 +93,7 @@ import { MAX_PROGRAMME_SESSION_COUNT, sessionLengthMinutes } from '@ijazah/contr
 import {
   type Piasters,
   perSession,
+  piasters,
   programmeMonthCount,
   type ProgrammeOfferAmounts,
 } from '@ijazah/money';
@@ -2473,6 +2474,11 @@ export interface ProgrammeReadPayments {
   readonly monthOrders: MonthOrdersOf;
   /** The student's saved card, or null. */
   readonly cardOf: (tx: Transaction, enrollmentId: string) => Promise<ProgrammeCardView | null>;
+  /**
+   * B-MW lane h (Q-h2 / Q-h4 (a)): the paid assessment's fee as paid, its processed order's gross;
+   * asked only of a `paid` assessment, which has one.
+   */
+  readonly assessmentPaidOf: (tx: Transaction, enrollmentId: string) => Promise<Piasters>;
 }
 
 /** What `programme.get` reads of booking's rows and the owners' entries; stood in by a spec. */
@@ -2848,6 +2854,11 @@ export async function readProgramme(
     offerTerms,
     stopRequestOpen,
     assessmentKind: view.assessmentKind,
+    // B-MW lane h (Q-h2 / Q-h4 (a)): the fee as paid; a free or absent assessment paid nothing.
+    assessmentPaid_piasters:
+      view.assessmentKind === 'paid'
+        ? await payments.assessmentPaidOf(tx, enrollmentId)
+        : piasters(0),
     refundRequestOpen,
     ...(renewal === null ? {} : renewalFieldsOf(renewal)),
   };

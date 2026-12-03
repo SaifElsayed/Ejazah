@@ -84,6 +84,8 @@ describe('the reads, bound in the API (006:T018)', () => {
     expect(reads).toContain('payee: programmePayee');
     expect(reads).toContain('monthOrders: payments.programmeMonthOrdersOf');
     expect(reads).toContain('cardOf: payments.programmeCardOf');
+    // B-MW lane h, Q-h2 (§H 68 (4)): the assessment's fee as paid, payments' processed order.
+    expect(reads).toContain('assessmentPaidOf: payments.assessmentPaidOf');
   });
 
   it('red first: createBookingServices hands them on to the programme services with its transactions', () => {
