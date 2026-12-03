@@ -85,15 +85,27 @@ function freePort(): Promise<number> {
   });
 }
 
+/**
+ * The build's own heap (PR #167 CI, 2026-12-03): the API's `tsc -p` ran out of Node's default heap
+ * (exit 134) on the private ~7 GB runner. Only this child gets it, never the job, because the
+ * suite's workers run beside it.
+ */
+const BUILD_ENVIRONMENT = { ...process.env, NODE_OPTIONS: '--max-old-space-size=4096' };
+
 /** `pnpm`, run the way this test was: through its own script when `pnpm test` started it. */
 function runPnpm(args: readonly string[]): { status: number | null; output: string } {
   const pnpm = process.env['npm_execpath'];
   const viaScript = pnpm !== undefined && /\.c?js$/.test(pnpm);
   const result = viaScript
-    ? spawnSync(process.execPath, [pnpm, ...args], { cwd: root, encoding: 'utf8' })
+    ? spawnSync(process.execPath, [pnpm, ...args], {
+        cwd: root,
+        encoding: 'utf8',
+        env: BUILD_ENVIRONMENT,
+      })
     : spawnSync('pnpm', [...args], {
         cwd: root,
         encoding: 'utf8',
+        env: BUILD_ENVIRONMENT,
         shell: process.platform === 'win32',
       });
   return { status: result.status, output: `${result.stdout ?? ''}${result.stderr ?? ''}` };

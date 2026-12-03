@@ -233,7 +233,6 @@ export async function assessmentOrdersOf(
   const rows = await tx.payment.findMany({
     where: { enrollmentId, kind: 'assessment' },
     orderBy: { id: 'asc' },
-    take: ASSESSMENT_ORDERS_READ,
     select: { id: true, grossPiasters: true, confirmedAt: true },
   });
   return rows.map((row) => ({
@@ -242,9 +241,6 @@ export async function assessmentOrdersOf(
     processed: row.confirmedAt !== null,
   }));
 }
-
-/** The most assessment orders one read takes (one order and its retries). */
-const ASSESSMENT_ORDERS_READ = 20;
 
 /** The kinds that pay for a programme's rest (R-502). */
 const PROGRAMME_ORDER_KINDS: ReadonlySet<string> = new Set(['rest_in_full', 'instalment']);

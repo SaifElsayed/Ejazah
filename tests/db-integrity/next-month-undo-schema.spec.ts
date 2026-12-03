@@ -45,6 +45,12 @@ function slotOf(probe: Db, teacherId: string, day: number): Promise<string> {
   });
 }
 
+/**
+ * The enrollment of the last `requestRow`, so a spec reads its own request back (PR #167 CI: the
+ * newest `created_at` in a shared database can be another spec's committed row).
+ */
+let lastEnrollmentId = '';
+
 /** One request of `kind` closed in `state` (an open one when `state` is `open`). */
 async function requestRow(
   probe: Db,
@@ -53,6 +59,7 @@ async function requestRow(
   undo: Readonly<Partial<Record<'undone_at' | 'undo_cause', string | null>>>,
 ): Promise<string | null> {
   const { enrollmentId, teacherId } = await makeEnrollment(probe);
+  lastEnrollmentId = enrollmentId;
   const sunday = await slotOf(probe, teacherId, 0);
   const timeId = await insertRow(probe, 'enrollment_slots', {
     enrollment_id: enrollmentId,
@@ -84,7 +91,8 @@ describe('rule 105: an accepted next-month request undone, with its cause', () =
     await inRollback(db, async (probe) => {
       expect(await requestRow(probe, 'next_add', 'accepted', {})).toBeNull();
       const { rows } = await probe.query(
-        'SELECT undone_at, undo_cause FROM enrollment_time_requests ORDER BY created_at DESC LIMIT 1',
+        'SELECT undone_at, undo_cause FROM enrollment_time_requests WHERE enrollment_id = $1',
+        [lastEnrollmentId],
       );
       expect(rows).toEqual([{ undone_at: null, undo_cause: null }]);
     });
