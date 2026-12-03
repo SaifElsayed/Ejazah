@@ -32,6 +32,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
   bookingSlotsStore,
+  createCatalogUse,
   createEnrollmentSide,
   createRenewals,
   createTimeRequests,
@@ -454,5 +455,45 @@ describe('the renewal switch turned off (006:T042, §C3 24)', () => {
     });
     expect(closed.state).toBe('refused');
     expect(await takenForOthers(on.slots.thu)).toBe(false);
+  });
+});
+
+// The reviewer's ruling on Q-e2-8: a renewal whose first time moved (its `slot_id` not the ended
+// one's) is still found by each of its current times, so the switch's `renewal_lock` and the slot's
+// `renewal_open` guards hold it.
+describe('a renewal whose first time moved stays guarded (006:T042, Q-e2-8)', () => {
+  it('the swap of the first time: the switch locked, each kept time held against a move, the old one not', async () => {
+    const on = await teacher();
+    const world = await subscription(on, ['tue', 'sat']);
+    const { request } = await requests.sendNext(
+      world.studentId,
+      {
+        enrollmentId: world.enrollmentId,
+        kind: 'next_swap',
+        replacedSlotId: on.slots.tue,
+        proposedSlotId: on.slots.thu,
+        idempotencyKey: KEY(),
+      },
+      noSignal,
+    );
+    await requests.accept(world.teacherId, { requestId: request.id, idempotencyKey: KEY() }, noSignal);
+    await expect(completeThenOpen(world.enrollmentId)).resolves.toBe('renewal_opened');
+    const renewal = await renewalOf(world);
+    expect(renewal.slotId).not.toBe(on.slots.tue);
+    expect(renewal.times.map(({ slotId }) => slotId).toSorted()).toEqual(
+      [on.slots.thu, on.slots.sat].toSorted(),
+    );
+    const settings = settingsWith();
+    const view = await database.$transaction((tx) =>
+      createRenewals({ settings }).switchOf(tx as Transaction, world.enrollmentId),
+    );
+    expect(view?.lockedUntil).not.toBeNull();
+    const use = createCatalogUse({ settings });
+    const guardOf = (slotId: string) =>
+      database.$transaction((tx) => use.openRenewalOnSlot(tx as Transaction, slotId));
+    for (const kept of [on.slots.thu, on.slots.sat]) {
+      expect(await guardOf(kept)).toMatchObject({ studentUserId: world.studentId });
+    }
+    expect(await guardOf(on.slots.tue)).toBeNull();
   });
 });

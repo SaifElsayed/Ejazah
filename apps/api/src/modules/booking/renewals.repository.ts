@@ -381,6 +381,18 @@ export interface OpenRenewal {
 const openProgramme = (at: Date) =>
   ({ state: 'offered', assessmentKind: 'none', track: 'recitation', payByAt: { gt: at } }) as const;
 
+/**
+ * 006:T042 (the reviewer's ruling on Q-e2-8): a renewal on any of `slotIds`, by its `slot_id` or by a
+ * current weekly time (`enrollment_slots`), so a renewal whose first time moved is found by each of
+ * its times. Over `enrollments.slot_id`'s and `enrollment_slots.slot_id`'s indexes.
+ */
+const onAnyOf = (slotIds: readonly string[]) => ({
+  OR: [
+    { slotId: { in: [...slotIds] } },
+    { weeklyTimes: { some: { slotId: { in: [...slotIds] }, replacedAt: null } } },
+  ],
+});
+
 /** The open renewal holding the slot at `at` (addition 2), or null. */
 export async function openRenewalOnSlot(
   tx: Pick<Transaction, 'enrollment'>,
@@ -388,7 +400,7 @@ export async function openRenewalOnSlot(
   at: Date,
 ): Promise<OpenRenewal | null> {
   const row = await tx.enrollment.findFirst({
-    where: { slotId, status: 'confirmed', deletedAt: null, programme: openProgramme(at) },
+    where: { ...onAnyOf([slotId]), status: 'confirmed', deletedAt: null, programme: openProgramme(at) },
     orderBy: { id: 'asc' },
     select: { id: true, studentUserId: true, programme: { select: { payByAt: true } } },
   });
@@ -400,19 +412,22 @@ export async function openRenewalOnSlot(
 
 /**
  * B-FA lane r2 (2026-12-01): the open renewal of `source` at `at`, or null: an enrollment of the same
- * student, package and weekly time, confirmed, its programme open (`openProgramme` above).
+ * student, package and weekly time, confirmed, its programme open (`openProgramme` above). 006:T042
+ * (Q-e2-8): «weekly time» is any time the renewal may have opened on (`renewalSlotIdsOf` and the
+ * source's `slot_id`), matched against any of the renewal's current times (`onAnyOf`).
  */
 export async function openRenewalOf(
-  tx: Pick<Transaction, 'enrollment'>,
+  tx: Pick<Transaction, 'enrollment' | 'enrollmentSlot' | 'enrollmentTimeRequest'>,
   source: Pick<RenewalSource, 'enrollmentId' | 'studentUserId' | 'packageId' | 'slotId'>,
   at: Date,
 ): Promise<OpenRenewal | null> {
+  const slotIds = [source.slotId, ...(await renewalSlotIdsOf(tx, source.enrollmentId))];
   const row = await tx.enrollment.findFirst({
     where: {
       id: { not: source.enrollmentId },
       studentUserId: source.studentUserId,
       packageId: source.packageId,
-      slotId: source.slotId,
+      ...onAnyOf(slotIds),
       status: 'confirmed',
       deletedAt: null,
       programme: openProgramme(at),
