@@ -1814,6 +1814,16 @@ causes: `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disable
   > «Unknown option: 'maxWorkers'»: in `pnpm --filter @ijazah/mobile test --maxWorkers=2` (ci.yml `:166`), pnpm 9.12.0
   > read the flag as its own option. The implementer checked jest locally through `pnpm exec jest`, never the step's own
   > line. `pnpm --filter @ijazah/mobile exec jest --maxWorkers=2` is accepted (`--listTests` lists 154 files).
+  > **Follow-up (prepush-full at 70adbb3e, 2026-12-03, before any push; stage 4 has not run on #167 yet).** Recorded
+  > before any fix. `tests/db-integrity/advance-programmes-sweep.spec.ts` (2 tests) and `programme-stop.spec.ts`
+  > (2 tests): the sweep's renewal opening read two settings missing from the specs' own `VALUES` map, so `schema.parse`
+  > threw (ZodError, «expected number, received undefined»):
+  > - `assessment_teacher_share_percent` (B-FA's 006:T028 read);
+  > - `weekly_times_cap_recitation` (B-MW's 006:T042 cap, read when a renewal has two weekly times or more).
+  >
+  > The fix adds both, at their seed defaults 70 and 7 (rule d): 29/29 on `_b`. Also: `tests/adversarial/procedure-harness.spec.ts`,
+  > discovery.browse directCall, «the database did not settle in 5 reads», failed locally on `_b` only. CI's adversarial job
+  > passed at dfaae4ce, on the same code.
 
 ## Dependencies and Execution Order
 
