@@ -111,15 +111,23 @@ afterEach(async () => {
   queries.clear();
 });
 
+/**
+ * PR #167 CI (2026-12-03): each case draws the whole screen four times (both directions, both
+ * schemes). On a loaded runner the teacher's name came after `findByText`'s default 1 s, and a cold
+ * run passed jest's 5 s; the base before B-MW timed the same (6.27 s against 6.50 s, warm).
+ */
+const DRAWN = { timeout: 10_000 } as const;
+const CASE_MILLISECONDS = 30_000;
+
 describe('EnrollmentDetail: each session’s remedy (FR-495)', () => {
   it('draws each remedy status once on its session’s row, in the student’s words', async () => {
     mockApi.api.enrollments.get.query.mockResolvedValue(detail);
     await inBothDirections(ui, async (_rendered, direction) => {
-      expect(await screen.findByText('الشيخ أحمد')).toBeTruthy();
+      expect(await screen.findByText('الشيخ أحمد', {}, DRAWN)).toBeTruthy();
       for (const key of ROW_WORDS)
         expect(screen.getAllByText(said(direction, key))).toHaveLength(1);
     });
-  });
+  }, CASE_MILLISECONDS);
 
   it('draws no remedy line for a session with none', async () => {
     mockApi.api.enrollments.get.query.mockResolvedValue({
@@ -127,10 +135,10 @@ describe('EnrollmentDetail: each session’s remedy (FR-495)', () => {
       sessions: sessions.map(({ remedyStatus: _none, ...plain }) => plain),
     });
     await inBothDirections(ui, async (_rendered, direction) => {
-      expect(await screen.findByText('الشيخ أحمد')).toBeTruthy();
+      expect(await screen.findByText('الشيخ أحمد', {}, DRAWN)).toBeTruthy();
       for (const key of ROW_WORDS) expect(screen.queryByText(said(direction, key))).toBeNull();
     });
-  });
+  }, CASE_MILLISECONDS);
 
   it('names a row only for the statuses the lists answer, nothing for any other', () => {
     expect(REMEDIES.map((status) => remedyRowKey(status)?.key)).toEqual(ROW_WORDS);
