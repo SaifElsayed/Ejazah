@@ -1101,3 +1101,62 @@ describe('an undone next-month change (006:T043; §H 68, §H 69)', () => {
     expect(screen.queryByText(/من الشهر القادم/)).toBeNull();
   });
 });
+
+// PR #167 r1 Major 1 (§H 67): a time the student swapped away stays leaving once he removed the swap's
+// new time (`undone`, `removed_by_student`); only the teacher's return request brings it back. So the
+// take-back never offers it again: with nothing else leaving there is no take-back, and with other
+// times leaving it sends the swapped-away ones kept in the set; the reduced line counts only the times
+// that can come back.
+describe('a swapped-away time stays leaving (PR #167 r1 Major 1)', () => {
+  const swappedAway = {
+    requestId: REQUEST_ID,
+    kind: 'next_swap' as const,
+    replaced: thursday,
+    proposed: friday,
+    undoneAt: PAST,
+    cause: 'removed_by_student' as const,
+  };
+  const undoLink = () => screen.queryByRole('link', { name: ar('weeklyTimes.nextMonth.undo') });
+
+  it('no take-back when only the swapped-away time leaves', async () => {
+    requests.nextMonth.query.mockResolvedValue(
+      section({ times: [sunday, tuesday], leaving: [thursday.slotId], undone: [swappedAway] }),
+    );
+    await renderIn('rtl', next());
+    expect(
+      await screen.findByText(
+        ar('weeklyTimes.nextMonth.undoneSwap', {
+          new: labelOf('rtl', friday),
+          old: labelOf('rtl', thursday),
+        }),
+      ),
+    ).toBeTruthy();
+    expect(undoLink()).toBeNull();
+    expect(screen.queryByText(/أصبح عددها|فأصبح/)).toBeNull();
+  });
+
+  it('with another time leaving, the take-back keeps the swapped-away one in the set', async () => {
+    requests.nextMonth.query.mockResolvedValue(
+      section({
+        times: [sunday],
+        leaving: [thursday.slotId, tuesday.slotId],
+        undone: [swappedAway],
+      }),
+    );
+    await inBothDirections(next, async (_rendered, direction) => {
+      expect(
+        await screen.findByText(said(direction, 'weeklyTimes.nextMonth.reduced', { from: 2, to: 1 })),
+      ).toBeTruthy();
+    });
+    await cleanup();
+    queries.clear();
+    await renderIn('rtl', next());
+    await waitFor(() => expect(undoLink()).toBeTruthy());
+    await fireEvent.press(undoLink()!);
+    await waitFor(() =>
+      expect(requests.nextLeaving.mutate).toHaveBeenCalledWith(
+        expect.objectContaining({ leavingSlotIds: [thursday.slotId] }),
+      ),
+    );
+  });
+});

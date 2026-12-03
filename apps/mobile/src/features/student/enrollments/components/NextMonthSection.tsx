@@ -130,6 +130,14 @@ function Section({
       ? [acceptedChange.replaced]
       : [],
   );
+  // PR #167 r1 Major 1 (§H 67): a time swapped away by a swap whose new time he removed stays leaving
+  // (the server keeps it); only the return request brings it back, so the take-back never offers it
+  // and the reduced line does not count it.
+  const swappedAway = (section.undone ?? []).flatMap(({ cause, replaced }) =>
+    cause === 'removed_by_student' && replaced !== null ? [replaced.slotId] : [],
+  );
+  const takenBack = section.leaving.filter((slotId) => !swappedAway.includes(slotId));
+  const keptLeaving = section.leaving.filter((slotId) => swappedAway.includes(slotId));
   const choiceValid = overCap
     ? marked.length >= 1 && marked.length <= section.cap
     : marked.length >= 1 && marked.length < section.times.length;
@@ -250,10 +258,10 @@ function Section({
               )}
         </Text>
       ))}
-      {section.leaving.length === 0 ? null : (
+      {takenBack.length === 0 ? null : (
         <Text variant="callout" tone="muted">
           {t('weeklyTimes.nextMonth.reduced', {
-            from: section.times.length + section.leaving.length,
+            from: section.times.length + takenBack.length,
             to: section.times.length,
           })}
         </Text>
@@ -327,11 +335,11 @@ function Section({
           </View>
         </View>
       ) : null}
-      {!switches.remove ? null : section.leaving.length > 0 ? (
+      {!switches.remove ? null : takenBack.length > 0 ? (
         <TextLink
           label={t('weeklyTimes.nextMonth.undo')}
           variant="muted"
-          onPress={() => void act(() => actions.leaveNext([]))}
+          onPress={() => void act(() => actions.leaveNext(keptLeaving))}
         />
       ) : !overCap && section.times.length > 1 && step.kind !== 'reduce' ? (
         <TextLink
