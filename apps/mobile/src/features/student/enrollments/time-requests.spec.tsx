@@ -682,24 +682,41 @@ describe('«الشهر القادم» and the switches (006:T043; Q-f5)', () => 
   });
 });
 
-// Finding 3 (a1), owner-decisions §H 65 and §H 66: a time that exists only next month (an accepted
-// add's, or an accepted swap's new time: in `nextMonth.times`, not among `get`'s current `times`) may
-// be removed too, and that is final; before «تأكيد الإزالة» one line says so when such a time is
-// chosen to leave.
-describe('removing a time that exists only next month (finding 3 (a1); §H 66)', () => {
-  const final = () => ar('weeklyTimes.nextMonth.nextOnlyFinal');
+// Finding 3 (a1), owner-decisions §H 65, §H 66 and §H 69: a time that exists only next month (one an
+// accepted add or swap brought, `nextMonth.times[i].acceptedChange`) may be removed too, and that is
+// final; before «تأكيد الإزالة» an add's time says line 1 and a swap's new time line 8 with its old
+// time. §H 71: under line 1, adding it again takes a new request, with the requests left
+// (`get.requests`) or, with none left, the date of the next (`nextAllowedAt`).
+describe('removing a time that exists only next month (finding 3 (a1); §H 66, §H 69, §H 71)', () => {
+  const ADD_ID = '0193a6f0-0000-7000-8000-0000000000f2';
+  const SWAP_ID = '0193a6f0-0000-7000-8000-0000000000f3';
+  const added = { ...monday, acceptedChange: { kind: 'next_add' as const, requestId: ADD_ID, replaced: null } };
+  const swappedIn = {
+    ...friday,
+    acceptedChange: { kind: 'next_swap' as const, requestId: SWAP_ID, replaced: thursday },
+  };
+  const final = (direction: Direction = 'rtl') => said(direction, 'weeklyTimes.nextMonth.nextOnlyFinal');
+  const finalSwap = (direction: Direction = 'rtl') =>
+    said(direction, 'weeklyTimes.nextMonth.nextOnlyFinalSwap', { old: labelOf(direction, thursday) });
+  /** `get.requests`: the requests left of the total. */
+  const counted = (left: number, total: number) => ({ left, total });
+  const reduce = async () =>
+    fireEvent.press(await screen.findByRole('link', { name: ar('weeklyTimes.nextMonth.reduce') }));
   beforeEach(() => {
-    requests.get.query.mockResolvedValue(got({ times: [current(sunday, 1), current(tuesday, 2)] }));
+    requests.get.query.mockResolvedValue(
+      got({ times: [current(sunday, 1), current(tuesday, 2)], requests: counted(1, 2) }),
+    );
   });
 
-  it('the line before the confirm once a next-only time is marked, none for a current one', async () => {
-    requests.nextMonth.query.mockResolvedValue(section({ times: [sunday, tuesday, monday] }));
+  it('line 1 once an added time is marked, none for a current one', async () => {
+    requests.nextMonth.query.mockResolvedValue(section({ times: [sunday, tuesday, added] }));
     await renderIn('rtl', next());
-    await fireEvent.press(await screen.findByRole('link', { name: ar('weeklyTimes.nextMonth.reduce') }));
+    await reduce();
     await fireEvent.press(screen.getByRole('checkbox', { name: labelOf('rtl', tuesday) }));
     expect(screen.queryByText(final())).toBeNull();
     await fireEvent.press(screen.getByRole('checkbox', { name: labelOf('rtl', monday) }));
     expect(await screen.findByText(final())).toBeTruthy();
+    expect(screen.queryByText(finalSwap())).toBeNull();
     await fireEvent.press(
       screen.getByRole('button', { name: ar('weeklyTimes.nextMonth.reduceConfirm') }),
     );
@@ -710,8 +727,20 @@ describe('removing a time that exists only next month (finding 3 (a1); §H 66)',
     );
   });
 
-  it('under a lowered cap, a next-only time left unkept says it too', async () => {
-    requests.nextMonth.query.mockResolvedValue(section({ times: [sunday, tuesday, monday], cap: 2 }));
+  it('line 8 with the old time once a swap’s new time is marked, and not line 1', async () => {
+    requests.nextMonth.query.mockResolvedValue(section({ times: [sunday, tuesday, swappedIn] }));
+    await inBothDirections(next, async (_rendered, direction) => {
+      await fireEvent.press(
+        await screen.findByRole('link', { name: said(direction, 'weeklyTimes.nextMonth.reduce') }),
+      );
+      await fireEvent.press(screen.getByRole('checkbox', { name: labelOf(direction, friday) }));
+      expect(await screen.findByText(finalSwap(direction))).toBeTruthy();
+      expect(screen.queryByText(final(direction))).toBeNull();
+    });
+  });
+
+  it('under a lowered cap, an added time left unkept says it too', async () => {
+    requests.nextMonth.query.mockResolvedValue(section({ times: [sunday, tuesday, added], cap: 2 }));
     await renderIn('rtl', next());
     await fireEvent.press(await screen.findByRole('checkbox', { name: labelOf('rtl', sunday) }));
     await fireEvent.press(screen.getByRole('checkbox', { name: labelOf('rtl', monday) }));
@@ -719,6 +748,203 @@ describe('removing a time that exists only next month (finding 3 (a1); §H 66)',
     await fireEvent.press(screen.getByRole('checkbox', { name: labelOf('rtl', monday) }));
     await fireEvent.press(screen.getByRole('checkbox', { name: labelOf('rtl', tuesday) }));
     expect(await screen.findByText(final())).toBeTruthy();
+  });
+
+  it('adding it again: the requests left of the total', async () => {
+    requests.nextMonth.query.mockResolvedValue(section({ times: [sunday, tuesday, added] }));
+    await inBothDirections(next, async (_rendered, direction) => {
+      await fireEvent.press(
+        await screen.findByRole('link', { name: said(direction, 'weeklyTimes.nextMonth.reduce') }),
+      );
+      await fireEvent.press(screen.getByRole('checkbox', { name: labelOf(direction, monday) }));
+      expect(
+        await screen.findByText(said(direction, 'weeklyTimes.nextMonth.addAgain', counted(1, 2))),
+      ).toBeTruthy();
+    });
+  });
+
+  it('adding it again with none left: after the date of the next', async () => {
+    requests.get.query.mockResolvedValue(
+      got({
+        times: [current(sunday, 1), current(tuesday, 2)],
+        nextAllowedAt: WAIT,
+        requests: counted(0, 2),
+      }),
+    );
+    requests.nextMonth.query.mockResolvedValue(section({ times: [sunday, tuesday, added] }));
+    await renderIn('rtl', next());
+    await reduce();
+    await fireEvent.press(screen.getByRole('checkbox', { name: labelOf('rtl', monday) }));
+    expect(
+      await screen.findByText(
+        ar('weeklyTimes.nextMonth.addAgainWait', { date: formatDate(WAIT, ZONE, 'ar') }),
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/المتبقي لك/)).toBeNull();
+  });
+
+  it('no add-again line on a swap’s new time, nor from a server that sends no count', async () => {
+    requests.nextMonth.query.mockResolvedValue(section({ times: [sunday, tuesday, swappedIn] }));
+    await renderIn('rtl', next());
+    await reduce();
+    await fireEvent.press(screen.getByRole('checkbox', { name: labelOf('rtl', friday) }));
+    expect(await screen.findByText(finalSwap())).toBeTruthy();
+    expect(screen.queryByText(/إذا أردت إضافته/)).toBeNull();
+    await cleanup();
+    queries.clear();
+    requests.get.query.mockResolvedValue(got({ times: [current(sunday, 1), current(tuesday, 2)] }));
+    requests.nextMonth.query.mockResolvedValue(section({ times: [sunday, tuesday, added] }));
+    await renderIn('rtl', next());
+    await reduce();
+    await fireEvent.press(screen.getByRole('checkbox', { name: labelOf('rtl', monday) }));
+    expect(await screen.findByText(final())).toBeTruthy();
+    expect(screen.queryByText(/إذا أردت إضافته/)).toBeNull();
+  });
+});
+
+// §H 67, §H 70 (R1 to R6): an accepted next-month swap not undone (`nextMonth.returnable`) offers
+// «الرجوع إلى [القديم]» as the main action, before the quiet «إزالة موعد»; the confirm says what it
+// does (R2) and sends a keyed `next_return`. Its refusals: the old time gone (R5); a removal while
+// the return is open (R6). Once the teacher accepts, the undone swap reads R4.
+describe('the return to the old time (006:T043; §H 67, §H 70)', () => {
+  const SWAP_ID = '0193a6f0-0000-7000-8000-0000000000f3';
+  const swappedIn = {
+    ...friday,
+    acceptedChange: { kind: 'next_swap' as const, requestId: SWAP_ID, replaced: thursday },
+  };
+  const returnable = [{ requestId: SWAP_ID, from: thursday, to: friday }];
+  const withReturn = () =>
+    requests.nextMonth.query.mockResolvedValue(section({ times: [sunday, swappedIn], returnable }));
+  const returnTo = (direction: Direction) =>
+    said(direction, 'weeklyTimes.nextMonth.returnTo', { old: labelOf(direction, thursday) });
+  const confirm = async () => {
+    await fireEvent.press(await screen.findByRole('button', { name: returnTo('rtl') }));
+    expect(
+      screen.getByText(
+        ar('weeklyTimes.nextMonth.returnNote', {
+          old: labelOf('rtl', thursday),
+          new: labelOf('rtl', friday),
+        }),
+      ),
+    ).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: ar('common.action.confirm') }));
+  };
+
+  it('«الرجوع إلى [القديم]» first, the main action, and «إزالة موعد» after it', async () => {
+    withReturn();
+    await inBothDirections(next, async (rendered, direction) => {
+      const back = await screen.findByRole('button', { name: returnTo(direction) });
+      expect(back).toBeTruthy();
+      const remove = screen.getByRole('link', { name: said(direction, 'weeklyTimes.nextMonth.reduce') });
+      expect(remove).toBeTruthy();
+      const tree = JSON.stringify(rendered.toJSON());
+      expect(tree.indexOf(returnTo(direction))).toBeLessThan(
+        tree.indexOf(said(direction, 'weeklyTimes.nextMonth.reduce')),
+      );
+    });
+  });
+
+  it('the confirm says what it does, then sends a keyed return to the old time', async () => {
+    withReturn();
+    await renderIn('rtl', next());
+    await confirm();
+    await waitFor(() =>
+      expect(requests.sendNext.mutate).toHaveBeenCalledWith({
+        enrollmentId: ENROLLMENT_ID,
+        kind: 'next_return',
+        returnsRequestId: SWAP_ID,
+        proposedSlotId: thursday.slotId,
+        idempotencyKey: 'request-key-1',
+      }),
+    );
+  });
+
+  it('the old time gone: R5 with the old time', async () => {
+    withReturn();
+    requests.sendNext.mutate.mockRejectedValueOnce(
+      apiError('CONFLICT', [{ path: 'cause', code: 'swap_time_not_offered' }]),
+    );
+    await renderIn('rtl', next());
+    await confirm();
+    expect(
+      await screen.findByText(ar('weeklyTimes.nextMonth.returnOldGone', { old: labelOf('rtl', thursday) })),
+    ).toBeTruthy();
+  });
+
+  it('a removal while the return is open: R6', async () => {
+    requests.nextMonth.query.mockResolvedValue(section({ times: [sunday, tuesday, swappedIn], returnable }));
+    requests.nextLeaving.mutate.mockRejectedValueOnce(
+      apiError('CONFLICT', [{ path: 'cause', code: 'time_request_open' }]),
+    );
+    await renderIn('rtl', next());
+    await fireEvent.press(await screen.findByRole('link', { name: ar('weeklyTimes.nextMonth.reduce') }));
+    await fireEvent.press(screen.getByRole('checkbox', { name: labelOf('rtl', friday) }));
+    await fireEvent.press(
+      screen.getByRole('button', { name: ar('weeklyTimes.nextMonth.reduceConfirm') }),
+    );
+    expect(await screen.findByText(ar('weeklyTimes.nextMonth.returnOpen'))).toBeTruthy();
+  });
+
+  it('none while a request is open or the swap switch is off', async () => {
+    withReturn();
+    requests.get.query.mockResolvedValue(got({ open: request() }));
+    await renderIn('rtl', next());
+    expect(await screen.findByText(ar('weeklyTimes.nextMonth.title'))).toBeTruthy();
+    expect(screen.queryByRole('button', { name: returnTo('rtl') })).toBeNull();
+    await cleanup();
+    queries.clear();
+    requests.get.query.mockResolvedValue(got());
+    switches({ swap: false });
+    await renderIn('rtl', next());
+    expect(await screen.findByText(ar('weeklyTimes.nextMonth.title'))).toBeTruthy();
+    await waitFor(() => expect(mockApi.value.client.publicConfig).toHaveBeenCalled());
+    expect(screen.queryByRole('button', { name: returnTo('rtl') })).toBeNull();
+  });
+
+  it('accepted: R4 in place of the undone swap’s line', async () => {
+    requests.nextMonth.query.mockResolvedValue(
+      section({
+        undone: [
+          {
+            requestId: SWAP_ID,
+            kind: 'next_swap',
+            replaced: thursday,
+            proposed: friday,
+            undoneAt: PAST,
+            cause: 'returned_by_request',
+          },
+        ],
+      }),
+    );
+    await inBothDirections(next, async (_rendered, direction) => {
+      expect(
+        await screen.findByText(
+          said(direction, 'weeklyTimes.nextMonth.returnAccepted', {
+            old: labelOf(direction, thursday),
+            new: labelOf(direction, friday),
+          }),
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByText(/ولن يعود|won’t come back/)).toBeNull();
+    });
+  });
+
+  it('the open return reads R3, and it has no edit', async () => {
+    requests.get.query.mockResolvedValue(
+      got({ open: request({ kind: 'next_return', replaced: null, proposed: thursday, freed: friday }) }),
+    );
+    await inBothDirections(card, async (_rendered, direction) => {
+      expect(
+        await screen.findByText(
+          said(direction, 'weeklyTimes.nextMonth.returnLine', {
+            old: labelOf(direction, thursday),
+            new: labelOf(direction, friday),
+          }),
+        ),
+      ).toBeTruthy();
+      expect(button(direction, 'weeklyTimes.request.edit')).toBeNull();
+      expect(button(direction, 'weeklyTimes.request.withdraw')).toBeTruthy();
+    });
   });
 });
 

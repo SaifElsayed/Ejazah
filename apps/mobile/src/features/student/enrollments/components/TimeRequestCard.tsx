@@ -5,6 +5,7 @@
 // minutes edit and withdraw uncounted, then withdraw. The teacher's: accept and refuse. A proposed time
 // no longer active: «الموعد لم يعد متاحًا». Each refusal in its words, the rate limit's line
 // «حاولت عدة مرات، حاول بعد قليل» among them. Nothing while no request is open or the read fails.
+// §H 67 (R3): a return reads «الرجوع إلى [القديم] بدل [الجديد] في الشهر القادم», with no edit.
 import type { TimeRequestView } from '@ijazah/contracts';
 import { secondsUntil } from '@ijazah/time/calendar';
 import { useState } from 'react';
@@ -29,7 +30,8 @@ const SECONDS_PER_MINUTE = 60;
 /** The options an edit of `request` reads: its own kind, the same replaced time. */
 function editOptionsOf(request: TimeRequestView): OptionsOf | null {
   if (request.kind === 'next_add') return { kind: 'next_add' };
-  if (request.replaced === null) return null;
+  // §H 67: a return proposes only the swap's old time; there is nothing to edit it to.
+  if (request.kind === 'next_return' || request.replaced === null) return null;
   return { kind: request.kind, replacedSlotId: request.replaced.slotId };
 }
 
@@ -60,8 +62,11 @@ function OpenRequest({ request, zone }: { readonly request: TimeRequestView; rea
   const mine = request.sentBy === 'student';
   const graceLeft = Math.ceil(secondsUntil(request.graceEndsAt, new Date()) / SECONDS_PER_MINUTE);
   const proposed = label(request.proposed);
+  const freed = request.freed ?? null;
   const asked =
-    request.kind === 'next_add' || request.replaced === null
+    request.kind === 'next_return' && freed !== null
+      ? t('weeklyTimes.nextMonth.returnLine', { old: proposed, new: label(freed) })
+      : request.kind === 'next_add' || request.replaced === null
       ? t('weeklyTimes.request.nextAdd', { new: proposed })
       : t(request.kind === 'swap' ? 'weeklyTimes.request.swap' : 'weeklyTimes.request.nextSwap', {
           old: label(request.replaced),
@@ -116,7 +121,7 @@ function OpenRequest({ request, zone }: { readonly request: TimeRequestView; rea
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space['2'] }}>
         {mine ? (
           <>
-            {graceLeft > 0 ? (
+            {graceLeft > 0 && editOptionsOf(request) !== null ? (
               <Button
                 label={t('weeklyTimes.request.edit')}
                 variant="secondary"

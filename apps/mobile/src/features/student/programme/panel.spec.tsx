@@ -789,4 +789,41 @@ describe('the offer’s weekly times (006:T043; Q-f4)', () => {
     );
     expect(screen.queryByText(ar('weeklyTimes.offer.monthsFull', { months: 10, sessions: 4 }))).toBeNull();
   });
+
+  // Q-f3 (§B 7, §H 55): each month's amount beside its line, of the rest (the total less the
+  // assessment as paid, `assessmentPaid_piasters`): 10,000 with a 500 fee over 40 sessions on three
+  // times is 2,850 a month, then 950. Unknown (null, a paid assessment not yet processed; or an older
+  // server), the amounts hide and the sessions stay.
+  it('each month’s amount of the rest: 2,850, then 950', async () => {
+    timesOf(sunday, tuesday, thursday);
+    get().mockResolvedValue(offered({ monthCount: 4, assessmentPaid_piasters: 50_000 }));
+    await inBothDirections(ui, async (_rendered, direction) => {
+      const locale = localeOf(direction);
+      expect(
+        await screen.findByText(
+          said(direction, 'weeklyTimes.offer.monthsFull', { months: 3, sessions: 12 }),
+        ),
+      ).toBeTruthy();
+      expect(screen.getByText(formatPounds(piasters(285_000), locale))).toBeTruthy();
+      expect(screen.getByText(formatPounds(piasters(95_000), locale))).toBeTruthy();
+    });
+  });
+
+  it.each<[string, Partial<ProgrammeGetOutput>]>([
+    // Lane h makes the field nullable (null: unknown); the cast goes once that lands here.
+    ['null', { assessmentPaid_piasters: null } as unknown as Partial<ProgrammeGetOutput>],
+    ['absent', {}],
+  ])('no amounts while the fee as paid is %s, the sessions kept', async (_case, paid) => {
+    timesOf(sunday, tuesday, thursday);
+    get().mockResolvedValue(offered({ monthCount: 4, ...paid }));
+    await renderIn('rtl', ui());
+    expect(
+      await screen.findByText(ar('weeklyTimes.offer.monthsFull', { months: 3, sessions: 12 })),
+    ).toBeTruthy();
+    expect(screen.getByText(ar('weeklyTimes.offer.monthsLast', { sessions: 4 }))).toBeTruthy();
+    // Neither the rest's months nor the whole total's (no fee taken as 0).
+    for (const amount of [285_000, 95_000, 300_000, 100_000]) {
+      expect(screen.queryByText(formatPounds(piasters(amount), 'ar'))).toBeNull();
+    }
+  });
 });

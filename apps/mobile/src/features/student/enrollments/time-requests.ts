@@ -81,6 +81,8 @@ export interface TimeRequestActions {
     of: Exclude<OptionsOf, { kind: 'swap' }>,
     proposedSlotId: string,
   ): Promise<TimeRequestOutput>;
+  /** §H 67: back to an accepted next-month swap's old time (`proposedSlotId`). */
+  sendReturn(returnsRequestId: string, proposedSlotId: string): Promise<TimeRequestOutput>;
   leaveNext(leavingSlotIds: readonly string[]): Promise<unknown>;
 }
 
@@ -136,6 +138,16 @@ export function useTimeRequestActions(enrollmentId: string): TimeRequestActions 
         run({ action: 'sendNext', ...of, proposedSlotId }, (idempotencyKey) =>
           requests.sendNext.mutate({ enrollmentId, ...of, proposedSlotId, idempotencyKey }),
         ),
+      sendReturn: (returnsRequestId, proposedSlotId) =>
+        run({ action: 'sendReturn', returnsRequestId, proposedSlotId }, (idempotencyKey) =>
+          requests.sendNext.mutate({
+            enrollmentId,
+            kind: 'next_return',
+            returnsRequestId,
+            proposedSlotId,
+            idempotencyKey,
+          }),
+        ),
       leaveNext: (leavingSlotIds) =>
         run({ action: 'nextLeaving', leavingSlotIds }, (idempotencyKey) =>
           requests.nextLeaving.mutate({
@@ -164,11 +176,13 @@ const REFUSAL: Readonly<Record<string, ErrorMessage['key']>> = {
 /**
  * The words for a refused request: the rate limit's line «حاولت عدة مرات، حاول بعد قليل»
  * (`RATE_LIMITED`, §G 35); a taken time «الموعد لم يعد متاحًا»; the count's wait with the date the
- * server names (`nextAllowedAt`, in the student's zone); each other cause its own; else the generic.
+ * server names (`nextAllowedAt`, in the student's zone); each other cause its own, or the caller's own
+ * words for it (`causes`; §H 67: the return's R5 and R6); else the generic.
  */
 export function requestRefusalOf(
   caught: unknown,
   dateOf: (instant: string) => string,
+  causes: Readonly<Record<string, ErrorMessage>> = {},
 ): ErrorMessage {
   const code = errorCodeOf(caught);
   if (code === 'RATE_LIMITED') return { key: 'weeklyTimes.request.rateLimited' };
@@ -179,6 +193,8 @@ export function requestRefusalOf(
     const at = details.find(({ path }) => path === 'nextAllowedAt')?.code;
     if (at !== undefined) return { key: 'weeklyTimes.request.nextAllowed', values: { date: dateOf(at) } };
   }
+  const own = cause === undefined ? undefined : causes[cause];
+  if (code === 'CONFLICT' && own !== undefined) return own;
   const worded = cause === undefined ? undefined : REFUSAL[cause];
   return code === 'CONFLICT' && worded !== undefined
     ? { key: worded }

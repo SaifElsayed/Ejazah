@@ -2522,7 +2522,9 @@
       "returnLine": "Back to {old} instead of {new} next month",
       "returnAccepted": "The teacher accepted: {old} comes back next month instead of {new}.",
       "returnOldGone": "{old} is no longer available with the teacher, so you can’t go back to it. The request was not sent.",
-      "returnOpen": "You have an open request to go back for this time; withdraw it first if you want to remove it."
+      "returnOpen": "You have an open request to go back for this time; withdraw it first if you want to remove it.",
+      "addAgain": "To add it again, send the teacher a new request; it counts against your requests ({left} of {total} left).",
+      "addAgainWait": "To add it again, send the teacher a new request after {date}; it counts against your requests."
     },
     "offer": {
       "times": "The student's times",

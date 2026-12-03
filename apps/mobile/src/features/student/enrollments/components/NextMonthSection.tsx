@@ -12,6 +12,12 @@
 // Finding 3 (a1) (§H 65, §H 66): a time that exists only next month may leave too, which is final;
 // «هذا الموعد أضفته بطلب سابق؛ إزالته نهائية…» shows before the confirm while one is chosen.
 // §H 68, §H 69: each accepted next-month change he undid (`undone`), an add or a swap in its words.
+// Round 6: the warning chosen by the time's `acceptedChange` (an add's line 1, a swap's new time line 8
+// with its old time); under line 1, adding it again (§H 71) with the requests left (`get.requests`)
+// or, with none left, the date of the next. §H 67, §H 70: each accepted swap not undone
+// (`returnable`) offers «الرجوع إلى [القديم]» as the main action, before the quiet «إزالة موعد»; its
+// confirm says what it does (R2) and sends a keyed `next_return`; the old time gone says R5, a
+// removal while the return is open R6; the swap a return undid reads R4.
 import type { TimeRequestNextMonthOutput, TimeRequestTime } from '@ijazah/contracts';
 import { piasters } from '@ijazah/money';
 import { useState } from 'react';
@@ -46,7 +52,11 @@ type Step =
   | { readonly kind: 'idle' }
   | { readonly kind: 'reduce' }
   | { readonly kind: 'replaced' }
-  | { readonly kind: 'propose'; readonly of: Exclude<OptionsOf, { kind: 'swap' }> };
+  | { readonly kind: 'propose'; readonly of: Exclude<OptionsOf, { kind: 'swap' }> }
+  | { readonly kind: 'return'; readonly of: Returnable };
+
+/** An accepted next-month swap the student may go back from. */
+type Returnable = NonNullable<TimeRequestNextMonthOutput['returnable']>[number];
 
 export function NextMonthSection({
   enrollmentId,
@@ -85,7 +95,10 @@ function Section({
   const overCap = section.times.length > section.cap;
   const pounds = (amount: number) => formatPounds(piasters(amount), locale);
 
-  async function act(send: () => Promise<unknown>): Promise<void> {
+  async function act(
+    send: () => Promise<unknown>,
+    causes?: Readonly<Record<string, ErrorMessage>>,
+  ): Promise<void> {
     setBusy(true);
     setFailure(null);
     try {
@@ -93,7 +106,7 @@ function Section({
       setStep({ kind: 'idle' });
       setMarked([]);
     } catch (caught: unknown) {
-      setFailure(requestRefusalOf(caught, (instant) => format.date(instant, zone)));
+      setFailure(requestRefusalOf(caught, (instant) => format.date(instant, zone), causes));
     } finally {
       setBusy(false);
     }
@@ -106,13 +119,16 @@ function Section({
     overCap
       ? [...section.leaving, ...section.times.filter(({ slotId }) => !marked.includes(slotId)).map(({ slotId }) => slotId)]
       : [...section.leaving, ...marked];
-  // Finding 3 (a1), §H 65: a time only next month (an accepted add's, or a swap's new time) is not
-  // among the current ones; removing it is final, said before the confirm (§H 66).
-  const current = requests?.times?.filter(({ heldUntil }) => heldUntil === null);
-  const nextOnly = (slotId: string) =>
-    current !== undefined && !current.some((time) => time.slotId === slotId);
-  const finalRemoval = leavingOf().some(
-    (slotId) => !section.leaving.includes(slotId) && nextOnly(slotId),
+  // Finding 3 (a1), §H 65: a time an accepted next-month request brought (`acceptedChange`) may
+  // leave too, which is final, said before the confirm by its kind (§H 66, §H 69).
+  const leavingNow = section.times.filter(
+    ({ slotId }) => !section.leaving.includes(slotId) && leavingOf().includes(slotId),
+  );
+  const addLeaving = leavingNow.some(({ acceptedChange }) => acceptedChange?.kind === 'next_add');
+  const swapsLeaving = leavingNow.flatMap(({ acceptedChange }) =>
+    acceptedChange?.kind === 'next_swap' && acceptedChange.replaced !== null
+      ? [acceptedChange.replaced]
+      : [],
   );
   const choiceValid = overCap
     ? marked.length >= 1 && marked.length <= section.cap
@@ -124,6 +140,10 @@ function Section({
     requests.open === null &&
     !overCap;
   const waitUntil = requests?.nextAllowedAt ?? null;
+  const returnable =
+    switches.swap && section.sendable && requests?.open === null && !overCap
+      ? (section.returnable ?? [])
+      : [];
 
   return (
     <Card variant="surface">
@@ -151,30 +171,83 @@ function Section({
               onChange={() => toggle(time.slotId)}
             />
           ))}
-          {finalRemoval ? (
-            <Text variant="caption" tone="warning">
-              {t('weeklyTimes.nextMonth.nextOnlyFinal')}
-            </Text>
+          {addLeaving ? (
+            <>
+              <Text variant="caption" tone="warning">
+                {t('weeklyTimes.nextMonth.nextOnlyFinal')}
+              </Text>
+              <AddAgain
+                requests={requests?.requests}
+                waitUntil={waitUntil}
+                dateOf={(instant) => format.date(instant, zone)}
+              />
+            </>
           ) : null}
+          {swapsLeaving.map((old) => (
+            <Text key={old.slotId} variant="caption" tone="warning">
+              {t('weeklyTimes.nextMonth.nextOnlyFinalSwap', { old: label(old) })}
+            </Text>
+          ))}
           <Button
             label={t(overCap ? 'weeklyTimes.nextMonth.keepConfirm' : 'weeklyTimes.nextMonth.reduceConfirm')}
             layout="block"
             loading={busy}
             disabled={!choiceValid}
-            onPress={() => void act(() => actions.leaveNext(leavingOf()))}
+            onPress={() =>
+              void act(() => actions.leaveNext(leavingOf()), {
+                time_request_open: { key: 'weeklyTimes.nextMonth.returnOpen' },
+              })
+            }
           />
         </View>
       ) : (
         <Times times={section.times} />
       )}
+      {returnable.map((swap) =>
+        step.kind === 'return' && step.of.requestId === swap.requestId ? (
+          <View key={swap.requestId} style={{ gap: tokens.space['2'] }}>
+            <Text variant="callout">
+              {t('weeklyTimes.nextMonth.returnNote', { old: label(swap.from), new: label(swap.to) })}
+            </Text>
+            <Button
+              label={t('common.action.confirm')}
+              layout="block"
+              loading={busy}
+              onPress={() =>
+                void act(() => actions.sendReturn(swap.requestId, swap.from.slotId), {
+                  swap_time_not_offered: {
+                    key: 'weeklyTimes.nextMonth.returnOldGone',
+                    values: { old: label(swap.from) },
+                  },
+                })
+              }
+            />
+            <TextLink
+              label={t('common.action.cancel')}
+              variant="muted"
+              onPress={() => setStep({ kind: 'idle' })}
+            />
+          </View>
+        ) : (
+          <Button
+            key={swap.requestId}
+            label={t('weeklyTimes.nextMonth.returnTo', { old: label(swap.from) })}
+            layout="block"
+            disabled={waitUntil !== null || busy}
+            onPress={() => setStep({ kind: 'return', of: swap })}
+          />
+        ),
+      )}
       {(section.undone ?? []).map((change) => (
         <Text key={change.requestId} variant="callout" tone="muted">
           {change.replaced === null
             ? t('weeklyTimes.nextMonth.undoneAdd', { new: label(change.proposed) })
-            : t('weeklyTimes.nextMonth.undoneSwap', {
-                new: label(change.proposed),
-                old: label(change.replaced),
-              })}
+            : t(
+                change.cause === 'returned_by_request'
+                  ? 'weeklyTimes.nextMonth.returnAccepted'
+                  : 'weeklyTimes.nextMonth.undoneSwap',
+                { new: label(change.proposed), old: label(change.replaced) },
+              )}
         </Text>
       ))}
       {section.leaving.length === 0 ? null : (
@@ -271,6 +344,35 @@ function Section({
         />
       ) : null}
     </Card>
+  );
+}
+
+/**
+ * §H 71: adding the time again takes a new request: the requests left of the total, or with none
+ * left the date of the next (`nextAllowedAt`); nothing from a server that sends no count.
+ */
+function AddAgain({
+  requests,
+  waitUntil,
+  dateOf,
+}: {
+  readonly requests: { readonly left: number; readonly total: number } | undefined;
+  readonly waitUntil: string | null;
+  readonly dateOf: (instant: string) => string;
+}) {
+  const t = useT();
+  if (requests === undefined) return null;
+  if (requests.left > 0) {
+    return (
+      <Text variant="caption" tone="muted">
+        {t('weeklyTimes.nextMonth.addAgain', { left: requests.left, total: requests.total })}
+      </Text>
+    );
+  }
+  return waitUntil === null ? null : (
+    <Text variant="caption" tone="muted">
+      {t('weeklyTimes.nextMonth.addAgainWait', { date: dateOf(waitUntil) })}
+    </Text>
   );
 }
 

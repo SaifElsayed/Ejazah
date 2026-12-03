@@ -18,7 +18,8 @@ export function NextMonthNotice({ enrollmentId }: { readonly enrollmentId: strin
   const label = useLabel();
   const section = useTeacherNextMonth(enrollmentId, true).data;
   if (section?.shown !== true) return null;
-  const undone = section.undone ?? [];
+  // §H 67: a swap the student's return undid is the teacher's own accept, no removal to tell him of.
+  const undone = (section.undone ?? []).filter(({ cause }) => cause === 'removed_by_student');
   if (section.leaving.length === 0 && undone.length === 0) return null;
   return (
     <View style={{ gap: tokens.space['2'] }}>

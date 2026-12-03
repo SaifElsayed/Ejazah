@@ -21,7 +21,9 @@
 // 006:T043 round 4 (Q-f4; owner-decisions §H 45, §H 54 to §H 56, §H 63): the offer says each time
 // the teacher swapped, «تم تبديل [old] بـ [new]» (`offer.swaps`, the teacher's zone), and an ijazah
 // offer's sessions by month for the enrollment's N weekly times: ⌈count ÷ 4N⌉ months of 4N, the last
-// the remainder (`packages/money`). The money of each month waits for the assessment fee (Q-f3).
+// the remainder (`packages/money`). Round 6 (Q-f3): each month's amount beside its line, of the rest
+// (the total less the assessment as paid, `assessmentPaid_piasters`), as the checkout charges it
+// (`programmeMonthAmount`); unknown (null, or an older server that sends none), no amounts.
 import type {
   EnrollmentProgramme,
   ProgrammeCard,
@@ -30,7 +32,15 @@ import type {
   ProgrammePlan,
   ProgrammeState,
 } from '@ijazah/contracts';
-import { piasters, programmeMonthCount, programmeMonthSessions } from '@ijazah/money';
+import {
+  type Piasters,
+  piasters,
+  programmeMonthAmount,
+  programmeMonthCount,
+  programmeMonthSessions,
+  shareLeft,
+  toPlainNumber,
+} from '@ijazah/money';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -189,6 +199,7 @@ function Programme({
           payBy={programme.payBy}
           monthCount={programme.monthCount}
           weeklyTimes={weeklyTimes}
+          assessmentPaid={programme.assessmentPaid_piasters ?? null}
           view={view.offer}
           zone={zone}
           busy={busy}
@@ -257,6 +268,7 @@ function OfferPart({
   payBy,
   monthCount,
   weeklyTimes,
+  assessmentPaid,
   view,
   zone,
   busy,
@@ -267,6 +279,8 @@ function OfferPart({
   readonly payBy: string | null;
   readonly monthCount: number | null;
   readonly weeklyTimes: number | undefined;
+  /** The assessment's fee as paid; null while unknown. */
+  readonly assessmentPaid: number | null;
   readonly view: OfferView;
   readonly zone: string;
   readonly busy: Busy;
@@ -314,7 +328,15 @@ function OfferPart({
         </Text>
       ))}
       {monthCount === null || weeklyTimes === undefined ? null : (
-        <MonthsSplit sessionCount={offer.sessionCount} weeklyTimes={weeklyTimes} />
+        <MonthsSplit
+          sessionCount={offer.sessionCount}
+          weeklyTimes={weeklyTimes}
+          rest_piasters={
+            assessmentPaid === null
+              ? null
+              : shareLeft(piasters(offer.total_piasters), [], piasters(assessmentPaid))
+          }
+        />
       )}
       {view.line === null ? null : (
         <Banner icon={{ name: view.line === 'payBlocked' ? 'hourglass' : 'info' }} tone="info">
@@ -365,24 +387,50 @@ function OfferPart({
 function MonthsSplit({
   sessionCount,
   weeklyTimes,
+  rest_piasters,
 }: {
   readonly sessionCount: number;
   readonly weeklyTimes: number;
+  /** The offer's total less the assessment as paid; null while the fee is unknown. */
+  readonly rest_piasters: Piasters | null;
 }) {
   const t = useT();
+  const locale = useLocale();
   const perMonth = programmeMonthSessions(weeklyTimes);
   const months = programmeMonthCount(sessionCount, weeklyTimes);
   const last = sessionCount - perMonth * (months - 1);
   const full = last === perMonth ? months : months - 1;
+  const amountOf = (month: number) =>
+    rest_piasters === null || toPlainNumber(rest_piasters) === 0
+      ? null
+      : formatPounds(programmeMonthAmount(rest_piasters, sessionCount, month, weeklyTimes), locale);
   return (
     <View style={{ gap: tokens.space['1'] }}>
       {full === 0 ? null : (
-        <Text variant="callout">
-          {t('weeklyTimes.offer.monthsFull', { months: full, sessions: perMonth })}
-        </Text>
+        <MonthLine
+          line={t('weeklyTimes.offer.monthsFull', { months: full, sessions: perMonth })}
+          amount={amountOf(1)}
+        />
       )}
       {last === perMonth ? null : (
-        <Text variant="callout">{t('weeklyTimes.offer.monthsLast', { sessions: last })}</Text>
+        <MonthLine
+          line={t('weeklyTimes.offer.monthsLast', { sessions: last })}
+          amount={amountOf(months)}
+        />
+      )}
+    </View>
+  );
+}
+
+/** A months line, then its month's amount when known. */
+function MonthLine({ line, amount }: { readonly line: string; readonly amount: string | null }) {
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space['2'] }}>
+      <Text variant="callout">{line}</Text>
+      {amount === null ? null : (
+        <Text variant="callout" weight="bold">
+          {amount}
+        </Text>
       )}
     </View>
   );

@@ -3,7 +3,8 @@
 // student's: the in-app mark «طلب في انتظار ردك» (v1.0 sends no push, §C 18), what it asks, and
 // accept and refuse. His own: waiting until when and withdraw. A proposed time no longer active,
 // «الموعد لم يعد متاحًا». Each refusal in its words, the rate limit's line among them. Nothing while no
-// request is open or the read fails.
+// request is open or the read fails. §H 67 (R3): the student's return reads «الرجوع إلى [القديم] بدل
+// [الجديد] في الشهر القادم».
 import type { TimeRequestView } from '@ijazah/contracts';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -46,8 +47,11 @@ function OpenRequest({ request, zone }: { readonly request: TimeRequestView; rea
     });
   const mine = request.sentBy === 'teacher';
   const proposed = label(request.proposed);
+  const freed = request.freed ?? null;
   const asked =
-    request.kind === 'next_add' || request.replaced === null
+    request.kind === 'next_return' && freed !== null
+      ? t('weeklyTimes.nextMonth.returnLine', { old: proposed, new: label(freed) })
+      : request.kind === 'next_add' || request.replaced === null
       ? t('weeklyTimes.request.nextAdd', { new: proposed })
       : t(request.kind === 'swap' ? 'weeklyTimes.request.swap' : 'weeklyTimes.request.nextSwap', {
           old: label(request.replaced),

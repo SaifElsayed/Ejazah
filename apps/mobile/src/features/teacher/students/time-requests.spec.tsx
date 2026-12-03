@@ -489,3 +489,51 @@ describe('an undone next-month change, for the teacher (006:T044; §H 68)', () =
     expect(screen.queryByText(/من الشهر القادم/)).toBeNull();
   });
 });
+
+// §H 67 (R3): the student's return reads «الرجوع إلى [القديم] بدل [الجديد] في الشهر القادم» on the
+// teacher's card too, his accept and refuse as on any request; a swap the return undid is no removal
+// of the student's, so the notice says nothing of it.
+describe('the student’s return, for the teacher (006:T044; §H 67)', () => {
+  const friday = time('12', 5);
+
+  it('R3 with accept and refuse', async () => {
+    requests['get']!.query.mockResolvedValue(
+      got(request({ kind: 'next_return', replaced: null, proposed: thursday, freed: friday })),
+    );
+    await inBothDirections(card, async (_rendered, direction) => {
+      expect(
+        await screen.findByText(
+          said(direction, 'weeklyTimes.nextMonth.returnLine', {
+            old: labelOf(direction, thursday),
+            new: labelOf(direction, friday),
+          }),
+        ),
+      ).toBeTruthy();
+      expect(button(direction, 'weeklyTimes.request.accept')).toBeTruthy();
+      expect(button(direction, 'weeklyTimes.request.refuse')).toBeTruthy();
+    });
+  });
+
+  it('no note for a swap the return undid', async () => {
+    requests['nextMonth']!.query.mockResolvedValue(
+      section({
+        undone: [
+          {
+            requestId: REQUEST_ID,
+            kind: 'next_swap',
+            replaced: thursday,
+            proposed: friday,
+            undoneAt: PAST,
+            cause: 'returned_by_request',
+          },
+        ],
+      }),
+    );
+    await renderIn('rtl', notice());
+    // The removal's notice shows, so the section is read; the undone swap adds nothing to it.
+    expect(
+      await screen.findByText(ar('weeklyTimes.nextMonth.teacherReduced', { from: 3, to: 2 })),
+    ).toBeTruthy();
+    expect(screen.queryByText(/من الشهر القادم/)).toBeNull();
+  });
+});
