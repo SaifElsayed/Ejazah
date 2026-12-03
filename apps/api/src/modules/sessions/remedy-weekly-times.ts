@@ -33,15 +33,41 @@ export async function weeklyTimesOf<Slot extends WeeklyTime = SlotRow>(
   return slots;
 }
 
-/** The weekly time `localDate` falls on: its weekday's; the one time of a one-time enrollment. */
+/**
+ * 006:T041 (Q-e1-2; owner-decisions §H 59 group 3, §H 61): the enrollment's replaced weekly times that
+ * stay held (`EnrollmentTerms.heldSlotIds`), each read through catalog's entry as `weeklyTimesOf`
+ * reads the current ones. Never offered: only a date already on one reads it.
+ */
+export async function heldTimesOf<Slot extends WeeklyTime = SlotRow>(
+  tx: Transaction,
+  terms: Pick<EnrollmentTerms, 'heldSlotIds'>,
+  slotOf: (tx: Transaction, slotId: string) => Promise<Slot | null>,
+): Promise<Slot[]> {
+  const slots: Slot[] = [];
+  for (const slotId of terms.heldSlotIds ?? []) {
+    const slot = await slotOf(tx, slotId);
+    if (slot === null) throw new Error('sessions: an enrollment without its slot');
+    slots.push(slot);
+  }
+  return slots;
+}
+
+/**
+ * The weekly time `localDate` falls on: a current time on its weekday; else (006:T041, Q-e1-2) a
+ * replaced time still held on it, where a session left on the old time stands after a swap; else the
+ * one current time of a one-time enrollment.
+ */
 export function weeklyTimeOn<Slot extends WeeklyTime>(
   slots: readonly Slot[],
   localDate: LocalDate,
+  held: readonly Slot[] = [],
 ): Slot {
+  const weekday = dateColumnOf(localDate).getUTCDay();
+  const slot =
+    slots.find(({ dayOfWeek }) => dayOfWeek === weekday) ??
+    held.find(({ dayOfWeek }) => dayOfWeek === weekday);
+  if (slot !== undefined) return slot;
   const [only] = slots;
   if (slots.length === 1 && only !== undefined) return only;
-  const weekday = dateColumnOf(localDate).getUTCDay();
-  const slot = slots.find(({ dayOfWeek }) => dayOfWeek === weekday);
-  if (slot === undefined) throw new Error('sessions: a date on no weekly time of its enrollment');
-  return slot;
+  throw new Error('sessions: a date on no weekly time of its enrollment');
 }

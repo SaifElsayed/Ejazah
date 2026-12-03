@@ -1702,7 +1702,7 @@ causes: `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disable
   > (T039's follow-up): Q-e1-2 proposes a fallback to a replaced time still held, in sessions, waiting for a word.
   > `tests/adversarial/read-fields.spec.ts` (`programme.get`'s `offerTerms` keys) fails on this branch's base: T040
   > added `times`, `freeTimes`, `preferences`; not touched here.
-- [ ] T042 [US11] The next month at a recitation renewal (DEC-124): the section's window, the removal (no request;
+- [x] T042 [US11] The next month at a recitation renewal (DEC-124): the section's window, the removal (no request;
   freed at payment or lapse), the add and swap requests (cut-off 48 h before the last session; closed as refused at the
   opening), the renewal built from the next month's times; the lowered cap at renewal (the choice, else the first X in
   week order from Saturday, logged); the switch-off closings; a spec pinning that a renewal opens on a deactivated time
@@ -1722,6 +1722,16 @@ causes: `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disable
   > removed is freed once the renewal is confirmed without it (booking's occupancy), else by the enrollment's own
   > release on a lapse; a renewal is found by any of its current times (Q-e2-8, d587f954). A recitation offer and
   > renewal are exactly 4 × N (§H 54, settling Q-e2-2), the free offer and `bookAgain` included.
+  > **Done (B-MW lane e2, 2026-12-03; `1fae1bfd`, `d587f954`, `5659f9bf`, `43d11bf4` and the commit of this line).**
+  > The migration `20261203190000_next_month_times` (on `ijazah_integrity_b` only); `programme.timeRequests.nextLeaving`;
+  > the opening without the leaving times, 4 × N, one `times_cut_at_renewal` event per cut time (no outcome read shows
+  > it); occupancy freeing a time a paid renewal does not carry (Q-e2-5 (a)). The DB asserts written after the code bite
+  > under two mutants, each restored and `cmp`-checked: M-DB-CUT-EVENT (`renewals.repository.ts`, the cut events not
+  > written: the cap-cut case red) and M-DB-LEAVING-CARRIED (`renewals.service.ts`, the leaving times carried: the
+  > removal case red).
+  > **Follow-ups.** (1) A clearer cause for the exactly-4 × N refusal (today `recitation_sessions_above_month`, also
+  > for fewer). (2) The renewal's cut times in the admin timeline (the sessions port's `EnrollmentEventKind` and the
+  > admin `enrollmentOutcomeKind` with its labels; the outcome reads leave them out today).
 - [ ] T043 [US10] [US11] The student's screens: the booking sheet (1–N times; held vs information said plainly; own
   times faded; others hidden), the enrollment screen's times, request card, «الشهر القادم» section with the quiet
   removal link and the price line, the rate limit's line «حاولت عدة مرات، حاول بعد قليل», the swap notice «من [تاريخ

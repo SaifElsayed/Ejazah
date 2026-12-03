@@ -15,6 +15,9 @@
 //   the sessions moved only on the accept; and an accept waits on a session's row lock and plans
 //   again under it.
 // - The administrator's return gives a counted request back to its sender's count.
+// - Q-e1-2 (owner-decisions §H 59 group 3, §H 61): a remedy on the session kept on the replaced time,
+//   its proposal on that weekday, is read at the held time; each close carries its `close_cause`
+//   (rule 103, T042's column).
 //
 // Committed worlds of their own, each with new accounts, so no case reads another's rows. The
 // requests' clock is injected (Monday 8 February 2027, 08:00 UTC) so the month's dates are fixed; the
@@ -25,7 +28,11 @@
 // two send cases under M-DB2 (the parties' check removed), the accept case staying green there by
 // the database's exclusions, mapped to SLOT_TAKEN; all three under M-DB5 (the check and that
 // mapping removed); the held case under M-DB3 (`heldUntilAt` dropped); and the session-lock case
-// under M-DB4 (the sessions' lock removed from the accept). Each restored and `cmp`-checked.
+// under M-DB4 (the sessions' lock removed from the accept). The remedy case against the code before
+// Q-e1-2 (it threw «a date on no weekly time») and under M-H1 (the held fallback removed from
+// `weeklyTimeOn`), M-H2 (booking's `heldSlotIds` left unset) and M-H3 (reservations not passing the
+// held times); the close causes under M-H4 (`closeCause` dropped from the close). Each restored and
+// `cmp`-checked.
 // @module-tag database (T124: skipped unless IJAZAH_DB_SPECS=1)
 import { randomUUID } from 'node:crypto';
 
@@ -33,11 +40,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
   bookingSlotsStore,
+  createEnrollmentSide,
   createTimeRequestAdmin,
   createTimeRequests,
   type TimeRequestAdmin,
   type TimeRequestServices,
 } from '../../apps/api/src/modules/booking/index';
+import { reservedTimesOf } from '../../apps/api/src/modules/sessions/index';
 import {
   closeDatabase,
   type Database,
@@ -337,7 +346,15 @@ async function rowsOf(enrollmentId: string) {
     }),
     database.enrollmentTimeRequest.findMany({
       where: { enrollmentId },
-      select: { id: true, state: true, sentBy: true, isCounted: true, closedAt: true, returnedAt: true },
+      select: {
+        id: true,
+        state: true,
+        closeCause: true,
+        sentBy: true,
+        isCounted: true,
+        closedAt: true,
+        returnedAt: true,
+      },
       orderBy: { createdAt: 'asc' },
     }),
     database.session.findMany({
@@ -417,7 +434,13 @@ describe('the swap accepted over the real tables (006:T041, FR-774 to FR-786, §
       { slotId: world.slots.sat, position: 2, replacedAt: null, heldUntilAt: null },
     ]);
     expect(rows.requests).toEqual([
-      expect.objectContaining({ state: 'accepted', sentBy: 'student', closedAt: NOW, isCounted: true }),
+      expect.objectContaining({
+        state: 'accepted',
+        closeCause: 'accepted',
+        sentBy: 'student',
+        closedAt: NOW,
+        isCounted: true,
+      }),
     ]);
     expect(await takenForOthers(world.slots.tue)).toBe(false);
     expect(await takenForOthers(world.slots.thu)).toBe(true);
@@ -456,6 +479,50 @@ describe('the swap accepted over the real tables (006:T041, FR-774 to FR-786, §
       heldUntilAt: keptEnd,
     });
     expect(await takenForOthers(world.slots.tue)).toBe(true);
+  });
+});
+
+// Q-e1-2 (owner-decisions §H 59 group 3, §H 61): a remedy on the session kept on Tuesday, its
+// proposal on a Tuesday, is read at the held Tuesday time by every overlap check (booking's terms
+// through `createEnrollmentSide`); before, no current time was on its weekday and the read threw.
+describe('a remedy on a session kept on the replaced time (006:T041, Q-e1-2)', () => {
+  it('reads its Tuesday proposal at the held Tuesday time after the swap', async () => {
+    const world = await subscription();
+    const kept = world.sessions['2027-02-16']!;
+    await database.cancellationRequest.create({
+      data: { sessionId: kept, requestedByUserId: world.studentId, reason: 'سفر', status: 'pending' },
+    });
+    const { id: remedyId } = await database.sessionRemedy.create({
+      data: {
+        sessionId: kept,
+        kind: 'makeup',
+        status: 'proposed',
+        proposedDate: dateOf('2027-02-23'),
+        offeredAt: new Date('2027-02-07T08:00:00Z'),
+        choiceClosesAt: new Date('2027-02-14T08:00:00Z'),
+        snapshotAnswerWindowHours: 72,
+        snapshotFirstSessionLeadHours: 24,
+      },
+      select: { id: true },
+    });
+    const { request } = await requests.send(world.studentId, sendOf(world), noSignal);
+    await requests.accept(world.teacherId, { requestId: request.id, idempotencyKey: SWAP_KEY() }, noSignal);
+    expect((await rowsOf(world.enrollmentId)).times[0]).toEqual(
+      expect.objectContaining({ slotId: world.slots.tue, replacedAt: NOW, heldUntilAt: expect.any(Date) }),
+    );
+    const february = { from: new Date('2027-02-01T00:00:00Z'), to: new Date('2027-03-01T00:00:00Z') };
+    const reserved = await database.$transaction((tx) =>
+      reservedTimesOf(tx as Transaction, [world.studentId], february, createEnrollmentSide({ settings })),
+    );
+    const [tuesday] = weekly(2, '18:00', '2027-02-23', 1);
+    expect(reserved).toEqual([
+      {
+        remedyId,
+        sessionId: kept,
+        startsAt: new Date(tuesday!.startsAt),
+        endsAt: new Date(tuesday!.endsAt),
+      },
+    ]);
   });
 });
 
@@ -551,10 +618,10 @@ describe('the requests’ races over the real tables (kernel.md’s T041 row)', 
     const rows = await rowsOf(world.enrollmentId);
     const [row] = rows.requests;
     if (causes[0] === 'answered') {
-      expect(row?.state).toBe('accepted');
+      expect(row).toMatchObject({ state: 'accepted', closeCause: 'accepted' });
       expect(rows.dates).not.toEqual(MONTH_ONE);
     } else {
-      expect(row?.state).toBe('withdrawn');
+      expect(row).toMatchObject({ state: 'withdrawn', closeCause: 'withdrawn' });
       expect(rows.dates).toEqual(MONTH_ONE);
       expect(rows.slotId).toBe(world.slots.tue);
     }
@@ -616,6 +683,7 @@ describe('the administrator’s return over the real tables (§C3 23)', () => {
     await requests.withdraw(world.studentId, { requestId: request.id, idempotencyKey: SWAP_KEY() }, noSignal);
     expect((await rowsOf(world.enrollmentId)).requests[0]).toMatchObject({
       state: 'withdrawn',
+      closeCause: 'withdrawn',
       isCounted: true,
       returnedAt: null,
     });

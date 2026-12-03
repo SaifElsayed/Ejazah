@@ -127,7 +127,7 @@ import {
   waitingClaimOf,
 } from './assessment-not-held.service.js';
 import { remedyViewOf } from './remedy-offer.view.js';
-import { weeklyTimeOn, weeklyTimesOf } from './remedy-weekly-times.js';
+import { heldTimesOf, weeklyTimeOn, weeklyTimesOf } from './remedy-weekly-times.js';
 import { createRemedyServices, type RemedyServices, type RemedyStore } from './remedy.service.js';
 import {
   lockEventsEnrollment,
@@ -380,14 +380,20 @@ export function createSessionsServices({
   const remedyOf = async (
     tx: Transaction,
     sessionId: string,
-    terms: Pick<EnrollmentTerms, 'slotId' | 'slotIds' | 'timezone'>,
+    terms: Pick<EnrollmentTerms, 'slotId' | 'slotIds' | 'heldSlotIds' | 'timezone'>,
   ) => {
     const row = await store.remedyOf(tx, sessionId);
     if (row === null) return undefined;
     // 006:T039 (ADR 0028 D1): the proposal at the time its date falls on (ERD §15 rule 95).
-    const slots = await weeklyTimesOf(tx, terms, store.slotOf);
+    const [slots, held] = await Promise.all([
+      weeklyTimesOf(tx, terms, store.slotOf),
+      // 006:T041 (Q-e1-2): a date on a replaced time still held reads it.
+      heldTimesOf(tx, terms, store.slotOf),
+    ]);
     const slot =
-      row.proposedDate === null ? slots[0] : weeklyTimeOn(slots, calendarDateOf(row.proposedDate));
+      row.proposedDate === null
+        ? slots[0]
+        : weeklyTimeOn(slots, calendarDateOf(row.proposedDate), held);
     if (slot === undefined) throw new Error('sessions: an enrollment without its slot');
     return remedyViewOf(row, { startTimeLocal: slot.startTimeLocal, timezone: terms.timezone });
   };

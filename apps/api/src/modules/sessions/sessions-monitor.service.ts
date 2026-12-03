@@ -91,7 +91,7 @@ import type {
 import { isCorrectable } from './outcome-correction.js';
 import { type SessionProgress, sessionProgress } from './progress.js';
 import { answerClosesAt, bookingRetriedUntil } from './remedy-deadlines.js';
-import { weeklyTimeOn, weeklyTimesOf } from './remedy-weekly-times.js';
+import { heldTimesOf, weeklyTimeOn, weeklyTimesOf } from './remedy-weekly-times.js';
 import { TIME_FREEING_STATUSES } from './sessions.repository.js';
 
 /** 003:T131: the statuses that free a session's time: such a make-up never started. */
@@ -534,15 +534,18 @@ export function createSessionsMonitor({
       if (item === undefined || terms === null) {
         throw refusal(log, { adminId, enrollmentId }, 'NOT_FOUND', 'not_found');
       }
-      const [sessions, enrollmentEvents, sessionEvents, requests, cases, slots] = await Promise.all([
-        store.monitoredSessionsOf(tx, enrollmentId),
-        enrollments.eventsOf(tx, enrollmentId),
-        store.sessionEventsOf(tx, enrollmentId),
-        store.cancellationRequestsOf(tx, enrollmentId),
-        store.casesOf(tx, enrollmentId),
-        // 006:T039 (ADR 0028 D1): every current weekly time; a proposal shows its weekday's.
-        weeklyTimesOf(tx, terms, store.slotOf),
-      ]);
+      const [sessions, enrollmentEvents, sessionEvents, requests, cases, slots, held] =
+        await Promise.all([
+          store.monitoredSessionsOf(tx, enrollmentId),
+          enrollments.eventsOf(tx, enrollmentId),
+          store.sessionEventsOf(tx, enrollmentId),
+          store.cancellationRequestsOf(tx, enrollmentId),
+          store.casesOf(tx, enrollmentId),
+          // 006:T039 (ADR 0028 D1): every current weekly time; a proposal shows its weekday's.
+          weeklyTimesOf(tx, terms, store.slotOf),
+          // 006:T041 (Q-e1-2): a date on a replaced time still held reads it.
+          heldTimesOf(tx, terms, store.slotOf),
+        ]);
       // B-FA lane x (Q-a1): the «did not happen» claim, its agreed one labelled per session.
       const claim = (await enrollments.assessmentOf(tx, enrollmentId))?.claim ?? null;
       const windowDays = windowDaysOf(settings);
@@ -572,7 +575,7 @@ export function createSessionsMonitor({
             );
       const heldUntil = hold.releasedAt === undefined ? until : undefined;
       const proposalTime = (proposedDate: string) => ({
-        startTimeLocal: weeklyTimeOn(slots, proposedDate).startTimeLocal,
+        startTimeLocal: weeklyTimeOn(slots, proposedDate, held).startTimeLocal,
         timezone: terms.timezone,
       });
       // 003:T131 (Q-8d (a)): each session's make-up's own start, the earliest that holds time.
