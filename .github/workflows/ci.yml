@@ -32,9 +32,12 @@ jobs:
       # T081 — the typecheck and the fast lint run side by side (research R-13), each to its own log,
       # printed after both end, so a lint failure is reported even when the typecheck fails too.
       # T048 — `pnpm lint` is the fast, syntax-only rule set, the same one the pre-commit hook runs.
+      # B-MW (PR #167, 2026-12-03): Node's default heap ran out in the typecheck (exit 134, "JavaScript
+      # heap out of memory"); 8 GB for the typecheck alone, the owner's decision. The fast lint beside
+      # it keeps the default, so the two stay within the runner's 16 GB.
       - name: Typecheck and fast lint, in parallel (research R-13)
         run: |
-          pnpm typecheck > "$RUNNER_TEMP/typecheck.log" 2>&1 &
+          NODE_OPTIONS=--max-old-space-size=8192 pnpm typecheck > "$RUNNER_TEMP/typecheck.log" 2>&1 &
           typecheck_pid=$!
           pnpm lint > "$RUNNER_TEMP/lint.log" 2>&1 &
           lint_pid=$!
