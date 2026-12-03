@@ -1784,6 +1784,17 @@ causes: `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disable
   gate on a recitation-only assessment (`assessment_needed`); the switch both ways and independent of
   `book_again_enabled`; the by-months and in-full amounts; the notes' bounds; the prefill read (the same track's last notes, never the other track's); the visibility in both
   gender directions. The migrate on `ijazah_integrity_b` waits for the owner's word typed in the implementing session. *(2026-12-03, done in B-MW lane i: migration `20261203190300_assessment_notes` on `_b` on the owner's word (§H 73); `booking/renewals.repository.ts` copies the notes into a renewal (§H 74); the offer's `assessmentNotes` input is optional with a refine and a service refusal, because the snapshot refuses a required input field, and pre-T046 builds can't send an offer (the reviewer's Q1 (a)).)*
+  > **Follow-up (PR #167 CI, 2026-12-03, four failing tests in stage 2).** Run 47136735442 at 2048193e. Recorded
+  > before any fix (the owner's 2026-10-29 rule).
+  > (1) `tests/pipeline/built-entrypoints.spec.ts` (beforeAll, `:142`): `pnpm --filter @ijazah/api... run build`
+  > ran out of Node's default heap (exit 134, "JavaScript heap out of memory") on the private ~7 GB runner.
+  > (2) `tests/pipeline/contract-snapshot.spec.ts:717`: the enum count is 62, not 60. B-MW added four enums
+  > (`TimeRequestKind`, `TimeRequestState`, `TimeRequestCloseCause`, `TimeRequestUndoCause`), not two.
+  > (3) `tests/pipeline/magic-number-gate.spec.ts:278`: R-MONEY-12 refuses the literal `20` at
+  > `payments/checkout.repository.ts:247` (`ASSESSMENT_ORDERS_READ`, lane h round 7).
+  > (4) `tests/db-integrity/next-month-undo-schema.spec.ts:89`: the spec reads the newest request by `created_at`,
+  > and CI's database holds another spec's committed request dated 2027-02-25, so the spec's own row isn't the one read.
+  > None of the four ran locally: the pipeline tests were left to CI, and the DB spec passed on `_b`, which had no later row.
 
 ## Dependencies and Execution Order
 
