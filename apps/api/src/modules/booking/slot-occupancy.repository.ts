@@ -16,6 +16,17 @@
 // clock), beside its `enrollments.slot_id`, which stays read: an enrollment written with no such
 // rows (a renewal's, `renewals.repository.ts`) still takes its slot. The union is the conservative
 // reading: a time is never offered while any row says an enrollment uses it.
+//
+// 006:T042 (Q-e2-5 (a), the reviewer's ruling on Q-e2-9; owner-decisions §C2 16, §H 59 (1) and (3)):
+// a time a recitation renewal does not carry (cut at the cap, taken out by the student, or replaced
+// by an accepted next-month swap) is freed once the renewal is paid, not at the ended enrollment's
+// ordinary release: a `completed` enrollment's use of a time is left out while a later enrollment of
+// its student on its package, on one of the times it renews on (its `slot_id`, its current weekly
+// times, its accepted next-month proposals), is paid (`confirmed` or `completed`, its programme
+// `active`, `paused` or `closed`) and does not hold that time. No payment instant is read: paid
+// before the ended enrollment's last session, the time is freed when it completes; a renewal that
+// lapses (`cancelled`) leaves the ordinary release. A booking of the freed time reads it under the
+// slot's lock as every booking does; two at once meet the per-slot partial unique index.
 import { clockTimestamp } from '../../platform/db/db-clock.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { compensationCasesAmong } from '../moderation/index.js';
@@ -76,7 +87,77 @@ function byEnrollment<E extends { readonly id: string }>(
 interface Gathered {
   readonly slotId: string;
   taken: boolean;
-  readonly completed: { readonly enrollmentId: string; readonly timezone: string }[];
+  completed: { readonly enrollmentId: string; readonly timezone: string }[];
+}
+
+/**
+ * 006:T042 (Q-e2-5 (a), this file's head): of the completed enrollments among `uses`, each one's
+ * paid renewal's times, by the ended enrollment's id; an ended one with no paid renewal is absent.
+ * Two statements: the ended ones by their primary keys, then their later enrollments over
+ * `enrollments.student_user_id`'s index, bounded by the few completed enrollments on the slots asked.
+ */
+async function paidRenewalTimes(
+  tx: Transaction,
+  endedIds: readonly string[],
+): Promise<ReadonlyMap<string, ReadonlySet<string>>> {
+  const ended = await tx.enrollment.findMany({
+    where: { id: { in: [...endedIds] } },
+    orderBy: { id: 'asc' },
+    select: {
+      id: true,
+      studentUserId: true,
+      packageId: true,
+      createdAt: true,
+      slotId: true,
+      weeklyTimes: { where: { replacedAt: null }, select: { slotId: true } },
+      timeRequests: {
+        where: { kind: { in: ['next_add', 'next_swap'] }, state: 'accepted' },
+        select: { proposedSlotId: true },
+      },
+    },
+  });
+  if (ended.length === 0) return new Map();
+  const later = await tx.enrollment.findMany({
+    where: {
+      OR: ended.map(({ id, studentUserId, packageId, createdAt }) => ({
+        studentUserId,
+        packageId,
+        id: { not: id },
+        createdAt: { gt: createdAt },
+      })),
+      status: { in: ['confirmed', 'completed'] },
+      deletedAt: null,
+      programme: { state: { in: ['active', 'paused', 'closed'] } },
+    },
+    orderBy: { id: 'asc' },
+    select: {
+      id: true,
+      studentUserId: true,
+      packageId: true,
+      createdAt: true,
+      slotId: true,
+      weeklyTimes: { where: { replacedAt: null }, select: { slotId: true } },
+    },
+  });
+  // 006:T042: the times an enrollment renews on or holds: its `slot_id` and current rows.
+  const timesOf = (row: { slotId: string; weeklyTimes: readonly { slotId: string }[] }) =>
+    new Set([row.slotId, ...row.weeklyTimes.map(({ slotId }) => slotId)]);
+  const paid = new Map<string, ReadonlySet<string>>();
+  for (const one of ended) {
+    const renewsOn = new Set([
+      ...timesOf(one),
+      ...one.timeRequests.map(({ proposedSlotId }) => proposedSlotId),
+    ]);
+    const renewal = later.find(
+      (row) =>
+        row.studentUserId === one.studentUserId &&
+        row.packageId === one.packageId &&
+        row.createdAt.getTime() > one.createdAt.getTime() &&
+        [...timesOf(row)].some((slotId) => renewsOn.has(slotId)),
+    );
+    if (renewal !== undefined) paid.set(one.id, timesOf(renewal));
+  }
+  return paid;
 }
 
 /**
@@ -193,8 +274,28 @@ export async function slotUses(
   for (const { proposedSlotId, enrollment } of acceptedNext) {
     const use = useOf(proposedSlotId);
     if (enrollment.status === 'completed') {
-      use.completed.push({ enrollmentId: enrollment.id, timezone: enrollment.snapshotSlotTimezone });
+      use.completed.push({
+        enrollmentId: enrollment.id,
+        timezone: enrollment.snapshotSlotTimezone,
+      });
     } else use.taken = true;
+  }
+  // 006:T042 (Q-e2-5 (a), this file's head): a completed enrollment's time its paid renewal does not
+  // hold is left out.
+  const endedIds = [
+    ...new Set(
+      [...uses.values()].flatMap(({ completed }) =>
+        completed.map(({ enrollmentId }) => enrollmentId),
+      ),
+    ),
+  ];
+  if (endedIds.length > 0) {
+    const paid = await paidRenewalTimes(tx, endedIds);
+    for (const use of uses.values()) {
+      use.completed = use.completed.filter(
+        ({ enrollmentId }) => paid.get(enrollmentId)?.has(use.slotId) ?? true,
+      );
+    }
   }
   // T070: the held closings, on the slots still free.
   const free = slotIds.filter((slotId) => uses.get(slotId)?.taken !== true);

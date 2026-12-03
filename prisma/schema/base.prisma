@@ -309,6 +309,8 @@ enum EnrollmentEventKind {
   programme_paused
   programme_resumed
   programme_reopened
+  // 006:T042 (ERD changelog row 99): a weekly time a lowered cap cut at a renewal's opening.
+  times_cut_at_renewal
 
   @@map("enrollment_event_kind")
 }
@@ -444,6 +446,23 @@ enum TimeRequestState {
   cancelled
 
   @@map("time_request_state")
+}
+
+// 006:T042 (B-MW lane e2; owner-decisions §H 59 (2); ERD changelog row 99, §15 rule 103): why a time
+// request closed, beside its state: the answer, the withdrawal, the expiry, an administrator's
+// cancel, or an automatic close. Members are permanent (R-API-9).
+enum TimeRequestCloseCause {
+  accepted
+  refused_by_receiver
+  withdrawn
+  expired
+  cancelled_by_admin
+  closed_enrollment_ended
+  closed_time_inactive
+  closed_renewal_off
+  closed_at_renewal
+
+  @@map("time_request_close_cause")
 }
 
 // Phase 1 (T012, ADR 0018 D1): every package has a track, and the enrollment keeps it in its

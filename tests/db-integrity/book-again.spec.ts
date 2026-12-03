@@ -624,18 +624,18 @@ describe('booking.programme.bookAgain (006:T028, FR-761)', () => {
     const held = await checkout.hold(studentOf(student), {
       packageId: on.packageId,
       slotIds: [on.slotIds[0], tuesdayId],
-      preferences: { durationMinutes: 45, sessionCount: 8 },
+      preferences: { durationMinutes: 45 },
       idempotencyKey: `again-hold-${randomUUID()}`,
     });
     expect(
       await database.slotHold.findMany({
         where: { groupId: held.holdId },
         orderBy: { id: 'asc' },
-        select: { id: true, preferredDurationMinutes: true, preferredSessionCount: true },
+        select: { id: true, preferredDurationMinutes: true },
       }),
     ).toEqual([
-      { id: held.holdId, preferredDurationMinutes: 45, preferredSessionCount: 8 },
-      { id: expect.any(String), preferredDurationMinutes: null, preferredSessionCount: null },
+      { id: held.holdId, preferredDurationMinutes: 45 },
+      { id: expect.any(String), preferredDurationMinutes: null },
     ]);
     const { price_piasters, sessionCount, sessionDurationMinutes, track } = held.summary;
     const { enrollmentId } = await services().bookAgain(studentOf(student), {
@@ -646,25 +646,24 @@ describe('booking.programme.bookAgain (006:T028, FR-761)', () => {
     expect(
       await database.programme.findUniqueOrThrow({
         where: { enrollmentId },
-        select: { preferredDurationMinutes: true, preferredSessionCount: true },
+        select: { preferredDurationMinutes: true },
       }),
-    ).toEqual({ preferredDurationMinutes: 45, preferredSessionCount: 8 });
+    ).toEqual({ preferredDurationMinutes: 45 });
   });
 
-  it('006:T040 red first (§H 52 (3); Q-9): refuses a recitation count above 4 × N at the hold, preferred_count_above_month, nothing held', async () => {
+  // 006:T042 (owner-decisions §H 58, 2026-12-03): the student states no session count any more
+  // (recitation is 4 × N); a count a stale client still sends is not read, the hold placed on the
+  // preferred length alone. Replaces 006:T040's `preferred_count_above_month` case.
+  it('006:T042 (§H 58): a stated count is not read; the hold is placed', async () => {
     const on = await teacher();
     const student = await person();
-    expect(
-      await causeOf(
-        checkout.hold(studentOf(student), {
-          packageId: on.packageId,
-          slotId: on.slotIds[0],
-          preferences: { sessionCount: 5 },
-          idempotencyKey: `again-hold-${randomUUID()}`,
-        }),
-      ),
-    ).toBe('preferred_count_above_month');
-    expect(await database.slotHold.count({ where: { studentUserId: student } })).toBe(0);
+    await checkout.hold(studentOf(student), {
+      packageId: on.packageId,
+      slotId: on.slotIds[0],
+      preferences: { sessionCount: 5 } as never,
+      idempotencyKey: `again-hold-${randomUUID()}`,
+    });
+    expect(await database.slotHold.count({ where: { studentUserId: student } })).toBe(1);
   });
 });
 

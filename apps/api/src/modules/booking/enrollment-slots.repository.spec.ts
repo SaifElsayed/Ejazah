@@ -19,6 +19,7 @@ function row(n: number, position: number, extra: Partial<EnrollmentTime> = {}): 
     position,
     replacedAt: null,
     heldUntilAt: null,
+    leavesAt: null,
     ...extra,
   };
 }

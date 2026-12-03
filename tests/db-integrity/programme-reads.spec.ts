@@ -534,7 +534,6 @@ describe('programme.get’s teacher-only fields over the real tables (B-P4 round
         paymentPlan: null,
         monthsPaid: 0,
         preferredDurationMinutes: 60,
-        preferredSessionCount: 40,
       },
     });
     const { id: sundayId } = await database.availabilitySlot.create({
@@ -562,7 +561,7 @@ describe('programme.get’s teacher-only fields over the real tables (B-P4 round
         { slotId: w.slotId, dayOfWeek: 4, startTimeLocal: '09:00', durationMinutes: 60 },
         { slotId: sundayId, dayOfWeek: 0, startTimeLocal: '18:30', durationMinutes: 45 },
       ],
-      preferences: { durationMinutes: 60, sessionCount: 40 },
+      preferences: { durationMinutes: 60 },
     });
   });
 

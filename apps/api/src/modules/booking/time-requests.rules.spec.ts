@@ -244,7 +244,11 @@ describe('006:T041 swapPlan, the edge specs of §C1 13', () => {
 
   it('ijazah by months: only the paid month moves, inside its own anchor, after a gap', () => {
     // Month 2 generated alone after a pause: its anchor is its own first session, never month 1's + 28.
-    const monthOne = month('2026-08-01', [time(2)], { month: 1, firstSequence: 2, createdAt: generatedAt });
+    const monthOne = month('2026-08-01', [time(2)], {
+      month: 1,
+      firstSequence: 2,
+      createdAt: generatedAt,
+    });
     const monthTwo = month('2026-09-12', [time(2)], {
       month: 2,
       firstSequence: 6,
@@ -323,7 +327,11 @@ describe('006:T041 swapPlan, the edge specs of §C1 13', () => {
 });
 
 describe('006:T041 swapPlan, what stays', () => {
-  const sessions = month('2026-08-01', [time(2)], { month: 1, firstSequence: 2, createdAt: generatedAt });
+  const sessions = month('2026-08-01', [time(2)], {
+    month: 1,
+    firstSequence: 2,
+    createdAt: generatedAt,
+  });
   const anchors = monthAnchorsOf(sessions, []);
   const input = {
     anchors,
@@ -354,7 +362,12 @@ describe('006:T041 swapPlan, what stays', () => {
   });
 
   it('keeps a session whose new date already holds another session of the enrollment', () => {
-    const busy: PlannedSession = { ...sessions[0]!, id: 'other', dateLocal: '2026-08-06', isMakeup: true };
+    const busy: PlannedSession = {
+      ...sessions[0]!,
+      id: 'other',
+      dateLocal: '2026-08-06',
+      isMakeup: true,
+    };
     const plan = swapPlan({ ...input, sessions: [...sessions, busy] });
     expect(plan.kept).toContainEqual({ sessionId: 'm1-s1', reason: 'same_day' });
   });
@@ -385,7 +398,11 @@ describe('006:T041 monthAnchorOf: the anchor never moves', () => {
   it('ignores a swap accepted before the month was generated', () => {
     expect(
       monthAnchorOf(
-        { dateLocal: '2026-08-02', startTimeLocal: '18:00:00', createdAt: new Date('2026-07-29T00:00:00Z') },
+        {
+          dateLocal: '2026-08-02',
+          startTimeLocal: '18:00:00',
+          createdAt: new Date('2026-07-29T00:00:00Z'),
+        },
         swaps,
       ),
     ).toBe('2026-08-02');
@@ -529,13 +546,12 @@ describe('006:T042 capCutOf: the first X in week order from Saturday (§D 26, §
   });
 });
 
-describe('006:T042 nextSessionCountOf: the renewal’s count', () => {
-  it('keeps the ended count while the number of times is unchanged', () => {
-    expect(nextSessionCountOf({ endedCount: 6, endedTimes: 2, nextTimes: 2 })).toBe(6);
-  });
-
-  it('a changed number gives four sessions a time: 8 → 12 (N 2 → 3), 8 → 4 (N 2 → 1)', () => {
-    expect(nextSessionCountOf({ endedCount: 8, endedTimes: 2, nextTimes: 3 })).toBe(12);
-    expect(nextSessionCountOf({ endedCount: 8, endedTimes: 2, nextTimes: 1 })).toBe(4);
+// 006:T042 (owner-decisions §H 54, settling Q-e2-2; red first): a recitation renewal is exactly 4 ×
+// the next month's N, whatever the ended programme's count.
+describe('006:T042 nextSessionCountOf: the renewal’s count, exactly 4 × N', () => {
+  it('four sessions a time: N 2 → 8, N 3 → 12, N 1 → 4', () => {
+    expect(nextSessionCountOf(2)).toBe(8);
+    expect(nextSessionCountOf(3)).toBe(12);
+    expect(nextSessionCountOf(1)).toBe(4);
   });
 });

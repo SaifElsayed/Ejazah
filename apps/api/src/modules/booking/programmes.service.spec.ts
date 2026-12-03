@@ -968,6 +968,21 @@ describe('programme.offer over the weekly times (006:T040, FR-771, FR-772)', () 
     expect(thirteen.written).toEqual([]);
   });
 
+  // 006:T042 (owner-decisions §H 54, «أيوه 4 بالظبط»; red first): a recitation offer is exactly 4 × N,
+  // so fewer is refused too, with the same cause and nothing written.
+  it('refuses a recitation offer below 4 × N: 11 on three times, 3 on one, nothing written', async () => {
+    const eleven = offerWorld({ enrollment: recitationEnrollment, times: THREE });
+    expect(await causeOf(eleven.offer(TEACHER, { ...OFFER_INPUT, sessionCount: 11 }))).toBe(
+      'recitation_sessions_above_month',
+    );
+    expect(eleven.written).toEqual([]);
+    const three = offerWorld({ enrollment: recitationEnrollment });
+    expect(await causeOf(three.offer(TEACHER, { ...OFFER_INPUT, sessionCount: 3 }))).toBe(
+      'recitation_sessions_above_month',
+    );
+    expect(three.written).toEqual([]);
+  });
+
   it('caps a recitation offer at the times it keeps: one of three removed, 8 taken and 9 refused, nothing freed', async () => {
     const removing = { removedSlotIds: [TUESDAY] };
     const eight = offerWorld({ enrollment: recitationEnrollment, times: THREE });

@@ -11,7 +11,11 @@ import { DomainError } from '../../platform/errors/domain-error.js';
 import type { RateLimiter } from '../../platform/guards/rate-limit.guard.js';
 import { createLogger } from '../../platform/logging/logger.js';
 import { type AppServices, createAppContext, type UserSession } from '../../surfaces/context.js';
-import { createAppCallerFactory, createAppRouter, toErrorShape } from '../../surfaces/procedures.js';
+import {
+  createAppCallerFactory,
+  createAppRouter,
+  toErrorShape,
+} from '../../surfaces/procedures.js';
 import {
   unusedCatalogServices,
   unusedCertificationServices,
@@ -55,7 +59,11 @@ function sessionOf(who: Who): UserSession {
     ...base,
     role: 'teacher',
     accountStatus: who === 'banned teacher' ? 'banned' : 'active',
-    teacher: { verificationStatus: 'approved', payoutVerified: true, applicationStatus: 'approved' },
+    teacher: {
+      verificationStatus: 'approved',
+      payoutVerified: true,
+      applicationStatus: 'approved',
+    },
   };
 }
 
@@ -77,7 +85,12 @@ const VIEW = {
 
 const SEND = { enrollmentId: OWN, replacedSlotId: OLD, proposedSlotId: NEW, idempotencyKey: KEY };
 /** 006:T042: a next-month add, which names no replaced time. */
-const SEND_NEXT = { enrollmentId: OWN, kind: 'next_add', proposedSlotId: NEW, idempotencyKey: KEY } as const;
+const SEND_NEXT = {
+  enrollmentId: OWN,
+  kind: 'next_add',
+  proposedSlotId: NEW,
+  idempotencyKey: KEY,
+} as const;
 /** 006:T042: the section, 8 × 100 = 800 → 12 × 100 = 1,200. */
 const SECTION = {
   shown: true,
@@ -87,10 +100,13 @@ const SECTION = {
   times: [VIEW.replaced, VIEW.proposed],
   cap: 7,
   cut: [],
+  leaving: [],
   current: { sessionCount: 8, total_piasters: 80_000 },
   next: { sessionCount: 12, sessionPrice_piasters: 10_000, total_piasters: 120_000 },
 };
 const ACTION = { requestId: REQUEST, idempotencyKey: KEY };
+// 006:T042 (§H 59 (1)): the student's removal.
+const LEAVING = { enrollmentId: OWN, leavingSlotIds: [OLD], idempotencyKey: KEY };
 
 function callerAs(who: UserSession | null) {
   const calls: unknown[][] = [];
@@ -128,6 +144,10 @@ function callerAs(who: UserSession | null) {
       nextMonth: async (...args: unknown[]) => {
         calls.push(['nextMonth', ...args]);
         // A field no schema names, as a careless service might add it: stripped.
+        return { ...SECTION, teacherUserId: CALLER };
+      },
+      nextLeaving: async (...args: unknown[]) => {
+        calls.push(['nextLeaving', ...args]);
         return { ...SECTION, teacherUserId: CALLER };
       },
     },
@@ -168,24 +188,52 @@ const MUTATIONS = [
   [
     'programme.timeRequests.edit',
     (caller: Caller) =>
-      caller.programme.timeRequests.edit({ requestId: REQUEST, proposedSlotId: NEW, idempotencyKey: KEY }),
+      caller.programme.timeRequests.edit({
+        requestId: REQUEST,
+        proposedSlotId: NEW,
+        idempotencyKey: KEY,
+      }),
   ],
-  ['programme.timeRequests.withdraw', (caller: Caller) => caller.programme.timeRequests.withdraw(ACTION)],
-  ['programme.timeRequests.accept', (caller: Caller) => caller.programme.timeRequests.accept(ACTION)],
-  ['programme.timeRequests.refuse', (caller: Caller) => caller.programme.timeRequests.refuse(ACTION)],
-  ['programme.timeRequests.sendNext', (caller: Caller) => caller.programme.timeRequests.sendNext(SEND_NEXT)],
+  [
+    'programme.timeRequests.withdraw',
+    (caller: Caller) => caller.programme.timeRequests.withdraw(ACTION),
+  ],
+  [
+    'programme.timeRequests.accept',
+    (caller: Caller) => caller.programme.timeRequests.accept(ACTION),
+  ],
+  [
+    'programme.timeRequests.refuse',
+    (caller: Caller) => caller.programme.timeRequests.refuse(ACTION),
+  ],
+  [
+    'programme.timeRequests.sendNext',
+    (caller: Caller) => caller.programme.timeRequests.sendNext(SEND_NEXT),
+  ],
+  [
+    'programme.timeRequests.nextLeaving',
+    (caller: Caller) => caller.programme.timeRequests.nextLeaving(LEAVING),
+  ],
 ] as const;
 
 const READS = [
-  ['programme.timeRequests.get', (caller: Caller) => caller.programme.timeRequests.get({ enrollmentId: OWN })],
+  [
+    'programme.timeRequests.get',
+    (caller: Caller) => caller.programme.timeRequests.get({ enrollmentId: OWN }),
+  ],
   [
     'programme.timeRequests.options',
-    (caller: Caller) => caller.programme.timeRequests.options({ enrollmentId: OWN, replacedSlotId: OLD }),
+    (caller: Caller) =>
+      caller.programme.timeRequests.options({ enrollmentId: OWN, replacedSlotId: OLD }),
   ],
   [
     'programme.timeRequests.nextOptions',
     (caller: Caller) =>
-      caller.programme.timeRequests.nextOptions({ enrollmentId: OWN, kind: 'next_swap', replacedSlotId: OLD }),
+      caller.programme.timeRequests.nextOptions({
+        enrollmentId: OWN,
+        kind: 'next_swap',
+        replacedSlotId: OLD,
+      }),
   ],
   [
     'programme.timeRequests.nextMonth',
@@ -208,6 +256,7 @@ describe('006:T041 programme.timeRequests callers', () => {
     'programme.timeRequests.sendNext',
     'programme.timeRequests.nextOptions',
     'programme.timeRequests.nextMonth',
+    'programme.timeRequests.nextLeaving',
   ])("refuses an anonymous caller UNAUTHENTICATED before the service: '%s'", async (path) => {
     const call = CALLS.get(path);
     if (call === undefined) throw new Error(`no call for ${path}`);
@@ -251,7 +300,9 @@ describe('006:T041 programme.timeRequests callers', () => {
 describe('006:T041 programme.timeRequests (FR-774 to FR-786)', () => {
   it("hands send the validated input and the after-commit list, dropping a party the input names: 'programme.timeRequests.send'", async () => {
     const { caller, calls } = callerAs(sessionOf('student'));
-    await caller.programme.timeRequests.send({ ...SEND, sentBy: 'teacher' } as never).catch(() => undefined);
+    await caller.programme.timeRequests
+      .send({ ...SEND, sentBy: 'teacher' } as never)
+      .catch(() => undefined);
     // A strict input refuses the named party outright (R-GENDER-4).
     expect(calls).toEqual([]);
     await caller.programme.timeRequests.send(SEND);
@@ -260,15 +311,20 @@ describe('006:T041 programme.timeRequests (FR-774 to FR-786)', () => {
     expect(live).toHaveProperty('afterCommit');
   });
 
-  it.each(MUTATIONS)("counts '%s' under rate_limit_time_request by the caller", async (_path, call) => {
-    const { caller, limited } = callerAs(sessionOf('teacher'));
-    await call(caller);
-    expect(JSON.stringify(limited)).toContain('rate_limit_time_request');
-  });
+  it.each(MUTATIONS)(
+    "counts '%s' under rate_limit_time_request by the caller",
+    async (_path, call) => {
+      const { caller, limited } = callerAs(sessionOf('teacher'));
+      await call(caller);
+      expect(JSON.stringify(limited)).toContain('rate_limit_time_request');
+    },
+  );
 
   it('answers the request alone: a field the schema does not name is stripped', async () => {
     const { caller } = callerAs(sessionOf('student'));
-    await expect(caller.programme.timeRequests.send(SEND)).resolves.toStrictEqual({ request: VIEW });
+    await expect(caller.programme.timeRequests.send(SEND)).resolves.toStrictEqual({
+      request: VIEW,
+    });
   });
 
   it("sends an enrollment the caller is no party of NOT_FOUND with no field: 'programme.timeRequests.send'", async () => {
@@ -307,10 +363,23 @@ describe('006:T042 programme.timeRequests, the next month (FR-778 to FR-781)', (
 
   it("answers the section alone, the price in numbers: 'programme.timeRequests.nextMonth'", async () => {
     const { caller, calls } = callerAs(sessionOf('student'));
-    await expect(caller.programme.timeRequests.nextMonth({ enrollmentId: OWN })).resolves.toStrictEqual(
+    await expect(
+      caller.programme.timeRequests.nextMonth({ enrollmentId: OWN }),
+    ).resolves.toStrictEqual(SECTION);
+    expect(calls[0]?.slice(0, 3)).toEqual(['nextMonth', CALLER, { enrollmentId: OWN }]);
+  });
+
+  // 006:T042 (§H 59 (1); red first): keyed, counted, the section answered alone.
+  it("hands nextLeaving the validated set and answers the section alone: 'programme.timeRequests.nextLeaving'", async () => {
+    const { caller, calls } = callerAs(sessionOf('student'));
+    await expect(
+      caller.programme.timeRequests.nextLeaving({ ...LEAVING, leavingSlotIds: [OLD, OLD] }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    expect(calls).toEqual([]);
+    await expect(caller.programme.timeRequests.nextLeaving(LEAVING)).resolves.toStrictEqual(
       SECTION,
     );
-    expect(calls[0]?.slice(0, 3)).toEqual(['nextMonth', CALLER, { enrollmentId: OWN }]);
+    expect(calls[0]).toEqual(['nextLeaving', CALLER, LEAVING]);
   });
 
   it("hands nextOptions the kind and the replaced time: 'programme.timeRequests.nextOptions'", async () => {

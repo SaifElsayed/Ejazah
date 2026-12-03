@@ -14,6 +14,11 @@ export interface EnrollmentTime {
   readonly position: number;
   readonly replacedAt: Date | null;
   readonly heldUntilAt: Date | null;
+  /**
+   * 006:T042 (§H 59 (1); ERD changelog row 99): set when the student takes the time out of the next
+   * month; it stays current to the month's end and is not carried into the renewal.
+   */
+  readonly leavesAt: Date | null;
 }
 
 /** A weekly time an enrollment is written with: its slot, the slot's stored day, its position. */
@@ -36,6 +41,30 @@ export async function insertEnrollmentTimes(
   await tx.enrollmentSlot.createMany({
     data: times.map((time) => ({ enrollmentId, ...time })),
   });
+}
+
+/**
+ * 006:T042 (§H 59 (1); ERD changelog row 99): the student's next-month removal written on the
+ * enrollment's current times: `slotIds` leave at `at` (the month's end), the others are taken back
+ * (`leaves_at` NULL). Two statements over `enrollment_slots_enrollment_id_idx`, on the caller's
+ * transaction holding the enrollment's lock, which the renewal's opening takes too.
+ */
+export async function markLeavingTimes(
+  tx: Pick<Transaction, 'enrollmentSlot'>,
+  enrollmentId: string,
+  leaving: { readonly slotIds: readonly string[]; readonly at: Date },
+): Promise<void> {
+  const ids = [...leaving.slotIds];
+  await tx.enrollmentSlot.updateMany({
+    where: { enrollmentId, replacedAt: null, slotId: { notIn: ids } },
+    data: { leavesAt: null },
+  });
+  if (ids.length > 0) {
+    await tx.enrollmentSlot.updateMany({
+      where: { enrollmentId, replacedAt: null, slotId: { in: ids } },
+      data: { leavesAt: leaving.at },
+    });
+  }
 }
 
 /** An enrollment's times: the current ones, and the replaced ones still held. */
@@ -67,6 +96,7 @@ export async function enrollmentTimes(
       position: true,
       replacedAt: true,
       heldUntilAt: true,
+      leavesAt: true,
     },
   });
   const current = rows.filter(({ replacedAt }) => replacedAt === null);

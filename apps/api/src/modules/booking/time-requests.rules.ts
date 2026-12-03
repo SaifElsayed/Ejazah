@@ -136,7 +136,8 @@ export function monthAnchorsOf(
     const month = session.programmeMonth;
     if (month === null || session.isMakeup) continue;
     const seen = firsts.get(month);
-    if (seen === undefined || session.sequenceNumber < seen.sequenceNumber) firsts.set(month, session);
+    if (seen === undefined || session.sequenceNumber < seen.sequenceNumber)
+      firsts.set(month, session);
   }
   const anchors = new Map<number, LocalDate>();
   for (const month of [...firsts.keys()].toSorted((one, other) => one - other)) {
@@ -177,7 +178,11 @@ export function swapPlan(input: {
     const moved =
       anchor === undefined
         ? ({ kind: 'outside_month' } as const)
-        : moveInMonthBlock({ anchor, date: session.dateLocal, dayOfWeek: to.dayOfWeek as DayOfWeek });
+        : moveInMonthBlock({
+            anchor,
+            date: session.dateLocal,
+            dayOfWeek: to.dayOfWeek as DayOfWeek,
+          });
     if (moved.kind === 'outside_month') {
       keep('outside_month');
       continue;
@@ -260,8 +265,8 @@ export function nextAllowedAt(
 // THE CAP. Above the recitation cap at the opening, the first `cap` times in week order from Saturday
 // (each day's earlier start first) are kept, in the student's order; the rest are cut (§D 26, §G 36).
 //
-// THE COUNT. The renewal keeps the ended programme's count while its number of times is unchanged; a
-// changed number gives a month of four sessions per time (DEC-122; the owner's example 8 → 12).
+// THE COUNT. The renewal is a month of exactly four sessions per time (DEC-122; owner-decisions §H 54,
+// 2026-12-03: 4 × the next month's N, whatever the ended programme's count).
 
 /** A session's statuses that hold no time: cancelled, postponed, a withdrawn make-up. */
 const NOT_HELD: ReadonlySet<string> = new Set([
@@ -303,7 +308,9 @@ export function nextMonthWindowOf(
     .filter(({ status }) => !NOT_HELD.has(status))
     .reduce<MonthSession | null>(
       (latest, session) =>
-        latest === null || session.startsAt.getTime() > latest.startsAt.getTime() ? session : latest,
+        latest === null || session.startsAt.getTime() > latest.startsAt.getTime()
+          ? session
+          : latest,
       null,
     );
   if (last === null) return null;
@@ -382,12 +389,6 @@ export function capCutOf(
 }
 
 /** The renewal's session count (this block's head). */
-export function nextSessionCountOf(input: {
-  readonly endedCount: number;
-  readonly endedTimes: number;
-  readonly nextTimes: number;
-}): number {
-  return input.nextTimes === input.endedTimes
-    ? input.endedCount
-    : SESSIONS_PER_TIME_A_MONTH * input.nextTimes;
+export function nextSessionCountOf(nextTimes: number): number {
+  return SESSIONS_PER_TIME_A_MONTH * nextTimes;
 }

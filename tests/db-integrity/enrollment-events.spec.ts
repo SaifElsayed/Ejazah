@@ -137,6 +137,8 @@ describe('ERD §15 rule 39: an event row says one thing per kind (T004)', () => 
     expect(rows.map(({ name }) => name)).toEqual([
       'enrollment_events_cancellation_reason_check',
       'enrollment_events_payment_check',
+      // 006:T042 (ERD §15 rule 104): the slot exactly on a renewal's cut time.
+      'enrollment_events_slot_check',
     ]);
   });
 });
@@ -200,6 +202,8 @@ describe('ERD §15 rule 39: an event row is never rewritten (T004)', () => {
     expect(rows).toEqual([
       { name: 'enrollment_events_enrollment_id_fkey', onUpdate: 'r', onDelete: 'r' },
       { name: 'enrollment_events_payment_id_fkey', onUpdate: 'r', onDelete: 'r' },
+      // 006:T042 (§H 59 (3)): a cut time's slot.
+      { name: 'enrollment_events_slot_id_fkey', onUpdate: 'r', onDelete: 'r' },
     ]);
   });
 });

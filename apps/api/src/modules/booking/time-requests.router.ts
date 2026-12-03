@@ -14,12 +14,14 @@
 // 006:T042 (B-MW lane e2; SRS DEC-124; FR-778 to FR-781): the next month's request, `sendNext`,
 // keyed and counted as the others (an edit, a withdrawal and an answer go through the procedures
 // above); the section `nextMonth` and the times a next-month request may propose, `nextOptions`,
-// under the signed-in default.
+// under the signed-in default. The student's removal, `nextLeaving` (§H 59 (1)), keyed and counted as
+// the others; the service refuses the teacher (`next_leaving_student_only`).
 import {
   timeRequestActionInput,
   timeRequestEditInput,
   timeRequestGetInput,
   timeRequestGetOutput,
+  timeRequestNextLeavingInput,
   timeRequestNextMonthInput,
   timeRequestNextMonthOutput,
   timeRequestNextOptionsInput,
@@ -77,9 +79,7 @@ export const timeRequestsRouter = createAppRouter({
   options: participantProcedure({
     input: timeRequestOptionsInput,
     output: timeRequestOptionsOutput,
-  }).query(({ ctx, input }) =>
-    ctx.services.booking.timeRequests.options(ctx.caller.userId, input),
-  ),
+  }).query(({ ctx, input }) => ctx.services.booking.timeRequests.options(ctx.caller.userId, input)),
   sendNext: participantProcedure({
     input: timeRequestSendNextInput,
     output: timeRequestOutput,
@@ -98,5 +98,12 @@ export const timeRequestsRouter = createAppRouter({
     output: timeRequestNextMonthOutput,
   }).query(({ ctx, input }) =>
     ctx.services.booking.timeRequests.nextMonth(ctx.caller.userId, input),
+  ),
+  nextLeaving: participantProcedure({
+    input: timeRequestNextLeavingInput,
+    output: timeRequestNextMonthOutput,
+    rateLimit: timeRequestLimit,
+  }).mutation(({ ctx, input }) =>
+    ctx.services.booking.timeRequests.nextLeaving(ctx.caller.userId, input),
   ),
 });

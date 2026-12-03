@@ -291,6 +291,7 @@ import type {
   TimeRequestOutput,
   TimeRequestSendInput,
   // 006:T042 (B-MW lane e2): the next month's types.
+  TimeRequestNextLeavingInput,
   TimeRequestNextMonthInput,
   TimeRequestNextMonthOutput,
   TimeRequestNextOptionsInput,
@@ -579,6 +580,8 @@ const SETTINGS: Record<string, unknown> = {
   // 006:T042 (B-MW lane e2; SRS §3.14, DEC-124): the next month's switches, section, cut-off and
   // recitation cap, as seeded.
   time_change_add_enabled: 1,
+  // 006:T042 (§H 59 (1)): the student's removal.
+  time_change_remove_enabled: 1,
   multiple_weekly_times_enabled: 1,
   next_month_section_days: 7,
   next_month_cutoff_hours: 48,
@@ -764,6 +767,8 @@ export interface AppCaller {
       sendNext(input: TimeRequestSendNextInput): Promise<TimeRequestOutput>;
       nextOptions(input: TimeRequestNextOptionsInput): Promise<TimeRequestOptionsOutput>;
       nextMonth(input: TimeRequestNextMonthInput): Promise<TimeRequestNextMonthOutput>;
+      /** 006:T042 (§H 59 (1)): the student's removal. */
+      nextLeaving(input: TimeRequestNextLeavingInput): Promise<TimeRequestNextMonthOutput>;
     };
   };
 }
@@ -1615,7 +1620,12 @@ async function build(): Promise<Built> {
     // The first Thursday three days or more ahead: every session after the swap's 24 hours.
     const first = new Date(addDays(new Date(), 3));
     const month = resolveOccurrences(
-      { dayOfWeek: SLOT_DAY, startTimeLocal: '09:00:00', durationMinutes: 60, timezone: 'Africa/Cairo' },
+      {
+        dayOfWeek: SLOT_DAY,
+        startTimeLocal: '09:00:00',
+        durationMinutes: 60,
+        timezone: 'Africa/Cairo',
+      },
       { fromLocalDate: first.toISOString().slice(0, 10), count: 4 },
     );
     await database.session.createMany({
