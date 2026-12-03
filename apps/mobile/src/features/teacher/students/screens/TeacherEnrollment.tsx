@@ -154,7 +154,11 @@ function EnrollmentBody({ enrollment }: { readonly enrollment: TeacherStudentsGe
       <TeacherProgrammePanel enrollment={enrollment} />
       {subscribed ? (
         <>
-          <TeacherTimes enrollmentId={enrollment.enrollmentId} zone={zone} />
+          <TeacherTimes
+            enrollmentId={enrollment.enrollmentId}
+            zone={zone}
+            sessions={enrollment.sessions}
+          />
           <TeacherTimeRequestCard enrollmentId={enrollment.enrollmentId} zone={zone} />
           <NextMonthNotice enrollmentId={enrollment.enrollmentId} />
         </>

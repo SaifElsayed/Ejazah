@@ -8,6 +8,7 @@
 // (his own faded), sent keyed (`programme.timeRequests.send`); past his count, faded with the date he
 // may send again. Each refusal in its words. Round 5 (§H 66): after an accepted swap, «أول حصة على
 // الموعد الجديد: [التاريخ والوقت]» from `lastSwap.appliesFrom` while it is to come; none when null.
+// §H 68: each session to come on a replaced time still held, «هذه الحصة باقية على الموعد القديم.».
 import type { ListedSession, TimeRequestEnrollmentTime } from '@ijazah/contracts';
 import { secondsUntil } from '@ijazah/time/calendar';
 import { cityOf } from '@ijazah/time/cities';
@@ -32,17 +33,20 @@ import { TimeOptions, useTimeLabel } from './TimeOptions';
 /** The wall clock's `HH:MM`, whatever seconds a read carries. */
 const HOUR_MINUTE = 5;
 
-/** A session still to come on `time`: its weekday and its wall clock in the session's own zone. */
-function sessionOn(
-  sessions: readonly ListedSession[],
-  time: Pick<TimeRequestEnrollmentTime, 'dayOfWeek' | 'startTimeLocal'>,
-): ListedSession | undefined {
-  return sessions.find(
-    (session) =>
-      session.status === 'scheduled' &&
-      session.startTimeLocal.slice(0, HOUR_MINUTE) === time.startTimeLocal.slice(0, HOUR_MINUTE) &&
-      weekdayIn(session.startsAt, session.timezone) === time.dayOfWeek,
+type WeeklyTime = Pick<TimeRequestEnrollmentTime, 'dayOfWeek' | 'startTimeLocal'>;
+
+/** A session to come on `time`: its weekday and its wall clock in the session's own zone. */
+function isOn(session: ListedSession, time: WeeklyTime): boolean {
+  return (
+    session.status === 'scheduled' &&
+    session.startTimeLocal.slice(0, HOUR_MINUTE) === time.startTimeLocal.slice(0, HOUR_MINUTE) &&
+    weekdayIn(session.startsAt, session.timezone) === time.dayOfWeek
   );
+}
+
+/** The next session still to come on `time`. */
+function sessionOn(sessions: readonly ListedSession[], time: WeeklyTime): ListedSession | undefined {
+  return sessions.find((session) => isOn(session, time));
 }
 
 export function EnrollmentTimes({
@@ -79,6 +83,11 @@ export function EnrollmentTimes({
         />
       ))}
       <FirstOnNew appliesFrom={read?.lastSwap?.appliesFrom ?? null} zone={zone} />
+      <OldTimeSessions
+        sessions={sessions}
+        held={read?.times?.filter(({ heldUntil }) => heldUntil !== null) ?? []}
+        zone={zone}
+      />
       {swappable && read !== undefined && read.open === null ? (
         <Swap
           enrollmentId={enrollmentId}
@@ -106,6 +115,38 @@ function FirstOnNew({ appliesFrom, zone }: { readonly appliesFrom: string | null
       })}
     </Text>
   );
+}
+
+/** Each session to come on a replaced time still held, «هذه الحصة باقية على الموعد القديم.» */
+function OldTimeSessions({
+  sessions,
+  held,
+  zone,
+}: {
+  readonly sessions: readonly ListedSession[];
+  readonly held: readonly WeeklyTime[];
+  readonly zone: string;
+}) {
+  const t = useT();
+  const format = useFormatters();
+  return sessions
+    .filter((session) => held.some((time) => isOn(session, time)))
+    .map((session) => (
+      <View
+        key={session.sessionId}
+        style={{ flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space['2'] }}
+      >
+        <Text variant="callout">
+          {t('common.format.dateTime', {
+            date: format.date(session.startsAt, zone),
+            time: format.time(session.startsAt, zone),
+          })}
+        </Text>
+        <Text variant="caption" tone="muted">
+          {t('weeklyTimes.request.oldTimeSession')}
+        </Text>
+      </View>
+    ));
 }
 
 /** «كل يوم الأحد 8:00 م (القاهرة)»: from a session to come in each zone, else the teacher's. */

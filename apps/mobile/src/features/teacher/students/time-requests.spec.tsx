@@ -5,6 +5,7 @@
 // accept off; the refusals in their words, the rate limit's line among them. The next-month notice
 // «أزال الطالب من مواعيده للشهر القادم، فأصبح عددها 2 بدل 3.» while a time leaves, nothing otherwise.
 import type {
+  ListedSession,
   TimeRequestGetOutput,
   TimeRequestNextMonthOutput,
   TimeRequestView,
@@ -269,7 +270,7 @@ describe('the student’s times and the teacher’s swap (006:T044; Q-f1, Q-f5)'
   const friday = time('12', 5);
   const timesPart = (): ReactElement => (
     <QueryClientProvider client={queries}>
-      <TeacherTimes enrollmentId={ENROLLMENT_ID} zone={ZONE} />
+      <TeacherTimes enrollmentId={ENROLLMENT_ID} zone={ZONE} sessions={[]} />
     </QueryClientProvider>
   );
   const current = (of: ReturnType<typeof time>, position: number) => ({ ...of, position, heldUntil: null });
@@ -353,7 +354,7 @@ describe('the swap’s first session at the new time, for the teacher (006:T044;
   const FAR = '2099-01-01T00:00:00.000Z';
   const timesPart = (): ReactElement => (
     <QueryClientProvider client={queries}>
-      <TeacherTimes enrollmentId={ENROLLMENT_ID} zone={ZONE} />
+      <TeacherTimes enrollmentId={ENROLLMENT_ID} zone={ZONE} sessions={[]} />
     </QueryClientProvider>
   );
   const withSwap = (appliesFrom: string | null) =>
@@ -381,5 +382,110 @@ describe('the swap’s first session at the new time, for the teacher (006:T044;
     await renderIn('rtl', timesPart());
     expect(await screen.findByText(ar('weeklyTimes.offer.times'))).toBeTruthy();
     expect(screen.queryByText(firstLine('rtl'))).toBeNull();
+  });
+});
+
+// §H 68 (string 3): a session still on a replaced time after an accepted swap says so.
+describe('a session still on the replaced time, for the teacher (006:T044; §H 68)', () => {
+  // Tuesday 15 and Sunday 13 December 2026, 20:00 in Cairo.
+  const onOld: ListedSession = {
+    sessionId: '0193a6f0-0000-7000-8000-000000000701',
+    sequenceNumber: 3,
+    localDate: '2026-12-15',
+    startTimeLocal: '20:00',
+    timezone: ZONE,
+    startsAt: '2026-12-15T18:00:00.000Z',
+    endsAt: '2026-12-15T18:30:00.000Z',
+    status: 'scheduled',
+    pendingCancellation: false,
+    disputed: false,
+  };
+  const onNew: ListedSession = {
+    ...onOld,
+    sessionId: '0193a6f0-0000-7000-8000-000000000702',
+    sequenceNumber: 2,
+    localDate: '2026-12-13',
+    startsAt: '2026-12-13T18:00:00.000Z',
+    endsAt: '2026-12-13T18:30:00.000Z',
+  };
+  const whenOf = (direction: Direction, session: ListedSession) =>
+    said(direction, 'common.format.dateTime', {
+      date: formatDate(session.startsAt, ZONE, localeOf(direction)),
+      time: formatTime(session.startsAt, ZONE, localeOf(direction)),
+    });
+  const timesPart = (): ReactElement => (
+    <QueryClientProvider client={queries}>
+      <TeacherTimes enrollmentId={ENROLLMENT_ID} zone={ZONE} sessions={[onNew, onOld]} />
+    </QueryClientProvider>
+  );
+
+  it('marks the session on the replaced time still held, and not the one on the new time', async () => {
+    requests['get']!.query.mockResolvedValue({
+      ...got(null),
+      times: [
+        { ...sunday, position: 1, heldUntil: null },
+        { ...tuesday, position: 2, heldUntil: DUE },
+      ],
+    });
+    await inBothDirections(timesPart, async (_rendered, direction) => {
+      const mark = said(direction, 'weeklyTimes.request.oldTimeSession');
+      expect(await screen.findByText(mark)).toBeTruthy();
+      expect(screen.getAllByText(mark)).toHaveLength(1);
+      expect(screen.getByText(whenOf(direction, onOld))).toBeTruthy();
+      expect(screen.queryByText(whenOf(direction, onNew))).toBeNull();
+    });
+  });
+
+  it('marks nothing while no replaced time is held', async () => {
+    requests['get']!.query.mockResolvedValue({
+      ...got(null),
+      times: [
+        { ...sunday, position: 1, heldUntil: null },
+        { ...tuesday, position: 2, heldUntil: null },
+      ],
+    });
+    await renderIn('rtl', timesPart());
+    expect(await screen.findByText(ar('weeklyTimes.offer.times'))).toBeTruthy();
+    expect(screen.queryByText(ar('weeklyTimes.request.oldTimeSession'))).toBeNull();
+  });
+});
+
+// §H 68 (strings 6 and 7): the teacher's note for each next-month change the student undid.
+describe('an undone next-month change, for the teacher (006:T044; §H 68)', () => {
+  const undone = (kind: 'next_add' | 'next_swap') => ({
+    requestId: REQUEST_ID,
+    kind,
+    replaced: kind === 'next_add' ? null : thursday,
+    proposed: monday,
+    undoneAt: PAST,
+    cause: 'removed_by_student' as const,
+  });
+
+  it('the add and the swap, each in its words, with no time leaving', async () => {
+    requests['nextMonth']!.query.mockResolvedValue(
+      section({ leaving: [], undone: [undone('next_add'), undone('next_swap')] }),
+    );
+    await inBothDirections(notice, async (_rendered, direction) => {
+      expect(
+        await screen.findByText(
+          said(direction, 'weeklyTimes.nextMonth.teacherUndoneAdd', { new: labelOf(direction, monday) }),
+        ),
+      ).toBeTruthy();
+      expect(
+        screen.getByText(
+          said(direction, 'weeklyTimes.nextMonth.teacherUndoneSwap', {
+            new: labelOf(direction, monday),
+            old: labelOf(direction, thursday),
+          }),
+        ),
+      ).toBeTruthy();
+    });
+  });
+
+  it('nothing with none undone and none leaving', async () => {
+    requests['nextMonth']!.query.mockResolvedValue(section({ leaving: [], undone: [] }));
+    await renderIn('rtl', notice());
+    await waitFor(() => expect(requests['nextMonth']!.query).toHaveBeenCalled());
+    expect(screen.queryByText(/من الشهر القادم/)).toBeNull();
   });
 });

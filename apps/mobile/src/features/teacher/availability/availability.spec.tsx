@@ -646,3 +646,54 @@ describe('A slot a recitation renewal holds (`renewalHold`)', () => {
     );
   });
 });
+
+// 006:T044 (FR-786, Q-f2; owner-decisions §H 31, strings approved §H 38): a time an open time request
+// proposes is held for that request; the week marks it «محجوز مؤقتًا – طلب في انتظار الرد» under its
+// day, beside its own time, whether or not the request has an answer window (`until` null).
+describe('A slot an open time request holds (`requestHold`)', () => {
+  const asked = (of: TeacherSlot, until: string | null): TeacherSlot => ({
+    ...of,
+    requestHold: { until },
+  });
+  const heldLine = (direction: Direction) => said(direction, 'weeklyTimes.schedule.requestHold');
+  const label = (direction: Direction, of: TeacherSlot) =>
+    said(direction, 'teacher.availability.slot', {
+      time: time(direction, of.startTimeLocal),
+      minutes: of.durationMinutes,
+    });
+
+  it('marks the held time on its day, beside the time it holds', async () => {
+    listed([asked(SUN_FREE, '2026-12-06T10:00:00.000Z'), SAT_FREE]);
+    await inBothDirections(
+      withQueries(() => <Availability />),
+      async (_rendered, direction) => {
+        expect(await screen.findByText(heldLine(direction))).toBeTruthy();
+        expect(screen.getAllByText(heldLine(direction))).toHaveLength(1);
+        // The slot itself and the mark's own time.
+        expect(screen.getAllByText(label(direction, SUN_FREE))).toHaveLength(2);
+        expect(screen.getAllByText(label(direction, SAT_FREE))).toHaveLength(1);
+      },
+    );
+  });
+
+  it('marks it the same when the request has no answer window (`until` null)', async () => {
+    listed([asked(SAT_BOOKED, null)]);
+    await inBothDirections(
+      withQueries(() => <Availability />),
+      async (_rendered, direction) => {
+        expect(await screen.findByText(heldLine(direction))).toBeTruthy();
+      },
+    );
+  });
+
+  it('marks nothing when no request holds a time', async () => {
+    listed(SLOTS);
+    await inBothDirections(
+      withQueries(() => <Availability />),
+      async (_rendered, direction) => {
+        expect(await screen.findByText(label(direction, SUN_FREE))).toBeTruthy();
+        expect(screen.queryByText(heldLine(direction))).toBeNull();
+      },
+    );
+  });
+});

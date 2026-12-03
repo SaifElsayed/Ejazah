@@ -3,21 +3,43 @@
 // فأصبح عددها [2] بدل [3].», while the «الشهر القادم» section is shown and a time leaves (`nextMonth.leaving`). From is
 // the next month's times before his removal (lane e2: `times` are the carried times, accepted
 // next-month requests applied, less `leaving`), to the times the renewal keeps (`times` less a lowered
-// cap's `cut`). Nothing otherwise.
+// cap's `cut`). §H 68: each accepted next-month change the student undid (`nextMonth.undone`), an add
+// or a swap in its words. Nothing otherwise.
+import { View } from 'react-native';
+
 import { Banner } from '../../../../design/primitives';
+import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useTeacherNextMonth } from '../time-requests';
+import { useLabel } from './TeacherTimes';
 
 export function NextMonthNotice({ enrollmentId }: { readonly enrollmentId: string }) {
   const t = useT();
+  const label = useLabel();
   const section = useTeacherNextMonth(enrollmentId, true).data;
-  if (section?.shown !== true || section.leaving.length === 0) return null;
+  if (section?.shown !== true) return null;
+  const undone = section.undone ?? [];
+  if (section.leaving.length === 0 && undone.length === 0) return null;
   return (
-    <Banner icon={{ name: 'info' }} tone="info">
-      {t('weeklyTimes.nextMonth.teacherReduced', {
-        from: section.times.length + section.leaving.length,
-        to: section.times.length - section.cut.length,
-      })}
-    </Banner>
+    <View style={{ gap: tokens.space['2'] }}>
+      {section.leaving.length === 0 ? null : (
+        <Banner icon={{ name: 'info' }} tone="info">
+          {t('weeklyTimes.nextMonth.teacherReduced', {
+            from: section.times.length + section.leaving.length,
+            to: section.times.length - section.cut.length,
+          })}
+        </Banner>
+      )}
+      {undone.map((change) => (
+        <Banner key={change.requestId} icon={{ name: 'info' }} tone="info">
+          {change.replaced === null
+            ? t('weeklyTimes.nextMonth.teacherUndoneAdd', { new: label(change.proposed) })
+            : t('weeklyTimes.nextMonth.teacherUndoneSwap', {
+                new: label(change.proposed),
+                old: label(change.replaced),
+              })}
+        </Banner>
+      ))}
+    </View>
   );
 }

@@ -6,7 +6,8 @@
 // shown and not choosable, sent keyed (`programme.timeRequests.send`); each refusal in its words.
 // Nothing on an older server that sends no `times`. Round 5 (§H 66): after an accepted swap, «أول حصة
 // على الموعد الجديد: [التاريخ والوقت]» from `lastSwap.appliesFrom` while it is to come; none when null.
-import type { TimeRequestTime } from '@ijazah/contracts';
+// §H 68: each session to come on a replaced time still held, «هذه الحصة باقية على الموعد القديم.».
+import type { ListedSession, TimeRequestTime } from '@ijazah/contracts';
 import { secondsUntil } from '@ijazah/time/calendar';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -15,7 +16,7 @@ import { Banner, Button, Card, Slot, Text } from '../../../../design/primitives'
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import type { ErrorMessage } from '../../../../lib/error-message';
-import { useFormatters } from '../../../../lib/formatters';
+import { useFormatters, weekdayIn } from '../../../../lib/formatters';
 import {
   teacherRequestRefusalOf,
   useTeacherSwapSend,
@@ -24,8 +25,13 @@ import {
   useTeacherWeeklySwitches,
 } from '../time-requests';
 
+type WeeklyTime = Pick<TimeRequestTime, 'dayOfWeek' | 'startTimeLocal'>;
+
+/** The wall clock's `HH:MM`, whatever seconds a read carries. */
+const HOUR_MINUTE = 5;
+
 /** «الخميس · 8:00 م»: a weekly time as the slot holds it. */
-function useLabel(): (time: Pick<TimeRequestTime, 'dayOfWeek' | 'startTimeLocal'>) => string {
+export function useLabel(): (time: WeeklyTime) => string {
   const t = useT();
   const format = useFormatters();
   return (time) =>
@@ -38,10 +44,12 @@ function useLabel(): (time: Pick<TimeRequestTime, 'dayOfWeek' | 'startTimeLocal'
 export function TeacherTimes({
   enrollmentId,
   zone,
+  sessions,
 }: {
   readonly enrollmentId: string;
   /** The teacher's zone, for the date he may send again. */
   readonly zone: string;
+  readonly sessions: readonly ListedSession[];
 }) {
   const t = useT();
   const label = useLabel();
@@ -59,6 +67,11 @@ export function TeacherTimes({
         ))}
       </View>
       <FirstOnNew appliesFrom={read.lastSwap?.appliesFrom ?? null} zone={zone} />
+      <OldTimeSessions
+        sessions={sessions}
+        held={read.times?.filter(({ heldUntil }) => heldUntil !== null) ?? []}
+        zone={zone}
+      />
       {read.open === null ? (
         <Swap
           enrollmentId={enrollmentId}
@@ -69,6 +82,47 @@ export function TeacherTimes({
       ) : null}
     </Card>
   );
+}
+
+/** A session to come on `time`: its weekday and its wall clock in the session's own zone. */
+function isOn(session: ListedSession, time: WeeklyTime): boolean {
+  return (
+    session.status === 'scheduled' &&
+    session.startTimeLocal.slice(0, HOUR_MINUTE) === time.startTimeLocal.slice(0, HOUR_MINUTE) &&
+    weekdayIn(session.startsAt, session.timezone) === time.dayOfWeek
+  );
+}
+
+/** Each session to come on a replaced time still held, «هذه الحصة باقية على الموعد القديم.» */
+function OldTimeSessions({
+  sessions,
+  held,
+  zone,
+}: {
+  readonly sessions: readonly ListedSession[];
+  readonly held: readonly WeeklyTime[];
+  readonly zone: string;
+}) {
+  const t = useT();
+  const format = useFormatters();
+  return sessions
+    .filter((session) => held.some((time) => isOn(session, time)))
+    .map((session) => (
+      <View
+        key={session.sessionId}
+        style={{ flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space['2'] }}
+      >
+        <Text variant="callout">
+          {t('common.format.dateTime', {
+            date: format.date(session.startsAt, zone),
+            time: format.time(session.startsAt, zone),
+          })}
+        </Text>
+        <Text variant="caption" tone="muted">
+          {t('weeklyTimes.request.oldTimeSession')}
+        </Text>
+      </View>
+    ));
 }
 
 /** «أول حصة على الموعد الجديد: …» while the swap's first session at the new time is to come. */

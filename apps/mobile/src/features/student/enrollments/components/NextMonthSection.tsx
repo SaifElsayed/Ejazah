@@ -11,6 +11,7 @@
 // removal with its take-back each hide while its switch (`platform.publicConfig.weeklyTimes`) is off.
 // Finding 3 (a1) (§H 65, §H 66): a time that exists only next month may leave too, which is final;
 // «هذا الموعد أضفته بطلب سابق؛ إزالته نهائية…» shows before the confirm while one is chosen.
+// §H 68, §H 69: each accepted next-month change he undid (`undone`), an add or a swap in its words.
 import type { TimeRequestNextMonthOutput, TimeRequestTime } from '@ijazah/contracts';
 import { piasters } from '@ijazah/money';
 import { useState } from 'react';
@@ -166,6 +167,16 @@ function Section({
       ) : (
         <Times times={section.times} />
       )}
+      {(section.undone ?? []).map((change) => (
+        <Text key={change.requestId} variant="callout" tone="muted">
+          {change.replaced === null
+            ? t('weeklyTimes.nextMonth.undoneAdd', { new: label(change.proposed) })
+            : t('weeklyTimes.nextMonth.undoneSwap', {
+                new: label(change.proposed),
+                old: label(change.replaced),
+              })}
+        </Text>
+      ))}
       {section.leaving.length === 0 ? null : (
         <Text variant="callout" tone="muted">
           {t('weeklyTimes.nextMonth.reduced', {

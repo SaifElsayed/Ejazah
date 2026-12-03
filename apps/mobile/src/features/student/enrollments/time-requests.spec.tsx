@@ -6,6 +6,7 @@
 // numbers; the removal a quiet link, never a button; the reduced line and its take-back; a lowered
 // cap's choice; an add request from the next month's options; the count's wait fading the buttons.
 import type {
+  ListedSession,
   TimeRequestGetOutput,
   TimeRequestNextMonthOutput,
   TimeRequestView,
@@ -761,5 +762,116 @@ describe('the swap’s first session at the new time (006:T043; §H 66)', () => 
     expect(await screen.findByText(ar('weeklyTimes.nextMonth.swap'))).toBeTruthy();
     expect(screen.queryByText(firstLine('rtl', PAST))).toBeNull();
     expect(screen.queryByText(/أول حصة على الموعد الجديد/)).toBeNull();
+  });
+});
+
+// §H 68 (strings 3 and 4 of strings-r4.md): a session still on a replaced time after an accepted swap
+// says so; it is found as `sessionOn` finds a weekly time's, by weekday and wall clock in its zone.
+describe('a session still on the replaced time (006:T043; §H 68)', () => {
+  // Tuesday 15 and Monday 14 December 2026, 20:00 in Cairo.
+  const onOld: ListedSession = {
+    sessionId: '0193a6f0-0000-7000-8000-000000000701',
+    sequenceNumber: 3,
+    localDate: '2026-12-15',
+    startTimeLocal: '20:00',
+    timezone: ZONE,
+    startsAt: '2026-12-15T18:00:00.000Z',
+    endsAt: '2026-12-15T18:30:00.000Z',
+    status: 'scheduled',
+    pendingCancellation: false,
+    disputed: false,
+  };
+  const onNew: ListedSession = {
+    ...onOld,
+    sessionId: '0193a6f0-0000-7000-8000-000000000702',
+    sequenceNumber: 2,
+    localDate: '2026-12-14',
+    startsAt: '2026-12-14T18:00:00.000Z',
+    endsAt: '2026-12-14T18:30:00.000Z',
+  };
+  const whenOf = (direction: Direction, session: ListedSession) =>
+    said(direction, 'common.format.dateTime', {
+      date: formatDate(session.startsAt, ZONE, localeOf(direction)),
+      time: formatTime(session.startsAt, ZONE, localeOf(direction)),
+    });
+  const part = (): ReactElement => (
+    <QueryClientProvider client={queries}>
+      <EnrollmentTimes
+        enrollmentId={ENROLLMENT_ID}
+        zone={ZONE}
+        teacherZone={ZONE}
+        sessions={[onNew, onOld]}
+        swappable
+        fallback={null}
+      />
+    </QueryClientProvider>
+  );
+
+  it('marks the session on the replaced time still held, and not the one on the new time', async () => {
+    requests.get.query.mockResolvedValue(
+      got({
+        times: [current(sunday, 1), current(monday, 2), { ...tuesday, position: 3, heldUntil: DUE }],
+      }),
+    );
+    await inBothDirections(part, async (_rendered, direction) => {
+      expect(await screen.findByText(said(direction, 'weeklyTimes.request.oldTimeSession'))).toBeTruthy();
+      expect(screen.getAllByText(said(direction, 'weeklyTimes.request.oldTimeSession'))).toHaveLength(1);
+      expect(screen.getByText(whenOf(direction, onOld))).toBeTruthy();
+      expect(screen.queryByText(whenOf(direction, onNew))).toBeNull();
+    });
+  });
+
+  it('marks nothing while no replaced time is held', async () => {
+    requests.get.query.mockResolvedValue(got({ times: [current(sunday, 1), current(tuesday, 2)] }));
+    await renderIn('rtl', part());
+    expect(await screen.findByText(ar('weeklyTimes.nextMonth.swap'))).toBeTruthy();
+    expect(screen.queryByText(ar('weeklyTimes.request.oldTimeSession'))).toBeNull();
+  });
+});
+
+// §H 68 (string 4) and §H 69 (string 5): each next-month change the student undid says so, an add
+// and a swap each in its words.
+describe('an undone next-month change (006:T043; §H 68, §H 69)', () => {
+  const undone = (kind: 'next_add' | 'next_swap') => ({
+    requestId: REQUEST_ID,
+    kind,
+    replaced: kind === 'next_add' ? null : thursday,
+    proposed: monday,
+    undoneAt: PAST,
+    cause: 'removed_by_student' as const,
+  });
+
+  it('«أزلت [الموعد] من الشهر القادم، فأُلغيت إضافته.» for an undone add', async () => {
+    requests.nextMonth.query.mockResolvedValue(section({ undone: [undone('next_add')] }));
+    await inBothDirections(next, async (_rendered, direction) => {
+      expect(
+        await screen.findByText(
+          said(direction, 'weeklyTimes.nextMonth.undoneAdd', { new: labelOf(direction, monday) }),
+        ),
+      ).toBeTruthy();
+    });
+  });
+
+  // §H 69 (string 5): «أزلت [الجديد] من الشهر القادم، ولن يعود [القديم] الذي بدّلته به.»
+  it('the undone swap with the time it replaced', async () => {
+    requests.nextMonth.query.mockResolvedValue(section({ undone: [undone('next_swap')] }));
+    await inBothDirections(next, async (_rendered, direction) => {
+      expect(
+        await screen.findByText(
+          said(direction, 'weeklyTimes.nextMonth.undoneSwap', {
+            new: labelOf(direction, monday),
+            old: labelOf(direction, thursday),
+          }),
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByText(/فأُلغيت إضافته|so its addition was cancelled/)).toBeNull();
+    });
+  });
+
+  it('nothing with none undone', async () => {
+    requests.nextMonth.query.mockResolvedValue(section({ undone: [] }));
+    await renderIn('rtl', next());
+    expect(await screen.findByText(ar('weeklyTimes.nextMonth.title'))).toBeTruthy();
+    expect(screen.queryByText(/من الشهر القادم/)).toBeNull();
   });
 });
