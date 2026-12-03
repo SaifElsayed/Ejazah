@@ -1634,13 +1634,13 @@ causes: `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disable
   → 2,850, 2,850, 2,850, 950); the recitation cap 4 × N (`WEEKLY_TIMES_PER_ENROLLMENT` replaced by the row count); the
   pause at the next occurrence of any time; the offer confirms or removes times (freed at once) and shows the
   preferences; `bookAgain` takes N times.
-  > **Follow-up (B-MW lane d, 2026-12-02; T040; settled 2026-12-03 but for the last three points).** Q-d1, Q-d2,
+  > **Follow-up (B-MW lane d, 2026-12-02; T040; settled 2026-12-03 but for the first point).** Q-d1, Q-d2,
   > payments' N and kernel.md's offer row were answered by the owner (owner-decisions §H 52, «Approve all four») and
-  > built (the Done of 2026-12-03 below). Still open: the phone's offer form counts one time (lane f's, T044); the
-  > reopen's slot lock, `slot_inactive` and `slot_taken` read the first time only (its count and `time_taken` read
-  > every time); and (2026-12-03) the offer's swap checks the new time against holds and enrollments only, not the
-  > two parties' other sessions at it (the booking's overlap check), which the confirmation's session generation
-  > then meets.
+  > built (the Done of 2026-12-03 below). Still open: the phone's offer form counts one time (lane f's, T044).
+  > Fixed after the review of 2026-12-03: the reopen locks and checks every current time, a refusal naming it
+  > (`f6f858de`); the offer's swap checks the new time against both parties' sessions, both accounts locked
+  > (`2dc6f51b`). The panel's reopen refusal does not yet show the time the `slotId` detail names (apps/admin, not
+  > lane d's: waiting on the coordinator).
   > **Follow-up (B-MW lane d, 2026-12-03; a failing test that is not lane d's change).**
   > `tests/db-integrity/automatic-charge.spec.ts`' first case («records the month `created` … expiring in 10 minutes»)
   > failed once, `ten_minutes` false, run beside two other files (`runs/b-mw/lane-d/pay-n-db-green-1.txt`), and passed

@@ -430,6 +430,8 @@ interface OfferWorld {
   inUse: readonly string[];
   /** 006:T040 (§H 52 (2), Q-d1 (a)): whether `enrollments.slot_id` still named the first time. */
   firstMoved: boolean;
+  /** 006:T040 (the review of 2026-12-03): the parties' busy times the overlap check reads. */
+  busy: readonly { readonly startsAt: Date; readonly endsAt: Date }[];
 }
 
 const ACTIVE_TEACHER: Standing = {
@@ -465,6 +467,7 @@ function offerWorld(change: Partial<OfferWorld> = {}) {
     teacherSlots: [],
     inUse: [],
     firstMoved: true,
+    busy: [],
     ...change,
   };
   const calls: string[] = [];
@@ -484,6 +487,10 @@ function offerWorld(change: Partial<OfferWorld> = {}) {
     },
     lockAccount: async (_tx, id) => {
       calls.push(`lock users ${id}`);
+    },
+    // 006:T040 (the review of 2026-12-03): a swap locks both accounts, one call, ids sorted.
+    lockAccounts: async (_tx, ids) => {
+      calls.push(`lock users ${ids.join(',')}`);
     },
     readStanding: async (_tx, id) => {
       calls.push(`standing ${id}`);
@@ -554,6 +561,13 @@ function offerWorld(change: Partial<OfferWorld> = {}) {
       swapped.push([swaps, at]);
       return swaps.length;
     },
+    // 006:T040 (the review of 2026-12-03): both parties' busy times, the enrollment's own left out.
+    busyTimesOf: async (_tx, parties, window, exceptEnrollmentId) => {
+      calls.push(
+        `busy ${parties.studentUserId},${parties.teacherUserId} except ${exceptEnrollmentId} ${window.from.toISOString()}..${window.to.toISOString()}`,
+      );
+      return world.busy;
+    },
     // 006:T040 (§H 52 (2), Q-d1 (a)): `enrollments.slot_id` moved to the first kept time.
     moveFirstTime: async (_tx, id, fromSlotId, toSlotId) => {
       calls.push(`first ${id} ${fromSlotId}>${toSlotId}`);
@@ -572,6 +586,8 @@ function offerWorld(change: Partial<OfferWorld> = {}) {
   const hours: Readonly<Record<string, number>> = {
     programme_offer_hours: 24,
     programme_pay_rest_hours: 48,
+    // 006:T040 (the review of 2026-12-03): the swap's first session at least this after the offer.
+    first_session_lead_hours: 12,
     // 006:T029 (Q-s10 (a)): a claim holds the outcome for at most these hours.
     assessment_not_held_answer_hours: 48,
   };
@@ -1098,7 +1114,9 @@ describe('programme.offer’s swapped times (006:T040, §H 45)', () => {
     ]);
   });
 
-  it('locks the new times’ slots in one call in id order, after the teacher’s account and before the programme', async () => {
+  // 006:T040 (the review of 2026-12-03): both accounts, in one call in id order, as a hold takes them,
+  // so the swap's overlap read is serialised with every path that places a party's session.
+  it('red first: locks both accounts in one call, then the new times’ slots in id order, before the programme', async () => {
     const { offer, calls } = swapWorld();
     await offer(TEACHER, {
       ...OFFER_INPUT,
@@ -1106,17 +1124,20 @@ describe('programme.offer’s swapped times (006:T040, §H 45)', () => {
     });
     const locks = calls.filter((call) => call.startsWith('lock'));
     expect(locks).toEqual([
-      `lock users ${TEACHER}`,
+      `lock users ${[STUDENT, TEACHER].sort().join(',')}`,
       `lock availability_slots ${WEDNESDAY_FREE},${MONDAY_FREE}`,
       `lock programmes ${ENROLLMENT}`,
       `lock enrollments ${ENROLLMENT}`,
     ]);
   });
 
-  it('takes no slot’s lock when nothing is swapped', async () => {
+  it('takes no slot’s lock and the teacher’s account alone when nothing is swapped', async () => {
     const { offer, calls } = swapWorld();
     await offer(TEACHER, { ...OFFER_INPUT, removedSlotIds: [TUESDAY] });
     expect(calls.some((call) => call.startsWith('lock availability_slots'))).toBe(false);
+    expect(calls.filter((call) => call.startsWith('lock users'))).toEqual([
+      `lock users ${TEACHER}`,
+    ]);
   });
 
   it('swaps and removes together, the removal first: 40 sessions over two times are 5 months of 8', async () => {
@@ -1264,6 +1285,80 @@ describe('programme.offer’s swapped times (006:T040, §H 45)', () => {
       },
       'A programme offer was refused',
     ]);
+  });
+});
+
+// 006:T040 (the review of 2026-12-03, the coordinator's item 1): a swapped-in time is checked as a
+// booking's is, against both parties' own sessions, reserved times and the student's other
+// programmes (`session-overlap.service`), the enrollment's own left out. Its sessions: the offer's
+// count over the kept times, ⌈40 ÷ 3⌉ = 14 on the new time, from its first occurrence 12 h after the
+// offer (Tuesday 2026-11-24 12:00 Cairo) and after the pay-by 48 h on: both start Monday 2026-11-30
+// 18:00 Cairo (16:00Z), the run's last 2027-03-01 (16:45Z). Refused `SLOT_TAKEN` naming the time.
+describe('programme.offer’s swapped time against the parties’ sessions (006:T040)', () => {
+  const SUNDAY = '0199d0a0-0000-7000-8000-0000000005f2';
+  const TUESDAY = '0199d0a0-0000-7000-8000-0000000005f3';
+  const MONDAY_FREE = '0199d0a0-0000-7000-8000-0000000005f4';
+  const daysOf = { [SLOT]: 4, [SUNDAY]: 0, [TUESDAY]: 2 };
+  const monday = {
+    id: MONDAY_FREE,
+    dayOfWeek: 1,
+    startTimeLocal: '18:00:00',
+    durationMinutes: 60,
+    timezone: CAIRO,
+    isActive: true,
+    createdAt: new Date('2026-11-01T00:00:00Z'),
+  } as unknown as SlotRow;
+  const world = (busy: OfferWorld['busy']) =>
+    offerWorld({ times: [SLOT, SUNDAY, TUESDAY], daysOf, teacherSlots: [monday], busy });
+  const swapped = { ...OFFER_INPUT, swappedTimes: [{ fromSlotId: SUNDAY, toSlotId: MONDAY_FREE }] };
+
+  it('red first: refuses SLOT_TAKEN naming the new time when a party has a session over its second Monday, nothing written, logged', async () => {
+    const {
+      offer,
+      written,
+      swapped: moved,
+      lines,
+    } = world([
+      { startsAt: new Date('2026-12-07T16:15:00Z'), endsAt: new Date('2026-12-07T17:00:00Z') },
+    ]);
+    const error: unknown = await offer(TEACHER, swapped).then(
+      () => new Error('answered instead of refused'),
+      (thrown: unknown) => thrown,
+    );
+    expect((error as DomainError).code).toBe('SLOT_TAKEN');
+    expect((error as DomainError).details).toEqual([{ path: 'slotId', code: MONDAY_FREE }]);
+    expect([written, moved]).toEqual([[], []]);
+    expect(lines).toContainEqual([
+      {
+        teacherUserId: TEACHER,
+        enrollmentId: ENROLLMENT,
+        slotId: MONDAY_FREE,
+        reason: 'session_overlap',
+      },
+      'A programme offer was refused',
+    ]);
+  });
+
+  it('red first: reads both parties’ busy times once over the new time’s 14 sessions, the enrollment left out', async () => {
+    const { offer, calls } = world([]);
+    await offer(TEACHER, swapped);
+    expect(calls.filter((call) => call.startsWith('busy '))).toEqual([
+      `busy ${STUDENT},${TEACHER} except ${ENROLLMENT} 2026-11-30T16:00:00.000Z..2027-03-01T16:45:00.000Z`,
+    ]);
+  });
+
+  it('offers when a session only touches the new time (a range holds its start, not its end)', async () => {
+    const { offer, written } = world([
+      { startsAt: new Date('2026-11-30T15:00:00Z'), endsAt: new Date('2026-11-30T16:00:00Z') },
+    ]);
+    await expect(offer(TEACHER, swapped)).resolves.toBeDefined();
+    expect(written).toHaveLength(1);
+  });
+
+  it('reads no busy time when nothing is swapped', async () => {
+    const { offer, calls } = world([]);
+    await offer(TEACHER, { ...OFFER_INPUT, removedSlotIds: [TUESDAY] });
+    expect(calls.some((call) => call.startsWith('busy '))).toBe(false);
   });
 });
 

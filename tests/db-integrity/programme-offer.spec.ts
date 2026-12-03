@@ -31,11 +31,20 @@ import {
   openDatabase,
   type Transaction,
 } from '../../apps/api/src/platform/db/prisma.repository';
+import { lockRows } from '../../apps/api/src/platform/db/row-lock';
 import { specDatabaseUrl } from '../../apps/api/src/platform/db/spec-database.fixtures';
 import { IdempotencyRepository } from '../../apps/api/src/platform/idempotency/idempotency.repository';
 import { IdempotencyService } from '../../apps/api/src/platform/idempotency/idempotency.service';
 import type { SettingsReader } from '../../apps/api/src/platform/settings/settings-reader';
-import { addHours, addMinutes, wholeHoursSince } from '../../packages/time/src/index.js';
+import {
+  addDays,
+  addHours,
+  addMinutes,
+  dateColumnOf,
+  localDateIn,
+  resolveOccurrences,
+  wholeHoursSince,
+} from '../../packages/time/src/index.js';
 import { CAIRO, confirmationWorld, THURSDAY_0900 } from './confirmation-world';
 
 let database: Database;
@@ -48,6 +57,8 @@ const HOURS: Record<string, number> = {
   // 006:T029 (B-FA, Q-s10 (a)): every reader of session 1's outcome reads the answer hours.
   assessment_not_held_answer_hours: 48,
   idempotency_key_ttl_hours: 24,
+  // 006:T040 (rule d; the review of 2026-12-03): a swap's first session at least this after the offer.
+  first_session_lead_hours: 12,
 };
 const settings: SettingsReader = { read: async (key, schema) => schema.parse(HOURS[key]) };
 
@@ -747,6 +758,196 @@ describe('programme.offer’s swapped times over the real tables (006:T040, §H 
     });
     expect(await offered).toBe('SLOT_TAKEN');
     expect(await currentOn(w.mondayId)).toBe(1);
+    expect((await rowsOf(w.enrollmentId)).programme.state).toBe('awaiting_offer');
+  });
+});
+
+// 006:T040 (the review of 2026-12-03, the coordinator's item 1): a swapped-in time checked against
+// both parties' own sessions, as a booking's is: the student, or the teacher, already has a session
+// on the new Monday 09:00 Cairo two weeks on (another enrollment's, resolved on its own date), so
+// the offer is refused `SLOT_TAKEN` naming Monday, writing nothing. The race: a path holding the
+// student's account while it writes such a session makes the offer wait (the swap takes both
+// accounts), which then reads it and refuses.
+describe('programme.offer’s swapped time against the parties’ sessions (006:T040)', () => {
+  async function freeSlot(teacherId: string, dayOfWeek: number): Promise<string> {
+    return (
+      await database.availabilitySlot.create({
+        data: {
+          teacherUserId: teacherId,
+          dayOfWeek,
+          startTimeLocal: THURSDAY_0900,
+          durationMinutes: 60,
+          timezone: CAIRO,
+          isActive: true,
+        },
+        select: { id: true },
+      })
+    ).id;
+  }
+
+  async function twoTimes() {
+    const world = await awaitingOffer();
+    const sundayId = await freeSlot(world.teacherId, 0);
+    const mondayId = await freeSlot(world.teacherId, 1);
+    await database.enrollmentSlot.createMany({
+      data: [
+        { enrollmentId: world.enrollmentId, slotId: world.slotId, dayOfWeek: 4, position: 1 },
+        { enrollmentId: world.enrollmentId, slotId: sundayId, dayOfWeek: 0, position: 2 },
+      ],
+    });
+    return { ...world, sundayId, mondayId };
+  }
+
+  /** Monday 09:00–10:00 Cairo two weeks on, resolved on its own date. */
+  function mondayInTwoWeeks() {
+    const [week] = resolveOccurrences(
+      { dayOfWeek: 1, startTimeLocal: '09:00:00', durationMinutes: 60, timezone: CAIRO },
+      { fromLocalDate: localDateIn(new Date(addDays(new Date(), 14)), CAIRO), count: 1 },
+    );
+    if (week === undefined) throw new Error('no occurrence');
+    return week;
+  }
+
+  /** Another enrollment of `studentId` with `teacherId` on one of the teacher's Saturdays. */
+  async function otherEnrollment(teacherId: string, studentId: string, packageId: string) {
+    const saturdayId = await freeSlot(teacherId, 6);
+    const { subjectId } = await database.package.findUniqueOrThrow({
+      where: { id: packageId },
+      select: { subjectId: true },
+    });
+    const { id } = await database.enrollment.create({
+      data: {
+        studentUserId: studentId,
+        teacherUserId: teacherId,
+        packageId,
+        slotId: saturdayId,
+        snapshotPricePiasters: 50_000n,
+        snapshotSessionCount: 1,
+        snapshotDurationMinutes: 60,
+        snapshotSubjectId: subjectId,
+        snapshotSlotTimezone: CAIRO,
+        status: 'confirmed',
+        confirmedAt: new Date('2026-11-01T07:01:00Z'),
+        purchasedAt: new Date('2026-11-01T07:00:00Z'),
+        quotedFirstSessionLocalDate: new Date('2026-11-07T00:00:00Z'),
+      },
+      select: { id: true },
+    });
+    return id;
+  }
+
+  /** A scheduled session of the enrollment on Monday 09:00 Cairo two weeks on. */
+  function sessionOnMonday(
+    enrollmentId: string,
+    parties: { readonly teacherId: string; readonly studentId: string },
+  ) {
+    const week = mondayInTwoWeeks();
+    return {
+      enrollmentId,
+      teacherUserId: parties.teacherId,
+      studentUserId: parties.studentId,
+      sequenceNumber: 1,
+      scheduledDateLocal: dateColumnOf(week.requestedLocalDate),
+      scheduledStartTimeLocal: THURSDAY_0900,
+      timezone: CAIRO,
+      scheduledStartAt: new Date(week.startsAt),
+      scheduledEndAt: new Date(week.endsAt),
+      status: 'scheduled' as const,
+    };
+  }
+
+  /** A four-session package of `teacherId`'s in the world's subject. */
+  async function packageOf(teacherId: string, w: { readonly packageId: string }) {
+    const { subjectId } = await database.package.findUniqueOrThrow({
+      where: { id: w.packageId },
+      select: { subjectId: true },
+    });
+    const { id } = await database.package.create({
+      data: {
+        teacherUserId: teacherId,
+        subjectId,
+        sessionCount: 4,
+        sessionDurationMinutes: 60,
+        pricePiasters: 100_000n,
+        isActive: true,
+      },
+      select: { id: true },
+    });
+    return id;
+  }
+
+  /** The student's session with another teacher on the Monday. */
+  async function studentBusy(w: Awaited<ReturnType<typeof twoTimes>>) {
+    const otherTeacherId = await person('male');
+    const packageId = await packageOf(otherTeacherId, w);
+    const enrollmentId = await otherEnrollment(otherTeacherId, w.studentId, packageId);
+    return sessionOnMonday(enrollmentId, { teacherId: otherTeacherId, studentId: w.studentId });
+  }
+
+  /** The teacher's session with another student on the Monday. */
+  async function teacherBusy(w: Awaited<ReturnType<typeof twoTimes>>) {
+    const otherStudentId = await person('male');
+    const packageId = await packageOf(w.teacherId, w);
+    const enrollmentId = await otherEnrollment(w.teacherId, otherStudentId, packageId);
+    return sessionOnMonday(enrollmentId, { teacherId: w.teacherId, studentId: otherStudentId });
+  }
+
+  const swapOffer = (enrollmentId: string, fromSlotId: string, toSlotId: string) => ({
+    ...offerOf(enrollmentId),
+    swappedTimes: [{ fromSlotId, toSlotId }],
+  });
+
+  function refusalOf(call: Promise<unknown>) {
+    return call.then(
+      () => 'answered',
+      (error: { code?: string; details?: unknown }) => [error.code, error.details],
+    );
+  }
+
+  it.each([
+    ['the student', studentBusy],
+    ['the teacher', teacherBusy],
+  ])(
+    'red first: refuses SLOT_TAKEN naming Monday when %s has a session on it, writing nothing',
+    async (_who, busy) => {
+      const w = await twoTimes();
+      await database.session.create({ data: await busy(w) });
+      const before = await rowsOf(w.enrollmentId);
+      expect(
+        await refusalOf(
+          services.offer(w.teacherId, swapOffer(w.enrollmentId, w.sundayId, w.mondayId), noSignal),
+        ),
+      ).toStrictEqual(['SLOT_TAKEN', [{ path: 'slotId', code: w.mondayId }]]);
+      expect(await rowsOf(w.enrollmentId)).toStrictEqual(before);
+      expect(
+        await database.enrollmentSlot.count({ where: { slotId: w.mondayId, replacedAt: null } }),
+      ).toBe(0);
+      expect(lines).toContain('session_overlap');
+    },
+  );
+
+  it('red first: a path holding the student’s account while it writes a Monday session makes the offer wait, which then refuses SLOT_TAKEN', async () => {
+    const w = await twoTimes();
+    const session = await studentBusy(w);
+    let offered: Promise<unknown> | undefined;
+    let settled = false;
+    await database.$transaction(
+      async (tx) => {
+        // As every path that places a session takes the accounts first (kernel.md).
+        await lockRows(tx as Transaction, 'users', [w.studentId]);
+        offered = refusalOf(
+          services.offer(w.teacherId, swapOffer(w.enrollmentId, w.sundayId, w.mondayId), noSignal),
+        ).then((outcome) => {
+          settled = true;
+          return outcome;
+        });
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        expect(settled).toBe(false);
+        await tx.session.create({ data: session });
+      },
+      { timeout: 30_000 },
+    );
+    expect(await offered).toStrictEqual(['SLOT_TAKEN', [{ path: 'slotId', code: w.mondayId }]]);
     expect((await rowsOf(w.enrollmentId)).programme.state).toBe('awaiting_offer');
   });
 });
