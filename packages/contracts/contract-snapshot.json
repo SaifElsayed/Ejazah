@@ -203,6 +203,11 @@
         "suspended"
       ],
       "timeRequestKind": ["next_add", "next_swap", "swap"],
+      "timeRequestNextRefusal": [
+        "next_month_cutoff_passed",
+        "next_month_not_open",
+        "weekly_times_above_cap"
+      ],
       "timeRequestParty": ["student", "teacher"],
       "timeRequestRefusal": [
         "feature_off",
@@ -5831,6 +5836,55 @@
           }
         }
       },
+      "programme.timeRequests.nextMonth": {
+        "caller": "participant",
+        "input": {
+          "$": { "type": "object" },
+          "$.enrollmentId": { "required": true, "type": "string" }
+        },
+        "kind": "query",
+        "output": {
+          "$": { "type": "object" },
+          "$.cap": { "required": true, "type": "integer" },
+          "$.current": { "required": true, "type": "null|object" },
+          "$.current.sessionCount": { "required": true, "type": "integer" },
+          "$.current.total_piasters": { "required": true, "type": "integer" },
+          "$.cut": { "required": true, "type": "array" },
+          "$.cut[]": { "type": "string" },
+          "$.cutoffAt": { "required": true, "type": "null|string" },
+          "$.next": { "required": true, "type": "null|object" },
+          "$.next.sessionCount": { "required": true, "type": "integer" },
+          "$.next.sessionPrice_piasters": { "required": true, "type": "integer" },
+          "$.next.total_piasters": { "required": true, "type": "integer" },
+          "$.opensAt": { "required": true, "type": "null|string" },
+          "$.sendable": { "required": true, "type": "boolean" },
+          "$.shown": { "required": true, "type": "boolean" },
+          "$.times": { "required": true, "type": "array" },
+          "$.times[]": { "type": "object" },
+          "$.times[].dayOfWeek": { "required": true, "type": "integer" },
+          "$.times[].slotId": { "required": true, "type": "string" },
+          "$.times[].startTimeLocal": { "required": true, "type": "string" }
+        }
+      },
+      "programme.timeRequests.nextOptions": {
+        "caller": "participant",
+        "input": {
+          "$": { "type": "object" },
+          "$.enrollmentId": { "required": true, "type": "string" },
+          "$.kind": { "required": true, "type": "string", "values": ["next_add", "next_swap"] },
+          "$.replacedSlotId": { "type": "string" }
+        },
+        "kind": "query",
+        "output": {
+          "$": { "type": "object" },
+          "$.times": { "required": true, "type": "array" },
+          "$.times[]": { "type": "object" },
+          "$.times[].dayOfWeek": { "required": true, "type": "integer" },
+          "$.times[].own": { "required": true, "type": "boolean" },
+          "$.times[].slotId": { "required": true, "type": "string" },
+          "$.times[].startTimeLocal": { "required": true, "type": "string" }
+        }
+      },
       "programme.timeRequests.options": {
         "caller": "participant",
         "input": {
@@ -5901,6 +5955,53 @@
           "$.idempotencyKey": { "required": true, "type": "string" },
           "$.proposedSlotId": { "required": true, "type": "string" },
           "$.replacedSlotId": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.request": { "required": true, "type": "object" },
+          "$.request.answerDueAt": { "required": true, "type": "null|string" },
+          "$.request.closedAt": { "required": true, "type": "null|string" },
+          "$.request.createdAt": { "required": true, "type": "string" },
+          "$.request.enrollmentId": { "required": true, "type": "string" },
+          "$.request.graceEndsAt": { "required": true, "type": "string" },
+          "$.request.id": { "required": true, "type": "string" },
+          "$.request.kind": {
+            "required": true,
+            "type": "string",
+            "values": ["next_add", "next_swap", "swap"]
+          },
+          "$.request.pausedAt": { "required": true, "type": "null|string" },
+          "$.request.proposed": { "required": true, "type": "object" },
+          "$.request.proposed.dayOfWeek": { "required": true, "type": "integer" },
+          "$.request.proposed.slotId": { "required": true, "type": "string" },
+          "$.request.proposed.startTimeLocal": { "required": true, "type": "string" },
+          "$.request.proposedActive": { "required": true, "type": "boolean" },
+          "$.request.replaced": { "required": true, "type": "null|object" },
+          "$.request.replaced.dayOfWeek": { "required": true, "type": "integer" },
+          "$.request.replaced.slotId": { "required": true, "type": "string" },
+          "$.request.replaced.startTimeLocal": { "required": true, "type": "string" },
+          "$.request.sentBy": {
+            "required": true,
+            "type": "string",
+            "values": ["student", "teacher"]
+          },
+          "$.request.state": {
+            "required": true,
+            "type": "string",
+            "values": ["accepted", "cancelled", "expired", "open", "refused", "withdrawn"]
+          }
+        }
+      },
+      "programme.timeRequests.sendNext": {
+        "caller": "participant",
+        "input": {
+          "$": { "type": "object" },
+          "$.enrollmentId": { "required": true, "type": "string" },
+          "$.idempotencyKey": { "required": true, "type": "string" },
+          "$.kind": { "required": true, "type": "string", "values": ["next_add", "next_swap"] },
+          "$.proposedSlotId": { "required": true, "type": "string" },
+          "$.replacedSlotId": { "type": "string" }
         },
         "kind": "mutation",
         "output": {

@@ -29,8 +29,10 @@
 //     day).
 // The count never changes: a plan moves sessions, it adds and removes none. The old time stays held
 // until the last session still on it ends (`heldUntilAt`, DEC-123; FR-776).
+import { RECITATION_SESSIONS_PER_WEEKLY_TIME, slotDayOfWeek } from '@ijazah/contracts';
 import {
   addDays,
+  addHours,
   dayOfWeekOfDate,
   type DayOfWeek,
   latestOnOrBefore,
@@ -241,4 +243,151 @@ export function nextAllowedAt(
     if (inCycle >= rule.count) until = new Date(addDays(at, rule.waitDays));
   }
   return until !== null && now.getTime() < until.getTime() ? until : null;
+}
+
+// 006:T042 of specs/006-programme (B-MW lane e2; SRS DEC-124; FR-778, FR-780, FR-781; owner-decisions
+// §C2 15 to 17, §D 26, §G 36): the next month at a recitation renewal, pure.
+//
+// THE WINDOW. A recitation package is one month (T035), so «the month's end» is the end of its last
+// session still held (none cancelled, postponed or withdrawn). The section shows from
+// `next_month_section_days` days of 24 hours before that end (`opensAt`), until the renewal opens; a
+// request is sent until `next_month_cutoff_hours` before the last session's start (`cutoffAt`).
+//
+// THE TIMES. The next month's times are the enrollment's current ones with its accepted next-month
+// requests applied in the order they were accepted: an add after the others, a swap in its replaced
+// time's place.
+//
+// THE CAP. Above the recitation cap at the opening, the first `cap` times in week order from Saturday
+// (each day's earlier start first) are kept, in the student's order; the rest are cut (§D 26, §G 36).
+//
+// THE COUNT. The renewal keeps the ended programme's count while its number of times is unchanged; a
+// changed number gives a month of four sessions per time (DEC-122; the owner's example 8 → 12).
+
+/** A session's statuses that hold no time: cancelled, postponed, a withdrawn make-up. */
+const NOT_HELD: ReadonlySet<string> = new Set([
+  'cancelled_by_agreement',
+  'cancelled_by_admin',
+  'postponed',
+  'makeup_withdrawn',
+]);
+
+/** A month's sessions per weekly time (DEC-122): the recitation month's own constant. */
+export const SESSIONS_PER_TIME_A_MONTH = RECITATION_SESSIONS_PER_WEEKLY_TIME;
+
+/** Saturday, the week's last day in the ERD's numbering (Sunday 0 … Saturday 6): the slot day's bound. */
+const SATURDAY = slotDayOfWeek.maxValue;
+/** Saturday first (§G 36): Saturday is 0, Sunday 1, … Friday 6. */
+const weekOrderOf = (dayOfWeek: number): number => (dayOfWeek === SATURDAY ? 0 : dayOfWeek + 1);
+
+/** A session as the next month's window reads it. */
+export interface MonthSession {
+  readonly startsAt: Date;
+  readonly endsAt: Date;
+  readonly status: string;
+}
+
+/** The next month's window of an enrollment (this block's head). */
+export interface NextMonthWindow {
+  readonly lastSessionStartsAt: Date;
+  readonly lastSessionEndsAt: Date;
+  readonly opensAt: Date;
+  readonly cutoffAt: Date;
+}
+
+/** The window of `sessions`, or null when none is still held. */
+export function nextMonthWindowOf(
+  sessions: readonly MonthSession[],
+  rule: { readonly sectionDays: number; readonly cutoffHours: number },
+): NextMonthWindow | null {
+  const last = sessions
+    .filter(({ status }) => !NOT_HELD.has(status))
+    .reduce<MonthSession | null>(
+      (latest, session) =>
+        latest === null || session.startsAt.getTime() > latest.startsAt.getTime() ? session : latest,
+      null,
+    );
+  if (last === null) return null;
+  return {
+    lastSessionStartsAt: last.startsAt,
+    lastSessionEndsAt: last.endsAt,
+    opensAt: new Date(addDays(last.endsAt, -rule.sectionDays)),
+    cutoffAt: new Date(addHours(last.startsAt, -rule.cutoffHours)),
+  };
+}
+
+/** Where `now` stands in the window: before it, open to sends, or past the send cut-off. */
+export type NextMonthState = 'before' | 'open' | 'past_cutoff';
+
+export function nextMonthStateOf(window: NextMonthWindow, now: Date): NextMonthState {
+  if (now.getTime() < window.opensAt.getTime()) return 'before';
+  return now.getTime() < window.cutoffAt.getTime() ? 'open' : 'past_cutoff';
+}
+
+/** A weekly time of the next month: its slot, the slot's day and start, its position. */
+export interface NextTime {
+  readonly slotId: string;
+  readonly dayOfWeek: number;
+  readonly startTimeLocal: LocalTime;
+  readonly position: number;
+}
+
+/** An accepted next-month request, applied in the order accepted. */
+export interface AcceptedNextChange {
+  readonly kind: 'next_add' | 'next_swap';
+  /** The time a swap replaces; null on an add. */
+  readonly replacedSlotId: string | null;
+  readonly proposed: Omit<NextTime, 'position'>;
+}
+
+/** The next month's times (this block's head), in position order. */
+export function nextMonthTimesOf(
+  current: readonly NextTime[],
+  accepted: readonly AcceptedNextChange[],
+): readonly NextTime[] {
+  const times = [...current];
+  for (const { kind, replacedSlotId, proposed } of accepted) {
+    if (kind === 'next_add') {
+      const last = Math.max(0, ...times.map(({ position }) => position));
+      times.push({ ...proposed, position: last + 1 });
+      continue;
+    }
+    const index = times.findIndex(({ slotId }) => slotId === replacedSlotId);
+    const replaced = times[index];
+    if (replaced !== undefined) times[index] = { ...proposed, position: replaced.position };
+  }
+  return times.toSorted((one, other) => one.position - other.position);
+}
+
+/** The cap's cut at the opening (this block's head). */
+export function capCutOf(
+  times: readonly NextTime[],
+  cap: number,
+): { readonly kept: readonly NextTime[]; readonly cut: readonly NextTime[] } {
+  const ordered = times.toSorted((one, other) => one.position - other.position);
+  if (ordered.length <= cap) return { kept: ordered, cut: [] };
+  const keptIds = new Set(
+    times
+      .toSorted((one, other) =>
+        one.dayOfWeek === other.dayOfWeek
+          ? one.startTimeLocal.localeCompare(other.startTimeLocal)
+          : weekOrderOf(one.dayOfWeek) - weekOrderOf(other.dayOfWeek),
+      )
+      .slice(0, cap)
+      .map(({ slotId }) => slotId),
+  );
+  return {
+    kept: ordered.filter(({ slotId }) => keptIds.has(slotId)),
+    cut: ordered.filter(({ slotId }) => !keptIds.has(slotId)),
+  };
+}
+
+/** The renewal's session count (this block's head). */
+export function nextSessionCountOf(input: {
+  readonly endedCount: number;
+  readonly endedTimes: number;
+  readonly nextTimes: number;
+}): number {
+  return input.nextTimes === input.endedTimes
+    ? input.endedCount
+    : SESSIONS_PER_TIME_A_MONTH * input.nextTimes;
 }

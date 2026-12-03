@@ -10,15 +10,24 @@
 // by the caller's own id (10 an hour by default, against automated use; a person never meets it,
 // and it is apart from a party's count of requests, SRS §3.14); the two reads, `get` and `options`,
 // are under the signed-in default limit.
+//
+// 006:T042 (B-MW lane e2; SRS DEC-124; FR-778 to FR-781): the next month's request, `sendNext`,
+// keyed and counted as the others (an edit, a withdrawal and an answer go through the procedures
+// above); the section `nextMonth` and the times a next-month request may propose, `nextOptions`,
+// under the signed-in default.
 import {
   timeRequestActionInput,
   timeRequestEditInput,
   timeRequestGetInput,
   timeRequestGetOutput,
+  timeRequestNextMonthInput,
+  timeRequestNextMonthOutput,
+  timeRequestNextOptionsInput,
   timeRequestOptionsInput,
   timeRequestOptionsOutput,
   timeRequestOutput,
   timeRequestSendInput,
+  timeRequestSendNextInput,
 } from '@ijazah/contracts';
 
 import { createAppRouter, participantProcedure } from '../../surfaces/procedures.js';
@@ -70,5 +79,24 @@ export const timeRequestsRouter = createAppRouter({
     output: timeRequestOptionsOutput,
   }).query(({ ctx, input }) =>
     ctx.services.booking.timeRequests.options(ctx.caller.userId, input),
+  ),
+  sendNext: participantProcedure({
+    input: timeRequestSendNextInput,
+    output: timeRequestOutput,
+    rateLimit: timeRequestLimit,
+  }).mutation(({ ctx, input }) =>
+    ctx.services.booking.timeRequests.sendNext(ctx.caller.userId, input, ctx.live),
+  ),
+  nextOptions: participantProcedure({
+    input: timeRequestNextOptionsInput,
+    output: timeRequestOptionsOutput,
+  }).query(({ ctx, input }) =>
+    ctx.services.booking.timeRequests.nextOptions(ctx.caller.userId, input),
+  ),
+  nextMonth: participantProcedure({
+    input: timeRequestNextMonthInput,
+    output: timeRequestNextMonthOutput,
+  }).query(({ ctx, input }) =>
+    ctx.services.booking.timeRequests.nextMonth(ctx.caller.userId, input),
   ),
 });

@@ -142,6 +142,94 @@ export const timeRequestRefusal = z.enum([
   'time_request_expired',
 ]);
 
+// 006:T042 of specs/006-programme (B-MW lane e2; SRS DEC-124; FR-778 to FR-781, FR-786; owner-
+// decisions §C2 15 to 17, §D 26): the next month at a recitation renewal. Either party asks to add a
+// time (`next_add`) or to swap one (`next_swap`) for the next month, the other answers; the request
+// stays open until the renewal opens (no answer window), and is sent only while the section shows and
+// before the cut-off. The rules of every request (one open, the grace, the count, the rate limit)
+// are the swap's. Additive (R-API-9).
+
+/** A swap names the time it replaces, an add none (ERD §15 rule 98). */
+const replacedExactlyOnSwap = (input: {
+  readonly kind: 'next_add' | 'next_swap';
+  readonly replacedSlotId?: string | undefined;
+}): boolean => (input.kind === 'next_swap') === (input.replacedSlotId !== undefined);
+
+const replacedMessage = {
+  message: 'a next-month swap names the time it replaces, an add none',
+  path: ['replacedSlotId'],
+};
+
+/** `programme.timeRequests.sendNext`: a next-month add (no replaced time) or swap (the time replaced). */
+export const timeRequestSendNextInput = z
+  .object({
+    enrollmentId: z.uuid(),
+    kind: z.enum(['next_add', 'next_swap']),
+    /** The next month's time a swap replaces; absent on an add. */
+    replacedSlotId: z.uuid().optional(),
+    /** One of the teacher's own free regular times. */
+    proposedSlotId: z.uuid(),
+    idempotencyKey,
+  })
+  .strict()
+  .refine(replacedExactlyOnSwap, replacedMessage);
+
+/** `programme.timeRequests.nextOptions`: the times a next-month add or swap may propose. */
+export const timeRequestNextOptionsInput = z
+  .object({
+    enrollmentId: z.uuid(),
+    kind: z.enum(['next_add', 'next_swap']),
+    replacedSlotId: z.uuid().optional(),
+  })
+  .strict()
+  .refine(replacedExactlyOnSwap, replacedMessage);
+
+/** `programme.timeRequests.nextMonth`: the «الشهر القادم» section of an enrollment. */
+export const timeRequestNextMonthInput = z.object({ enrollmentId: z.uuid() }).strict();
+
+const nextMonthPiasters = z.int().positive();
+
+/**
+ * The section (FR-778): shown from `opensAt` (the last session's end less
+ * `next_month_section_days`) on a recitation subscription with its renewal switch on, until the
+ * renewal opens; a request is sent until `cutoffAt` (the last session's start less
+ * `next_month_cutoff_hours`). `times` are the times that renew (the current ones with the accepted
+ * next-month requests applied); above `cap` the opening keeps the first in week order from Saturday
+ * and frees `cut` (FR-781). The price in numbers: this month's count and total, and the next's
+ * count, price a session now and total (`_piasters` from `packages/money`), both at the package's
+ * price now; null on an enrollment that is no recitation programme or whose package is gone.
+ */
+export const timeRequestNextMonthOutput = z.object({
+  shown: z.boolean(),
+  sendable: z.boolean(),
+  opensAt: z.iso.datetime().nullable(),
+  cutoffAt: z.iso.datetime().nullable(),
+  times: z.array(timeRequestTime),
+  cap: z.int().min(1).max(7),
+  cut: z.array(z.uuid()),
+  current: z
+    .object({ sessionCount: z.int().positive(), total_piasters: nextMonthPiasters })
+    .nullable(),
+  next: z
+    .object({
+      sessionCount: z.int().positive(),
+      sessionPrice_piasters: nextMonthPiasters,
+      total_piasters: nextMonthPiasters,
+    })
+    .nullable(),
+});
+
+/**
+ * The next month's `CONFLICT` causes beside the swap's: `next_month_not_open` (no section now: not
+ * a recitation subscription, its renewal switch off, or before `opensAt`), `next_month_cutoff_passed`
+ * (at or after `cutoffAt`), `weekly_times_above_cap` (an add above the recitation cap).
+ */
+export const timeRequestNextRefusal = z.enum([
+  'next_month_not_open',
+  'next_month_cutoff_passed',
+  'weekly_times_above_cap',
+]);
+
 export type TimeRequestKind = z.infer<typeof timeRequestKind>;
 export type TimeRequestState = z.infer<typeof timeRequestState>;
 export type TimeRequestParty = z.infer<typeof timeRequestParty>;
@@ -156,3 +244,8 @@ export type TimeRequestGetOutput = z.infer<typeof timeRequestGetOutput>;
 export type TimeRequestOptionsInput = z.infer<typeof timeRequestOptionsInput>;
 export type TimeRequestOptionsOutput = z.infer<typeof timeRequestOptionsOutput>;
 export type TimeRequestRefusal = z.infer<typeof timeRequestRefusal>;
+export type TimeRequestSendNextInput = z.infer<typeof timeRequestSendNextInput>;
+export type TimeRequestNextOptionsInput = z.infer<typeof timeRequestNextOptionsInput>;
+export type TimeRequestNextMonthInput = z.infer<typeof timeRequestNextMonthInput>;
+export type TimeRequestNextMonthOutput = z.infer<typeof timeRequestNextMonthOutput>;
+export type TimeRequestNextRefusal = z.infer<typeof timeRequestNextRefusal>;

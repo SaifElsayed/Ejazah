@@ -11,9 +11,14 @@ import {
 import {
   timeRequestActionInput,
   timeRequestGetOutput,
+  timeRequestNextMonthInput,
+  timeRequestNextMonthOutput,
+  timeRequestNextOptionsInput,
+  timeRequestNextRefusal,
   timeRequestOptionsOutput,
   timeRequestRefusal,
   timeRequestSendInput,
+  timeRequestSendNextInput,
   timeRequestView,
 } from './time-requests.js';
 
@@ -128,6 +133,73 @@ describe('006:T041 enrollments.cancelTimeRequest and .returnTimeRequest (adminis
       'time_request_open',
       'time_request_returned',
       'time_request_not_counted',
+    ]);
+  });
+});
+
+// 006:T042 (B-MW lane e2; SRS DEC-124; FR-778 to FR-781): the next month's requests and section.
+describe('006:T042 programme.timeRequests, the next month', () => {
+  const NEXT_SWAP = {
+    enrollmentId: ENROLLMENT,
+    kind: 'next_swap',
+    replacedSlotId: OLD,
+    proposedSlotId: NEW,
+    idempotencyKey: KEY,
+  };
+  const NEXT_ADD = { enrollmentId: ENROLLMENT, kind: 'next_add', proposedSlotId: NEW, idempotencyKey: KEY };
+
+  it('sends a next-month swap naming the time it replaces, and an add naming none', () => {
+    expect(timeRequestSendNextInput.parse(NEXT_SWAP)).toEqual(NEXT_SWAP);
+    expect(timeRequestSendNextInput.parse(NEXT_ADD)).toEqual(NEXT_ADD);
+  });
+
+  it('refuses a swap with no replaced time and an add naming one', () => {
+    const { replacedSlotId: _replaced, ...swapWithout } = NEXT_SWAP;
+    expect(timeRequestSendNextInput.safeParse(swapWithout).success).toBe(false);
+    expect(timeRequestSendNextInput.safeParse({ ...NEXT_ADD, replacedSlotId: OLD }).success).toBe(false);
+  });
+
+  it('refuses the mid-subscription kind, a party, a gender, and no key', () => {
+    expect(timeRequestSendNextInput.safeParse({ ...NEXT_SWAP, kind: 'swap' }).success).toBe(false);
+    expect(timeRequestSendNextInput.safeParse({ ...NEXT_SWAP, gender: 'male' }).success).toBe(false);
+    expect(timeRequestSendNextInput.safeParse({ ...NEXT_SWAP, sentBy: 'student' }).success).toBe(false);
+    const { idempotencyKey: _key, ...unkeyed } = NEXT_ADD;
+    expect(timeRequestSendNextInput.safeParse(unkeyed).success).toBe(false);
+  });
+
+  it('asks the options of an add or a swap the same way', () => {
+    expect(timeRequestNextOptionsInput.parse({ enrollmentId: ENROLLMENT, kind: 'next_add' })).toEqual({
+      enrollmentId: ENROLLMENT,
+      kind: 'next_add',
+    });
+    expect(
+      timeRequestNextOptionsInput.safeParse({ enrollmentId: ENROLLMENT, kind: 'next_swap' }).success,
+    ).toBe(false);
+  });
+
+  it('answers the section: the window, the times that renew, the cap’s cut and the price in numbers', () => {
+    const section = {
+      shown: true,
+      sendable: true,
+      opensAt: '2026-12-20T16:45:00.000Z',
+      cutoffAt: '2026-12-25T16:00:00.000Z',
+      times: [{ slotId: OLD, dayOfWeek: 2, startTimeLocal: '18:00' }],
+      cap: 3,
+      cut: [],
+      current: { sessionCount: 8, total_piasters: 80_000 },
+      next: { sessionCount: 12, sessionPrice_piasters: 10_000, total_piasters: 120_000 },
+    };
+    expect(timeRequestNextMonthOutput.parse(section)).toEqual(section);
+    expect(timeRequestNextMonthInput.safeParse({ enrollmentId: ENROLLMENT, userId: OLD }).success).toBe(
+      false,
+    );
+  });
+
+  it('names the next month’s three causes', () => {
+    expect(timeRequestNextRefusal.options).toEqual([
+      'next_month_not_open',
+      'next_month_cutoff_passed',
+      'weekly_times_above_cap',
     ]);
   });
 });

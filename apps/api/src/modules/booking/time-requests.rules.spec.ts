@@ -16,9 +16,16 @@ import { describe, expect, it } from 'vitest';
 
 import {
   type AcceptedSwap,
+  capCutOf,
+  type MonthSession,
   monthAnchorOf,
   monthAnchorsOf,
   nextAllowedAt,
+  nextMonthStateOf,
+  nextMonthTimesOf,
+  nextMonthWindowOf,
+  nextSessionCountOf,
+  type NextTime,
   type PlannedSession,
   swapPlan,
   type TimeKey,
@@ -408,5 +415,127 @@ describe('006:T041 nextAllowedAt: a party’s count and its wait (FR-783)', () =
     expect(nextAllowedAt(fourth, rule, new Date('2026-08-13T00:00:00Z'))?.toISOString()).toBe(
       '2026-08-19T00:00:00.000Z',
     );
+  });
+});
+
+// 006:T042 (B-MW lane e2; SRS DEC-124; FR-778, FR-780, FR-781; owner-decisions §C2, §D 26, §G 36).
+describe('006:T042 nextMonthWindowOf: the section from 7 days before the month’s end, sends until 48 h before its last session', () => {
+  /** Sundays 18:00 Cairo (16:00 UTC), 45 minutes: 6, 13, 20 and 27 December 2026. */
+  const SUNDAYS: MonthSession[] = [
+    ['2026-12-06T16:00:00Z', '2026-12-06T16:45:00Z', 'done'],
+    ['2026-12-13T16:00:00Z', '2026-12-13T16:45:00Z', 'scheduled'],
+    ['2026-12-20T16:00:00Z', '2026-12-20T16:45:00Z', 'scheduled'],
+    ['2026-12-27T16:00:00Z', '2026-12-27T16:45:00Z', 'scheduled'],
+  ].map(([startsAt, endsAt, status]) => ({
+    startsAt: new Date(startsAt!),
+    endsAt: new Date(endsAt!),
+    status: status!,
+  }));
+  const RULE = { sectionDays: 7, cutoffHours: 48 };
+
+  it('opens 7 days before the last session’s end and cuts sends 48 hours before its start', () => {
+    expect(nextMonthWindowOf(SUNDAYS, RULE)).toEqual({
+      lastSessionStartsAt: new Date('2026-12-27T16:00:00Z'),
+      lastSessionEndsAt: new Date('2026-12-27T16:45:00Z'),
+      opensAt: new Date('2026-12-20T16:45:00Z'),
+      cutoffAt: new Date('2026-12-25T16:00:00Z'),
+    });
+  });
+
+  it('reads no cancelled, postponed or withdrawn session as the last one', () => {
+    const later = (status: string): MonthSession => ({
+      startsAt: new Date('2027-01-03T16:00:00Z'),
+      endsAt: new Date('2027-01-03T16:45:00Z'),
+      status,
+    });
+    for (const status of [
+      'cancelled_by_agreement',
+      'cancelled_by_admin',
+      'postponed',
+      'makeup_withdrawn',
+    ]) {
+      expect(nextMonthWindowOf([...SUNDAYS, later(status)], RULE)?.lastSessionStartsAt).toEqual(
+        new Date('2026-12-27T16:00:00Z'),
+      );
+    }
+    expect(nextMonthWindowOf([...SUNDAYS, later('scheduled')], RULE)?.lastSessionStartsAt).toEqual(
+      new Date('2027-01-03T16:00:00Z'),
+    );
+  });
+
+  it('is null with no session still held', () => {
+    expect(nextMonthWindowOf([], RULE)).toBeNull();
+  });
+
+  it('before, open from opensAt, past the cut-off from cutoffAt (no request past the cut-off)', () => {
+    const window = nextMonthWindowOf(SUNDAYS, RULE);
+    if (window === null) throw new Error('no window');
+    expect(nextMonthStateOf(window, new Date('2026-12-20T16:44:59Z'))).toBe('before');
+    expect(nextMonthStateOf(window, new Date('2026-12-20T16:45:00Z'))).toBe('open');
+    expect(nextMonthStateOf(window, new Date('2026-12-25T15:59:59Z'))).toBe('open');
+    expect(nextMonthStateOf(window, new Date('2026-12-25T16:00:00Z'))).toBe('past_cutoff');
+  });
+});
+
+describe('006:T042 nextMonthTimesOf: the current times with the accepted next-month changes', () => {
+  const TUE: NextTime = { slotId: 'tue', dayOfWeek: 2, startTimeLocal: '18:00:00', position: 1 };
+  const SAT: NextTime = { slotId: 'sat', dayOfWeek: 6, startTimeLocal: '18:00:00', position: 2 };
+
+  it('a swap takes its replaced time’s place, an add goes after the others', () => {
+    expect(
+      nextMonthTimesOf(
+        [SAT, TUE],
+        [
+          {
+            kind: 'next_swap',
+            replacedSlotId: 'tue',
+            proposed: { slotId: 'thu', dayOfWeek: 4, startTimeLocal: '18:00:00' },
+          },
+          {
+            kind: 'next_add',
+            replacedSlotId: null,
+            proposed: { slotId: 'mon', dayOfWeek: 1, startTimeLocal: '17:00:00' },
+          },
+        ],
+      ),
+    ).toEqual([
+      { slotId: 'thu', dayOfWeek: 4, startTimeLocal: '18:00:00', position: 1 },
+      SAT,
+      { slotId: 'mon', dayOfWeek: 1, startTimeLocal: '17:00:00', position: 3 },
+    ]);
+  });
+
+  it('no change leaves the times in the student’s order', () => {
+    expect(nextMonthTimesOf([SAT, TUE], [])).toEqual([TUE, SAT]);
+  });
+});
+
+describe('006:T042 capCutOf: the first X in week order from Saturday (§D 26, §G 36)', () => {
+  const SUN: NextTime = { slotId: 'sun', dayOfWeek: 0, startTimeLocal: '18:00:00', position: 1 };
+  const TUE: NextTime = { slotId: 'tue', dayOfWeek: 2, startTimeLocal: '18:00:00', position: 2 };
+  const SAT: NextTime = { slotId: 'sat', dayOfWeek: 6, startTimeLocal: '20:00:00', position: 3 };
+  const FRI: NextTime = { slotId: 'fri', dayOfWeek: 5, startTimeLocal: '10:00:00', position: 4 };
+
+  it('a cap lowered to 2 keeps Saturday and Sunday, in the student’s order, and cuts Tuesday and Friday', () => {
+    expect(capCutOf([SUN, TUE, SAT, FRI], 2)).toEqual({ kept: [SUN, SAT], cut: [TUE, FRI] });
+  });
+
+  it('a cap lowered to 1 keeps Saturday alone (no N above the cap)', () => {
+    expect(capCutOf([SUN, TUE, SAT, FRI], 1)).toEqual({ kept: [SAT], cut: [SUN, TUE, FRI] });
+  });
+
+  it('within the cap nothing is cut', () => {
+    expect(capCutOf([SUN, TUE], 2)).toEqual({ kept: [SUN, TUE], cut: [] });
+  });
+});
+
+describe('006:T042 nextSessionCountOf: the renewal’s count', () => {
+  it('keeps the ended count while the number of times is unchanged', () => {
+    expect(nextSessionCountOf({ endedCount: 6, endedTimes: 2, nextTimes: 2 })).toBe(6);
+  });
+
+  it('a changed number gives four sessions a time: 8 → 12 (N 2 → 3), 8 → 4 (N 2 → 1)', () => {
+    expect(nextSessionCountOf({ endedCount: 8, endedTimes: 2, nextTimes: 3 })).toBe(12);
+    expect(nextSessionCountOf({ endedCount: 8, endedTimes: 2, nextTimes: 1 })).toBe(4);
   });
 });

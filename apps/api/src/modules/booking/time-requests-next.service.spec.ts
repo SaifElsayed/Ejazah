@@ -1,0 +1,827 @@
+// 006:T042 of specs/006-programme (B-MW lane e2; SRS DEC-124, DEC-125; FR-778 to FR-781, FR-786;
+// owner-decisions §C2 15 to 17, §C3 24, §D 26, §D 27): the next month's requests and section over a
+// recorded store. Every refusal is asserted with its cause, nothing written and one line of ids and
+// its reason. The same over the real tables, with the renewal's opening, is
+// `tests/db-integrity/next-month.spec.ts`'s.
+//
+// The world: a recitation month of eight sessions, Saturdays and Tuesdays 18:00 in Cairo from Saturday
+// 1 August 2026; its last session Tuesday 25 August 18:00 (15:00 UTC), so the section opens on 18
+// August at 16:00 UTC (7 days before its end) and sends stop on 23 August at 15:00 UTC (48 hours before
+// its start). The clock: Friday 21 August, 10:00 UTC. The package's hour: 100 EGP, so 8 × 100 = 800
+// today and 12 × 100 = 1,200 with a third time (the owner's example, §C2 15).
+import type { TimeRequestSendNextInput } from '@ijazah/contracts';
+import { piasters } from '@ijazah/money';
+import { addMinutes, addSeconds, type DayOfWeek, resolveOccurrences } from '@ijazah/time';
+import { describe, expect, it } from 'vitest';
+
+import type { Transaction } from '../../platform/db/prisma.repository.js';
+import { DomainError } from '../../platform/errors/domain-error.js';
+import type { SlotRow } from '../catalog/index.js';
+import type { SessionTime, SwapSession } from '../sessions/index.js';
+import type { EnrollmentTime } from './enrollment-slots.repository.js';
+import type { RenewalSource } from './renewals.repository.js';
+import type {
+  AcceptedNextRow,
+  RequestEnrollment,
+  TimeRequestRow,
+} from './time-requests.repository.js';
+import {
+  createTimeRequests,
+  type TimeRequestDependencies,
+  type TimeRequestStore,
+} from './time-requests.service.js';
+
+const id = (n: number) => `0199d0a0-0000-7000-8000-0000000e${String(n).padStart(4, '0')}`;
+const STUDENT = id(1);
+const TEACHER = id(2);
+const STRANGER = id(3);
+const ENROLLMENT = id(10);
+const PACKAGE = id(11);
+const SAT = id(21); // a current time, Saturday 18:00
+const TUE = id(22); // a current time, Tuesday 18:00
+const THU = id(23); // the teacher's free Thursday 18:00
+const THU_LATE = id(24); // inactive
+const RIYADH = id(25); // another zone
+const SAT_LATE = id(26); // Saturday 20:00, a current time's day
+const TUE_LATE = id(27); // Tuesday 20:00
+const MON = id(28); // the teacher's free Monday 17:00
+const REQUEST = id(30);
+const KEY = 'next-month-key-0001';
+const TZ = 'Africa/Cairo';
+/** Friday 21 August 2026, 10:00 UTC: inside the section, before the cut-off. */
+const NOW = new Date('2026-08-21T10:00:00.000Z');
+const OPENS_AT = new Date('2026-08-18T16:00:00.000Z');
+const CUTOFF_AT = new Date('2026-08-23T15:00:00.000Z');
+
+const slot = (
+  slotId: string,
+  dayOfWeek: number,
+  startTimeLocal: string,
+  more: Partial<SlotRow> = {},
+): SlotRow => ({
+  id: slotId,
+  dayOfWeek,
+  startTimeLocal,
+  durationMinutes: 60,
+  timezone: TZ,
+  isActive: true,
+  createdAt: new Date('2026-06-01T00:00:00.000Z'),
+  ...more,
+});
+
+const SLOTS: readonly SlotRow[] = [
+  slot(SAT, 6, '18:00:00'),
+  slot(TUE, 2, '18:00:00'),
+  slot(THU, 4, '18:00:00'),
+  slot(THU_LATE, 4, '20:00:00', { isActive: false }),
+  slot(RIYADH, 3, '18:00:00', { timezone: 'Asia/Riyadh' }),
+  slot(SAT_LATE, 6, '20:00:00'),
+  slot(TUE_LATE, 2, '20:00:00'),
+  slot(MON, 1, '17:00:00'),
+];
+
+/** The month: Saturdays and Tuesdays 18:00 from Saturday 1 August, eight sessions. */
+function theMonth(): SwapSession[] {
+  const one = (dayOfWeek: DayOfWeek, from: string) =>
+    resolveOccurrences(
+      { dayOfWeek, startTimeLocal: '18:00:00', durationMinutes: 60, timezone: TZ },
+      { fromLocalDate: from, count: 4 },
+    );
+  return [...one(6, '2026-08-01'), ...one(2, '2026-08-04')]
+    .toSorted((a, b) => a.startsAt.localeCompare(b.startsAt))
+    .map((occurrence, index) => ({
+      id: `s${index + 1}`,
+      programmeMonth: 1,
+      sequenceNumber: index + 1,
+      dateLocal: occurrence.requestedLocalDate,
+      startTimeLocal: occurrence.requestedStartTimeLocal,
+      startsAt: new Date(occurrence.startsAt),
+      endsAt: new Date(occurrence.endsAt),
+      status: 'scheduled',
+      isMakeup: false,
+      createdAt: new Date('2026-07-30T10:00:00.000Z'),
+    }));
+}
+
+interface World {
+  now: Date;
+  enrollment: RequestEnrollment;
+  source: RenewalSource | null;
+  times: EnrollmentTime[];
+  accepted: AcceptedNextRow[];
+  requests: TimeRequestRow[];
+  counted: Date[];
+  taken: Set<string>;
+  busy: SessionTime[];
+  sessions: SwapSession[];
+  suspended: boolean;
+  values: Record<string, number>;
+  calls: unknown[][];
+  lines: [Readonly<Record<string, unknown>>, string][];
+  signals: unknown[][];
+}
+
+function newWorld(): World {
+  return {
+    now: NOW,
+    enrollment: {
+      id: ENROLLMENT,
+      studentUserId: STUDENT,
+      teacherUserId: TEACHER,
+      slotId: TUE,
+      status: 'confirmed',
+      timezone: TZ,
+      durationMinutes: 60,
+      programmeState: 'active',
+    },
+    source: {
+      enrollmentId: ENROLLMENT,
+      studentUserId: STUDENT,
+      teacherUserId: TEACHER,
+      packageId: PACKAGE,
+      slotId: TUE,
+      subjectId: id(12),
+      timezone: TZ,
+      snapshotSessionCount: 8,
+      durationMinutes: 60,
+      assessmentKind: 'none',
+      level: null,
+      readiness: null,
+      expectedLength: null,
+      track: 'recitation',
+      status: 'confirmed',
+      renewalEnabled: true,
+    },
+    times: [
+      { id: id(51), enrollmentId: ENROLLMENT, slotId: TUE, dayOfWeek: 2, position: 1, replacedAt: null, heldUntilAt: null },
+      { id: id(52), enrollmentId: ENROLLMENT, slotId: SAT, dayOfWeek: 6, position: 2, replacedAt: null, heldUntilAt: null },
+    ],
+    accepted: [],
+    requests: [],
+    counted: [],
+    taken: new Set(),
+    busy: [],
+    sessions: theMonth(),
+    suspended: false,
+    values: {
+      time_change_add_enabled: 1,
+      time_change_swap_enabled: 1,
+      multiple_weekly_times_enabled: 1,
+      next_month_section_days: 7,
+      next_month_cutoff_hours: 48,
+      weekly_times_cap_recitation: 7,
+      first_session_lead_hours: 12,
+      time_request_answer_hours: 48,
+      time_swap_start_hours: 24,
+      time_request_count: 2,
+      time_request_wait_days: 7,
+      time_request_grace_minutes: 10,
+      slot_release_buffer_weeks: 0,
+    },
+    calls: [],
+    lines: [],
+    signals: [],
+  };
+}
+
+const TX = { tx: true } as unknown as Transaction;
+
+function servicesOver(world: World) {
+  const store: TimeRequestStore = {
+    enrollmentOf: async (_tx, enrollmentId) =>
+      enrollmentId === world.enrollment.id ? { ...world.enrollment } : null,
+    requestOf: async (_tx, requestId) => world.requests.find((one) => one.id === requestId) ?? null,
+    openRequestOf: async () => world.requests.find(({ state }) => state === 'open') ?? null,
+    countedTimes: async () => world.counted,
+    acceptedSwaps: async () => [],
+    currentTimes: async () => world.times.filter(({ replacedAt }) => replacedAt === null),
+    insertTimes: async (_tx, enrollmentId, times) => {
+      world.calls.push(['insertTimes', enrollmentId, times]);
+    },
+    teacherSlots: async () => SLOTS,
+    slotTaken: async (_tx, slotId) => world.taken.has(slotId),
+    busyBetween: async () => world.busy,
+    sessionsOf: async () => world.sessions,
+    pendingCancellations: async () => new Set(),
+    openComplaint: async () => null,
+    suspended: async () => world.suspended,
+    lockRows: async (_tx, table, ids) => {
+      world.calls.push(['lock', table, [...ids]]);
+    },
+    lockSessions: async (_tx, ids) => {
+      world.calls.push(['lock', 'sessions', [...ids]]);
+    },
+    moveSessions: async (_tx, moves) => {
+      world.calls.push(['moveSessions', moves]);
+      return moves.length;
+    },
+    insertRequest: async (_tx, row) => {
+      world.calls.push(['insertRequest', row]);
+      world.requests.push({
+        id: REQUEST,
+        enrollmentId: row.enrollmentId,
+        sentBy: row.sentBy,
+        kind: row.kind ?? 'swap',
+        replacedEnrollmentSlotId: row.replacedEnrollmentSlotId,
+        replacedSlotId:
+          world.times.find(({ id: one }) => one === row.replacedEnrollmentSlotId)?.slotId ?? null,
+        proposedSlotId: row.proposedSlotId,
+        state: 'open',
+        answerDueAt: row.answerDueAt,
+        pausedAt: row.pausedAt,
+        isCounted: true,
+        closedAt: null,
+        returnedAt: null,
+        createdAt: row.createdAt,
+      });
+      return REQUEST;
+    },
+    editProposed: async (_tx, requestId, proposedSlotId) => {
+      world.calls.push(['editProposed', requestId, proposedSlotId]);
+      const index = world.requests.findIndex((one) => one.id === requestId);
+      world.requests[index] = { ...world.requests[index]!, proposedSlotId };
+      return true;
+    },
+    closeRequest: async (_tx, requestId, close) => {
+      world.calls.push(['closeRequest', requestId, close]);
+      const index = world.requests.findIndex((one) => one.id === requestId);
+      world.requests[index] = { ...world.requests[index]!, state: close.state, closedAt: close.at };
+      return true;
+    },
+    pause: async (_tx, requestId, at) => {
+      world.calls.push(['pause', requestId, at]);
+      const index = world.requests.findIndex((one) => one.id === requestId);
+      world.requests[index] = { ...world.requests[index]!, pausedAt: at, answerDueAt: null };
+      return true;
+    },
+    restart: async (_tx, requestId, answerDueAt) => {
+      world.calls.push(['restart', requestId, answerDueAt]);
+      const index = world.requests.findIndex((one) => one.id === requestId);
+      world.requests[index] = { ...world.requests[index]!, pausedAt: null, answerDueAt };
+      return true;
+    },
+    returnRequest: async () => true,
+    replaceTime: async (_tx, enrollmentSlotId, replaced) => {
+      world.calls.push(['replaceTime', enrollmentSlotId, replaced]);
+      return true;
+    },
+    moveFirstTime: async (_tx, enrollmentId, from, to) => {
+      world.calls.push(['moveFirstTime', enrollmentId, from, to]);
+      return true;
+    },
+    openRequestsAfter: async () =>
+      world.requests
+        .filter(({ state }) => state === 'open')
+        .map(({ id: one, enrollmentId }) => ({ id: one, enrollmentId })),
+    renewalSource: async () => (world.source === null ? null : { ...world.source }),
+    acceptedNextChanges: async () => world.accepted,
+    packageOf: async () => ({
+      id: PACKAGE,
+      subject: { id: id(12), nameAr: 'تسميع', nameEn: 'Recitation' },
+      isActive: true,
+      track: 'recitation',
+      isProgramme: true,
+      prices: {
+        m30_piasters: piasters(6_000),
+        m45_piasters: piasters(8_000),
+        m60_piasters: piasters(10_000),
+      },
+    }) as Awaited<ReturnType<TimeRequestStore['packageOf']>>,
+  };
+  const dependencies: TimeRequestDependencies = {
+    idempotency: {
+      run: async (_request: unknown, effect: (tx: Transaction) => Promise<unknown>) => effect(TX),
+    } as unknown as TimeRequestDependencies['idempotency'],
+    transactions: { run: (work) => work(TX) },
+    settings: {
+      read: async (key: string) => {
+        if (!(key in world.values)) throw new Error(`next-month spec: no value for ${key}`);
+        return world.values[key];
+      },
+    } as unknown as TimeRequestDependencies['settings'],
+    log: { info: (fields, message) => world.lines.push([fields, message]) },
+    clock: async () => world.now,
+    store,
+  };
+  return createTimeRequests({ ...dependencies, idempotency: { run: dependencies.idempotency.run! } });
+}
+
+const live = (world: World) =>
+  ({ afterCommit: (to: readonly string[], event: unknown) => world.signals.push([to, event]) }) as never;
+
+const ADD: TimeRequestSendNextInput = {
+  enrollmentId: ENROLLMENT,
+  kind: 'next_add',
+  proposedSlotId: THU,
+  idempotencyKey: KEY,
+};
+const SWAP: TimeRequestSendNextInput = {
+  enrollmentId: ENROLLMENT,
+  kind: 'next_swap',
+  replacedSlotId: TUE,
+  proposedSlotId: THU,
+  idempotencyKey: KEY,
+};
+
+/** The refusal `act` throws: its code and its cause (or the slot a SLOT_TAKEN names). */
+async function refusalOf(act: Promise<unknown>): Promise<[string, string | undefined]> {
+  try {
+    await act;
+  } catch (error: unknown) {
+    if (!(error instanceof DomainError)) throw error;
+    return [error.code, error.details?.[0]?.code];
+  }
+  throw new Error('expected a refusal');
+}
+
+const writes = (world: World) =>
+  world.calls.filter(([kind]) => kind !== 'lock').map(([kind]) => kind);
+
+/** A world with the student's next-month request open. */
+async function withOpen(world: World, input: TimeRequestSendNextInput = ADD): Promise<void> {
+  await servicesOver(world).sendNext(STUDENT, input, live(world));
+  world.calls.length = 0;
+  world.lines.length = 0;
+  world.signals.length = 0;
+}
+
+/** Expects `act` refused with `cause`, nothing written and one line of the cause. */
+async function expectRefused(world: World, act: Promise<unknown>, cause: [string, string]) {
+  expect(await refusalOf(act)).toEqual(cause);
+  expect(writes(world)).toEqual([]);
+  const reason = world.lines.at(-1)?.[0].reason;
+  if (cause[0] === 'CONFLICT') expect(reason).toBe(cause[1]);
+  else expect(['slot_taken', 'sessions_overlap']).toContain(reason);
+}
+
+describe('006:T042 programme.timeRequests.sendNext', () => {
+  it('writes an open add, no replaced time and no answer window (open until the renewal opens), and signals both', async () => {
+    const world = newWorld();
+    const { request } = await servicesOver(world).sendNext(STUDENT, ADD, live(world));
+    expect(request).toMatchObject({
+      kind: 'next_add',
+      state: 'open',
+      sentBy: 'student',
+      replaced: null,
+      proposed: { slotId: THU, dayOfWeek: 4, startTimeLocal: '18:00' },
+      answerDueAt: null,
+      pausedAt: null,
+    });
+    expect(world.signals).toEqual([[[STUDENT, TEACHER], { type: 'enrollment', enrollmentId: ENROLLMENT }]]);
+    expect(world.lines.at(-1)?.[0]).toMatchObject({ reason: 'sent', kind: 'next_add' });
+  });
+
+  it('writes a swap naming the replaced time’s row', async () => {
+    const world = newWorld();
+    await servicesOver(world).sendNext(TEACHER, SWAP, live(world));
+    expect(world.calls.find(([kind]) => kind === 'insertRequest')?.[1]).toMatchObject({
+      kind: 'next_swap',
+      sentBy: 'teacher',
+      replacedEnrollmentSlotId: id(51),
+      proposedSlotId: THU,
+      answerDueAt: null,
+    });
+  });
+
+  it('locks both accounts, the proposed slot, the programme, then the enrollment', async () => {
+    const world = newWorld();
+    await servicesOver(world).sendNext(STUDENT, ADD, live(world));
+    expect(world.calls.filter(([kind]) => kind === 'lock')).toEqual([
+      ['lock', 'users', [STUDENT, TEACHER].sort()],
+      ['lock', 'availability_slots', [THU]],
+      ['lock', 'programmes', [ENROLLMENT]],
+      ['lock', 'enrollments', [ENROLLMENT]],
+    ]);
+  });
+
+  it('pauses from the start while a party is suspended', async () => {
+    const world = newWorld();
+    world.suspended = true;
+    const { request } = await servicesOver(world).sendNext(STUDENT, ADD, live(world));
+    expect(request).toMatchObject({ answerDueAt: null, pausedAt: NOW.toISOString() });
+  });
+
+  it('refuses before the section opens (next_month_not_open)', async () => {
+    const world = newWorld();
+    world.now = new Date(addSeconds(OPENS_AT, -1));
+    await expectRefused(world, servicesOver(world).sendNext(STUDENT, ADD, live(world)), [
+      'CONFLICT',
+      'next_month_not_open',
+    ]);
+  });
+
+  it('refuses at and after the cut-off, 48 h before the last session (next_month_cutoff_passed)', async () => {
+    const world = newWorld();
+    world.now = CUTOFF_AT;
+    await expectRefused(world, servicesOver(world).sendNext(STUDENT, ADD, live(world)), [
+      'CONFLICT',
+      'next_month_cutoff_passed',
+    ]);
+  });
+
+  it('refuses on the ijazah track and with the renewal switch off (next_month_not_open)', async () => {
+    for (const change of [{ track: 'ijazah_track' as const }, { renewalEnabled: false }]) {
+      const world = newWorld();
+      world.source = { ...world.source!, ...change };
+      await expectRefused(world, servicesOver(world).sendNext(STUDENT, ADD, live(world)), [
+        'CONFLICT',
+        'next_month_not_open',
+      ]);
+    }
+  });
+
+  it('refuses with the add, the multiple-times or the swap switch off (feature_off)', async () => {
+    const cases: [string, TimeRequestSendNextInput][] = [
+      ['time_change_add_enabled', ADD],
+      ['multiple_weekly_times_enabled', ADD],
+      ['time_change_swap_enabled', SWAP],
+    ];
+    for (const [key, input] of cases) {
+      const world = newWorld();
+      world.values[key] = 0;
+      await expectRefused(world, servicesOver(world).sendNext(STUDENT, input, live(world)), [
+        'CONFLICT',
+        'feature_off',
+      ]);
+    }
+  });
+
+  it('refuses an add above the recitation cap (weekly_times_above_cap)', async () => {
+    const world = newWorld();
+    world.values.weekly_times_cap_recitation = 2;
+    await expectRefused(world, servicesOver(world).sendNext(STUDENT, ADD, live(world)), [
+      'CONFLICT',
+      'weekly_times_above_cap',
+    ]);
+  });
+
+  it('counts an accepted add toward the cap', async () => {
+    const world = newWorld();
+    world.values.weekly_times_cap_recitation = 3;
+    world.accepted = [{ kind: 'next_add', replacedSlotId: null, proposedSlotId: MON }];
+    await expectRefused(world, servicesOver(world).sendNext(STUDENT, ADD, live(world)), [
+      'CONFLICT',
+      'weekly_times_above_cap',
+    ]);
+  });
+
+  it('refuses a time on another next-month time’s day; a swap’s replaced day counts as free', async () => {
+    const world = newWorld();
+    await expectRefused(
+      world,
+      servicesOver(world).sendNext(STUDENT, { ...ADD, proposedSlotId: SAT_LATE }, live(world)),
+      ['CONFLICT', 'weekly_times_same_day'],
+    );
+    const swapping = newWorld();
+    const { request } = await servicesOver(swapping).sendNext(
+      STUDENT,
+      { ...SWAP, proposedSlotId: TUE_LATE },
+      live(swapping),
+    );
+    expect(request.proposed.slotId).toBe(TUE_LATE);
+  });
+
+  it('refuses an inactive time, a current one and another zone’s', async () => {
+    for (const [proposedSlotId, cause] of [
+      [THU_LATE, 'swap_time_not_offered'],
+      [SAT, 'swap_time_not_offered'],
+      [RIYADH, 'weekly_times_mixed_zones'],
+    ] as const) {
+      const world = newWorld();
+      await expectRefused(
+        world,
+        servicesOver(world).sendNext(STUDENT, { ...ADD, proposedSlotId }, live(world)),
+        ['CONFLICT', cause],
+      );
+    }
+  });
+
+  it('refuses a swap of a time the next month no longer has (time_not_held)', async () => {
+    const world = newWorld();
+    world.accepted = [{ kind: 'next_swap', replacedSlotId: TUE, proposedSlotId: MON }];
+    await expectRefused(world, servicesOver(world).sendNext(STUDENT, SWAP, live(world)), [
+      'CONFLICT',
+      'time_not_held',
+    ]);
+  });
+
+  it('refuses SLOT_TAKEN with its id when another enrollment, hold or request uses the time', async () => {
+    const world = newWorld();
+    world.taken.add(THU);
+    await expectRefused(world, servicesOver(world).sendNext(STUDENT, ADD, live(world)), [
+      'SLOT_TAKEN',
+      THU,
+    ]);
+  });
+
+  it('runs the parties’ overlap check on the next month’s occurrences: Thursday 27 August 18:00 taken', async () => {
+    const world = newWorld();
+    world.busy = [
+      { startsAt: new Date('2026-08-27T15:30:00.000Z'), endsAt: new Date('2026-08-27T16:30:00.000Z') },
+    ];
+    await expectRefused(world, servicesOver(world).sendNext(STUDENT, ADD, live(world)), [
+      'SLOT_TAKEN',
+      THU,
+    ]);
+    expect(world.lines.at(-1)?.[0]).toMatchObject({ reason: 'sessions_overlap', slotId: THU });
+  });
+
+  it('refuses a second open request and after the party’s count', async () => {
+    const world = newWorld();
+    await withOpen(world);
+    await expectRefused(
+      world,
+      servicesOver(world).sendNext(TEACHER, { ...ADD, proposedSlotId: MON }, live(world)),
+      ['CONFLICT', 'time_request_open'],
+    );
+    const counted = newWorld();
+    counted.counted = [new Date('2026-08-19T10:00:00.000Z'), new Date('2026-08-20T10:00:00.000Z')];
+    await expectRefused(counted, servicesOver(counted).sendNext(STUDENT, ADD, live(counted)), [
+      'CONFLICT',
+      'time_request_wait',
+    ]);
+  });
+
+  it('answers NOT_FOUND to anyone but the two parties, and refuses outside a subscription', async () => {
+    const world = newWorld();
+    expect(await refusalOf(servicesOver(world).sendNext(STRANGER, ADD, live(world)))).toEqual([
+      'NOT_FOUND',
+      undefined,
+    ]);
+    const ended = newWorld();
+    ended.enrollment = { ...ended.enrollment, status: 'completed', programmeState: 'closed' };
+    await expectRefused(ended, servicesOver(ended).sendNext(STUDENT, ADD, live(ended)), [
+      'CONFLICT',
+      'not_in_subscription',
+    ]);
+  });
+});
+
+describe('006:T042 edit, accept and refuse a next-month request', () => {
+  it('edits within the grace minutes under the next month’s rules, and refuses past the cut-off', async () => {
+    const world = newWorld();
+    await withOpen(world);
+    const { request } = await servicesOver(world).edit(
+      STUDENT,
+      { requestId: REQUEST, proposedSlotId: MON, idempotencyKey: KEY },
+      live(world),
+    );
+    expect(request.proposed.slotId).toBe(MON);
+    world.calls.length = 0;
+    await expectRefused(
+      world,
+      servicesOver(world).edit(
+        STUDENT,
+        { requestId: REQUEST, proposedSlotId: SAT_LATE, idempotencyKey: KEY },
+        live(world),
+      ),
+      ['CONFLICT', 'weekly_times_same_day'],
+    );
+    const late = newWorld();
+    await withOpen(late);
+    late.now = CUTOFF_AT;
+    late.values.time_request_grace_minutes = 60;
+    late.requests[0] = { ...late.requests[0]!, createdAt: new Date(addMinutes(CUTOFF_AT, -1)) };
+    await expectRefused(
+      late,
+      servicesOver(late).edit(
+        STUDENT,
+        { requestId: REQUEST, proposedSlotId: MON, idempotencyKey: KEY },
+        live(late),
+      ),
+      ['CONFLICT', 'next_month_cutoff_passed'],
+    );
+  });
+
+  it('accepts: the request closed accepted, no session moved and no weekly time written', async () => {
+    const world = newWorld();
+    await withOpen(world);
+    const { request } = await servicesOver(world).accept(
+      TEACHER,
+      { requestId: REQUEST, idempotencyKey: KEY },
+      live(world),
+    );
+    expect(request.state).toBe('accepted');
+    expect(writes(world)).toEqual(['closeRequest']);
+    expect(world.calls.some(([, table]) => table === 'sessions')).toBe(false);
+    expect(world.lines.at(-1)?.[0]).toMatchObject({ reason: 'accepted', kind: 'next_add' });
+  });
+
+  it('accepts after the cut-off: the request stays open until the renewal opens', async () => {
+    const world = newWorld();
+    await withOpen(world);
+    world.now = new Date('2026-08-25T14:00:00.000Z');
+    const { request } = await servicesOver(world).accept(
+      TEACHER,
+      { requestId: REQUEST, idempotencyKey: KEY },
+      live(world),
+    );
+    expect(request.state).toBe('accepted');
+  });
+
+  it('refuses an answer while a suspension pauses it, and with the renewal switch off', async () => {
+    const world = newWorld();
+    await withOpen(world);
+    world.requests[0] = { ...world.requests[0]!, pausedAt: NOW };
+    await expectRefused(
+      world,
+      servicesOver(world).accept(TEACHER, { requestId: REQUEST, idempotencyKey: KEY }, live(world)),
+      ['CONFLICT', 'time_request_paused'],
+    );
+    const off = newWorld();
+    await withOpen(off);
+    off.source = { ...off.source!, renewalEnabled: false };
+    await expectRefused(
+      off,
+      servicesOver(off).accept(TEACHER, { requestId: REQUEST, idempotencyKey: KEY }, live(off)),
+      ['CONFLICT', 'next_month_not_open'],
+    );
+  });
+
+  it('refuses SLOT_TAKEN at the accept when a party took the time meanwhile, writing nothing', async () => {
+    const world = newWorld();
+    await withOpen(world);
+    world.busy = [
+      { startsAt: new Date('2026-09-03T15:00:00.000Z'), endsAt: new Date('2026-09-03T16:00:00.000Z') },
+    ];
+    await expectRefused(
+      world,
+      servicesOver(world).accept(TEACHER, { requestId: REQUEST, idempotencyKey: KEY }, live(world)),
+      ['SLOT_TAKEN', THU],
+    );
+  });
+
+  it('refuses: closed refused, nothing else written', async () => {
+    const world = newWorld();
+    await withOpen(world);
+    const { request } = await servicesOver(world).refuse(
+      TEACHER,
+      { requestId: REQUEST, idempotencyKey: KEY },
+      live(world),
+    );
+    expect(request.state).toBe('refused');
+    expect(writes(world)).toEqual(['closeRequest']);
+  });
+});
+
+describe('006:T042 the sweep on next-month requests (§C3 24)', () => {
+  it('closes an open next-month request as refused when the renewal switch is turned off', async () => {
+    const world = newWorld();
+    await withOpen(world);
+    world.source = { ...world.source!, renewalEnabled: false };
+    await expect(servicesOver(world).step(REQUEST)).resolves.toBe('closed_renewal_off');
+    expect(world.requests[0]?.state).toBe('refused');
+    expect(world.lines.at(-1)?.[0]).toMatchObject({ reason: 'closed_renewal_off', requestId: REQUEST });
+  });
+
+  it('never expires it by time; a restore after a pause restarts it with no due instant', async () => {
+    const world = newWorld();
+    await withOpen(world);
+    world.now = new Date('2026-08-25T14:00:00.000Z');
+    await expect(servicesOver(world).step(REQUEST)).resolves.toBe('none');
+    world.suspended = true;
+    await expect(servicesOver(world).step(REQUEST)).resolves.toBe('paused');
+    world.suspended = false;
+    await expect(servicesOver(world).step(REQUEST)).resolves.toBe('restarted');
+    expect(world.calls.find(([kind]) => kind === 'restart')).toEqual(['restart', REQUEST, null]);
+  });
+
+  it('leaves a swap’s window as it was (the swap still expires at its due instant)', async () => {
+    const world = newWorld();
+    world.requests.push({
+      id: REQUEST,
+      enrollmentId: ENROLLMENT,
+      sentBy: 'student',
+      kind: 'swap',
+      replacedEnrollmentSlotId: id(51),
+      replacedSlotId: TUE,
+      proposedSlotId: THU,
+      state: 'open',
+      answerDueAt: new Date('2026-08-21T09:00:00.000Z'),
+      pausedAt: null,
+      isCounted: true,
+      closedAt: null,
+      returnedAt: null,
+      createdAt: new Date('2026-08-19T09:00:00.000Z'),
+    });
+    world.source = { ...world.source!, renewalEnabled: false };
+    await expect(servicesOver(world).step(REQUEST)).resolves.toBe('expired');
+  });
+});
+
+describe('006:T042 programme.timeRequests.nextMonth, the section (FR-778)', () => {
+  it('shows the window, the times that renew and the price in numbers: 8 × 100 = 800', async () => {
+    const world = newWorld();
+    await expect(servicesOver(world).nextMonth(STUDENT, { enrollmentId: ENROLLMENT })).resolves.toEqual({
+      shown: true,
+      sendable: true,
+      opensAt: OPENS_AT.toISOString(),
+      cutoffAt: CUTOFF_AT.toISOString(),
+      times: [
+        { slotId: TUE, dayOfWeek: 2, startTimeLocal: '18:00' },
+        { slotId: SAT, dayOfWeek: 6, startTimeLocal: '18:00' },
+      ],
+      cap: 7,
+      cut: [],
+      current: { sessionCount: 8, total_piasters: 80_000 },
+      next: { sessionCount: 8, sessionPrice_piasters: 10_000, total_piasters: 80_000 },
+    });
+  });
+
+  it('an accepted add: 8 × 100 = 800 → 12 × 100 = 1,200 (the owner’s example)', async () => {
+    const world = newWorld();
+    world.accepted = [{ kind: 'next_add', replacedSlotId: null, proposedSlotId: MON }];
+    const section = await servicesOver(world).nextMonth(TEACHER, { enrollmentId: ENROLLMENT });
+    expect(section.times.map(({ slotId }) => slotId)).toEqual([TUE, SAT, MON]);
+    expect(section.next).toEqual({ sessionCount: 12, sessionPrice_piasters: 10_000, total_piasters: 120_000 });
+  });
+
+  it('a cap lowered to 1: Saturday kept in week order from Saturday, Tuesday cut, 4 × 100 = 400', async () => {
+    const world = newWorld();
+    world.values.weekly_times_cap_recitation = 1;
+    const section = await servicesOver(world).nextMonth(STUDENT, { enrollmentId: ENROLLMENT });
+    expect(section).toMatchObject({
+      cap: 1,
+      cut: [TUE],
+      next: { sessionCount: 4, sessionPrice_piasters: 10_000, total_piasters: 40_000 },
+    });
+  });
+
+  it('hidden before the window and with the switch off; shown and not sendable past the cut-off', async () => {
+    const before = newWorld();
+    before.now = new Date(addSeconds(OPENS_AT, -1));
+    expect(await servicesOver(before).nextMonth(STUDENT, { enrollmentId: ENROLLMENT })).toMatchObject({
+      shown: false,
+      sendable: false,
+    });
+    const off = newWorld();
+    off.source = { ...off.source!, renewalEnabled: false };
+    expect(await servicesOver(off).nextMonth(STUDENT, { enrollmentId: ENROLLMENT })).toMatchObject({
+      shown: false,
+      sendable: false,
+    });
+    const late = newWorld();
+    late.now = CUTOFF_AT;
+    expect(await servicesOver(late).nextMonth(STUDENT, { enrollmentId: ENROLLMENT })).toMatchObject({
+      shown: true,
+      sendable: false,
+    });
+  });
+
+  it('on the ijazah track: hidden, no price', async () => {
+    const world = newWorld();
+    world.source = { ...world.source!, track: 'ijazah_track' };
+    expect(await servicesOver(world).nextMonth(STUDENT, { enrollmentId: ENROLLMENT })).toMatchObject({
+      shown: false,
+      sendable: false,
+      current: null,
+      next: null,
+    });
+  });
+
+  it('answers NOT_FOUND to anyone but the two parties', async () => {
+    const world = newWorld();
+    expect(await refusalOf(servicesOver(world).nextMonth(STRANGER, { enrollmentId: ENROLLMENT }))).toEqual([
+      'NOT_FOUND',
+      undefined,
+    ]);
+  });
+});
+
+describe('006:T042 programme.timeRequests.nextOptions (FR-786)', () => {
+  it('an add: the own times faded, then only the free times that pass every rule', async () => {
+    const world = newWorld();
+    world.taken.add(MON);
+    const { times } = await servicesOver(world).nextOptions(STUDENT, {
+      enrollmentId: ENROLLMENT,
+      kind: 'next_add',
+    });
+    expect(times).toEqual([
+      { slotId: TUE, dayOfWeek: 2, startTimeLocal: '18:00', own: true },
+      { slotId: SAT, dayOfWeek: 6, startTimeLocal: '18:00', own: true },
+      { slotId: THU, dayOfWeek: 4, startTimeLocal: '18:00', own: false },
+    ]);
+  });
+
+  it('a swap of Tuesday: Tuesday’s day is free; none at the cap for an add', async () => {
+    const world = newWorld();
+    const { times } = await servicesOver(world).nextOptions(STUDENT, {
+      enrollmentId: ENROLLMENT,
+      kind: 'next_swap',
+      replacedSlotId: TUE,
+    });
+    expect(times.filter(({ own }) => !own).map(({ slotId }) => slotId)).toEqual([MON, TUE_LATE, THU]);
+    const full = newWorld();
+    full.values.weekly_times_cap_recitation = 2;
+    const atCap = await servicesOver(full).nextOptions(STUDENT, { enrollmentId: ENROLLMENT, kind: 'next_add' });
+    expect(atCap.times.filter(({ own }) => !own)).toEqual([]);
+  });
+
+  it('refuses outside the section like a send', async () => {
+    const world = newWorld();
+    world.now = CUTOFF_AT;
+    expect(
+      await refusalOf(servicesOver(world).nextOptions(STUDENT, { enrollmentId: ENROLLMENT, kind: 'next_add' })),
+    ).toEqual(['CONFLICT', 'next_month_cutoff_passed']);
+  });
+});

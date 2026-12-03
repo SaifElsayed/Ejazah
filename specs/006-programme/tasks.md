@@ -1706,6 +1706,11 @@ causes: `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disable
   week order from Saturday, logged); the switch-off closings; a spec pinning that a renewal opens on a deactivated time
   (`owner-decisions.md` §C 25, verified on `7d5ed590`: `renewals.service.ts:203-243`, `:265-290` and
   `renewals.repository.ts:130` never read `is_active`).
+  > **Follow-up (B-MW lane e2, 2026-12-03).** Built: the window, the `next_add`/`next_swap` requests over T041's
+  > request service, the renewal from the next month's times, the cap's default cut (logged `times_cut_at_renewal`),
+  > the closings at the opening and at a switch-off, the §C 25 spec. Not built, waiting for a word: the student's
+  > removal and his choice of the kept times have no column in the ERD (Q-e2-1, `runs/b-mw/lane-e2/questions.md`),
+  > so T042 stays open; Q-e2-2 to Q-e2-8 beside it.
 - [ ] T043 [US10] [US11] The student's screens: the booking sheet (1–N times; held vs information said plainly; own
   times faded; others hidden), the enrollment screen's times, request card, «الشهر القادم» section with the quiet
   removal link and the price line, the rate limit's line «حاولت عدة مرات، حاول بعد قليل», the swap notice «من [تاريخ

@@ -76,6 +76,20 @@ const VIEW = {
 } as const;
 
 const SEND = { enrollmentId: OWN, replacedSlotId: OLD, proposedSlotId: NEW, idempotencyKey: KEY };
+/** 006:T042: a next-month add, which names no replaced time. */
+const SEND_NEXT = { enrollmentId: OWN, kind: 'next_add', proposedSlotId: NEW, idempotencyKey: KEY } as const;
+/** 006:T042: the section, 8 × 100 = 800 → 12 × 100 = 1,200. */
+const SECTION = {
+  shown: true,
+  sendable: true,
+  opensAt: '2026-08-18T16:00:00.000Z',
+  cutoffAt: '2026-08-23T15:00:00.000Z',
+  times: [VIEW.replaced, VIEW.proposed],
+  cap: 7,
+  cut: [],
+  current: { sessionCount: 8, total_piasters: 80_000 },
+  next: { sessionCount: 12, sessionPrice_piasters: 10_000, total_piasters: 120_000 },
+};
 const ACTION = { requestId: REQUEST, idempotencyKey: KEY };
 
 function callerAs(who: UserSession | null) {
@@ -104,6 +118,17 @@ function callerAs(who: UserSession | null) {
       options: async (...args: unknown[]) => {
         calls.push(['options', ...args]);
         return { times: [{ ...VIEW.proposed, own: false }] };
+      },
+      // 006:T042: the next month's.
+      sendNext: mutation('sendNext'),
+      nextOptions: async (...args: unknown[]) => {
+        calls.push(['nextOptions', ...args]);
+        return { times: [{ ...VIEW.proposed, own: false }] };
+      },
+      nextMonth: async (...args: unknown[]) => {
+        calls.push(['nextMonth', ...args]);
+        // A field no schema names, as a careless service might add it: stripped.
+        return { ...SECTION, teacherUserId: CALLER };
       },
     },
   } as unknown as BookingServices;
@@ -148,6 +173,7 @@ const MUTATIONS = [
   ['programme.timeRequests.withdraw', (caller: Caller) => caller.programme.timeRequests.withdraw(ACTION)],
   ['programme.timeRequests.accept', (caller: Caller) => caller.programme.timeRequests.accept(ACTION)],
   ['programme.timeRequests.refuse', (caller: Caller) => caller.programme.timeRequests.refuse(ACTION)],
+  ['programme.timeRequests.sendNext', (caller: Caller) => caller.programme.timeRequests.sendNext(SEND_NEXT)],
 ] as const;
 
 const READS = [
@@ -155,6 +181,15 @@ const READS = [
   [
     'programme.timeRequests.options',
     (caller: Caller) => caller.programme.timeRequests.options({ enrollmentId: OWN, replacedSlotId: OLD }),
+  ],
+  [
+    'programme.timeRequests.nextOptions',
+    (caller: Caller) =>
+      caller.programme.timeRequests.nextOptions({ enrollmentId: OWN, kind: 'next_swap', replacedSlotId: OLD }),
+  ],
+  [
+    'programme.timeRequests.nextMonth',
+    (caller: Caller) => caller.programme.timeRequests.nextMonth({ enrollmentId: OWN }),
   ],
 ] as const;
 
@@ -170,6 +205,9 @@ describe('006:T041 programme.timeRequests callers', () => {
     'programme.timeRequests.refuse',
     'programme.timeRequests.get',
     'programme.timeRequests.options',
+    'programme.timeRequests.sendNext',
+    'programme.timeRequests.nextOptions',
+    'programme.timeRequests.nextMonth',
   ])("refuses an anonymous caller UNAUTHENTICATED before the service: '%s'", async (path) => {
     const call = CALLS.get(path);
     if (call === undefined) throw new Error(`no call for ${path}`);
@@ -243,5 +281,41 @@ describe('006:T041 programme.timeRequests (FR-774 to FR-786)', () => {
       body: { code: 'NOT_FOUND', message: 'Not found.' },
       unexpected: false,
     });
+  });
+});
+
+describe('006:T042 programme.timeRequests, the next month (FR-778 to FR-781)', () => {
+  it("hands sendNext the validated input and the after-commit list, refusing a party the input names: 'programme.timeRequests.sendNext'", async () => {
+    const { caller, calls } = callerAs(sessionOf('teacher'));
+    await caller.programme.timeRequests
+      .sendNext({ ...SEND_NEXT, sentBy: 'student' } as never)
+      .catch(() => undefined);
+    expect(calls).toEqual([]);
+    await caller.programme.timeRequests.sendNext(SEND_NEXT);
+    const [name, account, input, live] = calls[0] ?? [];
+    expect([name, account, input]).toEqual(['sendNext', CALLER, SEND_NEXT]);
+    expect(live).toHaveProperty('afterCommit');
+  });
+
+  it("refuses an add that names a replaced time before the service: 'programme.timeRequests.sendNext'", async () => {
+    const { caller, calls } = callerAs(sessionOf('student'));
+    await expect(
+      caller.programme.timeRequests.sendNext({ ...SEND_NEXT, replacedSlotId: OLD }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    expect(calls).toEqual([]);
+  });
+
+  it("answers the section alone, the price in numbers: 'programme.timeRequests.nextMonth'", async () => {
+    const { caller, calls } = callerAs(sessionOf('student'));
+    await expect(caller.programme.timeRequests.nextMonth({ enrollmentId: OWN })).resolves.toStrictEqual(
+      SECTION,
+    );
+    expect(calls[0]?.slice(0, 3)).toEqual(['nextMonth', CALLER, { enrollmentId: OWN }]);
+  });
+
+  it("hands nextOptions the kind and the replaced time: 'programme.timeRequests.nextOptions'", async () => {
+    const { caller, calls } = callerAs(sessionOf('teacher'));
+    await caller.programme.timeRequests.nextOptions({ enrollmentId: OWN, kind: 'next_add' });
+    expect(calls[0]).toEqual(['nextOptions', CALLER, { enrollmentId: OWN, kind: 'next_add' }]);
   });
 });

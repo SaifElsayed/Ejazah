@@ -173,6 +173,29 @@ export async function slotUses(
     select: { proposedSlotId: true },
   });
   for (const { proposedSlotId } of proposed) useOf(proposedSlotId).taken = true;
+  // 006:T042 (SRS DEC-124; owner-decisions §C2 16): an accepted next-month request's time is its
+  // enrollment's, for the next month, as its weekly times are: taken while it runs, and a completed
+  // one's until its release (the renewal, opened at the completion, then holds it as its own). Over
+  // the same index; an enrollment's accepted requests are the few of one month.
+  const acceptedNext = await tx.enrollmentTimeRequest.findMany({
+    where: {
+      proposedSlotId: { in: [...slotIds] },
+      state: 'accepted',
+      kind: { in: ['next_add', 'next_swap'] },
+      enrollment: { ...live, deletedAt: null },
+    },
+    orderBy: { id: 'asc' },
+    select: {
+      proposedSlotId: true,
+      enrollment: { select: { id: true, status: true, snapshotSlotTimezone: true } },
+    },
+  });
+  for (const { proposedSlotId, enrollment } of acceptedNext) {
+    const use = useOf(proposedSlotId);
+    if (enrollment.status === 'completed') {
+      use.completed.push({ enrollmentId: enrollment.id, timezone: enrollment.snapshotSlotTimezone });
+    } else use.taken = true;
+  }
   // T070: the held closings, on the slots still free.
   const free = slotIds.filter((slotId) => uses.get(slotId)?.taken !== true);
   if (free.length === 0) return uses;

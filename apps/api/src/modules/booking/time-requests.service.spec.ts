@@ -244,6 +244,10 @@ function servicesOver(world: World) {
     },
     openRequestsAfter: async () =>
       world.requests.filter(({ state }) => state === 'open').map(({ id: one, enrollmentId }) => ({ id: one, enrollmentId })),
+    // 006:T042 (lane e2): the next month's reads, unused by the swap's cases.
+    renewalSource: async () => null,
+    acceptedNextChanges: async () => [],
+    packageOf: async () => null,
   };
   const values: Readonly<Record<string, number>> = {
     time_request_answer_hours: 48,

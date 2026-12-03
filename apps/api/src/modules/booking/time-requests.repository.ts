@@ -185,13 +185,17 @@ export async function acceptedSwapsOf(
   );
 }
 
-/** A new open request, its id. */
+/**
+ * A new open request, its id: a `swap` (the default) or, 006:T042, a next-month `next_add` (no
+ * replaced time, rule 98) or `next_swap`.
+ */
 export async function insertTimeRequest(
   tx: Pick<Client, 'enrollmentTimeRequest'>,
-  row: {
+  { kind = 'swap', ...row }: {
     readonly enrollmentId: string;
     readonly sentBy: TimeRequestSender;
-    readonly replacedEnrollmentSlotId: string;
+    readonly kind?: TimeRequestRow['kind'];
+    readonly replacedEnrollmentSlotId: string | null;
     readonly proposedSlotId: string;
     readonly answerDueAt: Date | null;
     readonly pausedAt: Date | null;
@@ -199,10 +203,51 @@ export async function insertTimeRequest(
   },
 ): Promise<string> {
   const { id } = await tx.enrollmentTimeRequest.create({
-    data: { ...row, kind: 'swap', state: 'open' },
+    data: { ...row, kind, state: 'open' },
     select: { id: true },
   });
   return id;
+}
+
+/** 006:T042: an accepted next-month request: its kind, the time it replaces (a swap's) and the time it adds. */
+export interface AcceptedNextRow {
+  readonly kind: 'next_add' | 'next_swap';
+  readonly replacedSlotId: string | null;
+  readonly proposedSlotId: string;
+}
+
+/**
+ * 006:T042 (SRS DEC-124): the enrollment's accepted next-month requests, in the order accepted, the
+ * changes its renewal opens with. Over `enrollment_time_requests_enrollment_id_idx`, bounded by the
+ * enrollment's requests.
+ */
+export async function acceptedNextChangesOf(
+  tx: Pick<Client, 'enrollmentTimeRequest'>,
+  enrollmentId: string,
+): Promise<readonly AcceptedNextRow[]> {
+  const rows = await tx.enrollmentTimeRequest.findMany({
+    where: { enrollmentId, kind: { in: ['next_add', 'next_swap'] }, state: 'accepted' },
+    orderBy: [{ closedAt: 'asc' }, { id: 'asc' }],
+    select: { kind: true, proposedSlotId: true, replacedEnrollmentSlot: { select: { slotId: true } } },
+  });
+  return rows.flatMap(({ kind, proposedSlotId, replacedEnrollmentSlot }) =>
+    kind === 'swap'
+      ? []
+      : [{ kind, proposedSlotId, replacedSlotId: replacedEnrollmentSlot?.slotId ?? null }],
+  );
+}
+
+/** 006:T042: the enrollment's open request's id, for the renewal's lock after the enrollment. */
+export async function openTimeRequestIdsOf(
+  tx: Pick<Client, 'enrollmentTimeRequest'>,
+  enrollmentId: string,
+): Promise<readonly string[]> {
+  const rows = await tx.enrollmentTimeRequest.findMany({
+    where: { enrollmentId, state: 'open' },
+    orderBy: { id: 'asc' },
+    select: { id: true },
+  });
+  return rows.map(({ id }) => id);
 }
 
 /** The open request's new proposed time; whether it moved. */
@@ -255,11 +300,14 @@ export async function pauseTimeRequest(
   return count === 1;
 }
 
-/** Restarts the paused request's window in full, to `answerDueAt` (DEC-125); whether it moved. */
+/**
+ * Restarts the paused request's window in full, to `answerDueAt` (DEC-125), or (006:T042) with no
+ * due instant for a next-month request, open until the renewal opens; whether it moved.
+ */
 export async function restartTimeRequest(
   tx: Pick<Client, 'enrollmentTimeRequest'>,
   requestId: string,
-  answerDueAt: Date,
+  answerDueAt: Date | null,
 ): Promise<boolean> {
   const { count } = await tx.enrollmentTimeRequest.updateMany({
     where: { id: requestId, state: 'open', pausedAt: { not: null } },

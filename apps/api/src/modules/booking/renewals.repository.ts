@@ -11,9 +11,16 @@ import { type Piasters, toPlainNumber } from '@ijazah/money';
 import { dateColumnOf, type LocalDate } from '@ijazah/time';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
+import type { NewEnrollmentTime } from './enrollment-slots.repository.js';
 import type { ProgrammeRates } from './programmes.repository.js';
 
-type Client = Pick<Transaction, 'enrollment' | 'programme' | 'slotHold' | 'enrollmentEvent'>;
+type Client = Pick<
+  Transaction,
+  'enrollment' | 'programme' | 'slotHold' | 'enrollmentEvent' | 'enrollmentSlot'
+>;
+
+/** 006:T042: the statuses whose enrollment takes its times whatever the date. */
+const TAKING = ['pending_payment', 'confirmed'] as const;
 
 /** An ended recitation programme as its renewal reads it. */
 export interface RenewalSource {
@@ -126,29 +133,83 @@ export async function renewedAfter(
 /**
  * Whether the weekly slot is taken at `at` by anyone but `exceptEnrollmentId`: an enrollment awaiting
  * payment or confirmed, or an unexpired, unreleased hold. The caller holds the slot's row.
+ *
+ * 006:T042: and, as booking's occupancy reads them (T039, T041), such an enrollment's weekly time
+ * (current, or replaced and held after `at`), an open time request's proposed time, and an accepted
+ * next-month request's of such an enrollment. Over `enrollment_slots.slot_id`'s and
+ * `enrollment_time_requests_proposed_slot_id_idx`; bounded by the slot's few rows.
  */
 export async function slotTakenExcept(
-  tx: Pick<Transaction, 'enrollment' | 'slotHold'>,
+  tx: Pick<Transaction, 'enrollment' | 'slotHold' | 'enrollmentSlot' | 'enrollmentTimeRequest'>,
   slotId: string,
   exceptEnrollmentId: string,
   at: Date,
 ): Promise<boolean> {
-  const [enrollment, hold] = await Promise.all([
-    tx.enrollment.findFirst({
-      where: {
-        slotId,
-        id: { not: exceptEnrollmentId },
-        status: { in: ['pending_payment', 'confirmed'] },
-        deletedAt: null,
-      },
-      select: { id: true },
-    }),
+  const other = { id: { not: exceptEnrollmentId }, status: { in: [...TAKING] }, deletedAt: null };
+  const [enrollment, hold, time, request] = await Promise.all([
+    tx.enrollment.findFirst({ where: { slotId, ...other }, select: { id: true } }),
     tx.slotHold.findFirst({
       where: { slotId, releasedAt: null, expiresAt: { gt: at } },
       select: { id: true },
     }),
+    tx.enrollmentSlot.findFirst({
+      where: {
+        slotId,
+        OR: [{ replacedAt: null }, { heldUntilAt: { gt: at } }],
+        enrollment: other,
+      },
+      select: { id: true },
+    }),
+    tx.enrollmentTimeRequest.findFirst({
+      where: {
+        proposedSlotId: slotId,
+        enrollmentId: { not: exceptEnrollmentId },
+        OR: [
+          { state: 'open' },
+          {
+            state: 'accepted',
+            kind: { in: ['next_add', 'next_swap'] },
+            enrollment: other,
+          },
+        ],
+      },
+      select: { id: true },
+    }),
   ]);
-  return enrollment !== null || hold !== null;
+  return enrollment !== null || hold !== null || time !== null || request !== null;
+}
+
+/**
+ * 006:T042: every weekly slot an enrollment's renewal may open on, by id: its current weekly times
+ * and the times its open and accepted next-month requests propose (the caller adds its `slot_id`).
+ * Read under the parties' `users` locks, which every writer of these rows takes first (kernel.md's
+ * T041 and T042 rows), so the set read is the set the renewal decides on. Over the two tables'
+ * `enrollment_id` indexes, bounded by the enrollment's few rows.
+ */
+export async function renewalSlotIdsOf(
+  tx: Pick<Transaction, 'enrollmentSlot' | 'enrollmentTimeRequest'>,
+  enrollmentId: string,
+): Promise<string[]> {
+  const [times, requests] = await Promise.all([
+    tx.enrollmentSlot.findMany({
+      where: { enrollmentId, replacedAt: null },
+      select: { slotId: true },
+    }),
+    tx.enrollmentTimeRequest.findMany({
+      where: {
+        enrollmentId,
+        kind: { in: ['next_add', 'next_swap'] },
+        state: { in: ['open', 'accepted'] },
+      },
+      select: { proposedSlotId: true },
+    }),
+  ]);
+  return [
+    ...new Set([
+      ...times.map(({ slotId }) => slotId),
+      ...requests.map(({ proposedSlotId }) => proposedSlotId),
+    ]),
+  ].sort();
 }
 
 /** A page of the renewals due at a package's end, and the cursor of the next page (none at the end). */
@@ -233,6 +294,10 @@ export async function activeHoldIdsOnSlot(
 /** A renewal to write: the new enrollment, its frozen offer and its programme. */
 export interface NewRenewal {
   readonly source: RenewalSource;
+  /** 006:T042: its first weekly time (`enrollments.slot_id`), one of `times`. */
+  readonly slotId: string;
+  /** 006:T042: its weekly times, the next month's (`enrollment_slots`, positions from 1). */
+  readonly times: readonly NewEnrollmentTime[];
   /** The offer's N (the renewal has no session 1: `none`). */
   readonly sessionCount: number;
   readonly total_piasters: Piasters;
@@ -257,7 +322,7 @@ export async function insertRenewal(tx: Client, renewal: NewRenewal): Promise<st
       studentUserId: source.studentUserId,
       teacherUserId: source.teacherUserId,
       packageId: source.packageId,
-      slotId: source.slotId,
+      slotId: renewal.slotId,
       snapshotPricePiasters: BigInt(toPlainNumber(renewal.total_piasters)),
       snapshotSessionCount: renewal.sessionCount,
       snapshotDurationMinutes: source.durationMinutes,
@@ -288,6 +353,13 @@ export async function insertRenewal(tx: Client, renewal: NewRenewal): Promise<st
       renewalEnabled: renewal.renewalEnabled,
     },
   });
+  // 006:T042 (ADR 0028 D1): its weekly times, as a booking writes them (`pay.service.ts`), when it
+  // has more than one; one is its `slot_id` alone, as every renewal before (`slot-occupancy` reads it).
+  if (renewal.times.length > 1) {
+    await tx.enrollmentSlot.createMany({
+      data: renewal.times.map((time) => ({ enrollmentId, ...time })),
+    });
+  }
   await tx.enrollmentEvent.create({
     data: {
       enrollmentId,

@@ -121,6 +121,10 @@ const booking: BookingServices = {
     refuse: unreached('programme.timeRequests.refuse'),
     get: unreached('programme.timeRequests.get'),
     options: unreached('programme.timeRequests.options'),
+    // 006:T042 (rule d): the next month's, which no case here reaches either.
+    sendNext: unreached('programme.timeRequests.sendNext'),
+    nextOptions: unreached('programme.timeRequests.nextOptions'),
+    nextMonth: unreached('programme.timeRequests.nextMonth'),
   },
   // 006:T007 (rule d): the programme's services, which no case here reaches.
   // 006:T008 (rule d): `programme.cancel` and `programme.request` too.
