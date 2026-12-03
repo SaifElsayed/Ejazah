@@ -809,17 +809,25 @@ function reopenOver(dependencies: ProgrammeDecisionDependencies): ProgrammeDecis
     if (locked.join() !== slotIds.join()) {
       throw new Error('programmes.reopen: the weekly times of a closed enrollment moved');
     }
-    // 006:T040: each time active and used by no other hold or enrollment, refused with its slot id.
-    const timeRefused = (cause: ProgrammesReopenRefusal, slotId: string) =>
+    // 006:T040: each time active and used by no other hold or enrollment, refused with its slot id
+    // and (owner-decisions §H 59 group 1 (a)) its day and start, for the panel to name it; a removed
+    // time has no row to read, so its id alone.
+    const timeRefused = (cause: ProgrammesReopenRefusal, slotId: string, slot: SlotRow | null) =>
       refusal(log, { ...ids, slotId }, cause, 'A programme reopen was refused', [
         { path: 'slotId', code: slotId },
+        ...(slot === null
+          ? []
+          : [
+              { path: 'dayOfWeek', code: String(slot.dayOfWeek) },
+              { path: 'startTimeLocal', code: slot.startTimeLocal },
+            ]),
       ]);
     const slots: SlotRow[] = [];
     // One read at a time on the one transaction, the times being few (seven at most).
     for (const slotId of slotIds) {
       const slot = await store.slotOf(tx, slotId);
-      if (slot === null || !slot.isActive) throw timeRefused('slot_inactive', slotId);
-      if (await store.slotTaken(tx, slotId, at)) throw timeRefused('slot_taken', slotId);
+      if (slot === null || !slot.isActive) throw timeRefused('slot_inactive', slotId, slot);
+      if (await store.slotTaken(tx, slotId, at)) throw timeRefused('slot_taken', slotId, slot);
       slots.push(slot);
     }
     // Q-e6: the coming weeks against either party's other bookings, as restore reads them; 006:T040:
