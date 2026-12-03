@@ -632,6 +632,56 @@ describe('reopening a stopped programme (FR-727; R-513)', () => {
     expect(await box.findByText(ar(words))).toBeTruthy();
   });
 
+  // 006:T040 (owner-decisions §H 59 group 1 (a)): a weekly time the reopen refuses is named by its
+  // day and start, which the refusal carries beside its slot id; a removed time has no row to read,
+  // so its line is said without a time.
+  it.each([
+    ['slot_taken', 'admin.programme.reopen.refused.slotTakenAt'],
+    ['slot_inactive', 'admin.programme.reopen.refused.slotInactiveAt'],
+  ] as const)('red first: says %s naming the time, «الأحد 09:00»', async (cause, words) => {
+    const api = fakeApi();
+    api.programmes.get.query.mockResolvedValue(stopped());
+    api.programmes.reopen.mutate.mockRejectedValue(
+      refusal('CONFLICT', [
+        { path: 'cause', code: cause },
+        { path: 'slotId', code: '0199d0a0-0000-7000-8000-0000000017a8' },
+        { path: 'dayOfWeek', code: '0' },
+        { path: 'startTimeLocal', code: '09:00:00' },
+      ]),
+    );
+    openPage(api, `/programmes?programme=${E1}`);
+    fireEvent.click(
+      await screen.findByRole('button', { name: ar('admin.programme.reopen.action') }),
+    );
+    const box = await dialogTitled(ar('admin.programme.reopen.title'));
+    fireEvent.change(box.getByLabelText(ar('admin.programme.reopen.reasonLabel')), {
+      target: { value: 'سبب' },
+    });
+    fireEvent.click(box.getByRole('button', { name: ar('admin.programme.reopen.confirm') }));
+    expect(await box.findByText(ar(words, { time: 'الأحد 09:00' }))).toBeTruthy();
+  });
+
+  it('says slot_inactive without a time for a removed weekly time (its slot id alone)', async () => {
+    const api = fakeApi();
+    api.programmes.get.query.mockResolvedValue(stopped());
+    api.programmes.reopen.mutate.mockRejectedValue(
+      refusal('CONFLICT', [
+        { path: 'cause', code: 'slot_inactive' },
+        { path: 'slotId', code: '0199d0a0-0000-7000-8000-0000000017a8' },
+      ]),
+    );
+    openPage(api, `/programmes?programme=${E1}`);
+    fireEvent.click(
+      await screen.findByRole('button', { name: ar('admin.programme.reopen.action') }),
+    );
+    const box = await dialogTitled(ar('admin.programme.reopen.title'));
+    fireEvent.change(box.getByLabelText(ar('admin.programme.reopen.reasonLabel')), {
+      target: { value: 'سبب' },
+    });
+    fireEvent.click(box.getByRole('button', { name: ar('admin.programme.reopen.confirm') }));
+    expect(await box.findByText(ar('admin.programme.reopen.refused.slotInactive'))).toBeTruthy();
+  });
+
   it('offers no reopen on a programme no approved stop closed', async () => {
     const api = fakeApi();
     api.programmes.get.query.mockResolvedValue(
