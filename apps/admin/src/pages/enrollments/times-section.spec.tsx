@@ -64,9 +64,17 @@ const OPEN = request(9, {
   closeCause: null,
   answerDueAt: '2027-02-11T10:00:00.000Z',
 });
-const EXPIRED = request(8, { state: 'expired', closeCause: 'expired', closedAt: '2027-02-08T10:00:00.000Z' });
+const EXPIRED = request(8, {
+  state: 'expired',
+  closeCause: 'expired',
+  closedAt: '2027-02-08T10:00:00.000Z',
+});
 const REFUSED = request(7, { sentBy: 'teacher', proposedActive: false });
-const WITHDRAWN_FREE = request(6, { state: 'withdrawn', closeCause: 'withdrawn', isCounted: false });
+const WITHDRAWN_FREE = request(6, {
+  state: 'withdrawn',
+  closeCause: 'withdrawn',
+  isCounted: false,
+});
 const RETURNED = request(5, {
   state: 'cancelled',
   closeCause: 'cancelled_by_admin',
@@ -215,7 +223,9 @@ describe('006:T045 an enrollment’s times and requests (FR-785)', () => {
         await screen.findByText(t('admin.enrollments.times.title'));
         expect(
           within(rowOf(OPEN.id, locale)).getByText(
-            t('admin.enrollments.times.outcome.due', { when: at('2027-02-11T10:00:00.000Z', locale) }),
+            t('admin.enrollments.times.outcome.due', {
+              when: at('2027-02-11T10:00:00.000Z', locale),
+            }),
           ),
         ).toBeTruthy();
         expect(
@@ -328,7 +338,9 @@ describe('006:T045 an enrollment’s times and requests (FR-785)', () => {
     });
     await screen.findByText(ar('admin.enrollments.times.title'));
     fireEvent.click(
-      within(rowOf(OPEN.id)).getByRole('button', { name: ar('admin.enrollments.times.cancel.action') }),
+      within(rowOf(OPEN.id)).getByRole('button', {
+        name: ar('admin.enrollments.times.cancel.action'),
+      }),
     );
     const box = await dialog(ar('admin.enrollments.times.cancel.title'));
     expect(box.getByText(ar('admin.enrollments.times.cancel.effect'))).toBeTruthy();
@@ -377,9 +389,16 @@ describe('006:T045 an enrollment’s times and requests (FR-785)', () => {
         fireEvent.change(box.getByLabelText(t('admin.enrollments.times.exclude.reasonLabel')), {
           target: { value: 'error' },
         });
-        fireEvent.click(box.getByRole('button', { name: t('admin.enrollments.times.exclude.confirm') }));
+        fireEvent.click(
+          box.getByRole('button', { name: t('admin.enrollments.times.exclude.confirm') }),
+        );
         await waitFor(() =>
-          expect(screen.queryByRole('heading', { level: 2, name: t('admin.enrollments.times.exclude.title', { party }) })).toBeNull(),
+          expect(
+            screen.queryByRole('heading', {
+              level: 2,
+              name: t('admin.enrollments.times.exclude.title', { party }),
+            }),
+          ).toBeNull(),
         );
       },
     );
@@ -405,11 +424,15 @@ describe('006:T045 an enrollment’s times and requests (FR-785)', () => {
       fireEvent.change(box.getByLabelText(ar('admin.enrollments.times.cancel.reasonLabel')), {
         target: { value: 'سبب' },
       });
-      const confirm = box.getByRole('button', { name: ar('admin.enrollments.times.cancel.confirm') });
+      const confirm = box.getByRole('button', {
+        name: ar('admin.enrollments.times.cancel.confirm'),
+      });
       fireEvent.click(confirm);
       expect(await box.findByText(ar(words))).toBeTruthy();
       fireEvent.click(confirm);
-      await waitFor(() => expect(api.enrollments.cancelTimeRequest.mutate).toHaveBeenCalledTimes(2));
+      await waitFor(() =>
+        expect(api.enrollments.cancelTimeRequest.mutate).toHaveBeenCalledTimes(2),
+      );
       const [one, two] = api.enrollments.cancelTimeRequest.mutate.mock.calls.map(
         (call) => (call[0] as { idempotencyKey: string }).idempotencyKey,
       );

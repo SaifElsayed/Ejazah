@@ -104,7 +104,8 @@ export function outcomeOf(
   locale: Locale,
   zone: string,
 ): string {
-  const at = (value: string | null): string => (value === null ? '' : instant(value, t, locale, zone));
+  const at = (value: string | null): string =>
+    value === null ? '' : instant(value, t, locale, zone);
   switch (request.state) {
     case 'open':
       if (request.pausedAt !== null) {
@@ -148,7 +149,9 @@ export function actionFailure(error: unknown): ErrorMessage {
   switch (errorCodeOf(error)) {
     case 'CONFLICT': {
       const cause = errorDetailsOf(error).find(({ path }) => path === 'cause')?.code;
-      return { key: (cause === undefined ? undefined : REFUSED[cause]) ?? 'admin.shared.keyReused' };
+      return {
+        key: (cause === undefined ? undefined : REFUSED[cause]) ?? 'admin.shared.keyReused',
+      };
     }
     case 'NOT_FOUND':
       return { key: 'admin.enrollments.times.refused.notFound' };

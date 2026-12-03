@@ -191,7 +191,9 @@ function RequestRow({
           })}
         </span>
       )}
-      <span className="tone-muted">{t('admin.enrollments.times.requestId', { id: request.id })}</span>
+      <span className="tone-muted">
+        {t('admin.enrollments.times.requestId', { id: request.id })}
+      </span>
       {request.state === 'open' ? (
         <span className="row wrap gap-2">
           <Button
