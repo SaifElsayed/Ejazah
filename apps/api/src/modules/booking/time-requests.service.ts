@@ -77,6 +77,7 @@ import { programmeOfferAmounts } from '@ijazah/money';
 import {
   addHours,
   addMinutes,
+  dayOfWeekOfDate,
   type DayOfWeek,
   firstOccurrenceAfter,
   type LocalDate,
@@ -508,6 +509,24 @@ function timeOf(slot: SlotRow): TimeRequestTime {
   };
 }
 
+/**
+ * Round 3 (Q-h3 (b)): the start of the first session, not a make-up (a swap never moves one), at
+ * `slot`'s weekday and local start from `from` on, in the enrollment's zone (a swap's proposal is in
+ * it); null with none.
+ */
+function firstSessionOn(sessions: readonly SwapSession[], slot: SlotRow, from: Date): Date | null {
+  const starts = sessions
+    .filter(
+      (session) =>
+        !session.isMakeup &&
+        session.startsAt.getTime() >= from.getTime() &&
+        dayOfWeekOfDate(session.dateLocal) === slot.dayOfWeek &&
+        session.startTimeLocal === slot.startTimeLocal,
+    )
+    .map(({ startsAt }) => startsAt.getTime());
+  return starts.length === 0 ? null : new Date(Math.min(...starts));
+}
+
 const keyOf = (slot: SlotRow): TimeKey => ({
   dayOfWeek: slot.dayOfWeek,
   startTimeLocal: slot.startTimeLocal,
@@ -785,7 +804,7 @@ class TimeRequests
       return {
         open: open === null ? null : await this.#viewOf(tx, enrollment, open, terms),
         nextAllowedAt: next?.toISOString() ?? null,
-        ...(await this.#timesRead(tx, enrollment, terms)),
+        ...(await this.#timesRead(tx, enrollment)),
       };
     });
   }
@@ -858,20 +877,21 @@ class TimeRequests
 
   /**
    * 006:T043/T044 (B-MW lane h, Q-f1; owner-decisions §H 63): the enrollment's times with their slot
-   * ids, current in position order then the replaced ones still held, and the last accepted swap,
-   * applying from its accept plus `time_swap_start_hours` (the rule the accept moved the sessions by,
-   * read as it is now: the accept stores no instant of its own). Read with no lock.
+   * ids, current in position order then the replaced ones still held, and the last accepted swap
+   * with the first session at its new time (`firstSessionOn`; round 3, Q-h3 (b): the accept moved
+   * the sessions by `time_swap_start_hours` as it was then, so a later change of the setting moves
+   * nothing shown). Read with no lock.
    */
   async #timesRead(
     tx: Transaction,
     enrollment: RequestEnrollment,
-    terms: RequestTerms,
   ): Promise<Pick<TimeRequestGetOutput, 'times' | 'lastSwap'>> {
     const slots = await this.#slotsOf(tx, enrollment);
-    const [current, held, swaps] = await Promise.all([
+    const [current, held, swaps, sessions] = await Promise.all([
       this.#currentTimes(tx, enrollment, false, slots),
       this.#store.heldTimes(tx, enrollment.id),
       this.#store.acceptedSwaps(tx, enrollment.id),
+      this.#store.sessionsOf(tx, enrollment.id),
     ]);
     const asTime = ({ slotId, position, heldUntilAt }: EnrollmentTime) => ({
       ...timeOf(this.#slotOf(slots, slotId)),
@@ -891,7 +911,12 @@ class TimeRequests
               from: timeOf(this.#slotOf(slots, last.fromSlotId)),
               to: timeOf(this.#slotOf(slots, last.toSlotId)),
               acceptedAt: last.at.toISOString(),
-              appliesFrom: new Date(addHours(last.at, terms.swapStartHours)).toISOString(),
+              appliesFrom:
+                firstSessionOn(
+                  sessions,
+                  this.#slotOf(slots, last.toSlotId),
+                  last.at,
+                )?.toISOString() ?? null,
             },
     };
   }

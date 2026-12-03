@@ -81,6 +81,8 @@ function request(n: number, more: Partial<AdminRequestRow> = {}): AdminRequestRo
     returnedAt: null,
     returnedByAdminId: null,
     returnReason: null,
+    undoneAt: null,
+    undoCause: null,
     createdAt: SENT[n] ?? NOW,
     ...more,
   };
@@ -252,6 +254,8 @@ describe('006:T045 the administrator’s read of an enrollment’s times and req
       returnedByAdminId: null,
       returnReason: null,
       proposedActive: false,
+      undoneAt: null,
+      undoCause: null,
     });
     expect(answer.requests[1]).toMatchObject({
       state: 'withdrawn',
@@ -266,6 +270,34 @@ describe('006:T045 the administrator’s read of an enrollment’s times and req
       returnedAt: '2027-02-07T10:00:00.000Z',
       returnedByAdminId: ADMIN,
       returnReason: 'خطأ في التطبيق',
+    });
+    expect(enrollmentsTimeRequestsOutput.parse(answer)).toEqual(answer);
+  });
+
+  // B-MW lane h (owner-decisions §H 66 (3)): an accepted next-month change the student later undid,
+  // with the instant and the cause (ERD §15 rule 105), so the administrator sees why it no longer holds.
+  it('answers an accepted next-month change the student undid, with the instant and the cause', async () => {
+    const { ask } = world({
+      times: [row(ROW_ID(1), THU, 4, 1)],
+      requests: [
+        request(1, {
+          kind: 'next_add',
+          replacedSlotId: null,
+          proposedSlotId: MON,
+          state: 'accepted',
+          closeCause: 'accepted',
+          answerDueAt: null,
+          undoneAt: new Date('2027-02-06T12:00:00.000Z'),
+          undoCause: 'removed_by_student',
+        }),
+      ],
+    });
+    const answer = await ask();
+    expect(answer.requests[0]).toMatchObject({
+      state: 'accepted',
+      closeCause: 'accepted',
+      undoneAt: '2027-02-06T12:00:00.000Z',
+      undoCause: 'removed_by_student',
     });
     expect(enrollmentsTimeRequestsOutput.parse(answer)).toEqual(answer);
   });

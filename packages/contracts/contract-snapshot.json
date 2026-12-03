@@ -1823,6 +1823,8 @@
             "type": "string",
             "values": ["accepted", "cancelled", "expired", "open", "refused", "withdrawn"]
           },
+          "$.requests[].undoCause": { "type": "null|string", "values": ["removed_by_student"] },
+          "$.requests[].undoneAt": { "type": "null|string" },
           "$.terms": { "required": true, "type": "object" },
           "$.terms.answerHours": { "required": true, "type": "integer" },
           "$.terms.count": { "required": true, "type": "integer" },
@@ -5906,7 +5908,7 @@
           "$": { "type": "object" },
           "$.lastSwap": { "type": "null|object" },
           "$.lastSwap.acceptedAt": { "required": true, "type": "string" },
-          "$.lastSwap.appliesFrom": { "required": true, "type": "string" },
+          "$.lastSwap.appliesFrom": { "required": true, "type": "null|string" },
           "$.lastSwap.from": { "required": true, "type": "object" },
           "$.lastSwap.from.dayOfWeek": { "required": true, "type": "integer" },
           "$.lastSwap.from.slotId": { "required": true, "type": "string" },
@@ -7385,6 +7387,8 @@
           "$.renewalHold": { "type": "object" },
           "$.renewalHold.studentName": { "required": true, "type": "string" },
           "$.renewalHold.until": { "required": true, "type": "string" },
+          "$.requestHold": { "type": "object" },
+          "$.requestHold.until": { "required": true, "type": "null|string" },
           "$.startTimeLocal": { "required": true, "type": "string" },
           "$.state": {
             "required": true,
@@ -7414,6 +7418,8 @@
           "$.slots[].renewalHold": { "type": "object" },
           "$.slots[].renewalHold.studentName": { "required": true, "type": "string" },
           "$.slots[].renewalHold.until": { "required": true, "type": "string" },
+          "$.slots[].requestHold": { "type": "object" },
+          "$.slots[].requestHold.until": { "required": true, "type": "null|string" },
           "$.slots[].startTimeLocal": { "required": true, "type": "string" },
           "$.slots[].state": {
             "required": true,
@@ -7444,6 +7450,8 @@
           "$.renewalHold": { "type": "object" },
           "$.renewalHold.studentName": { "required": true, "type": "string" },
           "$.renewalHold.until": { "required": true, "type": "string" },
+          "$.requestHold": { "type": "object" },
+          "$.requestHold.until": { "required": true, "type": "null|string" },
           "$.startTimeLocal": { "required": true, "type": "string" },
           "$.state": {
             "required": true,

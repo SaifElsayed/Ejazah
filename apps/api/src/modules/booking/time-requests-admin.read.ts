@@ -30,6 +30,7 @@ import {
   type RequestEnrollment,
   requestEnrollmentOf,
   type TimeRequestSender,
+  type TimeRequestUndoCause,
 } from './time-requests.repository.js';
 
 /** One `enrollment_slots` row, replaced or not. */
@@ -59,6 +60,9 @@ export interface AdminRequestRow {
   readonly returnedAt: Date | null;
   readonly returnedByAdminId: string | null;
   readonly returnReason: string | null;
+  /** B-MW lane h (§H 66 (3)): the student's undo of an accepted next-month change (rule 105). */
+  readonly undoneAt: Date | null;
+  readonly undoCause: TimeRequestUndoCause | null;
   readonly createdAt: Date;
 }
 
@@ -194,6 +198,8 @@ function requestOf(row: AdminRequestRow, slots: ReadonlyMap<string, SlotRow>): R
     returnedByAdminId: row.returnedByAdminId,
     returnReason: row.returnReason,
     proposedActive: proposed.isActive,
+    undoneAt: row.undoneAt?.toISOString() ?? null,
+    undoCause: row.undoCause,
   };
 }
 

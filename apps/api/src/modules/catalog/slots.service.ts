@@ -210,8 +210,13 @@ function slotOf(
   state: SlotState,
   // 006:T028 (the owner's addition 2): the renewal holding it, the student's name and the window's end.
   renewalHold?: { readonly studentName: string; readonly until: Date },
+  // Q-h1 (§H 66 (1)): a time request awaiting its answer that proposes it, and its window's end.
+  requestHold?: { readonly until: Date | null },
 ): TeacherSlot {
   return {
+    ...(requestHold === undefined
+      ? {}
+      : { requestHold: { until: requestHold.until?.toISOString() ?? null } }),
     ...(renewalHold === undefined
       ? {}
       : {
@@ -260,6 +265,12 @@ export class SlotsService implements TeacherSlots {
       const published = await this.#store.isPublished(tx, requester, teacherUserId);
       const timezone = await this.#zoneOf(tx, teacherUserId);
       const rows = await this.#store.slotsOf(tx, teacherUserId);
+      // Q-h1 (§H 66 (1)): the time requests awaiting an answer on the slots, in one question.
+      const requestHolds =
+        (await this.#use.requestHoldsOf?.(
+          tx,
+          rows.map(({ id }) => id),
+        )) ?? new Map<string, { readonly until: Date | null }>();
       const slots: TeacherSlot[] = [];
       for (const row of rows) {
         // 006:T028 (the owner's addition 2): a renewal's hold shown, the slot's controls disabled.
@@ -273,6 +284,7 @@ export class SlotsService implements TeacherSlots {
             hold === null
               ? undefined
               : { studentName: names?.get(hold.studentUserId) ?? '', until: hold.until },
+            requestHolds.get(row.id),
           ),
         );
       }
