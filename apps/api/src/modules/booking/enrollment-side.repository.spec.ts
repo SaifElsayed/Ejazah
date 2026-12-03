@@ -494,9 +494,17 @@ describe("slotUses leaving out the asking enrollment (T008, R-205; the owner's d
       );
     }
     expect(timeCalls).toHaveLength(4);
-    expect(requestCalls).toEqual([
+    // 006:T042 (rule d): each call then reads the accepted next-month requests' times, the asker's
+    // own enrollment left out as its weekly times are.
+    const [openAsked, acceptedAsked, openAll, acceptedAll] = requestCalls;
+    expect([openAsked, openAll]).toEqual([
       { where: { proposedSlotId: { in: [id(2)] }, state: 'open', enrollmentId: { not: id(1) } }, select: { proposedSlotId: true } },
       { where: { proposedSlotId: { in: [id(2)] }, state: 'open' }, select: { proposedSlotId: true } },
     ]);
+    expect(acceptedAsked).toMatchObject({
+      where: { state: 'accepted', kind: { in: ['next_add', 'next_swap'] }, enrollment: { id: { not: id(1) } } },
+    });
+    expect((acceptedAll as { where: { enrollment: object } }).where.enrollment).not.toHaveProperty('id');
+    expect(requestCalls).toHaveLength(4);
   });
 });

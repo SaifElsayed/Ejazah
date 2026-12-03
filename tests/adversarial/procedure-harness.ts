@@ -513,6 +513,8 @@ export const DECLARED_LIMITS: {
     { path: 'programme.timeRequests.withdraw', key: 'rate_limit_time_request', source: BMW },
     { path: 'programme.timeRequests.accept', key: 'rate_limit_time_request', source: BMW },
     { path: 'programme.timeRequests.refuse', key: 'rate_limit_time_request', source: BMW },
+    // 006:T042 (B-MW lane e2): the next month's request.
+    { path: 'programme.timeRequests.sendNext', key: 'rate_limit_time_request', source: BMW },
   ],
   admin: [
     { path: 'disputes.revise', key: 'rate_limit_dispute_revision', source: LINE },

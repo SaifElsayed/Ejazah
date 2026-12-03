@@ -145,6 +145,8 @@ export const idempotentProcedures = [
   'programme.timeRequests.withdraw',
   'programme.timeRequests.accept',
   'programme.timeRequests.refuse',
+  // 006:T042 (B-MW lane e2): the next month's request.
+  'programme.timeRequests.sendNext',
   'enrollments.cancelTimeRequest',
   'enrollments.returnTimeRequest',
   // 006:T032 (B-FA; SRS DEC-120, FR-762): an administrator's excused release on a recitation

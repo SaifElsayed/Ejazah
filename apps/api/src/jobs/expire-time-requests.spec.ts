@@ -30,6 +30,8 @@ function recorded(): { readonly calls: string[]; readonly sweep: Pick<TimeReques
           expired: 0,
           closed_enrollment_ended: 0,
           closed_time_inactive: 0,
+          // 006:T042 (rule d): the renewal switch's closing.
+          closed_renewal_off: 0,
         };
       },
     },

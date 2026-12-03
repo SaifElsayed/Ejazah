@@ -77,6 +77,9 @@ function worldOf({ source = SOURCE, lockedUntil = null, late = null, underLocks 
       calls.push(`lock:${table}:${ids.join(',')}`);
     },
     activeHoldIdsOnSlot: async () => [HOLD],
+    // 006:T042 (rule d): the renewal's other weekly times and the open requests, none here.
+    slotIdsOf: async () => [],
+    openRequestIdsOf: async () => [],
     clock: async () => NOW,
     writeSwitch: async (_tx, enrollmentId, on) => {
       calls.push(`write:${enrollmentId}:${String(on)}`);

@@ -20,6 +20,10 @@
 //   clientSuppliedGender  every input is strict (R-GENDER-4): a `gender` field is refused
 //                         `VALIDATION_FAILED` on the own and the other gender's alike, and the own
 //                         call without it is answered.
+//
+// 006:T042 (B-MW lane e2; SRS DEC-124; FR-778 to FR-781): the next month's three, `sendNext`,
+// `nextOptions` and `nextMonth`, the same attacks on recitation subscriptions whose section is open
+// (`nextMonthPair`); a next-month add proposes the pair's free Sunday.
 import { randomUUID } from 'node:crypto';
 
 import { expect } from 'vitest';
@@ -29,8 +33,11 @@ import type {
   TimeRequestActionInput,
   TimeRequestEditInput,
   TimeRequestGetInput,
+  TimeRequestNextMonthInput,
+  TimeRequestNextOptionsInput,
   TimeRequestOptionsInput,
   TimeRequestSendInput,
+  TimeRequestSendNextInput,
 } from '../../packages/contracts/src/index.js';
 import { expectUnauthenticated, neighbourOf, tamperedTokens } from './discovery.attacks.js';
 import {
@@ -46,6 +53,7 @@ import {
 } from './procedure-harness.js';
 
 const HOLDS = 'R-GENDER-2, R-GENDER-4, FR-774 to FR-786, FR-410';
+const NEXT_HOLDS = 'R-GENDER-2, R-GENDER-4, FR-778 to FR-781, FR-786, FR-410';
 
 const key = () => randomUUID();
 
@@ -60,6 +68,8 @@ interface TimeRequestProcedure {
   readonly call: (caller: AppCaller, pair: SubscriptionPair, id: string, extra?: object) => Promise<unknown>;
   /** The own call's answer, checked. */
   readonly answered: (answer: unknown, pair: SubscriptionPair, id: string) => void;
+  /** 006:T042: a next-month procedure, on pairs whose section is open. */
+  readonly nextMonth?: true;
 }
 
 const send: TimeRequestProcedure = {
@@ -140,6 +150,58 @@ const options: TimeRequestProcedure = {
     ).toContain(pair.proposedSlotId),
 };
 
+// 006:T042: the next month's.
+const sendNext: TimeRequestProcedure = {
+  path: 'programme.timeRequests.sendNext',
+  names: 'enrollment',
+  party: (pair) => pair.student,
+  nextMonth: true,
+  call: (caller, pair, enrollmentId, extra = {}) =>
+    caller.programme.timeRequests.sendNext({
+      enrollmentId,
+      kind: 'next_add',
+      proposedSlotId: pair.proposedSlotId,
+      idempotencyKey: key(),
+      ...extra,
+    } as TimeRequestSendNextInput),
+  answered: (answer) =>
+    expect(answer).toMatchObject({
+      request: { state: 'open', kind: 'next_add', sentBy: 'student', answerDueAt: null },
+    }),
+};
+
+const nextOptions: TimeRequestProcedure = {
+  path: 'programme.timeRequests.nextOptions',
+  names: 'enrollment',
+  party: (pair) => pair.teacher,
+  nextMonth: true,
+  call: (caller, _pair, enrollmentId, extra = {}) =>
+    caller.programme.timeRequests.nextOptions({
+      enrollmentId,
+      kind: 'next_add',
+      ...extra,
+    } as TimeRequestNextOptionsInput),
+  answered: (answer, pair) =>
+    expect(
+      (answer as { times: readonly { slotId: string }[] }).times.map(({ slotId }) => slotId),
+    ).toContain(pair.proposedSlotId),
+};
+
+const nextMonth: TimeRequestProcedure = {
+  path: 'programme.timeRequests.nextMonth',
+  names: 'enrollment',
+  party: (pair) => pair.student,
+  nextMonth: true,
+  call: (caller, _pair, enrollmentId, extra = {}) =>
+    caller.programme.timeRequests.nextMonth({ enrollmentId, ...extra } as TimeRequestNextMonthInput),
+  answered: (answer, pair) =>
+    expect(answer).toMatchObject({
+      shown: true,
+      sendable: true,
+      times: [{ slotId: pair.replacedSlotId }],
+    }),
+};
+
 /** The open request the student sent on `pair`, Thursday for Sunday; its id. */
 async function openRequestOn(pair: SubscriptionPair): Promise<string> {
   const { request } = await send.call(pair.student.caller, pair, pair.enrollmentId).then(
@@ -156,10 +218,12 @@ async function targetOf(procedure: TimeRequestProcedure, pair: SubscriptionPair)
 /** The own subscription, the other gender's and another of the requester's, each with its id. */
 async function worldFor(procedure: TimeRequestProcedure, direction: Direction) {
   const surface = await discoverySurface();
+  const pairOf = (gender: Direction['requester']) =>
+    procedure.nextMonth === true ? surface.nextMonthPair(gender) : surface.subscriptionPair(gender);
   const [own, theirs, neighbour] = await Promise.all([
-    surface.subscriptionPair(direction.requester),
-    surface.subscriptionPair(direction.other),
-    surface.subscriptionPair(direction.requester),
+    pairOf(direction.requester),
+    pairOf(direction.other),
+    pairOf(direction.requester),
   ]);
   // `get` answers the open request: one is sent on each, so the own answer names it.
   if (procedure === get) await Promise.all([openRequestOn(own), openRequestOn(theirs)]);
@@ -235,12 +299,12 @@ function attacksOf(procedure: TimeRequestProcedure): ProcedureAttacks {
         ]) {
           await expectHidden(procedure, caller, own, forged);
         }
-        if (procedure === send) {
+        if (procedure === send || procedure === sendNext) {
           // The other gender's teacher's slot proposed on the own enrollment: refused exactly as a
           // slot that never existed, so the slot's existence is never told.
           const refusalOf = async (proposedSlotId: string) =>
             toErrorShape(
-              (await send
+              (await procedure
                 .call(caller, own, own.enrollmentId, { proposedSlotId })
                 .then(
                   () => {
@@ -310,4 +374,7 @@ export const timeRequestsAttacks: readonly ProcedureAttacks[] = [
   action('refuse', (pair) => pair.teacher, 'refused'),
   get,
   options,
+  sendNext,
+  nextOptions,
+  nextMonth,
 ].map(attacksOf);
