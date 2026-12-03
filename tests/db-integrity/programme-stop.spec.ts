@@ -88,6 +88,10 @@ const VALUES: Record<string, unknown> = {
   // PR #165 r1 Major 1: the sweep's second page, the renewals at a package's end (§3.14 defaults).
   renewal_late_open_days: 7,
   renewal_pay_days: 5,
+  // The renewal opening reads the assessment's teacher share too (006:T028; seed default 70).
+  assessment_teacher_share_percent: 70,
+  // 006:T042 (B-MW): a renewal from two weekly times or more reads the track's cap (seed default 7).
+  weekly_times_cap_recitation: 7,
 };
 const settings: SettingsReader = { read: async (key, schema) => schema.parse(VALUES[key]) };
 const silent = createLogger({ level: 'error', destination: { write: () => undefined } });
