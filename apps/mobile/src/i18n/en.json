@@ -792,7 +792,7 @@
       },
       "offer": {
         "title": "The programme offer",
-        "lede": "Write the student's level, readiness and the expected length, and choose the session length and the number of sessions.",
+        "lede": "Write the assessment notes for the student, and choose the session length and the number of sessions.",
         "dueBy": "Send the offer by {when}",
         "notes": "Assessment notes",
         "notesHintIjazah": "For example: the level of mastery, the soundness of the articulation points and letter qualities, the accuracy of the tajweed rules, and fluency in reading.",
