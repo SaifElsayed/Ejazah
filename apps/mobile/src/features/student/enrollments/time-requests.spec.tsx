@@ -10,6 +10,7 @@ import type {
   TimeRequestNextMonthOutput,
   TimeRequestView,
 } from '@ijazah/contracts';
+import { timeRequestNextLeavingInput } from '@ijazah/contracts';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { piasters } from '@ijazah/money';
 import { addSeconds } from '@ijazah/time';
@@ -351,6 +352,36 @@ describe('«الشهر القادم» (006:T043; FR-778 to FR-781, §C2)', () =>
         expect.objectContaining({ leavingSlotIds: [tuesday.slotId] }),
       ),
     );
+  });
+
+  // Lane e2's `nextLeaving` (time-requests.service.ts) takes the WHOLE set of current times leaving and
+  // marks exactly it, so a time already leaving and left out would be taken back. Under a lowered cap
+  // the kept choice therefore sends the times already leaving with those not kept.
+  it('a lowered cap with a time already leaving: the whole set sent, in the contract’s shape', async () => {
+    requests.nextMonth.query.mockResolvedValue(
+      section({
+        times: [sunday, tuesday, thursday],
+        cap: 2,
+        cut: [thursday.slotId],
+        leaving: [monday.slotId],
+      }),
+    );
+    await renderIn('rtl', next());
+    await fireEvent.press(await screen.findByRole('checkbox', { name: labelOf('rtl', sunday) }));
+    await fireEvent.press(screen.getByRole('checkbox', { name: labelOf('rtl', tuesday) }));
+    await fireEvent.press(
+      screen.getByRole('button', { name: ar('weeklyTimes.nextMonth.keepConfirm') }),
+    );
+    await waitFor(() => expect(requests.nextLeaving.mutate).toHaveBeenCalledTimes(1));
+    const [sent] = requests.nextLeaving.mutate.mock.calls[0] as [object];
+    expect(sent).toEqual({
+      enrollmentId: ENROLLMENT_ID,
+      leavingSlotIds: [monday.slotId, thursday.slotId],
+      idempotencyKey: 'request-key-1',
+    });
+    // The contract's strict shape (the double's key is shorter than a real one, so a real-length key).
+    const real = { ...sent, idempotencyKey: 'request-key-0000001' };
+    expect(timeRequestNextLeavingInput.safeParse(real).success).toBe(true);
   });
 
   it('an add: the next month’s times, his own faded, one chosen and sent as a request', async () => {
