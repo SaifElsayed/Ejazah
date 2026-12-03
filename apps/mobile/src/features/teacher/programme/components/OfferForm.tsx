@@ -13,13 +13,37 @@
 // the field says so before any press («الحد الأقصى {max} حصص، أي شهر واحد.»), a count above it is the
 // field's error and nothing is sent; `recitation_sessions_above_month` in a race is said in its words.
 // Absent, today's 1 to 200.
-import type { ProgrammeOfferTerms, SessionLengthMinutes } from '@ijazah/contracts';
+// 006:T044 (B-MW lane f; SRS DEC-121, DEC-122; FR-771, FR-772; owner-decisions §A 2, §H 45, §H 54
+// to §H 58): the student's weekly times (`offerTerms.times`), each kept, removed («إزالة هذا الموعد»,
+// at least one kept) or swapped to one of the teacher's free regular times (`offerTerms.freeTimes`,
+// on a day no other kept time has, the teacher's zone); sent as `removedSlotIds` and
+// `swappedTimes`. The student's preference shown is the length alone, information only. A recitation
+// offer's count is not chosen: 4 × N, N the kept times, said with its sum; an ijazah offer's count
+// is the teacher's, and the form shows live how it splits into months of 4N, the last the remainder.
+// The new refusals in their words: `time_not_held`, `times_all_removed`, `swap_time_not_offered`,
+// `weekly_times_same_day`, `weekly_times_mixed_zones`, and `SLOT_TAKEN` (the new time taken).
+// Round 8 (§H 56): each month's amount beside its line, of the rest (the total less the assessment as
+// paid, `programme.get`'s `assessmentPaid_piasters`), as the checkout charges it
+// (`programmeMonthAmount`); unknown (null, or an older server that sends none), no amounts.
+import type {
+  PackageTrack,
+  ProgrammeOfferTerms,
+  SessionLengthMinutes,
+} from '@ijazah/contracts';
 import {
   MAX_PROGRAMME_SESSION_COUNT,
   PROGRAMME_TEXT_MAX_LENGTH,
+  RECITATION_SESSIONS_PER_WEEKLY_TIME,
   SESSION_LENGTHS_MINUTES,
 } from '@ijazah/contracts';
-import { programmeOfferAmounts } from '@ijazah/money';
+import {
+  type Piasters,
+  piasters,
+  programmeMonthAmount,
+  programmeOfferAmounts,
+  shareLeft,
+  toPlainNumber,
+} from '@ijazah/money';
 import { useState } from 'react';
 import { View } from 'react-native';
 
@@ -29,6 +53,7 @@ import {
   Field,
   Input,
   Segmented,
+  Slot,
   Summary,
   Text,
 } from '../../../../design/primitives';
@@ -40,6 +65,14 @@ import { formatPounds, useFormatters } from '../../../../lib/formatters';
 import { offerCountOf } from '../../packages';
 import { type OfferTerms } from '../api';
 import { offerLengthsOf, offerPriceOf, offerTextOf } from '../gates';
+import {
+  keptTimesOf,
+  monthsSplitOf,
+  type OfferTimesChoice,
+  type ProgrammeWeeklyTime,
+  recitationCountOf,
+  swapChoicesOf,
+} from '../offer-times';
 
 /** The fewest sessions an offer has (`programmeOfferInput.sessionCount`). */
 const MIN_OFFER_SESSIONS = 1;
@@ -58,9 +91,15 @@ const REFUSAL: Readonly<Record<string, ErrorMessage>> = {
   recitation_sessions_above_month: {
     key: 'programme.teacher.offer.refusal.recitation_sessions_above_month',
   },
+  time_not_held: { key: 'weeklyTimes.offer.refusal.time_not_held' },
+  times_all_removed: { key: 'weeklyTimes.offer.refusal.times_all_removed' },
+  swap_time_not_offered: { key: 'weeklyTimes.offer.refusal.swap_time_not_offered' },
+  weekly_times_same_day: { key: 'weeklyTimes.offer.refusal.weekly_times_same_day' },
+  weekly_times_mixed_zones: { key: 'weeklyTimes.offer.refusal.weekly_times_mixed_zones' },
 };
 
 function offerRefusalOf(caught: unknown): ErrorMessage {
+  if (errorCodeOf(caught) === 'SLOT_TAKEN') return { key: 'weeklyTimes.offer.refusal.slotTaken' };
   const cause = errorDetailsOf(caught).find(({ path }) => path === 'cause')?.code;
   const worded = cause === undefined ? undefined : REFUSAL[cause];
   return errorCodeOf(caught) === 'CONFLICT' && worded !== undefined
@@ -94,12 +133,18 @@ function OfferText({
 
 export function OfferForm({
   terms,
+  track,
+  assessmentPaid,
   offerDueAt,
   when,
   onSend,
 }: {
   /** The offer's terms the server answers: the weekly time's length and the package's prices. */
   readonly terms: ProgrammeOfferTerms | null;
+  /** 006:T044: the enrollment's track; a recitation offer's count is 4 × N, not chosen. */
+  readonly track: PackageTrack;
+  /** The assessment's fee as paid; null while unknown. */
+  readonly assessmentPaid: number | null;
   /** The offer's deadline (`offerDueAt`), drawn while the server answers one. */
   readonly offerDueAt: string | null;
   /** An instant as a date and a time in the teacher's zone. */
@@ -114,25 +159,37 @@ export function OfferForm({
   const [expectedLength, setExpectedLength] = useState('');
   const [minutes, setMinutes] = useState<SessionLengthMinutes>(SESSION_LENGTHS_MINUTES[0]);
   const [countText, setCountText] = useState('');
+  const [choice, setChoice] = useState<OfferTimesChoice>({ removed: [], swaps: [] });
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<ErrorMessage | null>(null);
 
+  const times = terms?.times ?? [];
+  const freeTimes = terms?.freeTimes ?? [];
+  const kept = keptTimesOf(times, freeTimes, choice);
+  // An answer of a server before 006:T040 names no times: one weekly time, as before.
+  const weeklyTimes = times.length === 0 ? 1 : kept.length;
+  const recitation = track === 'recitation';
   const texts = [offerTextOf(level), offerTextOf(readiness), offerTextOf(expectedLength)] as const;
   const maxCount = terms?.maxSessionCount ?? MAX_PROGRAMME_SESSION_COUNT;
-  const monthCapped = maxCount < MAX_PROGRAMME_SESSION_COUNT;
+  const monthCapped = !recitation && maxCount < MAX_PROGRAMME_SESSION_COUNT;
   const typedCount = offerCountOf(countText);
-  const sessionCount = typedCount !== null && typedCount <= maxCount ? typedCount : null;
-  const countWrong = countText.trim() !== '' && sessionCount === null;
+  const sessionCount = recitation
+    ? recitationCountOf(weeklyTimes)
+    : typedCount !== null && typedCount <= maxCount
+      ? typedCount
+      : null;
+  const countWrong = !recitation && countText.trim() !== '' && sessionCount === null;
   const lengths = terms === null ? [] : offerLengthsOf(terms);
   const price_piasters =
     terms === null || !lengths.includes(minutes) ? undefined : offerPriceOf(terms, minutes);
   const amounts =
     price_piasters !== undefined && sessionCount !== null
-      ? programmeOfferAmounts(price_piasters, sessionCount)
+      ? programmeOfferAmounts(price_piasters, sessionCount, weeklyTimes)
       : undefined;
   const ready =
     texts.every((text) => text !== null) &&
     sessionCount !== null &&
+    weeklyTimes > 0 &&
     lengths.includes(minutes) &&
     !sending;
 
@@ -149,6 +206,8 @@ export function OfferForm({
         expectedLength: lengthText,
         durationMinutes: minutes,
         sessionCount,
+        ...(choice.removed.length === 0 ? {} : { removedSlotIds: [...choice.removed] }),
+        ...(choice.swaps.length === 0 ? {} : { swappedTimes: choice.swaps.map((swap) => ({ ...swap })) }),
       });
     } catch (caught: unknown) {
       setFailure(offerRefusalOf(caught));
@@ -165,6 +224,22 @@ export function OfferForm({
         <Banner icon={{ name: 'clock' }} tone="info">
           {t('programme.teacher.offer.dueBy', { when: when(offerDueAt) })}
         </Banner>
+      )}
+      {times.length === 0 ? null : (
+        <OfferTimes
+          times={times}
+          freeTimes={freeTimes}
+          choice={choice}
+          onChange={(next) => {
+            setChoice(next);
+            setFailure(null);
+          }}
+        />
+      )}
+      {terms?.preferences?.durationMinutes == null ? null : (
+        <Text variant="callout" tone="muted">
+          {t('weeklyTimes.offer.preference', { minutes: terms.preferences.durationMinutes })}
+        </Text>
       )}
       <OfferText label={t('programme.teacher.offer.level')} value={level} onChange={setLevel} />
       <OfferText
@@ -191,20 +266,43 @@ export function OfferForm({
           onChange={(value) => setMinutes(Number(value) as SessionLengthMinutes)}
         />
       </Field>
-      <Field
-        label={t('programme.teacher.offer.sessionCount')}
-        {...(monthCapped ? { hint: t('programme.teacher.offer.monthCap', { max: maxCount }) } : {})}
-        {...(countWrong
-          ? {
-              error: t('programme.teacher.offer.countError', {
-                min: MIN_OFFER_SESSIONS,
-                max: maxCount,
-              }),
-            }
-          : {})}
-      >
-        <Input value={countText} onChangeText={setCountText} keyboard="numeric" />
-      </Field>
+      {recitation ? (
+        <Text variant="callout">
+          {t('weeklyTimes.offer.recitationCount', {
+            count: recitationCountOf(weeklyTimes),
+            times: weeklyTimes,
+            perTime: RECITATION_SESSIONS_PER_WEEKLY_TIME,
+          })}
+        </Text>
+      ) : (
+        <Field
+          label={t('programme.teacher.offer.sessionCount')}
+          {...(monthCapped
+            ? { hint: t('programme.teacher.offer.monthCap', { max: maxCount }) }
+            : {})}
+          {...(countWrong
+            ? {
+                error: t('programme.teacher.offer.countError', {
+                  min: MIN_OFFER_SESSIONS,
+                  max: maxCount,
+                }),
+              }
+            : {})}
+        >
+          <Input value={countText} onChangeText={setCountText} keyboard="numeric" />
+        </Field>
+      )}
+      {recitation || sessionCount === null ? null : (
+        <MonthsLines
+          sessionCount={sessionCount}
+          weeklyTimes={weeklyTimes}
+          rest_piasters={
+            amounts === undefined || assessmentPaid === null
+              ? null
+              : shareLeft(amounts.total_piasters, [], piasters(assessmentPaid))
+          }
+        />
+      )}
       {amounts === undefined ? null : (
         <Summary
           rows={[
@@ -232,6 +330,170 @@ export function OfferForm({
         disabled={!ready}
         onPress={() => void send()}
       />
+    </View>
+  );
+}
+
+/**
+ * 006:T044 (§H 56): the count split into months as it is typed: the full months, then the last, each
+ * with its month's amount of the rest while the fee is known.
+ */
+function MonthsLines({
+  sessionCount,
+  weeklyTimes,
+  rest_piasters,
+}: {
+  readonly sessionCount: number;
+  readonly weeklyTimes: number;
+  /** The offer's total less the assessment as paid; null while either is unknown. */
+  readonly rest_piasters: Piasters | null;
+}) {
+  const t = useT();
+  const locale = useLocale();
+  const split = monthsSplitOf(sessionCount, weeklyTimes);
+  const months = split.last === null ? split.fullMonths : split.fullMonths + 1;
+  const amountOf = (month: number) =>
+    rest_piasters === null || toPlainNumber(rest_piasters) === 0
+      ? null
+      : formatPounds(programmeMonthAmount(rest_piasters, sessionCount, month, weeklyTimes), locale);
+  return (
+    <View style={{ gap: tokens.space['1'] }}>
+      {split.fullMonths === 0 ? null : (
+        <MonthLine
+          line={t('weeklyTimes.offer.monthsFull', {
+            months: split.fullMonths,
+            sessions: split.perMonth,
+          })}
+          amount={amountOf(1)}
+        />
+      )}
+      {split.last === null ? null : (
+        <MonthLine
+          line={t('weeklyTimes.offer.monthsLast', { sessions: split.last })}
+          amount={amountOf(months)}
+        />
+      )}
+    </View>
+  );
+}
+
+/** A months line, then its month's amount when known. */
+function MonthLine({ line, amount }: { readonly line: string; readonly amount: string | null }) {
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space['2'] }}>
+      <Text variant="callout" tone="muted">
+        {line}
+      </Text>
+      {amount === null ? null : (
+        <Text variant="callout" weight="bold">
+          {amount}
+        </Text>
+      )}
+    </View>
+  );
+}
+
+/**
+ * 006:T044 (FR-771; §A 2, §H 45): the student's times, each with «إزالة هذا الموعد» and «تبديل هذا
+ * الموعد»; a removed or swapped time says so with «تراجع». The last kept time cannot be removed.
+ * Swapping lists the teacher's free times that pass the day rule; one press chooses.
+ */
+function OfferTimes({
+  times,
+  freeTimes,
+  choice,
+  onChange,
+}: {
+  readonly times: readonly ProgrammeWeeklyTime[];
+  readonly freeTimes: readonly ProgrammeWeeklyTime[];
+  readonly choice: OfferTimesChoice;
+  readonly onChange: (choice: OfferTimesChoice) => void;
+}) {
+  const t = useT();
+  const format = useFormatters();
+  const [swapping, setSwapping] = useState<string | null>(null);
+  const keptCount = keptTimesOf(times, freeTimes, choice).length;
+  const label = (time: ProgrammeWeeklyTime) =>
+    t('common.format.dateTime', {
+      date: format.weekday(time.dayOfWeek),
+      time: format.wallClock(time.startTimeLocal),
+    });
+  const undo = (slotId: string) =>
+    onChange({
+      removed: choice.removed.filter((one) => one !== slotId),
+      swaps: choice.swaps.filter(({ fromSlotId }) => fromSlotId !== slotId),
+    });
+  return (
+    <View style={{ gap: tokens.space['2'] }}>
+      <Text variant="callout" weight="medium">
+        {t('weeklyTimes.offer.times')}
+      </Text>
+      {times.map((time) => {
+        const removed = choice.removed.includes(time.slotId);
+        const swap = choice.swaps.find(({ fromSlotId }) => fromSlotId === time.slotId);
+        const swappedTo = freeTimes.find(({ slotId }) => slotId === swap?.toSlotId);
+        const choices =
+          swapping === time.slotId ? swapChoicesOf(times, freeTimes, choice, time.slotId) : [];
+        return (
+          <View key={time.slotId} style={{ gap: tokens.space['2'] }}>
+            {removed ? (
+              <Slot label={label(time)} state="disabled" />
+            ) : swappedTo !== undefined ? (
+              <Text variant="callout">
+                {t('weeklyTimes.offer.swapped', { old: label(time), new: label(swappedTo) })}
+              </Text>
+            ) : (
+              <Slot label={label(time)} state="selected" />
+            )}
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space['2'] }}>
+              {removed || swappedTo !== undefined ? (
+                <Button label={t('weeklyTimes.offer.undo')} variant="ghost" onPress={() => undo(time.slotId)} />
+              ) : (
+                <>
+                  <Button
+                    label={t('weeklyTimes.offer.remove')}
+                    variant="ghost"
+                    disabled={keptCount <= 1}
+                    onPress={() => {
+                      setSwapping(null);
+                      onChange({ ...choice, removed: [...choice.removed, time.slotId] });
+                    }}
+                  />
+                  <Button
+                    label={t('weeklyTimes.offer.swap')}
+                    variant="ghost"
+                    onPress={() => setSwapping(swapping === time.slotId ? null : time.slotId)}
+                  />
+                </>
+              )}
+            </View>
+            {swapping === time.slotId ? (
+              <View style={{ gap: tokens.space['2'] }}>
+                <Text variant="caption" tone="muted">
+                  {choices.length === 0
+                    ? t('weeklyTimes.request.noOptions')
+                    : t('weeklyTimes.offer.chooseNew')}
+                </Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space['2'] }}>
+                  {choices.map((free) => (
+                    <Slot
+                      key={free.slotId}
+                      label={label(free)}
+                      onPress={() => {
+                        setSwapping(null);
+                        onChange({
+                          ...choice,
+                          swaps: [...choice.swaps, { fromSlotId: time.slotId, toSlotId: free.slotId }],
+                        });
+                      }}
+                    />
+                  ))}
+                </View>
+              </View>
+            ) : null}
+          </View>
+        );
+      })}
     </View>
   );
 }

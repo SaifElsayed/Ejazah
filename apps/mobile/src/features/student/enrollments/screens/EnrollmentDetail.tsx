@@ -25,6 +25,11 @@
 // 006:T019 (FR-706 to FR-726): a programme's enrollment, marked by the server (`programme`), shows
 // its programme read from `programme.get` (`ProgrammePanel`), and from `payReminderFrom` the reminder
 // «ادفع قبل {date} {time}» under the teacher (`PayReminder`, FR-708).
+// 006:T043 (B-MW lane f; FR-774 to FR-786): on a confirmed programme's enrollment, its open time request
+// (`TimeRequestCard`) and the «الشهر القادم» section while the server shows it (`NextMonthSection`).
+// 006:T043 round 4 (Q-f1, Q-f4, Q-f5; owner-decisions §H 63): a programme's weekly times from
+// `programme.timeRequests.get` in place of the one weekly line, with the swap on a confirmed one
+// (`EnrollmentTimes`); their count N gives the student's offer its months split (`ProgrammePanel`).
 import type { EnrollmentsGetOutput, ListedSession } from '@ijazah/contracts';
 import { cityOf } from '@ijazah/time/cities';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -59,13 +64,17 @@ import { avatarNameOf, usePartyName } from '../../../../lib/party';
 import { enrollmentQueryKey, isAwaitingPayment, useEnrollment } from '../api';
 import { ComplaintPanel } from '../components/ComplaintPanel';
 import { ConfirmingNotice } from '../components/ConfirmingNotice';
+import { EnrollmentTimes } from '../components/EnrollmentTimes';
 import { EndedByAdmin } from '../components/EndedByAdmin';
 import { EnrollmentStatusBadge, PackageLine, SessionCounts } from '../components/EnrollmentCard';
 import { IjazahRequestPanel } from '../components/IjazahRequestPanel';
+import { NextMonthSection } from '../components/NextMonthSection';
 import { PendingOrderBadge } from '../components/PendingOrderBadge';
 import { SessionWhen, zonesOf } from '../components/SessionWhen';
+import { TimeRequestCard } from '../components/TimeRequestCard';
 import { useConfirmingSchedule, useScheduledRead } from '../confirming';
 import { useOrderStates } from '../order-state';
+import { useTimeRequest } from '../time-requests';
 import { NOT_HELD_AGREED, SESSION_STATUS } from '../status';
 
 /** The route's `id`, or '' when the link carries none. */
@@ -138,7 +147,13 @@ export function EnrollmentDetail() {
       {read.over && isAwaitingPayment(shown) && orders.isConfirming(shown.enrollmentId) ? (
         <ConfirmingNotice enrollmentId={shown.enrollmentId} onCheckAgain={read.retry} />
       ) : null}
-      <ProgrammePanel enrollmentId={shown.enrollmentId} programme={shown.programme} zone={zone} />
+      <ProgrammePart enrollment={shown} zone={zone} />
+      {shown.programme !== undefined && shown.status === 'confirmed' ? (
+        <>
+          <TimeRequestCard enrollmentId={shown.enrollmentId} zone={zone} />
+          <NextMonthSection enrollmentId={shown.enrollmentId} zone={zone} />
+        </>
+      ) : null}
       <IjazahRequestPanel enrollment={shown} />
       <ComplaintPanel enrollment={shown} />
       <PostponePanel enrollment={shown} />
@@ -172,6 +187,20 @@ function Overview({
   const { last } = enrollment;
   // The weekly time is the slot's, read on the next session, else the last.
   const weekly = enrollment.next ?? last;
+  const weeklyLine =
+    weekly === undefined ? null : (
+      <View style={{ gap: tokens.space['1'] }}>
+        {zonesOf(weekly, zone).map((shownIn) => (
+          <Text key={shownIn} variant="callout" tone="muted">
+            {t('student.enrollmentDetail.weekly', {
+              weekday: format.weekday(weekdayIn(weekly.startsAt, shownIn)),
+              time: format.time(weekly.startsAt, shownIn),
+              city: cityOf(shownIn, locale) ?? shownIn,
+            })}
+          </Text>
+        ))}
+      </View>
+    );
   return (
     <Card variant="surface">
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: tokens.space['3'] }}>
@@ -188,18 +217,17 @@ function Overview({
       <EndedByAdmin endedByAdmin={enrollment.endedByAdmin} />
       <PayReminder programme={enrollment.programme} zone={zone} />
       <PackageLine summary={enrollment.summary} />
-      {weekly === undefined ? null : (
-        <View style={{ gap: tokens.space['1'] }}>
-          {zonesOf(weekly, zone).map((shownIn) => (
-            <Text key={shownIn} variant="callout" tone="muted">
-              {t('student.enrollmentDetail.weekly', {
-                weekday: format.weekday(weekdayIn(weekly.startsAt, shownIn)),
-                time: format.time(weekly.startsAt, shownIn),
-                city: cityOf(shownIn, locale) ?? shownIn,
-              })}
-            </Text>
-          ))}
-        </View>
+      {enrollment.programme === undefined ? (
+        weeklyLine
+      ) : (
+        <EnrollmentTimes
+          enrollmentId={enrollment.enrollmentId}
+          zone={zone}
+          teacherZone={weekly?.timezone}
+          sessions={enrollment.sessions}
+          swappable={enrollment.status === 'confirmed'}
+          fallback={weeklyLine}
+        />
       )}
       {last === undefined ? null : (
         <Text variant="callout">
@@ -212,6 +240,27 @@ function Overview({
       )}
       <SessionCounts item={enrollment} />
     </Card>
+  );
+}
+
+/** The programme, its offer's months split by the enrollment's current weekly times (Q-f4). */
+function ProgrammePart({
+  enrollment,
+  zone,
+}: {
+  readonly enrollment: EnrollmentsGetOutput;
+  readonly zone: string;
+}) {
+  const times = useTimeRequest(enrollment.enrollmentId, enrollment.programme !== undefined).data
+    ?.times;
+  const weeklyTimes = times?.filter(({ heldUntil }) => heldUntil === null).length;
+  return (
+    <ProgrammePanel
+      enrollmentId={enrollment.enrollmentId}
+      programme={enrollment.programme}
+      zone={zone}
+      weeklyTimes={weeklyTimes === 0 ? undefined : weeklyTimes}
+    />
   );
 }
 

@@ -27,6 +27,10 @@
 // after the delivered assessment, the months paid, «late since» and the stop request.
 // 006:T030 (B-FA; FR-754's note of 2026-12-01; the owner's «لا انا عايز زر التجديد يكون لكل اشتراك»): a
 // recitation programme's enrollment draws its own renewal switch under the panel (`RenewalSwitch`).
+// 006:T044 (B-MW lane f; FR-779, FR-782, FR-786): on a confirmed programme's enrollment, its open time
+// request with the in-app mark and the answers (`TeacherTimeRequestCard`), and the student's removal
+// for the next month (`NextMonthNotice`). 006:T044 round 4 (Q-f1, Q-f5): the student's weekly times
+// and the teacher's swap of one (`TeacherTimes`).
 import type { ListedSession, TeacherStudentsGetOutput } from '@ijazah/contracts';
 import { cityOf } from '@ijazah/time/cities';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -61,8 +65,11 @@ import { isEnrollmentId, useTeacherEnrollment } from '../api';
 import { EnrollmentBadges, SessionStatusBadge } from '../components/Badges';
 import { EndedByAdmin } from '../components/EndedByAdmin';
 import { IjazahRequestCard } from '../components/IjazahRequestCard';
+import { NextMonthNotice } from '../components/NextMonthNotice';
 import { RenewalSwitch } from '../components/RenewalSwitch';
 import { initialOf } from '../components/StudentRow';
+import { TeacherTimeRequestCard } from '../components/TeacherTimeRequestCard';
+import { TeacherTimes } from '../components/TeacherTimes';
 import { type SessionRow, sessionRows } from '../session-rows';
 import { useInViewerZone } from '../zone';
 
@@ -104,6 +111,8 @@ function EnrollmentBody({ enrollment }: { readonly enrollment: TeacherStudentsGe
   const format = useFormatters();
   const partyName = usePartyName();
   const rows = sessionRows(enrollment.sessions, enrollment.next?.sequenceNumber);
+  const zone = useMe().data?.timezone ?? enrollment.sessions[0]?.timezone ?? 'UTC';
+  const subscribed = enrollment.programme !== undefined && enrollment.status === 'confirmed';
   return (
     <>
       <Card>
@@ -143,6 +152,17 @@ function EnrollmentBody({ enrollment }: { readonly enrollment: TeacherStudentsGe
       </Card>
       <ChatEntry enrollmentId={enrollment.enrollmentId} status={enrollment.status} />
       <TeacherProgrammePanel enrollment={enrollment} />
+      {subscribed ? (
+        <>
+          <TeacherTimes
+            enrollmentId={enrollment.enrollmentId}
+            zone={zone}
+            sessions={enrollment.sessions}
+          />
+          <TeacherTimeRequestCard enrollmentId={enrollment.enrollmentId} zone={zone} />
+          <NextMonthNotice enrollmentId={enrollment.enrollmentId} />
+        </>
+      ) : null}
       <RenewalSwitch enrollment={enrollment} />
       <IjazahRequestCard enrollment={enrollment} />
       <PostponePanel enrollment={enrollment} />
