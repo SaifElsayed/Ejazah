@@ -1824,6 +1824,12 @@ causes: `weekly_times_same_day`, `weekly_times_above_cap`, `weekly_times_disable
   > The fix adds both, at their seed defaults 70 and 7 (rule d): 29/29 on `_b`. Also: `tests/adversarial/procedure-harness.spec.ts`,
   > discovery.browse directCall, «the database did not settle in 5 reads», failed locally on `_b` only. CI's adversarial job
   > passed at dfaae4ce, on the same code.
+  > **Follow-up (PR #167 CI, 2026-12-03, run 47187987331 at 8685f7f8; stage 5 red, all else green).** Recorded before any fix.
+  > Stages 2, 3 and 4 started together at 19:46 and passed (phone 154 suites, 1,796 tests; stage 4 green). Stage 5's
+  > `pnpm build` ran `apps/api`'s `tsc -p tsconfig.json` out of Node's default heap (exit 134, «JavaScript heap out of
+  > memory», at about 2 GB on the private runner). It's the same limit as built-entrypoints' build, and stage 5 had never
+  > run on #167 before. Locally the default heap is larger, so prepush-full's build passed. The production VPS
+  > (4 GB) will meet the same limit if it builds the API itself: a deploy note for Phase 6.
 
 ## Dependencies and Execution Order
 
