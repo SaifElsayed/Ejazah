@@ -91,10 +91,40 @@ export const timeRequestOutput = z.object({ request: timeRequestView });
 /** `programme.timeRequests.get`: the enrollment's open request and the caller's own count. */
 export const timeRequestGetInput = z.object({ enrollmentId: z.uuid() }).strict();
 
+/**
+ * 006:T043/T044 (B-MW lane h, Q-f1; owner-decisions §H 63): one of the enrollment's weekly times: a
+ * current one (`heldUntil` null), or one an accepted swap replaced, still held until the end of the
+ * last session left on it (`heldUntil`).
+ */
+export const timeRequestEnrollmentTime = timeRequestTime.extend({
+  position: z.int().min(1).max(7),
+  heldUntil: z.iso.datetime().nullable(),
+});
+
+/**
+ * 006:T043/T044 (Q-f1): the enrollment's last accepted mid-subscription swap: the time it replaced,
+ * the time it took, the accept, and the instant it applies from (the accept plus
+ * `time_swap_start_hours`, the rule the accept moved the sessions by; the setting as it is now).
+ */
+export const timeRequestLastSwap = z.object({
+  requestId: z.uuid(),
+  from: timeRequestTime,
+  to: timeRequestTime,
+  acceptedAt: z.iso.datetime(),
+  appliesFrom: z.iso.datetime(),
+});
+
 export const timeRequestGetOutput = z.object({
   open: timeRequestView.nullable(),
   /** When the caller may send again after the wait; null when he may now (FR-783). */
   nextAllowedAt: z.iso.datetime().nullable(),
+  /**
+   * 006:T043/T044 (Q-f1): the enrollment's current times in position order, then the replaced ones
+   * still held, each with its slot id. Additive (R-API-9).
+   */
+  times: z.array(timeRequestEnrollmentTime).optional(),
+  /** 006:T043/T044 (Q-f1): the last accepted swap, or null with none. Additive (R-API-9). */
+  lastSwap: timeRequestLastSwap.nullable().optional(),
 });
 
 /** `programme.timeRequests.options`: the times a swap of `replacedSlotId` may propose. */
@@ -207,6 +237,27 @@ export const timeRequestNextMonthInput = z.object({ enrollmentId: z.uuid() }).st
 const nextMonthPiasters = z.int().positive();
 
 /**
+ * Finding 3 (a1) (B-MW lane h; owner-decisions §H 63 (1); ERD changelog row 100, §15 rule 105): why
+ * an accepted next-month change was undone. `removed_by_student`: the student took out, through
+ * `nextLeaving`, the time that exists only next month (an add's, or a swap's new time).
+ */
+export const timeRequestUndoCause = z.enum(['removed_by_student']);
+
+/**
+ * Finding 3 (a1): an accepted next-month change undone before the renewal opened, both parties shown
+ * it (the teacher's in-app note): its request, its kind, the time a swap replaced (null on an add),
+ * the time it had added, when and why.
+ */
+export const timeRequestUndoneChange = z.object({
+  requestId: z.uuid(),
+  kind: z.enum(['next_add', 'next_swap']),
+  replaced: timeRequestTime.nullable(),
+  proposed: timeRequestTime,
+  undoneAt: z.iso.datetime(),
+  cause: timeRequestUndoCause,
+});
+
+/**
  * The section (FR-778): shown from `opensAt` (the last session's end less
  * `next_month_section_days`) on a recitation subscription with its renewal switch on, until the
  * renewal opens; a request is sent until `cutoffAt` (the last session's start less
@@ -226,6 +277,11 @@ export const timeRequestNextMonthOutput = z.object({
   cap: z.int().min(1).max(7),
   cut: z.array(z.uuid()),
   leaving: z.array(z.uuid()),
+  /**
+   * Finding 3 (a1): the accepted next-month changes the student undid this month (`nextLeaving` on a
+   * time that exists only next month), oldest first. Additive (R-API-9).
+   */
+  undone: z.array(timeRequestUndoneChange).exactOptional(),
   current: z
     .object({ sessionCount: z.int().positive(), total_piasters: nextMonthPiasters })
     .nullable(),
@@ -273,3 +329,7 @@ export type TimeRequestNextMonthInput = z.infer<typeof timeRequestNextMonthInput
 export type TimeRequestNextLeavingInput = z.infer<typeof timeRequestNextLeavingInput>;
 export type TimeRequestNextMonthOutput = z.infer<typeof timeRequestNextMonthOutput>;
 export type TimeRequestNextRefusal = z.infer<typeof timeRequestNextRefusal>;
+export type TimeRequestEnrollmentTime = z.infer<typeof timeRequestEnrollmentTime>;
+export type TimeRequestLastSwap = z.infer<typeof timeRequestLastSwap>;
+export type TimeRequestUndoCause = z.infer<typeof timeRequestUndoCause>;
+export type TimeRequestUndoneChange = z.infer<typeof timeRequestUndoneChange>;

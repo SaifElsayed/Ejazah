@@ -12,7 +12,11 @@ import { DomainError } from '../../platform/errors/domain-error.js';
 import type { SlotRow } from '../catalog/index.js';
 import type { SessionTime, SwapSession, SwapSessionMove } from '../sessions/index.js';
 import type { EnrollmentTime } from './enrollment-slots.repository.js';
-import type { RequestEnrollment, TimeRequestRow } from './time-requests.repository.js';
+import type {
+  AcceptedSwapRow,
+  RequestEnrollment,
+  TimeRequestRow,
+} from './time-requests.repository.js';
 import {
   createTimeRequestAdmin,
   createTimeRequests,
@@ -100,6 +104,8 @@ interface World {
   enrollment: RequestEnrollment;
   times: EnrollmentTime[];
   requests: TimeRequestRow[];
+  /** 006:T043/T044 (lane h, Q-f1): the accepted swaps, oldest first. */
+  swaps: AcceptedSwapRow[];
   counted: Date[];
   taken: Set<string>;
   busy: SessionTime[];
@@ -151,6 +157,7 @@ function newWorld(): World {
       },
     ],
     requests: [],
+    swaps: [],
     counted: [],
     taken: new Set(),
     busy: [],
@@ -175,12 +182,25 @@ function servicesOver(world: World) {
     requestOf: async (_tx, requestId) => world.requests.find((one) => one.id === requestId) ?? null,
     openRequestOf: async () => world.requests.find(({ state }) => state === 'open') ?? null,
     countedTimes: async () => world.counted,
-    acceptedSwaps: async () => [],
+    acceptedSwaps: async () => world.swaps,
     currentTimes: async () => world.times.filter(({ replacedAt }) => replacedAt === null),
+    // 006:T043/T044 (lane h, Q-f1): the replaced times still held at the clock.
+    heldTimes: async () =>
+      world.times.filter(
+        ({ replacedAt, heldUntilAt }) =>
+          replacedAt !== null &&
+          heldUntilAt !== null &&
+          heldUntilAt.getTime() > world.now.getTime(),
+      ),
     // 006:T042 (rule d): the next month's removal, which no case here reaches.
     markLeaving: async () => {
       throw new Error('time-requests spec: markLeaving is not reached');
     },
+    // Finding 3 (a1) (rule d): the next month's undo, which no case here reaches.
+    undoNextChange: async () => {
+      throw new Error('time-requests spec: undoNextChange is not reached');
+    },
+    undoneNextChanges: async () => [],
     insertTimes: async (_tx, enrollmentId, times) => {
       world.calls.push(['insertTimes', enrollmentId, times]);
       for (const time of times) {
@@ -902,5 +922,96 @@ describe('006:T041 the sweep (DEC-125; §C3 24)', () => {
     expect(await services.sweep(100)).toMatchObject({ expired: 1 });
     expect(await services.sweep(100)).toMatchObject({ expired: 0 });
     expect(world.calls.filter(([kind]) => kind === 'closeRequest')).toHaveLength(1);
+  });
+});
+
+// 006:T043/T044 (B-MW lane h, Q-f1; owner-decisions §H 63): `programme.timeRequests.get` answers the
+// enrollment's times with their slot ids (current in position order, then the replaced ones still
+// held, with the end of the hold) and the last accepted swap with the instant it applies from (the
+// accept plus `time_swap_start_hours`, 24 h here), so the phone shows the times, sends a swap, marks
+// the old time's sessions and fades the student's own times. Written before the fields, red first.
+describe('006:T043/T044 programme.timeRequests.get’s times and last swap (Q-f1)', () => {
+  // Accepted Monday 3 August 2026 at 10:00 UTC: Tuesday 18:00 → Thursday 18:00, the old time held
+  // until the end of the last session left on it, Tuesday 4 August 19:00 in Cairo (16:00 UTC).
+  const ACCEPTED_AT = NOW;
+  const HELD_UNTIL = new Date('2026-08-04T16:00:00.000Z');
+
+  function swapped(world: World): void {
+    world.times = [
+      { ...world.times[0]!, replacedAt: ACCEPTED_AT, heldUntilAt: HELD_UNTIL },
+      world.times[1]!,
+      {
+        id: id(53),
+        enrollmentId: ENROLLMENT,
+        slotId: THU,
+        dayOfWeek: 4,
+        position: 1,
+        replacedAt: null,
+        heldUntilAt: null,
+        leavesAt: null,
+      },
+    ];
+    world.swaps = [{ requestId: REQUEST, fromSlotId: TUE, toSlotId: THU, at: ACCEPTED_AT }];
+  }
+
+  it('answers the current times in position order, then the replaced one still held, with its end', async () => {
+    const world = newWorld();
+    swapped(world);
+    world.now = new Date('2026-08-03T12:00:00.000Z');
+    const answer = await servicesOver(world).get(STUDENT, { enrollmentId: ENROLLMENT });
+    expect(answer.times).toEqual([
+      { slotId: THU, dayOfWeek: 4, startTimeLocal: '18:00', position: 1, heldUntil: null },
+      { slotId: SAT, dayOfWeek: 6, startTimeLocal: '18:00', position: 2, heldUntil: null },
+      {
+        slotId: TUE,
+        dayOfWeek: 2,
+        startTimeLocal: '18:00',
+        position: 1,
+        heldUntil: HELD_UNTIL.toISOString(),
+      },
+    ]);
+  });
+
+  it('answers the last accepted swap, applying 24 h after the accept, to either party', async () => {
+    const world = newWorld();
+    swapped(world);
+    world.swaps = [
+      {
+        requestId: id(31),
+        fromSlotId: SAT,
+        toSlotId: SAT_LATE,
+        at: new Date('2026-07-20T10:00:00Z'),
+      },
+      ...world.swaps,
+    ];
+    const expected = {
+      requestId: REQUEST,
+      from: { slotId: TUE, dayOfWeek: 2, startTimeLocal: '18:00' },
+      to: { slotId: THU, dayOfWeek: 4, startTimeLocal: '18:00' },
+      acceptedAt: ACCEPTED_AT.toISOString(),
+      appliesFrom: new Date(addHours(ACCEPTED_AT, 24)).toISOString(),
+    };
+    for (const caller of [STUDENT, TEACHER]) {
+      const { lastSwap } = await servicesOver(world).get(caller, { enrollmentId: ENROLLMENT });
+      expect(lastSwap).toEqual(expected);
+    }
+  });
+
+  it('answers no last swap with none accepted, and a renewal’s slot_id alone as its one time', async () => {
+    const world = newWorld();
+    world.times = [];
+    const answer = await servicesOver(world).get(STUDENT, { enrollmentId: ENROLLMENT });
+    expect(answer.lastSwap).toBeNull();
+    expect(answer.times).toEqual([
+      { slotId: TUE, dayOfWeek: 2, startTimeLocal: '18:00', position: 1, heldUntil: null },
+    ]);
+  });
+
+  it('answers NOT_FOUND to anyone but the two parties', async () => {
+    const world = newWorld();
+    swapped(world);
+    expect(
+      await refusalOf(servicesOver(world).get(STRANGER, { enrollmentId: ENROLLMENT })),
+    ).toEqual(['NOT_FOUND', undefined]);
   });
 });
