@@ -261,6 +261,40 @@ describe('the live sign-in adapter: Google (002:T148, R-103)', () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps the key set one day at most, whatever max-age its answer names (PR #152, Minor 1)', async () => {
+    const DAY = 86_400;
+    const fetch = keyServer([publishedKeys], { 'cache-control': 'public, max-age=99999999999' });
+    const { adapter, clock } = adapterWith(fetch);
+    const claims = { exp: NOW_SECONDS + DAY + 60 };
+
+    await verify(adapter, token({ claims }));
+    clock.now = new Date(addSeconds(NOW, DAY - 1));
+    await verify(adapter, token({ claims }));
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    clock.now = new Date(addSeconds(NOW, DAY));
+    await verify(adapter, token({ claims }));
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('refuses the token as any other when the refused answer’s body cannot be cancelled (PR #152, nit 2)', async () => {
+    const response = new Response(
+      new ReadableStream({
+        cancel: () => {
+          throw new Error('the connection is gone');
+        },
+      }),
+      { status: 503 },
+    );
+    const { adapter, log } = adapterWith(vi.fn<Fetch>(() => Promise.resolve(response)));
+
+    expect((await refusalOf(verify(adapter, token()))).reason).toBe('signature');
+    expect(log.warn).toHaveBeenCalledExactlyOnceWith(
+      { provider: 'google', reason: 'signature', keySet: 'http_503' },
+      'sign-in: the identity token was refused',
+    );
+  });
+
   it('fails closed when the key set cannot be had: an error, a timeout, a status, an unreadable body; one log line each, naming no secret (B1-8)', async () => {
     const hanging = vi.fn<Fetch>(
       (_input, init) =>

@@ -11,8 +11,9 @@
 // an unverified or unmarked address is reported as unverified (FR-121).
 //
 // THE KEY SET. Google's published JWK set, fetched with the injected `fetch` under
-// `KEY_SET_REQUEST_TIMEOUT_MS` and cached until its `Cache-Control: max-age`; concurrent tokens share
-// one fetch. A `kid` the cached set lacks triggers one refetch, at most once per
+// `KEY_SET_REQUEST_TIMEOUT_MS` and cached until its `Cache-Control: max-age`, a day at most
+// (`KEY_SET_MAX_AGE_SECONDS`); concurrent tokens share one fetch. A `kid` the cached set lacks
+// triggers one refetch, at most once per
 // `KEY_SET_REFETCH_INTERVAL_SECONDS` (Google rotates its keys; a stream of made-up kids makes no
 // stream of requests). A fetch that fails, times out, answers a status or an unreadable body refuses
 // the token (fail closed): no token is taken on a key the adapter could not read. The set is the
@@ -66,6 +67,13 @@ export const TOKEN_CLOCK_SKEW_SECONDS = 60;
  * it signs with it.
  */
 export const KEY_SET_REFETCH_INTERVAL_SECONDS = 60;
+
+/**
+ * The longest the key set is kept, whatever `max-age` its answer names (one day). A protection number
+ * of the kernel, not a setting: without it a huge value would keep a withdrawn key trusted for the
+ * process's life.
+ */
+export const KEY_SET_MAX_AGE_SECONDS = 86_400;
 
 const SIGNING_ALGORITHM = 'RS256';
 const NODE_SIGNING_ALGORITHM = 'RSA-SHA256';
@@ -273,7 +281,8 @@ export class LiveSignInAdapter implements SignInPort {
       throw new KeySetError(timedOut ? 'timeout' : 'unreachable');
     }
     if (!response.ok) {
-      await response.body?.cancel();
+      // Only frees the connection: its failure is not the token's, and the status refuses it already.
+      await response.body?.cancel().catch(() => undefined);
       throw new KeySetError(`http_${response.status}`);
     }
     let answer: z.infer<typeof keySetAnswer>;
@@ -330,10 +339,12 @@ function imported(jwk: { kty: string; n: string; e: string }): KeyObject | undef
   }
 }
 
-/** The answer's `max-age` in seconds, or the refetch interval when it names none. */
+/** The answer's `max-age` in seconds, a day at most, or the refetch interval when it names none. */
 function maxAgeOf(headers: Headers): number {
   const seconds = MAX_AGE.exec(headers.get('cache-control') ?? '')?.[1];
-  return seconds === undefined ? KEY_SET_REFETCH_INTERVAL_SECONDS : Number(seconds);
+  return seconds === undefined
+    ? KEY_SET_REFETCH_INTERVAL_SECONDS
+    : Math.min(Number(seconds), KEY_SET_MAX_AGE_SECONDS);
 }
 
 /** Whether two texts are equal, compared in constant time over their digests. */
