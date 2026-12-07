@@ -15,9 +15,10 @@ const KEY = 'decision-key-for-the-spec-0001';
 
 describe('ijazahs.signOff (FR-629)', () => {
   it('takes the ijazah and a key, nothing else', () => {
-    expect(
-      adminIjazahsSignOffInput.parse({ ijazahId: IJAZAH, idempotencyKey: KEY, extra: 1 }),
-    ).toEqual({ ijazahId: IJAZAH, idempotencyKey: KEY });
+    const asked = { ijazahId: IJAZAH, idempotencyKey: KEY };
+    expect(adminIjazahsSignOffInput.parse(asked)).toEqual(asked);
+    // 002:T154: anything else is refused, where it was dropped.
+    expect(adminIjazahsSignOffInput.safeParse({ ...asked, extra: 1 }).success).toBe(false);
     expect(adminIjazahsSignOffInput.safeParse({ ijazahId: IJAZAH }).success).toBe(false);
     expect(adminIjazahsSignOffInput.safeParse({ ijazahId: 'x', idempotencyKey: KEY }).success).toBe(
       false,

@@ -28,6 +28,7 @@ import {
 import { useLocale, useT } from '../../../i18n';
 import { errorMessageKey } from '../../../lib/error-message';
 import { dayMonth, dayMonthYear, timeOfDay } from '../../../lib/format';
+import { keepPageWithin } from '../../../lib/page-within';
 import { panelTimeZone } from '../../../lib/zone';
 import { useSettled } from '../../applications/queries';
 import { initialsOf } from '../../applications/initials';
@@ -65,6 +66,7 @@ export function AdminAdmins() {
   };
 
   const listed = list.data;
+  keepPageWithin(page, setPage, listed);
   const loadFailure = errorMessageKey(list.error, 'admin.common.loadError.text');
   const chosen = listed?.rows.find(({ adminId }) => adminId === selected);
   const moment = (value: string) =>

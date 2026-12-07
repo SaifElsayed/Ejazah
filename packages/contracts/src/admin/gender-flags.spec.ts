@@ -193,7 +193,8 @@ describe('genderFlags.raise', () => {
       ...alone,
       reportId: REPORT,
     });
-    expect(adminGenderFlagsRaiseInput.parse({ ...alone, gender: 'male' })).toEqual(alone);
+    // 002:T154: a gender is refused, where it was dropped.
+    expect(adminGenderFlagsRaiseInput.safeParse({ ...alone, gender: 'male' }).success).toBe(false);
     expect(adminGenderFlagsRaiseOutput.parse({ flagId: FLAG })).toEqual({ flagId: FLAG });
     expect(isIdempotentProcedure('genderFlags.raise')).toBe(true);
   });
@@ -225,11 +226,12 @@ describe('genderFlags.dismiss', () => {
 // flag, a reason and a key, never a gender (the other declared gender is the server's, from the
 // flag), and answers how many enrollments it ended.
 describe('genderFlags.correct', () => {
-  it('takes the flag, a reason and a key, strips a gender, and is keyed by the kernel', () => {
+  it('takes the flag, a reason and a key, refuses a gender (002:T154), and is keyed by the kernel', () => {
     const input = { flagId: FLAG, reason: REASON, idempotencyKey: KEY };
-    expect(adminGenderFlagsCorrectInput.parse({ ...input, gender: 'female', to: 'male' })).toEqual(
-      input,
-    );
+    expect(adminGenderFlagsCorrectInput.parse(input)).toEqual(input);
+    for (const gender of [{ gender: 'female' }, { to: 'male' }]) {
+      expect(adminGenderFlagsCorrectInput.safeParse({ ...input, ...gender }).success).toBe(false);
+    }
     expect(
       adminGenderFlagsCorrectInput.safeParse({ flagId: FLAG, idempotencyKey: KEY }).success,
     ).toBe(false);
@@ -248,9 +250,12 @@ describe('genderFlags.correct', () => {
 // takes the flag, a reason, an optional note the applicant sees (`applications.ban`'s `note`) and
 // a key, never a gender; it answers nothing.
 describe('genderFlags.fraudBan', () => {
-  it('takes the flag, a reason, an optional applicant note and a key, strips a gender, keyed', () => {
+  it('takes the flag, a reason, an optional applicant note and a key, refuses a gender (002:T154), keyed', () => {
     const input = { flagId: FLAG, reason: REASON, idempotencyKey: KEY };
-    expect(adminGenderFlagsFraudBanInput.parse({ ...input, gender: 'male' })).toEqual(input);
+    expect(adminGenderFlagsFraudBanInput.parse(input)).toEqual(input);
+    expect(adminGenderFlagsFraudBanInput.safeParse({ ...input, gender: 'male' }).success).toBe(
+      false,
+    );
     expect(
       adminGenderFlagsFraudBanInput.parse({ ...input, applicantNote: ' تم رفض الطلب ' }),
     ).toEqual({ ...input, applicantNote: 'تم رفض الطلب' });

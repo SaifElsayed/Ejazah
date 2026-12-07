@@ -41,7 +41,7 @@ const party = z.object({ userId: z.uuid(), displayName: z.string().nullable() })
 /** One generation of the frozen chain: one or more names (ADR 0004 D3). */
 const generation = z.array(z.string()).min(1);
 
-export const adminIjazahRequestsListInput = z.object({
+export const adminIjazahRequestsListInput = z.strictObject({
   status: ijazahRequestStatus.optional(),
   /** The last request id of the previous page (a UUIDv7, so the order is the order of sending). */
   cursor: z.uuid().optional(),
@@ -64,7 +64,7 @@ export const adminIjazahRequestsListOutput = z.object({
   nextCursor: z.uuid().optional(),
 });
 
-export const adminIjazahRequestsGetInput = z.object({ requestId: z.uuid() });
+export const adminIjazahRequestsGetInput = z.strictObject({ requestId: z.uuid() });
 
 export const adminIjazahRequestsGetOutput = adminIjazahRequestsListItem.extend({
   completionDate: calendarDate,
@@ -86,14 +86,17 @@ export const adminIjazahRequestsGetOutput = adminIjazahRequestsListItem.extend({
   ijazahId: z.uuid().optional(),
 });
 
-export const adminIjazahRequestsApproveInput = z.object({ requestId: z.uuid(), idempotencyKey });
+export const adminIjazahRequestsApproveInput = z.strictObject({
+  requestId: z.uuid(),
+  idempotencyKey,
+});
 
 export const adminIjazahRequestsApproveOutput = z.object({
   ijazahId: z.uuid(),
   certificateNumber,
 });
 
-export const adminIjazahRequestsRejectInput = z.object({
+export const adminIjazahRequestsRejectInput = z.strictObject({
   requestId: z.uuid(),
   reason: adminReason,
   idempotencyKey,
@@ -122,7 +125,7 @@ export const adminIjazahStatus = z.enum(['preparing', 'rendered', 'signed_off', 
 /** The `ijazahs` writes' refusals, CONFLICT with this code. */
 export const ijazahsRefusal = z.enum(['already_revoked', 'already_barred', 'not_barred']);
 
-export const adminIjazahsListInput = z.object({
+export const adminIjazahsListInput = z.strictObject({
   status: adminIjazahStatus.optional(),
   /** The last ijazah id of the previous page (a UUIDv7, so the order is the order of issue). */
   cursor: z.uuid().optional(),
@@ -152,7 +155,7 @@ export const adminIjazahsListOutput = z.object({
   nextCursor: z.uuid().optional(),
 });
 
-export const adminIjazahsGetInput = z.object({ ijazahId: z.uuid() });
+export const adminIjazahsGetInput = z.strictObject({ ijazahId: z.uuid() });
 
 export const adminIjazahsGetOutput = adminIjazahsListItem.extend({
   /** From the request (FR-IJAZAH-15). */
@@ -168,7 +171,7 @@ export const adminIjazahsGetOutput = adminIjazahsListItem.extend({
   pdfLink: z.string().nullable(),
 });
 
-export const adminIjazahsRevokeInput = z.object({
+export const adminIjazahsRevokeInput = z.strictObject({
   ijazahId: z.uuid(),
   reason: adminReason,
   idempotencyKey,
@@ -178,7 +181,7 @@ export const adminIjazahsRevokeInput = z.object({
  * `ijazahs.bar` and `ijazahs.liftBar` (FR-610). `targetUserId`: the person barred (a field named
  * `userId` is refused in an input, R-GENDER-4, as `users.requireIdentity`'s).
  */
-export const adminIjazahBarInput = z.object({
+export const adminIjazahBarInput = z.strictObject({
   targetUserId: z.uuid(),
   reason: adminReason,
   idempotencyKey,
@@ -207,9 +210,9 @@ export const ijazahSignOffRefusal = z.enum([
   'student_barred',
 ]);
 
-export const adminIjazahsSignOffInput = z.object({ ijazahId: z.uuid(), idempotencyKey });
+export const adminIjazahsSignOffInput = z.strictObject({ ijazahId: z.uuid(), idempotencyKey });
 
-export const adminIjazahsRerenderInput = z.object({
+export const adminIjazahsRerenderInput = z.strictObject({
   ijazahId: z.uuid(),
   reason: adminReason,
   idempotencyKey,
@@ -224,7 +227,7 @@ export type AdminIjazahsRerenderInput = z.infer<typeof adminIjazahsRerenderInput
 // answers a page of the open bars (`lifted_at` null), newest first (a bar's id is a UUIDv7), each with
 // the student, the reason, the instant and the administrator who barred, by id and display name.
 
-export const adminIjazahsBarredInput = z.object({
+export const adminIjazahsBarredInput = z.strictObject({
   /** The last bar id of the previous page; the next page holds the older bars. */
   cursor: z.uuid().optional(),
 });

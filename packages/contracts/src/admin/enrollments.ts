@@ -13,7 +13,7 @@ import { adminReason } from './admins.js';
 /** Why a release was refused, as `CONFLICT`'s `details.cause`. */
 export const slotReleaseRefusalCause = z.enum(['slot_not_held']);
 
-export const enrollmentsReleaseSlotInput = z.object({
+export const enrollmentsReleaseSlotInput = z.strictObject({
   enrollmentId: z.uuid(),
   reason: adminReason,
   idempotencyKey,

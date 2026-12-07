@@ -37,7 +37,7 @@ export const genderFlagDecisionRefusal = z.enum([
   'applicant_note_required',
 ]);
 
-export const adminGenderFlagsListInput = z.object({
+export const adminGenderFlagsListInput = z.strictObject({
   /** The queue's open flags unless said. */
   status: genderFlagStatus.default('open'),
   /** The last flag id of the previous page. */
@@ -60,7 +60,7 @@ export const adminGenderFlagsListOutput = z.object({
   nextCursor: z.uuid().optional(),
 });
 
-export const adminGenderFlagsGetInput = z.object({ flagId: z.uuid() });
+export const adminGenderFlagsGetInput = z.strictObject({ flagId: z.uuid() });
 
 /** A flag's closing: the outcome, the administrator's reason, when and by whom (FR-615). */
 export const genderFlagResolution = z.object({
@@ -114,7 +114,7 @@ export const adminGenderFlagsGetOutput = adminGenderFlagsListItem.extend({
   correctionWouldEnd: genderCorrectionPreview,
 });
 
-export const adminGenderFlagsRaiseInput = z.object({
+export const adminGenderFlagsRaiseInput = z.strictObject({
   targetUserId: z.uuid(),
   reason: adminReason,
   /** The report the flag is raised from; its reported user is `targetUserId`. */
@@ -124,7 +124,7 @@ export const adminGenderFlagsRaiseInput = z.object({
 
 export const adminGenderFlagsRaiseOutput = z.object({ flagId: z.uuid() });
 
-export const adminGenderFlagsDismissInput = z.object({
+export const adminGenderFlagsDismissInput = z.strictObject({
   flagId: z.uuid(),
   reason: adminReason,
   idempotencyKey,
@@ -148,7 +148,7 @@ export type AdminGenderFlagsDismissInput = z.infer<typeof adminGenderFlagsDismis
 // becomes the other one, the server's reading of the flag (no administrator types a gender, the
 // R-GENDER-6 CI test). It answers how many confirmed enrollments it ended (never restorable,
 // DEC-69). ⚠️ Irreversible ends.
-export const adminGenderFlagsCorrectInput = z.object({
+export const adminGenderFlagsCorrectInput = z.strictObject({
   flagId: z.uuid(),
   reason: adminReason,
   idempotencyKey,
@@ -167,7 +167,7 @@ export type AdminGenderFlagsCorrectOutput = z.infer<typeof adminGenderFlagsCorre
 // applicant, refused CONFLICT `applicant_note_required` otherwise, writing nothing. Never a gender:
 // the declared gender becomes the other one, the server's reading of the flag. It answers nothing.
 // ⚠️ A ban, liftable with every pairing checked against the corrected genders (DEC-69).
-export const adminGenderFlagsFraudBanInput = z.object({
+export const adminGenderFlagsFraudBanInput = z.strictObject({
   flagId: z.uuid(),
   reason: adminReason,
   applicantNote: adminReason.optional(),

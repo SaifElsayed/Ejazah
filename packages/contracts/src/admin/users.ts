@@ -27,7 +27,7 @@ import { monitorParty } from './sessions.js';
 /** A page of the list starts after this user; users are listed newest first by their time-ordered id. */
 export const usersListCursor = z.uuid();
 
-export const usersListInput = z.object({
+export const usersListInput = z.strictObject({
   /** The start of the user's display name, folded (R-203). */
   name: adminSearch.optional(),
   cursor: usersListCursor.optional(),
@@ -49,7 +49,7 @@ export const usersListOutput = z.object({
   nextCursor: usersListCursor.optional(),
 });
 
-export const usersGetInput = z.object({ targetUserId: z.uuid() });
+export const usersGetInput = z.strictObject({ targetUserId: z.uuid() });
 
 /** The profile details FR-ADMIN-4 names, as admin-surface.md reads them: no document, photo or date of birth. */
 export const userProfile = z.object({
@@ -174,7 +174,7 @@ export const usersGetOutput = z.object({
 // administrator's idempotency key and answers nothing. `NOT_FOUND` for an unknown or already deleted
 // account. It is the person's own deletion without the re-authentication and without T080's refusal
 // for an ongoing enrollment, so the enrollments end as FR-AUTH-14 says for this case.
-export const usersDeleteInput = z.object({
+export const usersDeleteInput = z.strictObject({
   targetUserId: z.uuid(),
   reason: adminReason,
   idempotencyKey,
@@ -196,7 +196,7 @@ export type UserKeptData = z.infer<typeof userKeptData>;
 // nothing; audited `user.certificate_name_set` with no name in the entry. The person is
 // `targetUserId`, as `users.delete`'s is (a `userId` key is refused in any input, R-GENDER-4).
 // `NOT_FOUND` for an unknown or deleted account, or one that is not a student's.
-export const usersSetCertificateNameInput = z.object({
+export const usersSetCertificateNameInput = z.strictObject({
   targetUserId: z.uuid(),
   name: certificateName,
   reason: adminReason,

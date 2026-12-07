@@ -24,9 +24,11 @@ const ROW = {
 describe('ijazahs.barred (admin-surface.md, Q-P2 (b))', () => {
   it('takes an optional bar id as its cursor, nothing else', () => {
     expect(adminIjazahsBarredInput.parse({})).toEqual({});
-    expect(adminIjazahsBarredInput.parse({ cursor: BAR, status: 'lifted' })).toEqual({
-      cursor: BAR,
-    });
+    expect(adminIjazahsBarredInput.parse({ cursor: BAR })).toEqual({ cursor: BAR });
+    // 002:T154: anything else is refused, where it was dropped.
+    expect(adminIjazahsBarredInput.safeParse({ cursor: BAR, status: 'lifted' }).success).toBe(
+      false,
+    );
   });
 
   it('refuses a cursor that is not a bar id', () => {

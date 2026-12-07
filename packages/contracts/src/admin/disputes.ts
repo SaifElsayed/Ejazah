@@ -20,7 +20,7 @@ export const disputesListCursor = z
   .string()
   .regex(/^(open|closed):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
 
-export const disputesListInput = z.object({ cursor: disputesListCursor.optional() });
+export const disputesListInput = z.strictObject({ cursor: disputesListCursor.optional() });
 
 /** Who raised a session dispute: one of the session's two parties. */
 export const disputeRaisedBy = z.enum(['student', 'teacher']);
@@ -45,7 +45,7 @@ export const disputesListOutput = z.object({
   nextCursor: disputesListCursor.optional(),
 });
 
-export const disputesGetInput = z.object({ disputeId: z.uuid() });
+export const disputesGetInput = z.strictObject({ disputeId: z.uuid() });
 
 /** The six resolutions of a session dispute (R-308). */
 export const disputeResolution = z.enum([
@@ -103,7 +103,7 @@ export const disputesGetOutput = z.object({
  * standing action reaches (`party`); each is required for its resolution.
  */
 export const disputesResolveInput = z
-  .object({
+  .strictObject({
     disputeId: z.uuid(),
     resolution: disputeResolution,
     consumed: z.boolean().optional(),
@@ -132,7 +132,7 @@ export const disputesResolveOutput = z.object({ disputeId: z.uuid(), sessionStat
 // revision»; admin-surface.md, `disputes.revise`): the session's outcome revised after a ruling,
 // inside the dispute window and before any remedy; the ruling itself is never rewritten. Keyed by
 // `idempotencyKey` (scope `disputes.revise`).
-export const disputesReviseInput = z.object({
+export const disputesReviseInput = z.strictObject({
   disputeId: z.uuid(),
   outcome: adminOutcome,
   reason: adminReason,
@@ -166,7 +166,7 @@ export type DisputesReviseOutput = z.infer<typeof disputesReviseOutput>;
 // «The administrator's read»; admin-surface.md, `disputes.heldFiles` and `disputes.heldFileLink`): a
 // deleted party's held files, read inside an open dispute, case or complaint of the enrollment. The
 // list is metadata only, never a link or a storage key; a file is named by its `fileRef`.
-export const disputesHeldFilesInput = z.object({ disputeId: z.uuid() });
+export const disputesHeldFilesInput = z.strictObject({ disputeId: z.uuid() });
 
 /** `document:<documentId>` or `photo:<userId>`, as the list answers it (U4). */
 export const heldFileRef = z
@@ -191,7 +191,7 @@ export const disputesHeldFilesOutput = z.object({ files: z.array(heldFile) });
  * Any text up to its bound: a reference of neither form is answered `NOT_FOUND`, as a file not
  * held is, never told apart by its shape.
  */
-export const disputesHeldFileLinkInput = z.object({
+export const disputesHeldFileLinkInput = z.strictObject({
   disputeId: z.uuid(),
   fileRef: z.string().min(1).max(100),
 });
@@ -207,7 +207,10 @@ export type DisputesHeldFileLinkOutput = z.infer<typeof disputesHeldFileLinkOutp
 // T040 of specs/004-sessions (FR-475, FR-480; research R-314; admin-surface.md, `disputes.chat`): the
 // enrollment's chat, read by an administrator while a dispute of it is open, the page as `chat.list`
 // answers it with each sender named by its role in place of `mine`.
-export const disputesChatInput = z.object({ disputeId: z.uuid(), cursor: z.uuid().optional() });
+export const disputesChatInput = z.strictObject({
+  disputeId: z.uuid(),
+  cursor: z.uuid().optional(),
+});
 
 export const disputeChatMessage = chatMessage
   .omit({ mine: true })

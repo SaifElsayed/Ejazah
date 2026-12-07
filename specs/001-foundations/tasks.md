@@ -29,11 +29,11 @@ Three applications from one monorepo, per plan.md: `apps/mobile/`, `apps/admin/`
 
 **Purpose**: The workspace every later task is written inside.
 
-- [x] T001 Create pnpm workspace root with `pnpm-workspace.yaml` and root `package.json` declaring the scripts named in quickstart.md
-- [x] T002 [P] Create strict TypeScript base config in `packages/config/tsconfig.base.json` with `strict` and `noUncheckedIndexedAccess` enabled per research R-2
-- [x] T003 [P] Create formatter config in `packages/config/prettier.config.js`
-- [x] T004 [P] Create base ESLint config in `packages/config/eslint.base.js`, wired to consume the internal plugin added in T034
-- [x] T005 [P] Create shared test-runner config in `packages/config/vitest.base.ts` with per-path coverage thresholds left empty for now, filled in T086
+- [x] T001 Create pnpm workspace root with `pnpm-workspace.yaml` and root `package.json` declaring the scripts named in quickstart.md — done 2026-09-06
+- [x] T002 [P] Create strict TypeScript base config in `packages/config/tsconfig.base.json` with `strict` and `noUncheckedIndexedAccess` enabled per research R-2 — done 2026-09-06
+- [x] T003 [P] Create formatter config in `packages/config/prettier.config.js` — done 2026-09-06
+- [x] T004 [P] Create base ESLint config in `packages/config/eslint.base.js`, wired to consume the internal plugin added in T034 — done 2026-09-06
+- [x] T005 [P] Create shared test-runner config in `packages/config/vitest.base.ts` with per-path coverage thresholds left empty for now, filled in T086 — done 2026-09-06
 - [x] T006 [P] Scaffold the user application at `apps/mobile/` with the route-group tree (`src/app/(auth)`, `(student)`, `(teacher)`) and empty `src/features/{student,teacher,shared}/` — done 2026-09-06
 - [x] T007 [P] Scaffold the administrator application at `apps/admin/` with `src/` and its build config — done 2026-09-06
 - [x] T008 [P] Scaffold the backend at `apps/api/` with `src/main.ts` and `src/worker.ts` entrypoints sharing `src/modules/` — done 2026-09-06
@@ -589,7 +589,7 @@ Three applications from one monorepo, per plan.md: `apps/mobile/`, `apps/admin/`
   >
   > The spec now has 36 cases, adding the mobile, admin, identity and lint-rule paths that are not guarded, a booking file named for gender that is, and the README case.
 - [x] T164 Act on T129's findings, in two parts. Code: the `dev` script of `apps/api/package.json` runs `tsc-watch --build`, which builds the referenced packages before the API starts, so `pnpm dev` starts it on a fresh checkout (quickstart §1, SC-001). Document: the two hand-run examples of quickstart §4 lint the `tests/violations/fixtures/` files that cross the role wall and add two piaster amounts, with `--no-ignore`, because mobile feature files arrive with Phase 1 (T129 findings F1 to F3; owner's decision 2026-10-12) — done 2026-10-12
-- [x] T165 Amend `.specify/memory/constitution.md` to 2.4.0, a MINOR amendment with no ADR because no prohibition is weakened. It applies the corrections that T130's register classifies:
+- [x] T165 Amend `.specify/memory/constitution.md` to 2.4.0, a MINOR amendment with no ADR because no prohibition is weakened. It applies the corrections that T130's register classifies — done 2026-10-12:
   - **Map rows aligned to their rule cells**: R-SEC-1 out of the lint row; R-SEC-10 tagged `REVIEW`; the `RT` tier defined as a runtime guard wherever the caller kinds or the jobs hold it; the CI row split by the phase that builds each gate; R-API-13 without "disbursement".
   - **Tiers claimed without a mechanism, corrected**: R-TIME-3 and R-DB-8 to `CI` (the schema gate); R-SEC-1 without GitHub push protection; R-PROC-11 to `LINT` (table ownership) and `REVIEW`; R-SEC-8's `DB` half to the ERD and `REVIEW`; R-MOBILE-13 built in Phase 1, still `CI`.
   - **A mechanism a cell omitted**: R-DB-4's schema gate, added as `CI`.

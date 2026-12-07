@@ -123,6 +123,9 @@ async function dialog(title: string) {
 }
 
 const type = (field: HTMLElement, value: string) => fireEvent.change(field, { target: { value } });
+/** The current code of one's own second factor, typed in a dialog (T149). */
+const typeCode = (within_: Awaited<ReturnType<typeof dialog>>, code: string) =>
+  type(within_.getByLabelText(tr('admin.common.a11y.digit1')), code);
 
 describe('AdminAdmins (FR-174)', () => {
   it('draws the active administrators in both languages: the table and its footer', async () => {
@@ -179,6 +182,24 @@ describe('AdminAdmins (FR-174)', () => {
         page: 1,
       }),
     );
+  });
+
+  // 002:T154: what empties the last page (a decision, another administrator) leaves no page behind it.
+  it('goes back to the last page when the one it is on is past it (T154)', async () => {
+    const api = fakeApi();
+    api.admins.list.query.mockImplementation(async (input) => {
+      const { page } = input as { page: number };
+      return page === 3
+        ? { rows: [], total: 2, pageSize: 1 }
+        : { rows: [other], total: 3, pageSize: 1 };
+    });
+    open(api);
+    await screen.findByText(other.email);
+    fireEvent.click(screen.getByRole('button', { name: '3' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '2' }).getAttribute('aria-current')).toBe('page'),
+    );
+    expect(screen.getByText(other.email)).toBeTruthy();
   });
 
   it('opens another administrator’s detail with the two actions, in both languages', async () => {
@@ -258,6 +279,9 @@ describe('the dialogs (FR-173, FR-174)', () => {
     expect((send as HTMLButtonElement).disabled).toBe(true);
     type(adding.getByLabelText(ar('admin.dialogs.addAdmin.name')), '  هالة فؤاد ');
     type(adding.getByLabelText(ar('admin.dialogs.addAdmin.workEmail')), ' hala@example.com ');
+    // T149: for a current code of one's own second factor.
+    expect((send as HTMLButtonElement).disabled).toBe(true);
+    typeCode(adding, '123456');
     fireEvent.click(send);
     expect(await adding.findByText(ar('admin.dialogs.addAdmin.emailTaken'))).toBeTruthy();
     fireEvent.click(send);
@@ -265,6 +289,7 @@ describe('the dialogs (FR-173, FR-174)', () => {
       expect(api.admins.add.mutate).toHaveBeenLastCalledWith({
         displayName: 'هالة فؤاد',
         email: 'hala@example.com',
+        code: '123456',
       }),
     );
     await waitFor(() =>
@@ -286,11 +311,15 @@ describe('the dialogs (FR-173, FR-174)', () => {
     const confirm = resetting.getByRole('button', { name: ar('admin.dialogs.mfaReset.confirm') });
     expect((confirm as HTMLButtonElement).disabled).toBe(true);
     type(resetting.getByLabelText(ar('admin.dialogs.mfaReset.reasonLabel')), 'فقد هاتفه');
+    // T149: for a current code of one's own second factor.
+    expect((confirm as HTMLButtonElement).disabled).toBe(true);
+    typeCode(resetting, '123456');
     fireEvent.click(confirm);
     await waitFor(() =>
       expect(api.admins.resetMfa.mutate).toHaveBeenCalledWith({
         adminId: OTHER,
         reason: 'فقد هاتفه',
+        code: '123456',
       }),
     );
   });
@@ -310,16 +339,80 @@ describe('the dialogs (FR-173, FR-174)', () => {
       disabling.getByLabelText(ar('admin.dialogs.confirm.disableAdmin.reasonLabel')),
       'ترك الفريق',
     );
-    fireEvent.click(
-      disabling.getByRole('button', { name: ar('admin.dialogs.confirm.disableAdmin.confirm') }),
-    );
+    const confirm = disabling.getByRole('button', {
+      name: ar('admin.dialogs.confirm.disableAdmin.confirm'),
+    });
+    // T149: for a current code of one's own second factor.
+    expect((confirm as HTMLButtonElement).disabled).toBe(true);
+    typeCode(disabling, '123456');
+    fireEvent.click(confirm);
     await waitFor(() =>
       expect(api.admins.disable.mutate).toHaveBeenCalledWith({
         adminId: OTHER,
         reason: 'ترك الفريق',
+        code: '123456',
       }),
     );
   });
+
+  it.each([
+    [
+      'add',
+      'admin.dialogs.addAdmin.send',
+      async () => {
+        await screen.findByText(other.email);
+        fireEvent.click(screen.getByRole('button', { name: ar('admin.admins.add') }));
+        const adding = await dialog(ar('admin.dialogs.addAdmin.title'));
+        type(adding.getByLabelText(ar('admin.dialogs.addAdmin.name')), 'هالة فؤاد');
+        type(adding.getByLabelText(ar('admin.dialogs.addAdmin.workEmail')), 'hala@example.com');
+        return adding;
+      },
+    ],
+    [
+      'resetMfa',
+      'admin.dialogs.mfaReset.confirm',
+      async () => {
+        const detail = await select(other.displayName);
+        fireEvent.click(detail.getByRole('button', { name: ar('admin.admins.detail.resetMfa') }));
+        const resetting = await dialog(
+          ar('admin.dialogs.mfaReset.title', { name: other.displayName }),
+        );
+        type(resetting.getByLabelText(ar('admin.dialogs.mfaReset.reasonLabel')), 'فقد هاتفه');
+        return resetting;
+      },
+    ],
+    [
+      'disable',
+      'admin.dialogs.confirm.disableAdmin.confirm',
+      async () => {
+        const detail = await select(other.displayName);
+        fireEvent.click(detail.getByRole('button', { name: ar('admin.admins.detail.disable') }));
+        const disabling = await dialog(
+          ar('admin.dialogs.confirm.disableAdmin.title', { name: other.displayName }),
+        );
+        type(
+          disabling.getByLabelText(ar('admin.dialogs.confirm.disableAdmin.reasonLabel')),
+          'ترك الفريق',
+        );
+        return disabling;
+      },
+    ],
+  ] as const)(
+    '%s says a wrong code in place, and stays open (T149)',
+    async (action, confirm, fill) => {
+      const { api } = open();
+      api.admins[action].mutate.mockRejectedValue(refusal('CODE_INVALID'));
+      const opened = await fill();
+      expect(opened.getByText(ar('admin.admins.recovery.codeLabel'))).toBeTruthy();
+      typeCode(opened, '000000');
+      fireEvent.click(opened.getByRole('button', { name: ar(confirm) }));
+      expect(await opened.findByText(ar('admin.admins.recovery.codeInvalid'))).toBeTruthy();
+      expect(opened.queryByText(ar('admin.dialogs.submitError'))).toBeNull();
+      // The next code clears what the last one was told.
+      typeCode(opened, '111111');
+      expect(opened.queryByText(ar('admin.admins.recovery.codeInvalid'))).toBeNull();
+    },
+  );
 
   it('makes new recovery codes for a current code, and shows them once (T096)', async () => {
     const { api } = open();
@@ -374,6 +467,7 @@ describe('T058: RATE_LIMITED on the administrators', () => {
     const adding = await dialog(ar('admin.dialogs.addAdmin.title'));
     type(adding.getByLabelText(ar('admin.dialogs.addAdmin.name')), 'هالة فؤاد');
     type(adding.getByLabelText(ar('admin.dialogs.addAdmin.workEmail')), 'hala@example.com');
+    typeCode(adding, '123456');
     fireEvent.click(adding.getByRole('button', { name: ar('admin.dialogs.addAdmin.send') }));
     expect(await adding.findByText(ar('admin.common.rateLimited'))).toBeTruthy();
     expect(adding.queryByText(ar('admin.dialogs.submitError'))).toBeNull();

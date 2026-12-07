@@ -7,7 +7,7 @@ import { z } from 'zod';
 
 import { adminReason } from './admins.js';
 
-export const documentsLinkInput = z.object({ documentId: z.uuid() });
+export const documentsLinkInput = z.strictObject({ documentId: z.uuid() });
 
 export const documentsLinkOutput = z.object({
   url: z.url(),
@@ -16,15 +16,18 @@ export const documentsLinkOutput = z.object({
 });
 
 /** `targetUserId`: the person the request is for (a field named `userId` is refused in an input, R-GENDER-4). */
-export const usersRequireIdentityInput = z.object({ targetUserId: z.uuid(), reason: adminReason });
+export const usersRequireIdentityInput = z.strictObject({
+  targetUserId: z.uuid(),
+  reason: adminReason,
+});
 
-export const documentsAcceptInput = z.object({
+export const documentsAcceptInput = z.strictObject({
   requestId: z.uuid(),
   /** The reviewer's own note; it reaches the audit log. */
   note: adminReason.optional(),
 });
 
-export const documentsRequestAnotherInput = z.object({
+export const documentsRequestAnotherInput = z.strictObject({
   requestId: z.uuid(),
   /** What the person must send instead; it becomes the request's reason they read. */
   note: adminReason,

@@ -149,6 +149,12 @@ const rateLimiter = createRateLimiter({
   encryptionKey: config.ENCRYPTION_KEY,
 });
 
+// The process's single-use marks (002:T047), in the same Redis; closed with the limiter (002:T154).
+const marks = createRedisSingleUseMarks({
+  redisUrl: config.REDIS_URL,
+  onError: (error) => log.warn({ err: error }, 'Single-use marks unreachable'),
+});
+
 // Every administrative call runs in one transaction and writes its audit record there, through the
 // admin module's writer (T108, FR-049); the process refuses to start without one, so no
 // administrative route exists around it.
@@ -338,10 +344,7 @@ const services = {
       live: liveBus,
       // 002:T173 (SRS §3.14, DEC-100): the failed one-time codes' cap, on the process's limiter.
       failedCodes: rateLimiter,
-      marks: createRedisSingleUseMarks({
-        redisUrl: config.REDIS_URL,
-        onError: (error) => log.warn({ err: error }, 'Single-use marks unreachable'),
-      }),
+      marks,
       signIn: ports.signIn,
       email: ports.email,
       storage: ports.storage,
@@ -797,12 +800,18 @@ log.info({ port: config.PORT }, 'Listening');
 // Once, however many signals arrive: every live stream ended first (T063, FR-429, the owner's
 // hard condition: `server.close()` would wait on an open stream), then the application stops
 // listening and closes (Nest's shutdown hooks hear it), then the queue when an add opened it
-// (T067, T038), then the database; exit 0 when all closed, 1 when any failed (T173).
+// (T067, T038), then the rate limiter's and the marks' Redis clients (002:T154), then the database;
+// exit 0 when all closed, 1 when any failed (T173).
 onShutdown(
   apiStopSequence({
     live: liveRegistry,
     application,
-    afterwards: [() => jobQueue?.close(), () => closeDatabase(database)],
+    afterwards: [
+      () => jobQueue?.close(),
+      () => rateLimiter.close(),
+      () => marks.close(),
+      () => closeDatabase(database),
+    ],
   }),
   { log },
 );

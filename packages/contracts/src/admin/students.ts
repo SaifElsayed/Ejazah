@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { idempotencyKey } from '../idempotency-key.js';
 import { adminReason } from './admins.js';
 
-export const studentsActionInput = z.object({ studentUserId: z.uuid(), reason: adminReason });
+export const studentsActionInput = z.strictObject({ studentUserId: z.uuid(), reason: adminReason });
 
 // T072 of specs/004-sessions (FR-502; SRS FR-ADMIN-5 as amended, DEC-66, DEC-69; admin-surface.md,
 // `students.liftBan`, `teachers.liftBan`, `teachers.liftRevocation`): a ban or a revocation lifted,
@@ -55,7 +55,7 @@ export const banLiftRefusalCause = z.enum(['not_banned', 'not_revoked', 'restore
 /** What a lift answers: each enrollment the ban or the revocation closed, in id order. */
 export const banLiftOutput = z.object({ enrollments: z.array(banLiftEnrollment) });
 
-export const studentsLiftBanInput = z.object({
+export const studentsLiftBanInput = z.strictObject({
   studentUserId: z.uuid(),
   reason: adminReason,
   idempotencyKey,

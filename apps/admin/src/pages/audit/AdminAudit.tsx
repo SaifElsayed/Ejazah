@@ -26,6 +26,7 @@ import {
 import { useLocale, useT } from '../../i18n';
 import { errorMessageKey } from '../../lib/error-message';
 import { cityName, dayMonth, timeOfDay } from '../../lib/format';
+import { keepPageWithin } from '../../lib/page-within';
 import { daysBefore, panelTimeZone, todayIn } from '../../lib/zone';
 import { useSettled } from '../applications/queries';
 import { actionText, targetHref, targetText } from './actions';
@@ -61,6 +62,7 @@ export function AdminAudit() {
   }
 
   const listed = list.data;
+  keepPageWithin(page, setPage, listed);
   const loadFailure = errorMessageKey(list.error, 'admin.common.loadError.text');
   const city = cityName(zone, locale);
   const table =

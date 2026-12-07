@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { Platform } from 'react-native';
 
-import { nativeIdentity } from './providers';
+import { emailClaimOf, nativeIdentity } from './providers';
 
 const mockGoogleIdSignIn = jest.fn<(webClientId: string, nonce: string) => Promise<unknown>>();
 const mockGoogleIdSignOut = jest.fn<() => Promise<void>>();
@@ -191,6 +191,34 @@ describe('signOutProviders: the Google SDK signed out with the app (B50 T148)', 
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn.mock.calls[0]).toEqual([expect.any(String)]);
     expect(String(warn.mock.calls[0]?.[0])).not.toMatch(/id-token-1|amal@example\.com/);
+  });
+});
+
+// 002:T154: the address shown on onboarding, read from the token Apple answered.
+describe('emailClaimOf: the address a token carries', () => {
+  const tokenOf = (payload: unknown) =>
+    `h.${Buffer.from(JSON.stringify(payload)).toString('base64url')}.s`;
+
+  it('reads the address', () => {
+    expect(emailClaimOf(tokenOf({ sub: '1', email: 'amal@example.com' }))).toBe('amal@example.com');
+  });
+
+  it('reads a payload whose encoding holds the two characters base64url alone has', () => {
+    const token = tokenOf({ a: '???>>>', email: 'amal@example.com' });
+    expect(token.split('.')[1]).toMatch(/-/);
+    expect(token.split('.')[1]).toMatch(/_/);
+    expect(emailClaimOf(token)).toBe('amal@example.com');
+  });
+
+  it.each([
+    ['no payload', 'token'],
+    ['a payload that is not base64', 'h.%%%.s'],
+    ['a payload that is not JSON', `h.${Buffer.from('not json').toString('base64url')}.s`],
+    ['a payload that is null', tokenOf(null)],
+    ['no address', tokenOf({ sub: '1' })],
+    ['an address that is not text', tokenOf({ email: 7 })],
+  ])('answers nothing for %s', (_case, token) => {
+    expect(emailClaimOf(token)).toBeUndefined();
   });
 });
 

@@ -355,6 +355,24 @@ describe('AdminAudit (FR-175)', () => {
     await waitFor(() => expect(currentPath()).toBe(`/payments?payment=${ORDER}`));
   });
 
+  // 002:T154: what empties the last page (a decision, another administrator) leaves no page behind it.
+  it('goes back to the last page when the one it is on is past it (T154)', async () => {
+    const api = fakeApi();
+    api.audit.list.query.mockImplementation(async (input) => {
+      const { page } = input as { page: number };
+      return page === 3
+        ? { rows: [], total: 2, pageSize: 1 }
+        : { rows: [suspended], total: 3, pageSize: 1 };
+    });
+    open(api);
+    await screen.findByText(suspended.reason);
+    fireEvent.click(screen.getByRole('button', { name: '3' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '2' }).getAttribute('aria-current')).toBe('page'),
+    );
+    expect(screen.getByText(suspended.reason)).toBeTruthy();
+  });
+
   it('says an empty period, an empty log, and a log that could not be read', async () => {
     const api = fakeApi();
     api.audit.list.query.mockResolvedValue({ rows: [], total: 0, pageSize: 25 });
@@ -979,6 +997,20 @@ describe('006:T045: the time requests’ actions by name', () => {
   );
 });
 
+// 002:T149: the sign-in's own entries, on the administrator's account.
+describe('002:T149: the sign-in’s actions by name', () => {
+  it.each([
+    ['admin.locked_out', 'قفل حساب مشرف مؤقتًا', 'Administrator account locked for a while'],
+    ['admin.mfa_enrolled', 'إعداد التحقق بخطوتين', 'Two-step verification set up'],
+    ['admin.password_set', 'تعيين كلمة المرور', 'Password set'],
+    ['admin.recovery_code_used', 'الدخول برمز استرداد', 'Sign-in with a recovery code'],
+    ['admin.sign_in_failed', 'محاولة دخول مرفوضة', 'Sign-in refused'],
+  ] as const)('%s reads «%s» and "%s", never the stored code', (action, arText, enText) => {
+    expect(actionText(action, (key: MessageKey) => translate('ar', key))).toBe(arText);
+    expect(actionText(action, (key: MessageKey) => translate('en', key))).toBe(enText);
+  });
+});
+
 // 006:T031, T032 (B-FA; lane a's Q-a4, the owner's «موافق», 2026-12-01): the new entries' `after`
 // fields in words, in both languages. An excused release's `cap_piasters` reads as the cap then, in
 // pounds; a free offer's track, period, end reason and instants in words, its numbers with 0 as «no
@@ -1156,6 +1188,46 @@ describe('006:T031, T032: the free offers’ and the excused release’s fields 
         for (const raw of ['admin_returned', 'freeReturnReason', RETURNED_AT]) {
           expect(detail.queryByText(raw)).toBeNull();
         }
+      },
+    );
+  });
+
+  // 002:T149: the sign-in's entries' fields.
+  it.each([
+    ['disabled', 'admin.audit.values.signInFailure.disabled'],
+    ['locked', 'admin.audit.values.signInFailure.locked'],
+    ['password_not_set', 'admin.audit.values.signInFailure.passwordNotSet'],
+    ['wrong_code', 'admin.audit.values.signInFailure.wrongCode'],
+    ['wrong_password', 'admin.audit.values.signInFailure.wrongPassword'],
+    ['wrong_recovery_code', 'admin.audit.values.signInFailure.wrongRecoveryCode'],
+    ['wrong_setup_code', 'admin.audit.values.signInFailure.wrongSetupCode'],
+  ] as const)('admin.sign_in_failed reads the cause %s in words (T149)', async (cause, key) => {
+    await inBothLocales(
+      () => openWith('admin.sign_in_failed', { after: { cause } }),
+      async (t) => {
+        const detail = await detailIn(t);
+        expect(await detail.findByText(t(key))).toBeTruthy();
+        expect(detail.getByText(t('admin.audit.fields.cause'))).toBeTruthy();
+        expect(detail.queryByText(cause)).toBeNull();
+      },
+    );
+  });
+
+  it('admin.locked_out reads until when, and admin.recovery_code_used the codes left (T149)', async () => {
+    await inBothLocales(
+      () => openWith('admin.locked_out', { after: { lockedUntilAt: RETURNED_AT } }),
+      async (t, locale) => {
+        const detail = await detailIn(t);
+        expect(await detail.findByText(instantOf(t, locale, RETURNED_AT))).toBeTruthy();
+        expect(detail.getByText(t('admin.audit.fields.lockedUntilAt'))).toBeTruthy();
+      },
+    );
+    await inBothLocales(
+      () => openWith('admin.recovery_code_used', { after: { remainingCodes: 8 } }),
+      async (t) => {
+        const detail = await detailIn(t);
+        expect(await detail.findByText('8')).toBeTruthy();
+        expect(detail.getByText(t('admin.audit.fields.remainingCodes'))).toBeTruthy();
       },
     );
   });
