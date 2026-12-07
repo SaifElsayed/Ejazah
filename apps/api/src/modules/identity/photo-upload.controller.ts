@@ -87,6 +87,7 @@ export function photoUploadRoute({
   turns = new PhotoTurns({ atOnce: PHOTOS_PROCESSED_AT_ONCE, waitMs: PHOTO_TURN_WAIT_MS }),
   ...dependencies
 }: PhotoUploadDependencies): NodeHandler {
+  const { log } = dependencies;
   return uploadRoute(dependencies, {
     kindOf: () => 'photo' as const,
     refuses: ['suspended', 'banned'],
@@ -96,8 +97,16 @@ export function photoUploadRoute({
       const key = `photos/${uploader.userId}/${randomUUID()}.${extension}`;
       await storage.put(key, stored, type);
       const previous = await users.replacePhotoKey(uploader.userId, key);
-      if (previous !== null && previous !== key)
-        await storage.remove(previous).catch(() => undefined);
+      if (previous !== null && previous !== key) {
+        await storage.remove(previous).catch((error: unknown) => {
+          // T150: no row names the file any more, so the account's deletion never erases it; named
+          // by its owner alone, never its key (R-SEC-2).
+          log.warn(
+            { userId: uploader.userId, reason: error instanceof Error ? error.name : 'unknown' },
+            'A replaced photo could not be removed from storage',
+          );
+        });
+      }
       const ttl = await settings.read(DOCUMENT_LINK_TTL_SETTING, documentLinkTtl);
       return { photoUrl: await storage.temporaryLink(key, ttl) };
     },

@@ -187,6 +187,7 @@ export function createDocumentsUploadRoute({
 export {
   type DocumentReferences,
   type UnreferencedDocument,
+  type UnreferencedDocumentPage,
   UnreferencedDocuments,
 } from './unreferenced-documents.js';
 

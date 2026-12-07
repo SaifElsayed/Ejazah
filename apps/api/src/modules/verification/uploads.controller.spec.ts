@@ -6,7 +6,7 @@
 // cipher and a recorded documents writer: what is proved is the ownership, the kinds and that the
 // key reaches the row encrypted, not Postgres.
 import type { INestApplication } from '@nestjs/common';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApplication } from '../../app.module.js';
 import { ColumnCipher } from '../../platform/crypto/encryption.js';
 import { RateLimiter } from '../../platform/guards/rate-limit.guard.js';
@@ -85,7 +85,11 @@ const services = {
   certification: unusedCertificationServices,
   moderation: unusedModerationServices,
 };
-const log = createLogger({ level: 'info', destination: { write: () => undefined } });
+const lines: string[] = [];
+const log = createLogger({
+  level: 'info',
+  destination: { write: (line: string) => void lines.push(line) },
+});
 const cipher = new ColumnCipher(Buffer.alloc(32, 9).toString('base64'));
 const storage = storageStub();
 
@@ -228,6 +232,28 @@ describe('POST /uploads/documents (T024, FR-151)', () => {
     expect(after).toEqual(['put', 'remove']);
     const [put, remove] = storage.calls.slice(before);
     expect(remove?.args[0]).toBe(put?.args[0]);
+  });
+});
+
+describe('a clean-up of storage that fails (T150)', () => {
+  it('logs the document left in storage by its ids, never its key, and still answers the internal error', async () => {
+    failInsert = true;
+    const remove = vi.spyOn(storage, 'remove').mockRejectedValue(new Error('storage unreachable'));
+    try {
+      const response = await upload('identity', pdfBytes());
+      expect(response.status).toBe(500);
+      const [, key] =
+        /documents\/([0-9a-f-]{36})\.pdf/.exec(String(remove.mock.calls[0]?.[0])) ?? [];
+      const left = lines.filter((line) => line.includes('could not be removed from storage'));
+      expect(left).toHaveLength(1);
+      expect(JSON.parse(left[0] ?? '{}')).toMatchObject({
+        documentId: key,
+        userId: session.userId,
+      });
+      expect(left[0]).not.toContain('.pdf');
+    } finally {
+      remove.mockRestore();
+    }
   });
 });
 

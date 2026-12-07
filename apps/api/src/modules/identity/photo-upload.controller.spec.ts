@@ -128,7 +128,11 @@ const services = {
   certification: unusedCertificationServices,
   moderation: unusedModerationServices,
 };
-const log = createLogger({ level: 'info', destination: { write: () => undefined } });
+const lines: string[] = [];
+const log = createLogger({
+  level: 'info',
+  destination: { write: (line: string) => void lines.push(line) },
+});
 const storage = storageStub();
 
 const photoKeys = new Map<string, string>();
@@ -327,6 +331,23 @@ describe('POST /uploads/photos (T024)', () => {
     expect(second).toMatch(/\.png$/);
     expect(storage.stored(first)).toBeUndefined();
     expect(storage.stored(second)).toBeDefined();
+  });
+
+  it('logs a replaced photo it cannot remove by its owner’s id, never its key, and still answers (T150)', async () => {
+    await upload(await jpeg());
+    const first = photoKeys.get(ACTIVE) ?? '';
+    lines.length = 0;
+    const remove = vi.spyOn(storage, 'remove').mockRejectedValue(new Error('storage unreachable'));
+    try {
+      expect((await upload(await png())).status).toBe(201);
+      expect(remove).toHaveBeenCalledWith(first);
+    } finally {
+      remove.mockRestore();
+    }
+    const left = lines.filter((line) => line.includes('could not be removed from storage'));
+    expect(left).toHaveLength(1);
+    expect(JSON.parse(left[0] ?? '{}')).toMatchObject({ userId: ACTIVE });
+    expect(left[0]).not.toContain('photos/');
   });
 
   it('admits JPEG and PNG only, decided by content', async () => {

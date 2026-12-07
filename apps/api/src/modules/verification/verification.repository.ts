@@ -433,12 +433,18 @@ export class VerificationRepository {
   }
 
   /**
-   * The documents uploaded before `uploadedBefore` that no verification request points at (T093);
-   * the other modules' pointers are theirs to read. A row whose key is gone holds no file (B16).
+   * A page of the documents uploaded before `uploadedBefore` that no verification request points at
+   * (T093), in id order after `after`, at most `limit` (T150); the other modules' pointers are
+   * theirs to read. A row whose key is gone holds no file (B16).
    */
-  async listWithoutRequestUploadedBefore(uploadedBefore: Date): Promise<StoredDocument[]> {
+  async listWithoutRequestUploadedBefore(
+    uploadedBefore: Date,
+    after: string | undefined,
+    limit: number,
+  ): Promise<StoredDocument[]> {
     const rows = await this.#database.verificationDocument.findMany({
       where: {
+        ...(after === undefined ? {} : { id: { gt: after } }),
         uploadedAt: { lt: uploadedBefore },
         verificationRequests: { none: {} },
         storageKeyEncrypted: { not: null },
@@ -447,6 +453,7 @@ export class VerificationRepository {
         keptAt: null,
       },
       orderBy: { id: 'asc' },
+      take: limit,
       select: { id: true, userId: true, storageKeyEncrypted: true },
     });
     return rows.flatMap(({ id, userId, storageKeyEncrypted }) =>

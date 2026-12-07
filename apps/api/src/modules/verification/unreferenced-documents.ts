@@ -12,6 +12,10 @@
 // module's row points at meanwhile is refused by its foreign key and answered false, its object
 // untouched; an object that cannot be removed rolls the deletion back, so the next run retries it.
 // The storage key is decrypted for the one `remove` and goes nowhere else (R-DB-8).
+//
+// T150: the sweep reads a page at a time, in id order after the last row read, the next page's
+// cursor taken before the other modules' pointers narrow the page; and the key is decrypted by the
+// removal, not by the read, so a document whose key cannot be read fails alone, never its page.
 import type { ColumnCipher } from '../../platform/crypto/encryption.js';
 import type { Database } from '../../platform/db/prisma.repository.js';
 import { transactionsOver } from '../../platform/db/transaction.repository.js';
@@ -28,10 +32,17 @@ export interface DocumentReferences {
   referencedAmong(documentIds: readonly string[]): Promise<ReadonlySet<string>>;
 }
 
-/** A document nothing points at, its storage key decrypted. */
+/** A document nothing points at, its storage key as its column holds it. */
 export interface UnreferencedDocument {
   readonly id: string;
-  readonly storageKey: string;
+  readonly storageKeyEncrypted: Uint8Array;
+}
+
+/** A page of them (T150). */
+export interface UnreferencedDocumentPage {
+  readonly documents: readonly UnreferencedDocument[];
+  /** The id the next page starts after; absent on the last page. */
+  readonly next?: string;
 }
 
 export interface UnreferencedDocumentsDependencies {
@@ -54,18 +65,28 @@ export class UnreferencedDocuments {
     this.#references = dependencies.references;
   }
 
-  /** The documents uploaded before `uploadedBefore` that nothing points at, keys decrypted. */
+  /**
+   * The documents uploaded before `uploadedBefore` that nothing points at, among the next `limit`
+   * candidates in id order after `after`.
+   */
   async listUnreferencedUploadedBefore(
     uploadedBefore: Date,
-  ): Promise<readonly UnreferencedDocument[]> {
-    const candidates = await this.#documents.listWithoutRequestUploadedBefore(uploadedBefore);
+    after: string | undefined,
+    limit: number,
+  ): Promise<UnreferencedDocumentPage> {
+    const candidates = await this.#documents.listWithoutRequestUploadedBefore(
+      uploadedBefore,
+      after,
+      limit,
+    );
     const pointed = await this.#pointedAmong(candidates.map(({ id }) => id));
-    return candidates
-      .filter(({ id }) => !pointed.has(id))
-      .map(({ id, storageKeyEncrypted }) => ({
-        id,
-        storageKey: this.#cipher.decrypt(storageKeyEncrypted, DOCUMENT_STORAGE_KEY_COLUMN, id),
-      }));
+    const last = candidates.length < limit ? undefined : candidates.at(-1)?.id;
+    return {
+      documents: candidates
+        .filter(({ id }) => !pointed.has(id))
+        .map(({ id, storageKeyEncrypted }) => ({ id, storageKeyEncrypted })),
+      ...(last === undefined ? {} : { next: last }),
+    };
   }
 
   /** Deletes the row while nothing points at it, the object removed inside the deletion. */
@@ -73,10 +94,15 @@ export class UnreferencedDocuments {
     document: UnreferencedDocument,
     removeObject: (storageKey: string) => Promise<void>,
   ): Promise<boolean> {
+    const storageKey = this.#cipher.decrypt(
+      document.storageKeyEncrypted,
+      DOCUMENT_STORAGE_KEY_COLUMN,
+      document.id,
+    );
     try {
       return await this.#transactions.run(async (tx) => {
         if (!(await deleteDocumentWithoutRequest(tx, document.id))) return false;
-        await removeObject(document.storageKey);
+        await removeObject(storageKey);
         return true;
       });
     } catch (error: unknown) {
