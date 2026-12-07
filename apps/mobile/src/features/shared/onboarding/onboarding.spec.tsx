@@ -67,13 +67,21 @@ jest.mock('../../../lib/formatters', () => {
   return { ...actual, nameOrder: jest.fn(actual.nameOrder) };
 });
 
-let mockWebView: { uri: string; onError?: () => void } | null = null;
+let mockWebView: {
+  uri: string;
+  onError?: () => void;
+  originWhitelist?: readonly string[];
+  onShouldStartLoadWithRequest?: (request: { url: string }) => boolean;
+} | null = null;
 jest.mock('react-native-webview', () => {
   const { createElement } = jest.requireActual<typeof import('react')>('react');
   const { Text } = jest.requireActual<typeof import('react-native')>('react-native');
   return {
-    WebView: (props: { source: { uri: string }; onError?: () => void }) => {
-      mockWebView = { uri: props.source.uri, ...(props.onError ? { onError: props.onError } : {}) };
+    WebView: ({
+      source,
+      ...props
+    }: Omit<NonNullable<typeof mockWebView>, 'uri'> & { source: { uri: string } }) => {
+      mockWebView = { ...props, uri: source.uri };
       return createElement(Text, null, 'web view');
     },
   };
@@ -756,6 +764,23 @@ describe('Terms', () => {
     await renderIn('ltr', <Terms />, 'dark');
     expect(mockWebView?.uri).toBe('https://api.test/terms?lang=en&theme=dark');
     setLocale('ar');
+  });
+
+  it('loads the API’s own pages only, whatever the page asks for (T152)', async () => {
+    await renderIn('rtl', <Terms />);
+    expect(mockWebView?.originWhitelist).toEqual(['https://api.test']);
+    const loads = (url: string) => mockWebView?.onShouldStartLoadWithRequest?.({ url });
+    expect(loads('https://api.test/terms?lang=ar&theme=light')).toBe(true);
+    // The list alone matches a prefix, so an origin that begins as the API's passes it.
+    for (const url of [
+      'https://api.test.evil.invalid/terms',
+      'https://api.test@evil.invalid/',
+      'http://api.test/terms',
+      'https://evil.invalid/',
+      'javascript:alert(1)',
+    ]) {
+      expect(loads(url)).toBe(false);
+    }
   });
 
   it('says a failed load with a retry', async () => {

@@ -1,8 +1,9 @@
 // T073 (FR-173, FR-174): the administrators' dialogs. Adding one by name and work address
 // (`AdminAddAdminDialog`), an address already taken said in place; resetting another's second factor
 // (`AdminMfaResetDialog`) and disabling another's account (`disableAdmin`), each with its effects
-// and a reason; and new recovery codes on one's own account for a current code of one's own second
-// factor (T096), shown once, the dialog closing once they are saved.
+// and a reason, each of the three for a current code of one's own second factor (T149), a wrong one
+// said in place; and new recovery codes on one's own account for a current code too (T096), shown
+// once, the dialog closing once they are saved.
 import { useState } from 'react';
 
 import { Banner, Dialog, Field, Icon, IconTile, Input, Otp } from '../../../design/components';
@@ -30,19 +31,46 @@ function Effects({ effects }: { readonly effects: readonly (readonly [IconName, 
   );
 }
 
+/** What a refusal of an action that takes a current code says: a wrong or spent code by its own words. */
+function refusalText(error: unknown): ErrorMessage {
+  return errorCodeOf(error) === 'CODE_INVALID'
+    ? { key: 'admin.admins.recovery.codeInvalid' }
+    : errorMessageKey(error, 'admin.dialogs.submitError');
+}
+
+/** The current code of one's own second factor (T096, T149). */
+function CodeField({
+  code,
+  onChange,
+  error,
+}: {
+  readonly code: string;
+  readonly onChange: (code: string) => void;
+  readonly error: boolean;
+}) {
+  const t = useT();
+  return (
+    <div className="field">
+      <span className="field__label">{t('admin.admins.recovery.codeLabel')}</span>
+      <Otp value={code} onChange={onChange} error={error} />
+    </div>
+  );
+}
+
 export function AddAdminDialog({ onClose }: { readonly onClose: () => void }) {
   const t = useT();
   const { add } = useAdminActions();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [code, setCode] = useState('');
   const [refused, setRefused] = useState<ErrorMessage | null>(null);
   const [taken, setTaken] = useState(false);
-  const ready = name.trim() !== '' && email.trim() !== '';
+  const ready = name.trim() !== '' && email.trim() !== '' && code.length === CODE_LENGTH;
   const send = () => {
     setRefused(null);
     setTaken(false);
     add.mutate(
-      { displayName: name.trim(), email: email.trim() },
+      { displayName: name.trim(), email: email.trim(), code },
       {
         onSuccess: onClose,
         onError: (error) => {
@@ -52,7 +80,7 @@ export function AddAdminDialog({ onClose }: { readonly onClose: () => void }) {
           ) {
             setTaken(true);
           } else {
-            setRefused(errorMessageKey(error, 'admin.dialogs.submitError'));
+            setRefused(refusalText(error));
           }
         },
       },
@@ -104,6 +132,14 @@ export function AddAdminDialog({ onClose }: { readonly onClose: () => void }) {
           ['shield-check', t('admin.dialogs.addAdmin.mfaHint')],
         ]}
       />
+      <CodeField
+        code={code}
+        onChange={(value) => {
+          setCode(value);
+          setRefused(null);
+        }}
+        error={refused?.key === 'admin.admins.recovery.codeInvalid'}
+      />
       {refused === null ? null : (
         <Banner icon={{ name: 'alert-circle' }} tone="danger">
           {t(refused.key, refused.values)}
@@ -124,6 +160,7 @@ export function MfaResetDialog({
   const locale = useLocale();
   const { resetMfa } = useAdminActions();
   const [reason, setReason] = useState('');
+  const [code, setCode] = useState('');
   const [failed, setFailed] = useState<ErrorMessage | null>(null);
   const since =
     admin.invitedAt === undefined ? null : dayMonthYear(admin.invitedAt, locale, panelTimeZone());
@@ -146,13 +183,13 @@ export function MfaResetDialog({
         },
         {
           label: t('admin.dialogs.mfaReset.confirm'),
-          disabled: reason.trim() === '',
+          disabled: reason.trim() === '' || code.length !== CODE_LENGTH,
           loading: resetMfa.isPending,
           onPress: () => {
             setFailed(null);
             resetMfa.mutate(
-              { adminId: admin.adminId, reason: reason.trim() },
-              { onSuccess: onClose, onError: (error: unknown) => setFailed(errorMessageKey(error, 'admin.dialogs.submitError')) },
+              { adminId: admin.adminId, reason: reason.trim(), code },
+              { onSuccess: onClose, onError: (error) => setFailed(refusalText(error)) },
             );
           },
         },
@@ -177,6 +214,14 @@ export function MfaResetDialog({
           placeholder={t('admin.dialogs.mfaReset.reasonPlaceholder')}
         />
       </Field>
+      <CodeField
+        code={code}
+        onChange={(value) => {
+          setCode(value);
+          setFailed(null);
+        }}
+        error={failed?.key === 'admin.admins.recovery.codeInvalid'}
+      />
       {failed !== null ? (
         <Banner icon={{ name: 'alert-circle' }} tone="danger">
           {t(failed.key, failed.values)}
@@ -196,6 +241,7 @@ export function DisableAdminDialog({
   const t = useT();
   const { disable } = useAdminActions();
   const [reason, setReason] = useState('');
+  const [code, setCode] = useState('');
   const [failed, setFailed] = useState<ErrorMessage | null>(null);
   return (
     <Dialog
@@ -213,13 +259,13 @@ export function DisableAdminDialog({
         {
           label: t('admin.dialogs.confirm.disableAdmin.confirm'),
           variant: 'danger',
-          disabled: reason.trim() === '',
+          disabled: reason.trim() === '' || code.length !== CODE_LENGTH,
           loading: disable.isPending,
           onPress: () => {
             setFailed(null);
             disable.mutate(
-              { adminId: admin.adminId, reason: reason.trim() },
-              { onSuccess: onClose, onError: (error: unknown) => setFailed(errorMessageKey(error, 'admin.dialogs.submitError')) },
+              { adminId: admin.adminId, reason: reason.trim(), code },
+              { onSuccess: onClose, onError: (error) => setFailed(refusalText(error)) },
             );
           },
         },
@@ -242,6 +288,14 @@ export function DisableAdminDialog({
           placeholder={t('admin.dialogs.confirm.common.reasonPlaceholder')}
         />
       </Field>
+      <CodeField
+        code={code}
+        onChange={(value) => {
+          setCode(value);
+          setFailed(null);
+        }}
+        error={failed?.key === 'admin.admins.recovery.codeInvalid'}
+      />
       {failed !== null ? (
         <Banner icon={{ name: 'alert-circle' }} tone="danger">
           {t(failed.key, failed.values)}
@@ -264,12 +318,7 @@ export function RecoveryCodesDialog({ onClose }: { readonly onClose: () => void 
       { code },
       {
         onSuccess: ({ recoveryCodes }) => setCodes(recoveryCodes),
-        onError: (error) =>
-          setRefused(
-            errorCodeOf(error) === 'CODE_INVALID'
-              ? { key: 'admin.admins.recovery.codeInvalid' }
-              : errorMessageKey(error, 'admin.dialogs.submitError'),
-          ),
+        onError: (error) => setRefused(refusalText(error)),
       },
     );
   };
@@ -300,17 +349,14 @@ export function RecoveryCodesDialog({ onClose }: { readonly onClose: () => void 
       {codes === null ? (
         <>
           <p className="text-callout tone-muted">{t('admin.admins.recovery.text')}</p>
-          <div className="field">
-            <span className="field__label">{t('admin.admins.recovery.codeLabel')}</span>
-            <Otp
-              value={code}
-              onChange={(value) => {
-                setCode(value);
-                setRefused(null);
-              }}
-              error={refused !== null}
-            />
-          </div>
+          <CodeField
+            code={code}
+            onChange={(value) => {
+              setCode(value);
+              setRefused(null);
+            }}
+            error={refused !== null}
+          />
           {refused === null ? null : (
             <Banner icon={{ name: 'alert-circle' }} tone="danger">
               {t(refused.key, refused.values)}

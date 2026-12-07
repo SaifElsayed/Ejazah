@@ -57,7 +57,10 @@ describe('audit.list and audit.get', () => {
 
   it('audit.get answers one entry with its snapshots, audited as audit.read', async () => {
     const target = await world.createAdministrator();
-    await caller.admins.disable({ adminId: target.adminId, reason: 'ترك العمل' });
+    // The sign-in spent this step's code (T149).
+    world.clock.advance(30);
+    const code = await world.currentCode(actorId);
+    await caller.admins.disable({ adminId: target.adminId, reason: 'ترك العمل', code });
     const [listed] = (await caller.audit.list({ targetId: target.adminId, page: 1 })).rows;
     const entry = await caller.audit.get({ entryId: listed?.entryId ?? '' });
     expect(entry).toMatchObject({

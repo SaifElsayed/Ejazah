@@ -18,7 +18,7 @@ import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { type AuditEntryRow, type AuditFilter, AuditRepository } from './audit.repository.js';
 import { type AuditTargetType, isAuditTargetType } from './labels/target-label.js';
-import { resolveTargetName, type TargetNameReaders } from './labels/target-name.js';
+import { resolveTargetNames, type TargetNameReaders } from './labels/target-name.js';
 
 export const LIST_PAGE_SIZE_SETTING = 'admin_list_page_size';
 
@@ -115,26 +115,32 @@ export class AuditQueryService {
     };
   }
 
-  /** The rows of `entries`, each target's name read now, one after another on the one transaction. */
+  /** The rows of `entries`, the targets' names read now, together, on the one transaction (T152). */
   async #rowsOf(tx: Transaction, entries: readonly AuditEntryRow[]): Promise<AuditListRow[]> {
-    const rows: AuditListRow[] = [];
-    for (const entry of entries) {
+    const known = entries.flatMap((entry) => {
+      const { targetType } = entry;
       // The writer refuses an unknown type (T021), so every stored row names a known one.
-      if (!isAuditTargetType(entry.targetType)) continue;
-      const name = await resolveTargetName(tx, entry.targetType, entry.targetId, this.#names);
-      rows.push({
+      return isAuditTargetType(targetType) ? [{ entry, targetType }] : [];
+    });
+    const names = await resolveTargetNames(
+      tx,
+      known.map(({ entry, targetType }) => ({ type: targetType, id: entry.targetId })),
+      this.#names,
+    );
+    return known.map(({ entry, targetType }, index) => {
+      const name = names[index] ?? null;
+      return {
         entryId: entry.id,
         occurredAt: entry.occurredAt.toISOString(),
         adminName: entry.admin.displayName,
         action: entry.action,
         targetLabel: entry.targetLabel,
         ...(name === null ? {} : { targetName: name }),
-        targetType: entry.targetType,
+        targetType,
         targetId: entry.targetId,
         ...(entry.reason === null ? {} : { reason: entry.reason }),
-      });
-    }
-    return rows;
+      };
+    });
   }
 }
 

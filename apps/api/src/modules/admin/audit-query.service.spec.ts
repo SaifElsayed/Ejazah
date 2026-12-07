@@ -27,7 +27,7 @@ import {
 } from './__fixtures__/admin.js';
 import { AuditQueryService } from './audit-query.service.js';
 import type { TargetPerson } from '../identity/index.js';
-import { readAdministratorName } from './admin-users.repository.js';
+import { readAdministratorNames } from './admin-users.repository.js';
 
 const database = openSpecDatabase();
 afterAll(() => closeDatabase(database));
@@ -52,8 +52,8 @@ function query(overrides: Partial<{ readonly pageSize: number }> = {}): AuditQue
       ...(overrides.pageSize === undefined ? {} : { admin_list_page_size: overrides.pageSize }),
     }),
     names: {
-      person: async (_tx, userId) => people.get(userId) ?? null,
-      administrator: readAdministratorName,
+      people: async () => people,
+      administrators: readAdministratorNames,
     },
   });
 }

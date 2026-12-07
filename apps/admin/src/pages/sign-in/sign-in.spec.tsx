@@ -21,7 +21,7 @@ function fakeAuth() {
     signIn: mutation(),
     setPassword: mutation(),
     mfa: {
-      verify: mutation(),
+      verifyCode: mutation(),
       recover: mutation(),
       setup: { begin: mutation(), confirm: mutation() },
     },
@@ -127,14 +127,14 @@ describe('AdminMfa (FR-171)', () => {
     );
   });
 
-  it('verifies the session by the code and goes home', async () => {
+  it('verifies the session by the code, keeps the token that replaces the first, and goes home (T149)', async () => {
     const { auth, sessions } = renderAt('/mfa', pending);
-    auth.mfa.verify.mutate.mockResolvedValue(undefined);
+    auth.mfa.verifyCode.mutate.mockResolvedValue({ sessionToken: 'verified-1' });
     typeCode('123456');
     press('admin.mfa.signIn');
     await waitFor(() => expect(currentPath()).toBe('/'));
-    expect(sessions.read()?.step).toBe('verified');
-    expect(auth.mfa.verify.mutate).toHaveBeenCalledWith({
+    expect(sessions.read()).toEqual({ token: 'verified-1', step: 'verified' });
+    expect(auth.mfa.verifyCode.mutate).toHaveBeenCalledWith({
       sessionToken: 'pending-1',
       code: '123456',
     });
@@ -142,7 +142,7 @@ describe('AdminMfa (FR-171)', () => {
 
   it('says a wrong code in place and clears it', async () => {
     const { auth, sessions } = renderAt('/mfa', pending);
-    auth.mfa.verify.mutate.mockRejectedValue(refusal('CODE_INVALID'));
+    auth.mfa.verifyCode.mutate.mockRejectedValue(refusal('CODE_INVALID'));
     typeCode('000000');
     press('admin.mfa.signIn');
     expect(await screen.findByText(ar('admin.mfa.codeInvalid'))).toBeTruthy();
@@ -154,7 +154,7 @@ describe('AdminMfa (FR-171)', () => {
 
   it('starts again at the sign-in page when the session ended meanwhile', async () => {
     const { auth, sessions } = renderAt('/mfa', pending);
-    auth.mfa.verify.mutate.mockRejectedValue(refusal('ADMIN_SIGN_IN_FAILED'));
+    auth.mfa.verifyCode.mutate.mockRejectedValue(refusal('ADMIN_SIGN_IN_FAILED'));
     typeCode('123456');
     press('admin.mfa.signIn');
     expect(await screen.findByText(ar('admin.signIn.sessionExpired'))).toBeTruthy();
@@ -164,7 +164,7 @@ describe('AdminMfa (FR-171)', () => {
 
   it('says the session ended once only: a later visit to the sign-in page is plain', async () => {
     const { auth, view } = renderAt('/mfa', pending);
-    auth.mfa.verify.mutate.mockRejectedValue(refusal('ADMIN_SIGN_IN_FAILED'));
+    auth.mfa.verifyCode.mutate.mockRejectedValue(refusal('ADMIN_SIGN_IN_FAILED'));
     typeCode('123456');
     press('admin.mfa.signIn');
     expect(await screen.findByText(ar('admin.signIn.sessionExpired'))).toBeTruthy();
@@ -182,7 +182,7 @@ describe('AdminMfa (FR-171)', () => {
       true,
     );
     press('admin.mfa.backToSignIn');
-    expect(auth.mfa.verify.mutate).not.toHaveBeenCalled();
+    expect(auth.mfa.verifyCode.mutate).not.toHaveBeenCalled();
     expect(sessions.read()).toBeNull();
     expect(heading('admin.signIn.title')).toBeTruthy();
   });
@@ -210,12 +210,14 @@ describe('AdminMfaRecovery', () => {
     );
   });
 
-  it('verifies the session by a recovery code and goes home', async () => {
+  it('verifies the session by a recovery code, keeps the token that replaces the first, and goes home (T149)', async () => {
     const { auth, sessions } = renderAt('/mfa/recovery', pending);
-    auth.mfa.recover.mutate.mockResolvedValue({ remainingCodes: 9 });
+    auth.mfa.recover.mutate.mockResolvedValue({ remainingCodes: 9, sessionToken: 'verified-1' });
     type('admin.mfaRecovery.codeLabel', '4F7K-29QX');
     press('admin.mfaRecovery.signIn');
-    await waitFor(() => expect(sessions.read()?.step).toBe('verified'));
+    await waitFor(() =>
+      expect(sessions.read()).toEqual({ token: 'verified-1', step: 'verified' }),
+    );
     expect(auth.mfa.recover.mutate).toHaveBeenCalledWith({
       sessionToken: 'pending-1',
       recoveryCode: '4F7K-29QX',
@@ -367,11 +369,14 @@ describe('AdminMfaSetup (FR-171)', () => {
     );
   });
 
-  it('confirms the first code, shows the codes once, and lets the session in once they are saved', async () => {
+  it('confirms the first code, shows the codes once, and lets the session in by its new token once they are saved (T149)', async () => {
     const { auth, sessions } = renderAt('/mfa/setup', first, {
       arrange: (auth) => {
         auth.mfa.setup.begin.mutate.mockResolvedValue(begun);
-        auth.mfa.setup.confirm.mutate.mockResolvedValue({ recoveryCodes: codes });
+        auth.mfa.setup.confirm.mutate.mockResolvedValue({
+          recoveryCodes: codes,
+          sessionToken: 'verified-3',
+        });
       },
     });
     await screen.findByText('ABCDABCDABCDABCD');
@@ -384,13 +389,14 @@ describe('AdminMfaSetup (FR-171)', () => {
     for (const code of codes) expect(screen.getByText(code)).toBeTruthy();
     const finish = screen.getByRole('button', { name: ar('admin.mfaSetup.finish') });
     expect(finish).toHaveProperty('disabled', true);
-    expect(sessions.read()?.step).toBe('setup');
+    expect(sessions.read()).toEqual({ token: 'verified-3', step: 'setup' });
+    expect(auth.mfa.setup.begin.mutate).toHaveBeenCalledTimes(1);
     fireEvent.click(
       screen.getByRole('checkbox', { name: ar('admin.mfaSetup.step3.savedConfirm') }),
     );
     fireEvent.click(finish);
     await waitFor(() => expect(currentPath()).toBe('/'));
-    expect(sessions.read()?.step).toBe('verified');
+    expect(sessions.read()).toEqual({ token: 'verified-3', step: 'verified' });
   });
 
   it('copies the key and the codes, and downloads the codes as a text file', async () => {
@@ -405,7 +411,10 @@ describe('AdminMfaSetup (FR-171)', () => {
     const { auth } = renderAt('/mfa/setup', first, {
       arrange: (auth) => {
         auth.mfa.setup.begin.mutate.mockResolvedValue(begun);
-        auth.mfa.setup.confirm.mutate.mockResolvedValue({ recoveryCodes: codes });
+        auth.mfa.setup.confirm.mutate.mockResolvedValue({
+          recoveryCodes: codes,
+          sessionToken: 'verified-3',
+        });
       },
     });
     await screen.findByText('ABCDABCDABCDABCD');
@@ -508,7 +517,7 @@ describe('T058: RATE_LIMITED on the sign-in pages (rate_limit_admin_authenticati
 
   it('the second factor says when to try again', async () => {
     const { auth } = renderAt('/mfa', pending);
-    auth.mfa.verify.mutate.mockRejectedValue(limited('120'));
+    auth.mfa.verifyCode.mutate.mockRejectedValue(limited('120'));
     typeCode('123456');
     press('admin.mfa.signIn');
     expect(await screen.findByText(ar('admin.common.rateLimitedIn', { count: 2 }))).toBeTruthy();

@@ -5,6 +5,7 @@ import { z } from 'zod';
 
 import { displayName } from '../onboarding.js';
 import { emailAddress } from '../platform.js';
+import { totpCode } from './auth.js';
 
 /** Why an administrator acted, typed in the dialog; it reaches the audit log as written. */
 export const adminReason = z.string().trim().min(1).max(1000);
@@ -17,7 +18,7 @@ export const adminPage = z.int().min(1);
 
 export const adminsTab = z.enum(['active', 'disabled']);
 
-export const adminsListInput = z.object({
+export const adminsListInput = z.strictObject({
   tab: adminsTab,
   search: adminSearch.optional(),
   page: adminPage,
@@ -44,10 +45,24 @@ export const adminsListOutput = z.object({
   pageSize: z.int().min(1),
 });
 
-export const adminsAddInput = z.object({ displayName, email: emailAddress });
+/**
+ * A current code of the caller's own second factor (T149). Optional, since a published input gains no
+ * required field (R-API-9): the server refuses the action without it, as it refuses a wrong one.
+ */
+const freshCode = totpCode.optional();
+
+export const adminsAddInput = z.strictObject({ displayName, email: emailAddress, code: freshCode });
 
 export const adminsAddOutput = z.object({ adminId: z.uuid() });
 
-export const adminsDisableInput = z.object({ adminId: z.uuid(), reason: adminReason });
+export const adminsDisableInput = z.strictObject({
+  adminId: z.uuid(),
+  reason: adminReason,
+  code: freshCode,
+});
 
-export const adminsResetMfaInput = z.object({ adminId: z.uuid(), reason: adminReason });
+export const adminsResetMfaInput = z.strictObject({
+  adminId: z.uuid(),
+  reason: adminReason,
+  code: freshCode,
+});

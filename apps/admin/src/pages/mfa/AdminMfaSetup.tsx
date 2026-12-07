@@ -7,9 +7,9 @@
 // 2. The first code (`auth.mfa.setup.confirm`), sent at its sixth digit.
 // 3. The recovery codes the confirmation answers, shown this once, to copy or download as a text
 //    file.
-// The server marks the session verified at the confirmation; the tab lets it in only when the
-// person says they saved the codes and presses «إتمام الإعداد والدخول» (a gate of the client's,
-// owner's decision at B14's conflict check). A reload after the codes finds the session verified,
+// The server marks the session verified at the confirmation, under a new token (T149); the tab lets
+// it in only when the person says they saved the codes and presses «إتمام الإعداد والدخول» (a gate
+// of the client's, owner's decision at B14's conflict check). A reload after the codes finds the session verified,
 // which a waiting session's procedures refuse (`ADMIN_SIGN_IN_FAILED`): the person signs in again
 // with the authenticator, and the codes are regenerated from their own account (B14d). An account
 // another sign-in set up meanwhile (`FORBIDDEN` on `begin`) owes its code (B14a review, round 1).
@@ -73,10 +73,11 @@ export function AdminMfaSetup() {
     setConfirming(true);
     setFailure(null);
     try {
-      const { recoveryCodes } = await client.api.auth.mfa.setup.confirm.mutate({
+      const { recoveryCodes, sessionToken } = await client.api.auth.mfa.setup.confirm.mutate({
         sessionToken: sessions.read()?.token ?? '',
         code: typed,
       });
+      sessions.write({ token: sessionToken, step: 'setup' });
       setCodes(recoveryCodes);
     } catch (error) {
       if (startOver(error)) return;

@@ -138,6 +138,33 @@ export class SpecAdminRows {
     return id;
   }
 
+  /**
+   * T149: holds the administrators' rows, starts the calls and lets the rows go once every call is
+   * seen waiting on a lock, so the order the calls take the rows in decides, and not timing.
+   */
+  async holdingAdministrators<T>(
+    ids: readonly string[],
+    start: () => readonly Promise<T>[],
+  ): Promise<readonly Promise<T>[]> {
+    return this.#database.$transaction(
+      async (tx) => {
+        await tx.adminUser.updateMany({ where: { id: { in: [...ids] } }, data: { failedSignInCount: 0 } });
+        const calls = start();
+        for (let waiting = 0; waiting < calls.length; ) {
+          // On another connection: a transaction sees the activity of its first look only.
+          const [seen] = await this.#database.$queryRaw<{ waiting: number }[]>`
+            SELECT count(*)::int AS waiting FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%admin_users%'`;
+          waiting = seen?.waiting ?? 0;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        // Wrapped, so the transaction does not wait on calls that wait on it.
+        return { calls };
+      },
+      { timeout: 10_000 },
+    ).then(({ calls }) => calls);
+  }
+
   /** The audit entries of one target, newest first, as written. */
   auditEntriesOf(targetId: string) {
     return this.#database.auditLog.findMany({

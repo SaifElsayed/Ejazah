@@ -13,6 +13,8 @@
 // fields, and say the track, the period, the end reason and a return's reason in the programmes page's
 // words, each instant as a day and a time, each number with 0 as «no limit», and the numbers an offer
 // started with one line each. A field of the same name on any other action is shown as stored.
+// 002:T149: the sign-in's entries say why a sign-in was refused, until when an account is locked and
+// the recovery codes left.
 import type { ShareReleaseMilestone } from '@ijazah/contracts';
 import type { FreeOfferPeriodMode } from '@ijazah/contracts/admin';
 import { AUDIT_REASON_NOTE_GIVEN } from '@ijazah/contracts/admin';
@@ -85,6 +87,23 @@ const FREE_OFFER_FIELD_TEXT: Readonly<Record<string, MessageKey>> = {
   freeReturnReason: 'admin.audit.fields.freeReturnReason',
 };
 
+/** 002:T149: the sign-in's entries' fields, named only on those entries. */
+const SIGN_IN_FIELD_TEXT: Readonly<Record<string, Readonly<Record<string, MessageKey>>>> = {
+  'admin.locked_out': { lockedUntilAt: 'admin.audit.fields.lockedUntilAt' },
+  'admin.recovery_code_used': { remainingCodes: 'admin.audit.fields.remainingCodes' },
+  'admin.sign_in_failed': { cause: 'admin.audit.fields.cause' },
+};
+
+const SIGN_IN_FAILURE_TEXT: Readonly<Record<string, MessageKey>> = {
+  disabled: 'admin.audit.values.signInFailure.disabled',
+  locked: 'admin.audit.values.signInFailure.locked',
+  password_not_set: 'admin.audit.values.signInFailure.passwordNotSet',
+  wrong_code: 'admin.audit.values.signInFailure.wrongCode',
+  wrong_password: 'admin.audit.values.signInFailure.wrongPassword',
+  wrong_recovery_code: 'admin.audit.values.signInFailure.wrongRecoveryCode',
+  wrong_setup_code: 'admin.audit.values.signInFailure.wrongSetupCode',
+};
+
 const END_REASON_TEXT: Readonly<Record<string, MessageKey>> = {
   admin: 'admin.audit.values.endReason.admin',
   end_date: 'admin.audit.values.endReason.endDate',
@@ -101,13 +120,18 @@ const WORD_AS_TEXT: ReadonlySet<string> = new Set([
   'periodMode',
   'endReason',
   'freeReturnReason',
+  'cause',
 ]);
 
 const isFreeOfferEntry = (action: string) => action.startsWith('free_offer.');
 
 /** The field's label on an entry of `action`, or the field as stored when the panel has none. */
 function fieldLabel(action: string, field: string): MessageKey | undefined {
-  return (isFreeOfferEntry(action) ? FREE_OFFER_FIELD_TEXT[field] : undefined) ?? FIELD_TEXT[field];
+  return (
+    (isFreeOfferEntry(action) ? FREE_OFFER_FIELD_TEXT[field] : undefined) ??
+    SIGN_IN_FIELD_TEXT[action]?.[field] ??
+    FIELD_TEXT[field]
+  );
 }
 
 /** A free offer's word for `value` of `field`, if it has one. */
@@ -224,6 +248,7 @@ function wordOf(action: string, field: string, value: string): MessageKey | unde
     const word = freeOfferWordOf(field, value);
     if (word !== undefined) return word;
   }
+  if (action === 'admin.sign_in_failed' && field === 'cause') return SIGN_IN_FAILURE_TEXT[value];
   const decision = DECISION_OF_ACTION[action];
   if (decision !== undefined && (field === 'reasonChoice' || field === 'needed')) {
     return DECISION_REASONS[decision].get(value) ?? RETIRED_REASON_TEXT[value];
@@ -455,6 +480,13 @@ function plainText(
   }
   if (field === 'completedOn' && typeof value === 'string')
     return dayMonthYear(value, locale, zone);
+  // 002:T149: until when a sign-in's failures locked the account.
+  if (field === 'lockedUntilAt' && typeof value === 'string') {
+    return t('admin.common.dateTime', {
+      date: dayMonthYear(value, locale, zone),
+      time: timeOfDay(value, locale, zone),
+    });
+  }
   if (
     (field === 'amount_piasters' || field === 'cap_piasters') &&
     typeof value === 'number' &&

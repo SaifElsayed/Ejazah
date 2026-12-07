@@ -39,6 +39,31 @@ export async function readTargetPerson(
   return null;
 }
 
+/**
+ * The people some audit targets name, by id, as `readTargetPerson` reads one, for a page of the log
+ * (T152): one statement over the accounts and one over their roles, whatever the page's length. An
+ * id no person ever had is absent.
+ */
+export async function readTargetPeople(
+  tx: Pick<Transaction, 'user' | 'userRole'>,
+  userIds: readonly string[],
+): Promise<ReadonlyMap<string, TargetPerson>> {
+  if (userIds.length === 0) return new Map();
+  const ids = [...new Set(userIds)];
+  const [users, roles] = await Promise.all([
+    tx.user.findMany({ where: { id: { in: ids } }, select: { id: true, displayName: true } }),
+    tx.userRole.findMany({ where: { userId: { in: ids } }, select: { userId: true, role: true } }),
+  ]);
+  const people = new Map<string, TargetPerson>();
+  for (const { userId, role } of roles) {
+    people.set(userId, { displayName: null, role, deleted: true });
+  }
+  for (const { id, displayName } of users) {
+    people.set(id, { displayName, role: people.get(id)?.role ?? null, deleted: false });
+  }
+  return people;
+}
+
 const afterRow = (after: string | undefined) => (after === undefined ? {} : { id: { gt: after } });
 
 export class IdentityRepository {

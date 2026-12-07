@@ -55,8 +55,16 @@ describe('resolve', () => {
   it('yields the administrator, the session and mfaVerified false until the second factor passes', async () => {
     const { adminId, token, sessionId } = await signedIn();
     expect(await world.sessions.resolve(token)).toEqual({ adminId, sessionId, mfaVerified: false });
-    await inTransaction(database, (tx) => world.sessions.markVerified(sessionId, tx));
-    expect(await world.sessions.resolve(token)).toEqual({ adminId, sessionId, mfaVerified: true });
+    const verified = await inTransaction(database, (tx) =>
+      world.sessions.markVerified(sessionId, tx),
+    );
+    // T149: the same session, by the token that replaced the sign-in's.
+    expect(await world.sessions.resolve(token)).toBeNull();
+    expect(await world.sessions.resolve(verified.token)).toEqual({
+      adminId,
+      sessionId,
+      mfaVerified: true,
+    });
     const [row] = await world.rows.sessions(adminId);
     expect(row?.mfaVerifiedAt).toEqual(world.clock.now());
   });
@@ -130,8 +138,10 @@ describe('resolve', () => {
 
   it('is mfaVerified false for an administrator who is not enrolled, whatever the session says', async () => {
     const admin = await world.createAdministrator({ enrolled: false });
-    const { token, sessionId } = await world.sessions.issue(admin.adminId);
-    await inTransaction(database, (tx) => world.sessions.markVerified(sessionId, tx));
+    const { sessionId } = await world.sessions.issue(admin.adminId);
+    const { token } = await inTransaction(database, (tx) =>
+      world.sessions.markVerified(sessionId, tx),
+    );
     expect(await world.sessions.resolve(token)).toEqual({
       adminId: admin.adminId,
       sessionId,

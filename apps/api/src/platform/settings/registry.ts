@@ -1310,6 +1310,11 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     'Anonymous one-time-code request rate limit (per client address, per window)',
     { limit: 30, window_seconds: 3600 },
   ),
+  // T149 of specs/002-identity (SRS §3.14): the admin sign-in and second factor per client address.
+  rate_limit_address_admin_authentication: rateLimit(
+    'Admin sign-in and second-factor rate limit (per client address, per window)',
+    { limit: 30, window_seconds: 900 },
+  ),
   // R1a (002:T176; SRS §3.14, DEC-100; counsel, OPEN-05): an identity document on a live account is
   // erased this many days after its decision by the daily `erase-identity-documents`, a teacher once
   // approved excepted (DEC-67); a ban's never before its restore window ends (Q-3 (a)).

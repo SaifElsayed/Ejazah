@@ -1,7 +1,8 @@
 // T067: the administrator surface's `auth` namespace (specs/002-identity/contracts/admin-surface.md
 // "`auth` — sign-in and the second factor"; FR-170 to FR-174). Exported apart from the user
-// surface, under `@ijazah/contracts/admin` (R-API-11). The sign-in's six procedures are the
-// surface's only anonymous ones; `signOut` and `me` are the administrator kind's.
+// surface, under `@ijazah/contracts/admin` (R-API-11). The sign-in's seven procedures are the
+// surface's only anonymous ones; `signOut` and `me` are the administrator kind's. T149: each way
+// through the second factor answers `sessionToken`, the token that replaces the sign-in's.
 import { z } from 'zod';
 
 import { platformToken } from '../auth.js';
@@ -23,24 +24,36 @@ export const inviteToken = z.string().min(1).max(512);
 /** What comes after a password: the code, or the second factor's setup (FR-171). */
 export const adminSignInNext = z.enum(['mfa', 'setup']);
 
-export const adminSignInInput = z.object({ email: emailAddress, password });
+export const adminSignInInput = z.strictObject({ email: emailAddress, password });
 
 export const adminSignInOutput = z.object({
   next: adminSignInNext,
   sessionToken: adminSessionToken,
 });
 
-export const adminMfaVerifyInput = z.object({ sessionToken: adminSessionToken, code: totpCode });
+export const adminMfaVerifyInput = z.strictObject({
+  sessionToken: adminSessionToken,
+  code: totpCode,
+});
 
-export const adminMfaRecoverInput = z.object({ sessionToken: adminSessionToken, recoveryCode });
+/** `auth.mfa.verifyCode` (T149). */
+export const adminMfaVerifyOutput = z.object({ sessionToken: adminSessionToken });
 
-export const adminMfaRecoverOutput = z.object({ remainingCodes: z.int().min(0) });
+export const adminMfaRecoverInput = z.strictObject({
+  sessionToken: adminSessionToken,
+  recoveryCode,
+});
 
-export const adminMfaSetupBeginInput = z.object({ sessionToken: adminSessionToken });
+export const adminMfaRecoverOutput = z.object({
+  remainingCodes: z.int().min(0),
+  sessionToken: adminSessionToken,
+});
+
+export const adminMfaSetupBeginInput = z.strictObject({ sessionToken: adminSessionToken });
 
 export const adminMfaSetupBeginOutput = z.object({ otpauthUri: z.string(), manualKey: z.string() });
 
-export const adminMfaSetupConfirmInput = z.object({
+export const adminMfaSetupConfirmInput = z.strictObject({
   sessionToken: adminSessionToken,
   code: totpCode,
 });
@@ -48,10 +61,14 @@ export const adminMfaSetupConfirmInput = z.object({
 /** The codes, shown once (`admin_recovery_code_count` of them). */
 export const adminRecoveryCodesOutput = z.object({ recoveryCodes: z.array(z.string()) });
 
-/** `admins.recoveryCodes.regenerate`: a current code of the caller's own second factor (T096). */
-export const adminRegenerateRecoveryCodesInput = z.object({ code: totpCode });
+export const adminMfaSetupConfirmOutput = adminRecoveryCodesOutput.extend({
+  sessionToken: adminSessionToken,
+});
 
-export const adminSetPasswordInput = z.object({ inviteToken, password });
+/** `admins.recoveryCodes.regenerate`: a current code of the caller's own second factor (T096). */
+export const adminRegenerateRecoveryCodesInput = z.strictObject({ code: totpCode });
+
+export const adminSetPasswordInput = z.strictObject({ inviteToken, password });
 
 /** `auth.me`: the sidebar's administrator. */
 export const adminMeOutput = z.object({

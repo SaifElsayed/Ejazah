@@ -63,6 +63,7 @@ describe('the administrator surface’s anonymous procedures (T067)', () => {
       'auth.mfa.setup.begin',
       'auth.mfa.setup.confirm',
       'auth.mfa.verify',
+      'auth.mfa.verifyCode',
       'auth.setPassword',
       'auth.signIn',
     ]);

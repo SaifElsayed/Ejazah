@@ -19,7 +19,13 @@ import {
   SPEC_PASSWORD,
   uniqueEmail,
 } from './__fixtures__/admin.js';
-import { type AdminSurface, metaOf, surfaceOf, verifiedToken } from './__fixtures__/surface.js';
+import {
+  type AdminSurface,
+  metaOf,
+  SPEC_CLIENT,
+  surfaceOf,
+  verifiedToken,
+} from './__fixtures__/surface.js';
 
 const database = openSpecDatabase();
 afterAll(() => closeDatabase(database));
@@ -46,11 +52,12 @@ async function refusalOf(call: Promise<unknown>) {
 }
 
 describe('the namespace', () => {
-  it('declares the six sign-in procedures on the anonymous kind with the administrator’s own authentication limit (T133), and signOut and me on the administrator kind', () => {
+  it('declares the seven sign-in procedures on the anonymous kind with the administrator’s own authentication limit (T133), and signOut and me on the administrator kind', () => {
     const limited = { surface: 'admin', rateLimit: 'rate_limit_admin_authentication' };
     for (const path of [
       'auth.signIn',
       'auth.mfa.verify',
+      'auth.mfa.verifyCode',
       'auth.mfa.recover',
       'auth.mfa.setup.begin',
       'auth.mfa.setup.confirm',
@@ -71,9 +78,30 @@ describe('auth.signIn', () => {
       .auth.signIn({ email: admin.email.toUpperCase(), password: admin.password });
     expect(answer).toEqual({ next: 'mfa', sessionToken: expect.any(String) });
     expect(surface.counts()).toEqual([
+      ['rate_limit_address_admin_authentication', SPEC_CLIENT],
       ['rate_limit_admin_authentication_budget', '*'],
       ['rate_limit_admin_authentication', admin.email],
     ]);
+  });
+
+  it('refuses a client address past its own limit before the budget, the password or the lockout (T149)', async () => {
+    const limited = surfaceOf(world, database, {
+      refuseAfter: { rate_limit_address_admin_authentication: 1 },
+    });
+    const admin = await world.createAdministrator();
+    const attempt = async () =>
+      (
+        await refusalOf(
+          limited.anonymous().auth.signIn({ email: admin.email, password: 'not the password' }),
+        )
+      ).body;
+    expect(await attempt()).toMatchObject({ code: 'ADMIN_SIGN_IN_FAILED' });
+    expect(await attempt()).toMatchObject({ code: 'RATE_LIMITED' });
+    expect(limited.counts().at(-1)).toEqual([
+      'rate_limit_address_admin_authentication',
+      SPEC_CLIENT,
+    ]);
+    expect((await world.rows.administrator(admin.adminId)).failedSignInCount).toBe(1);
   });
 
   it('answers one refusal, byte for byte, for an unknown address, a wrong password, a disabled account and an unset password', async () => {
@@ -135,21 +163,51 @@ describe('auth.signIn', () => {
 });
 
 describe('the second factor', () => {
-  it('auth.mfa.verify counts the session token’s SHA-256 and verifies the session', async () => {
+  it('counts the client address under one limit with the sign-in’s, so made-up tokens do not dodge it (T149, W6)', async () => {
+    const sessionToken = 'a-made-up-token';
+    const { mfa } = surface.anonymous().auth;
+    const calls = [
+      () => mfa.verifyCode({ sessionToken, code: '123456' }),
+      () => mfa.recover({ sessionToken, recoveryCode: 'AAAAA-AAAAA' }),
+      () => mfa.setup.begin({ sessionToken }),
+      () => mfa.setup.confirm({ sessionToken, code: '123456' }),
+    ];
+    for (const call of calls) {
+      const before = surface.counts().length;
+      expect((await refusalOf(call())).body).toMatchObject({ code: 'ADMIN_SIGN_IN_FAILED' });
+      expect(surface.counts().slice(before)).toEqual([
+        ['rate_limit_address_admin_authentication', SPEC_CLIENT],
+        ['rate_limit_admin_authentication', sha256(sessionToken)],
+      ]);
+    }
+  });
+
+  it('the procedure that cannot answer a token refuses even a right code, and the session waits on (T149; R-API-9 keeps its contract)', async () => {
     const admin = await world.createAdministrator();
     const { sessionToken } = await surface
       .anonymous()
       .auth.signIn({ email: admin.email, password: admin.password });
-    await expect(
-      surface
-        .anonymous()
-        .auth.mfa.verify({ sessionToken, code: await world.currentCode(admin.adminId) }),
-    ).resolves.toBeUndefined();
+    const code = await world.currentCode(admin.adminId);
+    const refusal = await refusalOf(surface.anonymous().auth.mfa.verify({ sessionToken, code }));
+    expect(refusal.body).toMatchObject({ code: 'ADMIN_SIGN_IN_FAILED' });
+    expect(await world.sessions.resolve(sessionToken)).toMatchObject({ mfaVerified: false });
+  });
+
+  it('auth.mfa.verifyCode counts the session token’s SHA-256 and answers the token that replaces it', async () => {
+    const admin = await world.createAdministrator();
+    const { sessionToken } = await surface
+      .anonymous()
+      .auth.signIn({ email: admin.email, password: admin.password });
+    const answer = await surface
+      .anonymous()
+      .auth.mfa.verifyCode({ sessionToken, code: await world.currentCode(admin.adminId) });
+    expect(answer).toEqual({ sessionToken: expect.any(String) });
     expect(surface.counts().at(-1)).toEqual([
       'rate_limit_admin_authentication',
       sha256(sessionToken),
     ]);
-    expect(await world.sessions.resolve(sessionToken)).toMatchObject({ mfaVerified: true });
+    expect(await world.sessions.resolve(sessionToken)).toBeNull();
+    expect(await world.sessions.resolve(answer.sessionToken)).toMatchObject({ mfaVerified: true });
   });
 
   it('auth.mfa.recover, setup.begin and setup.confirm count the session token’s SHA-256', async () => {
@@ -189,6 +247,9 @@ describe('the second factor', () => {
       code: await world.currentCode(newcomer.adminId),
     });
     expect(confirmed.recoveryCodes).toHaveLength(10);
+    expect(await world.sessions.resolve(confirmed.sessionToken)).toMatchObject({
+      mfaVerified: true,
+    });
     expect(surface.counts().at(-1)).toEqual([
       'rate_limit_admin_authentication',
       sha256(second.sessionToken),

@@ -86,7 +86,10 @@ describe('prepare', () => {
 
     const disabled = await invitedAdministrator();
     const actor = await world.createAdministrator();
-    await inTransaction(database, (tx) => world.admins.disable(tx, actor.adminId, disabled.adminId));
+    const fresh = await world.currentCode(actor.adminId);
+    await inTransaction(database, (tx) =>
+      world.admins.disable(tx, actor.adminId, disabled.adminId, fresh),
+    );
     expect(await world.invites.prepare(disabled.adminId)).toBeNull();
 
     const late = await invitedAdministrator();

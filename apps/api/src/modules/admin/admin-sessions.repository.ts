@@ -79,11 +79,14 @@ export class AdminSessionsRepository {
     });
   }
 
-  /** Marks the second factor passed on an open, unverified session; false if it was not one. */
-  async markVerified(tx: Writer, id: string, now: Date): Promise<boolean> {
+  /**
+   * Marks the second factor passed on an open, unverified session and gives it the token `tokenHash`
+   * names in place of its own (T149); false if it was not one.
+   */
+  async markVerified(tx: Writer, id: string, tokenHash: string, now: Date): Promise<boolean> {
     const { count } = await tx.adminSession.updateMany({
       where: { id, revokedAt: null, mfaVerifiedAt: null },
-      data: { mfaVerifiedAt: now, lastSeenAt: now },
+      data: { tokenHash, mfaVerifiedAt: now, lastSeenAt: now },
     });
     return count === 1;
   }
