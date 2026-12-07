@@ -569,7 +569,8 @@ note under T018): bind the API to the private network or to `127.0.0.1`, and
 let no firewall rule open its port to the internet. Then set both keys:
 
 - `TRUSTED_PROXY=X-Forwarded-For`, the header Caddy's `reverse_proxy` sends
-  with the client's address as its last hop;
+  with the client's address as its last hop (the person's, behind Cloudflare's
+  proxy too: «Cloudflare's address ranges»);
 - `TRUSTED_PROXY_ADDRESS`, the proxy's own IP address as the API's socket
   sees it: `127.0.0.1` when Caddy runs on the same machine, the proxy
   container's address on a Docker network (give it a fixed one in the compose
@@ -598,19 +599,20 @@ quota resets at midnight UTC, so a launch needs the paid tier.
 the two optional keys `SENTRY_ENVIRONMENT` (`closed-test` or `production`)
 and `SENTRY_RELEASE` (the deploy's git SHA); see «Errors: from crash to fix».
 
-**The panel's host** — `deploy/Caddyfile` is the panel's site block (research
+**The panel's host** — `deploy/Caddyfile` holds the panel's site block (research
 R-18): Caddy serves the panel's build as static files with the browser
 security headers and a closed Content Security Policy (SRS NFR-SEC-11). The
-file names its four values as environment placeholders, so the final domain
+file names its six values as environment placeholders, so the final domain
 needs no change to it. The steps of 12/1, on the host:
 
 1. Build the panel with the API's origin: `VITE_API_URL=https://<api host>
    pnpm --filter @ijazah/admin build` (the build lands in `apps/admin/build`;
    without the value the panel refuses to start).
-2. Set the four values in the Caddy service's environment: `ADMIN_SITE` (the
+2. Set the six values in the Caddy service's environment: `ADMIN_SITE` (the
    panel's host, e.g. `admin.<domain>`), `ADMIN_BUILD_ROOT` (the build's path
    on the host), `API_ORIGIN` and `STORAGE_ORIGIN` (each `https://` and a
-   host, no path).
+   host, no path), `API_SITE` (the API's host, e.g. `api.<domain>`) and
+   `API_UPSTREAM` (the API's own address, as Caddy reaches it).
 3. `caddy validate --config deploy/Caddyfile` with those values set: it must
    answer «Valid configuration». Then reload Caddy.
 4. `curl -sI https://<admin host>/` and check each header the file sends:
@@ -625,14 +627,15 @@ needs no change to it. The steps of 12/1, on the host:
    appear except Radix's dialog scroll-lock style, which the policy refuses on
    purpose (`style-src 'self'`, the owner's Q-A4 (a); the comment in
    `deploy/Caddyfile`), and, when a document opens, pdf.js's WebAssembly
-   refusals: the policy has no `'wasm-unsafe-eval'` (`deploy/Caddyfile:38`),
+   refusals: the policy has no `'wasm-unsafe-eval'` (`deploy/Caddyfile`),
    and pdf.js catches each one and draws the page with its JavaScript
    decoders (R2 T181). Any other one names a source the file must allow or
    code that must change.
 
-The API's own site block (its `reverse_proxy` and the live channel's notes
-under «Capacity») joins this file when the API's host is set up; it is not
-part of T147.
+The API's own site block is in the same file (T188): its `reverse_proxy` to
+`API_UPSTREAM`, with the person's address as the only `X-Forwarded-For`
+(«Cloudflare's address ranges», below), and nothing compressed (the live
+channel's notes under «Capacity»).
 
 **The documents bucket's CORS rule** (R2 T181) — the panel's document viewer
 fetches a document's signed link from the browser (`apps/admin/src/lib/pdf.ts`,
@@ -673,7 +676,7 @@ on a development network needs. By the server's shape:
   publishes on every interface is open to the internet whatever ufw says.
 
 **The proxy check after a deploy** (R2 T181) — the API's site block proxies to
-the API's own address (`reverse_proxy 127.0.0.1:<PORT>` on the host, the API
+the API's own address (`API_UPSTREAM`: `127.0.0.1:<PORT>` on the host, the API
 container's name and port on a Docker network). After the deploy, make one
 call to a tRPC procedure through the proxy (sign in to the panel, or open the
 phone app; `/health` does not read the header), then read the API's log since
@@ -699,6 +702,27 @@ client's address would otherwise count the proxy.
   `LIVE_PING_INTERVAL_MS`), inside Cloudflare's 100 s idle timeout, so a quiet
   stream is not cut (see «Reverse proxy and the live channel» under
   «Capacity»).
+- The proxy (the orange cloud) is switched on for the API's host only after the
+  `deploy/Caddyfile` of T188 is loaded on the server («Cloudflare's address
+  ranges», next). Without it every per-address limit counts Cloudflare's edges,
+  many people sharing one count.
+
+**Cloudflare's address ranges** (T188) — `deploy/Caddyfile` trusts only these
+ranges as a proxy in front of it, and only from them takes the person's address
+from `CF-Connecting-IP`; it then sends that address to the API as the only
+`X-Forwarded-For`. With the proxy off, Caddy's client is the person, and
+nothing changes.
+
+- **Source:** <https://www.cloudflare.com/ips/>, 15 IPv4 and 7 IPv6 ranges.
+- **Date:** read on 2026-12-08; the page says «Last updated: Sep 28, 2023».
+- **How it is updated:** open the page before each deploy and on the first of
+  each month. When its «Last updated» date is not the one above, change the
+  ranges in `deploy/Caddyfile` and in `tests/deploy/caddyfile.spec.ts`, and the
+  dates there and here, in one commit; on the server run `caddy validate
+  --config deploy/Caddyfile`, then reload Caddy. A new range that is missing
+  opens nothing: the people behind it are counted by Cloudflare's address. A
+  range that Cloudflare gave up must go, since its new owner could write any
+  address in the header.
 
 **Each deploy** (R2 T180) — migrate, then seed, then restart the API and the
 worker, on the server, in this order:

@@ -6,7 +6,8 @@
 //
 // The file is read, never run: no Caddy binary is installed for the suite. The deploy days check
 // the same file with `caddy validate` and the served headers with `curl -I` (docs/RUNBOOK.md,
-// «Hosted deploy»). Only the panel's site block is read, its comments set aside.
+// «Hosted deploy»). The panel's site block is read, its comments set aside, and, since T188, the
+// API's site block and the proxies Caddy trusts.
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,6 +42,43 @@ function blockAfter(lines: readonly string[], opener: string): string[] {
 const site = blockAfter(significantLines(caddyfile), '{$ADMIN_SITE} {');
 const headerLines = blockAfter(site, 'header {');
 
+/** The file's lines as Caddy reads them: a line ending in `\` goes on in the next one. */
+const joinedLines = significantLines(caddyfile.replaceAll(/\\\n/g, ' '));
+const servers = blockAfter(blockAfter(joinedLines, '{'), 'servers {');
+const apiSite = blockAfter(joinedLines, '{$API_SITE} {');
+
+/** The `name` option of Caddy's `servers` block: each line's words after the name. */
+const serverOption = (name: string) =>
+  servers
+    .map((line) => line.split(/\s+/))
+    .flatMap(([first, ...rest]) => (first === name ? [rest] : []));
+
+/** Cloudflare's published ranges, read on cloudflare.com/ips on 2026-12-08. */
+const CLOUDFLARE_RANGES = [
+  '103.21.244.0/22',
+  '103.22.200.0/22',
+  '103.31.4.0/22',
+  '104.16.0.0/13',
+  '104.24.0.0/14',
+  '108.162.192.0/18',
+  '131.0.72.0/22',
+  '141.101.64.0/18',
+  '162.158.0.0/15',
+  '172.64.0.0/13',
+  '173.245.48.0/20',
+  '188.114.96.0/20',
+  '190.93.240.0/20',
+  '197.234.240.0/22',
+  '198.41.128.0/17',
+  '2400:cb00::/32',
+  '2606:4700::/32',
+  '2803:f800::/32',
+  '2405:b500::/32',
+  '2405:8100::/32',
+  '2a06:98c0::/29',
+  '2c0f:f248::/32',
+];
+
 /** The header block's fields: name to value, quotes removed; a `-Name` removal maps to ''. */
 const headers = new Map(
   headerLines.map((line) => {
@@ -57,6 +95,31 @@ const policy = new Map(
     .filter(([name]) => name !== undefined && name !== '')
     .map(([name = '', ...sources]) => [name, sources] as const),
 );
+
+describe('the API’s host behind Cloudflare, deploy/Caddyfile (T188)', () => {
+  it('trusts Cloudflare’s published ranges as its client, and nothing else', () => {
+    const [trusted = [], ...more] = serverOption('trusted_proxies');
+    expect(more).toEqual([]);
+    const [source, ...ranges] = trusted;
+    expect(source).toBe('static');
+    expect([...ranges].sort()).toEqual([...CLOUDFLARE_RANGES].sort());
+  });
+
+  it('reads the person’s address of a trusted client from CF-Connecting-IP only', () => {
+    expect(serverOption('client_ip_headers')).toEqual([['CF-Connecting-IP']]);
+  });
+
+  it('proxies to the API with the person’s address as the only X-Forwarded-For', () => {
+    expect(blockAfter(apiSite, 'reverse_proxy {$API_UPSTREAM} {')).toEqual([
+      'header_up X-Forwarded-For {client_ip}',
+    ]);
+  });
+
+  it('compresses nothing of the API’s, so a live stream is not held back', () => {
+    expect(apiSite.length).toBeGreaterThan(0);
+    expect(apiSite.filter((line) => line.startsWith('encode'))).toEqual([]);
+  });
+});
 
 describe('the administrator panel’s host, deploy/Caddyfile (T147)', () => {
   it('serves the panel’s build as static files, every unknown path the panel’s page for its router', () => {
