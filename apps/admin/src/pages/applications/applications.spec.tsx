@@ -319,6 +319,39 @@ describe('AdminApplications (FR-160)', () => {
     ]);
   });
 
+  // 002:T154: what empties the last page (a decision, another administrator) leaves no page behind it.
+  it('goes back to the last page when the one it is on is past it (T154)', async () => {
+    const api = fakeApi();
+    api.applications.list.query.mockImplementation(async (input) => {
+      const { page } = input as { page: number };
+      return page === 3
+        ? { rows: [], total: 2, pageSize: 1 }
+        : { rows: [rowA], total: 3, pageSize: 1 };
+    });
+    open(api);
+    await screen.findByText(rowA.email);
+    fireEvent.click(screen.getByRole('button', { name: '3' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '2' }).getAttribute('aria-current')).toBe('page'),
+    );
+    expect(screen.getByText(rowA.email)).toBeTruthy();
+  });
+
+  it('goes back to the first page when every row of the tab has gone (T154)', async () => {
+    const api = fakeApi();
+    api.applications.list.query.mockImplementation(async (input) =>
+      (input as { page: number }).page === 2
+        ? { rows: [], total: 0, pageSize: 25 }
+        : { rows: [rowA], total: 26, pageSize: 25 },
+    );
+    open(api);
+    await screen.findByText(rowA.email);
+    press('2');
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '1' }).getAttribute('aria-current')).toBe('page'),
+    );
+  });
+
   it('says an empty tab, an empty search, and a list that could not load, with a retry', async () => {
     const api = fakeApi();
     api.applications.list.query.mockResolvedValue({ rows: [], total: 0, pageSize: 25 });
@@ -701,6 +734,26 @@ describe('T058: RATE_LIMITED on the applications', () => {
     fireEvent.click(dialog.getByRole('button', { name: ar('admin.dialogs.decision.ban.confirm') }));
     expect(await dialog.findByText(ar('admin.common.rateLimitedIn', { count: 1 }))).toBeTruthy();
     expect(dialog.queryByText(ar('admin.dialogs.submitError'))).toBeNull();
+  });
+});
+
+// 002:T153: what the applicant and the administrators typed, each isolated for direction.
+describe('the free text of an application (T153)', () => {
+  it('isolates the qualifications and the recorded call’s notes', async () => {
+    const api = fakeApi();
+    const notes = 'Checked the sanad, مناسب (2026)';
+    api.applications.get.query.mockResolvedValue(
+      detailOf(rowA, {
+        status: 'approved',
+        qualificationSummary: 'Ijazah in Hafs, جامعة الأزهر (2019)',
+        call: { completedOn: '2026-10-13', outcome: 'suitable', notes },
+      }),
+    );
+    open(api);
+    const detail = within(await select(rowA.displayName));
+    const typed = await detail.findByText('Ijazah in Hafs, جامعة الأزهر (2019)');
+    expect(typed.tagName).toBe('BDI');
+    expect(detail.getByText(notes).tagName).toBe('BDI');
   });
 });
 

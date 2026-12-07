@@ -12,7 +12,8 @@
 //   `localStorage` under `LOCALE_STORAGE_KEY`, and `loadStoredLocale` reads it at start
 //   (`main.tsx`). A store the browser refuses (a private window, blocked site data) leaves Arabic
 //   and the switch still works for the visit. Switching sets `lang` and `dir` on the document root
-//   and re-renders every reader of the catalogue; nothing is reloaded and the session is kept.
+//   and the tab's title (002:T153, FR-LOC-5), and re-renders every reader of the catalogue; nothing
+//   is reloaded and the session is kept.
 // - The browser's own `Intl` carries Arabic's six plural categories, so the panel needs no
 //   plural-rules polyfill (the phone's Hermes does).
 // - 002:T153, its first part, done with T053 (the owner's decision of 2026-11-04): every value a
@@ -87,6 +88,7 @@ function applyToDocument(locale: Locale): void {
   const root = document.documentElement;
   root.lang = locale;
   root.dir = directionOf(locale);
+  document.title = translate(locale, 'admin.nav.brand');
 }
 
 function notify(): void {

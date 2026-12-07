@@ -13,7 +13,8 @@
 // - MFA_REQUIRED: the session is owed its second factor (kernel.md, `adminProcedure`): step `mfa`;
 // - MFA_SETUP_REQUIRED: the administrator never set one up: step `setup`.
 // The guard (App.tsx) follows the store, so the page changes with the session. Any other refusal is
-// the page's to show.
+// the page's to show. 002:T153: a refusal is about the token its call was sent with, so a late one
+// moves nothing once the tab holds another.
 //
 // THE ERROR CODE. The API's error formatter answers `{ error: { code, message, details } }` with the
 // code as text (contracts/README.md), where tRPC's client recognises only its own numeric shape, so
@@ -67,13 +68,13 @@ export function createAdminClient(options: AdminClientOptions): AdminClient {
     if (session === null) headers.delete('authorization');
     else headers.set('authorization', `Bearer ${session.token}`);
     const response = await transport(input, { ...init, headers });
-    if (!response.ok) await follow(response);
+    if (!response.ok) await follow(response, session?.token);
     return response;
   }
 
-  async function follow(response: Response): Promise<void> {
+  async function follow(response: Response, sentWith: string | undefined): Promise<void> {
     const code = await codeOfAnswer(response);
-    if (code === undefined) return;
+    if (code === undefined || sessions.read()?.token !== sentWith) return;
     if (code === UNAUTHENTICATED) {
       sessions.clear();
       return;
