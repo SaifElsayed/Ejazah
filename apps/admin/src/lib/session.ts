@@ -1,9 +1,10 @@
 // T037: the administrator's session in the browser tab, and where the guard sends it.
 //
 // THE SESSION. `auth.signIn` answers a session token and the next step (`mfa` or `setup`,
-// admin-surface.md); the second factor marks the same session verified. The token is the bearer of
-// every call (lib/client.ts) and lives in the tab's sessionStorage, so it ends with the tab and is
-// never shared with another one; the step is kept beside it, so a reload lands on the right page.
+// admin-surface.md); the second factor marks the same session verified and replaces its token
+// (T149). The token is the bearer of every call (lib/client.ts) and lives in the tab's
+// sessionStorage, so it ends with the tab and is never shared with another one; the step is kept
+// beside it, so a reload lands on the right page.
 // A store the browser refuses (a private window, blocked site data) holds the session for the visit
 // in memory. The step is the client's guess only: the server refuses an unverified session on every
 // call, and the client moves the step by the code it refused with (MFA_REQUIRED,

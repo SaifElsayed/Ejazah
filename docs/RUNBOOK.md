@@ -716,10 +716,11 @@ nothing changes.
 - **Source:** <https://www.cloudflare.com/ips/>, 15 IPv4 and 7 IPv6 ranges.
 - **Date:** read on 2026-12-08; the page says «Last updated: Sep 28, 2023».
 - **How it is updated:** open the page before each deploy and on the first of
-  each month. When its «Last updated» date is not the one above, change the
-  ranges in `deploy/Caddyfile` and in `tests/deploy/caddyfile.spec.ts`, and the
-  dates there and here, in one commit; on the server run `caddy validate
-  --config deploy/Caddyfile`, then reload Caddy. A new range that is missing
+  each month, and compare its list with the one in `deploy/Caddyfile`. When the
+  list or its «Last updated» date is not the one here, change the ranges in
+  `deploy/Caddyfile` and in `tests/deploy/caddyfile.spec.ts`, and the dates there
+  and here, in one commit; on the server run `caddy validate --config
+  deploy/Caddyfile`, then reload Caddy. A new range that is missing
   opens nothing: the people behind it are counted by Cloudflare's address. A
   range that Cloudflare gave up must go, since its new owner could write any
   address in the header.

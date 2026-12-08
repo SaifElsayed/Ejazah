@@ -167,6 +167,26 @@ describe('the unreferenced documents, through the verification module (T093)', (
     for (const each of planted) await store.removeUnreferenced(held(each), async () => undefined);
   });
 
+  it('passes a page whose documents are all pointed at, and reaches the one after it (T150)', async () => {
+    const userId = await makeUser(db);
+    // Uploaded before every other probe's rows, and read one at a time: the page before the loose
+    // document holds one another module points at.
+    const uploadedAt = '1996-01-01T00:00:00Z';
+    const [one, other] = [await document(userId, uploadedAt), await document(userId, uploadedAt)];
+    const [pointed, loose] = one.id < other.id ? [one, other] : [other, one];
+    await insertRow(db, 'teacher_profiles', {
+      user_id: userId,
+      bio: '',
+      qualification_summary: '',
+      verification_status: 'pending',
+      identity_document_id: pointed.id,
+    });
+    const ids = (await listed(new Date('1996-06-01T00:00:00Z'), 1)).flat().map(({ id }) => id);
+    expect(ids).toContain(loose.id);
+    expect(ids).not.toContain(pointed.id);
+    await store.removeUnreferenced(held(loose), async () => undefined);
+  });
+
   it('lists a document whose key cannot be read, and its removal alone fails, keeping it (T150)', async () => {
     const userId = await makeUser(db);
     const bad = await document(userId, '1997-01-01T00:00:00Z');
