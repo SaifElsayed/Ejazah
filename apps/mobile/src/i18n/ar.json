@@ -55,6 +55,10 @@
     "notifications": "الإشعارات",
     "notificationsOff": "متوقفة · من إعدادات الجهاز",
     "notificationsOn": "مفعّلة · من إعدادات الجهاز",
+    "photo": {
+      "camera": "التقاط صورة",
+      "gallery": "معرض الصور"
+    },
     "privacy": "سياسة الخصوصية",
     "profile": "الملف الشخصي",
     "profileValue": "الاسم والصورة",

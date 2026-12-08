@@ -6,7 +6,7 @@
 // T023 (FR-310, FR-PROFILE-1, FR-PROFILE-7, R-GENDER-6): the profile `teacher.profile.get` answers.
 // The bio and the qualification are saved through `teacher.profile.update`, and only they; a bio
 // longer than BIO_MAX_LENGTH or an empty qualification cannot be sent. The photo is picked from the
-// system picker and uploaded at once through `POST /uploads/photos`. The gender is shown with the
+// gallery or the camera (T193) and uploaded at once through `POST /uploads/photos`. The gender is shown with the
 // support hint and no input of it is editable or ever sent. The board's subjects and years of
 // teaching are not in the task or the contract, so nothing of them is drawn.
 import { BIO_MAX_LENGTH, type TeacherProfileGetOutput } from '@ijazah/contracts';
@@ -16,6 +16,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/react-native';
 
 import { inBothDirections, nodesOf, renderIn } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, translate } from '../../../i18n';
+import { CameraRefused } from '../../../lib/files';
 import { setSession } from '../../../lib/session';
 import { apiError, fakeApi, tokens } from '../../shared/__tests__/api-double';
 import { ProfileEditor } from './index';
@@ -33,8 +34,12 @@ jest.mock('expo-router', () => ({
   },
 }));
 
-const mockPick = jest.fn<() => Promise<unknown>>();
-jest.mock('../../../lib/files', () => ({ pickPhoto: () => mockPick() }));
+const mockPick = jest.fn<(source: string) => Promise<unknown>>();
+jest.mock('../../../lib/files', () => ({
+  ...jest.requireActual<typeof import('../../../lib/files')>('../../../lib/files'),
+  pickGalleryPhoto: () => mockPick('gallery'),
+  takePhoto: () => mockPick('camera'),
+}));
 
 const PHOTO = 'https://files.ijazah.test/photos/old.jpg?signature=0';
 const NEW_PHOTO = 'https://files.ijazah.test/photos/new.jpg?signature=1';
@@ -226,28 +231,70 @@ describe('ProfileEditor', () => {
     expect(await loaded()).toBeTruthy();
   });
 
-  it('uploads a picked photo at once and shows it', async () => {
-    const rendered = await renderIn('rtl', withProfile()());
-    await loaded();
+  // T193: «تغيير الصورة» opens a sheet, «معرض الصور» and «التقاط صورة».
+  const choose = async (source: 'gallery' | 'camera') => {
     await fireEvent.press(screen.getByRole('link', { name: ar('teacher.profile.changePhoto') }));
-    await waitFor(() => expect(mockApi.value.client.uploadPhoto).toHaveBeenCalledWith(PICKED));
-    await waitFor(() =>
-      expect(
-        nodesOf(rendered).some(
-          (node) =>
-            node.type === 'Image' && (node.props['source'] as { uri?: string }).uri === NEW_PHOTO,
-        ),
-      ).toBe(true),
+    await fireEvent.press(screen.getByRole('button', { name: ar(`account.photo.${source}`) }));
+  };
+
+  it('opens the sheet, the gallery and the camera, and picks nothing until one is chosen', async () => {
+    await inBothDirections(withProfile(), async (_rendered, direction) => {
+      await screen.findByLabelText(said(direction, 'teacher.profile.displayName'));
+      expect(screen.queryByText(said(direction, 'account.photo.gallery'))).toBeNull();
+      await fireEvent.press(
+        screen.getByRole('link', { name: said(direction, 'teacher.profile.changePhoto') }),
+      );
+      for (const source of ['gallery', 'camera'] as const) {
+        expect(
+          screen.getByRole('button', { name: said(direction, `account.photo.${source}`) }),
+        ).toBeTruthy();
+      }
+      expect(mockPick).not.toHaveBeenCalled();
+    });
+  });
+
+  it.each(['gallery', 'camera'] as const)(
+    'uploads a photo of the %s at once and shows it',
+    async (source) => {
+      const rendered = await renderIn('rtl', withProfile()());
+      await loaded();
+      await choose(source);
+      await waitFor(() => expect(mockApi.value.client.uploadPhoto).toHaveBeenCalledWith(PICKED));
+      expect(mockPick.mock.calls).toEqual([[source]]);
+      await waitFor(() =>
+        expect(
+          nodesOf(rendered).some(
+            (node) =>
+              node.type === 'Image' && (node.props['source'] as { uri?: string }).uri === NEW_PHOTO,
+          ),
+        ).toBe(true),
+      );
+      expect(screen.queryByText(ar('account.photo.gallery'))).toBeNull();
+      expect(mockApi.api.account.updateProfile.mutate).not.toHaveBeenCalled();
+      expect(mockApi.api.teacher.profile.update.mutate).not.toHaveBeenCalled();
+    },
+  );
+
+  it('holds «حفظ» while the photo goes up', async () => {
+    let finish: (photoUrl: string) => void = () => undefined;
+    mockApi.value.client.uploadPhoto.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
     );
-    expect(mockApi.api.account.updateProfile.mutate).not.toHaveBeenCalled();
-    expect(mockApi.api.teacher.profile.update.mutate).not.toHaveBeenCalled();
+    await renderIn('rtl', withProfile()());
+    await loaded();
+    await choose('gallery');
+    await waitFor(() => expect(save().props.accessibilityState).toMatchObject({ disabled: true }));
+    finish(NEW_PHOTO);
+    await waitFor(() => expect(save().props.accessibilityState).toMatchObject({ disabled: false }));
   });
 
   it('uploads nothing when the picker is closed', async () => {
     mockPick.mockResolvedValue(null);
     await renderIn('rtl', withProfile()());
     await loaded();
-    await fireEvent.press(screen.getByRole('link', { name: ar('teacher.profile.changePhoto') }));
+    await choose('gallery');
     await waitFor(() => expect(mockPick).toHaveBeenCalled());
     expect(mockApi.value.client.uploadPhoto).not.toHaveBeenCalled();
   });
@@ -256,7 +303,19 @@ describe('ProfileEditor', () => {
     mockApi.value.client.uploadPhoto.mockRejectedValueOnce(apiError('VALIDATION_FAILED'));
     await renderIn('rtl', withProfile()());
     await loaded();
-    await fireEvent.press(screen.getByRole('link', { name: ar('teacher.profile.changePhoto') }));
+    await choose('gallery');
     expect(await screen.findByText(ar('common.state.actionError'))).toBeTruthy();
+  });
+
+  it.each([
+    ['a refused camera', new CameraRefused(), 'common.state.cameraRefused'],
+    ['a camera that does not open', new Error('no camera app'), 'common.state.actionError'],
+  ] as const)('says %s in place', async (_name, error, key) => {
+    mockPick.mockRejectedValueOnce(error);
+    await renderIn('rtl', withProfile()());
+    await loaded();
+    await choose('camera');
+    expect(await screen.findByText(ar(key))).toBeTruthy();
+    expect(mockApi.value.client.uploadPhoto).not.toHaveBeenCalled();
   });
 });

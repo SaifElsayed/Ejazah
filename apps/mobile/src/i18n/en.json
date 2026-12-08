@@ -55,6 +55,10 @@
     "notifications": "Notifications",
     "notificationsOff": "Off · from the device settings",
     "notificationsOn": "On · from the device settings",
+    "photo": {
+      "camera": "Take a photo",
+      "gallery": "Photo gallery"
+    },
     "privacy": "Privacy policy",
     "profile": "Profile",
     "profileValue": "Name and photo",
