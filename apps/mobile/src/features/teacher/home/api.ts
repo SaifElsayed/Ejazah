@@ -1,6 +1,6 @@
 // T051 (FR-391, FR-393): `teacher.today` (T049) as «اليوم» calls it: the teacher's local day in the
 // teacher's zone now, and its sessions by start, every status. Read again whenever the screen opens,
-// which decides only on what it read since (`read-since-mount.ts`).
+// which decides only on what it read since (`shared/states/fresh.ts`).
 import type { TeacherTodayOutput } from '@ijazah/contracts';
 import { useQuery } from '@tanstack/react-query';
 

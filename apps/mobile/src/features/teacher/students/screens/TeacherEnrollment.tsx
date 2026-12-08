@@ -8,7 +8,7 @@
 // each with its status after settlement (004:T020, FR-495): a disputed session reads «محل نزاع»,
 // the outcome frozen beside it never answered nor drawn (R-308); a session with a pending
 // cancellation request says so on its own row (004:T041, FR-495). It decides only on
-// what it read since it opened (`read-since-mount.ts`). A link with no enrollment id is never read:
+// what it read since it opened (`shared/states/fresh.ts`). A link with no enrollment id is never read:
 // it draws the load error, as the student's detail does, and its retry sends nothing (T091).
 // Phase 3's parts are not drawn: the report, the no-show tile and banner, the
 // cancellation and every session's sub-line. 004:T044 (FR-495): a session owing a remedy says where
@@ -56,12 +56,12 @@ import { useSubjectName } from '../../../../lib/subjects';
 import { PostponePanel, PostponementLine } from '../../../shared/postponement';
 import { StackScreen } from '../../../shared/screen';
 import { NotLoaded, OfflineNotice } from '../../../shared/states';
+import { failedSinceMount, useAnsweredSinceMount } from '../../../shared/states/fresh';
 import { ChatEntry } from '../../chat';
 import { TeacherProgrammePanel } from '../../programme';
-import { readSinceMount } from '../../read-since-mount';
 import { TeacherRemedyStatusLine } from '../../sessions';
 import { TEACHER_PRE_SESSION_ROUTE } from '../../sessions/api';
-import { isEnrollmentId, useTeacherEnrollment } from '../api';
+import { enrollmentQueryKey, isEnrollmentId, useTeacherEnrollment } from '../api';
 import { EnrollmentBadges, SessionStatusBadge } from '../components/Badges';
 import { EndedByAdmin } from '../components/EndedByAdmin';
 import { IjazahRequestCard } from '../components/IjazahRequestCard';
@@ -80,12 +80,13 @@ export function TeacherEnrollment() {
   const enrollmentId = typeof params.enrollmentId === 'string' ? params.enrollmentId : '';
   const valid = isEnrollmentId(enrollmentId);
   const query = useTeacherEnrollment(enrollmentId);
-  const read = readSinceMount(query);
+  const answered = useAnsweredSinceMount(query, enrollmentQueryKey(enrollmentId));
+  const failed = failedSinceMount(query, answered);
   const retry = () => {
     if (valid) void query.refetch();
   };
-  const offlineCached = read.state === 'waiting' && !online ? read.cached : undefined;
-  const enrollment = read.state === 'read' ? read.data : offlineCached;
+  const offlineCached = !answered && !failed && !online ? query.data : undefined;
+  const enrollment = answered ? query.data : offlineCached;
   return (
     <StackScreen
       header={
@@ -97,7 +98,7 @@ export function TeacherEnrollment() {
     >
       {offlineCached === undefined ? null : <OfflineNotice onRetry={retry} />}
       {enrollment === undefined ? (
-        <NotLoaded failed={!valid || read.state === 'failed'} error={query.error} onRetry={retry} />
+        <NotLoaded failed={!valid || failed} error={query.error} onRetry={retry} />
       ) : (
         <EnrollmentBody enrollment={enrollment} />
       )}

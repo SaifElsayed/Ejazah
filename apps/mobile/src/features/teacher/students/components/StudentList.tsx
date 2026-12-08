@@ -2,7 +2,7 @@
 // the student's name, the two tabs, and the tab's rows as `teacher.students.list` answers them: the
 // active tab in one page by next session, the ended one paged as the list reaches its end (R-204).
 // The search goes to the server once typing pauses; the rows are its answer as it is. The tab decides
-// only on what it read since it opened (`read-since-mount.ts`): before that, the shared states
+// only on what it read since it opened (`shared/states/fresh.ts`): before that, the shared states
 // (002:T138), a failed read the retry state whatever is cached, and with no connection the cached
 // rows under the offline banner. A tab with nothing and no search has no search field (the shape of
 // `TeacherStudentsEmpty`); a search with nothing says so under the field.
@@ -25,8 +25,8 @@ import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { useOnline } from '../../../../lib/online';
 import { LoadError, LoadingRows, NotLoaded, OfflineNotice } from '../../../shared/states';
-import { readSinceMount } from '../../read-since-mount';
-import { type StudentsQuery, useTeacherStudents } from '../api';
+import { failedSinceMount, useAnsweredSinceMount } from '../../../shared/states/fresh';
+import { type StudentsQuery, studentsQueryKey, useTeacherStudents } from '../api';
 import { useSettledSearch } from '../search';
 import { StudentRow } from './StudentRow';
 
@@ -71,18 +71,10 @@ export function StudentList({
   const search = useSettledSearch(typed);
   const query: StudentsQuery = search === '' ? { tab } : { tab, query: search };
   const list = useTeacherStudents(query);
-  const read = readSinceMount({
-    data: list.data,
-    isError: list.isError && !list.isFetchNextPageError,
-    isFetchedAfterMount: list.isFetchedAfterMount,
-  });
-  const offlineCached = read.state === 'waiting' && !online && read.cached !== undefined;
-  const pages =
-    read.state === 'read'
-      ? read.data.pages
-      : read.state === 'waiting' && offlineCached
-        ? read.cached?.pages
-        : undefined;
+  const answered = useAnsweredSinceMount(list, studentsQueryKey(query));
+  const failed = !list.isFetchNextPageError && failedSinceMount(list, answered);
+  const offlineCached = !answered && !failed && !online && list.data !== undefined;
+  const pages = answered || offlineCached ? list.data?.pages : undefined;
   const items = useMemo(() => pages?.flatMap((page) => page.items) ?? [], [pages]);
   const retry = () => void list.refetch();
   const none = pages !== undefined && items.length === 0;
@@ -111,7 +103,7 @@ export function StudentList({
 
   const empty =
     pages === undefined ? (
-      <NotLoaded failed={read.state === 'failed'} error={list.error} onRetry={retry} />
+      <NotLoaded failed={failed} error={list.error} onRetry={retry} />
     ) : search !== '' ? (
       <EmptyState
         icon={{ name: 'search' }}
