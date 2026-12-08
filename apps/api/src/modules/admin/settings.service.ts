@@ -170,6 +170,8 @@ export const TOP_SWITCHES: readonly string[] = [
   'time_change_add_enabled',
   'time_change_swap_enabled',
   'time_change_remove_enabled',
+  // 004:T089 (SRS §3.14, DEC-129): the chat's files, read by `POST /uploads/chat`.
+  'chat_attachments_enabled',
 ];
 
 /** 006:T033 (FR-763, FR-736's words, Q-f6): a top switch's words for 1 (on) and for 0 (off). */

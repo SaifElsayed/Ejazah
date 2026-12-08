@@ -15,6 +15,9 @@
 //                         amended on 2026-12-08, ADR 0029) a photo and an HTML page, the page kept as a
 //                         download; the other gender's enrollment by its id, from either party, each
 //                         of the three `NOT_FOUND` and nothing stored.
+//                         And while `chat_attachments_enabled` is off (T089): either party's own file
+//                         refused, the other gender's enrollment still `NOT_FOUND`, so the switch
+//                         says nothing of it; a file sent before still opens.
 //   forgedId              the other pair's enrollment, a session's id and the parties' user ids.
 //   guessedId             random ids, the other enrollment's neighbour and its upper-case spelling.
 //   tamperedToken         a tampered bearer token: 401 before anything is read.
@@ -26,7 +29,12 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { neighbourOf, tamperedTokens } from './discovery.attacks.js';
-import { discoverySurface, type SessionPair, type SessionParty } from './discovery-world.js';
+import {
+  discoverySurface,
+  type SessionPair,
+  type SessionParty,
+  withWorldSetting,
+} from './discovery-world.js';
 import { type Direction, directions } from './procedure-harness.js';
 
 /** A PDF's leading bytes, padded past the sniffing head. */
@@ -141,6 +149,27 @@ describe(
             expect(surface.chatStorage.calls.slice(before)).toEqual([]);
           }
         }
+      });
+
+      it(`directCall while the switch is off: ${direction.name}`, async () => {
+        const { surface, own, theirs } = await pairsFor(direction);
+        const sent = await upload(own.student.accessToken, own.enrollmentId);
+        expect(sent.status).toBe(201);
+        const { messageId } = JSON.parse(sent.body) as { messageId: string };
+        await withWorldSetting('chat_attachments_enabled', 0, async () => {
+          for (const party of partiesOf(own)) {
+            const before = surface.chatStorage.calls.length;
+            const refused = await upload(party.accessToken, own.enrollmentId);
+            expect(refused.status).toBe(409);
+            expect(JSON.parse(refused.body)).toMatchObject({
+              error: { code: 'CONFLICT', details: [{ path: 'cause', code: 'feature_off' }] },
+            });
+            await expectUploadHidden(party, theirs.enrollmentId);
+            expect(surface.chatStorage.calls.slice(before)).toEqual([]);
+            const link = await party.caller.chat.attachmentLink({ messageId });
+            expect(link.url).toMatch(/chat%2F|chat\//);
+          }
+        });
       });
 
       it(`forgedId: ${direction.name}`, async () => {

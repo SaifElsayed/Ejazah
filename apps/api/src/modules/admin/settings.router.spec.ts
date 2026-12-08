@@ -378,6 +378,8 @@ describe('settings.update of a top switch with its typed word (006:T033, FR-763)
       'time_change_add_enabled',
       'time_change_swap_enabled',
       'time_change_remove_enabled',
+      // 004:T089 (rule d): the chat's files.
+      'chat_attachments_enabled',
     ]);
   });
 });

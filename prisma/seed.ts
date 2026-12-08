@@ -267,6 +267,8 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   // 006:T046 (B-MW; SRS §3.14, DEC-127; FR-793): the ijazah track's later package booked with no
   // assessment, a top switch beside `book_again_enabled`, on (148 → 149).
   ['ijazah_book_again_enabled', 1],
+  // T089 of specs/004-sessions (SRS §3.14, DEC-129): the chat's files, a top switch, on (150 → 151).
+  ['chat_attachments_enabled', 1],
   // T001 (Phase 3, specs/004-sessions/data-model.md §4).
   ['session_evaluation_delay_minutes', 2],
   ['rate_limit_chat_message', { limit: 30, window_seconds: 60 }],

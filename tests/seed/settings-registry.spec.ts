@@ -863,8 +863,8 @@ describe('B-MW’s fifteen settings (006:T037)', () => {
     expect(fifteen).toHaveLength(15);
     expect(keys.slice(from + 1, from + 1 + fifteen.length)).toEqual(fifteen);
     // 006:T046 (rule d): + ijazah_book_again_enabled (148 + 1). 002:T149:
-    // + rate_limit_address_admin_authentication (149 + 1).
-    expect(registryKeys).toHaveLength(150);
+    // + rate_limit_address_admin_authentication (149 + 1). 004:T089: + chat_attachments_enabled (150 + 1).
+    expect(registryKeys).toHaveLength(151);
   });
 });
 
@@ -913,7 +913,8 @@ describe('rate_limit_address_admin_authentication (002:T149)', () => {
       srsRow: 'Admin sign-in and second-factor rate limit (per client address, per window)',
     });
     expect(seeded.get(KEY)).toEqual({ limit: 30, window_seconds: 900 });
-    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(150);
+    // 004:T089 (rule d): + chat_attachments_enabled (150 + 1).
+    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(151);
   });
 
   it('takes another count and another window, and refuses a zero of either', () => {
@@ -925,5 +926,36 @@ describe('rate_limit_address_admin_authentication (002:T149)', () => {
   it('is planted right after the app’s two limits per client address', () => {
     const keys = [...seeded.keys()];
     expect(keys[keys.indexOf('rate_limit_address_one_time_code') + 1]).toBe(KEY);
+  });
+});
+
+// 004:T089 (SRS §3.14's row of 2026-12-08, DEC-129; the owner's decision): the chat's files, 0 or 1,
+// default 1 (on), planted right after `ijazah_book_again_enabled` (150 → 151).
+describe('chat_attachments_enabled (004:T089)', () => {
+  const KEY = 'chat_attachments_enabled';
+
+  it('is 0 or 1, default 1, on the notifications and chat page, bound to its own §3.14 row', () => {
+    expect(SETTINGS_REGISTRY[KEY]).toMatchObject({
+      unit: 'count',
+      group: 'notifications',
+      default: 1,
+      bounds: { shape: 'number', value: { min: 0, minExclusive: false, max: 1 } },
+      srsRow:
+        'Chat files turned on (off: the phone hides the attach button and the server refuses a new file; text goes on and files already sent still open)',
+    });
+    expect(seeded.get(KEY)).toBe(1);
+  });
+
+  it('refuses 2, -1 and a fraction, and takes 0 and 1', () => {
+    expect(settingRefusal(KEY, 0)).toBeUndefined();
+    expect(settingRefusal(KEY, 1)).toBeUndefined();
+    expect(settingRefusal(KEY, 2)).not.toBeUndefined();
+    expect(settingRefusal(KEY, -1)).not.toBeUndefined();
+    expect(settingRefusal(KEY, 0.5)).toBe('invalid');
+  });
+
+  it('is planted right after ijazah_book_again_enabled', () => {
+    const keys = [...seeded.keys()];
+    expect(keys[keys.indexOf('ijazah_book_again_enabled') + 1]).toBe(KEY);
   });
 });

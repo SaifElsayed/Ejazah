@@ -15,6 +15,8 @@
 //     after the parties are read and outside any transaction; one that cannot be read is refused
 //     ATTACHMENT_REFUSED, nothing stored, one log line with exactly `{ userId, enrollmentId, cause }`,
 //     never the name; a full line RATE_LIMITED, logged with its reason;
+//   - while the switch `chat_attachments_enabled` is off (T089), a party's file refused CONFLICT,
+//     `feature_off`, logged, nothing decoded or stored;
 //   - a stranger, a nonexistent enrollment and the other gender NOT_FOUND, an ended enrollment
 //     CHAT_CLOSED, nothing stored; an end committed after the file was stored, read under the
 //     locks, CHAT_CLOSED and the stored file removed; a failed insert removes it too.
@@ -89,8 +91,15 @@ const SVG = Buffer.from('<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/20
 const HTML = Buffer.from('<!doctype html><script>alert(1)</script>', 'utf8');
 const ZIP = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.alloc(60)]);
 
+/** T089: the switch's stored value. */
+let attachmentsEnabled: unknown = 1;
 const settings: SettingsReader = {
   read: async (key, schema) => {
+    if (key === 'chat_attachments_enabled') {
+      const parsed = schema.safeParse(attachmentsEnabled);
+      if (!parsed.success) throw new SettingError(key, 'invalid');
+      return parsed.data;
+    }
     if (key === 'upload_max_bytes') return schema.parse(65_536);
     if (key === 'rate_limit_upload') return schema.parse({ limit: 1000, window_seconds: 60 });
     throw new SettingError(key, 'missing');
@@ -297,6 +306,7 @@ beforeEach(() => {
   underLock = undefined;
   insertFails = false;
   lineFull = false;
+  attachmentsEnabled = 1;
   published = [];
   storage.calls.length = 0;
   lines = [];
@@ -511,6 +521,52 @@ describe('POST /uploads/chat: a photo (T086; FR-490 as amended, R-SEC-4)', () =>
         reason: 'line_full',
       },
     ]);
+  });
+});
+
+// T089 (SRS §3.14, DEC-129; ERD changelog row 104): «off = hide in the app + the server refuses».
+describe('POST /uploads/chat: while chat_attachments_enabled is off (T089)', () => {
+  it.each([
+    ['a document', pdfBytes()],
+    ['a photo', JPEG_WITH_GPS],
+  ])('refuses %s feature_off, logged, nothing decoded or stored', async (_name, bytes) => {
+    attachmentsEnabled = 0;
+    const response = await upload({ filename: 'اسم-سري.pdf', bytes });
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({
+      error: { code: 'CONFLICT', details: [{ path: 'cause', code: 'feature_off' }] },
+    });
+    expect(stored()).toEqual([]);
+    expect(inserted).toEqual([]);
+    expect(trace).not.toContain('image turn');
+    const refusals = lines.filter((line) => line['msg'] === 'A chat call was refused');
+    expect(refusals).toHaveLength(1);
+    expect(refusals[0]).toMatchObject({
+      userId: STUDENT,
+      enrollmentId: ENROLLMENT,
+      errorCode: 'CONFLICT',
+      reason: 'feature_off',
+    });
+    expect(raw.join('')).not.toContain('اسم-سري');
+  });
+
+  it('still answers a stranger NOT_FOUND', async () => {
+    attachmentsEnabled = 0;
+    const response = await upload({
+      bearer: 't-stranger',
+      filename: 'a.pdf',
+      bytes: pdfBytes(),
+    });
+    expect(response.status).toBe(404);
+    await response.arrayBuffer();
+  });
+
+  it('fails closed on a switch that is neither 0 nor 1, nothing stored', async () => {
+    attachmentsEnabled = 2;
+    const response = await upload({ filename: 'a.pdf', bytes: pdfBytes() });
+    expect(response.status).toBe(500);
+    await response.arrayBuffer();
+    expect(stored()).toEqual([]);
   });
 });
 

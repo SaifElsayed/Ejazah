@@ -41,7 +41,8 @@
 // named here: booking reads them where it decides and exports none of them.
 //
 // 004:T086 (FR-SESS-7 as amended on 2026-12-08): `upload_max_bytes`, the key the kernel's upload guard
-// reads, so the phone refuses a larger file before it reads it.
+// reads, so the phone refuses a larger file before it reads it. 004:T089 (DEC-129): and whether the
+// chat's files are turned on, by chat's own read of `chat_attachments_enabled`.
 import {
   checkoutPolling,
   publicConfigOutput,
@@ -51,6 +52,7 @@ import {
 import { z } from 'zod';
 import { RENEWAL_PAY_DAYS_SETTING } from '../modules/booking/index.js';
 import { switchOnOf } from '../modules/catalog/index.js';
+import { chatAttachmentsOn } from '../modules/chat/index.js';
 import { TEACHER_SHARE_SETTING } from '../modules/payments/index.js';
 import { UPLOAD_MAX_BYTES_SETTING, uploadMaxBytes } from '../platform/guards/upload.middleware.js';
 import { TERMS_VERSION_SETTING } from '../platform/settings/keys.js';
@@ -100,6 +102,7 @@ export const platformRouter = createAppRouter({
       swap,
       remove,
       largestUpload,
+      chatAttachments,
     ] = await Promise.all([
       settings.read(TERMS_VERSION_SETTING, termsVersion),
       read('confirmationTimeoutSeconds'),
@@ -119,6 +122,8 @@ export const platformRouter = createAppRouter({
       on('remove'),
       // 004:T086: the largest file an upload takes.
       settings.read(UPLOAD_MAX_BYTES_SETTING, uploadMaxBytes),
+      // 004:T089: the chat's files turned on.
+      chatAttachmentsOn(settings),
     ]);
     const { paymentMode } = ctx.services.publicConfig;
     if (paymentMode === undefined) {
@@ -141,6 +146,7 @@ export const platformRouter = createAppRouter({
       renewalPayDays,
       weeklyTimes: { multiple, add, swap, remove },
       uploadMaxBytes: largestUpload,
+      chatAttachments,
     };
   }),
 });

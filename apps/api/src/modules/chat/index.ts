@@ -7,6 +7,8 @@ export {};
 export { CHAT_MESSAGE_RATE_LIMIT, chatRouter } from './chat.router.js';
 export {
   CHAT_PAGE_SIZE_SETTING,
+  // T089 of specs/004-sessions: the chat's files turned on, which `platform.publicConfig` answers too.
+  chatAttachmentsOn,
   type ChatDependencies,
   type ChatEnrollments,
   type ChatEnrollmentTerms,

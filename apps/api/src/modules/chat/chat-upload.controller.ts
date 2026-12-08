@@ -12,6 +12,8 @@
 //   2. the enrollment and its two parties read with no lock (a stranger, a nonexistent enrollment
 //      and the other gender `NOT_FOUND`; any status but `confirmed` `CHAT_CLOSED`), so a refused
 //      upload stores nothing and takes no turn of the image line;
+//      T089 (SRS §3.14, DEC-129): then, while the switch `chat_attachments_enabled` is off, `CONFLICT`,
+//      `feature_off`, as the time changes' switches refuse (006:T041), logged as every chat refusal;
 //   3. the file made the one the chat stores (chat-file.ts): a JPEG or PNG without its metadata, in
 //      its turn of that line, or refused;
 //   4. it stored under a server-minted private key, `chat/<uuid>.<extension>`, and the type its
@@ -53,7 +55,9 @@ import {
 import { AttachmentRefusedError, chatFileOf } from './chat-file.js';
 import type { ChatMessageRow } from './chat.repository.js';
 import {
+  chatAttachmentsOn,
   type ChatEnrollments,
+  chatRefusal,
   type ChatStore,
   chatStore,
   createChatAccess,
@@ -128,6 +132,11 @@ export function createChatUploadRoute({
       const { enrollmentId, filename } = fieldsOf(fields);
       const ids = { enrollmentId, userId: uploader.userId };
       await transactions.run((tx) => openParticipantOf(tx, ids, log));
+      if (!(await chatAttachmentsOn(dependencies.guard.settings))) {
+        throw chatRefusal(log, ids, 'CONFLICT', 'feature_off', [
+          { path: 'cause', code: 'feature_off' },
+        ]);
+      }
       const file = await chatFileOf({ type, bytes, filename }, { turns, log });
       const key = `chat/${randomUUID()}.${file.extension}`;
       await storage.put(key, file.bytes, file.type);

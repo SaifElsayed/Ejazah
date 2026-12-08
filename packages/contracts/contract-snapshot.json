@@ -5596,6 +5596,7 @@
         "kind": "query",
         "output": {
           "$": { "type": "object" },
+          "$.chatAttachments": { "type": "boolean" },
           "$.checkout": { "required": true, "type": "object" },
           "$.checkout.confirmationTimeoutSeconds": { "required": true, "type": "integer" },
           "$.checkout.confirmingPollSeconds": { "required": true, "type": "integer" },

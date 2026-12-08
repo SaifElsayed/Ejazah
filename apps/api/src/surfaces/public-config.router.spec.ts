@@ -53,6 +53,8 @@ const STORED: Readonly<Record<string, unknown>> = {
   time_change_remove_enabled: 0,
   // 004:T086: not the seed's 10485760, so the answer can only come from the row.
   upload_max_bytes: 5_242_880,
+  // 004:T089: off, not the seed's 1, so the answer can only come from the row.
+  chat_attachments_enabled: 0,
 };
 
 const CHECKOUT_KEYS = [
@@ -142,6 +144,8 @@ describe('platform.publicConfig (T038, FR-145)', () => {
       weeklyTimes: { multiple: true, add: false, swap: true, remove: false },
       // 004:T086 (rule d): the largest file an upload takes, from its row.
       uploadMaxBytes: 5_242_880,
+      // 004:T089 (rule d): the chat's files, from their switch's row.
+      chatAttachments: false,
     });
   });
 
@@ -336,6 +340,27 @@ describe('platform.publicConfig’s uploadMaxBytes (004:T086)', () => {
     for (const value of [undefined, 0, 1.5, '10']) {
       await expect(
         fixture({ upload_max_bytes: value }).caller.platform.publicConfig(),
+      ).rejects.toMatchObject({ cause: expect.any(SettingError) });
+    }
+  });
+});
+
+// 004:T089 (SRS §3.14, DEC-129; «off = hide in the app + the server refuses»): `chat_attachments_enabled`,
+// so the phone hides the attach button; a missing or invalid row fails closed. Run red first.
+describe('platform.publicConfig’s chatAttachments (004:T089)', () => {
+  it('answers the switch from its row', async () => {
+    await expect(fixture().caller.platform.publicConfig()).resolves.toMatchObject({
+      chatAttachments: false,
+    });
+    await expect(
+      fixture({ chat_attachments_enabled: 1 }).caller.platform.publicConfig(),
+    ).resolves.toMatchObject({ chatAttachments: true });
+  });
+
+  it('fails closed when it is not stored or is not 0 or 1', async () => {
+    for (const value of [undefined, 2, true, '1']) {
+      await expect(
+        fixture({ chat_attachments_enabled: value }).caller.platform.publicConfig(),
       ).rejects.toMatchObject({ cause: expect.any(SettingError) });
     }
   });
