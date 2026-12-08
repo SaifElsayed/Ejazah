@@ -1,7 +1,7 @@
 // T051 (FR-391, FR-393; screens.md §14): «اليوم», the teacher's tab root, read by `teacher.today`. The
 // day's date and line, what is done and what is left today, and the agenda by start; a day without
 // sessions is `TeacherHomeEmpty`. It decides only on what it read since it opened
-// (`read-since-mount.ts`): before that the shared states (002:T138), a failed read the retry state
+// (`shared/states/fresh.ts`): before that the shared states (002:T138), a failed read the retry state
 // whatever is cached, and with no connection the cached day under the offline banner. The route
 // hands it the identity request's card (T074), drawn first.
 // R3 (005:T020's follow-up of #148 Saif r1; Q-4′ (b); FR-619, FR-623): the home is the teacher's
@@ -20,8 +20,8 @@ import { useOnline } from '../../../../lib/online';
 import { useAskForPush } from '../../../shared/push';
 import { TabScreen } from '../../../shared/screen';
 import { NotLoaded, OfflineNotice } from '../../../shared/states';
-import { readSinceMount } from '../../read-since-mount';
-import { useTeacherToday } from '../api';
+import { failedSinceMount, useAnsweredSinceMount } from '../../../shared/states/fresh';
+import { TEACHER_TODAY_QUERY_KEY, useTeacherToday } from '../api';
 import { AgendaRow } from '../components/AgendaRow';
 import { DayHeading } from '../components/DayHeading';
 import { TeacherHomeEmpty } from './TeacherHomeEmpty';
@@ -31,17 +31,18 @@ export function TeacherHome({ notice }: { readonly notice?: ReactNode }) {
   const online = useOnline();
   const today = useTeacherToday();
   useAskForPush(true);
-  const read = readSinceMount(today);
+  const answered = useAnsweredSinceMount(today, TEACHER_TODAY_QUERY_KEY);
+  const failed = failedSinceMount(today, answered);
   const retry = () => void today.refetch();
-  const offlineCached = read.state === 'waiting' && !online ? read.cached : undefined;
-  const day = read.state === 'read' ? read.data : offlineCached;
+  const offlineCached = !answered && !failed && !online ? today.data : undefined;
+  const day = answered ? today.data : offlineCached;
   const header = <AppHeader title={t('teacher.today.title')} />;
 
   if (day === undefined) {
     return (
       <TabScreen header={header}>
         {notice}
-        <NotLoaded failed={read.state === 'failed'} error={today.error} onRetry={retry} />
+        <NotLoaded failed={failed} error={today.error} onRetry={retry} />
       </TabScreen>
     );
   }

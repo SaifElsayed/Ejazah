@@ -23,20 +23,28 @@
 //   clientSuppliedGender  a `gender` field naming either gender is refused alike; the answer is the
 //                         caller's own.
 //
+// 003:T081 (R-PROC-5): `POST /uploads/signature` while the one image line is full. A teacher of each
+// gender is refused alike, nothing stored; once it is free, an upload naming the other teacher and the
+// other gender in its fields replaces the caller's own signature and leaves the other's.
+//
 // Sessions are built as the resolver answers them (`teacher-dues.spec.ts`' precedent, 003:T105):
 // the discovery world's teachers hold no signature and its services serve none. Rows are probes:
 // the signatures deleted (DELETE is granted on `teacher_signatures`, 005:T031) and the accounts
 // soft-deleted when the file ends.
 // @module-tag database (T124: skipped unless IJAZAH_DB_SPECS=1)
 import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
+  createSignatureUploadRoute,
   createTeacherSignatureService,
   type TeacherSignatureService,
   teacherSignatureRouter,
 } from '../../apps/api/src/modules/catalog/index.js';
+import { PhotoTurns } from '../../apps/api/src/modules/identity/index.js';
 import {
   closeDatabase,
   type Database,
@@ -66,6 +74,7 @@ import {
   unusedTeacherProfileServices,
   unusedVerificationServices,
 } from '../../apps/api/src/surfaces/services.fixtures.js';
+import { multipart } from '../../apps/api/src/surfaces/upload-fixtures.js';
 import { neighbourOf } from './discovery.attacks.js';
 import { type Direction, directions } from './procedure-harness.js';
 
@@ -76,9 +85,17 @@ const PNG = { type: 'image/png', bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47])
 const SETTINGS: Readonly<Record<string, unknown>> = {
   document_link_ttl_seconds: 300,
   rate_limit_signed_in_default: { limit: 1_000, window_seconds: 60 },
+  rate_limit_upload: { limit: 1_000, window_seconds: 60 },
+  upload_max_bytes: 65_536,
 };
 const settings: SettingsReader = { read: async (key, schema) => schema.parse(SETTINGS[key]) };
 const log = createLogger({ level: 'fatal' });
+
+/** A real 1×1 PNG, for the route, which reads the image. */
+const REAL_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+);
 
 /** The storage port's stand-in: every signed link it was asked for, by key. */
 const linked: string[] = [];
@@ -168,8 +185,12 @@ const callerFor = createAppCallerFactory(
 
 type Standing = 'teacher' | 'student' | 'anonymous';
 
-/** The router as `userId` reaches it, with the session the resolver would answer. */
-function callerAs(userId: string, gender: Direction['requester'], standing: Standing = 'teacher') {
+/** The session the resolver would answer for `userId`. */
+function sessionAs(
+  userId: string,
+  gender: Direction['requester'],
+  standing: Standing,
+): UserSession | null {
   const base = {
     userId,
     sessionId: randomUUID(),
@@ -177,23 +198,24 @@ function callerAs(userId: string, gender: Direction['requester'], standing: Stan
     preferredLanguage: 'ar' as const,
     accountStatus: 'active' as const,
   };
-  const session: UserSession | null =
-    standing === 'anonymous'
-      ? null
-      : standing === 'student'
-        ? { ...base, role: 'student' }
-        : {
-            ...base,
-            role: 'teacher',
-            teacher: {
-              verificationStatus: 'approved',
-              payoutVerified: false,
-              applicationStatus: 'approved',
-            },
-          };
+  if (standing === 'anonymous') return null;
+  if (standing === 'student') return { ...base, role: 'student' };
+  return {
+    ...base,
+    role: 'teacher',
+    teacher: {
+      verificationStatus: 'approved',
+      payoutVerified: false,
+      applicationStatus: 'approved',
+    },
+  };
+}
+
+/** The router as `userId` reaches it, with the session the resolver would answer. */
+function callerAs(userId: string, gender: Direction['requester'], standing: Standing = 'teacher') {
   return callerFor(
     createAppContext({
-      session,
+      session: sessionAs(userId, gender, standing),
       log,
       rateLimiter,
       clientAddress: '203.0.113.25',
@@ -345,6 +367,79 @@ describe(
         });
         await expectRefusedAlike(caller, theirs, { gender: direction.other });
         await expectOwnServed(caller, ownRow.storageKey, theirRow.storageKey, theirs);
+      });
+    }
+  },
+);
+
+describe(
+  `the attacks on POST /uploads/signature while the image line is full (${HOLDS}; 003:T081)`,
+  { tags: ['database'], timeout: ATTACK_TIMEOUT_MS },
+  () => {
+    for (const direction of directions) {
+      it(`directCall, forgedId, clientSuppliedGender: ${direction.name}`, async () => {
+        const { own, theirs, ownRow, theirRow } = await worldFor(direction);
+        const bearers: Readonly<Record<string, UserSession | null>> = {
+          own: sessionAs(own, direction.requester, 'teacher'),
+          theirs: sessionAs(theirs, direction.other, 'teacher'),
+        };
+        // Served at its own root, as the application mounts it. One image at a time and no place to
+        // wait, so an upload finds the line full.
+        const turns = new PhotoTurns({ atOnce: 1, waitMs: 1_000, waitingMax: 0 });
+        const route = createSignatureUploadRoute({
+          sessions: async (bearer) => bearers[bearer] ?? null,
+          guard: { settings, rateLimiter },
+          log,
+          signatures,
+          turns,
+        });
+        const server = createServer(route);
+        await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+        const { port } = server.address() as AddressInfo;
+        /** One upload, its fields naming `named` and `gender` before the file. */
+        const upload = async (bearer: string, named: string, gender: Direction['requester']) => {
+          const { body, contentType } = multipart([
+            { name: 'teacherUserId', value: named },
+            { name: 'gender', value: gender },
+            { name: 'file', filename: 'signature.png', type: 'image/png', bytes: REAL_PNG },
+          ]);
+          const response = await fetch(`http://127.0.0.1:${String(port)}/`, {
+            method: 'POST',
+            headers: { authorization: `Bearer ${bearer}`, 'content-type': contentType },
+            body: new Uint8Array(body),
+          });
+          return { status: response.status, body: await response.text() };
+        };
+        try {
+          let free: () => void = () => undefined;
+          const busy = turns.take(
+            () =>
+              new Promise<void>((resolve) => {
+                free = resolve;
+              }),
+          );
+          const refused = [
+            await upload('own', theirs, direction.other),
+            await upload('own', randomUUID(), direction.requester),
+            await upload('theirs', own, direction.requester),
+            await upload('theirs', randomUUID(), direction.other),
+          ];
+          free();
+          await busy;
+          expect(refused[0]?.status).toBe(429);
+          for (const answer of refused) expect(answer).toStrictEqual(refused[0]);
+          for (const id of [own, theirs]) expect(refused[0]?.body).not.toContain(id);
+          expect(await rowOf(own), 'nothing stored while refused').toEqual(ownRow);
+          expect(await rowOf(theirs), 'nothing stored while refused').toEqual(theirRow);
+
+          const served = await upload('own', theirs, direction.other);
+          expect(served.status).toBe(201);
+          expect((await rowOf(own)).storageKey).not.toBe(ownRow.storageKey);
+          expect(await rowOf(theirs), 'the named teacher’s signature untouched').toEqual(theirRow);
+        } finally {
+          server.closeAllConnections();
+          await new Promise((resolve) => server.close(resolve));
+        }
       });
     }
   },

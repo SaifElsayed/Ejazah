@@ -4,8 +4,9 @@
 // the return (R-HONEST-1). With no confirmation by `confirmationTimeoutSeconds` it releases the
 // student with the Confirming state (`ProcessingDelayed`) and stops the schedule; the enrollments
 // read it from then on (T050). While the screen stays open, a return to the foreground reads it
-// again (T015's focus manager). Only a read made since the screen opened decides an outcome: a
-// status cached from an earlier order (a Retry's failure) never sends the student back.
+// again (T015's focus manager). Only an answer read since the screen opened decides an outcome: a
+// status cached from an earlier order (a Retry's failure) never sends the student back, and when the
+// read made on opening fails the screen shows its retry state (T086).
 import type { CheckoutSummary } from '@ijazah/contracts';
 import { piasters } from '@ijazah/money';
 import { router } from 'expo-router';
@@ -24,6 +25,7 @@ import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
 import { formatPounds } from '../../../../lib/formatters';
 import { OfflineNotice } from '../../../shared/states';
+import { failedSinceMount, useAnsweredSinceMount } from '../../../shared/states/fresh';
 import {
   OutcomeLoading,
   OutcomeScreen,
@@ -32,7 +34,13 @@ import {
   usePackageLine,
 } from '../components/OutcomeParts';
 import { ENROLLMENTS_ROUTE, outcomeOf } from '../outcome';
-import { isEnrollmentId, SECOND_MS, useCheckoutStatus, usePublicConfig } from '../outcome-api';
+import {
+  checkoutStatusQueryKey,
+  isEnrollmentId,
+  SECOND_MS,
+  useCheckoutStatus,
+  usePublicConfig,
+} from '../outcome-api';
 
 /** True once `seconds` have passed since they were first known. */
 function useTimedOut(seconds: number | undefined): boolean {
@@ -54,21 +62,20 @@ export function Processing() {
     enrollmentId,
     numbers === undefined || released ? false : numbers.processingPollSeconds * SECOND_MS,
   );
-  const outcome =
-    status.data !== undefined && status.isFetchedAfterMount ? outcomeOf(status.data) : undefined;
+  const answered = useAnsweredSinceMount(status, checkoutStatusQueryKey(enrollmentId));
+  const outcome = status.data !== undefined && answered ? outcomeOf(status.data) : undefined;
   useLeaveFor(outcome, 'pending', enrollmentId);
 
   const retry = () => {
     void config.refetch();
     void status.refetch();
   };
-  if (!isEnrollmentId(enrollmentId) || config.isError || (status.isError && !status.data)) {
+  const unread = failedSinceMount(status, answered);
+  if (!isEnrollmentId(enrollmentId) || config.isError || unread) {
     return (
       <OutcomeLoading
         failed
-        error={
-          config.isError ? config.error : status.isError && !status.data ? status.error : undefined
-        }
+        error={config.isError ? config.error : unread ? status.error : undefined}
         onRetry={retry}
       />
     );

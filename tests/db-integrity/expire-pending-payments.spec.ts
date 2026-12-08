@@ -12,6 +12,7 @@
 //     covers (T082: recorded before the case was opened, while it is open, or before it was
 //     resolved or dismissed); one recorded after every case was closed is handed on once, the job
 //     opening one `duplicate_payment` case that covers it from then on;
+//   - T083: a paid order is read only while its enrollment is `pending_payment` or `cancelled`;
 //   - `expire-holds` releases the expired holds that carry no enrollment, and nothing else;
 //   - both sweeps run twice as once.
 //
@@ -25,7 +26,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { confirmEnrollment } from '../../apps/api/src/jobs/confirm-enrollment';
 import { runOnceAndTwice } from '../../apps/api/src/jobs/double-run';
 import { expireHolds } from '../../apps/api/src/jobs/expire-holds';
-import { expirePendingPayments } from '../../apps/api/src/jobs/expire-pending-payments';
+import {
+  expirePendingPayments,
+  pendingPaymentStepsOf,
+} from '../../apps/api/src/jobs/expire-pending-payments';
 import { releaseExpiredHolds, releaseHolds } from '../../apps/api/src/modules/booking/index';
 import { openCompensationCase } from '../../apps/api/src/modules/moderation/index';
 import { createNotificationWriter } from '../../apps/api/src/modules/notifications/index';
@@ -428,6 +432,68 @@ describe('expire-pending-payments hands on only what awaits confirmation', () =>
     handedOff.length = 0;
     await sweep();
     expect(handedOff).not.toContain(paid);
+  });
+});
+
+// T083 (the owner's decision of 2026-12-08, (a)): the hand-off's read, seen at the step itself, so an
+// order not read is told apart from one read and then not handed on.
+describe('expire-pending-payments reads only the paid orders that may still be confirmed (T083)', () => {
+  /** The paid orders one run reads, a page of `pageSize` at a time, and how many pages it took. */
+  async function readBySweep(pageSize?: number): Promise<{ ids: string[]; pages: number }> {
+    const steps = pendingPaymentStepsOf(writer);
+    const ids: string[] = [];
+    let pages = 0;
+    await expirePendingPayments({
+      notices: writer,
+      database,
+      settings: expirySettings,
+      confirmations,
+      clock: sweepInstant,
+      ...(pageSize === undefined ? {} : { pageSize }),
+      steps: {
+        ...steps,
+        paidOrders: async (...args) => {
+          const page = await steps.paidOrders(...args);
+          ids.push(...page.map(({ paymentId }) => paymentId));
+          pages += 1;
+          return page;
+        },
+      },
+    }).handle({});
+    return { ids, pages };
+  }
+
+  it.each(['confirmed', 'completed', 'terminated_no_show'] as const)(
+    'not a paid order whose enrollment is %s',
+    async (status) => {
+      const on = await world({ enrollment: { status: 'pending_payment', hold: 'released' } });
+      const paid = await order(on.enrollmentId);
+      await database.enrollment.update({ where: { id: on.enrollmentId }, data: { status } });
+      expect((await readBySweep()).ids).not.toContain(paid);
+    },
+  );
+
+  it.each([
+    ['pending_payment', { status: 'pending_payment', hold: 'released' }],
+    ['cancelled', { status: 'cancelled', reason: 'payment_expired' }],
+  ] as const)('a paid order whose enrollment is %s, read and handed on', async (_, enrollment) => {
+    const on = await world({ enrollment });
+    const paid = await order(on.enrollmentId);
+    handedOff.length = 0;
+    expect((await readBySweep()).ids).toContain(paid);
+    expect(handedOff).toContain(paid);
+  });
+
+  it('every such order across the pages, each once, in id order', async () => {
+    const due: string[] = [];
+    for (let i = 0; i < 3; i += 1) {
+      const on = await world({ enrollment: { status: 'cancelled', reason: 'payment_expired' } });
+      due.push(await order(on.enrollmentId));
+    }
+    const { ids, pages } = await readBySweep(100);
+    expect(ids).toEqual([...new Set(ids)].sort());
+    expect(ids).toEqual(expect.arrayContaining(due));
+    expect(pages).toBe(Math.floor(ids.length / 100) + 1);
   });
 });
 

@@ -53,9 +53,9 @@
 // THE LOG (the owner's rule and decision of 2026-11-08, Q2; PR #129's review, round 1, Minor 3).
 // The completion is an automatic final action with one info line, `{ enrollmentId }` only, which
 // the caller writes once `completeIfDue` answers true: the sweep after its transaction has
-// committed (`evaluation.service.ts`), so a rolled-back session leaves no line; the outage record on
-// its transaction (`outages.service.ts`; after its commit waits in the Not-scheduled row's item
-// (13), the note under T063). This writes none. A completion postponed writes none, since the
+// committed (`evaluation.service.ts`), so a rolled-back session leaves no line; the outage record, a
+// review's resolution and a dispute's ruling on the request's after-commit list, so a rolled-back
+// call leaves none either (T085, `completed-line.ts`). This writes none. A completion postponed writes none, since the
 // check runs every minute. The enrollment's
 // `enrollment_events` row `completed` is its durable evidence.
 import { addHours } from '@ijazah/time';

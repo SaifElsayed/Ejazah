@@ -823,6 +823,23 @@ describe.each<[string, () => ReactElement]>([
     expect(screen.queryByText(ar('student.enrollments.confirming.title'))).toBeNull();
   });
 
+  // T094 (PR #124's review, round 1, Minor 1): the retry state's button reads that order again, and
+  // the screen draws what it answers.
+  it('«إعادة المحاولة» after the order read fails reads the order again: «قيد التأكيد» (T094)', async () => {
+    const orderRead = mockApi.api.checkout.status.query;
+    answer(confirming);
+    orderRead.mockRejectedValue(apiError('INTERNAL_SERVER_ERROR'));
+    await renderIn('rtl', within(ui())());
+    expect(await screen.findByText(ar('common.state.loadError'))).toBeTruthy();
+    const before = orderRead.mock.calls.length;
+
+    orderRead.mockResolvedValue(orderIs('created'));
+    await fireEvent.press(screen.getByRole('button', { name: ar('common.action.retry') }));
+    expect(await screen.findByText(ar('status.enrollment.confirming'))).toBeTruthy();
+    expect(orderRead.mock.calls.slice(before)).toEqual([[{ enrollmentId: SECOND_ENROLLMENT_ID }]]);
+    expect(screen.queryByText(ar('common.state.loadError'))).toBeNull();
+  });
+
   // T065 of specs/004-sessions: the order's read and the schedule's numbers are reads of their
   // own, each refused under a limit; the retry state says when to try again.
   it('an order read refused RATE_LIMITED: the retry state says when to try again (T065)', async () => {

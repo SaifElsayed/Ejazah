@@ -51,7 +51,7 @@
 //
 // THE LOG (the owner's rule). A refusal writes one info line of ids and its cause, marked «logged»;
 // a ruling one of ids, the resolution and the final status, never the reason; a completion the
-// check made `{ enrollmentId }`, on the call's transaction (the Not-scheduled row's item (13)).
+// check made `{ enrollmentId }`, once the call's transaction has committed (T085, `completed-line.ts`).
 // `StandingService`'s subscriber writes its own line.
 //
 // 003:T131 of specs/003-booking (SRS DEC-111, FR-MAKEUP-1 as amended; the owner's Q-8 (a) of
@@ -87,6 +87,7 @@ import {
   writeAdminOutcome,
 } from './admin-outcome.service.js';
 import { lockTeacherSlots } from './cancellation.repository.js';
+import { completedLineOn } from './completed-line.js';
 import type { Completion } from './completion.service.js';
 import type { EnrollmentSide } from './enrollment-side.port.js';
 import { makeupsOf } from './makeup-withdrawal.repository.js';
@@ -282,6 +283,7 @@ export function createDisputeResolution({
 
   return {
     resolve: async (tx, adminId, input, live) => {
+      const completedLine = completedLineOn(tx, log);
       const { disputeId } = input;
       const seenDispute = await store.disputeOf(tx, disputeId);
       if (seenDispute === null)
@@ -388,10 +390,7 @@ export function createDisputeResolution({
         { adminId, disputeId, sessionId, enrollmentId, resolution: input.resolution, status },
         'A session dispute was resolved',
       );
-      // On the call's transaction; after its commit waits in the Not-scheduled row's item (13).
-      if (await completion.completeIfDue(tx, enrollmentId)) {
-        log.info({ enrollmentId }, 'Enrollment completed');
-      }
+      if (await completion.completeIfDue(tx, enrollmentId)) completedLine(enrollmentId);
       return { disputeId, sessionStatus: status };
     },
   };

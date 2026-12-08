@@ -583,7 +583,8 @@ export function createCertificateNameService(
 // metadata through the photo's own strip (T145), in a turn of the one `PhotoTurns` the process hands
 // both routes (T073's one-image memory bound), so catalog's signature route forks neither.
 export { withoutMetadata as imageWithoutMetadata } from './photo-upload.controller.js';
-export { PhotoTurns } from './photo-turns.js';
+// T081: what a refused image's log line carries, the same on both routes.
+export { imageRefusalFields, PhotoTurns } from './photo-turns.js';
 
 /**
  * T005 of specs/005-certification (FR-620, FR-621; R-405, R-406; the review session's answer Q-E1-1

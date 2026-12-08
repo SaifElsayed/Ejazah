@@ -3,7 +3,7 @@
 // cursor the last page answered (the active tab answers one page, the ended one pages). The search
 // is the server's: what the teacher typed goes in `query`, folded there (R-203), never filtered here.
 // Every read runs again when a screen opens, which decides only on what it read since
-// (`read-since-mount.ts`).
+// (`shared/states/fresh.ts`).
 import {
   type TeacherStudentsGetOutput,
   teacherStudentsGetInput,

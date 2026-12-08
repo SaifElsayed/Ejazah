@@ -40,9 +40,8 @@
 // THE LOG (the owner's rule). A refusal writes one info line with the administrator's id and the
 // reason code, its error marked «logged» so the handler's one-place refusal log writes no second
 // (PR #130's review, Minor 4); a record writes one with the window's id and the sessions it reclassified, and one
-// «Enrollment completed» `{ enrollmentId }` per enrollment T015's check completed, on its
-// transaction as before (PR #129's review, Minor 3). Moving it after the commit waits in the
-// Not-scheduled row's item (13), before launch (the note under T063).
+// «Enrollment completed» `{ enrollmentId }` per enrollment T015's check completed, written once the
+// record's transaction has committed and never after a rollback (T085, `completed-line.ts`).
 import { addHours, resolveLocalDateTime, TimeError } from '@ijazah/time';
 import { z } from 'zod';
 
@@ -52,6 +51,7 @@ import { DomainError } from '../../platform/errors/domain-error.js';
 import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import type { Logger } from '../../platform/logging/logger.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
+import { completedLineOn } from './completed-line.js';
 import type { Completion } from './completion.service.js';
 import { DISPUTE_WINDOW_SETTING, disputeWindowHours } from './completion.service.js';
 import type { EnrollmentSide } from './enrollment-side.port.js';
@@ -209,6 +209,7 @@ export function createOutageServices({
 
   return {
     record: async (tx, adminId, input) => {
+      const completedLine = completedLineOn(tx, log);
       const window = windowOf(adminId, input);
       const at = await clock(tx);
       const hours = await settings.read(DISPUTE_WINDOW_SETTING, disputeWindowHours);
@@ -247,10 +248,7 @@ export function createOutageServices({
           })),
         );
         for (const enrollmentId of sortedUnique(moved.map(({ enrollmentId: id }) => id))) {
-          // On the record's transaction; after its commit waits in the Not-scheduled row's item (13).
-          if (await completion.completeIfDue(tx, enrollmentId)) {
-            log.info({ enrollmentId }, 'Enrollment completed');
-          }
+          if (await completion.completeIfDue(tx, enrollmentId)) completedLine(enrollmentId);
         }
       }
       log.info(

@@ -16,7 +16,7 @@ import type {
 import { cityOf } from '@ijazah/time/cities';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 
 import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
@@ -337,6 +337,51 @@ describe('the lists read since they opened (the owner’s decision of 2026-11-04
     answering(() => ({ items: [HASSAN] }));
     await fireEvent.press(screen.getByRole('button', { name: ar('common.action.retry') }));
     expect(await screen.findByText(HASSAN.student.displayName)).toBeTruthy();
+  });
+
+  // T086: the list's key changes with its search, and what counts as read since it opened changes
+  // with it. The tab's list was read more often than the search's: the search's one answer is drawn.
+  it('draws a search’s first answer, though the tab was read before and it was not (T086)', async () => {
+    const key = studentsQueryKey({ tab: 'active' });
+    const earlier = { pages: [{ items: [NOOR] }], pageParams: [undefined] };
+    queries.setQueryData(key, earlier);
+    queries.setQueryData(key, earlier);
+    answering((asked) => ({ items: asked.query === undefined ? [NOOR] : [HASSAN] }));
+    await renderIn('rtl', active());
+    expect(await screen.findByText(NOOR.student.displayName)).toBeTruthy();
+    await fireEvent.changeText(screen.getByPlaceholderText(ar('teacher.students.search')), 'حسن');
+    expect(await screen.findByText(HASSAN.student.displayName)).toBeTruthy();
+  });
+
+  it('shows the retry state, not a search’s cached rows, when that search’s read fails (T086)', async () => {
+    queries.setQueryData(studentsQueryKey({ tab: 'active', query: 'حسن' }), {
+      pages: [{ items: [HASSAN] }],
+      pageParams: [undefined],
+    });
+    list()
+      .mockResolvedValueOnce({ items: [NOOR] })
+      .mockRejectedValue(apiError('INTERNAL'));
+    await renderIn('rtl', active());
+    expect(await screen.findByText(NOOR.student.displayName)).toBeTruthy();
+    await fireEvent.changeText(screen.getByPlaceholderText(ar('teacher.students.search')), 'حسن');
+    expect(await screen.findByText(ar('common.state.loadError'))).toBeTruthy();
+    expect(screen.queryByText(HASSAN.student.displayName)).toBeNull();
+  });
+
+  it('keeps the rows it read when a later read fails (T086)', async () => {
+    list()
+      .mockResolvedValueOnce({ items: [NOOR] })
+      .mockRejectedValue(apiError('INTERNAL'));
+    await renderIn('rtl', active());
+    expect(await screen.findByText(NOOR.student.displayName)).toBeTruthy();
+    await act(async () => {
+      await queries.refetchQueries({ queryKey: studentsQueryKey({ tab: 'active' }) });
+      // React Query draws its result on the next timer.
+      await new Promise((drawn) => setTimeout(drawn, 0));
+    });
+    expect(list()).toHaveBeenCalledTimes(2);
+    expect(screen.getByText(NOOR.student.displayName)).toBeTruthy();
+    expect(screen.queryByText(ar('common.state.loadError'))).toBeNull();
   });
 
   it('does not say «no student yet» from a cached empty list while its own read is on the way', async () => {

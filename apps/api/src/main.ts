@@ -56,7 +56,7 @@ const [
   sessionsModule,
   chat,
   // T003 of specs/005-certification, the owner's Q16 (b): the image line's numbers (T073).
-  { PHOTOS_PROCESSED_AT_ONCE, PHOTO_TURN_WAIT_MS },
+  { PHOTOS_PROCESSED_AT_ONCE, PHOTO_TURN_WAIT_MS, PHOTO_TURNS_WAITING_MAX },
   // T006 of specs/005-certification: the ijazah request's service and its router.
   certification,
   // T007 of specs/005-certification: approve's after-commit enqueue of the certificate's render.
@@ -305,6 +305,7 @@ const teacherSignatures = catalog.createTeacherSignatureService({
 const imageTurns = new identity.PhotoTurns({
   atOnce: PHOTOS_PROCESSED_AT_ONCE,
   waitMs: PHOTO_TURN_WAIT_MS,
+  waitingMax: PHOTO_TURNS_WAITING_MAX,
 });
 // 005:T011 (B47; FR-611, FR-612; research R-408; the note under T011): one report service for both
 // surfaces, over the `Pairings` port bound here to sessions' and booking's entries, so moderation

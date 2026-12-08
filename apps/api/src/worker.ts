@@ -291,8 +291,9 @@ const jobs: readonly Job[] = [
   expireHolds({ database, notices: notificationWriter }),
   expirePendingPayments({ database, settings, confirmations, notices: notificationWriter }),
   // The time zone re-resolution (T048, R-210, ADR 0009 D3), daily and once at start below: it runs
-  // when `process.versions.tz` differs from its last run's, kept by the kernel in `idempotency_keys`.
-  reresolveSessionInstants({ database, runs: jobRunsOver(database), settings }),
+  // when `process.versions.tz` differs from its last run's, kept by the kernel in `idempotency_keys`,
+  // and stops, with one log line, when it sorts before it (003:T092).
+  reresolveSessionInstants({ database, runs: jobRunsOver(database), settings, log }),
   // The sessions' sweep (T014, R-306), every minute: a cancelled session's room ended in its join
   // period, then every session due settled under its enrollment's and its own locks, then (T067)
   // every room due a close at its scheduled end plus the grace ended.

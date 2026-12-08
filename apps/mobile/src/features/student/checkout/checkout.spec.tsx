@@ -726,3 +726,86 @@ describe('the shared checkout.current cache, read again on each screen', () => {
     expect(mockNavigate).not.toHaveBeenCalledWith('replace', expect.anything());
   });
 });
+
+// T086 (PR #121's review, round 2, N1): the read a screen makes on opening fails while an earlier
+// checkout's answer is cached. The screen decides nothing on that answer and shows its retry state;
+// the answer its retry reads is the one it decides on.
+describe('a read that fails on opening, with an earlier answer cached (T086)', () => {
+  const payable = hold({
+    enrollmentId: ENROLLMENT_ID,
+    lastOrder: { status: 'created', expiresAt: '2026-11-09T10:06:40.000Z', canContinue: true },
+  });
+  const processed = hold({
+    enrollmentId: ENROLLMENT_ID,
+    lastOrder: { status: 'paid', expiresAt: '2026-11-09T10:06:40.000Z', canContinue: false },
+  });
+
+  const failsOnce = () =>
+    mockApi.api.checkout.current.query.mockRejectedValueOnce(apiError('INTERNAL'));
+
+  async function retryAfterTheFailure() {
+    expect(await screen.findByText(said('rtl', 'common.state.loadError'))).toBeTruthy();
+    expect(mockNavigate).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByRole('button', { name: said('rtl', 'common.action.retry') }));
+  }
+
+  it('Checkout: not the old enrollment’s processing; the new hold, once its retry reads it', async () => {
+    queries.setQueryData(CHECKOUT_CURRENT_QUERY_KEY, payable);
+    failsOnce().mockResolvedValue(hold());
+    await renderAr(<Checkout />);
+    await retryAfterTheFailure();
+    expect(await screen.findByText(payWithin('rtl', '10:00'))).toBeTruthy();
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it('Checkout: not CheckoutExpired from an earlier «nothing held»', async () => {
+    queries.setQueryData(CHECKOUT_CURRENT_QUERY_KEY, {});
+    failsOnce().mockResolvedValue(hold());
+    await renderAr(<Checkout />);
+    await retryAfterTheFailure();
+    expect(await screen.findByText(payWithin('rtl', '10:00'))).toBeTruthy();
+    expect(screen.queryByText(said('rtl', 'student.checkoutExpired.title'))).toBeNull();
+  });
+
+  it.each([
+    ['not back from an earlier «nothing held»', {}],
+    ['not the earlier order’s processing', processed],
+  ])('CheckoutPrevious: %s; the payable order, once its retry reads it', async (_name, cached) => {
+    queries.setQueryData(CHECKOUT_CURRENT_QUERY_KEY, cached);
+    failsOnce().mockResolvedValue(payable);
+    await renderAr(<CheckoutPrevious />);
+    await retryAfterTheFailure();
+    expect(await screen.findByText(said('rtl', 'student.checkoutPrevious.title'))).toBeTruthy();
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it('Checkout: once read, a later read that fails keeps the payment screen open', async () => {
+    mockApi.api.checkout.current.query.mockResolvedValueOnce(hold());
+    await renderAr(<Checkout />);
+    expect(await screen.findByText(payWithin('rtl', '10:00'))).toBeTruthy();
+    failsOnce();
+    await act(async () => {
+      await queries.refetchQueries({ queryKey: CHECKOUT_CURRENT_QUERY_KEY });
+    });
+    // React Query draws its result on the next timer.
+    await advance(0);
+    expect(mockApi.api.checkout.current.query).toHaveBeenCalledTimes(2);
+    expect(screen.getByText(recitationSummary.teacher.displayName)).toBeTruthy();
+    expect(screen.queryByText(said('rtl', 'common.state.loadError'))).toBeNull();
+  });
+
+  it('CheckoutPrevious: once read, a later read that fails keeps the order open', async () => {
+    mockApi.api.checkout.current.query.mockResolvedValueOnce(payable);
+    await renderAr(<CheckoutPrevious />);
+    expect(await screen.findByText(said('rtl', 'student.checkoutPrevious.title'))).toBeTruthy();
+    failsOnce();
+    await act(async () => {
+      await queries.refetchQueries({ queryKey: CHECKOUT_CURRENT_QUERY_KEY });
+    });
+    // React Query draws its result on the next timer.
+    await advance(0);
+    expect(mockApi.api.checkout.current.query).toHaveBeenCalledTimes(2);
+    expect(screen.getByText(said('rtl', 'student.checkoutPrevious.title'))).toBeTruthy();
+    expect(screen.queryByText(said('rtl', 'common.state.loadError'))).toBeNull();
+  });
+});

@@ -33,7 +33,8 @@ import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-messag
 import { formatPounds } from '../../../../lib/formatters';
 import { StackScreen } from '../../../shared/screen';
 import { NotLoaded, OfflineNotice } from '../../../shared/states';
-import { quotedOf, useCheckoutCurrent, usePay } from '../api';
+import { failedSinceMount, useAnsweredSinceMount } from '../../../shared/states/fresh';
+import { CHECKOUT_CURRENT_QUERY_KEY, quotedOf, useCheckoutCurrent, usePay } from '../api';
 import { OrderSummary } from '../components/OrderSummary';
 import { PayWithin } from '../components/PayWithin';
 import { useSecondsLeft } from '../countdown';
@@ -43,9 +44,11 @@ import { CheckoutExpired } from './CheckoutExpired';
 export function Checkout() {
   const current = useCheckoutCurrent();
   const retry = () => void current.refetch();
-  // Only a read made since this screen mounted decides where it goes: the cache may hold an earlier
-  // checkout's answer (PR #121's review, round 1, the note under T045).
-  const fresh = current.isFetchedAfterMount ? current.data : undefined;
+  // Only an answer read since this screen mounted decides where it goes: the cache may hold an
+  // earlier checkout's answer (PR #121's review, round 1, the note under T045), and stays when the
+  // read made on opening fails (T086).
+  const answered = useAnsweredSinceMount(current, CHECKOUT_CURRENT_QUERY_KEY);
+  const fresh = answered ? current.data : undefined;
   const hold = fresh?.hold;
   const enrollmentId = hold?.enrollmentId;
   useEffect(() => {
@@ -58,7 +61,7 @@ export function Checkout() {
     return (
       <StackScreen header={<CheckoutHeader />}>
         <NotLoaded
-          failed={current.isError}
+          failed={failedSinceMount(current, answered)}
           error={current.error}
           onRetry={retry}
           loading={<Skeleton shape="block" />}

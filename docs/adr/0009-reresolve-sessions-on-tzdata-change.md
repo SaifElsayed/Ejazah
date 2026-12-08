@@ -88,6 +88,9 @@ it. The job recomputes from D1's three columns, never from the old instant. Any
 delayed job keyed to a session's start, such as reminders (FR-NOTIF-1,
 `reminder_offsets_minutes`), is rescheduled from the new instant in the same run.
 Sessions in any other status have been held or settled, and keep their instants.
+*(2026-12-08, 003:T092)* A version older than the last one applied recomputes
+nothing and is not recorded, so a worker on older data never undoes a newer one's
+run.
 
 The job is keyed in `idempotency_keys` (ADR 0008 D2) under the scope
 `tzdata-reresolve`, with the version as the key. The key is recorded only

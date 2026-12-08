@@ -33,6 +33,7 @@ import {
 } from '../../../lib/formatters';
 import { apiError, CHECKOUT_POLLING, fakeApi } from '../../shared/__tests__/api-double';
 import { PaymentFailed, PaymentSlotUnavailable, PaymentSuccess, Processing } from './index';
+import { checkoutStatusQueryKey } from './outcome-api';
 
 let mockApi = fakeApi();
 jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
@@ -329,6 +330,45 @@ describe('Processing', () => {
     });
     expect(await screen.findByText(line)).toBeTruthy();
     expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  // T086 (PR #121's review, round 2, N1): the read on opening fails while an earlier order's answer is
+  // cached: no outcome is taken from it, and the screen shows its retry state.
+  it.each([
+    ['failed', failed],
+    ['confirmed', confirmed],
+  ])(
+    'a read that fails on opening, with an earlier %s answer cached: the retry state, no outcome (T086)',
+    async (_name, cached) => {
+      queries.setQueryData(checkoutStatusQueryKey(ENROLLMENT_ID), cached);
+      mockApi.api.checkout.status.query
+        .mockRejectedValueOnce(apiError('INTERNAL'))
+        .mockResolvedValue(pending);
+      await renderIn('rtl', within(<Processing />)());
+      expect(await screen.findByText(ar('common.state.loadError'))).toBeTruthy();
+      expect(mockReplace).not.toHaveBeenCalled();
+      await fireEvent.press(screen.getByRole('button', { name: ar('common.action.retry') }));
+      expect(await screen.findByText(ar('student.checkoutProcessing.title'))).toBeTruthy();
+      expect(mockReplace).not.toHaveBeenCalled();
+    },
+  );
+
+  it('once read, a later read that fails keeps Processing open, and the next one decides (T086)', async () => {
+    jest.useFakeTimers();
+    mockApi.api.checkout.status.query
+      .mockResolvedValueOnce(pending)
+      .mockRejectedValueOnce(apiError('INTERNAL'))
+      .mockResolvedValue(confirmed);
+    await renderIn('rtl', within(<Processing />)());
+    expect(await screen.findByText(ar('student.checkoutProcessing.title'))).toBeTruthy();
+    await elapse(2_000);
+    expect(statusCalls()).toBe(2);
+    // React Query draws its result on the next timer.
+    await elapse(100);
+    expect(screen.getByText(ar('student.checkoutProcessing.title'))).toBeTruthy();
+    expect(screen.queryByText(ar('common.state.loadError'))).toBeNull();
+    await elapse(2_000);
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith(route('confirmed')));
   });
 
   it('a RATE_LIMITED status read with nothing read yet says when to try again (T065)', async () => {

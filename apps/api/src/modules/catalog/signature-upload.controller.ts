@@ -18,12 +18,13 @@
 // handed. `main.ts` hands the photos route and this one the same instance, so the process decodes
 // one image at a time across both (T073's memory bound). A header declaring more than
 // `PHOTO_MAX_INPUT_PIXELS`, or a file `sharp` cannot read, is refused `VALIDATION_FAILED`, and a
-// request finding no turn in time `RATE_LIMITED`, each before anything is stored.
+// request finding no turn in time `RATE_LIMITED`, each before anything is stored. 003:T081: a full
+// line is refused `RATE_LIMITED` at once and an image `sharp` stopped at its time `VALIDATION_FAILED`;
+// the refusal's line tells the three apart by `reason` (identity's `imageRefusalFields`).
 import { type SignatureUploadOutput, signatureUploadOutput } from '@ijazah/contracts';
 
-import { DomainError } from '../../platform/errors/domain-error.js';
 import type { NodeHandler } from '../../platform/web/route.js';
-import { imageWithoutMetadata, type PhotoTurns } from '../identity/index.js';
+import { imageRefusalFields, imageWithoutMetadata, type PhotoTurns } from '../identity/index.js';
 import {
   type RefusedUpload,
   uploadRoute,
@@ -49,13 +50,10 @@ function isSignatureType(type: string): type is SignatureType {
   return type === 'image/png' || type === 'image/jpeg';
 }
 
-/** One line per refused upload: the uploader and the refusal's code. */
+/** One line per refused upload: the uploader, the refusal's code and, for an image's, its reason. */
 function logRefusal(error: unknown, { uploader, log }: RefusedUpload): void {
   log.info(
-    {
-      userId: uploader.userId,
-      errorCode: error instanceof DomainError ? error.code : 'unexpected',
-    },
+    { userId: uploader.userId, ...imageRefusalFields(error) },
     'A signature upload was refused',
   );
 }
@@ -74,7 +72,7 @@ export function createSignatureUploadRoute({
       if (!isSignatureType(type)) {
         throw new Error('signature: the signature kind admitted a type it does not take');
       }
-      const stored = await turns.take(() => imageWithoutMetadata(type, bytes));
+      const stored = await turns.take(() => imageWithoutMetadata(type, bytes, dependencies.log));
       return signatureUploadOutput.parse(
         await signatures.replace(uploader.userId, { type, bytes: stored }),
       );
