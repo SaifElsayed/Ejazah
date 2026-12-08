@@ -67,6 +67,12 @@ const ITEM = {
   createdAt: '2026-11-18T09:00:00.000Z',
 };
 
+/** 004:T088. */
+const FILE_LINK = {
+  url: 'https://storage.invalid/signed',
+  expiresAt: '2026-12-08T10:05:00.000Z',
+};
+
 function surface({ replayed = false } = {}) {
   const reached: [string, unknown, unknown, unknown][] = [];
   const reports = {
@@ -86,6 +92,16 @@ function surface({ replayed = false } = {}) {
         });
       }
       return { enrollmentId: ENROLLMENT, page: { ...CHAT_PAGE, extra: 'not on the page' } };
+    },
+    // 004:T088.
+    chatFileLink: async (tx: unknown, adminId: string, input: { reportId: string }) => {
+      reached.push(['chatFileLink', tx, adminId, input]);
+      if (input.reportId === CLOSED_REPORT) {
+        throw new DomainError('CONFLICT', undefined, {
+          details: [{ path: 'cause', code: 'not_open' }],
+        });
+      }
+      return { enrollmentId: ENROLLMENT, link: { ...FILE_LINK, attachmentKey: 'chat/x.pdf' } };
     },
     resolve: async (tx: unknown, adminId: string, input: unknown) => {
       reached.push(['resolve', tx, adminId, input]);
@@ -152,6 +168,12 @@ const calls = {
     }),
   'reports.chat': (caller: Caller) =>
     caller.reports.chat({ reportId: REPORT, enrollmentId: ENROLLMENT }),
+  'reports.chatFileLink': (caller: Caller) =>
+    caller.reports.chatFileLink({
+      reportId: REPORT,
+      enrollmentId: ENROLLMENT,
+      messageId: MESSAGE,
+    }),
 } as const;
 
 describe('the administrator kind', () => {
@@ -287,6 +309,53 @@ describe('reports.chat (005:T034; SRS FR-SESS-13 as amended)', () => {
   it('refuses an input that names no enrollment before the service', async () => {
     const s = surface();
     expect(await codeOf(s.verified().reports.chat({ reportId: REPORT } as never))).toBe(
+      'VALIDATION_FAILED',
+    );
+    expect(s.reached).toEqual([]);
+  });
+});
+
+describe('reports.chatFileLink (004:T088; SRS FR-SESS-13 as amended)', () => {
+  it('answers one link per press, each audited chat.file_view on the enrollment with the messageId', async () => {
+    const s = surface();
+    expect(await calls['reports.chatFileLink'](s.verified())).toEqual(FILE_LINK);
+    expect(await calls['reports.chatFileLink'](s.verified())).toEqual(FILE_LINK);
+    expect(s.reached[0]).toEqual([
+      'chatFileLink',
+      TX,
+      ADMIN,
+      { reportId: REPORT, enrollmentId: ENROLLMENT, messageId: MESSAGE },
+    ]);
+    const entry = {
+      action: 'chat.file_view',
+      targetType: 'enrollment',
+      targetId: ENROLLMENT,
+      after: { messageId: MESSAGE },
+      adminId: ADMIN,
+    };
+    expect(s.written).toEqual([entry, entry]);
+  });
+
+  it('records nothing when the service refuses (CONFLICT not_open)', async () => {
+    const s = surface();
+    expect(
+      await codeOf(
+        s.verified().reports.chatFileLink({
+          reportId: CLOSED_REPORT,
+          enrollmentId: ENROLLMENT,
+          messageId: MESSAGE,
+        }),
+      ),
+    ).toBe('CONFLICT');
+    expect(s.written).toEqual([]);
+  });
+
+  it.each([
+    ['no enrollment', { reportId: REPORT, messageId: MESSAGE }],
+    ['no message', { reportId: REPORT, enrollmentId: ENROLLMENT }],
+  ])('refuses an input that names %s before the service', async (_name, input) => {
+    const s = surface();
+    expect(await codeOf(s.verified().reports.chatFileLink(input as never))).toBe(
       'VALIDATION_FAILED',
     );
     expect(s.reached).toEqual([]);

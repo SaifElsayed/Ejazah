@@ -60,6 +60,8 @@ const ACTION_TEXT: Readonly<Record<string, MessageKey>> = {
   'users.listed': 'admin.audit.actions.usersListed',
   'user.viewed': 'admin.audit.actions.userViewed',
   'chat.read': 'admin.audit.actions.chatRead',
+  // T088 of specs/004-sessions.
+  'chat.file_view': 'admin.audit.actions.chatFileView',
   'dispute.held_files_listed': 'admin.audit.actions.disputeHeldFilesListed',
   'held_file.view': 'admin.audit.actions.heldFileView',
   'session.cancelled': 'admin.audit.actions.sessionCancelled',

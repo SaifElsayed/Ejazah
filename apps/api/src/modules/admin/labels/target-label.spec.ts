@@ -173,6 +173,8 @@ const PHASE_3_ACTIONS: readonly (readonly [string, string])[] = [
   ['users.listed', 'admin'],
   ['user.viewed', 'user'],
   ['chat.read', 'enrollment'],
+  // T088.
+  ['chat.file_view', 'enrollment'],
   ['dispute.held_files_listed', 'dispute'],
   ['held_file.view', 'dispute'],
   ['session.cancelled', 'session'],

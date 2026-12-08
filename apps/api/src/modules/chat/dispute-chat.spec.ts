@@ -7,11 +7,15 @@
 //     a purged message with neither body nor attachment, and no storage key ever;
 //   - the enrollment's parties read with no lock, no gender compared (the administrator is no party);
 //   - null for an enrollment no ordinary read finds, no page read.
+//
+// T088 (SRS FR-SESS-13 as amended, DEC-129): `chatFileLink`, one link signed for
+// `document_link_ttl_seconds` to the message's file; null, nothing signed, for no enrollment, no message,
+// another enrollment's message, one with no file, and one purged.
 import { describe, expect, it } from 'vitest';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { SettingError, type SettingsReader } from '../../platform/settings/settings-reader.js';
-import type { ChatMessageRow, ChatPageQuery } from './chat.repository.js';
+import type { ChatAttachmentRow, ChatMessageRow, ChatPageQuery } from './chat.repository.js';
 import type { ChatEnrollmentTerms } from './chat.service.js';
 import { createDisputeChat } from './dispute-chat.js';
 
@@ -31,6 +35,7 @@ const SENT_AT: Readonly<Record<number, Date>> = {
 
 const settings: SettingsReader = {
   async read(key, schema) {
+    if (key === 'document_link_ttl_seconds') return schema.parse(300);
     if (key !== 'chat_page_size') throw new SettingError(key, 'missing');
     return schema.parse(2);
   },
@@ -56,7 +61,11 @@ function row(n: number, sender: string, extra: Partial<ChatMessageRow> = {}): Ch
   };
 }
 
-function world(rows: ChatMessageRow[], terms: ChatEnrollmentTerms | null = TERMS) {
+function world(
+  rows: ChatMessageRow[],
+  terms: ChatEnrollmentTerms | null = TERMS,
+  attachment: ChatAttachmentRow | null = null,
+) {
   const calls: unknown[][] = [];
   const chat = createDisputeChat({
     enrollments: {
@@ -71,7 +80,18 @@ function world(rows: ChatMessageRow[], terms: ChatEnrollmentTerms | null = TERMS
         calls.push(['messagePage', query]);
         return rows.slice(0, query.take);
       },
+      attachmentOf: async (_tx, messageId) => {
+        calls.push(['attachmentOf', messageId]);
+        return attachment;
+      },
     },
+    storage: {
+      temporaryLink: async (key, seconds) => {
+        calls.push(['temporaryLink', key, seconds]);
+        return `https://storage.invalid/${key}`;
+      },
+    },
+    now: () => new Date('2026-12-08T10:00:00.000Z'),
   });
   return { chat, calls };
 }
@@ -136,5 +156,42 @@ describe('createDisputeChat (FR-475, R-314)', () => {
     const { chat, calls } = world([row(1, STUDENT)], null);
     expect(await chat.chatPage(tx, ENROLLMENT, undefined)).toBeNull();
     expect(calls).toEqual([['enrollmentFor', ENROLLMENT]]);
+  });
+});
+
+describe('chatFileLink (T088; SRS FR-SESS-13 as amended, DEC-129)', () => {
+  const FILE: ChatAttachmentRow = {
+    enrollmentId: ENROLLMENT,
+    attachmentKey: 'chat/file.pdf',
+    purgedAt: null,
+  };
+
+  it('answers one link to the message’s file, signed for document_link_ttl_seconds', async () => {
+    const { chat, calls } = world([], TERMS, FILE);
+    expect(await chat.chatFileLink(tx, ENROLLMENT, id(1))).toEqual({
+      url: 'https://storage.invalid/chat/file.pdf',
+      expiresAt: '2026-12-08T10:05:00Z',
+    });
+    expect(calls).toEqual([
+      ['enrollmentFor', ENROLLMENT],
+      ['attachmentOf', id(1)],
+      ['temporaryLink', 'chat/file.pdf', 300],
+    ]);
+  });
+
+  it.each<[string, ChatEnrollmentTerms | null, ChatAttachmentRow | null]>([
+    ['an enrollment no ordinary read finds', null, FILE],
+    ['no message', TERMS, null],
+    [
+      'a message of another enrollment',
+      TERMS,
+      { ...FILE, enrollmentId: '0199d0a0-0000-7000-8000-000000000801' },
+    ],
+    ['a message of text alone', TERMS, { ...FILE, attachmentKey: null }],
+    ['a purged message', TERMS, { ...FILE, purgedAt: new Date('2026-12-01T00:00:00.000Z') }],
+  ])('answers null for %s, nothing signed', async (_name, terms, attachment) => {
+    const { chat, calls } = world([], terms, attachment);
+    expect(await chat.chatFileLink(tx, ENROLLMENT, id(1))).toBeNull();
+    expect(calls.map(([name]) => name)).not.toContain('temporaryLink');
   });
 });

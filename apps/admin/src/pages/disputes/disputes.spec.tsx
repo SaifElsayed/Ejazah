@@ -17,7 +17,7 @@
 //   opens and reused on its retry, the answer's `notUndone` and each refusal in plain words;
 // - every other failure the page's generic words; no text says anything is final.
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { type MessageKey, setLocale, translate } from '../../i18n';
 import { cityName, dayMonth, dayMonthYear, timeOfDay } from '../../lib/format';
@@ -205,6 +205,7 @@ function fakeApi() {
       chat: query(),
       heldFiles: query(),
       heldFileLink: mutation(),
+      chatFileLink: mutation(),
       resolve: mutation(),
       revise: mutation(),
     },
@@ -538,6 +539,71 @@ describe('the enrollment’s chat on the dispute’s page (FR-475; the note unde
     const aside = await detail();
     expect(await aside.findByText(ar(words))).toBeTruthy();
   });
+});
+
+describe('a file of the chat, opened by its press (T088; SRS FR-SESS-13 as amended)', () => {
+  const URL_1 = 'https://files.example.test/signed/1';
+  const URL_2 = 'https://files.example.test/signed/2';
+  const opening = () => vi.spyOn(window, 'open').mockReturnValue(null);
+  const button = (aside: Awaited<ReturnType<typeof detail>>, t = ar) =>
+    aside.findByRole('button', {
+      name: t('admin.disputes.chat.openFileNamed', { name: 'plan.pdf' }),
+    });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('draws one «open the file», beside the one message that has a file, in both languages', async () => {
+    await inBothLocales(
+      () => open(fakeApi(), `/disputes?dispute=${D1}`),
+      async (t) => {
+        const aside = await detail(t);
+        expect((await button(aside, t)).textContent).toContain(t('admin.disputes.chat.openFile'));
+        expect(
+          aside.getAllByRole('button', { name: new RegExp(t('admin.disputes.chat.openFile')) }),
+        ).toHaveLength(1);
+      },
+    );
+  });
+
+  it('asks one link per press, never before it, and opens it in a new tab', async () => {
+    const opened = opening();
+    const api = fakeApi();
+    api.disputes.chatFileLink.mutate
+      .mockResolvedValueOnce({ url: URL_1, expiresAt: '2026-12-08T10:05:00Z' })
+      .mockResolvedValueOnce({ url: URL_2, expiresAt: '2026-12-08T10:06:00Z' });
+    open(api, `/disputes?dispute=${D1}`);
+    const press = await button(await detail());
+    await settle();
+    expect(api.disputes.chatFileLink.mutate).not.toHaveBeenCalled();
+    fireEvent.click(press);
+    await waitFor(() => expect(opened).toHaveBeenCalledTimes(1));
+    expect(api.disputes.chatFileLink.mutate).toHaveBeenCalledWith({ disputeId: D1, messageId: M2 });
+    expect(opened).toHaveBeenLastCalledWith(URL_1, '_blank', 'noopener,noreferrer');
+    await waitFor(() => expect((press as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(press);
+    await waitFor(() => expect(opened).toHaveBeenCalledTimes(2));
+    expect(opened).toHaveBeenLastCalledWith(URL_2, '_blank', 'noopener,noreferrer');
+  });
+
+  it.each([
+    ['CONFLICT', [{ path: 'cause', code: 'not_open' }], 'admin.disputes.chat.notOpen'],
+    ['NOT_FOUND', [], 'admin.disputes.chat.fileNotFound'],
+    ['INTERNAL', [], 'admin.dialogs.submitError'],
+  ] as const)(
+    'says a file refused %s in plain words, opening nothing',
+    async (code, details, words) => {
+      const opened = opening();
+      const api = fakeApi();
+      api.disputes.chatFileLink.mutate.mockRejectedValue(refusal(code, details));
+      open(api, `/disputes?dispute=${D1}`);
+      const aside = await detail();
+      fireEvent.click(await button(aside));
+      expect(await aside.findByText(ar(words))).toBeTruthy();
+      expect(opened).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('the held files (FR-487; the note under T049, Q5 (b))', () => {

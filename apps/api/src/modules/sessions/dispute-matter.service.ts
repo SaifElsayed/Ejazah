@@ -21,7 +21,9 @@
 // THE CHAT. The `DisputeChat` port, bound by `main.ts` to chat's `createDisputeChat()` (sessions
 // imports no chat, R-301; C5), asked with the open dispute's enrollment only: the page as `chat.list`
 // answers it, each sender named by its role (R-314). The router audits each page `chat.read` on the
-// enrollment, so the answer names it.
+// enrollment, so the answer names it. T088 (SRS FR-SESS-13 as amended, DEC-129): one signed link to one
+// message's file through the same port and the same check of the matter, one per press; a message
+// the port mints no link for is `NOT_FOUND`.
 //
 // THE LOG (the owner's rule). A refusal writes one info line of ids and its cause, marked «logged»;
 // never the reference, which is the caller's text. A read writes none.
@@ -36,7 +38,7 @@ import { DomainError } from '../../platform/errors/domain-error.js';
 import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import type { Logger } from '../../platform/logging/logger.js';
 import { type CaseRecord, caseRecordOf } from '../moderation/index.js';
-import type { DisputeChat, DisputeChatPage } from './dispute-chat.port.js';
+import type { DisputeChat, DisputeChatFileLink, DisputeChatPage } from './dispute-chat.port.js';
 import type { DisputeHeldFiles } from './dispute-held-files.port.js';
 import type { EnrollmentSide } from './enrollment-side.port.js';
 
@@ -67,6 +69,12 @@ export interface DisputeMatterReads {
     adminId: string,
     input: { readonly disputeId: string; readonly cursor?: string },
   ): Promise<{ readonly enrollmentId: string; readonly page: DisputeChatPage }>;
+  /** T088, `disputes.chatFileLink`: one signed link to a message's file, and its enrollment. */
+  chatFileLink(
+    tx: Transaction,
+    adminId: string,
+    input: { readonly disputeId: string; readonly messageId: string },
+  ): Promise<{ readonly enrollmentId: string; readonly link: DisputeChatFileLink }>;
 }
 
 export interface DisputeMatterDependencies {
@@ -80,12 +88,13 @@ export interface DisputeMatterDependencies {
   readonly store?: DisputeMatterStore;
 }
 
-type RefusalCause = 'not_found' | 'not_open' | 'no_enrollment' | 'not_held';
+type RefusalCause = 'not_found' | 'not_open' | 'no_enrollment' | 'not_held' | 'no_file';
 
 interface RefusalIds {
   readonly adminId: string;
   readonly disputeId: string;
   readonly enrollmentId?: string;
+  readonly messageId?: string;
 }
 
 /** The refusal's error after its one line, marked «logged»; a `CONFLICT` names its cause. */
@@ -186,6 +195,16 @@ export function createDisputeMatterReads({
         throw refusal(log, { adminId, disputeId, enrollmentId }, 'NOT_FOUND', 'no_enrollment');
       }
       return { enrollmentId, page };
+    },
+
+    chatFileLink: async (tx, adminId, { disputeId, messageId }) => {
+      const { enrollmentId } = await openDispute(tx, adminId, disputeId);
+      const link = await chat.chatFileLink(tx, enrollmentId, messageId);
+      if (link === null) {
+        const ids = { adminId, disputeId, enrollmentId, messageId };
+        throw refusal(log, ids, 'NOT_FOUND', 'no_file');
+      }
+      return { enrollmentId, link };
     },
   };
 }

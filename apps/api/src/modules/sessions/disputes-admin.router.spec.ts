@@ -104,6 +104,10 @@ function surface() {
       chat: async () => {
         throw new Error('chat is not reached here');
       },
+      // T088's is there too.
+      chatFileLink: async () => {
+        throw new Error('chatFileLink is not reached here');
+      },
       list: async (_tx, adminId, input) => {
         reached.push(['list', adminId, input]);
         return PAGE;

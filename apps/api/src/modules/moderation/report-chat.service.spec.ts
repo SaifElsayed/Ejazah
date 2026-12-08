@@ -15,7 +15,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import { isRefusalLogged } from '../../platform/errors/logged-refusal.js';
-import type { ReportChat, ReportChatPage } from './report-chat.port.js';
+import type { ReportChat, ReportChatFileLink, ReportChatPage } from './report-chat.port.js';
 import { createReportChat } from './report-chat.service.js';
 import type { UserReportRow } from './user-report.repository.js';
 
@@ -45,15 +45,25 @@ const PAGE: ReportChatPage = {
   nextCursor: MESSAGE,
 };
 
+const FILE_LINK: ReportChatFileLink = {
+  url: 'https://storage.invalid/signed',
+  expiresAt: '2026-12-08T10:05:00.000Z',
+};
+
 let rows: Map<string, UserReportRow>;
 let asked: { enrollmentId: string; cursor: string | undefined }[];
 let pageAnswer: ReportChatPage | null;
+/** 004:T088: what the port is asked and answers for one message's file. */
+let filesAsked: { enrollmentId: string; messageId: string }[];
+let fileAnswer: ReportChatFileLink | null;
 let lines: { fields: Record<string, unknown>; message: string }[];
 
 beforeEach(() => {
   rows = new Map();
   asked = [];
   pageAnswer = PAGE;
+  filesAsked = [];
+  fileAnswer = FILE_LINK;
   lines = [];
 });
 
@@ -65,6 +75,10 @@ const chat: ReportChat = {
   chatPage: async (_tx, enrollmentId, cursor) => {
     asked.push({ enrollmentId, cursor });
     return pageAnswer;
+  },
+  chatFileLink: async (_tx, enrollmentId, messageId) => {
+    filesAsked.push({ enrollmentId, messageId });
+    return fileAnswer;
   },
 };
 
@@ -186,5 +200,75 @@ describe('reports.chat: refused, the port never asked (005:T034)', () => {
     expect(isRefusalLogged(error)).toBe(true);
     expect(lines).toHaveLength(1);
     expect(JSON.stringify(lines)).not.toContain('سرّ');
+  });
+});
+
+describe('reports.chatFileLink (004:T088; SRS FR-SESS-13 as amended, DEC-129)', () => {
+  const asking = { reportId: REPORT, enrollmentId: ENROLLMENT, messageId: MESSAGE };
+
+  async function refusedLink(input = asking): Promise<DomainError> {
+    const thrown: unknown = await service.chatFileLink(TX, ADMIN, input, log).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(thrown).toBeInstanceOf(DomainError);
+    return thrown as DomainError;
+  }
+
+  it.each([
+    ['chat', {}],
+    ['session', { context: 'session' as const, sessionId: SESSION }],
+  ])(
+    'answers the port’s one link inside an open %s report, with its enrollment',
+    async (_n, change) => {
+      rows.set(REPORT, reportRow(change));
+      expect(await service.chatFileLink(TX, ADMIN, asking, log)).toEqual({
+        enrollmentId: ENROLLMENT,
+        link: FILE_LINK,
+      });
+      expect(filesAsked).toEqual([{ enrollmentId: ENROLLMENT, messageId: MESSAGE }]);
+      expect(lines).toEqual([]);
+    },
+  );
+
+  it.each(['actioned', 'dismissed'] as const)(
+    'refuses a report %s, no longer open, CONFLICT not_open, no link asked',
+    async (status) => {
+      rows.set(REPORT, reportRow({ status, ...RESOLVED }));
+      const error = await refusedLink();
+      expect(error.code).toBe('CONFLICT');
+      expect(error.details).toEqual([{ path: 'cause', code: 'not_open' }]);
+      expect(filesAsked).toEqual([]);
+    },
+  );
+
+  it.each<[string, string, Partial<UserReportRow> | null, string]>([
+    ['an unknown report', 'no_report', null, ENROLLMENT],
+    ['a profile report', 'no_enrollment', { context: 'profile', enrollmentId: null }, ENROLLMENT],
+    ['an enrollment other than the report’s', 'other_enrollment', {}, OTHER_ENROLLMENT],
+  ])('refuses %s NOT_FOUND, no link asked', async (_name, reason, change, enrollmentId) => {
+    if (change !== null) rows.set(REPORT, reportRow(change));
+    const error = await refusedLink({ ...asking, enrollmentId });
+    expect(error.code).toBe('NOT_FOUND');
+    expect(filesAsked).toEqual([]);
+    expect(lines[0]?.fields).toMatchObject({ reportId: REPORT, reason });
+  });
+
+  it('refuses a message the port mints no link for NOT_FOUND, one line of ids and its reason', async () => {
+    rows.set(REPORT, reportRow());
+    fileAnswer = null;
+    const error = await refusedLink();
+    expect(error.code).toBe('NOT_FOUND');
+    expect(isRefusalLogged(error)).toBe(true);
+    expect(lines.map(({ fields }) => fields)).toEqual([
+      {
+        adminId: ADMIN,
+        reportId: REPORT,
+        enrollmentId: ENROLLMENT,
+        messageId: MESSAGE,
+        errorCode: 'NOT_FOUND',
+        reason: 'no_file',
+      },
+    ]);
   });
 });

@@ -25,6 +25,7 @@ import {
 } from '../../design/components';
 import { useLocale, useT } from '../../i18n';
 import { UserText } from '../../i18n/UserText';
+import { useAdmin } from '../../lib/admin-context';
 import { errorMessageKey } from '../../lib/error-message';
 import { dayMonthYear } from '../../lib/format';
 import { panelTimeZone } from '../../lib/zone';
@@ -42,7 +43,10 @@ const reportChatFailure = chatFailureIn({
   notFound: 'admin.reports.chat.notFound',
 });
 
-/** 005:T034: the open report's enrollment chat, read-only; each page read audited on the server. */
+/**
+ * 005:T034: the open report's enrollment chat, read-only; each page read audited on the server.
+ * 004:T088: and each file opened, through `reports.chatFileLink`.
+ */
 function ReportChat({
   reportId,
   enrollmentId,
@@ -50,9 +54,13 @@ function ReportChat({
   readonly reportId: string;
   readonly enrollmentId: string;
 }) {
+  const { client } = useAdmin();
   return (
     <ChatLogSection
       chat={useReportChat(reportId, enrollmentId)}
+      fileLink={(messageId) =>
+        client.api.reports.chatFileLink.mutate({ reportId, enrollmentId, messageId })
+      }
       banner="admin.reports.chat.banner"
       failureOf={reportChatFailure}
     />

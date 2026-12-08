@@ -224,3 +224,15 @@ export const disputesChatOutput = z.object({
 export type DisputesChatInput = z.infer<typeof disputesChatInput>;
 export type DisputeChatMessage = z.infer<typeof disputeChatMessage>;
 export type DisputesChatOutput = z.infer<typeof disputesChatOutput>;
+
+// T088 of specs/004-sessions (SRS FR-SESS-13 as amended, DEC-129; admin-surface.md,
+// `disputes.chatFileLink`): one signed link to one message's file, while the dispute is open.
+export const disputesChatFileLinkInput = z.strictObject({
+  disputeId: z.uuid(),
+  messageId: z.uuid(),
+});
+
+export const disputesChatFileLinkOutput = z.object({ url: z.url(), expiresAt: z.iso.datetime() });
+
+export type DisputesChatFileLinkInput = z.infer<typeof disputesChatFileLinkInput>;
+export type DisputesChatFileLinkOutput = z.infer<typeof disputesChatFileLinkOutput>;

@@ -182,6 +182,7 @@
         "caseResolved": "Resolve a case",
         "caseViewed": "View a case or complaint",
         "casesListed": "View cases and complaints",
+        "chatFileView": "Open a chat file",
         "chatRead": "Read a dispute's chat",
         "complaintDecided": "Decide a complaint of a teacher's absence",
         "credentialCorrect": "Correct an ijazah transcription",
@@ -1465,10 +1466,13 @@
     "disputes": {
       "chat": {
         "attachment": "Attached document: {name}",
+        "fileNotFound": "This file is no longer available. No link was created.",
         "meta": "{sender} · {date} · {time}",
         "more": "Older messages",
         "notFound": "This dispute was not found.",
         "notOpen": "This dispute is no longer open, so the enrollment's chat is not shown here.",
+        "openFile": "Open the file",
+        "openFileNamed": "Open the file {name}",
         "purged": "This message's content was removed when its retention period ended."
       },
       "columns": {

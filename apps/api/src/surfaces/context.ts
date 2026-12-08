@@ -138,6 +138,8 @@ import type {
   disputesHeldFilesOutput,
   disputesHeldFileLinkInput,
   disputesHeldFileLinkOutput,
+  disputesChatFileLinkInput,
+  disputesChatFileLinkOutput,
   disputesChatInput,
   disputesChatOutput,
   // T061.
@@ -858,6 +860,15 @@ export interface AdminSurfaceServices {
     ): Promise<{
       readonly enrollmentId: string;
       readonly page: z.input<typeof disputesChatOutput>;
+    }>;
+    /** T088: one signed link to a message's file inside the open matter, and its enrollment. */
+    chatFileLink(
+      tx: Transaction,
+      actorId: string,
+      input: z.output<typeof disputesChatFileLinkInput>,
+    ): Promise<{
+      readonly enrollmentId: string;
+      readonly link: z.input<typeof disputesChatFileLinkOutput>;
     }>;
   };
   /**

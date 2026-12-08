@@ -1409,6 +1409,19 @@
           "$.nextCursor": { "type": "string" }
         }
       },
+      "disputes.chatFileLink": {
+        "input": {
+          "$": { "type": "object" },
+          "$.disputeId": { "required": true, "type": "string" },
+          "$.messageId": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.expiresAt": { "required": true, "type": "string" },
+          "$.url": { "required": true, "type": "string" }
+        }
+      },
       "disputes.get": {
         "input": {
           "$": { "type": "object" },
@@ -3107,6 +3120,20 @@
           },
           "$.messages[].sentAt": { "required": true, "type": "string" },
           "$.nextCursor": { "type": "string" }
+        }
+      },
+      "reports.chatFileLink": {
+        "input": {
+          "$": { "type": "object" },
+          "$.enrollmentId": { "required": true, "type": "string" },
+          "$.messageId": { "required": true, "type": "string" },
+          "$.reportId": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.expiresAt": { "required": true, "type": "string" },
+          "$.url": { "required": true, "type": "string" }
         }
       },
       "reports.get": {

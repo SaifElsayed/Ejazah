@@ -690,7 +690,12 @@ const adminModuleServices = createAdminServices({
     cipher,
     settings,
   }),
-  disputeChat: chat.createDisputeChat({ enrollments: enrollmentSide, settings }),
+  // T088: and the storage port, for the link to a chat file.
+  disputeChat: chat.createDisputeChat({
+    enrollments: enrollmentSide,
+    settings,
+    storage: ports.storage,
+  }),
   inviteQueue: {
     queue: async (adminId) => {
       await queue().add(DELIVER_ADMIN_INVITE, { adminId });
@@ -710,7 +715,8 @@ const adminModuleServices = createAdminServices({
 // report's enrollment chat, over moderation's `ReportChat` port bound here to chat's
 // `createDisputeChat()`, as sessions' `disputeChat` is above, so moderation imports no chat.
 const reportChat = moderation.createReportChat({
-  chat: chat.createDisputeChat({ enrollments: enrollmentSide, settings }),
+  // 004:T088: and the storage port, for the link to a chat file.
+  chat: chat.createDisputeChat({ enrollments: enrollmentSide, settings, storage: ports.storage }),
 });
 // 005:T011 (B47): the administrators' `reports.*`, the same report service as the user surface's;
 // 005:T034: and `reports.chat`, the read above.
