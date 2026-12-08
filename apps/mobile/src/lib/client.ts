@@ -115,8 +115,8 @@ export interface ApiClient {
   /** Uploads the profile photo the person picked; the signed link to it (T084). */
   uploadPhoto(file: LocalPhoto): Promise<string>;
   /**
-   * Sends a PDF or a text document the person picked to an enrollment's chat, under the name the
-   * chat shows; the message it became (004:T045).
+   * Sends a file the person picked to an enrollment's chat, under the name the chat shows; the
+   * message it became (004:T045, T087).
    */
   uploadChatDocument(
     enrollmentId: string,
@@ -141,10 +141,9 @@ export interface LocalPhoto extends LocalFile {
   readonly mimeType: string;
 }
 
-/** A document on the device for the chat, as the picker hands it, with the type it reported. */
+/** A file on the device for the chat. */
 export interface LocalChatFile {
   readonly uri: string;
-  readonly mimeType: string;
 }
 
 /** A refusal of a call made outside tRPC (an upload), in the API's one error shape. */
@@ -460,21 +459,17 @@ export function photoPart(file: LocalPhoto): UploadPart {
   return { name, type: file.mimeType, bytes: () => new File(file.uri).bytes() };
 }
 
+/** The name every chat file carries: the one the chat shows is sent as its own field. */
+export const UPLOAD_CHAT_NAME = 'file';
+
 /**
- * The names a chat document carries, by the type the picker reported (004:T045): the server
- * decides the type again by content and stores the name the chat shows, sent as its own field.
+ * The multipart part of a chat file, of any type (004:T087): the server decides the type by content,
+ * so none is named.
  */
-export const UPLOAD_CHAT_NAMES = { pdf: 'document.pdf', text: 'document.txt' } as const;
-
-const TEXT_PLAIN = 'text/plain';
-const APPLICATION_PDF = 'application/pdf';
-
-/** The multipart part of a chat document: a fixed name, its type, and its bytes. */
 export function chatPart(file: LocalChatFile): UploadPart {
-  const text = file.mimeType === TEXT_PLAIN;
   return {
-    name: text ? UPLOAD_CHAT_NAMES.text : UPLOAD_CHAT_NAMES.pdf,
-    type: text ? TEXT_PLAIN : APPLICATION_PDF,
+    name: UPLOAD_CHAT_NAME,
+    type: 'application/octet-stream',
     bytes: () => new File(file.uri).bytes(),
   };
 }

@@ -20,8 +20,10 @@
 // THE WRITES. `chat.send` takes a fresh idempotency key per text, the same key when the same text is
 // sent again after a failure, and a new one once it has gone or the text has changed (the kernel
 // refuses a key reused for another request). A failed send keeps its text where the person typed
-// it; there is no «لم تُرسل» retry (the owner's decision of 2026-11-12, Q4). A document goes through
-// `POST /uploads/chat` (lib/client.ts), the server deciding its type by content. A refusal
+// it; there is no «لم تُرسل» retry (the owner's decision of 2026-11-12, Q4). A file goes through
+// `POST /uploads/chat` (lib/client.ts), the server deciding its type by content; T087: its size is
+// compared with `platform.publicConfig`'s `uploadMaxBytes` first, since the upload reads the whole
+// file into memory. A refusal
 // `CHAT_CLOSED` reads the enrollment's screens again, so the screen becomes read-only as the server
 // holds it. A document opens through `chat.attachmentLink`'s signed link in the system's browser.
 import {
@@ -29,6 +31,7 @@ import {
   type ChatListOutput,
   chatListInput,
   type ChatMessage,
+  type PublicConfig,
 } from '@ijazah/contracts';
 import {
   type QueryClient,
@@ -44,9 +47,9 @@ import { useApi } from '../../../lib/api';
 import { errorCodeOf } from '../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../lib/error-message';
 import { keyHoldsAny, onChatEvent } from '../../../lib/live-channel';
-import { chatErrorMessage } from './errors';
+import { chatErrorMessage, FileTooLarge } from './errors';
 import { chatMessagesOf, mergeChatMessage, messageOfUpload } from './messages';
-import { pickChatDocument } from './pick';
+import { type ChatFileSource, pickChatFile } from './pick';
 
 /** The open chat's first page: the channel's (re)start reads it again (lib/live-channel.ts). */
 export const chatFirstPageKey = (enrollmentId: string) =>
@@ -204,8 +207,20 @@ export function useChatSend(enrollmentId: string): ChatSend {
   };
 }
 
-/** A PDF or a text document the person picks, sent to the enrollment's chat. */
-export function useChatAttach(enrollmentId: string): ChatAction & { attach(): Promise<void> } {
+/** Whether the chat takes files: the attachments switch (T089), on unless the server says off. */
+export function useChatAttachmentsOn(): boolean {
+  const { client } = useApi();
+  const config = useQuery<PublicConfig>({
+    queryKey: ['platform', 'publicConfig'],
+    queryFn: () => client.publicConfig(),
+  });
+  return config.data?.chatAttachments !== false;
+}
+
+/** A file the person picks from the camera or the files, sent to the enrollment's chat (T087). */
+export function useChatAttach(
+  enrollmentId: string,
+): ChatAction & { attach(source: ChatFileSource): Promise<void> } {
   const { client } = useApi();
   const queries = useQueryClient();
   const closed = useClosedReread(enrollmentId);
@@ -214,12 +229,17 @@ export function useChatAttach(enrollmentId: string): ChatAction & { attach(): Pr
   return {
     busy,
     error,
-    async attach() {
-      const picked = await pickChatDocument();
-      if (picked === null) return;
-      setBusy(true);
+    async attach(source) {
       setError(null);
       try {
+        const picked = await pickChatFile(source);
+        if (picked === null) return;
+        setBusy(true);
+        // Before the upload reads the file: one over the limit could take the phone's whole memory.
+        const { uploadMaxBytes } = await client.publicConfig();
+        if (uploadMaxBytes !== undefined && (picked.sizeBytes ?? 0) > uploadMaxBytes) {
+          throw new FileTooLarge();
+        }
         const uploaded = await client.uploadChatDocument(enrollmentId, picked.name, picked);
         placeMessage(queries, enrollmentId, messageOfUpload(uploaded));
       } catch (caught: unknown) {
