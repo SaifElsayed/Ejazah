@@ -168,6 +168,9 @@ async function saysTryAgainIn(direction: Direction, count: number): Promise<void
   expect(screen.queryByText(said(direction, 'common.state.loadError'))).toBeNull();
 }
 
+/** `usePublicConfig`'s key (`outcome-api.ts`). */
+const PUBLIC_CONFIG_QUERY_KEY = ['platform', 'publicConfig'] as const;
+
 const statusCalls = () => mockApi.api.checkout.status.query.mock.calls.length;
 
 let queries: QueryClient;
@@ -369,6 +372,33 @@ describe('Processing', () => {
     expect(screen.queryByText(ar('common.state.loadError'))).toBeNull();
     await elapse(2_000);
     await waitFor(() => expect(mockReplace).toHaveBeenCalledWith(route('confirmed')));
+  });
+
+  it('a later configuration read that fails keeps Processing open, its numbers already read (PR #169, Minor 1)', async () => {
+    jest.useFakeTimers();
+    mockApi.api.checkout.status.query.mockResolvedValueOnce(pending).mockResolvedValue(confirmed);
+    await renderIn('rtl', within(<Processing />)());
+    expect(await screen.findByText(ar('student.checkoutProcessing.title'))).toBeTruthy();
+    mockApi.value.client.publicConfig.mockRejectedValue(apiError('INTERNAL'));
+    await act(async () => {
+      await queries.refetchQueries({ queryKey: PUBLIC_CONFIG_QUERY_KEY });
+    });
+    // React Query draws its result on the next timer.
+    await elapse(100);
+    expect(queries.getQueryState(PUBLIC_CONFIG_QUERY_KEY)?.status).toBe('error');
+    expect(screen.getByText(ar('student.checkoutProcessing.title'))).toBeTruthy();
+    expect(screen.queryByText(ar('common.state.loadError'))).toBeNull();
+    await elapse(2_000);
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith(route('confirmed')));
+  });
+
+  it('a status read that fails says its own refusal, not a later configuration read’s (PR #169, Minor 1)', async () => {
+    queries.setQueryData(PUBLIC_CONFIG_QUERY_KEY, await mockApi.value.client.publicConfig());
+    mockApi.value.client.publicConfig.mockRejectedValue(rateLimited('180'));
+    mockApi.api.checkout.status.query.mockRejectedValue(rateLimited('61'));
+    await renderIn('rtl', within(<Processing />)());
+    await saysTryAgainIn('rtl', 2);
+    expect(screen.queryByText(ar('common.state.rateLimitedIn', { count: 3 }))).toBeNull();
   });
 
   it('a RATE_LIMITED status read with nothing read yet says when to try again (T065)', async () => {

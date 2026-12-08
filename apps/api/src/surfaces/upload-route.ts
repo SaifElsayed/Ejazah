@@ -202,6 +202,17 @@ function declaredLengthOf(request: IncomingMessage): number | undefined {
   return Number.isSafeInteger(length) && length >= 0 ? length : undefined;
 }
 
+/**
+ * The file in one buffer. Its pieces live in this call alone: an upload waiting in its handler (the
+ * image line, T081 of specs/003-booking) holds the joined file, not a second copy of it (PR #169's
+ * review, round 1, Minor 2).
+ */
+async function joined(body: AsyncIterable<Uint8Array>): Promise<Buffer> {
+  const chunks: Uint8Array[] = [];
+  for await (const chunk of body) chunks.push(chunk);
+  return Buffer.concat(chunks);
+}
+
 export function uploadRoute<TKind extends UploadKind>(
   { sessions, guard, log, trustedProxy, live }: UploadRouteDependencies,
   route: UploadRoute<TKind>,
@@ -272,14 +283,13 @@ export function uploadRoute<TKind extends UploadKind>(
           body: file.stream,
           ...(declaredLength === undefined ? {} : { declaredLength }),
         });
-        const chunks: Uint8Array[] = [];
-        for await (const chunk of upload.body) chunks.push(chunk);
+        const bytes = await joined(upload.body);
         const result = await route.handle({
           uploader,
           kind,
           // The guard admits for each kind only that kind's types (above).
           type: upload.type as AcceptedUpload<TKind>['type'],
-          bytes: Buffer.concat(chunks),
+          bytes,
           filename: file.filename,
           fields: file.fields,
           live: afterCommit,

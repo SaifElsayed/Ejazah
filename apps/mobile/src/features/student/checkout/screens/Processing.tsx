@@ -6,7 +6,8 @@
 // read it from then on (T050). While the screen stays open, a return to the foreground reads it
 // again (T015's focus manager). Only an answer read since the screen opened decides an outcome: a
 // status cached from an earlier order (a Retry's failure) never sends the student back, and when the
-// read made on opening fails the screen shows its retry state (T086).
+// read made on opening fails the screen shows its retry state (T086). A later failed read of the
+// configuration changes nothing: its numbers are already known (PR #169's review, round 1, Minor 1).
 import type { CheckoutSummary } from '@ijazah/contracts';
 import { piasters } from '@ijazah/money';
 import { router } from 'expo-router';
@@ -71,11 +72,12 @@ export function Processing() {
     void status.refetch();
   };
   const unread = failedSinceMount(status, answered);
-  if (!isEnrollmentId(enrollmentId) || config.isError || unread) {
+  const unconfigured = config.isError && numbers === undefined;
+  if (!isEnrollmentId(enrollmentId) || unconfigured || unread) {
     return (
       <OutcomeLoading
         failed
-        error={config.isError ? config.error : unread ? status.error : undefined}
+        error={unconfigured ? config.error : unread ? status.error : undefined}
         onRetry={retry}
       />
     );
