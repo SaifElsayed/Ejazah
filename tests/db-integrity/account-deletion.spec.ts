@@ -321,8 +321,12 @@ describe("a deleted person's documents (B16 check, decision 1)", () => {
       expect((await documentRow(document?.id ?? ''))?.has_key).toBe(false),
     );
     const sweep = createUnreferencedDocuments({ database, cipher, references: [] });
-    const listed = await sweep.listUnreferencedUploadedBefore(new Date('2000-01-02T00:00:00Z'));
-    expect(listed.map(({ id }) => id)).not.toContain(document?.id);
+    const { documents } = await sweep.listUnreferencedUploadedBefore(
+      new Date('2000-01-02T00:00:00Z'),
+      undefined,
+      1000,
+    );
+    expect(documents.map(({ id }) => id)).not.toContain(document?.id);
   });
 });
 

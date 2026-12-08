@@ -41,8 +41,16 @@
 // The genders and verification statuses come from the generated client (`pnpm db:generate`), so a
 // status added to the schema is attacked here without a new case, and a third gender value fails
 // the suite until this harness is revisited.
+import { randomUUID } from 'node:crypto';
 import { $Enums } from '@prisma/client';
 import { describe, expect, it } from 'vitest';
+
+import {
+  adminGenderFlagsCorrectInput,
+  adminGenderFlagsDismissInput,
+  adminGenderFlagsFraudBanInput,
+  adminGenderFlagsRaiseInput,
+} from '../../packages/contracts/src/admin/index.js';
 
 type Gender = $Enums.Gender;
 type VerificationStatus = $Enums.TeacherVerificationStatus;
@@ -449,5 +457,26 @@ describe('expectToBite: the suite fails each inverted subject (T085, FR-211)', (
         });
       }
     }
+  }
+});
+
+// 002:T154 (R-GENDER-6): the server reads a corrected gender from the flag, so a gender typed into a
+// call on a flag, under either name it could travel by, is refused, never dropped in silence.
+describe('no call on a gender flag takes a gender from an administrator (R-GENDER-6)', () => {
+  const said = { reason: 'الصوت لا يطابق الجنس المعلن', idempotencyKey: randomUUID() };
+  const calls = [
+    ['raise', adminGenderFlagsRaiseInput, { ...said, targetUserId: randomUUID() }],
+    ['dismiss', adminGenderFlagsDismissInput, { ...said, flagId: randomUUID() }],
+    ['correct', adminGenderFlagsCorrectInput, { ...said, flagId: randomUUID() }],
+    ['fraudBan', adminGenderFlagsFraudBanInput, { ...said, flagId: randomUUID() }],
+  ] as const;
+
+  for (const direction of directions) {
+    it.each(calls)(`genderFlags.%s: ${direction.name}`, (_, schema, input) => {
+      expect(schema.safeParse(input).success).toBe(true);
+      for (const name of ['gender', 'to']) {
+        expect(schema.safeParse({ ...input, [name]: direction.other }).success).toBe(false);
+      }
+    });
   }
 });
