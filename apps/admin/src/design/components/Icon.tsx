@@ -1,4 +1,4 @@
-// T036: Icon. The drawing behind every name of the registry (`icons.ts`): seventy are Lucide's,
+// T036: Icon. The drawing behind every name of the registry (`icons.ts`): all but two are Lucide's,
 // imported one by one so the bundle carries only these; the two brand marks are drawn here as the
 // registry draws them, Google's four colours from its brand tokens. The `satisfies` clause refuses a
 // registry name without a drawing, so a new icon fails the typecheck until it is mapped here.
@@ -15,6 +15,7 @@ import {
   BellOff,
   Book,
   Calendar,
+  Camera,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -37,6 +38,7 @@ import {
   GripVertical,
   Hourglass,
   House,
+  Image,
   Info,
   KeyRound,
   Landmark,
@@ -151,6 +153,8 @@ const lucideGlyphs = {
   'ellipsis-vertical': EllipsisVertical,
   'bell-off': BellOff,
   link: Link,
+  camera: Camera,
+  image: Image,
 } as const satisfies Record<Exclude<IconName, 'apple' | 'google'>, LucideIcon>;
 
 const APPLE =
