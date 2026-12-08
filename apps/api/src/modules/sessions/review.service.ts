@@ -29,9 +29,8 @@
 //
 // THE LOG (the owner's rule). Each refusal writes one info line of ids and its cause, marked
 // «logged»; a resolution one of ids and the outcome, never the reason. A completion the check made
-// writes `{ enrollmentId }` on the call's transaction, as the outage record does
-// (`outages.service.ts`; the Not-scheduled row's item (13): the administrator kind has no point
-// after its commit for a log line yet).
+// writes `{ enrollmentId }` once the call's transaction has committed, as the outage record does
+// (T085, `completed-line.ts`).
 import type {
   MonitorParty,
   SessionsReviewListInput,
@@ -50,6 +49,7 @@ import type { Logger } from '../../platform/logging/logger.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { displayNamesOf } from '../identity/index.js';
 import { type AdminOutcomeWrite, writeAdminOutcome } from './admin-outcome.service.js';
+import { completedLineOn } from './completed-line.js';
 import type { Completion } from './completion.service.js';
 import type { EnrollmentSide } from './enrollment-side.port.js';
 import { lockRows } from './remaining-sessions.repository.js';
@@ -203,6 +203,7 @@ export function createSessionReview({
     },
 
     resolve: async (tx, adminId, { sessionId, outcome }) => {
+      const completedLine = completedLineOn(tx, log);
       const seen = await store.sessionToResolve(tx, sessionId);
       if (seen === null) throw refusal(log, { adminId, sessionId }, 'NOT_FOUND', 'not_found');
       const { enrollmentId } = seen;
@@ -227,10 +228,7 @@ export function createSessionReview({
         { adminId, sessionId, enrollmentId, outcome },
         'A session under review was resolved',
       );
-      // On the call's transaction; after its commit waits in the Not-scheduled row's item (13).
-      if (await completion.completeIfDue(tx, enrollmentId)) {
-        log.info({ enrollmentId }, 'Enrollment completed');
-      }
+      if (await completion.completeIfDue(tx, enrollmentId)) completedLine(enrollmentId);
       return { sessionId, status: outcome };
     },
   };

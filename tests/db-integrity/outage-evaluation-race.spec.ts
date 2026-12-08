@@ -47,6 +47,11 @@ import {
 } from '../../apps/api/src/platform/db/prisma.repository.js';
 import { specDatabaseUrl } from '../../apps/api/src/platform/db/spec-database.fixtures.js';
 import type { Transactions } from '../../apps/api/src/platform/db/transaction.repository.js';
+import {
+  bindToTransaction,
+  RequestLive,
+  unboundBus,
+} from '../../apps/api/src/platform/live/live-publisher.js';
 import { createLogger } from '../../apps/api/src/platform/logging/logger.js';
 import type { SettingsReader } from '../../apps/api/src/platform/settings/settings-reader.js';
 import { addDays, resolveLocalDateTime } from '../../packages/time/src/index.js';
@@ -217,6 +222,8 @@ function record(
     store,
   });
   return database.$transaction(async (tx) => {
+    // T085: bound to an after-commit list, as the administrator caller kind binds it.
+    bindToTransaction(tx, new RequestLive(unboundBus, { warn: () => undefined }));
     const [row] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
     stops.began(row?.pid ?? 0);
     return outages.record(tx, admin, windowOn(day));

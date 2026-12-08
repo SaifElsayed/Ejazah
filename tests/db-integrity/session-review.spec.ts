@@ -32,6 +32,11 @@ import {
 } from '../../apps/api/src/platform/db/prisma.repository.js';
 import { specDatabaseUrl } from '../../apps/api/src/platform/db/spec-database.fixtures.js';
 import { DomainError } from '../../apps/api/src/platform/errors/domain-error.js';
+import {
+  bindToTransaction,
+  RequestLive,
+  unboundBus,
+} from '../../apps/api/src/platform/live/live-publisher.js';
 import type { SettingsReader } from '../../apps/api/src/platform/settings/settings-reader.js';
 import {
   connectAsApplication,
@@ -101,6 +106,8 @@ async function rolledBack(probe: (tx: Transaction) => Promise<void>): Promise<vo
   try {
     await database.$transaction(
       async (tx) => {
+        // T085: bound to an after-commit list, as the administrator caller kind binds it.
+        bindToTransaction(tx, new RequestLive(unboundBus, { warn: () => undefined }));
         await probe(tx);
         throw ROLLED_BACK;
       },

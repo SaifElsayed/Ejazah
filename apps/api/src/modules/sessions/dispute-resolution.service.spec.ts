@@ -17,7 +17,9 @@ import { describe, expect, it } from 'vitest';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import { isRefusalLogged } from '../../platform/errors/logged-refusal.js';
+import { bindToTransaction, RequestLive, unboundBus } from '../../platform/live/live-publisher.js';
 import type { SessionDisputeRow } from '../moderation/index.js';
+import { administratorCall } from './administrator-call.fixtures.js';
 import {
   createDisputeResolution,
   type DisputeResolutionStore,
@@ -26,6 +28,8 @@ import {
 import type { EnrollmentPageItem } from './enrollment-side.port.js';
 
 const tx = {} as Transaction;
+// T085: an administrator's call binds an after-commit list to its transaction.
+bindToTransaction(tx, new RequestLive(unboundBus, { warn: () => undefined }));
 const ADMIN = '0199d0a0-0000-7000-8000-0000000000a1';
 const DISPUTE = '0199d0a0-0000-7000-8000-0000000000d1';
 const SESSION = '0199d0a0-0000-7000-8000-000000000055';
@@ -332,12 +336,47 @@ describe('disputes.resolve: R-308’s mapping', () => {
     ]);
   });
 
-  it('writes the completion line on the transaction when the check completes the enrollment', async () => {
-    const { service, logged } = world({ completes: true });
-    await service.resolve(tx, ADMIN, input({ resolution: 'upheld' }));
-    expect(logged.at(-1)).toEqual({
-      fields: { enrollmentId: ENROLLMENT },
-      message: 'Enrollment completed',
+  // T085: the line is written once the call's transaction has committed, and never after a rollback.
+  describe('the check completes the enrollment (T085)', () => {
+    const COMPLETED = { fields: { enrollmentId: ENROLLMENT }, message: 'Enrollment completed' };
+    const UPHELD = input({ resolution: 'upheld' });
+    const completedLines = (logged: readonly { readonly message: string }[]) =>
+      logged.filter(({ message }) => message === COMPLETED.message);
+
+    it('committed: one completion line, not before the commit', async () => {
+      const { service, logged } = world({ completes: true });
+      await administratorCall(async (called) => {
+        await service.resolve(called, ADMIN, UPHELD);
+        expect(completedLines(logged)).toEqual([]);
+      });
+      expect(completedLines(logged)).toEqual([COMPLETED]);
+    });
+
+    it('committed with the completion not due: no completion line', async () => {
+      const { service, journal, logged } = world({ completes: false });
+      await administratorCall((called) => service.resolve(called, ADMIN, UPHELD));
+      expect(journal).toContain(`completion ${ENROLLMENT}`);
+      expect(completedLines(logged)).toEqual([]);
+    });
+
+    it.each(['the audit write', 'the commit'] as const)(
+      'rolled back by %s after the check: no completion line',
+      async (fails) => {
+        const { service, journal, logged } = world({ completes: true });
+        await expect(
+          administratorCall((called) => service.resolve(called, ADMIN, UPHELD), fails),
+        ).rejects.toThrow();
+        expect(journal).toContain(`completion ${ENROLLMENT}`);
+        expect(completedLines(logged)).toEqual([]);
+      },
+    );
+
+    it('on a transaction no caller bound an after-commit list to: refused, nothing read or written', async () => {
+      const { service, journal } = world({ completes: true });
+      await expect(service.resolve({} as Transaction, ADMIN, UPHELD)).rejects.toThrow(
+        'after-commit list',
+      );
+      expect(journal).toEqual([]);
     });
   });
 });

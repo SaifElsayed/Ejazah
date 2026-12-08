@@ -50,6 +50,11 @@ import {
 import { specDatabaseUrl } from '../../apps/api/src/platform/db/spec-database.fixtures.js';
 import { DomainError } from '../../apps/api/src/platform/errors/domain-error.js';
 import type { RequesterGender } from '../../apps/api/src/platform/guards/requester-gender.js';
+import {
+  bindToTransaction,
+  RequestLive,
+  unboundBus,
+} from '../../apps/api/src/platform/live/live-publisher.js';
 import type { Logger } from '../../apps/api/src/platform/logging/logger.js';
 import type { SettingsReader } from '../../apps/api/src/platform/settings/settings-reader.js';
 import {
@@ -137,6 +142,8 @@ async function stoppingAt(path: Path, tx: Transaction, take: () => Promise<void>
 /** One transaction of `path`, stopping before its commit where asked. */
 function run<T>(path: Path, work: (tx: Transaction) => Promise<T>): Promise<T> {
   return database.$transaction(async (tx) => {
+    // T085: bound to an after-commit list, as the administrator caller kind binds it.
+    bindToTransaction(tx, new RequestLive(unboundBus, { warn: () => undefined }));
     const value = await work(tx);
     if (deciding.has(tx)) await stops[path].beforeCommit?.();
     return value;

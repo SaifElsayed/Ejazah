@@ -10,11 +10,15 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
+import { bindToTransaction, RequestLive, unboundBus } from '../../platform/live/live-publisher.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import type { OverlappedSession } from './outages.repository.js';
+import { administratorCall } from './administrator-call.fixtures.js';
 import { createOutageServices, type OutageStore } from './outages.service.js';
 
 const tx = {} as Transaction;
+// T085: an administrator's call binds an after-commit list to its transaction.
+bindToTransaction(tx, new RequestLive(unboundBus, { warn: () => undefined }));
 const ADMIN = '0199d0a0-0000-7000-8000-0000000000a1';
 const id = (n: number) => `0199d0a0-0000-7000-8000-${String(n).padStart(12, '0')}`;
 const AT = new Date('2026-11-08T10:00:00Z');
@@ -151,24 +155,51 @@ describe('outages.record (T016, FR-445, R-307)', () => {
     ]);
   });
 
-  it('an enrollment completed: one line «Enrollment completed» of exactly { enrollmentId }, then the record’s line', async () => {
-    const { services, logged } = world(
-      [
-        { id: id(11), enrollmentId: id(1) },
-        { id: id(12), enrollmentId: id(2) },
-      ],
-      undefined,
-      [],
-      [id(2)],
+  // T085: the line is written once the record's transaction has committed, and never after a rollback.
+  describe('an enrollment completed (T085)', () => {
+    const completing = () =>
+      world(
+        [
+          { id: id(11), enrollmentId: id(1) },
+          { id: id(12), enrollmentId: id(2) },
+        ],
+        undefined,
+        [],
+        [id(2)],
+      );
+    const RECORDED = [
+      { outageId: id(99), sessionIds: [id(11), id(12)] },
+      'Outage window recorded and its sessions reclassified',
+    ];
+
+    it('committed: one line «Enrollment completed» of exactly { enrollmentId }, after the record’s line and not before the commit', async () => {
+      const { services, logged } = completing();
+      await administratorCall(async (called) => {
+        await services.record(called, ADMIN, INPUT);
+        expect(logged).toEqual([RECORDED]);
+      });
+      expect(logged).toEqual([RECORDED, [{ enrollmentId: id(2) }, 'Enrollment completed']]);
+    });
+
+    it.each(['the audit write', 'the commit'] as const)(
+      'rolled back by %s after the check completed it: no line',
+      async (fails) => {
+        const { services, journal, logged } = completing();
+        await expect(
+          administratorCall((called) => services.record(called, ADMIN, INPUT), fails),
+        ).rejects.toThrow();
+        expect(journal).toContain(`complete? ${id(2)}`);
+        expect(logged).toEqual([RECORDED]);
+      },
     );
-    await services.record(tx, ADMIN, INPUT);
-    expect(logged).toEqual([
-      [{ enrollmentId: id(2) }, 'Enrollment completed'],
-      [
-        { outageId: id(99), sessionIds: [id(11), id(12)] },
-        'Outage window recorded and its sessions reclassified',
-      ],
-    ]);
+
+    it('on a transaction no caller bound an after-commit list to: refused, nothing read or written', async () => {
+      const { services, journal } = completing();
+      await expect(services.record({} as Transaction, ADMIN, INPUT)).rejects.toThrow(
+        'after-commit list',
+      );
+      expect(journal).toEqual([]);
+    });
   });
 
   it('records a window over no settled and no ended scheduled session, locking nothing', async () => {
