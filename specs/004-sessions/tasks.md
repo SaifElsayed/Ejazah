@@ -607,7 +607,7 @@ The rest of `specs/003-booking/tasks.md`'s Not-scheduled row stays where it is (
 
 The conflict check, the owner's answers (its section G) and the amendments' texts: `C:\Users\amrkn\Documents\ejazah-tools\chat-attachments\conflict-check.md`. The phone trial comes after the merge.
 
-- [ ] T086 [US7] The chat takes any file (API; FR-489, FR-490 as amended on 2026-12-08; R-SEC-3, R-SEC-4; ADR 0029): the kind `chat` (`apps/api/src/platform/guards/upload.middleware.ts`) refuses no type, and `POST /uploads/chat` (`apps/api/src/modules/chat/chat-upload.controller.ts`):
+- [x] T086 [US7] The chat takes any file (API; FR-489, FR-490 as amended on 2026-12-08; R-SEC-3, R-SEC-4; ADR 0029): the kind `chat` (`apps/api/src/platform/guards/upload.middleware.ts`) refuses no type, and `POST /uploads/chat` (`apps/api/src/modules/chat/chat-upload.controller.ts`):
   - **The type.** A JPEG or PNG by its content is re-encoded without its metadata (identity's `imageWithoutMetadata`) in a turn of the process's one image line (`main.ts`'s `imageTurns`), and refused `ATTACHMENT_REFUSED` (cause `image_unreadable`) when it cannot be read or passes 50 megapixels, never stored as sent; a PDF is kept as it is; every other type, text included, is stored and recorded as `application/octet-stream`, whatever its name.
   - **The key.** `chat/<uuid>.<extension>`: `pdf`, `jpg` or `png` by content, else the sent name's extension in lower case when it is `[a-z0-9]{1,10}`, else `bin`. It names the download only.
   - **The migration.** ERD §15 rule 47's CHECK gains the three types. `chatAttachmentMime` gains them (additive); `text/plain` stays for the rows older than this.
