@@ -19,6 +19,7 @@
 // has a platform-wide cap beside its per-subject one; it is checked first, so a refused budget
 // counts nothing per subject. The counter key hashes the subject with HMAC-SHA256 under a key
 // derived from ENCRYPTION_KEY, so a Redis dump cannot be brute-forced back to phone numbers.
+import { type AddressInfo, createServer, type Socket } from 'node:net';
 import { TRPCError } from '@trpc/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
@@ -851,6 +852,46 @@ describe("the process's limiter (T103)", () => {
       limiter.check(defaultRateLimits.search, someone, 'discovery.browse'),
     ).rejects.toThrow();
     expect(lines.some((line) => line.includes('Rate-limit counter unreachable'))).toBe(true);
+  });
+
+  // 002:T154: a stop closes both of the limiter's clients. Over a server that accepts and answers
+  // nothing: what is asserted is the connections, which no Redis is needed for.
+  it('closes both of its Redis clients for good when the process stops (T154)', async () => {
+    const open = new Set<Socket>();
+    let accepted = 0;
+    const server = createServer((socket) => {
+      accepted += 1;
+      open.add(socket);
+      socket.on('error', () => undefined);
+      socket.on('close', () => open.delete(socket));
+      socket.resume();
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const settings = new FakeSettings();
+    settings.values.set(defaultRateLimits.search, { limit: 5, window_seconds: 60 });
+    const limiter = createRateLimiter({
+      redisUrl: `redis://127.0.0.1:${String((server.address() as AddressInfo).port)}`,
+      settings,
+      log: createLogger({ level: 'info', destination: { write: () => undefined } }),
+      encryptionKey: ENCRYPTION_KEY,
+    });
+    // The declared limits' client connects on its first count; the default's is already connecting.
+    const counting = limiter
+      .check(defaultRateLimits.search, someone, 'discovery.browse')
+      .catch(() => undefined);
+    await vi.waitFor(() => expect(open.size).toBe(2));
+
+    try {
+      limiter.close();
+      await counting;
+      await vi.waitFor(() => expect(open.size).toBe(0));
+      // Neither reconnects: the driver's first retry would come within 50 ms.
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(accepted).toBe(2);
+    } finally {
+      for (const socket of open) socket.destroy();
+      server.close();
+    }
   });
 });
 

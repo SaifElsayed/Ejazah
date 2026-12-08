@@ -21,11 +21,11 @@ export const TIME_REQUEST_REASON_MAX_LENGTH = 500;
 const timeRequestReason = z.string().trim().min(1).max(TIME_REQUEST_REASON_MAX_LENGTH);
 
 export const enrollmentsCancelTimeRequestInput = z
-  .object({ requestId: z.uuid(), reason: timeRequestReason, idempotencyKey })
+  .strictObject({ requestId: z.uuid(), reason: timeRequestReason, idempotencyKey })
   .strict();
 
 export const enrollmentsReturnTimeRequestInput = z
-  .object({ requestId: z.uuid(), reason: timeRequestReason, idempotencyKey })
+  .strictObject({ requestId: z.uuid(), reason: timeRequestReason, idempotencyKey })
   .strict();
 
 /** What either action leaves: the request's id, its state and whether it is returned. */
@@ -60,7 +60,7 @@ export type TimeRequestAdminRefusal = z.infer<typeof timeRequestAdminRefusal>;
 // (`enrollments.timeRequests`), audited on the enrollment as any administrative read is. Additive
 // (R-API-9). No amount crosses.
 
-export const enrollmentsTimeRequestsInput = z.object({ enrollmentId: z.uuid() }).strict();
+export const enrollmentsTimeRequestsInput = z.strictObject({ enrollmentId: z.uuid() }).strict();
 
 /**
  * Where a weekly time stands (ADR 0028 D1): `current`, one the enrollment books on now; `held`, one

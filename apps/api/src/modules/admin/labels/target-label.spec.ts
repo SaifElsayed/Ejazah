@@ -11,9 +11,26 @@ import {
   targetLabel,
   TargetLabelError,
 } from './target-label.js';
-import { arabic, personName, resolveTargetName, withLam } from './target-name.js';
+import {
+  arabic,
+  type NamedTarget,
+  personName,
+  resolveTargetNames,
+  type TargetNameReaders,
+  withLam,
+} from './target-name.js';
 
 const USER_ID = '0199d0a0-0000-7000-8000-000000000001';
+
+/** One target's name, as a page of one entry resolves it. */
+async function resolveTargetName(
+  tx: Transaction,
+  type: NamedTarget['type'],
+  id: string,
+  readers: TargetNameReaders,
+): Promise<string | null | undefined> {
+  return (await resolveTargetNames(tx, [{ type, id }], readers))[0];
+}
 
 describe('the target label (T021, FR-180)', () => {
   it('is the kind word and the identifier, for each type of this phase', () => {
@@ -84,8 +101,8 @@ describe('the read-time name and the fused forms (T021, FR-181)', () => {
       [USER_ID, { displayName: 'سارة', role: 'teacher', deleted: false }],
     ]);
     const readers = {
-      person: async (_tx: Transaction, id: string) => people.get(id) ?? null,
-      administrator: async (_tx: Transaction, id: string) => (id === 'admin-1' ? 'عمر' : null),
+      people: async () => people,
+      administrators: async () => new Map([['admin-1', 'عمر']]),
     };
     expect(await resolveTargetName(tx, 'user', USER_ID, readers)).toBe('سارة');
     expect(await resolveTargetName(tx, 'teacher_application', USER_ID, readers)).toBe('سارة');
@@ -94,6 +111,47 @@ describe('the read-time name and the fused forms (T021, FR-181)', () => {
     expect(await resolveTargetName(tx, 'setting', 'rate_limit_search', readers)).toBeNull();
     expect(await resolveTargetName(tx, 'credential', USER_ID, readers)).toBeNull();
     expect(await resolveTargetName(tx, 'payment', USER_ID, readers)).toBeNull();
+  });
+
+  it('reads a page’s names together: the people once and the administrators once, each id once (T152)', async () => {
+    const tx = {} as Transaction;
+    const other = '0199d0a0-0000-7000-8000-000000000002';
+    const asked: (readonly string[])[] = [];
+    const readers: TargetNameReaders = {
+      people: async (_tx, userIds) => {
+        asked.push(userIds);
+        return new Map([
+          [USER_ID, { displayName: 'سارة', role: 'teacher', deleted: false }],
+          [other, { displayName: null, role: 'student', deleted: true }],
+        ]);
+      },
+      administrators: async (_tx, adminIds) => {
+        asked.push(adminIds);
+        return new Map([
+          ['admin-1', 'عمر'],
+          ['admin-gone', ''],
+        ]);
+      },
+    };
+    expect(
+      await resolveTargetNames(
+        tx,
+        [
+          { type: 'user', id: USER_ID },
+          { type: 'admin', id: 'admin-1' },
+          { type: 'setting', id: 'rate_limit_search' },
+          { type: 'teacher_application', id: USER_ID },
+          { type: 'user', id: other },
+          { type: 'user', id: 'unknown' },
+          { type: 'admin', id: 'admin-gone' },
+        ],
+        readers,
+      ),
+    ).toEqual(['سارة', 'عمر', null, 'سارة', 'طالب', null, null]);
+    expect(asked).toEqual([
+      [USER_ID, other, 'unknown'],
+      ['admin-1', 'admin-gone'],
+    ]);
   });
 });
 
@@ -154,8 +212,8 @@ describe('the Phase 3 audit targets (T002 of specs/004-sessions, G3)', () => {
   it('names no target of the four new types: the type alone, as a payment order', async () => {
     const tx = {} as Transaction;
     const readers = {
-      person: () => Promise.reject(new Error('no person is read')),
-      administrator: () => Promise.reject(new Error('no administrator is read')),
+      people: () => Promise.reject(new Error('no person is read')),
+      administrators: () => Promise.reject(new Error('no administrator is read')),
     };
     for (const type of ['enrollment', 'dispute', 'session', 'provider_outage'] as const) {
       expect(await resolveTargetName(tx, type, USER_ID, readers)).toBeNull();
@@ -200,8 +258,8 @@ describe('the ijazah review audit targets (005:T007)', () => {
   it('names no person for either type', async () => {
     const tx = {} as Transaction;
     const readers = {
-      person: () => Promise.reject(new Error('no person is read')),
-      administrator: () => Promise.reject(new Error('no administrator is read')),
+      people: () => Promise.reject(new Error('no person is read')),
+      administrators: () => Promise.reject(new Error('no administrator is read')),
     };
     expect(await resolveTargetName(tx, 'ijazah_request' as never, USER_ID, readers)).toBeNull();
     expect(await resolveTargetName(tx, 'ijazah' as never, NUMBER, readers)).toBeNull();
@@ -220,10 +278,10 @@ describe('the reports queue’s audit target (005:T011)', () => {
   it('names no person for a report', async () => {
     const tx = {} as Transaction;
     const readers = {
-      person: async (): Promise<TargetPerson | null> => {
+      people: async (): Promise<ReadonlyMap<string, TargetPerson>> => {
         throw new Error('a report names no person');
       },
-      administrator: async (): Promise<string | null> => {
+      administrators: async (): Promise<ReadonlyMap<string, string>> => {
         throw new Error('a report names no administrator');
       },
     };

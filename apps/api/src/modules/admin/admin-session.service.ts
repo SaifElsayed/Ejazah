@@ -7,7 +7,9 @@
 //
 // ITS LIFE. Sign-in opens it with `mfa_verified_at` null; the second factor marks it verified, and
 // the administrator caller kind refuses it until then (the sign-in flow's "ticket" is simply this
-// session). It ends after `admin_session_idle_minutes` without a request, counted from the last one,
+// session). T149: the second factor also replaces its token, so one seen or planted before it is
+// worth nothing after it; the session, its row and its end stay the same. It ends after
+// `admin_session_idle_minutes` without a request, counted from the last one,
 // and at `admin_session_max_hours` after sign-in however busy it was; sign-out ends it, and
 // `revokeAll` ends every session of an administrator (disabling, a second-factor reset).
 //
@@ -106,13 +108,20 @@ export class AdminSessionService {
   }
 
   /**
-   * Marks the second factor passed on the session. A session ended or marked meanwhile answers
+   * Marks the second factor passed on the session and replaces its token (T149): the new one, handed
+   * out once; the old one names nothing. A session ended or marked meanwhile answers
    * `ADMIN_SIGN_IN_FAILED`, the one the panel starts again on (B12a review, follow-up 6).
    */
-  async markVerified(sessionId: string, tx: Pick<Transaction, 'adminSession'>): Promise<void> {
-    if (!(await this.#sessions.markVerified(tx, sessionId, this.#now()))) {
+  async markVerified(
+    sessionId: string,
+    tx: Pick<Transaction, 'adminSession'>,
+  ): Promise<{ readonly token: string }> {
+    const token = generateSecretToken();
+    const tokenHash = hashLookupToken(token);
+    if (!(await this.#sessions.markVerified(tx, sessionId, tokenHash, this.#now()))) {
       throw new DomainError('ADMIN_SIGN_IN_FAILED');
     }
+    return { token };
   }
 
   /** Ends the one session (T061) on the sign-out call's transaction. Ending it again changes nothing. */

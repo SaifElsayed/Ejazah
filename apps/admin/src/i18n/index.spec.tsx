@@ -1,6 +1,9 @@
 // T035: the admin panel's i18n runtime (FR-175, ADR 0014 D2). Arabic is the default and lays out
 // right to left; English lays out left to right; the choice is the browser's (`localStorage`),
 // never the account's, and switches without signing out.
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import { act, render, screen } from '@testing-library/react';
 import { IntlMessageFormat } from 'intl-messageformat';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -61,6 +64,30 @@ describe('the language at load', () => {
       throw new DOMException('denied', 'SecurityError');
     });
     expect(loadStoredLocale()).toBe('ar');
+  });
+});
+
+// 002:T153 (FR-LOC-5): the tab's title, the panel's name in its language.
+describe('the tab’s title (T153)', () => {
+  it('is Arabic in the page itself, before any script runs', () => {
+    const html = readFileSync(path.join(import.meta.dirname, '../../index.html'), 'utf8');
+    expect(/<title>(.*)<\/title>/.exec(html)?.[1]).toBe(translate('ar', 'admin.nav.brand'));
+  });
+
+  it('is the stored language’s at load', () => {
+    for (const locale of ['en', 'ar'] as const) {
+      document.title = 'another';
+      window.localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+      loadStoredLocale();
+      expect(document.title).toBe(translate(locale, 'admin.nav.brand'));
+    }
+  });
+
+  it('follows a change of language', () => {
+    for (const locale of ['en', 'ar'] as const) {
+      setLocale(locale);
+      expect(document.title).toBe(translate(locale, 'admin.nav.brand'));
+    }
   });
 });
 

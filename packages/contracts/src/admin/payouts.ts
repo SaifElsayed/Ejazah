@@ -43,7 +43,7 @@ export const payoutFigures = z.object({
 /** A page starts after this teacher, in the list's order. */
 export const payoutsListCursor = z.uuid();
 
-export const payoutsListInput = z.object({
+export const payoutsListInput = z.strictObject({
   /** Only the teachers with a release due now. */
   dueOnly: z.boolean().optional(),
   cursor: payoutsListCursor.optional(),
@@ -61,7 +61,7 @@ export const payoutsListOutput = z.object({
   nextCursor: payoutsListCursor.optional(),
 });
 
-export const payoutsGetInput = z.object({ teacherUserId: z.uuid() });
+export const payoutsGetInput = z.strictObject({ teacherUserId: z.uuid() });
 
 /**
  * 006:T018 (FU-E1 (a), the owner's «موافق» of 2026-11-23): a paid order a release draws from, and the
@@ -123,7 +123,7 @@ export const payoutsGetOutput = z.object({
   deductions: z.array(payoutDeduction),
 });
 
-export const payoutsMarkInput = z.object({ releaseId: z.uuid(), idempotencyKey });
+export const payoutsMarkInput = z.strictObject({ releaseId: z.uuid(), idempotencyKey });
 
 /**
  * The undo of a mark made in error (the owner's «موافق على الاتنين», 2026-11-18; SRS DEC-89): the
@@ -131,7 +131,7 @@ export const payoutsMarkInput = z.object({ releaseId: z.uuid(), idempotencyKey }
  * (`idempotent-procedures.ts`), allowed at any time, refused NOT_FOUND for an unknown release and
  * CONFLICT for one not marked.
  */
-export const payoutsUnmarkInput = z.object({
+export const payoutsUnmarkInput = z.strictObject({
   releaseId: z.uuid(),
   reason: adminReason,
   idempotencyKey,
@@ -149,7 +149,7 @@ const excusedReason = z.string().trim().min(1).max(500);
  * judges: not whole piasters above zero is `CONFLICT` `amount_invalid`, as T032 words it; above the
  * cap `above_cap`. Refused too: `not_recitation`, `not_teacher_dropout`, `excused_live`.
  */
-export const payoutsAddExcusedInput = z.object({
+export const payoutsAddExcusedInput = z.strictObject({
   enrollmentId: z.uuid(),
   amount_piasters: z.number(),
   reason: excusedReason,
@@ -161,7 +161,7 @@ export const payoutsAddExcusedInput = z.object({
  * reason; the row is kept and the correct amount may be added again. Refused `NOT_FOUND` for an
  * unknown release, `CONFLICT` `not_excused`, `already_marked` or `cancelled`.
  */
-export const payoutsCancelExcusedInput = z.object({
+export const payoutsCancelExcusedInput = z.strictObject({
   releaseId: z.uuid(),
   reason: excusedReason,
   idempotencyKey,

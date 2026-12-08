@@ -24,7 +24,7 @@ export const reportOutcome = z.enum(['actioned', 'dismissed']);
 /** `reports.resolve`'s refusal, CONFLICT with this code: the report is no longer open. */
 export const reportResolveRefusal = z.enum(['already_resolved']);
 
-export const adminReportsListInput = z.object({
+export const adminReportsListInput = z.strictObject({
   /** The queue's open reports unless said. */
   status: reportStatus.default('open'),
   /** The last report id of the previous page. */
@@ -49,7 +49,7 @@ export const adminReportsListOutput = z.object({
   nextCursor: z.uuid().optional(),
 });
 
-export const adminReportsGetInput = z.object({ reportId: z.uuid() });
+export const adminReportsGetInput = z.strictObject({ reportId: z.uuid() });
 
 /** A report's closing: the outcome, the administrator's note, when and by whom (FR-612). */
 export const reportResolution = z.object({
@@ -67,7 +67,7 @@ export const adminReportsGetOutput = adminReportsListItem.extend({
   chatAvailable: z.boolean(),
 });
 
-export const adminReportsResolveInput = z.object({
+export const adminReportsResolveInput = z.strictObject({
   reportId: z.uuid(),
   outcome: reportOutcome,
   note: adminReason,
@@ -77,7 +77,7 @@ export const adminReportsResolveInput = z.object({
 // 005:T034 (R1a; SRS FR-SESS-13 as amended, DEC-100; the note under T034): an open session or chat
 // report's enrollment chat, read-only. The input names the enrollment the panel was shown, so a
 // report and an enrollment that do not belong together are refused; the page is `disputes.chat`'s.
-export const adminReportsChatInput = z.object({
+export const adminReportsChatInput = z.strictObject({
   reportId: z.uuid(),
   enrollmentId: z.uuid(),
   /** The last message id of the previous page. */

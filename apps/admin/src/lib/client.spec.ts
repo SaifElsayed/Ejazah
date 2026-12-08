@@ -30,6 +30,18 @@ function setUp(response: () => Response) {
   return { sessions, transport, client, bearerOf };
 }
 
+/** A client whose one call is answered when the case says. */
+function setUpLate() {
+  let answerLate: (response: Response) => void = () => undefined;
+  const promise = new Promise<Response>((resolve) => {
+    answerLate = resolve;
+  });
+  const sessions = createSessionStore(() => window.sessionStorage);
+  const transport = vi.fn(() => promise);
+  const client = createAdminClient({ url: URL, sessions, fetch: transport });
+  return { sessions, client, transport, answerLate };
+}
+
 describe('the admin client', () => {
   it('sends the session token as the bearer, and no bearer without a session', async () => {
     const { sessions, client, bearerOf } = setUp(() =>
@@ -68,6 +80,35 @@ describe('the admin client', () => {
     sessions.write({ token: 'token', step: 'verified' });
     await client.untyped.query('auth.me').catch(() => undefined);
     expect(sessions.read()).toEqual({ token: 'token', step });
+  });
+
+  // 002:T153 (T037's follow-up): a call sent by an administrator who has left the tab since.
+  it.each([
+    ['UNAUTHENTICATED', 401],
+    ['MFA_REQUIRED', 403],
+    ['MFA_SETUP_REQUIRED', 403],
+  ] as const)(
+    'leaves the session now in the tab alone when a late %s answers an old one’s call (T153)',
+    async (code, status) => {
+      const { sessions, client, transport, answerLate } = setUpLate();
+      sessions.write({ token: 'old', step: 'verified' });
+      const call = client.untyped.query('auth.me').catch((caught: unknown) => caught);
+      await vi.waitFor(() => expect(transport).toHaveBeenCalledTimes(1));
+      sessions.write({ token: 'new', step: 'verified' });
+      answerLate(refusal(code, status));
+      expect(errorCodeOf(await call)).toBe(code);
+      expect(sessions.read()).toEqual({ token: 'new', step: 'verified' });
+    },
+  );
+
+  it('leaves the session now in the tab alone when a late refusal answers a call sent before any (T153)', async () => {
+    const { sessions, client, transport, answerLate } = setUpLate();
+    const call = client.untyped.query('auth.me').catch((caught: unknown) => caught);
+    await vi.waitFor(() => expect(transport).toHaveBeenCalledTimes(1));
+    sessions.write({ token: 'new', step: 'verified' });
+    answerLate(refusal('UNAUTHENTICATED', 401));
+    await call;
+    expect(sessions.read()).toEqual({ token: 'new', step: 'verified' });
   });
 
   it('leaves the session alone on a refusal that is not about it (FORBIDDEN, NOT_FOUND)', async () => {

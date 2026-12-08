@@ -8,6 +8,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { addSeconds } from '@ijazah/time';
 import type { z } from 'zod';
 
+import type { AuditWriter } from '../../../platform/audit/audit-writer.js';
 import {
   ColumnCipher,
   columnKeyId,
@@ -17,10 +18,16 @@ import { hashPassword } from '../../../platform/crypto/hashing.js';
 import { generateTotpSecret, totpCode } from '../../../platform/crypto/totp.js';
 import { openDatabase, type Database, type Transaction } from '../../../platform/db/prisma.repository.js';
 import { specDatabaseUrl, whenDatabaseSpecs } from '../../../platform/db/spec-database.fixtures.js';
+import {
+  bindToTransaction,
+  RequestLive,
+  unboundBus,
+} from '../../../platform/live/live-publisher.js';
 import type { EmailPort, Mail } from '../../../platform/ports/email/email.port.js';
 import { MemorySingleUseMarks } from '../../../platform/redis/single-use-marks.fixtures.js';
 import { SettingError, type SettingsReader } from '../../../platform/settings/settings-reader.js';
 import { AdminAuthService, type PasswordHashing } from '../admin-auth.service.js';
+import { AuditRepository } from '../audit.repository.js';
 import { AdminInvites } from '../admin-invite.js';
 import { AdminSessionService } from '../admin-session.service.js';
 import { MFA_SECRET_COLUMN } from '../admin-users.repository.js';
@@ -151,6 +158,18 @@ export function buildAdmin(
   const invites = new AdminInvites({ ...base, panelOrigin: SPEC_PANEL_ORIGIN });
   const email = new SpecEmail();
   const marks = new MemorySingleUseMarks(clock.now);
+  // T149: what the services write to the log and to the audit.
+  const warnings: unknown[][] = [];
+  const log = { warn: (...line: unknown[]) => void warnings.push(line) };
+  const authOf = (auditWriter: AuditWriter) =>
+    new AdminAuthService({
+      ...base,
+      cipher: serviceCipher,
+      sessions,
+      auditWriter,
+      log,
+      ...(overrides.passwords === undefined ? {} : { passwords: overrides.passwords }),
+    });
 
   /** Writes an administrator; by default enrolled, with a password set, and a known secret. */
   async function createAdministrator(
@@ -214,17 +233,18 @@ export function buildAdmin(
     email,
     marks,
     queued,
-    auth: new AdminAuthService({
-      ...base,
-      cipher: serviceCipher,
-      sessions,
-      ...(overrides.passwords === undefined ? {} : { passwords: overrides.passwords }),
-    }),
+    warnings,
+    auth: authOf(new AuditRepository()),
+    /** The sign-in with an audit that cannot be written (T149). */
+    unaudited: () =>
+      authOf({ write: () => Promise.reject(new Error('no audit row')) }),
     admins: new AdminsService({
       ...base,
       cipher: serviceCipher,
       sessions,
       inviteQueue: { queue: async (adminId) => void queued.push(adminId) },
+      auditWriter: new AuditRepository(),
+      log,
     }),
     createAdministrator,
     storedSecret,
@@ -234,9 +254,25 @@ export function buildAdmin(
 
 export type AdminWorld = ReturnType<typeof buildAdmin>;
 
-/** Runs `work` in one transaction, as the administrator caller kind does. */
-export function inTransaction<T>(database: Database, work: (tx: Transaction) => Promise<T>): Promise<T> {
-  return database.$transaction(work);
+/**
+ * Runs `work` in one transaction, as the administrator caller kind does: an after-commit list bound
+ * to it (T063), flushed once it has committed (T152: the invite).
+ */
+export async function inTransaction<T>(
+  database: Database,
+  work: (tx: Transaction) => Promise<T>,
+): Promise<T> {
+  const list = new RequestLive(unboundBus, { warn: () => undefined });
+  const result = await database.$transaction(async (tx) => {
+    const unbind = bindToTransaction(tx, list);
+    try {
+      return await work(tx);
+    } finally {
+      unbind();
+    }
+  });
+  list.flush();
+  return result;
 }
 
 const ROLLED_BACK = Symbol('rolled back');

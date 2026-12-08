@@ -2,7 +2,8 @@
 // FR-173, FR-174). Thin: the input validated, one service call on the call's transaction, the
 // action's audit entry described, the output parsed by its schema (R-API-1). The actor is the
 // session's administrator, never the input's. A destructive action's reason, mandatory in the
-// schema (screens.md §24), goes into its entry as typed; the list is a read (`admins.read`) naming
+// schema (screens.md §24), goes into its entry as typed; T149: an action on another administrator
+// carries a current code of the caller's own, which the service checks; the list is a read (`admins.read`) naming
 // the reader, which no audit list shows (owner's decision 2026-10-21). Mounted under `admins` by
 // `admin.router.ts`.
 import {
@@ -40,7 +41,8 @@ export const adminsRouter = createAdminRouter({
 
   disable: adminProcedure({ input: adminsDisableInput, output: z.void() }).mutation(
     async ({ ctx, input }) => {
-      await ctx.services.admins.disable(ctx.tx, ctx.administrator.adminId, input.adminId);
+      const { adminId: actorId } = ctx.administrator;
+      await ctx.services.admins.disable(ctx.tx, actorId, input.adminId, input.code);
       ctx.audit.record({
         action: 'admin.disable',
         targetType: 'admin',
@@ -54,7 +56,8 @@ export const adminsRouter = createAdminRouter({
 
   resetMfa: adminProcedure({ input: adminsResetMfaInput, output: z.void() }).mutation(
     async ({ ctx, input }) => {
-      await ctx.services.admins.resetMfa(ctx.tx, ctx.administrator.adminId, input.adminId);
+      const { adminId: actorId } = ctx.administrator;
+      await ctx.services.admins.resetMfa(ctx.tx, actorId, input.adminId, input.code);
       ctx.audit.record({
         action: 'admin.reset_mfa',
         targetType: 'admin',

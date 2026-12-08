@@ -21,10 +21,16 @@ const ApiContext = createContext<{
 /** Whether an answer has refused this build `UPDATE_REQUIRED` since the launch (R3 T184). */
 const UpdateRequiredContext = createContext(false);
 
-/** The API's origin from the build's environment (its pages too: the Terms, T051). */
+/**
+ * The API's origin from the build's environment (its pages too: the Terms, T051). A release build
+ * refuses one that is not https (T152); a development build calls the machine on the local network.
+ */
 export function apiOrigin(origin: string | undefined = process.env['EXPO_PUBLIC_API_URL']): string {
   if (origin === undefined || origin === '') {
     throw new Error('EXPO_PUBLIC_API_URL is not set: the app has no API to call');
+  }
+  if (!__DEV__ && !origin.toLowerCase().startsWith('https://')) {
+    throw new Error('EXPO_PUBLIC_API_URL is not https: a release build calls no other');
   }
   return origin.replace(/\/+$/, '');
 }

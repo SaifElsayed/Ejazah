@@ -234,6 +234,8 @@ const SETTINGS: Record<string, unknown> = {
   // 002:T172 (SRS DEC-103, §3.14): the two limits per client address, before the budgets.
   rate_limit_address_authentication: { limit: 100, window_seconds: 900 },
   rate_limit_address_one_time_code: { limit: 30, window_seconds: 3600 },
+  // 002:T149 (SRS §3.14): the admin sign-in's and second factor's limit per client address.
+  rate_limit_address_admin_authentication: { limit: 30, window_seconds: 900 },
   identity_document_retention_days: 90,
   // 002:T173 (SRS DEC-100, §3.14): failed one-time codes before issuing stops, per address and purpose.
   rate_limit_failed_one_time_code: { limit: 10, window_seconds: 86400 },
@@ -461,7 +463,8 @@ describe('the seed (T074)', () => {
     // 006:T029: + rate_limit_assessment_not_held (129 + 1), + assessment_no_time_cancel_days (130 + 1).
     // 006:T028: + renewal_pay_days (131 + 1). 006:T033: + book_again_enabled (132 + 1).
     // 006:T037 (B-MW): + the fifteen of SRS §3.14's rows of 2026-12-02 (133 + 15). 006:T046:
-    // + ijazah_book_again_enabled (148 + 1).
-    expect(counts).toEqual([{ subjects: '5', settings: '149', admins: '1' }]);
+    // + ijazah_book_again_enabled (148 + 1). 002:T149: + rate_limit_address_admin_authentication
+    // (149 + 1).
+    expect(counts).toEqual([{ subjects: '5', settings: '150', admins: '1' }]);
   });
 });

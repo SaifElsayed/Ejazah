@@ -111,7 +111,7 @@ export const settingChangeWord = z.enum(['تغيير', 'Change']);
  */
 export const settingSwitchWord = z.union([freeOfferStartWord, freeOfferEndWord, settingChangeWord]);
 
-export const adminSettingsUpdateInput = z.object({
+export const adminSettingsUpdateInput = z.strictObject({
   key: settingKey,
   value: settingValue,
   reason: adminReason,

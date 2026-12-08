@@ -29,12 +29,16 @@ let world: AdminWorld;
 let surface: AdminSurface;
 let actor: { readonly adminId: string; readonly email: string };
 let caller: AdminCaller;
+/** A code of the actor's the sign-in has not spent: the next step's (T149). */
+let code: string;
 beforeEach(async () => {
   world = buildAdmin(database);
   surface = surfaceOf(world, database);
   const admin = await world.createAdministrator({ displayName: 'هالة سعيد' });
   actor = admin;
   caller = await surface.bearing(await verifiedToken(surface, world, admin));
+  world.clock.advance(30);
+  code = await world.currentCode(actor.adminId);
 });
 
 async function codeOf(call: Promise<unknown>): Promise<string> {
@@ -48,7 +52,11 @@ async function codeOf(call: Promise<unknown>): Promise<string> {
 
 describe('admins.add', () => {
   it('answers the new id, queues the invite and audits admin.add on the new administrator', async () => {
-    const { adminId } = await caller.admins.add({ displayName: 'منى خليل', email: uniqueEmail() });
+    const { adminId } = await caller.admins.add({
+      displayName: 'منى خليل',
+      email: uniqueEmail(),
+      code,
+    });
     expect(world.queued).toEqual([adminId]);
     const [entry] = await world.rows.auditEntriesOf(adminId);
     expect(entry).toMatchObject({
@@ -60,9 +68,9 @@ describe('admins.add', () => {
 
   it('keeps nothing of a refused add: an address taken writes no entry', async () => {
     const taken = await world.createAdministrator();
-    expect(await codeOf(caller.admins.add({ displayName: 'منى خليل', email: taken.email }))).toBe(
-      'CONFLICT',
-    );
+    expect(
+      await codeOf(caller.admins.add({ displayName: 'منى خليل', email: taken.email, code })),
+    ).toBe('CONFLICT');
     expect(world.queued).toEqual([]);
   });
 });
@@ -70,7 +78,7 @@ describe('admins.add', () => {
 describe('admins.disable and admins.resetMfa', () => {
   it('disable audits admin.disable with the reason and the standing before and after', async () => {
     const target = await world.createAdministrator();
-    await caller.admins.disable({ adminId: target.adminId, reason: 'ترك العمل' });
+    await caller.admins.disable({ adminId: target.adminId, reason: 'ترك العمل', code });
     const [entry] = await world.rows.auditEntriesOf(target.adminId);
     expect(entry).toMatchObject({
       adminId: actor.adminId,
@@ -84,7 +92,7 @@ describe('admins.disable and admins.resetMfa', () => {
 
   it('resetMfa audits admin.reset_mfa with the reason', async () => {
     const target = await world.createAdministrator();
-    await caller.admins.resetMfa({ adminId: target.adminId, reason: 'فقد الهاتف' });
+    await caller.admins.resetMfa({ adminId: target.adminId, reason: 'فقد الهاتف', code });
     const [entry] = await world.rows.auditEntriesOf(target.adminId);
     expect(entry).toMatchObject({
       adminId: actor.adminId,
@@ -114,11 +122,7 @@ describe('admins.disable and admins.resetMfa', () => {
 
 describe('admins.recoveryCodes.regenerate and admins.list', () => {
   it('regenerate answers the new codes once and audits it on the caller’s own account', async () => {
-    // The sign-in spent this step's code; the next one regenerates (T096).
-    world.clock.advance(30);
-    const { recoveryCodes } = await caller.admins.recoveryCodes.regenerate({
-      code: await world.currentCode(actor.adminId),
-    });
+    const { recoveryCodes } = await caller.admins.recoveryCodes.regenerate({ code });
     expect(recoveryCodes).toHaveLength(10);
     const [entry] = await world.rows.auditEntriesOf(actor.adminId);
     expect(entry).toMatchObject({

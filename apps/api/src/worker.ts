@@ -267,7 +267,12 @@ const jobs: readonly Job[] = [
   purgeOtpCodes({ store: purge.otpCodes, settings }),
   purgeStalePushTokens({ store: purge.pushTokens, settings }),
   purgeExpiredSessions({ stores: { user: purge.userSessions, admin: adminSessions }, settings }),
-  purgeUnreferencedDocuments({ store: unreferencedDocuments, storage: ports.storage, settings }),
+  purgeUnreferencedDocuments({
+    store: unreferencedDocuments,
+    storage: ports.storage,
+    settings,
+    log,
+  }),
   // T004 of specs/004-sessions (FR-487): a held owner's files wait for the last open matter.
   eraseDeletedFiles({
     stores: erasedFiles,
@@ -441,6 +446,8 @@ onShutdown(
   async () => {
     await worker.close();
     await queue.close();
+    // 002:T154: the invites' marks, once no delivery runs.
+    inviteMarks.close();
     await closeDatabase(database);
   },
   { log },

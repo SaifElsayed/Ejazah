@@ -26,9 +26,16 @@
 // THE INVITE LINK sets the password once (`admin-invite.ts`): `INVITE_INVALID` for a link altered,
 // expired, already used, or naming an account disabled since; `PASSWORD_WEAK` for a breached
 // password (R-105; the length is the contract's), the link still usable.
-import { addHours, addMinutes } from '@ijazah/time';
+//
+// T149: THE TOKEN the password opened is replaced by each of the three ways through the second
+// factor, whose answer carries the new one (`admin-session.service.ts`). THE AUDIT LOG holds every
+// failed sign-in of a known administrator and every lockout (`admin-failures.ts`), a recovery code's
+// use, the second factor's enrolment and the password's setting, each in the transaction of what it
+// records; an unknown address is a log line without the address.
+import { addHours } from '@ijazah/time';
 import { z } from 'zod';
 
+import type { AuditWriter } from '../../platform/audit/audit-writer.js';
 import { isBreached } from '../../platform/crypto/breached-passwords/index.js';
 import type { ColumnCipher } from '../../platform/crypto/encryption.js';
 import {
@@ -46,7 +53,9 @@ import {
   generateSecretToken,
   RECOVERY_CODE_LENGTH,
 } from '../../platform/guards/identifiers.js';
+import type { Logger } from '../../platform/logging/logger.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
+import { AdminFailures, ownEntry, type SignInFailure } from './admin-failures.js';
 import { INVITE_TTL_SETTING, InviteTokens } from './admin-invite.js';
 import { AdminRecoveryCodesRepository } from './admin-recovery-codes.repository.js';
 import type { AdminSessionService } from './admin-session.service.js';
@@ -56,8 +65,6 @@ import {
   MFA_SECRET_COLUMN,
 } from './admin-users.repository.js';
 
-export const LOCKOUT_ATTEMPTS_SETTING = 'admin_lockout_attempts';
-export const LOCKOUT_MINUTES_SETTING = 'admin_lockout_minutes';
 export const RECOVERY_CODE_COUNT_SETTING = 'admin_recovery_code_count';
 
 const positiveWhole = z.int().positive();
@@ -76,6 +83,10 @@ export interface AdminAuthDependencies {
   /** The process's column cipher, reading under the previous key too while a rotation runs (T134). */
   readonly cipher: Pick<ColumnCipher, 'encrypt' | 'decrypt'>;
   readonly sessions: Pick<AdminSessionService, 'issue' | 'pending' | 'markVerified'>;
+  /** Where the sign-in's own rows of the audit log are written (T149). */
+  readonly auditWriter: AuditWriter;
+  /** The line of a sign-in with an address that names no administrator (T149): its reason only. */
+  readonly log: Pick<Logger, 'warn'>;
   readonly now?: () => Date;
   readonly passwords?: PasswordHashing;
 }
@@ -110,6 +121,9 @@ export class AdminAuthService {
   readonly #recoveryHasher: OtpHasher;
   readonly #invites: InviteTokens;
   readonly #passwords: PasswordHashing;
+  readonly #auditWriter: AuditWriter;
+  readonly #failures: AdminFailures;
+  readonly #log: Pick<Logger, 'warn'>;
   readonly #now: () => Date;
   /** The hash an unusable account's password is verified against, made once. */
   readonly #decoy: Promise<string>;
@@ -125,6 +139,9 @@ export class AdminAuthService {
     this.#recoveryHasher = new OtpHasher(dependencies.encryptionKey);
     this.#invites = new InviteTokens(dependencies.encryptionKey);
     this.#passwords = dependencies.passwords ?? { hash: hashPassword, verify: verifyPassword };
+    this.#auditWriter = dependencies.auditWriter;
+    this.#failures = new AdminFailures(dependencies);
+    this.#log = dependencies.log;
     this.#now = dependencies.now ?? (() => new Date());
     this.#decoy = this.#passwords.hash(generateSecretToken());
   }
@@ -136,38 +153,42 @@ export class AdminAuthService {
   ): Promise<{ readonly next: SignInNext; readonly sessionToken: string }> {
     const found = await this.#administrators.findByEmail(normalizeAdminEmail(email));
     const admin = found === null ? null : await this.#unlockedIfDue(found);
-    const usable =
-      admin !== null &&
-      admin.isActive &&
-      admin.passwordHash !== null &&
-      admin.passwordSetAt !== null &&
-      !this.#locked(admin);
-    const stored = usable ? (admin.passwordHash ?? '') : await this.#decoy;
+    const unusable = admin === null ? null : this.#unusable(admin);
+    const stored =
+      admin === null || unusable !== null ? await this.#decoy : (admin.passwordHash ?? '');
     const { valid } = await this.#passwords.verify(password, stored);
-    if (!usable) throw signInFailed();
+    if (admin === null) {
+      this.#log.warn({ reason: 'unknown_email' }, 'An administrator’s sign-in was refused');
+      throw signInFailed();
+    }
+    if (unusable !== null) {
+      await this.#failures.record(admin.id, unusable);
+      throw signInFailed();
+    }
     if (!valid) {
-      await this.#countFailure(admin.id);
+      await this.#failures.count(admin.id, 'wrong_password');
       throw signInFailed();
     }
     const { token } = await this.#sessions.issue(admin.id);
     return { next: admin.mfaEnrolledAt === null ? 'setup' : 'mfa', sessionToken: token };
   }
 
-  /** `auth.mfa.verify`: the session's second factor by a TOTP code. */
-  async verifyMfa(sessionToken: string, code: string): Promise<void> {
+  /** `auth.mfa.verifyCode`: the session's second factor by a TOTP code; its new token (T149). */
+  async verifyMfa(sessionToken: string, code: string): Promise<{ readonly sessionToken: string }> {
     const { sessionId, admin } = await this.#waiting(sessionToken);
     if (admin.mfaEnrolledAt === null) throw new DomainError('MFA_SETUP_REQUIRED');
     const accepted = await verifyTotp(this.#secretOf(admin), code, this.#now(), admin.mfaLastAcceptedStep);
     if (accepted === null) {
-      await this.#countFailure(admin.id);
+      await this.#failures.count(admin.id, 'wrong_code');
       throw codeInvalid();
     }
-    await this.#transactions.run(async (tx) => {
+    return this.#transactions.run(async (tx) => {
       if (!(await this.#administrators.acceptStep(tx, admin.id, admin.mfaLastAcceptedStep, accepted.step))) {
         throw codeInvalid();
       }
-      await this.#sessions.markVerified(sessionId, tx);
+      const { token } = await this.#sessions.markVerified(sessionId, tx);
       await this.#administrators.signedIn(tx, admin.id, this.#now());
+      return { sessionToken: token };
     });
   }
 
@@ -175,20 +196,25 @@ export class AdminAuthService {
   async recover(
     sessionToken: string,
     recoveryCode: string,
-  ): Promise<{ readonly remainingCodes: number }> {
+  ): Promise<{ readonly remainingCodes: number; readonly sessionToken: string }> {
     const { sessionId, admin } = await this.#waiting(sessionToken);
     if (admin.mfaEnrolledAt === null) throw new DomainError('MFA_SETUP_REQUIRED');
     const typed = recoveryCode.replace(/[\s-]/g, '').toUpperCase();
     const match = RECOVERY_CODE.test(typed) ? await this.#matchingCode(admin.id, typed) : null;
     if (match === null) {
-      await this.#countFailure(admin.id);
+      await this.#failures.count(admin.id, 'wrong_recovery_code');
       throw codeInvalid();
     }
     return this.#transactions.run(async (tx) => {
       if (!(await this.#recoveryCodes.use(tx, match, this.#now()))) throw codeInvalid();
-      await this.#sessions.markVerified(sessionId, tx);
+      const { token } = await this.#sessions.markVerified(sessionId, tx);
       await this.#administrators.signedIn(tx, admin.id, this.#now());
-      return { remainingCodes: await this.#recoveryCodes.countUnused(tx, admin.id) };
+      const remainingCodes = await this.#recoveryCodes.countUnused(tx, admin.id);
+      await this.#auditWriter.write(tx, {
+        ...ownEntry(admin.id, 'admin.recovery_code_used'),
+        after: { remainingCodes },
+      });
+      return { remainingCodes, sessionToken: token };
     });
   }
 
@@ -210,25 +236,26 @@ export class AdminAuthService {
   async confirmSetup(
     sessionToken: string,
     code: string,
-  ): Promise<{ readonly recoveryCodes: string[] }> {
+  ): Promise<{ readonly recoveryCodes: string[]; readonly sessionToken: string }> {
     const { sessionId, admin } = await this.#waiting(sessionToken);
     if (admin.mfaEnrolledAt !== null) throw new DomainError('FORBIDDEN');
     const accepted = await verifyTotp(this.#secretOf(admin), code, this.#now(), admin.mfaLastAcceptedStep);
     if (accepted === null) {
-      await this.#countFailure(admin.id);
+      await this.#failures.count(admin.id, 'wrong_setup_code');
       throw codeInvalid();
     }
     const count = await this.#settings.read(RECOVERY_CODE_COUNT_SETTING, positiveWhole);
     const { codes, hashes } = await drawRecoveryCodes(this.#recoveryHasher, count);
-    await this.#transactions.run(async (tx) => {
+    return this.#transactions.run(async (tx) => {
       if (!(await this.#administrators.enroll(tx, admin.id, accepted.step, this.#now()))) {
         throw new DomainError('FORBIDDEN');
       }
       await this.#recoveryCodes.replace(tx, admin.id, hashes);
-      await this.#sessions.markVerified(sessionId, tx);
+      const { token } = await this.#sessions.markVerified(sessionId, tx);
       await this.#administrators.signedIn(tx, admin.id, this.#now());
+      await this.#auditWriter.write(tx, ownEntry(admin.id, 'admin.mfa_enrolled'));
+      return { recoveryCodes: codes, sessionToken: token };
     });
-    return { recoveryCodes: codes };
   }
 
   /** `auth.setPassword`: the password from the invite link, once. */
@@ -236,9 +263,12 @@ export class AdminAuthService {
     const admin = await this.#invited(inviteToken);
     if (isBreached(password)) throw new DomainError('PASSWORD_WEAK');
     const passwordHash = await this.#passwords.hash(password);
-    if (!(await this.#administrators.setPassword(this.#database, admin.id, passwordHash, this.#now()))) {
-      throw new DomainError('INVITE_INVALID');
-    }
+    await this.#transactions.run(async (tx) => {
+      if (!(await this.#administrators.setPassword(tx, admin.id, passwordHash, this.#now()))) {
+        throw new DomainError('INVITE_INVALID');
+      }
+      await this.#auditWriter.write(tx, ownEntry(admin.id, 'admin.password_set'));
+    });
   }
 
   /** The administrator a valid, unexpired, unused invite names; INVITE_INVALID otherwise. */
@@ -266,8 +296,19 @@ export class AdminAuthService {
     const { sessionId, adminId } = await this.#sessions.pending(sessionToken);
     const found = await this.#administrators.findById(adminId);
     const admin = found === null ? null : await this.#unlockedIfDue(found);
-    if (admin === null || this.#locked(admin)) throw signInFailed();
+    if (admin === null) throw signInFailed();
+    if (this.#locked(admin)) {
+      await this.#failures.record(admin.id, 'locked');
+      throw signInFailed();
+    }
     return { sessionId, admin };
+  }
+
+  /** Why no password signs the administrator in now, or null. */
+  #unusable(admin: AdministratorRow): SignInFailure | null {
+    if (!admin.isActive) return 'disabled';
+    if (admin.passwordHash === null || admin.passwordSetAt === null) return 'password_not_set';
+    return this.#locked(admin) ? 'locked' : null;
   }
 
   /** The id of the unused code `typed` is, or null; every unused code is compared. */
@@ -293,14 +334,5 @@ export class AdminAuthService {
     if (admin.lockedUntilAt === null || admin.lockedUntilAt > this.#now()) return admin;
     await this.#administrators.clearExpiredLock(this.#database, admin.id, this.#now());
     return { ...admin, lockedUntilAt: null, failedSignInCount: 0 };
-  }
-
-  async #countFailure(adminId: string): Promise<void> {
-    const attempts = await this.#settings.read(LOCKOUT_ATTEMPTS_SETTING, positiveWhole);
-    const minutes = await this.#settings.read(LOCKOUT_MINUTES_SETTING, positiveWhole);
-    const lockUntil = new Date(addMinutes(this.#now(), minutes));
-    await this.#transactions.run((tx) =>
-      this.#administrators.countFailure(tx, adminId, attempts, lockUntil),
-    );
   }
 }

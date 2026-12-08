@@ -15,8 +15,13 @@ import { adminPage, adminReason, adminSearch } from './admins.js';
 /** A transcribed field, Arabic as typed. */
 const transcribed = z.string().trim().min(1).max(200);
 
+/** The most names one generation holds (T154); the generations have no maximum (FR-ISNAD-3). */
+const GENERATION_NAMES_MAX = 20;
+
 /** One generation as the form sends it: its names, in the chain's order (origin first). */
-export const chainGenerationInput = z.object({ names: z.array(transcribed).min(1) });
+export const chainGenerationInput = z.strictObject({
+  names: z.array(transcribed).min(1).max(GENERATION_NAMES_MAX),
+});
 
 /** The chain as the form sends it, origin first; the holder is not a generation of it. */
 export const chainInput = z.array(chainGenerationInput).min(1);
@@ -28,7 +33,7 @@ export const adminCredentialsTab = credentialStatus;
 
 const teacherRef = z.object({ userId: z.uuid(), displayName: z.string() });
 
-export const adminCredentialsListInput = z.object({
+export const adminCredentialsListInput = z.strictObject({
   tab: adminCredentialsTab,
   search: adminSearch.optional(),
   page: adminPage,
@@ -52,7 +57,7 @@ export const adminCredentialsListOutput = z.object({
   pageSize: z.int().min(1),
 });
 
-export const adminCredentialsGetInput = z.object({ credentialId: z.uuid() });
+export const adminCredentialsGetInput = z.strictObject({ credentialId: z.uuid() });
 
 /**
  * A credential's transcription: the approval's after, a correction's before and after (FR-164), as
@@ -101,7 +106,7 @@ export const adminCredentialsGetOutput = adminCredentialsListRow.extend({
   history: z.array(adminCredentialHistoryItem),
 });
 
-export const adminCredentialsApproveInput = z.object({
+export const adminCredentialsApproveInput = z.strictObject({
   credentialId: z.uuid(),
   holderName: transcribed,
   riwaya: transcribed,
@@ -111,18 +116,18 @@ export const adminCredentialsApproveInput = z.object({
   note: adminReason.optional(),
 });
 
-export const adminCredentialsRejectInput = z.object({
+export const adminCredentialsRejectInput = z.strictObject({
   credentialId: z.uuid(),
   reason: adminReason,
 });
 
-export const adminCredentialsRequestDocumentInput = z.object({
+export const adminCredentialsRequestDocumentInput = z.strictObject({
   credentialId: z.uuid(),
   reason: adminReason,
 });
 
 export const adminCredentialsCorrectInput = z
-  .object({
+  .strictObject({
     credentialId: z.uuid(),
     holderName: transcribed.optional(),
     riwaya: transcribed.optional(),

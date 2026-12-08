@@ -58,11 +58,11 @@ async function refusal(work: Promise<unknown>): Promise<DomainError> {
   return error;
 }
 
-/** Signs in and passes the second factor: the verified session's token. */
+/** Signs in and passes the second factor: the verified session's token, the one that replaced it. */
 async function verified(admin: SpecAdmin): Promise<string> {
   const { sessionToken } = await world.auth.signIn(admin.email, admin.password);
-  await world.auth.verifyMfa(sessionToken, await world.currentCode(admin.adminId));
-  return sessionToken;
+  const code = await world.currentCode(admin.adminId);
+  return (await world.auth.verifyMfa(sessionToken, code)).sessionToken;
 }
 
 describe('signIn', () => {
@@ -210,9 +210,8 @@ describe('signIn', () => {
 describe('verifyMfa', () => {
   it('marks the session verified, records the step, clears the count and stamps the sign-in', async () => {
     const admin = await world.createAdministrator({ failedSignInCount: 2 });
-    const { sessionToken } = await world.auth.signIn(admin.email, admin.password);
-    await world.auth.verifyMfa(sessionToken, await world.currentCode(admin.adminId));
-    expect(await world.sessions.resolve(sessionToken)).toMatchObject({ mfaVerified: true });
+    const token = await verified(admin);
+    expect(await world.sessions.resolve(token)).toMatchObject({ mfaVerified: true });
     const row = await world.rows.administrator(admin.adminId);
     // 2026-10-20T08:00:00Z, the spec clock, in steps of thirty seconds.
     expect(row.mfaLastAcceptedStep).toBe(59_749_440n);
@@ -277,8 +276,11 @@ describe('verifyMfa', () => {
     const rotated = buildAdmin(database, { rotated: true });
     const admin = await rotated.createAdministrator();
     const { sessionToken } = await rotated.auth.signIn(admin.email, admin.password);
-    await rotated.auth.verifyMfa(sessionToken, await totpCode(admin.secret, rotated.clock.now()));
-    expect(await rotated.sessions.resolve(sessionToken)).toMatchObject({ mfaVerified: true });
+    const code = await totpCode(admin.secret, rotated.clock.now());
+    const verifiedBy = await rotated.auth.verifyMfa(sessionToken, code);
+    expect(await rotated.sessions.resolve(verifiedBy.sessionToken)).toMatchObject({
+      mfaVerified: true,
+    });
   });
 });
 
@@ -304,7 +306,7 @@ describe('setup', () => {
     const admin = await world.createAdministrator({ enrolled: false });
     const { sessionToken } = await world.auth.signIn(admin.email, admin.password);
     const { manualKey } = await world.auth.beginSetup(sessionToken);
-    const { recoveryCodes } = await world.auth.confirmSetup(
+    const { recoveryCodes, sessionToken: verifiedToken } = await world.auth.confirmSetup(
       sessionToken,
       await totpCode(manualKey, world.clock.now()),
     );
@@ -312,7 +314,7 @@ describe('setup', () => {
     for (const code of recoveryCodes) expect(code).toMatch(/^[0-9A-HJKMNP-TV-Z]{10}$/);
     const row = await world.rows.administrator(admin.adminId);
     expect(row.mfaEnrolledAt).toEqual(world.clock.now());
-    expect(await world.sessions.resolve(sessionToken)).toMatchObject({ mfaVerified: true });
+    expect(await world.sessions.resolve(verifiedToken)).toMatchObject({ mfaVerified: true });
     const stored = await world.rows.recoveryCodes(admin.adminId);
     expect(stored).toHaveLength(4);
     for (const code of recoveryCodes) {
@@ -356,8 +358,11 @@ describe('recovery codes', { timeout: 15_000 }, () => {
     const { admin, recoveryCodes } = await enrolledWithCodes();
     const [code] = recoveryCodes;
     const first = await world.auth.signIn(admin.email, admin.password);
-    expect(await world.auth.recover(first.sessionToken, code ?? '')).toEqual({ remainingCodes: 9 });
-    expect(await world.sessions.resolve(first.sessionToken)).toMatchObject({ mfaVerified: true });
+    const recovered = await world.auth.recover(first.sessionToken, code ?? '');
+    expect(recovered).toMatchObject({ remainingCodes: 9 });
+    expect(await world.sessions.resolve(recovered.sessionToken)).toMatchObject({
+      mfaVerified: true,
+    });
     const used = await world.rows.recoveryCodes(admin.adminId);
     expect(used.filter(({ usedAt }) => usedAt !== null)).toHaveLength(1);
 
@@ -373,7 +378,9 @@ describe('recovery codes', { timeout: 15_000 }, () => {
     const [code = ''] = recoveryCodes;
     const typed = `${code.slice(0, 5)}-${code.slice(5)}`.toLowerCase();
     const { sessionToken } = await world.auth.signIn(admin.email, admin.password);
-    expect(await world.auth.recover(sessionToken, ` ${typed} `)).toEqual({ remainingCodes: 9 });
+    expect(await world.auth.recover(sessionToken, ` ${typed} `)).toMatchObject({
+      remainingCodes: 9,
+    });
   });
 
   it('a wrong code is CODE_INVALID and counts', async () => {
@@ -395,7 +402,7 @@ describe('recovery codes', { timeout: 15_000 }, () => {
     expect(await world.rows.recoveryCodes(admin.adminId)).toHaveLength(10);
     const { sessionToken } = await world.auth.signIn(admin.email, admin.password);
     await refusal(world.auth.recover(sessionToken, recoveryCodes[0] ?? ''));
-    expect(await world.auth.recover(sessionToken, fresh.recoveryCodes[0] ?? '')).toEqual({
+    expect(await world.auth.recover(sessionToken, fresh.recoveryCodes[0] ?? '')).toMatchObject({
       remainingCodes: 9,
     });
   });
@@ -411,7 +418,10 @@ describe('resetMfa', () => {
     await inTransaction(database, (tx) =>
       world.admins.regenerateRecoveryCodes(tx, target.adminId, code),
     );
-    await inTransaction(database, (tx) => world.admins.resetMfa(tx, actor.adminId, target.adminId));
+    const fresh = await world.currentCode(actor.adminId);
+    await inTransaction(database, (tx) =>
+      world.admins.resetMfa(tx, actor.adminId, target.adminId, fresh),
+    );
     const row = await world.rows.administrator(target.adminId);
     expect(row.mfaEnrolledAt).toBeNull();
     expect(row.mfaLastAcceptedStep).toBeNull();
@@ -500,7 +510,10 @@ describe('setPassword: the invite link, single use by password_set_at', () => {
   it('refuses a disabled administrator’s link', async () => {
     const { admin, token } = await invited();
     const actor = await world.createAdministrator();
-    await inTransaction(database, (tx) => world.admins.disable(tx, actor.adminId, admin.adminId));
+    const fresh = await world.currentCode(actor.adminId);
+    await inTransaction(database, (tx) =>
+      world.admins.disable(tx, actor.adminId, admin.adminId, fresh),
+    );
     expect((await refusal(world.auth.setPassword(token, 'a new admin passphrase'))).code).toBe(
       'INVITE_INVALID',
     );

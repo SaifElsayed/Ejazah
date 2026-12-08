@@ -59,6 +59,8 @@ import type {
   adminMeOutput,
   adminMfaRecoverOutput,
   adminMfaSetupBeginOutput,
+  adminMfaSetupConfirmOutput,
+  adminMfaVerifyOutput,
   adminCredentialCorrection,
   applicationsApproveInput,
   applicationsBanInput,
@@ -490,10 +492,10 @@ export interface AdminSurfaceServices {
   /** The sign-in, the second factor and the password-set link: the anonymous kind's (FR-170 to FR-172). */
   readonly auth: {
     signIn(email: string, password: string): Answer<typeof adminSignInOutput>;
-    verifyMfa(sessionToken: string, code: string): Promise<void>;
+    verifyMfa(sessionToken: string, code: string): Answer<typeof adminMfaVerifyOutput>;
     recover(sessionToken: string, recoveryCode: string): Answer<typeof adminMfaRecoverOutput>;
     beginSetup(sessionToken: string): Answer<typeof adminMfaSetupBeginOutput>;
-    confirmSetup(sessionToken: string, code: string): Answer<typeof adminRecoveryCodesOutput>;
+    confirmSetup(sessionToken: string, code: string): Answer<typeof adminMfaSetupConfirmOutput>;
     setPassword(inviteToken: string, password: string): Promise<void>;
   };
   /** `auth.signOut`: ends the one session the request came on (T061). */
@@ -513,8 +515,8 @@ export interface AdminSurfaceServices {
       actorId: string,
       input: z.output<typeof adminsAddInput>,
     ): Answer<typeof adminsAddOutput>;
-    disable(tx: Transaction, actorId: string, adminId: string): Promise<void>;
-    resetMfa(tx: Transaction, actorId: string, adminId: string): Promise<void>;
+    disable(tx: Transaction, actorId: string, adminId: string, code?: string): Promise<void>;
+    resetMfa(tx: Transaction, actorId: string, adminId: string, code?: string): Promise<void>;
     regenerateRecoveryCodes(
       tx: Transaction,
       adminId: string,

@@ -19,22 +19,10 @@ type Writer = Pick<Transaction, 'adminUser'>;
 /** The column the MFA secret is encrypted under, bound to the row's id (R-DB-8). */
 export const MFA_SECRET_COLUMN = 'admin_users.mfa_secret_encrypted';
 
-/** An administrator's display name at read time, for the audit pages (T021, FR-181); null if none. */
-export async function readAdministratorName(
-  tx: Pick<Transaction, 'adminUser'>,
-  adminId: string,
-): Promise<string | null> {
-  const row = await tx.adminUser.findUnique({
-    where: { id: adminId },
-    select: { displayName: true },
-  });
-  return row?.displayName ?? null;
-}
-
 /**
  * The display names of `adminIds` by id, in one statement over the primary key (T016's outage
- * list, sessions' `AdminNames`; PR #129's review, nit 4): bounded by the page; an id with no row
- * named by an empty string.
+ * list, sessions' `AdminNames`; PR #129's review, nit 4; the audit pages' targets, T021, FR-181,
+ * T152): bounded by the page; an id with no row named by an empty string.
  */
 export async function readAdministratorNames(
   tx: Pick<Transaction, 'adminUser'>,
@@ -159,14 +147,16 @@ export class AdminUsersRepository {
 
   /**
    * Counts one failure and, where the count reaches `attempts` with no lock standing, locks until
-   * `lockUntil`. The increment is the database's, so failures arriving together are all counted.
+   * `lockUntil`; whether it locked (T149). The increment is the database's, so failures arriving
+   * together are all counted.
    */
-  async countFailure(tx: Writer, id: string, attempts: number, lockUntil: Date): Promise<void> {
+  async countFailure(tx: Writer, id: string, attempts: number, lockUntil: Date): Promise<boolean> {
     await tx.adminUser.updateMany({ where: { id }, data: { failedSignInCount: { increment: 1 } } });
-    await tx.adminUser.updateMany({
+    const { count } = await tx.adminUser.updateMany({
       where: { id, failedSignInCount: { gte: attempts }, lockedUntilAt: null },
       data: { lockedUntilAt: lockUntil },
     });
+    return count === 1;
   }
 
   /** A completed sign-in: the count cleared, the instant kept for the admins page. */

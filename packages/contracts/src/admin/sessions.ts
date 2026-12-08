@@ -17,9 +17,12 @@ import { slotStartTimeLocal } from '../slots.js';
 import { adminReason, adminSearch } from './admins.js';
 
 /** One end of the window: a calendar date and a wall-clock time (`HH:MM`), in the input's zone. */
-export const outageWallClock = z.object({ localDate: calendarDate, localTime: slotStartTimeLocal });
+export const outageWallClock = z.strictObject({
+  localDate: calendarDate,
+  localTime: slotStartTimeLocal,
+});
 
-export const outagesRecordInput = z.object({
+export const outagesRecordInput = z.strictObject({
   start: outageWallClock,
   end: outageWallClock,
   timezone: timeZone,
@@ -37,7 +40,7 @@ export const outagesRecordOutput = z.object({
 /** A page of the list starts after this window; windows are listed by their time-ordered id. */
 export const outagesListCursor = z.uuid();
 
-export const outagesListInput = z.object({ cursor: outagesListCursor.optional() });
+export const outagesListInput = z.strictObject({ cursor: outagesListCursor.optional() });
 
 /** The administrator who recorded a window. */
 export const outageRecorder = z.object({ adminId: z.uuid(), displayName: z.string() });
@@ -62,7 +65,7 @@ export const outagesListOutput = z.object({
 // case on its enrollment is opened or joined; its id is answered as `caseId`. Only a `scheduled`
 // session is cancelled: any other, a `disputed` one included (its ruling is FR-476's path), is
 // refused `SESSION_NOT_SCHEDULED`; a session that does not exist is `NOT_FOUND`.
-export const sessionsCancelInput = z.object({ sessionId: z.uuid(), reason: adminReason });
+export const sessionsCancelInput = z.strictObject({ sessionId: z.uuid(), reason: adminReason });
 
 export const sessionsCancelOutput = z.object({
   sessionId: z.uuid(),
@@ -95,7 +98,7 @@ export const monitorParty = z.object({
 /** A page of the list starts after this enrollment; enrollments are listed by their time-ordered id. */
 export const sessionsMonitorCursor = z.uuid();
 
-export const sessionsMonitorListInput = z.object({
+export const sessionsMonitorListInput = z.strictObject({
   status: enrollmentStatus.optional(),
   /** The start of the student's name, folded (R-203). */
   student: adminSearch.optional(),
@@ -142,7 +145,7 @@ export const sessionsMonitorListOutput = z.object({
   nextCursor: sessionsMonitorCursor.optional(),
 });
 
-export const sessionsMonitorGetInput = z.object({ enrollmentId: z.uuid() });
+export const sessionsMonitorGetInput = z.strictObject({ enrollmentId: z.uuid() });
 
 /** The enrollment of `sessions.monitor.get`: the list's fields with the restore window's end. */
 export const monitorEnrollment = sessionsMonitorListItem.omit({ nextSession: true }).extend({
@@ -406,7 +409,7 @@ export type TimelineEvent = z.infer<typeof timelineEvent>;
 /** A page of the queue starts after this session; sessions are listed by their time-ordered id. */
 export const sessionsReviewCursor = z.uuid();
 
-export const sessionsReviewListInput = z.object({ cursor: sessionsReviewCursor.optional() });
+export const sessionsReviewListInput = z.strictObject({ cursor: sessionsReviewCursor.optional() });
 
 /** The two statuses the queue holds (R-SESS-6). */
 export const reviewStatus = z.enum(['under_threshold', 'provider_outage']);
@@ -431,7 +434,7 @@ export const sessionsReviewListOutput = z.object({
   nextCursor: sessionsReviewCursor.optional(),
 });
 
-export const sessionsReviewGetInput = z.object({ sessionId: z.uuid() });
+export const sessionsReviewGetInput = z.strictObject({ sessionId: z.uuid() });
 
 /** One recorded participant event or the room's end (`session_participant_events`). */
 export const telemetryEvent = z.object({
@@ -498,7 +501,7 @@ export const sessionsReviewGetOutput = telemetry;
 /** The four outcomes an administrator writes (R-SESS-6, FR-446). */
 export const adminOutcome = z.enum(['done', 'student_no_show', 'teacher_no_show', 'both_no_show']);
 
-export const sessionsReviewResolveInput = z.object({
+export const sessionsReviewResolveInput = z.strictObject({
   sessionId: z.uuid(),
   outcome: adminOutcome,
   reason: adminReason,
@@ -521,7 +524,7 @@ export type SessionsReviewResolveOutput = z.infer<typeof sessionsReviewResolveOu
 // admin-surface.md, `sessions.review.revise`): an administrator's correction of an outcome nobody
 // disputed, inside the dispute window and before any remedy. Keyed by `idempotencyKey` (scope
 // `sessions.review.revise`).
-export const sessionsReviewReviseInput = z.object({
+export const sessionsReviewReviseInput = z.strictObject({
   sessionId: z.uuid(),
   outcome: adminOutcome,
   reason: adminReason,
@@ -570,7 +573,7 @@ export const restoreRefusalCause = z.enum([
   'programme_enrollment',
 ]);
 
-export const sessionsRestoreInput = z.object({
+export const sessionsRestoreInput = z.strictObject({
   enrollmentId: z.uuid(),
   reason: adminReason,
   idempotencyKey,
@@ -637,7 +640,7 @@ export const enrollmentEndRefusalCause = z.enum(['enrollment_not_confirmed', 'co
 /** The reason both parties are shown, and the internal note: each at most 500 characters. */
 export const ENROLLMENT_END_TEXT_MAX_LENGTH = 500;
 
-export const sessionsEndEnrollmentInput = z.object({
+export const sessionsEndEnrollmentInput = z.strictObject({
   enrollmentId: z.uuid(),
   /** Shown to both parties (`endedByAdmin.reason`); 1 to 500 characters, not blank. */
   partyReason: z.string().trim().min(1).max(ENROLLMENT_END_TEXT_MAX_LENGTH),

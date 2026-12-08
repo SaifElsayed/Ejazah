@@ -44,7 +44,7 @@ export const programmesQueueFilter = z.enum([
   'charge_unknown',
 ]);
 
-export const programmesQueueInput = z.object({
+export const programmesQueueInput = z.strictObject({
   cursor: programmesQueueCursor.optional(),
   filter: programmesQueueFilter,
 });
@@ -91,7 +91,7 @@ export const programmesQueueOutput = z.object({
   nextCursor: programmesQueueCursor.optional(),
 });
 
-export const programmesGetInput = z.object({ enrollmentId: z.uuid() });
+export const programmesGetInput = z.strictObject({ enrollmentId: z.uuid() });
 
 /** One gateway order of the programme, by kind; its amounts are the monitor's. */
 export const programmeOrderItem = z.object({
@@ -182,7 +182,7 @@ export const programmesGetOutput = z.object({
  */
 export const programmesDecision = z.enum(['approve', 'decline', 'extend']);
 
-export const programmesDecideInput = z.object({
+export const programmesDecideInput = z.strictObject({
   requestId: z.uuid(),
   decision: programmesDecision,
   note: adminReason.optional(),
@@ -221,7 +221,7 @@ export const programmesDecideRefusal = z.enum([
 ]);
 
 /** `programmes.reopen`: a `programme_stopped` programme, back to `paused` (R-513, FR-725). */
-export const programmesReopenInput = z.object({
+export const programmesReopenInput = z.strictObject({
   enrollmentId: z.uuid(),
   reason: adminReason,
   idempotencyKey,

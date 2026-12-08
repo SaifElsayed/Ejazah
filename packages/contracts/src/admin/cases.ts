@@ -30,7 +30,7 @@ export const casesListCursor = z
   .string()
   .regex(/^(first|rest):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
 
-export const casesListInput = z.object({
+export const casesListInput = z.strictObject({
   status: caseStatus.optional(),
   cursor: casesListCursor.optional(),
 });
@@ -57,7 +57,7 @@ export const casesListOutput = z.object({
   nextCursor: casesListCursor.optional(),
 });
 
-export const casesGetInput = z.object({ caseId: z.uuid() });
+export const casesGetInput = z.strictObject({ caseId: z.uuid() });
 
 /** The case itself, as the queue's row shows it, with its closing when closed. */
 export const caseDetail = casesListItem
@@ -117,7 +117,7 @@ export const casesGetOutput = z.object({
 });
 
 /** A compensation case closed with the administrator's mandatory note. */
-export const casesCloseInput = z.object({ caseId: z.uuid(), note: adminReason });
+export const casesCloseInput = z.strictObject({ caseId: z.uuid(), note: adminReason });
 
 export const casesResolveInput = casesCloseInput;
 export const casesResolveOutput = z.object({ caseId: z.uuid(), status: z.literal('resolved') });
@@ -133,7 +133,7 @@ export const casesDismissOutput = z.object({ caseId: z.uuid(), status: z.literal
  * case. Keyed: a repeat with the same key answers the first result.
  */
 export const casesOpenManualInput = z
-  .object({
+  .strictObject({
     enrollmentId: z.uuid(),
     party: z.enum(['student', 'teacher']),
     /** The administrator's reason, the audit entry's (R-326): 1 to 500 characters, not blank. */
@@ -179,7 +179,7 @@ export type CasesOpenManualOutput = z.infer<typeof casesOpenManualOutput>;
  * enrollment, suspend the teacher, or close it. `newCaseId` is the `absence_termination` case an
  * enrollment's end opens. No amount crosses (R-MONEY-6).
  */
-export const casesDecideComplaintInput = z.object({
+export const casesDecideComplaintInput = z.strictObject({
   caseId: z.uuid(),
   decision: complaintDecision,
   note: adminReason,

@@ -2,10 +2,15 @@
 // that can be placed once and taken once (research R-102, R-103), living until an instant (a
 // nonce's or a token's own expiry). Over a scripted client: what the marks ask of Redis, not Redis;
 // and the in-memory marks the services' specs run over.
+import { type AddressInfo, createServer, type Socket } from 'node:net';
 import { describe, expect, it, vi } from 'vitest';
 
 import { MemorySingleUseMarks } from './single-use-marks.fixtures.js';
-import { type MarkCommands, RedisSingleUseMarks } from './single-use-marks.js';
+import {
+  createRedisSingleUseMarks,
+  type MarkCommands,
+  RedisSingleUseMarks,
+} from './single-use-marks.js';
 
 const AT = new Date('2026-10-20T08:10:00Z');
 
@@ -63,6 +68,41 @@ describe('RedisSingleUseMarks', () => {
     const { marks } = scripted('OK', 1);
     await expect(marks.place('onboarding', '', AT)).rejects.toThrow(TypeError);
     await expect(marks.take('onboarding', 'a:b')).rejects.toThrow(TypeError);
+  });
+});
+
+// 002:T154: a stop closes the marks' client. Over a server that accepts and answers nothing: what is
+// asserted is the connection, which no Redis is needed for.
+describe("the process's marks (T154)", () => {
+  it('close their Redis client for good when the process stops', async () => {
+    const open = new Set<Socket>();
+    let accepted = 0;
+    const server = createServer((socket) => {
+      accepted += 1;
+      open.add(socket);
+      socket.on('error', () => undefined);
+      socket.on('close', () => open.delete(socket));
+      socket.resume();
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const marks = createRedisSingleUseMarks({
+      redisUrl: `redis://127.0.0.1:${String((server.address() as AddressInfo).port)}`,
+      onError: () => undefined,
+    });
+    const asking = marks.has('onboarding', 'j').catch(() => undefined);
+    await vi.waitFor(() => expect(open.size).toBe(1));
+
+    try {
+      marks.close();
+      await asking;
+      await vi.waitFor(() => expect(open.size).toBe(0));
+      // It does not reconnect: the driver's first retry would come within 50 ms.
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(accepted).toBe(1);
+    } finally {
+      for (const socket of open) socket.destroy();
+      server.close();
+    }
   });
 });
 

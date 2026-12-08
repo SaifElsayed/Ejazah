@@ -82,8 +82,11 @@ export interface ApiStopParts {
   readonly live: { endAll(): number };
   /** The HTTP application: stops listening and waits for the requests it is answering. */
   readonly application: { close(): Promise<void> };
-  /** What closes after it, in order: the queue when an add opened it, then the database. */
-  readonly afterwards: ReadonlyArray<() => Promise<unknown> | undefined>;
+  /**
+   * What closes after it, in order: the queue when an add opened it, the Redis clients of the rate
+   * limiter and the single-use marks (002:T154), which close at once, then the database.
+   */
+  readonly afterwards: ReadonlyArray<() => unknown>;
 }
 
 /**

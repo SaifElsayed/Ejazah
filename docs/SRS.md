@@ -717,6 +717,7 @@ Every value below shall be adjustable from the admin panel without a code deploy
 | One-time code attempts before it is void (count) *(Phase 1)* | 5 | FR-AUTH-1, FR-AUTH-6 |
 | Anonymous sign-in rate limit (per client address, per window) *(2026-11-21, DEC-100; amended 2026-11-22, DEC-103: was one limit of 60 per 900 s on every anonymous procedure)* | 100 per 900 s | NFR-SEC-10 |
 | Anonymous one-time-code request rate limit (per client address, per window) *(2026-11-22, DEC-103)* | 30 per 3600 s | NFR-SEC-10 |
+| Admin sign-in and second-factor rate limit (per client address, per window) *(2026-12-07; `specs/002-identity/tasks.md` T149)* | 30 per 900 s | NFR-SEC-10, FR-ADMIN-1 |
 | Encryption failure report rate limit (per User, per window) *(2026-11-23, DEC-106; `specs/004-sessions/tasks.md` T084)* | 5 per 60 s | NFR-SEC-13 |
 | Failed one-time codes before issuing stops (per e-mail address and purpose, per window) *(2026-11-21, DEC-100)* | 10 per 86400 s | NFR-SEC-10, FR-AUTH-6 |
 | Minimum app build admitted (build number) *(2026-11-21, DEC-99)* | 0 (no floor) | DEC-99, R-API-9 |

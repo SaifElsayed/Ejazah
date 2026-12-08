@@ -17,6 +17,12 @@ const ACTION_TEXT: Readonly<Record<string, MessageKey>> = {
   'admin.reset_mfa': 'admin.audit.actions.adminResetMfa',
   'admin.regenerate_recovery_codes': 'admin.audit.actions.adminRegenerateRecoveryCodes',
   'admin.sign_out': 'admin.audit.actions.adminSignOut',
+  // 002:T149: the sign-in's own, on the administrator's account.
+  'admin.locked_out': 'admin.audit.actions.adminLockedOut',
+  'admin.mfa_enrolled': 'admin.audit.actions.adminMfaEnrolled',
+  'admin.password_set': 'admin.audit.actions.adminPasswordSet',
+  'admin.recovery_code_used': 'admin.audit.actions.adminRecoveryCodeUsed',
+  'admin.sign_in_failed': 'admin.audit.actions.adminSignInFailed',
   // 002:T178 (R2, Q-4 (a)): `scripts/ops/first-admin.ts`, under the seeded administrator.
   'admin.bootstrap': 'admin.audit.actions.adminBootstrap',
   'admin.recover': 'admin.audit.actions.adminRecover',

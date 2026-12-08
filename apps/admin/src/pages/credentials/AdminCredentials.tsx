@@ -28,6 +28,7 @@ import {
 import { type MessageKey, useLocale, useT } from '../../i18n';
 import { errorMessageKey } from '../../lib/error-message';
 import { dayMonth, dayMonthYear } from '../../lib/format';
+import { keepPageWithin } from '../../lib/page-within';
 import { panelTimeZone } from '../../lib/zone';
 import { useSettled } from '../applications/queries';
 import { initialsOf } from '../applications/initials';
@@ -86,6 +87,7 @@ export function AdminCredentials() {
   };
   const verifiedTab = tab === 'approved';
   const listed = list.data;
+  keepPageWithin(page, setPage, listed);
   const loadFailure = errorMessageKey(list.error, 'admin.common.loadError.text');
   const [emptyTitle, emptyText] = EMPTY[search === '' ? tab : 'search'];
 

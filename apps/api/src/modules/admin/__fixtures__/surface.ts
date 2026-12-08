@@ -167,10 +167,10 @@ export async function verifiedToken(
     email: admin.email,
     password: admin.password,
   });
-  await surface
+  const verified = await surface
     .anonymous()
-    .auth.mfa.verify({ sessionToken, code: await world.currentCode(admin.adminId) });
-  return sessionToken;
+    .auth.mfa.verifyCode({ sessionToken, code: await world.currentCode(admin.adminId) });
+  return verified.sessionToken;
 }
 
 /** The text a subject is counted under, as the endpoints named it before T062's subject kinds. */

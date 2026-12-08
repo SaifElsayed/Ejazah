@@ -28,9 +28,10 @@ export const rejectReasonChoice = z.enum([
 
 /**
  * `AdminDecisionDialogInfo` «ما المطلوب». Another ijazah is asked for on its credential,
- * `credentials.requestDocument`, which gives the applicant the field to send it (T155).
- * @deprecated `ijazah_unreadable`: the panel no longer offers it; it stays published until the
- * contract gate has a path to deprecate and then remove a value (R-API-9, T154).
+ * `credentials.requestDocument`, which gives the applicant the field to send it (T155), so the panel
+ * no longer offers `ijazah_unreadable`. That one value is deprecated, said here in prose since the
+ * tag would mark the whole schema; it stays published until the contract gate has a path to
+ * deprecate and then remove a value (R-API-9, T154).
  */
 export const requestInfoChoice = z.enum([
   'id_unclear',
@@ -42,7 +43,7 @@ export const requestInfoChoice = z.enum([
 /** `AdminDecisionDialog` «سبب الحظر». */
 export const banReasonChoice = z.enum(['forged_documents', 'impersonation', 'call_fraud', 'other']);
 
-export const applicationsListInput = z.object({
+export const applicationsListInput = z.strictObject({
   tab: applicationsTab,
   search: adminSearch.optional(),
   page: adminPage,
@@ -68,7 +69,7 @@ export const applicationsListOutput = z.object({
   pageSize: z.int().min(1),
 });
 
-export const applicationsGetInput = z.object({ teacherUserId: z.uuid() });
+export const applicationsGetInput = z.strictObject({ teacherUserId: z.uuid() });
 
 /** An identity request open on the applicant (`users.requireIdentity`, FR-166), for its two actions. */
 export const openIdentityRequest = z.object({
@@ -145,7 +146,7 @@ export const applicationsGetOutput = applicationsListRow.extend({
   history: z.array(applicationHistoryEntry),
 });
 
-export const applicationsRecordCallInput = z.object({
+export const applicationsRecordCallInput = z.strictObject({
   teacherUserId: z.uuid(),
   completedOn: calendarDate,
   /** The panel's zone: the day may not be after today there. */
@@ -154,24 +155,24 @@ export const applicationsRecordCallInput = z.object({
   notes: z.string().trim().min(1).max(2000),
 });
 
-export const applicationsApproveInput = z.object({
+export const applicationsApproveInput = z.strictObject({
   teacherUserId: z.uuid(),
   note: adminReason.optional(),
 });
 
-export const applicationsRejectInput = z.object({
+export const applicationsRejectInput = z.strictObject({
   teacherUserId: z.uuid(),
   reasonChoice: rejectReasonChoice,
   note: adminReason,
 });
 
-export const applicationsRequestInfoInput = z.object({
+export const applicationsRequestInfoInput = z.strictObject({
   teacherUserId: z.uuid(),
-  needed: z.array(requestInfoChoice).min(1),
+  needed: z.array(requestInfoChoice).min(1).max(requestInfoChoice.options.length),
   note: adminReason,
 });
 
-export const applicationsBanInput = z.object({
+export const applicationsBanInput = z.strictObject({
   teacherUserId: z.uuid(),
   reasonChoice: banReasonChoice,
   note: adminReason,

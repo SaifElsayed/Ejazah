@@ -1,6 +1,7 @@
 // T070 (ADR 0019 D3): the second factor by a recovery code (`AdminMfaRecovery`), one of the ten
-// saved at setup, each spent on use (`auth.mfa.recover`). A wrong or spent code says so in place; a
-// session that ended meanwhile starts again at the sign-in page.
+// saved at setup, each spent on use (`auth.mfa.recover`); the token it answers replaces the waiting
+// one (T149). A wrong or spent code says so in place; a session that ended meanwhile starts again at
+// the sign-in page.
 import { type FormEvent, useState } from 'react';
 import { useNavigate } from 'react-router';
 
@@ -26,11 +27,11 @@ export function AdminMfaRecovery() {
     setBusy(true);
     setFailure(null);
     try {
-      await client.api.auth.mfa.recover.mutate({
+      const { sessionToken } = await client.api.auth.mfa.recover.mutate({
         sessionToken: sessions.read()?.token ?? '',
         recoveryCode: code.trim(),
       });
-      sessions.setStep('verified');
+      sessions.write({ token: sessionToken, step: 'verified' });
     } catch (error) {
       if (startOver(error)) return;
       setFailure(

@@ -42,10 +42,12 @@ describe('add', () => {
   it('writes the administrator unenrolled, without a password, invited by the actor, and queues the invite', async () => {
     const actor = await world.createAdministrator();
     const email = uniqueEmail();
+    const code = await world.currentCode(actor.adminId);
     const { adminId } = await inTransaction(database, (tx) =>
       world.admins.add(tx, actor.adminId, {
         displayName: 'Hala Saeed',
         email: ` ${email.toUpperCase()} `,
+        code,
       }),
     );
     const row = await world.rows.administrator(adminId);
@@ -66,9 +68,10 @@ describe('add', () => {
 
   it('answers CONFLICT on the email field for an address another administrator holds', async () => {
     const actor = await world.createAdministrator();
+    const code = await world.currentCode(actor.adminId);
     const answer = await refusal(
       inTransaction(database, (tx) =>
-        world.admins.add(tx, actor.adminId, { displayName: 'Twice', email: actor.email }),
+        world.admins.add(tx, actor.adminId, { displayName: 'Twice', email: actor.email, code }),
       ),
     );
     expect(answer.code).toBe('CONFLICT');
@@ -82,7 +85,10 @@ describe('disable', () => {
     const actor = await world.createAdministrator();
     const target = await world.createAdministrator();
     const { sessionToken } = await world.auth.signIn(target.email, target.password);
-    await inTransaction(database, (tx) => world.admins.disable(tx, actor.adminId, target.adminId));
+    const code = await world.currentCode(actor.adminId);
+    await inTransaction(database, (tx) =>
+      world.admins.disable(tx, actor.adminId, target.adminId, code),
+    );
     const row = await world.rows.administrator(target.adminId);
     expect(row.isActive).toBe(false);
     expect(row.disabledAt).toEqual(world.clock.now());
@@ -105,10 +111,13 @@ describe('disable', () => {
   it('answers CONFLICT for an administrator already disabled, and NOT_FOUND for none', async () => {
     const actor = await world.createAdministrator();
     const target = await world.createAdministrator({ isActive: false });
+    const code = await world.currentCode(actor.adminId);
     expect(
       (
         await refusal(
-          inTransaction(database, (tx) => world.admins.disable(tx, actor.adminId, target.adminId)),
+          inTransaction(database, (tx) =>
+            world.admins.disable(tx, actor.adminId, target.adminId, code),
+          ),
         )
       ).code,
     ).toBe('CONFLICT');
@@ -116,7 +125,7 @@ describe('disable', () => {
       (
         await refusal(
           inTransaction(database, (tx) =>
-            world.admins.disable(tx, actor.adminId, '00000000-0000-7000-8000-000000000000'),
+            world.admins.disable(tx, actor.adminId, '00000000-0000-7000-8000-000000000000', code),
           ),
         )
       ).code,
@@ -127,9 +136,10 @@ describe('disable', () => {
 describe('resetMfa and regenerateRecoveryCodes', () => {
   it('answers NOT_FOUND for an administrator who does not exist', async () => {
     const actor = await world.createAdministrator();
+    const code = await world.currentCode(actor.adminId);
     const answer = await refusal(
       inTransaction(database, (tx) =>
-        world.admins.resetMfa(tx, actor.adminId, '00000000-0000-7000-8000-000000000000'),
+        world.admins.resetMfa(tx, actor.adminId, '00000000-0000-7000-8000-000000000000', code),
       ),
     );
     expect(answer.code).toBe('NOT_FOUND');

@@ -23,7 +23,7 @@ import {
   SEEDED_ADMIN_SETTINGS,
   settingsOf,
 } from './__fixtures__/admin.js';
-import { readAdministratorName } from './admin-users.repository.js';
+import { readAdministratorNames } from './admin-users.repository.js';
 import { AuditQueryService } from './audit-query.service.js';
 import { type HomeQueues, HomeService } from './home.service.js';
 
@@ -51,7 +51,7 @@ function home(
     settings,
     audit: new AuditQueryService({
       settings,
-      names: { person: async () => null, administrator: readAdministratorName },
+      names: { people: async () => new Map(), administrators: readAdministratorNames },
     }),
     queues,
     // 003:T109.

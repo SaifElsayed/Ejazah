@@ -49,7 +49,7 @@ export const auditTargetType = z.enum([
  * zone is required with either bound.
  */
 export const auditListInput = z
-  .object({
+  .strictObject({
     /** Matched in the stored label and the reason, as the page's field says («الهدف أو السبب»). */
     search: adminSearch.optional(),
     targetType: auditTargetType.optional(),
@@ -84,7 +84,7 @@ export const auditListOutput = z.object({
   pageSize: z.int().min(1),
 });
 
-export const auditGetInput = z.object({ entryId: z.uuid() });
+export const auditGetInput = z.strictObject({ entryId: z.uuid() });
 
 export const auditGetOutput = auditRow.extend({
   before: z.json().optional(),

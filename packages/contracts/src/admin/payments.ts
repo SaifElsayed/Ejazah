@@ -27,7 +27,7 @@ const reportedPiasters = z.int().nonnegative();
 /** A page of the list starts after this order; orders are listed by their time-ordered id. */
 export const paymentsListCursor = z.uuid();
 
-export const paymentsListInput = z.object({
+export const paymentsListInput = z.strictObject({
   status: paymentStatus.optional(),
   /** An order reference, matched exactly, or the start of a student's name, folded (R-203). */
   search: adminSearch.optional(),
@@ -96,7 +96,7 @@ export const paymentsListOutput = z.object({
   nextCursor: paymentsListCursor.optional(),
 });
 
-export const paymentsGetInput = z.object({ paymentId: z.uuid() });
+export const paymentsGetInput = z.strictObject({ paymentId: z.uuid() });
 
 /** ERD `payment_event_type`, of a gateway order: its signed events. */
 export const paymentEventType = z.enum([
@@ -248,7 +248,7 @@ export type PaymentEnrollmentHold = z.infer<typeof paymentEnrollmentHold>;
 // executes the amount by hand in the gateway's dashboard (DEC-82); no procedure moves money.
 // Additive (R-API-9).
 
-export const paymentsCaseAmountInput = z.object({ caseId: z.uuid() });
+export const paymentsCaseAmountInput = z.strictObject({ caseId: z.uuid() });
 
 /** An amount the case shows, in whole piasters. */
 const casePiasters = z.int().nonnegative();

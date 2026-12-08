@@ -111,6 +111,8 @@ function surfaces({ subject, budget }: { readonly subject: number; readonly budg
       // T172: the app's limit per client address, counted first; above every flood here, so these
       // cases still reach the budgets (tests/adversarial/anonymous-flood.spec.ts holds its own).
       rate_limit_address_authentication: per(1_000),
+      // T149: the admin sign-in's, above every flood here too.
+      rate_limit_address_admin_authentication: per(1_000),
     }),
     counter: counter(),
     subjectKey: Buffer.alloc(32, 3),

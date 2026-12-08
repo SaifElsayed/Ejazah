@@ -85,7 +85,8 @@ export function CredentialNeedsDocument() {
     >
       {credential === undefined ? (
         <NotLoaded
-          failed={credentials.isError}
+          // T154: a list that was read and does not hold the id (an old link) is said too.
+          failed={credentials.isError || (credentials.isSuccess && !credentials.isFetching)}
           error={credentials.error}
           onRetry={() => void credentials.refetch()}
           loading={<Skeleton shape="block" />}

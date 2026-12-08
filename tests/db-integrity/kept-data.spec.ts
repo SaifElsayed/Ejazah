@@ -408,8 +408,12 @@ describe('every ordinary reader answers a kept document as none (T076; Q-O8 (a),
     // Uploaded before every other probe's rows, so the window holds only this probe's document.
     const { document } = await keptDocument({ uploaded_at: '1999-06-01T00:00:00Z' });
     const purge = createUnreferencedDocuments({ database, cipher, references: [] });
-    const listed = await purge.listUnreferencedUploadedBefore(new Date('1999-06-02T00:00:00Z'));
-    expect(listed.map(({ id }) => id)).not.toContain(document.id);
+    const { documents } = await purge.listUnreferencedUploadedBefore(
+      new Date('1999-06-02T00:00:00Z'),
+      undefined,
+      100,
+    );
+    expect(documents.map(({ id }) => id)).not.toContain(document.id);
   });
 
   it('the purge never deletes it either, kept after the list was read (Q-O8 (a), the delete’s own `where`)', async () => {
@@ -418,8 +422,9 @@ describe('every ordinary reader answers a kept document as none (T076; Q-O8 (a),
     const { document } = await keptDocument();
     const purge = createUnreferencedDocuments({ database, cipher, references: [] });
     const removeObject = vi.fn(async () => undefined);
+    const storageKeyEncrypted = cipher.encrypt(document.key, DOCUMENT_COLUMN, document.id);
     expect(
-      await purge.removeUnreferenced({ id: document.id, storageKey: document.key }, removeObject),
+      await purge.removeUnreferenced({ id: document.id, storageKeyEncrypted }, removeObject),
     ).toBe(false);
     expect(removeObject).not.toHaveBeenCalled();
     const { rows } = await db.query<{ kept: boolean }>(

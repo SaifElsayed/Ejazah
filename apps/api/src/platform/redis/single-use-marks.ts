@@ -28,7 +28,7 @@ export interface SingleUseMarks {
   has(kind: MarkKind, value: string): Promise<boolean>;
 }
 
-/** The three Redis commands the marks send. */
+/** The three Redis commands the marks send, and the client's close. */
 export interface MarkCommands {
   set(
     key: string,
@@ -39,6 +39,8 @@ export interface MarkCommands {
   ): Promise<string | null>;
   del(key: string): Promise<number>;
   exists(key: string): Promise<number>;
+  /** Drops the connection for good. */
+  disconnect(): void;
 }
 
 const PREFIX = 'ijazah:mark';
@@ -76,6 +78,11 @@ export class RedisSingleUseMarks implements SingleUseMarks {
   async has(kind: MarkKind, value: string): Promise<boolean> {
     return (await this.#redis.exists(markKey(kind, value))) === 1;
   }
+
+  /** Closes the client, for the process's stop (002:T154); a command after it fails. */
+  close(): void {
+    this.#redis.disconnect();
+  }
 }
 
 /** The process's marks, over the Redis at `redisUrl`. */
@@ -86,7 +93,7 @@ export function createRedisSingleUseMarks({
   readonly redisUrl: string;
   /** Told when the connection fails; the command still fails, so a request is refused. */
   readonly onError: (error: unknown) => void;
-}): SingleUseMarks {
+}): RedisSingleUseMarks {
   const redis = new Redis(redisUrl, { lazyConnect: true, maxRetriesPerRequest: 1 });
   redis.on('error', onError);
   return new RedisSingleUseMarks(redis);

@@ -5,12 +5,13 @@
 // `teacher.credentials.add`, `account.identityVerification.submit`), so an upload nobody submits
 // would stay in storage for ever. The sweep deletes every document uploaded longer ago than
 // `document_unreferenced_purge_after_hours` that no row points at, and its object, through the
-// verification module's store, reading the window on every run (FR-034). The store answers each
-// candidate with its storage key decrypted and removes the row only while nothing points at it,
-// the object inside that removal, so a document pointed at in between is kept whole. Its
+// verification module's store, reading the window on every run (FR-034). The store answers a page
+// of candidates and removes a row only while nothing points at it, the object inside that removal,
+// so a document pointed at in between is kept whole; one that cannot be removed is logged and
+// skipped (T150). Its
 // double-run assertion calls the handler directly over an in-memory store: two runs leave what one
 // run leaves.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { SettingError, type SettingsReader } from '../platform/settings/settings-reader.js';
 import { runOnceAndTwice } from './double-run.js';
@@ -21,6 +22,13 @@ import {
 } from './purge-unreferenced-documents.js';
 
 const NOW = new Date('2026-10-20T09:00:00Z');
+
+/** For the cases that expect no line: one fails them. */
+const log = {
+  error: (...line: unknown[]) => {
+    throw new Error(`an unexpected line: ${JSON.stringify(line)}`);
+  },
+};
 
 interface Row {
   readonly id: string;
@@ -37,15 +45,23 @@ function storeOf(rows: readonly Row[]) {
   const objects = new Set(rows.map(({ id }) => `documents/${id}.pdf`));
   const store: UnreferencedDocumentStore & { rows: Row[] } = {
     rows: [...rows],
-    async listUnreferencedUploadedBefore(uploadedBefore) {
-      return this.rows
-        .filter(({ referenced, uploadedAt }) => !referenced && uploadedAt < uploadedBefore)
-        .map(({ id }) => ({ id, storageKey: `documents/${id}.pdf` }));
+    async listUnreferencedUploadedBefore(uploadedBefore, after, limit) {
+      const candidates = this.rows
+        .filter(({ id, uploadedAt }) => uploadedAt < uploadedBefore && (after ?? '') < id)
+        .sort((one, other) => (one.id < other.id ? -1 : 1))
+        .slice(0, limit);
+      const next = candidates.length < limit ? undefined : candidates.at(-1)?.id;
+      return {
+        documents: candidates
+          .filter(({ referenced }) => !referenced)
+          .map(({ id }) => ({ id, storageKeyEncrypted: Buffer.from(`documents/${id}.pdf`) })),
+        ...(next === undefined ? {} : { next }),
+      };
     },
-    async removeUnreferenced({ id, storageKey }, removeObject) {
+    async removeUnreferenced({ id, storageKeyEncrypted }, removeObject) {
       const found = this.rows.find((each) => each.id === id);
       if (found === undefined || found.referenced) return false;
-      await removeObject(storageKey);
+      await removeObject(Buffer.from(storageKeyEncrypted).toString());
       this.rows = this.rows.filter((each) => each.id !== id);
       return true;
     },
@@ -83,7 +99,7 @@ function world() {
     row('recent', '2026-10-20T08:00:00Z'),
   ]);
   const settings = settingsOf(72);
-  const job = purgeUnreferencedDocuments({ store, storage, settings, clock: () => NOW });
+  const job = purgeUnreferencedDocuments({ store, storage, settings, log, clock: () => NOW });
   return { store, storage, objects, settings, job };
 }
 
@@ -99,14 +115,70 @@ describe('purge-unreferenced-documents (T093)', () => {
   it('keeps a document pointed at after it was listed, and its object', async () => {
     const { store, storage, job } = world();
     const listed = store.listUnreferencedUploadedBefore.bind(store);
-    store.listUnreferencedUploadedBefore = async (before) => {
-      const candidates = await listed(before);
+    store.listUnreferencedUploadedBefore = async (before, after, limit) => {
+      const candidates = await listed(before, after, limit);
       for (const each of store.rows) each.referenced = true;
       return candidates;
     };
     await job.handle({});
     expect(store.rows).toHaveLength(4);
     expect(storage.removed).toEqual([]);
+  });
+
+  it('skips a document it cannot remove, logs its id and goes on to the others (T150)', async () => {
+    const { store, storage } = storeOf([
+      row('a-bad', '2026-10-01T00:00:00Z'),
+      row('b-good', '2026-10-01T00:00:00Z'),
+      row('c-good', '2026-10-01T00:00:00Z'),
+    ]);
+    const failure = new Error('storage unreachable');
+    const remove = storage.remove.bind(storage);
+    storage.remove = async (key) => {
+      if (key === 'documents/a-bad.pdf') throw failure;
+      await remove(key);
+    };
+    const error = vi.fn();
+    const report = vi.fn();
+    const job = purgeUnreferencedDocuments({
+      store,
+      storage,
+      settings: settingsOf(72),
+      log: { error },
+      report,
+      clock: () => NOW,
+    });
+    await job.handle({});
+    expect(store.rows.map(({ id }) => id)).toEqual(['a-bad']);
+    expect(error.mock.calls).toEqual([
+      [{ documentId: 'a-bad', reason: 'Error' }, 'An unreferenced document could not be removed'],
+    ]);
+    expect(report.mock.calls).toEqual([[failure]]);
+  });
+
+  it('reads a page at a time, past a page whose documents are all pointed at (T150)', async () => {
+    const { store, storage } = storeOf([
+      row('a', '2026-10-01T00:00:00Z', true),
+      row('b', '2026-10-01T00:00:00Z', true),
+      row('c', '2026-10-01T00:00:00Z'),
+      row('d', '2026-10-01T00:00:00Z'),
+      row('e', '2026-10-01T00:00:00Z'),
+    ]);
+    const list = vi.spyOn(store, 'listUnreferencedUploadedBefore');
+    const job = purgeUnreferencedDocuments({
+      store,
+      storage,
+      settings: settingsOf(72),
+      log,
+      clock: () => NOW,
+      pageSize: 2,
+    });
+    await job.handle({});
+    expect(list.mock.calls.map(([, after, limit]) => [after, limit])).toEqual([
+      [undefined, 2],
+      ['b', 2],
+      ['d', 2],
+    ]);
+    expect(store.rows.map(({ id }) => id)).toEqual(['a', 'b']);
   });
 
   it('reads its window through the settings reader on every run, and fails closed without it', async () => {
@@ -123,6 +195,7 @@ describe('purge-unreferenced-documents (T093)', () => {
         store,
         storage,
         settings: settingsOf(hours),
+        log,
         clock: () => NOW,
       });
       await expect(job.handle({})).rejects.toBeInstanceOf(SettingError);

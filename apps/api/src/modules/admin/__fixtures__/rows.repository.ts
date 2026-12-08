@@ -3,8 +3,11 @@
 // the specs reach them through this one, as the services reach them through theirs.
 import { randomUUID } from 'node:crypto';
 
+import pg from 'pg';
+
 import type { AuditSnapshot } from '../../../platform/audit/audit-writer.js';
 import type { Database, Transaction } from '../../../platform/db/prisma.repository.js';
+import { specDatabaseUrl } from '../../../platform/db/spec-database.fixtures.js';
 import { targetLabel } from '../labels/target-label.js';
 
 export interface SpecAdministrator {
@@ -136,6 +139,46 @@ export class SpecAdminRows {
       select: { id: true },
     });
     return id;
+  }
+
+  /**
+   * T149: holds the administrators' rows, starts the calls and lets the rows go once every call is
+   * seen waiting on a lock, so the order the calls take the rows in decides, and not timing. The
+   * wait is watched over a `pg` connection of the spec's own, as `deletion.service.spec.ts` opens its own: raw
+   * SQL through the database client is the kernel's (R-API-6), and only the admin module may reach
+   * its services, so the case cannot sit in `tests/db-integrity` (R-API-4).
+   */
+  async holdingAdministrators<T>(
+    ids: readonly string[],
+    start: () => readonly Promise<T>[],
+  ): Promise<readonly Promise<T>[]> {
+    const watcher = new pg.Client({ connectionString: specDatabaseUrl('DATABASE_URL') });
+    await watcher.connect();
+    try {
+      const { calls } = await this.#database.$transaction(
+        async (tx) => {
+          await tx.adminUser.updateMany({
+            where: { id: { in: [...ids] } },
+            data: { failedSignInCount: 0 },
+          });
+          const calls = start();
+          for (let waiting = 0; waiting < calls.length; ) {
+            const { rows } = await watcher.query<{ waiting: number }>(
+              `SELECT count(*)::int AS waiting FROM pg_stat_activity
+                WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%admin_users%'`,
+            );
+            waiting = rows[0]?.waiting ?? 0;
+            await new Promise((resolve) => setTimeout(resolve, 20));
+          }
+          // Wrapped, so the transaction does not wait on calls that wait on it.
+          return { calls };
+        },
+        { timeout: 10_000 },
+      );
+      return calls;
+    } finally {
+      await watcher.end();
+    }
   }
 
   /** The audit entries of one target, newest first, as written. */

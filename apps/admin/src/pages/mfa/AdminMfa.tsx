@@ -1,8 +1,8 @@
 // T070 (FR-171, NFR-SEC-6): the second factor by the authenticator's code (`AdminMfa`). Six digits
-// verify the waiting session (`auth.mfa.verify`) and the guard takes it home; a wrong or spent code
-// says so in place and the cells empty for the next one; a session that ended meanwhile starts
-// again at the sign-in page. A lost phone takes the recovery-code page; «الرجوع إلى الدخول» forgets
-// the waiting session.
+// verify the waiting session (`auth.mfa.verifyCode`), the token it answers replaces the waiting one
+// (T149), and the guard takes the session home; a wrong or spent code says so in place and the cells
+// empty for the next one; a session that ended meanwhile starts again at the sign-in page. A lost
+// phone takes the recovery-code page; «الرجوع إلى الدخول» forgets the waiting session.
 import { type FormEvent, useState } from 'react';
 import { useNavigate } from 'react-router';
 
@@ -30,8 +30,11 @@ export function AdminMfa() {
     setBusy(true);
     setFailure(null);
     try {
-      await client.api.auth.mfa.verify.mutate({ sessionToken: sessions.read()?.token ?? '', code });
-      sessions.setStep('verified');
+      const { sessionToken } = await client.api.auth.mfa.verifyCode.mutate({
+        sessionToken: sessions.read()?.token ?? '',
+        code,
+      });
+      sessions.write({ token: sessionToken, step: 'verified' });
     } catch (error) {
       if (startOver(error)) return;
       setCode('');

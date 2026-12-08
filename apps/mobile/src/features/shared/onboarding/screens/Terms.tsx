@@ -3,6 +3,8 @@
 // the API's `GET /terms?lang=` page (T039) in a WebView (owner's decision, 2026-10-20), so the text a
 // person accepts is the one the server holds. Acceptance is the box on the profile step. T105: the
 // page is asked for in the app's scheme (`&theme=`), so it paints its own background and text in it.
+// T152: the WebView loads the API's own pages alone; a link to another origin (an address to write
+// to) is the phone's to open.
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -13,6 +15,11 @@ import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
 import { apiOrigin } from '../../../../lib/api';
+
+/** Whether `url` is a page of the API's own origin. */
+function isApiPage(url: string): boolean {
+  return url.toLowerCase().startsWith(`${apiOrigin().toLowerCase()}/`);
+}
 
 export function Terms() {
   const t = useT();
@@ -57,6 +64,9 @@ export function Terms() {
             key={attempt}
             source={{ uri: `${apiOrigin()}/terms?lang=${locale}&theme=${scheme}` }}
             style={{ flex: 1, backgroundColor: color.bg }}
+            originWhitelist={[apiOrigin()]}
+            // The list matches a prefix, so it alone would pass an origin that begins as the API's.
+            onShouldStartLoadWithRequest={({ url }) => isApiPage(url)}
             onLoadEnd={() => setLoading(false)}
             onError={() => setFailed(true)}
             onHttpError={() => setFailed(true)}

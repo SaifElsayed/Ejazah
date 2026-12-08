@@ -277,6 +277,18 @@ describe('CredentialNeedsDocument', () => {
     );
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('back'));
   });
+
+  // 002:T154: an id the teacher's list does not hold (an old link) is said, never a skeleton forever.
+  it('says the credential could not be read when the list does not hold it, and reads it again', async () => {
+    mockParams = { id: '0193a6f0-0000-7000-8000-0000000000ff' };
+    await renderIn('rtl', withQueries(() => <CredentialNeedsDocument />)());
+    expect(await screen.findByText(ar('common.state.loadError'))).toBeTruthy();
+    const before = mockApi.api.teacher.credentials.list.query.mock.calls.length;
+    await fireEvent.press(screen.getByRole('button', { name: ar('common.action.retry') }));
+    await waitFor(() =>
+      expect(mockApi.api.teacher.credentials.list.query.mock.calls.length).toBe(before + 1),
+    );
+  });
 });
 
 describe('AddSubject and SubjectPicker', () => {

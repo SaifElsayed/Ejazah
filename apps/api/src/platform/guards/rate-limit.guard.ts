@@ -204,6 +204,8 @@ export interface RateLimiterDependencies {
   readonly log?: RateLimitLog;
   /** A monotonic clock in milliseconds, for the hold and the breaker; `performance.now` by default. */
   readonly monotonicNow?: () => number;
+  /** Closes the counters' clients when the process stops (002:T154); nothing to close by default. */
+  readonly close?: () => void;
 }
 
 /** A count or a remaining time that took longer than the timer allows. */
@@ -243,6 +245,7 @@ export class RateLimiter {
   readonly #subjectKey: Buffer;
   readonly #log: RateLimitLog | undefined;
   readonly #now: () => number;
+  readonly #close: (() => void) | undefined;
   /** The default's setting and when it was read; never a failed read (R-321, item 3). */
   #heldDefault: { readonly value: RateLimitSettingValue; readonly readAt: number } | undefined;
   /** Until when the default counts nothing, after its counter failed (R-321, item 4). */
@@ -255,6 +258,7 @@ export class RateLimiter {
     subjectKey,
     log,
     monotonicNow,
+    close,
   }: RateLimiterDependencies) {
     this.#settings = settings;
     this.#counter = counter;
@@ -262,6 +266,12 @@ export class RateLimiter {
     this.#subjectKey = subjectKey;
     this.#log = log;
     this.#now = monotonicNow ?? (() => performance.now());
+    this.#close = close;
+  }
+
+  /** Closes what counts, for the process's stop (002:T154); a count after it fails. */
+  close(): void {
+    this.#close?.();
   }
 
   /**
@@ -615,5 +625,11 @@ export function createRateLimiter({
     defaultCounter: new RedisRateLimitCounter(fast),
     subjectKey: deriveRateLimitSubjectKey(encryptionKey),
     log,
+    // Dropped, not `quit`: the stop calls it once every request is answered, and `quit` would first
+    // connect a client that never counted.
+    close: () => {
+      redis.disconnect();
+      fast.disconnect();
+    },
   });
 }

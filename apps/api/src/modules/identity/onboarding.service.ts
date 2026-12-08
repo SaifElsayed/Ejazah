@@ -208,6 +208,8 @@ export class OnboardingService {
     }
     try {
       return await this.#transactions.run(async (tx) => {
+        // 002:T154: v4 and not the table's own v7, deliberately. The id must exist before the row,
+        // which the grant's encryption is bound to, and nothing reads an identity's age in it.
         const identityId = randomUUID();
         const userId = await this.#accounts.create(tx, {
           email,

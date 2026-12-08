@@ -33,8 +33,8 @@ export const FREE_OFFER_PERIOD_DAYS_MAX = 365;
  * set exactly when the mode is not `none`).
  */
 export const freeOfferPeriod = z.discriminatedUnion('mode', [
-  z.object({ mode: z.literal('none') }),
-  z.object({
+  z.strictObject({ mode: z.literal('none') }),
+  z.strictObject({
     mode: z.enum(['same_day_for_all', 'days_from_signup']),
     days: z.int().min(1).max(FREE_OFFER_PERIOD_DAYS_MAX),
   }),
@@ -75,7 +75,7 @@ export const freeOfferItem = z.object({
 /** A page starts after this offer, in the list's order (newest first). */
 export const freeOffersListCursor = z.uuid();
 
-export const freeOffersListInput = z.object({ cursor: freeOffersListCursor.optional() });
+export const freeOffersListInput = z.strictObject({ cursor: freeOffersListCursor.optional() });
 
 export const freeOffersListOutput = z.object({
   items: z.array(freeOfferItem),
@@ -92,7 +92,7 @@ export const freeOfferStartWord = z.enum(['تشغيل', 'turn on']);
 /** The typed word of the turn-off (FR-736), in either language (Q-f6). */
 export const freeOfferEndWord = z.enum(['إيقاف', 'turn off']);
 
-export const freeOffersStartInput = z.object({
+export const freeOffersStartInput = z.strictObject({
   track: packageTrack,
   confirmation: freeOfferStartWord,
   period: freeOfferPeriod,
@@ -105,7 +105,7 @@ export const freeOffersStartInput = z.object({
   idempotencyKey,
 });
 
-export const freeOffersEndInput = z.object({
+export const freeOffersEndInput = z.strictObject({
   track: packageTrack,
   confirmation: freeOfferEndWord,
   idempotencyKey,
@@ -121,7 +121,7 @@ export const freeOffersStartRefusal = z.enum(['free_offer_open', 'assessment_fee
 export const freeOffersEndRefusal = z.enum(['free_offer_not_open']);
 
 /** `freeOffers.returnAllowance` and `.countAgain`: one student's free assessment, by its enrollment. */
-export const freeOffersAllowanceInput = z.object({
+export const freeOffersAllowanceInput = z.strictObject({
   enrollmentId: z.uuid(),
   reason: adminReason,
   idempotencyKey,

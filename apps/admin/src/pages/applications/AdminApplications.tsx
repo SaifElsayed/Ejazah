@@ -26,6 +26,7 @@ import {
 import { useLocale, useT } from '../../i18n';
 import { errorMessageKey } from '../../lib/error-message';
 import { dayMonth } from '../../lib/format';
+import { keepPageWithin } from '../../lib/page-within';
 import { panelTimeZone } from '../../lib/zone';
 import { ApplicationPanel } from './ApplicationPanel';
 import { initialsOf } from './initials';
@@ -88,6 +89,7 @@ export function AdminApplications() {
       .join(locale === 'ar' ? '، ' : ', ');
 
   const listed = list.data;
+  keepPageWithin(page, setPage, listed);
   const loadFailure = errorMessageKey(list.error, 'admin.common.loadError.text');
   return (
     <Page

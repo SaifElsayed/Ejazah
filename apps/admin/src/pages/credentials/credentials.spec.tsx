@@ -279,6 +279,24 @@ describe('AdminCredentials (FR-163)', () => {
     await waitFor(() => expect(currentPath()).toBe(`/applications?teacher=${YASSER}`));
   });
 
+  // 002:T154: what empties the last page (a decision, another administrator) leaves no page behind it.
+  it('goes back to the last page when the one it is on is past it (T154)', async () => {
+    const api = fakeApi();
+    api.credentials.list.query.mockImplementation(async (input) => {
+      const { page } = input as { page: number };
+      return page === 3
+        ? { rows: [], total: 2, pageSize: 1 }
+        : { rows: [rowA], total: 3, pageSize: 1 };
+    });
+    open(api);
+    await screen.findByText(rowA.teacher.displayName);
+    fireEvent.click(screen.getByRole('button', { name: '3' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '2' }).getAttribute('aria-current')).toBe('page'),
+    );
+    expect(screen.getByText(rowA.teacher.displayName)).toBeTruthy();
+  });
+
   it('says the empty tabs and a search that found nothing', async () => {
     const api = fakeApi();
     open(api);

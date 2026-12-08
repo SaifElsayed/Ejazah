@@ -862,8 +862,9 @@ describe('B-MW’s fifteen settings (006:T037)', () => {
     const fifteen = [...NUMBERS.map(([key]) => key), ...RATE_LIMITS.map(([key]) => key)];
     expect(fifteen).toHaveLength(15);
     expect(keys.slice(from + 1, from + 1 + fifteen.length)).toEqual(fifteen);
-    // 006:T046 (rule d): + ijazah_book_again_enabled (148 + 1).
-    expect(registryKeys).toHaveLength(149);
+    // 006:T046 (rule d): + ijazah_book_again_enabled (148 + 1). 002:T149:
+    // + rate_limit_address_admin_authentication (149 + 1).
+    expect(registryKeys).toHaveLength(150);
   });
 });
 
@@ -893,9 +894,36 @@ describe('ijazah_book_again_enabled (006:T046)', () => {
     expect(settingRefusal(KEY, 0.5)).toBe('invalid');
   });
 
-  it('is planted right after rate_limit_time_request_admin, the 149th', () => {
+  it('is planted right after rate_limit_time_request_admin', () => {
     const keys = [...seeded.keys()];
     expect(keys[keys.indexOf('rate_limit_time_request_admin') + 1]).toBe(KEY);
-    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(149);
+  });
+});
+
+// T149 of specs/002-identity (SRS §3.14, NFR-SEC-10; the owner's decision on the conflict check): the
+// admin sign-in and second factor per client address, 30 per 15 minutes, count and window both the
+// administrator's to change (149 → 150).
+describe('rate_limit_address_admin_authentication (002:T149)', () => {
+  const KEY = 'rate_limit_address_admin_authentication';
+
+  it('is 30 per 900 s, a rate limit on the panel, bound to its own §3.14 row', () => {
+    expect(SETTINGS_REGISTRY[KEY]).toMatchObject({
+      ...SETTINGS_REGISTRY.rate_limit_address_authentication,
+      default: { limit: 30, window_seconds: 900 },
+      srsRow: 'Admin sign-in and second-factor rate limit (per client address, per window)',
+    });
+    expect(seeded.get(KEY)).toEqual({ limit: 30, window_seconds: 900 });
+    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(150);
+  });
+
+  it('takes another count and another window, and refuses a zero of either', () => {
+    expect(settingRefusal(KEY, { limit: 10, window_seconds: 600 })).toBeUndefined();
+    expect(settingRefusal(KEY, { limit: 0, window_seconds: 900 })).not.toBeUndefined();
+    expect(settingRefusal(KEY, { limit: 30, window_seconds: 0 })).not.toBeUndefined();
+  });
+
+  it('is planted right after the app’s two limits per client address', () => {
+    const keys = [...seeded.keys()];
+    expect(keys[keys.indexOf('rate_limit_address_one_time_code') + 1]).toBe(KEY);
   });
 });

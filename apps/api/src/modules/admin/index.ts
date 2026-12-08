@@ -451,9 +451,9 @@ export function createAdminServices(dependencies: AdminServiceDependencies): Adm
     ...(dependencies.now === undefined ? {} : { now: dependencies.now }),
   });
   return {
-    auth: new AdminAuthService({ ...dependencies, sessions }),
+    auth: new AdminAuthService({ ...dependencies, sessions, auditWriter: new AuditRepository() }),
     sessions,
-    admins: new AdminsService({ ...dependencies, sessions }),
+    admins: new AdminsService({ ...dependencies, sessions, auditWriter: new AuditRepository() }),
     audit,
     // The home's two queues are the identity and catalog modules' tables, read through their
     // entries on the call's transaction (T065, R-API-6).
@@ -755,7 +755,7 @@ export function createAdminInvites(dependencies: AdminInviteDependencies): Admin
 }
 
 /** The audit label's read-time name and the Arabic of the moved catalogue keys (T021, R-108). */
-export { resolveTargetName, arabic as auditArabic, withLam } from './labels/target-name.js';
+export { resolveTargetNames, arabic as auditArabic, withLam } from './labels/target-name.js';
 export { type AuditTargetType, targetLabel } from './labels/target-label.js';
 
 /** The admin module's settings reader over the `settings` table, for the kernel to read through (T113). */

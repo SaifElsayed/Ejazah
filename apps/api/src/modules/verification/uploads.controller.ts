@@ -72,6 +72,7 @@ export function documentsUploadRoute({
   settings,
   ...dependencies
 }: DocumentsUploadDependencies): NodeHandler {
+  const { log } = dependencies;
   return uploadRoute<DocumentKind>(dependencies, {
     kindOf: kindField(DOCUMENT_KINDS),
     refuses: ['banned'],
@@ -86,6 +87,9 @@ export function documentsUploadRoute({
           details: [{ path: 'documents', code: 'too_many' }],
         });
       }
+      // 002:T154: v4 and not the table's own v7, deliberately (T024). The id must exist before the
+      // row, which the key's encryption is bound to; and it names the file in storage, where a v7
+      // would tell when it was uploaded. The sweep's pages need an order, not the upload's.
       const documentId = randomUUID();
       const key = `documents/${documentId}.pdf`;
       await storage.put(key, bytes, type);
@@ -98,7 +102,17 @@ export function documentsUploadRoute({
           sizeBytes: bytes.byteLength,
         });
       } catch (error: unknown) {
-        await storage.remove(key).catch(() => undefined);
+        await storage.remove(key).catch((removal: unknown) => {
+          // T150: an orphan file no row names; named by the ids alone, never its key (R-SEC-2).
+          log.warn(
+            {
+              documentId,
+              userId: uploader.userId,
+              reason: removal instanceof Error ? removal.name : 'unknown',
+            },
+            'A refused document could not be removed from storage',
+          );
+        });
         throw error;
       }
       return { documentId };

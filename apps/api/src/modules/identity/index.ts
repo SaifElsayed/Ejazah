@@ -403,7 +403,7 @@ export { teachersRouter } from './teachers.router.js';
 export { studentsRouter } from './students.router.js';
 
 /** The person an audit target names, for the admin module's read-time name (T021, R-108). */
-export { readTargetPerson, type TargetPerson } from './identity.repository.js';
+export { readTargetPeople, readTargetPerson, type TargetPerson } from './identity.repository.js';
 
 /**
  * T076 of specs/004-sessions (FR-508): whether a teacher was ever approved, read by verification's

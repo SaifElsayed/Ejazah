@@ -12,6 +12,7 @@
 // account, an applicant's or an approved teacher's, at any time (`StandingDialogs.tsx`).
 // R1a (002:T174, DEC-97): the decision history, each decision's note kept after a later one
 // overwrites the application's note (`DecisionHistory`).
+// 002:T153: what the applicant and the administrators typed is `UserText`.
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
@@ -30,6 +31,7 @@ import {
   TextLink,
 } from '../../design/components';
 import { type MessageKey, useLocale, useT } from '../../i18n';
+import { UserText } from '../../i18n/UserText';
 import { errorCodeOf, errorDetailsOf } from '../../lib/client';
 import { calendarDateOfDayField, dayFieldOf, dayFieldText } from '../../lib/day-field';
 import { type ErrorMessage, errorMessageKey } from '../../lib/error-message';
@@ -219,7 +221,7 @@ function Detail({ detail }: { readonly detail: ApplicationDetail }) {
             <Avatar initials={initialsOf(detail.displayName)} size="lg" />
             <span className="stack grow">
               <strong className="text-title-3">
-                <bdi>{detail.displayName}</bdi>
+                <UserText>{detail.displayName}</UserText>
               </strong>
               <span className="text-caption tone-muted">
                 {t('admin.applications.detail.meta', {
@@ -357,7 +359,7 @@ function Detail({ detail }: { readonly detail: ApplicationDetail }) {
               </span>
             </span>
             <p className="text-callout">
-              <bdi>{request.reason}</bdi>
+              <UserText>{request.reason}</UserText>
             </p>
             {requested === undefined ? (
               <p className="text-callout tone-muted">
@@ -382,7 +384,9 @@ function Detail({ detail }: { readonly detail: ApplicationDetail }) {
               <Badge key={subject.id} label={subjectName(subject)} tone="neutral" />
             ))}
           </div>
-          <p className="text-callout">{detail.qualificationSummary}</p>
+          <p className="text-callout">
+            <UserText>{detail.qualificationSummary}</UserText>
+          </p>
         </section>
 
         <DecisionHistory history={detail.history} />
@@ -466,7 +470,7 @@ function DecisionHistory({ history }: { readonly history: ApplicationDetail['his
                 <dt className="text-medium">{t(HISTORY_ACTION_TEXT[entry.action])}</dt>
                 {entry.note === undefined ? null : (
                   <dd className="text-callout">
-                    <bdi>{entry.note}</bdi>
+                    <UserText>{entry.note}</UserText>
                   </dd>
                 )}
                 <dd className="text-caption tone-muted">
@@ -537,7 +541,9 @@ function CallRecord({
           />
         )}
         {detail.call.notes === undefined ? null : (
-          <p className="text-callout">{detail.call.notes}</p>
+          <p className="text-callout">
+            <UserText>{detail.call.notes}</UserText>
+          </p>
         )}
       </section>
     );
