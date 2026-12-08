@@ -13,15 +13,20 @@
 //
 // A PAID ORDER TO HAND ON. A page, in id order, of the `paid` orders whose first `paid` event was
 // recorded (`payment_events.created_at`, the database's clock, as the confirm job reads it) at or
-// before the caller's instant, with each one's enrollment; read with no lock, the confirm job
-// deciding under its own. Which of them still await confirmation is booking's and moderation's
-// answer, asked by the sweep through their entries (R-API-6).
+// before the caller's instant and whose enrollment is in one of the statuses the caller hands in,
+// with each one's enrollment; read with no lock, the confirm job deciding under its own. T083 (the
+// owner's decision of 2026-12-08, (a)): the statuses bound the read, so a run's work no longer grows
+// with every order the platform takes; which they are is booking's rule, handed in by the sweep
+// (R-API-6), and which of the orders read still await confirmation stays booking's and moderation's
+// answer, asked through their entries.
 //
 // 006:T014 (SRS DEC-110, DEC-113; Q-1 (a)): an automatic charge's order is never expired here; the
 // automatic charge's inquiry (`automatic-charge.ts`) asks the gateway first and ends it.
 //
 // Every page is at most `limit` rows after the caller's cursor; no new index (R-DB-9): a page scans
 // the orders by their primary key.
+import type { EnrollmentStatus } from '@ijazah/contracts';
+
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { lockRows } from '../../platform/db/row-lock.js';
 
@@ -76,18 +81,21 @@ export interface PaidOrderRef {
 }
 
 /**
- * A page of the `paid` orders whose paid event was recorded at or before `recordedBefore`, in id
- * order after `after`, at most `limit`, each with its enrollment and its first paid event's record.
+ * A page of the `paid` orders whose paid event was recorded at or before `recordedBefore` and whose
+ * enrollment is in one of `enrollmentStatuses` (T083), in id order after `after`, at most `limit`,
+ * each with its enrollment and its first paid event's record.
  */
 export async function paidOrdersRecordedBefore(
   tx: Client,
   recordedBefore: Date,
+  enrollmentStatuses: readonly EnrollmentStatus[],
   after: string | undefined,
   limit: number,
 ): Promise<readonly PaidOrderRef[]> {
   const rows = await tx.payment.findMany({
     where: {
       status: 'paid',
+      enrollment: { status: { in: [...enrollmentStatuses] } },
       events: { some: { eventType: 'paid', createdAt: { lte: recordedBefore } } },
       ...(after === undefined ? {} : { id: { gt: after } }),
     },

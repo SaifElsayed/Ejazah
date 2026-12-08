@@ -61,6 +61,13 @@ export function expiredEnrollmentHoldIds(
 }
 
 /**
+ * The statuses of an enrollment `confirm-enrollment` may still take: awaiting payment, or cancelled
+ * (a late payment, FR-PAYG-19). T083: they also bound the paid orders the sweep reads, handed to
+ * payments' read by the sweep.
+ */
+export const AWAITING_CONFIRMATION_STATUSES = ['pending_payment', 'cancelled'] as const;
+
+/**
  * Of `enrollmentIds`, those `confirm-enrollment` may still take: awaiting payment, or cancelled (a
  * late payment, FR-PAYG-19), in id order. Read with no lock: the job decides under its own.
  */
@@ -70,7 +77,7 @@ export async function awaitingConfirmationAmong(
 ): Promise<readonly string[]> {
   if (enrollmentIds.length === 0) return [];
   const rows = await tx.enrollment.findMany({
-    where: { id: { in: [...enrollmentIds] }, status: { in: ['pending_payment', 'cancelled'] } },
+    where: { id: { in: [...enrollmentIds] }, status: { in: [...AWAITING_CONFIRMATION_STATUSES] } },
     orderBy: { id: 'asc' },
     select: { id: true },
   });

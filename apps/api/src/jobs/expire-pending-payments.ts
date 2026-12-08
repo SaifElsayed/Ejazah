@@ -19,6 +19,9 @@
 //      the same, and a paid enrollment a new checkout or another student's hold cancelled meanwhile
 //      is confirmed by the late branch or gets one compensation case, never left cancelled without
 //      one. An order an open case covers is not handed on: the job would only leave it to that case.
+//      T083 (the owner's decision of 2026-12-08, (a)): only the orders of those two statuses are read,
+//      so a run's work does not grow with every order the platform takes; no unconfirmed one of
+//      theirs is left out, however old.
 //      The job decides under its own locks; the sweep only reads, with no lock, and enqueues after
 //      the page's transaction. A failed enqueue fails the run, and the queue runs it again.
 //
@@ -43,6 +46,7 @@ import { z } from 'zod';
 import type { Database, Transaction } from '../platform/db/prisma.repository.js';
 import type { SettingsReader } from '../platform/settings/settings-reader.js';
 import {
+  AWAITING_CONFIRMATION_STATUSES,
   awaitingConfirmationAmong,
   expiredEnrollmentHoldIds,
   keyShareStudentsOfHolds,
@@ -113,7 +117,9 @@ export function pendingPaymentStepsOf(notices: PaymentOutcomeNotices): PendingPa
       await keyShareStudentsOfHolds(tx, holdIds);
       return releaseHolds(tx, holdIds, 'expired', { at, orders: orderStandingsOf, notices });
     },
-    paidOrders: paidOrdersRecordedBefore,
+    // T083: only the orders whose enrollment booking says may still be confirmed are read.
+    paidOrders: (tx, recordedBefore, after, limit) =>
+      paidOrdersRecordedBefore(tx, recordedBefore, AWAITING_CONFIRMATION_STATUSES, after, limit),
     awaitingConfirmation: awaitingConfirmationAmong,
     cases: caseInstantsAmong,
   };

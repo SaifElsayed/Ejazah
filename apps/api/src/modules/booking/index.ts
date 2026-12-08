@@ -229,9 +229,11 @@ export {
  * The expiry sweeps' reads (T040, FR-364), on the caller's transaction and with no lock, the release
  * locking what it decides on: a page of the expired active holds with no enrollment (`expire-holds`)
  * and with one (`expire-pending-payments`); and, of some enrollments, those `confirm-enrollment` may
- * still take (awaiting payment or cancelled), for the sweep's hand-off of a paid order.
+ * still take (awaiting payment or cancelled), for the sweep's hand-off of a paid order; T083: those
+ * statuses themselves, which bound the paid orders it reads.
  */
 export {
+  AWAITING_CONFIRMATION_STATUSES,
   awaitingConfirmationAmong,
   expiredCheckoutHoldIds,
   expiredEnrollmentHoldIds,
