@@ -187,6 +187,17 @@ describe('GET /privacy (R3 T185)', () => {
     );
   });
 
+  // T086 of specs/004-sessions (the owner's decision of 2026-12-08, ADR 0029; conflict-check.md §E): the
+  // photos and files sent in a chat, collected and stored.
+  it('states the photos and files sent in a chat, in both languages', async () => {
+    const arabic = await page();
+    expect(arabic).toContain('المحادثات مع المعلّم وما تُرسله فيها من صور وملفات');
+    expect(arabic).toContain('وملفات الشهادات، وما يُرسل في المحادثات من صور وملفات');
+    const english = (await page('?lang=en')).replace(/\s+/g, ' ');
+    expect(english).toContain('Chats with the teacher and the photos and files you send in them');
+    expect(english).toContain('certificate files, and the photos and files sent in chats');
+  });
+
   it('carries T078’s line with the five years of DEC-109, in both languages', async () => {
     const arabic = await page();
     expect(arabic).toContain('إذا حذف معلّمٌ سبق اعتماده حسابه');

@@ -53,8 +53,15 @@ describe('chat.list', () => {
 });
 
 describe('chatMessage, the item T066 reuses', () => {
-  it('carries an attachment as its name and one of the two types', () => {
-    for (const mime of ['application/pdf', 'text/plain'] as const) {
+  // 004:T086 (FR-490 as amended on 2026-12-08, R-API-9): three types join the first two.
+  it('carries an attachment as its name and one of the five types', () => {
+    for (const mime of [
+      'application/pdf',
+      'text/plain',
+      'image/jpeg',
+      'image/png',
+      'application/octet-stream',
+    ] as const) {
       const item = {
         messageId: MESSAGE,
         mine: false,
@@ -71,7 +78,7 @@ describe('chatMessage, the item T066 reuses', () => {
       chatMessage.safeParse({
         messageId: MESSAGE,
         mine: false,
-        attachment: { filename: 'photo.png', mime: 'image/png' },
+        attachment: { filename: 'page.html', mime: 'text/html' },
         sentAt: SENT,
         purged: false,
       }).success,

@@ -51,6 +51,8 @@ const STORED: Readonly<Record<string, unknown>> = {
   time_change_add_enabled: 0,
   time_change_swap_enabled: 1,
   time_change_remove_enabled: 0,
+  // 004:T086: not the seed's 10485760, so the answer can only come from the row.
+  upload_max_bytes: 5_242_880,
 };
 
 const CHECKOUT_KEYS = [
@@ -138,6 +140,8 @@ describe('platform.publicConfig (T038, FR-145)', () => {
       renewalPayDays: 6,
       // 006:T043/T044 (B-MW lane h, rule d; Q-f5): the weekly times' four switches, from their rows.
       weeklyTimes: { multiple: true, add: false, swap: true, remove: false },
+      // 004:T086 (rule d): the largest file an upload takes, from its row.
+      uploadMaxBytes: 5_242_880,
     });
   });
 
@@ -317,4 +321,22 @@ describe('platform.publicConfig’s weeklyTimes (Q-f5)', () => {
       }
     },
   );
+});
+
+// 004:T086 (FR-SESS-7 as amended on 2026-12-08; SRS §3.14): `upload_max_bytes`, so the phone refuses a
+// larger file before it reads it; a missing or invalid row fails closed. Run red first.
+describe('platform.publicConfig’s uploadMaxBytes (004:T086)', () => {
+  it('answers it from its row', async () => {
+    await expect(fixture().caller.platform.publicConfig()).resolves.toMatchObject({
+      uploadMaxBytes: 5_242_880,
+    });
+  });
+
+  it('fails closed when it is not stored or is not a positive whole number', async () => {
+    for (const value of [undefined, 0, 1.5, '10']) {
+      await expect(
+        fixture({ upload_max_bytes: value }).caller.platform.publicConfig(),
+      ).rejects.toMatchObject({ cause: expect.any(SettingError) });
+    }
+  });
 });

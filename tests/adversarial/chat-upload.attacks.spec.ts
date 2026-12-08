@@ -1,5 +1,5 @@
 // T038 of specs/004-sessions — `POST /uploads/chat`'s attacks (FR-496, SC-407; FR-489, FR-490,
-// FR-432; R-GENDER-1, R-GENDER-2, R-GENDER-4; R-SEC-5), the route's own, since the procedure harness
+// FR-432; R-GENDER-1, R-GENDER-2, R-GENDER-4; R-SEC-4), the route's own, since the procedure harness
 // registers tRPC procedures only (`procedure-harness.ts`, `coverageFailures`). Each runs in both
 // directions in the discovery world, the route mounted on its server as `main.ts` mounts it, on
 // each gender's session pair (a student and a lone visible teacher with a confirmed enrollment).
@@ -11,8 +11,10 @@
 // exact key, and a corrected gender is restored in `finally`, so a failing case leaves the shared
 // world as it found it (the review's conditions of 2026-11-11).
 //
-//   directCall            both parties upload to their own enrollment; the other gender's enrollment
-//                         by its id, from either party; an image refused ATTACHMENT_REFUSED.
+//   directCall            both parties upload to their own enrollment, a document and (T086; FR-489 as
+//                         amended on 2026-12-08, ADR 0029) a photo and an HTML page, the page kept as a
+//                         download; the other gender's enrollment by its id, from either party, each
+//                         of the three `NOT_FOUND` and nothing stored.
 //   forgedId              the other pair's enrollment, a session's id and the parties' user ids.
 //   guessedId             random ids, the other enrollment's neighbour and its upper-case spelling.
 //   tamperedToken         a tampered bearer token: 401 before anything is read.
@@ -29,6 +31,8 @@ import { type Direction, directions } from './procedure-harness.js';
 
 /** A PDF's leading bytes, padded past the sniffing head. */
 const DOCUMENT = Buffer.concat([Buffer.from('%PDF-1.4\n', 'latin1'), Buffer.alloc(200, 0x20)]);
+/** An HTML page, which nothing may ever serve as one. */
+const PAGE = Buffer.from('<!doctype html><script>alert(1)</script>', 'utf8');
 // A real 1×1 PNG.
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
@@ -78,11 +82,12 @@ async function expectUploadHidden(
   party: SessionParty,
   enrollmentId: string,
   extra: Readonly<Record<string, string>> = {},
+  file = DOCUMENT,
 ): Promise<void> {
-  const absent = await upload(party.accessToken, randomUUID(), DOCUMENT, extra);
+  const absent = await upload(party.accessToken, randomUUID(), file, extra);
   expect(absent.status, 'a nonexistent enrollment answers 404 (R-GENDER-2)').toBe(404);
   expect(JSON.parse(absent.body)).toEqual({ error: { code: 'NOT_FOUND', message: 'Not found.' } });
-  const hidden = await upload(party.accessToken, enrollmentId, DOCUMENT, extra);
+  const hidden = await upload(party.accessToken, enrollmentId, file, extra);
   expect(
     hidden,
     'a hidden enrollment answers byte for byte as a nonexistent one (R-GENDER-2)',
@@ -102,7 +107,7 @@ async function expectOwnUpload(
   });
 }
 
-const HOLDS = 'R-GENDER-1, R-GENDER-2, R-GENDER-4, R-SEC-5, FR-432, FR-489, FR-490, FR-496, SC-407';
+const HOLDS = 'R-GENDER-1, R-GENDER-2, R-GENDER-4, R-SEC-4, FR-432, FR-489, FR-490, FR-496, SC-407';
 
 describe(
   `the attacks on POST /uploads/chat (${HOLDS})`,
@@ -118,13 +123,24 @@ describe(
           await expectOwnUpload(party, own.enrollmentId);
           await expectUploadHidden(party, theirs.enrollmentId);
         }
-        const before = surface.chatStorage.calls.length;
-        const image = await upload(own.student.accessToken, own.enrollmentId, PNG);
-        expect(image.status).toBe(400);
-        expect(JSON.parse(image.body)).toEqual({
-          error: { code: 'ATTACHMENT_REFUSED', message: 'This file cannot be sent in the chat.' },
-        });
-        expect(surface.chatStorage.calls.slice(before)).toEqual([]);
+        for (const [file, mime] of [
+          [PNG, 'image/png'],
+          [PAGE, 'application/octet-stream'],
+        ] as const) {
+          for (const party of partiesOf(own)) {
+            const taken = await upload(party.accessToken, own.enrollmentId, file);
+            expect(taken.status, mime).toBe(201);
+            expect(JSON.parse(taken.body)).toMatchObject({ attachment: { mime } });
+            const put = surface.chatStorage.calls.at(-1);
+            expect(put).toMatchObject({
+              operation: 'put',
+              args: [expect.anything(), expect.anything(), mime],
+            });
+            const before = surface.chatStorage.calls.length;
+            await expectUploadHidden(party, theirs.enrollmentId, {}, file);
+            expect(surface.chatStorage.calls.slice(before)).toEqual([]);
+          }
+        }
       });
 
       it(`forgedId: ${direction.name}`, async () => {

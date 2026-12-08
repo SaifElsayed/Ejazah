@@ -9,6 +9,8 @@
 // the one `chat.list` answers, with each message's sender named by its role in the enrollment in
 // place of `mine`: the administrator is no party. It runs on the caller's transaction and takes no
 // lock; nothing of it is a storage key (R-SEC-3).
+import type { ChatAttachmentMime } from '@ijazah/contracts';
+
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 
 /** One message as the administrator reads it. */
@@ -22,7 +24,7 @@ export interface DisputeChatMessage {
   readonly attachment?:
     | {
         readonly filename: string;
-        readonly mime: 'application/pdf' | 'text/plain';
+        readonly mime: ChatAttachmentMime;
       }
     | undefined;
   /** An ISO instant. */

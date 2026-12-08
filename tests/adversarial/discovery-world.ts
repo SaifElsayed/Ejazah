@@ -113,6 +113,8 @@ import {
   createCertificateNameService,
   createIdentityServices,
   type IdentityServices,
+  // T086 of specs/004-sessions (rule d): the chat's photos are cleaned in the image line.
+  PhotoTurns,
   resolveUserSession,
   StandingService,
   standingStoreOver,
@@ -1368,6 +1370,8 @@ async function build(): Promise<Built> {
     storage: chatStorage,
     transactions: reads,
     enrollments: createEnrollmentSide({ settings }),
+    // T086 of specs/004-sessions (rule d): the image line, as `main.ts` hands it.
+    turns: new PhotoTurns({ atOnce: 1, waitMs: 5000, waitingMax: 10 }),
   });
   const bearing = async (accessToken: string): Promise<AppCaller> =>
     callerFactory(

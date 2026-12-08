@@ -41,6 +41,7 @@
 import {
   type ChatAttachmentLinkInput,
   type ChatAttachmentLinkOutput,
+  type ChatAttachmentMime,
   type ChatListInput,
   type ChatListOutput,
   type ChatMessage,
@@ -223,7 +224,7 @@ export function chatMessageOf(row: ChatMessageRow, userId: string): ChatMessage 
       : {
           attachment: {
             filename: row.attachmentFilename,
-            mime: row.attachmentMime as 'application/pdf' | 'text/plain',
+            mime: row.attachmentMime as ChatAttachmentMime,
           },
         }),
     purged: false,

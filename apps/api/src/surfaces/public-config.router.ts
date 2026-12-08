@@ -39,6 +39,9 @@
 // refuses»): the weekly times' four switches, each read on every call (0 off, 1 on; a missing or
 // invalid row fails closed), so the phone hides an action the server would refuse. The keys are
 // named here: booking reads them where it decides and exports none of them.
+//
+// 004:T086 (FR-SESS-7 as amended on 2026-12-08): `upload_max_bytes`, the key the kernel's upload guard
+// reads, so the phone refuses a larger file before it reads it.
 import {
   checkoutPolling,
   publicConfigOutput,
@@ -49,6 +52,7 @@ import { z } from 'zod';
 import { RENEWAL_PAY_DAYS_SETTING } from '../modules/booking/index.js';
 import { switchOnOf } from '../modules/catalog/index.js';
 import { TEACHER_SHARE_SETTING } from '../modules/payments/index.js';
+import { UPLOAD_MAX_BYTES_SETTING, uploadMaxBytes } from '../platform/guards/upload.middleware.js';
 import { TERMS_VERSION_SETTING } from '../platform/settings/keys.js';
 import { positiveWhole, programmeEnabled } from '../platform/settings/registry.js';
 import { PUBLIC_PAGE_RATE_LIMIT } from '../platform/web/route.js';
@@ -95,6 +99,7 @@ export const platformRouter = createAppRouter({
       add,
       swap,
       remove,
+      largestUpload,
     ] = await Promise.all([
       settings.read(TERMS_VERSION_SETTING, termsVersion),
       read('confirmationTimeoutSeconds'),
@@ -112,6 +117,8 @@ export const platformRouter = createAppRouter({
       on('add'),
       on('swap'),
       on('remove'),
+      // 004:T086: the largest file an upload takes.
+      settings.read(UPLOAD_MAX_BYTES_SETTING, uploadMaxBytes),
     ]);
     const { paymentMode } = ctx.services.publicConfig;
     if (paymentMode === undefined) {
@@ -133,6 +140,7 @@ export const platformRouter = createAppRouter({
       packageCreation: { ijazah: ijazahCreation, recitation: recitationCreation },
       renewalPayDays,
       weeklyTimes: { multiple, add, swap, remove },
+      uploadMaxBytes: largestUpload,
     };
   }),
 });

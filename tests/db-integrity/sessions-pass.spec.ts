@@ -3,7 +3,7 @@
 // and rule 49 beside them (B39, the note under T036; migration `20261111120000_case_covered_by`),
 // widened by T069 to a closed `teacher_suspended` case (migration
 // `20261113120000_ban_restorable_and_kept_data`; observed red against a mutant of it that keeps
-// rule 49 as B39 wrote it).
+// rule 49 as B39 wrote it). Rule 47's list is T086's (migration `20261208230400_chat_any_file`).
 //
 // One describe per rule. Each probe first writes the rows the rule admits, so a refusal is the rule
 // and not a broken row, then each forbidden one, expecting its SQLSTATE: 23514 for a check, 23505
@@ -1061,16 +1061,23 @@ describe('ERD §15 rule 47: a chat attachment is a PDF or plain text, its three 
     attachment_mime: 'application/pdf',
   };
 
-  it('admits a PDF and a plain text file; refuses any other type, an image first', async () => {
+  // T086 (the owner's decision of 2026-12-08, ADR 0029): a JPEG, a PNG and any other file join them.
+  it('admits the five types a chat file is kept under; refuses any other', async () => {
     await inRollback(db, async () => {
       const row = await messageRow();
-      for (const mime of ['application/pdf', 'text/plain']) {
+      for (const mime of [
+        'application/pdf',
+        'text/plain',
+        'image/jpeg',
+        'image/png',
+        'application/octet-stream',
+      ]) {
         expect(
           await tryInsert('chat_messages', row({ ...attachment, attachment_mime: mime })),
           mime,
         ).toBe(null);
       }
-      for (const mime of ['image/png', 'image/jpeg', 'application/msword', 'text/html', '']) {
+      for (const mime of ['image/svg+xml', 'image/heic', 'application/msword', 'text/html', '']) {
         expect(
           await tryInsert('chat_messages', row({ ...attachment, attachment_mime: mime })),
           mime,

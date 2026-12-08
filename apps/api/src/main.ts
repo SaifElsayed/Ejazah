@@ -301,7 +301,8 @@ const teacherSignatures = catalog.createTeacherSignatureService({
   log,
 });
 // T003 of specs/005-certification, the owner's Q16 (b): one image line for the process, handed to the
-// photos route and the signature route, so one image is decoded at a time across both (T073).
+// photos, the signature and (004:T086) the chat routes, so one image is decoded at a time across them
+// (T073).
 const imageTurns = new identity.PhotoTurns({
   atOnce: PHOTOS_PROCESSED_AT_ONCE,
   waitMs: PHOTO_TURN_WAIT_MS,
@@ -590,13 +591,14 @@ const routes = {
     // T003 of specs/005-certification: the process's one image line, shared with the signature route.
     turns: imageTurns,
   }),
-  // The upload route's third use (T038 of specs/004-sessions): `POST /uploads/chat`, a PDF or UTF-8
-  // text document sent in an enrollment's chat, never an image (R-SEC-4, R-SEC-5).
+  // The upload route's third use (T038 and T086 of specs/004-sessions): `POST /uploads/chat`, a file of
+  // any type sent in an enrollment's chat, its photos cleaned in the one image line (R-SEC-4).
   [chat.CHAT_UPLOAD_PATH]: chat.createChatUploadRoute({
     ...uploads,
     storage: ports.storage,
     transactions: transactionsOver(database),
     enrollments: enrollmentSide,
+    turns: imageTurns,
   }),
   // T003 of specs/005-certification: `POST /uploads/signature`, an approved teacher's PNG or JPEG
   // signature decided by content (R-SEC-4), one current row, the old file erased after the commit.

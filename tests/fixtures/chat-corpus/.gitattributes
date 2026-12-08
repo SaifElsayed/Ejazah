@@ -1,4 +1,4 @@
-# T038 of specs/004-sessions: the corpus files are bytes, never text to normalise (R-SEC-5).
+# T038 and T086 of specs/004-sessions: the corpus files are bytes, never text to normalise (R-SEC-4).
 *.txt binary
 *.svg binary
 *.pdf binary
@@ -14,3 +14,6 @@
 *.heic binary
 *.heif binary
 *.avif binary
+*.html binary
+*.docx binary
+*.mp4 binary

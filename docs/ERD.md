@@ -1876,5 +1876,5 @@ Amended on 2026-12-08 for T086 and T089 of `specs/004-sessions/tasks.md`, on the
 
 | # | Change | Migration |
 |---|---|---|
-| 103 | §15 rule 47: `chat_messages.attachment_mime` admits `image/jpeg`, `image/png` and `application/octet-stream` beside `application/pdf` and `text/plain`, the last on rows older than the change only; no column changes (T086) | T086, `_chat_any_file` |
+| 103 | §15 rule 47: `chat_messages.attachment_mime` admits `image/jpeg`, `image/png` and `application/octet-stream` beside `application/pdf` and `text/plain`, the last on rows older than the change only; no column changes (T086) | `20261208230400_chat_any_file` |
 | 104 | §12 `settings`: `chat_attachments_enabled` (1), the attachments switch (SRS §3.14; T089); no table or column changes | none (the seed) |

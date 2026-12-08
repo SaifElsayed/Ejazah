@@ -22,7 +22,7 @@
 //
 // T038 of specs/004-sessions (the chat's documents, `POST /uploads/chat`, the third use; approved
 // on 2026-11-11 under five conditions): the handler is handed the fields that preceded the file
-// (`fields`), the type is any the kind accepts (`text/plain` for the chat's text), and a route may
+// (`fields`), the type is any the kind accepts (T086: `ChatFileType` for the chat), and a route may
 // name a `refused` hook, called with each refusal once the caller and the fields are known, before
 // the answer, which it never changes: a hook that throws is caught and the refusal still answered.
 //
@@ -43,8 +43,8 @@ import { reportError } from '../platform/errors/reporting.js';
 // 002:T184 (R3, DEC-99): the app kinds' own build check, on the same header.
 import { admitAppBuild, readAppBuild } from '../platform/guards/app-build.guard.js';
 import {
-  type AcceptedType,
   acceptUploadOfKind,
+  type ChatFileType,
   type SniffedType,
   UPLOAD_MAX_BYTES_SETTING,
   type UploadGuard,
@@ -101,8 +101,8 @@ export interface Uploader {
 export interface AcceptedUpload<TKind extends UploadKind> {
   readonly uploader: Uploader;
   readonly kind: TKind;
-  /** T038: `text/plain` only for the chat kind; every other kind's type is a sniffed one, as before. */
-  readonly type: TKind extends 'chat' ? AcceptedType : SniffedType;
+  /** T086 of specs/004-sessions: how the chat keeps the file; every other kind's is a sniffed type. */
+  readonly type: TKind extends 'chat' ? ChatFileType : SniffedType;
   readonly bytes: Buffer;
   readonly filename: string | undefined;
   /** T038 of specs/004-sessions: the text fields that preceded the file, as `kindOf` read them. */

@@ -22,6 +22,9 @@ export {
   createChatUploadRoute,
 } from './chat-upload.controller.js';
 
+// T086 of specs/004-sessions: the file the chat stores for the one sent, for the corpus's spec.
+export { type ChatFile, chatFileOf } from './chat-file.js';
+
 /**
  * T039 of specs/004-sessions (FR-492, R-314): the chat purge `jobs/purge-chat.ts` runs daily, each
  * enrollment due purged under its lock, its files removed after the commit and retried by the next
