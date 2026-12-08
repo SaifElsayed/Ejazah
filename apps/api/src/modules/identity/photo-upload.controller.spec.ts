@@ -33,7 +33,7 @@ import {
   PHOTO_TURNS_WAITING_MAX,
   PHOTOS_PROCESSED_AT_ONCE,
 } from '../../platform/guards/upload.middleware.js';
-import { createLogger } from '../../platform/logging/logger.js';
+import { createLogger, type Logger } from '../../platform/logging/logger.js';
 import { SettingError, type SettingsReader } from '../../platform/settings/settings-reader.js';
 import type { UserSession } from '../../surfaces/context.js';
 import { multipart, pdfBytes, storageStub } from '../../surfaces/upload-fixtures.js';
@@ -595,7 +595,7 @@ describe('an image processed past its time limit (T081)', () => {
   let errors: { fields: object; message: string }[];
   const errorLog = {
     error: (fields: object, message: string) => void errors.push({ fields, message }),
-  };
+  } as unknown as Pick<Logger, 'error'>;
   const oneAtATime = () =>
     new PhotoTurns({ atOnce: 1, waitMs: 10 * LIMIT_MS, waitingMax: PHOTO_TURNS_WAITING_MAX });
 
