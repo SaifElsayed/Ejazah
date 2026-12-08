@@ -2,6 +2,8 @@
 // recorded steps. At worker start and daily, it reads the runtime's `process.versions.tz`:
 //
 //   - the same as the last run's: nothing runs;
+//   - one that sorts before the last run's (T092: a worker on older zone data, in a deploy's
+//     overlap): nothing runs or is recorded, with one log line;
 //   - another: every scheduled session's instants are recomputed on one transaction whose first
 //     statement defers the overlap constraints, the moved sessions that would overlap restored by the
 //     run and reported to error tracking after the commit (FR-051), and the version recorded as the
@@ -60,6 +62,8 @@ interface World {
   /** The sessions the run restores. */
   restored: readonly string[];
   readonly transactionOptions: unknown[];
+  /** The log's lines. */
+  readonly logged: unknown[][];
 }
 
 function worldOf(values: Partial<Pick<World, 'refusals' | 'failure' | 'restored'>> = {}): World {
@@ -78,6 +82,7 @@ function worldOf(values: Partial<Pick<World, 'refusals' | 'failure' | 'restored'
     refusals: 0,
     restored: [],
     transactionOptions: [],
+    logged: [],
     ...values,
   };
 }
@@ -146,6 +151,7 @@ function jobOf(world: World, options: { readonly version?: string; readonly last
     runs: runsOf(world, options.last ?? null),
     settings: settingsOf(RETENTION_HOURS),
     steps,
+    log: { warn: (...args: unknown[]) => void world.logged.push(args) },
     tzVersion: () => options.version ?? '2026a',
     report: (error) => {
       world.calls.push('report');
@@ -203,12 +209,64 @@ describe('reresolve-session-instants: when it runs (ADR 0009 D3)', () => {
     expect(Object.fromEntries(world.cached)).toEqual({ a: 6, b: 6 });
   });
 
+  it.each([
+    ['2025b', '2026a'],
+    ['2025a', '2025b'],
+    ['2025z', '2025za'],
+  ])(
+    'the runtime’s version %s before the last run’s %s (T092): nothing runs or is recorded, one log line',
+    async (version, last) => {
+      const world = worldOf();
+
+      await jobOf(world, { version, last }).handle({});
+
+      expect(world.calls).toEqual([`lastKey:${TZDATA_RERESOLVE_SCOPE}:${NOW.toISOString()}`]);
+      expect(Object.fromEntries(world.cached)).toEqual({ a: 6, b: 6 });
+      expect(world.recorded).toEqual([]);
+      expect(world.logged).toEqual([
+        [
+          { version, recorded: last, reason: 'older_zone_data' },
+          'The session instants were not recomputed',
+        ],
+      ]);
+    },
+  );
+
+  it.each([
+    ['2026a', '2025b'],
+    ['2026b', '2026a'],
+    ['2026a', '2026a'],
+  ])('the runtime’s version %s, the last run’s %s (T092): no log line', async (version, last) => {
+    const world = worldOf();
+    await jobOf(world, { version, last }).handle({});
+    expect(world.calls.includes('reresolve')).toBe(version !== last);
+    expect(world.logged).toEqual([]);
+  });
+
+  it('a newer worker’s run, then an older worker’s: the sessions stay at the newer instants, its version recorded (T092)', async () => {
+    const world = worldOf();
+    await jobOf(world, { version: '2026a', last: '2025b' }).handle({});
+    const older = {
+      ...world,
+      resolved: new Map([
+        ['a', 6],
+        ['b', 6],
+      ]),
+    };
+
+    await jobOf(older, { version: '2025b' }).handle({});
+
+    expect(Object.fromEntries(world.cached)).toEqual({ a: 7, b: 7 });
+    expect(world.recorded.map(({ key }) => key)).toEqual(['2026a']);
+  });
+
   it('refuses to run when the runtime names no time zone data version', async () => {
     const world = worldOf();
     const job = reresolveSessionInstants({
       database: {} as never,
       runs: runsOf(world),
       settings: settingsOf(RETENTION_HOURS),
+      log: { warn: () => undefined },
       tzVersion: () => undefined,
       clock: () => NOW,
     });

@@ -352,13 +352,15 @@ describe('send-reminder over the real tables (005:T017, R-407)', () => {
       startsAt: '2061-03-16T07:00:00Z',
       endsAt: '2061-03-16T08:00:00Z',
     });
-    const version = `spec-${randomUUID()}`;
+    // Newer than any version a spec left: the job stops on an older one (T092).
+    const version = `spec-t${Date.now()}-${randomUUID()}`;
     versions.push(version);
     await reresolveSessionInstants({
       database,
       runs: jobRunsOver(database),
       settings,
       tzVersion: () => version,
+      log: { warn: () => undefined },
       report: () => undefined,
     }).handle({});
 

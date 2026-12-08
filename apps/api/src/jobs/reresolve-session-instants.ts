@@ -4,8 +4,11 @@
 //
 // WHEN. It reads the runtime's time zone data version, `process.versions.tz`, and compares it with
 // the last run's, kept by the kernel as an `idempotency_keys` row of the scope `tzdata-reresolve`
-// keyed by the version (ADR 0009 D3, R-210): the same version, nothing runs. That row expires with
-// the retention every key carries (`idempotency_key_ttl_hours`, ADR 0008 D2), after which a run
+// keyed by the version (ADR 0009 D3, R-210): the same version, nothing runs. T092: a version that
+// sorts before the last run's (the names are a year and letters, `2025b`), nothing runs either and
+// nothing is recorded, with one log line: a worker on older zone data that takes the job while a newer
+// one has run, in a deploy's overlap, would put the sessions back at the older instants. The row
+// expires with the retention every key carries (`idempotency_key_ttl_hours`, ADR 0008 D2), after which a run
 // recomputes again and, the data unchanged, writes nothing.
 //
 // WHAT. Every scheduled session's cached instants recomputed from its local date, start and zone
@@ -48,6 +51,7 @@ import type { Database, Transaction } from '../platform/db/prisma.repository.js'
 import { reportError } from '../platform/errors/reporting.js';
 import { IDEMPOTENCY_RETENTION_SETTING } from '../platform/idempotency/idempotency.service.js';
 import type { JobRuns } from '../platform/idempotency/job-runs.repository.js';
+import type { Logger } from '../platform/logging/logger.js';
 import type { SettingsReader } from '../platform/settings/settings-reader.js';
 import { defineJob, type Job } from './job.js';
 
@@ -112,6 +116,8 @@ export interface ReresolveSessionInstantsOptions {
   readonly runs: JobRuns;
   /** Reads `idempotency_key_ttl_hours` for the recorded run's expiry. */
   readonly settings: SettingsReader;
+  /** T092: the line of a run stopped on older zone data. */
+  readonly log: Pick<Logger, 'warn'>;
   readonly steps?: ReresolutionSteps;
   /** The runtime's time zone data version; `process.versions.tz` unless a spec sets one. */
   readonly tzVersion?: () => string | undefined;
@@ -158,6 +164,7 @@ export function reresolveSessionInstants({
   database,
   runs,
   settings,
+  log,
   steps = reresolutionSteps,
   tzVersion = () => process.versions.tz,
   report = reportError,
@@ -172,7 +179,16 @@ export function reresolveSessionInstants({
       if (version === undefined) {
         throw new Error('The runtime names no time zone data version (process.versions.tz)');
       }
-      if ((await runs.lastKey(TZDATA_RERESOLVE_SCOPE, clock())) === version) return;
+      const recorded = await runs.lastKey(TZDATA_RERESOLVE_SCOPE, clock());
+      if (recorded === version) return;
+      // T092: older zone data than the last run's; the newer one's instants and its record stay.
+      if (recorded !== null && version < recorded) {
+        log.warn(
+          { version, recorded, reason: 'older_zone_data' },
+          'The session instants were not recomputed',
+        );
+        return;
+      }
       const hours = await settings.read(IDEMPOTENCY_RETENTION_SETTING, retentionHours);
 
       const { restored } = await committedRun(database, steps);

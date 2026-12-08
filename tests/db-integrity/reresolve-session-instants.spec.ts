@@ -107,9 +107,13 @@ afterAll(async () => {
   }
 });
 
-/** A version of this spec's own, recorded for removal. */
+/**
+ * A version of this spec's own, recorded for removal, newer than every one before it: the job stops
+ * on an older one (T092). The `t` sorts it after the `spec-<uuid>` an earlier run may have left.
+ */
 function versionOfItsOwn(): string {
-  const version = `spec-${randomUUID()}`;
+  const counted = String(versions.length).padStart(4, '0');
+  const version = `spec-t${Date.now()}-${counted}-${randomUUID()}`;
   versions.push(version);
   return version;
 }
@@ -188,6 +192,7 @@ function jobUnder(version: string, steps: ReresolutionSteps = reresolutionSteps)
     settings,
     steps,
     tzVersion: () => version,
+    log: { warn: () => undefined },
     report: (error) => reports.push(error),
   });
   return { job, reports };
