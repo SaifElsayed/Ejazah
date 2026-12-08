@@ -712,9 +712,9 @@ Scoped to the enrollment (FR-SESS-6). Persisted; admin-readable only under open 
 | enrollment_id | FK → enrollments | |
 | sender_user_id | FK → users | |
 | body | text, nullable | Text message |
-| attachment_key | text, nullable | PDF/document only; images rejected by content sniffing (FR-SESS-8) |
+| attachment_key | text, nullable | A file of any type (FR-SESS-7 as amended on 2026-12-08), a JPEG or PNG without its metadata (FR-SESS-8) |
 | attachment_filename | text, nullable | |
-| attachment_mime | text, nullable | Verified server-side, not trusted from client; `application/pdf` or `text/plain` only (§15 rule 47; SRS FR-SESS-7 as amended on 2026-11-05) |
+| attachment_mime | text, nullable | Decided server-side by content, not trusted from client; `application/pdf`, `image/jpeg`, `image/png` or `application/octet-stream`, and `text/plain` on rows older than 2026-12-08 only (§15 rule 47; SRS FR-SESS-7 and FR-SESS-8 as amended on 2026-12-08) |
 | sent_at | timestamptz | |
 | purged_at | timestamptz, nullable | Retention marker; body, `attachment_filename` and `attachment_mime` nulled with it, row kept for counts; `attachment_key` kept until its file is removed after the purge's commit, then cleared, so a failed removal is retried by the next run, as `erase-deleted-files` retries (v1.15, changelog row 35) |
 
@@ -1266,7 +1266,7 @@ Rules that must hold even if application code is buggy — so they live in the s
 
 46. `disputes`: one open session dispute per session, partial unique `disputes_one_open_per_session_key` on `(session_id) WHERE kind = 'session_dispute' AND status = 'open'`; `(kind = 'session_dispute') = (session_id IS NOT NULL)`; `(status = 'open') = (resolved_at IS NULL)`; `status = 'open' OR (resolution_notes IS NOT NULL AND resolved_by_admin_id IS NOT NULL)`; one open complaint of the teacher's absence per enrollment, partial unique `disputes_one_open_complaint_per_enrollment_key` on `(enrollment_id) WHERE kind = 'absence_complaint' AND status = 'open'`; `kind <> 'absence_complaint' OR raised_by_user_id IS NOT NULL`; `resolution IS DISTINCT FROM 'enrollment_ended' OR kind = 'absence_complaint'` (FR-DISPUTE-1, FR-DISPUTE-3; Phase 3's pass, v1.15; the complaint's three: SRS FR-NOSHOW-4, ADR 0023).
 
-47. `chat_messages`: `attachment_mime IS NULL OR attachment_mime IN ('application/pdf', 'text/plain')`; the three attachment columns all NULL or all set unless `purged_at` is set (FR-SESS-7, FR-SESS-8; Phase 3's pass, v1.15).
+47. `chat_messages`: `attachment_mime IS NULL OR attachment_mime IN ('application/pdf', 'text/plain', 'image/jpeg', 'image/png', 'application/octet-stream')`, `text/plain` on rows older than 2026-12-08 only *(the list amended on 2026-12-08: SRS DEC-129, ADR 0029; changelog row 103)*; the three attachment columns all NULL or all set unless `purged_at` is set (FR-SESS-7, FR-SESS-8; Phase 3's pass, v1.15).
 
 48. `slot_holds`: `release_reason IS NULL OR released_at IS NOT NULL` — check constraint; a release reason only on a released hold (SRS FR-ADMIN-20 (a); Phase 3's pass, v1.15, the owner's decision of 2026-11-05).
 
@@ -1871,3 +1871,10 @@ Amended on 2026-12-07 for T149 of `specs/002-identity/tasks.md`, on the owner's 
 | # | Change | Migration |
 |---|---|---|
 | 102 | §12 `settings`: `rate_limit_address_admin_authentication` (30 per 900 s), the admin sign-in and second factor per client address, counted before the surface's own budget (SRS §3.14, NFR-SEC-10; T149); no table or column changes | none (the seed) |
+
+Amended on 2026-12-08 for T086 and T089 of `specs/004-sessions/tasks.md`, on the owner's decision (SRS DEC-129, [ADR 0029](adr/0029-any-file-in-chat.md)). A check and a setting only: 57 tables, 61 enums.
+
+| # | Change | Migration |
+|---|---|---|
+| 103 | §15 rule 47: `chat_messages.attachment_mime` admits `image/jpeg`, `image/png` and `application/octet-stream` beside `application/pdf` and `text/plain`, the last on rows older than the change only; no column changes (T086) | T086, `_chat_any_file` |
+| 104 | §12 `settings`: `chat_attachments_enabled` (1), the attachments switch (SRS §3.14; T089); no table or column changes | none (the seed) |

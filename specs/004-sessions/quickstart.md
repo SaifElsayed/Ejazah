@@ -4,7 +4,7 @@
 
 How to prove Phase 3 works: **a session runs on two phones and settles from the provider's signed events alone**, and
 **the machines refuse what they refuse** — a token across genders or sessions, a forged or replayed event, an
-evaluation before the end, an image in chat, an amount anywhere. Each section names the success criteria of
+evaluation before the end, an image in chat *(until 2026-12-08, ADR 0029)*, an amount anywhere. Each section names the success criteria of
 [spec.md](./spec.md) it proves. The device runs are the owner's, on the two Android phones of ADR 0003's spike (an
 iPhone run is Phase 6's).
 
@@ -60,6 +60,8 @@ Expected:
   correction (SC-407).
 - The image corpus (`tests/fixtures/chat-corpus/`: every image type the sniffer names, an image renamed `.pdf` or
   `.txt`, a PDF renamed `.png`, a text file with a binary byte) is refused; PDFs and UTF-8 text are accepted (SC-408).
+  *(2026-12-08, ADR 0029: every file of it is accepted, stored under its expected type, each JPEG or PNG without its
+  metadata.)*
 - The boundary and schema gates find no price, payment or amount in `modules/sessions` or `modules/chat` (SC-409).
 - Every unconsumed outcome owes one remedy; every refund is handed to one case with no amount, the enrollment's open
   case of its reason or a new one; every booked make-up extends the

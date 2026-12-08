@@ -238,7 +238,8 @@ The worker binds the same port for the sweeps, and hands `erase-deleted-files` t
   `_piasters`, payment or order reference in either (FR-497, SC-409).
 - The mandatory CI tests the enforcement map gives this phase: R-SESS-2 (a session with no final event settles), R-SESS-4
   (the reconnection case), R-SESS-5 (a suspended, revoked or banned teacher gets no token), R-GENDER-7 (token replay
-  and cross-gender in the adversarial suite), R-SEC-5 (the image corpus, SC-408).
+  and cross-gender in the adversarial suite), R-SEC-5 (the image corpus, SC-408). *(2026-12-08, ADR 0029: R-SEC-5 is
+  superseded; the corpus proves the type each file is stored under.)*
 - The adversarial suite's procedure harness gains every procedure of this phase that issues a token or reads a
   session, its chat or its counterparty (FR-496).
 - The coverage floor widens to `modules/chat`; `modules/sessions` and `modules/moderation` already on it.

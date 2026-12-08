@@ -627,7 +627,9 @@ streams, decodes as UTF-8 with no WHATWG "binary data byte" (0x00–0x08, 0x0B, 
 refused. A filename whose extension is an image's is refused too (FR-490 "by its extension"), after the content check.
 Office documents (ZIP containers that can carry images and macros) are not admitted (**Decided**, the owner,
 2026-11-05, plan.md decision 12; SRS FR-SESS-7 records it: Office files can carry macros, and may be added later). RISK-02
-(an image inside a PDF) stays accepted. The key is private; `chat.attachmentLink` answers a link valid
+(an image inside a PDF) stays accepted. *(2026-12-08, SRS DEC-129, [ADR 0029](../../docs/adr/0029-any-file-in-chat.md): this
+paragraph's refusals are superseded: the kind `chat` takes any file, a JPEG or PNG re-encoded without its metadata, every
+type but PDF, JPEG and PNG stored as `application/octet-stream`.)* The key is private; `chat.attachmentLink` answers a link valid
 `document_link_ttl_seconds` (R-SEC-3).
 
 `jobs/purge-chat.ts` (daily, idempotent): for an enrollment `completed`, `terminated_no_show` or `cancelled` whose last
