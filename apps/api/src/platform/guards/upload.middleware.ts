@@ -376,6 +376,35 @@ export const PHOTOS_PROCESSED_AT_ONCE = 1;
  */
 export const PHOTO_TURN_WAIT_MS = 30_000;
 
+/**
+ * How long one image may be processed (T081; the owner's decision of 2026-12-08): `sharp` is asked to
+ * stop it there, so a decode that does not end gives its turn back, and one still running is logged
+ * (`onPhotoOverTime`). 50 MP photos measured 0.3 to 2.5 s, one core among them, so ten seconds refuse
+ * no real photo on a slower server. `.timeout` is checked while the output is written: a photo its
+ * EXIF turns is decoded before that, so it does not stop every decode (the note under T081).
+ * A constant, not a `settings` row: it protects the process, and a lower value would refuse photos.
+ */
+export const PHOTO_PROCESSING_TIMEOUT_SECONDS = 10;
+
+/**
+ * The most uploads that wait for a turn (T081; the owner's decision of 2026-12-08): each holds its
+ * whole file in memory while it waits, ten of `upload_max_bytes` (10 MiB) about 100 MB; the next is
+ * refused at once with `RATE_LIMITED`. A constant, not a `settings` row: what one process can hold.
+ */
+export const PHOTO_TURNS_WAITING_MAX = 10;
+
+const SECOND_MS = 1000;
+
+/**
+ * Calls `over` once, the moment an image begun now passes `PHOTO_PROCESSING_TIMEOUT_SECONDS`, unless
+ * what it answers is called first (T081). It only tells: it stops nothing and gives no turn back,
+ * since a decode still running may still hold its memory (T073).
+ */
+export function onPhotoOverTime(over: () => void): () => void {
+  const timer = setTimeout(over, PHOTO_PROCESSING_TIMEOUT_SECONDS * SECOND_MS);
+  return () => clearTimeout(timer);
+}
+
 /** The settings key of the largest file accepted (SRS §3.14, NFR-SEC-9). */
 export const UPLOAD_MAX_BYTES_SETTING = 'upload_max_bytes';
 

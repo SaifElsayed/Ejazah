@@ -4,6 +4,10 @@
 // `RATE_LIMITED` and never takes a turn later. A turn is given back on every path: the work's
 // answer, its refusal (a `DomainError`), a thrown error, a synchronous throw.
 //
+// T081 (PR #119's review, round 1, Warning 1; the owner's decision of 2026-12-08): the line holds at
+// most `waitingMax`; the next is refused with `RATE_LIMITED` at once and never runs. The two refusals
+// carry the reason the log tells them apart by.
+//
 // The works here are promises the spec settles by hand, so "at once" and "in order" are read
 // exactly, never from timing; the wait runs on Vitest's fake timers.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,6 +15,7 @@ import { DomainError } from '../../platform/errors/domain-error.js';
 import { PhotoTurns } from './photo-turns.js';
 
 const WAIT_MS = 1000;
+const WAITING_MAX = 10;
 
 /** A work the spec settles by hand, recording when it started. */
 interface HeldWork {
@@ -53,7 +58,7 @@ afterEach(() => {
 
 describe('PhotoTurns (T073)', () => {
   it('never processes more than one photo together, and serves the waiting in order', async () => {
-    const turns = new PhotoTurns({ atOnce: 1, waitMs: WAIT_MS });
+    const turns = new PhotoTurns({ atOnce: 1, waitMs: WAIT_MS, waitingMax: WAITING_MAX });
     const log: string[] = [];
     const works = ['a', 'b', 'c', 'd', 'e'].map((name) => held(name, log));
     const answers = works.map(({ work }) => turns.take(work));
@@ -70,7 +75,7 @@ describe('PhotoTurns (T073)', () => {
   });
 
   it('processes up to its number together when it is more than one', async () => {
-    const turns = new PhotoTurns({ atOnce: 2, waitMs: WAIT_MS });
+    const turns = new PhotoTurns({ atOnce: 2, waitMs: WAIT_MS, waitingMax: WAITING_MAX });
     const log: string[] = [];
     const works = ['a', 'b', 'c'].map((name) => held(name, log));
     for (const { work } of works) void turns.take(work);
@@ -82,7 +87,7 @@ describe('PhotoTurns (T073)', () => {
   });
 
   it('refuses a request that waits past the set time with RATE_LIMITED, and never runs it later', async () => {
-    const turns = new PhotoTurns({ atOnce: 1, waitMs: WAIT_MS });
+    const turns = new PhotoTurns({ atOnce: 1, waitMs: WAIT_MS, waitingMax: WAITING_MAX });
     const log: string[] = [];
     const first = held('first', log);
     const late = held('late', log);
@@ -104,7 +109,7 @@ describe('PhotoTurns (T073)', () => {
   });
 
   it('gives the turn to the next still waiting, passing over one that timed out', async () => {
-    const turns = new PhotoTurns({ atOnce: 1, waitMs: WAIT_MS });
+    const turns = new PhotoTurns({ atOnce: 1, waitMs: WAIT_MS, waitingMax: WAITING_MAX });
     const log: string[] = [];
     const first = held('first', log);
     const early = held('early', log);
@@ -124,7 +129,7 @@ describe('PhotoTurns (T073)', () => {
   });
 
   it('does not let a newcomer go before the waiting when a turn is given back', async () => {
-    const turns = new PhotoTurns({ atOnce: 1, waitMs: WAIT_MS });
+    const turns = new PhotoTurns({ atOnce: 1, waitMs: WAIT_MS, waitingMax: WAITING_MAX });
     const log: string[] = [];
     const first = held('first', log);
     const waiting = held('waiting', log);
@@ -143,7 +148,7 @@ describe('PhotoTurns (T073)', () => {
   });
 
   it('gives the turn back when the work is refused, throws, or throws before its promise', async () => {
-    const turns = new PhotoTurns({ atOnce: 1, waitMs: WAIT_MS });
+    const turns = new PhotoTurns({ atOnce: 1, waitMs: WAIT_MS, waitingMax: WAITING_MAX });
     const log: string[] = [];
 
     const refused = held('refused', log);
@@ -172,8 +177,74 @@ describe('PhotoTurns (T073)', () => {
   });
 
   it('gives the turn back after a success, so the next is served at once', async () => {
-    const turns = new PhotoTurns({ atOnce: 1, waitMs: WAIT_MS });
+    const turns = new PhotoTurns({ atOnce: 1, waitMs: WAIT_MS, waitingMax: WAITING_MAX });
     await expect(turns.take(async () => 'one')).resolves.toBe('one');
     await expect(turns.take(async () => 'two')).resolves.toBe('two');
+  });
+});
+
+describe('the waiting line has a cap (T081)', () => {
+  /** `turns.take(work)`, its refusal kept for reading at once, with no wait. */
+  function taken(turns: PhotoTurns, { work }: HeldWork): { refused: unknown } {
+    const outcome: { refused: unknown } = { refused: undefined };
+    turns.take(work).catch((error: unknown) => {
+      outcome.refused = error;
+    });
+    return outcome;
+  }
+
+  it('refuses the one past the cap at once, RATE_LIMITED with the line full, and never runs it', async () => {
+    const turns = new PhotoTurns({ atOnce: 1, waitMs: WAIT_MS, waitingMax: 2 });
+    const log: string[] = [];
+    const works = ['running', 'first', 'second', 'past'].map((name) => held(name, log));
+    const outcomes = works.map((work) => taken(turns, work));
+    await flush();
+    expect(outcomes.map(({ refused }) => refused)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      expect.objectContaining({ code: 'RATE_LIMITED', reason: 'line_full' }),
+    ]);
+
+    for (const { finish } of works) {
+      finish();
+      await flush();
+    }
+    expect(log).toEqual(['running', 'first', 'second']);
+  });
+
+  it('takes another once one of the waiting has its turn', async () => {
+    const turns = new PhotoTurns({ atOnce: 1, waitMs: WAIT_MS, waitingMax: 1 });
+    const log: string[] = [];
+    const running = held('running', log);
+    const first = held('first', log);
+    const next = held('next', log);
+    taken(turns, running);
+    taken(turns, first);
+    running.finish();
+    await flush();
+
+    const outcome = taken(turns, next);
+    first.finish();
+    await flush();
+    expect(outcome.refused).toBeUndefined();
+    expect(log).toEqual(['running', 'first', 'next']);
+  });
+
+  it('takes another once one of the waiting has waited too long, which is told apart', async () => {
+    const turns = new PhotoTurns({ atOnce: 1, waitMs: WAIT_MS, waitingMax: 1 });
+    const log: string[] = [];
+    const running = held('running', log);
+    const next = held('next', log);
+    taken(turns, running);
+    const late = taken(turns, held('late', log));
+    await vi.advanceTimersByTimeAsync(WAIT_MS);
+    expect(late.refused).toMatchObject({ code: 'RATE_LIMITED', reason: 'waited_too_long' });
+
+    const outcome = taken(turns, next);
+    running.finish();
+    await flush();
+    expect(outcome.refused).toBeUndefined();
+    expect(log).toEqual(['running', 'next']);
   });
 });

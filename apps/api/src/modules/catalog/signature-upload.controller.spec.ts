@@ -22,7 +22,6 @@ import { createApplication } from '../../app.module.js';
 import { RateLimiter } from '../../platform/guards/rate-limit.guard.js';
 import {
   PHOTO_MAX_INPUT_PIXELS,
-  PHOTO_TURN_WAIT_MS,
   PHOTOS_PROCESSED_AT_ONCE,
   UPLOAD_RATE_LIMIT,
 } from '../../platform/guards/upload.middleware.js';
@@ -165,6 +164,9 @@ const signatures = {
   },
 };
 
+/** T081: a short wait and one place in the line, so a busy line refuses each way at once. */
+const turns = new PhotoTurns({ atOnce: PHOTOS_PROCESSED_AT_ONCE, waitMs: 250, waitingMax: 1 });
+
 let application: INestApplication;
 let origin: string;
 
@@ -185,7 +187,7 @@ beforeAll(async () => {
         guard: { settings, rateLimiter },
         log,
         signatures,
-        turns: new PhotoTurns({ atOnce: PHOTOS_PROCESSED_AT_ONCE, waitMs: PHOTO_TURN_WAIT_MS }),
+        turns,
       }),
     },
   });
@@ -321,6 +323,35 @@ describe('POST /uploads/signature (T003 of specs/005-certification)', () => {
     const lines = logged('A signature upload was refused');
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatchObject({ userId: TEACHER, errorCode: 'VALIDATION_FAILED' });
+    expect(lines[0]).not.toHaveProperty('reason');
     expect(records.join('\n')).not.toContain('secret-name');
+  });
+
+  it('tells a full line apart from a wait past its time in the log, the same answer to both (003:T081)', async () => {
+    let free: () => void = () => undefined;
+    const busy = turns.take(
+      () =>
+        new Promise<void>((resolve) => {
+          free = resolve;
+        }),
+    );
+    const responses = await Promise.all([
+      upload('t-approved', 'signature.png', 'image/png', PNG),
+      upload('t-approved', 'signature.png', 'image/png', PNG),
+    ]);
+    free();
+    await busy;
+    for (const response of responses) {
+      expect(response.status).toBe(429);
+      await expect(response.json()).resolves.toMatchObject({ error: { code: 'RATE_LIMITED' } });
+    }
+    const refused = logged('A signature upload was refused');
+    expect(refused.map(({ userId, errorCode, reason }) => ({ userId, errorCode, reason }))).toEqual(
+      [
+        { userId: TEACHER, errorCode: 'RATE_LIMITED', reason: 'line_full' },
+        { userId: TEACHER, errorCode: 'RATE_LIMITED', reason: 'waited_too_long' },
+      ],
+    );
+    expect(replaced).toEqual([]);
   });
 });

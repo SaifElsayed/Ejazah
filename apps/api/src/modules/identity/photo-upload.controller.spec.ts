@@ -13,23 +13,35 @@
 // route's decode is the one pipeline built with `limitInputPixels`, and its `toBuffer` is counted
 // while it runs, after a pause the spec sets so that uploads sent together would overlap without
 // the turns. The order and the release on each path are `photo-turns.spec.ts`'s.
+//
+// T081 (the owner's decisions of 2026-12-08): `sharp` is asked to stop an image at
+// `PHOTO_PROCESSING_TIMEOUT_SECONDS`; an image past it writes one error line of its size and type and
+// keeps its turn; a decode that ends as `sharp`'s timeout ends one gives its turn back. Here the decode
+// is the spec's own (`decodes.hold`): `.timeout` was measured not to stop every real one (the note
+// under T081), and nothing here says it does. The route's refusals are told apart in its log.
 import { setTimeout as sleep } from 'node:timers/promises';
 import { crc32, deflateSync } from 'node:zlib';
 import type { INestApplication } from '@nestjs/common';
 import sharp from 'sharp';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApplication } from '../../app.module.js';
 import { RateLimiter } from '../../platform/guards/rate-limit.guard.js';
 import {
   PHOTO_MAX_INPUT_PIXELS,
+  PHOTO_PROCESSING_TIMEOUT_SECONDS,
   PHOTO_TURN_WAIT_MS,
+  PHOTO_TURNS_WAITING_MAX,
   PHOTOS_PROCESSED_AT_ONCE,
 } from '../../platform/guards/upload.middleware.js';
 import { createLogger } from '../../platform/logging/logger.js';
 import { SettingError, type SettingsReader } from '../../platform/settings/settings-reader.js';
 import type { UserSession } from '../../surfaces/context.js';
 import { multipart, pdfBytes, storageStub } from '../../surfaces/upload-fixtures.js';
-import { PHOTOS_UPLOAD_PATH, photoUploadRoute } from './photo-upload.controller.js';
+import {
+  PHOTOS_UPLOAD_PATH,
+  photoUploadRoute,
+  withoutMetadata,
+} from './photo-upload.controller.js';
 import { PhotoTurns } from './photo-turns.js';
 import {
   unusedAdminServices,
@@ -47,7 +59,16 @@ import {
 } from '../../surfaces/services.fixtures.js';
 
 /** The route's decodes: how many run now, the most that ran together, and how many ever began. */
-const decodes = vi.hoisted(() => ({ running: 0, most: 0, began: 0, pauseMs: 0 }));
+const decodes = vi.hoisted(() => ({
+  running: 0,
+  most: 0,
+  began: 0,
+  pauseMs: 0,
+  /** T081: in place of the real decode, when the spec sets one. */
+  hold: undefined as Promise<Buffer> | undefined,
+  /** T081: what each decode asked of `sharp`'s `.timeout`. */
+  timeouts: [] as unknown[],
+}));
 
 vi.mock('sharp', async (importOriginal) => {
   const real = (await importOriginal<typeof import('sharp')>()).default;
@@ -56,12 +77,18 @@ vi.mock('sharp', async (importOriginal) => {
     const [, options] = args;
     if (typeof options === 'object' && options !== null && 'limitInputPixels' in options) {
       const toBuffer = instance.toBuffer.bind(instance) as () => Promise<Buffer>;
+      const timeout = instance.timeout.bind(instance);
       Object.assign(instance, {
+        timeout: (asked: Parameters<typeof timeout>[0]) => {
+          decodes.timeouts.push(asked);
+          return timeout(asked);
+        },
         toBuffer: async () => {
           decodes.running += 1;
           decodes.began += 1;
           decodes.most = Math.max(decodes.most, decodes.running);
           try {
+            if (decodes.hold !== undefined) return await decodes.hold;
             await new Promise((resolve) => setTimeout(resolve, decodes.pauseMs));
             return await toBuffer();
           } finally {
@@ -470,7 +497,11 @@ describe('POST /uploads/photos processes one photo at a time (T073)', () => {
   beforeAll(async () => {
     // Turns whose wait is far shorter than one decode, so the second of two uploads times out.
     timed = await start(
-      new PhotoTurns({ atOnce: PHOTOS_PROCESSED_AT_ONCE, waitMs: SHORT_WAIT_MS }),
+      new PhotoTurns({
+        atOnce: PHOTOS_PROCESSED_AT_ONCE,
+        waitMs: SHORT_WAIT_MS,
+        waitingMax: PHOTO_TURNS_WAITING_MAX,
+      }),
     );
   });
 
@@ -480,7 +511,7 @@ describe('POST /uploads/photos processes one photo at a time (T073)', () => {
   });
 
   beforeEach(() => {
-    Object.assign(decodes, { running: 0, most: 0, began: 0, pauseMs: PAUSE_MS });
+    Object.assign(decodes, { running: 0, most: 0, began: 0, pauseMs: PAUSE_MS, hold: undefined });
   });
 
   it("is one at once in a process, with a set wait (the owner's decision of 2026-11-02)", () => {
@@ -535,5 +566,218 @@ describe('POST /uploads/photos processes one photo at a time (T073)', () => {
     );
     expect(unreadable.status).toBe(400);
     expect((await upload(await jpeg(), 't-a', 'me.jpg', timed.origin)).status).toBe(201);
+  });
+});
+
+/** A decode the spec settles by hand. */
+function heldDecode(): { finish: (bytes: Buffer) => void; fail: (error: Error) => void } {
+  let finish: (bytes: Buffer) => void = () => undefined;
+  let fail: (error: Error) => void = () => undefined;
+  decodes.hold = new Promise<Buffer>((resolve, reject) => {
+    finish = resolve;
+    fail = reject;
+  });
+  // Settled before the route reads it, or never: not an unhandled rejection either way.
+  decodes.hold.catch(() => undefined);
+  return { finish, fail };
+}
+
+/** Real turns of the event loop, the timers being the spec's, until a decode has begun. */
+async function decodeBegan(): Promise<void> {
+  while (decodes.began === 0) await new Promise((resolve) => setImmediate(resolve));
+}
+
+/** What `sharp`'s own timeout rejects with (libvips' words, `src/common.cc`). */
+const stoppedOnTime = () => new Error('timeout: 40% complete');
+
+describe('an image processed past its time limit (T081)', () => {
+  const LIMIT_MS = PHOTO_PROCESSING_TIMEOUT_SECONDS * 1000;
+  let errors: { fields: object; message: string }[];
+  const errorLog = {
+    error: (fields: object, message: string) => void errors.push({ fields, message }),
+  };
+  const oneAtATime = () =>
+    new PhotoTurns({ atOnce: 1, waitMs: 10 * LIMIT_MS, waitingMax: PHOTO_TURNS_WAITING_MAX });
+
+  beforeEach(() => {
+    errors = [];
+    Object.assign(decodes, { running: 0, most: 0, began: 0, pauseMs: 0, hold: undefined });
+    decodes.timeouts = [];
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    decodes.hold = undefined;
+  });
+
+  it('is ten seconds, with ten waiting at most (the owner’s decision of 2026-12-08)', () => {
+    expect(PHOTO_PROCESSING_TIMEOUT_SECONDS).toBe(10);
+    expect(PHOTO_TURNS_WAITING_MAX).toBe(10);
+  });
+
+  it('asks sharp to stop the image there', async () => {
+    await withoutMetadata('image/jpeg', await jpeg(), errorLog);
+    await withoutMetadata('image/png', await png(), errorLog);
+    expect(decodes.timeouts).toEqual([
+      { seconds: PHOTO_PROCESSING_TIMEOUT_SECONDS },
+      { seconds: PHOTO_PROCESSING_TIMEOUT_SECONDS },
+    ]);
+  });
+
+  it('writes one error line of its size and type as it passes the limit, though nothing stops it, and keeps its turn', async () => {
+    const bytes = await jpeg();
+    heldDecode();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const turns = oneAtATime();
+    void turns.take(() => withoutMetadata('image/jpeg', bytes, errorLog));
+    let next = 'waiting';
+    void turns.take(async () => {
+      next = 'started';
+    });
+    await decodeBegan();
+
+    await vi.advanceTimersByTimeAsync(LIMIT_MS - 1);
+    expect(errors).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    const line = {
+      fields: { bytes: bytes.byteLength, type: 'image/jpeg', reason: 'processing_over_time' },
+      message: 'An image is still being processed past its time limit',
+    };
+    expect(errors).toEqual([line]);
+
+    await vi.advanceTimersByTimeAsync(5 * LIMIT_MS);
+    expect(errors).toEqual([line]);
+    expect(next).toBe('waiting');
+  });
+
+  it('gives the turn back once the decode ends as sharp’s timeout ends one, refused as an unreadable image', async () => {
+    const bytes = await jpeg();
+    const decode = heldDecode();
+    const turns = oneAtATime();
+    const refused = turns.take(() => withoutMetadata('image/jpeg', bytes, errorLog));
+    const next = turns.take(async () => 'served');
+    await decodeBegan();
+    decode.fail(stoppedOnTime());
+    await expect(refused).rejects.toMatchObject({
+      code: 'VALIDATION_FAILED',
+      message: 'The image cannot be read.',
+      reason: 'processing_timed_out',
+    });
+    await expect(next).resolves.toBe('served');
+  });
+
+  it('writes no line for an image that ends in time, stored or refused', async () => {
+    const bytes = await jpeg();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    for (const end of ['stored', 'refused'] as const) {
+      decodes.began = 0;
+      const decode = heldDecode();
+      const processed = withoutMetadata('image/jpeg', bytes, errorLog).catch(() => undefined);
+      await decodeBegan();
+      await vi.advanceTimersByTimeAsync(LIMIT_MS - 1);
+      if (end === 'stored') decode.finish(bytes);
+      else decode.fail(new Error('VipsJpeg: premature end of JPEG image'));
+      await processed;
+      await vi.advanceTimersByTimeAsync(LIMIT_MS);
+    }
+    expect(errors).toEqual([]);
+  });
+
+  it('is what POST /uploads/photos logs', async () => {
+    const bytes = await jpeg();
+    const decode = heldDecode();
+    lines.length = 0;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const response = upload(bytes, 't-a', 'secret-name.jpg');
+    await decodeBegan();
+    await vi.advanceTimersByTimeAsync(LIMIT_MS);
+    vi.useRealTimers();
+    decode.finish(bytes);
+    expect((await response).status).toBe(201);
+    const over = lines
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter(({ level }) => level === 'error' || level === 50);
+    expect(over).toHaveLength(1);
+    expect(over[0]).toMatchObject({
+      bytes: bytes.byteLength,
+      type: 'image/jpeg',
+      reason: 'processing_over_time',
+    });
+    expect(lines.join('\n')).not.toContain('secret-name');
+  });
+});
+
+describe('POST /uploads/photos logs each refusal, its reason told apart (T081)', () => {
+  const SHORT_WAIT_MS = 40;
+
+  beforeEach(() => {
+    lines.length = 0;
+    Object.assign(decodes, { running: 0, most: 0, began: 0, pauseMs: 0, hold: undefined });
+  });
+
+  afterEach(() => {
+    decodes.hold = undefined;
+  });
+
+  /** The refusals logged, each by what it carries of ids and codes. */
+  const refusals = () =>
+    lines
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter(({ msg }) => msg === 'A photo upload was refused')
+      .map(({ userId, errorCode, reason }) => ({ userId, errorCode, reason }));
+
+  /** One upload to a route whose line is `turns`, one image already in its turn. */
+  async function whileBusy(waitingMax: number): Promise<Response> {
+    const turns = new PhotoTurns({ atOnce: 1, waitMs: SHORT_WAIT_MS, waitingMax });
+    const started = await start(turns);
+    let free: () => void = () => undefined;
+    const busy = turns.take(
+      () =>
+        new Promise<void>((resolve) => {
+          free = resolve;
+        }),
+    );
+    try {
+      return await upload(await jpeg(), 't-a', 'secret-name.jpg', started.origin);
+    } finally {
+      free();
+      await busy;
+      await started.application.close();
+    }
+  }
+
+  it.each([
+    ['a full line', 0, 'line_full'],
+    ['a wait past its time', 1, 'waited_too_long'],
+  ])('%s', async (_name, waitingMax, reason) => {
+    const response = await whileBusy(waitingMax);
+    expect(response.status).toBe(429);
+    expect(response.headers.get('retry-after')).toBeNull();
+    await expect(response.json()).resolves.toEqual({
+      error: {
+        code: 'RATE_LIMITED',
+        message: 'Too many photos are being processed. Try again shortly.',
+      },
+    });
+    expect(refusals()).toEqual([{ userId: ACTIVE, errorCode: 'RATE_LIMITED', reason }]);
+    expect(lines.join('\n')).not.toContain('secret-name');
+  });
+
+  it.each([
+    ['a processing that timed out', stoppedOnTime(), 'processing_timed_out'],
+    [
+      'an image that cannot be read, with no reason',
+      new Error('VipsJpeg: premature end'),
+      undefined,
+    ],
+  ])('%s', async (_name, error, reason) => {
+    heldDecode().fail(error);
+    const response = await upload(await jpeg(), 't-a', 'secret-name.jpg');
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: { code: 'VALIDATION_FAILED', message: 'The image cannot be read.' },
+    });
+    expect(refusals()).toEqual([{ userId: ACTIVE, errorCode: 'VALIDATION_FAILED', reason }]);
+    expect(lines.join('\n')).not.toContain('secret-name');
   });
 });

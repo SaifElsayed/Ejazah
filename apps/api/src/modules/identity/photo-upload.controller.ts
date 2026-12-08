@@ -23,21 +23,36 @@
 // waiting longer than `PHOTO_TURN_WAIT_MS` for its turn is refused with `RATE_LIMITED`, before
 // anything is stored. `sharp`'s operation cache is off for the process, set here, the one place
 // that uses `sharp`: a photo is processed once, so a cached one only holds memory.
+//
+// T081 (PR #119's review; the owner's decisions of 2026-12-08): `sharp` is asked to stop an image at
+// `PHOTO_PROCESSING_TIMEOUT_SECONDS`, refused `VALIDATION_FAILED` as an unreadable one is, and its
+// turn given back. An image still running then writes one error line of its size and type, though
+// `sharp` may never stop it (the note under T081); the turn stays with it, since it may still hold its
+// memory. A refused upload writes one info line: the uploader, the code, and which of the line's and
+// the time's refusals it was (`imageRefusalFields`).
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import {
+  onPhotoOverTime,
   PHOTO_MAX_INPUT_PIXELS,
+  PHOTO_PROCESSING_TIMEOUT_SECONDS,
   PHOTO_TURN_WAIT_MS,
+  PHOTO_TURNS_WAITING_MAX,
   PHOTOS_PROCESSED_AT_ONCE,
   type SniffedType,
 } from '../../platform/guards/upload.middleware.js';
+import type { Logger } from '../../platform/logging/logger.js';
 import type { StoragePort } from '../../platform/ports/storage/storage.port.js';
 import { DOCUMENT_LINK_TTL_SETTING, documentLinkTtl } from '../../platform/settings/keys.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import type { NodeHandler } from '../../platform/web/route.js';
-import { uploadRoute, type UploadRouteDependencies } from '../../surfaces/upload-route.js';
-import { PhotoTurns } from './photo-turns.js';
+import {
+  type RefusedUpload,
+  uploadRoute,
+  type UploadRouteDependencies,
+} from '../../surfaces/upload-route.js';
+import { imageRefusalFields, ImageRefusedError, PhotoTurns } from './photo-turns.js';
 
 sharp.cache(false);
 
@@ -58,12 +73,40 @@ export interface PhotoUploadDependencies extends UploadRouteDependencies {
   readonly turns?: PhotoTurns;
 }
 
+/** libvips' words for a pipeline `sharp`'s `.timeout` stopped (`sharp`, `src/common.cc`). */
+const STOPPED_ON_TIME = /\btimeout: \d+% complete/;
+
 function unreadable(cause: unknown): DomainError {
-  return new DomainError('VALIDATION_FAILED', 'The image cannot be read.', { cause });
+  const message = 'The image cannot be read.';
+  if (cause instanceof Error && STOPPED_ON_TIME.test(cause.message)) {
+    return new ImageRefusedError('VALIDATION_FAILED', message, 'processing_timed_out', { cause });
+  }
+  return new DomainError('VALIDATION_FAILED', message, { cause });
 }
 
-/** The photo upright, re-encoded in its own type, with no metadata (T145). */
-export async function withoutMetadata(type: SniffedType, bytes: Buffer): Promise<Buffer> {
+/**
+ * The photo upright, re-encoded in its own type, with no metadata (T145). Past its time, one error
+ * line of its size and type, written once and only written (T081).
+ */
+export async function withoutMetadata(
+  type: SniffedType,
+  bytes: Buffer,
+  log: Pick<Logger, 'error'>,
+): Promise<Buffer> {
+  const ended = onPhotoOverTime(() => {
+    log.error(
+      { bytes: bytes.byteLength, type, reason: 'processing_over_time' },
+      'An image is still being processed past its time limit',
+    );
+  });
+  try {
+    return await stripped(type, bytes);
+  } finally {
+    ended();
+  }
+}
+
+async function stripped(type: SniffedType, bytes: Buffer): Promise<Buffer> {
   const { width, height } = await sharp(bytes)
     .metadata()
     .catch((error: unknown) => {
@@ -72,7 +115,9 @@ export async function withoutMetadata(type: SniffedType, bytes: Buffer): Promise
   if (width * height > PHOTO_MAX_INPUT_PIXELS) {
     throw new DomainError('VALIDATION_FAILED', 'The image has more pixels than allowed.');
   }
-  const upright = sharp(bytes, { limitInputPixels: PHOTO_MAX_INPUT_PIXELS }).rotate();
+  const upright = sharp(bytes, { limitInputPixels: PHOTO_MAX_INPUT_PIXELS })
+    .timeout({ seconds: PHOTO_PROCESSING_TIMEOUT_SECONDS })
+    .rotate();
   return (type === 'image/png' ? upright.png() : upright.jpeg())
     .toBuffer()
     .catch((error: unknown) => {
@@ -80,19 +125,29 @@ export async function withoutMetadata(type: SniffedType, bytes: Buffer): Promise
     });
 }
 
+/** One line per refused upload: the uploader, the code and its reason (T081). */
+function logRefusal(error: unknown, { uploader, log }: RefusedUpload): void {
+  log.info({ userId: uploader.userId, ...imageRefusalFields(error) }, 'A photo upload was refused');
+}
+
 export function photoUploadRoute({
   storage,
   settings,
   users,
-  turns = new PhotoTurns({ atOnce: PHOTOS_PROCESSED_AT_ONCE, waitMs: PHOTO_TURN_WAIT_MS }),
+  turns = new PhotoTurns({
+    atOnce: PHOTOS_PROCESSED_AT_ONCE,
+    waitMs: PHOTO_TURN_WAIT_MS,
+    waitingMax: PHOTO_TURNS_WAITING_MAX,
+  }),
   ...dependencies
 }: PhotoUploadDependencies): NodeHandler {
   const { log } = dependencies;
   return uploadRoute(dependencies, {
     kindOf: () => 'photo' as const,
     refuses: ['suspended', 'banned'],
+    refused: logRefusal,
     handle: async ({ uploader, type, bytes }) => {
-      const stored = await turns.take(() => withoutMetadata(type, bytes));
+      const stored = await turns.take(() => withoutMetadata(type, bytes, log));
       const extension = type === 'image/png' ? 'png' : 'jpg';
       const key = `photos/${uploader.userId}/${randomUUID()}.${extension}`;
       await storage.put(key, stored, type);
