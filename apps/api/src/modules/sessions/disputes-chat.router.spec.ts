@@ -4,6 +4,9 @@
 // service's refusal (`CONFLICT` once the dispute is not open, `NOT_FOUND`) recording nothing; refused
 // to an anonymous caller and an unverified second factor, reaching and writing nothing. What it does
 // is `dispute-matter.service.spec.ts`' and `chat/dispute-chat.spec.ts`'.
+//
+// T088 (SRS FR-SESS-13 as amended, DEC-129): `disputes.chatFileLink` as it is served, the same way: one
+// link per press, each audited `chat.file_view` on the enrollment with the `messageId`.
 import { describe, expect, it } from 'vitest';
 
 import { DomainError } from '../../platform/errors/domain-error.js';
@@ -36,6 +39,8 @@ const PAGE = {
   nextCursor: MESSAGE,
 };
 
+const LINK = { url: 'https://storage.invalid/signed', expiresAt: '2026-12-08T10:05:00.000Z' };
+
 function surface(page: unknown = PAGE) {
   const reached: unknown[][] = [];
   const contexts = adminContextsOver({
@@ -50,6 +55,19 @@ function surface(page: unknown = PAGE) {
         }
         if (input.disputeId === MISSING) throw new DomainError('NOT_FOUND');
         return { enrollmentId: ENROLLMENT, page: page as typeof PAGE };
+      },
+      chatFileLink: async (_tx, adminId, input) => {
+        reached.push(['chatFileLink', adminId, input]);
+        if (input.disputeId === CLOSED) {
+          throw new DomainError('CONFLICT', undefined, {
+            details: [{ path: 'cause', code: 'not_open' }],
+          });
+        }
+        if (input.disputeId === MISSING) throw new DomainError('NOT_FOUND');
+        return {
+          enrollmentId: ENROLLMENT,
+          link: { ...LINK, attachmentKey: 'chat/x.pdf' } as typeof LINK,
+        };
       },
     },
   });
@@ -122,6 +140,55 @@ describe('disputes.chat (FR-475)', () => {
   ] as const)('%s is refused, reaching and writing nothing', async (_name, session, code) => {
     const { as, written, reached } = surface();
     expect(await codeOf(as(session).disputes.chat({ disputeId: DISPUTE }))).toBe(code);
+    expect(reached).toEqual([]);
+    expect(written).toEqual([]);
+  });
+});
+
+describe('disputes.chatFileLink (T088; SRS FR-SESS-13 as amended)', () => {
+  const asking = { disputeId: DISPUTE, messageId: MESSAGE };
+
+  it('answers one link per press, each audited chat.file_view on the enrollment with the messageId', async () => {
+    const { as, written, reached } = surface();
+    expect(await as(VERIFIED).disputes.chatFileLink(asking)).toEqual(LINK);
+    expect(await as(VERIFIED).disputes.chatFileLink(asking)).toEqual(LINK);
+    expect(reached).toEqual([
+      ['chatFileLink', SPEC_ADMIN, asking],
+      ['chatFileLink', SPEC_ADMIN, asking],
+    ]);
+    const entry = {
+      adminId: SPEC_ADMIN,
+      action: 'chat.file_view',
+      targetType: 'enrollment',
+      targetId: ENROLLMENT,
+      after: { messageId: MESSAGE },
+    };
+    expect(written).toEqual([entry, entry]);
+  });
+
+  it.each([
+    ['once the dispute is not open', CLOSED, 'CONFLICT'],
+    ['no dispute', MISSING, 'NOT_FOUND'],
+  ])('%s: refused, nothing audited', async (_name, disputeId, code) => {
+    const { as, written } = surface();
+    expect(await codeOf(as(VERIFIED).disputes.chatFileLink({ ...asking, disputeId }))).toBe(code);
+    expect(written).toEqual([]);
+  });
+
+  it('a message that is not an id is refused by the input schema, reaching nothing', async () => {
+    const { as, reached } = surface();
+    expect(
+      await codeOf(as(VERIFIED).disputes.chatFileLink({ ...asking, messageId: 'chat/x.pdf' })),
+    ).toBe('VALIDATION_FAILED');
+    expect(reached).toEqual([]);
+  });
+
+  it.each([
+    ['an anonymous caller', null, 'UNAUTHENTICATED'],
+    ['an unverified second factor', { ...VERIFIED, mfaVerified: false }, 'MFA_REQUIRED'],
+  ] as const)('%s is refused, reaching and writing nothing', async (_name, session, code) => {
+    const { as, written, reached } = surface();
+    expect(await codeOf(as(session).disputes.chatFileLink(asking))).toBe(code);
     expect(reached).toEqual([]);
     expect(written).toEqual([]);
   });

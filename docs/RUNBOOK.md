@@ -206,7 +206,9 @@ close's commit:
    keep-alive while sharing), each with a link to a short video of the steps
    in the app, filmed on the phones day.
 9. Play Console, Data safety: «Crash logs» and «Diagnostics» collected (Sentry,
-   tied to the account's id), and «encrypted in transit: yes».
+   tied to the account's id), «Photos» and «Files and docs» collected (the
+   profile photo, and what is sent in the chat; SRS DEC-129), and «encrypted in
+   transit: yes».
 10. If the target audience includes ages under 13: Sentry's and Firebase's
     SDKs checked against the Families policy's self-certified SDKs first.
 11. The version code's row above, and the tag `android-vc-1` after the

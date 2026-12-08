@@ -76,6 +76,8 @@ export const iconNames = [
   'ellipsis-vertical',
   'bell-off',
   'link',
+  'camera',
+  'image',
 ] as const;
 
 export type IconName = (typeof iconNames)[number];

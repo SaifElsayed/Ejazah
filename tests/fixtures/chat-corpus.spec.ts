@@ -1,23 +1,25 @@
-// T038 of specs/004-sessions — R-SEC-5's CI test over the chat corpus (SC-408; FR-489, FR-490;
-// R-SEC-4; research R-314; the notes under T038): every image is refused, by its content or by its
-// name, and every allowed document is accepted, each file taken through the `chat` kind as the
-// route takes it: the content decided as it streams, then the name.
+// T086 of specs/004-sessions — the chat corpus (SC-408; FR-489, FR-490 as amended on 2026-12-08;
+// R-SEC-4; ADR 0029): every file is taken, and kept under the type its content decides, whatever its
+// name; each JPEG and PNG among them without its metadata. Until that day it was T038's test of
+// R-SEC-5, the ban on images, which ADR 0029 supersedes. Each file goes as the route takes it: its
+// type decided as it streams, then made the file the chat stores (`chatFileOf`).
 //
-// The corpus is `tests/fixtures/chat-corpus/`, its expected outcome per file in `corpus.json`: every
-// image type the sniffer names, an image renamed `.pdf` or `.txt`, a PDF renamed `.png`, a text file
-// with a binary byte, an SVG renamed `.txt` and one named `.svg` (the owner's Q1 (a)), and a PDF and
-// two UTF-8 text files. A file not in the manifest, or a manifest line with no file, fails the spec;
-// so does an image type the sniffer names that no corpus file is (checked at compile time too).
+// The corpus is `tests/fixtures/chat-corpus/`, what each file is stored as in `corpus.json`: a PDF, a
+// JPEG carrying a GPS position and a PNG carrying a text chunk, each also under another type's name;
+// every other image type the sniffer names; an SVG and an HTML page, each also under another name;
+// text, text with a binary byte, a ZIP container and a video. A file not in the manifest, or a
+// manifest line with no file, fails the spec; so does an image type the sniffer names that no corpus
+// file is (checked at compile time too).
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { type ChatFile, chatFileOf } from '../../apps/api/src/modules/chat/index.js';
+import { PhotoTurns } from '../../apps/api/src/modules/identity/index.js';
 import {
   acceptUploadOfKind,
-  type AttachmentRefusal,
-  AttachmentRefusedError,
-  refuseImageFilename,
+  type ChatFileType,
   type SniffedType,
   sniffContentType,
   type UploadGuard,
@@ -28,8 +30,7 @@ const CORPUS = join(__dirname, 'chat-corpus');
 const MANIFEST = 'corpus.json';
 const NOT_FILES = new Set([MANIFEST, '.gitattributes']);
 
-type Expected =
-  { readonly refused: AttachmentRefusal } | { readonly accepted: 'application/pdf' | 'text/plain' };
+type Expected = Pick<ChatFile, 'type' | 'extension'>;
 
 const manifest = JSON.parse(readFileSync(join(CORPUS, MANIFEST), 'utf8')) as Record<
   string,
@@ -52,64 +53,74 @@ const IMAGE_TYPES = [
 type Unlisted = Exclude<Exclude<SniffedType, 'application/pdf'>, (typeof IMAGE_TYPES)[number]>;
 const everyImageListed: [Unlisted] extends [never] ? true : never = true;
 
+/** What the corpus's JPEG and PNG carry of where they were taken. */
+const METADATA = 'CorpusDatum';
+
 const guard: UploadGuard = {
   settings: {
     read: async (_key, schema) => schema.parse(1_048_576),
   },
   rateLimiter: { check: async () => undefined } as unknown as RateLimiter,
 };
+const turns = new PhotoTurns({ atOnce: 1, waitMs: 5000, waitingMax: 10 });
 
-/** The file as the route decides it: the content as it streams, then the name. */
-async function outcomeOf(name: string, data: Buffer): Promise<Expected> {
-  try {
-    const upload = await acceptUploadOfKind(guard, {
-      kind: 'chat',
-      uploaderId: '0199d0a0-0000-7000-8000-000000000001',
-      body: (async function* () {
-        for (let start = 0; start < data.byteLength; start += 16) {
-          yield data.subarray(start, start + 16);
-        }
-      })(),
-    });
-    for await (const _chunk of upload.body) {
-      // Read to the end: the text check runs as the stream passes.
-    }
-    refuseImageFilename(name);
-    if (upload.type !== 'application/pdf' && upload.type !== 'text/plain') {
-      throw new Error(`the chat kind admitted ${upload.type}`);
-    }
-    return { accepted: upload.type };
-  } catch (error: unknown) {
-    if (error instanceof AttachmentRefusedError) return { refused: error.refusal };
-    throw error;
-  }
+const bytesOf = (name: string): Buffer => readFileSync(join(CORPUS, name));
+
+/** The file as the route takes it: its type decided as it streams, then made the one it stores. */
+async function storedOf(name: string): Promise<ChatFile> {
+  const data = bytesOf(name);
+  const upload = await acceptUploadOfKind(guard, {
+    kind: 'chat',
+    uploaderId: '0199d0a0-0000-7000-8000-000000000001',
+    body: (async function* () {
+      for (let start = 0; start < data.byteLength; start += 16) {
+        yield data.subarray(start, start + 16);
+      }
+    })(),
+  });
+  const received: Uint8Array[] = [];
+  for await (const chunk of upload.body) received.push(chunk);
+  return chatFileOf(
+    // The guard admits for the chat kind only its own types.
+    { type: upload.type as ChatFileType, bytes: Buffer.concat(received), filename: name },
+    { turns, log: { error: () => undefined } },
+  );
 }
 
 const files = readdirSync(CORPUS).filter((name) => !NOT_FILES.has(name));
 
-describe('the chat corpus (T038, R-SEC-5, SC-408)', () => {
+describe('the chat corpus (T086, R-SEC-4, SC-408)', () => {
   it('lists every file of the corpus, and nothing else', () => {
     expect(everyImageListed).toBe(true);
     expect([...files].sort()).toEqual(Object.keys(manifest).sort());
   });
 
   it('holds a file of every image type the sniffer names', () => {
-    const sniffed = new Set(
-      files.map((name) => sniffContentType(readFileSync(join(CORPUS, name)).subarray(0, 64))),
-    );
+    const sniffed = new Set(files.map((name) => sniffContentType(bytesOf(name).subarray(0, 64))));
     for (const type of IMAGE_TYPES) expect(sniffed, type).toContain(type);
   });
 
-  it('refuses every image by its content or its name, and accepts every allowed document', async () => {
+  it('takes every file, each kept under the type its content decides', async () => {
     const outcomes: Record<string, Expected> = {};
     for (const name of files) {
-      outcomes[name] = await outcomeOf(name, readFileSync(join(CORPUS, name)));
+      const { type, extension } = await storedOf(name);
+      outcomes[name] = { type, extension };
     }
     expect(outcomes).toEqual(manifest);
-    const images = files.filter((name) => {
-      const head = readFileSync(join(CORPUS, name)).subarray(0, 64);
-      return (IMAGE_TYPES as readonly (SniffedType | undefined)[]).includes(sniffContentType(head));
-    });
-    for (const name of images) expect(outcomes[name], name).toHaveProperty('refused');
+  });
+
+  it('stores a JPEG and a PNG without their metadata, and every other file as it was sent', async () => {
+    let cleaned = 0;
+    for (const name of files) {
+      const { type, bytes } = await storedOf(name);
+      if (type === 'image/jpeg' || type === 'image/png') {
+        expect(bytesOf(name).includes(METADATA), name).toBe(true);
+        expect(bytes.includes(METADATA), name).toBe(false);
+        cleaned += 1;
+      } else {
+        expect(bytes.equals(bytesOf(name)), name).toBe(true);
+      }
+    }
+    expect(cleaned).toBe(4);
   });
 });

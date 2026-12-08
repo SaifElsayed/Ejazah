@@ -42,6 +42,21 @@ export const chatFailure = chatFailureIn({
   notFound: 'admin.disputes.chat.notFound',
 });
 
+/** T088: a chat file's link refused: the matter closed, in the chat's words; the file gone; or any other. */
+export function chatFileFailure(
+  error: unknown,
+  failureOf: (error: unknown) => ErrorMessage,
+): ErrorMessage {
+  switch (errorCodeOf(error)) {
+    case 'CONFLICT':
+      return failureOf(error);
+    case 'NOT_FOUND':
+      return { key: 'admin.disputes.chat.fileNotFound' };
+    default:
+      return errorMessageKey(error, 'admin.dialogs.submitError');
+  }
+}
+
 /**
  * The standing move a `party_*` ruling asks, refused by `StandingService` (Q3 (a)): `CONFLICT`
  * naming the party's account status (`studentUserId`, `teacherUserId`) or, for an active teacher,

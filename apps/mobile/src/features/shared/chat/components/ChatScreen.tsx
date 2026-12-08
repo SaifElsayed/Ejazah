@@ -4,7 +4,8 @@
 // person's own at the end, with its day and time in the viewer's zone; a document as its name and
 // its type, opened through its signed link; a purged message as its side, its time and the words
 // that it was deleted, never a body (FR-492); the older pages on the person's ask. While the
-// enrollment is confirmed the composer: a text and a document (PDF or plain text). Once it has
+// enrollment is confirmed the composer: a text, and a file of any type (T087): the clip opens a sheet,
+// «الكاميرا» and «الملفات», and is not drawn while the attachments switch is off. Once it has
 // ended the words that the chat is read-only, and no composer (FR-488); the server refuses a send
 // all the same (`CHAT_CLOSED`, R-MOBILE-13). What is shown and sent is the hooks' (`api.ts`);
 // this file renders.
@@ -25,12 +26,13 @@ import {
   IconButton,
   Input,
   NavHeader,
+  Sheet,
   Spinner,
   Text,
 } from '../../../../design/primitives';
 import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
-import { useT } from '../../../../i18n';
+import { type MessageKey, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import type { ErrorMessage } from '../../../../lib/error-message';
 import { useFormatters } from '../../../../lib/formatters';
@@ -40,11 +42,13 @@ import { LoadError, NotLoaded } from '../../states';
 import {
   type ChatPages,
   useChatAttach,
+  useChatAttachmentsOn,
   useChatPages,
   useChatSend,
   useOpenAttachment,
 } from '../api';
 import { chatWritable } from '../messages';
+import type { ChatFileSource } from '../pick';
 
 export interface ChatScreenProps {
   readonly enrollmentId: string;
@@ -199,6 +203,13 @@ function Older({ pages }: { readonly pages: ChatPages }) {
   );
 }
 
+/** What a file's row says it is (T087): every other type, plain text included, is «ملف». */
+const KIND: Partial<Record<NonNullable<ChatMessage['attachment']>['mime'], MessageKey>> = {
+  'application/pdf': 'chat.pdf',
+  'image/jpeg': 'chat.thread.image',
+  'image/png': 'chat.thread.image',
+};
+
 /** One message on its side: the person's own at the end, the counterparty's at the start. */
 function Bubble({
   message,
@@ -230,7 +241,7 @@ function Bubble({
         {purged || attachment === undefined ? null : (
           <FileRow
             name={attachment.filename}
-            meta={attachment.mime === 'application/pdf' ? t('chat.pdf') : t('chat.thread.textFile')}
+            meta={t(KIND[attachment.mime] ?? 'chat.thread.file')}
             action={{
               icon: { name: 'external-link' },
               accessibilityLabel: t('chat.thread.openFile'),
@@ -249,15 +260,21 @@ function Bubble({
   );
 }
 
-/** A text and a document: the field keeps its text until it has gone. */
+/** A text and a file: the field keeps its text until it has gone. */
 function Composer({ enrollmentId }: { readonly enrollmentId: string }) {
   const t = useT();
   const [draft, setDraft] = useState('');
+  const [choosing, setChoosing] = useState(false);
   const sender = useChatSend(enrollmentId);
   const attacher = useChatAttach(enrollmentId);
+  const attachmentsOn = useChatAttachmentsOn();
   const send = async () => {
     const sent = draft;
     if (await sender.send(sent)) setDraft((now) => (now === sent ? '' : now));
+  };
+  const attach = (source: ChatFileSource) => {
+    setChoosing(false);
+    void attacher.attach(source);
   };
   return (
     <View style={{ gap: tokens.space['2'] }}>
@@ -268,14 +285,14 @@ function Composer({ enrollmentId }: { readonly enrollmentId: string }) {
           <View style={{ minHeight: tokens.size['control-md'], justifyContent: 'center' }}>
             <Spinner size="sm" />
           </View>
-        ) : (
+        ) : attachmentsOn ? (
           <IconButton
             icon={{ name: 'paperclip' }}
             variant="surface"
             accessibilityLabel={t('chat.thread.attach')}
-            onPress={() => void attacher.attach()}
+            onPress={() => setChoosing(true)}
           />
-        )}
+        ) : null}
         <View style={{ flex: 1, minWidth: 0 }}>
           <Input
             value={draft}
@@ -294,6 +311,24 @@ function Composer({ enrollmentId }: { readonly enrollmentId: string }) {
           onPress={() => void send()}
         />
       </View>
+      <Sheet open={choosing} onClose={() => setChoosing(false)} title={t('chat.thread.attach')}>
+        <View style={{ gap: tokens.space['2'] }}>
+          <Button
+            label={t('chat.thread.camera')}
+            variant="secondary"
+            icon={{ name: 'camera' }}
+            layout="block"
+            onPress={() => attach('camera')}
+          />
+          <Button
+            label={t('chat.thread.files')}
+            variant="secondary"
+            icon={{ name: 'file' }}
+            layout="block"
+            onPress={() => attach('files')}
+          />
+        </View>
+      </Sheet>
     </View>
   );
 }

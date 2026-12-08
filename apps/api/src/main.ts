@@ -301,7 +301,8 @@ const teacherSignatures = catalog.createTeacherSignatureService({
   log,
 });
 // T003 of specs/005-certification, the owner's Q16 (b): one image line for the process, handed to the
-// photos route and the signature route, so one image is decoded at a time across both (T073).
+// photos, the signature and (004:T086) the chat routes, so one image is decoded at a time across them
+// (T073).
 const imageTurns = new identity.PhotoTurns({
   atOnce: PHOTOS_PROCESSED_AT_ONCE,
   waitMs: PHOTO_TURN_WAIT_MS,
@@ -590,13 +591,14 @@ const routes = {
     // T003 of specs/005-certification: the process's one image line, shared with the signature route.
     turns: imageTurns,
   }),
-  // The upload route's third use (T038 of specs/004-sessions): `POST /uploads/chat`, a PDF or UTF-8
-  // text document sent in an enrollment's chat, never an image (R-SEC-4, R-SEC-5).
+  // The upload route's third use (T038 and T086 of specs/004-sessions): `POST /uploads/chat`, a file of
+  // any type sent in an enrollment's chat, its photos cleaned in the one image line (R-SEC-4).
   [chat.CHAT_UPLOAD_PATH]: chat.createChatUploadRoute({
     ...uploads,
     storage: ports.storage,
     transactions: transactionsOver(database),
     enrollments: enrollmentSide,
+    turns: imageTurns,
   }),
   // T003 of specs/005-certification: `POST /uploads/signature`, an approved teacher's PNG or JPEG
   // signature decided by content (R-SEC-4), one current row, the old file erased after the commit.
@@ -688,7 +690,12 @@ const adminModuleServices = createAdminServices({
     cipher,
     settings,
   }),
-  disputeChat: chat.createDisputeChat({ enrollments: enrollmentSide, settings }),
+  // T088: and the storage port, for the link to a chat file.
+  disputeChat: chat.createDisputeChat({
+    enrollments: enrollmentSide,
+    settings,
+    storage: ports.storage,
+  }),
   inviteQueue: {
     queue: async (adminId) => {
       await queue().add(DELIVER_ADMIN_INVITE, { adminId });
@@ -708,7 +715,8 @@ const adminModuleServices = createAdminServices({
 // report's enrollment chat, over moderation's `ReportChat` port bound here to chat's
 // `createDisputeChat()`, as sessions' `disputeChat` is above, so moderation imports no chat.
 const reportChat = moderation.createReportChat({
-  chat: chat.createDisputeChat({ enrollments: enrollmentSide, settings }),
+  // 004:T088: and the storage port, for the link to a chat file.
+  chat: chat.createDisputeChat({ enrollments: enrollmentSide, settings, storage: ports.storage }),
 });
 // 005:T011 (B47): the administrators' `reports.*`, the same report service as the user surface's;
 // 005:T034: and `reports.chat`, the read above.

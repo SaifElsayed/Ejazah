@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { idempotencyKey } from '../idempotency-key.js';
 import { reportContext } from '../reports.js';
 import { adminReason } from './admins.js';
-import { disputesChatOutput } from './disputes.js';
+import { disputesChatFileLinkOutput, disputesChatOutput } from './disputes.js';
 
 /** A report's state (`user_report_status`, ERD §10). */
 export const reportStatus = z.enum(['open', 'actioned', 'dismissed']);
@@ -86,6 +86,16 @@ export const adminReportsChatInput = z.strictObject({
 
 export const adminReportsChatOutput = disputesChatOutput;
 
+// 004:T088 (SRS FR-SESS-13 as amended, DEC-129): one signed link to one message's file, while the
+// report is open; the enrollment named as `reports.chat` names it, the link `disputes.chatFileLink`'s.
+export const adminReportsChatFileLinkInput = z.strictObject({
+  reportId: z.uuid(),
+  enrollmentId: z.uuid(),
+  messageId: z.uuid(),
+});
+
+export const adminReportsChatFileLinkOutput = disputesChatFileLinkOutput;
+
 export type ReportStatus = z.infer<typeof reportStatus>;
 export type ReportOutcome = z.infer<typeof reportOutcome>;
 export type ReportResolveRefusal = z.infer<typeof reportResolveRefusal>;
@@ -97,3 +107,5 @@ export type AdminReportsGetOutput = z.infer<typeof adminReportsGetOutput>;
 export type AdminReportsResolveInput = z.infer<typeof adminReportsResolveInput>;
 export type AdminReportsChatInput = z.infer<typeof adminReportsChatInput>;
 export type AdminReportsChatOutput = z.infer<typeof adminReportsChatOutput>;
+export type AdminReportsChatFileLinkInput = z.infer<typeof adminReportsChatFileLinkInput>;
+export type AdminReportsChatFileLinkOutput = z.infer<typeof adminReportsChatFileLinkOutput>;

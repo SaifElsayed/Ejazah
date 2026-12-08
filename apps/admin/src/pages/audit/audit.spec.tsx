@@ -440,6 +440,13 @@ describe('the Phase 3 actions by name (T002 of specs/004-sessions, M3)', () => {
     },
   );
 
+  it('names T088’s chat.file_view, never the stored code', () => {
+    const said = (locale: 'ar' | 'en') =>
+      actionText('chat.file_view', (key: MessageKey) => translate(locale, key));
+    expect(said('ar')).toBe('فتح ملف في محادثة');
+    expect(said('en')).toBe('Open a chat file');
+  });
+
   it.each([
     ['enrollment', 'اشتراك', 'Enrollment'],
     ['dispute', 'نزاع أو قضية', 'Dispute or case'],

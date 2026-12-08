@@ -13,7 +13,7 @@
 // a session or chat report no longer open says the chat is shown only while it is open and reads
 // nothing; a profile report has no chat. The chat read's refusals in the report's words.
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { type MessageKey, setLocale, translate } from '../../i18n';
 import { dayMonth, timeOfDay } from '../../lib/format';
@@ -92,7 +92,13 @@ const OLDER_PAGE = {
 
 function fakeApi() {
   const api = {
-    reports: { list: query(), get: query(), resolve: mutation(), chat: query() },
+    reports: {
+      list: query(),
+      get: query(),
+      resolve: mutation(),
+      chat: query(),
+      chatFileLink: mutation(),
+    },
     genderFlags: { raise: mutation() },
     home: { summary: query() },
     auth: { me: query() },
@@ -387,5 +393,61 @@ describe('the enrollment’s chat under an open report (005:T034; SRS FR-SESS-13
     open(api, `/reports?report=${R1}`);
     const panel = await detailPanel();
     expect(await panel.findByText(ar(words))).toBeTruthy();
+  });
+});
+
+describe('a file of the chat, opened by its press under an open report (004:T088)', () => {
+  const FILE_PAGE = {
+    messages: [
+      {
+        messageId: M2,
+        attachment: { filename: 'photo.jpg', mime: 'image/jpeg' },
+        sentAt: '2026-11-16T05:00:00.000Z',
+        purged: false,
+        senderRole: 'student',
+      },
+    ],
+  } as const;
+  const press = async () => {
+    const panel = await detailPanel();
+    fireEvent.click(
+      await panel.findByRole('button', {
+        name: ar('admin.disputes.chat.openFileNamed', { name: 'photo.jpg' }),
+      }),
+    );
+    return panel;
+  };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('asks the link with the report, its enrollment and the message, and opens it', async () => {
+    const opened = vi.spyOn(window, 'open').mockReturnValue(null);
+    const url = 'https://files.example.test/signed/1';
+    const api = fakeApi();
+    api.reports.chat.query.mockResolvedValue(FILE_PAGE);
+    api.reports.chatFileLink.mutate.mockResolvedValue({ url, expiresAt: '2026-12-08T10:05:00Z' });
+    open(api, `/reports?report=${R1}`);
+    await press();
+    await waitFor(() => expect(opened).toHaveBeenCalledWith(url, '_blank', 'noopener,noreferrer'));
+    expect(api.reports.chatFileLink.mutate).toHaveBeenCalledWith({
+      reportId: R1,
+      enrollmentId: ENROLLMENT,
+      messageId: M2,
+    });
+  });
+
+  it('says a file refused once the report is closed in the report’s words, opening nothing', async () => {
+    const opened = vi.spyOn(window, 'open').mockReturnValue(null);
+    const api = fakeApi();
+    api.reports.chat.query.mockResolvedValue(FILE_PAGE);
+    api.reports.chatFileLink.mutate.mockRejectedValue(
+      refusal('CONFLICT', [{ path: 'cause', code: 'not_open' }]),
+    );
+    open(api, `/reports?report=${R1}`);
+    const panel = await press();
+    expect(await panel.findByText(ar('admin.reports.chat.notOpen'))).toBeTruthy();
+    expect(opened).not.toHaveBeenCalled();
   });
 });

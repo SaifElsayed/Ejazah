@@ -134,7 +134,7 @@ const reads = () =>
   createDisputeMatterReads({
     enrollments: createEnrollmentSide({ settings }),
     heldFiles: createDisputeHeldFiles({ database, storage, cipher, settings }),
-    chat: createDisputeChat({ enrollments: createEnrollmentSide({ settings }), settings }),
+    chat: createDisputeChat({ enrollments: createEnrollmentSide({ settings }), settings, storage }),
     log: { info: () => undefined },
   });
 

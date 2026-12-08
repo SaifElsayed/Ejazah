@@ -1,20 +1,23 @@
 // T038 of specs/004-sessions: `POST /uploads/chat`, the upload route's third use (FR-489, FR-490;
-// R-SEC-3, R-SEC-4, R-SEC-5; research R-314; contracts/app-surface.md, "`chat`"; contracts/kernel.md,
-// the row «`chat.send`, `POST /uploads/chat`»; the notes under T038).
+// R-SEC-3, R-SEC-4; research R-314; contracts/app-surface.md, "`chat`"; contracts/kernel.md, the row
+// «`chat.send`, `POST /uploads/chat`»; the notes under T038), taking a file of any type since its
+// T086 (FR-489, FR-490 as amended on 2026-12-08; ADR 0029).
 //
 // Behind the user bearer of an active account (a suspended or banned one `ACCOUNT_RESTRICTED`, as
-// the participant kind refuses it), one file of the kind `chat`, its type decided by content through
-// the kernel's guard (`upload_max_bytes`, `rate_limit_upload`; a PDF or UTF-8 text, never an image,
-// an SVG included). Then, in this order:
+// the participant kind refuses it), one file of the kind `chat`, limited by its size alone
+// (`upload_max_bytes`, `rate_limit_upload`), its type decided by its content through the kernel's
+// guard. Then, in this order:
 //
 //   1. the fields `enrollmentId` and `filename` validated against the contract, before any read;
-//   2. the name refused when its extension is an image's (`refuseImageFilename`), after the content;
-//   3. the enrollment and its two parties read with no lock (a stranger, a nonexistent enrollment
+//   2. the enrollment and its two parties read with no lock (a stranger, a nonexistent enrollment
 //      and the other gender `NOT_FOUND`; any status but `confirmed` `CHAT_CLOSED`), so a refused
-//      upload stores nothing;
-//   4. the file stored under a server-minted private key, `chat/<uuid>.pdf` or `.txt`, outside any
-//      transaction, so no lock waits on the storage port; a text one stored as
-//      `text/plain; charset=utf-8` (`STORED_TYPE_OF`, 004:T045's follow-up);
+//      upload stores nothing and takes no turn of the image line;
+//      T089 (SRS §3.14, DEC-129): then, while the switch `chat_attachments_enabled` is off, `CONFLICT`,
+//      `feature_off`, as the time changes' switches refuse (006:T041), logged as every chat refusal;
+//   3. the file made the one the chat stores (chat-file.ts): a JPEG or PNG without its metadata, in
+//      its turn of that line, or refused;
+//   4. it stored under a server-minted private key, `chat/<uuid>.<extension>`, and the type its
+//      content decides. Steps 3 and 4 run outside any transaction, so no lock waits on either;
 //   5. in one transaction, the sender's `users` row then the enrollment locked and read again, the
 //      same refusals, the message inserted with the key, the name and the type (the third
 //      analysis, L-B);
@@ -22,10 +25,10 @@
 //      owns (as the documents route does).
 //
 // The answer is the message, its attachment's name and type and its instant, never the key; the
-// document is read through `chat.attachmentLink`'s signed link (R-SEC-3). Each `ATTACHMENT_REFUSED`
-// writes one info line, `{ userId, enrollmentId, cause }` (the note under T038, §4), through the
-// route's refusal hook: never the file's name or any of its content, and an enrollment id that is
-// not one is left out rather than echoed.
+// document is read through `chat.attachmentLink`'s signed link (R-SEC-3). Each refusal of a photo, one
+// that cannot be cleaned (`cause`) or the image line's (`errorCode`, `reason`), writes one info line
+// beside the uploader's and the enrollment's ids (the note under T038, §4) through the route's refusal
+// hook: never the file's name or any of its content.
 //
 // T066 of specs/004-sessions (FR-427; research R-324, items 4 to 6; the note under T066, Q3 (a)):
 // inside step 5's transaction, one `chat` event for each of the enrollment's two parties as the
@@ -35,27 +38,26 @@
 import { randomUUID } from 'node:crypto';
 
 import { chatUploadFields, type ChatUploadOutput, chatUploadOutput } from '@ijazah/contracts';
-import { z } from 'zod';
 
 import { clockTimestamp } from '../../platform/db/db-clock.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { Transactions } from '../../platform/db/transaction.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
-import {
-  AttachmentRefusedError,
-  refuseImageFilename,
-} from '../../platform/guards/upload.middleware.js';
 import type { Logger } from '../../platform/logging/logger.js';
 import type { StoragePort } from '../../platform/ports/storage/storage.port.js';
 import type { NodeHandler } from '../../platform/web/route.js';
+import { imageRefusalFields, type PhotoTurns } from '../identity/index.js';
 import {
   type RefusedUpload,
   uploadRoute,
   type UploadRouteDependencies,
 } from '../../surfaces/upload-route.js';
+import { AttachmentRefusedError, chatFileOf } from './chat-file.js';
 import type { ChatMessageRow } from './chat.repository.js';
 import {
+  chatAttachmentsOn,
   type ChatEnrollments,
+  chatRefusal,
   type ChatStore,
   chatStore,
   createChatAccess,
@@ -65,29 +67,13 @@ import {
 /** Where the chat's documents are posted (contracts/app-surface.md, `POST /uploads/chat`). */
 export const CHAT_UPLOAD_PATH = '/uploads/chat';
 
-/** The two types a chat document may be, and its key's extension for each. */
-const EXTENSION_OF = { 'application/pdf': 'pdf', 'text/plain': 'txt' } as const;
-type ChatMime = keyof typeof EXTENSION_OF;
-
-/**
- * The type each is stored under (004:T045's follow-up; B41's Q7 (a)): a remote store's signed link
- * serves the object under it, so a text document names its character set, UTF-8, the only one the
- * guard admits. The column `attachment_mime` and the answer keep the bare type (rule 47).
- */
-const STORED_TYPE_OF = {
-  'application/pdf': 'application/pdf',
-  'text/plain': 'text/plain; charset=utf-8',
-} as const satisfies Record<ChatMime, string>;
-
-function isChatMime(type: string): type is ChatMime {
-  return Object.hasOwn(EXTENSION_OF, type);
-}
-
 export interface ChatUploadDependencies extends UploadRouteDependencies {
   readonly storage: Pick<StoragePort, 'put' | 'remove'>;
   readonly transactions: Transactions;
   /** Booking's `EnrollmentSide`, bound by `main.ts` (R-301). */
   readonly enrollments: ChatEnrollments;
+  /** The process's one image line (003:T081), shared with the photos and the signature routes. */
+  readonly turns: Pick<PhotoTurns, 'take'>;
   readonly store?: Pick<ChatStore, 'partiesOf' | 'lockSender' | 'insertAttachment'>;
   /** The database's clock on the transaction (`clock_timestamp()`). */
   readonly clock?: (tx: Transaction) => Promise<Date>;
@@ -105,16 +91,22 @@ function fieldsOf(fields: ReadonlyMap<string, string>) {
   });
 }
 
-/** One line per refused document: the uploader, the enrollment when it is an id, and the cause. */
+/** What the line of a refused photo says of the refusal; nothing for any other refusal. */
+function refusalOf(error: unknown): object | undefined {
+  if (error instanceof AttachmentRefusedError) {
+    const { reason } = imageRefusalFields(error.cause);
+    return { cause: error.refusal, ...(reason === undefined ? {} : { reason }) };
+  }
+  const refusal = imageRefusalFields(error);
+  return refusal.reason === undefined ? undefined : refusal;
+}
+
+/** One line per refused photo: the uploader, the enrollment, and why. */
 function logRefusal(error: unknown, { uploader, fields, log }: RefusedUpload): void {
-  if (!(error instanceof AttachmentRefusedError)) return;
-  const enrollmentId = z.uuid().safeParse(fields.get('enrollmentId'));
+  const refusal = refusalOf(error);
+  if (refusal === undefined) return;
   log.info(
-    {
-      userId: uploader.userId,
-      ...(enrollmentId.success ? { enrollmentId: enrollmentId.data } : {}),
-      cause: error.refusal,
-    },
+    { userId: uploader.userId, enrollmentId: fields.get('enrollmentId'), ...refusal },
     'A chat document was refused',
   );
 }
@@ -123,6 +115,7 @@ export function createChatUploadRoute({
   storage,
   transactions,
   enrollments,
+  turns,
   store = chatStore,
   clock = clockTimestamp,
   ...dependencies
@@ -137,13 +130,16 @@ export function createChatUploadRoute({
     refused: logRefusal,
     handle: async ({ uploader, type, bytes, fields, live }): Promise<ChatUploadOutput> => {
       const { enrollmentId, filename } = fieldsOf(fields);
-      refuseImageFilename(filename);
-      if (!isChatMime(type))
-        throw new Error('chat: the chat kind admitted a type it does not take');
       const ids = { enrollmentId, userId: uploader.userId };
       await transactions.run((tx) => openParticipantOf(tx, ids, log));
-      const key = `chat/${randomUUID()}.${EXTENSION_OF[type]}`;
-      await storage.put(key, bytes, STORED_TYPE_OF[type]);
+      if (!(await chatAttachmentsOn(dependencies.guard.settings))) {
+        throw chatRefusal(log, ids, 'CONFLICT', 'feature_off', [
+          { path: 'cause', code: 'feature_off' },
+        ]);
+      }
+      const file = await chatFileOf({ type, bytes, filename }, { turns, log });
+      const key = `chat/${randomUUID()}.${file.extension}`;
+      await storage.put(key, file.bytes, file.type);
       let row: ChatMessageRow;
       try {
         row = await transactions.run(async (tx) => {
@@ -154,7 +150,7 @@ export function createChatUploadRoute({
             senderUserId: uploader.userId,
             attachmentKey: key,
             attachmentFilename: filename,
-            attachmentMime: type,
+            attachmentMime: file.type,
             sentAt,
           });
           tellParties(live, terms, inserted);
@@ -169,7 +165,7 @@ export function createChatUploadRoute({
       }
       return chatUploadOutput.parse({
         messageId: row.id,
-        attachment: { filename, mime: type },
+        attachment: { filename, mime: file.type },
         sentAt: row.sentAt.toISOString(),
       });
     },

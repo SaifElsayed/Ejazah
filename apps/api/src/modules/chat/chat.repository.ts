@@ -13,6 +13,7 @@
 // decision of 2026-11-02).
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { lockRows } from '../../platform/db/row-lock.js';
+import type { ChatFileType } from '../../platform/guards/upload.middleware.js';
 
 /** A message as the procedures decide on it: never its storage key. */
 export interface ChatMessageRow {
@@ -112,7 +113,7 @@ export interface NewChatAttachment {
   readonly senderUserId: string;
   readonly attachmentKey: string;
   readonly attachmentFilename: string;
-  readonly attachmentMime: 'application/pdf' | 'text/plain';
+  readonly attachmentMime: ChatFileType;
   readonly sentAt: Date;
 }
 

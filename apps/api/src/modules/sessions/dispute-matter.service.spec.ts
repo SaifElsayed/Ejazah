@@ -91,6 +91,7 @@ function world({
   held = HELD,
   link = LINK as typeof LINK | null,
   page = PAGE as DisputeChatPage | null,
+  fileLink = LINK as typeof LINK | null,
 } = {}) {
   const asked: unknown[][] = [];
   const lines: { fields: Record<string, unknown>; message: string | undefined }[] = [];
@@ -116,6 +117,10 @@ function world({
       chatPage: async (_tx, enrollmentId, cursor) => {
         asked.push(['chatPage', enrollmentId, cursor]);
         return page;
+      },
+      chatFileLink: async (_tx, enrollmentId, messageId) => {
+        asked.push(['chatFileLink', enrollmentId, messageId]);
+        return fileLink;
       },
     },
     log: {
@@ -335,5 +340,62 @@ describe('disputes.chat (FR-475, R-314)', () => {
     const { reads, lines } = world({ page: null });
     expect((await refusalOf(reads.chat(tx, ADMIN, { disputeId: DISPUTE }))).code).toBe('NOT_FOUND');
     expect(lines.map(({ fields }) => fields.cause)).toEqual(['no_enrollment']);
+  });
+});
+
+describe('disputes.chatFileLink (T088; SRS FR-SESS-13 as amended, DEC-129)', () => {
+  const MESSAGE = CURSOR;
+  const asking = { disputeId: DISPUTE, messageId: MESSAGE };
+
+  it.each(['session_dispute', 'compensation_case', 'absence_complaint'] as const)(
+    'answers the port’s one link inside an open %s, asked with the dispute’s enrollment, with it',
+    async (kind) => {
+      const { reads, asked, lines } = world({ dispute: record('open', kind) });
+      expect(await reads.chatFileLink(tx, ADMIN, asking)).toEqual({
+        enrollmentId: ENROLLMENT,
+        link: LINK,
+      });
+      expect(asked).toEqual([
+        ['caseRecordOf', DISPUTE],
+        ['chatFileLink', ENROLLMENT, MESSAGE],
+      ]);
+      expect(lines).toEqual([]);
+    },
+  );
+
+  it.each(['resolved', 'dismissed'] as const)(
+    'a %s dispute is CONFLICT not_open, no link asked, one line of ids',
+    async (status) => {
+      const { reads, asked, lines } = world({ dispute: record(status) });
+      const error = await refusalOf(reads.chatFileLink(tx, ADMIN, asking));
+      expect(error.code).toBe('CONFLICT');
+      expect(error.details).toEqual([{ path: 'cause', code: 'not_open' }]);
+      expect(isRefusalLogged(error)).toBe(true);
+      expect(asked).toEqual([['caseRecordOf', DISPUTE]]);
+      expect(lines).toHaveLength(1);
+    },
+  );
+
+  it('no dispute is NOT_FOUND, no link asked', async () => {
+    const { reads, asked } = world({ dispute: null });
+    expect((await refusalOf(reads.chatFileLink(tx, ADMIN, asking))).code).toBe('NOT_FOUND');
+    expect(asked).toEqual([['caseRecordOf', DISPUTE]]);
+  });
+
+  it('a message the port mints no link for is NOT_FOUND, one line of ids and its cause', async () => {
+    const { reads, lines } = world({ fileLink: null });
+    const error = await refusalOf(reads.chatFileLink(tx, ADMIN, asking));
+    expect(error.code).toBe('NOT_FOUND');
+    expect(isRefusalLogged(error)).toBe(true);
+    expect(lines.map(({ fields }) => fields)).toEqual([
+      {
+        adminId: ADMIN,
+        disputeId: DISPUTE,
+        enrollmentId: ENROLLMENT,
+        messageId: MESSAGE,
+        errorCode: 'NOT_FOUND',
+        cause: 'no_file',
+      },
+    ]);
   });
 });

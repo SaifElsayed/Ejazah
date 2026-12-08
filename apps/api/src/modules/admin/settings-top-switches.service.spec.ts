@@ -69,6 +69,8 @@ const TOP = [
   'time_change_add_enabled',
   'time_change_swap_enabled',
   'time_change_remove_enabled',
+  // 004:T089 (SRS §3.14, DEC-129): the chat's files.
+  'chat_attachments_enabled',
 ] as const;
 
 async function refusalOf(call: Promise<unknown>): Promise<DomainError> {
@@ -81,7 +83,7 @@ async function refusalOf(call: Promise<unknown>): Promise<DomainError> {
 }
 
 describe('settings.list’s top switches (006:T033, FR-763)', () => {
-  it('names the eight top switches, in order, each a registry key of 0 or 1', async () => {
+  it('names the nine top switches, in order, each a registry key of 0 or 1', async () => {
     const { service } = administration(0);
     const listed = await service.list(TX, ADMIN);
     expect(listed.topSwitches).toEqual([...TOP]);

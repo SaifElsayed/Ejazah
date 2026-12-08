@@ -2,23 +2,30 @@
 // on the dispute's page, drawn only while `disputes.get` answers `chatAvailable`. No page of its
 // own and no reason for viewing: `disputes.chat` takes none, and each page read is audited
 // `chat.read` on the server. The messages newest first as the server answers them, each with its
-// sender's role, a document by its name (no link: the panel has no procedure for one), a purged
-// message said as such; older pages on the administrator's press. A refusal (`CONFLICT` `not_open`,
+// sender's role, a file by its name and a press that opens it (T088), a purged message said as such; older pages on the administrator's press. A refusal (`CONFLICT` `not_open`,
 // `NOT_FOUND`) is said in plain words; any other failure, the read's generic words.
 //
 // 005:T034 (R1a; SRS FR-SESS-13 as amended, DEC-100; the note under T034): the view is
 // `ChatLogSection`, which takes the chat's query, its banner and its refusals' words as props, so a
 // report's panel draws the same read-only chat (`reports.chat`); `DisputeChatSection` passes the
 // dispute's (`useDisputeChat`, `admin.chatLog.banner`, `chatFailure`), as before.
-import type { DisputesChatOutput } from '@ijazah/contracts/admin';
+//
+// T088 (SRS FR-SESS-13 as amended, DEC-129): «open the file» beside each file asks one signed link by
+// its press (`disputes.chatFileLink` or `reports.chatFileLink`, audited `chat.file_view` on the server,
+// one entry per press) and opens it in a new tab, as a held file's view does; never asked before
+// the press nor kept for the next one. A refusal is said under the file.
+import type { DisputesChatFileLinkOutput, DisputesChatOutput } from '@ijazah/contracts/admin';
+import { useMutation } from '@tanstack/react-query';
+import { useState } from 'react';
 
 import { Banner, Button, Skeleton } from '../../design/components';
 import { type MessageKey, useLocale, useT } from '../../i18n';
 import { UserText } from '../../i18n/UserText';
+import { useAdmin } from '../../lib/admin-context';
 import type { ErrorMessage } from '../../lib/error-message';
 import { dayMonth, timeOfDay } from '../../lib/format';
 import { panelTimeZone } from '../../lib/zone';
-import { chatFailure } from './failures';
+import { chatFailure, chatFileFailure } from './failures';
 import { ROLE } from './labels';
 import { useDisputeChat } from './queries';
 
@@ -32,22 +39,73 @@ export interface ChatPagesQuery {
   fetchNextPage(): Promise<unknown>;
 }
 
+/** T088: asks one signed link to a message's file, inside the matter that shows the chat. */
+export type ChatFileLink = (messageId: string) => Promise<DisputesChatFileLinkOutput>;
+
 export function DisputeChatSection({ disputeId }: { readonly disputeId: string }) {
+  const { client } = useAdmin();
   return (
     <ChatLogSection
       chat={useDisputeChat(disputeId)}
+      fileLink={(messageId) => client.api.disputes.chatFileLink.mutate({ disputeId, messageId })}
       banner="admin.chatLog.banner"
       failureOf={chatFailure}
     />
   );
 }
 
+/** T088: one message's file: its name, and a press that opens it in a new tab. */
+function ChatFile({
+  messageId,
+  name,
+  fileLink,
+  failureOf,
+}: {
+  readonly messageId: string;
+  readonly name: string;
+  readonly fileLink: ChatFileLink;
+  readonly failureOf: (error: unknown) => ErrorMessage;
+}) {
+  const t = useT();
+  const [failure, setFailure] = useState<ErrorMessage | undefined>(undefined);
+  const link = useMutation({ mutationFn: () => fileLink(messageId) });
+  return (
+    <>
+      <span className="row wrap gap-2">
+        <span className="text-callout">{t('admin.disputes.chat.attachment', { name })}</span>
+        <Button
+          label={t('admin.disputes.chat.openFile')}
+          accessibilityLabel={t('admin.disputes.chat.openFileNamed', { name })}
+          variant="secondary"
+          icon={{ name: 'eye' }}
+          loading={link.isPending}
+          onPress={() => {
+            setFailure(undefined);
+            link.mutate(undefined, {
+              onSuccess: ({ url }) => {
+                window.open(url, '_blank', 'noopener,noreferrer');
+              },
+              onError: (error) => setFailure(chatFileFailure(error, failureOf)),
+            });
+          }}
+        />
+      </span>
+      {failure === undefined ? null : (
+        <span className="text-caption tone-danger">{t(failure.key, failure.values)}</span>
+      )}
+    </>
+  );
+}
+
 export function ChatLogSection({
   chat,
+  fileLink,
   banner,
   failureOf,
 }: {
   readonly chat: ChatPagesQuery;
+  /** T088: the signed link to a message's file. */
+  readonly fileLink: ChatFileLink;
   /** Why the chat is shown here, and that opening it is audited. */
   readonly banner: MessageKey;
   /** The read's refusals in the words of the matter that opens it. */
@@ -86,11 +144,12 @@ export function ChatLogSection({
                       </span>
                     )}
                     {message.attachment === undefined ? null : (
-                      <span className="text-callout">
-                        {t('admin.disputes.chat.attachment', {
-                          name: message.attachment.filename,
-                        })}
-                      </span>
+                      <ChatFile
+                        messageId={message.messageId}
+                        name={message.attachment.filename}
+                        fileLink={fileLink}
+                        failureOf={failureOf}
+                      />
                     )}
                   </>
                 )}

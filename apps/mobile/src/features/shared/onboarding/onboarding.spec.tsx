@@ -816,6 +816,22 @@ describe('Privacy', () => {
     setLocale('ar');
   });
 
+  it('loads the API’s own pages only, as the Terms do (PR #168, F3)', async () => {
+    await renderIn('rtl', <Privacy />);
+    expect(mockWebView?.originWhitelist).toEqual(['https://api.test']);
+    const loads = (url: string) => mockWebView?.onShouldStartLoadWithRequest?.({ url });
+    expect(loads('https://api.test/privacy?lang=ar&theme=light')).toBe(true);
+    for (const url of [
+      'https://api.test.evil.invalid/privacy',
+      'https://api.test@evil.invalid/',
+      'http://api.test/privacy',
+      'https://evil.invalid/',
+      'javascript:alert(1)',
+    ]) {
+      expect(loads(url)).toBe(false);
+    }
+  });
+
   it('says a failed load with a retry, and goes back from its header', async () => {
     await renderIn('rtl', <Privacy />);
     await act(async () => mockWebView?.onError?.());

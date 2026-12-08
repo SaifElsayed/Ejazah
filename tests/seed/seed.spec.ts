@@ -186,6 +186,8 @@ const SETTINGS: Record<string, unknown> = {
   rate_limit_time_request_admin: { limit: 30, window_seconds: 3600 },
   // 006:T046 (SRS DEC-127, FR-793): the ijazah track's bookAgain switch, on by default.
   ijazah_book_again_enabled: 1,
+  // 004:T089 (SRS §3.14, DEC-129): the chat's files, on by default.
+  chat_attachments_enabled: 1,
   // Phase 3 (T001): data-model.md §4 of specs/004-sessions, in its order; `teacher_no_show_threshold`
   // is no longer planted. The default's, the four administrator limits' and the live channel's two
   // are the rows T062's and T063's specs read.
@@ -464,7 +466,7 @@ describe('the seed (T074)', () => {
     // 006:T028: + renewal_pay_days (131 + 1). 006:T033: + book_again_enabled (132 + 1).
     // 006:T037 (B-MW): + the fifteen of SRS §3.14's rows of 2026-12-02 (133 + 15). 006:T046:
     // + ijazah_book_again_enabled (148 + 1). 002:T149: + rate_limit_address_admin_authentication
-    // (149 + 1).
-    expect(counts).toEqual([{ subjects: '5', settings: '150', admins: '1' }]);
+    // (149 + 1). 004:T089: + chat_attachments_enabled (150 + 1).
+    expect(counts).toEqual([{ subjects: '5', settings: '151', admins: '1' }]);
   });
 });

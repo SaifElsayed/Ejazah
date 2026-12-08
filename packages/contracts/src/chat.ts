@@ -14,8 +14,18 @@ import { z } from 'zod';
 
 import { idempotencyKey } from './idempotency-key.js';
 
-/** The two types a chat document may be, by its content (FR-489; plan.md decision 12). */
-export const chatAttachmentMime = z.enum(['application/pdf', 'text/plain']);
+/**
+ * How a chat file is kept, by its content (FR-490 as amended on 2026-12-08; R-SEC-4; 004:T086): a PDF, a
+ * JPEG or a PNG as what it is, every other file as a download. `text/plain` is of messages older than
+ * that day only. Additive (R-API-9).
+ */
+export const chatAttachmentMime = z.enum([
+  'application/pdf',
+  'text/plain',
+  'image/jpeg',
+  'image/png',
+  'application/octet-stream',
+]);
 
 /** A message's document as the parties see it: its name and its type, never its key. */
 export const chatAttachment = z.object({
@@ -100,6 +110,7 @@ export const chatAttachmentLinkOutput = z.object({
   expiresAt: z.iso.datetime(),
 });
 
+export type ChatAttachmentMime = z.infer<typeof chatAttachmentMime>;
 export type ChatMessage = z.infer<typeof chatMessage>;
 export type ChatUploadFields = z.infer<typeof chatUploadFields>;
 export type ChatUploadOutput = z.infer<typeof chatUploadOutput>;

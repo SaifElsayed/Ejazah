@@ -15,12 +15,16 @@
 // answers it, each sender named by its role (R-314). An enrollment the port no longer answers (soft
 // deleted) is `NOT_FOUND`.
 //
+// 004:T088 (SRS FR-SESS-13 as amended, DEC-129): `reports.chatFileLink`, one signed link to one
+// message's file per press, through the same port and the same checks of the report; a message the
+// port mints no link for is `NOT_FOUND`. The router audits it `chat.file_view`.
+//
 // THE LOG (the owner's rule). A refusal writes one info line of ids and its reason, marked «logged»;
 // never the reporter's words. A read writes none.
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
-import type { ReportChat, ReportChatPage } from './report-chat.port.js';
+import type { ReportChat, ReportChatFileLink, ReportChatPage } from './report-chat.port.js';
 import { userReportOf, type UserReportRow } from './user-report.repository.js';
 import type { ReportsLog } from './user-report.service.js';
 
@@ -38,6 +42,13 @@ export interface ReportChatAsked {
   readonly cursor?: string | undefined;
 }
 
+/** 004:T088: `reports.chatFileLink`'s input, as the contract parses it. */
+export interface ReportChatFileAsked {
+  readonly reportId: string;
+  readonly enrollmentId: string;
+  readonly messageId: string;
+}
+
 export interface ReportChatReads {
   /** A page of the open report's enrollment chat, and the enrollment the audit names. */
   chat(
@@ -46,6 +57,13 @@ export interface ReportChatReads {
     asked: ReportChatAsked,
     log: ReportsLog,
   ): Promise<{ readonly enrollmentId: string; readonly page: ReportChatPage }>;
+  /** 004:T088: one signed link to a message's file, and the enrollment the audit names. */
+  chatFileLink(
+    tx: Transaction,
+    adminId: string,
+    asked: ReportChatFileAsked,
+    log: ReportsLog,
+  ): Promise<{ readonly enrollmentId: string; readonly link: ReportChatFileLink }>;
 }
 
 export interface ReportChatDependencies {
@@ -54,19 +72,33 @@ export interface ReportChatDependencies {
   readonly store?: ReportChatStore;
 }
 
-type RefusalReason = 'no_report' | 'not_open' | 'no_enrollment' | 'other_enrollment';
+type RefusalReason = 'no_report' | 'not_open' | 'no_enrollment' | 'other_enrollment' | 'no_file';
+
+/** What either read names: the report, the enrollment and, for a file, its message. */
+interface ReportAsked {
+  readonly reportId: string;
+  readonly enrollmentId: string;
+  readonly messageId?: string;
+}
 
 /** Logs the refusal with ids and its reason only, and answers the error to throw, marked logged. */
 function refusal(
   log: ReportsLog,
-  asked: ReportChatAsked,
+  asked: ReportAsked,
   adminId: string,
   reason: RefusalReason,
 ): DomainError {
   const errorCode = reason === 'not_open' ? 'CONFLICT' : 'NOT_FOUND';
-  const { reportId, enrollmentId } = asked;
+  const { reportId, enrollmentId, messageId } = asked;
   log.info(
-    { adminId, reportId, enrollmentId, errorCode, reason },
+    {
+      adminId,
+      reportId,
+      enrollmentId,
+      ...(messageId === undefined ? {} : { messageId }),
+      errorCode,
+      reason,
+    },
     'A report chat read was refused',
   );
   return markRefusalLogged(
@@ -80,19 +112,37 @@ export function createReportChat({
   chat,
   store = reportChatStore,
 }: ReportChatDependencies): ReportChatReads {
+  /** The open report's enrollment, the one asked for; refused otherwise, before the port is asked. */
+  const openEnrollment = async (
+    tx: Transaction,
+    adminId: string,
+    asked: ReportAsked,
+    log: ReportsLog,
+  ): Promise<string> => {
+    const report = await store.reportOf(tx, asked.reportId);
+    if (report === null) throw refusal(log, asked, adminId, 'no_report');
+    if (report.status !== 'open') throw refusal(log, asked, adminId, 'not_open');
+    const { enrollmentId } = report;
+    if (enrollmentId === null) throw refusal(log, asked, adminId, 'no_enrollment');
+    if (enrollmentId !== asked.enrollmentId) {
+      throw refusal(log, asked, adminId, 'other_enrollment');
+    }
+    return enrollmentId;
+  };
+
   return {
     chat: async (tx, adminId, asked, log) => {
-      const report = await store.reportOf(tx, asked.reportId);
-      if (report === null) throw refusal(log, asked, adminId, 'no_report');
-      if (report.status !== 'open') throw refusal(log, asked, adminId, 'not_open');
-      const { enrollmentId } = report;
-      if (enrollmentId === null) throw refusal(log, asked, adminId, 'no_enrollment');
-      if (enrollmentId !== asked.enrollmentId) {
-        throw refusal(log, asked, adminId, 'other_enrollment');
-      }
+      const enrollmentId = await openEnrollment(tx, adminId, asked, log);
       const page = await chat.chatPage(tx, enrollmentId, asked.cursor);
       if (page === null) throw refusal(log, asked, adminId, 'no_enrollment');
       return { enrollmentId, page };
+    },
+
+    chatFileLink: async (tx, adminId, asked, log) => {
+      const enrollmentId = await openEnrollment(tx, adminId, asked, log);
+      const link = await chat.chatFileLink(tx, enrollmentId, asked.messageId);
+      if (link === null) throw refusal(log, asked, adminId, 'no_file');
+      return { enrollmentId, link };
     },
   };
 }

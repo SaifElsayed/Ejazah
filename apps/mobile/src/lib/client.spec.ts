@@ -23,7 +23,6 @@ import {
   filePart,
   photoPart,
   retryNetworkFailure,
-  UPLOAD_CHAT_NAMES,
   UPLOAD_FILE_NAME,
   UPLOAD_PHOTO_NAMES,
   UPLOAD_TIMEOUT_MS,
@@ -720,7 +719,7 @@ describe('the signature upload (005:T019)', () => {
 describe('the chat document upload (004:T045)', () => {
   const chatUrl = 'https://api.test/uploads/chat';
   const enrollmentId = '0193a6f0-0000-7000-8000-0000000000e1';
-  const text = { uri: 'file:///cache/notes.txt', mimeType: 'text/plain' };
+  const text = { uri: 'file:///cache/notes.txt' };
   const answer = {
     messageId: '0193a6f0-0000-7000-8000-0000000000f1',
     attachment: { filename: 'ملاحظات.txt', mime: 'text/plain' },
@@ -814,16 +813,11 @@ describe('the chat document upload (004:T045)', () => {
     ).rejects.toThrow();
   });
 
-  it('sends a text document as document.txt and a PDF as document.pdf, each with its type', () => {
-    expect(UPLOAD_CHAT_NAMES).toEqual({ pdf: 'document.pdf', text: 'document.txt' });
+  // T087: a file of any type; the server decides its type by content.
+  it('sends every file as «file», bytes of no named type', () => {
     expect(chatPart(text)).toEqual({
-      name: 'document.txt',
-      type: 'text/plain',
-      bytes: expect.any(Function),
-    });
-    expect(chatPart({ uri: 'file:///cache/a.pdf', mimeType: 'application/pdf' })).toEqual({
-      name: 'document.pdf',
-      type: 'application/pdf',
+      name: 'file',
+      type: 'application/octet-stream',
       bytes: expect.any(Function),
     });
   });
@@ -922,7 +916,7 @@ describe('the multipart body expo/fetch sends (T100)', () => {
   // 004:T045: the chat's answer is not this helper's, so the call's rejection is set aside; the
   // body it sent is what is read.
   it('encodes a chat document under its fixed name with its bytes, after the enrollment and the name', async () => {
-    const picked = { uri: 'file:///cache/hifz-notes.txt', mimeType: 'text/plain' };
+    const picked = { uri: 'file:///cache/hifz-notes.txt' };
     const body = await encodedUpload((client) =>
       client
         .uploadChatDocument('0193a6f0-0000-7000-8000-0000000000e1', 'ملاحظات.txt', picked)
@@ -934,8 +928,8 @@ describe('the multipart body expo/fetch sends (T100)', () => {
     );
     expect(body.indexOf('name="filename"')).toBeLessThan(body.indexOf('name="file";'));
     expect(body).toContain(
-      'content-disposition: form-data; name="file"; filename="document.txt"\r\n' +
-        'content-type: text/plain\r\n\r\n' +
+      'content-disposition: form-data; name="file"; filename="file"\r\n' +
+        'content-type: application/octet-stream\r\n\r\n' +
         `${mockFileBytes}\r\n`,
     );
     expect(mockOpened).toContain(picked.uri);

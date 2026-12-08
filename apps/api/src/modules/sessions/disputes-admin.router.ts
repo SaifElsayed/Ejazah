@@ -25,8 +25,12 @@
 // `documents.link` records `document.view`. The list's output schema names a file by its reference
 // only, so neither a link nor a storage key leaves it. What each does is `dispute-matter.service.ts`'.
 // `disputes.chat` audits `chat.read` on the dispute's enrollment, one entry per page read; its output
-// schema names each sender by its role only (R-314).
+// schema names each sender by its role only (R-314). T088 (SRS FR-SESS-13 as amended, DEC-129):
+// `disputes.chatFileLink` audits `chat.file_view` on that enrollment with the `messageId` in `after`,
+// one entry per press.
 import {
+  disputesChatFileLinkInput,
+  disputesChatFileLinkOutput,
   disputesChatInput,
   disputesChatOutput,
   disputesGetInput,
@@ -158,4 +162,23 @@ export const disputesAdminRouter = createAdminRouter({
       return page;
     },
   ),
+
+  // T088: one file of that chat, inside the open matter only.
+  chatFileLink: adminProcedure({
+    input: disputesChatFileLinkInput,
+    output: disputesChatFileLinkOutput,
+  }).mutation(async ({ ctx, input }) => {
+    const { enrollmentId, link } = await ctx.services.disputes.chatFileLink(
+      ctx.tx,
+      ctx.administrator.adminId,
+      input,
+    );
+    ctx.audit.record({
+      action: 'chat.file_view',
+      targetType: 'enrollment',
+      targetId: enrollmentId,
+      after: { messageId: input.messageId },
+    });
+    return link;
+  }),
 });

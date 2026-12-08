@@ -205,7 +205,13 @@ export { GENDER_FLAG_RATE_LIMIT, genderFlagsRouter } from './gender-flags.router
 // 005:T034 (R1a; SRS FR-SESS-13 as amended, DEC-100; the note under T034): an administrator reads an
 // enrollment's chat under an open session or chat report (`reports.chat`), through the `ReportChat`
 // port `main.ts` binds to chat's `createDisputeChat()`, so moderation imports no chat.
-export type { ReportChat, ReportChatMessage, ReportChatPage } from './report-chat.port.js';
+// 004:T088: and opens one message's file (`reports.chatFileLink`), through the same port.
+export type {
+  ReportChat,
+  ReportChatFileLink,
+  ReportChatMessage,
+  ReportChatPage,
+} from './report-chat.port.js';
 export {
   type ReportChatAsked,
   type ReportChatDependencies,

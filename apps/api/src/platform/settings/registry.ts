@@ -1127,6 +1127,15 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     1,
     { min: 0, max: PROGRAMME_ENABLED_MAX },
   ),
+  // 004:T089 (SRS §3.14's row of 2026-12-08, DEC-129): the chat's files, a top switch, 0 or 1, on.
+  chat_attachments_enabled: whole(
+    programmeEnabled,
+    'count',
+    'notifications',
+    'Chat files turned on (off: the phone hides the attach button and the server refuses a new file; text goes on and files already sent still open)',
+    1,
+    { min: 0, max: PROGRAMME_ENABLED_MAX },
+  ),
   session_evaluation_delay_minutes: whole(
     wholeNonNegative,
     'minutes',

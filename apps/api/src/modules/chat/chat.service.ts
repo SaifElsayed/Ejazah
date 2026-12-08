@@ -41,6 +41,7 @@
 import {
   type ChatAttachmentLinkInput,
   type ChatAttachmentLinkOutput,
+  type ChatAttachmentMime,
   type ChatListInput,
   type ChatListOutput,
   type ChatMessage,
@@ -54,13 +55,18 @@ import { z } from 'zod';
 import { clockTimestamp } from '../../platform/db/db-clock.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { Transactions } from '../../platform/db/transaction.repository.js';
-import { DomainError, type ErrorCode } from '../../platform/errors/domain-error.js';
+import {
+  DomainError,
+  type ErrorCode,
+  type FieldIssue,
+} from '../../platform/errors/domain-error.js';
 import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import type { IdempotencyService } from '../../platform/idempotency/idempotency.service.js';
 import type { LivePublisher } from '../../platform/live/live-publisher.js';
 import type { Logger } from '../../platform/logging/logger.js';
 import type { StoragePort } from '../../platform/ports/storage/storage.port.js';
 import { DOCUMENT_LINK_TTL_SETTING, documentLinkTtl } from '../../platform/settings/keys.js';
+import { programmeEnabled } from '../../platform/settings/registry.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { sessionPartiesOf } from '../identity/index.js';
 import {
@@ -176,6 +182,8 @@ export type ChatRefusalReason =
   | 'not_a_party'
   | 'gender_differs'
   | 'not_confirmed'
+  // T089: a file while `chat_attachments_enabled` is off.
+  | 'feature_off'
   // T038: `chat.attachmentLink`'s.
   | 'no_message'
   | 'purged'
@@ -202,9 +210,20 @@ export function chatRefusal(
   ids: ChatRefusalIds,
   errorCode: ErrorCode,
   reason: ChatRefusalReason,
+  details?: readonly FieldIssue[],
 ): DomainError {
   log.info({ ...ids, errorCode, reason }, 'A chat call was refused');
-  return markRefusalLogged(new DomainError(errorCode));
+  return markRefusalLogged(
+    new DomainError(errorCode, undefined, details === undefined ? {} : { details }),
+  );
+}
+
+/** T089: the switch of the chat's files (SRS §3.14, DEC-129): 1 on, 0 off. */
+export const CHAT_ATTACHMENTS_SETTING = 'chat_attachments_enabled';
+
+/** T089: whether the chat's files are turned on, read on every call; a missing row fails closed. */
+export async function chatAttachmentsOn(settings: SettingsReader): Promise<boolean> {
+  return (await settings.read(CHAT_ATTACHMENTS_SETTING, programmeEnabled)) === 1;
 }
 
 /** A message as the caller reads it: `mine` from the sender, a purged one with nothing of it. */
@@ -223,7 +242,7 @@ export function chatMessageOf(row: ChatMessageRow, userId: string): ChatMessage 
       : {
           attachment: {
             filename: row.attachmentFilename,
-            mime: row.attachmentMime as 'application/pdf' | 'text/plain',
+            mime: row.attachmentMime as ChatAttachmentMime,
           },
         }),
     purged: false,

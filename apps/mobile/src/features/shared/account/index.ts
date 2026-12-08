@@ -1,8 +1,9 @@
 // T052: what the student's and the teacher's account tabs share (screens.md §8 and §16). T074: the
 // restricted screen, the identity request and the card a home shows while one is open. T097: the
-// banned state without a session.
+// banned state without a session. T193: the photo of both roles' profile editors.
 export { AccountLoading, AccountSettings, initialsOf } from './components/AccountSettings';
 export { IdentityRequestCard } from './components/IdentityRequestCard';
+export { ProfilePhoto } from './components/ProfilePhoto';
 export {
   AccountRestricted,
   BannedSignedOut,

@@ -76,6 +76,17 @@ export const publicConfigOutput = z.object({
   weeklyTimes: z
     .object({ multiple: z.boolean(), add: z.boolean(), swap: z.boolean(), remove: z.boolean() })
     .optional(),
+  /**
+   * 004:T086 (SRS §3.14, FR-SESS-7 as amended on 2026-12-08): `upload_max_bytes`, the largest file any
+   * upload takes, so the phone refuses a larger one before it reads it. Additive (R-API-9).
+   */
+  uploadMaxBytes: z.int().positive().optional(),
+  /**
+   * 004:T089 (SRS §3.14, DEC-129): the chat's files turned on, `chat_attachments_enabled` 1, so the phone
+   * hides the attach button while they are off; the server refuses a file as well (`feature_off`).
+   * Additive (R-API-9).
+   */
+  chatAttachments: z.boolean().optional(),
 });
 
 export type PublicConfig = z.infer<typeof publicConfigOutput>;

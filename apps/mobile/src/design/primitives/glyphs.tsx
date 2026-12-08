@@ -1,4 +1,4 @@
-// T032: the drawing behind every icon name of the registry (`icons.ts`, ADR 0020 D1). Seventy are
+// T032: the drawing behind every icon name of the registry (`icons.ts`, ADR 0020 D1). All but two are
 // Lucide's, imported one by one so the bundle carries only these; the two brand marks the sign-in
 // buttons require are drawn here as the registry draws them (`packages/tokens/icons.json`), Google's
 // four colours from its brand tokens. The `satisfies` clause refuses a registry name without a
@@ -13,6 +13,7 @@ import {
   BellOff,
   Book,
   Calendar,
+  Camera,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -35,6 +36,7 @@ import {
   GripVertical,
   Hourglass,
   House,
+  Image,
   Info,
   KeyRound,
   Landmark,
@@ -150,6 +152,8 @@ export const lucideGlyphs = {
   'ellipsis-vertical': EllipsisVertical,
   'bell-off': BellOff,
   link: Link,
+  camera: Camera,
+  image: Image,
 } as const satisfies Record<Exclude<IconName, 'apple' | 'google'>, LucideIcon>;
 
 const APPLE =

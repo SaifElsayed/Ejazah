@@ -15,7 +15,13 @@
         "free_wait_days"
       ],
       "certificateLinkRefusal": ["not_ready", "revoked"],
-      "chatAttachmentMime": ["application/pdf", "text/plain"],
+      "chatAttachmentMime": [
+        "application/octet-stream",
+        "application/pdf",
+        "image/jpeg",
+        "image/png",
+        "text/plain"
+      ],
       "credentialStatus": ["approved", "needs_document", "pending", "rejected"],
       "deletionConfirmation": ["DELETE", "حذف"],
       "devicePlatform": ["android", "ios"],
@@ -1383,7 +1389,13 @@
           "$.messages[].attachment.mime": {
             "required": true,
             "type": "string",
-            "values": ["application/pdf", "text/plain"]
+            "values": [
+              "application/octet-stream",
+              "application/pdf",
+              "image/jpeg",
+              "image/png",
+              "text/plain"
+            ]
           },
           "$.messages[].body": { "type": "string" },
           "$.messages[].messageId": { "required": true, "type": "string" },
@@ -1395,6 +1407,19 @@
           },
           "$.messages[].sentAt": { "required": true, "type": "string" },
           "$.nextCursor": { "type": "string" }
+        }
+      },
+      "disputes.chatFileLink": {
+        "input": {
+          "$": { "type": "object" },
+          "$.disputeId": { "required": true, "type": "string" },
+          "$.messageId": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.expiresAt": { "required": true, "type": "string" },
+          "$.url": { "required": true, "type": "string" }
         }
       },
       "disputes.get": {
@@ -3077,7 +3102,13 @@
           "$.messages[].attachment.mime": {
             "required": true,
             "type": "string",
-            "values": ["application/pdf", "text/plain"]
+            "values": [
+              "application/octet-stream",
+              "application/pdf",
+              "image/jpeg",
+              "image/png",
+              "text/plain"
+            ]
           },
           "$.messages[].body": { "type": "string" },
           "$.messages[].messageId": { "required": true, "type": "string" },
@@ -3089,6 +3120,20 @@
           },
           "$.messages[].sentAt": { "required": true, "type": "string" },
           "$.nextCursor": { "type": "string" }
+        }
+      },
+      "reports.chatFileLink": {
+        "input": {
+          "$": { "type": "object" },
+          "$.enrollmentId": { "required": true, "type": "string" },
+          "$.messageId": { "required": true, "type": "string" },
+          "$.reportId": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.expiresAt": { "required": true, "type": "string" },
+          "$.url": { "required": true, "type": "string" }
         }
       },
       "reports.get": {
@@ -4719,7 +4764,13 @@
           "$.messages[].attachment.mime": {
             "required": true,
             "type": "string",
-            "values": ["application/pdf", "text/plain"]
+            "values": [
+              "application/octet-stream",
+              "application/pdf",
+              "image/jpeg",
+              "image/png",
+              "text/plain"
+            ]
           },
           "$.messages[].body": { "type": "string" },
           "$.messages[].messageId": { "required": true, "type": "string" },
@@ -4745,7 +4796,13 @@
           "$.attachment.mime": {
             "required": true,
             "type": "string",
-            "values": ["application/pdf", "text/plain"]
+            "values": [
+              "application/octet-stream",
+              "application/pdf",
+              "image/jpeg",
+              "image/png",
+              "text/plain"
+            ]
           },
           "$.body": { "type": "string" },
           "$.messageId": { "required": true, "type": "string" },
@@ -5501,7 +5558,13 @@
           "$.message.attachment.mime": {
             "required": true,
             "type": "string",
-            "values": ["application/pdf", "text/plain"]
+            "values": [
+              "application/octet-stream",
+              "application/pdf",
+              "image/jpeg",
+              "image/png",
+              "text/plain"
+            ]
           },
           "$.message.body": { "type": "string" },
           "$.message.messageId": { "required": true, "type": "string" },
@@ -5560,6 +5623,7 @@
         "kind": "query",
         "output": {
           "$": { "type": "object" },
+          "$.chatAttachments": { "type": "boolean" },
           "$.checkout": { "required": true, "type": "object" },
           "$.checkout.confirmationTimeoutSeconds": { "required": true, "type": "integer" },
           "$.checkout.confirmingPollSeconds": { "required": true, "type": "integer" },
@@ -5574,6 +5638,7 @@
           "$.supportEmail": { "required": true, "type": "string" },
           "$.teacherSharePercent": { "required": true, "type": "integer" },
           "$.termsVersion": { "required": true, "type": "string" },
+          "$.uploadMaxBytes": { "type": "integer" },
           "$.weeklyTimes": { "type": "object" },
           "$.weeklyTimes.add": { "required": true, "type": "boolean" },
           "$.weeklyTimes.multiple": { "required": true, "type": "boolean" },

@@ -16,8 +16,8 @@ import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
 import { apiOrigin } from '../../../../lib/api';
 
-/** Whether `url` is a page of the API's own origin. */
-function isApiPage(url: string): boolean {
+/** Whether `url` is a page of the API's own origin (the privacy policy's guard too). */
+export function isApiPage(url: string): boolean {
   return url.toLowerCase().startsWith(`${apiOrigin().toLowerCase()}/`);
 }
 

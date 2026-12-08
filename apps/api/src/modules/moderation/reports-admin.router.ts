@@ -13,8 +13,12 @@
 // 005:T034 (R1a; SRS FR-SESS-13 as amended, DEC-100; the note under T034): `reports.chat` reads an
 // open session or chat report's enrollment chat, under the default limit, and audits `chat.read`
 // on the enrollment the service names, one entry per page read, as `disputes.chat` does
-// (`sessions/disputes-admin.router.ts`). What it reads is `report-chat.service.ts`'.
+// (`sessions/disputes-admin.router.ts`). What it reads is `report-chat.service.ts`'. 004:T088 (SRS
+// FR-SESS-13 as amended, DEC-129): `reports.chatFileLink` audits `chat.file_view` on that enrollment
+// with the `messageId` in `after`, one entry per press.
 import {
+  adminReportsChatFileLinkInput,
+  adminReportsChatFileLinkOutput,
   adminReportsChatInput,
   adminReportsChatOutput,
   adminReportsGetInput,
@@ -95,4 +99,24 @@ export const reportsAdminRouter = createAdminRouter({
       return page;
     },
   ),
+
+  // 004:T088: one file of that chat, inside the open report only.
+  chatFileLink: adminProcedure({
+    input: adminReportsChatFileLinkInput,
+    output: adminReportsChatFileLinkOutput,
+  }).mutation(async ({ ctx, input }) => {
+    const { enrollmentId, link } = await ctx.services.reports.chatFileLink(
+      ctx.tx,
+      ctx.administrator.adminId,
+      input,
+      ctx.log,
+    );
+    ctx.audit.record({
+      action: 'chat.file_view',
+      targetType: 'enrollment',
+      targetId: enrollmentId,
+      after: { messageId: input.messageId },
+    });
+    return link;
+  }),
 });

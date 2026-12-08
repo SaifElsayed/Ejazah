@@ -1,15 +1,21 @@
 // T045 of specs/004-sessions (FR-427, FR-488 to FR-492; contracts/app-surface.md, `chat` and `live`;
 // research R-324): the chat both roles open, in both languages. Its pages, newest first, the older
 // ones on the person's ask; a text sent (`chat.send`, a fresh key per send, the same key on its
-// retry); a PDF or a text document attached (`POST /uploads/chat`, the server deciding its type by
-// content); a document opened through its signed link; read-only once the enrollment has ended
+// retry); a file of any type attached (T087: «الكاميرا» or «الملفات», its size compared with
+// `uploadMaxBytes` before it is read; `POST /uploads/chat`, the server deciding its type by content;
+// no clip while `chatAttachments` is off); a document opened through its signed link; read-only once the enrollment has ended
 // (FR-488). `CHAT_CLOSED`, `ATTACHMENT_REFUSED` and `RATE_LIMITED` in plain words, every other
 // failure the generic words (`genericErrorKey`); a failed send keeps its text and offers no
 // «لم تُرسل» retry. A purged message keeps its side and its time, never its body (FR-492). Each
 // `chat` event of the live channel is merged into the open chat's first page by `messageId`, a
 // message already there not added twice, one out of order placed by its time; a (re)start of the
 // channel reads the first page again, and a signal of the enrollment does not.
-import type { ChatListOutput, ChatMessage, EnrollmentStatus } from '@ijazah/contracts';
+import type {
+  ChatListOutput,
+  ChatMessage,
+  EnrollmentStatus,
+  PublicConfig,
+} from '@ijazah/contracts';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
@@ -20,8 +26,9 @@ import { type Locale, type MessageKey, type MessageValues, translate } from '../
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
 import { formatDate, formatTime } from '../../../lib/formatters';
+import { CameraRefused } from '../../../lib/files';
 import { handChatEvent, Rereads } from '../../../lib/live-channel';
-import { apiError, fakeApi, type Procedure } from '../__tests__/api-double';
+import { apiError, CHECKOUT_POLLING, fakeApi, type Procedure } from '../__tests__/api-double';
 import { ChatScreen } from './index';
 
 let mockApi = fakeApi();
@@ -35,8 +42,8 @@ jest.mock('expo-web-browser', () => ({
   openBrowserAsync: (url: string) => mockOpenBrowser(url),
 }));
 
-const mockPick = jest.fn<() => Promise<unknown>>();
-jest.mock('./pick', () => ({ pickChatDocument: () => mockPick() }));
+const mockPick = jest.fn<(source: string) => Promise<unknown>>();
+jest.mock('./pick', () => ({ pickChatFile: (source: string) => mockPick(source) }));
 
 let mockKey = 0;
 jest.mock('expo-crypto', () => ({ randomUUID: () => `chat-key-${String(++mockKey)}` }));
@@ -74,7 +81,7 @@ function chatProcedures() {
     attachmentLink: { query: jest.fn(async () => undefined) as Procedure },
   };
   const uploadChatDocument = jest.fn(
-    async (_enrollmentId: string, _filename: string, _file: { uri: string; mimeType: string }) =>
+    async (_enrollmentId: string, _filename: string, _file: { uri: string }) =>
       ({
         messageId: id(50),
         attachment: { filename: 'x', mime: 'text/plain' },
@@ -367,39 +374,103 @@ describe('a text sent (T045, FR-488, FR-491)', () => {
   );
 });
 
-describe('a document attached and opened (T045, FR-489, FR-490)', () => {
-  const attach = (direction: Direction) =>
-    fireEvent.press(screen.getByLabelText(said(direction, 'chat.thread.attach')));
+describe('a file attached and opened (T045, T087; FR-489, FR-490)', () => {
+  const LIMIT = 1_000;
+  const NOTES = { uri: 'file:///cache/notes.docx', name: 'ملاحظات الحفظ.docx', sizeBytes: LIMIT };
 
-  it('sends the picked document under its name and draws it as the person’s message', async () => {
+  /** `platform.publicConfig` with the upload limit, and what else a case names. */
+  const configured = (also: Partial<PublicConfig> = { uploadMaxBytes: LIMIT }) =>
+    mockApi.value.client.publicConfig.mockResolvedValue({
+      supportEmail: 'support@ijazah.test',
+      termsVersion: '2026-10',
+      checkout: CHECKOUT_POLLING,
+      teacherSharePercent: 70,
+      paymentMode: 'test',
+      programmeEnabled: false,
+      ...also,
+    });
+  const clip = (direction: Direction) =>
+    screen.queryByLabelText(said(direction, 'chat.thread.attach'));
+  const option = (direction: Direction, source: 'camera' | 'files') =>
+    screen.queryByText(said(direction, `chat.thread.${source}`));
+  const attach = async (direction: Direction, source: 'camera' | 'files' = 'files') => {
+    await fireEvent.press(screen.getByLabelText(said(direction, 'chat.thread.attach')));
+    await fireEvent.press(screen.getByText(said(direction, `chat.thread.${source}`)));
+  };
+
+  it('opens the sheet, «الكاميرا» and «الملفات», and picks nothing until one is chosen', async () => {
     await inEach(
       async (direction) => {
         await renderIn(direction, ui());
         await screen.findByText('رسالة 11');
-        await attach(direction);
-        expect(await screen.findByText('ملاحظات الحفظ.txt')).toBeTruthy();
-        expect(chat.uploadChatDocument.mock.calls).toEqual([
-          [
-            ENROLLMENT_ID,
-            'ملاحظات الحفظ.txt',
-            { uri: 'file:///cache/notes.txt', name: 'ملاحظات الحفظ.txt', mimeType: 'text/plain' },
-          ],
-        ]);
-        expect(screen.getByText(said(direction, 'chat.thread.textFile'))).toBeTruthy();
-        expect(sideOf(screen.getByText('ملاحظات الحفظ.txt'))).toBe('mine');
+        expect(option(direction, 'camera')).toBeNull();
+        await fireEvent.press(screen.getByLabelText(said(direction, 'chat.thread.attach')));
+        expect(option(direction, 'camera')).toBeTruthy();
+        expect(option(direction, 'files')).toBeTruthy();
+        expect(mockPick).not.toHaveBeenCalled();
       },
       () => {
         chat.list.query.mockResolvedValue(page([message(11)]));
-        mockPick.mockResolvedValue({
-          uri: 'file:///cache/notes.txt',
-          name: 'ملاحظات الحفظ.txt',
-          mimeType: 'text/plain',
-        });
-        chat.uploadChatDocument.mockResolvedValue({
-          messageId: id(30),
-          attachment: { filename: 'ملاحظات الحفظ.txt', mime: 'text/plain' },
-          sentAt: at(22),
-        });
+      },
+    );
+  });
+
+  it.each([
+    ['files', NOTES, 'application/octet-stream', 'chat.thread.file'],
+    [
+      'camera',
+      { uri: 'file:///cache/1.jpeg', name: 'photo.jpg', sizeBytes: 10 },
+      'image/jpeg',
+      'chat.thread.image',
+    ],
+  ] as const)(
+    'sends what was picked from «%s» under its name and draws it as the person’s message',
+    async (source, picked, mime, kind) => {
+      await inEach(
+        async (direction) => {
+          await renderIn(direction, ui());
+          await screen.findByText('رسالة 11');
+          await attach(direction, source);
+          expect(await screen.findByText(picked.name)).toBeTruthy();
+          expect(mockPick.mock.calls).toEqual([[source]]);
+          expect(option(direction, 'camera')).toBeNull();
+          expect(chat.uploadChatDocument.mock.calls).toEqual([
+            [ENROLLMENT_ID, picked.name, picked],
+          ]);
+          expect(screen.getByText(said(direction, kind))).toBeTruthy();
+          expect(sideOf(screen.getByText(picked.name))).toBe('mine');
+        },
+        () => {
+          configured();
+          chat.list.query.mockResolvedValue(page([message(11)]));
+          mockPick.mockResolvedValue(picked);
+          chat.uploadChatDocument.mockResolvedValue({
+            messageId: id(30),
+            attachment: { filename: picked.name, mime },
+            sentAt: at(22),
+          });
+        },
+      );
+    },
+  );
+
+  it.each([
+    ['application/pdf', 'chat.pdf'],
+    ['image/jpeg', 'chat.thread.image'],
+    ['image/png', 'chat.thread.image'],
+    ['text/plain', 'chat.thread.file'],
+    ['application/octet-stream', 'chat.thread.file'],
+  ] as const)('names a file of %s in its row', async (mime, key) => {
+    await inEach(
+      async (direction) => {
+        await renderIn(direction, ui());
+        expect(await screen.findByText('x.bin')).toBeTruthy();
+        expect(screen.getByText(said(direction, key))).toBeTruthy();
+      },
+      () => {
+        chat.list.query.mockResolvedValue(
+          page([message(11, { body: undefined, attachment: { filename: 'x.bin', mime } })]),
+        );
       },
     );
   });
@@ -420,12 +491,70 @@ describe('a document attached and opened (T045, FR-489, FR-490)', () => {
     );
   });
 
+  it('refuses a file over the limit in plain words, before it is read or sent', async () => {
+    await inEach(
+      async (direction) => {
+        await renderIn(direction, ui());
+        await screen.findByText('رسالة 11');
+        await attach(direction);
+        expect(await screen.findByText(said(direction, 'chat.thread.tooLarge'))).toBeTruthy();
+        expect(chat.uploadChatDocument).not.toHaveBeenCalled();
+      },
+      () => {
+        configured();
+        chat.list.query.mockResolvedValue(page([message(11)]));
+        mockPick.mockResolvedValue({ ...NOTES, sizeBytes: LIMIT + 1 });
+      },
+    );
+  });
+
+  it('sends nothing while the limit cannot be read, and says so', async () => {
+    await inEach(
+      async (direction) => {
+        await renderIn(direction, ui());
+        await screen.findByText('رسالة 11');
+        await attach(direction);
+        expect(await screen.findByText(said(direction, 'common.state.actionError'))).toBeTruthy();
+        expect(chat.uploadChatDocument).not.toHaveBeenCalled();
+      },
+      () => {
+        mockApi.value.client.publicConfig.mockRejectedValue(apiError('INTERNAL'));
+        chat.list.query.mockResolvedValue(page([message(11)]));
+        mockPick.mockResolvedValue(NOTES);
+      },
+    );
+  });
+
+  it.each([
+    ['of exactly the limit', NOTES, { uploadMaxBytes: LIMIT }],
+    ['whose size is unknown', { ...NOTES, sizeBytes: null }, { uploadMaxBytes: LIMIT }],
+    ['when the server names no limit', { ...NOTES, sizeBytes: LIMIT + 1 }, {}],
+  ])('sends a file %s', async (_name, picked, config) => {
+    await inEach(
+      async (direction) => {
+        await renderIn(direction, ui());
+        await screen.findByText('رسالة 11');
+        await attach(direction);
+        await waitFor(() => expect(chat.uploadChatDocument).toHaveBeenCalledTimes(1));
+      },
+      () => {
+        configured(config);
+        chat.list.query.mockResolvedValue(page([message(11)]));
+        mockPick.mockResolvedValue(picked);
+      },
+    );
+  });
+
+  const featureOff = [{ path: 'cause', code: 'feature_off' }];
   it.each([
     ['ATTACHMENT_REFUSED', apiError('ATTACHMENT_REFUSED'), 'chat.thread.refused'],
+    ['PAYLOAD_TOO_LARGE', apiError('PAYLOAD_TOO_LARGE'), 'chat.thread.tooLarge'],
+    ['CONFLICT, feature_off', apiError('CONFLICT', featureOff), 'chat.thread.attachmentsOff'],
+    ['CONFLICT, no cause', apiError('CONFLICT'), 'common.state.actionError'],
     ['CHAT_CLOSED', apiError('CHAT_CLOSED'), 'chat.thread.closed'],
     ['RATE_LIMITED', apiError('RATE_LIMITED'), 'common.state.rateLimited'],
     ['no answer', new TypeError('Network request failed'), 'common.state.actionError'],
-  ] as const)('says a refused document (%s) in plain words', async (_name, error, key) => {
+  ] as const)('says a refused file (%s) in plain words', async (_name, error, key) => {
     await inEach(
       async (direction) => {
         await renderIn(direction, ui());
@@ -435,12 +564,65 @@ describe('a document attached and opened (T045, FR-489, FR-490)', () => {
       },
       () => {
         chat.list.query.mockResolvedValue(page([message(11)]));
-        mockPick.mockResolvedValue({
-          uri: 'file:///cache/scan.pdf',
-          name: 'scan.pdf',
-          mimeType: 'application/pdf',
-        });
+        mockPick.mockResolvedValue(NOTES);
         chat.uploadChatDocument.mockRejectedValue(error);
+      },
+    );
+  });
+
+  it.each([
+    ['a refused camera', new CameraRefused(), 'common.state.cameraRefused'],
+    ['a camera that does not open', new Error('no camera app'), 'common.state.actionError'],
+  ] as const)('says %s in plain words', async (_name, error, key) => {
+    await inEach(
+      async (direction) => {
+        await renderIn(direction, ui());
+        await screen.findByText('رسالة 11');
+        await attach(direction, 'camera');
+        expect(await screen.findByText(said(direction, key))).toBeTruthy();
+        expect(chat.uploadChatDocument).not.toHaveBeenCalled();
+      },
+      () => {
+        chat.list.query.mockResolvedValue(page([message(11)]));
+        mockPick.mockRejectedValue(error);
+      },
+    );
+  });
+
+  it('draws no clip while attachments are off, the text and the sent files as ever', async () => {
+    await inEach(
+      async (direction) => {
+        await renderIn(direction, ui());
+        expect(await screen.findByText('الإجازة.pdf')).toBeTruthy();
+        await waitFor(() => expect(clip(direction)).toBeNull());
+        expect(screen.getByText(said(direction, 'common.action.send'))).toBeTruthy();
+        expect(screen.getByLabelText(said(direction, 'chat.thread.openFile'))).toBeTruthy();
+      },
+      () => {
+        configured({ chatAttachments: false });
+        chat.list.query.mockResolvedValue(
+          page([message(11, { attachment: { filename: 'الإجازة.pdf', mime: 'application/pdf' } })]),
+        );
+      },
+    );
+  });
+
+  it.each([
+    ['on', () => configured({ chatAttachments: true })],
+    ['not named', () => configured({})],
+    ['not read', () => mockApi.value.client.publicConfig.mockRejectedValue(apiError('INTERNAL'))],
+  ])('draws the clip while the switch is %s', async (_name, config) => {
+    await inEach(
+      async (direction) => {
+        await renderIn(direction, ui());
+        await screen.findByText('رسالة 11');
+        await waitFor(() => expect(mockApi.value.client.publicConfig).toHaveBeenCalled());
+        await act(async () => undefined);
+        expect(clip(direction)).toBeTruthy();
+      },
+      () => {
+        config();
+        chat.list.query.mockResolvedValue(page([message(11)]));
       },
     );
   });

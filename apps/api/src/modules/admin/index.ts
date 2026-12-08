@@ -248,7 +248,7 @@ export interface AdminServices {
   readonly disputes: DisputeQueue &
     DisputeResolution & { readonly revise: Revisions['reviseRuling'] } &
     // T040: the reads inside an open matter (`disputes.heldFiles`, `disputes.heldFileLink`,
-    // `disputes.chat`).
+    // `disputes.chat`), and T088's `disputes.chatFileLink`.
     DisputeMatterReads;
   /** T061 of specs/004-sessions: the sessions module's restore, keyed on the call's transaction. */
   readonly restore: Restore;
@@ -341,7 +341,7 @@ export interface AdminServiceDependencies extends AdminSessionDependencies {
   /**
    * T040 of specs/004-sessions (FR-475, research R-314): sessions' `DisputeChat` port, bound by
    * `main.ts` to chat's `createDisputeChat()` (contracts/kernel.md, "The composition root"), for
-   * `disputes.chat`.
+   * `disputes.chat` and T088's `disputes.chatFileLink`.
    */
   readonly disputeChat: DisputeChat;
   /**

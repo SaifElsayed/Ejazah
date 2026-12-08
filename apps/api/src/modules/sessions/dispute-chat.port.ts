@@ -9,6 +9,11 @@
 // the one `chat.list` answers, with each message's sender named by its role in the enrollment in
 // place of `mine`: the administrator is no party. It runs on the caller's transaction and takes no
 // lock; nothing of it is a storage key (R-SEC-3).
+//
+// T088 (SRS FR-SESS-13 as amended, DEC-129): `disputes.chatFileLink` asks one signed link to one
+// message's file the same way, with the open dispute's enrollment.
+import type { ChatAttachmentMime } from '@ijazah/contracts';
+
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 
 /** One message as the administrator reads it. */
@@ -22,7 +27,7 @@ export interface DisputeChatMessage {
   readonly attachment?:
     | {
         readonly filename: string;
-        readonly mime: 'application/pdf' | 'text/plain';
+        readonly mime: ChatAttachmentMime;
       }
     | undefined;
   /** An ISO instant. */
@@ -37,6 +42,12 @@ export interface DisputeChatPage {
   readonly nextCursor?: string;
 }
 
+/** T088: a signed link to one message's file, and when it ends (an ISO instant). */
+export interface DisputeChatFileLink {
+  readonly url: string;
+  readonly expiresAt: string;
+}
+
 export interface DisputeChat {
   /** A page of the enrollment's chat after the message `cursor` names; null for no enrollment. */
   chatPage(
@@ -44,4 +55,13 @@ export interface DisputeChat {
     enrollmentId: string,
     cursor: string | undefined,
   ): Promise<DisputeChatPage | null>;
+  /**
+   * T088: one signed link to the message's file; null for no enrollment, no message, a message of
+   * another enrollment, one with no file, or one purged.
+   */
+  chatFileLink(
+    tx: Transaction,
+    enrollmentId: string,
+    messageId: string,
+  ): Promise<DisputeChatFileLink | null>;
 }
