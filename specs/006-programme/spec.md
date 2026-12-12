@@ -653,7 +653,7 @@ the refusal while the recitation path stays open.
 - **FR-713**: Paying the first month by card MUST save the card for the automatic charge, with the student's explicit
   consent in words at that moment, the words saying that the automatic renewal can be turned off at any time; a
   student MAY instead choose to renew by hand each month.
-  *(Amended 2026-12-12, SRS DEC-145, the owner's decision of 2026-12-12 (notes item 50ب8, «موافق على الكل»): the consent is two separate ticks, the first «أوافق على خصم {المبلغ} جنيه تلقائيًا كل 4 أسابيع من البطاقة التي ستدفع بها الآن. يمكنني إيقاف التجديد التلقائي في أي وقت قبل موعد الخصم بزر «إيقاف» في كارت الاشتراك، فلا يُخصم الشهر التالي وتُحذف البطاقة المحفوظة. للمساعدة: support@ijazahapp.com» (the owner's answers of 2026-12-13 to R0's second conflict check, R10-2: no first or last charge date; the owner confirms the exact words), the second on its own «أوافق على الشروط والأحكام وسياسة الخصوصية.»; the subscription card gains no charge line (the owner's word of 2026-12-13: no charge line on the card, since the student knows the amount from the subscription; the card keeps the automatic renewal's state and the small «إيقاف» with its confirmation, as today) (`006:` T051). Was: one consent in words saying that the automatic renewal can be turned off at any time.)*
+  *(Amended 2026-12-12, SRS DEC-145, the owner's decision of 2026-12-12 (notes item 50ب8, «موافق على الكل»): the consent is two separate ticks, the first «أوافق على خصم {المبلغ} جنيه تلقائيًا كل 4 أسابيع من البطاقة التي ستدفع بها الآن. يمكنني إيقاف التجديد التلقائي في أي وقت قبل موعد الخصم بزر «إيقاف» في كارت الاشتراك، فلا يُخصم الشهر التالي وتُحذف البطاقة المحفوظة. للمساعدة: support@ijazahapp.com» (the owner's answers of 2026-12-13 to R0's second conflict check, R10-1 and R10-2: the card about to be used, no first or last charge date; the text is final), the second on its own «أوافق على الشروط والأحكام وسياسة الخصوصية.»; the subscription card gains no charge line (the owner's word of 2026-12-13: no charge line on the card, since the student knows the amount from the subscription; the card keeps the automatic renewal's state and the small «إيقاف» with its confirmation, as today) (`006:` T051). Was: one consent in words saying that the automatic renewal can be turned off at any time.)*
 - **FR-713a**: The student MUST be able to turn the automatic renewal off at any time. Turning it off deletes the
   saved card; every later month is renewed by hand under the same due point, early renewal and pause rules (FR-714 to
   FR-722) (the owner's decision of 2026-11-20, DEC-95). A charge already recorded for the month stays as it is (settled by the review session as the reading of the owner's (a): a charge already sent cannot be recalled),
@@ -1144,8 +1144,8 @@ decisions of 2026-12-03, `owner-decisions.md` §I 46–48; `tasks.md` T046)**
 **The redesign's record (added 2026-12-12, the owner's «ابدأ ضيف التصميم»; SRS DEC-133, DEC-139, DEC-140, DEC-146)**
 
 - **FR-799**: (New 2026-12-12, SRS DEC-139) When the offer's length is longer than a reserved weekly time, the server
-  MUST check, for each such time, the minutes right after it on the same weekday every week: free (no session and no
-  time held for another student), the time stretches to the length, the added minutes held for the student and hidden
+  MUST check, for each such time, the minutes right after it on the same weekday every week: free (no session, no held time and no
+  make-up-only time; R9 (a), 2026-12-13), the time stretches to the length, the added minutes held for the student and hidden
   from others («السبت 10:00 – 11:00 ص», «يمتد 30 دقيقة، ووقتك بعده فارغ»); not free, the time is shown red «لا يمتد:
   لديك حلقة مع {الاسم} {الوقت}», the length's line reads «لا يمكن {المدة} دقيقة: موعد {اليوم} لا يمتد. اختر مدة أقصر، أو
   بدّل موعد {اليوم} بموعد آخر فارغ لديك.», and «إرسال العرض» stays disabled; with several times, every one must
