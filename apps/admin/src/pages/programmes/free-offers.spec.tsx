@@ -122,7 +122,8 @@ async function section(t: Translate = ar) {
 async function offerRow(t: Translate, locale: 'ar' | 'en', startedAt: string) {
   const region = await section(t);
   const start = dayMonthYear(startedAt, locale, panelTimeZone());
-  const cells = await region.findAllByText(start, { exact: false });
+  // The whole date of the row's start cell, never a part of it: «2 نوفمبر 2026» is inside «22 نوفمبر 2026».
+  const cells = await region.findAllByText(start);
   return within(cells.map((cell) => cell.closest('tr')).find(Boolean) as HTMLElement);
 }
 
