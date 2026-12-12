@@ -2,6 +2,8 @@
 
 **Status:** accepted
 
+**Amended 2026-12-12 ([ADR 0030](0030-the-new-look.md)).** The type ramp is now shipped with the app: IBM Plex Sans Arabic, Inter and Amiri Quran are bundled and loaded (until then the phone showed its own font). The component shapes follow the Claude phone app on these tokens, each colour has one meaning, and dark mode gains one lighter red (ADR 0030 D1–D3).
+
 ## Context
 The audience reads Arabic. Treating RTL as a mirror of an LTR design produces
 cramped type, wrong-side affordances and broken numerals.

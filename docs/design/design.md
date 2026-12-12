@@ -40,6 +40,21 @@ layer into `palette.neutral.700` is a smell; a component with a hex literal is a
 Both schemes are first-class. Dark is not a filter over light — it has its own semantic mapping in
 `tokens.json` (`color.dark`), and the live session is always drawn on it.
 
+**One meaning per colour (2026-12-12, [ADR 0030](../adr/0030-the-new-look.md) D2).** A component takes its
+colour from what it means, never from how it should look:
+
+| Colour | Token family             | Means                                                                                       |
+| ------ | ------------------------ | ------------------------------------------------------------------------------------------- |
+| Green  | `primary*`               | an action, the active or chosen item, the halaqa now, what succeeded                        |
+| Gold   | `accent*`                | the ijazah and the chain only (the «مُجاز» mark, the ijazah track, the certificate)         |
+| Orange | `warning*`               | something the user must do, a deadline, an outcome not yet settled that may go against them |
+| Red    | `danger*`                | an error, a failure, something that will not come back                                      |
+| Grey   | `text-muted`, `surface*` | information, something settled, empty states, plain notes                                   |
+
+Avatars, list icons, empty-state icons and the bell are grey; large amounts are the text colour; the time
+left before a halaqa is grey. A status is a colour and a word, never a dot. Dark mode has one colour light
+mode does not: a lighter red reaching at least 4.5:1 on the dark surfaces. Nothing else is added.
+
 ## Layout
 
 - 4px base, 8px rhythm (`space.*`: 2, 4, 8, 12, 16, 20, 24, 32, 40, 48, 64). Screens breathe at
@@ -53,6 +68,11 @@ Both schemes are first-class. Dark is not a filter over light — it has its own
 - A screen is: the status bar, one header (`AppHeader` for a tab root, `NavHeader` for a pushed
   screen), the body, then either the `TabBar` or an `ActionBar`. A sheet sits over a scrim.
 - Start and end, never left and right, in every layout decision.
+- **The new look (2026-12-12, ADR 0030 D1).** The component shapes follow the Claude phone app on our
+  tokens: the main button 44, a small button 36 (touch area 44), a list row 46, the tab bar 58 as a
+  floating capsule; every card one size (padding 12 × 14, title 15, body 13, avatar 40); sheets without a
+  drag handle, closed by ✕, «إلغاء» or Android's back. Where these differ from the sizes above, R1
+  (`specs/002-identity/tasks.md` T196–T198) changes the tokens and this section with them.
 
 ## Motion
 

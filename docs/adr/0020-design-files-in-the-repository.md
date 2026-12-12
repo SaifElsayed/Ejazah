@@ -2,6 +2,8 @@
 
 **Status:** accepted · **Date:** 2026-10-17 · **Decided by:** the owner, 2026-10-17 · **Amends:** ARCHITECTURE §5 (repository layout), §6.3 (the design system); docs/design (replaced in full) · **Builds on:** [ADR 0002](0002-arabic-first-rtl-design-system.md) (Arabic-first tokens), [ADR 0014](0014-admin-shares-the-design-system-and-is-bilingual.md) D1 (one design system for both apps; "where the token source lives is decided with the design files")
 
+**Amended 2026-12-12 ([ADR 0030](0030-the-new-look.md); the owner's «ابدأ ضيف التصميم» of 2026-12-12).** The new look's mock-up is copied into `docs/design/redesign/` by R1 (`specs/002-identity/tasks.md` T199) and is the reference for every screen it draws; the 183 boards of D3 stay the reference for screens it did not draw. D1 and D7 stand: a look reaches the app through `packages/tokens/tokens.json` and the primitives, never by copying the mock-up's CSS.
+
 ## Context
 
 The product's design was finished as 183 boards on a design canvas: every screen of the student,
