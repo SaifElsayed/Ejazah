@@ -152,6 +152,8 @@ plaintext secret, R-DB-7); encrypting the code for a job to decrypt (recoverable
 secrets are for values a third party must be shown, not for a code the person
 types; it would also double the storage regime for one table).
 
+_(Note 2026-12-12, SRS DEC-135, the owner's answers of 2026-12-12 to R0's conflict check, Q4 (a): `otp_max_attempts` becomes 3, and a new 15-minute wait follows the last attempt; the screen shows when it ends, for every address alike, as it does for T173's daily cap; `specs/002-identity/tasks.md` T203.)_
+
 ---
 
 ## R-105: Passwords — length only, a bundled list of breached passwords, no network (FR-128)
