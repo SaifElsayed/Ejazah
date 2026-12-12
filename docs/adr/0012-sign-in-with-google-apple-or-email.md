@@ -2,6 +2,8 @@
 
 **Status:** accepted · **Date:** 2026-10-14 · **Decided by:** the owner, on the comparison of 2026-10-14 · **Amends:** SRS FR-AUTH-1, FR-AUTH-6, §4.3, §6.2, §13, DEC-25 (adds FR-AUTH-12, FR-AUTH-13, DEC-52); ERD `users` and `otp_codes` notes, §15 rule 1; ARCHITECTURE §3.2 and §3.4; PLAN.md Phase 1; `docs/design/screens.md` Auth
 
+**Amended 2026-12-12 (the owner's decisions of 2026-12-11, «احنا كأنه مش موجود» and «يكمّل عادي زي التطبيقات الكبيرة», and of 2026-12-12 on Google linking, «موافق على الكل»; SRS DEC-138, FR-AUTH-1, FR-AUTH-13, §13; `specs/002-identity/tasks.md` T207).** D3 changes. No answer tells anyone that an address is registered or how it signs in: an email-and-password sign-in on an address that signs in by Google gets «البريد أو كلمة المرور غير صحيحة.», as any wrong address or password; an email sign-up on an address that has an account proceeds as any sign-up («أرسلنا رمزًا إلى بريدك») and the address is mailed that it already has an account, how to sign in, and the reset link. The conflict sheet (`SignInConflict`) is removed. A Google sign-in on an address registered with a password links Google to that account when Google reports the address verified (`email_verified`), and both methods sign in from then on; unverified, the ordinary failure. Apple follows the same rule when iOS ships. Any other linking stays deferred.
+
 ## Context
 
 FR-AUTH-1 allowed sign-up with a phone number or an email address, by
