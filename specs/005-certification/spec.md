@@ -32,7 +32,7 @@ ordinary screens.
 
 **What the first update (v1.1) delivers instead** (SRS DEC-70; PLAN.md, «The first update (v1.1)»): ratings and
 reviews (FR-REVIEW-1…5, FR-ADMIN-11), the public verification page and the certificate's QR code (FR-IJAZAH-10;
-FR-IJAZAH-8's verification endpoint), the notification centre (FR-NOTIF-2), and every other push kind of FR-NOTIF-1.
+FR-IJAZAH-8's verification endpoint), the notification centre (FR-NOTIF-2), and every other push kind of FR-NOTIF-1. _(Amended 2026-12-12, SRS DEC-142: the notification centre moves to v1.0, FR-632.)_
 Their tasks are written in this phase's tasks.md under «v1.1», untimed. No requirement is removed; this specification
 requires none of them.
 
@@ -137,7 +137,7 @@ a second request and read the reason as the teacher.
 **Acceptance Scenarios**:
 
 1. **Given** a teacher with no signature image, **When** they try to request an ijazah, **Then** the request is refused and they are sent to upload one.
-2. **Given** a teacher without an approved credential for the enrollment's subject, or a recitation enrollment, or a barred student, **When** they request, **Then** it is refused with its cause and nothing is written.
+2. **Given** a teacher without an approved credential for the enrollment's subject, or a recitation enrollment, or a barred student, **When** they request, **Then** it is refused with its cause and nothing is written. _(Amended 2026-12-12, SRS DEC-141: also refused while the enrollment has not ended (FR-603 as amended) [Q7 pending].)_
 3. **Given** a student with no certificate name, **When** the teacher requests, **Then** the request waits as «awaiting the student's name», the student is asked for the name once, and the request goes on to the administrators once it is entered.
 4. **Given** a pending request, **When** an administrator approves it, **Then** one ijazah is issued with a unique certificate number, the chain snapshot with the teacher appended, the printed names and both dates in Hijri and Gregorian; the request is approved and audited; the PDF follows from the worker, and the parties see it as being prepared until an administrator signs off on it.
 5. **Given** a pending request, **When** an administrator rejects it with a reason, **Then** no ijazah exists and the teacher sees the reason.
@@ -160,7 +160,7 @@ in both languages, and inspect each PDF.
 **Acceptance Scenarios**:
 
 1. **Given** a 60-generation chain, **When** issued, **Then** the certificate is one A4 page with every name readable.
-2. **Given** a 61-generation chain, **When** issued, **Then** it continues on a second page in list form, nothing cut.
+2. **Given** a 61-generation chain, **When** issued, **Then** it continues on a second page in list form, nothing cut. _(Amended 2026-12-12, SRS DEC-141: the v2 template fits up to 60 generations on one page by the largest type that fits; beyond 60 this scenario stands.)_
 3. **Given** a name containing markup or template characters, **When** issued, **Then** it prints as text.
 
 ---
@@ -288,12 +288,12 @@ effect without a deployment.
 
 **The request and the issue**
 
-- **FR-603**: A teacher MUST be able to request an ijazah from an ijazah-track enrollment of theirs in a subject they hold an approved credential for, giving the completion date and the certificate language (Arabic by default, FR-LOC-4), after seeing the certificate as it will be filled (FR-IJAZAH-1, FR-IJAZAH-15). A request MUST be refused for a teacher who is not active, a recitation enrollment, a barred student, a missing signature or credential, while another request of that enrollment is open, or while the enrollment has an unrevoked ijazah (`already_issued`: one ijazah per enrollment until a revocation); each refusal is logged with ids and its reason.
+- **FR-603**: A teacher MUST be able to request an ijazah from an ijazah-track enrollment of theirs in a subject they hold an approved credential for, giving the completion date and the certificate language (Arabic by default, FR-LOC-4), after seeing the certificate as it will be filled (FR-IJAZAH-1, FR-IJAZAH-15). A request MUST be refused for a teacher who is not active, a recitation enrollment, a barred student, a missing signature or credential, while another request of that enrollment is open, or while the enrollment has an unrevoked ijazah (`already_issued`: one ijazah per enrollment until a revocation); each refusal is logged with ids and its reason. _(Amended 2026-12-12, SRS DEC-141, the owner's decisions of 2026-12-10 («ايوة عايزه لما ينتهي») and 2026-12-11: a request MUST also be refused while the ijazah-track enrollment has not ended (Completed; no time limit after it) [Q7 pending]; the request carries no language, the certificate being Arabic only; «the certificate as it will be filled» is the real certificate image drawn from the request's data and marked «معاينة», without the number, the code, the issue date, a stamp or a QR, a loader shown until it appears and «إرسال» enabled only then, with the text lines as the fallback when the image fails. The credential the request uses is the one the package names [Q5 pending]. Built by T183, T184 and T186. Was: from any ijazah-track enrollment, with the certificate language chosen.)_
 - **FR-604**: An administrator MUST see each pending request with the same filled certificate and MUST approve it or reject it with a mandatory reason the teacher sees; no administrator action MAY start a grant or change a chain (FR-IJAZAH-7, FR-ADMIN-12). Both are audited (FR-ADMIN-17).
 - **FR-605**: Approving MUST issue exactly one ijazah per request, idempotently: a unique, non-guessable certificate number (16 Crockford base32 symbols, shown 4-4-4-4), a verification token stored only as its hash (minted now so v1.1's page can verify every certificate), the chain snapshot with the granting teacher appended (FR-ISNAD-7), the printed student and teacher names (ADR 0019 D1), the completion and issue dates in Hijri and Gregorian, and the teacher's signature; the PDF follows from the worker, and until an administrator signs it off (FR-629) the parties see the certificate as being prepared (R-API-13); mode is always platform-generated (FR-IJAZAH-2, ADR 0013).
-- **FR-606**: The certificate MUST render correct Arabic and English, a chain of any length (one A4 page up to 60 generations, a following page beyond), multi-name generations as one row, and every name as text, never markup (FR-IJAZAH-11; ADR 0004 D1–D3; ADR 0017 D4). It is rendered outside the request, in the worker.
+- **FR-606**: The certificate MUST render correct Arabic and English, a chain of any length (one A4 page up to 60 generations, a following page beyond), multi-name generations as one row, and every name as text, never markup (FR-IJAZAH-11; ADR 0004 D1–D3; ADR 0017 D4). It is rendered outside the request, in the worker. _(Amended 2026-12-12, SRS DEC-141 and FR-LOC-4 as amended: new certificates are Arabic only; the English branch stays in the template, unreachable, for a later update. The chosen v2 look replaces the plain template, and the formula reads «غيبًا عن ظهر قلب» after «قرأ / قرأت عليَّ»; one template measures the chain and takes the largest type that fits one A4 page up to 60 generations. Built by T185 and T186. Was: Arabic and English.)_
 - **FR-607**: The student and the granting teacher MUST be able to view and download a signed-off certificate at any time through an expiring signed link; nobody else (FR-IJAZAH-3, FR-IJAZAH-10's link rule). Every signed-off ijazah MUST appear on the student's record as a permanent credential (FR-IJAZAH-4).
-- **FR-608**: In v1.0 the parties MUST learn of an issue or a rejection on screen: the request's status on the enrollment for the teacher and the student (pending; issued, with the certificate; rejected, with the reason, to the teacher), refreshed by the live channel while the app is open (FR-427). The issue's and the rejection's push arrive in v1.1 (FR-IJAZAH-15's «notifying both parties», SRS DEC-70; the owner's answer of 2026-11-16).
+- **FR-608**: In v1.0 the parties MUST learn of an issue or a rejection on screen: the request's status on the enrollment for the teacher and the student (pending; issued, with the certificate; rejected, with the reason, to the teacher), refreshed by the live channel while the app is open (FR-427). The issue's and the rejection's push arrive in v1.1 (FR-IJAZAH-15's «notifying both parties», SRS DEC-70; the owner's answer of 2026-11-16). _(Amended 2026-12-12, SRS DEC-142: the notification centre (FR-632) lists these changes too in v1.0; their push stays v1.1.)_
 
 **Revocation and the bar**
 
@@ -321,6 +321,7 @@ effect without a deployment.
 - **FR-621**: A push MUST be in the recipient's language (FR-NOTIF-3), carry no name, amount or free text beyond its keys and ids, and open the screen it is about.
 - **FR-622**: Reminders MUST follow a session's instants when they are recomputed (ADR 0009 D3) and MUST NOT be sent for a session no longer scheduled.
 - **FR-623**: A user MUST be able to register and remove the device's push token; a signed-out or deleted user's tokens are removed.
+- **FR-632**: (New 2026-12-12, SRS DEC-142, the owner's «موافق على الكل» of 2026-12-12) The notification centre (FR-NOTIF-2) MUST be in v1.0: a bell on both homes, on the greeting line, with a dot while anything is unread; a page grouping the user's notifications as «اليوم», «هذا الأسبوع» and «سابقًا», newest first, 20 per load, an unread row coloured by its meaning, each opening the screen it is about, with «تعليم الكل كمقروء» [B2 pending]; an empty state. It lists every notification row v1.0 records; v1.0 still pushes only FR-619's three kinds. Behind a §3.14 switch, on by default: off hides the bell and the page and the server refuses their reads. Built by T029.
 
 **A request outlives the teacher's standing (the owner's answer of 2026-11-16, C3)**
 
@@ -375,5 +376,5 @@ effect without a deployment.
 - v1.0's certificate carries its number and no QR code; the verification token is minted and hashed at issue so v1.1's page verifies certificates issued before it (DEC-70).
 - Push uses Expo's push service (the owner's answer P2 (a)) behind a port with a stand-in for tests; the phone's permission prompt is asked when the user first needs a push, not at sign-in.
 - The settings page edits the rows the settings table holds; their ranges come from each setting's declared bounds.
-- Reviews, the verification page and QR, the notification centre and the other push kinds are v1.1 (DEC-70); their tasks are listed, untimed, under «v1.1» in this phase's tasks.md.
+- Reviews, the verification page and QR, the notification centre and the other push kinds are v1.1 (DEC-70); their tasks are listed, untimed, under «v1.1» in this phase's tasks.md. _(Amended 2026-12-12, SRS DEC-142: the notification centre is v1.0, FR-632, T029.)_
 - Gender decisions reuse Phase 3's closings and compensation cases; no new money behaviour exists.
