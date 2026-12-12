@@ -108,6 +108,8 @@ as a priority update, especially one that carries an Egyptian rule change.
 
 ### D5 — A session is shown in the teacher's zone and in the viewer's
 
+**Amended 2026-12-13 (SRS DEC-134, FR-393 as amended; the owner's decision of 2026-12-09, notes item 32; `specs/003-booking/tasks.md` T136).** The second line is hidden only when the server-resolved time and the time converted on the device are equal, so a viewer in the teacher's zone sees one line. Where they differ, both lines show as below, so a device with stale zone data still shows two lines that disagree.
+
 Wherever a session's time is shown, it appears twice. The first line is the
 session's local time in its own zone, as the server resolves it from D1 through
 `packages/time`, for example "Friday 09:00, Cairo time". This equals the time

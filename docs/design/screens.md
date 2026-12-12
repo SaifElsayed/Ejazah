@@ -78,7 +78,8 @@ The product decisions the inventory left open were taken on the owner's instruct
 ## Rules decided on 2026-12-09 (the new look; display counts)
 
 How many cards or rows a list shows (the owner, 2026-12-09; recorded by R0, ADR 0030). The counts are code
-constants, not settings.
+constants, not settings. So is the window of «معلمون متاحون هذا الأسبوع»: the next 7 days from now, not the calendar
+week (R12 (a), 2026-12-13; `specs/003-booking/tasks.md` T137).
 
 - **The general rule.** A summary page (a home, an enrollment's details) shows a small fixed count of each
   list and links to a full page for the rest. A full page shows everything, 20 per load, the rest loading
@@ -89,7 +90,7 @@ constants, not settings.
   shows **1** halaqa, the nearest of every enrollment («حلقتك اليوم» today, «حلقتك القادمة» later), until it
   ends; «مواعيدك القادمة» shows exactly the next **3** after the hero, nearest first, with **no** «عرض الكل»
   (every halaqa is in «اشتراكاتي» → the enrollment → «كل الحلقات»), hidden when there are none. With no
-  enrollment: «خطوتك الأولى» (3 fixed steps), «اختر مسارك» (the two tracks), and «معلمون متاحون هذا الأسبوع»
+  enrollment: «كيف تبدأ» (3 fixed steps), «ابدأ باختيار مسارك» (the two tracks), and «معلمون متاحون هذا الأسبوع»
   (**2**, the soonest free time of the same gender; «عرض الكل» opens Explore; hidden when none is free).
 - **The teacher's «اليوم»:** «مطلوب منك» by the student's rule (up to **3**); the hero card is the halaqa
   now or the nearest today; «بقية اليوم» shows **all** of today's remaining halaqat in order, however
@@ -99,7 +100,7 @@ constants, not settings.
 - **Full pages.** «اشتراكاتي»: tabs «جارية» (by next halaqa, FR-390) and «منتهية» (newest end first).
   «طلابي»: tabs «الحاليون» and «السابقون», with a search by name. Explore: every matching teacher, 20 per
   load, in today's order, each card with the teacher's photo beside the name (the first letter in a circle
-  when there is none) and the gold mark when ijazah-holding. Notifications: groups «اليوم», «هذا الأسبوع»,
+  when there is none) (the gold mark: v1.1, feature-work v1.1 row 33). Notifications: groups «اليوم», «هذا الأسبوع»,
   «سابقًا», newest first, 20 per load. Chat: newest at the bottom, older messages loading upward.
 - **The teacher's «مستحقاتي»:** «قادم لك» **3** cards, nearest expected date first, «عرض الكل» when more;
   what was paid in a list of its own, newest first, 20 per load.
