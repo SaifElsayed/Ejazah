@@ -23,6 +23,7 @@
 import {
   emailSignInInput,
   emptyInput,
+  oneTimeCodeRequestOutput,
   providerNonceOutput,
   refreshInput,
   refreshOutput,
@@ -73,16 +74,16 @@ const byAddress = ({ input }: { readonly input: { readonly email: string } }) =>
 const email = createAppRouter({
   requestSignUpCode: publicProcedure({
     input: requestSignUpCodeInput,
-    output: z.void(),
+    output: oneTimeCodeRequestOutput,
     rateLimit: {
       key: oneTimeCode,
       budget: oneTimeCodeBudget,
       addressKey: addressOneTimeCode,
       subjectOf: byAddress,
     },
-  }).mutation(async ({ ctx, input }) => {
-    await ctx.services.identity.emailAuth.requestSignUpCode(input.email, input.password);
-  }),
+  }).mutation(({ ctx, input }) =>
+    ctx.services.identity.emailAuth.requestSignUpCode(input.email, input.password),
+  ),
 
   verifySignUpCode: publicProcedure({
     input: verifySignUpCodeInput,
@@ -107,16 +108,16 @@ const email = createAppRouter({
 
   requestPasswordReset: publicProcedure({
     input: requestPasswordResetInput,
-    output: z.void(),
+    output: oneTimeCodeRequestOutput,
     rateLimit: {
       key: oneTimeCode,
       budget: oneTimeCodeBudget,
       addressKey: addressOneTimeCode,
       subjectOf: byAddress,
     },
-  }).mutation(async ({ ctx, input }) => {
-    await ctx.services.identity.emailAuth.requestPasswordReset(input.email);
-  }),
+  }).mutation(({ ctx, input }) =>
+    ctx.services.identity.emailAuth.requestPasswordReset(input.email),
+  ),
 
   resetPassword: publicProcedure({
     input: resetPasswordInput,

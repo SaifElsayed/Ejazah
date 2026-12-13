@@ -11,8 +11,8 @@ import {
   onboardingCompleteInput,
   onboardingCompleteOutput,
   requestEmailCodeInput,
+  requestEmailCodeOutput,
 } from '@ijazah/contracts';
-import { z } from 'zod';
 
 import { hashLookupToken } from '../../platform/crypto/hashing.js';
 import { defaultRateLimits } from '../../platform/guards/rate-limit.guard.js';
@@ -25,16 +25,16 @@ export const onboardingRouter = createAppRouter({
   // T172 (DEC-103): the client address first, so one address cannot spend the code budget.
   requestEmailCode: publicProcedure({
     input: requestEmailCodeInput,
-    output: z.void(),
+    output: requestEmailCodeOutput,
     rateLimit: {
       key: oneTimeCode,
       budget: oneTimeCodeBudget,
       addressKey: addressOneTimeCode,
       subjectOf: ({ input }) => normalizeEmail(input.email),
     },
-  }).mutation(async ({ ctx, input }) => {
-    await ctx.services.identity.onboarding.requestEmailCode(input.onboardingToken, input.email);
-  }),
+  }).mutation(({ ctx, input }) =>
+    ctx.services.identity.onboarding.requestEmailCode(input.onboardingToken, input.email),
+  ),
 
   complete: publicProcedure({
     input: onboardingCompleteInput,

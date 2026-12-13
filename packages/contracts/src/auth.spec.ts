@@ -173,3 +173,20 @@ describe('the auth outputs', () => {
     );
   });
 });
+
+// T194 (SRS FR-AUTH-1, FR-AUTH-6, §3.14): a code request answers the wait before the next one.
+describe('the code request output (T194)', () => {
+  it('carries the whole seconds before the next code', () => {
+    expect(auth.oneTimeCodeRequestOutput.parse({ retryAfterSeconds: 120 })).toEqual({
+      retryAfterSeconds: 120,
+    });
+  });
+
+  it('refuses no wait, a wait below one second and a fraction', () => {
+    for (const value of [{}, { retryAfterSeconds: 0 }, { retryAfterSeconds: 1.5 }]) {
+      expect(auth.oneTimeCodeRequestOutput.safeParse(value).success, JSON.stringify(value)).toBe(
+        false,
+      );
+    }
+  });
+});

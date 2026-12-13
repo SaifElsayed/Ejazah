@@ -125,3 +125,12 @@ describe('the onboarding inputs', () => {
     ).toBe(false);
   });
 });
+
+describe('the onboarding code request output (T194)', () => {
+  it('is the code request output of auth', () => {
+    expect(onboarding.requestEmailCodeOutput.parse({ retryAfterSeconds: 120 })).toEqual({
+      retryAfterSeconds: 120,
+    });
+    expect(onboarding.requestEmailCodeOutput.safeParse({}).success).toBe(false);
+  });
+});

@@ -155,7 +155,7 @@ describe('auth.email', () => {
     const address = uniqueEmail();
     await expect(
       surface.anonymous().auth.email.requestSignUpCode({ email: address.toUpperCase() }),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual({ retryAfterSeconds: 120 });
     expect(surface.counts()).toEqual([
       ['rate_limit_address_one_time_code', SPEC_CLIENT],
       ['rate_limit_one_time_code_budget', '*'],
@@ -215,7 +215,7 @@ describe('auth.email', () => {
     const address = uniqueEmail();
     await expect(
       surface.anonymous().auth.email.requestPasswordReset({ email: address }),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual({ retryAfterSeconds: 120 });
     expect(surface.counts()).toEqual([
       ['rate_limit_address_one_time_code', SPEC_CLIENT],
       ['rate_limit_one_time_code_budget', '*'],

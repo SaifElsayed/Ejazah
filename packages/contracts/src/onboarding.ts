@@ -9,7 +9,7 @@
 // birth is a calendar date, never an instant (R-TIME-6, contracts/README.md "Dates").
 import { z } from 'zod';
 import { emailAddress, termsVersion } from './platform.js';
-import { oneTimeCode, platformToken, sessionOutput } from './auth.js';
+import { oneTimeCode, oneTimeCodeRequestOutput, platformToken, sessionOutput } from './auth.js';
 import { password } from './password.js';
 
 /** The signed, stateless token a proven identity rides in until `complete` (research R-102). */
@@ -28,6 +28,9 @@ export const calendarDate = z.iso.date();
 export const timeZone = z.string().min(1).max(64);
 
 export const requestEmailCodeInput = z.object({ onboardingToken, email: emailAddress });
+
+/** T194: the code request answers when the next one may be asked (`auth.ts`). */
+export const requestEmailCodeOutput = oneTimeCodeRequestOutput;
 
 export const onboardingCompleteInput = z.object({
   onboardingToken,
