@@ -1,7 +1,8 @@
 // T051 (FR-124 to FR-127): the onboarding against the boards, in both languages. Role, then the
 // profile (Terms unchecked and «متابعة» disabled until ticked; the email and code only for a
 // provider identity with no verified address), the time-zone picker over the city list, the Terms
-// as served content, and the confirmation sheet whose confirm creates the account in one call to
+// as served content (until R1 T208 opened it in a browser tab, `src/__tests__/legal-pages.spec.tsx`),
+// and the confirmation sheet whose confirm creates the account in one call to
 // `onboarding.complete` and lands the person through the guard.
 //
 // T097 (FR-155): `complete` refused with `ACCOUNT_RESTRICTED` (the identifiers of a banned person's
@@ -33,7 +34,7 @@ import { getSession, setSession } from '../../../lib/session';
 import { apiError, fakeApi, tokens } from '../__tests__/api-double';
 import { BirthDateSheet } from './components/BirthDateSheet';
 import { clearDraft, getDraft, startOnboarding, updateDraft } from './draft';
-import { OnboardProfile, Privacy, Role, Terms, TimeZonePicker } from './index';
+import { OnboardProfile, Role, TimeZonePicker } from './index';
 import { isMinorToday, latestBirthDateNow } from './screens/OnboardProfile';
 
 let mockApi = fakeApi();
@@ -71,26 +72,6 @@ jest.mock('../../../lib/formatters', () => {
   return { ...actual, nameOrder: jest.fn(actual.nameOrder) };
 });
 
-let mockWebView: {
-  uri: string;
-  onError?: () => void;
-  originWhitelist?: readonly string[];
-  onShouldStartLoadWithRequest?: (request: { url: string }) => boolean;
-} | null = null;
-jest.mock('react-native-webview', () => {
-  const { createElement } = jest.requireActual<typeof import('react')>('react');
-  const { Text } = jest.requireActual<typeof import('react-native')>('react-native');
-  return {
-    WebView: ({
-      source,
-      ...props
-    }: Omit<NonNullable<typeof mockWebView>, 'uri'> & { source: { uri: string } }) => {
-      mockWebView = { ...props, uri: source.uri };
-      return createElement(Text, null, 'web view');
-    },
-  };
-});
-
 const said = (direction: 'rtl' | 'ltr', key: MessageKey, values?: Record<string, string>) =>
   translate(direction === 'rtl' ? 'ar' : 'en', key, values);
 const ar = (key: MessageKey, values?: Record<string, string>) => translate('ar', key, values);
@@ -121,7 +102,6 @@ beforeEach(() => {
   mockApi = fakeApi();
   mockNavigate.mockReset();
   mockDeviceZone = 'Africa/Cairo';
-  mockWebView = null;
   setSession({ kind: 'signed-out' });
   startAs('provider');
 });
@@ -1026,105 +1006,5 @@ describe('TimeZonePicker', () => {
     const listed = cityNames().filter((name) => timeZoneCities.some((c) => c.ar === name));
     expect(listed).toEqual(sortedIn('ar').slice(0, listed.length));
     expect(listed[0]).toBe(sortedIn('ar')[0]);
-  });
-});
-
-describe('Terms', () => {
-  beforeEach(() => {
-    process.env['EXPO_PUBLIC_API_URL'] = 'https://api.test/';
-  });
-
-  it("shows the served Terms in the person's language (FR-AUTH-11)", async () => {
-    await renderIn('rtl', <Terms />);
-    expect(screen.getByText(ar('onboarding.terms.title'))).toBeTruthy();
-    expect(mockWebView?.uri).toBe('https://api.test/terms?lang=ar&theme=light');
-    await renderIn('ltr', <Terms />);
-    expect(mockWebView?.uri).toBe('https://api.test/terms?lang=en&theme=light');
-    setLocale('ar');
-  });
-
-  it("asks for the served Terms in the app's scheme (T105)", async () => {
-    await renderIn('rtl', <Terms />, 'dark');
-    expect(mockWebView?.uri).toBe('https://api.test/terms?lang=ar&theme=dark');
-    await renderIn('ltr', <Terms />, 'dark');
-    expect(mockWebView?.uri).toBe('https://api.test/terms?lang=en&theme=dark');
-    setLocale('ar');
-  });
-
-  it('loads the API’s own pages only, whatever the page asks for (T152)', async () => {
-    await renderIn('rtl', <Terms />);
-    expect(mockWebView?.originWhitelist).toEqual(['https://api.test']);
-    const loads = (url: string) => mockWebView?.onShouldStartLoadWithRequest?.({ url });
-    expect(loads('https://api.test/terms?lang=ar&theme=light')).toBe(true);
-    // The list alone matches a prefix, so an origin that begins as the API's passes it.
-    for (const url of [
-      'https://api.test.evil.invalid/terms',
-      'https://api.test@evil.invalid/',
-      'http://api.test/terms',
-      'https://evil.invalid/',
-      'javascript:alert(1)',
-    ]) {
-      expect(loads(url)).toBe(false);
-    }
-  });
-
-  it('says a failed load with a retry', async () => {
-    await renderIn('rtl', <Terms />);
-    await act(async () => mockWebView?.onError?.());
-    expect(await screen.findByText(ar('common.state.loadError'))).toBeTruthy();
-    await fireEvent.press(screen.getByRole('button', { name: ar('common.action.retry') }));
-    expect(screen.queryByText(ar('common.state.loadError'))).toBeNull();
-  });
-});
-
-// R3 T185: the privacy policy, served as the Terms are (`GET /privacy?lang=&theme=`).
-describe('Privacy', () => {
-  beforeEach(() => {
-    process.env['EXPO_PUBLIC_API_URL'] = 'https://api.test/';
-  });
-
-  it("shows the served privacy policy in the person's language", async () => {
-    await renderIn('rtl', <Privacy />);
-    expect(screen.getByText(ar('onboarding.privacy.title'))).toBeTruthy();
-    expect(mockWebView?.uri).toBe('https://api.test/privacy?lang=ar&theme=light');
-    await renderIn('ltr', <Privacy />);
-    expect(screen.getByText(translate('en', 'onboarding.privacy.title'))).toBeTruthy();
-    expect(mockWebView?.uri).toBe('https://api.test/privacy?lang=en&theme=light');
-    setLocale('ar');
-  });
-
-  it("asks for the served privacy policy in the app's scheme", async () => {
-    await renderIn('rtl', <Privacy />, 'dark');
-    expect(mockWebView?.uri).toBe('https://api.test/privacy?lang=ar&theme=dark');
-    await renderIn('ltr', <Privacy />, 'dark');
-    expect(mockWebView?.uri).toBe('https://api.test/privacy?lang=en&theme=dark');
-    setLocale('ar');
-  });
-
-  it('loads the API’s own pages only, as the Terms do (PR #168, F3)', async () => {
-    await renderIn('rtl', <Privacy />);
-    expect(mockWebView?.originWhitelist).toEqual(['https://api.test']);
-    const loads = (url: string) => mockWebView?.onShouldStartLoadWithRequest?.({ url });
-    expect(loads('https://api.test/privacy?lang=ar&theme=light')).toBe(true);
-    for (const url of [
-      'https://api.test.evil.invalid/privacy',
-      'https://api.test@evil.invalid/',
-      'http://api.test/privacy',
-      'https://evil.invalid/',
-      'javascript:alert(1)',
-    ]) {
-      expect(loads(url)).toBe(false);
-    }
-  });
-
-  it('says a failed load with a retry, and goes back from its header', async () => {
-    await renderIn('rtl', <Privacy />);
-    await act(async () => mockWebView?.onError?.());
-    expect(await screen.findByText(ar('common.state.loadError'))).toBeTruthy();
-    await fireEvent.press(screen.getByRole('button', { name: ar('common.action.retry') }));
-    expect(screen.queryByText(ar('common.state.loadError'))).toBeNull();
-    expect(mockWebView?.uri).toBe('https://api.test/privacy?lang=ar&theme=light');
-    await fireEvent.press(screen.getByRole('button', { name: ar('common.a11y.back') }));
-    expect(mockNavigate).toHaveBeenCalledWith('back');
   });
 });

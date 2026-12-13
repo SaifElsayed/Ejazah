@@ -1,7 +1,6 @@
-// T051: the onboarding screens (`(auth)/role`, `(auth)/profile`) and the modal routes the account
-// tab opens too (`time-zone`, `terms`, and since R3 T185 `privacy`).
+// T051: the onboarding screens (`(auth)/role`, `(auth)/profile`) and the modal route the account
+// tab opens too (`time-zone`). R1 T208: the Terms and the privacy policy open in a browser tab
+// (`lib/legal-pages.ts`), so their pages are no longer here.
 export { OnboardProfile } from './screens/OnboardProfile';
-export { Privacy } from './screens/Privacy';
 export { Role } from './screens/Role';
-export { Terms } from './screens/Terms';
 export { TimeZonePicker } from './screens/TimeZonePicker';
