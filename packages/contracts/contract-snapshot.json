@@ -4213,6 +4213,9 @@
           "$.makeupTimes.kept": { "required": true, "type": "integer" },
           "$.makeupTimes.minimum": { "required": true, "type": "integer" },
           "$.payoutKeptOnDeletedTeacher": { "type": "boolean" },
+          "$.pendingDeletion": { "type": "null|object" },
+          "$.pendingDeletion.erasesAt": { "required": true, "type": "string" },
+          "$.pendingDeletion.requestedAt": { "required": true, "type": "string" },
           "$.profile": { "required": true, "type": "object" },
           "$.profile.deleted": { "required": true, "type": "boolean" },
           "$.profile.displayName": { "required": true, "type": "null|string" },
@@ -4311,6 +4314,12 @@
         "kind": "mutation",
         "output": { "$": { "type": "unknown" } }
       },
+      "account.cancelDeletion": {
+        "caller": "user",
+        "input": { "$": { "type": "object" } },
+        "kind": "mutation",
+        "output": { "$": { "type": "unknown" } }
+      },
       "account.certificateName.set": {
         "caller": "student",
         "input": {
@@ -4397,6 +4406,8 @@
           },
           "$.memberSince": { "required": true, "type": "string" },
           "$.pending": { "type": "object" },
+          "$.pending.deletion": { "type": "object" },
+          "$.pending.deletion.erasesAt": { "required": true, "type": "string" },
           "$.pending.termsToAccept": { "type": "object" },
           "$.pending.termsToAccept.version": { "required": true, "type": "string" },
           "$.photoUrl": { "type": "string" },
