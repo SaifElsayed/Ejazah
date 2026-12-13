@@ -739,6 +739,8 @@ Every value below shall be adjustable from the admin panel without a code deploy
 | Admin list page size (rows) *(Phase 1)* | 25 | FR-ADMIN-2, FR-ADMIN-4 |
 | Terms of service version in force *(Phase 1; amended 2026-12-13, `specs/002-identity/tasks.md` T208: was 2026-10)* | 2026-12 | FR-AUTH-11 |
 | Days between raising the Terms version and its taking effect *(2026-12-13, `specs/002-identity/tasks.md` T205 as amended; each account is mailed and notified in the app before then)* | 14 | FR-AUTH-11 |
+| The Terms notice mail (switch) *(2026-12-13, T205 as amended; off: no notice mail is sent, the app's notice still shows)* | on | FR-AUTH-11 |
+| Terms notice mails a day, at most *(2026-12-13, T205 as amended; sized under the email provider's plan limit, Resend's free plan being 100 a day and 3,000 a month, the one-time codes' mails included; a run that reaches it goes on the next day)* | 50 | FR-AUTH-11 |
 | Upload size limit (bytes) *(Phase 1)* | 10485760 | NFR-SEC-9 |
 | Signed document link validity (seconds) *(Phase 1)* | 300 | NFR-SEC-3 |
 | Public page rate limit (requests per window) *(Phase 1)* | 60 per 60 s | NFR-SEC-10 |
