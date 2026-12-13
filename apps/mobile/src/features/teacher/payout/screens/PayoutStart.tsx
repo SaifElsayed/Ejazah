@@ -4,11 +4,21 @@
 // build it is not drawn. The key is one per visit of the screen: a retry after a lost answer is
 // the same registration (FR-106). The external-link icon of the board is left out: nothing opens.
 // Reached as the payout route's first state, or at `start` to replace or retry (`PayoutChange`).
+// R2 T211 (frame «حساب الاستلام: البداية»): the hero (the bank in a grey tile, the question and its
+// line), then the note that the teacher stays hidden until verified. The frame's button names the
+// gateway; ours keeps «متابعة» (no user-facing word names the payment provider's page).
 import * as Crypto from 'expo-crypto';
 import { router } from 'expo-router';
 import { useState } from 'react';
 
-import { ActionBar, Banner, Button, IconTile, PageIntro } from '../../../../design/primitives';
+import {
+  ActionBar,
+  Banner,
+  Button,
+  IconTile,
+  PageIntro,
+  Text,
+} from '../../../../design/primitives';
 import { useT } from '../../../../i18n';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { StackScreen } from '../../../shared/screen';
@@ -56,8 +66,11 @@ export function PayoutStart({ afterRegister }: { readonly afterRegister?: () => 
           }
         : {})}
     >
-      <IconTile icon={{ name: 'landmark' }} size="lg" />
+      <IconTile icon={{ name: 'landmark' }} tone="neutral" size="xl" />
       <PageIntro title={t('teacher.payout.start.heading')} lede={t('teacher.payout.start.lede')} />
+      <Text variant="caption" tone="muted">
+        {t('teacher.payout.honest.setupNote')}
+      </Text>
       {failure !== null ? (
         <Banner icon={{ name: 'alert-circle' }} tone="danger">
           {t(failure.key, failure.values)}

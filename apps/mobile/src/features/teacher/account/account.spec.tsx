@@ -11,16 +11,22 @@
 //
 // 003:T105 (DEC-89): «مستحقاتي» directly under «حساب الاستلام», for an approved teacher only.
 // 005:T019 (FR-601): «صورة التوقيع» leads to the signature screen, for an approved teacher.
+//
+// R2 T211 (SRS DEC-134; FR-202 as amended; frame «حسابي» (المعلم)): the tab is rebuilt from its
+// frame: the name alone; «التدريس» («الملف العام», «باقاتي», which moved here from the tab bar,
+// «إجازاتي», then for an approved teacher «حساب الاستلام» and «صورة التوقيع»); then the shared
+// groups, «الحساب» holding «إعدادات الحساب» (the sign-in methods, the gender, the deletion), and
+// «تسجيل الخروج» at the foot. «مستحقاتي» is a tab now, not a row.
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, screen, waitFor } from '@testing-library/react-native';
 
-import { inBothDirections, nodesOf, renderIn } from '../../../design/primitives/__tests__/harness';
+import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import { getSession, setSession } from '../../../lib/session';
 import { fakeApi, tokens } from '../../shared/__tests__/api-double';
-import { TeacherAccount } from './index';
+import { TeacherAccount, TeacherAccountSettings } from './index';
 
 let mockApi = fakeApi();
 jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
@@ -79,17 +85,50 @@ beforeEach(async () => {
 });
 
 describe('TeacherAccount', () => {
-  it('draws the name with its badge, the settings, the signature row and the delete row', async () => {
+  it('draws «حسابي» from its frame: the name, «التدريس», then the shared groups and sign-out (R2 T211)', async () => {
     await inBothDirections(withAccount(), (_rendered, direction) => {
-      expect(screen.getByText(said(direction, 'teacher.account.title'))).toBeTruthy();
+      expect(
+        screen.getByRole('header', { name: said(direction, 'teacher.account.title') }),
+      ).toBeTruthy();
       expect(screen.getByText('أحمد سالم')).toBeTruthy();
-      expect(screen.getByText(said(direction, 'status.application.approved'))).toBeTruthy();
-      expect(screen.getByText(said(direction, 'account.providers.apple'))).toBeTruthy();
-      expect(screen.getByText(said(direction, 'account.genders.male'))).toBeTruthy();
-      expect(screen.getByText(said(direction, 'teacher.account.deleteAccount'))).toBeTruthy();
-      // 005:T019: the signature row, for an approved teacher (FR-601).
-      expect(screen.getByText(said(direction, 'teacher.account.signature'))).toBeTruthy();
+      const drawn = JSON.stringify(screen.toJSON());
+      const order = [
+        'teacher.account.teaching',
+        'teacher.account.profile',
+        'teacher.packages.title',
+        'teacher.account.credentials',
+        'teacher.account.payout',
+        'teacher.account.signature',
+        'account.settings.title',
+        'account.language',
+        'account.restricted.contactSupport',
+        'account.privacy',
+        'account.signOut',
+      ] as const;
+      const at = order.map((key) => drawn.indexOf(said(direction, key)));
+      expect(at.every((index) => index >= 0)).toBe(true);
+      expect([...at].sort((a, b) => a - b)).toEqual(at);
+      // The frame drops the badge; what moved to «إعدادات الحساب» and «مستحقاتي», a tab now, are
+      // no longer rows of the tab, and sign-out is a row, not a header button.
+      expect(screen.queryByText(said(direction, 'status.application.approved'))).toBeNull();
+      expect(screen.queryByText(said(direction, 'account.providers.apple'))).toBeNull();
+      expect(screen.queryByText(said(direction, 'account.genders.male'))).toBeNull();
+      expect(screen.queryByText(said(direction, 'teacher.account.deleteAccount'))).toBeNull();
+      expect(screen.queryByText(said(direction, 'money.dues.row'))).toBeNull();
+      expect(
+        screen.getAllByRole('button', { name: said(direction, 'common.action.signOut') }),
+      ).toHaveLength(1);
     });
+  });
+
+  it('opens «باقاتي» and «إعدادات الحساب» (R2 T211)', async () => {
+    await renderIn('rtl', withAccount()());
+    await fireEvent.press(screen.getByText(translate('ar', 'teacher.packages.title')));
+    await fireEvent.press(screen.getByText(translate('ar', 'account.settings.title')));
+    expect(mockPush.mock.calls).toEqual([
+      ['/(teacher)/(tabs)/packages'],
+      ['/(teacher)/account/settings'],
+    ]);
   });
 
   it('opens the signature screen from «صورة التوقيع» (005:T019)', async () => {
@@ -198,27 +237,7 @@ describe('TeacherAccount', () => {
     );
   });
 
-  it('lists «مستحقاتي» directly under «حساب الاستلام» for an approved teacher, and opens it (003:T105)', async () => {
-    mockApi.api.teacher.payout.get.query.mockResolvedValue({ state: 'verified' });
-    await inBothDirections(withAccount(), async (rendered, direction) => {
-      const payout = said(direction, 'teacher.account.payout');
-      const dues = said(direction, 'money.dues.row');
-      await screen.findByText(said(direction, 'status.payout.verified'));
-      const texts = nodesOf(rendered).flatMap((node) =>
-        (node.children ?? []).filter((child): child is string => typeof child === 'string'),
-      );
-      expect(texts).toContain(dues);
-      // Between the two rows there is only the payout row's own badge.
-      expect(texts.slice(texts.indexOf(payout) + 1, texts.indexOf(dues))).toEqual([
-        said(direction, 'status.payout.verified'),
-      ]);
-    });
-    await renderIn('rtl', withAccount()());
-    await fireEvent.press(screen.getByText(translate('ar', 'money.dues.row')));
-    expect(mockPush).toHaveBeenCalledWith('/(teacher)/dues');
-  });
-
-  it('shows no «مستحقاتي» row to a teacher not yet approved (003:T105)', async () => {
+  it('shows no payout or signature row to a teacher not yet approved', async () => {
     const pending = {
       ...me,
       teacher: { ...me.teacher, applicationStatus: 'submitted', verificationStatus: 'pending' },
@@ -233,17 +252,29 @@ describe('TeacherAccount', () => {
       </QueryClientProvider>,
     );
     expect(screen.getByText(translate('ar', 'teacher.account.credentials'))).toBeTruthy();
+    expect(screen.getByText(translate('ar', 'teacher.packages.title'))).toBeTruthy();
     expect(screen.queryByText(translate('ar', 'teacher.account.payout'))).toBeNull();
-    expect(screen.queryByText(translate('ar', 'money.dues.row'))).toBeNull();
+    expect(screen.queryByText(translate('ar', 'teacher.account.signature'))).toBeNull();
   });
 
-  it('opens the deletion from the danger row (T084)', async () => {
-    await renderIn('rtl', withAccount()());
-    await fireEvent.press(screen.getByText(translate('ar', 'teacher.account.deleteAccount')));
+  it('opens the teacher’s deletion from «إعدادات الحساب» (R2 T211)', async () => {
+    const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    queries.setQueryData(ME_QUERY_KEY, me);
+    await renderIn(
+      'rtl',
+      <QueryClientProvider client={queries}>
+        <TeacherAccountSettings />
+      </QueryClientProvider>,
+    );
+    expect(
+      screen.getByRole('header', { name: translate('ar', 'account.settings.title') }),
+    ).toBeTruthy();
+    expect(screen.getByText(translate('ar', 'account.providers.apple'))).toBeTruthy();
+    await fireEvent.press(screen.getByText(translate('ar', 'account.deleteAccount')));
     expect(mockPush).toHaveBeenCalledWith('/(teacher)/account/delete');
   });
 
-  it('signs out from the header, after the sheet', async () => {
+  it('signs out from «تسجيل الخروج», after the sheet', async () => {
     await renderIn('rtl', withAccount()());
     await fireEvent.press(
       screen.getByRole('button', { name: translate('ar', 'common.action.signOut') }),

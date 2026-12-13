@@ -6,14 +6,24 @@
 // `SignaturePad` stays an interface, the note under T019), uploaded at once and read again. The
 // server decides the type by content and the size by its limit: a refused image (VALIDATION_FAILED)
 // is said in its own words, any other failure as the generic one.
+// R2 T211 (frames «صورة التوقيع» and «صورة التوقيع فارغة»): the lede; «المعاينة» over the image or
+// the empty pad; «أين يظهر» as an info row with its line; the hint; and the action at the foot,
+// «رفع التوقيع» while none is held, else «استبدال الصورة» in the outlined form. Where it appears says
+// what the certificate draws (`certification/template/certificate.typ`'s closing block: the
+// signature over the dated line; there is no seal), so neither the old «بجانب الختم» nor the frame's
+// «فوق اسمك»: «أسفل الإجازة، فوق تاريخ تحريرها.» (`whereBottom`).
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Image, View } from 'react-native';
 
 import {
+  ActionBar,
   Banner,
   Button,
   Card,
+  Icon,
+  List,
+  ListRow,
   NavHeader,
   Section,
   Skeleton,
@@ -64,6 +74,24 @@ export function TeacherSignature() {
           back={{ kind: 'back', onPress: () => router.back() }}
         />
       }
+      {...(signature.data === undefined
+        ? {}
+        : {
+            footer: (
+              <ActionBar>
+                <Button
+                  label={t(
+                    link === null ? 'teacher.signature.upload' : 'teacher.signature.replaceImage',
+                  )}
+                  layout="block"
+                  variant={link === null ? 'primary' : 'secondary'}
+                  loading={uploading}
+                  disabled={uploading}
+                  onPress={() => void choose()}
+                />
+              </ActionBar>
+            ),
+          })}
     >
       {signature.data === undefined ? (
         <NotLoaded
@@ -98,26 +126,28 @@ export function TeacherSignature() {
                 />
               )}
             </Card>
-            <Text variant="caption" tone="muted">
-              {t('teacher.signature.hint')}
-            </Text>
           </Section>
+          <List>
+            <ListRow
+              leading={<Icon name="info" tone="muted" />}
+              label={
+                <View style={{ flex: 1, minWidth: 0, gap: tokens.space.half }}>
+                  <Text weight="medium">{t('teacher.signature.whereTitle')}</Text>
+                  <Text variant="callout" tone="muted">
+                    {t('teacher.signature.whereBottom')}
+                  </Text>
+                </View>
+              }
+            />
+          </List>
+          <Text variant="caption" tone="muted">
+            {t('teacher.signature.hint')}
+          </Text>
           {failure === null ? null : (
             <Banner icon={{ name: 'alert-circle' }} tone="danger">
               {t(failure.key, failure.values)}
             </Banner>
           )}
-          <Button
-            label={t(link === null ? 'teacher.signature.upload' : 'teacher.signature.replaceImage')}
-            layout="block"
-            variant={link === null ? 'primary' : 'secondary'}
-            loading={uploading}
-            disabled={uploading}
-            onPress={() => void choose()}
-          />
-          <Section title={t('teacher.signature.whereTitle')}>
-            <Text>{t('teacher.signature.whereText')}</Text>
-          </Section>
         </>
       )}
     </StackScreen>

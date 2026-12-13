@@ -6,11 +6,24 @@
 // (R-HONEST, B15 integration): no notification is sent and no enrollment exists yet, so the
 // board's notification line and its clause on current enrollments wait in the catalogue, and
 // `teacher.payout.honest.*` is shown; the teacher stays hidden until verified (FR-193).
+// R2 T211 (frame «حساب الاستلام: قيد التحقق»): the hero (the hourglass in a warning tile, the title
+// and its line), the account as a row with «قيد التحقق», then the note. The frame draws no
+// «تغيير الحساب» on this state; it stays at the foot, since a replacement is how a wrong account is
+// put right (FR-193). The frame's lede names the gateway; the honest line is kept.
 import type { PayoutGetOutput } from '@ijazah/contracts';
 import { router } from 'expo-router';
 import { View } from 'react-native';
 
-import { ActionBar, Badge, Button, Card, IconTile, Text } from '../../../../design/primitives';
+import {
+  ActionBar,
+  Badge,
+  Button,
+  IconTile,
+  List,
+  ListRow,
+  PageIntro,
+  Text,
+} from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
@@ -38,29 +51,30 @@ export function PayoutSetup({ payout }: { readonly payout: PayoutGetOutput }) {
         </ActionBar>
       }
     >
-      <Card variant="hero">
-        <View style={{ alignSelf: 'flex-start' }}>
-          <Badge label={t('status.payout.verifying')} tone="warning" icon={{ name: 'hourglass' }} />
-        </View>
-        <View style={{ gap: tokens.space['1'] }}>
-          <Text variant="title-2">{t('teacher.payout.setup.verifyingTitle')}</Text>
-          <Text tone="muted">{t('teacher.payout.honest.setupVerifying')}</Text>
-        </View>
-      </Card>
-      <Card variant="row">
-        <IconTile icon={{ name: 'landmark' }} />
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text weight="medium">{t('teacher.payout.setup.newBankAccount')}</Text>
-          {payout.configuredAt === undefined || zone === undefined ? null : (
-            <Text variant="caption" tone="muted">
-              {t('teacher.payout.setup.addedOn', {
-                date: format.weekdayDate(payout.configuredAt, zone),
-              })}
-            </Text>
-          )}
-        </View>
-      </Card>
-      <Text variant="callout" tone="muted">
+      <IconTile icon={{ name: 'hourglass' }} tone="warning" size="xl" />
+      <PageIntro
+        title={t('teacher.payout.setup.verifyingTitle')}
+        lede={t('teacher.payout.honest.setupVerifying')}
+      />
+      <List>
+        <ListRow
+          leading={<IconTile icon={{ name: 'landmark', size: 'sm' }} tone="success" size="sm" />}
+          label={
+            <View style={{ flex: 1, minWidth: 0, gap: tokens.space.half }}>
+              <Text weight="medium">{t('teacher.payout.setup.newBankAccount')}</Text>
+              {payout.configuredAt === undefined || zone === undefined ? null : (
+                <Text variant="caption" tone="muted">
+                  {t('teacher.payout.setup.addedOn', {
+                    date: format.weekdayDate(payout.configuredAt, zone),
+                  })}
+                </Text>
+              )}
+            </View>
+          }
+          trailing={<Badge label={t('status.payout.verifying')} tone="warning" />}
+        />
+      </List>
+      <Text variant="caption" tone="muted">
         {t('teacher.payout.honest.setupNote')}
       </Text>
     </StackScreen>

@@ -285,6 +285,7 @@
     "thread": {
       "attach": "Attach a file",
       "attachmentsOff": "Sending files is turned off for now.",
+      "attachmentsOffNote": "Sending files is turned off for now; you can still send messages.",
       "camera": "Camera",
       "closed": "This chat is read-only: nothing can be sent in it.",
       "file": "File",
@@ -2251,7 +2252,8 @@
         "tipName": "Use an account in your name as it appears on your ID card.",
         "tipNumber": "Check the account number and the bank name before submitting.",
         "title": "Payout account",
-        "tryAgain": "Try again"
+        "tryAgain": "Try again",
+        "tipsTitle": "Before you try again"
       },
       "setup": {
         "addedOn": "Added {date}",
@@ -2351,6 +2353,7 @@
       "title": "Signature image",
       "upload": "Upload signature",
       "whereText": "At the bottom of the ijazah, next to the seal.",
+      "whereBottom": "At the bottom of the ijazah, above the date it was issued.",
       "whereTitle": "Where it appears"
     },
     "students": {

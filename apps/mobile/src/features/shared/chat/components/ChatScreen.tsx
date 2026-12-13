@@ -12,6 +12,13 @@
 //
 // 005:T021 (FR-611, FR-614): once the role's screen has read the counterparty, the header's
 // «إبلاغ» opens the report and flag sheet on them, from this chat (its enrollment).
+//
+// R2 T211 (the chat frames, the look only): once ended, the read-only words as an info line in the
+// composer's place (no lock); with sending files off, the line «إرسال الملفات متوقف حاليًا، ويمكنك
+// إرسال الرسائل.» over the composer, which still draws no clip. The other states keep their look:
+// the empty state as the frame draws it, a file too large as the danger line over the composer, and
+// a failed send as its line there with the text kept for a retry (the frame's tap-to-retry bubble
+// would be a new behaviour, which T045 left out).
 import type { ChatMessage, EnrollmentStatus } from '@ijazah/contracts';
 import { router } from 'expo-router';
 import { type ReactNode, useState } from 'react';
@@ -23,6 +30,7 @@ import {
   Card,
   EmptyState,
   FileRow,
+  Icon,
   IconButton,
   Input,
   NavHeader,
@@ -177,9 +185,14 @@ function ChatThread({
         {writable ? (
           <Composer enrollmentId={enrollmentId} />
         ) : (
-          <Banner icon={{ name: 'lock' }} tone="neutral">
-            {t('chat.thread.readOnly')}
-          </Banner>
+          <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: tokens.space['2'] }}>
+            <Icon name="info" size="sm" tone="muted" />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text variant="callout" tone="muted">
+                {t('chat.thread.readOnly')}
+              </Text>
+            </View>
+          </View>
         )}
       </View>
     </KeyboardAvoidingView>
@@ -280,6 +293,11 @@ function Composer({ enrollmentId }: { readonly enrollmentId: string }) {
     <View style={{ gap: tokens.space['2'] }}>
       <Failure error={sender.error} />
       <Failure error={attacher.error} />
+      {attachmentsOn ? null : (
+        <Text variant="caption" tone="muted">
+          {t('chat.thread.attachmentsOffNote')}
+        </Text>
+      )}
       <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: tokens.space['2'] }}>
         {attacher.busy ? (
           <View style={{ minHeight: tokens.size['control-md'], justifyContent: 'center' }}>

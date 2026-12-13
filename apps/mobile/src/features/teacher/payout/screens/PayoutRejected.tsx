@@ -3,6 +3,10 @@
 // line when none came (B15 check, decision 2; open-items 8, so no reason is mapped to a key). The
 // two tips as drawn; «المحاولة مرة أخرى» registers again (`start`); the support line writes to the
 // address the public configuration serves, read once per launch, and is drawn once it is known.
+// R2 T211 (frame «حساب الاستلام مرفوض»): the hero (the cross in a danger tile, the title, its line),
+// «السبب» over the reason in a card, «قبل المحاولة» listing the two tips each with its info mark,
+// and «المحاولة مرة أخرى» at the foot with the support line under it. The frame's title names the
+// gateway; ours keeps «تعذّر التحقق من حسابك».
 import type { PayoutGetOutput } from '@ijazah/contracts';
 import * as Linking from 'expo-linking';
 import { router } from 'expo-router';
@@ -10,15 +14,17 @@ import { View } from 'react-native';
 
 import {
   ActionBar,
-  Banner,
   Button,
+  Card,
   Icon,
   IconTile,
+  List,
+  ListRow,
   PageIntro,
+  Section,
   Text,
   TextLink,
 } from '../../../../design/primitives';
-import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
 import { StackScreen } from '../../../shared/screen';
 import { useSupportEmail } from '../api';
@@ -56,34 +62,23 @@ export function PayoutRejected({ payout }: { readonly payout: PayoutGetOutput })
         </ActionBar>
       }
     >
-      <IconTile icon={{ name: 'circle-x' }} tone="danger" size="2xl" />
+      <IconTile icon={{ name: 'circle-x' }} tone="danger" size="xl" />
       <PageIntro
         title={t('teacher.payout.rejected.heading')}
         lede={t('teacher.payout.rejected.lede')}
       />
-      <Banner icon={{ name: 'alert-circle' }} tone="danger">
-        <View style={{ gap: tokens.space.half }}>
-          <Text variant="callout" weight="bold">
-            {t('teacher.payout.rejected.reasonLabel')}
-          </Text>
+      <Section title={t('teacher.payout.rejected.reasonLabel')}>
+        <Card>
           <Text variant="callout">
             {payout.rejectedReason ?? t('teacher.payout.rejected.reasonNone')}
           </Text>
-        </View>
-      </Banner>
-      <View style={{ gap: tokens.space['2'] }}>
+        </Card>
+      </Section>
+      <List header={t('teacher.payout.rejected.tipsTitle')}>
         {TIPS.map((tip) => (
-          <View
-            key={tip}
-            style={{ flexDirection: 'row', alignItems: 'flex-start', gap: tokens.space['3'] }}
-          >
-            <Icon name="check" tone="primary" />
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text variant="callout">{t(tip)}</Text>
-            </View>
-          </View>
+          <ListRow key={tip} leading={<Icon name="info" size="sm" tone="muted" />} label={t(tip)} />
         ))}
-      </View>
+      </List>
     </StackScreen>
   );
 }
