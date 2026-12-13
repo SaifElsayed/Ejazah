@@ -14,7 +14,7 @@ import {
 import { useT } from '../../i18n';
 import { useTheme } from '../theme';
 import { Button, PressableIcon } from './Button';
-import { duration, easing, layout, motion, radius, shadow, space } from './style';
+import { border, duration, easing, layout, motion, radius, shadow, size, space } from './style';
 import { Words } from './Text';
 import type { Content, Press } from './types';
 
@@ -42,6 +42,19 @@ export interface SheetProps {
  * your signature first; confirming the payment). Scales in at duration.base. Design: `.dialog`,
  * `.dialog__title`, `.dialog__actions`.
  */
+/**
+ * Menu: the small menu a control opens (a sort, a filter’s choices). T198 (ADR 0030 D1): a thin edge
+ * (`border-width.menu` in `border-menu`), `shadow.menu` in light mode and none in dark, and no appear
+ * animation: it is there at once. It opens at `anchor` (from the top and the end of the screen); an
+ * item closes it after its action, and a touch outside or Android’s back closes it. Design: `.popover`.
+ */
+export interface MenuProps {
+  readonly open: boolean;
+  readonly onClose: Press;
+  readonly anchor: { readonly top: number; readonly end: number };
+  readonly items: readonly { readonly label: string; readonly onPress: Press }[];
+}
+
 export interface DialogProps {
   readonly open: boolean;
   readonly title: string;
@@ -248,6 +261,59 @@ export function Dialog({ open, title, children, actions }: DialogProps) {
             ))}
           </View>
         </Animated.View>
+      </View>
+    </Modal>
+  );
+}
+
+/** The small menu: no scrim colour, no entrance; the edge always, the shadow in light mode only. */
+export function Menu({ open, onClose, anchor, items }: MenuProps) {
+  const { scheme, color } = useTheme();
+  const t = useT();
+  if (!open) return null;
+  return (
+    <Modal visible transparent animationType="none" onRequestClose={onClose} statusBarTranslucent>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t('common.a11y.close')}
+        onPress={onClose}
+        style={FILL}
+      />
+      <View
+        accessibilityRole="menu"
+        style={{
+          position: 'absolute',
+          top: anchor.top,
+          end: anchor.end,
+          padding: space['2'],
+          borderRadius: radius.xl,
+          borderWidth: border.menu,
+          borderColor: color['border-menu'],
+          backgroundColor: color['surface-raised'],
+          ...(scheme === 'light' ? { boxShadow: shadow('menu', color) } : {}),
+        }}
+      >
+        {items.map((item) => (
+          <Pressable
+            key={item.label}
+            accessibilityRole="menuitem"
+            accessibilityLabel={item.label}
+            onPress={() => {
+              item.onPress();
+              onClose();
+            }}
+            cssInterop={false}
+            style={({ pressed: down }) => ({
+              minHeight: size.touch,
+              justifyContent: 'center',
+              paddingHorizontal: space['3'],
+              borderRadius: radius.md,
+              backgroundColor: down ? color.border : 'transparent',
+            })}
+          >
+            <Words color="text">{item.label}</Words>
+          </Pressable>
+        ))}
       </View>
     </Modal>
   );
