@@ -9,7 +9,7 @@ import type { TeacherPackage } from '@ijazah/contracts';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { piasters, teacherShare } from '@ijazah/money';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 
 import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
@@ -651,5 +651,80 @@ describe('an existing recitation package while the programme is on (reading 1, �
     expect(await screen.findByDisplayValue('8')).toBeTruthy();
     await waitFor(() => expect(mockApi.value.client.publicConfig).toHaveBeenCalled());
     expect(ijazahOption('rtl')).toBeTruthy();
+  });
+});
+
+// 003:T143 (SRS DEC-88, DEC-130; the notes item 50ل): under each length, after «نصيبك», a grey
+// «متوسط الشيوخ {المبلغ} ج.م»; under the three, once, «المتوسط من أسعار الشيوخ الآخرين…»; with fewer
+// than three other teachers on the track and length (the read answers no average), neither. Written
+// before the words, run red first.
+describe('the package editor’s average (003:T143)', () => {
+  /** The words drawn inside `testID`, in their order on the screen. */
+  const wordsIn = (testID: string): string[] =>
+    within(screen.getByTestId(testID))
+      .queryAllByText(/./)
+      .map((node) => [node.props.children].flat().join(''));
+
+  it('draws «متوسط الشيوخ» under each length after «نصيبك», and the line under the list once', async () => {
+    mockParams = { id: programme.id };
+    await inBothDirections(
+      withQueries(() => <PackageEditor />),
+      async (_rendered, direction) => {
+        for (const [minutes, amount] of [
+          [30, 15_000],
+          [45, 20_050],
+          [60, 25_000],
+        ] as const) {
+          const average = said(direction, 'money.packageEditor.averagePrice', {
+            amount: amountOf(direction, minutes * 500),
+          });
+          expect(await screen.findByText(average)).toBeTruthy();
+          const share = said(direction, 'money.packageEditor.teacherShare', {
+            amount: amountOf(direction, teacherShare(piasters(amount), 70)),
+            percent: 70,
+          });
+          const words = wordsIn(`length-price-${minutes}`);
+          expect(words.indexOf(share)).toBeGreaterThan(-1);
+          expect(words.indexOf(average)).toBe(words.indexOf(share) + 1);
+        }
+        expect(
+          screen.getAllByText(said(direction, 'money.packageEditor.averageNote')),
+        ).toHaveLength(1);
+        // The owner's words (50ل), not only the key.
+        if (direction === 'rtl') {
+          expect(
+            screen.getByText(`متوسط الشيوخ \u2068${amountOf('rtl', 30 * 500)}\u2069 ج.م`),
+          ).toBeTruthy();
+        }
+      },
+    );
+  });
+
+  it('draws no average and no line under the list with fewer than 3 other teachers', async () => {
+    mockParams = { id: programme.id };
+    mockApi.api.teacher.packages.averagePrice.query.mockResolvedValue({});
+    await inBothDirections(
+      withQueries(() => <PackageEditor />),
+      async (_rendered, direction) => {
+        expect(
+          await screen.findByLabelText(
+            said(direction, 'programme.teacher.package.price', { minutes: 30 }),
+          ),
+        ).toBeTruthy();
+        expect(
+          await screen.findByText(
+            said(direction, 'money.packageEditor.teacherShare', {
+              amount: amountOf(direction, teacherShare(piasters(15_000), 70)),
+              percent: 70,
+            }),
+          ),
+        ).toBeTruthy();
+        await waitFor(() =>
+          expect(mockApi.api.teacher.packages.averagePrice.query).toHaveBeenCalled(),
+        );
+        expect(screen.queryByText(said(direction, 'money.packageEditor.averageNote'))).toBeNull();
+        expect(screen.queryByText(/متوسط الشيوخ|average/i)).toBeNull();
+      },
+    );
   });
 });

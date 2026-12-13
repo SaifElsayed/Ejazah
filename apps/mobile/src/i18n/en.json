@@ -492,8 +492,9 @@
       "label": "Test version"
     },
     "packageEditor": {
+      "averageNote": "The average of the other teachers' prices on the same track and length. For your information only; the price is yours.",
       "teacherShare": "You receive EGP {amount} of this price",
-      "averagePrice": "Other teachers average EGP {amount} a session on this track and length"
+      "averagePrice": "Teachers' average EGP {amount}"
     },
     "dues": {
       "row": "My dues",
