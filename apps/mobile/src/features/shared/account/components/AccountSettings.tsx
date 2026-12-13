@@ -1,21 +1,26 @@
 // T052 (FR-AUTH-5, FR-LOC-3, FR-AUTH-10, FR-GENDER-5, FR-AUTH-11): the settings both account tabs
-// draw alike (StudentAccount and TeacherAccount, lists 1 and 2): the language, switched in place;
-// the zone as its city, «من الجهاز» while it is the device's own; the sign-in method; the gender,
-// read only; the Terms. Also the loading shapes of a tab that reads `account.me` (T138: its failed
-// and offline states are the shared ones, `features/shared/states`).
+// draw alike (StudentAccount and TeacherAccount, lists 1 and 2): the language and the appearance
+// (T201); the zone as its city, «من الجهاز» while it is the device's own; the sign-in method; the
+// gender, read only; the Terms. Also the loading shapes of a tab that reads `account.me` (T138:
+// its failed and offline states are the shared ones, `features/shared/states`).
 // T084: a role may lead the first list with its own row (the student's «الملف الشخصي»).
 // R3 T185: the privacy policy's row, right after the Terms'.
+// T201 (SRS DEC-135; FR-AUTH-5, FR-LOC-3, NFR-USE-3; FR-131 as amended): «اللغة» names the choice
+// and opens «اختيار اللغة»; «المظهر» names its own and opens «اختيار المظهر», both sheets.
 import type { MeOutput } from '@ijazah/contracts';
 import { cityOf } from '@ijazah/time/cities';
 import { router } from 'expo-router';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { View } from 'react-native';
 
-import { Icon, List, ListRow, Segmented, Skeleton } from '../../../../design/primitives';
+import { Icon, List, ListRow, Skeleton } from '../../../../design/primitives';
+import { useAppearance } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
-import { type Locale, type MessageKey, useLocale, useT } from '../../../../i18n';
+import { type MessageKey, useLocale, useT } from '../../../../i18n';
 import { deviceTimeZone } from '../../../../lib/time-zone';
 import { useAccountActions } from '../hooks';
+import { APPEARANCE_NAME, AppearanceSheet } from './AppearanceSheet';
+import { LanguageSheet, useLanguageChoiceName } from './LanguageSheet';
 
 const PROVIDER: Readonly<Record<MeOutput['signInMethod'], MessageKey>> = {
   google: 'account.providers.google',
@@ -36,24 +41,24 @@ export function AccountSettings({
   const actions = useAccountActions();
   const city = cityOf(me.timezone, locale) ?? me.timezone;
   const chevron = <Icon name="chevron-right" size="sm" tone="subtle" />;
+  const languageName = useLanguageChoiceName();
+  const appearance = useAppearance();
+  const [sheet, setSheet] = useState<'language' | 'appearance' | null>(null);
   return (
     <>
       <List>
         {leading}
         <ListRow
           label={t('account.language')}
-          trailing={
-            <Segmented
-              accessibilityLabel={t('account.language')}
-              inline
-              value={locale}
-              onChange={(value) => void actions.setLanguage(value as Locale).catch(() => undefined)}
-              options={[
-                { value: 'ar', label: t('account.languages.ar') },
-                { value: 'en', label: t('account.languages.en') },
-              ]}
-            />
-          }
+          value={languageName}
+          trailing={chevron}
+          onPress={() => setSheet('language')}
+        />
+        <ListRow
+          label={t('account.appearance.title')}
+          value={t(APPEARANCE_NAME[appearance])}
+          trailing={chevron}
+          onPress={() => setSheet('appearance')}
         />
         <ListRow
           label={t('account.timeZone')}
@@ -81,6 +86,12 @@ export function AccountSettings({
           onPress={() => router.push('/privacy')}
         />
       </List>
+      <LanguageSheet
+        open={sheet === 'language'}
+        onClose={() => setSheet(null)}
+        onChoose={(choice) => void actions.setLanguage(choice).catch(() => undefined)}
+      />
+      <AppearanceSheet open={sheet === 'appearance'} onClose={() => setSheet(null)} />
     </>
   );
 }

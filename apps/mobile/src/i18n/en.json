@@ -51,6 +51,16 @@
       "ar": "العربية",
       "en": "English"
     },
+    "languageChoice": {
+      "device": "Device language",
+      "note": "“Device language” follows your phone’s language; if it isn’t supported, the app is shown in English."
+    },
+    "appearance": {
+      "title": "Appearance",
+      "device": "Same as device",
+      "light": "Light",
+      "dark": "Dark"
+    },
     "memberSince": "{gender, select, female {Student} other {Student}} · since {date}",
     "notifications": "Notifications",
     "notificationsOff": "Off · from the device settings",

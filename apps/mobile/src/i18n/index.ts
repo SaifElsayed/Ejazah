@@ -11,12 +11,15 @@
 //   on the phone boards, none in Arabic-Indic outside the canvas titles), and the calendar is the
 //   Gregorian one the boards draw («15 أكتوبر»); `formattingTag` names both, so ICU's `#` and
 //   `lib/formatters.ts` agree.
-// - The first locale is the one the native layout direction holds: right-to-left is Arabic and
-//   left-to-right English. On a first launch the operating system sets that direction from the
-//   device's language (`supportsRTL`, app.json); afterwards it holds what `syncNativeDirection`
-//   (lib/direction.ts) last forced, which persists across launches, so the person's choice survives
-//   the reload a change of direction needs, with no store of its own. A choice is made with
-//   `setLocale`.
+// - T201 (SRS DEC-135; FR-AUTH-5, FR-LOC-3; FR-124, FR-131 as amended): the first locale is the
+//   person's choice, kept on the phone: «لغة الجهاز» (the default, also when nothing is kept),
+//   «العربية» or «English». «لغة الجهاز» is the phone's first language when it is Arabic or
+//   English, and English for any other (`localeFor`), and follows a change of it while the app runs
+//   (`useFollowDeviceLanguage`, mounted by design/theme.tsx's DirectionProvider). The native layout
+//   direction is no longer read here: `syncNativeDirection` (lib/direction.ts) still writes it, and a
+//   change of direction still reloads the app once, as before T201. The choice is kept in the
+//   device's store (`expo-secure-store`, the one store the app has), read synchronously at the
+//   module's load so the first screen is drawn in it; it is not sensitive.
 // - The guarded `@formatjs/intl-pluralrules` load lives in `lib/plural-rules.ts` and runs here
 //   before the first message compiles: R-MOBILE-9 keeps every `Intl` reference in `lib/`.
 // - T109 (2026-10-28, approved by the owner): Android takes a paragraph's direction from its first
@@ -27,9 +30,10 @@
 // - T123 (2026-10-29, the owner's decision): with no strong letter outside the isolates Android
 //   falls back to left to right, so «{date} · {time}» read in reverse. `translate` starts such an
 //   Arabic rendering with a right-to-left mark; English gains none.
+import { getLocales, useLocales } from 'expo-localization';
+import * as SecureStore from 'expo-secure-store';
 import { IntlMessageFormat } from 'intl-messageformat';
-import { useCallback, useSyncExternalStore } from 'react';
-import { I18nManager } from 'react-native';
+import { useCallback, useEffect, useSyncExternalStore } from 'react';
 
 import { ensurePluralRules } from '../lib/plural-rules';
 import ar from './ar.json';
@@ -62,16 +66,43 @@ export function formattingTag(locale: Locale): string {
   return `${locale}-u-ca-gregory-nu-latn`;
 }
 
-/** The locale a launch starts in, from the native layout direction. */
-export function initialLocale(nativeIsRTL: boolean): Locale {
-  return nativeIsRTL ? 'ar' : 'en';
+/** The person's choice on «اللغة»: the phone's language, or one of the two. */
+export type LanguageChoice = 'device' | Locale;
+
+const LANGUAGE_CHOICES: readonly string[] = ['device', 'ar', 'en'] satisfies LanguageChoice[];
+const KEPT_LANGUAGE = 'ijazah.choice.language';
+const keptOptions: SecureStore.SecureStoreOptions = {
+  keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK,
+};
+
+/** The locale a choice opens in: the phone's language when it is Arabic or English, else English. */
+export function localeFor(choice: LanguageChoice, deviceLanguage: string | null): Locale {
+  if (choice !== 'device') return choice;
+  return deviceLanguage === 'ar' ? 'ar' : 'en';
+}
+
+/** The phone's first language (an ISO 639 code), or null when it reports none. */
+function deviceLanguage(): string | null {
+  return getLocales()[0]?.languageCode ?? null;
+}
+
+/** The kept choice; nothing kept, a value it does not know, or a store it cannot read is the device. */
+function keptLanguage(): LanguageChoice {
+  try {
+    const kept = SecureStore.getItem(KEPT_LANGUAGE, keptOptions) ?? null;
+    return kept !== null && LANGUAGE_CHOICES.includes(kept) ? (kept as LanguageChoice) : 'device';
+  } catch {
+    return 'device';
+  }
 }
 
 // Before the first template compiles: ICU's plural branches need Arabic's six categories.
 ensurePluralRules();
 
-let active: Locale = initialLocale(I18nManager.isRTL);
+let choice: LanguageChoice = keptLanguage();
+let active: Locale = localeFor(choice, deviceLanguage());
 const listeners = new Set<() => void>();
+const choiceListeners = new Set<() => void>();
 const compiled = new Map<string, IntlMessageFormat>();
 
 /** The active locale. */
@@ -90,6 +121,56 @@ export function setLocale(locale: Locale): void {
 export function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
+}
+
+/** The person's choice on «اللغة». */
+export function getLanguageChoice(): LanguageChoice {
+  return choice;
+}
+
+/**
+ * Keeps `next` on the phone and switches to the locale it opens in, which it returns. A store that
+ * cannot be written still switches the screen; the next launch opens on the phone's language.
+ */
+export function chooseLanguage(next: LanguageChoice): Locale {
+  try {
+    SecureStore.setItem(KEPT_LANGUAGE, next, keptOptions);
+  } catch {
+    console.warn('The language choice could not be kept on the phone.');
+  }
+  if (next !== choice) {
+    choice = next;
+    for (const listener of choiceListeners) listener();
+  }
+  const locale = localeOf(next);
+  setLocale(locale);
+  return locale;
+}
+
+/** The locale `choice` opens in now, with the phone's language as it reports it. */
+export function localeOf(choice: LanguageChoice): Locale {
+  return localeFor(choice, deviceLanguage());
+}
+
+/** Under «لغة الجهاز», switches to the phone's language when it changes. */
+function followDeviceLanguage(language: string | null): void {
+  if (choice === 'device') setLocale(localeFor('device', language));
+}
+
+/** Follows the phone's language while the choice is «لغة الجهاز»; mounted once, at the root. */
+export function useFollowDeviceLanguage(): void {
+  const language = useLocales()[0]?.languageCode ?? null;
+  useEffect(() => followDeviceLanguage(language), [language]);
+}
+
+/** The person's choice on «اللغة», re-rendering on a change. */
+export function useLanguageChoice(): LanguageChoice {
+  return useSyncExternalStore(subscribeToChoice, getLanguageChoice, getLanguageChoice);
+}
+
+function subscribeToChoice(listener: () => void): () => void {
+  choiceListeners.add(listener);
+  return () => choiceListeners.delete(listener);
 }
 
 /** The message `key` in the active locale, with `values` interpolated. */
@@ -194,3 +275,4 @@ export function useT(): (key: MessageKey, values?: MessageValues) => string {
     [locale],
   );
 }
+

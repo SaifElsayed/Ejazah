@@ -9,10 +9,13 @@
 // R3 (005:T020's follow-up Q-T3; FR-623): before the session is revoked, the device's push token
 // held by the push binding is removed from the account (`account.pushToken.remove`), best effort:
 // a failed removal never holds the sign-out.
+//
+// T201 (FR-131 as amended): the choice on «اللغة» is «لغة الجهاز», «العربية» or «English»; the
+// account stores the language it opens in, and the phone keeps the choice (i18n/index.ts).
 import { useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 
-import { type Locale, setLocale } from '../../../i18n';
+import { chooseLanguage, type LanguageChoice, localeOf } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import { useApi } from '../../../lib/api';
 import { setSession } from '../../../lib/session';
@@ -41,16 +44,17 @@ export function useAccountActions() {
   return useMemo(
     () => ({
       /**
-       * Stores the language on the account, then switches the screen: a change of direction reloads
-       * the app (lib/direction.ts), which would drop a call still on its way. A failed store still
-       * switches the screen; the next switch stores it again.
+       * Stores on the account the language `choice` opens in, then keeps the choice and switches the
+       * screen: a change of direction reloads the app (lib/direction.ts), which would drop a call
+       * still on its way. A failed store still switches the screen; the next choice stores it again.
        */
-      async setLanguage(language: Locale): Promise<void> {
+      async setLanguage(choice: LanguageChoice): Promise<void> {
         try {
+          const language = localeOf(choice);
           await client.api.account.setLanguage.mutate({ language });
           await queries.invalidateQueries({ queryKey: ME_QUERY_KEY });
         } finally {
-          setLocale(language);
+          chooseLanguage(choice);
         }
       },
 

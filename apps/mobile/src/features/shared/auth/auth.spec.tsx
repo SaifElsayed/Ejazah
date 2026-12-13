@@ -21,7 +21,7 @@ import {
   styleOf,
 } from '../../../design/primitives/__tests__/harness';
 import type { ColorScheme } from '../../../design/tokens';
-import { getLocale, type MessageKey, type MessageValues, translate } from '../../../i18n';
+import { type MessageKey, type MessageValues, translate } from '../../../i18n';
 import { getSession, setSession } from '../../../lib/session';
 import { clearDraft, getDraft } from '../onboarding/draft';
 import { apiError, fakeApi, tokens } from '../__tests__/api-double';
@@ -95,7 +95,7 @@ beforeEach(() => {
 });
 
 describe('Welcome', () => {
-  it('draws the language choice, the brand, the two feature lines and the three ways in', async () => {
+  it('draws the brand, the two feature lines and the three ways in', async () => {
     await inBothDirections(
       () => <Welcome />,
       (_rendered, direction) => {
@@ -123,10 +123,16 @@ describe('Welcome', () => {
     jest.restoreAllMocks();
   });
 
-  it('switches the language in place', async () => {
-    await renderIn('rtl', <Welcome />);
-    await fireEvent.press(screen.getByRole('radio', { name: /English/ }));
-    expect(getLocale()).toBe('en');
+  // T201 (FR-AUTH-5, FR-LOC-3 as amended): the app opens in the phone's language and the language
+  // is changed from the settings, so the welcome screen has no switch.
+  it('has no language switch', async () => {
+    await inBothDirections(
+      () => <Welcome />,
+      (_rendered, direction) => {
+        expect(screen.queryAllByRole('radio')).toHaveLength(0);
+        expect(screen.queryByLabelText(said(direction, 'common.language.a11y.label'))).toBeNull();
+      },
+    );
   });
 
   it('signs a returning person in with Google: the nonce, the token, the session stored', async () => {

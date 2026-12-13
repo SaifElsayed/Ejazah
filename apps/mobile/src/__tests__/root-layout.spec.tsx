@@ -52,7 +52,7 @@ import {
   startApplication,
   updateApplication,
 } from '../features/teacher/application/draft';
-import { type MessageKey, setLocale, translate } from '../i18n';
+import { chooseLanguage, type MessageKey, setLocale, translate } from '../i18n';
 import { setReportingRoute, setReportingUser } from '../lib/reporting';
 import { setSession } from '../lib/session';
 import RootLayout from '../app/_layout';
@@ -213,6 +213,9 @@ beforeEach(() => {
   });
   mockDeviceZone = 'Africa/Cairo';
   process.env['EXPO_PUBLIC_API_URL'] = 'https://api.test';
+  // T201 (rule d): the person chose Arabic, so the root's DirectionProvider does not follow the
+  // test run's phone (expo-localization's en-US) under «لغة الجهاز».
+  chooseLanguage('ar');
   setLocale('ar');
 });
 afterEach(() => {

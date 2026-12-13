@@ -51,6 +51,16 @@
       "ar": "العربية",
       "en": "\u200FEnglish"
     },
+    "languageChoice": {
+      "device": "لغة الجهاز",
+      "note": "«لغة الجهاز» تتبع لغة هاتفك، وإن لم تكن مدعومة يظهر التطبيق بالإنجليزية."
+    },
+    "appearance": {
+      "title": "المظهر",
+      "device": "حسب الجهاز",
+      "light": "فاتح",
+      "dark": "داكن"
+    },
     "memberSince": "{gender, select, female {طالبة} other {طالب}} · منذ {date}",
     "notifications": "الإشعارات",
     "notificationsOff": "متوقفة · من إعدادات الجهاز",

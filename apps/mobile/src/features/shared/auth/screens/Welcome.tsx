@@ -1,26 +1,19 @@
 // T050 (FR-AUTH-1 as ADR 0012 D1 rewrote it, FR-AUTH-5, FR-AUTH-12, FR-LOC-3): the welcome screen.
-// The language segmented switches in place; the brand, the tagline and the two feature lines; then
-// the ways in: Google, Apple on iOS only, email, and in a development build the stand-in. A
-// returning person lands through the guard; a new one goes to Role; an address another method
-// holds opens the conflict sheet. T097: a new account refused as a banned person's lands on the
-// signed-out banned state. T106: the root paints the theme's background, as StackScreen does for
-// every other (auth) screen; the stack beneath draws React Navigation's light default.
+// The brand, the tagline and the two feature lines; then the ways in: Google, Apple on iOS only,
+// email, and in a development build the stand-in. A returning person lands through the guard; a
+// new one goes to Role; an address another method holds opens the conflict sheet. T097: a new
+// account refused as a banned person's lands on the signed-out banned state. T106: the root paints
+// the theme's background, as StackScreen does for every other (auth) screen; the stack beneath
+// draws React Navigation's light default. T201 (FR-AUTH-5, FR-LOC-3; FR-124 as amended): no
+// language switch here; the app opens in the phone's language, changed from the settings.
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Platform, View } from 'react-native';
 
-import {
-  ActionBar,
-  Banner,
-  Brand,
-  Button,
-  Icon,
-  Segmented,
-  Text,
-} from '../../../../design/primitives';
+import { ActionBar, Banner, Brand, Button, Icon, Text } from '../../../../design/primitives';
 import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
-import { type Locale, setLocale, useLocale, useT } from '../../../../i18n';
+import { useT } from '../../../../i18n';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { BANNED_ROUTE, type SignInProvider, useAuthApi } from '../api';
 import { type SignInConflict, SignInConflictSheet } from '../components/SignInConflictSheet';
@@ -28,7 +21,6 @@ import { devSignInEnabled } from '../dev-sign-in';
 
 export function Welcome() {
   const t = useT();
-  const locale = useLocale();
   const { color } = useTheme();
   const auth = useAuthApi();
   const [busy, setBusy] = useState<SignInProvider | null>(null);
@@ -60,18 +52,6 @@ export function Welcome() {
           gap: tokens.space['6'],
         }}
       >
-        <View style={{ alignSelf: 'flex-end' }}>
-          <Segmented
-            accessibilityLabel={t('common.language.a11y.label')}
-            inline
-            value={locale}
-            onChange={(value) => setLocale(value as Locale)}
-            options={[
-              { value: 'ar', label: t('common.language.ar') },
-              { value: 'en', label: t('common.language.en') },
-            ]}
-          />
-        </View>
         <View style={{ flex: 1, justifyContent: 'center', gap: tokens.space['5'] }}>
           <Brand size="lg" />
           <Text variant="title-2">{t('auth.welcome.tagline')}</Text>

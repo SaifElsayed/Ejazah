@@ -6,19 +6,43 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import { act, renderHook } from '@testing-library/react-native';
 
 import {
+  chooseLanguage,
+  formattingTag,
+  getLanguageChoice,
+  getLocale,
+  localeFor,
   type MessageKey,
   MissingMessageError,
-  formattingTag,
-  getLocale,
-  initialLocale,
   setLocale,
   t,
   translate,
+  useFollowDeviceLanguage,
   useLocale,
   useT,
 } from './index';
 import { unmarked } from '../design/primitives/__tests__/harness';
 import ar from './ar.json';
+
+// T201: the phone's language and the choice kept on it, as each spec sets them.
+jest.mock('expo-localization', () => {
+  const phone = { language: 'ar' };
+  return {
+    phone,
+    getLocales: () => [{ languageCode: phone.language }],
+    useLocales: () => [{ languageCode: phone.language }],
+  };
+});
+jest.mock('expo-secure-store', () => {
+  const kept = new Map<string, string>();
+  return {
+    kept,
+    AFTER_FIRST_UNLOCK: 0,
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => void kept.set(key, value),
+  };
+});
+const phone = jest.requireMock<{ phone: { language: string } }>('expo-localization').phone;
+const kept = jest.requireMock<{ kept: Map<string, string> }>('expo-secure-store').kept;
 
 beforeEach(() => setLocale('ar'));
 afterEach(() => {
@@ -222,13 +246,6 @@ function translateRaw(key: MessageKey): string {
 }
 
 describe('the active locale', () => {
-  it('starts in the language the native layout direction holds', () => {
-    // First launch: the operating system lays out right-to-left for a right-to-left device
-    // language; afterwards it holds what `syncNativeDirection` last forced, so a choice survives.
-    expect(initialLocale(true)).toBe('ar');
-    expect(initialLocale(false)).toBe('en');
-  });
-
   it('names the Gregorian calendar and the Latin digits for formatting', () => {
     expect(formattingTag('ar')).toBe('ar-u-ca-gregory-nu-latn');
     expect(formattingTag('en')).toBe('en-u-ca-gregory-nu-latn');
@@ -267,3 +284,116 @@ function renderings(locale: 'ar' | 'en', key: MessageKey): string[] {
     }),
   );
 }
+
+// T201 (SRS DEC-135; FR-AUTH-5, FR-LOC-3; FR-124, FR-131 as amended): the app opens in the phone's
+// language when it is Arabic or English, and in English for any other; «اللغة» offers «لغة الجهاز»
+// (the default), «العربية» and «English», and the choice is kept on the phone.
+type I18n = typeof import('./index');
+
+/** The module as a launch loads it: the phone's language, the kept choice, the native direction. */
+function launch(language: string, choice: string | null, nativeIsRTL: boolean): I18n {
+  let loaded: I18n | undefined;
+  jest.isolateModules(() => {
+    // A launch has its own registry, so its mocks hold their own phone and store.
+    jest.requireMock<{ phone: { language: string } }>('expo-localization').phone.language =
+      language;
+    const store = jest.requireMock<{ kept: Map<string, string> }>('expo-secure-store').kept;
+    if (choice !== null) store.set('ijazah.choice.language', choice);
+    jest.doMock('react-native/Libraries/ReactNative/I18nManager', () => ({
+      __esModule: true,
+      default: {
+        isRTL: nativeIsRTL,
+        doLeftAndRightSwapInRTL: true,
+        getConstants: () => ({ isRTL: nativeIsRTL, doLeftAndRightSwapInRTL: true }),
+        allowRTL: () => undefined,
+        forceRTL: () => undefined,
+        swapLeftAndRightInRTL: () => undefined,
+      },
+    }));
+    loaded = jest.requireActual<I18n>('./index');
+  });
+  if (loaded === undefined) throw new Error('the module did not load');
+  return loaded;
+}
+
+describe('the language at launch (T201)', () => {
+  it("opens in the phone's language, whatever direction the layout last held", () => {
+    expect(launch('ar', null, false).getLocale()).toBe('ar');
+    expect(launch('en', null, true).getLocale()).toBe('en');
+  });
+
+  it('opens a phone in French in English, and one in Urdu too', () => {
+    expect(launch('fr', null, true).getLocale()).toBe('en');
+    expect(launch('ur', null, true).getLocale()).toBe('en');
+  });
+
+  it('opens in the choice kept on the phone; a kept value it does not know is the device', () => {
+    const chosen = launch('fr', 'ar', false);
+    expect(chosen.getLocale()).toBe('ar');
+    expect(chosen.getLanguageChoice()).toBe('ar');
+    const unknown = launch('ar', 'fr', false);
+    expect(unknown.getLanguageChoice()).toBe('device');
+    expect(unknown.getLocale()).toBe('ar');
+  });
+
+  it('chooses the language for its locale', () => {
+    expect(localeFor('device', 'ar')).toBe('ar');
+    expect(localeFor('device', 'en')).toBe('en');
+    expect(localeFor('device', 'fr')).toBe('en');
+    expect(localeFor('device', null)).toBe('en');
+    expect(localeFor('ar', 'en')).toBe('ar');
+    expect(localeFor('en', 'ar')).toBe('en');
+  });
+});
+
+describe('«لغة الجهاز» (T201)', () => {
+  afterEach(() => {
+    phone.language = 'ar';
+    chooseLanguage('device');
+    kept.clear();
+  });
+
+  it('keeps a choice on the phone and switches to it', async () => {
+    phone.language = 'ar';
+    const { result } = await renderHook(() => useLocale());
+    await act(async () => chooseLanguage('en'));
+    expect(result.current).toBe('en');
+    expect(getLanguageChoice()).toBe('en');
+    expect(kept.get('ijazah.choice.language')).toBe('en');
+    await act(async () => chooseLanguage('device'));
+    expect(result.current).toBe('ar');
+    expect(kept.get('ijazah.choice.language')).toBe('device');
+  });
+
+  it("follows a change of the phone's language", async () => {
+    phone.language = 'ar';
+    chooseLanguage('device');
+    const { result, rerender } = await renderHook(() => {
+      useFollowDeviceLanguage();
+      return useLocale();
+    });
+    expect(result.current).toBe('ar');
+    phone.language = 'en';
+    await rerender({});
+    expect(result.current).toBe('en');
+    expect(getLocale()).toBe('en');
+    phone.language = 'de';
+    await rerender({});
+    expect(result.current).toBe('en');
+    phone.language = 'ar';
+    await rerender({});
+    expect(result.current).toBe('ar');
+  });
+
+  it('keeps «العربية» or «English» when the phone changes', async () => {
+    phone.language = 'ar';
+    chooseLanguage('ar');
+    const { result, rerender } = await renderHook(() => {
+      useFollowDeviceLanguage();
+      return useLocale();
+    });
+    phone.language = 'en';
+    await rerender({});
+    expect(result.current).toBe('ar');
+  });
+});
