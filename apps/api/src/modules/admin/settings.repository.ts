@@ -14,9 +14,11 @@
 //
 // R1 T205 as amended (the reviewer's refinements (1), 2026-12-13): a raised `terms_version` takes
 // effect `terms_notice_days` after its row's own `updated_at`, so the write sets the value, the
-// administrator and `updated_at = now()` in one statement, the database's clock (Prisma's
-// `@updatedAt` would write the process's), and only when the value differs from the one stored
-// (`IS DISTINCT FROM` on the jsonb): a re-save writes nothing and never moves the day, for every key.
+// administrator and `updated_at` in one statement, dated on the database's clock (Prisma's
+// `@updatedAt` would write the process's), and only when the value differs from the one stored (the
+// jsonb's own equality): a re-save writes nothing and never moves the day, for every key. Since PR #172
+// (the type-aware lint, R-API-6) the clock is the kernel's `transactionTimestamp`, the transaction's
+// `now()`, and the write is Prisma's `updateMany`: raw SQL lives only under `platform/db/`.
 // `changedAtOf` reads that `updated_at`. No other lock is taken: the row is in no path's one order, and
 // the only rows the transaction references are the administrator's (`admin_users`, key-shared by
 // the two foreign keys), which no path locks before a setting.
@@ -26,6 +28,7 @@
 // `lockSettings` (`lockedValuesOf`), then reads both values under those locks; its own row's
 // `update` then finds the lock already held. No other key takes it.
 import type { Prisma } from '@prisma/client';
+import { transactionTimestamp } from '../../platform/db/db-clock.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { lockSettings } from '../../platform/db/row-lock.js';
 import { isRegisteredSetting } from '../../platform/settings/registry.js';
@@ -36,9 +39,9 @@ type Client = Pick<Transaction, 'setting'>;
 
 /**
  * 006:T037: a client that can also take the kernel's row lock (a transaction, never the reader's);
- * R1 T205: and write the dated change.
+ * R1 T205: and read the transaction's clock for the dated change.
  */
-type LockingClient = Client & Pick<Transaction, '$queryRaw' | '$executeRaw'>;
+type LockingClient = Client & Pick<Transaction, '$queryRaw'>;
 
 export class SettingsRepository<C extends Client = Client> implements StoredSettings {
   readonly #database: C;
@@ -114,9 +117,11 @@ export class SettingsRepository<C extends Client = Client> implements StoredSett
     if (before === undefined) throw new SettingError(key, 'missing');
     // R1 T205: `now()`, the database's clock, never Prisma's `@updatedAt` (the process's); and no
     // write at all when the value is the one stored, so a re-save never moves `updated_at`.
-    const stored = JSON.stringify(value);
-    await this.#database
-      .$executeRaw`UPDATE settings SET value = ${stored}::jsonb, updated_by_admin_id = ${adminId}::uuid, updated_at = now() WHERE key = ${key} AND value IS DISTINCT FROM ${stored}::jsonb`;
+    const updatedAt = await transactionTimestamp(this.#database);
+    await this.#database.setting.updateMany({
+      where: { key, NOT: { value: { equals: value } } },
+      data: { value, updatedByAdminId: adminId, updatedAt },
+    });
     return { before };
   }
 }

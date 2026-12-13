@@ -26,6 +26,7 @@ import {
   uniqueEmail,
   uniqueSubject,
 } from './__fixtures__/identity.js';
+import { softDeleteOn } from './__fixtures__/rows.repository.js';
 
 const database = openSpecDatabase();
 afterAll(() => closeDatabase(database));
@@ -372,7 +373,7 @@ describe('an address that has an account (R1 T207)', () => {
       await lockRows(tx, 'users', [account.userId]);
       link = identity.signIn.signInWithProvider(request).catch((error: unknown) => error);
       await new Promise((resolve) => setTimeout(resolve, 400));
-      await tx.user.update({ where: { id: account.userId }, data: { deletedAt: new Date() } });
+      await softDeleteOn(tx, account.userId);
     });
 
     const refusal = await link;

@@ -58,12 +58,7 @@ async function account({
   });
   const identities: { id: string; provider: string; createdAt: Date }[] = [];
   for (const provider of providers) {
-    identities.push(
-      await database.authIdentity.create({
-        data: { userId, provider, providerSubject: `spec-${randomUUID()}` },
-        select: { id: true, provider: true, createdAt: true },
-      }),
-    );
+    identities.push(await rowsOf(database).linkIdentity(userId, provider, `spec-${randomUUID()}`));
   }
   await identity.sessions.issue(userId);
   return { userId, identities };
@@ -82,7 +77,7 @@ describe('an administrator removes a linked sign-in (R1 T207)', () => {
       replayed: false,
       removed: { provider: 'google', linkedAt: google.createdAt.toISOString() },
     });
-    expect(await database.authIdentity.findUnique({ where: { id: google.id } })).toBeNull();
+    expect(await rowsOf(database).identity(google.id)).toBeNull();
     expect(await liveSessions(userId)).toEqual([]);
     const [session] = await rowsOf(database).sessions(userId);
     expect(session?.revokedReason).toBe('admin_action');
@@ -102,7 +97,7 @@ describe('an administrator removes a linked sign-in (R1 T207)', () => {
     const [google, apple] = identities;
     if (google === undefined || apple === undefined) throw new Error('no identity');
     await remove({ targetUserId: userId, identityId: apple.id });
-    const left = await database.authIdentity.findMany({ where: { userId }, select: { id: true } });
+    const left = await rowsOf(database).identityIds(userId);
     expect(left).toEqual([{ id: google.id }]);
   });
 
@@ -114,7 +109,7 @@ describe('an administrator removes a linked sign-in (R1 T207)', () => {
       code: 'CONFLICT',
       details: [{ path: 'identityId', code: 'only_sign_in_method' }],
     });
-    expect(await database.authIdentity.findUnique({ where: { id: only.id } })).not.toBeNull();
+    expect(await rowsOf(database).identity(only.id)).not.toBeNull();
     expect(await liveSessions(userId)).toHaveLength(1);
     expect(infos.at(-1)).toEqual({
       adminId: ADMIN,
@@ -132,7 +127,7 @@ describe('an administrator removes a linked sign-in (R1 T207)', () => {
     await expect(
       remove({ targetUserId: first.userId, identityId: theirs.id }),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
-    expect(await database.authIdentity.findUnique({ where: { id: theirs.id } })).not.toBeNull();
+    expect(await rowsOf(database).identity(theirs.id)).not.toBeNull();
     expect(await liveSessions(first.userId)).toHaveLength(1);
   });
 
@@ -144,7 +139,7 @@ describe('an administrator removes a linked sign-in (R1 T207)', () => {
     await expect(remove({ targetUserId: userId, identityId: google.id })).rejects.toMatchObject({
       code: 'NOT_FOUND',
     });
-    expect(await database.authIdentity.findUnique({ where: { id: google.id } })).not.toBeNull();
+    expect(await rowsOf(database).identity(google.id)).not.toBeNull();
   });
 
   it('answers a replay of the key replayed, with the first run’s outcome, and removes nothing more', async () => {

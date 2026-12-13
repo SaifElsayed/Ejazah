@@ -154,7 +154,7 @@ describe('the updated Terms (R1 T205)', () => {
   });
 
   async function accepted(userId: string, termsVersion: string) {
-    await database.termsAcceptance.create({ data: { userId, termsVersion } });
+    await rows().acceptTerms(userId, termsVersion);
   }
 
   it('answers nothing pending once the version in force is accepted', async () => {

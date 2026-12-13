@@ -1,7 +1,10 @@
 // B9 (T042–T045): the rows the identity services' specs write as a precondition or read as a result,
 // and nothing a request ever runs. Only an identity repository may reach the identity tables
 // (R-API-6), so the specs reach them through this one, as the services reach them through theirs.
-import type { Database } from '../../../platform/db/prisma.repository.js';
+import { addSeconds } from '@ijazah/time';
+
+import { clockTimestamp } from '../../../platform/db/db-clock.js';
+import type { Database, Transaction } from '../../../platform/db/prisma.repository.js';
 
 type Role = 'student' | 'teacher';
 type AccountStatus = 'active' | 'suspended' | 'verification_required' | 'banned';
@@ -161,6 +164,29 @@ export class SpecRows {
     return this.#database.termsAcceptance.findMany({ where: { userId } });
   }
 
+  /** R1 T205: the person accepted the Terms of `termsVersion` (PR #172, R-API-6: was the specs' own). */
+  acceptTerms(userId: string, termsVersion: string) {
+    return this.#database.termsAcceptance.create({ data: { userId, termsVersion } });
+  }
+
+  /** R1 T207: links a provider identity to the person; its id, provider and link instant. */
+  linkIdentity(userId: string, provider: 'google' | 'apple', providerSubject: string) {
+    return this.#database.authIdentity.create({
+      data: { userId, provider, providerSubject },
+      select: { id: true, provider: true, createdAt: true },
+    });
+  }
+
+  /** R1 T207: one provider identity by its id, or null. */
+  identity(identityId: string) {
+    return this.#database.authIdentity.findUnique({ where: { id: identityId } });
+  }
+
+  /** R1 T207: the ids of the person's provider identities. */
+  identityIds(userId: string) {
+    return this.#database.authIdentity.findMany({ where: { userId }, select: { id: true } });
+  }
+
   /**
    * T080: the personal fields the deletion erases, set on a live account so a spec sees them go: a
    * phone number, a certificate name, a photo key.
@@ -281,9 +307,13 @@ export class SpecRows {
    * database's clock, as the grace's end is judged.
    */
   async ageDeletion(userId: string, ageSeconds: number): Promise<void> {
-    await this.#database.$executeRaw`
-      UPDATE users SET deletion_requested_at = clock_timestamp() - make_interval(secs => ${ageSeconds})
-      WHERE id = ${userId}::uuid AND deletion_requested_at IS NOT NULL`;
+    // PR #172 (R-API-6): the clock is the kernel's; the write is Prisma's, past the soft-delete
+    // filter, as the raw statement it replaces was.
+    const now = await clockTimestamp(this.#database);
+    await this.#database.includeDeleted.user.updateMany({
+      where: { id: userId, deletionRequestedAt: { not: null } },
+      data: { deletionRequestedAt: new Date(addSeconds(now, -ageSeconds)) },
+    });
   }
 
   /** T097: the stored row under one keyed hash, or null; every column the table has. */
@@ -298,4 +328,12 @@ export class SpecRows {
       orderBy: { retiredAt: 'asc' },
     });
   }
+}
+
+/**
+ * R1 T207 (PR #172, R-API-6): soft-deletes the person's row on the caller's transaction, for a spec
+ * that deletes the account while that transaction holds the account's lock.
+ */
+export function softDeleteOn(tx: Transaction, userId: string) {
+  return tx.user.update({ where: { id: userId }, data: { deletedAt: new Date() } });
 }

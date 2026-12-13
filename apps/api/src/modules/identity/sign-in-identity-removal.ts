@@ -16,7 +16,8 @@
 //
 // The outcome, the provider and the instant it was linked, is stored with the key so a replay
 // answers it as the first run did; the router audits the first run only. One info line of ids each,
-// removed or refused (`sign_in_identity_removed`, `only_sign_in_method`).
+// removed or refused (`sign_in_identity_removed`, `only_sign_in_method`). The queries are identity's
+// repository's (`sign-in-identities.repository.ts`; R-API-6, PR #172's type-aware lint).
 import type { UsersRemoveSignInIdentityInput } from '@ijazah/contracts/admin';
 
 import { clockTimestamp } from '../../platform/db/db-clock.js';
@@ -25,6 +26,7 @@ import { DomainError } from '../../platform/errors/domain-error.js';
 import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import type { IdempotencyService } from '../../platform/idempotency/idempotency.service.js';
 import type { Logger } from '../../platform/logging/logger.js';
+import { accountSignIns, removeSignIn } from './sign-in-identities.repository.js';
 import { lockAccount } from './standing.repository.js';
 import { UserSessionsRepository } from './user-sessions.repository.js';
 
@@ -67,18 +69,12 @@ export function createSignInIdentityRemoval({
         },
         async (keyed) => {
           await lockAccount(keyed, targetUserId);
-          const account = await keyed.user.findFirst({
-            where: { id: targetUserId, deletedAt: null },
-            select: {
-              passwordHash: true,
-              authIdentities: { select: { id: true, provider: true, createdAt: true } },
-            },
-          });
-          const identity = account?.authIdentities.find(({ id }) => id === identityId);
-          if (account === null || account === undefined || identity === undefined) {
+          const account = await accountSignIns(keyed, targetUserId);
+          const identity = account?.identities.find(({ id }) => id === identityId);
+          if (account === null || identity === undefined) {
             throw new DomainError('NOT_FOUND');
           }
-          if (account.passwordHash === null && account.authIdentities.length <= LAST_IDENTITY) {
+          if (!account.hasPassword && account.identities.length <= LAST_IDENTITY) {
             log.info(
               { adminId, userId: targetUserId, identityId, reason: 'only_sign_in_method' },
               'An administrator removal of a sign-in was refused',
@@ -89,7 +85,7 @@ export function createSignInIdentityRemoval({
               }),
             );
           }
-          await keyed.authIdentity.delete({ where: { id: identityId } });
+          await removeSignIn(keyed, identityId);
           await new UserSessionsRepository(keyed).revokeAll(keyed, targetUserId, 'admin_action', {
             at: await clockTimestamp(keyed),
           });

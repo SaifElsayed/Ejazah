@@ -20,6 +20,7 @@ import pg from 'pg';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { hashPassword } from '../../platform/crypto/hashing.js';
+import { clockTimestamp } from '../../platform/db/db-clock.js';
 import { closeDatabase, type Transaction } from '../../platform/db/prisma.repository.js';
 import { specDatabaseUrl } from '../../platform/db/spec-database.fixtures.js';
 import { bindToTransaction, RequestLive } from '../../platform/live/live-publisher.js';
@@ -57,12 +58,8 @@ function closeAccount(userId: string) {
   });
 }
 
-/** The database's clock now. */
-async function databaseNow(): Promise<Date> {
-  const [row] = await database.$queryRaw<{ at: Date }[]>`SELECT clock_timestamp() AS at`;
-  if (row === undefined) throw new Error('no clock');
-  return row.at;
-}
+/** The database's clock now, through the kernel (PR #172, R-API-6). */
+const databaseNow = (): Promise<Date> => clockTimestamp(database);
 
 describe('a confirmed deletion closes the account at once (R1 T206)', () => {
   it('writes the pending instant on the database’s clock, revokes every session and removes the push tokens', async () => {

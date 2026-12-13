@@ -30,6 +30,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { AuditWriter } from '../../platform/audit/audit-writer.js';
 import { ColumnCipher } from '../../platform/crypto/encryption.js';
+import { transactionTimestamp } from '../../platform/db/db-clock.js';
 import {
   closeDatabase,
   type Database,
@@ -201,7 +202,7 @@ describe(
       const { updatedAt, now } = await rolledBack(database, async (tx) => {
         await stored(tx, REGISTERED, 50, await administrator(tx));
         await new SettingsRepository(tx).update(REGISTERED, 40, await administrator(tx));
-        const [{ now }] = await tx.$queryRaw<[{ now: Date }]>`SELECT now() AS now`;
+        const now = await transactionTimestamp(tx);
         const row = await tx.setting.findUniqueOrThrow({ where: { key: REGISTERED } });
         return { updatedAt: row.updatedAt, now };
       });
@@ -238,19 +239,20 @@ describe(
   },
 );
 
+/** The transaction's `now()` the stand-in answers. */
+const NOW = new Date('2026-12-13T10:00:00.000Z');
+
 /** A stand-in table: every call in order, `updateMany` answering `count`, `findUnique` `value`. */
 function recording({ count = 1, value = 50 as unknown } = {}) {
   const calls: unknown[][] = [];
-  // R1 T205 (rule d): the lock and the dated write are raw statements, recorded by their text.
-  const raw =
-    (name: string) =>
-    async (strings: TemplateStringsArray, ...values: unknown[]) => {
-      calls.push([name, strings.join('?').replace(/\s+/g, ' ').trim(), values]);
-      return name === '$executeRaw' ? count : [];
-    };
+  // R1 T205 (rule d): the lock and the clock are the kernel's raw statements, recorded by their text;
+  // since PR #172 (R-API-6) the dated write is `updateMany`.
   const client = {
-    $queryRaw: raw('$queryRaw'),
-    $executeRaw: raw('$executeRaw'),
+    $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const text = strings.join('?').replace(/\s+/g, ' ').trim();
+      calls.push(['$queryRaw', text, values]);
+      return text.includes('now()') ? [{ at: NOW }] : [];
+    },
     setting: {
       updateMany: async (args: unknown) => {
         calls.push(['updateMany', args]);
@@ -268,7 +270,7 @@ function recording({ count = 1, value = 50 as unknown } = {}) {
         ];
       },
     },
-  } as unknown as Pick<Transaction, 'setting' | '$queryRaw' | '$executeRaw'>;
+  } as unknown as Pick<Transaction, 'setting' | '$queryRaw'>;
   return { calls, client };
 }
 
@@ -301,10 +303,13 @@ describe('settings.update names its administrator and locks before it reads (T02
         [[REGISTERED]],
       ],
       ['findUnique', { where: { key: REGISTERED }, select: { value: true } }],
+      ['$queryRaw', 'SELECT now() AS at', []],
       [
-        '$executeRaw',
-        'UPDATE settings SET value = ?::jsonb, updated_by_admin_id = ?::uuid, updated_at = now() WHERE key = ? AND value IS DISTINCT FROM ?::jsonb',
-        ['40', ACTOR, REGISTERED, '40'],
+        'updateMany',
+        {
+          where: { key: REGISTERED, NOT: { value: { equals: 40 } } },
+          data: { value: 40, updatedByAdminId: ACTOR, updatedAt: NOW },
+        },
       ],
     ]);
   });

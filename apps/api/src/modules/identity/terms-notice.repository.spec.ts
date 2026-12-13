@@ -12,9 +12,12 @@
 // @module-tag database (T124: skipped unless IJAZAH_DB_SPECS=1)
 import { randomUUID } from 'node:crypto';
 
+import { addHours } from '@ijazah/time';
 import { afterAll, describe, expect, it } from 'vitest';
 
+import { transactionTimestamp } from '../../platform/db/db-clock.js';
 import { closeDatabase } from '../../platform/db/prisma.repository.js';
+import { drawRowId } from '../../platform/db/row-id.js';
 import { createAccount, openSpecDatabase, rowsOf } from './__fixtures__/identity.js';
 import { TermsNoticeRepository, termsNoticeOutlook } from './terms-notice.repository.js';
 
@@ -26,10 +29,8 @@ const repository = new TermsNoticeRepository(database);
 /** A version no other spec's account accepted or was mailed for. */
 const freshVersion = () => `spec-${randomUUID().slice(0, 8)}`;
 
-async function marker(): Promise<string> {
-  const [{ id }] = await database.$queryRaw<[{ id: string }]>`SELECT uuidv7()::text AS id`;
-  return id;
-}
+/** A time-ordered id drawn by the database (`uuidv7()`, the kernel's `drawRowId`). */
+const marker = (): Promise<string> => drawRowId(database);
 
 /** One account of each kind, made after a marker. */
 async function accounts(version: string) {
@@ -116,7 +117,7 @@ describe('the claim that makes the notice once (R1 T205 as amended)', () => {
   it('claims a due account once: the version and the instant written, a second claim refused', async () => {
     const version = freshVersion();
     const { due } = await accounts(version);
-    const [{ now }] = await database.$queryRaw<[{ now: Date }]>`SELECT now() AS now`;
+    const now = await transactionTimestamp(database);
     const claim = await repository.claim(due[1] as string, version);
     expect(claim).toMatchObject({
       userId: due[1],
@@ -160,10 +161,10 @@ describe('the panel’s outlook of a version’s notice (R1 T205 as amended)', (
     const version = freshVersion();
     const { due } = await accounts(version);
     // The instants on the database's clock: three and a half days on, and an hour on.
-    const [{ now, effectiveOn, hourOn }] = await database.$queryRaw<
-      [{ now: Date; effectiveOn: Date; hourOn: Date }]
-    >`SELECT now() AS now, now() + interval '3 days 12 hours' AS "effectiveOn", now() + interval '1 hour' AS "hourOn"`;
-    const asked = { version, effectiveOn: effectiveOn.toISOString(), schedule: '20 * * * *' };
+    const now = await transactionTimestamp(database);
+    const effectiveOn = addHours(now, 3 * 24 + 12);
+    const hourOn = new Date(addHours(now, 1));
+    const asked = { version, effectiveOn, schedule: '20 * * * *' };
     const before = await termsNoticeOutlook(database, asked);
     await repository.claim(due[0] as string, version);
     const after = await termsNoticeOutlook(database, asked);
