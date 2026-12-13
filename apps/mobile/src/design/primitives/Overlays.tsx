@@ -7,20 +7,24 @@ import {
   KeyboardAvoidingView,
   Modal,
   Pressable,
+  ScrollView,
   View,
 } from 'react-native';
 
 import { useT } from '../../i18n';
 import { useTheme } from '../theme';
 import { Button, PressableIcon } from './Button';
-import { duration, easing, layout, motion, radius, shadow, size, space } from './style';
+import { duration, easing, layout, motion, radius, shadow, space } from './style';
 import { Words } from './Text';
 import type { Content, Press } from './types';
 
 /**
  * Sheet: every modal flow on the phone. Slides up over a scrim at duration.slow and dims what is
- * behind it to opacity.behind-sheet. A raw `Modal` in a feature is a review blocker. Design:
- * `.scrim`, `.sheet`, `.sheet__handle`, `.sheet__header`, `.sheet__title`, `.behind-sheet`.
+ * behind it to opacity.behind-sheet. A raw `Modal` in a feature is a review blocker. T198 (ADR 0030
+ * D1): no drag handle; ✕, the sheet's own «إلغاء» (an action that calls `onClose`) or Android's back
+ * closes it. A `fixed` sheet is the tall one: its title, one summary line and its action stay where
+ * they are while the rest scrolls, and it takes `TALL_SHEET` of the screen (the booking sheet).
+ * Design: `.scrim`, `.sheet`, `.sheet__header`, `.sheet__title`, `.behind-sheet`.
  */
 export interface SheetProps {
   readonly open: boolean;
@@ -28,6 +32,8 @@ export interface SheetProps {
   readonly title?: string;
   /** Fractions of the screen height; one value for a fixed sheet. */
   readonly snapPoints?: readonly number[];
+  /** The tall sheet: one summary line and the action, fixed under the content that scrolls. */
+  readonly fixed?: { readonly summary?: string; readonly action: Content };
   readonly children: Content;
 }
 
@@ -81,7 +87,10 @@ function useEntrance(open: boolean, ms: number): Animated.Value {
 
 const FILL = { position: 'absolute', top: 0, bottom: 0, start: 0, end: 0 } as const;
 
-export function Sheet({ open, onClose, title, snapPoints, children }: SheetProps) {
+/** The share of the screen a tall sheet takes (ADR 0030 D1: the booking sheet, 92 %). */
+export const TALL_SHEET = 0.92;
+
+export function Sheet({ open, onClose, title, snapPoints, fixed, children }: SheetProps) {
   const { color } = useTheme();
   const t = useT();
   const entrance = useEntrance(open, duration.slow);
@@ -104,14 +113,18 @@ export function Sheet({ open, onClose, title, snapPoints, children }: SheetProps
           accessibilityViewIsModal
           style={{
             gap: space['4'],
-            paddingTop: space['2'],
+            paddingTop: space['4'],
             paddingHorizontal: layout.gutter,
             paddingBottom: layout['inset-bottom'],
             borderTopStartRadius: radius.xl,
             borderTopEndRadius: radius.xl,
             backgroundColor: color.bg,
             boxShadow: shadow('sheet', color),
-            ...(tallest === undefined ? {} : { maxHeight: tallest * screen }),
+            ...(fixed !== undefined
+              ? { height: TALL_SHEET * screen }
+              : tallest === undefined
+                ? {}
+                : { maxHeight: tallest * screen }),
             transform: [
               {
                 translateY: entrance.interpolate({ inputRange: [0, 1], outputRange: [screen, 0] }),
@@ -119,15 +132,6 @@ export function Sheet({ open, onClose, title, snapPoints, children }: SheetProps
             ],
           }}
         >
-          <View
-            style={{
-              alignSelf: 'center',
-              width: size['handle-width'],
-              height: size['handle-height'],
-              borderRadius: radius.full,
-              backgroundColor: color['border-strong'],
-            }}
-          />
           <View
             style={{
               flexDirection: 'row',
@@ -149,7 +153,25 @@ export function Sheet({ open, onClose, title, snapPoints, children }: SheetProps
               onPress={onClose}
             />
           </View>
-          {children}
+          {fixed === undefined ? (
+            children
+          ) : (
+            <>
+              <ScrollView
+                style={{ flex: 1 }}
+                contentContainerStyle={{ gap: space['4'] }}
+                keyboardShouldPersistTaps="handled"
+              >
+                {children}
+              </ScrollView>
+              {fixed.summary === undefined ? null : (
+                <Words variant="callout" color="text-muted" align="center">
+                  {fixed.summary}
+                </Words>
+              )}
+              {fixed.action}
+            </>
+          )}
         </Animated.View>
       </KeyboardAvoidingView>
     </Modal>

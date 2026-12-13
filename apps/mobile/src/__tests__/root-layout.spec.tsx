@@ -378,7 +378,7 @@ describe('the root layout', () => {
         selected: true,
       },
     );
-    expect(screen.getAllByRole('tab')).toHaveLength(5);
+    expect(screen.getAllByRole('tab')).toHaveLength(4);
   });
 
   it('lands an applicant on the application by its status', async () => {

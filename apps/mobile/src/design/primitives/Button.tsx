@@ -8,8 +8,9 @@ import { Words } from './Text';
 import type { Accessible, IconSpec, Press } from './types';
 
 /**
- * Button: the one action control. Never accepts a colour. Height is never below the touch size:
- * `lg` is 52 (the default, the primary action of a screen), `md` is 44. `loading` keeps the label
+ * Button: the one action control. Never accepts a colour. T198 (ADR 0030 D1): the Claude app's
+ * sizes, `lg` 44 (the default, the primary action of a screen) and `md` 36, whose touch area still
+ * reaches the touch size (44) through its hit slop. `loading` keeps the label
  * width so the layout does not jump; `disabled` dims to opacity.disabled and never animates.
  * Design: `.btn`, `.btn--*`.
  */
@@ -92,6 +93,8 @@ export function Button({
   const inverseOff = disabled && variant === 'inverse';
   const labelColor: ColorToken = inverseOff ? 'on-primary-muted' : paint.label;
   const inactive = disabled || loading;
+  // A small button's touch area reaches the touch size above and below it.
+  const reach = height === 'lg' ? 0 : (size.touch - size['button-small']) / 2;
   return (
     <Pressable
       accessibilityRole="button"
@@ -99,6 +102,7 @@ export function Button({
       accessibilityState={{ disabled, busy: loading }}
       disabled={inactive}
       onPress={onPress}
+      {...(reach === 0 ? {} : { hitSlop: { top: reach, bottom: reach } })}
       cssInterop={false}
       style={({ pressed: down }) => [
         {
@@ -106,7 +110,7 @@ export function Button({
           alignItems: 'center',
           justifyContent: 'center',
           gap: space['2'],
-          height: height === 'lg' ? size['control-lg'] : size['control-md'],
+          height: height === 'lg' ? size.button : size['button-small'],
           paddingHorizontal: height === 'lg' ? space['5'] : space['4'],
           borderWidth: border.hairline,
           borderStyle: paint.dashed === true ? 'dashed' : 'solid',

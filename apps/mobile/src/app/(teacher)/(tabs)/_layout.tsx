@@ -1,6 +1,8 @@
-// T034: the teacher's tab bar (screens.md `TeacherTabs`): the active tab root above one TabBar of five
-// items. The teacher bar navigates. The tab roots of this phase hold no state, so the active one renders in a Slot;
-// the top inset is drawn here once for every tab root. T058: an approved teacher who has not yet
+// T034: the teacher's tab bar (screens.md `TeacherTabs`): the active tab root above one TabBar. T198
+// (ADR 0030 D1): home («اليوم»), then «طلابي», the times, «مستحقاتي» and «حسابي», as the mock-up names
+// them; «الباقات» keeps its route and moves inside «حسابي» with T211. The tab roots of this phase
+// hold no state, so the active one renders in a Slot; the top inset is drawn here once for every
+// tab root. T058: an approved teacher who has not yet
 // seen `ApplicationApproved` is sent to it once (FR-152), from here, where an approval lands.
 import { Slot, useSegments } from 'expo-router';
 import { View } from 'react-native';
@@ -16,16 +18,12 @@ export default function TabsLayout() {
   const { color } = useTheme();
   const segments = useSegments();
   const insets = useSafeAreaInsets();
+  const home = { route: '/(teacher)/(tabs)', label: t('teacher.tabs.today') };
   const items = [
-    {
-      route: '/(teacher)/(tabs)',
-      label: t('teacher.tabs.today'),
-      icon: { name: 'calendar' as const },
-    },
     {
       route: '/(teacher)/(tabs)/students',
       label: t('teacher.tabs.students'),
-      icon: { name: 'users' as const },
+      icon: { name: 'users3' as const },
     },
     {
       route: '/(teacher)/(tabs)/availability',
@@ -33,9 +31,9 @@ export default function TabsLayout() {
       icon: { name: 'clock' as const },
     },
     {
-      route: '/(teacher)/(tabs)/packages',
-      label: t('teacher.tabs.packages'),
-      icon: { name: 'layers' as const },
+      route: '/(teacher)/(tabs)/dues',
+      label: t('teacher.tabs.dues'),
+      icon: { name: 'credit-card' as const },
     },
     {
       route: '/(teacher)/(tabs)/account',
@@ -48,7 +46,7 @@ export default function TabsLayout() {
       <View style={{ flex: 1 }}>
         <Slot />
       </View>
-      <TabBar items={items} activeRoute={`/${segments.join('/')}`} />
+      <TabBar home={home} items={items} activeRoute={`/${segments.join('/')}`} />
       <ApprovedOnce />
     </View>
   );

@@ -14,7 +14,7 @@ import type { Content, IconSpec, Press, StatusTone } from './types';
  * has `onPress` (a whole-card link). Design: `.card`, `.card--*`.
  */
 export interface CardProps {
-  /** row (icon and text side by side), compact (12 padding), surface, hero (20 padding, 20 radius), accent (gold, ijazah), warning, primary (green, white text), selected. */
+  /** row (icon and text side by side), compact (a smaller gap), surface, hero (20 radius), accent (gold, ijazah), warning, primary (green, white text), selected; every one at size «A» (T198). */
   readonly variant?:
     | 'default'
     | 'row'
@@ -80,7 +80,8 @@ export interface StatsProps {
 export interface AvatarProps {
   readonly initials: string;
   readonly imageUri?: string;
-  readonly size?: 'sm' | 'md' | 'touch' | 'lg' | 'xl' | '2xl' | '3xl';
+  /** T198: `card-avatar` is a card's (40). */
+  readonly size?: 'sm' | 'md' | 'touch' | 'lg' | 'xl' | '2xl' | '3xl' | 'card-avatar';
   readonly tone?: 'default' | 'neutral' | 'primary';
   readonly speaking?: boolean;
 }
@@ -101,73 +102,61 @@ export interface IconTileProps {
 
 type CardVariant = NonNullable<CardProps['variant']>;
 
-/** `.card--*`: the surface, the border, the padding and the radius of each variant. */
+/** `.card--*`: the surface, the border and the radius of each variant; the padding is size «A». */
 const cardSurface: Readonly<
-  Record<
-    CardVariant,
-    { background: ColorToken; border: ColorToken; padding: number; radius: number; gap: number }
-  >
+  Record<CardVariant, { background: ColorToken; border: ColorToken; radius: number; gap: number }>
 > = {
   default: {
     background: 'surface-raised',
     border: 'border',
-    padding: space['4'],
     radius: radius.md,
     gap: space['3'],
   },
   row: {
     background: 'surface-raised',
     border: 'border',
-    padding: space['4'],
     radius: radius.md,
     gap: space['3'],
   },
   compact: {
     background: 'surface-raised',
     border: 'border',
-    padding: space['3'],
     radius: radius.md,
     gap: space['2'],
   },
   surface: {
     background: 'surface',
     border: 'border',
-    padding: space['4'],
     radius: radius.md,
     gap: space['3'],
   },
   hero: {
     background: 'surface-raised',
     border: 'border',
-    padding: space['5'],
     radius: radius.xl,
     gap: space['3'],
   },
   accent: {
     background: 'accent-subtle',
     border: 'accent-border',
-    padding: space['4'],
     radius: radius.md,
     gap: space['3'],
   },
   warning: {
     background: 'warning-subtle',
     border: 'warning-border',
-    padding: space['4'],
     radius: radius.md,
     gap: space['3'],
   },
   primary: {
     background: 'primary',
     border: 'primary',
-    padding: space['4'],
     radius: radius.md,
     gap: space['3'],
   },
   selected: {
     background: 'primary-subtle',
     border: 'primary',
-    padding: space['4'],
     radius: radius.md,
     gap: space['3'],
   },
@@ -180,7 +169,9 @@ export function Card({ variant = 'default', onPress, children }: CardProps) {
     flexDirection: variant === 'row' ? 'row' : 'column',
     alignItems: variant === 'row' ? 'center' : 'stretch',
     gap: surface.gap,
-    padding: surface.padding,
+    // T198 (ADR 0030 D1): every card is one size, «A»: 12 by 14.
+    paddingVertical: space['card-block'],
+    paddingHorizontal: space['card-inline'],
     borderWidth: variant === 'selected' ? border.selected : border.hairline,
     borderColor: color[surface.border],
     borderRadius: surface.radius,
@@ -299,7 +290,8 @@ export function ListRow({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: space['3'],
-    minHeight: size['list-row'],
+    // T198 (ADR 0030 D1): a row is the Claude app's 46.
+    minHeight: size.row,
     paddingVertical: space['2'],
     paddingHorizontal: space['4'],
     backgroundColor: tone === 'selected' ? color['primary-subtle'] : 'transparent',
@@ -441,7 +433,7 @@ export function Stats({ items, tile = false }: StatsProps) {
 
 type AvatarSize = NonNullable<AvatarProps['size']>;
 
-// T197: a step of the ramp `Text` draws; the tokens' new card and hero sizes are T198's.
+// T197: a step of the ramp `Text` draws. T198: a card's initials at the card's title size.
 const avatarInitials: Readonly<Record<AvatarSize, NonNullable<TextProps['variant']>>> = {
   sm: 'callout',
   md: 'body',
@@ -450,6 +442,7 @@ const avatarInitials: Readonly<Record<AvatarSize, NonNullable<TextProps['variant
   xl: 'title-2',
   '2xl': 'title-1',
   '3xl': 'display',
+  'card-avatar': 'card-title',
 };
 
 const avatarTone: Readonly<
@@ -513,7 +506,8 @@ const tileTone: Readonly<
     { background: ColorToken; icon: ColorToken; border?: ColorToken }
   >
 > = {
-  default: { background: 'primary-subtle', icon: 'primary' },
+  // T198 (ADR 0030 D2; the owner's answer of 2026-12-13): a list icon is grey.
+  default: { background: 'surface-strong', icon: 'text-muted' },
   primary: { background: 'primary', icon: 'on-primary' },
   neutral: { background: 'surface', icon: 'text-muted' },
   outline: { background: 'bg', icon: 'text-muted', border: 'border-strong' },

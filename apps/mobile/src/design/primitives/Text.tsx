@@ -15,7 +15,7 @@ import type { Content, Tone } from './types';
  * Design: `.text-*`, `.tone-*`, `.ltr` in components.css.
  */
 export interface TextProps {
-  /** The ramp: display 32, title-1 24, title-2 20, title-3 18, headline 16, body-lg 16, body 14, callout 13, caption 12, micro 11, ayah 24. */
+  /** The ramp: display 32, title-1 24, title-2 20, title-3 18, headline 16, body-lg 16, body 14, callout 13, caption 12, micro 11, ayah 24; T198 (ADR 0030 D1): a card's title 15 and body 13, the hero's day 18 and time 15. */
   readonly variant?:
     | 'display'
     | 'title-1'
@@ -27,7 +27,11 @@ export interface TextProps {
     | 'callout'
     | 'caption'
     | 'micro'
-    | 'ayah';
+    | 'ayah'
+    | 'card-title'
+    | 'card-body'
+    | 'hero-day'
+    | 'hero-time';
   readonly weight?: 'regular' | 'medium' | 'bold';
   readonly tone?: Tone;
   readonly align?: 'start' | 'center' | 'end';

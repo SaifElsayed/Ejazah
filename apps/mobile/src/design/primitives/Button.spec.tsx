@@ -1,5 +1,6 @@
 // T032: Button, IconButton and TextLink (R-MOBILE-4/5/6): touch sizes, variants from tokens,
-// accessible names and states, in both directions.
+// accessible names and states, in both directions. T198 (ADR 0030 D1): the Claude app's sizes, 44 and
+// a small 36 that keeps a 44 touch area.
 import { describe, expect, it, jest } from '@jest/globals';
 import { fireEvent, screen } from '@testing-library/react-native';
 
@@ -8,14 +9,14 @@ import { colour, inBothDirections, nodesOf, styleOf } from './__tests__/harness'
 import { Button, IconButton, TextLink } from './index';
 
 describe('Button', () => {
-  it('is a 52-high primary button by default, pressed once per press', async () => {
+  it('is a 44-high primary button by default, pressed once per press (T198)', async () => {
     const onPress = jest.fn();
     await inBothDirections(
       () => <Button label="متابعة" onPress={onPress} />,
       async () => {
         const button = screen.getByRole('button', { name: 'متابعة' });
         const style = styleOf(button);
-        expect(style['height']).toBe(tokens.size['control-lg']);
+        expect(style['height']).toBe(tokens.size.button);
         expect(style['backgroundColor']).toBe(colour('light', 'primary'));
         expect(style['borderRadius']).toBe(tokens.radius.md);
         await fireEvent.press(button);
@@ -44,7 +45,7 @@ describe('Button', () => {
     }
   });
 
-  it('is 44 high at md, full width as a block, sharing the row as grow', async () => {
+  it('is 36 high at md with a 44 touch area, full width as a block, sharing the row as grow (T198)', async () => {
     await inBothDirections(
       () => (
         <>
@@ -54,9 +55,10 @@ describe('Button', () => {
         </>
       ),
       () => {
-        expect(styleOf(screen.getByRole('button', { name: 'md' }))['height']).toBe(
-          tokens.size['control-md'],
-        );
+        const small = screen.getByRole('button', { name: 'md' });
+        expect(styleOf(small)['height']).toBe(tokens.size['button-small']);
+        const reach = (tokens.size.touch - tokens.size['button-small']) / 2;
+        expect(small.props['hitSlop']).toEqual({ top: reach, bottom: reach });
         expect(styleOf(screen.getByRole('button', { name: 'block' }))['alignSelf']).toBe('stretch');
         expect(styleOf(screen.getByRole('button', { name: 'grow' }))['flex']).toBe(1);
       },

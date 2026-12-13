@@ -43,7 +43,7 @@ export function PayoutVerified({ payout }: { readonly payout: PayoutGetOutput })
         </ActionBar>
       }
     >
-      <IconTile icon={{ name: 'shield-check' }} size="2xl" />
+      <IconTile icon={{ name: 'shield-check' }} tone="success" size="2xl" />
       <PageIntro
         title={t('teacher.payout.verified.title')}
         lede={t('teacher.payout.honest.verifiedLede')}

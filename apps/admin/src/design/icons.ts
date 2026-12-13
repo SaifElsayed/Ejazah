@@ -80,6 +80,9 @@ export const iconNames = [
   'image',
   'logo-mark',
   'logo-mark-knockout',
+  'split',
+  'users3',
+  'cards',
 ] as const;
 
 export type IconName = (typeof iconNames)[number];

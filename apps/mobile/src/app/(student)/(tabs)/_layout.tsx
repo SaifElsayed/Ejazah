@@ -1,6 +1,7 @@
-// T034: the student's tab bar (screens.md `StudentTabs`): the active tab root above one TabBar of five
-// items. The student bar guides. The tab roots of this phase hold no state, so the active one renders in a Slot;
-// the top inset is drawn here once for every tab root.
+// T034: the student's tab bar (screens.md `StudentTabs`): the active tab root above one TabBar. T198
+// (ADR 0030 D1): home, then «استكشف», «اشتراكاتي», «حسابي»; «إجازاتي» keeps its route and moves
+// inside «حسابي» with T210. The tab roots of this phase hold no state, so the active one renders in
+// a Slot; the top inset is drawn here once for every tab root.
 import { Slot, useSegments } from 'expo-router';
 import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -14,8 +15,8 @@ export default function TabsLayout() {
   const { color } = useTheme();
   const segments = useSegments();
   const insets = useSafeAreaInsets();
+  const home = { route: '/(student)/(tabs)', label: t('student.tabs.home') };
   const items = [
-    { route: '/(student)/(tabs)', label: t('student.tabs.home'), icon: { name: 'house' as const } },
     {
       route: '/(student)/(tabs)/discovery',
       label: t('student.tabs.explore'),
@@ -24,12 +25,7 @@ export default function TabsLayout() {
     {
       route: '/(student)/(tabs)/enrollments',
       label: t('student.tabs.enrollments'),
-      icon: { name: 'book' as const },
-    },
-    {
-      route: '/(student)/(tabs)/credentials',
-      label: t('student.tabs.credentials'),
-      icon: { name: 'award' as const },
+      icon: { name: 'cards' as const },
     },
     {
       route: '/(student)/(tabs)/account',
@@ -42,7 +38,7 @@ export default function TabsLayout() {
       <View style={{ flex: 1 }}>
         <Slot />
       </View>
-      <TabBar items={items} activeRoute={`/${segments.join('/')}`} />
+      <TabBar home={home} items={items} activeRoute={`/${segments.join('/')}`} />
     </View>
   );
 }

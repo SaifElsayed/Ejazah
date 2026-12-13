@@ -2354,6 +2354,7 @@
       },
       "account": "Account",
       "availability": "Slots",
+      "dues": "My dues",
       "packages": "Packages",
       "students": "My students",
       "today": "Today"

@@ -78,7 +78,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react-native';
-import Svg, { Path } from 'react-native-svg';
+import Svg, { Circle, G, Path, Rect } from 'react-native-svg';
 
 import { useTheme } from '../theme';
 import type { ColorToken } from '../tokens';
@@ -87,8 +87,8 @@ import type { IconName } from './types';
 /** The two brand marks, drawn by `BrandGlyph`. */
 export type BrandIcon = 'apple' | 'google';
 
-/** The drawings of our own (T199), drawn by `MarkGlyph`. */
-export type DrawnIcon = 'logo-mark' | 'logo-mark-knockout';
+/** The drawings of our own: the logo's mark (T199, `MarkGlyph`) and three icons (T198, `DrawnGlyph`). */
+export type DrawnIcon = 'logo-mark' | 'logo-mark-knockout' | 'split' | 'users3' | 'cards';
 
 export const lucideGlyphs = {
   'shield-check': ShieldCheck,
@@ -238,6 +238,186 @@ export function MarkGlyph({
   return (
     <Svg width={size} height={size} viewBox={MARK_VIEW_BOX} fill={theme.color[color]} stroke="none">
       <Path d={knockout ? KNOCKOUT_PATH : MARK_PATH} fillRule="evenodd" />
+    </Svg>
+  );
+}
+
+// T198 (ADR 0030 D1): three icons drawn for the platform in Lucide's stroke, as the mock-up draws them
+// (`IC.split`, `FI.users3` and `CARDS` in docs/design/redesign/app.js): «مساران» (`split`),
+// «طلابي» (`users3`) and «اشتراكاتي» (`cards`, three cards fanned like a hand). One drawing each,
+// outlined or filled. A part's role says how it fills: `f` fills; `cg` is the gap round a card,
+// drawn in the surface behind; `cc` is a card, opaque so the one behind it hides; `ln` is a
+// line on a card, cut out of it when filled. The registry draws the same parts with the role as
+// their class (`drawnMarkup`).
+export const drawnIcons = ['split', 'users3', 'cards'] as const;
+export type DrawnName = (typeof drawnIcons)[number];
+
+type Role = 'f' | 'cg' | 'cc' | 'ln';
+type Part =
+  | { readonly kind: 'path'; readonly d: string; readonly role?: Role }
+  | {
+      readonly kind: 'circle';
+      readonly cx: number;
+      readonly cy: number;
+      readonly r: number;
+      readonly role?: Role;
+    }
+  | {
+      readonly kind: 'rect';
+      readonly x: number;
+      readonly y: number;
+      readonly width: number;
+      readonly height: number;
+      readonly rx: number;
+      readonly role?: Role;
+    }
+  | { readonly kind: 'g'; readonly rotate: number; readonly parts: readonly Part[] };
+
+// The cards turn about one point under them, as a hand of cards does.
+const CARDS_PIVOT = { x: 12, y: 20 } as const;
+const CARD = { kind: 'rect', x: 7.25, y: 5, width: 9.5, height: 14, rx: 2 } as const;
+const CARD_GAP = 4.5;
+const card = (rotate: number, lines: readonly Part[] = []): Part => ({
+  kind: 'g',
+  rotate,
+  parts: [{ ...CARD, role: 'cg' }, { ...CARD, role: 'cc' }, ...lines],
+});
+const FAN = 20;
+
+const drawings: Readonly<Record<DrawnName, readonly Part[]>> = {
+  split: [
+    { kind: 'path', d: 'M12 21v-7' },
+    { kind: 'path', d: 'M12 14C12 10 8.5 8.5 4.6 4.6' },
+    { kind: 'path', d: 'M12 14C12 10 15.5 8.5 19.4 4.6' },
+    { kind: 'path', d: 'M4 10V4h6' },
+    { kind: 'path', d: 'M20 10V4h-6' },
+  ],
+  users3: [
+    { kind: 'circle', cx: 12, cy: 8, r: 3.5, role: 'f' },
+    { kind: 'path', d: 'M6 20a6 6 0 0 1 12 0z', role: 'f' },
+    { kind: 'circle', cx: 19, cy: 9, r: 2.5, role: 'f' },
+    { kind: 'path', d: 'M18.6 14.1A4.6 4.6 0 0 1 22.6 19' },
+    { kind: 'circle', cx: 5, cy: 9, r: 2.5, role: 'f' },
+    { kind: 'path', d: 'M5.4 14.1A4.6 4.6 0 0 0 1.4 19' },
+  ],
+  cards: [
+    card(-FAN),
+    card(0),
+    card(FAN, [{ kind: 'path', d: 'M9.75 9h4.5M9.75 12.5h2.5', role: 'ln' }]),
+  ],
+};
+
+const classOf = (role: Role | undefined) => (role === undefined ? '' : ` class="${role}"`);
+
+function markupOf(part: Part): string {
+  switch (part.kind) {
+    case 'path':
+      return `<path${classOf(part.role)} d="${part.d}"/>`;
+    case 'circle':
+      return `<circle${classOf(part.role)} cx="${part.cx}" cy="${part.cy}" r="${part.r}"/>`;
+    case 'rect':
+      return `<rect${classOf(part.role)} x="${part.x}" y="${part.y}" width="${part.width}" height="${part.height}" rx="${part.rx}"/>`;
+    case 'g':
+      return `<g transform="rotate(${part.rotate} ${CARDS_PIVOT.x} ${CARDS_PIVOT.y})">${part.parts.map(markupOf).join('')}</g>`;
+  }
+}
+
+/** The registry's drawing of a drawn icon (`packages/tokens/icons.json`). */
+export function drawnMarkup(name: DrawnName): string {
+  return drawings[name].map(markupOf).join('');
+}
+
+interface Paint {
+  readonly color: string;
+  readonly knock: string;
+  readonly filled: boolean;
+  readonly strokeWidth: number;
+}
+
+/** A part's own fill and stroke, by its role; a plain part is a line and never fills. */
+function paintOf(role: Role | undefined, paint: Paint) {
+  switch (role) {
+    case 'f':
+      return { fill: paint.filled ? paint.color : 'none' };
+    case 'cg':
+      return { fill: 'none', stroke: paint.knock, strokeWidth: CARD_GAP };
+    case 'cc':
+      return { fill: paint.filled ? paint.color : paint.knock };
+    case 'ln':
+      return { fill: 'none', stroke: paint.filled ? paint.knock : paint.color };
+    default:
+      return { fill: 'none' };
+  }
+}
+
+function PartGlyph({ part, paint }: { readonly part: Part; readonly paint: Paint }) {
+  switch (part.kind) {
+    case 'path':
+      return <Path d={part.d} {...paintOf(part.role, paint)} />;
+    case 'circle':
+      return <Circle cx={part.cx} cy={part.cy} r={part.r} {...paintOf(part.role, paint)} />;
+    case 'rect':
+      return (
+        <Rect
+          x={part.x}
+          y={part.y}
+          width={part.width}
+          height={part.height}
+          rx={part.rx}
+          {...paintOf(part.role, paint)}
+        />
+      );
+    case 'g':
+      return (
+        <G rotation={part.rotate} originX={CARDS_PIVOT.x} originY={CARDS_PIVOT.y}>
+          {part.parts.map((inner, index) => (
+            <PartGlyph key={index} part={inner} paint={paint} />
+          ))}
+        </G>
+      );
+  }
+}
+
+/**
+ * A drawn icon `size` across in Lucide's stroke: outlined in `color`, or filled with it; what is
+ * cut out of it is drawn in `knock`, the surface behind.
+ */
+export function DrawnGlyph({
+  name,
+  size,
+  strokeWidth,
+  color,
+  filled,
+  knock,
+}: {
+  readonly name: DrawnName;
+  readonly size: number;
+  readonly strokeWidth: number;
+  readonly color: ColorToken;
+  readonly filled: boolean;
+  readonly knock: ColorToken;
+}) {
+  const theme = useTheme();
+  const paint: Paint = {
+    color: theme.color[color],
+    knock: theme.color[knock],
+    filled,
+    strokeWidth,
+  };
+  return (
+    <Svg
+      width={size}
+      height={size}
+      viewBox={VIEW_BOX}
+      stroke={paint.color}
+      fill={filled ? paint.color : 'none'}
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      {drawings[name].map((part, index) => (
+        <PartGlyph key={index} part={part} paint={paint} />
+      ))}
     </Svg>
   );
 }
