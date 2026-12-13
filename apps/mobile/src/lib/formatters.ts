@@ -33,18 +33,25 @@ export function formatRating(value: number, locale: Locale): string {
 }
 
 const SECONDS_PER_MINUTE = 60;
+const MINUTES_PER_HOUR = 60;
+const SECONDS_PER_HOUR = SECONDS_PER_MINUTE * MINUTES_PER_HOUR;
 const TWO_DIGITS = 2;
 
 /**
  * A countdown's whole seconds as minutes and two-digit seconds, «8:12» as the checkout's boards
  * draw it (T045). The seconds are a count `secondsUntil` gave (`@ijazah/time/calendar`); nothing
- * here reads a clock.
+ * here reads a clock. From an hour on (PR #172 r1: the daily cap's wait runs to a day) it reads
+ * hours, then two-digit minutes and seconds, «23:59:59»; under an hour «1:59» stays as it was.
  */
 export function formatCountdown(seconds: number, locale: Locale): string {
-  return unitsAndTwoDigits(seconds, SECONDS_PER_MINUTE, locale);
+  const whole = Math.max(0, Math.floor(seconds));
+  if (whole < SECONDS_PER_HOUR) return unitsAndTwoDigits(whole, SECONDS_PER_MINUTE, locale);
+  const rest = new Intl.NumberFormat(formattingTag(locale), {
+    useGrouping: false,
+    minimumIntegerDigits: TWO_DIGITS,
+  });
+  return `${unitsAndTwoDigits(Math.floor(whole / SECONDS_PER_MINUTE), MINUTES_PER_HOUR, locale)}:${rest.format(whole % SECONDS_PER_MINUTE)}`;
 }
-
-const MINUTES_PER_HOUR = 60;
 
 /**
  * A length of time in whole minutes as hours and two-digit minutes, «5:15» as the teacher's day
