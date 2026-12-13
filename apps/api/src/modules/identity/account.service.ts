@@ -10,20 +10,26 @@
 // The time zone is the device's until the person chooses one by hand (FR-AUTH-10): `setTimezone`
 // stamps `timezone_overridden_at`, and `reportDeviceTimezone`, called on every launch, writes only
 // while that is null. Both check the zone against the time package first, as onboarding does.
+//
+// R1 T205 (SRS DEC-135, DEC-143; FR-AUTH-11, FR-AUTH-12 as amended): `me` answers `pending`, what
+// stops the person before anything else: the Terms' version in force (`terms_version`) while no
+// acceptance of it exists, a restricted account's too. `acceptTerms` takes the version the person
+// read, refuses one that is not in force (`termsVersion`, `not_current`, as onboarding does), and
+// records the version and the instant once; a second acceptance of the same version writes nothing.
 import { assertTimeZone, calendarDateOf, TimeError } from '@ijazah/time';
 import { z } from 'zod';
 
 import { DomainError } from '../../platform/errors/domain-error.js';
 import type { StoragePort } from '../../platform/ports/storage/storage.port.js';
-import { DOCUMENT_LINK_TTL_SETTING } from '../../platform/settings/keys.js';
+import { DOCUMENT_LINK_TTL_SETTING, TERMS_VERSION_SETTING } from '../../platform/settings/keys.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import type { Database } from '../../platform/db/prisma.repository.js';
 import type { SignInMethod } from './identity.repository.js';
 import { landingFor } from './session.service.js';
-import { type OwnAccountRow, UsersRepository } from './users.repository.js';
+import { type OwnAccountRow, recordTermsAcceptance, UsersRepository } from './users.repository.js';
 
 export interface AccountDependencies {
-  readonly database: Pick<Database, 'user'>;
+  readonly database: Pick<Database, 'user' | 'termsAcceptance'>;
   readonly settings: SettingsReader;
   readonly storage: Pick<StoragePort, 'temporaryLink'>;
   readonly now?: () => Date;
@@ -44,6 +50,8 @@ export interface OwnAccount {
   readonly accountStatus: 'active' | 'suspended' | 'verification_required' | 'banned';
   readonly landing: 'student_home' | 'teacher_application' | 'teacher_home' | 'restricted';
   readonly photoUrl?: string;
+  /** R1 T205: what stops the person first; `{}` when nothing does. */
+  readonly pending: { readonly termsToAccept?: { readonly version: string } };
   readonly teacher?: {
     readonly applicationStatus:
       'not_started' | 'in_review' | 'needs_document' | 'rejected' | 'banned' | 'approved';
@@ -105,7 +113,8 @@ export class AccountService {
 
   /** The caller's own account (FR-131); refused once the account no longer exists. */
   async me(userId: string): Promise<OwnAccount> {
-    const row = await this.#users.readOwn(userId);
+    const terms = await this.#termsInForce();
+    const row = await this.#users.readOwn(userId, terms);
     if (row === null || row.role === undefined || row.dateOfBirth === null) {
       throw new DomainError('UNAUTHENTICATED');
     }
@@ -129,8 +138,23 @@ export class AccountService {
         ...(teacher === undefined ? {} : { teacher }),
       }),
       ...(photoUrl === undefined ? {} : { photoUrl }),
+      pending: row.acceptedTerms ? {} : { termsToAccept: { version: terms } },
       ...(teacher === undefined ? {} : { teacher }),
     };
+  }
+
+  /** R1 T205: records the acceptance of the version in force; refused for any other version. */
+  async acceptTerms(userId: string, termsVersion: string): Promise<void> {
+    if (termsVersion !== (await this.#termsInForce())) {
+      throw new DomainError('VALIDATION_FAILED', undefined, {
+        details: [{ path: 'termsVersion', code: 'not_current' }],
+      });
+    }
+    await recordTermsAcceptance(this.#dependencies.database, {
+      userId,
+      termsVersion,
+      acceptedAt: this.#now(),
+    });
   }
 
   /** The display name; nothing changes when none is given. */
@@ -152,6 +176,10 @@ export class AccountService {
   /** The device's zone, reported on launch; ignored once a zone was chosen by hand. */
   async reportDeviceTimezone(userId: string, timezone: string): Promise<void> {
     await this.#users.reportDeviceTimezone(userId, checkedZone(timezone));
+  }
+
+  #termsInForce(): Promise<string> {
+    return this.#dependencies.settings.read(TERMS_VERSION_SETTING, z.string().min(1));
   }
 
   async #photoUrl(photoKey: string | null): Promise<string | undefined> {

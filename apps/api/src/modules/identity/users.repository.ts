@@ -9,6 +9,10 @@
 // how the account signs in and a teacher's profile standing, and the four settings a person changes.
 // The device's time zone is written only where `timezone_overridden_at` is null, in the same
 // statement, so a zone chosen by hand at the same moment is never overwritten (FR-AUTH-10).
+//
+// R1 T205 (SRS DEC-135, DEC-143; FR-AUTH-11 as amended): `readOwn` says, in the same statement,
+// whether the person accepted the Terms' version in force, and `recordTermsAcceptance` writes an
+// acceptance as onboarding does (`identity.repository.ts`): the version and the instant.
 import type { Database, Transaction } from '../../platform/db/prisma.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 
@@ -29,6 +33,8 @@ export interface OwnAccountRow {
   readonly createdAt: Date;
   readonly role: 'student' | 'teacher' | undefined;
   readonly providers: readonly ('google' | 'apple')[];
+  /** R1 T205: whether an acceptance of the version `readOwn` was asked about exists. */
+  readonly acceptedTerms: boolean;
   /** The teacher's profile standing; null before the application exists. */
   readonly profile: {
     readonly verificationStatus:
@@ -64,8 +70,11 @@ export class UsersRepository {
     }
   }
 
-  /** The caller's own account as `me` answers it, or null when it no longer exists. */
-  async readOwn(userId: string): Promise<OwnAccountRow | null> {
+  /**
+   * The caller's own account as `me` answers it, or null when it no longer exists; with whether
+   * the person accepted `termsVersion` (R1 T205), one row read by its foreign key's index.
+   */
+  async readOwn(userId: string, termsVersion: string): Promise<OwnAccountRow | null> {
     const user = await this.#database.user.findUnique({
       where: { id: userId },
       select: {
@@ -82,6 +91,7 @@ export class UsersRepository {
         createdAt: true,
         roles: { select: { role: true } },
         authIdentities: { select: { provider: true } },
+        termsAcceptances: { where: { termsVersion }, select: { id: true }, take: 1 },
         teacherProfile: {
           select: {
             verificationStatus: true,
@@ -94,11 +104,12 @@ export class UsersRepository {
       },
     });
     if (user === null) return null;
-    const { roles, authIdentities, teacherProfile, ...account } = user;
+    const { roles, authIdentities, termsAcceptances, teacherProfile, ...account } = user;
     return {
       ...account,
       role: roles[0]?.role,
       providers: authIdentities.map(({ provider }) => provider),
+      acceptedTerms: termsAcceptances.length > 0,
       profile: teacherProfile,
     };
   }
@@ -135,6 +146,29 @@ export class UsersRepository {
       data: { timezone },
     });
   }
+}
+
+/**
+ * R1 T205: records that `userId` accepted `termsVersion` at `acceptedAt`, unless an acceptance of
+ * that version is already there; whether it wrote one. A row is never updated (ERD §2). Two
+ * acceptances sent at the same moment may both find none and both write: each is then a true
+ * record of an acceptance, and nothing counts them, so no lock is taken.
+ */
+export async function recordTermsAcceptance(
+  client: Pick<Database, 'termsAcceptance'>,
+  acceptance: { readonly userId: string; readonly termsVersion: string; readonly acceptedAt: Date },
+): Promise<boolean> {
+  const { userId, termsVersion, acceptedAt } = acceptance;
+  const held = await client.termsAcceptance.findFirst({
+    where: { userId, termsVersion },
+    select: { id: true },
+  });
+  if (held !== null) return false;
+  await client.termsAcceptance.create({
+    data: { userId, termsVersion, acceptedAt },
+    select: { id: true },
+  });
+  return true;
 }
 
 /**

@@ -49,6 +49,8 @@ describe('me', () => {
       memberSince: user?.createdAt.toISOString(),
       accountStatus: 'active',
       landing: 'student_home',
+      // R1 T205: no acceptance in this account's rows, so the version in force is to accept.
+      pending: { termsToAccept: { version: '2026-10' } },
     });
   });
 
@@ -126,6 +128,78 @@ describe('me', () => {
     const { userId } = await createAccount(database);
     await rows().softDelete(userId);
     await expect(identity.account.me(userId)).rejects.toMatchObject({ code: 'UNAUTHENTICATED' });
+  });
+});
+
+// R1 T205 (SRS DEC-135, DEC-143; FR-AUTH-11, FR-AUTH-12 as amended): when `terms_version` is newer
+// than what the person accepted, `me` carries the version to accept in `pending`, and accepting it
+// records the version and the instant as onboarding does; then nothing is pending. The spec's
+// clock is 2026-10-20 08:00 UTC; the version in force is the seed's 2026-10 unless a spec raises it.
+describe('the updated Terms (R1 T205)', () => {
+  const RAISED = { settings: { terms_version: '2026-12' } };
+
+  async function accepted(userId: string, termsVersion: string) {
+    await database.termsAcceptance.create({ data: { userId, termsVersion } });
+  }
+
+  it('answers nothing pending once the version in force is accepted', async () => {
+    const { userId } = await createAccount(database);
+    await accepted(userId, '2026-10');
+    await expect(identity.account.me(userId)).resolves.toMatchObject({ pending: {} });
+  });
+
+  it('answers the version to accept when only an older one was accepted', async () => {
+    identity = buildIdentity(database, RAISED);
+    const { userId } = await createAccount(database);
+    await accepted(userId, '2026-10');
+    expect((await identity.account.me(userId)).pending).toEqual({
+      termsToAccept: { version: '2026-12' },
+    });
+  });
+
+  it('answers it to a suspended account too, beside its standing', async () => {
+    identity = buildIdentity(database, RAISED);
+    const { userId } = await createAccount(database, { accountStatus: 'suspended' });
+    await accepted(userId, '2026-10');
+    await expect(identity.account.me(userId)).resolves.toMatchObject({
+      landing: 'restricted',
+      pending: { termsToAccept: { version: '2026-12' } },
+    });
+  });
+
+  it('records the version and the instant on accepting, and then nothing is pending', async () => {
+    identity = buildIdentity(database, RAISED);
+    const { userId } = await createAccount(database);
+    await accepted(userId, '2026-10');
+    await identity.account.acceptTerms(userId, '2026-12');
+    const terms = await rows().terms(userId);
+    expect(terms.map((row) => [row.termsVersion, row.guardianAgreedAt]).sort()).toEqual([
+      ['2026-10', null],
+      ['2026-12', null],
+    ]);
+    expect(terms.find((row) => row.termsVersion === '2026-12')?.acceptedAt.toISOString()).toBe(
+      '2026-10-20T08:00:00.000Z',
+    );
+    await expect(identity.account.me(userId)).resolves.toMatchObject({ pending: {} });
+  });
+
+  it('records one acceptance of a version however often it is sent', async () => {
+    identity = buildIdentity(database, RAISED);
+    const { userId } = await createAccount(database);
+    await identity.account.acceptTerms(userId, '2026-12');
+    await identity.account.acceptTerms(userId, '2026-12');
+    const terms = await rows().terms(userId);
+    expect(terms.map((row) => row.termsVersion)).toEqual(['2026-12']);
+  });
+
+  it('refuses a version that is not the one in force, by its field, writing nothing', async () => {
+    identity = buildIdentity(database, RAISED);
+    const { userId } = await createAccount(database);
+    await expect(identity.account.acceptTerms(userId, '2026-10')).rejects.toMatchObject({
+      code: 'VALIDATION_FAILED',
+      details: [{ path: 'termsVersion', code: 'not_current' }],
+    });
+    await expect(rows().terms(userId)).resolves.toEqual([]);
   });
 });
 
