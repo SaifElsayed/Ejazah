@@ -3,6 +3,7 @@
 // (research R-104): a new code replaces the live ones of its destination and purpose, an attempt is
 // counted only below the cap, and a code is consumed once. Queries only; the caller decides.
 import type { Database, Transaction } from '../../platform/db/prisma.repository.js';
+import { lockKey } from '../../platform/db/row-lock.js';
 
 type Client = Pick<Database, 'otpCode'>;
 type Writer = Pick<Transaction, 'otpCode'>;
@@ -54,6 +55,23 @@ export class OtpCodesRepository {
       where: { destination: code.destination, purpose: code.purpose, consumedAt: null },
     });
     await tx.otpCode.create({ data: code, select: { id: true } });
+  }
+
+  /**
+   * T194 (PR #172 r1): takes the advisory lock of the destination and purpose (`'otp-code'`) until
+   * `tx` ends, then reads the newest code under it, so a second request waits for the first's write.
+   */
+  async latestLocked(
+    tx: Transaction,
+    destination: string,
+    purpose: OtpPurpose,
+  ): Promise<Pick<CodeRow, 'id' | 'createdAt'> | null> {
+    await lockKey(tx, 'otp-code', `${destination}:${purpose}`);
+    return tx.otpCode.findFirst({
+      where: { destination, purpose },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, createdAt: true },
+    });
   }
 
   /** The newest code of a destination and purpose. */

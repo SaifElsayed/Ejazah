@@ -32,8 +32,9 @@
 // clock: RATE_LIMITED with `retryAfterSeconds` (T062's detail), nothing written or mailed, one
 // warning by the code's id and the reason. An accepted request answers the wait, so the phone counts
 // it down. An address with no account asks through `requestUnmailed`: the same waits, row and
-// hash, no mail, so nothing tells it apart (R-104). Two requests at the same instant may both pass;
-// the per-address limits the router counts atomically bound that. R1 T206 moved the web deletion to
+// hash, no mail, so nothing tells it apart (R-104). The write takes the address's advisory lock
+// (`'otp-code'`, `destination:purpose`) and reads the latest code again under it, so two requests at
+// the same instant pass the wait once (PR #172 r1, Saif's half A #2). R1 T206 moved the web deletion to
 // these two (the follow-up under T194), and `send` and `decoy` went with it.
 //
 // THE WAIT AFTER THE ATTEMPTS, AND THE CAP'S END (R1, 002:T203; SRS DEC-135, FR-AUTH-1, FR-AUTH-6,
@@ -194,9 +195,15 @@ export class OneTimeCodes {
     const code = generateOneTimeCode();
     const codeHash = await this.#hasher.hash(code);
     const expiresAt = new Date(addMinutes(now, minutes));
-    await this.#transactions.run((tx) =>
-      this.#codes.replace(tx, { destination, purpose, codeHash, expiresAt, createdAt: now }),
-    );
+    await this.#transactions.run(async (tx) => {
+      // PR #172 r1: the wait read again under the address's lock, so a request at the same instant
+      // as another meets the code that one wrote and is refused with the seconds left.
+      const latest = await this.#codes.latestLocked(tx, destination, purpose);
+      const left = latest === null ? 0 : secondsUntil(addSeconds(latest.createdAt, wait), now);
+      if (left > 0)
+        throw this.#refused(purpose, latest?.id, { reason: 'resend_wait', seconds: left });
+      await this.#codes.replace(tx, { destination, purpose, codeHash, expiresAt, createdAt: now });
+    });
     return { turn, code, minutes };
   }
 

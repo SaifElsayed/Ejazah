@@ -519,3 +519,32 @@ describe('the daily cap of failed codes shows when its window ends (T203)', () =
     );
   });
 });
+
+// PR #172 r1 (Saif's half A #2): two requests at the same instant read no code younger than the
+// wait and both wrote one. The address's lock in `replace`'s transaction, with the latest code read
+// again under it, lets exactly one through: the other is RATE_LIMITED with the seconds left, and
+// mails nothing. Five addresses at once, so the race the lock closes is met every run.
+describe('two code requests at the same instant pass the wait once (T194; PR #172 r1)', () => {
+  it('answers one and refuses the other, one code written and one mail, per address', async () => {
+    const identity = buildIdentity(database);
+    const addresses = Array.from({ length: 5 }, () => uniqueEmail());
+    const results = await Promise.all(
+      addresses.map((address) =>
+        Promise.allSettled([
+          identity.codes.request(address, 'signup'),
+          identity.codes.request(address, 'signup'),
+        ]),
+      ),
+    );
+    for (const [index, pair] of results.entries()) {
+      const address = addresses[index] ?? '';
+      expect(pair.filter((result) => result.status === 'fulfilled')).toEqual([
+        { status: 'fulfilled', value: { retryAfterSeconds: 120 } },
+      ]);
+      const refused = pair.find((result) => result.status === 'rejected');
+      expect(refused?.reason).toMatchObject(refusedIn(120));
+      expect(mailsTo(identity, address)).toBe(1);
+      await expect(rowsOf(database).codes(address)).resolves.toHaveLength(1);
+    }
+  });
+});
