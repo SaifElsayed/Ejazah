@@ -217,6 +217,12 @@ export interface IdentityServiceDependencies extends IdentityDependencies {
    * `main.ts`; unbound, every code request and every failed code fails closed.
    */
   readonly failedCodes?: FailedCodeCap;
+  /**
+   * R1 T207: the support address the account mails name (an address in use asked for a sign-up, a
+   * Google sign-in linked); bound by `main.ts` from `SUPPORT_EMAIL`. Unbound, they say only to
+   * contact support.
+   */
+  readonly supportEmail?: string;
 }
 
 /** The module's services over one set of dependencies (T048; the composition the specs use). */
@@ -238,6 +244,7 @@ export function createIdentityServices({
   report,
   live,
   failedCodes,
+  supportEmail,
   ...base
 }: IdentityServiceDependencies): Omit<IdentityServices, 'certificateName'> {
   const sessions = new SessionService(base);
@@ -250,8 +257,27 @@ export function createIdentityServices({
   const onboarding = new OnboardingService({ ...base, cipher, marks, sessions, codes });
   return {
     sessions,
-    signIn: new SignInService({ ...base, marks, signIn: signInPort, onboarding, sessions }),
-    emailAuth: new EmailAuthService({ ...base, codes, onboarding, sessions, marks }),
+    // R1 T207: the account mails of an address in use, and the link's lines by ids.
+    signIn: new SignInService({
+      ...base,
+      marks,
+      signIn: signInPort,
+      onboarding,
+      sessions,
+      email,
+      log,
+      supportEmail,
+    }),
+    emailAuth: new EmailAuthService({
+      ...base,
+      codes,
+      onboarding,
+      sessions,
+      marks,
+      email,
+      log,
+      supportEmail,
+    }),
     onboarding,
     account: new AccountService({ ...base, storage }),
     // T077 of specs/004-sessions (Q-E (a)): the registration's `payout_kept_match` line, where the

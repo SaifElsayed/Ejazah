@@ -1,11 +1,15 @@
 // T047: the email account (FR-120, FR-128, FR-129, research R-104, R-105).
 //
-// SIGN-UP. A code goes to every well-formed address, the same answer whether the address is in use
-// or not. A password sent with the request is checked against the breached list first (T137): a
-// weak one answers PASSWORD_WEAK and sends no code, for every address alike, and is kept nowhere;
-// `onboarding.complete` checks it again. Only once the code verifies is an address in use told,
-// with its account's method (FR-123), so the conflict reaches only someone who controls the mailbox
-// and nothing is enumerated. A verified code yields an onboarding token for the address. An address a banned
+// SIGN-UP. Every well-formed address gets the same answer, whether it is in use or not. A password
+// sent with the request is checked against the breached list first (T137): a weak one answers
+// PASSWORD_WEAK and sends no code, for every address alike, and is kept nowhere;
+// `onboarding.complete` checks it again. An address in use (R1 T207; SRS DEC-138, FR-AUTH-1 as
+// amended) asks through `requestUnmailed`, so its waits, its row and its work are any address's
+// (T194), and instead of the code it is mailed once, after the request and never awaited, that it
+// already has an account; nothing is created. Its code step answers CODE_INVALID as any wrong code,
+// since nobody holds the code, and a right code for an address that gained an account meanwhile
+// answers the same, with no token and naming no method. Both are logged by the account's id. A
+// verified code yields an onboarding token for the address. An address a banned
 // person's deleted account left (T097, FR-155) is refused after the code, ACCOUNT_RESTRICTED with no
 // detail and no token; the code request answers it as any other (R-104).
 //
@@ -37,11 +41,19 @@ import { hashPassword, type Verification, verifyPassword } from '../../platform/
 import { transactionsOver } from '../../platform/db/transaction.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import { generateSecretToken } from '../../platform/guards/identifiers.js';
+import type { Logger } from '../../platform/logging/logger.js';
+import type { EmailPort } from '../../platform/ports/email/email.port.js';
 import type { SingleUseMarks } from '../../platform/redis/single-use-marks.js';
 import { BannedIdentifiers } from './banned-identifiers.js';
 import { AccountsRepository } from './identity.repository.js';
+import { renderAccountExistsMail } from './mail/account-mail.js';
 import type { OnboardingService } from './onboarding.service.js';
-import { type CodeTurn, normalizeEmail, type OneTimeCodes } from './one-time-codes.js';
+import {
+  type CodeTurn,
+  normalizeEmail,
+  type OneTimeCodes,
+  type WarningLog,
+} from './one-time-codes.js';
 import type {
   IdentityDependencies,
   Landing,
@@ -62,6 +74,12 @@ export interface EmailAuthDependencies extends IdentityDependencies {
   readonly marks: SingleUseMarks;
   readonly sessions: Pick<SessionService, 'issue' | 'landing' | 'revokeAll'>;
   readonly passwords?: PasswordHashing;
+  /** R1 T207: the mail to an address in use that a sign-up was asked for. */
+  readonly email: EmailPort;
+  /** R1 T207: an address in use met at the sign-up, by the account's id; a mail's failure. */
+  readonly log: WarningLog & Pick<Logger, 'info'>;
+  /** R1 T207: the support address that mail names, when the process has one. */
+  readonly supportEmail?: string | undefined;
 }
 
 type SignedIn = SessionTokens & { readonly landing: Landing };
@@ -90,10 +108,18 @@ export class EmailAuthService {
   /** Sends a sign-up code to any well-formed address; the same answer for every one (T194: the wait). */
   async requestSignUpCode(email: string, password?: string): Promise<CodeTurn> {
     if (password !== undefined && isBreached(password)) throw new DomainError('PASSWORD_WEAK');
-    return this.#dependencies.codes.request(normalizeEmail(email), 'signup');
+    const address = normalizeEmail(email);
+    const { codes } = this.#dependencies;
+    const owner = await this.#accounts.findByEmail(address);
+    if (owner === null) return codes.request(address, 'signup');
+    // R1 T207: the same waits and work, and the account's mail instead of a code.
+    const turn = await codes.requestUnmailed(address, 'signup');
+    this.#addressInUse(owner.userId);
+    this.#mailAccountExists(address);
+    return turn;
   }
 
-  /** An onboarding token for a verified address, or the conflict once the code verifies. */
+  /** An onboarding token for a verified address; an address in use answers as a wrong code. */
   async verifySignUpCode(
     email: string,
     code: string,
@@ -103,9 +129,8 @@ export class EmailAuthService {
     await this.#banned.refuse({ email: address });
     const owner = await this.#accounts.findByEmail(address);
     if (owner !== null) {
-      throw new DomainError('EMAIL_IN_USE_BY_OTHER_METHOD', undefined, {
-        details: [{ path: 'email', code: owner.method }],
-      });
+      this.#addressInUse(owner.userId);
+      throw codeInvalid();
     }
     return {
       onboardingToken: await this.#dependencies.onboarding.mint({ kind: 'email', email: address }),
@@ -171,6 +196,26 @@ export class EmailAuthService {
       await marks.take('onboarding', permit.jti);
       throw error;
     }
+  }
+
+  /** R1 T207: an address in use met at the sign-up, logged by the account's id only. */
+  #addressInUse(userId: string): void {
+    this.#dependencies.log.info(
+      { userId, reason: 'signup_address_in_use' },
+      'A sign-up on an address in use went on without a code',
+    );
+  }
+
+  /** R1 T207: the account's mail, never awaited: a failure is logged, never answered. */
+  #mailAccountExists(address: string): void {
+    const { email, log, supportEmail } = this.#dependencies;
+    const mail = { to: address, ...renderAccountExistsMail(supportEmail) };
+    void email.deliver(mail).catch((error: unknown) => {
+      log.warn(
+        { err: error instanceof Error ? error.name : 'unknown', kind: 'account_exists' },
+        'An account mail could not be delivered',
+      );
+    });
   }
 
   /** The reset's one transaction: the hash set, every other session revoked, a new one issued. */

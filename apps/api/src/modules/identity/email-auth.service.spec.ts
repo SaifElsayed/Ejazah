@@ -1,11 +1,12 @@
-// T045: the email account (FR-120, FR-129, research R-104, R-105). A sign-up code goes to every
-// well-formed address with the same answer, and an address already in use is told only after its
-// code verifies, so nothing is enumerated. A code is six digits, hashed, capped at
-// `otp_max_attempts`, spent on first success; a new request supersedes the old. A sign-in with an
-// unknown or a provider address verifies against a decoy hash and answers SIGN_IN_FAILED, one
-// message, the same work. A reset request answers every address with the same sentence and the same
-// work, and its mail leaves after the commit without being awaited; a reset signs in and revokes
-// every other session. The mails are the stand-in's, read back for their codes.
+// T045: the email account (FR-120, FR-129, research R-104, R-105). A sign-up request answers every
+// well-formed address the same; an address already in use receives, instead of a code, one mail
+// saying it has an account, and nothing tells it apart (R1 T207, SRS DEC-138, FR-AUTH-1 as
+// amended). A code is six digits, hashed, capped at `otp_max_attempts`, spent on first success;
+// a new request supersedes the old. A sign-in with an unknown or a provider address verifies
+// against a decoy hash and answers SIGN_IN_FAILED, one message, the same work. A reset request
+// answers every address with the same sentence and the same work, and its mail leaves after the
+// commit without being awaited; a reset signs in and revokes every other session. The mails are
+// the stand-in's, read back for their codes.
 // @module-tag database (T124: skipped unless IJAZAH_DB_SPECS=1)
 import { createHmac } from 'node:crypto';
 
@@ -55,7 +56,7 @@ const emailAccount = () =>
   hashPassword(PASSWORD).then((passwordHash) => createAccount(database, { passwordHash }));
 
 describe('the sign-up code', () => {
-  it('goes to a new address and to an address in use alike, with the same answer', async () => {
+  it('answers a new address and an address in use alike, a code row written for each', async () => {
     const fresh = uniqueEmail();
     const taken = (await emailAccount()).email;
     await expect(identity.emailAuth.requestSignUpCode(fresh)).resolves.toEqual({
@@ -66,8 +67,53 @@ describe('the sign-up code', () => {
     });
     await vi.waitFor(() => expect(identity.mails()).toHaveLength(2));
     expect(codeMailedTo(identity.mails(), fresh)).toMatch(/^\d{6}$/);
-    expect(codeMailedTo(identity.mails(), taken)).toMatch(/^\d{6}$/);
+    for (const address of [fresh, taken]) {
+      expect(await rowsOf(database).codes(address)).toHaveLength(1);
+    }
   });
+
+  // R1 T207 (SRS DEC-138; FR-AUTH-1 as amended; ADR 0012 D3 as amended).
+  it.each(['password', 'google', 'apple'] as const)(
+    'mails an address in use (%s) once that it already has an account, with no code, and creates nothing',
+    async (owner) => {
+      const account =
+        owner === 'password'
+          ? await emailAccount()
+          : await createAccount(database, {
+              provider: { provider: owner, subject: uniqueSubject() },
+            });
+      await expect(identity.emailAuth.requestSignUpCode(account.email)).resolves.toEqual({
+        retryAfterSeconds: 120,
+      });
+      await vi.waitFor(() => expect(identity.mails()).toHaveLength(1));
+      const [mail] = identity.mails();
+      expect(mail?.to).toBe(account.email);
+      expect(mail?.subject).toContain('لديك حساب');
+      expect(mail?.subject).toContain('You already have an account');
+      const text = mail?.text ?? '';
+      expect(text).not.toMatch(/\b\d{6}\b/);
+      expect(text.indexOf('لديك حساب')).toBeGreaterThanOrEqual(0);
+      expect(text.indexOf('لديك حساب')).toBeLessThan(text.indexOf('You already have an account'));
+      expect(text).toContain('نسيت كلمة المرور؟');
+      expect(text).toContain('support@ijazah.invalid');
+      expect(text).not.toMatch(/تشفير|مشفر|encrypt/i);
+
+      // The code step answers as for any wrong code, and nothing is created.
+      await expect(
+        identity.emailAuth.verifySignUpCode(account.email, '000000'),
+      ).rejects.toMatchObject({ code: 'CODE_INVALID' });
+      // A second request before the wait is refused as any address's, and mails nothing more.
+      identity.clock.advance(30);
+      await expect(identity.emailAuth.requestSignUpCode(account.email)).rejects.toMatchObject({
+        code: 'RATE_LIMITED',
+      });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(identity.mails()).toHaveLength(1);
+      await expect(rowsOf(database).userByEmail(account.email)).resolves.toMatchObject({
+        id: account.userId,
+      });
+    },
+  );
 
   it('is stored as its hash only, with its lifetime', async () => {
     const address = uniqueEmail();
@@ -136,36 +182,31 @@ describe('verifySignUpCode', () => {
     expect(answer.onboardingToken).toMatch(/^v1\./);
   });
 
-  it('tells an address in use only once its code verifies, with the method', async () => {
-    for (const [owner, method] of [
-      ['password', 'email'],
-      ['google', 'google'],
-      ['apple', 'apple'],
-    ] as const) {
-      const account =
-        owner === 'password'
-          ? await emailAccount()
-          : await createAccount(database, {
-              provider: { provider: owner, subject: uniqueSubject() },
-            });
-      await identity.emailAuth.requestSignUpCode(account.email);
-      await vi.waitFor(() =>
-        expect(identity.mails().some((mail) => mail.to === account.email)).toBe(true),
-      );
-      await expect(
-        identity.emailAuth.verifySignUpCode(account.email, '000000'),
-      ).rejects.toMatchObject({ code: 'CODE_INVALID' });
-      await expect(
-        identity.emailAuth.verifySignUpCode(
-          account.email,
-          codeMailedTo(identity.mails(), account.email),
-        ),
-      ).rejects.toMatchObject({
-        code: 'EMAIL_IN_USE_BY_OTHER_METHOD',
-        details: [{ path: 'email', code: method }],
-      });
-    }
-  });
+  // R1 T207: an address that gained an account after its code was mailed names no method either.
+  it.each(['password', 'google', 'apple'] as const)(
+    'answers a right code for an address that gained an account (%s) meanwhile as a wrong one, with no token',
+    async (owner) => {
+      const address = uniqueEmail();
+      await identity.emailAuth.requestSignUpCode(address);
+      await vi.waitFor(() => expect(identity.mails()).toHaveLength(1));
+      if (owner === 'password') {
+        await createAccount(database, {
+          email: address,
+          passwordHash: await hashPassword(PASSWORD),
+        });
+      } else {
+        await createAccount(database, {
+          email: address,
+          provider: { provider: owner, subject: uniqueSubject() },
+        });
+      }
+      const refusal = await identity.emailAuth
+        .verifySignUpCode(address, codeMailedTo(identity.mails(), address))
+        .catch((error: unknown) => error);
+      expect(refusal).toMatchObject({ code: 'CODE_INVALID', message: 'The code is not valid.' });
+      expect(JSON.stringify(refusal)).not.toMatch(/google|apple|"email"/);
+    },
+  );
 });
 
 describe('a one-time code', () => {
@@ -240,11 +281,16 @@ describe('auth.email.signIn', () => {
     const provider = await createAccount(database, {
       provider: { provider: 'google', subject: uniqueSubject() },
     });
+    // R1 T207: an Apple account's address answers alike, naming no method.
+    const apple = await createAccount(database, {
+      provider: { provider: 'apple', subject: uniqueSubject() },
+    });
     const refusals = [];
     for (const [address, password] of [
       [account.email, 'wrong password here'],
       [uniqueEmail(), PASSWORD],
       [provider.email, PASSWORD],
+      [apple.email, PASSWORD],
     ] as const) {
       hashers.passwords.verify.mockClear();
       refusals.push(
@@ -257,6 +303,7 @@ describe('auth.email.signIn', () => {
         code: 'SIGN_IN_FAILED',
         message: 'The email or password is not correct.',
       });
+      expect((refusal as { details?: unknown }).details).toBeUndefined();
     }
   });
 
@@ -766,6 +813,8 @@ describe('the reset in two steps (R1 T202)', () => {
       codes: identity.codes,
       onboarding: identity.onboarding,
       marks: identity.marks,
+      email: identity.email,
+      log: { warn: () => undefined, info: () => undefined },
       sessions: {
         issue: () => Promise.reject(new Error('the session could not be written')),
         landing: identity.sessions.landing.bind(identity.sessions),

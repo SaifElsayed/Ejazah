@@ -290,7 +290,13 @@ export function buildIdentity(
   const email = overrides.email ?? recorder;
   const signInPort = new SpecSignInPort();
   const warnings: unknown[] = [];
-  const log = { warn: (entry: unknown) => void warnings.push(entry) };
+  // R1 T207: the link's info line goes beside the warnings.
+  const infos: unknown[] = [];
+  const log = {
+    warn: (entry: unknown) => void warnings.push(entry),
+    info: (entry: unknown) => void infos.push(entry),
+  };
+  const supportEmail = 'support@ijazah.invalid';
   const encryptionKey = overrides.rotated === true ? ROTATED_ENCRYPTION_KEY : SPEC_ENCRYPTION_KEY;
   const cipher = createColumnCipher({
     ENCRYPTION_KEY: encryptionKey,
@@ -313,13 +319,25 @@ export function buildIdentity(
     ...(overrides.codeHasher === undefined ? {} : { hasher: overrides.codeHasher }),
   });
   const onboarding = new OnboardingService({ ...base, cipher, marks, sessions, codes });
-  const signIn = new SignInService({ ...base, marks, signIn: signInPort, onboarding, sessions });
+  const signIn = new SignInService({
+    ...base,
+    marks,
+    signIn: signInPort,
+    onboarding,
+    sessions,
+    email,
+    log,
+    supportEmail,
+  });
   const emailAuth = new EmailAuthService({
     ...base,
     codes,
     onboarding,
     marks,
     sessions,
+    email,
+    log,
+    supportEmail,
     ...(overrides.passwords === undefined ? {} : { passwords: overrides.passwords }),
   });
   const account = new AccountService({ ...base, storage: new SpecStorage() });
@@ -334,6 +352,7 @@ export function buildIdentity(
     email: recorder,
     signInPort,
     warnings,
+    infos,
     sessions,
     codes,
     onboarding,

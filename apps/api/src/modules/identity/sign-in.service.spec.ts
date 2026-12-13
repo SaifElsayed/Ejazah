@@ -2,14 +2,14 @@
 // server minted (`auth.providerNonce`), single-use in Redis for `provider_nonce_ttl_minutes`; a
 // sign-in consumes it before the token is verified, so a captured token and nonce replay nothing.
 // An unverified email is treated as absent. A new identity yields an onboarding token with the
-// prefill; an existing one a session and its landing. An email that already belongs to another
-// account is refused with that account's method, never signed in to or merged (FR-123). Over the
-// real database, the sign-in stand-in and in-memory marks.
+// prefill; an existing one a session and its landing. An address that already has an account is
+// R1 T207's (the last block). Over the real database, the sign-in stand-in and in-memory marks.
 // @module-tag database (T124: skipped unless IJAZAH_DB_SPECS=1)
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { closeDatabase } from '../../platform/db/prisma.repository.js';
 import { hashPassword } from '../../platform/crypto/hashing.js';
+import { lockRows } from '../../platform/db/row-lock.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import {
   IdentityTokenError,
@@ -228,36 +228,159 @@ describe('an existing identity', () => {
   });
 });
 
-describe('an email that belongs to another account (FR-123)', () => {
+// R1 T207 (SRS DEC-138; FR-AUTH-13 as amended; ADR 0012 D3 as amended): no answer names how an
+// address signs in. A Google sign-in whose verified address belongs to a password account adds the
+// Google identity to it, signs in, and mails the account once (F1, the owner's «أ: يتبعت إيميل» of
+// 2026-12-13); an unverified address is read as absent, so nothing links and nothing is mailed;
+// Apple never links; any other address in use answers the wrong password's SIGN_IN_FAILED.
+describe('an address that has an account (R1 T207)', () => {
+  const passwordAccount = async () =>
+    createAccount(database, { passwordHash: await hashPassword('correct horse battery') });
+
+  /** The refusal of a wrong password, the one every conflict answers alike. */
+  const wrongPassword = async () => {
+    const refusal = (await identity.emailAuth
+      .signIn(uniqueEmail(), 'correct horse battery')
+      .catch((error: unknown) => error)) as DomainError;
+    return { code: refusal.code, message: refusal.message, details: refusal.details };
+  };
+
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+  it('links a verified Google token to a password account, signs in, and mails the account once', async () => {
+    const account = await passwordAccount();
+    const { request, subject } = await token('google', { email: account.email });
+
+    const answer = await identity.signIn.signInWithProvider(request);
+
+    expect(answer).toMatchObject({ outcome: 'session', landing: 'student_home' });
+    if (answer.outcome !== 'session') throw new Error('expected a session');
+    await expect(identity.sessions.resolveUserSession(answer.accessToken)).resolves.toMatchObject({
+      userId: account.userId,
+    });
+    const identities = await rowsOf(database).identities(account.userId);
+    expect(identities.map((row) => [row.provider, row.providerSubject])).toEqual([
+      ['google', subject],
+    ]);
+    await vi.waitFor(() => expect(identity.mails()).toHaveLength(1));
+    const [mail] = identity.mails();
+    expect(mail?.to).toBe(account.email);
+    expect(mail?.subject).toContain('Google');
+    const text = mail?.text ?? '';
+    expect(text.indexOf('أُضيف الدخول بحساب Google')).toBeGreaterThanOrEqual(0);
+    expect(text.indexOf('أُضيف الدخول بحساب Google')).toBeLessThan(
+      text.indexOf('Google sign-in was added'),
+    );
+    expect(text).toContain('support@ijazah.invalid');
+    expect(text).not.toMatch(/تشفير|مشفر|encrypt/i);
+
+    // From then on Google signs in by its identity, and nothing more is linked or mailed.
+    const again = await token('google', { subject, email: account.email });
+    await expect(identity.signIn.signInWithProvider(again.request)).resolves.toMatchObject({
+      outcome: 'session',
+    });
+    await settled();
+    expect(identity.mails()).toHaveLength(1);
+    await expect(rowsOf(database).identities(account.userId)).resolves.toHaveLength(1);
+  });
+
+  it('does not link an unverified Google token, and mails nothing: the ordinary answer', async () => {
+    const account = await passwordAccount();
+    const { request, subject } = await token('google', {
+      email: account.email,
+      emailVerified: false,
+    });
+    await expect(identity.signIn.signInWithProvider(request)).resolves.toEqual({
+      outcome: 'onboarding',
+      onboardingToken: expect.any(String),
+      prefill: { emailVerified: false },
+    });
+    await settled();
+    expect(identity.mails()).toEqual([]);
+    await expect(rowsOf(database).identities(account.userId)).resolves.toEqual([]);
+    await expect(rowsNaming([subject])).resolves.toEqual([]);
+    await expect(rowsOf(database).sessionCount(account.userId)).resolves.toBe(0);
+  });
+
   it.each([
-    ['google', { provider: 'apple' as const }, 'apple'],
-    ['apple', { provider: 'google' as const }, 'google'],
-    ['google', 'password' as const, 'email'],
+    ['apple', 'password' as const],
+    ['apple', { provider: 'google' as const }],
+    ['apple', { provider: 'apple' as const }],
+    ['google', { provider: 'google' as const }],
+    ['google', { provider: 'apple' as const }],
   ] as const)(
-    'a %s sign-in over an account of %o is refused with its method (%s), nothing signed in or merged',
-    async (provider, owner, method) => {
-      const account = await createAccount(database, {
-        ...(owner === 'password'
-          ? { passwordHash: await hashPassword('correct horse battery') }
-          : { provider: { provider: owner.provider, subject: uniqueSubject() } }),
-      });
+    'a %s sign-in over an account of %o answers the wrong password’s SIGN_IN_FAILED, naming no method; nothing linked, signed in or mailed',
+    async (provider, owner) => {
+      const account =
+        owner === 'password'
+          ? await passwordAccount()
+          : await createAccount(database, {
+              provider: { provider: owner.provider, subject: uniqueSubject() },
+            });
       const { request, subject } = await token(provider, { email: account.email });
-      await expect(identity.signIn.signInWithProvider(request)).rejects.toMatchObject({
-        code: 'EMAIL_IN_USE_BY_OTHER_METHOD',
-        details: [{ path: 'email', code: method }],
-      });
+
+      const refusal = await identity.signIn
+        .signInWithProvider(request)
+        .catch((error: unknown) => error as DomainError);
+
+      expect(refusal).toBeInstanceOf(DomainError);
+      expect({
+        code: refusal instanceof DomainError ? refusal.code : undefined,
+        message: refusal instanceof DomainError ? refusal.message : undefined,
+        details: refusal instanceof DomainError ? refusal.details : undefined,
+      }).toEqual(await wrongPassword());
       await expect(rowsNaming([subject])).resolves.toEqual([]);
       await expect(rowsOf(database).sessionCount(account.userId)).resolves.toBe(0);
+      await settled();
+      expect(identity.mails()).toEqual([]);
     },
   );
 
   it('compares the address without its case', async () => {
-    const account = await createAccount(database, {
-      provider: { provider: 'apple', subject: uniqueSubject() },
-    });
+    const account = await passwordAccount();
     const { request } = await token('google', { email: account.email.toUpperCase() });
-    await expect(identity.signIn.signInWithProvider(request)).rejects.toMatchObject({
-      code: 'EMAIL_IN_USE_BY_OTHER_METHOD',
+    await expect(identity.signIn.signInWithProvider(request)).resolves.toMatchObject({
+      outcome: 'session',
     });
+    await expect(rowsOf(database).identities(account.userId)).resolves.toHaveLength(1);
+  });
+
+  it('links one new Google identity once when two sign-ins race: both signed in, one row, one mail', async () => {
+    const account = await passwordAccount();
+    const subject = uniqueSubject();
+    const first = await token('google', { subject, email: account.email });
+    const second = await token('google', { subject, email: account.email });
+
+    const answers = await Promise.all([
+      identity.signIn.signInWithProvider(first.request),
+      identity.signIn.signInWithProvider(second.request),
+    ]);
+
+    expect(answers.map((answer) => answer.outcome)).toEqual(['session', 'session']);
+    await expect(rowsOf(database).identities(account.userId)).resolves.toHaveLength(1);
+    await vi.waitFor(() => expect(identity.mails()).toHaveLength(1));
+    await settled();
+    expect(identity.mails()).toHaveLength(1);
+  });
+
+  it('locks the account, then reads it again: an account deleted while the link waited is not linked (003:T005)', async () => {
+    const account = await passwordAccount();
+    const { request, subject } = await token('google', { email: account.email });
+
+    let link: Promise<unknown> = Promise.resolve();
+    await database.$transaction(async (tx) => {
+      await lockRows(tx, 'users', [account.userId]);
+      link = identity.signIn.signInWithProvider(request).catch((error: unknown) => error);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      await tx.user.update({ where: { id: account.userId }, data: { deletedAt: new Date() } });
+    });
+
+    const refusal = await link;
+    expect(refusal).toBeInstanceOf(DomainError);
+    const { code, message, details } = refusal as DomainError;
+    expect({ code, message, details }).toEqual(await wrongPassword());
+    await expect(rowsNaming([subject])).resolves.toEqual([]);
+    await settled();
+    expect(identity.mails()).toEqual([]);
   });
 });

@@ -182,6 +182,19 @@ export interface AccountStanding {
   };
 }
 
+/** R1 T207: what a Google link reads of the account under its lock. */
+export interface LinkTarget {
+  readonly email: string | null;
+  readonly passwordHash: string | null;
+}
+
+/** R1 T207: the identity row a link leaves, and whether this link wrote it. */
+export interface LinkedIdentity {
+  readonly id: string;
+  readonly userId: string;
+  readonly added: boolean;
+}
+
 /** What `onboarding.complete` writes (FR-125). */
 export interface NewAccount {
   readonly email: string;
@@ -311,6 +324,48 @@ export class AccountsRepository {
       select: { id: true },
     });
     return userId;
+  }
+
+  /**
+   * R1 T207: the live account a Google link decides on, read on `tx` after the caller locked its
+   * row (003:T005, rule 1); null once it is gone.
+   */
+  async readLinkTarget(tx: Pick<Transaction, 'user'>, userId: string): Promise<LinkTarget | null> {
+    return tx.user.findUnique({
+      where: { id: userId },
+      select: { email: true, passwordHash: true },
+    });
+  }
+
+  /**
+   * R1 T207: adds the provider identity to the locked account unless `(provider, subject)` already
+   * has a row (`ON CONFLICT DO NOTHING`, so a race leaves the transaction usable); the row that
+   * holds the pair afterwards, and whether this call wrote it.
+   */
+  async addIdentity(
+    tx: Pick<Transaction, 'authIdentity'>,
+    identity: { readonly userId: string; readonly provider: 'google'; readonly subject: string },
+  ): Promise<LinkedIdentity> {
+    const { count } = await tx.authIdentity.createMany({
+      data: [
+        {
+          userId: identity.userId,
+          provider: identity.provider,
+          providerSubject: identity.subject,
+        },
+      ],
+      skipDuplicates: true,
+    });
+    const row = await tx.authIdentity.findUniqueOrThrow({
+      where: {
+        provider_providerSubject: {
+          provider: identity.provider,
+          providerSubject: identity.subject,
+        },
+      },
+      select: { id: true, userId: true },
+    });
+    return { ...row, added: count === 1 };
   }
 
   /** Of `documentIds`, those a teacher profile names as its identity document (T093). */
