@@ -180,6 +180,12 @@ function Routes() {
       paddingTop: Platform.OS === 'ios' ? 0 : insets.top,
     },
   };
+  // R1 T208: the two legal routes open the browser tab and leave; nothing of theirs is drawn.
+  const browserTab = {
+    presentation: 'transparentModal' as const,
+    animation: 'none' as const,
+    contentStyle: { backgroundColor: 'transparent' },
+  };
   return (
     <NavigationThemeProvider value={navigationTheme(scheme)}>
       <Stack screenOptions={{ headerShown: false }}>
@@ -187,8 +193,8 @@ function Routes() {
         <Stack.Screen name="restricted" options={framed} />
         <Stack.Screen name="verify-identity" options={framed} />
         <Stack.Screen name="time-zone" options={modal} />
-        <Stack.Screen name="terms" options={modal} />
-        <Stack.Screen name="privacy" options={modal} />
+        <Stack.Screen name="terms" options={browserTab} />
+        <Stack.Screen name="privacy" options={browserTab} />
       </Stack>
     </NavigationThemeProvider>
   );
