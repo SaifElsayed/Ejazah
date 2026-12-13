@@ -12,10 +12,9 @@
 //
 // R1 T208 (SRS DEC-143): the Arabic fragment is the owner's text of 2026-12-12 (`ejazah-tools\legal\
 // terms-ar.md`, copied to `__fixtures__/terms-ar.md`, which the spec reads), its thirteen sections
-// as written, without the draft banner, under its own «آخر تحديث» line; `terms_version` is
-// `2026-12` on a new database. The English fragment is still the placeholder of T039, marked as a
-// draft for counsel, until the owner decides what the English page says (the legal texts exist only
-// in Arabic).
+// as written, without the draft banner, under its own «آخر تحديث» line, as the owner corrected it on
+// 2026-12-13 (Q8 (a), Q1 (a)); `terms_version` is `2026-12` on a new database. The English fragment
+// is our translation of it, section by section (the owner's Q9 of 2026-12-13); the Arabic governs.
 //
 // T105: `?theme=dark` or `?theme=light` draws the page in that scheme (the app's WebView passes its
 // own); any other value is ignored and never reaches the markup. The body is drawn on

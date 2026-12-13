@@ -139,12 +139,12 @@ describe('GET /privacy (R3 T185)', () => {
     expect(english).toContain('<html lang="en" dir="ltr">');
     expect(english).toContain('<title>Privacy Policy</title>');
     expect(english).toContain('<h1>Privacy Policy</h1>');
-    expect(english.match(/<h2[\s>]/g)?.length).toBe(18);
-    expect(english).toContain('This text is a provisional draft and is not a final version.');
+    // R1 T208 (Q9): the translation of the text of 2026-12-12, its summary and eleven sections.
+    expect(english.match(/<h2[\s>]/g)?.length).toBe(12);
+    expect(english).not.toContain('provisional draft');
     expect(english).not.toContain('legal review');
-    expect(english).toContain('2026-11-28');
-    expect(english).toContain('Khaled Nasser');
-    expect(english).toContain('Dreamland, 6th of October City, Giza');
+    expect(english).toContain('Last updated: 2026-12-12');
+    expect(english.replace(/\s+/g, ' ')).toContain('Khaled Nasser');
     expect(english).toContain('support@ijazahapp.com');
     expect(english).not.toContain('خالد ناصر');
     expect(english).not.toContain('<script');
@@ -174,13 +174,9 @@ describe('GET /privacy (R3 T185)', () => {
     // R1 T208: the text of 2026-12-12 says the technical logs' 90 days at most.
     const arabic = await page();
     expect(arabic).toContain('نحذف السجلات التقنية وتقارير الأعطال خلال 90 يومًا على الأكثر.');
-    const english = await page('?lang=en');
-    expect(english).toContain(
-      "The server's logs keep only the IP address's network, not the full address, for 90 days.",
-    );
-    expect(english).toMatch(
-      /Server logs \(the IP address's network only\)<\/td>\s*<td class="table__wrap">90 days<\/td>/,
-    );
+    // R1 T208 (Q9): the English is the translation of that line.
+    const english = (await page('?lang=en')).replace(/\s+/g, ' ');
+    expect(english).toContain('We delete technical logs and crash reports within 90 days at most.');
   });
 
   // T086 of specs/004-sessions (the owner's decision of 2026-12-08, ADR 0029; conflict-check.md §E): the
@@ -189,9 +185,9 @@ describe('GET /privacy (R3 T185)', () => {
     // R1 T208: the text of 2026-12-12's table row.
     const arabic = await page();
     expect(arabic).toContain('المحادثات وما يُرسل فيها من صور وملفات');
+    // R1 T208 (Q9): the English is the translation of that row.
     const english = (await page('?lang=en')).replace(/\s+/g, ' ');
-    expect(english).toContain('Chats with the teacher and the photos and files you send in them');
-    expect(english).toContain('certificate files, and the photos and files sent in chats');
+    expect(english).toContain('Chats and the photos and files sent in them');
   });
 
   // T088 of specs/004-sessions (SRS FR-SESS-13 as amended, DEC-129): the chat's files are opened where
@@ -202,7 +198,7 @@ describe('GET /privacy (R3 T185)', () => {
       'لا تُقرأ المحادثة إلا داخل شكوى أو بلاغ على ذلك الاشتراك',
     );
     expect((await page('?lang=en')).replace(/\s+/g, ' ')).toContain(
-      'A chat is read, and its files opened, only inside a complaint or report open on that enrollment',
+      'A chat is read only inside a complaint or report on that enrollment',
     );
   });
 
@@ -213,16 +209,17 @@ describe('GET /privacy (R3 T185)', () => {
       'وإذا كان صاحب الحساب معلمًا معتمدًا، نحتفظ ببيانات التحقق منه 5 سنوات لمنع الاحتيال',
     );
     expect(arabic).not.toContain('ليس لها مدة انتهاء محددة');
-    const english = await page('?lang=en');
-    expect(english).toContain('If a teacher who was once approved deletes their account');
-    expect(english).toContain('to prevent fraud');
-    expect(english).toContain("for 5 years from the account's deletion, then erased");
+    // R1 T208 (Q9): the English is the translation of that sentence.
+    const english = (await page('?lang=en')).replace(/\s+/g, ' ');
+    expect(english).toContain(
+      'If the account holder was an approved teacher, we keep their verification data for 5 years to prevent fraud',
+    );
     expect(english).not.toContain('no fixed end date');
   });
 
   it('states the owner’s decisions of 2026-11-28 as the app works, in both languages', async () => {
     // R1 T208: the Arabic is the text of 2026-12-12 (the owner's ق2 (b), 18; the transfers named),
-    // the English the page of 2026-11-28 until the owner answers.
+    // the English its translation (Q9).
     const arabic = (await page()).replace(/\s+/g, ' ');
     expect(arabic).toContain(
       'إذا كان عمرك أقل من 18 سنة، فاستخدامك للتطبيق والدفع فيه يكونان بموافقة وليّ أمرك',
@@ -230,13 +227,13 @@ describe('GET /privacy (R3 T185)', () => {
     expect(arabic).toContain('تُحفظ بياناتك على خوادم في فرنسا وداخل الاتحاد الأوروبي');
     // No licence is claimed before one exists.
     expect(arabic).not.toContain('بموجب ترخيص');
-    const english = await page('?lang=en');
+    const english = (await page('?lang=en')).replace(/\s+/g, ' ');
     expect(english).toContain(
-      "If you are under 18, you use the app with your parent's or guardian's agreement",
+      "If you are under 18, you use the app and pay in it with your parent's or guardian's agreement",
     );
-    expect(english).toContain('My parent or guardian agrees to my registration');
-    expect(english).toContain('I agree to the Terms and Conditions and the Privacy Policy');
-    expect(english).toContain('Our servers are in France (the European Union)');
+    expect(english).toContain(
+      'Your data is stored on servers in France and within the European Union',
+    );
     expect(english).not.toMatch(/under (a|the) licen[cs]e/i);
   });
 
@@ -314,7 +311,7 @@ describe('main.ts mounts the privacy page beside the Terms (R3 T185)', () => {
 // R1 T208 (SRS DEC-143; NFR-COMP-2 as amended): the privacy policy of 2026-12-12, `ejazah-tools\
 // legal\privacy-ar.md`, copied byte for byte to `__fixtures__/privacy-ar.md`. The page shows that
 // text and nothing else: the short summary «باختصار», then the eleven sections, without the draft
-// banner. The English page is left as it was until the owner answers (T208).
+// banner. The English page is its translation (the owner's Q9 of 2026-12-13, below).
 describe('the privacy policy of 2026-12-12 (R1 T208, DEC-143)', () => {
   const text = readFileSync(new URL('./__fixtures__/privacy-ar.md', import.meta.url), 'utf8');
 
@@ -334,5 +331,40 @@ describe('the privacy policy of 2026-12-12 (R1 T208, DEC-143)', () => {
     }
     expect(arabic).not.toContain('[تاريخ النشر]');
     expect(arabic).not.toContain('⟦رابط الصفحة⟧');
+  });
+});
+
+// R1 T208 (the owner's Q9 of 2026-12-13): the English policy is our translation of the Arabic,
+// section by section: the same blocks in the same order, each section under its number, the deletion
+// section anchored as Play links it, nothing in Arabic script, and the Arabic governs (§11). None of
+// the old page's sentences that contradict the text stays.
+describe('the English policy follows the Arabic (R1 T208, Q9)', () => {
+  const kinds = (blocks: readonly string[]) => blocks.map((block) => block.split(':', 1)[0]);
+  const numbers = (blocks: readonly string[]) =>
+    blocks
+      .filter((block) => block.startsWith('h2:'))
+      .map((block) => /^h2:(\d+)\. /u.exec(block)?.[1] ?? null);
+
+  it('has the Arabic page’s sections and blocks, in the same order', async () => {
+    const arabic = pageBlocks(await page());
+    const english = pageBlocks(await page('?lang=en'));
+    expect(kinds(english)).toEqual(kinds(arabic));
+    expect(numbers(english)).toEqual(numbers(arabic));
+    expect(english[0]).toBe('p:Last updated: 2026-12-12');
+    expect(english.filter((block) => /[\u0600-\u06FF]/u.test(block))).toEqual([]);
+    expect(await page('?lang=en')).toMatch(/<h2 id="delete-account">7\. /u);
+  });
+
+  it('says none of the old contradicting sentences, and that the Arabic governs', async () => {
+    const english = (await page('?lang=en')).replace(/\s+/g, ' ').toLowerCase();
+    for (const old of [
+      'the deletion is immediate and final',
+      'takes no commission',
+      'not refunded',
+      'provisional draft',
+    ]) {
+      expect(english).not.toContain(old);
+    }
+    expect(english).toContain('the arabic text governs.');
   });
 });

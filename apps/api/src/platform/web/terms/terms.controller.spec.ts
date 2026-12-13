@@ -127,8 +127,13 @@ describe('GET /terms (T039, FR-127)', () => {
     for (const statement of ['في أي وقت', 'إيقاف الحساب أو حظره', 'وتفصل الإدارة في أي خلاف']) {
       expect(arabic).toContain(statement);
     }
-    const english = await (await fetch(`${origin}/terms?lang=en`)).text();
-    for (const statement of ['at any time', 'grounds for banning', 'Platform Administration']) {
+    // R1 T208 (Q9): the English is the translation of those words.
+    const english = (await (await fetch(`${origin}/terms?lang=en`)).text()).replace(/\s+/g, ' ');
+    for (const statement of [
+      'at any time',
+      'suspend or ban the account',
+      'the Administration decides any disagreement',
+    ]) {
       expect(english).toContain(statement);
     }
   });
@@ -141,9 +146,10 @@ describe('GET /terms (T039, FR-127)', () => {
     expect(arabic.replace(/\s+/g, ' ')).toContain(
       'إذا كان عمرك أقل من 18 سنة، فاستخدامك للتطبيق والدفع فيه يكونان بموافقة وليّ أمرك، ووليّ أمرك مسؤول عن الحساب.',
     );
-    const english = await (await fetch(`${origin}/terms?lang=en`)).text();
+    // R1 T208 (Q9): the English is the translation of that sentence.
+    const english = (await (await fetch(`${origin}/terms?lang=en`)).text()).replace(/\s+/g, ' ');
     expect(english).toContain(
-      "If you are under 18, you use the app with your parent's or guardian's agreement.",
+      "If you are under 18, you use the app and pay in it with your parent's or guardian's agreement, and your parent or guardian is responsible for the account.",
     );
   });
 
@@ -154,7 +160,9 @@ describe('GET /terms (T039, FR-127)', () => {
     expect(page).toContain('<title>Terms and Conditions</title>');
     expect(page).toContain('2026-10');
     expect(page).toContain('technology intermediary');
-    expect(page).toContain('legal review');
+    // R1 T208 (Q9): the translation of the owner's text, no longer a draft.
+    expect(page).not.toContain('legal review');
+    expect(page).not.toContain('provisional draft');
   });
 
   it('escapes the version it shows, whatever the setting holds', async () => {
@@ -228,7 +236,8 @@ describe('GET /terms (T039, FR-127)', () => {
 // R1 T208 (SRS DEC-143; FR-AUTH-11 as amended): the Terms of 2026-12-12, `ejazah-tools\legal\
 // terms-ar.md`, copied byte for byte to `__fixtures__/terms-ar.md`. The page shows that text and
 // nothing else, its sections in order, without the draft banner; the text has no summary section of
-// its own, so the page has none. The English page is left as it was until the owner answers (T208).
+// its own, so the page has none. The owner's Q8 (a) of 2026-12-13: §6 without «عن طريق بوابة الدفع»,
+// §12 headed «القانون وحل الخلافات», and §13 as Q1 amended it (the notice by email and in the app).
 describe('the Terms of 2026-12-12 (R1 T208, DEC-143)', () => {
   const text = readFileSync(new URL('./__fixtures__/terms-ar.md', import.meta.url), 'utf8');
 
@@ -249,5 +258,41 @@ describe('the Terms of 2026-12-12 (R1 T208, DEC-143)', () => {
       expect(page).not.toContain(banner);
     }
     expect(page).not.toContain('[تاريخ النشر]');
+  });
+});
+
+// R1 T208 (the owner's Q9 of 2026-12-13): the English page is our translation of the Arabic, section
+// by section: the same blocks in the same order, each section under its number, nothing in Arabic
+// script, and the Arabic governs (§13). None of the old page's sentences that contradict the text
+// stays.
+describe('the English Terms follow the Arabic (R1 T208, Q9)', () => {
+  const kinds = (blocks: readonly string[]) => blocks.map((block) => block.split(':', 1)[0]);
+  const numbers = (blocks: readonly string[]) =>
+    blocks
+      .filter((block) => block.startsWith('h2:'))
+      .map((block) => /^h2:(\d+)\. /u.exec(block)?.[1] ?? null);
+
+  it('has the Arabic page’s sections and blocks, in the same order', async () => {
+    version = '2026-12';
+    const arabic = pageBlocks(await (await fetch(`${origin}/terms`)).text());
+    const english = pageBlocks(await (await fetch(`${origin}/terms?lang=en`)).text());
+    expect(kinds(english)).toEqual(kinds(arabic));
+    expect(numbers(english)).toEqual(numbers(arabic));
+    expect(english[0]).toBe('p:Last updated: 2026-12-12');
+    expect(english.filter((block) => /[\u0600-\u06FF]/u.test(block))).toEqual([]);
+  });
+
+  it('says none of the old contradicting sentences, and that the Arabic governs', async () => {
+    version = '2026-12';
+    const english = (await (await fetch(`${origin}/terms?lang=en`)).text()).replace(/\s+/g, ' ');
+    for (const old of [
+      'takes no commission',
+      'not refunded',
+      'provisional draft',
+      'accepted at the next sign-in',
+    ]) {
+      expect(english.toLowerCase()).not.toContain(old);
+    }
+    expect(english).toContain('The Arabic text governs.');
   });
 });
