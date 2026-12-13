@@ -49,7 +49,9 @@ let identity: Identity;
 let hashers: ReturnType<typeof spies>;
 beforeEach(() => {
   hashers = spies();
-  identity = buildIdentity(database, hashers);
+  // R3 (002:T203 decision, 2026-12-13): the default wait is 2 minutes; these cases pin 15, the value
+  // they were written for (900 s), so the wait never coincides with the 120 s resend wait.
+  identity = buildIdentity(database, { ...hashers, settings: { otp_lockout_minutes: 15 } });
 });
 
 const emailAccount = () =>
@@ -528,7 +530,7 @@ describe('a second code request before the wait (T194)', () => {
 });
 
 // T203 (SRS DEC-135; FR-AUTH-6 as amended): three wrong reset codes void the code and start the
-// 15-minute wait, answered with its seconds; an address with no account and a provider's address
+// wait (pinned at 15 minutes here; the default is 2), answered with its seconds; an address with no account and a provider's address
 // get the same answers as an account's.
 describe('three wrong reset codes (T203)', () => {
   it('answer the third with the wait, and refuse a new code until it ends, for every address alike', async () => {

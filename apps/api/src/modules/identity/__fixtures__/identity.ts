@@ -48,7 +48,7 @@ export const SEEDED_SETTINGS: Readonly<Record<string, unknown>> = {
   otp_max_attempts: 3,
   // T194 (SRS §3.14): the wait between one-time codes.
   otp_resend_wait_seconds: 120,
-  otp_lockout_minutes: 15,
+  otp_lockout_minutes: 2,
   onboarding_token_ttl_minutes: 15,
   session_access_ttl_minutes: 15,
   session_refresh_ttl_days: 30,

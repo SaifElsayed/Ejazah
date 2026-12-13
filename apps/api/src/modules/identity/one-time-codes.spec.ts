@@ -43,7 +43,7 @@ const WAITLESS = { otp_resend_wait_seconds: 1, otp_max_attempts: 1000 };
 
 function capped(limit: number, windowSeconds = DAY) {
   return buildIdentity(database, {
-    settings: { [CAP]: { limit, window_seconds: windowSeconds } },
+    settings: { ...PINNED_LOCKOUT, [CAP]: { limit, window_seconds: windowSeconds } },
   });
 }
 
@@ -351,13 +351,16 @@ describe('a new code waits the setting’s seconds after the last one (T194)', (
 
 // T203 (SRS DEC-135; FR-AUTH-1, FR-AUTH-6, NFR-SEC-10 as amended; the owner's answers of
 // 2026-12-12, Q4 (a)): `otp_max_attempts` (3) wrong attempts void a code, and no new code is issued
-// for `otp_lockout_minutes` (15) after the last one. The attempt that voids it, every attempt after
+// for `otp_lockout_minutes` (2) after the last one. The attempt that voids it, every attempt after
 // it and every request until the wait ends carry the seconds left as `retryAfterSeconds`: on
 // CODE_INVALID for an attempt, on RATE_LIMITED for a request. T173's daily cap, once reached, is
 // answered the same way with its window's end. Wrong and expired codes read alike; an address with
 // no account gets the same answers.
 const LOCKOUT = 'otp_lockout_minutes';
+// R3 (002:T203 decision, 2026-12-13): the default is 2 minutes (the first case); the cases below pin
+// 15, the value they were written for, so a 2-minute wait never coincides with the 120 s resend wait.
 const LOCKOUT_SECONDS = 15 * 60;
+const PINNED_LOCKOUT = { [LOCKOUT]: LOCKOUT_SECONDS / 60 };
 
 const invalidIn = (seconds: number) => ({
   code: 'CODE_INVALID',
@@ -381,13 +384,13 @@ async function requested(identity: Identity, purpose: CodeMailPurpose = 'signup'
 }
 
 describe('three wrong attempts void a code, and no new one comes for the lockout (T203)', () => {
-  it('seeds 3 attempts and 15 minutes', () => {
+  it('seeds 3 attempts and 2 minutes', () => {
     expect(SEEDED_SETTINGS['otp_max_attempts']).toBe(3);
-    expect(SEEDED_SETTINGS[LOCKOUT]).toBe(15);
+    expect(SEEDED_SETTINGS[LOCKOUT]).toBe(2);
   });
 
   it('answers the first wrong attempts with no wait, the third with the lockout, and every one after it', async () => {
-    const identity = buildIdentity(database);
+    const identity = buildIdentity(database, { settings: PINNED_LOCKOUT });
     const { address, code } = await requested(identity);
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const refusal = await refusalOf(identity.codes.verify(address, 'signup', WRONG));
@@ -403,7 +406,7 @@ describe('three wrong attempts void a code, and no new one comes for the lockout
   });
 
   it('refuses a new code until the lockout ends, with the seconds left, then issues one', async () => {
-    const identity = buildIdentity(database);
+    const identity = buildIdentity(database, { settings: PINNED_LOCKOUT });
     const { address } = await requested(identity);
     await fail(identity, address, 'signup', 3);
     identity.clock.advance(120);
@@ -432,7 +435,7 @@ describe('three wrong attempts void a code, and no new one comes for the lockout
   });
 
   it('gives an address with no account the same answers', async () => {
-    const identity = buildIdentity(database);
+    const identity = buildIdentity(database, { settings: PINNED_LOCKOUT });
     const address = uniqueEmail();
     await identity.codes.requestUnmailed(address, 'password_reset');
     await fail(identity, address, 'password_reset', 2);
@@ -446,7 +449,7 @@ describe('three wrong attempts void a code, and no new one comes for the lockout
   });
 
   it('answers a wrong code and an expired code alike', async () => {
-    const identity = buildIdentity(database);
+    const identity = buildIdentity(database, { settings: PINNED_LOCKOUT });
     const wrong = await requested(identity);
     const expired = await requested(identity);
     const wrongAnswer = await refusalOf(identity.codes.verify(wrong.address, 'signup', WRONG));
@@ -459,7 +462,7 @@ describe('three wrong attempts void a code, and no new one comes for the lockout
   });
 
   it('logs the voiding and each refused request by the code’s id and a reason only', async () => {
-    const identity = buildIdentity(database);
+    const identity = buildIdentity(database, { settings: PINNED_LOCKOUT });
     const { address } = await requested(identity);
     const [row] = await rowsOf(database).codes(address);
     await fail(identity, address, 'signup', 3);

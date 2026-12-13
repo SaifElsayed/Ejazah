@@ -497,7 +497,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     'minutes',
     'accounts',
     "Wait after a code's attempts run out (minutes)",
-    15,
+    2,
   ),
   otp_purge_after_hours: whole(positiveWhole, 'hours', 'accounts', OPERATIONAL_SETTINGS_ROW, 24),
   // 002:T206 (SRS DEC-136, FR-AUTH-14, FR-AUTH-15): a confirmed deletion closes the account at once;

@@ -77,7 +77,7 @@ const SETTINGS: Record<string, unknown> = {
   // 002:T194 (SRS §3.14, the owner's decision of 2026-12-03): the wait between one-time codes.
   otp_resend_wait_seconds: 120,
   // 002:T203 (SRS §3.14, DEC-135, Q4 (a)): the wait after a code's attempts run out.
-  otp_lockout_minutes: 15,
+  otp_lockout_minutes: 2,
   otp_purge_after_hours: 24,
   // 002:T206 (SRS §3.14, DEC-136): the days between a confirmed deletion and its erasure.
   account_deletion_grace_days: 30,
