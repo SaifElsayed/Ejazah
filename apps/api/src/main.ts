@@ -349,6 +349,8 @@ const services = {
       marks,
       signIn: ports.signIn,
       email: ports.email,
+      // R1 T207: the «already have an account» and «Google sign-in was added» mails name it.
+      supportEmail: config.SUPPORT_EMAIL,
       storage: ports.storage,
       log,
       payment: ports.payment,
