@@ -37,3 +37,4 @@ export {
   SearchRow,
   TabBar,
 } from './Chrome';
+export { TabPager } from './Chrome';

@@ -269,6 +269,85 @@ describe('TabBar', () => {
       ['/(student)/(tabs)/discovery'],
     ]);
   });
+
+  // R2 T213 (FR-207; the design note 50ب11): the pill, a rounded pill with a thin edge, sits under
+  // the open tab inside the capsule, in the capsule's own frame (from its physical left edge, the
+  // frame of the drag), and is hidden on home. A 312-wide capsule holds three 100-wide tabs; right
+  // to left, the first tab is laid out at the right.
+  const lay = async (direction: 'rtl' | 'ltr') => {
+    const tabs = items.map((item) => screen.getByRole('tab', { name: item.label }));
+    const capsule = tabs[0]?.parent;
+    if (capsule === null || capsule === undefined) throw new Error('no capsule');
+    await fireEvent(capsule, 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 312, height: 56 } },
+    });
+    const xs = direction === 'rtl' ? [208, 106, 4] : [4, 106, 208];
+    for (const [index, tab] of tabs.entries()) {
+      await fireEvent(tab, 'layout', {
+        nativeEvent: { layout: { x: xs[index], y: 4, width: 100, height: 48 } },
+      });
+    }
+  };
+  const pillOf = (rendered: Parameters<typeof nodesOf>[0]) =>
+    nodesOf(rendered).filter(
+      (node) =>
+        styleOf(node)['backgroundColor'] === colour('light', 'surface-strong') &&
+        styleOf(node)['borderRadius'] === tokens.radius.full,
+    );
+
+  it('puts the pill under the open tab once the capsule is laid out (T213)', async () => {
+    await inBothDirections(
+      () => <TabBar home={home} items={items} activeRoute="/(student)/(tabs)/enrollments" />,
+      async (rendered, direction) => {
+        await lay(direction);
+        const [pill] = pillOf(rendered);
+        expect(styleOf(pill ?? { props: {} })).toMatchObject({
+          width: 100,
+          top: tokens.space['1'],
+          bottom: tokens.space['1'],
+          borderWidth: tokens.borderWidth.hairline,
+          borderColor: colour('light', 'border-strong'),
+          transform: [{ translateX: 106 }],
+        });
+      },
+    );
+    await inBothDirections(
+      () => <TabBar home={home} items={items} activeRoute="/(student)/(tabs)/discovery" />,
+      async (rendered, direction) => {
+        await lay(direction);
+        expect(styleOf(pillOf(rendered)[0] ?? { props: {} })['transform']).toEqual([
+          { translateX: direction === 'rtl' ? 208 : 4 },
+        ]);
+      },
+    );
+  });
+
+  it('hides the pill on home, where the green circle marks the page (T213)', async () => {
+    await inBothDirections(
+      () => <TabBar home={home} items={items} activeRoute="/(student)/(tabs)" />,
+      async (rendered, direction) => {
+        await lay(direction);
+        expect(pillOf(rendered)).toEqual([]);
+      },
+    );
+  });
+
+  it('shows no highlight when a tab is pressed (T213)', async () => {
+    await inBothDirections(
+      () => <TabBar home={home} items={items} activeRoute="/(student)/(tabs)/account" />,
+      async () => {
+        for (const name of ['الرئيسية', 'استكشف']) {
+          // The finger goes down and stays: React Native grants the tab the touch (Pressability).
+          await fireEvent(screen.getByRole('tab', { name }), 'responderGrant', {
+            persist: () => undefined,
+            currentTarget: null,
+            nativeEvent: { touches: [], changedTouches: [], pageX: 0, pageY: 0, timestamp: 0 },
+          });
+          expect(styleOf(screen.getByRole('tab', { name }))['transform']).toBeUndefined();
+        }
+      },
+    );
+  });
 });
 
 describe('SearchRow', () => {

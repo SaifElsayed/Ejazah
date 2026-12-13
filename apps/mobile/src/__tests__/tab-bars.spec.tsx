@@ -12,8 +12,12 @@ import { colour, renderIn, unmarked } from '../design/primitives/__tests__/harne
 
 const mockNavigate = jest.fn();
 let mockSegments: string[] = [];
+// R2 T213 (rule d): the layouts are a tab navigator now; here it holds no route, so only the bar draws.
 jest.mock('expo-router', () => ({
-  Slot: () => null,
+  Navigator: Object.assign(({ children }: { children: unknown }) => children, {
+    useContext: () => ({ state: { index: 0, routes: [] }, descriptors: {}, navigation: {} }),
+  }),
+  TabRouter: {},
   useSegments: () => mockSegments,
   router: { navigate: (route: string) => mockNavigate(route) },
 }));
@@ -49,7 +53,8 @@ describe('the tab bars', () => {
 
   // The owner's answer of 2026-12-13 (lane A2's Q3 (b)): clock, search and user are drawn, one
   // drawing each: the active tab fills it green with its inner lines cut out in the capsule's
-  // surface, the others outline it grey.
+  // surface, the others outline it grey. R2 T213 (FR-207, rule d): the cut lines take the pill's
+  // colour, the pill sitting under the active tab.
   interface Element {
     readonly type: unknown;
     readonly props: Record<string, unknown>;
@@ -65,7 +70,7 @@ describe('the tab bars', () => {
   const part = (tab: unknown, type: string, d?: string) =>
     under(tab).find((node) => node.type === type && (d === undefined || node.props['d'] === d));
   const tab = (name: RegExp) => screen.getByRole('tab', { name });
-  const brush = (token: 'primary' | 'text-muted' | 'surface-raised') => ({
+  const brush = (token: 'primary' | 'text-muted' | 'surface-strong') => ({
     type: 0,
     payload: processColor(colour('light', token)),
   });
@@ -76,7 +81,7 @@ describe('the tab bars', () => {
     const clock = tab(/مواعيدي/);
     expect(part(clock, 'RNSVGCircle')?.props['fill']).toEqual(brush('primary'));
     expect(part(clock, 'RNSVGPath', 'M12 7v5l3 2')?.props['stroke']).toEqual(
-      brush('surface-raised'),
+      brush('surface-strong'),
     );
     const account = tab(/حسابي/);
     expect(part(account, 'RNSVGPath', 'M4 21a8 8 0 0 1 16 0z')?.props['fill']).toBeNull();
@@ -113,6 +118,6 @@ describe('the tab bars', () => {
     await renderIn('rtl', <TeacherTabs />);
     const filled = tab(/مستحقاتي/);
     expect(part(filled, 'RNSVGPath', DUES_BODY)?.props['fill']).toEqual(brush('primary'));
-    expect(part(filled, 'RNSVGRect')?.props['fill']).toEqual(brush('surface-raised'));
+    expect(part(filled, 'RNSVGRect')?.props['fill']).toEqual(brush('surface-strong'));
   });
 });

@@ -1,9 +1,18 @@
 import { router } from 'expo-router';
-import { Pressable, View, type ViewStyle } from 'react-native';
+import { useState } from 'react';
+import {
+  type LayoutChangeEvent,
+  Pressable,
+  useWindowDimensions,
+  View,
+  type ViewStyle,
+} from 'react-native';
 
 import { useT } from '../../i18n';
+import { useDirection } from '../../lib/direction';
 import { useFormatters } from '../../lib/formatters';
 import { useTheme } from '../theme';
+import type { ColorScheme, ColorToken } from '../tokens';
 import { PressableIcon, TextLink } from './Button';
 import { InputGroup } from './Forms';
 import { Glyph } from './Icon';
@@ -11,6 +20,7 @@ import { Steps } from './Progress';
 import { Chip } from './Selection';
 import { MarkGlyph } from './glyphs';
 import { border, layout, media, pressed, radius, shadow, size, space } from './style';
+import { type Capsule, PILL_INSET, pillLeft } from './tab-drag';
 import { Words } from './Text';
 import type { Content, IconSpec, Press } from './types';
 
@@ -75,6 +85,23 @@ export interface TabBarProps {
     readonly icon: IconSpec;
   }[];
   readonly activeRoute: string;
+}
+
+/**
+ * TabPager: R2 T213 (FR-207): the tab roots side by side in the icons' order, home first, above
+ * the role's TabBar. The open one is shown; each other page sits a screen away on its own side and
+ * is hidden from the screen reader and the finger. Home is no page while a tab is open. At launch
+ * only the open root is drawn, so only its reads run; the first touch on the capsule draws every
+ * other root, and a root once drawn stays. A route under the tabs that is no tab (the Teacher's
+ * «باقاتي») is drawn alone by `lone`. Design: `.pgr` in the mock-up's pill block.
+ */
+export interface TabPagerProps extends TabBarProps {
+  /** Each tab root by its route, home's included. */
+  readonly pages: Readonly<Record<string, () => Content>>;
+  /** The open route, drawn alone when it is no tab. */
+  readonly lone: () => Content;
+  /** Called once, on the first touch on the capsule: the layout loads every other tab root. */
+  readonly onWarm: () => void;
 }
 
 /**
@@ -268,18 +295,23 @@ export function ActionBar({ layout: arrangement = 'column', note, children }: Ac
   );
 }
 
-/** One tab: a press goes to its route unless it is the one shown. */
+/**
+ * One tab: a press goes to its route unless it is the one shown. R2 T213 (FR-207): no tap
+ * highlight; the pill under the finger is the answer to a touch.
+ */
 function Tab({
   route,
   label,
   active,
   style,
+  onLayout,
   children,
 }: {
   readonly route: string;
   readonly label: string;
   readonly active: boolean;
   readonly style: ViewStyle;
+  readonly onLayout?: (event: LayoutChangeEvent) => void;
   readonly children: Content;
 }) {
   return (
@@ -290,17 +322,62 @@ function Tab({
       onPress={() => {
         if (!active) router.navigate(route as never);
       }}
-      cssInterop={false}
-      style={({ pressed: down }) => [style, down ? pressed : null]}
+      onLayout={onLayout}
+      style={style}
     >
       {children}
     </Pressable>
   );
 }
 
+const FILL = { position: 'absolute', top: 0, bottom: 0, start: 0, end: 0 } as const;
+
+/** R2 T213 (FR-207; the design note 50ب11): the pill's fill (the mock-up's `--track`) and its edge. */
+function pillColours(scheme: ColorScheme): {
+  readonly fill: ColorToken;
+  readonly edge: ColorToken;
+} {
+  return scheme === 'light'
+    ? { fill: 'surface-strong', edge: 'border-strong' }
+    : { fill: 'border-strong', edge: 'border-code' };
+}
+
+interface Measured {
+  readonly x: number;
+  readonly width: number;
+}
+
+/** The capsule as the drag arithmetic reads it, once it and every tab in it are laid out. */
+function capsuleOf(width: number, tabs: readonly (Measured | undefined)[], count: number) {
+  const measured = tabs.filter((tab): tab is Measured => tab !== undefined);
+  if (width === 0 || measured.length !== count || count === 0) return null;
+  const capsule: Capsule = {
+    width,
+    tabWidth: measured[0]?.width ?? 0,
+    centres: measured.map((tab) => tab.x + tab.width / 2),
+  };
+  return capsule;
+}
+
 /** The tab bar: home's circle, then the capsule of the other tabs; a press navigates. */
-export function TabBar({ home, items, activeRoute }: TabBarProps) {
-  const { color } = useTheme();
+export function TabBar(props: TabBarProps) {
+  return <Bar {...props} />;
+}
+
+/**
+ * The bar itself. R2 T213 (FR-207): the pill sits under the open tab inside the capsule, in the
+ * capsule's own frame (laid out left to right, the frame of the drag), and is hidden on home and
+ * on a route that is no tab. The active icon's cut lines take the pill's colour.
+ */
+function Bar({
+  home,
+  items,
+  activeRoute,
+  onCapsuleTouch,
+}: TabBarProps & { readonly onCapsuleTouch?: () => void }) {
+  const { scheme, color } = useTheme();
+  const [width, setWidth] = useState(0);
+  const [tabs, setTabs] = useState<readonly (Measured | undefined)[]>([]);
   const capsule = layout['tabbar-capsule'];
   const floating: ViewStyle = {
     height: capsule,
@@ -309,6 +386,18 @@ export function TabBar({ home, items, activeRoute }: TabBarProps) {
     boxShadow: shadow('sm', color),
   };
   const atHome = home.route === activeRoute;
+  const open = items.findIndex((item) => item.route === activeRoute);
+  const pill = pillColours(scheme);
+  const measured = capsuleOf(width, tabs, items.length);
+  const centre = measured?.centres[open];
+  const measure = (index: number) => (event: LayoutChangeEvent) => {
+    const { x, width: tabWidth } = event.nativeEvent.layout;
+    setTabs((now) => {
+      const next = [...now];
+      next[index] = { x, width: tabWidth };
+      return next;
+    });
+  };
   return (
     <View
       accessibilityRole="tablist"
@@ -330,15 +419,44 @@ export function TabBar({ home, items, activeRoute }: TabBarProps) {
       >
         <MarkGlyph knockout={atHome} size={capsule} color={atHome ? 'primary' : 'text-muted'} />
       </Tab>
-      <View style={{ ...floating, flex: 1, flexDirection: 'row', padding: space['1'] }}>
-        {items.map((item) => {
-          const active = item.route === activeRoute;
+      <View
+        onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
+        onTouchStart={onCapsuleTouch}
+        style={{
+          ...floating,
+          flex: 1,
+          flexDirection: 'row',
+          padding: space['1'],
+          overflow: 'hidden',
+        }}
+      >
+        {measured === null || centre === undefined ? null : (
+          <View pointerEvents="none" style={{ ...FILL, direction: 'ltr' }}>
+            <View
+              style={{
+                position: 'absolute',
+                top: PILL_INSET,
+                bottom: PILL_INSET,
+                start: 0,
+                width: measured.tabWidth,
+                borderRadius: radius.full,
+                borderWidth: border.hairline,
+                borderColor: color[pill.edge],
+                backgroundColor: color[pill.fill],
+                transform: [{ translateX: pillLeft(measured, centre) }],
+              }}
+            />
+          </View>
+        )}
+        {items.map((item, index) => {
+          const active = index === open;
           return (
             <Tab
               key={item.route}
               route={item.route}
               label={item.label}
               active={active}
+              onLayout={measure(index)}
               style={{
                 flex: 1,
                 minHeight: size.touch,
@@ -351,13 +469,64 @@ export function TabBar({ home, items, activeRoute }: TabBarProps) {
                 {...item.icon}
                 fill={active ? 'filled' : 'none'}
                 color={active ? 'primary' : 'text-muted'}
-                knock="surface-raised"
+                knock={active ? pill.fill : 'surface-raised'}
               />
             </Tab>
           );
         })}
       </View>
     </View>
+  );
+}
+
+export function TabPager({ pages, lone, onWarm, ...bar }: TabPagerProps) {
+  const { color } = useTheme();
+  const { isRTL } = useDirection();
+  const screen = useWindowDimensions().width;
+  const [warm, setWarm] = useState(false);
+  const [opened, setOpened] = useState<readonly string[]>([bar.activeRoute]);
+  // A root once drawn stays drawn: the open route joins the list as it opens.
+  if (!opened.includes(bar.activeRoute)) setOpened([...opened, bar.activeRoute]);
+  const order = [bar.home.route, ...bar.items.map((item) => item.route)];
+  const open = order.indexOf(bar.activeRoute);
+  // At rest the pill sits on the open tab, so each page is whole screens away (FR-207's formula
+  // with the pill on the open tab's centre); right to left, the next tab's page is to the left.
+  const side = isRTL ? -1 : 1;
+  return (
+    <>
+      <View style={{ flex: 1, overflow: 'hidden', backgroundColor: color.bg }}>
+        {order.map((route, index) => {
+          if (!warm && !opened.includes(route)) return null;
+          const shown = index === open;
+          // Home is a page only while it is open (FR-207: past an end, the page colour).
+          const away = !shown && (open < 0 || index === 0);
+          return (
+            <View
+              key={route}
+              pointerEvents={shown ? 'auto' : 'none'}
+              accessibilityElementsHidden={!shown}
+              importantForAccessibility={shown ? 'auto' : 'no-hide-descendants'}
+              style={{
+                ...FILL,
+                opacity: away ? 0 : 1,
+                transform: [{ translateX: away ? 0 : (index - open) * screen * side }],
+              }}
+            >
+              {pages[route]?.()}
+            </View>
+          );
+        })}
+        {open < 0 ? <View style={FILL}>{lone()}</View> : null}
+      </View>
+      <Bar
+        {...bar}
+        onCapsuleTouch={() => {
+          if (warm) return;
+          setWarm(true);
+          onWarm();
+        }}
+      />
+    </>
   );
 }
 
