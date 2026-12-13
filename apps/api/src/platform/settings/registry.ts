@@ -500,6 +500,15 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     15,
   ),
   otp_purge_after_hours: whole(positiveWhole, 'hours', 'accounts', OPERATIONAL_SETTINGS_ROW, 24),
+  // 002:T206 (SRS DEC-136, FR-AUTH-14, FR-AUTH-15): a confirmed deletion closes the account at once;
+  // the sweep erases it once these days have passed, and a sign-in before then may cancel it.
+  account_deletion_grace_days: whole(
+    positiveWhole,
+    'days',
+    'accounts',
+    'Account deletion grace (days; the account closed at once and erased at its end; a sign-in during it may cancel)',
+    30,
+  ),
   onboarding_token_ttl_minutes: whole(
     positiveWhole,
     'minutes',

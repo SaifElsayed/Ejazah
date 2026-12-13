@@ -3098,6 +3098,7 @@
         "unit": "minutes"
       },
       "explain": {
+        "account_deletion_grace_days": "The days between an account deletion request and the final deletion. A user who signs in during them can cancel the deletion.",
         "admin_home_latest_actions": "The number of latest audit-log actions shown on the panel’s home.",
         "admin_invite_ttl_hours": "The hours a new administrator’s invite link works to set the password.",
         "admin_list_page_size": "The number of rows on each page of the panel’s lists.",
@@ -3282,6 +3283,7 @@
         "unit": "minutes"
       },
       "keys": {
+        "account_deletion_grace_days": "Account deletion grace",
         "admin_home_latest_actions": "Latest actions on the home page",
         "admin_invite_ttl_hours": "Admin invite link validity",
         "admin_list_page_size": "Rows per list page",

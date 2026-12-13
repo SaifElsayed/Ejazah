@@ -349,6 +349,9 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   // 002:T203 (SRS §3.14, DEC-135, Q4 (a)): no new code for an address and purpose this long after
   // its code's last attempt.
   ['otp_lockout_minutes', 15],
+  // 002:T206 (SRS §3.14, DEC-136, FR-AUTH-14): the days between a confirmed deletion and its erasure;
+  // a sign-in before they end may cancel it.
+  ['account_deletion_grace_days', 30],
 ];
 
 const MFA_SECRET_COLUMN = 'admin_users.mfa_secret_encrypted';

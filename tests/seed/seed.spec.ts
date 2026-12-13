@@ -79,6 +79,8 @@ const SETTINGS: Record<string, unknown> = {
   // 002:T203 (SRS §3.14, DEC-135, Q4 (a)): the wait after a code's attempts run out.
   otp_lockout_minutes: 15,
   otp_purge_after_hours: 24,
+  // 002:T206 (SRS §3.14, DEC-136): the days between a confirmed deletion and its erasure.
+  account_deletion_grace_days: 30,
   onboarding_token_ttl_minutes: 15,
   session_access_ttl_minutes: 15,
   session_refresh_ttl_days: 30,
@@ -473,6 +475,7 @@ describe('the seed (T074)', () => {
     // + ijazah_book_again_enabled (148 + 1). 002:T149: + rate_limit_address_admin_authentication
     // (149 + 1). 004:T089: + chat_attachments_enabled (150 + 1).
     // 002:T194: + otp_resend_wait_seconds (151 + 1). 002:T203: + otp_lockout_minutes (152 + 1).
-    expect(counts).toEqual([{ subjects: '5', settings: '153', admins: '1' }]);
+    // 002:T206: + account_deletion_grace_days (153 + 1).
+    expect(counts).toEqual([{ subjects: '5', settings: '154', admins: '1' }]);
   });
 });

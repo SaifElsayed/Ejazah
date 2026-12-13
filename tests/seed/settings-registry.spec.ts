@@ -865,7 +865,8 @@ describe('B-MW’s fifteen settings (006:T037)', () => {
     // 006:T046 (rule d): + ijazah_book_again_enabled (148 + 1). 002:T149:
     // + rate_limit_address_admin_authentication (149 + 1). 004:T089: + chat_attachments_enabled (150 + 1).
     // 002:T194 (rule d): + otp_resend_wait_seconds (151 + 1). 002:T203: + otp_lockout_minutes (152 + 1).
-    expect(registryKeys).toHaveLength(153);
+    // 002:T206 (rule d): + account_deletion_grace_days (153 + 1).
+    expect(registryKeys).toHaveLength(154);
   });
 });
 
@@ -915,8 +916,8 @@ describe('rate_limit_address_admin_authentication (002:T149)', () => {
     });
     expect(seeded.get(KEY)).toEqual({ limit: 30, window_seconds: 900 });
     // 004:T089 (rule d): + chat_attachments_enabled (150 + 1). 002:T194: + otp_resend_wait_seconds (151 + 1).
-    // 002:T203 (rule d): + otp_lockout_minutes (152 + 1).
-    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(153);
+    // 002:T203 (rule d): + otp_lockout_minutes (152 + 1). 002:T206: + account_deletion_grace_days (153 + 1).
+    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(154);
   });
 
   it('takes another count and another window, and refuses a zero of either', () => {
@@ -959,5 +960,36 @@ describe('chat_attachments_enabled (004:T089)', () => {
   it('is planted right after ijazah_book_again_enabled', () => {
     const keys = [...seeded.keys()];
     expect(keys[keys.indexOf('ijazah_book_again_enabled') + 1]).toBe(KEY);
+  });
+});
+
+// 002:T206 (R1; SRS §3.14 «Account deletion grace», DEC-136, FR-AUTH-14, FR-AUTH-15): the days between
+// a confirmed deletion and its erasure, on the accounts page, 30 by default, planted last (153 → 154).
+describe('account_deletion_grace_days (002:T206)', () => {
+  const KEY = 'account_deletion_grace_days';
+
+  it('is days, on the accounts page, default 30, bound to its own §3.14 row', () => {
+    expect(SETTINGS_REGISTRY[KEY]).toMatchObject({
+      unit: 'days',
+      group: 'accounts',
+      default: 30,
+      bounds: { shape: 'number', value: { min: 1, minExclusive: false, max: null } },
+      srsRow:
+        'Account deletion grace (days; the account closed at once and erased at its end; a sign-in during it may cancel)',
+    });
+    expect(seeded.get(KEY)).toBe(30);
+  });
+
+  it('refuses 0, a negative and a fraction, and takes 1 and 90', () => {
+    expect(settingRefusal(KEY, 1)).toBeUndefined();
+    expect(settingRefusal(KEY, 90)).toBeUndefined();
+    expect(settingRefusal(KEY, 0)).not.toBeUndefined();
+    expect(settingRefusal(KEY, -1)).not.toBeUndefined();
+    expect(settingRefusal(KEY, 1.5)).toBe('invalid');
+  });
+
+  it('is planted right after otp_lockout_minutes', () => {
+    const keys = [...seeded.keys()];
+    expect(keys[keys.indexOf('otp_lockout_minutes') + 1]).toBe(KEY);
   });
 });
