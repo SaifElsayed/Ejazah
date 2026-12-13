@@ -98,12 +98,15 @@ describe('PackagesLocked', () => {
     );
   });
 
-  it('leads from the banner to the payout state (T078)', async () => {
+  // 003:T143 (the owner's second review, 2026-12-13; rule d): the banner leads there by its link.
+  it('leads from the banner’s link to the payout state (T078)', async () => {
     mockNavigate.mockReset();
     await inBothDirections(
       () => <PackagesLocked />,
       async (_rendered, direction) => {
-        await fireEvent.press(screen.getByText(said(direction, 'teacher.packages.lockedBanner')));
+        await fireEvent.press(
+          screen.getByRole('link', { name: said(direction, 'teacher.packages.lockedLink') }),
+        );
       },
     );
     expect(mockNavigate).toHaveBeenCalledTimes(2);

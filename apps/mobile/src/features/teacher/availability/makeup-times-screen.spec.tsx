@@ -6,6 +6,9 @@
 // delete through a confirm sheet; a booked time's next date with no delete; the weekly «موعد» refused
 // in its words while fewer, and `teacher.slots.create`'s `makeup_times_required` said in place; each
 // refusal of the make-up times in its words.
+// 003:T143 (the notes item 50غ (3); the owner's C4 (أ), 2026-12-13): at the minimum no delete is
+// offered, since no time may be deleted there; above it each free time has its delete. The server's
+// `makeup_times_minimum` refusal stays. Rule d: the cases that press a delete keep three times.
 import type { MakeupTime, TeacherSlot } from '@ijazah/contracts';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -146,9 +149,41 @@ describe('The make-up times section', () => {
     );
   });
 
+  it('offers no delete at the minimum: two times, none; three, each free one (003:T143)', async () => {
+    listed([SAT_FREE]);
+    for (const direction of ['rtl', 'ltr'] as const) {
+      kept([WED20, SUN18]);
+      queries.clear();
+      await renderIn(direction, withQueries(() => <Availability />)());
+      expect(await screen.findByText(line(direction, WED20))).toBeTruthy();
+      expect(screen.getByText(line(direction, SUN18))).toBeTruthy();
+      expect(screen.queryByRole('button', { name: deleteName(direction, WED20) })).toBeNull();
+      expect(screen.queryByRole('button', { name: deleteName(direction, SUN18) })).toBeNull();
+      await screen.unmount();
+
+      kept([WED20, SAT16, SUN18]);
+      queries.clear();
+      await renderIn(direction, withQueries(() => <Availability />)());
+      expect(await screen.findByText(line(direction, WED20))).toBeTruthy();
+      expect(screen.getByRole('button', { name: deleteName(direction, WED20) })).toBeTruthy();
+      expect(screen.getByRole('button', { name: deleteName(direction, SUN18) })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: deleteName(direction, SAT16) })).toBeNull();
+      await screen.unmount();
+    }
+  });
+
+  it('offers no delete at a minimum the server reads as three, with three kept', async () => {
+    listed([SAT_FREE]);
+    kept([WED20, SAT16, SUN18], 3);
+    await renderIn('rtl', withQueries(() => <Availability />)());
+    expect(await screen.findByText(line('rtl', WED20))).toBeTruthy();
+    expect(screen.queryByRole('button', { name: deleteName('rtl', WED20) })).toBeNull();
+    expect(screen.queryByRole('button', { name: deleteName('rtl', SUN18) })).toBeNull();
+  });
+
   it('shows a booked time with its next booked date and offers no delete on it', async () => {
     listed([SAT_FREE]);
-    kept([WED20, SAT16]);
+    kept([WED20, SAT16, SUN18]);
     await inBothDirections(
       withQueries(() => <Availability />),
       async (_rendered, direction) => {
@@ -354,7 +389,7 @@ describe('The make-up times section', () => {
         mockApi = fakeApi();
         queries.clear();
         listed([SAT_FREE]);
-        kept([WED20, SUN18]);
+        kept([WED20, SAT16, SUN18]);
         mockApi.api.teacher.makeupTimes.delete.mutate.mockRejectedValue(refusal);
         await renderIn(direction, withQueries(() => <Availability />)());
         await fireEvent.press(
@@ -374,7 +409,7 @@ describe('The make-up times section', () => {
 
   it('says any other failure of a delete as the generic one', async () => {
     listed([SAT_FREE]);
-    kept([WED20, SUN18]);
+    kept([WED20, SAT16, SUN18]);
     mockApi.api.teacher.makeupTimes.delete.mutate.mockRejectedValue(apiError('INTERNAL'));
     await renderIn('rtl', withQueries(() => <Availability />)());
     await fireEvent.press(await screen.findByRole('button', { name: deleteName('rtl', WED20) }));

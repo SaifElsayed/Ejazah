@@ -10,6 +10,8 @@
 // editor (`ProgrammePriceFields`, `programmePricesOf`); `assessment_fee_unset` is said in its words.
 // 006:T030 (B-FA; SRS DEC-116, FR-752): a recitation programme package's averages are the recitation
 // track's; a new programme package's, its chosen track's (Q-p6 (a)).
+// 003:T143 (the owner's C5 (أ), 2026-12-13): with all three lengths read and none with an average,
+// the line that the average needs 3 other teachers on the track and length, once, under the three.
 // 003:T143 (SRS DEC-88, DEC-130; the notes item 50ل): the average under each length after «نصيبك»
 // reads «متوسط الشيوخ {amount} ج.م», and under the three, once, «المتوسط من أسعار الشيوخ الآخرين…»
 // while one length has an average; with fewer than three others on every length, neither.
@@ -87,7 +89,7 @@ function LengthPrice({
 }) {
   const t = useT();
   const locale = useLocale();
-  const average_piasters = useAveragePrice(track, minutes);
+  const average = useAveragePrice(track, minutes);
   const price_piasters = piastersOfPounds(text);
   const wrong = text.trim() !== '' && price_piasters === null;
   return (
@@ -111,10 +113,10 @@ function LengthPrice({
           })}
         </Text>
       ) : null}
-      {average_piasters !== undefined ? (
+      {average.state === 'read' ? (
         <Text tone="muted">
           {t('money.packageEditor.averagePrice', {
-            amount: formatPoundAmount(piasters(average_piasters), locale),
+            amount: formatPoundAmount(average.average_piasters, locale),
           })}
         </Text>
       ) : null}
@@ -135,8 +137,8 @@ export function ProgrammePriceFields({
 }) {
   const t = useT();
   const shareRate = useTeacherShareRate();
-  // The same reads each length draws (one query per length, shared): the line under the three shows
-  // while any of them has an average.
+  // The same reads each length draws (one query per length, shared): the note under the three shows
+  // while any of them has an average; the line for fewer than 3 once all are read with none.
   const averages = [
     useAveragePrice(track, 30),
     useAveragePrice(track, 45),
@@ -154,9 +156,14 @@ export function ProgrammePriceFields({
           onChange={(text) => onChange({ ...texts, [minutes]: text })}
         />
       ))}
-      {averages.some((average) => average !== undefined) ? (
+      {averages.some(({ state }) => state === 'read') ? (
         <Text variant="caption" tone="muted">
           {t('money.packageEditor.averageNote')}
+        </Text>
+      ) : null}
+      {averages.every(({ state }) => state === 'none') ? (
+        <Text variant="caption" tone="muted">
+          {t('money.packageEditor.averageNone')}
         </Text>
       ) : null}
     </>

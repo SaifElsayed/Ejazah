@@ -5,16 +5,19 @@
 // sends `isActive: false`; a failure says so in the sheet and keeps it open.
 // 006:T020 (B-P4's conflict check): a programme package, with no count, is named «{subject} · برنامج
 // الإجازة».
+// 003:T143 (the notes item 50ض2; the owner's second review, 2026-12-13): the frame «إخفاء باقة عن
+// الطلاب الجدد»: its words («… يستمران كما هما، ويمكنك إظهارها متى شئت.»), «إخفاء الباقة» its
+// primary button and «إلغاء»; no picture above the words. The name is the card's (`usePackageName`).
 import type { TeacherPackage } from '@ijazah/contracts';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { Banner, Button, IconTile, Sheet, Text } from '../../../../design/primitives';
+import { Banner, Button, Sheet, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
-import { useSubjectName } from '../../../../lib/subjects';
 import { usePackageActions } from '../api';
+import { usePackageName } from './PackageCard';
 
 export function PackageDeactivateSheet({
   item,
@@ -25,7 +28,7 @@ export function PackageDeactivateSheet({
   readonly onClose: () => void;
 }) {
   const t = useT();
-  const nameOf = useSubjectName();
+  const packageName = usePackageName();
   const actions = usePackageActions();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ErrorMessage | null>(null);
@@ -55,20 +58,11 @@ export function PackageDeactivateSheet({
       {...(item === undefined
         ? {}
         : {
-            title: t('teacher.packages.deactivateSheet.title', {
-              package:
-                item.isProgramme === true
-                  ? t('programme.teacher.package.short', { subject: nameOf(item.subject) })
-                  : t('common.format.packageShort', {
-                      subject: nameOf(item.subject),
-                      count: item.sessionCount,
-                    }),
-            }),
+            title: t('teacher.packages.deactivateSheet.title', { package: packageName(item) }),
           })}
     >
       {item === undefined ? null : (
         <>
-          <IconTile icon={{ name: 'layers' }} size="lg" tone="warning" />
           <Text tone="muted">
             {item.activeEnrollmentCount === 0
               ? t('teacher.packages.deactivateSheet.textNoEnrollments')
@@ -82,7 +76,7 @@ export function PackageDeactivateSheet({
           <View style={{ gap: tokens.space['2'] }}>
             <Button
               label={t('teacher.packages.deactivateSheet.confirm')}
-              variant="danger"
+              variant="primary"
               layout="block"
               loading={busy}
               disabled={busy}

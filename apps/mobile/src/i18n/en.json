@@ -493,6 +493,7 @@
     },
     "packageEditor": {
       "averageNote": "The average of the other teachers' prices on the same track and length. For your information only; the price is yours.",
+      "averageNone": "The average price shows here once at least 3 other teachers have the same track and length.",
       "teacherShare": "You receive EGP {amount} of this price",
       "averagePrice": "Teachers' average EGP {amount}"
     },
@@ -2232,16 +2233,19 @@
       "warning": "Add {count, plural, one {# make-up time} other {# make-up times}} so you can add package slots."
     },
     "packages": {
-      "activate": "Activate",
+      "a11y": {
+        "options": "Options of the package {package}"
+      },
+      "activate": "Show to new students",
       "activeEnrollments": "Ongoing enrollments",
       "activeGroup": "Active {count}",
-      "deactivate": "Hide",
+      "deactivate": "Hide from new students",
       "deactivateSheet": {
-        "confirm": "Hide the package from new students",
+        "confirm": "Hide the package",
         "contextLine": "EGP {amount} · {count, plural, one {# ongoing enrollment} other {# ongoing enrollments}}",
-        "text": "It disappears from your profile so no new student can buy it. The {count} ongoing enrollments continue as they are, and you can activate it whenever you wish.",
+        "text": "It disappears from your profile so no new student can buy it. {count, plural, one {The ongoing enrollment continues as it is} other {The # ongoing enrollments continue as they are}}, and you can show it again whenever you wish.",
         "title": "Hide the package “{package}” from new students?",
-        "textNoEnrollments": "It disappears from your profile so no new student can buy it, and you can activate it whenever you wish."
+        "textNoEnrollments": "It disappears from your profile so no new student can buy it, and you can show it again whenever you wish."
       },
       "editor": {
         "activeHint": "Visible to students",
@@ -2277,7 +2281,10 @@
         "text": "Create your first package for students to book: the subject, the track, the number of sessions, their length and the price.",
         "title": "No packages yet"
       },
-      "lockedBanner": "Your packages will not be visible to students until the payout account is verified",
+      "enrollmentsLine": "{count, plural, =0 {No ongoing enrollments} one {# ongoing enrollment} other {# ongoing enrollments}}",
+      "hiddenLine": "Not shown to new students",
+      "lockedBanner": "Your packages will not be visible to students until the payout account is verified.",
+      "lockedLink": "Payout account",
       "new": "New package",
       "pausedGroup": "Hidden {count}",
       "perSession": "Per session",

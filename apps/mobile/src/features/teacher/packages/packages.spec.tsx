@@ -5,6 +5,11 @@
 // track, a count of one to 52, a length of 30, 45 or 60 minutes and a price typed in pounds and sent
 // in piasters; a frozen package shows its track and length as fixed and never sends them. A package
 // is paused through its sheet and activated in place. The API's two refusals are said plainly.
+// 003:T143 (the notes item 50ض2; the owner's second review, 2026-12-13): each card is the frame's: its
+// name and track, one state line («{n} اشتراكات جارية», «غير منشورة», «لا تظهر للطلاب الجدد»), its
+// prices in every state, and «⋯» opening «تعديل» and «إخفاء عن الطلاب الجدد» or «إظهار للطلاب الجدد»;
+// the banner leads to the payout by its link «حساب الاستلام»; the sheet is the frame «إخفاء باقة عن
+// الطلاب الجدد». Rule d: the cases that pressed the card's buttons press «⋯», then the item.
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { piasters } from '@ijazah/money';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -101,6 +106,27 @@ const pounds = (direction: 'rtl' | 'ltr', amount: number) =>
 const amountOf = (direction: 'rtl' | 'ltr', amount: number) =>
   formatPoundAmount(piasters(amount), direction === 'rtl' ? 'ar' : 'en');
 
+/** The short name the card's «⋯» and the sheet's title give a package. */
+const shortOf = (direction: 'rtl' | 'ltr', item: { readonly sessionCount: number }) =>
+  said(direction, 'common.format.packageShort', {
+    subject: named(direction, QURAN),
+    count: item.sessionCount,
+  });
+const optionsName = (direction: 'rtl' | 'ltr', item: { readonly sessionCount: number }) =>
+  said(direction, 'teacher.packages.a11y.options', { package: shortOf(direction, item) });
+/** Opens the card's «⋯» (`at`: among the cards of the same name, in their order) and presses `key`. */
+async function pick(
+  direction: 'rtl' | 'ltr',
+  item: { readonly sessionCount: number },
+  key: MessageKey,
+  at = 0,
+) {
+  await fireEvent.press(
+    (await screen.findAllByRole('button', { name: optionsName(direction, item) }))[at]!,
+  );
+  await fireEvent.press(await screen.findByRole('menuitem', { name: said(direction, key) }));
+}
+
 let queries: QueryClient;
 const withQueries = (ui: () => ReactElement) => () => (
   <QueryClientProvider client={queries}>{ui()}</QueryClientProvider>
@@ -128,7 +154,7 @@ beforeEach(() => {
 });
 
 describe('Packages', () => {
-  it('draws the active group with its tiles and the paused group with its line, and no «غير منشورة» once published', async () => {
+  it('draws the active group and the paused group, each card its state line, its prices and «⋯», and no «غير منشورة» once published', async () => {
     await inBothDirections(
       withQueries(() => <Packages />),
       async (_rendered, direction) => {
@@ -140,35 +166,75 @@ describe('Packages', () => {
         ).toBeTruthy();
         expect(screen.getAllByText(named(direction, QURAN))).toHaveLength(3);
         expect(
-          screen.getByText(said(direction, 'common.format.packageLine', { count: 8, minutes: 45 })),
-        ).toBeTruthy();
+          screen.getAllByText(
+            said(direction, 'common.format.packageLine', { count: 8, minutes: 45 }),
+          ),
+        ).toHaveLength(2);
         expect(screen.getAllByText(said(direction, 'common.track.recitation'))).toHaveLength(1);
         expect(screen.getAllByText(said(direction, 'common.track.ijazahTrack'))).toHaveLength(2);
-        expect(screen.getAllByText(said(direction, 'teacher.packages.price'))).toHaveLength(2);
-        expect(screen.getByText(pounds(direction, 120_000))).toBeTruthy();
-        expect(screen.getByText(pounds(direction, 15_000))).toBeTruthy();
+        expect(screen.getAllByText(said(direction, 'teacher.packages.price'))).toHaveLength(3);
+        expect(screen.getAllByText(pounds(direction, 120_000))).toHaveLength(2);
+        expect(screen.getAllByText(pounds(direction, 15_000))).toHaveLength(2);
         expect(screen.getByText(pounds(direction, 18_000))).toBeTruthy();
-        expect(screen.getByText('5')).toBeTruthy();
         expect(
-          screen.getByText(
-            said(direction, 'common.format.packageLineWithPrice', {
-              count: 8,
-              minutes: 45,
-              amount: amountOf(direction, 120_000),
-            }),
-          ),
+          screen.getByText(said(direction, 'teacher.packages.enrollmentsLine', { count: 5 })),
         ).toBeTruthy();
         expect(
-          screen.getAllByRole('button', { name: said(direction, 'common.action.edit') }),
-        ).toHaveLength(3);
+          screen.getByText(said(direction, 'teacher.packages.enrollmentsLine', { count: 0 })),
+        ).toBeTruthy();
+        expect(screen.getAllByText(said(direction, 'teacher.packages.hiddenLine'))).toHaveLength(1);
         expect(
-          screen.getAllByRole('button', { name: said(direction, 'teacher.packages.deactivate') }),
+          screen.getAllByRole('button', { name: optionsName(direction, recitation) }),
         ).toHaveLength(2);
         expect(
-          screen.getAllByRole('button', { name: said(direction, 'teacher.packages.activate') }),
-        ).toHaveLength(1);
+          screen.getByRole('button', { name: optionsName(direction, ijazahTrack) }),
+        ).toBeTruthy();
+        expect(
+          screen.queryByRole('button', { name: said(direction, 'common.action.edit') }),
+        ).toBeNull();
+        expect(
+          screen.queryByRole('button', { name: said(direction, 'teacher.packages.deactivate') }),
+        ).toBeNull();
         expect(screen.queryByText(said(direction, 'status.package.unpublished'))).toBeNull();
         expect(screen.queryByText(said(direction, 'teacher.packages.lockedBanner'))).toBeNull();
+      },
+    );
+  });
+
+  it('opens «⋯» with «تعديل» and «إخفاء عن الطلاب الجدد», or «إظهار للطلاب الجدد» on a hidden one (50ض2)', async () => {
+    await inBothDirections(
+      withQueries(() => <Packages />),
+      async (_rendered, direction) => {
+        await fireEvent.press(
+          (await screen.findAllByRole('button', { name: optionsName(direction, recitation) }))[0]!,
+        );
+        expect(
+          screen.getAllByRole('menuitem').map((item) => item.props.accessibilityLabel as string),
+        ).toEqual([
+          said(direction, 'common.action.edit'),
+          said(direction, 'teacher.packages.deactivate'),
+        ]);
+        if (direction === 'rtl') {
+          expect(screen.getByRole('menuitem', { name: 'إخفاء عن الطلاب الجدد' })).toBeTruthy();
+        }
+        await fireEvent.press(
+          screen.getByRole('button', { name: said(direction, 'common.a11y.close') }),
+        );
+        await fireEvent.press(
+          screen.getAllByRole('button', { name: optionsName(direction, paused) })[1]!,
+        );
+        expect(
+          screen.getAllByRole('menuitem').map((item) => item.props.accessibilityLabel as string),
+        ).toEqual([
+          said(direction, 'common.action.edit'),
+          said(direction, 'teacher.packages.activate'),
+        ]);
+        if (direction === 'rtl') {
+          expect(screen.getByRole('menuitem', { name: 'إظهار للطلاب الجدد' })).toBeTruthy();
+        }
+        await fireEvent.press(
+          screen.getByRole('button', { name: said(direction, 'common.a11y.close') }),
+        );
       },
     );
   });
@@ -182,16 +248,14 @@ describe('Packages', () => {
     });
     // «باقة جديدة» is drawn before the list arrives, so the cards' buttons are waited for (PR #120's
     // pipeline, the follow-up under T021).
-    await fireEvent.press(
-      (await screen.findAllByRole('button', { name: ar('common.action.edit') }))[1]!,
-    );
+    await pick('rtl', ijazahTrack, 'common.action.edit');
     expect(mockNavigate).toHaveBeenCalledWith({
       pathname: '/(teacher)/packages/[id]',
       params: { id: ijazahTrack.id },
     });
   });
 
-  it('marks each active package «غير منشورة» and leads from the banner to the payout while unpublished (FR-315)', async () => {
+  it('marks each active package «غير منشورة» and leads from the banner’s link to the payout while unpublished (FR-315)', async () => {
     mockApi.api.teacher.packages.list.query.mockResolvedValue({
       published: false,
       packages: [recitation, ijazahTrack, paused],
@@ -203,21 +267,23 @@ describe('Packages', () => {
           await screen.findByText(said(direction, 'teacher.packages.lockedBanner')),
         ).toBeTruthy();
         expect(screen.getAllByText(said(direction, 'status.package.unpublished'))).toHaveLength(2);
-        // The locked cards draw one line with the price, no tiles.
-        expect(screen.queryByText(said(direction, 'teacher.packages.perSession'))).toBeNull();
+        expect(screen.getAllByText(said(direction, 'teacher.packages.hiddenLine'))).toHaveLength(1);
+        // The frame «باقاتي: قبل التحقق من حساب الاستلام»: the prices in every state, no count.
+        expect(screen.getAllByText(said(direction, 'teacher.packages.price'))).toHaveLength(3);
         expect(
-          screen.getByText(
-            said(direction, 'common.format.packageLineWithPrice', {
-              count: 12,
-              minutes: 60,
-              amount: amountOf(direction, 216_000),
-            }),
-          ),
-        ).toBeTruthy();
+          screen.queryByText(said(direction, 'teacher.packages.enrollmentsLine', { count: 5 })),
+        ).toBeNull();
+        if (direction === 'rtl') {
+          expect(
+            screen.getByText('لن تظهر باقاتك للطلاب حتى يتم التحقق من حساب الاستلام.'),
+          ).toBeTruthy();
+        }
       },
     );
     await renderIn('rtl', withQueries(() => <Packages />)());
-    await fireEvent.press(await screen.findByText(ar('teacher.packages.lockedBanner')));
+    await fireEvent.press(
+      await screen.findByRole('link', { name: ar('teacher.packages.lockedLink') }),
+    );
     expect(mockNavigate).toHaveBeenCalledWith('/(teacher)/payout');
   });
 
@@ -261,9 +327,7 @@ describe('Packages', () => {
 
   it('activates a paused package in place and reads the list again', async () => {
     await renderIn('rtl', withQueries(() => <Packages />)());
-    await fireEvent.press(
-      await screen.findByRole('button', { name: ar('teacher.packages.activate') }),
-    );
+    await pick('rtl', paused, 'teacher.packages.activate', 1);
     await waitFor(() =>
       expect(mockApi.api.teacher.packages.update.mutate).toHaveBeenCalledWith({
         packageId: paused.id,
@@ -277,13 +341,7 @@ describe('Packages', () => {
     await inBothDirections(
       withQueries(() => <Packages />),
       async (_rendered, direction) => {
-        await fireEvent.press(
-          (
-            await screen.findAllByRole('button', {
-              name: said(direction, 'teacher.packages.deactivate'),
-            })
-          )[0]!,
-        );
+        await pick(direction, recitation, 'teacher.packages.deactivate');
         expect(
           await screen.findByText(
             said(direction, 'teacher.packages.deactivateSheet.title', {
@@ -305,9 +363,7 @@ describe('Packages', () => {
     expect(mockApi.api.teacher.packages.update.mutate).not.toHaveBeenCalled();
 
     await renderIn('rtl', withQueries(() => <Packages />)());
-    await fireEvent.press(
-      (await screen.findAllByRole('button', { name: ar('teacher.packages.deactivate') }))[0]!,
-    );
+    await pick('rtl', recitation, 'teacher.packages.deactivate');
     await fireEvent.press(
       await screen.findByRole('button', { name: ar('teacher.packages.deactivateSheet.confirm') }),
     );
@@ -325,13 +381,7 @@ describe('Packages', () => {
     await inBothDirections(
       withQueries(() => <Packages />),
       async (_rendered, direction) => {
-        await fireEvent.press(
-          (
-            await screen.findAllByRole('button', {
-              name: said(direction, 'teacher.packages.deactivate'),
-            })
-          )[1]!,
-        );
+        await pick(direction, ijazahTrack, 'teacher.packages.deactivate');
         expect(
           await screen.findByText(
             said(direction, 'teacher.packages.deactivateSheet.textNoEnrollments'),
@@ -348,6 +398,39 @@ describe('Packages', () => {
       },
     );
     expect(mockApi.api.teacher.packages.update.mutate).not.toHaveBeenCalled();
+  });
+
+  // The frame «إخفاء باقة عن الطلاب الجدد» (50ض2): its words, «إخفاء الباقة» its primary button.
+  it('asks as the frame does: two ongoing enrollments continue, it can be shown again, «إخفاء الباقة»', async () => {
+    mockApi.api.teacher.packages.list.query.mockResolvedValue({
+      published: true,
+      packages: [{ ...ijazahTrack, activeEnrollmentCount: 2 }],
+    });
+    await renderIn('rtl', withQueries(() => <Packages />)());
+    await pick('rtl', ijazahTrack, 'teacher.packages.deactivate');
+    expect(
+      await screen.findByText(
+        'تختفي من ملفك فلا يشتريها طالب جديد. الاشتراكان الجاريان يستمران كما هما، ويمكنك إظهارها متى شئت.',
+      ),
+    ).toBeTruthy();
+    const confirm = screen.getByRole('button', { name: 'إخفاء الباقة' });
+    expect(confirm).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'إلغاء' })).toBeTruthy();
+    await fireEvent.press(confirm);
+    await waitFor(() =>
+      expect(mockApi.api.teacher.packages.update.mutate).toHaveBeenCalledWith({
+        packageId: ijazahTrack.id,
+        isActive: false,
+      }),
+    );
+  });
+
+  it('says the frame’s words with no ongoing enrollment: «… ويمكنك إظهارها متى شئت.»', async () => {
+    await renderIn('rtl', withQueries(() => <Packages />)());
+    await pick('rtl', ijazahTrack, 'teacher.packages.deactivate');
+    expect(
+      await screen.findByText('تختفي من ملفك فلا يشتريها طالب جديد، ويمكنك إظهارها متى شئت.'),
+    ).toBeTruthy();
   });
 
   it('says so and offers a retry when the list cannot be read', async () => {

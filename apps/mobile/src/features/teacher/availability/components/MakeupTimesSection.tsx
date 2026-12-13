@@ -5,6 +5,8 @@
 // د», Saturday first, in its own zone like a weekly slot: a time with a booked make-up shows its next
 // booked date and offers no delete, any other the delete, which opens the confirm sheet. The teacher
 // never reads a student's other bookings here: the list carries none (FR-MAKEUP-3 as amended).
+// 003:T143 (the notes item 50غ (3); the owner's C4 (أ), 2026-12-13): at the minimum no time may be
+// deleted, so no delete is offered; the server's `makeup_times_minimum` refusal stays.
 import type { MakeupTime, MakeupTimesListOutput } from '@ijazah/contracts';
 import { View } from 'react-native';
 
@@ -26,6 +28,7 @@ export function MakeupTimesSection({
   const t = useT();
   const format = useFormatters();
   const missing = makeupTimesMissing(list);
+  const deletable = list.times.length > list.minimum;
   return (
     <Section
       title={t('teacher.makeupTimes.title')}
@@ -62,7 +65,7 @@ export function MakeupTimesSection({
                         }),
                       }
                     : {})}
-                  {...(time.nextBooked === null
+                  {...(time.nextBooked === null && deletable
                     ? {
                         trailing: (
                           <IconButton

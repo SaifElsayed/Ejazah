@@ -4,6 +4,9 @@
 // track whose creation is off has its «تفعيل» disabled, with the owner's line for that track; with both
 // tracks off, «باقة جديدة» is disabled with both lines. A refusal in a race (`package_creation_off` on a
 // reactivation or a create) is said with the same line. With `packageCreation` absent, today's behaviour.
+// 003:T143 (the owner's second review, 2026-12-13; rule d): the card's actions are in its «⋯» (the
+// frame's menu); the menu has no disabled item, so a paused package of a track whose creation is off
+// offers no «إظهار للطلاب الجدد» there, its line under the card shown before any press.
 import type { PublicConfig, TeacherPackage } from '@ijazah/contracts';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -71,10 +74,25 @@ let queries: QueryClient;
 const withQueries = (ui: () => ReactElement) => () => (
   <QueryClientProvider client={queries}>{ui()}</QueryClientProvider>
 );
-const activateButtons = (direction: 'rtl' | 'ltr') =>
-  screen.getAllByRole('button', { name: said(direction, 'teacher.packages.activate') });
+const optionsName = (direction: 'rtl' | 'ltr') =>
+  translate(direction === 'rtl' ? 'ar' : 'en', 'teacher.packages.a11y.options', {
+    package: translate(direction === 'rtl' ? 'ar' : 'en', 'programme.teacher.package.short', {
+      subject: direction === 'rtl' ? QURAN.nameAr : QURAN.nameEn,
+    }),
+  });
 const disabledOf = (node: { props: { accessibilityState?: { disabled?: boolean } } }) =>
   node.props.accessibilityState?.disabled === true;
+/** The items the «⋯» of card `at` (0 the recitation package's, 1 the ijazah one's) offers. */
+async function itemsOf(direction: 'rtl' | 'ltr', at: number): Promise<string[]> {
+  await fireEvent.press(
+    (await screen.findAllByRole('button', { name: optionsName(direction) }))[at]!,
+  );
+  const items = screen
+    .getAllByRole('menuitem')
+    .map((item) => item.props.accessibilityLabel as string);
+  await fireEvent.press(screen.getByRole('button', { name: said(direction, 'common.a11y.close') }));
+  return items;
+}
 
 beforeEach(() => {
   mockApi = fakeApi();
@@ -89,16 +107,18 @@ beforeEach(() => {
 });
 
 describe('a paused package of a track whose creation is off (FR-764)', () => {
-  it('its «تفعيل» disabled before any press, with the track’s line; the other track’s enabled', async () => {
+  it('its «⋯» offers no «إظهار للطلاب الجدد», with the track’s line before any press; the other track’s does', async () => {
     creation({ ijazah: true, recitation: false });
     await inBothDirections(
       withQueries(() => <Packages />),
       async (_rendered, direction) => {
         expect(await screen.findByText(said(direction, OFF_LINE.recitation))).toBeTruthy();
         expect(screen.queryByText(said(direction, OFF_LINE.ijazah))).toBeNull();
-        const [recitationButton, ijazahButton] = activateButtons(direction);
-        expect(disabledOf(recitationButton!)).toBe(true);
-        expect(disabledOf(ijazahButton!)).toBe(false);
+        expect(await itemsOf(direction, 0)).toEqual([said(direction, 'common.action.edit')]);
+        expect(await itemsOf(direction, 1)).toEqual([
+          said(direction, 'common.action.edit'),
+          said(direction, 'teacher.packages.activate'),
+        ]);
       },
     );
     expect(mockApi.api.teacher.packages.update.mutate).not.toHaveBeenCalled();
@@ -110,17 +130,23 @@ describe('a paused package of a track whose creation is off (FR-764)', () => {
       apiError('CONFLICT', [{ path: 'isActive', code: 'package_creation_off' }]),
     );
     await renderIn('rtl', withQueries(() => <Packages />)());
-    await screen.findAllByRole('button', { name: ar('teacher.packages.activate') });
-    await fireEvent.press(activateButtons('rtl')[1]!);
+    await fireEvent.press((await screen.findAllByRole('button', { name: optionsName('rtl') }))[1]!);
+    await fireEvent.press(
+      await screen.findByRole('menuitem', { name: ar('teacher.packages.activate') }),
+    );
     expect(await screen.findByText(ar(OFF_LINE.ijazah))).toBeTruthy();
   });
 
-  it('packageCreation absent: today’s behaviour, every «تفعيل» enabled and no line', async () => {
+  it('packageCreation absent: today’s behaviour, every «⋯» offering «إظهار للطلاب الجدد» and no line', async () => {
     creation(undefined);
     await renderIn('rtl', withQueries(() => <Packages />)());
-    await screen.findAllByRole('button', { name: ar('teacher.packages.activate') });
     await waitFor(() => expect(mockApi.value.client.publicConfig).toHaveBeenCalled());
-    for (const button of activateButtons('rtl')) expect(disabledOf(button)).toBe(false);
+    for (const at of [0, 1]) {
+      expect(await itemsOf('rtl', at)).toEqual([
+        ar('common.action.edit'),
+        ar('teacher.packages.activate'),
+      ]);
+    }
     expect(screen.queryByText(ar(OFF_LINE.recitation))).toBeNull();
     expect(screen.queryByText(ar(OFF_LINE.ijazah))).toBeNull();
   });
