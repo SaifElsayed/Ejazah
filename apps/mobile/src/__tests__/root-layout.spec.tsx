@@ -199,6 +199,8 @@ const routes = {
   '(teacher)/application/subjects': stand('application subjects'),
   '(student)/account/delete': stand('student deletion'),
   '(teacher)/account/delete': stand('teacher deletion'),
+  // R2 T210 (the owner's A2 (أ)): «إعدادات الحساب», pushed from the account tab.
+  '(student)/account/settings': require('../app/(student)/account/settings').default,
   restricted: stand('restricted'),
 };
 
@@ -1337,4 +1339,26 @@ describe('the device language on the account (R1 T201)', () => {
     await act(async () => undefined);
     expect(mockApi.account.setLanguage.mutate).toHaveBeenCalledTimes(1);
   });
+});
+
+// R2 T210, T211 (the owner's A2 (أ), 2026-12-13): each role's «حسابي» opens «إعدادات الحساب» at
+// `(role)/account/settings`, and its «حذف الحساب» opens the role's deletion.
+describe('«إعدادات الحساب» and the deletion from it (R2 T210, T211)', () => {
+  it.each([['student', 'student_home', {}, 'student deletion']] as const)(
+    'a %s reaches the settings page from the account tab, and the deletion from there',
+    async (role, landing, extra, deletion) => {
+      mockApi.account.me.query.mockResolvedValue(account(landing, extra));
+      setSession({ kind: 'signed-in', landing });
+      const rendered = await renderRouter(routes, { initialUrl: `/(${role})/(tabs)/account` });
+      expect(await screen.findByText('أمل')).toBeTruthy();
+      await fireEvent.press(screen.getByText(ar('account.settings.title')));
+      expect(
+        await screen.findByRole('header', { name: ar('account.settings.title') }),
+      ).toBeTruthy();
+      expect(rendered.getSegments()).toEqual([`(${role})`, 'account', 'settings']);
+      await fireEvent.press(screen.getByText(ar('account.deleteAccount')));
+      expect(await screen.findByText(deletion)).toBeTruthy();
+      expect(rendered.getSegments()).toEqual([`(${role})`, 'account', 'delete']);
+    },
+  );
 });

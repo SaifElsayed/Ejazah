@@ -3,11 +3,13 @@
 // device's top inset in their own layout; the account's pushed screens (T084) and the teacher's
 // profile (T030) take the device's insets here, and so do an enrollment's detail and the ended
 // enrollments (T050), and an enrollment's chat (004:T045).
+// R2 T210 (the owner's A2 (أ)): «إعدادات الحساب» (`account/settings`) too.
 import { Stack } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const FRAMED = [
   'account/profile',
+  'account/settings',
   'account/delete',
   'discovery/[teacherId]',
   'enrollments/[id]',

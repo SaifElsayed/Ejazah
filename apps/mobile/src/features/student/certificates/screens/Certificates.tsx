@@ -3,10 +3,26 @@
 // student's zone. A ready one (signed off) opens through its signed link in the browser; one not yet
 // signed off reads «قيد الإعداد» and a revoked one «مسحوبة», and neither opens. With none, the tab's
 // empty state (`CredentialsEmpty`); a failed read again says so over the list it holds.
+//
+// R2 T210 (the owner's A1 (أ); SRS DEC-134; frames «إجازاتي», «إجازاتي فارغة», «إجازاتي: إجازة
+// مسحوبة»): no longer a tab but a page pushed from «حسابي» (its route stays under `(tabs)`), so
+// its header names it and goes back to «حسابي». The rows as the frame draws them; a revoked one's
+// «مسحوبة» in red (DEC-130). With none, the empty state sits under the same header and leads to
+// «اشتراكاتي». The frame's titles name the riwaya, which `certificates.list` does not serve: the
+// subject stays the title.
 import type { CertificateItem } from '@ijazah/contracts';
+import { router } from 'expo-router';
 import { View } from 'react-native';
 
-import { AppHeader, Badge, Banner, List, ListRow, Text } from '../../../../design/primitives';
+import {
+  Badge,
+  Banner,
+  EmptyState,
+  List,
+  ListRow,
+  NavHeader,
+  Text,
+} from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
@@ -15,8 +31,8 @@ import { useOnline } from '../../../../lib/online';
 import { useSubjectName } from '../../../../lib/subjects';
 import { TabScreen } from '../../../shared/screen';
 import { LoadError, NotLoaded, OfflineNotice } from '../../../shared/states';
-import { CredentialsEmpty } from '../../credentials';
 import { certificateStateOf, useCertificates, useOpenCertificate } from '../api';
+import { leaveToAccount } from '../navigation';
 
 export function Certificates() {
   const t = useT();
@@ -29,7 +45,12 @@ export function Certificates() {
     void certificates.refetch();
     if (me.isError) void me.refetch();
   };
-  const header = <AppHeader title={t('student.credentials.title')} />;
+  const header = (
+    <NavHeader
+      title={t('student.credentials.title')}
+      back={{ kind: 'back', onPress: leaveToAccount }}
+    />
+  );
   if (certificates.data === undefined || zone === undefined) {
     return (
       <TabScreen header={header}>
@@ -42,7 +63,21 @@ export function Certificates() {
     );
   }
   const { items } = certificates.data;
-  if (items.length === 0) return <CredentialsEmpty />;
+  if (items.length === 0) {
+    return (
+      <TabScreen header={header}>
+        <EmptyState
+          icon={{ name: 'award' }}
+          title={t('student.credentials.empty.title')}
+          text={t('student.credentials.empty.text')}
+          action={{
+            label: t('student.credentials.empty.action'),
+            onPress: () => router.navigate('/(student)/(tabs)/enrollments'),
+          }}
+        />
+      </TabScreen>
+    );
+  }
   return (
     <TabScreen header={header}>
       <OfflineNotice onRetry={retry} />
