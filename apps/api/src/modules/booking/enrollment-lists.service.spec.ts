@@ -120,6 +120,8 @@ const LISTED = {
   status: 'scheduled',
   pendingCancellation: false,
   disputed: false,
+  // 003:T140 B5: a scheduled session does not count.
+  counts: false,
 };
 
 /** A live party's name as every list answers it (T007, FR-426): both fields, not deleted. */
@@ -1590,5 +1592,41 @@ describe('attendedSeconds (003:T140)', () => {
     expect(detail.sessions[2]).not.toHaveProperty('attendedSeconds');
     const taught = await teacherStudentOf(tx, store, TEACHER, { enrollmentId: E1 }, NOW, WINDOWS);
     expect(taught.sessions[1]).not.toHaveProperty('attendedSeconds');
+  });
+});
+
+// 003:T140 B5 (the owner's (ب) of 2026-12-13): each session the details answer says whether it counts,
+// by sessions' one rule (`sessionConsumed`): a disputed session by its frozen outcome, as `completed`
+// and `remaining` already count it to both parties, so the flag reveals nothing they do not.
+describe('counts (003:T140 B5)', () => {
+  const HELD = session(1, '2026-11-03T12:00:00Z', 'done');
+  const KEPT = session(2, '2026-11-05T12:00:00Z', 'disputed', { outcomeUnderDispute: 'done' });
+  const LOST = session(3, '2026-11-07T12:00:00Z', 'disputed', {
+    outcomeUnderDispute: 'teacher_no_show',
+  });
+  const NEXT = session(4, '2026-11-24T12:00:00Z');
+
+  function countedWorld() {
+    return storeOf({
+      listed: row(E1),
+      sessions: { [E1]: [HELD, KEPT, LOST, NEXT] },
+      names: { [TEACHER]: 'أحمد سالم', [STUDENT]: 'يوسف علي' },
+    });
+  }
+
+  it('answers counts as completed counts, on the student’s and the teacher’s details', async () => {
+    const { store } = countedWorld();
+    const detail = await studentEnrollmentOf(
+      tx,
+      store,
+      STUDENT,
+      { enrollmentId: E1 },
+      NOW,
+      WINDOWS,
+    );
+    expect(detail.sessions.map(({ counts }) => counts)).toEqual([true, true, false, false]);
+    expect(detail.completed).toBe(2);
+    const taught = await teacherStudentOf(tx, store, TEACHER, { enrollmentId: E1 }, NOW, WINDOWS);
+    expect(taught.sessions.map(({ counts }) => counts)).toEqual([true, true, false, false]);
   });
 });

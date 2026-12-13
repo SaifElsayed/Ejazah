@@ -737,3 +737,87 @@ describe(
     });
   },
 );
+
+// 003:T140 B5 (the owner's (ب) of 2026-12-13): over the real tables, a disputed session counts by
+// sessions' one rule, its frozen outcome, the way `completed` and `remaining` count it: the delivered
+// session disputed with `done` frozen still counts, the next disputed with `teacher_no_show` frozen
+// does not, and the totals stay as they were; each party reads it on their own enrollment only.
+describe(
+  'the counts flag on the details over the database (003:T140 B5)',
+  { tags: ['database'] },
+  () => {
+    it('counts a disputed session the way remaining counts it, to its two parties only', async () => {
+      await rolledBack(async (tx) => {
+        const { students, enrollments, t1, t2 } = await world(tx);
+        const sessions = await tx.session.findMany({
+          where: { enrollmentId: enrollments.later },
+          orderBy: { sequenceNumber: 'asc' },
+          select: { id: true },
+        });
+        const [first, second] = sessions;
+        if (first === undefined || second === undefined) {
+          throw new Error('the probe’s first two sessions are missing');
+        }
+        const before = await studentEnrollmentOf(
+          tx,
+          store,
+          students.yusra,
+          { enrollmentId: enrollments.later },
+          NOW,
+          WINDOWS,
+        );
+        await tx.session.update({
+          where: { id: first.id },
+          data: {
+            status: 'disputed',
+            outcomeUnderDispute: 'done',
+            evaluatedAt: new Date('2026-11-03T13:05:00Z'),
+          },
+        });
+        await tx.session.update({
+          where: { id: second.id },
+          data: {
+            status: 'disputed',
+            outcomeUnderDispute: 'teacher_no_show',
+            evaluatedAt: new Date('2026-11-10T13:05:00Z'),
+          },
+        });
+        const own = await studentEnrollmentOf(
+          tx,
+          store,
+          students.yusra,
+          { enrollmentId: enrollments.later },
+          NOW,
+          WINDOWS,
+        );
+        expect(own.sessions.slice(0, 2).map(({ counts }) => counts)).toEqual([true, false]);
+        // The first, `done` before, still counts by its frozen outcome; the second never counted.
+        expect([own.completed, own.remaining]).toEqual([before.completed, before.remaining]);
+        expect(own.completed).toBe(own.sessions.filter(({ counts }) => counts === true).length);
+        const taught = await teacherStudentOf(
+          tx,
+          store,
+          t1.id,
+          { enrollmentId: enrollments.later },
+          NOW,
+          WINDOWS,
+        );
+        expect(taught.sessions.slice(0, 2).map(({ counts }) => counts)).toEqual([true, false]);
+        expect(taught.remaining).toBe(own.remaining);
+        await expectNotFound(
+          studentEnrollmentOf(
+            tx,
+            store,
+            students.zainab,
+            { enrollmentId: enrollments.later },
+            NOW,
+            WINDOWS,
+          ),
+        );
+        await expectNotFound(
+          teacherStudentOf(tx, store, t2.id, { enrollmentId: enrollments.later }, NOW, WINDOWS),
+        );
+      });
+    });
+  },
+);

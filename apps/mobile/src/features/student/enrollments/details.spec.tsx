@@ -4,6 +4,9 @@
 // session with its own status, and «لا حلقات سابقة» when there is none; the bar's numbers by Q2 (a), a
 // make-up counted by time and never the stored number; a past session's page; the two buttons only,
 // «تغيير الموعد» opening the next session's cancellation request and never drawn dead.
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import type {
   EnrollmentsGetOutput,
   ListedSession,
@@ -22,6 +25,7 @@ import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
 import { fakeApi } from '../../shared/__tests__/api-double';
 import { EnrollmentDetail, EnrollmentSessions } from './screens/EnrollmentDetail';
+import * as feature from './index';
 
 const mockPush = jest.fn();
 let mockParams: Record<string, string> = {};
@@ -341,5 +345,19 @@ describe('EnrollmentDetail: the two buttons (003:T140; 50ط)', () => {
         ).toBeNull();
       },
     );
+  });
+});
+
+// B2 (the owner's (ب) of 2026-12-13, «عايزين شغل محترم»): the «كل الحلقات» route reads its screen
+// from the feature's entry, as the app's other routes do, never from below it.
+describe('the «كل الحلقات» route (B2)', () => {
+  it('imports EnrollmentSessions from the feature’s index', () => {
+    const route = readFileSync(
+      path.resolve(__dirname, '../../../app/(student)/enrollments/[id]/sessions.tsx'),
+      'utf8',
+    );
+    expect(route).toContain("from '../../../../features/student/enrollments';");
+    expect(route).not.toContain('/screens/');
+    expect(feature.EnrollmentSessions).toBe(EnrollmentSessions);
   });
 });

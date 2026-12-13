@@ -53,7 +53,7 @@ export interface MeterProps {
 
 // ---------------------------------------------------------------------------------------------
 // T032: the implementations. Progress and Meter are contracts of later phases' screens and are
-// implemented with them.
+// implemented with them: Progress with 003:T140's details (B3, the owner's (ب) of 2026-12-13).
 
 export function Steps({ steps, current }: StepsProps) {
   const { color } = useTheme();
@@ -156,6 +156,57 @@ export function Timeline({ items }: TimelineProps) {
           </View>
         );
       })}
+    </View>
+  );
+}
+
+/** The most sessions drawn one segment each; a longer package is one bar. */
+const MOST_SEGMENTS = 12;
+
+export function Progress({ done, total, segments = total <= MOST_SEGMENTS }: ProgressProps) {
+  const { color } = useTheme();
+  const t = useT();
+  const reached = Math.min(Math.max(done, 0), total);
+  const bar = { height: size.progress, borderRadius: radius.full } as const;
+  return (
+    <View
+      accessible
+      accessibilityRole="progressbar"
+      accessibilityLabel={t('common.format.progress', { done: reached, total })}
+      accessibilityValue={{ min: 0, max: total, now: reached }}
+      style={{ flexDirection: 'row', gap: space['1'] }}
+    >
+      {segments ? (
+        Array.from({ length: total }, (_, index) => (
+          <View
+            key={index}
+            style={{
+              ...bar,
+              flex: 1,
+              backgroundColor: index < reached ? color.primary : color['border-strong'],
+            }}
+          />
+        ))
+      ) : (
+        // One bar: the fill and the rest share it by done and total − done, so the fill starts where
+        // the reading does.
+        <View
+          style={{
+            ...bar,
+            flex: 1,
+            flexDirection: 'row',
+            overflow: 'hidden',
+            backgroundColor: color['border-strong'],
+          }}
+        >
+          {reached === 0 ? null : (
+            <View
+              style={{ flex: reached, borderRadius: radius.full, backgroundColor: color.primary }}
+            />
+          )}
+          {reached === total ? null : <View style={{ flex: total - reached }} />}
+        </View>
+      )}
     </View>
   );
 }

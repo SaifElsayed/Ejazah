@@ -25,7 +25,7 @@ export { CategoryTabs, CheckRow, Chip, Choice, Picker, Segmented, Select, Slot }
 export { Badge, Banner, EmptyState, Skeleton, Spinner, Toast } from './Status';
 export { Avatar, Card, IconTile, List, ListRow, Section, Stats, Summary } from './Containers';
 export { Field, FileRow, Input, InputGroup, Otp, Upload } from './Forms';
-export { Steps, Timeline } from './Progress';
+export { Progress, Steps, Timeline } from './Progress';
 export { Dialog, Menu, Sheet } from './Overlays';
 export {
   ActionBar,

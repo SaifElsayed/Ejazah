@@ -6,8 +6,10 @@
 // the assessment is session 1, as develop counts it; on the recitation track the month's enrollment's
 // own). N is the enrollment's sessions that count, delivered or consumed (`done`, `student_no_show`,
 // SRS §3.8.3, sessions' `progress.ts`), that start before the session, plus 1: by time, so a moved
-// session is a cancelled session plus a make-up, and the stored sequence number is never read. A
-// disputed session's outcome is never answered (R-308), so it does not count until it is settled.
+// session is a cancelled session plus a make-up, and the stored sequence number is never read. B5 (the
+// owner's (ب) of 2026-12-13): a session counts as the server's `counts` says, sessions' one rule, a
+// disputed session by its frozen outcome as «remaining» counts it; only where an older server sends no
+// flag does the status decide, and a disputed session then does not count.
 // With no session ahead, the bar reads the sessions that counted; with none either, there is no bar.
 // Derived on every draw, never stored (FR-392, R-DB-4).
 //
@@ -24,17 +26,20 @@ export const UPCOMING_SHOWN = 4;
 export const PAST_PAGE = 20;
 
 /** What the count reads of a session: its status and its start. */
-export type PlacedSession = Pick<ListedSession, 'status' | 'startsAt'>;
+export type PlacedSession = Pick<ListedSession, 'status' | 'startsAt' | 'counts'>;
 
-/** The statuses that count: delivered or consumed (SRS §3.8.3). */
+/** The statuses that count without the server's flag: delivered or consumed (SRS §3.8.3). */
 const COUNTED: ReadonlySet<SessionStatus> = new Set(['done', 'student_no_show']);
 
 const startOf = (session: PlacedSession): number => Date.parse(session.startsAt);
 
+/** Whether the session counts: the server's flag, else (an older server) its status. */
+const counted = ({ counts, status }: PlacedSession): boolean => counts ?? COUNTED.has(status);
+
 /** N: the sessions of `sessions` that count and start before `session`, plus 1. */
 export function sessionPlace(sessions: readonly PlacedSession[], session: PlacedSession): number {
   const start = startOf(session);
-  return sessions.filter((one) => COUNTED.has(one.status) && startOf(one) < start).length + 1;
+  return sessions.filter((one) => counted(one) && startOf(one) < start).length + 1;
 }
 
 /**
@@ -48,7 +53,7 @@ export function enrollmentProgress(
 ): { readonly n: number; readonly m: number } | null {
   const n =
     next === undefined
-      ? sessions.filter(({ status }) => COUNTED.has(status)).length
+      ? sessions.filter(counted).length
       : sessionPlace(sessions, next);
   if (n === 0) return null;
   return { n: Math.min(n, sessionCount), m: sessionCount };

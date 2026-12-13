@@ -46,7 +46,7 @@ import { cityOf } from '@ijazah/time/cities';
 import { router, useLocalSearchParams } from 'expo-router';
 import { View } from 'react-native';
 
-import { Avatar, Card, ListRow, NavHeader, Text } from '../../../../design/primitives';
+import { Avatar, Card, ListRow, NavHeader, Progress, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
@@ -60,7 +60,6 @@ import {
   DetailButtons,
   enrollmentProgress,
   PastSession,
-  ProgressBar,
   UpcomingSessions,
 } from '../../../shared/enrollment-details';
 import { PostponementLine } from '../../../shared/postponement';
@@ -153,7 +152,15 @@ function EnrollmentBody({ enrollment }: { readonly enrollment: TeacherStudentsGe
         </View>
         <EndedByAdmin endedByAdmin={enrollment.endedByAdmin} />
         <Schedule enrollment={enrollment} />
-        {progress === null ? null : <ProgressBar n={progress.n} m={progress.m} />}
+        {progress === null ? null : (
+          <View style={{ gap: tokens.space['2'] }}>
+            <Text variant="caption" tone="muted">
+              {t('common.format.progress', { done: progress.n, total: progress.m })}
+            </Text>
+            {/* B3: the design's one bar (`prog`), «{n} من {m}» above it. */}
+            <Progress done={progress.n} total={progress.m} segments={false} />
+          </View>
+        )}
       </Card>
       <TeacherProgrammePanel enrollment={enrollment} />
       {subscribed ? (

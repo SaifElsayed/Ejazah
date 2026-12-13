@@ -77,6 +77,11 @@
 // it once the session is evaluated, on the same party-scoped reads, so nothing new is read for another
 // party; none before the evaluation, and none on a disputed session (R-308).
 //
+// WHAT COUNTS (003:T140 B5; the owner's (ب) of 2026-12-13). Each session answers `counts`, sessions'
+// one rule (`sessionConsumed`: `done`, `student_no_show`, a disputed session by its frozen outcome),
+// the rule `completed` and `remaining` already count by, so the details' bar counts as they do. A
+// disputed session's flag says no more than those totals already tell both parties.
+//
 // THE PROGRAMME (006:T019, T020; B-P4's conflict check, Q-3 (a), Q-5 (b), the owner, 2026-11-25;
 // SRS DEC-114). An enrollment that is a programme answers `programme: { state, payBy,
 // payReminderFrom }` on the four reads (not on «اليوم»), so the card and the detail know it and show
@@ -132,6 +137,7 @@ import {
   postponementsAmong,
   remedyStatusesAmong,
   restorableUntil,
+  sessionConsumed,
   sessionProgress,
   sessionsOfEnrollments,
   teacherSessionsBetween,
@@ -387,6 +393,8 @@ function listedSessionOf(
     ...(postponement === undefined ? {} : { postponement }),
     ...(agreed.has(session.id) ? { notHeldAgreed: true } : {}),
     ...attendedOf(session),
+    // 003:T140 B5: sessions' one rule (this file's head, «WHAT COUNTS»).
+    counts: sessionConsumed(session),
   };
 }
 

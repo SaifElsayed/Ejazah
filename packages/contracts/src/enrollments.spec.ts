@@ -377,3 +377,20 @@ describe('003:T140: a listed session’s attended time (FR-390, FR-391)', () => 
     expect(detail.sessions[0]?.attendedSeconds).toBe(2640);
   });
 });
+
+// 003:T140 B5 (the owner's (ب) of 2026-12-13): a listed session says whether it counts towards the
+// package, sessions' one rule (`progress.ts`'s `consumed`: a disputed session by its frozen outcome,
+// as «remaining» counts it), so the details' bar counts as the server does. Optional, a boolean;
+// additive (R-API-9).
+describe('003:T140 B5: a listed session’s counts flag', () => {
+  it('carries counts, optional, true or false', () => {
+    expect(listedSession.parse({ ...session, counts: true }).counts).toBe(true);
+    expect(listedSession.parse({ ...session, counts: false }).counts).toBe(false);
+    expect(listedSession.parse(session)).not.toHaveProperty('counts');
+  });
+
+  it('refuses a counts that is no boolean', () => {
+    expect(listedSession.safeParse({ ...session, counts: 'yes' }).success).toBe(false);
+    expect(listedSession.safeParse({ ...session, counts: 1 }).success).toBe(false);
+  });
+});

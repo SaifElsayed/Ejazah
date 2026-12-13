@@ -17,8 +17,15 @@ import type { EnrollmentSessionRow } from './sessions.repository.js';
 /** The statuses that consume a session from the package (SRS §3.8.3). */
 const CONSUMED: ReadonlySet<SessionStatus> = new Set(['done', 'student_no_show']);
 
-/** Whether the session is consumed: by its status, a disputed one by its frozen outcome. */
-function consumed({ status, outcomeUnderDispute }: EnrollmentSessionRow): boolean {
+/**
+ * Whether the session is consumed: by its status, a disputed one by its frozen outcome. 003:T140 B5
+ * (the owner's (ب) of 2026-12-13): exported through the module's entry, so booking's lists answer
+ * each session's `counts` by this one rule and the details' bar counts as «remaining» does.
+ */
+export function sessionConsumed({
+  status,
+  outcomeUnderDispute,
+}: Pick<EnrollmentSessionRow, 'status' | 'outcomeUnderDispute'>): boolean {
   if (status === 'disputed') {
     return outcomeUnderDispute !== undefined && CONSUMED.has(outcomeUnderDispute);
   }
@@ -47,7 +54,7 @@ export function sessionProgress(
   const ahead = sessions
     .filter(({ status, endsAt }) => status === 'scheduled' && endsAt.getTime() > now.getTime())
     .toSorted((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
-  const completed = sessions.filter(consumed).length;
+  const completed = sessions.filter(sessionConsumed).length;
   const last = sessions.reduce<EnrollmentSessionRow | undefined>(
     (latest, one) =>
       latest === undefined || one.sequenceNumber > latest.sequenceNumber ? one : latest,

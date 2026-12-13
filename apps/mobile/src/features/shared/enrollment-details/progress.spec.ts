@@ -87,7 +87,7 @@ describe('the bar «{n} من {m}» (Q2 (a))', () => {
     expect(enrollmentProgress(sessions, 4, sessions[4])).toEqual({ n: 4, m: 4 });
   });
 
-  it('counts neither a disputed nor a cancelled session', () => {
+  it('counts neither a disputed nor a cancelled session, from an older server without the flag', () => {
     const sessions = [
       session(1, 'disputed'),
       session(2, 'cancelled_by_agreement'),
@@ -102,6 +102,32 @@ describe('the bar «{n} من {m}» (Q2 (a))', () => {
     expect(enrollmentProgress(ended, 3, undefined)).toEqual({ n: 3, m: 3 });
     expect(enrollmentProgress([session(1, 'teacher_no_show')], 4, undefined)).toBeNull();
     expect(enrollmentProgress([], 4, undefined)).toBeNull();
+  });
+});
+
+// B5 (the owner's (ب) of 2026-12-13): the server's `counts`, sessions' one rule (`progress.ts`'s
+// `consumed`, a disputed session by its frozen outcome, as «remaining» counts it), decides; the status
+// rule above only when the flag is absent (an older server).
+describe('the server’s counts flag (B5)', () => {
+  it('counts a disputed session the server counts, and not a session it does not', () => {
+    const sessions = [
+      { ...session(1, 'disputed'), counts: true },
+      { ...session(2, 'disputed'), counts: false },
+      { ...session(3, 'done'), counts: true },
+      session(4, 'scheduled'),
+    ];
+    expect(sessionPlace(sessions, session(4, 'scheduled'))).toBe(3);
+    expect(enrollmentProgress(sessions.slice(0, 3), 4, undefined)).toEqual({ n: 2, m: 4 });
+  });
+
+  it('falls back to the status rule session by session where the flag is absent', () => {
+    const sessions = [
+      { ...session(1, 'disputed'), counts: true },
+      session(2, 'done'),
+      session(3, 'disputed'),
+      session(4, 'scheduled'),
+    ];
+    expect(sessionPlace(sessions, session(4, 'scheduled'))).toBe(3);
   });
 });
 
