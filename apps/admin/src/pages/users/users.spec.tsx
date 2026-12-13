@@ -424,6 +424,53 @@ describe('AdminUsers: the record’s Terms acceptances (R1 T205)', () => {
   });
 });
 
+// R1 T206 (SRS DEC-136; the administrator sees the pending deletion and its date): a record whose
+// owner confirmed a deletion shows it, the instant asked and the instant it may be erased, both in
+// the panel's zone, with a line on what it means; a record with none shows nothing of it.
+describe('AdminUsers: the record’s pending deletion (R1 T206)', () => {
+  const PENDING = {
+    requestedAt: '2026-12-13T10:00:00.000Z',
+    erasesAt: '2027-01-12T10:00:00Z',
+  };
+
+  function withPending(pendingDeletion: typeof PENDING | null) {
+    const api = fakeApi();
+    api.users.get.query.mockResolvedValue({ ...studentRecord(), pendingDeletion });
+    return open(api, `/users?user=${U1}`);
+  }
+
+  it('shows the instant asked and the instant of the erasure, in both languages', async () => {
+    await inBothLocales(
+      () => withPending(PENDING),
+      async (t, locale) => {
+        const panel = await record(t);
+        const region = within(
+          await panel.findByRole('region', { name: t('admin.users.record.pendingDeletion') }),
+        );
+        expect(region.getByText(t('admin.users.record.pendingDeletionNote'))).toBeTruthy();
+        const at = (instant: string) =>
+          t('admin.users.record.pendingDeletionAt', {
+            date: dayMonthYear(instant, locale, panelTimeZone()),
+            time: timeOfDay(instant, locale, panelTimeZone()),
+          });
+        expect(region.getByText(t('admin.users.record.deletionRequestedAt'))).toBeTruthy();
+        expect(region.getByText(at(PENDING.requestedAt))).toBeTruthy();
+        expect(region.getByText(t('admin.users.record.deletionErasesAt'))).toBeTruthy();
+        expect(region.getByText(at(PENDING.erasesAt))).toBeTruthy();
+      },
+    );
+  });
+
+  it('shows nothing of it on a record with no deletion pending', async () => {
+    withPending(null);
+    const panel = await record(ar);
+    expect(await panel.findByText(ar('admin.users.record.cancellationsTotal'))).toBeTruthy();
+    expect(
+      panel.queryByRole('region', { name: ar('admin.users.record.pendingDeletion') }),
+    ).toBeNull();
+  });
+});
+
 // 003:T134 (SRS DEC-111, Q-9 (a); the owner's Q-p-3 (a) of 2026-11-29): a teacher's record shows
 // his make-up times against the minimum and the remedies that fell back to the proposal since
 // `since` (now − `makeup_fallback_lookback_days`, 30), each linking to its enrollment on /sessions.

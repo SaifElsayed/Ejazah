@@ -179,6 +179,8 @@ describe('userDirectoryPage and userRecordOf (T058 of specs/004-sessions)', () =
       },
       // R1 T205 (rule d): the acceptances' field, none here.
       termsAcceptances: [],
+      // R1 T206 (rule d): no deletion pending.
+      deletionRequestedAt: null,
     }));
     expect(await userRecordOf(deletedClient({ findUnique }), USER)).toEqual({
       id: USER,
@@ -192,6 +194,7 @@ describe('userDirectoryPage and userRecordOf (T058 of specs/004-sessions)', () =
       role: 'teacher',
       teacherProfile: { bio: 'معلمة', qualification: 'إجازة', verificationStatus: 'approved' },
       termsAcceptances: [],
+      deletionRequestedAt: null,
     });
     expect(findUnique).toHaveBeenCalledWith({
       where: { id: USER },
@@ -213,6 +216,8 @@ describe('userDirectoryPage and userRecordOf (T058 of specs/004-sessions)', () =
           select: { termsVersion: true, acceptedAt: true },
           orderBy: [{ acceptedAt: 'desc' }, { id: 'desc' }],
         },
+        // R1 T206: the pending deletion's instant.
+        deletionRequestedAt: true,
       },
     });
   });
@@ -231,6 +236,8 @@ describe('userDirectoryPage and userRecordOf (T058 of specs/004-sessions)', () =
       teacherProfile: null,
       // R1 T205 (rule d): the acceptances' field, none here.
       termsAcceptances: [],
+      // R1 T206 (rule d): an instant left on an erased row is not a pending deletion.
+      deletionRequestedAt: new Date('2026-09-01T00:00:00Z'),
     }));
     expect(await userRecordOf(deletedClient({ findUnique }), DELETED)).toEqual({
       id: DELETED,
@@ -244,6 +251,7 @@ describe('userDirectoryPage and userRecordOf (T058 of specs/004-sessions)', () =
       role: 'student',
       teacherProfile: null,
       termsAcceptances: [],
+      deletionRequestedAt: null,
     });
   });
 
@@ -281,6 +289,29 @@ describe('userDirectoryPage and userRecordOf (T058 of specs/004-sessions)', () =
           },
         }),
       }),
+    );
+  });
+
+  // R1 T206 (SRS DEC-136; the administrator sees the pending deletion and its date): a live
+  // account's pending instant, as written by the closure.
+  it("reads a live account's pending deletion instant (R1 T206)", async () => {
+    const requested = new Date('2026-12-13T10:00:00Z');
+    const findUnique = vi.fn(async () => ({
+      id: USER,
+      displayName: 'سارة',
+      email: 'sara@example.test',
+      createdAt: JOINED,
+      deletedAt: null,
+      gender: 'female',
+      dateOfBirth: BORN,
+      accountStatus: 'active',
+      roles: [{ role: 'student' }],
+      teacherProfile: null,
+      termsAcceptances: [],
+      deletionRequestedAt: requested,
+    }));
+    expect((await userRecordOf(deletedClient({ findUnique }), USER))?.deletionRequestedAt).toEqual(
+      requested,
     );
   });
 

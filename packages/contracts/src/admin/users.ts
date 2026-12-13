@@ -133,6 +133,16 @@ export const userTermsAcceptance = z.object({
   acceptedAt: z.iso.datetime(),
 });
 
+/**
+ * R1 T206 (SRS DEC-136; FR-AUTH-14 as amended): a deletion its owner confirmed, pending on the
+ * person's record: the instant asked and the instant the daily sweep may erase the account from,
+ * `account_deletion_grace_days` later.
+ */
+export const userPendingDeletion = z.object({
+  requestedAt: z.iso.datetime(),
+  erasesAt: z.iso.datetime(),
+});
+
 export const usersGetOutput = z.object({
   userId: z.uuid(),
   profile: userProfile,
@@ -181,6 +191,12 @@ export const usersGetOutput = z.object({
    * by the server, optional so a panel fixture of before reads as it did. Additive (R-API-9).
    */
   termsAcceptances: z.array(userTermsAcceptance).optional(),
+  /**
+   * R1 T206 (SRS DEC-136): the pending deletion, null when none is pending (a deleted account's
+   * included); always sent by the server, optional so a panel fixture of before reads as it did.
+   * Additive (R-API-9).
+   */
+  pendingDeletion: userPendingDeletion.nullable().optional(),
 });
 
 // T081 of specs/004-sessions (FR-512; SRS FR-ADMIN-22; contracts/admin-surface.md, `users.delete`):
@@ -195,7 +211,18 @@ export const usersDeleteInput = z.strictObject({
   idempotencyKey,
 });
 
+// R1 T206 (SRS DEC-136; the administrator can cancel a pending deletion, audited): the person, the
+// reason the audit records and the administrator's key (`users.cancelDeletion`, keyed by identity's
+// deletion on the kind's transaction). `CONFLICT` `deletion`/`not_pending` when none is pending.
+export const usersCancelDeletionInput = z.strictObject({
+  targetUserId: z.uuid(),
+  reason: adminReason,
+  idempotencyKey,
+});
+
 export type UsersDeleteInput = z.infer<typeof usersDeleteInput>;
+export type UsersCancelDeletionInput = z.infer<typeof usersCancelDeletionInput>;
+export type UserPendingDeletion = z.infer<typeof userPendingDeletion>;
 export type UsersListInput = z.infer<typeof usersListInput>;
 export type UsersListItem = z.infer<typeof usersListItem>;
 export type UsersListOutput = z.infer<typeof usersListOutput>;

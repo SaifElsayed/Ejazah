@@ -22,6 +22,8 @@
 // 003:T134 (SRS DEC-111, Q-9 (a)): a teacher's record shows his make-up times and their fallbacks.
 // R1 T205 (SRS DEC-135, DEC-143; the owner's «موافق» on T205 Q2 (a)): every record shows each Terms
 // acceptance, its version and its instant in the panel's zone, newest first as the server answers.
+// R1 T206 (SRS DEC-136): a record with a deletion pending shows it, the instant asked and the
+// instant of the erasure; cancelling it waits for `users.cancelDeletion`'s wiring.
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
@@ -241,6 +243,9 @@ function UserRecordPanel({ record }: { readonly record: UserRecord }) {
             ]}
           />
         </section>
+        {record.pendingDeletion === undefined || record.pendingDeletion === null ? null : (
+          <PendingDeletionSection pending={record.pendingDeletion} />
+        )}
         {record.termsAcceptances === undefined ? null : (
           <TermsAcceptancesSection acceptances={record.termsAcceptances} />
         )}
@@ -300,6 +305,40 @@ function UserRecordPanel({ record }: { readonly record: UserRecord }) {
         />
       )}
     </>
+  );
+}
+
+/**
+ * R1 T206 (SRS DEC-136): a deletion the person confirmed, pending on the record: what it means, the
+ * instant asked and the instant of the erasure, both in the panel's zone.
+ */
+function PendingDeletionSection({
+  pending,
+}: {
+  readonly pending: NonNullable<UserRecord['pendingDeletion']>;
+}) {
+  const t = useT();
+  const locale = useLocale();
+  const zone = panelTimeZone();
+  const at = (instant: string) =>
+    t('admin.users.record.pendingDeletionAt', {
+      date: dayMonthYear(instant, locale, zone),
+      time: timeOfDay(instant, locale, zone),
+    });
+  return (
+    <section className="section" aria-label={t('admin.users.record.pendingDeletion')}>
+      <h2 className="group-label">{t('admin.users.record.pendingDeletion')}</h2>
+      <p className="text-caption tone-muted">{t('admin.users.record.pendingDeletionNote')}</p>
+      <KeyValue
+        items={[
+          {
+            label: t('admin.users.record.deletionRequestedAt'),
+            value: at(pending.requestedAt),
+          },
+          { label: t('admin.users.record.deletionErasesAt'), value: at(pending.erasesAt) },
+        ]}
+      />
+    </section>
   );
 }
 

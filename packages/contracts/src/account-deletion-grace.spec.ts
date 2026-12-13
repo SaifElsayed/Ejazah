@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { meOutput } from './account.js';
+import { userPendingDeletion, usersCancelDeletionInput } from './admin/users.js';
 import { idempotentProcedures } from './idempotent-procedures.js';
 
 const me = {
@@ -53,5 +54,31 @@ describe('account.me’s pending deletion (R1 T206)', () => {
 describe('the administrator’s cancel is keyed (R1 T206)', () => {
   it('names users.cancelDeletion among the keyed procedures', () => {
     expect(idempotentProcedures).toContain('users.cancelDeletion');
+  });
+});
+
+// R1 T206 (the administrator sees the pending deletion and its date, and can cancel it, audited):
+// `users.get` answers it, null when none is pending; `users.cancelDeletion` takes the person, a
+// reason and the administrator's key, and nothing more.
+describe('the panel’s pending deletion (R1 T206)', () => {
+  const PENDING = { requestedAt: '2026-12-13T10:00:00.000Z', erasesAt: '2027-01-12T10:00:00Z' };
+
+  it('reads both instants, or null', () => {
+    expect(userPendingDeletion.nullable().parse(PENDING)).toEqual(PENDING);
+    expect(userPendingDeletion.nullable().parse(null)).toBeNull();
+    expect(() => userPendingDeletion.parse({ requestedAt: PENDING.requestedAt })).toThrow();
+  });
+
+  it('takes the person, the reason and the key to cancel it, and refuses anything more', () => {
+    const input = {
+      targetUserId: '0199d0a0-0000-7000-8000-000000000001',
+      reason: 'طلب المستخدم إلغاء الحذف عبر الدعم',
+      idempotencyKey: '0199d0a0-0000-7000-8000-0000000000f1',
+    };
+    expect(usersCancelDeletionInput.parse(input)).toEqual(input);
+    expect(() =>
+      usersCancelDeletionInput.parse({ ...input, erasesAt: PENDING.erasesAt }),
+    ).toThrow();
+    expect(() => usersCancelDeletionInput.parse({ ...input, reason: '' })).toThrow();
   });
 });

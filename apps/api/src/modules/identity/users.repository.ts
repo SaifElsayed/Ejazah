@@ -334,7 +334,8 @@ export async function userDirectoryPage(
  * the minor flag the caller derives alone, never answered further (PDPL; R-DB-4). R1 T205 (the
  * owner's «موافق» on T205 Q2 (a)): each Terms acceptance, its version and its instant, newest first;
  * one row per version accepted (`recordTermsAcceptance` writes a version once), so the list stays
- * as short as the versions ever published.
+ * as short as the versions ever published. R1 T206 (SRS DEC-136): the pending deletion's instant,
+ * for the administrator's view of it; an erased row's is not pending, so it reads null.
  */
 export interface UserRecordRow {
   readonly id: string;
@@ -356,6 +357,8 @@ export interface UserRecordRow {
     readonly termsVersion: string;
     readonly acceptedAt: Date;
   }[];
+  /** R1 T206: the instant a live account's owner confirmed its deletion; null for none, or erased. */
+  readonly deletionRequestedAt: Date | null;
 }
 
 /**
@@ -385,13 +388,15 @@ export async function userRecordOf(
         select: { termsVersion: true, acceptedAt: true },
         orderBy: [{ acceptedAt: 'desc' }, { id: 'desc' }],
       },
+      deletionRequestedAt: true,
     },
   });
   if (user === null) return null;
-  const { deletedAt, displayName, roles, teacherProfile, ...account } = user;
+  const { deletedAt, deletionRequestedAt, displayName, roles, teacherProfile, ...account } = user;
   return {
     ...account,
     displayName: deletedAt === null ? displayName : null,
+    deletionRequestedAt: deletedAt === null ? deletionRequestedAt : null,
     deleted: deletedAt !== null,
     role: roles[0]?.role ?? null,
     teacherProfile:

@@ -1105,7 +1105,7 @@ describe('nothing but the admitted list while a deletion is pending (R1 T206)', 
   it('admits the account read, «إلغاء الحذف» and the two sign-out calls, each reaching its service', async () => {
     const { caller, reached } = surfaceFor(pendingDeletion);
     expect(await refusal(() => caller.account.me())).toMatchObject({ code: 'NOT_FOUND' });
-    expect(await refusal(() => caller.account.cancelDeletion())).toMatchObject({
+    expect(await refusal(() => caller.account.cancelDeletion({}))).toMatchObject({
       code: 'NOT_FOUND',
     });
     expect(await refusal(() => caller.auth.signOut({}))).toMatchObject({ code: 'NOT_FOUND' });
@@ -1155,7 +1155,7 @@ describe('nothing but the admitted list while a deletion is pending (R1 T206)', 
       details: [{ path: 'accountStatus', code: 'banned' }],
     });
     const { caller, reached } = surfaceFor(restricted);
-    expect(await refusal(() => caller.account.cancelDeletion())).toMatchObject({
+    expect(await refusal(() => caller.account.cancelDeletion({}))).toMatchObject({
       code: 'NOT_FOUND',
     });
     expect(reached).toEqual(['deletion.cancelOwn']);

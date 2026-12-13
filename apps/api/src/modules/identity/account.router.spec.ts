@@ -364,7 +364,7 @@ describe('account.cancelDeletion', () => {
   it('refuses an anonymous caller with UNAUTHENTICATED, the deletion never reached', async () => {
     const recording = recordingCancel();
     surface = surfaceOf(identity, { deletion: recording.deletion });
-    await expect(surface.anonymous().account.cancelDeletion()).rejects.toMatchObject(
+    await expect(surface.anonymous().account.cancelDeletion({})).rejects.toMatchObject(
       refused('UNAUTHENTICATED'),
     );
     expect(recording.calls).toEqual([]);
@@ -376,7 +376,7 @@ describe('account.cancelDeletion', () => {
       const recording = recordingCancel();
       surface = surfaceOf(identity, { deletion: recording.deletion });
       const { userId, caller } = await signedIn(status);
-      await expect(caller.account.cancelDeletion()).resolves.toBeUndefined();
+      await expect(caller.account.cancelDeletion({})).resolves.toBeUndefined();
       expect(recording.calls).toEqual([userId]);
     },
   );

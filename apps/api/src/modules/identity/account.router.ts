@@ -17,6 +17,7 @@ import {
   certificateNameSetInput,
   certificateNameSetOutput,
   deleteAccountInput,
+  emptyInput,
   meOutput,
   pushTokenRegisterInput,
   pushTokenRemoveInput,
@@ -85,7 +86,7 @@ export const accountRouter = createAppRouter({
   // cleared; nothing changes when none is pending. On the kinds' one admitted list
   // (surfaces/procedures.ts); admits a restricted account, which may have asked on the web.
   cancelDeletion: userProcedure({
-    input: z.void(),
+    input: emptyInput,
     output: z.void(),
     admitsRestricted: true,
   }).mutation(async ({ ctx }) => {

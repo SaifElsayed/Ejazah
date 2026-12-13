@@ -683,8 +683,9 @@ export {
 
 /**
  * R1 T206 (SRS DEC-136; FR-AUTH-14, FR-AUTH-15 as amended): the daily `erase-deleted-accounts`
- * sweep's, built by the job over the identity services' `deletion` ⚠️ automatic and final; and the
- * setting its grace is read from.
+ * sweep's, built by the job over the identity services' `deletion` ⚠️ automatic and final; the
+ * setting its grace is read from, and the instant a pending deletion may be erased from (the user
+ * directory's record shows it).
  */
 export {
   createDeletionSweep,
@@ -692,4 +693,4 @@ export {
   type DeletionSweepDependencies,
   type DeletionSweepRun,
 } from './deletion.sweep.js';
-export { DELETION_GRACE_SETTING } from './pending-deletion.repository.js';
+export { DELETION_GRACE_SETTING, erasesAtOf } from './pending-deletion.repository.js';

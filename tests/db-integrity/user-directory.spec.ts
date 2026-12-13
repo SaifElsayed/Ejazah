@@ -287,6 +287,8 @@ describe('users.get (T058, SRS FR-ADMIN-4)', () => {
       banRestoreWindowDays: 14,
       // R1 T205 (rule d): the Terms acceptances, none in this probe's rows.
       termsAcceptances: [],
+      // R1 T206 (rule d): no deletion pending.
+      pendingDeletion: null,
     });
     expect(JSON.stringify(record)).not.toMatch(/birth|2012-06-01/);
   });

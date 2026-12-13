@@ -28,6 +28,8 @@ const ADULT_BIRTH = new Date('1990-01-01T00:00:00Z');
 const PAGE_SIZE = 2;
 /** B42b, T075 (Q-O2 (a)): `ban_restore_window_days`, unlike the seed's 14 so its read shows. */
 const BAN_WINDOW_DAYS = 21;
+/** R1 T206: `account_deletion_grace_days`, unlike the seed's 30 so its read shows. */
+const GRACE_DAYS = 10;
 
 /** Ten users, newest first, `u9` … `u0`; the even ones named «سارة …», the odd ones «أحمد …». */
 const USERS: DirectoryUser[] = Array.from({ length: 10 }, (_unused, index) => {
@@ -54,6 +56,8 @@ const TEACHER_ROW: UserRecordRow = {
   teacherProfile: { bio: 'معلمة قرآن', qualification: 'إجازة', verificationStatus: 'approved' },
   // R1 T205 (rule d): the record's Terms acceptances, newest first.
   termsAcceptances: [{ termsVersion: '2026-10', acceptedAt: JOINED }],
+  // R1 T206 (rule d): no deletion pending.
+  deletionRequestedAt: null,
 };
 
 const STUDENT_ROW: UserRecordRow = {
@@ -72,6 +76,8 @@ const STUDENT_ROW: UserRecordRow = {
     { termsVersion: '2026-12', acceptedAt: new Date('2026-12-14T09:30:00Z') },
     { termsVersion: '2026-10', acceptedAt: JOINED },
   ],
+  // R1 T206 (rule d): no deletion pending.
+  deletionRequestedAt: null,
 };
 
 const MARKED: MarkedEnrollment[] = [
@@ -144,6 +150,8 @@ function world({
       // 003:T134 (rule d): the teacher record's make-up times.
       if (key === 'makeup_times_minimum') return schema.parse(2);
       if (key === 'makeup_fallback_lookback_days') return schema.parse(30);
+      // R1 T206: a pending deletion's grace, unlike the seed's 30 so its read shows.
+      if (key === 'account_deletion_grace_days') return schema.parse(GRACE_DAYS);
       if (key !== 'admin_list_page_size') throw new Error(`unexpected setting ${key}`);
       return schema.parse(PAGE_SIZE);
     },
@@ -309,6 +317,8 @@ describe('users.get (T058, SRS FR-ADMIN-4)', () => {
       makeupTimes: expect.any(Object),
       // R1 T205 (rule d): the record's Terms acceptances, additive.
       termsAcceptances: [{ version: '2026-10', acceptedAt: JOINED.toISOString() }],
+      // R1 T206 (rule d): no deletion pending, additive.
+      pendingDeletion: null,
     });
     expect(marksAsked).toEqual([TEACHER]);
     expect(countsAsked).toEqual([TEACHER]);
@@ -335,8 +345,31 @@ describe('users.get (T058, SRS FR-ADMIN-4)', () => {
         { version: '2026-12', acceptedAt: '2026-12-14T09:30:00.000Z' },
         { version: '2026-10', acceptedAt: JOINED.toISOString() },
       ],
+      // R1 T206 (rule d): no deletion pending, additive.
+      pendingDeletion: null,
     });
     expect(marksAsked).toEqual([]);
+  });
+
+  // R1 T206 (SRS DEC-136; the administrator sees the pending deletion and its date): the instant the
+  // person confirmed and the one the sweep may erase from, the grace's days later; the grace is read
+  // only for an account that has a deletion pending.
+  it('answers a pending deletion with the instant asked and the instant it may be erased (R1 T206)', async () => {
+    const requested = new Date('2026-11-10T08:15:30Z');
+    const { directory, settingsRead } = world({
+      records: [TEACHER_ROW, { ...STUDENT_ROW, deletionRequestedAt: requested }],
+    });
+    expect((await directory.get(tx, ADMIN, { targetUserId: STUDENT })).pendingDeletion).toEqual({
+      requestedAt: '2026-11-10T08:15:30.000Z',
+      erasesAt: '2026-11-20T08:15:30Z',
+    });
+    expect(settingsRead).toContain('account_deletion_grace_days');
+  });
+
+  it('reads no grace for an account with no deletion pending (R1 T206)', async () => {
+    const { directory, settingsRead } = world();
+    expect((await directory.get(tx, ADMIN, { targetUserId: TEACHER })).pendingDeletion).toBeNull();
+    expect(settingsRead).not.toContain('account_deletion_grace_days');
   });
 
   // R1 T205 (SRS DEC-135, DEC-143; the owner's «موافق» on T205 Q2 (a)): the record shows each Terms
