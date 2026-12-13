@@ -30,7 +30,7 @@ describe('t: plurals', () => {
     const forms = [0, 1, 2, 3, 11, 100].map((count) =>
       unmarked(t('common.format.sessions', { count })),
     );
-    expect(forms).toEqual(['لا جلسات', 'جلسة واحدة', 'جلستان', '3 جلسات', '11 جلسة', '100 جلسة']);
+    expect(forms).toEqual(['لا حلقات', 'حلقة واحدة', 'حلقتان', '3 حلقات', '11 حلقة', '100 حلقة']);
   });
 
   it('renders the English forms, the drawn zero included', () => {
@@ -41,7 +41,7 @@ describe('t: plurals', () => {
 
   it('falls back to other for zero where the design draws no zero', () => {
     expect(unmarked(t('common.format.packageShort', { subject: 'تجويد', count: 0 }))).toBe(
-      'تجويد · 0 جلسة',
+      'تجويد · 0 حلقة',
     );
   });
 
@@ -74,8 +74,8 @@ describe('t: a Latin value or opening inside Arabic (T109)', () => {
     expect(t('common.format.progress', { done: 3, total: 12 })).toBe(
       '\u20683\u2069 من \u206812\u2069',
     );
-    expect(t('common.format.sessions', { count: 3 })).toBe('\u20683\u2069 جلسات');
-    expect(t('common.format.sessions', { count: 1 })).toBe('جلسة واحدة');
+    expect(t('common.format.sessions', { count: 3 })).toBe('\u20683\u2069 حلقات');
+    expect(t('common.format.sessions', { count: 1 })).toBe('حلقة واحدة');
     setLocale('en');
     expect(t('common.format.sessions', { count: 2 })).toBe('\u20682\u2069 sessions');
   });
@@ -195,6 +195,24 @@ describe('t: a weekly time in Arabic (B31, decided 2026-11-04)', () => {
     expect(
       t('student.enrollmentDetail.weekly', { weekday: 'الأربعاء', time: '9:00', city: 'القاهرة' }),
     ).toContain('كل يوم ⁨الأربعاء⁩');
+  });
+});
+
+// 002:T200 (SRS DEC-130; DEC-80 as amended): the words of the new look. A session is «حلقة» in every
+// form, the recitation track is «مسار الحفظ», and no user text names the payment gateway.
+describe('the words of the new look (T200)', () => {
+  const holding = (word: RegExp) => allKeys().filter((key) => word.test(translateRaw(key)));
+
+  it('says «حلقة», never «جلسة» in any form (جلسة، الجلسات، جلستان، جلساتك…)', () => {
+    expect(holding(/جلس[ةتا]/u)).toEqual([]);
+  });
+
+  it('names the recitation track «مسار الحفظ», never «مسار التسميع»', () => {
+    expect(holding(/مسار التسميع/u)).toEqual([]);
+  });
+
+  it('never names «بوابة الدفع»', () => {
+    expect(holding(/بوابة الدفع/u)).toEqual([]);
   });
 });
 

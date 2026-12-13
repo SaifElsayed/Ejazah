@@ -253,7 +253,7 @@ describe('TeacherProfile', () => {
     const arabic = await renderIn('rtl', profile());
     expect(await screen.findByText(full.displayName)).toBeTruthy();
     expect(wordsOf(arabic)).toEqual(
-      expect.arrayContaining(['1,200 ج.م', '150 ج.م للجلسة', '1,000.50 ج.م', '333.50 ج.م للجلسة']),
+      expect.arrayContaining(['1,200 ج.م', '150 ج.م للحلقة', '1,000.50 ج.م', '333.50 ج.م للحلقة']),
     );
     await arabic.unmount();
     const english = await renderIn('ltr', profile());

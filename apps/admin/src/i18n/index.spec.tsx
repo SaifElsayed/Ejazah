@@ -212,3 +212,24 @@ describe('UserText', () => {
     expect(isolated?.textContent).toBe('Sara Adel (QA)');
   });
 });
+
+// 002:T200 (SRS DEC-130): the words of the new look in the panel's Arabic catalogue. A session is
+// «حلقة» in every form, the recitation track is «مسار الحفظ», and «بوابة الدفع» is not written.
+describe('the words of the new look (T200)', () => {
+  const holding = (word: RegExp) =>
+    leaves(ar)
+      .filter(([, message]) => word.test(message))
+      .map(([key]) => key);
+
+  it('says «حلقة», never «جلسة» in any form (جلسة، الجلسات، جلستين، جلساته…)', () => {
+    expect(holding(/جلس[ةتا]/u)).toEqual([]);
+  });
+
+  it('names the recitation track «مسار الحفظ», never «مسار التسميع»', () => {
+    expect(holding(/مسار التسميع/u)).toEqual([]);
+  });
+
+  it('never writes «بوابة الدفع»', () => {
+    expect(holding(/بوابة الدفع/u)).toEqual([]);
+  });
+});

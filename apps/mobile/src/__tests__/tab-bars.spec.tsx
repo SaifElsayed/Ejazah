@@ -1,6 +1,6 @@
 // T198 (ADR 0030 D1; FR-202 as amended): the two tab bars of the new look. The Student's is
 // «الرئيسية», «استكشف», «اشتراكاتي», «حسابي» («إجازاتي» moves inside «حسابي» with T210); the
-// Teacher's, as the mock-up names it, is «اليوم», «طلابي», «المواعيد», «مستحقاتي», «حسابي» («الباقات»
+// Teacher's, as the mock-up names it, is «اليوم», «طلابي», «مواعيدي», «مستحقاتي», «حسابي» («الباقات»
 // moves inside «حسابي» with T211). Home is the first, drawn as the logo's mark.
 import { describe, expect, it, jest } from '@jest/globals';
 import { fireEvent, screen } from '@testing-library/react-native';
@@ -41,7 +41,7 @@ describe('the tab bars', () => {
     mockSegments = ['(teacher)', '(tabs)'];
     mockNavigate.mockReset();
     await renderIn('rtl', <TeacherTabs />);
-    expect(named()).toEqual(['اليوم', 'طلابي', 'المواعيد', 'مستحقاتي', 'حسابي']);
+    expect(named()).toEqual(['اليوم', 'طلابي', 'مواعيدي', 'مستحقاتي', 'حسابي']);
     await fireEvent.press(screen.getByRole('tab', { name: /مستحقاتي/ }));
     expect(mockNavigate).toHaveBeenCalledWith('/(teacher)/(tabs)/dues');
   });

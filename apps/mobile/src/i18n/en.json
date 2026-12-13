@@ -439,7 +439,7 @@
       "label": "Test version"
     },
     "packageEditor": {
-      "teacherShare": "You receive EGP {amount} of this price ({percent}%)",
+      "teacherShare": "You receive EGP {amount} of this price",
       "averagePrice": "Other teachers average EGP {amount} a session on this track and length"
     },
     "dues": {
@@ -569,7 +569,7 @@
         "title": "Cancellation request"
       },
       "payment_confirmed": {
-        "body": "The payment gateway confirmed your payment. Open the app to see your enrollment.",
+        "body": "Your payment is confirmed. Open the app to see your enrollment.",
         "title": "Payment confirmed"
       },
       "payment_expired": {
@@ -632,17 +632,16 @@
     },
     "notifications": {
       "allow": "Allow",
-      "lede": "We only send a notification when it matters to you.",
+      "lede": "We only send a notification when it matters to you: your sessions, your payments, and the requests waiting for your reply.",
       "notNow": "Not now",
-      "reasonIjazah": "Your ijazah being issued",
       "reasonPayment": "The result of a payment",
       "reasonReminder": "A reminder before each session",
+      "reasonMoveRequests": "Requests to change a time, and the replies to them",
       "teacher": {
-        "reasonApplication": "Your application’s outcome",
-        "reasonBookings": "New bookings and cancellation requests",
-        "reasonReminder": "A reminder before each session"
+        "reasonReminder": "A reminder before each session",
+        "reasonMoveRequests": "Requests to change a time, and the replies to them"
       },
-      "title": "Never miss a session"
+      "title": "Don’t miss a thing"
     },
     "privacy": {
       "title": "Privacy Policy"
@@ -1099,7 +1098,7 @@
     "ijazah": {
       "issued": "Issued",
       "pending": "Under review",
-      "rejected": "Rejected",
+      "rejected": "Not approved",
       "revoked": "Revoked"
     },
     "package": {
@@ -1229,7 +1228,7 @@
       "firstSession": "First session",
       "lastSession": "Last session",
       "note": {
-        "gateway": "You choose the payment method on the payment gateway's page; the platform does not store your card details.",
+        "gateway": "You choose the payment method on the payment page; we do not store your card details.",
         "recitation": "Recitation package: if the teacher misses a session, it is made up with a make-up session, with no refund."
       },
       "orderNumber": "Order number",
@@ -1285,7 +1284,7 @@
     },
     "checkoutProcessing": {
       "delayed": {
-        "inApp": "When the payment gateway confirms your payment, your enrollment shows as confirmed under Enrollments.",
+        "inApp": "When your payment is confirmed, your enrollment shows as confirmed under Enrollments.",
         "text": "You will get a notification when it completes.",
         "title": "The payment is taking a little longer"
       },
@@ -1458,8 +1457,8 @@
       "confirming": {
         "checkAgain": "Check again",
         "support": "Support",
-        "text": "If you paid, your enrollment is confirmed once the gateway reports it, and it will appear here.",
-        "title": "The payment gateway has not reported your payment yet"
+        "text": "If you paid, your enrollment is confirmed once the payment confirmation reaches us, and it will appear here.",
+        "title": "Your payment’s confirmation has not reached us yet"
       },
       "empty": {
         "action": "Explore teachers",
@@ -1526,7 +1525,6 @@
       "legend": "Compensation",
       "makeup": "Make-up session",
       "proposed": "Proposed: {date} {time}",
-      "refund": "Refund of the session · {amount}",
       "refundRequested": {
         "text": "The administration decides it and lets you know.",
         "title": "Refund requested"
@@ -1832,28 +1830,28 @@
       "a11y": {
         "editSlot": "Edit the {day} {time} slot",
         "editSlotBooked": "Edit the {day} {time} slot, booked",
-        "editSlotDisabled": "Edit the {day} {time} slot, disabled"
+        "editSlotDisabled": "Edit the {day} {time} slot, closed to booking"
       },
       "addSlot": "Slot",
       "daysSeparator": ", ",
       "disableSheet": {
         "bookedLine": "Booked: {student} · {subject} · until {date}",
-        "confirm": "Disable slot",
+        "confirm": "Stop booking",
         "contextLine": "{day} · {time} · {minutes} minutes · your time zone: {city}",
         "text": "It is no longer offered for new bookings. Sessions booked on it keep their times until {student}'s enrollment ends on {date}, and you can enable it whenever you wish.",
         "textBooked": "It is no longer offered for new bookings. Sessions booked on it keep their times, and you can enable it whenever you wish.",
         "textMany": "It is no longer offered for new bookings. Sessions already booked on it keep their times until the last enrollment ends on {date}, and you can enable it whenever you like.",
-        "title": "Disable the {day} {time} slot?"
+        "title": "Stop booking on the {day} {time} slot?"
       },
       "editor": {
         "day": "Day",
-        "disable": "Disable slot",
+        "disable": "Stop booking on this slot",
         "disableNote": "Sessions already booked on this slot stay as they are.",
         "duration": "Length",
         "durationOption": "{minutes} min",
         "enable": "Enable the slot",
         "error": {
-          "inUse": "The day, the time and the length do not change while the slot is booked. Disable it and add a new slot.",
+          "inUse": "The day, the time and the length do not change while the slot is booked. Stop booking on it and add a new slot.",
           "overlap": "This slot overlaps another of your slots."
         },
         "newTitle": "New slot",
@@ -1868,14 +1866,14 @@
       },
       "legend": {
         "booked": "Booked",
-        "disabled": "Disabled",
+        "disabled": "Closed to booking",
         "free": "Free"
       },
       "lockedBanner": "Your slots will not be visible to students until the payout account is verified",
       "noSlotsOn": "{days}: no slots",
       "slot": "{time} · {minutes} min",
       "subtitle": "Your time zone: {city} · repeats every week",
-      "title": "Slots",
+      "title": "My slots",
       "unpublished": "Not published"
     },
     "cancel": {
@@ -2012,8 +2010,6 @@
       },
       "noShowWarning": "Another absence ends this enrollment and opens a compensation case for the student.",
       "notReviewed": "The student has not reviewed this enrollment yet.",
-      "payout": "Paid EGP {paid} · gateway fee {fee} · you receive EGP {net}",
-      "payoutEnded": "Paid EGP {paid} · gateway fee {fee} · you received EGP {net}",
       "requestCancel": "Request a session cancellation",
       "schedule": "Every {day} {time} ({city}) · until {endDate}",
       "scheduleEnded": "Was every {day} {time} · from {startDate} to {endDate}",
@@ -2036,7 +2032,7 @@
         "teacherNoShow": "Teacher absent",
         "upcoming": "Upcoming"
       },
-      "title": "Enrollment"
+      "title": "Enrollment details"
     },
     "ijazahRequest": {
       "a11y": {
@@ -2145,12 +2141,12 @@
       "activate": "Activate",
       "activeEnrollments": "Ongoing enrollments",
       "activeGroup": "Active {count}",
-      "deactivate": "Pause",
+      "deactivate": "Hide",
       "deactivateSheet": {
-        "confirm": "Pause the package",
+        "confirm": "Hide the package from new students",
         "contextLine": "EGP {amount} · {count, plural, one {# ongoing enrollment} other {# ongoing enrollments}}",
         "text": "It disappears from your profile so no new student can buy it. The {count} ongoing enrollments continue as they are, and you can activate it whenever you wish.",
-        "title": "Pause the package “{package}”?",
+        "title": "Hide the package “{package}” from new students?",
         "textNoEnrollments": "It disappears from your profile so no new student can buy it, and you can activate it whenever you wish."
       },
       "editor": {
@@ -2189,10 +2185,10 @@
       },
       "lockedBanner": "Your packages will not be visible to students until the payout account is verified",
       "new": "New package",
-      "pausedGroup": "Paused {count}",
+      "pausedGroup": "Hidden {count}",
       "perSession": "Per session",
       "price": "Price",
-      "title": "Packages",
+      "title": "My packages",
       "creationOff": {
         "recitation": "Creating new packages or reactivating a paused package in the recitation track is paused for now.",
         "ijazah": "Creating new packages or reactivating a paused package in the ijazah track is paused for now."
@@ -2202,13 +2198,13 @@
       "honest": {
         "setupVerifying": "The result shows here when verification ends.",
         "setupNote": "You will not be visible to students until it is verified.",
-        "verifiedLede": "The payment gateway verified your payout account."
+        "verifiedLede": "Your payout account is verified."
       },
       "rejected": {
-        "heading": "The payment gateway could not verify your account",
+        "heading": "Your account could not be verified",
         "lede": "You are still not visible to students.",
         "reasonLabel": "Reason",
-        "reasonNone": "The payment gateway gave no reason.",
+        "reasonNone": "No reason was given.",
         "supportNote": "If it is rejected again, write to the support team: {email}",
         "tipName": "Use an account in your name as it appears on your ID card.",
         "tipNumber": "Check the account number and the bank name before submitting.",
@@ -2225,7 +2221,7 @@
         "verifyingTitle": "We are verifying your new account"
       },
       "start": {
-        "continueToGateway": "Continue to the payment gateway",
+        "continueToGateway": "Continue",
         "heading": "Where should your payments go?",
         "lede": "The price of your packages reaches you directly.",
         "title": "Payout account"
@@ -2322,7 +2318,7 @@
       },
       "cancelRequestFromStudent": "Cancellation request from the student",
       "empty": {
-        "packages": "Packages",
+        "packages": "My packages",
         "text": "Every student who books one of your packages appears here.",
         "title": "No students yet"
       },
@@ -2343,8 +2339,8 @@
       "sessionToday": "Session {n} of {total} · today {time}",
       "tabs": {
         "a11y": "Enrollment status",
-        "active": "Ongoing",
-        "ended": "Ended"
+        "active": "Current",
+        "ended": "Past"
       },
       "title": "My students"
     },
@@ -2353,9 +2349,9 @@
         "label": "Teacher navigation"
       },
       "account": "Account",
-      "availability": "Slots",
+      "availability": "My slots",
       "dues": "My dues",
-      "packages": "Packages",
+      "packages": "My packages",
       "students": "My students",
       "today": "Today"
     },

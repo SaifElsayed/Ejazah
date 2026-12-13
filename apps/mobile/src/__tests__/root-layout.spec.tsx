@@ -436,7 +436,7 @@ describe('the root layout', () => {
     signOutProviders.mockClear();
     setSession({ kind: 'signed-in', landing: 'teacher_home' });
     await renderRouter(routes, { initialUrl: '/(teacher)/(tabs)' });
-    expect(await screen.findByText('لا جلسات في هذا اليوم')).toBeTruthy();
+    expect(await screen.findByText('لا حلقات في هذا اليوم')).toBeTruthy();
     await act(async () => mockClientOptions.onSignedOut?.());
     expect(await screen.findByText('welcome')).toBeTruthy();
     await waitFor(() => expect(signOutProviders).toHaveBeenCalledTimes(1));
@@ -445,7 +445,7 @@ describe('the root layout', () => {
   it('moves the person when the session changes', async () => {
     setSession({ kind: 'signed-in', landing: 'teacher_home' });
     await renderRouter(routes, { initialUrl: '/(teacher)/(tabs)' });
-    expect(await screen.findByText('لا جلسات في هذا اليوم')).toBeTruthy();
+    expect(await screen.findByText('لا حلقات في هذا اليوم')).toBeTruthy();
     await act(async () => setSession({ kind: 'signed-out' }));
     expect(await screen.findByText('welcome')).toBeTruthy();
   });
