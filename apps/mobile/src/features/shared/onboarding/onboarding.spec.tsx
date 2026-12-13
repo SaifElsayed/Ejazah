@@ -12,6 +12,8 @@
 //
 // R3 T189: a minor's guardian agreement, one more checkbox under the Terms, asked under 18 only.
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { latestBirthDateOn, localDateIn } from '@ijazah/time';
+import { calendarDateOfPicked } from '@ijazah/time/calendar';
 import { timeZoneCities } from '@ijazah/time/cities';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
@@ -32,7 +34,7 @@ import { apiError, fakeApi, tokens } from '../__tests__/api-double';
 import { BirthDateSheet } from './components/BirthDateSheet';
 import { clearDraft, getDraft, startOnboarding, updateDraft } from './draft';
 import { OnboardProfile, Privacy, Role, Terms, TimeZonePicker } from './index';
-import { isMinorToday } from './screens/OnboardProfile';
+import { isMinorToday, latestBirthDateNow } from './screens/OnboardProfile';
 
 let mockApi = fakeApi();
 jest.mock('../../../lib/api', () => ({
@@ -728,6 +730,76 @@ describe('OnboardProfile, a minor’s guardian agreement (T189)', () => {
     expect(screen.queryByText(ar('onboarding.profile.guardianRequired'))).toBeNull();
     expect(continueState()).toMatchObject({ disabled: false });
     expect(getDraft()).not.toBeNull();
+  });
+});
+
+// R1 T204 (SRS DEC-135; FR-AUTH-4 as amended): the youngest admitted is 13. The picker's last date
+// is today, in the person's zone, 13 years back (`latestBirthDateOn` of `@ijazah/time`, the day the
+// server checks), and a server refusal of a younger date reads as any invalid input, with no age.
+describe('the date of birth ends 13 years back (T204)', () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+  const openPicker = async () => {
+    await renderIn('rtl', <OnboardProfile />);
+    await fireEvent.press(
+      screen.getByRole('button', { name: ar('onboarding.profile.dateOfBirth') }),
+    );
+  };
+
+  it('offers 13 December 2013 on 13 December 2026, and nothing after it', async () => {
+    jest.useFakeTimers({ now: new Date('2026-12-13T10:00:00.000Z'), advanceTimers: true });
+    updateDraft({ role: 'student' });
+    await openPicker();
+    expect(screen.getByRole('button', { name: '2013' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '2014' })).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: '2013' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'ديسمبر' }));
+    expect(screen.getByRole('button', { name: '13' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '14' })).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: '13' }));
+    await fireEvent.press(screen.getByRole('button', { name: ar('common.action.done') }));
+    expect(getDraft()?.dateOfBirth).toBe('2013-12-13');
+  });
+
+  it('counts the day in the person’s zone: Auckland’s 14 December starts before UTC’s and Cairo’s', async () => {
+    jest.useFakeTimers({ now: new Date('2026-12-13T12:00:00.000Z'), advanceTimers: true });
+    updateDraft({ role: 'student', timezone: 'Pacific/Auckland' });
+    await openPicker();
+    await fireEvent.press(screen.getByRole('button', { name: '2013' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'ديسمبر' }));
+    expect(screen.getByRole('button', { name: '14' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '15' })).toBeNull();
+  });
+
+  it('reads the phone’s own day when the zone cannot be read', () => {
+    const now = new Date('2026-12-13T12:00:00.000Z');
+    const phoneDay = latestBirthDateOn(calendarDateOfPicked(now));
+    expect(latestBirthDateNow('Pacific/Auckland', now)).toBe(
+      latestBirthDateOn(localDateIn(now, 'Pacific/Auckland')),
+    );
+    expect(latestBirthDateNow(null, now)).toBe(phoneDay);
+    expect(latestBirthDateNow('Pacific/Not_A_City', now)).toBe(phoneDay);
+  });
+
+  it('says a refused date of birth as any invalid input, with no word on age', async () => {
+    updateDraft({
+      role: 'student',
+      gender: 'female',
+      dateOfBirth: '1990-04-12',
+      termsAccepted: true,
+    });
+    mockApi.api.onboarding.complete.mutate.mockRejectedValue(
+      apiError('VALIDATION_FAILED', [{ path: 'dateOfBirth', code: 'under_minimum_age' }]),
+    );
+    await renderIn('rtl', <OnboardProfile />);
+    await fireEvent.press(screen.getByRole('button', { name: ar('common.action.continue') }));
+    await fireEvent.press(
+      await screen.findByRole('button', { name: ar('onboarding.confirm.confirmStudent') }),
+    );
+    expect(await screen.findByText(ar('common.state.actionError'))).toBeTruthy();
+    expect(screen.queryByText(/13|عمر|سنّ|السن|age/i)).toBeNull();
+    expect(getSession()).toEqual({ kind: 'signed-out' });
   });
 });
 

@@ -16,7 +16,7 @@
 // it; a wrong code reads «الرمز غير صحيح.» and the boxes never turn red; the attempt that spends
 // the code's last try clears it and says the wait before a new one.
 import { displayName as displayNameSchema, emailAddress, type Gender } from '@ijazah/contracts';
-import { isMinorOn, localDateIn } from '@ijazah/time';
+import { isMinorOn, latestBirthDateOn, localDateIn } from '@ijazah/time';
 import { calendarDateOfPicked } from '@ijazah/time/calendar';
 import { cityOf } from '@ijazah/time/cities';
 import { Redirect, router } from 'expo-router';
@@ -94,6 +94,23 @@ export function isMinorToday(
   } catch {
     return false;
   }
+}
+
+/**
+ * R1 T204 (SRS DEC-135; FR-AUTH-4 as amended): the picker's last date, today 13 years back, today
+ * read in the person's zone as the server reads it (`latestBirthDateOn`); the phone's own day
+ * when the zone cannot be read, the server's guard standing behind it.
+ */
+export function latestBirthDateNow(timezone: string | null, now: Date): string {
+  let today = calendarDateOfPicked(now);
+  if (timezone !== null) {
+    try {
+      today = localDateIn(now, timezone);
+    } catch {
+      // An unreadable zone keeps the phone's day.
+    }
+  }
+  return latestBirthDateOn(today);
 }
 
 /** R3 T189: the guardian's checkbox, whether it is asked and whether it is ticked. */
@@ -376,7 +393,7 @@ export function OnboardProfile() {
         <BirthDateSheet
           initial={draft.dateOfBirth ?? PICKER_START}
           earliest={EARLIEST_BIRTH}
-          latest={calendarDateOfPicked(new Date())}
+          latest={latestBirthDateNow(draft.timezone, new Date())}
           onDone={(dateOfBirth) => {
             setPicking(false);
             updateDraft({ dateOfBirth });
