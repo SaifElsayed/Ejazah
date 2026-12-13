@@ -83,6 +83,9 @@ export const iconNames = [
   'split',
   'users3',
   'cards',
+  'tab-user',
+  'tab-search',
+  'tab-clock',
 ] as const;
 
 export type IconName = (typeof iconNames)[number];

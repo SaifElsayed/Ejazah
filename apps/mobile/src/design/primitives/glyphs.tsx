@@ -87,8 +87,19 @@ import type { IconName } from './types';
 /** The two brand marks, drawn by `BrandGlyph`. */
 export type BrandIcon = 'apple' | 'google';
 
-/** The drawings of our own: the logo's mark (T199, `MarkGlyph`) and three icons (T198, `DrawnGlyph`). */
-export type DrawnIcon = 'logo-mark' | 'logo-mark-knockout' | 'split' | 'users3' | 'cards';
+/**
+ * The drawings of our own: the logo's mark (T199, `MarkGlyph`), three icons (T198, `DrawnGlyph`) and
+ * the tab bar's forms of three Lucide icons (the owner's answer of 2026-12-13, `DrawnGlyph`).
+ */
+export type DrawnIcon =
+  | 'logo-mark'
+  | 'logo-mark-knockout'
+  | 'split'
+  | 'users3'
+  | 'cards'
+  | 'tab-user'
+  | 'tab-search'
+  | 'tab-clock';
 
 export const lucideGlyphs = {
   'shield-check': ShieldCheck,
@@ -249,10 +260,22 @@ export function MarkGlyph({
 // drawn in the surface behind; `cc` is a card, opaque so the one behind it hides; `ln` is a
 // line on a card, cut out of it when filled. The registry draws the same parts with the role as
 // their class (`drawnMarkup`).
-export const drawnIcons = ['split', 'users3', 'cards'] as const;
+//
+// The owner's answer of 2026-12-13 (lane A2's Q3 (b)): the tab bar draws `user`, `search` and
+// `clock` as the mock-up's filled forms (`FI` in app.js), so a filled clock keeps its hands: `cut`
+// is a line cut out when filled (as `ln`), and `edge` draws a filled part's outline again over the
+// cuts (the mock-up's `FIc`).
+export const drawnIcons = [
+  'split',
+  'users3',
+  'cards',
+  'tab-user',
+  'tab-search',
+  'tab-clock',
+] as const;
 export type DrawnName = (typeof drawnIcons)[number];
 
-type Role = 'f' | 'cg' | 'cc' | 'ln';
+type Role = 'f' | 'cg' | 'cc' | 'ln' | 'cut' | 'edge';
 type Part =
   | { readonly kind: 'path'; readonly d: string; readonly role?: Role }
   | {
@@ -284,6 +307,14 @@ const card = (rotate: number, lines: readonly Part[] = []): Part => ({
 });
 const FAN = 20;
 
+/** The parts, then each filled one again as its edge, drawn last (the mock-up's `FIc`). */
+const withEdges = (parts: readonly Part[]): readonly Part[] => [
+  ...parts,
+  ...parts.flatMap((part) =>
+    part.kind !== 'g' && part.role === 'f' ? [{ ...part, role: 'edge' as const }] : [],
+  ),
+];
+
 const drawings: Readonly<Record<DrawnName, readonly Part[]>> = {
   split: [
     { kind: 'path', d: 'M12 21v-7' },
@@ -305,6 +336,19 @@ const drawings: Readonly<Record<DrawnName, readonly Part[]>> = {
     card(0),
     card(FAN, [{ kind: 'path', d: 'M9.75 9h4.5M9.75 12.5h2.5', role: 'ln' }]),
   ],
+  'tab-user': withEdges([
+    { kind: 'circle', cx: 12, cy: 8, r: 4, role: 'f' },
+    { kind: 'path', d: 'M4 21a8 8 0 0 1 16 0z', role: 'f' },
+  ]),
+  'tab-search': withEdges([
+    { kind: 'circle', cx: 11, cy: 11, r: 7, role: 'f' },
+    { kind: 'path', d: 'm20 20-3.5-3.5' },
+    { kind: 'path', d: 'M8 10.5a3.2 3.2 0 0 1 2.8-2.9', role: 'cut' },
+  ]),
+  'tab-clock': withEdges([
+    { kind: 'circle', cx: 12, cy: 12, r: 9, role: 'f' },
+    { kind: 'path', d: 'M12 7v5l3 2', role: 'cut' },
+  ]),
 };
 
 const classOf = (role: Role | undefined) => (role === undefined ? '' : ` class="${role}"`);
@@ -344,6 +388,7 @@ function paintOf(role: Role | undefined, paint: Paint) {
     case 'cc':
       return { fill: paint.filled ? paint.color : paint.knock };
     case 'ln':
+    case 'cut':
       return { fill: 'none', stroke: paint.filled ? paint.knock : paint.color };
     default:
       return { fill: 'none' };

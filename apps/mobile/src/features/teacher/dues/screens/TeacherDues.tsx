@@ -1,6 +1,6 @@
 // 003:T105 (SRS DEC-89; ADR 0025 D2; the note under T105 and the owner's «تمام موافق» of 2026-11-17):
-// «مستحقاتي», the teacher's own share as `teacher.dues.get` answers it, pushed from «حسابي». Two
-// totals on top, held and paid; one row per part (a recitation package; the ijazah half; the ijazah
+// «مستحقاتي», the teacher's own share as `teacher.dues.get` answers it, a tab of the Teacher's bar
+// (T198). Two totals on top, held and paid; one row per part (a recitation package; the ijazah half; the ijazah
 // rest; a close's release), each with its amount and its state: held, with when it falls due in the
 // account's zone «if no complaint is opened» (with no date yet, the dispute window's hours as
 // `teacher.dues.get` read them: «بعد آخر حصة بـ 72 ساعة»), or waiting for an open complaint; due,
@@ -10,15 +10,14 @@
 // the screen draws none. Amounts are the server's, formatted only (`formatPounds`).
 import type { TeacherDuesDeduction, TeacherDuesRelease } from '@ijazah/contracts';
 import { type Piasters, piasters } from '@ijazah/money';
-import { router } from 'expo-router';
 import { View } from 'react-native';
 
 import {
+  AppHeader,
   Badge,
   EmptyState,
   List,
   ListRow,
-  NavHeader,
   Skeleton,
   Stats,
   Text,
@@ -110,12 +109,8 @@ export function TeacherDues() {
   const dues = read.data;
   return (
     <StackScreen
-      header={
-        <NavHeader
-          title={t('money.dues.title')}
-          back={{ kind: 'back', onPress: () => router.back() }}
-        />
-      }
+      // T198 (the owner's (a) to lane A2's Q4, 2026-12-13): a tab root, so no back arrow.
+      header={<AppHeader title={t('money.dues.title')} />}
     >
       {dues === undefined ? (
         <NotLoaded

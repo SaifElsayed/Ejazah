@@ -83,8 +83,18 @@ import {
 import { directionalIcons, type IconName } from '../icons';
 import type { Accessible, IconSpec, Tone } from './types';
 
-// The phone's own drawings (002:T198, T199); the panel draws none of them.
-const DRAWN = ['logo-mark', 'logo-mark-knockout', 'split', 'users3', 'cards'] as const;
+// The phone's own drawings (002:T198, T199, and the tab bar's drawn forms, the owner's answer of
+// 2026-12-13); the panel draws none of them.
+const DRAWN = [
+  'logo-mark',
+  'logo-mark-knockout',
+  'split',
+  'users3',
+  'cards',
+  'tab-user',
+  'tab-search',
+  'tab-clock',
+] as const;
 type Drawn = (typeof DRAWN)[number];
 const drawn: ReadonlySet<IconName> = new Set<IconName>(DRAWN);
 const isDrawn = (name: IconName): name is Drawn => drawn.has(name);

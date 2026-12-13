@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { describe, expect, it } from '@jest/globals';
+import { processColor } from 'react-native';
 
 import { iconNames } from '../icons';
 import { colour, inBothDirections, nodesOf } from './__tests__/harness';
@@ -13,6 +14,7 @@ import {
   DrawnGlyph,
   drawnIcons,
   drawnMarkup,
+  type DrawnName,
   KNOCKOUT_PATH,
   MARK_PATH,
   MARK_VIEW_BOX,
@@ -80,9 +82,10 @@ const MOCK_UP = {
 
 describe('the drawn icons (T198)', () => {
   it('are in the registry as the mock-up draws them, and the phone draws the same', () => {
-    expect(drawnIcons).toEqual(['split', 'users3', 'cards']);
+    const three = ['split', 'users3', 'cards'] as const;
+    expect(drawnIcons).toEqual(expect.arrayContaining([...three]));
     expect(iconNames).toEqual(expect.arrayContaining([...drawnIcons]));
-    for (const name of drawnIcons) {
+    for (const name of three) {
       expect(drawnMarkup(name)).toBe(MOCK_UP[name]);
       expect(registry[name]).toBe(MOCK_UP[name]);
     }
@@ -128,6 +131,88 @@ describe('the drawn icons (T198)', () => {
           fill: colour('light', 'primary'),
         });
         expect(nodesOf(rendered).filter((node) => node.type === 'RNSVGRect')).toHaveLength(6);
+      },
+    );
+  });
+});
+
+// The owner's answer of 2026-12-13 (lane A2's Q3 (b)): the tab bar's filled forms of `clock`,
+// `search` and `user` are drawn, with their inner lines cut out, as the mock-up draws them (`FI` in
+// docs/design/redesign/app.js): one drawing each, outlined when inactive and filled when active.
+// The mock-up draws each filled part again as its edge (`FIc`), so a cut never eats the outline.
+const TAB_FORMS = {
+  'tab-user':
+    '<circle class="f" cx="12" cy="8" r="4"/><path class="f" d="M4 21a8 8 0 0 1 16 0z"/>',
+  'tab-search':
+    '<circle class="f" cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/><path class="cut" d="M8 10.5a3.2 3.2 0 0 1 2.8-2.9"/>',
+  'tab-clock': '<circle class="f" cx="12" cy="12" r="9"/><path class="cut" d="M12 7v5l3 2"/>',
+} as const;
+const TAB_FORM_NAMES = Object.keys(TAB_FORMS) as (keyof typeof TAB_FORMS)[];
+
+/** The mock-up's `FIc`: the drawing, then each filled part again with the class `edge`. */
+const withEdges = (drawing: string) =>
+  drawing +
+  (drawing.match(/<[^>]*class="f"[^>]*>/g) ?? [])
+    .map((part) => part.replace('class="f"', 'class="edge"'))
+    .join('');
+
+/** A colour as react-native-svg hands it to the native part; `none` is no brush. */
+const brush = (hex: string) => ({ type: 0, payload: processColor(hex) });
+
+const drawnTab = (name: DrawnName, filled: boolean) => (
+  <DrawnGlyph
+    name={name}
+    size={24}
+    strokeWidth={1.75}
+    color={filled ? 'primary' : 'text-muted'}
+    filled={filled}
+    knock="surface-raised"
+  />
+);
+
+describe("the tab bar's filled forms (the owner's answer, 2026-12-13)", () => {
+  it('are in the registry as the mock-up draws them, edges included, and the phone draws the same', () => {
+    expect(drawnIcons).toEqual(expect.arrayContaining(TAB_FORM_NAMES));
+    expect(iconNames).toEqual(expect.arrayContaining(TAB_FORM_NAMES));
+    for (const name of TAB_FORM_NAMES) {
+      expect(drawnMarkup(name)).toBe(withEdges(TAB_FORMS[name]));
+      expect(registry[name]).toBe(withEdges(TAB_FORMS[name]));
+    }
+  });
+
+  it('filled: the inner lines are cut out in the surface behind, the edge drawn again over them', async () => {
+    await inBothDirections(
+      () => drawnTab('tab-clock', true),
+      (rendered) => {
+        const [face, edge] = nodesOf(rendered).filter((node) => node.type === 'RNSVGCircle');
+        expect(face?.props['fill']).toEqual(brush(colour('light', 'primary')));
+        expect(edge?.props['fill']).toBeNull();
+        const hands = nodesOf(rendered).find(
+          (node) => node.type === 'RNSVGPath' && node.props['d'] === 'M12 7v5l3 2',
+        );
+        expect(hands?.props).toMatchObject({
+          fill: null,
+          stroke: brush(colour('light', 'surface-raised')),
+        });
+      },
+    );
+  });
+
+  it('outlined: every line in its colour, nothing filled', async () => {
+    await inBothDirections(
+      () => drawnTab('tab-search', false),
+      (rendered) => {
+        const svg = nodesOf(rendered).find((node) => node.type === 'RNSVGSvgView');
+        expect(svg?.props).toMatchObject({ stroke: colour('light', 'text-muted'), fill: 'none' });
+        const lens = nodesOf(rendered).find((node) => node.type === 'RNSVGCircle');
+        expect(lens?.props['fill']).toBeNull();
+        const glint = nodesOf(rendered).find(
+          (node) => node.type === 'RNSVGPath' && node.props['d'] === 'M8 10.5a3.2 3.2 0 0 1 2.8-2.9',
+        );
+        expect(glint?.props).toMatchObject({
+          fill: null,
+          stroke: brush(colour('light', 'text-muted')),
+        });
       },
     );
   });

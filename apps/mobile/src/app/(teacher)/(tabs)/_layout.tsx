@@ -2,7 +2,8 @@
 // (ADR 0030 D1): home («اليوم»), then «طلابي», the times, «مستحقاتي» and «حسابي», as the mock-up names
 // them; «الباقات» keeps its route and moves inside «حسابي» with T211. The tab roots of this phase
 // hold no state, so the active one renders in a Slot; the top inset is drawn here once for every
-// tab root. T058: an approved teacher who has not yet
+// tab root. The times and «حسابي» are the tab bar's drawn forms (the owner's answer of 2026-12-13).
+// T058: an approved teacher who has not yet
 // seen `ApplicationApproved` is sent to it once (FR-152), from here, where an approval lands.
 import { Slot, useSegments } from 'expo-router';
 import { View } from 'react-native';
@@ -28,7 +29,7 @@ export default function TabsLayout() {
     {
       route: '/(teacher)/(tabs)/availability',
       label: t('teacher.tabs.availability'),
-      icon: { name: 'clock' as const },
+      icon: { name: 'tab-clock' as const },
     },
     {
       route: '/(teacher)/(tabs)/dues',
@@ -38,7 +39,7 @@ export default function TabsLayout() {
     {
       route: '/(teacher)/(tabs)/account',
       label: t('teacher.tabs.account'),
-      icon: { name: 'user' as const },
+      icon: { name: 'tab-user' as const },
     },
   ];
   return (

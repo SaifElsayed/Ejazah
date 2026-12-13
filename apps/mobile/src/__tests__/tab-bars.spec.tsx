@@ -4,10 +4,11 @@
 // moves inside «حسابي» with T211). Home is the first, drawn as the logo's mark.
 import { describe, expect, it, jest } from '@jest/globals';
 import { fireEvent, screen } from '@testing-library/react-native';
+import { processColor } from 'react-native';
 
 import StudentTabs from '../app/(student)/(tabs)/_layout';
 import TeacherTabs from '../app/(teacher)/(tabs)/_layout';
-import { renderIn, unmarked } from '../design/primitives/__tests__/harness';
+import { colour, renderIn, unmarked } from '../design/primitives/__tests__/harness';
 
 const mockNavigate = jest.fn();
 let mockSegments: string[] = [];
@@ -44,5 +45,55 @@ describe('the tab bars', () => {
     expect(named()).toEqual(['اليوم', 'طلابي', 'مواعيدي', 'مستحقاتي', 'حسابي']);
     await fireEvent.press(screen.getByRole('tab', { name: /مستحقاتي/ }));
     expect(mockNavigate).toHaveBeenCalledWith('/(teacher)/(tabs)/dues');
+  });
+
+  // The owner's answer of 2026-12-13 (lane A2's Q3 (b)): clock, search and user are drawn, one
+  // drawing each: the active tab fills it green with its inner lines cut out in the capsule's
+  // surface, the others outline it grey.
+  interface Element {
+    readonly type: unknown;
+    readonly props: Record<string, unknown>;
+    readonly children: readonly (Element | string)[];
+  }
+  const under = (tab: unknown): Element[] => {
+    const element = tab as Element;
+    return [
+      element,
+      ...element.children.flatMap((child) => (typeof child === 'string' ? [] : under(child))),
+    ];
+  };
+  const part = (tab: unknown, type: string, d?: string) =>
+    under(tab).find((node) => node.type === type && (d === undefined || node.props['d'] === d));
+  const tab = (name: RegExp) => screen.getByRole('tab', { name });
+  const brush = (token: 'primary' | 'text-muted' | 'surface-raised') => ({
+    type: 0,
+    payload: processColor(colour('light', token)),
+  });
+
+  it("fills the Teacher's active clock with its hands cut out, and outlines «حسابي»", async () => {
+    mockSegments = ['(teacher)', '(tabs)', 'availability'];
+    await renderIn('rtl', <TeacherTabs />);
+    const clock = tab(/مواعيدي/);
+    expect(part(clock, 'RNSVGCircle')?.props['fill']).toEqual(brush('primary'));
+    expect(part(clock, 'RNSVGPath', 'M12 7v5l3 2')?.props['stroke']).toEqual(
+      brush('surface-raised'),
+    );
+    const account = tab(/حسابي/);
+    expect(part(account, 'RNSVGPath', 'M4 21a8 8 0 0 1 16 0z')?.props['fill']).toBeNull();
+    expect(part(account, 'RNSVGSvgView')?.props['stroke']).toBe(colour('light', 'text-muted'));
+  });
+
+  it("fills the Student's active user and outlines the search with its glint", async () => {
+    mockSegments = ['(student)', '(tabs)', 'account'];
+    await renderIn('rtl', <StudentTabs />);
+    const user = tab(/حسابي/);
+    expect(part(user, 'RNSVGPath', 'M4 21a8 8 0 0 1 16 0z')?.props['fill']).toEqual(
+      brush('primary'),
+    );
+    const search = tab(/استكشف/);
+    expect(part(search, 'RNSVGCircle')?.props['fill']).toBeNull();
+    expect(part(search, 'RNSVGPath', 'M8 10.5a3.2 3.2 0 0 1 2.8-2.9')?.props['stroke']).toEqual(
+      brush('text-muted'),
+    );
   });
 });
