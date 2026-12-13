@@ -129,3 +129,27 @@ describe('the colours', () => {
     expect(keys('palette')).toEqual(['green', 'gold', 'neutral', 'orange', 'red', 'google']);
   });
 });
+
+// R1 T202 (ADR 0030 D4: a value of the mock-up reaches the app only through the tokens; lane G1's
+// Q2): the numbers of frame «الدخول: النقلة عند الضغط على البريد». The welcome's logo leaves
+// (`wtL`, `wtF`, `wtY`): it rises 117 and shrinks to 0.56 over 490 ms, the words gone by 350 ms and
+// the ways in by 210 ms of it, on (0.3, 0, 0.2, 1). The email sign-in's fields come in (`wtBf`,
+// `wtBf2`, `wtBf3`): each rises 16 over 770 ms, 70 ms after the one before, on (0.2, 0.6, 0.3, 1).
+// The generator writes a curve only from `easing`, so the two curves are there.
+describe('the motion of the sign-in (T202)', () => {
+  it('gives the logo’s departure its rise, scale, durations and curve', () => {
+    expect(token('motion.leave-rise')).toBe('117px');
+    expect(token('motion.leave-scale')).toBe('0.56');
+    expect(token('motion.leave-duration')).toBe('490ms');
+    expect(token('motion.leave-words-gone')).toBe('350ms');
+    expect(token('motion.leave-ways-gone')).toBe('210ms');
+    expect(token('easing.leave')).toBe('cubic-bezier(0.3, 0, 0.2, 1)');
+  });
+
+  it('gives the sign-in’s fields their rise, duration, stagger and curve', () => {
+    expect(token('motion.rise-distance')).toBe('16px');
+    expect(token('motion.rise-duration')).toBe('770ms');
+    expect(token('motion.rise-stagger')).toBe('70ms');
+    expect(token('easing.rise')).toBe('cubic-bezier(0.2, 0.6, 0.3, 1)');
+  });
+});

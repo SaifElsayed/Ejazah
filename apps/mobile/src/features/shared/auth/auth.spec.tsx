@@ -13,7 +13,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { addSeconds } from '@ijazah/time';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
-import { AccessibilityInfo, Animated, Platform } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, Platform } from 'react-native';
 
 import {
   colour,
@@ -508,6 +508,70 @@ describe('EmailSignIn', () => {
     await renderIn('rtl', <EmailSignIn />);
     const signIn = screen.getByRole('button', { name: ar('auth.emailSignIn.signIn') });
     expect(await liftedBy(signIn, 300)).toBe(300);
+  });
+
+  // R1 T202 (lane G1's Q3; frame «الدخول: النقلة عند الضغط على البريد», keyframes `wtBf`, `wtBf2`,
+  // `wtBf3`): as the page fades in, the email field, the password field and the forgotten-password
+  // link each rise 16 into place over 770 ms, 70 ms after the one before, on (0.2, 0.6, 0.3, 1).
+  // With reduce-motion on, nothing moves.
+  describe('the fields rise as the page appears (T202)', () => {
+    const pieces = () =>
+      ['sign-in-rise-0', 'sign-in-rise-1', 'sign-in-rise-2'].map((id) => screen.getByTestId(id));
+    /** Holds each animation until `run` is called, so the start is read before the end. */
+    const appears = (reduced: boolean) => {
+      jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(reduced);
+      const held: (() => void)[] = [];
+      const timing = jest.spyOn(Animated, 'timing').mockImplementation((value, config) => ({
+        start: (done) => {
+          held.push(() => {
+            (value as Animated.Value).setValue(config.toValue as number);
+            done?.({ finished: true });
+          });
+        },
+        stop: () => undefined,
+        reset: () => undefined,
+      }));
+      return { timing, run: () => held.forEach((end) => end()) };
+    };
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('rises each piece 16 into place, 70 ms after the one before, over 770 ms', async () => {
+      const { timing, run } = appears(false);
+      await renderIn('rtl', <EmailSignIn />);
+      await waitFor(() => expect(timing).toHaveBeenCalledTimes(3));
+      for (const piece of pieces()) {
+        expect(styleOf(piece)).toMatchObject({ transform: [{ translateY: 16 }] });
+      }
+      expect(timing.mock.calls.map(([, config]) => config)).toEqual(
+        [0, 70, 140].map((delay) =>
+          expect.objectContaining({ toValue: 1, duration: 770, delay, useNativeDriver: true }),
+        ),
+      );
+      const curve = Easing.bezier(0.2, 0.6, 0.3, 1);
+      for (const [, config] of timing.mock.calls) {
+        expect(config.easing?.(0.4)).toBeCloseTo(curve(0.4), 6);
+      }
+      await act(async () => run());
+      for (const piece of pieces()) {
+        expect(styleOf(piece)).toMatchObject({ transform: [{ translateY: 0 }] });
+      }
+    });
+
+    it('with reduce-motion on, moves nothing: each piece stands in place at once', async () => {
+      const { timing } = appears(true);
+      await renderIn('rtl', <EmailSignIn />);
+      await waitFor(() =>
+        expect(styleOf(screen.getByTestId('sign-in-rise-2'))).toMatchObject({
+          transform: [{ translateY: 0 }],
+        }),
+      );
+      for (const piece of pieces()) {
+        expect(styleOf(piece)).toMatchObject({ transform: [{ translateY: 0 }] });
+      }
+      expect(timing).not.toHaveBeenCalled();
+    });
   });
 
   it('leads to the forgotten password and to a new account', async () => {

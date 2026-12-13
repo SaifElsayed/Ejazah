@@ -20,12 +20,7 @@ import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
-import {
-  BANNED_ROUTE,
-  ONBOARDING_RESTART_PROBLEM,
-  type SignInProvider,
-  useAuthApi,
-} from '../api';
+import { BANNED_ROUTE, ONBOARDING_RESTART_PROBLEM, type SignInProvider, useAuthApi } from '../api';
 import { devSignInEnabled } from '../dev-sign-in';
 
 export function Welcome() {
@@ -135,14 +130,16 @@ export function Welcome() {
 
 // The frame's keyframes: the logo (`wtL`) rises 117 and shrinks to 0.56, where the next page's
 // header would hold it, and fades, from 30 % to 37 % of a 7 s loop (490 ms) on (0.3, 0, 0.2, 1); the
-// words (`wtF`) are gone by 350 ms and the ways in (`wtY`) by 210 ms of it.
+// words (`wtF`) are gone by 350 ms and the ways in (`wtY`) by 210 ms of it. R1 T202 (ADR 0030 D4;
+// lane G1's Q2): the numbers are the tokens' `motion.leave-*` and `easing.leave`.
+const { motion, easing } = tokens;
 const DEPARTURE = {
-  ms: 490,
-  rise: -117,
-  scale: 0.56,
-  easing: [0.3, 0, 0.2, 1],
-  wordsGone: 350 / 490,
-  waysGone: 210 / 490,
+  ms: motion['leave-duration'],
+  rise: -motion['leave-rise'],
+  scale: motion['leave-scale'],
+  easing: easing.leave,
+  wordsGone: motion['leave-words-gone'] / motion['leave-duration'],
+  waysGone: motion['leave-ways-gone'] / motion['leave-duration'],
 } as const;
 
 /**
