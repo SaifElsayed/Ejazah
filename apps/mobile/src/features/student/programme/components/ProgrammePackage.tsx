@@ -6,6 +6,9 @@
 // while the student's free assessment on the track is available (FR-745; the conflict check's §2.8).
 // 006:T030 (SRS DEC-116, FR-761; Q-p4 (a)): a package the student may book again with no assessment
 // (`bookAgainOpen`) shows no assessment fee and reads no free allowance.
+// 006:T050's R2 frame «حجز حلقة التقييم مجانًا» (`sfree`; the owner's «موافق» on the second review,
+// 2026-12-13): the fee as «رسوم التقييم: {المبلغ}», and «مجانًا» beside it while the free assessment is
+// open, in place of the badge.
 import type { DiscoveryProgrammePackage } from '@ijazah/contracts';
 import { piasters } from '@ijazah/money';
 import { View } from 'react-native';
@@ -69,7 +72,11 @@ export function ProgrammePackage({
           <Text variant="caption" tone="muted">
             {t('programme.student.profile.fee', { fee: pounds(item.assessmentPrice_piasters) })}
           </Text>
-          {free ? <Badge label={t('student.freeAssessment.free')} tone="success" /> : null}
+          {free ? (
+            <Text variant="caption" weight="bold" tone="success">
+              {t('programme.student.profile.free')}
+            </Text>
+          ) : null}
         </View>
       )}
     </Card>

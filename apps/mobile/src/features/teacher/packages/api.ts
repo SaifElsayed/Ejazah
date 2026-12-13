@@ -12,6 +12,7 @@ import type {
   PackageTrack,
   SessionLengthMinutes,
 } from '@ijazah/contracts';
+import { type Piasters, piasters } from '@ijazah/money';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 
@@ -40,20 +41,30 @@ export function useTeacherShareRate(): number | undefined {
 
 /**
  * 003:T113 (SRS DEC-88): the other teachers' average price per session on the editor's track and
- * length, in piasters. Undefined while unread, and when fewer than three teachers have one: the
- * editor then draws no average.
+ * length. 003:T143 (the owner's C5 (أ), 2026-12-13): `unread` while the answer is awaited (or failed),
+ * `none` when it came with none (fewer than three other teachers), else `read` with the amount in
+ * piasters.
  */
+export type AveragePrice =
+  | { readonly state: 'unread' }
+  | { readonly state: 'none' }
+  | { readonly state: 'read'; readonly average_piasters: Piasters };
+
 export function useAveragePrice(
   track: PackageTrack,
   sessionDurationMinutes: SessionLengthMinutes,
-): number | undefined {
+): AveragePrice {
   const { client } = useApi();
-  return useQuery({
+  const read = useQuery({
     queryKey: [...PACKAGES_QUERY_KEY, 'averagePrice', track, sessionDurationMinutes],
     queryFn: () =>
       client.api.teacher.packages.averagePrice.query({ track, sessionDurationMinutes }),
     select: (answer) => answer.averagePerSession_piasters,
-  }).data;
+  });
+  if (!read.isSuccess) return { state: 'unread' };
+  return read.data === undefined
+    ? { state: 'none' }
+    : { state: 'read', average_piasters: piasters(read.data) };
 }
 
 export function usePackages() {

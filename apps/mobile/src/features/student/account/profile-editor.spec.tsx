@@ -3,6 +3,8 @@
 // `account.updateProfile`; the photo is picked from the gallery or the camera (T193) and uploaded at
 // once through `POST /uploads/photos`, the avatar showing the link the upload answers; the date of birth and the
 // gender are shown locked, with the support hint, and no input of either is ever sent.
+// R2 T210 (SRS DEC-134; frame «الملف الشخصي»): the editor holds the photo and the name, with
+// «يراه معلموك.» under it; the date of birth and the gender moved to «إعدادات الحساب».
 import type { MeOutput } from '@ijazah/contracts';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -84,7 +86,7 @@ beforeEach(async () => {
 });
 
 describe('StudentProfileEditor', () => {
-  it('draws the name to edit, and the date of birth and the gender locked', async () => {
+  it('draws the photo and the name to edit, and neither the birth date nor the gender (R2 T210)', async () => {
     await inBothDirections(withAccount(), (_rendered, direction) => {
       expect(screen.getByText(said(direction, 'student.profile.title'))).toBeTruthy();
       expect(
@@ -93,13 +95,10 @@ describe('StudentProfileEditor', () => {
       const name = screen.getByLabelText(said(direction, 'student.profile.name'));
       expect(name.props.value).toBe('أمل حسن');
       expect(name.props.editable).not.toBe(false);
-      const birth = screen.getByLabelText(said(direction, 'student.profile.birthDate'));
-      expect(birth.props.value).toBe(direction === 'rtl' ? '12 مارس 2004' : 'March 12, 2004');
-      expect(birth.props.editable).toBe(false);
-      const gender = screen.getByLabelText(said(direction, 'account.gender'));
-      expect(gender.props.value).toBe(said(direction, 'account.genders.female'));
-      expect(gender.props.editable).toBe(false);
-      expect(screen.getAllByText(said(direction, 'student.profile.lockedHint'))).toHaveLength(2);
+      expect(screen.getByText(said(direction, 'student.profile.nameSeen'))).toBeTruthy();
+      expect(screen.queryByLabelText(said(direction, 'student.profile.birthDate'))).toBeNull();
+      expect(screen.queryByLabelText(said(direction, 'account.gender'))).toBeNull();
+      expect(screen.queryByText(said(direction, 'student.profile.lockedHint'))).toBeNull();
       // The certificate name is entered at the first ijazah request, a later phase (R-HONEST).
       expect(screen.queryByText(said(direction, 'student.profile.nameHint'))).toBeNull();
     });

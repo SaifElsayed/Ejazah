@@ -197,8 +197,11 @@ describe('Availability', () => {
         expect(slotButton(direction, TUE_DISABLED)).toBeTruthy();
       },
     );
+    // 003:T143 (rule d): the shared banner leads to the payout by its link «حساب الاستلام».
     await renderIn('rtl', withQueries(() => <Availability />)());
-    await fireEvent.press(await screen.findByText(ar('teacher.availability.lockedBanner')));
+    await fireEvent.press(
+      await screen.findByRole('link', { name: ar('teacher.packages.lockedLink') }),
+    );
     expect(mockNavigate).toHaveBeenCalledWith('/(teacher)/payout');
   });
 

@@ -11,6 +11,7 @@ export const iconNames = [
   'chevron-right',
   'chevron-left',
   'arrow-left',
+  'arrow-up',
   'eye',
   'clock',
   'book',

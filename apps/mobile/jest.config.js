@@ -47,6 +47,8 @@ module.exports = {
   moduleNameMapper: {
     '^lucide-react-native$': require.resolve('lucide-react-native', { paths: [__dirname] }),
   },
+  // T213: Reanimated and Worklets load their web builds (jest.resolver.js says why).
+  resolver: '<rootDir>/jest.resolver.js',
   // T138: the native modules every spec needs mocked (NetInfo).
   setupFiles: ['<rootDir>/jest.setup.js'],
   testMatch: ['<rootDir>/src/**/*.spec.ts?(x)'],

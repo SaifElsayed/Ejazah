@@ -3,12 +3,21 @@
 // student's zone; a ready one opens through `certificates.link` in the browser; one being prepared
 // reads «قيد الإعداد» and a revoked one «مسحوبة», and neither opens. A link refused `revoked` or
 // `not_ready` says so and reads the list again. With none, the tab's empty state.
+//
+// R2 T210 (the owner's A1 (أ); frames «إجازاتي», «إجازاتي فارغة», «إجازاتي: إجازة مسحوبة»): «إجازاتي»
+// is a page pushed from «حسابي» now, so its header goes back; a revoked ijazah reads «مسحوبة» in red
+// (DEC-130); with none, the empty state sits under the same header, leading to «اشتراكاتي».
 import type { CertificateItem, MeOutput } from '@ijazah/contracts';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
 
-import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
+import {
+  colour,
+  inBothDirections,
+  renderIn,
+  styleOf,
+} from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
@@ -20,7 +29,13 @@ let mockApi = fakeApi();
 jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
 const mockNavigate = jest.fn();
 jest.mock('expo-router', () => ({
-  router: { navigate: (route: unknown) => mockNavigate(route), push: jest.fn(), back: jest.fn() },
+  router: {
+    navigate: (route: unknown) => mockNavigate(route),
+    replace: (route: unknown) => mockNavigate(route),
+    push: jest.fn(),
+    back: () => mockNavigate('back'),
+    canGoBack: () => false,
+  },
 }));
 const mockOpenBrowser = jest.fn(async (_url: string) => ({ type: 'opened' }));
 jest.mock('expo-web-browser', () => ({
@@ -120,8 +135,39 @@ describe('Certificates (T020, FR-607)', () => {
       expect(screen.getByText(said(direction, 'student.credentials.view'))).toBeTruthy();
       expect(screen.getByText(said(direction, 'student.credentials.preparing'))).toBeTruthy();
       expect(screen.getByText(said(direction, 'status.ijazah.revoked'))).toBeTruthy();
-      // Only the ready one can be opened.
-      expect(screen.getAllByRole('button')).toHaveLength(1);
+      // Only the ready one can be opened; the other button is the header's back.
+      expect(
+        screen
+          .getAllByRole('button')
+          .filter(
+            (button) => button.props['accessibilityLabel'] !== said(direction, 'common.a11y.back'),
+          ),
+      ).toHaveLength(1);
+    });
+  });
+
+  it('is a pushed page: its header names it and goes back to «حسابي» (R2 T210)', async () => {
+    await inBothDirections(ui, async (_rendered, direction) => {
+      await screen.findByText(said(direction, 'student.credentials.view'));
+      expect(
+        screen.getByRole('header', { name: said(direction, 'student.credentials.title') }),
+      ).toBeTruthy();
+      await fireEvent.press(
+        screen.getByRole('button', { name: said(direction, 'common.a11y.back') }),
+      );
+    });
+    expect(mockNavigate.mock.calls).toEqual([
+      ['/(student)/(tabs)/account'],
+      ['/(student)/(tabs)/account'],
+    ]);
+  });
+
+  it('draws «مسحوبة» in red, and «قيد الإعداد» in the neutral tone (R2 T210, DEC-130)', async () => {
+    await inBothDirections(ui, async (_rendered, direction) => {
+      const revoked = await screen.findByText(said(direction, 'status.ijazah.revoked'));
+      expect(styleOf(revoked)['color']).toBe(colour('light', 'danger'));
+      const preparing = screen.getByText(said(direction, 'student.credentials.preparing'));
+      expect(styleOf(preparing)['color']).not.toBe(colour('light', 'danger'));
     });
   });
 
@@ -169,13 +215,21 @@ describe('Certificates (T020, FR-607)', () => {
     }
   });
 
-  it('with none: the tab’s empty state', async () => {
+  it('with none: the empty state under the page’s header, leading to «اشتراكاتي» (R2 T210)', async () => {
     list.mockResolvedValue({ items: [] });
     await inBothDirections(ui, async (_rendered, direction) => {
       expect(
         await screen.findByText(said(direction, 'student.credentials.empty.title')),
       ).toBeTruthy();
+      expect(screen.getByText(said(direction, 'student.credentials.empty.text'))).toBeTruthy();
+      expect(
+        screen.getByRole('button', { name: said(direction, 'common.a11y.back') }),
+      ).toBeTruthy();
+      await fireEvent.press(
+        screen.getByRole('button', { name: said(direction, 'student.credentials.empty.action') }),
+      );
     });
+    expect(mockNavigate).toHaveBeenCalledWith('/(student)/(tabs)/enrollments');
   });
 
   it('a failed read on opening: the retry state', async () => {

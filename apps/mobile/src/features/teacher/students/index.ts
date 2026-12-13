@@ -4,7 +4,8 @@
 export { enrollmentQueryKey, studentsQueryKey } from './api';
 export { SessionStatusBadge } from './components/Badges';
 export { openEnrollment } from './components/StudentList';
-export { TeacherEnrollment } from './screens/TeacherEnrollment';
+// 003:T140 B2 (the owner's (ب) of 2026-12-13): «كل الحلقات» and a past session's page, for its route.
+export { TeacherEnrollment, TeacherEnrollmentSessions } from './screens/TeacherEnrollment';
 export { TeacherStudents } from './screens/TeacherStudents';
 export { TeacherStudentsEmpty } from './screens/TeacherStudentsEmpty';
 export { TeacherStudentsEnded } from './screens/TeacherStudentsEnded';

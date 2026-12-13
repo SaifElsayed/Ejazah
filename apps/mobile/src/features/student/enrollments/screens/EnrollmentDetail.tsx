@@ -30,6 +30,14 @@
 // 006:T043 round 4 (Q-f1, Q-f4, Q-f5; owner-decisions §H 63): a programme's weekly times from
 // `programme.timeRequests.get` in place of the one weekly line, with the swap on a confirmed one
 // (`EnrollmentTimes`); their count N gives the student's offer its months split (`ProgrammePanel`).
+// 003:T140 (SRS DEC-134; FR-390, FR-392 as amended; Q2 (a); the notes items 20, 21, 23 → 50و, 50ط, 56):
+// the redesigned details, the layout the teacher's shares (`shared/enrollment-details`): the counts
+// give way to one bar «{n} من {m}»; the two buttons «المحادثة» and «تغيير الموعد», the latter opening
+// what develop offers (the next session's cancellation request on its page; on a confirmed programme
+// the weekly times with their swap, shown in the card without it); at most 4 upcoming sessions and
+// «كل الحلقات», each session by its day, never its stored number. The postpone button is gone (T138
+// draws today's entry under the two buttons while its switch is on).
+// `EnrollmentSessions` is «كل الحلقات» and, with a `session`, a past session that took place.
 import type { EnrollmentsGetOutput, ListedSession } from '@ijazah/contracts';
 import { cityOf } from '@ijazah/time/cities';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -40,10 +48,9 @@ import {
   Avatar,
   Badge,
   Card,
-  List,
   ListRow,
   NavHeader,
-  Section,
+  Progress,
   Text,
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
@@ -51,11 +58,19 @@ import { useLocale, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { useFormatters, weekdayIn } from '../../../../lib/formatters';
 import { initialsOf } from '../../../shared/account';
-import { PostponePanel, PostponementLine } from '../../../shared/postponement';
+import { chatReachable } from '../../../shared/chat';
+import {
+  AllSessions,
+  DetailButtons,
+  enrollmentProgress,
+  PastSession,
+  UpcomingSessions,
+} from '../../../shared/enrollment-details';
+import { PostponementLine } from '../../../shared/postponement';
 import { useAskForPush } from '../../../shared/push';
 import { StackScreen } from '../../../shared/screen';
 import { LoadError, NotLoaded, OfflineNotice } from '../../../shared/states';
-import { ChatEntry } from '../../chat';
+import { STUDENT_CHAT_ROUTE } from '../../chat/api';
 import { PayReminder, ProgrammePanel } from '../../programme';
 import { RemedyStatusLine } from '../../remedies';
 import { STUDENT_PRE_SESSION_ROUTE } from '../../sessions/api';
@@ -66,16 +81,19 @@ import { ComplaintPanel } from '../components/ComplaintPanel';
 import { ConfirmingNotice } from '../components/ConfirmingNotice';
 import { EnrollmentTimes } from '../components/EnrollmentTimes';
 import { EndedByAdmin } from '../components/EndedByAdmin';
-import { EnrollmentStatusBadge, PackageLine, SessionCounts } from '../components/EnrollmentCard';
+import { EnrollmentStatusBadge, PackageLine } from '../components/EnrollmentCard';
 import { IjazahRequestPanel } from '../components/IjazahRequestPanel';
 import { NextMonthSection } from '../components/NextMonthSection';
 import { PendingOrderBadge } from '../components/PendingOrderBadge';
-import { SessionWhen, zonesOf } from '../components/SessionWhen';
+import { SessionWhen, useSessionTime, zonesOf } from '../components/SessionWhen';
 import { TimeRequestCard } from '../components/TimeRequestCard';
 import { useConfirmingSchedule, useScheduledRead } from '../confirming';
 import { useOrderStates } from '../order-state';
 import { useTimeRequest } from '../time-requests';
 import { NOT_HELD_AGREED, SESSION_STATUS } from '../status';
+
+/** 003:T140: «كل الحلقات», and a past session's page with its `session`. */
+export const STUDENT_SESSIONS_ROUTE = '/(student)/enrollments/[id]/sessions';
 
 /** The route's `id`, or '' when the link carries none. */
 function useEnrollmentParam(): string {
@@ -154,20 +172,79 @@ export function EnrollmentDetail() {
           <NextMonthSection enrollmentId={shown.enrollmentId} zone={zone} />
         </>
       ) : null}
+      <Buttons enrollment={shown} zone={zone} />
+      <UpcomingSessions
+        sessions={shown.sessions}
+        next={shown.next}
+        renderRow={(session) => (
+          <SessionRow
+            key={session.sessionId}
+            enrollmentId={shown.enrollmentId}
+            session={session}
+            zone={zone}
+          />
+        )}
+        onAll={() =>
+          router.push({ pathname: STUDENT_SESSIONS_ROUTE, params: { id: shown.enrollmentId } })
+        }
+      />
       <IjazahRequestPanel enrollment={shown} />
       <ComplaintPanel enrollment={shown} />
-      <PostponePanel enrollment={shown} />
-      <ChatEntry enrollmentId={shown.enrollmentId} status={shown.status} />
-      {shown.sessions.length === 0 ? null : (
-        <Section title={t('student.enrollmentDetail.sessions')}>
-          <List>
-            {shown.sessions.map((session) => (
-              <SessionRow key={session.sessionId} session={session} zone={zone} />
-            ))}
-          </List>
-        </Section>
-      )}
     </StackScreen>
+  );
+}
+
+/**
+ * «المحادثة» while the chat is reached, and «تغيير الموعد» on a confirmed enrollment not paused: the
+ * next session's cancellation request and, on a programme, the weekly times with their swap.
+ */
+function Buttons({
+  enrollment,
+  zone,
+}: {
+  readonly enrollment: EnrollmentsGetOutput;
+  readonly zone: string;
+}) {
+  const timeOf = useSessionTime();
+  const { next } = enrollment;
+  const confirmed = enrollment.status === 'confirmed' && enrollment.paused !== true;
+  return (
+    <DetailButtons
+      onChat={
+        chatReachable(enrollment.status)
+          ? () =>
+              router.push({ pathname: STUDENT_CHAT_ROUTE, params: { id: enrollment.enrollmentId } })
+          : undefined
+      }
+      change={{
+        ...(confirmed && next !== undefined
+          ? {
+              cancelOne: {
+                when: timeOf(next, zone),
+                onPress: () =>
+                  router.push({
+                    pathname: STUDENT_PRE_SESSION_ROUTE,
+                    params: { id: next.sessionId },
+                  }),
+              },
+            }
+          : {}),
+        ...(confirmed && enrollment.programme !== undefined
+          ? {
+              weekly: (
+                <EnrollmentTimes
+                  enrollmentId={enrollment.enrollmentId}
+                  zone={zone}
+                  teacherZone={(next ?? enrollment.last)?.timezone}
+                  sessions={enrollment.sessions}
+                  swappable
+                  fallback={null}
+                />
+              ),
+            }
+          : {}),
+      }}
+    />
   );
 }
 
@@ -185,6 +262,11 @@ function Overview({
   const format = useFormatters();
   const partyName = usePartyName();
   const { last } = enrollment;
+  const progress = enrollmentProgress(
+    enrollment.sessions,
+    enrollment.summary.sessionCount,
+    enrollment.next,
+  );
   // The weekly time is the slot's, read on the next session, else the last.
   const weekly = enrollment.next ?? last;
   const weeklyLine =
@@ -225,20 +307,19 @@ function Overview({
           zone={zone}
           teacherZone={weekly?.timezone}
           sessions={enrollment.sessions}
-          swappable={enrollment.status === 'confirmed'}
+          swappable={false}
           fallback={weeklyLine}
         />
       )}
-      {last === undefined ? null : (
-        <Text variant="callout">
-          {t('student.enrollmentDetail.progressUntil', {
-            done: enrollment.completed,
-            total: enrollment.summary.sessionCount,
-            date: format.date(last.startsAt, zone),
-          })}
-        </Text>
+      {progress === null ? null : (
+        <View style={{ gap: tokens.space['2'] }}>
+          <Text variant="caption" tone="muted">
+            {t('common.format.progress', { done: progress.n, total: progress.m })}
+          </Text>
+          {/* B3: the design's one bar (`prog`), «{n} من {m}» above it. */}
+          <Progress done={progress.n} total={progress.m} segments={false} />
+        </View>
       )}
-      <SessionCounts item={enrollment} />
     </Card>
   );
 }
@@ -264,21 +345,25 @@ function ProgrammePart({
   );
 }
 
-/** «الجلسة {n} · {date}», its time in both zones, and its status's badge. */
-function SessionRow({ session, zone }: { readonly session: ListedSession; readonly zone: string }) {
+/**
+ * A session by its day and time in both zones (never its stored number), its status's badge and its
+ * lines; one that took place opens its past page, every other its session's page.
+ */
+function SessionRow({
+  enrollmentId,
+  session,
+  zone,
+}: {
+  readonly enrollmentId: string;
+  readonly session: ListedSession;
+  readonly zone: string;
+}) {
   const t = useT();
-  const format = useFormatters();
   const badge = session.notHeldAgreed === true ? NOT_HELD_AGREED : SESSION_STATUS[session.status];
   return (
     <ListRow
       label={
         <View style={{ gap: tokens.space['1'] }}>
-          <Text weight="medium">
-            {t('student.enrollmentDetail.session.labelled', {
-              n: session.sequenceNumber,
-              date: format.date(session.startsAt, zone),
-            })}
-          </Text>
           <SessionWhen session={session} zone={zone} />
           {session.pendingCancellation ? (
             <Text variant="caption" tone="warning">
@@ -291,8 +376,94 @@ function SessionRow({ session, zone }: { readonly session: ListedSession; readon
       }
       trailing={<Badge label={t(badge.label)} tone={badge.tone} />}
       onPress={() =>
-        router.push({ pathname: STUDENT_PRE_SESSION_ROUTE, params: { id: session.sessionId } })
+        tookPlace(session)
+          ? router.push({
+              pathname: STUDENT_SESSIONS_ROUTE,
+              params: { id: enrollmentId, session: session.sessionId },
+            })
+          : router.push({ pathname: STUDENT_PRE_SESSION_ROUTE, params: { id: session.sessionId } })
       }
+    />
+  );
+}
+
+/** A session that took place («تمت»), which opens its past page. */
+function tookPlace(session: ListedSession): boolean {
+  return session.status === 'done' && session.notHeldAgreed !== true;
+}
+
+/**
+ * 003:T140: «كل الحلقات» («القادمة», «السابقة»), and with the route's `session`, that past session's
+ * page: «تمت», its length, the time attended and when the window to object closed.
+ */
+export function EnrollmentSessions() {
+  const t = useT();
+  const enrollmentId = useEnrollmentParam();
+  const params = useLocalSearchParams<{ session?: string }>();
+  const me = useMe();
+  const enrollment = useEnrollment(enrollmentId, false);
+  const zone = me.data?.timezone;
+  const asked = typeof params.session === 'string' ? params.session : undefined;
+  const past = enrollment.data?.sessions.find(
+    (session) => session.sessionId === asked && tookPlace(session),
+  );
+  const header = (
+    <NavHeader
+      title={t(
+        asked === undefined
+          ? 'common.enrollmentDetails.allSessions'
+          : 'common.enrollmentDetails.pastSession',
+      )}
+      back={{ kind: 'back', onPress: () => router.back() }}
+    />
+  );
+  if (enrollment.data === undefined || zone === undefined || (asked !== undefined && !past)) {
+    return (
+      <StackScreen header={header}>
+        <NotLoaded
+          failed={
+            enrollment.isError ||
+            me.isError ||
+            enrollmentId === '' ||
+            (enrollment.data !== undefined && asked !== undefined)
+          }
+          error={enrollment.error ?? me.error}
+          onRetry={() => {
+            void enrollment.refetch();
+            if (me.isError) void me.refetch();
+          }}
+        />
+      </StackScreen>
+    );
+  }
+  if (past !== undefined) {
+    const badge = SESSION_STATUS[past.status];
+    return (
+      <StackScreen header={header}>
+        <PastSession
+          session={past}
+          zone={zone}
+          when={<SessionWhen session={past} zone={zone} />}
+          badge={<Badge label={t(badge.label)} tone={badge.tone} />}
+          minutes={enrollment.data.summary.sessionDurationMinutes}
+        />
+      </StackScreen>
+    );
+  }
+  const shown = enrollment.data;
+  return (
+    <AllSessions
+      header={header}
+      sessions={shown.sessions}
+      next={shown.next}
+      renderRow={(session) => (
+        <SessionRow
+          key={session.sessionId}
+          enrollmentId={shown.enrollmentId}
+          session={session}
+          zone={zone}
+        />
+      )}
     />
   );
 }

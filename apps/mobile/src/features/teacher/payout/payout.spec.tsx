@@ -3,6 +3,10 @@
 // the provisional details on a development build and is not drawn on a release build; pending,
 // `PayoutSetup`; verified, `PayoutVerified`; rejected, `PayoutRejected` with the gateway's reason as
 // plain text (a generic line when none came) and the support line from the public configuration.
+//
+// R2 T211 (frames «حساب الاستلام: البداية», «… قيد التحقق», «تم التحقق من حساب الاستلام», «حساب
+// الاستلام مرفوض»): each state as its frame draws it, the words read in drawing order: the hero
+// (icon, title, line), then the rows, then the note; the verified screen leads to «باقاتي».
 import { payoutDetails } from '@ijazah/contracts';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -16,6 +20,19 @@ import { formatDate, formatWeekdayDate } from '../../../lib/formatters';
 import { apiError, fakeApi } from '../../shared/__tests__/api-double';
 import { Payout, PayoutChange } from './index';
 import { PROVISIONAL_PAYOUT_DETAILS } from './provisional';
+
+/** The keys' words (or, as `{ text }`, words as written) appear in this order on the screen. */
+function inOrder(
+  direction: 'rtl' | 'ltr',
+  keys: readonly (MessageKey | { readonly text: string })[],
+) {
+  const drawn = JSON.stringify(screen.toJSON());
+  const at = keys.map((key) =>
+    drawn.indexOf(typeof key === 'string' ? said(direction, key) : key.text),
+  );
+  expect(at.every((index) => index >= 0)).toBe(true);
+  expect([...at].sort((a, b) => a - b)).toEqual(at);
+}
 
 let mockApi = fakeApi();
 jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
@@ -118,6 +135,16 @@ describe('PayoutStart', () => {
             name: said(direction, 'teacher.payout.start.continueToGateway'),
           }),
         ).toBeTruthy();
+        // R2 T211: the hero's heading, then the note that the teacher stays hidden until verified.
+        expect(
+          screen.getByRole('header', { name: said(direction, 'teacher.payout.start.heading') }),
+        ).toBeTruthy();
+        inOrder(direction, [
+          'teacher.payout.start.heading',
+          'teacher.payout.start.lede',
+          'teacher.payout.honest.setupNote',
+          'teacher.payout.start.continueToGateway',
+        ]);
       },
     );
   });
@@ -220,6 +247,20 @@ describe('PayoutSetup', () => {
           ),
         ).toBeTruthy();
         expect(screen.getByText(said(direction, 'teacher.payout.honest.setupNote'))).toBeTruthy();
+        // R2 T211: the hero, then the account's row with its badge, then the note.
+        expect(
+          screen.getByRole('header', {
+            name: said(direction, 'teacher.payout.setup.verifyingTitle'),
+          }),
+        ).toBeTruthy();
+        inOrder(direction, [
+          'teacher.payout.setup.verifyingTitle',
+          'teacher.payout.honest.setupVerifying',
+          'teacher.payout.setup.newBankAccount',
+          'status.payout.verifying',
+          'teacher.payout.honest.setupNote',
+          'teacher.payout.setup.change',
+        ]);
         // FR-193: the teacher is told they stay hidden until the gateway verifies (B15 review, 1).
         expect(said(direction, 'teacher.payout.honest.setupNote')).toMatch(
           direction === 'rtl' ? /لن تظهر للطلاب/ : /not be visible to students/,
@@ -235,7 +276,7 @@ describe('PayoutSetup', () => {
 });
 
 describe('PayoutVerified', () => {
-  it('says the account is verified, when, and leads to today; the Phase 2 rows wait', async () => {
+  it('says the account is verified, when, and leads to «باقاتي» and to today (R2 T211)', async () => {
     payout({ state: 'verified', configuredAt: CONFIGURED, verifiedAt: VERIFIED });
     await inBothDirections(
       withQueries(() => <Payout />),
@@ -260,14 +301,27 @@ describe('PayoutVerified', () => {
         expect(
           screen.queryByText(said(direction, 'teacher.payout.verified.weeklySlots')),
         ).toBeNull();
-        expect(
-          screen.queryByText(said(direction, 'teacher.payout.verified.reviewPackages')),
-        ).toBeNull();
+        // «حساب الاستلام» is inside the title too; its row is found above by its date.
+        inOrder(direction, [
+          'teacher.payout.verified.title',
+          'teacher.payout.honest.verifiedLede',
+          {
+            text: said(direction, 'teacher.payout.verified.verifiedOn', {
+              date: formatDate(VERIFIED, 'Africa/Cairo', direction === 'rtl' ? 'ar' : 'en'),
+            }),
+          },
+          'teacher.payout.verified.reviewPackages',
+          'teacher.payout.verified.toToday',
+        ]);
       },
     );
     await renderIn('rtl', withQueries(() => <Payout />)());
     await fireEvent.press(
-      await screen.findByRole('button', { name: ar('teacher.payout.verified.toToday') }),
+      await screen.findByRole('button', { name: ar('teacher.payout.verified.reviewPackages') }),
+    );
+    expect(mockNavigate).toHaveBeenCalledWith('/(teacher)/(tabs)/packages');
+    await fireEvent.press(
+      screen.getByRole('button', { name: ar('teacher.payout.verified.toToday') }),
     );
     expect(mockNavigate).toHaveBeenCalledWith('/(teacher)/(tabs)');
     await fireEvent.press(screen.getByText(ar('teacher.payout.verified.payoutAccount')));
@@ -295,6 +349,25 @@ describe('PayoutRejected', () => {
         ).toBeNull();
         expect(screen.getByText(said(direction, 'teacher.payout.rejected.tipName'))).toBeTruthy();
         expect(screen.getByText(said(direction, 'teacher.payout.rejected.tipNumber'))).toBeTruthy();
+        // R2 T211: the hero, «السبب» with the reason, «قبل المحاولة» with the tips, then the action.
+        expect(
+          screen.getByRole('header', { name: said(direction, 'teacher.payout.rejected.heading') }),
+        ).toBeTruthy();
+        expect(
+          screen.getByRole('header', {
+            name: said(direction, 'teacher.payout.rejected.reasonLabel'),
+          }),
+        ).toBeTruthy();
+        inOrder(direction, [
+          'teacher.payout.rejected.heading',
+          'teacher.payout.rejected.lede',
+          'teacher.payout.rejected.reasonLabel',
+          { text: REASON },
+          'teacher.payout.rejected.tipsTitle',
+          'teacher.payout.rejected.tipName',
+          'teacher.payout.rejected.tipNumber',
+          'teacher.payout.rejected.tryAgain',
+        ]);
         expect(
           await screen.findByText(
             said(direction, 'teacher.payout.rejected.supportNote', {

@@ -35,3 +35,15 @@ jest.mock('@expo-google-fonts/inter/700Bold', () => ({ Inter_700Bold: 'Inter_700
 jest.mock('@expo-google-fonts/amiri-quran/400Regular', () => ({
   AmiriQuran_400Regular: 'AmiriQuran_400Regular.ttf',
 }));
+
+// T213: Gesture Handler's native module, which the drag's gestures need; its own Jest setup, as its
+// documentation says (the gestures are driven in specs by `react-native-gesture-handler/jest-utils`).
+require('react-native-gesture-handler/jestSetup');
+// T213 (Q2 (أ), 2026-12-13): Gesture Handler asks Worklets for its UI runtime once as it loads; the
+// web build Worklets runs in the test run refuses that one call, so it answers with a stand-in, as
+// Worklets' own Jest mock does (`react-native-worklets/src/mock.ts`). The rest is the real build.
+jest.mock('react-native-worklets', () => ({
+  __esModule: true,
+  ...jest.requireActual('react-native-worklets'),
+  getUIRuntimeHolder: () => ({}),
+}));

@@ -5,14 +5,15 @@
 import type { EnrollmentsGetOutput, ListedSession, MeOutput } from '@ijazah/contracts';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, screen } from '@testing-library/react-native';
+import { cleanup, fireEvent, screen } from '@testing-library/react-native';
 
 import { inBothDirections } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
 import { fakeApi } from '../../shared/__tests__/api-double';
-import { EnrollmentDetail } from '../enrollments';
+// 003:T140: the sessions owing a remedy are past ones, drawn under «كل الحلقات» › «السابقة».
+import { EnrollmentSessions } from '../enrollments/screens/EnrollmentDetail';
 import { remedyRowKey } from './index';
 
 let mockApi = fakeApi();
@@ -96,7 +97,7 @@ const ROW_WORDS: readonly MessageKey[] = [
 let queries: QueryClient;
 const ui = () => (
   <QueryClientProvider client={queries}>
-    <EnrollmentDetail />
+    <EnrollmentSessions />
   </QueryClientProvider>
 );
 
@@ -120,25 +121,37 @@ const DRAWN = { timeout: 10_000 } as const;
 const CASE_MILLISECONDS = 30_000;
 
 describe('EnrollmentDetail: each session’s remedy (FR-495)', () => {
-  it('draws each remedy status once on its session’s row, in the student’s words', async () => {
-    mockApi.api.enrollments.get.query.mockResolvedValue(detail);
-    await inBothDirections(ui, async (_rendered, direction) => {
-      expect(await screen.findByText('الشيخ أحمد', {}, DRAWN)).toBeTruthy();
-      for (const key of ROW_WORDS)
-        expect(screen.getAllByText(said(direction, key))).toHaveLength(1);
-    });
-  }, CASE_MILLISECONDS);
+  it(
+    'draws each remedy status once on its session’s row, in the student’s words',
+    async () => {
+      mockApi.api.enrollments.get.query.mockResolvedValue(detail);
+      await inBothDirections(ui, async (_rendered, direction) => {
+        await fireEvent.press(
+          await screen.findByText(said(direction, 'common.enrollmentDetails.past'), {}, DRAWN),
+        );
+        for (const key of ROW_WORDS)
+          expect(screen.getAllByText(said(direction, key))).toHaveLength(1);
+      });
+    },
+    CASE_MILLISECONDS,
+  );
 
-  it('draws no remedy line for a session with none', async () => {
-    mockApi.api.enrollments.get.query.mockResolvedValue({
-      ...detail,
-      sessions: sessions.map(({ remedyStatus: _none, ...plain }) => plain),
-    });
-    await inBothDirections(ui, async (_rendered, direction) => {
-      expect(await screen.findByText('الشيخ أحمد', {}, DRAWN)).toBeTruthy();
-      for (const key of ROW_WORDS) expect(screen.queryByText(said(direction, key))).toBeNull();
-    });
-  }, CASE_MILLISECONDS);
+  it(
+    'draws no remedy line for a session with none',
+    async () => {
+      mockApi.api.enrollments.get.query.mockResolvedValue({
+        ...detail,
+        sessions: sessions.map(({ remedyStatus: _none, ...plain }) => plain),
+      });
+      await inBothDirections(ui, async (_rendered, direction) => {
+        await fireEvent.press(
+          await screen.findByText(said(direction, 'common.enrollmentDetails.past'), {}, DRAWN),
+        );
+        for (const key of ROW_WORDS) expect(screen.queryByText(said(direction, key))).toBeNull();
+      });
+    },
+    CASE_MILLISECONDS,
+  );
 
   it('names a row only for the statuses the lists answer, nothing for any other', () => {
     expect(REMEDIES.map((status) => remedyRowKey(status)?.key)).toEqual(ROW_WORDS);

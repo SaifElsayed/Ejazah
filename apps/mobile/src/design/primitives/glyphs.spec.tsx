@@ -10,6 +10,7 @@ import { processColor } from 'react-native';
 
 import { iconNames } from '../icons';
 import { colour, inBothDirections, nodesOf } from './__tests__/harness';
+import { Icon } from './Icon';
 import {
   DrawnGlyph,
   drawnIcons,
@@ -262,6 +263,25 @@ describe("the tab bar's filled forms (the owner's answer, 2026-12-13)", () => {
           fill: brush(colour('light', 'text-muted')),
           stroke: null,
         });
+      },
+    );
+  });
+});
+
+// R2 T211 (the owner's «موافق» on the second review, 2026-12-13): `arrow-up`, the chat's send, joins
+// the registry as Lucide draws it, and the phone draws the registry's paths, in its colour.
+describe('arrow-up (R2 T211)', () => {
+  it('is in the registry as Lucide draws it, and the phone draws the same paths', async () => {
+    expect(iconNames).toContain('arrow-up');
+    const paths = [...(registry['arrow-up'] ?? '').matchAll(/ d="([^"]+)"/g)].map((m) => m[1]);
+    expect(paths).toEqual(['m5 12 7-7 7 7', 'M12 19V5']);
+    await inBothDirections(
+      () => <Icon name="arrow-up" tone="primary" />,
+      (rendered) => {
+        const drawn = nodesOf(rendered).filter((node) => node.type === 'RNSVGPath');
+        expect(drawn.map((node) => node.props['d'])).toEqual(paths);
+        const svg = nodesOf(rendered).find((node) => node.type === 'RNSVGSvgView');
+        expect(svg?.props).toMatchObject({ stroke: colour('light', 'primary') });
       },
     );
   });

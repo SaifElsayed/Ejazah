@@ -77,3 +77,43 @@ export type ShareReleaseState = z.infer<typeof shareReleaseState>;
 export type TeacherDuesRelease = z.infer<typeof teacherDuesRelease>;
 export type TeacherDuesDeduction = z.infer<typeof teacherDuesDeduction>;
 export type TeacherDuesGetOutput = z.infer<typeof teacherDuesGetOutput>;
+
+// ---------------------------------------------------------------------------------------------
+// 003:T142 (FR-419; SRS DEC-134, DEC-89 as amended): «وصلك», the teacher's paid releases newest
+// first, 20 a load, read in pages of their own (`teacher.dues.paid`); `teacher.dues.get` is
+// unchanged. Additive (R-API-9).
+
+/** «وصلك» a load at a time (DEC-134: summary pages a fixed few, full pages 20; code constants). */
+export const TEACHER_DUES_PAID_PAGE_SIZE = 20;
+
+/**
+ * The page's cursor, opaque to the phone: the server's own encoding of the last row's paid instant
+ * and id, so the order is stable on ties (paid date, then id, newest first).
+ */
+export const teacherDuesPaidCursor = z
+  .string()
+  .min(1)
+  .max(128)
+  .regex(/^[A-Za-z0-9_-]+$/);
+
+/** No cursor, the first page; nothing else, so no teacher or student is named (the caller's own). */
+export const teacherDuesPaidInput = z.object({ cursor: teacherDuesPaidCursor.optional() }).strict();
+
+/** One paid release: its part, its amount and when it was paid; no order line, no student. */
+export const teacherDuesPaidItem = z
+  .object({
+    part: shareReleaseMilestone,
+    amount_piasters: amountPiasters,
+    paidAt: z.iso.datetime(),
+  })
+  .strict();
+
+/** A page, newest first; `nextCursor` while more follow. */
+export const teacherDuesPaidOutput = z.object({
+  items: z.array(teacherDuesPaidItem).max(TEACHER_DUES_PAID_PAGE_SIZE),
+  nextCursor: teacherDuesPaidCursor.optional(),
+});
+
+export type TeacherDuesPaidInput = z.infer<typeof teacherDuesPaidInput>;
+export type TeacherDuesPaidItem = z.infer<typeof teacherDuesPaidItem>;
+export type TeacherDuesPaidOutput = z.infer<typeof teacherDuesPaidOutput>;

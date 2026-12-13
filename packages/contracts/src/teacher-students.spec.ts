@@ -258,3 +258,13 @@ describe('006:T020: a programme’s enrollment on the teacher’s reads (Q-3 (a)
     expect(teacherStudentItem.parse(item)).not.toHaveProperty('programme');
   });
 });
+
+// 003:T140 (SRS DEC-134; FR-391 as amended): the teacher's detail answers a listed session's attended
+// time as the student's does (`listedSession.attendedSeconds`, enrollments.spec.ts); additive.
+describe('003:T140: a session’s attended time on the teacher’s detail (FR-391)', () => {
+  it('answers attendedSeconds on a session of the teacher’s detail', () => {
+    const attended = { ...session, status: 'done', attendedSeconds: 2700 };
+    const detail = { ...item, sessions: [attended], ijazahRequest: null };
+    expect(teacherStudentsGetOutput.parse(detail).sessions[0]?.attendedSeconds).toBe(2700);
+  });
+});

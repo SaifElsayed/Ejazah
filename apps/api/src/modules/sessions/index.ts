@@ -81,7 +81,8 @@ export {
 // 003:T105 (Q-B1-4 (a)): each make-up's original, beside `sessionsOfEnrollments`, for payments'
 // valuing of a delivered make-up as the session it makes up.
 export { makeupOriginsAmong } from './sessions.repository.js';
-export { type SessionProgress, sessionProgress } from './progress.js';
+// 003:T140 B5: the one rule a session counts by, for booking's lists' `counts`.
+export { sessionConsumed, type SessionProgress, sessionProgress } from './progress.js';
 
 /**
  * T004 of specs/004-sessions (`003:T059`, FR-AUTH-14's confirmed part; R-313): an enrollment's

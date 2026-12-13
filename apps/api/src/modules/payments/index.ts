@@ -24,6 +24,8 @@ import type {
   ProgrammePayInput,
   ProgrammeRenewInput,
   TeacherDuesGetOutput,
+  TeacherDuesPaidInput,
+  TeacherDuesPaidOutput,
 } from '@ijazah/contracts';
 // 003:T110: the case's amount, the monitor's third read.
 import type { PaymentsCaseAmountOutput } from '@ijazah/contracts/admin';
@@ -424,6 +426,8 @@ export {
 /** The teacher's read, on a transaction of its own (`AppServices.teacherDues`). */
 export interface TeacherDues {
   get(teacherUserId: string): Promise<TeacherDuesGetOutput>;
+  /** 003:T142: «وصلك», the teacher's paid releases newest first, a page after `input.cursor`. */
+  paid(teacherUserId: string, input: TeacherDuesPaidInput): Promise<TeacherDuesPaidOutput>;
 }
 
 /** Both surfaces' payouts over the process's client, settings, idempotency, cipher and log. */
@@ -455,6 +459,8 @@ export function createPayoutServices({
     },
     teacher: {
       get: (teacherUserId) => transactions.run((tx) => payouts.teacherDues(tx, teacherUserId)),
+      paid: (teacherUserId, input) =>
+        transactions.run((tx) => payouts.teacherDuesPaid(tx, teacherUserId, input)),
     },
   };
 }

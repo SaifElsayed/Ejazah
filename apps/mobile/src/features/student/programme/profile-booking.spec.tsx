@@ -22,11 +22,11 @@ import { type MessageKey, type MessageValues, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
 import {
-  formatDate,
   formatPounds,
   formatTime,
   formatWallClock,
   formatWeekday,
+  formatWeekdayDate,
 } from '../../../lib/formatters';
 import { fakeApi } from '../../shared/__tests__/api-double';
 import { BookingSheet } from '../booking';
@@ -208,13 +208,14 @@ describe('the profile’s programme card (FR-704)', () => {
           said(direction, 'programme.student.profile.fee', { fee: pounds(direction, 30_000) }),
         ),
       ).toBeNull();
-      expect(screen.queryByText(said(direction, 'student.freeAssessment.free'))).toBeNull();
+      expect(screen.queryByText(said(direction, 'programme.student.profile.free'))).toBeNull();
     });
     expect(mockApi.api.booking.assessment.freeStatus.query).not.toHaveBeenCalled();
   });
 
   // 006:T030 (B-FA; SRS DEC-115, FR-745; the conflict check's §2.8): «مجاني» beside the fee while the
-  // student's free assessment on the package's track is available; nothing while it is not.
+  // student's free assessment on the package's track is available; nothing while it is not. 006:T050's
+  // R2 frame «حجز حلقة التقييم مجانًا» (rule d): the mark is the text «مجانًا».
   it('«مجاني» beside the fee while a free assessment of the track is available, read on its track', async () => {
     mockApi.api.booking.assessment.freeStatus.query.mockResolvedValue({
       state: 'available',
@@ -222,7 +223,9 @@ describe('the profile’s programme card (FR-704)', () => {
       until: null,
     });
     await inBothDirections(profile, async (_rendered, direction) => {
-      expect(await screen.findByText(said(direction, 'student.freeAssessment.free'))).toBeTruthy();
+      expect(
+        await screen.findByText(said(direction, 'programme.student.profile.free')),
+      ).toBeTruthy();
     });
     expect(mockApi.api.booking.assessment.freeStatus.query).toHaveBeenCalledWith({
       track: 'ijazah_track',
@@ -240,7 +243,7 @@ describe('the profile’s programme card (FR-704)', () => {
       await waitFor(() =>
         expect(mockApi.api.booking.assessment.freeStatus.query).toHaveBeenCalled(),
       );
-      expect(screen.queryByText(said('rtl', 'student.freeAssessment.free'))).toBeNull();
+      expect(screen.queryByText(said('rtl', 'programme.student.profile.free'))).toBeNull();
     },
   );
 
@@ -292,10 +295,16 @@ describe('the assessment’s booking (FR-701)', () => {
       expect(
         screen.getByText(said(direction, 'programme.student.booking.upTo', { minutes: 45 })),
       ).toBeTruthy();
+      // 003:T141 (rule d): the assessment's day and time are the fixed summary's (50ب9).
       expect(
         screen.getByText(
-          said(direction, 'programme.student.booking.assessmentAt', {
-            date: formatDate(thursday.firstSession.startsAt, TEACHER_ZONE, localeOf(direction)),
+          said(direction, 'student.booking.summary.assessment', {
+            perWeek: said(direction, 'student.booking.summary.perWeek', { count: 1 }),
+            date: formatWeekdayDate(
+              thursday.firstSession.startsAt,
+              TEACHER_ZONE,
+              localeOf(direction),
+            ),
             time: formatTime(thursday.firstSession.startsAt, TEACHER_ZONE, localeOf(direction)),
           }),
         ),
@@ -321,6 +330,10 @@ describe('the assessment’s booking (FR-701)', () => {
       slotIds: [monday.slotId],
       idempotencyKey: 'hold-key-1',
     });
-    expect(mockNavigate).toHaveBeenCalledWith('/(student)/checkout');
+    // 003:T141 (rule d): a paid assessment's checkout, which draws the line on its fee.
+    expect(mockNavigate).toHaveBeenCalledWith({
+      pathname: '/(student)/checkout',
+      params: { assessment: '1' },
+    });
   });
 });

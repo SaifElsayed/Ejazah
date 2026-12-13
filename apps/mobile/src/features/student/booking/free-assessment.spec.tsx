@@ -349,7 +349,13 @@ describe('booking free (FR-743)', () => {
     await fireEvent.press(
       screen.getByRole('button', { name: ar('student.booking.continueToPayment') }),
     );
-    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/(student)/checkout'));
+    // 003:T141 (rule d): a paid assessment's checkout, which draws the line on its fee.
+    await waitFor(() =>
+      expect(mockNavigate).toHaveBeenCalledWith({
+        pathname: '/(student)/checkout',
+        params: { assessment: '1' },
+      }),
+    );
     const holdKeys = mockApi.api.checkout.hold.mutate.mock.calls.map(
       ([input]) => (input as { idempotencyKey: string }).idempotencyKey,
     );

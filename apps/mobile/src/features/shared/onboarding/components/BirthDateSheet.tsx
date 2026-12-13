@@ -5,9 +5,9 @@
 // and `latest`, and a day the new month or year lacks moves to its last (`birth-date.ts`); Done
 // hands the date back, closing keeps nothing.
 import { useRef, useState } from 'react';
-import { ScrollView, type ScrollViewInstance, View } from 'react-native';
+import { type ScrollViewInstance, View } from 'react-native';
 
-import { Button, List, ListRow, Sheet } from '../../../../design/primitives';
+import { Button, List, ListRow, Sheet, SheetScrollView } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useFormatters } from '../../../../lib/formatters';
@@ -88,7 +88,7 @@ function Column({
   return (
     <View style={{ flex: wide ? 2 : 1, minWidth: 0 }}>
       <List header={label}>
-        <ScrollView ref={scroller} style={{ maxHeight: tokens.size['media-preview'] }}>
+        <SheetScrollView ref={scroller} style={{ maxHeight: tokens.size['media-preview'] }}>
           {options.map((option) => (
             <View
               key={option.value}
@@ -110,7 +110,7 @@ function Column({
               />
             </View>
           ))}
-        </ScrollView>
+        </SheetScrollView>
       </List>
     </View>
   );

@@ -6,6 +6,8 @@
 // shown locked with «للتغيير تواصل مع الدعم.», and no input of either exists. The board's name hint
 // speaks of the certificate name at the first ijazah request, a later phase, so it is left out
 // (R-HONEST; the key stays in the catalogue).
+// R2 T210 (SRS DEC-134; frame «الملف الشخصي»; the design notes' item 28): the editor holds the photo
+// and the name, «يراه معلموك.» under it; the date of birth and the gender moved to «إعدادات الحساب».
 import { displayName as displayNameSchema } from '@ijazah/contracts';
 import { useState } from 'react';
 
@@ -13,7 +15,6 @@ import { ActionBar, Banner, Button, Field, Input, NavHeader } from '../../../../
 import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
-import { useFormatters } from '../../../../lib/formatters';
 import { AccountLoading, initialsOf, ProfilePhoto } from '../../../shared/account';
 import { StackScreen } from '../../../shared/screen';
 import { NotLoaded } from '../../../shared/states';
@@ -23,7 +24,6 @@ import { leaveToAccount } from '../navigation';
 export function StudentProfileEditor() {
   const t = useT();
   const me = useMe();
-  const format = useFormatters();
   const actions = useProfileActions();
   const [name, setName] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -94,26 +94,11 @@ export function StudentProfileEditor() {
             onUploading={setUploading}
             onFailure={setFailure}
           />
-          <Field label={t('student.profile.name')}>
+          <Field label={t('student.profile.name')} hint={t('student.profile.nameSeen')}>
             <Input value={typed} onChangeText={setName} />
-          </Field>
-          <Field label={t('student.profile.birthDate')} hint={t('student.profile.lockedHint')}>
-            <Input value={format.calendarDate(account.dateOfBirth)} onChangeText={noop} disabled />
-          </Field>
-          <Field label={t('account.gender')} hint={t('student.profile.lockedHint')}>
-            <Input
-              value={t(
-                account.gender === 'female' ? 'account.genders.female' : 'account.genders.male',
-              )}
-              onChangeText={noop}
-              disabled
-            />
           </Field>
         </>
       )}
     </StackScreen>
   );
 }
-
-/** A locked field takes no text. */
-function noop(): void {}

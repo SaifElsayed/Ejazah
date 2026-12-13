@@ -18,7 +18,12 @@ import {
   monthStartOf,
   type PayoutsStore,
 } from './payouts.service.js';
-import type { CheckedRelease, ReleaseRow, ShareOrderRow } from './share-release.repository.js';
+import type {
+  CheckedRelease,
+  PaidReleaseRow,
+  ReleaseRow,
+  ShareOrderRow,
+} from './share-release.repository.js';
 import type { ReleaseEnrollment } from './share-release.rules.js';
 
 const id = (n: number) => `0199d0a0-0000-7000-8000-${String(n).padStart(12, '0')}`;
@@ -142,6 +147,27 @@ const written: ReleaseRow[] = [
   },
 ];
 
+/** 003:T142: a fake of `paidReleasesOf` over `rows`, ordered and paged as the query is. */
+function paidOf(
+  rows: readonly ReleaseRow[],
+  teacherUserId: string,
+  after: { readonly markedAt: Date; readonly id: string } | undefined,
+): PaidReleaseRow[] {
+  return rows
+    .flatMap((row) =>
+      row.teacherUserId === teacherUserId && row.markedAt !== null
+        ? [{ ...row, markedAt: row.markedAt }]
+        : [],
+    )
+    .sort((a, b) => b.markedAt.getTime() - a.markedAt.getTime() || (a.id < b.id ? 1 : -1))
+    .filter(
+      (row) =>
+        after === undefined ||
+        row.markedAt.getTime() < after.markedAt.getTime() ||
+        (row.markedAt.getTime() === after.markedAt.getTime() && row.id < after.id),
+    );
+}
+
 function store(overrides: Partial<PayoutsStore> = {}): {
   readonly store: PayoutsStore;
   readonly marks: unknown[];
@@ -191,6 +217,9 @@ function store(overrides: Partial<PayoutsStore> = {}): {
         .slice(0, take),
     releasesAfter: async (_tx, after, take) =>
       written.filter((row) => after === undefined || row.id > after).slice(0, take),
+    // 003:T142: the caller's marked releases, newest paid first, then by id, after the cursor's pair.
+    paidReleasesOf: async (_tx, teacherUserId, { after, take }) =>
+      paidOf(written, teacherUserId, after).slice(0, take),
     namesOf: async (_tx, ids) => new Map(ids.map((one) => [one, `name-${one.slice(-3)}`])),
     payoutReferenceOf: async (_tx, teacherUserId) => (teacherUserId === T1 ? 'rcp_00001234' : null),
     // 006:T032 (rule d): the release with its cancel's instant, none cancelled here.
@@ -1124,5 +1153,120 @@ describe('payouts.addExcused and payouts.cancelExcused (006:T032, DEC-120)', () 
       replayed: true,
     });
     expect([added, cancels]).toEqual([[], []]);
+  });
+});
+
+// 003:T142 (FR-419; SRS DEC-134, DEC-89 as amended): «وصلك», the caller's paid releases newest
+// first, 20 a load, read through `paidReleasesOf` for the caller's own id; the cursor the service
+// writes names the last row's paid instant and id, so a page after it is stable on ties.
+describe('teacher.dues.paid: «وصلك», 20 a load (003:T142)', () => {
+  /** `count` releases of T1 marked paid, two to a day from 2026-11-01, ids ascending. */
+  const paidRows = (count: number): ReleaseRow[] =>
+    Array.from({ length: count }, (_, index) => ({
+      id: id(1000 + index),
+      enrollmentId: id(2000 + index),
+      teacherUserId: T1,
+      milestone: index % 2 === 0 ? 'recitation_end' : 'ijazah_half',
+      amount_piasters: piasters(100_000 + index),
+      dueAt: new Date('2026-10-13T10:00:00Z'),
+      markedAt: new Date(addDays(new Date('2026-11-01T09:00:00Z'), Math.floor(index / 2))),
+      refundTakenOff_piasters: piasters(0),
+    }));
+  const reading = (rows: readonly ReleaseRow[]) => {
+    const calls: unknown[] = [];
+    const run = payouts({
+      paidReleasesOf: async (_tx, teacherUserId, page) => {
+        calls.push({ teacherUserId, ...page });
+        return paidOf(rows, teacherUserId, page.after).slice(0, page.take);
+      },
+    });
+    return { ...run, calls };
+  };
+
+  it('answers his paid releases newest first, 20, and a cursor while more follow', async () => {
+    const rows = paidRows(25);
+    const { service, calls } = reading(rows);
+
+    const first = await service.teacherDuesPaid(tx, T1, {});
+
+    expect(calls).toEqual([{ teacherUserId: T1, take: 21 }]);
+    expect(first.items).toHaveLength(20);
+    expect(first.items[0]).toEqual({
+      part: 'recitation_end',
+      amount_piasters: 100_024,
+      paidAt: '2026-11-13T09:00:00.000Z',
+    });
+    // Two to a day: the later id first on a tie.
+    expect(first.items.slice(1, 3).map(({ amount_piasters }) => amount_piasters)).toEqual([
+      100_023, 100_022,
+    ]);
+    expect(first.nextCursor).toMatch(/^[A-Za-z0-9_-]+$/);
+  });
+
+  it('reads the page after its cursor, by the date then the id, and none after the last', async () => {
+    const rows = paidRows(25);
+    const { service, calls } = reading(rows);
+    const first = await service.teacherDuesPaid(tx, T1, {});
+
+    const second = await service.teacherDuesPaid(tx, T1, { cursor: first.nextCursor ?? '' });
+
+    expect(calls[1]).toEqual({
+      teacherUserId: T1,
+      take: 21,
+      after: { markedAt: new Date('2026-11-03T09:00:00Z'), id: id(1005) },
+    });
+    expect(second.items.map(({ amount_piasters }) => amount_piasters)).toEqual([
+      100_004, 100_003, 100_002, 100_001, 100_000,
+    ]);
+    expect(second).not.toHaveProperty('nextCursor');
+    const amounts = [...first.items, ...second.items].map(({ amount_piasters }) => amount_piasters);
+    expect(new Set(amounts).size).toBe(25);
+  });
+
+  it('answers a page of exactly 20 with no cursor, and none with nothing paid', async () => {
+    expect(await reading(paidRows(20)).service.teacherDuesPaid(tx, T1, {})).not.toHaveProperty(
+      'nextCursor',
+    );
+    expect(await reading([]).service.teacherDuesPaid(tx, T1, {})).toEqual({ items: [] });
+  });
+
+  it('asks for the caller’s own releases only, and drops another’s a read hands back', async () => {
+    const own = paidRows(2);
+    const other: ReleaseRow = { ...own[0]!, id: id(1999), teacherUserId: T2 };
+    const { service, calls } = reading([...own, other]);
+    const answer = await payouts({
+      paidReleasesOf: async () => [...paidOf(own, T1, undefined), { ...other, markedAt: NOW }],
+    }).service.teacherDuesPaid(tx, T1, {});
+
+    expect(answer.items).toHaveLength(2);
+    expect(JSON.stringify(answer)).not.toContain(id(1999));
+    await service.teacherDuesPaid(tx, T2, {});
+    expect(calls).toEqual([{ teacherUserId: T2, take: 21 }]);
+  });
+
+  it('carries no order, enrollment or student id and no name', async () => {
+    const text = JSON.stringify(await reading(paidRows(3)).service.teacherDuesPaid(tx, T1, {}));
+    for (const leak of [id(2000), id(1000), 'enrollmentId', 'student', 'name-', T1]) {
+      expect(text).not.toContain(leak);
+    }
+  });
+
+  it.each([
+    ['a cursor it did not write', 'bm90LWEtY3Vyc29y'],
+    ['a cursor of no date', Buffer.from(`never~${id(1000)}`).toString('base64url')],
+    ['a cursor of no id', Buffer.from('2026-11-03T09:00:00.000Z~x').toString('base64url')],
+  ])('refuses %s VALIDATION_FAILED, reading nothing, logged by ids', async (_case, cursor) => {
+    const { service, calls, lines } = reading(paidRows(3));
+
+    await expect(service.teacherDuesPaid(tx, T1, { cursor })).rejects.toMatchObject({
+      code: 'VALIDATION_FAILED',
+    });
+    expect(calls).toEqual([]);
+    expect(lines).toEqual([
+      [
+        { teacherUserId: T1, errorCode: 'VALIDATION_FAILED', reason: 'bad_cursor' },
+        expect.any(String),
+      ],
+    ]);
   });
 });

@@ -168,17 +168,20 @@ describe('the student’s lists draw a paused enrollment as «متوقف مؤق�
 
 describe('the student’s enrollment screen draws a paused enrollment as «متوقف مؤقتًا» (T074, FR-506)', () => {
   it.each<['confirmed' | 'cancelled']>([['confirmed'], ['cancelled']])(
-    'a paused %s enrollment: the paused word in place of its status’s, no session row, the counts kept',
+    // 003:T140: the counts gave way to the bar, drawn only once a session counts.
+    'a paused %s enrollment: the paused word in place of its status’s, no session row, no bar',
     async (status) => {
       mockApi.api.enrollments.get.query.mockResolvedValue(detailOf(pausedAs(status), []));
       await inBothDirections(within(<EnrollmentDetail />), async (_rendered, direction) => {
-        const locale = direction === 'rtl' ? 'ar' : 'en';
         expect(await screen.findByText(TEACHER)).toBeTruthy();
         expect(screen.getAllByText(said(direction, 'status.enrollment.paused'))).toHaveLength(1);
         expect(screen.queryByText(said(direction, STATUS_WORD[status]))).toBeNull();
-        expect(screen.queryByText(said(direction, 'student.enrollmentDetail.sessions'))).toBeNull();
-        expect(screen.getByText(formatNumber(3, locale))).toBeTruthy();
-        expect(screen.getByText(formatNumber(5, locale))).toBeTruthy();
+        expect(
+          screen.queryByRole('header', {
+            name: said(direction, 'common.enrollmentDetails.upcoming'),
+          }),
+        ).toBeNull();
+        expect(screen.queryByRole('progressbar')).toBeNull();
       });
     },
   );
@@ -188,7 +191,9 @@ describe('the student’s enrollment screen draws a paused enrollment as «مت�
     await inBothDirections(within(<EnrollmentDetail />), async (_rendered, direction) => {
       expect(await screen.findByText(TEACHER)).toBeTruthy();
       expect(screen.getByText(said(direction, 'status.enrollment.confirmed'))).toBeTruthy();
-      expect(screen.getByText(said(direction, 'student.enrollmentDetail.sessions'))).toBeTruthy();
+      expect(
+        screen.getByRole('header', { name: said(direction, 'common.enrollmentDetails.upcoming') }),
+      ).toBeTruthy();
       expect(screen.queryByText(said(direction, 'status.enrollment.paused'))).toBeNull();
     });
   });

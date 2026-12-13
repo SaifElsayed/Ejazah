@@ -11,10 +11,18 @@ import TeacherTabs from '../app/(teacher)/(tabs)/_layout';
 import { colour, renderIn, unmarked } from '../design/primitives/__tests__/harness';
 
 const mockNavigate = jest.fn();
-let mockSegments: string[] = [];
+let mockOpen = 'index';
+// R2 T213 (rule d): the layouts are a tab navigator now; here it holds the open route alone, and no
+// page is drawn, so only the bar draws. The open tab is the navigator's own (PR #173 r1 Major 1).
 jest.mock('expo-router', () => ({
-  Slot: () => null,
-  useSegments: () => mockSegments,
+  Navigator: Object.assign(({ children }: { children: unknown }) => children, {
+    useContext: () => ({
+      state: { index: 0, routes: [{ key: mockOpen, name: mockOpen }] },
+      descriptors: {},
+      navigation: {},
+    }),
+  }),
+  TabRouter: {},
   router: { navigate: (route: string) => mockNavigate(route) },
 }));
 // The tab layouts read the device's insets; none here (the physical keys are the library's).
@@ -30,7 +38,7 @@ const named = () =>
 
 describe('the tab bars', () => {
   it("draws the Student's four tabs, home first", async () => {
-    mockSegments = ['(student)', '(tabs)'];
+    mockOpen = 'index';
     await renderIn('rtl', <StudentTabs />);
     expect(named()).toEqual(['الرئيسية', 'استكشف', 'اشتراكاتي', 'حسابي']);
     expect(screen.getByRole('tab', { name: /الرئيسية/ }).props).toMatchObject({
@@ -39,7 +47,7 @@ describe('the tab bars', () => {
   });
 
   it("draws the Teacher's five tabs with «مستحقاتي», which opens the dues", async () => {
-    mockSegments = ['(teacher)', '(tabs)'];
+    mockOpen = 'index';
     mockNavigate.mockReset();
     await renderIn('rtl', <TeacherTabs />);
     expect(named()).toEqual(['اليوم', 'طلابي', 'مواعيدي', 'مستحقاتي', 'حسابي']);
@@ -49,7 +57,8 @@ describe('the tab bars', () => {
 
   // The owner's answer of 2026-12-13 (lane A2's Q3 (b)): clock, search and user are drawn, one
   // drawing each: the active tab fills it green with its inner lines cut out in the capsule's
-  // surface, the others outline it grey.
+  // surface, the others outline it grey. R2 T213 (FR-207, rule d): the cut lines take the pill's
+  // colour, the pill sitting under the active tab.
   interface Element {
     readonly type: unknown;
     readonly props: Record<string, unknown>;
@@ -65,18 +74,18 @@ describe('the tab bars', () => {
   const part = (tab: unknown, type: string, d?: string) =>
     under(tab).find((node) => node.type === type && (d === undefined || node.props['d'] === d));
   const tab = (name: RegExp) => screen.getByRole('tab', { name });
-  const brush = (token: 'primary' | 'text-muted' | 'surface-raised') => ({
+  const brush = (token: 'primary' | 'text-muted' | 'surface-strong') => ({
     type: 0,
     payload: processColor(colour('light', token)),
   });
 
   it("fills the Teacher's active clock with its hands cut out, and outlines «حسابي»", async () => {
-    mockSegments = ['(teacher)', '(tabs)', 'availability'];
+    mockOpen = 'availability';
     await renderIn('rtl', <TeacherTabs />);
     const clock = tab(/مواعيدي/);
     expect(part(clock, 'RNSVGCircle')?.props['fill']).toEqual(brush('primary'));
     expect(part(clock, 'RNSVGPath', 'M12 7v5l3 2')?.props['stroke']).toEqual(
-      brush('surface-raised'),
+      brush('surface-strong'),
     );
     const account = tab(/حسابي/);
     expect(part(account, 'RNSVGPath', 'M4 21a8 8 0 0 1 16 0z')?.props['fill']).toBeNull();
@@ -84,7 +93,7 @@ describe('the tab bars', () => {
   });
 
   it("fills the Student's active user and outlines the search with its glint", async () => {
-    mockSegments = ['(student)', '(tabs)', 'account'];
+    mockOpen = 'account';
     await renderIn('rtl', <StudentTabs />);
     const user = tab(/حسابي/);
     expect(part(user, 'RNSVGPath', 'M4 21a8 8 0 0 1 16 0z')?.props['fill']).toEqual(
@@ -103,16 +112,16 @@ describe('the tab bars', () => {
     'M3 6.5A2.5 2.5 0 0 1 5.5 4H18v3h1a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z';
 
   it("outlines «مستحقاتي»'s own drawing grey, and fills it green when it is the tab (T198)", async () => {
-    mockSegments = ['(teacher)', '(tabs)'];
+    mockOpen = 'index';
     const first = await renderIn('rtl', <TeacherTabs />);
     const outlined = tab(/مستحقاتي/);
     expect(part(outlined, 'RNSVGPath', DUES_BODY)?.props['fill']).toBeNull();
     expect(part(outlined, 'RNSVGSvgView')?.props['stroke']).toBe(colour('light', 'text-muted'));
     await first.unmount();
-    mockSegments = ['(teacher)', '(tabs)', 'dues'];
+    mockOpen = 'dues';
     await renderIn('rtl', <TeacherTabs />);
     const filled = tab(/مستحقاتي/);
     expect(part(filled, 'RNSVGPath', DUES_BODY)?.props['fill']).toEqual(brush('primary'));
-    expect(part(filled, 'RNSVGRect')?.props['fill']).toEqual(brush('surface-raised'));
+    expect(part(filled, 'RNSVGRect')?.props['fill']).toEqual(brush('surface-strong'));
   });
 });

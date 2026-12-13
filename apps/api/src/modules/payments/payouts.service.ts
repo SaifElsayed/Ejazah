@@ -44,7 +44,10 @@ import type {
   ShareReleaseMilestone,
   ShareReleaseState,
   TeacherDuesGetOutput,
+  TeacherDuesPaidInput,
+  TeacherDuesPaidOutput,
 } from '@ijazah/contracts';
+import { TEACHER_DUES_PAID_PAGE_SIZE } from '@ijazah/contracts';
 import {
   isPiasters,
   lowest,
@@ -77,6 +80,9 @@ import {
   markRelease,
   type NewExcusedRelease,
   unmarkRelease,
+  type PaidCursor,
+  type PaidReleaseRow,
+  paidReleasesOfTeacher,
   type ReleaseRow,
   releaseById,
   releasesAfter,
@@ -336,6 +342,12 @@ export interface PayoutsStore {
     after: string | undefined,
     take: number,
   ): Promise<readonly ReleaseRow[]>;
+  /** 003:T142: a page of the teacher's releases marked paid, newest first (`paidReleasesOfTeacher`). */
+  paidReleasesOf(
+    tx: Transaction,
+    teacherUserId: string,
+    page: { readonly after?: PaidCursor; readonly take: number },
+  ): Promise<readonly PaidReleaseRow[]>;
   namesOf(tx: Transaction, userIds: readonly string[]): Promise<ReadonlyMap<string, string>>;
   payoutReferenceOf(tx: Transaction, teacherUserId: string): Promise<string | null>;
   /** 006:T032: the release with its cancel's instant, which the mark and the cancel refuse on. */
@@ -369,6 +381,7 @@ export function payoutsStoreOver(cipher: Pick<ColumnCipher, 'decrypt'>): Payouts
     shareOrdersAfter,
     refundedOrdersAfter: refundedShareOrdersAfter,
     releasesAfter,
+    paidReleasesOf: paidReleasesOfTeacher,
     namesOf: displayNamesOf,
     payoutReferenceOf: (tx, teacherUserId) => payoutRecipientOf(tx, cipher, teacherUserId),
     releaseById,
@@ -408,6 +421,12 @@ export type ExcusedOutcome = MarkOutcome & { readonly cap_piasters?: Piasters };
 export interface Payouts {
   /** `teacher.dues.get`: the caller's own releases and his share of each refund. */
   teacherDues(tx: Transaction, teacherUserId: string): Promise<TeacherDuesGetOutput>;
+  /** 003:T142: `teacher.dues.paid`, «وصلك»: the caller's paid releases, newest first, 20 a load. */
+  teacherDuesPaid(
+    tx: Transaction,
+    teacherUserId: string,
+    input: TeacherDuesPaidInput,
+  ): Promise<TeacherDuesPaidOutput>;
   /** `payouts.list`. */
   list(tx: Transaction, adminId: string, input: PayoutsListInput): Promise<PayoutsListOutput>;
   /** `payouts.get`. */
@@ -449,6 +468,24 @@ function markOutcomeOf(row: ReleaseRow): MarkOutcome {
       amount_piasters: row.amount_piasters,
     },
   };
+}
+
+/**
+ * 003:T142: «وصلك»'s cursor, opaque to the phone: the last row's paid instant and id, joined and
+ * written base64url, so the next page starts after that pair whatever the rows around it share.
+ */
+function paidCursorText(row: PaidCursor): string {
+  return Buffer.from(`${row.markedAt.toISOString()}~${row.id}`, 'utf8').toString('base64url');
+}
+
+const cursorParts = z.tuple([z.iso.datetime(), z.uuid()]);
+
+/** The pair a cursor this service wrote names; null for any other text (refused by the caller). */
+function paidCursorOf(cursor: string): PaidCursor | null {
+  const parsed = cursorParts.safeParse(
+    Buffer.from(cursor, 'base64url').toString('utf8').split('~'),
+  );
+  return parsed.success ? { markedAt: new Date(parsed.data[0]), id: parsed.data[1] } : null;
 }
 
 export interface PayoutsDependencies {
@@ -539,6 +576,35 @@ export function createPayouts({
         }),
         // The window as read at this request (the owner, 2026-11-18): the held line's hours.
         disputeWindowHours: windowHours,
+      };
+    },
+
+    teacherDuesPaid: async (tx, teacherUserId, { cursor }) => {
+      const after = cursor === undefined ? undefined : paidCursorOf(cursor);
+      if (after === null) {
+        log.info(
+          { teacherUserId, errorCode: 'VALIDATION_FAILED', reason: 'bad_cursor' },
+          'A teacher’s paid dues page was refused',
+        );
+        throw markRefusalLogged(new DomainError('VALIDATION_FAILED'));
+      }
+      const take = TEACHER_DUES_PAID_PAGE_SIZE;
+      // One row more than the page tells whether another follows.
+      const rows = await store.paidReleasesOf(tx, teacherUserId, {
+        ...(after === undefined ? {} : { after }),
+        take: take + 1,
+      });
+      // His own only, even should a read hand back another's (as `teacherDues`).
+      const own = rows.filter((row) => row.teacherUserId === teacherUserId);
+      const page = own.slice(0, take);
+      const last = page.at(-1);
+      return {
+        items: page.map((row) => ({
+          part: row.milestone,
+          amount_piasters: toPlainNumber(row.amount_piasters),
+          paidAt: row.markedAt.toISOString(),
+        })),
+        ...(own.length > take && last !== undefined ? { nextCursor: paidCursorText(last) } : {}),
       };
     },
 

@@ -16,38 +16,28 @@
 // 006:T020 (SRS DEC-112; B-P4's conflict check, Q-6 (a)): «تواصل مع الدعم», after the settings, a
 // mail to the support address the public configuration serves, as the restricted screens write to it
 // (`features/shared/account/components/Restricted.tsx` `useWriteToSupport`); its failure says so.
+// R2 T211 (SRS DEC-134; FR-202 as amended; frame «حسابي» (المعلم)): rebuilt from its frame: the
+// name alone (the frame drops the badge and the header's sign-out); «التدريس»: «الملف العام»,
+// «باقاتي» (no longer a tab; its route stays under `(tabs)`), «إجازاتي», then for an approved
+// teacher «حساب الاستلام» and «صورة التوقيع»; then the shared groups (T210): «الحساب» with
+// «إعدادات الحساب», where the sign-in methods, the gender and the deletion went, «التطبيق»,
+// «المساعدة» with «تواصل مع الدعم», and «تسجيل الخروج». «مستحقاتي» is a tab now (T198), not a row.
 import type { PayoutState } from '@ijazah/contracts';
-import * as Linking from 'expo-linking';
 import { router } from 'expo-router';
-import { useState } from 'react';
 import { View } from 'react-native';
 
-import {
-  AppHeader,
-  Avatar,
-  Badge,
-  Banner,
-  Card,
-  Icon,
-  IconButton,
-  List,
-  ListRow,
-  Text,
-} from '../../../../design/primitives';
+import { AppHeader, Avatar, Badge, Card, List, ListRow, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
-import { useApi } from '../../../../lib/api';
-import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
-import { AccountLoading, AccountSettings, initialsOf, SignOutSheet } from '../../../shared/account';
+import { AccountLoading, AccountSettings, initialsOf } from '../../../shared/account';
 import { TabScreen } from '../../../shared/screen';
 import { NotLoaded, OfflineNotice } from '../../../shared/states';
 import { useCredentials } from '../../credentials';
-import { DUES_ROUTE } from '../../dues';
 import { PAYOUT_ROUTE, usePayout } from '../../payout';
 import { PROFILE_ROUTE } from '../../profile';
 import { SIGNATURE_ROUTE } from '../../signature';
-import { DELETE_ACCOUNT_TEACHER_ROUTE } from '../navigation';
+import { PACKAGES_ROUTE, TEACHER_ACCOUNT_SETTINGS_ROUTE } from '../navigation';
 
 /** The payout row's badge for each state; none while no account is configured (T115). */
 const PAYOUT_BADGE = {
@@ -76,65 +66,14 @@ function PayoutRow() {
   );
 }
 
-/**
- * «تواصل مع الدعم»: a mail to the support address `platform.publicConfig` serves (FR-145), as the
- * restricted screens' `useWriteToSupport` writes it; a failure to read the address says so.
- */
-function SupportRow() {
-  const t = useT();
-  const { client } = useApi();
-  const [failure, setFailure] = useState<ErrorMessage | null>(null);
-  async function write(): Promise<void> {
-    setFailure(null);
-    try {
-      const { supportEmail } = await client.publicConfig();
-      await Linking.openURL(`mailto:${supportEmail}`);
-    } catch (caught: unknown) {
-      setFailure(genericErrorKey(caught, 'common.state.actionError'));
-    }
-  }
-  return (
-    <>
-      <List>
-        <ListRow
-          label={t('account.restricted.contactSupport')}
-          leading={<Icon name="mail" />}
-          onPress={() => void write()}
-        />
-      </List>
-      {failure === null ? null : (
-        <Banner icon={{ name: 'alert-circle' }} tone="danger">
-          {t(failure.key, failure.values)}
-        </Banner>
-      )}
-    </>
-  );
-}
-
 export function TeacherAccount() {
   const t = useT();
   const me = useMe();
   const credentials = useCredentials();
-  const [signingOut, setSigningOut] = useState(false);
   const account = me.data;
   const waiting = (credentials.data ?? []).filter(({ status }) => status === 'pending').length;
   return (
-    <TabScreen
-      header={
-        <AppHeader
-          title={t('teacher.account.title')}
-          actions={
-            account === undefined ? undefined : (
-              <IconButton
-                icon={{ name: 'log-out' }}
-                accessibilityLabel={t('common.action.signOut')}
-                onPress={() => setSigningOut(true)}
-              />
-            )
-          }
-        />
-      }
-    >
+    <TabScreen header={<AppHeader title={t('teacher.account.title')} />}>
       {account === undefined ? (
         <NotLoaded
           failed={me.isError}
@@ -158,11 +97,6 @@ export function TeacherAccount() {
             />
             <View style={{ flex: 1, minWidth: 0, gap: tokens.space['1'] }}>
               <Text variant="headline">{account.displayName}</Text>
-              {account.teacher?.verificationStatus === 'approved' ? (
-                <View style={{ alignSelf: 'flex-start' }}>
-                  <Badge label={t('status.application.approved')} tone="success" />
-                </View>
-              ) : null}
             </View>
           </Card>
           <List header={t('teacher.account.teaching')}>
@@ -170,6 +104,10 @@ export function TeacherAccount() {
               label={t('teacher.account.profile')}
               value={t('teacher.account.profileHint')}
               onPress={() => router.push(PROFILE_ROUTE)}
+            />
+            <ListRow
+              label={t('teacher.packages.title')}
+              onPress={() => router.push(PACKAGES_ROUTE)}
             />
             <ListRow
               label={t('teacher.account.credentials')}
@@ -188,8 +126,6 @@ export function TeacherAccount() {
             {account.teacher?.verificationStatus === 'approved' ? (
               <>
                 <PayoutRow />
-                {/* 003:T105 (DEC-89): «مستحقاتي», directly under «حساب الاستلام». */}
-                <ListRow label={t('money.dues.row')} onPress={() => router.push(DUES_ROUTE)} />
                 <ListRow
                   label={t('teacher.account.signature')}
                   onPress={() => router.push(SIGNATURE_ROUTE)}
@@ -197,21 +133,7 @@ export function TeacherAccount() {
               </>
             ) : null}
           </List>
-          <AccountSettings me={account} />
-          <SupportRow />
-          <List>
-            <ListRow
-              label={t('teacher.account.deleteAccount')}
-              tone="danger"
-              leading={<Icon name="trash" tone="danger" />}
-              onPress={() => router.push(DELETE_ACCOUNT_TEACHER_ROUTE)}
-            />
-          </List>
-          <SignOutSheet
-            open={signingOut}
-            method={account.signInMethod}
-            onClose={() => setSigningOut(false)}
-          />
+          <AccountSettings me={account} settingsRoute={TEACHER_ACCOUNT_SETTINGS_ROUTE} />
         </>
       )}
     </TabScreen>

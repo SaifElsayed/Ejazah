@@ -4461,6 +4461,8 @@
             "type": "string",
             "values": ["apple", "email", "google"]
           },
+          "$.signInMethods": { "type": "array" },
+          "$.signInMethods[]": { "type": "string", "values": ["apple", "email", "google"] },
           "$.teacher": { "type": "object" },
           "$.teacher.applicationStatus": {
             "required": true,
@@ -5287,6 +5289,8 @@
             "values": ["approved", "awaiting_student_name", "closed", "pending", "rejected"]
           },
           "$.last": { "type": "object" },
+          "$.last.attendedSeconds": { "type": "integer" },
+          "$.last.counts": { "type": "boolean" },
           "$.last.disputed": { "required": true, "type": "boolean" },
           "$.last.endsAt": { "required": true, "type": "string" },
           "$.last.localDate": { "required": true, "type": "string" },
@@ -5336,6 +5340,8 @@
           },
           "$.last.timezone": { "required": true, "type": "string" },
           "$.next": { "type": "object" },
+          "$.next.attendedSeconds": { "type": "integer" },
+          "$.next.counts": { "type": "boolean" },
           "$.next.disputed": { "required": true, "type": "boolean" },
           "$.next.endsAt": { "required": true, "type": "string" },
           "$.next.localDate": { "required": true, "type": "string" },
@@ -5396,6 +5402,8 @@
           "$.remaining": { "required": true, "type": "integer" },
           "$.sessions": { "required": true, "type": "array" },
           "$.sessions[]": { "type": "object" },
+          "$.sessions[].attendedSeconds": { "type": "integer" },
+          "$.sessions[].counts": { "type": "boolean" },
           "$.sessions[].disputed": { "required": true, "type": "boolean" },
           "$.sessions[].endsAt": { "required": true, "type": "string" },
           "$.sessions[].localDate": { "required": true, "type": "string" },
@@ -5496,6 +5504,8 @@
           "$.items[].endedByAdmin.reason": { "required": true, "type": "string" },
           "$.items[].enrollmentId": { "required": true, "type": "string" },
           "$.items[].last": { "type": "object" },
+          "$.items[].last.attendedSeconds": { "type": "integer" },
+          "$.items[].last.counts": { "type": "boolean" },
           "$.items[].last.disputed": { "required": true, "type": "boolean" },
           "$.items[].last.endsAt": { "required": true, "type": "string" },
           "$.items[].last.localDate": { "required": true, "type": "string" },
@@ -5545,6 +5555,8 @@
           },
           "$.items[].last.timezone": { "required": true, "type": "string" },
           "$.items[].next": { "type": "object" },
+          "$.items[].next.attendedSeconds": { "type": "integer" },
+          "$.items[].next.counts": { "type": "boolean" },
           "$.items[].next.disputed": { "required": true, "type": "boolean" },
           "$.items[].next.endsAt": { "required": true, "type": "string" },
           "$.items[].next.localDate": { "required": true, "type": "string" },
@@ -7318,6 +7330,34 @@
           "$.releases[].waitsForCase": { "required": true, "type": "boolean" }
         }
       },
+      "teacher.dues.paid": {
+        "caller": "teacher",
+        "input": { "$": { "type": "object" }, "$.cursor": { "type": "string" } },
+        "kind": "query",
+        "output": {
+          "$": { "type": "object" },
+          "$.items": { "required": true, "type": "array" },
+          "$.items[]": { "type": "object" },
+          "$.items[].amount_piasters": { "required": true, "type": "integer" },
+          "$.items[].paidAt": { "required": true, "type": "string" },
+          "$.items[].part": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "assessment",
+              "direct_end",
+              "dropout_excused",
+              "ijazah_end",
+              "ijazah_half",
+              "programme_stopped",
+              "recitation_end",
+              "student_complaint_close",
+              "teacher_dropout"
+            ]
+          },
+          "$.nextCursor": { "type": "string" }
+        }
+      },
       "teacher.ijazahRequests.get": {
         "caller": "teacher",
         "input": {
@@ -7776,6 +7816,8 @@
             "values": ["approved", "awaiting_student_name", "closed", "pending", "rejected"]
           },
           "$.last": { "type": "object" },
+          "$.last.attendedSeconds": { "type": "integer" },
+          "$.last.counts": { "type": "boolean" },
           "$.last.disputed": { "required": true, "type": "boolean" },
           "$.last.endsAt": { "required": true, "type": "string" },
           "$.last.localDate": { "required": true, "type": "string" },
@@ -7825,6 +7867,8 @@
           },
           "$.last.timezone": { "required": true, "type": "string" },
           "$.next": { "type": "object" },
+          "$.next.attendedSeconds": { "type": "integer" },
+          "$.next.counts": { "type": "boolean" },
           "$.next.disputed": { "required": true, "type": "boolean" },
           "$.next.endsAt": { "required": true, "type": "string" },
           "$.next.localDate": { "required": true, "type": "string" },
@@ -7885,6 +7929,8 @@
           "$.remaining": { "required": true, "type": "integer" },
           "$.sessions": { "required": true, "type": "array" },
           "$.sessions[]": { "type": "object" },
+          "$.sessions[].attendedSeconds": { "type": "integer" },
+          "$.sessions[].counts": { "type": "boolean" },
           "$.sessions[].disputed": { "required": true, "type": "boolean" },
           "$.sessions[].endsAt": { "required": true, "type": "string" },
           "$.sessions[].localDate": { "required": true, "type": "string" },
@@ -7986,6 +8032,8 @@
           "$.items[].endedByAdmin.reason": { "required": true, "type": "string" },
           "$.items[].enrollmentId": { "required": true, "type": "string" },
           "$.items[].last": { "type": "object" },
+          "$.items[].last.attendedSeconds": { "type": "integer" },
+          "$.items[].last.counts": { "type": "boolean" },
           "$.items[].last.disputed": { "required": true, "type": "boolean" },
           "$.items[].last.endsAt": { "required": true, "type": "string" },
           "$.items[].last.localDate": { "required": true, "type": "string" },
@@ -8035,6 +8083,8 @@
           },
           "$.items[].last.timezone": { "required": true, "type": "string" },
           "$.items[].next": { "type": "object" },
+          "$.items[].next.attendedSeconds": { "type": "integer" },
+          "$.items[].next.counts": { "type": "boolean" },
           "$.items[].next.disputed": { "required": true, "type": "boolean" },
           "$.items[].next.endsAt": { "required": true, "type": "string" },
           "$.items[].next.localDate": { "required": true, "type": "string" },
@@ -8138,6 +8188,8 @@
           "$.localDate": { "required": true, "type": "string" },
           "$.sessions": { "required": true, "type": "array" },
           "$.sessions[]": { "type": "object" },
+          "$.sessions[].attendedSeconds": { "type": "integer" },
+          "$.sessions[].counts": { "type": "boolean" },
           "$.sessions[].disputed": { "required": true, "type": "boolean" },
           "$.sessions[].endsAt": { "required": true, "type": "string" },
           "$.sessions[].enrollmentId": { "required": true, "type": "string" },

@@ -9,12 +9,12 @@ import type { TeacherPackage } from '@ijazah/contracts';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { piasters, teacherShare } from '@ijazah/money';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 
 import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, type MessageValues, translate } from '../../../i18n';
-import { formatNumber, formatPoundAmount, formatPounds } from '../../../lib/formatters';
+import { formatPoundAmount, formatPounds } from '../../../lib/formatters';
 import { apiError, CHECKOUT_POLLING, fakeApi } from '../../shared/__tests__/api-double';
 import { PackageEditor, Packages } from './index';
 
@@ -99,6 +99,8 @@ beforeEach(() => {
 });
 
 describe('the programme package on the tab', () => {
+  // 003:T143 (the owner's second review, 2026-12-13; rule d): the card is the frame «باقاتي»'s: its
+  // ongoing enrollments its state line, its actions in «⋯», a hidden one «لا تظهر للطلاب الجدد».
   it('draws its card: the subject, the track, its three prices and its ongoing enrollments; the groups count it', async () => {
     await inBothDirections(
       withQueries(() => <Packages />),
@@ -110,9 +112,8 @@ describe('the programme package on the tab', () => {
           screen.getByText(said(direction, 'teacher.packages.pausedGroup', { count: 1 })),
         ).toBeTruthy();
         expect(screen.getAllByText(named(direction))).toHaveLength(3);
-        expect(screen.getAllByText(said(direction, 'programme.teacher.package.line'))).toHaveLength(
-          2,
-        );
+        expect(screen.queryByText(said(direction, 'programme.teacher.package.line'))).toBeNull();
+        expect(screen.getByText(said(direction, 'teacher.packages.hiddenLine'))).toBeTruthy();
         expect(screen.getAllByText(said(direction, 'common.track.ijazahTrack'))).toHaveLength(2);
         for (const [minutes, amount] of [
           [30, 15_000],
@@ -124,13 +125,18 @@ describe('the programme package on the tab', () => {
           ).toHaveLength(2);
           expect(screen.getAllByText(pounds(direction, amount))).toHaveLength(2);
         }
-        expect(screen.getByText(formatNumber(3, localeOf(direction)))).toBeTruthy();
         expect(
-          screen.getAllByRole('button', { name: said(direction, 'common.action.edit') }),
-        ).toHaveLength(3);
+          screen.getByText(said(direction, 'teacher.packages.enrollmentsLine', { count: 3 })),
+        ).toBeTruthy();
         expect(
-          screen.getAllByRole('button', { name: said(direction, 'teacher.packages.activate') }),
-        ).toHaveLength(1);
+          screen.getAllByRole('button', {
+            name: said(direction, 'teacher.packages.a11y.options', {
+              package: said(direction, 'programme.teacher.package.short', {
+                subject: named(direction),
+              }),
+            }),
+          }),
+        ).toHaveLength(2);
       },
     );
   });
@@ -138,7 +144,16 @@ describe('the programme package on the tab', () => {
   it('pauses a programme package through its sheet, which names it', async () => {
     await renderIn('rtl', withQueries(() => <Packages />)());
     await fireEvent.press(
-      (await screen.findAllByRole('button', { name: ar('teacher.packages.deactivate') }))[1]!,
+      (
+        await screen.findAllByRole('button', {
+          name: ar('teacher.packages.a11y.options', {
+            package: ar('programme.teacher.package.short', { subject: QURAN.nameAr }),
+          }),
+        })
+      )[0]!,
+    );
+    await fireEvent.press(
+      await screen.findByRole('menuitem', { name: ar('teacher.packages.deactivate') }),
     );
     expect(
       screen.getByText(
@@ -651,5 +666,126 @@ describe('an existing recitation package while the programme is on (reading 1, �
     expect(await screen.findByDisplayValue('8')).toBeTruthy();
     await waitFor(() => expect(mockApi.value.client.publicConfig).toHaveBeenCalled());
     expect(ijazahOption('rtl')).toBeTruthy();
+  });
+});
+
+// 003:T143 (SRS DEC-88, DEC-130; the notes item 50ل): under each length, after «نصيبك», a grey
+// «متوسط الشيوخ {المبلغ} ج.م»; under the three, once, «المتوسط من أسعار الشيوخ الآخرين…»; with fewer
+// than three other teachers on the track and length (the read answers no average), neither. Written
+// before the words, run red first.
+describe('the package editor’s average (003:T143)', () => {
+  /** The words drawn inside `testID`, in their order on the screen. */
+  const wordsIn = (testID: string): string[] =>
+    within(screen.getByTestId(testID))
+      .queryAllByText(/./)
+      .map((node) => [node.props.children].flat().join(''));
+
+  it('draws «متوسط الشيوخ» under each length after «نصيبك», and the line under the list once', async () => {
+    mockParams = { id: programme.id };
+    await inBothDirections(
+      withQueries(() => <PackageEditor />),
+      async (_rendered, direction) => {
+        for (const [minutes, amount] of [
+          [30, 15_000],
+          [45, 20_050],
+          [60, 25_000],
+        ] as const) {
+          const average = said(direction, 'money.packageEditor.averagePrice', {
+            amount: amountOf(direction, minutes * 500),
+          });
+          expect(await screen.findByText(average)).toBeTruthy();
+          const share = said(direction, 'money.packageEditor.teacherShare', {
+            amount: amountOf(direction, teacherShare(piasters(amount), 70)),
+            percent: 70,
+          });
+          const words = wordsIn(`length-price-${minutes}`);
+          expect(words.indexOf(share)).toBeGreaterThan(-1);
+          expect(words.indexOf(average)).toBe(words.indexOf(share) + 1);
+        }
+        expect(
+          screen.getAllByText(said(direction, 'money.packageEditor.averageNote')),
+        ).toHaveLength(1);
+        // The owner's words (50ل), not only the key.
+        if (direction === 'rtl') {
+          expect(
+            screen.getByText(`متوسط الشيوخ \u2068${amountOf('rtl', 30 * 500)}\u2069 ج.م`),
+          ).toBeTruthy();
+        }
+      },
+    );
+  });
+
+  // The owner's C5 (أ), 2026-12-13: the hook tells "not read yet" from "fewer than 3"; the line for
+  // fewer than 3 shows once all three lengths are read and none has an average.
+  it('says «لا يظهر متوسط الأسعار…» once, and no average and no note, with fewer than 3 other teachers', async () => {
+    mockParams = { id: programme.id };
+    mockApi.api.teacher.packages.averagePrice.query.mockResolvedValue({});
+    await inBothDirections(
+      withQueries(() => <PackageEditor />),
+      async (_rendered, direction) => {
+        expect(
+          await screen.findAllByText(said(direction, 'money.packageEditor.averageNone')),
+        ).toHaveLength(1);
+        expect(
+          screen.getByText(
+            said(direction, 'money.packageEditor.teacherShare', {
+              amount: amountOf(direction, teacherShare(piasters(15_000), 70)),
+              percent: 70,
+            }),
+          ),
+        ).toBeTruthy();
+        expect(screen.queryByText(said(direction, 'money.packageEditor.averageNote'))).toBeNull();
+        for (const minutes of [30, 45, 60]) {
+          expect(
+            wordsIn(`length-price-${minutes}`).filter((word) =>
+              /متوسط الشيوخ|Teachers’ average|Teachers' average/.test(word),
+            ),
+          ).toEqual([]);
+        }
+        if (direction === 'rtl') {
+          expect(
+            screen.getByText(
+              'لا يظهر متوسط الأسعار هنا حتى يكون في المسار نفسه وبالمدة نفسها 3 شيوخ آخرون على الأقل.',
+            ),
+          ).toBeTruthy();
+        }
+      },
+    );
+  });
+
+  it('draws neither line while the averages are not read yet', async () => {
+    mockParams = { id: programme.id };
+    mockApi.api.teacher.packages.averagePrice.query.mockReturnValue(new Promise(() => undefined));
+    await renderIn('rtl', withQueries(() => <PackageEditor />)());
+    expect(
+      await screen.findByText(
+        said('rtl', 'money.packageEditor.teacherShare', {
+          amount: amountOf('rtl', teacherShare(piasters(15_000), 70)),
+          percent: 70,
+        }),
+      ),
+    ).toBeTruthy();
+    await waitFor(() =>
+      expect(mockApi.api.teacher.packages.averagePrice.query).toHaveBeenCalledTimes(3),
+    );
+    expect(screen.queryByText(said('rtl', 'money.packageEditor.averageNone'))).toBeNull();
+    expect(screen.queryByText(said('rtl', 'money.packageEditor.averageNote'))).toBeNull();
+  });
+
+  it('draws the note, not the line for fewer than 3, while one length has an average', async () => {
+    mockParams = { id: programme.id };
+    mockApi.api.teacher.packages.averagePrice.query.mockImplementation(async (input?: unknown) =>
+      (input as { sessionDurationMinutes: number }).sessionDurationMinutes === 45
+        ? { averagePerSession_piasters: 22_500 }
+        : {},
+    );
+    await renderIn('rtl', withQueries(() => <PackageEditor />)());
+    expect(
+      await screen.findByText(
+        said('rtl', 'money.packageEditor.averagePrice', { amount: amountOf('rtl', 22_500) }),
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText(said('rtl', 'money.packageEditor.averageNote'))).toBeTruthy();
+    expect(screen.queryByText(said('rtl', 'money.packageEditor.averageNone'))).toBeNull();
   });
 });

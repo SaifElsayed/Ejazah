@@ -3,12 +3,17 @@
 // answers and «استبدال الصورة»; a picked image is uploaded (`POST /uploads/signature`) and the
 // signature read again; a refused upload is said: a refused image in its own words, any other
 // refusal as the generic failure.
+//
+// R2 T211 (frames «صورة التوقيع» and «صورة التوقيع فارغة»): the lede, «المعاينة» with the image or
+// the empty pad, «أين يظهر» as an info row with its line, the hint, then the action at the foot.
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, screen, waitFor } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 
 import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
+import type { IconName } from '../../../design/icons';
+import { Icon } from '../../../design/primitives';
 import { type MessageKey, translate } from '../../../i18n';
 import type { Direction } from '../../../lib/direction';
 import { ApiRefusal } from '../../../lib/client';
@@ -49,6 +54,35 @@ beforeEach(() => {
   queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 });
 
+/** The path data of every drawing in a rendered tree, through its host nodes' children. */
+function pathsIn(tree: unknown): string[] {
+  const found: string[] = [];
+  const walk = (node: unknown): void => {
+    if (node === null || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      for (const child of node) walk(child);
+      return;
+    }
+    const host = node as { type?: string; props?: Record<string, unknown>; children?: unknown };
+    if (host.type === 'RNSVGPath') found.push(String(host.props?.['d']));
+    walk(host.children);
+  };
+  walk(tree);
+  return found;
+}
+
+/** The path data an icon draws, to find it on a screen by its drawing (R2 T211). */
+async function drawingOf(name: IconName): Promise<string[]> {
+  const drawn = await renderIn('rtl', <Icon name={name} />);
+  const paths = pathsIn(drawn.toJSON());
+  await drawn.unmount();
+  return paths;
+}
+
+/** How many times the screen draws the icon whose first path is `paths[0]`. */
+const timesDrawn = (paths: readonly string[]) =>
+  pathsIn(screen.toJSON()).filter((d) => d === paths[0]).length;
+
 describe('TeacherSignature (FR-601)', () => {
   it('draws none: the empty pad and «رفع التوقيع», no image', async () => {
     await inBothDirections(ui, async (_rendered, direction) => {
@@ -59,6 +93,37 @@ describe('TeacherSignature (FR-601)', () => {
       expect(screen.queryByLabelText(said(direction, 'teacher.signature.a11y.preview'))).toBeNull();
     });
   });
+
+  it.each([
+    ['none', null, 'teacher.signature.emptyPad', 'teacher.signature.upload'],
+    ['one', HELD, 'teacher.signature.previewTitle', 'teacher.signature.replaceImage'],
+  ] as const)(
+    'draws %s held in its frame’s order (R2 T211)',
+    async (_name, link, shown, action) => {
+      get.mockResolvedValue({
+        link,
+        uploadedAt: link === null ? null : '2026-11-01T10:00:00.000Z',
+      });
+      const info = await drawingOf('info');
+      await inBothDirections(ui, async (_rendered, direction) => {
+        await screen.findByText(said(direction, action));
+        expect(timesDrawn(info)).toBe(1);
+        const drawn = JSON.stringify(screen.toJSON());
+        const order: readonly MessageKey[] = [
+          'teacher.signature.lede',
+          'teacher.signature.previewTitle',
+          shown,
+          'teacher.signature.whereTitle',
+          'teacher.signature.whereBottom',
+          'teacher.signature.hint',
+          action,
+        ];
+        const at = order.map((key) => drawn.indexOf(said(direction, key)));
+        expect(at.every((index) => index >= 0)).toBe(true);
+        expect([...at].sort((a, b) => a - b)).toEqual(at);
+      });
+    },
+  );
 
   it('draws the one held by its signed link, with «استبدال الصورة»', async () => {
     get.mockResolvedValue({ link: HELD, uploadedAt: '2026-11-01T10:00:00.000Z' });

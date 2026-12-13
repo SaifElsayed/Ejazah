@@ -12,12 +12,18 @@
 // T098 as amended (R1 T206; SRS DEC-136): the restricted screen, suspended or banned, either role,
 // carries no «حذف الحساب»: a ban can be lifted, and the web page stays the way out; the signed-out
 // banned state has no account to delete and offers none.
+//
+// R2 T211 (frame «الحساب موقوف»'s shape, `zStop`, for both roles and the signed-out ban): the ban
+// in a danger tile over the title and its line; «متوقف الآن» and «ما زال متاحًا» as lists, each line
+// with its ✕ or ✓; «تواصل مع الدعم» then «تسجيل الخروج» at the foot.
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, screen, waitFor } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 
 import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
+import type { IconName } from '../../../design/icons';
+import { Icon } from '../../../design/primitives';
 import { type MessageKey, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import { formatDate } from '../../../lib/formatters';
@@ -99,6 +105,64 @@ beforeEach(() => {
   mockPick.mockReset();
   mockCanGoBack = true;
 });
+
+/** The path data of every drawing in a rendered tree, through its host nodes' children. */
+function pathsIn(tree: unknown): string[] {
+  const found: string[] = [];
+  const walk = (node: unknown): void => {
+    if (node === null || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      for (const child of node) walk(child);
+      return;
+    }
+    const host = node as { type?: string; props?: Record<string, unknown>; children?: unknown };
+    if (host.type === 'RNSVGPath') found.push(String(host.props?.['d']));
+    walk(host.children);
+  };
+  walk(tree);
+  return found;
+}
+
+/** The path data an icon draws, to find it on a screen by its drawing (R2 T211). */
+async function drawingOf(name: IconName): Promise<string[]> {
+  const drawn = await renderIn('rtl', <Icon name={name} />);
+  const paths = pathsIn(drawn.toJSON());
+  await drawn.unmount();
+  return paths;
+}
+
+/** How many times the screen draws the icon whose first path is `paths[0]`. */
+const timesDrawn = (paths: readonly string[]) =>
+  pathsIn(screen.toJSON()).filter((d) => d === paths[0]).length;
+
+/** What each role's restricted screen lists, in its drawing order (R2 T211). */
+const STUDENT_LINES = {
+  stopped: 2,
+  available: 2,
+  keys: (standing: 'suspended' | 'banned'): MessageKey[] => [
+    standing === 'banned' ? 'account.restricted.bannedTitle' : 'account.restricted.title',
+    'account.restricted.stopped',
+    'account.restricted.stoppedItems.booking',
+    'account.restricted.stoppedItems.chat',
+    'account.restricted.available',
+    'account.restricted.availableItems.ijazahs',
+    'account.restricted.availableItems.support',
+  ],
+};
+const TEACHER_LINES = {
+  stopped: 3,
+  available: 2,
+  keys: (standing: 'suspended' | 'banned'): MessageKey[] => [
+    standing === 'banned' ? 'teacher.restricted.bannedTitle' : 'teacher.restricted.title',
+    'teacher.restricted.stoppedTitle',
+    'teacher.restricted.stoppedDiscovery',
+    'teacher.restricted.stoppedSessions',
+    'teacher.restricted.stoppedUpcoming',
+    'teacher.restricted.availableTitle',
+    'teacher.restricted.availableIjazahs',
+    'teacher.restricted.availableSupport',
+  ],
+};
 
 describe('Restricted (FR-137)', () => {
   it('draws a suspended student: the lock, the review line, what stopped and what stays', async () => {
@@ -194,6 +258,39 @@ describe('Restricted (FR-137)', () => {
     expect(await screen.findByText(ar('common.state.actionError'))).toBeTruthy();
     expect(mockOpen).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['student', 'suspended'],
+    ['teacher', 'suspended'],
+    ['teacher', 'banned'],
+  ] as const)(
+    'draws a %s %s from its frame: the ban, the two lists, the two actions (R2 T211)',
+    async (role, standing) => {
+      const text = role === 'teacher' ? TEACHER_LINES : STUDENT_LINES;
+      const ban = await drawingOf('ban');
+      const lock = await drawingOf('lock');
+      const x = await drawingOf('x');
+      const check = await drawingOf('check');
+      await inBothDirections(
+        as(role, standing, () => <Restricted />),
+        (_rendered, direction) => {
+          expect(timesDrawn(ban)).toBe(1);
+          expect(timesDrawn(lock)).toBe(0);
+          expect(timesDrawn(x)).toBe(text.stopped);
+          expect(timesDrawn(check)).toBe(text.available);
+          const drawn = JSON.stringify(screen.toJSON());
+          // The actions read from the end: the banned line itself says «التواصل مع الدعم».
+          const at = [
+            ...text.keys(standing).map((key) => drawn.indexOf(said(direction, key))),
+            drawn.lastIndexOf(said(direction, 'account.restricted.contactSupport')),
+            drawn.lastIndexOf(said(direction, 'account.restricted.signOut')),
+          ];
+          expect(at.every((index) => index >= 0)).toBe(true);
+          expect([...at].sort((a, b) => a - b)).toEqual(at);
+        },
+      );
+    },
+  );
 
   it('opens the sign-out sheet', async () => {
     await renderIn('rtl', as('student', 'banned', () => <Restricted />)());

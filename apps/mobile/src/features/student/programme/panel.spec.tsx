@@ -218,6 +218,8 @@ const shown = async (direction: Direction) =>
   expect(await screen.findByText(said(direction, 'programme.student.title'))).toBeTruthy();
 
 describe('the offer (FR-706, FR-710, FR-713)', () => {
+  // 006:T050's R2 frame (rule d): the rows «مدة الحلقة» and «عدد الحلقات» in place of the package line,
+  // no months row, and the deadline as a date and a time in its line.
   it('shows the offer: its texts, sessions, total, months and the deadline as a date and a time', async () => {
     get().mockResolvedValue(offered());
     await inBothDirections(ui, async (_rendered, direction) => {
@@ -230,11 +232,17 @@ describe('the offer (FR-706, FR-710, FR-713)', () => {
       expect(screen.getByText(OFFER.assessmentNotes)).toBeTruthy();
       expect(screen.queryByText(OFFER.level)).toBeNull();
       expect(
-        screen.getByText(said(direction, 'common.format.packageLine', { count: 40, minutes: 60 })),
+        screen.getByText(said(direction, 'common.format.duration', { minutes: 60 })),
+      ).toBeTruthy();
+      expect(
+        screen.getByText(said(direction, 'common.format.sessions', { count: 40 })),
       ).toBeTruthy();
       expect(screen.getByText(formatPounds(piasters(1_000_000), locale))).toBeTruthy();
-      expect(screen.getByText(formatNumber(10, locale))).toBeTruthy();
-      expect(screen.getByText(when(direction, PAY_BY))).toBeTruthy();
+      expect(
+        screen.getByText(
+          said(direction, 'programme.student.offer.deadline', { when: when(direction, PAY_BY) }),
+        ),
+      ).toBeTruthy();
       expect(button(direction, 'programme.student.pay.inFull')).toBeTruthy();
       expect(button(direction, 'programme.student.cancel.action')).toBeTruthy();
     });
@@ -321,7 +329,8 @@ describe('the offer (FR-706, FR-710, FR-713)', () => {
     await inBothDirections(ui, async (_rendered, direction) => {
       await shown(direction);
       expect(screen.queryAllByRole('radio')).toHaveLength(0);
-      expect(screen.queryByText(said(direction, 'programme.student.offer.months'))).toBeNull();
+      // 006:T050's R2 frame (rule d): no plan field, the renewal line in its place.
+      expect(screen.queryByText(said(direction, 'programme.student.pay.plan'))).toBeNull();
       expect(button(direction, 'programme.student.pay.monthly')).toBeNull();
       expect(button(direction, 'programme.student.pay.inFull')).toBeTruthy();
     });
@@ -440,17 +449,22 @@ describe('the offer (FR-706, FR-710, FR-713)', () => {
 });
 
 describe('a running programme (FR-713a, FR-715, FR-716, FR-726)', () => {
+  // 006:T050's R2 frame «الدفع الشهري» (rule d): the months paid and the next month as rows, the
+  // next month by its date.
   it('the months paid and the next due as a date and a time', async () => {
     get().mockResolvedValue(programme());
     await inBothDirections(ui, async (_rendered, direction) => {
       await shown(direction);
       expect(screen.getByText(said(direction, 'programme.student.state.active'))).toBeTruthy();
+      expect(screen.getByText(said(direction, 'programme.student.monthly.paid'))).toBeTruthy();
       expect(
-        screen.getByText(said(direction, 'programme.student.months', { paid: 2, count: 10 })),
+        screen.getByText(said(direction, 'common.format.progress', { done: 2, total: 10 })),
       ).toBeTruthy();
       expect(
         screen.getByText(
-          said(direction, 'programme.student.nextDue', { when: when(direction, NEXT_DUE) }),
+          said(direction, 'programme.student.monthly.due', {
+            date: formatDate(NEXT_DUE, CAIRO, localeOf(direction)),
+          }),
         ),
       ).toBeTruthy();
       // No offer part once paid.
@@ -551,13 +565,13 @@ describe('a running programme (FR-713a, FR-715, FR-716, FR-726)', () => {
     });
   });
 
+  // 006:T050's R2 frame «إيقاف التجديد التلقائي» (rule d): the saved card as a row; «إيقاف» and its
+  // dialog as before (no charge line: the owner's word of 2026-12-13 under 006:T051).
   it('the automatic renewal: the card by its brand and last four, turned off behind a dialog', async () => {
     get().mockResolvedValue(programme({ card: CARD }));
     await inBothDirections(ui, async (_rendered, direction) => {
       await shown(direction);
-      expect(
-        screen.getByText(said(direction, 'programme.student.autoRenew.cardLine', CARD)),
-      ).toBeTruthy();
+      expect(screen.getByText(said(direction, 'programme.student.monthly.card'))).toBeTruthy();
       await fireEvent.press(
         screen.getByRole('button', { name: said(direction, 'programme.student.autoRenew.off') }),
       );
@@ -592,9 +606,12 @@ describe('a running programme (FR-713a, FR-715, FR-716, FR-726)', () => {
     await inBothDirections(ui, async (_rendered, direction) => {
       await shown(direction);
       expect(screen.getByText(said(direction, 'programme.student.state.paused'))).toBeTruthy();
+      // 006:T050's R2 frame «متوقف حتى الدفع» (rule d): since its date.
       expect(
         screen.getByText(
-          said(direction, 'programme.student.paused', { when: when(direction, SINCE) }),
+          said(direction, 'programme.student.paused', {
+            date: formatDate(SINCE, CAIRO, localeOf(direction)),
+          }),
         ),
       ).toBeTruthy();
       expect(button(direction, 'programme.student.renew.now')).toBeTruthy();
@@ -684,8 +701,9 @@ describe('a programme of more than 51 sessions (Q-4 (a))', () => {
           }),
         ),
       ).toBeTruthy();
+      // 006:T050's R2 frame (rule d): the months paid as a row.
       expect(
-        screen.getByText(said(direction, 'programme.student.months', { paid: 2, count: 15 })),
+        screen.getByText(said(direction, 'common.format.progress', { done: 2, total: 15 })),
       ).toBeTruthy();
     });
   });
@@ -725,6 +743,13 @@ describe('the offer’s weekly times (006:T043; Q-f4)', () => {
         },
       },
     });
+  /** 006:T050's R2 frame (rule d): the months show under «طريقة الدفع» › «شهريًا» only. */
+  const monthly = async (direction: Direction) =>
+    fireEvent.press(
+      await screen.findByRole('radio', {
+        name: said(direction, 'programme.student.pay.planMonthly'),
+      }),
+    );
   const labelOf = (direction: Direction, of: { dayOfWeek: number; startTimeLocal: string }) =>
     said(direction, 'common.format.dateTime', {
       date: formatWeekday(of.dayOfWeek, localeOf(direction)),
@@ -752,6 +777,7 @@ describe('the offer’s weekly times (006:T043; Q-f4)', () => {
     get().mockResolvedValue(offered({ monthCount: 4 }));
     await inBothDirections(ui, async (_rendered, direction) => {
       await shown(direction);
+      await monthly(direction);
       expect(
         await screen.findByText(
           said(direction, 'weeklyTimes.offer.monthsFull', { months: 3, sessions: 12 }),
@@ -767,6 +793,7 @@ describe('the offer’s weekly times (006:T043; Q-f4)', () => {
     timesOf(sunday, tuesday);
     get().mockResolvedValue(offered({ monthCount: 5 }));
     await renderIn('rtl', ui());
+    await monthly('rtl');
     expect(
       await screen.findByText(ar('weeklyTimes.offer.monthsFull', { months: 5, sessions: 8 })),
     ).toBeTruthy();
@@ -777,6 +804,7 @@ describe('the offer’s weekly times (006:T043; Q-f4)', () => {
     get().mockResolvedValue(offered());
     await renderIn('rtl', ui());
     await shown('rtl');
+    await monthly('rtl');
     expect(screen.queryByText(ar('weeklyTimes.offer.monthsFull', { months: 10, sessions: 4 }))).toBeNull();
     await cleanup();
     queries.clear();
@@ -803,6 +831,7 @@ describe('the offer’s weekly times (006:T043; Q-f4)', () => {
     get().mockResolvedValue(offered({ monthCount: 4, assessmentPaid_piasters: 50_000 }));
     await inBothDirections(ui, async (_rendered, direction) => {
       const locale = localeOf(direction);
+      await monthly(direction);
       expect(
         await screen.findByText(
           said(direction, 'weeklyTimes.offer.monthsFull', { months: 3, sessions: 12 }),
@@ -820,6 +849,7 @@ describe('the offer’s weekly times (006:T043; Q-f4)', () => {
     timesOf(sunday, tuesday, thursday);
     get().mockResolvedValue(offered({ monthCount: 4, ...paid }));
     await renderIn('rtl', ui());
+    await monthly('rtl');
     expect(
       await screen.findByText(ar('weeklyTimes.offer.monthsFull', { months: 3, sessions: 12 })),
     ).toBeTruthy();

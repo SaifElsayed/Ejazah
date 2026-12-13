@@ -131,6 +131,16 @@
     "timeZone": "Time zone",
     "timeZoneFromDevice": "{city} · from the device",
     "title": "Account",
+    "groups": {
+      "account": "Account",
+      "app": "App",
+      "help": "Help"
+    },
+    "settings": {
+      "title": "Account settings",
+      "birthDate": "Date of birth",
+      "lockedNote": "To change your date of birth or gender, contact support."
+    },
     "verifyIdentity": {
       "banner": {
         "strong": "You cannot book a new package until we review the document.",
@@ -275,6 +285,7 @@
     "thread": {
       "attach": "Attach a file",
       "attachmentsOff": "Sending files is turned off for now.",
+      "attachmentsOffNote": "Sending files is turned off for now; you can still send messages.",
       "camera": "Camera",
       "closed": "This chat is read-only: nothing can be sent in it.",
       "file": "File",
@@ -347,6 +358,18 @@
       "thursday": "Thursday",
       "tuesday": "Tuesday",
       "wednesday": "Wednesday"
+    },
+    "enrollmentDetails": {
+      "allSessions": "All sessions",
+      "attended": "Time attended",
+      "cancelOne": "Request a session cancellation",
+      "changeTime": "Change the time",
+      "disputeClosed": "The time to object to this session ended on {date}.",
+      "noPast": "No past sessions",
+      "noUpcoming": "No upcoming sessions",
+      "past": "Past",
+      "pastSession": "Past session",
+      "upcoming": "Upcoming"
     },
     "file": {
       "pagesAndSize": "{pages, plural, one {# page} other {# pages}} · {size} MB",
@@ -469,24 +492,38 @@
       "label": "Test version"
     },
     "packageEditor": {
+      "averageNote": "The average of the other teachers' prices on the same track and length. For your information only; the price is yours.",
+      "averageNone": "The average price shows here once at least 3 other teachers have the same track and length.",
       "teacherShare": "You receive EGP {amount} of this price",
-      "averagePrice": "Other teachers average EGP {amount} a session on this track and length"
+      "averagePrice": "Teachers' average EGP {amount}"
     },
     "dues": {
       "row": "My dues",
       "title": "My dues",
-      "lede": "Your share of each package: still held until it falls due, due and awaiting the administration's payment, or paid to you.",
       "totals": {
         "held": "Total held",
         "paid": "Total paid"
       },
       "releasesTitle": "Your share of your packages",
+      "coming": {
+        "title": "Coming to you",
+        "all": "Show all",
+        "nearest": "Nearest {amount} · {date}",
+        "expected": "Expected {date}",
+        "atHalf": "At half the sessions",
+        "atEnd": "After the last session"
+      },
+      "paid": {
+        "title": "Paid to you",
+        "total": "Paid to you {amount}",
+        "more": "Show more"
+      },
       "part": {
         "recitationEnd": "Recitation package",
-        "ijazahHalf": "Ijazah: at half the sessions",
-        "ijazahEnd": "Ijazah: the rest at the end",
+        "ijazahHalf": "Ijazah track · first part",
+        "ijazahEnd": "Ijazah track · the rest",
         "teacherDropout": "Package ended on your withdrawal: the sessions held",
-        "studentComplaintClose": "Package closed on a complaint against the student",
+        "studentComplaintClose": "Package closed before it was complete",
         "assessment": "Assessment session (not continued)",
         "programmeStopped": "Programme stopped: the sessions held",
         "directEnd": "Ended by the administration",
@@ -497,10 +534,6 @@
         "due": "Due",
         "paid": "Paid"
       },
-      "heldUntil": "Falls due on {date} at {time}, if no complaint is opened",
-      "heldAfterLast": "Falls due {hours, plural, one {# hour} other {# hours}} after the last session, if no complaint is opened",
-      "heldWaitsForCase": "On hold until the open complaint is closed",
-      "dueAwaiting": "Awaiting the administration's payment",
       "paidOn": "Paid on {date}",
       "deductionsTitle": "Owed back",
       "deductionsLede": "Your share of each amount refunded to a student.",
@@ -524,12 +557,12 @@
         "teacherSuspended": "Your account was suspended",
         "adminEnded": "Ended by the administration",
         "genderCorrection": "An account details correction",
-        "studentComplaintEnded": "Ended on a complaint against the student",
+        "studentComplaintEnded": "The package closed before it was complete",
         "accountDeleted": "The student’s account deleted at their request"
       },
       "empty": {
         "title": "No dues yet",
-        "text": "They appear here once an order on one of your packages is paid."
+        "text": "When a student books with you, their payments and when they reach you appear here."
       }
     }
   },
@@ -762,6 +795,10 @@
         },
         "off": "Turn automatic renewal off"
       },
+      "awaiting": {
+        "after": "Your teacher sends the offer after the assessment session, and your weekly times stay held until it arrives.",
+        "by": "Your teacher sends the offer by {when}, and your weekly times stay held until it arrives."
+      },
       "booking": {
         "assessmentAt": "Assessment session: {date} · {time}",
         "packageLine": "{subject} · assessment session · {city} time",
@@ -780,19 +817,33 @@
       },
       "chargePending": "This month's charge is already under way.",
       "consent": "I agree to my card being saved to pay the next months automatically; I can turn automatic renewal off at any time.",
-      "months": "Months paid: {paid} of {count}",
-      "nextDue": "Next month due: {when}",
-      "offer": {
-        "months": "Months",
-        "notes": "Assessment notes",
-        "payBy": "Pay by",
-        "sessions": "Sessions",
-        "title": "The teacher's offer",
-        "total": "Total"
+      "monthly": {
+        "card": "Saved card",
+        "cardValue": "•••• {last4}",
+        "due": "Due {date}",
+        "dueSince": "Due since {date}",
+        "next": "Next month",
+        "paid": "Months paid",
+        "title": "Monthly payment"
       },
-      "paused": "The programme has been paused since {when}.",
+      "offer": {
+        "assessmentPaid": "Paid at the assessment",
+        "assessmentPaidValue": "− {amount}",
+        "deadline": "Last day to pay: {when}. After that, your weekly time opens to others.",
+        "duration": "Session length",
+        "notes": "Assessment notes",
+        "recitationRenews": "This is the first month; it renews each month at the price of that time.",
+        "sessionCount": "Number of sessions",
+        "sessionPrice": "Price per session",
+        "title": "The teacher's offer",
+        "total": "Total",
+        "weekly": "Your weekly times"
+      },
+      "paused": "The programme has been paused since {date} until you pay the next month. Your weekly times are held for you.",
       "pay": {
+        "amount": "Pay {amount}",
         "inFull": "Pay in full",
+        "inFullHint": "All your sessions are booked once you pay.",
         "monthly": "Pay monthly",
         "plan": "How to pay",
         "planInFull": "In full",
@@ -803,7 +854,8 @@
       "payeePending": "Payment is temporarily unavailable and will open soon.",
       "profile": {
         "chooseSlot": "Choose the assessment time · {subject}",
-        "fee": "Assessment session: {fee}",
+        "fee": "Assessment fee: {fee}",
+        "free": "Free",
         "range": "{lowest} – {highest} a session"
       },
       "renew": {
@@ -858,13 +910,11 @@
       },
       "sent": {
         "title": "The offer sent",
-        "sessions": "Sessions",
-        "payBy": "The student pays by"
+        "payBy": "The student pays by",
+        "sessionPrice": "Price per session"
       },
       "payBlocked": "The offer is with the administration because your payout account was not verified.",
-      "months": "Months paid: {paid} of {count}",
-      "nextDue": "Next month due: {when}",
-      "lateSince": "The student has been late paying since {when}.",
+      "lateSince": "The student has been late paying the next month since {date}, so their sessions are paused. Their weekly times stay held until they pay.",
       "stop": {
         "action": "Ask to stop the programme",
         "text": "Your request reaches the administration with its reason, and the administration decides.",
@@ -873,13 +923,13 @@
         "send": "Send the request",
         "back": "Not now",
         "tooLong": "The reason is longer than allowed.",
-        "sent": "The stop request was sent and awaits the administration's decision.",
-        "open": "Your request is waiting for the administration's decision",
         "refusal": {
           "too_early": "It is not yet time to ask to stop.",
           "request_open": "You already have an open stop request.",
           "not_paused": "The programme is no longer paused."
-        }
+        },
+        "from": "You can ask the administration to stop the programme after {date}.",
+        "waiting": "Awaiting the administration's decision"
       },
       "package": {
         "line": "Session price by its length",
@@ -887,6 +937,11 @@
         "price": "Price of a {minutes}-minute session",
         "editNote": "Price changes apply to new offers only.",
         "feeUnset": "The administration has not set the assessment fee yet, so the programme package cannot be activated now."
+      },
+      "monthly": {
+        "next": "Next month due",
+        "paid": "Months paid",
+        "title": "Monthly payment"
       }
     }
   },
@@ -1185,7 +1240,15 @@
       "range": "First session: {firstDate}, {time} · last session: {lastDate}",
       "slotBooked": "{slot} · booked",
       "slotTaken": "The {slot} slot was just booked. Choose another slot.",
-      "title": "Choose your weekly slot"
+      "title": "Choose your weekly slot",
+      "days": "Choose one day or more",
+      "offerAfter": "After the assessment session, the teacher sends you an offer with the number of sessions and their price.",
+      "againLine": "You have studied with the teacher on this track, so you need no assessment session.",
+      "summary": {
+        "perWeek": "{count, plural, one {One session a week} other {# sessions a week}}",
+        "assessment": "{perWeek} · assessment {date} · {time}",
+        "noPayment": "{perWeek} · nothing to pay now"
+      }
     },
     "cancelPicker": {
       "hint": "Upcoming sessions only. The request expires at the session time if it is not answered.",
@@ -1260,7 +1323,8 @@
       "lastSession": "Last session",
       "note": {
         "gateway": "You choose the payment method on the payment page; we do not store your card details.",
-        "remedy": "If the teacher misses a session, it is made up with a make-up session."
+        "remedy": "If the teacher misses a session, it is made up with a make-up session.",
+        "assessment": "This amount is deducted from the package price if you continue, and is not refunded if you do not. Your times stay held until the teacher's offer reaches you."
       },
       "orderNumber": "Order number",
       "package": "Package",
@@ -1408,6 +1472,10 @@
         "refresh": "Refresh",
         "text": "Every teacher who joins and whom you can study with appears here.",
         "title": "No teachers available to you yet"
+      },
+      "noTeachersNow": {
+        "title": "No teachers are available now",
+        "text": "We keep adding new teachers, so come back later."
       },
       "search": {
         "a11y": {
@@ -1600,6 +1668,7 @@
       "lockedHint": "To change it, contact support.",
       "name": "Display name",
       "nameHint": "Your teachers see it. Your name on the ijazah is entered once, at the first ijazah request.",
+      "nameSeen": "Your teachers see it.",
       "save": "Save",
       "title": "Profile"
     },
@@ -2165,16 +2234,19 @@
       "warning": "Add {count, plural, one {# make-up time} other {# make-up times}} so you can add package slots."
     },
     "packages": {
-      "activate": "Activate",
+      "a11y": {
+        "options": "Options of the package {package}"
+      },
+      "activate": "Show to new students",
       "activeEnrollments": "Ongoing enrollments",
       "activeGroup": "Active {count}",
-      "deactivate": "Hide",
+      "deactivate": "Hide from new students",
       "deactivateSheet": {
-        "confirm": "Hide the package from new students",
+        "confirm": "Hide the package",
         "contextLine": "EGP {amount} · {count, plural, one {# ongoing enrollment} other {# ongoing enrollments}}",
-        "text": "It disappears from your profile so no new student can buy it. The {count} ongoing enrollments continue as they are, and you can activate it whenever you wish.",
+        "text": "It disappears from your profile so no new student can buy it. {count, plural, one {The ongoing enrollment continues as it is} other {The # ongoing enrollments continue as they are}}, and you can show it again whenever you wish.",
         "title": "Hide the package “{package}” from new students?",
-        "textNoEnrollments": "It disappears from your profile so no new student can buy it, and you can activate it whenever you wish."
+        "textNoEnrollments": "It disappears from your profile so no new student can buy it, and you can show it again whenever you wish."
       },
       "editor": {
         "activeHint": "Visible to students",
@@ -2210,7 +2282,10 @@
         "text": "Create your first package for students to book: the subject, the track, the number of sessions, their length and the price.",
         "title": "No packages yet"
       },
-      "lockedBanner": "Your packages will not be visible to students until the payout account is verified",
+      "enrollmentsLine": "{count, plural, =0 {No ongoing enrollments} one {# ongoing enrollment} other {# ongoing enrollments}}",
+      "hiddenLine": "Not shown to new students",
+      "lockedBanner": "Your packages will not be visible to students until the payout account is verified.",
+      "lockedLink": "Payout account",
       "new": "New package",
       "pausedGroup": "Hidden {count}",
       "perSession": "Per session",
@@ -2236,7 +2311,8 @@
         "tipName": "Use an account in your name as it appears on your ID card.",
         "tipNumber": "Check the account number and the bank name before submitting.",
         "title": "Payout account",
-        "tryAgain": "Try again"
+        "tryAgain": "Try again",
+        "tipsTitle": "Before you try again"
       },
       "setup": {
         "addedOn": "Added {date}",
@@ -2336,6 +2412,7 @@
       "title": "Signature image",
       "upload": "Upload signature",
       "whereText": "At the bottom of the ijazah, next to the seal.",
+      "whereBottom": "At the bottom of the ijazah, above the date it was issued.",
       "whereTitle": "Where it appears"
     },
     "students": {

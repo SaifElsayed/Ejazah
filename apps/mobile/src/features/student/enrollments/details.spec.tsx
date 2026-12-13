@@ -1,0 +1,363 @@
+// 003:T140 (SRS DEC-134; FR-390, FR-392 as amended; Q2 (a); the notes items 20, 21, 23 → 50و, 50ط,
+// 50أ2 ب6, 56): the student's redesigned details and «كل الحلقات», in Arabic and English. Seven
+// upcoming: 4 shown and the link; the link alone with none upcoming; the past tab newest first, each
+// session with its own status, and «لا حلقات سابقة» when there is none; the bar's numbers by Q2 (a), a
+// make-up counted by time and never the stored number; a past session's page; the two buttons only,
+// «تغيير الموعد» opening the next session's cancellation request and never drawn dead.
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
+import type {
+  EnrollmentsGetOutput,
+  ListedSession,
+  MeOutput,
+  SessionStatus,
+  SessionsGetOutput,
+} from '@ijazah/contracts';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
+import type { ReactElement } from 'react';
+
+import { inBothDirections } from '../../../design/primitives/__tests__/harness';
+import { type MessageKey, translate } from '../../../i18n';
+import { ME_QUERY_KEY } from '../../../lib/account';
+import type { Direction } from '../../../lib/direction';
+import { fakeApi } from '../../shared/__tests__/api-double';
+import { EnrollmentDetail, EnrollmentSessions } from './screens/EnrollmentDetail';
+import * as feature from './index';
+
+const mockPush = jest.fn();
+let mockParams: Record<string, string> = {};
+let mockApi = fakeApi();
+/** `sessions.get`, which the double does not carry: a past session's dispute window. */
+const mockSessionGet = jest.fn<(input?: unknown) => Promise<unknown>>();
+jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
+jest.mock('expo-router', () => ({
+  router: { push: (route: unknown) => mockPush(route), back: jest.fn(), navigate: jest.fn() },
+  useLocalSearchParams: () => mockParams,
+}));
+
+const ENROLLMENT_ID = '0193a6f0-0000-7000-8000-0000000000e1';
+const CAIRO = 'Africa/Cairo';
+
+/** Ten Thursdays from 2026-11-05. */
+const THURSDAYS = [
+  '2026-11-05',
+  '2026-11-12',
+  '2026-11-19',
+  '2026-11-26',
+  '2026-12-03',
+  '2026-12-10',
+  '2026-12-17',
+  '2026-12-24',
+  '2026-12-31',
+  '2027-01-07',
+];
+
+/** The `n`th Thursday from 2026-11-05 at 20:00 in Cairo, stored as number `sequence`. */
+function thursday(
+  n: number,
+  status: SessionStatus,
+  of: Partial<ListedSession> = {},
+): ListedSession {
+  const day = THURSDAYS[n - 1] ?? '';
+  return {
+    sessionId: `0193a6f0-0000-7000-8000-0000000005${String(n).padStart(2, '0')}`,
+    sequenceNumber: n,
+    localDate: day,
+    startTimeLocal: '20:00',
+    timezone: CAIRO,
+    startsAt: `${day}T18:00:00.000Z`,
+    endsAt: `${day}T18:45:00.000Z`,
+    status,
+    pendingCancellation: false,
+    disputed: false,
+    ...of,
+  };
+}
+
+function detail(
+  sessions: readonly ListedSession[],
+  of: Partial<EnrollmentsGetOutput> = {},
+): EnrollmentsGetOutput {
+  return {
+    enrollmentId: ENROLLMENT_ID,
+    teacher: {
+      teacherId: '0193a6f0-0000-7000-8000-0000000000d1',
+      displayName: 'الشيخ أحمد',
+      displayNameOrNull: 'الشيخ أحمد',
+      deleted: false,
+    },
+    summary: {
+      subject: {
+        id: '0193a6f0-0000-7000-8000-0000000000a1',
+        nameAr: 'حفظ القرآن',
+        nameEn: 'Quran',
+      },
+      track: 'recitation',
+      sessionCount: sessions.length,
+      sessionDurationMinutes: 45,
+    },
+    status: 'confirmed',
+    paused: false,
+    next: sessions.find(({ status }) => status === 'scheduled'),
+    last: sessions.at(-1),
+    upcoming: 0,
+    completed: 0,
+    remaining: 0,
+    sessions: [...sessions],
+    complaintOpen: false,
+    ijazahRequest: null,
+    ...of,
+  };
+}
+
+/** Three past sessions, then seven upcoming. */
+const TEN = [
+  thursday(1, 'done'),
+  thursday(2, 'student_no_show'),
+  thursday(3, 'teacher_no_show'),
+  ...[4, 5, 6, 7, 8, 9, 10].map((n) => thursday(n, 'scheduled')),
+];
+
+const me = { userId: '0193a6f0-0000-7000-8000-000000000001', timezone: CAIRO } as MeOutput;
+const said = (direction: Direction, key: MessageKey, values?: Record<string, string | number>) =>
+  translate(direction === 'rtl' ? 'ar' : 'en', key, values);
+
+let queries: QueryClient;
+const within = (ui: () => ReactElement) => () => (
+  <QueryClientProvider client={queries}>{ui()}</QueryClientProvider>
+);
+
+beforeEach(() => {
+  mockApi = fakeApi();
+  mockSessionGet.mockReset();
+  mockSessionGet.mockResolvedValue({ canRaiseDispute: false });
+  Object.assign(mockApi.api, { sessions: { get: { query: mockSessionGet } } });
+  mockPush.mockReset();
+  mockParams = { id: ENROLLMENT_ID };
+  queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  queries.setQueryData(ME_QUERY_KEY, me);
+});
+
+afterEach(async () => {
+  await cleanup();
+  queries.clear();
+});
+
+/** Where each text first stands in the rendered tree. */
+/** The texts of the screen, in the tree's order. */
+const texts = () => screen.queryAllByText(/./).map((node) => [node.props.children].flat().join(''));
+
+/** In English the status «قادمة» and the title «القادمة» are one word, «Upcoming». */
+const titleAlso = (direction: Direction) =>
+  said(direction, 'status.session.scheduled') ===
+  said(direction, 'common.enrollmentDetails.upcoming')
+    ? 1
+    : 0;
+
+/** Where `text` first stands among the screen's texts, in the tree's order. */
+const placeOf = (text: string) => texts().indexOf(text);
+
+describe('EnrollmentDetail: the upcoming sessions and «كل الحلقات» (003:T140)', () => {
+  it('with seven upcoming, shows 4 and the link to «كل الحلقات»', async () => {
+    mockApi.api.enrollments.get.query.mockResolvedValue(detail(TEN));
+    await inBothDirections(
+      within(() => <EnrollmentDetail />),
+      async (_rendered, direction) => {
+        expect(await screen.findByText('الشيخ أحمد')).toBeTruthy();
+        expect(
+          screen.getByRole('header', {
+            name: said(direction, 'common.enrollmentDetails.upcoming'),
+          }),
+        ).toBeTruthy();
+        expect(screen.getAllByText(said(direction, 'status.session.scheduled'))).toHaveLength(
+          4 + titleAlso(direction),
+        );
+        await fireEvent.press(
+          screen.getByText(said(direction, 'common.enrollmentDetails.allSessions')),
+        );
+        expect(mockPush).toHaveBeenLastCalledWith({
+          pathname: '/(student)/enrollments/[id]/sessions',
+          params: { id: ENROLLMENT_ID },
+        });
+      },
+    );
+  });
+
+  it('with none upcoming, still shows the link, alone', async () => {
+    const ended = [thursday(1, 'done'), thursday(2, 'done')];
+    mockApi.api.enrollments.get.query.mockResolvedValue(
+      detail(ended, { status: 'completed', next: undefined }),
+    );
+    await inBothDirections(
+      within(() => <EnrollmentDetail />),
+      async (_rendered, direction) => {
+        expect(await screen.findByText('الشيخ أحمد')).toBeTruthy();
+        expect(
+          screen.getByText(said(direction, 'common.enrollmentDetails.allSessions')),
+        ).toBeTruthy();
+        expect(
+          screen.queryByRole('header', {
+            name: said(direction, 'common.enrollmentDetails.upcoming'),
+          }),
+        ).toBeNull();
+      },
+    );
+  });
+});
+
+describe('EnrollmentSessions: «القادمة» and «السابقة» (003:T140)', () => {
+  it('shows the past newest first, each session with its own status', async () => {
+    mockApi.api.enrollments.get.query.mockResolvedValue(detail(TEN));
+    await inBothDirections(
+      within(() => <EnrollmentSessions />),
+      async (_rendered, direction) => {
+        await fireEvent.press(
+          await screen.findByText(said(direction, 'common.enrollmentDetails.past')),
+        );
+        const teacherAbsent = placeOf(said(direction, 'status.session.teacherNoShow'));
+        const studentAbsent = placeOf(said(direction, 'status.session.studentNoShow'));
+        const done = placeOf(said(direction, 'status.session.done'));
+        expect(teacherAbsent).toBeGreaterThan(-1);
+        expect(teacherAbsent).toBeLessThan(studentAbsent);
+        expect(studentAbsent).toBeLessThan(done);
+        expect(screen.queryAllByText(said(direction, 'status.session.scheduled'))).toHaveLength(
+          titleAlso(direction),
+        );
+      },
+    );
+  });
+
+  it('says «لا حلقات سابقة» when no session is past', async () => {
+    const ahead = [thursday(1, 'scheduled'), thursday(2, 'scheduled')];
+    mockApi.api.enrollments.get.query.mockResolvedValue(detail(ahead));
+    await inBothDirections(
+      within(() => <EnrollmentSessions />),
+      async (_rendered, direction) => {
+        await fireEvent.press(
+          await screen.findByText(said(direction, 'common.enrollmentDetails.past')),
+        );
+        expect(screen.getByText(said(direction, 'common.enrollmentDetails.noPast'))).toBeTruthy();
+      },
+    );
+  });
+});
+
+describe('EnrollmentDetail: the bar «{n} من {m}» (Q2 (a))', () => {
+  it('counts the sessions that count before the next by time, never its stored number', async () => {
+    // Session 2 the teacher missed is owed a make-up: the next, stored as number 4, is the third that
+    // counts by time.
+    const sessions = [
+      thursday(1, 'done'),
+      thursday(2, 'teacher_no_show'),
+      thursday(3, 'done'),
+      thursday(4, 'scheduled', { sequenceNumber: 4 }),
+      thursday(5, 'scheduled', { sequenceNumber: 5 }),
+    ];
+    mockApi.api.enrollments.get.query.mockResolvedValue(
+      detail(sessions, {
+        summary: { ...detail(sessions).summary, sessionCount: 4 },
+      }),
+    );
+    await inBothDirections(
+      within(() => <EnrollmentDetail />),
+      async (_rendered, direction) => {
+        expect(await screen.findByText('الشيخ أحمد')).toBeTruthy();
+        expect(
+          screen.getByText(said(direction, 'common.format.progress', { done: 3, total: 4 })),
+        ).toBeTruthy();
+      },
+    );
+  });
+});
+
+describe('EnrollmentSessions: a past session’s page (003:T140)', () => {
+  it('shows «تمت», the length, the time attended and when the window to object closed', async () => {
+    const held = thursday(1, 'done', { attendedSeconds: 2640 });
+    mockParams = { id: ENROLLMENT_ID, session: held.sessionId };
+    mockApi.api.enrollments.get.query.mockResolvedValue(detail([held, thursday(2, 'scheduled')]));
+    mockSessionGet.mockResolvedValue({
+      sessionId: held.sessionId,
+      canRaiseDispute: false,
+      disputeClosesAt: '2026-11-07T18:45:00.000Z',
+    } as unknown as SessionsGetOutput);
+    await inBothDirections(
+      within(() => <EnrollmentSessions />),
+      async (_rendered, direction) => {
+        expect(await screen.findByText(said(direction, 'status.session.done'))).toBeTruthy();
+        expect(screen.getByText(said(direction, 'session.ended.duration'))).toBeTruthy();
+        expect(
+          screen.getByText(said(direction, 'common.format.duration', { minutes: 45 })),
+        ).toBeTruthy();
+        expect(screen.getByText(said(direction, 'common.enrollmentDetails.attended'))).toBeTruthy();
+        expect(
+          screen.getByText(said(direction, 'common.format.duration', { minutes: 44 })),
+        ).toBeTruthy();
+        const closed = said(direction, 'common.enrollmentDetails.disputeClosed', { date: '|' });
+        const opening = closed
+          .slice(0, closed.indexOf('|'))
+          .replace(/[\u2066-\u2069]/g, '')
+          .trim();
+        await waitFor(() => expect(texts().some((text) => text.includes(opening))).toBe(true));
+      },
+    );
+  });
+});
+
+describe('EnrollmentDetail: the two buttons (003:T140; 50ط)', () => {
+  it('draws «المحادثة» and «تغيير الموعد» only, the latter opening the cancellation request', async () => {
+    mockApi.api.enrollments.get.query.mockResolvedValue(detail(TEN));
+    await inBothDirections(
+      within(() => <EnrollmentDetail />),
+      async (_rendered, direction) => {
+        expect(await screen.findByText(said(direction, 'chat.thread.title'))).toBeTruthy();
+        expect(screen.queryByText(said(direction, 'postponement.action'))).toBeNull();
+        expect(
+          screen.queryByText(said(direction, 'common.enrollmentDetails.cancelOne')),
+        ).toBeNull();
+        await fireEvent.press(
+          screen.getByText(said(direction, 'common.enrollmentDetails.changeTime')),
+        );
+        await fireEvent.press(
+          screen.getByText(said(direction, 'common.enrollmentDetails.cancelOne')),
+        );
+        expect(mockPush).toHaveBeenLastCalledWith({
+          pathname: '/(student)/sessions/[id]',
+          params: { id: TEN[3]?.sessionId },
+        });
+      },
+    );
+  });
+
+  it('draws no «تغيير الموعد» when nothing can change: no dead button', async () => {
+    const ended = [thursday(1, 'done'), thursday(2, 'done')];
+    mockApi.api.enrollments.get.query.mockResolvedValue(
+      detail(ended, { status: 'completed', next: undefined }),
+    );
+    await inBothDirections(
+      within(() => <EnrollmentDetail />),
+      async (_rendered, direction) => {
+        expect(await screen.findByText(said(direction, 'chat.thread.title'))).toBeTruthy();
+        expect(
+          screen.queryByText(said(direction, 'common.enrollmentDetails.changeTime')),
+        ).toBeNull();
+      },
+    );
+  });
+});
+
+// B2 (the owner's (ب) of 2026-12-13, «عايزين شغل محترم»): the «كل الحلقات» route reads its screen
+// from the feature's entry, as the app's other routes do, never from below it.
+describe('the «كل الحلقات» route (B2)', () => {
+  it('imports EnrollmentSessions from the feature’s index', () => {
+    const route = readFileSync(
+      path.resolve(__dirname, '../../../app/(student)/enrollments/[id]/sessions.tsx'),
+      'utf8',
+    );
+    expect(route).toContain("from '../../../../features/student/enrollments';");
+    expect(route).not.toContain('/screens/');
+    expect(feature.EnrollmentSessions).toBe(EnrollmentSessions);
+  });
+});

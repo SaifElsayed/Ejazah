@@ -8,7 +8,9 @@
 // other failure the generic words; the details bounded so the text stays within the contract's.
 import { PARTICIPANT_REASON_MAX_LENGTH } from '@ijazah/contracts';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { State } from 'react-native-gesture-handler';
+import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 
 import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, type MessageValues, translate } from '../../../i18n';
@@ -290,5 +292,60 @@ describe('the report sheet: refusals and bounds (005:T021)', () => {
     await send('rtl', 'student');
     expect(create).not.toHaveBeenCalled();
     expect(raise).not.toHaveBeenCalled();
+  });
+});
+
+// R2 T213, PR #173 r1 Major 2 (FR-207): the reasons and the details scroll in the sheet; a pull over
+// them while they are scrolled down scrolls them, and the same pull at their top closes the sheet.
+describe('the report sheet: the pull-down (R2 T213)', () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  /** The sheet pulled down 400 px, taken at 10, and the 0.4 s after it. */
+  async function pullSheet(): Promise<void> {
+    await act(() => {
+      fireGestureHandler(getByGestureTestId('sheet-pull'), [
+        { state: State.BEGAN, translationY: 0, velocityY: 0 },
+        { state: State.ACTIVE, translationY: 0, velocityY: 0 },
+        { translationY: 10, velocityY: 0 },
+        { translationY: 410, velocityY: 0 },
+      ]);
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(400);
+      await Promise.resolve();
+    });
+  }
+
+  /** What the sheet holds, scrolled to `y`, then touched. */
+  async function touchScrolled(text: string, y: number): Promise<void> {
+    let list = screen.getByText(text).parent;
+    while (list !== null && list.type !== 'RCTScrollView') list = list.parent;
+    if (list === null) throw new Error(`no scroll view holds ${text}`);
+    await fireEvent.scroll(list, {
+      nativeEvent: {
+        contentOffset: { x: 0, y },
+        contentSize: { width: 360, height: 2000 },
+        layoutMeasurement: { width: 360, height: 600 },
+      },
+    });
+    await fireEvent(list, 'touchStart');
+  }
+
+  it('leaves a pull over the scrolled reasons to them, and closes on one at their top', async () => {
+    await inBothDirections(ui(teacherFromSession), async (_rendered, direction) => {
+      jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] });
+      await open(direction);
+      const title = said(direction, 'student.report.title', { teacher: TEACHER });
+      const reason = said(direction, 'student.report.reasons.fraud');
+      await touchScrolled(reason, 120);
+      await pullSheet();
+      expect(screen.getByText(title)).toBeTruthy();
+      await touchScrolled(reason, 0);
+      await pullSheet();
+      expect(screen.queryByText(title)).toBeNull();
+      jest.useRealTimers();
+    });
   });
 });

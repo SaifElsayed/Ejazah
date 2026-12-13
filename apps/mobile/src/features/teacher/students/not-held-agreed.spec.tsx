@@ -9,7 +9,7 @@ import type {
 } from '@ijazah/contracts';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, screen } from '@testing-library/react-native';
+import { cleanup, fireEvent, screen } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 
 import { inBothDirections } from '../../../design/primitives/__tests__/harness';
@@ -17,7 +17,7 @@ import { type MessageKey, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
 import { fakeApi } from '../../shared/__tests__/api-double';
-import { TeacherEnrollment } from './index';
+import { TeacherEnrollmentSessions } from './screens/TeacherEnrollment';
 
 let mockApi = fakeApi();
 jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
@@ -110,8 +110,11 @@ afterEach(async () => {
 describe('TeacherEnrollment: an agreed «did not happen» on the session rows (Q-p9 (a))', () => {
   it('the agreed session reads «لم تتم (باتفاق الطرفين)», the plain one «أُلغيت بالاتفاق»', async () => {
     mockApi.api.teacher.students.get.query.mockResolvedValue(detailOf(running, SESSIONS));
-    await inBothDirections(within(<TeacherEnrollment />), async (_rendered, direction) => {
-      expect(await screen.findByText(STUDENT)).toBeTruthy();
+    // 003:T140: the past sessions moved from the details to «كل الحلقات», under «السابقة».
+    await inBothDirections(within(<TeacherEnrollmentSessions />), async (_rendered, direction) => {
+      await fireEvent.press(
+        await screen.findByText(said(direction, 'common.enrollmentDetails.past')),
+      );
       expect(screen.getAllByText(said(direction, 'session.assessment.agreed'))).toHaveLength(1);
       expect(
         screen.getAllByText(said(direction, 'status.session.cancelledByAgreement')),

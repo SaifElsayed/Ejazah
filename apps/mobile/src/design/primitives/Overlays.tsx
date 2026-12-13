@@ -1,4 +1,15 @@
-import { useEffect, useRef } from 'react';
+import {
+  type ComponentPropsWithRef,
+  type ComponentType,
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+} from 'react';
 import {
   AccessibilityInfo,
   Animated,
@@ -9,12 +20,45 @@ import {
   Pressable,
   ScrollView,
   View,
+  type ViewProps,
 } from 'react-native';
+import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
+import Reanimated, {
+  Easing as Curve,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import { useT } from '../../i18n';
 import { useTheme } from '../theme';
 import { Button, PressableIcon } from './Button';
-import { border, duration, easing, layout, motion, radius, shadow, size, space } from './style';
+import {
+  border,
+  duration,
+  easing,
+  layout,
+  motion,
+  opacity,
+  radius,
+  shadow,
+  size,
+  space,
+} from './style';
+import {
+  CLOSE_MS,
+  MS_PER_SECOND,
+  type PullOwner,
+  pullOwner,
+  releaseSheet,
+  RETURN_CURVE,
+  RETURN_MS,
+  scrimOpacity,
+  sheetOffset,
+} from './sheet-drag';
+import { settle } from './tab-drag';
 import { Words } from './Text';
 import type { Content, Press } from './types';
 
@@ -22,7 +66,9 @@ import type { Content, Press } from './types';
  * Sheet: every modal flow on the phone. Slides up over a scrim at duration.slow and dims what is
  * behind it to opacity.behind-sheet. A raw `Modal` in a feature is a review blocker. T198 (ADR 0030
  * D1): no drag handle; ✕, the sheet's own «إلغاء» (an action that calls `onClose`) or Android's back
- * closes it. A `fixed` sheet is the tall one: its title, one summary line and its action stay where
+ * closes it. R2 T213 (FR-207; the design note 50ب12): so does a pull-down, at the top of what it
+ * holds: the sheet follows the finger down and the scrim fades with it; let go past a quarter of
+ * its height, or after a flick, it slides down and closes as ✕ does; otherwise it springs back. A `fixed` sheet is the tall one: its title, one summary line and its action stay where
  * they are while the rest scrolls, and it takes `TALL_SHEET` of the screen (the booking sheet).
  * Design: `.scrim`, `.sheet`, `.sheet__header`, `.sheet__title`, `.behind-sheet`.
  */
@@ -47,12 +93,18 @@ export interface SheetProps {
  * (`border-width.menu` in `border-menu`), `shadow.menu` in light mode and none in dark, and no appear
  * animation: it is there at once. It opens at `anchor` (from the top and the end of the screen); an
  * item closes it after its action, and a touch outside or Android’s back closes it. Design: `.popover`.
+ * R2 T213 (the owner's «ب» of 2026-12-13): an item may be `disabled`: dimmed as a disabled button
+ * is, named disabled to the screen reader, and a press on it neither acts nor closes the menu.
  */
 export interface MenuProps {
   readonly open: boolean;
   readonly onClose: Press;
   readonly anchor: { readonly top: number; readonly end: number };
-  readonly items: readonly { readonly label: string; readonly onPress: Press }[];
+  readonly items: readonly {
+    readonly label: string;
+    readonly onPress: Press;
+    readonly disabled?: boolean;
+  }[];
 }
 
 export interface DialogProps {
@@ -100,6 +152,57 @@ function useEntrance(open: boolean, ms: number): Animated.Value {
 
 const FILL = { position: 'absolute', top: 0, bottom: 0, start: 0, end: 0 } as const;
 
+/**
+ * R2 T213 (Q3 (ب), the owner's word of 2026-12-13; FR-207): inside a sheet, a text field reports a
+ * touch that starts on it, and the sheet leaves that touch's pull to the field. Outside a sheet
+ * there is nothing to report to (null), and a field is as it was.
+ */
+export const SheetFieldTouch = createContext<(() => void) | null>(null);
+
+/**
+ * R2 T213, PR #173 r1 Major 2 and r2 Major 1 (the owner's «موافق» and «أ الستة» of 2026-12-13;
+ * FR-207): a scroll view inside a sheet reports how far it is scrolled, on a touch that starts on it
+ * and as it scrolls under that touch, so a pull over it while it is scrolled down scrolls it up
+ * first. A touch that starts on no list leaves the pull to the sheet. Outside a sheet it is a plain
+ * ScrollView.
+ */
+interface SheetScrollReport {
+  readonly touched: (view: string, offset: number) => void;
+  readonly scrolled: (view: string, offset: number) => void;
+}
+const SheetScroll = createContext<SheetScrollReport | null>(null);
+
+export function SheetScrollView({
+  onScroll,
+  onTouchStart,
+  ...props
+}: ComponentPropsWithRef<typeof ScrollView>) {
+  const report = useContext(SheetScroll);
+  const view = useId();
+  const offset = useRef(0);
+  return (
+    <ScrollView
+      scrollEventThrottle={16}
+      {...props}
+      onTouchStart={(event) => {
+        report?.touched(view, offset.current);
+        onTouchStart?.(event);
+      }}
+      onScroll={(event) => {
+        offset.current = event.nativeEvent.contentOffset.y;
+        report?.scrolled(view, offset.current);
+        onScroll?.(event);
+      }}
+    />
+  );
+}
+
+// R2 T213: Gesture Handler's declarations name React's types from its own folder, where pnpm's
+// strict layout puts no `@types/react`, so its root loses its children's type; typed as it is.
+const GestureRoot = GestureHandlerRootView as unknown as ComponentType<
+  ViewProps & { readonly children: ReactNode }
+>;
+
 /** The share of the screen a tall sheet takes (ADR 0030 D1: the booking sheet, 92 %). */
 export const TALL_SHEET = 0.92;
 
@@ -107,86 +210,217 @@ export function Sheet({ open, onClose, title, snapPoints, fixed, children }: She
   const { color } = useTheme();
   const t = useT();
   const entrance = useEntrance(open, duration.slow);
+  const reduced = useReducedMotion();
   const screen = Dimensions.get('window').height;
   const tallest =
     snapPoints === undefined || snapPoints.length === 0 ? undefined : Math.max(...snapPoints);
+  // R2 T213: the pull, in px down from the sheet's place; its height; how far what it holds is
+  // scrolled; and who the gesture under way belongs to, from where (`taken`) the sheet took it.
+  const pull = useSharedValue(0);
+  const height = useSharedValue(0);
+  const scrolled = useSharedValue(0);
+  const owner = useSharedValue<PullOwner>('undecided');
+  const start = useSharedValue(0);
+  const taken = useSharedValue(0);
+  // The touch under way started on a text field: its pull is the field's.
+  const onField = useSharedValue(false);
+  const fieldTouched = useCallback(() => {
+    onField.value = true;
+  }, [onField]);
+  // What it holds reports its own scroll (`SheetScrollView`): the list the touch starts on decides.
+  // A touch reaches the sheet first (capture), as on no list; a list it starts on reports after.
+  const scrolling = useRef<string | null>(null);
+  const scrollReport = useMemo<SheetScrollReport>(
+    () => ({
+      touched: (view, offset) => {
+        scrolling.current = view;
+        scrolled.value = offset;
+      },
+      scrolled: (view, offset) => {
+        if (scrolling.current === view) scrolled.value = offset;
+      },
+    }),
+    [scrolled],
+  );
+  const touchStarts = useCallback(() => {
+    scrolling.current = null;
+    scrolled.value = 0;
+  }, [scrolled]);
+  useEffect(() => {
+    pull.value = 0;
+    scrolled.value = 0;
+    scrolling.current = null;
+  }, [open, pull, scrolled]);
+  const pan = useMemo(() => {
+    const close = () => {
+      'worklet';
+      if (reduced) {
+        scheduleOnRN(onClose);
+        return;
+      }
+      pull.value = withTiming(
+        height.value,
+        { duration: CLOSE_MS, easing: Curve.bezier(...easing.exit) },
+        (finished) => {
+          if (finished === true) scheduleOnRN(onClose);
+        },
+      );
+    };
+    return (
+      Gesture.Pan()
+        .withTestId('sheet-pull')
+        // The sheet takes the touch only once it is plainly a pull down at the top of its content;
+        // a pull up, or over content scrolled down, stays the content's (FR-207).
+        .manualActivation(true)
+        .onTouchesDown((event) => {
+          start.value = event.allTouches[0]?.absoluteY ?? 0;
+        })
+        .onTouchesMove((event, manager) => {
+          if (onField.value) {
+            manager.fail();
+            return;
+          }
+          const who = pullOwner(
+            (event.allTouches[0]?.absoluteY ?? 0) - start.value,
+            scrolled.value,
+          );
+          if (who === 'sheet') manager.activate();
+          else if (who === 'content') manager.fail();
+        })
+        .onUpdate((event) => {
+          if (owner.value === 'undecided') {
+            const who = onField.value ? 'content' : pullOwner(event.translationY, scrolled.value);
+            if (who === 'undecided') return;
+            owner.value = who;
+            taken.value = event.translationY;
+          }
+          // The style keeps the sheet from rising past its place, the spring's overshoot too.
+          if (owner.value === 'sheet') pull.value = event.translationY - taken.value;
+        })
+        .onFinalize((event) => {
+          const was = owner.value;
+          owner.value = 'undecided';
+          onField.value = false;
+          if (was !== 'sheet') return;
+          const speed = event.velocityY / MS_PER_SECOND;
+          if (releaseSheet(pull.value, height.value, speed) === 'close') close();
+          else {
+            pull.value = settle(reduced, 0, (to) =>
+              withTiming(to, { duration: RETURN_MS, easing: Curve.bezier(...RETURN_CURVE) }),
+            );
+          }
+        })
+    );
+  }, [reduced, onClose, pull, height, scrolled, owner, start, taken, onField]);
+  const pulled = useAnimatedStyle(() => ({
+    transform: [{ translateY: sheetOffset(pull.value) }],
+  }));
+  const dimmed = useAnimatedStyle(() => ({
+    opacity: height.value > 0 ? scrimOpacity(pull.value, height.value) : 1,
+  }));
   if (!open) return null;
   return (
     <Modal visible transparent animationType="none" onRequestClose={onClose} statusBarTranslucent>
-      {/* T114: the Modal is its own window, which the screen's keyboard avoidance never reaches. */}
-      <KeyboardAvoidingView behavior="padding" style={{ flex: 1, justifyContent: 'flex-end' }}>
-        {/* The scrim closes the sheet for a touch; a screen reader closes it from the header. */}
-        <Pressable
-          accessible={false}
-          importantForAccessibility="no"
-          onPress={onClose}
-          style={[FILL, { backgroundColor: color.scrim }]}
-        />
-        <Animated.View
-          accessibilityViewIsModal
-          style={{
-            gap: space['4'],
-            paddingTop: space['4'],
-            paddingHorizontal: layout.gutter,
-            paddingBottom: layout['inset-bottom'],
-            borderTopStartRadius: radius.xl,
-            borderTopEndRadius: radius.xl,
-            backgroundColor: color.bg,
-            boxShadow: shadow('sheet', color),
-            ...(fixed !== undefined
-              ? { height: TALL_SHEET * screen }
-              : tallest === undefined
-                ? {}
-                : { maxHeight: tallest * screen }),
-            transform: [
-              {
-                translateY: entrance.interpolate({ inputRange: [0, 1], outputRange: [screen, 0] }),
-              },
-            ],
-          }}
-        >
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: space['3'],
-            }}
-          >
-            <View accessible accessibilityRole="header" style={{ flex: 1, minWidth: 0 }}>
-              {title === undefined ? null : (
-                <Words variant="title-2" color="text">
-                  {title}
-                </Words>
-              )}
-            </View>
-            <PressableIcon
-              icon={{ name: 'x' }}
-              accessibilityLabel={t('common.a11y.close')}
+      {/* The Modal is its own window: the pull's gesture needs its own root in it. */}
+      <GestureRoot style={{ flex: 1 }}>
+        {/* T114: the Modal is its own window, which the screen's keyboard avoidance never reaches. */}
+        <KeyboardAvoidingView behavior="padding" style={{ flex: 1, justifyContent: 'flex-end' }}>
+          {/* The scrim closes the sheet for a touch; a screen reader closes it from the header. */}
+          <Reanimated.View pointerEvents="box-none" style={[FILL, dimmed]}>
+            <Pressable
+              accessible={false}
+              importantForAccessibility="no"
               onPress={onClose}
+              style={[FILL, { backgroundColor: color.scrim }]}
             />
-          </View>
-          {fixed === undefined ? (
-            children
-          ) : (
-            <>
-              <ScrollView
-                style={{ flex: 1 }}
-                contentContainerStyle={{ gap: space['4'] }}
-                keyboardShouldPersistTaps="handled"
-              >
-                {children}
-              </ScrollView>
-              {fixed.summary === undefined ? null : (
-                <Words variant="callout" color="text-muted" align="center">
-                  {fixed.summary}
-                </Words>
-              )}
-              {fixed.action}
-            </>
-          )}
-        </Animated.View>
-      </KeyboardAvoidingView>
+          </Reanimated.View>
+          <GestureDetector gesture={pan}>
+            <Reanimated.View style={pulled}>
+              {/* The sheet's own size, measured beside what it holds. */}
+              <View
+                pointerEvents="none"
+                onLayout={(event) => {
+                  height.value = event.nativeEvent.layout.height;
+                }}
+                style={FILL}
+              />
+              <SheetFieldTouch.Provider value={fieldTouched}>
+                <Animated.View
+                  accessibilityViewIsModal
+                  onTouchStartCapture={touchStarts}
+                  style={{
+                    gap: space['4'],
+                    paddingTop: space['4'],
+                    paddingHorizontal: layout.gutter,
+                    paddingBottom: layout['inset-bottom'],
+                    borderTopStartRadius: radius.xl,
+                    borderTopEndRadius: radius.xl,
+                    backgroundColor: color.bg,
+                    boxShadow: shadow('sheet', color),
+                    ...(fixed !== undefined
+                      ? { height: TALL_SHEET * screen }
+                      : tallest === undefined
+                        ? {}
+                        : { maxHeight: tallest * screen }),
+                    transform: [
+                      {
+                        translateY: entrance.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [screen, 0],
+                        }),
+                      },
+                    ],
+                  }}
+                >
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: space['3'],
+                    }}
+                  >
+                    <View accessible accessibilityRole="header" style={{ flex: 1, minWidth: 0 }}>
+                      {title === undefined ? null : (
+                        <Words variant="title-2" color="text">
+                          {title}
+                        </Words>
+                      )}
+                    </View>
+                    <PressableIcon
+                      icon={{ name: 'x' }}
+                      accessibilityLabel={t('common.a11y.close')}
+                      onPress={onClose}
+                    />
+                  </View>
+                  {fixed === undefined ? (
+                    // A sheet that is not fixed scrolls what it holds in its own SheetScrollView.
+                    <SheetScroll.Provider value={scrollReport}>{children}</SheetScroll.Provider>
+                  ) : (
+                    <>
+                      <SheetScroll.Provider value={scrollReport}>
+                        <SheetScrollView
+                          style={{ flex: 1 }}
+                          contentContainerStyle={{ gap: space['4'] }}
+                          keyboardShouldPersistTaps="handled"
+                        >
+                          {children}
+                        </SheetScrollView>
+                      </SheetScroll.Provider>
+                      {fixed.summary === undefined ? null : (
+                        <Words variant="callout" color="text-muted" align="center">
+                          {fixed.summary}
+                        </Words>
+                      )}
+                      {fixed.action}
+                    </>
+                  )}
+                </Animated.View>
+              </SheetFieldTouch.Provider>
+            </Reanimated.View>
+          </GestureDetector>
+        </KeyboardAvoidingView>
+      </GestureRoot>
     </Modal>
   );
 }
@@ -293,27 +527,33 @@ export function Menu({ open, onClose, anchor, items }: MenuProps) {
           ...(scheme === 'light' ? { boxShadow: shadow('menu', color) } : {}),
         }}
       >
-        {items.map((item) => (
-          <Pressable
-            key={item.label}
-            accessibilityRole="menuitem"
-            accessibilityLabel={item.label}
-            onPress={() => {
-              item.onPress();
-              onClose();
-            }}
-            cssInterop={false}
-            style={({ pressed: down }) => ({
-              minHeight: size.touch,
-              justifyContent: 'center',
-              paddingHorizontal: space['3'],
-              borderRadius: radius.md,
-              backgroundColor: down ? color.border : 'transparent',
-            })}
-          >
-            <Words color="text">{item.label}</Words>
-          </Pressable>
-        ))}
+        {items.map((item) => {
+          const off = item.disabled === true;
+          return (
+            <Pressable
+              key={item.label}
+              accessibilityRole="menuitem"
+              accessibilityLabel={item.label}
+              accessibilityState={{ disabled: off }}
+              disabled={off}
+              onPress={() => {
+                item.onPress();
+                onClose();
+              }}
+              cssInterop={false}
+              style={({ pressed: down }) => ({
+                minHeight: size.touch,
+                justifyContent: 'center',
+                paddingHorizontal: space['3'],
+                borderRadius: radius.md,
+                backgroundColor: down ? color.border : 'transparent',
+                ...(off ? { opacity: opacity.disabled } : {}),
+              })}
+            >
+              <Words color="text">{item.label}</Words>
+            </Pressable>
+          );
+        })}
       </View>
     </Modal>
   );

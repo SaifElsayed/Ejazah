@@ -135,10 +135,7 @@ function PackageForm({ item }: { readonly item?: TeacherFixedPackage }) {
   const sessionCount = sessionCountOf(countText);
   const price_piasters = piastersOfPounds(priceText);
   // 003:T113: the average for the track and length the package will have, a frozen one's own.
-  const average_piasters = useAveragePrice(
-    fixed?.track ?? track,
-    fixed?.sessionDurationMinutes ?? minutes,
-  );
+  const average = useAveragePrice(fixed?.track ?? track, fixed?.sessionDurationMinutes ?? minutes);
   const share_piasters =
     price_piasters !== null && shareRate !== undefined
       ? teacherShare(price_piasters, shareRate)
@@ -363,7 +360,7 @@ function PackageForm({ item }: { readonly item?: TeacherFixedPackage }) {
               is typed, at the rate the platform answers, rounded up as the order will be; nothing while
               the rate is unread. 003:T113 (SRS DEC-88): beside it, the other teachers' average price
               per session on the same track and length; nothing when fewer than three have one. */}
-          {share_piasters !== undefined || average_piasters !== undefined ? (
+          {share_piasters !== undefined || average.state === 'read' ? (
             <View style={{ gap: tokens.space['1'] }}>
               {share_piasters !== undefined && shareRate !== undefined ? (
                 <Text tone="muted">
@@ -373,10 +370,10 @@ function PackageForm({ item }: { readonly item?: TeacherFixedPackage }) {
                   })}
                 </Text>
               ) : null}
-              {average_piasters !== undefined ? (
+              {average.state === 'read' ? (
                 <Text tone="muted">
                   {t('money.packageEditor.averagePrice', {
-                    amount: formatPoundAmount(piasters(average_piasters), locale),
+                    amount: formatPoundAmount(average.average_piasters, locale),
                   })}
                 </Text>
               ) : null}

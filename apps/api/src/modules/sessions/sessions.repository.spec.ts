@@ -84,3 +84,57 @@ describe('sessionsOfEnrollments: the programme month (006:T012)', () => {
     ]);
   });
 });
+
+// 003:T140 (SRS DEC-134; FR-390, FR-391 as amended): the lists' read answers the time both parties
+// were connected together, `simultaneous_connected_seconds`, once the session is evaluated
+// (`evaluated_at` set), and nothing before; read in the one statement.
+describe('sessionsOfEnrollments: the attended time (003:T140)', () => {
+  const ENROLLMENT = '0199d0a0-0000-7000-8000-000000000102';
+  const row = (sequenceNumber: number, seconds: number, evaluatedAt: Date | null) => ({
+    id: `0199d0a0-0000-7000-8000-0000000003${String(sequenceNumber).padStart(2, '0')}`,
+    enrollmentId: ENROLLMENT,
+    sequenceNumber,
+    scheduledDateLocal: new Date('2026-10-01T00:00:00Z'),
+    scheduledStartTimeLocal: new Date('1970-01-01T09:00:00Z'),
+    timezone: 'Africa/Cairo',
+    scheduledStartAt: new Date('2026-10-01T06:00:00Z'),
+    scheduledEndAt: new Date('2026-10-01T06:45:00Z'),
+    status: evaluatedAt === null ? 'scheduled' : 'done',
+    outcomeUnderDispute: null,
+    programmeMonth: null,
+    simultaneousConnectedSeconds: seconds,
+    evaluatedAt,
+  });
+
+  it('answers an evaluated session’s seconds and none before the evaluation', async () => {
+    const calls: unknown[] = [];
+    const client = {
+      session: {
+        findMany: async (query: unknown) => {
+          calls.push(query);
+          return [row(1, 2640, new Date('2026-10-01T06:50:00Z')), row(2, 0, null)];
+        },
+      },
+    } as unknown as Pick<Transaction, 'session'>;
+
+    const sessions = (await sessionsOfEnrollments(client, [ENROLLMENT])).get(ENROLLMENT) ?? [];
+
+    expect(sessions[0]?.attendedSeconds).toBe(2640);
+    expect('attendedSeconds' in (sessions[1] ?? {})).toBe(false);
+    expect(calls).toEqual([
+      expect.objectContaining({
+        select: expect.objectContaining({ simultaneousConnectedSeconds: true, evaluatedAt: true }),
+      }),
+    ]);
+  });
+
+  it('answers an evaluated session’s zero seconds as 0', async () => {
+    const client = {
+      session: { findMany: async () => [row(1, 0, new Date('2026-10-01T06:50:00Z'))] },
+    } as unknown as Pick<Transaction, 'session'>;
+
+    const sessions = (await sessionsOfEnrollments(client, [ENROLLMENT])).get(ENROLLMENT) ?? [];
+
+    expect(sessions[0]?.attendedSeconds).toBe(0);
+  });
+});

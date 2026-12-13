@@ -8,7 +8,7 @@ import { addMinutes } from '@ijazah/time';
 import { describe, expect, it } from 'vitest';
 
 import type { EnrollmentSessionRow } from './sessions.repository.js';
-import { sessionProgress } from './progress.js';
+import { sessionConsumed, sessionProgress } from './progress.js';
 
 const NOW = new Date('2026-11-10T12:00:00Z');
 
@@ -130,5 +130,25 @@ describe('a one-session enrollment, an assessment (006:T005, U-8)', () => {
       completed: 1,
       remaining: 0,
     });
+  });
+});
+
+// 003:T140 B5 (the owner's (ب) of 2026-12-13): the one rule, exported through the module's entry, so
+// booking's lists answer each session's `counts` by it and the details' bar counts as «remaining»
+// does: `done` and `student_no_show`, a disputed session by its frozen outcome.
+describe('sessionConsumed (003:T140 B5)', () => {
+  it('answers each session as the completed count reads it', () => {
+    const at = '2026-10-01T12:00:00Z';
+    expect(sessionConsumed(session(1, at, 'done'))).toBe(true);
+    expect(sessionConsumed(session(1, at, 'student_no_show'))).toBe(true);
+    expect(sessionConsumed(session(1, at, 'teacher_no_show'))).toBe(false);
+    expect(sessionConsumed(session(1, at, 'scheduled'))).toBe(false);
+    expect(sessionConsumed({ ...session(1, at, 'disputed'), outcomeUnderDispute: 'done' })).toBe(
+      true,
+    );
+    expect(
+      sessionConsumed({ ...session(1, at, 'disputed'), outcomeUnderDispute: 'teacher_no_show' }),
+    ).toBe(false);
+    expect(sessionConsumed(session(1, at, 'disputed'))).toBe(false);
   });
 });

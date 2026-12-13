@@ -4,9 +4,18 @@
 // contract's (`reasons.ts`). Sent, the sheet says «received» and nothing else (spec.md:305:
 // `common.toast.reportSent`); a refusal is said in place and the sheet stays.
 import { useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { View } from 'react-native';
 
-import { Banner, Button, Choice, Field, Input, Sheet, Text } from '../../../../design/primitives';
+import {
+  Banner,
+  Button,
+  Choice,
+  Field,
+  Input,
+  Sheet,
+  SheetScrollView,
+  Text,
+} from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import type { ErrorMessage } from '../../../../lib/error-message';
@@ -71,7 +80,7 @@ export function ReportSheet({
         </View>
       ) : (
         <>
-          <ScrollView
+          <SheetScrollView
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={{ gap: tokens.space['4'] }}
           >
@@ -104,7 +113,7 @@ export function ReportSheet({
                 disabled={busy}
               />
             </Field>
-          </ScrollView>
+          </SheetScrollView>
           {failure === null ? null : (
             <Banner icon={{ name: 'triangle-alert' }} tone="danger">
               {t(failure.key, failure.values)}

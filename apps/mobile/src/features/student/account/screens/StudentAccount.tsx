@@ -4,25 +4,25 @@
 // (owner's decision, 2026-10-20): the notifications with their phase. Since B16 (T084) «الملف
 // الشخصي» leads the first list to the profile editor, and the danger row «حذف الحساب» follows
 // sign-out to the deletion, as the board draws them.
+// R2 T210 (SRS DEC-134; FR-202 as amended; frame «حسابي»): rebuilt from its frame: the name and
+// the address, then the shared groups: «الحساب» leads with «الملف الشخصي» and «إجازاتي» (no longer a
+// tab; its route stays), then «إعدادات الحساب», which holds the sign-in methods, the birth date, the
+// gender and the deletion; sign-out closes the groups. The frame drops the «طالب · منذ …» line.
 import { router } from 'expo-router';
-import { useState } from 'react';
 import { View } from 'react-native';
 
-import { AppHeader, Avatar, Card, Icon, List, ListRow, Text } from '../../../../design/primitives';
+import { AppHeader, Avatar, Card, ListRow, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
-import { useFormatters } from '../../../../lib/formatters';
-import { AccountLoading, AccountSettings, initialsOf, SignOutSheet } from '../../../shared/account';
+import { AccountLoading, AccountSettings, initialsOf } from '../../../shared/account';
 import { TabScreen } from '../../../shared/screen';
 import { NotLoaded, OfflineNotice } from '../../../shared/states';
-import { DELETE_ACCOUNT_ROUTE, PROFILE_EDITOR_ROUTE } from '../navigation';
+import { ACCOUNT_SETTINGS_ROUTE, CREDENTIALS_ROUTE, PROFILE_EDITOR_ROUTE } from '../navigation';
 
 export function StudentAccount() {
   const t = useT();
-  const format = useFormatters();
   const me = useMe();
-  const [signingOut, setSigningOut] = useState(false);
   const account = me.data;
   return (
     <TabScreen header={<AppHeader title={t('account.title')} />}>
@@ -49,41 +49,24 @@ export function StudentAccount() {
                   {account.email}
                 </Text>
               )}
-              <Text variant="caption" tone="muted">
-                {t('account.memberSince', {
-                  gender: account.gender,
-                  date: format.fullDate(account.memberSince, account.timezone),
-                })}
-              </Text>
             </View>
           </Card>
           <AccountSettings
             me={account}
-            leading={
-              <ListRow
-                label={t('account.profile')}
-                value={t('account.profileValue')}
-                onPress={() => router.push(PROFILE_EDITOR_ROUTE)}
-              />
+            settingsRoute={ACCOUNT_SETTINGS_ROUTE}
+            accountRows={
+              <>
+                <ListRow
+                  label={t('account.profile')}
+                  value={t('account.profileValue')}
+                  onPress={() => router.push(PROFILE_EDITOR_ROUTE)}
+                />
+                <ListRow
+                  label={t('student.credentials.title')}
+                  onPress={() => router.push(CREDENTIALS_ROUTE)}
+                />
+              </>
             }
-          />
-          <List>
-            <ListRow
-              label={t('account.signOut')}
-              leading={<Icon name="log-out" tone="muted" />}
-              onPress={() => setSigningOut(true)}
-            />
-            <ListRow
-              label={t('account.deleteAccount')}
-              tone="danger"
-              leading={<Icon name="trash" tone="danger" />}
-              onPress={() => router.push(DELETE_ACCOUNT_ROUTE)}
-            />
-          </List>
-          <SignOutSheet
-            open={signingOut}
-            method={account.signInMethod}
-            onClose={() => setSigningOut(false)}
           />
         </>
       )}

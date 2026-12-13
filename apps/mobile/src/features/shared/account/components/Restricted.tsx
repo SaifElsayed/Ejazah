@@ -19,8 +19,12 @@
 //
 // T098 as amended (R1 T206; SRS DEC-136): the ban and stop screens carry no «حذف الحساب»: a ban can
 // be lifted at any time, and the web deletion page (FR-AUTH-15) stays the way out.
+//
+// R2 T211 (the restricted frames, the mock-up's `zStop`, the same for both roles and the signed-out
+// ban): the ban in a danger tile over the title and its line; «متوقف الآن» and «ما زال متاحًا» as
+// lists, each line led by its ✕ or ✓; at the foot «تواصل مع الدعم» in the outlined form, then
+// «تسجيل الخروج» (or «العودة إلى البداية») in the quiet one.
 import type { MeOutput } from '@ijazah/contracts';
-import * as Linking from 'expo-linking';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -31,17 +35,17 @@ import {
   Button,
   Icon,
   IconTile,
+  List,
+  ListRow,
   PageIntro,
-  Section,
-  Text,
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
-import { useApi } from '../../../../lib/api';
-import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
+import type { ErrorMessage } from '../../../../lib/error-message';
 import { StackScreen } from '../../screen';
 import { NotLoaded } from '../../states';
+import { useWriteToSupport } from '../support';
 import { AccountLoading } from './AccountSettings';
 import { SignOutSheet } from './SignOutSheet';
 
@@ -140,17 +144,13 @@ function RestrictedScreen({
         </ActionBar>
       }
     >
-      <IconTile icon={{ name: 'lock' }} tone="warning" size="2xl" />
+      <IconTile icon={{ name: 'ban' }} tone="danger" size="xl" />
       <PageIntro
         title={t(banned ? text.bannedTitle : text.title)}
         lede={t(banned ? text.finalLede : text.lede)}
       />
-      <Section title={t(text.stopped)}>
-        <Lines items={text.stoppedItems} icon="x" tone="danger" />
-      </Section>
-      <Section title={t(text.available)}>
-        <Lines items={text.availableItems} icon="check" tone="success" />
-      </Section>
+      <Lines title={t(text.stopped)} items={text.stoppedItems} icon="x" tone="danger" />
+      <Lines title={t(text.available)} items={text.availableItems} icon="check" tone="success" />
       {support.failure === null ? null : <SupportFailed failure={support.failure} />}
       <SignOutSheet
         open={signingOut}
@@ -180,7 +180,7 @@ export function BannedSignedOut() {
         </ActionBar>
       }
     >
-      <IconTile icon={{ name: 'lock' }} tone="warning" size="2xl" />
+      <IconTile icon={{ name: 'ban' }} tone="danger" size="xl" />
       <PageIntro
         title={t('account.restricted.bannedTitle')}
         lede={t('account.restricted.finalLede')}
@@ -190,30 +190,13 @@ export function BannedSignedOut() {
   );
 }
 
-/** «تواصل مع الدعم»: a mail to the support address the public configuration serves (FR-145). */
-function useWriteToSupport() {
-  const { client } = useApi();
-  const [failure, setFailure] = useState<ErrorMessage | null>(null);
-
-  async function writeToSupport(): Promise<void> {
-    setFailure(null);
-    try {
-      const { supportEmail } = await client.publicConfig();
-      await Linking.openURL(`mailto:${supportEmail}`);
-    } catch (caught: unknown) {
-      setFailure(genericErrorKey(caught, 'common.state.actionError'));
-    }
-  }
-
-  return { failure, write: () => void writeToSupport() };
-}
-
 function ContactSupport({ onPress }: { readonly onPress: () => void }) {
   const t = useT();
   return (
     <Button
       label={t('account.restricted.contactSupport')}
       icon={{ name: 'mail' }}
+      variant="secondary"
       layout="block"
       onPress={onPress}
     />
@@ -230,28 +213,26 @@ function SupportFailed({ failure }: { readonly failure: ErrorMessage }) {
 }
 
 function Lines({
+  title,
   items,
   icon,
   tone,
 }: {
+  readonly title: string;
   readonly items: readonly MessageKey[];
   readonly icon: 'x' | 'check';
   readonly tone: 'danger' | 'success';
 }) {
   const t = useT();
   return (
-    <View style={{ gap: tokens.space['2'] }}>
+    <List header={title}>
       {items.map((item) => (
-        <View
+        <ListRow
           key={item}
-          style={{ flexDirection: 'row', alignItems: 'flex-start', gap: tokens.space['2'] }}
-        >
-          <Icon name={icon} size="sm" stroke="medium" tone={tone} />
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text variant="callout">{t(item)}</Text>
-          </View>
-        </View>
+          leading={<Icon name={icon} size="sm" stroke="medium" tone={tone} />}
+          label={t(item)}
+        />
       ))}
-    </View>
+    </List>
   );
 }

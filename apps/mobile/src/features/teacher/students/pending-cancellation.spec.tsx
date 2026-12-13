@@ -104,14 +104,9 @@ describe('TeacherEnrollment: a pending cancellation request (T041, FR-495)', () 
     await inBothDirections(ui, async (_rendered, direction) => {
       expect(await screen.findByText('يوسف أحمد')).toBeTruthy();
       const third = SESSIONS[2]!;
-      expect(
-        screen.getByText(
-          said(direction, 'teacher.enrollment.sessions.row', {
-            n: 3,
-            date: formatWeekdayDate(third.startsAt, CAIRO, localeOf(direction)),
-          }),
-        ),
-      ).toBeTruthy();
+      // 003:T140: a row names its session by its day, never its stored number.
+      const day = formatWeekdayDate(third.startsAt, CAIRO, localeOf(direction));
+      expect(screen.getAllByText(new RegExp(day))).toHaveLength(1);
       expect(screen.getAllByText(said(direction, 'session.cancellation.row.pending'))).toHaveLength(
         1,
       );

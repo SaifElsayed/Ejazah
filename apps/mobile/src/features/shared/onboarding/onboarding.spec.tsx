@@ -19,6 +19,8 @@ import { timeZoneCities } from '@ijazah/time/cities';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
+import { State } from 'react-native-gesture-handler';
+import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 
 import {
   colour,
@@ -75,6 +77,39 @@ jest.mock('../../../lib/formatters', () => {
 const said = (direction: 'rtl' | 'ltr', key: MessageKey, values?: Record<string, string>) =>
   translate(direction === 'rtl' ? 'ar' : 'en', key, values);
 const ar = (key: MessageKey, values?: Record<string, string>) => translate('ar', key, values);
+
+/** R2 T213 (FR-207): the sheet pulled down 400 px, taken at 10, and the 0.4 s after it. */
+async function pullSheet() {
+  await act(() => {
+    fireGestureHandler(getByGestureTestId('sheet-pull'), [
+      { state: State.BEGAN, translationY: 0, velocityY: 0 },
+      { state: State.ACTIVE, translationY: 0, velocityY: 0 },
+      { translationY: 10, velocityY: 0 },
+      { translationY: 410, velocityY: 0 },
+    ]);
+  });
+  await act(async () => {
+    jest.advanceTimersByTime(400);
+    await Promise.resolve();
+  });
+}
+
+/** The list holding `text`, scrolled to `y` when given, then touched. */
+async function touchScrolled(text: string, y?: number) {
+  let list = screen.getByText(text).parent;
+  while (list !== null && list.type !== 'RCTScrollView') list = list.parent;
+  if (list === null) throw new Error(`no list holds ${text}`);
+  if (y !== undefined) {
+    await fireEvent.scroll(list, {
+      nativeEvent: {
+        contentOffset: { x: 0, y },
+        contentSize: { width: 360, height: 2000 },
+        layoutMeasurement: { width: 360, height: 600 },
+      },
+    });
+  }
+  await fireEvent(list, 'touchStart');
+}
 
 /** Opens the date-of-birth picker's choices in order (day, month, year), then Done. */
 async function pickDate(choices: readonly string[], done: string) {
@@ -858,6 +893,10 @@ describe('the date of birth ends 13 years back (T204)', () => {
 });
 
 describe('BirthDateSheet (T109)', () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   it('draws the day, month and year lists in the language, the chosen date marked', async () => {
     await inBothDirections(
       () => (
@@ -909,6 +948,75 @@ describe('BirthDateSheet (T109)', () => {
     expect(share('Day')).toBe(1);
     expect(share('Month')).toBe(2);
     expect(share('Year')).toBe(1);
+  });
+
+  // R2 T213, PR #173 r1 Major 2 (FR-207): the lists open scrolled to the chosen date; a pull over a
+  // list scrolled down scrolls it, and only a pull over a list at its top closes the sheet.
+  it('leaves a pull over a scrolled list to the list, and closes on one over a list at its top', async () => {
+    jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] });
+    const onClose = jest.fn();
+    await inBothDirections(
+      () => (
+        <BirthDateSheet
+          initial="2004-03-12"
+          earliest="1900-01-01"
+          latest="2026-10-28"
+          onDone={() => undefined}
+          onClose={onClose}
+        />
+      ),
+      async () => {
+        await touchScrolled('2004', 600);
+        await pullSheet();
+        expect(onClose).not.toHaveBeenCalled();
+        await touchScrolled('12');
+        await pullSheet();
+        expect(onClose).toHaveBeenCalledTimes(1);
+        onClose.mockReset();
+      },
+    );
+  });
+
+  // PR #173 r2 Major 1: the lists open placed on the chosen date, scrolled with no touch; a pull
+  // that starts on the title, on no list, is the sheet's and closes it.
+  it('closes on a pull from its title while its lists open scrolled to the chosen date', async () => {
+    jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] });
+    const onClose = jest.fn();
+    await inBothDirections(
+      () => (
+        <BirthDateSheet
+          initial="2004-03-12"
+          earliest="1900-01-01"
+          latest="2026-10-28"
+          onDone={() => undefined}
+          onClose={onClose}
+        />
+      ),
+      async (_rendered, direction) => {
+        for (const [text, y] of [
+          ['12', 440],
+          ['2004', 4000],
+        ] as const) {
+          let list = screen.getByText(text).parent;
+          while (list !== null && list.type !== 'RCTScrollView') list = list.parent;
+          if (list === null) throw new Error(`no list holds ${text}`);
+          await fireEvent.scroll(list, {
+            nativeEvent: {
+              contentOffset: { x: 0, y },
+              contentSize: { width: 360, height: 6000 },
+              layoutMeasurement: { width: 360, height: 600 },
+            },
+          });
+        }
+        await fireEvent(
+          screen.getByText(said(direction, 'onboarding.profile.dateOfBirth')),
+          'touchStartCapture',
+        );
+        await pullSheet();
+        expect(onClose).toHaveBeenCalledTimes(1);
+        onClose.mockReset();
+      },
+    );
   });
 });
 

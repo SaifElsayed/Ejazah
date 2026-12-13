@@ -22,6 +22,9 @@
 // R1 T206 (SRS DEC-136): `pending` also carries a confirmed deletion waiting for its erasure, with
 // the instant the sweep may erase the account from (`account_deletion_grace_days` after the request,
 // read only then).
+// R2 T210 (the owner's Q1 (أ) of 2026-12-13; Saif's PR #172 follow-up 8): `me` also answers
+// `signInMethods`, every way the caller's own account signs in, in link order; `signInMethod` is
+// unchanged, for older builds and the deletion's re-check.
 import { assertTimeZone, calendarDateOf, TimeError } from '@ijazah/time';
 import { z } from 'zod';
 
@@ -54,6 +57,7 @@ export interface OwnAccount {
   readonly preferredLanguage: 'ar' | 'en';
   readonly timezone: string;
   readonly signInMethod: SignInMethod;
+  readonly signInMethods: SignInMethod[];
   readonly memberSince: string;
   readonly accountStatus: 'active' | 'suspended' | 'verification_required' | 'banned';
   readonly landing: 'student_home' | 'teacher_application' | 'teacher_home' | 'restricted';
@@ -93,6 +97,19 @@ function checkedZone(timezone: string): string {
 /** How an account signs in: its password, or the provider of its identity (FR-123). */
 function signInMethodOf(row: OwnAccountRow): SignInMethod {
   return row.passwordHash === null ? (row.providers[0] ?? 'email') : 'email';
+}
+
+/**
+ * R2 T210 (the owner's Q1 (أ)): every way the account signs in: the password (`email`) when a hash
+ * is stored, then each linked provider once, in the order `readOwn` reads them (link order).
+ */
+function signInMethodsOf(row: OwnAccountRow): SignInMethod[] {
+  return [
+    ...new Set<SignInMethod>([
+      ...(row.passwordHash === null ? [] : (['email'] as const)),
+      ...row.providers,
+    ]),
+  ];
 }
 
 function teacherOf(row: OwnAccountRow): NonNullable<OwnAccount['teacher']> {
@@ -141,6 +158,7 @@ export class AccountService {
       preferredLanguage: row.preferredLanguage,
       timezone: row.timezone,
       signInMethod: signInMethodOf(row),
+      signInMethods: signInMethodsOf(row),
       memberSince: row.createdAt.toISOString(),
       accountStatus: row.accountStatus,
       landing: landingFor({
