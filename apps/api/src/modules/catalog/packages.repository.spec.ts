@@ -33,6 +33,8 @@ const FIXED_COLUMNS = {
   price30Piasters: null,
   price45Piasters: null,
   price60Piasters: null,
+  // 003:T135: the ijazah it names, none.
+  credential: null,
 } as const;
 
 /** A programme package's row: the three prices set, today's three NULL. */
@@ -48,7 +50,7 @@ const PROGRAMME_COLUMNS = {
   price60Piasters: 35_000n,
 } as const;
 
-function clientOf(rows: readonly unknown[]) {
+function clientOf(rows: readonly unknown[], credentials: readonly unknown[] = []) {
   const calls: [string, unknown][] = [];
   const answer =
     (name: string, value: () => unknown) =>
@@ -63,7 +65,11 @@ function clientOf(rows: readonly unknown[]) {
       create: answer('create', () => ({ id: PACKAGE })),
       updateMany: answer('updateMany', () => ({ count: 1 })),
     },
-  } as unknown as Pick<Transaction, 'package'>;
+    // 003:T135: the teacher's approved ijazah, as the insert asks for it.
+    teacherCredential: {
+      findFirst: answer('credential.findFirst', () => credentials[0] ?? null),
+    },
+  } as unknown as Pick<Transaction, 'package' | 'teacherCredential'>;
   return { client, calls };
 }
 
@@ -76,6 +82,7 @@ describe('the teacher’s packages read by shape (006:T004)', () => {
         subject: SUBJECT,
         track: 'recitation',
         isActive: true,
+        ijazah: null,
         isProgramme: false,
         sessionCount: 4,
         sessionDurationMinutes: 45,
@@ -92,6 +99,7 @@ describe('the teacher’s packages read by shape (006:T004)', () => {
         subject: SUBJECT,
         track: 'ijazah_track',
         isActive: true,
+        ijazah: null,
         isProgramme: true,
         prices: {
           m30_piasters: piasters(20_000),
@@ -153,6 +161,7 @@ describe('the writes by shape (006:T004)', () => {
     await insertPackage(client, {
       teacherUserId: TEACHER,
       subjectId: SUBJECT.id,
+      credentialId: null,
       track: 'ijazah_track',
       isProgramme: true,
       prices: {
@@ -168,6 +177,7 @@ describe('the writes by shape (006:T004)', () => {
         data: {
           teacherUserId: TEACHER,
           subjectId: SUBJECT.id,
+          credentialId: null,
           track: 'ijazah_track',
           isActive: false,
           isProgramme: true,
@@ -188,6 +198,7 @@ describe('the writes by shape (006:T004)', () => {
     await insertPackage(client, {
       teacherUserId: TEACHER,
       subjectId: SUBJECT.id,
+      credentialId: null,
       track: 'recitation',
       isProgramme: false,
       sessionCount: 4,
@@ -201,6 +212,7 @@ describe('the writes by shape (006:T004)', () => {
         data: {
           teacherUserId: TEACHER,
           subjectId: SUBJECT.id,
+          credentialId: null,
           track: 'recitation',
           isActive: true,
           isProgramme: false,
@@ -335,3 +347,48 @@ function pick(columns: typeof FIXED_COLUMNS | typeof PROGRAMME_COLUMNS) {
     price60Piasters,
   };
 }
+
+// 003:T135 (ERD §4 row 106; Q5 (a), F2): the ijazah an ijazah-track package names.
+describe('a package naming an ijazah (003:T135)', () => {
+  const CREDENTIAL = '0199d0a0-0000-7000-8000-0000000004c1';
+  const RIWAYA = { id: '01a1231c-0000-7000-8000-000000000210', nameAr: 'حفص عن عاصم', nameEn: 'Hafs from Asim' };
+  const NAMING = { ...PROGRAMME_COLUMNS, credential: { id: CREDENTIAL, listedRiwaya: RIWAYA } };
+  const ROW = {
+    teacherUserId: TEACHER,
+    subjectId: SUBJECT.id,
+    credentialId: CREDENTIAL,
+    track: 'ijazah_track',
+    isProgramme: true,
+    prices: {
+      m30_piasters: piasters(20_000),
+      m45_piasters: piasters(28_000),
+      m60_piasters: piasters(35_000),
+    },
+    isActive: true,
+  } as const;
+
+  it('reads the ijazah and its listed riwaya', async () => {
+    const { client } = clientOf([NAMING]);
+    const [row] = await packagesOf(client, TEACHER);
+    expect(row?.ijazah).toEqual({ credentialId: CREDENTIAL, riwaya: RIWAYA });
+  });
+
+  it('asks for the teacher’s own approved ijazah, then writes the link', async () => {
+    const { client, calls } = clientOf([NAMING], [{ id: CREDENTIAL }]);
+    await expect(insertPackage(client, ROW)).resolves.toMatchObject({
+      ijazah: { credentialId: CREDENTIAL },
+    });
+    expect(calls[0]).toEqual([
+      'credential.findFirst',
+      { where: { id: CREDENTIAL, teacherUserId: TEACHER, status: 'approved' }, select: { id: true } },
+    ]);
+    expect(calls[1]?.[0]).toBe('create');
+    expect(calls[1]?.[1]).toMatchObject({ data: { credentialId: CREDENTIAL } });
+  });
+
+  it('answers null and writes nothing for a credential that is not the teacher’s approved one', async () => {
+    const { client, calls } = clientOf([NAMING], []);
+    await expect(insertPackage(client, ROW)).resolves.toBeNull();
+    expect(calls.map(([name]) => name)).toEqual(['credential.findFirst']);
+  });
+});

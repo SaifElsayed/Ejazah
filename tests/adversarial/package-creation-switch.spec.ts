@@ -106,7 +106,16 @@ function catalogOn(tx: Transaction, settings: SettingsReader) {
   });
 }
 
-/** An active, approved teacher of `gender` holding a fresh subject. */
+/**
+ * 003:T135 (SRS DEC-131): the launch subject every new package is written on, the seeded «القرآن
+ * الكريم» (`prisma/seed.ts`; catalog's `LAUNCH_SUBJECT_ID`).
+ */
+const LAUNCH_SUBJECT = '01a1231c-0000-7000-8000-000000000101';
+
+/**
+ * An active, approved teacher of `gender` holding a fresh subject; 003:T135 (rule d): and the launch
+ * subject, with one approved ijazah (`credentialId`) an ijazah-track package names.
+ */
 async function teacherWithSubject(tx: Transaction, gender: Gender) {
   const { id } = await tx.user.create({
     data: {
@@ -134,7 +143,27 @@ async function teacherWithSubject(tx: Transaction, gender: Gender) {
     select: { id: true },
   });
   await tx.teacherSubject.create({ data: { teacherUserId: id, subjectId } });
-  return { teacherId: id, subjectId };
+  await tx.subject.upsert({
+    where: { id: LAUNCH_SUBJECT },
+    create: { id: LAUNCH_SUBJECT, nameAr: 'القرآن الكريم', nameEn: "Qur'an", isActive: true },
+    update: {},
+  });
+  await tx.teacherSubject.create({ data: { teacherUserId: id, subjectId: LAUNCH_SUBJECT } });
+  const { id: documentId } = await tx.verificationDocument.create({
+    data: { userId: id, documentType: 'credential', storageKeyEncrypted: Buffer.from('probe') },
+    select: { id: true },
+  });
+  const { id: credentialId } = await tx.teacherCredential.create({
+    data: {
+      teacherUserId: id,
+      subjectId: LAUNCH_SUBJECT,
+      documentId,
+      status: 'approved',
+      submittedWithApplication: true,
+    },
+    select: { id: true },
+  });
+  return { teacherId: id, subjectId, credentialId };
 }
 
 const callerFor = createAppCallerFactory(
@@ -195,13 +224,15 @@ async function refusalOf(call: Promise<unknown>) {
 describe.each(DIRECTIONS)('006:T034, $name: the creation switch', ({ gender }) => {
   it('off: the own create in the track and the own reactivation are refused, nothing written; the other track creates', async () => {
     await inRollback(async (tx) => {
-      const { teacherId, subjectId } = await teacherWithSubject(tx, gender);
+      const { teacherId, subjectId, credentialId } = await teacherWithSubject(tx, gender);
       const settings = settingsWith(['recitation_programme_enabled']);
       const caller = callerAs(tx, teacherId, gender, settings);
       const create = (track: 'recitation' | 'ijazah_track') =>
         caller.teacher.packages.create({
           subjectId,
           track,
+          // 003:T135 (rule d): an ijazah-track package names the teacher's approved ijazah.
+          ...(track === 'ijazah_track' ? { credentialId } : {}),
           prices: PRICES,
           isActive: true,
           idempotencyKey: randomUUID(),

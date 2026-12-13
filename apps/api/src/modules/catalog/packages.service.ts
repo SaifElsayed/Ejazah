@@ -8,6 +8,14 @@
 // - `create` writes a package on a subject that is one of the teacher's `teacher_subjects`
 //   (`SUBJECT_NOT_APPROVED` otherwise, FR-311, FR-PROFILE-11 as amended), keyed through the kernel's
 //   idempotency, so a retry answers the first outcome.
+// - 003:T135 (SRS DEC-131; ERD §4 `packages.credential_id`, row 106; Q5 (a), F2): no user path
+//   chooses a subject: every new package is written on the launch subject (`LAUNCH_SUBJECT_ID`), and
+//   the teacher must hold it (`SUBJECT_NOT_APPROVED` otherwise, read under the application's lock
+//   as before). An ijazah-track package names one of the teacher's approved ijazahs (`credentialId`)
+//   and a recitation one names none (`VALIDATION_FAILED` on `credentialId`, before any lock); an
+//   id that is not the teacher's approved ijazah is refused `CONFLICT` `ijazah_not_approved`,
+//   nothing written, its one log line the kernel's `onError`. An edit never turns a package naming
+//   an ijazah into a recitation one (`VALIDATION_FAILED` on `track`).
 // - `update` changes the caller's own package only: another teacher's id answers NOT_FOUND and
 //   writes nothing (PR #109's review, M3). Deactivation and reactivation are always allowed
 //   (FR-314), but for 006:T002's (SRS DEC-110, FR-PROFILE-3 as amended): while `programme_enabled`
@@ -73,6 +81,7 @@
 // - 006:T002's turn-on retirement is removed by 006:T034: the switch's turn-on deactivates nothing.
 import {
   type PackageCreateRefusal,
+  type PackageIjazah,
   type PackageTrack,
   type PackagesAveragePriceInput,
   type PackagesAveragePriceOutput,
@@ -98,6 +107,7 @@ import type { SettingsReader } from '../../platform/settings/settings-reader.js'
 import type { CatalogUse, PackageEnrollmentCounts } from './catalog-use.port.js';
 import type {
   NewPackageRow,
+  PackageIjazahRow,
   PackageChange,
   PackageRow,
   PeerPackageRow,
@@ -216,6 +226,22 @@ function reactivatedPreProgrammeTrack(
   return reactivates ? (change.track ?? current.track) : null;
 }
 
+/**
+ * 003:T135 (SRS DEC-131, «all Quran»; ERD §4 `packages.subject_id`, row 106): the subject every new
+ * package is written on, the seeded «القرآن الكريم» (`prisma/seed.ts`). No user path chooses or
+ * shows a subject any more; the column stays.
+ */
+export const LAUNCH_SUBJECT_ID = '01a1231c-0000-7000-8000-000000000101';
+
+/**
+ * 003:T135 (ERD §4 row 106): the ijazah an ijazah-track package names, required on one and refused
+ * on a recitation one, as a shape, before any lock; whose ijazah it is, `insert` reads under them.
+ */
+function credentialOfInput(track: PackageTrack, credentialId: string | undefined): string | null {
+  if ((track === 'ijazah_track') !== (credentialId !== undefined)) shapeRefused('credentialId');
+  return credentialId ?? null;
+}
+
 /** What the packages read and write, each on the transaction it is handed. */
 export interface PackagesStore {
   /**
@@ -239,7 +265,11 @@ export interface PackagesStore {
     teacherUserId: string,
     packageId: string,
   ): Promise<TeacherPackageRow | null>;
-  insert(tx: Transaction, row: NewPackageRow): Promise<TeacherPackageRow>;
+  /**
+   * Writes the package; 003:T135: null, writing nothing, when its credential is not one of the
+   * teacher's approved ijazahs.
+   */
+  insert(tx: Transaction, row: NewPackageRow): Promise<TeacherPackageRow | null>;
   /** Changes the teacher's package; whether it did. */
   change(
     tx: Transaction,
@@ -287,11 +317,19 @@ function pricesOfInput(prices: ProgrammePrices): ProgrammePriceRow {
   };
 }
 
+/** 003:T135: the ijazah as the contract carries it, its riwaya only when listed. */
+function ijazahOf({ credentialId, riwaya }: PackageIjazahRow): PackageIjazah {
+  return riwaya === null ? { credentialId } : { credentialId, riwaya };
+}
+
 function answerOf(row: TeacherPackageRow, enrollments: PackageEnrollmentCounts): TeacherPackage {
+  const ijazah = row.ijazah ?? null;
   const held = {
     isActive: row.isActive,
     activeEnrollmentCount: enrollments.active,
     frozen: enrollments.total > 0,
+    // 003:T135: the ijazah an ijazah-track package names, its riwaya when it has a listed one.
+    ...(ijazah === null ? {} : { ijazah: ijazahOf(ijazah) }),
   };
   if (row.isProgramme) {
     // 006:T004 (R-503, K-3): the contract's programme member.
@@ -456,21 +494,26 @@ export class PackagesService {
       },
       async (tx) => {
         const shaped = termsOfInput(terms);
+        const credentialId = credentialOfInput(shaped.track, terms.credentialId);
         // 006:T034 (FR-764; kernel.md's 006:T004 row): the track's key first, which a switch-off
         // takes before it writes, so the switch read below is the one in force at the commit.
         await this.#store.lockProgrammeSwitch(tx, shaped.track);
         await this.#store.lockAccount(tx, teacherUserId);
         await this.#store.lockApplication(tx, teacherUserId);
-        if (!(await this.#store.holdsSubject(tx, teacherUserId, terms.subjectId))) {
+        // 003:T135 (DEC-131): the launch subject, whatever an older client still sends; holding it
+        // is still read under the application's lock, so a revocation that removes it (T005) wins.
+        if (!(await this.#store.holdsSubject(tx, teacherUserId, LAUNCH_SUBJECT_ID))) {
           throw new DomainError('SUBJECT_NOT_APPROVED');
         }
         await this.#refuseNewPackage(shaped, terms.isActive);
         const row = await this.#store.insert(tx, {
           teacherUserId,
-          subjectId: terms.subjectId,
+          subjectId: LAUNCH_SUBJECT_ID,
+          credentialId,
           isActive: terms.isActive,
           ...shaped,
         });
+        if (row === null) programmeRefused('credentialId', 'ijazah_not_approved');
         return answerOf(row, NONE);
       },
     );
@@ -485,6 +528,8 @@ export class PackagesService {
       await this.#store.lockAccount(tx, teacherUserId);
       const current = await this.#store.packageOf(tx, teacherUserId, input.packageId);
       if (current === null) throw new DomainError('NOT_FOUND');
+      // 003:T135: a package naming an ijazah stays on the ijazah track (`packages_credential_track_check`).
+      if ((current.ijazah ?? null) !== null && input.track === 'recitation') shapeRefused('track');
       const change = shapedChangeOf(current, input);
       // 006:T002 (DEC-110): read after the account's lock, which the switch's turn-on takes too;
       // 006:T004 reads it once for its own rules beside; 006:T028 the track the edit leaves.

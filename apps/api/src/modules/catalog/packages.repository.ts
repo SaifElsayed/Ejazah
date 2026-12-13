@@ -18,6 +18,7 @@
 // never answered.
 import {
   type PackageTrack,
+  type RiwayaSummary,
   SESSION_LENGTHS_MINUTES,
   type SessionLengthMinutes,
   sessionLengthMinutes,
@@ -28,7 +29,8 @@ import { piasters, type Piasters, toPlainNumber } from '@ijazah/money';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { lockKey } from '../../platform/db/row-lock.js';
 
-type Client = Pick<Transaction, 'package'>;
+// 003:T135: the insert reads the teacher's credential, this module's table too.
+type Client = Pick<Transaction, 'package' | 'teacherCredential'>;
 
 /**
  * 006:T004 (R-503, FR-704; contracts `programmePrices`): a programme package's session price for
@@ -67,17 +69,35 @@ export interface ProgrammeTerms {
   readonly prices: ProgrammePriceRow;
 }
 
+/**
+ * 003:T135 (SRS DEC-131; Q5 (a), F2): the approved ijazah an ijazah-track package names, and its
+ * riwaya from the list when the ijazah has one (002:T209).
+ */
+export interface PackageIjazahRow {
+  readonly credentialId: string;
+  readonly riwaya: RiwayaSummary | null;
+}
+
 /** One of the teacher's packages with its subject's two names, by shape (006:T004). */
 export type PackageRow = {
   readonly id: string;
   readonly subject: SubjectSummary;
   readonly isActive: boolean;
+  /**
+   * 003:T135: the ijazah it names; null on a recitation package and on an older one. Optional for
+   * the rows other modules' specs build by hand; every read here sets it.
+   */
+  readonly ijazah?: PackageIjazahRow | null;
 } & (FixedTerms | ProgrammeTerms);
 
-/** A package to write: the teacher's, on a subject the service checked is theirs. */
+/**
+ * A package to write: the teacher's; 003:T135: on the launch subject, naming one of the teacher's
+ * approved ijazahs on the ijazah track (`insertPackage` checks it), none on the recitation one.
+ */
 export type NewPackageRow = {
   readonly teacherUserId: string;
   readonly subjectId: string;
+  readonly credentialId: string | null;
   readonly isActive: boolean;
 } & (FixedTerms | ProgrammeTerms);
 
@@ -162,17 +182,27 @@ function priceColumnsOf(prices: ProgrammePriceRow): {
 /** Today's three columns of a programme package: NULL (rule 73). */
 const NO_FIXED_TERMS = { sessionCount: null, sessionDurationMinutes: null, pricePiasters: null };
 
+/** 003:T135: the ijazah's id and its listed riwaya, as `readPackages` selects them. */
+interface CredentialColumns {
+  readonly id: string;
+  readonly listedRiwaya: RiwayaSummary | null;
+}
+
 function rowOf({
   id,
   subject,
   isActive,
+  credential,
   ...columns
 }: TermsColumns & {
   readonly id: string;
   readonly subject: SubjectSummary;
   readonly isActive: boolean;
+  readonly credential: CredentialColumns | null;
 }): PackageRow {
-  return { id, subject, isActive, ...packageTermsOf(columns) };
+  const ijazah =
+    credential === null ? null : { credentialId: credential.id, riwaya: credential.listedRiwaya };
+  return { id, subject, isActive, ijazah, ...packageTermsOf(columns) };
 }
 
 /** Whether the subject is one of the teacher's `teacher_subjects` (FR-311, FR-PROFILE-11). */
@@ -208,6 +238,10 @@ async function readPackages(
       // Subjects are never deleted: the table has no `deleted_at`.
       subject: { select: { id: true, nameAr: true, nameEn: true } },
       isActive: true,
+      // 003:T135: the ijazah it names and that ijazah's riwaya from the list (002:T209).
+      credential: {
+        select: { id: true, listedRiwaya: { select: { id: true, nameAr: true, nameEn: true } } },
+      },
       track: true,
       isProgramme: true,
       sessionCount: true,
@@ -416,11 +450,37 @@ function termColumnsOf(terms: FixedTerms | ProgrammeTerms) {
   };
 }
 
-/** Writes the package and answers it as read back. */
-export async function insertPackage(tx: Client, row: NewPackageRow): Promise<TeacherPackageRow> {
-  const { teacherUserId, subjectId, isActive } = row;
+/**
+ * 003:T135 (ERD §4 row 106): whether the credential is one of the teacher's approved ijazahs. Read
+ * after the teacher's account lock, which every credential decision takes first (T005's rule 2),
+ * so the answer holds until the package is written.
+ */
+async function isApprovedIjazahOf(
+  tx: Client,
+  teacherUserId: string,
+  credentialId: string,
+): Promise<boolean> {
+  const held = await tx.teacherCredential.findFirst({
+    where: { id: credentialId, teacherUserId, status: 'approved' },
+    select: { id: true },
+  });
+  return held !== null;
+}
+
+/**
+ * Writes the package and answers it as read back; 003:T135: null, writing nothing, when the package
+ * names a credential that is not one of the teacher's approved ijazahs.
+ */
+export async function insertPackage(
+  tx: Client,
+  row: NewPackageRow,
+): Promise<TeacherPackageRow | null> {
+  const { teacherUserId, subjectId, credentialId, isActive } = row;
+  if (credentialId !== null && !(await isApprovedIjazahOf(tx, teacherUserId, credentialId))) {
+    return null;
+  }
   const { id } = await tx.package.create({
-    data: { teacherUserId, subjectId, isActive, ...termColumnsOf(row) },
+    data: { teacherUserId, subjectId, credentialId, isActive, ...termColumnsOf(row) },
     select: { id: true },
   });
   const [written] = await readPackages(tx, teacherUserId, id);

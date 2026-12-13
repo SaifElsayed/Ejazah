@@ -67,19 +67,26 @@ model Package {
   price30Piasters        BigInt?      @map("price_30_piasters")
   price45Piasters        BigInt?      @map("price_45_piasters")
   price60Piasters        BigInt?      @map("price_60_piasters")
+  // 003:T135 (SRS DEC-131; ERD changelog row 106; Q5 (a), F2): the approved ijazah an ijazah-track
+  // package names, set on one created since; NULL on a recitation one (the check in
+  // `20261214110000_package_credential`) and on an older one. That it is the teacher's own approved
+  // ijazah is the service's, under the teacher's account lock.
+  credentialId           String?      @map("credential_id") @db.Uuid
   // Deactivation never touches existing enrollments (FR-PROFILE-3).
   isActive               Boolean      @map("is_active")
   createdAt              DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt              DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  teacher User    @relation(fields: [teacherUserId], references: [id])
-  subject Subject @relation(fields: [subjectId], references: [id])
+  teacher    User               @relation(fields: [teacherUserId], references: [id])
+  subject    Subject            @relation(fields: [subjectId], references: [id])
+  credential TeacherCredential? @relation(fields: [credentialId], references: [id], onDelete: Restrict)
 
   enrollments Enrollment[]
   slotHolds   SlotHold[]
 
   @@index([teacherUserId])
   @@index([subjectId])
+  @@index([credentialId])
   @@map("packages")
 }
 
@@ -208,6 +215,8 @@ model TeacherCredential {
   isnadEntries IsnadEntry[]
   // R1a (002:T174): the credential's history, a back-relation only.
   history      TeacherCredentialHistory[]
+  // 003:T135: the ijazah-track packages that name it, a back-relation only.
+  packages     Package[]
 
   @@index([teacherUserId])
   @@index([subjectId])

@@ -24,7 +24,9 @@ import {
   OTHER_TEACHER,
   SUBJECT,
   TEACHER,
+  TEACHER_IJAZAH,
   TX,
+  withIjazah,
 } from './packages.fixtures.js';
 import { assessmentFeeOf, PackagesService, programmeAvailabilityOf } from './packages.service.js';
 
@@ -185,6 +187,8 @@ describe('list', () => {
 const CREATE = {
   subjectId: SUBJECT.id,
   track: 'ijazah_track',
+  // 003:T135 (rule d): an ijazah-track package names the teacher's approved ijazah.
+  credentialId: TEACHER_IJAZAH.credentialId,
   prices: { m30_piasters: 20_000, m45_piasters: 28_000, m60_piasters: 35_000 },
   isActive: true,
   idempotencyKey: KEY,
@@ -217,6 +221,7 @@ describe('create', () => {
       isActive: true,
       activeEnrollmentCount: 0,
       frozen: false,
+      ijazah: { credentialId: TEACHER_IJAZAH.credentialId },
     });
   });
 
@@ -734,17 +739,21 @@ describe('programme packages (006:T004)', () => {
     ).service.create(TEACHER, {
       subjectId: SUBJECT.id,
       track: 'ijazah_track',
+      ...withIjazah('ijazah_track'),
       prices: PLAIN_PRICES,
       isActive: true,
       idempotencyKey: KEY,
     });
     const [written] = memory.all();
+    // 003:T135 (rule d): naming the teacher's ijazah.
     expect(written).toStrictEqual({
       ...PROGRAMME,
+      ijazah: TEACHER_IJAZAH,
       id: written?.id,
       teacherUserId: TEACHER,
     });
     expect(answer).toEqual({
+      ijazah: { credentialId: TEACHER_IJAZAH.credentialId },
       id: written?.id,
       subject: SUBJECT,
       track: 'ijazah_track',
@@ -824,10 +833,16 @@ const shape = (path: string) => ({
 const PROGRAMME_CREATE = {
   subjectId: SUBJECT.id,
   track: 'ijazah_track',
+  // 003:T135 (rule d).
+  credentialId: TEACHER_IJAZAH.credentialId,
   prices: PLAIN_PRICES,
   isActive: true,
   idempotencyKey: KEY,
 } as const;
+
+/** 003:T135 (rule d): `PROGRAMME_CREATE` on the recitation track, naming no ijazah. */
+const { credentialId: _ijazah, ...PROGRAMME_FIELDS } = PROGRAMME_CREATE;
+const RECITATION_CREATE = { ...PROGRAMME_FIELDS, track: 'recitation' } as const;
 
 // 006:T004 (Q-B2 settled, SRS DEC-110; Q-5 (a)): a programme package is created or activated only
 // while the assessment's price is above 0; a draft is allowed. 006:T034 (B-FA lane k, rule d;
@@ -908,7 +923,7 @@ describe('create under the programme’s switch (006:T004)', () => {
       await refusedWith(
         serviceOver(recitation, programmeSettings({ enabled: 1, fee: 0 }, log)).service.create(
           TEACHER,
-          { ...PROGRAMME_CREATE, track: 'recitation' },
+          RECITATION_CREATE,
         ),
       ),
     ).toEqual(conflict('track', 'package_creation_off'));
@@ -941,8 +956,7 @@ describe('create under the programme’s switch (006:T004)', () => {
     // The recitation creation is off in these settings: refused, after its own key.
     await refusedWith(
       serviceOver(memory, programmeSettings({ enabled: 1, fee: 50_000 })).service.create(TEACHER, {
-        ...PROGRAMME_CREATE,
-        track: 'recitation',
+        ...RECITATION_CREATE,
       }),
     );
     expect(memory.log[0]).toBe('lockProgrammeSwitch:recitation');
