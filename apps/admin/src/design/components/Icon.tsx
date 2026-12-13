@@ -94,6 +94,7 @@ const DRAWN = [
   'tab-user',
   'tab-search',
   'tab-clock',
+  'tab-dues',
 ] as const;
 type Drawn = (typeof DRAWN)[number];
 const drawn: ReadonlySet<IconName> = new Set<IconName>(DRAWN);

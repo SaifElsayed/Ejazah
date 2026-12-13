@@ -96,4 +96,23 @@ describe('the tab bars', () => {
       brush('text-muted'),
     );
   });
+
+  // R1 T198 (lane A4's open point, settled (a)): «مستحقاتي» draws the mock-up's drawing for it,
+  // `tab-dues`, one drawing outlined grey or filled green with its pocket cut out.
+  const DUES_BODY =
+    'M3 6.5A2.5 2.5 0 0 1 5.5 4H18v3h1a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z';
+
+  it("outlines «مستحقاتي»'s own drawing grey, and fills it green when it is the tab (T198)", async () => {
+    mockSegments = ['(teacher)', '(tabs)'];
+    const first = await renderIn('rtl', <TeacherTabs />);
+    const outlined = tab(/مستحقاتي/);
+    expect(part(outlined, 'RNSVGPath', DUES_BODY)?.props['fill']).toBeNull();
+    expect(part(outlined, 'RNSVGSvgView')?.props['stroke']).toBe(colour('light', 'text-muted'));
+    await first.unmount();
+    mockSegments = ['(teacher)', '(tabs)', 'dues'];
+    await renderIn('rtl', <TeacherTabs />);
+    const filled = tab(/مستحقاتي/);
+    expect(part(filled, 'RNSVGPath', DUES_BODY)?.props['fill']).toEqual(brush('primary'));
+    expect(part(filled, 'RNSVGRect')?.props['fill']).toEqual(brush('surface-raised'));
+  });
 });

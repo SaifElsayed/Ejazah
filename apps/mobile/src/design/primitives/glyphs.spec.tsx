@@ -141,12 +141,18 @@ describe('the drawn icons (T198)', () => {
 // docs/design/redesign/app.js): one drawing each, outlined when inactive and filled when active.
 // The mock-up draws each filled part again as its edge (`FIc`), so a cut never eats the outline.
 const TAB_FORMS = {
-  'tab-user':
-    '<circle class="f" cx="12" cy="8" r="4"/><path class="f" d="M4 21a8 8 0 0 1 16 0z"/>',
+  'tab-user': '<circle class="f" cx="12" cy="8" r="4"/><path class="f" d="M4 21a8 8 0 0 1 16 0z"/>',
   'tab-search':
     '<circle class="f" cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/><path class="cut" d="M8 10.5a3.2 3.2 0 0 1 2.8-2.9"/>',
   'tab-clock': '<circle class="f" cx="12" cy="12" r="9"/><path class="cut" d="M12 7v5l3 2"/>',
+  // R1 T198 (lane A4's open point, settled (a)): «مستحقاتي» as the mock-up's filled form draws it,
+  // named for the tab. `cutf` is a part cut out of the filled body in the surface behind and
+  // outlined otherwise; `dot` is always filled in the drawing's colour.
+  'tab-dues':
+    '<path class="f" d="M3 6.5A2.5 2.5 0 0 1 5.5 4H18v3h1a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><rect class="cutf" x="14.5" y="11" width="6.5" height="5" rx="1.5"/><circle class="dot" cx="17.6" cy="13.5" r="1"/>',
 } as const;
+const DUES_BODY =
+  'M3 6.5A2.5 2.5 0 0 1 5.5 4H18v3h1a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z';
 const TAB_FORM_NAMES = Object.keys(TAB_FORMS) as (keyof typeof TAB_FORMS)[];
 
 /** The mock-up's `FIc`: the drawing, then each filled part again with the class `edge`. */
@@ -207,11 +213,54 @@ describe("the tab bar's filled forms (the owner's answer, 2026-12-13)", () => {
         const lens = nodesOf(rendered).find((node) => node.type === 'RNSVGCircle');
         expect(lens?.props['fill']).toBeNull();
         const glint = nodesOf(rendered).find(
-          (node) => node.type === 'RNSVGPath' && node.props['d'] === 'M8 10.5a3.2 3.2 0 0 1 2.8-2.9',
+          (node) =>
+            node.type === 'RNSVGPath' && node.props['d'] === 'M8 10.5a3.2 3.2 0 0 1 2.8-2.9',
         );
         expect(glint?.props).toMatchObject({
           fill: null,
           stroke: brush(colour('light', 'text-muted')),
+        });
+      },
+    );
+  });
+
+  it('«مستحقاتي» filled: the body green, the pocket cut out in the surface, the stud green (T198)', async () => {
+    await inBothDirections(
+      () => drawnTab('tab-dues', true),
+      (rendered) => {
+        const [body, edge] = nodesOf(rendered).filter(
+          (node) => node.type === 'RNSVGPath' && node.props['d'] === DUES_BODY,
+        );
+        expect(body?.props['fill']).toEqual(brush(colour('light', 'primary')));
+        expect(edge?.props['fill']).toBeNull();
+        const pocket = nodesOf(rendered).find((node) => node.type === 'RNSVGRect');
+        expect(pocket?.props).toMatchObject({
+          fill: brush(colour('light', 'surface-raised')),
+          stroke: null,
+        });
+        const stud = nodesOf(rendered).find((node) => node.type === 'RNSVGCircle');
+        expect(stud?.props).toMatchObject({
+          fill: brush(colour('light', 'primary')),
+          stroke: null,
+        });
+      },
+    );
+  });
+
+  it('«مستحقاتي» outlined: the body and the pocket outlined, the stud filled (T198)', async () => {
+    await inBothDirections(
+      () => drawnTab('tab-dues', false),
+      (rendered) => {
+        const body = nodesOf(rendered).find(
+          (node) => node.type === 'RNSVGPath' && node.props['d'] === DUES_BODY,
+        );
+        expect(body?.props['fill']).toBeNull();
+        const pocket = nodesOf(rendered).find((node) => node.type === 'RNSVGRect');
+        expect(pocket?.props['fill']).toBeNull();
+        const stud = nodesOf(rendered).find((node) => node.type === 'RNSVGCircle');
+        expect(stud?.props).toMatchObject({
+          fill: brush(colour('light', 'text-muted')),
+          stroke: null,
         });
       },
     );

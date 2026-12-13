@@ -86,6 +86,7 @@ export const iconNames = [
   'tab-user',
   'tab-search',
   'tab-clock',
+  'tab-dues',
 ] as const;
 
 export type IconName = (typeof iconNames)[number];

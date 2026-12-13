@@ -99,7 +99,8 @@ export type DrawnIcon =
   | 'cards'
   | 'tab-user'
   | 'tab-search'
-  | 'tab-clock';
+  | 'tab-clock'
+  | 'tab-dues';
 
 export const lucideGlyphs = {
   'shield-check': ShieldCheck,
@@ -265,6 +266,10 @@ export function MarkGlyph({
 // `clock` as the mock-up's filled forms (`FI` in app.js), so a filled clock keeps its hands: `cut`
 // is a line cut out when filled (as `ln`), and `edge` draws a filled part's outline again over the
 // cuts (the mock-up's `FIc`).
+//
+// R1 T198 (lane A4's open point, settled (a)): «مستحقاتي» is drawn as the mock-up's filled form draws
+// it, named for the tab (`tab-dues`), with no Lucide import: `cutf` is a part cut out of the
+// filled body in the surface behind, outlined otherwise, and `dot` is always filled in the colour.
 export const drawnIcons = [
   'split',
   'users3',
@@ -272,10 +277,11 @@ export const drawnIcons = [
   'tab-user',
   'tab-search',
   'tab-clock',
+  'tab-dues',
 ] as const;
 export type DrawnName = (typeof drawnIcons)[number];
 
-type Role = 'f' | 'cg' | 'cc' | 'ln' | 'cut' | 'edge';
+type Role = 'f' | 'cg' | 'cc' | 'ln' | 'cut' | 'edge' | 'cutf' | 'dot';
 type Part =
   | { readonly kind: 'path'; readonly d: string; readonly role?: Role }
   | {
@@ -349,6 +355,15 @@ const drawings: Readonly<Record<DrawnName, readonly Part[]>> = {
     { kind: 'circle', cx: 12, cy: 12, r: 9, role: 'f' },
     { kind: 'path', d: 'M12 7v5l3 2', role: 'cut' },
   ]),
+  'tab-dues': withEdges([
+    {
+      kind: 'path',
+      d: 'M3 6.5A2.5 2.5 0 0 1 5.5 4H18v3h1a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
+      role: 'f',
+    },
+    { kind: 'rect', x: 14.5, y: 11, width: 6.5, height: 5, rx: 1.5, role: 'cutf' },
+    { kind: 'circle', cx: 17.6, cy: 13.5, r: 1, role: 'dot' },
+  ]),
 };
 
 const classOf = (role: Role | undefined) => (role === undefined ? '' : ` class="${role}"`);
@@ -390,6 +405,10 @@ function paintOf(role: Role | undefined, paint: Paint) {
     case 'ln':
     case 'cut':
       return { fill: 'none', stroke: paint.filled ? paint.knock : paint.color };
+    case 'cutf':
+      return paint.filled ? { fill: paint.knock, stroke: 'none' } : { fill: 'none' };
+    case 'dot':
+      return { fill: paint.color, stroke: 'none' };
     default:
       return { fill: 'none' };
   }
