@@ -49,6 +49,7 @@ export const tokens = {
     },
     red: {
       '50': '#fbeaea',
+      '400': '#ea6b62',
       '600': '#c4382f',
       '700': '#b3261e',
     },
@@ -67,6 +68,8 @@ export const tokens = {
       'surface-strong': '#ededeb',
       border: '#ededeb',
       'border-strong': '#dcdcd8',
+      'border-code': '#a6a69f',
+      'border-menu': '#ededeb',
       text: '#1c1c1a',
       'text-muted': '#6b6b66',
       'text-subtle': '#8a8a85',
@@ -121,6 +124,8 @@ export const tokens = {
       'surface-strong': '#2c2c29',
       border: '#2c2c29',
       'border-strong': '#3a3a36',
+      'border-code': '#6b6b66',
+      'border-menu': '#3a3a36',
       text: '#f2f2ef',
       'text-muted': '#a6a69f',
       'text-subtle': '#8a8a85',
@@ -141,7 +146,7 @@ export const tokens = {
       'warning-subtle': '#1f1f1c',
       'warning-border': '#8a4b08',
       'warning-text': '#f2d2a8',
-      danger: '#c4382f',
+      danger: '#ea6b62',
       'danger-subtle': '#1f1f1c',
       'on-danger': '#ffffff',
       rating: '#f2f2ef',
@@ -182,6 +187,9 @@ export const tokens = {
     '12': 48,
     '16': 64,
     half: 2,
+    'card-block': 12,
+    'card-inline': 14,
+    'stack-block': 10,
   },
   radius: {
     xs: 4,
@@ -195,6 +203,10 @@ export const tokens = {
     hairline: 1,
     selected: 2,
     indicator: 4,
+    code: 1.5,
+    'code-active': 2,
+    'field-focus': 2,
+    menu: 1,
   },
   font: {
     family: {
@@ -221,6 +233,10 @@ export const tokens = {
     caption: { size: 12, line: 1.6, lineHeight: 19.2 },
     micro: { size: 11, line: 1.5, lineHeight: 16.5 },
     ayah: { size: 24, line: 2.1, lineHeight: 50.4 },
+    'card-title': { size: 15, line: 1.5, lineHeight: 22.5 },
+    'card-body': { size: 13, line: 1.6, lineHeight: 20.8 },
+    'hero-day': { size: 18, line: 1.3, lineHeight: 23.4 },
+    'hero-time': { size: 15, line: 1.5, lineHeight: 22.5 },
   },
   size: {
     touch: 44,
@@ -244,6 +260,12 @@ export const tokens = {
     'self-view': 120,
     'table-row': 56,
     'doc-thumb': 88,
+    button: 44,
+    'button-small': 36,
+    row: 46,
+    'search-field': 40,
+    'date-tile': 40,
+    'date-tile-height': 42,
   },
   media: {
     xs: 24,
@@ -254,6 +276,7 @@ export const tokens = {
     xl: 56,
     '2xl': 72,
     '3xl': 96,
+    'card-avatar': 40,
   },
   icon: {
     size: {
@@ -278,6 +301,7 @@ export const tokens = {
       { inset: false, x: 0, y: 0, blur: 0, spread: 16, color: 'rgba(79, 191, 133, 0.08)' },
     ],
     focus: [{ inset: false, x: 0, y: 0, blur: 0, spread: 3, color: '{color.focus-ring}' }],
+    menu: [{ inset: false, x: 0, y: 6, blur: 18, spread: 0, color: 'rgba(28, 28, 26, 0.12)' }],
   },
   opacity: {
     past: 0.6,
@@ -315,6 +339,7 @@ export const tokens = {
     panel: 456,
     dialog: 480,
     'web-gutter': 32,
+    'tabbar-capsule': 58,
   },
   density: {
     compact: {

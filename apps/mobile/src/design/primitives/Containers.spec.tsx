@@ -141,6 +141,25 @@ describe('Summary', () => {
       },
     );
   });
+
+  // T197 (ADR 0030 D2): a large amount is the text colour, never green.
+  it('draws every amount in the text colour, the highlighted one included', async () => {
+    await inBothDirections(
+      () => (
+        <Summary
+          rows={[
+            { label: 'السعر', value: '400' },
+            { label: 'الإجمالي', value: '410', kind: 'total' },
+            { label: 'يصلك', value: '360', kind: 'emphasis' },
+          ]}
+        />
+      ),
+      () => {
+        for (const amount of ['400', '410', '360'])
+          expect(styleOf(screen.getByText(amount))['color']).toBe(colour('light', 'text'));
+      },
+    );
+  });
 });
 
 describe('Stats', () => {
@@ -178,6 +197,17 @@ describe('Stats', () => {
     );
   });
 
+  // T197 (ADR 0030 D2): a large number is the text colour, never green.
+  it('draws each number in the text colour', async () => {
+    await inBothDirections(
+      () => <Stats items={items} />,
+      () => {
+        expect(styleOf(screen.getByText('4.9'))['color']).toBe(colour('light', 'text'));
+        expect(styleOf(screen.getByText('12'))['color']).toBe(colour('light', 'text'));
+      },
+    );
+  });
+
   it('draws each on the surface at the body size as tiles', async () => {
     await inBothDirections(
       () => <Stats items={items} tile />,
@@ -211,6 +241,20 @@ describe('Avatar', () => {
           borderRadius: tokens.radius.full,
           backgroundColor: colour('light', 'primary'),
         });
+      },
+    );
+  });
+
+  // T197 (ADR 0030 D2): an avatar is grey, never green.
+  it('is grey by default: the strong surface, the initials in the text colour', async () => {
+    await inBothDirections(
+      () => <Avatar initials="مع" />,
+      (rendered) => {
+        const circle = nodesOf(rendered).find((node) => styleOf(node)['width'] === tokens.media.md);
+        expect(styleOf(circle ?? { props: {} })['backgroundColor']).toBe(
+          colour('light', 'surface-strong'),
+        );
+        expect(styleOf(screen.getByText('مع'))['color']).toBe(colour('light', 'text'));
       },
     );
   });

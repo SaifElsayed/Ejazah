@@ -6,7 +6,7 @@ import { useTheme } from '../theme';
 import { TextLink } from './Button';
 import { Glyph } from './Icon';
 import { border, media, pressed, radius, shadow, size, space } from './style';
-import { Words } from './Text';
+import { type TextProps, Words } from './Text';
 import type { Content, IconSpec, Press, StatusTone } from './types';
 
 /**
@@ -441,7 +441,8 @@ export function Stats({ items, tile = false }: StatsProps) {
 
 type AvatarSize = NonNullable<AvatarProps['size']>;
 
-const avatarInitials: Readonly<Record<AvatarSize, TextStyle>> = {
+// T197: a step of the ramp `Text` draws; the tokens' new card and hero sizes are T198's.
+const avatarInitials: Readonly<Record<AvatarSize, NonNullable<TextProps['variant']>>> = {
   sm: 'callout',
   md: 'body',
   touch: 'headline',
@@ -454,7 +455,8 @@ const avatarInitials: Readonly<Record<AvatarSize, TextStyle>> = {
 const avatarTone: Readonly<
   Record<NonNullable<AvatarProps['tone']>, { background: ColorToken; text: ColorToken }>
 > = {
-  default: { background: 'primary-subtle', text: 'primary' },
+  // T197 (ADR 0030 D2): an avatar is grey; green is for an action or the chosen item.
+  default: { background: 'surface-strong', text: 'text' },
   neutral: { background: 'surface-strong', text: 'text' },
   primary: { background: 'primary', text: 'on-primary' },
 };
