@@ -3248,7 +3248,10 @@
         "slot_hold_ttl_minutes": "The minutes the student has to pay: the Paymob order expires after them, and the time stays held for the student during them plus the grace.",
         "slot_release_buffer_weeks": "Extra weeks after an enrollment’s last session before its weekly time can be booked again. Zero opens it from the week after the last session.",
         "teacher_share_percent": "The teacher’s share of each payment order, set when the order is created. A change reaches new orders only. A programme’s later orders keep the rate of its first order, the assessment’s.",
-        "terms_version": "The terms of service version in force, whose acceptance is recorded at sign-up.",
+        "terms_notice_days": "The days between raising the Terms version and its taking effect. During them every user receives a notice by email and in the app, and whoever keeps using the app after them is taken to agree.",
+        "terms_notice_mail_daily_cap": "The most Terms notice emails sent in a day. This number × the notice days = the most users the notice reaches before the version takes effect.",
+        "terms_notice_mail_enabled": "Mails the Terms update notice once to every active user who has not accepted the version in force. Turned off, no email is sent, and the notice still shows in the app.",
+        "terms_version": "The Terms and Conditions version in force. Raising it mails a notice to every active user and shows it in the app, and the new version takes effect after the notice days.",
         "upload_max_bytes": "The largest file that can be uploaded, in bytes. A larger one is refused.",
         "video_departure_timeout_seconds": "The seconds the video provider keeps a room open after the last party leaves, so a dropped party can return. Applies to rooms created after the change.",
         "video_empty_timeout_seconds": "The seconds the video provider keeps open a room nobody is in before closing it. Applies to rooms created after the change."
@@ -3433,6 +3436,9 @@
         "slot_hold_ttl_minutes": "Payment window",
         "slot_release_buffer_weeks": "Slot re-release",
         "teacher_share_percent": "Teacher's share of each payment",
+        "terms_notice_days": "Terms update notice days",
+        "terms_notice_mail_daily_cap": "Terms notice mails a day",
+        "terms_notice_mail_enabled": "Terms notice mail",
         "terms_version": "Terms of service version in force",
         "upload_max_bytes": "Upload size limit",
         "video_departure_timeout_seconds": "Video room departure timeout",
@@ -3525,6 +3531,15 @@
           "recitationOff": "Recitation-track teachers can neither create a new package nor activate a stopped one of theirs; the server refuses both.",
           "keptActive": "Packages active now stay shown and can be booked, and running enrollments go on as they are."
         }
+      },
+      "termsNotice": {
+        "title": "The Terms notice",
+        "lede": "Version {version}, in force on {day}.",
+        "mailed": "Mailed: {count}",
+        "toMail": "Still to mail: {count}",
+        "nextRun": "Next run: {day} {time}",
+        "mailOff": "The notice mail is off, so no run is coming. The notice still shows in the app.",
+        "capWarning": "The mail will not reach everyone before the version takes effect: {toMail} still to mail, and the daily cap {cap} × the days left {days} = {reach}. Raise the daily cap or the notice days."
       }
     },
     "shared": {
@@ -3867,6 +3882,8 @@
         "termsAcceptances": "Terms acceptances",
         "termsAcceptancesNote": "Each version of the Terms the user accepted, and when, newest first.",
         "termsAcceptedAt": "{date} at {time}",
+        "termsNoticeMailed": "The notice of version {version} was mailed on {date} at {time}.",
+        "termsNoticeNone": "No Terms notice has been mailed to this person.",
         "termsVersion": "Version {version}",
         "verification": "Teacher verification",
         "verificationStatus": {

@@ -30,13 +30,15 @@ import {
   TOP_SWITCHES,
 } from './settings.service.js';
 
-function storeOf(values: Record<string, unknown>) {
+function storeOf(values: Record<string, unknown>, changed: Record<string, Date> = {}) {
   const reads: string[] = [];
   const store: StoredSettings = {
     valueOf: async (key) => {
       reads.push(key);
       return Object.hasOwn(values, key) ? values[key] : undefined;
     },
+    // R1 T205 as amended: the row's updated_at, by key.
+    changedAtOf: async (key) => changed[key],
   };
   return { store, reads, values };
 }
@@ -86,6 +88,25 @@ describe('reading a setting (T113)', () => {
   });
 });
 
+// R1 T205 as amended (the reviewer's refinements (1)): the instant a setting last changed, its row's
+// `updated_at` on the database's clock, read through the reader the modules hold; it fails closed as
+// `read` does when no row holds the key.
+describe('when a setting last changed (R1 T205)', () => {
+  it('answers its row’s updated_at', async () => {
+    const at = new Date('2026-12-13T09:30:00.000Z');
+    const { store } = storeOf({ terms_version: '2026-12' }, { terms_version: at });
+    await expect(new SettingsService(store).changedAt('terms_version')).resolves.toEqual(at);
+  });
+
+  it('throws SettingError missing when no row holds the key, never a date in its place', async () => {
+    const failure = await new SettingsService(storeOf({}).store)
+      .changedAt('terms_version')
+      .catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(SettingError);
+    expect(failure).toMatchObject({ key: 'terms_version', problem: 'missing' });
+  });
+});
+
 const ADMIN = '0199d0a0-0000-7000-8000-00000000a024';
 const TX = { tx: 'admin' } as never;
 const KEY = 'settings-update-key-for-the-spec-02';
@@ -128,6 +149,41 @@ function administration({
 
 const itemOf = (items: readonly ListedSetting[], key: string) =>
   items.find((item) => item.key === key);
+
+// R1 T205 as amended (the reviewer's refinements (2)): the list carries the Terms notice the bound
+// reader answers (`terms-notice-view.ts`), read on the call's transaction; none bound, none carried.
+describe('settings.list’s Terms notice (R1 T205 as amended)', () => {
+  const notice = {
+    version: '2026-12',
+    effectiveOn: '2026-12-27T09:30:00Z',
+    mailed: 120,
+    toMail: 300,
+    dailyCap: 50,
+    daysLeft: 9,
+    nextRunAt: '2026-12-13T10:20:00.000Z',
+    capWarning: false,
+  };
+
+  it('carries the notice read on the call’s transaction', async () => {
+    const read: unknown[] = [];
+    const service = createSettingsAdministration({
+      log: { info: () => undefined },
+      idempotency: { runOn: async () => ({ outcome: undefined, replayed: false }) },
+      writerOn: () => ({ valuesOf: async () => new Map() }),
+      termsNotice: async (tx: unknown) => {
+        read.push(tx);
+        return notice;
+      },
+    } as never);
+    await expect(service.list(TX, ADMIN)).resolves.toMatchObject({ termsNotice: notice });
+    expect(read).toEqual([TX]);
+  });
+
+  it('carries none when no reader is bound', async () => {
+    const listed = await administration().service.list(TX, ADMIN);
+    expect(listed).not.toHaveProperty('termsNotice');
+  });
+});
 
 describe('settings.list (T024)', () => {
   it("answers every registry key, in its order, with the registry's default, bounds, unit, group and SRS row and the value stored", async () => {

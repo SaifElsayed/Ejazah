@@ -82,6 +82,8 @@ const [
   // R1 T206 (lane B6's Q3): the deletion sweep and the deletion's composition, shared with main.ts.
   { eraseDeletedAccounts },
   { composeAccountDeletion },
+  // R1 T205 as amended: the Terms notice sweep.
+  { mailTermsNotice },
 ] = await Promise.all([
   import('./platform/errors/reporting.js'),
   import('./platform/logging/logger.js'),
@@ -138,6 +140,8 @@ const [
   // R1 T206.
   import('./jobs/erase-deleted-accounts.js'),
   import('./account-deletion.js'),
+  // R1 T205 as amended.
+  import('./jobs/mail-terms-notice.js'),
 ]);
 
 // R3 T183 (Q-B3 (a), the owner's «worker أ»): the crash reports' environment and release, as the API's.
@@ -379,6 +383,19 @@ const jobs: readonly Job[] = [
   // again, then T080's erasure and its work after the commit (the consequences, the files, Apple's
   // revoke, the confirmation mail); a refused one stays closed for the next run.
   eraseDeletedAccounts({ database, settings, deletion: identityServices.deletion, log }),
+  // R1 T205 as amended (the owner's Q1 (a) of 2026-12-13; SRS FR-AUTH-11, DEC-143, §3.14 as amended),
+  // hourly at minute 20 ⚠️ automatic, to every user, and a sent mail cannot be taken back: once
+  // `terms_version` is raised, each active account that has not accepted it, with no deletion pending,
+  // is mailed once that the Terms change and when (the raise plus `terms_notice_days`), with the
+  // page's link on `API_PUBLIC_ORIGIN` (unset: no mail); at most `terms_notice_mail_daily_cap` a UTC
+  // day, nothing while `terms_notice_mail_enabled` is off; one info line of ids and the version each.
+  mailTermsNotice({
+    database,
+    settings,
+    email: ports.email,
+    origin: config.API_PUBLIC_ORIGIN,
+    log,
+  }),
   // T005 of specs/005-certification (FR-620, R-405, R-406): one notification's push, enqueued by the
   // writer after its producer's commit; idempotent on `pushed_at`; the kind's fixed text in the user's
   // language from the generated copy (checked at start: all 28 texts present); ⚠️ the tokens the

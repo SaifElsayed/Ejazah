@@ -66,6 +66,33 @@ import {
 } from './session.service.js';
 import { type SessionRevokedReason, UserSessionsRepository } from './user-sessions.repository.js';
 
+/**
+ * R1 T205 as amended (SRS FR-AUTH-11, DEC-143): the Terms notice. The hourly sweep and its store, which
+ * `jobs/mail-terms-notice.ts` builds; when the version in force takes effect, and the panel's outlook
+ * of its notice (`settings.list`'s `termsNotice`, the admin module's).
+ */
+export {
+  createTermsNoticeSweep,
+  TERMS_NOTICE_MAIL_DAILY_CAP_SETTING,
+  TERMS_NOTICE_MAIL_ENABLED_SETTING,
+  type TermsNoticeRun,
+  type TermsNoticeSweep,
+  type TermsNoticeSweepDependencies,
+  termsNoticeMailDailyCap,
+  termsNoticeMailEnabled,
+} from './terms-notice.sweep.js';
+export {
+  TermsNoticeRepository,
+  type TermsNoticeOutlook,
+  termsNoticeOutlook,
+} from './terms-notice.repository.js';
+export {
+  TERMS_NOTICE_DAYS_SETTING,
+  TERMS_NOTICE_SCHEDULE,
+  termsEffectiveOn,
+  termsNoticeDays,
+} from './terms-notice.js';
+
 /** The module's three namespaces of the user surface (T048, T049), mounted by `app.router.ts`. */
 export { accountRouter } from './account.router.js';
 export { authRouter } from './auth.router.js';

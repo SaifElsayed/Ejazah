@@ -186,10 +186,71 @@ describe('settings.update over the table (T002)', { tags: ['database'] }, () => 
   });
 });
 
+// R1 T205 as amended (the reviewer's refinements (1), 2026-12-13): a raised `terms_version` takes effect
+// `terms_notice_days` after its row's own `updated_at`, so that instant is the database's clock, never
+// the process's (Prisma's `@updatedAt`), and a change that stores the value already there writes
+// nothing, so a re-save never moves the day. One rule for every key.
+describe(
+  'settings.update dates a change on the database’s clock and a re-save writes nothing (R1 T205)',
+  { tags: ['database'] },
+  () => {
+    const database = openSpecDatabase();
+    afterAll(() => closeDatabase(database));
+
+    it('writes updated_at as the transaction’s now(), the database’s clock', async () => {
+      const { updatedAt, now } = await rolledBack(database, async (tx) => {
+        await stored(tx, REGISTERED, 50, await administrator(tx));
+        await new SettingsRepository(tx).update(REGISTERED, 40, await administrator(tx));
+        const [{ now }] = await tx.$queryRaw<[{ now: Date }]>`SELECT now() AS now`;
+        const row = await tx.setting.findUniqueOrThrow({ where: { key: REGISTERED } });
+        return { updatedAt: row.updatedAt, now };
+      });
+      expect(updatedAt.toISOString()).toBe(now.toISOString());
+    });
+
+    it('saving the value already stored leaves the row as it was: updated_at and its administrator', async () => {
+      const { before, after } = await rolledBack(database, async (tx) => {
+        await stored(tx, REGISTERED, 50, await administrator(tx));
+        const rowBefore = await tx.setting.findUniqueOrThrow({ where: { key: REGISTERED } });
+        await new Promise((settle) => setTimeout(settle, 5));
+        await new SettingsRepository(tx).update(REGISTERED, 50, await administrator(tx));
+        return {
+          before: rowBefore,
+          after: await tx.setting.findUniqueOrThrow({ where: { key: REGISTERED } }),
+        };
+      });
+      expect(after).toEqual(before);
+    });
+
+    it('answers when a key’s value last changed, its row’s updated_at; nothing for a key no row holds', async () => {
+      const { changed, row, none } = await rolledBack(database, async (tx) => {
+        await stored(tx, REGISTERED, 50, await administrator(tx));
+        await new SettingsRepository(tx).update(REGISTERED, 41, await administrator(tx));
+        return {
+          changed: await new SettingsRepository(tx).changedAtOf(REGISTERED),
+          row: await tx.setting.findUniqueOrThrow({ where: { key: REGISTERED } }),
+          none: await new SettingsRepository(tx).changedAtOf('no_such_setting'),
+        };
+      });
+      expect(changed).toEqual(row.updatedAt);
+      expect(none).toBeUndefined();
+    });
+  },
+);
+
 /** A stand-in table: every call in order, `updateMany` answering `count`, `findUnique` `value`. */
 function recording({ count = 1, value = 50 as unknown } = {}) {
   const calls: unknown[][] = [];
+  // R1 T205 (rule d): the lock and the dated write are raw statements, recorded by their text.
+  const raw =
+    (name: string) =>
+    async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      calls.push([name, strings.join('?').replace(/\s+/g, ' ').trim(), values]);
+      return name === '$executeRaw' ? count : [];
+    };
   const client = {
+    $queryRaw: raw('$queryRaw'),
+    $executeRaw: raw('$executeRaw'),
     setting: {
       updateMany: async (args: unknown) => {
         calls.push(['updateMany', args]);
@@ -197,7 +258,7 @@ function recording({ count = 1, value = 50 as unknown } = {}) {
       },
       findUnique: async (args: unknown) => {
         calls.push(['findUnique', args]);
-        return { value };
+        return count === 0 ? null : { value };
       },
       findMany: async (args: unknown) => {
         calls.push(['findMany', args]);
@@ -207,36 +268,44 @@ function recording({ count = 1, value = 50 as unknown } = {}) {
         ];
       },
     },
-  } as unknown as ConstructorParameters<typeof SettingsRepository>[0];
+  } as unknown as Pick<Transaction, 'setting' | '$queryRaw' | '$executeRaw'>;
   return { calls, client };
 }
 
 const ACTOR = '0199d0a0-0000-7000-8000-00000000a024';
 
 describe('settings.update when no row holds a registered key (T002)', () => {
-  it('is refused rather than reported done, before it reads or writes a value', async () => {
+  it('is refused rather than reported done, before it writes a value', async () => {
     const { calls, client } = recording({ count: 0 });
     const failure = await new SettingsRepository(client)
       .update(REGISTERED, 40, ACTOR)
       .catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(SettingError);
     expect(failure).toMatchObject({ key: REGISTERED, problem: 'missing' });
-    expect(calls).toEqual([
-      ['updateMany', { where: { key: REGISTERED }, data: { updatedByAdminId: ACTOR } }],
-    ]);
+    expect(calls.map(([name]) => name)).toEqual(['$queryRaw', 'findUnique']);
   });
 });
 
 describe('settings.update names its administrator and locks before it reads (T024)', () => {
-  it('sets updated_by_admin_id first, which locks the row, then reads the value it replaces, then writes', async () => {
+  // R1 T205 (rule d): the lock is the row's FOR UPDATE (the kernel's `lockSettings`), and the write
+  // names the administrator and dates the change on the database's clock only when the value differs.
+  it('locks the row first, then reads the value it replaces, then writes it with its administrator', async () => {
     const { calls, client } = recording({ value: 50 });
     expect(await new SettingsRepository(client).update(REGISTERED, 40, ACTOR)).toEqual({
       before: 50,
     });
     expect(calls).toEqual([
-      ['updateMany', { where: { key: REGISTERED }, data: { updatedByAdminId: ACTOR } }],
+      [
+        '$queryRaw',
+        'SELECT 1 FROM settings WHERE key = ANY(?::text[]) ORDER BY key FOR UPDATE',
+        [[REGISTERED]],
+      ],
       ['findUnique', { where: { key: REGISTERED }, select: { value: true } }],
-      ['updateMany', { where: { key: REGISTERED }, data: { value: 40 } }],
+      [
+        '$executeRaw',
+        'UPDATE settings SET value = ?::jsonb, updated_by_admin_id = ?::uuid, updated_at = now() WHERE key = ? AND value IS DISTINCT FROM ?::jsonb',
+        ['40', ACTOR, REGISTERED, '40'],
+      ],
     ]);
   });
 });
@@ -552,11 +621,23 @@ describe(
           await held;
           return answer;
         },
-      }).settings.update({ key: CUTOFF, value: 160, reason: REASON, idempotencyKey: freshKey(), confirmation: 'تغيير' });
+      }).settings.update({
+        key: CUTOFF,
+        value: 160,
+        reason: REASON,
+        idempotencyKey: freshKey(),
+        confirmation: 'تغيير',
+      });
       await firstChanged;
 
       const secondCall = callerAs(second)
-        .settings.update({ key: DAYS, value: 3, reason: REASON, idempotencyKey: freshKey(), confirmation: 'تغيير' })
+        .settings.update({
+          key: DAYS,
+          value: 3,
+          reason: REASON,
+          idempotencyKey: freshKey(),
+          confirmation: 'تغيير',
+        })
         .then(
           () => undefined,
           (error: unknown) => error,

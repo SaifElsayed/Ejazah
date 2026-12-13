@@ -50,6 +50,9 @@
 // the instant the person confirmed a deletion and the one the sweep may erase the account from,
 // `account_deletion_grace_days` later (read only when one is pending); null otherwise.
 //
+// R1 T205 as amended (the reviewer's refinements (2) of 2026-12-13): `termsNotice`, the Terms notice
+// last mailed to the person, its version and its instant, as identity's record holds it; null for none.
+//
 // THE DATE OF BIRTH (the reviewer's requirement; PDPL, a minor's data is sensitive): read only to
 // derive `isMinor`. It never leaves this file: not in the answer, a log line or an audit entry.
 //
@@ -369,6 +372,14 @@ export function createUserDirectoryService({
         })),
         // R1 T206.
         pendingDeletion,
+        // R1 T205 as amended (the reviewer's refinements (2)): the Terms notice mailed.
+        termsNotice:
+          record.termsNotice === null
+            ? null
+            : {
+                version: record.termsNotice.version,
+                mailedAt: record.termsNotice.mailedAt.toISOString(),
+              },
       };
     },
   };

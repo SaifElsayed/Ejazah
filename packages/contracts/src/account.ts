@@ -50,8 +50,15 @@ export const payoutSummary = z.object({
  * not hold, so another (T206's pending deletion) is added beside the Terms' without changing it.
  */
 export const accountPending = z.object({
-  /** The Terms' version in force (`terms_version`), while the person has not accepted it. */
-  termsToAccept: z.object({ version: termsVersion }).optional(),
+  /**
+   * The Terms' version in force (`terms_version`), while the person has not accepted it. R1 T205 as
+   * amended (SRS FR-AUTH-11, DEC-143): `effectiveOn`, the instant it takes effect (its raise plus
+   * `terms_notice_days`), shown in the person's zone; nothing is locked meanwhile. Optional so an
+   * older answer still reads; the server always sends it. Additive (R-API-9).
+   */
+  termsToAccept: z
+    .object({ version: termsVersion, effectiveOn: z.iso.datetime().optional() })
+    .optional(),
   /**
    * R1 T206 (SRS DEC-136; FR-AUTH-14 as amended): a confirmed deletion waiting for its erasure, and
    * the instant the sweep may erase the account from; «إلغاء الحذف» (`account.cancelDeletion`)

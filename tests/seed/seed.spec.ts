@@ -92,6 +92,10 @@ const SETTINGS: Record<string, unknown> = {
   push_token_stale_days: 90,
   // 002:T208 (SRS DEC-143): the Terms of 2026-12-12 on a new database.
   terms_version: '2026-12',
+  // 002:T205 as amended (SRS §3.14, FR-AUTH-11, DEC-143): the notice's days, its mail's switch and cap.
+  terms_notice_days: 14,
+  terms_notice_mail_enabled: 1,
+  terms_notice_mail_daily_cap: 50,
   upload_max_bytes: 10_485_760,
   rate_limit_public_page: { limit: 60, window_seconds: 60 },
   rate_limit_upload: { limit: 20, window_seconds: 600 },
@@ -476,7 +480,8 @@ describe('the seed (T074)', () => {
     // + ijazah_book_again_enabled (148 + 1). 002:T149: + rate_limit_address_admin_authentication
     // (149 + 1). 004:T089: + chat_attachments_enabled (150 + 1).
     // 002:T194: + otp_resend_wait_seconds (151 + 1). 002:T203: + otp_lockout_minutes (152 + 1).
-    // 002:T206: + account_deletion_grace_days (153 + 1).
-    expect(counts).toEqual([{ subjects: '5', settings: '154', admins: '1' }]);
+    // 002:T206: + account_deletion_grace_days (153 + 1). 002:T205 as amended: + terms_notice_days,
+    // terms_notice_mail_enabled and terms_notice_mail_daily_cap (154 + 3).
+    expect(counts).toEqual([{ subjects: '5', settings: '157', admins: '1' }]);
   });
 });

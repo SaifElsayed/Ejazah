@@ -146,6 +146,11 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   // 002:T208 (SRS DEC-143): the Terms of 2026-12-12 on a new database (was 2026-10), so T205 asks
   // everyone; a database already seeded keeps its row until an administrator changes it.
   ['terms_version', '2026-12'],
+  // 002:T205 as amended (SRS §3.14, FR-AUTH-11, DEC-143): the notice's days, its mail's switch (on) and
+  // its daily cap; new keys, so a seeded database gains them too (ON CONFLICT DO NOTHING).
+  ['terms_notice_days', 14],
+  ['terms_notice_mail_enabled', 1],
+  ['terms_notice_mail_daily_cap', 50],
   ['upload_max_bytes', 10_485_760],
   ['rate_limit_public_page', { limit: 60, window_seconds: 60 }],
   ['rate_limit_upload', { limit: 20, window_seconds: 600 }],

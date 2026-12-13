@@ -110,6 +110,33 @@ describe('settings.list', () => {
     expect(adminSettingsListOutput.parse({ items })).toEqual({ items });
   });
 
+  // R1 T205 as amended: the Terms notice by `terms_version`, additive; null when unreadable.
+  it('carries the Terms notice: counts, cap, days left, the next run or none, the warning', () => {
+    const termsNotice = {
+      version: '2026-12',
+      effectiveOn: '2026-12-27T09:30:00Z',
+      mailed: 120,
+      toMail: 300,
+      dailyCap: 50,
+      daysLeft: 9,
+      nextRunAt: '2026-12-13T10:20:00.000Z',
+      capWarning: false,
+    };
+    expect(adminSettingsListOutput.parse({ items: [], termsNotice })).toEqual({
+      items: [],
+      termsNotice,
+    });
+    expect(
+      adminSettingsListOutput.parse({ items: [], termsNotice: { ...termsNotice, nextRunAt: null } })
+        .termsNotice?.nextRunAt,
+    ).toBeNull();
+    expect(adminSettingsListOutput.parse({ items: [], termsNotice: null }).termsNotice).toBeNull();
+    expect(
+      adminSettingsListOutput.safeParse({ items: [], termsNotice: { ...termsNotice, mailed: -1 } })
+        .success,
+    ).toBe(false);
+  });
+
   // B49's Q-A1 (a) (FR-624: «value, default, unit»): the default is the registry's, the seed's value,
   // in the value's JSON shapes, and never null: every key has one.
   it('refuses an item without its default, or with a null default', () => {

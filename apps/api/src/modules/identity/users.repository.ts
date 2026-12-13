@@ -359,6 +359,11 @@ export interface UserRecordRow {
   }[];
   /** R1 T206: the instant a live account's owner confirmed its deletion; null for none, or erased. */
   readonly deletionRequestedAt: Date | null;
+  /**
+   * R1 T205 as amended (the reviewer's refinements (2) of 2026-12-13): the Terms notice last mailed,
+   * its version and its instant (`terms_notice_version`, `terms_notice_mailed_at`); null for none.
+   */
+  readonly termsNotice: { readonly version: string; readonly mailedAt: Date } | null;
 }
 
 /**
@@ -389,12 +394,28 @@ export async function userRecordOf(
         orderBy: [{ acceptedAt: 'desc' }, { id: 'desc' }],
       },
       deletionRequestedAt: true,
+      // R1 T205 as amended: the Terms notice mailed.
+      termsNoticeVersion: true,
+      termsNoticeMailedAt: true,
     },
   });
   if (user === null) return null;
-  const { deletedAt, deletionRequestedAt, displayName, roles, teacherProfile, ...account } = user;
+  const {
+    deletedAt,
+    deletionRequestedAt,
+    displayName,
+    roles,
+    teacherProfile,
+    termsNoticeVersion,
+    termsNoticeMailedAt,
+    ...account
+  } = user;
   return {
     ...account,
+    termsNotice:
+      termsNoticeVersion === null || termsNoticeMailedAt === null
+        ? null
+        : { version: termsNoticeVersion, mailedAt: termsNoticeMailedAt },
     displayName: deletedAt === null ? displayName : null,
     deletionRequestedAt: deletedAt === null ? deletionRequestedAt : null,
     deleted: deletedAt !== null,

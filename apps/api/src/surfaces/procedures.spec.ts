@@ -50,7 +50,7 @@ import {
   inputsReadUnguarded,
   participantProcedure,
   publicProcedure,
-  requireTermsAccepted,
+  requireNoPendingDeletion,
   studentProcedure,
   teacherProcedure,
   toErrorShape,
@@ -937,24 +937,19 @@ describe('the build floor on every user-surface kind (002:T184)', () => {
   });
 });
 
-// R1 T205 (SRS DEC-135, DEC-143; FR-AUTH-11, FR-AUTH-12 as amended; the owner's «موافق» on T205 Q1
-// (a) and the reviewer's guidance of 2026-12-13): while the session says the Terms in force are not
-// accepted (`termsToAccept`), every signed-in procedure but the one admitted list is refused
-// `ACCOUNT_RESTRICTED` with `terms`/`to_accept`, after the standing's own refusal, before its input
-// is read and before its handler; one no list names, the spec's own included, is locked by default.
-// The anonymous kinds never read it. Called on the real user surface, as the phone calls it.
-describe('nothing but the admitted list until the Terms in force are accepted (R1 T205)', () => {
-  const pendingTerms: UserSession = {
+// R1 T205 as amended (the owner's Q1 (a) of 2026-12-13, after «التطبيقات بتبعتلي عالايميل لكن مش بتقفل
+// التطبيق»; SRS FR-AUTH-11, DEC-143 as amended): a new Terms version locks nothing. A person whose
+// session identity's resolver answers with a version to accept (`termsToAccept`) reaches every
+// procedure as anyone does: a booking, a chat and an account write each reach their handler, a
+// restricted account still meets its standing's refusal only, and the anonymous reads stay open.
+// The pending deletion keeps its own lock (R1 T206, below). Called on the real user surface.
+describe('raising the Terms version refuses nothing (R1 T205 as amended)', () => {
+  // What identity's resolver answers for a person who has not accepted the version in force.
+  const pendingTerms = {
     ...student,
     userId: 'student-6',
     termsToAccept: { version: '2026-12' },
-  };
-  const termsRefusal = {
-    status: 403,
-    code: 'ACCOUNT_RESTRICTED',
-    details: [{ path: 'terms', code: 'to_accept' }],
-    unexpected: false,
-  };
+  } as UserSession;
   const ID = '0199d0a0-0000-7000-8000-0000000205a1';
 
   /** The user surface over identity services that record each call reaching them, then refuse it. */
@@ -985,73 +980,43 @@ describe('nothing but the admitted list until the Terms in force are accepted (R
     return { caller: createAppCallerFactory(appRouter)(context), reached };
   }
 
-  it('admits the account read, the acceptance and the two sign-out calls, each reaching its service', async () => {
+  it('reaches a booking, a chat and an account write, none refused by the Terms', async () => {
     const { caller, reached } = surfaceFor(pendingTerms);
-    expect(await refusal(() => caller.account.me())).toMatchObject({ code: 'NOT_FOUND' });
-    expect(
-      await refusal(() => caller.account.acceptTerms({ termsVersion: '2026-12' })),
-    ).toMatchObject({ code: 'NOT_FOUND' });
-    expect(await refusal(() => caller.auth.signOut({}))).toMatchObject({ code: 'NOT_FOUND' });
-    expect(
-      await refusal(() => caller.account.pushToken.remove({ token: 'device-token' })),
-    ).toMatchObject({ code: 'NOT_FOUND' });
-    expect(reached).toEqual([
-      'account.me',
-      'account.acceptTerms',
-      'sessions.signOut',
-      'pushTokens.remove',
-    ]);
-  });
-
-  it('refuses a booking, a chat and an account write by the Terms, before the handler', async () => {
-    const { caller, reached } = surfaceFor(pendingTerms);
-    expect(await refusal(() => caller.booking.slots({ packageId: ID }))).toEqual(termsRefusal);
-    expect(
-      await refusal(() =>
+    for (const call of [
+      () => caller.booking.slots({ packageId: ID }),
+      () =>
         caller.chat.send({
           enrollmentId: ID,
           body: 'السلام عليكم',
           idempotencyKey: 'r1-t205-chat-key',
         }),
-      ),
-    ).toEqual(termsRefusal);
+    ]) {
+      expect(await refusal(call)).not.toMatchObject({ code: 'ACCOUNT_RESTRICTED' });
+    }
     expect(await refusal(() => caller.account.updateProfile({ displayName: 'Amina' }))).toEqual(
-      termsRefusal,
+      expect.objectContaining({ code: 'NOT_FOUND' }),
     );
-    expect(reached).toEqual([]);
+    expect(reached).toEqual(['account.updateProfile']);
   });
 
-  it('locks a procedure no list names by default, and opens it once nothing is pending', async () => {
-    expect(await refusal(() => callUser(appContext(pendingTerms)).account())).toEqual(termsRefusal);
-    expect(await refusal(() => callUser(appContext(pendingTerms)).standing())).toEqual(
-      termsRefusal,
-    );
-    const accepted: UserSession = { ...student, userId: 'student-6' };
-    await expect(callUser(appContext(accepted)).account()).resolves.toEqual({
+  it('opens a procedure no list names, as for anyone', async () => {
+    await expect(callUser(appContext(pendingTerms)).account()).resolves.toEqual({
       userId: 'student-6',
       role: 'student',
     });
   });
 
-  it('answers a restricted account its standing first, and the Terms on what admits the standing', async () => {
-    const restricted: UserSession = { ...pendingTerms, accountStatus: 'suspended' };
+  it('answers a restricted account its standing alone, and admits what admits the standing', async () => {
+    const restricted = { ...pendingTerms, accountStatus: 'suspended' } as UserSession;
     expect(await refusal(() => callUser(appContext(restricted)).account())).toMatchObject({
       code: 'ACCOUNT_RESTRICTED',
       details: [{ path: 'accountStatus', code: 'suspended' }],
     });
-    const { caller } = surfaceFor(restricted);
-    expect(await refusal(() => caller.account.setLanguage({ language: 'en' }))).toEqual(
-      termsRefusal,
-    );
-    expect(await refusal(() => caller.account.me())).toMatchObject({ code: 'NOT_FOUND' });
-  });
-
-  it('never reads it on an anonymous kind: the public reads stay open', async () => {
-    const { caller } = surfaceFor(pendingTerms);
-    await expect(caller.catalog.subjects.list()).resolves.toEqual([]);
-    expect(await refusal(() => caller.platform.publicConfig())).not.toMatchObject({
-      code: 'ACCOUNT_RESTRICTED',
+    const { caller, reached } = surfaceFor(restricted);
+    expect(await refusal(() => caller.account.setLanguage({ language: 'en' }))).toMatchObject({
+      code: 'NOT_FOUND',
     });
+    expect(reached).toEqual(['account.setLanguage']);
   });
 });
 
@@ -1139,13 +1104,13 @@ describe('nothing but the admitted list while a deletion is pending (R1 T206)', 
   });
 
   it('locks a procedure no list names by default, and an upload, which has no path', () => {
-    expect(() => requireTermsAccepted(pendingDeletion, 'teacher.slots.create')).toThrow(
+    expect(() => requireNoPendingDeletion(pendingDeletion, 'teacher.slots.create')).toThrow(
       expect.objectContaining({ code: 'ACCOUNT_RESTRICTED', details: deletionRefusal.details }),
     );
-    expect(() => requireTermsAccepted(pendingDeletion, null)).toThrow(
+    expect(() => requireNoPendingDeletion(pendingDeletion, null)).toThrow(
       expect.objectContaining({ code: 'ACCOUNT_RESTRICTED', details: deletionRefusal.details }),
     );
-    expect(() => requireTermsAccepted({ ...student }, null)).not.toThrow();
+    expect(() => requireNoPendingDeletion({ ...student }, null)).not.toThrow();
   });
 
   it('admits «إلغاء الحذف» for a restricted account, after the standing’s own refusal elsewhere', async () => {
@@ -1161,8 +1126,9 @@ describe('nothing but the admitted list while a deletion is pending (R1 T206)', 
     expect(reached).toEqual(['deletion.cancelOwn']);
   });
 
-  it('names the pending deletion first when the Terms are pending too', async () => {
-    const both: UserSession = { ...pendingDeletion, termsToAccept: { version: '2026-12' } };
+  // R1 T205 as amended: the Terms lock nothing, so the deletion's refusal is the only one.
+  it('refuses by the pending deletion alone when the Terms are pending too', async () => {
+    const both = { ...pendingDeletion, termsToAccept: { version: '2026-12' } } as UserSession;
     expect(await refusal(() => callUser(appContext(both)).account())).toEqual(deletionRefusal);
   });
 });

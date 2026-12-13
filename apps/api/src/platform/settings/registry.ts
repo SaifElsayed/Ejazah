@@ -575,6 +575,33 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     // 002:T208 (SRS DEC-143): the Terms of 2026-12-12; was 2026-10.
     default: '2026-12',
   },
+  // 002:T205 as amended (SRS §3.14, FR-AUTH-11, DEC-143; the reviewer's refinements of 2026-12-13): a
+  // raised `terms_version` takes effect this many days after its row's `updated_at`; before then
+  // every account that has not accepted it is mailed once (`terms_notice_mail_enabled`, 0 or 1 as
+  // `programme_enabled`, on), at most `terms_notice_mail_daily_cap` mails a day (cap × days = the
+  // most accounts mailed before the effective day).
+  terms_notice_days: whole(
+    positiveWhole,
+    'days',
+    'general',
+    'Days between raising the Terms version and its taking effect',
+    14,
+  ),
+  terms_notice_mail_enabled: whole(
+    programmeEnabled,
+    'count',
+    'general',
+    'The Terms notice mail (switch)',
+    1,
+    { min: 0, max: PROGRAMME_ENABLED_MAX },
+  ),
+  terms_notice_mail_daily_cap: whole(
+    positiveWhole,
+    'count',
+    'general',
+    'Terms notice mails a day, at most',
+    50,
+  ),
   upload_max_bytes: whole(
     uploadMaxBytes,
     'bytes',

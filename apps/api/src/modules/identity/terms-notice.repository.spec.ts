@@ -1,0 +1,176 @@
+// R1 T205 as amended (the owner's Q1 (a) of 2026-12-13; SRS FR-AUTH-11, DEC-143; the reviewer's
+// refinements (2) of 2026-12-13), on the database: which accounts the notice is due to, the claim that
+// makes a mail once per account and version, its release after a failed send, today's count for the
+// daily cap, and the panel's outlook. Due: live, \`active\`, no deletion pending, an address, no
+// acceptance of the version and not mailed for it; never a banned, stopped (suspended) or in-grace
+// account, one already on the version, or one already mailed for it.
+//
+// The table holds other specs' accounts, so each spec raises a version of its own (no account has
+// accepted or been mailed for it) and reads the page from a marker taken just before its accounts
+// were made (\`uuidv7()\`, time-ordered ids), keeping only its own.
+// @module-tag database (T124: skipped unless IJAZAH_DB_SPECS=1)
+import { randomUUID } from 'node:crypto';
+
+import { afterAll, describe, expect, it } from 'vitest';
+
+import { closeDatabase } from '../../platform/db/prisma.repository.js';
+import { createAccount, openSpecDatabase, rowsOf } from './__fixtures__/identity.js';
+import { TermsNoticeRepository, termsNoticeOutlook } from './terms-notice.repository.js';
+
+const database = openSpecDatabase();
+afterAll(() => closeDatabase(database));
+
+const repository = new TermsNoticeRepository(database);
+
+/** A version no other spec's account accepted or was mailed for. */
+const freshVersion = () => `spec-${randomUUID().slice(0, 8)}`;
+
+async function marker(): Promise<string> {
+  const [{ id }] = await database.$queryRaw<[{ id: string }]>`SELECT uuidv7()::text AS id`;
+  return id;
+}
+
+/** One account of each kind, made after a marker. */
+async function accounts(version: string) {
+  const after = await marker();
+  const due = (await createAccount(database)).userId;
+  const mailedEarlier = (await createAccount(database)).userId;
+  await database.user.update({
+    where: { id: mailedEarlier },
+    data: { termsNoticeVersion: 'an-older-version', termsNoticeMailedAt: new Date() },
+  });
+  const accepted = (await createAccount(database)).userId;
+  await database.termsAcceptance.create({ data: { userId: accepted, termsVersion: version } });
+  const mailed = (await createAccount(database)).userId;
+  await database.user.update({
+    where: { id: mailed },
+    data: { termsNoticeVersion: version, termsNoticeMailedAt: new Date() },
+  });
+  const suspended = (await createAccount(database, { accountStatus: 'suspended' })).userId;
+  const banned = (await createAccount(database)).userId;
+  await database.user.update({
+    where: { id: banned },
+    data: { accountStatus: 'banned', bannedAt: new Date() },
+  });
+  const inGrace = (await createAccount(database)).userId;
+  await database.user.update({ where: { id: inGrace }, data: { deletionRequestedAt: new Date() } });
+  const deleted = (await createAccount(database)).userId;
+  await rowsOf(database).softDelete(deleted);
+  return {
+    after,
+    due: [due, mailedEarlier],
+    excluded: { accepted, mailed, suspended, banned, inGrace, deleted },
+  };
+}
+
+describe('the Terms notice’s candidates (R1 T205 as amended)', () => {
+  it('pages the live active accounts not on the version and not mailed for it, by id', async () => {
+    const version = freshVersion();
+    const { after, due, excluded } = await accounts(version);
+    const page = await repository.duePage(version, { after, take: 1_000 });
+    const mine = new Set([...due, ...Object.values(excluded)]);
+    expect(page.filter(({ userId }) => mine.has(userId)).map(({ userId }) => userId)).toEqual(due);
+    expect(page.find(({ userId }) => userId === due[0])).toMatchObject({
+      timezone: 'Africa/Cairo',
+      email: expect.stringContaining('@'),
+    });
+    const ids = page.map(({ userId }) => userId);
+    expect(ids).toEqual([...ids].sort());
+  });
+
+  it('reads one page at most `take` long, after the id it is given', async () => {
+    const version = freshVersion();
+    const { after, due } = await accounts(version);
+    const [first] = await repository.duePage(version, { after, take: 1 });
+    expect(first?.userId).toBeDefined();
+    const next = await repository.duePage(version, { after: first?.userId ?? after, take: 1 });
+    expect(next).toHaveLength(1);
+    expect(String(next[0]?.userId) > String(first?.userId)).toBe(true);
+    expect(due).toHaveLength(2);
+  });
+
+  it.each(['accepted', 'mailed', 'suspended', 'banned', 'inGrace', 'deleted'] as const)(
+    'never claims a %s account',
+    async (kind) => {
+      const version = freshVersion();
+      const { excluded } = await accounts(version);
+      await expect(repository.claim(excluded[kind], version)).resolves.toBeNull();
+    },
+  );
+});
+
+describe('the claim that makes the notice once (R1 T205 as amended)', () => {
+  it('claims a due account once: the version and the instant written, a second claim refused', async () => {
+    const version = freshVersion();
+    const { due } = await accounts(version);
+    const [{ now }] = await database.$queryRaw<[{ now: Date }]>`SELECT now() AS now`;
+    const claim = await repository.claim(due[1] as string, version);
+    expect(claim).toMatchObject({
+      userId: due[1],
+      version,
+      previous: { version: 'an-older-version', mailedAt: expect.any(Date) },
+    });
+    expect((claim?.mailedAt.getTime() ?? 0) >= now.getTime()).toBe(true);
+    const row = await rowsOf(database).user(due[1] as string);
+    expect(row?.termsNoticeVersion).toBe(version);
+    expect(row?.termsNoticeMailedAt).toEqual(claim?.mailedAt);
+    await expect(repository.claim(due[1] as string, version)).resolves.toBeNull();
+  });
+
+  it('gives a claim back: the values it replaced, then the account is due again', async () => {
+    const version = freshVersion();
+    const { after, due } = await accounts(version);
+    const before = await rowsOf(database).user(due[0] as string);
+    const claim = await repository.claim(due[0] as string, version);
+    if (claim === null) throw new Error('not claimed');
+    await repository.release(claim);
+    const row = await rowsOf(database).user(due[0] as string);
+    expect([row?.termsNoticeVersion, row?.termsNoticeMailedAt]).toEqual([
+      before?.termsNoticeVersion,
+      before?.termsNoticeMailedAt,
+    ]);
+    const page = await repository.duePage(version, { after, take: 1_000 });
+    expect(page.map(({ userId }) => userId)).toContain(due[0]);
+  });
+
+  it('counts today’s notice mails, a claim among them', async () => {
+    const version = freshVersion();
+    const { due } = await accounts(version);
+    const before = await repository.mailedToday();
+    await repository.claim(due[0] as string, version);
+    expect(await repository.mailedToday()).toBe(before + 1);
+  });
+});
+
+describe('the panel’s outlook of a version’s notice (R1 T205 as amended)', () => {
+  it('counts the accounts mailed for it and those still to mail, the days left and the next run', async () => {
+    const version = freshVersion();
+    const { due } = await accounts(version);
+    // The instants on the database's clock: three and a half days on, and an hour on.
+    const [{ now, effectiveOn, hourOn }] = await database.$queryRaw<
+      [{ now: Date; effectiveOn: Date; hourOn: Date }]
+    >`SELECT now() AS now, now() + interval '3 days 12 hours' AS "effectiveOn", now() + interval '1 hour' AS "hourOn"`;
+    const asked = { version, effectiveOn: effectiveOn.toISOString(), schedule: '20 * * * *' };
+    const before = await termsNoticeOutlook(database, asked);
+    await repository.claim(due[0] as string, version);
+    const after = await termsNoticeOutlook(database, asked);
+    // The fresh version's only mails are this spec's: its one earlier "mailed" account and its claim.
+    expect([before.mailed, after.mailed]).toEqual([1, 2]);
+    expect(after.toMail).toBe(before.toMail - 1);
+    expect(before.toMail).toBeGreaterThanOrEqual(2);
+    expect(after.daysLeft).toBe(4);
+    expect(after.nextRunAt.getUTCMinutes()).toBe(20);
+    expect(after.nextRunAt > now).toBe(true);
+    expect(after.nextRunAt <= hourOn).toBe(true);
+  });
+
+  it('answers no days left once the effective day has passed', async () => {
+    const outlook = await termsNoticeOutlook(database, {
+      version: freshVersion(),
+      effectiveOn: '2020-01-01T00:00:00Z',
+      schedule: '20 * * * *',
+    });
+    expect(outlook.daysLeft).toBe(0);
+    expect(outlook.mailed).toBe(0);
+  });
+});

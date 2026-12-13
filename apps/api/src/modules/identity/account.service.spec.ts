@@ -49,8 +49,9 @@ describe('me', () => {
       memberSince: user?.createdAt.toISOString(),
       accountStatus: 'active',
       landing: 'student_home',
-      // R1 T205: no acceptance in this account's rows, so the version in force is to accept.
-      pending: { termsToAccept: { version: '2026-10' } },
+      // R1 T205: no acceptance in this account's rows, so the version in force is to accept, in
+      // effect `terms_notice_days` (14) after it was raised (the fixture's 2026-10-18 06:00 UTC).
+      pending: { termsToAccept: { version: '2026-10', effectiveOn: '2026-11-01T06:00:00Z' } },
     });
   });
 
@@ -137,6 +138,20 @@ describe('me', () => {
 // clock is 2026-10-20 08:00 UTC; the version in force is the seed's 2026-10 unless a spec raises it.
 describe('the updated Terms (R1 T205)', () => {
   const RAISED = { settings: { terms_version: '2026-12' } };
+  // R1 T205 as amended: the raise's instant (the fixture's) plus `terms_notice_days` (14).
+  const EFFECTIVE_ON = '2026-11-01T06:00:00Z';
+
+  // R1 T205 as amended (SRS FR-AUTH-11, DEC-143; the reviewer's refinements (1)): the day the
+  // version takes effect is the instant `terms_version` last changed plus `terms_notice_days`.
+  it('answers when the version to accept takes effect: its change plus the notice days', async () => {
+    identity = buildIdentity(database, {
+      settings: { terms_version: '2026-12', terms_notice_days: 7 },
+    });
+    const { userId } = await createAccount(database);
+    expect((await identity.account.me(userId)).pending).toEqual({
+      termsToAccept: { version: '2026-12', effectiveOn: '2026-10-25T06:00:00Z' },
+    });
+  });
 
   async function accepted(userId: string, termsVersion: string) {
     await database.termsAcceptance.create({ data: { userId, termsVersion } });
@@ -153,7 +168,7 @@ describe('the updated Terms (R1 T205)', () => {
     const { userId } = await createAccount(database);
     await accepted(userId, '2026-10');
     expect((await identity.account.me(userId)).pending).toEqual({
-      termsToAccept: { version: '2026-12' },
+      termsToAccept: { version: '2026-12', effectiveOn: EFFECTIVE_ON },
     });
   });
 
@@ -163,7 +178,7 @@ describe('the updated Terms (R1 T205)', () => {
     await accepted(userId, '2026-10');
     await expect(identity.account.me(userId)).resolves.toMatchObject({
       landing: 'restricted',
-      pending: { termsToAccept: { version: '2026-12' } },
+      pending: { termsToAccept: { version: '2026-12', effectiveOn: EFFECTIVE_ON } },
     });
   });
 

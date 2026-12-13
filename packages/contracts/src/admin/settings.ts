@@ -93,9 +93,28 @@ export const adminSetting = z.object({
  * 006:T033 (B-FA; FR-763; the owner's top switches, 2026-12-01): the keys the panel draws above the
  * divider, in order, each turned on and off with its typed word. Additive (R-API-9).
  */
+/**
+ * R1 T205 as amended (SRS FR-AUTH-11, DEC-143; the reviewer's refinements (2) and «the cap's reach»):
+ * the Terms notice by `terms_version`: when it takes effect, the accounts mailed for it, those still
+ * to mail, the daily cap, the whole days left, the sweep's next run (null while the mail is switched
+ * off), and whether the count still to mail is above the cap × the days left.
+ */
+export const adminTermsNotice = z.object({
+  version: z.string().min(1),
+  effectiveOn: z.iso.datetime(),
+  mailed: z.int().nonnegative(),
+  toMail: z.int().nonnegative(),
+  dailyCap: z.int().positive(),
+  daysLeft: z.int().nonnegative(),
+  nextRunAt: z.iso.datetime().nullable(),
+  capWarning: z.boolean(),
+});
+
 export const adminSettingsListOutput = z.object({
   items: z.array(adminSetting),
   topSwitches: z.array(settingKey).optional(),
+  /** R1 T205 as amended: null when its settings cannot be read. Additive (R-API-9). */
+  termsNotice: adminTermsNotice.nullable().optional(),
 });
 
 /**

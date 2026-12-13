@@ -181,6 +181,9 @@ describe('userDirectoryPage and userRecordOf (T058 of specs/004-sessions)', () =
       termsAcceptances: [],
       // R1 T206 (rule d): no deletion pending.
       deletionRequestedAt: null,
+      // R1 T205 as amended (rule d): no notice mailed.
+      termsNoticeVersion: null,
+      termsNoticeMailedAt: null,
     }));
     expect(await userRecordOf(deletedClient({ findUnique }), USER)).toEqual({
       id: USER,
@@ -195,6 +198,8 @@ describe('userDirectoryPage and userRecordOf (T058 of specs/004-sessions)', () =
       teacherProfile: { bio: 'معلمة', qualification: 'إجازة', verificationStatus: 'approved' },
       termsAcceptances: [],
       deletionRequestedAt: null,
+      // R1 T205 as amended (rule d): no notice mailed.
+      termsNotice: null,
     });
     expect(findUnique).toHaveBeenCalledWith({
       where: { id: USER },
@@ -218,6 +223,9 @@ describe('userDirectoryPage and userRecordOf (T058 of specs/004-sessions)', () =
         },
         // R1 T206: the pending deletion's instant.
         deletionRequestedAt: true,
+        // R1 T205 as amended: the Terms notice mailed, its version and its instant.
+        termsNoticeVersion: true,
+        termsNoticeMailedAt: true,
       },
     });
   });
@@ -238,6 +246,9 @@ describe('userDirectoryPage and userRecordOf (T058 of specs/004-sessions)', () =
       termsAcceptances: [],
       // R1 T206 (rule d): an instant left on an erased row is not a pending deletion.
       deletionRequestedAt: new Date('2026-09-01T00:00:00Z'),
+      // R1 T205 as amended (rule d): no notice mailed.
+      termsNoticeVersion: null,
+      termsNoticeMailedAt: null,
     }));
     expect(await userRecordOf(deletedClient({ findUnique }), DELETED)).toEqual({
       id: DELETED,
@@ -252,6 +263,8 @@ describe('userDirectoryPage and userRecordOf (T058 of specs/004-sessions)', () =
       teacherProfile: null,
       termsAcceptances: [],
       deletionRequestedAt: null,
+      // R1 T205 as amended (rule d): no notice mailed.
+      termsNotice: null,
     });
   });
 
@@ -313,6 +326,46 @@ describe('userDirectoryPage and userRecordOf (T058 of specs/004-sessions)', () =
     expect((await userRecordOf(deletedClient({ findUnique }), USER))?.deletionRequestedAt).toEqual(
       requested,
     );
+  });
+
+  // R1 T205 as amended (the reviewer's refinements (2) of 2026-12-13): the person's record shows when
+  // the Terms notice was mailed, and for which version; none mailed, null.
+  it('reads the Terms notice mailed: its version and its instant (R1 T205 as amended)', async () => {
+    const mailed = new Date('2026-12-13T10:20:01.123Z');
+    const row = {
+      id: USER,
+      displayName: 'سارة',
+      email: 'sara@example.test',
+      createdAt: JOINED,
+      deletedAt: null,
+      gender: 'female',
+      dateOfBirth: BORN,
+      accountStatus: 'active',
+      roles: [{ role: 'student' }],
+      teacherProfile: null,
+      termsAcceptances: [],
+      deletionRequestedAt: null,
+      termsNoticeVersion: '2026-12',
+      termsNoticeMailedAt: mailed,
+    };
+    const mailedRecord = await userRecordOf(
+      deletedClient({ findUnique: vi.fn(async () => row) }),
+      USER,
+    );
+    expect(mailedRecord?.termsNotice).toEqual({ version: '2026-12', mailedAt: mailed });
+    expect(mailedRecord).not.toHaveProperty('termsNoticeVersion');
+    expect(mailedRecord).not.toHaveProperty('termsNoticeMailedAt');
+    const none = await userRecordOf(
+      deletedClient({
+        findUnique: vi.fn(async () => ({
+          ...row,
+          termsNoticeVersion: null,
+          termsNoticeMailedAt: null,
+        })),
+      }),
+      USER,
+    );
+    expect(none?.termsNotice).toBeNull();
   });
 
   it('answers null for no such user', async () => {

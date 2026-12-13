@@ -197,6 +197,15 @@ export const usersGetOutput = z.object({
    * Additive (R-API-9).
    */
   pendingDeletion: userPendingDeletion.nullable().optional(),
+  /**
+   * R1 T205 as amended (the reviewer's refinements (2) of 2026-12-13): the Terms notice last mailed,
+   * its version and its instant; null when none was. Always sent by the server, optional so a panel
+   * fixture of before reads as it did. Additive (R-API-9).
+   */
+  termsNotice: z
+    .object({ version: z.string().min(1), mailedAt: z.iso.datetime() })
+    .nullable()
+    .optional(),
 });
 
 // T081 of specs/004-sessions (FR-512; SRS FR-ADMIN-22; contracts/admin-surface.md, `users.delete`):

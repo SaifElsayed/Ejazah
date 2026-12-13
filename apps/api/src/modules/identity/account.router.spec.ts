@@ -96,11 +96,11 @@ describe('account.me', () => {
   });
 });
 
-// R1 T205 (SRS DEC-135, DEC-143; FR-AUTH-11, FR-AUTH-12 as amended; the owner's «موافق» on T205 Q1
-// (a)): `account.acceptTerms` is the user kind, admitted while the Terms in force are not accepted
-// and on a restricted account too (`me` asks a restricted account to accept, so it can); until it
-// is called, everything but the admitted list is refused `ACCOUNT_RESTRICTED` with `terms`, and
-// after it the next call reaches its handler. What it records is account.service.spec.ts's.
+// R1 T205 (SRS DEC-135, DEC-143; FR-AUTH-11, FR-AUTH-12 as amended): `account.acceptTerms` is the user
+// kind, on a restricted account too (`me` asks a restricted account to accept, so it can). R1 T205 as
+// amended (the owner's Q1 (a) of 2026-12-13): a new version locks nothing, so a person who has not
+// accepted it reaches every procedure, before and after «أوافق»; `me` answers the version and when
+// it takes effect until the acceptance is recorded. What it records is account.service.spec.ts's.
 describe('account.acceptTerms', () => {
   it('is the user kind, under the default limit', () => {
     expect(metaOf('account.acceptTerms')).toEqual({ surface: 'app', caller: 'user' });
@@ -112,34 +112,35 @@ describe('account.acceptTerms', () => {
     ).rejects.toMatchObject(refused('UNAUTHENTICATED'));
   });
 
-  it('unlocks the account: refused by the Terms before, reached after', async () => {
+  it('locks nothing: reached before «أوافق», which records the acceptance, and after it', async () => {
     const { userId, caller } = await signedIn('active', { termsAccepted: false });
-    await expect(caller.account.updateProfile({ displayName: 'Amina' })).rejects.toMatchObject({
-      cause: { code: 'ACCOUNT_RESTRICTED', details: [{ path: 'terms', code: 'to_accept' }] },
-    });
+    await caller.account.updateProfile({ displayName: 'Amina' });
+    expect((await rowsOf(database).user(userId))?.displayName).toBe('Amina');
     await expect(caller.account.me()).resolves.toMatchObject({
-      pending: { termsToAccept: { version: TERMS_IN_FORCE } },
+      pending: { termsToAccept: { version: TERMS_IN_FORCE, effectiveOn: expect.any(String) } },
     });
     await expect(
       caller.account.acceptTerms({ termsVersion: TERMS_IN_FORCE }),
     ).resolves.toBeUndefined();
+    expect((await rowsOf(database).terms(userId)).map((row) => row.termsVersion)).toEqual([
+      TERMS_IN_FORCE,
+    ]);
     const after = await surface.bearing((await identity.sessions.issue(userId)).accessToken);
-    await after.account.updateProfile({ displayName: 'Amina' });
-    expect((await rowsOf(database).user(userId))?.displayName).toBe('Amina');
+    await after.account.updateProfile({ displayName: 'Huda' });
+    expect((await rowsOf(database).user(userId))?.displayName).toBe('Huda');
     await expect(after.account.me()).resolves.toMatchObject({ pending: {} });
   });
 
-  it('refuses a version that is not the one in force, and the account stays locked', async () => {
-    const { caller } = await signedIn('active', { termsAccepted: false });
+  it('refuses a version that is not the one in force, and nothing is locked meanwhile', async () => {
+    const { userId, caller } = await signedIn('active', { termsAccepted: false });
     await expect(caller.account.acceptTerms({ termsVersion: '2026-09' })).rejects.toMatchObject({
       cause: {
         code: 'VALIDATION_FAILED',
         details: [{ path: 'termsVersion', code: 'not_current' }],
       },
     });
-    await expect(caller.account.updateProfile({ displayName: 'Amina' })).rejects.toMatchObject({
-      cause: { code: 'ACCOUNT_RESTRICTED', details: [{ path: 'terms', code: 'to_accept' }] },
-    });
+    await caller.account.updateProfile({ displayName: 'Amina' });
+    expect((await rowsOf(database).user(userId))?.displayName).toBe('Amina');
   });
 
   it('is accepted on a suspended account too', async () => {

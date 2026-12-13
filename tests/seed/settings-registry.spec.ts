@@ -121,6 +121,20 @@ describe('the settings registry (T002, R-410)', () => {
     expect(seeded.get('terms_version')).toBe('2026-12');
   });
 
+  // R1 T205 as amended (SRS §3.14, FR-AUTH-11, DEC-143; the reviewer's refinements): the days
+  // between raising the Terms version and its taking effect, the notice mail's switch (on) and its
+  // daily cap, in the registry and the seed alike; the switch is 0 or 1, as `programme_enabled`.
+  it('plants the Terms notice: 14 days, its mail switched on, 50 mails a day', () => {
+    expect(SETTINGS_REGISTRY.terms_notice_days?.default).toBe(14);
+    expect(SETTINGS_REGISTRY.terms_notice_mail_enabled?.default).toBe(1);
+    expect(SETTINGS_REGISTRY.terms_notice_mail_daily_cap?.default).toBe(50);
+    expect(seeded.get('terms_notice_days')).toBe(14);
+    expect(seeded.get('terms_notice_mail_enabled')).toBe(1);
+    expect(seeded.get('terms_notice_mail_daily_cap')).toBe(50);
+    expect(settingRefusal('terms_notice_mail_enabled', 2)).toBe('invalid');
+    expect(settingRefusal('terms_notice_mail_enabled', 0)).toBeUndefined();
+  });
+
   it('parses every seed default under its schema, inside its bounds', () => {
     const refused = [...seeded].flatMap(([key, value]) => {
       const entry = SETTINGS_REGISTRY[key];
@@ -873,8 +887,9 @@ describe('B-MW’s fifteen settings (006:T037)', () => {
     // 006:T046 (rule d): + ijazah_book_again_enabled (148 + 1). 002:T149:
     // + rate_limit_address_admin_authentication (149 + 1). 004:T089: + chat_attachments_enabled (150 + 1).
     // 002:T194 (rule d): + otp_resend_wait_seconds (151 + 1). 002:T203: + otp_lockout_minutes (152 + 1).
-    // 002:T206 (rule d): + account_deletion_grace_days (153 + 1).
-    expect(registryKeys).toHaveLength(154);
+    // 002:T206 (rule d): + account_deletion_grace_days (153 + 1). 002:T205 as amended (rule d): + the
+    // Terms notice's three (154 + 3).
+    expect(registryKeys).toHaveLength(157);
   });
 });
 
@@ -925,7 +940,8 @@ describe('rate_limit_address_admin_authentication (002:T149)', () => {
     expect(seeded.get(KEY)).toEqual({ limit: 30, window_seconds: 900 });
     // 004:T089 (rule d): + chat_attachments_enabled (150 + 1). 002:T194: + otp_resend_wait_seconds (151 + 1).
     // 002:T203 (rule d): + otp_lockout_minutes (152 + 1). 002:T206: + account_deletion_grace_days (153 + 1).
-    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(154);
+    // 002:T205 as amended (rule d): + the Terms notice's three (154 + 3).
+    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(157);
   });
 
   it('takes another count and another window, and refuses a zero of either', () => {

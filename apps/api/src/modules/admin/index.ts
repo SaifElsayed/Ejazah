@@ -34,6 +34,8 @@ import {
   readApplicationQueue,
   StandingService,
   standingStoreOver,
+  // R1 T205 as amended: the Terms notice's outlook on the settings page.
+  termsNoticeOutlook,
 } from '../identity/index.js';
 import { createPaymentsMonitorService } from '../payments/index.js';
 import {
@@ -126,6 +128,8 @@ import { HomeService } from './home.service.js';
 import { reportMissingKeys } from './settings-report.js';
 import { SettingsRepository } from './settings.repository.js';
 import { SettingsService } from './settings.service.js';
+// R1 T205 as amended: the settings page's Terms notice.
+import { termsNoticeViewOf } from './terms-notice-view.js';
 // 005:T024 (B49; FR-624; R-410): the panel's `settings.list` and `settings.update`.
 import { createSettingsAdministration, type SettingsAdministration } from './settings.service.js';
 
@@ -617,6 +621,10 @@ export function createAdminServices(dependencies: AdminServiceDependencies): Adm
       writerOn: (tx) => new SettingsRepository(tx),
       // 006:T004 (Q-D1 (a)): the programme switch's advisory key, before the switch is written.
       lockProgrammeSwitch,
+      // R1 T205 as amended: the Terms notice by `terms_version`, identity's outlook on the call's
+      // transaction, the reader's values and when the version last changed.
+      termsNotice: (tx) =>
+        termsNoticeViewOf(tx, { settings: dependencies.settings, outlook: termsNoticeOutlook }),
     }),
   };
 }

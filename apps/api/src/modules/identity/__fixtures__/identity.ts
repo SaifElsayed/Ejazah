@@ -60,7 +60,15 @@ export const SEEDED_SETTINGS: Readonly<Record<string, unknown>> = {
   rate_limit_failed_one_time_code: { limit: 10, window_seconds: 86400 },
   // R1 T206 (SRS §3.14, DEC-136): the days between a confirmed deletion and its erasure.
   account_deletion_grace_days: 30,
+  // R1 T205 as amended (SRS §3.14, FR-AUTH-11): the days between raising the Terms and their effect.
+  terms_notice_days: 14,
 };
+
+/**
+ * R1 T205 as amended (rule d): when every setting of `settingsOf` last changed, the row's
+ * `updated_at` the real reader answers: two days before the spec's clock (2026-10-20 08:00 UTC).
+ */
+export const SPEC_SETTINGS_CHANGED_AT = new Date('2026-10-18T06:00:00.000Z');
 
 /** A settings reader over `values`, failing closed as the real one does. */
 export function settingsOf(values: Readonly<Record<string, unknown>>): SettingsReader {
@@ -70,6 +78,11 @@ export function settingsOf(values: Readonly<Record<string, unknown>>): SettingsR
       const parsed = schema.safeParse(values[key]);
       if (!parsed.success) throw new SettingError(key, 'invalid');
       return parsed.data;
+    },
+    // R1 T205 as amended (rule d): the instant each key held here last changed.
+    async changedAt(key: string): Promise<Date> {
+      if (!Object.hasOwn(values, key)) throw new SettingError(key, 'missing');
+      return SPEC_SETTINGS_CHANGED_AT;
     },
   };
 }

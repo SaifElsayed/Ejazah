@@ -58,6 +58,8 @@ const TEACHER_ROW: UserRecordRow = {
   termsAcceptances: [{ termsVersion: '2026-10', acceptedAt: JOINED }],
   // R1 T206 (rule d): no deletion pending.
   deletionRequestedAt: null,
+  // R1 T205 as amended (rule d): no notice mailed.
+  termsNotice: null,
 };
 
 const STUDENT_ROW: UserRecordRow = {
@@ -78,6 +80,8 @@ const STUDENT_ROW: UserRecordRow = {
   ],
   // R1 T206 (rule d): no deletion pending.
   deletionRequestedAt: null,
+  // R1 T205 as amended (rule d): no notice mailed.
+  termsNotice: null,
 };
 
 const MARKED: MarkedEnrollment[] = [
@@ -319,6 +323,8 @@ describe('users.get (T058, SRS FR-ADMIN-4)', () => {
       termsAcceptances: [{ version: '2026-10', acceptedAt: JOINED.toISOString() }],
       // R1 T206 (rule d): no deletion pending, additive.
       pendingDeletion: null,
+      // R1 T205 as amended (rule d): no notice mailed, additive.
+      termsNotice: null,
     });
     expect(marksAsked).toEqual([TEACHER]);
     expect(countsAsked).toEqual([TEACHER]);
@@ -347,6 +353,8 @@ describe('users.get (T058, SRS FR-ADMIN-4)', () => {
       ],
       // R1 T206 (rule d): no deletion pending, additive.
       pendingDeletion: null,
+      // R1 T205 as amended (rule d): no notice mailed, additive.
+      termsNotice: null,
     });
     expect(marksAsked).toEqual([]);
   });
@@ -383,6 +391,20 @@ describe('users.get (T058, SRS FR-ADMIN-4)', () => {
     expect((await directory.get(tx, ADMIN, { targetUserId: TEACHER })).termsAcceptances).toEqual([
       { version: '2026-10', acceptedAt: JOINED.toISOString() },
     ]);
+  });
+
+  // R1 T205 as amended (the reviewer's refinements (2) of 2026-12-13): the record shows when the
+  // Terms notice was mailed, and for which version.
+  it('answers the Terms notice mailed: its version and its instant (R1 T205 as amended)', async () => {
+    const mailedAt = new Date('2026-12-13T10:20:01.123Z');
+    const { directory } = world({
+      records: [TEACHER_ROW, { ...STUDENT_ROW, termsNotice: { version: '2026-12', mailedAt } }],
+    });
+    expect((await directory.get(tx, ADMIN, { targetUserId: STUDENT })).termsNotice).toEqual({
+      version: '2026-12',
+      mailedAt: '2026-12-13T10:20:01.123Z',
+    });
+    expect((await directory.get(tx, ADMIN, { targetUserId: TEACHER })).termsNotice).toBeNull();
   });
 
   // T072 of specs/004-sessions (FR-502, FR-503; the note under T072, Q9 (a)).

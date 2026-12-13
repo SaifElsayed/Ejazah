@@ -27,7 +27,15 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
-import { Badge, Banner, Button, KeyValue, Panel, Skeleton, TextLink } from '../../design/components';
+import {
+  Badge,
+  Banner,
+  Button,
+  KeyValue,
+  Panel,
+  Skeleton,
+  TextLink,
+} from '../../design/components';
 import { useLocale, useT } from '../../i18n';
 import { UserText } from '../../i18n/UserText';
 import { errorMessageKey } from '../../lib/error-message';
@@ -175,8 +183,7 @@ function UserRecordPanel({ record }: { readonly record: UserRecord }) {
             items={[
               {
                 label: t('admin.users.record.email'),
-                value:
-                  profile.email === null ? t('admin.common.none') : <bdi>{profile.email}</bdi>,
+                value: profile.email === null ? t('admin.common.none') : <bdi>{profile.email}</bdi>,
               },
               {
                 label: t('admin.users.detail.joined'),
@@ -247,7 +254,10 @@ function UserRecordPanel({ record }: { readonly record: UserRecord }) {
           <PendingDeletionSection pending={record.pendingDeletion} />
         )}
         {record.termsAcceptances === undefined ? null : (
-          <TermsAcceptancesSection acceptances={record.termsAcceptances} />
+          <TermsAcceptancesSection
+            acceptances={record.termsAcceptances}
+            notice={record.termsNotice}
+          />
         )}
         {record.repeatedAbsences === undefined ? null : (
           <section className="section" aria-label={t('admin.users.record.repeatedAbsences')}>
@@ -345,12 +355,16 @@ function PendingDeletionSection({
 /**
  * R1 T205 (SRS DEC-135, DEC-143; the owner's «موافق» on T205 Q2 (a)): each Terms acceptance on the
  * person's record, its version and its instant in the panel's zone, newest first as the server
- * answers them; none, said so.
+ * answers them; none, said so. R1 T205 as amended (the reviewer's refinements (2)): above them, when
+ * the Terms notice was mailed and for which version, or that none was.
  */
 function TermsAcceptancesSection({
   acceptances,
+  notice,
 }: {
   readonly acceptances: NonNullable<UserRecord['termsAcceptances']>;
+  /** R1 T205 as amended: the Terms notice last mailed; null for none, undefined when not answered. */
+  readonly notice: UserRecord['termsNotice'];
 }) {
   const t = useT();
   const locale = useLocale();
@@ -359,6 +373,17 @@ function TermsAcceptancesSection({
     <section className="section" aria-label={t('admin.users.record.termsAcceptances')}>
       <h2 className="group-label">{t('admin.users.record.termsAcceptances')}</h2>
       <p className="text-caption tone-muted">{t('admin.users.record.termsAcceptancesNote')}</p>
+      {notice === undefined ? null : (
+        <p className="text-callout">
+          {notice === null
+            ? t('admin.users.record.termsNoticeNone')
+            : t('admin.users.record.termsNoticeMailed', {
+                version: notice.version,
+                date: dayMonthYear(notice.mailedAt, locale, zone),
+                time: timeOfDay(notice.mailedAt, locale, zone),
+              })}
+        </p>
+      )}
       {acceptances.length === 0 ? (
         <p className="text-callout tone-muted">{t('admin.users.record.noTermsAcceptances')}</p>
       ) : (

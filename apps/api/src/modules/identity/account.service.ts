@@ -16,6 +16,9 @@
 // acceptance of it exists, a restricted account's too. `acceptTerms` takes the version the person
 // read, refuses one that is not in force (`termsVersion`, `not_current`, as onboarding does), and
 // records the version and the instant once; a second acceptance of the same version writes nothing.
+// R1 T205 as amended (the owner's Q1 (a) of 2026-12-13; SRS FR-AUTH-11, DEC-143): nothing is locked;
+// `termsToAccept` carries `effectiveOn`, the instant the version takes effect (`terms-notice.ts`), and
+// «أوافق» is `acceptTerms`.
 // R1 T206 (SRS DEC-136): `pending` also carries a confirmed deletion waiting for its erasure, with
 // the instant the sweep may erase the account from (`account_deletion_grace_days` after the request,
 // read only then).
@@ -30,6 +33,7 @@ import type { Database } from '../../platform/db/prisma.repository.js';
 import type { SignInMethod } from './identity.repository.js';
 import { DELETION_GRACE_SETTING, erasesAtOf } from './pending-deletion.repository.js';
 import { landingFor } from './session.service.js';
+import { termsEffectiveOn } from './terms-notice.js';
 import { type OwnAccountRow, recordTermsAcceptance, UsersRepository } from './users.repository.js';
 
 export interface AccountDependencies {
@@ -56,7 +60,7 @@ export interface OwnAccount {
   readonly photoUrl?: string;
   /** R1 T205, T206: what stops the person first; `{}` when nothing does. */
   readonly pending: {
-    readonly termsToAccept?: { readonly version: string };
+    readonly termsToAccept?: { readonly version: string; readonly effectiveOn: string };
     readonly deletion?: { readonly erasesAt: string };
   };
   readonly teacher?: {
@@ -146,7 +150,14 @@ export class AccountService {
       }),
       ...(photoUrl === undefined ? {} : { photoUrl }),
       pending: {
-        ...(row.acceptedTerms ? {} : { termsToAccept: { version: terms } }),
+        ...(row.acceptedTerms
+          ? {}
+          : {
+              termsToAccept: {
+                version: terms,
+                effectiveOn: await termsEffectiveOn(this.#dependencies.settings),
+              },
+            }),
         ...(row.deletionRequestedAt === null
           ? {}
           : { deletion: { erasesAt: await this.#erasesAt(row.deletionRequestedAt) } }),

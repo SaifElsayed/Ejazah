@@ -52,6 +52,11 @@ model User {
   // deletion is confirmed (the account closed at once), cleared by «إلغاء الحذف», read by the sweep
   // that erases the account once `account_deletion_grace_days` have passed.
   deletionRequestedAt  DateTime?     @map("deletion_requested_at") @db.Timestamptz(6)
+  // 002:T205 as amended (SRS FR-AUTH-11, DEC-143): the Terms version the notice mail was last sent
+  // for, and when, on the database's clock; written together by the notice job, so an account is
+  // mailed once per version, and read for the job's daily cap and the person's record.
+  termsNoticeVersion   String?       @map("terms_notice_version")
+  termsNoticeMailedAt  DateTime?     @map("terms_notice_mailed_at") @db.Timestamptz(6)
   createdAt            DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt            DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
 

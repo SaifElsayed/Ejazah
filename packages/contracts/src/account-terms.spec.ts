@@ -28,6 +28,20 @@ describe('account.me’s pending states (R1 T205)', () => {
     expect(parsed.pending).toEqual({ termsToAccept: { version: '2026-12' } });
   });
 
+  // R1 T205 as amended (SRS FR-AUTH-11, DEC-143): the version to accept carries when it takes effect,
+  // an instant the phone shows in the person's zone; an older server's answer without it still reads.
+  it('carries when the version to accept takes effect, an instant', () => {
+    const pending = {
+      termsToAccept: { version: '2026-12', effectiveOn: '2026-12-27T09:30:00.000Z' },
+    };
+    expect(meOutput.parse({ ...me, pending }).pending).toEqual(pending);
+  });
+
+  it('refuses an effective day that is not an instant', () => {
+    const pending = { termsToAccept: { version: '2026-12', effectiveOn: '2026-12-27' } };
+    expect(meOutput.safeParse({ ...me, pending }).success).toBe(false);
+  });
+
   it('reads nothing pending as an empty object, and an answer without it as before', () => {
     expect(meOutput.parse({ ...me, pending: {} }).pending).toEqual({});
     expect(meOutput.parse(me)).toEqual(me);

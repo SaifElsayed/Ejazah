@@ -318,3 +318,29 @@ describe('makeup_fallback_lookback_days (003:T134, Q-p-4 (a))', () => {
     }
   });
 });
+
+// R1 T205 as amended (the reviewer's refinements (2) of 2026-12-13): the record shows when the Terms
+// notice was mailed and for which version; null for none, absent in a fixture of before (R-API-9).
+describe('users.get: the Terms notice mailed (R1 T205 as amended)', () => {
+  const termsNotice = { version: '2026-12', mailedAt: '2026-12-13T10:20:01.123Z' };
+
+  it('carries it, or null, and parses without it', () => {
+    expect(usersGetOutput.parse({ ...TEACHER_RECORD, termsNotice })).toEqual({
+      ...TEACHER_RECORD,
+      termsNotice,
+    });
+    expect(usersGetOutput.parse({ ...TEACHER_RECORD, termsNotice: null }).termsNotice).toBeNull();
+    expect(usersGetOutput.parse(TEACHER_RECORD)).not.toHaveProperty('termsNotice');
+  });
+
+  it('refuses an instant that is not one, or an empty version', () => {
+    for (const broken of [
+      { ...termsNotice, mailedAt: 'yesterday' },
+      { ...termsNotice, version: '' },
+    ]) {
+      expect(usersGetOutput.safeParse({ ...TEACHER_RECORD, termsNotice: broken }).success).toBe(
+        false,
+      );
+    }
+  });
+});

@@ -196,9 +196,7 @@ async function rowOf(text: string) {
 
 /** The record beside the list. */
 async function record(t: (key: MessageKey) => string) {
-  return within(
-    await screen.findByRole('complementary', { name: t('admin.users.detail.a11y') }),
-  );
+  return within(await screen.findByRole('complementary', { name: t('admin.users.detail.a11y') }));
 }
 
 const STANDING: Readonly<Record<'suspend' | 'ban' | 'reinstate', MessageKey>> = {
@@ -270,9 +268,7 @@ describe('AdminUsers: the list (FR-481)', () => {
     const { api } = open();
     fireEvent.click(await rowOf(student.displayName));
     await waitFor(() => expect(currentPath()).toBe(`/users?user=${U1}`));
-    await waitFor(() =>
-      expect(api.users.get.query).toHaveBeenLastCalledWith({ targetUserId: U1 }),
-    );
+    await waitFor(() => expect(api.users.get.query).toHaveBeenLastCalledWith({ targetUserId: U1 }));
   });
 });
 
@@ -421,6 +417,57 @@ describe('AdminUsers: the record’s Terms acceptances (R1 T205)', () => {
     );
     expect(region.getByText(ar('admin.users.record.noTermsAcceptances'))).toBeTruthy();
     expect(region.queryAllByRole('listitem')).toEqual([]);
+  });
+});
+
+// R1 T205 as amended (the reviewer's refinements (2) of 2026-12-13): the record shows when the Terms
+// notice was mailed, its version and its instant in the panel's zone, beside the acceptances; none
+// mailed, said so.
+describe('AdminUsers: the record’s Terms notice mailed (R1 T205 as amended)', () => {
+  const NOTICE = { version: '2026-12', mailedAt: '2026-12-13T10:20:01.123Z' };
+
+  function withNotice(termsNotice: typeof NOTICE | null) {
+    const api = fakeApi();
+    api.users.get.query.mockResolvedValue({
+      ...studentRecord(),
+      termsAcceptances: [],
+      termsNotice,
+    });
+    return open(api, `/users?user=${U1}`);
+  }
+
+  it('shows the version mailed and its instant, in both languages', async () => {
+    await inBothLocales(
+      () => withNotice(NOTICE),
+      async (t, locale) => {
+        const panel = await record(t);
+        const region = within(
+          await panel.findByRole('region', { name: t('admin.users.record.termsAcceptances') }),
+        );
+        expect(
+          region.getByText(
+            t('admin.users.record.termsNoticeMailed', {
+              version: NOTICE.version,
+              date: dayMonthYear(NOTICE.mailedAt, locale, panelTimeZone()),
+              time: timeOfDay(NOTICE.mailedAt, locale, panelTimeZone()),
+            }),
+          ),
+        ).toBeTruthy();
+      },
+    );
+  });
+
+  it('says none was mailed, in both languages', async () => {
+    await inBothLocales(
+      () => withNotice(null),
+      async (t) => {
+        const panel = await record(t);
+        const region = within(
+          await panel.findByRole('region', { name: t('admin.users.record.termsAcceptances') }),
+        );
+        expect(region.getByText(t('admin.users.record.termsNoticeNone'))).toBeTruthy();
+      },
+    );
   });
 });
 
@@ -751,9 +798,7 @@ describe('AdminUsers: RATE_LIMITED (T058)', () => {
         return open(api, `/users?user=${U1}`);
       },
       async (t) => {
-        expect(
-          await screen.findByText(t('admin.common.rateLimitedIn', { count: 2 })),
-        ).toBeTruthy();
+        expect(await screen.findByText(t('admin.common.rateLimitedIn', { count: 2 }))).toBeTruthy();
         const panel = await record(t);
         expect(await panel.findByText(t('admin.common.rateLimited'))).toBeTruthy();
         expect(screen.queryByText(t('admin.common.loadError.text'))).toBeNull();
@@ -766,7 +811,9 @@ describe('AdminUsers: RATE_LIMITED (T058)', () => {
     api.users.list.query.mockRejectedValue(refusal('INTERNAL'));
     open(api);
     expect(
-      await screen.findByText(ar('admin.common.loadError.title', { page: ar('admin.users.title') })),
+      await screen.findByText(
+        ar('admin.common.loadError.title', { page: ar('admin.users.title') }),
+      ),
     ).toBeTruthy();
     expect(screen.getByText(ar('admin.common.loadError.text'))).toBeTruthy();
   });

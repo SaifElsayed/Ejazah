@@ -7,10 +7,17 @@
 // T024 (the follow-up under T024, B45 Q-B2 (a); the note under T024): the writer names the
 // administrator (`updated_by_admin_id`, ERD `settings`) and answers the value it replaced, for the
 // audit entry's `before`. LOCK, THEN READ (T005's rule 1, `platform/db/row-lock.ts`): its first
-// statement is the update of `updated_by_admin_id`, whose row lock makes a concurrent change of the
-// same key wait until this transaction ends; the value is read after it, so `before` is always the
-// value this change replaced, never one another change replaced meanwhile (the race in
-// `settings.repository.spec.ts`). No other lock is taken: the row is in no path's one order, and
+// statement is the row's FOR UPDATE (the kernel's `lockSettings`; R1 T205, was the update of
+// `updated_by_admin_id`), which makes a concurrent change of the same key wait until this
+// transaction ends; the value is read after it, so `before` is always the value this change
+// replaced, never one another change replaced meanwhile (the race in `settings.repository.spec.ts`).
+//
+// R1 T205 as amended (the reviewer's refinements (1), 2026-12-13): a raised `terms_version` takes
+// effect `terms_notice_days` after its row's own `updated_at`, so the write sets the value, the
+// administrator and `updated_at = now()` in one statement, the database's clock (Prisma's
+// `@updatedAt` would write the process's), and only when the value differs from the one stored
+// (`IS DISTINCT FROM` on the jsonb): a re-save writes nothing and never moves the day, for every key.
+// `changedAtOf` reads that `updated_at`. No other lock is taken: the row is in no path's one order, and
 // the only rows the transaction references are the administrator's (`admin_users`, key-shared by
 // the two foreign keys), which no path locks before a setting.
 //
@@ -27,8 +34,11 @@ import type { StoredSettings } from './settings.service.js';
 
 type Client = Pick<Transaction, 'setting'>;
 
-/** 006:T037: a client that can also take the kernel's row lock (a transaction, never the reader's). */
-type LockingClient = Client & Pick<Transaction, '$queryRaw'>;
+/**
+ * 006:T037: a client that can also take the kernel's row lock (a transaction, never the reader's);
+ * R1 T205: and write the dated change.
+ */
+type LockingClient = Client & Pick<Transaction, '$queryRaw' | '$executeRaw'>;
 
 export class SettingsRepository<C extends Client = Client> implements StoredSettings {
   readonly #database: C;
@@ -44,6 +54,15 @@ export class SettingsRepository<C extends Client = Client> implements StoredSett
       select: { value: true },
     });
     return row === null ? undefined : row.value;
+  }
+
+  /** R1 T205 as amended: the row's `updated_at`, or undefined when no row holds `key`. */
+  async changedAtOf(key: string): Promise<Date | undefined> {
+    const row = await this.#database.setting.findUnique({
+      where: { key },
+      select: { updatedAt: true },
+    });
+    return row?.updatedAt;
   }
 
   /** The stored JSON values of `keys`, by key, in one statement; a key no row holds is absent. */
@@ -84,18 +103,20 @@ export class SettingsRepository<C extends Client = Client> implements StoredSett
    * (`settingRefusal` in the registry).
    */
   async update(
+    this: SettingsRepository<LockingClient>,
     key: string,
     value: Prisma.InputJsonValue,
     adminId: string,
   ): Promise<{ readonly before: unknown }> {
     if (!isRegisteredSetting(key)) throw new SettingError(key, 'missing');
-    const { count } = await this.#database.setting.updateMany({
-      where: { key },
-      data: { updatedByAdminId: adminId },
-    });
-    if (count === 0) throw new SettingError(key, 'missing');
+    await lockSettings(this.#database, [key]);
     const before = await this.valueOf(key);
-    await this.#database.setting.updateMany({ where: { key }, data: { value } });
+    if (before === undefined) throw new SettingError(key, 'missing');
+    // R1 T205: `now()`, the database's clock, never Prisma's `@updatedAt` (the process's); and no
+    // write at all when the value is the one stored, so a re-save never moves `updated_at`.
+    const stored = JSON.stringify(value);
+    await this.#database
+      .$executeRaw`UPDATE settings SET value = ${stored}::jsonb, updated_by_admin_id = ${adminId}::uuid, updated_at = now() WHERE key = ${key} AND value IS DISTINCT FROM ${stored}::jsonb`;
     return { before };
   }
 }
