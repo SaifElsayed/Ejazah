@@ -1209,15 +1209,49 @@ describe('the landing of a deletion’s grace (R1 T206)', () => {
     expect(screen.queryByText(HOME)).toBeNull();
   });
 
-  it('draws the landing of the deletion when the Terms are to be accepted too (named first)', async () => {
+  it('draws the landing of the deletion, and no Terms notice, when the Terms are to be accepted too', async () => {
     mockApi.account.me.query.mockResolvedValue(
       account('student_home', {
-        pending: { deletion: { erasesAt: ERASES_AT }, termsToAccept: { version: '2026-12' } },
+        pending: {
+          deletion: { erasesAt: ERASES_AT },
+          termsToAccept: { version: '2026-12', effectiveOn: '2026-12-27T10:00:00.000Z' },
+        },
       }),
     );
     setSession({ kind: 'restoring' });
     await renderRouter(routes, { initialUrl: '/(student)/(tabs)' });
     expect(await screen.findByText(title())).toBeTruthy();
+    expect(screen.queryByText(ar('account.termsNotice.title'))).toBeNull();
+  });
+});
+
+// R1 T205 as amended (SRS FR-AUTH-11, DEC-143): a version of the Terms to accept is a notice over what
+// is open, never a landing: the home stays drawn and reachable behind it, and no call waits on it.
+describe('the notice of updated Terms (R1 T205)', () => {
+  const HOME = 'اختر معلمًا وباقة تناسبك';
+  const termsToAccept = {
+    pending: { termsToAccept: { version: '2026-12', effectiveOn: '2026-12-27T10:00:00.000Z' } },
+  };
+
+  it('shows the notice over the home, which stays drawn, and the launch goes on', async () => {
+    mockApi.account.me.query.mockResolvedValue(
+      account('student_home', { timezone: 'Asia/Riyadh', ...termsToAccept }),
+    );
+    setSession({ kind: 'restoring' });
+    await renderRouter(routes, { initialUrl: '/(student)/(tabs)' });
+    expect(await screen.findByText(ar('account.termsNotice.title'))).toBeTruthy();
+    expect(await screen.findByText(HOME, { includeHiddenElements: true })).toBeTruthy();
+    await waitFor(() =>
+      expect(mockApi.account.reportDeviceTimezone.mutate).toHaveBeenCalledTimes(1),
+    );
+  });
+
+  it('shows no notice while no version is to be accepted', async () => {
+    mockApi.account.me.query.mockResolvedValue(account('student_home'));
+    setSession({ kind: 'restoring' });
+    await renderRouter(routes, { initialUrl: '/(student)/(tabs)' });
+    expect(await screen.findByText(HOME)).toBeTruthy();
+    expect(screen.queryByText(ar('account.termsNotice.title'))).toBeNull();
   });
 });
 

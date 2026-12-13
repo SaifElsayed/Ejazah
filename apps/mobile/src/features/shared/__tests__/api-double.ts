@@ -64,6 +64,8 @@ export function fakeProcedures() {
       delete: { mutate: procedure() },
       // R1 T206: a pending deletion cancelled, from its landing.
       cancelDeletion: { mutate: procedure() },
+      // R1 T205: the version the person read, accepted from the Terms notice.
+      acceptTerms: { mutate: procedure() },
       identityVerification: {
         get: { query: procedure() },
         submit: { mutate: procedure() },

@@ -62,6 +62,10 @@
 // meanwhile are not made: the zone's report waits until it is settled, and the live channel opens
 // none (`held`). A call refused for the pending deletion at any time (lib/client.ts) reads
 // `account.me` again, which lands there.
+//
+// R1 T205 as amended (SRS FR-AUTH-11, DEC-143): a version of the Terms to accept is a notice over the
+// routes, once per version (features/shared/terms-notice), never a landing: nothing waits on it, and
+// the deletion's landing, drawn in place of every route, wins.
 import * as Sentry from '@sentry/react-native';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import {
@@ -82,6 +86,7 @@ import { clearPendingEmail } from '../features/shared/auth/pending';
 import { signOutOfProviders } from '../features/shared/account/hooks';
 import { CrashBoundary } from '../features/shared/crash';
 import { clearDraft as clearOnboardingDraft } from '../features/shared/onboarding/draft';
+import { TermsNotice } from '../features/shared/terms-notice';
 import { TestModeStrip } from '../features/shared/test-mode';
 import { UpdateRequired } from '../features/shared/update';
 import { clearApplication } from '../features/teacher/application/draft';
@@ -182,7 +187,14 @@ function SessionGuard({ queries }: { readonly queries: QueryClient }) {
     );
   }
   if (!allows(session, segments)) return <Redirect href={destination as never} />;
-  return <Routes />;
+  return (
+    <>
+      <Routes />
+      {session.kind === 'signed-in' && me.data !== undefined ? (
+        <TermsNotice key={me.data.userId} account={me.data} />
+      ) : null}
+    </>
+  );
 }
 
 /** R1 T206: `account.me` read again, kept if already on its way (a burst of refusals reads once). */

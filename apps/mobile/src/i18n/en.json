@@ -121,6 +121,13 @@
       "title": "Sign out?"
     },
     "terms": "Terms and conditions",
+    "termsNotice": {
+      "agree": "I agree",
+      "lede": "A summary of what changes opens the Terms page. The new version takes effect on {date}; continuing to use the app after that day means you accept it.",
+      "ledeNoDate": "A summary of what changes opens the Terms page. Continuing to use the app once the new version takes effect means you accept it.",
+      "read": "Read the full Terms",
+      "title": "We have updated the Terms and Conditions"
+    },
     "timeZone": "Time zone",
     "timeZoneFromDevice": "{city} · from the device",
     "title": "Account",

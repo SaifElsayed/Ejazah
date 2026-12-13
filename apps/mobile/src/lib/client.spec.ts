@@ -1492,10 +1492,10 @@ describe('a refusal naming a state to settle first (R1 T206)', () => {
   it.each([
     ['a pending deletion', [{ path: 'deletion', code: 'pending' }]],
     [
-      'both, the deletion named first',
+      'the deletion beside another detail',
       [
+        { path: 'standing', code: 'suspended' },
         { path: 'deletion', code: 'pending' },
-        { path: 'terms', code: 'to_accept' },
       ],
     ],
   ])('calls onAccountPending once on a mutation refused for %s', async (_, details) => {
@@ -1524,6 +1524,8 @@ describe('a refusal naming a state to settle first (R1 T206)', () => {
   it.each([
     ['the standing’s own refusal, with no detail', restricted()],
     ['a refusal naming another detail', restricted([{ path: 'standing', code: 'suspended' }])],
+    // R1 T205 as amended: nothing is refused for the Terms any more; an old answer naming them is no state.
+    ['the Terms named', restricted([{ path: 'terms', code: 'to_accept' }])],
     ['another 403', refused('FORBIDDEN', 403)],
     ['a limit', refused('RATE_LIMITED', 429)],
   ])('calls nothing for %s', async (_, answer) => {
