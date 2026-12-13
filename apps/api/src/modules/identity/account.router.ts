@@ -6,7 +6,12 @@
 // under `account` by `app.router.ts`; `account.identityVerification` is the verification module's
 // router, merged there. `account.delete` (T082) admits a restricted account (a suspended person may
 // still leave, FR-140), counts the caller's attempts on the authentication budget, and is keyed.
+// R1 T205 (SRS DEC-135, DEC-143; FR-AUTH-11, FR-AUTH-12 as amended): `acceptTerms` records the
+// caller's acceptance of the Terms in force (`AccountService.acceptTerms`); it is on the kinds' list
+// admitted while the Terms are not accepted (surfaces/procedures.ts), and admits a suspended or
+// banned account, which `me` asks to accept too.
 import {
+  acceptTermsInput,
   certificateNameSetInput,
   certificateNameSetOutput,
   deleteAccountInput,
@@ -29,6 +34,14 @@ export const accountRouter = createAppRouter({
   me: userProcedure({ input: z.void(), output: meOutput, admitsRestricted: true }).query(
     ({ ctx }) => ctx.services.identity.account.me(ctx.caller.userId),
   ),
+
+  acceptTerms: userProcedure({
+    input: acceptTermsInput,
+    output: z.void(),
+    admitsRestricted: true,
+  }).mutation(async ({ ctx, input }) => {
+    await ctx.services.identity.account.acceptTerms(ctx.caller.userId, input.termsVersion);
+  }),
 
   updateProfile: userProcedure({ input: updateProfileInput, output: z.void() }).mutation(
     async ({ ctx, input }) => {

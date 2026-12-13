@@ -293,6 +293,8 @@ export interface UserSession {
   readonly gender: Gender;
   readonly preferredLanguage: Locale;
   readonly accountStatus: AccountStatus;
+  /** R1 T205: the Terms' version in force while it is not accepted; absent once it is. */
+  readonly termsToAccept?: { readonly version: string };
   /** Present for a teacher-role holder: the standing the teacher kind narrows by. */
   readonly teacher?: TeacherStanding;
   /**
@@ -317,6 +319,8 @@ export interface UserCaller {
   readonly sessionId: string;
   readonly role: Role;
   readonly accountStatus: AccountStatus;
+  /** R1 T205: the Terms to accept, as the session says; the kinds' lock reads it. */
+  readonly termsToAccept?: { readonly version: string };
   readonly gender: RequesterGender;
   readonly teacher?: TeacherStanding;
   /** When the access token this request came with expires (T063), as the session says. */
@@ -1203,6 +1207,8 @@ export function createAppContext({
           sessionId: session.sessionId,
           role: session.role,
           accountStatus: session.accountStatus,
+          // R1 T205: the Terms to accept, as the session says.
+          ...(session.termsToAccept === undefined ? {} : { termsToAccept: session.termsToAccept }),
           // The one place outside a spec file where a requester's gender is minted (R-GENDER-5).
           gender: session.gender as RequesterGender,
           ...(session.teacher === undefined ? {} : { teacher: session.teacher }),

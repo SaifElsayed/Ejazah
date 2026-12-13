@@ -117,7 +117,13 @@ export interface IdentityServices {
   readonly onboarding: Pick<OnboardingService, 'requestEmailCode' | 'complete'>;
   readonly account: Pick<
     AccountService,
-    'me' | 'updateProfile' | 'setLanguage' | 'setTimezone' | 'reportDeviceTimezone'
+    | 'me'
+    | 'updateProfile'
+    | 'setLanguage'
+    | 'setTimezone'
+    | 'reportDeviceTimezone'
+    // R1 T205: `account.acceptTerms`.
+    | 'acceptTerms'
   >;
   readonly payout: Pick<PayoutService, 'get' | 'register'>;
   /** `account.delete` and the web deletion pages (T082, T083). */

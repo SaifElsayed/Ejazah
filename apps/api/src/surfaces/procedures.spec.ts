@@ -935,3 +935,121 @@ describe('the build floor on every user-surface kind (002:T184)', () => {
     });
   });
 });
+
+// R1 T205 (SRS DEC-135, DEC-143; FR-AUTH-11, FR-AUTH-12 as amended; the owner's «موافق» on T205 Q1
+// (a) and the reviewer's guidance of 2026-12-13): while the session says the Terms in force are not
+// accepted (`termsToAccept`), every signed-in procedure but the one admitted list is refused
+// `ACCOUNT_RESTRICTED` with `terms`/`to_accept`, after the standing's own refusal, before its input
+// is read and before its handler; one no list names, the spec's own included, is locked by default.
+// The anonymous kinds never read it. Called on the real user surface, as the phone calls it.
+describe('nothing but the admitted list until the Terms in force are accepted (R1 T205)', () => {
+  const pendingTerms: UserSession = {
+    ...student,
+    userId: 'student-6',
+    termsToAccept: { version: '2026-12' },
+  };
+  const termsRefusal = {
+    status: 403,
+    code: 'ACCOUNT_RESTRICTED',
+    details: [{ path: 'terms', code: 'to_accept' }],
+    unexpected: false,
+  };
+  const ID = '0199d0a0-0000-7000-8000-0000000205a1';
+
+  /** The user surface over identity services that record each call reaching them, then refuse it. */
+  function surfaceFor(session: UserSession) {
+    const reached: string[] = [];
+    const identity = new Proxy(
+      {},
+      {
+        get: (_target, service) =>
+          new Proxy(
+            {},
+            {
+              get: (_inner, method) => async () => {
+                reached.push(`${String(service)}.${String(method)}`);
+                throw new DomainError('NOT_FOUND');
+              },
+            },
+          ),
+      },
+    ) as typeof unusedIdentityServices;
+    const context = createAppContext({
+      session,
+      log,
+      rateLimiter,
+      clientAddress,
+      services: { ...services, identity },
+    });
+    return { caller: createAppCallerFactory(appRouter)(context), reached };
+  }
+
+  it('admits the account read, the acceptance and the two sign-out calls, each reaching its service', async () => {
+    const { caller, reached } = surfaceFor(pendingTerms);
+    expect(await refusal(() => caller.account.me())).toMatchObject({ code: 'NOT_FOUND' });
+    expect(
+      await refusal(() => caller.account.acceptTerms({ termsVersion: '2026-12' })),
+    ).toMatchObject({ code: 'NOT_FOUND' });
+    expect(await refusal(() => caller.auth.signOut({}))).toMatchObject({ code: 'NOT_FOUND' });
+    expect(
+      await refusal(() => caller.account.pushToken.remove({ token: 'device-token' })),
+    ).toMatchObject({ code: 'NOT_FOUND' });
+    expect(reached).toEqual([
+      'account.me',
+      'account.acceptTerms',
+      'sessions.signOut',
+      'pushTokens.remove',
+    ]);
+  });
+
+  it('refuses a booking, a chat and an account write by the Terms, before the handler', async () => {
+    const { caller, reached } = surfaceFor(pendingTerms);
+    expect(await refusal(() => caller.booking.slots({ packageId: ID }))).toEqual(termsRefusal);
+    expect(
+      await refusal(() =>
+        caller.chat.send({
+          enrollmentId: ID,
+          body: 'السلام عليكم',
+          idempotencyKey: 'r1-t205-chat-key',
+        }),
+      ),
+    ).toEqual(termsRefusal);
+    expect(await refusal(() => caller.account.updateProfile({ displayName: 'Amina' }))).toEqual(
+      termsRefusal,
+    );
+    expect(reached).toEqual([]);
+  });
+
+  it('locks a procedure no list names by default, and opens it once nothing is pending', async () => {
+    expect(await refusal(() => callUser(appContext(pendingTerms)).account())).toEqual(termsRefusal);
+    expect(await refusal(() => callUser(appContext(pendingTerms)).standing())).toEqual(
+      termsRefusal,
+    );
+    const accepted: UserSession = { ...student, userId: 'student-6' };
+    await expect(callUser(appContext(accepted)).account()).resolves.toEqual({
+      userId: 'student-6',
+      role: 'student',
+    });
+  });
+
+  it('answers a restricted account its standing first, and the Terms on what admits the standing', async () => {
+    const restricted: UserSession = { ...pendingTerms, accountStatus: 'suspended' };
+    expect(await refusal(() => callUser(appContext(restricted)).account())).toMatchObject({
+      code: 'ACCOUNT_RESTRICTED',
+      details: [{ path: 'accountStatus', code: 'suspended' }],
+    });
+    const { caller } = surfaceFor(restricted);
+    expect(await refusal(() => caller.account.setLanguage({ language: 'en' }))).toEqual(
+      termsRefusal,
+    );
+    expect(await refusal(() => caller.account.me())).toMatchObject({ code: 'NOT_FOUND' });
+  });
+
+  it('never reads it on an anonymous kind: the public reads stay open', async () => {
+    const { caller } = surfaceFor(pendingTerms);
+    await expect(caller.catalog.subjects.list()).resolves.toEqual([]);
+    expect(await refusal(() => caller.platform.publicConfig())).not.toMatchObject({
+      code: 'ACCOUNT_RESTRICTED',
+    });
+  });
+});

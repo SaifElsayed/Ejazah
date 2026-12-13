@@ -4,7 +4,10 @@
 // under `ijazah:access-token:v1`, the expiry an instant in canonical UTC (`session_access_ttl_minutes`
 // after issue or refresh). It is a pointer, never a claim set: `resolveUserSession` checks the
 // signature and the expiry, then reads the row and the account's standing in one query on every
-// request (data-model §6), so a revocation or a suspension shows at once.
+// request (data-model §6), so a revocation or a suspension shows at once. R1 T205 (SRS DEC-135,
+// DEC-143; FR-AUTH-11, FR-AUTH-12 as amended): the same read says whether the person accepted the
+// Terms' version in force (`terms_version`, read first); while not, the session carries it as
+// `termsToAccept`, and the caller kinds admit nothing but their list (surfaces/procedures.ts).
 //
 // THE REFRESH TOKEN is 32 random bytes in base64url, stored only as its SHA-256 lookup hash, with
 // an absolute lifetime of `session_refresh_ttl_days` from issue that rotation never extends. Each
@@ -32,6 +35,7 @@ import type { Database, Transaction } from '../../platform/db/prisma.repository.
 import { transactionsOver } from '../../platform/db/transaction.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import { generateSecretToken } from '../../platform/guards/identifiers.js';
+import { TERMS_VERSION_SETTING } from '../../platform/settings/keys.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { AccountsRepository, type AccountStanding } from './identity.repository.js';
 import { type SessionRevokedReason, UserSessionsRepository } from './user-sessions.repository.js';
@@ -41,6 +45,8 @@ export const REFRESH_TTL_SETTING = 'session_refresh_ttl_days';
 export const REFRESH_GRACE_SETTING = 'session_refresh_grace_seconds';
 
 const positiveWhole = z.int().positive();
+/** R1 T205: the `terms_version` setting, as `account.me` reads it. */
+const termsInForce = z.string().min(1);
 const ACCESS_VERSION = 'v1';
 
 /** What the identity services share. */
@@ -81,6 +87,8 @@ export interface ResolvedUserSession {
     readonly payoutVerified: boolean;
     readonly applicationStatus: 'in_review' | 'needs_document' | 'rejected' | 'banned' | 'approved';
   };
+  /** R1 T205: the Terms' version in force while it is not accepted; absent once it is. */
+  readonly termsToAccept?: { readonly version: string };
   /**
    * When the bearer access token expires, as it carries it (T063 of specs/004-sessions, additive):
    * a live stream opened with it ends then (FR-429; research R-324, item 8).
@@ -213,7 +221,8 @@ export class SessionService {
     const now = this.#now();
     const expiresAt = new Date(expiry);
     if (Number.isNaN(expiresAt.getTime()) || expiresAt <= now) return null;
-    const row = await this.#sessions.readLive(sessionId, now);
+    const terms = await this.#settings.read(TERMS_VERSION_SETTING, termsInForce);
+    const row = await this.#sessions.readLive(sessionId, now, terms);
     if (row === null || row.role === null) return null;
     const teacher =
       row.role === 'teacher' && row.teacher !== null && row.teacher.applicationStatus !== null
@@ -231,6 +240,7 @@ export class SessionService {
       preferredLanguage: row.preferredLanguage,
       accountStatus: row.accountStatus,
       ...(teacher === undefined ? {} : { teacher }),
+      ...(row.acceptedTerms ? {} : { termsToAccept: { version: terms } }),
       accessExpiresAt: expiresAt,
     };
   }

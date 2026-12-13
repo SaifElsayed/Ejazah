@@ -35,6 +35,10 @@
 // kinds' own build check (`admitAppBuild`, the same gate of the same settings reader) to
 // `x-app-build`: a build below `min_app_build` is `UPDATE_REQUIRED` (426), a header that is not a
 // whole number 400, no header admitted; the refusal is answered before a byte of the body is read.
+//
+// R1 T205 (the owner's «موافق» on T205 Q1 (a)): after the standing, the user kinds' one Terms check
+// (`requireTermsAccepted`), with no procedure path, so no upload is admitted while the person has
+// not accepted the Terms in force: `ACCOUNT_RESTRICTED`, `terms`/`to_accept`, before the body.
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { DomainError } from '../platform/errors/domain-error.js';
@@ -69,7 +73,7 @@ import {
   type TeacherStanding,
   type UserSession,
 } from './context.js';
-import type { TeacherStandingAdmitted } from './procedures.js';
+import { requireTermsAccepted, type TeacherStandingAdmitted } from './procedures.js';
 
 /** The text fields a multipart upload may carry beside its file, and their size. */
 const FIELD_LIMITS = { fields: 4, fieldBytes: 256 } as const;
@@ -259,6 +263,7 @@ export function uploadRoute<TKind extends UploadKind>(
             details: [{ path: 'accountStatus', code: session.accountStatus }],
           });
         }
+        requireTermsAccepted(session, null);
         if (route.admits !== undefined && !standingAdmitted(session.teacher, route.admits)) {
           throw new DomainError('FORBIDDEN');
         }

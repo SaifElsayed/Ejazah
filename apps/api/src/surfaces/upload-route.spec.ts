@@ -91,6 +91,8 @@ const sessionsByBearer: Readonly<Record<string, UserSession>> = {
     },
   },
   't-t-suspended': teacherSession('u-t-suspended', 'approved', 'suspended'),
+  // R1 T205: an active account that has not accepted the Terms in force.
+  't-terms': { ...session('u-terms', 'active'), termsToAccept: { version: '2026-12' } },
 };
 
 /** A teacher's session at a verification status, its payout account not verified. */
@@ -522,6 +524,17 @@ describe('the upload route helper (T024, FR-151)', () => {
     expect((await post('/uploads/probe', 't-suspended', identityPdf())).status).toBe(201);
     const strict = await post('/uploads/strict', 't-suspended', identityPdf());
     expect(strict.status).toBe(403);
+  });
+
+  // R1 T205 (the owner's «موافق» on T205 Q1 (a)): no upload is on the Terms' admitted list, so one
+  // from a person who has not accepted the Terms in force is refused as the procedures are, after
+  // the standing and before a byte of the body, on a route that admits the person's standing.
+  it('refuses an upload while the Terms in force are not accepted, the handler never reached (R1 T205)', async () => {
+    const response = await post('/uploads/probe', 't-terms', identityPdf());
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toMatchObject({
+      error: { code: 'ACCOUNT_RESTRICTED', details: [{ path: 'terms', code: 'to_accept' }] },
+    });
   });
 
   it('answers a method other than POST with 405 and Allow', async () => {

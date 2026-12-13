@@ -322,6 +322,8 @@ describe('get', () => {
 describe('no raw account number anywhere (FR-190, R-DB-8, R-SEC-2)', { timeout: 15_000 }, () => {
   it('in no column, log line or answer, for a first setup, a retry, a replacement, a rejection and a failed registration', async () => {
     const userId = await createApprovedTeacher(database);
+    // R1 T205 (rule d): the teacher accepted the Terms in force, so the kinds admit the calls.
+    await database.termsAcceptance.create({ data: { userId, termsVersion: '2026-10' } });
     const { accessToken } = await spec.sessions.issue(userId);
     const surface = payoutSurfaceOf(spec.payout, spec.sessions);
     const caller = await surface.bearing(accessToken);
@@ -383,6 +385,8 @@ describe('the standing a replacement leaves, as the session resolves it (T076, F
     const userId = await createApprovedTeacher(database);
     const hash = payoutRefHash(await register(userId));
     expect(await verify(hash, spec.clock.now())).toBe(true);
+    // R1 T205 (rule d): the teacher accepted the Terms in force, so the kinds admit the calls.
+    await database.termsAcceptance.create({ data: { userId, termsVersion: '2026-10' } });
     const { accessToken } = await spec.sessions.issue(userId);
     const asTeacher = async () => {
       const session = await spec.sessions.resolveUserSession(accessToken);

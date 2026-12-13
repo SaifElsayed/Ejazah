@@ -485,6 +485,8 @@ export function excludedFrom(world: World, gender: Gender): SeededTeacher[] {
 /** The seeded values of `prisma/seed.ts` the surface reads (data-model §4). */
 const SETTINGS: Record<string, unknown> = {
   discovery_page_size: 20,
+  // R1 T205 (rule d): the Terms' version in force, read by identity's resolver on every call.
+  terms_version: '2026-10',
   // 006:T004: the programme open (seeded off and 0), so programme packages are shown and attacked.
   programme_enabled: 1,
   assessment_price_piasters: WORLD_ASSESSMENT_PRICE,
@@ -2206,6 +2208,8 @@ class Seeder {
         timezone: 'Africa/Cairo',
         accountStatus: 'active',
         roles: { create: { role: 'student', status: 'active' } },
+        // R1 T205 (rule d): the Terms in force accepted, as onboarding leaves an account.
+        termsAcceptances: { create: { termsVersion: '2026-10' } },
       },
       select: { id: true },
     });
@@ -2240,6 +2244,8 @@ class Seeder {
         accountStatus: columns.accountStatus,
         deletedAt: columns.deletedAt,
         roles: { create: { role: 'teacher', status: 'active' } },
+        // R1 T205 (rule d): the Terms in force accepted, as onboarding leaves an account.
+        termsAcceptances: { create: { termsVersion: '2026-10' } },
       },
       select: { id: true },
     });

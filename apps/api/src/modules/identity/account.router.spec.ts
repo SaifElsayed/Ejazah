@@ -42,8 +42,17 @@ beforeEach(() => {
 
 const refused = (code: string) => ({ cause: { code } });
 
-async function signedIn(accountStatus: 'active' | 'suspended' | 'banned' = 'active') {
+// R1 T205: the Terms' version in force in the spec's settings (the seed's).
+const TERMS_IN_FORCE = '2026-10';
+
+async function signedIn(
+  accountStatus: 'active' | 'suspended' | 'banned' = 'active',
+  { termsAccepted = true }: { readonly termsAccepted?: boolean } = {},
+) {
   const { userId } = await createAccount(database, { accountStatus });
+  // R1 T205 (rule d): a person who accepted the Terms in force, as onboarding leaves one, unless
+  // the case is about one who has not.
+  if (termsAccepted) await identity.account.acceptTerms(userId, TERMS_IN_FORCE);
   const { accessToken } = await identity.sessions.issue(userId);
   return { userId, caller: await surface.bearing(accessToken) };
 }
@@ -87,6 +96,63 @@ describe('account.me', () => {
   });
 });
 
+// R1 T205 (SRS DEC-135, DEC-143; FR-AUTH-11, FR-AUTH-12 as amended; the owner's «موافق» on T205 Q1
+// (a)): `account.acceptTerms` is the user kind, admitted while the Terms in force are not accepted
+// and on a restricted account too (`me` asks a restricted account to accept, so it can); until it
+// is called, everything but the admitted list is refused `ACCOUNT_RESTRICTED` with `terms`, and
+// after it the next call reaches its handler. What it records is account.service.spec.ts's.
+describe('account.acceptTerms', () => {
+  it('is the user kind, under the default limit', () => {
+    expect(metaOf('account.acceptTerms')).toEqual({ surface: 'app', caller: 'user' });
+  });
+
+  it('refuses an anonymous caller with UNAUTHENTICATED', async () => {
+    await expect(
+      surface.anonymous().account.acceptTerms({ termsVersion: TERMS_IN_FORCE }),
+    ).rejects.toMatchObject(refused('UNAUTHENTICATED'));
+  });
+
+  it('unlocks the account: refused by the Terms before, reached after', async () => {
+    const { userId, caller } = await signedIn('active', { termsAccepted: false });
+    await expect(caller.account.updateProfile({ displayName: 'Amina' })).rejects.toMatchObject({
+      cause: { code: 'ACCOUNT_RESTRICTED', details: [{ path: 'terms', code: 'to_accept' }] },
+    });
+    await expect(caller.account.me()).resolves.toMatchObject({
+      pending: { termsToAccept: { version: TERMS_IN_FORCE } },
+    });
+    await expect(
+      caller.account.acceptTerms({ termsVersion: TERMS_IN_FORCE }),
+    ).resolves.toBeUndefined();
+    const after = await surface.bearing((await identity.sessions.issue(userId)).accessToken);
+    await after.account.updateProfile({ displayName: 'Amina' });
+    expect((await rowsOf(database).user(userId))?.displayName).toBe('Amina');
+    await expect(after.account.me()).resolves.toMatchObject({ pending: {} });
+  });
+
+  it('refuses a version that is not the one in force, and the account stays locked', async () => {
+    const { caller } = await signedIn('active', { termsAccepted: false });
+    await expect(caller.account.acceptTerms({ termsVersion: '2026-09' })).rejects.toMatchObject({
+      cause: {
+        code: 'VALIDATION_FAILED',
+        details: [{ path: 'termsVersion', code: 'not_current' }],
+      },
+    });
+    await expect(caller.account.updateProfile({ displayName: 'Amina' })).rejects.toMatchObject({
+      cause: { code: 'ACCOUNT_RESTRICTED', details: [{ path: 'terms', code: 'to_accept' }] },
+    });
+  });
+
+  it('is accepted on a suspended account too', async () => {
+    const { userId, caller } = await signedIn('suspended', { termsAccepted: false });
+    await expect(
+      caller.account.acceptTerms({ termsVersion: TERMS_IN_FORCE }),
+    ).resolves.toBeUndefined();
+    expect((await rowsOf(database).terms(userId)).map((row) => row.termsVersion)).toEqual([
+      TERMS_IN_FORCE,
+    ]);
+  });
+});
+
 describe('account.updateProfile', () => {
   it('refuses an anonymous caller with UNAUTHENTICATED', async () => {
     await expect(
@@ -109,6 +175,8 @@ describe('account.updateProfile', () => {
   it("changes a teacher's own display name, and refuses a suspended teacher", async () => {
     const { userId } = await createAccount(database, { role: 'teacher' });
     const other = await createAccount(database, { role: 'teacher' });
+    // R1 T205 (rule d): the teacher accepted the Terms in force.
+    await identity.account.acceptTerms(userId, TERMS_IN_FORCE);
     const { accessToken } = await identity.sessions.issue(userId);
     const caller = await surface.bearing(accessToken);
     await caller.account.updateProfile({ displayName: '  Yusuf  ' });

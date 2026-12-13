@@ -78,6 +78,16 @@
 // where it failed, never by the error's type, so a SyntaxError of ours stays the internal error.
 // `inputsReadUnguarded` names a procedure built without it.
 //
+// THE TERMS IN FORCE BEFORE ANYTHING ELSE (R1 T205; SRS DEC-135, DEC-143; FR-AUTH-11, FR-AUTH-12 as
+// amended; the owner's «موافق» on T205 Q1 (a)): while the session says the person has not accepted
+// the Terms' version in force (`termsToAccept`, identity's resolver), every signed-in kind refuses
+// every procedure but those `ADMITTED_WHILE_TERMS_PENDING` names, `ACCOUNT_RESTRICTED` with
+// `details: [{ path: 'terms', code: 'to_accept' }]`, after the standing's own refusal and before the
+// input is read. One check (`requireTermsAccepted`) and one list, by the procedure's path, so a
+// procedure added later is locked until the list names it; the upload route runs the same check
+// with no path, which no list admits. The anonymous kinds never read it: the public pages and
+// `platform.publicConfig` stay reachable.
+//
 // THE BUILD FLOOR COMES FIRST ON THE USER SURFACE (R3, 002:T184; SRS DEC-99): every user-surface
 // kind runs `requireAdmittedBuild` (`platform/guards/app-build.guard.ts`) before anything else, so a
 // phone below `min_app_build` is told `UPDATE_REQUIRED` (426) signed in or out, and a header that is
@@ -449,13 +459,41 @@ const flushLiveAfterHandler = app.middleware(async ({ ctx, next }) => {
   return result;
 });
 
+/**
+ * R1 T205: what a person who has not accepted the Terms in force may still call, by path: the
+ * account read with its standing, the acceptance, and the two calls of a sign-out. T206 adds its
+ * grace cancel and sign-out here, one line each.
+ */
+export const ADMITTED_WHILE_TERMS_PENDING: ReadonlySet<string> = new Set([
+  'account.me',
+  'account.acceptTerms',
+  'auth.signOut',
+  'account.pushToken.remove',
+]);
+
+/**
+ * R1 T205: refuses `ACCOUNT_RESTRICTED` with the terms state while `holder` has not accepted the
+ * Terms in force, unless `procedure` (a tRPC path; null for an upload) is on the admitted list.
+ */
+export function requireTermsAccepted(
+  holder: { readonly termsToAccept?: { readonly version: string } },
+  procedure: string | null,
+): void {
+  if (holder.termsToAccept === undefined) return;
+  if (procedure !== null && ADMITTED_WHILE_TERMS_PENDING.has(procedure)) return;
+  throw new DomainError('ACCOUNT_RESTRICTED', undefined, {
+    details: [{ path: 'terms', code: 'to_accept' }],
+  });
+}
+
 /** The two standings every user kind refuses unless it says otherwise (FR-137, kernel.md). */
 const RESTRICTED_STANDINGS: ReadonlySet<AccountStatus> = new Set(['suspended', 'banned']);
 
 /**
  * Admits an authenticated user, of `role` when one is named, whose account is not restricted
  * unless the procedure admits one; narrows the context to that caller. The order is the
- * contract's: anonymous first (401), then the role (403), then the standing (`ACCOUNT_RESTRICTED`).
+ * contract's: anonymous first (401), then the role (403), then the standing (`ACCOUNT_RESTRICTED`),
+ * then the Terms in force (R1 T205, the same code).
  */
 function requireUser({
   role,
@@ -464,7 +502,7 @@ function requireUser({
   role: Role | undefined;
   admitsRestricted: boolean;
 }) {
-  return app.middleware(({ ctx, next }) => {
+  return app.middleware(({ ctx, next, path }) => {
     if (ctx.caller === null) throw new DomainError('UNAUTHENTICATED');
     if (role !== undefined && ctx.caller.role !== role) throw new DomainError('FORBIDDEN');
     if (!admitsRestricted && RESTRICTED_STANDINGS.has(ctx.caller.accountStatus)) {
@@ -472,6 +510,7 @@ function requireUser({
         details: [{ path: 'accountStatus', code: ctx.caller.accountStatus }],
       });
     }
+    requireTermsAccepted(ctx.caller, path);
     const caller: UserCaller = ctx.caller;
     return next({ ctx: { caller } });
   });
