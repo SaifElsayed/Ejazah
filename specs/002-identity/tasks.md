@@ -882,6 +882,7 @@ The map of every decision of the design days to its task and batch: `C:\Users\am
   - Done (PR #173 r1 Major 1): the open tab is the tab navigator's own (`state.routes[state.index].name`: `index` is home, any other name `${HOME}/<name>`), no longer the global route: a screen of the role's stack pushed over the tabs leaves the pager as it was, the open root drawn once, the same instance on the way back, its tab still selected; both roles, red first on the old code; `tab-bars.spec.tsx` gives the layouts their open route through the navigator's state (rule d) (R2 lane P, 2026-12-13).
   - Done (PR #173 r1 Minor 1): the reduced-motion case lets go 14 px short of the tab's centre and expects the pill at the tab and the tab opened one frame later; red under the mutant that deletes the reduced-motion branch of the release (the pill 11.4 px short after the frame) (R2 lane P, 2026-12-13).
   - Done (PR #173 r1 Minor 2): `tab-pager.spec.tsx` pins going back over the tab navigator for both roles: the Student's home, «استكشف», «حسابي», then «إجازاتي», three times back, shows «حسابي», «استكشف», home; the Teacher's the same through «طلابي», «حسابي» and «باقاتي»; each red under `backBehavior: 'firstRoute'` in its own layout (R2 lane P, 2026-12-13).
+  - Done (PR #173 r1 Nit 1): `tab-drag.spec.ts` pins the exact half gap: a pill exactly half a gap from two centres lights neither; red under `<=` in `activeTab` (R2 lane P, 2026-12-13).
 
 ## Dependencies & Execution Order
 

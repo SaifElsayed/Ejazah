@@ -74,6 +74,8 @@ describe('the active icon (FR-207: taken the moment the pill centre is within ha
     // Half a gap is 51: from the first centre 54, the switch to the second is past 105.
     expect(activeTab(ltr.centres, 54)).toBe(0);
     expect(activeTab(ltr.centres, 104.9)).toBe(0);
+    // Exactly half a gap from both: neither, until the pill is past it (PR #173 r1 Nit 1).
+    expect(activeTab(ltr.centres, 105)).toBe(-1);
     expect(activeTab(ltr.centres, 105.1)).toBe(1);
     expect(activeTab(rtl.centres, 207.1)).toBe(0);
     expect(activeTab(rtl.centres, 206.9)).toBe(1);
