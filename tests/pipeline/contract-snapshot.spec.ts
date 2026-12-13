@@ -104,6 +104,10 @@ interface Variant {
   readonly genders?: readonly string[];
   readonly withAccountStatus?: boolean;
   readonly sessionStatuses?: readonly [string, ...string[]];
+  /** `availability.set`'s output: void, an object, or a string in place of its null. */
+  readonly setOutput?: 'void' | 'object' | 'string';
+  /** `availability.set`'s input: void, or an object whose one field is optional. */
+  readonly setInput?: 'void' | 'object';
 }
 
 /** A contract over both surfaces and both enum sources, changed as the variant says. */
@@ -158,8 +162,20 @@ function sources(variant: Variant = {}): SnapshotSources {
   const availability = {
     set: teacherProcedure({
       admits: 'approved',
-      input: z.object({ isActive: z.boolean() }),
-      output: z.null(),
+      input:
+        variant.setInput === 'void'
+          ? z.void()
+          : variant.setInput === 'object'
+            ? z.object({ isActive: z.boolean().optional() })
+            : z.object({ isActive: z.boolean() }),
+      output:
+        variant.setOutput === 'void'
+          ? z.void()
+          : variant.setOutput === 'object'
+            ? z.object({ retryAfterSeconds: z.number() })
+            : variant.setOutput === 'string'
+              ? z.string()
+              : z.null(),
     }).mutation(() => null),
   };
   const reviews = {
@@ -525,6 +541,38 @@ describe('a changed type, kind or requirement fails like a removal (R-API-9)', (
 
   it('passes a required input field that becomes optional, and an optional output that becomes required', () => {
     expect(removalsAgainst({ notesOptional: true, outputNoteRequired: true })).toEqual([]);
+  });
+});
+
+// The owner's (a) of 2026-12-13 (R1 Q6, typed in the implementer session): an old client ignores
+// what a procedure that returned nothing returns, so a void output that becomes an object passes. An
+// input never does: an old client sends nothing where the server now reads an object.
+describe('a void output that becomes an object passes; nothing else void does (R1 Q6)', () => {
+  const between = (before: Variant, after: Variant): string[] =>
+    findRemovals(snapshotOf(sources(before)), snapshotOf(sources(after)));
+
+  it('passes a void output that becomes an object with a required field', () => {
+    expect(between({ setOutput: 'void' }, { setOutput: 'object' })).toEqual([]);
+  });
+
+  it('fails a void input that becomes an object, showing before and after', () => {
+    const changes = between({ setInput: 'void' }, { setInput: 'object' });
+    expect(changes).toHaveLength(1);
+    expect(changes[0]).toContain('input');
+    expect(changes[0]).toContain('availability.set');
+    expect(changes[0]).toContain('unknown → object');
+  });
+
+  it('fails a void output that becomes anything but an object', () => {
+    const changes = between({ setOutput: 'void' }, { setOutput: 'string' });
+    expect(changes).toHaveLength(1);
+    expect(changes[0]).toContain('output');
+    expect(changes[0]).toContain('unknown → string');
+  });
+
+  it('fails an object output that becomes void', () => {
+    const changes = between({ setOutput: 'object' }, { setOutput: 'void' });
+    expect(changes.some((line) => line.includes('object → unknown'))).toBe(true);
   });
 });
 
