@@ -24,6 +24,11 @@
 // the remainder (`packages/money`). Round 6 (Q-f3): each month's amount beside its line, of the rest
 // (the total less the assessment as paid, `assessmentPaid_piasters`), as the checkout charges it
 // (`programmeMonthAmount`); unknown (null, or an older server that sends none), no amounts.
+// 006:T050, the display part (R2; the decision under T050, Q2 (أ) of 2026-12-13): with the assessment
+// paid (`assessmentPaid_piasters` > 0), «دفعت في التقييم − {المبلغ}» before the total, the total then
+// the rest the checkout charges (`shareLeft`, `checkout.service.ts:206`); no line when it is 0 (free)
+// or null (unknown), the total as served. A recitation offer (`monthCount` null) says under its rows
+// «هذا الشهر الأول، ويتجدد كل شهر بسعره وقتها.».
 import type {
   EnrollmentProgramme,
   ProgrammeCard,
@@ -292,6 +297,9 @@ function OfferPart({
   const format = useFormatters();
   const when = useWhen(zone);
   const [cancelling, setCancelling] = useState(false);
+  // The assessment's fee as paid, only when there is one to take off.
+  const paid_piasters =
+    assessmentPaid === null || assessmentPaid <= 0 ? null : piasters(assessmentPaid);
   const timeLabel = (time: { readonly dayOfWeek: number; readonly startTimeLocal: string }) =>
     t('common.format.dateTime', {
       date: format.weekday(time.dayOfWeek),
@@ -309,9 +317,24 @@ function OfferPart({
       ? []
       : [{ label: t('programme.student.offer.months'), value: format.number(monthCount) }]),
     ...(payBy === null ? [] : [{ label: t('programme.student.offer.payBy'), value: when(payBy) }]),
+    ...(paid_piasters === null
+      ? []
+      : [
+          {
+            label: t('programme.student.offer.assessmentPaid'),
+            value: t('programme.student.offer.assessmentPaidValue', {
+              amount: formatPounds(paid_piasters, locale),
+            }),
+          },
+        ]),
     {
       label: t('programme.student.offer.total'),
-      value: formatPounds(piasters(offer.total_piasters), locale),
+      value: formatPounds(
+        paid_piasters === null
+          ? piasters(offer.total_piasters)
+          : shareLeft(piasters(offer.total_piasters), [], paid_piasters),
+        locale,
+      ),
       kind: 'total',
     },
   ];
@@ -321,6 +344,11 @@ function OfferPart({
       {/* 006:T046 (SRS DEC-128; FR-795): the teacher's assessment notes, as sent. */}
       <OfferText label={t('programme.student.offer.notes')} text={offer.assessmentNotes} />
       <Summary rows={rows} />
+      {monthCount === null ? (
+        <Text variant="callout" tone="muted">
+          {t('programme.student.offer.recitationRenews')}
+        </Text>
+      ) : null}
       {(offer.swaps ?? []).map(({ from, to }) => (
         <Text key={from.slotId} variant="callout">
           {t('weeklyTimes.studentOffer.swapped', { old: timeLabel(from), new: timeLabel(to) })}

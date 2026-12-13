@@ -806,9 +806,12 @@
       "months": "Months paid: {paid} of {count}",
       "nextDue": "Next month due: {when}",
       "offer": {
+        "assessmentPaid": "Paid at the assessment",
+        "assessmentPaidValue": "− {amount}",
         "months": "Months",
         "notes": "Assessment notes",
         "payBy": "Pay by",
+        "recitationRenews": "This is the first month; it renews each month at the price of that time.",
         "sessions": "Sessions",
         "title": "The teacher's offer",
         "total": "Total"
