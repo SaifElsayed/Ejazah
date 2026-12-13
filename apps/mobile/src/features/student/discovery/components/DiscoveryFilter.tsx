@@ -3,9 +3,9 @@
 // name any (`discovery.filters`), and the track. A choice is a draft until «عرض النتائج» applies it;
 // «مسح» applies none. The board's dropdown is the Sheet every modal flow uses (components.md).
 import { useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { View } from 'react-native';
 
-import { Button, Chip, Sheet, Text } from '../../../../design/primitives';
+import { Button, Chip, Sheet, SheetScrollView, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useDiscoveryFilters } from '../api';
@@ -79,7 +79,7 @@ export function DiscoveryFilter({
       title={t('student.discovery.filter.title')}
       snapPoints={[TALLEST]}
     >
-      <ScrollView
+      <SheetScrollView
         style={{ flexGrow: 0, flexShrink: 1 }}
         contentContainerStyle={{ gap: tokens.space['5'] }}
       >
@@ -106,7 +106,7 @@ export function DiscoveryFilter({
           value={draft.track}
           onChange={choose('track')}
         />
-      </ScrollView>
+      </SheetScrollView>
       <View style={{ flexDirection: 'row', gap: tokens.space['2'] }}>
         <Button
           label={t('student.discovery.filter.apply')}

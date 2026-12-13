@@ -1,9 +1,12 @@
 import {
+  type ComponentPropsWithRef,
   type ComponentType,
   createContext,
   type ReactNode,
   useCallback,
+  useContext,
   useEffect,
+  useId,
   useMemo,
   useRef,
 } from 'react';
@@ -156,6 +159,42 @@ const FILL = { position: 'absolute', top: 0, bottom: 0, start: 0, end: 0 } as co
  */
 export const SheetFieldTouch = createContext<(() => void) | null>(null);
 
+/**
+ * R2 T213, PR #173 r1 Major 2 (the owner's «موافق» of 2026-12-13; FR-207): a scroll view inside a
+ * sheet reports how far it is scrolled, on a touch that starts on it and as it scrolls, so a pull
+ * over it while it is scrolled down scrolls it up first. Outside a sheet it is a plain ScrollView.
+ */
+interface SheetScrollReport {
+  readonly touched: (view: string, offset: number) => void;
+  readonly scrolled: (view: string, offset: number) => void;
+}
+const SheetScroll = createContext<SheetScrollReport | null>(null);
+
+export function SheetScrollView({
+  onScroll,
+  onTouchStart,
+  ...props
+}: ComponentPropsWithRef<typeof ScrollView>) {
+  const report = useContext(SheetScroll);
+  const view = useId();
+  const offset = useRef(0);
+  return (
+    <ScrollView
+      scrollEventThrottle={16}
+      {...props}
+      onTouchStart={(event) => {
+        report?.touched(view, offset.current);
+        onTouchStart?.(event);
+      }}
+      onScroll={(event) => {
+        offset.current = event.nativeEvent.contentOffset.y;
+        report?.scrolled(view, offset.current);
+        onScroll?.(event);
+      }}
+    />
+  );
+}
+
 // R2 T213: Gesture Handler's declarations name React's types from its own folder, where pnpm's
 // strict layout puts no `@types/react`, so its root loses its children's type; typed as it is.
 const GestureRoot = GestureHandlerRootView as unknown as ComponentType<
@@ -186,9 +225,25 @@ export function Sheet({ open, onClose, title, snapPoints, fixed, children }: She
   const fieldTouched = useCallback(() => {
     onField.value = true;
   }, [onField]);
+  // What it holds reports its own scroll (`SheetScrollView`): of several, the one the last touch
+  // started on decides; before any touch, the one last scrolled.
+  const scrolling = useRef<string | null>(null);
+  const scrollReport = useMemo<SheetScrollReport>(
+    () => ({
+      touched: (view, offset) => {
+        scrolling.current = view;
+        scrolled.value = offset;
+      },
+      scrolled: (view, offset) => {
+        if (scrolling.current === null || scrolling.current === view) scrolled.value = offset;
+      },
+    }),
+    [scrolled],
+  );
   useEffect(() => {
     pull.value = 0;
     scrolled.value = 0;
+    scrolling.current = null;
   }, [open, pull, scrolled]);
   const pan = useMemo(() => {
     const close = () => {
@@ -332,7 +387,8 @@ export function Sheet({ open, onClose, title, snapPoints, fixed, children }: She
                     />
                   </View>
                   {fixed === undefined ? (
-                    children
+                    // A sheet that is not fixed scrolls what it holds in its own SheetScrollView.
+                    <SheetScroll.Provider value={scrollReport}>{children}</SheetScroll.Provider>
                   ) : (
                     <>
                       <ScrollView

@@ -29,7 +29,7 @@ import {
   renderIn,
   styleOf,
 } from './__tests__/harness';
-import { Button, Dialog, Input, Menu, Sheet, Text } from './index';
+import { Button, Dialog, Input, Menu, Sheet, SheetScrollView, Text } from './index';
 import { TALL_SHEET } from './Overlays';
 import { shadow } from './style';
 
@@ -490,6 +490,80 @@ describe('Sheet pull-down (R2 T213)', () => {
       },
     );
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  // PR #173 r1 Major 2 (the owner's «موافق» of 2026-12-13): a sheet that is not fixed and holds
+  // its own scroll view (`SheetScrollView`) leaves the pull to it as well; where it holds several,
+  // the one the touch starts on decides.
+  /** The scroll view holding `text`. */
+  const scrollOf = (text: string) => {
+    let scroll = screen.getByText(text).parent;
+    while (scroll !== null && scroll.type !== 'RCTScrollView') scroll = scroll.parent;
+    if (scroll === null) throw new Error(`no scroll view holds ${text}`);
+    return scroll;
+  };
+  const scrollTo = async (text: string, y: number) => {
+    await fireEvent.scroll(scrollOf(text), {
+      nativeEvent: {
+        contentOffset: { x: 0, y },
+        contentSize: { width: 360, height: 2000 },
+        layoutMeasurement: { width: 360, height: 600 },
+      },
+    });
+  };
+
+  it('leaves the pull to its own scroll view while that is scrolled down, fixed or not', async () => {
+    jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] });
+    const onClose = jest.fn();
+    await inBothDirections(
+      () => (
+        <Sheet open title="اختر موعدك" onClose={onClose}>
+          <SheetScrollView>
+            <Text>الأيام</Text>
+          </SheetScrollView>
+        </Sheet>
+      ),
+      async () => {
+        await opened('الأيام');
+        await scrollTo('الأيام', 120);
+        await pull(400);
+        await flush(400);
+        expect(sheetY('الأيام')).toBeCloseTo(0);
+      },
+    );
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('lets the scroll view the touch starts on decide, of several side by side', async () => {
+    jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] });
+    const onClose = jest.fn();
+    await inBothDirections(
+      () => (
+        <Sheet open title="تاريخ الميلاد" onClose={onClose}>
+          <SheetScrollView>
+            <Text>اليوم</Text>
+          </SheetScrollView>
+          <SheetScrollView>
+            <Text>السنة</Text>
+          </SheetScrollView>
+        </Sheet>
+      ),
+      async () => {
+        await opened('اليوم');
+        await scrollTo('السنة', 600);
+        await fireEvent(scrollOf('السنة'), 'touchStart');
+        await pull(400);
+        await flush(400);
+        expect(sheetY('اليوم')).toBeCloseTo(0);
+        expect(onClose).not.toHaveBeenCalled();
+        // The day's list is at its top: a pull that starts on it is the sheet's.
+        await fireEvent(scrollOf('اليوم'), 'touchStart');
+        await pull(400);
+        await flush(400);
+        expect(onClose).toHaveBeenCalledTimes(1);
+        onClose.mockReset();
+      },
+    );
   });
 
   // Q3 (ب), the owner's word of 2026-12-13: a pull that starts on a text field is the field's (a

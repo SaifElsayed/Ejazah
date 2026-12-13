@@ -11,8 +11,10 @@ import type { DiscoveryBrowseInput, DiscoveryCard, MeOutput } from '@ijazah/cont
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { piasters } from '@ijazah/money';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
+import { State } from 'react-native-gesture-handler';
+import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 
 import {
   colour,
@@ -125,6 +127,37 @@ const answer: Browse = async (raw) => {
 const said = (direction: 'rtl' | 'ltr', key: MessageKey, values?: MessageValues) =>
   translate(direction === 'rtl' ? 'ar' : 'en', key, values);
 const ar = (key: MessageKey, values?: MessageValues) => translate('ar', key, values);
+
+/** R2 T213 (FR-207): the filter sheet pulled down 400 px, taken at 10, and the 0.4 s after it. */
+async function pullSheet() {
+  await act(() => {
+    fireGestureHandler(getByGestureTestId('sheet-pull'), [
+      { state: State.BEGAN, translationY: 0, velocityY: 0 },
+      { state: State.ACTIVE, translationY: 0, velocityY: 0 },
+      { translationY: 10, velocityY: 0 },
+      { translationY: 410, velocityY: 0 },
+    ]);
+  });
+  await act(async () => {
+    jest.advanceTimersByTime(400);
+    await Promise.resolve();
+  });
+}
+
+/** What the filter sheet holds, scrolled to `y`, then touched. */
+async function touchScrolled(text: string, y: number) {
+  let list = screen.getByText(text).parent;
+  while (list !== null && list.type !== 'RCTScrollView') list = list.parent;
+  if (list === null) throw new Error(`no scroll view holds ${text}`);
+  await fireEvent.scroll(list, {
+    nativeEvent: {
+      contentOffset: { x: 0, y },
+      contentSize: { width: 360, height: 2000 },
+      layoutMeasurement: { width: 360, height: 600 },
+    },
+  });
+  await fireEvent(list, 'touchStart');
+}
 const localeOf = (direction: 'rtl' | 'ltr') => (direction === 'rtl' ? 'ar' : 'en');
 const named = (direction: 'rtl' | 'ltr', subject: typeof QURAN) =>
   direction === 'rtl' ? subject.nameAr : subject.nameEn;
@@ -387,6 +420,28 @@ describe('DiscoveryFilter, DiscoveryFiltered and DiscoveryEmpty (FR-334)', () =>
       screen.queryByText(ar('student.discovery.filter.riwaya', { subject: QURAN.nameAr })),
     ).toBeNull();
     expect(mockApi.api.discovery.filters.query).not.toHaveBeenCalled();
+  });
+
+  // R2 T213, PR #173 r1 Major 2 (FR-207): the filters scroll in the sheet; a pull over them while
+  // they are scrolled down scrolls them, and the same pull at their top closes the sheet.
+  it('leaves a pull over the scrolled filters to them, and closes on one at their top', async () => {
+    await renderIn('rtl', discovery());
+    expect(await screen.findByText(ahmed.displayName)).toBeTruthy();
+    await openFilters('rtl');
+    const apply = ar('student.discovery.filter.apply');
+    expect(await screen.findByRole('button', { name: apply })).toBeTruthy();
+    jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] });
+    try {
+      const rating = ar('student.discovery.filter.rating');
+      await touchScrolled(rating, 120);
+      await pullSheet();
+      expect(screen.getByRole('button', { name: apply })).toBeTruthy();
+      await touchScrolled(rating, 0);
+      await pullSheet();
+      expect(screen.queryByRole('button', { name: apply })).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('says no teacher matches the filters, and clears them', async () => {
