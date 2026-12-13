@@ -117,7 +117,7 @@ describe('the settings registry (T002, R-410)', () => {
   // new database; a seeded one keeps its value until an administrator changes it (ON CONFLICT DO
   // NOTHING, R1's conflict check, item 1).
   it('plants the Terms version 2026-12 by default, in the registry and the seed', () => {
-    expect(SETTINGS_REGISTRY.terms_version.default).toBe('2026-12');
+    expect(SETTINGS_REGISTRY['terms_version']?.default).toBe('2026-12');
     expect(seeded.get('terms_version')).toBe('2026-12');
   });
 
