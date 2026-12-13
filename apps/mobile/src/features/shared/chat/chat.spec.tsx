@@ -250,8 +250,36 @@ describe('the chat’s pages (T045, FR-491)', () => {
 
 describe('a text sent (T045, FR-488, FR-491)', () => {
   const field = (direction: Direction) => screen.getByLabelText(said(direction, 'chat.message'));
-  const send = (direction: Direction) =>
-    fireEvent.press(screen.getByText(said(direction, 'common.action.send')));
+  const sendButton = (direction: Direction) =>
+    screen.getByRole('button', { name: said(direction, 'chat.a11y.send') });
+  const send = (direction: Direction) => fireEvent.press(sendButton(direction));
+
+  // R2 T211 (the owner's «موافق» on the second review, 2026-12-13; frame «المحادثة»): the send is the
+  // frame's round button, the arrow-up drawing named «إرسال» with no word shown, idle while the field
+  // is empty and while a text is on its way.
+  it('sends from the arrow-up button named «إرسال», idle while empty and while sending', async () => {
+    const arrow = await drawingOf('arrow-up');
+    await inEach(
+      async (direction) => {
+        await renderIn(direction, ui());
+        await screen.findByText('رسالة 11');
+        expect(timesDrawn(arrow)).toBe(1);
+        expect(screen.queryByText(said(direction, 'common.action.send'))).toBeNull();
+        expect(sendButton(direction).props.accessibilityState).toMatchObject({ disabled: true });
+        await fireEvent.changeText(field(direction), 'السلام عليكم');
+        expect(sendButton(direction).props.accessibilityState).toMatchObject({ disabled: false });
+        await send(direction);
+        await waitFor(() =>
+          expect(sendButton(direction).props.accessibilityState).toMatchObject({ disabled: true }),
+        );
+        expect(chat.send.mutate).toHaveBeenCalledTimes(1);
+      },
+      () => {
+        chat.list.query.mockResolvedValue(page([message(11)]));
+        chat.send.mutate.mockReturnValue(new Promise(() => undefined));
+      },
+    );
+  });
 
   it('sends the text with a fresh key, empties the field and draws the message once', async () => {
     await inEach(
@@ -597,7 +625,9 @@ describe('a file attached and opened (T045, T087; FR-489, FR-490)', () => {
         await renderIn(direction, ui());
         expect(await screen.findByText('الإجازة.pdf')).toBeTruthy();
         await waitFor(() => expect(clip(direction)).toBeNull());
-        expect(screen.getByText(said(direction, 'common.action.send'))).toBeTruthy();
+        expect(
+          screen.getByRole('button', { name: said(direction, 'chat.a11y.send') }),
+        ).toBeTruthy();
         expect(screen.getByLabelText(said(direction, 'chat.thread.openFile'))).toBeTruthy();
         // R2 T211 (frame «المحادثة: إرسال الملفات متوقف»): the line over the composer says why.
         expect(screen.getByText(said(direction, 'chat.thread.attachmentsOffNote'))).toBeTruthy();
@@ -710,7 +740,9 @@ describe('read-only once the enrollment has ended (FR-488)', () => {
           expect(timesDrawn(info)).toBe(1);
           expect(timesDrawn(lock)).toBe(0);
           expect(screen.queryByLabelText(said(direction, 'chat.message'))).toBeNull();
-          expect(screen.queryByText(said(direction, 'common.action.send'))).toBeNull();
+          expect(
+            screen.queryByRole('button', { name: said(direction, 'chat.a11y.send') }),
+          ).toBeNull();
           expect(screen.queryByLabelText(said(direction, 'chat.thread.attach'))).toBeNull();
           expect(screen.queryByLabelText(said(direction, 'chat.thread.openFile'))).toBeTruthy();
         },

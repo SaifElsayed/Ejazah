@@ -19,6 +19,8 @@
 // the empty state as the frame draws it, a file too large as the danger line over the composer, and
 // a failed send as its line there with the text kept for a retry (the frame's tap-to-retry bubble
 // would be a new behaviour, which T045 left out).
+// The send is the frame's round button (the owner's «موافق» on R2's second review): `arrow-up` in
+// the primary form, named «إرسال», idle while the field is empty and while a text is on its way.
 import type { ChatMessage, EnrollmentStatus } from '@ijazah/contracts';
 import { router } from 'expo-router';
 import { type ReactNode, useState } from 'react';
@@ -321,11 +323,11 @@ function Composer({ enrollmentId }: { readonly enrollmentId: string }) {
             multiline
           />
         </View>
-        <Button
-          label={t('common.action.send')}
-          size="md"
-          loading={sender.busy}
-          disabled={!sender.canSend(draft)}
+        <IconButton
+          icon={{ name: 'arrow-up' }}
+          variant="primary"
+          accessibilityLabel={t('chat.a11y.send')}
+          disabled={sender.busy || !sender.canSend(draft)}
           onPress={() => void send()}
         />
       </View>

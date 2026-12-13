@@ -4,6 +4,7 @@
 // credentials pages (T059), the payout screens (T078), the deletion (T084), the public profile
 // (T158), the package editor (T021), the ended students and an enrollment (T051), and an
 // enrollment's chat (004:T045) take the device's insets here; so does the signature (005:T019).
+// R2 T211 (the owner's A2 (أ)): «إعدادات الحساب» (`account/settings`) too.
 import { Stack } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -19,6 +20,7 @@ const FRAMED = [
   'payout/index',
   'payout/start',
   'account/delete',
+  'account/settings',
   'account/signature',
   'profile',
   'packages/[id]',
