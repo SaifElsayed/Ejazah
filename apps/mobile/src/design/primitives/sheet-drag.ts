@@ -43,3 +43,11 @@ export function releaseSheet(pull: number, height: number, speed: number): 'clos
   const flicked = speed > FLICK_SPEED && pull > FLICK_DISTANCE;
   return pastQuarter || flicked ? 'close' : 'return';
 }
+
+/** The slide down to close (FR-207: about 0.22 s, on the leaving curve). */
+export const CLOSE_MS = 220;
+/** The spring back (FR-207: about 0.3 s, the mock-up's `cubic-bezier(.2, .9, .3, 1.2)`). */
+export const RETURN_MS = 300;
+export const RETURN_CURVE = [0.2, 0.9, 0.3, 1.2] as const;
+/** A gesture's velocity is in px/s; the flick speed in px/ms. */
+export const MS_PER_SECOND = 1000;

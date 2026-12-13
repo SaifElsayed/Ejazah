@@ -7,9 +7,18 @@
 // sheet keeps its title, one summary line and its button fixed while the rest scrolls, and takes 92 %
 // of the screen (the booking sheet). The small menu has a thin edge, a light shadow in light mode,
 // none in dark, and no appear animation.
-import { describe, expect, it, jest } from '@jest/globals';
-import { fireEvent, screen } from '@testing-library/react-native';
+//
+// R2 T213 (FR-207; the design note 50ب12): a sheet also closes on a pull-down, at the top of what
+// it holds; the ✕, «إلغاء» and Android's back stay.
+import { afterEach, describe, expect, it, jest } from '@jest/globals';
+import { act, fireEvent, screen } from '@testing-library/react-native';
 import { Dimensions, Platform } from 'react-native';
+import { State } from 'react-native-gesture-handler';
+import {
+  createGestureController,
+  fireGestureHandler,
+  getByGestureTestId,
+} from 'react-native-gesture-handler/jest-utils';
 
 import { tokens } from '../tokens';
 import {
@@ -23,6 +32,19 @@ import {
 import { Button, Dialog, Menu, Sheet, Text } from './index';
 import { TALL_SHEET } from './Overlays';
 import { shadow } from './style';
+
+// R2 T213: the system's reduced motion, as Reanimated reads it; off unless a case turns it on.
+let mockReduced = false;
+jest.mock('react-native-reanimated', () => ({
+  __esModule: true,
+  ...jest.requireActual<object>('react-native-reanimated'),
+  useReducedMotion: () => mockReduced,
+}));
+
+afterEach(() => {
+  mockReduced = false;
+  jest.useRealTimers();
+});
 
 describe('Sheet', () => {
   it('slides up over the scrim with its title and no handle; its close closes it (T198)', async () => {
@@ -258,5 +280,202 @@ describe('Menu', () => {
         expect(screen.queryByText('حفص عن عاصم')).toBeNull();
       },
     );
+  });
+});
+
+describe('Sheet pull-down (R2 T213)', () => {
+  // FR-207: the pull is the sheet's when what it holds has no scroll or is at its top, and starts
+  // downward; the sheet follows the finger down (never up past its place) and the scrim fades with
+  // it (1 − the pull ÷ the sheet's height). On release past a quarter of the height, or after a
+  // flick faster than 0.6 px/ms over more than 40 px, it slides down in about 0.22 s and closes as
+  // its ✕ does; otherwise it springs back in about 0.3 s. The pull counts from where the gesture
+  // takes the sheet (here, 10 down). An 800-tall sheet: a quarter is 200.
+  const PULL = 'sheet-pull';
+  const HEIGHT = 800;
+
+  /** A host node's style as drawn now, its animated part (Reanimated's test value) included. */
+  const live = (node: { readonly props: Record<string, unknown> } | null) => {
+    const animated = node?.props['jestAnimatedStyle'] as { value?: object } | undefined;
+    return { ...styleOf(node ?? { props: {} }), ...animated?.value };
+  };
+  const flush = async (ms: number) => {
+    await act(async () => {
+      jest.advanceTimersByTime(ms);
+      await Promise.resolve();
+    });
+  };
+  /** The sheet holding `text`, the view the pull moves, and the scrim's. */
+  const partsOf = (text: string) => {
+    let sheet = screen.getByText(text).parent;
+    while (sheet !== null && styleOf(sheet)['borderTopStartRadius'] !== tokens.radius.xl) {
+      sheet = sheet.parent;
+    }
+    const moved = sheet?.parent ?? null;
+    const frame =
+      moved?.children.find(
+        (child) => typeof child !== 'string' && child.props['onLayout'] !== undefined,
+      ) ?? null;
+    return { moved, frame: typeof frame === 'string' ? null : frame };
+  };
+  /** The view that fades the scrim: the animated one whose child is the scrim's colour. */
+  const scrimOf = (rendered: Parameters<typeof nodesOf>[0]) =>
+    nodesOf(rendered).find(
+      (node) =>
+        node.props['jestAnimatedStyle'] !== undefined &&
+        (node.children ?? []).some(
+          (child) =>
+            typeof child !== 'string' &&
+            styleOf(child)['backgroundColor'] === colour('light', 'scrim'),
+        ),
+    );
+  const sheetY = (text: string) => {
+    const [move] = (live(partsOf(text).moved)['transform'] ?? [{ translateY: 0 }]) as [
+      { readonly translateY: number },
+    ];
+    return move.translateY;
+  };
+  const opened = async (text: string) => {
+    const { frame } = partsOf(text);
+    if (frame !== null) {
+      await fireEvent(frame, 'layout', {
+        nativeEvent: { layout: { x: 0, y: 0, width: 360, height: HEIGHT } },
+      });
+    }
+    await flush(400);
+  };
+  /** A whole pull: taken at 10 down, let go `down` px further at `speed` px/s. */
+  const pull = async (down: number, speed = 0) => {
+    await act(() => {
+      fireGestureHandler(getByGestureTestId(PULL), [
+        { state: State.BEGAN, translationY: 0, velocityY: 0 },
+        { state: State.ACTIVE, translationY: 0, velocityY: 0 },
+        { translationY: 10, velocityY: 0 },
+        { translationY: 10 + down, velocityY: speed },
+      ]);
+    });
+  };
+  const sheet = (onClose: () => void) => () => (
+    <Sheet open title="الفلاتر" onClose={onClose}>
+      <Text>محتوى</Text>
+    </Sheet>
+  );
+
+  it('slides down and closes, as its ✕ does, when pulled past a quarter of its height', async () => {
+    jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] });
+    const onClose = jest.fn();
+    await inBothDirections(sheet(onClose), async () => {
+      await opened('محتوى');
+      await pull(250);
+      await flush(16);
+      expect(onClose).not.toHaveBeenCalled();
+      expect(sheetY('محتوى')).toBeGreaterThan(250);
+      await flush(240);
+      expect(onClose).toHaveBeenCalledTimes(1);
+      onClose.mockReset();
+    });
+  });
+
+  it('springs back under a quarter of its height, the scrim with it', async () => {
+    jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] });
+    const onClose = jest.fn();
+    await inBothDirections(sheet(onClose), async (rendered) => {
+      await opened('محتوى');
+      await pull(150);
+      await flush(16);
+      expect(sheetY('محتوى')).toBeGreaterThan(0);
+      await flush(320);
+      expect(sheetY('محتوى')).toBeCloseTo(0);
+      expect(live(scrimOf(rendered) ?? null)['opacity']).toBeCloseTo(1);
+    });
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('closes on a flick faster than 0.6 px/ms over more than 40 px, and not over less', async () => {
+    jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] });
+    const onClose = jest.fn();
+    await inBothDirections(sheet(onClose), async () => {
+      await opened('محتوى');
+      await pull(30, 700);
+      await flush(400);
+      expect(onClose).not.toHaveBeenCalled();
+      await pull(50, 700);
+      await flush(400);
+      expect(onClose).toHaveBeenCalledTimes(1);
+      onClose.mockReset();
+    });
+  });
+
+  it('follows the finger down, never up past its place, the scrim fading with the pull', async () => {
+    jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] });
+    await inBothDirections(
+      sheet(() => undefined),
+      async (rendered) => {
+        await opened('محتوى');
+        const drag = createGestureController(PULL);
+        await act(() => drag.begin({ translationY: 0 }));
+        await act(() => drag.activate({ translationY: 0 }));
+        await act(() => drag.update({ translationY: 10 }));
+        await act(() => drag.update({ translationY: 210 }));
+        await flush(16);
+        expect(sheetY('محتوى')).toBeCloseTo(200);
+        expect(live(scrimOf(rendered) ?? null)['opacity']).toBeCloseTo(1 - 200 / HEIGHT);
+        await act(() => drag.update({ translationY: -50 }));
+        await flush(16);
+        expect(sheetY('محتوى')).toBeCloseTo(0);
+        expect(live(scrimOf(rendered) ?? null)['opacity']).toBeCloseTo(1);
+        await act(() => drag.end({ translationY: -50 }));
+        await flush(400);
+      },
+    );
+  });
+
+  it('leaves the pull to what it holds while that is scrolled down', async () => {
+    jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] });
+    const onClose = jest.fn();
+    await inBothDirections(
+      () => (
+        <Sheet
+          open
+          title="اختر موعدك"
+          onClose={onClose}
+          fixed={{ action: <Button label="متابعة" onPress={() => undefined} /> }}
+        >
+          <Text>الأيام</Text>
+        </Sheet>
+      ),
+      async () => {
+        await opened('الأيام');
+        let scroll = screen.getByText('الأيام').parent;
+        while (scroll !== null && scroll.type !== 'RCTScrollView') scroll = scroll.parent;
+        if (scroll === null) throw new Error('no scroll');
+        await fireEvent.scroll(scroll, {
+          nativeEvent: {
+            contentOffset: { x: 0, y: 120 },
+            contentSize: { width: 360, height: 2000 },
+            layoutMeasurement: { width: 360, height: 600 },
+          },
+        });
+        await pull(400);
+        await flush(400);
+        expect(sheetY('الأيام')).toBeCloseTo(0);
+      },
+    );
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('closes or returns with no slide under reduced motion', async () => {
+    jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] });
+    mockReduced = true;
+    const onClose = jest.fn();
+    await inBothDirections(sheet(onClose), async () => {
+      await opened('محتوى');
+      await pull(150);
+      await flush(16);
+      expect(sheetY('محتوى')).toBeCloseTo(0);
+      await pull(250);
+      await flush(0);
+      expect(onClose).toHaveBeenCalledTimes(1);
+      onClose.mockReset();
+    });
   });
 });

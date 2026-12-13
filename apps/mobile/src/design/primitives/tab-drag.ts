@@ -92,3 +92,8 @@ export function settle<T>(
   'worklet';
   return reduced ? target : animate(target);
 }
+
+/** The pill's glide to the finger and, on release, to the nearest tab (FR-207: about 340 ms). */
+export const GLIDE_MS = 340;
+/** The glide's back ease: the mock-up's overshoot of 1.2 (`Easing.out(Easing.back(1.2))`). */
+export const GLIDE_BACK = 1.2;
