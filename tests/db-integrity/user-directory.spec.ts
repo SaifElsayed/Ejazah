@@ -285,6 +285,8 @@ describe('users.get (T058, SRS FR-ADMIN-4)', () => {
       enrollmentsSlotHeldUntil: null,
       // B42b, T075 (rule d): the ban restore window's days (Q-O2 (a)).
       banRestoreWindowDays: 14,
+      // R1 T205 (rule d): the Terms acceptances, none in this probe's rows.
+      termsAcceptances: [],
     });
     expect(JSON.stringify(record)).not.toMatch(/birth|2012-06-01/);
   });

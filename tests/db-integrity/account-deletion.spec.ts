@@ -429,6 +429,8 @@ describe("a deleted account's whole record through users.get (T076; T058's follo
       cancellationRequests: { total: 0, recent: 0 },
       enrollmentsSlotHeldUntil: null,
       banRestoreWindowDays: 14,
+      // R1 T205 (rule d): the Terms acceptances, none in this probe's rows.
+      termsAcceptances: [],
     });
   });
 

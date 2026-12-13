@@ -20,6 +20,7 @@ import { accountStatus, certificateName, teacherVerificationStatus } from '../ac
 import { enrollmentStatus } from '../checkout.js';
 import { idempotencyKey } from '../idempotency-key.js';
 import { gender, role } from '../onboarding.js';
+import { termsVersion } from '../platform.js';
 import { remedyFallbackReason } from '../sessions.js';
 import { adminReason, adminSearch } from './admins.js';
 import { monitorParty } from './sessions.js';
@@ -123,6 +124,15 @@ export const userMakeupTimes = z.object({
   }),
 });
 
+/**
+ * R1 T205 (SRS DEC-135, DEC-143; the owner's «موافق» on T205 Q2 (a)): one acceptance of the Terms
+ * on the person's record: the version accepted and the instant (`terms_acceptances`).
+ */
+export const userTermsAcceptance = z.object({
+  version: termsVersion,
+  acceptedAt: z.iso.datetime(),
+});
+
 export const usersGetOutput = z.object({
   userId: z.uuid(),
   profile: userProfile,
@@ -166,6 +176,11 @@ export const usersGetOutput = z.object({
   payoutKeptOnDeletedTeacher: z.boolean().optional(),
   /** 003:T134 (Q-p-3 (a)): a teacher's make-up times; absent for anyone else. Additive (R-API-9). */
   makeupTimes: userMakeupTimes.optional(),
+  /**
+   * R1 T205 (the owner's «موافق» on T205 Q2 (a)): each Terms acceptance, newest first; always sent
+   * by the server, optional so a panel fixture of before reads as it did. Additive (R-API-9).
+   */
+  termsAcceptances: z.array(userTermsAcceptance).optional(),
 });
 
 // T081 of specs/004-sessions (FR-512; SRS FR-ADMIN-22; contracts/admin-surface.md, `users.delete`):
@@ -189,6 +204,7 @@ export type UsersGetOutput = z.infer<typeof usersGetOutput>;
 export type UserRepeatedAbsence = z.infer<typeof userRepeatedAbsence>;
 export type UserMakeupTimes = z.infer<typeof userMakeupTimes>;
 export type UserKeptData = z.infer<typeof userKeptData>;
+export type UserTermsAcceptance = z.infer<typeof userTermsAcceptance>;
 
 // T004 of specs/005-certification (FR-602; ADR 0019 D1; admin-surface.md, `users.setCertificateName`;
 // the note under T004, Q4 (a)): an administrator sets or changes a student's certificate name at the

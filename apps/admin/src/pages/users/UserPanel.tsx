@@ -20,6 +20,8 @@
 // ijazahs» or a teacher's standing actions (the note under T058, Q2).
 // 003:T105 (DEC-89): a teacher's record links to his «تحويلات المعلمين» (`/payouts?teacher=`).
 // 003:T134 (SRS DEC-111, Q-9 (a)): a teacher's record shows his make-up times and their fallbacks.
+// R1 T205 (SRS DEC-135, DEC-143; the owner's «موافق» on T205 Q2 (a)): every record shows each Terms
+// acceptance, its version and its instant in the panel's zone, newest first as the server answers.
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
@@ -27,7 +29,7 @@ import { Badge, Banner, Button, KeyValue, Panel, Skeleton, TextLink } from '../.
 import { useLocale, useT } from '../../i18n';
 import { UserText } from '../../i18n/UserText';
 import { errorMessageKey } from '../../lib/error-message';
-import { dayMonthYear } from '../../lib/format';
+import { dayMonthYear, timeOfDay } from '../../lib/format';
 import { panelTimeZone } from '../../lib/zone';
 import { NoShowMark, PartyName } from '../_shared';
 import { ENROLLMENT_STATUS, REMEDY_FALLBACK } from '../sessions/words';
@@ -239,6 +241,9 @@ function UserRecordPanel({ record }: { readonly record: UserRecord }) {
             ]}
           />
         </section>
+        {record.termsAcceptances === undefined ? null : (
+          <TermsAcceptancesSection acceptances={record.termsAcceptances} />
+        )}
         {record.repeatedAbsences === undefined ? null : (
           <section className="section" aria-label={t('admin.users.record.repeatedAbsences')}>
             <h2 className="group-label">{t('admin.users.record.repeatedAbsences')}</h2>
@@ -295,6 +300,44 @@ function UserRecordPanel({ record }: { readonly record: UserRecord }) {
         />
       )}
     </>
+  );
+}
+
+/**
+ * R1 T205 (SRS DEC-135, DEC-143; the owner's «موافق» on T205 Q2 (a)): each Terms acceptance on the
+ * person's record, its version and its instant in the panel's zone, newest first as the server
+ * answers them; none, said so.
+ */
+function TermsAcceptancesSection({
+  acceptances,
+}: {
+  readonly acceptances: NonNullable<UserRecord['termsAcceptances']>;
+}) {
+  const t = useT();
+  const locale = useLocale();
+  const zone = panelTimeZone();
+  return (
+    <section className="section" aria-label={t('admin.users.record.termsAcceptances')}>
+      <h2 className="group-label">{t('admin.users.record.termsAcceptances')}</h2>
+      <p className="text-caption tone-muted">{t('admin.users.record.termsAcceptancesNote')}</p>
+      {acceptances.length === 0 ? (
+        <p className="text-callout tone-muted">{t('admin.users.record.noTermsAcceptances')}</p>
+      ) : (
+        <ul className="stack gap-2">
+          {acceptances.map(({ version, acceptedAt }) => (
+            <li key={`${version} ${acceptedAt}`} className="row wrap gap-2 text-callout">
+              <span>{t('admin.users.record.termsVersion', { version })}</span>
+              <span className="text-caption tone-muted">
+                {t('admin.users.record.termsAcceptedAt', {
+                  date: dayMonthYear(acceptedAt, locale, zone),
+                  time: timeOfDay(acceptedAt, locale, zone),
+                })}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 

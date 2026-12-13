@@ -11,7 +11,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { type MessageKey, setLocale, translate } from '../../i18n';
-import { dayMonthYear } from '../../lib/format';
+import { dayMonthYear, timeOfDay } from '../../lib/format';
 import { panelTimeZone } from '../../lib/zone';
 import {
   currentPath,
@@ -368,6 +368,59 @@ describe('AdminUsers: a user’s record (SRS FR-ADMIN-4)', () => {
     for (const kind of ['suspend', 'ban', 'reinstate'] as const) {
       expect(panel.queryByRole('button', { name: ar(STANDING[kind]) })).toBeNull();
     }
+  });
+});
+
+// R1 T205 (SRS DEC-135, DEC-143; the owner's «موافق» on T205 Q2 (a)): the person's record shows
+// each Terms acceptance, its version and its instant in the panel's zone, newest first as the server
+// answers them; a record with none says so.
+describe('AdminUsers: the record’s Terms acceptances (R1 T205)', () => {
+  const ACCEPTANCES = [
+    { version: '2026-12', acceptedAt: '2026-12-14T09:30:00.000Z' },
+    { version: '2026-10', acceptedAt: '2026-10-01T09:00:00.000Z' },
+  ];
+
+  function withAcceptances(termsAcceptances: typeof ACCEPTANCES) {
+    const api = fakeApi();
+    api.users.get.query.mockResolvedValue({ ...studentRecord(), termsAcceptances });
+    return open(api, `/users?user=${U1}`);
+  }
+
+  it('lists each version and its instant, newest first, in both languages', async () => {
+    await inBothLocales(
+      () => withAcceptances(ACCEPTANCES),
+      async (t, locale) => {
+        const panel = await record(t);
+        const region = within(
+          await panel.findByRole('region', { name: t('admin.users.record.termsAcceptances') }),
+        );
+        expect(region.getByText(t('admin.users.record.termsAcceptancesNote'))).toBeTruthy();
+        const items = region.getAllByRole('listitem');
+        expect(items).toHaveLength(2);
+        ACCEPTANCES.forEach(({ version, acceptedAt }, index) => {
+          const item = within(items[index] as HTMLElement);
+          expect(item.getByText(t('admin.users.record.termsVersion', { version }))).toBeTruthy();
+          expect(
+            item.getByText(
+              t('admin.users.record.termsAcceptedAt', {
+                date: dayMonthYear(acceptedAt, locale, panelTimeZone()),
+                time: timeOfDay(acceptedAt, locale, panelTimeZone()),
+              }),
+            ),
+          ).toBeTruthy();
+        });
+      },
+    );
+  });
+
+  it('says a record with no acceptance has none', async () => {
+    withAcceptances([]);
+    const panel = await record(ar);
+    const region = within(
+      await panel.findByRole('region', { name: ar('admin.users.record.termsAcceptances') }),
+    );
+    expect(region.getByText(ar('admin.users.record.noTermsAcceptances'))).toBeTruthy();
+    expect(region.queryAllByRole('listitem')).toEqual([]);
   });
 });
 

@@ -52,6 +52,8 @@ const TEACHER_ROW: UserRecordRow = {
   accountStatus: 'active',
   role: 'teacher',
   teacherProfile: { bio: 'معلمة قرآن', qualification: 'إجازة', verificationStatus: 'approved' },
+  // R1 T205 (rule d): the record's Terms acceptances, newest first.
+  termsAcceptances: [{ termsVersion: '2026-10', acceptedAt: JOINED }],
 };
 
 const STUDENT_ROW: UserRecordRow = {
@@ -65,6 +67,11 @@ const STUDENT_ROW: UserRecordRow = {
   accountStatus: 'suspended',
   role: 'student',
   teacherProfile: null,
+  // R1 T205 (rule d): the record's Terms acceptances, newest first.
+  termsAcceptances: [
+    { termsVersion: '2026-12', acceptedAt: new Date('2026-12-14T09:30:00Z') },
+    { termsVersion: '2026-10', acceptedAt: JOINED },
+  ],
 };
 
 const MARKED: MarkedEnrollment[] = [
@@ -300,6 +307,8 @@ describe('users.get (T058, SRS FR-ADMIN-4)', () => {
       payoutKeptOnDeletedTeacher: false,
       // 003:T134 (rule d): the teacher's make-up times, additive.
       makeupTimes: expect.any(Object),
+      // R1 T205 (rule d): the record's Terms acceptances, additive.
+      termsAcceptances: [{ version: '2026-10', acceptedAt: JOINED.toISOString() }],
     });
     expect(marksAsked).toEqual([TEACHER]);
     expect(countsAsked).toEqual([TEACHER]);
@@ -321,8 +330,26 @@ describe('users.get (T058, SRS FR-ADMIN-4)', () => {
       cancellationRequests: { total: 4, recent: 1 },
       enrollmentsSlotHeldUntil: null,
       banRestoreWindowDays: BAN_WINDOW_DAYS,
+      // R1 T205 (rule d): the record's Terms acceptances, additive.
+      termsAcceptances: [
+        { version: '2026-12', acceptedAt: '2026-12-14T09:30:00.000Z' },
+        { version: '2026-10', acceptedAt: JOINED.toISOString() },
+      ],
     });
     expect(marksAsked).toEqual([]);
+  });
+
+  // R1 T205 (SRS DEC-135, DEC-143; the owner's «موافق» on T205 Q2 (a)): the record shows each Terms
+  // acceptance, its version and its instant, in identity's order (newest first), for either role.
+  it('answers each Terms acceptance with its version and its instant, newest first (R1 T205)', async () => {
+    const { directory } = world();
+    expect((await directory.get(tx, ADMIN, { targetUserId: STUDENT })).termsAcceptances).toEqual([
+      { version: '2026-12', acceptedAt: '2026-12-14T09:30:00.000Z' },
+      { version: '2026-10', acceptedAt: JOINED.toISOString() },
+    ]);
+    expect((await directory.get(tx, ADMIN, { targetUserId: TEACHER })).termsAcceptances).toEqual([
+      { version: '2026-10', acceptedAt: JOINED.toISOString() },
+    ]);
   });
 
   // T072 of specs/004-sessions (FR-502, FR-503; the note under T072, Q9 (a)).

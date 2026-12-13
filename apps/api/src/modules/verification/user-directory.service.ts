@@ -42,6 +42,10 @@
 // minimisation); for a live teacher, `payoutKeptOnDeletedTeacher`; a student neither. Both through
 // the kept-data reads (`kept-data.service.ts`), on the call's transaction, with no lock.
 //
+// R1 T205 (SRS DEC-135, DEC-143; the owner's «موافق» on T205 Q2 (a)): the record also answers
+// `termsAcceptances`, each Terms acceptance identity's record holds, its version and its instant,
+// newest first as identity orders them.
+//
 // THE DATE OF BIRTH (the reviewer's requirement; PDPL, a minor's data is sensitive): read only to
 // derive `isMinor`. It never leaves this file: not in the answer, a log line or an audit entry.
 //
@@ -337,6 +341,11 @@ export function createUserDirectoryService({
         banRestoreWindowDays,
         ...keptData,
         ...(makeupTimes === undefined ? {} : { makeupTimes }),
+        // R1 T205 (Q2 (a)).
+        termsAcceptances: record.termsAcceptances.map(({ termsVersion, acceptedAt }) => ({
+          version: termsVersion,
+          acceptedAt: acceptedAt.toISOString(),
+        })),
       };
     },
   };

@@ -177,6 +177,8 @@ describe('userDirectoryPage and userRecordOf (T058 of specs/004-sessions)', () =
         qualificationSummary: 'إجازة',
         verificationStatus: 'approved',
       },
+      // R1 T205 (rule d): the acceptances' field, none here.
+      termsAcceptances: [],
     }));
     expect(await userRecordOf(deletedClient({ findUnique }), USER)).toEqual({
       id: USER,
@@ -189,6 +191,7 @@ describe('userDirectoryPage and userRecordOf (T058 of specs/004-sessions)', () =
       accountStatus: 'active',
       role: 'teacher',
       teacherProfile: { bio: 'معلمة', qualification: 'إجازة', verificationStatus: 'approved' },
+      termsAcceptances: [],
     });
     expect(findUnique).toHaveBeenCalledWith({
       where: { id: USER },
@@ -204,6 +207,11 @@ describe('userDirectoryPage and userRecordOf (T058 of specs/004-sessions)', () =
         roles: { select: { role: true } },
         teacherProfile: {
           select: { bio: true, qualificationSummary: true, verificationStatus: true },
+        },
+        // R1 T205: each Terms acceptance, newest first.
+        termsAcceptances: {
+          select: { termsVersion: true, acceptedAt: true },
+          orderBy: [{ acceptedAt: 'desc' }, { id: 'desc' }],
         },
       },
     });
@@ -221,6 +229,8 @@ describe('userDirectoryPage and userRecordOf (T058 of specs/004-sessions)', () =
       accountStatus: 'active',
       roles: [{ role: 'student' }],
       teacherProfile: null,
+      // R1 T205 (rule d): the acceptances' field, none here.
+      termsAcceptances: [],
     }));
     expect(await userRecordOf(deletedClient({ findUnique }), DELETED)).toEqual({
       id: DELETED,
@@ -233,7 +243,45 @@ describe('userDirectoryPage and userRecordOf (T058 of specs/004-sessions)', () =
       accountStatus: 'active',
       role: 'student',
       teacherProfile: null,
+      termsAcceptances: [],
     });
+  });
+
+  // R1 T205 (SRS DEC-135, DEC-143; the owner's «موافق» on T205 Q2 (a)): the record carries each
+  // Terms acceptance the person made, its version and its instant, in the order the query asks
+  // (newest first), for the administrator's view of the person.
+  it('reads each Terms acceptance, its version and its instant, as the query orders them (R1 T205)', async () => {
+    const accepted = new Date('2026-12-14T09:30:00Z');
+    const findUnique = vi.fn(async () => ({
+      id: USER,
+      displayName: 'سارة',
+      email: null,
+      createdAt: JOINED,
+      deletedAt: null,
+      gender: 'female',
+      dateOfBirth: BORN,
+      accountStatus: 'active',
+      roles: [{ role: 'student' }],
+      teacherProfile: null,
+      termsAcceptances: [
+        { termsVersion: '2026-12', acceptedAt: accepted },
+        { termsVersion: '2026-10', acceptedAt: JOINED },
+      ],
+    }));
+    expect((await userRecordOf(deletedClient({ findUnique }), USER))?.termsAcceptances).toEqual([
+      { termsVersion: '2026-12', acceptedAt: accepted },
+      { termsVersion: '2026-10', acceptedAt: JOINED },
+    ]);
+    expect(findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({
+        select: expect.objectContaining({
+          termsAcceptances: {
+            select: { termsVersion: true, acceptedAt: true },
+            orderBy: [{ acceptedAt: 'desc' }, { id: 'desc' }],
+          },
+        }),
+      }),
+    );
   });
 
   it('answers null for no such user', async () => {

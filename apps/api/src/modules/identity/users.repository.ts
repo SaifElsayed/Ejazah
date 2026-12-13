@@ -328,7 +328,10 @@ export async function userDirectoryPage(
  * A user's record as the user directory reads it (T058 of specs/004-sessions, SRS FR-ADMIN-4): the
  * name (null once deleted), email, sign-up instant, gender, date of birth, role, account status, and
  * a teacher profile's bio, qualification summary and verification status. The date of birth is for
- * the minor flag the caller derives alone, never answered further (PDPL; R-DB-4).
+ * the minor flag the caller derives alone, never answered further (PDPL; R-DB-4). R1 T205 (the
+ * owner's «موافق» on T205 Q2 (a)): each Terms acceptance, its version and its instant, newest first;
+ * one row per version accepted (`recordTermsAcceptance` writes a version once), so the list stays
+ * as short as the versions ever published.
  */
 export interface UserRecordRow {
   readonly id: string;
@@ -346,6 +349,10 @@ export interface UserRecordRow {
     readonly verificationStatus:
       'pending' | 'approved' | 'rejected' | 'suspended' | 'banned' | 'revoked';
   } | null;
+  readonly termsAcceptances: readonly {
+    readonly termsVersion: string;
+    readonly acceptedAt: Date;
+  }[];
 }
 
 /**
@@ -370,6 +377,10 @@ export async function userRecordOf(
       roles: { select: { role: true } },
       teacherProfile: {
         select: { bio: true, qualificationSummary: true, verificationStatus: true },
+      },
+      termsAcceptances: {
+        select: { termsVersion: true, acceptedAt: true },
+        orderBy: [{ acceptedAt: 'desc' }, { id: 'desc' }],
       },
     },
   });
