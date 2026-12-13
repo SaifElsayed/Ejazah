@@ -4,10 +4,10 @@
 // of `apps/api/src` is read, specs and fixtures left out, its comment lines dropped (a comment
 // quoting the owner's words is not user text), and no refused word may stand in what is left.
 //
-// Three folders are not read here. `web/terms/` and `web/privacy/`: T208 replaces them whole.
-// `web/i18n/`: generated from the phone catalogue's `web` and `notifications.push` groups
-// (`scripts/build-web-copy.ts`), so its words are swept at that source, by T200's catalogue test,
-// and `pnpm check:generated` keeps the copy equal to it.
+// Two folders are not read here: `web/terms/` and `web/privacy/`, which T208 replaces whole.
+// `web/i18n/` is read: it is generated from the phone catalogue (`scripts/build-web-copy.ts`),
+// swept at that source by T200's catalogue test, and read here as well once the integration
+// regenerated it.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,7 +17,7 @@ import { describe, expect, it } from 'vitest';
 const SOURCE = fileURLToPath(new URL('../../', import.meta.url));
 
 /** The folders whose text another task or another source owns (above). */
-const NOT_READ = ['platform/web/terms/', 'platform/web/privacy/', 'platform/web/i18n/'];
+const NOT_READ = ['platform/web/terms/', 'platform/web/privacy/'];
 
 /** Each refused word, and the pattern that finds it in any of its forms. */
 const REFUSED: readonly (readonly [string, RegExp])[] = [

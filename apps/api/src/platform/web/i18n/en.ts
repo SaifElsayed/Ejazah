@@ -82,7 +82,7 @@ export const en = {
         title: 'Cancellation request',
       },
       payment_confirmed: {
-        body: 'The payment gateway confirmed your payment. Open the app to see your enrollment.',
+        body: 'Your payment is confirmed. Open the app to see your enrollment.',
         title: 'Payment confirmed',
       },
       payment_expired: {
