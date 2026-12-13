@@ -4,7 +4,8 @@
 // others, each hidden from the screen reader and the finger until it is the page shown. A route
 // under the tabs that is no tab (the Teacher's «باقاتي», the Student's «إجازاتي») is no page and
 // renders on its own. The Teacher's layout keeps its `ApplicationApproved` redirect (T058). A screen
-// of the role's stack pushed over the tabs leaves the pager as it was (PR #173 r1 Major 1).
+// of the role's stack pushed over the tabs leaves the pager as it was (PR #173 r1 Major 1); going
+// back walks the tabs opened, in order (Minor 2).
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import { router, Stack } from 'expo-router';
@@ -89,6 +90,24 @@ const STUDENT_PAGES = [
 ];
 const TEACHER_PAGES = ['today', 'students', 'availability', 'dues', 'teacher account', 'packages'];
 
+/** Opens each route in turn (the last pushed), then goes back `backs` times: the page shown each time. */
+const walk = async (routes: readonly string[], backs: number, names: readonly string[]) => {
+  const shown = () => names.filter((name) => screen.queryByText(name) !== null).join(',');
+  for (const [index, route] of routes.entries()) {
+    await act(async () =>
+      index === routes.length - 1 ? router.push(route as never) : router.navigate(route as never),
+    );
+  }
+  const seen = [shown()];
+  for (let back = 0; back < backs; back += 1) {
+    await act(async () => {
+      if (router.canGoBack()) router.back();
+    });
+    seen.push(shown());
+  }
+  return seen;
+};
+
 beforeEach(() => {
   setLocale('ar');
   mounts = 0;
@@ -150,6 +169,16 @@ describe("the Student's pager", () => {
     expect(screen.getByText('student account')).toBeTruthy();
     expect(kept('student account')).toEqual(before);
   }, 20000);
+
+  it('walks back through the tabs opened, in order (PR #173 r1 Minor 2)', async () => {
+    await renderRouter(student, { initialUrl: '/(student)/(tabs)' });
+    const seen = await walk(
+      ['/(student)/(tabs)/discovery', '/(student)/(tabs)/account', '/(student)/(tabs)/credentials'],
+      3,
+      STUDENT_PAGES,
+    );
+    expect(seen).toEqual(['credentials', 'student account', 'discovery', 'student home']);
+  });
 });
 
 describe("the Teacher's pager", () => {
@@ -193,6 +222,16 @@ describe("the Teacher's pager", () => {
     expect(screen.getByText('students')).toBeTruthy();
     expect(kept('students')).toEqual(before);
   }, 20000);
+
+  it('walks back through the tabs opened, in order (PR #173 r1 Minor 2)', async () => {
+    await renderRouter(teacher, { initialUrl: '/(teacher)/(tabs)' });
+    const seen = await walk(
+      ['/(teacher)/(tabs)/students', '/(teacher)/(tabs)/account', '/(teacher)/(tabs)/packages'],
+      3,
+      TEACHER_PAGES,
+    );
+    expect(seen).toEqual(['packages', 'teacher account', 'students', 'today']);
+  });
 
   it('keeps the redirect to `ApplicationApproved` (T058)', async () => {
     await renderRouter(teacher, { initialUrl: '/(teacher)/(tabs)' });
