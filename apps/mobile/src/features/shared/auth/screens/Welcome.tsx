@@ -1,7 +1,7 @@
 // T050 (FR-AUTH-1 as ADR 0012 D1 rewrote it, FR-AUTH-5, FR-AUTH-12, FR-LOC-3): the welcome screen.
 // The brand, the tagline and the two feature lines; then the ways in: Google, Apple on iOS only,
 // email, and in a development build the stand-in. A returning person lands through the guard; a
-// new one goes to Role; an address another method holds opens the conflict sheet. T097: a new
+// new one goes to Role; R1 T207 (DEC-138): a refusal names no method, it reads as any failure. T097: a new
 // account refused as a banned person's lands on the signed-out banned state. T106: the root paints
 // the theme's background, as StackScreen does for every other (auth) screen; the stack beneath
 // draws React Navigation's light default. T201 (FR-AUTH-5, FR-LOC-3; FR-124 as amended): no
@@ -16,7 +16,6 @@ import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { BANNED_ROUTE, type SignInProvider, useAuthApi } from '../api';
-import { type SignInConflict, SignInConflictSheet } from '../components/SignInConflictSheet';
 import { devSignInEnabled } from '../dev-sign-in';
 
 export function Welcome() {
@@ -25,7 +24,6 @@ export function Welcome() {
   const auth = useAuthApi();
   const [busy, setBusy] = useState<SignInProvider | null>(null);
   const [failure, setFailure] = useState<ErrorMessage | null>(null);
-  const [conflict, setConflict] = useState<SignInConflict | null>(null);
 
   const signIn = async (provider: SignInProvider) => {
     setFailure(null);
@@ -33,7 +31,6 @@ export function Welcome() {
     try {
       const outcome = await auth.withProvider(provider);
       if (outcome.kind === 'onboarding') router.push('/(auth)/role');
-      if (outcome.kind === 'conflict') setConflict(outcome);
       if (outcome.kind === 'banned') router.replace(BANNED_ROUTE);
     } catch (caught: unknown) {
       setFailure(genericErrorKey(caught, 'auth.welcome.failed'));
@@ -106,11 +103,6 @@ export function Welcome() {
           />
         ) : null}
       </ActionBar>
-      <SignInConflictSheet
-        conflict={conflict}
-        onClose={() => setConflict(null)}
-        onProvider={(provider) => void signIn(provider)}
-      />
     </View>
   );
 }

@@ -29,8 +29,7 @@ export type SignInOutcome =
   | { readonly kind: 'session' }
   | { readonly kind: 'onboarding' }
   | { readonly kind: 'cancelled' }
-  | { readonly kind: 'banned' }
-  | { readonly kind: 'conflict'; readonly method: SignInMethod; readonly email: string };
+  | { readonly kind: 'banned' };
 
 export type SignInProvider = 'google' | 'apple' | 'dev';
 
@@ -53,7 +52,11 @@ export function isBannedRefusal(error: unknown): boolean {
   return errorCodeOf(error) === 'ACCOUNT_RESTRICTED';
 }
 
-/** The method the address already uses when `error` is FR-123's conflict; null otherwise. */
+/**
+ * The method the address already uses when `error` is FR-123's conflict; null otherwise. R1 T207:
+ * read only by the onboarding's last step (`onboarding.complete`), which waits on the owner's
+ * question; the sign-in paths never read a method.
+ */
 export function conflictMethodOf(error: unknown): SignInMethod | null {
   if (errorCodeOf(error) !== 'EMAIL_IN_USE_BY_OTHER_METHOD') return null;
   const method = errorDetailsOf(error).find((detail) => detail.path === 'email')?.code;
@@ -107,9 +110,8 @@ export function useAuthApi() {
           return { kind: 'onboarding' };
         } catch (error: unknown) {
           if (isBannedRefusal(error)) return { kind: 'banned' };
-          const method = conflictMethodOf(error);
-          if (method === null) throw error;
-          return { kind: 'conflict', method, email: identity.email ?? '' };
+          // R1 T207: no answer names a method; a conflict reads as any failed sign-in.
+          throw error;
         }
       },
 
@@ -152,9 +154,7 @@ export function useAuthApi() {
             clearPendingEmail();
             return { kind: 'banned' };
           }
-          const method = conflictMethodOf(error);
-          if (method === null) throw error;
-          return { kind: 'conflict', method, email };
+          throw error;
         }
       },
 

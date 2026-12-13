@@ -232,62 +232,33 @@ describe('Welcome', () => {
     expect(mockApi.sessions.current()).toBeNull();
   });
 
-  it('opens the conflict sheet naming the method the email already uses (FR-123)', async () => {
-    mockIdentity.mockResolvedValue({ identityToken: 'google-token', email: 'amal@example.com' });
-    mockApi.api.auth.signInWithProvider.mutate.mockRejectedValue(
-      apiError('EMAIL_IN_USE_BY_OTHER_METHOD', [{ path: 'email', code: 'email' }]),
-    );
-    await renderIn('rtl', <Welcome />);
-    await fireEvent.press(screen.getByRole('button', { name: ar('auth.welcome.google') }));
-    expect(await screen.findByText(ar('auth.signInConflict.title'))).toBeTruthy();
-    expect(
-      screen.getByText(ar('auth.signInConflict.bodyEmailPassword', { email: 'amal@example.com' })),
-    ).toBeTruthy();
-    await fireEvent.press(
-      screen.getByRole('button', { name: ar('auth.signInConflict.signInEmailPassword') }),
-    );
-    expect(mockNavigate).toHaveBeenCalledWith('/(auth)/email-sign-in');
-    expect(getSession()).toEqual({ kind: 'signed-out' });
-  });
-
-  /** A Google sign-in whose address belongs to an Apple account. */
-  async function appleConflict() {
-    mockIdentity.mockResolvedValue({ identityToken: 'google-token', email: 'amal@example.com' });
-    mockApi.api.auth.signInWithProvider.mutate.mockRejectedValue(
-      apiError('EMAIL_IN_USE_BY_OTHER_METHOD', [{ path: 'email', code: 'apple' }]),
-    );
-    await renderIn('rtl', <Welcome />);
-    await fireEvent.press(screen.getByRole('button', { name: ar('auth.welcome.google') }));
-    expect(await screen.findByText(ar('auth.signInConflict.title'))).toBeTruthy();
-  }
-
-  it('offers Apple in an Apple conflict on iOS (B50 T148)', async () => {
-    await appleConflict();
-    expect(
-      screen.getByText(ar('auth.signInConflict.bodyApple', { email: 'amal@example.com' })),
-    ).toBeTruthy();
-    expect(
-      screen.getByRole('button', { name: ar('auth.signInConflict.signInApple') }),
-    ).toBeTruthy();
-  });
-
-  it('says to sign in on an iPhone in an Apple conflict on Android, with no Apple button (B50 T148)', async () => {
-    jest.replaceProperty(Platform, 'OS', 'android');
-    try {
-      await appleConflict();
-      expect(
-        screen.getByText(
-          ar('auth.signInConflict.bodyAppleOnIphone', { email: 'amal@example.com' }),
-        ),
-      ).toBeTruthy();
-      expect(
-        screen.queryByRole('button', { name: ar('auth.signInConflict.signInApple') }),
-      ).toBeNull();
-      expect(screen.getByRole('button', { name: ar('common.action.back') })).toBeTruthy();
-    } finally {
-      jest.restoreAllMocks();
-    }
-  });
+  // R1 T207 (SRS DEC-138; FR-AUTH-13, §13 as amended): no answer names the way an address signs in.
+  // A Google sign-in on a password account either links (a session) or answers SIGN_IN_FAILED,
+  // which reads as any failed sign-in; an older server's EMAIL_IN_USE_BY_OTHER_METHOD reads the same.
+  it.each([
+    ['SIGN_IN_FAILED', []],
+    ['EMAIL_IN_USE_BY_OTHER_METHOD', [{ path: 'email', code: 'email' }]],
+    ['EMAIL_IN_USE_BY_OTHER_METHOD', [{ path: 'email', code: 'apple' }]],
+  ] as const)(
+    'answers a refused Google sign-in (%s) with the ordinary failure, naming no method (T207)',
+    async (code, details) => {
+      mockIdentity.mockResolvedValue({ identityToken: 'google-token', email: 'amal@example.com' });
+      mockApi.api.auth.signInWithProvider.mutate.mockRejectedValue(apiError(code, [...details]));
+      await inBothDirections(
+        () => <Welcome />,
+        async (_rendered, direction) => {
+          await fireEvent.press(
+            screen.getByRole('button', { name: said(direction, 'auth.welcome.google') }),
+          );
+          expect(await screen.findByText(said(direction, 'auth.welcome.failed'))).toBeTruthy();
+          expect(screen.queryByText(said(direction, 'auth.signInConflict.title'))).toBeNull();
+          expect(screen.queryByText(/كلمة المرور|password|مسجّل|registered/i)).toBeNull();
+        },
+      );
+      expect(getSession()).toEqual({ kind: 'signed-out' });
+      expect(mockNavigate).not.toHaveBeenCalled();
+    },
+  );
 
   it('does nothing when the person closes the provider, and says so when it fails', async () => {
     mockIdentity.mockResolvedValueOnce(null);
@@ -618,19 +589,22 @@ describe('Otp', () => {
     });
   });
 
-  it('opens the conflict sheet when the address belongs to a Google account', async () => {
-    mockApi.api.auth.email.verifySignUpCode.mutate.mockRejectedValue(
-      apiError('EMAIL_IN_USE_BY_OTHER_METHOD', [{ path: 'email', code: 'google' }]),
-    );
+  // R1 T207: a sign-up on a registered address goes on as for a new one, and its code step answers
+  // CODE_INVALID; an older server's EMAIL_IN_USE_BY_OTHER_METHOD names no method either.
+  it('reads a registered address’s code as a wrong code, and names no method (T207)', async () => {
+    mockApi.api.auth.email.verifySignUpCode.mutate.mockRejectedValueOnce(apiError('CODE_INVALID'));
     await renderIn('rtl', <Otp />);
     await fireEvent.changeText(screen.getByTestId('otp-input'), '123456');
     await fireEvent.press(screen.getByRole('button', { name: ar('auth.otp.confirm') }));
-    expect(
-      await screen.findByText(ar('auth.signInConflict.bodyGoogle', { email: 'amal@example.com' })),
-    ).toBeTruthy();
-    expect(
-      screen.getByRole('button', { name: ar('auth.signInConflict.signInGoogle') }),
-    ).toBeTruthy();
+    expect(await screen.findByText(ar('auth.code.wrong'))).toBeTruthy();
+    mockApi.api.auth.email.verifySignUpCode.mutate.mockRejectedValueOnce(
+      apiError('EMAIL_IN_USE_BY_OTHER_METHOD', [{ path: 'email', code: 'google' }]),
+    );
+    await fireEvent.press(screen.getByRole('button', { name: ar('auth.otp.confirm') }));
+    expect(await screen.findByText(ar('common.state.actionError'))).toBeTruthy();
+    expect(screen.queryByText(ar('auth.signInConflict.title'))).toBeNull();
+    expect(screen.queryByText(/Google|جوجل/)).toBeNull();
+    expect(getDraft()).toBeNull();
   });
 });
 
