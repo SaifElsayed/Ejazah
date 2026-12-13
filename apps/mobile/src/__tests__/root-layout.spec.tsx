@@ -404,34 +404,37 @@ describe('the root layout', () => {
     expect(await screen.findByText('restricted')).toBeTruthy();
   });
 
-  it("lets a restricted account stay on its own role's deletion, and lands it from the other's (T098)", async () => {
+  // T098 as amended by R1 T206: the ban and stop screens lose «حذف الحساب», so a restricted account
+  // reaches no deletion; it lands on the restricted screen from either role's.
+  it("lands a restricted account on the restricted screen from its own role's deletion (T098 as amended)", async () => {
     setSession({ kind: 'signed-in', landing: 'restricted', role: 'student' });
     await renderRouter(routes, { initialUrl: '/(student)/account/delete' });
-    expect(await screen.findByText('student deletion')).toBeTruthy();
+    expect(await screen.findByText('restricted')).toBeTruthy();
+    expect(screen.queryByText('student deletion')).toBeNull();
+  });
+
+  it("lets an applicant stay on the teacher's deletion, and lands a restricted teacher from it (T098 as amended)", async () => {
+    setSession({
+      kind: 'signed-in',
+      landing: 'teacher_application',
+      applicationStatus: 'rejected',
+    });
+    await renderRouter(routes, { initialUrl: '/(teacher)/account/delete' });
+    expect(await screen.findByText('teacher deletion')).toBeTruthy();
     await act(async () =>
       setSession({ kind: 'signed-in', landing: 'restricted', role: 'teacher' }),
     );
     expect(await screen.findByText('restricted')).toBeTruthy();
   });
 
-  it("lets a restricted teacher and an applicant stay on the teacher's deletion (T098)", async () => {
-    setSession({ kind: 'signed-in', landing: 'restricted', role: 'teacher' });
+  it('lands the welcome screen once the deletion signs the person out (T098)', async () => {
+    setSession({
+      kind: 'signed-in',
+      landing: 'teacher_application',
+      applicationStatus: 'rejected',
+    });
     await renderRouter(routes, { initialUrl: '/(teacher)/account/delete' });
     expect(await screen.findByText('teacher deletion')).toBeTruthy();
-    await act(async () =>
-      setSession({
-        kind: 'signed-in',
-        landing: 'teacher_application',
-        applicationStatus: 'rejected',
-      }),
-    );
-    expect(screen.getByText('teacher deletion')).toBeTruthy();
-  });
-
-  it('lands the welcome screen once the deletion signs the person out (T098)', async () => {
-    setSession({ kind: 'signed-in', landing: 'restricted', role: 'student' });
-    await renderRouter(routes, { initialUrl: '/(student)/account/delete' });
-    expect(await screen.findByText('student deletion')).toBeTruthy();
     await act(async () => setSession({ kind: 'signed-out' }));
     expect(await screen.findByText('welcome')).toBeTruthy();
   });
