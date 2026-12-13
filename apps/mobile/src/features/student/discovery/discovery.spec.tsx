@@ -442,16 +442,19 @@ describe('DiscoveryFilter, DiscoveryFiltered and DiscoveryEmpty (FR-334)', () =>
 });
 
 describe('DiscoveryNoTeachers and the shared states', () => {
-  it('says no teacher is available yet, with no search or tabs, and refreshes', async () => {
+  // R2 T210 (frame «استكشف: لا يوجد معلمون»): the frame's words.
+  it('says no teacher is available now, with no search or tabs, and refreshes', async () => {
     mockApi.api.discovery.browse.query.mockResolvedValue({
       tabs: [{ subjectId: null, count: 0 }],
       cards: [],
     });
     await inBothDirections(discovery, async (_rendered, direction) => {
       expect(
-        await screen.findByText(said(direction, 'student.discovery.noTeachers.title')),
+        await screen.findByText(said(direction, 'student.discovery.noTeachersNow.title')),
       ).toBeTruthy();
-      expect(screen.getByText(said(direction, 'student.discovery.noTeachers.text'))).toBeTruthy();
+      expect(
+        screen.getByText(said(direction, 'student.discovery.noTeachersNow.text')),
+      ).toBeTruthy();
       expect(
         screen.queryByPlaceholderText(said(direction, 'student.discovery.searchPlaceholder')),
       ).toBeNull();

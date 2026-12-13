@@ -4,6 +4,12 @@
 // asks first, then revokes the device's session and lands on the welcome screen. Since B16 (T084)
 // the profile row opens the profile editor and the danger row the deletion; the notifications wait
 // for their phase.
+//
+// R2 T210 (SRS DEC-134; FR-202 as amended; frame «حسابي»): the tab is rebuilt from its frame: the
+// name and the address; «الحساب» (the profile, «إجازاتي», which moved inside the tab, and «إعدادات
+// الحساب», where the sign-in methods, the birth date, the gender and the deletion went); «التطبيق»
+// (the language, the appearance, the zone); «المساعدة» («تواصل مع الدعم», a mail to the support
+// address, the Terms and the privacy policy); then «تسجيل الخروج».
 import type { MeOutput } from '@ijazah/contracts';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -14,7 +20,7 @@ import { chooseLanguage, getLocale, type MessageKey, setLocale, translate } from
 import { ME_QUERY_KEY } from '../../../lib/account';
 import { getSession, setSession } from '../../../lib/session';
 import { apiError, fakeApi, tokens } from '../../shared/__tests__/api-double';
-import { StudentAccount } from './index';
+import { StudentAccount, StudentAccountSettings } from './index';
 
 let mockApi = fakeApi();
 jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
@@ -23,6 +29,8 @@ const mockNavigate = jest.fn();
 jest.mock('expo-router', () => ({
   router: { push: (route: unknown) => mockNavigate(route) },
 }));
+const mockOpen = jest.fn(async (_url: string) => true);
+jest.mock('expo-linking', () => ({ openURL: (url: string) => mockOpen(url) }));
 
 // The tab leads to the deletion, whose proof loads the providers' native modules (T084); the
 // sign-out signs the provider out too (B50 T148).
@@ -72,57 +80,90 @@ beforeEach(async () => {
   mockApi.api.account.me.query.mockResolvedValue(me);
   await mockApi.sessions.store.write(tokens);
   mockNavigate.mockReset();
+  mockOpen.mockReset().mockResolvedValue(true);
   mockDeviceZone = 'Africa/Cairo';
   mockSignOutProviders.mockReset().mockResolvedValue(undefined);
   setSession({ kind: 'signed-in', landing: 'student_home' });
 });
 
 describe('StudentAccount', () => {
-  it('draws the profile row and the settings from the account, in both languages', async () => {
+  it('draws «حسابي» from its frame: the name, then «الحساب», «التطبيق», «المساعدة» and sign-out (R2 T210)', async () => {
     await inBothDirections(withAccount(), (_rendered, direction) => {
-      expect(screen.getByText(said(direction, 'account.title'))).toBeTruthy();
+      expect(screen.getByRole('header', { name: said(direction, 'account.title') })).toBeTruthy();
       expect(screen.getByText('أمل حسن')).toBeTruthy();
       // An address is an isolated left-to-right run inside the sentence's direction.
       expect(screen.getByText(/amal@example.com/)).toBeTruthy();
-      const date = direction === 'rtl' ? '2 فبراير 2026' : 'February 2, 2026';
-      expect(
-        screen.getByText(said(direction, 'account.memberSince', { gender: 'female', date })),
-      ).toBeTruthy();
       const city = direction === 'rtl' ? 'القاهرة' : 'Cairo';
       expect(
         screen.getByText(said(direction, 'account.timeZoneFromDevice', { city })),
       ).toBeTruthy();
-      expect(screen.getByText(said(direction, 'account.providers.google'))).toBeTruthy();
-      expect(screen.getByText(said(direction, 'account.genders.female'))).toBeTruthy();
+      const drawn = JSON.stringify(screen.toJSON());
+      const order = [
+        'account.groups.account',
+        'account.profile',
+        'student.credentials.title',
+        'account.settings.title',
+        'account.groups.app',
+        'account.language',
+        'account.appearance.title',
+        'account.timeZone',
+        'account.groups.help',
+        'account.restricted.contactSupport',
+        'account.terms',
+        'account.privacy',
+        'account.signOut',
+      ] as const;
+      const at = order.map((key) => drawn.indexOf(said(direction, key)));
+      expect(at.every((index) => index >= 0)).toBe(true);
+      expect([...at].sort((a, b) => a - b)).toEqual(at);
+      // What moved to «إعدادات الحساب» is no longer on the tab, nor the frame's dropped caption.
+      expect(screen.queryByText(said(direction, 'account.providers.google'))).toBeNull();
+      expect(screen.queryByText(said(direction, 'account.genders.female'))).toBeNull();
+      expect(screen.queryByText(said(direction, 'account.deleteAccount'))).toBeNull();
+      expect(screen.queryByText(/2026/)).toBeNull();
       expect(screen.getByText(said(direction, 'account.terms'))).toBeTruthy();
       // R3 T185: the privacy policy's row, right after the Terms'.
       expect(screen.getByText(said(direction, 'account.privacy'))).toBeTruthy();
-      const drawn = JSON.stringify(screen.toJSON());
-      expect(drawn.indexOf(said(direction, 'account.terms'))).toBeLessThan(
-        drawn.indexOf(said(direction, 'account.privacy')),
-      );
-      expect(drawn.indexOf(said(direction, 'account.privacy'))).toBeLessThan(
-        drawn.indexOf(said(direction, 'account.signOut')),
-      );
       expect(screen.getByText(said(direction, 'account.signOut'))).toBeTruthy();
       expect(screen.getByText(said(direction, 'account.profile'))).toBeTruthy();
       expect(screen.getByText(said(direction, 'account.profileValue'))).toBeTruthy();
-      expect(screen.getByText(said(direction, 'account.deleteAccount'))).toBeTruthy();
       // The notifications row lands with its phase, so it is not drawn yet.
       expect(screen.queryByText(said(direction, 'account.notifications'))).toBeNull();
     });
   });
 
-  it('opens the profile editor and the deletion (T084)', async () => {
+  it('opens the profile editor, «إجازاتي» and «إعدادات الحساب» (R2 T210)', async () => {
     await renderIn('rtl', withAccount()());
     await fireEvent.press(screen.getByRole('button', { name: new RegExp(ar('account.profile')) }));
     await fireEvent.press(
-      screen.getByRole('button', { name: new RegExp(ar('account.deleteAccount')) }),
+      screen.getByRole('button', { name: new RegExp(ar('student.credentials.title')) }),
+    );
+    await fireEvent.press(
+      screen.getByRole('button', { name: new RegExp(ar('account.settings.title')) }),
     );
     expect(mockNavigate.mock.calls).toEqual([
       ['/(student)/account/profile'],
-      ['/(student)/account/delete'],
+      ['/(student)/(tabs)/credentials'],
+      ['/(student)/account/settings'],
     ]);
+  });
+
+  it('writes to the support address from «تواصل مع الدعم» (R2 T210)', async () => {
+    await renderIn('rtl', withAccount()());
+    await fireEvent.press(
+      screen.getByRole('button', { name: new RegExp(ar('account.restricted.contactSupport')) }),
+    );
+    await waitFor(() => expect(mockOpen).toHaveBeenCalledWith('mailto:support@ijazah.test'));
+  });
+
+  it('says so in place when the support address cannot be read (R2 T210)', async () => {
+    mockApi.value.client.publicConfig.mockRejectedValueOnce(apiError('INTERNAL'));
+    await renderIn('rtl', withAccount()());
+    await fireEvent.press(
+      screen.getByRole('button', { name: new RegExp(ar('account.restricted.contactSupport')) }),
+    );
+    expect(await screen.findByText(ar('common.state.actionError'))).toBeTruthy();
+    expect(mockOpen).not.toHaveBeenCalled();
   });
 
   it('names a zone chosen by hand without «من الجهاز»', async () => {
@@ -225,5 +266,23 @@ describe('StudentAccount', () => {
     mockApi.api.account.me.query.mockResolvedValue(me);
     await fireEvent.press(screen.getByRole('button', { name: ar('common.action.retry') }));
     expect(await screen.findByText('أمل حسن')).toBeTruthy();
+  });
+});
+
+describe('StudentAccountSettings (R2 T210)', () => {
+  it('opens the student’s deletion from «حذف الحساب»', async () => {
+    const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    queries.setQueryData(ME_QUERY_KEY, me);
+    await renderIn(
+      'rtl',
+      <QueryClientProvider client={queries}>
+        <StudentAccountSettings />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByRole('header', { name: ar('account.settings.title') })).toBeTruthy();
+    await fireEvent.press(
+      screen.getByRole('button', { name: new RegExp(ar('account.deleteAccount')) }),
+    );
+    expect(mockNavigate.mock.calls).toEqual([['/(student)/account/delete']]);
   });
 });

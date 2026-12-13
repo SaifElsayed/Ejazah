@@ -13,3 +13,5 @@ export {
 export { SignOutSheet } from './components/SignOutSheet';
 export { VerifyIdentity } from './components/VerifyIdentity';
 export { useAccountActions } from './hooks';
+export { AccountSettingsScreen } from './components/AccountSettingsScreen';
+export { signInMethodsOf } from './sign-in-methods';

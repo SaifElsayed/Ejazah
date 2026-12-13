@@ -79,6 +79,12 @@ export const meOutput = z.object({
   preferredLanguage: language,
   timezone: timeZone,
   signInMethod,
+  /**
+   * R2 T210 (the owner's Q1 (أ)): every way the account signs in, the password (`email`) first when
+   * one is stored, then each linked provider once, in link order. Optional for an older server;
+   * `signInMethod` stays for older builds and the deletion's re-check.
+   */
+  signInMethods: z.array(signInMethod).optional(),
   memberSince: z.iso.datetime(),
   accountStatus,
   /**

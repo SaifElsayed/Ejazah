@@ -93,7 +93,12 @@ export class UsersRepository {
         createdAt: true,
         deletionRequestedAt: true,
         roles: { select: { role: true } },
-        authIdentities: { select: { provider: true } },
+        // R2 T210: in link order, as `signInMethods` names them (by `auth_identities`' `user_id`
+        // index; the id, time-ordered, breaks a tie).
+        authIdentities: {
+          select: { provider: true },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        },
         termsAcceptances: { where: { termsVersion }, select: { id: true }, take: 1 },
         teacherProfile: {
           select: {

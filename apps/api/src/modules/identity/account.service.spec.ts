@@ -46,6 +46,7 @@ describe('me', () => {
       preferredLanguage: 'ar',
       timezone: 'Africa/Cairo',
       signInMethod: 'email',
+      signInMethods: ['email'],
       memberSince: user?.createdAt.toISOString(),
       accountStatus: 'active',
       landing: 'student_home',
@@ -64,6 +65,69 @@ describe('me', () => {
         signInMethod: provider,
       });
     }
+  });
+
+  // R2 T210 (the owner's Q1 (أ) of 2026-12-13; Saif's PR #172 follow-up 8): every way the account
+  // signs in, the password first when one is stored, then each linked provider once, in link order.
+  describe('signInMethods (R2 T210)', () => {
+    const google = () => ({ provider: 'google' as const, subject: uniqueSubject() });
+
+    it('answers a password account with a linked Google as email, then google', async () => {
+      const { userId } = await createAccount(database, { passwordHash: 'x', provider: google() });
+      const me = await identity.account.me(userId);
+      expect(me.signInMethods).toEqual(['email', 'google']);
+      expect(me.signInMethod).toBe('email');
+    });
+
+    it('answers a Google-only account as google alone', async () => {
+      const { userId } = await createAccount(database, { provider: google() });
+      const me = await identity.account.me(userId);
+      expect(me.signInMethods).toEqual(['google']);
+      expect(me.signInMethod).toBe('google');
+    });
+
+    it('answers a password-only account as email alone', async () => {
+      const { userId } = await createAccount(database, { passwordHash: 'x' });
+      const me = await identity.account.me(userId);
+      expect(me.signInMethods).toEqual(['email']);
+      expect(me.signInMethod).toBe('email');
+    });
+
+    it('answers each caller its own methods only, a teacher as a student', async () => {
+      const linked = await createAccount(database, { passwordHash: 'x', provider: google() });
+      const googleOnly = await createAccount(database, { provider: google() });
+      const teacher = await createAccount(database, {
+        role: 'teacher',
+        provider: { provider: 'apple', subject: uniqueSubject() },
+      });
+      const [first, second, third] = await Promise.all([
+        identity.account.me(linked.userId),
+        identity.account.me(googleOnly.userId),
+        identity.account.me(teacher.userId),
+      ]);
+      expect(first.signInMethods).toEqual(['email', 'google']);
+      expect(second.signInMethods).toEqual(['google']);
+      expect(third.signInMethods).toEqual(['apple']);
+    });
+
+    it('names the providers in the order they were linked', async () => {
+      const { userId } = await createAccount(database, {
+        passwordHash: 'x',
+        provider: { provider: 'apple', subject: uniqueSubject() },
+      });
+      await rows().linkIdentity(userId, 'google', uniqueSubject());
+      expect((await identity.account.me(userId)).signInMethods).toEqual([
+        'email',
+        'apple',
+        'google',
+      ]);
+    });
+
+    it('names a provider linked twice once', async () => {
+      const { userId } = await createAccount(database, { provider: google() });
+      await rows().linkIdentity(userId, 'google', uniqueSubject());
+      expect((await identity.account.me(userId)).signInMethods).toEqual(['google']);
+    });
   });
 
   it('answers the photo as a signed link that lapses, never the storage key itself', async () => {

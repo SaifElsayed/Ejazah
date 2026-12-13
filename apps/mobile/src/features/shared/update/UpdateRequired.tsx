@@ -5,13 +5,15 @@
 // (Arabic first): «حدّث التطبيق», why, and one button opening the app's page on Google Play. The
 // first release is Android only: on iOS the same screen carries no button (its store link waits for
 // the iOS release).
+// R2 T210 (frame «حدّث التطبيق»): rebuilt from its frame: the icon, the title as the page's heading
+// and why, with «حدّث التطبيق» at the foot, full width (as the deletion's landing draws its own).
 import * as Linking from 'expo-linking';
 import { Platform, View } from 'react-native';
 
-import { EmptyState } from '../../../design/primitives';
-import { useTheme } from '../../../design/theme';
+import { ActionBar, Button, IconTile, PageIntro } from '../../../design/primitives';
 import { tokens } from '../../../design/tokens';
 import { useT } from '../../../i18n';
+import { StackScreen } from '../screen';
 
 /** The app's package on Google Play (`apps/mobile/app.json`'s `android.package`). */
 const PLAY_PACKAGE = 'com.ijazah.app';
@@ -26,26 +28,21 @@ function openPlayStore(): void {
 
 export function UpdateRequired() {
   const t = useT();
-  const { color } = useTheme();
-  const action =
-    Platform.OS === 'android'
-      ? { label: t('common.update.action'), onPress: openPlayStore }
-      : undefined;
   return (
-    <View
-      style={{
-        flex: 1,
-        justifyContent: 'center',
-        paddingHorizontal: tokens.layout.gutter,
-        backgroundColor: color.bg,
-      }}
+    <StackScreen
+      header={<View style={{ height: tokens.space['6'] }} />}
+      {...(Platform.OS === 'android'
+        ? {
+            footer: (
+              <ActionBar>
+                <Button label={t('common.update.action')} layout="block" onPress={openPlayStore} />
+              </ActionBar>
+            ),
+          }
+        : {})}
     >
-      <EmptyState
-        icon={{ name: 'download' }}
-        title={t('common.update.title')}
-        text={t('common.update.body')}
-        {...(action === undefined ? {} : { action })}
-      />
-    </View>
+      <IconTile icon={{ name: 'download' }} tone="neutral" size="xl" />
+      <PageIntro title={t('common.update.title')} lede={t('common.update.body')} />
+    </StackScreen>
   );
 }

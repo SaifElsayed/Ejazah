@@ -7,22 +7,30 @@
 // R3 T185: the privacy policy's row, right after the Terms'.
 // T201 (SRS DEC-135; FR-AUTH-5, FR-LOC-3, NFR-USE-3; FR-131 as amended): «اللغة» names the choice
 // and opens «اختيار اللغة»; «المظهر» names its own and opens «اختيار المظهر», both sheets.
+// R2 T210 (SRS DEC-134; FR-202 as amended; frame «حسابي»): the settings take the frame's groups:
+// «الحساب» (the role's rows, then «إعدادات الحساب», where the sign-in methods, the birth date, the
+// gender and the deletion went), «التطبيق» (the language, the appearance, the zone), «المساعدة»
+// («تواصل مع الدعم», a mail to the support address, the Terms and the privacy policy), then
+// «تسجيل الخروج» behind its sheet.
 import type { MeOutput } from '@ijazah/contracts';
 import { cityOf } from '@ijazah/time/cities';
 import { router } from 'expo-router';
 import { type ReactNode, useState } from 'react';
 import { View } from 'react-native';
 
-import { Icon, List, ListRow, Skeleton } from '../../../../design/primitives';
+import { Banner, Icon, List, ListRow, Skeleton } from '../../../../design/primitives';
 import { useAppearance } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useLocale, useT } from '../../../../i18n';
 import { deviceTimeZone } from '../../../../lib/time-zone';
 import { useAccountActions } from '../hooks';
+import { useWriteToSupport } from '../support';
 import { APPEARANCE_NAME, AppearanceSheet } from './AppearanceSheet';
 import { LanguageSheet, useLanguageChoiceName } from './LanguageSheet';
+import { SignOutSheet } from './SignOutSheet';
 
-const PROVIDER: Readonly<Record<MeOutput['signInMethod'], MessageKey>> = {
+/** Each sign-in method's name (FR-123). */
+export const PROVIDER: Readonly<Record<MeOutput['signInMethod'], MessageKey>> = {
   google: 'account.providers.google',
   apple: 'account.providers.apple',
   email: 'account.providers.email',
@@ -30,24 +38,39 @@ const PROVIDER: Readonly<Record<MeOutput['signInMethod'], MessageKey>> = {
 
 export function AccountSettings({
   me,
-  leading,
+  accountRows,
+  settingsRoute,
 }: {
   readonly me: MeOutput;
-  /** A row the role draws first in the first list. */
-  readonly leading?: ReactNode;
+  /** The rows the role draws first under «الحساب». */
+  readonly accountRows?: ReactNode;
+  /** The role's route to «إعدادات الحساب». */
+  readonly settingsRoute?: string;
 }) {
   const t = useT();
   const locale = useLocale();
   const actions = useAccountActions();
+  const support = useWriteToSupport();
   const city = cityOf(me.timezone, locale) ?? me.timezone;
   const chevron = <Icon name="chevron-right" size="sm" tone="subtle" />;
   const languageName = useLanguageChoiceName();
   const appearance = useAppearance();
-  const [sheet, setSheet] = useState<'language' | 'appearance' | null>(null);
+  const [sheet, setSheet] = useState<'language' | 'appearance' | 'signOut' | null>(null);
   return (
     <>
-      <List>
-        {leading}
+      {accountRows === undefined && settingsRoute === undefined ? null : (
+        <List header={t('account.groups.account')}>
+          {accountRows}
+          {settingsRoute === undefined ? null : (
+            <ListRow
+              label={t('account.settings.title')}
+              trailing={chevron}
+              onPress={() => router.push(settingsRoute)}
+            />
+          )}
+        </List>
+      )}
+      <List header={t('account.groups.app')}>
         <ListRow
           label={t('account.language')}
           value={languageName}
@@ -69,11 +92,11 @@ export function AccountSettings({
           onPress={() => router.push('/time-zone')}
         />
       </List>
-      <List>
-        <ListRow label={t('account.signInMethod')} value={t(PROVIDER[me.signInMethod])} />
+      <List header={t('account.groups.help')}>
         <ListRow
-          label={t('account.gender')}
-          value={t(me.gender === 'female' ? 'account.genders.female' : 'account.genders.male')}
+          label={t('account.restricted.contactSupport')}
+          trailing={chevron}
+          onPress={support.write}
         />
         <ListRow
           label={t('account.terms')}
@@ -86,12 +109,29 @@ export function AccountSettings({
           onPress={() => router.push('/privacy')}
         />
       </List>
+      {support.failure === null ? null : (
+        <Banner icon={{ name: 'alert-circle' }} tone="danger">
+          {t(support.failure.key, support.failure.values)}
+        </Banner>
+      )}
+      <List>
+        <ListRow
+          label={t('account.signOut')}
+          leading={<Icon name="log-out" tone="muted" />}
+          onPress={() => setSheet('signOut')}
+        />
+      </List>
       <LanguageSheet
         open={sheet === 'language'}
         onClose={() => setSheet(null)}
         onChoose={(choice) => void actions.setLanguage(choice).catch(() => undefined)}
       />
       <AppearanceSheet open={sheet === 'appearance'} onClose={() => setSheet(null)} />
+      <SignOutSheet
+        open={sheet === 'signOut'}
+        method={me.signInMethod}
+        onClose={() => setSheet(null)}
+      />
     </>
   );
 }

@@ -20,7 +20,6 @@
 // T098 as amended (R1 T206; SRS DEC-136): the ban and stop screens carry no «حذف الحساب»: a ban can
 // be lifted at any time, and the web deletion page (FR-AUTH-15) stays the way out.
 import type { MeOutput } from '@ijazah/contracts';
-import * as Linking from 'expo-linking';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -38,10 +37,10 @@ import {
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
-import { useApi } from '../../../../lib/api';
-import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
+import type { ErrorMessage } from '../../../../lib/error-message';
 import { StackScreen } from '../../screen';
 import { NotLoaded } from '../../states';
+import { useWriteToSupport } from '../support';
 import { AccountLoading } from './AccountSettings';
 import { SignOutSheet } from './SignOutSheet';
 
@@ -188,24 +187,6 @@ export function BannedSignedOut() {
       {support.failure === null ? null : <SupportFailed failure={support.failure} />}
     </StackScreen>
   );
-}
-
-/** «تواصل مع الدعم»: a mail to the support address the public configuration serves (FR-145). */
-function useWriteToSupport() {
-  const { client } = useApi();
-  const [failure, setFailure] = useState<ErrorMessage | null>(null);
-
-  async function writeToSupport(): Promise<void> {
-    setFailure(null);
-    try {
-      const { supportEmail } = await client.publicConfig();
-      await Linking.openURL(`mailto:${supportEmail}`);
-    } catch (caught: unknown) {
-      setFailure(genericErrorKey(caught, 'common.state.actionError'));
-    }
-  }
-
-  return { failure, write: () => void writeToSupport() };
 }
 
 function ContactSupport({ onPress }: { readonly onPress: () => void }) {

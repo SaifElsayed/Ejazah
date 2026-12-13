@@ -131,6 +131,16 @@
     "timeZone": "Time zone",
     "timeZoneFromDevice": "{city} · from the device",
     "title": "Account",
+    "groups": {
+      "account": "Account",
+      "app": "App",
+      "help": "Help"
+    },
+    "settings": {
+      "title": "Account settings",
+      "birthDate": "Date of birth",
+      "lockedNote": "To change your date of birth or gender, contact support."
+    },
     "verifyIdentity": {
       "banner": {
         "strong": "You cannot book a new package until we review the document.",
@@ -1409,6 +1419,10 @@
         "text": "Every teacher who joins and whom you can study with appears here.",
         "title": "No teachers available to you yet"
       },
+      "noTeachersNow": {
+        "title": "No teachers are available now",
+        "text": "We keep adding new teachers, so come back later."
+      },
       "search": {
         "a11y": {
           "clear": "Clear search"
@@ -1600,6 +1614,7 @@
       "lockedHint": "To change it, contact support.",
       "name": "Display name",
       "nameHint": "Your teachers see it. Your name on the ijazah is entered once, at the first ijazah request.",
+      "nameSeen": "Your teachers see it.",
       "save": "Save",
       "title": "Profile"
     },

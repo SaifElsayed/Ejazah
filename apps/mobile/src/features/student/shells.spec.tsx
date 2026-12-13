@@ -48,15 +48,18 @@ describe('StudentHomeEmpty', () => {
 });
 
 describe('DiscoveryNoTeachers', () => {
-  it('says no teacher is available yet, with no search and no filter', async () => {
+  // R2 T210 (frame «استكشف: لا يوجد معلمون»): the frame's words.
+  it('says no teacher is available now, with no search and no filter', async () => {
     await inBothDirections(
       () => <DiscoveryNoTeachers />,
       (_rendered, direction) => {
         expect(screen.getByText(said(direction, 'student.discovery.title'))).toBeTruthy();
         expect(
-          screen.getByText(said(direction, 'student.discovery.noTeachers.title')),
+          screen.getByText(said(direction, 'student.discovery.noTeachersNow.title')),
         ).toBeTruthy();
-        expect(screen.getByText(said(direction, 'student.discovery.noTeachers.text'))).toBeTruthy();
+        expect(
+          screen.getByText(said(direction, 'student.discovery.noTeachersNow.text')),
+        ).toBeTruthy();
         expect(screen.queryByRole('search')).toBeNull();
       },
     );
