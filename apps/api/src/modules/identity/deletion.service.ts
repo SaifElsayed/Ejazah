@@ -59,10 +59,11 @@
 //   the one order, as `placeHold` and the restore take it), then asks the `OngoingEnrollments` port
 //   on its transaction (booking's count, bound in `main.ts` as `FileHold` is): while the person has
 //   an enrollment `pending_payment` or `confirmed`, or one closed by their own ban or revocation
-//   whose slot is still held, the deletion is refused `CONFLICT` `active_enrollments`, naming no
-//   count, with one info line of ids and the reason, and nothing is written (the key's claim rolls
-//   back with the transaction, so a retry after the enrollments end deletes). On the web the code
-//   was spent before the refusal (N5).
+//   whose slot is still held, the deletion is refused `CONFLICT` `active_enrollments`, naming the
+//   count (R1 T206, the owner's Q5 (a): `{ path: 'count', code: '<n>' }` beside the cause, a
+//   whole number as text; the same for the requests below), with one info line of ids and the
+//   reason, and nothing is written (the key's claim rolls back with the transaction, so a retry
+//   after the enrollments end deletes). On the web the code was spent before the refusal (N5).
 // - AN ADMINISTRATOR'S DELETION (T081; FR-512; SRS FR-ADMIN-22; the notes under T081, Q-O2 (a),
 //   N6, Q-R13 (a)). `users.delete` runs the same erasure on the administrator kind's transaction,
 //   keyed there (`runOn`), without the re-authentication and without T080's count, the account's
@@ -188,13 +189,14 @@ export interface FileHold {
 }
 
 /**
- * Whether an account has an ongoing enrollment, asked on the deletion's transaction after the
- * account's lock (T080 of specs/004-sessions, FR-511; the note under T080, Q-R11 (a), N4): booking's
+ * How many ongoing enrollments an account has (R1 T206: the refusal names it), asked on the
+ * deletion's transaction after the account's lock (T080 of specs/004-sessions, FR-511; the note
+ * under T080, Q-R11 (a), N4): booking's
  * `createOngoingEnrollments`, bound in `main.ts` as `FileHold` is, since identity importing booking
  * would close a cycle (ARCHITECTURE §4, the twelfth dependency handed in against the arrows).
  */
 export interface OngoingEnrollments {
-  hasOngoing(tx: Transaction, userId: string): Promise<boolean>;
+  count(tx: Transaction, userId: string): Promise<number>;
   /**
    * 005:T031 (FR-630; R-414; the note under T031): whether the account has an enrollment
    * `pending_payment` or `confirmed` (one paused by a suspension is `confirmed`), as student or
@@ -587,25 +589,32 @@ export class DeletionService {
    * undecided ijazah request; asked under the account's lock its caller holds.
    */
   async #refuseOpenMatterOwn(tx: Transaction, userId: string): Promise<void> {
-    if (await this.#dependencies.ongoingEnrollments.hasOngoing(tx, userId)) {
-      throw this.#refusedOwn(userId, 'active_enrollments');
-    }
+    const ongoing = await this.#dependencies.ongoingEnrollments.count(tx, userId);
+    if (ongoing > 0) throw this.#refusedOwn(userId, 'active_enrollments', ongoing);
     // 005:T031: a teacher's undecided ijazah requests, after T080's count (none for a student).
-    if ((await this.#dependencies.openIjazahRequests.count(tx, userId)) > 0) {
-      throw this.#refusedOwn(userId, 'pending_ijazah_requests');
-    }
+    const requests = await this.#dependencies.openIjazahRequests.count(tx, userId);
+    if (requests > 0) throw this.#refusedOwn(userId, 'pending_ijazah_requests', requests);
   }
 
   /**
-   * T080: the refusal, after its one info line of ids and the reason; no count (Q-J (a)). 005:T031:
-   * the same shape for a teacher's undecided ijazah requests.
+   * T080: the refusal, after its one info line of ids and the reason. 005:T031: the same shape for a
+   * teacher's undecided ijazah requests. R1 T206 (the owner's Q5 (a) of 2026-12-13, replacing
+   * Q-J (a)'s «no count»): the count beside the cause, a whole number written as text.
    */
   #refusedOwn(
     userId: string,
     cause: Extract<OpenMatterCause, 'active_enrollments' | 'pending_ijazah_requests'>,
+    count: number,
   ): DomainError {
     this.#dependencies.log.info({ userId, reason: cause }, 'An account deletion was refused');
-    return conflictOf(cause);
+    return markRefusalLogged(
+      new DomainError('CONFLICT', undefined, {
+        details: [
+          { path: 'cause', code: cause },
+          { path: 'count', code: String(count) },
+        ],
+      }),
+    );
   }
 
   /**

@@ -441,10 +441,14 @@ describe('POST /delete-account/confirm: the code step (FR-141, FR-143, FR-145)',
 
   // T080 of specs/004-sessions (FR-511; the note under T080, N5): the deletion refused for an
   // ongoing enrollment, after the right code was spent, renders the refusal: the line's words and
-  // the support address, no count, neither the done page nor the code step.
+  // the support address, no count, neither the done page nor the code step. R1 T206 (the owner's
+  // Q5 (a)): the refusal carries the count beside the cause; the page's words need none.
   const activeEnrollments = () =>
     new DomainError('CONFLICT', undefined, {
-      details: [{ path: 'cause', code: 'active_enrollments' }],
+      details: [
+        { path: 'cause', code: 'active_enrollments' },
+        { path: 'count', code: '2' },
+      ],
     });
 
   it('renders the refusal of an ongoing enrollment: the words and the support address, no count (T080)', async () => {
@@ -484,7 +488,10 @@ describe('POST /delete-account/confirm: the code step (FR-141, FR-143, FR-145)',
   // and the support address, never the ongoing enrollment's.
   const pendingRequests = () =>
     new DomainError('CONFLICT', undefined, {
-      details: [{ path: 'cause', code: 'pending_ijazah_requests' }],
+      details: [
+        { path: 'cause', code: 'pending_ijazah_requests' },
+        { path: 'count', code: '2' },
+      ],
     });
 
   it.each([

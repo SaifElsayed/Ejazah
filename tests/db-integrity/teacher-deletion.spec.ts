@@ -556,7 +556,7 @@ describe('the race: a direct end committed between the deletion’s two reads (F
     const ports = bound();
     const raced: Ports = {
       ongoingEnrollments: {
-        hasOngoing: ports.ongoingEnrollments.hasOngoing,
+        count: ports.ongoingEnrollments.count,
         live: async (tx, userId) => {
           const answer = await ports.ongoingEnrollments.live(tx, userId);
           await afterFirstRead();

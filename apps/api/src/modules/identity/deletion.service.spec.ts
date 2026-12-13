@@ -746,13 +746,41 @@ describe('the web: confirmWebDeletion (FR-143)', () => {
 // Q-R10 (a), Q-R11 (a), N4, N5): the person's own deletion, in the app and on the web, takes the
 // account's lock first, then asks booking's count through the `OngoingEnrollments` port on its own
 // transaction; while it answers an ongoing enrollment the deletion is refused `CONFLICT`
-// `active_enrollments`, naming no count, with one info line of ids and the reason, and nothing is
-// written: the key's claim rolls back with it, so the same key deletes once the enrollments end.
-// What the count counts is the db-integrity probe's (`tests/db-integrity/deletion-ongoing.spec.ts`).
+// `active_enrollments` with one info line of ids and the reason, and nothing is written: the key's
+// claim rolls back with it, so the same key deletes once the enrollments end. R1 T206 (the owner's
+// Q5 (a) of 2026-12-13): the refusal names the count, `{ path: 'count', code: '<n>' }`, beside the
+// cause. What the count counts is the db-integrity probe's (`tests/db-integrity/deletion-ongoing.spec.ts`).
 describe('a deletion refused with an ongoing enrollment (T080, FR-511)', () => {
   const ongoingRefusal = expect.objectContaining({
     code: 'CONFLICT',
-    details: [{ path: 'cause', code: 'active_enrollments' }],
+    details: [
+      { path: 'cause', code: 'active_enrollments' },
+      { path: 'count', code: '1' },
+    ],
+  });
+
+  // R1 T206 (Q5 (a)): the count booking answers, a whole number as text, in the app and on the web.
+  it('names the count booking answers, a whole number as text, in the app and on the web', async () => {
+    const caller = await emailAccount();
+    spec.ongoing.answer = async () => 3;
+    const counted = expect.objectContaining({
+      code: 'CONFLICT',
+      details: [
+        { path: 'cause', code: 'active_enrollments' },
+        { path: 'count', code: '3' },
+      ],
+    });
+    await expect(deleteWith(caller.userId, byPassword())).rejects.toEqual(counted);
+    await spec.deletion.requestWebCode(caller.email);
+    await vi.waitFor(() =>
+      expect(codeMailedTo(spec.identity.mails(), caller.email)).toMatch(/^\d{6}$/),
+    );
+    const code = codeMailedTo(spec.identity.mails(), caller.email);
+    await expect(spec.deletion.confirmWebDeletion(caller.email, code)).rejects.toEqual(counted);
+    expect(spec.infos).toEqual([
+      { userId: caller.userId, reason: 'active_enrollments' },
+      { userId: caller.userId, reason: 'active_enrollments' },
+    ]);
   });
 
   it('account.delete: refused CONFLICT active_enrollments, nothing written, no work after the commit, one info line', async () => {
@@ -790,7 +818,7 @@ describe('a deletion refused with an ongoing enrollment (T080, FR-511)', () => {
     spec.ongoing.answer = async (tx, userId) => {
       asked.push(tx);
       lockedWhenAsked.push(await rowLockedElsewhere(userId));
-      return false;
+      return 0;
     };
     let erasedOn: unknown;
     spec.consequences.subscribe(async (tx) => {
@@ -1026,9 +1054,27 @@ describe('an administrator’s deletion (T081, FR-512)', () => {
 // `CONFLICT` with its cause, writes nothing and logs one info line of ids and the cause. An
 // administrator's deletion of a student asks none of them.
 describe('a teacher’s own deletion waits for their ijazah requests (005:T031, FR-630)', () => {
+  // R1 T206 (the owner's Q5 (a) of 2026-12-13): the refusal names the count beside the cause.
   const requestsRefusal = expect.objectContaining({
     code: 'CONFLICT',
-    details: [{ path: 'cause', code: 'pending_ijazah_requests' }],
+    details: [
+      { path: 'cause', code: 'pending_ijazah_requests' },
+      { path: 'count', code: '1' },
+    ],
+  });
+
+  it('names the count certification answers, a whole number as text', async () => {
+    const caller = await emailAccount('teacher');
+    spec.open.requestsAnswer = async () => 2;
+    await expect(deleteWith(caller.userId, byPassword())).rejects.toEqual(
+      expect.objectContaining({
+        code: 'CONFLICT',
+        details: [
+          { path: 'cause', code: 'pending_ijazah_requests' },
+          { path: 'count', code: '2' },
+        ],
+      }),
+    );
   });
 
   it('account.delete: refused CONFLICT pending_ijazah_requests, nothing written, no work after the commit, one info line', async () => {
@@ -1096,7 +1142,12 @@ describe('a teacher’s own deletion waits for their ijazah requests (005:T031, 
     spec.ongoing.people.add(caller.userId);
     spec.open.requests.add(caller.userId);
     await expect(deleteWith(caller.userId, byPassword())).rejects.toEqual(
-      expect.objectContaining({ details: [{ path: 'cause', code: 'active_enrollments' }] }),
+      expect.objectContaining({
+        details: [
+          { path: 'cause', code: 'active_enrollments' },
+          { path: 'count', code: '1' },
+        ],
+      }),
     );
     expect(spec.events).not.toContain('requests-asked');
   });

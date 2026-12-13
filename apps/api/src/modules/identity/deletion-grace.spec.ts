@@ -240,7 +240,10 @@ describe('the erasure at the end of the grace (R1 T206) ⚠️ automatic and fin
 
     await expect(spec.deletion.eraseDue(caller.userId)).rejects.toMatchObject({
       code: 'CONFLICT',
-      details: [{ path: 'cause', code: 'active_enrollments' }],
+      details: [
+        { path: 'cause', code: 'active_enrollments' },
+        { path: 'count', code: '1' },
+      ],
     });
     expect(await rows().deletedUser(caller.userId)).toMatchObject({ deletedAt: null });
     expect(await rows().deletionRequestedAt(caller.userId)).not.toBeNull();
@@ -254,7 +257,10 @@ describe('the refusal while an enrollment is ongoing is unchanged (R1 T206)', ()
     spec.ongoing.people.add(caller.userId);
     await expect(closeAccount(caller.userId)).rejects.toMatchObject({
       code: 'CONFLICT',
-      details: [{ path: 'cause', code: 'active_enrollments' }],
+      details: [
+        { path: 'cause', code: 'active_enrollments' },
+        { path: 'count', code: '1' },
+      ],
     });
     expect(await rows().deletionRequestedAt(caller.userId)).toBeNull();
     const sessions = await rows().sessions(caller.userId);
