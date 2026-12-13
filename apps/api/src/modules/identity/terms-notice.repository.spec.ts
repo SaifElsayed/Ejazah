@@ -16,7 +16,7 @@ import { addHours } from '@ijazah/time';
 import { afterAll, describe, expect, it } from 'vitest';
 
 import { transactionTimestamp } from '../../platform/db/db-clock.js';
-import { closeDatabase } from '../../platform/db/prisma.repository.js';
+import { closeDatabase, type Transaction } from '../../platform/db/prisma.repository.js';
 import { drawRowId } from '../../platform/db/row-id.js';
 import { createAccount, openSpecDatabase, rowsOf } from './__fixtures__/identity.js';
 import { TermsNoticeRepository, termsNoticeOutlook } from './terms-notice.repository.js';
@@ -25,6 +25,14 @@ const database = openSpecDatabase();
 afterAll(() => closeDatabase(database));
 
 const repository = new TermsNoticeRepository(database);
+
+/**
+ * PR #172 r3, Minor 11: a count over the whole `users` table, read before and after this spec's own
+ * change, on one REPEATABLE READ transaction, so another spec file's account, claim or ban committed in
+ * between is invisible and the exact difference is this spec's alone.
+ */
+const isolated = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
+  database.$transaction(work, { isolationLevel: 'RepeatableRead' });
 
 /** A version no other spec's account accepted or was mailed for. */
 const freshVersion = () => `spec-${randomUUID().slice(0, 8)}`;
@@ -150,9 +158,13 @@ describe('the claim that makes the notice once (R1 T205 as amended)', () => {
   it('counts today’s notice mails, a claim among them', async () => {
     const version = freshVersion();
     const { due } = await accounts(version);
-    const before = await repository.mailedToday();
-    await repository.claim(due[0] as string, version);
-    expect(await repository.mailedToday()).toBe(before + 1);
+    const { before, after } = await isolated(async (tx) => {
+      const own = new TermsNoticeRepository(tx);
+      const before = await own.mailedToday();
+      await own.claim(due[0] as string, version);
+      return { before, after: await own.mailedToday() };
+    });
+    expect(after).toBe(before + 1);
   });
 });
 
@@ -165,9 +177,11 @@ describe('the panel’s outlook of a version’s notice (R1 T205 as amended)', (
     const effectiveOn = addHours(now, 3 * 24 + 12);
     const hourOn = new Date(addHours(now, 1));
     const asked = { version, effectiveOn, schedule: '20 * * * *' };
-    const before = await termsNoticeOutlook(database, asked);
-    await repository.claim(due[0] as string, version);
-    const after = await termsNoticeOutlook(database, asked);
+    const { before, after } = await isolated(async (tx) => {
+      const before = await termsNoticeOutlook(tx, asked);
+      await new TermsNoticeRepository(tx).claim(due[0] as string, version);
+      return { before, after: await termsNoticeOutlook(tx, asked) };
+    });
     // The fresh version's only mails are this spec's: its one earlier "mailed" account and its claim.
     expect([before.mailed, after.mailed]).toEqual([1, 2]);
     expect(after.toMail).toBe(before.toMail - 1);
@@ -184,12 +198,14 @@ describe('the panel’s outlook of a version’s notice (R1 T205 as amended)', (
     const version = freshVersion();
     const { userId } = await createAccount(database, { accountStatus: 'verification_required' });
     const asked = { version, effectiveOn: '2030-01-01T00:00:00Z', schedule: '20 * * * *' };
-    const underReview = await termsNoticeOutlook(database, asked);
-    await database.user.update({
-      where: { id: userId },
-      data: { accountStatus: 'banned', bannedAt: new Date() },
+    const { underReview, banned } = await isolated(async (tx) => {
+      const underReview = await termsNoticeOutlook(tx, asked);
+      await tx.user.update({
+        where: { id: userId },
+        data: { accountStatus: 'banned', bannedAt: new Date() },
+      });
+      return { underReview, banned: await termsNoticeOutlook(tx, asked) };
     });
-    const banned = await termsNoticeOutlook(database, asked);
     expect(banned.toMail).toBe(underReview.toMail - 1);
   });
 
