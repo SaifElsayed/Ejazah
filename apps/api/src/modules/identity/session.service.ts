@@ -4,10 +4,9 @@
 // under `ijazah:access-token:v1`, the expiry an instant in canonical UTC (`session_access_ttl_minutes`
 // after issue or refresh). It is a pointer, never a claim set: `resolveUserSession` checks the
 // signature and the expiry, then reads the row and the account's standing in one query on every
-// request (data-model §6), so a revocation or a suspension shows at once. R1 T205 (SRS DEC-135,
-// DEC-143; FR-AUTH-11, FR-AUTH-12 as amended): the same read says whether the person accepted the
-// Terms' version in force (`terms_version`, read first); while not, the session carries it as
-// `termsToAccept`, and the caller kinds admit nothing but their list (surfaces/procedures.ts).
+// request (data-model §6), so a revocation or a suspension shows at once. R1 T205 as amended (the
+// owner's Q1 (a) of 2026-12-13): a new Terms version locks nothing, so the resolver reads neither
+// `terms_version` nor an acceptance (`account.me` says what is to accept).
 // R1 T206 (SRS DEC-136; FR-AUTH-14 as amended): the same read gives the pending deletion's instant;
 // while it is set the session carries `pendingDeletion` with the instant the sweep may erase the
 // account from (`account_deletion_grace_days` after it, read only then), and the kinds admit the
@@ -39,7 +38,6 @@ import type { Database, Transaction } from '../../platform/db/prisma.repository.
 import { transactionsOver } from '../../platform/db/transaction.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import { generateSecretToken } from '../../platform/guards/identifiers.js';
-import { TERMS_VERSION_SETTING } from '../../platform/settings/keys.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { AccountsRepository, type AccountStanding } from './identity.repository.js';
 import { DELETION_GRACE_SETTING, erasesAtOf } from './pending-deletion.repository.js';
@@ -50,8 +48,6 @@ export const REFRESH_TTL_SETTING = 'session_refresh_ttl_days';
 export const REFRESH_GRACE_SETTING = 'session_refresh_grace_seconds';
 
 const positiveWhole = z.int().positive();
-/** R1 T205: the `terms_version` setting, as `account.me` reads it. */
-const termsInForce = z.string().min(1);
 const ACCESS_VERSION = 'v1';
 
 /** What the identity services share. */
@@ -92,8 +88,6 @@ export interface ResolvedUserSession {
     readonly payoutVerified: boolean;
     readonly applicationStatus: 'in_review' | 'needs_document' | 'rejected' | 'banned' | 'approved';
   };
-  /** R1 T205: the Terms' version in force while it is not accepted; absent once it is. */
-  readonly termsToAccept?: { readonly version: string };
   /** R1 T206: a confirmed deletion waiting for its erasure, from this instant on; absent otherwise. */
   readonly pendingDeletion?: { readonly erasesAt: string };
   /**
@@ -228,8 +222,7 @@ export class SessionService {
     const now = this.#now();
     const expiresAt = new Date(expiry);
     if (Number.isNaN(expiresAt.getTime()) || expiresAt <= now) return null;
-    const terms = await this.#settings.read(TERMS_VERSION_SETTING, termsInForce);
-    const row = await this.#sessions.readLive(sessionId, now, terms);
+    const row = await this.#sessions.readLive(sessionId, now);
     if (row === null || row.role === null) return null;
     const teacher =
       row.role === 'teacher' && row.teacher !== null && row.teacher.applicationStatus !== null
@@ -247,7 +240,6 @@ export class SessionService {
       preferredLanguage: row.preferredLanguage,
       accountStatus: row.accountStatus,
       ...(teacher === undefined ? {} : { teacher }),
-      ...(row.acceptedTerms ? {} : { termsToAccept: { version: terms } }),
       ...(row.deletionRequestedAt === null
         ? {}
         : { pendingDeletion: await this.#pendingDeletion(row.deletionRequestedAt) }),

@@ -3,9 +3,7 @@
 // refresh token's hash names, the conditional rotation and revocation, and the one read a request's
 // session resolution makes (data-model §6). T094 keeps every hash a rotation retires in
 // `user_session_retired_tokens`, written in the rotation's own transaction, and finds the session
-// any of them names. Queries only; the service decides what a token means. R1 T205: the same read
-// says whether the person holds an acceptance of the Terms' version it is given, by the acceptances'
-// foreign-key index, so the lock costs the request no second statement. A session is a
+// any of them names. Queries only; the service decides what a token means. A session is a
 // credential, deleted outright: the application role keeps DELETE on both tables (ERD §2,
 // data-model.md §2), and a session's retired hashes go with it (ON DELETE CASCADE).
 import type { Database, Transaction } from '../../platform/db/prisma.repository.js';
@@ -40,8 +38,6 @@ export interface LiveSessionRow {
   readonly gender: 'male' | 'female';
   readonly preferredLanguage: 'ar' | 'en';
   readonly accountStatus: 'active' | 'suspended' | 'verification_required' | 'banned';
-  /** R1 T205: whether an acceptance of the Terms' version `readLive` was given exists. */
-  readonly acceptedTerms: boolean;
   /** R1 T206: the pending deletion's instant; null when none is pending. */
   readonly deletionRequestedAt: Date | null;
   readonly role: 'student' | 'teacher' | null;
@@ -168,14 +164,10 @@ export class UserSessionsRepository {
 
   /**
    * The one read of a request (data-model §6): the session not revoked and not expired at `now`,
-   * its live person, the one role, for a teacher the profile's standing, and whether the person
-   * accepted `termsVersion` (R1 T205). Null when the session or its person is gone.
+   * its live person, the one role, for a teacher the profile's standing. Null when the session or
+   * its person is gone.
    */
-  async readLive(
-    sessionId: string,
-    now: Date,
-    termsVersion: string,
-  ): Promise<LiveSessionRow | null> {
+  async readLive(sessionId: string, now: Date): Promise<LiveSessionRow | null> {
     const row = await this.#database.userSession.findFirst({
       where: {
         id: sessionId,
@@ -197,7 +189,6 @@ export class UserSessionsRepository {
             teacherProfile: {
               select: { verificationStatus: true, payoutVerifiedAt: true, applicationStatus: true },
             },
-            termsAcceptances: { where: { termsVersion }, select: { id: true }, take: 1 },
           },
         },
       },
@@ -209,7 +200,6 @@ export class UserSessionsRepository {
       gender: row.user.gender,
       preferredLanguage: row.user.preferredLanguage,
       accountStatus: row.user.accountStatus,
-      acceptedTerms: row.user.termsAcceptances.length > 0,
       deletionRequestedAt: row.user.deletionRequestedAt,
       role: row.user.roles[0]?.role ?? null,
       teacher: row.user.teacherProfile,

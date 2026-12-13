@@ -3,11 +3,11 @@
 // Terms notice's queries on identity's tables, for the sweep (`terms-notice.sweep.ts`) and the panel's
 // outlook (`settings.list`'s `termsNotice`, through `index.ts`).
 //
-// DUE. A live account (`deleted_at` null), `active` (never a banned or stopped one, nor a gender
-// review's `verification_required`: the narrow reading of «each active account»), with no deletion
-// pending (`deletion_requested_at` null, never in its grace), an address, no acceptance of the
-// version (so a person who signed up after the raise, accepting the version in force, is never
-// mailed) and not already mailed for it. One predicate, `DUE`, for the page, the claim and the count.
+// DUE. A live account (`deleted_at` null), neither banned nor stopped (`suspended`), so any other
+// standing is mailed, a gender review's `verification_required` among them (lane D4's Q-e, the
+// reviewer's exclusion list), with no deletion pending (`deletion_requested_at` null, never in its
+// grace), an address, no acceptance of the version (so a person who signed up after the raise,
+// accepting the version in force, is never mailed) and not already mailed for it. One predicate, `DUE`, for the page, the claim and the count.
 //
 // THE CLAIM. One conditional UPDATE of the account's row writes the version and `now()` to the
 // millisecond (the database's clock, read back exactly as a JS date, for the release) only while the
@@ -47,7 +47,7 @@ export interface TermsNoticeOutlook {
 /** The accounts the notice of `version` is due to (`u` is `users`). */
 function due(version: string): Prisma.Sql {
   return Prisma.sql`u.deleted_at IS NULL
-    AND u.account_status = 'active'
+    AND u.account_status NOT IN ('banned', 'suspended')
     AND u.deletion_requested_at IS NULL
     AND u.email IS NOT NULL
     AND u.terms_notice_version IS DISTINCT FROM ${version}

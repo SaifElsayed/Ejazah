@@ -1,9 +1,10 @@
 // R1 T205 as amended (the owner's Q1 (a) of 2026-12-13; SRS FR-AUTH-11, DEC-143; the reviewer's
 // refinements (2) of 2026-12-13), on the database: which accounts the notice is due to, the claim that
 // makes a mail once per account and version, its release after a failed send, today's count for the
-// daily cap, and the panel's outlook. Due: live, \`active\`, no deletion pending, an address, no
-// acceptance of the version and not mailed for it; never a banned, stopped (suspended) or in-grace
-// account, one already on the version, or one already mailed for it.
+// daily cap, and the panel's outlook. Due: live, neither banned nor stopped (suspended), no deletion
+// pending, an address, no acceptance of the version and not mailed for it, so a gender review's
+// \`verification_required\` account is mailed (lane D4's Q-e, the reviewer's exclusion list); never a
+// banned, stopped or in-grace account, one already on the version, or one already mailed for it.
 //
 // The table holds other specs' accounts, so each spec raises a version of its own (no account has
 // accepted or been mailed for it) and reads the page from a marker taken just before its accounts
@@ -39,6 +40,9 @@ async function accounts(version: string) {
     where: { id: mailedEarlier },
     data: { termsNoticeVersion: 'an-older-version', termsNoticeMailedAt: new Date() },
   });
+  // Lane D4's Q-e: a gender review's account is neither banned nor stopped, so it is due.
+  const underReview = (await createAccount(database, { accountStatus: 'verification_required' }))
+    .userId;
   const accepted = (await createAccount(database)).userId;
   await database.termsAcceptance.create({ data: { userId: accepted, termsVersion: version } });
   const mailed = (await createAccount(database)).userId;
@@ -58,13 +62,13 @@ async function accounts(version: string) {
   await rowsOf(database).softDelete(deleted);
   return {
     after,
-    due: [due, mailedEarlier],
+    due: [due, mailedEarlier, underReview],
     excluded: { accepted, mailed, suspended, banned, inGrace, deleted },
   };
 }
 
 describe('the Terms notice’s candidates (R1 T205 as amended)', () => {
-  it('pages the live active accounts not on the version and not mailed for it, by id', async () => {
+  it('pages the live accounts neither banned nor stopped, not on the version and not mailed for it, by id', async () => {
     const version = freshVersion();
     const { after, due, excluded } = await accounts(version);
     const page = await repository.duePage(version, { after, take: 1_000 });
@@ -86,7 +90,7 @@ describe('the Terms notice’s candidates (R1 T205 as amended)', () => {
     const next = await repository.duePage(version, { after: first?.userId ?? after, take: 1 });
     expect(next).toHaveLength(1);
     expect(String(next[0]?.userId) > String(first?.userId)).toBe(true);
-    expect(due).toHaveLength(2);
+    expect(due).toHaveLength(3);
   });
 
   it.each(['accepted', 'mailed', 'suspended', 'banned', 'inGrace', 'deleted'] as const)(
@@ -97,6 +101,15 @@ describe('the Terms notice’s candidates (R1 T205 as amended)', () => {
       await expect(repository.claim(excluded[kind], version)).resolves.toBeNull();
     },
   );
+
+  it('claims a gender review’s verification_required account (lane D4’s Q-e)', async () => {
+    const version = freshVersion();
+    const { due } = await accounts(version);
+    await expect(repository.claim(due[2] as string, version)).resolves.toMatchObject({
+      userId: due[2],
+      version,
+    });
+  });
 });
 
 describe('the claim that makes the notice once (R1 T205 as amended)', () => {
@@ -162,6 +175,21 @@ describe('the panel’s outlook of a version’s notice (R1 T205 as amended)', (
     expect(after.nextRunAt.getUTCMinutes()).toBe(20);
     expect(after.nextRunAt > now).toBe(true);
     expect(after.nextRunAt <= hourOn).toBe(true);
+  });
+
+  // Lane D4's Q-e: the outlook counts by the sweep's own predicate: an account under a gender review
+  // is still to mail, and the same account banned is not.
+  it('counts a verification_required account among those still to mail, and a banned one not', async () => {
+    const version = freshVersion();
+    const { userId } = await createAccount(database, { accountStatus: 'verification_required' });
+    const asked = { version, effectiveOn: '2030-01-01T00:00:00Z', schedule: '20 * * * *' };
+    const underReview = await termsNoticeOutlook(database, asked);
+    await database.user.update({
+      where: { id: userId },
+      data: { accountStatus: 'banned', bannedAt: new Date() },
+    });
+    const banned = await termsNoticeOutlook(database, asked);
+    expect(banned.toMail).toBe(underReview.toMail - 1);
   });
 
   it('answers no days left once the effective day has passed', async () => {

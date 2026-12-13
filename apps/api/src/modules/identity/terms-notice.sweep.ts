@@ -1,6 +1,6 @@
 // R1 T205 as amended (the owner's Q1 (a) of 2026-12-13; SRS FR-AUTH-11, DEC-143, §3.14 as amended; the
 // reviewer's refinements of 2026-12-13): what the hourly `mail-terms-notice` runs, identity's.
-// ⚠️ Automatic, to every user, and a sent mail cannot be taken back: each active account that has not
+// ⚠️ Automatic, to every user, and a sent mail cannot be taken back: each account that has not
 // accepted the Terms version in force is mailed, once per account and version, that the Terms change
 // and when they take effect.
 //
@@ -12,10 +12,11 @@
 // with one info line and the next day's runs go on. It never retries in a loop: an account whose
 // send failed waits for a later run, and counts against this run's share of the cap.
 //
-// THE CANDIDATES are the store's (`terms-notice.repository.ts`): live, `active`, no deletion pending,
-// an address, no acceptance of the version and not mailed for it; read a page at a time by id, no
-// lock. ONCE. Each is claimed before its mail (one conditional UPDATE writing the version and the
-// instant), so two runs never mail one account twice for a version; a failed send gives the claim
+// THE CANDIDATES are the store's (`terms-notice.repository.ts`): live, neither banned nor stopped (a
+// gender review's `verification_required` is mailed), no deletion pending, an address, no acceptance
+// of the version and not mailed for it; read a page at a time by id, no lock. ONCE. Each is claimed
+// before its mail (one conditional UPDATE writing the version and the instant), so two runs never
+// mail one account twice for a version; a failed send gives the claim
 // back (the values it replaced), is logged `{ userId, version, reason: 'terms_notice_failed' }` at
 // error and reported, and the run goes on. A mail sent is logged `{ userId, version, reason:
 // 'terms_notice_mailed' }`. Nothing of the person (the address, the zone) reaches a line.

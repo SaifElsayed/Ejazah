@@ -66,9 +66,8 @@ describe('issue', () => {
 
 describe('resolveUserSession', () => {
   it('yields the standing of data-model §6 for a live session', async () => {
+    // R1 T205 as amended: the Terms in force not accepted, and still nothing beside the standing.
     const { userId, accessToken } = await signedIn({ gender: 'male' });
-    // R1 T205: the Terms in force accepted, so nothing is pending beside the standing.
-    await identity.account.acceptTerms(userId, '2026-10');
     const [row] = await sessionRows(userId);
     await expect(identity.sessions.resolveUserSession(accessToken)).resolves.toEqual({
       userId,
@@ -143,28 +142,15 @@ describe('resolveUserSession', () => {
     await expect(identity.sessions.resolveUserSession(accessToken)).resolves.toBeNull();
   });
 
-  // R1 T205 (SRS DEC-135, DEC-143; FR-AUTH-11 as amended): the same read says whether the person
-  // holds an acceptance of the Terms' version in force (`terms_version`); while none exists the
-  // session carries the version to accept, and the kinds admit nothing but their list
-  // (surfaces/procedures.ts). Accepting clears it on the next call.
-  it('carries the version to accept while the version in force is not accepted, and clears it once it is (R1 T205)', async () => {
+  // R1 T205 as amended (the owner's Q1 (a) of 2026-12-13; lane D4's Q-b): a new Terms version locks
+  // nothing, so the resolver reads no `terms_version` and no acceptance: a session resolves with the
+  // setting unreadable (a read of it would fail closed), and carries no Terms state.
+  it('resolves without reading the Terms: no `terms_version` read, no Terms state (R1 T205 as amended)', async () => {
     const { userId, accessToken } = await signedIn();
-    expect((await identity.sessions.resolveUserSession(accessToken))?.termsToAccept).toEqual({
-      version: '2026-10',
-    });
-    await identity.account.acceptTerms(userId, '2026-10');
-    const accepted = await identity.sessions.resolveUserSession(accessToken);
-    expect(accepted?.userId).toBe(userId);
-    expect(accepted).not.toHaveProperty('termsToAccept');
-  });
-
-  it('asks again once the version in force is raised past the one accepted (R1 T205)', async () => {
-    const { userId, accessToken } = await signedIn();
-    await identity.account.acceptTerms(userId, '2026-10');
-    const raised = buildIdentity(database, { settings: { terms_version: '2026-12' } });
-    expect((await raised.sessions.resolveUserSession(accessToken))?.termsToAccept).toEqual({
-      version: '2026-12',
-    });
+    const unreadable = buildIdentity(database, { settings: { terms_version: undefined } });
+    const resolved = await unreadable.sessions.resolveUserSession(accessToken);
+    expect(resolved?.userId).toBe(userId);
+    expect(resolved).not.toHaveProperty('termsToAccept');
   });
 });
 
