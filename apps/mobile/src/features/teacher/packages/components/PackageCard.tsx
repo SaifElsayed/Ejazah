@@ -8,8 +8,9 @@
 // اشتراكات جارية» while active and published, «غير منشورة» while active and not published, «لا تظهر
 // للطلاب الجدد» while hidden), its prices in every state (a programme package's three, a fixed one's
 // price and price per session under its count and length), and «⋯» at the row's end opening «تعديل»
-// and «إخفاء عن الطلاب الجدد» or «إظهار للطلاب الجدد». The menu has no disabled item, so a hidden
-// package whose track's creation is off offers no «إظهار» (006:T034's line under the card says why).
+// and «إخفاء عن الطلاب الجدد» or «إظهار للطلاب الجدد». A hidden package whose track's creation is off
+// offers «إظهار» disabled, as 006:T034 had it (R2's integration, the owner's «ب» of 2026-12-13, the
+// menu's disabled item); 006:T034's line under the card says why.
 import type { PackageTrack, TeacherPackage } from '@ijazah/contracts';
 import { SESSION_LENGTHS_MINUTES } from '@ijazah/contracts';
 import { piasters } from '@ijazah/money';
@@ -77,8 +78,8 @@ export function PackageCard({
   /** «إخفاء عن الطلاب الجدد» on an active package, «إظهار للطلاب الجدد» on a hidden one. */
   readonly onToggle: () => void;
   /**
-   * 006:T034 (FR-764): a hidden package whose track's creation is off: no «إظهار» in its menu, with
-   * the owner's line for its track under the card.
+   * 006:T034 (FR-764): a hidden package whose track's creation is off: «إظهار» disabled in its menu,
+   * with the owner's line for its track under the card.
    */
   readonly activationOff?: boolean;
 }) {
@@ -127,7 +128,6 @@ export function PackageCard({
       },
     ];
   }
-  const showable = item.isActive || !activationOff;
   return (
     <Card variant={item.isActive ? 'default' : 'surface'}>
       <View
@@ -180,16 +180,11 @@ export function PackageCard({
         anchor={menuAt ?? { top: 0, end: 0 }}
         items={[
           { label: t('common.action.edit'), onPress: onEdit },
-          ...(showable
-            ? [
-                {
-                  label: t(
-                    item.isActive ? 'teacher.packages.deactivate' : 'teacher.packages.activate',
-                  ),
-                  onPress: onToggle,
-                },
-              ]
-            : []),
+          {
+            label: t(item.isActive ? 'teacher.packages.deactivate' : 'teacher.packages.activate'),
+            onPress: onToggle,
+            disabled: !item.isActive && activationOff,
+          },
         ]}
       />
     </Card>
