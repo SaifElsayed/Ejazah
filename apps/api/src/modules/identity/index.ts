@@ -161,7 +161,7 @@ export interface IdentityServiceDependencies extends IdentityDependencies {
    * under the previous key too while a rotation runs (T134).
    */
   readonly cipher: Pick<ColumnCipher, 'encrypt' | 'decrypt'>;
-  /** The single-use marks in Redis: nonces and onboarding tokens (`platform/redis`). */
+  /** The single-use marks in Redis: nonces, onboarding tokens and reset permits (`platform/redis`). */
   readonly marks: SingleUseMarks;
   readonly signIn: SignInPort;
   readonly email: EmailPort;

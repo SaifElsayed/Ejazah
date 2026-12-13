@@ -37,6 +37,13 @@ happened to return (R-HONEST-4).
   `call_not_recorded`, `credential_undecided`, `no_approved_credential`),
   `APPLICATION_INCOMPLETE`, `DOCUMENT_NOT_OWNED`, `CONFLICT`,
   `UPDATE_REQUIRED` (a build below the floor; T184).
+  R1 adds, additively: a code request refused before `otp_resend_wait_seconds` is
+  `RATE_LIMITED` with `details: [{ path: 'retryAfterSeconds', code: '<n>' }]` (T194),
+  and `CODE_INVALID` carries the same detail from the last attempt on and while the
+  lockout holds (T203), the whole seconds as text, as Phase 4's T062 shape; the three
+  code requests answer `{ retryAfterSeconds }` (T194; the owner's R1 Q6 (a)); and
+  `ACCOUNT_RESTRICTED` with `details: [{ path: 'terms', code: 'to_accept' }]` refuses
+  everything but the procedures admitted while the Terms in force wait (T205).
 - **Dates.** Instants cross the wire as ISO-8601 strings in UTC; a date of birth
   as a calendar date `YYYY-MM-DD`; nothing client-supplied is a timestamp
   (R-TIME-6).
