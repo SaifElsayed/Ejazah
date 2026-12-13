@@ -184,10 +184,10 @@ jobs:
   # T212 (the owner's word, 2026-12-13): the set runs in parts, each on its own runner with a 5 GB heap,
   # which leaves the system the rest. The project service holds one program per tsconfig, so the parts
   # follow the programs: the phone's (apps/mobile), the API's with the panel's (apps/api, apps/admin),
-  # and the rest (the root tsconfig's tests, scripts and prisma, the packages and the violation
-  # fixtures). The last part is `.` without the first two parts' folders, so no file is linted twice
-  # and a new folder falls into it, never out of every part. `free -m` puts the runner's real memory
-  # in the log.
+  # and the rest (the root tsconfig's tests, scripts and prisma, and the packages; the violation
+  # fixtures are ignored by both rule sets, as before). The last part is `.` without the other parts'
+  # three folders, so no file is linted twice and a new folder falls into it, never out of every part.
+  # `free -m` puts the runner's real memory in the log.
   stage-3-type-aware-lint:
     name: stage-3-type-aware-lint (${{ matrix.part.name }})
     runs-on: ubuntu-latest
