@@ -342,6 +342,42 @@ A teacher's weekly make-up-only times (SRS DEC-111, FR-PROFILE-4 and FR-PROFILE-
 | updated_at | timestamptz | §0's rule for a mutable table; only `deleted_at` ever changes *(added 2026-11-29, the owner's Q-s1-3 (b))* |
 | deleted_at | timestamptz, nullable | Removal by the teacher. DELETE and TRUNCATE are revoked from the application role (§15 rule 85); a removed time stays as the history of the make-ups booked on it |
 
+### `riwayat`
+
+*(2026-12-14, changelog row 113; the owner's «أ» of 2026-12-13 on a fixed seeded list, and his Q1 (أ) of 2026-12-14; `specs/002-identity/tasks.md` T209.)* The fixed list of the 20 riwayat of the ten readings, two per reading. A Teacher's ijazah (`teacher_credentials.riwaya_id`) names one; Explore's riwaya filter reads it (`specs/003-booking/tasks.md` T135). T209's migration creates the table and inserts the 20 rows, so a database migrated from empty or with data holds the same list; no screen adds, edits or removes a row. Owned by `catalog`.
+
+| Column | Type | Notes |
+|---|---|---|
+| id | uuid | PK |
+| name_ar / name_en | text / text | Both mandatory (FR-LOC-1), each unique: «حفص عن عاصم» / "Hafs from Asim" |
+| reading_ar / reading_en | text / text | The reading (القراءة) the riwaya transmits: «عاصم» / "Asim" |
+| sort_order | int | Unique, 1 to 20: the readings in their customary order, each reading's first rawi first |
+
+The seeded rows:
+
+| sort_order | name_ar | name_en | reading_ar | reading_en |
+|---|---|---|---|---|
+| 1 | قالون عن نافع | Qalun from Nafi' | نافع | Nafi' |
+| 2 | ورش عن نافع | Warsh from Nafi' | نافع | Nafi' |
+| 3 | البزي عن ابن كثير | al-Bazzi from Ibn Kathir | ابن كثير | Ibn Kathir |
+| 4 | قنبل عن ابن كثير | Qunbul from Ibn Kathir | ابن كثير | Ibn Kathir |
+| 5 | الدوري عن أبي عمرو | al-Duri from Abu Amr | أبو عمرو | Abu Amr |
+| 6 | السوسي عن أبي عمرو | al-Susi from Abu Amr | أبو عمرو | Abu Amr |
+| 7 | هشام عن ابن عامر | Hisham from Ibn Amir | ابن عامر | Ibn Amir |
+| 8 | ابن ذكوان عن ابن عامر | Ibn Dhakwan from Ibn Amir | ابن عامر | Ibn Amir |
+| 9 | شعبة عن عاصم | Shu'bah from Asim | عاصم | Asim |
+| 10 | حفص عن عاصم | Hafs from Asim | عاصم | Asim |
+| 11 | خلف عن حمزة | Khalaf from Hamzah | حمزة | Hamzah |
+| 12 | خلاد عن حمزة | Khallad from Hamzah | حمزة | Hamzah |
+| 13 | أبو الحارث عن الكسائي | Abu al-Harith from al-Kisa'i | الكسائي | al-Kisa'i |
+| 14 | الدوري عن الكسائي | al-Duri from al-Kisa'i | الكسائي | al-Kisa'i |
+| 15 | ابن وردان عن أبي جعفر | Ibn Wardan from Abu Ja'far | أبو جعفر | Abu Ja'far |
+| 16 | ابن جماز عن أبي جعفر | Ibn Jammaz from Abu Ja'far | أبو جعفر | Abu Ja'far |
+| 17 | رويس عن يعقوب | Ruways from Ya'qub | يعقوب | Ya'qub |
+| 18 | روح عن يعقوب | Rawh from Ya'qub | يعقوب | Ya'qub |
+| 19 | إسحاق عن خلف العاشر | Ishaq from Khalaf al-Ashir | خلف العاشر | Khalaf al-Ashir |
+| 20 | إدريس عن خلف العاشر | Idris from Khalaf al-Ashir | خلف العاشر | Khalaf al-Ashir |
+
 ### `teacher_credentials`
 
 One ijazah PDF per subject with its transcription; the chain hangs under it (ADR 0017 D5, FR-PROFILE-11). Added by the Phase 1 pass (migration `20261018000200`; specs/002-identity/data-model.md §1). Owned by `catalog`; the document itself is `verification`'s.
@@ -350,17 +386,18 @@ One ijazah PDF per subject with its transcription; the chain hangs under it (ADR
 |---|---|---|
 | id | uuid | PK |
 | teacher_user_id | FK → users | |
-| subject_id | FK → subjects | *(Planned 2026-12-13, R0, the redesign's record; changelog row 105; `specs/002-identity/tasks.md` T209.)* No longer the key: a credential is the Teacher's ijazah in one riwaya; the column stays for rows older than the change |
+| subject_id | FK → subjects | *(Planned 2026-12-13, R0, the redesign's record; changelog row 105; `specs/002-identity/tasks.md` T209.)* No longer the key: a credential is the Teacher's ijazah in one riwaya; the column stays for rows older than the change. *(2026-12-14, changelog row 113, the owner's Q1 (أ).)* Deprecated: nullable from T209's migration and unset on a new row; an old row keeps its subject; no data is deleted |
 | document_id | FK → verification_documents | The ijazah PDF |
 | holder_name | text, nullable | The teacher's full name as on the PDF, transcribed at approval (ADR 0019 D1), blanked with the riwaya, the tariq and the review reason by the deletion of a teacher never approved (SRS DEC-97, T174) |
-| riwaya / tariq | text, nullable | Transcribed at approval, Arabic as typed (ADR 0021 D1). *(Planned 2026-12-13, R0, the redesign's record; changelog row 105; 002:T209.)* The riwaya is chosen at the upload and becomes the credential's key (rule 23 as amended); at most `teacher_ijazahs_max` (10) per Teacher (SRS §3.14) |
+| riwaya / tariq | text, nullable | Transcribed at approval, Arabic as typed (ADR 0021 D1). *(Planned 2026-12-13, R0, the redesign's record; changelog row 105; 002:T209.)* The riwaya is chosen at the upload and becomes the credential's key (rule 23 as amended); at most `teacher_ijazahs_max` (10) per Teacher (SRS §3.14). *(2026-12-14, changelog row 113, the owner's Q1 (أ).)* The riwaya is chosen as `riwaya_id`; the text `riwaya` stays on older rows as typed and is no longer the key; the tariq is still transcribed at approval |
+| riwaya_id | FK → riwayat, nullable | *(2026-12-14, changelog row 113; the owner's Q1 (أ) of 2026-12-13 and 2026-12-14; 002:T209.)* The riwaya the Teacher picks at the upload from the seeded list, required on a new upload; the administration may correct it from the same list, audited in `teacher_credential_history` as the transcription's corrections. T209's migration sets it on an existing row only where the text `riwaya` equals a list row's `name_ar` exactly; otherwise it stays empty for the administration to set in the panel |
 | status | enum pending · needs_document · approved · rejected | |
 | review_reason | text, nullable | Mandatory on reject and needs_document; the teacher sees it |
 | reviewed_by_admin_id / reviewed_at | FK → admin_users, nullable; timestamptz, nullable | |
 | submitted_with_application | boolean | Whether it came with an application («عند التقدّم») or was added after approval |
 | created_at / updated_at | timestamptz | |
 
-One approved credential per teacher and subject: partial unique `(teacher_user_id, subject_id) WHERE status = 'approved'` (§15 rule 23). *(Planned 2026-12-13, R0, the redesign's record; changelog row 105; 002:T209.)* One approved credential per teacher and riwaya: the unique moves to `(teacher_user_id, riwaya) WHERE status = 'approved'`, in T209's migration. A rejected credential stays as history; a new upload for the same subject is a new row. Rejecting an application closes its undecided credentials: each still `pending` or `needs_document` becomes `rejected` with the rejection's note as `review_reason`, its administrator and its moment (T122).
+One approved credential per teacher and subject: partial unique `(teacher_user_id, subject_id) WHERE status = 'approved'` (§15 rule 23). *(Planned 2026-12-13, R0, the redesign's record; changelog row 105; 002:T209.)* One approved credential per teacher and riwaya: the unique moves to `(teacher_user_id, riwaya) WHERE status = 'approved'`, in T209's migration. *(Corrected 2026-12-14, changelog row 113; the owner's F2 of 2026-12-13, «أيوه، أكتر من واحدة».)* No uniqueness per riwaya: a Teacher may hold more than one approved ijazah in the same riwaya, within `teacher_ijazahs_max` (10), which the service counts; T209's migration drops the partial unique `(teacher_user_id, subject_id) WHERE status = 'approved'`. A package names one ijazah (`packages.credential_id`), and the certificate prints that ijazah's sanad. A rejected credential stays as history; a new upload for the same subject is a new row. Rejecting an application closes its undecided credentials: each still `pending` or `needs_document` becomes `rejected` with the rejection's note as `review_reason`, its administrator and its moment (T122).
 
 ### `teacher_credential_history`
 
@@ -1239,7 +1276,7 @@ Rules that must hold even if application code is buggy — so they live in the s
 20. `payment_events`: `payment_id IS NULL` exactly when `event_type` is `recipient_verified` or `recipient_rejected` — check constraint. An order event always names its gateway order; a payout-recipient event never does (FR-PAYG-4, FR-PAYG-15, PR #39).
 21. `audit_logs`, `payment_events`, `session_participant_events`: no UPDATE, no DELETE and no TRUNCATE, revoked at the Postgres role level. Each row records something that happened: an administrator's action, a gateway's signed event, a provider's attendance evidence. It is written once and never rewritten, which restores for these tables the guarantee retired rule 6 gave the ledger. Rule 10 already revokes DELETE on `audit_logs`; this rule adds UPDATE and TRUNCATE there, and all three on the two event tables (PR #39). Their foreign keys are `ON UPDATE RESTRICT`, so an update of a referenced key is refused rather than cascaded into these rows (T135, migration `20261101050220_append_only_foreign_keys_restrict`, 2026-11-01).
 22. `auth_identities (provider, provider_subject)` unique — one provider account is one platform account (ADR 0012 D2; Phase 1 pass).
-23. `teacher_credentials (teacher_user_id, subject_id)` unique `WHERE status = 'approved'` — one approved credential per teacher and subject; a rejected one stays as history (ADR 0017 D5; Phase 1 pass). *(Planned 2026-12-13, R0, the redesign's record; changelog row 105; 002:T209.)* Becomes `(teacher_user_id, riwaya)` unique `WHERE status = 'approved'`: one approved ijazah per teacher and riwaya (SRS DEC-131).
+23. `teacher_credentials (teacher_user_id, subject_id)` unique `WHERE status = 'approved'` — one approved credential per teacher and subject; a rejected one stays as history (ADR 0017 D5; Phase 1 pass). *(Planned 2026-12-13, R0, the redesign's record; changelog row 105; 002:T209.)* Becomes `(teacher_user_id, riwaya)` unique `WHERE status = 'approved'`: one approved ijazah per teacher and riwaya (SRS DEC-131). *(Corrected 2026-12-14, changelog row 113; the owner's F2 of 2026-12-13, «أيوه، أكتر من واحدة».)* Dropped by T209's migration, with no unique in its place: a Teacher may hold more than one approved ijazah in the same riwaya, within `teacher_ijazahs_max` (10), counted by the service (SRS §3.14); a rejected one stays as history.
 24. `user_roles (user_id)` unique — one role row per user in the MVP (ADR 0016 D3; Phase 1 pass).
 25. `user_sessions.refresh_token_hash` and `admin_sessions.token_hash` unique — a presented token names one session (Phase 1 pass).
 26. `idempotency_keys (scope, actor_id, key)` unique with `actor_id` NOT NULL — replaces rule 16's `(scope, key)`; lands with the kernel batch of Phase 1 (B4), beside the service that writes the actor.
@@ -1895,11 +1932,18 @@ Planned on 2026-12-13 by R0, the redesign's record (PR #171; SRS DEC-130 to DEC-
 
 | # | Change | Migration |
 |---|---|---|
-| 105 | §4 `teacher_credentials`: keyed by the riwaya chosen at the upload, not the subject; §15 rule 23 becomes `(teacher_user_id, riwaya)` unique where approved; at most `teacher_ijazahs_max` per Teacher | `specs/002-identity/tasks.md` T209 (Batch R3) |
+| 105 | §4 `teacher_credentials`: keyed by the riwaya chosen at the upload, not the subject; §15 rule 23 becomes `(teacher_user_id, riwaya)` unique where approved; at most `teacher_ijazahs_max` per Teacher *(corrected by row 113)* | `specs/002-identity/tasks.md` T209 (Batch R3) |
 | 106 | §4 `packages.credential_id` (FK → `teacher_credentials`, nullable), set exactly on an ijazah-track package; the subject columns of `packages`, `enrollments` and `ijazah_requests` stay and are no longer chosen or shown | `specs/003-booking/tasks.md` T135 (Batch R3) |
 | 107 | §2 `users`: the pending deletion's instant | `specs/002-identity/tasks.md` T206 (Batch R1) |
 | 108 | §5 `cancellation_requests`: the requested new time and the held make-up-only occurrence; `reason` optional | `specs/004-sessions/tasks.md` T090 (Batch R3) |
 | 109 | §6 the chat block, one new table | `specs/004-sessions/tasks.md` T094 (Batch R3) |
 | 110 | §5 the assessment notes per student–teacher pair and track, copied from each pair's latest offer | `specs/006-programme/tasks.md` T049 (Batch R4) |
 | 111 | §5 the stretched holds of the offer on 006:T040's hold rows | `specs/006-programme/tasks.md` T048 (Batch R4) |
-| 112 | §12 `settings`: `otp_max_attempts` 3 (was 5), `otp_lockout_minutes` 15, `account_deletion_grace_days` 30, `teacher_ijazahs_max` 10, `move_request_notice_hours` 12, `move_request_earliest_lead_hours` 24, `move_requests_per_week` 1, `move_request_enabled` 1, `makeup_choice_window_days` 3 (was 7), `makeup_end_placement_enabled` 0, `early_join_lead_minutes` 2 (was 15), `room_end_warning_minutes` 5, `chat_block_enabled` 1, `notification_centre_enabled` 1, `offer_stretch_enabled` 1, `postponement_enabled` 0 (SRS §3.14); a database that already holds data keeps its values until an administrator changes them (R15 (a)) | none (the registry and the seed, in each task) |
+| 112 | §12 `settings`: `otp_max_attempts` 3 (was 5), `otp_lockout_minutes` 15 (2 by row 114), `account_deletion_grace_days` 30, `teacher_ijazahs_max` 10, `move_request_notice_hours` 12, `move_request_earliest_lead_hours` 24, `move_requests_per_week` 1, `move_request_enabled` 1, `makeup_choice_window_days` 3 (was 7), `makeup_end_placement_enabled` 0, `early_join_lead_minutes` 2 (was 15), `room_end_warning_minutes` 5, `chat_block_enabled` 1, `notification_centre_enabled` 1, `offer_stretch_enabled` 1, `postponement_enabled` 0 (SRS §3.14); a database that already holds data keeps its values until an administrator changes them (R15 (a)) | none (the registry and the seed, in each task) |
+
+Amended on 2026-12-14 by Batch R3's documents commit (the redesign), on the owner's decisions of 2026-12-13 and 2026-12-14 (F2, «أيوه، أكتر من واحدة»; the riwayat list, «أ», and Q1 (أ); the code lockout, «تمام ب»). Nothing is migrated here: row 113's migration is `specs/002-identity/tasks.md` T209's, which amends this file's counts when it lands.
+
+| # | Change | Migration |
+|---|---|---|
+| 113 | §4 `riwayat`, one new table, seeded with the 20 riwayat of the ten readings; `teacher_credentials.riwaya_id` (FK → `riwayat`, nullable), linked on an exact name match only; `teacher_credentials.subject_id` nullable, deprecated; §15 rule 23 corrected: the partial unique dropped with none in its place, more than one approved ijazah per Teacher and riwaya within `teacher_ijazahs_max` (corrects row 105) | `specs/002-identity/tasks.md` T209 (Batch R3) |
+| 114 | §12 `settings`: `otp_lockout_minutes` 2 (was 15; amends row 112); a database that already holds data keeps 15 until an administrator changes it | none (the registry and the seed) |
