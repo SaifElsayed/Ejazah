@@ -51,7 +51,7 @@ const SETTINGS: Record<string, unknown> = {
   attendance_threshold_pct: 70,
   join_window_minutes: 10,
   minimum_connection_seconds: 60,
-  early_join_lead_minutes: 15,
+  early_join_lead_minutes: 2,
   dispute_window_hours: 72,
   slot_hold_ttl_minutes: 10,
   slot_hold_grace_minutes: 5,

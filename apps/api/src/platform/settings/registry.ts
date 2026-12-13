@@ -366,7 +366,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     'minutes',
     'sessions',
     'Early-join lead time (minutes)',
-    15,
+    2,
     { min: 0 },
   ),
   dispute_window_hours: whole(positiveWhole, 'hours', 'sessions', 'Dispute window (hours)', 72),

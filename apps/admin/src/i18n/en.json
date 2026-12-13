@@ -3129,7 +3129,7 @@
         "document_link_ttl_seconds": "The seconds a link to open an uploaded document works before it expires. A week at most.",
         "document_unreferenced_max_per_user": "The most unused uploaded documents one person may have. Beyond it a new upload is refused until earlier ones are used or deleted.",
         "document_unreferenced_purge_after_hours": "The hours after which an uploaded document that no request uses is deleted.",
-        "early_join_lead_minutes": "How many minutes before the session starts the parties may enter the room, at most.",
+        "early_join_lead_minutes": "How many minutes before the session's time both parties may enter it.",
         "enrollment_restore_window_days": "The days a weekly time stays held after the administration ends an enrollment that can be restored, so nobody else books it and a restore finds it free.",
         "first_session_lead_hours": "The fewest hours between the payment’s confirmation and an enrollment’s first generated session.",
         "free_assessment_count_ijazah": "How many free assessments each student may take in one free offer of the ijazah track. 1 to 100.",
