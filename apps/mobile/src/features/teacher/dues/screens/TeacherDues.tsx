@@ -5,17 +5,15 @@
 // are the server's, formatted only (`formatPounds`); a total is `@ijazah/money`'s `sumOf`.
 //
 // 003:T142 (SRS DEC-134, DEC-130, DEC-80; FR-419; the notes items 35, 50ب2, 58): two lists. «قادم
-// لك», the parts held and due: the nearest expected date first, 3 and «عرض الكل» when more; each
-// amount beside its date («متوقّع …» in the account's zone), or with none yet by its part (the
-// ijazah's first part at half the sessions, any other after the last). «وصلك», the paid ones newest
-// first, each beside its payout date, 20 a load. «عليك» only while a deduction stands. The amount
-// card on top (its figure at the hero's day size, 50ب2): «قادم لك»'s total, the nearest with its
-// date, and «وصلك». No words on held money, the administration's payout, the hours or a complaint,
-// and no percent. The 20 a load are taken from `teacher.dues.get`'s answer until `teacher.dues.paid`
-// (the contract's paged read) is mounted (the lane's report, Q1).
-import type { TeacherDuesDeduction, TeacherDuesRelease } from '@ijazah/contracts';
+// لك», the parts held and due, nearest first (`ComingRows`): 3, and «عرض الكل» to its own page
+// (`ComingDues`, the owner's C2 (ب) of 2026-12-13) when there are more. «وصلك», the paid ones newest
+// first, each beside its payout date, 20 a load from `teacher.dues.paid` by its cursor (the owner's
+// C1 (أ)). «عليك» only while a deduction stands. The amount card on top (its figure at the hero's
+// day size, 50ب2): «قادم لك»'s total, the nearest with its date, and «وصلك». No words on held
+// money, the administration's payout, the hours or a complaint, and no percent.
+import type { TeacherDuesDeduction } from '@ijazah/contracts';
 import { type Piasters, piasters, sumOf } from '@ijazah/money';
-import { useState } from 'react';
+import { router } from 'expo-router';
 import { View } from 'react-native';
 
 import {
@@ -36,31 +34,13 @@ import { useMe } from '../../../../lib/account';
 import { formatPounds, useFormatters } from '../../../../lib/formatters';
 import { StackScreen } from '../../../shared/screen';
 import { NotLoaded, OfflineNotice } from '../../../shared/states';
-import { useTeacherDues } from '../api';
-import { PART, reasonKey } from '../words';
+import { useTeacherDues, useTeacherDuesPaid } from '../api';
+import { ComingRows, comingOf, DueRow } from '../components/DueRows';
+import { COMING_DUES_ROUTE } from '../navigation';
+import { reasonKey } from '../words';
 
 /** «قادم لك» before «عرض الكل» (DEC-134: display counts are code constants; the notes item 58). */
 const COMING_SHOWN = 3;
-/** «وصلك» a load at a time, as the contract's `TEACHER_DUES_PAID_PAGE_SIZE` (the notes item 58). */
-const PAID_PAGE = 20;
-
-/** Held and due, the nearest expected date first; a part with no date yet after the dated ones. */
-function comingOf(releases: readonly TeacherDuesRelease[]): readonly TeacherDuesRelease[] {
-  const coming = releases.filter(({ state }) => state !== 'paid');
-  const dated = coming.filter(({ fallsDueAt }) => fallsDueAt !== undefined);
-  const undated = coming.filter(({ fallsDueAt }) => fallsDueAt === undefined);
-  return [
-    ...dated.sort((a, b) => (a.fallsDueAt ?? '').localeCompare(b.fallsDueAt ?? '')),
-    ...undated,
-  ];
-}
-
-/** The paid ones, the newest payout first. */
-function paidOf(releases: readonly TeacherDuesRelease[]): readonly TeacherDuesRelease[] {
-  return releases
-    .filter(({ state }) => state === 'paid')
-    .sort((a, b) => (b.paidAt ?? '').localeCompare(a.paidAt ?? ''));
-}
 
 export function TeacherDues() {
   const t = useT();
@@ -68,41 +48,9 @@ export function TeacherDues() {
   const format = useFormatters();
   const me = useMe();
   const read = useTeacherDues();
-  const [allComing, setAllComing] = useState(false);
-  const [paidShown, setPaidShown] = useState(PAID_PAGE);
+  const paidRead = useTeacherDuesPaid();
   const zone = me.data?.timezone ?? 'UTC';
   const pounds = (amount_piasters: Piasters) => formatPounds(amount_piasters, locale);
-
-  /** Its expected date, or with none yet when it is expected by its part. */
-  const expectedLine = (release: TeacherDuesRelease): string => {
-    if (release.fallsDueAt !== undefined) {
-      return t('money.dues.coming.expected', { date: format.date(release.fallsDueAt, zone) });
-    }
-    return t(
-      release.part === 'ijazah_half' ? 'money.dues.coming.atHalf' : 'money.dues.coming.atEnd',
-    );
-  };
-
-  const amountRow = (release: TeacherDuesRelease, line: string, key: string) => (
-    <ListRow
-      key={key}
-      label={
-        <View style={{ gap: tokens.space['1'] }}>
-          <Text variant="body" weight="medium">
-            {t(PART[release.part])}
-          </Text>
-          <Text variant="caption" tone="muted">
-            {line}
-          </Text>
-        </View>
-      }
-      value={
-        <Text variant="callout" weight="bold">
-          {pounds(piasters(release.amount_piasters))}
-        </Text>
-      }
-    />
-  );
 
   const deductionRow = (deduction: TeacherDuesDeduction, index: number) => {
     const reason = reasonKey(deduction.caseReason);
@@ -127,9 +75,8 @@ export function TeacherDues() {
 
   const dues = read.data;
   const coming = dues === undefined ? [] : comingOf(dues.releases);
-  const paid = dues === undefined ? [] : paidOf(dues.releases);
+  const paid = paidRead.data?.pages.flatMap(({ items }) => items) ?? [];
   const nearest = coming[0];
-  const comingShown = allComing ? coming : coming.slice(0, COMING_SHOWN);
   return (
     <StackScreen
       // T198 (the owner's (a) to lane A2's Q4, 2026-12-13): a tab root, so no back arrow.
@@ -183,44 +130,38 @@ export function TeacherDues() {
               {coming.length === 0 ? null : (
                 <Section
                   title={t('money.dues.coming.title')}
-                  {...(allComing || coming.length <= COMING_SHOWN
-                    ? {}
-                    : {
+                  {...(coming.length > COMING_SHOWN
+                    ? {
                         action: {
                           label: t('money.dues.coming.all'),
-                          onPress: () => setAllComing(true),
+                          onPress: () => router.push(COMING_DUES_ROUTE),
                         },
-                      })}
+                      }
+                    : {})}
                 >
-                  <View testID="dues-coming">
-                    <List>
-                      {comingShown.map((release, index) =>
-                        amountRow(release, expectedLine(release), `coming-${index}`),
-                      )}
-                    </List>
-                  </View>
+                  <ComingRows releases={coming.slice(0, COMING_SHOWN)} zone={zone} />
                 </Section>
               )}
               {paid.length === 0 ? null : (
                 <Section title={t('money.dues.paid.title')}>
                   <View testID="dues-paid" style={{ gap: tokens.space['3'] }}>
                     <List>
-                      {paid
-                        .slice(0, paidShown)
-                        .map((release, index) =>
-                          amountRow(
-                            release,
-                            release.paidAt === undefined ? '' : format.date(release.paidAt, zone),
-                            `paid-${index}`,
-                          ),
-                        )}
+                      {paid.map((item, index) => (
+                        <DueRow
+                          key={`paid-${index}`}
+                          part={item.part}
+                          amount_piasters={piasters(item.amount_piasters)}
+                          line={format.date(item.paidAt, zone)}
+                        />
+                      ))}
                     </List>
-                    {paid.length > paidShown ? (
+                    {paidRead.hasNextPage ? (
                       <Button
                         label={t('money.dues.paid.more')}
                         variant="secondary"
                         layout="block"
-                        onPress={() => setPaidShown((shown) => shown + PAID_PAGE)}
+                        loading={paidRead.isFetchingNextPage}
+                        onPress={() => void paidRead.fetchNextPage()}
                       />
                     ) : null}
                   </View>

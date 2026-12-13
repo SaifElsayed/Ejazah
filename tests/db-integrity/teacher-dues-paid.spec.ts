@@ -6,13 +6,19 @@
 // marked paid at the same instant. Read two a page: the four paid ones newest first, the tie by id
 // descending, each once across the pages; none unmarked, none cancelled, none of the other
 // teacher's. Then 22 paid at one instant through the service: 20 and a cursor, then 2 and none.
-// Each case builds its own rows, so specs running together never meet.
+// The owner's C1 (أ), 2026-12-13: the same read as the surface serves it, `createPayoutServices`'
+// `teacher.paid` on a transaction of its own, for each of two teachers paid at one instant: each
+// gets his own rows only. Each case builds its own rows, so specs running together never meet.
 // @module-tag database (T124: skipped unless IJAZAH_DB_SPECS=1)
 import { randomUUID } from 'node:crypto';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { createPayouts, payoutsStoreOver } from '../../apps/api/src/modules/payments/index.js';
+import {
+  createPayouts,
+  createPayoutServices,
+  payoutsStoreOver,
+} from '../../apps/api/src/modules/payments/index.js';
 import {
   closeDatabase,
   type Database,
@@ -296,5 +302,48 @@ describe('paidReleasesOfTeacher: «وصلك» over the real table (003:T142)', (
     expect(
       [...first.items, ...second.items].every(({ paidAt }) => paidAt === TIE.toISOString()),
     ).toBe(true);
+  });
+
+  it('answers each teacher his own page through the surface’s service, never the other’s', async () => {
+    const adminId = await admin();
+    const [one, two] = await Promise.all([person(), person()]);
+    const [ofOne, ofTwo] = await Promise.all([enrollmentOf(one), enrollmentOf(two)]);
+    await Promise.all([
+      release(adminId, {
+        enrollmentId: ofOne,
+        teacherUserId: one,
+        milestone: 'recitation_end',
+        amount: 11_000,
+        markedAt: TIE,
+      }),
+      release(adminId, {
+        enrollmentId: ofTwo,
+        teacherUserId: two,
+        milestone: 'recitation_end',
+        amount: 22_000,
+        markedAt: TIE,
+      }),
+    ]);
+    const surface = createPayoutServices({
+      database,
+      settings: { read: async (_key, schema) => schema.parse(72) },
+      idempotency: {
+        runOn: () => Promise.reject(new Error('the paged read writes nothing')),
+      },
+      cipher: { decrypt: () => '' },
+      log: { info: () => undefined },
+    }).teacher;
+
+    const [pageOfOne, pageOfTwo] = await Promise.all([
+      surface.paid(one, {}),
+      surface.paid(two, {}),
+    ]);
+
+    expect(pageOfOne).toEqual({
+      items: [{ part: 'recitation_end', amount_piasters: 11_000, paidAt: TIE.toISOString() }],
+    });
+    expect(pageOfTwo).toEqual({
+      items: [{ part: 'recitation_end', amount_piasters: 22_000, paidAt: TIE.toISOString() }],
+    });
   });
 });

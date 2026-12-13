@@ -519,10 +519,10 @@
       },
       "part": {
         "recitationEnd": "Recitation package",
-        "ijazahHalf": "Ijazah: at half the sessions",
-        "ijazahEnd": "Ijazah: the rest at the end",
+        "ijazahHalf": "Ijazah track · first part",
+        "ijazahEnd": "Ijazah track · the rest",
         "teacherDropout": "Package ended on your withdrawal: the sessions held",
-        "studentComplaintClose": "Package closed on a complaint against the student",
+        "studentComplaintClose": "Package closed before it was complete",
         "assessment": "Assessment session (not continued)",
         "programmeStopped": "Programme stopped: the sessions held",
         "directEnd": "Ended by the administration",
@@ -556,12 +556,12 @@
         "teacherSuspended": "Your account was suspended",
         "adminEnded": "Ended by the administration",
         "genderCorrection": "An account details correction",
-        "studentComplaintEnded": "Ended on a complaint against the student",
+        "studentComplaintEnded": "The package closed before it was complete",
         "accountDeleted": "The student’s account deleted at their request"
       },
       "empty": {
         "title": "No dues yet",
-        "text": "They appear here once an order on one of your packages is paid."
+        "text": "When a student books with you, their payments and when they reach you appear here."
       }
     }
   },

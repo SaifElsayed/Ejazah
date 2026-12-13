@@ -28,6 +28,7 @@ const FRAMED = [
   'students/[enrollmentId]',
   'students/[enrollmentId]/chat',
   'students/[enrollmentId]/sessions',
+  'dues/coming',
 ] as const;
 
 export default function Layout() {

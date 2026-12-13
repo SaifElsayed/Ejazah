@@ -13,6 +13,10 @@
 // while a deduction stands. The amount card: «قادم لك»'s total, the nearest and «وصلك». None of the
 // retired words (held money, the administration's payout, the hours, a complaint) and no percent.
 // Rule d: T105's cases on the totals, the state lines and the hours are rewritten or retired here.
+// The owner's answers of 2026-12-13: «وصلك» is read a page at a time from `teacher.dues.paid` (C1
+// (أ)); «عرض الكل» opens its own page, «قادم لك», with the full list (C2 (ب)); no part or reason
+// names a complaint, and the ijazah's parts are «مسار الإجازة · الدفعة الأولى» and «… · باقي المبلغ»
+// (C3 (ب)); the empty frame's text is the frame's.
 import { type Piasters, piasters } from '@ijazah/money';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -25,7 +29,8 @@ import { type MessageKey, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import { formatDate, formatPounds } from '../../../lib/formatters';
 import { fakeApi, type Procedure } from '../../shared/__tests__/api-double';
-import { TeacherDues } from './index';
+import ComingRoute from '../../../app/(teacher)/dues/coming';
+import { COMING_DUES_ROUTE, ComingDues, TeacherDues } from './index';
 
 let mockApi = fakeApi();
 jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
@@ -117,6 +122,19 @@ const pounds = (direction: 'rtl' | 'ltr', amount_piasters: Piasters) =>
   formatPounds(amount_piasters, localeOf(direction));
 
 let get: Procedure;
+let paidPages: Procedure;
+
+/** «وصلك» as `teacher.dues.paid` answers it, newest first. */
+const PAID_PAGE = {
+  items: [
+    { part: 'teacher_dropout', amount_piasters: 210_000, paidAt: PAID_AT },
+    {
+      part: 'student_complaint_close',
+      amount_piasters: 105_000,
+      paidAt: '2026-11-04T09:30:00.000Z',
+    },
+  ],
+};
 let queries: QueryClient;
 const withQueries = (ui: () => ReactElement) => () => (
   <QueryClientProvider client={queries}>{ui()}</QueryClientProvider>
@@ -127,8 +145,12 @@ beforeEach(() => {
   mockApi.api.account.me.query.mockResolvedValue(me);
   get = jest.fn(async () => undefined) as Procedure;
   // `teacher.dues` is this feature's alone, so the shared double does not carry it.
-  Object.assign(mockApi.api.teacher, { dues: { get: { query: get } } });
+  paidPages = jest.fn(async () => undefined) as Procedure;
+  Object.assign(mockApi.api.teacher, {
+    dues: { get: { query: get }, paid: { query: paidPages } },
+  });
   get.mockResolvedValue(dues);
+  paidPages.mockResolvedValue(PAID_PAGE);
   mockNavigate.mockReset();
   queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   queries.setQueryData(ME_QUERY_KEY, me);
@@ -222,7 +244,7 @@ describe('TeacherDues («مستحقاتي»)', () => {
     );
   });
 
-  it('draws 3 of five coming and «عرض الكل», which shows the five', async () => {
+  it('draws 3 of five coming and «عرض الكل», which opens «قادم لك»', async () => {
     const dates = ['2026-12-05', '2026-12-01', '2026-12-04', '2026-12-02', '2026-12-03'];
     get.mockResolvedValue({
       ...dues,
@@ -246,10 +268,8 @@ describe('TeacherDues («مستحقاتي»)', () => {
 
         await fireEvent.press(all);
 
-        expect(amountsIn()).toEqual(amounts([200_000, 400_000, 500_000, 300_000, 100_000]));
-        expect(
-          screen.queryByRole('link', { name: said(direction, 'money.dues.coming.all') }),
-        ).toBeNull();
+        expect(mockNavigate).toHaveBeenLastCalledWith(COMING_DUES_ROUTE);
+        expect(amountsIn()).toEqual(amounts([200_000, 400_000, 500_000]));
       },
     );
   });
@@ -278,40 +298,48 @@ describe('TeacherDues («مستحقاتي»)', () => {
         ]);
       },
     );
+    expect(paidPages).toHaveBeenCalledWith({});
   });
 
-  it('draws «وصلك» 20 a load: the second page on «عرض المزيد», and no more after it', async () => {
-    // 25 paid, one a day from 2026-10-01: the newest (25) first.
-    const releases = Array.from({ length: 25 }, (_, index) =>
-      paid(
-        piasters(1_000 * (index + 1)),
-        `2026-10-${String(index + 1).padStart(2, '0')}T09:00:00.000Z`,
-      ),
+  it('draws «وصلك» 20 a load: the next page by its cursor on «عرض المزيد», and no more after it', async () => {
+    // 25 paid, one a day from 2026-10-01, the newest (25) first: 20, then 5.
+    const items = Array.from({ length: 25 }, (_, index) => ({
+      part: 'recitation_end',
+      amount_piasters: piasters(1_000 * (25 - index)),
+      paidAt: `2026-10-${String(25 - index).padStart(2, '0')}T09:00:00.000Z`,
+    }));
+    paidPages.mockImplementation(async (input?: unknown) =>
+      (input as { cursor?: string }).cursor === 'Y3Vyc29yLTI'
+        ? { items: items.slice(20) }
+        : { items: items.slice(0, 20), nextCursor: 'Y3Vyc29yLTI' },
     );
-    get.mockResolvedValue({ ...dues, releases, deductions: [] });
-    await inBothDirections(
-      withQueries(() => <TeacherDues />),
-      async (_rendered, direction) => {
-        const shown = () =>
-          wordsIn('dues-paid').filter(
-            (word) => word === said(direction, 'money.dues.part.recitationEnd'),
-          ).length;
-        const more = await screen.findByRole('button', {
-          name: said(direction, 'money.dues.paid.more'),
-        });
-        expect(shown()).toBe(20);
-        expect(screen.getByText(pounds(direction, piasters(25_000)))).toBeTruthy();
-        expect(screen.queryByText(pounds(direction, piasters(5_000)))).toBeNull();
+    // A client of its own for each render, so the second direction starts again from the first page.
+    const fresh = () => {
+      queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      queries.setQueryData(ME_QUERY_KEY, me);
+      return withQueries(() => <TeacherDues />)();
+    };
+    await inBothDirections(fresh, async (_rendered, direction) => {
+      const shown = () =>
+        wordsIn('dues-paid').filter(
+          (word) => word === said(direction, 'money.dues.part.recitationEnd'),
+        ).length;
+      const more = await screen.findByRole('button', {
+        name: said(direction, 'money.dues.paid.more'),
+      });
+      expect(shown()).toBe(20);
+      expect(screen.getByText(pounds(direction, piasters(25_000)))).toBeTruthy();
+      expect(screen.queryByText(pounds(direction, piasters(5_000)))).toBeNull();
 
-        await fireEvent.press(more);
+      await fireEvent.press(more);
 
-        expect(shown()).toBe(25);
-        expect(screen.getByText(pounds(direction, piasters(1_000)))).toBeTruthy();
-        expect(
-          screen.queryByRole('button', { name: said(direction, 'money.dues.paid.more') }),
-        ).toBeNull();
-      },
-    );
+      expect(await screen.findByText(pounds(direction, piasters(1_000)))).toBeTruthy();
+      expect(shown()).toBe(25);
+      expect(
+        screen.queryByRole('button', { name: said(direction, 'money.dues.paid.more') }),
+      ).toBeNull();
+    });
+    expect(paidPages).toHaveBeenCalledWith({ cursor: 'Y3Vyc29yLTI' });
   });
 
   // 006:T032 (SRS DEC-120, FR-762; the owner's «موافق الباقي» of 2026-12-01): an administrator's excused
@@ -376,8 +404,7 @@ describe('TeacherDues («مستحقاتي»)', () => {
   it('says no percent and none of the retired words: held money, the payout, the hours, a complaint', async () => {
     get.mockResolvedValue({
       ...dues,
-      releases: dues.releases.filter(({ part }) => part !== 'student_complaint_close'),
-      deductions: [],
+      deductions: [{ share_piasters: 35_000, caseReason: 'student_complaint_ended' }],
     });
     await inBothDirections(
       withQueries(() => <TeacherDues />),
@@ -390,6 +417,12 @@ describe('TeacherDues («مستحقاتي»)', () => {
         expect(screen.queryAllByText(retired)).toEqual([]);
       },
     );
+  });
+
+  it('names the ijazah’s two parts as the frame does (C3 (ب))', async () => {
+    await renderIn('rtl', withQueries(() => <TeacherDues />)());
+    expect(await screen.findByText('مسار الإجازة · الدفعة الأولى')).toBeTruthy();
+    expect(screen.getByText('مسار الإجازة · باقي المبلغ')).toBeTruthy();
   });
 
   // PR #151's review, round 1, Minor 2 (003:T112, Q-4 (a)): the refund an end on a complaint against
@@ -460,6 +493,8 @@ describe('TeacherDues («مستحقاتي»)', () => {
     get.mockResolvedValue({ held_piasters: 0, paid_piasters: 0, releases: [], deductions: [] });
     await renderIn('rtl', withQueries(() => <TeacherDues />)());
     expect(await screen.findByText(said('rtl', 'money.dues.empty.title'))).toBeTruthy();
+    // The frame «مستحقاتي فارغة»'s words (the reviewer's item, 2026-12-13).
+    expect(screen.getByText('حين يحجز معك طالب، تظهر هنا مدفوعاته ومتى تصلك.')).toBeTruthy();
     expect(screen.queryByText(said('rtl', 'money.dues.coming.title'))).toBeNull();
     expect(screen.queryByText(said('rtl', 'money.dues.deductionsTitle'))).toBeNull();
   });
@@ -479,5 +514,70 @@ describe('TeacherDues («مستحقاتي»)', () => {
     await renderIn('rtl', withQueries(() => <TeacherDues />)());
     const total = await screen.findByText(pounds('rtl', piasters(1_190_000)));
     expect(styleOf(total)['fontSize']).toBe(tokens.text['hero-day'].size);
+  });
+});
+
+// 003:T142 (the owner's C2 (ب), 2026-12-13): «عرض الكل» opens «قادم لك», a page of its own with the
+// full coming list, nearest first, each beside its date; back returns to «مستحقاتي».
+describe('ComingDues («قادم لك»)', () => {
+  /** The words drawn inside `testID`, in their order on the screen. */
+  const wordsOf = (testID: string): string[] =>
+    within(screen.getByTestId(testID))
+      .queryAllByText(/./)
+      .map((node) => [node.props.children].flat().join(''));
+  const dates = ['2026-12-05', '2026-12-01', '2026-12-04', '2026-12-02', '2026-12-03'];
+  const five = dates.map((date, index) => ({
+    part: 'recitation_end',
+    amount_piasters: 100_000 * (index + 1),
+    state: 'held',
+    fallsDueAt: `${date}T10:00:00.000Z`,
+    waitsForCase: false,
+  }));
+
+  it('lists every coming part, nearest first, each beside its expected date', async () => {
+    get.mockResolvedValue({ ...dues, releases: [...five, ...dues.releases] });
+    await inBothDirections(
+      withQueries(() => <ComingDues />),
+      async (_rendered, direction) => {
+        const locale = localeOf(direction);
+        expect(
+          await screen.findByRole('header', { name: said(direction, 'money.dues.coming.title') }),
+        ).toBeTruthy();
+        const amounts = wordsOf('dues-coming').filter((word) =>
+          [1, 2, 3, 4, 5, 4.9, 1.75, 5.25]
+            .map((n) => pounds(direction, piasters(Math.round(n * 100_000))))
+            .includes(word),
+        );
+        expect(amounts).toEqual(
+          [490_000, 175_000, 200_000, 400_000, 500_000, 300_000, 100_000, 525_000].map((amount) =>
+            pounds(direction, piasters(amount)),
+          ),
+        );
+        expect(
+          screen.getByText(
+            said(direction, 'money.dues.coming.expected', {
+              date: formatDate('2026-12-01T10:00:00.000Z', ZONE, locale),
+            }),
+          ),
+        ).toBeTruthy();
+        expect(
+          screen.queryByRole('link', { name: said(direction, 'money.dues.coming.all') }),
+        ).toBeNull();
+        expect(screen.queryByText(said(direction, 'money.dues.paid.title'))).toBeNull();
+      },
+    );
+  });
+
+  it('goes back to «مستحقاتي»', async () => {
+    await renderIn('rtl', withQueries(() => <ComingDues />)());
+    await fireEvent.press(
+      await screen.findByRole('button', { name: said('rtl', 'common.a11y.back') }),
+    );
+    expect(mockNavigate).toHaveBeenCalledWith('back');
+  });
+
+  it('is the route beside «مستحقاتي», reached from the feature’s index', () => {
+    expect(ComingRoute).toBe(ComingDues);
+    expect(COMING_DUES_ROUTE).toBe('/(teacher)/dues/coming');
   });
 });
