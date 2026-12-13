@@ -301,6 +301,21 @@ describe('TeacherDues («مستحقاتي»)', () => {
     expect(paidPages).toHaveBeenCalledWith({});
   });
 
+  // PR #173 r1 Minor 3: a failed «وصلك» read is said, with a retry, not left out in silence.
+  it('says «وصلك» did not load, with a retry that reads it again, and keeps the rest of the screen', async () => {
+    paidPages.mockRejectedValueOnce(new Error('network')).mockResolvedValue(PAID_PAGE);
+    await renderIn('rtl', withQueries(() => <TeacherDues />)());
+    expect(
+      await screen.findByRole('header', { name: said('rtl', 'money.dues.paid.title') }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('header', { name: said('rtl', 'money.dues.coming.title') }),
+    ).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: said('rtl', 'common.action.retry') }));
+    expect(await screen.findByTestId('dues-paid')).toBeTruthy();
+    expect(paidPages).toHaveBeenCalledTimes(2);
+  });
+
   it('draws «وصلك» 20 a load: the next page by its cursor on «عرض المزيد», and no more after it', async () => {
     // 25 paid, one a day from 2026-10-01, the newest (25) first: 20, then 5.
     const items = Array.from({ length: 25 }, (_, index) => ({
@@ -543,6 +558,8 @@ describe('ComingDues («قادم لك»)', () => {
         expect(
           await screen.findByRole('header', { name: said(direction, 'money.dues.coming.title') }),
         ).toBeTruthy();
+        // The header is the page's own and draws before the read: wait for the list itself.
+        await screen.findByTestId('dues-coming');
         const amounts = wordsOf('dues-coming').filter((word) =>
           [1, 2, 3, 4, 5, 4.9, 1.75, 5.25]
             .map((n) => pounds(direction, piasters(Math.round(n * 100_000))))

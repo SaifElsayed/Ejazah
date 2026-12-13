@@ -142,7 +142,16 @@ export function TeacherDues() {
                   <ComingRows releases={coming.slice(0, COMING_SHOWN)} zone={zone} />
                 </Section>
               )}
-              {paid.length === 0 ? null : (
+              {paidRead.data === undefined && paidRead.isError ? (
+                // PR #173 r1 Minor 3: a failed «وصلك» read is said, with its retry.
+                <Section title={t('money.dues.paid.title')}>
+                  <NotLoaded
+                    failed
+                    error={paidRead.error}
+                    onRetry={() => void paidRead.refetch()}
+                  />
+                </Section>
+              ) : paid.length === 0 ? null : (
                 <Section title={t('money.dues.paid.title')}>
                   <View testID="dues-paid" style={{ gap: tokens.space['3'] }}>
                     <List>
