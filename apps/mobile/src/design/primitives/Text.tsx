@@ -1,5 +1,7 @@
 import { Text as NativeText, type TextStyle as NativeTextStyle } from 'react-native';
 
+import { useLocale } from '../../i18n';
+import { type FontFace, fontFamily } from '../fonts';
 import { type ColorToken, type TextStyle as Ramp } from '../tokens';
 import { useTheme } from '../theme';
 import { toneColor, type, weight as weights } from './style';
@@ -8,6 +10,8 @@ import type { Content, Tone } from './types';
 /**
  * Text: every run of text on a screen. Picks the Arabic or Latin face from the active locale and
  * the Quranic face for `ayah`; no screen sets a font family, a size or a colour (R-MOBILE-4).
+ * T196: the face is drawn by its loaded name at the weight (design/fonts.ts); an LTR run inside
+ * Arabic is Latin (design.md, `.ltr`), and Amiri Quran is only ever `ayah`.
  * Design: `.text-*`, `.tone-*`, `.ltr` in components.css.
  */
 export interface TextProps {
@@ -46,6 +50,12 @@ const BOLD_BY_DEFAULT: ReadonlySet<Ramp> = new Set([
 const LEFT_TO_RIGHT_ISOLATE = '⁦';
 const POP_DIRECTIONAL_ISOLATE = '⁩';
 
+/** The face of `font.family` a run draws in: Quranic for ayah, else by the run's script. */
+function faceOf(variant: Ramp, ltr: boolean, arabic: boolean): FontFace {
+  if (variant === 'ayah') return 'quran';
+  return arabic && !ltr ? 'arabic' : 'latin';
+}
+
 const alignments: Readonly<Record<NonNullable<TextProps['align']>, NativeTextStyle>> = {
   // `auto` is the start of the reading direction; `end` moves the run to the end of its row, since
   // React Native's `textAlign` has no logical end (R-MOBILE-5).
@@ -69,6 +79,7 @@ export function Words({
   readonly style?: NativeTextStyle;
 }) {
   const theme = useTheme();
+  const face = faceOf(variant, ltr, useLocale() === 'ar');
   const chosen = weight ?? (BOLD_BY_DEFAULT.has(variant) ? 'bold' : 'regular');
   const isolated =
     ltr && (typeof children === 'string' || typeof children === 'number')
@@ -79,7 +90,11 @@ export function Words({
       {...(numberOfLines === undefined ? {} : { numberOfLines })}
       style={[
         type(variant),
-        { fontWeight: weights[chosen], color: theme.color[color] },
+        {
+          fontFamily: fontFamily(face, chosen),
+          fontWeight: weights[chosen],
+          color: theme.color[color],
+        },
         alignments[align],
         ltr ? { writingDirection: 'ltr' } : null,
         style,

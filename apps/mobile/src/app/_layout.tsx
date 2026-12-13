@@ -48,6 +48,9 @@
 // R3 T184 (SRS DEC-99, DEC-109): once any answer refuses this build `UPDATE_REQUIRED` (lib/api.tsx),
 // the update screen (features/shared/update) is drawn inside the crash boundary and the providers
 // in place of the session guard: no route, tab or back is left to reach, signed in or not.
+//
+// T196 (ADR 0030 D3): the three bundled faces load before the first screen (design/fonts.ts); until
+// then the root draws nothing, and a failed load opens the app in the phone's own font.
 import * as Sentry from '@sentry/react-native';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import {
@@ -60,6 +63,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Platform, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useFontsReady } from '../design/fonts';
 import { Banner, Button } from '../design/primitives';
 import { DirectionProvider, navigationTheme, ThemeProvider, useTheme } from '../design/theme';
 import { tokens } from '../design/tokens';
@@ -104,6 +108,8 @@ function RootLayout() {
   const [queries] = useState(
     () => new QueryClient({ defaultOptions: { queries: { retry: retryNetworkFailure } } }),
   );
+  const fontsReady = useFontsReady();
+  if (!fontsReady) return null;
   return (
     <ThemeProvider>
       <DirectionProvider>
