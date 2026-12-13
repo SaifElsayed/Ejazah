@@ -13,7 +13,10 @@ import { type MessageKey, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
 import { apiError, fakeApi } from '../../shared/__tests__/api-double';
-import { TeacherEnrollment } from './index';
+import { Text } from '../../../design/primitives';
+import { PostponePanel } from '../../shared/postponement';
+import { useTeacherEnrollment } from './api';
+import { TeacherEnrollmentSessions } from './screens/TeacherEnrollment';
 
 let mockApi = fakeApi();
 const mockPostpone = jest.fn<(input: unknown) => Promise<unknown>>();
@@ -85,10 +88,32 @@ const get = () => mockApi.api.teacher.students.get.query;
 const button = (direction: Direction, key: MessageKey) =>
   screen.getByRole('button', { name: said(direction, key) });
 
+/**
+ * 003:T140: the redesigned details draw no postpone button (`003:` T138 draws today's entry under the
+ * two buttons while its switch is on); the panel is driven here on the enrollment's own read, as the
+ * screen drew it, so T112's cases keep their meaning until T138 mounts it again.
+ */
+function PostponeOnEnrollment() {
+  const read = useTeacherEnrollment(ENROLLMENT_ID).data;
+  if (read === undefined) return null;
+  return (
+    <>
+      <Text>{STUDENT}</Text>
+      <PostponePanel enrollment={read} />
+    </>
+  );
+}
+
 let queries: QueryClient;
 const ui = () => (
   <QueryClientProvider client={queries}>
-    <TeacherEnrollment />
+    <PostponeOnEnrollment />
+  </QueryClientProvider>
+);
+/** 003:T140: a postponed session is a past one, under «كل الحلقات» › «السابقة». */
+const allSessions = () => (
+  <QueryClientProvider client={queries}>
+    <TeacherEnrollmentSessions />
   </QueryClientProvider>
 );
 
@@ -162,8 +187,10 @@ describe('TeacherEnrollment: a postponed session shown (T112, FR-POSTPONE-5)', (
       postponement: { by: 'teacher', reason: REASON, at: '2026-11-17T09:00:00.000Z' },
     });
     get().mockResolvedValue(enrollment([byStudent, byMe, wednesday(3)]));
-    await inBothDirections(ui, async (_rendered, direction) => {
-      expect(await screen.findByText(STUDENT)).toBeTruthy();
+    await inBothDirections(allSessions, async (_rendered, direction) => {
+      await fireEvent.press(
+        await screen.findByText(said(direction, 'common.enrollmentDetails.past')),
+      );
       expect(screen.getAllByText(said(direction, 'status.session.postponed'))).toHaveLength(2);
       expect(
         screen.getByText(said(direction, 'postponement.shown.byStudent', { reason: 'امتحانات' })),

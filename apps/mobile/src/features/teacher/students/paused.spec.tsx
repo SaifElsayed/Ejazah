@@ -19,7 +19,6 @@ import { inBothDirections } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
-import { formatNumber } from '../../../lib/formatters';
 import { fakeApi } from '../../shared/__tests__/api-double';
 import { TeacherEnrollment, TeacherStudents, TeacherStudentsEnded } from './index';
 
@@ -167,17 +166,20 @@ describe('«طلابي» draws a paused enrollment as «متوقف مؤقتًا�
 
 describe('the teacher’s enrollment screen draws a paused enrollment as «متوقف مؤقتًا» (T074, FR-506)', () => {
   it.each<['confirmed' | 'cancelled']>([['confirmed'], ['cancelled']])(
-    'a paused %s enrollment: the paused word in place of its status’s, no session row, the counts kept',
+    // 003:T140: the counts gave way to the bar, drawn only once a session counts.
+    'a paused %s enrollment: the paused word in place of its status’s, no session row, no bar',
     async (status) => {
       mockApi.api.teacher.students.get.query.mockResolvedValue(detailOf(pausedAs(status), []));
       await inBothDirections(within(<TeacherEnrollment />), async (_rendered, direction) => {
-        const locale = localeOf(direction);
         expect(await screen.findByText(STUDENT)).toBeTruthy();
         expect(screen.getAllByText(said(direction, 'status.enrollment.paused'))).toHaveLength(1);
         expect(screen.queryByText(said(direction, STATUS_WORD[status]))).toBeNull();
-        expect(screen.queryByText(said(direction, 'teacher.enrollment.sessions.title'))).toBeNull();
-        expect(screen.getByText(formatNumber(3, locale))).toBeTruthy();
-        expect(screen.getByText(formatNumber(4, locale))).toBeTruthy();
+        expect(
+          screen.queryByRole('header', {
+            name: said(direction, 'common.enrollmentDetails.upcoming'),
+          }),
+        ).toBeNull();
+        expect(screen.queryByRole('progressbar')).toBeNull();
       });
     },
   );
@@ -187,7 +189,9 @@ describe('the teacher’s enrollment screen draws a paused enrollment as «مت�
     await inBothDirections(within(<TeacherEnrollment />), async (_rendered, direction) => {
       expect(await screen.findByText(STUDENT)).toBeTruthy();
       expect(screen.getByText(said(direction, 'status.enrollment.confirmed'))).toBeTruthy();
-      expect(screen.getByText(said(direction, 'teacher.enrollment.sessions.title'))).toBeTruthy();
+      expect(
+        screen.getByRole('header', { name: said(direction, 'common.enrollmentDetails.upcoming') }),
+      ).toBeTruthy();
       expect(screen.queryByText(said(direction, 'status.enrollment.paused'))).toBeNull();
     });
   });

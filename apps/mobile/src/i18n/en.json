@@ -359,6 +359,18 @@
       "tuesday": "Tuesday",
       "wednesday": "Wednesday"
     },
+    "enrollmentDetails": {
+      "allSessions": "All sessions",
+      "attended": "Time attended",
+      "cancelOne": "Request a session cancellation",
+      "changeTime": "Change the time",
+      "disputeClosed": "The time to object to this session ended on {date}.",
+      "noPast": "No past sessions",
+      "noUpcoming": "No upcoming sessions",
+      "past": "Past",
+      "pastSession": "Past session",
+      "upcoming": "Upcoming"
+    },
     "file": {
       "pagesAndSize": "{pages, plural, one {# page} other {# pages}} · {size} MB",
       "pdf": "PDF",

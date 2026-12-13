@@ -93,6 +93,11 @@ export const listedSession = enrollmentSession.extend({
   // (`notHeldAgreedOf`), so a list shows «لم تتم (باتفاق الطرفين)»; absent on every other session.
   // Additive (R-API-9).
   notHeldAgreed: z.boolean().optional(),
+  // 003:T140 (SRS DEC-134; FR-390, FR-391 as amended; the notes item 50أ2 ب6): the time both parties
+  // were connected together, `sessions.simultaneous_connected_seconds` once the session is evaluated
+  // (FR-SESS-18), so the past session's page shows it; absent before the evaluation and on a disputed
+  // session (R-308). Additive (R-API-9).
+  attendedSeconds: z.int().nonnegative().optional(),
 });
 
 /**

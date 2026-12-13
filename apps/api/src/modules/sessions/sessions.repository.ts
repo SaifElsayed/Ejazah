@@ -133,6 +133,11 @@ export interface EnrollmentSessionRow {
   readonly outcomeUnderDispute?: SessionStatus;
   /** 006:T012 (R-507, R-512): an offer session's programme month; absent on every other. */
   readonly programmeMonth?: number;
+  /**
+   * 003:T140 (FR-390, FR-391 as amended): `simultaneous_connected_seconds` once the session is
+   * evaluated (`evaluated_at` set, FR-SESS-18); absent before.
+   */
+  readonly attendedSeconds?: number;
 }
 
 interface SelectedSession {
@@ -147,6 +152,9 @@ interface SelectedSession {
   readonly outcomeUnderDispute: SessionStatus | null;
   /** 006:T012: read by `sessionsOfEnrollments` only (payments' case amounts). */
   readonly programmeMonth?: number | null;
+  /** 003:T140: read by `sessionsOfEnrollments` only (the lists' attended time). */
+  readonly simultaneousConnectedSeconds?: number;
+  readonly evaluatedAt?: Date | null;
 }
 
 function sessionRowOf(row: SelectedSession): EnrollmentSessionRow {
@@ -163,6 +171,11 @@ function sessionRowOf(row: SelectedSession): EnrollmentSessionRow {
     ...(row.programmeMonth === undefined || row.programmeMonth === null
       ? {}
       : { programmeMonth: row.programmeMonth }),
+    ...(row.evaluatedAt === undefined ||
+    row.evaluatedAt === null ||
+    row.simultaneousConnectedSeconds === undefined
+      ? {}
+      : { attendedSeconds: row.simultaneousConnectedSeconds }),
   };
 }
 
@@ -221,6 +234,9 @@ export async function sessionsOfEnrollments(
       status: true,
       outcomeUnderDispute: true,
       programmeMonth: true,
+      // 003:T140: the attended time, answered once evaluated (`sessionRowOf`).
+      simultaneousConnectedSeconds: true,
+      evaluatedAt: true,
     },
   });
   for (const row of rows) {

@@ -29,6 +29,7 @@ import {
 } from '../../../lib/formatters';
 import { apiError, fakeApi } from '../../shared/__tests__/api-double';
 import { enrollmentQueryKey, TeacherEnrollment } from './index';
+import { TeacherEnrollmentSessions } from './screens/TeacherEnrollment';
 
 let mockApi = fakeApi();
 jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
@@ -108,6 +109,8 @@ const withQueries = (ui: () => ReactElement) => () => (
   <QueryClientProvider client={queries}>{ui()}</QueryClientProvider>
 );
 const detail = withQueries(() => <TeacherEnrollment />);
+/** 003:T140: the past sessions moved from the details to «كل الحلقات» › «السابقة». */
+const allSessions = withQueries(() => <TeacherEnrollmentSessions />);
 const get = () => mockApi.api.teacher.students.get.query;
 
 beforeEach(() => {
@@ -137,11 +140,10 @@ describe('TeacherEnrollment (FR-391, FR-393)', () => {
       ).toBeTruthy();
       expect(screen.getByText(said(direction, 'status.enrollment.confirmed'))).toBeTruthy();
       expect(screen.getByText(said(direction, 'common.track.recitation'))).toBeTruthy();
-      // The tile «القادمة» and the badge «قادمة» are one word in English, "Upcoming".
-      const upcomingTile = said(direction, 'teacher.enrollment.stats.upcoming');
-      const upcomingBadge = said(direction, 'status.session.scheduled');
-      expect(screen.getByText(said(direction, 'teacher.enrollment.stats.done'))).toBeTruthy();
-      expect(screen.getAllByText(upcomingTile).length).toBeGreaterThan(0);
+      // 003:T140: the tiles gave way to the bar «{n} من {m}».
+      expect(
+        screen.getByText(said(direction, 'common.format.progress', { done: 1, total: 5 })),
+      ).toBeTruthy();
       expect(
         screen.getByText(
           said(direction, 'teacher.enrollment.schedule', {
@@ -152,27 +154,20 @@ describe('TeacherEnrollment (FR-391, FR-393)', () => {
           }),
         ),
       ).toBeTruthy();
-      expect(screen.getByText(said(direction, 'teacher.enrollment.sessions.title'))).toBeTruthy();
+      // 003:T140: at most 4 upcoming sessions, each its own row by its day (never its stored
+      // number, never a range); the badge «قادمة» and the title «القادمة» are one word in English.
       expect(
-        screen.getByText(
-          said(direction, 'teacher.enrollment.sessions.row', {
-            n: 1,
-            date: formatWeekdayDate(SESSIONS[0]!.startsAt, CAIRO, locale),
-          }),
-        ),
+        screen.getByRole('header', { name: said(direction, 'common.enrollmentDetails.upcoming') }),
       ).toBeTruthy();
-      expect(
-        screen.getByText(
-          said(direction, 'teacher.enrollment.sessions.range', {
-            from: 2,
-            to: 5,
-            startDate: formatDate(SESSIONS[1]!.startsAt, CAIRO, locale),
-            endDate: formatDate(SESSIONS[4]!.startsAt, CAIRO, locale),
-          }),
-        ),
-      ).toBeTruthy();
+      for (const session of SESSIONS.slice(0, 4)) {
+        const day = formatWeekdayDate(session.startsAt, CAIRO, locale);
+        expect(screen.getAllByText(new RegExp(day))).toHaveLength(1);
+      }
+      const fifth = formatWeekdayDate(SESSIONS[4]!.startsAt, CAIRO, locale);
+      expect(screen.queryAllByText(new RegExp(fifth))).toHaveLength(0);
+      const upcomingBadge = said(direction, 'status.session.scheduled');
       expect(screen.getAllByText(upcomingBadge)).toHaveLength(
-        upcomingTile === upcomingBadge ? 3 : 2,
+        upcomingBadge === said(direction, 'common.enrollmentDetails.upcoming') ? 5 : 4,
       );
       // Phase 3's and later rows are not drawn: no cancellation, no settlement. The chat's entry is
       // drawn since 004:T045 (features/teacher/chat/chat.spec.tsx).
@@ -240,21 +235,11 @@ describe('TeacherEnrollment (FR-391, FR-393)', () => {
           }),
         ),
       ).toBeTruthy();
+      // 003:T140: the sessions are under «كل الحلقات»; the bar reads the five that counted.
       expect(
-        screen.getByText(
-          said(direction, 'teacher.enrollment.sessions.range', {
-            from: 1,
-            to: 5,
-            startDate: formatDate(SESSIONS[0]!.startsAt, CAIRO, locale),
-            endDate: formatDate(SESSIONS[4]!.startsAt, CAIRO, locale),
-          }),
-        ),
+        screen.getByText(said(direction, 'common.format.progress', { done: 5, total: 5 })),
       ).toBeTruthy();
-      // «تمت» is both the tile's label and the range's badge.
-      const doneWord = said(direction, 'status.session.done');
-      expect(screen.getAllByText(doneWord)).toHaveLength(
-        doneWord === said(direction, 'teacher.enrollment.stats.done') ? 2 : 1,
-      );
+      expect(screen.queryByText(said(direction, 'status.session.done'))).toBeNull();
     });
   });
 
@@ -276,8 +261,11 @@ describe('TeacherEnrollment (FR-391, FR-393)', () => {
         remaining: 7,
       }),
     );
-    await inBothDirections(detail, async (_rendered, direction) => {
+    await inBothDirections(allSessions, async (_rendered, direction) => {
       mockPush.mockClear();
+      await fireEvent.press(
+        await screen.findByText(said(direction, 'common.enrollmentDetails.past')),
+      );
       await fireEvent.press(await screen.findByText(said(direction, 'status.session.disputed')));
       expect(mockPush).toHaveBeenCalledWith({
         pathname: '/(teacher)/sessions/[id]',
@@ -322,8 +310,10 @@ describe('TeacherEnrollment (FR-391, FR-393)', () => {
         remaining: 2,
       }),
     );
-    await inBothDirections(detail, async (_rendered, direction) => {
-      expect(await screen.findByText('يوسف أحمد')).toBeTruthy();
+    await inBothDirections(allSessions, async (_rendered, direction) => {
+      await fireEvent.press(
+        await screen.findByText(said(direction, 'common.enrollmentDetails.past')),
+      );
       for (const key of [
         'status.session.teacherNoShow',
         'status.session.bothNoShow',

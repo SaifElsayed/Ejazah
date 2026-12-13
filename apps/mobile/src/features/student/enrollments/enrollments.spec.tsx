@@ -50,6 +50,7 @@ import {
 import { checkoutStatusQueryKey } from '../checkout/outcome-api';
 import { Main } from '../home';
 import { EnrollmentDetail, Enrollments, EnrollmentsEnded } from './index';
+import { EnrollmentSessions } from './screens/EnrollmentDetail';
 
 let mockApi = fakeApi();
 jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
@@ -589,33 +590,24 @@ describe('EnrollmentDetail', () => {
           ),
         ).toBeTruthy();
       }
+      // 003:T140: the counts gave way to the bar «{n} من {m}», and the list to at most 4 upcoming
+      // sessions, each by its day (never its stored number); the past ones are under «كل الحلقات».
       expect(
-        screen.getByText(
-          said(direction, 'student.enrollmentDetail.progressUntil', {
-            done: 2,
-            total: 8,
-            date: formatDate(last.startsAt, STUDENT_ZONE, locale),
-          }),
-        ),
+        screen.getByText(said(direction, 'common.format.progress', { done: 3, total: 8 })),
       ).toBeTruthy();
-      expect(screen.getByText(said(direction, 'student.enrollmentDetail.sessions'))).toBeTruthy();
-      for (const session of sessions) {
-        expect(
-          screen.getByText(
-            said(direction, 'student.enrollmentDetail.session.labelled', {
-              n: session.sequenceNumber,
-              date: formatDate(session.startsAt, STUDENT_ZONE, locale),
-            }),
-          ),
-        ).toBeTruthy();
+      expect(
+        screen.getByRole('header', { name: said(direction, 'common.enrollmentDetails.upcoming') }),
+      ).toBeTruthy();
+      for (const session of sessions.slice(2, 6)) {
         expect(screen.getAllByText(when(direction, session, TEACHER_ZONE)).length).toBeGreaterThan(
           0,
         );
       }
-      // The counts' «تمت» (and, in English, «Upcoming») are the badges' words too.
-      expect(screen.getAllByText(said(direction, 'status.session.done'))).toHaveLength(2 + 1);
+      expect(screen.queryAllByText(when(direction, sessions[6]!, TEACHER_ZONE))).toHaveLength(0);
+      expect(screen.queryByText(said(direction, 'status.session.done'))).toBeNull();
+      // In English the badge «قادمة» and the title «القادمة» are one word, «Upcoming».
       expect(screen.getAllByText(said(direction, 'status.session.scheduled'))).toHaveLength(
-        direction === 'rtl' ? 6 : 6 + 1,
+        direction === 'rtl' ? 4 : 4 + 1,
       );
     });
     expect(mockApi.api.enrollments.get.query).toHaveBeenCalledWith({
@@ -640,7 +632,9 @@ describe('EnrollmentDetail', () => {
         ({
           ...one,
           status: settledStatuses[index] ?? 'scheduled',
-          ...(settledStatuses[index] === 'disputed' ? { outcomeUnderDispute: 'student_no_show' } : {}),
+          ...(settledStatuses[index] === 'disputed'
+            ? { outcomeUnderDispute: 'student_no_show' }
+            : {}),
         }) as ListedSession,
     );
     const next = settledSessions[7]!;
@@ -653,8 +647,11 @@ describe('EnrollmentDetail', () => {
       remaining: 2,
       sessions: settledSessions,
     });
-    await inBothDirections(within(<EnrollmentDetail />), async (_rendered, direction) => {
-      expect(await screen.findByText(TEACHER)).toBeTruthy();
+    // 003:T140: the settled sessions are past ones, under «كل الحلقات» › «السابقة».
+    await inBothDirections(within(<EnrollmentSessions />), async (_rendered, direction) => {
+      await fireEvent.press(
+        await screen.findByText(said(direction, 'common.enrollmentDetails.past')),
+      );
       for (const key of [
         'status.session.teacherNoShow',
         'status.session.bothNoShow',
@@ -678,7 +675,9 @@ describe('EnrollmentDetail', () => {
       ijazahRequest: null,
       sessions: [pressed, ...sessions.slice(1)],
     });
-    await renderIn('rtl', within(<EnrollmentDetail />)());
+    // 003:T140: a past session opens from «كل الحلقات» › «السابقة»; one not held as «تمت» opens its page.
+    await renderIn('rtl', within(<EnrollmentSessions />)());
+    await fireEvent.press(await screen.findByText(said('rtl', 'common.enrollmentDetails.past')));
     await fireEvent.press(await screen.findByText(said('rtl', 'status.session.disputed')));
     expect(mockPush).toHaveBeenCalledWith({
       pathname: '/(student)/sessions/[id]',

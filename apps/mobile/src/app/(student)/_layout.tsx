@@ -14,6 +14,7 @@ const FRAMED = [
   'discovery/[teacherId]',
   'enrollments/[id]',
   'enrollments/[id]/chat',
+  'enrollments/[id]/sessions',
   'enrollments/ended',
 ] as const;
 

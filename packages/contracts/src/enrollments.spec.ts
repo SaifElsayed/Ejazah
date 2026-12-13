@@ -346,3 +346,34 @@ describe('006:T019: a programme’s enrollment (Q-3 (a), Q-4 (a))', () => {
     }
   });
 });
+
+// 003:T140 (SRS DEC-134; FR-390, FR-391 as amended; the notes item 50أ2 ب6): a listed session carries
+// the time both parties were connected together, `sessions.simultaneous_connected_seconds` once the
+// session is evaluated, so the past session's page shows «مدة الحضور». Optional, a whole number of
+// seconds, never negative; additive (R-API-9).
+describe('003:T140: a listed session’s attended time (FR-390, FR-391)', () => {
+  it('carries attendedSeconds, optional, a whole number from 0', () => {
+    expect(listedSession.parse({ ...session, attendedSeconds: 2640 })).toEqual({
+      ...session,
+      attendedSeconds: 2640,
+    });
+    expect(listedSession.parse({ ...session, attendedSeconds: 0 }).attendedSeconds).toBe(0);
+    expect(listedSession.parse(session)).not.toHaveProperty('attendedSeconds');
+  });
+
+  it('refuses a negative or a fractional attended time', () => {
+    expect(listedSession.safeParse({ ...session, attendedSeconds: -1 }).success).toBe(false);
+    expect(listedSession.safeParse({ ...session, attendedSeconds: 1.5 }).success).toBe(false);
+  });
+
+  it('answers it on the student’s detail', () => {
+    const attended = { ...session, status: 'done', attendedSeconds: 2640 };
+    const detail = enrollmentsGetOutput.parse({
+      ...item,
+      sessions: [attended],
+      complaintOpen: false,
+      ijazahRequest: null,
+    });
+    expect(detail.sessions[0]?.attendedSeconds).toBe(2640);
+  });
+});

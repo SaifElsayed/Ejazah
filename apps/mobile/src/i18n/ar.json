@@ -359,6 +359,18 @@
       "tuesday": "الثلاثاء",
       "wednesday": "الأربعاء"
     },
+    "enrollmentDetails": {
+      "allSessions": "كل الحلقات",
+      "attended": "مدة الحضور",
+      "cancelOne": "طلب إلغاء حلقة",
+      "changeTime": "تغيير الموعد",
+      "disputeClosed": "انتهت مهلة الاعتراض على هذه الحلقة يوم {date}.",
+      "noPast": "لا حلقات سابقة",
+      "noUpcoming": "لا حلقات قادمة",
+      "past": "السابقة",
+      "pastSession": "حلقة سابقة",
+      "upcoming": "القادمة"
+    },
     "file": {
       "pagesAndSize": "{pages, plural, one {صفحة واحدة} two {صفحتان} few {# صفحات} many {# صفحة} other {# صفحة}} · {size} م.ب",
       "pdf": "\u200FPDF",

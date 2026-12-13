@@ -6,7 +6,7 @@
 import type { ListedSession, MeOutput, TeacherStudentsGetOutput } from '@ijazah/contracts';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, screen } from '@testing-library/react-native';
+import { cleanup, fireEvent, screen } from '@testing-library/react-native';
 
 import { inBothDirections } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, translate } from '../../../i18n';
@@ -14,7 +14,9 @@ import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
 import { formatWeekdayDate } from '../../../lib/formatters';
 import { fakeApi } from '../../shared/__tests__/api-double';
-import { TeacherEnrollment } from '../students';
+// 003:T140: the sessions owing a remedy are past ones, drawn under «كل الحلقات» › «السابقة», each
+// its own row by its day (never its stored number).
+import { TeacherEnrollmentSessions } from '../students/screens/TeacherEnrollment';
 import { sessionRows } from '../students/session-rows';
 import { teacherRemedyRowKey } from './index';
 
@@ -108,7 +110,7 @@ const ROW_WORDS: readonly MessageKey[] = [
 let queries: QueryClient;
 const ui = () => (
   <QueryClientProvider client={queries}>
-    <TeacherEnrollment />
+    <TeacherEnrollmentSessions />
   </QueryClientProvider>
 );
 
@@ -128,22 +130,18 @@ describe('TeacherEnrollment: each session’s remedy (FR-495)', () => {
     const sessions = sessionsWith(REMEDIES);
     mockApi.api.teacher.students.get.query.mockResolvedValue(enrollment(sessions));
     await inBothDirections(ui, async (_rendered, direction) => {
-      expect(await screen.findByText('يوسف أحمد')).toBeTruthy();
+      await fireEvent.press(
+        await screen.findByText(said(direction, 'common.enrollmentDetails.past')),
+      );
       for (const key of ROW_WORDS)
         expect(screen.getAllByText(said(direction, key))).toHaveLength(1);
       for (const session of sessions.slice(0, 6)) {
-        expect(
-          screen.getByText(
-            said(direction, 'teacher.enrollment.sessions.row', {
-              n: session.sequenceNumber,
-              date: formatWeekdayDate(
-                session.startsAt,
-                session.timezone,
-                direction === 'rtl' ? 'ar' : 'en',
-              ),
-            }),
-          ),
-        ).toBeTruthy();
+        const day = formatWeekdayDate(
+          session.startsAt,
+          session.timezone,
+          direction === 'rtl' ? 'ar' : 'en',
+        );
+        expect(screen.getAllByText(new RegExp(day))).toHaveLength(1);
       }
     });
   });
@@ -151,7 +149,9 @@ describe('TeacherEnrollment: each session’s remedy (FR-495)', () => {
   it('draws no remedy line for a session with none', async () => {
     mockApi.api.teacher.students.get.query.mockResolvedValue(enrollment(sessionsWith([])));
     await inBothDirections(ui, async (_rendered, direction) => {
-      expect(await screen.findByText('يوسف أحمد')).toBeTruthy();
+      await fireEvent.press(
+        await screen.findByText(said(direction, 'common.enrollmentDetails.past')),
+      );
       for (const key of ROW_WORDS) expect(screen.queryByText(said(direction, key))).toBeNull();
     });
   });

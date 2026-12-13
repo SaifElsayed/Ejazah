@@ -71,6 +71,12 @@
 // entry (`docs/ARCHITECTURE.md:195`'s pattern); booking reads no `ijazah_requests` row and imports
 // no certification. One call per read, with every enrollment it answers.
 //
+// THE ATTENDED TIME (003:T140; SRS DEC-134; FR-390, FR-391 as amended; the notes item 50أ2 ب6). Each
+// session answers `attendedSeconds`, the time both parties were connected together
+// (`sessions.simultaneous_connected_seconds`, FR-SESS-18) as sessions' `sessionsOfEnrollments` reads
+// it once the session is evaluated, on the same party-scoped reads, so nothing new is read for another
+// party; none before the evaluation, and none on a disputed session (R-308).
+//
 // THE PROGRAMME (006:T019, T020; B-P4's conflict check, Q-3 (a), Q-5 (b), the owner, 2026-11-25;
 // SRS DEC-114). An enrollment that is a programme answers `programme: { state, payBy,
 // payReminderFrom }` on the four reads (not on «اليوم»), so the card and the detail know it and show
@@ -380,7 +386,17 @@ function listedSessionOf(
     ...(remedyStatus === undefined ? {} : { remedyStatus }),
     ...(postponement === undefined ? {} : { postponement }),
     ...(agreed.has(session.id) ? { notHeldAgreed: true } : {}),
+    ...attendedOf(session),
   };
+}
+
+/**
+ * 003:T140 (FR-390, FR-391 as amended): the session's evaluated attended time, none on a disputed
+ * session, whose outcome stays unanswered (R-308; this file's head, «THE ATTENDED TIME»).
+ */
+function attendedOf(session: EnrollmentSessionRow): Pick<ListedSession, 'attendedSeconds'> {
+  if (session.attendedSeconds === undefined || isDisputed(session.status)) return {};
+  return { attendedSeconds: session.attendedSeconds };
 }
 
 function termsOf(
