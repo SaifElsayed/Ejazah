@@ -160,9 +160,11 @@ const FILL = { position: 'absolute', top: 0, bottom: 0, start: 0, end: 0 } as co
 export const SheetFieldTouch = createContext<(() => void) | null>(null);
 
 /**
- * R2 T213, PR #173 r1 Major 2 (the owner's «موافق» of 2026-12-13; FR-207): a scroll view inside a
- * sheet reports how far it is scrolled, on a touch that starts on it and as it scrolls, so a pull
- * over it while it is scrolled down scrolls it up first. Outside a sheet it is a plain ScrollView.
+ * R2 T213, PR #173 r1 Major 2 and r2 Major 1 (the owner's «موافق» and «أ الستة» of 2026-12-13;
+ * FR-207): a scroll view inside a sheet reports how far it is scrolled, on a touch that starts on it
+ * and as it scrolls under that touch, so a pull over it while it is scrolled down scrolls it up
+ * first. A touch that starts on no list leaves the pull to the sheet. Outside a sheet it is a plain
+ * ScrollView.
  */
 interface SheetScrollReport {
   readonly touched: (view: string, offset: number) => void;
@@ -225,8 +227,8 @@ export function Sheet({ open, onClose, title, snapPoints, fixed, children }: She
   const fieldTouched = useCallback(() => {
     onField.value = true;
   }, [onField]);
-  // What it holds reports its own scroll (`SheetScrollView`): of several, the one the last touch
-  // started on decides; before any touch, the one last scrolled.
+  // What it holds reports its own scroll (`SheetScrollView`): the list the touch starts on decides.
+  // A touch reaches the sheet first (capture), as on no list; a list it starts on reports after.
   const scrolling = useRef<string | null>(null);
   const scrollReport = useMemo<SheetScrollReport>(
     () => ({
@@ -235,11 +237,15 @@ export function Sheet({ open, onClose, title, snapPoints, fixed, children }: She
         scrolled.value = offset;
       },
       scrolled: (view, offset) => {
-        if (scrolling.current === null || scrolling.current === view) scrolled.value = offset;
+        if (scrolling.current === view) scrolled.value = offset;
       },
     }),
     [scrolled],
   );
+  const touchStarts = useCallback(() => {
+    scrolling.current = null;
+    scrolled.value = 0;
+  }, [scrolled]);
   useEffect(() => {
     pull.value = 0;
     scrolled.value = 0;
@@ -341,6 +347,7 @@ export function Sheet({ open, onClose, title, snapPoints, fixed, children }: She
               <SheetFieldTouch.Provider value={fieldTouched}>
                 <Animated.View
                   accessibilityViewIsModal
+                  onTouchStartCapture={touchStarts}
                   style={{
                     gap: space['4'],
                     paddingTop: space['4'],
@@ -391,17 +398,15 @@ export function Sheet({ open, onClose, title, snapPoints, fixed, children }: She
                     <SheetScroll.Provider value={scrollReport}>{children}</SheetScroll.Provider>
                   ) : (
                     <>
-                      <ScrollView
-                        style={{ flex: 1 }}
-                        contentContainerStyle={{ gap: space['4'] }}
-                        keyboardShouldPersistTaps="handled"
-                        scrollEventThrottle={16}
-                        onScroll={(event) => {
-                          scrolled.value = event.nativeEvent.contentOffset.y;
-                        }}
-                      >
-                        {children}
-                      </ScrollView>
+                      <SheetScroll.Provider value={scrollReport}>
+                        <SheetScrollView
+                          style={{ flex: 1 }}
+                          contentContainerStyle={{ gap: space['4'] }}
+                          keyboardShouldPersistTaps="handled"
+                        >
+                          {children}
+                        </SheetScrollView>
+                      </SheetScroll.Provider>
                       {fixed.summary === undefined ? null : (
                         <Words variant="callout" color="text-muted" align="center">
                           {fixed.summary}

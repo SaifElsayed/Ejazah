@@ -458,43 +458,9 @@ describe('Sheet pull-down (R2 T213)', () => {
     );
   });
 
-  it('leaves the pull to what it holds while that is scrolled down', async () => {
-    jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] });
-    const onClose = jest.fn();
-    await inBothDirections(
-      () => (
-        <Sheet
-          open
-          title="اختر موعدك"
-          onClose={onClose}
-          fixed={{ action: <Button label="متابعة" onPress={() => undefined} /> }}
-        >
-          <Text>الأيام</Text>
-        </Sheet>
-      ),
-      async () => {
-        await opened('الأيام');
-        let scroll = screen.getByText('الأيام').parent;
-        while (scroll !== null && scroll.type !== 'RCTScrollView') scroll = scroll.parent;
-        if (scroll === null) throw new Error('no scroll');
-        await fireEvent.scroll(scroll, {
-          nativeEvent: {
-            contentOffset: { x: 0, y: 120 },
-            contentSize: { width: 360, height: 2000 },
-            layoutMeasurement: { width: 360, height: 600 },
-          },
-        });
-        await pull(400);
-        await flush(400);
-        expect(sheetY('الأيام')).toBeCloseTo(0);
-      },
-    );
-    expect(onClose).not.toHaveBeenCalled();
-  });
-
-  // PR #173 r1 Major 2 (the owner's «موافق» of 2026-12-13): a sheet that is not fixed and holds
-  // its own scroll view (`SheetScrollView`) leaves the pull to it as well; where it holds several,
-  // the one the touch starts on decides.
+  // FR-207 (PR #173 r1 Major 2 and r2 Major 1; the owner's «موافق» and «أ الستة» of 2026-12-13):
+  // what a sheet holds scrolls in a `SheetScrollView`, a fixed sheet's own scroll too. The list a
+  // touch starts on decides; a touch that starts on no list leaves the pull to the sheet.
   /** The scroll view holding `text`. */
   const scrollOf = (text: string) => {
     let scroll = screen.getByText(text).parent;
@@ -511,28 +477,72 @@ describe('Sheet pull-down (R2 T213)', () => {
       },
     });
   };
-
-  it('leaves the pull to its own scroll view while that is scrolled down, fixed or not', async () => {
-    jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] });
-    const onClose = jest.fn();
-    await inBothDirections(
-      () => (
+  /** A touch that starts on `text`, outside every list: the sheet sees it on its way in. */
+  const touchOutside = async (text: string) => {
+    await fireEvent(screen.getByText(text), 'touchStartCapture');
+  };
+  const shapes = [
+    [
+      'fixed',
+      (onClose: () => void) => () => (
+        <Sheet
+          open
+          title="اختر موعدك"
+          onClose={onClose}
+          fixed={{ action: <Button label="متابعة" onPress={() => undefined} /> }}
+        >
+          <Text>الأيام</Text>
+        </Sheet>
+      ),
+    ],
+    [
+      'not fixed',
+      (onClose: () => void) => () => (
         <Sheet open title="اختر موعدك" onClose={onClose}>
           <SheetScrollView>
             <Text>الأيام</Text>
           </SheetScrollView>
         </Sheet>
       ),
-      async () => {
+    ],
+  ] as const;
+
+  for (const [shape, sheetOf] of shapes) {
+    it(`leaves a pull that starts on its scrolled list to the list (${shape})`, async () => {
+      jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] });
+      const onClose = jest.fn();
+      await inBothDirections(sheetOf(onClose), async () => {
         await opened('الأيام');
         await scrollTo('الأيام', 120);
+        await fireEvent(scrollOf('الأيام'), 'touchStart');
         await pull(400);
         await flush(400);
         expect(sheetY('الأيام')).toBeCloseTo(0);
-      },
-    );
-    expect(onClose).not.toHaveBeenCalled();
-  });
+      });
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it(`closes on a pull that starts outside its list while that is scrolled down (${shape})`, async () => {
+      jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] });
+      const onClose = jest.fn();
+      await inBothDirections(sheetOf(onClose), async () => {
+        await opened('الأيام');
+        // Scrolled before any touch, as a list placed on its chosen row opens.
+        await scrollTo('الأيام', 120);
+        await touchOutside('اختر موعدك');
+        await pull(400);
+        await flush(400);
+        expect(onClose).toHaveBeenCalledTimes(1);
+        // Scrolled by a touch on it, then a new touch on the title.
+        await fireEvent(scrollOf('الأيام'), 'touchStart');
+        await touchOutside('اختر موعدك');
+        await pull(400);
+        await flush(400);
+        expect(onClose).toHaveBeenCalledTimes(2);
+        onClose.mockReset();
+      });
+    });
+  }
 
   it('lets the scroll view the touch starts on decide, of several side by side', async () => {
     jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] });
@@ -558,6 +568,33 @@ describe('Sheet pull-down (R2 T213)', () => {
         expect(onClose).not.toHaveBeenCalled();
         // The day's list is at its top: a pull that starts on it is the sheet's.
         await fireEvent(scrollOf('اليوم'), 'touchStart');
+        await pull(400);
+        await flush(400);
+        expect(onClose).toHaveBeenCalledTimes(1);
+        onClose.mockReset();
+      },
+    );
+  });
+
+  it('lets no other list decide: a scroll of one the touch did not start on is not read', async () => {
+    jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] });
+    const onClose = jest.fn();
+    await inBothDirections(
+      () => (
+        <Sheet open title="تاريخ الميلاد" onClose={onClose}>
+          <SheetScrollView>
+            <Text>اليوم</Text>
+          </SheetScrollView>
+          <SheetScrollView>
+            <Text>السنة</Text>
+          </SheetScrollView>
+        </Sheet>
+      ),
+      async () => {
+        await opened('اليوم');
+        // The touch starts on the day's list, at its top; the year's list scrolls on its own.
+        await fireEvent(scrollOf('اليوم'), 'touchStart');
+        await scrollTo('السنة', 600);
         await pull(400);
         await flush(400);
         expect(onClose).toHaveBeenCalledTimes(1);

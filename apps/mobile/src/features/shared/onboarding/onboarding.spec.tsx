@@ -976,6 +976,48 @@ describe('BirthDateSheet (T109)', () => {
       },
     );
   });
+
+  // PR #173 r2 Major 1: the lists open placed on the chosen date, scrolled with no touch; a pull
+  // that starts on the title, on no list, is the sheet's and closes it.
+  it('closes on a pull from its title while its lists open scrolled to the chosen date', async () => {
+    jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] });
+    const onClose = jest.fn();
+    await inBothDirections(
+      () => (
+        <BirthDateSheet
+          initial="2004-03-12"
+          earliest="1900-01-01"
+          latest="2026-10-28"
+          onDone={() => undefined}
+          onClose={onClose}
+        />
+      ),
+      async (_rendered, direction) => {
+        for (const [text, y] of [
+          ['12', 440],
+          ['2004', 4000],
+        ] as const) {
+          let list = screen.getByText(text).parent;
+          while (list !== null && list.type !== 'RCTScrollView') list = list.parent;
+          if (list === null) throw new Error(`no list holds ${text}`);
+          await fireEvent.scroll(list, {
+            nativeEvent: {
+              contentOffset: { x: 0, y },
+              contentSize: { width: 360, height: 6000 },
+              layoutMeasurement: { width: 360, height: 600 },
+            },
+          });
+        }
+        await fireEvent(
+          screen.getByText(said(direction, 'onboarding.profile.dateOfBirth')),
+          'touchStartCapture',
+        );
+        await pullSheet();
+        expect(onClose).toHaveBeenCalledTimes(1);
+        onClose.mockReset();
+      },
+    );
+  });
 });
 
 describe('TimeZonePicker', () => {
