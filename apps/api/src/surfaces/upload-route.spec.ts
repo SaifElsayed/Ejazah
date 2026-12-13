@@ -91,8 +91,8 @@ const sessionsByBearer: Readonly<Record<string, UserSession>> = {
     },
   },
   't-t-suspended': teacherSession('u-t-suspended', 'approved', 'suspended'),
-  // R1 T205: an active account that has not accepted the Terms in force, as identity's resolver
-  // answers it (R1 T205 as amended: nothing reads it on the way in).
+  // R1 T205: a session carrying a version to accept, as the resolver answered before lane D4; kept as
+  // a guard that nothing reads it on the way in (R1 T205 as amended).
   't-terms': {
     ...session('u-terms', 'active'),
     termsToAccept: { version: '2026-12' },

@@ -939,12 +939,13 @@ describe('the build floor on every user-surface kind (002:T184)', () => {
 
 // R1 T205 as amended (the owner's Q1 (a) of 2026-12-13, after «التطبيقات بتبعتلي عالايميل لكن مش بتقفل
 // التطبيق»; SRS FR-AUTH-11, DEC-143 as amended): a new Terms version locks nothing. A person whose
-// session identity's resolver answers with a version to accept (`termsToAccept`) reaches every
+// session still carries a version to accept (`termsToAccept`, as the resolver answered before lane D4;
+// kept as a guard against the lock coming back) reaches every
 // procedure as anyone does: a booking, a chat and an account write each reach their handler, a
 // restricted account still meets its standing's refusal only, and the anonymous reads stay open.
 // The pending deletion keeps its own lock (R1 T206, below). Called on the real user surface.
 describe('raising the Terms version refuses nothing (R1 T205 as amended)', () => {
-  // What identity's resolver answers for a person who has not accepted the version in force.
+  // A session carrying a version to accept, as the resolver answered before lane D4 (a guard).
   const pendingTerms = {
     ...student,
     userId: 'student-6',

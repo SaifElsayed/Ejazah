@@ -3,7 +3,7 @@
 // (`TERMS_NOTICE_SCHEDULE`), registered by `worker.ts` through `scheduleSweeps`
 // (`queue.upsertJobScheduler` under its name, as every sweep is).
 // ⚠️ Automatic, to every user, and a sent mail cannot be taken back: once `terms_version` is raised,
-// each active account that has not accepted it is mailed once, at most
+// each account neither banned nor stopped nor in its grace that has not accepted it is mailed once, at most
 // `terms_notice_mail_daily_cap` a day, while `terms_notice_mail_enabled` is on.
 //
 // Each run is identity's sweep (`modules/identity/terms-notice.sweep.ts`, whose head holds the rules)
