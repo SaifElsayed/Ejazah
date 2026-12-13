@@ -17,6 +17,10 @@
 // request (`CONFLICT` `pending_ijazah_requests`) is told apart the same way, each cause its own text.
 //
 // B50 T148: once deleted, the device is signed out of the Google SDK too, as sign-out does.
+//
+// R1 T206 (the owner's Q5 (a) of 2026-12-13): the person's own refusal names how many beside its
+// cause, `{ path: 'count', code: '<n>' }`, a whole number written as text; `deletionRefusalCountOf`
+// reads it, and a count that is not one reads as none.
 import type { DeleteAccountInput } from '@ijazah/contracts';
 import * as Crypto from 'expo-crypto';
 import * as Linking from 'expo-linking';
@@ -42,7 +46,7 @@ export type DeletionOutcome = 'deleted' | 'cancelled';
 const ARABIC_WORD: DeletionConfirmation = 'حذف';
 const LATIN_WORD: DeletionConfirmation = 'DELETE';
 
-/** T080: whether a failed attempt is the refusal of an ongoing enrollment; it names no count. */
+/** T080: whether a failed attempt is the refusal of an ongoing enrollment. */
 export function isOngoingRefusal(error: unknown): boolean {
   return deletionRefusalOf(error) === 'active_enrollments';
 }
@@ -52,11 +56,20 @@ export type DeletionRefusal = 'active_enrollments' | 'pending_ijazah_requests';
 
 const REFUSALS: readonly DeletionRefusal[] = ['active_enrollments', 'pending_ijazah_requests'];
 
-/** The refusal a failed attempt is, by its cause, or null for any other failure; it names no count. */
+/** The refusal a failed attempt is, by its cause, or null for any other failure. */
 export function deletionRefusalOf(error: unknown): DeletionRefusal | null {
   if (errorCodeOf(error) !== 'CONFLICT') return null;
   const cause = errorDetailsOf(error).find(({ path }) => path === 'cause')?.code;
   return REFUSALS.find((refusal) => refusal === cause) ?? null;
+}
+
+const WHOLE_NUMBER = /^\d+$/;
+
+/** R1 T206: how many the refusal `error` names (`deletionRefusalOf`), or null when it names none. */
+export function deletionRefusalCountOf(error: unknown): number | null {
+  if (deletionRefusalOf(error) === null) return null;
+  const count = errorDetailsOf(error).find(({ path }) => path === 'count')?.code;
+  return count !== undefined && WHOLE_NUMBER.test(count) ? Number(count) : null;
 }
 
 /** The contract's word for what the person typed, or null while it is not one. */

@@ -7,10 +7,13 @@
 // banner, and the person tries again with a new attempt.
 //
 // T080 of specs/004-sessions (FR-511; SRS FR-AUTH-14 as amended): a deletion refused for an ongoing
-// enrollment says the line's sentence, naming no count, and offers «تواصل مع الدعم» (a mail to the
-// support address) in place of the confirm button; the password field goes with the button.
+// enrollment says the line's sentence (with its count since R1 T206) and offers «تواصل مع الدعم»
+// (a mail to the support address) in place of the confirm button; the password field goes with
+// the button.
 // 005:T031 of specs/005-certification (FR-630): a teacher's deletion refused for an undecided ijazah
 // request says that cause's own sentence the same way.
+// R1 T206 (the owner's Q5 (a) of 2026-12-13): the refusal says «لا يمكن حذف حسابك الآن» with the count
+// it carries (`deletionRefusalCountOf`); one that carries none keeps the sentence with no number.
 import type { SignInMethod } from '@ijazah/contracts';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -32,6 +35,7 @@ import {
   type DeletionConfirmation,
   type DeletionProof,
   type DeletionRefusal,
+  deletionRefusalCountOf,
   deletionRefusalOf,
   useAccountDeletion,
 } from '../api';
@@ -52,6 +56,18 @@ const REFUSAL_TEXT = {
   pending_ijazah_requests: 'account.delete.refused.pendingIjazahRequests',
 } as const satisfies Readonly<Record<DeletionRefusal, string>>;
 
+/** Each refusal's sentence with its count (R1 T206). */
+const REFUSAL_COUNT_TEXT = {
+  active_enrollments: 'account.delete.refused.activeEnrollmentsCount',
+  pending_ijazah_requests: 'account.delete.refused.pendingIjazahRequestsCount',
+} as const satisfies Readonly<Record<DeletionRefusal, string>>;
+
+/** A refusal by its cause and the count it names, null when it names none. */
+interface Refused {
+  readonly cause: DeletionRefusal;
+  readonly count: number | null;
+}
+
 export function DeletionSheet({
   copy,
   method,
@@ -69,7 +85,7 @@ export function DeletionSheet({
   const [shown, setShown] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<'proof' | ErrorMessage | null>(null);
-  const [refusal, setRefusal] = useState<DeletionRefusal | null>(null);
+  const [refusal, setRefusal] = useState<Refused | null>(null);
   const [supportFailure, setSupportFailure] = useState<ErrorMessage | null>(null);
   const ongoing = refusal !== null;
 
@@ -83,7 +99,7 @@ export function DeletionSheet({
       await deletion.deleteAccount(confirmation, proof);
     } catch (caught: unknown) {
       const refused = deletionRefusalOf(caught);
-      if (refused !== null) setRefusal(refused);
+      if (refused !== null) setRefusal({ cause: refused, count: deletionRefusalCountOf(caught) });
       else {
         setError(
           errorCodeOf(caught) === PROOF_REFUSED
@@ -114,7 +130,9 @@ export function DeletionSheet({
       </View>
       {refusal === null ? null : (
         <Banner icon={{ name: 'triangle-alert' }} tone="warning">
-          {t(REFUSAL_TEXT[refusal])}
+          {refusal.count === null
+            ? t(REFUSAL_TEXT[refusal.cause])
+            : t(REFUSAL_COUNT_TEXT[refusal.cause], { count: refusal.count })}
         </Banner>
       )}
       {supportFailure === null ? null : (

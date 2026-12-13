@@ -50,7 +50,9 @@
       },
       "refused": {
         "activeEnrollments": "You cannot delete your account now because you have ongoing enrollments. You can delete it once they end, or contact support to end them.",
-        "pendingIjazahRequests": "You cannot delete your account now because you have ijazah requests still in progress. You can delete it once Administration has finished them, or contact support."
+        "activeEnrollmentsCount": "You cannot delete your account now. You have {count, plural, one {# ongoing enrollment. You can delete it once it ends, or contact support to end it.} other {# ongoing enrollments. You can delete it once they end, or contact support to end them.}}",
+        "pendingIjazahRequests": "You cannot delete your account now because you have ijazah requests still in progress. You can delete it once Administration has finished them, or contact support.",
+        "pendingIjazahRequestsCount": "You cannot delete your account now. You have {count, plural, one {# ijazah request still in progress. You can delete it once Administration has finished it, or contact support.} other {# ijazah requests still in progress. You can delete it once Administration has finished them, or contact support.}}"
       }
     },
     "deleteAccount": "Delete account",
