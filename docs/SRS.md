@@ -719,6 +719,7 @@ Every value below shall be adjustable from the admin panel without a code deploy
 | One-time code validity (minutes) *(Phase 1)* | 10 | FR-AUTH-1, FR-AUTH-6 |
 | One-time code attempts before it is void (count) *(Phase 1; amended 2026-12-12, DEC-135, Q4 (a): was 5)* | 3 | FR-AUTH-1, FR-AUTH-6 |
 | Wait after a code's attempts run out (minutes) *(2026-12-12, DEC-135, Q4 (a); the screen shows its end)* | 15 | FR-AUTH-1, FR-AUTH-6, NFR-SEC-10 |
+| Wait between one-time codes (seconds) *(2026-12-03, `specs/002-identity/tasks.md` T194; the phone counts it down)* | 120 | FR-AUTH-1, FR-AUTH-6, NFR-SEC-10 |
 | Anonymous sign-in rate limit (per client address, per window) *(2026-11-21, DEC-100; amended 2026-11-22, DEC-103: was one limit of 60 per 900 s on every anonymous procedure)* | 100 per 900 s | NFR-SEC-10 |
 | Anonymous one-time-code request rate limit (per client address, per window) *(2026-11-22, DEC-103)* | 30 per 3600 s | NFR-SEC-10 |
 | Admin sign-in and second-factor rate limit (per client address, per window) *(2026-12-07; `specs/002-identity/tasks.md` T149)* | 30 per 900 s | NFR-SEC-10, FR-ADMIN-1 |
@@ -736,7 +737,7 @@ Every value below shall be adjustable from the admin panel without a code deploy
 | Admin recovery codes issued (count) *(Phase 1, ADR 0019 D3)* | 10 | FR-ADMIN-1 |
 | Admin home: latest actions shown (count) *(Phase 1)* | 7 | FR-ADMIN-17 |
 | Admin list page size (rows) *(Phase 1)* | 25 | FR-ADMIN-2, FR-ADMIN-4 |
-| Terms of service version in force *(Phase 1)* | 2026-10 | FR-AUTH-11 |
+| Terms of service version in force *(Phase 1; amended 2026-12-13, `specs/002-identity/tasks.md` T208: was 2026-10)* | 2026-12 | FR-AUTH-11 |
 | Upload size limit (bytes) *(Phase 1)* | 10485760 | NFR-SEC-9 |
 | Signed document link validity (seconds) *(Phase 1)* | 300 | NFR-SEC-3 |
 | Public page rate limit (requests per window) *(Phase 1)* | 60 per 60 s | NFR-SEC-10 |
