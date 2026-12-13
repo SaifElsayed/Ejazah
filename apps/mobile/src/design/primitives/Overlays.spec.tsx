@@ -29,7 +29,7 @@ import {
   renderIn,
   styleOf,
 } from './__tests__/harness';
-import { Button, Dialog, Menu, Sheet, Text } from './index';
+import { Button, Dialog, Input, Menu, Sheet, Text } from './index';
 import { TALL_SHEET } from './Overlays';
 import { shadow } from './style';
 
@@ -270,6 +270,35 @@ describe('Menu', () => {
     expect(onClose).toHaveBeenCalledTimes(6);
   });
 
+  it('draws a disabled item muted and says so; a press on it neither acts nor closes (R2 T213)', async () => {
+    const pick = jest.fn();
+    const onClose = jest.fn();
+    await inBothDirections(
+      () => (
+        <Menu
+          open
+          onClose={onClose}
+          anchor={ANCHOR}
+          items={[
+            ...items(() => undefined),
+            { label: 'قالون عن نافع', onPress: pick, disabled: true },
+          ]}
+        />
+      ),
+      async () => {
+        const off = screen.getByRole('menuitem', { name: 'قالون عن نافع' });
+        expect(off.props['accessibilityState']).toMatchObject({ disabled: true });
+        expect(styleOf(off)['opacity']).toBe(tokens.opacity.disabled);
+        expect(
+          styleOf(screen.getByRole('menuitem', { name: 'ورش عن نافع' }))['opacity'],
+        ).toBeUndefined();
+        await fireEvent.press(off);
+      },
+    );
+    expect(pick).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it('renders nothing while closed', async () => {
     await inBothDirections(
       () => menu(false),
@@ -461,6 +490,42 @@ describe('Sheet pull-down (R2 T213)', () => {
       },
     );
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  // Q3 (ب), the owner's word of 2026-12-13: a pull that starts on a text field is the field's (a
+  // reason typed over several lines scrolls or selects); a pull elsewhere still closes the sheet.
+  it('leaves a pull that starts on a text field to the field, and closes on one that starts elsewhere', async () => {
+    jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] });
+    const onClose = jest.fn();
+    await inBothDirections(
+      () => (
+        <Sheet open title="سبب الإيقاف" onClose={onClose}>
+          <Text>محتوى</Text>
+          <Input value="" onChangeText={() => undefined} accessibilityLabel="السبب" multiline />
+        </Sheet>
+      ),
+      async () => {
+        await opened('محتوى');
+        await fireEvent(screen.getByLabelText('السبب'), 'touchStart');
+        await pull(250);
+        await flush(400);
+        expect(sheetY('محتوى')).toBeCloseTo(0);
+        expect(onClose).not.toHaveBeenCalled();
+        await pull(250);
+        await flush(400);
+        expect(onClose).toHaveBeenCalledTimes(1);
+        onClose.mockReset();
+      },
+    );
+  });
+
+  it('leaves a field outside any sheet as it was: no touch of its own to report', async () => {
+    await inBothDirections(
+      () => <Input value="" onChangeText={() => undefined} accessibilityLabel="السبب" />,
+      () => {
+        expect(screen.getByLabelText('السبب').props['onTouchStart']).toBeUndefined();
+      },
+    );
   });
 
   it('closes or returns with no slide under reduced motion', async () => {

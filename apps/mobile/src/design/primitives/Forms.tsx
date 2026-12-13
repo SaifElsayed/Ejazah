@@ -5,6 +5,7 @@ import { useLocale } from '../../i18n';
 import { fontFamily } from '../fonts';
 import { useTheme } from '../theme';
 import { PressableIcon } from './Button';
+import { SheetFieldTouch } from './Overlays';
 import { Glyph } from './Icon';
 import { border, pressed, radius, size, space, type } from './style';
 import { Words } from './Text';
@@ -155,6 +156,15 @@ const keyboards: Readonly<Record<NonNullable<InputProps['keyboard']>, KeyboardTy
   phone: 'phone-pad',
 };
 
+/**
+ * R2 T213 (Q3 (ب), the owner's word of 2026-12-13; FR-207): inside a sheet, a touch that starts on
+ * a field is told to the sheet, which leaves its pull to the field; outside a sheet, nothing.
+ */
+function useFieldTouch(): { readonly onTouchStart?: () => void } {
+  const report = useContext(SheetFieldTouch);
+  return report === null ? {} : { onTouchStart: report };
+}
+
 /** The control's own props, shared by Input and the control inside an InputGroup. */
 function controlProps(props: InputProps, accessibilityLabel: string | undefined) {
   const {
@@ -186,6 +196,7 @@ function controlProps(props: InputProps, accessibilityLabel: string | undefined)
 export function Input(props: InputProps) {
   const { color } = useTheme();
   const field = useContext(FieldContext);
+  const touch = useFieldTouch();
   const [focused, setFocused] = useState(false);
   const {
     size: height = 'lg',
@@ -217,6 +228,7 @@ export function Input(props: InputProps) {
   return (
     <TextInput
       {...controlProps(props, props.accessibilityLabel ?? field.label)}
+      {...touch}
       placeholderTextColor={color['text-subtle']}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
@@ -228,6 +240,7 @@ export function Input(props: InputProps) {
 export function InputGroup(props: InputGroupProps) {
   const { color } = useTheme();
   const field = useContext(FieldContext);
+  const touch = useFieldTouch();
   const [focused, setFocused] = useState(false);
   const { leadingIcon, trailing, surface = false, ltr = false, error = false } = props;
   const invalid = error || field.error;
@@ -257,6 +270,7 @@ export function InputGroup(props: InputGroupProps) {
       {leadingIcon === undefined ? null : <Glyph {...leadingIcon} color="text-muted" />}
       <TextInput
         {...controlProps(props, props.accessibilityLabel ?? field.label)}
+        {...touch}
         placeholderTextColor={color['text-subtle']}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
@@ -300,6 +314,7 @@ const NOT_A_DIGIT = /[^0-9]/g;
 export function Otp({ value, onChange }: OtpProps) {
   const { color } = useTheme();
   const field = useContext(FieldContext);
+  const touch = useFieldTouch();
   const digits = value.replace(NOT_A_DIGIT, '').slice(0, OTP_LENGTH);
   // The cell the next digit goes into; none once the code is complete.
   const next = digits.length < OTP_LENGTH ? digits.length : -1;
@@ -339,6 +354,7 @@ export function Otp({ value, onChange }: OtpProps) {
       </View>
       <TextInput
         testID="otp-input"
+        {...touch}
         {...(field.label === undefined ? {} : { accessibilityLabel: field.label })}
         accessibilityValue={{ text: digits }}
         value={digits}

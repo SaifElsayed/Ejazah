@@ -1,4 +1,12 @@
-import { type ComponentType, type ReactNode, useEffect, useMemo, useRef } from 'react';
+import {
+  type ComponentType,
+  createContext,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+} from 'react';
 import {
   AccessibilityInfo,
   Animated,
@@ -24,7 +32,18 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { useT } from '../../i18n';
 import { useTheme } from '../theme';
 import { Button, PressableIcon } from './Button';
-import { border, duration, easing, layout, motion, radius, shadow, size, space } from './style';
+import {
+  border,
+  duration,
+  easing,
+  layout,
+  motion,
+  opacity,
+  radius,
+  shadow,
+  size,
+  space,
+} from './style';
 import {
   CLOSE_MS,
   MS_PER_SECOND,
@@ -71,12 +90,18 @@ export interface SheetProps {
  * (`border-width.menu` in `border-menu`), `shadow.menu` in light mode and none in dark, and no appear
  * animation: it is there at once. It opens at `anchor` (from the top and the end of the screen); an
  * item closes it after its action, and a touch outside or Android’s back closes it. Design: `.popover`.
+ * R2 T213 (the owner's «ب» of 2026-12-13): an item may be `disabled`: dimmed as a disabled button
+ * is, named disabled to the screen reader, and a press on it neither acts nor closes the menu.
  */
 export interface MenuProps {
   readonly open: boolean;
   readonly onClose: Press;
   readonly anchor: { readonly top: number; readonly end: number };
-  readonly items: readonly { readonly label: string; readonly onPress: Press }[];
+  readonly items: readonly {
+    readonly label: string;
+    readonly onPress: Press;
+    readonly disabled?: boolean;
+  }[];
 }
 
 export interface DialogProps {
@@ -124,6 +149,13 @@ function useEntrance(open: boolean, ms: number): Animated.Value {
 
 const FILL = { position: 'absolute', top: 0, bottom: 0, start: 0, end: 0 } as const;
 
+/**
+ * R2 T213 (Q3 (ب), the owner's word of 2026-12-13; FR-207): inside a sheet, a text field reports a
+ * touch that starts on it, and the sheet leaves that touch's pull to the field. Outside a sheet
+ * there is nothing to report to (null), and a field is as it was.
+ */
+export const SheetFieldTouch = createContext<(() => void) | null>(null);
+
 // R2 T213: Gesture Handler's declarations name React's types from its own folder, where pnpm's
 // strict layout puts no `@types/react`, so its root loses its children's type; typed as it is.
 const GestureRoot = GestureHandlerRootView as unknown as ComponentType<
@@ -149,6 +181,11 @@ export function Sheet({ open, onClose, title, snapPoints, fixed, children }: She
   const owner = useSharedValue<PullOwner>('undecided');
   const start = useSharedValue(0);
   const taken = useSharedValue(0);
+  // The touch under way started on a text field: its pull is the field's.
+  const onField = useSharedValue(false);
+  const fieldTouched = useCallback(() => {
+    onField.value = true;
+  }, [onField]);
   useEffect(() => {
     pull.value = 0;
     scrolled.value = 0;
@@ -178,6 +215,10 @@ export function Sheet({ open, onClose, title, snapPoints, fixed, children }: She
           start.value = event.allTouches[0]?.absoluteY ?? 0;
         })
         .onTouchesMove((event, manager) => {
+          if (onField.value) {
+            manager.fail();
+            return;
+          }
           const who = pullOwner(
             (event.allTouches[0]?.absoluteY ?? 0) - start.value,
             scrolled.value,
@@ -187,7 +228,7 @@ export function Sheet({ open, onClose, title, snapPoints, fixed, children }: She
         })
         .onUpdate((event) => {
           if (owner.value === 'undecided') {
-            const who = pullOwner(event.translationY, scrolled.value);
+            const who = onField.value ? 'content' : pullOwner(event.translationY, scrolled.value);
             if (who === 'undecided') return;
             owner.value = who;
             taken.value = event.translationY;
@@ -198,6 +239,7 @@ export function Sheet({ open, onClose, title, snapPoints, fixed, children }: She
         .onFinalize((event) => {
           const was = owner.value;
           owner.value = 'undecided';
+          onField.value = false;
           if (was !== 'sheet') return;
           const speed = event.velocityY / MS_PER_SECOND;
           if (releaseSheet(pull.value, height.value, speed) === 'close') close();
@@ -208,7 +250,7 @@ export function Sheet({ open, onClose, title, snapPoints, fixed, children }: She
           }
         })
     );
-  }, [reduced, onClose, pull, height, scrolled, owner, start, taken]);
+  }, [reduced, onClose, pull, height, scrolled, owner, start, taken, onField]);
   const pulled = useAnimatedStyle(() => ({
     transform: [{ translateY: sheetOffset(pull.value) }],
   }));
@@ -241,77 +283,79 @@ export function Sheet({ open, onClose, title, snapPoints, fixed, children }: She
                 }}
                 style={FILL}
               />
-              <Animated.View
-                accessibilityViewIsModal
-                style={{
-                  gap: space['4'],
-                  paddingTop: space['4'],
-                  paddingHorizontal: layout.gutter,
-                  paddingBottom: layout['inset-bottom'],
-                  borderTopStartRadius: radius.xl,
-                  borderTopEndRadius: radius.xl,
-                  backgroundColor: color.bg,
-                  boxShadow: shadow('sheet', color),
-                  ...(fixed !== undefined
-                    ? { height: TALL_SHEET * screen }
-                    : tallest === undefined
-                      ? {}
-                      : { maxHeight: tallest * screen }),
-                  transform: [
-                    {
-                      translateY: entrance.interpolate({
-                        inputRange: [0, 1],
-                        outputRange: [screen, 0],
-                      }),
-                    },
-                  ],
-                }}
-              >
-                <View
+              <SheetFieldTouch.Provider value={fieldTouched}>
+                <Animated.View
+                  accessibilityViewIsModal
                   style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: space['3'],
+                    gap: space['4'],
+                    paddingTop: space['4'],
+                    paddingHorizontal: layout.gutter,
+                    paddingBottom: layout['inset-bottom'],
+                    borderTopStartRadius: radius.xl,
+                    borderTopEndRadius: radius.xl,
+                    backgroundColor: color.bg,
+                    boxShadow: shadow('sheet', color),
+                    ...(fixed !== undefined
+                      ? { height: TALL_SHEET * screen }
+                      : tallest === undefined
+                        ? {}
+                        : { maxHeight: tallest * screen }),
+                    transform: [
+                      {
+                        translateY: entrance.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [screen, 0],
+                        }),
+                      },
+                    ],
                   }}
                 >
-                  <View accessible accessibilityRole="header" style={{ flex: 1, minWidth: 0 }}>
-                    {title === undefined ? null : (
-                      <Words variant="title-2" color="text">
-                        {title}
-                      </Words>
-                    )}
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: space['3'],
+                    }}
+                  >
+                    <View accessible accessibilityRole="header" style={{ flex: 1, minWidth: 0 }}>
+                      {title === undefined ? null : (
+                        <Words variant="title-2" color="text">
+                          {title}
+                        </Words>
+                      )}
+                    </View>
+                    <PressableIcon
+                      icon={{ name: 'x' }}
+                      accessibilityLabel={t('common.a11y.close')}
+                      onPress={onClose}
+                    />
                   </View>
-                  <PressableIcon
-                    icon={{ name: 'x' }}
-                    accessibilityLabel={t('common.a11y.close')}
-                    onPress={onClose}
-                  />
-                </View>
-                {fixed === undefined ? (
-                  children
-                ) : (
-                  <>
-                    <ScrollView
-                      style={{ flex: 1 }}
-                      contentContainerStyle={{ gap: space['4'] }}
-                      keyboardShouldPersistTaps="handled"
-                      scrollEventThrottle={16}
-                      onScroll={(event) => {
-                        scrolled.value = event.nativeEvent.contentOffset.y;
-                      }}
-                    >
-                      {children}
-                    </ScrollView>
-                    {fixed.summary === undefined ? null : (
-                      <Words variant="callout" color="text-muted" align="center">
-                        {fixed.summary}
-                      </Words>
-                    )}
-                    {fixed.action}
-                  </>
-                )}
-              </Animated.View>
+                  {fixed === undefined ? (
+                    children
+                  ) : (
+                    <>
+                      <ScrollView
+                        style={{ flex: 1 }}
+                        contentContainerStyle={{ gap: space['4'] }}
+                        keyboardShouldPersistTaps="handled"
+                        scrollEventThrottle={16}
+                        onScroll={(event) => {
+                          scrolled.value = event.nativeEvent.contentOffset.y;
+                        }}
+                      >
+                        {children}
+                      </ScrollView>
+                      {fixed.summary === undefined ? null : (
+                        <Words variant="callout" color="text-muted" align="center">
+                          {fixed.summary}
+                        </Words>
+                      )}
+                      {fixed.action}
+                    </>
+                  )}
+                </Animated.View>
+              </SheetFieldTouch.Provider>
             </Reanimated.View>
           </GestureDetector>
         </KeyboardAvoidingView>
@@ -422,27 +466,33 @@ export function Menu({ open, onClose, anchor, items }: MenuProps) {
           ...(scheme === 'light' ? { boxShadow: shadow('menu', color) } : {}),
         }}
       >
-        {items.map((item) => (
-          <Pressable
-            key={item.label}
-            accessibilityRole="menuitem"
-            accessibilityLabel={item.label}
-            onPress={() => {
-              item.onPress();
-              onClose();
-            }}
-            cssInterop={false}
-            style={({ pressed: down }) => ({
-              minHeight: size.touch,
-              justifyContent: 'center',
-              paddingHorizontal: space['3'],
-              borderRadius: radius.md,
-              backgroundColor: down ? color.border : 'transparent',
-            })}
-          >
-            <Words color="text">{item.label}</Words>
-          </Pressable>
-        ))}
+        {items.map((item) => {
+          const off = item.disabled === true;
+          return (
+            <Pressable
+              key={item.label}
+              accessibilityRole="menuitem"
+              accessibilityLabel={item.label}
+              accessibilityState={{ disabled: off }}
+              disabled={off}
+              onPress={() => {
+                item.onPress();
+                onClose();
+              }}
+              cssInterop={false}
+              style={({ pressed: down }) => ({
+                minHeight: size.touch,
+                justifyContent: 'center',
+                paddingHorizontal: space['3'],
+                borderRadius: radius.md,
+                backgroundColor: down ? color.border : 'transparent',
+                ...(off ? { opacity: opacity.disabled } : {}),
+              })}
+            >
+              <Words color="text">{item.label}</Words>
+            </Pressable>
+          );
+        })}
       </View>
     </Modal>
   );
