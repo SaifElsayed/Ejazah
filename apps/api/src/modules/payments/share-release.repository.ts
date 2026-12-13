@@ -281,6 +281,60 @@ export async function releasesOf(
   return rows.map(releaseOf);
 }
 
+/** 003:T142: a release marked paid, as «وصلك» reads it. */
+export type PaidReleaseRow = Omit<ReleaseRow, 'markedAt'> & { readonly markedAt: Date };
+
+/** 003:T142: where a page of «وصلك» starts: after this row's paid instant and id. */
+export interface PaidCursor {
+  readonly markedAt: Date;
+  readonly id: string;
+}
+
+/**
+ * 003:T142 (FR-419; SRS DEC-134, DEC-89 as amended): a page of one teacher's releases marked paid,
+ * newest paid first and then by id, after `after`'s pair (a keyset, so a tie on the instant neither
+ * repeats nor skips a row), `take` rows. Only `teacherUserId`'s own rows, over the indexed
+ * `teacher_user_id` (ERD §7: "for the per-teacher lists"); bounded by `take`; no lock. A cancelled
+ * row is never marked (rule 94); the clause holds it out as every read of the releases does.
+ */
+export async function paidReleasesOfTeacher(
+  tx: Client,
+  teacherUserId: string,
+  { after, take }: { readonly after?: PaidCursor; readonly take: number },
+): Promise<readonly PaidReleaseRow[]> {
+  const rows = await tx.teacherShareRelease.findMany({
+    where: {
+      teacherUserId,
+      markedAt: { not: null },
+      cancelledAt: null,
+      ...(after === undefined
+        ? {}
+        : {
+            OR: [
+              { markedAt: { lt: after.markedAt } },
+              { markedAt: after.markedAt, id: { lt: after.id } },
+            ],
+          }),
+    },
+    orderBy: [{ markedAt: 'desc' }, { id: 'desc' }],
+    take,
+    select: {
+      id: true,
+      enrollmentId: true,
+      teacherUserId: true,
+      milestone: true,
+      amountPiasters: true,
+      dueAt: true,
+      markedAt: true,
+      refundTakenOffPiasters: true,
+    },
+  });
+  return rows.flatMap((row) => {
+    const { markedAt, ...rest } = releaseOf(row);
+    return markedAt === null ? [] : [{ ...rest, markedAt }];
+  });
+}
+
 /** A page of every written release, after `after` in id order: the payouts list's figures. */
 export async function releasesAfter(
   tx: Client,

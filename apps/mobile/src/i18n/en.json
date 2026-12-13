@@ -498,12 +498,24 @@
     "dues": {
       "row": "My dues",
       "title": "My dues",
-      "lede": "Your share of each package: still held until it falls due, due and awaiting the administration's payment, or paid to you.",
       "totals": {
         "held": "Total held",
         "paid": "Total paid"
       },
       "releasesTitle": "Your share of your packages",
+      "coming": {
+        "title": "Coming to you",
+        "all": "Show all",
+        "nearest": "Nearest {amount} · {date}",
+        "expected": "Expected {date}",
+        "atHalf": "At half the sessions",
+        "atEnd": "After the last session"
+      },
+      "paid": {
+        "title": "Paid to you",
+        "total": "Paid to you {amount}",
+        "more": "Show more"
+      },
       "part": {
         "recitationEnd": "Recitation package",
         "ijazahHalf": "Ijazah: at half the sessions",
@@ -520,10 +532,6 @@
         "due": "Due",
         "paid": "Paid"
       },
-      "heldUntil": "Falls due on {date} at {time}, if no complaint is opened",
-      "heldAfterLast": "Falls due {hours, plural, one {# hour} other {# hours}} after the last session, if no complaint is opened",
-      "heldWaitsForCase": "On hold until the open complaint is closed",
-      "dueAwaiting": "Awaiting the administration's payment",
       "paidOn": "Paid on {date}",
       "deductionsTitle": "Owed back",
       "deductionsLede": "Your share of each amount refunded to a student.",
