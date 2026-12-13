@@ -1190,6 +1190,16 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     1,
     { min: 0, max: PROGRAMME_ENABLED_MAX },
   ),
+  // R3 004:T094 (SRS §3.14's row of 2026-12-12, DEC-137, FR-SESS-22): the chat's block, a top switch,
+  // 0 or 1, on; read by `chat.block` and `chat.list` (`chat.service.ts`).
+  chat_block_enabled: whole(
+    programmeEnabled,
+    'count',
+    'notifications',
+    'Chat block turned on (off: «حظر» is hidden and the server refuses a new block; blocks in place stand and may be lifted)',
+    1,
+    { min: 0, max: PROGRAMME_ENABLED_MAX },
+  ),
   session_evaluation_delay_minutes: whole(
     wholeNonNegative,
     'minutes',

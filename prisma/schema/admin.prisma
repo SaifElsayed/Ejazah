@@ -75,6 +75,8 @@ model AdminUser {
   // 006:T036 (B-MW; ADR 0028 D3): the time requests an administrator returned to a party's count, a
   // back-relation only.
   returnedTimeRequests EnrollmentTimeRequest[]
+  // R3 004:T094: the chat blocks an administrator lifted, a back-relation only.
+  liftedChatBlocks     ChatBlock[]
   moderatedReviews     Review[]
   resolvedDisputes     Dispute[]
   resolvedGenderFlags  GenderFlag[]

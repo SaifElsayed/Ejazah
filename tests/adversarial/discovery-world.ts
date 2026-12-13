@@ -552,6 +552,8 @@ const SETTINGS: Record<string, unknown> = {
   rate_limit_upload: { limit: 20, window_seconds: 600 },
   // T089 of specs/004-sessions (rule d): the chat's files, seeded on.
   chat_attachments_enabled: 1,
+  // R3 004:T094 (rule d): the chat's block, seeded on.
+  chat_block_enabled: 1,
   // T006 of specs/005-certification: `teacher.ijazahRequests.send`'s limit, as seeded.
   rate_limit_ijazah_request: { limit: 10, window_seconds: 3600 },
   // 005:T011: `reports.create`'s limit, as seeded (DEC-71).

@@ -93,7 +93,8 @@ describe('the migration history applied to an empty database (T073)', () => {
       [MIGRATION_TABLE],
     );
     const tables = rows.map((row) => row.table_name).sort();
-    expect(modelTables()).toHaveLength(57);
+    // R3 004:T094 (rule d): + chat_blocks (57 + 1).
+    expect(modelTables()).toHaveLength(58);
     expect(tables).toEqual(modelTables());
   });
 

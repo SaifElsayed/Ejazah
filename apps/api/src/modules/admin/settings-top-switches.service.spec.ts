@@ -71,6 +71,8 @@ const TOP = [
   'time_change_remove_enabled',
   // 004:T089 (SRS §3.14, DEC-129): the chat's files.
   'chat_attachments_enabled',
+  // R3 004:T094 (SRS §3.14, DEC-137): the chat's block, beside the chat's files.
+  'chat_block_enabled',
   // R1 T205 as amended (the reviewer's refinements (2); the owner's rule of one switch per feature at
   // the top of the settings): the Terms notice mail.
   'terms_notice_mail_enabled',
@@ -86,7 +88,7 @@ async function refusalOf(call: Promise<unknown>): Promise<DomainError> {
 }
 
 describe('settings.list’s top switches (006:T033, FR-763)', () => {
-  it('names the ten top switches, in order, each a registry key of 0 or 1', async () => {
+  it('names the eleven top switches, in order, each a registry key of 0 or 1', async () => {
     const { service } = administration(0);
     const listed = await service.list(TX, ADMIN);
     expect(listed.topSwitches).toEqual([...TOP]);
