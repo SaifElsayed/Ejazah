@@ -119,6 +119,10 @@ export interface TabBarProps {
     readonly label: string;
     readonly icon: IconSpec;
   }[];
+  /**
+   * The open route, as the tab navigator's own state names it: a screen pushed over the tabs
+   * leaves it as it was (PR #173 r1 Major 1).
+   */
   readonly activeRoute: string;
 }
 

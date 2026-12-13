@@ -10,7 +10,7 @@
 // order by the pager (`TabPager`) as they are; «باقاتي» is a route of it and no page, drawn alone
 // when open. A tab root not yet opened joins the navigator's state on the first touch on the capsule
 // (a preload). Going back walks the tabs opened, as the stack before it did.
-import { Navigator, TabRouter, type TabRouterOptions, useSegments } from 'expo-router';
+import { Navigator, TabRouter, type TabRouterOptions } from 'expo-router';
 import type { ComponentProps } from 'react';
 import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -43,9 +43,11 @@ export default function TabsLayout() {
 function TeacherTabs() {
   const t = useT();
   const { color } = useTheme();
-  const segments = useSegments();
   const insets = useSafeAreaInsets();
   const { state, descriptors, navigation } = Navigator.useContext();
+  // The open tab is this navigator's own: a screen of the role's stack pushed over the tabs leaves
+  // it as it was (the global route would name the pushed screen, and draw the root again).
+  const open = state.routes[state.index]?.name ?? 'index';
   const draw = (name: string) => () => {
     const route = state.routes.find((each) => each.name === name);
     return route === undefined ? null : (descriptors[route.key]?.render() ?? null);
@@ -85,9 +87,9 @@ function TeacherTabs() {
       <TabPager
         home={home}
         items={items}
-        activeRoute={`/${segments.join('/')}`}
+        activeRoute={open === 'index' ? HOME : `${HOME}/${open}`}
         pages={pages}
-        lone={draw(state.routes[state.index]?.name ?? 'index')}
+        lone={draw(open)}
         onWarm={() => {
           for (const name of PAGES) {
             if (!state.routes.some((route) => route.name === name)) navigation.preload(name);
