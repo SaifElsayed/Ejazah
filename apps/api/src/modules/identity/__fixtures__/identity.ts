@@ -8,6 +8,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 
 import { addSeconds } from '@ijazah/time';
+import { secondsUntil } from '@ijazah/time/calendar';
 import pg from 'pg';
 import { z } from 'zod';
 
@@ -43,7 +44,11 @@ import { type SpecAccount, SpecRows } from './rows.repository.js';
 /** The seeded values the services read (prisma/seed.ts, data-model §4). */
 export const SEEDED_SETTINGS: Readonly<Record<string, unknown>> = {
   otp_code_ttl_minutes: 10,
-  otp_max_attempts: 5,
+  // T203 (SRS §3.14, DEC-135): 3 attempts (was 5), then the wait after them.
+  otp_max_attempts: 3,
+  // T194 (SRS §3.14): the wait between one-time codes.
+  otp_resend_wait_seconds: 120,
+  otp_lockout_minutes: 15,
   onboarding_token_ttl_minutes: 15,
   session_access_ttl_minutes: 15,
   session_refresh_ttl_days: 30,
@@ -53,7 +58,17 @@ export const SEEDED_SETTINGS: Readonly<Record<string, unknown>> = {
   document_link_ttl_seconds: 300,
   // T173 (SRS §3.14, DEC-100): failed codes before issuing stops, per address and purpose.
   rate_limit_failed_one_time_code: { limit: 10, window_seconds: 86400 },
+  // R1 T206 (SRS §3.14, DEC-136): the days between a confirmed deletion and its erasure.
+  account_deletion_grace_days: 30,
+  // R1 T205 as amended (SRS §3.14, FR-AUTH-11): the days between raising the Terms and their effect.
+  terms_notice_days: 14,
 };
+
+/**
+ * R1 T205 as amended (rule d): when every setting of `settingsOf` last changed, the row's
+ * `updated_at` the real reader answers: two days before the spec's clock (2026-10-20 08:00 UTC).
+ */
+export const SPEC_SETTINGS_CHANGED_AT = new Date('2026-10-18T06:00:00.000Z');
 
 /** A settings reader over `values`, failing closed as the real one does. */
 export function settingsOf(values: Readonly<Record<string, unknown>>): SettingsReader {
@@ -63,6 +78,11 @@ export function settingsOf(values: Readonly<Record<string, unknown>>): SettingsR
       const parsed = schema.safeParse(values[key]);
       if (!parsed.success) throw new SettingError(key, 'invalid');
       return parsed.data;
+    },
+    // R1 T205 as amended (rule d): the instant each key held here last changed.
+    async changedAt(key: string): Promise<Date> {
+      if (!Object.hasOwn(values, key)) throw new SettingError(key, 'missing');
+      return SPEC_SETTINGS_CHANGED_AT;
     },
   };
 }
@@ -138,6 +158,15 @@ export class ClockedRateLimitCounter implements RateLimitCounter {
 
   async count(key: string): Promise<number> {
     return this.#open(key)?.count ?? 0;
+  }
+
+  /** T203: the window's time left, as Redis's PTTL answers it (negative once it has ended). */
+  async remainingMilliseconds(key: string): Promise<number> {
+    const window = this.#open(key);
+    // Whole seconds, as the spec clock moves; the window is opened in whole seconds too.
+    return window === undefined
+      ? -2
+      : secondsUntil(window.endsAt.toISOString(), this.#now()) * 1_000;
   }
 
   #open(key: string): { count: number; readonly endsAt: Date } | undefined {
@@ -276,7 +305,13 @@ export function buildIdentity(
   const email = overrides.email ?? recorder;
   const signInPort = new SpecSignInPort();
   const warnings: unknown[] = [];
-  const log = { warn: (entry: unknown) => void warnings.push(entry) };
+  // R1 T207: the link's info line goes beside the warnings.
+  const infos: unknown[] = [];
+  const log = {
+    warn: (entry: unknown) => void warnings.push(entry),
+    info: (entry: unknown) => void infos.push(entry),
+  };
+  const supportEmail = 'support@ijazah.invalid';
   const encryptionKey = overrides.rotated === true ? ROTATED_ENCRYPTION_KEY : SPEC_ENCRYPTION_KEY;
   const cipher = createColumnCipher({
     ENCRYPTION_KEY: encryptionKey,
@@ -298,13 +333,36 @@ export function buildIdentity(
     failedCodes,
     ...(overrides.codeHasher === undefined ? {} : { hasher: overrides.codeHasher }),
   });
-  const onboarding = new OnboardingService({ ...base, cipher, marks, sessions, codes });
-  const signIn = new SignInService({ ...base, marks, signIn: signInPort, onboarding, sessions });
+  // R1 T207: the account mail of an address in use at the email step, as the sign-up sends it.
+  const onboarding = new OnboardingService({
+    ...base,
+    cipher,
+    marks,
+    sessions,
+    codes,
+    email,
+    log,
+    supportEmail,
+  });
+  const signIn = new SignInService({
+    ...base,
+    marks,
+    signIn: signInPort,
+    onboarding,
+    sessions,
+    email,
+    log,
+    supportEmail,
+  });
   const emailAuth = new EmailAuthService({
     ...base,
     codes,
     onboarding,
+    marks,
     sessions,
+    email,
+    log,
+    supportEmail,
     ...(overrides.passwords === undefined ? {} : { passwords: overrides.passwords }),
   });
   const account = new AccountService({ ...base, storage: new SpecStorage() });
@@ -319,6 +377,7 @@ export function buildIdentity(
     email: recorder,
     signInPort,
     warnings,
+    infos,
     sessions,
     codes,
     onboarding,

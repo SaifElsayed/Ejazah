@@ -386,7 +386,7 @@ describe('T075: an approved teacher’s ban, suspension and reinstatement, in wo
         );
         const words = await screen.findByText(t('admin.dialogs.suspendTeacher.honest.suspend'));
         expect(words.textContent).toMatch(locale === 'ar' ? /تتوقف اشتراكاته مؤقتًا/u : /paused/u);
-        expect(words.textContent).toMatch(locale === 'ar' ? /جلسة تعويضية/u : /make-up session/u);
+        expect(words.textContent).toMatch(locale === 'ar' ? /حلقة تعويضية/u : /make-up session/u);
       },
     );
   });

@@ -42,6 +42,20 @@
 // minimisation); for a live teacher, `payoutKeptOnDeletedTeacher`; a student neither. Both through
 // the kept-data reads (`kept-data.service.ts`), on the call's transaction, with no lock.
 //
+// R1 T205 (SRS DEC-135, DEC-143; the owner's «موافق» on T205 Q2 (a)): the record also answers
+// `termsAcceptances`, each Terms acceptance identity's record holds, its version and its instant,
+// newest first as identity orders them.
+//
+// R1 T206 (SRS DEC-136; the administrator sees the pending deletion and its date): `pendingDeletion`,
+// the instant the person confirmed a deletion and the one the sweep may erase the account from,
+// `account_deletion_grace_days` later (read only when one is pending); null otherwise.
+//
+// R1 T205 as amended (the reviewer's refinements (2) of 2026-12-13): `termsNotice`, the Terms notice
+// last mailed to the person, its version and its instant, as identity's record holds it; null for none.
+//
+// R1 T207 (SRS DEC-138; the owner's Q4 of 2026-12-13): `signInIdentities`, each linked sign-in, its
+// id, its provider and the instant it was linked, in identity's order (oldest first).
+//
 // THE DATE OF BIRTH (the reviewer's requirement; PDPL, a minor's data is sensitive): read only to
 // derive `isMinor`. It never leaves this file: not in the answer, a log line or an audit entry.
 //
@@ -67,7 +81,12 @@ import { addDays } from '@ijazah/time';
 
 import type { Logger } from '../../platform/logging/logger.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
-import type { DirectoryUser, UserRecordRow } from '../identity/index.js';
+import {
+  DELETION_GRACE_SETTING,
+  type DirectoryUser,
+  erasesAtOf,
+  type UserRecordRow,
+} from '../identity/index.js';
 import type {
   CancellationRequestCountsReader,
   MakeupFallback,
@@ -208,6 +227,15 @@ export function createUserDirectoryService({
       : { payoutKeptOnDeletedTeacher: await kept.payoutKeptOnDeletedTeacher(tx, record.id) };
   };
 
+  /** R1 T206 (this file's head): the pending deletion's two instants, or null with no read. */
+  const pendingDeletionOf = async (
+    requestedAt: Date | null,
+  ): Promise<NonNullable<UsersGetOutput['pendingDeletion']> | null> => {
+    if (requestedAt === null) return null;
+    const graceDays = await settings.read(DELETION_GRACE_SETTING, positiveWhole);
+    return { requestedAt: requestedAt.toISOString(), erasesAt: erasesAtOf(requestedAt, graceDays) };
+  };
+
   /** 003:T134 (this file's head): a teacher's make-up times, at the database's clock `now`. */
   const makeupTimesOf = async (
     tx: Transaction,
@@ -291,6 +319,7 @@ export function createUserDirectoryService({
         heldUntil,
         banRestoreWindowDays,
         keptData,
+        pendingDeletion,
       ] = await Promise.all([
         clock(tx),
         counts.cancellationRequestCountsOf(tx, targetUserId),
@@ -300,6 +329,8 @@ export function createUserDirectoryService({
         windowDaysOf(settings)(BAN_RESTORE_WINDOW_SETTING),
         // T077 (N3).
         keptOf(tx, record),
+        // R1 T206.
+        pendingDeletionOf(record.deletionRequestedAt),
       ]);
       // 003:T134 (Q-p-3 (a)): on the database's clock read above.
       const makeupTimes =
@@ -337,6 +368,27 @@ export function createUserDirectoryService({
         banRestoreWindowDays,
         ...keptData,
         ...(makeupTimes === undefined ? {} : { makeupTimes }),
+        // R1 T205 (Q2 (a)).
+        termsAcceptances: record.termsAcceptances.map(({ termsVersion, acceptedAt }) => ({
+          version: termsVersion,
+          acceptedAt: acceptedAt.toISOString(),
+        })),
+        // R1 T206.
+        pendingDeletion,
+        // R1 T205 as amended (the reviewer's refinements (2)): the Terms notice mailed.
+        termsNotice:
+          record.termsNotice === null
+            ? null
+            : {
+                version: record.termsNotice.version,
+                mailedAt: record.termsNotice.mailedAt.toISOString(),
+              },
+        // R1 T207: each linked sign-in.
+        signInIdentities: record.signInIdentities.map(({ identityId, provider, linkedAt }) => ({
+          identityId,
+          provider,
+          linkedAt: linkedAt.toISOString(),
+        })),
       };
     },
   };

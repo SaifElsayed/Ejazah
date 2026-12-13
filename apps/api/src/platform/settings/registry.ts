@@ -480,9 +480,35 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     'count',
     'accounts',
     'One-time code attempts before it is void (count)',
-    5,
+    // 002:T203 (SRS DEC-135, Q4 (a)): was 5.
+    3,
+  ),
+  // 002:T194 (the owner's decision of 2026-12-03): no new code for an address and purpose before it.
+  otp_resend_wait_seconds: whole(
+    positiveWhole,
+    'seconds',
+    'accounts',
+    'Wait between one-time codes (seconds)',
+    120,
+  ),
+  // 002:T203 (SRS DEC-135, Q4 (a)): no new code for this long after a code's attempts run out.
+  otp_lockout_minutes: whole(
+    positiveWhole,
+    'minutes',
+    'accounts',
+    "Wait after a code's attempts run out (minutes)",
+    15,
   ),
   otp_purge_after_hours: whole(positiveWhole, 'hours', 'accounts', OPERATIONAL_SETTINGS_ROW, 24),
+  // 002:T206 (SRS DEC-136, FR-AUTH-14, FR-AUTH-15): a confirmed deletion closes the account at once;
+  // the sweep erases it once these days have passed, and a sign-in before then may cancel it.
+  account_deletion_grace_days: whole(
+    positiveWhole,
+    'days',
+    'accounts',
+    'Account deletion grace (days; the account closed at once and erased at its end; a sign-in during it may cancel)',
+    30,
+  ),
   onboarding_token_ttl_minutes: whole(
     positiveWhole,
     'minutes',
@@ -546,8 +572,36 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     unit: 'version',
     group: 'general',
     srsRow: 'Terms of service version in force',
-    default: '2026-10',
+    // 002:T208 (SRS DEC-143): the Terms of 2026-12-12; was 2026-10.
+    default: '2026-12',
   },
+  // 002:T205 as amended (SRS §3.14, FR-AUTH-11, DEC-143; the reviewer's refinements of 2026-12-13): a
+  // raised `terms_version` takes effect this many days after its row's `updated_at`; before then
+  // every account that has not accepted it is mailed once (`terms_notice_mail_enabled`, 0 or 1 as
+  // `programme_enabled`, on), at most `terms_notice_mail_daily_cap` mails a day (cap × days = the
+  // most accounts mailed before the effective day).
+  terms_notice_days: whole(
+    positiveWhole,
+    'days',
+    'general',
+    'Days between raising the Terms version and its taking effect',
+    14,
+  ),
+  terms_notice_mail_enabled: whole(
+    programmeEnabled,
+    'count',
+    'general',
+    'The Terms notice mail (switch)',
+    1,
+    { min: 0, max: PROGRAMME_ENABLED_MAX },
+  ),
+  terms_notice_mail_daily_cap: whole(
+    positiveWhole,
+    'count',
+    'general',
+    'Terms notice mails a day, at most',
+    50,
+  ),
   upload_max_bytes: whole(
     uploadMaxBytes,
     'bytes',

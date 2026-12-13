@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { Pressable, View } from 'react-native';
+import { Pressable, View, type ViewStyle } from 'react-native';
 
 import { useT } from '../../i18n';
 import { useFormatters } from '../../lib/formatters';
@@ -9,7 +9,8 @@ import { InputGroup } from './Forms';
 import { Glyph } from './Icon';
 import { Steps } from './Progress';
 import { Chip } from './Selection';
-import { border, layout, media, pressed, radius, size, space } from './style';
+import { MarkGlyph } from './glyphs';
+import { border, layout, media, pressed, radius, shadow, size, space } from './style';
 import { Words } from './Text';
 import type { Content, IconSpec, Press } from './types';
 
@@ -60,10 +61,14 @@ export interface ActionBarProps {
 }
 
 /**
- * TabBar: one per role, the same component. The student bar guides, the teacher bar navigates;
- * the active item is primary with a medium stroke. Design: `.tabbar`, `.tabbar__item--active`.
+ * TabBar: one per role, the same component. T198, T199 (ADR 0030 D1): home is the logo's mark in a
+ * circle, grey when away and the green knockout at home; the other tabs float beside it in a
+ * rounded capsule, one drawing each, a grey outline when inactive and the same drawing filled
+ * green when active. A tab is named for the screen reader; the bar shows no words. Design:
+ * `.tabbar--split`, `.tabbar__home`, `.tabbar__pill` in docs/design/redesign/tpl.html.
  */
 export interface TabBarProps {
+  readonly home: { readonly route: string; readonly label: string };
   readonly items: readonly {
     readonly route: string;
     readonly label: string;
@@ -263,54 +268,95 @@ export function ActionBar({ layout: arrangement = 'column', note, children }: Ac
   );
 }
 
-/** The tab bar: one item per route, the active one primary; a press navigates to its route. */
-export function TabBar({ items, activeRoute }: TabBarProps) {
+/** One tab: a press goes to its route unless it is the one shown. */
+function Tab({
+  route,
+  label,
+  active,
+  style,
+  children,
+}: {
+  readonly route: string;
+  readonly label: string;
+  readonly active: boolean;
+  readonly style: ViewStyle;
+  readonly children: Content;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="tab"
+      accessibilityLabel={label}
+      accessibilityState={{ selected: active }}
+      onPress={() => {
+        if (!active) router.navigate(route as never);
+      }}
+      cssInterop={false}
+      style={({ pressed: down }) => [style, down ? pressed : null]}
+    >
+      {children}
+    </Pressable>
+  );
+}
+
+/** The tab bar: home's circle, then the capsule of the other tabs; a press navigates. */
+export function TabBar({ home, items, activeRoute }: TabBarProps) {
   const { color } = useTheme();
+  const capsule = layout['tabbar-capsule'];
+  const floating: ViewStyle = {
+    height: capsule,
+    borderRadius: radius.full,
+    backgroundColor: color['surface-raised'],
+    boxShadow: shadow('sm', color),
+  };
+  const atHome = home.route === activeRoute;
   return (
     <View
       accessibilityRole="tablist"
       style={{
         flexShrink: 0,
         flexDirection: 'row',
-        height: layout.tabbar + layout['inset-bottom'],
+        gap: space['2'],
         paddingTop: space['2'],
-        paddingHorizontal: space['2'],
+        paddingHorizontal: layout.gutter,
         paddingBottom: layout['inset-bottom'],
-        borderTopWidth: border.hairline,
-        borderTopColor: color.border,
         backgroundColor: color.bg,
       }}
     >
-      {items.map((item) => {
-        const active = item.route === activeRoute;
-        const tint = active ? 'primary' : 'text-muted';
-        return (
-          <Pressable
-            key={item.route}
-            accessibilityRole="tab"
-            accessibilityLabel={item.label}
-            accessibilityState={{ selected: active }}
-            onPress={() => {
-              if (!active) router.navigate(item.route as never);
-            }}
-            cssInterop={false}
-            style={({ pressed: down }) => [
-              { flex: 1, minHeight: size.touch, alignItems: 'center', gap: space['1'] },
-              down ? pressed : null,
-            ]}
-          >
-            <Glyph {...item.icon} stroke={active ? 'medium' : 'regular'} color={tint} />
-            <Words
-              variant="micro"
-              weight={active ? 'bold' : 'medium'}
-              color={tint}
-              numberOfLines={1}
+      <Tab
+        route={home.route}
+        label={home.label}
+        active={atHome}
+        style={{ ...floating, width: capsule, alignItems: 'center', justifyContent: 'center' }}
+      >
+        <MarkGlyph knockout={atHome} size={capsule} color={atHome ? 'primary' : 'text-muted'} />
+      </Tab>
+      <View style={{ ...floating, flex: 1, flexDirection: 'row', padding: space['1'] }}>
+        {items.map((item) => {
+          const active = item.route === activeRoute;
+          return (
+            <Tab
+              key={item.route}
+              route={item.route}
+              label={item.label}
+              active={active}
+              style={{
+                flex: 1,
+                minHeight: size.touch,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
             >
-              {item.label}
-            </Words>
-          </Pressable>
-        );
-      })}
+              <Glyph
+                size="lg"
+                {...item.icon}
+                fill={active ? 'filled' : 'none'}
+                color={active ? 'primary' : 'text-muted'}
+                knock="surface-raised"
+              />
+            </Tab>
+          );
+        })}
+      </View>
     </View>
   );
 }

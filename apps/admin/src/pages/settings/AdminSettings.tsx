@@ -36,7 +36,9 @@ import {
 } from '../../design/components';
 import { type Locale, type MessageKey, type MessageValues, useLocale, useT } from '../../i18n';
 import { errorMessageKey } from '../../lib/error-message';
-import { type SettingRow, useSettings } from './queries';
+import { dayMonthYear, timeOfDay } from '../../lib/format';
+import { panelTimeZone } from '../../lib/zone';
+import { type SettingRow, type TermsNotice, useSettings } from './queries';
 import { SettingDialog } from './SettingDialog';
 import { TopSwitchesSection } from './TopSwitches';
 import {
@@ -143,6 +145,50 @@ const COLUMNS: readonly Column[] = [
   },
 ];
 
+/**
+ * R1 T205 as amended (SRS FR-AUTH-11, DEC-143; the reviewer's refinements (2) and «the cap's reach»):
+ * the Terms notice by `terms_version`: its day, the accounts mailed, those still to mail and the next
+ * run (none while the mail is off), and a warning when those still to mail are above the daily cap ×
+ * the days left, the numbers named.
+ */
+function TermsNoticeSection({ notice }: { readonly notice: TermsNotice }) {
+  const t = useT();
+  const locale = useLocale();
+  const zone = panelTimeZone();
+  const title = t('admin.settings.termsNotice.title');
+  return (
+    <section className="section stack gap-2" aria-label={title}>
+      <h2 className="group-label">{title}</h2>
+      <span>
+        {t('admin.settings.termsNotice.lede', {
+          version: notice.version,
+          day: dayMonthYear(notice.effectiveOn, locale, zone),
+        })}
+      </span>
+      <span>{t('admin.settings.termsNotice.mailed', { count: notice.mailed })}</span>
+      <span>{t('admin.settings.termsNotice.toMail', { count: notice.toMail })}</span>
+      <span>
+        {notice.nextRunAt === null
+          ? t('admin.settings.termsNotice.mailOff')
+          : t('admin.settings.termsNotice.nextRun', {
+              day: dayMonthYear(notice.nextRunAt, locale, zone),
+              time: timeOfDay(notice.nextRunAt, locale, zone),
+            })}
+      </span>
+      {notice.capWarning ? (
+        <Banner icon={{ name: 'alert-circle' }} tone="warning">
+          {t('admin.settings.termsNotice.capWarning', {
+            toMail: notice.toMail,
+            cap: notice.dailyCap,
+            days: notice.daysLeft,
+            reach: notice.dailyCap * notice.daysLeft,
+          })}
+        </Banner>
+      ) : null}
+    </section>
+  );
+}
+
 export function AdminSettings() {
   const t = useT();
   const locale = useLocale();
@@ -208,12 +254,21 @@ export function AdminSettings() {
         </section>
       );
     });
+    // R1 T205 as amended: the Terms notice above the groups, when the list answers one.
+    const notice =
+      listed.termsNotice === undefined || listed.termsNotice === null ? null : (
+        <TermsNoticeSection notice={listed.termsNotice} />
+      );
     return switches.length === 0 ? (
-      groups
+      <>
+        {notice}
+        {groups}
+      </>
     ) : (
       <>
         <TopSwitchesSection switches={switches} />
         <hr />
+        {notice}
         {groups}
       </>
     );

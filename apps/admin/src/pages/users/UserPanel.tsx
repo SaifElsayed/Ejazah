@@ -18,18 +18,45 @@
 // none, as the server answers it `NOT_FOUND`. None of the board's date of birth, sign-in method,
 // time zone, enrollments' summary, identity requests, «require an identity proof», «bar from
 // ijazahs» or a teacher's standing actions (the note under T058, Q2).
+// R1 T206 (SRS DEC-136; lane B6's Q2): a pending deletion's section has «إلغاء الحذف», opening a dialog
+// on what it does with a mandatory reason and the key minted when it opens (reused on a retry), sent as
+// `users.cancelDeletion` (audited by the server); a refusal is said in place, «no deletion pending»
+// in its own words; once done the record and the list are read again.
+// R1 T207 (SRS DEC-138; the owner's Q4 of 2026-12-13): each linked sign-in, its provider and when it
+// was linked, with «إزالة» opening the same kind of dialog (`users.removeSignInIdentity`, audited by
+// the server, which refuses the last way to sign in and signs the person out everywhere).
 // 003:T105 (DEC-89): a teacher's record links to his «تحويلات المعلمين» (`/payouts?teacher=`).
 // 003:T134 (SRS DEC-111, Q-9 (a)): a teacher's record shows his make-up times and their fallbacks.
+// R1 T205 (SRS DEC-135, DEC-143; the owner's «موافق» on T205 Q2 (a)): every record shows each Terms
+// acceptance, its version and its instant in the panel's zone, newest first as the server answers.
+// R1 T206 (SRS DEC-136): a record with a deletion pending shows it, the instant asked and the
+// instant of the erasure; cancelling it waits for `users.cancelDeletion`'s wiring.
+import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
-import { Badge, Banner, Button, KeyValue, Panel, Skeleton, TextLink } from '../../design/components';
-import { useLocale, useT } from '../../i18n';
+import {
+  Badge,
+  Banner,
+  Button,
+  Dialog,
+  Field,
+  IconTile,
+  Input,
+  KeyValue,
+  Panel,
+  Skeleton,
+  TextLink,
+} from '../../design/components';
+import { type MessageKey, useLocale, useT } from '../../i18n';
 import { UserText } from '../../i18n/UserText';
+import { useAdmin } from '../../lib/admin-context';
+import { errorCodeOf, errorDetailsOf } from '../../lib/client';
 import { errorMessageKey } from '../../lib/error-message';
-import { dayMonthYear } from '../../lib/format';
+import { dayMonthYear, timeOfDay } from '../../lib/format';
 import { panelTimeZone } from '../../lib/zone';
 import { NoShowMark, PartyName } from '../_shared';
+import { mintIdempotencyKey } from '../_shared/idempotency-key';
 import { ENROLLMENT_STATUS, REMEDY_FALLBACK } from '../sessions/words';
 import { type UserRecord, useRereadUsers, useUserRecord } from './queries';
 import { UserLiftDialog, type UserLiftKind } from './LiftDialogs';
@@ -94,7 +121,11 @@ function liftActions(record: UserRecord): readonly UserLiftKind[] {
 /** The dialog open on the record, if any. */
 type Opened =
   | { readonly action: 'standing'; readonly kind: StudentStandingKind }
-  | { readonly action: 'lift'; readonly kind: UserLiftKind };
+  | { readonly action: 'lift'; readonly kind: UserLiftKind }
+  // R1 T206: «إلغاء الحذف».
+  | { readonly action: 'cancelDeletion' }
+  // R1 T207: «إزالة» on a linked sign-in.
+  | { readonly action: 'removeIdentity'; readonly identity: SignInIdentity };
 
 function UserRecordPanel({ record }: { readonly record: UserRecord }) {
   const t = useT();
@@ -171,8 +202,7 @@ function UserRecordPanel({ record }: { readonly record: UserRecord }) {
             items={[
               {
                 label: t('admin.users.record.email'),
-                value:
-                  profile.email === null ? t('admin.common.none') : <bdi>{profile.email}</bdi>,
+                value: profile.email === null ? t('admin.common.none') : <bdi>{profile.email}</bdi>,
               },
               {
                 label: t('admin.users.detail.joined'),
@@ -239,6 +269,24 @@ function UserRecordPanel({ record }: { readonly record: UserRecord }) {
             ]}
           />
         </section>
+        {record.pendingDeletion === undefined || record.pendingDeletion === null ? null : (
+          <PendingDeletionSection
+            pending={record.pendingDeletion}
+            onCancel={() => setOpened({ action: 'cancelDeletion' })}
+          />
+        )}
+        {record.termsAcceptances === undefined ? null : (
+          <TermsAcceptancesSection
+            acceptances={record.termsAcceptances}
+            notice={record.termsNotice}
+          />
+        )}
+        {record.signInIdentities === undefined ? null : (
+          <SignInIdentitiesSection
+            identities={record.signInIdentities}
+            onRemove={(identity) => setOpened({ action: 'removeIdentity', identity })}
+          />
+        )}
         {record.repeatedAbsences === undefined ? null : (
           <section className="section" aria-label={t('admin.users.record.repeatedAbsences')}>
             <h2 className="group-label">{t('admin.users.record.repeatedAbsences')}</h2>
@@ -282,6 +330,21 @@ function UserRecordPanel({ record }: { readonly record: UserRecord }) {
           onClose={() => setOpened(null)}
         />
       ) : null}
+      {opened?.action === 'removeIdentity' ? (
+        <RemoveSignInIdentityDialog
+          person={{ userId: record.userId, displayName: name }}
+          identity={opened.identity}
+          onRemoved={() => void reread()}
+          onClose={() => setOpened(null)}
+        />
+      ) : null}
+      {opened?.action === 'cancelDeletion' ? (
+        <CancelDeletionDialog
+          person={{ userId: record.userId, displayName: name }}
+          onCancelled={() => void reread()}
+          onClose={() => setOpened(null)}
+        />
+      ) : null}
       {opened?.action !== 'standing' ? null : (
         <StudentStandingDialog
           kind={opened.kind}
@@ -295,6 +358,360 @@ function UserRecordPanel({ record }: { readonly record: UserRecord }) {
         />
       )}
     </>
+  );
+}
+
+/**
+ * R1 T206 (SRS DEC-136): a deletion the person confirmed, pending on the record: what it means, the
+ * instant asked and the instant of the erasure, both in the panel's zone.
+ */
+function PendingDeletionSection({
+  pending,
+  onCancel,
+}: {
+  readonly pending: NonNullable<UserRecord['pendingDeletion']>;
+  /** R1 T206: opens «إلغاء الحذف». */
+  readonly onCancel: () => void;
+}) {
+  const t = useT();
+  const locale = useLocale();
+  const zone = panelTimeZone();
+  const at = (instant: string) =>
+    t('admin.users.record.pendingDeletionAt', {
+      date: dayMonthYear(instant, locale, zone),
+      time: timeOfDay(instant, locale, zone),
+    });
+  return (
+    <section className="section" aria-label={t('admin.users.record.pendingDeletion')}>
+      <h2 className="group-label">{t('admin.users.record.pendingDeletion')}</h2>
+      <p className="text-caption tone-muted">{t('admin.users.record.pendingDeletionNote')}</p>
+      <KeyValue
+        items={[
+          {
+            label: t('admin.users.record.deletionRequestedAt'),
+            value: at(pending.requestedAt),
+          },
+          { label: t('admin.users.record.deletionErasesAt'), value: at(pending.erasesAt) },
+        ]}
+      />
+      <span className="self-start">
+        <Button
+          label={t('admin.users.record.cancelDeletion.button')}
+          variant="secondary"
+          onPress={onCancel}
+        />
+      </span>
+    </section>
+  );
+}
+
+/** A refused action's words: the detail `path`/`code` it names in its own, anything else as the panel says it. */
+function refusalWords(
+  error: unknown,
+  own: Readonly<Record<string, MessageKey>>,
+): ReturnType<typeof errorMessageKey> {
+  const code = errorCodeOf(error);
+  for (const { path, code: detail } of errorDetailsOf(error)) {
+    const key = own[`${code ?? ''}:${path}:${detail}`];
+    if (key !== undefined) return { key };
+  }
+  const plain = own[code ?? ''];
+  return plain === undefined ? errorMessageKey(error, 'admin.dialogs.submitError') : { key: plain };
+}
+
+/**
+ * R1 T206, T207: an administrator's action on the record that takes a mandatory reason and answers
+ * nothing, as `LiftDialogs` does a lift: what it does, the reason, the key minted when the dialog
+ * opens and reused on its retry (a lost answer is never a second action), the refusal said in place;
+ * once the server acted, it says so and the caller reads again (`onDone`).
+ */
+function ReasonDialog({
+  title,
+  effect,
+  reasonLabel,
+  confirm,
+  done,
+  close,
+  send,
+  own,
+  onDone,
+  onClose,
+}: {
+  readonly title: string;
+  readonly effect: string;
+  readonly reasonLabel: string;
+  readonly confirm: string;
+  readonly done: string;
+  readonly close: string;
+  readonly send: (reason: string, idempotencyKey: string) => Promise<void>;
+  /** The refusals said in their own words, by `CODE:path:detail` or `CODE`. */
+  readonly own: Readonly<Record<string, MessageKey>>;
+  readonly onDone: () => void;
+  readonly onClose: () => void;
+}) {
+  const t = useT();
+  const [idempotencyKey] = useState(mintIdempotencyKey);
+  const [reason, setReason] = useState('');
+  const [failure, setFailure] = useState<ReturnType<typeof errorMessageKey> | undefined>(undefined);
+  const action = useMutation({ mutationFn: (trimmed: string) => send(trimmed, idempotencyKey) });
+  const trimmed = reason.trim();
+  const leading = <IconTile icon={{ name: 'rotate-ccw' }} tone="primary" />;
+
+  if (action.isSuccess) {
+    return (
+      <Dialog
+        open
+        title={title}
+        leading={leading}
+        actions={[{ label: close, variant: 'secondary', onPress: onClose }]}
+      >
+        <Banner icon={{ name: 'circle-check' }} tone="success">
+          {done}
+        </Banner>
+      </Dialog>
+    );
+  }
+
+  return (
+    <Dialog
+      open
+      title={title}
+      leading={leading}
+      note={t('admin.dialogs.confirm.common.footer')}
+      actions={[
+        {
+          label: t('admin.dialogs.confirm.common.cancel'),
+          variant: 'secondary',
+          disabled: action.isPending,
+          onPress: onClose,
+        },
+        {
+          label: confirm,
+          disabled: trimmed === '',
+          loading: action.isPending,
+          onPress: () => {
+            if (trimmed === '') return;
+            setFailure(undefined);
+            action.mutate(trimmed, {
+              onSuccess: onDone,
+              onError: (error) => setFailure(refusalWords(error, own)),
+            });
+          },
+        },
+      ]}
+    >
+      <section className="section">
+        <h3 className="group-label">{t('admin.dialogs.confirm.common.effectsTitle')}</h3>
+        <p className="row row--top gap-2 text-callout">
+          <span>{effect}</span>
+        </p>
+      </section>
+      <Field label={reasonLabel}>
+        <Input
+          value={reason}
+          onChangeText={setReason}
+          multiline
+          placeholder={t('admin.dialogs.confirm.common.reasonPlaceholder')}
+        />
+      </Field>
+      {failure === undefined ? null : (
+        <Banner icon={{ name: 'alert-circle' }} tone="danger">
+          {t(failure.key, failure.values)}
+        </Banner>
+      )}
+    </Dialog>
+  );
+}
+
+/** R1 T206 (SRS DEC-136; lane B6's Q2): «إلغاء الحذف» on a pending deletion (`users.cancelDeletion`). */
+function CancelDeletionDialog({
+  person,
+  onCancelled,
+  onClose,
+}: {
+  readonly person: { readonly userId: string; readonly displayName: string };
+  readonly onCancelled: () => void;
+  readonly onClose: () => void;
+}) {
+  const t = useT();
+  const { client } = useAdmin();
+  return (
+    <ReasonDialog
+      title={t('admin.users.record.cancelDeletion.title', { name: person.displayName })}
+      effect={t('admin.users.record.cancelDeletion.effect')}
+      reasonLabel={t('admin.users.record.cancelDeletion.reasonLabel')}
+      confirm={t('admin.users.record.cancelDeletion.confirm')}
+      done={t('admin.users.record.cancelDeletion.done')}
+      close={t('admin.users.record.cancelDeletion.close')}
+      send={(reason, idempotencyKey) =>
+        client.api.users.cancelDeletion.mutate({
+          targetUserId: person.userId,
+          reason,
+          idempotencyKey,
+        })
+      }
+      own={{ 'CONFLICT:deletion:not_pending': 'admin.users.record.cancelDeletion.notPending' }}
+      onDone={onCancelled}
+      onClose={onClose}
+    />
+  );
+}
+
+/** R1 T207: a provider's name in the panel's language. */
+const PROVIDER: Readonly<Record<'google' | 'apple', MessageKey>> = {
+  google: 'admin.users.record.signInIdentities.provider.google',
+  apple: 'admin.users.record.signInIdentities.provider.apple',
+};
+
+type SignInIdentity = NonNullable<UserRecord['signInIdentities']>[number];
+
+/**
+ * R1 T207 (SRS DEC-138; the owner's Q4 of 2026-12-13): each linked sign-in on the person's record,
+ * its provider and the instant it was linked in the panel's zone, oldest first as the server answers
+ * them, each with «إزالة»; none, said so. Which one may go is the server's: the last way to sign in
+ * is refused there.
+ */
+function SignInIdentitiesSection({
+  identities,
+  onRemove,
+}: {
+  readonly identities: readonly SignInIdentity[];
+  readonly onRemove: (identity: SignInIdentity) => void;
+}) {
+  const t = useT();
+  const locale = useLocale();
+  const zone = panelTimeZone();
+  const title = t('admin.users.record.signInIdentities.title');
+  return (
+    <section className="section" aria-label={title}>
+      <h2 className="group-label">{title}</h2>
+      <p className="text-caption tone-muted">{t('admin.users.record.signInIdentities.note')}</p>
+      {identities.length === 0 ? (
+        <p className="text-callout tone-muted">{t('admin.users.record.signInIdentities.none')}</p>
+      ) : (
+        <ul className="stack gap-2">
+          {identities.map((identity) => {
+            const provider = t(PROVIDER[identity.provider]);
+            return (
+              <li key={identity.identityId} className="row wrap gap-2 text-callout">
+                <span>{provider}</span>
+                <span className="text-caption tone-muted">
+                  {t('admin.users.record.signInIdentities.linkedAt', {
+                    date: dayMonthYear(identity.linkedAt, locale, zone),
+                    time: timeOfDay(identity.linkedAt, locale, zone),
+                  })}
+                </span>
+                <Button
+                  label={t('admin.users.record.signInIdentities.remove')}
+                  accessibilityLabel={t('admin.users.record.signInIdentities.removeA11y', {
+                    provider,
+                  })}
+                  variant="secondary"
+                  onPress={() => onRemove(identity)}
+                />
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** R1 T207: «إزالة» on a linked sign-in (`users.removeSignInIdentity`). */
+function RemoveSignInIdentityDialog({
+  person,
+  identity,
+  onRemoved,
+  onClose,
+}: {
+  readonly person: { readonly userId: string; readonly displayName: string };
+  readonly identity: SignInIdentity;
+  readonly onRemoved: () => void;
+  readonly onClose: () => void;
+}) {
+  const t = useT();
+  const { client } = useAdmin();
+  const provider = t(PROVIDER[identity.provider]);
+  return (
+    <ReasonDialog
+      title={t('admin.users.record.signInIdentities.dialogTitle', {
+        provider,
+        name: person.displayName,
+      })}
+      effect={t('admin.users.record.signInIdentities.effect')}
+      reasonLabel={t('admin.users.record.signInIdentities.reasonLabel')}
+      confirm={t('admin.users.record.signInIdentities.confirm')}
+      done={t('admin.users.record.signInIdentities.done')}
+      close={t('admin.users.record.signInIdentities.close')}
+      send={(reason, idempotencyKey) =>
+        client.api.users.removeSignInIdentity.mutate({
+          targetUserId: person.userId,
+          identityId: identity.identityId,
+          reason,
+          idempotencyKey,
+        })
+      }
+      own={{
+        'CONFLICT:identityId:only_sign_in_method': 'admin.users.record.signInIdentities.onlyMethod',
+        NOT_FOUND: 'admin.users.record.signInIdentities.notFound',
+      }}
+      onDone={onRemoved}
+      onClose={onClose}
+    />
+  );
+}
+
+/**
+ * R1 T205 (SRS DEC-135, DEC-143; the owner's «موافق» on T205 Q2 (a)): each Terms acceptance on the
+ * person's record, its version and its instant in the panel's zone, newest first as the server
+ * answers them; none, said so. R1 T205 as amended (the reviewer's refinements (2)): above them, when
+ * the Terms notice was mailed and for which version, or that none was.
+ */
+function TermsAcceptancesSection({
+  acceptances,
+  notice,
+}: {
+  readonly acceptances: NonNullable<UserRecord['termsAcceptances']>;
+  /** R1 T205 as amended: the Terms notice last mailed; null for none, undefined when not answered. */
+  readonly notice: UserRecord['termsNotice'];
+}) {
+  const t = useT();
+  const locale = useLocale();
+  const zone = panelTimeZone();
+  return (
+    <section className="section" aria-label={t('admin.users.record.termsAcceptances')}>
+      <h2 className="group-label">{t('admin.users.record.termsAcceptances')}</h2>
+      <p className="text-caption tone-muted">{t('admin.users.record.termsAcceptancesNote')}</p>
+      {notice === undefined ? null : (
+        <p className="text-callout">
+          {notice === null
+            ? t('admin.users.record.termsNoticeNone')
+            : t('admin.users.record.termsNoticeMailed', {
+                version: notice.version,
+                date: dayMonthYear(notice.mailedAt, locale, zone),
+                time: timeOfDay(notice.mailedAt, locale, zone),
+              })}
+        </p>
+      )}
+      {acceptances.length === 0 ? (
+        <p className="text-callout tone-muted">{t('admin.users.record.noTermsAcceptances')}</p>
+      ) : (
+        <ul className="stack gap-2">
+          {acceptances.map(({ version, acceptedAt }) => (
+            <li key={`${version} ${acceptedAt}`} className="row wrap gap-2 text-callout">
+              <span>{t('admin.users.record.termsVersion', { version })}</span>
+              <span className="text-caption tone-muted">
+                {t('admin.users.record.termsAcceptedAt', {
+                  date: dayMonthYear(acceptedAt, locale, zone),
+                  time: timeOfDay(acceptedAt, locale, zone),
+                })}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 

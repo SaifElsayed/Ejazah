@@ -47,8 +47,12 @@ export function useOnboardingApi() {
   const { client, sessions } = useApi();
   return useMemo(
     () => ({
-      async requestEmailCode(onboardingToken: string, email: string): Promise<void> {
-        await client.api.onboarding.requestEmailCode.mutate({ onboardingToken, email });
+      /** The answer is the wait before the next code (R1 T194). */
+      async requestEmailCode(
+        onboardingToken: string,
+        email: string,
+      ): Promise<{ readonly retryAfterSeconds: number }> {
+        return client.api.onboarding.requestEmailCode.mutate({ onboardingToken, email });
       },
 
       async complete(draft: ReadyDraft): Promise<void> {

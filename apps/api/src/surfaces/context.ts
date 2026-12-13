@@ -154,6 +154,10 @@ import type {
   usersDeleteInput,
   // T004 of specs/005-certification: an administrator sets a student's certificate name.
   usersSetCertificateNameInput,
+  // R1 T206: an administrator cancels a pending deletion.
+  usersCancelDeletionInput,
+  // R1 T207: an administrator removes a linked sign-in.
+  usersRemoveSignInIdentityInput,
   // T070.
   enrollmentsReleaseSlotInput,
   enrollmentsReleaseSlotOutput,
@@ -293,6 +297,8 @@ export interface UserSession {
   readonly gender: Gender;
   readonly preferredLanguage: Locale;
   readonly accountStatus: AccountStatus;
+  /** R1 T206: a confirmed deletion waiting for its erasure; absent otherwise. */
+  readonly pendingDeletion?: { readonly erasesAt: string };
   /** Present for a teacher-role holder: the standing the teacher kind narrows by. */
   readonly teacher?: TeacherStanding;
   /**
@@ -317,6 +323,8 @@ export interface UserCaller {
   readonly sessionId: string;
   readonly role: Role;
   readonly accountStatus: AccountStatus;
+  /** R1 T206: the pending deletion, as the session says; the same lock reads it. */
+  readonly pendingDeletion?: { readonly erasesAt: string };
   readonly gender: RequesterGender;
   readonly teacher?: TeacherStanding;
   /** When the access token this request came with expires (T063), as the session says. */
@@ -916,6 +924,24 @@ export interface AdminSurfaceServices {
       actorId: string,
       input: z.output<typeof usersSetCertificateNameInput>,
     ): Promise<{ readonly replayed: boolean }>;
+    /** R1 T206 (SRS DEC-136): `users.cancelDeletion`, identity's cancel keyed on the call's transaction. */
+    cancelDeletion(
+      tx: Transaction,
+      actorId: string,
+      input: z.output<typeof usersCancelDeletionInput>,
+    ): Promise<{ readonly replayed: boolean }>;
+    /**
+     * R1 T207 (the owner's Q4 of 2026-12-13): `users.removeSignInIdentity`, identity's removal keyed
+     * on the call's transaction; what it removed, for the audit.
+     */
+    removeSignInIdentity(
+      tx: Transaction,
+      actorId: string,
+      input: z.output<typeof usersRemoveSignInIdentityInput>,
+    ): Promise<{
+      readonly replayed: boolean;
+      readonly removed: { readonly provider: 'google' | 'apple'; readonly linkedAt: string };
+    }>;
   };
   /** T070 of specs/004-sessions: an administrator releases a held slot (`enrollments.releaseSlot`). */
   readonly enrollments: {
@@ -1203,6 +1229,10 @@ export function createAppContext({
           sessionId: session.sessionId,
           role: session.role,
           accountStatus: session.accountStatus,
+          // R1 T206: the pending deletion, as the session says.
+          ...(session.pendingDeletion === undefined
+            ? {}
+            : { pendingDeletion: session.pendingDeletion }),
           // The one place outside a spec file where a requester's gender is minted (R-GENDER-5).
           gender: session.gender as RequesterGender,
           ...(session.teacher === undefined ? {} : { teacher: session.teacher }),

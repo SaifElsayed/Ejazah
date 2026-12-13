@@ -66,6 +66,43 @@ import {
 } from './session.service.js';
 import { type SessionRevokedReason, UserSessionsRepository } from './user-sessions.repository.js';
 
+/**
+ * R1 T207 (SRS DEC-138; the owner's Q4 of 2026-12-13): an administrator's removal of a linked sign-in
+ * (`users.removeSignInIdentity`), bound by the admin module on the kind's transaction.
+ */
+export {
+  createSignInIdentityRemoval,
+  type RemovedSignInIdentity,
+  type SignInIdentityRemoval,
+} from './sign-in-identity-removal.js';
+
+/**
+ * R1 T205 as amended (SRS FR-AUTH-11, DEC-143): the Terms notice. The hourly sweep and its store, which
+ * `jobs/mail-terms-notice.ts` builds; when the version in force takes effect, and the panel's outlook
+ * of its notice (`settings.list`'s `termsNotice`, the admin module's).
+ */
+export {
+  createTermsNoticeSweep,
+  TERMS_NOTICE_MAIL_DAILY_CAP_SETTING,
+  TERMS_NOTICE_MAIL_ENABLED_SETTING,
+  type TermsNoticeRun,
+  type TermsNoticeSweep,
+  type TermsNoticeSweepDependencies,
+  termsNoticeMailDailyCap,
+  termsNoticeMailEnabled,
+} from './terms-notice.sweep.js';
+export {
+  TermsNoticeRepository,
+  type TermsNoticeOutlook,
+  termsNoticeOutlook,
+} from './terms-notice.repository.js';
+export {
+  TERMS_NOTICE_DAYS_SETTING,
+  TERMS_NOTICE_SCHEDULE,
+  termsEffectiveOn,
+  termsNoticeDays,
+} from './terms-notice.js';
+
 /** The module's three namespaces of the user surface (T048, T049), mounted by `app.router.ts`. */
 export { accountRouter } from './account.router.js';
 export { authRouter } from './auth.router.js';
@@ -112,19 +149,39 @@ export interface IdentityServices {
   readonly signIn: Pick<SignInService, 'providerNonce' | 'signInWithProvider'>;
   readonly emailAuth: Pick<
     EmailAuthService,
-    'requestSignUpCode' | 'verifySignUpCode' | 'signIn' | 'requestPasswordReset' | 'resetPassword'
+    | 'requestSignUpCode'
+    | 'verifySignUpCode'
+    | 'signIn'
+    | 'requestPasswordReset'
+    | 'resetPassword'
+    | 'verifyResetCode'
+    | 'setNewPassword'
   >;
   readonly onboarding: Pick<OnboardingService, 'requestEmailCode' | 'complete'>;
   readonly account: Pick<
     AccountService,
-    'me' | 'updateProfile' | 'setLanguage' | 'setTimezone' | 'reportDeviceTimezone'
+    | 'me'
+    | 'updateProfile'
+    | 'setLanguage'
+    | 'setTimezone'
+    | 'reportDeviceTimezone'
+    // R1 T205: `account.acceptTerms`.
+    | 'acceptTerms'
   >;
   readonly payout: Pick<PayoutService, 'get' | 'register'>;
   /** `account.delete` and the web deletion pages (T082, T083). */
   readonly deletion: Pick<
     DeletionService,
     // T081 of specs/004-sessions: `users.delete`, handed to the admin services by `main.ts`.
-    'deleteAccount' | 'requestWebCode' | 'confirmWebDeletion' | 'deleteByAdministrator'
+    | 'deleteAccount'
+    | 'requestWebCode'
+    | 'confirmWebDeletion'
+    | 'deleteByAdministrator'
+    // R1 T206: «إلغاء الحذف» (`account.cancelDeletion`), the administrator's (`users.cancelDeletion`)
+    // and the sweep's erasure of one account (`erase-deleted-accounts`).
+    | 'cancelOwn'
+    | 'cancelByAdministrator'
+    | 'eraseDue'
   >;
   /**
    * T004 of specs/005-certification (FR-602): `account.certificateName.set`, and
@@ -149,7 +206,7 @@ export interface IdentityServiceDependencies extends IdentityDependencies {
    * under the previous key too while a rotation runs (T134).
    */
   readonly cipher: Pick<ColumnCipher, 'encrypt' | 'decrypt'>;
-  /** The single-use marks in Redis: nonces and onboarding tokens (`platform/redis`). */
+  /** The single-use marks in Redis: nonces, onboarding tokens and reset permits (`platform/redis`). */
   readonly marks: SingleUseMarks;
   readonly signIn: SignInPort;
   readonly email: EmailPort;
@@ -205,6 +262,12 @@ export interface IdentityServiceDependencies extends IdentityDependencies {
    * `main.ts`; unbound, every code request and every failed code fails closed.
    */
   readonly failedCodes?: FailedCodeCap;
+  /**
+   * R1 T207: the support address the account mails name (an address in use asked for a sign-up, a
+   * Google sign-in linked); bound by `main.ts` from `SUPPORT_EMAIL`. Unbound, they say only to
+   * contact support.
+   */
+  readonly supportEmail?: string;
 }
 
 /** The module's services over one set of dependencies (T048; the composition the specs use). */
@@ -226,6 +289,7 @@ export function createIdentityServices({
   report,
   live,
   failedCodes,
+  supportEmail,
   ...base
 }: IdentityServiceDependencies): Omit<IdentityServices, 'certificateName'> {
   const sessions = new SessionService(base);
@@ -235,11 +299,40 @@ export function createIdentityServices({
     log,
     failedCodes: failedCodes ?? UNBOUND_FAILED_CODE_CAP,
   });
-  const onboarding = new OnboardingService({ ...base, cipher, marks, sessions, codes });
+  // R1 T207: the account mail of an address in use at the email step, as the sign-up sends it.
+  const onboarding = new OnboardingService({
+    ...base,
+    cipher,
+    marks,
+    sessions,
+    codes,
+    email,
+    log,
+    supportEmail,
+  });
   return {
     sessions,
-    signIn: new SignInService({ ...base, marks, signIn: signInPort, onboarding, sessions }),
-    emailAuth: new EmailAuthService({ ...base, codes, onboarding, sessions }),
+    // R1 T207: the account mails of an address in use, and the link's lines by ids.
+    signIn: new SignInService({
+      ...base,
+      marks,
+      signIn: signInPort,
+      onboarding,
+      sessions,
+      email,
+      log,
+      supportEmail,
+    }),
+    emailAuth: new EmailAuthService({
+      ...base,
+      codes,
+      onboarding,
+      sessions,
+      marks,
+      email,
+      log,
+      supportEmail,
+    }),
     onboarding,
     account: new AccountService({ ...base, storage }),
     // T077 of specs/004-sessions (Q-E (a)): the registration's `payout_kept_match` line, where the
@@ -514,7 +607,11 @@ export type { OpenCases, OpenIjazahRequests };
  * T081 of specs/004-sessions (FR-512; SRS FR-ADMIN-22): the administrator's deletion the admin
  * module composes into `users.delete`, filled by `main.ts` with the identity services' `deletion`.
  */
-export type AdministratorDeletion = Pick<DeletionService, 'deleteByAdministrator'>;
+export type AdministratorDeletion = Pick<
+  DeletionService,
+  // R1 T206: `users.cancelDeletion`, the administrator's «إلغاء الحذف».
+  'deleteByAdministrator' | 'cancelByAdministrator'
+>;
 
 /**
  * Deleted people's photo keys still held, for the `erase-deleted-files` sweep (B16, decision 1): a
@@ -630,3 +727,17 @@ export {
   declaredGenderOf,
   setDeclaredGender,
 } from './declared-gender.repository.js';
+
+/**
+ * R1 T206 (SRS DEC-136; FR-AUTH-14, FR-AUTH-15 as amended): the daily `erase-deleted-accounts`
+ * sweep's, built by the job over the identity services' `deletion` ⚠️ automatic and final; the
+ * setting its grace is read from, and the instant a pending deletion may be erased from (the user
+ * directory's record shows it).
+ */
+export {
+  createDeletionSweep,
+  type DeletionSweep,
+  type DeletionSweepDependencies,
+  type DeletionSweepRun,
+} from './deletion.sweep.js';
+export { DELETION_GRACE_SETTING, erasesAtOf } from './pending-deletion.repository.js';

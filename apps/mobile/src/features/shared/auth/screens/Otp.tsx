@@ -1,8 +1,14 @@
 // T050 (FR-AUTH-1, ADR 0012 D1): the code that proves the new account's address. Six cells, the
 // confirm button once six digits are in, the resend countdown and the way back to change the
-// address. A proved address starts the onboarding (Role); one another method already holds opens
-// the conflict sheet, told only now that the mailbox is proved (app-surface.md). T097: one that
-// belongs to a banned person's deleted account lands on the signed-out banned state.
+// address. A proved address starts the onboarding (Role). T097: one that belongs to a banned
+// person's deleted account lands on the signed-out banned state. R1 T207 (DEC-138): a registered
+// address goes on as a new one and its code reads as a wrong code; no answer names a method.
+//
+// R1 T194 and T203 (SRS FR-AUTH-1, NFR-SEC-10 as amended, DEC-135): the wait counts down from the
+// seconds the request answered (kept beside the address, `pending.ts`) and «إعادة الإرسال» waits
+// for it. A wrong code reads «الرمز غير صحيح.» and never what is left, and the boxes never turn
+// red; the attempt that spends the code's last try carries the wait before a new one, so the
+// screen says it and holds the confirm until a new code is sent.
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -22,8 +28,7 @@ import { errorCodeOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { BackBar, StackScreen } from '../../screen';
 import { BANNED_ROUTE, useAuthApi } from '../api';
-import { type SignInConflict, SignInConflictSheet } from '../components/SignInConflictSheet';
-import { Resend, useCountdown } from '../components/parts';
+import { Resend, useCodeWait } from '../components/parts';
 import { getPendingEmail } from '../pending';
 
 const CODE_LENGTH = 6;
@@ -36,8 +41,7 @@ export function Otp() {
   const [code, setCode] = useState('');
   const [error, setError] = useState<'code' | ErrorMessage | null>(null);
   const [busy, setBusy] = useState(false);
-  const [conflict, setConflict] = useState<SignInConflict | null>(null);
-  const countdown = useCountdown();
+  const wait = useCodeWait(pending?.nextCodeAt);
 
   const confirm = async () => {
     setError(null);
@@ -45,25 +49,25 @@ export function Otp() {
     try {
       const outcome = await auth.verifySignUpCode(email, code, pending?.password ?? '');
       if (outcome.kind === 'onboarding') router.push('/(auth)/role');
-      if (outcome.kind === 'conflict') setConflict(outcome);
       if (outcome.kind === 'banned') router.replace(BANNED_ROUTE);
     } catch (caught: unknown) {
-      setError(
-        errorCodeOf(caught) === 'CODE_INVALID'
-          ? 'code'
-          : genericErrorKey(caught, 'common.state.actionError'),
-      );
+      if (errorCodeOf(caught) !== 'CODE_INVALID') {
+        setError(genericErrorKey(caught, 'common.state.actionError'));
+      } else if (!wait.refused(caught)) {
+        setError('code');
+      }
     } finally {
       setBusy(false);
     }
   };
 
   const resend = async () => {
-    countdown.restart();
+    setError(null);
     try {
-      await auth.requestSignUpCode(email);
+      wait.sent(await auth.requestSignUpCode(email));
+      setCode('');
     } catch (caught: unknown) {
-      setError(genericErrorKey(caught, 'common.state.actionError'));
+      if (!wait.refused(caught)) setError(genericErrorKey(caught, 'common.state.actionError'));
     }
   };
 
@@ -76,7 +80,7 @@ export function Otp() {
             label={t('auth.otp.confirm')}
             layout="block"
             loading={busy}
-            disabled={busy || code.length !== CODE_LENGTH}
+            disabled={busy || wait.spent || code.length !== CODE_LENGTH}
             onPress={() => void confirm()}
           />
           <View style={{ alignSelf: 'center' }}>
@@ -94,21 +98,12 @@ export function Otp() {
       <View style={{ gap: tokens.space['3'] }}>
         <Field
           label={t('auth.otp.code')}
-          {...(error === 'code' ? { error: t('auth.otp.invalid') } : {})}
+          {...(error === 'code' ? { error: t('auth.code.wrong') } : {})}
         >
-          <OtpCells value={code} onChange={setCode} error={error === 'code'} />
+          <OtpCells value={code} onChange={setCode} />
         </Field>
-        <Resend
-          left={countdown.left}
-          waitingKey="auth.otp.resendIn"
-          onResend={() => void resend()}
-        />
+        <Resend wait={wait} onResend={() => void resend()} />
       </View>
-      <SignInConflictSheet
-        conflict={conflict}
-        onClose={() => setConflict(null)}
-        onProvider={() => router.replace('/(auth)/welcome')}
-      />
     </StackScreen>
   );
 }

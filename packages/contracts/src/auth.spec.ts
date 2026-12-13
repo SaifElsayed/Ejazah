@@ -25,7 +25,8 @@ const EMAIL = 'sara@example.com';
 describe('the auth inputs', () => {
   const inputs = inputsOf(auth);
 
-  it('are the seven of the contract', () => {
+  // R1 T202 (SRS FR-AUTH-6 as amended, DEC-135): the reset's two steps join the seven.
+  it('are the nine of the contract', () => {
     expect(inputs.map(([name]) => name).sort()).toEqual(
       [
         'emailSignInInput',
@@ -33,7 +34,9 @@ describe('the auth inputs', () => {
         'requestPasswordResetInput',
         'requestSignUpCodeInput',
         'resetPasswordInput',
+        'setNewPasswordInput',
         'signInWithProviderInput',
+        'verifyResetCodeInput',
         'verifySignUpCodeInput',
       ].sort(),
     );
@@ -83,6 +86,25 @@ describe('the auth inputs', () => {
         newPassword: 'a'.repeat(PASSWORD_MIN_LENGTH),
       }).success,
     ).toBe(true);
+  });
+
+  // R1 T202: the reset's code step takes the address and its six digits; the password step takes
+  // the permit and the new password, by the one pair of bounds, and no address.
+  it('take the reset in two steps: the code, then the permit and the new password', () => {
+    expect(auth.verifyResetCodeInput.safeParse({ email: EMAIL, code: SIX }).success).toBe(true);
+    expect(auth.verifyResetCodeInput.safeParse({ email: EMAIL, code: '12345' }).success).toBe(
+      false,
+    );
+    const sound = 'a'.repeat(PASSWORD_MIN_LENGTH);
+    expect(
+      auth.setNewPasswordInput.safeParse({ resetToken: 't', newPassword: sound }).data,
+    ).toEqual({ resetToken: 't', newPassword: sound });
+    expect(
+      auth.setNewPasswordInput.safeParse({ resetToken: 't', newPassword: sound.slice(1) }).success,
+    ).toBe(false);
+    expect(auth.setNewPasswordInput.safeParse({ resetToken: '', newPassword: sound }).success).toBe(
+      false,
+    );
   });
 
   it('refuse an address that is not one', () => {
@@ -135,6 +157,13 @@ describe('the auth outputs', () => {
     ).toBe(false);
   });
 
+  it('answer the reset code with a permit alone (R1 T202)', () => {
+    expect(auth.verifyResetCodeOutput.safeParse({ resetToken: 'p' }).data).toEqual({
+      resetToken: 'p',
+    });
+    expect(auth.verifyResetCodeOutput.safeParse({ resetToken: '' }).success).toBe(false);
+  });
+
   it('answer the nonce with its expiry as an instant', () => {
     expect(
       auth.providerNonceOutput.safeParse({ nonce: 'n', expiresAt: '2026-10-20T08:10:00Z' }).success,
@@ -142,5 +171,22 @@ describe('the auth outputs', () => {
     expect(auth.providerNonceOutput.safeParse({ nonce: 'n', expiresAt: 'soon' }).success).toBe(
       false,
     );
+  });
+});
+
+// T194 (SRS FR-AUTH-1, FR-AUTH-6, §3.14): a code request answers the wait before the next one.
+describe('the code request output (T194)', () => {
+  it('carries the whole seconds before the next code', () => {
+    expect(auth.oneTimeCodeRequestOutput.parse({ retryAfterSeconds: 120 })).toEqual({
+      retryAfterSeconds: 120,
+    });
+  });
+
+  it('refuses no wait, a wait below one second and a fraction', () => {
+    for (const value of [{}, { retryAfterSeconds: 0 }, { retryAfterSeconds: 1.5 }]) {
+      expect(auth.oneTimeCodeRequestOutput.safeParse(value).success, JSON.stringify(value)).toBe(
+        false,
+      );
+    }
   });
 });

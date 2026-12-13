@@ -66,6 +66,11 @@ describe('the namespace', () => {
     expect(metaOf('auth.email.resetPassword')).toEqual(
       publicWith('rate_limit_authentication', signInAddress),
     );
+    // R1 T202: the code step counts as the sign-up's, the password step as the reset's.
+    expect(metaOf('auth.email.verifyResetCode')).toEqual(publicWith('rate_limit_one_time_code'));
+    expect(metaOf('auth.email.setNewPassword')).toEqual(
+      publicWith('rate_limit_authentication', signInAddress),
+    );
     expect(metaOf('auth.refresh')).toEqual(publicWith('rate_limit_token_refresh'));
     expect(metaOf('auth.signOut')).toEqual({ surface: 'app', caller: 'user' });
   });
@@ -150,7 +155,7 @@ describe('auth.email', () => {
     const address = uniqueEmail();
     await expect(
       surface.anonymous().auth.email.requestSignUpCode({ email: address.toUpperCase() }),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual({ retryAfterSeconds: 120 });
     expect(surface.counts()).toEqual([
       ['rate_limit_address_one_time_code', SPEC_CLIENT],
       ['rate_limit_one_time_code_budget', '*'],
@@ -210,7 +215,7 @@ describe('auth.email', () => {
     const address = uniqueEmail();
     await expect(
       surface.anonymous().auth.email.requestPasswordReset({ email: address }),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual({ retryAfterSeconds: 120 });
     expect(surface.counts()).toEqual([
       ['rate_limit_address_one_time_code', SPEC_CLIENT],
       ['rate_limit_one_time_code_budget', '*'],
@@ -238,6 +243,51 @@ describe('auth.email', () => {
       ['rate_limit_authentication_budget', '*'],
       ['rate_limit_authentication', address],
     ]);
+  });
+});
+
+// R1 T202 (SRS FR-AUTH-6 as amended): the reset in two steps; `resetPassword` above stays for old
+// builds. The password step's input names no address, so it counts the permit's hash, as
+// `auth.refresh` counts its token's.
+describe('auth.email, the reset in two steps (R1 T202)', () => {
+  it('verifyResetCode counts the address alone and answers the permit', async () => {
+    const address = uniqueEmail();
+    await createAccount(database, { email: address, passwordHash: await hashPassword(PASSWORD) });
+    await identity.emailAuth.requestPasswordReset(address);
+    const code = codeMailedTo(identity.mails(), address);
+    const answer = await surface.anonymous().auth.email.verifyResetCode({ email: address, code });
+    expect(answer).toEqual({ resetToken: expect.stringMatching(/^v1\./) });
+    expect(surface.counts()).toEqual([['rate_limit_one_time_code', address]]);
+  });
+
+  it('setNewPassword counts the client address, the budget, then the permit’s hash, and signs in with the new password', async () => {
+    const address = uniqueEmail();
+    await createAccount(database, { email: address, passwordHash: await hashPassword(PASSWORD) });
+    await identity.emailAuth.requestPasswordReset(address);
+    const { resetToken } = await identity.emailAuth.verifyResetCode(
+      address,
+      codeMailedTo(identity.mails(), address),
+    );
+    const answer = await surface.anonymous().auth.email.setNewPassword({
+      resetToken,
+      newPassword: 'another long phrase',
+    });
+    expect(answer).toEqual({
+      accessToken: expect.any(String),
+      refreshToken: expect.any(String),
+      landing: 'student_home',
+    });
+    expect(surface.counts()).toEqual([
+      ['rate_limit_address_authentication', SPEC_CLIENT],
+      ['rate_limit_authentication_budget', '*'],
+      ['rate_limit_authentication', hashLookupToken(resetToken)],
+    ]);
+    await expect(
+      surface.anonymous().auth.email.setNewPassword({
+        resetToken,
+        newPassword: 'another long phrase',
+      }),
+    ).rejects.toMatchObject({ cause: { code: 'CODE_INVALID' } });
   });
 });
 

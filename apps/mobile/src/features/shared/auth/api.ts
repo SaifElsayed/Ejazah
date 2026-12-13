@@ -1,16 +1,16 @@
 // T050 (FR-120 to FR-123, FR-129): the sign-in procedures of T048 as the screens call them. A
 // session is stored and handed to the guard as `restoring`, which reads `account.me` for where to
-// land (T052); an onboarding token starts the onboarding draft; an address that belongs to another
-// method is answered as a conflict naming that method (FR-123), never linked.
+// land (T052); an onboarding token starts the onboarding draft. R1 T207 (DEC-138): no answer names
+// the method an address signs in with; the conflict sheet of FR-123 is removed.
 //
 // T097 (FR-155): a new account whose proved address or provider subject belongs to a banned
 // person's deleted account is refused with `ACCOUNT_RESTRICTED` and no token; that refusal is the
 // `banned` outcome, which lands on the signed-out banned state with nothing stored.
-import type { SessionOutput, SignInMethod } from '@ijazah/contracts';
+import type { SessionOutput } from '@ijazah/contracts';
 import { useMemo } from 'react';
 
 import { useApi } from '../../../lib/api';
-import { errorCodeOf, errorDetailsOf } from '../../../lib/client';
+import { errorCodeOf } from '../../../lib/client';
 import { setSession } from '../../../lib/session';
 import type { SessionStore } from '../../../lib/storage';
 import { deviceTimeZone } from '../../../lib/time-zone';
@@ -19,17 +19,19 @@ import { DEV_EMAIL, devIdentityToken } from './dev-sign-in';
 import { clearPendingEmail } from './pending';
 import { nativeIdentity } from './providers';
 
+/** What a one-time code request answers: the whole seconds before the next one (T194). */
+export interface CodeRequestAnswer {
+  readonly retryAfterSeconds: number;
+}
+
 /** What a sign-in came to. */
 export type SignInOutcome =
   | { readonly kind: 'session' }
   | { readonly kind: 'onboarding' }
   | { readonly kind: 'cancelled' }
-  | { readonly kind: 'banned' }
-  | { readonly kind: 'conflict'; readonly method: SignInMethod; readonly email: string };
+  | { readonly kind: 'banned' };
 
 export type SignInProvider = 'google' | 'apple' | 'dev';
-
-const METHODS: ReadonlySet<string> = new Set<SignInMethod>(['google', 'apple', 'email']);
 
 /** The signed-out banned state (T097). */
 export const BANNED_ROUTE = '/(auth)/banned';
@@ -43,16 +45,21 @@ export const PASSWORD_WEAK_ROUTE = {
   params: { problem: PASSWORD_WEAK_PROBLEM },
 } as const;
 
+/**
+ * What Welcome is told when the onboarding's last step answers ONBOARDING_TOKEN_INVALID (R1 T207,
+ * the owner's Q3 (a)): the onboarding starts over there, saying so.
+ */
+export const ONBOARDING_RESTART_PROBLEM = 'onboarding_restart';
+
+/** The way back to the welcome screen when the onboarding starts over (R1 T207). */
+export const ONBOARDING_RESTART_ROUTE = {
+  pathname: '/(auth)/welcome',
+  params: { problem: ONBOARDING_RESTART_PROBLEM },
+} as const;
+
 /** True when a sign-up was refused as a banned person's (T097); the refusal carries no detail. */
 export function isBannedRefusal(error: unknown): boolean {
   return errorCodeOf(error) === 'ACCOUNT_RESTRICTED';
-}
-
-/** The method the address already uses when `error` is FR-123's conflict; null otherwise. */
-export function conflictMethodOf(error: unknown): SignInMethod | null {
-  if (errorCodeOf(error) !== 'EMAIL_IN_USE_BY_OTHER_METHOD') return null;
-  const method = errorDetailsOf(error).find((detail) => detail.path === 'email')?.code;
-  return method !== undefined && METHODS.has(method) ? (method as SignInMethod) : null;
 }
 
 /** Stores the session's tokens and lets the guard land it (`account.me`, T052). */
@@ -102,9 +109,8 @@ export function useAuthApi() {
           return { kind: 'onboarding' };
         } catch (error: unknown) {
           if (isBannedRefusal(error)) return { kind: 'banned' };
-          const method = conflictMethodOf(error);
-          if (method === null) throw error;
-          return { kind: 'conflict', method, email: identity.email ?? '' };
+          // R1 T207: no answer names a method; a conflict reads as any failed sign-in.
+          throw error;
         }
       },
 
@@ -112,9 +118,12 @@ export function useAuthApi() {
         await beginSession(sessions, await api.auth.email.signIn.mutate({ email, password }));
       },
 
-      /** With the chosen password, the server refuses a breached one before any code (T137). */
-      async requestSignUpCode(email: string, password?: string): Promise<void> {
-        await api.auth.email.requestSignUpCode.mutate(
+      /**
+       * With the chosen password, the server refuses a breached one before any code (T137). The
+       * answer is the wait before the next code (T194).
+       */
+      async requestSignUpCode(email: string, password?: string): Promise<CodeRequestAnswer> {
+        return api.auth.email.requestSignUpCode.mutate(
           password === undefined ? { email } : { email, password },
         );
       },
@@ -144,18 +153,26 @@ export function useAuthApi() {
             clearPendingEmail();
             return { kind: 'banned' };
           }
-          const method = conflictMethodOf(error);
-          if (method === null) throw error;
-          return { kind: 'conflict', method, email };
+          throw error;
         }
       },
 
-      async requestPasswordReset(email: string): Promise<void> {
-        await api.auth.email.requestPasswordReset.mutate({ email });
+      async requestPasswordReset(email: string): Promise<CodeRequestAnswer> {
+        return api.auth.email.requestPasswordReset.mutate({ email });
       },
 
-      async resetPassword(email: string, code: string, newPassword: string): Promise<void> {
-        const session = await api.auth.email.resetPassword.mutate({ email, code, newPassword });
+      /**
+       * R1 T202 (SRS FR-AUTH-6 as amended): the code spent for a short-lived permit, the same
+       * answer for every address. The caller keeps the permit in memory only.
+       */
+      async verifyResetCode(email: string, code: string): Promise<string> {
+        const { resetToken } = await api.auth.email.verifyResetCode.mutate({ email, code });
+        return resetToken;
+      },
+
+      /** R1 T202: the permit used once with the new password; the session it answers is stored. */
+      async setNewPassword(resetToken: string, newPassword: string): Promise<void> {
+        const session = await api.auth.email.setNewPassword.mutate({ resetToken, newPassword });
         clearPendingEmail();
         await beginSession(sessions, session);
       },

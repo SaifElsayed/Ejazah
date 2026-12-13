@@ -5,5 +5,4 @@ export { ForgotPassword } from './screens/ForgotPassword';
 export { Otp } from './screens/Otp';
 export { ResetPassword } from './screens/ResetPassword';
 export { Welcome } from './screens/Welcome';
-export { beginSession, conflictMethodOf, useAuthApi } from './api';
-export { SignInConflictSheet } from './components/SignInConflictSheet';
+export { beginSession, useAuthApi } from './api';

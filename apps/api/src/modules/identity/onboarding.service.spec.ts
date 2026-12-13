@@ -119,6 +119,23 @@ describe('the onboarding token', () => {
   });
 });
 
+// R1 T202 (SRS FR-AUTH-6 as amended): the reset's permit is a token of this kind under this key,
+// bound to the reset, so it never opens an account, even for an address nobody holds.
+describe('a reset permit', () => {
+  it('is refused by complete, and writes nothing', async () => {
+    const email = uniqueEmail();
+    const permit = await identity.onboarding.mintResetPermit(email);
+    await expect(
+      identity.onboarding.complete({
+        ...answers,
+        onboardingToken: permit,
+        password: 'a new long passphrase',
+      }),
+    ).rejects.toMatchObject({ code: 'ONBOARDING_TOKEN_INVALID' });
+    await expect(rowsNaming([email])).resolves.toEqual([]);
+  });
+});
+
 describe('complete', () => {
   it('writes the account, its identity, its role and its terms, then a session, and lands it', async () => {
     const { onboardingToken, subject, email } = await providerToken('google');
@@ -266,12 +283,41 @@ describe('complete', () => {
     }
   });
 
-  it('refuses the account when its address came to belong to another meanwhile', async () => {
-    const { onboardingToken, email } = await providerToken('google');
-    await createAccount(database, { email: email ?? '' });
-    await expect(
-      identity.onboarding.complete({ ...answers, onboardingToken }),
-    ).rejects.toMatchObject({ code: 'EMAIL_IN_USE_BY_OTHER_METHOD' });
+  // R1 T207 (the owner's Q3 (a) of 2026-12-13; SRS DEC-138, FR-AUTH-1 as amended): an address that
+  // came to belong to an account meanwhile is answered ONBOARDING_TOKEN_INVALID, naming no method,
+  // whatever way that account signs in, and nothing is written.
+  it.each(['password', 'google', 'apple'] as const)(
+    'refuses the account when its address came to belong to another (%s) meanwhile, naming no method',
+    async (owner) => {
+      const { onboardingToken, email } = await providerToken('google');
+      const account = await createAccount(database, {
+        email: email ?? '',
+        ...(owner === 'password'
+          ? { passwordHash: 'a stored hash' }
+          : { provider: { provider: owner, subject: uniqueSubject() } }),
+      });
+      const refusal = await identity.onboarding
+        .complete({ ...answers, onboardingToken })
+        .catch((error: unknown) => error);
+      expect(refusal).toMatchObject({
+        code: 'ONBOARDING_TOKEN_INVALID',
+        message: 'Start the sign-in again.',
+      });
+      expect(JSON.stringify(refusal)).not.toMatch(/google|apple|"email"|details/);
+      await expect(rowsOf(database).userByEmail(account.email)).resolves.toMatchObject({
+        id: account.userId,
+      });
+    },
+  );
+
+  it('refuses an email identity whose address gained an account after its code, naming no method', async () => {
+    const { onboardingToken, email } = await emailToken();
+    await createAccount(database, { email });
+    const refusal = await identity.onboarding
+      .complete({ ...answers, onboardingToken, password: 'correct horse battery' })
+      .catch((error: unknown) => error);
+    expect(refusal).toMatchObject({ code: 'ONBOARDING_TOKEN_INVALID' });
+    expect(JSON.stringify(refusal)).not.toMatch(/google|apple|"email"|details/);
   });
 });
 
@@ -374,6 +420,86 @@ describe('a minor’s guardian agreement (T189)', () => {
   });
 });
 
+// R1 T204 (SRS DEC-135; FR-AUTH-4, DEC-04, RISK-01 as amended): thirteen and over. The picker's
+// last date is today minus 13 years, so the server takes exactly that date and refuses the day
+// after it, with the ordinary invalid-input answer, before the guardian's tick is looked at. The
+// spec's clock is 2026-10-20 08:00 UTC, 11:00 in Cairo.
+describe('thirteen and over (R1 T204)', () => {
+  const THIRTEEN_TODAY = '2013-10-20';
+  const TWELVE = '2013-10-21';
+
+  function infoLog() {
+    const lines: { entry: unknown; message: string }[] = [];
+    return {
+      lines,
+      log: {
+        info: ((entry: object, message: string) => {
+          lines.push({ entry, message });
+        }) as never,
+      },
+    };
+  }
+
+  it('takes the date of exactly thirteen years, with the guardian’s tick', async () => {
+    const { onboardingToken } = await providerToken('google');
+    await expect(
+      identity.onboarding.complete({
+        ...answers,
+        dateOfBirth: THIRTEEN_TODAY,
+        onboardingToken,
+        guardianAgreed: true,
+      }),
+    ).resolves.toMatchObject({ landing: 'student_home' });
+  });
+
+  it('refuses the day after it, logs one line with its reason only, and writes nothing', async () => {
+    const { onboardingToken, subject, email } = await providerToken('google');
+    const { lines, log } = infoLog();
+    const refusal = await identity.onboarding
+      .complete(
+        { ...answers, dateOfBirth: TWELVE, onboardingToken, guardianAgreed: true },
+        'ar',
+        log,
+      )
+      .catch((error: unknown) => error);
+    expect(refusal).toMatchObject({
+      code: 'VALIDATION_FAILED',
+      details: [{ path: 'dateOfBirth', code: 'under_minimum_age' }],
+    });
+    expect(isRefusalLogged(refusal)).toBe(true);
+    expect(lines).toEqual([
+      { entry: { reason: 'under_minimum_age' }, message: expect.any(String) },
+    ]);
+    await expect(rowsNaming([subject, email ?? ''])).resolves.toEqual([]);
+  });
+
+  it('answers the age, not the missing tick, for a person under thirteen', async () => {
+    const { onboardingToken } = await providerToken('google');
+    await expect(
+      identity.onboarding.complete({ ...answers, dateOfBirth: TWELVE, onboardingToken }),
+    ).rejects.toMatchObject({
+      code: 'VALIDATION_FAILED',
+      details: [{ path: 'dateOfBirth', code: 'under_minimum_age' }],
+    });
+  });
+
+  it('reads today in the person’s zone: in Honolulu it is still 19 October', async () => {
+    const { onboardingToken } = await providerToken('google');
+    await expect(
+      identity.onboarding.complete({
+        ...answers,
+        dateOfBirth: THIRTEEN_TODAY,
+        timezone: 'Pacific/Honolulu',
+        onboardingToken,
+        guardianAgreed: true,
+      }),
+    ).rejects.toMatchObject({
+      code: 'VALIDATION_FAILED',
+      details: [{ path: 'dateOfBirth', code: 'under_minimum_age' }],
+    });
+  });
+});
+
 describe('an identity without a verified email (FR-122)', () => {
   it('requires an email and its code before the account is written', async () => {
     const { onboardingToken } = await providerToken('apple', { email: null, emailVerified: false });
@@ -381,9 +507,9 @@ describe('an identity without a verified email (FR-122)', () => {
       identity.onboarding.complete({ ...answers, onboardingToken }),
     ).rejects.toMatchObject({ code: 'VALIDATION_FAILED', details: [{ path: 'email' }] });
     const address = uniqueEmail();
-    await expect(
-      identity.onboarding.requestEmailCode(onboardingToken, address),
-    ).resolves.toBeUndefined();
+    await expect(identity.onboarding.requestEmailCode(onboardingToken, address)).resolves.toEqual({
+      retryAfterSeconds: 120,
+    });
     await vi.waitFor(() => expect(identity.mails().some((mail) => mail.to === address)).toBe(true));
     const code = codeMailedTo(identity.mails(), address);
     const wrong = code === '000000' ? '111111' : '000000';
@@ -406,6 +532,58 @@ describe('an identity without a verified email (FR-122)', () => {
       email: address,
     });
   });
+
+  // R1 T207 (the owner's Q2 of 2026-12-13; SRS DEC-138, FR-AUTH-1 as amended): an address in use
+  // asks through `requestUnmailed`, as the email sign-up does, so its answer, waits and work are any
+  // address's, and the address is mailed once that it already has an account, with no code.
+  it.each(['password', 'google', 'apple'] as const)(
+    'mails an address in use (%s) once that it already has an account, with no code, and creates nothing',
+    async (owner) => {
+      const { onboardingToken } = await providerToken('apple', { email: null, emailVerified: false });
+      const account = await createAccount(database, {
+        ...(owner === 'password'
+          ? { passwordHash: 'a stored hash' }
+          : { provider: { provider: owner, subject: uniqueSubject() } }),
+      });
+      await expect(
+        identity.onboarding.requestEmailCode(onboardingToken, account.email),
+      ).resolves.toEqual({ retryAfterSeconds: 120 });
+      await vi.waitFor(() =>
+        expect(identity.mails().filter((mail) => mail.to === account.email)).toHaveLength(1),
+      );
+      const [mail] = identity.mails().filter((sent) => sent.to === account.email);
+      expect(mail?.subject).toContain('لديك حساب');
+      expect(mail?.subject).toContain('You already have an account');
+      const text = mail?.text ?? '';
+      expect(text).not.toMatch(/\b\d{6}\b/);
+      expect(text).toContain('نسيت كلمة المرور؟');
+      expect(text).toContain('support@ijazah.invalid');
+      expect(identity.infos).toContainEqual({
+        userId: account.userId,
+        reason: 'onboarding_address_in_use',
+      });
+
+      // Nobody holds a code: any code answers as a wrong one, and nothing is created.
+      await expect(
+        identity.onboarding.complete({
+          ...answers,
+          onboardingToken,
+          email: account.email,
+          emailCode: '000000',
+        }),
+      ).rejects.toMatchObject({ code: 'CODE_INVALID' });
+      // A second request before the wait is refused as any address's, and mails nothing more.
+      identity.clock.advance(30);
+      await expect(
+        identity.onboarding.requestEmailCode(onboardingToken, account.email),
+      ).rejects.toMatchObject({ code: 'RATE_LIMITED' });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(identity.mails().filter((sent) => sent.to === account.email)).toHaveLength(1);
+      await expect(rowsOf(database).userByEmail(account.email)).resolves.toMatchObject({
+        id: account.userId,
+      });
+    },
+  );
 
   it('refuses an email and a code for an identity whose address is already verified', async () => {
     const { onboardingToken } = await providerToken('google');
@@ -443,6 +621,8 @@ describe('nothing before the account', () => {
       marks: identity.marks,
       sessions: failingSessions,
       codes: identity.codes,
+      email: identity.email,
+      log: { warn: () => undefined, info: () => undefined },
     });
     await expect(failing.complete({ ...answers, onboardingToken })).rejects.toThrow(
       'the session could not be written',
@@ -456,7 +636,8 @@ describe('nothing before the account', () => {
 
 // R1a (002:T173; SRS §3.14, DEC-100): the onboarding's code is a sign-up code, capped with it.
 describe('an identity without a verified email, once the address’s sign-up codes are capped (T173)', () => {
-  it('answers the code request the same and mails nothing', async () => {
+  // T203 (SRS DEC-135): no longer silent: refused with the window's end, as for every address.
+  it('refuses the code request with the window’s end, and mails nothing', async () => {
     identity = buildIdentity(database, {
       settings: { rate_limit_failed_one_time_code: { limit: 2, window_seconds: 86_400 } },
     });
@@ -474,7 +655,28 @@ describe('an identity without a verified email, once the address’s sign-up cod
     }
     await expect(
       identity.onboarding.requestEmailCode(onboardingToken, address),
-    ).resolves.toBeUndefined();
+    ).rejects.toMatchObject({
+      code: 'RATE_LIMITED',
+      details: [{ path: 'retryAfterSeconds', code: '86400' }],
+    });
     expect(identity.mails().filter((mail) => mail.to === address)).toEqual([]);
+  });
+});
+
+// T194 (SRS §3.14, FR-AUTH-1): the onboarding's code waits as the sign-up's does, on one purpose.
+describe('the onboarding code before the wait (T194)', () => {
+  it('is refused with the seconds left, and so is a sign-up code for the same address', async () => {
+    const { onboardingToken } = await providerToken('apple', { email: null, emailVerified: false });
+    const address = uniqueEmail();
+    await identity.onboarding.requestEmailCode(onboardingToken, address);
+    identity.clock.advance(5);
+    const refused = {
+      code: 'RATE_LIMITED',
+      details: [{ path: 'retryAfterSeconds', code: '115' }],
+    };
+    await expect(
+      identity.onboarding.requestEmailCode(onboardingToken, address),
+    ).rejects.toMatchObject(refused);
+    await expect(identity.emailAuth.requestSignUpCode(address)).rejects.toMatchObject(refused);
   });
 });

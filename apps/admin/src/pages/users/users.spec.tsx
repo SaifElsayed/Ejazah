@@ -11,7 +11,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { type MessageKey, setLocale, translate } from '../../i18n';
-import { dayMonthYear } from '../../lib/format';
+import { dayMonthYear, timeOfDay } from '../../lib/format';
 import { panelTimeZone } from '../../lib/zone';
 import {
   currentPath,
@@ -20,6 +20,7 @@ import {
   query,
   refusal,
   renderApp,
+  type Translate,
 } from '../../test/app-harness';
 
 afterEach(() => {
@@ -196,9 +197,7 @@ async function rowOf(text: string) {
 
 /** The record beside the list. */
 async function record(t: (key: MessageKey) => string) {
-  return within(
-    await screen.findByRole('complementary', { name: t('admin.users.detail.a11y') }),
-  );
+  return within(await screen.findByRole('complementary', { name: t('admin.users.detail.a11y') }));
 }
 
 const STANDING: Readonly<Record<'suspend' | 'ban' | 'reinstate', MessageKey>> = {
@@ -270,9 +269,7 @@ describe('AdminUsers: the list (FR-481)', () => {
     const { api } = open();
     fireEvent.click(await rowOf(student.displayName));
     await waitFor(() => expect(currentPath()).toBe(`/users?user=${U1}`));
-    await waitFor(() =>
-      expect(api.users.get.query).toHaveBeenLastCalledWith({ targetUserId: U1 }),
-    );
+    await waitFor(() => expect(api.users.get.query).toHaveBeenLastCalledWith({ targetUserId: U1 }));
   });
 });
 
@@ -368,6 +365,416 @@ describe('AdminUsers: a user’s record (SRS FR-ADMIN-4)', () => {
     for (const kind of ['suspend', 'ban', 'reinstate'] as const) {
       expect(panel.queryByRole('button', { name: ar(STANDING[kind]) })).toBeNull();
     }
+  });
+});
+
+// R1 T205 (SRS DEC-135, DEC-143; the owner's «موافق» on T205 Q2 (a)): the person's record shows
+// each Terms acceptance, its version and its instant in the panel's zone, newest first as the server
+// answers them; a record with none says so.
+describe('AdminUsers: the record’s Terms acceptances (R1 T205)', () => {
+  const ACCEPTANCES = [
+    { version: '2026-12', acceptedAt: '2026-12-14T09:30:00.000Z' },
+    { version: '2026-10', acceptedAt: '2026-10-01T09:00:00.000Z' },
+  ];
+
+  function withAcceptances(termsAcceptances: typeof ACCEPTANCES) {
+    const api = fakeApi();
+    api.users.get.query.mockResolvedValue({ ...studentRecord(), termsAcceptances });
+    return open(api, `/users?user=${U1}`);
+  }
+
+  it('lists each version and its instant, newest first, in both languages', async () => {
+    await inBothLocales(
+      () => withAcceptances(ACCEPTANCES),
+      async (t, locale) => {
+        const panel = await record(t);
+        const region = within(
+          await panel.findByRole('region', { name: t('admin.users.record.termsAcceptances') }),
+        );
+        expect(region.getByText(t('admin.users.record.termsAcceptancesNote'))).toBeTruthy();
+        const items = region.getAllByRole('listitem');
+        expect(items).toHaveLength(2);
+        ACCEPTANCES.forEach(({ version, acceptedAt }, index) => {
+          const item = within(items[index] as HTMLElement);
+          expect(item.getByText(t('admin.users.record.termsVersion', { version }))).toBeTruthy();
+          expect(
+            item.getByText(
+              t('admin.users.record.termsAcceptedAt', {
+                date: dayMonthYear(acceptedAt, locale, panelTimeZone()),
+                time: timeOfDay(acceptedAt, locale, panelTimeZone()),
+              }),
+            ),
+          ).toBeTruthy();
+        });
+      },
+    );
+  });
+
+  it('says a record with no acceptance has none', async () => {
+    withAcceptances([]);
+    const panel = await record(ar);
+    const region = within(
+      await panel.findByRole('region', { name: ar('admin.users.record.termsAcceptances') }),
+    );
+    expect(region.getByText(ar('admin.users.record.noTermsAcceptances'))).toBeTruthy();
+    expect(region.queryAllByRole('listitem')).toEqual([]);
+  });
+});
+
+// R1 T205 as amended (the reviewer's refinements (2) of 2026-12-13): the record shows when the Terms
+// notice was mailed, its version and its instant in the panel's zone, beside the acceptances; none
+// mailed, said so.
+describe('AdminUsers: the record’s Terms notice mailed (R1 T205 as amended)', () => {
+  const NOTICE = { version: '2026-12', mailedAt: '2026-12-13T10:20:01.123Z' };
+
+  function withNotice(termsNotice: typeof NOTICE | null) {
+    const api = fakeApi();
+    api.users.get.query.mockResolvedValue({
+      ...studentRecord(),
+      termsAcceptances: [],
+      termsNotice,
+    });
+    return open(api, `/users?user=${U1}`);
+  }
+
+  it('shows the version mailed and its instant, in both languages', async () => {
+    await inBothLocales(
+      () => withNotice(NOTICE),
+      async (t, locale) => {
+        const panel = await record(t);
+        const region = within(
+          await panel.findByRole('region', { name: t('admin.users.record.termsAcceptances') }),
+        );
+        expect(
+          region.getByText(
+            t('admin.users.record.termsNoticeMailed', {
+              version: NOTICE.version,
+              date: dayMonthYear(NOTICE.mailedAt, locale, panelTimeZone()),
+              time: timeOfDay(NOTICE.mailedAt, locale, panelTimeZone()),
+            }),
+          ),
+        ).toBeTruthy();
+      },
+    );
+  });
+
+  it('says none was mailed, in both languages', async () => {
+    await inBothLocales(
+      () => withNotice(null),
+      async (t) => {
+        const panel = await record(t);
+        const region = within(
+          await panel.findByRole('region', { name: t('admin.users.record.termsAcceptances') }),
+        );
+        expect(region.getByText(t('admin.users.record.termsNoticeNone'))).toBeTruthy();
+      },
+    );
+  });
+});
+
+// R1 T206 (SRS DEC-136; the administrator sees the pending deletion and its date): a record whose
+// owner confirmed a deletion shows it, the instant asked and the instant it may be erased, both in
+// the panel's zone, with a line on what it means; a record with none shows nothing of it.
+describe('AdminUsers: the record’s pending deletion (R1 T206)', () => {
+  const PENDING = {
+    requestedAt: '2026-12-13T10:00:00.000Z',
+    erasesAt: '2027-01-12T10:00:00Z',
+  };
+
+  function withPending(pendingDeletion: typeof PENDING | null) {
+    const api = fakeApi();
+    api.users.get.query.mockResolvedValue({ ...studentRecord(), pendingDeletion });
+    return open(api, `/users?user=${U1}`);
+  }
+
+  it('shows the instant asked and the instant of the erasure, in both languages', async () => {
+    await inBothLocales(
+      () => withPending(PENDING),
+      async (t, locale) => {
+        const panel = await record(t);
+        const region = within(
+          await panel.findByRole('region', { name: t('admin.users.record.pendingDeletion') }),
+        );
+        expect(region.getByText(t('admin.users.record.pendingDeletionNote'))).toBeTruthy();
+        const at = (instant: string) =>
+          t('admin.users.record.pendingDeletionAt', {
+            date: dayMonthYear(instant, locale, panelTimeZone()),
+            time: timeOfDay(instant, locale, panelTimeZone()),
+          });
+        expect(region.getByText(t('admin.users.record.deletionRequestedAt'))).toBeTruthy();
+        expect(region.getByText(at(PENDING.requestedAt))).toBeTruthy();
+        expect(region.getByText(t('admin.users.record.deletionErasesAt'))).toBeTruthy();
+        expect(region.getByText(at(PENDING.erasesAt))).toBeTruthy();
+      },
+    );
+  });
+
+  it('shows nothing of it on a record with no deletion pending', async () => {
+    withPending(null);
+    const panel = await record(ar);
+    expect(await panel.findByText(ar('admin.users.record.cancellationsTotal'))).toBeTruthy();
+    expect(
+      panel.queryByRole('region', { name: ar('admin.users.record.pendingDeletion') }),
+    ).toBeNull();
+  });
+});
+
+// R1 T206 (SRS DEC-136; the administrator can cancel a pending deletion, audited; lane B6's Q2): the
+// pending deletion's section has «إلغاء الحذف», which opens a dialog saying what it does, with a
+// mandatory reason and the key minted when it opens; once the server cancelled it says so and the
+// record and the list are read again. A refusal is said in place: none pending (`CONFLICT`), in its
+// own words.
+describe('AdminUsers: the administrator cancels a pending deletion (R1 T206)', () => {
+  const PENDING = {
+    requestedAt: '2026-12-13T10:00:00.000Z',
+    erasesAt: '2027-01-12T10:00:00Z',
+  };
+  const NAME = 'عبد الله حسن';
+
+  function withPending() {
+    const base = fakeApi();
+    const api = { ...base, users: { ...base.users, cancelDeletion: mutation() } };
+    api.users.get.query.mockResolvedValue({ ...studentRecord(), pendingDeletion: PENDING });
+    api.users.cancelDeletion.mutate.mockResolvedValue(undefined);
+    const { view } = open(api as unknown as ReturnType<typeof fakeApi>, `/users?user=${U1}`);
+    return { view, api };
+  }
+
+  async function dialogOf(t: Translate) {
+    const panel = await record(t);
+    const region = within(
+      await panel.findByRole('region', { name: t('admin.users.record.pendingDeletion') }),
+    );
+    fireEvent.click(
+      region.getByRole('button', { name: t('admin.users.record.cancelDeletion.button') }),
+    );
+    const heading = await screen.findByRole('heading', {
+      level: 2,
+      name: t('admin.users.record.cancelDeletion.title', { name: NAME }),
+    });
+    return within(heading.closest('section.dialog') as HTMLElement);
+  }
+
+  it('opens on what the cancel does, the reason held mandatory, in both languages', async () => {
+    await inBothLocales(
+      () => withPending(),
+      async (t) => {
+        const dialog = await dialogOf(t);
+        expect(dialog.getByText(t('admin.users.record.cancelDeletion.effect'))).toBeTruthy();
+        const confirm = dialog.getByRole('button', {
+          name: t('admin.users.record.cancelDeletion.confirm'),
+        });
+        expect((confirm as HTMLButtonElement).disabled).toBe(true);
+        fireEvent.change(
+          dialog.getByLabelText(t('admin.users.record.cancelDeletion.reasonLabel')),
+          {
+            target: { value: '  ' },
+          },
+        );
+        expect((confirm as HTMLButtonElement).disabled).toBe(true);
+      },
+    );
+  });
+
+  it('sends the person, the trimmed reason and a key; says it is done and reads the record and the list again', async () => {
+    const { api } = withPending();
+    const dialog = await dialogOf(ar);
+    const reads = api.users.get.query.mock.calls.length;
+    const lists = api.users.list.query.mock.calls.length;
+    fireEvent.change(dialog.getByLabelText(ar('admin.users.record.cancelDeletion.reasonLabel')), {
+      target: { value: ' طلب صاحب الحساب عبر الدعم ' },
+    });
+    fireEvent.click(
+      dialog.getByRole('button', { name: ar('admin.users.record.cancelDeletion.confirm') }),
+    );
+    await waitFor(() =>
+      expect(api.users.cancelDeletion.mutate).toHaveBeenCalledWith({
+        targetUserId: U1,
+        reason: 'طلب صاحب الحساب عبر الدعم',
+        idempotencyKey: expect.any(String),
+      }),
+    );
+    expect(await screen.findByText(ar('admin.users.record.cancelDeletion.done'))).toBeTruthy();
+    await waitFor(() => {
+      expect(api.users.get.query.mock.calls.length).toBeGreaterThan(reads);
+      expect(api.users.list.query.mock.calls.length).toBeGreaterThan(lists);
+    });
+  });
+
+  it('says in place that no deletion is pending, and resends with the same key', async () => {
+    const { api } = withPending();
+    api.users.cancelDeletion.mutate.mockRejectedValueOnce(
+      refusal('CONFLICT', [{ path: 'deletion', code: 'not_pending' }]),
+    );
+    const dialog = await dialogOf(ar);
+    fireEvent.change(dialog.getByLabelText(ar('admin.users.record.cancelDeletion.reasonLabel')), {
+      target: { value: 'سبب' },
+    });
+    const confirm = dialog.getByRole('button', {
+      name: ar('admin.users.record.cancelDeletion.confirm'),
+    });
+    fireEvent.click(confirm);
+    expect(
+      await dialog.findByText(ar('admin.users.record.cancelDeletion.notPending')),
+    ).toBeTruthy();
+    fireEvent.click(confirm);
+    await waitFor(() => expect(api.users.cancelDeletion.mutate).toHaveBeenCalledTimes(2));
+    const [first, second] = api.users.cancelDeletion.mutate.mock.calls.map(
+      ([input]) => (input as { idempotencyKey: string }).idempotencyKey,
+    );
+    expect(second).toBe(first);
+  });
+});
+
+// R1 T207 (SRS DEC-138; the owner's Q4 of 2026-12-13): the record lists each linked sign-in, its
+// provider and the instant it was linked in the panel's zone, each with «إزالة», which opens a dialog
+// saying what it does (the person is signed out everywhere; the last way to sign in is never removed),
+// with a mandatory reason and the key minted when it opens; once removed it says so and the record and
+// the list are read again. The last method's refusal is said in place, in its own words.
+describe('AdminUsers: the record’s linked sign-ins (R1 T207)', () => {
+  const GOOGLE = {
+    identityId: '0199d0a0-0000-7000-8000-0000000207a1',
+    provider: 'google',
+    linkedAt: '2026-12-13T09:00:00.000Z',
+  } as const;
+  const APPLE = {
+    identityId: '0199d0a0-0000-7000-8000-0000000207a2',
+    provider: 'apple',
+    linkedAt: '2026-12-14T10:30:00.000Z',
+  } as const;
+  const NAME = 'عبد الله حسن';
+
+  function withIdentities(signInIdentities: readonly (typeof GOOGLE | typeof APPLE)[]) {
+    const base = fakeApi();
+    const api = { ...base, users: { ...base.users, removeSignInIdentity: mutation() } };
+    api.users.get.query.mockResolvedValue({ ...studentRecord(), signInIdentities });
+    api.users.removeSignInIdentity.mutate.mockResolvedValue(undefined);
+    const { view } = open(api as unknown as ReturnType<typeof fakeApi>, `/users?user=${U1}`);
+    return { view, api };
+  }
+
+  async function regionOf(t: Translate) {
+    const panel = await record(t);
+    return within(
+      await panel.findByRole('region', { name: t('admin.users.record.signInIdentities.title') }),
+    );
+  }
+
+  const providerOf = (t: Translate, provider: 'google' | 'apple') =>
+    t(`admin.users.record.signInIdentities.provider.${provider}` as MessageKey);
+
+  async function dialogOf(t: Translate, provider: 'google' | 'apple') {
+    const region = await regionOf(t);
+    fireEvent.click(
+      region.getByRole('button', {
+        name: t('admin.users.record.signInIdentities.removeA11y', {
+          provider: providerOf(t, provider),
+        }),
+      }),
+    );
+    const heading = await screen.findByRole('heading', {
+      level: 2,
+      name: t('admin.users.record.signInIdentities.dialogTitle', {
+        provider: providerOf(t, provider),
+        name: NAME,
+      }),
+    });
+    return within(heading.closest('section.dialog') as HTMLElement);
+  }
+
+  it('lists each sign-in, its provider and when it was linked, oldest first, in both languages', async () => {
+    await inBothLocales(
+      () => withIdentities([GOOGLE, APPLE]),
+      async (t, locale) => {
+        const region = await regionOf(t);
+        expect(region.getByText(t('admin.users.record.signInIdentities.note'))).toBeTruthy();
+        const items = region.getAllByRole('listitem');
+        expect(items).toHaveLength(2);
+        [GOOGLE, APPLE].forEach(({ provider, linkedAt }, index) => {
+          const item = within(items[index] as HTMLElement);
+          expect(item.getByText(providerOf(t, provider))).toBeTruthy();
+          expect(
+            item.getByText(
+              t('admin.users.record.signInIdentities.linkedAt', {
+                date: dayMonthYear(linkedAt, locale, panelTimeZone()),
+                time: timeOfDay(linkedAt, locale, panelTimeZone()),
+              }),
+            ),
+          ).toBeTruthy();
+        });
+      },
+    );
+  });
+
+  it('says a record with no linked sign-in has none, and offers no removal', async () => {
+    withIdentities([]);
+    const region = await regionOf(ar);
+    expect(region.getByText(ar('admin.users.record.signInIdentities.none'))).toBeTruthy();
+    expect(region.queryAllByRole('button')).toEqual([]);
+  });
+
+  it('opens on what the removal does, the reason held mandatory, in both languages', async () => {
+    await inBothLocales(
+      () => withIdentities([GOOGLE]),
+      async (t) => {
+        const dialog = await dialogOf(t, 'google');
+        expect(dialog.getByText(t('admin.users.record.signInIdentities.effect'))).toBeTruthy();
+        const confirm = dialog.getByRole('button', {
+          name: t('admin.users.record.signInIdentities.confirm'),
+        });
+        expect((confirm as HTMLButtonElement).disabled).toBe(true);
+      },
+    );
+  });
+
+  it('sends the person, the identity, the trimmed reason and a key; says it is done and reads again', async () => {
+    const { api } = withIdentities([GOOGLE, APPLE]);
+    const dialog = await dialogOf(ar, 'apple');
+    const reads = api.users.get.query.mock.calls.length;
+    const lists = api.users.list.query.mock.calls.length;
+    fireEvent.change(dialog.getByLabelText(ar('admin.users.record.signInIdentities.reasonLabel')), {
+      target: { value: ' طلب صاحب الحساب ' },
+    });
+    fireEvent.click(
+      dialog.getByRole('button', { name: ar('admin.users.record.signInIdentities.confirm') }),
+    );
+    await waitFor(() =>
+      expect(api.users.removeSignInIdentity.mutate).toHaveBeenCalledWith({
+        targetUserId: U1,
+        identityId: APPLE.identityId,
+        reason: 'طلب صاحب الحساب',
+        idempotencyKey: expect.any(String),
+      }),
+    );
+    expect(await screen.findByText(ar('admin.users.record.signInIdentities.done'))).toBeTruthy();
+    await waitFor(() => {
+      expect(api.users.get.query.mock.calls.length).toBeGreaterThan(reads);
+      expect(api.users.list.query.mock.calls.length).toBeGreaterThan(lists);
+    });
+  });
+
+  it('says in place that the last way to sign in is never removed, and resends with the same key', async () => {
+    const { api } = withIdentities([GOOGLE]);
+    api.users.removeSignInIdentity.mutate.mockRejectedValueOnce(
+      refusal('CONFLICT', [{ path: 'identityId', code: 'only_sign_in_method' }]),
+    );
+    const dialog = await dialogOf(ar, 'google');
+    fireEvent.change(dialog.getByLabelText(ar('admin.users.record.signInIdentities.reasonLabel')), {
+      target: { value: 'سبب' },
+    });
+    const confirm = dialog.getByRole('button', {
+      name: ar('admin.users.record.signInIdentities.confirm'),
+    });
+    fireEvent.click(confirm);
+    expect(
+      await dialog.findByText(ar('admin.users.record.signInIdentities.onlyMethod')),
+    ).toBeTruthy();
+    fireEvent.click(confirm);
+    await waitFor(() => expect(api.users.removeSignInIdentity.mutate).toHaveBeenCalledTimes(2));
+    const [first, second] = api.users.removeSignInIdentity.mutate.mock.calls.map(
+      ([input]) => (input as { idempotencyKey: string }).idempotencyKey,
+    );
+    expect(second).toBe(first);
   });
 });
 
@@ -651,9 +1058,7 @@ describe('AdminUsers: RATE_LIMITED (T058)', () => {
         return open(api, `/users?user=${U1}`);
       },
       async (t) => {
-        expect(
-          await screen.findByText(t('admin.common.rateLimitedIn', { count: 2 })),
-        ).toBeTruthy();
+        expect(await screen.findByText(t('admin.common.rateLimitedIn', { count: 2 }))).toBeTruthy();
         const panel = await record(t);
         expect(await panel.findByText(t('admin.common.rateLimited'))).toBeTruthy();
         expect(screen.queryByText(t('admin.common.loadError.text'))).toBeNull();
@@ -666,7 +1071,9 @@ describe('AdminUsers: RATE_LIMITED (T058)', () => {
     api.users.list.query.mockRejectedValue(refusal('INTERNAL'));
     open(api);
     expect(
-      await screen.findByText(ar('admin.common.loadError.title', { page: ar('admin.users.title') })),
+      await screen.findByText(
+        ar('admin.common.loadError.title', { page: ar('admin.users.title') }),
+      ),
     ).toBeTruthy();
     expect(screen.getByText(ar('admin.common.loadError.text'))).toBeTruthy();
   });

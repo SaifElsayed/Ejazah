@@ -1375,7 +1375,7 @@ describe('T083: an administrator’s direct end of an enrollment (FR-514; SRS FR
         );
         const effect = dialog.getByText(t('admin.sessions.end.effect')).textContent ?? '';
         for (const part of locale === 'ar'
-          ? [/الجلسات المتبقية/u, /قضية/u, /في أي وقت/u, /حرّر الموعد الآن/u, /خاليًا/u]
+          ? [/الحلقات المتبقية/u, /قضية/u, /في أي وقت/u, /حرّر الموعد الآن/u, /خاليًا/u]
           : [
               /remaining sessions/u,
               /case/u,

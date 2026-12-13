@@ -2,6 +2,8 @@
 // حسابك نهائيًا؟» and the button of the account's method. The board's sentence cancels the students'
 // upcoming sessions, which do not exist in this phase, so the honest one says the personal data goes
 // at once and the account cannot be restored (R-HONEST; the board's line stays in the catalogue).
+// R1 T206 (SRS DEC-136): the account closes now and can be restored until the grace ends, so the
+// question and the sentence say so.
 import type { MeOutput } from '@ijazah/contracts';
 
 import { useT } from '../../../../i18n';
@@ -23,8 +25,8 @@ export function DeleteAccountTeacherSheet({
       confirmation={confirmation}
       onClose={onClose}
       copy={{
-        title: t('teacher.deleteAccount.sheet.title'),
-        text: t('account.delete.honest.sheetText'),
+        title: t('account.delete.grace.sheetTitle'),
+        text: t('account.delete.grace.sheetText'),
         confirm: {
           google: t('teacher.deleteAccount.sheet.confirmGoogle'),
           apple: t('teacher.deleteAccount.sheet.confirmApple'),

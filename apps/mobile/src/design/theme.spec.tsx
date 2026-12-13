@@ -7,10 +7,13 @@ import type { ReactNode } from 'react';
 import { setLocale } from '../i18n';
 import { useDirection } from '../lib/direction';
 import {
-  DirectionProvider,
-  ThemeProvider,
+  chooseAppearance,
   colorVariables,
+  DirectionProvider,
+  getAppearance,
   navigationTheme,
+  ThemeProvider,
+  useAppearance,
   useTheme,
 } from './theme';
 import { tokens } from './tokens';
@@ -21,6 +24,22 @@ jest.mock('react-native/Libraries/Utilities/useColorScheme', () => ({
   __esModule: true,
   default: () => mockSystemScheme(),
 }));
+
+// T201: the phone's language (DirectionProvider follows it) and the choices kept on the phone.
+jest.mock('expo-localization', () => ({
+  getLocales: () => [{ languageCode: 'ar' }],
+  useLocales: () => [{ languageCode: 'ar' }],
+}));
+jest.mock('expo-secure-store', () => {
+  const kept = new Map<string, string>();
+  return {
+    kept,
+    AFTER_FIRST_UNLOCK: 0,
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => void kept.set(key, value),
+  };
+});
+const kept = jest.requireMock<{ kept: Map<string, string> }>('expo-secure-store').kept;
 
 beforeEach(() => setLocale('ar'));
 afterEach(() => {
@@ -103,5 +122,63 @@ describe('DirectionProvider', () => {
     await act(async () => setLocale('en'));
     expect(result.current.direction).toBe('ltr');
     expect(sync).toHaveBeenLastCalledWith('ltr');
+  });
+});
+
+// T201 (SRS DEC-135; NFR-USE-3 as amended): «المظهر» offers the device's (the default), «فاتح» and
+// «داكن», kept on the phone and applied by the provider without a restart.
+describe('the appearance (T201)', () => {
+  afterEach(() => {
+    chooseAppearance('device');
+    kept.clear();
+  });
+
+  const themed = ({ children }: { children: ReactNode }) => <ThemeProvider>{children}</ThemeProvider>;
+
+  it('applies dark without a restart, then follows the device again', async () => {
+    const { result } = await renderHook(() => useTheme(), { wrapper: themed });
+    expect(result.current.scheme).toBe('light');
+    await act(async () => chooseAppearance('dark'));
+    expect(result.current.scheme).toBe('dark');
+    expect(result.current.color.bg).toBe(tokens.color.dark.bg);
+    await act(async () => chooseAppearance('device'));
+    expect(result.current.scheme).toBe('light');
+  });
+
+  it('applies light over a dark device', async () => {
+    mockSystemScheme.mockReturnValue('dark');
+    const { result } = await renderHook(() => useTheme(), { wrapper: themed });
+    expect(result.current.scheme).toBe('dark');
+    await act(async () => chooseAppearance('light'));
+    expect(result.current.scheme).toBe('light');
+  });
+
+  it('keeps the choice on the phone, and a surface drawn on one scheme keeps it', async () => {
+    const { result } = await renderHook(() => ({ choice: useAppearance(), theme: useTheme() }), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <ThemeProvider scheme="light">{children}</ThemeProvider>
+      ),
+    });
+    await act(async () => chooseAppearance('dark'));
+    expect(kept.get('ijazah.choice.appearance')).toBe('dark');
+    expect(getAppearance()).toBe('dark');
+    expect(result.current.choice).toBe('dark');
+    expect(result.current.theme.scheme).toBe('light');
+  });
+
+  it('opens in the kept choice; a kept value it does not know is the device', () => {
+    const launch = (choice: string) => {
+      let loaded: typeof import('./theme') | undefined;
+      jest.isolateModules(() => {
+        jest
+          .requireMock<{ kept: Map<string, string> }>('expo-secure-store')
+          .kept.set('ijazah.choice.appearance', choice);
+        loaded = jest.requireActual<typeof import('./theme')>('./theme');
+      });
+      if (loaded === undefined) throw new Error('the module did not load');
+      return loaded.getAppearance();
+    };
+    expect(launch('dark')).toBe('dark');
+    expect(launch('sepia')).toBe('device');
   });
 });

@@ -10,18 +10,22 @@
 //
 // T106: Welcome paints the theme's background itself, in both schemes, since the navigation stack
 // beneath it draws React Navigation's light default.
-import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react-native';
-import { Platform } from 'react-native';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { addSeconds } from '@ijazah/time';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
+import { AccessibilityInfo, Animated, Easing, Platform } from 'react-native';
 
 import {
   colour,
   inBothDirections,
+  liftedBy,
+  nodesOf,
   renderIn,
   styleOf,
 } from '../../../design/primitives/__tests__/harness';
-import type { ColorScheme } from '../../../design/tokens';
-import { getLocale, type MessageKey, type MessageValues, translate } from '../../../i18n';
+import { type ColorScheme, tokens as designTokens } from '../../../design/tokens';
+import { type MessageKey, type MessageValues, translate } from '../../../i18n';
+import { formatCountdown } from '../../../lib/formatters';
 import { getSession, setSession } from '../../../lib/session';
 import { clearDraft, getDraft } from '../onboarding/draft';
 import { apiError, fakeApi, tokens } from '../__tests__/api-double';
@@ -40,7 +44,29 @@ jest.mock('expo-router', () => ({
     back: () => mockNavigate('back'),
   },
   useLocalSearchParams: () => mockParams,
+  // R1 T202: the welcome sets its logo back when it is shown again; a spec calls it to return.
+  useFocusEffect: (effect: () => void) => {
+    mockOnFocus = effect;
+  },
 }));
+let mockOnFocus: () => void = () => undefined;
+
+// R1 T202: the device's secure store, kept in a map the specs read, so a reset permit written
+// anywhere on the device is seen.
+jest.mock('expo-secure-store', () => {
+  const kept = new Map<string, string>();
+  return {
+    kept,
+    AFTER_FIRST_UNLOCK: 0,
+    AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 0,
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => void kept.set(key, value),
+    getItemAsync: async (key: string) => kept.get(key) ?? null,
+    setItemAsync: async (key: string, value: string) => void kept.set(key, value),
+    deleteItemAsync: async (key: string) => void kept.delete(key),
+  };
+});
+const keptSecurely = jest.requireMock<{ kept: Map<string, string> }>('expo-secure-store').kept;
 
 const mockIdentity = jest.fn<(provider: string, nonce: string) => Promise<unknown>>();
 let mockDevEnabled = false;
@@ -95,7 +121,7 @@ beforeEach(() => {
 });
 
 describe('Welcome', () => {
-  it('draws the language choice, the brand, the two feature lines and the three ways in', async () => {
+  it('draws the brand, the two feature lines and the three ways in', async () => {
     await inBothDirections(
       () => <Welcome />,
       (_rendered, direction) => {
@@ -123,10 +149,86 @@ describe('Welcome', () => {
     jest.restoreAllMocks();
   });
 
-  it('switches the language in place', async () => {
-    await renderIn('rtl', <Welcome />);
-    await fireEvent.press(screen.getByRole('radio', { name: /English/ }));
-    expect(getLocale()).toBe('en');
+  // R1 T202 (frame «الدخول: النقلة عند الضغط على البريد», its keyframes `wtL`, `wtF`, `wtY`): the
+  // email sign-in page has no logo because the welcome's logo leaves with the welcome: it rises
+  // 117, shrinks to 0.56 and fades over 490 ms, the words and the ways in fading before it, and only
+  // then the sign-in opens. With reduce-motion on, nothing moves and the sign-in opens at once.
+  describe('the logo moves from the welcome (T202)', () => {
+    const logo = () => screen.getByTestId('welcome-logo');
+    const departs = (reduced: boolean) => {
+      jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(reduced);
+      // The animation runs to its end at once; the sign-in must not open before it ends.
+      return jest.spyOn(Animated, 'timing').mockImplementation((value, config) => ({
+        start: (done) => {
+          expect(mockNavigate).not.toHaveBeenCalled();
+          (value as Animated.Value).setValue(config.toValue as number);
+          done?.({ finished: true });
+        },
+        stop: () => undefined,
+        reset: () => undefined,
+      }));
+    };
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('rises, shrinks and fades the logo, then opens the email sign-in', async () => {
+      const timing = departs(false);
+      await renderIn('rtl', <Welcome />);
+      expect(styleOf(logo())).toMatchObject({
+        opacity: 1,
+        transform: [{ translateY: 0 }, { scale: 1 }],
+      });
+      await fireEvent.press(screen.getByRole('button', { name: ar('auth.welcome.email') }));
+      await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/(auth)/email-sign-in'));
+      expect(timing).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ toValue: 1, duration: 490, useNativeDriver: true }),
+      );
+      expect(styleOf(logo())).toMatchObject({
+        opacity: 0,
+        transform: [{ translateY: -117 }, { scale: 0.56 }],
+      });
+    });
+
+    it('sets the logo back when the welcome is shown again', async () => {
+      departs(false);
+      await renderIn('rtl', <Welcome />);
+      await fireEvent.press(screen.getByRole('button', { name: ar('auth.welcome.email') }));
+      await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/(auth)/email-sign-in'));
+      await act(async () => {
+        mockOnFocus();
+        await Promise.resolve();
+      });
+      expect(styleOf(logo())).toMatchObject({
+        opacity: 1,
+        transform: [{ translateY: 0 }, { scale: 1 }],
+      });
+    });
+
+    it('with reduce-motion on, moves nothing and opens the email sign-in at once', async () => {
+      const timing = departs(true);
+      await renderIn('rtl', <Welcome />);
+      await fireEvent.press(screen.getByRole('button', { name: ar('auth.welcome.email') }));
+      await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/(auth)/email-sign-in'));
+      expect(timing).not.toHaveBeenCalled();
+      expect(styleOf(logo())).toMatchObject({
+        opacity: 1,
+        transform: [{ translateY: 0 }, { scale: 1 }],
+      });
+    });
+  });
+
+  // T201 (FR-AUTH-5, FR-LOC-3 as amended): the app opens in the phone's language and the language
+  // is changed from the settings, so the welcome screen has no switch.
+  it('has no language switch', async () => {
+    await inBothDirections(
+      () => <Welcome />,
+      (_rendered, direction) => {
+        expect(screen.queryAllByRole('radio')).toHaveLength(0);
+        expect(screen.queryByLabelText(said(direction, 'common.language.a11y.label'))).toBeNull();
+      },
+    );
   });
 
   it('signs a returning person in with Google: the nonce, the token, the session stored', async () => {
@@ -205,61 +307,48 @@ describe('Welcome', () => {
     expect(mockApi.sessions.current()).toBeNull();
   });
 
-  it('opens the conflict sheet naming the method the email already uses (FR-123)', async () => {
-    mockIdentity.mockResolvedValue({ identityToken: 'google-token', email: 'amal@example.com' });
-    mockApi.api.auth.signInWithProvider.mutate.mockRejectedValue(
-      apiError('EMAIL_IN_USE_BY_OTHER_METHOD', [{ path: 'email', code: 'email' }]),
+  // R1 T207 (SRS DEC-138; FR-AUTH-13, §13 as amended): no answer names the way an address signs in.
+  // A Google sign-in on a password account either links (a session) or answers SIGN_IN_FAILED,
+  // which reads as any failed sign-in; an older server's EMAIL_IN_USE_BY_OTHER_METHOD reads the same.
+  it.each([
+    ['SIGN_IN_FAILED', []],
+    ['EMAIL_IN_USE_BY_OTHER_METHOD', [{ path: 'email', code: 'email' }]],
+    ['EMAIL_IN_USE_BY_OTHER_METHOD', [{ path: 'email', code: 'apple' }]],
+  ] as const)(
+    'answers a refused Google sign-in (%s) with the ordinary failure, naming no method (T207)',
+    async (code, details) => {
+      mockIdentity.mockResolvedValue({ identityToken: 'google-token', email: 'amal@example.com' });
+      mockApi.api.auth.signInWithProvider.mutate.mockRejectedValue(apiError(code, [...details]));
+      await inBothDirections(
+        () => <Welcome />,
+        async (_rendered, direction) => {
+          await fireEvent.press(
+            screen.getByRole('button', { name: said(direction, 'auth.welcome.google') }),
+          );
+          expect(await screen.findByText(said(direction, 'auth.welcome.failed'))).toBeTruthy();
+          // The removed conflict sheet's title (R1 T207).
+          expect(screen.queryByText(/هذا البريد له حساب|already has an account/)).toBeNull();
+          expect(screen.queryByText(/كلمة المرور|password|مسجّل|registered/i)).toBeNull();
+        },
+      );
+      expect(getSession()).toEqual({ kind: 'signed-out' });
+      expect(mockNavigate).not.toHaveBeenCalled();
+    },
+  );
+
+  // R1 T207 (the owner's Q3 (a) of 2026-12-13): the onboarding starts over here when its last step
+  // answers ONBOARDING_TOKEN_INVALID, and the welcome says so; it says nothing otherwise.
+  it('says «تعذّر إتمام التسجيل. ابدأ من جديد.» when the onboarding starts over (T207)', async () => {
+    mockParams = { problem: 'onboarding_restart' };
+    await inBothDirections(
+      () => <Welcome />,
+      async (_rendered, direction) => {
+        expect(await screen.findByText(said(direction, 'onboarding.restart'))).toBeTruthy();
+      },
     );
+    mockParams = {};
     await renderIn('rtl', <Welcome />);
-    await fireEvent.press(screen.getByRole('button', { name: ar('auth.welcome.google') }));
-    expect(await screen.findByText(ar('auth.signInConflict.title'))).toBeTruthy();
-    expect(
-      screen.getByText(ar('auth.signInConflict.bodyEmailPassword', { email: 'amal@example.com' })),
-    ).toBeTruthy();
-    await fireEvent.press(
-      screen.getByRole('button', { name: ar('auth.signInConflict.signInEmailPassword') }),
-    );
-    expect(mockNavigate).toHaveBeenCalledWith('/(auth)/email-sign-in');
-    expect(getSession()).toEqual({ kind: 'signed-out' });
-  });
-
-  /** A Google sign-in whose address belongs to an Apple account. */
-  async function appleConflict() {
-    mockIdentity.mockResolvedValue({ identityToken: 'google-token', email: 'amal@example.com' });
-    mockApi.api.auth.signInWithProvider.mutate.mockRejectedValue(
-      apiError('EMAIL_IN_USE_BY_OTHER_METHOD', [{ path: 'email', code: 'apple' }]),
-    );
-    await renderIn('rtl', <Welcome />);
-    await fireEvent.press(screen.getByRole('button', { name: ar('auth.welcome.google') }));
-    expect(await screen.findByText(ar('auth.signInConflict.title'))).toBeTruthy();
-  }
-
-  it('offers Apple in an Apple conflict on iOS (B50 T148)', async () => {
-    await appleConflict();
-    expect(
-      screen.getByText(ar('auth.signInConflict.bodyApple', { email: 'amal@example.com' })),
-    ).toBeTruthy();
-    expect(
-      screen.getByRole('button', { name: ar('auth.signInConflict.signInApple') }),
-    ).toBeTruthy();
-  });
-
-  it('says to sign in on an iPhone in an Apple conflict on Android, with no Apple button (B50 T148)', async () => {
-    jest.replaceProperty(Platform, 'OS', 'android');
-    try {
-      await appleConflict();
-      expect(
-        screen.getByText(
-          ar('auth.signInConflict.bodyAppleOnIphone', { email: 'amal@example.com' }),
-        ),
-      ).toBeTruthy();
-      expect(
-        screen.queryByRole('button', { name: ar('auth.signInConflict.signInApple') }),
-      ).toBeNull();
-      expect(screen.getByRole('button', { name: ar('common.action.back') })).toBeTruthy();
-    } finally {
-      jest.restoreAllMocks();
-    }
+    expect(screen.queryByText(ar('onboarding.restart'))).toBeNull();
   });
 
   it('does nothing when the person closes the provider, and says so when it fails', async () => {
@@ -403,6 +492,88 @@ describe('EmailSignIn', () => {
     },
   );
 
+  // R1 T202 (FR-129 as amended): the email sign-in page has no logo, and stays as it is when the
+  // keyboard opens: its action rises above the keyboard.
+  it('has no logo and lifts its action above the keyboard (T202)', async () => {
+    await inBothDirections(
+      () => <EmailSignIn />,
+      (_rendered, direction) => {
+        for (const key of ['common.brand.mark', 'common.brand.name'] as const) {
+          expect(
+            screen.queryByText(said(direction, key), { includeHiddenElements: true }),
+          ).toBeNull();
+        }
+      },
+    );
+    await renderIn('rtl', <EmailSignIn />);
+    const signIn = screen.getByRole('button', { name: ar('auth.emailSignIn.signIn') });
+    expect(await liftedBy(signIn, 300)).toBe(300);
+  });
+
+  // R1 T202 (lane G1's Q3; frame «الدخول: النقلة عند الضغط على البريد», keyframes `wtBf`, `wtBf2`,
+  // `wtBf3`): as the page fades in, the email field, the password field and the forgotten-password
+  // link each rise 16 into place over 770 ms, 70 ms after the one before, on (0.2, 0.6, 0.3, 1).
+  // With reduce-motion on, nothing moves.
+  describe('the fields rise as the page appears (T202)', () => {
+    const pieces = () =>
+      ['sign-in-rise-0', 'sign-in-rise-1', 'sign-in-rise-2'].map((id) => screen.getByTestId(id));
+    /** Holds each animation until `run` is called, so the start is read before the end. */
+    const appears = (reduced: boolean) => {
+      jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(reduced);
+      const held: (() => void)[] = [];
+      const timing = jest.spyOn(Animated, 'timing').mockImplementation((value, config) => ({
+        start: (done) => {
+          held.push(() => {
+            (value as Animated.Value).setValue(config.toValue as number);
+            done?.({ finished: true });
+          });
+        },
+        stop: () => undefined,
+        reset: () => undefined,
+      }));
+      return { timing, run: () => held.forEach((end) => end()) };
+    };
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('rises each piece 16 into place, 70 ms after the one before, over 770 ms', async () => {
+      const { timing, run } = appears(false);
+      await renderIn('rtl', <EmailSignIn />);
+      await waitFor(() => expect(timing).toHaveBeenCalledTimes(3));
+      for (const piece of pieces()) {
+        expect(styleOf(piece)).toMatchObject({ transform: [{ translateY: 16 }] });
+      }
+      expect(timing.mock.calls.map(([, config]) => config)).toEqual(
+        [0, 70, 140].map((delay) =>
+          expect.objectContaining({ toValue: 1, duration: 770, delay, useNativeDriver: true }),
+        ),
+      );
+      const curve = Easing.bezier(0.2, 0.6, 0.3, 1);
+      for (const [, config] of timing.mock.calls) {
+        expect(config.easing?.(0.4)).toBeCloseTo(curve(0.4), 6);
+      }
+      await act(async () => run());
+      for (const piece of pieces()) {
+        expect(styleOf(piece)).toMatchObject({ transform: [{ translateY: 0 }] });
+      }
+    });
+
+    it('with reduce-motion on, moves nothing: each piece stands in place at once', async () => {
+      const { timing } = appears(true);
+      await renderIn('rtl', <EmailSignIn />);
+      await waitFor(() =>
+        expect(styleOf(screen.getByTestId('sign-in-rise-2'))).toMatchObject({
+          transform: [{ translateY: 0 }],
+        }),
+      );
+      for (const piece of pieces()) {
+        expect(styleOf(piece)).toMatchObject({ transform: [{ translateY: 0 }] });
+      }
+      expect(timing).not.toHaveBeenCalled();
+    });
+  });
+
   it('leads to the forgotten password and to a new account', async () => {
     await renderIn('rtl', <EmailSignIn />);
     await fireEvent.press(
@@ -500,7 +671,9 @@ describe('EmailSignUp', () => {
 });
 
 describe('Otp', () => {
-  beforeEach(() => setPendingEmail('amal@example.com', 'a long secret'));
+  beforeEach(() =>
+    setPendingEmail('amal@example.com', 'a long secret', addSeconds(new Date(), 120)),
+  );
 
   it('names the address, draws six cells and the resend countdown', async () => {
     await inBothDirections(
@@ -541,14 +714,6 @@ describe('Otp', () => {
     });
   });
 
-  it('says a wrong or expired code under the cells', async () => {
-    mockApi.api.auth.email.verifySignUpCode.mutate.mockRejectedValue(apiError('CODE_INVALID'));
-    await renderIn('rtl', <Otp />);
-    await fireEvent.changeText(screen.getByTestId('otp-input'), '000000');
-    await fireEvent.press(screen.getByRole('button', { name: ar('auth.otp.confirm') }));
-    expect(await screen.findByText(ar('auth.otp.invalid'))).toBeTruthy();
-  });
-
   it('lands a proved address refused as banned on the signed-out banned state (T097)', async () => {
     clearDraft();
     mockApi.api.auth.email.verifySignUpCode.mutate.mockRejectedValue(
@@ -573,27 +738,157 @@ describe('Otp', () => {
     await fireEvent.press(screen.getByRole('button', { name: ar('auth.otp.confirm') }));
     expect(await screen.findByText(ar('common.state.actionError'))).toBeTruthy();
     expect(mockNavigate).not.toHaveBeenCalledWith('/(auth)/banned');
-    expect(getPendingEmail()).toEqual({ email: 'amal@example.com', password: 'a long secret' });
+    expect(getPendingEmail()).toMatchObject({
+      email: 'amal@example.com',
+      password: 'a long secret',
+    });
   });
 
-  it('opens the conflict sheet when the address belongs to a Google account', async () => {
-    mockApi.api.auth.email.verifySignUpCode.mutate.mockRejectedValue(
-      apiError('EMAIL_IN_USE_BY_OTHER_METHOD', [{ path: 'email', code: 'google' }]),
-    );
+  // R1 T207: a sign-up on a registered address goes on as for a new one, and its code step answers
+  // CODE_INVALID; an older server's EMAIL_IN_USE_BY_OTHER_METHOD names no method either.
+  it('reads a registered address’s code as a wrong code, and names no method (T207)', async () => {
+    mockApi.api.auth.email.verifySignUpCode.mutate.mockRejectedValueOnce(apiError('CODE_INVALID'));
     await renderIn('rtl', <Otp />);
     await fireEvent.changeText(screen.getByTestId('otp-input'), '123456');
     await fireEvent.press(screen.getByRole('button', { name: ar('auth.otp.confirm') }));
-    expect(
-      await screen.findByText(ar('auth.signInConflict.bodyGoogle', { email: 'amal@example.com' })),
-    ).toBeTruthy();
-    expect(
-      screen.getByRole('button', { name: ar('auth.signInConflict.signInGoogle') }),
-    ).toBeTruthy();
+    expect(await screen.findByText(ar('auth.code.wrong'))).toBeTruthy();
+    mockApi.api.auth.email.verifySignUpCode.mutate.mockRejectedValueOnce(
+      apiError('EMAIL_IN_USE_BY_OTHER_METHOD', [{ path: 'email', code: 'google' }]),
+    );
+    await fireEvent.press(screen.getByRole('button', { name: ar('auth.otp.confirm') }));
+    expect(await screen.findByText(ar('common.state.actionError'))).toBeTruthy();
+    expect(screen.queryByText('هذا البريد له حساب بالفعل')).toBeNull();
+    expect(screen.queryByText(/Google|جوجل/)).toBeNull();
+    expect(getDraft()).toBeNull();
+  });
+});
+
+// R1 T194 and T203 (SRS FR-AUTH-1, FR-AUTH-6, NFR-SEC-10 as amended, DEC-135): the code screen
+// counts the wait the server answered, from the request's `{ retryAfterSeconds }`, from a refused
+// request's `RATE_LIMITED` and from the last attempt's `CODE_INVALID`; «إعادة الإرسال» waits for
+// it. A wrong code reads «الرمز غير صحيح.», never what is left, and the boxes never turn red.
+describe('the one-time code’s wait and errors (T194, T203)', () => {
+  const NOW = new Date('2026-12-13T10:00:00.000Z');
+  beforeEach(() => {
+    jest.useFakeTimers({ now: NOW, advanceTimers: true });
+    setPendingEmail('amal@example.com', 'a long secret', addSeconds(NOW, 120));
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  const waitingLine = (direction: 'rtl' | 'ltr', seconds: number) =>
+    said(direction, 'auth.otp.resendIn', {
+      time: formatCountdown(seconds, direction === 'rtl' ? 'ar' : 'en'),
+    });
+  const newCodeLine = (direction: 'rtl' | 'ltr', seconds: number) =>
+    said(direction, 'auth.code.waitNew', {
+      time: formatCountdown(seconds, direction === 'rtl' ? 'ar' : 'en'),
+    });
+  /** The six boxes the code is drawn in. */
+  const boxes = (rendered: Awaited<ReturnType<typeof renderIn>>) =>
+    nodesOf(rendered).filter((node) => styleOf(node)['width'] === designTokens.size['otp-width']);
+  const tryCode = async (code: string, direction: 'rtl' | 'ltr' = 'rtl') => {
+    await fireEvent.changeText(screen.getByTestId('otp-input'), code);
+    await fireEvent.press(
+      screen.getByRole('button', { name: said(direction, 'auth.otp.confirm') }),
+    );
+  };
+
+  it('counts the wait down from the seconds the sign-up request answered (T194)', async () => {
+    clearPendingEmail();
+    mockApi.api.auth.email.requestSignUpCode.mutate.mockResolvedValue({ retryAfterSeconds: 95 });
+    const signUp = await renderIn('rtl', <EmailSignUp />);
+    await fireEvent.changeText(screen.getByLabelText(ar('auth.field.email')), 'amal@example.com');
+    await fireEvent.changeText(screen.getByLabelText(ar('auth.field.password')), 'a long secret');
+    await fireEvent.changeText(
+      screen.getByLabelText(ar('auth.field.confirmPassword')),
+      'a long secret',
+    );
+    await fireEvent.press(screen.getByRole('button', { name: ar('auth.emailSignUp.sendCode') }));
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/(auth)/otp'));
+    await signUp.unmount();
+    await inBothDirections(
+      () => <Otp />,
+      (_rendered, direction) => {
+        expect(screen.getByText(waitingLine(direction, 95))).toBeTruthy();
+        expect(screen.queryByRole('link', { name: said(direction, 'auth.otp.resend') })).toBeNull();
+      },
+    );
+    await renderIn('rtl', <Otp />);
+    await act(() => jest.advanceTimersByTime(30_000));
+    expect(screen.getByText(waitingLine('rtl', 65))).toBeTruthy();
+    await act(() => jest.advanceTimersByTime(65_000));
+    expect(screen.getByRole('link', { name: ar('auth.otp.resend') })).toBeTruthy();
+  });
+
+  it('says «الرمز غير صحيح.» for a wrong code, counts nothing left and never reddens a box', async () => {
+    mockApi.api.auth.email.verifySignUpCode.mutate.mockRejectedValue(apiError('CODE_INVALID'));
+    await inBothDirections(
+      () => <Otp />,
+      async (rendered, direction) => {
+        await tryCode('000000', direction);
+        expect(await screen.findByText(said(direction, 'auth.code.wrong'))).toBeTruthy();
+        expect(boxes(rendered)).toHaveLength(6);
+        for (const box of boxes(rendered)) {
+          expect(styleOf(box)['borderColor']).not.toBe(colour('light', 'danger'));
+        }
+        expect(screen.queryByText(/\d+ (محاولة|محاولات|attempt)/)).toBeNull();
+        // The wait of the sent code still runs; nothing is asked of the person.
+        expect(screen.getByText(waitingLine(direction, 120))).toBeTruthy();
+      },
+    );
+  });
+
+  it('after the last attempt shows the wait from CODE_INVALID and holds the confirm', async () => {
+    mockApi.api.auth.email.verifySignUpCode.mutate.mockRejectedValue(
+      apiError('CODE_INVALID', [{ path: 'retryAfterSeconds', code: '900' }]),
+    );
+    await inBothDirections(
+      () => <Otp />,
+      async (rendered, direction) => {
+        await tryCode('000000', direction);
+        expect(await screen.findByText(newCodeLine(direction, 900))).toBeTruthy();
+        expect(screen.queryByText(said(direction, 'auth.code.wrong'))).toBeNull();
+        expect(screen.queryByText(waitingLine(direction, 120))).toBeNull();
+        expect(
+          screen.getByRole('button', { name: said(direction, 'auth.otp.confirm') }).props[
+            'accessibilityState'
+          ],
+        ).toMatchObject({ disabled: true });
+        for (const box of boxes(rendered)) {
+          expect(styleOf(box)['borderColor']).not.toBe(colour('light', 'danger'));
+        }
+      },
+    );
+  });
+
+  it('counts a refused resend down from RATE_LIMITED’s seconds, the resend held meanwhile', async () => {
+    setPendingEmail('amal@example.com', 'a long secret', addSeconds(NOW, 0));
+    mockApi.api.auth.email.requestSignUpCode.mutate.mockRejectedValue(
+      apiError('RATE_LIMITED', [{ path: 'retryAfterSeconds', code: '75' }]),
+    );
+    await renderIn('rtl', <Otp />);
+    await fireEvent.press(screen.getByRole('link', { name: ar('auth.otp.resend') }));
+    expect(await screen.findByText(newCodeLine('rtl', 75))).toBeTruthy();
+    expect(screen.queryByRole('link', { name: ar('auth.otp.resend') })).toBeNull();
+    expect(mockApi.api.auth.email.requestSignUpCode.mutate).toHaveBeenCalledWith({
+      email: 'amal@example.com',
+    });
+  });
+
+  it('starts the wait again from the seconds a resend answered', async () => {
+    setPendingEmail('amal@example.com', 'a long secret', addSeconds(NOW, 0));
+    mockApi.api.auth.email.requestSignUpCode.mutate.mockResolvedValue({ retryAfterSeconds: 110 });
+    await renderIn('rtl', <Otp />);
+    await fireEvent.press(screen.getByRole('link', { name: ar('auth.otp.resend') }));
+    expect(await screen.findByText(waitingLine('rtl', 110))).toBeTruthy();
+    expect(screen.queryByRole('link', { name: ar('auth.otp.resend') })).toBeNull();
   });
 });
 
 describe('ForgotPassword', () => {
-  it('sends the code with one answer for every address and opens the new password', async () => {
+  it('sends the code with one answer for every address and opens the recovery code', async () => {
     await inBothDirections(
       () => <ForgotPassword />,
       (_rendered, direction) => {
@@ -608,41 +903,189 @@ describe('ForgotPassword', () => {
       email: 'amal@example.com',
     });
   });
+
+  // R1 T202 (FR-129 as amended): «الدخول بطريقة أخرى» is removed.
+  it('offers no other way in (T202)', async () => {
+    await inBothDirections(
+      () => <ForgotPassword />,
+      (_rendered, direction) => {
+        expect(screen.queryAllByRole('link')).toHaveLength(0);
+        expect(screen.queryByText(/طريقة أخرى|another way/)).toBeNull();
+      },
+    );
+  });
 });
 
-describe('ResetPassword', () => {
-  beforeEach(() => setPendingEmail('amal@example.com'));
+// R1 T202 (SRS FR-AUTH-6 as amended; the owner's «ب» of 2026-12-13): the reset is two pages.
+// «رمز الاستعادة» sends `auth.email.verifyResetCode({ email, code })` and keeps the permit it
+// answers in memory only; «كلمة مرور جديدة» sends `auth.email.setNewPassword({ resetToken,
+// newPassword })`, which answers a session. `PASSWORD_WEAK` keeps the person and the permit on the
+// password page; `CODE_INVALID` there sends them back to ask for a new code. The one-call
+// `auth.email.resetPassword` is never called.
+describe('ResetPassword, in two pages (T202)', () => {
+  const NOW = new Date('2026-12-13T10:00:00.000Z');
+  const PERMIT = 'reset-permit-7f3a';
+  beforeEach(() => {
+    jest.useFakeTimers({ now: NOW, advanceTimers: true });
+    setPendingEmail('amal@example.com', undefined, addSeconds(NOW, 120));
+    keptSecurely.clear();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
 
-  const submit = async (code: string, password: string) => {
+  const verify = async (code: string, direction: 'rtl' | 'ltr' = 'rtl') => {
     await fireEvent.changeText(screen.getByTestId('otp-input'), code);
-    await fireEvent.changeText(screen.getByLabelText(ar('auth.field.newPassword')), password);
-    await fireEvent.changeText(screen.getByLabelText(ar('auth.field.confirmPassword')), password);
-    await fireEvent.press(screen.getByRole('button', { name: ar('auth.resetPassword.save') }));
+    await fireEvent.press(
+      screen.getByRole('button', { name: said(direction, 'auth.resetCode.verify') }),
+    );
   };
+  const save = async (password: string, direction: 'rtl' | 'ltr' = 'rtl') => {
+    await fireEvent.changeText(
+      await screen.findByLabelText(said(direction, 'auth.field.newPassword')),
+      password,
+    );
+    await fireEvent.changeText(
+      screen.getByLabelText(said(direction, 'auth.field.confirmPassword')),
+      password,
+    );
+    await fireEvent.press(
+      screen.getByRole('button', { name: said(direction, 'auth.resetPassword.save') }),
+    );
+  };
+  const permitted = () =>
+    mockApi.api.auth.email.verifyResetCode.mutate.mockResolvedValue({ resetToken: PERMIT });
 
-  it('saves the new password and signs in', async () => {
-    mockApi.api.auth.email.resetPassword.mutate.mockResolvedValue({
+  it('opens on «رمز الاستعادة»: the address, the code and «تحقق», no password yet', async () => {
+    await inBothDirections(
+      () => <ResetPassword />,
+      (_rendered, direction) => {
+        expect(screen.getByText(said(direction, 'auth.resetCode.title'))).toBeTruthy();
+        expect(
+          screen.getByText(said(direction, 'auth.resetCode.lede', { email: 'amal@example.com' })),
+        ).toBeTruthy();
+        expect(screen.getByTestId('otp-input')).toBeTruthy();
+        expect(
+          screen.getByRole('button', { name: said(direction, 'auth.resetCode.verify') }),
+        ).toBeTruthy();
+        expect(screen.queryByLabelText(said(direction, 'auth.field.newPassword'))).toBeNull();
+      },
+    );
+  });
+
+  it('spends a right code for a permit and opens «كلمة مرور جديدة»', async () => {
+    permitted();
+    await renderIn('rtl', <ResetPassword />);
+    await verify('123456');
+    expect(await screen.findByText(ar('auth.resetPassword.title'))).toBeTruthy();
+    expect(screen.getByText(ar('auth.newPassword.lede'))).toBeTruthy();
+    expect(screen.queryByTestId('otp-input')).toBeNull();
+    expect(mockApi.api.auth.email.verifyResetCode.mutate).toHaveBeenCalledWith({
+      email: 'amal@example.com',
+      code: '123456',
+    });
+  });
+
+  it('refuses a wrong code on the code page with «الرمز غير صحيح.»', async () => {
+    mockApi.api.auth.email.verifyResetCode.mutate.mockRejectedValue(apiError('CODE_INVALID'));
+    await renderIn('rtl', <ResetPassword />);
+    await verify('000000');
+    expect(await screen.findByText(ar('auth.code.wrong'))).toBeTruthy();
+    expect(screen.queryByLabelText(ar('auth.field.newPassword'))).toBeNull();
+  });
+
+  it('after the last attempt shows the wait and holds «تحقق» (T203)', async () => {
+    mockApi.api.auth.email.verifyResetCode.mutate.mockRejectedValue(
+      apiError('CODE_INVALID', [{ path: 'retryAfterSeconds', code: '900' }]),
+    );
+    await renderIn('rtl', <ResetPassword />);
+    await verify('000000');
+    expect(
+      await screen.findByText(ar('auth.code.waitNew', { time: formatCountdown(900, 'ar') })),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: ar('auth.resetCode.verify') }).props['accessibilityState'],
+    ).toMatchObject({ disabled: true });
+  });
+
+  it('saves the new password with the permit and signs in, never the one-call reset', async () => {
+    permitted();
+    mockApi.api.auth.email.setNewPassword.mutate.mockResolvedValue({
       ...tokens,
       landing: 'student_home',
     });
     await renderIn('rtl', <ResetPassword />);
-    await submit('123456', 'a new long secret');
+    await verify('123456');
+    await save('a new long secret');
     await waitFor(() => expect(getSession()).toEqual({ kind: 'restoring' }));
-    expect(mockApi.api.auth.email.resetPassword.mutate).toHaveBeenCalledWith({
-      email: 'amal@example.com',
-      code: '123456',
+    expect(mockApi.api.auth.email.setNewPassword.mutate).toHaveBeenCalledWith({
+      resetToken: PERMIT,
       newPassword: 'a new long secret',
     });
+    expect(mockApi.api.auth.email.resetPassword.mutate).not.toHaveBeenCalled();
+    expect(mockApi.sessions.current()).toEqual(tokens);
+    expect(getPendingEmail()).toBeNull();
   });
 
-  it('says a wrong code and a breached password where each belongs', async () => {
-    mockApi.api.auth.email.resetPassword.mutate.mockRejectedValueOnce(apiError('CODE_INVALID'));
+  it('keeps the person and the permit on the password page for PASSWORD_WEAK', async () => {
+    permitted();
+    mockApi.api.auth.email.setNewPassword.mutate
+      .mockRejectedValueOnce(apiError('PASSWORD_WEAK'))
+      .mockResolvedValueOnce({ ...tokens, landing: 'student_home' });
     await renderIn('rtl', <ResetPassword />);
-    await submit('000000', 'a new long secret');
-    expect(await screen.findByText(ar('auth.otp.invalid'))).toBeTruthy();
-    mockApi.api.auth.email.resetPassword.mutate.mockRejectedValueOnce(apiError('PASSWORD_WEAK'));
-    await submit('123456', 'password1');
+    await verify('123456');
+    await save('password1');
     expect(await screen.findByText(ar('auth.password.weak'))).toBeTruthy();
+    expect(screen.getByLabelText(ar('auth.field.newPassword'))).toBeTruthy();
     expect(getSession()).toEqual({ kind: 'signed-out' });
+    await save('a new long secret');
+    await waitFor(() => expect(getSession()).toEqual({ kind: 'restoring' }));
+    expect(mockApi.api.auth.email.setNewPassword.mutate.mock.calls).toEqual([
+      [{ resetToken: PERMIT, newPassword: 'password1' }],
+      [{ resetToken: PERMIT, newPassword: 'a new long secret' }],
+    ]);
+    expect(mockApi.api.auth.email.verifyResetCode.mutate).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends the person back to ask for a new code when the permit is refused (CODE_INVALID)', async () => {
+    permitted();
+    mockApi.api.auth.email.setNewPassword.mutate.mockRejectedValue(apiError('CODE_INVALID'));
+    await inBothDirections(
+      () => <ResetPassword />,
+      async (_rendered, direction) => {
+        await verify('123456', direction);
+        await save('a new long secret', direction);
+        expect(await screen.findByText(said(direction, 'auth.resetCode.askNew'))).toBeTruthy();
+        expect(screen.getByText(said(direction, 'auth.resetCode.title'))).toBeTruthy();
+        expect(screen.queryByLabelText(said(direction, 'auth.field.newPassword'))).toBeNull();
+      },
+    );
+    expect(getSession()).toEqual({ kind: 'signed-out' });
+  });
+
+  it('keeps the permit in memory only: no store, no route, no pending address holds it', async () => {
+    permitted();
+    await renderIn('rtl', <ResetPassword />);
+    await verify('123456');
+    await screen.findByLabelText(ar('auth.field.newPassword'));
+    expect([...keptSecurely.values()]).not.toContain(PERMIT);
+    expect(mockApi.sessions.current()).toBeNull();
+    expect(JSON.stringify(mockNavigate.mock.calls)).not.toContain(PERMIT);
+    expect(JSON.stringify(getPendingEmail())).not.toContain(PERMIT);
+  });
+
+  it('asks for a new code from the code page, counting the wait from its answer (T194)', async () => {
+    setPendingEmail('amal@example.com', undefined, addSeconds(NOW, 0));
+    mockApi.api.auth.email.requestPasswordReset.mutate.mockResolvedValue({
+      retryAfterSeconds: 110,
+    });
+    await renderIn('rtl', <ResetPassword />);
+    await fireEvent.press(screen.getByRole('link', { name: ar('auth.otp.resend') }));
+    expect(
+      await screen.findByText(ar('auth.otp.resendIn', { time: formatCountdown(110, 'ar') })),
+    ).toBeTruthy();
+    expect(mockApi.api.auth.email.requestPasswordReset.mutate).toHaveBeenCalledWith({
+      email: 'amal@example.com',
+    });
   });
 });

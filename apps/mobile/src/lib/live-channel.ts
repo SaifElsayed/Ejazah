@@ -23,6 +23,9 @@
 // replayed, but the first start after a return to the foreground, which `focusManager`
 // (lib/focus.ts) has read.
 //
+// R1 T206 (SRS DEC-136): a refused opening `ACCOUNT_RESTRICTED` reads `account.me` once as well, as
+// `UNAUTHENTICATED` does, so a pending deletion reaches the root, which then opens no channel (`held`).
+//
 // THE NUMBERS are named constants on the phone, not settings (R-MONEY-12 as amended, constitution
 // 2.6.1; the owner's decision of 2026-11-06, C1, C3 and C4, and the sixth analysis, item 6), each
 // with its reason beside it.
@@ -58,6 +61,8 @@ export const REREAD_EVERY_MS = 1_000;
 const MS_PER_SECOND = 1_000;
 const RATE_LIMITED = 'RATE_LIMITED';
 const UNAUTHENTICATED = 'UNAUTHENTICATED';
+/** R1 T206: a refusal for a state to settle first (a pending deletion) reads `account.me` too. */
+const ACCOUNT_RESTRICTED = 'ACCOUNT_RESTRICTED';
 
 /** A source of uniform draws in [0, 1). */
 export type Random = () => number;
@@ -205,7 +210,7 @@ export class LiveChannel {
       this.#ended(rateLimitedDelayMs(error));
       return;
     }
-    if (code === UNAUTHENTICATED) {
+    if (code === UNAUTHENTICATED || code === ACCOUNT_RESTRICTED) {
       this.#subscription = undefined;
       const generation = this.#generation;
       await this.ports.readAccount().catch(() => undefined);
@@ -352,11 +357,16 @@ export function handChatEvent(event: LiveChatEvent): void {
  * The channel while signed in, following AppState; `app/_layout.tsx` mounts it once. A restricted
  * account opens none: the server refuses the channel to a restricted standing, so it would only be
  * refused at the backoff's cap; it opens once the account leaves the restricted screen (the
- * owner's decision of 2026-11-11, beyond T065's text).
+ * owner's decision of 2026-11-11, beyond T065's text). R1 T206: nor does an account `held` by a state
+ * to settle first (a pending deletion), which the server refuses the channel too.
  */
-export function useLiveChannel(client: Pick<ApiClient, 'api'>, queries: QueryClient): void {
+export function useLiveChannel(
+  client: Pick<ApiClient, 'api'>,
+  queries: QueryClient,
+  held = false,
+): void {
   const session = useSession();
-  const signedIn = session.kind === 'signed-in' && session.landing !== 'restricted';
+  const signedIn = session.kind === 'signed-in' && session.landing !== 'restricted' && !held;
   useEffect(() => {
     if (!signedIn) return;
     const rereads = new Rereads(queries);

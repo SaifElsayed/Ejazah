@@ -148,6 +148,16 @@ describe('formatCountdown (T045, the checkout countdown)', () => {
     expect(formatCountdown(9, 'ar')).toBe('0:09');
     expect(formatCountdown(0, 'en')).toBe('0:00');
   });
+
+  // PR #172 r1 (Saif's half B #1): the daily cap's wait runs to a day; past an hour it reads
+  // hours, two-digit minutes and seconds, never «1439:59». Under an hour it stays as above.
+  it('writes an hour or more as hours, two-digit minutes and two-digit seconds', () => {
+    expect(formatCountdown(86_399, 'en')).toBe('23:59:59');
+    expect(formatCountdown(86_399, 'ar')).toBe('23:59:59');
+    expect(formatCountdown(3_600, 'en')).toBe('1:00:00');
+    expect(formatCountdown(3_599, 'en')).toBe('59:59');
+    expect(formatCountdown(3_661, 'ar')).toBe('1:01:01');
+  });
 });
 
 describe('formatCalendarWeekdayDate (T051, the teacher’s day)', () => {

@@ -17,7 +17,11 @@ import {
   type SettingRefusal,
   settingRefusal,
 } from '../../platform/settings/registry.js';
-import { SettingError, type SettingsReader } from '../../platform/settings/settings-reader.js';
+import {
+  type SettingChanges,
+  SettingError,
+  type SettingsReader,
+} from '../../platform/settings/settings-reader.js';
 import type { PackageTrack } from '@ijazah/contracts';
 import { addDays, wholeHoursSince } from '@ijazah/time';
 import {
@@ -29,14 +33,17 @@ import {
 
 import { BOOK_AGAIN_SETTING, IJAZAH_BOOK_AGAIN_SETTING } from '../booking/index.js';
 import { PROGRAMME_ENABLED_SETTINGS } from '../catalog/index.js';
+import type { TermsNoticeView } from './terms-notice-view.js';
 
 /** Where stored values come from: `settings.repository.ts`, or a fake in a spec. */
 export interface StoredSettings {
   /** The stored JSON value, or undefined when the key is not stored. */
   valueOf(key: string): Promise<unknown>;
+  /** R1 T205 as amended: the row's `updated_at` (the database's clock), or undefined with no row. */
+  changedAtOf(key: string): Promise<Date | undefined>;
 }
 
-export class SettingsService implements SettingsReader {
+export class SettingsService implements SettingsReader, SettingChanges {
   readonly #store: StoredSettings;
 
   constructor(store: StoredSettings) {
@@ -49,6 +56,17 @@ export class SettingsService implements SettingsReader {
     const parsed = schema.safeParse(stored);
     if (!parsed.success) throw new SettingError(key, 'invalid');
     return parsed.data;
+  }
+
+  /**
+   * R1 T205 as amended (the reviewer's refinements (1)): when `key`'s value last changed, its row's
+   * `updated_at`, written on the database's clock by a change that stores another value
+   * (`settings.repository.ts`). Fails closed as `read` does: no row, `SettingError` `missing`.
+   */
+  async changedAt(key: string): Promise<Date> {
+    const changed = await this.#store.changedAtOf(key);
+    if (changed === undefined) throw new SettingError(key, 'missing');
+    return changed;
   }
 }
 
@@ -102,6 +120,12 @@ export interface SettingsAdministrationDependencies {
    * switch-off never cross.
    */
   readonly lockProgrammeSwitch: (tx: Transaction, track?: PackageTrack) => Promise<void>;
+  /**
+   * R1 T205 as amended (the reviewer's refinements (2)): the Terms notice the page shows by
+   * `terms_version` (`terms-notice-view.ts`), read on the call's transaction; bound in `index.ts`.
+   * Unbound, the list carries none.
+   */
+  readonly termsNotice?: (tx: Transaction) => Promise<TermsNoticeView | null>;
 }
 
 /** One setting as `settings.list` answers it (contracts/admin/settings.ts, `adminSetting`). */
@@ -131,7 +155,12 @@ export interface SettingsAdministration {
   list(
     tx: Transaction,
     adminId: string,
-  ): Promise<{ readonly items: ListedSetting[]; readonly topSwitches: string[] }>;
+  ): Promise<{
+    readonly items: ListedSetting[];
+    readonly topSwitches: string[];
+    /** R1 T205 as amended: the Terms notice, null when its settings cannot be read. */
+    readonly termsNotice?: TermsNoticeView | null;
+  }>;
   update(
     tx: Transaction,
     adminId: string,
@@ -172,6 +201,9 @@ export const TOP_SWITCHES: readonly string[] = [
   'time_change_remove_enabled',
   // 004:T089 (SRS §3.14, DEC-129): the chat's files, read by `POST /uploads/chat`.
   'chat_attachments_enabled',
+  // R1 T205 as amended (the reviewer's refinements (2); the owner's rule of one switch per feature at
+  // the top of the settings): the Terms notice mail, read by identity's `terms-notice.sweep.ts`.
+  'terms_notice_mail_enabled',
 ];
 
 /** 006:T033 (FR-763, FR-736's words, Q-f6): a top switch's words for 1 (on) and for 0 (off). */
@@ -253,6 +285,7 @@ export function createSettingsAdministration({
   log,
   writerOn,
   lockProgrammeSwitch,
+  termsNotice,
 }: SettingsAdministrationDependencies): SettingsAdministration {
   return {
     list: async (tx) => {
@@ -276,7 +309,10 @@ export function createSettingsAdministration({
           srsRow,
         };
       });
-      return { items, topSwitches: [...TOP_SWITCHES] };
+      const topSwitches = [...TOP_SWITCHES];
+      // R1 T205 as amended: the Terms notice, when a reader of it is bound.
+      if (termsNotice === undefined) return { items, topSwitches };
+      return { items, topSwitches, termsNotice: await termsNotice(tx) };
     },
 
     update: async (tx, adminId, { key, value, reason, idempotencyKey, confirmation }) => {

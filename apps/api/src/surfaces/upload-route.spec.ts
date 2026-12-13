@@ -91,6 +91,17 @@ const sessionsByBearer: Readonly<Record<string, UserSession>> = {
     },
   },
   't-t-suspended': teacherSession('u-t-suspended', 'approved', 'suspended'),
+  // R1 T205: a session carrying a version to accept, as the resolver answered before lane D4; kept as
+  // a guard that nothing reads it on the way in (R1 T205 as amended).
+  't-terms': {
+    ...session('u-terms', 'active'),
+    termsToAccept: { version: '2026-12' },
+  } as UserSession,
+  // R1 T206: an active account whose deletion is pending.
+  't-deleting': {
+    ...session('u-deleting', 'active'),
+    pendingDeletion: { erasesAt: '2027-01-12T08:00:00.000Z' },
+  },
 };
 
 /** A teacher's session at a verification status, its payout account not verified. */
@@ -152,7 +163,10 @@ let origin: string;
 const bus = new InProcessLiveBus();
 const published: unknown[] = [];
 bus.subscribe((message) => void published.push(message));
-const uploaded = { type: 'enrollment', enrollmentId: '0199d0a0-0000-7000-8000-00000000e0a1' } as const;
+const uploaded = {
+  type: 'enrollment',
+  enrollmentId: '0199d0a0-0000-7000-8000-00000000e0a1',
+} as const;
 
 // T038 of specs/004-sessions: what the refusal hook was handed, in order.
 const hooked: { code: unknown; userId: string; fields: Record<string, string> }[] = [];
@@ -522,6 +536,22 @@ describe('the upload route helper (T024, FR-151)', () => {
     expect((await post('/uploads/probe', 't-suspended', identityPdf())).status).toBe(201);
     const strict = await post('/uploads/strict', 't-suspended', identityPdf());
     expect(strict.status).toBe(403);
+  });
+
+  // R1 T205 as amended (the owner's Q1 (a) of 2026-12-13): a new Terms version locks nothing, so an
+  // upload from a person who has not accepted it is taken as anyone's.
+  it('takes an upload while the Terms in force are not accepted (R1 T205 as amended)', async () => {
+    expect((await post('/uploads/probe', 't-terms', identityPdf())).status).toBe(201);
+  });
+
+  // R1 T206: no upload is on the pending deletion's admitted list, so one is refused as the
+  // procedures are, after the standing and before a byte of the body.
+  it('refuses an upload while a deletion is pending, the handler never reached (R1 T206)', async () => {
+    const response = await post('/uploads/probe', 't-deleting', identityPdf());
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toMatchObject({
+      error: { code: 'ACCOUNT_RESTRICTED', details: [{ path: 'deletion', code: 'pending' }] },
+    });
   });
 
   it('answers a method other than POST with 405 and Allow', async () => {

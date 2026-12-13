@@ -12,8 +12,14 @@
 // in the step's zone (`isMinorOn`, the server's day), one more checkbox under the Terms, unticked,
 // «وليّ أمري موافق على تسجيلي», holds «متابعة» until ticked and sends `guardianAgreed: true`; a date
 // that makes an adult hides and clears it, and a refusal for want of it shows it with its error.
+// R1 T194 and T203: the email step counts the wait its request answered and offers a resend after
+// it; a wrong code reads «الرمز غير صحيح.» and the boxes never turn red; the attempt that spends
+// the code's last try clears it and says the wait before a new one.
+// R1 T207 (the owner's Q3 (a)): a creation answered ONBOARDING_TOKEN_INVALID (the token lapsed or
+// was spent, or an account came to hold the address) forgets the draft and starts over on the
+// welcome screen, which says «تعذّر إتمام التسجيل. ابدأ من جديد.»; no answer names a method.
 import { displayName as displayNameSchema, emailAddress, type Gender } from '@ijazah/contracts';
-import { isMinorOn, localDateIn } from '@ijazah/time';
+import { isMinorOn, latestBirthDateOn, localDateIn } from '@ijazah/time';
 import { calendarDateOfPicked } from '@ijazah/time/calendar';
 import { cityOf } from '@ijazah/time/cities';
 import { Redirect, router } from 'expo-router';
@@ -44,14 +50,11 @@ import { useFormatters } from '../../../../lib/formatters';
 import { deviceTimeZone } from '../../../../lib/time-zone';
 import {
   BANNED_ROUTE,
-  conflictMethodOf,
   isBannedRefusal,
+  ONBOARDING_RESTART_ROUTE,
   PASSWORD_WEAK_ROUTE,
 } from '../../auth/api';
-import {
-  type SignInConflict,
-  SignInConflictSheet,
-} from '../../auth/components/SignInConflictSheet';
+import { Resend, useCodeWait } from '../../auth/components/parts';
 import { BackBar, StackScreen } from '../../screen';
 import { type ReadyDraft, useOnboardingApi } from '../api';
 import { BirthDateSheet } from '../components/BirthDateSheet';
@@ -90,6 +93,23 @@ export function isMinorToday(
   } catch {
     return false;
   }
+}
+
+/**
+ * R1 T204 (SRS DEC-135; FR-AUTH-4 as amended): the picker's last date, today 13 years back, today
+ * read in the person's zone as the server reads it (`latestBirthDateOn`); the phone's own day
+ * when the zone cannot be read, the server's guard standing behind it.
+ */
+export function latestBirthDateNow(timezone: string | null, now: Date): string {
+  let today = calendarDateOfPicked(now);
+  if (timezone !== null) {
+    try {
+      today = localDateIn(now, timezone);
+    } catch {
+      // An unreadable zone keeps the phone's day.
+    }
+  }
+  return latestBirthDateOn(today);
 }
 
 /** R3 T189: the guardian's checkbox, whether it is asked and whether it is ticked. */
@@ -137,10 +157,10 @@ export function OnboardProfile() {
   const [picking, setPicking] = useState(false);
   const [codeSent, setCodeSent] = useState(false);
   const [codeError, setCodeError] = useState(false);
+  const wait = useCodeWait();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [conflict, setConflict] = useState<SignInConflict | null>(null);
   // R3 T189: the guardian's tick, and whether the server refused the creation for want of it.
   const [guardianTicked, setGuardianTicked] = useState(false);
   const [guardianRefused, setGuardianRefused] = useState(false);
@@ -157,10 +177,12 @@ export function OnboardProfile() {
   const sendCode = async () => {
     setError(null);
     try {
-      await onboarding.requestEmailCode(draft.onboardingToken, draft.email.trim());
+      wait.sent(await onboarding.requestEmailCode(draft.onboardingToken, draft.email.trim()));
+      setCodeError(false);
+      updateDraft({ emailCode: '' });
       setCodeSent(true);
     } catch (caught: unknown) {
-      setError(textOf(caught));
+      if (!wait.refused(caught)) setError(textOf(caught));
     }
   };
 
@@ -171,26 +193,24 @@ export function OnboardProfile() {
     try {
       await onboarding.complete(ready);
     } catch (caught: unknown) {
-      const method = conflictMethodOf(caught);
       const code = errorCodeOf(caught);
       if (isBannedRefusal(caught)) {
         // Away first: an empty draft redirects a focused profile to the welcome screen.
         router.replace(BANNED_ROUTE);
         clearDraft();
-      } else if (method !== null) {
-        setConfirming(false);
-        setConflict({ method, email: draft.email.trim() });
       } else if (code === 'CODE_INVALID') {
         setConfirming(false);
-        setCodeError(true);
+        // The last attempt carries the wait: the code is spent, so it is cleared until a new one.
+        if (wait.refused(caught)) updateDraft({ emailCode: '' });
+        else setCodeError(true);
       } else if (isGuardianRefusal(caught)) {
         setConfirming(false);
         setGuardianTicked(false);
         setGuardianRefused(true);
       } else if (code === 'ONBOARDING_TOKEN_INVALID') {
-        // The token lapsed or was spent: the sign-in starts again.
+        // The sign-in starts again, saying so. Away first, as for a ban.
+        router.replace(ONBOARDING_RESTART_ROUTE);
         clearDraft();
-        router.replace('/(auth)/welcome');
       } else if (code === 'PASSWORD_WEAK') {
         // This screen has no password field; the sign-up step's does. Away first, as for a ban.
         router.dismissTo(PASSWORD_WEAK_ROUTE);
@@ -233,7 +253,7 @@ export function OnboardProfile() {
           <Button
             label={t('common.action.continue')}
             layout="block"
-            disabled={ready === null}
+            disabled={ready === null || wait.spent}
             onPress={() => setConfirming(true)}
           />
         </ActionBar>
@@ -292,11 +312,10 @@ export function OnboardProfile() {
           {codeSent ? (
             <Field
               label={t('auth.otp.lede', { email: draft.email.trim() })}
-              {...(codeError ? { error: t('auth.otp.invalid') } : {})}
+              {...(codeError ? { error: t('auth.code.wrong') } : {})}
             >
               <OtpCells
                 value={draft.emailCode}
-                error={codeError}
                 onChange={(emailCode) => {
                   setCodeError(false);
                   updateDraft({ emailCode });
@@ -308,10 +327,13 @@ export function OnboardProfile() {
               label={t('auth.emailSignUp.sendCode')}
               variant="secondary"
               layout="block"
-              disabled={!emailAddress.safeParse(draft.email.trim()).success}
+              disabled={wait.left > 0 || !emailAddress.safeParse(draft.email.trim()).success}
               onPress={() => void sendCode()}
             />
           )}
+          {codeSent || wait.left > 0 ? (
+            <Resend wait={wait} onResend={() => void sendCode()} />
+          ) : null}
         </View>
       )}
       <CheckRow
@@ -365,7 +387,7 @@ export function OnboardProfile() {
         <BirthDateSheet
           initial={draft.dateOfBirth ?? PICKER_START}
           earliest={EARLIEST_BIRTH}
-          latest={calendarDateOfPicked(new Date())}
+          latest={latestBirthDateNow(draft.timezone, new Date())}
           onDone={(dateOfBirth) => {
             setPicking(false);
             updateDraft({ dateOfBirth });
@@ -388,11 +410,6 @@ export function OnboardProfile() {
           onClose={() => setConfirming(false)}
         />
       )}
-      <SignInConflictSheet
-        conflict={conflict}
-        onClose={() => setConflict(null)}
-        onProvider={() => router.replace('/(auth)/welcome')}
-      />
     </StackScreen>
   );
 }

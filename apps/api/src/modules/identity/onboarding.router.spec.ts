@@ -77,7 +77,7 @@ describe('onboarding.requestEmailCode', () => {
         onboardingToken,
         email: address.toUpperCase(),
       }),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual({ retryAfterSeconds: 120 });
     expect(surface.counts()).toEqual([
       ['rate_limit_address_one_time_code', SPEC_CLIENT],
       ['rate_limit_one_time_code_budget', '*'],

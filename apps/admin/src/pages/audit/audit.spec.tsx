@@ -400,24 +400,24 @@ const PHASE_3_ACTIONS: readonly (readonly [string, string, string])[] = [
   ['sessions.monitor.listed', 'عرض الاشتراكات', 'View enrollments'],
   ['sessions.monitor.viewed', 'عرض اشتراك', 'View an enrollment'],
   ['sessions.review.listed', 'عرض قائمة المراجعة', 'View the review queue'],
-  ['sessions.review.viewed', 'عرض بيانات اتصال جلسة', "View a session's connection record"],
+  ['sessions.review.viewed', 'عرض بيانات اتصال حلقة', "View a session's connection record"],
   ['provider_outages.listed', 'عرض انقطاعات الفيديو', 'View video outages'],
-  ['disputes.listed', 'عرض النزاعات', 'View disputes'],
-  ['dispute.viewed', 'عرض نزاع', 'View a dispute'],
+  ['disputes.listed', 'عرض الاعتراضات', 'View disputes'],
+  ['dispute.viewed', 'عرض اعتراض', 'View a dispute'],
   ['cases.listed', 'عرض القضايا والشكاوى', 'View cases and complaints'],
   ['case.viewed', 'عرض قضية أو شكوى', 'View a case or complaint'],
   ['users.listed', 'عرض المستخدمين', 'View users'],
   ['user.viewed', 'عرض مستخدم', 'View a user'],
-  ['chat.read', 'قراءة محادثة نزاع', "Read a dispute's chat"],
-  ['dispute.held_files_listed', 'عرض الملفات المحفوظة لنزاع', "View a dispute's held files"],
+  ['chat.read', 'قراءة محادثة اعتراض', "Read a dispute's chat"],
+  ['dispute.held_files_listed', 'عرض الملفات المحفوظة لاعتراض', "View a dispute's held files"],
   ['held_file.view', 'عرض ملف محفوظ', 'View a held file'],
-  ['session.cancelled', 'إلغاء جلسة', 'Cancel a session'],
+  ['session.cancelled', 'إلغاء حلقة', 'Cancel a session'],
   ['enrollment.restored', 'استعادة اشتراك', 'Restore an enrollment'],
-  ['session.review_resolved', 'حسم مراجعة جلسة', 'Settle a session under review'],
-  ['session.outcome_corrected', 'تصحيح نتيجة جلسة', "Correct a session's outcome"],
+  ['session.review_resolved', 'حسم مراجعة حلقة', 'Settle a session under review'],
+  ['session.outcome_corrected', 'تصحيح نتيجة حلقة', "Correct a session's outcome"],
   ['provider_outage.recorded', 'تسجيل انقطاع الفيديو', 'Record a video outage'],
-  ['dispute.resolved', 'الفصل في نزاع', 'Resolve a dispute'],
-  ['dispute.revised', 'مراجعة حكم نزاع', "Revise a dispute's ruling"],
+  ['dispute.resolved', 'الفصل في اعتراض', 'Resolve a dispute'],
+  ['dispute.revised', 'مراجعة حكم اعتراض', "Revise a dispute's ruling"],
   ['case.resolved', 'حلّ قضية', 'Resolve a case'],
   ['case.dismissed', 'رفض قضية', 'Dismiss a case'],
   ['case.opened_manually', 'فتح قضية تعويض يدويًا', 'Open a compensation case manually'],
@@ -449,8 +449,8 @@ describe('the Phase 3 actions by name (T002 of specs/004-sessions, M3)', () => {
 
   it.each([
     ['enrollment', 'اشتراك', 'Enrollment'],
-    ['dispute', 'نزاع أو قضية', 'Dispute or case'],
-    ['session', 'جلسة', 'Session'],
+    ['dispute', 'اعتراض أو قضية', 'Dispute or case'],
+    ['session', 'حلقة', 'Session'],
     ['provider_outage', 'انقطاع الفيديو', 'Video outage'],
   ] as const)('names the new target type %s «%s» and "%s"', (targetType, arText, enText) => {
     const row = { targetType };
@@ -512,6 +512,32 @@ describe('T083: B42c’s six actions by name', () => {
       expect(actionText(action, (key: MessageKey) => translate('en', key))).toBe(enText);
     },
   );
+});
+
+// R1 T206 (SRS DEC-136; lane B6's Q2): an administrator's cancel of a pending deletion
+// (`users.cancelDeletion`), named by the catalogue's text in Arabic and in English.
+describe('R1 T206: the cancel of a pending deletion by name', () => {
+  it('user.deletion_cancelled_by_admin reads its text in both languages, never the stored code', () => {
+    expect(
+      actionText('user.deletion_cancelled_by_admin', (key: MessageKey) => translate('ar', key)),
+    ).toBe('إلغاء حذف حساب معلّق');
+    expect(
+      actionText('user.deletion_cancelled_by_admin', (key: MessageKey) => translate('en', key)),
+    ).toBe("Cancel an account's pending deletion");
+  });
+});
+
+// R1 T207 (the owner's Q4 of 2026-12-13): an administrator's removal of a linked sign-in
+// (`users.removeSignInIdentity`), named by the catalogue's text in Arabic and in English.
+describe('R1 T207: the removal of a linked sign-in by name', () => {
+  it('user.sign_in_identity_removed reads its text in both languages, never the stored code', () => {
+    expect(
+      actionText('user.sign_in_identity_removed', (key: MessageKey) => translate('ar', key)),
+    ).toBe('إزالة طريقة دخول مرتبطة بحساب');
+    expect(
+      actionText('user.sign_in_identity_removed', (key: MessageKey) => translate('en', key)),
+    ).toBe('Remove a sign-in linked to an account');
+  });
 });
 
 // 005:T031 of specs/005-certification (FR-631; Q-D2 (a)): a deleted teacher's kept signature opened

@@ -8,10 +8,15 @@
 import { type Piasters, piasters } from '@ijazah/money';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, screen } from '@testing-library/react-native';
+import { screen } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 
-import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
+import {
+  inBothDirections,
+  renderIn,
+  styleOf,
+} from '../../../design/primitives/__tests__/harness';
+import { tokens } from '../../../design/tokens';
 import { type MessageKey, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import { formatDate, formatPounds, formatTime } from '../../../lib/formatters';
@@ -321,10 +326,13 @@ describe('TeacherDues («مستحقاتي»)', () => {
     expect(screen.getByText(said('rtl', 'money.dues.deductionsEmpty'))).toBeTruthy();
   });
 
-  it('goes back from its header', async () => {
+  // T198 (the owner's (a) to lane A2's Q4, 2026-12-13): «مستحقاتي» is a tab of the Teacher's bar,
+  // so its header is a tab root's, the title with no back arrow.
+  it('heads the tab with its title and no back arrow', async () => {
     await renderIn('rtl', withQueries(() => <TeacherDues />)());
-    await screen.findByText(said('rtl', 'money.dues.title'));
-    await fireEvent.press(screen.getByRole('button', { name: said('rtl', 'common.a11y.back') }));
-    expect(mockNavigate).toHaveBeenCalledWith('back');
+    const title = await screen.findByText(said('rtl', 'money.dues.title'));
+    expect(styleOf(title)['fontSize']).toBe(tokens.text['title-1'].size);
+    expect(screen.getByRole('header', { name: said('rtl', 'money.dues.title') })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: said('rtl', 'common.a11y.back') })).toBeNull();
   });
 });

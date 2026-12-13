@@ -18,6 +18,27 @@ import type { z } from 'zod';
 export interface SettingsReader {
   /** The value stored under `key`, as `schema` reads it. Throws `SettingError` when it cannot. */
   read<T>(key: string, schema: z.ZodType<T>): Promise<T>;
+  /**
+   * R1 T205 as amended: when `key`'s value last changed (`SettingChanges`). The admin module's
+   * reader answers it; read only through `settingChangedAt`, which fails closed without it, so a
+   * reader that reads values alone (every spec's stand-in) stays one.
+   */
+  changedAt?(key: string): Promise<Date>;
+}
+
+/**
+ * R1 T205 as amended (SRS FR-AUTH-11, DEC-143; the reviewer's refinements (1) of 2026-12-13): when a
+ * setting's value last changed, its row's `updated_at` on the database's clock: a raised
+ * `terms_version` takes effect `terms_notice_days` after it. Throws `SettingError` when it cannot.
+ */
+export interface SettingChanges {
+  changedAt(key: string): Promise<Date>;
+}
+
+/** R1 T205 as amended: when `key` last changed, through `reader`; `SettingError` when it cannot say. */
+export async function settingChangedAt(reader: SettingsReader, key: string): Promise<Date> {
+  if (reader.changedAt === undefined) throw new SettingError(key, 'missing');
+  return reader.changedAt(key);
 }
 
 export type SettingProblem = 'missing' | 'invalid';

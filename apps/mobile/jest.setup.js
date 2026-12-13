@@ -14,3 +14,24 @@ jest.mock('@livekit/react-native', () => ({
     stopAudioSession: jest.fn(() => Promise.resolve()),
   },
 }));
+
+// T196 (ADR 0030 D3): the bundled faces (design/fonts.ts) are font files behind an ES module the
+// test run does not compile; every spec gets each face as a stand-in asset under its own name.
+// Loading them (expo-font) is the native module jest-expo already stands in for.
+jest.mock('@expo-google-fonts/ibm-plex-sans-arabic/400Regular', () => ({
+  IBMPlexSansArabic_400Regular: 'IBMPlexSansArabic_400Regular.ttf',
+}));
+jest.mock('@expo-google-fonts/ibm-plex-sans-arabic/500Medium', () => ({
+  IBMPlexSansArabic_500Medium: 'IBMPlexSansArabic_500Medium.ttf',
+}));
+jest.mock('@expo-google-fonts/ibm-plex-sans-arabic/700Bold', () => ({
+  IBMPlexSansArabic_700Bold: 'IBMPlexSansArabic_700Bold.ttf',
+}));
+jest.mock('@expo-google-fonts/inter/400Regular', () => ({
+  Inter_400Regular: 'Inter_400Regular.ttf',
+}));
+jest.mock('@expo-google-fonts/inter/500Medium', () => ({ Inter_500Medium: 'Inter_500Medium.ttf' }));
+jest.mock('@expo-google-fonts/inter/700Bold', () => ({ Inter_700Bold: 'Inter_700Bold.ttf' }));
+jest.mock('@expo-google-fonts/amiri-quran/400Regular', () => ({
+  AmiriQuran_400Regular: 'AmiriQuran_400Regular.ttf',
+}));

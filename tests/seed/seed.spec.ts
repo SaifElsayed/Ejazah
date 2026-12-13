@@ -72,8 +72,15 @@ const SETTINGS: Record<string, unknown> = {
   admin_lockout_minutes: 15,
   makeup_choice_window_days: 7,
   otp_code_ttl_minutes: 10,
-  otp_max_attempts: 5,
+  // 002:T203 (SRS §3.14, DEC-135, Q4 (a)): 3 on a new database (was 5); a seeded one keeps its row.
+  otp_max_attempts: 3,
+  // 002:T194 (SRS §3.14, the owner's decision of 2026-12-03): the wait between one-time codes.
+  otp_resend_wait_seconds: 120,
+  // 002:T203 (SRS §3.14, DEC-135, Q4 (a)): the wait after a code's attempts run out.
+  otp_lockout_minutes: 15,
   otp_purge_after_hours: 24,
+  // 002:T206 (SRS §3.14, DEC-136): the days between a confirmed deletion and its erasure.
+  account_deletion_grace_days: 30,
   onboarding_token_ttl_minutes: 15,
   session_access_ttl_minutes: 15,
   session_refresh_ttl_days: 30,
@@ -83,7 +90,12 @@ const SETTINGS: Record<string, unknown> = {
   admin_session_max_hours: 12,
   admin_invite_ttl_hours: 48,
   push_token_stale_days: 90,
-  terms_version: '2026-10',
+  // 002:T208 (SRS DEC-143): the Terms of 2026-12-12 on a new database.
+  terms_version: '2026-12',
+  // 002:T205 as amended (SRS §3.14, FR-AUTH-11, DEC-143): the notice's days, its mail's switch and cap.
+  terms_notice_days: 14,
+  terms_notice_mail_enabled: 1,
+  terms_notice_mail_daily_cap: 50,
   upload_max_bytes: 10_485_760,
   rate_limit_public_page: { limit: 60, window_seconds: 60 },
   rate_limit_upload: { limit: 20, window_seconds: 600 },
@@ -467,6 +479,9 @@ describe('the seed (T074)', () => {
     // 006:T037 (B-MW): + the fifteen of SRS §3.14's rows of 2026-12-02 (133 + 15). 006:T046:
     // + ijazah_book_again_enabled (148 + 1). 002:T149: + rate_limit_address_admin_authentication
     // (149 + 1). 004:T089: + chat_attachments_enabled (150 + 1).
-    expect(counts).toEqual([{ subjects: '5', settings: '151', admins: '1' }]);
+    // 002:T194: + otp_resend_wait_seconds (151 + 1). 002:T203: + otp_lockout_minutes (152 + 1).
+    // 002:T206: + account_deletion_grace_days (153 + 1). 002:T205 as amended: + terms_notice_days,
+    // terms_notice_mail_enabled and terms_notice_mail_daily_cap (154 + 3).
+    expect(counts).toEqual([{ subjects: '5', settings: '157', admins: '1' }]);
   });
 });

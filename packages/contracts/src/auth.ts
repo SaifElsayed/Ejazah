@@ -86,11 +86,29 @@ export const emailSignInInput = z.object({ email: emailAddress, password });
 
 export const requestPasswordResetInput = z.object({ email: emailAddress });
 
+/**
+ * T194 (SRS FR-AUTH-1, FR-AUTH-6, §3.14 «Wait between one-time codes»): what a code request
+ * answers, the same for every address: the whole seconds before the next code may be asked, so the
+ * phone counts it down. A refused request carries the same count as T062's `retryAfterSeconds`.
+ */
+export const oneTimeCodeRequestOutput = z.object({ retryAfterSeconds: z.int().positive() });
+
 export const resetPasswordInput = z.object({
   email: emailAddress,
   code: oneTimeCode,
   newPassword: password,
 });
+
+/**
+ * R1 T202 (SRS FR-AUTH-6 as amended, DEC-135): the reset in two steps. The code step spends the
+ * code and answers a short-lived permit, the same for every address; the password step uses the
+ * permit once. `resetPasswordInput`, the one call, stays for old builds.
+ */
+export const verifyResetCodeInput = z.object({ email: emailAddress, code: oneTimeCode });
+
+export const verifyResetCodeOutput = z.object({ resetToken: platformToken });
+
+export const setNewPasswordInput = z.object({ resetToken: platformToken, newPassword: password });
 
 export const refreshInput = z.object({ refreshToken: platformToken });
 

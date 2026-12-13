@@ -1,39 +1,40 @@
 // T050 (FR-AUTH-1 as ADR 0012 D1 rewrote it, FR-AUTH-5, FR-AUTH-12, FR-LOC-3): the welcome screen.
-// The language segmented switches in place; the brand, the tagline and the two feature lines; then
-// the ways in: Google, Apple on iOS only, email, and in a development build the stand-in. A
-// returning person lands through the guard; a new one goes to Role; an address another method
-// holds opens the conflict sheet. T097: a new account refused as a banned person's lands on the
-// signed-out banned state. T106: the root paints the theme's background, as StackScreen does for
-// every other (auth) screen; the stack beneath draws React Navigation's light default.
-import { router } from 'expo-router';
-import { useState } from 'react';
-import { Platform, View } from 'react-native';
+// The brand, the tagline and the two feature lines; then the ways in: Google, Apple on iOS only,
+// email, and in a development build the stand-in. A returning person lands through the guard; a
+// new one goes to Role; R1 T207 (DEC-138): a refusal names no method, it reads as any failure. T097: a new
+// account refused as a banned person's lands on the signed-out banned state. T106: the root paints
+// the theme's background, as StackScreen does for every other (auth) screen; the stack beneath
+// draws React Navigation's light default. T201 (FR-AUTH-5, FR-LOC-3; FR-124 as amended): no
+// language switch here; the app opens in the phone's language, changed from the settings.
+// R1 T202 (frame «الدخول: النقلة عند الضغط على البريد»): the email sign-in page has no logo; the
+// welcome's logo leaves with the welcome, as `useDeparture` says.
+// R1 T207 (the owner's Q3 (a)): an onboarding whose last step answered ONBOARDING_TOKEN_INVALID starts
+// over here, sent with `ONBOARDING_RESTART_PROBLEM`, and the welcome says «تعذّر إتمام التسجيل. ابدأ
+// من جديد.» where a failed sign-in is said.
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AccessibilityInfo, Animated, Easing, Platform, View } from 'react-native';
 
-import {
-  ActionBar,
-  Banner,
-  Brand,
-  Button,
-  Icon,
-  Segmented,
-  Text,
-} from '../../../../design/primitives';
+import { ActionBar, Banner, Brand, Button, Icon, Text } from '../../../../design/primitives';
 import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
-import { type Locale, setLocale, useLocale, useT } from '../../../../i18n';
+import { useT } from '../../../../i18n';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
-import { BANNED_ROUTE, type SignInProvider, useAuthApi } from '../api';
-import { type SignInConflict, SignInConflictSheet } from '../components/SignInConflictSheet';
+import { BANNED_ROUTE, ONBOARDING_RESTART_PROBLEM, type SignInProvider, useAuthApi } from '../api';
 import { devSignInEnabled } from '../dev-sign-in';
 
 export function Welcome() {
   const t = useT();
-  const locale = useLocale();
   const { color } = useTheme();
   const auth = useAuthApi();
   const [busy, setBusy] = useState<SignInProvider | null>(null);
   const [failure, setFailure] = useState<ErrorMessage | null>(null);
-  const [conflict, setConflict] = useState<SignInConflict | null>(null);
+  const departure = useDeparture();
+  const { problem } = useLocalSearchParams<{ problem?: string }>();
+
+  useEffect(() => {
+    if (problem === ONBOARDING_RESTART_PROBLEM) setFailure({ key: 'onboarding.restart' });
+  }, [problem]);
 
   const signIn = async (provider: SignInProvider) => {
     setFailure(null);
@@ -41,7 +42,6 @@ export function Welcome() {
     try {
       const outcome = await auth.withProvider(provider);
       if (outcome.kind === 'onboarding') router.push('/(auth)/role');
-      if (outcome.kind === 'conflict') setConflict(outcome);
       if (outcome.kind === 'banned') router.replace(BANNED_ROUTE);
     } catch (caught: unknown) {
       setFailure(genericErrorKey(caught, 'auth.welcome.failed'));
@@ -60,25 +60,21 @@ export function Welcome() {
           gap: tokens.space['6'],
         }}
       >
-        <View style={{ alignSelf: 'flex-end' }}>
-          <Segmented
-            accessibilityLabel={t('common.language.a11y.label')}
-            inline
-            value={locale}
-            onChange={(value) => setLocale(value as Locale)}
-            options={[
-              { value: 'ar', label: t('common.language.ar') },
-              { value: 'en', label: t('common.language.en') },
-            ]}
-          />
-        </View>
         <View style={{ flex: 1, justifyContent: 'center', gap: tokens.space['5'] }}>
-          <Brand size="lg" />
-          <Text variant="title-2">{t('auth.welcome.tagline')}</Text>
-          <View style={{ gap: tokens.space['3'] }}>
-            <Feature icon="award" text={t('auth.welcome.feature.isnad')} />
-            <Feature icon="users" text={t('auth.welcome.feature.gender')} />
-          </View>
+          {/* Its own box, so it shrinks about itself. */}
+          <Animated.View
+            testID="welcome-logo"
+            style={[{ alignSelf: 'flex-start' }, departure.logo]}
+          >
+            <Brand size="lg" />
+          </Animated.View>
+          <Animated.View style={[{ gap: tokens.space['5'] }, departure.words]}>
+            <Text variant="title-2">{t('auth.welcome.tagline')}</Text>
+            <View style={{ gap: tokens.space['3'] }}>
+              <Feature icon="award" text={t('auth.welcome.feature.isnad')} />
+              <Feature icon="users" text={t('auth.welcome.feature.gender')} />
+            </View>
+          </Animated.View>
         </View>
         {failure !== null ? (
           <Banner icon={{ name: 'alert-circle' }} tone="danger">
@@ -86,53 +82,119 @@ export function Welcome() {
           </Banner>
         ) : null}
       </View>
-      <ActionBar>
-        <Button
-          label={t('auth.welcome.google')}
-          variant="google"
-          icon={{ name: 'google', fill: 'solid' }}
-          layout="block"
-          loading={busy === 'google'}
-          disabled={busy !== null}
-          onPress={() => void signIn('google')}
-        />
-        {Platform.OS === 'ios' ? (
+      <Animated.View style={departure.ways}>
+        <ActionBar>
           <Button
-            label={t('auth.welcome.apple')}
-            variant="apple"
-            icon={{ name: 'apple', fill: 'solid' }}
+            label={t('auth.welcome.google')}
+            variant="google"
+            icon={{ name: 'google', fill: 'solid' }}
             layout="block"
-            loading={busy === 'apple'}
+            loading={busy === 'google'}
             disabled={busy !== null}
-            onPress={() => void signIn('apple')}
+            onPress={() => void signIn('google')}
           />
-        ) : null}
-        <Button
-          label={t('auth.welcome.email')}
-          variant="secondary"
-          icon={{ name: 'mail' }}
-          layout="block"
-          disabled={busy !== null}
-          onPress={() => router.push('/(auth)/email-sign-in')}
-        />
-        {devSignInEnabled() ? (
+          {Platform.OS === 'ios' ? (
+            <Button
+              label={t('auth.welcome.apple')}
+              variant="apple"
+              icon={{ name: 'apple', fill: 'solid' }}
+              layout="block"
+              loading={busy === 'apple'}
+              disabled={busy !== null}
+              onPress={() => void signIn('apple')}
+            />
+          ) : null}
           <Button
-            label={t('auth.welcome.devSignIn')}
-            variant="ghost"
+            label={t('auth.welcome.email')}
+            variant="secondary"
+            icon={{ name: 'mail' }}
             layout="block"
-            loading={busy === 'dev'}
             disabled={busy !== null}
-            onPress={() => void signIn('dev')}
+            onPress={() => departure.leave(() => router.push('/(auth)/email-sign-in'))}
           />
-        ) : null}
-      </ActionBar>
-      <SignInConflictSheet
-        conflict={conflict}
-        onClose={() => setConflict(null)}
-        onProvider={(provider) => void signIn(provider)}
-      />
+          {devSignInEnabled() ? (
+            <Button
+              label={t('auth.welcome.devSignIn')}
+              variant="ghost"
+              layout="block"
+              loading={busy === 'dev'}
+              disabled={busy !== null}
+              onPress={() => void signIn('dev')}
+            />
+          ) : null}
+        </ActionBar>
+      </Animated.View>
     </View>
   );
+}
+
+// The frame's keyframes: the logo (`wtL`) rises 117 and shrinks to 0.56, where the next page's
+// header would hold it, and fades, from 30 % to 37 % of a 7 s loop (490 ms) on (0.3, 0, 0.2, 1); the
+// words (`wtF`) are gone by 350 ms and the ways in (`wtY`) by 210 ms of it. R1 T202 (ADR 0030 D4;
+// lane G1's Q2): the numbers are the tokens' `motion.leave-*` and `easing.leave`.
+const { motion, easing } = tokens;
+const DEPARTURE = {
+  ms: motion['leave-duration'],
+  rise: -motion['leave-rise'],
+  scale: motion['leave-scale'],
+  easing: easing.leave,
+  wordsGone: motion['leave-words-gone'] / motion['leave-duration'],
+  waysGone: motion['leave-ways-gone'] / motion['leave-duration'],
+} as const;
+
+/**
+ * The welcome leaving for the email sign-in: `leave(then)` moves the logo out as drawn, then calls
+ * `then`; with reduce-motion on nothing moves and `then` runs at once. The welcome is whole again
+ * whenever it is shown.
+ */
+function useDeparture() {
+  const progress = useRef(new Animated.Value(0)).current;
+  const leaving = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      leaving.current = false;
+      progress.setValue(0);
+    }, [progress]),
+  );
+  const leave = (then: () => void) => {
+    if (leaving.current) return;
+    leaving.current = true;
+    void AccessibilityInfo.isReduceMotionEnabled().then((reduced) => {
+      if (reduced) {
+        then();
+        return;
+      }
+      Animated.timing(progress, {
+        toValue: 1,
+        duration: DEPARTURE.ms,
+        easing: Easing.bezier(...DEPARTURE.easing),
+        useNativeDriver: true,
+      }).start(() => then());
+    });
+  };
+  const styles = useMemo(() => {
+    const fade = (gone: number) =>
+      progress.interpolate({ inputRange: [0, gone], outputRange: [1, 0], extrapolate: 'clamp' });
+    return {
+      logo: {
+        opacity: fade(1),
+        transform: [
+          {
+            translateY: progress.interpolate({
+              inputRange: [0, 1],
+              outputRange: [0, DEPARTURE.rise],
+            }),
+          },
+          {
+            scale: progress.interpolate({ inputRange: [0, 1], outputRange: [1, DEPARTURE.scale] }),
+          },
+        ],
+      },
+      words: { opacity: fade(DEPARTURE.wordsGone) },
+      ways: { opacity: fade(DEPARTURE.waysGone) },
+    };
+  }, [progress]);
+  return { leave, ...styles };
 }
 
 function Feature({ icon, text }: { readonly icon: 'award' | 'users'; readonly text: string }) {

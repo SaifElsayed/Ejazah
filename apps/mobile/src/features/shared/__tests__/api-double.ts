@@ -29,6 +29,10 @@ const subscription = (): Subscription => jest.fn(() => ({ unsubscribe: jest.fn<(
 /** 006:T030 (B-FA): `booking.assessment.freeStatus` answers no open offer unless a case plants one. */
 const freeOff = (): Procedure => jest.fn(async (): Promise<unknown> => ({ state: 'off' }));
 
+/** R1 T194: a one-time code request answers the wait before the next one, 120 s as seeded. */
+const codeRequest = (): Procedure =>
+  jest.fn(async (): Promise<unknown> => ({ retryAfterSeconds: 120 }));
+
 /** Every procedure the B10b, B11b, B15 and B16 screens call, each a mock. */
 export function fakeProcedures() {
   return {
@@ -37,15 +41,18 @@ export function fakeProcedures() {
       signInWithProvider: { mutate: procedure() },
       signOut: { mutate: procedure() },
       email: {
-        requestSignUpCode: { mutate: procedure() },
+        requestSignUpCode: { mutate: codeRequest() },
         verifySignUpCode: { mutate: procedure() },
         signIn: { mutate: procedure() },
-        requestPasswordReset: { mutate: procedure() },
+        requestPasswordReset: { mutate: codeRequest() },
         resetPassword: { mutate: procedure() },
+        // R1 T202: the reset in two steps, the code for a permit, then the new password.
+        verifyResetCode: { mutate: procedure() },
+        setNewPassword: { mutate: procedure() },
       },
     },
     onboarding: {
-      requestEmailCode: { mutate: procedure() },
+      requestEmailCode: { mutate: codeRequest() },
       complete: { mutate: procedure() },
     },
     account: {
@@ -55,6 +62,10 @@ export function fakeProcedures() {
       reportDeviceTimezone: { mutate: procedure() },
       updateProfile: { mutate: procedure() },
       delete: { mutate: procedure() },
+      // R1 T206: a pending deletion cancelled, from its landing.
+      cancelDeletion: { mutate: procedure() },
+      // R1 T205: the version the person read, accepted from the Terms notice.
+      acceptTerms: { mutate: procedure() },
       identityVerification: {
         get: { query: procedure() },
         submit: { mutate: procedure() },

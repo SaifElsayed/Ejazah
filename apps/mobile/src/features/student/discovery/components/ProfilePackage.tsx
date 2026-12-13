@@ -1,26 +1,20 @@
 // T030 (FR-336, FR-337, ADR 0018 D1/D2): one active package on the teacher's profile (screens.md
-// §4): the subject and count with the track's badge, the session length, the track's remedy line,
-// then the total and the price per session, both computed by the server in `packages/money` and
-// drawn here in pounds. The remedy line is the phone's copy by track; the answer carries none. T044:
-// the package the student chose is drawn selected, and a press chooses it (screens.md §4).
+// §4): the subject and count with the track's badge, the session length, then the total and the
+// price per session, both computed by the server in `packages/money` and drawn here in pounds. T200:
+// no remedy line here; it is said once, at checkout. T044: the package the student chose is drawn
+// selected, and a press chooses it (screens.md §4).
 // 006:T019 (FR-704): a programme package is drawn as the programme's card (`ProgrammePackage`).
-import type { DiscoveryTeacherPackage, PackageTrack } from '@ijazah/contracts';
+import type { DiscoveryTeacherPackage } from '@ijazah/contracts';
 import { piasters } from '@ijazah/money';
 import { View } from 'react-native';
 
 import { Badge, Card, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
-import { type MessageKey, useLocale, useT } from '../../../../i18n';
+import { useLocale, useT } from '../../../../i18n';
 import { formatPounds } from '../../../../lib/formatters';
 import { useSubjectName } from '../../../../lib/subjects';
 import { ProgrammePackage } from '../../programme';
 import { TRACK_LABEL } from '../tracks';
-
-/** What a session that is not consumed becomes, by track (ADR 0018 D2). */
-const REMEDY_LINE: Readonly<Record<PackageTrack, MessageKey>> = {
-  recitation: 'student.teacherProfile.remedy.recitation',
-  ijazah_track: 'student.teacherProfile.remedy.ijazahTrack',
-};
 
 export function ProfilePackage({
   item,
@@ -71,9 +65,6 @@ export function ProfilePackage({
             {t('student.teacherProfile.minutesPerSession', {
               minutes: item.sessionDurationMinutes,
             })}
-          </Text>
-          <Text variant="caption" tone="muted">
-            {t(REMEDY_LINE[item.track])}
           </Text>
         </View>
         <View style={{ alignItems: 'flex-end', gap: tokens.space['1'] }}>

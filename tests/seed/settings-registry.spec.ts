@@ -113,6 +113,28 @@ describe('the settings registry (T002, R-410)', () => {
     expect(defaults).toStrictEqual(Object.fromEntries(seeded));
   });
 
+  // R1 T208 (SRS DEC-143): the Terms of 2026-12-12 are version `2026-12`, so T205 asks everyone on a
+  // new database; a seeded one keeps its value until an administrator changes it (ON CONFLICT DO
+  // NOTHING, R1's conflict check, item 1).
+  it('plants the Terms version 2026-12 by default, in the registry and the seed', () => {
+    expect(SETTINGS_REGISTRY['terms_version']?.default).toBe('2026-12');
+    expect(seeded.get('terms_version')).toBe('2026-12');
+  });
+
+  // R1 T205 as amended (SRS §3.14, FR-AUTH-11, DEC-143; the reviewer's refinements): the days
+  // between raising the Terms version and its taking effect, the notice mail's switch (on) and its
+  // daily cap, in the registry and the seed alike; the switch is 0 or 1, as `programme_enabled`.
+  it('plants the Terms notice: 14 days, its mail switched on, 50 mails a day', () => {
+    expect(SETTINGS_REGISTRY.terms_notice_days?.default).toBe(14);
+    expect(SETTINGS_REGISTRY.terms_notice_mail_enabled?.default).toBe(1);
+    expect(SETTINGS_REGISTRY.terms_notice_mail_daily_cap?.default).toBe(50);
+    expect(seeded.get('terms_notice_days')).toBe(14);
+    expect(seeded.get('terms_notice_mail_enabled')).toBe(1);
+    expect(seeded.get('terms_notice_mail_daily_cap')).toBe(50);
+    expect(settingRefusal('terms_notice_mail_enabled', 2)).toBe('invalid');
+    expect(settingRefusal('terms_notice_mail_enabled', 0)).toBeUndefined();
+  });
+
   it('parses every seed default under its schema, inside its bounds', () => {
     const refused = [...seeded].flatMap(([key, value]) => {
       const entry = SETTINGS_REGISTRY[key];
@@ -864,7 +886,10 @@ describe('B-MW’s fifteen settings (006:T037)', () => {
     expect(keys.slice(from + 1, from + 1 + fifteen.length)).toEqual(fifteen);
     // 006:T046 (rule d): + ijazah_book_again_enabled (148 + 1). 002:T149:
     // + rate_limit_address_admin_authentication (149 + 1). 004:T089: + chat_attachments_enabled (150 + 1).
-    expect(registryKeys).toHaveLength(151);
+    // 002:T194 (rule d): + otp_resend_wait_seconds (151 + 1). 002:T203: + otp_lockout_minutes (152 + 1).
+    // 002:T206 (rule d): + account_deletion_grace_days (153 + 1). 002:T205 as amended (rule d): + the
+    // Terms notice's three (154 + 3).
+    expect(registryKeys).toHaveLength(157);
   });
 });
 
@@ -913,8 +938,10 @@ describe('rate_limit_address_admin_authentication (002:T149)', () => {
       srsRow: 'Admin sign-in and second-factor rate limit (per client address, per window)',
     });
     expect(seeded.get(KEY)).toEqual({ limit: 30, window_seconds: 900 });
-    // 004:T089 (rule d): + chat_attachments_enabled (150 + 1).
-    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(151);
+    // 004:T089 (rule d): + chat_attachments_enabled (150 + 1). 002:T194: + otp_resend_wait_seconds (151 + 1).
+    // 002:T203 (rule d): + otp_lockout_minutes (152 + 1). 002:T206: + account_deletion_grace_days (153 + 1).
+    // 002:T205 as amended (rule d): + the Terms notice's three (154 + 3).
+    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(157);
   });
 
   it('takes another count and another window, and refuses a zero of either', () => {
@@ -957,5 +984,36 @@ describe('chat_attachments_enabled (004:T089)', () => {
   it('is planted right after ijazah_book_again_enabled', () => {
     const keys = [...seeded.keys()];
     expect(keys[keys.indexOf('ijazah_book_again_enabled') + 1]).toBe(KEY);
+  });
+});
+
+// 002:T206 (R1; SRS §3.14 «Account deletion grace», DEC-136, FR-AUTH-14, FR-AUTH-15): the days between
+// a confirmed deletion and its erasure, on the accounts page, 30 by default, planted last (153 → 154).
+describe('account_deletion_grace_days (002:T206)', () => {
+  const KEY = 'account_deletion_grace_days';
+
+  it('is days, on the accounts page, default 30, bound to its own §3.14 row', () => {
+    expect(SETTINGS_REGISTRY[KEY]).toMatchObject({
+      unit: 'days',
+      group: 'accounts',
+      default: 30,
+      bounds: { shape: 'number', value: { min: 1, minExclusive: false, max: null } },
+      srsRow:
+        'Account deletion grace (days; the account closed at once and erased at its end; a sign-in during it may cancel)',
+    });
+    expect(seeded.get(KEY)).toBe(30);
+  });
+
+  it('refuses 0, a negative and a fraction, and takes 1 and 90', () => {
+    expect(settingRefusal(KEY, 1)).toBeUndefined();
+    expect(settingRefusal(KEY, 90)).toBeUndefined();
+    expect(settingRefusal(KEY, 0)).not.toBeUndefined();
+    expect(settingRefusal(KEY, -1)).not.toBeUndefined();
+    expect(settingRefusal(KEY, 1.5)).toBe('invalid');
+  });
+
+  it('is planted right after otp_lockout_minutes', () => {
+    const keys = [...seeded.keys()];
+    expect(keys[keys.indexOf('otp_lockout_minutes') + 1]).toBe(KEY);
   });
 });

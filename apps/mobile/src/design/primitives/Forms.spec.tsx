@@ -1,8 +1,11 @@
 // T032: the form primitives (R-MOBILE-4/5/6): Field, Input, InputGroup, Otp, Upload and FileRow,
-// in both directions; the code cells read left to right in either.
+// in both directions; the code cells read left to right in either. T198 (ADR 0030 D1): the code
+// boxes' medium grey 1.5 edge and the active box's green 2; a focused field has one green border,
+// nothing around it; every field types in the loaded face (design/fonts.ts), as Text draws.
 import { describe, expect, it, jest } from '@jest/globals';
 import { fireEvent, screen } from '@testing-library/react-native';
 
+import { fontFamily } from '../fonts';
 import { tokens } from '../tokens';
 import { colour, inBothDirections, nodesOf, styleOf } from './__tests__/harness';
 import { Field, FileRow, Input, InputGroup, Otp, Upload } from './index';
@@ -175,20 +178,109 @@ describe('Otp', () => {
     );
   });
 
-  it('takes digits only, up to six, and marks every cell on error', async () => {
+  // R1 T203 (SRS DEC-135; FR-AUTH-1 as amended): the boxes never turn red. A wrong code is said in
+  // words under them; an old caller's `error` and a Field's error leave the edges as they are.
+  it('takes digits only, up to six, and never turns a cell red (T203)', async () => {
     const onChange = jest.fn();
+    const stale = { error: true } as object;
     await inBothDirections(
-      () => <Otp value="" onChange={onChange} error />,
+      () => (
+        <Field label="رمز التحقق" error="الرمز غير صحيح.">
+          <Otp value="12" onChange={onChange} {...stale} />
+        </Field>
+      ),
       async (rendered) => {
         await fireEvent.changeText(screen.getByTestId('otp-input'), '12a34567');
         const cells = nodesOf(rendered).filter(
           (node) => styleOf(node)['width'] === tokens.size['otp-width'],
         );
-        for (const cell of cells)
-          expect(styleOf(cell)['borderColor']).toBe(colour('light', 'danger'));
+        expect(cells).toHaveLength(6);
+        for (const cell of cells) {
+          expect(styleOf(cell)['borderColor']).not.toBe(colour('light', 'danger'));
+        }
+        expect(styleOf(cells[2] ?? { props: {} })['borderColor']).toBe(colour('light', 'primary'));
       },
     );
     expect(onChange).toHaveBeenLastCalledWith('123456');
+  });
+});
+
+describe('the new look (T198)', () => {
+  it('edges each code box medium grey at 1.5, the active one green at 2', async () => {
+    await inBothDirections(
+      () => <Otp value="12" onChange={() => undefined} />,
+      (rendered) => {
+        const cells = nodesOf(rendered).filter(
+          (node) => styleOf(node)['width'] === tokens.size['otp-width'],
+        );
+        for (const index of [0, 1, 3, 4, 5]) {
+          expect(styleOf(cells[index] ?? { props: {} })).toMatchObject({
+            borderWidth: tokens.borderWidth.code,
+            borderColor: colour('light', 'border-code'),
+          });
+        }
+        expect(styleOf(cells[2] ?? { props: {} })).toMatchObject({
+          borderWidth: tokens.borderWidth['code-active'],
+          borderColor: colour('light', 'primary'),
+        });
+      },
+    );
+  });
+
+  it('gives a focused field one green border and nothing around it', async () => {
+    await inBothDirections(
+      () => (
+        <>
+          <Input value="" onChangeText={() => undefined} placeholder="الاسم" />
+          <InputGroup value="" onChangeText={() => undefined} placeholder="ابحث" surface />
+        </>
+      ),
+      async (rendered) => {
+        const input = screen.getByPlaceholderText('الاسم');
+        await fireEvent(input, 'focus');
+        expect(styleOf(input)).toMatchObject({
+          borderWidth: tokens.borderWidth['field-focus'],
+          borderColor: colour('light', 'primary'),
+        });
+        expect(styleOf(input)['boxShadow']).toBeUndefined();
+        await fireEvent(screen.getByPlaceholderText('ابحث'), 'focus');
+        const group = nodesOf(rendered).find(
+          (node) => styleOf(node)['backgroundColor'] === colour('light', 'surface'),
+        );
+        expect(styleOf(group ?? { props: {} })).toMatchObject({
+          borderWidth: tokens.borderWidth['field-focus'],
+          borderColor: colour('light', 'primary'),
+        });
+        expect(styleOf(group ?? { props: {} })['boxShadow']).toBeUndefined();
+      },
+    );
+  });
+
+  it('types in the loaded face: Arabic in Arabic, Latin in English, an address and the code in Latin', async () => {
+    await inBothDirections(
+      () => (
+        <>
+          <Input value="" onChangeText={() => undefined} placeholder="الاسم" />
+          <Input
+            value=""
+            onChangeText={() => undefined}
+            placeholder="البريد"
+            keyboard="email"
+            ltr
+          />
+          <InputGroup value="" onChangeText={() => undefined} placeholder="ابحث" />
+          <Otp value="" onChange={() => undefined} />
+        </>
+      ),
+      (_rendered, direction) => {
+        const face = fontFamily(direction === 'rtl' ? 'arabic' : 'latin', 'regular');
+        const latin = fontFamily('latin', 'regular');
+        expect(styleOf(screen.getByPlaceholderText('الاسم'))['fontFamily']).toBe(face);
+        expect(styleOf(screen.getByPlaceholderText('ابحث'))['fontFamily']).toBe(face);
+        expect(styleOf(screen.getByPlaceholderText('البريد'))['fontFamily']).toBe(latin);
+        expect(styleOf(screen.getByTestId('otp-input'))['fontFamily']).toBe(latin);
+      },
+    );
   });
 });
 

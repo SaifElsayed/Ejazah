@@ -11,18 +11,33 @@
 // nonce or the token is UNAUTHENTICATED, one answer.
 //
 // THE OUTCOME. An identity already linked to a live account signs in: a session and its landing. A
-// new identity whose verified email belongs to an account is refused with that account's method,
-// never signed in to or merged (FR-123). Any other new identity gets an onboarding token with the
+// new identity whose verified email belongs to an account is R1 T207's (below). Any other new
+// identity gets an onboarding token with the
 // prefill; for Apple the authorization code is exchanged at once and the refresh token rides inside
 // the token, encrypted (TN3194, ADR 0015 D3). Nothing is written before onboarding completes. A new
 // identity whose subject, or whose verified email, a banned person's deleted account left (T097,
 // FR-155) is refused after the token and before Apple's exchange: ACCOUNT_RESTRICTED, no detail, no
 // token.
+//
+// AN ADDRESS IN USE (R1 T207; SRS DEC-138, FR-AUTH-13 as amended; ADR 0012 D3 as amended). No answer
+// names how an address signs in. A Google identity whose verified email belongs to a password account
+// is linked to it and signs in: one transaction locks the account's row, reads it again under the
+// lock (live, the same address, a password still set; 003:T005's rules), adds the identity with
+// `ON CONFLICT DO NOTHING` on `(provider, provider_subject)`, and issues the session. The row this
+// link wrote is mailed to the account after the commit, never awaited (F1, the owner's «أ: يتبعت
+// إيميل» of 2026-12-13), and logged by its ids. Two sign-ins of one new identity link it once, the
+// second finding the row and signing in unmailed; an account deleted while the link waited is not
+// linked. Apple never links, and an address of a provider account or of an account the lock found
+// changed answers the wrong password's SIGN_IN_FAILED, logged by the account's id. An unverified
+// address is never read (above), so it links nothing and goes to onboarding as any new identity.
 import { addMinutes } from '@ijazah/time';
 import { z } from 'zod';
 
+import { transactionsOver } from '../../platform/db/transaction.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import { generateSecretToken } from '../../platform/guards/identifiers.js';
+import type { Logger } from '../../platform/logging/logger.js';
+import type { EmailPort, Mail } from '../../platform/ports/email/email.port.js';
 import {
   IdentityTokenError,
   type ProviderIdentity,
@@ -30,10 +45,12 @@ import {
 } from '../../platform/ports/sign-in/sign-in.port.js';
 import type { SingleUseMarks } from '../../platform/redis/single-use-marks.js';
 import { BannedIdentifiers } from './banned-identifiers.js';
-import { AccountsRepository } from './identity.repository.js';
+import { type AccountByEmail, AccountsRepository } from './identity.repository.js';
+import { renderGoogleLinkedMail } from './mail/account-mail.js';
 import type { OnboardingService } from './onboarding.service.js';
-import { normalizeEmail } from './one-time-codes.js';
+import { normalizeEmail, type WarningLog } from './one-time-codes.js';
 import type { IdentityDependencies, Landing, SessionService } from './session.service.js';
+import { lockAccount } from './standing.repository.js';
 
 export const PROVIDER_NONCE_TTL_SETTING = 'provider_nonce_ttl_minutes';
 
@@ -42,7 +59,15 @@ export interface SignInDependencies extends IdentityDependencies {
   readonly signIn: SignInPort;
   readonly onboarding: Pick<OnboardingService, 'mint'>;
   readonly sessions: Pick<SessionService, 'issue' | 'landing'>;
+  /** R1 T207: the link's mail (F1). */
+  readonly email: EmailPort;
+  /** R1 T207: the link and the refusal of an address in use, by ids; a mail's failure. */
+  readonly log: WarningLog & Pick<Logger, 'info'>;
+  /** R1 T207: the support address the link's mail names, when the process has one. */
+  readonly supportEmail?: string | undefined;
 }
+
+type SessionOutcome = Extract<ProviderSignInOutcome, { readonly outcome: 'session' }>;
 
 /** `auth.signInWithProvider`'s input (packages/contracts, `signInWithProviderInput`). */
 export interface ProviderSignIn {
@@ -73,15 +98,20 @@ export type ProviderSignInOutcome =
 const refused = (cause?: unknown) =>
   new DomainError('UNAUTHENTICATED', undefined, cause === undefined ? {} : { cause });
 
+/** R1 T207: an address in use answers as a wrong password does, naming no method. */
+const signInFailed = () => new DomainError('SIGN_IN_FAILED');
+
 export class SignInService {
   readonly #accounts: AccountsRepository;
   readonly #banned: BannedIdentifiers;
   readonly #dependencies: SignInDependencies;
   readonly #now: () => Date;
+  readonly #transactions;
 
   constructor(dependencies: SignInDependencies) {
     this.#dependencies = dependencies;
     this.#accounts = new AccountsRepository(dependencies.database);
+    this.#transactions = transactionsOver(dependencies.database);
     this.#banned = new BannedIdentifiers(dependencies);
     this.#now = dependencies.now ?? (() => new Date());
   }
@@ -120,11 +150,7 @@ export class SignInService {
     });
     if (email !== null) {
       const owner = await this.#accounts.findByEmail(email);
-      if (owner !== null) {
-        throw new DomainError('EMAIL_IN_USE_BY_OTHER_METHOD', undefined, {
-          details: [{ path: 'email', code: owner.method }],
-        });
-      }
+      if (owner !== null) return this.#signInOver(owner, proven, email);
     }
     const grant =
       proven.provider === 'apple' && input.authorizationCode !== undefined
@@ -153,6 +179,61 @@ export class SignInService {
         ...(proven.displayName === null ? {} : { displayName: proven.displayName }),
       },
     };
+  }
+
+  /** R1 T207: a Google identity linked to the password account of its address; else refused. */
+  async #signInOver(
+    owner: AccountByEmail,
+    proven: ProviderIdentity,
+    email: string,
+  ): Promise<SessionOutcome> {
+    const { log, sessions } = this.#dependencies;
+    if (proven.provider !== 'google' || owner.passwordHash === null) {
+      throw this.#addressInUse(owner.userId);
+    }
+    const linked = await this.#transactions.run(async (tx) => {
+      await lockAccount(tx, owner.userId);
+      const target = await this.#accounts.readLinkTarget(tx, owner.userId);
+      if (target?.email == null || target.passwordHash === null) return null;
+      if (normalizeEmail(target.email) !== email) return null;
+      const identity = await this.#accounts.addIdentity(tx, {
+        userId: owner.userId,
+        provider: 'google',
+        subject: proven.subject,
+      });
+      if (identity.userId !== owner.userId) return null;
+      const tokens = await sessions.issue(owner.userId, tx);
+      const landing = await sessions.landing(owner.userId, tx);
+      return { identity, session: { outcome: 'session', ...tokens, landing } as const };
+    });
+    if (linked === null) throw this.#addressInUse(owner.userId);
+    if (linked.identity.added) {
+      log.info(
+        { userId: owner.userId, identityId: linked.identity.id, reason: 'google_linked' },
+        'A Google identity was linked to a password account',
+      );
+      this.#mail({ to: email, ...renderGoogleLinkedMail(this.#dependencies.supportEmail) });
+    }
+    return linked.session;
+  }
+
+  /** R1 T207: the refusal of an address in use, logged by the account's id only. */
+  #addressInUse(userId: string): DomainError {
+    this.#dependencies.log.info(
+      { userId, reason: 'address_in_use' },
+      'A provider sign-in on an address in use was refused',
+    );
+    return signInFailed();
+  }
+
+  /** The link's mail, after the commit and never awaited: a failure is logged, never answered. */
+  #mail(mail: Mail): void {
+    void this.#dependencies.email.deliver(mail).catch((error: unknown) => {
+      this.#dependencies.log.warn(
+        { err: error instanceof Error ? error.name : 'unknown', kind: 'google_linked' },
+        'An account mail could not be delivered',
+      );
+    });
   }
 
   async #takeNonce(nonce: string): Promise<boolean> {

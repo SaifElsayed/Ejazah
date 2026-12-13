@@ -9,6 +9,10 @@
 // how the account signs in and a teacher's profile standing, and the four settings a person changes.
 // The device's time zone is written only where `timezone_overridden_at` is null, in the same
 // statement, so a zone chosen by hand at the same moment is never overwritten (FR-AUTH-10).
+//
+// R1 T205 (SRS DEC-135, DEC-143; FR-AUTH-11 as amended): `readOwn` says, in the same statement,
+// whether the person accepted the Terms' version in force, and `recordTermsAcceptance` writes an
+// acceptance as onboarding does (`identity.repository.ts`): the version and the instant.
 import type { Database, Transaction } from '../../platform/db/prisma.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 
@@ -29,6 +33,10 @@ export interface OwnAccountRow {
   readonly createdAt: Date;
   readonly role: 'student' | 'teacher' | undefined;
   readonly providers: readonly ('google' | 'apple')[];
+  /** R1 T205: whether an acceptance of the version `readOwn` was asked about exists. */
+  readonly acceptedTerms: boolean;
+  /** R1 T206: the pending deletion's instant; null when none is pending. */
+  readonly deletionRequestedAt: Date | null;
   /** The teacher's profile standing; null before the application exists. */
   readonly profile: {
     readonly verificationStatus:
@@ -64,8 +72,11 @@ export class UsersRepository {
     }
   }
 
-  /** The caller's own account as `me` answers it, or null when it no longer exists. */
-  async readOwn(userId: string): Promise<OwnAccountRow | null> {
+  /**
+   * The caller's own account as `me` answers it, or null when it no longer exists; with whether
+   * the person accepted `termsVersion` (R1 T205), one row read by its foreign key's index.
+   */
+  async readOwn(userId: string, termsVersion: string): Promise<OwnAccountRow | null> {
     const user = await this.#database.user.findUnique({
       where: { id: userId },
       select: {
@@ -80,8 +91,10 @@ export class UsersRepository {
         timezone: true,
         accountStatus: true,
         createdAt: true,
+        deletionRequestedAt: true,
         roles: { select: { role: true } },
         authIdentities: { select: { provider: true } },
+        termsAcceptances: { where: { termsVersion }, select: { id: true }, take: 1 },
         teacherProfile: {
           select: {
             verificationStatus: true,
@@ -94,11 +107,12 @@ export class UsersRepository {
       },
     });
     if (user === null) return null;
-    const { roles, authIdentities, teacherProfile, ...account } = user;
+    const { roles, authIdentities, termsAcceptances, teacherProfile, ...account } = user;
     return {
       ...account,
       role: roles[0]?.role,
       providers: authIdentities.map(({ provider }) => provider),
+      acceptedTerms: termsAcceptances.length > 0,
       profile: teacherProfile,
     };
   }
@@ -135,6 +149,29 @@ export class UsersRepository {
       data: { timezone },
     });
   }
+}
+
+/**
+ * R1 T205: records that `userId` accepted `termsVersion` at `acceptedAt`, unless an acceptance of
+ * that version is already there; whether it wrote one. A row is never updated (ERD §2). Two
+ * acceptances sent at the same moment may both find none and both write: each is then a true
+ * record of an acceptance, and nothing counts them, so no lock is taken.
+ */
+export async function recordTermsAcceptance(
+  client: Pick<Database, 'termsAcceptance'>,
+  acceptance: { readonly userId: string; readonly termsVersion: string; readonly acceptedAt: Date },
+): Promise<boolean> {
+  const { userId, termsVersion, acceptedAt } = acceptance;
+  const held = await client.termsAcceptance.findFirst({
+    where: { userId, termsVersion },
+    select: { id: true },
+  });
+  if (held !== null) return false;
+  await client.termsAcceptance.create({
+    data: { userId, termsVersion, acceptedAt },
+    select: { id: true },
+  });
+  return true;
 }
 
 /**
@@ -294,7 +331,11 @@ export async function userDirectoryPage(
  * A user's record as the user directory reads it (T058 of specs/004-sessions, SRS FR-ADMIN-4): the
  * name (null once deleted), email, sign-up instant, gender, date of birth, role, account status, and
  * a teacher profile's bio, qualification summary and verification status. The date of birth is for
- * the minor flag the caller derives alone, never answered further (PDPL; R-DB-4).
+ * the minor flag the caller derives alone, never answered further (PDPL; R-DB-4). R1 T205 (the
+ * owner's «موافق» on T205 Q2 (a)): each Terms acceptance, its version and its instant, newest first;
+ * one row per version accepted (`recordTermsAcceptance` writes a version once), so the list stays
+ * as short as the versions ever published. R1 T206 (SRS DEC-136): the pending deletion's instant,
+ * for the administrator's view of it; an erased row's is not pending, so it reads null.
  */
 export interface UserRecordRow {
   readonly id: string;
@@ -312,6 +353,26 @@ export interface UserRecordRow {
     readonly verificationStatus:
       'pending' | 'approved' | 'rejected' | 'suspended' | 'banned' | 'revoked';
   } | null;
+  readonly termsAcceptances: readonly {
+    readonly termsVersion: string;
+    readonly acceptedAt: Date;
+  }[];
+  /** R1 T206: the instant a live account's owner confirmed its deletion; null for none, or erased. */
+  readonly deletionRequestedAt: Date | null;
+  /**
+   * R1 T205 as amended (the reviewer's refinements (2) of 2026-12-13): the Terms notice last mailed,
+   * its version and its instant (`terms_notice_version`, `terms_notice_mailed_at`); null for none.
+   */
+  readonly termsNotice: { readonly version: string; readonly mailedAt: Date } | null;
+  /**
+   * R1 T207 (SRS DEC-138; the owner's Q4 of 2026-12-13): each linked sign-in, its id, its provider
+   * and the instant it was linked, oldest first (`auth_identities`, by its `user_id` index).
+   */
+  readonly signInIdentities: readonly {
+    readonly identityId: string;
+    readonly provider: 'google' | 'apple';
+    readonly linkedAt: Date;
+  }[];
 }
 
 /**
@@ -337,13 +398,46 @@ export async function userRecordOf(
       teacherProfile: {
         select: { bio: true, qualificationSummary: true, verificationStatus: true },
       },
+      termsAcceptances: {
+        select: { termsVersion: true, acceptedAt: true },
+        orderBy: [{ acceptedAt: 'desc' }, { id: 'desc' }],
+      },
+      deletionRequestedAt: true,
+      // R1 T205 as amended: the Terms notice mailed.
+      termsNoticeVersion: true,
+      termsNoticeMailedAt: true,
+      // R1 T207: each linked sign-in, oldest first.
+      authIdentities: {
+        select: { id: true, provider: true, createdAt: true },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      },
     },
   });
   if (user === null) return null;
-  const { deletedAt, displayName, roles, teacherProfile, ...account } = user;
+  const {
+    deletedAt,
+    deletionRequestedAt,
+    displayName,
+    roles,
+    teacherProfile,
+    termsNoticeVersion,
+    termsNoticeMailedAt,
+    authIdentities,
+    ...account
+  } = user;
   return {
     ...account,
+    signInIdentities: authIdentities.map(({ id, provider, createdAt }) => ({
+      identityId: id,
+      provider,
+      linkedAt: createdAt,
+    })),
+    termsNotice:
+      termsNoticeVersion === null || termsNoticeMailedAt === null
+        ? null
+        : { version: termsNoticeVersion, mailedAt: termsNoticeMailedAt },
     displayName: deletedAt === null ? displayName : null,
+    deletionRequestedAt: deletedAt === null ? deletionRequestedAt : null,
     deleted: deletedAt !== null,
     role: roles[0]?.role ?? null,
     teacherProfile:

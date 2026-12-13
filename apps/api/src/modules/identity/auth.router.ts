@@ -14,9 +14,16 @@
 // budget: the sign-ins (`email.signIn`, `email.resetPassword`, `signInWithProvider`) and the nonce
 // under `rate_limit_address_authentication`, the code requests under
 // `rate_limit_address_one_time_code`; one counter per address per key, across its paths.
+//
+// R1 T202 (SRS FR-AUTH-6 as amended, DEC-135): the reset in two steps beside the one call, which
+// stays for old builds. `email.verifyResetCode` counts as `email.verifySignUpCode` does, the
+// address alone; `email.setNewPassword` counts as `email.resetPassword` does, the client address
+// and the budget first, and then, its input naming no address, the SHA-256 of its permit, as
+// `refresh` counts its token's.
 import {
   emailSignInInput,
   emptyInput,
+  oneTimeCodeRequestOutput,
   providerNonceOutput,
   refreshInput,
   refreshOutput,
@@ -24,8 +31,11 @@ import {
   requestSignUpCodeInput,
   resetPasswordInput,
   sessionOutput,
+  setNewPasswordInput,
   signInWithProviderInput,
   signInWithProviderOutput,
+  verifyResetCodeInput,
+  verifyResetCodeOutput,
   verifySignUpCodeInput,
   verifySignUpCodeOutput,
 } from '@ijazah/contracts';
@@ -64,16 +74,16 @@ const byAddress = ({ input }: { readonly input: { readonly email: string } }) =>
 const email = createAppRouter({
   requestSignUpCode: publicProcedure({
     input: requestSignUpCodeInput,
-    output: z.void(),
+    output: oneTimeCodeRequestOutput,
     rateLimit: {
       key: oneTimeCode,
       budget: oneTimeCodeBudget,
       addressKey: addressOneTimeCode,
       subjectOf: byAddress,
     },
-  }).mutation(async ({ ctx, input }) => {
-    await ctx.services.identity.emailAuth.requestSignUpCode(input.email, input.password);
-  }),
+  }).mutation(({ ctx, input }) =>
+    ctx.services.identity.emailAuth.requestSignUpCode(input.email, input.password),
+  ),
 
   verifySignUpCode: publicProcedure({
     input: verifySignUpCodeInput,
@@ -98,16 +108,16 @@ const email = createAppRouter({
 
   requestPasswordReset: publicProcedure({
     input: requestPasswordResetInput,
-    output: z.void(),
+    output: oneTimeCodeRequestOutput,
     rateLimit: {
       key: oneTimeCode,
       budget: oneTimeCodeBudget,
       addressKey: addressOneTimeCode,
       subjectOf: byAddress,
     },
-  }).mutation(async ({ ctx, input }) => {
-    await ctx.services.identity.emailAuth.requestPasswordReset(input.email);
-  }),
+  }).mutation(({ ctx, input }) =>
+    ctx.services.identity.emailAuth.requestPasswordReset(input.email),
+  ),
 
   resetPassword: publicProcedure({
     input: resetPasswordInput,
@@ -120,6 +130,27 @@ const email = createAppRouter({
     },
   }).mutation(({ ctx, input }) =>
     ctx.services.identity.emailAuth.resetPassword(input.email, input.code, input.newPassword),
+  ),
+
+  verifyResetCode: publicProcedure({
+    input: verifyResetCodeInput,
+    output: verifyResetCodeOutput,
+    rateLimit: { key: oneTimeCode, subjectOf: byAddress },
+  }).mutation(({ ctx, input }) =>
+    ctx.services.identity.emailAuth.verifyResetCode(input.email, input.code),
+  ),
+
+  setNewPassword: publicProcedure({
+    input: setNewPasswordInput,
+    output: sessionOutput,
+    rateLimit: {
+      key: authentication,
+      budget: authenticationBudget,
+      addressKey: addressAuthentication,
+      subjectOf: ({ input }) => hashLookupToken(input.resetToken),
+    },
+  }).mutation(({ ctx, input }) =>
+    ctx.services.identity.emailAuth.setNewPassword(input.resetToken, input.newPassword),
   ),
 });
 

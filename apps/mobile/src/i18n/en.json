@@ -1,6 +1,19 @@
 {
   "account": {
+    "deletionPending": {
+      "title": "Your account will be deleted on {date}",
+      "lede": "You asked to delete your account. To keep it, cancel the deletion.",
+      "cancel": "Cancel deletion",
+      "signOut": "Sign out"
+    },
     "delete": {
+      "grace": {
+        "closes": "Your account closes now, and is deleted for good when the deletion period ends.",
+        "cancelBefore": "If you change your mind, sign in before the period ends and choose “Cancel deletion”.",
+        "reauthHint": "We will ask you to sign in again to confirm.",
+        "sheetTitle": "Delete your account?",
+        "sheetText": "Your account closes now. You can cancel the deletion by signing in before the period ends."
+      },
       "cancel": "Cancel",
       "confirmLabel": "Type “delete” to confirm",
       "confirmWord": "delete",
@@ -37,7 +50,9 @@
       },
       "refused": {
         "activeEnrollments": "You cannot delete your account now because you have ongoing enrollments. You can delete it once they end, or contact support to end them.",
-        "pendingIjazahRequests": "You cannot delete your account now because you have ijazah requests still in progress. You can delete it once Administration has finished them, or contact support."
+        "activeEnrollmentsCount": "You cannot delete your account now. You have {count, plural, one {# ongoing enrollment. You can delete it once it ends, or contact support to end it.} other {# ongoing enrollments. You can delete it once they end, or contact support to end them.}}",
+        "pendingIjazahRequests": "You cannot delete your account now because you have ijazah requests still in progress. You can delete it once Administration has finished them, or contact support.",
+        "pendingIjazahRequestsCount": "You cannot delete your account now. You have {count, plural, one {# ijazah request still in progress. You can delete it once Administration has finished it, or contact support.} other {# ijazah requests still in progress. You can delete it once Administration has finished them, or contact support.}}"
       }
     },
     "deleteAccount": "Delete account",
@@ -50,6 +65,16 @@
     "languages": {
       "ar": "العربية",
       "en": "English"
+    },
+    "languageChoice": {
+      "device": "Device language",
+      "note": "“Device language” follows your phone’s language; if it isn’t supported, the app is shown in English."
+    },
+    "appearance": {
+      "title": "Appearance",
+      "device": "Same as device",
+      "light": "Light",
+      "dark": "Dark"
     },
     "memberSince": "{gender, select, female {Student} other {Student}} · since {date}",
     "notifications": "Notifications",
@@ -96,6 +121,13 @@
       "title": "Sign out?"
     },
     "terms": "Terms and conditions",
+    "termsNotice": {
+      "agree": "I agree",
+      "lede": "A summary of what changes opens the Terms page. The new version takes effect on {date}; continuing to use the app after that day means you accept it.",
+      "ledeNoDate": "A summary of what changes opens the Terms page. Continuing to use the app once the new version takes effect means you accept it.",
+      "read": "Read the full Terms",
+      "title": "We have updated the Terms and Conditions"
+    },
     "timeZone": "Time zone",
     "timeZoneFromDevice": "{city} · from the device",
     "title": "Account",
@@ -139,6 +171,10 @@
     "banned": {
       "backToStart": "Back to the start"
     },
+    "code": {
+      "waitNew": "You can ask for a new code in {time}",
+      "wrong": "The code is incorrect."
+    },
     "emailSignIn": {
       "a11y": {
         "showPassword": "Show password"
@@ -167,10 +203,11 @@
     },
     "forgotPassword": {
       "lede": "We will send a code to your email so you can choose a new password.",
-      "otherMethod": "Sign in another way",
       "sendCode": "Send code",
-      "sentAny": "If the address is registered with a password, the code has been sent.",
       "title": "Forgot your password"
+    },
+    "newPassword": {
+      "lede": "Choose a new password for your account."
     },
     "otp": {
       "a11y": {
@@ -184,7 +221,6 @@
       "changeEmail": "Change email",
       "code": "Code",
       "confirm": "Confirm",
-      "invalid": "The code is wrong or has expired.",
       "lede": "We sent a code to {email}",
       "resend": "Resend",
       "resendIn": "Resend in {time}",
@@ -195,22 +231,16 @@
       "mismatch": "The passwords do not match",
       "weak": "This password is common and known. Choose another."
     },
+    "resetCode": {
+      "askNew": "Ask for a new code to change your password.",
+      "lede": "If {email} is registered with a password, the code has been sent.",
+      "title": "Recovery code",
+      "verify": "Verify"
+    },
     "resetPassword": {
       "code": "Verification code",
-      "lede": "We sent a code to {email}",
-      "resendIn": "Resend in {time}",
       "save": "Save password",
       "title": "New password"
-    },
-    "signInConflict": {
-      "bodyApple": "{email} is registered with an Apple account. Sign in with it.",
-      "bodyAppleOnIphone": "{email} is registered with an Apple account. Sign in with it on an iPhone.",
-      "bodyEmailPassword": "{email} is registered with email and password. Sign in with them.",
-      "bodyGoogle": "{email} is registered with a Google account. Sign in with it.",
-      "signInApple": "Sign in with Apple",
-      "signInEmailPassword": "Sign in with email and password",
-      "signInGoogle": "Sign in with Google",
-      "title": "This email already has an account"
     },
     "welcome": {
       "apple": "Continue with Apple",
@@ -382,7 +412,7 @@
     },
     "role": {
       "student": "Student",
-      "teacher": "Teacher"
+      "teacher": "{gender, select, female {Teacher} other {Teacher}}"
     },
     "sessions": "{count, plural, one {# session} other {# sessions}}",
     "state": {
@@ -439,7 +469,7 @@
       "label": "Test version"
     },
     "packageEditor": {
-      "teacherShare": "You receive EGP {amount} of this price ({percent}%)",
+      "teacherShare": "You receive EGP {amount} of this price",
       "averagePrice": "Other teachers average EGP {amount} a session on this track and length"
     },
     "dues": {
@@ -569,7 +599,7 @@
         "title": "Cancellation request"
       },
       "payment_confirmed": {
-        "body": "The payment gateway confirmed your payment. Open the app to see your enrollment.",
+        "body": "Your payment is confirmed. Open the app to see your enrollment.",
         "title": "Payment confirmed"
       },
       "payment_expired": {
@@ -632,17 +662,16 @@
     },
     "notifications": {
       "allow": "Allow",
-      "lede": "We only send a notification when it matters to you.",
+      "lede": "We only send a notification when it matters to you: your sessions, your payments, and the requests waiting for your reply.",
       "notNow": "Not now",
-      "reasonIjazah": "Your ijazah being issued",
       "reasonPayment": "The result of a payment",
       "reasonReminder": "A reminder before each session",
+      "reasonMoveRequests": "Requests to change a time, and the replies to them",
       "teacher": {
-        "reasonApplication": "Your application’s outcome",
-        "reasonBookings": "New bookings and cancellation requests",
-        "reasonReminder": "A reminder before each session"
+        "reasonReminder": "A reminder before each session",
+        "reasonMoveRequests": "Requests to change a time, and the replies to them"
       },
-      "title": "Never miss a session"
+      "title": "Don’t miss a thing"
     },
     "privacy": {
       "title": "Privacy Policy"
@@ -666,6 +695,7 @@
       "timeZoneFromDevice": "{city} · from the device",
       "title": "Your details"
     },
+    "restart": "Could not complete the sign-up. Start again.",
     "role": {
       "a11y": {
         "role": "Role"
@@ -1099,7 +1129,7 @@
     "ijazah": {
       "issued": "Issued",
       "pending": "Under review",
-      "rejected": "Rejected",
+      "rejected": "Not approved",
       "revoked": "Revoked"
     },
     "package": {
@@ -1229,8 +1259,8 @@
       "firstSession": "First session",
       "lastSession": "Last session",
       "note": {
-        "gateway": "You choose the payment method on the payment gateway's page; the platform does not store your card details.",
-        "recitation": "Recitation package: if the teacher misses a session, it is made up with a make-up session, with no refund."
+        "gateway": "You choose the payment method on the payment page; we do not store your card details.",
+        "remedy": "If the teacher misses a session, it is made up with a make-up session."
       },
       "orderNumber": "Order number",
       "package": "Package",
@@ -1285,7 +1315,7 @@
     },
     "checkoutProcessing": {
       "delayed": {
-        "inApp": "When the payment gateway confirms your payment, your enrollment shows as confirmed under Enrollments.",
+        "inApp": "When your payment is confirmed, your enrollment shows as confirmed under Enrollments.",
         "text": "You will get a notification when it completes.",
         "title": "The payment is taking a little longer"
       },
@@ -1458,8 +1488,8 @@
       "confirming": {
         "checkAgain": "Check again",
         "support": "Support",
-        "text": "If you paid, your enrollment is confirmed once the gateway reports it, and it will appear here.",
-        "title": "The payment gateway has not reported your payment yet"
+        "text": "If you paid, your enrollment is confirmed once the payment confirmation reaches us, and it will appear here.",
+        "title": "Your payment’s confirmation has not reached us yet"
       },
       "empty": {
         "action": "Explore teachers",
@@ -1526,7 +1556,6 @@
       "legend": "Compensation",
       "makeup": "Make-up session",
       "proposed": "Proposed: {date} {time}",
-      "refund": "Refund of the session · {amount}",
       "refundRequested": {
         "text": "The administration decides it and lets you know.",
         "title": "Refund requested"
@@ -1688,10 +1717,6 @@
       "pricePerSession": "{price} per session",
       "qualification": "Qualification",
       "ratingOf": "{rating} from {count, plural, one {# review} other {# reviews}}",
-      "remedy": {
-        "ijazahTrack": "If the teacher is absent, you get a make-up session, with no refund",
-        "recitation": "If the teacher is absent, it is made up with a make-up session, with no refund"
-      },
       "report": "Report",
       "reviewLine": "{rating} · {date}",
       "reviews": "Reviews",
@@ -1832,28 +1857,28 @@
       "a11y": {
         "editSlot": "Edit the {day} {time} slot",
         "editSlotBooked": "Edit the {day} {time} slot, booked",
-        "editSlotDisabled": "Edit the {day} {time} slot, disabled"
+        "editSlotDisabled": "Edit the {day} {time} slot, closed to booking"
       },
       "addSlot": "Slot",
       "daysSeparator": ", ",
       "disableSheet": {
         "bookedLine": "Booked: {student} · {subject} · until {date}",
-        "confirm": "Disable slot",
+        "confirm": "Stop booking",
         "contextLine": "{day} · {time} · {minutes} minutes · your time zone: {city}",
         "text": "It is no longer offered for new bookings. Sessions booked on it keep their times until {student}'s enrollment ends on {date}, and you can enable it whenever you wish.",
         "textBooked": "It is no longer offered for new bookings. Sessions booked on it keep their times, and you can enable it whenever you wish.",
         "textMany": "It is no longer offered for new bookings. Sessions already booked on it keep their times until the last enrollment ends on {date}, and you can enable it whenever you like.",
-        "title": "Disable the {day} {time} slot?"
+        "title": "Stop booking on the {day} {time} slot?"
       },
       "editor": {
         "day": "Day",
-        "disable": "Disable slot",
+        "disable": "Stop booking on this slot",
         "disableNote": "Sessions already booked on this slot stay as they are.",
         "duration": "Length",
         "durationOption": "{minutes} min",
         "enable": "Enable the slot",
         "error": {
-          "inUse": "The day, the time and the length do not change while the slot is booked. Disable it and add a new slot.",
+          "inUse": "The day, the time and the length do not change while the slot is booked. Stop booking on it and add a new slot.",
           "overlap": "This slot overlaps another of your slots."
         },
         "newTitle": "New slot",
@@ -1868,14 +1893,14 @@
       },
       "legend": {
         "booked": "Booked",
-        "disabled": "Disabled",
+        "disabled": "Closed to booking",
         "free": "Free"
       },
       "lockedBanner": "Your slots will not be visible to students until the payout account is verified",
       "noSlotsOn": "{days}: no slots",
       "slot": "{time} · {minutes} min",
       "subtitle": "Your time zone: {city} · repeats every week",
-      "title": "Slots",
+      "title": "My slots",
       "unpublished": "Not published"
     },
     "cancel": {
@@ -2012,8 +2037,6 @@
       },
       "noShowWarning": "Another absence ends this enrollment and opens a compensation case for the student.",
       "notReviewed": "The student has not reviewed this enrollment yet.",
-      "payout": "Paid EGP {paid} · gateway fee {fee} · you receive EGP {net}",
-      "payoutEnded": "Paid EGP {paid} · gateway fee {fee} · you received EGP {net}",
       "requestCancel": "Request a session cancellation",
       "schedule": "Every {day} {time} ({city}) · until {endDate}",
       "scheduleEnded": "Was every {day} {time} · from {startDate} to {endDate}",
@@ -2036,7 +2059,7 @@
         "teacherNoShow": "Teacher absent",
         "upcoming": "Upcoming"
       },
-      "title": "Enrollment"
+      "title": "Enrollment details"
     },
     "ijazahRequest": {
       "a11y": {
@@ -2145,12 +2168,12 @@
       "activate": "Activate",
       "activeEnrollments": "Ongoing enrollments",
       "activeGroup": "Active {count}",
-      "deactivate": "Pause",
+      "deactivate": "Hide",
       "deactivateSheet": {
-        "confirm": "Pause the package",
+        "confirm": "Hide the package from new students",
         "contextLine": "EGP {amount} · {count, plural, one {# ongoing enrollment} other {# ongoing enrollments}}",
         "text": "It disappears from your profile so no new student can buy it. The {count} ongoing enrollments continue as they are, and you can activate it whenever you wish.",
-        "title": "Pause the package “{package}”?",
+        "title": "Hide the package “{package}” from new students?",
         "textNoEnrollments": "It disappears from your profile so no new student can buy it, and you can activate it whenever you wish."
       },
       "editor": {
@@ -2189,10 +2212,10 @@
       },
       "lockedBanner": "Your packages will not be visible to students until the payout account is verified",
       "new": "New package",
-      "pausedGroup": "Paused {count}",
+      "pausedGroup": "Hidden {count}",
       "perSession": "Per session",
       "price": "Price",
-      "title": "Packages",
+      "title": "My packages",
       "creationOff": {
         "recitation": "Creating new packages or reactivating a paused package in the recitation track is paused for now.",
         "ijazah": "Creating new packages or reactivating a paused package in the ijazah track is paused for now."
@@ -2202,13 +2225,13 @@
       "honest": {
         "setupVerifying": "The result shows here when verification ends.",
         "setupNote": "You will not be visible to students until it is verified.",
-        "verifiedLede": "The payment gateway verified your payout account."
+        "verifiedLede": "Your payout account is verified."
       },
       "rejected": {
-        "heading": "The payment gateway could not verify your account",
+        "heading": "Your account could not be verified",
         "lede": "You are still not visible to students.",
         "reasonLabel": "Reason",
-        "reasonNone": "The payment gateway gave no reason.",
+        "reasonNone": "No reason was given.",
         "supportNote": "If it is rejected again, write to the support team: {email}",
         "tipName": "Use an account in your name as it appears on your ID card.",
         "tipNumber": "Check the account number and the bank name before submitting.",
@@ -2225,7 +2248,7 @@
         "verifyingTitle": "We are verifying your new account"
       },
       "start": {
-        "continueToGateway": "Continue to the payment gateway",
+        "continueToGateway": "Continue",
         "heading": "Where should your payments go?",
         "lede": "The price of your packages reaches you directly.",
         "title": "Payout account"
@@ -2322,7 +2345,7 @@
       },
       "cancelRequestFromStudent": "Cancellation request from the student",
       "empty": {
-        "packages": "Packages",
+        "packages": "My packages",
         "text": "Every student who books one of your packages appears here.",
         "title": "No students yet"
       },
@@ -2343,8 +2366,8 @@
       "sessionToday": "Session {n} of {total} · today {time}",
       "tabs": {
         "a11y": "Enrollment status",
-        "active": "Ongoing",
-        "ended": "Ended"
+        "active": "Current",
+        "ended": "Past"
       },
       "title": "My students"
     },
@@ -2353,8 +2376,9 @@
         "label": "Teacher navigation"
       },
       "account": "Account",
-      "availability": "Slots",
-      "packages": "Packages",
+      "availability": "My slots",
+      "dues": "My dues",
+      "packages": "My packages",
       "students": "My students",
       "today": "Today"
     },
@@ -2417,6 +2441,18 @@
       },
       "email": "Account email address",
       "emailInvalid": "Enter a valid email address.",
+      "grace": {
+        "codeWarning": "Once the grace period ends, deletion cannot be undone and the account cannot be restored.",
+        "confirmation": "The account registered with {email} is closed. For questions, write to {supportEmail}.",
+        "days": "Days in the grace period: {days}.",
+        "doneLede": "Your account will be deleted permanently when the grace period ends. To cancel the deletion, sign in to the app before then.",
+        "doneTitle": "Your account is closed",
+        "info": "Your account is closed at once and deleted permanently when the grace period ends. You can cancel the deletion by signing in to the app during it.",
+        "newAccount": "After the final deletion you can create a new account with the same email, unless the account was banned.",
+        "stepMeta": "Then the account is closed until the grace period ends",
+        "submit": "Delete the account",
+        "wait": "We sent a code a moment ago. You can ask for a new code in {wait}."
+      },
       "honest": {
         "doneLede": "Your personal data has been deleted, and the account cannot be restored.",
         "info": "Your personal data is deleted at once, and the account cannot be restored.",

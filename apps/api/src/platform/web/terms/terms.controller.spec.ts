@@ -7,6 +7,8 @@
 // T105: `?theme=dark|light` names the app's scheme on `<html>`, any other value is left out of the
 // page, and the page paints its own background (`.web-surface`) with classes the served
 // `components.css` defines.
+import { readFileSync } from 'node:fs';
+
 import type { INestApplication } from '@nestjs/common';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApplication } from '../../../app.module.js';
@@ -16,6 +18,7 @@ import { SettingError, type SettingsReader } from '../../settings/settings-reade
 import { designAssets } from '../assets.js';
 import { PUBLIC_PAGE_CSP } from '../route.js';
 import { TERMS_PATH, termsRoute } from './terms.controller.js';
+import { markdownBlocks, pageBlocks } from './__fixtures__/legal-text.js';
 import {
   unusedAdminServices,
   unusedBookingServices,
@@ -112,19 +115,25 @@ describe('GET /terms (T039, FR-127)', () => {
     // The fragment's sections, inserted as markup: the drawn board's five, with their headings.
     expect(page.match(/<h2/g)?.length).toBeGreaterThanOrEqual(5);
     expect(page).toContain('وسيط تقني');
-    // A draft, said so until counsel writes the text.
-    expect(page).toContain('المراجعة القانونية');
+    // R1 T208: the owner's text of 2026-12-12, no longer a draft (its copy is the block below).
+    expect(page).not.toContain('المراجعة القانونية');
     expect(page).not.toContain('<script');
   });
 
   it('states what FR-AUTH-11 and FR-PAYG-9 require, in both languages (PR #80 review, 6)', async () => {
     version = '2026-10';
     const arabic = await (await fetch(`${origin}/terms`)).text();
-    for (const statement of ['في أي وقت', 'حظر الحساب', 'إدارة المنصة']) {
+    // R1 T208: the text of 2026-12-12's words for them.
+    for (const statement of ['في أي وقت', 'إيقاف الحساب أو حظره', 'وتفصل الإدارة في أي خلاف']) {
       expect(arabic).toContain(statement);
     }
-    const english = await (await fetch(`${origin}/terms?lang=en`)).text();
-    for (const statement of ['at any time', 'grounds for banning', 'Platform Administration']) {
+    // R1 T208 (Q9): the English is the translation of those words.
+    const english = (await (await fetch(`${origin}/terms?lang=en`)).text()).replace(/\s+/g, ' ');
+    for (const statement of [
+      'at any time',
+      'suspend or ban the account',
+      'the Administration decides any disagreement',
+    ]) {
       expect(english).toContain(statement);
     }
   });
@@ -133,12 +142,14 @@ describe('GET /terms (T039, FR-127)', () => {
   it('states that a person under 18 uses the app with a guardian’s agreement, in both languages', async () => {
     version = '2026-10';
     const arabic = await (await fetch(`${origin}/terms`)).text();
-    expect(arabic).toContain(
-      'إذا كان عمرك أقل من 18 سنة، فاستخدامك للتطبيق يكون بموافقة وليّ أمرك.',
+    // R1 T208: the text of 2026-12-12's sentence.
+    expect(arabic.replace(/\s+/g, ' ')).toContain(
+      'إذا كان عمرك أقل من 18 سنة، فاستخدامك للتطبيق والدفع فيه يكونان بموافقة وليّ أمرك، ووليّ أمرك مسؤول عن الحساب.',
     );
-    const english = await (await fetch(`${origin}/terms?lang=en`)).text();
+    // R1 T208 (Q9): the English is the translation of that sentence.
+    const english = (await (await fetch(`${origin}/terms?lang=en`)).text()).replace(/\s+/g, ' ');
     expect(english).toContain(
-      "If you are under 18, you use the app with your parent's or guardian's agreement.",
+      "If you are under 18, you use the app and pay in it with your parent's or guardian's agreement, and your parent or guardian is responsible for the account.",
     );
   });
 
@@ -149,7 +160,9 @@ describe('GET /terms (T039, FR-127)', () => {
     expect(page).toContain('<title>Terms and Conditions</title>');
     expect(page).toContain('2026-10');
     expect(page).toContain('technology intermediary');
-    expect(page).toContain('legal review');
+    // R1 T208 (Q9): the translation of the owner's text, no longer a draft.
+    expect(page).not.toContain('legal review');
+    expect(page).not.toContain('provisional draft');
   });
 
   it('escapes the version it shows, whatever the setting holds', async () => {
@@ -217,5 +230,69 @@ describe('GET /terms (T039, FR-127)', () => {
     expect(page).not.toContain('terms_version');
     expect(page).not.toContain('<h2');
     version = '2026-10';
+  });
+});
+
+// R1 T208 (SRS DEC-143; FR-AUTH-11 as amended): the Terms of 2026-12-12, `ejazah-tools\legal\
+// terms-ar.md`, copied byte for byte to `__fixtures__/terms-ar.md`. The page shows that text and
+// nothing else, its sections in order, without the draft banner; the text has no summary section of
+// its own, so the page has none. The owner's Q8 (a) of 2026-12-13: §6 without «عن طريق بوابة الدفع»,
+// §12 headed «القانون وحل الخلافات», and §13 as Q1 amended it (the notice by email and in the app).
+describe('the Terms of 2026-12-12 (R1 T208, DEC-143)', () => {
+  const text = readFileSync(new URL('./__fixtures__/terms-ar.md', import.meta.url), 'utf8');
+
+  it('shows the owner’s Arabic text, every block in order, as the draft writes it', async () => {
+    version = '2026-12';
+    const page = await (await fetch(`${origin}/terms`)).text();
+    expect(pageBlocks(page)).toEqual(markdownBlocks(text));
+  });
+
+  it('shows its thirteen sections and leaves the draft banner out', async () => {
+    version = '2026-12';
+    const page = await (await fetch(`${origin}/terms`)).text();
+    const headings = pageBlocks(page).filter((block) => block.startsWith('h2:'));
+    expect(headings).toHaveLength(13);
+    expect(headings[0]).toBe('h2:1. قبول الشروط');
+    expect(headings[12]).toBe('h2:13. التعديلات واللغة');
+    for (const banner of ['مسودة', 'decisions.md', 'قرارات المالك', 'لا تتقاضى عمولة']) {
+      expect(page).not.toContain(banner);
+    }
+    expect(page).not.toContain('[تاريخ النشر]');
+  });
+});
+
+// R1 T208 (the owner's Q9 of 2026-12-13): the English page is our translation of the Arabic, section
+// by section: the same blocks in the same order, each section under its number, nothing in Arabic
+// script, and the Arabic governs (§13). None of the old page's sentences that contradict the text
+// stays.
+describe('the English Terms follow the Arabic (R1 T208, Q9)', () => {
+  const kinds = (blocks: readonly string[]) => blocks.map((block) => block.split(':', 1)[0]);
+  const numbers = (blocks: readonly string[]) =>
+    blocks
+      .filter((block) => block.startsWith('h2:'))
+      .map((block) => /^h2:(\d+)\. /u.exec(block)?.[1] ?? null);
+
+  it('has the Arabic page’s sections and blocks, in the same order', async () => {
+    version = '2026-12';
+    const arabic = pageBlocks(await (await fetch(`${origin}/terms`)).text());
+    const english = pageBlocks(await (await fetch(`${origin}/terms?lang=en`)).text());
+    expect(kinds(english)).toEqual(kinds(arabic));
+    expect(numbers(english)).toEqual(numbers(arabic));
+    expect(english[0]).toBe('p:Last updated: 2026-12-12');
+    expect(english.filter((block) => /[\u0600-\u06FF]/u.test(block))).toEqual([]);
+  });
+
+  it('says none of the old contradicting sentences, and that the Arabic governs', async () => {
+    version = '2026-12';
+    const english = (await (await fetch(`${origin}/terms?lang=en`)).text()).replace(/\s+/g, ' ');
+    for (const old of [
+      'takes no commission',
+      'not refunded',
+      'provisional draft',
+      'accepted at the next sign-in',
+    ]) {
+      expect(english.toLowerCase()).not.toContain(old);
+    }
+    expect(english).toContain('The Arabic text governs.');
   });
 });

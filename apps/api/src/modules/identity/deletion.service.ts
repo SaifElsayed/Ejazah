@@ -8,16 +8,18 @@
 //   the caller's own `auth_identities` rows until one proves that row's subject; or the password
 //   against the caller's own hash, a decoy hash where the caller has none. Anything else, another
 //   person's valid proof included, is one answer, SIGN_IN_FAILED (not UNAUTHENTICATED, which would
-//   sign the phone out), and changes nothing. Then the one transaction, keyed (decision 6, FR-106).
+//   sign the phone out), and changes nothing. Then the one transaction, keyed (decision 6, FR-106),
+//   which since R1 T206 closes the account and leaves the erasure below to the sweep («THE GRACE»).
 //   The key's stored input names the typed word and the proof's kind, and its stored outcome is
 //   null: neither a password, a token, the address nor a grant outlives the deletion in the
 //   kernel's table.
 // - `requestWebCode` and `confirmWebDeletion` are the web pages' two steps (public-pages.md). The
-//   first answers every address with the same `void` and one hashing: a code (purpose
-//   `account_deletion`) for an account, whatever its sign-in method, mailed after the commit and
-//   never awaited; the decoy hash otherwise. The second consumes the code (one Argon2id comparison
-//   on every path, `one-time-codes.ts`) and runs the same transaction; a wrong code answers false
-//   and deletes nothing. A right code whose account is gone meanwhile was another deletion's: true.
+//   first answers every address alike: a code (purpose `account_deletion`) for an account, whatever
+//   its sign-in method, mailed after the commit and never awaited; one written and mailed to nobody
+//   otherwise (R1 T206, T194's waited requests). The second consumes the code (one Argon2id
+//   comparison on every path, `one-time-codes.ts`) and closes the account as `account.delete` does;
+//   a wrong code answers null and closes nothing. A right code whose account is gone or closed
+//   meanwhile was another deletion's: answered alike.
 // - THE TRANSACTION (ADR 0015 D3 as amended): the address and Apple's grants read; for a banned
 //   account, the keyed hashes of its address and provider identities kept in `banned_identifiers`
 //   before they are erased, so the ban outlives the account (T097, FR-155, `banned-identifiers.ts`);
@@ -30,8 +32,9 @@
 //   `eraseAccount`); then the consequences registry with `account_deleted` (FR-142, decision 2):
 //   the verification module marks a teacher ever approved's identity and credential documents kept
 //   there and every other document erased. T175 (R1a): after the erasure, the person's idempotency
-//   keys removed through the kernel's `removeOfActor`, all but the running `account.delete`'s own,
-//   which the kernel completes after the effect. A throw anywhere rolls all of it back.
+//   keys removed through the kernel's `removeOfActor` (R1 T206: all of them, since the sweep, not a
+//   call of the person's, erases). A throw anywhere rolls all of it back. The transaction is the
+//   sweep's (`eraseDue`) or an administrator's (below).
 // - AFTER THE COMMIT, outside the transaction and detached from the request: the photo's file
 //   removed and only then its key cleared; each other module's files handed over (the verification
 //   module's documents, decision 1); the Apple grant revoked through the port (decision 3); the
@@ -56,10 +59,11 @@
 //   the one order, as `placeHold` and the restore take it), then asks the `OngoingEnrollments` port
 //   on its transaction (booking's count, bound in `main.ts` as `FileHold` is): while the person has
 //   an enrollment `pending_payment` or `confirmed`, or one closed by their own ban or revocation
-//   whose slot is still held, the deletion is refused `CONFLICT` `active_enrollments`, naming no
-//   count, with one info line of ids and the reason, and nothing is written (the key's claim rolls
-//   back with the transaction, so a retry after the enrollments end deletes). On the web the code
-//   was spent before the refusal (N5).
+//   whose slot is still held, the deletion is refused `CONFLICT` `active_enrollments`, naming the
+//   count (R1 T206, the owner's Q5 (a): `{ path: 'count', code: '<n>' }` beside the cause, a
+//   whole number as text; the same for the requests below), with one info line of ids and the
+//   reason, and nothing is written (the key's claim rolls back with the transaction, so a retry
+//   after the enrollments end deletes). On the web the code was spent before the refusal (N5).
 // - AN ADMINISTRATOR'S DELETION (T081; FR-512; SRS FR-ADMIN-22; the notes under T081, Q-O2 (a),
 //   N6, Q-R13 (a)). `users.delete` runs the same erasure on the administrator kind's transaction,
 //   keyed there (`runOn`), without the re-authentication and without T080's count, the account's
@@ -88,11 +92,33 @@
 //   open cases, so under READ COMMITTED a deletion either still sees the enrollment live or already
 //   sees its case (`tests/db-integrity/teacher-deletion.spec.ts`, the race, red first with the two
 //   reads swapped).
+// - THE GRACE (R1 T206; SRS DEC-136; FR-AUTH-14, FR-AUTH-15, DEC-55 as amended; ADR 0015 as
+//   amended). The person's own deletion, in the app and on the web, no longer erases: after the
+//   account's lock and the two refusals above (unchanged), it CLOSES the account (`#closeOwn`): the
+//   pending instant written on the database's clock (`users.deletion_requested_at`, once: a second
+//   confirmation keeps the first), every session revoked (`account_deleted`), the push tokens
+//   removed, one info line of the id and `deletion_requested`; after the commit the person's
+//   `account` ends their streams. A teacher with the instant set is out of discovery and booking (the
+//   visibility predicate, `visible-teachers.repository.ts`). A sign-in still succeeds, and its session
+//   carries the pending deletion (`session.service.ts`), which every procedure but the one admitted
+//   list refuses (surfaces/procedures.ts). «إلغاء الحذف» (`cancelOwn`, the person's;
+//   `cancelByAdministrator`, keyed `users.cancelDeletion` on the kind's transaction, refused
+//   `CONFLICT` `not_pending` when nothing is pending) clears the instant under the account's lock.
+//   `eraseDue`, the sweep's call per account (`deletion.sweep.ts`) ⚠️ automatic and final, takes the
+//   account's lock, reads the instant again under it and judges it on the database's clock: before
+//   `account_deletion_grace_days` have passed it does nothing; after, it asks the two refusals again
+//   (an enrollment restored meanwhile leaves the account pending, refused) and runs the erasure above
+//   with its work after the commit. So a cancel and the sweep serialise on the lock: whichever takes
+//   it first decides, and the other reads what it left. The email stays the account's until then.
+//   The web's email step asks the waited code requests (T194's follow-up): `request` for an account,
+//   `requestUnmailed` otherwise, so every address waits alike.
 import type { DeleteAccountInput } from '@ijazah/contracts';
 import type { UsersDeleteInput } from '@ijazah/contracts/admin';
+import { z } from 'zod';
 
 import type { ColumnCipher } from '../../platform/crypto/encryption.js';
 import { hashPassword, verifyPassword } from '../../platform/crypto/hashing.js';
+import { clockTimestamp } from '../../platform/db/db-clock.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { transactionsOver } from '../../platform/db/transaction.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
@@ -106,10 +132,7 @@ import {
   RequestLive,
   unboundBus,
 } from '../../platform/live/live-publisher.js';
-import {
-  type KeptKey,
-  removeOfActor,
-} from '../../platform/idempotency/idempotency.repository.js';
+import { removeOfActor } from '../../platform/idempotency/idempotency.repository.js';
 import type { IdempotencyService } from '../../platform/idempotency/idempotency.service.js';
 import type { EmailPort } from '../../platform/ports/email/email.port.js';
 import { IdentityTokenError, type SignInPort } from '../../platform/ports/sign-in/sign-in.port.js';
@@ -130,7 +153,19 @@ import {
   readLiveRole,
 } from './identity.repository.js';
 import { renderDeletionMail } from './mail/deletion-mail.js';
-import { normalizeEmail, type OneTimeCodes, type WarningLog } from './one-time-codes.js';
+import {
+  type CodeTurn,
+  normalizeEmail,
+  type OneTimeCodes,
+  type WarningLog,
+} from './one-time-codes.js';
+import {
+  closeAccount,
+  DELETION_GRACE_SETTING,
+  isDue,
+  readPendingDeletion,
+  reopenAccount,
+} from './pending-deletion.repository.js';
 import type { IdentityDependencies } from './session.service.js';
 import { lockAccount } from './standing.repository.js';
 import { UserSessionsRepository } from './user-sessions.repository.js';
@@ -154,13 +189,14 @@ export interface FileHold {
 }
 
 /**
- * Whether an account has an ongoing enrollment, asked on the deletion's transaction after the
- * account's lock (T080 of specs/004-sessions, FR-511; the note under T080, Q-R11 (a), N4): booking's
+ * How many ongoing enrollments an account has (R1 T206: the refusal names it), asked on the
+ * deletion's transaction after the account's lock (T080 of specs/004-sessions, FR-511; the note
+ * under T080, Q-R11 (a), N4): booking's
  * `createOngoingEnrollments`, bound in `main.ts` as `FileHold` is, since identity importing booking
  * would close a cycle (ARCHITECTURE §4, the twelfth dependency handed in against the arrows).
  */
 export interface OngoingEnrollments {
-  hasOngoing(tx: Transaction, userId: string): Promise<boolean>;
+  count(tx: Transaction, userId: string): Promise<number>;
   /**
    * 005:T031 (FR-630; R-414; the note under T031): whether the account has an enrollment
    * `pending_payment` or `confirmed` (one paused by a suspension is `confirmed`), as student or
@@ -208,8 +244,8 @@ export interface DeletionDependencies extends IdentityDependencies {
   readonly storage: Pick<StoragePort, 'remove'>;
   /** `account.delete` is keyed (FR-106). */
   readonly idempotency: Pick<IdempotencyService<Transaction>, 'run' | 'runOn'>;
-  /** The web's `account_deletion` codes, shared with the email account's codes. */
-  readonly codes: Pick<OneTimeCodes, 'send' | 'verify' | 'decoy'>;
+  /** The web's `account_deletion` codes, shared with the email account's codes (T194's waits). */
+  readonly codes: Pick<OneTimeCodes, 'request' | 'requestUnmailed' | 'verify'>;
   /**
    * Where a mail that could not be handed over is told, never naming the address; and (T080) a
    * refused deletion's one info line of ids and the reason.
@@ -244,6 +280,20 @@ const proofRefused = () => new DomainError('SIGN_IN_FAILED');
 /** 005:T031: the causes a deletion is refused by while a matter of the person is open. */
 type OpenMatterCause = 'active_enrollments' | 'pending_ijazah_requests' | 'open_cases';
 
+/** R1 T206: the web's confirm step closed the account (or found it closed): the grace's days. */
+export interface WebDeletion {
+  readonly graceDays: number;
+}
+
+/** R1 T206: `users.cancelDeletion`'s input (the same shape as `users.delete`'s). */
+export interface CancelDeletionInput {
+  readonly targetUserId: string;
+  readonly reason: string;
+  readonly idempotencyKey: string;
+}
+
+const graceDaysSchema = z.int().positive();
+
 export class DeletionService {
   readonly #dependencies: DeletionDependencies;
   readonly #accounts: AccountsRepository;
@@ -276,35 +326,122 @@ export class DeletionService {
     this.#decoy.catch(() => undefined);
   }
 
-  /** `account.delete`: the caller's own account, erased. */
+  /** `account.delete`: the caller's own account, closed until the sweep erases it (R1 T206). */
   async deleteAccount(userId: string, input: DeleteAccountInput): Promise<void> {
     await this.#prove(userId, input.reauth);
-    const at = this.#now();
-    // What the transaction read, kept in this call only: a replayed key runs no effect, so it does
-    // no work after the commit either (the first call did).
-    const call: { erased: ErasureSnapshot | null } = { erased: null };
-    const live = this.#liveList();
-    try {
-      await this.#dependencies.idempotency.run(
-        {
-          scope: 'account.delete',
-          key: input.idempotencyKey,
-          actorId: userId,
-          input: { confirmation: input.confirmation, reauth: input.reauth.kind },
-        },
-        async (tx) => {
-          call.erased = await this.#eraseOwn(tx, userId, at, live, {
-            scope: 'account.delete',
-            key: input.idempotencyKey,
-          });
-          return null;
-        },
+    // What the transaction did, kept in this call only: a replayed key runs no effect, so it ends
+    // no stream after the commit either (the first call did).
+    const call = { closed: false };
+    await this.#dependencies.idempotency.run(
+      {
+        scope: 'account.delete',
+        key: input.idempotencyKey,
+        actorId: userId,
+        input: { confirmation: input.confirmation, reauth: input.reauth.kind },
+      },
+      async (tx) => {
+        call.closed = await this.#closeOwn(tx, userId);
+        return null;
+      },
+    );
+    if (call.closed) this.#endLiveStreams(userId);
+  }
+
+  /** R1 T206: «إلغاء الحذف», the person's own: the pending instant cleared under the account's lock. */
+  async cancelOwn(userId: string): Promise<void> {
+    const reopened = await this.#transactions.run(async (tx) => {
+      await lockAccount(tx, userId);
+      return reopenAccount(tx, userId);
+    });
+    if (reopened) {
+      this.#dependencies.log.info(
+        { userId, reason: 'deletion_cancelled' },
+        'A deletion was cancelled',
       );
+    }
+  }
+
+  /**
+   * R1 T206: an administrator's «إلغاء الحذف», on the administrator kind's transaction, keyed there
+   * (`runOn`, `users.cancelDeletion`); the account's lock first. Refused `CONFLICT` `not_pending`,
+   * one info line of ids and the reason, when no deletion is pending (an unknown or erased account
+   * included); the router audits it on its first run only.
+   */
+  async cancelByAdministrator(
+    tx: Transaction,
+    adminId: string,
+    { targetUserId, reason, idempotencyKey }: CancelDeletionInput,
+  ): Promise<{ readonly replayed: boolean }> {
+    const { replayed } = await this.#dependencies.idempotency.runOn(
+      tx,
+      {
+        scope: 'users.cancelDeletion',
+        key: idempotencyKey,
+        actorId: adminId,
+        input: { targetUserId, reason },
+      },
+      async (keyed) => {
+        await lockAccount(keyed, targetUserId);
+        if (!(await reopenAccount(keyed, targetUserId))) {
+          this.#dependencies.log.info(
+            { adminId, userId: targetUserId, reason: 'not_pending' },
+            'An administrator cancellation of a deletion was refused',
+          );
+          throw markRefusalLogged(
+            new DomainError('CONFLICT', undefined, {
+              details: [{ path: 'deletion', code: 'not_pending' }],
+            }),
+          );
+        }
+        this.#dependencies.log.info(
+          { adminId, userId: targetUserId },
+          'An administrator cancelled a deletion',
+        );
+        return null;
+      },
+    );
+    return { replayed };
+  }
+
+  /**
+   * R1 T206: the sweep's call for one account ⚠️ automatic and final. Under the account's lock, the
+   * pending instant read again and judged on the database's clock; once the grace has passed, the
+   * two refusals asked again and the erasure run, its work after the commit as the person's own
+   * deletion's was. Whether it erased.
+   */
+  async eraseDue(userId: string): Promise<boolean> {
+    const graceDays = await this.#graceDays();
+    const at = this.#now();
+    const live = this.#liveList();
+    let erased: ErasureSnapshot | null;
+    try {
+      erased = await this.#transactions.run(async (tx) => {
+        const unbind = bindToTransaction(tx, live);
+        try {
+          await lockAccount(tx, userId);
+          const requestedAt = await readPendingDeletion(tx, userId);
+          const now = await clockTimestamp(tx);
+          if (requestedAt === null || !isDue(requestedAt, graceDays, now)) return null;
+          await this.#refuseOpenMatterOwn(tx, userId);
+          return await this.#eraseLocked(tx, userId, at);
+        } finally {
+          unbind();
+        }
+      });
     } catch (error: unknown) {
       live.drop();
       throw error;
     }
-    if (call.erased !== null) this.#afterCommitOwn(userId, call.erased, live);
+    if (erased === null) {
+      live.drop();
+      return false;
+    }
+    this.#afterCommitOwn(userId, erased, live);
+    return true;
+  }
+
+  async #graceDays(): Promise<number> {
+    return this.#dependencies.settings.read(DELETION_GRACE_SETTING, graceDaysSchema);
   }
 
   /**
@@ -390,39 +527,38 @@ export class DeletionService {
     return markRefusalLogged(new DomainError('NOT_FOUND'));
   }
 
-  /** The web's email step: the same answer and work for every address (public-pages.md). */
-  async requestWebCode(email: string): Promise<void> {
+  /**
+   * The web's email step: the same answer and work for every address (public-pages.md), through
+   * T194's waited requests (R1 T206, the follow-up under T194): a code mailed for an account, one
+   * written and mailed to nobody otherwise; RATE_LIMITED with the wait alike for both.
+   */
+  async requestWebCode(email: string): Promise<CodeTurn> {
     const address = normalizeEmail(email);
     const owner = await this.#accounts.findByEmail(address);
-    if (owner === null) {
-      await this.#dependencies.codes.decoy();
-      return;
-    }
-    await this.#dependencies.codes.send(address, 'account_deletion');
+    return owner === null
+      ? this.#dependencies.codes.requestUnmailed(address, 'account_deletion')
+      : this.#dependencies.codes.request(address, 'account_deletion');
   }
 
-  /** The web's confirm step: true when the code was right and the account is deleted. */
-  async confirmWebDeletion(email: string, code: string): Promise<boolean> {
+  /**
+   * The web's confirm step: null when the code was wrong; otherwise the account is closed, as
+   * `account.delete` closes it (R1 T206), and the grace's days are answered for the page. A right
+   * code whose account is gone or already closed meanwhile was another deletion's: answered alike.
+   */
+  async confirmWebDeletion(email: string, code: string): Promise<WebDeletion | null> {
     const address = normalizeEmail(email);
     try {
       await this.#dependencies.codes.verify(address, 'account_deletion', code);
     } catch (error: unknown) {
-      if (error instanceof DomainError && error.code === 'CODE_INVALID') return false;
+      if (error instanceof DomainError && error.code === 'CODE_INVALID') return null;
       throw error;
     }
+    const graceDays = await this.#graceDays();
     const owner = await this.#accounts.findByEmail(address);
-    if (owner === null) return true;
-    const at = this.#now();
-    const live = this.#liveList();
-    let erased: ErasureSnapshot | null;
-    try {
-      erased = await this.#transactions.run((tx) => this.#eraseOwn(tx, owner.userId, at, live));
-    } catch (error: unknown) {
-      live.drop();
-      throw error;
-    }
-    if (erased !== null) this.#afterCommitOwn(owner.userId, erased, live);
-    return true;
+    if (owner === null) return { graceDays };
+    const closed = await this.#transactions.run((tx) => this.#closeOwn(tx, owner.userId));
+    if (closed) this.#endLiveStreams(owner.userId);
+    return { graceDays };
   }
 
   /** T066: this deletion's after-commit list, over the process's bus (none bound: nowhere). */
@@ -431,57 +567,67 @@ export class DeletionService {
   }
 
   /**
-   * The person's own deletion's transaction (ADR 0015 D3); null when the person was already deleted.
-   * `live` is bound to `tx` while it runs (T066), so a consequence reaches it through
-   * `publisherOn(tx)`. T080: the account's lock first, then the count, then the erasure. T175: `own`
-   * is the app's running key, which the erasure keeps (none on the web).
+   * R1 T206: the person's own deletion's transaction, in the app and on the web: the account's lock
+   * first, then the two refusals, then the closure (this file's head, «THE GRACE»); whether it
+   * closed the account now (false when it was already closed or is gone).
    */
-  async #eraseOwn(
-    tx: Transaction,
-    userId: string,
-    at: Date,
-    live: RequestLive,
-    own?: KeptKey,
-  ): Promise<ErasureSnapshot | null> {
-    const unbind = bindToTransaction(tx, live);
-    try {
-      await lockAccount(tx, userId);
-      if (await this.#dependencies.ongoingEnrollments.hasOngoing(tx, userId)) {
-        throw this.#refusedOwn(userId, 'active_enrollments');
-      }
-      // 005:T031: a teacher's undecided ijazah requests, after T080's count (none for a student).
-      if ((await this.#dependencies.openIjazahRequests.count(tx, userId)) > 0) {
-        throw this.#refusedOwn(userId, 'pending_ijazah_requests');
-      }
-      return await this.#eraseLocked(tx, userId, at, own === undefined ? {} : { own });
-    } finally {
-      unbind();
-    }
+  async #closeOwn(tx: Transaction, userId: string): Promise<boolean> {
+    await lockAccount(tx, userId);
+    await this.#refuseOpenMatterOwn(tx, userId);
+    const at = await clockTimestamp(tx);
+    if (!(await closeAccount(tx, userId, at))) return false;
+    await this.#sessions.revokeAll(tx, userId, 'account_deleted', { at });
+    this.#dependencies.log.info(
+      { userId, reason: 'deletion_requested' },
+      'An account was closed until its deletion',
+    );
+    return true;
   }
 
   /**
-   * T080: the refusal, after its one info line of ids and the reason; no count (Q-J (a)). 005:T031:
-   * the same shape for a teacher's undecided ijazah requests.
+   * T080: an ongoing enrollment refuses the person's own deletion, then (005:T031) a teacher's
+   * undecided ijazah request; asked under the account's lock its caller holds.
+   */
+  async #refuseOpenMatterOwn(tx: Transaction, userId: string): Promise<void> {
+    const ongoing = await this.#dependencies.ongoingEnrollments.count(tx, userId);
+    if (ongoing > 0) throw this.#refusedOwn(userId, 'active_enrollments', ongoing);
+    // 005:T031: a teacher's undecided ijazah requests, after T080's count (none for a student).
+    const requests = await this.#dependencies.openIjazahRequests.count(tx, userId);
+    if (requests > 0) throw this.#refusedOwn(userId, 'pending_ijazah_requests', requests);
+  }
+
+  /**
+   * T080: the refusal, after its one info line of ids and the reason. 005:T031: the same shape for a
+   * teacher's undecided ijazah requests. R1 T206 (the owner's Q5 (a) of 2026-12-13, replacing
+   * Q-J (a)'s «no count»): the count beside the cause, a whole number written as text.
    */
   #refusedOwn(
     userId: string,
     cause: Extract<OpenMatterCause, 'active_enrollments' | 'pending_ijazah_requests'>,
+    count: number,
   ): DomainError {
     this.#dependencies.log.info({ userId, reason: cause }, 'An account deletion was refused');
-    return conflictOf(cause);
+    return markRefusalLogged(
+      new DomainError('CONFLICT', undefined, {
+        details: [
+          { path: 'cause', code: cause },
+          { path: 'count', code: String(count) },
+        ],
+      }),
+    );
   }
 
   /**
    * The erasure under the account's lock (ADR 0015 D3); null when the person was already deleted.
    * `actor`, an administrator's deletion's (T081, N6), reaches every consequence. T175: the person's
-   * idempotency keys removed after the erasure, but `own`, the running call's key, which the kernel
-   * completes after this effect (deleting it would roll the deletion back).
+   * idempotency keys removed after the erasure (R1 T206: no call of the person's runs then, since the
+   * sweep erases; an administrator's key is the administrator's own).
    */
   async #eraseLocked(
     tx: Transaction,
     userId: string,
     at: Date,
-    { actor, own }: { readonly actor?: TerminationActor; readonly own?: KeptKey } = {},
+    { actor }: { readonly actor?: TerminationActor } = {},
   ): Promise<ErasureSnapshot | null> {
     const snapshot = await readErasureSnapshot(tx, userId);
     if (snapshot === null) return null;
@@ -490,7 +636,7 @@ export class DeletionService {
     // deletions racing on one person both may keep the hashes; a hash kept twice stays one row.
     if (banned !== null) await this.#banned.keep(tx, banned);
     if (!(await eraseAccount(tx, userId, at))) return null;
-    await removeOfActor(tx, userId, own);
+    await removeOfActor(tx, userId);
     await this.#sessions.revokeAll(tx, userId, 'account_deleted', { at });
     await this.#dependencies.consequences.onAccountTerminated(tx, userId, 'account_deleted', actor);
     return snapshot;

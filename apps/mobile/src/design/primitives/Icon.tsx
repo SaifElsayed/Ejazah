@@ -3,7 +3,14 @@ import { View } from 'react-native';
 import { useDirection } from '../../lib/direction';
 import { type ColorToken, tokens } from '../tokens';
 import { useTheme } from '../theme';
-import { BrandGlyph, lucideGlyphs } from './glyphs';
+import {
+  BrandGlyph,
+  DrawnGlyph,
+  drawnIcons,
+  type DrawnName,
+  lucideGlyphs,
+  MarkGlyph,
+} from './glyphs';
 import { toneColor } from './style';
 import type { Accessible, IconSpec, Tone } from './types';
 
@@ -18,15 +25,22 @@ export interface IconProps extends IconSpec, Accessible {
 
 const MIRRORED = { transform: [{ scaleX: -1 }] };
 
-/** An icon in a semantic colour of the primitive's own; screens use `Icon`. */
+const drawnNames: ReadonlySet<string> = new Set(drawnIcons);
+const isDrawn = (name: string): name is DrawnName => drawnNames.has(name);
+
+/**
+ * An icon in a semantic colour of the primitive's own; screens use `Icon`. T198: a drawn icon cuts
+ * what is cut out of it in `knock`, the surface behind it (`bg` unless the primitive says).
+ */
 export function Glyph({
   name,
   size = 'md',
   stroke = 'regular',
   fill = 'none',
   color,
+  knock = 'bg',
   accessibilityLabel,
-}: IconSpec & Accessible & { readonly color: ColorToken }) {
+}: IconSpec & Accessible & { readonly color: ColorToken; readonly knock?: ColorToken }) {
   const theme = useTheme();
   const { mirrors } = useDirection();
   const pixels = tokens.icon.size[size];
@@ -34,6 +48,17 @@ export function Glyph({
   const glyph =
     name === 'apple' || name === 'google' ? (
       <BrandGlyph name={name} size={pixels} color={drawn} colours={theme.color} />
+    ) : name === 'logo-mark' || name === 'logo-mark-knockout' ? (
+      <MarkGlyph knockout={name === 'logo-mark-knockout'} size={pixels} color={color} />
+    ) : isDrawn(name) ? (
+      <DrawnGlyph
+        name={name}
+        size={pixels}
+        strokeWidth={tokens.icon.stroke[stroke]}
+        color={color}
+        filled={fill !== 'none'}
+        knock={knock}
+      />
     ) : (
       (() => {
         const Drawing = lucideGlyphs[name];

@@ -42,8 +42,17 @@ beforeEach(() => {
 
 const refused = (code: string) => ({ cause: { code } });
 
-async function signedIn(accountStatus: 'active' | 'suspended' | 'banned' = 'active') {
+// R1 T205: the Terms' version in force in the spec's settings (the seed's).
+const TERMS_IN_FORCE = '2026-10';
+
+async function signedIn(
+  accountStatus: 'active' | 'suspended' | 'banned' = 'active',
+  { termsAccepted = true }: { readonly termsAccepted?: boolean } = {},
+) {
   const { userId } = await createAccount(database, { accountStatus });
+  // R1 T205 (rule d): a person who accepted the Terms in force, as onboarding leaves one, unless
+  // the case is about one who has not.
+  if (termsAccepted) await identity.account.acceptTerms(userId, TERMS_IN_FORCE);
   const { accessToken } = await identity.sessions.issue(userId);
   return { userId, caller: await surface.bearing(accessToken) };
 }
@@ -87,6 +96,64 @@ describe('account.me', () => {
   });
 });
 
+// R1 T205 (SRS DEC-135, DEC-143; FR-AUTH-11, FR-AUTH-12 as amended): `account.acceptTerms` is the user
+// kind, on a restricted account too (`me` asks a restricted account to accept, so it can). R1 T205 as
+// amended (the owner's Q1 (a) of 2026-12-13): a new version locks nothing, so a person who has not
+// accepted it reaches every procedure, before and after «أوافق»; `me` answers the version and when
+// it takes effect until the acceptance is recorded. What it records is account.service.spec.ts's.
+describe('account.acceptTerms', () => {
+  it('is the user kind, under the default limit', () => {
+    expect(metaOf('account.acceptTerms')).toEqual({ surface: 'app', caller: 'user' });
+  });
+
+  it('refuses an anonymous caller with UNAUTHENTICATED', async () => {
+    await expect(
+      surface.anonymous().account.acceptTerms({ termsVersion: TERMS_IN_FORCE }),
+    ).rejects.toMatchObject(refused('UNAUTHENTICATED'));
+  });
+
+  it('locks nothing: reached before «أوافق», which records the acceptance, and after it', async () => {
+    const { userId, caller } = await signedIn('active', { termsAccepted: false });
+    await caller.account.updateProfile({ displayName: 'Amina' });
+    expect((await rowsOf(database).user(userId))?.displayName).toBe('Amina');
+    await expect(caller.account.me()).resolves.toMatchObject({
+      pending: { termsToAccept: { version: TERMS_IN_FORCE, effectiveOn: expect.any(String) } },
+    });
+    await expect(
+      caller.account.acceptTerms({ termsVersion: TERMS_IN_FORCE }),
+    ).resolves.toBeUndefined();
+    expect((await rowsOf(database).terms(userId)).map((row) => row.termsVersion)).toEqual([
+      TERMS_IN_FORCE,
+    ]);
+    const after = await surface.bearing((await identity.sessions.issue(userId)).accessToken);
+    await after.account.updateProfile({ displayName: 'Huda' });
+    expect((await rowsOf(database).user(userId))?.displayName).toBe('Huda');
+    await expect(after.account.me()).resolves.toMatchObject({ pending: {} });
+  });
+
+  it('refuses a version that is not the one in force, and nothing is locked meanwhile', async () => {
+    const { userId, caller } = await signedIn('active', { termsAccepted: false });
+    await expect(caller.account.acceptTerms({ termsVersion: '2026-09' })).rejects.toMatchObject({
+      cause: {
+        code: 'VALIDATION_FAILED',
+        details: [{ path: 'termsVersion', code: 'not_current' }],
+      },
+    });
+    await caller.account.updateProfile({ displayName: 'Amina' });
+    expect((await rowsOf(database).user(userId))?.displayName).toBe('Amina');
+  });
+
+  it('is accepted on a suspended account too', async () => {
+    const { userId, caller } = await signedIn('suspended', { termsAccepted: false });
+    await expect(
+      caller.account.acceptTerms({ termsVersion: TERMS_IN_FORCE }),
+    ).resolves.toBeUndefined();
+    expect((await rowsOf(database).terms(userId)).map((row) => row.termsVersion)).toEqual([
+      TERMS_IN_FORCE,
+    ]);
+  });
+});
+
 describe('account.updateProfile', () => {
   it('refuses an anonymous caller with UNAUTHENTICATED', async () => {
     await expect(
@@ -109,6 +176,8 @@ describe('account.updateProfile', () => {
   it("changes a teacher's own display name, and refuses a suspended teacher", async () => {
     const { userId } = await createAccount(database, { role: 'teacher' });
     const other = await createAccount(database, { role: 'teacher' });
+    // R1 T205 (rule d): the teacher accepted the Terms in force.
+    await identity.account.acceptTerms(userId, TERMS_IN_FORCE);
     const { accessToken } = await identity.sessions.issue(userId);
     const caller = await surface.bearing(accessToken);
     await caller.account.updateProfile({ displayName: '  Yusuf  ' });
@@ -211,6 +280,10 @@ describe('account.delete', () => {
         confirmWebDeletion: unusedIdentityServices.deletion.confirmWebDeletion,
         // T081 of specs/004-sessions (rule d): the administrator's deletion, never reached here.
         deleteByAdministrator: unusedIdentityServices.deletion.deleteByAdministrator,
+        // R1 T206 (rule d): the cancels and the sweep's erasure, never reached here.
+        cancelOwn: unusedIdentityServices.deletion.cancelOwn,
+        cancelByAdministrator: unusedIdentityServices.deletion.cancelByAdministrator,
+        eraseDue: unusedIdentityServices.deletion.eraseDue,
       },
     };
   }
@@ -265,6 +338,49 @@ describe('account.delete', () => {
     ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
     expect(recording.calls).toEqual([]);
   });
+});
+
+// R1 T206 (SRS DEC-136; FR-AUTH-14 as amended): «إلغاء الحذف», the caller's own pending deletion
+// cleared by identity's deletion (`cancelOwn`, deletion-grace.spec.ts holds what it does); a
+// restricted account is admitted, since it may have asked on the web.
+describe('account.cancelDeletion', () => {
+  function recordingCancel() {
+    const calls: string[] = [];
+    return {
+      calls,
+      deletion: {
+        deleteAccount: unusedIdentityServices.deletion.deleteAccount,
+        requestWebCode: unusedIdentityServices.deletion.requestWebCode,
+        confirmWebDeletion: unusedIdentityServices.deletion.confirmWebDeletion,
+        deleteByAdministrator: unusedIdentityServices.deletion.deleteByAdministrator,
+        cancelOwn: async (userId: string) => {
+          calls.push(userId);
+        },
+        cancelByAdministrator: unusedIdentityServices.deletion.cancelByAdministrator,
+        eraseDue: unusedIdentityServices.deletion.eraseDue,
+      },
+    };
+  }
+
+  it('refuses an anonymous caller with UNAUTHENTICATED, the deletion never reached', async () => {
+    const recording = recordingCancel();
+    surface = surfaceOf(identity, { deletion: recording.deletion });
+    await expect(surface.anonymous().account.cancelDeletion({})).rejects.toMatchObject(
+      refused('UNAUTHENTICATED'),
+    );
+    expect(recording.calls).toEqual([]);
+  });
+
+  it.each(['active', 'suspended', 'banned'] as const)(
+    'hands the caller to the deletion for a %s account, and answers nothing',
+    async (status) => {
+      const recording = recordingCancel();
+      surface = surfaceOf(identity, { deletion: recording.deletion });
+      const { userId, caller } = await signedIn(status);
+      await expect(caller.account.cancelDeletion({})).resolves.toBeUndefined();
+      expect(recording.calls).toEqual([userId]);
+    },
+  );
 });
 
 // T004 of specs/005-certification (FR-602; ADR 0019 D1; app-surface.md, `account.certificateName.set`):

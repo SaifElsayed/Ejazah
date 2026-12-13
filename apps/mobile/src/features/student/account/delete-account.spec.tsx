@@ -113,26 +113,34 @@ beforeEach(async () => {
 });
 
 describe('DeleteAccount', () => {
-  it('says what is deleted and kept as this phase makes it true, and no line of a later phase', async () => {
+  // R1 T206 (SRS DEC-136; frame «حذف الحساب»): two lines, that the account closes now and is erased
+  // when the grace ends, with no number of days (the phone has none from the server), then the word
+  // and the new sign-in; the final banner and the deleted and kept lists are gone (rule d: T080's
+  // lines of before are now refused here).
+  it('says in two lines that the account closes now and is erased after the grace, then asks the word (R1 T206)', async () => {
     await inBothDirections(withAccount(), (_rendered, direction) => {
       // The title and the danger button say the same words.
       expect(screen.getAllByText(said(direction, 'account.delete.title'))).toHaveLength(2);
-      // T080 of specs/004-sessions (Q-O3 (a′), rule d): one neutral banner, saying nothing of enrollments.
-      expect(screen.getByText(said(direction, 'account.delete.honest.final'))).toBeTruthy();
-      expect(screen.getByText(said(direction, 'account.delete.deleted'))).toBeTruthy();
-      expect(
-        screen.getByText(said(direction, 'account.delete.deletedItems.personal')),
-      ).toBeTruthy();
-      expect(screen.getByText(said(direction, 'account.delete.kept'))).toBeTruthy();
-      expect(screen.getByText(said(direction, 'account.delete.honest.kept'))).toBeTruthy();
-      expect(screen.getByText(said(direction, 'account.delete.irreversible'))).toBeTruthy();
-      // Chats, reviews, ijazahs, payments and sessions arrive with later phases (R-HONEST).
-      for (const later of [
+      for (const line of [
+        'account.delete.grace.closes',
+        'account.delete.grace.cancelBefore',
+      ] as const) {
+        expect(screen.getByText(said(direction, line))).toBeTruthy();
+        expect(said(direction, line)).not.toMatch(/[0-9٠-٩]/);
+      }
+      expect(screen.getByText(said(direction, 'account.delete.grace.reauthHint'))).toBeTruthy();
+      for (const gone of [
+        'account.delete.honest.final',
+        'account.delete.deleted',
+        'account.delete.deletedItems.personal',
+        'account.delete.kept',
+        'account.delete.honest.kept',
+        'account.delete.irreversible',
         'account.delete.deletedItems.chats',
         'account.delete.keptItems.ijazahs',
         'account.delete.keptItems.records',
       ] as const) {
-        expect(screen.queryByText(said(direction, later))).toBeNull();
+        expect(screen.queryByText(said(direction, gone))).toBeNull();
       }
       expect(screen.queryByText(/ستُلغى جلساتك|sessions will be cancelled/)).toBeNull();
     });
@@ -160,12 +168,14 @@ describe('DeleteAccount', () => {
 });
 
 describe('DeleteAccountSheet', () => {
-  it('asks once more, saying the deletion is final, with the button of the account’s method', async () => {
+  // R1 T206: the sheet says the account closes now and the deletion can be cancelled meanwhile.
+  it('asks once more, saying the account closes now until the grace ends, with the button of the account’s method', async () => {
     await renderIn('rtl', withAccount()());
     await typeWord('حذف');
     await fireEvent.press(submit());
-    expect(await screen.findByText(ar('account.delete.sheet.title'))).toBeTruthy();
-    expect(screen.getByText(ar('account.delete.honest.sheetText'))).toBeTruthy();
+    expect(await screen.findByText(ar('account.delete.grace.sheetTitle'))).toBeTruthy();
+    expect(screen.getByText(ar('account.delete.grace.sheetText'))).toBeTruthy();
+    expect(screen.queryByText(ar('account.delete.honest.sheetText'))).toBeNull();
     expect(screen.queryByText(ar('account.delete.sheet.text'))).toBeNull();
     expect(
       screen.getByRole('button', { name: ar('account.delete.sheet.confirmGoogle') }),
@@ -242,7 +252,7 @@ describe('DeleteAccountSheet', () => {
     await waitFor(() => expect(mockIdentity).toHaveBeenCalled());
     expect(mockApi.api.account.delete.mutate).not.toHaveBeenCalled();
     expect(getSession()).toEqual({ kind: 'signed-in', landing: 'student_home' });
-    expect(screen.getByText(ar('account.delete.sheet.title'))).toBeTruthy();
+    expect(screen.getByText(ar('account.delete.grace.sheetTitle'))).toBeTruthy();
   });
 
   it('says a wrong password in place and keeps the session; the next attempt has its own key', async () => {

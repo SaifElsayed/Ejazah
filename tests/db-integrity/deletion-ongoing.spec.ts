@@ -67,6 +67,8 @@ const SETTINGS: Readonly<Record<string, unknown>> = {
   idempotency_key_ttl_hours: 24,
   enrollment_restore_window_days: 14,
   ban_restore_window_days: 3,
+  // R1 T206 (rule d): the deletion's grace.
+  account_deletion_grace_days: 30,
 };
 
 const settings: SettingsReader = {
@@ -258,12 +260,16 @@ async function caseOn(
   });
 }
 
-function deleteOwn(userId: string): Promise<void> {
-  return deletion.deleteAccount(userId, {
+// R1 T206 (rule d): `account.delete` closes the account; the grace aged past, the sweep erases it.
+async function deleteOwn(userId: string): Promise<void> {
+  await deletion.deleteAccount(userId, {
     confirmation: 'DELETE',
     reauth: { kind: 'password', password: PASSWORD },
     idempotencyKey: randomUUID(),
   });
+  await database.$executeRaw`UPDATE users SET deletion_requested_at = clock_timestamp() - make_interval(days => 30)
+    WHERE id = ${userId}::uuid AND deletion_requested_at IS NOT NULL`;
+  await deletion.eraseDue(userId);
 }
 
 async function accountOf(userId: string) {
@@ -287,9 +293,14 @@ async function refusalOf(attempt: Promise<unknown>): Promise<unknown> {
   );
 }
 
+// R1 T206 (the owner's Q5 (a) of 2026-12-13): the refusal names booking's count beside the cause;
+// each world here holds one enrollment of the person.
 const ACTIVE_ENROLLMENTS = expect.objectContaining({
   code: 'CONFLICT',
-  details: [{ path: 'cause', code: 'active_enrollments' }],
+  details: [
+    { path: 'cause', code: 'active_enrollments' },
+    { path: 'count', code: '1' },
+  ],
 });
 
 /** The person's own deletion refused, with their account and the enrollment as they were. */
@@ -337,6 +348,49 @@ describe('counted: the person’s own deletion refused, nothing changed (FR-511,
     await caseOn(enrollmentId, 'teacher_ended', 1);
     await expectRefused(teacherId, enrollmentId);
     await expectDeleted(studentId);
+  });
+});
+
+// R1 T206 (the owner's Q5 (a)): the count is every enrollment counted, a live one and an own
+// closing alike, in the refusal as a whole number written as text.
+describe('the count the refusal names (R1 T206)', () => {
+  it('counts a live enrollment and the own ban’s closing of the same student together', async () => {
+    const live = await enrolled('confirmed');
+    const closed = await enrolled('cancelled', 'admin');
+    await caseOn(closed.enrollmentId, 'student_banned', 1);
+    await database.enrollment.update({
+      where: { id: closed.enrollmentId },
+      data: { studentUserId: live.studentId },
+    });
+    infos.length = 0;
+    expect(await refusalOf(deleteOwn(live.studentId))).toEqual(
+      expect.objectContaining({
+        code: 'CONFLICT',
+        details: [
+          { path: 'cause', code: 'active_enrollments' },
+          { path: 'count', code: '2' },
+        ],
+      }),
+    );
+    expect(await accountOf(live.studentId)).toMatchObject({ deletedAt: null, passwordHash });
+    expect(infos).toEqual([{ userId: live.studentId, reason: 'active_enrollments' }]);
+  });
+
+  it('counts each live enrollment of a teacher, pending payment and confirmed', async () => {
+    const first = await enrolled('confirmed');
+    const second = await enrolled('pending_payment');
+    await database.enrollment.update({
+      where: { id: second.enrollmentId },
+      data: { teacherUserId: first.teacherId },
+    });
+    expect(await refusalOf(deleteOwn(first.teacherId))).toEqual(
+      expect.objectContaining({
+        details: [
+          { path: 'cause', code: 'active_enrollments' },
+          { path: 'count', code: '2' },
+        ],
+      }),
+    );
   });
 });
 

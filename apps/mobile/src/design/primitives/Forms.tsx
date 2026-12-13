@@ -1,6 +1,8 @@
 import { createContext, useContext, useState } from 'react';
 import { Pressable, TextInput, View, type KeyboardTypeOptions, type TextStyle } from 'react-native';
 
+import { useLocale } from '../../i18n';
+import { fontFamily } from '../fonts';
 import { useTheme } from '../theme';
 import { PressableIcon } from './Button';
 import { Glyph } from './Icon';
@@ -54,13 +56,13 @@ export interface InputGroupProps extends InputProps {
 
 /**
  * Otp: six cells, left-to-right, auto-advancing, one value. Design: `.otp`, `.otp__cell`,
- * `.otp__cell--filled|active|error`.
+ * `.otp__cell--filled|active`. R1 T203 (SRS DEC-135): no error state; the cells never turn red,
+ * and a wrong code is said in words under them.
  */
 export interface OtpProps {
   readonly value: string;
   readonly onChange: (value: string) => void;
   readonly length?: 6;
-  readonly error?: boolean;
 }
 
 /**
@@ -193,14 +195,17 @@ export function Input(props: InputProps) {
     disabled = false,
   } = props;
   const invalid = error || field.error;
+  const face = useFieldFace(ltr);
   const style: TextStyle = {
     alignSelf: 'stretch',
     paddingHorizontal: space['4'],
-    borderWidth: focused || invalid ? border.selected : border.hairline,
+    // T198 (ADR 0030 D1): a focused field has one green border, nothing around it.
+    borderWidth: invalid ? border.selected : focused ? border['field-focus'] : border.hairline,
     borderColor: invalid ? color.danger : focused ? color.primary : color['border-strong'],
     borderRadius: radius.md,
     backgroundColor: disabled ? color.surface : color.bg,
     color: disabled ? color['text-muted'] : color.text,
+    fontFamily: face,
     ...(multiline
       ? { ...type('body'), paddingVertical: space['3'], textAlignVertical: 'top' }
       : {
@@ -226,6 +231,7 @@ export function InputGroup(props: InputGroupProps) {
   const [focused, setFocused] = useState(false);
   const { leadingIcon, trailing, surface = false, ltr = false, error = false } = props;
   const invalid = error || field.error;
+  const face = useFieldFace(ltr);
   return (
     <View
       style={{
@@ -236,7 +242,7 @@ export function InputGroup(props: InputGroupProps) {
         height: props.size === 'md' ? size['control-md'] : size['control-lg'],
         paddingStart: space['4'],
         paddingEnd: space['1'],
-        borderWidth: focused || invalid ? border.selected : border.hairline,
+        borderWidth: invalid ? border.selected : focused ? border['field-focus'] : border.hairline,
         borderColor: invalid
           ? color.danger
           : focused
@@ -259,6 +265,7 @@ export function InputGroup(props: InputGroupProps) {
           minWidth: 0,
           alignSelf: 'stretch',
           fontSize: type('body-lg').fontSize,
+          fontFamily: face,
           color: color.text,
           ...(ltr ? { writingDirection: 'ltr' as const } : {}),
         }}
@@ -275,6 +282,14 @@ export function InputGroup(props: InputGroupProps) {
   );
 }
 
+/**
+ * T198: the face a field types in, loaded as `Text` draws it (design/fonts.ts): Arabic in Arabic,
+ * Latin in English and in a left-to-right field (an address, a code).
+ */
+function useFieldFace(ltr: boolean): string {
+  return fontFamily(useLocale() === 'ar' && !ltr ? 'arabic' : 'latin', 'regular');
+}
+
 const OTP_LENGTH = 6;
 const NOT_A_DIGIT = /[^0-9]/g;
 
@@ -282,12 +297,13 @@ const NOT_A_DIGIT = /[^0-9]/g;
  * Six cells over one hidden field that holds the code: typing fills the next cell, a paste or the
  * system's code suggestion fills them all, and the cells read left to right in either direction.
  */
-export function Otp({ value, onChange, error = false }: OtpProps) {
+export function Otp({ value, onChange }: OtpProps) {
   const { color } = useTheme();
   const field = useContext(FieldContext);
   const digits = value.replace(NOT_A_DIGIT, '').slice(0, OTP_LENGTH);
   // The cell the next digit goes into; none once the code is complete.
   const next = digits.length < OTP_LENGTH ? digits.length : -1;
+  const face = useFieldFace(true);
   return (
     <View style={{ direction: 'ltr', alignSelf: 'center' }}>
       {/* The cells draw the code; the field below is what a screen reader reads (review of B6, 7). */}
@@ -307,15 +323,10 @@ export function Otp({ value, onChange, error = false }: OtpProps) {
                 height: size['otp-height'],
                 alignItems: 'center',
                 justifyContent: 'center',
-                borderWidth: active || error ? border.selected : border.hairline,
+                // T198 (ADR 0030 D1): a medium grey 1.5 edge, the active box green at 2.
+                borderWidth: active ? border['code-active'] : border.code,
                 borderRadius: radius.md,
-                borderColor: error
-                  ? color.danger
-                  : active
-                    ? color.primary
-                    : filled
-                      ? color.border
-                      : color['border-strong'],
+                borderColor: active ? color.primary : color['border-code'],
                 backgroundColor: filled ? color.surface : color.bg,
               }}
             >
@@ -338,7 +349,15 @@ export function Otp({ value, onChange, error = false }: OtpProps) {
         maxLength={OTP_LENGTH}
         caretHidden
         // Covers the cells, transparent, so a tap anywhere on them focuses it.
-        style={{ position: 'absolute', top: 0, bottom: 0, start: 0, end: 0, opacity: 0 }}
+        style={{
+          position: 'absolute',
+          top: 0,
+          bottom: 0,
+          start: 0,
+          end: 0,
+          opacity: 0,
+          fontFamily: face,
+        }}
       />
     </View>
   );

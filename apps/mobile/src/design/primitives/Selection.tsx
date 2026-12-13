@@ -61,12 +61,15 @@ export interface CheckRowProps {
 
 /**
  * Choice: one of several reasons or decisions (a radio with a card body). Design: `.choice`,
- * `.choice--selected`, `.choice--danger`.
+ * `.choice--selected`, `.choice--danger`. R1 T202 (ADR 0030 D1, D2; frame «اختيار الدور»):
+ * `filled`, the chosen card filled with the green, its words and its mark in `on-primary`
+ * (5.2:1 in both schemes); a label given as an element picks `on-primary` itself when chosen.
  */
 export interface ChoiceProps {
   readonly label: Content;
   readonly selected: boolean;
   readonly danger?: boolean;
+  readonly filled?: boolean;
   readonly onPress: Press;
 }
 
@@ -403,11 +406,16 @@ function ChoiceRow({
   label,
   selected,
   danger = false,
+  filled = false,
   disabled = false,
   onPress,
 }: ChoiceProps & { readonly disabled?: boolean }) {
   const { color } = useTheme();
   const tint = danger ? 'danger' : 'primary';
+  // The filled look is the green's; a danger choice keeps its own tint.
+  const solid = filled && selected && !danger;
+  const surface: ColorToken = solid ? 'primary' : selected ? `${tint}-subtle` : 'surface-raised';
+  const mark: ColorToken = solid ? 'on-primary' : selected ? tint : 'border-strong';
   return (
     <Pressable
       accessibilityRole="radio"
@@ -426,7 +434,7 @@ function ChoiceRow({
           borderWidth: border.hairline,
           borderRadius: radius.md,
           borderColor: selected ? color[tint] : color.border,
-          backgroundColor: selected ? color[`${tint}-subtle`] : color['surface-raised'],
+          backgroundColor: color[surface],
         },
         disabled ? { opacity: opacity.disabled } : null,
         down ? pressed : null,
@@ -440,15 +448,19 @@ function ChoiceRow({
           padding: space['1'],
           borderRadius: radius.full,
           borderWidth: border.selected,
-          borderColor: selected ? color[tint] : color['border-strong'],
+          borderColor: color[mark],
         }}
       >
         {selected ? (
-          <View style={{ flex: 1, borderRadius: radius.full, backgroundColor: color[tint] }} />
+          <View style={{ flex: 1, borderRadius: radius.full, backgroundColor: color[mark] }} />
         ) : null}
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>
-        {typeof label === 'string' ? <Words color="text">{label}</Words> : label}
+        {typeof label === 'string' ? (
+          <Words color={solid ? 'on-primary' : 'text'}>{label}</Words>
+        ) : (
+          label
+        )}
       </View>
     </Pressable>
   );

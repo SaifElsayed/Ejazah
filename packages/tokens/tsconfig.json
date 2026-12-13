@@ -1,0 +1,12 @@
+{
+  "extends": "../config/tsconfig.base.json",
+  // T197: the token contract spec (src/tokens.spec.ts) is the package's only TypeScript; this
+  // config gives it a program for the type-aware lint. Nothing is built from it.
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "tsBuildInfoFile": "dist/.tsbuildinfo",
+    "types": ["node"]
+  },
+  "include": ["src"]
+}

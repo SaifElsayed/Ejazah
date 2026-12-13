@@ -12,9 +12,9 @@
 // (T066), the stores of deleted people's files for `erase-deleted-files` (B16), `confirm-enrollment`
 // over the database and the settings reader (T039), the two expiry sweeps (T040), the time zone
 // re-resolution over the kernel's record of its runs, added once at start (T048), `evaluate-sessions`
-// over sessions' completion and booking's `EnrollmentSide` (T014, T015), every sweep registered on
-// its schedule, and the queue's deliveries run through the
-// registered jobs (T112).
+// over sessions' completion and booking's `EnrollmentSide` (T014, T015), identity's deletion over
+// the deletion's composition shared with main.ts for `erase-deleted-accounts` (R1 T206), every sweep
+// registered on its schedule, and the queue's deliveries run through the registered jobs (T112).
 //
 // The worker is a plain composition, not a Nest application context: no job resolves anything by
 // injection, so each is handed what it needs here, and `dev:worker` runs this file under `tsx`.
@@ -65,8 +65,8 @@ const [
   { deliverNotification, pushCopyRenderer, DELIVER_NOTIFICATION },
   notifications,
   { copyOf },
-  // T008 of specs/005-certification: the certificate's rendering.
-  { certificateRenderSteps, renderCertificate },
+  // T008 of specs/005-certification: the certificate's rendering; R1 T206: its enqueue, as main.ts's.
+  { certificateRenderSteps, renderCertificate, RENDER_CERTIFICATE, renderCertificatePayload },
   // 003:T105 (track 2, B-M2): the due sweep of the releases of the teachers' shares.
   { releaseTeacherShares },
   // 005:T017 (B48): the reminder sweep and the re-send of a lost enqueue.
@@ -79,6 +79,11 @@ const [
   { endFreeOffers },
   // 006:T041 (B-MW lane e1; SRS DEC-125): the time requests' sweep.
   { expireTimeRequests },
+  // R1 T206 (lane B6's Q3): the deletion sweep and the deletion's composition, shared with main.ts.
+  { eraseDeletedAccounts },
+  { composeAccountDeletion },
+  // R1 T205 as amended: the Terms notice sweep.
+  { mailTermsNotice },
 ] = await Promise.all([
   import('./platform/errors/reporting.js'),
   import('./platform/logging/logger.js'),
@@ -132,6 +137,11 @@ const [
   import('./jobs/end-free-offers.js'),
   // 006:T041.
   import('./jobs/expire-time-requests.js'),
+  // R1 T206.
+  import('./jobs/erase-deleted-accounts.js'),
+  import('./account-deletion.js'),
+  // R1 T205 as amended.
+  import('./jobs/mail-terms-notice.js'),
 ]);
 
 // R3 T183 (Q-B3 (a), the owner's «worker أ»): the crash reports' environment and release, as the API's.
@@ -260,6 +270,49 @@ const enrollmentSide = booking.createEnrollmentSide({
 });
 const completion = sessions.createCompletion({ enrollments: enrollmentSide, settings });
 
+// R1 T206 (SRS DEC-136; lane B6's Q3): identity's deletion, for the `erase-deleted-accounts` sweep,
+// built as main.ts builds it: over the one composition of its consequences, file erasures, file hold
+// and refusals' counts (`account-deletion.ts`), the ports, the cipher and the idempotency above. An
+// ijazah's render is enqueued on this process's queue as main.ts enqueues it. The invites' marks are
+// the process's single-use marks; the worker binds no live bus (it publishes nothing live) and no
+// failed-code cap (it issues no code).
+const certificateRenders = {
+  enqueue: async (ijazahId: string, generation: number): Promise<void> => {
+    await queueing.addOrRetry(
+      queue,
+      {
+        name: RENDER_CERTIFICATE,
+        data: renderCertificatePayload(ijazahId, generation),
+        jobId: `${ijazahId}-${generation}`,
+      },
+      log,
+    );
+  },
+};
+const accountDeletion = composeAccountDeletion({
+  database,
+  settings,
+  cipher,
+  storage: ports.storage,
+  idempotency,
+  log,
+  renders: certificateRenders,
+});
+const identityServices = identity.createIdentityServices({
+  database,
+  settings,
+  encryptionKey: config.ENCRYPTION_KEY,
+  cipher,
+  marks: inviteMarks,
+  signIn: ports.signIn,
+  email: ports.email,
+  storage: ports.storage,
+  log,
+  payment: ports.payment,
+  idempotency,
+  ...accountDeletion.identity,
+});
+
 // Every job the worker runs, each handed what it reads. A job is added here by the task that writes it.
 const jobs: readonly Job[] = [
   expireIdempotencyKeys(idempotency),
@@ -324,6 +377,25 @@ const jobs: readonly Job[] = [
   // 04:25 ⚠️ automatic and final: each profile whose `kept_erase_at` passed, one per transaction, under
   // its lock and its kept documents' locks; the files are left to `erase-deleted-files`.
   eraseKeptData({ database, log }),
+  // R1 T206 (SRS DEC-136; FR-AUTH-14, FR-AUTH-15 as amended; ADR 0015 as amended), daily at 04:55
+  // ⚠️ automatic and final: each closed account whose `account_deletion_grace_days` have passed, one
+  // per transaction under its lock, judged again on the database's clock, the two refusals asked
+  // again, then T080's erasure and its work after the commit (the consequences, the files, Apple's
+  // revoke, the confirmation mail); a refused one stays closed for the next run.
+  eraseDeletedAccounts({ database, settings, deletion: identityServices.deletion, log }),
+  // R1 T205 as amended (the owner's Q1 (a) of 2026-12-13; SRS FR-AUTH-11, DEC-143, §3.14 as amended),
+  // hourly at minute 20 ⚠️ automatic, to every user, and a sent mail cannot be taken back: once
+  // `terms_version` is raised, each active account that has not accepted it, with no deletion pending,
+  // is mailed once that the Terms change and when (the raise plus `terms_notice_days`), with the
+  // page's link on `API_PUBLIC_ORIGIN` (unset: no mail); at most `terms_notice_mail_daily_cap` a UTC
+  // day, nothing while `terms_notice_mail_enabled` is off; one info line of ids and the version each.
+  mailTermsNotice({
+    database,
+    settings,
+    email: ports.email,
+    origin: config.API_PUBLIC_ORIGIN,
+    log,
+  }),
   // T005 of specs/005-certification (FR-620, R-405, R-406): one notification's push, enqueued by the
   // writer after its producer's commit; idempotent on `pushed_at`; the kind's fixed text in the user's
   // language from the generated copy (checked at start: all 28 texts present); ⚠️ the tokens the

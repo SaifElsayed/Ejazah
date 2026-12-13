@@ -1,0 +1,62 @@
+// R1 T208 (SRS DEC-143; FR-AUTH-11, NFR-COMP-2 as amended; FR-127 as amended): the Terms and the
+// privacy policy open in an in-app browser tab (`expo-web-browser`), not a modal page or a WebView.
+// The tab shows the API's own pages (`GET /terms`, `GET /privacy`, T051 and R3 T185), asked for in
+// the app's language and scheme (T105's `&theme=`), so the text a person accepts is the one the
+// server holds. Every link pushes the `terms` or `privacy` route (`app/terms.tsx`, `privacy.tsx`),
+// and the route opens the tab and leaves itself (`useLegalPageRoute`); a screen that cannot push a
+// route (R1 T205's landing, drawn in place of every route) opens the tab itself (`useOpenLegalPage`).
+import { router } from 'expo-router';
+import { openBrowserAsync } from 'expo-web-browser';
+import { useCallback, useEffect, useRef } from 'react';
+
+import { useTheme } from '../design/theme';
+import type { ColorScheme } from '../design/tokens';
+import { type Locale, useLocale } from '../i18n';
+import { apiOrigin } from './api';
+import { destinationFor, getSession } from './session';
+
+export type LegalPage = 'terms' | 'privacy';
+
+/** The API's page, in `locale` and painted in `scheme`. */
+export function legalPageUrl(page: LegalPage, locale: Locale, scheme: ColorScheme): string {
+  return `${apiOrigin()}/${page}?lang=${locale}&theme=${scheme}`;
+}
+
+/**
+ * Opens a page in the browser tab, in the app's language and scheme. A tab that cannot open (one is
+ * already shown) changes nothing on the screen: the link is there to press again.
+ */
+export function useOpenLegalPage(): (page: LegalPage) => Promise<void> {
+  const locale = useLocale();
+  const { scheme } = useTheme();
+  return useCallback(
+    async (page: LegalPage) => {
+      await openBrowserAsync(legalPageUrl(page, locale, scheme)).catch(() => undefined);
+    },
+    [locale, scheme],
+  );
+}
+
+/**
+ * The route's work: the tab opened once, then the route left, back to the screen whose link pushed
+ * it; a route reached with nothing behind it (a link from outside the app) goes where the session
+ * lands instead.
+ */
+export function useLegalPageRoute(page: LegalPage): void {
+  const open = useOpenLegalPage();
+  const opened = useRef(false);
+  useEffect(() => {
+    if (opened.current) return;
+    opened.current = true;
+    void open(page).finally(leave);
+  }, [open, page]);
+}
+
+function leave(): void {
+  if (router.canGoBack()) {
+    router.back();
+    return;
+  }
+  const destination = destinationFor(getSession());
+  if (destination !== null) router.replace(destination as never);
+}

@@ -130,7 +130,9 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   ['admin_lockout_minutes', 15],
   ['makeup_choice_window_days', 7],
   ['otp_code_ttl_minutes', 10],
-  ['otp_max_attempts', 5],
+  // 002:T203 (SRS §3.14, DEC-135, Q4 (a)): 3 on a new database (was 5); a database already seeded
+  // keeps its row until an administrator changes it (F4).
+  ['otp_max_attempts', 3],
   ['otp_purge_after_hours', 24],
   ['onboarding_token_ttl_minutes', 15],
   ['session_access_ttl_minutes', 15],
@@ -141,7 +143,14 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   ['admin_session_max_hours', 12],
   ['admin_invite_ttl_hours', 48],
   ['push_token_stale_days', 90],
-  ['terms_version', '2026-10'],
+  // 002:T208 (SRS DEC-143): the Terms of 2026-12-12 on a new database (was 2026-10), so T205 asks
+  // everyone; a database already seeded keeps its row until an administrator changes it.
+  ['terms_version', '2026-12'],
+  // 002:T205 as amended (SRS §3.14, FR-AUTH-11, DEC-143): the notice's days, its mail's switch (on) and
+  // its daily cap; new keys, so a seeded database gains them too (ON CONFLICT DO NOTHING).
+  ['terms_notice_days', 14],
+  ['terms_notice_mail_enabled', 1],
+  ['terms_notice_mail_daily_cap', 50],
   ['upload_max_bytes', 10_485_760],
   ['rate_limit_public_page', { limit: 60, window_seconds: 60 }],
   ['rate_limit_upload', { limit: 20, window_seconds: 600 }],
@@ -341,6 +350,15 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   ['rate_limit_encryption_failure', { limit: 5, window_seconds: 60 }],
   // 002:T184 (R3): no floor until an administrator raises it.
   ['min_app_build', 0],
+  // 002:T194 (SRS §3.14, FR-AUTH-1, FR-AUTH-6, NFR-SEC-10; the owner's decision of 2026-12-03): no new
+  // one-time code for an address and purpose sooner than this after the last one.
+  ['otp_resend_wait_seconds', 120],
+  // 002:T203 (SRS §3.14, DEC-135, Q4 (a)): no new code for an address and purpose this long after
+  // its code's last attempt.
+  ['otp_lockout_minutes', 15],
+  // 002:T206 (SRS §3.14, DEC-136, FR-AUTH-14): the days between a confirmed deletion and its erasure;
+  // a sign-in before they end may cancel it.
+  ['account_deletion_grace_days', 30],
 ];
 
 const MFA_SECRET_COLUMN = 'admin_users.mfa_secret_encrypted';

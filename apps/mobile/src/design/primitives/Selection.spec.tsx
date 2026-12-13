@@ -146,7 +146,60 @@ describe('Choice', () => {
       },
     );
   });
+
+  // R1 T202 (ADR 0030 D1, D2; frame «اختيار الدور»): the filled look, the chosen card in the
+  // tokens' green with its words and its mark in the colour on it.
+  it('filled: the chosen card is green, its words and its mark on-primary (T202)', async () => {
+    for (const scheme of ['light', 'dark'] as const) {
+      await inBothDirections(
+        () => (
+          <>
+            <Choice label="طالب" selected filled onPress={() => undefined} />
+            <Choice label="معلم" selected={false} filled onPress={() => undefined} />
+          </>
+        ),
+        (rendered) => {
+          const chosen = screen.getByRole('radio', { name: 'طالب' });
+          expect(styleOf(chosen)).toMatchObject({
+            backgroundColor: colour(scheme, 'primary'),
+            borderColor: colour(scheme, 'primary'),
+          });
+          const words = styleOf(screen.getByText('طالب'))['color'] as string;
+          expect(words).toBe(colour(scheme, 'on-primary'));
+          // WCAG AA for the words on the green, as painted (ADR 0030 D2).
+          expect(contrast(words, styleOf(chosen)['backgroundColor'] as string)).toBeGreaterThan(
+            4.5,
+          );
+          // The radio mark's dot, the chosen card's only, is in the colour on the green.
+          const dots = nodesOf(rendered).filter(
+            (node) =>
+              styleOf(node)['flex'] === 1 && styleOf(node)['borderRadius'] === tokens.radius.full,
+          );
+          expect(dots.map((node) => styleOf(node)['backgroundColor'])).toEqual([
+            colour(scheme, 'on-primary'),
+          ]);
+          const other = screen.getByRole('radio', { name: 'معلم' });
+          expect(styleOf(other)['backgroundColor']).toBe(colour(scheme, 'surface-raised'));
+          expect(styleOf(screen.getByText('معلم'))['color']).toBe(colour(scheme, 'text'));
+        },
+        scheme,
+      );
+    }
+  });
 });
+
+/** WCAG 2.2 contrast ratio of two `#rrggbb` colours. */
+function contrast(a: string, b: string): number {
+  const luminance = (hex: string) => {
+    const [red, green, blue] = [1, 3, 5].map((at) => {
+      const value = parseInt(hex.slice(at, at + 2), 16) / 255;
+      return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    }) as [number, number, number];
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+  };
+  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
+  return (light + 0.05) / (dark + 0.05);
+}
 
 describe('Picker', () => {
   const zones = [

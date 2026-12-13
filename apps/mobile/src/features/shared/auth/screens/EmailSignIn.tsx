@@ -1,9 +1,13 @@
 // T050 (FR-AUTH-1, FR-AUTH-7): the email sign-in and its error state (EmailSignIn,
 // EmailSignInError). One sentence for a wrong address or password, never which of the two
 // (`SIGN_IN_FAILED`), announced under the password; any other failure is the generic banner.
+// R1 T202 (lane G1's Q3; frame «الدخول: النقلة عند الضغط على البريد», keyframes `wtBf`, `wtBf2`,
+// `wtBf3`): the page fades in (the (auth) stack's `animation: 'fade'`) as the welcome's logo
+// leaves, and its email field, password field and forgotten-password link each rise into place,
+// as `useRise` says.
 import { router } from 'expo-router';
-import { useState } from 'react';
-import { View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AccessibilityInfo, Animated, Easing, View } from 'react-native';
 
 import {
   ActionBar,
@@ -32,6 +36,7 @@ export function EmailSignIn() {
   const [shown, setShown] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<'credentials' | ErrorMessage | null>(null);
+  const rise = useRise();
 
   const submit = async () => {
     setError(null);
@@ -80,34 +85,88 @@ export function EmailSignIn() {
           {t(error.key, error.values)}
         </Banner>
       ) : null}
-      <Field label={t('auth.field.email')}>
-        <Input value={email} onChangeText={setEmail} keyboard="email" ltr />
-      </Field>
-      <View style={{ gap: tokens.space['2'] }}>
-        <Field label={t('auth.field.password')}>
-          <InputGroup
-            value={password}
-            onChangeText={setPassword}
-            secure={!shown}
-            ltr
-            error={error === 'credentials'}
-            trailing={{
-              icon: { name: shown ? 'eye-off' : 'eye' },
-              accessibilityLabel: t('auth.emailSignIn.a11y.showPassword'),
-              onPress: () => setShown((value) => !value),
-            }}
-          />
+      <Animated.View testID="sign-in-rise-0" style={rise[0]}>
+        <Field label={t('auth.field.email')}>
+          <Input value={email} onChangeText={setEmail} keyboard="email" ltr />
         </Field>
+      </Animated.View>
+      <View style={{ gap: tokens.space['2'] }}>
+        <Animated.View testID="sign-in-rise-1" style={rise[1]}>
+          <Field label={t('auth.field.password')}>
+            <InputGroup
+              value={password}
+              onChangeText={setPassword}
+              secure={!shown}
+              ltr
+              error={error === 'credentials'}
+              trailing={{
+                icon: { name: shown ? 'eye-off' : 'eye' },
+                accessibilityLabel: t('auth.emailSignIn.a11y.showPassword'),
+                onPress: () => setShown((value) => !value),
+              }}
+            />
+          </Field>
+        </Animated.View>
         {error === 'credentials' ? (
           <FieldAlert message={t('auth.emailSignIn.error.invalidCredentials')} />
         ) : null}
-        <View style={{ alignSelf: 'flex-start' }}>
+        <Animated.View testID="sign-in-rise-2" style={[{ alignSelf: 'flex-start' }, rise[2]]}>
           <TextLink
             label={t('auth.emailSignIn.forgotPassword')}
             onPress={() => router.push('/(auth)/forgot-password')}
           />
-        </View>
+        </Animated.View>
       </View>
     </StackScreen>
+  );
+}
+
+const { motion, easing } = tokens;
+/** The pieces that rise: the email field, the password field, the forgotten-password link. */
+const RISE_PIECES = 3;
+
+/**
+ * The pieces rising as the page appears: each from `motion.rise-distance` below into place over
+ * `motion.rise-duration`, `motion.rise-stagger` after the one before, on `easing.rise`; with
+ * reduce-motion on, in place at once.
+ */
+function useRise() {
+  const values = useRef(Array.from({ length: RISE_PIECES }, () => new Animated.Value(0))).current;
+  useEffect(() => {
+    let cancelled = false;
+    void AccessibilityInfo.isReduceMotionEnabled().then((reduced) => {
+      if (cancelled) return;
+      values.forEach((value, at) => {
+        if (reduced) {
+          value.setValue(1);
+          return;
+        }
+        Animated.timing(value, {
+          toValue: 1,
+          duration: motion['rise-duration'],
+          delay: at * motion['rise-stagger'],
+          easing: Easing.bezier(...easing.rise),
+          useNativeDriver: true,
+        }).start();
+      });
+    });
+    return () => {
+      cancelled = true;
+      for (const value of values) value.stopAnimation();
+    };
+  }, [values]);
+  return useMemo(
+    () =>
+      values.map((value) => ({
+        transform: [
+          {
+            translateY: value.interpolate({
+              inputRange: [0, 1],
+              outputRange: [motion['rise-distance'], 0],
+            }),
+          },
+        ],
+      })),
+    [values],
   );
 }

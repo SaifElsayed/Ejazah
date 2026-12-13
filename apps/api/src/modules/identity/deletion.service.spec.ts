@@ -19,6 +19,14 @@
 // - The web: the email step answers every address the same, with one hashing each, writing an
 //   `account_deletion` code only for an account and mailing it after the commit; the confirm step
 //   runs the same deletion on the right code and answers false, deleting nothing, on a wrong one.
+// - R1 T206 (SRS DEC-136; rule d): the person's own deletion now closes the account and the sweep
+//   erases it when the grace ends (`deletion-grace.spec.ts` holds the closure, the cancel and the
+//   boundary). Here `deleteWith` runs both, the closure and then, the grace aged past, `eraseDue`, so
+//   every erasure case above holds of the erasure as it now runs; the closure's own effects (the
+//   sessions revoked on the database's clock, the `account` published a first time, its info line)
+//   are named where a case reads them. The web's email step asks the waited code requests (T194):
+//   an address with no account gets a code row too, mailed to nobody; the confirm step answers the
+//   grace's days, or null on a wrong code.
 // @module-tag database (T124: skipped unless IJAZAH_DB_SPECS=1)
 import { randomInt, randomUUID } from 'node:crypto';
 
@@ -63,6 +71,8 @@ beforeEach(() => {
 
 const rows = () => rowsOf(database);
 const PASSWORD = 'a long spec passphrase 41';
+/** R1 T206: the seeded `account_deletion_grace_days`, in seconds. */
+const GRACE_SECONDS = 30 * 24 * 60 * 60;
 const key = () => randomUUID();
 const refused = (code: string) => expect.objectContaining({ code });
 
@@ -107,12 +117,23 @@ async function providerProof(provider: 'google' | 'apple', subject: string) {
 
 const byPassword = (password = PASSWORD) => ({ kind: 'password' as const, password });
 
-function deleteWith(
+/**
+ * R1 T206: the person's deletion as it now runs, `account.delete`'s closure, then the grace aged past
+ * and the sweep's erasure of the account (`eraseDue`); a refused closure erases nothing.
+ */
+async function deleteWith(
   userId: string,
   reauth: ReturnType<typeof byPassword> | Awaited<ReturnType<typeof providerProof>>,
   confirmation: 'حذف' | 'DELETE' = 'حذف',
-) {
-  return spec.deletion.deleteAccount(userId, { confirmation, reauth, idempotencyKey: key() });
+): Promise<void> {
+  await spec.deletion.deleteAccount(userId, { confirmation, reauth, idempotencyKey: key() });
+  await eraseAtGraceEnd(userId);
+}
+
+/** R1 T206: the grace aged past for a closed account, and the sweep's erasure of it. */
+async function eraseAtGraceEnd(userId: string): Promise<void> {
+  await rows().ageDeletion(userId, GRACE_SECONDS);
+  await spec.deletion.eraseDue(userId);
 }
 
 /** The account untouched: the row live with its email, its sessions live. */
@@ -197,14 +218,19 @@ describe('account.delete: the typed word and the proof', () => {
     const caller = await providerAccount('google');
     await deleteWith(caller.userId, await providerProof('google', caller.subject));
     // T080 of specs/004-sessions (rule d): the count is asked inside the transaction, before the erasure;
-    // 005:T031 (rule d): the request count after it.
-    expect(spec.events.slice(0, 6)).toEqual([
+    // 005:T031 (rule d): the request count after it. R1 T206 (rule d): the keyed transaction closes
+    // the account, its `account` published after the commit; the erasure's own asks both again,
+    // then calls the consequences.
+    expect(spec.events.slice(0, 9)).toEqual([
       'verify',
       'transaction',
       'ongoing-asked',
       'requests-asked',
-      'consequence',
       'committed',
+      'live-account',
+      'ongoing-asked',
+      'requests-asked',
+      'consequence',
     ]);
   });
 
@@ -261,9 +287,10 @@ describe('account.delete: the one transaction (FR-141, ADR 0015 D3)', () => {
     expect(await rows().pushTokens(caller.userId)).toEqual([]);
     const sessions = await rows().sessions(caller.userId);
     expect(sessions).toHaveLength(2);
+    // R1 T206 (rule d): revoked by the closure, on the database's clock.
     for (const session of sessions) {
       expect(session).toMatchObject({
-        revokedAt: spec.identity.clock.now(),
+        revokedAt: expect.any(Date),
         revokedReason: 'account_deleted',
       });
     }
@@ -301,7 +328,7 @@ describe('account.delete: the one transaction (FR-141, ADR 0015 D3)', () => {
     expect(spec.terminations).toEqual([{ userId: caller.userId, cause: 'account_deleted' }]);
   });
 
-  it('rolls everything back when a consequence fails: nothing erased, revoked, removed or mailed', async () => {
+  it('rolls the erasure back when a consequence fails: nothing erased, removed or mailed, the account left closed', async () => {
     const caller = await providerAccount('apple', 'apple-grant-rollback');
     spec.consequences.subscribe(async () => {
       throw new Error('a module refused the deletion');
@@ -311,7 +338,12 @@ describe('account.delete: the one transaction (FR-141, ADR 0015 D3)', () => {
     ).rejects.toThrow('a module refused the deletion');
     await spec.settle();
 
-    await expectUntouched(caller.userId, caller.email);
+    // R1 T206 (rule d): the closure committed before; the erasure rolled back, for the next run.
+    expect(await rows().user(caller.userId)).toMatchObject({
+      email: caller.email,
+      deletedAt: null,
+    });
+    expect(await rows().deletionRequestedAt(caller.userId)).not.toBeNull();
     expect(await rows().identities(caller.userId)).toHaveLength(1);
     expect(spec.signInPort.calls.map(({ operation }) => operation)).not.toContain('revoke');
     expect(spec.identity.mails().filter(({ to }) => to === caller.email)).toEqual([]);
@@ -497,7 +529,10 @@ describe('account.delete: after the commit (B16 check, decisions 1 and 3)', () =
 
     await deleteWith(caller.userId, byPassword());
 
-    expect(spec.published).toEqual([{ to: [caller.userId], event: { type: 'account' } }]);
+    // R1 T206 (rule d): once by the closure, and again by the erasure (a sign-in during the grace
+    // may have opened a stream).
+    const account = { to: [caller.userId], event: { type: 'account' } };
+    expect(spec.published).toEqual([account, account]);
     expect(spec.events.indexOf('live-account')).toBeGreaterThan(spec.events.indexOf('committed'));
   });
 
@@ -522,7 +557,11 @@ describe('account.delete: after the commit (B16 check, decisions 1 and 3)', () =
       await deleteWith(caller.userId, byPassword());
       await spec.settle();
 
-      expect(spec.identity.warnings).toEqual([{ eventType: 'account', errorName }]);
+      // R1 T206 (rule d): the closure's publish and the erasure's.
+      expect(spec.identity.warnings).toEqual([
+        { eventType: 'account', errorName },
+        { eventType: 'account', errorName },
+      ]);
       expect((await rows().deletedUser(caller.userId))?.deletedAt).not.toBeNull();
       expect(spec.identity.mails().filter(({ to }) => to === caller.email)).toHaveLength(1);
     },
@@ -611,7 +650,9 @@ describe('the web: requestWebCode (FR-143, public-pages.md)', () => {
 
   it('writes an account_deletion code for an account and mails it after the commit', async () => {
     const caller = await emailAccount();
-    await expect(spec.deletion.requestWebCode(caller.email.toUpperCase())).resolves.toBeUndefined();
+    await expect(spec.deletion.requestWebCode(caller.email.toUpperCase())).resolves.toEqual({
+      retryAfterSeconds: 120,
+    });
     const codes = await rows().codes(caller.email);
     expect(codes).toEqual([expect.objectContaining({ purpose: 'account_deletion' })]);
     await vi.waitFor(() =>
@@ -627,7 +668,7 @@ describe('the web: requestWebCode (FR-143, public-pages.md)', () => {
     ]);
   });
 
-  it('answers an unknown address the same, with the same hashing work, and writes and mails nothing', async () => {
+  it('answers an unknown address the same, with the same hashing work and a code row, and mails nothing', async () => {
     const hasher = countingHasher();
     spec = buildDeletion(database, { codeHasher: hasher });
     const caller = await emailAccount();
@@ -637,9 +678,14 @@ describe('the web: requestWebCode (FR-143, public-pages.md)', () => {
 
     const unknown = uniqueEmail();
     const middle = hasher.hashes;
-    await expect(spec.deletion.requestWebCode(unknown)).resolves.toBeUndefined();
+    await expect(spec.deletion.requestWebCode(unknown)).resolves.toEqual({
+      retryAfterSeconds: 120,
+    });
     expect(hasher.hashes - middle).toBe(known);
-    expect(await rows().codes(unknown)).toEqual([]);
+    // R1 T206 (rule d): T194's `requestUnmailed`, the same row as an account's, so the waits match.
+    expect(await rows().codes(unknown)).toEqual([
+      expect.objectContaining({ purpose: 'account_deletion' }),
+    ]);
     expect(spec.identity.mails().filter(({ to }) => to === unknown)).toEqual([]);
   });
 });
@@ -651,10 +697,14 @@ describe('the web: confirmWebDeletion (FR-143)', () => {
     return codeMailedTo(spec.identity.mails(), email);
   }
 
-  it('runs the same deletion on the right code: erased, revoked, consequences called, confirmation mailed', async () => {
+  it('runs the same deletion on the right code: closed, then erased, revoked, consequences called, confirmation mailed', async () => {
     const caller = await providerAccount('apple', 'apple-grant-web');
     const code = await mailedCode(caller.email);
-    await expect(spec.deletion.confirmWebDeletion(caller.email, code)).resolves.toBe(true);
+    await expect(spec.deletion.confirmWebDeletion(caller.email, code)).resolves.toEqual({
+      graceDays: 30,
+    });
+    expect(await rows().deletionRequestedAt(caller.userId)).not.toBeNull();
+    await eraseAtGraceEnd(caller.userId);
     await spec.settle();
 
     expect(await rows().deletedUser(caller.userId)).toMatchObject({
@@ -674,13 +724,13 @@ describe('the web: confirmWebDeletion (FR-143)', () => {
     const caller = await emailAccount();
     const code = await mailedCode(caller.email);
     const wrong = code === '000000' ? '111111' : '000000';
-    await expect(spec.deletion.confirmWebDeletion(caller.email, wrong)).resolves.toBe(false);
+    await expect(spec.deletion.confirmWebDeletion(caller.email, wrong)).resolves.toBeNull();
     await expectUntouched(caller.userId, caller.email);
     expect(spec.terminations).toEqual([]);
   });
 
   it('answers false for an address with no account, after the same comparison', async () => {
-    await expect(spec.deletion.confirmWebDeletion(uniqueEmail(), '123456')).resolves.toBe(false);
+    await expect(spec.deletion.confirmWebDeletion(uniqueEmail(), '123456')).resolves.toBeNull();
   });
 
   it('lets a domain error other than a wrong code through', async () => {
@@ -696,13 +746,41 @@ describe('the web: confirmWebDeletion (FR-143)', () => {
 // Q-R10 (a), Q-R11 (a), N4, N5): the person's own deletion, in the app and on the web, takes the
 // account's lock first, then asks booking's count through the `OngoingEnrollments` port on its own
 // transaction; while it answers an ongoing enrollment the deletion is refused `CONFLICT`
-// `active_enrollments`, naming no count, with one info line of ids and the reason, and nothing is
-// written: the key's claim rolls back with it, so the same key deletes once the enrollments end.
-// What the count counts is the db-integrity probe's (`tests/db-integrity/deletion-ongoing.spec.ts`).
+// `active_enrollments` with one info line of ids and the reason, and nothing is written: the key's
+// claim rolls back with it, so the same key deletes once the enrollments end. R1 T206 (the owner's
+// Q5 (a) of 2026-12-13): the refusal names the count, `{ path: 'count', code: '<n>' }`, beside the
+// cause. What the count counts is the db-integrity probe's (`tests/db-integrity/deletion-ongoing.spec.ts`).
 describe('a deletion refused with an ongoing enrollment (T080, FR-511)', () => {
   const ongoingRefusal = expect.objectContaining({
     code: 'CONFLICT',
-    details: [{ path: 'cause', code: 'active_enrollments' }],
+    details: [
+      { path: 'cause', code: 'active_enrollments' },
+      { path: 'count', code: '1' },
+    ],
+  });
+
+  // R1 T206 (Q5 (a)): the count booking answers, a whole number as text, in the app and on the web.
+  it('names the count booking answers, a whole number as text, in the app and on the web', async () => {
+    const caller = await emailAccount();
+    spec.ongoing.answer = async () => 3;
+    const counted = expect.objectContaining({
+      code: 'CONFLICT',
+      details: [
+        { path: 'cause', code: 'active_enrollments' },
+        { path: 'count', code: '3' },
+      ],
+    });
+    await expect(deleteWith(caller.userId, byPassword())).rejects.toEqual(counted);
+    await spec.deletion.requestWebCode(caller.email);
+    await vi.waitFor(() =>
+      expect(codeMailedTo(spec.identity.mails(), caller.email)).toMatch(/^\d{6}$/),
+    );
+    const code = codeMailedTo(spec.identity.mails(), caller.email);
+    await expect(spec.deletion.confirmWebDeletion(caller.email, code)).rejects.toEqual(counted);
+    expect(spec.infos).toEqual([
+      { userId: caller.userId, reason: 'active_enrollments' },
+      { userId: caller.userId, reason: 'active_enrollments' },
+    ]);
   });
 
   it('account.delete: refused CONFLICT active_enrollments, nothing written, no work after the commit, one info line', async () => {
@@ -728,8 +806,9 @@ describe('a deletion refused with an ongoing enrollment (T080, FR-511)', () => {
     spec.ongoing.people.delete(caller.userId);
     await spec.deletion.deleteAccount(caller.userId, input);
 
-    expect(await rows().deletedUser(caller.userId)).toMatchObject({ email: null });
-    expect(spec.terminations).toEqual([{ userId: caller.userId, cause: 'account_deleted' }]);
+    // R1 T206 (rule d): the same key closes the account now.
+    expect(await rows().deletionRequestedAt(caller.userId)).not.toBeNull();
+    expect(spec.terminations).toEqual([]);
   });
 
   it('asks the count on the deletion’s own transaction, holding the account’s lock, and deletes when there is none', async () => {
@@ -739,7 +818,7 @@ describe('a deletion refused with an ongoing enrollment (T080, FR-511)', () => {
     spec.ongoing.answer = async (tx, userId) => {
       asked.push(tx);
       lockedWhenAsked.push(await rowLockedElsewhere(userId));
-      return false;
+      return 0;
     };
     let erasedOn: unknown;
     spec.consequences.subscribe(async (tx) => {
@@ -747,10 +826,11 @@ describe('a deletion refused with an ongoing enrollment (T080, FR-511)', () => {
     });
     await deleteWith(caller.userId, byPassword());
 
-    expect(asked).toHaveLength(1);
-    expect(asked[0]).toBe(erasedOn);
-    expect(lockedWhenAsked).toEqual([true]);
-    expect(spec.infos).toEqual([]);
+    // R1 T206 (rule d): asked by the closure and again by the erasure, each under the lock.
+    expect(asked).toHaveLength(2);
+    expect(asked[1]).toBe(erasedOn);
+    expect(lockedWhenAsked).toEqual([true, true]);
+    expect(spec.infos).toEqual([{ userId: caller.userId, reason: 'deletion_requested' }]);
     expect(await rows().deletedUser(caller.userId)).toMatchObject({ email: null });
   });
 
@@ -773,7 +853,7 @@ describe('a deletion refused with an ongoing enrollment (T080, FR-511)', () => {
     expect(spec.infos).toEqual([{ userId: caller.userId, reason: 'active_enrollments' }]);
     // N5: the code was consumed before the refusal; a later try asks for a new one.
     spec.ongoing.people.delete(caller.userId);
-    await expect(spec.deletion.confirmWebDeletion(caller.email, code)).resolves.toBe(false);
+    await expect(spec.deletion.confirmWebDeletion(caller.email, code)).resolves.toBeNull();
   });
 });
 
@@ -942,6 +1022,7 @@ describe('an administrator’s deletion (T081, FR-512)', () => {
         const caller = await emailAccount();
         await deleteWith(caller.userId, byPassword());
         spec.terminations.length = 0;
+        spec.infos.length = 0;
         return caller.userId;
       },
     ],
@@ -973,9 +1054,27 @@ describe('an administrator’s deletion (T081, FR-512)', () => {
 // `CONFLICT` with its cause, writes nothing and logs one info line of ids and the cause. An
 // administrator's deletion of a student asks none of them.
 describe('a teacher’s own deletion waits for their ijazah requests (005:T031, FR-630)', () => {
+  // R1 T206 (the owner's Q5 (a) of 2026-12-13): the refusal names the count beside the cause.
   const requestsRefusal = expect.objectContaining({
     code: 'CONFLICT',
-    details: [{ path: 'cause', code: 'pending_ijazah_requests' }],
+    details: [
+      { path: 'cause', code: 'pending_ijazah_requests' },
+      { path: 'count', code: '1' },
+    ],
+  });
+
+  it('names the count certification answers, a whole number as text', async () => {
+    const caller = await emailAccount('teacher');
+    spec.open.requestsAnswer = async () => 2;
+    await expect(deleteWith(caller.userId, byPassword())).rejects.toEqual(
+      expect.objectContaining({
+        code: 'CONFLICT',
+        details: [
+          { path: 'cause', code: 'pending_ijazah_requests' },
+          { path: 'count', code: '2' },
+        ],
+      }),
+    );
   });
 
   it('account.delete: refused CONFLICT pending_ijazah_requests, nothing written, no work after the commit, one info line', async () => {
@@ -1025,10 +1124,13 @@ describe('a teacher’s own deletion waits for their ijazah requests (005:T031, 
     });
     await deleteWith(caller.userId, byPassword());
 
-    expect(asked).toHaveLength(1);
-    expect(asked[0]).toBe(erasedOn);
-    expect(lockedWhenAsked).toEqual([true]);
+    // R1 T206 (rule d): asked by the closure and again by the erasure, each under the lock.
+    expect(asked).toHaveLength(2);
+    expect(asked[1]).toBe(erasedOn);
+    expect(lockedWhenAsked).toEqual([true, true]);
     expect(spec.events.filter((event) => event.endsWith('-asked'))).toEqual([
+      'ongoing-asked',
+      'requests-asked',
       'ongoing-asked',
       'requests-asked',
     ]);
@@ -1040,7 +1142,12 @@ describe('a teacher’s own deletion waits for their ijazah requests (005:T031, 
     spec.ongoing.people.add(caller.userId);
     spec.open.requests.add(caller.userId);
     await expect(deleteWith(caller.userId, byPassword())).rejects.toEqual(
-      expect.objectContaining({ details: [{ path: 'cause', code: 'active_enrollments' }] }),
+      expect.objectContaining({
+        details: [
+          { path: 'cause', code: 'active_enrollments' },
+          { path: 'count', code: '1' },
+        ],
+      }),
     );
     expect(spec.events).not.toContain('requests-asked');
   });
@@ -1180,12 +1287,13 @@ describe('the deletion’s after-commit list (T066)', () => {
     await deleteWith(caller.userId, byPassword());
     await spec.settle();
 
+    // R1 T206 (rule d): the closure's `account`, then the erasure's with the consequence's event,
+    // sent after the erasure's commit (no keyed transaction marks it: the sweep's own).
+    const account = { to: [caller.userId], event: { type: 'account' } };
     expect(spec.events).toContain('added');
-    expect(spec.published).toEqual([{ to: [caller.userId], event: { type: 'account' } }, told]);
-    expect(spec.events.indexOf('added')).toBeLessThan(spec.events.indexOf('committed'));
-    expect(spec.events.lastIndexOf('live-account')).toBeGreaterThan(
-      spec.events.indexOf('committed'),
-    );
+    expect(spec.published).toEqual([account, account, told]);
+    expect(spec.events.indexOf('added')).toBeGreaterThan(spec.events.indexOf('committed'));
+    expect(spec.events.lastIndexOf('live-account')).toBeGreaterThan(spec.events.indexOf('added'));
   });
 
   it('account.delete: nothing is sent when the deletion rolls back after the event was added', async () => {
@@ -1199,8 +1307,9 @@ describe('the deletion’s after-commit list (T066)', () => {
     );
     await spec.settle();
 
+    // R1 T206 (rule d): only the closure's `account`; the erasure's list was dropped.
     expect(spec.events).toContain('added');
-    expect(spec.published).toEqual([]);
+    expect(spec.published).toEqual([{ to: [caller.userId], event: { type: 'account' } }]);
   });
 
   it('the web’s confirm step sends the consequence’s event after its commit too', async () => {
@@ -1212,11 +1321,16 @@ describe('the deletion’s after-commit list (T066)', () => {
     );
     const code = codeMailedTo(spec.identity.mails(), caller.email);
 
-    await expect(spec.deletion.confirmWebDeletion(caller.email, code)).resolves.toBe(true);
+    await expect(spec.deletion.confirmWebDeletion(caller.email, code)).resolves.toEqual({
+      graceDays: 30,
+    });
+    await eraseAtGraceEnd(caller.userId);
     await spec.settle();
 
+    // R1 T206 (rule d): the closure's `account`, then the erasure's with the consequence's event.
+    const account = { to: [caller.userId], event: { type: 'account' } };
     expect(spec.events).toContain('added');
-    expect(spec.published).toEqual([{ to: [caller.userId], event: { type: 'account' } }, told]);
+    expect(spec.published).toEqual([account, account, told]);
   });
 
   it('the list is unbound once the deletion’s transaction has ended', async () => {
@@ -1233,15 +1347,19 @@ describe('the deletion’s after-commit list (T066)', () => {
 
 // R1a (002:T173; SRS §3.14, DEC-100; research R-104): failed deletion codes capped per address.
 describe('the web: requestWebCode once the address’s deletion codes are capped (T173)', () => {
-  it('answers the same, with the decoy’s work, and writes and mails nothing', async () => {
+  // R1 T206 (rule d): T203's refusal at the cap, through T194's waited requests.
+  it('refuses RATE_LIMITED with the window’s end, and writes and mails nothing', async () => {
     spec = buildDeletion(database, {
       settings: { rate_limit_failed_one_time_code: { limit: 2, window_seconds: 86_400 } },
     });
     const caller = await emailAccount();
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      await expect(spec.deletion.confirmWebDeletion(caller.email, '000000')).resolves.toBe(false);
+      await expect(spec.deletion.confirmWebDeletion(caller.email, '000000')).resolves.toBeNull();
     }
-    await expect(spec.deletion.requestWebCode(caller.email)).resolves.toBeUndefined();
+    await expect(spec.deletion.requestWebCode(caller.email)).rejects.toMatchObject({
+      code: 'RATE_LIMITED',
+      details: [{ path: 'retryAfterSeconds', code: expect.stringMatching(/^\d+$/) }],
+    });
     expect(await rows().codes(caller.email)).toEqual([]);
     expect(spec.identity.mails().filter(({ to }) => to === caller.email)).toEqual([]);
     await expectUntouched(caller.userId, caller.email);

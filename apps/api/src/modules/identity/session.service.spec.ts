@@ -66,6 +66,7 @@ describe('issue', () => {
 
 describe('resolveUserSession', () => {
   it('yields the standing of data-model §6 for a live session', async () => {
+    // R1 T205 as amended: the Terms in force not accepted, and still nothing beside the standing.
     const { userId, accessToken } = await signedIn({ gender: 'male' });
     const [row] = await sessionRows(userId);
     await expect(identity.sessions.resolveUserSession(accessToken)).resolves.toEqual({
@@ -139,6 +140,17 @@ describe('resolveUserSession', () => {
     const { userId, accessToken } = await signedIn();
     await rowsOf(database).softDelete(userId);
     await expect(identity.sessions.resolveUserSession(accessToken)).resolves.toBeNull();
+  });
+
+  // R1 T205 as amended (the owner's Q1 (a) of 2026-12-13; lane D4's Q-b): a new Terms version locks
+  // nothing, so the resolver reads no `terms_version` and no acceptance: a session resolves with the
+  // setting unreadable (a read of it would fail closed), and carries no Terms state.
+  it('resolves without reading the Terms: no `terms_version` read, no Terms state (R1 T205 as amended)', async () => {
+    const { userId, accessToken } = await signedIn();
+    const unreadable = buildIdentity(database, { settings: { terms_version: undefined } });
+    const resolved = await unreadable.sessions.resolveUserSession(accessToken);
+    expect(resolved?.userId).toBe(userId);
+    expect(resolved).not.toHaveProperty('termsToAccept');
   });
 });
 

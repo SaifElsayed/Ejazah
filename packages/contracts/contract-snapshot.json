@@ -3917,6 +3917,15 @@
           },
           "$.items[].value.*": { "type": "recursive" },
           "$.items[].value[]": { "type": "recursive" },
+          "$.termsNotice": { "type": "null|object" },
+          "$.termsNotice.capWarning": { "required": true, "type": "boolean" },
+          "$.termsNotice.dailyCap": { "required": true, "type": "integer" },
+          "$.termsNotice.daysLeft": { "required": true, "type": "integer" },
+          "$.termsNotice.effectiveOn": { "required": true, "type": "string" },
+          "$.termsNotice.mailed": { "required": true, "type": "integer" },
+          "$.termsNotice.nextRunAt": { "required": true, "type": "null|string" },
+          "$.termsNotice.toMail": { "required": true, "type": "integer" },
+          "$.termsNotice.version": { "required": true, "type": "string" },
           "$.topSwitches": { "type": "array" },
           "$.topSwitches[]": { "type": "string" }
         }
@@ -4150,6 +4159,16 @@
         "kind": "mutation",
         "output": { "$": { "type": "unknown" } }
       },
+      "users.cancelDeletion": {
+        "input": {
+          "$": { "type": "object" },
+          "$.idempotencyKey": { "required": true, "type": "string" },
+          "$.reason": { "required": true, "type": "string" },
+          "$.targetUserId": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": { "$": { "type": "unknown" } }
+      },
       "users.delete": {
         "input": {
           "$": { "type": "object" },
@@ -4213,6 +4232,9 @@
           "$.makeupTimes.kept": { "required": true, "type": "integer" },
           "$.makeupTimes.minimum": { "required": true, "type": "integer" },
           "$.payoutKeptOnDeletedTeacher": { "type": "boolean" },
+          "$.pendingDeletion": { "type": "null|object" },
+          "$.pendingDeletion.erasesAt": { "required": true, "type": "string" },
+          "$.pendingDeletion.requestedAt": { "required": true, "type": "string" },
           "$.profile": { "required": true, "type": "object" },
           "$.profile.deleted": { "required": true, "type": "boolean" },
           "$.profile.displayName": { "required": true, "type": "null|string" },
@@ -4241,6 +4263,22 @@
           "$.repeatedAbsences[].student.userId": { "required": true, "type": "string" },
           "$.repeatedAbsences[].teacherNoShows": { "required": true, "type": "integer" },
           "$.role": { "required": true, "type": "null|string", "values": ["student", "teacher"] },
+          "$.signInIdentities": { "type": "array" },
+          "$.signInIdentities[]": { "type": "object" },
+          "$.signInIdentities[].identityId": { "required": true, "type": "string" },
+          "$.signInIdentities[].linkedAt": { "required": true, "type": "string" },
+          "$.signInIdentities[].provider": {
+            "required": true,
+            "type": "string",
+            "values": ["apple", "google"]
+          },
+          "$.termsAcceptances": { "type": "array" },
+          "$.termsAcceptances[]": { "type": "object" },
+          "$.termsAcceptances[].acceptedAt": { "required": true, "type": "string" },
+          "$.termsAcceptances[].version": { "required": true, "type": "string" },
+          "$.termsNotice": { "type": "null|object" },
+          "$.termsNotice.mailedAt": { "required": true, "type": "string" },
+          "$.termsNotice.version": { "required": true, "type": "string" },
           "$.userId": { "required": true, "type": "string" },
           "$.verificationStatus": {
             "required": true,
@@ -4276,6 +4314,17 @@
           "$.nextCursor": { "type": "string" }
         }
       },
+      "users.removeSignInIdentity": {
+        "input": {
+          "$": { "type": "object" },
+          "$.idempotencyKey": { "required": true, "type": "string" },
+          "$.identityId": { "required": true, "type": "string" },
+          "$.reason": { "required": true, "type": "string" },
+          "$.targetUserId": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": { "$": { "type": "unknown" } }
+      },
       "users.requireIdentity": {
         "input": {
           "$": { "type": "object" },
@@ -4298,6 +4347,21 @@
       }
     },
     "app": {
+      "account.acceptTerms": {
+        "caller": "user",
+        "input": {
+          "$": { "type": "object" },
+          "$.termsVersion": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": { "$": { "type": "unknown" } }
+      },
+      "account.cancelDeletion": {
+        "caller": "user",
+        "input": { "$": { "type": "object" } },
+        "kind": "mutation",
+        "output": { "$": { "type": "unknown" } }
+      },
       "account.certificateName.set": {
         "caller": "student",
         "input": {
@@ -4383,6 +4447,12 @@
             "values": ["restricted", "student_home", "teacher_application", "teacher_home"]
           },
           "$.memberSince": { "required": true, "type": "string" },
+          "$.pending": { "type": "object" },
+          "$.pending.deletion": { "type": "object" },
+          "$.pending.deletion.erasesAt": { "required": true, "type": "string" },
+          "$.pending.termsToAccept": { "type": "object" },
+          "$.pending.termsToAccept.effectiveOn": { "type": "string" },
+          "$.pending.termsToAccept.version": { "required": true, "type": "string" },
           "$.photoUrl": { "type": "string" },
           "$.preferredLanguage": { "required": true, "type": "string", "values": ["ar", "en"] },
           "$.role": { "required": true, "type": "string", "values": ["student", "teacher"] },
@@ -4470,7 +4540,10 @@
         "caller": "public",
         "input": { "$": { "type": "object" }, "$.email": { "required": true, "type": "string" } },
         "kind": "mutation",
-        "output": { "$": { "type": "unknown" } }
+        "output": {
+          "$": { "type": "object" },
+          "$.retryAfterSeconds": { "required": true, "type": "integer" }
+        }
       },
       "auth.email.requestSignUpCode": {
         "caller": "public",
@@ -4480,7 +4553,10 @@
           "$.password": { "type": "string" }
         },
         "kind": "mutation",
-        "output": { "$": { "type": "unknown" } }
+        "output": {
+          "$": { "type": "object" },
+          "$.retryAfterSeconds": { "required": true, "type": "integer" }
+        }
       },
       "auth.email.resetPassword": {
         "caller": "public",
@@ -4489,6 +4565,25 @@
           "$.code": { "required": true, "type": "string" },
           "$.email": { "required": true, "type": "string" },
           "$.newPassword": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.accessToken": { "required": true, "type": "string" },
+          "$.landing": {
+            "required": true,
+            "type": "string",
+            "values": ["restricted", "student_home", "teacher_application", "teacher_home"]
+          },
+          "$.refreshToken": { "required": true, "type": "string" }
+        }
+      },
+      "auth.email.setNewPassword": {
+        "caller": "public",
+        "input": {
+          "$": { "type": "object" },
+          "$.newPassword": { "required": true, "type": "string" },
+          "$.resetToken": { "required": true, "type": "string" }
         },
         "kind": "mutation",
         "output": {
@@ -4519,6 +4614,19 @@
             "values": ["restricted", "student_home", "teacher_application", "teacher_home"]
           },
           "$.refreshToken": { "required": true, "type": "string" }
+        }
+      },
+      "auth.email.verifyResetCode": {
+        "caller": "public",
+        "input": {
+          "$": { "type": "object" },
+          "$.code": { "required": true, "type": "string" },
+          "$.email": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.resetToken": { "required": true, "type": "string" }
         }
       },
       "auth.email.verifySignUpCode": {
@@ -5615,7 +5723,10 @@
           "$.onboardingToken": { "required": true, "type": "string" }
         },
         "kind": "mutation",
-        "output": { "$": { "type": "unknown" } }
+        "output": {
+          "$": { "type": "object" },
+          "$.retryAfterSeconds": { "required": true, "type": "integer" }
+        }
       },
       "platform.publicConfig": {
         "caller": "public",

@@ -17,6 +17,7 @@ import {
   dateColumnOf,
   localDateIn,
   isMinorOn,
+  latestBirthDateOn,
   assertLocalDate,
   endOfLocalDay,
   resolveLocalDateTime,
@@ -507,6 +508,29 @@ describe('T068 isMinorOn: under eighteen on a calendar day (FR-132, FR-AUTH-4)',
       expect.objectContaining({ name: 'TimeError', offendingField: 'dateOfBirth' }),
     );
     expect(() => isMinorOn('2008-10-22', 'today')).toThrow(
+      expect.objectContaining({ name: 'TimeError', offendingField: 'today' }),
+    );
+  });
+});
+
+describe('R1 T204 latestBirthDateOn: the last date of birth of a person thirteen today (DEC-135)', () => {
+  it('is the same day thirteen years back', () => {
+    expect(latestBirthDateOn('2026-10-20')).toBe('2013-10-20');
+    expect(latestBirthDateOn('2026-01-01')).toBe('2013-01-01');
+    expect(latestBirthDateOn('2026-12-31')).toBe('2013-12-31');
+  });
+
+  it('falls back to 28 February when that year has no 29th, as the picker clamps it', () => {
+    expect(latestBirthDateOn('2028-02-29')).toBe('2015-02-28');
+    expect(latestBirthDateOn('2024-02-29')).toBe('2011-02-28');
+    expect(latestBirthDateOn('2025-02-28')).toBe('2012-02-28');
+  });
+
+  it('refuses a date that is not one, naming the field', () => {
+    expect(() => latestBirthDateOn('2026-02-30')).toThrow(
+      expect.objectContaining({ name: 'TimeError', offendingField: 'today' }),
+    );
+    expect(() => latestBirthDateOn('today')).toThrow(
       expect.objectContaining({ name: 'TimeError', offendingField: 'today' }),
     );
   });

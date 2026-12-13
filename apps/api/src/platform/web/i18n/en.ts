@@ -34,6 +34,22 @@ export const en = {
       },
       email: 'Account email address',
       emailInvalid: 'Enter a valid email address.',
+      grace: {
+        codeWarning:
+          'Once the grace period ends, deletion cannot be undone and the account cannot be restored.',
+        confirmation:
+          'The account registered with {email} is closed. For questions, write to {supportEmail}.',
+        days: 'Days in the grace period: {days}.',
+        doneLede:
+          'Your account will be deleted permanently when the grace period ends. To cancel the deletion, sign in to the app before then.',
+        doneTitle: 'Your account is closed',
+        info: 'Your account is closed at once and deleted permanently when the grace period ends. You can cancel the deletion by signing in to the app during it.',
+        newAccount:
+          'After the final deletion you can create a new account with the same email, unless the account was banned.',
+        stepMeta: 'Then the account is closed until the grace period ends',
+        submit: 'Delete the account',
+        wait: 'We sent a code a moment ago. You can ask for a new code in {wait}.',
+      },
       honest: {
         doneLede: 'Your personal data has been deleted, and the account cannot be restored.',
         info: 'Your personal data is deleted at once, and the account cannot be restored.',
@@ -82,7 +98,7 @@ export const en = {
         title: 'Cancellation request',
       },
       payment_confirmed: {
-        body: 'The payment gateway confirmed your payment. Open the app to see your enrollment.',
+        body: 'Your payment is confirmed. Open the app to see your enrollment.',
         title: 'Payment confirmed',
       },
       payment_expired: {

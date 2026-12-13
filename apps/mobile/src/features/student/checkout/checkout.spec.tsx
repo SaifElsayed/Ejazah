@@ -163,7 +163,7 @@ describe('Checkout: the one payment summary (FR-358)', () => {
         expect(screen.getByText(said(direction, 'common.track.recitation'))).toBeTruthy();
         expect(screen.getByText(said(direction, 'student.checkout.total'))).toBeTruthy();
         expect(screen.getByText(price(direction, 120_000))).toBeTruthy();
-        expect(screen.getByText(said(direction, 'student.checkout.note.recitation'))).toBeTruthy();
+        expect(screen.getByText(said(direction, 'student.checkout.note.remedy'))).toBeTruthy();
         expect(screen.getByText(said(direction, 'student.checkout.note.gateway'))).toBeTruthy();
         expect(
           screen.getByRole('button', {
@@ -205,14 +205,24 @@ describe('Checkout: the one payment summary (FR-358)', () => {
     expect(screen.queryByText(formatCalendarDate(FIRST_SESSION.localDate, 'ar'))).toBeNull();
   });
 
-  it('draws no recitation caption for an ijazah-track package (its variant is not drawn)', async () => {
+  // T200 (the owner's answer (a) of 2026-12-13): the make-up line is said once, here, for every
+  // track, with no refund named and no track named before it.
+  it.each([
+    ['recitation', 'common.track.recitation'],
+    ['ijazah_track', 'common.track.ijazahTrack'],
+  ] as const)('says the make-up line once for a package of the %s track', async (track, label) => {
     mockApi.api.checkout.current.query.mockResolvedValue(
-      hold({ summary: { ...recitationSummary, track: 'ijazah_track' } }),
+      hold({ summary: { ...recitationSummary, track } }),
     );
-    await renderAr(<Checkout />);
-    expect(await screen.findByText(said('rtl', 'common.track.ijazahTrack'))).toBeTruthy();
-    expect(screen.queryByText(said('rtl', 'student.checkout.note.recitation'))).toBeNull();
-    expect(screen.getByText(said('rtl', 'student.checkout.note.gateway'))).toBeTruthy();
+    await inBothDirections(
+      withQueries(() => <Checkout />),
+      async (_rendered, direction) => {
+        expect(await screen.findByText(said(direction, label))).toBeTruthy();
+        expect(screen.getAllByText(said(direction, 'student.checkout.note.remedy'))).toHaveLength(1);
+        expect(screen.queryByText(/استرداد|refund|مسار الحفظ:|Recitation package:/)).toBeNull();
+        expect(screen.getByText(said(direction, 'student.checkout.note.gateway'))).toBeTruthy();
+      },
+    );
   });
 });
 

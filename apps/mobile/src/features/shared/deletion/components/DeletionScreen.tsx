@@ -4,21 +4,16 @@
 // word is either language's, and «إلغاء». The danger button opens the role's last confirmation
 // (`sheet`) with the word the contract takes. Each role passes its own copy, so the student and the
 // teacher trees never share a sentence by accident.
+//
+// R1 T206 (SRS DEC-136; frame «حذف الحساب»): the deletion closes the account at once and erases it
+// when the grace ends, so the banner and the deleted and kept lists give way to two lines saying so
+// (`lines`), with no number the server did not give; then the word, its hint that a new sign-in
+// follows, and the button.
 import type { MeOutput } from '@ijazah/contracts';
 import { type ReactNode, useState } from 'react';
 import { View } from 'react-native';
 
-import {
-  ActionBar,
-  Banner,
-  Button,
-  Field,
-  Icon,
-  Input,
-  NavHeader,
-  Section,
-  Text,
-} from '../../../../design/primitives';
+import { ActionBar, Button, Field, Input, NavHeader, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useMe } from '../../../../lib/account';
 import { AccountLoading } from '../../account';
@@ -28,11 +23,8 @@ import { confirmationOf, type DeletionConfirmation } from '../api';
 
 export interface DeletionCopy {
   readonly title: string;
-  readonly warning: string;
-  readonly deletedTitle: string;
-  readonly deleted: readonly string[];
-  readonly keptTitle: string;
-  readonly kept: readonly string[];
+  /** R1 T206: what the deletion does now and at the grace's end, and how to cancel it meanwhile. */
+  readonly lines: readonly string[];
   readonly confirmLabel: string;
   readonly confirmHint: string;
   readonly submit: string;
@@ -85,15 +77,11 @@ export function DeletionScreen({
         />
       ) : (
         <>
-          <Banner icon={{ name: 'triangle-alert' }} tone="warning">
-            {copy.warning}
-          </Banner>
-          <Section title={copy.deletedTitle}>
-            <Lines icon="x" tone="danger" lines={copy.deleted} />
-          </Section>
-          <Section title={copy.keptTitle}>
-            <Lines icon="check" tone="success" lines={copy.kept} />
-          </Section>
+          <View style={{ gap: tokens.space['3'] }}>
+            {copy.lines.map((line) => (
+              <Text key={line}>{line}</Text>
+            ))}
+          </View>
           <Field label={copy.confirmLabel} hint={copy.confirmHint}>
             <Input value={typed} onChangeText={setTyped} />
           </Field>
@@ -103,31 +91,5 @@ export function DeletionScreen({
         </>
       )}
     </StackScreen>
-  );
-}
-
-function Lines({
-  icon,
-  tone,
-  lines,
-}: {
-  readonly icon: 'x' | 'check';
-  readonly tone: 'danger' | 'success';
-  readonly lines: readonly string[];
-}) {
-  return (
-    <View style={{ gap: tokens.space['2'] }}>
-      {lines.map((line) => (
-        <View
-          key={line}
-          style={{ flexDirection: 'row', alignItems: 'flex-start', gap: tokens.space['2'] }}
-        >
-          <Icon name={icon} size="sm" stroke="medium" tone={tone} />
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text variant="callout">{line}</Text>
-          </View>
-        </View>
-      ))}
-    </View>
   );
 }

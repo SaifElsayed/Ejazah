@@ -9,7 +9,13 @@
 import { describe, expect, it } from 'vitest';
 
 import { makeupFallbackLookbackDays } from '../makeup-times.js';
-import { usersGetInput, usersGetOutput, usersListInput, usersListOutput } from './users.js';
+import {
+  usersGetInput,
+  usersGetOutput,
+  usersListInput,
+  usersListOutput,
+  usersRemoveSignInIdentityInput,
+} from './users.js';
 
 const USER = '0199d0a0-0000-7000-8000-0000000000c1';
 const STUDENT = '0199d0a0-0000-7000-8000-0000000000c2';
@@ -315,6 +321,81 @@ describe('makeup_fallback_lookback_days (003:T134, Q-p-4 (a))', () => {
     expect(makeupFallbackLookbackDays.parse(30)).toBe(30);
     for (const refused of [0, 366, 1.5]) {
       expect(makeupFallbackLookbackDays.safeParse(refused).success).toBe(false);
+    }
+  });
+});
+
+// R1 T205 as amended (the reviewer's refinements (2) of 2026-12-13): the record shows when the Terms
+// notice was mailed and for which version; null for none, absent in a fixture of before (R-API-9).
+describe('users.get: the Terms notice mailed (R1 T205 as amended)', () => {
+  const termsNotice = { version: '2026-12', mailedAt: '2026-12-13T10:20:01.123Z' };
+
+  it('carries it, or null, and parses without it', () => {
+    expect(usersGetOutput.parse({ ...TEACHER_RECORD, termsNotice })).toEqual({
+      ...TEACHER_RECORD,
+      termsNotice,
+    });
+    expect(usersGetOutput.parse({ ...TEACHER_RECORD, termsNotice: null }).termsNotice).toBeNull();
+    expect(usersGetOutput.parse(TEACHER_RECORD)).not.toHaveProperty('termsNotice');
+  });
+
+  it('refuses an instant that is not one, or an empty version', () => {
+    for (const broken of [
+      { ...termsNotice, mailedAt: 'yesterday' },
+      { ...termsNotice, version: '' },
+    ]) {
+      expect(usersGetOutput.safeParse({ ...TEACHER_RECORD, termsNotice: broken }).success).toBe(
+        false,
+      );
+    }
+  });
+});
+
+// R1 T207 (SRS DEC-138; the owner's Q4 of 2026-12-13): the record lists each linked sign-in, its
+// provider and the instant it was linked; absent in a fixture of before (R-API-9). The administrator
+// removes one by its id, with a reason and the administrator's key.
+describe('users.get and users.removeSignInIdentity: the linked sign-ins (R1 T207)', () => {
+  const IDENTITY = '0199d0a0-0000-7000-8000-0000000207a1';
+  const signInIdentities = [
+    { identityId: IDENTITY, provider: 'google', linkedAt: '2026-12-13T09:00:00.000Z' },
+  ];
+
+  it('carries them on the record, and parses without them', () => {
+    expect(usersGetOutput.parse({ ...TEACHER_RECORD, signInIdentities })).toEqual({
+      ...TEACHER_RECORD,
+      signInIdentities,
+    });
+    expect(usersGetOutput.parse(TEACHER_RECORD)).not.toHaveProperty('signInIdentities');
+  });
+
+  it('refuses a provider that is not one, an id that is not one or an instant that is not one', () => {
+    const [one] = signInIdentities;
+    for (const broken of [
+      { ...one, provider: 'email' },
+      { ...one, identityId: 'x' },
+      { ...one, linkedAt: 'yesterday' },
+    ]) {
+      expect(
+        usersGetOutput.safeParse({ ...TEACHER_RECORD, signInIdentities: [broken] }).success,
+      ).toBe(false);
+    }
+  });
+
+  it('takes the person, the identity, a reason and a key, and nothing else', () => {
+    const input = {
+      targetUserId: USER,
+      identityId: IDENTITY,
+      reason: 'طلب صاحب الحساب إزالة الدخول بجوجل',
+      idempotencyKey: 'users-remove-identity-key-0001',
+    };
+    expect(usersRemoveSignInIdentityInput.parse(input)).toEqual(input);
+    for (const broken of [
+      { ...input, reason: '  ' },
+      { ...input, identityId: 'x' },
+      { targetUserId: USER, identityId: IDENTITY, reason: input.reason },
+      { ...input, extra: true },
+    ]) {
+      expect(usersRemoveSignInIdentityInput.safeParse(broken).success).toBe(false);
     }
   });
 });

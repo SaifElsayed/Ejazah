@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { mapError } from '../errors/error-filter.js';
 import {
   requireSettingsReader,
+  settingChangedAt,
   SettingError,
   type SettingsReader,
   SettingsReaderUnboundError,
@@ -42,5 +43,23 @@ describe('the settings reader contract (T113)', () => {
       .catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(SettingError);
     expect(mapError(failure)).toMatchObject({ status: 500, unexpected: true });
+  });
+});
+
+// R1 T205 as amended: when a setting last changed, read through the reader that can say; a reader of
+// values alone fails closed, never a date in its place.
+describe('settingChangedAt (R1 T205)', () => {
+  it('answers the reader’s instant', async () => {
+    const at = new Date('2026-12-13T09:30:00.000Z');
+    const changes: SettingsReader = { read: async () => 0 as never, changedAt: async () => at };
+    await expect(settingChangedAt(changes, 'terms_version')).resolves.toEqual(at);
+  });
+
+  it('throws SettingError missing when the reader cannot say', async () => {
+    const failure = await settingChangedAt({ read: async () => 0 as never }, 'terms_version').catch(
+      (error: unknown) => error,
+    );
+    expect(failure).toBeInstanceOf(SettingError);
+    expect(failure).toMatchObject({ key: 'terms_version', problem: 'missing' });
   });
 });

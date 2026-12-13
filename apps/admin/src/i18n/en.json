@@ -274,6 +274,8 @@
         "teacherKeptDataEraseDateCleared": "Clear the erase date of a deleted teacher's kept data",
         "teacherKeptDataErased": "Erase a deleted teacher's kept data",
         "userDeletedByAdmin": "Delete an account at its owner's request",
+        "userDeletionCancelledByAdmin": "Cancel an account's pending deletion",
+        "userSignInIdentityRemoved": "Remove a sign-in linked to an account",
         "freeOffers": {
           "listed": "View the free offers",
           "started": "Turn on a free assessment offer",
@@ -3098,6 +3100,7 @@
         "unit": "minutes"
       },
       "explain": {
+        "account_deletion_grace_days": "The days between an account deletion request and the final deletion. A user who signs in during them can cancel the deletion.",
         "admin_home_latest_actions": "The number of latest audit-log actions shown on the panel’s home.",
         "admin_invite_ttl_hours": "The hours a new administrator’s invite link works to set the password.",
         "admin_list_page_size": "The number of rows on each page of the panel’s lists.",
@@ -3151,8 +3154,10 @@
         "notification_requeue_max_age_minutes": "The age, in minutes, after which a lost notification is no longer queued again, since it is no longer useful.",
         "onboarding_token_ttl_minutes": "The minutes a new user has, after their identity is verified, to complete sign-up.",
         "otp_code_ttl_minutes": "The minutes an e-mailed one-time code works before it expires.",
-        "otp_max_attempts": "The number of wrong attempts after which a one-time code is void.",
+        "otp_lockout_minutes": "How long a user waits before asking for a new code once the attempts run out.",
+        "otp_max_attempts": "The number of wrong attempts before the code is void.",
         "otp_purge_after_hours": "The hours after which old one-time codes are deleted from the database.",
+        "otp_resend_wait_seconds": "The seconds a user waits before asking for a new one-time code.",
         "postponement_interval_weeks": "The weeks that must pass from a party’s last postponement request on an enrollment before another from them is accepted.",
         "postponement_notice_hours": "The fewest hours before a session that it can be postponed. A nearer session stands.",
         "price_average_min_teachers": "The fewest other teachers needed for the package editor to show the average price per session. Below it no average is shown, so no single teacher’s price is revealed.",
@@ -3245,7 +3250,10 @@
         "slot_hold_ttl_minutes": "The minutes the student has to pay: the Paymob order expires after them, and the time stays held for the student during them plus the grace.",
         "slot_release_buffer_weeks": "Extra weeks after an enrollment’s last session before its weekly time can be booked again. Zero opens it from the week after the last session.",
         "teacher_share_percent": "The teacher’s share of each payment order, set when the order is created. A change reaches new orders only. A programme’s later orders keep the rate of its first order, the assessment’s.",
-        "terms_version": "The terms of service version in force, whose acceptance is recorded at sign-up.",
+        "terms_notice_days": "The days between raising the Terms version and its taking effect. During them every user receives a notice by email and in the app, and whoever keeps using the app after them is taken to agree.",
+        "terms_notice_mail_daily_cap": "The most Terms notice emails sent in a day. This number × the notice days = the most users the notice reaches before the version takes effect.",
+        "terms_notice_mail_enabled": "Mails the Terms update notice once to every active user who has not accepted the version in force. Turned off, no email is sent, and the notice still shows in the app.",
+        "terms_version": "The Terms and Conditions version in force. Raising it mails a notice to every active user and shows it in the app, and the new version takes effect after the notice days.",
         "upload_max_bytes": "The largest file that can be uploaded, in bytes. A larger one is refused.",
         "video_departure_timeout_seconds": "The seconds the video provider keeps a room open after the last party leaves, so a dropped party can return. Applies to rooms created after the change.",
         "video_empty_timeout_seconds": "The seconds the video provider keeps open a room nobody is in before closing it. Applies to rooms created after the change."
@@ -3280,6 +3288,7 @@
         "unit": "minutes"
       },
       "keys": {
+        "account_deletion_grace_days": "Account deletion grace",
         "admin_home_latest_actions": "Latest actions on the home page",
         "admin_invite_ttl_hours": "Admin invite link validity",
         "admin_list_page_size": "Rows per list page",
@@ -3323,8 +3332,10 @@
         "notification_requeue_max_age_minutes": "Age after which a lost notification is no longer sent",
         "onboarding_token_ttl_minutes": "Onboarding token validity",
         "otp_code_ttl_minutes": "One-time code validity",
+        "otp_lockout_minutes": "Wait after a code’s attempts run out",
         "otp_max_attempts": "One-time code attempts before it is void",
         "otp_purge_after_hours": "One-time codes deleted after",
+        "otp_resend_wait_seconds": "Wait between one-time codes",
         "postponement_interval_weeks": "Interval between postponements, per party",
         "postponement_notice_hours": "Postponement notice before a session",
         "price_average_min_teachers": "Fewest teachers for the average price",
@@ -3427,6 +3438,9 @@
         "slot_hold_ttl_minutes": "Payment window",
         "slot_release_buffer_weeks": "Slot re-release",
         "teacher_share_percent": "Teacher's share of each payment",
+        "terms_notice_days": "Terms update notice days",
+        "terms_notice_mail_daily_cap": "Terms notice mails a day",
+        "terms_notice_mail_enabled": "Terms notice mail",
         "terms_version": "Terms of service version in force",
         "upload_max_bytes": "Upload size limit",
         "video_departure_timeout_seconds": "Video room departure timeout",
@@ -3519,6 +3533,15 @@
           "recitationOff": "Recitation-track teachers can neither create a new package nor activate a stopped one of theirs; the server refuses both.",
           "keptActive": "Packages active now stay shown and can be booked, and running enrollments go on as they are."
         }
+      },
+      "termsNotice": {
+        "title": "The Terms notice",
+        "lede": "Version {version}, in force on {day}.",
+        "mailed": "Mailed: {count}",
+        "toMail": "Still to mail: {count}",
+        "nextRun": "Next run: {day} {time}",
+        "mailOff": "The notice mail is off, so no run is coming. The notice still shows in the app.",
+        "capWarning": "The mail will not reach everyone before the version takes effect: {toMail} still to mail, and the daily cap {cap} × the days left {days} = {reach}. Raise the daily cap or the notice days."
       }
     },
     "shared": {
@@ -3839,7 +3862,19 @@
         "bio": "Bio",
         "cancellationsRecent": "Recent requests",
         "cancellationsTotal": "All requests",
+        "cancelDeletion": {
+          "button": "Cancel the deletion",
+          "title": "Cancel the deletion of {name}’s account",
+          "effect": "The account is restored and its owner can use it again; it is not deleted when the grace ends. The cancel is recorded in the audit log with the reason.",
+          "reasonLabel": "Reason for cancelling the deletion",
+          "confirm": "Cancel the deletion",
+          "done": "The deletion was cancelled and the account restored.",
+          "notPending": "No deletion is pending on this account now.",
+          "close": "Close"
+        },
         "deleted": "Deleted",
+        "deletionErasesAt": "Erased for good on",
+        "deletionRequestedAt": "Deletion asked on",
         "email": "Email",
         "makeupFallbackLink": "The enrollment's sessions",
         "makeupFallbacks": "Make-ups on a time after the package's end since {since}",
@@ -3849,9 +3884,39 @@
         "makeupTimesKeptValue": "{kept} (minimum {minimum})",
         "noMakeupFallbacks": "No fallback in this period.",
         "noRepeatedAbsences": "No enrollment carries the repeated-absence mark.",
+        "noTermsAcceptances": "No acceptance of the Terms is recorded.",
         "openEnrollment": "Open the enrollment",
+        "pendingDeletion": "Account deletion pending",
+        "pendingDeletionAt": "{date} at {time}",
+        "pendingDeletionNote": "The user asked to delete the account, so it is closed until the grace ends and is then erased for good. Signing in during the grace lets the user cancel the deletion.",
         "qualification": "Qualification",
         "repeatedAbsences": "Enrollments marked for repeated absence",
+        "signInIdentities": {
+          "title": "Linked sign-ins",
+          "note": "Each way to sign in linked to the account and when it was linked, oldest first.",
+          "none": "No sign-in is linked to this account.",
+          "provider": {
+            "google": "Google",
+            "apple": "Apple"
+          },
+          "linkedAt": "Linked on {date} at {time}",
+          "remove": "Remove",
+          "removeA11y": "Remove the {provider} sign-in",
+          "dialogTitle": "Remove the {provider} sign-in from {name}’s account",
+          "effect": "This way to sign in is removed from the account and its owner is signed out on every device, then signs in with what is left. The account’s last way to sign in is never removed. The removal is recorded in the audit log with the reason.",
+          "reasonLabel": "Reason for the removal",
+          "confirm": "Remove",
+          "done": "The sign-in was removed and the account’s owner was signed out on every device.",
+          "onlyMethod": "This is the account’s last way to sign in, so it cannot be removed.",
+          "notFound": "This sign-in is no longer linked to the account.",
+          "close": "Close"
+        },
+        "termsAcceptances": "Terms acceptances",
+        "termsAcceptancesNote": "Each version of the Terms the user accepted, and when, newest first.",
+        "termsAcceptedAt": "{date} at {time}",
+        "termsNoticeMailed": "The notice of version {version} was mailed on {date} at {time}.",
+        "termsNoticeNone": "No Terms notice has been mailed to this person.",
+        "termsVersion": "Version {version}",
         "verification": "Teacher verification",
         "verificationStatus": {
           "approved": "Approved",

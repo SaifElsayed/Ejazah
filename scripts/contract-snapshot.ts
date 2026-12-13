@@ -42,7 +42,10 @@
 // already published (an old client does not send it); an output field that stops being required (an
 // old client relies on it). The safe directions pass: an input field that becomes optional, an
 // output field that becomes required, a new optional field, a new procedure, a new enum value or
-// member. A base with no snapshot yet passes and says so. The deprecate-then-remove path R-API-9
+// member. A base with no snapshot yet passes and says so. One change of type passes (the owner's (a)
+// of 2026-12-13, R1 Q6, typed in the implementer session): an output that was void (recorded as
+// `unknown` at `$`) and becomes an object, because an old client ignores what a procedure that
+// returned nothing returns; an input never does, nor a void output that becomes anything else. The deprecate-then-remove path R-API-9
 // allows is not built: it waits for the first deprecation.
 //
 // THE FILE (owner's decision 3). Keys and members in code-point order, then formatted by Prettier
@@ -480,6 +483,18 @@ function parentOf(field: string): string {
   return field.slice(0, Math.max(field.lastIndexOf('.'), 1));
 }
 
+/** An output that returned nothing and now returns an object: an old client ignores it (R1 Q6). */
+function voidOutputBecomesObject(
+  direction: Direction,
+  field: string,
+  before: FieldEntry,
+  after: FieldEntry,
+): boolean {
+  return (
+    direction === 'output' && field === '$' && before.type === 'unknown' && after.type === 'object'
+  );
+}
+
 /** The breaks of one field an old client reads (output) or sends (input), one line each. */
 function fieldBreaks(
   surface: Surface,
@@ -491,7 +506,7 @@ function fieldBreaks(
 ): string[] {
   const breaks: string[] = [];
   const at = `${direction}  ${surface}  ${path}  ${field}`;
-  if (before.type !== after.type) {
+  if (before.type !== after.type && !voidOutputBecomesObject(direction, field, before, after)) {
     breaks.push(`${at}  type ${before.type} → ${after.type}`);
   }
   if (before.values !== undefined && after.values === undefined) {

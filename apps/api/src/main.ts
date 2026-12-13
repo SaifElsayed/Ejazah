@@ -66,6 +66,8 @@ const [
   // 005:T016 (B48): the push producers' one writer and its delivery job's name.
   notifications,
   { DELIVER_NOTIFICATION },
+  // R1 T206: the deletion's composition, shared with worker.ts.
+  { composeAccountDeletion },
 ] = await Promise.all([
   import('./platform/errors/reporting.js'),
   import('./platform/logging/logger.js'),
@@ -105,6 +107,7 @@ const [
   import('./modules/moderation/index.js'),
   import('./modules/notifications/index.js'),
   import('./jobs/deliver-notification.js'),
+  import('./account-deletion.js'),
 ]);
 
 // R3 T183: the crash reports' environment and release (`SENTRY_ENVIRONMENT`, `SENTRY_RELEASE`).
@@ -202,27 +205,6 @@ const cipher = createColumnCipher(config);
 // (T020, R-207): catalog asks whether a slot or a package is in use without importing booking;
 // and booking's `discovery` over catalog's discovery service (T026, R-205) and its `booking`
 // namespace, the booking sheet's slots (T032).
-// The one registry of an account's end (FR-142): the admin module's standing actions and the
-// identity module's deletion call it, and the modules that keep what an account had subscribe to it
-// (B16 check, decision 2). The verification module subscribes the erasure of a deleted person's
-// documents, and its file erasure removes their files after the deletion's commit (decision 1).
-// Booking subscribes the release of the account's holds and the cancellation of their enrollments
-// awaiting payment (T041, R-219), over payments' order standing (R-208).
-const consequences = new identity.AccountConsequences();
-consequences.subscribe(verification.documentErasureConsequence());
-consequences.subscribe(
-  booking.terminationSubscriber({
-    orders: payments.orderStandingsOf,
-    log,
-    // 006:T008 (Q-2 (a)): the close hook's card entry, payments' (T013: the card row deleted).
-    deleteProgrammeCard: payments.deleteProgrammeCard,
-  }),
-);
-// T174 of specs/002-identity (R1a; SRS DEC-97, FR-AUTH-14; the note under T174, (5)): catalog's
-// consequence, so no module reaches another's tables. The deletion of a teacher never approved blanks
-// their credentials' holder name, riwaya, tariq and review reason, deletes their chains and erases
-// the credentials' history; a teacher once approved keeps all of it.
-consequences.subscribe(catalog.catalogDeletionConsequence());
 const idempotency = new IdempotencyService({
   store: new IdempotencyRepository(database),
   settings,
@@ -267,20 +249,22 @@ const notificationWriter = notifications.createNotificationWriter({
   },
   log,
 });
-// T006 of specs/005-certification (the note under T006, Q4 (a), Q14 (a)): the ijazah request's one
-// service. Certification's entry is bound to the three ports the other modules declare, so none of
-// them imports certification (`docs/ARCHITECTURE.md:195`): identity's `AwaitingNameRelease` and
-// `AccountConsequences` (a student's deletion closes their open requests and erases each copy after
-// the commit), booking's `EnrollmentIjazahRequests` and catalog's `OpenRequestsRefreeze` (below).
-const ijazahRequests = certification.createIjazahRequestService({
+// R1 T206 (lane B6's Q3): the one registry of an account's end (FR-142), its four consequences, the
+// ijazah request's one service (T006 of specs/005-certification) and what identity's deletion is
+// built over (its file erasures, file hold and refusals' counts), composed once in
+// `account-deletion.ts`, which `worker.ts` builds the deletion sweep over too. The admin module's
+// standing actions call `consequences`; booking's `EnrollmentIjazahRequests` and catalog's
+// `OpenRequestsRefreeze` are bound to `ijazahRequests` below.
+const accountDeletion = composeAccountDeletion({
   database,
+  settings,
+  cipher,
   storage: ports.storage,
   idempotency,
   log,
-  // 005:T032: the ports' re-freeze of an ijazah before its sign-off re-renders it after the commit.
   renders: certificateRenders,
 });
-consequences.subscribe(ijazahRequests.deletionConsequence());
+const { consequences, ijazahRequests } = accountDeletion;
 // Sessions' `EnrollmentSide` port bound to booking's side (T008, bound by T015 of specs/004-sessions,
 // the note under T015): one instance, handed to the sessions services and the administrator's
 // outages (T016), as `booking.createCatalogUse({ settings })` is bound below.
@@ -349,38 +333,15 @@ const services = {
       marks,
       signIn: ports.signIn,
       email: ports.email,
+      // R1 T207: the «already have an account» and «Google sign-in was added» mails name it.
+      supportEmail: config.SUPPORT_EMAIL,
       storage: ports.storage,
       log,
       payment: ports.payment,
       idempotency,
-      consequences,
-      fileErasures: [
-        verification.createDocumentErasure({ database, cipher, storage: ports.storage }),
-        // 005:T031 (B47, Q-D3 (a), Q-D4 (a)): a never-approved teacher's signature, erased after the
-        // deletion's commit; an approved teacher's waits for the kept data's erasure (worker.ts).
-        verification.createKeptSignatureErasure({ database, storage: ports.storage }),
-      ],
-      // T004 of specs/004-sessions (FR-487, R-327): identity's `FileHold` port, bound to booking's
-      // entry, so identity imports no booking.
-      fileHold: {
-        filesHeld: async (userId) =>
-          (await booking.heldFileOwnersAmong(database, [userId])).has(userId),
-      },
-      // T080 of specs/004-sessions (FR-511): the deletion's count of ongoing enrollments, booking's,
-      // asked on the deletion's own transaction after the account's lock, so identity imports no booking.
-      ongoingEnrollments: booking.createOngoingEnrollments({ settings }),
-      // 005:T031 (B47; FR-630; R-414; the note under T031, Q-D1 (a)): a teacher's deletion waits for
-      // their open ijazah requests (certification's count) and, by an administrator, their open
-      // compensation cases (booking's enrollment ids composed with moderation's count), on the
-      // deletion's transaction after the account's lock; identity imports neither module.
-      openIjazahRequests: { count: certification.openRequestCountOfTeacher },
-      openCases: {
-        count: async (tx, teacherUserId) =>
-          moderation.openCompensationCasesAmong(
-            tx,
-            await booking.enrollmentIdsOfTeacher(tx, teacherUserId),
-          ),
-      },
+      // R1 T206: the registry, the file erasures, the file hold and the refusals' counts
+      // (`account-deletion.ts`), the same the worker's deletion sweep is built over.
+      ...accountDeletion.identity,
     }),
     // T004 of specs/005-certification (FR-602): the certificate name. Its `AwaitingNameRelease` is
     // bound to certification's request service (T006), so identity imports no module.

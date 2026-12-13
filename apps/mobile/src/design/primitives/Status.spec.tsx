@@ -35,6 +35,23 @@ describe('Badge', () => {
   });
 });
 
+// T197 (ADR 0030 D1, D2): a status is a colour and a word, never a dot.
+describe('Badge, the status', () => {
+  it('is its colour and its word, with no dot beside it', async () => {
+    for (const tone of ['neutral', 'success', 'warning', 'danger', 'accent'] as const) {
+      await inBothDirections(
+        () => <Badge label={tone} tone={tone} />,
+        (rendered) => {
+          expect(screen.getByText(tone)).toBeTruthy();
+          expect(nodesOf(rendered).some((node) => styleOf(node)['width'] === tokens.size.dot)).toBe(
+            false,
+          );
+        },
+      );
+    }
+  });
+});
+
 describe('Banner', () => {
   it('carries its icon and its text on the tone surface', async () => {
     await inBothDirections(
@@ -112,6 +129,21 @@ describe('EmptyState', () => {
       },
     );
     expect(onPress).toHaveBeenCalledTimes(2);
+  });
+
+  // T197 (ADR 0030 D2): an empty state's icon is grey, never green.
+  it('draws its icon grey on a quiet surface', async () => {
+    await inBothDirections(
+      () => <EmptyState icon={{ name: 'bell' }} title="لا شيء" />,
+      (rendered) => {
+        const svg = nodesOf(rendered).find((node) => node.type === 'RNSVGSvgView');
+        expect(svg?.props['stroke']).toBe(colour('light', 'text-muted'));
+        const tile = nodesOf(rendered).find(
+          (node) => styleOf(node)['width'] === tokens.media['2xl'],
+        );
+        expect(styleOf(tile ?? { props: {} })['backgroundColor']).toBe(colour('light', 'surface'));
+      },
+    );
   });
 });
 

@@ -200,8 +200,11 @@ export async function keyShareRows(
  * slot: it serializes the offer's turn-on and turn-off, the end-date job, an allowance's correction and
  * the free bookings; the track's open offer row (`FOR UPDATE`) serialises the free bookings, and for
  * them the key stays as a cheap first wait (PR #165 r1 nit 1).
+ * 002:T194 (R1; PR #172 r1, Saif's half A #2): `'otp-code'`, one address's one-time codes of one
+ * purpose, keyed `destination:purpose`, taken first in the request's write; the latest code is read
+ * again under it, so two requests at the same instant pass the resend wait once. No row lock follows.
  */
-export type LockScope = 'teacher-slots' | 'programme-switch' | 'free-assessment';
+export type LockScope = 'teacher-slots' | 'programme-switch' | 'free-assessment' | 'otp-code';
 
 /**
  * Takes the advisory lock of `scope` and `id` until the transaction ends, at commit or rollback; a

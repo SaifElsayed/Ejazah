@@ -131,6 +131,11 @@ const STANDING_CASES: readonly StandingCase[] = [
     visibleFor: [],
   },
   {
+    name: 'the closure conjunct: a teacher whose deletion is pending (R1 T206)',
+    teacher: (own) => ({ gender: own, deletionPending: true }),
+    visibleFor: [],
+  },
+  {
     name: 'the payout conjunct: no verified payout account',
     teacher: (own) => ({ gender: own, payoutVerified: false }),
     visibleFor: [],

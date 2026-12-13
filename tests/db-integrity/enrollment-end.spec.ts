@@ -694,15 +694,15 @@ describe('T080’s deletion allowed after the end (Q-R2 (a); FR-511, FR-513)', (
     const made = await confirmedWorld();
     const count = createOngoingEnrollments({ settings });
     const ongoing = (userId: string) =>
-      database.$transaction((tx: Transaction) => count.hasOngoing(tx, userId));
-    expect(await ongoing(made.studentId)).toBe(true);
-    expect(await ongoing(made.teacherId)).toBe(true);
+      database.$transaction((tx: Transaction) => count.count(tx, userId));
+    expect(await ongoing(made.studentId)).toBe(1);
+    expect(await ongoing(made.teacherId)).toBe(1);
 
     await end(made.enrollmentId);
 
     expect(await weekTaken(made)).toBe(true);
-    expect(await ongoing(made.studentId)).toBe(false);
-    expect(await ongoing(made.teacherId)).toBe(false);
+    expect(await ongoing(made.studentId)).toBe(0);
+    expect(await ongoing(made.teacherId)).toBe(0);
   });
 });
 

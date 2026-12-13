@@ -28,6 +28,8 @@ const ADULT_BIRTH = new Date('1990-01-01T00:00:00Z');
 const PAGE_SIZE = 2;
 /** B42b, T075 (Q-O2 (a)): `ban_restore_window_days`, unlike the seed's 14 so its read shows. */
 const BAN_WINDOW_DAYS = 21;
+/** R1 T206: `account_deletion_grace_days`, unlike the seed's 30 so its read shows. */
+const GRACE_DAYS = 10;
 
 /** Ten users, newest first, `u9` … `u0`; the even ones named «سارة …», the odd ones «أحمد …». */
 const USERS: DirectoryUser[] = Array.from({ length: 10 }, (_unused, index) => {
@@ -52,6 +54,14 @@ const TEACHER_ROW: UserRecordRow = {
   accountStatus: 'active',
   role: 'teacher',
   teacherProfile: { bio: 'معلمة قرآن', qualification: 'إجازة', verificationStatus: 'approved' },
+  // R1 T205 (rule d): the record's Terms acceptances, newest first.
+  termsAcceptances: [{ termsVersion: '2026-10', acceptedAt: JOINED }],
+  // R1 T206 (rule d): no deletion pending.
+  deletionRequestedAt: null,
+  // R1 T205 as amended (rule d): no notice mailed.
+  termsNotice: null,
+  // R1 T207 (rule d): no linked sign-in.
+  signInIdentities: [],
 };
 
 const STUDENT_ROW: UserRecordRow = {
@@ -65,6 +75,17 @@ const STUDENT_ROW: UserRecordRow = {
   accountStatus: 'suspended',
   role: 'student',
   teacherProfile: null,
+  // R1 T205 (rule d): the record's Terms acceptances, newest first.
+  termsAcceptances: [
+    { termsVersion: '2026-12', acceptedAt: new Date('2026-12-14T09:30:00Z') },
+    { termsVersion: '2026-10', acceptedAt: JOINED },
+  ],
+  // R1 T206 (rule d): no deletion pending.
+  deletionRequestedAt: null,
+  // R1 T205 as amended (rule d): no notice mailed.
+  termsNotice: null,
+  // R1 T207 (rule d): no linked sign-in.
+  signInIdentities: [],
 };
 
 const MARKED: MarkedEnrollment[] = [
@@ -137,6 +158,8 @@ function world({
       // 003:T134 (rule d): the teacher record's make-up times.
       if (key === 'makeup_times_minimum') return schema.parse(2);
       if (key === 'makeup_fallback_lookback_days') return schema.parse(30);
+      // R1 T206: a pending deletion's grace, unlike the seed's 30 so its read shows.
+      if (key === 'account_deletion_grace_days') return schema.parse(GRACE_DAYS);
       if (key !== 'admin_list_page_size') throw new Error(`unexpected setting ${key}`);
       return schema.parse(PAGE_SIZE);
     },
@@ -300,6 +323,14 @@ describe('users.get (T058, SRS FR-ADMIN-4)', () => {
       payoutKeptOnDeletedTeacher: false,
       // 003:T134 (rule d): the teacher's make-up times, additive.
       makeupTimes: expect.any(Object),
+      // R1 T205 (rule d): the record's Terms acceptances, additive.
+      termsAcceptances: [{ version: '2026-10', acceptedAt: JOINED.toISOString() }],
+      // R1 T206 (rule d): no deletion pending, additive.
+      pendingDeletion: null,
+      // R1 T205 as amended (rule d): no notice mailed, additive.
+      termsNotice: null,
+      // R1 T207 (rule d): no linked sign-in, additive.
+      signInIdentities: [],
     });
     expect(marksAsked).toEqual([TEACHER]);
     expect(countsAsked).toEqual([TEACHER]);
@@ -321,8 +352,83 @@ describe('users.get (T058, SRS FR-ADMIN-4)', () => {
       cancellationRequests: { total: 4, recent: 1 },
       enrollmentsSlotHeldUntil: null,
       banRestoreWindowDays: BAN_WINDOW_DAYS,
+      // R1 T205 (rule d): the record's Terms acceptances, additive.
+      termsAcceptances: [
+        { version: '2026-12', acceptedAt: '2026-12-14T09:30:00.000Z' },
+        { version: '2026-10', acceptedAt: JOINED.toISOString() },
+      ],
+      // R1 T206 (rule d): no deletion pending, additive.
+      pendingDeletion: null,
+      // R1 T205 as amended (rule d): no notice mailed, additive.
+      termsNotice: null,
+      // R1 T207 (rule d): no linked sign-in, additive.
+      signInIdentities: [],
     });
     expect(marksAsked).toEqual([]);
+  });
+
+  // R1 T206 (SRS DEC-136; the administrator sees the pending deletion and its date): the instant the
+  // person confirmed and the one the sweep may erase from, the grace's days later; the grace is read
+  // only for an account that has a deletion pending.
+  it('answers a pending deletion with the instant asked and the instant it may be erased (R1 T206)', async () => {
+    const requested = new Date('2026-11-10T08:15:30Z');
+    const { directory, settingsRead } = world({
+      records: [TEACHER_ROW, { ...STUDENT_ROW, deletionRequestedAt: requested }],
+    });
+    expect((await directory.get(tx, ADMIN, { targetUserId: STUDENT })).pendingDeletion).toEqual({
+      requestedAt: '2026-11-10T08:15:30.000Z',
+      erasesAt: '2026-11-20T08:15:30Z',
+    });
+    expect(settingsRead).toContain('account_deletion_grace_days');
+  });
+
+  it('reads no grace for an account with no deletion pending (R1 T206)', async () => {
+    const { directory, settingsRead } = world();
+    expect((await directory.get(tx, ADMIN, { targetUserId: TEACHER })).pendingDeletion).toBeNull();
+    expect(settingsRead).not.toContain('account_deletion_grace_days');
+  });
+
+  // R1 T205 (SRS DEC-135, DEC-143; the owner's «موافق» on T205 Q2 (a)): the record shows each Terms
+  // acceptance, its version and its instant, in identity's order (newest first), for either role.
+  it('answers each Terms acceptance with its version and its instant, newest first (R1 T205)', async () => {
+    const { directory } = world();
+    expect((await directory.get(tx, ADMIN, { targetUserId: STUDENT })).termsAcceptances).toEqual([
+      { version: '2026-12', acceptedAt: '2026-12-14T09:30:00.000Z' },
+      { version: '2026-10', acceptedAt: JOINED.toISOString() },
+    ]);
+    expect((await directory.get(tx, ADMIN, { targetUserId: TEACHER })).termsAcceptances).toEqual([
+      { version: '2026-10', acceptedAt: JOINED.toISOString() },
+    ]);
+  });
+
+  // R1 T205 as amended (the reviewer's refinements (2) of 2026-12-13): the record shows when the
+  // Terms notice was mailed, and for which version.
+  it('answers the Terms notice mailed: its version and its instant (R1 T205 as amended)', async () => {
+    const mailedAt = new Date('2026-12-13T10:20:01.123Z');
+    const { directory } = world({
+      records: [TEACHER_ROW, { ...STUDENT_ROW, termsNotice: { version: '2026-12', mailedAt } }],
+    });
+    expect((await directory.get(tx, ADMIN, { targetUserId: STUDENT })).termsNotice).toEqual({
+      version: '2026-12',
+      mailedAt: '2026-12-13T10:20:01.123Z',
+    });
+    expect((await directory.get(tx, ADMIN, { targetUserId: TEACHER })).termsNotice).toBeNull();
+  });
+
+  // R1 T207 (SRS DEC-138; the owner's Q4 of 2026-12-13): the record lists each linked sign-in, its
+  // id, its provider and the instant it was linked, in identity's order.
+  it('answers each linked sign-in with its id, its provider and when it was linked (R1 T207)', async () => {
+    const linkedAt = new Date('2026-12-13T09:00:00.000Z');
+    const identityId = '0199d0a0-0000-7000-8000-0000000207a1';
+    const { directory } = world({
+      records: [
+        TEACHER_ROW,
+        { ...STUDENT_ROW, signInIdentities: [{ identityId, provider: 'google', linkedAt }] },
+      ],
+    });
+    expect((await directory.get(tx, ADMIN, { targetUserId: STUDENT })).signInIdentities).toEqual([
+      { identityId, provider: 'google', linkedAt: '2026-12-13T09:00:00.000Z' },
+    ]);
   });
 
   // T072 of specs/004-sessions (FR-502, FR-503; the note under T072, Q9 (a)).

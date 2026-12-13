@@ -34,6 +34,11 @@ import {
   readApplicationQueue,
   StandingService,
   standingStoreOver,
+  // R1 T205 as amended: the Terms notice's outlook on the settings page.
+  termsNoticeOutlook,
+  // R1 T207: the administrator's removal of a linked sign-in.
+  createSignInIdentityRemoval,
+  type SignInIdentityRemoval,
 } from '../identity/index.js';
 import { createPaymentsMonitorService } from '../payments/index.js';
 import {
@@ -126,6 +131,8 @@ import { HomeService } from './home.service.js';
 import { reportMissingKeys } from './settings-report.js';
 import { SettingsRepository } from './settings.repository.js';
 import { SettingsService } from './settings.service.js';
+// R1 T205 as amended: the settings page's Terms notice.
+import { termsNoticeViewOf } from './terms-notice-view.js';
 // 005:T024 (B49; FR-624; R-410): the panel's `settings.list` and `settings.update`.
 import { createSettingsAdministration, type SettingsAdministration } from './settings.service.js';
 
@@ -258,6 +265,10 @@ export interface AdminServices {
     readonly delete: AdministratorDeletion['deleteByAdministrator'];
     /** T004 of specs/005-certification (FR-602): identity's certificate-name change at the student's request. */
     readonly setCertificateName: CertificateNames['setByAdministrator'];
+    /** R1 T206 (SRS DEC-136): identity's cancel of a pending deletion. */
+    readonly cancelDeletion: AdministratorDeletion['cancelByAdministrator'];
+    /** R1 T207: identity's removal of a linked sign-in. */
+    readonly removeSignInIdentity: SignInIdentityRemoval['removeByAdministrator'];
   };
   /** T070 of specs/004-sessions: booking's release of a held slot (`enrollments.releaseSlot`). */
   readonly enrollments: HeldSlotRelease;
@@ -414,6 +425,12 @@ export function createAdminServices(dependencies: AdminServiceDependencies): Adm
     settings: dependencies.settings,
     log: dependencies.log,
   });
+  // R1 T207 (the owner's Q4 of 2026-12-13): identity's removal of a linked sign-in, keyed on the
+  // kind's transaction by this module's idempotency service.
+  const signInIdentityRemoval = createSignInIdentityRemoval({
+    idempotency: dependencies.idempotency,
+    log: dependencies.log,
+  });
   // One registry for every action that ends an account (FR-142); Phase 2 and 3 subscribe to it.
   const standing = new StandingService({
     store: standingStoreOver(dependencies.database),
@@ -555,6 +572,13 @@ export function createAdminServices(dependencies: AdminServiceDependencies): Adm
       // T004 of specs/005-certification: `users.setCertificateName`, identity's, on the call's transaction.
       setCertificateName: (tx, adminId, input) =>
         dependencies.certificateNames.setByAdministrator(tx, adminId, input),
+      // R1 T206: `users.cancelDeletion`, identity's, on the call's transaction.
+      cancelDeletion: (tx, adminId, input) =>
+        dependencies.userDeletion.cancelByAdministrator(tx, adminId, input),
+      // R1 T207 (the owner's Q4 of 2026-12-13): `users.removeSignInIdentity`, identity's, keyed on
+      // the call's transaction by this module's idempotency service.
+      removeSignInIdentity: (tx, adminId, input) =>
+        signInIdentityRemoval.removeByAdministrator(tx, adminId, input),
     },
     // T070: the release of a held slot, keyed through `runOn` on the call's transaction.
     enrollments: createHeldSlotRelease({
@@ -617,6 +641,10 @@ export function createAdminServices(dependencies: AdminServiceDependencies): Adm
       writerOn: (tx) => new SettingsRepository(tx),
       // 006:T004 (Q-D1 (a)): the programme switch's advisory key, before the switch is written.
       lockProgrammeSwitch,
+      // R1 T205 as amended: the Terms notice by `terms_version`, identity's outlook on the call's
+      // transaction, the reader's values and when the version last changed.
+      termsNotice: (tx) =>
+        termsNoticeViewOf(tx, { settings: dependencies.settings, outlook: termsNoticeOutlook }),
     }),
   };
 }

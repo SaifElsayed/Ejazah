@@ -167,17 +167,18 @@ describe('allows', () => {
     }
   });
 
-  // T098 (App Store 5.1.1(v)): with the tabs closed, the deletion of the person's own role is the
-  // one route added, and nothing else of the role's group (least privilege).
-  it("lets a restricted account reach its own role's deletion and no other route", () => {
-    expect(allows(restrictedStudent, STUDENT_DELETE)).toBe(true);
+  // T098 as amended by R1 T206 (SRS FR-AUTH-14, DEC-136): the ban and stop screens lose «حذف
+  // الحساب», so a restricted account reaches no deletion, its own role's included, and nothing else
+  // of the role's group (least privilege).
+  it("keeps a restricted account off every deletion, its own role's included, and every other route", () => {
+    expect(allows(restrictedStudent, STUDENT_DELETE)).toBe(false);
     expect(allows(restrictedStudent, TEACHER_DELETE)).toBe(false);
     expect(allows(restrictedStudent, ['(student)', 'account', 'profile'])).toBe(false);
     expect(allows(restrictedStudent, ['(student)', 'account'])).toBe(false);
     expect(allows(restrictedStudent, ['(student)', '(tabs)', 'account'])).toBe(false);
     expect(allows(restrictedStudent, [...STUDENT_DELETE, 'more'])).toBe(false);
 
-    expect(allows(restrictedTeacher, TEACHER_DELETE)).toBe(true);
+    expect(allows(restrictedTeacher, TEACHER_DELETE)).toBe(false);
     expect(allows(restrictedTeacher, STUDENT_DELETE)).toBe(false);
     expect(allows(restrictedTeacher, ['(teacher)', 'application', 'status'])).toBe(false);
     expect(allows(restrictedTeacher, ['(teacher)', 'payout'])).toBe(false);
@@ -200,14 +201,16 @@ describe('allows', () => {
     }
   });
 
-  it('lets a banned applicant, landed on the restricted screen, reach only that and its deletion', () => {
+  // T098 as amended by R1 T206: a banned applicant lands on the restricted screen, which offers no
+  // deletion either.
+  it('keeps a banned applicant, landed on the restricted screen, on that screen alone', () => {
     const banned: SessionState = {
       kind: 'signed-in',
       landing: 'teacher_application',
       applicationStatus: 'banned',
     };
     expect(allows(banned, ['restricted'])).toBe(true);
-    expect(allows(banned, TEACHER_DELETE)).toBe(true);
+    expect(allows(banned, TEACHER_DELETE)).toBe(false);
     expect(allows(banned, STUDENT_DELETE)).toBe(false);
     expect(allows(banned, ['(teacher)', 'application', 'status'])).toBe(false);
   });

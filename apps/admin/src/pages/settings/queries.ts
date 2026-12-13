@@ -9,6 +9,10 @@ import type { AdminClient } from '../../lib/client';
 
 type Api = AdminClient['api'];
 export type SettingRow = Awaited<ReturnType<Api['settings']['list']['query']>>['items'][number];
+/** R1 T205 as amended: the Terms notice by `terms_version` (`settings.list`'s `termsNotice`). */
+export type TermsNotice = NonNullable<
+  Awaited<ReturnType<Api['settings']['list']['query']>>['termsNotice']
+>;
 
 export const SETTINGS = ['settings'] as const;
 /** How long a read stays fresh: going back to the page does not read it again at once. */

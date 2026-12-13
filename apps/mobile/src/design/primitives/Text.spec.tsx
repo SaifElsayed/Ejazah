@@ -1,7 +1,10 @@
 // T032: Text and Icon render in both directions from tokens only (R-MOBILE-4/5, R-MOBILE-14).
+// T196 (ADR 0030 D3): every step of the ramp draws in a face the root loads (design/fonts.ts):
+// Arabic in IBM Plex Sans Arabic, English and an LTR run in Inter, ayah text alone in Amiri Quran.
 import { describe, expect, it } from '@jest/globals';
 import { screen } from '@testing-library/react-native';
 
+import { fontFiles, fontNames } from '../fonts';
 import { tokens } from '../tokens';
 import { colour, inBothDirections, nodesOf, styleOf } from './__tests__/harness';
 import { Icon, Text } from './index';
@@ -71,6 +74,87 @@ describe('Text', () => {
         expect(styleOf(screen.getByText('x'))['color']).toBe(colour('dark', 'primary'));
       },
       'dark',
+    );
+  });
+});
+
+/** Every step of the ramp `Text` draws (`TextProps['variant']`). */
+const RAMP = [
+  'display',
+  'title-1',
+  'title-2',
+  'title-3',
+  'headline',
+  'body-lg',
+  'body',
+  'callout',
+  'caption',
+  'micro',
+  'ayah',
+] as const;
+
+describe('Text faces (T196)', () => {
+  it('draws every step of the ramp in the name of a face the root loads, in both directions', async () => {
+    for (const variant of RAMP) {
+      await inBothDirections(
+        () => <Text variant={variant}>{variant}</Text>,
+        () => {
+          expect(Object.keys(fontFiles)).toContain(
+            styleOf(screen.getByText(variant))['fontFamily'],
+          );
+        },
+      );
+    }
+  });
+
+  it('draws Arabic in IBM Plex Sans Arabic and English in Inter, at the weight it draws', async () => {
+    await inBothDirections(
+      () => (
+        <>
+          <Text variant="title-2">عنوان</Text>
+          <Text weight="medium">نص</Text>
+          <Text>عادي</Text>
+        </>
+      ),
+      (_rendered, direction) => {
+        const face = direction === 'rtl' ? fontNames.arabic : fontNames.latin;
+        expect(styleOf(screen.getByText('عنوان'))['fontFamily']).toBe(face.bold);
+        expect(styleOf(screen.getByText('نص'))['fontFamily']).toBe(face.medium);
+        expect(styleOf(screen.getByText('عادي'))['fontFamily']).toBe(face.regular);
+      },
+    );
+  });
+
+  it('draws ayah text in Amiri Quran', async () => {
+    await inBothDirections(
+      () => <Text variant="ayah">بسم الله</Text>,
+      () => {
+        expect(styleOf(screen.getByText('بسم الله'))['fontFamily']).toBe(fontNames.quran.regular);
+      },
+    );
+  });
+
+  it('never draws another step of the ramp in Amiri Quran', async () => {
+    for (const variant of RAMP.filter((step) => step !== 'ayah')) {
+      await inBothDirections(
+        () => <Text variant={variant}>{variant}</Text>,
+        () => {
+          expect(styleOf(screen.getByText(variant))['fontFamily']).not.toBe(
+            fontNames.quran.regular,
+          );
+        },
+      );
+    }
+  });
+
+  it('draws an LTR run inside Arabic in Inter', async () => {
+    await inBothDirections(
+      () => <Text ltr>name@example.com</Text>,
+      () => {
+        expect(styleOf(screen.getByText(/name@example\.com/))['fontFamily']).toBe(
+          fontNames.latin.regular,
+        );
+      },
     );
   });
 });

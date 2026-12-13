@@ -1,5 +1,5 @@
 // T032: the screen chrome (R-MOBILE-4/5/6): AppHeader, NavHeader, PageIntro, Brand, ActionBar,
-// TabBar and SearchRow, in both directions. T014: FilterChips.
+// TabBar and SearchRow, in both directions. T014: FilterChips. T198: the floating tab bar.
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { fireEvent, screen } from '@testing-library/react-native';
 
@@ -18,6 +18,7 @@ import {
   SearchRow,
   TabBar,
 } from './index';
+import { KNOCKOUT_PATH, MARK_PATH } from './glyphs';
 
 const mockNavigate = jest.fn();
 jest.mock('expo-router', () => ({ router: { navigate: (route: string) => mockNavigate(route) } }));
@@ -160,25 +161,113 @@ describe('ActionBar', () => {
 });
 
 describe('TabBar', () => {
+  // T198, T199 (ADR 0030 D1): home is the logo's mark in a circle; the other tabs float in a rounded
+  // capsule beside it, one drawing each, a grey outline when inactive and the same drawing filled
+  // green when active. A tab is named for the screen reader; the bar shows no words.
+  const home = { route: '/(student)/(tabs)', label: 'الرئيسية' };
   const items = [
-    { route: '/(student)/(tabs)', label: 'الرئيسية', icon: { name: 'house' as const } },
+    { route: '/(student)/(tabs)/discovery', label: 'استكشف', icon: { name: 'search' as const } },
+    { route: '/(student)/(tabs)/enrollments', label: 'اشتراكاتي', icon: { name: 'book' as const } },
     { route: '/(student)/(tabs)/account', label: 'حسابي', icon: { name: 'user' as const } },
   ];
+  interface Element {
+    readonly type: unknown;
+    readonly props: Record<string, unknown>;
+    readonly children: readonly (Element | string)[];
+  }
+  /** Every host element under a tab, the tab included. */
+  const under = (tab: unknown): Element[] => {
+    const element = tab as Element;
+    return [
+      element,
+      ...element.children.flatMap((child) => (typeof child === 'string' ? [] : under(child))),
+    ];
+  };
+  const svgOf = (tab: unknown) => under(tab).find((node) => node.type === 'RNSVGSvgView');
+  const pathsOf = (tab: unknown) =>
+    under(tab)
+      .filter((node) => node.type === 'RNSVGPath')
+      .map((node) => node.props['d']);
 
-  it('marks the active item primary and navigates to another', async () => {
+  it('floats the tabs in a rounded capsule beside the home circle, each named, no words shown', async () => {
     await inBothDirections(
-      () => <TabBar items={items} activeRoute="/(student)/(tabs)" />,
-      async () => {
-        const active = screen.getByRole('tab', { name: 'الرئيسية' });
+      () => <TabBar home={home} items={items} activeRoute="/(student)/(tabs)" />,
+      (rendered) => {
+        expect(screen.getAllByRole('tab').map((tab) => tab.props['accessibilityLabel'])).toEqual([
+          'الرئيسية',
+          'استكشف',
+          'اشتراكاتي',
+          'حسابي',
+        ]);
+        const capsule = nodesOf(rendered).find(
+          (node) =>
+            styleOf(node)['height'] === tokens.layout['tabbar-capsule'] &&
+            styleOf(node)['flex'] === 1,
+        );
+        expect(styleOf(capsule ?? { props: {} })['borderRadius']).toBe(tokens.radius.full);
+        expect(styleOf(screen.getByRole('tab', { name: 'الرئيسية' }))).toMatchObject({
+          width: tokens.layout['tabbar-capsule'],
+          height: tokens.layout['tabbar-capsule'],
+          borderRadius: tokens.radius.full,
+        });
+        expect(screen.queryByText('استكشف')).toBeNull();
+      },
+    );
+  });
+
+  it('outlines an inactive icon grey and fills the active one green', async () => {
+    await inBothDirections(
+      () => <TabBar home={home} items={items} activeRoute="/(student)/(tabs)/discovery" />,
+      () => {
+        const active = screen.getByRole('tab', { name: 'استكشف' });
         expect(active.props['accessibilityState']).toMatchObject({ selected: true });
-        expect(styleOf(screen.getByText('الرئيسية'))['color']).toBe(colour('light', 'primary'));
-        expect(styleOf(screen.getByText('حسابي'))['color']).toBe(colour('light', 'text-muted'));
-        expect(styleOf(active)['minHeight']).toBe(tokens.size.touch);
+        expect(svgOf(active)?.props).toMatchObject({
+          stroke: colour('light', 'primary'),
+          fill: colour('light', 'primary'),
+        });
+        expect(svgOf(screen.getByRole('tab', { name: 'حسابي' }))?.props).toMatchObject({
+          stroke: colour('light', 'text-muted'),
+          fill: 'none',
+        });
+      },
+    );
+  });
+
+  it('draws home as the mark: grey away from home, the green knockout at home (T199)', async () => {
+    await inBothDirections(
+      () => <TabBar home={home} items={items} activeRoute="/(student)/(tabs)/account" />,
+      () => {
+        const away = screen.getByRole('tab', { name: 'الرئيسية' });
+        expect(pathsOf(away)).toEqual([MARK_PATH]);
+        expect(svgOf(away)?.props['fill']).toBe(colour('light', 'text-muted'));
+      },
+    );
+    await inBothDirections(
+      () => <TabBar home={home} items={items} activeRoute="/(student)/(tabs)" />,
+      () => {
+        const at = screen.getByRole('tab', { name: 'الرئيسية' });
+        expect(at.props['accessibilityState']).toMatchObject({ selected: true });
+        expect(pathsOf(at)).toEqual([KNOCKOUT_PATH]);
+        expect(svgOf(at)?.props['fill']).toBe(colour('light', 'primary'));
+      },
+    );
+  });
+
+  it('navigates to another tab, home included, and stays put on the active one', async () => {
+    await inBothDirections(
+      () => <TabBar home={home} items={items} activeRoute="/(student)/(tabs)/account" />,
+      async () => {
+        await fireEvent.press(screen.getByRole('tab', { name: 'الرئيسية' }));
+        await fireEvent.press(screen.getByRole('tab', { name: 'استكشف' }));
         await fireEvent.press(screen.getByRole('tab', { name: 'حسابي' }));
       },
     );
-    expect(mockNavigate).toHaveBeenCalledWith('/(student)/(tabs)/account');
-    expect(mockNavigate).toHaveBeenCalledTimes(2);
+    expect(mockNavigate.mock.calls).toEqual([
+      ['/(student)/(tabs)'],
+      ['/(student)/(tabs)/discovery'],
+      ['/(student)/(tabs)'],
+      ['/(student)/(tabs)/discovery'],
+    ]);
   });
 });
 

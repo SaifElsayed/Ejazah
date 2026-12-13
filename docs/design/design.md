@@ -73,6 +73,15 @@ mode does not: a lighter red reaching at least 4.5:1 on the dark surfaces. Nothi
   floating capsule; every card one size (padding 12 × 14, title 15, body 13, avatar 40); sheets without a
   drag handle, closed by ✕, «إلغاء» or Android's back. Where these differ from the sizes above, R1
   (`specs/002-identity/tasks.md` T196–T198) changes the tokens and this section with them.
+  T197 added them beside the old ones, which the 183 boards keep: `size.button` 44, `size.button-small`
+  36 (`size.touch` 44 stays its touch area), `size.row` 46, `layout.tabbar-capsule` 58; card «A»
+  `space.card-block` 12 × `space.card-inline` 14, `text.card-title` 15, `text.card-body` 13,
+  `media.card-avatar` 40, `size.search-field` 40; the hero and the stacked cards a quarter smaller,
+  `text.hero-day` 18, `text.hero-time` 15, `space.stack-block` 10, `size.date-tile` 40 ×
+  `size.date-tile-height` 42; the code box `border-width.code` 1.5 in `border-code` and
+  `border-width.code-active` 2 in `primary`; the focused field `border-width.field-focus` 2 in
+  `primary`; the small menu `border-width.menu` 1 in `border-menu`, with `shadow.menu` in light mode
+  only. Dark mode's `danger` is `palette.red.400`, 4.5:1 or more on every dark surface.
 
 ## Motion
 

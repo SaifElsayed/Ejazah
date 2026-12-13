@@ -1,7 +1,8 @@
 // T051 (FR-124 to FR-127): the onboarding against the boards, in both languages. Role, then the
 // profile (Terms unchecked and «متابعة» disabled until ticked; the email and code only for a
 // provider identity with no verified address), the time-zone picker over the city list, the Terms
-// as served content, and the confirmation sheet whose confirm creates the account in one call to
+// as served content (until R1 T208 opened it in a browser tab, `src/__tests__/legal-pages.spec.tsx`),
+// and the confirmation sheet whose confirm creates the account in one call to
 // `onboarding.complete` and lands the person through the guard.
 //
 // T097 (FR-155): `complete` refused with `ACCOUNT_RESTRICTED` (the identifiers of a banned person's
@@ -12,6 +13,8 @@
 //
 // R3 T189: a minor's guardian agreement, one more checkbox under the Terms, asked under 18 only.
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { latestBirthDateOn, localDateIn } from '@ijazah/time';
+import { calendarDateOfPicked } from '@ijazah/time/calendar';
 import { timeZoneCities } from '@ijazah/time/cities';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
@@ -20,17 +23,19 @@ import type { ReactElement } from 'react';
 import {
   colour,
   inBothDirections,
+  nodesOf,
   renderIn,
   styleOf,
 } from '../../../design/primitives/__tests__/harness';
+import { tokens as designTokens } from '../../../design/tokens';
 import { type MessageKey, setLocale, translate } from '../../../i18n';
-import { nameOrder } from '../../../lib/formatters';
+import { formatCountdown, nameOrder } from '../../../lib/formatters';
 import { getSession, setSession } from '../../../lib/session';
 import { apiError, fakeApi, tokens } from '../__tests__/api-double';
 import { BirthDateSheet } from './components/BirthDateSheet';
 import { clearDraft, getDraft, startOnboarding, updateDraft } from './draft';
-import { OnboardProfile, Privacy, Role, Terms, TimeZonePicker } from './index';
-import { isMinorToday } from './screens/OnboardProfile';
+import { OnboardProfile, Role, TimeZonePicker } from './index';
+import { isMinorToday, latestBirthDateNow } from './screens/OnboardProfile';
 
 let mockApi = fakeApi();
 jest.mock('../../../lib/api', () => ({
@@ -67,26 +72,6 @@ jest.mock('../../../lib/formatters', () => {
   return { ...actual, nameOrder: jest.fn(actual.nameOrder) };
 });
 
-let mockWebView: {
-  uri: string;
-  onError?: () => void;
-  originWhitelist?: readonly string[];
-  onShouldStartLoadWithRequest?: (request: { url: string }) => boolean;
-} | null = null;
-jest.mock('react-native-webview', () => {
-  const { createElement } = jest.requireActual<typeof import('react')>('react');
-  const { Text } = jest.requireActual<typeof import('react-native')>('react-native');
-  return {
-    WebView: ({
-      source,
-      ...props
-    }: Omit<NonNullable<typeof mockWebView>, 'uri'> & { source: { uri: string } }) => {
-      mockWebView = { ...props, uri: source.uri };
-      return createElement(Text, null, 'web view');
-    },
-  };
-});
-
 const said = (direction: 'rtl' | 'ltr', key: MessageKey, values?: Record<string, string>) =>
   translate(direction === 'rtl' ? 'ar' : 'en', key, values);
 const ar = (key: MessageKey, values?: Record<string, string>) => translate('ar', key, values);
@@ -117,7 +102,6 @@ beforeEach(() => {
   mockApi = fakeApi();
   mockNavigate.mockReset();
   mockDeviceZone = 'Africa/Cairo';
-  mockWebView = null;
   setSession({ kind: 'signed-out' });
   startAs('provider');
 });
@@ -136,16 +120,51 @@ describe('Role', () => {
     );
   });
 
-  it('chooses nothing for the person: «التالي» waits for a role, then opens the profile', async () => {
+  // R1 T202 (FR-129 as amended): «طالب» is chosen first; the other card takes the choice.
+  it('chooses «طالب» first, and «التالي» opens the profile with the role chosen (T202)', async () => {
+    const card = (key: MessageKey) =>
+      screen.getByRole('radio', { name: new RegExp(`^${ar(key)}`) });
+    const next = () => screen.getByRole('button', { name: ar('common.action.next') });
     await renderIn('rtl', <Role />);
-    const next = screen.getByRole('button', { name: ar('common.action.next') });
-    expect(next.props['accessibilityState']).toMatchObject({ disabled: true });
-    await fireEvent.press(
-      screen.getByRole('radio', { name: new RegExp(`^${ar('onboarding.role.teacher')}`) }),
-    );
-    await fireEvent.press(screen.getByRole('button', { name: ar('common.action.next') }));
+    expect(card('onboarding.role.student').props['accessibilityState']).toMatchObject({
+      checked: true,
+    });
+    expect(card('onboarding.role.teacher').props['accessibilityState']).toMatchObject({
+      checked: false,
+    });
+    expect(next().props['accessibilityState']?.disabled).not.toBe(true);
+    await fireEvent.press(next());
+    expect(getDraft()?.role).toBe('student');
+    expect(mockNavigate).toHaveBeenLastCalledWith('/(auth)/profile');
+    await fireEvent.press(card('onboarding.role.teacher'));
+    expect(card('onboarding.role.student').props['accessibilityState']).toMatchObject({
+      checked: false,
+    });
+    await fireEvent.press(next());
     expect(getDraft()?.role).toBe('teacher');
-    expect(mockNavigate).toHaveBeenCalledWith('/(auth)/profile');
+  });
+
+  // R1 T202 (frame «اختيار الدور»): the chosen card is filled green, its words in the colour on it.
+  it('fills the chosen card green, its words on it, and moves the fill with the choice (T202)', async () => {
+    const card = (key: MessageKey) =>
+      screen.getByRole('radio', { name: new RegExp(`^${ar(key)}`) });
+    const words = (key: MessageKey) => styleOf(screen.getByText(ar(key)))['color'];
+    const green = colour('light', 'primary');
+    await renderIn('rtl', <Role />);
+    expect(styleOf(card('onboarding.role.student'))['backgroundColor']).toBe(green);
+    expect(words('onboarding.role.student')).toBe(colour('light', 'on-primary'));
+    expect(words('onboarding.role.studentHint')).toBe(colour('light', 'on-primary'));
+    expect(styleOf(card('onboarding.role.teacher'))['backgroundColor']).toBe(
+      colour('light', 'surface-raised'),
+    );
+    expect(words('onboarding.role.teacherHint')).toBe(colour('light', 'text-muted'));
+    await fireEvent.press(card('onboarding.role.teacher'));
+    expect(styleOf(card('onboarding.role.teacher'))['backgroundColor']).toBe(green);
+    expect(words('onboarding.role.teacher')).toBe(colour('light', 'on-primary'));
+    expect(styleOf(card('onboarding.role.student'))['backgroundColor']).toBe(
+      colour('light', 'surface-raised'),
+    );
+    expect(words('onboarding.role.student')).toBe(colour('light', 'text'));
   });
 
   it('sends a person with no onboarding under way back to the welcome screen', async () => {
@@ -317,6 +336,23 @@ describe('OnboardProfile', () => {
     expect(mockApi.api.account.setTimezone.mutate).not.toHaveBeenCalled();
   });
 
+  // T200 (the owner's answer (a) of 2026-12-13): the role names the teacher by her gender.
+  it.each([
+    ['female', 'معلمة'],
+    ['male', 'معلم'],
+  ] as const)('names a %s teacher «%s» on the confirmation', async (gender, word) => {
+    updateDraft({ role: 'teacher' });
+    await renderIn('rtl', <OnboardProfile />);
+    await fillProfile();
+    if (gender === 'male') {
+      await fireEvent.press(screen.getByRole('radio', { name: ar('common.gender.male') }));
+    }
+    await fireEvent.press(screen.getByRole('checkbox'));
+    await fireEvent.press(screen.getByRole('button', { name: ar('common.action.continue') }));
+    expect(await screen.findByText(ar('onboarding.confirm.title'))).toBeTruthy();
+    expect(screen.getByText(word)).toBeTruthy();
+  });
+
   // Review of B10b, round 1, finding 1: `complete` stamps no override, so a city chosen on this
   // step would be replaced by the device's at the launch report unless it is kept as the choice.
   it('keeps a city chosen on the step as the manual choice, before the account lands', async () => {
@@ -400,6 +436,114 @@ describe('OnboardProfile', () => {
     );
   });
 
+  // R1 T194 and T203: the email step counts the wait its request answered and offers a resend
+  // after it; a wrong code reads «الرمز غير صحيح.» and the boxes never turn red; the last attempt's
+  // wait holds the step until a new code is asked.
+  describe('the email step’s code (T194, T203)', () => {
+    beforeEach(() => {
+      jest.useFakeTimers({ now: new Date('2026-12-13T10:00:00.000Z'), advanceTimers: true });
+      startAs('provider', false);
+      updateDraft({ role: 'student' });
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    const time = (seconds: number, direction: 'rtl' | 'ltr' = 'rtl') =>
+      formatCountdown(seconds, direction === 'rtl' ? 'ar' : 'en');
+    const sendCode = async (direction: 'rtl' | 'ltr' = 'rtl') => {
+      await fireEvent.changeText(
+        screen.getByLabelText(said(direction, 'auth.field.email')),
+        'amal@example.com',
+      );
+      await fireEvent.press(
+        screen.getByRole('button', { name: said(direction, 'auth.emailSignUp.sendCode') }),
+      );
+    };
+    const create = async (code: string) => {
+      await fireEvent.changeText(await screen.findByTestId('otp-input'), code);
+      await fillProfile();
+      await fireEvent.press(screen.getByRole('checkbox'));
+      await fireEvent.press(screen.getByRole('button', { name: ar('common.action.continue') }));
+      await fireEvent.press(
+        await screen.findByRole('button', { name: ar('onboarding.confirm.confirmStudent') }),
+      );
+    };
+    const boxes = (rendered: Awaited<ReturnType<typeof renderIn>>) =>
+      nodesOf(rendered).filter((node) => styleOf(node)['width'] === designTokens.size['otp-width']);
+
+    it('counts the wait down from the seconds the request answered, then offers a resend', async () => {
+      mockApi.api.onboarding.requestEmailCode.mutate.mockResolvedValue({ retryAfterSeconds: 95 });
+      await inBothDirections(
+        () => <OnboardProfile />,
+        async (_rendered, direction) => {
+          await sendCode(direction);
+          expect(
+            await screen.findByText(
+              said(direction, 'auth.otp.resendIn', { time: time(95, direction) }),
+            ),
+          ).toBeTruthy();
+          expect(
+            screen.queryByRole('link', { name: said(direction, 'auth.otp.resend') }),
+          ).toBeNull();
+        },
+      );
+      await renderIn('rtl', <OnboardProfile />);
+      await sendCode();
+      await screen.findByTestId('otp-input');
+      await act(() => jest.advanceTimersByTime(95_000));
+      mockApi.api.onboarding.requestEmailCode.mutate.mockResolvedValue({ retryAfterSeconds: 110 });
+      await fireEvent.press(screen.getByRole('link', { name: ar('auth.otp.resend') }));
+      expect(await screen.findByText(ar('auth.otp.resendIn', { time: time(110) }))).toBeTruthy();
+      expect(mockApi.api.onboarding.requestEmailCode.mutate).toHaveBeenLastCalledWith({
+        onboardingToken: 'onboarding-1',
+        email: 'amal@example.com',
+      });
+    });
+
+    it('says a wrong code at the creation as «الرمز غير صحيح.», no box red', async () => {
+      mockApi.api.onboarding.complete.mutate.mockRejectedValue(apiError('CODE_INVALID'));
+      const rendered = await renderIn('rtl', <OnboardProfile />);
+      await sendCode();
+      await create('654321');
+      expect(await screen.findByText(ar('auth.code.wrong'))).toBeTruthy();
+      expect(boxes(rendered)).toHaveLength(6);
+      for (const box of boxes(rendered)) {
+        expect(styleOf(box)['borderColor']).not.toBe(colour('light', 'danger'));
+      }
+    });
+
+    it('after the last attempt shows the wait from CODE_INVALID and holds «متابعة»', async () => {
+      mockApi.api.onboarding.complete.mutate.mockRejectedValue(
+        apiError('CODE_INVALID', [{ path: 'retryAfterSeconds', code: '900' }]),
+      );
+      await renderIn('rtl', <OnboardProfile />);
+      await sendCode();
+      await create('654321');
+      expect(await screen.findByText(ar('auth.code.waitNew', { time: time(900) }))).toBeTruthy();
+      expect(screen.queryByText(ar('auth.code.wrong'))).toBeNull();
+      expect(
+        screen.getByRole('button', { name: ar('common.action.continue') }).props[
+          'accessibilityState'
+        ],
+      ).toMatchObject({ disabled: true });
+    });
+
+    it('counts a refused request down from RATE_LIMITED’s seconds, the send held meanwhile', async () => {
+      mockApi.api.onboarding.requestEmailCode.mutate.mockRejectedValue(
+        apiError('RATE_LIMITED', [{ path: 'retryAfterSeconds', code: '75' }]),
+      );
+      await renderIn('rtl', <OnboardProfile />);
+      await sendCode();
+      expect(await screen.findByText(ar('auth.code.waitNew', { time: time(75) }))).toBeTruthy();
+      expect(
+        screen.getByRole('button', { name: ar('auth.emailSignUp.sendCode') }).props[
+          'accessibilityState'
+        ],
+      ).toMatchObject({ disabled: true });
+    });
+  });
+
   it('lands a creation refused as banned on the signed-out banned state (T097)', async () => {
     startAs('email');
     updateDraft({ role: 'student' });
@@ -443,6 +587,57 @@ describe('OnboardProfile', () => {
     // The token and the refused password go with the draft.
     expect(getDraft()).toBeNull();
   });
+
+  // R1 T207 (the owner's Q3 (a) of 2026-12-13, «برضو نص عربي»): `onboarding.complete` on an address
+  // an account came to hold meanwhile answers ONBOARDING_TOKEN_INVALID and names no method; the
+  // phone forgets the draft and starts over on the welcome screen, which says «تعذّر إتمام
+  // التسجيل. ابدأ من جديد.» (`Welcome`'s case in auth.spec.tsx).
+  it('starts over on the welcome screen when the creation answers ONBOARDING_TOKEN_INVALID (T207)', async () => {
+    startAs('email');
+    updateDraft({ role: 'student' });
+    mockApi.api.onboarding.complete.mutate.mockRejectedValue(apiError('ONBOARDING_TOKEN_INVALID'));
+    await renderIn('rtl', <OnboardProfile />);
+    await fillProfile();
+    await fireEvent.press(screen.getByRole('checkbox'));
+    await fireEvent.press(screen.getByRole('button', { name: ar('common.action.continue') }));
+    await fireEvent.press(
+      await screen.findByRole('button', { name: ar('onboarding.confirm.confirmStudent') }),
+    );
+    await waitFor(() =>
+      expect(mockNavigate.mock.calls[0]).toEqual([
+        { pathname: '/(auth)/welcome', params: { problem: 'onboarding_restart' } },
+      ]),
+    );
+    expect(screen.queryByText(ar('common.state.actionError'))).toBeNull();
+    expect(getSession()).toEqual({ kind: 'signed-out' });
+    expect(mockApi.sessions.current()).toBeNull();
+    // The spent token and the password go with the draft.
+    expect(getDraft()).toBeNull();
+  });
+
+  // R1 T207: the conflict sheet is gone, so an older server's EMAIL_IN_USE_BY_OTHER_METHOD is any
+  // failed creation, its method never said.
+  it.each(['email', 'google', 'apple'])(
+    'names no method when an older server answers EMAIL_IN_USE_BY_OTHER_METHOD (%s) (T207)',
+    async (method) => {
+      updateDraft({ role: 'student' });
+      mockApi.api.onboarding.complete.mutate.mockRejectedValue(
+        apiError('EMAIL_IN_USE_BY_OTHER_METHOD', [{ path: 'email', code: method }]),
+      );
+      await renderIn('rtl', <OnboardProfile />);
+      await fillProfile();
+      await fireEvent.press(screen.getByRole('checkbox'));
+      await fireEvent.press(screen.getByRole('button', { name: ar('common.action.continue') }));
+      await fireEvent.press(
+        await screen.findByRole('button', { name: ar('onboarding.confirm.confirmStudent') }),
+      );
+      expect(await screen.findByText(ar('common.state.actionError'))).toBeTruthy();
+      // The removed sheet's title and its «… مسجّل بـ…» sentences.
+      expect(screen.queryByText('هذا البريد له حساب بالفعل')).toBeNull();
+      expect(screen.queryByText(/مسجّل|Google|Apple|كلمة المرور/)).toBeNull();
+      expect(getDraft()).not.toBeNull();
+    },
+  );
 
   it('says a failed creation on the sheet and creates nothing', async () => {
     updateDraft({ role: 'student' });
@@ -589,6 +784,76 @@ describe('OnboardProfile, a minor’s guardian agreement (T189)', () => {
     expect(screen.queryByText(ar('onboarding.profile.guardianRequired'))).toBeNull();
     expect(continueState()).toMatchObject({ disabled: false });
     expect(getDraft()).not.toBeNull();
+  });
+});
+
+// R1 T204 (SRS DEC-135; FR-AUTH-4 as amended): the youngest admitted is 13. The picker's last date
+// is today, in the person's zone, 13 years back (`latestBirthDateOn` of `@ijazah/time`, the day the
+// server checks), and a server refusal of a younger date reads as any invalid input, with no age.
+describe('the date of birth ends 13 years back (T204)', () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+  const openPicker = async () => {
+    await renderIn('rtl', <OnboardProfile />);
+    await fireEvent.press(
+      screen.getByRole('button', { name: ar('onboarding.profile.dateOfBirth') }),
+    );
+  };
+
+  it('offers 13 December 2013 on 13 December 2026, and nothing after it', async () => {
+    jest.useFakeTimers({ now: new Date('2026-12-13T10:00:00.000Z'), advanceTimers: true });
+    updateDraft({ role: 'student' });
+    await openPicker();
+    expect(screen.getByRole('button', { name: '2013' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '2014' })).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: '2013' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'ديسمبر' }));
+    expect(screen.getByRole('button', { name: '13' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '14' })).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: '13' }));
+    await fireEvent.press(screen.getByRole('button', { name: ar('common.action.done') }));
+    expect(getDraft()?.dateOfBirth).toBe('2013-12-13');
+  });
+
+  it('counts the day in the person’s zone: Auckland’s 14 December starts before UTC’s and Cairo’s', async () => {
+    jest.useFakeTimers({ now: new Date('2026-12-13T12:00:00.000Z'), advanceTimers: true });
+    updateDraft({ role: 'student', timezone: 'Pacific/Auckland' });
+    await openPicker();
+    await fireEvent.press(screen.getByRole('button', { name: '2013' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'ديسمبر' }));
+    expect(screen.getByRole('button', { name: '14' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '15' })).toBeNull();
+  });
+
+  it('reads the phone’s own day when the zone cannot be read', () => {
+    const now = new Date('2026-12-13T12:00:00.000Z');
+    const phoneDay = latestBirthDateOn(calendarDateOfPicked(now));
+    expect(latestBirthDateNow('Pacific/Auckland', now)).toBe(
+      latestBirthDateOn(localDateIn(now, 'Pacific/Auckland')),
+    );
+    expect(latestBirthDateNow(null, now)).toBe(phoneDay);
+    expect(latestBirthDateNow('Pacific/Not_A_City', now)).toBe(phoneDay);
+  });
+
+  it('says a refused date of birth as any invalid input, with no word on age', async () => {
+    updateDraft({
+      role: 'student',
+      gender: 'female',
+      dateOfBirth: '1990-04-12',
+      termsAccepted: true,
+    });
+    mockApi.api.onboarding.complete.mutate.mockRejectedValue(
+      apiError('VALIDATION_FAILED', [{ path: 'dateOfBirth', code: 'under_minimum_age' }]),
+    );
+    await renderIn('rtl', <OnboardProfile />);
+    await fireEvent.press(screen.getByRole('button', { name: ar('common.action.continue') }));
+    await fireEvent.press(
+      await screen.findByRole('button', { name: ar('onboarding.confirm.confirmStudent') }),
+    );
+    expect(await screen.findByText(ar('common.state.actionError'))).toBeTruthy();
+    expect(screen.queryByText(/13|عمر|سنّ|السن|age/i)).toBeNull();
+    expect(getSession()).toEqual({ kind: 'signed-out' });
   });
 });
 
@@ -741,105 +1006,5 @@ describe('TimeZonePicker', () => {
     const listed = cityNames().filter((name) => timeZoneCities.some((c) => c.ar === name));
     expect(listed).toEqual(sortedIn('ar').slice(0, listed.length));
     expect(listed[0]).toBe(sortedIn('ar')[0]);
-  });
-});
-
-describe('Terms', () => {
-  beforeEach(() => {
-    process.env['EXPO_PUBLIC_API_URL'] = 'https://api.test/';
-  });
-
-  it("shows the served Terms in the person's language (FR-AUTH-11)", async () => {
-    await renderIn('rtl', <Terms />);
-    expect(screen.getByText(ar('onboarding.terms.title'))).toBeTruthy();
-    expect(mockWebView?.uri).toBe('https://api.test/terms?lang=ar&theme=light');
-    await renderIn('ltr', <Terms />);
-    expect(mockWebView?.uri).toBe('https://api.test/terms?lang=en&theme=light');
-    setLocale('ar');
-  });
-
-  it("asks for the served Terms in the app's scheme (T105)", async () => {
-    await renderIn('rtl', <Terms />, 'dark');
-    expect(mockWebView?.uri).toBe('https://api.test/terms?lang=ar&theme=dark');
-    await renderIn('ltr', <Terms />, 'dark');
-    expect(mockWebView?.uri).toBe('https://api.test/terms?lang=en&theme=dark');
-    setLocale('ar');
-  });
-
-  it('loads the API’s own pages only, whatever the page asks for (T152)', async () => {
-    await renderIn('rtl', <Terms />);
-    expect(mockWebView?.originWhitelist).toEqual(['https://api.test']);
-    const loads = (url: string) => mockWebView?.onShouldStartLoadWithRequest?.({ url });
-    expect(loads('https://api.test/terms?lang=ar&theme=light')).toBe(true);
-    // The list alone matches a prefix, so an origin that begins as the API's passes it.
-    for (const url of [
-      'https://api.test.evil.invalid/terms',
-      'https://api.test@evil.invalid/',
-      'http://api.test/terms',
-      'https://evil.invalid/',
-      'javascript:alert(1)',
-    ]) {
-      expect(loads(url)).toBe(false);
-    }
-  });
-
-  it('says a failed load with a retry', async () => {
-    await renderIn('rtl', <Terms />);
-    await act(async () => mockWebView?.onError?.());
-    expect(await screen.findByText(ar('common.state.loadError'))).toBeTruthy();
-    await fireEvent.press(screen.getByRole('button', { name: ar('common.action.retry') }));
-    expect(screen.queryByText(ar('common.state.loadError'))).toBeNull();
-  });
-});
-
-// R3 T185: the privacy policy, served as the Terms are (`GET /privacy?lang=&theme=`).
-describe('Privacy', () => {
-  beforeEach(() => {
-    process.env['EXPO_PUBLIC_API_URL'] = 'https://api.test/';
-  });
-
-  it("shows the served privacy policy in the person's language", async () => {
-    await renderIn('rtl', <Privacy />);
-    expect(screen.getByText(ar('onboarding.privacy.title'))).toBeTruthy();
-    expect(mockWebView?.uri).toBe('https://api.test/privacy?lang=ar&theme=light');
-    await renderIn('ltr', <Privacy />);
-    expect(screen.getByText(translate('en', 'onboarding.privacy.title'))).toBeTruthy();
-    expect(mockWebView?.uri).toBe('https://api.test/privacy?lang=en&theme=light');
-    setLocale('ar');
-  });
-
-  it("asks for the served privacy policy in the app's scheme", async () => {
-    await renderIn('rtl', <Privacy />, 'dark');
-    expect(mockWebView?.uri).toBe('https://api.test/privacy?lang=ar&theme=dark');
-    await renderIn('ltr', <Privacy />, 'dark');
-    expect(mockWebView?.uri).toBe('https://api.test/privacy?lang=en&theme=dark');
-    setLocale('ar');
-  });
-
-  it('loads the API’s own pages only, as the Terms do (PR #168, F3)', async () => {
-    await renderIn('rtl', <Privacy />);
-    expect(mockWebView?.originWhitelist).toEqual(['https://api.test']);
-    const loads = (url: string) => mockWebView?.onShouldStartLoadWithRequest?.({ url });
-    expect(loads('https://api.test/privacy?lang=ar&theme=light')).toBe(true);
-    for (const url of [
-      'https://api.test.evil.invalid/privacy',
-      'https://api.test@evil.invalid/',
-      'http://api.test/privacy',
-      'https://evil.invalid/',
-      'javascript:alert(1)',
-    ]) {
-      expect(loads(url)).toBe(false);
-    }
-  });
-
-  it('says a failed load with a retry, and goes back from its header', async () => {
-    await renderIn('rtl', <Privacy />);
-    await act(async () => mockWebView?.onError?.());
-    expect(await screen.findByText(ar('common.state.loadError'))).toBeTruthy();
-    await fireEvent.press(screen.getByRole('button', { name: ar('common.action.retry') }));
-    expect(screen.queryByText(ar('common.state.loadError'))).toBeNull();
-    expect(mockWebView?.uri).toBe('https://api.test/privacy?lang=ar&theme=light');
-    await fireEvent.press(screen.getByRole('button', { name: ar('common.a11y.back') }));
-    expect(mockNavigate).toHaveBeenCalledWith('back');
   });
 });

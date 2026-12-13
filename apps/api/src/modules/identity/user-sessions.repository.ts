@@ -38,6 +38,8 @@ export interface LiveSessionRow {
   readonly gender: 'male' | 'female';
   readonly preferredLanguage: 'ar' | 'en';
   readonly accountStatus: 'active' | 'suspended' | 'verification_required' | 'banned';
+  /** R1 T206: the pending deletion's instant; null when none is pending. */
+  readonly deletionRequestedAt: Date | null;
   readonly role: 'student' | 'teacher' | null;
   readonly teacher: {
     readonly verificationStatus:
@@ -162,8 +164,8 @@ export class UserSessionsRepository {
 
   /**
    * The one read of a request (data-model §6): the session not revoked and not expired at `now`,
-   * its live person, the one role and, for a teacher, the profile's standing. Null when the session
-   * or its person is gone.
+   * its live person, the one role, for a teacher the profile's standing. Null when the session or
+   * its person is gone.
    */
   async readLive(sessionId: string, now: Date): Promise<LiveSessionRow | null> {
     const row = await this.#database.userSession.findFirst({
@@ -181,6 +183,8 @@ export class UserSessionsRepository {
             gender: true,
             preferredLanguage: true,
             accountStatus: true,
+            // R1 T206: the pending deletion, in the same read.
+            deletionRequestedAt: true,
             roles: { select: { role: true } },
             teacherProfile: {
               select: { verificationStatus: true, payoutVerifiedAt: true, applicationStatus: true },
@@ -196,6 +200,7 @@ export class UserSessionsRepository {
       gender: row.user.gender,
       preferredLanguage: row.user.preferredLanguage,
       accountStatus: row.user.accountStatus,
+      deletionRequestedAt: row.user.deletionRequestedAt,
       role: row.user.roles[0]?.role ?? null,
       teacher: row.user.teacherProfile,
     };

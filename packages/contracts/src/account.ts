@@ -9,7 +9,7 @@ import { idempotencyKey } from './idempotency-key.js';
 import { identityToken, landing, nonce } from './auth.js';
 import { password } from './password.js';
 import { calendarDate, displayName, gender, role, timeZone } from './onboarding.js';
-import { emailAddress } from './platform.js';
+import { emailAddress, termsVersion } from './platform.js';
 
 export const language = z.enum(['ar', 'en']);
 
@@ -44,6 +44,29 @@ export const payoutSummary = z.object({
   rejectedReason: z.string().optional(),
 });
 
+/**
+ * R1 T205 (SRS DEC-135, DEC-143; FR-AUTH-11 as amended): what the person must do before anything
+ * else is reachable, beside the standing. Each state is its own optional field, absent when it does
+ * not hold, so another (T206's pending deletion) is added beside the Terms' without changing it.
+ */
+export const accountPending = z.object({
+  /**
+   * The Terms' version in force (`terms_version`), while the person has not accepted it. R1 T205 as
+   * amended (SRS FR-AUTH-11, DEC-143): `effectiveOn`, the instant it takes effect (its raise plus
+   * `terms_notice_days`), shown in the person's zone; nothing is locked meanwhile. Optional so an
+   * older answer still reads; the server always sends it. Additive (R-API-9).
+   */
+  termsToAccept: z
+    .object({ version: termsVersion, effectiveOn: z.iso.datetime().optional() })
+    .optional(),
+  /**
+   * R1 T206 (SRS DEC-136; FR-AUTH-14 as amended): a confirmed deletion waiting for its erasure, and
+   * the instant the sweep may erase the account from; «إلغاء الحذف» (`account.cancelDeletion`)
+   * restores it until then.
+   */
+  deletion: z.object({ erasesAt: z.iso.datetime() }).optional(),
+});
+
 export const meOutput = z.object({
   userId: z.uuid(),
   role,
@@ -72,7 +95,15 @@ export const meOutput = z.object({
       payout: payoutSummary,
     })
     .optional(),
+  /** R1 T205: what stops the person first; always sent by the server, `{}` when nothing does. */
+  pending: accountPending.optional(),
 });
+
+/**
+ * R1 T205: `account.acceptTerms`, the version the person read on «حدّثنا الشروط والأحكام»; the
+ * service refuses it unless it is the one in force, and records the instant itself (R-TIME-6).
+ */
+export const acceptTermsInput = z.object({ termsVersion });
 
 export const updateProfileInput = z.object({ displayName: displayName.optional() });
 
@@ -127,6 +158,8 @@ export const identityVerificationSubmitInput = z.object({
 });
 
 export type MeOutput = z.infer<typeof meOutput>;
+export type AccountPending = z.infer<typeof accountPending>;
+export type AcceptTermsInput = z.infer<typeof acceptTermsInput>;
 export type TeacherApplicationStatus = z.infer<typeof teacherApplicationStatus>;
 export type AccountStatus = z.infer<typeof accountStatus>;
 export type SignInMethod = z.infer<typeof signInMethod>;

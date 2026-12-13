@@ -28,6 +28,7 @@ import { errorCodeOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { BackBar, StackScreen } from '../../screen';
 import { PASSWORD_WEAK_PROBLEM, useAuthApi } from '../api';
+import { nextCodeAfter } from '../components/parts';
 import { setPendingEmail } from '../pending';
 
 type Problem = { readonly field: 'email' | 'password' | 'confirm'; readonly key: MessageKey };
@@ -68,8 +69,8 @@ export function EmailSignUp() {
     if (found !== null) return;
     setBusy(true);
     try {
-      await auth.requestSignUpCode(email.trim(), password);
-      setPendingEmail(email.trim(), password);
+      const { retryAfterSeconds } = await auth.requestSignUpCode(email.trim(), password);
+      setPendingEmail(email.trim(), password, nextCodeAfter(retryAfterSeconds));
       router.push('/(auth)/otp');
     } catch (caught: unknown) {
       if (errorCodeOf(caught) === 'PASSWORD_WEAK') setProblem(WEAK);

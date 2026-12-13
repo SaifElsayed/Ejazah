@@ -11,9 +11,12 @@
 // and reads `?lang=en` (Arabic otherwise); `main.ts` mounts it under `PRIVACY_PATH`. `?theme=dark`
 // or `?theme=light` draws the page in that scheme, as the Terms' (T105); any other value is ignored.
 //
-// The text is the owner's decisions of 2026-11-28 (R3's ق1 to ق5) over `r3\research\privacy.md`
-// §4, a draft so marked, Arabic first and prevailing. The fragments are read from the package root
-// at mount, so the built `dist/` serves the same files; a missing fragment stops the start.
+// R1 T208 (SRS DEC-143): the Arabic fragment is the owner's text of 2026-12-12 (`ejazah-tools\legal\
+// privacy-ar.md`, copied to `__fixtures__/privacy-ar.md`, which the spec reads): the short summary,
+// then the eleven sections as written, without the draft banner; Arabic prevails. The English
+// fragment is our translation of it, section by section (the owner's Q9 of 2026-12-13). The
+// fragments are read from the package root at mount, so the built `dist/` serves the same files; a
+// missing fragment stops the start.
 import { readFileSync } from 'node:fs';
 import type { Locale } from '../../http/locale.js';
 import { html, raw, type SafeHtml } from '../html.js';

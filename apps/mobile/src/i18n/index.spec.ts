@@ -6,19 +6,44 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import { act, renderHook } from '@testing-library/react-native';
 
 import {
+  chooseLanguage,
+  formattingTag,
+  getLanguageChoice,
+  getLocale,
+  localeFor,
   type MessageKey,
   MissingMessageError,
-  formattingTag,
-  getLocale,
-  initialLocale,
   setLocale,
   t,
   translate,
+  useFollowDeviceLanguage,
   useLocale,
+  useStoreDeviceLanguage,
   useT,
 } from './index';
 import { unmarked } from '../design/primitives/__tests__/harness';
 import ar from './ar.json';
+
+// T201: the phone's language and the choice kept on it, as each spec sets them.
+jest.mock('expo-localization', () => {
+  const phone = { language: 'ar' };
+  return {
+    phone,
+    getLocales: () => [{ languageCode: phone.language }],
+    useLocales: () => [{ languageCode: phone.language }],
+  };
+});
+jest.mock('expo-secure-store', () => {
+  const kept = new Map<string, string>();
+  return {
+    kept,
+    AFTER_FIRST_UNLOCK: 0,
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => void kept.set(key, value),
+  };
+});
+const phone = jest.requireMock<{ phone: { language: string } }>('expo-localization').phone;
+const kept = jest.requireMock<{ kept: Map<string, string> }>('expo-secure-store').kept;
 
 beforeEach(() => setLocale('ar'));
 afterEach(() => {
@@ -30,7 +55,7 @@ describe('t: plurals', () => {
     const forms = [0, 1, 2, 3, 11, 100].map((count) =>
       unmarked(t('common.format.sessions', { count })),
     );
-    expect(forms).toEqual(['لا جلسات', 'جلسة واحدة', 'جلستان', '3 جلسات', '11 جلسة', '100 جلسة']);
+    expect(forms).toEqual(['لا حلقات', 'حلقة واحدة', 'حلقتان', '3 حلقات', '11 حلقة', '100 حلقة']);
   });
 
   it('renders the English forms, the drawn zero included', () => {
@@ -41,7 +66,7 @@ describe('t: plurals', () => {
 
   it('falls back to other for zero where the design draws no zero', () => {
     expect(unmarked(t('common.format.packageShort', { subject: 'تجويد', count: 0 }))).toBe(
-      'تجويد · 0 جلسة',
+      'تجويد · 0 حلقة',
     );
   });
 
@@ -62,8 +87,8 @@ describe('t: plurals', () => {
 // `unmarked` (design/primitives/__tests__/harness.tsx).
 describe('t: a Latin value or opening inside Arabic (T109)', () => {
   it('isolates a value, so the sentence keeps its order and its address whole', () => {
-    expect(t('auth.signInConflict.bodyGoogle', { email: 'amal@example.com' })).toBe(
-      '\u2068amal@example.com\u2069 مسجّل بحساب Google. ادخل به.',
+    expect(t('auth.otp.lede', { email: 'amal@example.com' })).toBe(
+      'أرسلنا رمزًا إلى \u2068amal@example.com\u2069',
     );
     expect(t('teacher.payout.rejected.supportNote', { email: 'support@ijazah.app' })).toBe(
       'إن تكرر الرفض، راسل فريق الدعم: \u2068support@ijazah.app\u2069',
@@ -74,8 +99,8 @@ describe('t: a Latin value or opening inside Arabic (T109)', () => {
     expect(t('common.format.progress', { done: 3, total: 12 })).toBe(
       '\u20683\u2069 من \u206812\u2069',
     );
-    expect(t('common.format.sessions', { count: 3 })).toBe('\u20683\u2069 جلسات');
-    expect(t('common.format.sessions', { count: 1 })).toBe('جلسة واحدة');
+    expect(t('common.format.sessions', { count: 3 })).toBe('\u20683\u2069 حلقات');
+    expect(t('common.format.sessions', { count: 1 })).toBe('حلقة واحدة');
     setLocale('en');
     expect(t('common.format.sessions', { count: 2 })).toBe('\u20682\u2069 sessions');
   });
@@ -198,19 +223,32 @@ describe('t: a weekly time in Arabic (B31, decided 2026-11-04)', () => {
   });
 });
 
+// 002:T200 (SRS DEC-130; DEC-80 as amended): the words of the new look. A session is «حلقة» in every
+// form, the recitation track is «مسار الحفظ», and no user text names the payment gateway.
+describe('the words of the new look (T200)', () => {
+  const holding = (word: RegExp) => allKeys().filter((key) => word.test(translateRaw(key)));
+
+  it('says «حلقة», never «جلسة» in any form (جلسة، الجلسات، جلستان، جلساتك…)', () => {
+    expect(holding(/جلس[ةتا]/u)).toEqual([]);
+  });
+
+  it('names the recitation track «مسار الحفظ», never «مسار التسميع»', () => {
+    expect(holding(/مسار التسميع/u)).toEqual([]);
+  });
+
+  it('never names «بوابة الدفع»', () => {
+    expect(holding(/بوابة الدفع/u)).toEqual([]);
+  });
+});
+
 /** The Arabic template of `key` as the catalogue holds it. */
 function translateRaw(key: MessageKey): string {
-  return key.split('.').reduce<unknown>((node, part) => (node as Record<string, unknown>)[part], ar) as string;
+  return key
+    .split('.')
+    .reduce<unknown>((node, part) => (node as Record<string, unknown>)[part], ar) as string;
 }
 
 describe('the active locale', () => {
-  it('starts in the language the native layout direction holds', () => {
-    // First launch: the operating system lays out right-to-left for a right-to-left device
-    // language; afterwards it holds what `syncNativeDirection` last forced, so a choice survives.
-    expect(initialLocale(true)).toBe('ar');
-    expect(initialLocale(false)).toBe('en');
-  });
-
   it('names the Gregorian calendar and the Latin digits for formatting', () => {
     expect(formattingTag('ar')).toBe('ar-u-ca-gregory-nu-latn');
     expect(formattingTag('en')).toBe('en-u-ca-gregory-nu-latn');
@@ -249,3 +287,193 @@ function renderings(locale: 'ar' | 'en', key: MessageKey): string[] {
     }),
   );
 }
+
+// T201 (SRS DEC-135; FR-AUTH-5, FR-LOC-3; FR-124, FR-131 as amended): the app opens in the phone's
+// language when it is Arabic or English, and in English for any other; «اللغة» offers «لغة الجهاز»
+// (the default), «العربية» and «English», and the choice is kept on the phone.
+type I18n = typeof import('./index');
+
+/** The module as a launch loads it: the phone's language, the kept choice, the native direction. */
+function launch(language: string, choice: string | null, nativeIsRTL: boolean): I18n {
+  let loaded: I18n | undefined;
+  jest.isolateModules(() => {
+    // A launch has its own registry, so its mocks hold their own phone and store.
+    jest.requireMock<{ phone: { language: string } }>('expo-localization').phone.language =
+      language;
+    const store = jest.requireMock<{ kept: Map<string, string> }>('expo-secure-store').kept;
+    if (choice !== null) store.set('ijazah.choice.language', choice);
+    jest.doMock('react-native/Libraries/ReactNative/I18nManager', () => ({
+      __esModule: true,
+      default: {
+        isRTL: nativeIsRTL,
+        doLeftAndRightSwapInRTL: true,
+        getConstants: () => ({ isRTL: nativeIsRTL, doLeftAndRightSwapInRTL: true }),
+        allowRTL: () => undefined,
+        forceRTL: () => undefined,
+        swapLeftAndRightInRTL: () => undefined,
+      },
+    }));
+    loaded = jest.requireActual<I18n>('./index');
+  });
+  if (loaded === undefined) throw new Error('the module did not load');
+  return loaded;
+}
+
+describe('the language at launch (T201)', () => {
+  it("opens in the phone's language, whatever direction the layout last held", () => {
+    expect(launch('ar', null, false).getLocale()).toBe('ar');
+    expect(launch('en', null, true).getLocale()).toBe('en');
+  });
+
+  it('opens a phone in French in English, and one in Urdu too', () => {
+    expect(launch('fr', null, true).getLocale()).toBe('en');
+    expect(launch('ur', null, true).getLocale()).toBe('en');
+  });
+
+  it('opens in the choice kept on the phone; a kept value it does not know is the device', () => {
+    const chosen = launch('fr', 'ar', false);
+    expect(chosen.getLocale()).toBe('ar');
+    expect(chosen.getLanguageChoice()).toBe('ar');
+    const unknown = launch('ar', 'fr', false);
+    expect(unknown.getLanguageChoice()).toBe('device');
+    expect(unknown.getLocale()).toBe('ar');
+  });
+
+  it('chooses the language for its locale', () => {
+    expect(localeFor('device', 'ar')).toBe('ar');
+    expect(localeFor('device', 'en')).toBe('en');
+    expect(localeFor('device', 'fr')).toBe('en');
+    expect(localeFor('device', null)).toBe('en');
+    expect(localeFor('ar', 'en')).toBe('ar');
+    expect(localeFor('en', 'ar')).toBe('en');
+  });
+});
+
+describe('«لغة الجهاز» (T201)', () => {
+  afterEach(() => {
+    phone.language = 'ar';
+    chooseLanguage('device');
+    kept.clear();
+  });
+
+  it('keeps a choice on the phone and switches to it', async () => {
+    phone.language = 'ar';
+    const { result } = await renderHook(() => useLocale());
+    await act(async () => chooseLanguage('en'));
+    expect(result.current).toBe('en');
+    expect(getLanguageChoice()).toBe('en');
+    expect(kept.get('ijazah.choice.language')).toBe('en');
+    await act(async () => chooseLanguage('device'));
+    expect(result.current).toBe('ar');
+    expect(kept.get('ijazah.choice.language')).toBe('device');
+  });
+
+  it("follows a change of the phone's language", async () => {
+    phone.language = 'ar';
+    chooseLanguage('device');
+    const { result, rerender } = await renderHook(() => {
+      useFollowDeviceLanguage();
+      return useLocale();
+    });
+    expect(result.current).toBe('ar');
+    phone.language = 'en';
+    await rerender({});
+    expect(result.current).toBe('en');
+    expect(getLocale()).toBe('en');
+    phone.language = 'de';
+    await rerender({});
+    expect(result.current).toBe('en');
+    phone.language = 'ar';
+    await rerender({});
+    expect(result.current).toBe('ar');
+  });
+
+  it('keeps «العربية» or «English» when the phone changes', async () => {
+    phone.language = 'ar';
+    chooseLanguage('ar');
+    const { result, rerender } = await renderHook(() => {
+      useFollowDeviceLanguage();
+      return useLocale();
+    });
+    phone.language = 'en';
+    await rerender({});
+    expect(result.current).toBe('ar');
+  });
+});
+
+// R1 T201's follow-up (FR-131 as amended, "stored on the account"; lane A4's Q2, settled by the
+// integration): under «لغة الجهاز», the language the app opens in is written to the account when it
+// differs from the account's, at launch or when the phone's language changes. A refusal is ignored
+// quietly and the same write is never sent again by itself (while a deletion is pending the server
+// refuses it, `held`, and nothing is sent until it is settled), so it never loops.
+describe('useStoreDeviceLanguage: the device language on the account (R1 T201)', () => {
+  type Props = { stored: 'ar' | 'en' | undefined; held: boolean };
+
+  async function mount(initialProps: Props, write = jest.fn(async (_locale: string) => undefined)) {
+    const hook = await renderHook(
+      ({ stored, held }: Props) => {
+        useFollowDeviceLanguage();
+        useStoreDeviceLanguage(stored, held, (locale) => write(locale));
+      },
+      { initialProps },
+    );
+    return { hook, write };
+  }
+
+  beforeEach(() => {
+    phone.language = 'en';
+    chooseLanguage('device');
+  });
+
+  it("writes the phone's language at launch when the account holds another", async () => {
+    const { write } = await mount({ stored: 'ar', held: false });
+    await act(async () => undefined);
+    expect(write.mock.calls).toEqual([['en']]);
+  });
+
+  it('writes nothing when the account already holds it, nor while signed out', async () => {
+    const { write, hook } = await mount({ stored: 'en', held: false });
+    await act(async () => undefined);
+    await hook.rerender({ stored: undefined, held: false });
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it('writes nothing under «العربية» or «English», which the choice itself stored', async () => {
+    chooseLanguage('ar');
+    const { write } = await mount({ stored: 'en', held: false });
+    await act(async () => undefined);
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it("writes the phone's new language when it changes", async () => {
+    const { write, hook } = await mount({ stored: 'en', held: false });
+    await act(async () => undefined);
+    expect(write).not.toHaveBeenCalled();
+    phone.language = 'ar';
+    await hook.rerender({ stored: 'en', held: false });
+    await act(async () => undefined);
+    expect(write.mock.calls).toEqual([['ar']]);
+  });
+
+  it('sends nothing while held, and writes once it is settled', async () => {
+    const { write, hook } = await mount({ stored: 'ar', held: true });
+    await act(async () => undefined);
+    expect(write).not.toHaveBeenCalled();
+    await hook.rerender({ stored: 'ar', held: false });
+    await act(async () => undefined);
+    expect(write.mock.calls).toEqual([['en']]);
+  });
+
+  it('ignores a refusal quietly and never sends the same write again by itself', async () => {
+    const write = jest.fn(async (_locale: string): Promise<undefined> => {
+      throw new Error('ACCOUNT_RESTRICTED');
+    });
+    const { hook } = await mount({ stored: 'ar', held: false }, write);
+    await act(async () => undefined);
+    for (let again = 0; again < 5; again += 1) {
+      await hook.rerender({ stored: 'ar', held: false });
+      await act(async () => undefined);
+    }
+    expect(write).toHaveBeenCalledTimes(1);
+  });
+});

@@ -78,6 +78,18 @@
 // where it failed, never by the error's type, so a SyntaxError of ours stays the internal error.
 // `inputsReadUnguarded` names a procedure built without it.
 //
+// A PENDING DELETION BEFORE ANYTHING ELSE (R1 T206; SRS DEC-136; FR-AUTH-14 as amended; the reviewer's
+// guidance on T205 Q1): while the session says a confirmed deletion waits for its erasure
+// (`pendingDeletion`, identity's resolver), every signed-in kind refuses every procedure but those
+// `ADMITTED_WHILE_DELETION_PENDING` names, `ACCOUNT_RESTRICTED` with
+// `details: [{ path: 'deletion', code: 'pending' }]`, after the standing's own refusal and before the
+// input is read. One check (`requireNoPendingDeletion`) and one list, by the procedure's path, so a
+// procedure added later is locked until the list names it; the upload route runs the same check
+// with no path, which no list admits. The anonymous kinds never read it. R1 T205 as amended (the
+// owner's Q1 (a) of 2026-12-13; SRS FR-AUTH-11, DEC-143 as amended): a new Terms version locks
+// nothing, so the Terms' check and its `terms`/`to_accept` refusal are removed; the list keeps the
+// acceptance, which T206 named.
+//
 // THE BUILD FLOOR COMES FIRST ON THE USER SURFACE (R3, 002:T184; SRS DEC-99): every user-surface
 // kind runs `requireAdmittedBuild` (`platform/guards/app-build.guard.ts`) before anything else, so a
 // phone below `min_app_build` is told `UPDATE_REQUIRED` (426) signed in or out, and a header that is
@@ -449,13 +461,41 @@ const flushLiveAfterHandler = app.middleware(async ({ ctx, next }) => {
   return result;
 });
 
+/**
+ * R1 T206: what a person whose deletion is pending may still call, by path: the account read with
+ * its standing, the Terms' acceptance, the two calls of a sign-out and «إلغاء الحذف».
+ */
+export const ADMITTED_WHILE_DELETION_PENDING: ReadonlySet<string> = new Set([
+  'account.me',
+  'account.acceptTerms',
+  'auth.signOut',
+  'account.pushToken.remove',
+  'account.cancelDeletion',
+]);
+
+/**
+ * R1 T206: refuses `ACCOUNT_RESTRICTED` with `deletion`/`pending` while `holder`'s deletion is
+ * pending, unless `procedure` (a tRPC path; null for an upload) is on the admitted list.
+ */
+export function requireNoPendingDeletion(
+  holder: { readonly pendingDeletion?: { readonly erasesAt: string } },
+  procedure: string | null,
+): void {
+  if (holder.pendingDeletion === undefined) return;
+  if (procedure !== null && ADMITTED_WHILE_DELETION_PENDING.has(procedure)) return;
+  throw new DomainError('ACCOUNT_RESTRICTED', undefined, {
+    details: [{ path: 'deletion', code: 'pending' }],
+  });
+}
+
 /** The two standings every user kind refuses unless it says otherwise (FR-137, kernel.md). */
 const RESTRICTED_STANDINGS: ReadonlySet<AccountStatus> = new Set(['suspended', 'banned']);
 
 /**
  * Admits an authenticated user, of `role` when one is named, whose account is not restricted
  * unless the procedure admits one; narrows the context to that caller. The order is the
- * contract's: anonymous first (401), then the role (403), then the standing (`ACCOUNT_RESTRICTED`).
+ * contract's: anonymous first (401), then the role (403), then the standing (`ACCOUNT_RESTRICTED`),
+ * then a pending deletion (R1 T206, the same code).
  */
 function requireUser({
   role,
@@ -464,7 +504,7 @@ function requireUser({
   role: Role | undefined;
   admitsRestricted: boolean;
 }) {
-  return app.middleware(({ ctx, next }) => {
+  return app.middleware(({ ctx, next, path }) => {
     if (ctx.caller === null) throw new DomainError('UNAUTHENTICATED');
     if (role !== undefined && ctx.caller.role !== role) throw new DomainError('FORBIDDEN');
     if (!admitsRestricted && RESTRICTED_STANDINGS.has(ctx.caller.accountStatus)) {
@@ -472,6 +512,7 @@ function requireUser({
         details: [{ path: 'accountStatus', code: ctx.caller.accountStatus }],
       });
     }
+    requireNoPendingDeletion(ctx.caller, path);
     const caller: UserCaller = ctx.caller;
     return next({ ctx: { caller } });
   });

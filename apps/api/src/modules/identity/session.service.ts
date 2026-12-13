@@ -4,7 +4,13 @@
 // under `ijazah:access-token:v1`, the expiry an instant in canonical UTC (`session_access_ttl_minutes`
 // after issue or refresh). It is a pointer, never a claim set: `resolveUserSession` checks the
 // signature and the expiry, then reads the row and the account's standing in one query on every
-// request (data-model §6), so a revocation or a suspension shows at once.
+// request (data-model §6), so a revocation or a suspension shows at once. R1 T205 as amended (the
+// owner's Q1 (a) of 2026-12-13): a new Terms version locks nothing, so the resolver reads neither
+// `terms_version` nor an acceptance (`account.me` says what is to accept).
+// R1 T206 (SRS DEC-136; FR-AUTH-14 as amended): the same read gives the pending deletion's instant;
+// while it is set the session carries `pendingDeletion` with the instant the sweep may erase the
+// account from (`account_deletion_grace_days` after it, read only then), and the kinds admit the
+// same list, which holds «إلغاء الحذف».
 //
 // THE REFRESH TOKEN is 32 random bytes in base64url, stored only as its SHA-256 lookup hash, with
 // an absolute lifetime of `session_refresh_ttl_days` from issue that rotation never extends. Each
@@ -34,6 +40,7 @@ import { DomainError } from '../../platform/errors/domain-error.js';
 import { generateSecretToken } from '../../platform/guards/identifiers.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { AccountsRepository, type AccountStanding } from './identity.repository.js';
+import { DELETION_GRACE_SETTING, erasesAtOf } from './pending-deletion.repository.js';
 import { type SessionRevokedReason, UserSessionsRepository } from './user-sessions.repository.js';
 
 export const ACCESS_TTL_SETTING = 'session_access_ttl_minutes';
@@ -81,6 +88,8 @@ export interface ResolvedUserSession {
     readonly payoutVerified: boolean;
     readonly applicationStatus: 'in_review' | 'needs_document' | 'rejected' | 'banned' | 'approved';
   };
+  /** R1 T206: a confirmed deletion waiting for its erasure, from this instant on; absent otherwise. */
+  readonly pendingDeletion?: { readonly erasesAt: string };
   /**
    * When the bearer access token expires, as it carries it (T063 of specs/004-sessions, additive):
    * a live stream opened with it ends then (FR-429; research R-324, item 8).
@@ -231,8 +240,17 @@ export class SessionService {
       preferredLanguage: row.preferredLanguage,
       accountStatus: row.accountStatus,
       ...(teacher === undefined ? {} : { teacher }),
+      ...(row.deletionRequestedAt === null
+        ? {}
+        : { pendingDeletion: await this.#pendingDeletion(row.deletionRequestedAt) }),
       accessExpiresAt: expiresAt,
     };
+  }
+
+  /** R1 T206: the pending deletion as the session carries it. */
+  async #pendingDeletion(requestedAt: Date): Promise<{ readonly erasesAt: string }> {
+    const days = await this.#settings.read(DELETION_GRACE_SETTING, positiveWhole);
+    return { erasesAt: erasesAtOf(requestedAt, days) };
   }
 
   async #accessToken(sessionId: string): Promise<string> {

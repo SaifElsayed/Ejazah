@@ -161,11 +161,12 @@ export function buildDeletion(
   // `heldFileOwnersAmong` answers through the `FileHold` port.
   const held = new Set<string>();
   // T080 of specs/004-sessions (FR-511): whether the person has an ongoing enrollment, as booking's
-  // count answers through the `OngoingEnrollments` port; a spec may replace the answer.
+  // count answers through the `OngoingEnrollments` port (R1 T206: how many; one for a person in
+  // `people`); a spec may replace the answer.
   const ongoing = {
     people: new Set<string>(),
-    answer: async (_tx: Transaction, userId: string): Promise<boolean> =>
-      ongoing.people.has(userId),
+    answer: async (_tx: Transaction, userId: string): Promise<number> =>
+      ongoing.people.has(userId) ? 1 : 0,
   };
   // 005:T031 (FR-630): the people `live` answers as having an enrollment `pending_payment` or
   // `confirmed`, and the teachers the two counts answer one for, as booking's, certification's and
@@ -207,7 +208,7 @@ export function buildDeletion(
       },
     },
     ongoingEnrollments: {
-      hasOngoing: async (tx: Transaction, userId: string) => {
+      count: async (tx: Transaction, userId: string) => {
         events.push('ongoing-asked');
         return ongoing.answer(tx, userId);
       },

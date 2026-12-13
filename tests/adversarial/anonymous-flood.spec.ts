@@ -99,7 +99,8 @@ const identity = overriding<IdentityServices>(unusedIdentityServices, {
     signIn: async () => {
       throw new DomainError('SIGN_IN_FAILED');
     },
-    requestSignUpCode: async () => undefined,
+    // R1 T194: the code requests answer the wait the phone counts down (Saif r1 on #172, Major 1).
+    requestSignUpCode: async () => ({ retryAfterSeconds: 120 }),
   }),
 });
 
@@ -130,8 +131,9 @@ function platform() {
   };
   const deletionPage = deleteAccountRoutes({
     deletion: {
-      requestWebCode: async () => undefined,
-      confirmWebDeletion: async () => false,
+      // R1 T206 (rule d): the waited request’s turn, and no closure on a wrong code.
+      requestWebCode: async () => ({ retryAfterSeconds: 120 }),
+      confirmWebDeletion: async () => null,
     },
     supportEmail: 'support@ijazah.invalid',
     rateLimiter,

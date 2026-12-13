@@ -411,6 +411,8 @@ const SETTINGS: Readonly<Record<string, unknown>> = {
   session_refresh_grace_seconds: 30,
   provider_nonce_ttl_minutes: 10,
   idempotency_key_ttl_hours: 24,
+  // R1 T206 (rule d): the deletion's grace.
+  account_deletion_grace_days: 30,
 };
 
 const settings: SettingsReader = {
@@ -507,6 +509,10 @@ describe('rule 34’s note: every document of a deleted person still holding its
       reauth: { kind: 'password', password: PASSWORD },
       idempotencyKey: randomUUID(),
     });
+    // R1 T206 (rule d): `account.delete` closes the account; the grace aged past, the sweep erases it.
+    await database.$executeRaw`UPDATE users SET deletion_requested_at = clock_timestamp() - make_interval(days => 30)
+      WHERE id = ${userId}::uuid AND deletion_requested_at IS NOT NULL`;
+    await deletion.eraseDue(userId);
 
     await vi.waitFor(async () => {
       const { rows } = await db.query<{ kept: boolean; erased: boolean; has_key: boolean }>(

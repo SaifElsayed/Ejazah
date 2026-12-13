@@ -48,6 +48,24 @@
 // R3 T184 (SRS DEC-99, DEC-109): once any answer refuses this build `UPDATE_REQUIRED` (lib/api.tsx),
 // the update screen (features/shared/update) is drawn inside the crash boundary and the providers
 // in place of the session guard: no route, tab or back is left to reach, signed in or not.
+//
+// T196 (ADR 0030 D3): the three bundled faces load before the first screen (design/fonts.ts); until
+// then the root draws nothing, and a failed load opens the app in the phone's own font.
+//
+// R1 T208 (SRS DEC-143): `terms` and `privacy` open the pages in an in-app browser tab and leave
+// (lib/legal-pages.ts), so the stack shows them as a transparent modal with no animation.
+//
+// R1 T206 (SRS DEC-136; FR-AUTH-14 as amended): while `account.me` answers a pending deletion
+// (`heldBy`, lib/account.ts), a signed-in session lands on the deletion's landing
+// (features/shared/deletion/pending.ts), drawn in the device's insets in place of every route, the
+// restricted screen's included, so nothing else is reachable. The launch's calls the server refuses
+// meanwhile are not made: the zone's report waits until it is settled, and the live channel opens
+// none (`held`). A call refused for the pending deletion at any time (lib/client.ts) reads
+// `account.me` again, which lands there.
+//
+// R1 T205 as amended (SRS FR-AUTH-11, DEC-143): a version of the Terms to accept is a notice over the
+// routes, once per version (features/shared/terms-notice), never a landing: nothing waits on it, and
+// the deletion's landing, drawn in place of every route, wins.
 import * as Sentry from '@sentry/react-native';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import {
@@ -56,10 +74,11 @@ import {
   Stack,
   useSegments,
 } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Platform, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useFontsReady } from '../design/fonts';
 import { Banner, Button } from '../design/primitives';
 import { DirectionProvider, navigationTheme, ThemeProvider, useTheme } from '../design/theme';
 import { tokens } from '../design/tokens';
@@ -67,11 +86,13 @@ import { clearPendingEmail } from '../features/shared/auth/pending';
 import { signOutOfProviders } from '../features/shared/account/hooks';
 import { CrashBoundary } from '../features/shared/crash';
 import { clearDraft as clearOnboardingDraft } from '../features/shared/onboarding/draft';
+import { TermsNotice } from '../features/shared/terms-notice';
 import { TestModeStrip } from '../features/shared/test-mode';
 import { UpdateRequired } from '../features/shared/update';
 import { clearApplication } from '../features/teacher/application/draft';
-import { useT } from '../i18n';
-import { ME_QUERY_KEY, useMe } from '../lib/account';
+import { useStoreDeviceLanguage, useT } from '../i18n';
+import { DeletionPending } from '../features/shared/deletion/pending';
+import { heldBy, ME_QUERY_KEY, useMe } from '../lib/account';
 import { ApiProvider, useApi, useUpdateRequired } from '../lib/api';
 import { retryNetworkFailure } from '../lib/client';
 import { genericErrorKey } from '../lib/error-message';
@@ -104,12 +125,17 @@ function RootLayout() {
   const [queries] = useState(
     () => new QueryClient({ defaultOptions: { queries: { retry: retryNetworkFailure } } }),
   );
+  const fontsReady = useFontsReady();
+  if (!fontsReady) return null;
   return (
     <ThemeProvider>
       <DirectionProvider>
         <CrashBoundary>
           <QueryClientProvider client={queries}>
-            <ApiProvider onSignedOut={signOutOfProviders}>
+            <ApiProvider
+              onSignedOut={signOutOfProviders}
+              onAccountPending={() => readAccountAgain(queries)}
+            >
               <BuildGate queries={queries} />
               <TestModeStrip />
             </ApiProvider>
@@ -131,7 +157,8 @@ function SessionGuard({ queries }: { readonly queries: QueryClient }) {
   useRestoreSession();
   const me = useLanding();
   const { client } = useApi();
-  useLiveChannel(client, queries);
+  const held = session.kind === 'signed-in' ? heldBy(me.data) : null;
+  useLiveChannel(client, queries, held !== null);
   useEffect(() => setReportingRoute(segments), [segments]);
   // What one account read is never shown to the next on a shared device (review of B6, finding 4),
   // nor what one person typed: every draft, and the pending address with its password (T136).
@@ -151,8 +178,46 @@ function SessionGuard({ queries }: { readonly queries: QueryClient }) {
       <Waiting />
     );
   }
+  const deletion = me.data?.pending?.deletion;
+  if (held === 'deletion' && me.data !== undefined && deletion !== undefined) {
+    return (
+      <Landing>
+        <DeletionPending account={me.data} erasesAt={deletion.erasesAt} />
+      </Landing>
+    );
+  }
   if (!allows(session, segments)) return <Redirect href={destination as never} />;
-  return <Routes />;
+  return (
+    <>
+      <Routes />
+      {session.kind === 'signed-in' && me.data !== undefined ? (
+        <TermsNotice key={me.data.userId} account={me.data} />
+      ) : null}
+    </>
+  );
+}
+
+/** R1 T206: `account.me` read again, kept if already on its way (a burst of refusals reads once). */
+function readAccountAgain(queries: QueryClient): void {
+  void queries.invalidateQueries({ queryKey: ME_QUERY_KEY, exact: true }, { cancelRefetch: false });
+}
+
+/** A landing drawn in place of every route, in the device's insets (R1 T206). */
+function Landing({ children }: { readonly children: ReactNode }) {
+  const insets = useSafeAreaInsets();
+  const { color } = useTheme();
+  return (
+    <View
+      style={{
+        flex: 1,
+        paddingTop: insets.top,
+        paddingBottom: insets.bottom,
+        backgroundColor: color.bg,
+      }}
+    >
+      {children}
+    </View>
+  );
 }
 
 /** The stack of every route; the modals and the sign-in screens take the device's insets. */
@@ -174,6 +239,12 @@ function Routes() {
       paddingTop: Platform.OS === 'ios' ? 0 : insets.top,
     },
   };
+  // R1 T208: the two legal routes open the browser tab and leave; nothing of theirs is drawn.
+  const browserTab = {
+    presentation: 'transparentModal' as const,
+    animation: 'none' as const,
+    contentStyle: { backgroundColor: 'transparent' },
+  };
   return (
     <NavigationThemeProvider value={navigationTheme(scheme)}>
       <Stack screenOptions={{ headerShown: false }}>
@@ -181,8 +252,8 @@ function Routes() {
         <Stack.Screen name="restricted" options={framed} />
         <Stack.Screen name="verify-identity" options={framed} />
         <Stack.Screen name="time-zone" options={modal} />
-        <Stack.Screen name="terms" options={modal} />
-        <Stack.Screen name="privacy" options={modal} />
+        <Stack.Screen name="terms" options={browserTab} />
+        <Stack.Screen name="privacy" options={browserTab} />
       </Stack>
     </NavigationThemeProvider>
   );
@@ -206,7 +277,11 @@ function useRestoreSession(): void {
   }, [sessions]);
 }
 
-/** Lands a session by `account.me`, and reports the device's zone once per launch (T052). */
+/**
+ * Lands a session by `account.me`, reports the device's zone once per launch (T052) and, under
+ * «لغة الجهاز», writes the language the app opens in to the account (R1 T201's follow-up), neither
+ * while a deletion is pending.
+ */
 function useLanding() {
   const session = useSession();
   const me = useMe();
@@ -226,6 +301,8 @@ function useLanding() {
   useEffect(() => {
     if (session.kind === 'signed-out') reported.current = false;
     if (account === undefined || reported.current || account.landing === 'restricted') return;
+    // R1 T206: refused while a deletion is pending; reported once it is settled.
+    if (heldBy(account) !== null) return;
     reported.current = true;
     const device = deviceTimeZone();
     if (device === null || device === account.timezone) return;
@@ -234,6 +311,15 @@ function useLanding() {
       .then(() => queries.invalidateQueries({ queryKey: ME_QUERY_KEY }))
       .catch(() => undefined);
   }, [account, session.kind, client, queries]);
+
+  useStoreDeviceLanguage(
+    session.kind === 'signed-out' ? undefined : account?.preferredLanguage,
+    account !== undefined && heldBy(account) !== null,
+    (language) =>
+      client.api.account.setLanguage
+        .mutate({ language })
+        .then(() => queries.invalidateQueries({ queryKey: ME_QUERY_KEY })),
+  );
 
   return me;
 }

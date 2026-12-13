@@ -1,5 +1,5 @@
 # Pipeline stages ordered by how fast they fail (research R-13): typecheck and fast lint, then tests,
-# then type-aware lint with the schema and snapshot checks, then the database probes, then the build.
+# then the type-aware lint in parts (T212), the schema and snapshot checks, the probes, the build.
 name: ci
 
 # The token gets read access only (GitHub Actions hardening guide, OpenSSF Scorecard Token-Permissions).
@@ -176,8 +176,55 @@ jobs:
         if: ${{ !cancelled() }}
         run: pnpm --filter @ijazah/mobile exec jest --maxWorkers=2
 
+  # T048 — the type-aware set (eslint.types.config.js), which only the pipeline runs (research R-10).
+  # Node's default heap (about 2 GB) ran out on PR #86 (B10, 2026-10-20); 5 GB then; 8 GB since PR #145
+  # (B45, 2026-11-17), when 5 GB ran out at 7d2890cc. The repository is private since 2026-12-03, and a
+  # private repository's ubuntu-latest runner has about 7 GB of memory, not 16 GB: on PR #172 (run
+  # 49108069963) the 8 GB heap ran out (exit 134) after about 14 minutes.
+  # T212 (the owner's word, 2026-12-13): the set runs in parts, each on its own runner with a 5 GB heap,
+  # which leaves the system the rest. The project service holds one program per tsconfig, so the parts
+  # follow the programs: the phone's (apps/mobile), the API's with the panel's (apps/api, apps/admin),
+  # and the rest (the root tsconfig's tests, scripts and prisma, and the packages; the violation
+  # fixtures are ignored by both rule sets, as before). The last part is `.` without the other parts'
+  # three folders, so no file is linted twice and a new folder falls into it, never out of every part.
+  # `free -m` puts the runner's real memory in the log.
+  stage-3-type-aware-lint:
+    name: stage-3-type-aware-lint (${{ matrix.part.name }})
+    runs-on: ubuntu-latest
+    needs: stage-1-typecheck-and-fast-lint
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - name: mobile
+            paths: apps/mobile
+          - name: api-and-admin
+            paths: apps/api apps/admin
+          - name: rest
+            paths: . --ignore-pattern apps/mobile/ --ignore-pattern apps/api/ --ignore-pattern apps/admin/
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # T102 — the type-aware rules resolve the generated client's types (api/table-ownership,
+      # gender/require-requester-gender); without it the client is an empty stand-in.
+      - run: pnpm db:generate
+      - name: The runner's memory
+        run: free -m
+      # The paths are split into words on purpose; none holds a glob character.
+      - name: Type-aware lint, part ${{ matrix.part.name }}
+        env:
+          NODE_OPTIONS: --max-old-space-size=5120
+          PART_PATHS: ${{ matrix.part.paths }}
+        run: pnpm exec eslint --config eslint.types.config.js $PART_PATHS
+
   # The owner's word (2026-12-03): stages 3 and 4 wait only for stage 1, beside stage 2, so one run
-  # shows every stage's errors; the build still waits for all three.
+  # shows every stage's errors; the build still waits for all of them. Since T212 the type-aware lint
+  # is a job of its own (above); this job keeps its name, which the ruleset requires.
   stage-3-type-aware-lint-schema-snapshot:
     runs-on: ubuntu-latest
     needs: stage-1-typecheck-and-fast-lint
@@ -207,18 +254,8 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # T102 — the type-aware rules resolve the generated client's types (api/table-ownership,
-      # gender/require-requester-gender); without it the client is an empty stand-in. The contract
-      # snapshot reads the client's enums too (T084).
+      # T102 — the contract snapshot and the drift check read the generated client's enums (T084).
       - run: pnpm db:generate
-      # T048 — the type-aware set (eslint.types.config.js), which only the pipeline runs (research R-10).
-      # Node's default heap (about 2 GB) ran out on PR #86 (B10, 2026-10-20); 5 GB then (owner's
-      # decision). 8 GB since PR #145 (B45, 2026-11-17): 5 GB ran out (exit 134) at 7d2890cc; the
-      # owner's decision R1-Q3. A public repository's ubuntu-latest runner has 16 GB of memory, so 8 GB
-      # leaves the rest to the system (#145 r2 nit 1).
-      - run: pnpm lint:types
-        env:
-          NODE_OPTIONS: --max-old-space-size=8192
       # T157 — every numeric literal other than 0 and 1 under apps/api/src/modules/, specs excluded,
       # read from the syntax tree so comments and strings are never read (FR-034). pnpm 9.12 passes the
       # script's exit code through unchanged (checked on Linux and Windows), so the step can tell a
@@ -343,13 +380,29 @@ jobs:
           IJAZAH_DB_SPECS: '1'
         run: pnpm test:db-integrity
 
+  # T212: the type-aware lint's parts are not among the checks the ruleset requires, and a job skipped
+  # because a job it needs failed reports success, which a required check takes as passed. So the
+  # build runs unless the run was cancelled, and its first step fails unless every job it needs passed:
+  # a red lint part makes this required check red.
   stage-5-build:
     runs-on: ubuntu-latest
     needs:
       - stage-2-unit-and-property-tests
+      - stage-3-type-aware-lint
       - stage-3-type-aware-lint-schema-snapshot
       - stage-4-database-integrity-probes
+    if: ${{ !cancelled() }}
     steps:
+      - name: Every job the build needs passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for result in $RESULTS; do
+            if [ "$result" != success ]; then
+              echo "::error::a job the build needs ended '$result' (results: $RESULTS)"
+              exit 1
+            fi
+          done
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0

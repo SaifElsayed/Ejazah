@@ -6,12 +6,25 @@
 //
 // T078: the navigators take their colours from the same tokens (`navigationTheme`, given at the
 // root layout); without it every stack draws react-navigation's light default behind its screens.
+//
+// T201 (SRS DEC-135; NFR-USE-3 as amended): «المظهر» offers the device's (the default), «فاتح» and
+// «داكن»; the choice is kept on the phone (`expo-secure-store`, read at the module's load as the
+// language's is) and the provider applies it at once, with no restart. DirectionProvider also
+// follows the phone's language under «لغة الجهاز» (`useFollowDeviceLanguage`, i18n/index.ts).
 import { DefaultTheme, type Theme as NavigationTheme } from 'expo-router';
-import { createContext, type ReactNode, useContext, useEffect, useMemo } from 'react';
+import * as SecureStore from 'expo-secure-store';
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useMemo,
+  useSyncExternalStore,
+} from 'react';
 import { StyleSheet, useColorScheme, View } from 'react-native';
 import { vars } from 'nativewind';
 
-import { useLocale } from '../i18n';
+import { useFollowDeviceLanguage, useLocale } from '../i18n';
 import {
   type Direction,
   DirectionContext,
@@ -70,7 +83,56 @@ export function navigationTheme(scheme: ColorScheme): NavigationTheme {
   return (navigationThemes[scheme] ??= navigationThemeOf(scheme));
 }
 
-/** The system's scheme, or `scheme` when the surface is drawn on one. */
+/** The person's choice on «المظهر»: the device's scheme, or one of the two. */
+export type AppearanceChoice = 'device' | ColorScheme;
+
+const APPEARANCES: readonly string[] = ['device', 'light', 'dark'] satisfies AppearanceChoice[];
+const KEPT_APPEARANCE = 'ijazah.choice.appearance';
+const keptOptions: SecureStore.SecureStoreOptions = {
+  keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK,
+};
+
+/** The kept choice; nothing kept, a value it does not know, or a store it cannot read is the device. */
+function keptAppearance(): AppearanceChoice {
+  try {
+    const kept = SecureStore.getItem(KEPT_APPEARANCE, keptOptions) ?? null;
+    return kept !== null && APPEARANCES.includes(kept) ? (kept as AppearanceChoice) : 'device';
+  } catch {
+    return 'device';
+  }
+}
+
+let appearance: AppearanceChoice = keptAppearance();
+const appearanceListeners = new Set<() => void>();
+
+/** The person's choice on «المظهر». */
+export function getAppearance(): AppearanceChoice {
+  return appearance;
+}
+
+/** Keeps `next` on the phone and applies it at once; a store that cannot be written still applies it. */
+export function chooseAppearance(next: AppearanceChoice): void {
+  try {
+    SecureStore.setItem(KEPT_APPEARANCE, next, keptOptions);
+  } catch {
+    console.warn('The appearance choice could not be kept on the phone.');
+  }
+  if (next === appearance) return;
+  appearance = next;
+  for (const listener of appearanceListeners) listener();
+}
+
+function subscribeToAppearance(listener: () => void): () => void {
+  appearanceListeners.add(listener);
+  return () => appearanceListeners.delete(listener);
+}
+
+/** The person's choice on «المظهر», re-rendering on a change. */
+export function useAppearance(): AppearanceChoice {
+  return useSyncExternalStore(subscribeToAppearance, getAppearance, getAppearance);
+}
+
+/** The person's choice over the system's scheme, or `scheme` when the surface is drawn on one. */
 export function ThemeProvider({
   scheme,
   children,
@@ -79,7 +141,9 @@ export function ThemeProvider({
   readonly children: ReactNode;
 }) {
   const system = useColorScheme();
-  const chosen: ColorScheme = scheme ?? (system === 'dark' ? 'dark' : 'light');
+  const choice = useAppearance();
+  const chosen: ColorScheme =
+    scheme ?? (choice !== 'device' ? choice : system === 'dark' ? 'dark' : 'light');
   const theme = useMemo(() => themeOf(chosen), [chosen]);
   return (
     <ThemeContext.Provider value={theme}>
@@ -97,7 +161,8 @@ export function useTheme(): Theme {
 
 /**
  * The direction of the active locale, written to the native layout when it changes (`sync`, which
- * reloads the app once; injectable for tests).
+ * reloads the app once; injectable for tests). It also follows the phone's language under «لغة
+ * الجهاز» (T201), being mounted once, at the root.
  */
 export function DirectionProvider({
   sync = syncNativeDirection,
@@ -106,6 +171,7 @@ export function DirectionProvider({
   readonly sync?: (direction: Direction) => boolean;
   readonly children: ReactNode;
 }) {
+  useFollowDeviceLanguage();
   const direction = directionOf(useLocale());
   useEffect(() => {
     sync(direction);

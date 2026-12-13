@@ -6,7 +6,10 @@
 // answer refusing it `UPDATE_REQUIRED` sets `updateRequired`, read through `useUpdateRequired()`;
 // the root then draws the update screen in place of every route. The flag lives in this provider's
 // state only, never stored: a relaunch asks the server again.
-import { createContext, type ReactNode, useContext, useState } from 'react';
+//
+// R1 T206 (SRS DEC-136): an answer refused for a state to settle first (a pending deletion) calls
+// `onAccountPending`, which the root turns into a read of `account.me` (lib/client.ts).
+import { createContext, type ReactNode, useContext, useRef, useState } from 'react';
 
 import { appBuild } from './app-build';
 import { type ApiClient, createApiClient } from './client';
@@ -47,16 +50,22 @@ export function apiUrl(origin: string | undefined = process.env['EXPO_PUBLIC_API
 export function ApiProvider({
   children,
   onSignedOut,
+  onAccountPending,
 }: {
   readonly children: ReactNode;
   readonly onSignedOut?: () => void;
+  /** R1 T206: an answer refused for a state to settle first; read when it comes, not at creation. */
+  readonly onAccountPending?: () => void;
 }) {
+  const pending = useRef(onAccountPending);
+  pending.current = onAccountPending;
   const [updateRequired, setUpdateRequired] = useState(false);
   const [value] = useState(() => {
     const sessions = createSessionStore();
     const client = createApiClient({
       appBuild: appBuild(),
       onUpdateRequired: () => setUpdateRequired(true),
+      onAccountPending: () => pending.current?.(),
       url: apiUrl(),
       documentsUploadUrl: `${apiOrigin()}/uploads/documents`,
       photosUploadUrl: `${apiOrigin()}/uploads/photos`,

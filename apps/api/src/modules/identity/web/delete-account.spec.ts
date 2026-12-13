@@ -15,6 +15,9 @@
 // code step and never in a URL; the strict policy and the header set on every response, no cookie,
 // Arabic by default and English by `?lang=en`. The copy is the phone catalogue's, with the honest
 // lines of the B16 check's decision 4: nothing about sessions, payments or the verification page.
+// R1 T206 (SRS DEC-136; FR-AUTH-14, FR-AUTH-15 as amended): the confirm step closes the account until
+// the grace ends, so the pages say so (`grace`): the done page names the grace's days and how to
+// cancel, and a code asked before the wait between codes ends renders the code step with the wait.
 import type { INestApplication } from '@nestjs/common';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -27,7 +30,8 @@ import {
   type RateLimitSubject,
 } from '../../../platform/guards/rate-limit.guard.js';
 import { createLogger } from '../../../platform/logging/logger.js';
-import { copyOf } from '../../../platform/web/copy.js';
+import { copyOf, fill } from '../../../platform/web/copy.js';
+import { html } from '../../../platform/web/html.js';
 import { PUBLIC_FORM_MAX_BYTES, PUBLIC_PAGE_CSP } from '../../../platform/web/route.js';
 import {
   unusedAdminServices,
@@ -108,9 +112,10 @@ const addressLimiter = {
 };
 
 /** The deletion's two web steps, recording each call; the answer of the confirm step per case. */
-let confirmAnswer = true;
+const CLOSED = { graceDays: 30 };
+let confirmAnswer: { readonly graceDays: number } | null = CLOSED;
 const deletion = {
-  requestWebCode: vi.fn(async (_email: string): Promise<void> => {}),
+  requestWebCode: vi.fn(async (_email: string) => ({ retryAfterSeconds: 120 })),
   confirmWebDeletion: vi.fn(async (_email: string, _code: string) => confirmAnswer),
 };
 
@@ -145,9 +150,9 @@ afterAll(async () => {
 beforeEach(() => {
   counted.length = 0;
   refusedSubjects.clear();
-  confirmAnswer = true;
+  confirmAnswer = CLOSED;
   deletion.requestWebCode.mockClear();
-  deletion.requestWebCode.mockImplementation(async () => {});
+  deletion.requestWebCode.mockImplementation(async () => ({ retryAfterSeconds: 120 }));
   deletion.confirmWebDeletion.mockClear();
 });
 
@@ -193,6 +198,9 @@ describe('GET /delete-account: DeleteAccountWeb (FR-143)', () => {
     for (const line of [ar.steps.email.title, ar.steps.email.meta, ar.steps.code.title]) {
       expect(page).toContain(line);
     }
+    // R1 T206: the account is closed at the code step, not erased.
+    expect(page).toContain(ar.grace.stepMeta);
+    expect(page).not.toContain(ar.steps.code.meta);
     expect(page).toContain('timeline__marker--current');
     expect(page).toContain(ar.email);
     expect(page).toMatch(/<input[^>]*name="email"[^>]*type="email"[^>]*required/);
@@ -201,9 +209,10 @@ describe('GET /delete-account: DeleteAccountWeb (FR-143)', () => {
     expect(page).not.toContain('<script');
   });
 
-  it('says only what this phase does: the honest line, never the sessions, payments or ijazahs (decision 4)', async () => {
+  it('says only what this phase does: the grace line, never the sessions, payments or ijazahs (decision 4; R1 T206)', async () => {
     const page = await (await fetch(`${origin}${DELETE_ACCOUNT_PATH}`)).text();
-    expect(page).toContain(ar.honest.info);
+    expect(page).toContain(ar.grace.info);
+    expect(page).not.toContain(ar.honest.info);
     expect(page).not.toContain(ar.info);
   });
 
@@ -213,7 +222,7 @@ describe('GET /delete-account: DeleteAccountWeb (FR-143)', () => {
     const page = await response.text();
     expect(page).toContain('<html lang="en" dir="ltr">');
     expect(page).toContain(en.title);
-    expect(page).toContain(en.honest.info);
+    expect(page).toContain(en.grace.info);
     expect(page).toContain('action="/delete-account?lang=en"');
   });
 });
@@ -236,9 +245,44 @@ describe('POST /delete-account: the email step (FR-143, public-pages.md)', () =>
     for (const label of Object.values(ar.code.a11y))
       expect(page).toContain(`aria-label="${label}"`);
     expect(cells.every(([cell]) => cell.includes('name="code"'))).toBe(true);
-    expect(page).toContain(ar.code.irreversible);
-    expect(page).toContain(ar.code.submit);
+    // R1 T206: the warning and the button say the account is closed first, erased at the grace's end.
+    expect(page).toContain(`<p class="grow">${ar.grace.codeWarning}</p>`);
+    expect(page).not.toContain(`<p class="grow">${ar.code.irreversible}</p>`);
+    expect(page).toContain(ar.grace.submit);
+    expect(page).not.toContain(ar.code.submit);
     expect(page).toContain(ar.code.changeEmail);
+    expect(page).not.toContain('class="banner banner--info" role="status"');
+  });
+
+  it('renders the code step with the wait when a code was asked before the wait between codes ended (R1 T206, T194)', async () => {
+    for (const email of ['one@example.com', 'two@example.com']) {
+      deletion.requestWebCode.mockRejectedValueOnce(
+        new DomainError('RATE_LIMITED', undefined, {
+          details: [{ path: 'retryAfterSeconds', code: '95' }],
+        }),
+      );
+      const response = await submit(DELETE_ACCOUNT_PATH, { email });
+      expect(response.status).toBe(200);
+      expectPublicHeaders(response);
+      const page = await response.text();
+      expect(page).toContain(`<h1 class="page-intro__title">${ar.code.title}</h1>`);
+      expect(page).toContain(
+        fill(ar.grace.wait, { wait: html`<span class="ltr">1:35</span>` }).toString(),
+      );
+      expect(page).toMatch(new RegExp(`<input type="hidden" name="email" value="${email}"`));
+    }
+  });
+
+  it('writes an hour-long wait with its hours (R1 T206, T203’s cap)', async () => {
+    deletion.requestWebCode.mockRejectedValueOnce(
+      new DomainError('RATE_LIMITED', undefined, {
+        details: [{ path: 'retryAfterSeconds', code: '3725' }],
+      }),
+    );
+    const page = await (await submit(DELETE_ACCOUNT_PATH, { email: 'a@example.com' })).text();
+    expect(page).toContain(
+      fill(ar.grace.wait, { wait: html`<span class="ltr">1:02:05</span>` }).toString(),
+    );
   });
 
   it('answers one page for every address: only the address differs, and the same work is asked', async () => {
@@ -314,14 +358,18 @@ describe('POST /delete-account/confirm: the code step (FR-141, FR-143, FR-145)',
       '123456',
     );
     const page = await response.text();
-    expect(page).toContain(`<title>${ar.done.title}</title>`);
+    // R1 T206: closed, not yet erased: the grace's title, its days and how to cancel.
+    expect(page).toContain(`<title>${ar.grace.doneTitle}</title>`);
     expect(page).toContain(ar.brandDone);
-    expect(page).toContain(ar.done.title);
+    expect(page).toContain(ar.grace.doneTitle);
+    expect(page).not.toContain(ar.done.title);
+    expect(page).toContain(fill(ar.grace.days, { days: '30' }).toString());
     // Not a promise a banned person's deletion would break (T097; B16 review, round 2, m1).
-    expect(page).toContain(ar.honest.newAccount);
+    expect(page).toContain(`<span class="grow">${ar.grace.newAccount}</span>`);
+    expect(page).not.toContain(`<span class="grow">${ar.honest.newAccount}</span>`);
     expect(page).not.toContain(ar.done.newAccount);
     expect(page).toContain(
-      ar.done.confirmation
+      ar.grace.confirmation
         // Each address in its own left-to-right run, as the code step names it (B16 review, nit).
         .replace('{email}', '<span class="ltr tone-default">someone@example.com</span>')
         .replace('{supportEmail}', `<span class="ltr tone-default">${SUPPORT}</span>`),
@@ -329,18 +377,19 @@ describe('POST /delete-account/confirm: the code step (FR-141, FR-143, FR-145)',
     expect(counted).toEqual([[defaultRateLimits.oneTimeCode, 'someone@example.com']]);
   });
 
-  it('says only what this phase does: the honest lede, no ijazah or records line (decision 4)', async () => {
+  it('says only what this phase does: the grace lede, no ijazah or records line (decision 4; R1 T206)', async () => {
     const page = await (
       await submit(DELETE_ACCOUNT_CONFIRM_PATH, { email: 'a@example.com', code: '123456' })
     ).text();
-    expect(page).toContain(ar.honest.doneLede);
+    expect(page).toContain(ar.grace.doneLede);
+    expect(page).not.toContain(ar.honest.doneLede);
     expect(page).not.toContain(ar.done.lede);
     expect(page).not.toContain(ar.done.ijazahs);
     expect(page).not.toContain(ar.done.records);
   });
 
   it('renders the code step again with the generic error for a wrong code, the address kept hidden', async () => {
-    confirmAnswer = false;
+    confirmAnswer = null;
     const response = await submit(DELETE_ACCOUNT_CONFIRM_PATH, {
       email: 'someone@example.com',
       code: digits('000000'),
@@ -352,7 +401,7 @@ describe('POST /delete-account/confirm: the code step (FR-141, FR-143, FR-145)',
     expect(page).toContain(copyOf('ar').web.deleteAccount.codeInvalid);
     expect(page).toContain('otp__cell--error');
     expect(page).toMatch(/<input type="hidden" name="email" value="someone@example.com"/);
-    expect(page).not.toContain(ar.done.title);
+    expect(page).not.toContain(ar.grace.doneTitle);
   });
 
   it('renders the same generic error for a code that is not six digits, asking nothing', async () => {
@@ -385,16 +434,21 @@ describe('POST /delete-account/confirm: the code step (FR-141, FR-143, FR-145)',
       })
     ).text();
     expect(page).toContain('<html lang="en" dir="ltr">');
-    expect(page).toContain(en.done.title);
-    expect(page).toContain(en.honest.doneLede);
+    expect(page).toContain(en.grace.doneTitle);
+    expect(page).toContain(en.grace.doneLede);
+    expect(page).toContain(fill(en.grace.days, { days: '30' }).toString());
   });
 
   // T080 of specs/004-sessions (FR-511; the note under T080, N5): the deletion refused for an
   // ongoing enrollment, after the right code was spent, renders the refusal: the line's words and
-  // the support address, no count, neither the done page nor the code step.
+  // the support address, no count, neither the done page nor the code step. R1 T206 (the owner's
+  // Q5 (a)): the refusal carries the count beside the cause; the page's words need none.
   const activeEnrollments = () =>
     new DomainError('CONFLICT', undefined, {
-      details: [{ path: 'cause', code: 'active_enrollments' }],
+      details: [
+        { path: 'cause', code: 'active_enrollments' },
+        { path: 'count', code: '2' },
+      ],
     });
 
   it('renders the refusal of an ongoing enrollment: the words and the support address, no count (T080)', async () => {
@@ -410,7 +464,7 @@ describe('POST /delete-account/confirm: the code step (FR-141, FR-143, FR-145)',
     expect(page).toContain(ar.refused.activeEnrollments);
     expect(page).toContain(`href="mailto:${SUPPORT}"`);
     expect(page).toContain(`<span class="ltr">${SUPPORT}</span>`);
-    expect(page).not.toContain(ar.done.title);
+    expect(page).not.toContain(ar.grace.doneTitle);
     expect(page).not.toContain(ar.code.title);
     expect(page).not.toContain('otp__cell');
     expect(page).not.toContain('someone@example.com');
@@ -434,7 +488,10 @@ describe('POST /delete-account/confirm: the code step (FR-141, FR-143, FR-145)',
   // and the support address, never the ongoing enrollment's.
   const pendingRequests = () =>
     new DomainError('CONFLICT', undefined, {
-      details: [{ path: 'cause', code: 'pending_ijazah_requests' }],
+      details: [
+        { path: 'cause', code: 'pending_ijazah_requests' },
+        { path: 'count', code: '2' },
+      ],
     });
 
   it.each([
@@ -455,7 +512,7 @@ describe('POST /delete-account/confirm: the code step (FR-141, FR-143, FR-145)',
       expect(page).toContain(text.refused.pendingIjazahRequests);
       expect(page).not.toContain(text.refused.activeEnrollments);
       expect(page).toContain(`href="mailto:${SUPPORT}"`);
-      expect(page).not.toContain(text.done.title);
+      expect(page).not.toContain(text.grace.doneTitle);
       expect(page).not.toContain('someone@example.com');
     },
   );
@@ -471,7 +528,7 @@ describe('POST /delete-account/confirm: the code step (FR-141, FR-143, FR-145)',
     expect(page).not.toContain(ar.refused.activeEnrollments);
     // 005:T031 (rule d): nor the request's refusal.
     expect(page).not.toContain(ar.refused.pendingIjazahRequests);
-    expect(page).not.toContain(ar.done.title);
+    expect(page).not.toContain(ar.grace.doneTitle);
   });
 
   it('takes no GET: the confirm step is a form POST only', async () => {
@@ -491,7 +548,7 @@ describe('every page (FR-144)', () => {
         await submit(DELETE_ACCOUNT_CONFIRM_PATH, { email: 'someone@example.com', code: '000000' })
       ).text(),
     ];
-    confirmAnswer = true;
+    confirmAnswer = CLOSED;
     pages.push(
       await (
         await submit(DELETE_ACCOUNT_CONFIRM_PATH, { email: 'someone@example.com', code: '123456' })
