@@ -418,6 +418,19 @@ export function isMinorOn(dateOfBirth: LocalDate, today: LocalDate): boolean {
   return Temporal.PlainDate.compare(Temporal.PlainDate.from(today), adulthood) < 0;
 }
 
+/** The youngest age admitted (SRS DEC-135, FR-AUTH-4 as amended; the store's 13–15 age band). */
+const MINIMUM_AGE_YEARS = 13;
+
+/**
+ * The last date of birth admitted on `today`, a calendar date (R1 T204: the onboarding's server
+ * guard and the phone's date-of-birth picker read the same day): the same day thirteen years back,
+ * a 29 February its year lacks falling back to the 28th, as Temporal constrains the date.
+ */
+export function latestBirthDateOn(today: LocalDate): LocalDate {
+  assertLocalDate('today', today);
+  return Temporal.PlainDate.from(today).subtract({ years: MINIMUM_AGE_YEARS }).toString();
+}
+
 /**
  * The calendar day `at` falls on in `timezone` (T068: the verification call's day may not be after
  * today in the panel's zone). The zone is checked as `startOfLocalDay` checks it: a continent/city

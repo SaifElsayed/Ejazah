@@ -24,9 +24,21 @@
 // under 18 today in the zone they gave (`isMinorOn`) needs `guardianAgreed`, else VALIDATION_FAILED
 // on that path, logged once by the request's log with its reason only; the tick's time is written on
 // the Terms' acceptance (`guardian_agreed_at`, equal to `accepted_at`), NULL for an adult.
+//
+// R1 T204 (SRS DEC-135; FR-AUTH-4, DEC-04, RISK-01 as amended): thirteen and over. A date of birth
+// after `latestBirthDateOn` (`@ijazah/time`, the picker's last date, 13 years back) today in the
+// zone given is refused VALIDATION_FAILED on `dateOfBirth`, before the guardian's tick is read,
+// and logged once with its reason only. No setting: the store's age band.
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 
-import { addMinutes, assertTimeZone, isMinorOn, localDateIn, TimeError } from '@ijazah/time';
+import {
+  addMinutes,
+  assertTimeZone,
+  isMinorOn,
+  latestBirthDateOn,
+  localDateIn,
+  TimeError,
+} from '@ijazah/time';
 import { z } from 'zod';
 
 import { isBreached } from '../../platform/crypto/breached-passwords/index.js';
@@ -183,7 +195,9 @@ export class OnboardingService {
       throw error;
     }
     const acceptedAt = this.#now();
-    const guardianAgreedAt = this.#guardianAgreedAt(input, acceptedAt, log);
+    const today = localDateIn(acceptedAt, input.timezone);
+    this.#refuseUnderMinimumAge(input.dateOfBirth, today, log);
+    const guardianAgreedAt = this.#guardianAgreedAt(input, today, acceptedAt, log);
     const passwordHash = await this.#passwordHash(identity, input.password);
     const email = await this.#email(identity, input);
     await this.#banned.refuse({
@@ -254,13 +268,25 @@ export class OnboardingService {
    */
   #guardianAgreedAt(
     input: CompleteInput,
+    today: string,
     acceptedAt: Date,
     log: Pick<Logger, 'info'> | undefined,
   ): Date | null {
-    if (!isMinorOn(input.dateOfBirth, localDateIn(acceptedAt, input.timezone))) return null;
+    if (!isMinorOn(input.dateOfBirth, today)) return null;
     if (input.guardianAgreed === true) return acceptedAt;
     log?.info({ reason: 'guardian_agreement_missing' }, 'An onboarding was refused');
     throw markRefusalLogged(invalidField('guardianAgreed', 'required'));
+  }
+
+  /** R1 T204: a date of birth after today's last admitted one is refused, logged once. */
+  #refuseUnderMinimumAge(
+    dateOfBirth: string,
+    today: string,
+    log: Pick<Logger, 'info'> | undefined,
+  ): void {
+    if (dateOfBirth <= latestBirthDateOn(today)) return;
+    log?.info({ reason: 'under_minimum_age' }, 'An onboarding was refused');
+    throw markRefusalLogged(invalidField('dateOfBirth', 'under_minimum_age'));
   }
 
   async #passwordHash(identity: OnboardingIdentity, password: string | undefined) {

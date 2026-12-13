@@ -374,6 +374,86 @@ describe('a minor’s guardian agreement (T189)', () => {
   });
 });
 
+// R1 T204 (SRS DEC-135; FR-AUTH-4, DEC-04, RISK-01 as amended): thirteen and over. The picker's
+// last date is today minus 13 years, so the server takes exactly that date and refuses the day
+// after it, with the ordinary invalid-input answer, before the guardian's tick is looked at. The
+// spec's clock is 2026-10-20 08:00 UTC, 11:00 in Cairo.
+describe('thirteen and over (R1 T204)', () => {
+  const THIRTEEN_TODAY = '2013-10-20';
+  const TWELVE = '2013-10-21';
+
+  function infoLog() {
+    const lines: { entry: unknown; message: string }[] = [];
+    return {
+      lines,
+      log: {
+        info: ((entry: object, message: string) => {
+          lines.push({ entry, message });
+        }) as never,
+      },
+    };
+  }
+
+  it('takes the date of exactly thirteen years, with the guardian’s tick', async () => {
+    const { onboardingToken } = await providerToken('google');
+    await expect(
+      identity.onboarding.complete({
+        ...answers,
+        dateOfBirth: THIRTEEN_TODAY,
+        onboardingToken,
+        guardianAgreed: true,
+      }),
+    ).resolves.toMatchObject({ landing: 'student_home' });
+  });
+
+  it('refuses the day after it, logs one line with its reason only, and writes nothing', async () => {
+    const { onboardingToken, subject, email } = await providerToken('google');
+    const { lines, log } = infoLog();
+    const refusal = await identity.onboarding
+      .complete(
+        { ...answers, dateOfBirth: TWELVE, onboardingToken, guardianAgreed: true },
+        'ar',
+        log,
+      )
+      .catch((error: unknown) => error);
+    expect(refusal).toMatchObject({
+      code: 'VALIDATION_FAILED',
+      details: [{ path: 'dateOfBirth', code: 'under_minimum_age' }],
+    });
+    expect(isRefusalLogged(refusal)).toBe(true);
+    expect(lines).toEqual([
+      { entry: { reason: 'under_minimum_age' }, message: expect.any(String) },
+    ]);
+    await expect(rowsNaming([subject, email ?? ''])).resolves.toEqual([]);
+  });
+
+  it('answers the age, not the missing tick, for a person under thirteen', async () => {
+    const { onboardingToken } = await providerToken('google');
+    await expect(
+      identity.onboarding.complete({ ...answers, dateOfBirth: TWELVE, onboardingToken }),
+    ).rejects.toMatchObject({
+      code: 'VALIDATION_FAILED',
+      details: [{ path: 'dateOfBirth', code: 'under_minimum_age' }],
+    });
+  });
+
+  it('reads today in the person’s zone: in Honolulu it is still 19 October', async () => {
+    const { onboardingToken } = await providerToken('google');
+    await expect(
+      identity.onboarding.complete({
+        ...answers,
+        dateOfBirth: THIRTEEN_TODAY,
+        timezone: 'Pacific/Honolulu',
+        onboardingToken,
+        guardianAgreed: true,
+      }),
+    ).rejects.toMatchObject({
+      code: 'VALIDATION_FAILED',
+      details: [{ path: 'dateOfBirth', code: 'under_minimum_age' }],
+    });
+  });
+});
+
 describe('an identity without a verified email (FR-122)', () => {
   it('requires an email and its code before the account is written', async () => {
     const { onboardingToken } = await providerToken('apple', { email: null, emailVerified: false });
