@@ -279,6 +279,10 @@ describe('account.delete', () => {
         confirmWebDeletion: unusedIdentityServices.deletion.confirmWebDeletion,
         // T081 of specs/004-sessions (rule d): the administrator's deletion, never reached here.
         deleteByAdministrator: unusedIdentityServices.deletion.deleteByAdministrator,
+        // R1 T206 (rule d): the cancels and the sweep's erasure, never reached here.
+        cancelOwn: unusedIdentityServices.deletion.cancelOwn,
+        cancelByAdministrator: unusedIdentityServices.deletion.cancelByAdministrator,
+        eraseDue: unusedIdentityServices.deletion.eraseDue,
       },
     };
   }
@@ -333,6 +337,49 @@ describe('account.delete', () => {
     ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
     expect(recording.calls).toEqual([]);
   });
+});
+
+// R1 T206 (SRS DEC-136; FR-AUTH-14 as amended): «إلغاء الحذف», the caller's own pending deletion
+// cleared by identity's deletion (`cancelOwn`, deletion-grace.spec.ts holds what it does); a
+// restricted account is admitted, since it may have asked on the web.
+describe('account.cancelDeletion', () => {
+  function recordingCancel() {
+    const calls: string[] = [];
+    return {
+      calls,
+      deletion: {
+        deleteAccount: unusedIdentityServices.deletion.deleteAccount,
+        requestWebCode: unusedIdentityServices.deletion.requestWebCode,
+        confirmWebDeletion: unusedIdentityServices.deletion.confirmWebDeletion,
+        deleteByAdministrator: unusedIdentityServices.deletion.deleteByAdministrator,
+        cancelOwn: async (userId: string) => {
+          calls.push(userId);
+        },
+        cancelByAdministrator: unusedIdentityServices.deletion.cancelByAdministrator,
+        eraseDue: unusedIdentityServices.deletion.eraseDue,
+      },
+    };
+  }
+
+  it('refuses an anonymous caller with UNAUTHENTICATED, the deletion never reached', async () => {
+    const recording = recordingCancel();
+    surface = surfaceOf(identity, { deletion: recording.deletion });
+    await expect(surface.anonymous().account.cancelDeletion()).rejects.toMatchObject(
+      refused('UNAUTHENTICATED'),
+    );
+    expect(recording.calls).toEqual([]);
+  });
+
+  it.each(['active', 'suspended', 'banned'] as const)(
+    'hands the caller to the deletion for a %s account, and answers nothing',
+    async (status) => {
+      const recording = recordingCancel();
+      surface = surfaceOf(identity, { deletion: recording.deletion });
+      const { userId, caller } = await signedIn(status);
+      await expect(caller.account.cancelDeletion()).resolves.toBeUndefined();
+      expect(recording.calls).toEqual([userId]);
+    },
+  );
 });
 
 // T004 of specs/005-certification (FR-602; ADR 0019 D1; app-surface.md, `account.certificateName.set`):

@@ -8,8 +8,8 @@
 // `scripts/build-web-copy.ts` (the B16 check's decision 7).
 //
 // THE EMAIL STEP answers one page for every well-formed address: the deletion's `requestWebCode`
-// does the same work for an unknown address as for an account (the decoy hash) and writes an
-// `account_deletion` code only for an account, its mail dispatched after the commit (T082). The
+// does the same work for an unknown address as for an account (R1 T206: a code written and mailed
+// to nobody) and mails an `account_deletion` code only to an account, after the commit (T082). The
 // page counts the client's address (T172, DEC-103), the platform's one-time-code budget and then
 // the e-mail address, in lower case as it is stored, before asking anything, as every
 // code-issuing path does (auth.router.ts), so one client cannot spend the budget. A malformed
@@ -33,7 +33,19 @@
 // exist in this phase, so the email step's banner is `honest.info` and the done page's lede
 // `honest.doneLede`, and the done page leaves out the ijazahs and records lines; the board's own
 // lines stay in the catalogue for the phase that makes them true.
+//
+// THE GRACE (R1 T206; SRS DEC-136; FR-AUTH-14, FR-AUTH-15 as amended). The confirm step closes the
+// account until `account_deletion_grace_days` end, and a sign-in in the app before then may cancel
+// it, so the pages say that and not an erasure at once (`grace`): the email step's banner and the
+// timeline's second step, the code step's warning and button, and the done page's title, lede,
+// days, new-account line and confirmation line (no mail is sent at the closure; the erasure's
+// confirmation mail is sent when it happens). The email step asks the waited code requests: a code
+// asked before the wait between codes ends (T194; or the lockout or the daily cap, T203) is the
+// code step again with the wait in hours, minutes and seconds, the same for every address, and
+// writes and mails nothing.
 import { emailAddress, oneTimeCode } from '@ijazah/contracts';
+import { addSeconds, wholeHoursSince } from '@ijazah/time';
+import { z } from 'zod';
 
 import { DomainError, errorCodes } from '../../../platform/errors/domain-error.js';
 import { defaultRateLimits, type RateLimiter } from '../../../platform/guards/rate-limit.guard.js';
@@ -160,7 +172,7 @@ function timeline(lang: Locale, emailDone: boolean): SafeHtml {
       <span class="timeline__rail"><span class="timeline__marker ${secondMarker}">2</span></span>
       <span class="timeline__body"
         ><span class="timeline__title">${steps.code.title}</span
-        ><span class="timeline__meta">${steps.code.meta}</span></span
+        ><span class="timeline__meta">${copyOf(lang).web.deleteAccount.grace.stepMeta}</span></span
       >
     </li>
   </ol>`;
@@ -216,7 +228,7 @@ function emailStep(lang: Locale, invalid?: { readonly email: string }): WebRespo
         </form>
         <div class="banner banner--info">
           ${infoIcon}
-          <p class="grow">${text.honest.info}</p>
+          <p class="grow">${text.grace.info}</p>
         </div>
         <button type="submit" form="delete-account" class="btn btn--danger btn--block push">
           ${text.sendCode}
@@ -253,8 +265,16 @@ function codeCell(label: string, first: boolean, wrongCode: boolean): SafeHtml {
       />`;
 }
 
-/** `DeleteAccountWebCode`: the code step for `email`, with the generic error when told. */
-function codeStep(lang: Locale, email: string, wrongCode: boolean): WebResponse {
+/**
+ * `DeleteAccountWebCode`: the code step for `email`, with the generic error when told; with the
+ * wait before a new code may be asked, as `h:mm:ss` or `m:ss`, when told (R1 T206).
+ */
+function codeStep(
+  lang: Locale,
+  email: string,
+  wrongCode: boolean,
+  waitSeconds?: number,
+): WebResponse {
   const copy = copyOf(lang);
   const text = copy.web.deleteAccount;
   const cells = Object.values(text.code.a11y).map((label, index) =>
@@ -263,6 +283,15 @@ function codeStep(lang: Locale, email: string, wrongCode: boolean): WebResponse 
   const error = wrongCode
     ? html`<p class="field__error" role="alert">${copy.web.deleteAccount.codeInvalid}</p>`
     : null;
+  const wait =
+    waitSeconds === undefined
+      ? null
+      : html`<div class="banner banner--info" role="status">
+          ${infoIcon}
+          <p class="grow">
+            ${fill(text.grace.wait, { wait: html`<span class="ltr">${clockOf(waitSeconds)}</span>` })}
+          </p>
+        </div>`;
   return {
     ...(wrongCode ? { status: UNUSABLE_FORM } : {}),
     page: screen(
@@ -289,13 +318,14 @@ function codeStep(lang: Locale, email: string, wrongCode: boolean): WebResponse 
           <div class="otp">${cells}</div>
           ${error}
         </form>
+        ${wait}
         <div class="banner banner--danger" role="alert">
           ${alertIcon}
-          <p class="grow">${text.code.irreversible}</p>
+          <p class="grow">${text.grace.codeWarning}</p>
         </div>
         <div class="stack gap-2 push">
           <button type="submit" form="delete-account-code" class="btn btn--danger btn--block">
-            ${trashIcon}${text.code.submit}
+            ${trashIcon}${text.grace.submit}
           </button>
           <a href="${hrefOf(DELETE_ACCOUNT_PATH, lang)}" class="btn btn--ghost btn--block"
             >${text.code.changeEmail}</a
@@ -305,14 +335,22 @@ function codeStep(lang: Locale, email: string, wrongCode: boolean): WebResponse 
   };
 }
 
-/** `DeleteAccountWebDone`: the account is gone; the address and the support address named. */
-function doneStep(lang: Locale, email: string, supportEmail: string): WebResponse {
+/**
+ * `DeleteAccountWebDone`: the account is closed until the grace ends (R1 T206); the grace's days,
+ * how to cancel, the address and the support address named.
+ */
+function doneStep(
+  lang: Locale,
+  email: string,
+  supportEmail: string,
+  graceDays: number,
+): WebResponse {
   const copy = copyOf(lang);
   const text = copy.web.deleteAccount;
   return {
     page: screen(
       lang,
-      text.done.title,
+      text.grace.doneTitle,
       html`<span class="brand"
           ><span class="brand-mark" aria-hidden="true">${copy.web.deleteAccount.brandMark}</span
           ><span class="brand__name">${text.brandDone}</span></span
@@ -329,8 +367,9 @@ function doneStep(lang: Locale, email: string, supportEmail: string): WebRespons
             </svg></span
           >
           <div class="page-intro text-center">
-            <h1 class="page-intro__title">${text.done.title}</h1>
-            <p class="page-intro__lede">${text.honest.doneLede}</p>
+            <h1 class="page-intro__title">${text.grace.doneTitle}</h1>
+            <p class="page-intro__lede">${text.grace.doneLede}</p>
+            <p class="page-intro__lede">${fill(text.grace.days, { days: String(graceDays) })}</p>
           </div>
         </div>
         <ul class="stack gap-2 text-callout">
@@ -344,11 +383,11 @@ function doneStep(lang: Locale, email: string, supportEmail: string): WebRespons
               >
                 ${checkPath}
               </svg></span
-            ><span class="grow">${text.honest.newAccount}</span>
+            ><span class="grow">${text.grace.newAccount}</span>
           </li>
         </ul>
         <p class="text-caption tone-muted push">
-          ${fill(text.done.confirmation, {
+          ${fill(text.grace.confirmation, {
             email: html`<span class="ltr tone-default">${email}</span>`,
             supportEmail: html`<span class="ltr tone-default">${supportEmail}</span>`,
           })}
@@ -406,6 +445,33 @@ function refusedStep(lang: Locale, supportEmail: string, cause: RefusalText): We
   };
 }
 
+const EPOCH = new Date(0);
+
+/**
+ * R1 T206: a wait in whole seconds as `h:mm:ss`, or `m:ss` under an hour: the instant that many
+ * seconds after the epoch, written by the time package, gives the minutes and seconds, and its whole
+ * hours since the epoch the hours (no unit is written here, R-MONEY-12).
+ */
+function clockOf(seconds: number): string {
+  const instant = addSeconds(EPOCH, seconds);
+  const hours = wholeHoursSince(EPOCH, new Date(instant));
+  const [, minutes = '00', rest = '00'] = /:(\d\d):(\d\d)Z$/.exec(instant) ?? [];
+  return hours > 0 ? `${hours}:${minutes}:${rest}` : `${Number(minutes)}:${rest}`;
+}
+
+const waitSecondsSchema = z.coerce.number().int().nonnegative();
+
+/**
+ * R1 T206: the seconds of a refused code request (T194's wait, T203's lockout or cap), or null for
+ * any other error.
+ */
+function waitOf(error: unknown): number | null {
+  if (!(error instanceof DomainError) || error.code !== 'RATE_LIMITED') return null;
+  const seconds = (error.details ?? []).find(({ path }) => path === 'retryAfterSeconds')?.code;
+  const parsed = waitSecondsSchema.safeParse(seconds);
+  return parsed.success ? parsed.data : null;
+}
+
 /** The address a form carries, as typed but for surrounding spaces. */
 function emailOf(form: URLSearchParams): string {
   return (form.get('email') ?? '').trim();
@@ -433,7 +499,13 @@ export function deleteAccountRoutes({
       { kind: 'identifier', value: normalizeEmail(email) },
       DELETE_ACCOUNT_PATH,
     );
-    await deletion.requestWebCode(email);
+    try {
+      await deletion.requestWebCode(email);
+    } catch (error: unknown) {
+      const wait = waitOf(error);
+      if (wait === null) throw error;
+      return codeStep(lang, email, false, wait);
+    }
     return codeStep(lang, email, false);
   };
 
@@ -449,15 +521,17 @@ export function deleteAccountRoutes({
       { kind: 'identifier', value: normalizeEmail(email) },
       DELETE_ACCOUNT_CONFIRM_PATH,
     );
-    let deleted: boolean;
+    let closed: Awaited<ReturnType<typeof deletion.confirmWebDeletion>>;
     try {
-      deleted = await deletion.confirmWebDeletion(email, code);
+      closed = await deletion.confirmWebDeletion(email, code);
     } catch (error: unknown) {
       const refusal = refusalTextOf(error);
       if (refusal !== null) return refusedStep(lang, supportEmail, refusal);
       throw error;
     }
-    return deleted ? doneStep(lang, email, supportEmail) : codeStep(lang, email, true);
+    return closed === null
+      ? codeStep(lang, email, true)
+      : doneStep(lang, email, supportEmail, closed.graceDays);
   };
 
   return {

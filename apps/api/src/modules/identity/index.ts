@@ -136,7 +136,15 @@ export interface IdentityServices {
   readonly deletion: Pick<
     DeletionService,
     // T081 of specs/004-sessions: `users.delete`, handed to the admin services by `main.ts`.
-    'deleteAccount' | 'requestWebCode' | 'confirmWebDeletion' | 'deleteByAdministrator'
+    | 'deleteAccount'
+    | 'requestWebCode'
+    | 'confirmWebDeletion'
+    | 'deleteByAdministrator'
+    // R1 T206: «إلغاء الحذف» (`account.cancelDeletion`), the administrator's (`users.cancelDeletion`)
+    // and the sweep's erasure of one account (`erase-deleted-accounts`).
+    | 'cancelOwn'
+    | 'cancelByAdministrator'
+    | 'eraseDue'
   >;
   /**
    * T004 of specs/005-certification (FR-602): `account.certificateName.set`, and
@@ -552,7 +560,11 @@ export type { OpenCases, OpenIjazahRequests };
  * T081 of specs/004-sessions (FR-512; SRS FR-ADMIN-22): the administrator's deletion the admin
  * module composes into `users.delete`, filled by `main.ts` with the identity services' `deletion`.
  */
-export type AdministratorDeletion = Pick<DeletionService, 'deleteByAdministrator'>;
+export type AdministratorDeletion = Pick<
+  DeletionService,
+  // R1 T206: `users.cancelDeletion`, the administrator's «إلغاء الحذف».
+  'deleteByAdministrator' | 'cancelByAdministrator'
+>;
 
 /**
  * Deleted people's photo keys still held, for the `erase-deleted-files` sweep (B16, decision 1): a
@@ -668,3 +680,16 @@ export {
   declaredGenderOf,
   setDeclaredGender,
 } from './declared-gender.repository.js';
+
+/**
+ * R1 T206 (SRS DEC-136; FR-AUTH-14, FR-AUTH-15 as amended): the daily `erase-deleted-accounts`
+ * sweep's, built by the job over the identity services' `deletion` ⚠️ automatic and final; and the
+ * setting its grace is read from.
+ */
+export {
+  createDeletionSweep,
+  type DeletionSweep,
+  type DeletionSweepDependencies,
+  type DeletionSweepRun,
+} from './deletion.sweep.js';
+export { DELETION_GRACE_SETTING } from './pending-deletion.repository.js';

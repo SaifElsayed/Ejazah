@@ -155,6 +155,9 @@ export const idempotentProcedures = [
   // teacher's dropout and its cancel, on the kind's transaction (runOn).
   'payouts.addExcused',
   'payouts.cancelExcused',
+  // R1 T206 (SRS DEC-136; FR-AUTH-14 as amended): an administrator's «إلغاء الحذف» of a pending
+  // deletion, on the kind's transaction (runOn), as `users.delete` is.
+  'users.cancelDeletion',
 ] as const;
 
 /** A scope the idempotency service accepts: one of the keyed procedures. */

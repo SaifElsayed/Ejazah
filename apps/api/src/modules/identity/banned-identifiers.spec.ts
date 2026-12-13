@@ -70,13 +70,29 @@ const emailHash = (email: string) => keyedHash(`email\u0000${email}`);
 const providerHash = (provider: Provider, subject: string) =>
   keyedHash(`provider\u0000${provider}\u0000${subject}`);
 
+/** R1 T206: the seeded `account_deletion_grace_days`, in seconds. */
+const GRACE_SECONDS = 30 * 24 * 60 * 60;
+
+/**
+ * R1 T206 (rule d): the person’s own deletion as it now runs, `account.delete`’s closure, then the
+ * grace aged past and the sweep’s erasure (`eraseDue`).
+ */
+async function deleteOwn(
+  userId: string,
+  input: Parameters<Deletion['deletion']['deleteAccount']>[1],
+): Promise<void> {
+  await spec.deletion.deleteAccount(userId, input);
+  await rows().ageDeletion(userId, GRACE_SECONDS);
+  await spec.deletion.eraseDue(userId);
+}
+
 /** An email account at a standing, deleted by its own password (`account.delete`). */
 async function deletedEmailAccount(standing: Standing) {
   const { userId, email } = await createAccount(database, {
     accountStatus: standing,
     passwordHash: await hashPassword(PASSWORD),
   });
-  await spec.deletion.deleteAccount(userId, {
+  await deleteOwn(userId, {
     confirmation: 'حذف',
     reauth: { kind: 'password', password: PASSWORD },
     idempotencyKey: randomUUID(),
@@ -115,7 +131,7 @@ async function deletedProviderAccount(provider: Provider, standing: Standing) {
     provider: { provider, subject },
   });
   const proof = await providerRequest(provider, subject);
-  await spec.deletion.deleteAccount(userId, {
+  await deleteOwn(userId, {
     confirmation: 'DELETE',
     reauth: { kind: 'provider', identityToken: proof.identityToken, nonce: proof.nonce },
     idempotencyKey: randomUUID(),
@@ -148,7 +164,7 @@ describe('the deletion of a banned account keeps its identifiers as keyed hashes
       passwordHash: await hashPassword(PASSWORD),
       provider: { provider: 'google', subject },
     });
-    await spec.deletion.deleteAccount(userId, {
+    await deleteOwn(userId, {
       confirmation: 'حذف',
       reauth: { kind: 'password', password: PASSWORD },
       idempotencyKey: randomUUID(),
@@ -177,7 +193,7 @@ describe('the deletion of a banned account keeps its identifiers as keyed hashes
       throw new Error('a module refused the deletion');
     });
     await expect(
-      spec.deletion.deleteAccount(userId, {
+      deleteOwn(userId, {
         confirmation: 'حذف',
         reauth: { kind: 'password', password: PASSWORD },
         idempotencyKey: randomUUID(),
@@ -190,7 +206,16 @@ describe('the deletion of a banned account keeps its identifiers as keyed hashes
     const { email } = await createAccount(database, { accountStatus: 'banned' });
     await spec.deletion.requestWebCode(email);
     await vi.waitFor(() => expect(codeMailedTo(spec.identity.mails(), email)).toMatch(/^\d{6}$/));
-    await spec.deletion.confirmWebDeletion(email, codeMailedTo(spec.identity.mails(), email));
+    const closed = await spec.deletion.confirmWebDeletion(
+      email,
+      codeMailedTo(spec.identity.mails(), email),
+    );
+    // R1 T206 (rule d): closed, then erased by the sweep once the grace has passed.
+    expect(closed).toEqual({ graceDays: 30 });
+    const owner = await rows().userByEmail(email);
+    if (owner === null) throw new Error('no account');
+    await rows().ageDeletion(owner.id, GRACE_SECONDS);
+    await spec.deletion.eraseDue(owner.id);
     expect(await rows().bannedIdentifier(emailHash(email))).toMatchObject({ kind: 'email' });
   });
 
@@ -276,7 +301,7 @@ describe('onboarding.complete: a token minted before the deletion', () => {
       passwordHash: await hashPassword(PASSWORD),
     });
     const onboardingToken = await spec.identity.onboarding.mint({ kind: 'email', email });
-    await spec.deletion.deleteAccount(userId, {
+    await deleteOwn(userId, {
       confirmation: 'حذف',
       reauth: { kind: 'password', password: PASSWORD },
       idempotencyKey: randomUUID(),
@@ -305,7 +330,7 @@ describe('onboarding.complete: a token minted before the deletion', () => {
         displayName: null,
       });
       const proof = await providerRequest(provider, subject);
-      await spec.deletion.deleteAccount(userId, {
+      await deleteOwn(userId, {
         confirmation: 'DELETE',
         reauth: { kind: 'provider', identityToken: proof.identityToken, nonce: proof.nonce },
         idempotencyKey: randomUUID(),

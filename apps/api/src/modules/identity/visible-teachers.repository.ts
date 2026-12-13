@@ -70,12 +70,14 @@ export interface TeacherPageQuery {
 
 /**
  * SRS §3.7.1's five conjuncts over `users` and its `teacher_profiles` row, and for `book` the
- * active account (T143). The only place the predicate is written.
+ * active account (T143). The only place the predicate is written. R1 T206 (SRS DEC-136): an account
+ * whose deletion is pending is closed, out of discovery and booking alike.
  */
 function teacherClause(gender: Gender, purpose: VisibilityPurpose): Prisma.UserWhereInput {
   return {
     gender,
     deletedAt: null,
+    deletionRequestedAt: null,
     accountStatus: purpose === 'book' ? 'active' : { notIn: ['suspended', 'banned'] },
     teacherProfile: { is: { verificationStatus: 'approved', payoutVerifiedAt: { not: null } } },
   };

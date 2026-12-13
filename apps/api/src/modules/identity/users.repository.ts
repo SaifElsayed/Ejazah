@@ -35,6 +35,8 @@ export interface OwnAccountRow {
   readonly providers: readonly ('google' | 'apple')[];
   /** R1 T205: whether an acceptance of the version `readOwn` was asked about exists. */
   readonly acceptedTerms: boolean;
+  /** R1 T206: the pending deletion's instant; null when none is pending. */
+  readonly deletionRequestedAt: Date | null;
   /** The teacher's profile standing; null before the application exists. */
   readonly profile: {
     readonly verificationStatus:
@@ -89,6 +91,7 @@ export class UsersRepository {
         timezone: true,
         accountStatus: true,
         createdAt: true,
+        deletionRequestedAt: true,
         roles: { select: { role: true } },
         authIdentities: { select: { provider: true } },
         termsAcceptances: { where: { termsVersion }, select: { id: true }, take: 1 },

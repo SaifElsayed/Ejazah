@@ -52,6 +52,12 @@ export const payoutSummary = z.object({
 export const accountPending = z.object({
   /** The Terms' version in force (`terms_version`), while the person has not accepted it. */
   termsToAccept: z.object({ version: termsVersion }).optional(),
+  /**
+   * R1 T206 (SRS DEC-136; FR-AUTH-14 as amended): a confirmed deletion waiting for its erasure, and
+   * the instant the sweep may erase the account from; «إلغاء الحذف» (`account.cancelDeletion`)
+   * restores it until then.
+   */
+  deletion: z.object({ erasesAt: z.iso.datetime() }).optional(),
 });
 
 export const meOutput = z.object({

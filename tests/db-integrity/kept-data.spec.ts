@@ -97,6 +97,8 @@ const SETTINGS: Readonly<Record<string, unknown>> = {
   // 003:T134 (rule d): a teacher's record reads his make-up times' minimum and lookback, as seeded.
   makeup_times_minimum: 2,
   makeup_fallback_lookback_days: 30,
+  // R1 T206 (rule d): the deletion's grace.
+  account_deletion_grace_days: 30,
 };
 
 const settings: SettingsReader = {
@@ -246,12 +248,16 @@ async function teacher(
   };
 }
 
-function remove(userId: string) {
-  return identity.deletion.deleteAccount(userId, {
+// R1 T206 (rule d): `account.delete` closes the account; the grace aged past, the sweep erases it.
+async function remove(userId: string): Promise<void> {
+  await identity.deletion.deleteAccount(userId, {
     confirmation: 'DELETE',
     reauth: { kind: 'password', password: PASSWORD },
     idempotencyKey: randomUUID(),
   });
+  await database.$executeRaw`UPDATE users SET deletion_requested_at = clock_timestamp() - make_interval(days => 30)
+    WHERE id = ${userId}::uuid AND deletion_requested_at IS NOT NULL`;
+  await identity.deletion.eraseDue(userId);
 }
 
 async function profileRow(userId: string) {
@@ -661,7 +667,9 @@ async function erasedRow(userId: string) {
 const ERASED_WITH_KEY = { kept: false, erased: true, has_key: true };
 const THREE = ['national_id', 'passport', 'credential'] as const;
 
-const linesOf = (userId: string) => lines.filter((line) => line['userId'] === userId);
+// R1 T206 (rule d): the kept data’s lines only, not the closure’s `deletion_requested` of the same person.
+const linesOf = (userId: string) =>
+  lines.filter((line) => line['userId'] === userId && line['reason'] !== 'deletion_requested');
 
 /** 26 hours from now, to the minute: an erasure date the 24-hour bound admits. */
 function aboutADayAhead(): Date {

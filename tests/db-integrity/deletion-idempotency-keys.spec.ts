@@ -8,6 +8,10 @@
 //
 // Red first on the code before T175 (no removal), and under the mutants B2-3 (`removeOfActor`
 // without `keep`: the deletion rolls back) and B2-4 (`removeOfActor` not called).
+//
+// R1 T206 (SRS DEC-136; rule d): `account.delete` now closes the account and the sweep erases it
+// when the grace ends, in a transaction of its own that no key of the person's runs, so the erasure
+// removes every key of the person, the closure's own included (`keep` is gone with the running key).
 // @module-tag database (T124: skipped unless IJAZAH_DB_SPECS=1)
 import { randomUUID } from 'node:crypto';
 
@@ -41,7 +45,11 @@ const KEY = Buffer.alloc(32, 7).toString('base64');
 const PASSWORD = 'a long probe passphrase 35';
 const HOUR_SECONDS = 3600;
 
-const SETTINGS: Readonly<Record<string, unknown>> = { idempotency_key_ttl_hours: 24 };
+const SETTINGS: Readonly<Record<string, unknown>> = {
+  idempotency_key_ttl_hours: 24,
+  // R1 T206 (rule d): the deletion's grace.
+  account_deletion_grace_days: 30,
+};
 
 const settings: SettingsReader = {
   async read(key, schema) {
@@ -135,8 +143,18 @@ async function deletedAtOf(userId: string): Promise<Date | null> {
   return rows[0]?.deleted_at ?? null;
 }
 
+/** R1 T206: the grace aged past for a closed account, and the sweep's erasure of it. */
+async function eraseAtGraceEnd(userId: string): Promise<void> {
+  await db.query(
+    `UPDATE users SET deletion_requested_at = clock_timestamp() - make_interval(days => 30)
+      WHERE id = $1 AND deletion_requested_at IS NOT NULL`,
+    [userId],
+  );
+  await deletion.eraseDue(userId);
+}
+
 describe("a deletion removes the person's own keys (T175)", () => {
-  it('removes every other key of the person, keeps its own running key, and commits', async () => {
+  it('keeps every key at the closure, and removes every one at the erasure, the closure’s own included (R1 T206)', async () => {
     const person = await student();
     const own = `deletion-${randomUUID()}`;
     await keyOf(person, 'chat.send', `chat-${randomUUID()}`);
@@ -147,9 +165,13 @@ describe("a deletion removes the person's own keys (T175)", () => {
       reauth: { kind: 'password', password: PASSWORD },
       idempotencyKey: own,
     });
+    expect(await deletedAtOf(person)).toBeNull();
+    expect(await keysOf(person)).toHaveLength(3);
+
+    await eraseAtGraceEnd(person);
 
     expect(await deletedAtOf(person)).not.toBeNull();
-    expect(await keysOf(person)).toEqual([`account.delete ${own} completed`]);
+    expect(await keysOf(person)).toEqual([]);
   });
 
   it("leaves another person's keys, the same scope and key included", async () => {
@@ -164,7 +186,9 @@ describe("a deletion removes the person's own keys (T175)", () => {
       reauth: { kind: 'password', password: PASSWORD },
       idempotencyKey: `deletion-${randomUUID()}`,
     });
+    await eraseAtGraceEnd(person);
 
+    expect(await keysOf(person)).toEqual([]);
     expect(await keysOf(other)).toEqual([`chat.send ${shared} completed`]);
   });
 });

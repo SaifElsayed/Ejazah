@@ -84,6 +84,8 @@ const SETTINGS: Readonly<Record<string, unknown>> = {
   session_refresh_grace_seconds: 30,
   provider_nonce_ttl_minutes: 10,
   document_link_ttl_seconds: 300,
+  // R1 T206 (rule d): the deletion's grace.
+  account_deletion_grace_days: 30,
 };
 
 const settings: SettingsReader = {
@@ -558,12 +560,16 @@ describe('a deleted teacher once approved keeps every identity document submitte
     return { userId, first, second, credential };
   }
 
+  // R1 T206 (rule d): `account.delete` closes the account; the grace aged past, the sweep erases it.
   async function remove(userId: string) {
     await identity.deletion.deleteAccount(userId, {
       confirmation: 'DELETE',
       reauth: { kind: 'password', password: PASSWORD },
       idempotencyKey: randomUUID(),
     });
+    await database.$executeRaw`UPDATE users SET deletion_requested_at = clock_timestamp() - make_interval(days => 30)
+      WHERE id = ${userId}::uuid AND deletion_requested_at IS NOT NULL`;
+    await identity.deletion.eraseDue(userId);
   }
 
   it('keeps the replaced identity document and the current one, each with the kind its submission named', async () => {

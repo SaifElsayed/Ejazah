@@ -130,8 +130,9 @@ function platform() {
   };
   const deletionPage = deleteAccountRoutes({
     deletion: {
-      requestWebCode: async () => undefined,
-      confirmWebDeletion: async () => false,
+      // R1 T206 (rule d): the waited request’s turn, and no closure on a wrong code.
+      requestWebCode: async () => ({ retryAfterSeconds: 120 }),
+      confirmWebDeletion: async () => null,
     },
     supportEmail: 'support@ijazah.invalid',
     rateLimiter,

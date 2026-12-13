@@ -20,6 +20,8 @@ export interface SpecPerson {
   readonly displayName?: string;
   /** Soft-deleted (`deleted_at` set), the row otherwise kept. */
   readonly deleted?: boolean;
+  /** R1 T206: a confirmed deletion pending (`deletion_requested_at` set), the row live. */
+  readonly deletionPending?: boolean;
 }
 
 /** A teacher, visible to a requester of the same gender unless a field says otherwise. */
@@ -43,6 +45,8 @@ export async function createPerson(tx: Client, person: SpecPerson): Promise<stri
       timezone: 'Africa/Cairo',
       accountStatus: person.accountStatus ?? 'active',
       deletedAt: person.deleted === true ? new Date('2026-10-30T09:00:00Z') : null,
+      deletionRequestedAt:
+        person.deletionPending === true ? new Date('2026-12-13T09:00:00Z') : null,
     },
     select: { id: true },
   });

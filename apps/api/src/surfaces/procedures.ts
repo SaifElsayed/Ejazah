@@ -86,7 +86,9 @@
 // input is read. One check (`requireTermsAccepted`) and one list, by the procedure's path, so a
 // procedure added later is locked until the list names it; the upload route runs the same check
 // with no path, which no list admits. The anonymous kinds never read it: the public pages and
-// `platform.publicConfig` stay reachable.
+// `platform.publicConfig` stay reachable. R1 T206 (SRS DEC-136): a pending deletion
+// (`pendingDeletion`, the same resolver) is locked by the same check and the same list, which adds
+// «إلغاء الحذف» (`account.cancelDeletion`), refused with `{ path: 'deletion', code: 'pending' }`.
 //
 // THE BUILD FLOOR COMES FIRST ON THE USER SURFACE (R3, 002:T184; SRS DEC-99): every user-surface
 // kind runs `requireAdmittedBuild` (`platform/guards/app-build.guard.ts`) before anything else, so a
@@ -461,28 +463,39 @@ const flushLiveAfterHandler = app.middleware(async ({ ctx, next }) => {
 
 /**
  * R1 T205: what a person who has not accepted the Terms in force may still call, by path: the
- * account read with its standing, the acceptance, and the two calls of a sign-out. T206 adds its
- * grace cancel and sign-out here, one line each.
+ * account read with its standing, the acceptance, and the two calls of a sign-out. R1 T206: the same
+ * one list while a deletion is pending (the reviewer's guidance on T205 Q1), with «إلغاء الحذف»;
+ * its sign-out is the two calls already here.
  */
 export const ADMITTED_WHILE_TERMS_PENDING: ReadonlySet<string> = new Set([
   'account.me',
   'account.acceptTerms',
   'auth.signOut',
   'account.pushToken.remove',
+  'account.cancelDeletion',
 ]);
 
 /**
  * R1 T205: refuses `ACCOUNT_RESTRICTED` with the terms state while `holder` has not accepted the
  * Terms in force, unless `procedure` (a tRPC path; null for an upload) is on the admitted list.
+ * R1 T206: the same check and list while a deletion is pending, named `deletion`/`pending`, and
+ * named first when both hold (the person asked to leave).
  */
 export function requireTermsAccepted(
-  holder: { readonly termsToAccept?: { readonly version: string } },
+  holder: {
+    readonly termsToAccept?: { readonly version: string };
+    readonly pendingDeletion?: { readonly erasesAt: string };
+  },
   procedure: string | null,
 ): void {
-  if (holder.termsToAccept === undefined) return;
+  if (holder.termsToAccept === undefined && holder.pendingDeletion === undefined) return;
   if (procedure !== null && ADMITTED_WHILE_TERMS_PENDING.has(procedure)) return;
   throw new DomainError('ACCOUNT_RESTRICTED', undefined, {
-    details: [{ path: 'terms', code: 'to_accept' }],
+    details: [
+      holder.pendingDeletion === undefined
+        ? { path: 'terms', code: 'to_accept' }
+        : { path: 'deletion', code: 'pending' },
+    ],
   });
 }
 

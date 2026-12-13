@@ -67,6 +67,8 @@ const SETTINGS: Readonly<Record<string, unknown>> = {
   idempotency_key_ttl_hours: 24,
   enrollment_restore_window_days: 14,
   ban_restore_window_days: 3,
+  // R1 T206 (rule d): the deletion's grace.
+  account_deletion_grace_days: 30,
 };
 
 const settings: SettingsReader = {
@@ -258,12 +260,16 @@ async function caseOn(
   });
 }
 
-function deleteOwn(userId: string): Promise<void> {
-  return deletion.deleteAccount(userId, {
+// R1 T206 (rule d): `account.delete` closes the account; the grace aged past, the sweep erases it.
+async function deleteOwn(userId: string): Promise<void> {
+  await deletion.deleteAccount(userId, {
     confirmation: 'DELETE',
     reauth: { kind: 'password', password: PASSWORD },
     idempotencyKey: randomUUID(),
   });
+  await database.$executeRaw`UPDATE users SET deletion_requested_at = clock_timestamp() - make_interval(days => 30)
+    WHERE id = ${userId}::uuid AND deletion_requested_at IS NOT NULL`;
+  await deletion.eraseDue(userId);
 }
 
 async function accountOf(userId: string) {

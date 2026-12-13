@@ -42,6 +42,8 @@ export interface LiveSessionRow {
   readonly accountStatus: 'active' | 'suspended' | 'verification_required' | 'banned';
   /** R1 T205: whether an acceptance of the Terms' version `readLive` was given exists. */
   readonly acceptedTerms: boolean;
+  /** R1 T206: the pending deletion's instant; null when none is pending. */
+  readonly deletionRequestedAt: Date | null;
   readonly role: 'student' | 'teacher' | null;
   readonly teacher: {
     readonly verificationStatus:
@@ -189,6 +191,8 @@ export class UserSessionsRepository {
             gender: true,
             preferredLanguage: true,
             accountStatus: true,
+            // R1 T206: the pending deletion, in the same read.
+            deletionRequestedAt: true,
             roles: { select: { role: true } },
             teacherProfile: {
               select: { verificationStatus: true, payoutVerifiedAt: true, applicationStatus: true },
@@ -206,6 +210,7 @@ export class UserSessionsRepository {
       preferredLanguage: row.user.preferredLanguage,
       accountStatus: row.user.accountStatus,
       acceptedTerms: row.user.termsAcceptances.length > 0,
+      deletionRequestedAt: row.user.deletionRequestedAt,
       role: row.user.roles[0]?.role ?? null,
       teacher: row.user.teacherProfile,
     };

@@ -6,6 +6,8 @@
 // under `account` by `app.router.ts`; `account.identityVerification` is the verification module's
 // router, merged there. `account.delete` (T082) admits a restricted account (a suspended person may
 // still leave, FR-140), counts the caller's attempts on the authentication budget, and is keyed.
+// R1 T206: `account.delete` closes the account until the sweep erases it; `cancelDeletion` is
+// «إلغاء الحذف», admitted while the deletion is pending.
 // R1 T205 (SRS DEC-135, DEC-143; FR-AUTH-11, FR-AUTH-12 as amended): `acceptTerms` records the
 // caller's acceptance of the Terms in force (`AccountService.acceptTerms`); it is on the kinds' list
 // admitted while the Terms are not accepted (surfaces/procedures.ts), and admits a suspended or
@@ -77,6 +79,17 @@ export const accountRouter = createAppRouter({
     rateLimit: { key: authentication, budget: authenticationBudget, subject: 'caller' },
   }).mutation(async ({ ctx, input }) => {
     await ctx.services.identity.deletion.deleteAccount(ctx.caller.userId, input);
+  }),
+
+  // R1 T206 (SRS DEC-136; FR-AUTH-14 as amended): «إلغاء الحذف», the caller's pending deletion
+  // cleared; nothing changes when none is pending. On the kinds' one admitted list
+  // (surfaces/procedures.ts); admits a restricted account, which may have asked on the web.
+  cancelDeletion: userProcedure({
+    input: z.void(),
+    output: z.void(),
+    admitsRestricted: true,
+  }).mutation(async ({ ctx }) => {
+    await ctx.services.identity.deletion.cancelOwn(ctx.caller.userId);
   }),
 
   // T004 of specs/005-certification (FR-602; ADR 0019 D1; app-surface.md,

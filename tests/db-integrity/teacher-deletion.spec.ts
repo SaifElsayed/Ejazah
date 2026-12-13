@@ -109,6 +109,8 @@ const SETTINGS: Readonly<Record<string, unknown>> = {
   makeup_counter_answer_hours: 72,
   repeated_absence_flag_count: 3,
   document_link_ttl_seconds: 300,
+  // R1 T206 (rule d): the deletion's grace.
+  account_deletion_grace_days: 30,
 };
 
 const settings: SettingsReader = {
@@ -384,12 +386,16 @@ async function compensationCase(enrollmentId: string, open: boolean): Promise<vo
   });
 }
 
-function deleteOwn(userId: string, over = deletionOver()): Promise<void> {
-  return over.deleteAccount(userId, {
+// R1 T206 (rule d): `account.delete` closes the account; the grace aged past, the sweep erases it.
+async function deleteOwn(userId: string, over = deletionOver()): Promise<void> {
+  await over.deleteAccount(userId, {
     confirmation: 'DELETE',
     reauth: { kind: 'password', password: PASSWORD },
     idempotencyKey: randomUUID(),
   });
+  await database.$executeRaw`UPDATE users SET deletion_requested_at = clock_timestamp() - make_interval(days => 30)
+    WHERE id = ${userId}::uuid AND deletion_requested_at IS NOT NULL`;
+  await over.eraseDue(userId);
 }
 
 /** `users.delete` as the administrator kind runs it: its list bound to the transaction. */

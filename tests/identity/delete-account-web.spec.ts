@@ -57,6 +57,10 @@ const SEEDED: Readonly<Record<string, unknown>> = {
   provider_nonce_ttl_minutes: 10,
   terms_version: '2026-10',
   document_link_ttl_seconds: 300,
+  // R1 T206 (rule d): the waited code requests' settings, and the deletion's grace.
+  otp_resend_wait_seconds: 120,
+  otp_lockout_minutes: 15,
+  account_deletion_grace_days: 30,
 };
 
 const settings: SettingsReader = {
@@ -202,6 +206,15 @@ describe('the web deletion end to end (T081, FR-143)', () => {
     return rows.map((row) => row.purpose);
   }
 
+  /** R1 T206: how many accounts holding `email` are closed, their deletion pending. */
+  async function pendingDeletions(email: string): Promise<number> {
+    const { rows } = await db.query<{ n: number }>(
+      'SELECT count(*)::int AS n FROM users WHERE email = $1 AND deletion_requested_at IS NOT NULL',
+      [email],
+    );
+    return rows[0]?.n ?? 0;
+  }
+
   /** How many accounts hold `email`. */
   async function accountsHolding(email: string): Promise<number> {
     const { rows } = await db.query<{ n: number }>(
@@ -211,7 +224,7 @@ describe('the web deletion end to end (T081, FR-143)', () => {
     return rows[0]?.n ?? 0;
   }
 
-  it('answers every address alike, codes only the account, and deletes it with the mailed code', async () => {
+  it('answers every address alike, mails only the account, and closes it with the mailed code', async () => {
     const email = await plantStudent(db);
     const stranger = `stranger-${randomUUID()}@example.com`;
 
@@ -225,10 +238,11 @@ describe('the web deletion end to end (T081, FR-143)', () => {
       (await forAccount.text()).replaceAll(email, 'X'),
     );
 
-    // The code is written for the account alone, and its mail leaves after the commit.
+    // The code is mailed to the account alone, after the commit. R1 T206 (rule d): the stranger's
+    // request writes the same row (T194's `requestUnmailed`), mailed to nobody.
     await vi.waitFor(() => expect(mailbox.mails.some((mail) => mail.to === email)).toBe(true));
     expect(await codePurposes(email)).toEqual(['account_deletion']);
-    expect(await codePurposes(stranger)).toEqual([]);
+    expect(await codePurposes(stranger)).toEqual(['account_deletion']);
     expect(mailbox.mails.some((mail) => mail.to === stranger)).toBe(false);
 
     // A wrong code renders the code step again; the account stands.
@@ -242,8 +256,10 @@ describe('the web deletion end to end (T081, FR-143)', () => {
     const page = await done.text();
     expect(page).toContain(email);
     expect(page).toContain(SUPPORT);
-    // The address is free: no account holds it any more (FR-141).
-    expect(await accountsHolding(email)).toBe(0);
+    // R1 T206 (rule d; SRS DEC-136): the account is closed until the grace ends, and keeps its
+    // address until the sweep erases it.
+    expect(await accountsHolding(email)).toBe(1);
+    expect(await pendingDeletions(email)).toBe(1);
   });
 });
 

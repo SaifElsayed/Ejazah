@@ -21,8 +21,8 @@
 // THE FAILED CODES' CAP (R1a, 002:T173; SRS §3.14, DEC-100). Every CODE_INVALID, whatever made the
 // code fail, counts once under `rate_limit_failed_one_time_code`, its subject the purpose and the
 // normalised address, in the limiter's fixed window that the first failure opens. Before a code is
-// written, the count is read, never added to: at the setting's limit the request does the decoy's
-// work and writes and mails nothing, so its answer is every address's (R-104). A right code resets
+// written, the count is read, never added to: at the setting's limit the request writes and mails
+// nothing, and is refused alike for every address (T203 below, R-104). A right code resets
 // nothing. The failure that fills the cap writes the window's one record, the purpose and the
 // subject's digest only, so the refusals it starts write none.
 //
@@ -33,8 +33,8 @@
 // warning by the code's id and the reason. An accepted request answers the wait, so the phone counts
 // it down. An address with no account asks through `requestUnmailed`: the same waits, row and
 // hash, no mail, so nothing tells it apart (R-104). Two requests at the same instant may both pass;
-// the per-address limits the router counts atomically bound that. `send` and `decoy` stay as they
-// were for the web deletion until T206 moves it to these two (the follow-up under T194).
+// the per-address limits the router counts atomically bound that. R1 T206 moved the web deletion to
+// these two (the follow-up under T194), and `send` and `decoy` went with it.
 //
 // THE WAIT AFTER THE ATTEMPTS, AND THE CAP'S END (R1, 002:T203; SRS DEC-135, FR-AUTH-1, FR-AUTH-6,
 // NFR-SEC-10 as amended). `otp_max_attempts` wrong attempts void a code; the attempt that reaches
@@ -44,7 +44,7 @@
 // `retryAfterSeconds`: on RATE_LIMITED for a request, and on CODE_INVALID for an attempt while the
 // lockout or the cap holds; an attempt with attempts left carries none, so a wrong and an expired
 // code read alike. The voiding attempt and every refused request write one warning, the code's id
-// and the reason. `send` keeps T173's silent cap for the web deletion (the follow-up under T194).
+// and the reason.
 import { generateOneTimeCode } from '../../platform/guards/identifiers.js';
 import { OtpHasher, type Verification } from '../../platform/crypto/hashing.js';
 import type { Database } from '../../platform/db/prisma.repository.js';
@@ -153,24 +153,6 @@ export class OneTimeCodes {
     this.#decoyHash.catch(() => undefined);
   }
 
-  /** Writes a fresh code for `destination` and mails it once the row has committed. */
-  async send(destination: string, purpose: CodeMailPurpose): Promise<void> {
-    if (await this.#failedCodes.isCapped(FAILED_CODE_RATE_LIMIT, capSubject(destination, purpose))) {
-      // T173: capped, the decoy's work and nothing written or mailed; the caller answers as ever.
-      await this.decoy();
-      return;
-    }
-    const minutes = await this.#settings.read(OTP_TTL_SETTING, positiveWhole);
-    const code = generateOneTimeCode();
-    const codeHash = await this.#hasher.hash(code);
-    const createdAt = this.#now();
-    const expiresAt = new Date(addMinutes(createdAt, minutes));
-    await this.#transactions.run((tx) =>
-      this.#codes.replace(tx, { destination, purpose, codeHash, expiresAt, createdAt }),
-    );
-    this.#mail(destination, purpose, code, minutes);
-  }
-
   /**
    * T194: writes a fresh code for `destination` and mails it once the row has committed, unless
    * the last code of the address and purpose is younger than `otp_resend_wait_seconds`: then
@@ -270,11 +252,6 @@ export class OneTimeCodes {
         'A one-time code mail could not be delivered',
       );
     });
-  }
-
-  /** The same hashing work as `send`, for a branch that sends nothing. */
-  async decoy(): Promise<void> {
-    await this.#hasher.hash(generateOneTimeCode());
   }
 
   /** Consumes the live code of `destination` and `purpose` when `code` is it; CODE_INVALID if not. */

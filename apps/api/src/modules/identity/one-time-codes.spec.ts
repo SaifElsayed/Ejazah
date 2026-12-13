@@ -1,7 +1,10 @@
 // R1a (002:T173; SRS §3.14 «Failed one-time codes before issuing stops», DEC-100; research R-104):
 // after the setting's count of failed codes for one e-mail address and purpose, no code is issued
 // for that address and purpose until the limiter's fixed window, opened by the first failed code,
-// ends. A capped request does the decoy's work and sends nothing, so its answer is every address's.
+// ends. R1 T206 (the follow-up under T194): every request is now `request`'s, which T203 refuses at
+// the cap with the window's end, an address with no account alike (`requestUnmailed`); `send` and its
+// silent cap are gone with the web deletion's move. Here the resend wait is one second and the
+// attempts are many, so only the cap refuses; `issued` steps the clock past the wait.
 // Each failure counts once, whatever made it fail (a wrong code, a code past `otp_max_attempts`);
 // issuing never counts, and a right code resets nothing. The cap's one record per window names the
 // purpose and the subject's digest only. The limiter is the real one over a counter on the spec's
@@ -11,6 +14,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 
 import { OtpHasher } from '../../platform/crypto/hashing.js';
 import { closeDatabase } from '../../platform/db/prisma.repository.js';
+import { DomainError } from '../../platform/errors/domain-error.js';
 import {
   buildIdentity,
   codeMailedTo,
@@ -34,10 +38,19 @@ const PURPOSES: readonly CodeMailPurpose[] = ['signup', 'password_reset', 'accou
 /** Never a six-digit code, so it never verifies. */
 const WRONG = 'not-a-code';
 const DAY = 86_400;
+/** R1 T206: only the cap refuses here: a one-second resend wait, and attempts that never run out. */
+const WAITLESS = { otp_resend_wait_seconds: 1, otp_max_attempts: 1000 };
 
 function capped(limit: number, windowSeconds = DAY) {
   return buildIdentity(database, {
     settings: { [CAP]: { limit, window_seconds: windowSeconds } },
+  });
+}
+
+/** R1 T206: `capped` where only the cap refuses (`WAITLESS`), for T173's cases. */
+function cappedWaitless(limit: number, windowSeconds = DAY) {
+  return buildIdentity(database, {
+    settings: { ...WAITLESS, [CAP]: { limit, window_seconds: windowSeconds } },
   });
 }
 
@@ -57,21 +70,32 @@ async function fail(
   }
 }
 
-/** Whether a request for `address` and `purpose` mailed a code: the answer is the same either way. */
+/**
+ * Whether a request for `address` and `purpose` mailed a code, the clock first stepped past the
+ * one-second resend wait; a refusal is RATE_LIMITED and mails nothing (R1 T206: `request`'s).
+ */
 async function issued(
   identity: Identity,
   address: string,
   purpose: CodeMailPurpose = 'password_reset',
 ): Promise<boolean> {
+  identity.clock.advance(1);
   const before = mailsTo(identity, address);
-  await expect(identity.codes.send(address, purpose)).resolves.toBeUndefined();
-  return mailsTo(identity, address) === before + 1;
+  try {
+    await identity.codes.request(address, purpose);
+  } catch (error: unknown) {
+    if (!(error instanceof DomainError) || error.code !== 'RATE_LIMITED') throw error;
+    expect(mailsTo(identity, address)).toBe(before);
+    return false;
+  }
+  expect(mailsTo(identity, address)).toBe(before + 1);
+  return true;
 }
 
 describe('failed one-time codes are capped per e-mail address and purpose (T173)', () => {
   it('issues no code once the seeded 10 failures are counted, and until then issues every one', async () => {
     expect(SEEDED_SETTINGS[CAP]).toEqual({ limit: 10, window_seconds: DAY });
-    const identity = buildIdentity(database);
+    const identity = buildIdentity(database, { settings: WAITLESS });
     const address = uniqueEmail();
     expect(await issued(identity, address)).toBe(true);
     await fail(identity, address, 'password_reset', 9);
@@ -85,7 +109,7 @@ describe('failed one-time codes are capped per e-mail address and purpose (T173)
   });
 
   it('reads the count from the setting, never from a constant', async () => {
-    const identity = capped(3);
+    const identity = cappedWaitless(3);
     const address = uniqueEmail();
     await fail(identity, address, 'password_reset', 2);
     expect(await issued(identity, address)).toBe(true);
@@ -94,7 +118,7 @@ describe('failed one-time codes are capped per e-mail address and purpose (T173)
   });
 
   it('caps each of the three purposes', async () => {
-    const identity = capped(2);
+    const identity = cappedWaitless(2);
     for (const purpose of PURPOSES) {
       const address = uniqueEmail();
       await fail(identity, address, purpose, 2);
@@ -103,7 +127,7 @@ describe('failed one-time codes are capped per e-mail address and purpose (T173)
   });
 
   it('leaves another purpose of the address, and another address, their code', async () => {
-    const identity = capped(2);
+    const identity = cappedWaitless(2);
     const address = uniqueEmail();
     const other = uniqueEmail();
     await fail(identity, address, 'password_reset', 2);
@@ -114,35 +138,19 @@ describe('failed one-time codes are capped per e-mail address and purpose (T173)
   });
 
   it('counts the address as stored: its case and its spaces make no other subject', async () => {
-    const identity = capped(2);
+    const identity = cappedWaitless(2);
     const address = uniqueEmail();
     await fail(identity, ` ${address.toUpperCase()} `, 'signup', 1);
     await fail(identity, address, 'signup', 1);
     expect(await issued(identity, address, 'signup')).toBe(false);
   });
 
-  it('answers a capped address as any other: the same result, no error, the decoy’s one hash', async () => {
-    const real = new OtpHasher(SPEC_ENCRYPTION_KEY);
-    const codeHasher = {
-      hash: vi.fn((code: string) => real.hash(code)),
-      verify: vi.fn((code: string, stored: string) => real.verify(code, stored)),
-    };
-    const identity = buildIdentity(database, {
-      codeHasher,
-      settings: { [CAP]: { limit: 1, window_seconds: DAY } },
-    });
-    const cappedAddress = uniqueEmail();
-    await fail(identity, cappedAddress, 'account_deletion', 1);
-    for (const address of [cappedAddress, uniqueEmail()]) {
-      codeHasher.hash.mockClear();
-      await expect(identity.codes.send(address, 'account_deletion')).resolves.toBeUndefined();
-      expect(codeHasher.hash, address).toHaveBeenCalledTimes(1);
-    }
-    expect(mailsTo(identity, cappedAddress)).toBe(0);
-  });
+  // R1 T206: «a capped address answered as any other, the decoy's one hash» was `send`'s, gone
+  // with it; a capped address with an account and one without are answered alike by T203's
+  // «answers an address with no code and no account the same», below.
 
   it('never counts an issued code: twelve requests without a failure are all mailed', async () => {
-    const identity = buildIdentity(database);
+    const identity = buildIdentity(database, { settings: WAITLESS });
     const address = uniqueEmail();
     for (let request = 0; request < 12; request += 1) {
       expect(await issued(identity, address), `request ${String(request + 1)}`).toBe(true);
@@ -150,22 +158,27 @@ describe('failed one-time codes are capped per e-mail address and purpose (T173)
   });
 
   it('counts each failure once, a code past `otp_max_attempts` included', async () => {
-    const identity = capped(7);
+    // R1 T206: the seeded attempts and lockout here, so a code runs out (T203).
+    const identity = buildIdentity(database, {
+      settings: { otp_resend_wait_seconds: 1, [CAP]: { limit: 7, window_seconds: DAY } },
+    });
     const address = uniqueEmail();
-    await identity.codes.send(address, 'signup');
+    await identity.codes.request(address, 'signup');
     const code = codeMailedTo(identity.mails(), address);
-    // Five wrong tries spend the code (`otp_max_attempts`); the right one is then refused too.
+    // Three wrong tries spend the code (`otp_max_attempts`); two more and the right one are refused.
     await fail(identity, address, 'signup', 5);
     await expect(identity.codes.verify(address, 'signup', code)).rejects.toMatchObject({
       code: 'CODE_INVALID',
     });
+    // Past the lockout the spent code started (T203), so only the cap may refuse.
+    identity.clock.advance(15 * 60);
     expect(await issued(identity, address, 'signup')).toBe(true);
     await fail(identity, address, 'signup', 1);
     expect(await issued(identity, address, 'signup')).toBe(false);
   });
 
   it('is not reset by a right code', async () => {
-    const identity = capped(3);
+    const identity = cappedWaitless(3);
     const address = uniqueEmail();
     await fail(identity, address, 'signup', 2);
     expect(await issued(identity, address, 'signup')).toBe(true);
@@ -175,23 +188,23 @@ describe('failed one-time codes are capped per e-mail address and purpose (T173)
   });
 
   it('lasts the fixed window the first failed code opened, then issues again', async () => {
-    const identity = capped(2, DAY);
+    const identity = cappedWaitless(2, DAY);
     const address = uniqueEmail();
     await fail(identity, address, 'password_reset', 1);
     identity.clock.advance(DAY / 2);
     await fail(identity, address, 'password_reset', 1);
     expect(await issued(identity, address)).toBe(false);
-    identity.clock.advance(DAY / 2 - 1);
+    // Each `issued` steps one second: the next asks one second before the window's end, the last at it.
+    identity.clock.advance(DAY / 2 - 3);
     expect(await issued(identity, address)).toBe(false);
-    identity.clock.advance(1);
     expect(await issued(identity, address)).toBe(true);
   });
 
   it('logs once per window, by the purpose and the subject’s digest only', async () => {
-    const identity = capped(2, DAY);
+    const identity = cappedWaitless(2, DAY);
     const address = uniqueEmail();
+    // R1 T206: no request here, since `request` logs each refusal of its own (T203).
     await fail(identity, address, 'account_deletion', 4);
-    await issued(identity, address, 'account_deletion');
     expect(identity.warnings).toHaveLength(1);
     const [entry] = identity.warnings as Array<Record<string, unknown>>;
     expect(Object.keys(entry ?? {}).sort()).toEqual(['purpose', 'subjectDigest']);
@@ -218,7 +231,7 @@ describe('failed one-time codes are capped per e-mail address and purpose (T173)
       failedCodes: UNBOUND_FAILED_CODE_CAP,
     });
     const address = uniqueEmail();
-    await expect(unbound.send(address, 'signup')).rejects.toThrow(/No limiter is bound/);
+    await expect(unbound.request(address, 'signup')).rejects.toThrow(/No limiter is bound/);
     await expect(unbound.verify(address, 'signup', WRONG)).rejects.toThrow(/No limiter is bound/);
     expect(email.mails).toEqual([]);
     await expect(rowsOf(database).codes(address)).resolves.toEqual([]);
@@ -315,7 +328,6 @@ describe('a new code waits the setting’s seconds after the last one (T194)', (
       verify: vi.fn((code: string, stored: string) => real.verify(code, stored)),
     };
     const identity = buildIdentity(database, { codeHasher });
-    await identity.codes.decoy();
     codeHasher.hash.mockClear();
     await identity.codes.request(uniqueEmail(), 'password_reset');
     await identity.codes.requestUnmailed(uniqueEmail(), 'password_reset');

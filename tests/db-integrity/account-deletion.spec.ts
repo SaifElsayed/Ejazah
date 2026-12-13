@@ -102,6 +102,8 @@ const SETTINGS: Readonly<Record<string, unknown>> = {
   session_refresh_grace_seconds: 30,
   provider_nonce_ttl_minutes: 10,
   idempotency_key_ttl_hours: 24,
+  // R1 T206 (rule d): the deletion's grace.
+  account_deletion_grace_days: 30,
 };
 
 const linkSettings: SettingsReader = {
@@ -215,12 +217,16 @@ async function documentRow(id: string) {
   return rows[0];
 }
 
-function remove(userId: string) {
-  return deletion.deleteAccount(userId, {
+// R1 T206 (rule d): `account.delete` closes the account; the grace aged past, the sweep erases it.
+async function remove(userId: string): Promise<void> {
+  await deletion.deleteAccount(userId, {
     confirmation: 'DELETE',
     reauth: { kind: 'password', password: PASSWORD },
     idempotencyKey: randomUUID(),
   });
+  await database.$executeRaw`UPDATE users SET deletion_requested_at = clock_timestamp() - make_interval(days => 30)
+    WHERE id = ${userId}::uuid AND deletion_requested_at IS NOT NULL`;
+  await deletion.eraseDue(userId);
 }
 
 describe('rule 34: a document loses its key only once it is erased', () => {

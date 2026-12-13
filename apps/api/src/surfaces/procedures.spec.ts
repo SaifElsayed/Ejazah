@@ -50,6 +50,7 @@ import {
   inputsReadUnguarded,
   participantProcedure,
   publicProcedure,
+  requireTermsAccepted,
   studentProcedure,
   teacherProcedure,
   toErrorShape,
@@ -1051,5 +1052,117 @@ describe('nothing but the admitted list until the Terms in force are accepted (R
     expect(await refusal(() => caller.platform.publicConfig())).not.toMatchObject({
       code: 'ACCOUNT_RESTRICTED',
     });
+  });
+});
+
+// R1 T206 (SRS DEC-136; FR-AUTH-14 as amended; the reviewer's guidance on T205 Q1: one check and one
+// admitted list): while the session says a confirmed deletion waits for its erasure
+// (`pendingDeletion`), every signed-in procedure but the one admitted list is refused
+// `ACCOUNT_RESTRICTED` with `deletion`/`pending`; the list gains «إلغاء الحذف»,
+// `account.cancelDeletion`, which reaches the deletion's `cancelOwn`. An upload (no path) is refused.
+describe('nothing but the admitted list while a deletion is pending (R1 T206)', () => {
+  const pendingDeletion: UserSession = {
+    ...student,
+    userId: 'student-7',
+    pendingDeletion: { erasesAt: '2027-01-12T08:00:00.000Z' },
+  };
+  const deletionRefusal = {
+    status: 403,
+    code: 'ACCOUNT_RESTRICTED',
+    details: [{ path: 'deletion', code: 'pending' }],
+    unexpected: false,
+  };
+  const ID = '0199d0a0-0000-7000-8000-0000000206a1';
+
+  /** The user surface over identity services that record each call reaching them, then refuse it. */
+  function surfaceFor(session: UserSession) {
+    const reached: string[] = [];
+    const identity = new Proxy(
+      {},
+      {
+        get: (_target, service) =>
+          new Proxy(
+            {},
+            {
+              get: (_inner, method) => async () => {
+                reached.push(`${String(service)}.${String(method)}`);
+                throw new DomainError('NOT_FOUND');
+              },
+            },
+          ),
+      },
+    ) as typeof unusedIdentityServices;
+    const context = createAppContext({
+      session,
+      log,
+      rateLimiter,
+      clientAddress,
+      services: { ...services, identity },
+    });
+    return { caller: createAppCallerFactory(appRouter)(context), reached };
+  }
+
+  it('admits the account read, «إلغاء الحذف» and the two sign-out calls, each reaching its service', async () => {
+    const { caller, reached } = surfaceFor(pendingDeletion);
+    expect(await refusal(() => caller.account.me())).toMatchObject({ code: 'NOT_FOUND' });
+    expect(await refusal(() => caller.account.cancelDeletion())).toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    expect(await refusal(() => caller.auth.signOut({}))).toMatchObject({ code: 'NOT_FOUND' });
+    expect(
+      await refusal(() => caller.account.pushToken.remove({ token: 'device-token' })),
+    ).toMatchObject({ code: 'NOT_FOUND' });
+    expect(reached).toEqual([
+      'account.me',
+      'deletion.cancelOwn',
+      'sessions.signOut',
+      'pushTokens.remove',
+    ]);
+  });
+
+  it('refuses a booking, a chat and an account write by the pending deletion, before the handler', async () => {
+    const { caller, reached } = surfaceFor(pendingDeletion);
+    expect(await refusal(() => caller.booking.slots({ packageId: ID }))).toEqual(deletionRefusal);
+    expect(
+      await refusal(() =>
+        caller.chat.send({
+          enrollmentId: ID,
+          body: 'السلام عليكم',
+          idempotencyKey: 'r1-t206-chat-key',
+        }),
+      ),
+    ).toEqual(deletionRefusal);
+    expect(await refusal(() => caller.account.updateProfile({ displayName: 'Amina' }))).toEqual(
+      deletionRefusal,
+    );
+    expect(reached).toEqual([]);
+  });
+
+  it('locks a procedure no list names by default, and an upload, which has no path', () => {
+    expect(() => requireTermsAccepted(pendingDeletion, 'teacher.slots.create')).toThrow(
+      expect.objectContaining({ code: 'ACCOUNT_RESTRICTED', details: deletionRefusal.details }),
+    );
+    expect(() => requireTermsAccepted(pendingDeletion, null)).toThrow(
+      expect.objectContaining({ code: 'ACCOUNT_RESTRICTED', details: deletionRefusal.details }),
+    );
+    expect(() => requireTermsAccepted({ ...student }, null)).not.toThrow();
+  });
+
+  it('admits «إلغاء الحذف» for a restricted account, after the standing’s own refusal elsewhere', async () => {
+    const restricted: UserSession = { ...pendingDeletion, accountStatus: 'banned' };
+    expect(await refusal(() => callUser(appContext(restricted)).account())).toMatchObject({
+      code: 'ACCOUNT_RESTRICTED',
+      details: [{ path: 'accountStatus', code: 'banned' }],
+    });
+    const { caller, reached } = surfaceFor(restricted);
+    expect(await refusal(() => caller.account.cancelDeletion())).toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    expect(reached).toEqual(['deletion.cancelOwn']);
+  });
+
+  it('names the pending deletion first when the Terms are pending too', async () => {
+    const both: UserSession = { ...pendingDeletion, termsToAccept: { version: '2026-12' } };
+    expect(await refusal(() => callUser(appContext(both)).account())).toEqual(deletionRefusal);
   });
 });

@@ -295,6 +295,8 @@ export interface UserSession {
   readonly accountStatus: AccountStatus;
   /** R1 T205: the Terms' version in force while it is not accepted; absent once it is. */
   readonly termsToAccept?: { readonly version: string };
+  /** R1 T206: a confirmed deletion waiting for its erasure; absent otherwise. */
+  readonly pendingDeletion?: { readonly erasesAt: string };
   /** Present for a teacher-role holder: the standing the teacher kind narrows by. */
   readonly teacher?: TeacherStanding;
   /**
@@ -321,6 +323,8 @@ export interface UserCaller {
   readonly accountStatus: AccountStatus;
   /** R1 T205: the Terms to accept, as the session says; the kinds' lock reads it. */
   readonly termsToAccept?: { readonly version: string };
+  /** R1 T206: the pending deletion, as the session says; the same lock reads it. */
+  readonly pendingDeletion?: { readonly erasesAt: string };
   readonly gender: RequesterGender;
   readonly teacher?: TeacherStanding;
   /** When the access token this request came with expires (T063), as the session says. */
@@ -1209,6 +1213,10 @@ export function createAppContext({
           accountStatus: session.accountStatus,
           // R1 T205: the Terms to accept, as the session says.
           ...(session.termsToAccept === undefined ? {} : { termsToAccept: session.termsToAccept }),
+          // R1 T206: the pending deletion, as the session says.
+          ...(session.pendingDeletion === undefined
+            ? {}
+            : { pendingDeletion: session.pendingDeletion }),
           // The one place outside a spec file where a requester's gender is minted (R-GENDER-5).
           gender: session.gender as RequesterGender,
           ...(session.teacher === undefined ? {} : { teacher: session.teacher }),

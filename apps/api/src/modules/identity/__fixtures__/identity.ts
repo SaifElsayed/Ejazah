@@ -58,6 +58,8 @@ export const SEEDED_SETTINGS: Readonly<Record<string, unknown>> = {
   document_link_ttl_seconds: 300,
   // T173 (SRS §3.14, DEC-100): failed codes before issuing stops, per address and purpose.
   rate_limit_failed_one_time_code: { limit: 10, window_seconds: 86400 },
+  // R1 T206 (SRS §3.14, DEC-136): the days between a confirmed deletion and its erasure.
+  account_deletion_grace_days: 30,
 };
 
 /** A settings reader over `values`, failing closed as the real one does. */

@@ -267,6 +267,25 @@ export class SpecRows {
     });
   }
 
+  /** R1 T206: the pending deletion's instant, read past the soft-delete filter; undefined for no row. */
+  async deletionRequestedAt(userId: string): Promise<Date | null | undefined> {
+    const row = await this.#database.includeDeleted.user.findUnique({
+      where: { id: userId },
+      select: { deletionRequestedAt: true },
+    });
+    return row === null ? undefined : row.deletionRequestedAt;
+  }
+
+  /**
+   * R1 T206: moves the pending deletion's instant so that `ageSeconds` have passed since it on the
+   * database's clock, as the grace's end is judged.
+   */
+  async ageDeletion(userId: string, ageSeconds: number): Promise<void> {
+    await this.#database.$executeRaw`
+      UPDATE users SET deletion_requested_at = clock_timestamp() - make_interval(secs => ${ageSeconds})
+      WHERE id = ${userId}::uuid AND deletion_requested_at IS NOT NULL`;
+  }
+
   /** T097: the stored row under one keyed hash, or null; every column the table has. */
   bannedIdentifier(identifierHmac: string) {
     return this.#database.bannedIdentifier.findUnique({ where: { identifierHmac } });

@@ -16,6 +16,9 @@
 // acceptance of it exists, a restricted account's too. `acceptTerms` takes the version the person
 // read, refuses one that is not in force (`termsVersion`, `not_current`, as onboarding does), and
 // records the version and the instant once; a second acceptance of the same version writes nothing.
+// R1 T206 (SRS DEC-136): `pending` also carries a confirmed deletion waiting for its erasure, with
+// the instant the sweep may erase the account from (`account_deletion_grace_days` after the request,
+// read only then).
 import { assertTimeZone, calendarDateOf, TimeError } from '@ijazah/time';
 import { z } from 'zod';
 
@@ -25,6 +28,7 @@ import { DOCUMENT_LINK_TTL_SETTING, TERMS_VERSION_SETTING } from '../../platform
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import type { Database } from '../../platform/db/prisma.repository.js';
 import type { SignInMethod } from './identity.repository.js';
+import { DELETION_GRACE_SETTING, erasesAtOf } from './pending-deletion.repository.js';
 import { landingFor } from './session.service.js';
 import { type OwnAccountRow, recordTermsAcceptance, UsersRepository } from './users.repository.js';
 
@@ -50,8 +54,11 @@ export interface OwnAccount {
   readonly accountStatus: 'active' | 'suspended' | 'verification_required' | 'banned';
   readonly landing: 'student_home' | 'teacher_application' | 'teacher_home' | 'restricted';
   readonly photoUrl?: string;
-  /** R1 T205: what stops the person first; `{}` when nothing does. */
-  readonly pending: { readonly termsToAccept?: { readonly version: string } };
+  /** R1 T205, T206: what stops the person first; `{}` when nothing does. */
+  readonly pending: {
+    readonly termsToAccept?: { readonly version: string };
+    readonly deletion?: { readonly erasesAt: string };
+  };
   readonly teacher?: {
     readonly applicationStatus:
       'not_started' | 'in_review' | 'needs_document' | 'rejected' | 'banned' | 'approved';
@@ -138,7 +145,12 @@ export class AccountService {
         ...(teacher === undefined ? {} : { teacher }),
       }),
       ...(photoUrl === undefined ? {} : { photoUrl }),
-      pending: row.acceptedTerms ? {} : { termsToAccept: { version: terms } },
+      pending: {
+        ...(row.acceptedTerms ? {} : { termsToAccept: { version: terms } }),
+        ...(row.deletionRequestedAt === null
+          ? {}
+          : { deletion: { erasesAt: await this.#erasesAt(row.deletionRequestedAt) } }),
+      },
       ...(teacher === undefined ? {} : { teacher }),
     };
   }
@@ -176,6 +188,12 @@ export class AccountService {
   /** The device's zone, reported on launch; ignored once a zone was chosen by hand. */
   async reportDeviceTimezone(userId: string, timezone: string): Promise<void> {
     await this.#users.reportDeviceTimezone(userId, checkedZone(timezone));
+  }
+
+  /** R1 T206: when a pending deletion may be erased. */
+  async #erasesAt(requestedAt: Date): Promise<string> {
+    const days = await this.#dependencies.settings.read(DELETION_GRACE_SETTING, z.int().positive());
+    return erasesAtOf(requestedAt, days);
   }
 
   #termsInForce(): Promise<string> {
