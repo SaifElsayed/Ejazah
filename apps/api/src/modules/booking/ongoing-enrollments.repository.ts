@@ -81,15 +81,6 @@ export async function countOngoingEnrollments(
   return live + held;
 }
 
-/** Whether `userId` has an ongoing enrollment: the count above zero (booking's `index.ts` export). */
-export async function hasOngoingEnrollment(
-  tx: Transaction,
-  userId: string,
-  windowDays: WindowDays,
-): Promise<boolean> {
-  return (await countOngoingEnrollments(tx, userId, windowDays)) > 0;
-}
-
 /** Booking's count as identity's `OngoingEnrollments` port takes it (R1 T206: a number). */
 export interface OngoingEnrollmentsCount {
   count(tx: Transaction, userId: string): Promise<number>;

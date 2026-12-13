@@ -325,12 +325,11 @@ export {
 export { heldFileOwnersAmong } from './held-files.service.js';
 /**
  * T080 of specs/004-sessions (FR-511; SRS FR-AUTH-14 as amended, DEC-67; the note under T080,
- * Q-R11 (a), N4): whether an account has an ongoing enrollment, on the deletion's transaction after
+ * Q-R11 (a), N4): how many ongoing enrollments an account has (R1 T206: a count), on the deletion's transaction after
  * the account's lock. Bound by `main.ts` to identity's `OngoingEnrollments` port, as `FileHold` is.
  */
 export {
   createOngoingEnrollments,
-  hasOngoingEnrollment,
   type OngoingEnrollmentsCount,
 } from './ongoing-enrollments.repository.js';
 /**
