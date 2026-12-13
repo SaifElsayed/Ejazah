@@ -555,10 +555,17 @@ describe('TabBar', () => {
         await act(() => drag.begin({ x: centreOf(direction, 2) }));
         await flush(16);
         expect(pillX(rendered)).toBeCloseTo(centreOf(direction, 2) - 50);
+        // Let go 14 short of «حسابي»'s centre, toward the middle: the pill is at the tab and the
+        // tab opens one frame later, with no glide to cover the 14 (PR #173 r1 Minor 1).
+        const off = centreOf(direction, 2) + (direction === 'rtl' ? 14 : -14);
         await act(() => drag.activate({ x: centreOf(direction, 2) }));
-        await act(() => drag.end({ x: centreOf(direction, 2) }));
+        await act(() => drag.update({ x: off }));
         await flush(16);
-        expect(mockNavigate).toHaveBeenCalledTimes(1);
+        expect(pillX(rendered)).toBeCloseTo(off - 50);
+        await act(() => drag.end({ x: off }));
+        await flush(16);
+        expect(pillX(rendered)).toBeCloseTo(centreOf(direction, 2) - 50);
+        expect(mockNavigate.mock.calls).toEqual([[routeOf('حسابي')]]);
         mockNavigate.mockReset();
       },
     );
