@@ -1,6 +1,7 @@
 // T051 (FR-AUTH-2 as ADR 0016 D1 rewrote it, FR-AUTH-12): the first step. One role per account,
 // chosen once with no switcher. R1 T202 (FR-129 as amended): «طالب» is chosen first, so «التالي»
-// goes on with it unless the person takes the other card.
+// goes on with it unless the person takes the other card; the chosen card is filled green, its words
+// in the colour on the green (frame «اختيار الدور»).
 import { Redirect, router } from 'expo-router';
 import { View } from 'react-native';
 
@@ -88,6 +89,7 @@ export function Role() {
             <Choice
               key={role}
               selected={selected}
+              filled
               onPress={() => updateDraft({ role })}
               label={
                 <View
@@ -95,8 +97,10 @@ export function Role() {
                 >
                   <IconTile icon={{ name: icon }} tone={selected ? 'primary' : 'default'} />
                   <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text weight="bold">{t(title)}</Text>
-                    <Text variant="caption" tone="muted">
+                    <Text weight="bold" tone={selected ? 'on-primary' : 'default'}>
+                      {t(title)}
+                    </Text>
+                    <Text variant="caption" tone={selected ? 'on-primary' : 'muted'}>
                       {t(hint)}
                     </Text>
                   </View>

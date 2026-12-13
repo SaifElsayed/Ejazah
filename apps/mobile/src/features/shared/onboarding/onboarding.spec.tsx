@@ -164,6 +164,29 @@ describe('Role', () => {
     expect(getDraft()?.role).toBe('teacher');
   });
 
+  // R1 T202 (frame «اختيار الدور»): the chosen card is filled green, its words in the colour on it.
+  it('fills the chosen card green, its words on it, and moves the fill with the choice (T202)', async () => {
+    const card = (key: MessageKey) =>
+      screen.getByRole('radio', { name: new RegExp(`^${ar(key)}`) });
+    const words = (key: MessageKey) => styleOf(screen.getByText(ar(key)))['color'];
+    const green = colour('light', 'primary');
+    await renderIn('rtl', <Role />);
+    expect(styleOf(card('onboarding.role.student'))['backgroundColor']).toBe(green);
+    expect(words('onboarding.role.student')).toBe(colour('light', 'on-primary'));
+    expect(words('onboarding.role.studentHint')).toBe(colour('light', 'on-primary'));
+    expect(styleOf(card('onboarding.role.teacher'))['backgroundColor']).toBe(
+      colour('light', 'surface-raised'),
+    );
+    expect(words('onboarding.role.teacherHint')).toBe(colour('light', 'text-muted'));
+    await fireEvent.press(card('onboarding.role.teacher'));
+    expect(styleOf(card('onboarding.role.teacher'))['backgroundColor']).toBe(green);
+    expect(words('onboarding.role.teacher')).toBe(colour('light', 'on-primary'));
+    expect(styleOf(card('onboarding.role.student'))['backgroundColor']).toBe(
+      colour('light', 'surface-raised'),
+    );
+    expect(words('onboarding.role.student')).toBe(colour('light', 'text'));
+  });
+
   it('sends a person with no onboarding under way back to the welcome screen', async () => {
     clearDraft();
     await renderIn('rtl', <Role />);
