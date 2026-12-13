@@ -274,6 +274,7 @@
         "teacherKeptDataEraseDateCleared": "Clear the erase date of a deleted teacher's kept data",
         "teacherKeptDataErased": "Erase a deleted teacher's kept data",
         "userDeletedByAdmin": "Delete an account at its owner's request",
+        "userDeletionCancelledByAdmin": "Cancel an account's pending deletion",
         "freeOffers": {
           "listed": "View the free offers",
           "started": "Turn on a free assessment offer",
@@ -3860,6 +3861,16 @@
         "bio": "Bio",
         "cancellationsRecent": "Recent requests",
         "cancellationsTotal": "All requests",
+        "cancelDeletion": {
+          "button": "Cancel the deletion",
+          "title": "Cancel the deletion of {name}’s account",
+          "effect": "The account is restored and its owner can use it again; it is not deleted when the grace ends. The cancel is recorded in the audit log with the reason.",
+          "reasonLabel": "Reason for cancelling the deletion",
+          "confirm": "Cancel the deletion",
+          "done": "The deletion was cancelled and the account restored.",
+          "notPending": "No deletion is pending on this account now.",
+          "close": "Close"
+        },
         "deleted": "Deleted",
         "deletionErasesAt": "Erased for good on",
         "deletionRequestedAt": "Deletion asked on",

@@ -94,6 +94,8 @@ const ACTION_TEXT: Readonly<Record<string, MessageKey>> = {
   'teacher.kept_data.erase_date_cleared': 'admin.audit.actions.teacherKeptDataEraseDateCleared',
   'teacher.kept_data.erased': 'admin.audit.actions.teacherKeptDataErased',
   'user.deleted_by_admin': 'admin.audit.actions.userDeletedByAdmin',
+  // R1 T206: an administrator cancels a pending deletion.
+  'user.deletion_cancelled_by_admin': 'admin.audit.actions.userDeletionCancelledByAdmin',
   // 005:T007 of B46 (Q-C3 (a)): the administrators' review of an ijazah request.
   'ijazah_requests.listed': 'admin.audit.actions.ijazahReview.listed',
   'ijazah_request.viewed': 'admin.audit.actions.ijazahReview.viewed',

@@ -18,12 +18,17 @@
 // none, as the server answers it `NOT_FOUND`. None of the board's date of birth, sign-in method,
 // time zone, enrollments' summary, identity requests, «require an identity proof», «bar from
 // ijazahs» or a teacher's standing actions (the note under T058, Q2).
+// R1 T206 (SRS DEC-136; lane B6's Q2): a pending deletion's section has «إلغاء الحذف», opening a dialog
+// on what it does with a mandatory reason and the key minted when it opens (reused on a retry), sent as
+// `users.cancelDeletion` (audited by the server); a refusal is said in place, «no deletion pending»
+// in its own words; once done the record and the list are read again.
 // 003:T105 (DEC-89): a teacher's record links to his «تحويلات المعلمين» (`/payouts?teacher=`).
 // 003:T134 (SRS DEC-111, Q-9 (a)): a teacher's record shows his make-up times and their fallbacks.
 // R1 T205 (SRS DEC-135, DEC-143; the owner's «موافق» on T205 Q2 (a)): every record shows each Terms
 // acceptance, its version and its instant in the panel's zone, newest first as the server answers.
 // R1 T206 (SRS DEC-136): a record with a deletion pending shows it, the instant asked and the
 // instant of the erasure; cancelling it waits for `users.cancelDeletion`'s wiring.
+import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
@@ -31,6 +36,10 @@ import {
   Badge,
   Banner,
   Button,
+  Dialog,
+  Field,
+  IconTile,
+  Input,
   KeyValue,
   Panel,
   Skeleton,
@@ -38,10 +47,13 @@ import {
 } from '../../design/components';
 import { useLocale, useT } from '../../i18n';
 import { UserText } from '../../i18n/UserText';
+import { useAdmin } from '../../lib/admin-context';
+import { errorCodeOf, errorDetailsOf } from '../../lib/client';
 import { errorMessageKey } from '../../lib/error-message';
 import { dayMonthYear, timeOfDay } from '../../lib/format';
 import { panelTimeZone } from '../../lib/zone';
 import { NoShowMark, PartyName } from '../_shared';
+import { mintIdempotencyKey } from '../_shared/idempotency-key';
 import { ENROLLMENT_STATUS, REMEDY_FALLBACK } from '../sessions/words';
 import { type UserRecord, useRereadUsers, useUserRecord } from './queries';
 import { UserLiftDialog, type UserLiftKind } from './LiftDialogs';
@@ -106,7 +118,9 @@ function liftActions(record: UserRecord): readonly UserLiftKind[] {
 /** The dialog open on the record, if any. */
 type Opened =
   | { readonly action: 'standing'; readonly kind: StudentStandingKind }
-  | { readonly action: 'lift'; readonly kind: UserLiftKind };
+  | { readonly action: 'lift'; readonly kind: UserLiftKind }
+  // R1 T206: «إلغاء الحذف».
+  | { readonly action: 'cancelDeletion' };
 
 function UserRecordPanel({ record }: { readonly record: UserRecord }) {
   const t = useT();
@@ -251,7 +265,10 @@ function UserRecordPanel({ record }: { readonly record: UserRecord }) {
           />
         </section>
         {record.pendingDeletion === undefined || record.pendingDeletion === null ? null : (
-          <PendingDeletionSection pending={record.pendingDeletion} />
+          <PendingDeletionSection
+            pending={record.pendingDeletion}
+            onCancel={() => setOpened({ action: 'cancelDeletion' })}
+          />
         )}
         {record.termsAcceptances === undefined ? null : (
           <TermsAcceptancesSection
@@ -302,6 +319,13 @@ function UserRecordPanel({ record }: { readonly record: UserRecord }) {
           onClose={() => setOpened(null)}
         />
       ) : null}
+      {opened?.action === 'cancelDeletion' ? (
+        <CancelDeletionDialog
+          person={{ userId: record.userId, displayName: name }}
+          onCancelled={() => void reread()}
+          onClose={() => setOpened(null)}
+        />
+      ) : null}
       {opened?.action !== 'standing' ? null : (
         <StudentStandingDialog
           kind={opened.kind}
@@ -324,8 +348,11 @@ function UserRecordPanel({ record }: { readonly record: UserRecord }) {
  */
 function PendingDeletionSection({
   pending,
+  onCancel,
 }: {
   readonly pending: NonNullable<UserRecord['pendingDeletion']>;
+  /** R1 T206: opens «إلغاء الحذف». */
+  readonly onCancel: () => void;
 }) {
   const t = useT();
   const locale = useLocale();
@@ -348,7 +375,127 @@ function PendingDeletionSection({
           { label: t('admin.users.record.deletionErasesAt'), value: at(pending.erasesAt) },
         ]}
       />
+      <span className="self-start">
+        <Button
+          label={t('admin.users.record.cancelDeletion.button')}
+          variant="secondary"
+          onPress={onCancel}
+        />
+      </span>
     </section>
+  );
+}
+
+/** R1 T206: a refused cancel's words: none pending in its own, anything else as the panel says it. */
+function cancelDeletionFailure(error: unknown): ReturnType<typeof errorMessageKey> {
+  const notPending =
+    errorCodeOf(error) === 'CONFLICT' &&
+    errorDetailsOf(error).some(({ path, code }) => path === 'deletion' && code === 'not_pending');
+  return notPending
+    ? { key: 'admin.users.record.cancelDeletion.notPending' }
+    : errorMessageKey(error, 'admin.dialogs.submitError');
+}
+
+/**
+ * R1 T206 (SRS DEC-136; lane B6's Q2): «إلغاء الحذف» on a pending deletion, as `LiftDialogs` does a
+ * lift: what it does, a mandatory reason, the key minted when the dialog opens and reused on its
+ * retry, the refusal said in place; once the server cancelled, it says so and the caller reads again.
+ */
+function CancelDeletionDialog({
+  person,
+  onCancelled,
+  onClose,
+}: {
+  readonly person: { readonly userId: string; readonly displayName: string };
+  readonly onCancelled: () => void;
+  readonly onClose: () => void;
+}) {
+  const t = useT();
+  const { client } = useAdmin();
+  const [idempotencyKey] = useState(mintIdempotencyKey);
+  const [reason, setReason] = useState('');
+  const [failure, setFailure] = useState<ReturnType<typeof errorMessageKey> | undefined>(undefined);
+  const cancel = useMutation({
+    mutationFn: (trimmed: string) =>
+      client.api.users.cancelDeletion.mutate({
+        targetUserId: person.userId,
+        reason: trimmed,
+        idempotencyKey,
+      }),
+  });
+  const trimmed = reason.trim();
+  const title = t('admin.users.record.cancelDeletion.title', { name: person.displayName });
+  const leading = <IconTile icon={{ name: 'rotate-ccw' }} tone="primary" />;
+
+  if (cancel.isSuccess) {
+    return (
+      <Dialog
+        open
+        title={title}
+        leading={leading}
+        actions={[
+          {
+            label: t('admin.users.record.cancelDeletion.close'),
+            variant: 'secondary',
+            onPress: onClose,
+          },
+        ]}
+      >
+        <Banner icon={{ name: 'circle-check' }} tone="success">
+          {t('admin.users.record.cancelDeletion.done')}
+        </Banner>
+      </Dialog>
+    );
+  }
+
+  return (
+    <Dialog
+      open
+      title={title}
+      leading={leading}
+      note={t('admin.dialogs.confirm.common.footer')}
+      actions={[
+        {
+          label: t('admin.dialogs.confirm.common.cancel'),
+          variant: 'secondary',
+          disabled: cancel.isPending,
+          onPress: onClose,
+        },
+        {
+          label: t('admin.users.record.cancelDeletion.confirm'),
+          disabled: trimmed === '',
+          loading: cancel.isPending,
+          onPress: () => {
+            if (trimmed === '') return;
+            setFailure(undefined);
+            cancel.mutate(trimmed, {
+              onSuccess: onCancelled,
+              onError: (error) => setFailure(cancelDeletionFailure(error)),
+            });
+          },
+        },
+      ]}
+    >
+      <section className="section">
+        <h3 className="group-label">{t('admin.dialogs.confirm.common.effectsTitle')}</h3>
+        <p className="row row--top gap-2 text-callout">
+          <span>{t('admin.users.record.cancelDeletion.effect')}</span>
+        </p>
+      </section>
+      <Field label={t('admin.users.record.cancelDeletion.reasonLabel')}>
+        <Input
+          value={reason}
+          onChangeText={setReason}
+          multiline
+          placeholder={t('admin.dialogs.confirm.common.reasonPlaceholder')}
+        />
+      </Field>
+      {failure === undefined ? null : (
+        <Banner icon={{ name: 'alert-circle' }} tone="danger">
+          {t(failure.key, failure.values)}
+        </Banner>
+      )}
+    </Dialog>
   );
 }
 

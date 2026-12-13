@@ -35,6 +35,12 @@ const DELETION = {
   idempotencyKey: 'users-delete-key-0001',
 };
 const NEXT_REQUEST = '0199d0a0-0000-7000-8000-0000000000e2';
+/** R1 T206: an administrator's cancel of a pending deletion. */
+const CANCELLING = {
+  targetUserId: PERSON,
+  reason: 'طلب صاحب الحساب إلغاء الحذف عبر الدعم',
+  idempotencyKey: 'users-cancel-deletion-key-0001',
+};
 /** T004 of specs/005-certification: an administrator's change of a student's certificate name. */
 const NAMING = {
   targetUserId: PERSON,
@@ -105,6 +111,8 @@ function surface() {
     delete: record('users.delete', { replayed: false }),
     // T004 of specs/005-certification: the certificate name's change, its first run.
     setCertificateName: record('users.setCertificateName', { replayed: false }),
+    // R1 T206: the cancel of a pending deletion, its first run.
+    cancelDeletion: record('users.cancelDeletion', { replayed: false }),
   };
   const contexts = adminContextsOver({ documents, users });
   return {
@@ -136,6 +144,11 @@ const unusedNaming = async (): Promise<never> => {
   throw new Error('users.setCertificateName is not reached here');
 };
 
+/** R1 T206: a deletion's cancel no other case reaches. */
+const unusedCancel = async (): Promise<never> => {
+  throw new Error('users.cancelDeletion is not reached here');
+};
+
 const CALLS: Record<string, (caller: Caller) => Promise<unknown>> = {
   'documents.link': (caller) => caller.documents.link({ documentId: DOCUMENT }),
   'users.requireIdentity': (caller) =>
@@ -149,6 +162,8 @@ const CALLS: Record<string, (caller: Caller) => Promise<unknown>> = {
   'users.delete': (caller) => caller.users.delete(DELETION),
   // T004 of specs/005-certification.
   'users.setCertificateName': (caller) => caller.users.setCertificateName(NAMING),
+  // R1 T206.
+  'users.cancelDeletion': (caller) => caller.users.cancelDeletion(CANCELLING),
 };
 
 describe('the administrator kind', () => {
@@ -267,6 +282,8 @@ describe('the user directory (T058 of specs/004-sessions)', () => {
         delete: unusedDeletion,
         // T004 of specs/005-certification (rule d): never reached here.
         setCertificateName: unusedNaming,
+        // R1 T206 (rule d): not reached here.
+        cancelDeletion: unusedCancel,
       },
     });
     const answer = await callerFor(contexts.contextFor(VERIFIED)).users.get({
@@ -290,6 +307,8 @@ describe('the user directory (T058 of specs/004-sessions)', () => {
         delete: unusedDeletion,
         // T004 of specs/005-certification (rule d): never reached here.
         setCertificateName: unusedNaming,
+        // R1 T206 (rule d): not reached here.
+        cancelDeletion: unusedCancel,
       },
     });
     expect(
@@ -364,6 +383,8 @@ describe('the administrator’s deletion (T081 of specs/004-sessions)', () => {
         delete: remove,
         // T004 of specs/005-certification (rule d): not reached by the deletion's cases.
         setCertificateName: unusedNaming,
+        // R1 T206 (rule d): not reached here.
+        cancelDeletion: unusedCancel,
       },
     });
   }
@@ -483,6 +504,8 @@ describe('an administrator’s certificate name (T004 of specs/005-certification
         get: async () => USER_RECORD,
         delete: unusedDeletion,
         setCertificateName,
+        // R1 T206 (rule d): not reached here.
+        cancelDeletion: unusedCancel,
       },
     });
   }
@@ -594,5 +617,74 @@ describe('an administrator’s certificate name (T004 of specs/005-certification
       ],
     ]);
     expect(opened).toBe(0);
+  });
+});
+
+// R1 T206 (SRS DEC-136; the administrator can cancel a pending deletion, audited; lane B6's Q2):
+// `users.cancelDeletion` beside `users.delete`, the administrator kind, keyed by identity's
+// `cancelByAdministrator` on the kind's transaction, audited `user.deletion_cancelled_by_admin` on the
+// person with the reason on its first run only; identity's `CONFLICT` (none pending) is answered as it
+// is and writes nothing. What the cancel does is `deletion.service.spec.ts`'.
+describe('the administrator’s cancel of a pending deletion (R1 T206)', () => {
+  function cancellingWith(cancelDeletion: AdminSurfaceServices['users']['cancelDeletion']) {
+    return adminContextsOver({
+      users: {
+        list: async () => USERS_PAGE,
+        get: async () => USER_RECORD,
+        delete: unusedDeletion,
+        setCertificateName: unusedNaming,
+        cancelDeletion,
+      },
+    });
+  }
+
+  it('hands the reader and the input to identity’s cancel and audits user.deletion_cancelled_by_admin on the person, with the reason', async () => {
+    const { as, written, reached } = surface();
+    expect(await CALLS['users.cancelDeletion']!(as(VERIFIED))).toBeUndefined();
+    expect(reached).toEqual([['users.cancelDeletion', SPEC_ADMIN, CANCELLING]]);
+    expect(written).toEqual([
+      {
+        adminId: SPEC_ADMIN,
+        action: 'user.deletion_cancelled_by_admin',
+        targetType: 'user',
+        targetId: PERSON,
+        reason: CANCELLING.reason,
+      },
+    ]);
+  });
+
+  it('a replay of the key records no second entry', async () => {
+    const contexts = cancellingWith(async () => ({ replayed: true }));
+    await callerFor(contexts.contextFor(VERIFIED)).users.cancelDeletion(CANCELLING);
+    expect(contexts.written).toEqual([]);
+  });
+
+  it('answers the cancel’s CONFLICT when no deletion is pending, writing nothing', async () => {
+    const contexts = cancellingWith(async () => {
+      throw new DomainError('CONFLICT', undefined, {
+        details: [{ path: 'deletion', code: 'not_pending' }],
+      });
+    });
+    expect(
+      await codeOf(callerFor(contexts.contextFor(VERIFIED)).users.cancelDeletion(CANCELLING)),
+    ).toBe('CONFLICT');
+    expect(contexts.written).toEqual([]);
+  });
+
+  it.each([
+    ['a blank reason', { ...CANCELLING, reason: '  ' }],
+    ['no idempotency key', { targetUserId: PERSON, reason: CANCELLING.reason }],
+    ['a person who is no id', { ...CANCELLING, targetUserId: 'x' }],
+  ])('refuses %s as VALIDATION_FAILED, reaching nothing', async (_case, input) => {
+    const { as, written, reached } = surface();
+    expect(
+      await codeOf(
+        as(VERIFIED).users.cancelDeletion(
+          input as Parameters<Caller['users']['cancelDeletion']>[0],
+        ),
+      ),
+    ).toBe('VALIDATION_FAILED');
+    expect(written).toEqual([]);
+    expect(reached).toEqual([]);
   });
 });

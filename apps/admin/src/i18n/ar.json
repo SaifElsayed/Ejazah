@@ -274,6 +274,7 @@
         "teacherKeptDataEraseDateCleared": "إلغاء موعد محو بيانات معلم محذوف",
         "teacherKeptDataErased": "محو البيانات المحفوظة لمعلم محذوف",
         "userDeletedByAdmin": "حذف حساب بطلب صاحبه",
+        "userDeletionCancelledByAdmin": "إلغاء حذف حساب معلّق",
         "freeOffers": {
           "listed": "عرض قائمة العروض المجانية",
           "started": "تشغيل عرض التقييم المجاني",
@@ -3860,6 +3861,16 @@
         "bio": "النبذة",
         "cancellationsRecent": "الطلبات الأخيرة",
         "cancellationsTotal": "كل الطلبات",
+        "cancelDeletion": {
+          "button": "إلغاء الحذف",
+          "title": "إلغاء حذف حساب {name}",
+          "effect": "يعود الحساب كما كان ويستطيع صاحبه استخدامه، ولا يُحذف عند انتهاء المهلة. يُسجَّل الإلغاء في سجل الإجراءات مع السبب.",
+          "reasonLabel": "سبب إلغاء الحذف",
+          "confirm": "إلغاء الحذف",
+          "done": "أُلغي الحذف وعاد الحساب كما كان.",
+          "notPending": "لا يوجد حذف معلّق على هذا الحساب الآن.",
+          "close": "إغلاق"
+        },
         "deleted": "محذوف",
         "deletionErasesAt": "موعد الحذف النهائي",
         "deletionRequestedAt": "تاريخ طلب الحذف",

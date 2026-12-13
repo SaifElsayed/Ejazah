@@ -20,6 +20,7 @@ import {
   query,
   refusal,
   renderApp,
+  type Translate,
 } from '../../test/app-harness';
 
 afterEach(() => {
@@ -515,6 +516,113 @@ describe('AdminUsers: the record’s pending deletion (R1 T206)', () => {
     expect(
       panel.queryByRole('region', { name: ar('admin.users.record.pendingDeletion') }),
     ).toBeNull();
+  });
+});
+
+// R1 T206 (SRS DEC-136; the administrator can cancel a pending deletion, audited; lane B6's Q2): the
+// pending deletion's section has «إلغاء الحذف», which opens a dialog saying what it does, with a
+// mandatory reason and the key minted when it opens; once the server cancelled it says so and the
+// record and the list are read again. A refusal is said in place: none pending (`CONFLICT`), in its
+// own words.
+describe('AdminUsers: the administrator cancels a pending deletion (R1 T206)', () => {
+  const PENDING = {
+    requestedAt: '2026-12-13T10:00:00.000Z',
+    erasesAt: '2027-01-12T10:00:00Z',
+  };
+  const NAME = 'عبد الله حسن';
+
+  function withPending() {
+    const base = fakeApi();
+    const api = { ...base, users: { ...base.users, cancelDeletion: mutation() } };
+    api.users.get.query.mockResolvedValue({ ...studentRecord(), pendingDeletion: PENDING });
+    api.users.cancelDeletion.mutate.mockResolvedValue(undefined);
+    const { view } = open(api as unknown as ReturnType<typeof fakeApi>, `/users?user=${U1}`);
+    return { view, api };
+  }
+
+  async function dialogOf(t: Translate) {
+    const panel = await record(t);
+    const region = within(
+      await panel.findByRole('region', { name: t('admin.users.record.pendingDeletion') }),
+    );
+    fireEvent.click(
+      region.getByRole('button', { name: t('admin.users.record.cancelDeletion.button') }),
+    );
+    const heading = await screen.findByRole('heading', {
+      level: 2,
+      name: t('admin.users.record.cancelDeletion.title', { name: NAME }),
+    });
+    return within(heading.closest('section.dialog') as HTMLElement);
+  }
+
+  it('opens on what the cancel does, the reason held mandatory, in both languages', async () => {
+    await inBothLocales(
+      () => withPending(),
+      async (t) => {
+        const dialog = await dialogOf(t);
+        expect(dialog.getByText(t('admin.users.record.cancelDeletion.effect'))).toBeTruthy();
+        const confirm = dialog.getByRole('button', {
+          name: t('admin.users.record.cancelDeletion.confirm'),
+        });
+        expect((confirm as HTMLButtonElement).disabled).toBe(true);
+        fireEvent.change(
+          dialog.getByLabelText(t('admin.users.record.cancelDeletion.reasonLabel')),
+          {
+            target: { value: '  ' },
+          },
+        );
+        expect((confirm as HTMLButtonElement).disabled).toBe(true);
+      },
+    );
+  });
+
+  it('sends the person, the trimmed reason and a key; says it is done and reads the record and the list again', async () => {
+    const { api } = withPending();
+    const dialog = await dialogOf(ar);
+    const reads = api.users.get.query.mock.calls.length;
+    const lists = api.users.list.query.mock.calls.length;
+    fireEvent.change(dialog.getByLabelText(ar('admin.users.record.cancelDeletion.reasonLabel')), {
+      target: { value: ' طلب صاحب الحساب عبر الدعم ' },
+    });
+    fireEvent.click(
+      dialog.getByRole('button', { name: ar('admin.users.record.cancelDeletion.confirm') }),
+    );
+    await waitFor(() =>
+      expect(api.users.cancelDeletion.mutate).toHaveBeenCalledWith({
+        targetUserId: U1,
+        reason: 'طلب صاحب الحساب عبر الدعم',
+        idempotencyKey: expect.any(String),
+      }),
+    );
+    expect(await screen.findByText(ar('admin.users.record.cancelDeletion.done'))).toBeTruthy();
+    await waitFor(() => {
+      expect(api.users.get.query.mock.calls.length).toBeGreaterThan(reads);
+      expect(api.users.list.query.mock.calls.length).toBeGreaterThan(lists);
+    });
+  });
+
+  it('says in place that no deletion is pending, and resends with the same key', async () => {
+    const { api } = withPending();
+    api.users.cancelDeletion.mutate.mockRejectedValueOnce(
+      refusal('CONFLICT', [{ path: 'deletion', code: 'not_pending' }]),
+    );
+    const dialog = await dialogOf(ar);
+    fireEvent.change(dialog.getByLabelText(ar('admin.users.record.cancelDeletion.reasonLabel')), {
+      target: { value: 'سبب' },
+    });
+    const confirm = dialog.getByRole('button', {
+      name: ar('admin.users.record.cancelDeletion.confirm'),
+    });
+    fireEvent.click(confirm);
+    expect(
+      await dialog.findByText(ar('admin.users.record.cancelDeletion.notPending')),
+    ).toBeTruthy();
+    fireEvent.click(confirm);
+    await waitFor(() => expect(api.users.cancelDeletion.mutate).toHaveBeenCalledTimes(2));
+    const [first, second] = api.users.cancelDeletion.mutate.mock.calls.map(
+      ([input]) => (input as { idempotencyKey: string }).idempotencyKey,
+    );
+    expect(second).toBe(first);
   });
 });
 

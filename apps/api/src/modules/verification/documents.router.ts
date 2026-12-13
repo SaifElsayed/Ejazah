@@ -12,6 +12,7 @@ import {
   documentsLinkInput,
   documentsLinkOutput,
   documentsRequestAnotherInput,
+  usersCancelDeletionInput,
   usersDeleteInput,
   usersGetInput,
   usersGetOutput,
@@ -138,6 +139,31 @@ export const usersRouter = createAdminRouter({
       reason: input.reason,
     });
   }),
+
+  // R1 T206 (SRS DEC-136; the administrator can cancel a pending deletion, audited): the person's
+  // closed account is restored through identity's `cancelByAdministrator`, keyed on the kind's
+  // transaction (`runOn`, `users.cancelDeletion`); `CONFLICT` `deletion`/`not_pending` when none is
+  // pending. The kind's default limit. Audited `user.deletion_cancelled_by_admin` on the person with
+  // the reason, on its first run only. Answers nothing.
+  cancelDeletion: adminProcedure({ input: usersCancelDeletionInput, output: z.void() }).mutation(
+    async ({ ctx, input }) => {
+      const { replayed } = await ctx.services.users.cancelDeletion(
+        ctx.tx,
+        ctx.administrator.adminId,
+        input,
+      );
+      if (replayed) {
+        ctx.audit.replayed();
+        return;
+      }
+      ctx.audit.record({
+        action: 'user.deletion_cancelled_by_admin',
+        targetType: 'user',
+        targetId: input.targetUserId,
+        reason: input.reason,
+      });
+    },
+  ),
 
   // T004 of specs/005-certification (FR-602; ADR 0019 D1; admin-surface.md,
   // `users.setCertificateName`; the note under T004, Q4 (a)): an administrator sets or changes a

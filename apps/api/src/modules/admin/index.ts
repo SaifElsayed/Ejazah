@@ -262,6 +262,8 @@ export interface AdminServices {
     readonly delete: AdministratorDeletion['deleteByAdministrator'];
     /** T004 of specs/005-certification (FR-602): identity's certificate-name change at the student's request. */
     readonly setCertificateName: CertificateNames['setByAdministrator'];
+    /** R1 T206 (SRS DEC-136): identity's cancel of a pending deletion. */
+    readonly cancelDeletion: AdministratorDeletion['cancelByAdministrator'];
   };
   /** T070 of specs/004-sessions: booking's release of a held slot (`enrollments.releaseSlot`). */
   readonly enrollments: HeldSlotRelease;
@@ -559,6 +561,9 @@ export function createAdminServices(dependencies: AdminServiceDependencies): Adm
       // T004 of specs/005-certification: `users.setCertificateName`, identity's, on the call's transaction.
       setCertificateName: (tx, adminId, input) =>
         dependencies.certificateNames.setByAdministrator(tx, adminId, input),
+      // R1 T206: `users.cancelDeletion`, identity's, on the call's transaction.
+      cancelDeletion: (tx, adminId, input) =>
+        dependencies.userDeletion.cancelByAdministrator(tx, adminId, input),
     },
     // T070: the release of a held slot, keyed through `runOn` on the call's transaction.
     enrollments: createHeldSlotRelease({

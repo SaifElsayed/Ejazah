@@ -154,6 +154,8 @@ import type {
   usersDeleteInput,
   // T004 of specs/005-certification: an administrator sets a student's certificate name.
   usersSetCertificateNameInput,
+  // R1 T206: an administrator cancels a pending deletion.
+  usersCancelDeletionInput,
   // T070.
   enrollmentsReleaseSlotInput,
   enrollmentsReleaseSlotOutput,
@@ -919,6 +921,12 @@ export interface AdminSurfaceServices {
       tx: Transaction,
       actorId: string,
       input: z.output<typeof usersSetCertificateNameInput>,
+    ): Promise<{ readonly replayed: boolean }>;
+    /** R1 T206 (SRS DEC-136): `users.cancelDeletion`, identity's cancel keyed on the call's transaction. */
+    cancelDeletion(
+      tx: Transaction,
+      actorId: string,
+      input: z.output<typeof usersCancelDeletionInput>,
     ): Promise<{ readonly replayed: boolean }>;
   };
   /** T070 of specs/004-sessions: an administrator releases a held slot (`enrollments.releaseSlot`). */

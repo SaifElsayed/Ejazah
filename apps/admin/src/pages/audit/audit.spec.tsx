@@ -514,6 +514,19 @@ describe('T083: B42c’s six actions by name', () => {
   );
 });
 
+// R1 T206 (SRS DEC-136; lane B6's Q2): an administrator's cancel of a pending deletion
+// (`users.cancelDeletion`), named by the catalogue's text in Arabic and in English.
+describe('R1 T206: the cancel of a pending deletion by name', () => {
+  it('user.deletion_cancelled_by_admin reads its text in both languages, never the stored code', () => {
+    expect(
+      actionText('user.deletion_cancelled_by_admin', (key: MessageKey) => translate('ar', key)),
+    ).toBe('إلغاء حذف حساب معلّق');
+    expect(
+      actionText('user.deletion_cancelled_by_admin', (key: MessageKey) => translate('en', key)),
+    ).toBe("Cancel an account's pending deletion");
+  });
+});
+
 // 005:T031 of specs/005-certification (FR-631; Q-D2 (a)): a deleted teacher's kept signature opened
 // (`teachers.keptData.signatureLink`), named by the catalogue's text in Arabic and in English.
 describe('005:T031: the kept signature’s opening by name', () => {
