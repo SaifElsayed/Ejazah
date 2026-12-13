@@ -369,6 +369,8 @@ the teacher's renewal switch is on; a later package with the same teacher needs 
 2. **Given** a recitation offer, **When** the student chooses months, **Then** it is refused; in full is accepted.
 3. **Given** a package ending with the renewal switch on, **When** its last session settles, **Then** the renewal is
    shown at the package's price, 48 hours to pay, the weekly time held.
+   *(Amended 2026-12-12, SRS DEC-133: superseded: the renewal opens when the month's last regular session ends, not
+   when it settles with its make-ups (FR-754 as amended).)*
 4. **Given** a package that ended with the switch off, **When** the teacher turns it on within 7 days and the weekly time
    is free, **Then** the renewal opens; with the time taken, **Then** `time_taken`; after 7 days, **Then**
    `late_open_passed`; the teacher sees each.
@@ -516,6 +518,8 @@ the refusal while the recitation path stays open.
    package booked again, **Then** the last notes of that track are prefilled and editable; the sent text is the new
    programme's notes and the earlier programme's notes are unchanged. **Given** the pair's latest notes are on the
    other track, **Then** only the same track's last notes are prefilled (§I 51).
+   *(Amended 2026-12-12, SRS DEC-140: superseded: the notes are the pair's one text on the track, edited by the teacher
+   at any time, and the offer booked again prefills them (FR-796 as amended, FR-801).)*
 7. **Given** an offer sent, **When** the student opens it and an administrator opens the programme, **Then** both see
    the notes; another teacher or another student is refused as today (both gender directions).
 8. **Given** a programme written before T046 with a level, a readiness and an expected length, **When** the migration
@@ -593,6 +597,7 @@ the refusal while the recitation path stays open.
   reaches later offers only (FR-BOOK-14, `003` FR-312 as amended, DEC-93).
   > *(Note 2026-12-03, SRS DEC-128; FR-794 to FR-797.)* The level, the readiness and the expected length are replaced
   > by one required field, «ملاحظات التقييم», at most 1,000 characters, kept with the student–teacher pair.
+  *(Amended 2026-12-12, SRS DEC-139, the owner's decisions of 2026-12-11 (notes items 50س and 50ع, «نسمح»): a length longer than a reserved weekly time is allowed where the time stretches (FR-799), and a time that cannot stretch may be swapped (FR-800) (`006:` T048). Was: the length fits inside the reserved weekly time.)*
 - **FR-706**: The package's weekly time MUST stay reserved from the assessment until the student cancels, or until
   48 hours (§3.14) after the offer is sent pass with the rest unpaid («ال 48 ساعة دي بتبدأ من وقت عرض الباقة», DEC-94);
   then it is offered to anyone again, and the fee is kept (FR-BOOK-15, research R-505).
@@ -648,6 +653,7 @@ the refusal while the recitation path stays open.
 - **FR-713**: Paying the first month by card MUST save the card for the automatic charge, with the student's explicit
   consent in words at that moment, the words saying that the automatic renewal can be turned off at any time; a
   student MAY instead choose to renew by hand each month.
+  *(Amended 2026-12-12, SRS DEC-145, the owner's decision of 2026-12-12 (notes item 50ب8, «موافق على الكل»): the consent is two separate ticks, the first «أوافق على خصم {المبلغ} جنيه تلقائيًا كل 4 أسابيع من البطاقة التي ستدفع بها الآن. يمكنني إيقاف التجديد التلقائي في أي وقت قبل موعد الخصم بزر «إيقاف» في كارت الاشتراك، فلا يُخصم الشهر التالي وتُحذف البطاقة المحفوظة. للمساعدة: support@ijazahapp.com» (the owner's answers of 2026-12-13 to R0's second conflict check, R10-1 and R10-2: the card about to be used, no first or last charge date; the text is final), the second on its own «أوافق على الشروط والأحكام وسياسة الخصوصية.»; the subscription card gains no charge line (the owner's word of 2026-12-13: no charge line on the card, since the student knows the amount from the subscription; the card keeps the automatic renewal's state and the small «إيقاف» with its confirmation, as today) (`006:` T051). Was: one consent in words saying that the automatic renewal can be turned off at any time.)*
 - **FR-713a**: The student MUST be able to turn the automatic renewal off at any time. Turning it off deletes the
   saved card; every later month is renewed by hand under the same due point, early renewal and pause rules (FR-714 to
   FR-722) (the owner's decision of 2026-11-20, DEC-95). A charge already recorded for the month stays as it is (settled by the review session as the reading of the owner's (a): a charge already sent cannot be recalled),
@@ -842,6 +848,7 @@ the refusal while the recitation path stays open.
   > after that enrollment's end: one outcome for it, opened, or refused `late_open_passed` / `time_taken` with the switch
   > left off; the teacher's `programme.get` shows the same outcome before pressing (`renewalLateOpen`, one rule for both;
   > the owner's «موافق», 2026-12-01). `renewal_pay_days` (5) is in the public config for the phone's line.
+  *(Amended 2026-12-12, SRS DEC-133, the owner's decision of 2026-12-09 (notes item 13, «الشهر الجاي يفتح للدفع أول ما آخر حلقة أساسية تخلص، والتعويض يفضل تبع الشهر القديم»): the renewal opens when the month's last regular session ends, not at the enrollment's completion; the month's make-ups, and a session moved by a move request (`004` FR-515), stay with the old month and never delay the opening (FR-802; `006:` T047). Was: at the package's end, once the enrollment is completed, its make-ups and the last dispute window settled.)*
 
 **The assessment's postponement and «ماتمّتش» (added 2026-12-01, SRS DEC-118)**
 
@@ -917,6 +924,7 @@ the refusal while the recitation path stays open.
   > *(Note 2026-12-03, SRS DEC-127; FR-791 to FR-793.)* The ijazah track is booked again the same way, opened only by
   > an ijazah-track assessment of the pair and behind its own switch, `ijazah_book_again_enabled`;
   > `book_again_enabled` governs this recitation path only.
+  *(Amended 2026-12-12, SRS DEC-146, the owner's decision of 2026-12-11 (notes item 50أ3, «في المكانين»): «احجز مجددًا مع الشيخ» also stands under each ended card of «اشتراكاتي ← المنتهية», opening the teacher's page, while this rule and its switch still admit the booking (FR-803; `006:` T052).)*
 
 **The excused release (added 2026-12-01, owner «ب» on DEC-119's excuse, SRS DEC-120)**
 
@@ -1071,6 +1079,7 @@ decisions of 2026-12-03, `owner-decisions.md` §I 46–48; `tasks.md` T046)**
   the teacher held an assessment with the student on the ijazah track (a programme of the pair on that track whose
   session 1, or its make-up, was delivered); otherwise `CONFLICT` `assessment_needed`, nothing written (DEC-127 A1).
   The recitation path keeps FR-761's rule unchanged.
+  *(Amended 2026-12-12, SRS DEC-146 (notes item 50أ3): the ended card's entry of FR-803 reads this rule on the ijazah track (`006:` T052).)*
 - **FR-792**: The offer of an ijazah package booked again MUST allow both plans, in full or by months. With no
   assessment fee to deduct, by months the total is spread by FR-772's rule with the fee 0: 40 sessions × 250 =
   10,000 EGP, N = 2 → ⌈40 ÷ 8⌉ = 5 months of 2,000; in full, 10,000. The releases follow today's rules for a `none`
@@ -1101,20 +1110,24 @@ decisions of 2026-12-03, `owner-decisions.md` §I 46–48; `tasks.md` T046)**
   >
   > In the old switch's window, «موعد المعلم الأسبوعي» becomes «المواعيد الأسبوعية التي اختارها» ("The teacher's
   > weekly time is held" becomes "The weekly times they chose are held").
+  *(Amended 2026-12-12, SRS DEC-146 (notes item 50أ3): off, the ended card's «احجز مجددًا مع الشيخ» (FR-803) is hidden for the ijazah track too (`006:` T052).)*
 - **FR-794**: Every offer (FR-705), on both tracks, MUST carry one field, `assessmentNotes` («ملاحظات التقييم»),
   replacing the level, the readiness and the expected length: trimmed, required, 1 to 1,000 characters, not blank;
   else `VALIDATION_FAILED`, nothing written. The form MUST show its track's hint, ijazah «مثال: مستوى الإتقان، وسلامة
   المخارج والصفات، وضبط أحكام التجويد، وطلاقة القراءة.», recitation «مثال: قوة الحفظ وثباته، ونوع الأخطاء الغالبة
   (نسيان أو تشابه أو تجويد)، وسرعة الاستيعاب.», and under the field on both «تظهر هذه الملاحظات للطالب.» (DEC-128).
+  *(Amended 2026-12-12, SRS DEC-140 and DEC-130, the owner's decisions of 2026-12-11 and 2026-12-12 (notes items 50ف, 50ق, 50ب5, «يفضل وضبط أحكام التجويد»): the hints read, ijazah «مثال: مستوى الإتقان، وسلامة المخارج والصفات، وضبط أحكام التجويد، وطلاقة التسميع، ومقدار التسميع في الحلقة الواحدة.», recitation «مثال: قوة الحفظ وثباته، ونوع الأخطاء الغالبة (نسيان أو تشابه أو تجويد)، وسرعة الاستيعاب، ومقدار التسميع في الحلقة الواحدة.», then «تظهر هذه الملاحظات للطالب.» (`006:` T049). Was: the ijazah hint ending «وطلاقة القراءة.» and the recitation hint without the amount.)*
 - **FR-795**: The notes MUST be shown to the teacher, to the student in the offer and to an administrator on the
   programme's panel, and to no one else: every read that returns them stays behind today's ownership and visibility
   guards, attacked in both gender directions (DEC-128).
+  *(Amended 2026-12-12, SRS DEC-140, the owner's decision of 2026-12-11 (notes item 50ف): the notes are also shown on both parties' «تفاصيل الاشتراك» under «ملاحظات التقييم» with «آخر تعديل {التاريخ}», the student reading them at any time with «يكتبها الشيخ ويحدّثها متى شاء.» (FR-801; `006:` T049). Was: shown to the student in the offer only.)*
 - **FR-796**: The notes MUST stay with the student–teacher pair: the teacher's offer read of a programme booked again
   MUST answer the pair's last notes on the same track (the notes of the pair's programme on that track with the latest
   `offered_at` whose notes are set, read on the path the book-again rule already reads; the owner's «موافق» on (a),
   2026-12-03, `owner-decisions.md` §I 51), and the form MUST prefill them, editable; the text sent is the new
   programme's own and the earlier programmes' notes are unchanged. Notes of the other track are never prefilled. An
   offer after an assessment starts empty, the owner's words naming the offer booked again only (DEC-128).
+  *(Amended 2026-12-12, SRS DEC-140, the owner's decision of 2026-12-11 (notes item 50ف, «الملاحظات بتفضل مع الشيخ والطالب»): the notes are the pair's one text, which the teacher edits at any time (FR-801); the offer of a package booked again opens with them prefilled under «من اشتراككما السابق. عدّلها إن تغيّر شيء.» (`006:` T049). Was: each programme's own notes, the earlier ones unchanged, edited by the teacher only in a new offer.)*
 - **FR-797**: The rows written before T046 MUST keep their words: the migration writes each programme's notes from its
   level, readiness and expected length, the set ones joined by a line break in that order (none set: NULL), stops if
   a joined text is above 1,000 characters, then drops the three columns; no row is deleted (the old three are test data
@@ -1126,6 +1139,41 @@ decisions of 2026-12-03, `owner-decisions.md` §I 46–48; `tasks.md` T046)**
   and never a hand edit to the snapshot. The migrate on `ijazah_integrity_b` waits for the owner's word typed in the implementing session.
 - **FR-798**: In user text the track's Arabic name MUST be «مسار التسميع», never «التلاوة»; the mobile app's
   `recitationEnd` «باقة تلاوة» becomes «باقة تسميع» (approved). Code names (`recitation`) stay (DEC-128).
+  *(Amended 2026-12-12, SRS DEC-130, the owner's decisions of 2026-12-09 and 2026-12-11 (notes items 2 and 50ق, «مسار التسميع ← مسار الحفظ»): the recitation track's Arabic name is «مسار الحفظ»; both tracks are recited («تسميع»), and the ijazah track is never described as «القراءة» (`002:` T200; `006:` T049). Was: «مسار التسميع».)*
+
+**The redesign's record (added 2026-12-12, the owner's «ابدأ ضيف التصميم»; SRS DEC-133, DEC-139, DEC-140, DEC-146)**
+
+- **FR-799**: (New 2026-12-12, SRS DEC-139) When the offer's length is longer than a reserved weekly time, the server
+  MUST check, for each such time, the minutes right after it on the same weekday every week: free (no session, no held time and no
+  make-up-only time; R9 (a), 2026-12-13), the time stretches to the length, the added minutes held for the student and hidden
+  from others («السبت 10:00 – 11:00 ص», «يمتد 30 دقيقة، ووقتك بعده فارغ»); not free, the time is shown red «لا يمتد:
+  لديك حلقة مع {الاسم} {الوقت}», the length's line reads «لا يمكن {المدة} دقيقة: موعد {اليوم} لا يمتد. اختر مدة أقصر، أو
+  بدّل موعد {اليوم} بموعد آخر فارغ لديك.», and «إرسال العرض» stays disabled; with several times, every one must
+  stretch. The student's offer shows the stretched times («امتدّ موعداك من نصف ساعة إلى ساعة كما اتفقتما في التقييم.»)
+  and the price for that length before paying. The stretch stands behind its own switch (§3.14, on by default): off, a
+  length longer than a reserved time is refused as before; an offer already sent stays as sent (the owner's decision of
+  2026-12-11, notes item 50س, «نسمح»; `006:` T048).
+- **FR-800**: (New 2026-12-12, SRS DEC-139) Beside a time that cannot stretch, «تبديل» MUST open «تبديل موعد {اليوم}
+  {الوقت}», listing only the teacher's free times that hold the chosen length, by themselves or stretched under FR-799,
+  on days with no other time of this student; after the swap the row reads «{الموعد الجديد} · بدلًا من {الموعد القديم}
+  · يمتد {N} دقيقة» where it stretches, and «إرسال العرض» opens once every time holds the length; the swap takes effect
+  when the offer is sent, as FR-771's removal does (the owner's decision of 2026-12-11, notes item 50ع, «تمام موافق»;
+  `006:` T048).
+- **FR-801**: (New 2026-12-12, SRS DEC-140) The assessment notes MUST be kept with the student–teacher pair on each
+  track (FR-796's other-track rule standing): the teacher edits them at any time from «تفاصيل الاشتراك» («تعديل
+  الملاحظات»: the text, the track's hint, «{n} من 1000 حرف» and «حفظ», under them «يراها الطالب ولا يعدّلها، وتبقى
+  بينكما إن اشترك معك مرة أخرى.»), each save 1 to 1,000 characters, not blank, audit-logged with its old and new text
+  and shown to administrators on the programme's panel; the student reads them at any time and never edits them (the
+  owner's decision of 2026-12-11, notes item 50ف; `006:` T049).
+- **FR-802**: (New 2026-12-12, SRS DEC-133) On the recitation track a make-up MUST never hold the weekly time: the
+  renewal holds it from its opening (FR-754 as amended); with no renewal opened, or one that lapses unpaid, the weekly
+  time is freed as at any end (`003` FR-394 as amended), whatever make-ups of the old month are still to come (the
+  owner's decision of 2026-12-09, notes item 14, «لو الطالب ماجدّدش، الميعاد الأساسي يفضى عادي»; `006:` T047).
+- **FR-803**: (New 2026-12-12, SRS DEC-146) Each ended card of the student's «اشتراكاتي ← المنتهية» MUST carry
+  «احجز مجددًا مع الشيخ», opening the teacher's page, only while that track's book-again switch is on
+  (`book_again_enabled` for recitation, `ijazah_book_again_enabled` for the ijazah track) and the teacher can still be
+  booked again by FR-761 or FR-791 (visible to the student under the predicate, with an active package on that track);
+  the card itself still opens the details (the owner's decision of 2026-12-11, notes item 50أ3; `006:` T052).
 
 ### Key Entities _(include if feature involves data)_
 
