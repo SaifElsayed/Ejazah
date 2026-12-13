@@ -18,6 +18,9 @@ export interface CodeRow {
   readonly consumedAt: Date | null;
   /** T194: when the code was issued, by the issuing clock. */
   readonly createdAt: Date;
+  /** T203: the attempts counted, and when the last one was (its lockout starts there). */
+  readonly attemptCount: number;
+  readonly updatedAt: Date;
 }
 
 export class OtpCodesRepository {
@@ -58,15 +61,27 @@ export class OtpCodesRepository {
     return this.#database.otpCode.findFirst({
       where: { destination, purpose },
       orderBy: { createdAt: 'desc' },
-      select: { id: true, codeHash: true, expiresAt: true, consumedAt: true, createdAt: true },
+      select: {
+        id: true,
+        codeHash: true,
+        expiresAt: true,
+        consumedAt: true,
+        createdAt: true,
+        attemptCount: true,
+        updatedAt: true,
+      },
     });
   }
 
-  /** Counts one attempt, only while the row is unconsumed and below `max`; true when counted. */
-  async countAttempt(id: string, max: number): Promise<boolean> {
+  /**
+   * Counts one attempt, only while the row is unconsumed and below `max`; true when counted. T203:
+   * `updated_at` takes the attempt's instant on the verifying clock, so the attempt that reaches
+   * `max` dates the lockout after it.
+   */
+  async countAttempt(id: string, max: number, at: Date): Promise<boolean> {
     const { count } = await this.#database.otpCode.updateMany({
       where: { id, consumedAt: null, attemptCount: { lt: max } },
-      data: { attemptCount: { increment: 1 } },
+      data: { attemptCount: { increment: 1 }, updatedAt: at },
     });
     return count === 1;
   }

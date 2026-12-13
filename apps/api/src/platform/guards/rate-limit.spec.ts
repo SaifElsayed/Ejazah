@@ -1292,3 +1292,68 @@ describe('a refusal says when to try again (T062; the sixth analysis, item 6)', 
     }
   });
 });
+
+// T203 of specs/002-identity (SRS FR-AUTH-1, FR-AUTH-6, NFR-SEC-10 as amended, DEC-135, Q4 (a)):
+// the cap, once reached, shows when its window ends. `capState` reads the count without adding to
+// it and, capped, the window's whole seconds left (PTTL, rounded up); a time it cannot read leaves
+// the cap capped, with no time.
+describe('the cap’s state, with the seconds its window has left (T203)', () => {
+  const CAP = 'rate_limit_failed_one_time_code';
+  const subject = { kind: 'identifier', value: 'password_reset:someone@example.com' } as const;
+
+  function capFixture(limit = 3) {
+    const settings = new FakeSettings();
+    settings.values.set(CAP, { limit, window_seconds: 86_400 });
+    const counter = new FakeCounter();
+    const limiter = new RateLimiter({
+      settings,
+      counter,
+      subjectKey: deriveRateLimitSubjectKey(ENCRYPTION_KEY),
+    });
+    return { settings, counter, limiter };
+  }
+
+  it('answers the capped window’s whole seconds left, rounded up, and counts nothing', async () => {
+    const { counter, limiter } = capFixture(3);
+    for (let event = 0; event < 3; event += 1) await limiter.countEvent(CAP, subject);
+    await expect(limiter.capState(CAP, subject)).resolves.toEqual({
+      capped: true,
+      retryAfterSeconds: 31,
+    });
+    expect([...counter.counts.values()]).toEqual([3]);
+  });
+
+  it('answers open below the limit, and reads no time then', async () => {
+    const { counter, limiter } = capFixture(3);
+    for (let event = 0; event < 2; event += 1) await limiter.countEvent(CAP, subject);
+    await expect(limiter.capState(CAP, subject)).resolves.toEqual({ capped: false });
+    expect(counter.remainingReads).toBe(0);
+  });
+
+  it('stays capped with no time when the time cannot be read', async () => {
+    const { counter, limiter } = capFixture(1);
+    await limiter.countEvent(CAP, subject);
+    counter.remaining = () => Promise.reject(new Error('redis down'));
+    await expect(limiter.capState(CAP, subject)).resolves.toEqual({
+      capped: true,
+      retryAfterSeconds: undefined,
+    });
+    counter.remaining = async () => -1;
+    await expect(limiter.capState(CAP, subject)).resolves.toEqual({
+      capped: true,
+      retryAfterSeconds: undefined,
+    });
+  });
+
+  it('fails closed: a missing row, and a counter that cannot read a count, refuse to answer', async () => {
+    const { settings, limiter } = capFixture();
+    settings.values.delete(CAP);
+    await expect(limiter.capState(CAP, subject)).rejects.toBeInstanceOf(SettingError);
+    const blind = new RateLimiter({
+      settings: capFixture().settings,
+      counter: { hit: async () => 1 },
+      subjectKey: deriveRateLimitSubjectKey(ENCRYPTION_KEY),
+    });
+    await expect(blind.capState(CAP, subject)).rejects.toThrow(/cannot read a count/);
+  });
+});

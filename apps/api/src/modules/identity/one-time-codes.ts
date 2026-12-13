@@ -35,6 +35,16 @@
 // hash, no mail, so nothing tells it apart (R-104). Two requests at the same instant may both pass;
 // the per-address limits the router counts atomically bound that. `send` and `decoy` stay as they
 // were for the web deletion until T206 moves it to these two (the follow-up under T194).
+//
+// THE WAIT AFTER THE ATTEMPTS, AND THE CAP'S END (R1, 002:T203; SRS DEC-135, FR-AUTH-1, FR-AUTH-6,
+// NFR-SEC-10 as amended). `otp_max_attempts` wrong attempts void a code; the attempt that reaches
+// it dates the lockout (`updated_at`), and no new code is issued for `otp_lockout_minutes` after it.
+// Once T173's cap is reached, `request` no longer answers as if it sent: it is refused, with the
+// window's end. One wait is answered, the longest of the resend wait, the lockout and the cap, as
+// `retryAfterSeconds`: on RATE_LIMITED for a request, and on CODE_INVALID for an attempt while the
+// lockout or the cap holds; an attempt with attempts left carries none, so a wrong and an expired
+// code read alike. The voiding attempt and every refused request write one warning, the code's id
+// and the reason. `send` keeps T173's silent cap for the web deletion (the follow-up under T194).
 import { generateOneTimeCode } from '../../platform/guards/identifiers.js';
 import { OtpHasher, type Verification } from '../../platform/crypto/hashing.js';
 import type { Database } from '../../platform/db/prisma.repository.js';
@@ -53,17 +63,19 @@ import { secondsUntil } from '@ijazah/time/calendar';
 import { z } from 'zod';
 
 import { type CodeMailPurpose, renderCodeMail } from './mail/code-mail.js';
-import { OtpCodesRepository } from './otp-codes.repository.js';
+import { type CodeRow, OtpCodesRepository } from './otp-codes.repository.js';
 
 export const OTP_TTL_SETTING = 'otp_code_ttl_minutes';
 export const OTP_MAX_ATTEMPTS_SETTING = 'otp_max_attempts';
 /** T194 (SRS §3.14 «Wait between one-time codes»): seconds between two codes of an address and purpose. */
 export const OTP_RESEND_WAIT_SETTING = 'otp_resend_wait_seconds';
+/** T203 (SRS §3.14 «Wait after a code's attempts run out»): minutes with no new code after them. */
+export const OTP_LOCKOUT_SETTING = 'otp_lockout_minutes';
 /** T173 (SRS §3.14, DEC-100): failed codes per e-mail address and purpose before issuing stops. */
 export const FAILED_CODE_RATE_LIMIT = 'rate_limit_failed_one_time_code' satisfies RateLimitKey;
 
 /** Where failed codes are counted and the cap read (T173): the process's limiter. */
-export type FailedCodeCap = Pick<RateLimiter, 'countEvent' | 'isCapped'>;
+export type FailedCodeCap = Pick<RateLimiter, 'countEvent' | 'isCapped' | 'capState'>;
 
 /**
  * The cap of a composition no limiter was bound to (T173): every use fails closed, so such a
@@ -72,6 +84,7 @@ export type FailedCodeCap = Pick<RateLimiter, 'countEvent' | 'isCapped'>;
 export const UNBOUND_FAILED_CODE_CAP: FailedCodeCap = {
   countEvent: () => Promise.reject(new Error('No limiter is bound for the failed one-time codes.')),
   isCapped: () => Promise.reject(new Error('No limiter is bound for the failed one-time codes.')),
+  capState: () => Promise.reject(new Error('No limiter is bound for the failed one-time codes.')),
 };
 
 const positiveWhole = z.int().positive();
@@ -182,16 +195,19 @@ export class OneTimeCodes {
     const wait = await this.#settings.read(OTP_RESEND_WAIT_SETTING, positiveWhole);
     const now = this.#now();
     const last = await this.#codes.findLatest(destination, purpose);
-    if (last !== null) {
-      const left = secondsUntil(addSeconds(last.createdAt, wait), now);
-      if (left > 0) throw this.#refused(purpose, last.id, 'resend_wait', left);
-    }
+    const resend = last === null ? 0 : secondsUntil(addSeconds(last.createdAt, wait), now);
+    const lockout = last === null ? 0 : await this.#lockoutLeft(last, now);
+    const cap = await this.#failedCodes.capState(
+      FAILED_CODE_RATE_LIMIT,
+      capSubject(destination, purpose),
+    );
+    const longest = longestWait([
+      ['resend_wait', resend],
+      ['lockout', lockout],
+      ...(cap.capped ? [['daily_cap', cap.retryAfterSeconds] as const] : []),
+    ]);
+    if (longest !== null) throw this.#refused(purpose, last?.id, longest);
     const turn = { retryAfterSeconds: wait };
-    if (await this.#failedCodes.isCapped(FAILED_CODE_RATE_LIMIT, capSubject(destination, purpose))) {
-      // T173: capped, the decoy's work and nothing written or mailed; the answer is every address's.
-      await this.decoy();
-      return { turn };
-    }
     const minutes = await this.#settings.read(OTP_TTL_SETTING, positiveWhole);
     const code = generateOneTimeCode();
     const codeHash = await this.#hasher.hash(code);
@@ -203,13 +219,46 @@ export class OneTimeCodes {
   }
 
   /** A refused request, logged here with the code's id and the reason only (NFR-SEC-10). */
-  #refused(purpose: CodeMailPurpose, codeId: string, reason: string, seconds: number): DomainError {
-    this.#log.warn({ purpose, codeId, reason }, 'A one-time code request was refused');
-    return markRefusalLogged(
-      new DomainError('RATE_LIMITED', undefined, {
-        details: [{ path: 'retryAfterSeconds', code: String(seconds) }],
-      }),
+  #refused(purpose: CodeMailPurpose, codeId: string | undefined, wait: Wait): DomainError {
+    this.#log.warn({ purpose, codeId, reason: wait.reason }, 'A one-time code request was refused');
+    return markRefusalLogged(new DomainError('RATE_LIMITED', undefined, waitDetails(wait.seconds)));
+  }
+
+  /**
+   * T203: the seconds left of the lockout after `row`'s attempts ran out, from its last attempt
+   * (`updated_at`) for `otp_lockout_minutes`; 0 while it has attempts left or once it was used.
+   */
+  async #lockoutLeft(row: CodeRow, now: Date): Promise<number> {
+    const max = await this.#settings.read(OTP_MAX_ATTEMPTS_SETTING, positiveWhole);
+    if (row.consumedAt !== null || row.attemptCount < max) return 0;
+    const minutes = await this.#settings.read(OTP_LOCKOUT_SETTING, positiveWhole);
+    return secondsUntil(addMinutes(row.updatedAt, minutes), now);
+  }
+
+  /**
+   * T203: CODE_INVALID, carrying the seconds before a new code may be asked while the code's
+   * lockout or the daily cap holds (the longer), and none while the code has attempts left. The
+   * attempt that ran the code's attempts out writes the one record of it, by the code's id.
+   */
+  async #invalidCode(destination: string, purpose: CodeMailPurpose, counted: boolean) {
+    const now = this.#now();
+    const row = await this.#codes.findLatest(destination, purpose);
+    const lockout = row === null ? 0 : await this.#lockoutLeft(row, now);
+    if (counted && lockout > 0) {
+      this.#log.warn(
+        { purpose, codeId: row?.id, reason: 'attempts_exhausted' },
+        'A one-time code was voided by its attempts',
+      );
+    }
+    const cap = await this.#failedCodes.capState(
+      FAILED_CODE_RATE_LIMIT,
+      capSubject(destination, purpose),
     );
+    const longest = longestWait([
+      ['lockout', lockout],
+      ...(cap.capped ? [['daily_cap', cap.retryAfterSeconds] as const] : []),
+    ]);
+    return new DomainError('CODE_INVALID', undefined, waitDetails(longest?.seconds));
   }
 
   /** The code's mail, after the commit and never awaited: a failure is logged, never answered. */
@@ -234,12 +283,13 @@ export class OneTimeCodes {
     const now = this.#now();
     const row = await this.#codes.findLatest(destination, purpose);
     const live = row !== null && row.consumedAt === null && now < row.expiresAt ? row : null;
-    const counted = live !== null && (await this.#codes.countAttempt(live.id, max)) ? live : null;
+    const counted =
+      live !== null && (await this.#codes.countAttempt(live.id, max, now)) ? live : null;
     // One Argon2id comparison on every path: the code's own hash, or the decoy's.
     const { valid } = await this.#hasher.verify(code, counted?.codeHash ?? (await this.#decoyHash));
     if (counted === null || !valid || !(await this.#codes.consume(counted.id, now))) {
       await this.#countFailure(destination, purpose);
-      throw invalidCode();
+      throw await this.#invalidCode(destination, purpose, counted !== null);
     }
   }
 
@@ -263,6 +313,30 @@ function capSubject(destination: string, purpose: CodeMailPurpose): RateLimitSub
   return { kind: 'identifier', value: `${purpose}:${normalizeEmail(destination)}` };
 }
 
-function invalidCode(): DomainError {
-  return new DomainError('CODE_INVALID');
+/** Why a new code waits, and the seconds left; `undefined` when the cap's end cannot be read. */
+interface Wait {
+  readonly reason: 'resend_wait' | 'lockout' | 'daily_cap';
+  readonly seconds: number | undefined;
+}
+
+/**
+ * The longest of the waits that hold (T203), so the phone counts one: a wait of 0 holds nothing,
+ * and a cap with no time holds without one, outlasted by any wait that has one.
+ */
+function longestWait(
+  waits: readonly (readonly [Wait['reason'], number | undefined])[],
+): Wait | null {
+  let longest: Wait | null = null;
+  for (const [reason, seconds] of waits) {
+    if (seconds === 0) continue;
+    if (longest === null || (seconds ?? 0) > (longest.seconds ?? 0)) longest = { reason, seconds };
+  }
+  return longest;
+}
+
+/** T062's detail, `retryAfterSeconds`, when there are seconds to say. */
+function waitDetails(seconds: number | undefined) {
+  return seconds === undefined
+    ? {}
+    : { details: [{ path: 'retryAfterSeconds', code: String(seconds) }] };
 }

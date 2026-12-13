@@ -327,14 +327,183 @@ describe('a new code waits the setting’s seconds after the last one (T194)', (
     const address = uniqueEmail();
     await identity.codes.request(address, 'signup');
     const [row] = await rowsOf(database).codes(address);
-    await expect(identity.codes.request(address, 'signup')).rejects.toMatchObject(
-      refusedIn(120),
-    );
+    await expect(identity.codes.request(address, 'signup')).rejects.toMatchObject(refusedIn(120));
     expect(identity.warnings).toEqual([
       expect.objectContaining({ purpose: 'signup', codeId: row?.id, reason: 'resend_wait' }),
     ]);
     const [entry] = identity.warnings as Array<Record<string, unknown>>;
     expect(Object.keys(entry ?? {}).sort()).toEqual(['codeId', 'purpose', 'reason']);
     expect(JSON.stringify(identity.warnings)).not.toContain(address);
+  });
+});
+
+// T203 (SRS DEC-135; FR-AUTH-1, FR-AUTH-6, NFR-SEC-10 as amended; the owner's answers of
+// 2026-12-12, Q4 (a)): `otp_max_attempts` (3) wrong attempts void a code, and no new code is issued
+// for `otp_lockout_minutes` (15) after the last one. The attempt that voids it, every attempt after
+// it and every request until the wait ends carry the seconds left as `retryAfterSeconds`: on
+// CODE_INVALID for an attempt, on RATE_LIMITED for a request. T173's daily cap, once reached, is
+// answered the same way with its window's end. Wrong and expired codes read alike; an address with
+// no account gets the same answers.
+const LOCKOUT = 'otp_lockout_minutes';
+const LOCKOUT_SECONDS = 15 * 60;
+
+const invalidIn = (seconds: number) => ({
+  code: 'CODE_INVALID',
+  details: [{ path: 'retryAfterSeconds', code: String(seconds) }],
+});
+
+/** What `attempt`'s refusal says: its code, message and details. */
+async function refusalOf(attempt: Promise<unknown>) {
+  const error = (await attempt.then(
+    () => undefined,
+    (thrown: unknown) => thrown,
+  )) as { code?: unknown; message?: unknown; details?: unknown } | undefined;
+  expect(error).toBeDefined();
+  return { code: error?.code, message: error?.message, details: error?.details };
+}
+
+async function requested(identity: Identity, purpose: CodeMailPurpose = 'signup') {
+  const address = uniqueEmail();
+  await identity.codes.request(address, purpose);
+  return { address, code: codeMailedTo(identity.mails(), address) };
+}
+
+describe('three wrong attempts void a code, and no new one comes for the lockout (T203)', () => {
+  it('seeds 3 attempts and 15 minutes', () => {
+    expect(SEEDED_SETTINGS['otp_max_attempts']).toBe(3);
+    expect(SEEDED_SETTINGS[LOCKOUT]).toBe(15);
+  });
+
+  it('answers the first wrong attempts with no wait, the third with the lockout, and every one after it', async () => {
+    const identity = buildIdentity(database);
+    const { address, code } = await requested(identity);
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const refusal = await refusalOf(identity.codes.verify(address, 'signup', WRONG));
+      expect(refusal).toMatchObject({ code: 'CODE_INVALID', details: undefined });
+    }
+    await expect(identity.codes.verify(address, 'signup', WRONG)).rejects.toMatchObject(
+      invalidIn(LOCKOUT_SECONDS),
+    );
+    identity.clock.advance(60);
+    await expect(identity.codes.verify(address, 'signup', code)).rejects.toMatchObject(
+      invalidIn(LOCKOUT_SECONDS - 60),
+    );
+  });
+
+  it('refuses a new code until the lockout ends, with the seconds left, then issues one', async () => {
+    const identity = buildIdentity(database);
+    const { address } = await requested(identity);
+    await fail(identity, address, 'signup', 3);
+    identity.clock.advance(120);
+    await expect(identity.codes.request(address, 'signup')).rejects.toMatchObject(
+      refusedIn(LOCKOUT_SECONDS - 120),
+    );
+    identity.clock.advance(LOCKOUT_SECONDS - 121);
+    await expect(identity.codes.request(address, 'signup')).rejects.toMatchObject(refusedIn(1));
+    identity.clock.advance(1);
+    await expect(identity.codes.request(address, 'signup')).resolves.toEqual({
+      retryAfterSeconds: 120,
+    });
+  });
+
+  it('reads the attempts and the lockout from the settings', async () => {
+    const identity = buildIdentity(database, {
+      settings: { otp_max_attempts: 2, [LOCKOUT]: 5 },
+    });
+    const { address } = await requested(identity);
+    await fail(identity, address, 'signup', 1);
+    await expect(identity.codes.verify(address, 'signup', WRONG)).rejects.toMatchObject(
+      invalidIn(300),
+    );
+    identity.clock.advance(200);
+    await expect(identity.codes.request(address, 'signup')).rejects.toMatchObject(refusedIn(100));
+  });
+
+  it('gives an address with no account the same answers', async () => {
+    const identity = buildIdentity(database);
+    const address = uniqueEmail();
+    await identity.codes.requestUnmailed(address, 'password_reset');
+    await fail(identity, address, 'password_reset', 2);
+    await expect(identity.codes.verify(address, 'password_reset', WRONG)).rejects.toMatchObject(
+      invalidIn(LOCKOUT_SECONDS),
+    );
+    identity.clock.advance(120);
+    await expect(identity.codes.requestUnmailed(address, 'password_reset')).rejects.toMatchObject(
+      refusedIn(LOCKOUT_SECONDS - 120),
+    );
+  });
+
+  it('answers a wrong code and an expired code alike', async () => {
+    const identity = buildIdentity(database);
+    const wrong = await requested(identity);
+    const expired = await requested(identity);
+    const wrongAnswer = await refusalOf(identity.codes.verify(wrong.address, 'signup', WRONG));
+    identity.clock.advance(10 * 60);
+    const expiredAnswer = await refusalOf(
+      identity.codes.verify(expired.address, 'signup', expired.code),
+    );
+    expect(expiredAnswer).toEqual(wrongAnswer);
+    expect(wrongAnswer).toMatchObject({ code: 'CODE_INVALID', details: undefined });
+  });
+
+  it('logs the voiding and each refused request by the code’s id and a reason only', async () => {
+    const identity = buildIdentity(database);
+    const { address } = await requested(identity);
+    const [row] = await rowsOf(database).codes(address);
+    await fail(identity, address, 'signup', 3);
+    identity.clock.advance(120);
+    await identity.codes.request(address, 'signup').catch(() => undefined);
+    expect(identity.warnings).toEqual([
+      { purpose: 'signup', codeId: row?.id, reason: 'attempts_exhausted' },
+      { purpose: 'signup', codeId: row?.id, reason: 'lockout' },
+    ]);
+    expect(JSON.stringify(identity.warnings)).not.toContain(address);
+  });
+});
+
+describe('the daily cap of failed codes shows when its window ends (T203)', () => {
+  it('answers the failure that reaches the cap with the window’s end, and refuses a request until then', async () => {
+    const identity = capped(4, DAY);
+    const { address } = await requested(identity);
+    await fail(identity, address, 'signup', 3);
+    identity.clock.advance(LOCKOUT_SECONDS);
+    await identity.codes.request(address, 'signup');
+    await expect(identity.codes.verify(address, 'signup', WRONG)).rejects.toMatchObject(
+      invalidIn(DAY - LOCKOUT_SECONDS),
+    );
+    identity.clock.advance(120);
+    await expect(identity.codes.request(address, 'signup')).rejects.toMatchObject(
+      refusedIn(DAY - LOCKOUT_SECONDS - 120),
+    );
+    expect(identity.warnings).toContainEqual(
+      expect.objectContaining({ purpose: 'signup', reason: 'daily_cap' }),
+    );
+  });
+
+  it('answers an address with no code and no account the same', async () => {
+    const identity = capped(2, DAY);
+    const address = uniqueEmail();
+    await fail(identity, address, 'password_reset', 1);
+    await expect(identity.codes.verify(address, 'password_reset', WRONG)).rejects.toMatchObject(
+      invalidIn(DAY),
+    );
+    for (const asked of [identity.codes.request, identity.codes.requestUnmailed]) {
+      await expect(asked.call(identity.codes, address, 'password_reset')).rejects.toMatchObject(
+        refusedIn(DAY),
+      );
+    }
+  });
+
+  it('answers the longer wait when the lockout outlasts the cap’s window', async () => {
+    const identity = capped(3, 300);
+    const { address } = await requested(identity);
+    await fail(identity, address, 'signup', 2);
+    await expect(identity.codes.verify(address, 'signup', WRONG)).rejects.toMatchObject(
+      invalidIn(LOCKOUT_SECONDS),
+    );
+    identity.clock.advance(120);
+    await expect(identity.codes.request(address, 'signup')).rejects.toMatchObject(
+      refusedIn(LOCKOUT_SECONDS - 120),
+    );
   });
 });

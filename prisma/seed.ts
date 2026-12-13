@@ -130,7 +130,9 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   ['admin_lockout_minutes', 15],
   ['makeup_choice_window_days', 7],
   ['otp_code_ttl_minutes', 10],
-  ['otp_max_attempts', 5],
+  // 002:T203 (SRS §3.14, DEC-135, Q4 (a)): 3 on a new database (was 5); a database already seeded
+  // keeps its row until an administrator changes it (F4).
+  ['otp_max_attempts', 3],
   ['otp_purge_after_hours', 24],
   ['onboarding_token_ttl_minutes', 15],
   ['session_access_ttl_minutes', 15],
@@ -344,6 +346,9 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   // 002:T194 (SRS §3.14, FR-AUTH-1, FR-AUTH-6, NFR-SEC-10; the owner's decision of 2026-12-03): no new
   // one-time code for an address and purpose sooner than this after the last one.
   ['otp_resend_wait_seconds', 120],
+  // 002:T203 (SRS §3.14, DEC-135, Q4 (a)): no new code for an address and purpose this long after
+  // its code's last attempt.
+  ['otp_lockout_minutes', 15],
 ];
 
 const MFA_SECRET_COLUMN = 'admin_users.mfa_secret_encrypted';

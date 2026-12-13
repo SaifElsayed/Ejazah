@@ -54,8 +54,12 @@ describe('the sign-up code', () => {
   it('goes to a new address and to an address in use alike, with the same answer', async () => {
     const fresh = uniqueEmail();
     const taken = (await emailAccount()).email;
-    await expect(identity.emailAuth.requestSignUpCode(fresh)).resolves.toEqual({ retryAfterSeconds: 120 });
-    await expect(identity.emailAuth.requestSignUpCode(taken)).resolves.toEqual({ retryAfterSeconds: 120 });
+    await expect(identity.emailAuth.requestSignUpCode(fresh)).resolves.toEqual({
+      retryAfterSeconds: 120,
+    });
+    await expect(identity.emailAuth.requestSignUpCode(taken)).resolves.toEqual({
+      retryAfterSeconds: 120,
+    });
     await vi.waitFor(() => expect(identity.mails()).toHaveLength(2));
     expect(codeMailedTo(identity.mails(), fresh)).toMatch(/^\d{6}$/);
     expect(codeMailedTo(identity.mails(), taken)).toMatch(/^\d{6}$/);
@@ -268,7 +272,9 @@ describe('the password reset request', () => {
     });
     for (const address of [account.email, uniqueEmail(), provider.email]) {
       hashers.codeHasher.hash.mockClear();
-      await expect(identity.emailAuth.requestPasswordReset(address)).resolves.toEqual({ retryAfterSeconds: 120 });
+      await expect(identity.emailAuth.requestPasswordReset(address)).resolves.toEqual({
+        retryAfterSeconds: 120,
+      });
       expect(hashers.codeHasher.hash, address).toHaveBeenCalledTimes(1);
       // T194: every address holds one code, so its waits are an account's; only an account's is mailed.
       await expect(rowsOf(database).codes(address), address).resolves.toHaveLength(1);
@@ -281,7 +287,9 @@ describe('the password reset request', () => {
     const hanging: EmailPort = { deliver: () => new Promise<void>(() => undefined) };
     const slow = buildIdentity(database, { email: hanging });
     const account = await emailAccount();
-    await expect(slow.emailAuth.requestPasswordReset(account.email)).resolves.toEqual({ retryAfterSeconds: 120 });
+    await expect(slow.emailAuth.requestPasswordReset(account.email)).resolves.toEqual({
+      retryAfterSeconds: 120,
+    });
     const failing: EmailPort = { deliver: () => Promise.reject(new Error('provider down')) };
     const broken = buildIdentity(database, { email: failing });
     // T194: another account, since the first one's next code waits.
@@ -388,7 +396,8 @@ describe('the code requests once the address’s failed codes are capped (T173)'
       settings: { rate_limit_failed_one_time_code: { limit, window_seconds: 86_400 } },
     });
 
-  it('a sign-up request answers the same and mails nothing once the address failed the setting’s count', async () => {
+  // T203 (SRS DEC-135): no longer silent: refused with the window's end, the same for every address.
+  it('a sign-up request is refused with the window’s end, and mails nothing, once the address failed the setting’s count', async () => {
     const capped = cappedAt(2);
     const address = uniqueEmail();
     for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -396,12 +405,15 @@ describe('the code requests once the address’s failed codes are capped (T173)'
         code: 'CODE_INVALID',
       });
     }
-    await expect(capped.emailAuth.requestSignUpCode(address)).resolves.toEqual({ retryAfterSeconds: 120 });
+    await expect(capped.emailAuth.requestSignUpCode(address)).rejects.toMatchObject({
+      code: 'RATE_LIMITED',
+      details: [{ path: 'retryAfterSeconds', code: '86400' }],
+    });
     expect(capped.mails().filter((mail) => mail.to === address)).toEqual([]);
     await expect(rowsOf(database).codes(address)).resolves.toEqual([]);
   });
 
-  it('a reset request answers the same and mails nothing once the account’s reset codes failed the setting’s count', async () => {
+  it('a reset request is refused with the window’s end, and mails nothing, once the account’s reset codes failed the setting’s count', async () => {
     const capped = cappedAt(2);
     const account = await emailAccount();
     for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -409,10 +421,15 @@ describe('the code requests once the address’s failed codes are capped (T173)'
         capped.emailAuth.resetPassword(account.email, '000000', 'a new long passphrase'),
       ).rejects.toMatchObject({ code: 'CODE_INVALID' });
     }
-    await expect(capped.emailAuth.requestPasswordReset(account.email)).resolves.toEqual({ retryAfterSeconds: 120 });
+    await expect(capped.emailAuth.requestPasswordReset(account.email)).rejects.toMatchObject({
+      code: 'RATE_LIMITED',
+      details: [{ path: 'retryAfterSeconds', code: '86400' }],
+    });
     expect(capped.mails().filter((mail) => mail.to === account.email)).toEqual([]);
     // The sign-up purpose of the same address is not capped.
-    await expect(capped.emailAuth.requestSignUpCode(account.email)).resolves.toEqual({ retryAfterSeconds: 120 });
+    await expect(capped.emailAuth.requestSignUpCode(account.email)).resolves.toEqual({
+      retryAfterSeconds: 120,
+    });
     expect(capped.mails().filter((mail) => mail.to === account.email)).toHaveLength(1);
   });
 });
@@ -452,8 +469,46 @@ describe('a second code request before the wait (T194)', () => {
     }
     identity.clock.advance(110);
     for (const address of addresses) {
-      await expect(identity.emailAuth.requestPasswordReset(address), address).resolves.toEqual({ retryAfterSeconds: 120 });
+      await expect(identity.emailAuth.requestPasswordReset(address), address).resolves.toEqual({
+        retryAfterSeconds: 120,
+      });
     }
   });
 });
 
+// T203 (SRS DEC-135; FR-AUTH-6 as amended): three wrong reset codes void the code and start the
+// 15-minute wait, answered with its seconds; an address with no account and a provider's address
+// get the same answers as an account's.
+describe('three wrong reset codes (T203)', () => {
+  it('answer the third with the wait, and refuse a new code until it ends, for every address alike', async () => {
+    const account = await emailAccount();
+    const provider = await createAccount(database, {
+      provider: { provider: 'google', subject: uniqueSubject() },
+    });
+    const addresses = [account.email, uniqueEmail(), provider.email];
+    for (const address of addresses) {
+      await identity.emailAuth.requestPasswordReset(address);
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        await expect(
+          identity.emailAuth.resetPassword(address, '000000', 'a new long passphrase'),
+        ).rejects.toMatchObject({ code: 'CODE_INVALID', details: undefined });
+      }
+      await expect(
+        identity.emailAuth.resetPassword(address, '000000', 'a new long passphrase'),
+        address,
+      ).rejects.toMatchObject({
+        code: 'CODE_INVALID',
+        details: [{ path: 'retryAfterSeconds', code: '900' }],
+      });
+    }
+    identity.clock.advance(120);
+    for (const address of addresses) {
+      await expect(identity.emailAuth.requestPasswordReset(address), address).rejects.toMatchObject(
+        {
+          code: 'RATE_LIMITED',
+          details: [{ path: 'retryAfterSeconds', code: '780' }],
+        },
+      );
+    }
+  });
+});

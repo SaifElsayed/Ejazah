@@ -480,7 +480,8 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     'count',
     'accounts',
     'One-time code attempts before it is void (count)',
-    5,
+    // 002:T203 (SRS DEC-135, Q4 (a)): was 5.
+    3,
   ),
   // 002:T194 (the owner's decision of 2026-12-03): no new code for an address and purpose before it.
   otp_resend_wait_seconds: whole(
@@ -489,6 +490,14 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     'accounts',
     'Wait between one-time codes (seconds)',
     120,
+  ),
+  // 002:T203 (SRS DEC-135, Q4 (a)): no new code for this long after a code's attempts run out.
+  otp_lockout_minutes: whole(
+    positiveWhole,
+    'minutes',
+    'accounts',
+    "Wait after a code's attempts run out (minutes)",
+    15,
   ),
   otp_purge_after_hours: whole(positiveWhole, 'hours', 'accounts', OPERATIONAL_SETTINGS_ROW, 24),
   onboarding_token_ttl_minutes: whole(

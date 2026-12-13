@@ -8,6 +8,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 
 import { addSeconds } from '@ijazah/time';
+import { secondsUntil } from '@ijazah/time/calendar';
 import pg from 'pg';
 import { z } from 'zod';
 
@@ -43,9 +44,11 @@ import { type SpecAccount, SpecRows } from './rows.repository.js';
 /** The seeded values the services read (prisma/seed.ts, data-model §4). */
 export const SEEDED_SETTINGS: Readonly<Record<string, unknown>> = {
   otp_code_ttl_minutes: 10,
-  otp_max_attempts: 5,
+  // T203 (SRS §3.14, DEC-135): 3 attempts (was 5), then the wait after them.
+  otp_max_attempts: 3,
   // T194 (SRS §3.14): the wait between one-time codes.
   otp_resend_wait_seconds: 120,
+  otp_lockout_minutes: 15,
   onboarding_token_ttl_minutes: 15,
   session_access_ttl_minutes: 15,
   session_refresh_ttl_days: 30,
@@ -140,6 +143,15 @@ export class ClockedRateLimitCounter implements RateLimitCounter {
 
   async count(key: string): Promise<number> {
     return this.#open(key)?.count ?? 0;
+  }
+
+  /** T203: the window's time left, as Redis's PTTL answers it (negative once it has ended). */
+  async remainingMilliseconds(key: string): Promise<number> {
+    const window = this.#open(key);
+    // Whole seconds, as the spec clock moves; the window is opened in whole seconds too.
+    return window === undefined
+      ? -2
+      : secondsUntil(window.endsAt.toISOString(), this.#now()) * 1_000;
   }
 
   #open(key: string): { count: number; readonly endsAt: Date } | undefined {

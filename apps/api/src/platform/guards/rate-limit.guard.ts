@@ -142,6 +142,11 @@ export function deriveRateLimitSubjectKey(encryptionKey: string): Buffer {
   return deriveSubkey(encryptionKey, RATE_LIMIT_SUBJECT_LABEL);
 }
 
+/** A cap read without counting (002:T203): open, or capped with the window's whole seconds left. */
+export type CapState =
+  | { readonly capped: false }
+  | { readonly capped: true; readonly retryAfterSeconds: number | undefined };
+
 /** What a limit's settings row must hold. */
 export const rateLimitSetting = z.object({
   limit: z.int().positive(),
@@ -317,12 +322,36 @@ export class RateLimiter {
    * that cannot read a count fails closed, as every declared limit does.
    */
   async isCapped(key: RateLimitKey, subject: RateLimitSubject): Promise<boolean> {
+    return (await this.#capRead(key, subject)).capped;
+  }
+
+  /**
+   * `isCapped`, and once capped the window's whole seconds left (002:T203; SRS DEC-135, Q4 (a):
+   * the cap shows when its window ends). Nothing is counted; the time is the counter key's PTTL,
+   * read only when capped and raced against the same timer as a refusal's, so a time that cannot
+   * be read leaves the cap capped with no time, never open.
+   */
+  async capState(key: RateLimitKey, subject: RateLimitSubject): Promise<CapState> {
+    const { capped, counterKey } = await this.#capRead(key, subject);
+    if (!capped) return { capped: false };
+    return {
+      capped: true,
+      retryAfterSeconds: await this.#retryAfterSeconds(this.#counter, counterKey),
+    };
+  }
+
+  /** The cap's count against its limit, read on every call; a counter that cannot count fails closed. */
+  async #capRead(
+    key: RateLimitKey,
+    subject: RateLimitSubject,
+  ): Promise<{ readonly capped: boolean; readonly counterKey: string }> {
     const digest = this.#subjectDigest(key, subject);
     const { limit } = await this.#settings.read(key, rateLimitSetting);
     if (this.#counter.count === undefined) {
       throw new Error(`Rate limit ${key}: the counter cannot read a count; nothing was answered.`);
     }
-    return (await this.#counter.count(`rate-limit:${key}:${digest}`)) >= limit;
+    const counterKey = `rate-limit:${key}:${digest}`;
+    return { capped: (await this.#counter.count(counterKey)) >= limit, counterKey };
   }
 
   /** The digest `subject` is counted under; a subject that names nothing is refused. */

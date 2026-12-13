@@ -381,9 +381,9 @@ describe('an identity without a verified email (FR-122)', () => {
       identity.onboarding.complete({ ...answers, onboardingToken }),
     ).rejects.toMatchObject({ code: 'VALIDATION_FAILED', details: [{ path: 'email' }] });
     const address = uniqueEmail();
-    await expect(
-      identity.onboarding.requestEmailCode(onboardingToken, address),
-    ).resolves.toEqual({ retryAfterSeconds: 120 });
+    await expect(identity.onboarding.requestEmailCode(onboardingToken, address)).resolves.toEqual({
+      retryAfterSeconds: 120,
+    });
     await vi.waitFor(() => expect(identity.mails().some((mail) => mail.to === address)).toBe(true));
     const code = codeMailedTo(identity.mails(), address);
     const wrong = code === '000000' ? '111111' : '000000';
@@ -456,7 +456,8 @@ describe('nothing before the account', () => {
 
 // R1a (002:T173; SRS §3.14, DEC-100): the onboarding's code is a sign-up code, capped with it.
 describe('an identity without a verified email, once the address’s sign-up codes are capped (T173)', () => {
-  it('answers the code request the same and mails nothing', async () => {
+  // T203 (SRS DEC-135): no longer silent: refused with the window's end, as for every address.
+  it('refuses the code request with the window’s end, and mails nothing', async () => {
     identity = buildIdentity(database, {
       settings: { rate_limit_failed_one_time_code: { limit: 2, window_seconds: 86_400 } },
     });
@@ -474,7 +475,10 @@ describe('an identity without a verified email, once the address’s sign-up cod
     }
     await expect(
       identity.onboarding.requestEmailCode(onboardingToken, address),
-    ).resolves.toEqual({ retryAfterSeconds: 120 });
+    ).rejects.toMatchObject({
+      code: 'RATE_LIMITED',
+      details: [{ path: 'retryAfterSeconds', code: '86400' }],
+    });
     expect(identity.mails().filter((mail) => mail.to === address)).toEqual([]);
   });
 });
@@ -496,4 +500,3 @@ describe('the onboarding code before the wait (T194)', () => {
     await expect(identity.emailAuth.requestSignUpCode(address)).rejects.toMatchObject(refused);
   });
 });
-
