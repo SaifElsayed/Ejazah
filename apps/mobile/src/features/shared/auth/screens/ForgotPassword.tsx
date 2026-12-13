@@ -1,20 +1,12 @@
 // T050 (FR-AUTH-6, ADR 0012 D1; decision 4): the forgotten password. The same answer, the same work
 // and the same timing for every address (the server's), so the screen moves on to the new password
-// whatever the address, saying only that a code came if the address has a password.
+// whatever the address, saying only that a code came if the address has a password. R1 T202
+// (FR-129 as amended): «الدخول بطريقة أخرى» is removed; the code's page is «رمز الاستعادة».
 import { emailAddress } from '@ijazah/contracts';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { View } from 'react-native';
 
-import {
-  ActionBar,
-  Banner,
-  Button,
-  Field,
-  Input,
-  PageIntro,
-  TextLink,
-} from '../../../../design/primitives';
+import { ActionBar, Banner, Button, Field, Input, PageIntro } from '../../../../design/primitives';
 import { useT } from '../../../../i18n';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { BackBar, StackScreen } from '../../screen';
@@ -59,12 +51,6 @@ export function ForgotPassword() {
             disabled={busy || email.trim() === ''}
             onPress={() => void send()}
           />
-          <View style={{ alignSelf: 'center' }}>
-            <TextLink
-              label={t('auth.forgotPassword.otherMethod')}
-              onPress={() => router.replace('/(auth)/welcome')}
-            />
-          </View>
         </ActionBar>
       }
     >

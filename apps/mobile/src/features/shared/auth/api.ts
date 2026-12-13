@@ -162,8 +162,18 @@ export function useAuthApi() {
         return api.auth.email.requestPasswordReset.mutate({ email });
       },
 
-      async resetPassword(email: string, code: string, newPassword: string): Promise<void> {
-        const session = await api.auth.email.resetPassword.mutate({ email, code, newPassword });
+      /**
+       * R1 T202 (SRS FR-AUTH-6 as amended): the code spent for a short-lived permit, the same
+       * answer for every address. The caller keeps the permit in memory only.
+       */
+      async verifyResetCode(email: string, code: string): Promise<string> {
+        const { resetToken } = await api.auth.email.verifyResetCode.mutate({ email, code });
+        return resetToken;
+      },
+
+      /** R1 T202: the permit used once with the new password; the session it answers is stored. */
+      async setNewPassword(resetToken: string, newPassword: string): Promise<void> {
+        const session = await api.auth.email.setNewPassword.mutate({ resetToken, newPassword });
         clearPendingEmail();
         await beginSession(sessions, session);
       },

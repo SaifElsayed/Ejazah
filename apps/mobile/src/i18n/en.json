@@ -181,10 +181,11 @@
     },
     "forgotPassword": {
       "lede": "We will send a code to your email so you can choose a new password.",
-      "otherMethod": "Sign in another way",
       "sendCode": "Send code",
-      "sentAny": "If the address is registered with a password, the code has been sent.",
       "title": "Forgot your password"
+    },
+    "newPassword": {
+      "lede": "Choose a new password for your account."
     },
     "otp": {
       "a11y": {
@@ -208,9 +209,14 @@
       "mismatch": "The passwords do not match",
       "weak": "This password is common and known. Choose another."
     },
+    "resetCode": {
+      "askNew": "Ask for a new code to change your password.",
+      "lede": "If {email} is registered with a password, the code has been sent.",
+      "title": "Recovery code",
+      "verify": "Verify"
+    },
     "resetPassword": {
       "code": "Verification code",
-      "lede": "We sent a code to {email}",
       "save": "Save password",
       "title": "New password"
     },

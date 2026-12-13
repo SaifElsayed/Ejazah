@@ -1,5 +1,6 @@
 // T051 (FR-AUTH-2 as ADR 0016 D1 rewrote it, FR-AUTH-12): the first step. One role per account,
-// chosen once with no switcher, so nothing is chosen for the person: «التالي» waits for a choice.
+// chosen once with no switcher. R1 T202 (FR-129 as amended): «طالب» is chosen first, so «التالي»
+// goes on with it unless the person takes the other card.
 import { Redirect, router } from 'expo-router';
 import { View } from 'react-native';
 
@@ -37,6 +38,9 @@ const ROLES = [
   hint: MessageKey;
 }[];
 
+/** The role the page opens on (R1 T202). */
+const FIRST_CHOICE = 'student';
+
 /** The two steps of the onboarding, as the step indicator names them. */
 export function useOnboardingSteps(): readonly string[] {
   const t = useT();
@@ -48,6 +52,7 @@ export function Role() {
   const draft = useDraft();
   const steps = useOnboardingSteps();
   if (draft === null) return <Redirect href="/(auth)/welcome" />;
+  const chosen = draft.role ?? FIRST_CHOICE;
   return (
     <StackScreen
       header={
@@ -63,8 +68,10 @@ export function Role() {
           <Button
             label={t('common.action.next')}
             layout="block"
-            disabled={draft.role === undefined}
-            onPress={() => router.push('/(auth)/profile')}
+            onPress={() => {
+              updateDraft({ role: chosen });
+              router.push('/(auth)/profile');
+            }}
           />
         </ActionBar>
       }
@@ -76,7 +83,7 @@ export function Role() {
         style={{ gap: tokens.space['3'] }}
       >
         {ROLES.map(({ role, icon, title, hint }) => {
-          const selected = draft.role === role;
+          const selected = chosen === role;
           return (
             <Choice
               key={role}

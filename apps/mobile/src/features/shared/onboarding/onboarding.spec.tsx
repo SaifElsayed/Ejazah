@@ -138,16 +138,28 @@ describe('Role', () => {
     );
   });
 
-  it('chooses nothing for the person: «التالي» waits for a role, then opens the profile', async () => {
+  // R1 T202 (FR-129 as amended): «طالب» is chosen first; the other card takes the choice.
+  it('chooses «طالب» first, and «التالي» opens the profile with the role chosen (T202)', async () => {
+    const card = (key: MessageKey) =>
+      screen.getByRole('radio', { name: new RegExp(`^${ar(key)}`) });
+    const next = () => screen.getByRole('button', { name: ar('common.action.next') });
     await renderIn('rtl', <Role />);
-    const next = screen.getByRole('button', { name: ar('common.action.next') });
-    expect(next.props['accessibilityState']).toMatchObject({ disabled: true });
-    await fireEvent.press(
-      screen.getByRole('radio', { name: new RegExp(`^${ar('onboarding.role.teacher')}`) }),
-    );
-    await fireEvent.press(screen.getByRole('button', { name: ar('common.action.next') }));
+    expect(card('onboarding.role.student').props['accessibilityState']).toMatchObject({
+      checked: true,
+    });
+    expect(card('onboarding.role.teacher').props['accessibilityState']).toMatchObject({
+      checked: false,
+    });
+    expect(next().props['accessibilityState']?.disabled).not.toBe(true);
+    await fireEvent.press(next());
+    expect(getDraft()?.role).toBe('student');
+    expect(mockNavigate).toHaveBeenLastCalledWith('/(auth)/profile');
+    await fireEvent.press(card('onboarding.role.teacher'));
+    expect(card('onboarding.role.student').props['accessibilityState']).toMatchObject({
+      checked: false,
+    });
+    await fireEvent.press(next());
     expect(getDraft()?.role).toBe('teacher');
-    expect(mockNavigate).toHaveBeenCalledWith('/(auth)/profile');
   });
 
   it('sends a person with no onboarding under way back to the welcome screen', async () => {

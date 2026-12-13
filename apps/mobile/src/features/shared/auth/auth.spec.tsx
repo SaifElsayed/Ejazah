@@ -18,6 +18,7 @@ import { Platform } from 'react-native';
 import {
   colour,
   inBothDirections,
+  liftedBy,
   nodesOf,
   renderIn,
   styleOf,
@@ -44,6 +45,23 @@ jest.mock('expo-router', () => ({
   },
   useLocalSearchParams: () => mockParams,
 }));
+
+// R1 T202: the device's secure store, kept in a map the specs read, so a reset permit written
+// anywhere on the device is seen.
+jest.mock('expo-secure-store', () => {
+  const kept = new Map<string, string>();
+  return {
+    kept,
+    AFTER_FIRST_UNLOCK: 0,
+    AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 0,
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => void kept.set(key, value),
+    getItemAsync: async (key: string) => kept.get(key) ?? null,
+    setItemAsync: async (key: string, value: string) => void kept.set(key, value),
+    deleteItemAsync: async (key: string) => void kept.delete(key),
+  };
+});
+const keptSecurely = jest.requireMock<{ kept: Map<string, string> }>('expo-secure-store').kept;
 
 const mockIdentity = jest.fn<(provider: string, nonce: string) => Promise<unknown>>();
 let mockDevEnabled = false;
@@ -412,6 +430,24 @@ describe('EmailSignIn', () => {
     },
   );
 
+  // R1 T202 (FR-129 as amended): the email sign-in page has no logo, and stays as it is when the
+  // keyboard opens: its action rises above the keyboard.
+  it('has no logo and lifts its action above the keyboard (T202)', async () => {
+    await inBothDirections(
+      () => <EmailSignIn />,
+      (_rendered, direction) => {
+        for (const key of ['common.brand.mark', 'common.brand.name'] as const) {
+          expect(
+            screen.queryByText(said(direction, key), { includeHiddenElements: true }),
+          ).toBeNull();
+        }
+      },
+    );
+    await renderIn('rtl', <EmailSignIn />);
+    const signIn = screen.getByRole('button', { name: ar('auth.emailSignIn.signIn') });
+    expect(await liftedBy(signIn, 300)).toBe(300);
+  });
+
   it('leads to the forgotten password and to a new account', async () => {
     await renderIn('rtl', <EmailSignIn />);
     await fireEvent.press(
@@ -723,7 +759,7 @@ describe('the one-time code’s wait and errors (T194, T203)', () => {
 });
 
 describe('ForgotPassword', () => {
-  it('sends the code with one answer for every address and opens the new password', async () => {
+  it('sends the code with one answer for every address and opens the recovery code', async () => {
     await inBothDirections(
       () => <ForgotPassword />,
       (_rendered, direction) => {
@@ -738,41 +774,189 @@ describe('ForgotPassword', () => {
       email: 'amal@example.com',
     });
   });
+
+  // R1 T202 (FR-129 as amended): «الدخول بطريقة أخرى» is removed.
+  it('offers no other way in (T202)', async () => {
+    await inBothDirections(
+      () => <ForgotPassword />,
+      (_rendered, direction) => {
+        expect(screen.queryAllByRole('link')).toHaveLength(0);
+        expect(screen.queryByText(/طريقة أخرى|another way/)).toBeNull();
+      },
+    );
+  });
 });
 
-describe('ResetPassword', () => {
-  beforeEach(() => setPendingEmail('amal@example.com'));
+// R1 T202 (SRS FR-AUTH-6 as amended; the owner's «ب» of 2026-12-13): the reset is two pages.
+// «رمز الاستعادة» sends `auth.email.verifyResetCode({ email, code })` and keeps the permit it
+// answers in memory only; «كلمة مرور جديدة» sends `auth.email.setNewPassword({ resetToken,
+// newPassword })`, which answers a session. `PASSWORD_WEAK` keeps the person and the permit on the
+// password page; `CODE_INVALID` there sends them back to ask for a new code. The one-call
+// `auth.email.resetPassword` is never called.
+describe('ResetPassword, in two pages (T202)', () => {
+  const NOW = new Date('2026-12-13T10:00:00.000Z');
+  const PERMIT = 'reset-permit-7f3a';
+  beforeEach(() => {
+    jest.useFakeTimers({ now: NOW, advanceTimers: true });
+    setPendingEmail('amal@example.com', undefined, addSeconds(NOW, 120));
+    keptSecurely.clear();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
 
-  const submit = async (code: string, password: string) => {
+  const verify = async (code: string, direction: 'rtl' | 'ltr' = 'rtl') => {
     await fireEvent.changeText(screen.getByTestId('otp-input'), code);
-    await fireEvent.changeText(screen.getByLabelText(ar('auth.field.newPassword')), password);
-    await fireEvent.changeText(screen.getByLabelText(ar('auth.field.confirmPassword')), password);
-    await fireEvent.press(screen.getByRole('button', { name: ar('auth.resetPassword.save') }));
+    await fireEvent.press(
+      screen.getByRole('button', { name: said(direction, 'auth.resetCode.verify') }),
+    );
   };
+  const save = async (password: string, direction: 'rtl' | 'ltr' = 'rtl') => {
+    await fireEvent.changeText(
+      await screen.findByLabelText(said(direction, 'auth.field.newPassword')),
+      password,
+    );
+    await fireEvent.changeText(
+      screen.getByLabelText(said(direction, 'auth.field.confirmPassword')),
+      password,
+    );
+    await fireEvent.press(
+      screen.getByRole('button', { name: said(direction, 'auth.resetPassword.save') }),
+    );
+  };
+  const permitted = () =>
+    mockApi.api.auth.email.verifyResetCode.mutate.mockResolvedValue({ resetToken: PERMIT });
 
-  it('saves the new password and signs in', async () => {
-    mockApi.api.auth.email.resetPassword.mutate.mockResolvedValue({
+  it('opens on «رمز الاستعادة»: the address, the code and «تحقق», no password yet', async () => {
+    await inBothDirections(
+      () => <ResetPassword />,
+      (_rendered, direction) => {
+        expect(screen.getByText(said(direction, 'auth.resetCode.title'))).toBeTruthy();
+        expect(
+          screen.getByText(said(direction, 'auth.resetCode.lede', { email: 'amal@example.com' })),
+        ).toBeTruthy();
+        expect(screen.getByTestId('otp-input')).toBeTruthy();
+        expect(
+          screen.getByRole('button', { name: said(direction, 'auth.resetCode.verify') }),
+        ).toBeTruthy();
+        expect(screen.queryByLabelText(said(direction, 'auth.field.newPassword'))).toBeNull();
+      },
+    );
+  });
+
+  it('spends a right code for a permit and opens «كلمة مرور جديدة»', async () => {
+    permitted();
+    await renderIn('rtl', <ResetPassword />);
+    await verify('123456');
+    expect(await screen.findByText(ar('auth.resetPassword.title'))).toBeTruthy();
+    expect(screen.getByText(ar('auth.newPassword.lede'))).toBeTruthy();
+    expect(screen.queryByTestId('otp-input')).toBeNull();
+    expect(mockApi.api.auth.email.verifyResetCode.mutate).toHaveBeenCalledWith({
+      email: 'amal@example.com',
+      code: '123456',
+    });
+  });
+
+  it('refuses a wrong code on the code page with «الرمز غير صحيح.»', async () => {
+    mockApi.api.auth.email.verifyResetCode.mutate.mockRejectedValue(apiError('CODE_INVALID'));
+    await renderIn('rtl', <ResetPassword />);
+    await verify('000000');
+    expect(await screen.findByText(ar('auth.code.wrong'))).toBeTruthy();
+    expect(screen.queryByLabelText(ar('auth.field.newPassword'))).toBeNull();
+  });
+
+  it('after the last attempt shows the wait and holds «تحقق» (T203)', async () => {
+    mockApi.api.auth.email.verifyResetCode.mutate.mockRejectedValue(
+      apiError('CODE_INVALID', [{ path: 'retryAfterSeconds', code: '900' }]),
+    );
+    await renderIn('rtl', <ResetPassword />);
+    await verify('000000');
+    expect(
+      await screen.findByText(ar('auth.code.waitNew', { time: formatCountdown(900, 'ar') })),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: ar('auth.resetCode.verify') }).props['accessibilityState'],
+    ).toMatchObject({ disabled: true });
+  });
+
+  it('saves the new password with the permit and signs in, never the one-call reset', async () => {
+    permitted();
+    mockApi.api.auth.email.setNewPassword.mutate.mockResolvedValue({
       ...tokens,
       landing: 'student_home',
     });
     await renderIn('rtl', <ResetPassword />);
-    await submit('123456', 'a new long secret');
+    await verify('123456');
+    await save('a new long secret');
     await waitFor(() => expect(getSession()).toEqual({ kind: 'restoring' }));
-    expect(mockApi.api.auth.email.resetPassword.mutate).toHaveBeenCalledWith({
-      email: 'amal@example.com',
-      code: '123456',
+    expect(mockApi.api.auth.email.setNewPassword.mutate).toHaveBeenCalledWith({
+      resetToken: PERMIT,
       newPassword: 'a new long secret',
     });
+    expect(mockApi.api.auth.email.resetPassword.mutate).not.toHaveBeenCalled();
+    expect(mockApi.sessions.current()).toEqual(tokens);
+    expect(getPendingEmail()).toBeNull();
   });
 
-  it('says a wrong code and a breached password where each belongs', async () => {
-    mockApi.api.auth.email.resetPassword.mutate.mockRejectedValueOnce(apiError('CODE_INVALID'));
+  it('keeps the person and the permit on the password page for PASSWORD_WEAK', async () => {
+    permitted();
+    mockApi.api.auth.email.setNewPassword.mutate
+      .mockRejectedValueOnce(apiError('PASSWORD_WEAK'))
+      .mockResolvedValueOnce({ ...tokens, landing: 'student_home' });
     await renderIn('rtl', <ResetPassword />);
-    await submit('000000', 'a new long secret');
-    expect(await screen.findByText(ar('auth.code.wrong'))).toBeTruthy();
-    mockApi.api.auth.email.resetPassword.mutate.mockRejectedValueOnce(apiError('PASSWORD_WEAK'));
-    await submit('123456', 'password1');
+    await verify('123456');
+    await save('password1');
     expect(await screen.findByText(ar('auth.password.weak'))).toBeTruthy();
+    expect(screen.getByLabelText(ar('auth.field.newPassword'))).toBeTruthy();
     expect(getSession()).toEqual({ kind: 'signed-out' });
+    await save('a new long secret');
+    await waitFor(() => expect(getSession()).toEqual({ kind: 'restoring' }));
+    expect(mockApi.api.auth.email.setNewPassword.mutate.mock.calls).toEqual([
+      [{ resetToken: PERMIT, newPassword: 'password1' }],
+      [{ resetToken: PERMIT, newPassword: 'a new long secret' }],
+    ]);
+    expect(mockApi.api.auth.email.verifyResetCode.mutate).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends the person back to ask for a new code when the permit is refused (CODE_INVALID)', async () => {
+    permitted();
+    mockApi.api.auth.email.setNewPassword.mutate.mockRejectedValue(apiError('CODE_INVALID'));
+    await inBothDirections(
+      () => <ResetPassword />,
+      async (_rendered, direction) => {
+        await verify('123456', direction);
+        await save('a new long secret', direction);
+        expect(await screen.findByText(said(direction, 'auth.resetCode.askNew'))).toBeTruthy();
+        expect(screen.getByText(said(direction, 'auth.resetCode.title'))).toBeTruthy();
+        expect(screen.queryByLabelText(said(direction, 'auth.field.newPassword'))).toBeNull();
+      },
+    );
+    expect(getSession()).toEqual({ kind: 'signed-out' });
+  });
+
+  it('keeps the permit in memory only: no store, no route, no pending address holds it', async () => {
+    permitted();
+    await renderIn('rtl', <ResetPassword />);
+    await verify('123456');
+    await screen.findByLabelText(ar('auth.field.newPassword'));
+    expect([...keptSecurely.values()]).not.toContain(PERMIT);
+    expect(mockApi.sessions.current()).toBeNull();
+    expect(JSON.stringify(mockNavigate.mock.calls)).not.toContain(PERMIT);
+    expect(JSON.stringify(getPendingEmail())).not.toContain(PERMIT);
+  });
+
+  it('asks for a new code from the code page, counting the wait from its answer (T194)', async () => {
+    setPendingEmail('amal@example.com', undefined, addSeconds(NOW, 0));
+    mockApi.api.auth.email.requestPasswordReset.mutate.mockResolvedValue({
+      retryAfterSeconds: 110,
+    });
+    await renderIn('rtl', <ResetPassword />);
+    await fireEvent.press(screen.getByRole('link', { name: ar('auth.otp.resend') }));
+    expect(
+      await screen.findByText(ar('auth.otp.resendIn', { time: formatCountdown(110, 'ar') })),
+    ).toBeTruthy();
+    expect(mockApi.api.auth.email.requestPasswordReset.mutate).toHaveBeenCalledWith({
+      email: 'amal@example.com',
+    });
   });
 });
