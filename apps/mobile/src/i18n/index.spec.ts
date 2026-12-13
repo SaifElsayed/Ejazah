@@ -18,6 +18,7 @@ import {
   translate,
   useFollowDeviceLanguage,
   useLocale,
+  useStoreDeviceLanguage,
   useT,
 } from './index';
 import { unmarked } from '../design/primitives/__tests__/harness';
@@ -242,7 +243,9 @@ describe('the words of the new look (T200)', () => {
 
 /** The Arabic template of `key` as the catalogue holds it. */
 function translateRaw(key: MessageKey): string {
-  return key.split('.').reduce<unknown>((node, part) => (node as Record<string, unknown>)[part], ar) as string;
+  return key
+    .split('.')
+    .reduce<unknown>((node, part) => (node as Record<string, unknown>)[part], ar) as string;
 }
 
 describe('the active locale', () => {
@@ -395,5 +398,82 @@ describe('«لغة الجهاز» (T201)', () => {
     phone.language = 'en';
     await rerender({});
     expect(result.current).toBe('ar');
+  });
+});
+
+// R1 T201's follow-up (FR-131 as amended, "stored on the account"; lane A4's Q2, settled by the
+// integration): under «لغة الجهاز», the language the app opens in is written to the account when it
+// differs from the account's, at launch or when the phone's language changes. A refusal is ignored
+// quietly and the same write is never sent again by itself (while a deletion is pending the server
+// refuses it, `held`, and nothing is sent until it is settled), so it never loops.
+describe('useStoreDeviceLanguage: the device language on the account (R1 T201)', () => {
+  type Props = { stored: 'ar' | 'en' | undefined; held: boolean };
+
+  async function mount(initialProps: Props, write = jest.fn(async (_locale: string) => undefined)) {
+    const hook = await renderHook(
+      ({ stored, held }: Props) => {
+        useFollowDeviceLanguage();
+        useStoreDeviceLanguage(stored, held, (locale) => write(locale));
+      },
+      { initialProps },
+    );
+    return { hook, write };
+  }
+
+  beforeEach(() => {
+    phone.language = 'en';
+    chooseLanguage('device');
+  });
+
+  it("writes the phone's language at launch when the account holds another", async () => {
+    const { write } = await mount({ stored: 'ar', held: false });
+    await act(async () => undefined);
+    expect(write.mock.calls).toEqual([['en']]);
+  });
+
+  it('writes nothing when the account already holds it, nor while signed out', async () => {
+    const { write, hook } = await mount({ stored: 'en', held: false });
+    await act(async () => undefined);
+    await hook.rerender({ stored: undefined, held: false });
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it('writes nothing under «العربية» or «English», which the choice itself stored', async () => {
+    chooseLanguage('ar');
+    const { write } = await mount({ stored: 'en', held: false });
+    await act(async () => undefined);
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it("writes the phone's new language when it changes", async () => {
+    const { write, hook } = await mount({ stored: 'en', held: false });
+    await act(async () => undefined);
+    expect(write).not.toHaveBeenCalled();
+    phone.language = 'ar';
+    await hook.rerender({ stored: 'en', held: false });
+    await act(async () => undefined);
+    expect(write.mock.calls).toEqual([['ar']]);
+  });
+
+  it('sends nothing while held, and writes once it is settled', async () => {
+    const { write, hook } = await mount({ stored: 'ar', held: true });
+    await act(async () => undefined);
+    expect(write).not.toHaveBeenCalled();
+    await hook.rerender({ stored: 'ar', held: false });
+    await act(async () => undefined);
+    expect(write.mock.calls).toEqual([['en']]);
+  });
+
+  it('ignores a refusal quietly and never sends the same write again by itself', async () => {
+    const write = jest.fn(async (_locale: string): Promise<undefined> => {
+      throw new Error('ACCOUNT_RESTRICTED');
+    });
+    const { hook } = await mount({ stored: 'ar', held: false }, write);
+    await act(async () => undefined);
+    for (let again = 0; again < 5; again += 1) {
+      await hook.rerender({ stored: 'ar', held: false });
+      await act(async () => undefined);
+    }
+    expect(write).toHaveBeenCalledTimes(1);
   });
 });

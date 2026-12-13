@@ -17,7 +17,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import * as Sentry from '@sentry/react-native';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
-import { focusManager, onlineManager, useQueryClient } from '@tanstack/react-query';
+import { focusManager, onlineManager, QueryClient, useQueryClient } from '@tanstack/react-query';
 import { DefaultTheme, router } from 'expo-router';
 import { renderRouter, type RenderRouterResult } from 'expo-router/testing-library';
 import {
@@ -53,6 +53,7 @@ import {
   updateApplication,
 } from '../features/teacher/application/draft';
 import { chooseLanguage, type MessageKey, setLocale, translate } from '../i18n';
+import { ME_QUERY_KEY } from '../lib/account';
 import { formatFullDate } from '../lib/formatters';
 import { setReportingRoute, setReportingUser } from '../lib/reporting';
 import { setSession } from '../lib/session';
@@ -1214,5 +1215,89 @@ describe('the landing of a deletion’s grace (R1 T206)', () => {
     setSession({ kind: 'restoring' });
     await renderRouter(routes, { initialUrl: '/(student)/(tabs)' });
     expect(await screen.findByText(title())).toBeTruthy();
+  });
+});
+
+// R1 T201's follow-up (FR-131 as amended): under «لغة الجهاز», the language the app opens in is
+// written to the account (`account.setLanguage`) when it differs from the account's, once, quietly
+// on a refusal; nothing is sent while a deletion is pending, which the server refuses it for. The
+// test run's phone is in English (expo-localization's en-US).
+describe('the device language on the account (R1 T201)', () => {
+  beforeEach(() => {
+    chooseLanguage('device');
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it("writes the phone's language to an account that holds another, then reads the account again", async () => {
+    mockApi.account.me.query.mockResolvedValue(
+      account('student_home', { preferredLanguage: 'ar' }),
+    );
+    let stored: (value: undefined) => void = () => undefined;
+    mockApi.account.setLanguage.mutate.mockReturnValue(
+      new Promise<undefined>((resolve) => {
+        stored = resolve;
+      }),
+    );
+    setSession({ kind: 'restoring' });
+    await renderRouter(routes, { initialUrl: '/(student)/(tabs)' });
+    await waitFor(() =>
+      expect(mockApi.account.setLanguage.mutate).toHaveBeenCalledWith({ language: 'en' }),
+    );
+    // Once the write is answered, the account is read again; the write is not sent again.
+    const reread = jest.spyOn(QueryClient.prototype, 'invalidateQueries');
+    await act(async () => undefined);
+    expect(reread).not.toHaveBeenCalled();
+    mockApi.account.me.query.mockResolvedValue(
+      account('student_home', { preferredLanguage: 'en' }),
+    );
+    await act(async () => stored(undefined));
+    await waitFor(() => expect(reread).toHaveBeenCalledWith({ queryKey: ME_QUERY_KEY }));
+    expect(mockApi.account.setLanguage.mutate).toHaveBeenCalledTimes(1);
+  });
+
+  it('writes nothing for an account that already holds it, nor under «العربية»', async () => {
+    mockApi.account.me.query.mockResolvedValue(
+      account('student_home', { preferredLanguage: 'en' }),
+    );
+    setSession({ kind: 'restoring' });
+    await renderRouter(routes, { initialUrl: '/(student)/(tabs)' });
+    expect(
+      await screen.findByRole('tab', { name: translate('en', 'student.tabs.home') }),
+    ).toBeTruthy();
+    expect(mockApi.account.setLanguage.mutate).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing while a deletion is pending, and ignores a refusal quietly', async () => {
+    mockApi.account.me.query.mockResolvedValue(
+      account('student_home', {
+        preferredLanguage: 'ar',
+        pending: { deletion: { erasesAt: '2027-01-11T10:00:00.000Z' } },
+      }),
+    );
+    setSession({ kind: 'restoring' });
+    await renderRouter(routes, { initialUrl: '/(student)/(tabs)' });
+    expect(
+      await screen.findByRole('button', {
+        name: translate('en', 'account.deletionPending.cancel'),
+      }),
+    ).toBeTruthy();
+    expect(mockApi.account.setLanguage.mutate).not.toHaveBeenCalled();
+    mockApi.account.setLanguage.mutate.mockRejectedValue(
+      apiError('ACCOUNT_RESTRICTED', [{ path: 'deletion', code: 'pending' }]),
+    );
+    mockApi.account.me.query.mockResolvedValue(
+      account('student_home', { preferredLanguage: 'ar' }),
+    );
+    await fireEvent.press(
+      screen.getByRole('button', { name: translate('en', 'account.deletionPending.cancel') }),
+    );
+    await waitFor(() => expect(mockApi.account.setLanguage.mutate).toHaveBeenCalledTimes(1));
+    expect(mockApi.account.setLanguage.mutate).toHaveBeenCalledWith({ language: 'en' });
+    // The refusal reads nothing again by itself: no second write.
+    await act(async () => undefined);
+    expect(mockApi.account.setLanguage.mutate).toHaveBeenCalledTimes(1);
   });
 });

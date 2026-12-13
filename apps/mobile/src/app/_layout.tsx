@@ -85,7 +85,7 @@ import { clearDraft as clearOnboardingDraft } from '../features/shared/onboardin
 import { TestModeStrip } from '../features/shared/test-mode';
 import { UpdateRequired } from '../features/shared/update';
 import { clearApplication } from '../features/teacher/application/draft';
-import { useT } from '../i18n';
+import { useStoreDeviceLanguage, useT } from '../i18n';
 import { DeletionPending } from '../features/shared/deletion/pending';
 import { heldBy, ME_QUERY_KEY, useMe } from '../lib/account';
 import { ApiProvider, useApi, useUpdateRequired } from '../lib/api';
@@ -265,7 +265,11 @@ function useRestoreSession(): void {
   }, [sessions]);
 }
 
-/** Lands a session by `account.me`, and reports the device's zone once per launch (T052). */
+/**
+ * Lands a session by `account.me`, reports the device's zone once per launch (T052) and, under
+ * «لغة الجهاز», writes the language the app opens in to the account (R1 T201's follow-up), neither
+ * while a deletion is pending.
+ */
 function useLanding() {
   const session = useSession();
   const me = useMe();
@@ -295,6 +299,15 @@ function useLanding() {
       .then(() => queries.invalidateQueries({ queryKey: ME_QUERY_KEY }))
       .catch(() => undefined);
   }, [account, session.kind, client, queries]);
+
+  useStoreDeviceLanguage(
+    session.kind === 'signed-out' ? undefined : account?.preferredLanguage,
+    account !== undefined && heldBy(account) !== null,
+    (language) =>
+      client.api.account.setLanguage
+        .mutate({ language })
+        .then(() => queries.invalidateQueries({ queryKey: ME_QUERY_KEY })),
+  );
 
   return me;
 }

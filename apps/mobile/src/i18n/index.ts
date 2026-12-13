@@ -33,7 +33,7 @@
 import { getLocales, useLocales } from 'expo-localization';
 import * as SecureStore from 'expo-secure-store';
 import { IntlMessageFormat } from 'intl-messageformat';
-import { useCallback, useEffect, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 
 import { ensurePluralRules } from '../lib/plural-rules';
 import ar from './ar.json';
@@ -163,6 +163,30 @@ export function useFollowDeviceLanguage(): void {
   useEffect(() => followDeviceLanguage(language), [language]);
 }
 
+/**
+ * R1 T201's follow-up (FR-131 as amended, "stored on the account"): under «لغة الجهاز», writes the
+ * language the app opens in to the account (`write`, the root's `account.setLanguage`) when it
+ * differs from the account's (`stored`, `account.me`'s; undefined while signed out), at launch and
+ * when the phone's language changes. Nothing is sent while `held` (a pending deletion, which the
+ * server refuses it for); a refusal is ignored quietly. The write is sent again only when one of its
+ * values changes (the account's language, the phone's, the choice, `held`), never by a new render
+ * or a new `write` function, so a refusal never loops.
+ */
+export function useStoreDeviceLanguage(
+  stored: Locale | undefined,
+  held: boolean,
+  write: (locale: Locale) => Promise<unknown>,
+): void {
+  const locale = useLocale();
+  const chosen = useLanguageChoice();
+  const writer = useRef(write);
+  writer.current = write;
+  useEffect(() => {
+    if (stored === undefined || held || chosen !== 'device' || locale === stored) return;
+    void writer.current(locale).catch(() => undefined);
+  }, [stored, held, chosen, locale]);
+}
+
 /** The person's choice on «اللغة», re-rendering on a change. */
 export function useLanguageChoice(): LanguageChoice {
   return useSyncExternalStore(subscribeToChoice, getLanguageChoice, getLanguageChoice);
@@ -275,4 +299,3 @@ export function useT(): (key: MessageKey, values?: MessageValues) => string {
     [locale],
   );
 }
-
