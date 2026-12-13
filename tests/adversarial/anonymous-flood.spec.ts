@@ -99,7 +99,8 @@ const identity = overriding<IdentityServices>(unusedIdentityServices, {
     signIn: async () => {
       throw new DomainError('SIGN_IN_FAILED');
     },
-    requestSignUpCode: async () => undefined,
+    // R1 T194: the code requests answer the wait the phone counts down (Saif r1 on #172, Major 1).
+    requestSignUpCode: async () => ({ retryAfterSeconds: 120 }),
   }),
 });
 
