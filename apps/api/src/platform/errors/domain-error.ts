@@ -53,6 +53,8 @@ export const errorCodes = {
   // Phase 1 (T018). The restricted standing travels as `details: [{ path: 'accountStatus', code }]`.
   ACCOUNT_RESTRICTED: { status: 403, message: 'This account is restricted.' },
   // The method travels as `details: [{ path: 'email', code: 'google' | 'apple' | 'email' }]`.
+  // R1 T207 (SRS DEC-138; the owner's Q3 (a) of 2026-12-13): no longer thrown, since no answer names
+  // a method; kept because the phone builds already out (`OnboardProfile.tsx`) still read it.
   EMAIL_IN_USE_BY_OTHER_METHOD: {
     status: 409,
     message: 'This email is already used with another sign-in method.',

@@ -35,6 +35,15 @@
 // `password_reset`, and carries the address the right code was sent for as an email identity.
 // `complete` refuses a token that carries a purpose, and `readResetPermit` reads only one that
 // carries the reset's, so neither passes as the other. Its `jti` is claimed by `email-auth`.
+//
+// R1 T207 (SRS DEC-138; FR-AUTH-1 as amended; the owner's Q2 and Q3 (a) of 2026-12-13): no answer
+// names a sign-in method. The email step of an identity with no verified address asks, for an
+// address in use, through `requestUnmailed`, so its answer, waits, row and work are any address's
+// (T194), and the address is mailed once, after the request and never awaited, that it already has
+// an account (`renderAccountExistsMail`, as the email sign-up mails it); nobody holds the code, so
+// `complete` answers CODE_INVALID as for any wrong code. `complete` on an address an account holds
+// (one that gained it after the code or the provider's sign-in) answers ONBOARDING_TOKEN_INVALID
+// with no detail, the phone's «ابدأ من جديد». Each is logged by the account's id and its reason only.
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 
 import {
@@ -59,11 +68,18 @@ import { DomainError } from '../../platform/errors/domain-error.js';
 import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import { generateSecretToken } from '../../platform/guards/identifiers.js';
 import type { Logger } from '../../platform/logging/logger.js';
+import type { EmailPort } from '../../platform/ports/email/email.port.js';
 import type { SingleUseMarks } from '../../platform/redis/single-use-marks.js';
 import { TERMS_VERSION_SETTING } from '../../platform/settings/keys.js';
 import { BannedIdentifiers } from './banned-identifiers.js';
 import { AccountsRepository } from './identity.repository.js';
-import { type CodeTurn, normalizeEmail, type OneTimeCodes } from './one-time-codes.js';
+import { renderAccountExistsMail } from './mail/account-mail.js';
+import {
+  type CodeTurn,
+  normalizeEmail,
+  type OneTimeCodes,
+  type WarningLog,
+} from './one-time-codes.js';
 import type {
   IdentityDependencies,
   Landing,
@@ -139,10 +155,19 @@ export interface OnboardingDependencies extends IdentityDependencies {
   readonly cipher: Pick<ColumnCipher, 'encrypt' | 'decrypt'>;
   readonly marks: SingleUseMarks;
   readonly sessions: Pick<SessionService, 'issue'>;
-  readonly codes: Pick<OneTimeCodes, 'request' | 'verify'>;
+  readonly codes: Pick<OneTimeCodes, 'request' | 'requestUnmailed' | 'verify'>;
+  /** R1 T207: the mail to an address in use that the email step was asked for. */
+  readonly email: EmailPort;
+  /** R1 T207: an address in use met at the email step, by the account's id; a mail's failure. */
+  readonly log: WarningLog & Pick<Logger, 'info'>;
+  /** R1 T207: the support address that mail names, when the process has one. */
+  readonly supportEmail?: string | undefined;
 }
 
 const invalidToken = () => new DomainError('ONBOARDING_TOKEN_INVALID');
+
+/** R1 T207: the reason an address in use is logged by, at the email step and at `complete`. */
+const ADDRESS_IN_USE = 'onboarding_address_in_use';
 
 const invalidField = (path: string, code: string) =>
   new DomainError('VALIDATION_FAILED', undefined, { details: [{ path, code }] });
@@ -199,11 +224,24 @@ export class OnboardingService {
     return { jti: opened.jti, expiresAt: opened.expiresAt, email: opened.identity.email };
   }
 
-  /** Sends a code to `email` for an identity whose provider gave no verified email (FR-122). */
+  /**
+   * Sends a code to `email` for an identity whose provider gave no verified email (FR-122); the
+   * same answer for every address (R1 T207: an address in use is mailed that it has an account).
+   */
   async requestEmailCode(onboardingToken: string, email: string): Promise<CodeTurn> {
     const { identity } = this.#read(onboardingToken);
     if (verifiedEmailOf(identity) !== null) throw invalidField('onboardingToken', 'email_verified');
-    return this.#dependencies.codes.request(normalizeEmail(email), 'signup');
+    const address = normalizeEmail(email);
+    const { codes } = this.#dependencies;
+    const owner = await this.#accounts.findByEmail(address);
+    if (owner === null) return codes.request(address, 'signup');
+    const turn = await codes.requestUnmailed(address, 'signup');
+    this.#dependencies.log.info(
+      { userId: owner.userId, reason: ADDRESS_IN_USE },
+      'An onboarding email step on an address in use went on without a code',
+    );
+    this.#mailAccountExists(address);
+    return turn;
   }
 
   /** Writes the account and its first session in one transaction (FR-125). */
@@ -236,9 +274,8 @@ export class OnboardingService {
     });
     const owner = await this.#accounts.findByEmail(email);
     if (owner !== null) {
-      throw new DomainError('EMAIL_IN_USE_BY_OTHER_METHOD', undefined, {
-        details: [{ path: 'email', code: owner.method }],
-      });
+      log?.info({ userId: owner.userId, reason: ADDRESS_IN_USE }, 'An onboarding was refused');
+      throw markRefusalLogged(invalidToken());
     }
     const grant =
       identity.kind === 'provider' && identity.grant !== undefined
@@ -287,6 +324,18 @@ export class OnboardingService {
       await this.#dependencies.marks.take('onboarding', jti);
       throw error;
     }
+  }
+
+  /** R1 T207: the account's mail, never awaited: a failure is logged, never answered. */
+  #mailAccountExists(address: string): void {
+    const { email, log, supportEmail } = this.#dependencies;
+    const mail = { to: address, ...renderAccountExistsMail(supportEmail) };
+    void email.deliver(mail).catch((error: unknown) => {
+      log.warn(
+        { err: error instanceof Error ? error.name : 'unknown', kind: 'account_exists' },
+        'An account mail could not be delivered',
+      );
+    });
   }
 
   /**

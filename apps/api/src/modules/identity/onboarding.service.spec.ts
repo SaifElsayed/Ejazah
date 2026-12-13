@@ -283,12 +283,41 @@ describe('complete', () => {
     }
   });
 
-  it('refuses the account when its address came to belong to another meanwhile', async () => {
-    const { onboardingToken, email } = await providerToken('google');
-    await createAccount(database, { email: email ?? '' });
-    await expect(
-      identity.onboarding.complete({ ...answers, onboardingToken }),
-    ).rejects.toMatchObject({ code: 'EMAIL_IN_USE_BY_OTHER_METHOD' });
+  // R1 T207 (the owner's Q3 (a) of 2026-12-13; SRS DEC-138, FR-AUTH-1 as amended): an address that
+  // came to belong to an account meanwhile is answered ONBOARDING_TOKEN_INVALID, naming no method,
+  // whatever way that account signs in, and nothing is written.
+  it.each(['password', 'google', 'apple'] as const)(
+    'refuses the account when its address came to belong to another (%s) meanwhile, naming no method',
+    async (owner) => {
+      const { onboardingToken, email } = await providerToken('google');
+      const account = await createAccount(database, {
+        email: email ?? '',
+        ...(owner === 'password'
+          ? { passwordHash: 'a stored hash' }
+          : { provider: { provider: owner, subject: uniqueSubject() } }),
+      });
+      const refusal = await identity.onboarding
+        .complete({ ...answers, onboardingToken })
+        .catch((error: unknown) => error);
+      expect(refusal).toMatchObject({
+        code: 'ONBOARDING_TOKEN_INVALID',
+        message: 'Start the sign-in again.',
+      });
+      expect(JSON.stringify(refusal)).not.toMatch(/google|apple|"email"|details/);
+      await expect(rowsOf(database).userByEmail(account.email)).resolves.toMatchObject({
+        id: account.userId,
+      });
+    },
+  );
+
+  it('refuses an email identity whose address gained an account after its code, naming no method', async () => {
+    const { onboardingToken, email } = await emailToken();
+    await createAccount(database, { email });
+    const refusal = await identity.onboarding
+      .complete({ ...answers, onboardingToken, password: 'correct horse battery' })
+      .catch((error: unknown) => error);
+    expect(refusal).toMatchObject({ code: 'ONBOARDING_TOKEN_INVALID' });
+    expect(JSON.stringify(refusal)).not.toMatch(/google|apple|"email"|details/);
   });
 });
 
@@ -504,6 +533,58 @@ describe('an identity without a verified email (FR-122)', () => {
     });
   });
 
+  // R1 T207 (the owner's Q2 of 2026-12-13; SRS DEC-138, FR-AUTH-1 as amended): an address in use
+  // asks through `requestUnmailed`, as the email sign-up does, so its answer, waits and work are any
+  // address's, and the address is mailed once that it already has an account, with no code.
+  it.each(['password', 'google', 'apple'] as const)(
+    'mails an address in use (%s) once that it already has an account, with no code, and creates nothing',
+    async (owner) => {
+      const { onboardingToken } = await providerToken('apple', { email: null, emailVerified: false });
+      const account = await createAccount(database, {
+        ...(owner === 'password'
+          ? { passwordHash: 'a stored hash' }
+          : { provider: { provider: owner, subject: uniqueSubject() } }),
+      });
+      await expect(
+        identity.onboarding.requestEmailCode(onboardingToken, account.email),
+      ).resolves.toEqual({ retryAfterSeconds: 120 });
+      await vi.waitFor(() =>
+        expect(identity.mails().filter((mail) => mail.to === account.email)).toHaveLength(1),
+      );
+      const [mail] = identity.mails().filter((sent) => sent.to === account.email);
+      expect(mail?.subject).toContain('لديك حساب');
+      expect(mail?.subject).toContain('You already have an account');
+      const text = mail?.text ?? '';
+      expect(text).not.toMatch(/\b\d{6}\b/);
+      expect(text).toContain('نسيت كلمة المرور؟');
+      expect(text).toContain('support@ijazah.invalid');
+      expect(identity.infos).toContainEqual({
+        userId: account.userId,
+        reason: 'onboarding_address_in_use',
+      });
+
+      // Nobody holds a code: any code answers as a wrong one, and nothing is created.
+      await expect(
+        identity.onboarding.complete({
+          ...answers,
+          onboardingToken,
+          email: account.email,
+          emailCode: '000000',
+        }),
+      ).rejects.toMatchObject({ code: 'CODE_INVALID' });
+      // A second request before the wait is refused as any address's, and mails nothing more.
+      identity.clock.advance(30);
+      await expect(
+        identity.onboarding.requestEmailCode(onboardingToken, account.email),
+      ).rejects.toMatchObject({ code: 'RATE_LIMITED' });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(identity.mails().filter((sent) => sent.to === account.email)).toHaveLength(1);
+      await expect(rowsOf(database).userByEmail(account.email)).resolves.toMatchObject({
+        id: account.userId,
+      });
+    },
+  );
+
   it('refuses an email and a code for an identity whose address is already verified', async () => {
     const { onboardingToken } = await providerToken('google');
     await expect(
@@ -540,6 +621,8 @@ describe('nothing before the account', () => {
       marks: identity.marks,
       sessions: failingSessions,
       codes: identity.codes,
+      email: identity.email,
+      log: { warn: () => undefined, info: () => undefined },
     });
     await expect(failing.complete({ ...answers, onboardingToken })).rejects.toThrow(
       'the session could not be written',

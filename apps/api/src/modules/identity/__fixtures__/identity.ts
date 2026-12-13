@@ -320,7 +320,17 @@ export function buildIdentity(
     failedCodes,
     ...(overrides.codeHasher === undefined ? {} : { hasher: overrides.codeHasher }),
   });
-  const onboarding = new OnboardingService({ ...base, cipher, marks, sessions, codes });
+  // R1 T207: the account mail of an address in use at the email step, as the sign-up sends it.
+  const onboarding = new OnboardingService({
+    ...base,
+    cipher,
+    marks,
+    sessions,
+    codes,
+    email,
+    log,
+    supportEmail,
+  });
   const signIn = new SignInService({
     ...base,
     marks,

@@ -262,7 +262,17 @@ export function createIdentityServices({
     log,
     failedCodes: failedCodes ?? UNBOUND_FAILED_CODE_CAP,
   });
-  const onboarding = new OnboardingService({ ...base, cipher, marks, sessions, codes });
+  // R1 T207: the account mail of an address in use at the email step, as the sign-up sends it.
+  const onboarding = new OnboardingService({
+    ...base,
+    cipher,
+    marks,
+    sessions,
+    codes,
+    email,
+    log,
+    supportEmail,
+  });
   return {
     sessions,
     // R1 T207: the account mails of an address in use, and the link's lines by ids.
