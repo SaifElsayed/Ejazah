@@ -29,9 +29,19 @@
 // the rest the checkout charges (`shareLeft`, `checkout.service.ts:206`); no line when it is 0 (free)
 // or null (unknown), the total as served. A recitation offer (`monthCount` null) says under its rows
 // «هذا الشهر الأول، ويتجدد كل شهر بسعره وقتها.».
+// 006:T050's R2 frames (the owner's «موافق» on the second review, 2026-12-13): each part drawn to its
+// frame, from served data only. The offer (`soffer`): «ملاحظات التقييم», the swaps under «مواعيدك
+// الأسبوعية», the rows «مدة الحلقة», «عدد الحلقات», «سعر الحلقة» (the offer's own
+// `sessionPrice_piasters`, the total being the count × it, `programmeOfferAmounts`), «دفعت في التقييم»
+// and «الإجمالي»; then «طريقة الدفع» (in full: «تُحجز حلقاتك كلها بعد الدفع.»; monthly: the months and
+// the consent), the deadline that frees the time (only while it can lapse, so not while
+// `payBlocked` or `payeePending`), «ادفع {المبلغ}» (the rest in full, or the first month), and «رفض
+// العرض» with its sheet. Awaiting the offer (`sasok`): when it comes and that the weekly times stay
+// held. Running (`enrp`): «الدفع الشهري» with the months paid, the next month (charged, due, or due
+// since the pause) and the saved card, the automatic charge's line with its off link and dialog; paused,
+// the banner until the next month is paid. The weekly times themselves are the details' card's.
 import type {
   EnrollmentProgramme,
-  ProgrammeCard,
   ProgrammeGetOutput,
   ProgrammeOffer,
   ProgrammePlan,
@@ -47,7 +57,7 @@ import {
   toPlainNumber,
 } from '@ijazah/money';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { View } from 'react-native';
 
 import {
@@ -58,9 +68,15 @@ import {
   Card,
   CheckRow,
   Dialog,
+  Field,
+  List,
+  ListRow,
+  Section,
   Segmented,
+  Sheet,
   Summary,
   Text,
+  TextLink,
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useLocale, useT } from '../../../../i18n';
@@ -150,6 +166,7 @@ function Programme({
   const [busy, setBusy] = useState<Busy>(null);
   const [failure, setFailure] = useState<ErrorMessage | null>(null);
   const when = useWhen(zone);
+  const dateOf = useDateOf(zone);
   const badge = STATE_BADGE[programme.state];
 
   async function act(what: Exclude<Busy, null>, send: () => Promise<unknown>): Promise<void> {
@@ -194,10 +211,17 @@ function Programme({
         </Banner>
       ) : null}
       {view.pausedSince === null ? null : (
-        <Banner icon={{ name: 'clock' }} tone="warning">
-          {t('programme.student.paused', { when: when(view.pausedSince) })}
+        <Banner icon={{ name: 'credit-card' }} tone="warning">
+          {t('programme.student.paused', { date: dateOf(view.pausedSince) })}
         </Banner>
       )}
+      {programme.state === 'awaiting_offer' && programme.refundRequestOpen !== true ? (
+        <Text variant="callout" tone="muted">
+          {programme.offerDueAt === null
+            ? t('programme.student.awaiting.after')
+            : t('programme.student.awaiting.by', { when: when(programme.offerDueAt) })}
+        </Text>
+      ) : null}
       {view.offer === null || programme.offer === null ? null : (
         <OfferPart
           offer={programme.offer}
@@ -221,20 +245,15 @@ function Programme({
           view={view.renewal}
           zone={zone}
           busy={busy}
+          autoRenew={view.autoRenewOff}
           onRenew={(button, consent) =>
             void checkout(button, () => actions.renew(renewInputOf(button, consent).saveCard))
           }
+          onTurnOff={() => void act('autoRenewOff', actions.autoRenewOff)}
         />
       )}
       {programme.refundRequestOpen === true ? (
         <AssessmentEnd enrollmentId={enrollmentId} action="requestRefund" />
-      ) : null}
-      {view.autoRenewOff ? (
-        <AutoRenewRow
-          card={programme.card}
-          busy={busy === 'autoRenewOff'}
-          onTurnOff={() => void act('autoRenewOff', actions.autoRenewOff)}
-        />
       ) : null}
       {failure === null ? null : (
         <Banner icon={{ name: 'triangle-alert' }} tone="danger">
@@ -255,6 +274,12 @@ function refusalOf(what: Exclude<Busy, null>, caught: unknown): ErrorMessage {
     return { key: 'programme.student.cancel.paymentProcessing' };
   }
   return genericErrorKey(caught, 'common.state.actionError');
+}
+
+/** An instant as its date in `zone`. */
+function useDateOf(zone: string): (instant: string) => string {
+  const format = useFormatters();
+  return (instant) => format.date(instant, zone);
 }
 
 /** An instant as a date and a time in `zone` (`common.format.dateTime`). */
@@ -294,29 +319,29 @@ function OfferPart({
 }) {
   const t = useT();
   const locale = useLocale();
-  const format = useFormatters();
   const when = useWhen(zone);
   const [cancelling, setCancelling] = useState(false);
+  const total_piasters = piasters(offer.total_piasters);
   // The assessment's fee as paid, only when there is one to take off.
   const paid_piasters =
     assessmentPaid === null || assessmentPaid <= 0 ? null : piasters(assessmentPaid);
-  const timeLabel = (time: { readonly dayOfWeek: number; readonly startTimeLocal: string }) =>
-    t('common.format.dateTime', {
-      date: format.weekday(time.dayOfWeek),
-      time: format.wallClock(time.startTimeLocal),
-    });
+  // What the checkout charges for the whole: the total less the fee as paid; unknown while it is.
+  const rest_piasters =
+    assessmentPaid === null ? null : shareLeft(total_piasters, [], piasters(assessmentPaid));
+  const timeLabel = useTimeLabel();
   const rows: { readonly label: string; readonly value: string; readonly kind?: 'total' }[] = [
     {
-      label: t('programme.student.offer.sessions'),
-      value: t('common.format.packageLine', {
-        count: offer.sessionCount,
-        minutes: offer.durationMinutes,
-      }),
+      label: t('programme.student.offer.duration'),
+      value: t('common.format.duration', { minutes: offer.durationMinutes }),
     },
-    ...(monthCount === null
-      ? []
-      : [{ label: t('programme.student.offer.months'), value: format.number(monthCount) }]),
-    ...(payBy === null ? [] : [{ label: t('programme.student.offer.payBy'), value: when(payBy) }]),
+    {
+      label: t('programme.student.offer.sessionCount'),
+      value: t('common.format.sessions', { count: offer.sessionCount }),
+    },
+    {
+      label: t('programme.student.offer.sessionPrice'),
+      value: formatPounds(piasters(offer.sessionPrice_piasters), locale),
+    },
     ...(paid_piasters === null
       ? []
       : [
@@ -329,82 +354,110 @@ function OfferPart({
         ]),
     {
       label: t('programme.student.offer.total'),
-      value: formatPounds(
-        paid_piasters === null
-          ? piasters(offer.total_piasters)
-          : shareLeft(piasters(offer.total_piasters), [], paid_piasters),
-        locale,
-      ),
+      value: formatPounds(rest_piasters ?? total_piasters, locale),
       kind: 'total',
     },
   ];
+  const swaps = offer.swaps ?? [];
   return (
-    <View style={{ gap: tokens.space['3'] }}>
+    <View style={{ gap: tokens.space['4'] }}>
       <Text variant="headline">{t('programme.student.offer.title')}</Text>
       {/* 006:T046 (SRS DEC-128; FR-795): the teacher's assessment notes, as sent. */}
-      <OfferText label={t('programme.student.offer.notes')} text={offer.assessmentNotes} />
+      <Section title={t('programme.student.offer.notes')}>
+        <Text variant="callout">{offer.assessmentNotes}</Text>
+      </Section>
+      {swaps.length === 0 ? null : (
+        <Section title={t('programme.student.offer.weekly')}>
+          {swaps.map(({ from, to }) => (
+            <Text key={from.slotId} variant="callout">
+              {t('weeklyTimes.studentOffer.swapped', { old: timeLabel(from), new: timeLabel(to) })}
+            </Text>
+          ))}
+        </Section>
+      )}
       <Summary rows={rows} />
       {monthCount === null ? (
         <Text variant="callout" tone="muted">
           {t('programme.student.offer.recitationRenews')}
         </Text>
       ) : null}
-      {(offer.swaps ?? []).map(({ from, to }) => (
-        <Text key={from.slotId} variant="callout">
-          {t('weeklyTimes.studentOffer.swapped', { old: timeLabel(from), new: timeLabel(to) })}
-        </Text>
-      ))}
-      {monthCount === null || weeklyTimes === undefined ? null : (
-        <MonthsSplit
-          sessionCount={offer.sessionCount}
-          weeklyTimes={weeklyTimes}
-          rest_piasters={
-            assessmentPaid === null
-              ? null
-              : shareLeft(piasters(offer.total_piasters), [], piasters(assessmentPaid))
-          }
-        />
-      )}
       {view.line === null ? null : (
         <Banner icon={{ name: view.line === 'payBlocked' ? 'hourglass' : 'info' }} tone="info">
           {t(`programme.student.${view.line}`)}
         </Banner>
       )}
       {view.pay ? (
-        <PayChoice busy={busy === 'pay'} inFullOnly={monthCount === null} onPay={onPay} />
+        <PayChoice
+          busy={busy === 'pay'}
+          inFullOnly={monthCount === null}
+          deadline={payBy === null ? null : when(payBy)}
+          inFull_piasters={rest_piasters}
+          firstMonth_piasters={
+            rest_piasters === null || monthCount === null || weeklyTimes === undefined
+              ? null
+              : programmeMonthAmount(rest_piasters, offer.sessionCount, 1, weeklyTimes)
+          }
+          months={
+            monthCount === null || weeklyTimes === undefined ? null : (
+              <MonthsSplit
+                sessionCount={offer.sessionCount}
+                weeklyTimes={weeklyTimes}
+                rest_piasters={rest_piasters}
+              />
+            )
+          }
+          onPay={onPay}
+        />
       ) : null}
       {view.cancel ? (
         <Button
           label={t('programme.student.cancel.action')}
-          variant="danger"
+          variant="ghost"
           layout="block"
           loading={busy === 'cancel'}
           onPress={() => setCancelling(true)}
         />
       ) : null}
-      <Dialog
-        open={cancelling}
-        title={t('programme.student.cancel.dialog.title')}
-        actions={[
-          {
-            label: t('programme.student.cancel.dialog.keep'),
-            variant: 'secondary',
-            onPress: () => setCancelling(false),
-          },
-          {
-            label: t('programme.student.cancel.dialog.confirm'),
-            variant: 'danger',
-            onPress: () => {
+      {cancelling ? (
+        <Sheet
+          open
+          onClose={() => setCancelling(false)}
+          title={t('programme.student.cancel.dialog.title')}
+        >
+          <Text tone="muted">{t('programme.student.cancel.dialog.text')}</Text>
+          <Button
+            label={t('programme.student.cancel.dialog.confirm')}
+            variant="danger"
+            layout="block"
+            onPress={() => {
               setCancelling(false);
               onCancel();
-            },
-          },
-        ]}
-      >
-        {t('programme.student.cancel.dialog.text')}
-      </Dialog>
+            }}
+          />
+          <Button
+            label={t('programme.student.cancel.dialog.keep')}
+            variant="ghost"
+            layout="block"
+            onPress={() => setCancelling(false)}
+          />
+        </Sheet>
+      ) : null}
     </View>
   );
+}
+
+/** A weekly time as its day and its start (the teacher's zone, as the swap was made). */
+function useTimeLabel(): (time: {
+  readonly dayOfWeek: number;
+  readonly startTimeLocal: string;
+}) => string {
+  const t = useT();
+  const format = useFormatters();
+  return (time) =>
+    t('common.format.dateTime', {
+      date: format.weekday(time.dayOfWeek),
+      time: format.wallClock(time.startTimeLocal),
+    });
 }
 
 /**
@@ -463,59 +516,78 @@ function MonthLine({ line, amount }: { readonly line: string; readonly amount: s
   );
 }
 
-/** One of the teacher's texts, under its label. */
-function OfferText({ label, text }: { readonly label: string; readonly text: string }) {
-  return (
-    <View style={{ gap: tokens.space['1'] }}>
-      <Text variant="caption" tone="muted">
-        {label}
-      </Text>
-      <Text variant="callout">{text}</Text>
-    </View>
-  );
-}
-
 /**
- * In full or monthly; the consent on «monthly» only, unticked until the student ticks it. An offer
- * with no months (recitation) is paid in full alone.
+ * «طريقة الدفع»: in full or monthly (the ijazah track; a recitation offer is paid in full alone); the
+ * consent on «monthly» only, unticked until the student ticks it, under the months. Then the deadline
+ * and «ادفع {المبلغ}»: the rest in full, or the first month; the plain words while the amount is unknown.
  */
 function PayChoice({
   busy,
   inFullOnly,
+  deadline,
+  inFull_piasters,
+  firstMonth_piasters,
+  months,
   onPay,
 }: {
   readonly busy: boolean;
   readonly inFullOnly: boolean;
+  /** The pay-by instant as shown; null when none is served. */
+  readonly deadline: string | null;
+  readonly inFull_piasters: Piasters | null;
+  readonly firstMonth_piasters: Piasters | null;
+  readonly months: ReactNode;
   readonly onPay: (plan: ProgrammePlan, consent: boolean) => void;
 }) {
   const t = useT();
+  const locale = useLocale();
   const [plan, setPlan] = useState<ProgrammePlan>('in_full');
   const [consent, setConsent] = useState(false);
+  const amount_piasters = plan === 'monthly' ? firstMonth_piasters : inFull_piasters;
   return (
-    <View style={{ gap: tokens.space['3'] }}>
+    <View style={{ gap: tokens.space['4'] }}>
       {inFullOnly ? null : (
-        <Segmented
-          accessibilityLabel={t('programme.student.pay.plan')}
-          options={[
-            { value: 'in_full', label: t('programme.student.pay.planInFull') },
-            { value: 'monthly', label: t('programme.student.pay.planMonthly') },
-          ]}
-          value={plan}
-          onChange={(value) => setPlan(value === 'monthly' ? 'monthly' : 'in_full')}
-        />
+        <Field
+          label={t('programme.student.pay.plan')}
+          {...(plan === 'in_full' ? { hint: t('programme.student.pay.inFullHint') } : {})}
+        >
+          <Segmented
+            accessibilityLabel={t('programme.student.pay.plan')}
+            options={[
+              { value: 'in_full', label: t('programme.student.pay.planInFull') },
+              { value: 'monthly', label: t('programme.student.pay.planMonthly') },
+            ]}
+            value={plan}
+            onChange={(value) => setPlan(value === 'monthly' ? 'monthly' : 'in_full')}
+          />
+        </Field>
       )}
       {plan === 'monthly' ? (
-        <CheckRow
-          label={t('programme.student.consent')}
-          checked={consent}
-          onChange={setConsent}
-          top
-        />
+        <View style={{ gap: tokens.space['3'] }}>
+          {months}
+          <CheckRow
+            label={t('programme.student.consent')}
+            checked={consent}
+            onChange={setConsent}
+            top
+          />
+        </View>
       ) : null}
+      {deadline === null ? null : (
+        <Banner icon={{ name: 'clock' }} tone="warning">
+          {t('programme.student.offer.deadline', { when: deadline })}
+        </Banner>
+      )}
       <Button
-        label={t(
-          plan === 'monthly' ? 'programme.student.pay.monthly' : 'programme.student.pay.inFull',
-        )}
+        label={
+          amount_piasters === null
+            ? t(
+                plan === 'monthly'
+                  ? 'programme.student.pay.monthly'
+                  : 'programme.student.pay.inFull',
+              )
+            : t('programme.student.pay.amount', { amount: formatPounds(amount_piasters, locale) })
+        }
         layout="block"
         loading={busy}
         onPress={() => onPay(plan, consent)}
@@ -524,36 +596,68 @@ function PayChoice({
   );
 }
 
+/**
+ * A running programme (`enrp`): «الدفع الشهري» with the months paid, the next month (charged on the
+ * saved card, due, or due since the pause) and the saved card; the automatic charge's line with its
+ * off link; the lines while a charge or the payee is pending; the buttons `gates.ts` offers.
+ */
 function RenewalPart({
   programme,
   view,
   zone,
   busy,
+  autoRenew,
   onRenew,
+  onTurnOff,
 }: {
   readonly programme: ProgrammeGetOutput;
   readonly view: RenewalView;
   readonly zone: string;
   readonly busy: Busy;
+  /** A card is saved: the automatic charge runs and can be turned off (`gates.ts`). */
+  readonly autoRenew: boolean;
   readonly onRenew: (button: RenewalButton, consent: boolean) => void;
+  readonly onTurnOff: () => void;
 }) {
   const t = useT();
-  const when = useWhen(zone);
+  const dateOf = useDateOf(zone);
   const [consent, setConsent] = useState(false);
+  const { card, monthCount, nextDueAt } = programme;
+  const nextLine = (due: string): string => {
+    if (programme.state === 'paused')
+      return t('programme.student.monthly.dueSince', { date: dateOf(due) });
+    if (card !== null && !programme.renewOpen)
+      return t('programme.student.monthly.charged', { date: dateOf(due) });
+    return t('programme.student.monthly.due', { date: dateOf(due) });
+  };
+  const autoLine = autoRenew ? <AutoRenewOff onTurnOff={onTurnOff} /> : null;
   return (
     <View style={{ gap: tokens.space['3'] }}>
-      {programme.monthCount === null ? null : (
-        <Text variant="callout">
-          {t('programme.student.months', {
-            paid: programme.monthsPaid,
-            count: programme.monthCount,
-          })}
-        </Text>
-      )}
-      {programme.nextDueAt === null ? null : (
-        <Text variant="callout" tone="muted">
-          {t('programme.student.nextDue', { when: when(programme.nextDueAt) })}
-        </Text>
+      {monthCount === null ? (
+        autoLine
+      ) : (
+        <Section title={t('programme.student.monthly.title')}>
+          <List>
+            <ListRow
+              label={t('programme.student.monthly.paid')}
+              value={t('common.format.progress', { done: programme.monthsPaid, total: monthCount })}
+            />
+            {nextDueAt === null ? null : (
+              <ListRow label={t('programme.student.monthly.next')} value={nextLine(nextDueAt)} />
+            )}
+            {card === null ? null : (
+              <ListRow
+                label={t('programme.student.monthly.card')}
+                value={
+                  <Text variant="callout" tone="muted" ltr>
+                    {t('programme.student.monthly.cardValue', { last4: card.last4 })}
+                  </Text>
+                }
+              />
+            )}
+          </List>
+          {autoLine}
+        </Section>
       )}
       {view.chargeLine ? (
         <Banner icon={{ name: 'hourglass' }} tone="info">
@@ -590,34 +694,18 @@ function RenewalPart({
 }
 
 /**
- * The automatic renewal on the saved card, by its brand and last four; turned off behind a dialog.
- * Shown only where `gates.ts` says a card is saved, so the row's presence is the gate's alone.
+ * The automatic charge on the saved card, «يُخصم كل شهر تلقائيًا من بطاقتك.», and its off link,
+ * turned off behind a dialog. Drawn only where `gates.ts` says a card is saved.
  */
-function AutoRenewRow({
-  card,
-  busy,
-  onTurnOff,
-}: {
-  readonly card: ProgrammeCard | null;
-  readonly busy: boolean;
-  readonly onTurnOff: () => void;
-}) {
+function AutoRenewOff({ onTurnOff }: { readonly onTurnOff: () => void }) {
   const t = useT();
   const [asking, setAsking] = useState(false);
   return (
-    <View style={{ gap: tokens.space['2'] }}>
-      {card === null ? null : (
-        <Text variant="callout" tone="muted">
-          {t('programme.student.autoRenew.cardLine', { brand: card.brand, last4: card.last4 })}
-        </Text>
-      )}
-      <Button
-        label={t('programme.student.autoRenew.off')}
-        variant="secondary"
-        layout="block"
-        loading={busy}
-        onPress={() => setAsking(true)}
-      />
+    <View style={{ gap: tokens.space['1'] }}>
+      <Text variant="caption" tone="muted">
+        {t('programme.student.monthly.auto')}
+      </Text>
+      <TextLink label={t('programme.student.autoRenew.off')} onPress={() => setAsking(true)} />
       <Dialog
         open={asking}
         title={t('programme.student.autoRenew.dialog.title')}

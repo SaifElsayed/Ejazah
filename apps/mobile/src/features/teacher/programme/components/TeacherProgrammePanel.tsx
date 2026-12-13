@@ -8,6 +8,11 @@
 // paid and the next due; paused, that the student is late and since when (FR-726). The stop request
 // from `stopRequestFrom` on (`StopRequest`). No refusal request, button or hint (SRS DEC-112). Every
 // date and time in the teacher's zone; money by `formatPounds`; a failed read says so.
+// 006:T050's R2 frames (`tenrp`; the owner's «موافق» on the second review, 2026-12-13): «الدفع
+// الشهري» as a section of rows, «الأشهر المدفوعة» and «الشهر التالي مستحق» (kept while paused, FR-726);
+// paused, the banner that the student is late since the pause and the sessions wait; the stop request
+// as `StopRequest` draws it (the line saying when, the button, the row «بانتظار قرار الإدارة»); the
+// sent offer by the student's rows, «مدة الحلقة», «عدد الحلقات», «سعر الحلقة», then the total.
 import type {
   ProgrammeGetOutput,
   ProgrammeOffer,
@@ -17,7 +22,17 @@ import type {
 import { piasters } from '@ijazah/money';
 import { View } from 'react-native';
 
-import { Badge, type BadgeProps, Banner, Card, Summary, Text } from '../../../../design/primitives';
+import {
+  Badge,
+  type BadgeProps,
+  Banner,
+  Card,
+  List,
+  ListRow,
+  Section,
+  Summary,
+  Text,
+} from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useLocale, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
@@ -65,6 +80,13 @@ function useWhen(fallbackZone: string): (instant: string) => string {
     });
 }
 
+/** An instant as its date in the teacher's zone, else the sessions'. */
+function useDateOf(fallbackZone: string): (instant: string) => string {
+  const format = useFormatters();
+  const zone = useMe().data?.timezone ?? fallbackZone;
+  return (instant) => format.date(instant, zone);
+}
+
 function Programme({
   enrollment,
   programme,
@@ -76,6 +98,7 @@ function Programme({
   const actions = useTeacherProgrammeActions(enrollment.enrollmentId);
   const view = teacherProgrammeViewOf(programme);
   const when = useWhen(enrollment.sessions[0]?.timezone ?? 'UTC');
+  const dateOf = useDateOf(enrollment.sessions[0]?.timezone ?? 'UTC');
   const badge = STATE_BADGE[programme.state];
   return (
     <Card variant="surface">
@@ -96,8 +119,8 @@ function Programme({
         </Banner>
       ) : null}
       {view.lateSince === null ? null : (
-        <Banner icon={{ name: 'clock' }} tone="warning">
-          {t('programme.teacher.lateSince', { when: when(view.lateSince) })}
+        <Banner icon={{ name: 'credit-card' }} tone="warning">
+          {t('programme.teacher.lateSince', { date: dateOf(view.lateSince) })}
         </Banner>
       )}
       {view.offerForm ? (
@@ -110,7 +133,7 @@ function Programme({
           onSend={actions.offer}
         />
       ) : null}
-      {view.running ? <Months programme={programme} when={when} /> : null}
+      {view.running ? <Months programme={programme} dateOf={dateOf} /> : null}
       {view.sentOffer && programme.offer !== null ? (
         <SentOffer
           offer={programme.offer}
@@ -119,40 +142,44 @@ function Programme({
           when={when}
         />
       ) : null}
-      <StopRequest programme={programme} onSend={actions.requestStop} />
+      <StopRequest programme={programme} dateOf={dateOf} onSend={actions.requestStop} />
     </Card>
   );
 }
 
-/** The months paid of the programme's months, and when the next is due (FR-726). */
+/**
+ * «الدفع الشهري» (FR-726): the months paid of the programme's months, and when the next is due, also
+ * while paused (FR-726 holds over the frame, which hides it then); nothing on a programme without months.
+ */
 function Months({
   programme,
-  when,
+  dateOf,
 }: {
   readonly programme: ProgrammeGetOutput;
-  readonly when: (instant: string) => string;
+  readonly dateOf: (instant: string) => string;
 }) {
   const t = useT();
+  const { monthCount, nextDueAt } = programme;
+  if (monthCount === null) return null;
   return (
-    <View style={{ gap: tokens.space['1'] }}>
-      {programme.monthCount === null ? null : (
-        <Text variant="callout">
-          {t('programme.teacher.months', {
-            paid: programme.monthsPaid,
-            count: programme.monthCount,
-          })}
-        </Text>
-      )}
-      {programme.nextDueAt === null ? null : (
-        <Text variant="callout" tone="muted">
-          {t('programme.teacher.nextDue', { when: when(programme.nextDueAt) })}
-        </Text>
-      )}
-    </View>
+    <Section title={t('programme.teacher.monthly.title')}>
+      <List>
+        <ListRow
+          label={t('programme.teacher.monthly.paid')}
+          value={t('common.format.progress', { done: programme.monthsPaid, total: monthCount })}
+        />
+        {nextDueAt === null ? null : (
+          <ListRow label={t('programme.teacher.monthly.next')} value={dateOf(nextDueAt)} />
+        )}
+      </List>
+    </Section>
   );
 }
 
-/** The offer as sent: the teacher's three texts, the sessions, the months, the total, the deadline. */
+/**
+ * The offer as sent: the notes; the length, the count and the price per session, as the student reads
+ * them; the months, the student's deadline and the total.
+ */
 function SentOffer({
   offer,
   monthCount,
@@ -169,11 +196,16 @@ function SentOffer({
   const format = useFormatters();
   const rows: { readonly label: string; readonly value: string; readonly kind?: 'total' }[] = [
     {
-      label: t('programme.teacher.sent.sessions'),
-      value: t('common.format.packageLine', {
-        count: offer.sessionCount,
-        minutes: offer.durationMinutes,
-      }),
+      label: t('programme.teacher.offer.duration'),
+      value: t('common.format.duration', { minutes: offer.durationMinutes }),
+    },
+    {
+      label: t('programme.teacher.offer.sessionCount'),
+      value: t('common.format.sessions', { count: offer.sessionCount }),
+    },
+    {
+      label: t('programme.teacher.sent.sessionPrice'),
+      value: formatPounds(piasters(offer.sessionPrice_piasters), locale),
     },
     ...(monthCount === null
       ? []
@@ -189,20 +221,10 @@ function SentOffer({
     <View style={{ gap: tokens.space['3'] }}>
       <Text variant="headline">{t('programme.teacher.sent.title')}</Text>
       {/* 006:T046 (SRS DEC-128; FR-795): the one notes field the teacher sent. */}
-      <SentText label={t('programme.teacher.offer.notes')} text={offer.assessmentNotes} />
+      <Section title={t('programme.teacher.offer.notes')}>
+        <Text variant="callout">{offer.assessmentNotes}</Text>
+      </Section>
       <Summary rows={rows} />
-    </View>
-  );
-}
-
-/** One of the offer's texts, under its label. */
-function SentText({ label, text }: { readonly label: string; readonly text: string }) {
-  return (
-    <View style={{ gap: tokens.space['1'] }}>
-      <Text variant="caption" tone="muted">
-        {label}
-      </Text>
-      <Text variant="callout">{text}</Text>
     </View>
   );
 }

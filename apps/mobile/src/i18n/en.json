@@ -776,14 +776,17 @@
   "programme": {
     "student": {
       "autoRenew": {
-        "cardLine": "Automatic renewal is on, with the {brand} card ending in {last4}.",
         "dialog": {
           "confirm": "Turn it off",
           "keep": "Keep it on",
-          "text": "Your saved card is removed, and from then on you renew each month yourself.",
+          "text": "Your saved card is deleted, and you pay each month yourself after that.",
           "title": "Turn automatic renewal off?"
         },
         "off": "Turn automatic renewal off"
+      },
+      "awaiting": {
+        "after": "Your teacher sends the offer after the assessment session, and your weekly times stay held until it arrives.",
+        "by": "Your teacher sends the offer by {when}, and your weekly times stay held until it arrives."
       },
       "booking": {
         "assessmentAt": "Assessment session: {date} · {time}",
@@ -803,22 +806,35 @@
       },
       "chargePending": "This month's charge is already under way.",
       "consent": "I agree to my card being saved to pay the next months automatically; I can turn automatic renewal off at any time.",
-      "months": "Months paid: {paid} of {count}",
-      "nextDue": "Next month due: {when}",
+      "monthly": {
+        "auto": "Each month is charged to your card automatically.",
+        "card": "Saved card",
+        "cardValue": "•••• {last4}",
+        "charged": "Charged {date}",
+        "due": "Due {date}",
+        "dueSince": "Due since {date}",
+        "next": "Next month",
+        "paid": "Months paid",
+        "title": "Monthly payment"
+      },
       "offer": {
         "assessmentPaid": "Paid at the assessment",
         "assessmentPaidValue": "− {amount}",
-        "months": "Months",
+        "deadline": "Last day to pay: {when}. After that, your weekly time opens to others.",
+        "duration": "Session length",
         "notes": "Assessment notes",
-        "payBy": "Pay by",
         "recitationRenews": "This is the first month; it renews each month at the price of that time.",
-        "sessions": "Sessions",
+        "sessionCount": "Number of sessions",
+        "sessionPrice": "Price per session",
         "title": "The teacher's offer",
-        "total": "Total"
+        "total": "Total",
+        "weekly": "Your weekly times"
       },
-      "paused": "The programme has been paused since {when}.",
+      "paused": "The programme has been paused since {date} until you pay the next month. Your weekly times are held for you.",
       "pay": {
+        "amount": "Pay {amount}",
         "inFull": "Pay in full",
+        "inFullHint": "All your sessions are booked once you pay.",
         "monthly": "Pay monthly",
         "plan": "How to pay",
         "planInFull": "In full",
@@ -829,7 +845,8 @@
       "payeePending": "Payment is temporarily unavailable and will open soon.",
       "profile": {
         "chooseSlot": "Choose the assessment time · {subject}",
-        "fee": "Assessment session: {fee}",
+        "fee": "Assessment fee: {fee}",
+        "free": "Free",
         "range": "{lowest} – {highest} a session"
       },
       "renew": {
@@ -884,13 +901,11 @@
       },
       "sent": {
         "title": "The offer sent",
-        "sessions": "Sessions",
-        "payBy": "The student pays by"
+        "payBy": "The student pays by",
+        "sessionPrice": "Price per session"
       },
       "payBlocked": "The offer is with the administration because your payout account was not verified.",
-      "months": "Months paid: {paid} of {count}",
-      "nextDue": "Next month due: {when}",
-      "lateSince": "The student has been late paying since {when}.",
+      "lateSince": "The student has been late paying the next month since {date}, so their sessions are paused. Their weekly times stay held until they pay.",
       "stop": {
         "action": "Ask to stop the programme",
         "text": "Your request reaches the administration with its reason, and the administration decides.",
@@ -899,13 +914,13 @@
         "send": "Send the request",
         "back": "Not now",
         "tooLong": "The reason is longer than allowed.",
-        "sent": "The stop request was sent and awaits the administration's decision.",
-        "open": "Your request is waiting for the administration's decision",
         "refusal": {
           "too_early": "It is not yet time to ask to stop.",
           "request_open": "You already have an open stop request.",
           "not_paused": "The programme is no longer paused."
-        }
+        },
+        "from": "You can ask the administration to stop the programme after {date}.",
+        "waiting": "Awaiting the administration's decision"
       },
       "package": {
         "line": "Session price by its length",
@@ -913,6 +928,11 @@
         "price": "Price of a {minutes}-minute session",
         "editNote": "Price changes apply to new offers only.",
         "feeUnset": "The administration has not set the assessment fee yet, so the programme package cannot be activated now."
+      },
+      "monthly": {
+        "next": "Next month due",
+        "paid": "Months paid",
+        "title": "Monthly payment"
       }
     }
   },

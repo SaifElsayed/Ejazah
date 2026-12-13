@@ -509,9 +509,9 @@ describe('the offer (FR-705)', () => {
       expect(screen.getByText(said(direction, 'programme.teacher.offer.notes'))).toBeTruthy();
       expect(screen.getByText(OFFER.assessmentNotes)).toBeTruthy();
       expect(screen.queryByText(OFFER.level)).toBeNull();
-      expect(
-        screen.getByText(said(direction, 'common.format.packageLine', { count: 40, minutes: 60 })),
-      ).toBeTruthy();
+      // 006:T050's R2 frame (rule d): the length and the count as rows, as the student reads them.
+      expect(screen.getByText(said(direction, 'common.format.duration', { minutes: 60 }))).toBeTruthy();
+      expect(screen.getByText(said(direction, 'common.format.sessions', { count: 40 }))).toBeTruthy();
       expect(screen.getByText(formatPounds(piasters(1_000_000), locale))).toBeTruthy();
       expect(screen.getByText(formatNumber(10, locale))).toBeTruthy();
       expect(screen.getByText(when(direction, PAY_BY))).toBeTruthy();
@@ -540,18 +540,14 @@ describe('a running programme (FR-726)', () => {
     await inBothDirections(ui, async (_rendered, direction) => {
       await shown(direction);
       expect(screen.getByText(said(direction, 'programme.teacher.state.paused'))).toBeTruthy();
+      // 006:T050's R2 frame «الطالب متأخر» (rule d): the months as rows, the dates as dates.
       expect(
-        screen.getByText(said(direction, 'programme.teacher.months', { paid: 2, count: 10 })),
+        screen.getByText(said(direction, 'common.format.progress', { done: 2, total: 10 })),
       ).toBeTruthy();
+      expect(screen.getByText(said(direction, 'programme.teacher.monthly.next'))).toBeTruthy();
+      expect(screen.getByText(formatDate(NEXT_DUE, CAIRO, localeOf(direction)))).toBeTruthy();
       expect(
-        screen.getByText(
-          said(direction, 'programme.teacher.nextDue', { when: when(direction, NEXT_DUE) }),
-        ),
-      ).toBeTruthy();
-      expect(
-        screen.getByText(
-          said(direction, 'programme.teacher.lateSince', { when: when(direction, SINCE) }),
-        ),
+        screen.getByText(said(direction, 'programme.teacher.lateSince', { date: formatDate(SINCE, CAIRO, localeOf(direction)) })),
       ).toBeTruthy();
     });
   });
@@ -560,9 +556,10 @@ describe('a running programme (FR-726)', () => {
     get().mockResolvedValue(paused({ state: 'active', paused: null }));
     await renderIn('rtl', ui());
     await shown('rtl');
-    expect(screen.getByText(ar('programme.teacher.months', { paid: 2, count: 10 }))).toBeTruthy();
+    // 006:T050's R2 frame (rule d): the months as a row, the date as a date.
+    expect(screen.getByText(ar('common.format.progress', { done: 2, total: 10 }))).toBeTruthy();
     expect(
-      screen.queryByText(ar('programme.teacher.lateSince', { when: when('rtl', SINCE) })),
+      screen.queryByText(ar('programme.teacher.lateSince', { date: formatDate(SINCE, CAIRO, 'ar') })),
     ).toBeNull();
   });
 });
@@ -572,7 +569,8 @@ describe('the stop request (FR-723, SRS DEC-112, Q-2 (a))', () => {
     get().mockResolvedValue(paused({ stopRequestFrom: PAST, stopRequestOpen: true }));
     await inBothDirections(ui, async (_rendered, direction) => {
       await shown(direction);
-      expect(screen.getByText(said(direction, 'programme.teacher.stop.open'))).toBeTruthy();
+      // 006:T050's R2 frame «الطلب عند الإدارة» (rule d): the row's badge.
+      expect(screen.getByText(said(direction, 'programme.teacher.stop.waiting'))).toBeTruthy();
       expect(button(direction, 'programme.teacher.stop.action')).toBeNull();
     });
   });
@@ -581,7 +579,7 @@ describe('the stop request (FR-723, SRS DEC-112, Q-2 (a))', () => {
     get().mockResolvedValue(paused({ stopRequestFrom: PAST }));
     await renderIn('rtl', ui());
     await shown('rtl');
-    expect(screen.queryByText(ar('programme.teacher.stop.open'))).toBeNull();
+    expect(screen.queryByText(ar('programme.teacher.stop.waiting'))).toBeNull();
     expect(button('rtl', 'programme.teacher.stop.action')).toBeTruthy();
   });
 
@@ -631,7 +629,8 @@ describe('the stop request (FR-723, SRS DEC-112, Q-2 (a))', () => {
       await fireEvent.press(
         screen.getByRole('button', { name: said(direction, 'programme.teacher.stop.send') }),
       );
-      expect(await screen.findByText(said(direction, 'programme.teacher.stop.sent'))).toBeTruthy();
+      // 006:T050's R2 frame (rule d): once sent, the row with «بانتظار قرار الإدارة».
+      expect(await screen.findByText(said(direction, 'programme.teacher.stop.waiting'))).toBeTruthy();
     });
     expect(request()).toHaveBeenCalledWith({
       enrollmentId: ENROLLMENT_ID,

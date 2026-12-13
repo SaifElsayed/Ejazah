@@ -6,11 +6,15 @@
 // place of the button; each refusal (`too_early`, `request_open`, `not_paused`) in its own words.
 // B-P4 round 2 (Q-B3 (a)): while the server says a stop request is open (`stopRequestOpen`), the line
 // «طلبك بانتظار قرار الإدارة», and no button: the button is `stopRequestShown`'s alone.
+// 006:T050's R2 frames (`tenrp`; the owner's «موافق» on the second review, 2026-12-13): before the
+// button's instant, «يمكنك أن تطلب من الإدارة إيقاف البرنامج بعد {التاريخ}.» («الطالب متأخر»); from it,
+// the button («طلب الإيقاف»); once sent or open, the row «طلب إيقاف البرنامج» with the badge «بانتظار
+// قرار الإدارة» («الطلب عند الإدارة») in place of the banners.
 import type { ProgrammeGetOutput } from '@ijazah/contracts';
 import { secondsUntil } from '@ijazah/time/calendar';
 import { useEffect, useState } from 'react';
 
-import { Banner, Button, Sheet, Text } from '../../../../design/primitives';
+import { Badge, Button, List, ListRow, Sheet, Text } from '../../../../design/primitives';
 import { useT } from '../../../../i18n';
 import { errorCodeOf, errorDetailsOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
@@ -51,9 +55,12 @@ function useRedrawAt(instant: string | null): void {
 
 export function StopRequest({
   programme,
+  dateOf,
   onSend,
 }: {
   readonly programme: Pick<ProgrammeGetOutput, 'stopRequestFrom' | 'stopRequestOpen'>;
+  /** An instant as its date in the teacher's zone. */
+  readonly dateOf: (instant: string) => string;
   readonly onSend: (reason: string) => Promise<unknown>;
 }) {
   const t = useT();
@@ -62,19 +69,23 @@ export function StopRequest({
   const [sent, setSent] = useState(false);
   const [failure, setFailure] = useState<ErrorMessage | null>(null);
   useRedrawAt(programme.stopRequestFrom);
-  const waiting = programme.stopRequestOpen ? (
-    <Banner icon={{ name: 'hourglass' }} tone="info">
-      {t('programme.teacher.stop.open')}
-    </Banner>
-  ) : null;
-  if (sent && !programme.stopRequestOpen) {
+  if (sent || programme.stopRequestOpen) {
     return (
-      <Banner icon={{ name: 'hourglass' }} tone="info">
-        {t('programme.teacher.stop.sent')}
-      </Banner>
+      <List>
+        <ListRow
+          label={t('programme.teacher.stop.action')}
+          trailing={<Badge label={t('programme.teacher.stop.waiting')} tone="warning" />}
+        />
+      </List>
     );
   }
-  if (!stopRequestShown(programme, new Date())) return waiting;
+  if (!stopRequestShown(programme, new Date())) {
+    return programme.stopRequestFrom === null ? null : (
+      <Text variant="caption" tone="muted">
+        {t('programme.teacher.stop.from', { date: dateOf(programme.stopRequestFrom) })}
+      </Text>
+    );
+  }
 
   async function send(reason: string): Promise<void> {
     setBusy(true);
@@ -96,7 +107,6 @@ export function StopRequest({
 
   return (
     <>
-      {waiting}
       <Button
         label={t('programme.teacher.stop.action')}
         variant="secondary"
