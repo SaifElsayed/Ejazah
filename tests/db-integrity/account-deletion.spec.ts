@@ -439,6 +439,9 @@ describe("a deleted account's whole record through users.get (T076; T058's follo
       termsAcceptances: [],
       // R1 T206 (rule d; the follow-up under T206): an erased row's pending deletion reads null.
       pendingDeletion: null,
+      // R1 T205 and T207 (rule d; lane D3's record fields): no notice mailed, no linked sign-in.
+      termsNotice: null,
+      signInIdentities: [],
     });
   });
 

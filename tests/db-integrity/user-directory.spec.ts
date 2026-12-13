@@ -289,6 +289,9 @@ describe('users.get (T058, SRS FR-ADMIN-4)', () => {
       termsAcceptances: [],
       // R1 T206 (rule d): no deletion pending.
       pendingDeletion: null,
+      // R1 T205 and T207 (rule d; lane D3's record fields): no notice mailed, no linked sign-in.
+      termsNotice: null,
+      signInIdentities: [],
     });
     expect(JSON.stringify(record)).not.toMatch(/birth|2012-06-01/);
   });
