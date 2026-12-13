@@ -38,7 +38,9 @@ export function ConfirmGenderSheet({
           {
             label: t('onboarding.confirm.role'),
             value:
-              role === 'teacher' ? t('common.role.teacher') : t('common.role.student', { gender }),
+              role === 'teacher'
+                ? t('common.role.teacher', { gender })
+                : t('common.role.student', { gender }),
           },
           {
             label: t('onboarding.confirm.gender'),

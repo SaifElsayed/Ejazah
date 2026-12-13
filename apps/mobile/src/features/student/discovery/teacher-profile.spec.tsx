@@ -1,8 +1,8 @@
 // T030 (FR-336, screens.md §4): the teacher's profile as a student sees it, in both languages. It
 // shows the name, the gender, the photo when one is set, the bio, the qualification, the subjects,
-// the rating line or the no-reviews line, and each active package with its track, the track's
-// remedy line (ADR 0018 D2), the session length, the total and the price per session drawn in
-// pounds from piasters. It never shows a riwaya, a tariq or a chain (Phase 4's, FR-ISNAD-5). An
+// the rating line or the no-reviews line, and each active package with its track, the session
+// length, the total and the price per session drawn in pounds from piasters (no remedy line: T200,
+// it is said once, at checkout). It never shows a riwaya, a tariq or a chain (Phase 4's, FR-ISNAD-5). An
 // excluded teacher (`NOT_FOUND`, R-GENDER-2) is one unknown-teacher state with no hint of why. Each
 // case waits for the loaded content itself, never for a frame drawn while loading (PR #117). T044:
 // a package is chosen on the page, the first one until another is pressed, and the action bar opens
@@ -219,26 +219,24 @@ describe('TeacherProfile', () => {
     });
   });
 
+  // T200 (the owner's answer (a) of 2026-12-13): the make-up line is said once, at checkout, for
+  // every track; a package on the profile carries none.
   it.each([
-    ['recitation', recitation, 'student.teacherProfile.remedy.recitation'],
-    ['ijazah_track', ijazahTrack, 'student.teacherProfile.remedy.ijazahTrack'],
+    ['recitation', recitation],
+    ['ijazah_track', ijazahTrack],
   ] as const)(
-    'writes the remedy line of the %s track under its package',
-    async (_track, item, key) => {
+    'writes no remedy line under a package of the %s track',
+    async (_track, item) => {
       mockApi.api.discovery.teacher.query.mockResolvedValue({ ...full, packages: [item] });
-      const other =
-        key === 'student.teacherProfile.remedy.recitation'
-          ? 'student.teacherProfile.remedy.ijazahTrack'
-          : 'student.teacherProfile.remedy.recitation';
       await inBothDirections(profile, async (_rendered, direction) => {
-        expect(await screen.findByText(said(direction, key))).toBeTruthy();
-        // T111 of specs/003-booking (DEC-84): both tracks are a make-up only, and the Arabic lines
-        // now read the same; the one line is drawn once, and where they differ the other is absent.
-        if (said(direction, other) === said(direction, key)) {
-          expect(screen.getAllByText(said(direction, key))).toHaveLength(1);
-        } else {
-          expect(screen.queryByText(said(direction, other))).toBeNull();
-        }
+        expect(
+          await screen.findByText(
+            said(direction, 'student.teacherProfile.minutesPerSession', {
+              minutes: item.sessionDurationMinutes,
+            }),
+          ),
+        ).toBeTruthy();
+        expect(screen.queryByText(/تعويضية|make-up|استرداد|refund/)).toBeNull();
         // No promise of an ijazah on completion (FR-IJAZAH-1; the owner's decision of 2026-11-02).
         expect(screen.queryByText(/الإجازة بعد الإتمام|ijazah after completion/)).toBeNull();
       });

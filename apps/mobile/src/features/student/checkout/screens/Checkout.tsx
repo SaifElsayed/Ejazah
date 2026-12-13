@@ -155,11 +155,9 @@ function OpenCheckout({
         rows={[{ label: t('student.checkout.total'), value: amount, kind: 'total' }]}
       />
       <View style={{ gap: tokens.space['2'] }}>
-        {summary.track === 'recitation' ? (
-          <Text variant="caption" tone="muted">
-            {t('student.checkout.note.recitation')}
-          </Text>
-        ) : null}
+        <Text variant="caption" tone="muted">
+          {t('student.checkout.note.remedy')}
+        </Text>
         <Text variant="caption" tone="muted">
           {t('student.checkout.note.gateway')}
         </Text>

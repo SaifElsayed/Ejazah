@@ -392,7 +392,7 @@
     },
     "role": {
       "student": "{gender, select, female {طالبة} other {طالب}}",
-      "teacher": "معلم"
+      "teacher": "{gender, select, female {معلمة} other {معلم}}"
     },
     "sessions": "{count, plural, zero {لا حلقات} one {حلقة واحدة} two {حلقتان} few {# حلقات} many {# حلقة} other {# حلقة}}",
     "state": {
@@ -1239,7 +1239,7 @@
       "lastSession": "آخر حلقة",
       "note": {
         "gateway": "تختار طريقة الدفع على صفحة الدفع، ولا نحفظ بيانات بطاقتك.",
-        "recitation": "باقة في مسار الحفظ: إن غاب المعلم عن حلقة تُعوَّض بحلقة تعويضية، دون استرداد."
+        "remedy": "إن غاب المعلم عن حلقة تُعوَّض بحلقة تعويضية."
       },
       "orderNumber": "رقم الطلب",
       "package": "الباقة",
@@ -1696,10 +1696,6 @@
       "pricePerSession": "{price} للحلقة",
       "qualification": "المؤهل",
       "ratingOf": "{rating} من {count, plural, one {تقييم واحد} two {تقييمين} few {# تقييمات} many {# تقييمًا} other {# تقييم}}",
-      "remedy": {
-        "ijazahTrack": "إن غاب المعلم تُعوَّض بحلقة تعويضية، دون استرداد",
-        "recitation": "إن غاب المعلم تُعوَّض بحلقة تعويضية، دون استرداد"
-      },
       "report": "إبلاغ",
       "reviewLine": "{rating} · {date}",
       "reviews": "التقييمات",

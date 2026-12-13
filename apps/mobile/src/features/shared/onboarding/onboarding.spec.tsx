@@ -317,6 +317,23 @@ describe('OnboardProfile', () => {
     expect(mockApi.api.account.setTimezone.mutate).not.toHaveBeenCalled();
   });
 
+  // T200 (the owner's answer (a) of 2026-12-13): the role names the teacher by her gender.
+  it.each([
+    ['female', 'معلمة'],
+    ['male', 'معلم'],
+  ] as const)('names a %s teacher «%s» on the confirmation', async (gender, word) => {
+    updateDraft({ role: 'teacher' });
+    await renderIn('rtl', <OnboardProfile />);
+    await fillProfile();
+    if (gender === 'male') {
+      await fireEvent.press(screen.getByRole('radio', { name: ar('common.gender.male') }));
+    }
+    await fireEvent.press(screen.getByRole('checkbox'));
+    await fireEvent.press(screen.getByRole('button', { name: ar('common.action.continue') }));
+    expect(await screen.findByText(ar('onboarding.confirm.title'))).toBeTruthy();
+    expect(screen.getByText(word)).toBeTruthy();
+  });
+
   // Review of B10b, round 1, finding 1: `complete` stamps no override, so a city chosen on this
   // step would be replaced by the device's at the launch report unless it is kept as the choice.
   it('keeps a city chosen on the step as the manual choice, before the account lands', async () => {
