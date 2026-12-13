@@ -864,7 +864,8 @@ describe('B-MW’s fifteen settings (006:T037)', () => {
     expect(keys.slice(from + 1, from + 1 + fifteen.length)).toEqual(fifteen);
     // 006:T046 (rule d): + ijazah_book_again_enabled (148 + 1). 002:T149:
     // + rate_limit_address_admin_authentication (149 + 1). 004:T089: + chat_attachments_enabled (150 + 1).
-    expect(registryKeys).toHaveLength(151);
+    // 002:T194 (rule d): + otp_resend_wait_seconds (151 + 1).
+    expect(registryKeys).toHaveLength(152);
   });
 });
 
@@ -913,8 +914,8 @@ describe('rate_limit_address_admin_authentication (002:T149)', () => {
       srsRow: 'Admin sign-in and second-factor rate limit (per client address, per window)',
     });
     expect(seeded.get(KEY)).toEqual({ limit: 30, window_seconds: 900 });
-    // 004:T089 (rule d): + chat_attachments_enabled (150 + 1).
-    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(151);
+    // 004:T089 (rule d): + chat_attachments_enabled (150 + 1). 002:T194: + otp_resend_wait_seconds (151 + 1).
+    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(152);
   });
 
   it('takes another count and another window, and refuses a zero of either', () => {

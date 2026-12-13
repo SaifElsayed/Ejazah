@@ -45,7 +45,7 @@ import type { SingleUseMarks } from '../../platform/redis/single-use-marks.js';
 import { TERMS_VERSION_SETTING } from '../../platform/settings/keys.js';
 import { BannedIdentifiers } from './banned-identifiers.js';
 import { AccountsRepository } from './identity.repository.js';
-import { normalizeEmail, type OneTimeCodes } from './one-time-codes.js';
+import { type CodeTurn, normalizeEmail, type OneTimeCodes } from './one-time-codes.js';
 import type {
   IdentityDependencies,
   Landing,
@@ -108,7 +108,7 @@ export interface OnboardingDependencies extends IdentityDependencies {
   readonly cipher: Pick<ColumnCipher, 'encrypt' | 'decrypt'>;
   readonly marks: SingleUseMarks;
   readonly sessions: Pick<SessionService, 'issue'>;
-  readonly codes: Pick<OneTimeCodes, 'send' | 'verify'>;
+  readonly codes: Pick<OneTimeCodes, 'request' | 'verify'>;
 }
 
 const invalidToken = () => new DomainError('ONBOARDING_TOKEN_INVALID');
@@ -160,10 +160,10 @@ export class OnboardingService {
   }
 
   /** Sends a code to `email` for an identity whose provider gave no verified email (FR-122). */
-  async requestEmailCode(onboardingToken: string, email: string): Promise<void> {
+  async requestEmailCode(onboardingToken: string, email: string): Promise<CodeTurn> {
     const { identity } = this.#read(onboardingToken);
     if (verifiedEmailOf(identity) !== null) throw invalidField('onboardingToken', 'email_verified');
-    await this.#dependencies.codes.send(normalizeEmail(email), 'signup');
+    return this.#dependencies.codes.request(normalizeEmail(email), 'signup');
   }
 
   /** Writes the account and its first session in one transaction (FR-125). */

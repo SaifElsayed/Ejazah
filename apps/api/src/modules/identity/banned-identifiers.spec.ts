@@ -204,8 +204,13 @@ describe('auth.email: the banned address after its deletion', () => {
   it('answers the code request as for any other address: a code written and mailed', async () => {
     const { email } = await deletedEmailAccount('banned');
     const other = uniqueEmail();
-    await expect(spec.identity.emailAuth.requestSignUpCode(email)).resolves.toBeUndefined();
-    await expect(spec.identity.emailAuth.requestSignUpCode(other)).resolves.toBeUndefined();
+    // T194 (rule d): the code request answers the wait.
+    await expect(spec.identity.emailAuth.requestSignUpCode(email)).resolves.toEqual({
+      retryAfterSeconds: 120,
+    });
+    await expect(spec.identity.emailAuth.requestSignUpCode(other)).resolves.toEqual({
+      retryAfterSeconds: 120,
+    });
     for (const address of [email, other]) {
       expect(await rows().codes(address)).toEqual([expect.objectContaining({ purpose: 'signup' })]);
       await vi.waitFor(() =>

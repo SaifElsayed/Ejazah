@@ -224,3 +224,117 @@ describe('failed one-time codes are capped per e-mail address and purpose (T173)
     await expect(rowsOf(database).codes(address)).resolves.toEqual([]);
   });
 });
+
+// T194 (SRS §3.14 «Wait between one-time codes», FR-AUTH-1, FR-AUTH-6, NFR-SEC-10; the owner's
+// decision of 2026-12-03): no new code for an address and purpose before `otp_resend_wait_seconds`
+// has passed since the last one. A request answers the wait; a request before it is refused
+// RATE_LIMITED with the whole seconds left, writing and mailing nothing. An address with no account
+// asks through `requestUnmailed`: a code is written that nobody receives, so its wait is an
+// account's, and its answers too (R-104).
+const WAIT = 'otp_resend_wait_seconds';
+
+const refusedIn = (seconds: number) => ({
+  code: 'RATE_LIMITED',
+  details: [{ path: 'retryAfterSeconds', code: String(seconds) }],
+});
+
+describe('a new code waits the setting’s seconds after the last one (T194)', () => {
+  it('answers the seeded 120 s, and reads it from the setting', async () => {
+    expect(SEEDED_SETTINGS[WAIT]).toBe(120);
+    const seeded = buildIdentity(database);
+    await expect(seeded.codes.request(uniqueEmail(), 'signup')).resolves.toEqual({
+      retryAfterSeconds: 120,
+    });
+    const set = buildIdentity(database, { settings: { [WAIT]: 45 } });
+    await expect(set.codes.request(uniqueEmail(), 'signup')).resolves.toEqual({
+      retryAfterSeconds: 45,
+    });
+  });
+
+  it('refuses a request before the wait with the seconds left, writing and mailing nothing', async () => {
+    const identity = buildIdentity(database);
+    const address = uniqueEmail();
+    await identity.codes.request(address, 'signup');
+    const rows = await rowsOf(database).codes(address);
+    identity.clock.advance(30);
+    await expect(identity.codes.request(address, 'signup')).rejects.toMatchObject(refusedIn(90));
+    identity.clock.advance(89);
+    await expect(identity.codes.request(address, 'signup')).rejects.toMatchObject(refusedIn(1));
+    await expect(rowsOf(database).codes(address)).resolves.toEqual(rows);
+    expect(mailsTo(identity, address)).toBe(1);
+  });
+
+  it('issues the next code once the wait has passed, and the new code replaces the last', async () => {
+    const identity = buildIdentity(database);
+    const address = uniqueEmail();
+    await identity.codes.request(address, 'password_reset');
+    const [first] = await rowsOf(database).codes(address);
+    identity.clock.advance(120);
+    await expect(identity.codes.request(address, 'password_reset')).resolves.toEqual({
+      retryAfterSeconds: 120,
+    });
+    expect(mailsTo(identity, address)).toBe(2);
+    const rows = await rowsOf(database).codes(address);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.id).not.toBe(first?.id);
+  });
+
+  it('waits per address and purpose', async () => {
+    const identity = buildIdentity(database);
+    const address = uniqueEmail();
+    await identity.codes.request(address, 'signup');
+    await expect(identity.codes.request(address, 'password_reset')).resolves.toEqual({
+      retryAfterSeconds: 120,
+    });
+    await expect(identity.codes.request(uniqueEmail(), 'signup')).resolves.toEqual({
+      retryAfterSeconds: 120,
+    });
+  });
+
+  it('gives an address with no account the same answers: a code is written, none mailed', async () => {
+    const identity = buildIdentity(database);
+    const address = uniqueEmail();
+    await expect(identity.codes.requestUnmailed(address, 'password_reset')).resolves.toEqual({
+      retryAfterSeconds: 120,
+    });
+    expect(mailsTo(identity, address)).toBe(0);
+    await expect(rowsOf(database).codes(address)).resolves.toHaveLength(1);
+    identity.clock.advance(20);
+    await expect(identity.codes.requestUnmailed(address, 'password_reset')).rejects.toMatchObject(
+      refusedIn(100),
+    );
+    await expect(identity.codes.request(address, 'password_reset')).rejects.toMatchObject(
+      refusedIn(100),
+    );
+  });
+
+  it('does one code hash on every request, mailed or not', async () => {
+    const real = new OtpHasher(SPEC_ENCRYPTION_KEY);
+    const codeHasher = {
+      hash: vi.fn((code: string) => real.hash(code)),
+      verify: vi.fn((code: string, stored: string) => real.verify(code, stored)),
+    };
+    const identity = buildIdentity(database, { codeHasher });
+    await identity.codes.decoy();
+    codeHasher.hash.mockClear();
+    await identity.codes.request(uniqueEmail(), 'password_reset');
+    await identity.codes.requestUnmailed(uniqueEmail(), 'password_reset');
+    expect(codeHasher.hash).toHaveBeenCalledTimes(2);
+  });
+
+  it('logs each refusal with the code’s id and a reason only', async () => {
+    const identity = buildIdentity(database);
+    const address = uniqueEmail();
+    await identity.codes.request(address, 'signup');
+    const [row] = await rowsOf(database).codes(address);
+    await expect(identity.codes.request(address, 'signup')).rejects.toMatchObject(
+      refusedIn(120),
+    );
+    expect(identity.warnings).toEqual([
+      expect.objectContaining({ purpose: 'signup', codeId: row?.id, reason: 'resend_wait' }),
+    ]);
+    const [entry] = identity.warnings as Array<Record<string, unknown>>;
+    expect(Object.keys(entry ?? {}).sort()).toEqual(['codeId', 'purpose', 'reason']);
+    expect(JSON.stringify(identity.warnings)).not.toContain(address);
+  });
+});

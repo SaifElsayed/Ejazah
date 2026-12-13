@@ -383,7 +383,7 @@ describe('an identity without a verified email (FR-122)', () => {
     const address = uniqueEmail();
     await expect(
       identity.onboarding.requestEmailCode(onboardingToken, address),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual({ retryAfterSeconds: 120 });
     await vi.waitFor(() => expect(identity.mails().some((mail) => mail.to === address)).toBe(true));
     const code = codeMailedTo(identity.mails(), address);
     const wrong = code === '000000' ? '111111' : '000000';
@@ -474,7 +474,26 @@ describe('an identity without a verified email, once the address’s sign-up cod
     }
     await expect(
       identity.onboarding.requestEmailCode(onboardingToken, address),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual({ retryAfterSeconds: 120 });
     expect(identity.mails().filter((mail) => mail.to === address)).toEqual([]);
   });
 });
+
+// T194 (SRS §3.14, FR-AUTH-1): the onboarding's code waits as the sign-up's does, on one purpose.
+describe('the onboarding code before the wait (T194)', () => {
+  it('is refused with the seconds left, and so is a sign-up code for the same address', async () => {
+    const { onboardingToken } = await providerToken('apple', { email: null, emailVerified: false });
+    const address = uniqueEmail();
+    await identity.onboarding.requestEmailCode(onboardingToken, address);
+    identity.clock.advance(5);
+    const refused = {
+      code: 'RATE_LIMITED',
+      details: [{ path: 'retryAfterSeconds', code: '115' }],
+    };
+    await expect(
+      identity.onboarding.requestEmailCode(onboardingToken, address),
+    ).rejects.toMatchObject(refused);
+    await expect(identity.emailAuth.requestSignUpCode(address)).rejects.toMatchObject(refused);
+  });
+});
+

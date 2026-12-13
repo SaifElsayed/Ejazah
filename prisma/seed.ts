@@ -341,6 +341,9 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   ['rate_limit_encryption_failure', { limit: 5, window_seconds: 60 }],
   // 002:T184 (R3): no floor until an administrator raises it.
   ['min_app_build', 0],
+  // 002:T194 (SRS §3.14, FR-AUTH-1, FR-AUTH-6, NFR-SEC-10; the owner's decision of 2026-12-03): no new
+  // one-time code for an address and purpose sooner than this after the last one.
+  ['otp_resend_wait_seconds', 120],
 ];
 
 const MFA_SECRET_COLUMN = 'admin_users.mfa_secret_encrypted';

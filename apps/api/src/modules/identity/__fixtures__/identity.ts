@@ -44,6 +44,8 @@ import { type SpecAccount, SpecRows } from './rows.repository.js';
 export const SEEDED_SETTINGS: Readonly<Record<string, unknown>> = {
   otp_code_ttl_minutes: 10,
   otp_max_attempts: 5,
+  // T194 (SRS §3.14): the wait between one-time codes.
+  otp_resend_wait_seconds: 120,
   onboarding_token_ttl_minutes: 15,
   session_access_ttl_minutes: 15,
   session_refresh_ttl_days: 30,

@@ -16,6 +16,8 @@ export interface CodeRow {
   readonly codeHash: string;
   readonly expiresAt: Date;
   readonly consumedAt: Date | null;
+  /** T194: when the code was issued, by the issuing clock. */
+  readonly createdAt: Date;
 }
 
 export class OtpCodesRepository {
@@ -41,6 +43,8 @@ export class OtpCodesRepository {
       readonly purpose: OtpPurpose;
       readonly codeHash: string;
       readonly expiresAt: Date;
+      /** T194: the issuing clock's instant, the one the resend wait is measured from. */
+      readonly createdAt: Date;
     },
   ): Promise<void> {
     await tx.otpCode.deleteMany({
@@ -54,7 +58,7 @@ export class OtpCodesRepository {
     return this.#database.otpCode.findFirst({
       where: { destination, purpose },
       orderBy: { createdAt: 'desc' },
-      select: { id: true, codeHash: true, expiresAt: true, consumedAt: true },
+      select: { id: true, codeHash: true, expiresAt: true, consumedAt: true, createdAt: true },
     });
   }
 

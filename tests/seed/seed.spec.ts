@@ -73,6 +73,8 @@ const SETTINGS: Record<string, unknown> = {
   makeup_choice_window_days: 7,
   otp_code_ttl_minutes: 10,
   otp_max_attempts: 5,
+  // 002:T194 (SRS §3.14, the owner's decision of 2026-12-03): the wait between one-time codes.
+  otp_resend_wait_seconds: 120,
   otp_purge_after_hours: 24,
   onboarding_token_ttl_minutes: 15,
   session_access_ttl_minutes: 15,
@@ -467,6 +469,7 @@ describe('the seed (T074)', () => {
     // 006:T037 (B-MW): + the fifteen of SRS §3.14's rows of 2026-12-02 (133 + 15). 006:T046:
     // + ijazah_book_again_enabled (148 + 1). 002:T149: + rate_limit_address_admin_authentication
     // (149 + 1). 004:T089: + chat_attachments_enabled (150 + 1).
-    expect(counts).toEqual([{ subjects: '5', settings: '151', admins: '1' }]);
+    // 002:T194: + otp_resend_wait_seconds (151 + 1).
+    expect(counts).toEqual([{ subjects: '5', settings: '152', admins: '1' }]);
   });
 });

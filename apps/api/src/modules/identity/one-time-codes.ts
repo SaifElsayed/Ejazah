@@ -25,11 +25,22 @@
 // work and writes and mails nothing, so its answer is every address's (R-104). A right code resets
 // nothing. The failure that fills the cap writes the window's one record, the purpose and the
 // subject's digest only, so the refusals it starts write none.
+//
+// THE WAIT BETWEEN CODES (R1, 002:T194; SRS §3.14 «Wait between one-time codes», FR-AUTH-1,
+// FR-AUTH-6, NFR-SEC-10). `request` refuses a new code before `otp_resend_wait_seconds` has passed
+// since the last code of the address and purpose, measured from its `created_at` on the issuing
+// clock: RATE_LIMITED with `retryAfterSeconds` (T062's detail), nothing written or mailed, one
+// warning by the code's id and the reason. An accepted request answers the wait, so the phone counts
+// it down. An address with no account asks through `requestUnmailed`: the same waits, row and
+// hash, no mail, so nothing tells it apart (R-104). Two requests at the same instant may both pass;
+// the per-address limits the router counts atomically bound that. `send` and `decoy` stay as they
+// were for the web deletion until T206 moves it to these two (the follow-up under T194).
 import { generateOneTimeCode } from '../../platform/guards/identifiers.js';
 import { OtpHasher, type Verification } from '../../platform/crypto/hashing.js';
 import type { Database } from '../../platform/db/prisma.repository.js';
 import { transactionsOver } from '../../platform/db/transaction.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
+import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import type {
   RateLimiter,
   RateLimitKey,
@@ -37,7 +48,8 @@ import type {
 } from '../../platform/guards/rate-limit.guard.js';
 import type { EmailPort } from '../../platform/ports/email/email.port.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
-import { addMinutes } from '@ijazah/time';
+import { addMinutes, addSeconds } from '@ijazah/time';
+import { secondsUntil } from '@ijazah/time/calendar';
 import { z } from 'zod';
 
 import { type CodeMailPurpose, renderCodeMail } from './mail/code-mail.js';
@@ -45,6 +57,8 @@ import { OtpCodesRepository } from './otp-codes.repository.js';
 
 export const OTP_TTL_SETTING = 'otp_code_ttl_minutes';
 export const OTP_MAX_ATTEMPTS_SETTING = 'otp_max_attempts';
+/** T194 (SRS §3.14 «Wait between one-time codes»): seconds between two codes of an address and purpose. */
+export const OTP_RESEND_WAIT_SETTING = 'otp_resend_wait_seconds';
 /** T173 (SRS §3.14, DEC-100): failed codes per e-mail address and purpose before issuing stops. */
 export const FAILED_CODE_RATE_LIMIT = 'rate_limit_failed_one_time_code' satisfies RateLimitKey;
 
@@ -84,6 +98,16 @@ export interface OneTimeCodesDependencies {
   readonly now?: () => Date;
   readonly hasher?: CodeHasher;
 }
+
+/** What a code request answers (T194): the whole seconds before the next code may be asked. */
+export interface CodeTurn {
+  readonly retryAfterSeconds: number;
+}
+
+/** A request past its waits: its answer, and the code when one was written. */
+type Issued =
+  | { readonly turn: CodeTurn; readonly code?: undefined }
+  | { readonly turn: CodeTurn; readonly code: string; readonly minutes: number };
 
 /** An address as it is stored and compared: trimmed, lower case. */
 export function normalizeEmail(email: string): string {
@@ -126,10 +150,70 @@ export class OneTimeCodes {
     const minutes = await this.#settings.read(OTP_TTL_SETTING, positiveWhole);
     const code = generateOneTimeCode();
     const codeHash = await this.#hasher.hash(code);
-    const expiresAt = new Date(addMinutes(this.#now(), minutes));
+    const createdAt = this.#now();
+    const expiresAt = new Date(addMinutes(createdAt, minutes));
     await this.#transactions.run((tx) =>
-      this.#codes.replace(tx, { destination, purpose, codeHash, expiresAt }),
+      this.#codes.replace(tx, { destination, purpose, codeHash, expiresAt, createdAt }),
     );
+    this.#mail(destination, purpose, code, minutes);
+  }
+
+  /**
+   * T194: writes a fresh code for `destination` and mails it once the row has committed, unless
+   * the last code of the address and purpose is younger than `otp_resend_wait_seconds`: then
+   * RATE_LIMITED with the seconds left, nothing written or mailed. Answers the wait before the next.
+   */
+  async request(destination: string, purpose: CodeMailPurpose): Promise<CodeTurn> {
+    const issued = await this.#issue(destination, purpose);
+    if (issued.code !== undefined) this.#mail(destination, purpose, issued.code, issued.minutes);
+    return issued.turn;
+  }
+
+  /**
+   * T194: `request` for an address with no account (R-104): the same waits, the same row and the
+   * same hashing work, and no mail, so every answer is an account's.
+   */
+  async requestUnmailed(destination: string, purpose: CodeMailPurpose): Promise<CodeTurn> {
+    return (await this.#issue(destination, purpose)).turn;
+  }
+
+  /** The waits checked, then the code written; the code is the caller's to mail or not. */
+  async #issue(destination: string, purpose: CodeMailPurpose): Promise<Issued> {
+    const wait = await this.#settings.read(OTP_RESEND_WAIT_SETTING, positiveWhole);
+    const now = this.#now();
+    const last = await this.#codes.findLatest(destination, purpose);
+    if (last !== null) {
+      const left = secondsUntil(addSeconds(last.createdAt, wait), now);
+      if (left > 0) throw this.#refused(purpose, last.id, 'resend_wait', left);
+    }
+    const turn = { retryAfterSeconds: wait };
+    if (await this.#failedCodes.isCapped(FAILED_CODE_RATE_LIMIT, capSubject(destination, purpose))) {
+      // T173: capped, the decoy's work and nothing written or mailed; the answer is every address's.
+      await this.decoy();
+      return { turn };
+    }
+    const minutes = await this.#settings.read(OTP_TTL_SETTING, positiveWhole);
+    const code = generateOneTimeCode();
+    const codeHash = await this.#hasher.hash(code);
+    const expiresAt = new Date(addMinutes(now, minutes));
+    await this.#transactions.run((tx) =>
+      this.#codes.replace(tx, { destination, purpose, codeHash, expiresAt, createdAt: now }),
+    );
+    return { turn, code, minutes };
+  }
+
+  /** A refused request, logged here with the code's id and the reason only (NFR-SEC-10). */
+  #refused(purpose: CodeMailPurpose, codeId: string, reason: string, seconds: number): DomainError {
+    this.#log.warn({ purpose, codeId, reason }, 'A one-time code request was refused');
+    return markRefusalLogged(
+      new DomainError('RATE_LIMITED', undefined, {
+        details: [{ path: 'retryAfterSeconds', code: String(seconds) }],
+      }),
+    );
+  }
+
+  /** The code's mail, after the commit and never awaited: a failure is logged, never answered. */
+  #mail(destination: string, purpose: CodeMailPurpose, code: string, minutes: number): void {
     const mail = renderCodeMail(purpose, code, minutes);
     void this.#email.deliver({ to: destination, ...mail }).catch((error: unknown) => {
       this.#log.warn(

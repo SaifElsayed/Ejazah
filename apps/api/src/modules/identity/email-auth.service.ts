@@ -13,9 +13,9 @@
 // address and a provider account verify against a decoy hash, so every branch does one Argon2id
 // verification and answers SIGN_IN_FAILED with one message (R-107's timing rule).
 //
-// RESET. The request answers every address with the same `void` and the same hashing work: a code
-// for an email account, the decoy hash for an unknown or a provider address; the mail leaves after
-// the commit, never awaited (`one-time-codes.ts`). The reset checks the new password first (length
+// RESET. The request answers every address with the same answer and the same hashing work: a code
+// for an email account, and for an unknown or a provider address a code nobody receives (T194, so
+// its waits are an account's); the mail leaves after the commit, never awaited (`one-time-codes.ts`). The reset checks the new password first (length
 // is the schema's, the breached list the service's: PASSWORD_WEAK), so a weak choice spends no
 // code; then it consumes the code, sets the hash, revokes every other session (`password_reset`)
 // and signs in, in one transaction (FR-129).
@@ -27,7 +27,7 @@ import { generateSecretToken } from '../../platform/guards/identifiers.js';
 import { BannedIdentifiers } from './banned-identifiers.js';
 import { AccountsRepository } from './identity.repository.js';
 import type { OnboardingService } from './onboarding.service.js';
-import { normalizeEmail, type OneTimeCodes } from './one-time-codes.js';
+import { type CodeTurn, normalizeEmail, type OneTimeCodes } from './one-time-codes.js';
 import type {
   IdentityDependencies,
   Landing,
@@ -42,7 +42,7 @@ export interface PasswordHashing {
 }
 
 export interface EmailAuthDependencies extends IdentityDependencies {
-  readonly codes: Pick<OneTimeCodes, 'send' | 'verify' | 'decoy'>;
+  readonly codes: Pick<OneTimeCodes, 'request' | 'requestUnmailed' | 'verify'>;
   readonly onboarding: Pick<OnboardingService, 'mint'>;
   readonly sessions: Pick<SessionService, 'issue' | 'landing' | 'revokeAll'>;
   readonly passwords?: PasswordHashing;
@@ -70,10 +70,10 @@ export class EmailAuthService {
     this.#decoy = this.#passwords.hash(generateSecretToken());
   }
 
-  /** Sends a sign-up code to any well-formed address; the same answer for every one. */
-  async requestSignUpCode(email: string, password?: string): Promise<void> {
+  /** Sends a sign-up code to any well-formed address; the same answer for every one (T194: the wait). */
+  async requestSignUpCode(email: string, password?: string): Promise<CodeTurn> {
     if (password !== undefined && isBreached(password)) throw new DomainError('PASSWORD_WEAK');
-    await this.#dependencies.codes.send(normalizeEmail(email), 'signup');
+    return this.#dependencies.codes.request(normalizeEmail(email), 'signup');
   }
 
   /** An onboarding token for a verified address, or the conflict once the code verifies. */
@@ -105,15 +105,17 @@ export class EmailAuthService {
     return { ...tokens, landing: await this.#dependencies.sessions.landing(owner.userId) };
   }
 
-  /** Mails a reset code to an email account; the same answer and work for every address. */
-  async requestPasswordReset(email: string): Promise<void> {
+  /**
+   * Mails a reset code to an email account; the same answer, work and waits for every address
+   * (T194): any other address gets a code nobody receives.
+   */
+  async requestPasswordReset(email: string): Promise<CodeTurn> {
     const address = normalizeEmail(email);
     const owner = await this.#accounts.findByEmail(address);
-    if (owner === null || owner.passwordHash === null) {
-      await this.#dependencies.codes.decoy();
-      return;
-    }
-    await this.#dependencies.codes.send(address, 'password_reset');
+    const { codes } = this.#dependencies;
+    return owner === null || owner.passwordHash === null
+      ? codes.requestUnmailed(address, 'password_reset')
+      : codes.request(address, 'password_reset');
   }
 
   /** Sets a new password, signs in and revokes every other session (FR-129). */
