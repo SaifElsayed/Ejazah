@@ -24,6 +24,7 @@ import type { SettingsReader } from '../../settings/settings-reader.js';
 import { designAssets } from '../assets.js';
 import { PUBLIC_PAGE_CSP } from '../route.js';
 import { PRIVACY_PATH, privacyRoute } from './privacy.controller.js';
+import { markdownBlocks, pageBlocks } from '../terms/__fixtures__/legal-text.js';
 import {
   unusedAdminServices,
   unusedBookingServices,
@@ -118,15 +119,14 @@ describe('GET /privacy (R3 T185)', () => {
     expect(arabic).toContain('<html lang="ar" dir="rtl">');
     expect(arabic).toContain('<title>سياسة الخصوصية</title>');
     expect(arabic).toContain('<h1>سياسة الخصوصية</h1>');
-    // The eighteen sections of `privacy.md` §4.2, each a heading.
-    expect(arabic.match(/<h2[\s>]/g)?.length).toBe(18);
-    // A draft, said so as the Terms say it, with no counsel named (the owner, 2026-11-28).
-    expect(arabic).toContain('هذا النص مسودة مؤقتة، ولا يُعدّ صيغة نهائية.');
+    // R1 T208: the text of 2026-12-12, its summary and eleven sections (each a heading), no longer
+    // a draft; its copy is the block below.
+    expect(arabic.match(/<h2[\s>]/g)?.length).toBe(12);
+    expect(arabic).not.toContain('مسودة');
     expect(arabic).not.toContain('المراجعة القانونية');
-    expect(arabic).toContain('2026-11-28');
-    // The controller (ق2), and the contact.
+    expect(arabic).toContain('آخر تحديث: 2026-12-12');
+    // The controller, and the contact.
     expect(arabic).toContain('خالد ناصر');
-    expect(arabic).toContain('دريم لاند، مدينة 6 أكتوبر، الجيزة');
     expect(arabic).toContain('support@ijazahapp.com');
     // English is the other page's.
     expect(arabic).not.toContain('Khaled Nasser');
@@ -171,13 +171,9 @@ describe('GET /privacy (R3 T185)', () => {
   // R3 (the owner's «موافق على كله», 2026-11-28, relayed by the review session): the server's logs
   // kept 90 days, with the address's network only (`logger.ts`'s `addressKeys`, T017).
   it('states the server logs’ 90 days and the address’s network only, in both languages', async () => {
+    // R1 T208: the text of 2026-12-12 says the technical logs' 90 days at most.
     const arabic = await page();
-    expect(arabic).toContain(
-      'تحفظ سجلات الخادم جزء الشبكة من عنوان IP فقط، لا العنوان كاملًا، لمدة 90 يومًا.',
-    );
-    expect(arabic).toMatch(
-      /سجلات الخادم \(جزء الشبكة من عنوان IP فقط\)<\/td>\s*<td class="table__wrap">90 يومًا<\/td>/,
-    );
+    expect(arabic).toContain('نحذف السجلات التقنية وتقارير الأعطال خلال 90 يومًا على الأكثر.');
     const english = await page('?lang=en');
     expect(english).toContain(
       "The server's logs keep only the IP address's network, not the full address, for 90 days.",
@@ -190,9 +186,9 @@ describe('GET /privacy (R3 T185)', () => {
   // T086 of specs/004-sessions (the owner's decision of 2026-12-08, ADR 0029; conflict-check.md §E): the
   // photos and files sent in a chat, collected and stored.
   it('states the photos and files sent in a chat, in both languages', async () => {
+    // R1 T208: the text of 2026-12-12's table row.
     const arabic = await page();
-    expect(arabic).toContain('المحادثات مع المعلّم وما تُرسله فيها من صور وملفات');
-    expect(arabic).toContain('وملفات الشهادات، وما يُرسل في المحادثات من صور وملفات');
+    expect(arabic).toContain('المحادثات وما يُرسل فيها من صور وملفات');
     const english = (await page('?lang=en')).replace(/\s+/g, ' ');
     expect(english).toContain('Chats with the teacher and the photos and files you send in them');
     expect(english).toContain('certificate files, and the photos and files sent in chats');
@@ -201,8 +197,9 @@ describe('GET /privacy (R3 T185)', () => {
   // T088 of specs/004-sessions (SRS FR-SESS-13 as amended, DEC-129): the chat's files are opened where
   // the chat is read.
   it('states that a chat’s files are opened only inside an open complaint or report, in both languages', async () => {
+    // R1 T208: the text of 2026-12-12 says the chat is read only there.
     expect((await page()).replace(/\s+/g, ' ')).toContain(
-      'لا تُقرأ المحادثة ولا تُفتح ملفاتها إلا داخل شكوى أو بلاغ مفتوح على ذلك الاشتراك',
+      'لا تُقرأ المحادثة إلا داخل شكوى أو بلاغ على ذلك الاشتراك',
     );
     expect((await page('?lang=en')).replace(/\s+/g, ' ')).toContain(
       'A chat is read, and its files opened, only inside a complaint or report open on that enrollment',
@@ -210,10 +207,11 @@ describe('GET /privacy (R3 T185)', () => {
   });
 
   it('carries T078’s line with the five years of DEC-109, in both languages', async () => {
-    const arabic = await page();
-    expect(arabic).toContain('إذا حذف معلّمٌ سبق اعتماده حسابه');
-    expect(arabic).toContain('منع الاحتيال');
-    expect(arabic).toContain('نحتفظ بها 5 سنوات من تاريخ حذف الحساب، ثم تُمحى');
+    // R1 T208: the text of 2026-12-12's sentence.
+    const arabic = (await page()).replace(/\s+/g, ' ');
+    expect(arabic).toContain(
+      'وإذا كان صاحب الحساب معلمًا معتمدًا، نحتفظ ببيانات التحقق منه 5 سنوات لمنع الاحتيال',
+    );
     expect(arabic).not.toContain('ليس لها مدة انتهاء محددة');
     const english = await page('?lang=en');
     expect(english).toContain('If a teacher who was once approved deletes their account');
@@ -223,17 +221,13 @@ describe('GET /privacy (R3 T185)', () => {
   });
 
   it('states the owner’s decisions of 2026-11-28 as the app works, in both languages', async () => {
-    const arabic = await page();
-    // ق1 (a′): the guardian's agreement (T189).
+    // R1 T208: the Arabic is the text of 2026-12-12 (the owner's ق2 (b), 18; the transfers named),
+    // the English the page of 2026-11-28 until the owner answers.
+    const arabic = (await page()).replace(/\s+/g, ' ');
     expect(arabic).toContain(
-      'إذا كان عمرك أقل من 18 سنة، فاستخدامك للتطبيق يكون بموافقة وليّ أمرك',
+      'إذا كان عمرك أقل من 18 سنة، فاستخدامك للتطبيق والدفع فيه يكونان بموافقة وليّ أمرك',
     );
-    expect(arabic).toContain('وليّ أمري موافق على تسجيلي');
-    // ق3 (a″): the one checkbox, and the transfers said calmly.
-    expect(arabic).toContain('أوافق على الشروط والأحكام وسياسة الخصوصية');
-    expect(arabic).toContain(
-      'خوادمنا في فرنسا (الاتحاد الأوروبي)، ونستعين بمزودي خدمة عالميين مثل Google، قد تُعالج بياناتهم في الولايات المتحدة',
-    );
+    expect(arabic).toContain('تُحفظ بياناتك على خوادم في فرنسا وداخل الاتحاد الأوروبي');
     // No licence is claimed before one exists.
     expect(arabic).not.toContain('بموجب ترخيص');
     const english = await page('?lang=en');
@@ -314,5 +308,31 @@ describe('main.ts mounts the privacy page beside the Terms (R3 T185)', () => {
   it('loads the controller after the configuration, as every other part', () => {
     expect(source.getText()).toContain("import('./platform/web/privacy/privacy.controller.js')");
     expect(source.getText()).not.toMatch(/^import .*privacy\.controller/m);
+  });
+});
+
+// R1 T208 (SRS DEC-143; NFR-COMP-2 as amended): the privacy policy of 2026-12-12, `ejazah-tools\
+// legal\privacy-ar.md`, copied byte for byte to `__fixtures__/privacy-ar.md`. The page shows that
+// text and nothing else: the short summary «باختصار», then the eleven sections, without the draft
+// banner. The English page is left as it was until the owner answers (T208).
+describe('the privacy policy of 2026-12-12 (R1 T208, DEC-143)', () => {
+  const text = readFileSync(new URL('./__fixtures__/privacy-ar.md', import.meta.url), 'utf8');
+
+  it('shows the owner’s Arabic text, every block in order, as the draft writes it', async () => {
+    expect(pageBlocks(await page())).toEqual(markdownBlocks(text));
+  });
+
+  it('shows the short summary first, then its eleven sections, and leaves the draft banner out', async () => {
+    const arabic = await page();
+    const headings = pageBlocks(arabic).filter((block) => block.startsWith('h2:'));
+    expect(headings).toHaveLength(12);
+    expect(headings[0]).toBe('h2:باختصار');
+    expect(headings[1]).toBe('h2:1. من نحن');
+    expect(headings[11]).toBe('h2:11. التعديلات واللغة');
+    for (const banner of ['مسودة', 'decisions.md', 'قرارات المالك']) {
+      expect(arabic).not.toContain(banner);
+    }
+    expect(arabic).not.toContain('[تاريخ النشر]');
+    expect(arabic).not.toContain('⟦رابط الصفحة⟧');
   });
 });

@@ -10,11 +10,12 @@
 // helper (`route.ts`), which applies the strict policy, strips any cookie, counts the anonymous
 // limit per client address and reads `?lang=en`; `main.ts` mounts it under `TERMS_PATH`.
 //
-// The fragments are placeholder bodies, marked as a draft for counsel in the text itself, with the
-// sections the drawn board lists (docs/design/screens.md, "Terms"): the technology intermediary,
-// payment, compensation (the make-up and refund rule), identity and gender, conduct (no refund on
-// a suspension or ban), and the closing line about notice before a change. The effective date the
-// board draws beside the version has no source yet: the version alone is shown until one exists.
+// R1 T208 (SRS DEC-143): the Arabic fragment is the owner's text of 2026-12-12 (`ejazah-tools\legal\
+// terms-ar.md`, copied to `__fixtures__/terms-ar.md`, which the spec reads), its thirteen sections
+// as written, without the draft banner, under its own «آخر تحديث» line; `terms_version` is
+// `2026-12` on a new database. The English fragment is still the placeholder of T039, marked as a
+// draft for counsel, until the owner decides what the English page says (the legal texts exist only
+// in Arabic).
 //
 // T105: `?theme=dark` or `?theme=light` draws the page in that scheme (the app's WebView passes its
 // own); any other value is ignored and never reaches the markup. The body is drawn on

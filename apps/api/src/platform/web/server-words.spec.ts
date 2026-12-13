@@ -4,7 +4,9 @@
 // of `apps/api/src` is read, specs and fixtures left out, its comment lines dropped (a comment
 // quoting the owner's words is not user text), and no refused word may stand in what is left.
 //
-// Two folders are not read here: `web/terms/` and `web/privacy/`, which T208 replaces whole.
+// One folder is not read here: `web/terms/`. R1 T208 copied the owner's Terms of 2026-12-12 into it
+// as written, and the legal text says «بوابة الدفع» (section 6) and «النزاعات» (section 12); a legal
+// text is copied, never rewritten, so the words wait for the owner. `web/privacy/` is read (T208).
 // `web/i18n/` is read: it is generated from the phone catalogue (`scripts/build-web-copy.ts`),
 // swept at that source by T200's catalogue test, and read here as well once the integration
 // regenerated it.
@@ -16,8 +18,8 @@ import { describe, expect, it } from 'vitest';
 
 const SOURCE = fileURLToPath(new URL('../../', import.meta.url));
 
-/** The folders whose text another task or another source owns (above). */
-const NOT_READ = ['platform/web/terms/', 'platform/web/privacy/'];
+/** The folder whose text another source owns (above). */
+const NOT_READ = ['platform/web/terms/'];
 
 /** Each refused word, and the pattern that finds it in any of its forms. */
 const REFUSED: readonly (readonly [string, RegExp])[] = [

@@ -572,7 +572,8 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     unit: 'version',
     group: 'general',
     srsRow: 'Terms of service version in force',
-    default: '2026-10',
+    // 002:T208 (SRS DEC-143): the Terms of 2026-12-12; was 2026-10.
+    default: '2026-12',
   },
   upload_max_bytes: whole(
     uploadMaxBytes,

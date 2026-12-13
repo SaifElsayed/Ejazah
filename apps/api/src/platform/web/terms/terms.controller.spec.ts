@@ -7,6 +7,8 @@
 // T105: `?theme=dark|light` names the app's scheme on `<html>`, any other value is left out of the
 // page, and the page paints its own background (`.web-surface`) with classes the served
 // `components.css` defines.
+import { readFileSync } from 'node:fs';
+
 import type { INestApplication } from '@nestjs/common';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApplication } from '../../../app.module.js';
@@ -16,6 +18,7 @@ import { SettingError, type SettingsReader } from '../../settings/settings-reade
 import { designAssets } from '../assets.js';
 import { PUBLIC_PAGE_CSP } from '../route.js';
 import { TERMS_PATH, termsRoute } from './terms.controller.js';
+import { markdownBlocks, pageBlocks } from './__fixtures__/legal-text.js';
 import {
   unusedAdminServices,
   unusedBookingServices,
@@ -112,15 +115,16 @@ describe('GET /terms (T039, FR-127)', () => {
     // The fragment's sections, inserted as markup: the drawn board's five, with their headings.
     expect(page.match(/<h2/g)?.length).toBeGreaterThanOrEqual(5);
     expect(page).toContain('وسيط تقني');
-    // A draft, said so until counsel writes the text.
-    expect(page).toContain('المراجعة القانونية');
+    // R1 T208: the owner's text of 2026-12-12, no longer a draft (its copy is the block below).
+    expect(page).not.toContain('المراجعة القانونية');
     expect(page).not.toContain('<script');
   });
 
   it('states what FR-AUTH-11 and FR-PAYG-9 require, in both languages (PR #80 review, 6)', async () => {
     version = '2026-10';
     const arabic = await (await fetch(`${origin}/terms`)).text();
-    for (const statement of ['في أي وقت', 'حظر الحساب', 'إدارة المنصة']) {
+    // R1 T208: the text of 2026-12-12's words for them.
+    for (const statement of ['في أي وقت', 'إيقاف الحساب أو حظره', 'وتفصل الإدارة في أي خلاف']) {
       expect(arabic).toContain(statement);
     }
     const english = await (await fetch(`${origin}/terms?lang=en`)).text();
@@ -133,8 +137,9 @@ describe('GET /terms (T039, FR-127)', () => {
   it('states that a person under 18 uses the app with a guardian’s agreement, in both languages', async () => {
     version = '2026-10';
     const arabic = await (await fetch(`${origin}/terms`)).text();
-    expect(arabic).toContain(
-      'إذا كان عمرك أقل من 18 سنة، فاستخدامك للتطبيق يكون بموافقة وليّ أمرك.',
+    // R1 T208: the text of 2026-12-12's sentence.
+    expect(arabic.replace(/\s+/g, ' ')).toContain(
+      'إذا كان عمرك أقل من 18 سنة، فاستخدامك للتطبيق والدفع فيه يكونان بموافقة وليّ أمرك، ووليّ أمرك مسؤول عن الحساب.',
     );
     const english = await (await fetch(`${origin}/terms?lang=en`)).text();
     expect(english).toContain(
@@ -217,5 +222,32 @@ describe('GET /terms (T039, FR-127)', () => {
     expect(page).not.toContain('terms_version');
     expect(page).not.toContain('<h2');
     version = '2026-10';
+  });
+});
+
+// R1 T208 (SRS DEC-143; FR-AUTH-11 as amended): the Terms of 2026-12-12, `ejazah-tools\legal\
+// terms-ar.md`, copied byte for byte to `__fixtures__/terms-ar.md`. The page shows that text and
+// nothing else, its sections in order, without the draft banner; the text has no summary section of
+// its own, so the page has none. The English page is left as it was until the owner answers (T208).
+describe('the Terms of 2026-12-12 (R1 T208, DEC-143)', () => {
+  const text = readFileSync(new URL('./__fixtures__/terms-ar.md', import.meta.url), 'utf8');
+
+  it('shows the owner’s Arabic text, every block in order, as the draft writes it', async () => {
+    version = '2026-12';
+    const page = await (await fetch(`${origin}/terms`)).text();
+    expect(pageBlocks(page)).toEqual(markdownBlocks(text));
+  });
+
+  it('shows its thirteen sections and leaves the draft banner out', async () => {
+    version = '2026-12';
+    const page = await (await fetch(`${origin}/terms`)).text();
+    const headings = pageBlocks(page).filter((block) => block.startsWith('h2:'));
+    expect(headings).toHaveLength(13);
+    expect(headings[0]).toBe('h2:1. قبول الشروط');
+    expect(headings[12]).toBe('h2:13. التعديلات واللغة');
+    for (const banner of ['مسودة', 'decisions.md', 'قرارات المالك', 'لا تتقاضى عمولة']) {
+      expect(page).not.toContain(banner);
+    }
+    expect(page).not.toContain('[تاريخ النشر]');
   });
 });

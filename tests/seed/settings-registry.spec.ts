@@ -113,6 +113,14 @@ describe('the settings registry (T002, R-410)', () => {
     expect(defaults).toStrictEqual(Object.fromEntries(seeded));
   });
 
+  // R1 T208 (SRS DEC-143): the Terms of 2026-12-12 are version `2026-12`, so T205 asks everyone on a
+  // new database; a seeded one keeps its value until an administrator changes it (ON CONFLICT DO
+  // NOTHING, R1's conflict check, item 1).
+  it('plants the Terms version 2026-12 by default, in the registry and the seed', () => {
+    expect(SETTINGS_REGISTRY.terms_version.default).toBe('2026-12');
+    expect(seeded.get('terms_version')).toBe('2026-12');
+  });
+
   it('parses every seed default under its schema, inside its bounds', () => {
     const refused = [...seeded].flatMap(([key, value]) => {
       const entry = SETTINGS_REGISTRY[key];

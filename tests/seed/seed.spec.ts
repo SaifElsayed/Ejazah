@@ -90,7 +90,8 @@ const SETTINGS: Record<string, unknown> = {
   admin_session_max_hours: 12,
   admin_invite_ttl_hours: 48,
   push_token_stale_days: 90,
-  terms_version: '2026-10',
+  // 002:T208 (SRS DEC-143): the Terms of 2026-12-12 on a new database.
+  terms_version: '2026-12',
   upload_max_bytes: 10_485_760,
   rate_limit_public_page: { limit: 60, window_seconds: 60 },
   rate_limit_upload: { limit: 20, window_seconds: 600 },
