@@ -230,6 +230,22 @@ describe('the channel’s reopenings (T065)', () => {
     channel.stop();
   });
 
+  // R1 T206: a refusal for a state to settle first (a pending deletion) reads account.me once, so
+  // the root lands on that state's screen and closes the channel.
+  it('on ACCOUNT_RESTRICTED for a state to settle reads account.me once, then backs off (R1 T206)', async () => {
+    const { channel, ports, latest } = channelOver(() => 0.5);
+    channel.setActive(true);
+    latest().onStarted();
+    latest().onError(apiError('ACCOUNT_RESTRICTED', [{ path: 'deletion', code: 'pending' }]));
+    await advance(0);
+    expect(ports.readAccount).toHaveBeenCalledTimes(1);
+    expect(ports.open).toHaveBeenCalledTimes(1);
+    await advance(1_000);
+    expect(ports.open).toHaveBeenCalledTimes(2);
+    expect(ports.readAccount).toHaveBeenCalledTimes(1);
+    channel.stop();
+  });
+
   it('reads account.me on an `account` event, and passes a session or enrollment signal on', () => {
     const { channel, ports, latest } = channelOver();
     channel.setActive(true);
@@ -512,6 +528,26 @@ describe('the channel at the root (T065): signed in and `active`', () => {
     const background = await renderHook(() => useLiveChannel(api.client as never, queries));
     expect(api.subscribe).not.toHaveBeenCalled();
     await background.unmount();
+  });
+
+  // R1 T206: while a state is to be settled first (`held`), the server refuses the channel, so none
+  // opens; one opens once the state is settled.
+  it('stays closed while a state is to be settled first, and opens once it is (R1 T206)', async () => {
+    appState('active');
+    const api = clientWithChannel();
+    const queries = new QueryClient();
+    await signIn();
+    const hook = await renderHook(
+      ({ held }: { held: boolean }) => useLiveChannel(api.client as never, queries, held),
+      { initialProps: { held: true } },
+    );
+    await advance(120_000);
+    expect(api.subscribe).not.toHaveBeenCalled();
+    await hook.rerender({ held: false });
+    expect(api.subscribe).toHaveBeenCalledTimes(1);
+    await hook.rerender({ held: true });
+    expect(api.unsubscribe).toHaveBeenCalledTimes(1);
+    await hook.unmount();
   });
 
   it('on UNAUTHENTICATED reads account.me once through the client, then reopens', async () => {

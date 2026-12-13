@@ -20,3 +20,15 @@ export function useMe() {
     enabled: session.kind === 'restoring' || session.kind === 'signed-in',
   });
 }
+
+/**
+ * R1 T206 (SRS DEC-136; FR-AUTH-14 as amended): the state the person must settle before anything
+ * else is reachable, from `account.me`'s `pending` (the server's), or null: a pending deletion lands
+ * on «إلغاء الحذف» / «تسجيل الخروج». An older server sends no `pending`, which holds nothing.
+ */
+export type HeldBy = 'deletion';
+
+export function heldBy(me: Pick<MeOutput, 'pending'> | undefined): HeldBy | null {
+  if (me?.pending?.deletion !== undefined) return 'deletion';
+  return null;
+}

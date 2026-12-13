@@ -53,6 +53,7 @@ import {
   updateApplication,
 } from '../features/teacher/application/draft';
 import { chooseLanguage, type MessageKey, setLocale, translate } from '../i18n';
+import { formatFullDate } from '../lib/formatters';
 import { setReportingRoute, setReportingUser } from '../lib/reporting';
 import { setSession } from '../lib/session';
 import RootLayout from '../app/_layout';
@@ -101,6 +102,8 @@ interface MockClientOptions {
   readonly onSignedOut?: () => void;
   readonly onUpdateRequired?: () => void;
   readonly appBuild?: number | null;
+  /** R1 T206: an answer refused for a pending deletion. */
+  readonly onAccountPending?: () => void;
 }
 let mockClientOptions: MockClientOptions = {};
 jest.mock('../lib/client', () => ({
@@ -1082,5 +1085,134 @@ describe('a build below the floor (R3 T184)', () => {
     expect(screen.getByText(en('common.update.body'))).toBeTruthy();
     expect(screen.getByRole('button', { name: en('common.update.action') })).toBeTruthy();
     expect(screen.queryByText('welcome')).toBeNull();
+  });
+});
+
+// R1 T206 (SRS DEC-136; FR-AUTH-14, FR-AUTH-15 as amended; frame «الدخول أثناء مهلة الحذف»): a sign-in
+// during a deletion's grace lands, while `account.me` answers `pending.deletion`, on the date the
+// account may be erased from, «إلغاء الحذف» and «تسجيل الخروج», drawn in place of every route: no tab,
+// no home, no restricted screen. The launch's calls the server refuses then are not made (the zone's
+// report, the live channel), and a call refused for the pending deletion at any time reads
+// `account.me` again, which lands there.
+describe('the landing of a deletion’s grace (R1 T206)', () => {
+  const ERASES_AT = '2027-01-11T10:00:00.000Z';
+  const pendingDeletion = { pending: { deletion: { erasesAt: ERASES_AT } } };
+  const title = () =>
+    translate('ar', 'account.deletionPending.title', {
+      date: formatFullDate(ERASES_AT, 'Africa/Cairo', 'ar'),
+    });
+  const HOME = 'اختر معلمًا وباقة تناسبك';
+
+  it('lands on the date, «إلغاء الحذف» and «تسجيل الخروج», and nothing else is reachable', async () => {
+    mockApi.account.me.query.mockResolvedValue(account('student_home', pendingDeletion));
+    setSession({ kind: 'restoring' });
+    await renderRouter(routes, { initialUrl: '/(student)/(tabs)' });
+    expect(await screen.findByText(title())).toBeTruthy();
+    expect(screen.getByText(ar('account.deletionPending.lede'))).toBeTruthy();
+    expect(screen.getByRole('button', { name: ar('account.deletionPending.cancel') })).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: ar('account.deletionPending.signOut') }),
+    ).toBeTruthy();
+    expect(screen.queryByText(HOME)).toBeNull();
+    expect(screen.queryAllByRole('tab')).toHaveLength(0);
+  });
+
+  it('lands there over the restricted screen of a suspended account', async () => {
+    mockApi.account.me.query.mockResolvedValue(
+      account('restricted', { accountStatus: 'suspended', ...pendingDeletion }),
+    );
+    setSession({ kind: 'restoring' });
+    await renderRouter(routes, { initialUrl: '/restricted' });
+    expect(await screen.findByText(title())).toBeTruthy();
+    expect(screen.queryByText('restricted')).toBeNull();
+  });
+
+  it('cancels the deletion with «إلغاء الحذف», then lands where account.me says', async () => {
+    mockApi.account.me.query.mockResolvedValue(account('student_home', pendingDeletion));
+    setSession({ kind: 'restoring' });
+    await renderRouter(routes, { initialUrl: '/(student)/(tabs)' });
+    expect(await screen.findByText(title())).toBeTruthy();
+    mockApi.account.me.query.mockResolvedValue(account('student_home', { pending: {} }));
+    await fireEvent.press(
+      screen.getByRole('button', { name: ar('account.deletionPending.cancel') }),
+    );
+    expect(mockApi.account.cancelDeletion.mutate).toHaveBeenCalledWith({});
+    expect(await screen.findByText(HOME)).toBeTruthy();
+    expect(screen.queryByText(title())).toBeNull();
+  });
+
+  it('stays on the landing and says so when the cancel fails', async () => {
+    mockApi.account.me.query.mockResolvedValue(account('student_home', pendingDeletion));
+    mockApi.account.cancelDeletion.mutate.mockRejectedValue(apiError('INTERNAL'));
+    setSession({ kind: 'restoring' });
+    await renderRouter(routes, { initialUrl: '/(student)/(tabs)' });
+    expect(await screen.findByText(title())).toBeTruthy();
+    await fireEvent.press(
+      screen.getByRole('button', { name: ar('account.deletionPending.cancel') }),
+    );
+    expect(await screen.findByText(ar('common.state.actionError'))).toBeTruthy();
+    expect(screen.getByText(title())).toBeTruthy();
+  });
+
+  it('signs out with «تسجيل الخروج», landing on the welcome screen', async () => {
+    mockApi.account.me.query.mockResolvedValue(account('student_home', pendingDeletion));
+    setSession({ kind: 'restoring' });
+    await renderRouter(routes, { initialUrl: '/(student)/(tabs)' });
+    expect(await screen.findByText(title())).toBeTruthy();
+    await fireEvent.press(
+      screen.getByRole('button', { name: ar('account.deletionPending.signOut') }),
+    );
+    expect(await screen.findByText('welcome')).toBeTruthy();
+    expect(mockApi.auth.signOut.mutate).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports no zone and opens no live channel while it is pending, and both once cancelled', async () => {
+    const foreground = AppState.currentState;
+    Object.assign(AppState, { currentState: 'active' });
+    try {
+      mockApi.account.me.query.mockResolvedValue(
+        account('student_home', { timezone: 'Asia/Riyadh', ...pendingDeletion }),
+      );
+      setSession({ kind: 'restoring' });
+      await renderRouter(routes, { initialUrl: '/(student)/(tabs)' });
+      expect(await screen.findByText(title())).toBeTruthy();
+      expect(mockApi.account.reportDeviceTimezone.mutate).not.toHaveBeenCalled();
+      expect(mockApi.live.events.subscribe).not.toHaveBeenCalled();
+      mockApi.account.me.query.mockResolvedValue(
+        account('student_home', { timezone: 'Asia/Riyadh', pending: {} }),
+      );
+      await fireEvent.press(
+        screen.getByRole('button', { name: ar('account.deletionPending.cancel') }),
+      );
+      expect(await screen.findByText(HOME)).toBeTruthy();
+      await waitFor(() =>
+        expect(mockApi.account.reportDeviceTimezone.mutate).toHaveBeenCalledTimes(1),
+      );
+      expect(mockApi.live.events.subscribe).toHaveBeenCalled();
+    } finally {
+      Object.assign(AppState, { currentState: foreground });
+    }
+  });
+
+  it('lands there once any call is refused for the pending deletion', async () => {
+    mockApi.account.me.query.mockResolvedValue(account('student_home'));
+    setSession({ kind: 'restoring' });
+    await renderRouter(routes, { initialUrl: '/(student)/(tabs)' });
+    expect(await screen.findByText(HOME)).toBeTruthy();
+    mockApi.account.me.query.mockResolvedValue(account('student_home', pendingDeletion));
+    await act(async () => mockClientOptions.onAccountPending?.());
+    expect(await screen.findByText(title())).toBeTruthy();
+    expect(screen.queryByText(HOME)).toBeNull();
+  });
+
+  it('draws the landing of the deletion when the Terms are to be accepted too (named first)', async () => {
+    mockApi.account.me.query.mockResolvedValue(
+      account('student_home', {
+        pending: { deletion: { erasesAt: ERASES_AT }, termsToAccept: { version: '2026-12' } },
+      }),
+    );
+    setSession({ kind: 'restoring' });
+    await renderRouter(routes, { initialUrl: '/(student)/(tabs)' });
+    expect(await screen.findByText(title())).toBeTruthy();
   });
 });

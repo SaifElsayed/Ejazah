@@ -51,6 +51,17 @@
 //
 // T196 (ADR 0030 D3): the three bundled faces load before the first screen (design/fonts.ts); until
 // then the root draws nothing, and a failed load opens the app in the phone's own font.
+//
+// R1 T208 (SRS DEC-143): `terms` and `privacy` open the pages in an in-app browser tab and leave
+// (lib/legal-pages.ts), so the stack shows them as a transparent modal with no animation.
+//
+// R1 T206 (SRS DEC-136; FR-AUTH-14 as amended): while `account.me` answers a pending deletion
+// (`heldBy`, lib/account.ts), a signed-in session lands on the deletion's landing
+// (features/shared/deletion/pending.ts), drawn in the device's insets in place of every route, the
+// restricted screen's included, so nothing else is reachable. The launch's calls the server refuses
+// meanwhile are not made: the zone's report waits until it is settled, and the live channel opens
+// none (`held`). A call refused for the pending deletion at any time (lib/client.ts) reads
+// `account.me` again, which lands there.
 import * as Sentry from '@sentry/react-native';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import {
@@ -59,7 +70,7 @@ import {
   Stack,
   useSegments,
 } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Platform, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -75,7 +86,8 @@ import { TestModeStrip } from '../features/shared/test-mode';
 import { UpdateRequired } from '../features/shared/update';
 import { clearApplication } from '../features/teacher/application/draft';
 import { useT } from '../i18n';
-import { ME_QUERY_KEY, useMe } from '../lib/account';
+import { DeletionPending } from '../features/shared/deletion/pending';
+import { heldBy, ME_QUERY_KEY, useMe } from '../lib/account';
 import { ApiProvider, useApi, useUpdateRequired } from '../lib/api';
 import { retryNetworkFailure } from '../lib/client';
 import { genericErrorKey } from '../lib/error-message';
@@ -115,7 +127,10 @@ function RootLayout() {
       <DirectionProvider>
         <CrashBoundary>
           <QueryClientProvider client={queries}>
-            <ApiProvider onSignedOut={signOutOfProviders}>
+            <ApiProvider
+              onSignedOut={signOutOfProviders}
+              onAccountPending={() => readAccountAgain(queries)}
+            >
               <BuildGate queries={queries} />
               <TestModeStrip />
             </ApiProvider>
@@ -137,7 +152,8 @@ function SessionGuard({ queries }: { readonly queries: QueryClient }) {
   useRestoreSession();
   const me = useLanding();
   const { client } = useApi();
-  useLiveChannel(client, queries);
+  const held = session.kind === 'signed-in' ? heldBy(me.data) : null;
+  useLiveChannel(client, queries, held !== null);
   useEffect(() => setReportingRoute(segments), [segments]);
   // What one account read is never shown to the next on a shared device (review of B6, finding 4),
   // nor what one person typed: every draft, and the pending address with its password (T136).
@@ -157,8 +173,39 @@ function SessionGuard({ queries }: { readonly queries: QueryClient }) {
       <Waiting />
     );
   }
+  const deletion = me.data?.pending?.deletion;
+  if (held === 'deletion' && me.data !== undefined && deletion !== undefined) {
+    return (
+      <Landing>
+        <DeletionPending account={me.data} erasesAt={deletion.erasesAt} />
+      </Landing>
+    );
+  }
   if (!allows(session, segments)) return <Redirect href={destination as never} />;
   return <Routes />;
+}
+
+/** R1 T206: `account.me` read again, kept if already on its way (a burst of refusals reads once). */
+function readAccountAgain(queries: QueryClient): void {
+  void queries.invalidateQueries({ queryKey: ME_QUERY_KEY, exact: true }, { cancelRefetch: false });
+}
+
+/** A landing drawn in place of every route, in the device's insets (R1 T206). */
+function Landing({ children }: { readonly children: ReactNode }) {
+  const insets = useSafeAreaInsets();
+  const { color } = useTheme();
+  return (
+    <View
+      style={{
+        flex: 1,
+        paddingTop: insets.top,
+        paddingBottom: insets.bottom,
+        backgroundColor: color.bg,
+      }}
+    >
+      {children}
+    </View>
+  );
 }
 
 /** The stack of every route; the modals and the sign-in screens take the device's insets. */
@@ -238,6 +285,8 @@ function useLanding() {
   useEffect(() => {
     if (session.kind === 'signed-out') reported.current = false;
     if (account === undefined || reported.current || account.landing === 'restricted') return;
+    // R1 T206: refused while a deletion is pending; reported once it is settled.
+    if (heldBy(account) !== null) return;
     reported.current = true;
     const device = deviceTimeZone();
     if (device === null || device === account.timezone) return;

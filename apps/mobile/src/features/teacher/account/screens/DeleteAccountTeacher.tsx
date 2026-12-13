@@ -13,6 +13,10 @@
 // students; «ما يُحذف» no longer names the documents and the payout reference, for every teacher,
 // since a teacher once approved keeps them (T076, the privacy policy's line, T078), so the screen
 // is the same for everyone and says nothing the deletion does not do.
+//
+// R1 T206 (SRS DEC-136): the banner and the lists give way to the student's two lines, that the
+// account closes now and is erased when the grace ends, and how to cancel; the hint says a new
+// sign-in follows.
 import { useT } from '../../../../i18n';
 import { DeletionScreen } from '../../../shared/deletion';
 import { DeleteAccountTeacherSheet } from '../components/DeleteAccountTeacherSheet';
@@ -25,13 +29,9 @@ export function DeleteAccountTeacher() {
       onLeave={leaveToAccount}
       copy={{
         title: t('teacher.deleteAccount.title'),
-        warning: t('account.delete.honest.final'),
-        deletedTitle: t('teacher.deleteAccount.deletedTitle'),
-        deleted: [t('account.delete.deletedItems.personal')],
-        keptTitle: t('teacher.deleteAccount.keptTitle'),
-        kept: [t('account.delete.honest.kept')],
+        lines: [t('account.delete.grace.closes'), t('account.delete.grace.cancelBefore')],
         confirmLabel: t('teacher.deleteAccount.confirmLabel'),
-        confirmHint: t('teacher.deleteAccount.confirmHint'),
+        confirmHint: t('account.delete.grace.reauthHint'),
         submit: t('teacher.deleteAccount.delete'),
         cancel: t('account.delete.cancel'),
       }}

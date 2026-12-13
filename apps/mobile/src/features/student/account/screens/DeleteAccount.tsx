@@ -11,6 +11,9 @@
 // the banner is one neutral sentence for both roles, that the deletion is final, saying nothing of
 // enrollments (the screen is the same for every account); a deletion refused for an ongoing
 // enrollment is said by the last confirmation (`DeletionSheet`).
+//
+// R1 T206 (SRS DEC-136): the banner and the lists give way to two lines, that the account closes now
+// and is erased when the grace ends, and how to cancel; the hint says a new sign-in follows.
 import { useT } from '../../../../i18n';
 import { DeletionScreen } from '../../../shared/deletion';
 import { DeleteAccountSheet } from '../components/DeleteAccountSheet';
@@ -23,13 +26,9 @@ export function DeleteAccount() {
       onLeave={leaveToAccount}
       copy={{
         title: t('account.delete.title'),
-        warning: t('account.delete.honest.final'),
-        deletedTitle: t('account.delete.deleted'),
-        deleted: [t('account.delete.deletedItems.personal')],
-        keptTitle: t('account.delete.kept'),
-        kept: [t('account.delete.honest.kept')],
+        lines: [t('account.delete.grace.closes'), t('account.delete.grace.cancelBefore')],
         confirmLabel: t('account.delete.confirmLabel'),
-        confirmHint: t('account.delete.irreversible'),
+        confirmHint: t('account.delete.grace.reauthHint'),
         submit: t('account.delete.submit'),
         cancel: t('account.delete.cancel'),
       }}

@@ -105,24 +105,31 @@ beforeEach(async () => {
 });
 
 describe('DeleteAccountTeacher', () => {
-  it('says what is deleted and kept as this phase makes it true, and no line of a later phase', async () => {
+  // R1 T206 (SRS DEC-136; frame «حذف الحساب»): two lines, that the account closes now and is erased
+  // when the grace ends, with no number of days, then the word and the new sign-in; the final
+  // banner and the deleted and kept lists are gone (rule d: T080's lines of before refused here).
+  it('says in two lines that the account closes now and is erased after the grace, then asks the word (R1 T206)', async () => {
     await inBothDirections(withAccount(), (_rendered, direction) => {
       // The title and the danger button say the same words.
       expect(screen.getAllByText(said(direction, 'teacher.deleteAccount.title'))).toHaveLength(2);
-      // T080 of specs/004-sessions (Q-O3 (a′), rule d): one neutral banner, saying nothing of students.
-      expect(screen.getByText(said(direction, 'account.delete.honest.final'))).toBeTruthy();
-      expect(screen.getByText(said(direction, 'teacher.deleteAccount.deletedTitle'))).toBeTruthy();
-      expect(
-        screen.getByText(said(direction, 'account.delete.deletedItems.personal')),
-      ).toBeTruthy();
-      // T080 of specs/004-sessions (Q-F; an approved change): no «deleted documents» line for any
-      // teacher, since an approved teacher's documents are kept (T076).
+      for (const line of [
+        'account.delete.grace.closes',
+        'account.delete.grace.cancelBefore',
+      ] as const) {
+        expect(screen.getByText(said(direction, line))).toBeTruthy();
+        expect(said(direction, line)).not.toMatch(/[0-9٠-٩]/);
+      }
+      expect(screen.getByText(said(direction, 'account.delete.grace.reauthHint'))).toBeTruthy();
+      // T080 of specs/004-sessions (Q-F): no «deleted documents» line for any teacher.
       expect(screen.queryByText(DELETED_DOCUMENTS[direction])).toBeNull();
       expect(screen.queryByText(/وثائق طلبك|application’s documents/)).toBeNull();
-      expect(screen.getByText(said(direction, 'teacher.deleteAccount.keptTitle'))).toBeTruthy();
-      expect(screen.getByText(said(direction, 'account.delete.honest.kept'))).toBeTruthy();
-      expect(screen.getByText(said(direction, 'teacher.deleteAccount.confirmHint'))).toBeTruthy();
       for (const later of [
+        'account.delete.honest.final',
+        'teacher.deleteAccount.deletedTitle',
+        'account.delete.deletedItems.personal',
+        'teacher.deleteAccount.keptTitle',
+        'account.delete.honest.kept',
+        'teacher.deleteAccount.confirmHint',
         'teacher.deleteAccount.warning',
         'teacher.deleteAccount.deletedIdentity',
         'teacher.deleteAccount.deletedProfile',
@@ -160,11 +167,13 @@ describe('DeleteAccountTeacherSheet', () => {
     await fireEvent.press(submit());
   }
 
-  it('asks once more with the honest sentence and the button of the method', async () => {
+  // R1 T206: the sheet says the account closes now and the deletion can be cancelled meanwhile.
+  it('asks once more, saying the account closes now until the grace ends, with the button of the method', async () => {
     await renderIn('rtl', withAccount()());
     await openSheet();
-    expect(await screen.findByText(ar('teacher.deleteAccount.sheet.title'))).toBeTruthy();
-    expect(screen.getByText(ar('account.delete.honest.sheetText'))).toBeTruthy();
+    expect(await screen.findByText(ar('account.delete.grace.sheetTitle'))).toBeTruthy();
+    expect(screen.getByText(ar('account.delete.grace.sheetText'))).toBeTruthy();
+    expect(screen.queryByText(ar('account.delete.honest.sheetText'))).toBeNull();
     expect(screen.queryByText(ar('teacher.deleteAccount.sheet.text'))).toBeNull();
     expect(
       screen.getByRole('button', { name: ar('teacher.deleteAccount.sheet.confirmGoogle') }),

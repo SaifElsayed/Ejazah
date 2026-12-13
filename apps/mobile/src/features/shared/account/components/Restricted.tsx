@@ -16,6 +16,9 @@
 // deletion of the account's own role (T084, its re-authentication included); the guard lets a
 // restricted account reach that route and no other (lib/session.ts). The signed-out banned state
 // has no account and offers none.
+//
+// T098 as amended (R1 T206; SRS DEC-136): the ban and stop screens carry no «حذف الحساب»: a ban can
+// be lifted at any time, and the web deletion page (FR-AUTH-15) stays the way out.
 import type { MeOutput } from '@ijazah/contracts';
 import * as Linking from 'expo-linking';
 import { router } from 'expo-router';
@@ -51,9 +54,6 @@ interface RestrictedText {
   readonly stoppedItems: readonly MessageKey[];
   readonly available: MessageKey;
   readonly availableItems: readonly MessageKey[];
-  readonly deleteAccount: MessageKey;
-  /** The role's deletion (T084); a route, since a shared screen imports no role's feature. */
-  readonly deletion: '/(student)/account/delete' | '/(teacher)/account/delete';
 }
 
 const STUDENT: RestrictedText = {
@@ -68,8 +68,6 @@ const STUDENT: RestrictedText = {
     'account.restricted.availableItems.ijazahs',
     'account.restricted.availableItems.support',
   ],
-  deleteAccount: 'account.deleteAccount',
-  deletion: '/(student)/account/delete',
 };
 
 const TEACHER: RestrictedText = {
@@ -85,8 +83,6 @@ const TEACHER: RestrictedText = {
   ],
   available: 'teacher.restricted.availableTitle',
   availableItems: ['teacher.restricted.availableIjazahs', 'teacher.restricted.availableSupport'],
-  deleteAccount: 'teacher.account.deleteAccount',
-  deletion: '/(teacher)/account/delete',
 };
 
 /** The `restricted` route: the screen of the account's role, from `account.me`. */
@@ -156,13 +152,6 @@ function RestrictedScreen({
         <Lines items={text.availableItems} icon="check" tone="success" />
       </Section>
       {support.failure === null ? null : <SupportFailed failure={support.failure} />}
-      <Button
-        label={t(text.deleteAccount)}
-        variant="danger"
-        size="md"
-        layout="block"
-        onPress={() => router.push(text.deletion)}
-      />
       <SignOutSheet
         open={signingOut}
         method={account.signInMethod}

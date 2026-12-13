@@ -9,9 +9,9 @@
 // account lands on `BannedSignedOut`, with no session: the banned title and the final line, the
 // support contact, and the way back to the start; nothing on it says an account was deleted.
 //
-// T098: the restricted screen, suspended or banned, either role, ends with «حذف الحساب», which
-// opens the deletion of the account's own role; the signed-out banned state has no account to
-// delete and offers none.
+// T098 as amended (R1 T206; SRS DEC-136): the restricted screen, suspended or banned, either role,
+// carries no «حذف الحساب»: a ban can be lifted, and the web page stays the way out; the signed-out
+// banned state has no account to delete and offers none.
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, screen, waitFor } from '@testing-library/react-native';
@@ -202,28 +202,30 @@ describe('Restricted (FR-137)', () => {
   });
 });
 
-// T098 (App Store 5.1.1(v)): a suspended or banned account, either role, deletes from here; the
-// action opens the deletion of the account's own role and never the other's.
-describe('Restricted: the deletion (T098)', () => {
+// T098 as amended (R1 T206; SRS DEC-136, the note under T098 of 2026-12-12): the ban and stop
+// screens lose «حذف الحساب», either role, either standing; the web page stays the way out.
+describe('Restricted: no deletion (T098 as amended, R1 T206)', () => {
   const cases = [
-    ['student', 'suspended', 'account.deleteAccount', '/(student)/account/delete'],
-    ['student', 'banned', 'account.deleteAccount', '/(student)/account/delete'],
-    ['teacher', 'suspended', 'teacher.account.deleteAccount', '/(teacher)/account/delete'],
-    ['teacher', 'banned', 'teacher.account.deleteAccount', '/(teacher)/account/delete'],
+    ['student', 'suspended', 'account.deleteAccount'],
+    ['student', 'banned', 'account.deleteAccount'],
+    ['teacher', 'suspended', 'teacher.account.deleteAccount'],
+    ['teacher', 'banned', 'teacher.account.deleteAccount'],
   ] as const;
 
-  for (const [role, standing, label, route] of cases) {
-    it(`offers a ${standing} ${role} «حذف الحساب», opening the ${role}'s deletion`, async () => {
+  for (const [role, standing, label] of cases) {
+    it(`offers a ${standing} ${role} no «حذف الحساب»`, async () => {
       await inBothDirections(
         as(role, standing, () => <Restricted />),
         (_rendered, direction) => {
-          expect(screen.getByRole('button', { name: said(direction, label) })).toBeTruthy();
+          expect(
+            screen.getByRole('button', {
+              name: said(direction, 'account.restricted.contactSupport'),
+            }),
+          ).toBeTruthy();
+          expect(screen.queryByRole('button', { name: said(direction, label) })).toBeNull();
+          expect(screen.queryByText(said(direction, label))).toBeNull();
         },
       );
-      await renderIn('rtl', as(role, standing, () => <Restricted />)());
-      await fireEvent.press(screen.getByRole('button', { name: ar(label) }));
-      expect(mockNavigate).toHaveBeenCalledTimes(1);
-      expect(mockNavigate).toHaveBeenCalledWith(route);
     });
   }
 });
@@ -435,7 +437,9 @@ describe('VerifyIdentity (FR-166)', () => {
           ),
         ).toBeTruthy();
         expect(screen.getAllByText(reason)).toHaveLength(1);
-        expect(screen.getByText(said(direction, 'account.verifyIdentity.reasonTitle'))).toBeTruthy();
+        expect(
+          screen.getByText(said(direction, 'account.verifyIdentity.reasonTitle')),
+        ).toBeTruthy();
         expect(
           screen.getByRole('button', { name: said(direction, 'account.verifyIdentity.submit') }),
         ).toBeTruthy();

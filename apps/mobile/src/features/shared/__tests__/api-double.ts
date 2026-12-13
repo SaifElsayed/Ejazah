@@ -62,6 +62,8 @@ export function fakeProcedures() {
       reportDeviceTimezone: { mutate: procedure() },
       updateProfile: { mutate: procedure() },
       delete: { mutate: procedure() },
+      // R1 T206: a pending deletion cancelled, from its landing.
+      cancelDeletion: { mutate: procedure() },
       identityVerification: {
         get: { query: procedure() },
         submit: { mutate: procedure() },

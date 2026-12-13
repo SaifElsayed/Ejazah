@@ -59,6 +59,12 @@
 // no header at all. An answer refused `UPDATE_REQUIRED` (426), or the live channel's opening refused
 // with it, calls `onUpdateRequired` once for that answer and nothing else: it is no sign-out, and
 // the query cache never retries it, since it carries a code.
+//
+// A STATE TO SETTLE FIRST (R1 T206; SRS DEC-136). While a deletion is pending, the server refuses
+// every procedure but its few admitted ones `ACCOUNT_RESTRICTED` (403) naming the state (`deletion`
+// `pending`). Any answer refused so, at any time, calls `onAccountPending` once for that answer, so
+// the root reads `account.me` again and lands on the state's screen; the standing's own refusal
+// names no such state.
 import {
   type ChatUploadOutput,
   chatUploadOutput,
@@ -102,6 +108,8 @@ export interface ApiClientOptions {
   readonly appBuild?: number | null;
   /** Called once for each answer refusing this build `UPDATE_REQUIRED` (R3 T184). */
   readonly onUpdateRequired?: () => void;
+  /** Called once for each answer refused for a state to settle first (R1 T206). */
+  readonly onAccountPending?: () => void;
   /** The transport; the platform's own unless a test hands one in. */
   readonly fetch?: typeof fetch;
 }
@@ -160,6 +168,11 @@ export class ApiRefusal extends Error {
 const UNAUTHENTICATED = 'UNAUTHENTICATED';
 const STATUS_UNAUTHORIZED = 401;
 const STATUS_UPGRADE_REQUIRED = 426;
+const STATUS_FORBIDDEN = 403;
+const ACCOUNT_RESTRICTED = 'ACCOUNT_RESTRICTED';
+
+/** The details naming a state the person must settle before anything else (R1 T206). */
+const PENDING_STATES: readonly ErrorDetail[] = [{ path: 'deletion', code: 'pending' }];
 
 /** How long a call, the refresh among them, waits for its answer before it fails (T146). */
 export const CALL_TIMEOUT_MS = 30_000;
@@ -174,6 +187,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
   const transport = options.fetch ?? fetch;
   const appBuild = options.appBuild ?? null;
   const onUpdateRequired = options.onUpdateRequired ?? (() => undefined);
+  const onAccountPending = options.onAccountPending ?? (() => undefined);
 
   /** `next` with the build's header on each request, noticing an answer refusing the build (T184). */
   const gated =
@@ -184,6 +198,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         headers: withAppBuild(init?.headers, appBuild),
       });
       if (await isUpdateRequired(response)) onUpdateRequired();
+      else if (await refusesForPendingState(response)) onAccountPending();
       return response;
     };
 
@@ -407,7 +422,11 @@ export interface ErrorDetail {
  * none when the error never came from the API or carried none.
  */
 export function errorDetailsOf(error: unknown): readonly ErrorDetail[] {
-  const body = bodyOf(error);
+  return detailsOf(bodyOf(error));
+}
+
+/** The details an error body carries, or none. */
+function detailsOf(body: unknown): readonly ErrorDetail[] {
   if (typeof body !== 'object' || body === null || !('error' in body)) return [];
   const { error: answer } = body;
   if (typeof answer !== 'object' || answer === null || !('details' in answer)) return [];
@@ -515,6 +534,20 @@ async function isUpdateRequired(response: Response): Promise<boolean> {
   try {
     const body: unknown = await response.clone().json();
     return codeOf(body) === UPDATE_REQUIRED;
+  } catch {
+    return false;
+  }
+}
+
+/** True when the answer refuses the call for a state to settle first (R1 T206). */
+async function refusesForPendingState(response: Response): Promise<boolean> {
+  if (response.status !== STATUS_FORBIDDEN) return false;
+  try {
+    const body: unknown = await response.clone().json();
+    if (codeOf(body) !== ACCOUNT_RESTRICTED) return false;
+    return detailsOf(body).some(({ path, code }) =>
+      PENDING_STATES.some((state) => state.path === path && state.code === code),
+    );
   } catch {
     return false;
   }

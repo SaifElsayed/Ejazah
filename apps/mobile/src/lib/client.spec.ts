@@ -1456,3 +1456,85 @@ describe('the build number on every call, and a build below the floor (R3 T184)'
     expect(onUpdateRequired).not.toHaveBeenCalled();
   });
 });
+
+// R1 T206 (SRS DEC-136; FR-AUTH-14 as amended): while a deletion is pending, the server refuses every
+// procedure but a few `ACCOUNT_RESTRICTED` (403) with the state in its details (`deletion` `pending`).
+// Any such answer, at any time, calls `onAccountPending` once, so the root reads `account.me` again
+// and lands on the state's screen; the standing's own refusal (no such detail) and every other answer
+// call nothing.
+describe('a refusal naming a state to settle first (R1 T206)', () => {
+  const restricted = (details?: readonly { path: string; code: string }[]) => ({
+    status: 403,
+    body: {
+      error: {
+        code: 'ACCOUNT_RESTRICTED',
+        message: 'This account is restricted.',
+        ...(details === undefined ? {} : { details }),
+      },
+    },
+  });
+
+  function clientOver(handler: Handler) {
+    const fake = fakeServer(handler);
+    const onAccountPending = jest.fn();
+    const onSignedOut = jest.fn();
+    const sessions = memorySessions({ accessToken: 'a1', refreshToken: 'r1' });
+    const client = createApiClient({
+      url,
+      sessions: sessions.store,
+      onSignedOut,
+      onAccountPending,
+      fetch: fake.fetch,
+    });
+    return { client, fake, onAccountPending, onSignedOut, sessions };
+  }
+
+  it.each([
+    ['a pending deletion', [{ path: 'deletion', code: 'pending' }]],
+    [
+      'both, the deletion named first',
+      [
+        { path: 'deletion', code: 'pending' },
+        { path: 'terms', code: 'to_accept' },
+      ],
+    ],
+  ])('calls onAccountPending once on a mutation refused for %s', async (_, details) => {
+    const { client, onAccountPending, onSignedOut, sessions } = clientOver(() =>
+      restricted(details),
+    );
+    const error = await client.api.account.reportDeviceTimezone
+      .mutate({ timezone: 'Africa/Cairo' })
+      .catch((caught: unknown) => caught);
+    expect(errorCodeOf(error)).toBe('ACCOUNT_RESTRICTED');
+    expect(onAccountPending).toHaveBeenCalledTimes(1);
+    expect(onSignedOut).not.toHaveBeenCalled();
+    expect(sessions.current()).toEqual({ accessToken: 'a1', refreshToken: 'r1' });
+  });
+
+  it('calls it on a query refused the same way, which the cache never retries', async () => {
+    const { client, fake, onAccountPending } = clientOver(() =>
+      restricted([{ path: 'deletion', code: 'pending' }]),
+    );
+    const error = await client.api.catalog.subjects.list.query().catch((caught: unknown) => caught);
+    expect(onAccountPending).toHaveBeenCalledTimes(1);
+    expect(fake.calls).toHaveLength(1);
+    expect(retryNetworkFailure(0, error)).toBe(false);
+  });
+
+  it.each([
+    ['the standing’s own refusal, with no detail', restricted()],
+    ['a refusal naming another detail', restricted([{ path: 'standing', code: 'suspended' }])],
+    ['another 403', refused('FORBIDDEN', 403)],
+    ['a limit', refused('RATE_LIMITED', 429)],
+  ])('calls nothing for %s', async (_, answer) => {
+    const { client, onAccountPending } = clientOver(() => answer);
+    await expect(client.api.catalog.subjects.list.query()).rejects.toBeDefined();
+    expect(onAccountPending).not.toHaveBeenCalled();
+  });
+
+  it('calls it for no answer that went through', async () => {
+    const { client, onAccountPending } = clientOver(() => ok(subjects));
+    await expect(client.api.catalog.subjects.list.query()).resolves.toEqual(subjects);
+    expect(onAccountPending).not.toHaveBeenCalled();
+  });
+});

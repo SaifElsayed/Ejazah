@@ -1,6 +1,19 @@
 {
   "account": {
+    "deletionPending": {
+      "title": "Your account will be deleted on {date}",
+      "lede": "You asked to delete your account. To keep it, cancel the deletion.",
+      "cancel": "Cancel deletion",
+      "signOut": "Sign out"
+    },
     "delete": {
+      "grace": {
+        "closes": "Your account closes now, and is deleted for good when the deletion period ends.",
+        "cancelBefore": "If you change your mind, sign in before the period ends and choose “Cancel deletion”.",
+        "reauthHint": "We will ask you to sign in again to confirm.",
+        "sheetTitle": "Delete your account?",
+        "sheetText": "Your account closes now. You can cancel the deletion by signing in before the period ends."
+      },
       "cancel": "Cancel",
       "confirmLabel": "Type “delete” to confirm",
       "confirmWord": "delete",
