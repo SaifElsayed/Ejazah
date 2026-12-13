@@ -13,7 +13,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { addSeconds } from '@ijazah/time';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
-import { Platform } from 'react-native';
+import { AccessibilityInfo, Animated, Platform } from 'react-native';
 
 import {
   colour,
@@ -44,7 +44,12 @@ jest.mock('expo-router', () => ({
     back: () => mockNavigate('back'),
   },
   useLocalSearchParams: () => mockParams,
+  // R1 T202: the welcome sets its logo back when it is shown again; a spec calls it to return.
+  useFocusEffect: (effect: () => void) => {
+    mockOnFocus = effect;
+  },
 }));
+let mockOnFocus: () => void = () => undefined;
 
 // R1 T202: the device's secure store, kept in a map the specs read, so a reset permit written
 // anywhere on the device is seen.
@@ -142,6 +147,76 @@ describe('Welcome', () => {
     await renderIn('rtl', <Welcome />);
     expect(screen.queryByRole('button', { name: ar('auth.welcome.apple') })).toBeNull();
     jest.restoreAllMocks();
+  });
+
+  // R1 T202 (frame «الدخول: النقلة عند الضغط على البريد», its keyframes `wtL`, `wtF`, `wtY`): the
+  // email sign-in page has no logo because the welcome's logo leaves with the welcome: it rises
+  // 117, shrinks to 0.56 and fades over 490 ms, the words and the ways in fading before it, and only
+  // then the sign-in opens. With reduce-motion on, nothing moves and the sign-in opens at once.
+  describe('the logo moves from the welcome (T202)', () => {
+    const logo = () => screen.getByTestId('welcome-logo');
+    const departs = (reduced: boolean) => {
+      jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(reduced);
+      // The animation runs to its end at once; the sign-in must not open before it ends.
+      return jest.spyOn(Animated, 'timing').mockImplementation((value, config) => ({
+        start: (done) => {
+          expect(mockNavigate).not.toHaveBeenCalled();
+          (value as Animated.Value).setValue(config.toValue as number);
+          done?.({ finished: true });
+        },
+        stop: () => undefined,
+        reset: () => undefined,
+      }));
+    };
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('rises, shrinks and fades the logo, then opens the email sign-in', async () => {
+      const timing = departs(false);
+      await renderIn('rtl', <Welcome />);
+      expect(styleOf(logo())).toMatchObject({
+        opacity: 1,
+        transform: [{ translateY: 0 }, { scale: 1 }],
+      });
+      await fireEvent.press(screen.getByRole('button', { name: ar('auth.welcome.email') }));
+      await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/(auth)/email-sign-in'));
+      expect(timing).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ toValue: 1, duration: 490, useNativeDriver: true }),
+      );
+      expect(styleOf(logo())).toMatchObject({
+        opacity: 0,
+        transform: [{ translateY: -117 }, { scale: 0.56 }],
+      });
+    });
+
+    it('sets the logo back when the welcome is shown again', async () => {
+      departs(false);
+      await renderIn('rtl', <Welcome />);
+      await fireEvent.press(screen.getByRole('button', { name: ar('auth.welcome.email') }));
+      await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/(auth)/email-sign-in'));
+      await act(async () => {
+        mockOnFocus();
+        await Promise.resolve();
+      });
+      expect(styleOf(logo())).toMatchObject({
+        opacity: 1,
+        transform: [{ translateY: 0 }, { scale: 1 }],
+      });
+    });
+
+    it('with reduce-motion on, moves nothing and opens the email sign-in at once', async () => {
+      const timing = departs(true);
+      await renderIn('rtl', <Welcome />);
+      await fireEvent.press(screen.getByRole('button', { name: ar('auth.welcome.email') }));
+      await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/(auth)/email-sign-in'));
+      expect(timing).not.toHaveBeenCalled();
+      expect(styleOf(logo())).toMatchObject({
+        opacity: 1,
+        transform: [{ translateY: 0 }, { scale: 1 }],
+      });
+    });
   });
 
   // T201 (FR-AUTH-5, FR-LOC-3 as amended): the app opens in the phone's language and the language
