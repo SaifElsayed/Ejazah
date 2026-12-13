@@ -587,6 +587,10 @@ const OWN_ACCOUNT =
  * teacher moves to `registeredAttacks` in the task that changes it.
  */
 export const exemptProcedures: readonly Exemption[] = [
+  // R1 T205 (lane D4): the caller's acceptance of the Terms in force; answers nothing.
+  { path: 'account.acceptTerms', reason: OWN_ACCOUNT },
+  // R1 T206 (lane D4): the caller's own pending deletion cancelled; answers nothing.
+  { path: 'account.cancelDeletion', reason: OWN_ACCOUNT },
   // T004 of specs/005-certification (rule d): the student's own certificate name; answers it alone.
   { path: 'account.certificateName.set', reason: OWN_ACCOUNT },
   { path: 'account.delete', reason: OWN_ACCOUNT },
@@ -613,7 +617,11 @@ export const exemptProcedures: readonly Exemption[] = [
   { path: 'auth.email.requestPasswordReset', reason: SIGN_IN },
   { path: 'auth.email.requestSignUpCode', reason: SIGN_IN },
   { path: 'auth.email.resetPassword', reason: SIGN_IN },
+  // R1 (lane D4): the reset's last step with its permit, answering the caller's own tokens.
+  { path: 'auth.email.setNewPassword', reason: SIGN_IN },
   { path: 'auth.email.signIn', reason: SIGN_IN },
+  // R1 (lane D4): the reset's code checked, answering its permit; names no other user.
+  { path: 'auth.email.verifyResetCode', reason: SIGN_IN },
   { path: 'auth.email.verifySignUpCode', reason: SIGN_IN },
   { path: 'auth.providerNonce', reason: SIGN_IN },
   { path: 'auth.refresh', reason: SIGN_IN },
