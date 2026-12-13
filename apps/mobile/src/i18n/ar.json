@@ -233,16 +233,6 @@
       "save": "حفظ كلمة المرور",
       "title": "كلمة مرور جديدة"
     },
-    "signInConflict": {
-      "bodyApple": "{email} مسجّل بحساب Apple. ادخل به.",
-      "bodyAppleOnIphone": "{email} مسجّل بحساب Apple. ادخل به من جهاز iPhone.",
-      "bodyEmailPassword": "{email} مسجّل بالبريد وكلمة المرور. ادخل بهما.",
-      "bodyGoogle": "{email} مسجّل بحساب Google. ادخل به.",
-      "signInApple": "الدخول بحساب Apple",
-      "signInEmailPassword": "الدخول بالبريد وكلمة المرور",
-      "signInGoogle": "الدخول بحساب Google",
-      "title": "هذا البريد له حساب بالفعل"
-    },
     "welcome": {
       "apple": "المتابعة باستخدام Apple",
       "devSignIn": "دخول تجريبي للتطوير",
@@ -696,6 +686,7 @@
       "timeZoneFromDevice": "{city} · من الجهاز",
       "title": "بياناتك"
     },
+    "restart": "تعذّر إتمام التسجيل. ابدأ من جديد.",
     "role": {
       "a11y": {
         "role": "الدور"

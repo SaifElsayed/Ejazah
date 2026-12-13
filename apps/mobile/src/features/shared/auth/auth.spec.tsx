@@ -326,7 +326,8 @@ describe('Welcome', () => {
             screen.getByRole('button', { name: said(direction, 'auth.welcome.google') }),
           );
           expect(await screen.findByText(said(direction, 'auth.welcome.failed'))).toBeTruthy();
-          expect(screen.queryByText(said(direction, 'auth.signInConflict.title'))).toBeNull();
+          // The removed conflict sheet's title (R1 T207).
+          expect(screen.queryByText(/هذا البريد له حساب|already has an account/)).toBeNull();
           expect(screen.queryByText(/كلمة المرور|password|مسجّل|registered/i)).toBeNull();
         },
       );
@@ -334,6 +335,21 @@ describe('Welcome', () => {
       expect(mockNavigate).not.toHaveBeenCalled();
     },
   );
+
+  // R1 T207 (the owner's Q3 (a) of 2026-12-13): the onboarding starts over here when its last step
+  // answers ONBOARDING_TOKEN_INVALID, and the welcome says so; it says nothing otherwise.
+  it('says «تعذّر إتمام التسجيل. ابدأ من جديد.» when the onboarding starts over (T207)', async () => {
+    mockParams = { problem: 'onboarding_restart' };
+    await inBothDirections(
+      () => <Welcome />,
+      async (_rendered, direction) => {
+        expect(await screen.findByText(said(direction, 'onboarding.restart'))).toBeTruthy();
+      },
+    );
+    mockParams = {};
+    await renderIn('rtl', <Welcome />);
+    expect(screen.queryByText(ar('onboarding.restart'))).toBeNull();
+  });
 
   it('does nothing when the person closes the provider, and says so when it fails', async () => {
     mockIdentity.mockResolvedValueOnce(null);
@@ -677,7 +693,7 @@ describe('Otp', () => {
     );
     await fireEvent.press(screen.getByRole('button', { name: ar('auth.otp.confirm') }));
     expect(await screen.findByText(ar('common.state.actionError'))).toBeTruthy();
-    expect(screen.queryByText(ar('auth.signInConflict.title'))).toBeNull();
+    expect(screen.queryByText('هذا البريد له حساب بالفعل')).toBeNull();
     expect(screen.queryByText(/Google|جوجل/)).toBeNull();
     expect(getDraft()).toBeNull();
   });

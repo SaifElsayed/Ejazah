@@ -8,8 +8,11 @@
 // language switch here; the app opens in the phone's language, changed from the settings.
 // R1 T202 (frame «الدخول: النقلة عند الضغط على البريد»): the email sign-in page has no logo; the
 // welcome's logo leaves with the welcome, as `useDeparture` says.
-import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useMemo, useRef, useState } from 'react';
+// R1 T207 (the owner's Q3 (a)): an onboarding whose last step answered ONBOARDING_TOKEN_INVALID starts
+// over here, sent with `ONBOARDING_RESTART_PROBLEM`, and the welcome says «تعذّر إتمام التسجيل. ابدأ
+// من جديد.» where a failed sign-in is said.
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, Platform, View } from 'react-native';
 
 import { ActionBar, Banner, Brand, Button, Icon, Text } from '../../../../design/primitives';
@@ -17,7 +20,12 @@ import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
-import { BANNED_ROUTE, type SignInProvider, useAuthApi } from '../api';
+import {
+  BANNED_ROUTE,
+  ONBOARDING_RESTART_PROBLEM,
+  type SignInProvider,
+  useAuthApi,
+} from '../api';
 import { devSignInEnabled } from '../dev-sign-in';
 
 export function Welcome() {
@@ -27,6 +35,11 @@ export function Welcome() {
   const [busy, setBusy] = useState<SignInProvider | null>(null);
   const [failure, setFailure] = useState<ErrorMessage | null>(null);
   const departure = useDeparture();
+  const { problem } = useLocalSearchParams<{ problem?: string }>();
+
+  useEffect(() => {
+    if (problem === ONBOARDING_RESTART_PROBLEM) setFailure({ key: 'onboarding.restart' });
+  }, [problem]);
 
   const signIn = async (provider: SignInProvider) => {
     setFailure(null);

@@ -87,8 +87,8 @@ describe('t: plurals', () => {
 // `unmarked` (design/primitives/__tests__/harness.tsx).
 describe('t: a Latin value or opening inside Arabic (T109)', () => {
   it('isolates a value, so the sentence keeps its order and its address whole', () => {
-    expect(t('auth.signInConflict.bodyGoogle', { email: 'amal@example.com' })).toBe(
-      '\u2068amal@example.com\u2069 مسجّل بحساب Google. ادخل به.',
+    expect(t('auth.otp.lede', { email: 'amal@example.com' })).toBe(
+      'أرسلنا رمزًا إلى \u2068amal@example.com\u2069',
     );
     expect(t('teacher.payout.rejected.supportNote', { email: 'support@ijazah.app' })).toBe(
       'إن تكرر الرفض، راسل فريق الدعم: \u2068support@ijazah.app\u2069',

@@ -608,6 +608,57 @@ describe('OnboardProfile', () => {
     expect(getDraft()).toBeNull();
   });
 
+  // R1 T207 (the owner's Q3 (a) of 2026-12-13, «برضو نص عربي»): `onboarding.complete` on an address
+  // an account came to hold meanwhile answers ONBOARDING_TOKEN_INVALID and names no method; the
+  // phone forgets the draft and starts over on the welcome screen, which says «تعذّر إتمام
+  // التسجيل. ابدأ من جديد.» (`Welcome`'s case in auth.spec.tsx).
+  it('starts over on the welcome screen when the creation answers ONBOARDING_TOKEN_INVALID (T207)', async () => {
+    startAs('email');
+    updateDraft({ role: 'student' });
+    mockApi.api.onboarding.complete.mutate.mockRejectedValue(apiError('ONBOARDING_TOKEN_INVALID'));
+    await renderIn('rtl', <OnboardProfile />);
+    await fillProfile();
+    await fireEvent.press(screen.getByRole('checkbox'));
+    await fireEvent.press(screen.getByRole('button', { name: ar('common.action.continue') }));
+    await fireEvent.press(
+      await screen.findByRole('button', { name: ar('onboarding.confirm.confirmStudent') }),
+    );
+    await waitFor(() =>
+      expect(mockNavigate.mock.calls[0]).toEqual([
+        { pathname: '/(auth)/welcome', params: { problem: 'onboarding_restart' } },
+      ]),
+    );
+    expect(screen.queryByText(ar('common.state.actionError'))).toBeNull();
+    expect(getSession()).toEqual({ kind: 'signed-out' });
+    expect(mockApi.sessions.current()).toBeNull();
+    // The spent token and the password go with the draft.
+    expect(getDraft()).toBeNull();
+  });
+
+  // R1 T207: the conflict sheet is gone, so an older server's EMAIL_IN_USE_BY_OTHER_METHOD is any
+  // failed creation, its method never said.
+  it.each(['email', 'google', 'apple'])(
+    'names no method when an older server answers EMAIL_IN_USE_BY_OTHER_METHOD (%s) (T207)',
+    async (method) => {
+      updateDraft({ role: 'student' });
+      mockApi.api.onboarding.complete.mutate.mockRejectedValue(
+        apiError('EMAIL_IN_USE_BY_OTHER_METHOD', [{ path: 'email', code: method }]),
+      );
+      await renderIn('rtl', <OnboardProfile />);
+      await fillProfile();
+      await fireEvent.press(screen.getByRole('checkbox'));
+      await fireEvent.press(screen.getByRole('button', { name: ar('common.action.continue') }));
+      await fireEvent.press(
+        await screen.findByRole('button', { name: ar('onboarding.confirm.confirmStudent') }),
+      );
+      expect(await screen.findByText(ar('common.state.actionError'))).toBeTruthy();
+      // The removed sheet's title and its «… مسجّل بـ…» sentences.
+      expect(screen.queryByText('هذا البريد له حساب بالفعل')).toBeNull();
+      expect(screen.queryByText(/مسجّل|Google|Apple|كلمة المرور/)).toBeNull();
+      expect(getDraft()).not.toBeNull();
+    },
+  );
+
   it('says a failed creation on the sheet and creates nothing', async () => {
     updateDraft({ role: 'student' });
     mockApi.api.onboarding.complete.mutate.mockRejectedValue(apiError('INTERNAL'));

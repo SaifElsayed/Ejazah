@@ -15,6 +15,9 @@
 // R1 T194 and T203: the email step counts the wait its request answered and offers a resend after
 // it; a wrong code reads «الرمز غير صحيح.» and the boxes never turn red; the attempt that spends
 // the code's last try clears it and says the wait before a new one.
+// R1 T207 (the owner's Q3 (a)): a creation answered ONBOARDING_TOKEN_INVALID (the token lapsed or
+// was spent, or an account came to hold the address) forgets the draft and starts over on the
+// welcome screen, which says «تعذّر إتمام التسجيل. ابدأ من جديد.»; no answer names a method.
 import { displayName as displayNameSchema, emailAddress, type Gender } from '@ijazah/contracts';
 import { isMinorOn, latestBirthDateOn, localDateIn } from '@ijazah/time';
 import { calendarDateOfPicked } from '@ijazah/time/calendar';
@@ -47,14 +50,10 @@ import { useFormatters } from '../../../../lib/formatters';
 import { deviceTimeZone } from '../../../../lib/time-zone';
 import {
   BANNED_ROUTE,
-  conflictMethodOf,
   isBannedRefusal,
+  ONBOARDING_RESTART_ROUTE,
   PASSWORD_WEAK_ROUTE,
 } from '../../auth/api';
-import {
-  type SignInConflict,
-  SignInConflictSheet,
-} from '../../auth/components/SignInConflictSheet';
 import { Resend, useCodeWait } from '../../auth/components/parts';
 import { BackBar, StackScreen } from '../../screen';
 import { type ReadyDraft, useOnboardingApi } from '../api';
@@ -162,7 +161,6 @@ export function OnboardProfile() {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [conflict, setConflict] = useState<SignInConflict | null>(null);
   // R3 T189: the guardian's tick, and whether the server refused the creation for want of it.
   const [guardianTicked, setGuardianTicked] = useState(false);
   const [guardianRefused, setGuardianRefused] = useState(false);
@@ -195,15 +193,11 @@ export function OnboardProfile() {
     try {
       await onboarding.complete(ready);
     } catch (caught: unknown) {
-      const method = conflictMethodOf(caught);
       const code = errorCodeOf(caught);
       if (isBannedRefusal(caught)) {
         // Away first: an empty draft redirects a focused profile to the welcome screen.
         router.replace(BANNED_ROUTE);
         clearDraft();
-      } else if (method !== null) {
-        setConfirming(false);
-        setConflict({ method, email: draft.email.trim() });
       } else if (code === 'CODE_INVALID') {
         setConfirming(false);
         // The last attempt carries the wait: the code is spent, so it is cleared until a new one.
@@ -214,9 +208,9 @@ export function OnboardProfile() {
         setGuardianTicked(false);
         setGuardianRefused(true);
       } else if (code === 'ONBOARDING_TOKEN_INVALID') {
-        // The token lapsed or was spent: the sign-in starts again.
+        // The sign-in starts again, saying so. Away first, as for a ban.
+        router.replace(ONBOARDING_RESTART_ROUTE);
         clearDraft();
-        router.replace('/(auth)/welcome');
       } else if (code === 'PASSWORD_WEAK') {
         // This screen has no password field; the sign-up step's does. Away first, as for a ban.
         router.dismissTo(PASSWORD_WEAK_ROUTE);
@@ -416,11 +410,6 @@ export function OnboardProfile() {
           onClose={() => setConfirming(false)}
         />
       )}
-      <SignInConflictSheet
-        conflict={conflict}
-        onClose={() => setConflict(null)}
-        onProvider={() => router.replace('/(auth)/welcome')}
-      />
     </StackScreen>
   );
 }

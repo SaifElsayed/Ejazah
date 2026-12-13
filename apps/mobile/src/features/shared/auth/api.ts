@@ -1,16 +1,16 @@
 // T050 (FR-120 to FR-123, FR-129): the sign-in procedures of T048 as the screens call them. A
 // session is stored and handed to the guard as `restoring`, which reads `account.me` for where to
-// land (T052); an onboarding token starts the onboarding draft; an address that belongs to another
-// method is answered as a conflict naming that method (FR-123), never linked.
+// land (T052); an onboarding token starts the onboarding draft. R1 T207 (DEC-138): no answer names
+// the method an address signs in with; the conflict sheet of FR-123 is removed.
 //
 // T097 (FR-155): a new account whose proved address or provider subject belongs to a banned
 // person's deleted account is refused with `ACCOUNT_RESTRICTED` and no token; that refusal is the
 // `banned` outcome, which lands on the signed-out banned state with nothing stored.
-import type { SessionOutput, SignInMethod } from '@ijazah/contracts';
+import type { SessionOutput } from '@ijazah/contracts';
 import { useMemo } from 'react';
 
 import { useApi } from '../../../lib/api';
-import { errorCodeOf, errorDetailsOf } from '../../../lib/client';
+import { errorCodeOf } from '../../../lib/client';
 import { setSession } from '../../../lib/session';
 import type { SessionStore } from '../../../lib/storage';
 import { deviceTimeZone } from '../../../lib/time-zone';
@@ -33,8 +33,6 @@ export type SignInOutcome =
 
 export type SignInProvider = 'google' | 'apple' | 'dev';
 
-const METHODS: ReadonlySet<string> = new Set<SignInMethod>(['google', 'apple', 'email']);
-
 /** The signed-out banned state (T097). */
 export const BANNED_ROUTE = '/(auth)/banned';
 
@@ -47,20 +45,21 @@ export const PASSWORD_WEAK_ROUTE = {
   params: { problem: PASSWORD_WEAK_PROBLEM },
 } as const;
 
+/**
+ * What Welcome is told when the onboarding's last step answers ONBOARDING_TOKEN_INVALID (R1 T207,
+ * the owner's Q3 (a)): the onboarding starts over there, saying so.
+ */
+export const ONBOARDING_RESTART_PROBLEM = 'onboarding_restart';
+
+/** The way back to the welcome screen when the onboarding starts over (R1 T207). */
+export const ONBOARDING_RESTART_ROUTE = {
+  pathname: '/(auth)/welcome',
+  params: { problem: ONBOARDING_RESTART_PROBLEM },
+} as const;
+
 /** True when a sign-up was refused as a banned person's (T097); the refusal carries no detail. */
 export function isBannedRefusal(error: unknown): boolean {
   return errorCodeOf(error) === 'ACCOUNT_RESTRICTED';
-}
-
-/**
- * The method the address already uses when `error` is FR-123's conflict; null otherwise. R1 T207:
- * read only by the onboarding's last step (`onboarding.complete`), which waits on the owner's
- * question; the sign-in paths never read a method.
- */
-export function conflictMethodOf(error: unknown): SignInMethod | null {
-  if (errorCodeOf(error) !== 'EMAIL_IN_USE_BY_OTHER_METHOD') return null;
-  const method = errorDetailsOf(error).find((detail) => detail.path === 'email')?.code;
-  return method !== undefined && METHODS.has(method) ? (method as SignInMethod) : null;
 }
 
 /** Stores the session's tokens and lets the guard land it (`account.me`, T052). */
