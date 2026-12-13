@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import { useDirection } from '../../lib/direction';
 import { type ColorToken, tokens } from '../tokens';
 import { useTheme } from '../theme';
-import { BrandGlyph, lucideGlyphs } from './glyphs';
+import { BrandGlyph, lucideGlyphs, MarkGlyph } from './glyphs';
 import { toneColor } from './style';
 import type { Accessible, IconSpec, Tone } from './types';
 
@@ -34,6 +34,8 @@ export function Glyph({
   const glyph =
     name === 'apple' || name === 'google' ? (
       <BrandGlyph name={name} size={pixels} color={drawn} colours={theme.color} />
+    ) : name === 'logo-mark' || name === 'logo-mark-knockout' ? (
+      <MarkGlyph knockout={name === 'logo-mark-knockout'} size={pixels} color={color} />
     ) : (
       (() => {
         const Drawing = lucideGlyphs[name];
