@@ -119,6 +119,23 @@ describe('the onboarding token', () => {
   });
 });
 
+// R1 T202 (SRS FR-AUTH-6 as amended): the reset's permit is a token of this kind under this key,
+// bound to the reset, so it never opens an account, even for an address nobody holds.
+describe('a reset permit', () => {
+  it('is refused by complete, and writes nothing', async () => {
+    const email = uniqueEmail();
+    const permit = await identity.onboarding.mintResetPermit(email);
+    await expect(
+      identity.onboarding.complete({
+        ...answers,
+        onboardingToken: permit,
+        password: 'a new long passphrase',
+      }),
+    ).rejects.toMatchObject({ code: 'ONBOARDING_TOKEN_INVALID' });
+    await expect(rowsNaming([email])).resolves.toEqual([]);
+  });
+});
+
 describe('complete', () => {
   it('writes the account, its identity, its role and its terms, then a session, and lands it', async () => {
     const { onboardingToken, subject, email } = await providerToken('google');

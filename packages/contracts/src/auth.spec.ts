@@ -25,7 +25,8 @@ const EMAIL = 'sara@example.com';
 describe('the auth inputs', () => {
   const inputs = inputsOf(auth);
 
-  it('are the seven of the contract', () => {
+  // R1 T202 (SRS FR-AUTH-6 as amended, DEC-135): the reset's two steps join the seven.
+  it('are the nine of the contract', () => {
     expect(inputs.map(([name]) => name).sort()).toEqual(
       [
         'emailSignInInput',
@@ -33,7 +34,9 @@ describe('the auth inputs', () => {
         'requestPasswordResetInput',
         'requestSignUpCodeInput',
         'resetPasswordInput',
+        'setNewPasswordInput',
         'signInWithProviderInput',
+        'verifyResetCodeInput',
         'verifySignUpCodeInput',
       ].sort(),
     );
@@ -85,6 +88,25 @@ describe('the auth inputs', () => {
     ).toBe(true);
   });
 
+  // R1 T202: the reset's code step takes the address and its six digits; the password step takes
+  // the permit and the new password, by the one pair of bounds, and no address.
+  it('take the reset in two steps: the code, then the permit and the new password', () => {
+    expect(auth.verifyResetCodeInput.safeParse({ email: EMAIL, code: SIX }).success).toBe(true);
+    expect(auth.verifyResetCodeInput.safeParse({ email: EMAIL, code: '12345' }).success).toBe(
+      false,
+    );
+    const sound = 'a'.repeat(PASSWORD_MIN_LENGTH);
+    expect(
+      auth.setNewPasswordInput.safeParse({ resetToken: 't', newPassword: sound }).data,
+    ).toEqual({ resetToken: 't', newPassword: sound });
+    expect(
+      auth.setNewPasswordInput.safeParse({ resetToken: 't', newPassword: sound.slice(1) }).success,
+    ).toBe(false);
+    expect(auth.setNewPasswordInput.safeParse({ resetToken: '', newPassword: sound }).success).toBe(
+      false,
+    );
+  });
+
   it('refuse an address that is not one', () => {
     expect(auth.requestSignUpCodeInput.safeParse({ email: 'not-an-address' }).success).toBe(false);
   });
@@ -133,6 +155,13 @@ describe('the auth outputs', () => {
       auth.signInWithProviderOutput.safeParse({ outcome: 'onboarding', onboardingToken: 'o' })
         .success,
     ).toBe(false);
+  });
+
+  it('answer the reset code with a permit alone (R1 T202)', () => {
+    expect(auth.verifyResetCodeOutput.safeParse({ resetToken: 'p' }).data).toEqual({
+      resetToken: 'p',
+    });
+    expect(auth.verifyResetCodeOutput.safeParse({ resetToken: '' }).success).toBe(false);
   });
 
   it('answer the nonce with its expiry as an instant', () => {

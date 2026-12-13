@@ -112,7 +112,13 @@ export interface IdentityServices {
   readonly signIn: Pick<SignInService, 'providerNonce' | 'signInWithProvider'>;
   readonly emailAuth: Pick<
     EmailAuthService,
-    'requestSignUpCode' | 'verifySignUpCode' | 'signIn' | 'requestPasswordReset' | 'resetPassword'
+    | 'requestSignUpCode'
+    | 'verifySignUpCode'
+    | 'signIn'
+    | 'requestPasswordReset'
+    | 'resetPassword'
+    | 'verifyResetCode'
+    | 'setNewPassword'
   >;
   readonly onboarding: Pick<OnboardingService, 'requestEmailCode' | 'complete'>;
   readonly account: Pick<
@@ -245,7 +251,7 @@ export function createIdentityServices({
   return {
     sessions,
     signIn: new SignInService({ ...base, marks, signIn: signInPort, onboarding, sessions }),
-    emailAuth: new EmailAuthService({ ...base, codes, onboarding, sessions }),
+    emailAuth: new EmailAuthService({ ...base, codes, onboarding, sessions, marks }),
     onboarding,
     account: new AccountService({ ...base, storage }),
     // T077 of specs/004-sessions (Q-E (a)): the registration's `payout_kept_match` line, where the

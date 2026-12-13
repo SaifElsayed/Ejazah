@@ -19,11 +19,25 @@
 // is the schema's, the breached list the service's: PASSWORD_WEAK), so a weak choice spends no
 // code; then it consumes the code, sets the hash, revokes every other session (`password_reset`)
 // and signs in, in one transaction (FR-129).
+//
+// THE RESET IN TWO STEPS (R1 T202; SRS FR-AUTH-6 as amended, DEC-135; the owner's «ب» of
+// 2026-12-13). `verifyResetCode` spends a right code, with T203's answers for a wrong or an expired
+// one, and answers a permit, the onboarding token's kind under its key and for its lifetime
+// (`onboarding.service.ts`), bound to the reset and naming the address the code was sent for. It
+// reads no account, so every address gets the same answer after the same work: an address with no
+// password account holds a code nobody receives (T194), and its permit, were it ever earned, sets
+// nothing. `setNewPassword` follows onboarding's claim: a permit already claimed is refused first,
+// the new password is checked next (a breached one leaves the permit good), then the `jti` is
+// claimed in Redis until the permit lapses and the reset's one transaction runs; a transaction that
+// fails releases the claim, so the same permit can try again, and a claim that fails releases
+// nothing. A permit that is not good, is claimed, or names no password account is CODE_INVALID, as
+// the one-call reset answers a code with no account behind it. `resetPassword` stays for old builds.
 import { isBreached } from '../../platform/crypto/breached-passwords/index.js';
 import { hashPassword, type Verification, verifyPassword } from '../../platform/crypto/hashing.js';
 import { transactionsOver } from '../../platform/db/transaction.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import { generateSecretToken } from '../../platform/guards/identifiers.js';
+import type { SingleUseMarks } from '../../platform/redis/single-use-marks.js';
 import { BannedIdentifiers } from './banned-identifiers.js';
 import { AccountsRepository } from './identity.repository.js';
 import type { OnboardingService } from './onboarding.service.js';
@@ -43,7 +57,9 @@ export interface PasswordHashing {
 
 export interface EmailAuthDependencies extends IdentityDependencies {
   readonly codes: Pick<OneTimeCodes, 'request' | 'requestUnmailed' | 'verify'>;
-  readonly onboarding: Pick<OnboardingService, 'mint'>;
+  readonly onboarding: Pick<OnboardingService, 'mint' | 'mintResetPermit' | 'readResetPermit'>;
+  /** R1 T202: where a reset permit's `jti` is claimed, as onboarding claims its token's. */
+  readonly marks: SingleUseMarks;
   readonly sessions: Pick<SessionService, 'issue' | 'landing' | 'revokeAll'>;
   readonly passwords?: PasswordHashing;
 }
@@ -51,6 +67,7 @@ export interface EmailAuthDependencies extends IdentityDependencies {
 type SignedIn = SessionTokens & { readonly landing: Landing };
 
 const signInFailed = () => new DomainError('SIGN_IN_FAILED');
+const codeInvalid = () => new DomainError('CODE_INVALID');
 
 export class EmailAuthService {
   readonly #accounts: AccountsRepository;
@@ -124,14 +141,46 @@ export class EmailAuthService {
     const address = normalizeEmail(email);
     await this.#dependencies.codes.verify(address, 'password_reset', code);
     const owner = await this.#accounts.findByEmail(address);
-    if (owner === null || owner.passwordHash === null) throw new DomainError('CODE_INVALID');
+    if (owner === null || owner.passwordHash === null) throw codeInvalid();
+    return this.#replacePassword(owner.userId, await this.#passwords.hash(newPassword));
+  }
+
+  /**
+   * R1 T202: spends a right reset code and answers the permit for the password step; the same
+   * answer, after the same work, for every address.
+   */
+  async verifyResetCode(email: string, code: string): Promise<{ readonly resetToken: string }> {
+    const address = normalizeEmail(email);
+    await this.#dependencies.codes.verify(address, 'password_reset', code);
+    return { resetToken: await this.#dependencies.onboarding.mintResetPermit(address) };
+  }
+
+  /** R1 T202: sets a new password with a reset permit, once; then as `resetPassword` (FR-129). */
+  async setNewPassword(resetToken: string, newPassword: string): Promise<SignedIn> {
+    const { onboarding, marks } = this.#dependencies;
+    const permit = onboarding.readResetPermit(resetToken);
+    if (permit === null || (await marks.has('onboarding', permit.jti))) throw codeInvalid();
+    if (isBreached(newPassword)) throw new DomainError('PASSWORD_WEAK');
+    const owner = await this.#accounts.findByEmail(permit.email);
+    if (owner === null || owner.passwordHash === null) throw codeInvalid();
     const passwordHash = await this.#passwords.hash(newPassword);
+    if (!(await marks.place('onboarding', permit.jti, permit.expiresAt))) throw codeInvalid();
+    try {
+      return await this.#replacePassword(owner.userId, passwordHash);
+    } catch (error: unknown) {
+      await marks.take('onboarding', permit.jti);
+      throw error;
+    }
+  }
+
+  /** The reset's one transaction: the hash set, every other session revoked, a new one issued. */
+  #replacePassword(userId: string, passwordHash: string): Promise<SignedIn> {
     const { sessions } = this.#dependencies;
     return this.#transactions.run(async (tx) => {
-      await this.#accounts.setPasswordHash(tx, owner.userId, passwordHash);
-      await sessions.revokeAll(owner.userId, 'password_reset', { tx });
-      const tokens = await sessions.issue(owner.userId, tx);
-      return { ...tokens, landing: await sessions.landing(owner.userId, tx) };
+      await this.#accounts.setPasswordHash(tx, userId, passwordHash);
+      await sessions.revokeAll(userId, 'password_reset', { tx });
+      const tokens = await sessions.issue(userId, tx);
+      return { ...tokens, landing: await sessions.landing(userId, tx) };
     });
   }
 }

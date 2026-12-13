@@ -318,6 +318,7 @@ export function buildIdentity(
     ...base,
     codes,
     onboarding,
+    marks,
     sessions,
     ...(overrides.passwords === undefined ? {} : { passwords: overrides.passwords }),
   });

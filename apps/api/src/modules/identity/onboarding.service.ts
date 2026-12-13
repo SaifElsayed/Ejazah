@@ -29,6 +29,12 @@
 // after `latestBirthDateOn` (`@ijazah/time`, the picker's last date, 13 years back) today in the
 // zone given is refused VALIDATION_FAILED on `dateOfBirth`, before the guardian's tick is read,
 // and logged once with its reason only. No setting: the store's age band.
+//
+// R1 T202 (SRS FR-AUTH-6 as amended, DEC-135; the owner's «ب» of 2026-12-13): the reset's permit
+// is a token of this kind, under this key and for this lifetime, whose payload adds `purpose`,
+// `password_reset`, and carries the address the right code was sent for as an email identity.
+// `complete` refuses a token that carries a purpose, and `readResetPermit` reads only one that
+// carries the reset's, so neither passes as the other. Its `jti` is claimed by `email-auth`.
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 
 import {
@@ -83,11 +89,17 @@ const identitySchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('email'), email: z.string().min(1) }),
 ]);
 
+/** R1 T202: what a reset permit is for; an onboarding token carries no purpose. */
+const PASSWORD_RESET = 'password_reset';
+
 const payloadSchema = z.object({
   jti: z.string().min(1),
   expiresAt: z.iso.datetime(),
+  purpose: z.literal(PASSWORD_RESET).optional(),
   identity: identitySchema,
 });
+
+type Payload = z.infer<typeof payloadSchema>;
 
 /** The identity a token carries. */
 export type OnboardingIdentity = z.infer<typeof identitySchema>;
@@ -98,6 +110,13 @@ export type ProvenIdentity =
       readonly grant?: string;
     })
   | Extract<OnboardingIdentity, { kind: 'email' }>;
+
+/** R1 T202: a reset permit as `email-auth` reads it: its `jti`, its expiry and the address. */
+export interface ResetPermit {
+  readonly jti: string;
+  readonly expiresAt: Date;
+  readonly email: string;
+}
 
 /** `onboarding.complete`'s input (packages/contracts, `onboardingCompleteInput`). */
 export interface CompleteInput {
@@ -152,10 +171,6 @@ export class OnboardingService {
 
   /** The token a proven identity rides in until `complete`. */
   async mint(identity: ProvenIdentity): Promise<string> {
-    const minutes = await this.#dependencies.settings.read(
-      ONBOARDING_TTL_SETTING,
-      z.int().positive(),
-    );
     const jti = generateSecretToken();
     const carried: OnboardingIdentity =
       identity.kind === 'provider' && identity.grant !== undefined
@@ -164,11 +179,24 @@ export class OnboardingService {
             grant: this.#cipher.encrypt(identity.grant, GRANT_COLUMN, jti).toString('base64url'),
           }
         : identity;
-    const payload = Buffer.from(
-      JSON.stringify({ jti, expiresAt: addMinutes(this.#now(), minutes), identity: carried }),
-    ).toString('base64url');
-    const body = `${TOKEN_VERSION}.${payload}`;
-    return `${body}.${this.#mac(body)}`;
+    return this.#sign({ jti, expiresAt: await this.#expiry(), identity: carried });
+  }
+
+  /** R1 T202: the reset's permit for `email`, whose right code was just spent. */
+  async mintResetPermit(email: string): Promise<string> {
+    return this.#sign({
+      jti: generateSecretToken(),
+      expiresAt: await this.#expiry(),
+      purpose: PASSWORD_RESET,
+      identity: { kind: 'email', email },
+    });
+  }
+
+  /** R1 T202: a reset permit's contents, or null for any other token or one that is not good. */
+  readResetPermit(token: string): ResetPermit | null {
+    const opened = this.#open(token);
+    if (opened?.purpose !== PASSWORD_RESET || opened.identity.kind !== 'email') return null;
+    return { jti: opened.jti, expiresAt: opened.expiresAt, email: opened.identity.email };
   }
 
   /** Sends a code to `email` for an identity whose provider gave no verified email (FR-122). */
@@ -315,11 +343,34 @@ export class OnboardingService {
     return email;
   }
 
+  /** An onboarding token's contents; ONBOARDING_TOKEN_INVALID for anything else (R1 T202: a permit). */
   #read(token: string): {
     readonly jti: string;
     readonly expiresAt: Date;
     readonly identity: OnboardingIdentity;
   } {
+    const opened = this.#open(token);
+    if (opened === null || opened.purpose !== undefined) throw invalidToken();
+    return { jti: opened.jti, expiresAt: opened.expiresAt, identity: opened.identity };
+  }
+
+  /** When a token minted now lapses: `onboarding_token_ttl_minutes` from now. */
+  async #expiry(): Promise<string> {
+    const minutes = await this.#dependencies.settings.read(
+      ONBOARDING_TTL_SETTING,
+      z.int().positive(),
+    );
+    return addMinutes(this.#now(), minutes);
+  }
+
+  #sign(contents: Payload): string {
+    const payload = Buffer.from(JSON.stringify(contents)).toString('base64url');
+    const body = `${TOKEN_VERSION}.${payload}`;
+    return `${body}.${this.#mac(body)}`;
+  }
+
+  /** A token's payload when it is signed under this key, well formed and not lapsed; else null. */
+  #open(token: string): (Omit<Payload, 'expiresAt'> & { readonly expiresAt: Date }) | null {
     const [version, payload, mac, ...rest] = token.split('.');
     if (
       version !== TOKEN_VERSION ||
@@ -327,20 +378,20 @@ export class OnboardingService {
       mac === undefined ||
       rest.length > 0
     ) {
-      throw invalidToken();
+      return null;
     }
     const expected = Buffer.from(this.#mac(`${version}.${payload}`));
     const given = Buffer.from(mac);
-    if (given.length !== expected.length || !timingSafeEqual(given, expected)) throw invalidToken();
-    let parsed: z.infer<typeof payloadSchema>;
+    if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
+    let parsed: Payload;
     try {
       parsed = payloadSchema.parse(JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')));
     } catch {
-      throw invalidToken();
+      return null;
     }
     const expiresAt = new Date(parsed.expiresAt);
-    if (expiresAt <= this.#now()) throw invalidToken();
-    return { jti: parsed.jti, expiresAt, identity: parsed.identity };
+    if (expiresAt <= this.#now()) return null;
+    return { ...parsed, expiresAt };
   }
 
   #mac(body: string): string {
