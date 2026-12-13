@@ -509,6 +509,15 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     'Account deletion grace (days; the account closed at once and erased at its end; a sign-in during it may cancel)',
     30,
   ),
+  // 002:T209 (SRS §3.14, DEC-131, FR-ISNAD-1, FR-VERIFY-1): the ijazahs a teacher may hold, one PDF
+  // each; the add action hides at it and the server refuses one more.
+  teacher_ijazahs_max: whole(
+    positiveWhole,
+    'count',
+    'accounts',
+    'Ijazahs a Teacher may hold, at most (count; the add action hides at it and the server refuses one more)',
+    10,
+  ),
   onboarding_token_ttl_minutes: whole(
     positiveWhole,
     'minutes',

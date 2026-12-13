@@ -359,6 +359,8 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   // 002:T206 (SRS §3.14, DEC-136, FR-AUTH-14): the days between a confirmed deletion and its erasure;
   // a sign-in before they end may cancel it.
   ['account_deletion_grace_days', 30],
+  // 002:T209 (SRS §3.14, DEC-131): the ijazahs a teacher may hold, at most; the add action hides at it.
+  ['teacher_ijazahs_max', 10],
 ];
 
 const MFA_SECRET_COLUMN = 'admin_users.mfa_secret_encrypted';

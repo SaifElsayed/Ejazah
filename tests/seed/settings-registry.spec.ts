@@ -888,8 +888,8 @@ describe('B-MW’s fifteen settings (006:T037)', () => {
     // + rate_limit_address_admin_authentication (149 + 1). 004:T089: + chat_attachments_enabled (150 + 1).
     // 002:T194 (rule d): + otp_resend_wait_seconds (151 + 1). 002:T203: + otp_lockout_minutes (152 + 1).
     // 002:T206 (rule d): + account_deletion_grace_days (153 + 1). 002:T205 as amended (rule d): + the
-    // Terms notice's three (154 + 3).
-    expect(registryKeys).toHaveLength(157);
+    // Terms notice's three (154 + 3). 002:T209 (rule d): + teacher_ijazahs_max (157 + 1).
+    expect(registryKeys).toHaveLength(158);
   });
 });
 
@@ -940,8 +940,9 @@ describe('rate_limit_address_admin_authentication (002:T149)', () => {
     expect(seeded.get(KEY)).toEqual({ limit: 30, window_seconds: 900 });
     // 004:T089 (rule d): + chat_attachments_enabled (150 + 1). 002:T194: + otp_resend_wait_seconds (151 + 1).
     // 002:T203 (rule d): + otp_lockout_minutes (152 + 1). 002:T206: + account_deletion_grace_days (153 + 1).
-    // 002:T205 as amended (rule d): + the Terms notice's three (154 + 3).
-    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(157);
+    // 002:T205 as amended (rule d): + the Terms notice's three (154 + 3). 002:T209 (rule d):
+    // + teacher_ijazahs_max (157 + 1).
+    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(158);
   });
 
   it('takes another count and another window, and refuses a zero of either', () => {
@@ -1015,5 +1016,37 @@ describe('account_deletion_grace_days (002:T206)', () => {
   it('is planted right after otp_lockout_minutes', () => {
     const keys = [...seeded.keys()];
     expect(keys[keys.indexOf('otp_lockout_minutes') + 1]).toBe(KEY);
+  });
+});
+
+// 002:T209 (R3; SRS §3.14 «Ijazahs a Teacher may hold, at most», DEC-131, FR-ISNAD-1, FR-VERIFY-1):
+// the ijazahs a teacher may hold, 10 by default, on the accounts page, planted right after
+// account_deletion_grace_days (157 → 158).
+describe('teacher_ijazahs_max (002:T209)', () => {
+  const KEY = 'teacher_ijazahs_max';
+
+  it('is a count, on the accounts page, default 10, bound to its own §3.14 row', () => {
+    expect(SETTINGS_REGISTRY[KEY]).toMatchObject({
+      unit: 'count',
+      group: 'accounts',
+      default: 10,
+      bounds: { shape: 'number', value: { min: 1, minExclusive: false, max: null } },
+      srsRow:
+        'Ijazahs a Teacher may hold, at most (count; the add action hides at it and the server refuses one more)',
+    });
+    expect(seeded.get(KEY)).toBe(10);
+  });
+
+  it('refuses 0, a negative and a fraction, and takes 1 and 20', () => {
+    expect(settingRefusal(KEY, 1)).toBeUndefined();
+    expect(settingRefusal(KEY, 20)).toBeUndefined();
+    expect(settingRefusal(KEY, 0)).not.toBeUndefined();
+    expect(settingRefusal(KEY, -1)).not.toBeUndefined();
+    expect(settingRefusal(KEY, 1.5)).toBe('invalid');
+  });
+
+  it('is planted right after account_deletion_grace_days', () => {
+    const keys = [...seeded.keys()];
+    expect(keys[keys.indexOf('account_deletion_grace_days') + 1]).toBe(KEY);
   });
 });

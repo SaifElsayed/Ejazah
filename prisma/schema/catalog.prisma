@@ -3,9 +3,9 @@
 // teacher_credentials (Phase 1, T011). Availability is local wall-clock beside an IANA zone column (R-TIME-3).
 // Every timestamp is timestamptz and ends _at; every money column is an integer ending _piasters (ERD section 0).
 //
-// What the schema language cannot say lives in the migrations: one approved credential per teacher
-// and subject, a partial unique (rule 23, T011); a package's shape by `is_programme` and its three
-// prices above zero (rules 73 and 74, 006:T001).
+// What the schema language cannot say lives in the migrations: the order of the riwayat list, 1 to
+// 20 (002:T209, which dropped rule 23's partial unique, ERD changelog row 113); a package's shape by
+// `is_programme` and its three prices above zero (rules 73 and 74, 006:T001).
 
 // An administrator-managed list, named in both languages (FR-LOC-1).
 model Subject {
@@ -147,14 +147,41 @@ model MakeupTime {
   @@map("makeup_times")
 }
 
-// Phase 1 (T011, ADR 0017 D5, FR-104): one ijazah PDF per subject with its transcription; the chain
-// hangs under it. A rejected credential stays as history; a new upload for the same subject is a
-// new row. One approved credential per teacher and subject (rule 23, the partial unique in the
-// migration). Owned by catalog; the document itself is verification's (R-109).
+// 002:T209 (SRS DEC-131; ERD §4, changelog row 113; the owner's Q1 (أ)): the fixed list of the 20
+// riwayat of the ten readings, inserted with their fixed ids by `20261214100000_riwayat`, never by a
+// screen. A teacher's ijazah names one (`TeacherCredential.riwayaId`). The order (1 to 20) is
+// checked in the migration. The model is named as its table, `Riwayat`, so its delegate is the one
+// `api/table-ownership` derives from `riwayat` (a word with no English plural `s` to drop).
+model Riwayat {
+  id        String @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  nameAr    String @unique @map("name_ar")
+  nameEn    String @unique @map("name_en")
+  // The reading the riwaya transmits, in both languages.
+  readingAr String @map("reading_ar")
+  readingEn String @map("reading_en")
+  sortOrder Int    @unique @map("sort_order")
+
+  teacherCredentials TeacherCredential[]
+
+  @@map("riwayat")
+}
+
+// Phase 1 (T011, ADR 0017 D5, FR-104): one ijazah PDF with its transcription; the chain hangs under
+// it. A rejected credential stays as history; a new upload is a new row. 002:T209 (SRS DEC-131; ERD
+// changelog row 113, rule 23 as corrected): the ijazah names its riwaya from the list (`riwayaId`),
+// the subject is deprecated, and a teacher may hold more than one approved ijazah in the same
+// riwaya, within `teacher_ijazahs_max`, which the service counts: no unique. Owned by catalog; the
+// document itself is verification's (R-109).
 model TeacherCredential {
   id                       String                  @id @default(dbgenerated("uuidv7()")) @db.Uuid
   teacherUserId            String                  @map("teacher_user_id") @db.Uuid
+  // Deprecated (002:T209). Nullable in the database since `20261214100000_riwayat`; the client type
+  // stays required, as every row holds one, until the owner's answer to R3 lane A's Q-A1 (the
+  // contracts' `subject`) lets a new row leave it unset.
   subjectId                String                  @map("subject_id") @db.Uuid
+  // 002:T209: the riwaya the teacher picks at the upload, from the list; an administrator may
+  // correct it. NULL on an old row the migration could not link on an exact name.
+  riwayaId                 String?                 @map("riwaya_id") @db.Uuid
   // The ijazah PDF.
   documentId               String                  @map("document_id") @db.Uuid
   // The teacher's full name as on the PDF, transcribed at approval (ADR 0019 D1).
@@ -174,6 +201,7 @@ model TeacherCredential {
 
   teacher         User                 @relation(fields: [teacherUserId], references: [id])
   subject         Subject              @relation(fields: [subjectId], references: [id])
+  listedRiwaya    Riwayat?             @relation(fields: [riwayaId], references: [id], onDelete: Restrict)
   document        VerificationDocument @relation(fields: [documentId], references: [id])
   reviewedByAdmin AdminUser?           @relation(fields: [reviewedByAdminId], references: [id], onDelete: Restrict)
 
@@ -183,6 +211,7 @@ model TeacherCredential {
 
   @@index([teacherUserId])
   @@index([subjectId])
+  @@index([riwayaId])
   @@index([documentId])
   @@index([reviewedByAdminId])
   @@map("teacher_credentials")
