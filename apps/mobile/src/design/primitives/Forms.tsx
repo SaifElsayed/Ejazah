@@ -56,13 +56,13 @@ export interface InputGroupProps extends InputProps {
 
 /**
  * Otp: six cells, left-to-right, auto-advancing, one value. Design: `.otp`, `.otp__cell`,
- * `.otp__cell--filled|active|error`.
+ * `.otp__cell--filled|active`. R1 T203 (SRS DEC-135): no error state; the cells never turn red,
+ * and a wrong code is said in words under them.
  */
 export interface OtpProps {
   readonly value: string;
   readonly onChange: (value: string) => void;
   readonly length?: 6;
-  readonly error?: boolean;
 }
 
 /**
@@ -297,7 +297,7 @@ const NOT_A_DIGIT = /[^0-9]/g;
  * Six cells over one hidden field that holds the code: typing fills the next cell, a paste or the
  * system's code suggestion fills them all, and the cells read left to right in either direction.
  */
-export function Otp({ value, onChange, error = false }: OtpProps) {
+export function Otp({ value, onChange }: OtpProps) {
   const { color } = useTheme();
   const field = useContext(FieldContext);
   const digits = value.replace(NOT_A_DIGIT, '').slice(0, OTP_LENGTH);
@@ -324,9 +324,9 @@ export function Otp({ value, onChange, error = false }: OtpProps) {
                 alignItems: 'center',
                 justifyContent: 'center',
                 // T198 (ADR 0030 D1): a medium grey 1.5 edge, the active box green at 2.
-                borderWidth: error ? border.selected : active ? border['code-active'] : border.code,
+                borderWidth: active ? border['code-active'] : border.code,
                 borderRadius: radius.md,
-                borderColor: error ? color.danger : active ? color.primary : color['border-code'],
+                borderColor: active ? color.primary : color['border-code'],
                 backgroundColor: filled ? color.surface : color.bg,
               }}
             >

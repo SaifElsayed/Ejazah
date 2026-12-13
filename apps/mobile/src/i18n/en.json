@@ -149,6 +149,10 @@
     "banned": {
       "backToStart": "Back to the start"
     },
+    "code": {
+      "waitNew": "You can ask for a new code in {time}",
+      "wrong": "The code is incorrect."
+    },
     "emailSignIn": {
       "a11y": {
         "showPassword": "Show password"
@@ -194,7 +198,6 @@
       "changeEmail": "Change email",
       "code": "Code",
       "confirm": "Confirm",
-      "invalid": "The code is wrong or has expired.",
       "lede": "We sent a code to {email}",
       "resend": "Resend",
       "resendIn": "Resend in {time}",
@@ -208,7 +211,6 @@
     "resetPassword": {
       "code": "Verification code",
       "lede": "We sent a code to {email}",
-      "resendIn": "Resend in {time}",
       "save": "Save password",
       "title": "New password"
     },

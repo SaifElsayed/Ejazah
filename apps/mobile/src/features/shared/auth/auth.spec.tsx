@@ -10,18 +10,21 @@
 //
 // T106: Welcome paints the theme's background itself, in both schemes, since the navigation stack
 // beneath it draws React Navigation's light default.
-import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react-native';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { addSeconds } from '@ijazah/time';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 import { Platform } from 'react-native';
 
 import {
   colour,
   inBothDirections,
+  nodesOf,
   renderIn,
   styleOf,
 } from '../../../design/primitives/__tests__/harness';
-import type { ColorScheme } from '../../../design/tokens';
+import { type ColorScheme, tokens as designTokens } from '../../../design/tokens';
 import { type MessageKey, type MessageValues, translate } from '../../../i18n';
+import { formatCountdown } from '../../../lib/formatters';
 import { getSession, setSession } from '../../../lib/session';
 import { clearDraft, getDraft } from '../onboarding/draft';
 import { apiError, fakeApi, tokens } from '../__tests__/api-double';
@@ -506,7 +509,9 @@ describe('EmailSignUp', () => {
 });
 
 describe('Otp', () => {
-  beforeEach(() => setPendingEmail('amal@example.com', 'a long secret'));
+  beforeEach(() =>
+    setPendingEmail('amal@example.com', 'a long secret', addSeconds(new Date(), 120)),
+  );
 
   it('names the address, draws six cells and the resend countdown', async () => {
     await inBothDirections(
@@ -547,14 +552,6 @@ describe('Otp', () => {
     });
   });
 
-  it('says a wrong or expired code under the cells', async () => {
-    mockApi.api.auth.email.verifySignUpCode.mutate.mockRejectedValue(apiError('CODE_INVALID'));
-    await renderIn('rtl', <Otp />);
-    await fireEvent.changeText(screen.getByTestId('otp-input'), '000000');
-    await fireEvent.press(screen.getByRole('button', { name: ar('auth.otp.confirm') }));
-    expect(await screen.findByText(ar('auth.otp.invalid'))).toBeTruthy();
-  });
-
   it('lands a proved address refused as banned on the signed-out banned state (T097)', async () => {
     clearDraft();
     mockApi.api.auth.email.verifySignUpCode.mutate.mockRejectedValue(
@@ -579,7 +576,10 @@ describe('Otp', () => {
     await fireEvent.press(screen.getByRole('button', { name: ar('auth.otp.confirm') }));
     expect(await screen.findByText(ar('common.state.actionError'))).toBeTruthy();
     expect(mockNavigate).not.toHaveBeenCalledWith('/(auth)/banned');
-    expect(getPendingEmail()).toEqual({ email: 'amal@example.com', password: 'a long secret' });
+    expect(getPendingEmail()).toMatchObject({
+      email: 'amal@example.com',
+      password: 'a long secret',
+    });
   });
 
   it('opens the conflict sheet when the address belongs to a Google account', async () => {
@@ -595,6 +595,130 @@ describe('Otp', () => {
     expect(
       screen.getByRole('button', { name: ar('auth.signInConflict.signInGoogle') }),
     ).toBeTruthy();
+  });
+});
+
+// R1 T194 and T203 (SRS FR-AUTH-1, FR-AUTH-6, NFR-SEC-10 as amended, DEC-135): the code screen
+// counts the wait the server answered, from the request's `{ retryAfterSeconds }`, from a refused
+// request's `RATE_LIMITED` and from the last attempt's `CODE_INVALID`; «إعادة الإرسال» waits for
+// it. A wrong code reads «الرمز غير صحيح.», never what is left, and the boxes never turn red.
+describe('the one-time code’s wait and errors (T194, T203)', () => {
+  const NOW = new Date('2026-12-13T10:00:00.000Z');
+  beforeEach(() => {
+    jest.useFakeTimers({ now: NOW, advanceTimers: true });
+    setPendingEmail('amal@example.com', 'a long secret', addSeconds(NOW, 120));
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  const waitingLine = (direction: 'rtl' | 'ltr', seconds: number) =>
+    said(direction, 'auth.otp.resendIn', {
+      time: formatCountdown(seconds, direction === 'rtl' ? 'ar' : 'en'),
+    });
+  const newCodeLine = (direction: 'rtl' | 'ltr', seconds: number) =>
+    said(direction, 'auth.code.waitNew', {
+      time: formatCountdown(seconds, direction === 'rtl' ? 'ar' : 'en'),
+    });
+  /** The six boxes the code is drawn in. */
+  const boxes = (rendered: Awaited<ReturnType<typeof renderIn>>) =>
+    nodesOf(rendered).filter((node) => styleOf(node)['width'] === designTokens.size['otp-width']);
+  const tryCode = async (code: string, direction: 'rtl' | 'ltr' = 'rtl') => {
+    await fireEvent.changeText(screen.getByTestId('otp-input'), code);
+    await fireEvent.press(
+      screen.getByRole('button', { name: said(direction, 'auth.otp.confirm') }),
+    );
+  };
+
+  it('counts the wait down from the seconds the sign-up request answered (T194)', async () => {
+    clearPendingEmail();
+    mockApi.api.auth.email.requestSignUpCode.mutate.mockResolvedValue({ retryAfterSeconds: 95 });
+    const signUp = await renderIn('rtl', <EmailSignUp />);
+    await fireEvent.changeText(screen.getByLabelText(ar('auth.field.email')), 'amal@example.com');
+    await fireEvent.changeText(screen.getByLabelText(ar('auth.field.password')), 'a long secret');
+    await fireEvent.changeText(
+      screen.getByLabelText(ar('auth.field.confirmPassword')),
+      'a long secret',
+    );
+    await fireEvent.press(screen.getByRole('button', { name: ar('auth.emailSignUp.sendCode') }));
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/(auth)/otp'));
+    await signUp.unmount();
+    await inBothDirections(
+      () => <Otp />,
+      (_rendered, direction) => {
+        expect(screen.getByText(waitingLine(direction, 95))).toBeTruthy();
+        expect(screen.queryByRole('link', { name: said(direction, 'auth.otp.resend') })).toBeNull();
+      },
+    );
+    await renderIn('rtl', <Otp />);
+    await act(() => jest.advanceTimersByTime(30_000));
+    expect(screen.getByText(waitingLine('rtl', 65))).toBeTruthy();
+    await act(() => jest.advanceTimersByTime(65_000));
+    expect(screen.getByRole('link', { name: ar('auth.otp.resend') })).toBeTruthy();
+  });
+
+  it('says «الرمز غير صحيح.» for a wrong code, counts nothing left and never reddens a box', async () => {
+    mockApi.api.auth.email.verifySignUpCode.mutate.mockRejectedValue(apiError('CODE_INVALID'));
+    await inBothDirections(
+      () => <Otp />,
+      async (rendered, direction) => {
+        await tryCode('000000', direction);
+        expect(await screen.findByText(said(direction, 'auth.code.wrong'))).toBeTruthy();
+        expect(boxes(rendered)).toHaveLength(6);
+        for (const box of boxes(rendered)) {
+          expect(styleOf(box)['borderColor']).not.toBe(colour('light', 'danger'));
+        }
+        expect(screen.queryByText(/\d+ (محاولة|محاولات|attempt)/)).toBeNull();
+        // The wait of the sent code still runs; nothing is asked of the person.
+        expect(screen.getByText(waitingLine(direction, 120))).toBeTruthy();
+      },
+    );
+  });
+
+  it('after the last attempt shows the wait from CODE_INVALID and holds the confirm', async () => {
+    mockApi.api.auth.email.verifySignUpCode.mutate.mockRejectedValue(
+      apiError('CODE_INVALID', [{ path: 'retryAfterSeconds', code: '900' }]),
+    );
+    await inBothDirections(
+      () => <Otp />,
+      async (rendered, direction) => {
+        await tryCode('000000', direction);
+        expect(await screen.findByText(newCodeLine(direction, 900))).toBeTruthy();
+        expect(screen.queryByText(said(direction, 'auth.code.wrong'))).toBeNull();
+        expect(screen.queryByText(waitingLine(direction, 120))).toBeNull();
+        expect(
+          screen.getByRole('button', { name: said(direction, 'auth.otp.confirm') }).props[
+            'accessibilityState'
+          ],
+        ).toMatchObject({ disabled: true });
+        for (const box of boxes(rendered)) {
+          expect(styleOf(box)['borderColor']).not.toBe(colour('light', 'danger'));
+        }
+      },
+    );
+  });
+
+  it('counts a refused resend down from RATE_LIMITED’s seconds, the resend held meanwhile', async () => {
+    setPendingEmail('amal@example.com', 'a long secret', addSeconds(NOW, 0));
+    mockApi.api.auth.email.requestSignUpCode.mutate.mockRejectedValue(
+      apiError('RATE_LIMITED', [{ path: 'retryAfterSeconds', code: '75' }]),
+    );
+    await renderIn('rtl', <Otp />);
+    await fireEvent.press(screen.getByRole('link', { name: ar('auth.otp.resend') }));
+    expect(await screen.findByText(newCodeLine('rtl', 75))).toBeTruthy();
+    expect(screen.queryByRole('link', { name: ar('auth.otp.resend') })).toBeNull();
+    expect(mockApi.api.auth.email.requestSignUpCode.mutate).toHaveBeenCalledWith({
+      email: 'amal@example.com',
+    });
+  });
+
+  it('starts the wait again from the seconds a resend answered', async () => {
+    setPendingEmail('amal@example.com', 'a long secret', addSeconds(NOW, 0));
+    mockApi.api.auth.email.requestSignUpCode.mutate.mockResolvedValue({ retryAfterSeconds: 110 });
+    await renderIn('rtl', <Otp />);
+    await fireEvent.press(screen.getByRole('link', { name: ar('auth.otp.resend') }));
+    expect(await screen.findByText(waitingLine('rtl', 110))).toBeTruthy();
+    expect(screen.queryByRole('link', { name: ar('auth.otp.resend') })).toBeNull();
   });
 });
 
@@ -645,7 +769,7 @@ describe('ResetPassword', () => {
     mockApi.api.auth.email.resetPassword.mutate.mockRejectedValueOnce(apiError('CODE_INVALID'));
     await renderIn('rtl', <ResetPassword />);
     await submit('000000', 'a new long secret');
-    expect(await screen.findByText(ar('auth.otp.invalid'))).toBeTruthy();
+    expect(await screen.findByText(ar('auth.code.wrong'))).toBeTruthy();
     mockApi.api.auth.email.resetPassword.mutate.mockRejectedValueOnce(apiError('PASSWORD_WEAK'));
     await submit('123456', 'password1');
     expect(await screen.findByText(ar('auth.password.weak'))).toBeTruthy();

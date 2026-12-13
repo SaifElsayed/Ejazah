@@ -20,11 +20,13 @@ import type { ReactElement } from 'react';
 import {
   colour,
   inBothDirections,
+  nodesOf,
   renderIn,
   styleOf,
 } from '../../../design/primitives/__tests__/harness';
+import { tokens as designTokens } from '../../../design/tokens';
 import { type MessageKey, setLocale, translate } from '../../../i18n';
-import { nameOrder } from '../../../lib/formatters';
+import { formatCountdown, nameOrder } from '../../../lib/formatters';
 import { getSession, setSession } from '../../../lib/session';
 import { apiError, fakeApi, tokens } from '../__tests__/api-double';
 import { BirthDateSheet } from './components/BirthDateSheet';
@@ -415,6 +417,114 @@ describe('OnboardProfile', () => {
     expect(mockApi.api.onboarding.complete.mutate).toHaveBeenCalledWith(
       expect.objectContaining({ email: 'amal@example.com', emailCode: '654321' }),
     );
+  });
+
+  // R1 T194 and T203: the email step counts the wait its request answered and offers a resend
+  // after it; a wrong code reads «الرمز غير صحيح.» and the boxes never turn red; the last attempt's
+  // wait holds the step until a new code is asked.
+  describe('the email step’s code (T194, T203)', () => {
+    beforeEach(() => {
+      jest.useFakeTimers({ now: new Date('2026-12-13T10:00:00.000Z'), advanceTimers: true });
+      startAs('provider', false);
+      updateDraft({ role: 'student' });
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    const time = (seconds: number, direction: 'rtl' | 'ltr' = 'rtl') =>
+      formatCountdown(seconds, direction === 'rtl' ? 'ar' : 'en');
+    const sendCode = async (direction: 'rtl' | 'ltr' = 'rtl') => {
+      await fireEvent.changeText(
+        screen.getByLabelText(said(direction, 'auth.field.email')),
+        'amal@example.com',
+      );
+      await fireEvent.press(
+        screen.getByRole('button', { name: said(direction, 'auth.emailSignUp.sendCode') }),
+      );
+    };
+    const create = async (code: string) => {
+      await fireEvent.changeText(await screen.findByTestId('otp-input'), code);
+      await fillProfile();
+      await fireEvent.press(screen.getByRole('checkbox'));
+      await fireEvent.press(screen.getByRole('button', { name: ar('common.action.continue') }));
+      await fireEvent.press(
+        await screen.findByRole('button', { name: ar('onboarding.confirm.confirmStudent') }),
+      );
+    };
+    const boxes = (rendered: Awaited<ReturnType<typeof renderIn>>) =>
+      nodesOf(rendered).filter((node) => styleOf(node)['width'] === designTokens.size['otp-width']);
+
+    it('counts the wait down from the seconds the request answered, then offers a resend', async () => {
+      mockApi.api.onboarding.requestEmailCode.mutate.mockResolvedValue({ retryAfterSeconds: 95 });
+      await inBothDirections(
+        () => <OnboardProfile />,
+        async (_rendered, direction) => {
+          await sendCode(direction);
+          expect(
+            await screen.findByText(
+              said(direction, 'auth.otp.resendIn', { time: time(95, direction) }),
+            ),
+          ).toBeTruthy();
+          expect(
+            screen.queryByRole('link', { name: said(direction, 'auth.otp.resend') }),
+          ).toBeNull();
+        },
+      );
+      await renderIn('rtl', <OnboardProfile />);
+      await sendCode();
+      await screen.findByTestId('otp-input');
+      await act(() => jest.advanceTimersByTime(95_000));
+      mockApi.api.onboarding.requestEmailCode.mutate.mockResolvedValue({ retryAfterSeconds: 110 });
+      await fireEvent.press(screen.getByRole('link', { name: ar('auth.otp.resend') }));
+      expect(await screen.findByText(ar('auth.otp.resendIn', { time: time(110) }))).toBeTruthy();
+      expect(mockApi.api.onboarding.requestEmailCode.mutate).toHaveBeenLastCalledWith({
+        onboardingToken: 'onboarding-1',
+        email: 'amal@example.com',
+      });
+    });
+
+    it('says a wrong code at the creation as «الرمز غير صحيح.», no box red', async () => {
+      mockApi.api.onboarding.complete.mutate.mockRejectedValue(apiError('CODE_INVALID'));
+      const rendered = await renderIn('rtl', <OnboardProfile />);
+      await sendCode();
+      await create('654321');
+      expect(await screen.findByText(ar('auth.code.wrong'))).toBeTruthy();
+      expect(boxes(rendered)).toHaveLength(6);
+      for (const box of boxes(rendered)) {
+        expect(styleOf(box)['borderColor']).not.toBe(colour('light', 'danger'));
+      }
+    });
+
+    it('after the last attempt shows the wait from CODE_INVALID and holds «متابعة»', async () => {
+      mockApi.api.onboarding.complete.mutate.mockRejectedValue(
+        apiError('CODE_INVALID', [{ path: 'retryAfterSeconds', code: '900' }]),
+      );
+      await renderIn('rtl', <OnboardProfile />);
+      await sendCode();
+      await create('654321');
+      expect(await screen.findByText(ar('auth.code.waitNew', { time: time(900) }))).toBeTruthy();
+      expect(screen.queryByText(ar('auth.code.wrong'))).toBeNull();
+      expect(
+        screen.getByRole('button', { name: ar('common.action.continue') }).props[
+          'accessibilityState'
+        ],
+      ).toMatchObject({ disabled: true });
+    });
+
+    it('counts a refused request down from RATE_LIMITED’s seconds, the send held meanwhile', async () => {
+      mockApi.api.onboarding.requestEmailCode.mutate.mockRejectedValue(
+        apiError('RATE_LIMITED', [{ path: 'retryAfterSeconds', code: '75' }]),
+      );
+      await renderIn('rtl', <OnboardProfile />);
+      await sendCode();
+      expect(await screen.findByText(ar('auth.code.waitNew', { time: time(75) }))).toBeTruthy();
+      expect(
+        screen.getByRole('button', { name: ar('auth.emailSignUp.sendCode') }).props[
+          'accessibilityState'
+        ],
+      ).toMatchObject({ disabled: true });
+    });
   });
 
   it('lands a creation refused as banned on the signed-out banned state (T097)', async () => {

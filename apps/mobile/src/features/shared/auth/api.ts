@@ -19,6 +19,11 @@ import { DEV_EMAIL, devIdentityToken } from './dev-sign-in';
 import { clearPendingEmail } from './pending';
 import { nativeIdentity } from './providers';
 
+/** What a one-time code request answers: the whole seconds before the next one (T194). */
+export interface CodeRequestAnswer {
+  readonly retryAfterSeconds: number;
+}
+
 /** What a sign-in came to. */
 export type SignInOutcome =
   | { readonly kind: 'session' }
@@ -112,9 +117,12 @@ export function useAuthApi() {
         await beginSession(sessions, await api.auth.email.signIn.mutate({ email, password }));
       },
 
-      /** With the chosen password, the server refuses a breached one before any code (T137). */
-      async requestSignUpCode(email: string, password?: string): Promise<void> {
-        await api.auth.email.requestSignUpCode.mutate(
+      /**
+       * With the chosen password, the server refuses a breached one before any code (T137). The
+       * answer is the wait before the next code (T194).
+       */
+      async requestSignUpCode(email: string, password?: string): Promise<CodeRequestAnswer> {
+        return api.auth.email.requestSignUpCode.mutate(
           password === undefined ? { email } : { email, password },
         );
       },
@@ -150,8 +158,8 @@ export function useAuthApi() {
         }
       },
 
-      async requestPasswordReset(email: string): Promise<void> {
-        await api.auth.email.requestPasswordReset.mutate({ email });
+      async requestPasswordReset(email: string): Promise<CodeRequestAnswer> {
+        return api.auth.email.requestPasswordReset.mutate({ email });
       },
 
       async resetPassword(email: string, code: string, newPassword: string): Promise<void> {

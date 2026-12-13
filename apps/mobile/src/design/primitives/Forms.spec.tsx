@@ -178,17 +178,27 @@ describe('Otp', () => {
     );
   });
 
-  it('takes digits only, up to six, and marks every cell on error', async () => {
+  // R1 T203 (SRS DEC-135; FR-AUTH-1 as amended): the boxes never turn red. A wrong code is said in
+  // words under them; an old caller's `error` and a Field's error leave the edges as they are.
+  it('takes digits only, up to six, and never turns a cell red (T203)', async () => {
     const onChange = jest.fn();
+    const stale = { error: true } as object;
     await inBothDirections(
-      () => <Otp value="" onChange={onChange} error />,
+      () => (
+        <Field label="رمز التحقق" error="الرمز غير صحيح.">
+          <Otp value="12" onChange={onChange} {...stale} />
+        </Field>
+      ),
       async (rendered) => {
         await fireEvent.changeText(screen.getByTestId('otp-input'), '12a34567');
         const cells = nodesOf(rendered).filter(
           (node) => styleOf(node)['width'] === tokens.size['otp-width'],
         );
-        for (const cell of cells)
-          expect(styleOf(cell)['borderColor']).toBe(colour('light', 'danger'));
+        expect(cells).toHaveLength(6);
+        for (const cell of cells) {
+          expect(styleOf(cell)['borderColor']).not.toBe(colour('light', 'danger'));
+        }
+        expect(styleOf(cells[2] ?? { props: {} })['borderColor']).toBe(colour('light', 'primary'));
       },
     );
     expect(onChange).toHaveBeenLastCalledWith('123456');

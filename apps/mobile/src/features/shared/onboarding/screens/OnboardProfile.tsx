@@ -12,6 +12,9 @@
 // in the step's zone (`isMinorOn`, the server's day), one more checkbox under the Terms, unticked,
 // «وليّ أمري موافق على تسجيلي», holds «متابعة» until ticked and sends `guardianAgreed: true`; a date
 // that makes an adult hides and clears it, and a refusal for want of it shows it with its error.
+// R1 T194 and T203: the email step counts the wait its request answered and offers a resend after
+// it; a wrong code reads «الرمز غير صحيح.» and the boxes never turn red; the attempt that spends
+// the code's last try clears it and says the wait before a new one.
 import { displayName as displayNameSchema, emailAddress, type Gender } from '@ijazah/contracts';
 import { isMinorOn, localDateIn } from '@ijazah/time';
 import { calendarDateOfPicked } from '@ijazah/time/calendar';
@@ -52,6 +55,7 @@ import {
   type SignInConflict,
   SignInConflictSheet,
 } from '../../auth/components/SignInConflictSheet';
+import { Resend, useCodeWait } from '../../auth/components/parts';
 import { BackBar, StackScreen } from '../../screen';
 import { type ReadyDraft, useOnboardingApi } from '../api';
 import { BirthDateSheet } from '../components/BirthDateSheet';
@@ -137,6 +141,7 @@ export function OnboardProfile() {
   const [picking, setPicking] = useState(false);
   const [codeSent, setCodeSent] = useState(false);
   const [codeError, setCodeError] = useState(false);
+  const wait = useCodeWait();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -157,10 +162,12 @@ export function OnboardProfile() {
   const sendCode = async () => {
     setError(null);
     try {
-      await onboarding.requestEmailCode(draft.onboardingToken, draft.email.trim());
+      wait.sent(await onboarding.requestEmailCode(draft.onboardingToken, draft.email.trim()));
+      setCodeError(false);
+      updateDraft({ emailCode: '' });
       setCodeSent(true);
     } catch (caught: unknown) {
-      setError(textOf(caught));
+      if (!wait.refused(caught)) setError(textOf(caught));
     }
   };
 
@@ -182,7 +189,9 @@ export function OnboardProfile() {
         setConflict({ method, email: draft.email.trim() });
       } else if (code === 'CODE_INVALID') {
         setConfirming(false);
-        setCodeError(true);
+        // The last attempt carries the wait: the code is spent, so it is cleared until a new one.
+        if (wait.refused(caught)) updateDraft({ emailCode: '' });
+        else setCodeError(true);
       } else if (isGuardianRefusal(caught)) {
         setConfirming(false);
         setGuardianTicked(false);
@@ -233,7 +242,7 @@ export function OnboardProfile() {
           <Button
             label={t('common.action.continue')}
             layout="block"
-            disabled={ready === null}
+            disabled={ready === null || wait.spent}
             onPress={() => setConfirming(true)}
           />
         </ActionBar>
@@ -292,11 +301,10 @@ export function OnboardProfile() {
           {codeSent ? (
             <Field
               label={t('auth.otp.lede', { email: draft.email.trim() })}
-              {...(codeError ? { error: t('auth.otp.invalid') } : {})}
+              {...(codeError ? { error: t('auth.code.wrong') } : {})}
             >
               <OtpCells
                 value={draft.emailCode}
-                error={codeError}
                 onChange={(emailCode) => {
                   setCodeError(false);
                   updateDraft({ emailCode });
@@ -308,10 +316,13 @@ export function OnboardProfile() {
               label={t('auth.emailSignUp.sendCode')}
               variant="secondary"
               layout="block"
-              disabled={!emailAddress.safeParse(draft.email.trim()).success}
+              disabled={wait.left > 0 || !emailAddress.safeParse(draft.email.trim()).success}
               onPress={() => void sendCode()}
             />
           )}
+          {codeSent || wait.left > 0 ? (
+            <Resend wait={wait} onResend={() => void sendCode()} />
+          ) : null}
         </View>
       )}
       <CheckRow
