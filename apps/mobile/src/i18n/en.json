@@ -779,7 +779,7 @@
         "dialog": {
           "confirm": "Turn it off",
           "keep": "Keep it on",
-          "text": "Your saved card is deleted, and you pay each month yourself after that.",
+          "text": "Your saved card is removed, and from then on you renew each month yourself.",
           "title": "Turn automatic renewal off?"
         },
         "off": "Turn automatic renewal off"
@@ -807,10 +807,8 @@
       "chargePending": "This month's charge is already under way.",
       "consent": "I agree to my card being saved to pay the next months automatically; I can turn automatic renewal off at any time.",
       "monthly": {
-        "auto": "Each month is charged to your card automatically.",
         "card": "Saved card",
         "cardValue": "•••• {last4}",
-        "charged": "Charged {date}",
         "due": "Due {date}",
         "dueSince": "Due since {date}",
         "next": "Next month",

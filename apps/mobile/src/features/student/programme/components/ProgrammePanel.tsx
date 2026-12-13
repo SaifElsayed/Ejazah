@@ -37,9 +37,10 @@
 // the consent), the deadline that frees the time (only while it can lapse, so not while
 // `payBlocked` or `payeePending`), «ادفع {المبلغ}» (the rest in full, or the first month), and «رفض
 // العرض» with its sheet. Awaiting the offer (`sasok`): when it comes and that the weekly times stay
-// held. Running (`enrp`): «الدفع الشهري» with the months paid, the next month (charged, due, or due
-// since the pause) and the saved card, the automatic charge's line with its off link and dialog; paused,
-// the banner until the next month is paid. The weekly times themselves are the details' card's.
+// held. Running (`enrp`): «الدفع الشهري» with the months paid, the next month (due, or due since the
+// pause) and the saved card; «إيقاف التجديد التلقائي» and its dialog as before the frames, and no
+// charge line (the owner's word of 2026-12-13 under 006:T051); paused, the banner until the next month
+// is paid. The weekly times themselves are the details' card's.
 import type {
   EnrollmentProgramme,
   ProgrammeGetOutput,
@@ -76,7 +77,6 @@ import {
   Sheet,
   Summary,
   Text,
-  TextLink,
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useLocale, useT } from '../../../../i18n';
@@ -597,9 +597,10 @@ function PayChoice({
 }
 
 /**
- * A running programme (`enrp`): «الدفع الشهري» with the months paid, the next month (charged on the
- * saved card, due, or due since the pause) and the saved card; the automatic charge's line with its
- * off link; the lines while a charge or the payee is pending; the buttons `gates.ts` offers.
+ * A running programme (`enrp`): «الدفع الشهري» with the months paid, the next month (due, or due
+ * since the pause) and the saved card, the renewal's state; «إيقاف التجديد التلقائي» as before the
+ * frames; the lines while a charge or the payee is pending; the buttons `gates.ts` offers. No charge
+ * row or caption: the owner's word of 2026-12-13 under 006:T051 (no charge line on the card).
  */
 function RenewalPart({
   programme,
@@ -623,14 +624,18 @@ function RenewalPart({
   const dateOf = useDateOf(zone);
   const [consent, setConsent] = useState(false);
   const { card, monthCount, nextDueAt } = programme;
-  const nextLine = (due: string): string => {
-    if (programme.state === 'paused')
-      return t('programme.student.monthly.dueSince', { date: dateOf(due) });
-    if (card !== null && !programme.renewOpen)
-      return t('programme.student.monthly.charged', { date: dateOf(due) });
-    return t('programme.student.monthly.due', { date: dateOf(due) });
-  };
-  const autoLine = autoRenew ? <AutoRenewOff onTurnOff={onTurnOff} /> : null;
+  const nextLine = (due: string): string =>
+    t(
+      programme.state === 'paused'
+        ? 'programme.student.monthly.dueSince'
+        : 'programme.student.monthly.due',
+      {
+        date: dateOf(due),
+      },
+    );
+  const autoLine = autoRenew ? (
+    <AutoRenewOff busy={busy === 'autoRenewOff'} onTurnOff={onTurnOff} />
+  ) : null;
   return (
     <View style={{ gap: tokens.space['3'] }}>
       {monthCount === null ? (
@@ -694,18 +699,27 @@ function RenewalPart({
 }
 
 /**
- * The automatic charge on the saved card, «يُخصم كل شهر تلقائيًا من بطاقتك.», and its off link,
- * turned off behind a dialog. Drawn only where `gates.ts` says a card is saved.
+ * «إيقاف التجديد التلقائي» behind its dialog, its label and confirmation as before the frames (006:T051,
+ * R4, owns their final look). Drawn only where `gates.ts` says a card is saved.
  */
-function AutoRenewOff({ onTurnOff }: { readonly onTurnOff: () => void }) {
+function AutoRenewOff({
+  busy,
+  onTurnOff,
+}: {
+  readonly busy: boolean;
+  readonly onTurnOff: () => void;
+}) {
   const t = useT();
   const [asking, setAsking] = useState(false);
   return (
-    <View style={{ gap: tokens.space['1'] }}>
-      <Text variant="caption" tone="muted">
-        {t('programme.student.monthly.auto')}
-      </Text>
-      <TextLink label={t('programme.student.autoRenew.off')} onPress={() => setAsking(true)} />
+    <View>
+      <Button
+        label={t('programme.student.autoRenew.off')}
+        variant="secondary"
+        layout="block"
+        loading={busy}
+        onPress={() => setAsking(true)}
+      />
       <Dialog
         open={asking}
         title={t('programme.student.autoRenew.dialog.title')}

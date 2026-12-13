@@ -6,8 +6,8 @@
 // «ادفع {المبلغ}» and «رفض العرض» with its sheet. «تم حجز حلقة التقييم» (`sasok`): the line that the
 // offer comes and the weekly times stay held. «برنامج الإجازة: الدفع الشهري», «أيام الدفع»,
 // «إيقاف التجديد التلقائي» and «متوقف حتى الدفع» (`enrp`): the section «الدفع الشهري» and its rows,
-// the automatic renewal's line and link, the paused banner. «حجز حلقة التقييم مجانًا» (`sfree`):
-// «رسوم التقييم» and «مجانًا» on the profile's package.
+// the saved card's row and «إيقاف» as before (no charge line, T051), the paused banner.
+// «حجز حلقة التقييم مجانًا» (`sfree`): «رسوم التقييم» and «مجانًا» on the profile's package.
 import type {
   DiscoveryProgrammePackage,
   EnrollmentProgramme,
@@ -287,7 +287,11 @@ describe('«تم حجز حلقة التقييم» (sasok; 006:T050 R2)', () => {
 });
 
 describe('«برنامج الإجازة» running and paused (enrp; 006:T050 R2)', () => {
-  it('draws «الدفع الشهري»: the months paid, the next charge, the saved card, and the off link', async () => {
+  // The frame's charge row «يُخصم {date}» and its caption «يُخصم كل شهر تلقائيًا» are dropped by the
+  // owner's later word (2026-12-13, under 006:T051): no charge line on the subscription card. The
+  // renewal's state is the frame's «البطاقة المحفوظة •••• {last4}» row, and «إيقاف» keeps its words
+  // and its confirmation as they were; T051 (R4) owns their final look.
+  it('draws «الدفع الشهري»: the months paid, the next month due, the saved card, and the stop as before', async () => {
     mockApi.api.programme.get.query.mockResolvedValue(
       running({ card: { last4: '4242', brand: 'Visa' } }),
     );
@@ -302,16 +306,27 @@ describe('«برنامج الإجازة» running and paused (enrp; 006:T050 R2)
         said(direction, 'programme.student.monthly.paid'),
         said(direction, 'common.format.progress', { done: 2, total: 3 }),
         said(direction, 'programme.student.monthly.next'),
-        said(direction, 'programme.student.monthly.charged', { date: dateOf(direction, NEXT_DUE) }),
+        said(direction, 'programme.student.monthly.due', { date: dateOf(direction, NEXT_DUE) }),
         said(direction, 'programme.student.monthly.card'),
         said(direction, 'programme.student.monthly.cardValue', { last4: '4242' }),
-        said(direction, 'programme.student.monthly.auto'),
       ]);
-      await fireEvent.press(screen.getByText(said(direction, 'programme.student.autoRenew.off')));
+      expect(screen.queryByText(/يُخصم|charged/i)).toBeNull();
+      await fireEvent.press(
+        screen.getByRole('button', { name: said(direction, 'programme.student.autoRenew.off') }),
+      );
       expect(
         screen.getByText(said(direction, 'programme.student.autoRenew.dialog.text')),
       ).toBeTruthy();
     });
+  });
+
+  it('keeps «إيقاف التجديد التلقائي»’s confirmation in its words from before the frames', () => {
+    expect(said('rtl', 'programme.student.autoRenew.dialog.text')).toBe(
+      'ستُحذف بطاقتك المحفوظة، وتجدّد كل شهر بعد ذلك بنفسك.',
+    );
+    expect(said('ltr', 'programme.student.autoRenew.dialog.text')).toBe(
+      'Your saved card is removed, and from then on you renew each month yourself.',
+    );
   });
 
   it('says the next month is due, with no card, and offers «جدّد الآن» where the server opens it', async () => {
