@@ -35,6 +35,15 @@
 // chosen time. Each `CONFLICT` cause of the times is said in its words; `SLOT_TAKEN` marks the slot
 // the server names. Q-f5 (owner-decisions §H 63: off = hidden): `platform.publicConfig.weeklyTimes.
 // multiple` off, the sheet asks for one time; unread or not sent, `maxWeeklyTimes` alone decides.
+// 003:T141 (SRS DEC-134's display rules, no rule change; the notes items 24, 25, 50ب9): the sheet by
+// days: one card a day with its times, Saturday first; a time chosen in a card chooses that day, one
+// time a day (a second refused as before), up to `maxWeeklyTimes` days, so no count is chosen first.
+// What is held (the times) and what is the preference (the length, information only) are drawn
+// apart, the offer's line under the length. The tall sheet (`fixed`, 92 % of the screen) keeps the
+// title, one summary line and the buttons where they are while the rest scrolls: «حلقتان أسبوعيًا ·
+// التقييم السبت 12 ديسمبر · 10:00 ص»; on «احجز مجددًا» «حلقة واحدة أسبوعيًا · بلا دفع الآن», with
+// its one line in the scroll. A paid assessment opens the checkout with `assessment`, which draws
+// the line on its fee and its times there (the notes item 25); no other path passes it.
 import {
   type BookAgainRefusal,
   type BookFreeRefusal,
@@ -50,16 +59,16 @@ import { cityOf } from '@ijazah/time/cities';
 import * as Crypto from 'expo-crypto';
 import { router } from 'expo-router';
 import { useRef, useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { View } from 'react-native';
 
 import {
   Badge,
   Banner,
   Button,
+  Card,
   Chip,
   EmptyState,
   Field,
-  Segmented,
   Sheet,
   Skeleton,
   Slot,
@@ -160,8 +169,21 @@ function againRefusalOf(caught: unknown): ErrorMessage {
   return genericErrorKey(caught, 'common.state.actionError');
 }
 
-/** The fraction of the screen the sheet may take; the slots scroll inside it. */
-const SHEET_HEIGHT = 0.9;
+/** 003:T141: the days in the order the cards show them, Saturday first, as the teacher's week. */
+const WEEK_ORDER: readonly number[] = [6, 0, 1, 2, 3, 4, 5];
+
+/** The slots by their stored day (the teacher's zone), one group a day, Saturday first. */
+function daysOf(slots: readonly BookingSlot[]): readonly (readonly BookingSlot[])[] {
+  return WEEK_ORDER.map((day) => slots.filter(({ dayOfWeek }) => dayOfWeek === day)).filter(
+    (ofDay) => ofDay.length > 0,
+  );
+}
+
+/** 003:T141: the paid assessment's checkout, which draws the line on its fee (the notes item 25). */
+const ASSESSMENT_CHECKOUT = {
+  pathname: '/(student)/checkout',
+  params: { assessment: '1' },
+} as const;
 
 export function BookingSheet({
   item,
@@ -175,25 +197,26 @@ export function BookingSheet({
   const slots = useBookingSlots(item.packageId);
   const answer = slots.data;
   const multiple = usePublicConfig().data?.weeklyTimes?.multiple ?? true;
-  return (
-    <Sheet open onClose={onClose} title={t('student.booking.title')} snapPoints={[SHEET_HEIGHT]}>
-      {answer === undefined ? (
+  if (answer === undefined) {
+    return (
+      <Sheet open onClose={onClose} title={t('student.booking.title')}>
         <NotLoaded
           failed={slots.isError}
           error={slots.error}
           onRetry={() => void slots.refetch()}
           loading={<Skeleton shape="block" />}
         />
-      ) : (
-        <Booking
-          item={item}
-          teacherZone={answer.teacherTimezone}
-          slots={answer.slots}
-          maxTimes={multiple ? Math.max(1, answer.maxWeeklyTimes ?? 1) : 1}
-          onClose={onClose}
-        />
-      )}
-    </Sheet>
+      </Sheet>
+    );
+  }
+  return (
+    <Booking
+      item={item}
+      teacherZone={answer.teacherTimezone}
+      slots={answer.slots}
+      maxTimes={multiple ? Math.max(1, answer.maxWeeklyTimes ?? 1) : 1}
+      onClose={onClose}
+    />
   );
 }
 
@@ -220,18 +243,19 @@ function Booking({
   const bookFree = useBookFree(item.track);
   const bookAgain = useBookAgain();
   const studentZone = useMe().data?.timezone;
-  const [wanted, setCount] = useState(1);
-  // The switch may turn several times off after a count was chosen: the count follows it.
-  const count = Math.min(wanted, maxTimes);
   const [choice, setChoice] = useState<Choice | null>(null);
   const [preferred, setPreferred] = useState<SessionLengthMinutes | null>(null);
   const [taken, setTaken] = useState<readonly string[]>([]);
   const [lastTaken, setLastTaken] = useState<BookingSlot | null>(null);
   const [failure, setFailure] = useState<ErrorMessage | null>(null);
   const [busy, setBusy] = useState<'pay' | 'free' | 'again' | null>(null);
-  const picked = (choice?.slotIds ?? []).filter((slotId) => !taken.includes(slotId));
+  // `weekly_times_disabled` on the hold: one time from then on, whatever the read said (FR-787).
+  const [single, setSingle] = useState(false);
+  const cap = single ? 1 : maxTimes;
+  // The switch may turn several times off after times were chosen: the times follow it.
+  const picked = (choice?.slotIds ?? []).filter((slotId) => !taken.includes(slotId)).slice(0, cap);
   const chosen = picked.flatMap((slotId) => slots.filter((slot) => slot.slotId === slotId));
-  const complete = chosen.length === count;
+  const complete = chosen.length > 0;
   const otherZone =
     studentZone === undefined || studentZone === teacherZone ? undefined : studentZone;
   const freeOpen = programme && !again && allowance?.state === 'available';
@@ -261,10 +285,10 @@ function Booking({
   function choose(slot: BookingSlot): void {
     setFailure(null);
     if (picked.includes(slot.slotId)) {
-      if (count > 1) pick(picked.filter((slotId) => slotId !== slot.slotId));
+      if (cap > 1) pick(picked.filter((slotId) => slotId !== slot.slotId));
       return;
     }
-    if (count === 1) {
+    if (cap === 1) {
       pick([slot.slotId]);
       return;
     }
@@ -273,13 +297,14 @@ function Booking({
       setFailure({ key: 'weeklyTimes.booking.sameDay' });
       return;
     }
-    if (picked.length < count) pick([...picked, slot.slotId]);
+    // 003:T141: a day past `maxWeeklyTimes` is not taken, as a time past the count was not.
+    if (picked.length < cap) pick([...picked, slot.slotId]);
   }
 
-  function chooseCount(next: number): void {
-    setCount(next);
-    setFailure(null);
-    if (picked.length > next) pick(picked.slice(0, next));
+  /** The switch «تعدد المواعيد» off (FR-787): one time, the first chosen kept. */
+  function keepFirst(): void {
+    setSingle(true);
+    if (picked.length > 1) pick(picked.slice(0, 1));
   }
 
   /** The chosen times held with the choice's key; undefined, said in place, when refused. */
@@ -311,7 +336,7 @@ function Booking({
       } else if (refusal !== undefined) {
         setLastTaken(null);
         // The switch «تعدد المواعيد» off: one time, the first chosen kept (FR-787).
-        if (refusal === 'weekly_times_disabled') chooseCount(1);
+        if (refusal === 'weekly_times_disabled') keepFirst();
         setFailure({ key: TIMES_REFUSAL[refusal] });
       } else {
         setFailure(genericErrorKey(caught, 'common.state.actionError'));
@@ -327,7 +352,7 @@ function Booking({
     try {
       if ((await held(choice)) === undefined) return;
       onClose();
-      router.push('/(student)/checkout');
+      router.push(programme ? ASSESSMENT_CHECKOUT : '/(student)/checkout');
     } finally {
       setBusy(null);
     }
@@ -379,7 +404,7 @@ function Booking({
 
   if (slots.length === 0) {
     return (
-      <>
+      <Sheet open onClose={onClose} title={t('student.booking.title')}>
         <PackageLine item={item} teacherZone={teacherZone} />
         <EmptyState
           icon={{ name: 'calendar' }}
@@ -387,13 +412,75 @@ function Booking({
           text={t('student.booking.noSlots.text')}
           action={{ label: t('student.booking.noSlots.action'), onPress: onClose }}
         />
-      </>
+      </Sheet>
     );
   }
 
+  const actions = (
+    <View style={{ gap: tokens.space['2'] }}>
+      {again ? (
+        <Button
+          label={t('student.bookAgain.action')}
+          layout="block"
+          loading={busy === 'again'}
+          disabled={busy !== null || !complete}
+          onPress={() => void proceedAgain()}
+        />
+      ) : null}
+      {freeOpen ? (
+        <Button
+          label={t('student.freeAssessment.bookFree')}
+          layout="block"
+          loading={busy === 'free'}
+          disabled={busy !== null || !complete}
+          onPress={() => void proceedFree()}
+        />
+      ) : null}
+      {again ? null : (
+        <Button
+          label={t('student.booking.continueToPayment')}
+          variant={freeOpen ? 'secondary' : 'primary'}
+          layout="block"
+          loading={busy === 'pay'}
+          disabled={busy !== null || !complete}
+          onPress={() => void proceed()}
+        />
+      )}
+    </View>
+  );
+  /**
+   * The fixed summary (50ب9): how many times a week, then the assessment's day and time (the
+   * earliest chosen, FR-770, in the teacher's zone), or on «احجز مجددًا» that nothing is paid now;
+   * nothing before a time is chosen.
+   */
+  function summaryOf(times: readonly BookingSlot[]): string | undefined {
+    const first = earliestOf(times);
+    if (first === undefined) return undefined;
+    const perWeek = t('student.booking.summary.perWeek', { count: times.length });
+    if (again) return t('student.booking.summary.noPayment', { perWeek });
+    if (!programme) return perWeek;
+    return t('student.booking.summary.assessment', {
+      perWeek,
+      date: format.weekdayDate(first.firstSession.startsAt, teacherZone),
+      time: format.time(first.firstSession.startsAt, teacherZone),
+    });
+  }
+
+  const summary = summaryOf(chosen);
+
   return (
-    <>
+    <Sheet
+      open
+      onClose={onClose}
+      title={t('student.booking.title')}
+      fixed={summary === undefined ? { action: actions } : { summary, action: actions }}
+    >
       <PackageLine item={item} teacherZone={teacherZone} />
+      {again ? (
+        <Banner icon={{ name: 'circle-check' }} tone="success">
+          {t('student.booking.againLine')}
+        </Banner>
+      ) : null}
       {programme && !again ? (
         <FreeLines allowance={allowance} zone={studentZone ?? teacherZone} />
       ) : null}
@@ -402,92 +489,63 @@ function Booking({
       ) : lastTaken !== null ? (
         <Alert text={t('student.booking.slotTaken', { slot: label(lastTaken) })} />
       ) : null}
-      <ScrollView style={{ flexGrow: 0, flexShrink: 1 }}>
-        <View style={{ gap: tokens.space['3'] }}>
-          {maxTimes > 1 ? (
-            <Field label={t('weeklyTimes.booking.count')}>
-              <Segmented
-                accessibilityLabel={t('weeklyTimes.booking.count')}
-                options={Array.from({ length: maxTimes }, (_unused, index) => ({
-                  value: String(index + 1),
-                  label: format.number(index + 1),
-                }))}
-                value={String(count)}
-                onChange={(value) => chooseCount(Number(value))}
-              />
-            </Field>
-          ) : null}
-          <Text variant="headline">{t('student.booking.availableSlots')}</Text>
-          {count > 1 ? (
+      <View testID="booking-held" style={{ gap: tokens.space['3'] }}>
+        <Text variant="headline">{t('student.booking.availableSlots')}</Text>
+        {cap > 1 ? (
+          <Text variant="callout" tone="muted">
+            {t('student.booking.days')}
+          </Text>
+        ) : null}
+        {daysOf(slots).map((ofDay) => (
+          <Card
+            key={ofDay[0]?.dayOfWeek}
+            variant={ofDay.some(({ slotId }) => picked.includes(slotId)) ? 'selected' : 'default'}
+          >
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space['2'] }}>
+              {ofDay.map((slot) => (
+                <SlotChoice
+                  key={slot.slotId}
+                  label={label(slot)}
+                  startsAt={slot.firstSession.startsAt}
+                  otherZone={otherZone}
+                  state={
+                    taken.includes(slot.slotId)
+                      ? 'taken'
+                      : picked.includes(slot.slotId)
+                        ? 'selected'
+                        : 'available'
+                  }
+                  onPress={() => choose(slot)}
+                />
+              ))}
+            </View>
+          </Card>
+        ))}
+        {programme ? (
+          <>
+            {chosen.length === 0 || again ? null : <UpToLine chosen={chosen} />}
             <Text variant="callout" tone="muted">
-              {t('weeklyTimes.booking.choose', { count })}
+              {t('weeklyTimes.booking.held')}
             </Text>
-          ) : null}
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space['2'] }}>
-            {slots.map((slot) => (
-              <SlotChoice
-                key={slot.slotId}
-                label={label(slot)}
-                startsAt={slot.firstSession.startsAt}
-                otherZone={otherZone}
-                state={
-                  taken.includes(slot.slotId)
-                    ? 'taken'
-                    : picked.includes(slot.slotId)
-                      ? 'selected'
-                      : 'available'
-                }
-                onPress={() => choose(slot)}
-              />
-            ))}
-          </View>
-          {chosen.length === 0 || again ? null : programme ? (
-            <AssessmentLines chosen={chosen} teacherZone={teacherZone} />
-          ) : (
-            chosen.map((slot) => (
-              <Text key={slot.slotId} variant="callout" tone="muted">
-                {t('student.booking.range', {
-                  firstDate: format.date(slot.firstSession.startsAt, teacherZone),
-                  time: format.time(slot.firstSession.startsAt, teacherZone),
-                  lastDate: format.date(slot.lastSession.startsAt, teacherZone),
-                })}
-              </Text>
-            ))
-          )}
-          {programme ? <HeldLines preferred={preferred} onPrefer={setPreferred} /> : null}
-        </View>
-      </ScrollView>
-      <View style={{ gap: tokens.space['2'] }}>
-        {again ? (
-          <Button
-            label={t('student.bookAgain.action')}
-            layout="block"
-            loading={busy === 'again'}
-            disabled={busy !== null || !complete}
-            onPress={() => void proceedAgain()}
-          />
-        ) : null}
-        {freeOpen ? (
-          <Button
-            label={t('student.freeAssessment.bookFree')}
-            layout="block"
-            loading={busy === 'free'}
-            disabled={busy !== null || !complete}
-            onPress={() => void proceedFree()}
-          />
-        ) : null}
-        {again ? null : (
-          <Button
-            label={t('student.booking.continueToPayment')}
-            variant={freeOpen ? 'secondary' : 'primary'}
-            layout="block"
-            loading={busy === 'pay'}
-            disabled={busy !== null || !complete}
-            onPress={() => void proceed()}
-          />
+          </>
+        ) : (
+          chosen.map((slot) => (
+            <Text key={slot.slotId} variant="callout" tone="muted">
+              {t('student.booking.range', {
+                firstDate: format.date(slot.firstSession.startsAt, teacherZone),
+                time: format.time(slot.firstSession.startsAt, teacherZone),
+                lastDate: format.date(slot.lastSession.startsAt, teacherZone),
+              })}
+            </Text>
+          ))
         )}
       </View>
-    </>
+      {programme ? (
+        <View testID="booking-preference">
+          <PreferenceLines preferred={preferred} onPrefer={setPreferred} offerAfter={!again} />
+        </View>
+      ) : null}
+    </Sheet>
   );
 }
 
@@ -576,53 +634,33 @@ function PackageLine({
 }
 
 /**
- * 006:T019: the weekly time chosen for an assessment: the programme's sessions there last up to its
- * length (FR-705), and the one session it books, in the teacher's zone.
+ * 006:T019: the programme's sessions on the times chosen last up to their length (FR-705); 006:T043:
+ * the offer's length fits every time it keeps, so up to the shortest. 003:T141: the assessment's day
+ * and time moved into the fixed summary.
  */
-function AssessmentLines({
-  chosen,
-  teacherZone,
-}: {
-  readonly chosen: readonly BookingSlot[];
-  readonly teacherZone: string;
-}) {
+function UpToLine({ chosen }: { readonly chosen: readonly BookingSlot[] }) {
   const t = useT();
-  const format = useFormatters();
-  const first = earliestOf(chosen);
-  if (first === undefined) return null;
-  // 006:T043: the offer's length fits every time it keeps, so the sessions last up to the shortest.
   const minutes = Math.min(...chosen.map(({ durationMinutes }) => durationMinutes));
-  const date = format.date(first.firstSession.startsAt, teacherZone);
-  const time = format.time(first.firstSession.startsAt, teacherZone);
-  return (
-    <>
-      <Text variant="callout">{t('programme.student.booking.upTo', { minutes })}</Text>
-      <Text variant="callout" tone="muted">
-        {chosen.length > 1
-          ? t('weeklyTimes.booking.assessmentEarliest', {
-              when: t('common.format.dateTime', { date, time }),
-            })
-          : t('programme.student.booking.assessmentAt', { date, time })}
-      </Text>
-    </>
-  );
+  return <Text variant="callout">{t('programme.student.booking.upTo', { minutes })}</Text>;
 }
 
 /**
- * 006:T043 (FR-769; §A 3, §H 58): what the booking holds now, the times, and what goes to the
- * teacher as information only, the preferred length: optional, pressed again to clear.
+ * 006:T043 (FR-769; §A 3, §H 58): what goes to the teacher as information only, the preferred
+ * length: optional, pressed again to clear. 003:T141: drawn apart from the times held, on its own
+ * surface, with the offer's line under the length (not on «احجز مجددًا», which has no assessment).
  */
-function HeldLines({
+function PreferenceLines({
   preferred,
   onPrefer,
+  offerAfter,
 }: {
   readonly preferred: SessionLengthMinutes | null;
   readonly onPrefer: (minutes: SessionLengthMinutes | null) => void;
+  readonly offerAfter: boolean;
 }) {
   const t = useT();
   return (
-    <View style={{ gap: tokens.space['2'] }}>
-      <Text variant="callout">{t('weeklyTimes.booking.held')}</Text>
+    <Card variant="surface">
       <Text variant="callout" tone="muted">
         {t('weeklyTimes.booking.info')}
       </Text>
@@ -638,7 +676,12 @@ function HeldLines({
           ))}
         </View>
       </Field>
-    </View>
+      {offerAfter ? (
+        <Text variant="callout" tone="muted">
+          {t('student.booking.offerAfter')}
+        </Text>
+      ) : null}
+    </Card>
   );
 }
 

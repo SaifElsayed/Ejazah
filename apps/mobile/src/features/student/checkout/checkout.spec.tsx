@@ -218,7 +218,9 @@ describe('Checkout: the one payment summary (FR-358)', () => {
       withQueries(() => <Checkout />),
       async (_rendered, direction) => {
         expect(await screen.findByText(said(direction, label))).toBeTruthy();
-        expect(screen.getAllByText(said(direction, 'student.checkout.note.remedy'))).toHaveLength(1);
+        expect(screen.getAllByText(said(direction, 'student.checkout.note.remedy'))).toHaveLength(
+          1,
+        );
         expect(screen.queryByText(/استرداد|refund|مسار الحفظ:|Recitation package:/)).toBeNull();
         expect(screen.getByText(said(direction, 'student.checkout.note.gateway'))).toBeTruthy();
       },
@@ -817,5 +819,36 @@ describe('a read that fails on opening, with an earlier answer cached (T086)', (
     expect(mockApi.api.checkout.current.query).toHaveBeenCalledTimes(2);
     expect(screen.getByText(said('rtl', 'student.checkoutPrevious.title'))).toBeTruthy();
     expect(screen.queryByText(said('rtl', 'common.state.loadError'))).toBeNull();
+  });
+});
+
+// 003:T141 (SRS DEC-134's display rules, DEC-117; the notes item 25): before a paid assessment, the
+// line that its fee is deducted from the package's price if the student continues, is not refunded if
+// not, and the times stay held until the teacher's offer; the booking sheet opens the checkout with
+// `assessment` for that path only, so no other checkout draws the line.
+describe('Checkout: the paid assessment’s line (003:T141)', () => {
+  it('says what becomes of the fee and of the times on a paid assessment', async () => {
+    mockParams = { assessment: '1' };
+    mockApi.api.checkout.current.query.mockResolvedValue(hold());
+    await inBothDirections(
+      withQueries(() => <Checkout />),
+      async (_rendered, direction) => {
+        expect(
+          await screen.findByText(said(direction, 'student.checkout.note.assessment')),
+        ).toBeTruthy();
+        expect(screen.getByText(said(direction, 'student.checkout.note.remedy'))).toBeTruthy();
+      },
+    );
+  });
+
+  it('draws no such line on any other checkout', async () => {
+    mockApi.api.checkout.current.query.mockResolvedValue(hold());
+    await inBothDirections(
+      withQueries(() => <Checkout />),
+      async (_rendered, direction) => {
+        expect(await screen.findByText(recitationSummary.teacher.displayName)).toBeTruthy();
+        expect(screen.queryByText(said(direction, 'student.checkout.note.assessment'))).toBeNull();
+      },
+    );
   });
 });

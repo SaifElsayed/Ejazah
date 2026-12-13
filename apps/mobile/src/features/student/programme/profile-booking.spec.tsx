@@ -22,11 +22,11 @@ import { type MessageKey, type MessageValues, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
 import {
-  formatDate,
   formatPounds,
   formatTime,
   formatWallClock,
   formatWeekday,
+  formatWeekdayDate,
 } from '../../../lib/formatters';
 import { fakeApi } from '../../shared/__tests__/api-double';
 import { BookingSheet } from '../booking';
@@ -295,10 +295,16 @@ describe('the assessment’s booking (FR-701)', () => {
       expect(
         screen.getByText(said(direction, 'programme.student.booking.upTo', { minutes: 45 })),
       ).toBeTruthy();
+      // 003:T141 (rule d): the assessment's day and time are the fixed summary's (50ب9).
       expect(
         screen.getByText(
-          said(direction, 'programme.student.booking.assessmentAt', {
-            date: formatDate(thursday.firstSession.startsAt, TEACHER_ZONE, localeOf(direction)),
+          said(direction, 'student.booking.summary.assessment', {
+            perWeek: said(direction, 'student.booking.summary.perWeek', { count: 1 }),
+            date: formatWeekdayDate(
+              thursday.firstSession.startsAt,
+              TEACHER_ZONE,
+              localeOf(direction),
+            ),
             time: formatTime(thursday.firstSession.startsAt, TEACHER_ZONE, localeOf(direction)),
           }),
         ),
@@ -324,6 +330,10 @@ describe('the assessment’s booking (FR-701)', () => {
       slotIds: [monday.slotId],
       idempotencyKey: 'hold-key-1',
     });
-    expect(mockNavigate).toHaveBeenCalledWith('/(student)/checkout');
+    // 003:T141 (rule d): a paid assessment's checkout, which draws the line on its fee.
+    expect(mockNavigate).toHaveBeenCalledWith({
+      pathname: '/(student)/checkout',
+      params: { assessment: '1' },
+    });
   });
 });

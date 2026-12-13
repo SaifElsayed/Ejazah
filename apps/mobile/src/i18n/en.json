@@ -1229,7 +1229,15 @@
       "range": "First session: {firstDate}, {time} · last session: {lastDate}",
       "slotBooked": "{slot} · booked",
       "slotTaken": "The {slot} slot was just booked. Choose another slot.",
-      "title": "Choose your weekly slot"
+      "title": "Choose your weekly slot",
+      "days": "Choose one day or more",
+      "offerAfter": "After the assessment session, the teacher sends you an offer with the number of sessions and their price.",
+      "againLine": "You have studied with the teacher on this track, so you need no assessment session.",
+      "summary": {
+        "perWeek": "{count, plural, one {One session a week} other {# sessions a week}}",
+        "assessment": "{perWeek} · assessment {date} · {time}",
+        "noPayment": "{perWeek} · nothing to pay now"
+      }
     },
     "cancelPicker": {
       "hint": "Upcoming sessions only. The request expires at the session time if it is not answered.",
@@ -1304,7 +1312,8 @@
       "lastSession": "Last session",
       "note": {
         "gateway": "You choose the payment method on the payment page; we do not store your card details.",
-        "remedy": "If the teacher misses a session, it is made up with a make-up session."
+        "remedy": "If the teacher misses a session, it is made up with a make-up session.",
+        "assessment": "This amount is deducted from the package price if you continue, and is not refunded if you do not. Your times stay held until the teacher's offer reaches you."
       },
       "orderNumber": "Order number",
       "package": "Package",

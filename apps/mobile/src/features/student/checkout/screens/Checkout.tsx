@@ -12,9 +12,13 @@
 // the new summary under a new key. `HOLD_EXPIRED` is `CheckoutExpired`. On success the hosted page
 // opens, and whatever its session answers the phone goes to `processing`. A hold Pay already
 // linked to an enrollment (the student came back) goes straight to `processing` for it.
+// 003:T141 (SRS DEC-117; the notes item 25): opened by the booking sheet as a paid assessment's
+// (`assessment`, that path only), the line before the remedy's: the fee is deducted from the
+// package's price if the student continues and not refunded if not, and the times stay held until
+// the teacher's offer. No other checkout draws it.
 import type { CheckoutCurrentHold } from '@ijazah/contracts';
 import { piasters } from '@ijazah/money';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 
@@ -43,6 +47,7 @@ import { CheckoutExpired } from './CheckoutExpired';
 
 export function Checkout() {
   const current = useCheckoutCurrent();
+  const assessment = useLocalSearchParams<{ assessment?: string }>().assessment === '1';
   const retry = () => void current.refetch();
   // Only an answer read since this screen mounted decides where it goes: the cache may hold an
   // earlier checkout's answer (PR #121's review, round 1, the note under T045), and stays when the
@@ -70,7 +75,13 @@ export function Checkout() {
     );
   }
   return (
-    <OpenCheckout key={hold.holdId} hold={hold} refreshing={current.isFetching} onRefresh={retry} />
+    <OpenCheckout
+      key={hold.holdId}
+      hold={hold}
+      assessment={assessment}
+      refreshing={current.isFetching}
+      onRefresh={retry}
+    />
   );
 }
 
@@ -86,10 +97,13 @@ function CheckoutHeader() {
 
 function OpenCheckout({
   hold,
+  assessment,
   refreshing,
   onRefresh,
 }: {
   readonly hold: CheckoutCurrentHold;
+  /** 003:T141: a paid assessment's checkout, which draws the line on its fee and its times. */
+  readonly assessment: boolean;
   readonly refreshing: boolean;
   readonly onRefresh: () => void;
 }) {
@@ -155,6 +169,11 @@ function OpenCheckout({
         rows={[{ label: t('student.checkout.total'), value: amount, kind: 'total' }]}
       />
       <View style={{ gap: tokens.space['2'] }}>
+        {assessment ? (
+          <Text variant="caption" tone="muted">
+            {t('student.checkout.note.assessment')}
+          </Text>
+        ) : null}
         <Text variant="caption" tone="muted">
           {t('student.checkout.note.remedy')}
         </Text>
