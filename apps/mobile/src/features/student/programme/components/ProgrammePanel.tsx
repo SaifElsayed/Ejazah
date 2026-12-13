@@ -38,11 +38,13 @@
 // `payBlocked` or `payeePending`), «ادفع {المبلغ}» (the rest in full, or the first month), and «رفض
 // العرض» with its sheet. Awaiting the offer (`sasok`): when it comes and that the weekly times stay
 // held. Running (`enrp`): «الدفع الشهري» with the months paid, the next month (due, or due since the
-// pause) and the saved card; «إيقاف التجديد التلقائي» and its dialog as before the frames, and no
-// charge line (the owner's word of 2026-12-13 under 006:T051); paused, the banner until the next month
-// is paid. The weekly times themselves are the details' card's.
+// pause) and the saved card; the renewal line «التجديد التلقائي مفعّل على بطاقة …», «إيقاف التجديد
+// التلقائي» and its dialog as before the frames (PR #173 r1 Major 3), and no charge line (the
+// owner's word of 2026-12-13 under 006:T051); paused, the banner until the next month is paid.
+// The weekly times themselves are the details' card's.
 import type {
   EnrollmentProgramme,
+  ProgrammeCard,
   ProgrammeGetOutput,
   ProgrammeOffer,
   ProgrammePlan,
@@ -634,7 +636,7 @@ function RenewalPart({
       },
     );
   const autoLine = autoRenew ? (
-    <AutoRenewOff busy={busy === 'autoRenewOff'} onTurnOff={onTurnOff} />
+    <AutoRenewOff card={card} busy={busy === 'autoRenewOff'} onTurnOff={onTurnOff} />
   ) : null;
   return (
     <View style={{ gap: tokens.space['3'] }}>
@@ -703,16 +705,24 @@ function RenewalPart({
  * R4, owns their final look). Drawn only where `gates.ts` says a card is saved.
  */
 function AutoRenewOff({
+  card,
   busy,
   onTurnOff,
 }: {
+  /** PR #173 r1 Major 3: the renewal's state line over «إيقاف», as before (only the charge line went). */
+  readonly card: ProgrammeCard | null;
   readonly busy: boolean;
   readonly onTurnOff: () => void;
 }) {
   const t = useT();
   const [asking, setAsking] = useState(false);
   return (
-    <View>
+    <View style={{ gap: tokens.space['2'] }}>
+      {card === null ? null : (
+        <Text variant="callout" tone="muted">
+          {t('programme.student.autoRenew.cardLine', { brand: card.brand, last4: card.last4 })}
+        </Text>
+      )}
       <Button
         label={t('programme.student.autoRenew.off')}
         variant="secondary"

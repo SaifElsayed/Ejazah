@@ -289,8 +289,10 @@ describe('«تم حجز حلقة التقييم» (sasok; 006:T050 R2)', () => {
 describe('«برنامج الإجازة» running and paused (enrp; 006:T050 R2)', () => {
   // The frame's charge row «يُخصم {date}» and its caption «يُخصم كل شهر تلقائيًا» are dropped by the
   // owner's later word (2026-12-13, under 006:T051): no charge line on the subscription card. The
-  // renewal's state is the frame's «البطاقة المحفوظة •••• {last4}» row, and «إيقاف» keeps its words
-  // and its confirmation as they were; T051 (R4) owns their final look.
+  // renewal's state is the frame's «البطاقة المحفوظة •••• {last4}» row and, over «إيقاف», the line
+  // «التجديد التلقائي مفعّل على بطاقة … المنتهية بـ …» as before (PR #173 r1 Major 3: the owner
+  // dropped only the charge line); «إيقاف» keeps its words and its confirmation; T051 (R4) owns
+  // their final look.
   it('draws «الدفع الشهري»: the months paid, the next month due, the saved card, and the stop as before', async () => {
     mockApi.api.programme.get.query.mockResolvedValue(
       running({ card: { last4: '4242', brand: 'Visa' } }),
@@ -311,6 +313,11 @@ describe('«برنامج الإجازة» running and paused (enrp; 006:T050 R2)
         said(direction, 'programme.student.monthly.cardValue', { last4: '4242' }),
       ]);
       expect(screen.queryByText(/يُخصم|charged/i)).toBeNull();
+      // PR #173 r1 Major 3: the renewal's state line stays over «إيقاف» (only the charge line went).
+      inOrder([
+        said(direction, 'programme.student.autoRenew.cardLine', { brand: 'Visa', last4: '4242' }),
+        said(direction, 'programme.student.autoRenew.off'),
+      ]);
       await fireEvent.press(
         screen.getByRole('button', { name: said(direction, 'programme.student.autoRenew.off') }),
       );

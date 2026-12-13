@@ -786,6 +786,7 @@
   "programme": {
     "student": {
       "autoRenew": {
+        "cardLine": "التجديد التلقائي مفعّل على بطاقة {brand} المنتهية بـ {last4}.",
         "dialog": {
           "confirm": "أوقف التجديد التلقائي",
           "keep": "تراجع",

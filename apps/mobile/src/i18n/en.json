@@ -786,6 +786,7 @@
   "programme": {
     "student": {
       "autoRenew": {
+        "cardLine": "Automatic renewal is on, with the {brand} card ending in {last4}.",
         "dialog": {
           "confirm": "Turn it off",
           "keep": "Keep it on",
