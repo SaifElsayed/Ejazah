@@ -50,10 +50,11 @@ export const auditTargetKinds: Readonly<Record<AuditTargetType, string>> = {
   payment: 'طلب دفع',
   // Phase 3's T002 (specs/004-sessions/contracts/admin-surface.md, "The audit target"; the
   // owner's decision of 2026-11-06, G3): an enrollment, one `disputes` row of any kind (a session
-  // dispute, a compensation case or a complaint), a session, and a video outage window.
+  // dispute, a compensation case or a complaint), a session, and a video outage window. R1 T200
+  // (SRS DEC-130): «اعتراض» and «حلقة»; a label written before keeps its word (append-only log).
   enrollment: 'اشتراك',
-  dispute: 'نزاع أو قضية',
-  session: 'جلسة',
+  dispute: 'اعتراض أو قضية',
+  session: 'حلقة',
   provider_outage: 'انقطاع الفيديو',
   // 005:T007 (B46, Q-C3 (a); docs/ERD.md:806's label «إجازة · 7K3M-Q9TD-2XWB-8HRN»).
   ijazah_request: 'طلب إجازة',

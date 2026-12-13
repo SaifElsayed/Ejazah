@@ -196,8 +196,8 @@ const PHASE_3_ACTIONS: readonly (readonly [string, string])[] = [
 describe('the Phase 3 audit targets (T002 of specs/004-sessions, G3)', () => {
   it('labels each of the four new types by its kind word', () => {
     expect(targetLabel('enrollment', USER_ID)).toBe(`اشتراك · ${USER_ID}`);
-    expect(targetLabel('dispute', USER_ID)).toBe(`نزاع أو قضية · ${USER_ID}`);
-    expect(targetLabel('session', USER_ID)).toBe(`جلسة · ${USER_ID}`);
+    expect(targetLabel('dispute', USER_ID)).toBe(`اعتراض أو قضية · ${USER_ID}`);
+    expect(targetLabel('session', USER_ID)).toBe(`حلقة · ${USER_ID}`);
     expect(targetLabel('provider_outage', USER_ID)).toBe(`انقطاع الفيديو · ${USER_ID}`);
   });
 
