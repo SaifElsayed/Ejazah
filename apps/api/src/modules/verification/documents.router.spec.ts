@@ -35,6 +35,15 @@ const DELETION = {
   idempotencyKey: 'users-delete-key-0001',
 };
 const NEXT_REQUEST = '0199d0a0-0000-7000-8000-0000000000e2';
+/** R1 T207: an administrator's removal of a linked sign-in. */
+const IDENTITY = '0199d0a0-0000-7000-8000-0000000207a1';
+const REMOVING = {
+  targetUserId: PERSON,
+  identityId: IDENTITY,
+  reason: 'طلب صاحب الحساب إزالة الدخول بجوجل عبر الدعم',
+  idempotencyKey: 'users-remove-identity-key-0001',
+};
+const REMOVED = { provider: 'google', linkedAt: '2026-12-13T09:00:00.000Z' } as const;
 /** R1 T206: an administrator's cancel of a pending deletion. */
 const CANCELLING = {
   targetUserId: PERSON,
@@ -113,6 +122,11 @@ function surface() {
     setCertificateName: record('users.setCertificateName', { replayed: false }),
     // R1 T206: the cancel of a pending deletion, its first run.
     cancelDeletion: record('users.cancelDeletion', { replayed: false }),
+    // R1 T207: the removal of a linked sign-in, its first run.
+    removeSignInIdentity: record('users.removeSignInIdentity', {
+      replayed: false,
+      removed: REMOVED,
+    }),
   };
   const contexts = adminContextsOver({ documents, users });
   return {
@@ -149,6 +163,11 @@ const unusedCancel = async (): Promise<never> => {
   throw new Error('users.cancelDeletion is not reached here');
 };
 
+/** R1 T207: a sign-in's removal no other case reaches. */
+const unusedRemoval = async (): Promise<never> => {
+  throw new Error('users.removeSignInIdentity is not reached here');
+};
+
 const CALLS: Record<string, (caller: Caller) => Promise<unknown>> = {
   'documents.link': (caller) => caller.documents.link({ documentId: DOCUMENT }),
   'users.requireIdentity': (caller) =>
@@ -164,6 +183,8 @@ const CALLS: Record<string, (caller: Caller) => Promise<unknown>> = {
   'users.setCertificateName': (caller) => caller.users.setCertificateName(NAMING),
   // R1 T206.
   'users.cancelDeletion': (caller) => caller.users.cancelDeletion(CANCELLING),
+  // R1 T207.
+  'users.removeSignInIdentity': (caller) => caller.users.removeSignInIdentity(REMOVING),
 };
 
 describe('the administrator kind', () => {
@@ -284,6 +305,8 @@ describe('the user directory (T058 of specs/004-sessions)', () => {
         setCertificateName: unusedNaming,
         // R1 T206 (rule d): not reached here.
         cancelDeletion: unusedCancel,
+        // R1 T207 (rule d): not reached here.
+        removeSignInIdentity: unusedRemoval,
       },
     });
     const answer = await callerFor(contexts.contextFor(VERIFIED)).users.get({
@@ -309,6 +332,8 @@ describe('the user directory (T058 of specs/004-sessions)', () => {
         setCertificateName: unusedNaming,
         // R1 T206 (rule d): not reached here.
         cancelDeletion: unusedCancel,
+        // R1 T207 (rule d): not reached here.
+        removeSignInIdentity: unusedRemoval,
       },
     });
     expect(
@@ -385,6 +410,8 @@ describe('the administrator’s deletion (T081 of specs/004-sessions)', () => {
         setCertificateName: unusedNaming,
         // R1 T206 (rule d): not reached here.
         cancelDeletion: unusedCancel,
+        // R1 T207 (rule d): not reached here.
+        removeSignInIdentity: unusedRemoval,
       },
     });
   }
@@ -506,6 +533,8 @@ describe('an administrator’s certificate name (T004 of specs/005-certification
         setCertificateName,
         // R1 T206 (rule d): not reached here.
         cancelDeletion: unusedCancel,
+        // R1 T207 (rule d): not reached here.
+        removeSignInIdentity: unusedRemoval,
       },
     });
   }
@@ -634,6 +663,8 @@ describe('the administrator’s cancel of a pending deletion (R1 T206)', () => {
         delete: unusedDeletion,
         setCertificateName: unusedNaming,
         cancelDeletion,
+        // R1 T207 (rule d): not reached here.
+        removeSignInIdentity: unusedRemoval,
       },
     });
   }
@@ -681,6 +712,87 @@ describe('the administrator’s cancel of a pending deletion (R1 T206)', () => {
       await codeOf(
         as(VERIFIED).users.cancelDeletion(
           input as Parameters<Caller['users']['cancelDeletion']>[0],
+        ),
+      ),
+    ).toBe('VALIDATION_FAILED');
+    expect(written).toEqual([]);
+    expect(reached).toEqual([]);
+  });
+});
+
+// R1 T207 (SRS DEC-138; the owner's Q4 of 2026-12-13): `users.removeSignInIdentity`, the
+// administrator kind, keyed by identity's removal on the kind's transaction, audited
+// `user.sign_in_identity_removed` on the person with the reason and, as `before`, the identity, its
+// provider and the instant it was linked, on its first run only; identity's `CONFLICT` (the only
+// sign-in method) and `NOT_FOUND` are answered as they are and write nothing. What the removal does is
+// `sign-in-identity-removal.spec.ts`'.
+describe('the administrator’s removal of a linked sign-in (R1 T207)', () => {
+  function removingWith(
+    removeSignInIdentity: AdminSurfaceServices['users']['removeSignInIdentity'],
+  ) {
+    return adminContextsOver({
+      users: {
+        list: async () => USERS_PAGE,
+        get: async () => USER_RECORD,
+        delete: unusedDeletion,
+        setCertificateName: unusedNaming,
+        cancelDeletion: unusedCancel,
+        removeSignInIdentity,
+      },
+    });
+  }
+
+  it('hands the reader and the input to identity’s removal and audits user.sign_in_identity_removed on the person, with the reason and the identity', async () => {
+    const { as, written, reached } = surface();
+    expect(await CALLS['users.removeSignInIdentity']!(as(VERIFIED))).toBeUndefined();
+    expect(reached).toEqual([['users.removeSignInIdentity', SPEC_ADMIN, REMOVING]]);
+    expect(written).toEqual([
+      {
+        adminId: SPEC_ADMIN,
+        action: 'user.sign_in_identity_removed',
+        targetType: 'user',
+        targetId: PERSON,
+        reason: REMOVING.reason,
+        before: { identityId: IDENTITY, ...REMOVED },
+      },
+    ]);
+  });
+
+  it('a replay of the key records no second entry', async () => {
+    const contexts = removingWith(async () => ({ replayed: true, removed: REMOVED }));
+    await callerFor(contexts.contextFor(VERIFIED)).users.removeSignInIdentity(REMOVING);
+    expect(contexts.written).toEqual([]);
+  });
+
+  it.each([
+    [
+      'CONFLICT',
+      new DomainError('CONFLICT', undefined, {
+        details: [{ path: 'identityId', code: 'only_sign_in_method' }],
+      }),
+    ],
+    ['NOT_FOUND', new DomainError('NOT_FOUND')],
+  ])('answers the removal’s %s as it is, writing nothing', async (code, refusal) => {
+    const contexts = removingWith(async () => {
+      throw refusal;
+    });
+    expect(
+      await codeOf(callerFor(contexts.contextFor(VERIFIED)).users.removeSignInIdentity(REMOVING)),
+    ).toBe(code);
+    expect(contexts.written).toEqual([]);
+  });
+
+  it.each([
+    ['a blank reason', { ...REMOVING, reason: '  ' }],
+    ['no idempotency key', { targetUserId: PERSON, identityId: IDENTITY, reason: REMOVING.reason }],
+    ['an identity that is no id', { ...REMOVING, identityId: 'x' }],
+    ['a person who is no id', { ...REMOVING, targetUserId: 'x' }],
+  ])('refuses %s as VALIDATION_FAILED, reaching nothing', async (_case, input) => {
+    const { as, written, reached } = surface();
+    expect(
+      await codeOf(
+        as(VERIFIED).users.removeSignInIdentity(
+          input as Parameters<Caller['users']['removeSignInIdentity']>[0],
         ),
       ),
     ).toBe('VALIDATION_FAILED');

@@ -626,6 +626,158 @@ describe('AdminUsers: the administrator cancels a pending deletion (R1 T206)', (
   });
 });
 
+// R1 T207 (SRS DEC-138; the owner's Q4 of 2026-12-13): the record lists each linked sign-in, its
+// provider and the instant it was linked in the panel's zone, each with «إزالة», which opens a dialog
+// saying what it does (the person is signed out everywhere; the last way to sign in is never removed),
+// with a mandatory reason and the key minted when it opens; once removed it says so and the record and
+// the list are read again. The last method's refusal is said in place, in its own words.
+describe('AdminUsers: the record’s linked sign-ins (R1 T207)', () => {
+  const GOOGLE = {
+    identityId: '0199d0a0-0000-7000-8000-0000000207a1',
+    provider: 'google',
+    linkedAt: '2026-12-13T09:00:00.000Z',
+  } as const;
+  const APPLE = {
+    identityId: '0199d0a0-0000-7000-8000-0000000207a2',
+    provider: 'apple',
+    linkedAt: '2026-12-14T10:30:00.000Z',
+  } as const;
+  const NAME = 'عبد الله حسن';
+
+  function withIdentities(signInIdentities: readonly (typeof GOOGLE | typeof APPLE)[]) {
+    const base = fakeApi();
+    const api = { ...base, users: { ...base.users, removeSignInIdentity: mutation() } };
+    api.users.get.query.mockResolvedValue({ ...studentRecord(), signInIdentities });
+    api.users.removeSignInIdentity.mutate.mockResolvedValue(undefined);
+    const { view } = open(api as unknown as ReturnType<typeof fakeApi>, `/users?user=${U1}`);
+    return { view, api };
+  }
+
+  async function regionOf(t: Translate) {
+    const panel = await record(t);
+    return within(
+      await panel.findByRole('region', { name: t('admin.users.record.signInIdentities.title') }),
+    );
+  }
+
+  const providerOf = (t: Translate, provider: 'google' | 'apple') =>
+    t(`admin.users.record.signInIdentities.provider.${provider}` as MessageKey);
+
+  async function dialogOf(t: Translate, provider: 'google' | 'apple') {
+    const region = await regionOf(t);
+    fireEvent.click(
+      region.getByRole('button', {
+        name: t('admin.users.record.signInIdentities.removeA11y', {
+          provider: providerOf(t, provider),
+        }),
+      }),
+    );
+    const heading = await screen.findByRole('heading', {
+      level: 2,
+      name: t('admin.users.record.signInIdentities.dialogTitle', {
+        provider: providerOf(t, provider),
+        name: NAME,
+      }),
+    });
+    return within(heading.closest('section.dialog') as HTMLElement);
+  }
+
+  it('lists each sign-in, its provider and when it was linked, oldest first, in both languages', async () => {
+    await inBothLocales(
+      () => withIdentities([GOOGLE, APPLE]),
+      async (t, locale) => {
+        const region = await regionOf(t);
+        expect(region.getByText(t('admin.users.record.signInIdentities.note'))).toBeTruthy();
+        const items = region.getAllByRole('listitem');
+        expect(items).toHaveLength(2);
+        [GOOGLE, APPLE].forEach(({ provider, linkedAt }, index) => {
+          const item = within(items[index] as HTMLElement);
+          expect(item.getByText(providerOf(t, provider))).toBeTruthy();
+          expect(
+            item.getByText(
+              t('admin.users.record.signInIdentities.linkedAt', {
+                date: dayMonthYear(linkedAt, locale, panelTimeZone()),
+                time: timeOfDay(linkedAt, locale, panelTimeZone()),
+              }),
+            ),
+          ).toBeTruthy();
+        });
+      },
+    );
+  });
+
+  it('says a record with no linked sign-in has none, and offers no removal', async () => {
+    withIdentities([]);
+    const region = await regionOf(ar);
+    expect(region.getByText(ar('admin.users.record.signInIdentities.none'))).toBeTruthy();
+    expect(region.queryAllByRole('button')).toEqual([]);
+  });
+
+  it('opens on what the removal does, the reason held mandatory, in both languages', async () => {
+    await inBothLocales(
+      () => withIdentities([GOOGLE]),
+      async (t) => {
+        const dialog = await dialogOf(t, 'google');
+        expect(dialog.getByText(t('admin.users.record.signInIdentities.effect'))).toBeTruthy();
+        const confirm = dialog.getByRole('button', {
+          name: t('admin.users.record.signInIdentities.confirm'),
+        });
+        expect((confirm as HTMLButtonElement).disabled).toBe(true);
+      },
+    );
+  });
+
+  it('sends the person, the identity, the trimmed reason and a key; says it is done and reads again', async () => {
+    const { api } = withIdentities([GOOGLE, APPLE]);
+    const dialog = await dialogOf(ar, 'apple');
+    const reads = api.users.get.query.mock.calls.length;
+    const lists = api.users.list.query.mock.calls.length;
+    fireEvent.change(dialog.getByLabelText(ar('admin.users.record.signInIdentities.reasonLabel')), {
+      target: { value: ' طلب صاحب الحساب ' },
+    });
+    fireEvent.click(
+      dialog.getByRole('button', { name: ar('admin.users.record.signInIdentities.confirm') }),
+    );
+    await waitFor(() =>
+      expect(api.users.removeSignInIdentity.mutate).toHaveBeenCalledWith({
+        targetUserId: U1,
+        identityId: APPLE.identityId,
+        reason: 'طلب صاحب الحساب',
+        idempotencyKey: expect.any(String),
+      }),
+    );
+    expect(await screen.findByText(ar('admin.users.record.signInIdentities.done'))).toBeTruthy();
+    await waitFor(() => {
+      expect(api.users.get.query.mock.calls.length).toBeGreaterThan(reads);
+      expect(api.users.list.query.mock.calls.length).toBeGreaterThan(lists);
+    });
+  });
+
+  it('says in place that the last way to sign in is never removed, and resends with the same key', async () => {
+    const { api } = withIdentities([GOOGLE]);
+    api.users.removeSignInIdentity.mutate.mockRejectedValueOnce(
+      refusal('CONFLICT', [{ path: 'identityId', code: 'only_sign_in_method' }]),
+    );
+    const dialog = await dialogOf(ar, 'google');
+    fireEvent.change(dialog.getByLabelText(ar('admin.users.record.signInIdentities.reasonLabel')), {
+      target: { value: 'سبب' },
+    });
+    const confirm = dialog.getByRole('button', {
+      name: ar('admin.users.record.signInIdentities.confirm'),
+    });
+    fireEvent.click(confirm);
+    expect(
+      await dialog.findByText(ar('admin.users.record.signInIdentities.onlyMethod')),
+    ).toBeTruthy();
+    fireEvent.click(confirm);
+    await waitFor(() => expect(api.users.removeSignInIdentity.mutate).toHaveBeenCalledTimes(2));
+    const [first, second] = api.users.removeSignInIdentity.mutate.mock.calls.map(
+      ([input]) => (input as { idempotencyKey: string }).idempotencyKey,
+    );
+    expect(second).toBe(first);
+  });
+});
+
 // 003:T134 (SRS DEC-111, Q-9 (a); the owner's Q-p-3 (a) of 2026-11-29): a teacher's record shows
 // his make-up times against the minimum and the remedies that fell back to the proposal since
 // `since` (now − `makeup_fallback_lookback_days`, 30), each linking to its enrollment on /sessions.

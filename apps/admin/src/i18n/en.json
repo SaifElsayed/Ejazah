@@ -275,6 +275,7 @@
         "teacherKeptDataErased": "Erase a deleted teacher's kept data",
         "userDeletedByAdmin": "Delete an account at its owner's request",
         "userDeletionCancelledByAdmin": "Cancel an account's pending deletion",
+        "userSignInIdentityRemoved": "Remove a sign-in linked to an account",
         "freeOffers": {
           "listed": "View the free offers",
           "started": "Turn on a free assessment offer",
@@ -3890,6 +3891,26 @@
         "pendingDeletionNote": "The user asked to delete the account, so it is closed until the grace ends and is then erased for good. Signing in during the grace lets the user cancel the deletion.",
         "qualification": "Qualification",
         "repeatedAbsences": "Enrollments marked for repeated absence",
+        "signInIdentities": {
+          "title": "Linked sign-ins",
+          "note": "Each way to sign in linked to the account and when it was linked, oldest first.",
+          "none": "No sign-in is linked to this account.",
+          "provider": {
+            "google": "Google",
+            "apple": "Apple"
+          },
+          "linkedAt": "Linked on {date} at {time}",
+          "remove": "Remove",
+          "removeA11y": "Remove the {provider} sign-in",
+          "dialogTitle": "Remove the {provider} sign-in from {name}’s account",
+          "effect": "This way to sign in is removed from the account and its owner is signed out on every device, then signs in with what is left. The account’s last way to sign in is never removed. The removal is recorded in the audit log with the reason.",
+          "reasonLabel": "Reason for the removal",
+          "confirm": "Remove",
+          "done": "The sign-in was removed and the account’s owner was signed out on every device.",
+          "onlyMethod": "This is the account’s last way to sign in, so it cannot be removed.",
+          "notFound": "This sign-in is no longer linked to the account.",
+          "close": "Close"
+        },
         "termsAcceptances": "Terms acceptances",
         "termsAcceptancesNote": "Each version of the Terms the user accepted, and when, newest first.",
         "termsAcceptedAt": "{date} at {time}",

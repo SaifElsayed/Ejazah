@@ -96,6 +96,8 @@ const ACTION_TEXT: Readonly<Record<string, MessageKey>> = {
   'user.deleted_by_admin': 'admin.audit.actions.userDeletedByAdmin',
   // R1 T206: an administrator cancels a pending deletion.
   'user.deletion_cancelled_by_admin': 'admin.audit.actions.userDeletionCancelledByAdmin',
+  // R1 T207: an administrator removes a linked sign-in.
+  'user.sign_in_identity_removed': 'admin.audit.actions.userSignInIdentityRemoved',
   // 005:T007 of B46 (Q-C3 (a)): the administrators' review of an ijazah request.
   'ijazah_requests.listed': 'admin.audit.actions.ijazahReview.listed',
   'ijazah_request.viewed': 'admin.audit.actions.ijazahReview.viewed',

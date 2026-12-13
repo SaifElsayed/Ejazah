@@ -22,6 +22,9 @@
 // on what it does with a mandatory reason and the key minted when it opens (reused on a retry), sent as
 // `users.cancelDeletion` (audited by the server); a refusal is said in place, «no deletion pending»
 // in its own words; once done the record and the list are read again.
+// R1 T207 (SRS DEC-138; the owner's Q4 of 2026-12-13): each linked sign-in, its provider and when it
+// was linked, with «إزالة» opening the same kind of dialog (`users.removeSignInIdentity`, audited by
+// the server, which refuses the last way to sign in and signs the person out everywhere).
 // 003:T105 (DEC-89): a teacher's record links to his «تحويلات المعلمين» (`/payouts?teacher=`).
 // 003:T134 (SRS DEC-111, Q-9 (a)): a teacher's record shows his make-up times and their fallbacks.
 // R1 T205 (SRS DEC-135, DEC-143; the owner's «موافق» on T205 Q2 (a)): every record shows each Terms
@@ -45,7 +48,7 @@ import {
   Skeleton,
   TextLink,
 } from '../../design/components';
-import { useLocale, useT } from '../../i18n';
+import { type MessageKey, useLocale, useT } from '../../i18n';
 import { UserText } from '../../i18n/UserText';
 import { useAdmin } from '../../lib/admin-context';
 import { errorCodeOf, errorDetailsOf } from '../../lib/client';
@@ -120,7 +123,9 @@ type Opened =
   | { readonly action: 'standing'; readonly kind: StudentStandingKind }
   | { readonly action: 'lift'; readonly kind: UserLiftKind }
   // R1 T206: «إلغاء الحذف».
-  | { readonly action: 'cancelDeletion' };
+  | { readonly action: 'cancelDeletion' }
+  // R1 T207: «إزالة» on a linked sign-in.
+  | { readonly action: 'removeIdentity'; readonly identity: SignInIdentity };
 
 function UserRecordPanel({ record }: { readonly record: UserRecord }) {
   const t = useT();
@@ -276,6 +281,12 @@ function UserRecordPanel({ record }: { readonly record: UserRecord }) {
             notice={record.termsNotice}
           />
         )}
+        {record.signInIdentities === undefined ? null : (
+          <SignInIdentitiesSection
+            identities={record.signInIdentities}
+            onRemove={(identity) => setOpened({ action: 'removeIdentity', identity })}
+          />
+        )}
         {record.repeatedAbsences === undefined ? null : (
           <section className="section" aria-label={t('admin.users.record.repeatedAbsences')}>
             <h2 className="group-label">{t('admin.users.record.repeatedAbsences')}</h2>
@@ -316,6 +327,14 @@ function UserRecordPanel({ record }: { readonly record: UserRecord }) {
           heldUntil={record.enrollmentsSlotHeldUntil}
           days={record.banRestoreWindowDays}
           onLifted={() => void reread()}
+          onClose={() => setOpened(null)}
+        />
+      ) : null}
+      {opened?.action === 'removeIdentity' ? (
+        <RemoveSignInIdentityDialog
+          person={{ userId: record.userId, displayName: name }}
+          identity={opened.identity}
+          onRemoved={() => void reread()}
           onClose={() => setOpened(null)}
         />
       ) : null}
@@ -386,63 +405,68 @@ function PendingDeletionSection({
   );
 }
 
-/** R1 T206: a refused cancel's words: none pending in its own, anything else as the panel says it. */
-function cancelDeletionFailure(error: unknown): ReturnType<typeof errorMessageKey> {
-  const notPending =
-    errorCodeOf(error) === 'CONFLICT' &&
-    errorDetailsOf(error).some(({ path, code }) => path === 'deletion' && code === 'not_pending');
-  return notPending
-    ? { key: 'admin.users.record.cancelDeletion.notPending' }
-    : errorMessageKey(error, 'admin.dialogs.submitError');
+/** A refused action's words: the detail `path`/`code` it names in its own, anything else as the panel says it. */
+function refusalWords(
+  error: unknown,
+  own: Readonly<Record<string, MessageKey>>,
+): ReturnType<typeof errorMessageKey> {
+  const code = errorCodeOf(error);
+  for (const { path, code: detail } of errorDetailsOf(error)) {
+    const key = own[`${code ?? ''}:${path}:${detail}`];
+    if (key !== undefined) return { key };
+  }
+  const plain = own[code ?? ''];
+  return plain === undefined ? errorMessageKey(error, 'admin.dialogs.submitError') : { key: plain };
 }
 
 /**
- * R1 T206 (SRS DEC-136; lane B6's Q2): «إلغاء الحذف» on a pending deletion, as `LiftDialogs` does a
- * lift: what it does, a mandatory reason, the key minted when the dialog opens and reused on its
- * retry, the refusal said in place; once the server cancelled, it says so and the caller reads again.
+ * R1 T206, T207: an administrator's action on the record that takes a mandatory reason and answers
+ * nothing, as `LiftDialogs` does a lift: what it does, the reason, the key minted when the dialog
+ * opens and reused on its retry (a lost answer is never a second action), the refusal said in place;
+ * once the server acted, it says so and the caller reads again (`onDone`).
  */
-function CancelDeletionDialog({
-  person,
-  onCancelled,
+function ReasonDialog({
+  title,
+  effect,
+  reasonLabel,
+  confirm,
+  done,
+  close,
+  send,
+  own,
+  onDone,
   onClose,
 }: {
-  readonly person: { readonly userId: string; readonly displayName: string };
-  readonly onCancelled: () => void;
+  readonly title: string;
+  readonly effect: string;
+  readonly reasonLabel: string;
+  readonly confirm: string;
+  readonly done: string;
+  readonly close: string;
+  readonly send: (reason: string, idempotencyKey: string) => Promise<void>;
+  /** The refusals said in their own words, by `CODE:path:detail` or `CODE`. */
+  readonly own: Readonly<Record<string, MessageKey>>;
+  readonly onDone: () => void;
   readonly onClose: () => void;
 }) {
   const t = useT();
-  const { client } = useAdmin();
   const [idempotencyKey] = useState(mintIdempotencyKey);
   const [reason, setReason] = useState('');
   const [failure, setFailure] = useState<ReturnType<typeof errorMessageKey> | undefined>(undefined);
-  const cancel = useMutation({
-    mutationFn: (trimmed: string) =>
-      client.api.users.cancelDeletion.mutate({
-        targetUserId: person.userId,
-        reason: trimmed,
-        idempotencyKey,
-      }),
-  });
+  const action = useMutation({ mutationFn: (trimmed: string) => send(trimmed, idempotencyKey) });
   const trimmed = reason.trim();
-  const title = t('admin.users.record.cancelDeletion.title', { name: person.displayName });
   const leading = <IconTile icon={{ name: 'rotate-ccw' }} tone="primary" />;
 
-  if (cancel.isSuccess) {
+  if (action.isSuccess) {
     return (
       <Dialog
         open
         title={title}
         leading={leading}
-        actions={[
-          {
-            label: t('admin.users.record.cancelDeletion.close'),
-            variant: 'secondary',
-            onPress: onClose,
-          },
-        ]}
+        actions={[{ label: close, variant: 'secondary', onPress: onClose }]}
       >
         <Banner icon={{ name: 'circle-check' }} tone="success">
-          {t('admin.users.record.cancelDeletion.done')}
+          {done}
         </Banner>
       </Dialog>
     );
@@ -458,19 +482,19 @@ function CancelDeletionDialog({
         {
           label: t('admin.dialogs.confirm.common.cancel'),
           variant: 'secondary',
-          disabled: cancel.isPending,
+          disabled: action.isPending,
           onPress: onClose,
         },
         {
-          label: t('admin.users.record.cancelDeletion.confirm'),
+          label: confirm,
           disabled: trimmed === '',
-          loading: cancel.isPending,
+          loading: action.isPending,
           onPress: () => {
             if (trimmed === '') return;
             setFailure(undefined);
-            cancel.mutate(trimmed, {
-              onSuccess: onCancelled,
-              onError: (error) => setFailure(cancelDeletionFailure(error)),
+            action.mutate(trimmed, {
+              onSuccess: onDone,
+              onError: (error) => setFailure(refusalWords(error, own)),
             });
           },
         },
@@ -479,10 +503,10 @@ function CancelDeletionDialog({
       <section className="section">
         <h3 className="group-label">{t('admin.dialogs.confirm.common.effectsTitle')}</h3>
         <p className="row row--top gap-2 text-callout">
-          <span>{t('admin.users.record.cancelDeletion.effect')}</span>
+          <span>{effect}</span>
         </p>
       </section>
-      <Field label={t('admin.users.record.cancelDeletion.reasonLabel')}>
+      <Field label={reasonLabel}>
         <Input
           value={reason}
           onChangeText={setReason}
@@ -496,6 +520,145 @@ function CancelDeletionDialog({
         </Banner>
       )}
     </Dialog>
+  );
+}
+
+/** R1 T206 (SRS DEC-136; lane B6's Q2): «إلغاء الحذف» on a pending deletion (`users.cancelDeletion`). */
+function CancelDeletionDialog({
+  person,
+  onCancelled,
+  onClose,
+}: {
+  readonly person: { readonly userId: string; readonly displayName: string };
+  readonly onCancelled: () => void;
+  readonly onClose: () => void;
+}) {
+  const t = useT();
+  const { client } = useAdmin();
+  return (
+    <ReasonDialog
+      title={t('admin.users.record.cancelDeletion.title', { name: person.displayName })}
+      effect={t('admin.users.record.cancelDeletion.effect')}
+      reasonLabel={t('admin.users.record.cancelDeletion.reasonLabel')}
+      confirm={t('admin.users.record.cancelDeletion.confirm')}
+      done={t('admin.users.record.cancelDeletion.done')}
+      close={t('admin.users.record.cancelDeletion.close')}
+      send={(reason, idempotencyKey) =>
+        client.api.users.cancelDeletion.mutate({
+          targetUserId: person.userId,
+          reason,
+          idempotencyKey,
+        })
+      }
+      own={{ 'CONFLICT:deletion:not_pending': 'admin.users.record.cancelDeletion.notPending' }}
+      onDone={onCancelled}
+      onClose={onClose}
+    />
+  );
+}
+
+/** R1 T207: a provider's name in the panel's language. */
+const PROVIDER: Readonly<Record<'google' | 'apple', MessageKey>> = {
+  google: 'admin.users.record.signInIdentities.provider.google',
+  apple: 'admin.users.record.signInIdentities.provider.apple',
+};
+
+type SignInIdentity = NonNullable<UserRecord['signInIdentities']>[number];
+
+/**
+ * R1 T207 (SRS DEC-138; the owner's Q4 of 2026-12-13): each linked sign-in on the person's record,
+ * its provider and the instant it was linked in the panel's zone, oldest first as the server answers
+ * them, each with «إزالة»; none, said so. Which one may go is the server's: the last way to sign in
+ * is refused there.
+ */
+function SignInIdentitiesSection({
+  identities,
+  onRemove,
+}: {
+  readonly identities: readonly SignInIdentity[];
+  readonly onRemove: (identity: SignInIdentity) => void;
+}) {
+  const t = useT();
+  const locale = useLocale();
+  const zone = panelTimeZone();
+  const title = t('admin.users.record.signInIdentities.title');
+  return (
+    <section className="section" aria-label={title}>
+      <h2 className="group-label">{title}</h2>
+      <p className="text-caption tone-muted">{t('admin.users.record.signInIdentities.note')}</p>
+      {identities.length === 0 ? (
+        <p className="text-callout tone-muted">{t('admin.users.record.signInIdentities.none')}</p>
+      ) : (
+        <ul className="stack gap-2">
+          {identities.map((identity) => {
+            const provider = t(PROVIDER[identity.provider]);
+            return (
+              <li key={identity.identityId} className="row wrap gap-2 text-callout">
+                <span>{provider}</span>
+                <span className="text-caption tone-muted">
+                  {t('admin.users.record.signInIdentities.linkedAt', {
+                    date: dayMonthYear(identity.linkedAt, locale, zone),
+                    time: timeOfDay(identity.linkedAt, locale, zone),
+                  })}
+                </span>
+                <Button
+                  label={t('admin.users.record.signInIdentities.remove')}
+                  accessibilityLabel={t('admin.users.record.signInIdentities.removeA11y', {
+                    provider,
+                  })}
+                  variant="secondary"
+                  onPress={() => onRemove(identity)}
+                />
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** R1 T207: «إزالة» on a linked sign-in (`users.removeSignInIdentity`). */
+function RemoveSignInIdentityDialog({
+  person,
+  identity,
+  onRemoved,
+  onClose,
+}: {
+  readonly person: { readonly userId: string; readonly displayName: string };
+  readonly identity: SignInIdentity;
+  readonly onRemoved: () => void;
+  readonly onClose: () => void;
+}) {
+  const t = useT();
+  const { client } = useAdmin();
+  const provider = t(PROVIDER[identity.provider]);
+  return (
+    <ReasonDialog
+      title={t('admin.users.record.signInIdentities.dialogTitle', {
+        provider,
+        name: person.displayName,
+      })}
+      effect={t('admin.users.record.signInIdentities.effect')}
+      reasonLabel={t('admin.users.record.signInIdentities.reasonLabel')}
+      confirm={t('admin.users.record.signInIdentities.confirm')}
+      done={t('admin.users.record.signInIdentities.done')}
+      close={t('admin.users.record.signInIdentities.close')}
+      send={(reason, idempotencyKey) =>
+        client.api.users.removeSignInIdentity.mutate({
+          targetUserId: person.userId,
+          identityId: identity.identityId,
+          reason,
+          idempotencyKey,
+        })
+      }
+      own={{
+        'CONFLICT:identityId:only_sign_in_method': 'admin.users.record.signInIdentities.onlyMethod',
+        NOT_FOUND: 'admin.users.record.signInIdentities.notFound',
+      }}
+      onDone={onRemoved}
+      onClose={onClose}
+    />
   );
 }
 

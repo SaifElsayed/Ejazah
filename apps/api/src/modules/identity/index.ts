@@ -67,6 +67,16 @@ import {
 import { type SessionRevokedReason, UserSessionsRepository } from './user-sessions.repository.js';
 
 /**
+ * R1 T207 (SRS DEC-138; the owner's Q4 of 2026-12-13): an administrator's removal of a linked sign-in
+ * (`users.removeSignInIdentity`), bound by the admin module on the kind's transaction.
+ */
+export {
+  createSignInIdentityRemoval,
+  type RemovedSignInIdentity,
+  type SignInIdentityRemoval,
+} from './sign-in-identity-removal.js';
+
+/**
  * R1 T205 as amended (SRS FR-AUTH-11, DEC-143): the Terms notice. The hourly sweep and its store, which
  * `jobs/mail-terms-notice.ts` builds; when the version in force takes effect, and the panel's outlook
  * of its notice (`settings.list`'s `termsNotice`, the admin module's).

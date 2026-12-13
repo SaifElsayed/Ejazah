@@ -60,6 +60,8 @@ const TEACHER_ROW: UserRecordRow = {
   deletionRequestedAt: null,
   // R1 T205 as amended (rule d): no notice mailed.
   termsNotice: null,
+  // R1 T207 (rule d): no linked sign-in.
+  signInIdentities: [],
 };
 
 const STUDENT_ROW: UserRecordRow = {
@@ -82,6 +84,8 @@ const STUDENT_ROW: UserRecordRow = {
   deletionRequestedAt: null,
   // R1 T205 as amended (rule d): no notice mailed.
   termsNotice: null,
+  // R1 T207 (rule d): no linked sign-in.
+  signInIdentities: [],
 };
 
 const MARKED: MarkedEnrollment[] = [
@@ -325,6 +329,8 @@ describe('users.get (T058, SRS FR-ADMIN-4)', () => {
       pendingDeletion: null,
       // R1 T205 as amended (rule d): no notice mailed, additive.
       termsNotice: null,
+      // R1 T207 (rule d): no linked sign-in, additive.
+      signInIdentities: [],
     });
     expect(marksAsked).toEqual([TEACHER]);
     expect(countsAsked).toEqual([TEACHER]);
@@ -355,6 +361,8 @@ describe('users.get (T058, SRS FR-ADMIN-4)', () => {
       pendingDeletion: null,
       // R1 T205 as amended (rule d): no notice mailed, additive.
       termsNotice: null,
+      // R1 T207 (rule d): no linked sign-in, additive.
+      signInIdentities: [],
     });
     expect(marksAsked).toEqual([]);
   });
@@ -405,6 +413,22 @@ describe('users.get (T058, SRS FR-ADMIN-4)', () => {
       mailedAt: '2026-12-13T10:20:01.123Z',
     });
     expect((await directory.get(tx, ADMIN, { targetUserId: TEACHER })).termsNotice).toBeNull();
+  });
+
+  // R1 T207 (SRS DEC-138; the owner's Q4 of 2026-12-13): the record lists each linked sign-in, its
+  // id, its provider and the instant it was linked, in identity's order.
+  it('answers each linked sign-in with its id, its provider and when it was linked (R1 T207)', async () => {
+    const linkedAt = new Date('2026-12-13T09:00:00.000Z');
+    const identityId = '0199d0a0-0000-7000-8000-0000000207a1';
+    const { directory } = world({
+      records: [
+        TEACHER_ROW,
+        { ...STUDENT_ROW, signInIdentities: [{ identityId, provider: 'google', linkedAt }] },
+      ],
+    });
+    expect((await directory.get(tx, ADMIN, { targetUserId: STUDENT })).signInIdentities).toEqual([
+      { identityId, provider: 'google', linkedAt: '2026-12-13T09:00:00.000Z' },
+    ]);
   });
 
   // T072 of specs/004-sessions (FR-502, FR-503; the note under T072, Q9 (a)).

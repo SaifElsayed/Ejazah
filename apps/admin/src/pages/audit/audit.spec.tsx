@@ -527,6 +527,19 @@ describe('R1 T206: the cancel of a pending deletion by name', () => {
   });
 });
 
+// R1 T207 (the owner's Q4 of 2026-12-13): an administrator's removal of a linked sign-in
+// (`users.removeSignInIdentity`), named by the catalogue's text in Arabic and in English.
+describe('R1 T207: the removal of a linked sign-in by name', () => {
+  it('user.sign_in_identity_removed reads its text in both languages, never the stored code', () => {
+    expect(
+      actionText('user.sign_in_identity_removed', (key: MessageKey) => translate('ar', key)),
+    ).toBe('إزالة طريقة دخول مرتبطة بحساب');
+    expect(
+      actionText('user.sign_in_identity_removed', (key: MessageKey) => translate('en', key)),
+    ).toBe('Remove a sign-in linked to an account');
+  });
+});
+
 // 005:T031 of specs/005-certification (FR-631; Q-D2 (a)): a deleted teacher's kept signature opened
 // (`teachers.keptData.signatureLink`), named by the catalogue's text in Arabic and in English.
 describe('005:T031: the kept signature’s opening by name', () => {

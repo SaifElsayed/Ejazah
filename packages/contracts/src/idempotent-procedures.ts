@@ -158,6 +158,9 @@ export const idempotentProcedures = [
   // R1 T206 (SRS DEC-136; FR-AUTH-14 as amended): an administrator's «إلغاء الحذف» of a pending
   // deletion, on the kind's transaction (runOn), as `users.delete` is.
   'users.cancelDeletion',
+  // R1 T207 (the owner's Q4 of 2026-12-13): an administrator removes a linked sign-in, on the kind's
+  // transaction (runOn), as `users.cancelDeletion` is.
+  'users.removeSignInIdentity',
 ] as const;
 
 /** A scope the idempotency service accepts: one of the keyed procedures. */

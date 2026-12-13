@@ -17,6 +17,7 @@
 import { z } from 'zod';
 
 import { accountStatus, certificateName, teacherVerificationStatus } from '../account.js';
+import { authProvider } from '../auth.js';
 import { enrollmentStatus } from '../checkout.js';
 import { idempotencyKey } from '../idempotency-key.js';
 import { gender, role } from '../onboarding.js';
@@ -143,6 +144,16 @@ export const userPendingDeletion = z.object({
   erasesAt: z.iso.datetime(),
 });
 
+/**
+ * R1 T207 (SRS DEC-138; ADR 0012 D3 as amended; the owner's Q4 of 2026-12-13): a linked sign-in on
+ * the person's record (`auth_identities`): its id, its provider and the instant it was linked.
+ */
+export const userSignInIdentity = z.object({
+  identityId: z.uuid(),
+  provider: authProvider,
+  linkedAt: z.iso.datetime(),
+});
+
 export const usersGetOutput = z.object({
   userId: z.uuid(),
   profile: userProfile,
@@ -198,6 +209,11 @@ export const usersGetOutput = z.object({
    */
   pendingDeletion: userPendingDeletion.nullable().optional(),
   /**
+   * R1 T207 (the owner's Q4 of 2026-12-13): each linked sign-in, oldest first; always sent by the
+   * server, optional so a panel fixture of before reads as it did. Additive (R-API-9).
+   */
+  signInIdentities: z.array(userSignInIdentity).optional(),
+  /**
    * R1 T205 as amended (the reviewer's refinements (2) of 2026-12-13): the Terms notice last mailed,
    * its version and its instant; null when none was. Always sent by the server, optional so a panel
    * fixture of before reads as it did. Additive (R-API-9).
@@ -229,7 +245,21 @@ export const usersCancelDeletionInput = z.strictObject({
   idempotencyKey,
 });
 
+// R1 T207 (SRS DEC-138; the owner's Q4 of 2026-12-13): an administrator removes a linked sign-in
+// (`users.removeSignInIdentity`, keyed by identity on the kind's transaction): the person, the
+// identity, the reason the audit records and the administrator's key. `CONFLICT`
+// `identityId`/`only_sign_in_method` when it is the account's only way to sign in; `NOT_FOUND` for an
+// unknown or deleted account or an identity not its own. Every session of the account is revoked.
+export const usersRemoveSignInIdentityInput = z.strictObject({
+  targetUserId: z.uuid(),
+  identityId: z.uuid(),
+  reason: adminReason,
+  idempotencyKey,
+});
+
 export type UsersDeleteInput = z.infer<typeof usersDeleteInput>;
+export type UsersRemoveSignInIdentityInput = z.infer<typeof usersRemoveSignInIdentityInput>;
+export type UserSignInIdentity = z.infer<typeof userSignInIdentity>;
 export type UsersCancelDeletionInput = z.infer<typeof usersCancelDeletionInput>;
 export type UserPendingDeletion = z.infer<typeof userPendingDeletion>;
 export type UsersListInput = z.infer<typeof usersListInput>;

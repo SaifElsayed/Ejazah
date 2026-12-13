@@ -14,6 +14,8 @@ import {
 } from './users.repository.js';
 
 const USER = '0199d0a0-0000-7000-8000-00000000000a';
+/** R1 T207: a linked sign-in. */
+const IDENTITY = '0199d0a0-0000-7000-8000-0000000207a1';
 
 function clientOf(reads: readonly (string | null)[], counts: readonly number[]) {
   const findUnique = vi.fn(async () => ({
@@ -184,6 +186,8 @@ describe('userDirectoryPage and userRecordOf (T058 of specs/004-sessions)', () =
       // R1 T205 as amended (rule d): no notice mailed.
       termsNoticeVersion: null,
       termsNoticeMailedAt: null,
+      // R1 T207 (rule d): no linked sign-in.
+      authIdentities: [],
     }));
     expect(await userRecordOf(deletedClient({ findUnique }), USER)).toEqual({
       id: USER,
@@ -200,6 +204,8 @@ describe('userDirectoryPage and userRecordOf (T058 of specs/004-sessions)', () =
       deletionRequestedAt: null,
       // R1 T205 as amended (rule d): no notice mailed.
       termsNotice: null,
+      // R1 T207 (rule d): no linked sign-in.
+      signInIdentities: [],
     });
     expect(findUnique).toHaveBeenCalledWith({
       where: { id: USER },
@@ -226,6 +232,11 @@ describe('userDirectoryPage and userRecordOf (T058 of specs/004-sessions)', () =
         // R1 T205 as amended: the Terms notice mailed, its version and its instant.
         termsNoticeVersion: true,
         termsNoticeMailedAt: true,
+        // R1 T207: each linked sign-in, oldest first.
+        authIdentities: {
+          select: { id: true, provider: true, createdAt: true },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        },
       },
     });
   });
@@ -249,6 +260,8 @@ describe('userDirectoryPage and userRecordOf (T058 of specs/004-sessions)', () =
       // R1 T205 as amended (rule d): no notice mailed.
       termsNoticeVersion: null,
       termsNoticeMailedAt: null,
+      // R1 T207 (rule d): no linked sign-in.
+      authIdentities: [],
     }));
     expect(await userRecordOf(deletedClient({ findUnique }), DELETED)).toEqual({
       id: DELETED,
@@ -265,6 +278,8 @@ describe('userDirectoryPage and userRecordOf (T058 of specs/004-sessions)', () =
       deletionRequestedAt: null,
       // R1 T205 as amended (rule d): no notice mailed.
       termsNotice: null,
+      // R1 T207 (rule d): no linked sign-in.
+      signInIdentities: [],
     });
   });
 
@@ -288,6 +303,8 @@ describe('userDirectoryPage and userRecordOf (T058 of specs/004-sessions)', () =
         { termsVersion: '2026-12', acceptedAt: accepted },
         { termsVersion: '2026-10', acceptedAt: JOINED },
       ],
+      // R1 T207 (rule d): no linked sign-in.
+      authIdentities: [],
     }));
     expect((await userRecordOf(deletedClient({ findUnique }), USER))?.termsAcceptances).toEqual([
       { termsVersion: '2026-12', acceptedAt: accepted },
@@ -322,6 +339,8 @@ describe('userDirectoryPage and userRecordOf (T058 of specs/004-sessions)', () =
       teacherProfile: null,
       termsAcceptances: [],
       deletionRequestedAt: requested,
+      // R1 T207 (rule d): no linked sign-in.
+      authIdentities: [],
     }));
     expect((await userRecordOf(deletedClient({ findUnique }), USER))?.deletionRequestedAt).toEqual(
       requested,
@@ -347,6 +366,8 @@ describe('userDirectoryPage and userRecordOf (T058 of specs/004-sessions)', () =
       deletionRequestedAt: null,
       termsNoticeVersion: '2026-12',
       termsNoticeMailedAt: mailed,
+      // R1 T207 (rule d): no linked sign-in.
+      authIdentities: [],
     };
     const mailedRecord = await userRecordOf(
       deletedClient({ findUnique: vi.fn(async () => row) }),
@@ -366,6 +387,34 @@ describe('userDirectoryPage and userRecordOf (T058 of specs/004-sessions)', () =
       USER,
     );
     expect(none?.termsNotice).toBeNull();
+  });
+
+  // R1 T207 (SRS DEC-138; the owner's Q4 of 2026-12-13): the record lists each linked sign-in, its id,
+  // its provider and the instant it was linked, as the query orders them (oldest first).
+  it('reads each linked sign-in: its id, its provider and when it was linked (R1 T207)', async () => {
+    const linked = new Date('2026-12-13T09:00:00Z');
+    const findUnique = vi.fn(async () => ({
+      id: USER,
+      displayName: 'سارة',
+      email: 'sara@example.test',
+      createdAt: JOINED,
+      deletedAt: null,
+      gender: 'female',
+      dateOfBirth: BORN,
+      accountStatus: 'active',
+      roles: [{ role: 'student' }],
+      teacherProfile: null,
+      termsAcceptances: [],
+      deletionRequestedAt: null,
+      termsNoticeVersion: null,
+      termsNoticeMailedAt: null,
+      authIdentities: [{ id: IDENTITY, provider: 'google', createdAt: linked }],
+    }));
+    const row = await userRecordOf(deletedClient({ findUnique }), USER);
+    expect(row?.signInIdentities).toEqual([
+      { identityId: IDENTITY, provider: 'google', linkedAt: linked },
+    ]);
+    expect(row).not.toHaveProperty('authIdentities');
   });
 
   it('answers null for no such user', async () => {

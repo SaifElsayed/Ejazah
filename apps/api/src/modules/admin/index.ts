@@ -36,6 +36,9 @@ import {
   standingStoreOver,
   // R1 T205 as amended: the Terms notice's outlook on the settings page.
   termsNoticeOutlook,
+  // R1 T207: the administrator's removal of a linked sign-in.
+  createSignInIdentityRemoval,
+  type SignInIdentityRemoval,
 } from '../identity/index.js';
 import { createPaymentsMonitorService } from '../payments/index.js';
 import {
@@ -264,6 +267,8 @@ export interface AdminServices {
     readonly setCertificateName: CertificateNames['setByAdministrator'];
     /** R1 T206 (SRS DEC-136): identity's cancel of a pending deletion. */
     readonly cancelDeletion: AdministratorDeletion['cancelByAdministrator'];
+    /** R1 T207: identity's removal of a linked sign-in. */
+    readonly removeSignInIdentity: SignInIdentityRemoval['removeByAdministrator'];
   };
   /** T070 of specs/004-sessions: booking's release of a held slot (`enrollments.releaseSlot`). */
   readonly enrollments: HeldSlotRelease;
@@ -420,6 +425,12 @@ export function createAdminServices(dependencies: AdminServiceDependencies): Adm
     settings: dependencies.settings,
     log: dependencies.log,
   });
+  // R1 T207 (the owner's Q4 of 2026-12-13): identity's removal of a linked sign-in, keyed on the
+  // kind's transaction by this module's idempotency service.
+  const signInIdentityRemoval = createSignInIdentityRemoval({
+    idempotency: dependencies.idempotency,
+    log: dependencies.log,
+  });
   // One registry for every action that ends an account (FR-142); Phase 2 and 3 subscribe to it.
   const standing = new StandingService({
     store: standingStoreOver(dependencies.database),
@@ -564,6 +575,10 @@ export function createAdminServices(dependencies: AdminServiceDependencies): Adm
       // R1 T206: `users.cancelDeletion`, identity's, on the call's transaction.
       cancelDeletion: (tx, adminId, input) =>
         dependencies.userDeletion.cancelByAdministrator(tx, adminId, input),
+      // R1 T207 (the owner's Q4 of 2026-12-13): `users.removeSignInIdentity`, identity's, keyed on
+      // the call's transaction by this module's idempotency service.
+      removeSignInIdentity: (tx, adminId, input) =>
+        signInIdentityRemoval.removeByAdministrator(tx, adminId, input),
     },
     // T070: the release of a held slot, keyed through `runOn` on the call's transaction.
     enrollments: createHeldSlotRelease({

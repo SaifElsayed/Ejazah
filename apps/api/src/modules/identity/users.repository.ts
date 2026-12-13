@@ -364,6 +364,15 @@ export interface UserRecordRow {
    * its version and its instant (`terms_notice_version`, `terms_notice_mailed_at`); null for none.
    */
   readonly termsNotice: { readonly version: string; readonly mailedAt: Date } | null;
+  /**
+   * R1 T207 (SRS DEC-138; the owner's Q4 of 2026-12-13): each linked sign-in, its id, its provider
+   * and the instant it was linked, oldest first (`auth_identities`, by its `user_id` index).
+   */
+  readonly signInIdentities: readonly {
+    readonly identityId: string;
+    readonly provider: 'google' | 'apple';
+    readonly linkedAt: Date;
+  }[];
 }
 
 /**
@@ -397,6 +406,11 @@ export async function userRecordOf(
       // R1 T205 as amended: the Terms notice mailed.
       termsNoticeVersion: true,
       termsNoticeMailedAt: true,
+      // R1 T207: each linked sign-in, oldest first.
+      authIdentities: {
+        select: { id: true, provider: true, createdAt: true },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      },
     },
   });
   if (user === null) return null;
@@ -408,10 +422,16 @@ export async function userRecordOf(
     teacherProfile,
     termsNoticeVersion,
     termsNoticeMailedAt,
+    authIdentities,
     ...account
   } = user;
   return {
     ...account,
+    signInIdentities: authIdentities.map(({ id, provider, createdAt }) => ({
+      identityId: id,
+      provider,
+      linkedAt: createdAt,
+    })),
     termsNotice:
       termsNoticeVersion === null || termsNoticeMailedAt === null
         ? null

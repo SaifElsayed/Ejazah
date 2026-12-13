@@ -53,6 +53,9 @@
 // R1 T205 as amended (the reviewer's refinements (2) of 2026-12-13): `termsNotice`, the Terms notice
 // last mailed to the person, its version and its instant, as identity's record holds it; null for none.
 //
+// R1 T207 (SRS DEC-138; the owner's Q4 of 2026-12-13): `signInIdentities`, each linked sign-in, its
+// id, its provider and the instant it was linked, in identity's order (oldest first).
+//
 // THE DATE OF BIRTH (the reviewer's requirement; PDPL, a minor's data is sensitive): read only to
 // derive `isMinor`. It never leaves this file: not in the answer, a log line or an audit entry.
 //
@@ -380,6 +383,12 @@ export function createUserDirectoryService({
                 version: record.termsNotice.version,
                 mailedAt: record.termsNotice.mailedAt.toISOString(),
               },
+        // R1 T207: each linked sign-in.
+        signInIdentities: record.signInIdentities.map(({ identityId, provider, linkedAt }) => ({
+          identityId,
+          provider,
+          linkedAt: linkedAt.toISOString(),
+        })),
       };
     },
   };

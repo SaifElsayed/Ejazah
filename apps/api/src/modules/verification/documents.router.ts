@@ -13,6 +13,7 @@ import {
   documentsLinkOutput,
   documentsRequestAnotherInput,
   usersCancelDeletionInput,
+  usersRemoveSignInIdentityInput,
   usersDeleteInput,
   usersGetInput,
   usersGetOutput,
@@ -164,6 +165,34 @@ export const usersRouter = createAdminRouter({
       });
     },
   ),
+
+  // R1 T207 (SRS DEC-138; the owner's Q4 of 2026-12-13): an administrator removes a linked sign-in
+  // through identity's removal, keyed on the kind's transaction (`runOn`, `users.removeSignInIdentity`);
+  // never the account's only way to sign in (`CONFLICT` `identityId`/`only_sign_in_method`), and every
+  // session of the account is revoked. The kind's default limit. Audited
+  // `user.sign_in_identity_removed` on the person with the reason and, as `before`, the identity, its
+  // provider and the instant it was linked, on its first run only. Answers nothing.
+  removeSignInIdentity: adminProcedure({
+    input: usersRemoveSignInIdentityInput,
+    output: z.void(),
+  }).mutation(async ({ ctx, input }) => {
+    const { replayed, removed } = await ctx.services.users.removeSignInIdentity(
+      ctx.tx,
+      ctx.administrator.adminId,
+      input,
+    );
+    if (replayed) {
+      ctx.audit.replayed();
+      return;
+    }
+    ctx.audit.record({
+      action: 'user.sign_in_identity_removed',
+      targetType: 'user',
+      targetId: input.targetUserId,
+      reason: input.reason,
+      before: { identityId: input.identityId, ...removed },
+    });
+  }),
 
   // T004 of specs/005-certification (FR-602; ADR 0019 D1; admin-surface.md,
   // `users.setCertificateName`; the note under T004, Q4 (a)): an administrator sets or changes a

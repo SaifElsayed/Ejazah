@@ -156,6 +156,8 @@ import type {
   usersSetCertificateNameInput,
   // R1 T206: an administrator cancels a pending deletion.
   usersCancelDeletionInput,
+  // R1 T207: an administrator removes a linked sign-in.
+  usersRemoveSignInIdentityInput,
   // T070.
   enrollmentsReleaseSlotInput,
   enrollmentsReleaseSlotOutput,
@@ -928,6 +930,18 @@ export interface AdminSurfaceServices {
       actorId: string,
       input: z.output<typeof usersCancelDeletionInput>,
     ): Promise<{ readonly replayed: boolean }>;
+    /**
+     * R1 T207 (the owner's Q4 of 2026-12-13): `users.removeSignInIdentity`, identity's removal keyed
+     * on the call's transaction; what it removed, for the audit.
+     */
+    removeSignInIdentity(
+      tx: Transaction,
+      actorId: string,
+      input: z.output<typeof usersRemoveSignInIdentityInput>,
+    ): Promise<{
+      readonly replayed: boolean;
+      readonly removed: { readonly provider: 'google' | 'apple'; readonly linkedAt: string };
+    }>;
   };
   /** T070 of specs/004-sessions: an administrator releases a held slot (`enrollments.releaseSlot`). */
   readonly enrollments: {
