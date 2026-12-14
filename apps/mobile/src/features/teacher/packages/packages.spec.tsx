@@ -124,17 +124,25 @@ const amountOf = (direction: 'rtl' | 'ltr', amount: number) =>
   formatPoundAmount(piasters(amount), direction === 'rtl' ? 'ar' : 'en');
 
 /** The short name the card's «⋯» and the sheet's title give a package. */
-const shortOf = (direction: 'rtl' | 'ltr', item: { readonly sessionCount: number }) =>
+// 003:T135 (FR-358 as amended; rule d): named by its track, «إجازة برواية …» with a listed riwaya.
+const trackName = (direction: 'rtl' | 'ltr', track: string) =>
+  said(direction, track === 'recitation' ? 'common.track.recitation' : 'common.track.ijazahTrack');
+const shortOf = (
+  direction: 'rtl' | 'ltr',
+  item: { readonly sessionCount: number; readonly track: string },
+) =>
   said(direction, 'common.format.packageShort', {
-    subject: named(direction, QURAN),
+    subject: trackName(direction, item.track),
     count: item.sessionCount,
   });
-const optionsName = (direction: 'rtl' | 'ltr', item: { readonly sessionCount: number }) =>
-  said(direction, 'teacher.packages.a11y.options', { package: shortOf(direction, item) });
+const optionsName = (
+  direction: 'rtl' | 'ltr',
+  item: { readonly sessionCount: number; readonly track: string },
+) => said(direction, 'teacher.packages.a11y.options', { package: shortOf(direction, item) });
 /** Opens the card's «⋯» (`at`: among the cards of the same name, in their order) and presses `key`. */
 async function pick(
   direction: 'rtl' | 'ltr',
-  item: { readonly sessionCount: number },
+  item: { readonly sessionCount: number; readonly track: string },
   key: MessageKey,
   at = 0,
 ) {
@@ -173,6 +181,37 @@ beforeEach(() => {
 });
 
 describe('Packages', () => {
+  // 003:T135 (FR-358 as amended): a package naming an ijazah of the list is named «إجازة برواية …» on
+  // its card and in its «⋯»; one naming none is named by its track badge alone.
+  it('names a package by its riwaya on the card and in «⋯», never by its subject', async () => {
+    mockApi.api.teacher.packages.list.query.mockResolvedValue({
+      published: true,
+      packages: [
+        {
+          ...ijazahTrack,
+          ijazah: { credentialId: '0193a6f0-0000-7000-8000-0000000000c1', riwaya: HAFS },
+        },
+      ],
+    });
+    await inBothDirections(
+      withQueries(() => <Packages />),
+      async (_rendered, direction) => {
+        const name = said(direction, 'common.format.ijazahIn', {
+          riwaya: direction === 'rtl' ? HAFS.nameAr : HAFS.nameEn,
+        });
+        expect(await screen.findByText(name)).toBeTruthy();
+        expect(
+          screen.getByRole('button', {
+            name: said(direction, 'teacher.packages.a11y.options', {
+              package: said(direction, 'common.format.packageShort', { subject: name, count: 12 }),
+            }),
+          }),
+        ).toBeTruthy();
+        expect(screen.queryByText(named(direction, QURAN))).toBeNull();
+      },
+    );
+  });
+
   it('draws the active group and the paused group, each card its state line, its prices and «⋯», and no «غير منشورة» once published', async () => {
     await inBothDirections(
       withQueries(() => <Packages />),
@@ -183,7 +222,8 @@ describe('Packages', () => {
         expect(
           screen.getByText(said(direction, 'teacher.packages.pausedGroup', { count: 1 })),
         ).toBeTruthy();
-        expect(screen.getAllByText(named(direction, QURAN))).toHaveLength(3);
+        // 003:T135 (rule d): no card names the subject.
+        expect(screen.queryByText(named(direction, QURAN))).toBeNull();
         expect(
           screen.getAllByText(
             said(direction, 'common.format.packageLine', { count: 8, minutes: 45 }),
@@ -202,12 +242,10 @@ describe('Packages', () => {
           screen.getByText(said(direction, 'teacher.packages.enrollmentsLine', { count: 0 })),
         ).toBeTruthy();
         expect(screen.getAllByText(said(direction, 'teacher.packages.hiddenLine'))).toHaveLength(1);
-        expect(
-          screen.getAllByRole('button', { name: optionsName(direction, recitation) }),
-        ).toHaveLength(2);
-        expect(
-          screen.getByRole('button', { name: optionsName(direction, ijazahTrack) }),
-        ).toBeTruthy();
+        // 003:T135 (rule d): each package's «⋯» names its own track now.
+        for (const item of [recitation, ijazahTrack, paused]) {
+          expect(screen.getByRole('button', { name: optionsName(direction, item) })).toBeTruthy();
+        }
         expect(
           screen.queryByRole('button', { name: said(direction, 'common.action.edit') }),
         ).toBeNull();
@@ -240,7 +278,8 @@ describe('Packages', () => {
           screen.getByRole('button', { name: said(direction, 'common.a11y.close') }),
         );
         await fireEvent.press(
-          screen.getAllByRole('button', { name: optionsName(direction, paused) })[1]!,
+          // 003:T135 (rule d): its name is its own now, no longer shared with the recitation package.
+          screen.getAllByRole('button', { name: optionsName(direction, paused) })[0]!,
         );
         expect(
           screen.getAllByRole('menuitem').map((item) => item.props.accessibilityLabel as string),
@@ -346,7 +385,7 @@ describe('Packages', () => {
 
   it('activates a paused package in place and reads the list again', async () => {
     await renderIn('rtl', withQueries(() => <Packages />)());
-    await pick('rtl', paused, 'teacher.packages.activate', 1);
+    await pick('rtl', paused, 'teacher.packages.activate'); // 003:T135 (rule d): a name of its own.
     await waitFor(() =>
       expect(mockApi.api.teacher.packages.update.mutate).toHaveBeenCalledWith({
         packageId: paused.id,
@@ -364,10 +403,7 @@ describe('Packages', () => {
         expect(
           await screen.findByText(
             said(direction, 'teacher.packages.deactivateSheet.title', {
-              package: said(direction, 'common.format.packageShort', {
-                subject: named(direction, QURAN),
-                count: 8,
-              }),
+              package: shortOf(direction, recitation),
             }),
           ),
         ).toBeTruthy();

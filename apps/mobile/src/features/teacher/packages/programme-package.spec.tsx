@@ -111,7 +111,8 @@ describe('the programme package on the tab', () => {
         expect(
           screen.getByText(said(direction, 'teacher.packages.pausedGroup', { count: 1 })),
         ).toBeTruthy();
-        expect(screen.getAllByText(named(direction))).toHaveLength(3);
+        // 003:T135 (rule d): no card names the subject.
+        expect(screen.queryByText(named(direction))).toBeNull();
         expect(screen.queryByText(said(direction, 'programme.teacher.package.line'))).toBeNull();
         expect(screen.getByText(said(direction, 'teacher.packages.hiddenLine'))).toBeTruthy();
         expect(screen.getAllByText(said(direction, 'common.track.ijazahTrack'))).toHaveLength(2);
@@ -132,7 +133,7 @@ describe('the programme package on the tab', () => {
           screen.getAllByRole('button', {
             name: said(direction, 'teacher.packages.a11y.options', {
               package: said(direction, 'programme.teacher.package.short', {
-                subject: named(direction),
+                subject: said(direction, 'common.track.ijazahTrack'),
               }),
             }),
           }),
@@ -147,7 +148,9 @@ describe('the programme package on the tab', () => {
       (
         await screen.findAllByRole('button', {
           name: ar('teacher.packages.a11y.options', {
-            package: ar('programme.teacher.package.short', { subject: QURAN.nameAr }),
+            package: ar('programme.teacher.package.short', {
+              subject: ar('common.track.ijazahTrack'),
+            }),
           }),
         })
       )[0]!,
@@ -158,7 +161,9 @@ describe('the programme package on the tab', () => {
     expect(
       screen.getByText(
         ar('teacher.packages.deactivateSheet.title', {
-          package: ar('programme.teacher.package.short', { subject: QURAN.nameAr }),
+          package: ar('programme.teacher.package.short', {
+            subject: ar('common.track.ijazahTrack'),
+          }),
         }),
       ),
     ).toBeTruthy();

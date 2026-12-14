@@ -75,10 +75,14 @@ let queries: QueryClient;
 const withQueries = (ui: () => ReactElement) => () => (
   <QueryClientProvider client={queries}>{ui()}</QueryClientProvider>
 );
-const optionsName = (direction: 'rtl' | 'ltr') =>
+// 003:T135 (rule d): a package is named by its track, so each card's «⋯» has a name of its own.
+const optionsName = (direction: 'rtl' | 'ltr', track: 'recitation' | 'ijazah_track') =>
   translate(direction === 'rtl' ? 'ar' : 'en', 'teacher.packages.a11y.options', {
     package: translate(direction === 'rtl' ? 'ar' : 'en', 'programme.teacher.package.short', {
-      subject: direction === 'rtl' ? QURAN.nameAr : QURAN.nameEn,
+      subject: said(
+        direction,
+        track === 'recitation' ? 'common.track.recitation' : 'common.track.ijazahTrack',
+      ),
     }),
   });
 const disabledOf = (node: { props: { accessibilityState?: { disabled?: boolean } } }) =>
@@ -86,7 +90,11 @@ const disabledOf = (node: { props: { accessibilityState?: { disabled?: boolean }
 /** The items the «⋯» of card `at` (0 the recitation package's, 1 the ijazah one's) offers, a disabled one marked « (disabled)». */
 async function itemsOf(direction: 'rtl' | 'ltr', at: number): Promise<string[]> {
   await fireEvent.press(
-    (await screen.findAllByRole('button', { name: optionsName(direction) }))[at]!,
+    (
+      await screen.findAllByRole('button', {
+        name: optionsName(direction, at === 0 ? 'recitation' : 'ijazah_track'),
+      })
+    )[0]!,
   );
   const items = screen
     .getAllByRole('menuitem')
@@ -137,7 +145,9 @@ describe('a paused package of a track whose creation is off (FR-764)', () => {
       apiError('CONFLICT', [{ path: 'isActive', code: 'package_creation_off' }]),
     );
     await renderIn('rtl', withQueries(() => <Packages />)());
-    await fireEvent.press((await screen.findAllByRole('button', { name: optionsName('rtl') }))[1]!);
+    await fireEvent.press(
+      (await screen.findAllByRole('button', { name: optionsName('rtl', 'ijazah_track') }))[0]!,
+    );
     await fireEvent.press(
       await screen.findByRole('menuitem', { name: ar('teacher.packages.activate') }),
     );
