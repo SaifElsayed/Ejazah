@@ -21,6 +21,12 @@
 // would be a new behaviour, which T045 left out).
 // The send is the frame's round button (the owner's «موافق» on R2's second review): `arrow-up` in
 // the primary form, named «إرسال», idle while the field is empty and while a text is on its way.
+//
+// R3 T094 (SRS DEC-137, FR-SESS-22; FR-518): while the chat is open and a new block can be made
+// (`blockEnabled`), «حظر» beside «إبلاغ», which asks first in a sheet naming the counterparty. While
+// the person's own block stands, their line «حظرت هذه المحادثة، فلا تصلك رسائل منها.» and «إلغاء
+// الحظر» in place of the composer; while the other's stands, only the neutral line «لا يمكن إرسال رسائل
+// في هذه المحادثة الآن.», never a word of the block. The server refuses a message all the same.
 import type { ChatMessage, EnrollmentStatus } from '@ijazah/contracts';
 import { router } from 'expo-router';
 import { type ReactNode, useState } from 'react';
@@ -53,6 +59,7 @@ import {
   type ChatPages,
   useChatAttach,
   useChatAttachmentsOn,
+  useChatBlock,
   useChatPages,
   useChatSend,
   useOpenAttachment,
@@ -86,14 +93,28 @@ export function ChatScreen({
   const t = useT();
   const me = useMe();
   const zone = me.data?.timezone;
-  const header = (
-    <NavHeader
-      title={t('chat.thread.title')}
-      {...(counterpart === undefined ? {} : { subtitle: counterpart })}
-      back={{ kind: 'back', onPress: () => router.back() }}
-      {...(report === undefined ? {} : { trailing: <ReportEntry target={report} /> })}
-    />
-  );
+  // R3 T094: the thread hands in «حظر», drawn beside «إبلاغ».
+  const headerWith = (blockEntry?: ReactNode) => {
+    const entries = [
+      ...(blockEntry === undefined ? [] : [blockEntry]),
+      ...(report === undefined ? [] : [<ReportEntry key="report" target={report} />]),
+    ];
+    return (
+      <NavHeader
+        title={t('chat.thread.title')}
+        {...(counterpart === undefined ? {} : { subtitle: counterpart })}
+        back={{ kind: 'back', onPress: () => router.back() }}
+        {...(entries.length === 0
+          ? {}
+          : {
+              trailing: (
+                <View style={{ flexDirection: 'row', alignItems: 'center' }}>{entries}</View>
+              ),
+            })}
+      />
+    );
+  };
+  const header = headerWith();
   if (status === undefined || zone === undefined) {
     return (
       <StackScreen header={header}>
@@ -110,7 +131,7 @@ export function ChatScreen({
   }
   return (
     <ChatThread
-      header={header}
+      headerWith={headerWith}
       enrollmentId={enrollmentId}
       writable={chatWritable(status)}
       counterpart={counterpart ?? ''}
@@ -120,13 +141,13 @@ export function ChatScreen({
 }
 
 function ChatThread({
-  header,
+  headerWith,
   enrollmentId,
   writable,
   counterpart,
   zone,
 }: {
-  readonly header: ReactNode;
+  readonly headerWith: (blockEntry?: ReactNode) => ReactNode;
   readonly enrollmentId: string;
   readonly writable: boolean;
   readonly counterpart: string;
@@ -136,6 +157,21 @@ function ChatThread({
   const { color } = useTheme();
   const pages = useChatPages(enrollmentId);
   const opener = useOpenAttachment();
+  const blocker = useChatBlock(enrollmentId);
+  const [confirming, setConfirming] = useState(false);
+  const block = async () => {
+    if (await blocker.block()) setConfirming(false);
+  };
+  const header = headerWith(
+    writable && pages.loaded && pages.blockEnabled ? (
+      <IconButton
+        key="block"
+        icon={{ name: 'user-x' }}
+        accessibilityLabel={t('chat.block.action')}
+        onPress={() => setConfirming(true)}
+      />
+    ) : undefined,
+  );
   if (!pages.loaded) {
     return (
       <StackScreen header={header}>
@@ -184,20 +220,70 @@ function ChatThread({
         }}
       >
         <Failure error={opener.error} />
-        {writable ? (
+        <Failure error={blocker.error} />
+        {!writable ? (
+          <InfoLine words={t('chat.thread.readOnly')} />
+        ) : pages.block?.byMe === true ? (
+          <View style={{ gap: tokens.space['2'] }}>
+            <InfoLine words={t('chat.block.byMe')} />
+            <Button
+              label={t('chat.block.lift')}
+              variant="secondary"
+              layout="block"
+              loading={blocker.busy}
+              disabled={blocker.busy}
+              onPress={() => void blocker.unblock()}
+            />
+          </View>
+        ) : pages.block === undefined ? (
           <Composer enrollmentId={enrollmentId} />
         ) : (
-          <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: tokens.space['2'] }}>
-            <Icon name="info" size="sm" tone="muted" />
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text variant="callout" tone="muted">
-                {t('chat.thread.readOnly')}
-              </Text>
-            </View>
-          </View>
+          <InfoLine words={t('chat.block.unavailable')} />
         )}
       </View>
+      <Sheet
+        open={confirming}
+        onClose={() => setConfirming(false)}
+        title={t('chat.block.confirmTitle', { name: counterpart })}
+      >
+        <Text tone="muted">{t('chat.block.confirmText')}</Text>
+        <Text variant="callout" tone="muted">
+          {t('chat.block.confirmNote')}
+        </Text>
+        <View style={{ gap: tokens.space['2'] }}>
+          <Button
+            label={t('chat.block.action')}
+            variant="danger"
+            icon={{ name: 'user-x' }}
+            layout="block"
+            loading={blocker.busy}
+            disabled={blocker.busy}
+            onPress={() => void block()}
+          />
+          <Button
+            label={t('common.action.cancel')}
+            variant="ghost"
+            layout="block"
+            disabled={blocker.busy}
+            onPress={() => setConfirming(false)}
+          />
+        </View>
+      </Sheet>
     </KeyboardAvoidingView>
+  );
+}
+
+/** A line in the composer's place: the info mark and its words. */
+function InfoLine({ words }: { readonly words: string }) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: tokens.space['2'] }}>
+      <Icon name="info" size="sm" tone="muted" />
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text variant="callout" tone="muted">
+          {words}
+        </Text>
+      </View>
+    </View>
   );
 }
 

@@ -26,6 +26,12 @@
 // file into memory. A refusal
 // `CHAT_CLOSED` reads the enrollment's screens again, so the screen becomes read-only as the server
 // holds it. A document opens through `chat.attachmentLink`'s signed link in the system's browser.
+//
+// R3 T094 (FR-518): THE BLOCK. `chat.list` says a standing block, whether it is the person's, and
+// whether a new block can be made (`blockEnabled`, the switch on and no block of theirs); a merge keeps
+// both (`mergeChatMessage` keeps the page's fields). `chat.block` and `chat.unblock` are not keyed:
+// each answers the state it leaves, and the first page is read again after it. A message refused
+// `chat_blocked` reads the first page again too, so the composer gives way to the line.
 import {
   CHAT_BODY_MAX_LENGTH,
   type ChatListOutput,
@@ -47,7 +53,7 @@ import { useApi } from '../../../lib/api';
 import { errorCodeOf } from '../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../lib/error-message';
 import { keyHoldsAny, onChatEvent } from '../../../lib/live-channel';
-import { chatErrorMessage, FileTooLarge } from './errors';
+import { chatErrorMessage, FileTooLarge, isChatBlocked } from './errors';
 import { chatMessagesOf, mergeChatMessage, messageOfUpload } from './messages';
 import { type ChatFileSource, pickChatFile } from './pick';
 
@@ -93,6 +99,10 @@ export interface ChatPages {
   /** The last read of an older page failed, with its error; null otherwise. */
   readonly olderError: unknown;
   loadOlder(): void;
+  /** R3 T094: a block standing on the chat, and whether it is the person's; undefined for none. */
+  readonly block: { readonly byMe: boolean } | undefined;
+  /** R3 T094: a new block can be made (the switch on and no block of the person's). */
+  readonly blockEnabled: boolean;
 }
 
 /** The enrollment's chat, page by page, with the channel's `chat` events merged in. */
@@ -137,6 +147,8 @@ export function useChatPages(enrollmentId: string): ChatPages {
     loadOlder: () => {
       if (hasOlder && !older.isFetching) void older.fetchNextPage();
     },
+    block: first.data?.block,
+    blockEnabled: first.data?.blockEnabled === true,
   };
 }
 
@@ -146,10 +158,17 @@ export interface ChatAction {
   readonly error: ErrorMessage | null;
 }
 
-/** After a refusal `CHAT_CLOSED`, the enrollment's screens read again: the server has closed it. */
+/**
+ * After a refusal `CHAT_CLOSED`, the enrollment's screens read again: the server has closed it.
+ * R3 T094: after a refusal `chat_blocked`, the chat's first page read again: a block stands.
+ */
 function useClosedReread(enrollmentId: string): (error: unknown) => void {
   const queries = useQueryClient();
   return (error) => {
+    if (isChatBlocked(error)) {
+      void queries.invalidateQueries({ queryKey: chatFirstPageKey(enrollmentId), exact: true });
+      return;
+    }
     if (errorCodeOf(error) !== 'CHAT_CLOSED') return;
     void queries.invalidateQueries({
       predicate: (query) => keyHoldsAny(query.queryKey, [enrollmentId]),
@@ -249,6 +268,41 @@ export function useChatAttach(
         setBusy(false);
       }
     },
+  };
+}
+
+/** R3 T094: the person's block of the chat and its lift; true once the server has answered. */
+export interface ChatBlock extends ChatAction {
+  block(): Promise<boolean>;
+  unblock(): Promise<boolean>;
+}
+
+/** `chat.block` and `chat.unblock` on the enrollment, the first page read again after each. */
+export function useChatBlock(enrollmentId: string): ChatBlock {
+  const { client } = useApi();
+  const queries = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ErrorMessage | null>(null);
+  const run = async (call: () => Promise<unknown>): Promise<boolean> => {
+    setBusy(true);
+    setError(null);
+    try {
+      await call();
+      return true;
+    } catch (caught: unknown) {
+      setError(genericErrorKey(caught, 'common.state.actionError'));
+      return false;
+    } finally {
+      setBusy(false);
+      // Answered or refused (the switch turned off meanwhile), the page says what stands now.
+      void queries.invalidateQueries({ queryKey: chatFirstPageKey(enrollmentId), exact: true });
+    }
+  };
+  return {
+    busy,
+    error,
+    block: () => run(() => client.api.chat.block.mutate({ enrollmentId })),
+    unblock: () => run(() => client.api.chat.unblock.mutate({ enrollmentId })),
   };
 }
 
