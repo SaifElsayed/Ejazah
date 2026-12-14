@@ -31,6 +31,8 @@
 // acceptance, its version and its instant in the panel's zone, newest first as the server answers.
 // R1 T206 (SRS DEC-136): a record with a deletion pending shows it, the instant asked and the
 // instant of the erasure; cancelling it waits for `users.cancelDeletion`'s wiring.
+// R3 004:T094 (SRS DEC-137, FR-ADMIN-4 as amended; the owner's Q-E8): below the record, the chat
+// blocks the user placed or received, with the lift of a standing one (`ChatBlocksSection`).
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -57,6 +59,8 @@ import { dayMonthYear, timeOfDay } from '../../lib/format';
 import { panelTimeZone } from '../../lib/zone';
 import { NoShowMark, PartyName } from '../_shared';
 import { mintIdempotencyKey } from '../_shared/idempotency-key';
+// R3 004:T094 (Q-E8): the user's chat blocks.
+import { ChatBlocksSection } from '../chat-blocks/ChatBlocksSection';
 import { ENROLLMENT_STATUS, REMEDY_FALLBACK } from '../sessions/words';
 import { type UserRecord, useRereadUsers, useUserRecord } from './queries';
 import { UserLiftDialog, type UserLiftKind } from './LiftDialogs';
@@ -320,6 +324,7 @@ function UserRecordPanel({ record }: { readonly record: UserRecord }) {
           <MakeupTimesSection makeupTimes={record.makeupTimes} />
         )}
       </Panel>
+      <ChatBlocksSection kind="user" userId={record.userId} />
       {opened?.action === 'lift' ? (
         <UserLiftDialog
           kind={opened.kind}

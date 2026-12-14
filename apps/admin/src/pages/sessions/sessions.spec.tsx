@@ -226,6 +226,8 @@ function fakeApi() {
     },
     // 006:T045 (B-MW lane g; the owner's §H 59 group 4): the times and requests section's read.
     enrollments: { releaseSlot: mutation(), timeRequests: query() },
+    // R3 004:T094 (Q-E8): the enrollment's chat blocks.
+    chatBlocks: { ofUser: query(), ofEnrollment: query(), lift: mutation() },
     cases: { openManual: mutation() },
     payments: { list: query(), get: query() },
     home: { summary: query() },
@@ -247,6 +249,7 @@ function fakeApi() {
     latestActions: [],
   });
   api.auth.me.query.mockResolvedValue({ adminId: id('99'), displayName: 'سارة', email: 'a@b.c' });
+  api.chatBlocks.ofEnrollment.query.mockResolvedValue({ blocks: [] });
   api.enrollments.timeRequests.query.mockImplementation(async (input) => ({
     enrollmentId: (input as { enrollmentId: string }).enrollmentId,
     timezone: 'Africa/Cairo',
@@ -1735,6 +1738,17 @@ describe('006:T045 the enrollment’s weekly times and time requests in its deta
     const { api } = await openDetail();
     await waitFor(() =>
       expect(api.enrollments.timeRequests.query).toHaveBeenCalledWith({ enrollmentId: E2 }),
+    );
+  });
+});
+
+describe('R3 004:T094 the enrollment’s chat blocks (Q-E8)', () => {
+  it('shows the enrollment’s chat blocks beside its detail, read for the enrollment selected', async () => {
+    const { api, panel } = await openDetail();
+    expect(await panel.findByText(ar('admin.chatBlocks.title'))).toBeTruthy();
+    expect(panel.getByText(ar('admin.chatBlocks.enrollmentLede'))).toBeTruthy();
+    await waitFor(() =>
+      expect(api.chatBlocks.ofEnrollment.query).toHaveBeenCalledWith({ enrollmentId: E2 }),
     );
   });
 });

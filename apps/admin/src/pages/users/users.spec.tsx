@@ -158,7 +158,10 @@ function fakeApi(studentStatus: AccountStatus = 'active') {
     students: { suspend: mutation(), ban: mutation(), reinstate: mutation() },
     home: { summary: query() },
     auth: { me: query() },
+    // R3 004:T094 (Q-E8): the record's chat blocks.
+    chatBlocks: { ofUser: query(), ofEnrollment: query(), lift: mutation() },
   };
+  api.chatBlocks.ofUser.query.mockResolvedValue({ blocks: [] });
   api.users.list.query.mockImplementation(async (input) => {
     const { cursor } = (input ?? {}) as { cursor?: string };
     if (cursor === U4) return { items: [noRole] };
@@ -1088,5 +1091,25 @@ describe('AdminUsers: RATE_LIMITED (T058)', () => {
       ),
     ).toBeTruthy();
     expect(screen.getByText(ar('admin.common.loadError.text'))).toBeTruthy();
+  });
+});
+
+describe('R3 004:T094 the record’s chat blocks (Q-E8)', () => {
+  it('shows the user’s chat blocks on the record, read for the user named', async () => {
+    let api = fakeApi();
+    await inBothLocales(
+      () => {
+        api = fakeApi();
+        return open(api, `/users?user=${U1}`);
+      },
+      async (t) => {
+        const panel = await record(t);
+        expect(await panel.findByText(t('admin.chatBlocks.title'))).toBeTruthy();
+        expect(panel.getByText(t('admin.chatBlocks.userLede'))).toBeTruthy();
+        await waitFor(() =>
+          expect(api.chatBlocks.ofUser.query).toHaveBeenCalledWith({ targetUserId: U1 }),
+        );
+      },
+    );
   });
 });

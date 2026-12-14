@@ -614,6 +614,32 @@
       "title": "Enrollment chat",
       "viewLogged": "Your viewing was recorded: {admin} · {date} · {time}."
     },
+    "chatBlocks": {
+      "title": "Chat blocks",
+      "userLede": "Every block of an enrollment's chat this user placed or received, newest first. A block stops messages in that chat only; it does not stop the sessions or the enrollment. You can lift a standing block with a reason; the lift is recorded in the audit log.",
+      "enrollmentLede": "Every block of this enrollment's chat, newest first. A block stops messages in the chat only; it does not stop the sessions or the enrollment. You can lift a standing block with a reason; the lift is recorded in the audit log.",
+      "empty": "No blocks.",
+      "made": "This user blocked the other party in an enrollment's chat.",
+      "received": "The other party blocked this user in an enrollment's chat.",
+      "between": "Blocked by {blocker}, on {blocked}.",
+      "openEnrollment": "Open the enrollment",
+      "blockedAt": "Blocked: {date}, {time}",
+      "status": {
+        "standing": "Standing",
+        "lifted": "Lifted"
+      },
+      "liftedByBlocker": "Lifted by the one who placed it: {date}, {time}",
+      "liftedByAdmin": "Lifted by the administration: {date}, {time}. The reason is in the audit log.",
+      "more": "Show more",
+      "lift": {
+        "action": "Lift the block",
+        "title": "Lift the chat block",
+        "effect": "This block is lifted, so the two parties can message each other in the enrollment's chat again unless another block stands on it. Nothing changes in the sessions or the enrollment; the lift and its reason are recorded in the audit log.",
+        "reasonLabel": "Reason for lifting the block",
+        "confirm": "Lift the block",
+        "notFound": "This block was not found."
+      }
+    },
     "common": {
       "a11y": {
         "activeFilters": "Active filters",
