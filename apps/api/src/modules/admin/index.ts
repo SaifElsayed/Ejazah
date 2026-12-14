@@ -174,7 +174,7 @@ export interface AdminServices {
   /** The catalog module's credential review, composed here for the surface (T069). */
   readonly credentials: Pick<
     CredentialReviewService,
-    'list' | 'get' | 'approve' | 'reject' | 'requestDocument' | 'correct'
+    'list' | 'get' | 'approve' | 'reject' | 'requestDocument' | 'correct' | 'riwayat'
   >;
   /** The verification module's review and identity requests, and identity's standing (T068). */
   readonly applications: Pick<

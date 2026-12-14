@@ -360,7 +360,8 @@ const jobs: readonly Job[] = [
   }),
   // The cancellation requests' expiry (T022 of specs/004-sessions, FR-458), every minute: a request
   // still pending at its session's start written expired under its enrollment's lock.
-  expireCancellationRequests({ database, enrollments: enrollmentSide, log }),
+  // 004:T090 (R3): the settings, for `move_request_notice_hours`, the lapse before the earlier time.
+  expireCancellationRequests({ database, settings, enrollments: enrollmentSide, log }),
   // The remedies' sweep (T028 of specs/004-sessions, FR-462 to FR-464), every minute: each session owed
   // a make-up offered its remedy once its outcome is final, frozen remedies offered again, and the
   // completion check, which an open student_suspended or admin_cancellation case holds (Q3 (a)).

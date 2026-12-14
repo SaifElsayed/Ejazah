@@ -722,6 +722,17 @@ const adminServices = {
   // a track's free offer turned on and off and an allowance's correction, keyed on the kind's
   // transaction, the track's fee and numbers read through the settings.
   freeOffers: booking.createFreeOfferAdmin({ idempotency, settings, log }),
+  // 004:T090 of specs/004-sessions (R3; the owner's B1 (a1) of 2026-12-14): `sessions.moveRequests
+  // .withdraw` (frees the held time) and `.return` (back to its sender's weekly count), keyed on the
+  // call's transaction, booking's half through the bound `EnrollmentSide`.
+  moveRequestsAdmin: sessionsModule.createMoveRequestsAdmin({
+    enrollments: enrollmentSide,
+    idempotency,
+    log,
+  }),
+  // R3 004:T094 (SRS DEC-137, FR-ADMIN-4 as amended): `chatBlocks.*`, a user's or an enrollment's
+  // chat blocks, read audited, and the administrator's lift with its reason.
+  chatBlocks: chat.createChatBlockAdministration({ settings }),
   // 006:T041 of specs/006-programme (B-MW lane e1; SRS DEC-125; owner-decisions §C3 23):
   // `enrollments.cancelTimeRequest` and `.returnTimeRequest`, keyed on the kind's transaction.
   enrollmentTimeRequests: booking.createTimeRequestAdmin({

@@ -80,6 +80,7 @@ import type {
   adminCredentialsListOutput,
   adminCredentialsRejectInput,
   adminCredentialsRequestDocumentInput,
+  adminCredentialsRiwayatOutput,
   adminCredentialTranscription,
   adminRecoveryCodesOutput,
   adminSignInOutput,
@@ -242,6 +243,8 @@ import type { BookAgainServices } from '../modules/booking/index.js';
 import type { CatalogServices, SubjectsReader } from '../modules/catalog/index.js';
 // T037 of specs/004-sessions.
 import type { ChatServices } from '../modules/chat/index.js';
+// R3 004:T094 (SRS DEC-137, FR-ADMIN-4 as amended): the administrator's reads and lift of a chat block.
+import type { ChatBlockAdministration } from '../modules/chat/index.js';
 // T006 of specs/005-certification (the owner's Q-A2 (a)): the ijazah request's services.
 import type { CertificationServices } from '../modules/certification/index.js';
 import type { IdentityServices } from '../modules/identity/index.js';
@@ -254,6 +257,9 @@ import type { AdminPayouts, TeacherDues } from '../modules/payments/index.js';
 // 003:T110: `payments.caseAmount`, what a compensation case that closes an enrollment shows.
 import type { paymentsCaseAmountOutput } from '@ijazah/contracts/admin';
 import type { SessionsServices } from '../modules/sessions/index.js';
+// 004:T090 (R3; the owner's B1 (a1) of 2026-12-14): an administrator's withdrawal and return of a
+// move request.
+import type { MoveRequestsAdmin } from '../modules/sessions/index.js';
 import type { VerificationServices } from '../modules/verification/index.js';
 
 // The request's language and the client's address are the kernel's (`platform/http/`, PR #79
@@ -576,6 +582,8 @@ export interface AdminSurfaceServices {
       actorId: string,
       input: z.output<typeof adminCredentialsCorrectInput>,
     ): Answer<typeof adminCredentialCorrection>;
+    /** 002:T209 (R3): the seeded riwayat list, for the approval's and the correction's choice. */
+    riwayat(tx: Transaction): Answer<typeof adminCredentialsRiwayatOutput>;
   };
   /**
    * The verification queue (FR-160 to FR-162; T068), the verification module's. An approval answers
@@ -984,6 +992,11 @@ export interface AdminSurfaceServices {
       readonly replayed: boolean;
     }>;
   };
+  /**
+   * 004:T090 of specs/004-sessions (R3; the owner's B1 (a1) of 2026-12-14): `sessions.moveRequests
+   * .withdraw` and `.return`, keyed on the call's transaction.
+   */
+  readonly moveRequestsAdmin: MoveRequestsAdmin;
   /** T082 of specs/004-sessions (FR-513): an administrator's direct end, keyed on the call's transaction. */
   readonly enrollmentEnd: {
     endEnrollment(
@@ -1164,6 +1177,12 @@ export interface AdminSurfaceServices {
    * surface built for a spec may leave it out, and the procedures then fail closed.
    */
   readonly freeOffers?: FreeOfferAdmin;
+  /**
+   * R3 004:T094 (SRS DEC-137, FR-ADMIN-4 as amended): `chatBlocks.*`, a user's or an enrollment's
+   * chat blocks and their lift, chat's; `main.ts` always sets it, a surface built for a spec may leave
+   * it out, and the procedures then fail closed.
+   */
+  readonly chatBlocks?: ChatBlockAdministration;
 }
 
 /**

@@ -83,14 +83,12 @@ export const chatRouter = createAppRouter({
 });
 
 /**
- * The administrator's block services. `AdminSurfaceServices` gains `chatBlocks?` with the
- * integration's wiring (`surfaces/context.ts`); until then it is read as an optional member. Unwired
- * only on a surface built for a spec: fail closed rather than answer nothing.
+ * The administrator's block services (`AdminSurfaceServices.chatBlocks`, `main.ts`). Unwired only on a
+ * surface built for a spec: fail closed rather than answer nothing.
  */
 function blocksOf(ctx: Pick<AdminContext, 'services'>): ChatBlockAdministration {
-  const bound = (ctx.services as { readonly chatBlocks?: ChatBlockAdministration }).chatBlocks;
-  if (bound === undefined) throw new DomainError('INTERNAL');
-  return bound;
+  if (ctx.services.chatBlocks === undefined) throw new DomainError('INTERNAL');
+  return ctx.services.chatBlocks;
 }
 
 export const chatBlocksAdminRouter = createAdminRouter({

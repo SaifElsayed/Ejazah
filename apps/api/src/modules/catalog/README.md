@@ -2,7 +2,9 @@
 
 ## Owns
 
-`subjects, teacher_subjects, packages, availability_slots, makeup_times, isnad_entries, teacher_signatures, teacher_credentials, teacher_credential_history`
+`subjects, teacher_subjects, packages, availability_slots, makeup_times, isnad_entries, teacher_signatures, teacher_credentials, teacher_credential_history, riwayat`
+
+`riwayat` (002:T209, seeded by migration `20261214100000_riwayat`, 20 rows, read-only). `packages.credential_id` (003:T135): an ijazah-track package's approved ijazah, checked in `insertPackage` after the account lock; every new package is on `LAUNCH_SUBJECT_ID`.
 
 Listed in `packages/config/module-tables.json`. Reaching a table outside this list fails the build citing R-API-6.
 
@@ -24,7 +26,7 @@ The credential review locks the teacher's rows before the credential moves, thro
 - `teacher.slots.update` locks the account, then the key, then the slot's row, before it asks booking whether the slot is in use and reads the others (T019). The key is never taken after a slot's row, and `checkout.hold` takes the same key before it inserts a hold (R-207), so a save and a hold never cross.
 - `teacher.makeupTimes.create` and `.delete` (003:T129, SRS DEC-111; kernel.md, the make-up time's row) lock the account, then the key, then the teacher's kept `makeup_times` rows in id order, and read the kept times, the active slots, the booking (sessions' answer through the `MakeupTimeBookings` port, `makeup-times.port.ts`, bound by `main.ts`) and the minimum again under them. `teacher.slots.create` reads `makeup_times_minimum` and the kept times under its account lock and key, and refuses `CONFLICT` `makeup_times_required` while fewer are kept; a slot's create, move or reactivation onto a kept make-up time and a make-up time onto an active slot or another time are refused `SLOT_OVERLAP` (`overlapsWeekly`). Package booking never reads `makeup_times`.
 - `POST /uploads/signature` locks the account before it reads and writes the teacher's signature row (T003 of specs/005-certification): the row references the teacher's `users` row, two uploads of one teacher meet on that lock, and the old file is erased only after the commit.
-- Beside the locks, every credential write is conditional on the state it moves from, and §15 rule 23's partial unique refuses a second approved credential for a teacher's subject.
+- Beside the locks, every credential write is conditional on the state it moves from. §15 rule 23's partial unique was dropped by 002:T209 (R3): a teacher may hold more than one approved ijazah in a riwaya, within `teacher_ijazahs_max`.
 - The deletion of a teacher never approved (`catalogDeletionConsequence`, on the deletion's transaction, under its account lock) blanks the teacher's credentials, deletes their chains and erases their history; `eraseOfTeacher` is the only DELETE on `teacher_credential_history` (rule 69) and refuses a teacher once approved.
 
 ## Discovery (Phase 2)
@@ -57,3 +59,5 @@ Catalog imports identity alone (ARCHITECTURE §4, the module graph). What `index
 - FR-PROFILE-4 and FR-PROFILE-9 as amended by SRS DEC-111 (a teacher's make-up-only times; 003:T129): `makeup-times.service.ts`, `makeup-times.repository.ts`, `makeup-times.router.ts`, `slots.service.ts`.
 - FR-337 (a per-session price only from `packages/money`): `discovery.service.ts`, `packages.service.ts`.
 - FR-350, FR-358 (the package, slots and subjects booking's sheet and checkout read through this entry): `packages.repository.ts`, `slots.repository.ts`, `subjects.repository.ts`.
+- 002:T209 (R3): `riwayat.repository.ts`, the seeded riwayat list, read only (`listRiwayat`, `listedRiwayatAmong`, `listedRiwayaById`); the credential review sets and corrects `teacher_credentials.riwaya_id` from it. `credentials.riwayat`: the administration's read of the seeded list (`listRiwayat`), audited `credentials.read`; the queue's rows carry each credential's riwaya of the list.
+- 003:T135 (R3): discovery reads identity's `chosenTracksOf` and the approved credentials with their `riwaya_id` and `isnad_entries`, after the visibility predicate; `packageRiwayasOf` (one read of the riwaya of the approved, listed ijazah each package names), for booking's checkout and enrollment lines.

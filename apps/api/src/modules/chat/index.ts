@@ -61,3 +61,4 @@ export {
   chatStore,
   createChatBlockAdministration,
 } from './chat.service.js';
+export { chatBlocksAdminRouter } from './chat.router.js';

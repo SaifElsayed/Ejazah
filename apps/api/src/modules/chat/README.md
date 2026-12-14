@@ -2,7 +2,9 @@
 
 ## Owns
 
-`chat_messages`
+`chat_messages`, `chat_blocks`
+
+`chat_blocks` (R3 004:T094): one row per block of an enrollment's chat, lifted in place (by its party or by an administrator with a reason), never deleted.
 
 Listed in `packages/config/module-tables.json`. Reaching a table outside this list fails the build citing R-API-6.
 
@@ -22,3 +24,4 @@ Sit behind a port; it is built in-house (ARCHITECTURE section 3.2). Accept an at
 - FR-489, FR-490, R-SEC-3, R-SEC-4, R-SEC-5, SC-408 (`POST /uploads/chat`, the upload route's third use: a PDF or UTF-8 text by content, any image refused by content or extension, an SVG included; `chat.attachmentLink`, a signed link valid `document_link_ttl_seconds`; T038 of specs/004-sessions; *2026-12-08, SRS DEC-129, ADR 0029: a file of any type, T086*): `chat-upload.controller.ts`, `chat.service.ts`, the `chat` kind in `platform/guards/upload.middleware.ts`.
 - FR-492, FR-SESS-13 (`purge-chat`'s rules: an ended enrollment's chat once its last disputable session's end plus `dispute_window_hours` and `chat_retention_days` has passed with nothing open on it, under the enrollment's lock, the key kept until its file is removed; T039 of specs/004-sessions): `purge.service.ts`, `purge.repository.ts`.
 - FR-475 (the chat page an administrator reads inside an open matter, with the sender's role, through sessions' `DisputeChat` port; T040 of specs/004-sessions): `dispute-chat.ts`.
+- FR-518, FR-ADMIN-4 as amended, SRS DEC-137 (R3 004:T094: `chat.block` and `chat.unblock` by a party, both accounts then the enrollment locked and the block re-read; `chat.send` and `POST /uploads/chat` refused `FORBIDDEN chat_blocked` while a block stands, read after the locks, nothing written, one log line; the switch `chat_block_enabled`; the administrator's `chatBlocks.ofUser`, `.ofEnrollment` audited `chat_blocks.viewed` and `.lift` with a reason audited `chat_block.lifted`): `chat.service.ts`, `chat.repository.ts`, `chat.router.ts` (`chatBlocksAdminRouter`).
