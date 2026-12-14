@@ -10,6 +10,7 @@ import {
   credentialsDocumentLinkOutput,
   credentialsListOutput,
   credentialsReplaceDocumentInput,
+  credentialsRiwayatOutput,
 } from '@ijazah/contracts';
 import { z } from 'zod';
 
@@ -21,6 +22,13 @@ export const credentialsRouter = createAppRouter({
     input: z.void(),
     output: credentialsListOutput,
   }).query(({ ctx }) => ctx.services.verification.credentials.list(ctx.caller.userId)),
+
+  // 002:T209: the seeded riwayat list and the cap, which the application reads before approval.
+  riwayat: teacherProcedure({
+    admits: 'applicant',
+    input: z.void(),
+    output: credentialsRiwayatOutput,
+  }).query(({ ctx }) => ctx.services.verification.credentials.riwayat()),
 
   add: teacherProcedure({
     admits: 'approved',

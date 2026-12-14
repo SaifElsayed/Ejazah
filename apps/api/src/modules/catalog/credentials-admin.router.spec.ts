@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest';
 
 import { toErrorShape } from '../../surfaces/procedures.js';
 import { type CredentialsCaller, NOW, surfaceOver } from './credentials-admin.fixtures.js';
-import { ADMIN, MemoryReviewStore, TEACHER } from './credential-review.fixtures.js';
+import { ADMIN, MemoryReviewStore, TEACHER, UNLISTED_RIWAYA } from './credential-review.fixtures.js';
 
 async function codeOf(call: Promise<unknown>): Promise<string> {
   const thrown: unknown = await call.then(
@@ -112,14 +112,18 @@ describe('credentials.approve', () => {
     expect(surface.written).toEqual([]);
   });
 
-  it('keeps nothing of a refused approval: a second approved credential writes no entry', async () => {
+  // 002:T209 (rule d): a second approved credential is taken now; a riwaya off the list is refused.
+  it('keeps nothing of a refused approval: a riwaya off the list writes no entry', async () => {
     const store = new MemoryReviewStore();
-    store.plant({ status: 'approved' });
     const credentialId = store.plant();
     const surface = surfaceOver(store);
     expect(
-      await codeOf(surface.verified().credentials.approve({ credentialId, ...TRANSCRIPTION })),
-    ).toBe('CONFLICT');
+      await codeOf(
+        surface
+          .verified()
+          .credentials.approve({ credentialId, ...TRANSCRIPTION, riwayaId: UNLISTED_RIWAYA }),
+      ),
+    ).toBe('VALIDATION_FAILED');
     expect(surface.written).toEqual([]);
   });
 });

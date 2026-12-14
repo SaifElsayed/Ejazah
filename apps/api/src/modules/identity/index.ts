@@ -418,6 +418,11 @@ export { type CallNotes, readCallNotes } from './application.repository.js';
  */
 export { identityDocumentsDecidedBefore } from './application.repository.js';
 /**
+ * 002:T209 (Q-A2 (a), the owner's answer of 2026-12-14): the tracks a teacher chose, batched for a
+ * page, read by catalog's discovery and the admin application view; the track type.
+ */
+export { chosenTracksOf, type TeacherTrack } from './application.repository.js';
+/**
  * R1a (002:T174; SRS DEC-97): the application's history, the one entry verification's approve,
  * reject and requestInfo write through, as standing's ban and revocation do; read by
  * `applications.get`. Its erasure is the deletion's alone (`eraseAccount`), so it is not exported.

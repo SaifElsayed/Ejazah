@@ -69,6 +69,8 @@ const cipher = new ColumnCipher(KEY);
 const DOCUMENT_COLUMN = 'verification_documents.storage_key_encrypted';
 
 const SETTINGS: Readonly<Record<string, unknown>> = {
+  // 002:T209 (rule d): the ijazahs cap the application reads, its seed value.
+  teacher_ijazahs_max: 10,
   identity_document_retention_days: 90,
   ban_restore_window_days: 14,
   // The owner-approved addition (Q-C1-2): the upload route, the submission and the deletion.
@@ -538,8 +540,9 @@ describe('a deleted teacher once approved keeps every identity document submitte
     const credential = await upload(userId, 'credential');
     await verification.application.submit(userId, {
       idempotencyKey: randomUUID(),
-      subjectIds: [subjectId],
-      credentials: [{ subjectId, documentId: credential }],
+      // 002:T209 (rule d): the track and the ijazah's riwaya (حفص عن عاصم, the seeded list).
+      tracks: ['ijazah_track'],
+      credentials: [{ riwayaId: '01a1231c-0000-7000-8000-000000000210', documentId: credential }],
       qualificationSummary: 'إجازة في حفص',
       identityDocument: { type: 'national_id', documentId: first },
     });

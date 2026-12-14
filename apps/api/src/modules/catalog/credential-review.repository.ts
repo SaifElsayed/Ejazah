@@ -92,10 +92,13 @@ export async function readForReview(
       reviewedAt: true,
       reviewedByAdmin: { select: { displayName: true } },
       isnadEntries: { orderBy: { position: 'asc' }, select: { position: true, names: true } },
+      // 002:T209: the riwaya of the list.
+      listedRiwaya: { select: { id: true, nameAr: true, nameEn: true } },
     },
   });
   if (row === null) return null;
-  const { isnadEntries, reviewedByAdmin, documentId, holderName, riwaya, tariq } = row;
+  const { isnadEntries, reviewedByAdmin, documentId, holderName, riwaya, tariq, listedRiwaya } =
+    row;
   return {
     ...listRowOf(row),
     documentId,
@@ -105,19 +108,8 @@ export async function readForReview(
     chain: isnadEntries,
     reviewReason: row.reviewReason,
     reviewedByName: reviewedByAdmin?.displayName ?? null,
+    listedRiwaya,
   };
-}
-
-/** Whether the teacher holds an approved credential for the subject (rule 23). */
-export async function hasApprovedCredential(
-  tx: Client,
-  teacherUserId: string,
-  subjectId: string,
-): Promise<boolean> {
-  const count = await tx.teacherCredential.count({
-    where: { teacherUserId, subjectId, status: 'approved' },
-  });
-  return count > 0;
 }
 
 /**
@@ -136,6 +128,7 @@ export async function approveCredential(
         status: 'approved',
         holderName: approval.holderName,
         riwaya: approval.riwaya,
+        riwayaId: approval.riwayaId,
         tariq: approval.tariq,
         reviewReason: null,
         reviewedByAdminId: approval.adminId,
@@ -179,7 +172,12 @@ export async function decideCredential(tx: Client, decision: Decision): Promise<
 export async function correctCredential(tx: Client, correction: Correction): Promise<boolean> {
   const { count } = await tx.teacherCredential.updateMany({
     where: { id: correction.credentialId, status: 'approved' },
-    data: { holderName: correction.holderName, riwaya: correction.riwaya, tariq: correction.tariq },
+    data: {
+      holderName: correction.holderName,
+      riwaya: correction.riwaya,
+      tariq: correction.tariq,
+      ...(correction.riwayaId === undefined ? {} : { riwayaId: correction.riwayaId }),
+    },
   });
   if (count === 0) return false;
   if (correction.chain !== undefined) {

@@ -3,6 +3,8 @@
 // the application's columns are the identity module's (`teacher_profiles`), the credential rows and
 // the subjects the catalog module's, the documents and the requests this module's own. Every method runs on the transaction it is handed, so
 // a call's reads and writes commit together; a conditional write answers whether it wrote.
+import type { RiwayaListItem } from '@ijazah/contracts';
+
 import type { Database, Transaction } from '../../platform/db/prisma.repository.js';
 import { transactionsOver } from '../../platform/db/transaction.repository.js';
 import {
@@ -13,6 +15,8 @@ import {
   credentialsOfTeachers,
   grantSubjects,
   listCredentials,
+  listedRiwayatAmong,
+  listRiwayat,
   type NewCredentialRow,
   replaceCredentialDocument,
 } from '../catalog/index.js';
@@ -21,6 +25,7 @@ import {
   applicantsPage,
   type ApplicationChange,
   applicationHistoryOf,
+  chosenTracksOf,
   type ApplicationRecord,
   decideApplication,
   lockAccount,
@@ -88,6 +93,10 @@ export interface VerificationStores {
   ): Promise<ReadonlySet<string>>;
   /** The recorded size of each of `ids` that has one. */
   documentSizes(tx: Transaction, ids: readonly string[]): Promise<ReadonlyMap<string, number>>;
+  /** 002:T209: the seeded riwayat list, in order, catalog's. */
+  riwayat(tx: Transaction): Promise<RiwayaListItem[]>;
+  /** 002:T209: of `ids`, the riwayat on the list, catalog's. */
+  listedRiwayatAmong(tx: Transaction, ids: readonly string[]): Promise<ReadonlySet<string>>;
 }
 
 /**
@@ -130,6 +139,8 @@ export function createVerificationStores(database: Database): VerificationStores
     replaceCredentialDocument,
     documentsOwnedAmong,
     documentSizes,
+    riwayat: listRiwayat,
+    listedRiwayatAmong,
   };
 }
 
@@ -175,6 +186,7 @@ export function createApplicationReviewStore(): ApplicationReviewStore {
     },
     // R1b (002:T186): the notes a new call replaces, through identity's entry.
     callNotesOf: readCallNotes,
+    chosenTracksOf,
     recordCall: recordApplicationCall,
     decide: decideApplication,
     grantSubjects,

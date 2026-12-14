@@ -25,6 +25,8 @@ export const ADMIN = '0199d0a0-0000-7000-8000-0000000000a1';
 export const ADMIN_NAME = 'أ. سعاد';
 export const SUBMITTED = new Date('2026-10-18T09:00:00Z');
 export const HAFS = { id: '0199d0a0-0000-7000-8000-000000000051', nameAr: 'حفص', nameEn: 'Hafs' };
+/** 002:T209: the launch subject every approval grants (catalog's `LAUNCH_SUBJECT_ID`). */
+export const LAUNCH_SUBJECT_ID = '01a1231c-0000-7000-8000-000000000101';
 export const WARSH = { id: '0199d0a0-0000-7000-8000-000000000052', nameAr: 'ورش', nameEn: 'Warsh' };
 
 /** Stands in for the call's transaction, which the memory store never reads. */
@@ -45,6 +47,8 @@ export class MemoryReviewStore implements ApplicationReviewStore {
   readonly #credentials: CredentialOfApplicant[] = [];
   readonly #requests = new Map<string, OpenIdentityRequest>();
   readonly granted: { userId: string; subjectIds: readonly string[] }[] = [];
+  /** 002:T209 (Q-A2 (a)): each applicant's chosen tracks, both unless planted otherwise. */
+  readonly #tracks = new Map<string, readonly ('recitation' | 'ijazah_track')[]>();
   /** Each credential's review as a closure wrote it (T122): the reason, the reviewer, the moment. */
   readonly reviews = new Map<string, Omit<CredentialClosure, 'credentialIds'>>();
   /**
@@ -70,10 +74,13 @@ export class MemoryReviewStore implements ApplicationReviewStore {
       approvedAt?: Date;
       accountStatus?: ApplicantDetail['accountStatus'];
       credentials?: readonly { subject: typeof HAFS; status: Status }[];
+      /** 002:T209. */
+      tracks?: readonly ('recitation' | 'ijazah_track')[];
     } = {},
   ): string {
     const userId = randomUUID();
     const submittedAt = values.submittedAt ?? SUBMITTED;
+    this.#tracks.set(userId, values.tracks ?? ['recitation', 'ijazah_track']);
     this.#applicants.set(userId, {
       userId,
       displayName: values.displayName ?? 'عمر فاروق',
@@ -270,6 +277,19 @@ export class MemoryReviewStore implements ApplicationReviewStore {
         adminName: adminId === ADMIN ? ADMIN_NAME : 'مشرف آخر',
         at,
       }));
+  }
+
+  async chosenTracksOf(
+    _tx: Transaction,
+    userIds: readonly string[],
+  ): Promise<ReadonlyMap<string, readonly ('recitation' | 'ijazah_track')[]>> {
+    this.journal.push(...userIds.map((id) => `tracks:${id}`));
+    return new Map(
+      userIds.flatMap((id) => {
+        const tracks = this.#tracks.get(id);
+        return tracks === undefined ? [] : [[id, tracks] as const];
+      }),
+    );
   }
 
   async grantSubjects(

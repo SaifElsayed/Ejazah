@@ -17,6 +17,7 @@ import {
   ADMIN,
   ADMIN_NAME,
   HAFS,
+  LAUNCH_SUBJECT_ID,
   MemoryReviewStore,
   SUBMITTED,
   TX,
@@ -148,6 +149,8 @@ describe('get', () => {
     });
     expect(detail.credentials.map((credential) => credential.subject)).toEqual([HAFS]);
     expect(detail).not.toHaveProperty('note');
+    // 002:T209 (Q-A2 (a)): the tracks the applicant chose.
+    expect(detail.tracks).toEqual(['recitation', 'ijazah_track']);
   });
 
   it("answers the account's standing, which require-ID reads (B14b-2)", async () => {
@@ -251,16 +254,18 @@ describe('approve', () => {
       decidedAt: NOW,
       note: 'مرحبًا بك',
     });
-    expect(store.granted).toEqual([{ userId, subjectIds: [HAFS.id] }]);
+    expect(store.granted).toEqual([{ userId, subjectIds: [LAUNCH_SUBJECT_ID, HAFS.id] }]);
     expect(answer).toEqual({
       before: { status: 'in_review' },
       after: { status: 'approved' },
-      subjectIds: [HAFS.id],
+      subjectIds: [LAUNCH_SUBJECT_ID, HAFS.id],
     });
   });
 
   it('refuses with every reason that holds: the call, an undecided credential, none approved', async () => {
     const userId = store.plant({
+      // 002:T209 (rule d): none approved blocks مسار الإجازة alone.
+      tracks: ['ijazah_track'],
       credentials: [
         { subject: HAFS, status: 'pending' },
         { subject: WARSH, status: 'rejected' },
@@ -275,6 +280,39 @@ describe('approve', () => {
       ],
     });
     expect(store.held(userId).status).toBe('in_review');
+    expect(store.granted).toEqual([]);
+  });
+
+  // 002:T209 (Q-A2 (a), the owner's acceptance case): مسار الحفظ chosen, the approval needs no
+  // approved ijazah; the launch subject is granted so the teacher can publish a recitation package.
+  it('approves an applicant of both tracks whose every ijazah was rejected, and one of مسار الحفظ alone with none, granting the launch subject', async () => {
+    const both = store.plant({
+      callRecorded: true,
+      credentials: [{ subject: HAFS, status: 'rejected' }],
+    });
+    const recitation = store.plant({ callRecorded: true, credentials: [], tracks: ['recitation'] });
+    for (const userId of [both, recitation]) {
+      await expect(service.approve(TX, ADMIN, { teacherUserId: userId })).resolves.toMatchObject({
+        after: { status: 'approved' },
+        subjectIds: [LAUNCH_SUBJECT_ID],
+      });
+    }
+    expect(store.granted).toEqual([
+      { userId: both, subjectIds: [LAUNCH_SUBJECT_ID] },
+      { userId: recitation, subjectIds: [LAUNCH_SUBJECT_ID] },
+    ]);
+  });
+
+  it('refuses مسار الإجازة alone with every ijazah rejected: none approved', async () => {
+    const userId = store.plant({
+      callRecorded: true,
+      credentials: [{ subject: HAFS, status: 'rejected' }],
+      tracks: ['ijazah_track'],
+    });
+    expect(await refusal(service.approve(TX, ADMIN, { teacherUserId: userId }))).toEqual({
+      code: 'APPROVAL_BLOCKED',
+      details: [{ path: 'approval', code: 'none_approved' }],
+    });
     expect(store.granted).toEqual([]);
   });
 
@@ -305,7 +343,7 @@ describe('approve', () => {
     store.plantOther(userId, 'pending', true);
     await service.approve(TX, ADMIN, { teacherUserId: userId });
     expect(store.held(userId).status).toBe('approved');
-    expect(store.granted).toEqual([{ userId, subjectIds: [HAFS.id] }]);
+    expect(store.granted).toEqual([{ userId, subjectIds: [LAUNCH_SUBJECT_ID, HAFS.id] }]);
   });
 
   it('refuses an application waiting on the applicant', async () => {

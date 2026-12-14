@@ -77,6 +77,9 @@ async function teacherAndSubject(displayName: string) {
 
 const CHAIN = [['رسول الله ﷺ'], ['جبريل', 'أبي بن كعب'], ['زر بن حبيش']] as const;
 
+/** 002:T209 (rule d): حفص عن عاصم of the seeded list (`20261214100000_riwayat`). */
+const HAFS_RIWAYA = '01a1231c-0000-7000-8000-000000000210';
+
 function approval(credentialId: string, adminId: string) {
   return {
     credentialId,
@@ -84,6 +87,7 @@ function approval(credentialId: string, adminId: string) {
     riwaya: 'حفص عن عاصم',
     tariq: null,
     chain: CHAIN,
+    riwayaId: HAFS_RIWAYA,
     adminId,
     at: new Date('2026-10-22T10:00:00Z'),
   };
@@ -193,13 +197,21 @@ describe('approval', () => {
     expect(record).toMatchObject({ status: 'rejected', chain: [] });
   });
 
-  it("answers taken when rule 23's partial unique refuses a second approved credential", async () => {
+  // 002:T209 (rule d; ERD rule 23 as corrected, changelog row 113): no partial unique any more.
+  it('approves a second credential of the teacher, writing its riwaya of the list', async () => {
     const parents = await teacherAndSubject('probe teacher');
     const adminId = await makeAdmin(db);
     await makeCredential(db, { ...parents, status: 'approved', admin: adminId });
     const second = await makeCredential(db, { ...parents });
-    const outcome = await rolledBack((tx) => store.approve(tx, approval(second, adminId)));
-    expect(outcome).toBe('taken');
+    const [outcome, record] = await rolledBack(async (tx) => [
+      await store.approve(tx, approval(second, adminId)),
+      await store.read(tx, second),
+    ]);
+    expect(outcome).toBe('approved');
+    expect(record).toMatchObject({
+      status: 'approved',
+      listedRiwaya: { id: HAFS_RIWAYA, nameAr: 'حفص عن عاصم' },
+    });
   });
 });
 
@@ -329,6 +341,8 @@ describe('the history: one row per decision, raced (T174)', () => {
     holderName: 'عمر بن فاروق',
     riwaya: 'حفص عن عاصم',
     chain: [{ names: ['رسول الله ﷺ'] }, { names: ['جبريل'] }],
+    // 002:T209 (rule d): the riwaya of the list, which a row with none needs at the approval.
+    riwayaId: HAFS_RIWAYA,
   };
 
   it('two approvals at once: one wins, one CONFLICT, one row', async () => {

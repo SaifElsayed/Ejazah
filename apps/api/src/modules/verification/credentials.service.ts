@@ -10,24 +10,51 @@
 // history); the subject becomes the teacher's only on approval. `replaceDocument` takes a new PDF
 // for a credential waiting on one; `documentLink` mints a signed, expiring link to the teacher's own
 // PDF. Another teacher's credential is `NOT_FOUND`: a request names the caller's rows only.
+//
+// 002:T209 (SRS DEC-131; FR-153 as amended; the owner's Q-A1 (a), 2026-12-14): `add` takes an
+// ijazah by its riwaya from the seeded list (`riwayaId`, `VALIDATION_FAILED` `required` or
+// `unknown` otherwise) and one PDF, written on the launch subject; several ijazahs in the same riwaya
+// are taken, up to `teacher_ijazahs_max` held (pending, waiting on a document or approved; a
+// rejected one is history), read at the request after the account's lock, so two adds cannot both
+// pass it; one more is `CONFLICT` `ijazahs_cap`, nothing written. `riwayat` answers the list and
+// the cap the add action hides at. Every credential answers its listed riwaya.
 import type {
   CredentialsAddInput,
+  CredentialsRiwayatOutput,
   CredentialsReplaceDocumentInput,
   CredentialSummary,
 } from '@ijazah/contracts';
 
+import { z } from 'zod';
+
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
+import type { SettingsReader } from '../../platform/settings/settings-reader.js';
+import { LAUNCH_SUBJECT_ID } from '../catalog/index.js';
 import type { CredentialRecord, VerificationStores } from './stores.js';
 import type { DocumentLink, VerificationService } from './verification.service.js';
 
 export interface CredentialsServiceDependencies {
   readonly stores: VerificationStores;
   readonly links: Pick<VerificationService, 'documentLinkFor'>;
+  /** 002:T209: `teacher_ijazahs_max`, read at each request. */
+  readonly settings: SettingsReader;
   readonly now?: () => Date;
 }
 
-/** The statuses that hold a subject: a second credential for it waits on this one. */
+/** 002:T209: the cap's setting and its shape (registry: a whole count of 1 and up). */
+export const IJAZAHS_MAX_SETTING = 'teacher_ijazahs_max';
+const ijazahsMax = z.int().min(1);
+
+/** 002:T209: `teacher_ijazahs_max` at the request. */
+export function ijazahsMaxOf(settings: SettingsReader): Promise<number> {
+  return settings.read(IJAZAHS_MAX_SETTING, ijazahsMax);
+}
+
+const invalidRiwaya = (code: 'required' | 'unknown') =>
+  new DomainError('VALIDATION_FAILED', undefined, { details: [{ path: 'riwayaId', code }] });
+
+/** 002:T209: the statuses an ijazah counts toward the cap in (a rejected one is history). */
 const HOLDING: ReadonlySet<CredentialRecord['status']> = new Set([
   'pending',
   'needs_document',
@@ -53,18 +80,32 @@ function summaryOf(credential: CredentialRecord, sizeBytes: number | undefined):
       : {}),
     ...(noted ? present('note', credential.reviewReason) : {}),
     document: sizeBytes === undefined ? {} : { sizeBytes },
+    ...(credential.listedRiwaya === null ? {} : { listedRiwaya: { ...credential.listedRiwaya } }),
   };
 }
 
 export class CredentialsService {
   readonly #stores: VerificationStores;
   readonly #links: Pick<VerificationService, 'documentLinkFor'>;
+  readonly #settings: SettingsReader;
   readonly #now: () => Date;
 
-  constructor({ stores, links, now = () => new Date() }: CredentialsServiceDependencies) {
+  constructor({ stores, links, settings, now = () => new Date() }: CredentialsServiceDependencies) {
     this.#stores = stores;
     this.#links = links;
+    this.#settings = settings;
     this.#now = now;
+  }
+
+  /** 002:T209: the seeded riwayat list and the cap the add action hides at. */
+  riwayat(): Promise<CredentialsRiwayatOutput> {
+    return this.#stores.run(async (tx) => {
+      const [riwayat, max] = await Promise.all([
+        this.#stores.riwayat(tx),
+        ijazahsMaxOf(this.#settings),
+      ]);
+      return { riwayat, ijazahsMax: max };
+    });
   }
 
   list(userId: string): Promise<CredentialSummary[]> {
@@ -80,27 +121,27 @@ export class CredentialsService {
     });
   }
 
-  add(userId: string, input: CredentialsAddInput): Promise<{ credentialId: string }> {
+  async add(userId: string, input: CredentialsAddInput): Promise<{ credentialId: string }> {
+    const { riwayaId } = input;
+    if (riwayaId === undefined) throw invalidRiwaya('required');
     return this.#stores.run(async (tx) => {
-      const active = await this.#stores.activeSubjectsAmong(tx, [input.subjectId]);
-      if (!active.has(input.subjectId)) {
-        throw new DomainError('VALIDATION_FAILED', undefined, {
-          details: [{ path: 'subjectId', code: 'unknown' }],
-        });
+      // The account's lock first: two adds of one teacher read the held count one after the other.
+      await this.#stores.lockAccount(tx, userId);
+      if (!(await this.#stores.listedRiwayatAmong(tx, [riwayaId])).has(riwayaId)) {
+        throw invalidRiwaya('unknown');
       }
       await this.#owned(tx, userId, input.documentId);
       const credentials = await this.#stores.credentialsOf(tx, userId);
-      const held = credentials.some(
-        ({ subjectId, status }) => subjectId === input.subjectId && HOLDING.has(status),
-      );
-      if (held) {
+      const held = credentials.filter(({ status }) => HOLDING.has(status)).length;
+      if (held >= (await ijazahsMaxOf(this.#settings))) {
         throw new DomainError('CONFLICT', undefined, {
-          details: [{ path: 'subjectId', code: 'credential_exists' }],
+          details: [{ path: 'riwayaId', code: 'ijazahs_cap' }],
         });
       }
       const credentialId = await this.#stores.addCredential(tx, {
         teacherUserId: userId,
-        subjectId: input.subjectId,
+        subjectId: LAUNCH_SUBJECT_ID,
+        riwayaId,
         documentId: input.documentId,
         submittedWithApplication: false,
         createdAt: this.#now(),

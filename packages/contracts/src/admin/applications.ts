@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { accountStatus, identityDocumentType, teacherApplicationStatus } from '../account.js';
 import { subjectSummary } from '../catalog.js';
 import { calendarDate, gender, timeZone } from '../onboarding.js';
+import { packageTrack } from '../packages.js';
 import { credentialStatus } from '../teacher-credentials.js';
 import { adminPage, adminReason, adminSearch } from './admins.js';
 
@@ -132,6 +133,8 @@ export const applicationsGetOutput = applicationsListRow.extend({
   }),
   note: z.string().optional(),
   identityRequest: openIdentityRequest.optional(),
+  /** 002:T209 (Q-A2 (a)): the tracks the applicant chose. */
+  tracks: z.array(packageTrack).optional(),
   /**
    * B42b, T075 of specs/004-sessions (the note under T075, Q-O2 (a)): `ban_restore_window_days`,
    * the days a ban's closing holds its slot (DEC-66, DEC-69), for the panel's `{days}` in an approved

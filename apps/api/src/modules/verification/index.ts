@@ -85,7 +85,7 @@ export interface VerificationServices {
   >;
   readonly credentials: Pick<
     CredentialsService,
-    'list' | 'add' | 'replaceDocument' | 'documentLink'
+    'list' | 'add' | 'replaceDocument' | 'documentLink' | 'riwayat'
   >;
   /** The person's side of an identity request (T068, FR-166). */
   readonly identityVerification: Pick<IdentityVerificationService, 'get' | 'submit'>;
@@ -111,10 +111,12 @@ export function createVerificationServices({
 }: VerificationServiceDependencies): VerificationServices {
   const stores = createVerificationStores(database);
   return {
-    application: new ApplicationService({ stores, idempotency }),
+    application: new ApplicationService({ stores, idempotency, settings }),
     credentials: new CredentialsService({
       stores,
       links: new VerificationService({ storage, cipher, settings }),
+      // 002:T209 (Q-A3): `teacher_ijazahs_max`.
+      settings,
     }),
     identityVerification: new IdentityVerificationService({
       store: createIdentityRequestStore(database),

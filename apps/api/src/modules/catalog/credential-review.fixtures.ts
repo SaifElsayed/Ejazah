@@ -36,6 +36,20 @@ export const OTHER_SUBJECT = {
   nameEn: 'Warsh',
 };
 
+/** 002:T209: two riwayat of the seeded list, and an id on no list. */
+export const HAFS_RIWAYA = {
+  id: '01a1231c-0000-7000-8000-000000000210',
+  nameAr: 'حفص عن عاصم',
+  nameEn: 'Hafs from Asim',
+};
+export const WARSH_RIWAYA = {
+  id: '01a1231c-0000-7000-8000-000000000202',
+  nameAr: 'ورش عن نافع',
+  nameEn: "Warsh from Nafi'",
+};
+export const UNLISTED_RIWAYA = '01a1231c-0000-7000-8000-0000000002ff';
+const RIWAYAT = [HAFS_RIWAYA, WARSH_RIWAYA];
+
 /** Stands in for the call's transaction, which the memory store never reads. */
 export const TX = {} as Transaction;
 
@@ -62,6 +76,8 @@ interface Held {
   reviewReason: string | null;
   reviewedAt: Date | null;
   reviewedByName: string | null;
+  /** 002:T209: the riwaya of the list, null on an old row the administration has not set. */
+  riwayaId: string | null;
 }
 
 function nextId(): string {
@@ -96,6 +112,8 @@ export class MemoryReviewStore implements CredentialReviewStore {
       submittedWithApplication?: boolean;
       createdAt?: Date;
       reviewedAt?: Date | null;
+      /** 002:T209: حفص عن عاصم unless given; null for an old row with none. */
+      riwayaId?: string | null;
     } = {},
   ): string {
     const id = nextId();
@@ -123,6 +141,7 @@ export class MemoryReviewStore implements CredentialReviewStore {
       reviewReason: null,
       reviewedAt: values.reviewedAt ?? null,
       reviewedByName: null,
+      riwayaId: values.riwayaId === undefined ? HAFS_RIWAYA.id : values.riwayaId,
     });
     return id;
   }
@@ -185,7 +204,17 @@ export class MemoryReviewStore implements CredentialReviewStore {
     const row = this.#held.get(credentialId);
     // A deleted teacher's credentials are left out of every read, as `readForReview` does (R-DB-3).
     if (row === undefined || this.#deleted.has(row.teacher.userId)) return null;
-    return structuredClone(row);
+    const listed = RIWAYAT.find(({ id }) => id === row.riwayaId);
+    return { ...structuredClone(row), listedRiwaya: listed === undefined ? null : { ...listed } };
+  }
+
+  /** 002:T209: a riwaya of the list by its id, or null. */
+  async listedRiwaya(
+    _tx: Transaction,
+    riwayaId: string,
+  ): Promise<{ id: string; nameAr: string; nameEn: string } | null> {
+    const listed = RIWAYAT.find(({ id }) => id === riwayaId);
+    return listed === undefined ? null : { ...listed };
   }
 
   /**
@@ -196,24 +225,16 @@ export class MemoryReviewStore implements CredentialReviewStore {
     this.#deletedOnLock.add(userId);
   }
 
-  async hasApproved(_tx: Transaction, teacherUserId: string, subjectId: string): Promise<boolean> {
-    return [...this.#held.values()].some(
-      (row) =>
-        row.teacher.userId === teacherUserId &&
-        row.subject.id === subjectId &&
-        row.status === 'approved',
-    );
-  }
-
   async approve(_tx: Transaction, approval: Approval): Promise<'approved' | 'moved' | 'taken'> {
     this.journal.push(`approve:${approval.credentialId}`);
     const row = this.#held.get(approval.credentialId);
     if (row?.status !== 'pending') return 'moved';
-    if (await this.hasApproved(TX, row.teacher.userId, row.subject.id)) return 'taken';
+    // 002:T209 (ERD rule 23 as corrected, changelog row 113): no uniqueness per subject or riwaya.
     Object.assign(row, {
       status: 'approved',
       holderName: approval.holderName,
       riwaya: approval.riwaya,
+      riwayaId: approval.riwayaId,
       tariq: approval.tariq,
       chain: approval.chain.map((names, index) => ({ position: index + 1, names: [...names] })),
       reviewReason: null,
@@ -253,6 +274,7 @@ export class MemoryReviewStore implements CredentialReviewStore {
       holderName: correction.holderName,
       riwaya: correction.riwaya,
       tariq: correction.tariq,
+      ...(correction.riwayaId === undefined ? {} : { riwayaId: correction.riwayaId }),
       ...(correction.chain === undefined
         ? {}
         : {

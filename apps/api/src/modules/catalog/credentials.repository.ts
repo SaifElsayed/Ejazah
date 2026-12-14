@@ -27,12 +27,20 @@ export interface CredentialRow {
   readonly riwaya: string | null;
   readonly tariq: string | null;
   readonly chain: readonly { readonly position: number; readonly names: readonly string[] }[];
+  /** 002:T209: the riwaya from the seeded list, or null on an old credential not yet linked. */
+  readonly listedRiwaya: {
+    readonly id: string;
+    readonly nameAr: string;
+    readonly nameEn: string;
+  } | null;
 }
 
 /** A credential to write: pending until reviewed. */
 export interface NewCredentialRow {
   readonly teacherUserId: string;
   readonly subjectId: string;
+  /** 002:T209: the riwaya the teacher picked from the seeded list. */
+  readonly riwayaId?: string;
   readonly documentId: string;
   readonly submittedWithApplication: boolean;
   /** The application's submission for a credential sent with it, so the two share one instant. */
@@ -61,6 +69,7 @@ export async function listCredentials(
       riwaya: true,
       tariq: true,
       isnadEntries: { orderBy: { position: 'asc' }, select: { position: true, names: true } },
+      listedRiwaya: { select: { id: true, nameAr: true, nameEn: true } },
     },
   });
   return rows.map(({ isnadEntries, ...row }) => ({ ...row, chain: isnadEntries }));
@@ -231,6 +240,7 @@ export async function credentialsOfTeachers(
       riwaya: true,
       tariq: true,
       isnadEntries: { orderBy: { position: 'asc' }, select: { position: true, names: true } },
+      listedRiwaya: { select: { id: true, nameAr: true, nameEn: true } },
     },
   });
   return rows.map(({ isnadEntries, ...row }) => ({ ...row, chain: isnadEntries }));

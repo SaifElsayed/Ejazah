@@ -17,6 +17,14 @@
 // request for a document asked for and returns the application to the queue, refused while a
 // credential the reviewer asked for is left unreplaced. A banned application is `FORBIDDEN`
 // everywhere: the banned account sees the restricted screen (FR-137), never this one.
+//
+// 002:T209 (SRS DEC-131; FR-150 as amended; the owner's Q-A1 (a), 2026-12-14): the application
+// asks the tracks (`tracks`, one or both, each once; `subjectIds` deprecated and unread) and the
+// ijazahs, each a riwaya of the seeded list and one PDF: at least one with مسار الإجازة
+// (`APPLICATION_INCOMPLETE` otherwise), none with مسار الحفظ alone (`VALIDATION_FAILED`
+// `not_chosen`), up to `teacher_ijazahs_max` (`CONFLICT` `ijazahs_cap`), each written on the
+// launch subject with its riwaya. A riwaya missing (`required`) or not on the list (`unknown`) is
+// `VALIDATION_FAILED` on `credentials`. `get`'s `subjectCount` counts the ijazahs sent.
 import type {
   ApplicationGetOutput,
   ApplicationReapplyInput,
@@ -27,11 +35,16 @@ import type {
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import type { IdempotencyService } from '../../platform/idempotency/idempotency.service.js';
+import type { SettingsReader } from '../../platform/settings/settings-reader.js';
+import { LAUNCH_SUBJECT_ID } from '../catalog/index.js';
+import { ijazahsMaxOf } from './credentials.service.js';
 import type { ApplicationRecord, CredentialRecord, VerificationStores } from './stores.js';
 
 export interface ApplicationServiceDependencies {
   readonly stores: VerificationStores;
   readonly idempotency: Pick<IdempotencyService<Transaction>, 'run'>;
+  /** 002:T209: `teacher_ijazahs_max`, read at each application. */
+  readonly settings: SettingsReader;
   readonly now?: () => Date;
 }
 
@@ -57,11 +70,18 @@ function ofApplication(credential: CredentialRecord, submittedAt: Date): boolean
 export class ApplicationService {
   readonly #stores: VerificationStores;
   readonly #idempotency: Pick<IdempotencyService<Transaction>, 'run'>;
+  readonly #settings: SettingsReader;
   readonly #now: () => Date;
 
-  constructor({ stores, idempotency, now = () => new Date() }: ApplicationServiceDependencies) {
+  constructor({
+    stores,
+    idempotency,
+    settings,
+    now = () => new Date(),
+  }: ApplicationServiceDependencies) {
     this.#stores = stores;
     this.#idempotency = idempotency;
+    this.#settings = settings;
     this.#now = now;
   }
 
@@ -81,12 +101,13 @@ export class ApplicationService {
           : (await this.#stores.credentialsOf(tx, userId)).filter((credential) =>
               ofApplication(credential, submittedAt),
             );
-      const subjects = new Set(credentials.map(({ subjectId }) => subjectId));
+      // 002:T209: the ijazahs sent with the application (one subject for every ijazah now).
+      const sent = credentials.length;
       const noted = status === 'needs_document' || status === 'rejected';
       return {
         status,
         ...(submittedAt === null ? {} : { submittedAt: submittedAt.toISOString() }),
-        ...(subjects.size === 0 ? {} : { subjectCount: subjects.size }),
+        ...(sent === 0 ? {} : { subjectCount: sent }),
         ...(noted && note !== null ? { note } : {}),
         callRecorded: application.callRecorded,
         ...((noted || status === 'approved') && decidedAt !== null
@@ -195,21 +216,26 @@ export class ApplicationService {
     });
   }
 
-  /** What the input alone decides: no subject twice, one PDF per chosen subject, no document twice. */
+  /**
+   * 002:T209: what the input alone decides: the tracks, each once; an ijazah with مسار الإجازة and
+   * none with مسار الحفظ alone; each ijazah naming a riwaya; no document twice.
+   */
   #checkApplication(application: ApplicationReapplyInput): void {
-    const { subjectIds, credentials, identityDocument } = application;
-    if (hasDuplicate(subjectIds)) throw invalid('subjectIds', 'duplicate');
-    const withPdf = credentials.map(({ subjectId }) => subjectId);
-    if (hasDuplicate(withPdf)) throw invalid('credentials', 'duplicate');
-    if (withPdf.some((subjectId) => !subjectIds.includes(subjectId))) {
-      throw invalid('credentials', 'not_chosen');
+    const { tracks, identityDocument } = application;
+    const credentials = application.credentials ?? [];
+    if (tracks === undefined) throw invalid('tracks', 'required');
+    if (hasDuplicate(tracks)) throw invalid('tracks', 'duplicate');
+    const ijazahTrack = tracks.includes('ijazah_track');
+    if (!ijazahTrack && credentials.length > 0) throw invalid('credentials', 'not_chosen');
+    if (credentials.some(({ riwayaId }) => riwayaId === undefined)) {
+      throw invalid('credentials', 'required');
     }
     const documents = [
       identityDocument.documentId,
       ...credentials.map(({ documentId }) => documentId),
     ];
     if (hasDuplicate(documents)) throw invalid('documents', 'duplicate');
-    if (subjectIds.some((subjectId) => !withPdf.includes(subjectId))) {
+    if (ijazahTrack && credentials.length === 0) {
       throw new DomainError('APPLICATION_INCOMPLETE', undefined, {
         details: [{ path: 'credentials', code: 'missing' }],
       });
@@ -224,13 +250,21 @@ export class ApplicationService {
     from: null | 'rejected',
   ): Promise<void> {
     moving(await this.#stores.readApplication(tx, userId), from);
-    const active = await this.#stores.activeSubjectsAmong(tx, application.subjectIds);
-    if (application.subjectIds.some((subjectId) => !active.has(subjectId))) {
-      throw invalid('subjectIds', 'unknown');
+    const credentials = application.credentials ?? [];
+    // Checked by `#checkApplication`: every ijazah names a riwaya.
+    const riwayaIds = credentials.flatMap(({ riwayaId }) => (riwayaId === undefined ? [] : [riwayaId]));
+    const listed = await this.#stores.listedRiwayatAmong(tx, riwayaIds);
+    if (riwayaIds.some((riwayaId) => !listed.has(riwayaId))) {
+      throw invalid('credentials', 'unknown');
+    }
+    if (credentials.length > (await ijazahsMaxOf(this.#settings))) {
+      throw new DomainError('CONFLICT', undefined, {
+        details: [{ path: 'credentials', code: 'ijazahs_cap' }],
+      });
     }
     await this.#ownedOrRefused(tx, userId, [
       application.identityDocument.documentId,
-      ...application.credentials.map(({ documentId }) => documentId),
+      ...credentials.map(({ documentId }) => documentId),
     ]);
 
     const submittedAt = this.#now();
@@ -241,12 +275,15 @@ export class ApplicationService {
       identityDocumentId: application.identityDocument.documentId,
       identityDocumentType: application.identityDocument.type,
       submittedAt,
+      // Checked by `#checkApplication`: present, each once.
+      chosenTracks: application.tracks ?? [],
     });
     if (!opened) throw new DomainError('CONFLICT');
-    for (const { subjectId, documentId } of application.credentials) {
+    for (const { riwayaId, documentId } of credentials) {
       await this.#stores.addCredential(tx, {
         teacherUserId: userId,
-        subjectId,
+        subjectId: LAUNCH_SUBJECT_ID,
+        ...(riwayaId === undefined ? {} : { riwayaId }),
         documentId,
         submittedWithApplication: true,
         createdAt: submittedAt,

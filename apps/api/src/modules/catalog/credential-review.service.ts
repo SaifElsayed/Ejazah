@@ -33,6 +33,14 @@
 // reviewers racing on one credential cannot both move it; the one that lost reads the state again to
 // answer NOT_FOUND or CONFLICT. Each method runs on the administrator kind's transaction (`tx`), so
 // the change and its audit entry commit together.
+//
+// 002:T209 (SRS DEC-131; ERD rule 23 as corrected, changelog row 113; the owner's Q-A3 of
+// 2026-12-14): a second approved ijazah of a teacher, in the same riwaya or another, is approved (no
+// uniqueness per subject or riwaya; the cap is the upload's). The riwaya of the list is the
+// credential's: the approval keeps the uploaded one or sets the one chosen (`riwayaId`), and an old
+// row without one needs it (`VALIDATION_FAILED` `required`); a correction may change it, writing its
+// list name as the transcription's riwaya unless one is typed, so the history holds the riwaya
+// before and after. An id off the list is `VALIDATION_FAILED` `unknown`, nothing written.
 import type {
   adminCredentialCorrection,
   adminCredentialsApproveInput,
@@ -87,6 +95,8 @@ export interface ReviewRecord extends ReviewListRow {
   readonly chain: readonly Generation[];
   readonly reviewReason: string | null;
   readonly reviewedByName: string | null;
+  /** 002:T209: the riwaya of the list; null on an old row not set yet. */
+  readonly listedRiwaya: Subject | null;
 }
 
 /** An approval to write: the transcription and the chain, each generation's names origin first. */
@@ -96,6 +106,8 @@ export interface Approval {
   readonly riwaya: string;
   readonly tariq: string | null;
   readonly chain: readonly (readonly string[])[];
+  /** 002:T209: the riwaya of the list. */
+  readonly riwayaId: string;
   readonly adminId: string;
   readonly at: Date;
 }
@@ -131,6 +143,8 @@ export interface Correction {
   readonly riwaya: string;
   readonly tariq: string | null;
   readonly chain?: readonly (readonly string[])[];
+  /** 002:T209: the riwaya of the list, when corrected. */
+  readonly riwayaId?: string;
   /** Who wrote the corrected chain's generations (`isnad_entries.created_by_admin_id`). */
   readonly adminId: string;
 }
@@ -176,9 +190,9 @@ export interface CredentialReviewStore {
   page(tx: Transaction, filter: ReviewFilter, skip: number, take: number): Promise<ReviewListRow[]>;
   count(tx: Transaction, filter: ReviewFilter): Promise<number>;
   read(tx: Transaction, credentialId: string): Promise<ReviewRecord | null>;
-  /** Whether the teacher holds an approved credential for the subject. */
-  hasApproved(tx: Transaction, teacherUserId: string, subjectId: string): Promise<boolean>;
-  /** Approves a pending credential; `moved` when it was not pending, `taken` when rule 23 refused. */
+  /** 002:T209: a riwaya of the list by its id, or null (catalog's `riwayat`). */
+  listedRiwaya(tx: Transaction, riwayaId: string): Promise<Subject | null>;
+  /** Approves a pending credential; `moved` when it was not pending, `taken` when a unique refused. */
   approve(tx: Transaction, approval: Approval): Promise<'approved' | 'moved' | 'taken'>;
   /** Writes the decision while the credential is in one of `from`; whether it wrote. */
   decide(tx: Transaction, decision: Decision): Promise<boolean>;
@@ -333,6 +347,7 @@ export class CredentialReviewService {
     if (record === null) throw new DomainError('NOT_FOUND');
     return {
       ...listRowOf(record),
+      ...listedOf(record),
       documentId: record.documentId,
       ...(record.holderName === null ? {} : { holderName: record.holderName }),
       ...(record.riwaya === null ? {} : { riwaya: record.riwaya }),
@@ -360,9 +375,9 @@ export class CredentialReviewService {
     const record = await this.#readOrRefuse(tx, input.credentialId);
     await this.#store.lockApplication(tx, record.teacher.userId);
     if (record.status !== 'pending') throw conflict(record.status);
-    if (await this.#store.hasApproved(tx, record.teacher.userId, record.subject.id)) {
-      throw conflict('subject_approved');
-    }
+    const riwayaId = input.riwayaId ?? record.listedRiwaya?.id;
+    if (riwayaId === undefined) throw invalidRiwaya('required');
+    if (input.riwayaId !== undefined) await this.#listedOrRefused(tx, input.riwayaId);
     const chain = input.chain.map(({ names }) => names);
     const at = this.#now();
     const outcome = await this.#store.approve(tx, {
@@ -371,6 +386,7 @@ export class CredentialReviewService {
       riwaya: input.riwaya,
       tariq: input.tariq ?? null,
       chain,
+      riwayaId,
       adminId,
       at,
     });
@@ -465,10 +481,12 @@ export class CredentialReviewService {
     const record = await this.#readOrRefuse(tx, input.credentialId);
     if (record.status !== 'approved') throw conflict(record.status);
     const before = transcriptionOf(record);
+    const listed =
+      input.riwayaId === undefined ? undefined : await this.#listedOrRefused(tx, input.riwayaId);
     const chain = input.chain?.map(({ names }) => names);
     const after: HistoryTranscription = {
       holderName: input.holderName ?? before.holderName,
-      riwaya: input.riwaya ?? before.riwaya,
+      riwaya: input.riwaya ?? listed?.nameAr ?? before.riwaya,
       tariq: input.tariq ?? before.tariq,
       chain: chain === undefined ? before.chain : positioned(chain),
     };
@@ -478,6 +496,7 @@ export class CredentialReviewService {
       riwaya: after.riwaya,
       tariq: after.tariq ?? null,
       ...(chain === undefined ? {} : { chain }),
+      ...(listed === undefined ? {} : { riwayaId: listed.id }),
       adminId,
     });
     if (!written) return this.#refuseMoved(tx, record.id);
@@ -530,6 +549,13 @@ export class CredentialReviewService {
     throw conflict((await this.#readOrRefuse(tx, credentialId)).status);
   }
 
+  /** 002:T209: the riwaya of the list, or `VALIDATION_FAILED` `unknown`. */
+  async #listedOrRefused(tx: Transaction, riwayaId: string): Promise<Subject> {
+    const listed = await this.#store.listedRiwaya(tx, riwayaId);
+    if (listed === null) throw invalidRiwaya('unknown');
+    return listed;
+  }
+
   async #readOrRefuse(tx: Transaction, credentialId: string): Promise<ReviewRecord> {
     const record = await this.#store.read(tx, credentialId);
     if (record === null) throw new DomainError('NOT_FOUND');
@@ -543,7 +569,14 @@ const HISTORY_ACTION = {
   needs_document: 'request_document',
 } as const satisfies Record<Decision['to'], HistoryAction>;
 
-/** CONFLICT naming the state the credential is in, or `subject_approved` for rule 23. */
+/** 002:T209: a riwaya missing or off the list. */
+function invalidRiwaya(code: 'required' | 'unknown'): DomainError {
+  return new DomainError('VALIDATION_FAILED', undefined, {
+    details: [{ path: 'riwayaId', code }],
+  });
+}
+
+/** CONFLICT naming the state the credential is in. */
 function conflict(code: string): DomainError {
   return new DomainError('CONFLICT', undefined, { details: [{ path: 'credentialId', code }] });
 }
@@ -605,4 +638,9 @@ function listRowOf(row: ReviewListRow): z.input<typeof adminCredentialsListOutpu
     status: row.status,
     ...(row.reviewedAt === null ? {} : { reviewedAt: row.reviewedAt.toISOString() }),
   };
+}
+
+/** 002:T209: the riwaya of the list, when the record has one. */
+function listedOf(record: ReviewRecord): { listedRiwaya?: Subject } {
+  return record.listedRiwaya === null ? {} : { listedRiwaya: { ...record.listedRiwaya } };
 }

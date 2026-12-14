@@ -15,7 +15,6 @@ import {
   approveCredential,
   correctCredential,
   decideCredential,
-  hasApprovedCredential,
   lockCredential,
   readForReview,
   reviewCount,
@@ -27,6 +26,7 @@ import {
   type OpenRequestsRefreeze,
 } from './credential-review.service.js';
 import { credentialHistory } from './credentials-history.repository.js';
+import { listedRiwayaById } from './riwayat.repository.js';
 import { foldedTexts } from '../../platform/db/folded-name.js';
 import {
   accountTimezone,
@@ -121,7 +121,8 @@ export const credentialReviewStore: CredentialReviewStore = {
   page: reviewPage,
   count: reviewCount,
   read: readForReview,
-  hasApproved: hasApprovedCredential,
+  // 002:T209: the riwaya of the list the approval and the correction name.
+  listedRiwaya: listedRiwayaById,
   approve: approveCredential,
   decide: decideCredential,
   correct: correctCredential,
@@ -410,6 +411,10 @@ export {
   revokeSubjects,
 } from './credentials.repository.js';
 export { activeSubjectsAmong } from './subjects.repository.js';
+// 002:T209 (the owner's Q-A3, 2026-12-14): the seeded riwayat list, and the launch subject a new
+// ijazah and a new package are written on (Q-A1 (a)).
+export { listedRiwayatAmong, listRiwayat } from './riwayat.repository.js';
+export { LAUNCH_SUBJECT_ID } from './packages.service.js';
 /** Subjects by id, active or not, with both names: an enrollment's snapshot subject (T037, FR-358). */
 export { subjectSummariesOf } from './subjects.repository.js';
 
