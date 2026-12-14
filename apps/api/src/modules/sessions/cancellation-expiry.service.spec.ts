@@ -9,6 +9,11 @@
 // before the conditional update to `expired` and the one `cancellation_expired` row. What the
 // database writes, the double-run and «no request pending after its start» are
 // tests/sessions/expire-cancellation-requests.spec.ts'.
+//
+// 004:T090 (SRS DEC-132; FR-458 as amended): a request lapses `move_request_notice_hours` (12 here)
+// before the earlier of its session's time and its new time, so the cases above run at the lapse,
+// 12 hours before the session (the due requests read by the clock plus the notice), and the cases
+// at the end read a lapse with an earlier and with a later new time.
 import { Writable } from 'node:stream';
 
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -16,6 +21,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { Transactions } from '../../platform/db/transaction.repository.js';
 import { createLogger, type Logger } from '../../platform/logging/logger.js';
+import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import {
   type CancellationExpiry,
   type CancellationExpiryStore,
@@ -23,6 +29,8 @@ import {
   type DueRequest,
   type RequestToExpire,
 } from './cancellation-expiry.service.js';
+import type { RequestedTime } from './cancellation.repository.js';
+import { requestedStartOf } from './cancellation.service.js';
 import type { SessionEventRecord } from './session-events.repository.js';
 
 const ENROLLMENT = '0199d0a0-0000-7000-8000-00000000e001';
@@ -31,6 +39,23 @@ const SESSION_B = '0199d0a0-0000-7000-8000-00000000a002';
 const REQUEST_A = '0199d0a0-0000-7000-8000-00000000d001';
 const REQUEST_B = '0199d0a0-0000-7000-8000-00000000d002';
 const STARTS = new Date('2026-11-08T15:00:00.000Z');
+/** 004:T090: `move_request_notice_hours`. */
+const NOTICE_HOURS = 12;
+/** 004:T090: the lapse of a request with no new time or a later one, 12 hours before the session. */
+const LAPSE = new Date('2026-11-08T03:00:00.000Z');
+const settings: SettingsReader = {
+  read: async (key, schema) => {
+    if (key !== 'move_request_notice_hours') throw new Error(`unexpected setting ${key}`);
+    return schema.parse(NOTICE_HOURS);
+  },
+};
+/** 004:T090: a new time, Cairo's local clock (UTC+2 in November). */
+const requestedAt = (localDate: string, startTimeLocal: string): RequestedTime => ({
+  makeupTimeId: '0199d0a0-0000-7000-8000-00000000f001',
+  localDate: localDate as RequestedTime['localDate'],
+  startTimeLocal: startTimeLocal as RequestedTime['startTimeLocal'],
+  timezone: 'Africa/Cairo',
+});
 
 let trace: string[];
 let requests: Map<string, RequestToExpire>;
@@ -61,16 +86,26 @@ const transactions: Transactions = {
 const due = (id: string): DueRequest => {
   const found = requests.get(id);
   if (found === undefined) throw new Error(`no request ${id}`);
-  return { id, sessionId: found.sessionId, enrollmentId: found.enrollmentId };
+  return {
+    id,
+    sessionId: found.sessionId,
+    enrollmentId: found.enrollmentId,
+    startsAt: found.startsAt,
+    requested: found.requested,
+  };
 };
 
 const store: CancellationExpiryStore = {
   dueForExpiry: async (_tx, at, after, limit) => {
     trace.push(`read due at ${at.toISOString()} after ${after ?? '-'}`);
     return [...requests.values()]
+      // The query's superset: the earlier of the two times by `at`, the clock plus the notice.
       .filter(
-        ({ id, status, startsAt }) =>
-          status === 'pending' && startsAt <= at && (after === undefined || id > after),
+        ({ id, status, startsAt, requested }) =>
+          status === 'pending' &&
+          Math.min(startsAt.getTime(), requestedStartOf(requested)?.getTime() ?? Infinity) <=
+            at.getTime() &&
+          (after === undefined || id > after),
       )
       .sort((a, b) => a.id.localeCompare(b.id))
       .slice(0, limit)
@@ -118,13 +153,14 @@ beforeEach(() => {
         enrollmentId: ENROLLMENT,
         status: 'pending',
         startsAt: STARTS,
+        requested: null,
       },
     ],
   ]);
   events = [];
   failOn = undefined;
   underLock = undefined;
-  now = STARTS;
+  now = LAPSE;
   lines = [];
   reported = [];
   log = createLogger({
@@ -139,6 +175,7 @@ beforeEach(() => {
   expiry = createCancellationExpiry({
     transactions,
     enrollments,
+    settings,
     log,
     pageSize: 2,
     report: (error) => reported.push(error),
@@ -158,7 +195,7 @@ const written = () =>
   });
 
 describe('expire-cancellation-requests: the expiry (FR-458, SC-411)', () => {
-  it('expires a pending request at its session’s start, under kernel.md’s row, with one cancellation_expired row', async () => {
+  it('expires a pending request at its lapse, 12 hours before its session’s start, under kernel.md’s row, with one cancellation_expired row', async () => {
     expect(await expiry.expireStarted()).toEqual({ expired: [REQUEST_A], failed: [] });
     expect(requests.get(REQUEST_A)?.status).toBe('expired');
     expect(events).toEqual([
@@ -200,8 +237,8 @@ describe('expire-cancellation-requests: the expiry (FR-458, SC-411)', () => {
     ]);
   });
 
-  it('leaves a request whose session has not started, one millisecond before it', async () => {
-    now = new Date('2026-11-08T14:59:59.999Z');
+  it('leaves a request not yet lapsed, one millisecond before its lapse', async () => {
+    now = new Date('2026-11-08T02:59:59.999Z');
     expect(await expiry.expireStarted()).toEqual({ expired: [], failed: [] });
     expect(requests.get(REQUEST_A)?.status).toBe('pending');
     expect(events).toEqual([]);
@@ -241,6 +278,7 @@ describe('expire-cancellation-requests: the expiry (FR-458, SC-411)', () => {
         enrollmentId: ENROLLMENT,
         status: 'pending',
         startsAt: STARTS,
+        requested: null,
       });
     }
     expect((await expiry.expireStarted()).expired).toEqual([REQUEST_A, REQUEST_B, third]);
@@ -257,6 +295,7 @@ describe('expire-cancellation-requests: the expiry (FR-458, SC-411)', () => {
       enrollmentId: ENROLLMENT,
       status: 'pending',
       startsAt: STARTS,
+      requested: null,
     });
     failOn = REQUEST_A;
     expect(await expiry.expireStarted()).toEqual({ expired: [REQUEST_B], failed: [REQUEST_A] });
@@ -276,5 +315,37 @@ describe('expire-cancellation-requests: the expiry (FR-458, SC-411)', () => {
     await expiry.expireStarted();
     expect(await expiry.expireStarted()).toEqual({ expired: [], failed: [] });
     expect(events).toHaveLength(1);
+  });
+
+  // 004:T090: the lapse with an earlier and with a later new time.
+  it('expires a request whose earlier new time is 12 hours on, its session a day later', async () => {
+    // Sat 11/07 17:00 Cairo = 15:00Z, a day before the session; it lapses at 11/07 03:00Z.
+    requests.set(REQUEST_A, {
+      ...(requests.get(REQUEST_A) as RequestToExpire),
+      requested: requestedAt('2026-11-07', '17:00:00'),
+    });
+    now = new Date('2026-11-07T03:00:00.000Z');
+    expect(await expiry.expireStarted()).toEqual({ expired: [REQUEST_A], failed: [] });
+  });
+
+  it('leaves that request one millisecond before its lapse', async () => {
+    requests.set(REQUEST_A, {
+      ...(requests.get(REQUEST_A) as RequestToExpire),
+      requested: requestedAt('2026-11-07', '17:00:00'),
+    });
+    now = new Date('2026-11-07T02:59:59.999Z');
+    expect(await expiry.expireStarted()).toEqual({ expired: [], failed: [] });
+    expect(requests.get(REQUEST_A)?.status).toBe('pending');
+  });
+
+  it('lapses a request with a later new time 12 hours before its session, not its new time', async () => {
+    requests.set(REQUEST_A, {
+      ...(requests.get(REQUEST_A) as RequestToExpire),
+      requested: requestedAt('2026-11-10', '17:00:00'),
+    });
+    now = new Date('2026-11-08T02:59:59.999Z');
+    expect(await expiry.expireStarted()).toEqual({ expired: [], failed: [] });
+    now = LAPSE;
+    expect(await expiry.expireStarted()).toEqual({ expired: [REQUEST_A], failed: [] });
   });
 });

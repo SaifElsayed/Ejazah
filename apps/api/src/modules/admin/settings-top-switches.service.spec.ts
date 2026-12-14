@@ -76,6 +76,10 @@ const TOP = [
   // R1 T205 as amended (the reviewer's refinements (2); the owner's rule of one switch per feature at
   // the top of the settings): the Terms notice mail.
   'terms_notice_mail_enabled',
+  // 004:T090 (R3; SRS §3.14, DEC-132): the move request.
+  'move_request_enabled',
+  'postponement_enabled',
+  'makeup_end_placement_enabled',
 ] as const;
 
 async function refusalOf(call: Promise<unknown>): Promise<DomainError> {

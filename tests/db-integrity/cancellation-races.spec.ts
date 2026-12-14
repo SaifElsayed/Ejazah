@@ -26,6 +26,15 @@
 // `worker.ts` give them, wrapped only to stop at those points; the sweep's global read is narrowed to
 // this file's requests, so it expires no other spec's row.
 //
+// 004:T090 (R3; SRS DEC-132): the request is the move request. The worlds start two days ahead,
+// past its 12-hour notice, and the teacher has make-up-only times, the student's request naming the
+// first free one (`move-times.ts`). A request lapses 12 hours before the earlier of its session's
+// and its new time, and the sweep expires it from then, so T022's line races the lapse, not the
+// start: the teacher's request (no new time) on a session 12 hours and seconds ahead, accepted by
+// the student naming a time, the acceptance booking the make-up (`makeup_booked`) in place of
+// T028's offer. K3's line is staged 12 hours ahead, no longer in the early-join lead, which a
+// pending request never reaches now; the two paths take the same locks.
+//
 // The rows are committed, each probe with a world of its own; every connection is the application
 // role.
 // @module-tag database (T124: skipped unless IJAZAH_DB_SPECS=1)
@@ -35,7 +44,7 @@ import type { AddressInfo } from 'node:net';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { addMinutes, addSeconds } from '../../packages/time/src/index.js';
+import { addHours, addMinutes, addSeconds } from '../../packages/time/src/index.js';
 import { createEnrollmentSide } from '../../apps/api/src/modules/booking/index.js';
 import {
   type CancellationExpiryStore,
@@ -84,6 +93,7 @@ import {
   makeOffer,
   makeUser,
 } from './harness';
+import { firstFreeMoveTime, giveMakeupTimes, MOVE_REQUEST_SEEDED } from './move-times';
 
 // 005:T016 (rule d): the payment and cancellation pushes' port, which records nothing here.
 const NO_PUSH = { record: async () => undefined };
@@ -106,7 +116,11 @@ const SEEDED: Record<string, unknown> = {
   // T028 (B38): an acceptance offers the make-up it owes, reading the choice and answer windows.
   makeup_choice_window_days: 7,
   makeup_counter_answer_hours: 72,
+  // 004:T090: the move request's notice, lead, week and switch.
+  ...MOVE_REQUEST_SEEDED,
 };
+/** The notice in seconds: a session starting this much after now plus `n` lapses `n` from now. */
+const NOTICE_SECONDS = MOVE_REQUEST_SEEDED.move_request_notice_hours * 60 * 60;
 const settings: SettingsReader = { read: async (key, schema) => schema.parse(SEEDED[key]) };
 const log = createLogger({ level: 'fatal', destination: { write: () => undefined } });
 const OPTIONS = { maxWait: 5_000, timeout: 20_000 };
@@ -235,6 +249,8 @@ function sweep() {
     enrollments: {
       lockEnrollments: stopping('sweep', 'enrollments', side.lockEnrollments),
     },
+    // 004:T090: the notice the lapse is read from.
+    settings,
     log: { info: () => undefined, error: () => undefined } as unknown as Parameters<
       typeof createCancellationExpiry
     >[0]['log'],
@@ -317,7 +333,7 @@ afterAll(async () => {
  * A male student and an approved male teacher with a confirmed enrollment and one scheduled
  * session of an hour starting `startsInSeconds` from now, and an administrator.
  */
-async function world(startsInSeconds = 3 * 60 * 60) {
+async function world(startsInSeconds = 2 * 24 * 60 * 60) {
   own.clear();
   const offer = await makeOffer(db);
   await insertRow(db, 'user_roles', {
@@ -355,6 +371,7 @@ async function world(startsInSeconds = 3 * 60 * 60) {
     status: 'scheduled',
   });
   const adminId = await makeAdmin(db);
+  await giveMakeupTimes(db, offer.teacherId);
   return { sessionId, studentId, teacherId: offer.teacherId, startsAt, adminId };
 }
 
@@ -370,16 +387,32 @@ async function requested(w: World, userId: string): Promise<string> {
 // T066: the request's after-commit list, which these probes do not read.
 const noLive: LivePublisher = { afterCommit: () => undefined };
 
-const ask = (w: World, userId: string) =>
-  services.cancellation.request(
+type Named = { readonly makeupTimeId: string; readonly localDate: string };
+
+/** The student's pick: the first free make-up time, as the input names it. */
+const pickFor = (w: World): Promise<Named> =>
+  firstFreeMoveTime(services, w.studentId, w.sessionId).then(({ makeupTimeId, localDate }) => ({
+    makeupTimeId,
+    localDate,
+  }));
+
+/**
+ * A request by `userId`: the student's names `time`, the first free one unless given (picked on
+ * a transaction of its own, so a race picks it before it starts); the teacher's none.
+ */
+async function ask(w: World, userId: string, time?: Named) {
+  const picked = userId === w.studentId ? (time ?? (await pickFor(w))) : {};
+  return services.cancellation.request(
     { userId },
-    { sessionId: w.sessionId, reason: 'سفر طارئ', idempotencyKey: `probe-${randomUUID()}` },
+    { sessionId: w.sessionId, ...picked, idempotencyKey: `probe-${randomUUID()}` },
     log,
     noLive,
   );
+}
 
-const answer = (userId: string, requestId: string, accept: boolean) =>
-  services.cancellation.answer({ userId }, { requestId, accept }, log, noLive);
+/** An answer; the student accepting the teacher's request names `time`. */
+const answer = (userId: string, requestId: string, accept: boolean, time?: Named) =>
+  services.cancellation.answer({ userId }, { requestId, accept, ...time }, log, noLive);
 
 /** Resolves once backend `pid` waits on a lock; fails after about four seconds. */
 async function seenWaiting(pid: number): Promise<void> {
@@ -394,12 +427,16 @@ async function seenWaiting(pid: number): Promise<void> {
   throw new Error(`backend ${String(pid)} never waited on a lock`);
 }
 
-/** Resolves once the session's start has passed by the database's clock. */
-async function startPassed(w: World): Promise<void> {
+/**
+ * Resolves once the teacher's request has lapsed by the database's clock: 12 hours before the
+ * session's start (004:T090).
+ */
+async function lapsePassed(w: World): Promise<void> {
+  const lapsesAt = new Date(addHours(w.startsAt, -MOVE_REQUEST_SEEDED.move_request_notice_hours));
   for (;;) {
     const { rows } = await db.query<{ started: boolean }>(
       'SELECT clock_timestamp() >= $1::timestamptz AS started',
-      [w.startsAt.toISOString()],
+      [lapsesAt.toISOString()],
     );
     if (rows[0]?.started === true) return;
     await new Promise((resolve) => setTimeout(resolve, 100));
@@ -544,9 +581,10 @@ describe.each(stagingsOver(['enrollments', 'sessions']))(
   (staging) => {
     it('the request first: the cancellation waits, both commit, the request then reads as over', async () => {
       const w = await world();
+      const pick = await pickFor(w);
       const [asked, cancelled] = await race(
         staging,
-        { path: 'participant', run: () => ask(w, w.studentId) },
+        { path: 'participant', run: () => ask(w, w.studentId, pick) },
         { path: 'admin', run: () => cancelAsAdmin(w.adminId, w.sessionId) },
       );
       expect([codeOf(asked), codeOf(cancelled)]).toEqual(['answered', 'answered']);
@@ -562,10 +600,11 @@ describe.each(stagingsOver(['enrollments', 'sessions']))(
 
     it('the cancellation first: the request waits and is refused SESSION_NOT_SCHEDULED, writing nothing', async () => {
       const w = await world();
+      const pick = await pickFor(w);
       const [cancelled, asked] = await race(
         staging,
         { path: 'admin', run: () => cancelAsAdmin(w.adminId, w.sessionId) },
-        { path: 'participant', run: () => ask(w, w.studentId) },
+        { path: 'participant', run: () => ask(w, w.studentId, pick) },
       );
       expect([codeOf(cancelled), codeOf(asked)]).toEqual(['answered', 'SESSION_NOT_SCHEDULED']);
       expect(await outcomeOf(w.sessionId)).toEqual({
@@ -615,25 +654,25 @@ describe.each(stagingsOver(['enrollments', 'sessions']))(
 describe.each(stagingsOver(['enrollments', 'sessions', 'requests']))(
   'the sweep’s expiry raced against «cancellation accepted» (T022 × T021), the first held $name',
   (staging) => {
-    // Held before its commit, the acceptance has decided before the start, so it stands and the
-    // sweep changes nothing. Held between its locks, it decides after the start, read under the
-    // locks, so it is refused and the sweep, waiting on it, expires the request (SC-411).
+    // Held before its commit, the acceptance has decided before the lapse, so it stands and the
+    // sweep changes nothing. Held between its locks, it decides after the lapse, read under the
+    // locks, so it is refused and the sweep, waiting on it, expires the request (SC-411; 004:T090).
     const decided =
       staging === BEFORE_COMMIT
         ? {
-            when: 'before the start: the acceptance stands and the sweep changes nothing',
+            when: 'before the lapse: the acceptance stands and the sweep changes nothing',
             accepted: 'answered',
             expired: (_requestId: string): string[] => [],
             outcome: {
               session: 'cancelled_by_agreement',
               requests: ['accepted'],
-              // T028 (B38): the acceptance offers the make-up it owes in its transaction.
-              events: ['cancellation_requested', 'cancellation_accepted', 'remedy_offered'],
+              // 004:T090: the acceptance books the make-up on the student's pick in its transaction.
+              events: ['cancellation_requested', 'makeup_booked', 'cancellation_accepted'],
               participants: [],
             },
           }
         : {
-            when: 'after the start: the acceptance is refused CANCELLATION_EXPIRED and the sweep expires the request',
+            when: 'after the lapse: the acceptance is refused CANCELLATION_EXPIRED and the sweep expires the request',
             accepted: 'CANCELLATION_EXPIRED',
             expired: (requestId: string): string[] => [requestId],
             outcome: {
@@ -644,15 +683,16 @@ describe.each(stagingsOver(['enrollments', 'sessions', 'requests']))(
             },
           };
 
-    it(`the acceptance first, the start passing while it is held: the sweep waits, the acceptance decided ${decided.when}`, async () => {
-      const w = await world(4);
-      const requestId = await requested(w, w.studentId);
+    it(`the acceptance first, the lapse passing while it is held: the sweep waits, the acceptance decided ${decided.when}`, async () => {
+      const w = await world(NOTICE_SECONDS + 4);
+      const requestId = await requested(w, w.teacherId);
+      const pick = await pickFor(w);
       const hold = staging.hold('participant');
-      const accepting = answer(w.teacherId, requestId, true);
+      const accepting = answer(w.studentId, requestId, true, pick);
       let sweeping: ReturnType<typeof sweep> | undefined;
       try {
         await Promise.race([hold.held, accepting]);
-        await startPassed(w);
+        await lapsePassed(w);
         const began = beganOf('sweep');
         sweeping = sweep();
         await seenWaiting(await began);
@@ -670,14 +710,15 @@ describe.each(stagingsOver(['enrollments', 'sessions', 'requests']))(
       expect(await outcomeOf(w.sessionId)).toEqual(decided.outcome);
     }, 20_000);
 
-    it('the sweep first, after the start: the acceptance waits and is refused CANCELLATION_EXPIRED', async () => {
-      const w = await world(3);
-      const requestId = await requested(w, w.studentId);
-      await startPassed(w);
+    it('the sweep first, after the lapse: the acceptance waits and is refused CANCELLATION_EXPIRED', async () => {
+      const w = await world(NOTICE_SECONDS + 3);
+      const requestId = await requested(w, w.teacherId);
+      const pick = await pickFor(w);
+      await lapsePassed(w);
       const [swept, accepted] = await race(
         staging,
         { path: 'sweep', run: () => sweep() },
-        { path: 'participant', run: () => answer(w.teacherId, requestId, true) },
+        { path: 'participant', run: () => answer(w.studentId, requestId, true, pick) },
       );
       expect(swept).toEqual({ status: 'fulfilled', value: { expired: [requestId], failed: [] } });
       expect(codeOf(accepted)).toBe('CANCELLATION_EXPIRED');
@@ -694,11 +735,11 @@ describe.each(stagingsOver(['enrollments', 'sessions', 'requests']))(
 // The webhook locks the participant's account `FOR KEY SHARE` before its insert, which only
 // key-shares the session (`video-webhook.controller.ts`), so the decline is held between its locks
 // just after the accounts, before it takes the session `FOR UPDATE`.
-describe('a participant’s leave raced against a decline during the early-join lead (the note under T021, K3)', () => {
+describe('a participant’s leave raced against a decline (the note under T021, K3; 004:T090: 12 hours ahead)', () => {
   it.each(stagingsOver(['accounts']))(
     'the decline first, held $name: the webhook waits on the account, and both commit',
     async (staging) => {
-      const w = await world(10 * 60);
+      const w = await world(NOTICE_SECONDS + 10 * 60);
       const requestId = await requested(w, w.teacherId);
       const left = stand.left(w.sessionId, w.studentId, { at: new Date() });
       const [declined, delivered] = await race(
@@ -718,7 +759,7 @@ describe('a participant’s leave raced against a decline during the early-join 
   );
 
   it('the webhook first, held before its commit: the decline waits on the account, and both commit', async () => {
-    const w = await world(10 * 60);
+    const w = await world(NOTICE_SECONDS + 10 * 60);
     const requestId = await requested(w, w.teacherId);
     const left = stand.left(w.sessionId, w.studentId, { at: new Date() });
     const [delivered, declined] = await race(

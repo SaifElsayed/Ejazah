@@ -117,6 +117,8 @@ const joined = {
 
 // T021.
 const REQUEST = '0199d0a0-0000-7000-8000-00000000d0c1';
+/** 004:T090: a make-up-only time a move request names. */
+const MOVE_TIME = '0199d0a0-0000-7000-8000-00000000f0a1';
 const KEY = 'cancel-key-0199d0a0-0001';
 const requested = {
   requestId: REQUEST,
@@ -170,6 +172,12 @@ const sessions: SessionsServices = {
       calls.push(['request', caller, input]);
       if (input.sessionId !== SESSION) throw new DomainError('NOT_FOUND');
       return { ...requested, reason: input.reason, requestedByUserId: CALLER } as never;
+    },
+    // 004:T090.
+    moveOptions: async (caller, input) => {
+      calls.push(['moveOptions', caller, input]);
+      if (input.sessionId !== SESSION) throw new DomainError('NOT_FOUND');
+      return { available: true, options: [], noticeHours: 12, perWeek: 1 };
     },
     answer: async (caller, input) => {
       calls.push(['answer', caller, input]);
@@ -1373,6 +1381,7 @@ describe("'sessions.cancellation': the request's live list (T066)", () => {
           if (fails) throw new DomainError('CANCELLATION_EXPIRED');
           return requested as never;
         },
+        moveOptions: async () => ({ available: false, options: [], noticeHours: 12, perWeek: 1 }),
         answer: async (caller, input, _log, live) => {
           calls.push(['answer', caller, input]);
           live.afterCommit([caller.userId], EVENT);
@@ -1658,5 +1667,104 @@ describe("'sessions.complaint.decision' (R3 T095)", () => {
       caller: 'participant',
     });
     expect(typeOf('sessions.complaint.decision')).toBe('query');
+  });
+});
+
+// 004:T090 of specs/004-sessions (SRS DEC-132; FR-456 and FR-515 as amended): `sessions.cancellation
+// .moveOptions`, a read of the participant kind, and the new time the request and the answer carry.
+describe("'sessions.cancellation.moveOptions' (004:T090)", () => {
+  it('refuses an anonymous caller UNAUTHENTICATED and a restricted account ACCOUNT_RESTRICTED before the service', async () => {
+    await expect(
+      callerAs(null).sessions.cancellation.moveOptions({ sessionId: SESSION }),
+    ).rejects.toEqual(refused('UNAUTHENTICATED'));
+    for (const who of ['suspended student', 'banned teacher'] as const) {
+      await expect(
+        callerAs(sessionOf(who)).sessions.cancellation.moveOptions({ sessionId: SESSION }),
+      ).rejects.toEqual(refused('ACCOUNT_RESTRICTED'));
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it("hands the service the caller's own account and the session only, and answers the output parsed", async () => {
+    const answered = await callerAs(sessionOf('teacher')).sessions.cancellation.moveOptions({
+      sessionId: SESSION,
+      userId: OTHER,
+    } as never);
+    expect(answered).toEqual({ available: true, options: [], noticeHours: 12, perWeek: 1 });
+    expect(calls).toEqual([['moveOptions', { userId: CALLER }, { sessionId: SESSION }]]);
+  });
+
+  it("answers the service's NOT_FOUND with no field", async () => {
+    const thrown: unknown = await callerAs(sessionOf('student'))
+      .sessions.cancellation.moveOptions({ sessionId: OTHER })
+      .catch((error: unknown) => error);
+    const { status, body } = toErrorShape(thrown as Parameters<typeof toErrorShape>[0]);
+    expect(status).toBe(404);
+    expect(Object.keys(body).sort()).toEqual(['code', 'message']);
+  });
+
+  it('is a query stamped with the participant kind', () => {
+    expect(metaOf('sessions.cancellation.moveOptions')).toEqual({
+      surface: 'app',
+      caller: 'participant',
+    });
+    const procedure = (
+      surfaceRouter._def.procedures as unknown as Record<string, { _def: { type: string } }>
+    )['sessions.cancellation.moveOptions'];
+    expect(procedure?._def.type).toBe('query');
+  });
+
+  it('hands the request and the answer the new time, the reason now optional', async () => {
+    const caller = callerAs(sessionOf('student'));
+    await caller.sessions.cancellation.request({
+      sessionId: SESSION,
+      makeupTimeId: MOVE_TIME,
+      localDate: '2026-11-10',
+      idempotencyKey: KEY,
+    });
+    await caller.sessions.cancellation.answer({
+      requestId: REQUEST,
+      accept: true,
+      makeupTimeId: MOVE_TIME,
+      localDate: '2026-11-10',
+    });
+    expect(calls).toEqual([
+      [
+        'request',
+        { userId: CALLER },
+        {
+          sessionId: SESSION,
+          makeupTimeId: MOVE_TIME,
+          localDate: '2026-11-10',
+          idempotencyKey: KEY,
+        },
+      ],
+      [
+        'answer',
+        { userId: CALLER },
+        { requestId: REQUEST, accept: true, makeupTimeId: MOVE_TIME, localDate: '2026-11-10' },
+      ],
+    ]);
+  });
+
+  it('refuses a malformed new time VALIDATION_FAILED before the service', async () => {
+    const caller = callerAs(sessionOf('student'));
+    for (const input of [
+      {
+        sessionId: SESSION,
+        makeupTimeId: 'not-an-id',
+        localDate: '2026-11-10',
+        idempotencyKey: KEY,
+      },
+      { sessionId: SESSION, makeupTimeId: MOVE_TIME, localDate: '10/11/2026', idempotencyKey: KEY },
+    ]) {
+      const thrown: unknown = await caller.sessions.cancellation
+        .request(input as never)
+        .catch((error: unknown) => error);
+      expect(toErrorShape(thrown as Parameters<typeof toErrorShape>[0]).body.code).toBe(
+        'VALIDATION_FAILED',
+      );
+    }
+    expect(calls).toEqual([]);
   });
 });

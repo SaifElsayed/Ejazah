@@ -70,6 +70,8 @@ const SETTINGS: Readonly<Record<string, number>> = {
   // 003:T130 (rule d): the make-up-only times every offer now reads, as seeded.
   makeup_times_minimum: 2,
   makeup_time_horizon_days: 14,
+  // 004:T091 (rule d): the placement at the package's end on, so today's proposals stand.
+  makeup_end_placement_enabled: 1,
   slot_release_buffer_weeks: 0,
   admin_list_page_size: 50,
 };

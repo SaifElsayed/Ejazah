@@ -474,7 +474,8 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     'days',
     'sessions',
     'Make-up choice window (days)',
-    7,
+    // 004:T091 (R3; SRS §3.14 as amended 2026-12-12, DEC-132, Q3 (a)): was 7.
+    3,
   ),
   otp_code_ttl_minutes: whole(
     positiveWhole,
@@ -1439,6 +1440,67 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     'Minimum app build admitted (build number)',
     0,
     { min: 0 },
+  ),
+  // 004:T090 (R3; SRS §3.14's rows of 2026-12-12 and 2026-12-13, DEC-132; FR-CANCEL-1, FR-CANCEL-4):
+  // the move request's notice and lapse, its earliest earlier time, its weekly count, and its switch,
+  // on (157 → 161).
+  move_request_notice_hours: whole(
+    positiveWhole,
+    'hours',
+    'sessions',
+    'Move request: hours before the session it may be sent, at the latest, and before the earlier of its two times it lapses (hours)',
+    12,
+  ),
+  move_request_earliest_lead_hours: whole(
+    positiveWhole,
+    'hours',
+    'sessions',
+    'Move request: hours after the request before an earlier new time may start (hours)',
+    24,
+  ),
+  move_requests_per_week: whole(
+    positiveWhole,
+    'count',
+    'sessions',
+    'Move requests per party per Enrollment per week (count; counted when sent, a refused one included)',
+    1,
+  ),
+  move_request_enabled: whole(
+    programmeEnabled,
+    'count',
+    'sessions',
+    'Move request turned on (off: «حلقة واحدة فقط» is hidden and the server refuses a new move request; requests already sent go on)',
+    1,
+    { min: 0, max: PROGRAMME_ENABLED_MAX },
+  ),
+  // 003:T138 (R3; SRS §3.14, DEC-132; FR-418): the postponement without consent, a top switch, off.
+  postponement_enabled: whole(
+    programmeEnabled,
+    'count',
+    'sessions',
+    'Postponement without consent turned on (off: the action is hidden and the server refuses a new postponement; those made continue)',
+    0,
+    { min: 0, max: PROGRAMME_ENABLED_MAX },
+  ),
+  // 004:T091 (R3; SRS DEC-111's fallback, DEC-132; R6, R7 (a)): the placement at the package's end,
+  // a top switch, off.
+  makeup_end_placement_enabled: whole(
+    programmeEnabled,
+    'count',
+    'sessions',
+    "Make-up placement at the package's end turned on (off: no proposal; the nearest free make-up time is offered, past the horizon if needed)",
+    0,
+    { min: 0, max: PROGRAMME_ENABLED_MAX },
+  ),
+  // 004:T091 (R3, the owner's B4 (a) of 2026-12-14): how far past the horizon the nearest free
+  // make-up-only time is read while the placement at the package's end is off.
+  makeup_past_horizon_days: whole(
+    makeupTimeHorizonDays,
+    'days',
+    'sessions',
+    "Make-up-only times: the days read past the horizon for the nearest free one while the make-up at the package's end is off (days, 1 to 28)",
+    14,
+    { max: MAKEUP_TIME_HORIZON_DAYS_MAX },
   ),
 };
 

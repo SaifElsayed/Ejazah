@@ -66,11 +66,69 @@ import {
   // T082.
   sessionsEndEnrollmentInput,
   sessionsEndEnrollmentOutput,
+  // 004:T090 (B1 (a1)).
+  sessionsMoveRequestActionOutput,
+  sessionsMoveRequestReturnInput,
+  sessionsMoveRequestWithdrawInput,
 } from '@ijazah/contracts/admin';
 
 import { DomainError } from '../../platform/errors/domain-error.js';
 import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import { adminProcedure, createAdminRouter } from '../../surfaces/procedures.js';
+
+// 004:T090 (R3; the owner's B1 (a1) of 2026-12-14): an administrator's withdrawal of a pending move
+// request (its held time freed) and return of a closed one to its sender's weekly count, each with
+// its mandatory reason, keyed on the call's transaction (`runOn`) and audited on the request's
+// enrollment on its first run only (`move_request.withdrawn`, `move_request.returned`), a replay
+// recording none. What they do is `move-requests-admin.service.ts`'.
+const moveRequestsRouter = createAdminRouter({
+  withdraw: adminProcedure({
+    input: sessionsMoveRequestWithdrawInput,
+    output: sessionsMoveRequestActionOutput,
+  }).mutation(async ({ ctx, input }) => {
+    const { answer, replayed } = await ctx.services.moveRequestsAdmin.withdraw(
+      ctx.tx,
+      ctx.administrator.adminId,
+      input,
+      ctx.live,
+    );
+    if (replayed) {
+      ctx.audit.replayed();
+      return answer;
+    }
+    ctx.audit.record({
+      action: 'move_request.withdrawn',
+      targetType: 'enrollment',
+      targetId: answer.enrollmentId,
+      reason: input.reason,
+      after: { requestId: answer.requestId },
+    });
+    return answer;
+  }),
+  return: adminProcedure({
+    input: sessionsMoveRequestReturnInput,
+    output: sessionsMoveRequestActionOutput,
+  }).mutation(async ({ ctx, input }) => {
+    const { answer, replayed } = await ctx.services.moveRequestsAdmin.returnToCount(
+      ctx.tx,
+      ctx.administrator.adminId,
+      input,
+      ctx.live,
+    );
+    if (replayed) {
+      ctx.audit.replayed();
+      return answer;
+    }
+    ctx.audit.record({
+      action: 'move_request.returned',
+      targetType: 'enrollment',
+      targetId: answer.enrollmentId,
+      reason: input.reason,
+      after: { requestId: answer.requestId },
+    });
+    return answer;
+  }),
+});
 
 const outagesRouter = createAdminRouter({
   record: adminProcedure({ input: outagesRecordInput, output: outagesRecordOutput }).mutation(
@@ -198,6 +256,7 @@ export const sessionsAdminRouter = createAdminRouter({
   outages: outagesRouter,
   monitor: monitorRouter,
   review: reviewRouter,
+  moveRequests: moveRequestsRouter,
   cancel: adminProcedure({ input: sessionsCancelInput, output: sessionsCancelOutput }).mutation(
     async ({ ctx, input }) => {
       const cancelled = await ctx.services.sessionCancel.cancel(

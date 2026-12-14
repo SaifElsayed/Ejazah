@@ -83,6 +83,18 @@
 // `makeup_booked` row. At the deadline with none free it answers `none_free`, nothing written, its
 // caller placing the weekly slot then; PR #165 r1 Major 2: with the reading's `postponedAssessment`,
 // whose caller never places the weekly slot.
+//
+// 004:T090 of specs/004-sessions (SRS DEC-132; FR-457 and FR-462 as amended, the notes item 7,
+// «الموافقة = الحلقة تتلغي والتعويض يتحجز في نفس اللحظة»): AN ACCEPTED MOVE (`bookMoveOn`). The
+// acceptance of a move request books its make-up on the request's time in its own transaction, under
+// its locks (`cancellation.service.ts`, the order `bookOnTime` takes: `users`, the key, the slots, the
+// make-up times, the enrollment, the session, its remedies, then the request), the occurrence read
+// free under them by its caller. The remedy is never offered for a choice: one row is inserted
+// `proposed` on the make-up times, at the clock, its windows' snapshots as an offer's, and booked at
+// once with the make-up inserted as `bookOnTime`'s (its time, local date, start and zone, the
+// session's length, `makeup_time_id`, the original's `programme_month`: a moved recitation session
+// keeps its month), one `makeup_booked` row and no `remedy_offered` one. The database's exclusion
+// answers `MAKEUP_REFUSED`, which rolls the whole acceptance back; its one line is the caller's.
 import {
   addMinutes,
   calendarDateOf,
@@ -128,6 +140,7 @@ import {
   lockSessions,
   lockTeacherSlots,
 } from './remedy-case.repository.js';
+import { insertRemedy, type OfferedRow } from './remedy-offer.repository.js';
 import { heldTimesOf, weeklyTimeOn, weeklyTimesOf } from './remedy-weekly-times.js';
 import {
   type ReservationReads,
@@ -165,7 +178,12 @@ export type MakeupTimeBooked =
    * At the deadline: no free occurrence left, nothing written (its caller books the weekly slot, never
    * for a postponed assessment: PR #165 r1 Major 2).
    */
-  | { readonly outcome: 'none_free'; readonly postponedAssessment: boolean }
+  | {
+      readonly outcome: 'none_free';
+      readonly postponedAssessment: boolean;
+      /** 004:T091: the end placement was off at the reading: no weekly-time placement follows. */
+      readonly endPlacementOff: boolean;
+    }
   /** At the deadline: not past it yet, or no longer a `makeup_times` remedy open. */
   | { readonly outcome: 'not_due' };
 
@@ -591,7 +609,11 @@ export function createMakeupBooking({
     const chosen = chosenOf(occurrence, free);
     if (chosen === undefined) {
       if (atDeadline && nearest === undefined) {
-        return { outcome: 'none_free', postponedAssessment: reading.postponedAssessment };
+        return {
+          outcome: 'none_free',
+          postponedAssessment: reading.postponedAssessment,
+          endPlacementOff: reading.endPlacementOff === true,
+        };
       }
       throw refusal(ids, 'SLOT_NOT_OFFERED', 'not_offered');
     }
@@ -656,5 +678,106 @@ export function createMakeupBooking({
     run,
     book: (input) => run(input, (tx) => bookOn(tx, input)),
     bookOnTime,
+  };
+}
+
+/** 004:T090: an accepted move's make-up, its occurrence read free under the acceptance's locks. */
+export interface MoveBookingInput {
+  readonly sessionId: string;
+  readonly enrollmentId: string;
+  readonly studentUserId: string;
+  readonly teacherUserId: string;
+  readonly occurrence: MakeupOccurrence;
+  /** The database's clock, read under the locks. */
+  readonly at: Date;
+  /** The remedy's windows, as an offer snapshots them (`remedy-offer.service.ts`). */
+  readonly windows: Pick<
+    OfferedRow,
+    'choiceClosesAt' | 'snapshotAnswerWindowHours' | 'snapshotFirstSessionLeadHours'
+  >;
+}
+
+/** 004:T090: what an accepted move's booking writes, each on the acceptance's transaction. */
+export interface MoveBookingStore {
+  insertRemedy(tx: Transaction, sessionId: string, row: OfferedRow): Promise<string>;
+  remedyToBook(tx: Transaction, remedyId: string): Promise<RemedyToBook | null>;
+  lastSequenceOf(tx: Transaction, enrollmentId: string): Promise<number>;
+  insertMakeup(tx: Transaction, row: NewMakeupRow): Promise<string>;
+  markBooked(
+    tx: Transaction,
+    remedyId: string,
+    from: readonly RemedyStatus[],
+    at: Date,
+  ): Promise<boolean>;
+  recordEvents(tx: Transaction, events: readonly SessionEventRecord[]): Promise<void>;
+}
+
+export const moveBookingStore: MoveBookingStore = {
+  insertRemedy,
+  remedyToBook,
+  lastSequenceOf,
+  insertMakeup,
+  markBooked,
+  recordEvents: recordSessionEvents,
+};
+
+/**
+ * 004:T090: books an accepted move's make-up (this file's head, AN ACCEPTED MOVE) on the caller's
+ * transaction and locks; the database's exclusion answers `MAKEUP_REFUSED`, unlogged (the caller's).
+ */
+export async function bookMoveOn(
+  tx: Transaction,
+  input: MoveBookingInput,
+  store: MoveBookingStore = moveBookingStore,
+): Promise<MakeupBooked> {
+  const { sessionId, enrollmentId, studentUserId, teacherUserId, occurrence, at } = input;
+  const remedyId = await store.insertRemedy(tx, sessionId, {
+    status: 'proposed',
+    proposedDate: null,
+    offeredAt: at,
+    ...input.windows,
+    placement: 'makeup_times',
+    fallbackReason: null,
+  });
+  const remedy = await store.remedyToBook(tx, remedyId);
+  if (remedy === null) throw new Error("sessions: a move's remedy vanished in its own transaction");
+  const sequenceNumber = (await store.lastSequenceOf(tx, enrollmentId)) + 1;
+  let makeupSessionId: string;
+  try {
+    makeupSessionId = await store.insertMakeup(tx, {
+      enrollmentId,
+      teacherUserId,
+      studentUserId,
+      sequenceNumber,
+      makeupForSessionId: sessionId,
+      scheduledDateLocal: dateColumnOf(occurrence.localDate),
+      scheduledStartTimeLocal: timeColumnOf(occurrence.startTimeLocal),
+      timezone: occurrence.timezone,
+      scheduledStartAt: occurrence.startsAt,
+      scheduledEndAt: occurrence.endsAt,
+      makeupTimeId: occurrence.makeupTimeId,
+      // A moved recitation session keeps its month, as every make-up (003:T130, Q-12 (a)).
+      programmeMonth: remedy.programmeMonth,
+    });
+  } catch (error: unknown) {
+    const constraint = EXCLUSIONS.find((name) => isExclusionViolation(error, name));
+    if (constraint === undefined) throw error;
+    throw new DomainError('MAKEUP_REFUSED', undefined, {
+      cause: new MakeupRefusedCause({ cause: 'overlap', constraint }),
+    });
+  }
+  if (!(await store.markBooked(tx, remedyId, ['proposed'], at))) {
+    throw new Error("sessions: a move's remedy left its state before its booking");
+  }
+  await store.recordEvents(tx, [
+    { enrollmentId, sessionId, kind: 'makeup_booked', occurredAt: at },
+  ]);
+  return {
+    remedyId,
+    sessionId,
+    enrollmentId,
+    makeupSessionId,
+    startsAt: occurrence.startsAt,
+    endsAt: occurrence.endsAt,
   };
 }

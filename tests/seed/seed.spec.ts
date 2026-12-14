@@ -70,7 +70,8 @@ const SETTINGS: Record<string, unknown> = {
   // Phase 1 (T002): data-model.md §4 of specs/002-identity, in its order.
   admin_lockout_attempts: 5,
   admin_lockout_minutes: 15,
-  makeup_choice_window_days: 7,
+  // 004:T091 (R3; Q3 (a)): three days, one setting for every remedy (was 7).
+  makeup_choice_window_days: 3,
   otp_code_ttl_minutes: 10,
   // 002:T203 (SRS §3.14, DEC-135, Q4 (a)): 3 on a new database (was 5); a seeded one keeps its row.
   otp_max_attempts: 3,
@@ -261,6 +262,17 @@ const SETTINGS: Record<string, unknown> = {
   rate_limit_encryption_failure: { limit: 5, window_seconds: 60 },
   // 002:T184 (R3): no floor until an administrator raises it.
   min_app_build: 0,
+  // 004:T090 (R3; SRS §3.14, DEC-132): the move request's three numbers and its switch, on.
+  move_request_notice_hours: 12,
+  move_request_earliest_lead_hours: 24,
+  move_requests_per_week: 1,
+  move_request_enabled: 1,
+  // 003:T138 (R3): the postponement without consent, off.
+  postponement_enabled: 0,
+  // 004:T091 (R3): the placement at the package's end, off.
+  makeup_end_placement_enabled: 0,
+  // 004:T091 (R3, B4 (a)): the days read past the horizon while it is off.
+  makeup_past_horizon_days: 14,
 };
 
 /** T069: the six limits' keys, and the two windows (the restore window's default moved to 14). */
@@ -500,6 +512,9 @@ describe('the seed (T074)', () => {
     // terms_notice_mail_enabled and terms_notice_mail_daily_cap (154 + 3). 002:T209: + teacher_ijazahs_max
     // (157 + 1). R3 004:T094:
     // + chat_block_enabled (158 + 1).
-    expect(counts).toEqual([{ subjects: '5', settings: '159', admins: '1' }]);
+    // 004:T090 (R3): + the move
+    // request's four (159 + 4). 003:T138 (R3): + postponement_enabled (163 + 1). 004:T091 (R3): +
+    // makeup_end_placement_enabled (164 + 1), makeup_past_horizon_days (165 + 1).
+    expect(counts).toEqual([{ subjects: '5', settings: '166', admins: '1' }]);
   });
 });

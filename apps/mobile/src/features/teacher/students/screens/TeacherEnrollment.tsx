@@ -39,6 +39,11 @@
 // sessions and «كل الحلقات», each session its own row by its day, never its stored number, so no range
 // folds them (`session-rows.ts` no longer draws this screen). The postpone button is gone (T138
 // draws today's entry under the two buttons while its switch is on).
+// 004:T090 (SRS DEC-132): «تغيير الموعد» opens the choice: «حلقة واحدة فقط», the next session's move
+// request on its page, left out while the move request's switch is off (`useMoveRequestOn`), and «موعدك
+// كل أسبوع» above the weekly times. 003:T138 (SRS DEC-132; FR-418): the postpone entry
+// (`PostponePanel`) under the two buttons, only while its switch is on (`usePostponementOn`); a
+// postponed session keeps its line whatever the switch says.
 // `TeacherEnrollmentSessions` is «كل الحلقات», the teacher's page new, and with a `session`, a past
 // session that took place.
 import type { ListedSession, TeacherStudentsGetOutput } from '@ijazah/contracts';
@@ -62,9 +67,10 @@ import {
   PastSession,
   UpcomingSessions,
 } from '../../../shared/enrollment-details';
-import { PostponementLine } from '../../../shared/postponement';
+import { PostponementLine, PostponePanel, usePostponementOn } from '../../../shared/postponement';
 import { ZoneLines } from '../../../shared/room/components/ZoneLines';
 import { StackScreen } from '../../../shared/screen';
+import { useMoveRequestOn } from '../../../shared/sessions';
 import { NotLoaded, OfflineNotice } from '../../../shared/states';
 import { failedSinceMount, useAnsweredSinceMount } from '../../../shared/states/fresh';
 import { TEACHER_CHAT_ROUTE } from '../../chat';
@@ -125,6 +131,7 @@ function EnrollmentBody({ enrollment }: { readonly enrollment: TeacherStudentsGe
   const partyName = usePartyName();
   const zone = useMe().data?.timezone ?? enrollment.sessions[0]?.timezone ?? 'UTC';
   const subscribed = enrollment.programme !== undefined && enrollment.status === 'confirmed';
+  const postponementOn = usePostponementOn();
   const progress = enrollmentProgress(
     enrollment.sessions,
     enrollment.summary.sessionCount,
@@ -174,6 +181,7 @@ function EnrollmentBody({ enrollment }: { readonly enrollment: TeacherStudentsGe
       ) : null}
       <RenewalSwitch enrollment={enrollment} />
       <Buttons enrollment={enrollment} zone={zone} subscribed={subscribed} />
+      {postponementOn ? <PostponePanel enrollment={enrollment} /> : null}
       <UpcomingSessions
         sessions={enrollment.sessions}
         next={enrollment.next}
@@ -199,8 +207,8 @@ function EnrollmentBody({ enrollment }: { readonly enrollment: TeacherStudentsGe
 
 /**
  * «المحادثة» while the chat is reached, and «تغيير الموعد» on a confirmed enrollment not paused: the
- * next session's cancellation request and, on a confirmed programme, the student's weekly times with
- * the swap (`TeacherTimes`).
+ * next session's move request while its switch is on and, on a confirmed programme, the student's
+ * weekly times with the swap (`TeacherTimes`).
  */
 function Buttons({
   enrollment,
@@ -212,6 +220,7 @@ function Buttons({
   readonly subscribed: boolean;
 }) {
   const format = useFormatters();
+  const moveOn = useMoveRequestOn();
   const { next } = enrollment;
   const confirmed = enrollment.status === 'confirmed' && enrollment.paused !== true;
   return (
@@ -226,9 +235,9 @@ function Buttons({
           : undefined
       }
       change={{
-        ...(confirmed && next !== undefined
+        ...(confirmed && moveOn && next !== undefined
           ? {
-              cancelOne: {
+              moveOne: {
                 when: `${format.weekdayDate(next.startsAt, zone)} · ${format.time(next.startsAt, zone)}`,
                 onPress: () =>
                   router.push({

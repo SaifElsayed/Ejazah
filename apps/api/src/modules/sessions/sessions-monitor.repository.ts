@@ -12,6 +12,7 @@ import type { SessionStatus } from '@ijazah/contracts';
 import { calendarDateOf, dateColumnOf, type LocalDate, localTimeOf } from '@ijazah/time';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
+import { type RequestedTime, requestedTimeOf } from './cancellation.repository.js';
 import type { SessionEventKind } from './session-events.repository.js';
 import type { EnrollmentSessionRow } from './sessions.repository.js';
 
@@ -63,7 +64,9 @@ export interface MonitoredRemedyRow {
   readonly decidedAt: Date | null;
   /** 003:T130 (Q-9 (a)): where the make-up is placed, and why a proposal fell back. */
   readonly placement: 'makeup_times' | 'proposal';
-  readonly fallbackReason: 'no_free_occurrence' | 'too_few_times' | null;
+  // 004:T091 (B2 (a)): `teacher_absent_none_free` too.
+  readonly fallbackReason:
+    'no_free_occurrence' | 'too_few_times' | 'teacher_absent_none_free' | null;
 }
 
 /** One session of the enrollment with its remedy and the session it makes up for. */
@@ -224,10 +227,18 @@ export interface CancellationRequestRow {
   readonly id: string;
   readonly sessionId: string;
   readonly requestedBy: 'student' | 'teacher';
-  readonly reason: string;
-  readonly status: 'pending' | 'accepted' | 'declined' | 'expired';
+  /** 004:T090: null when none was sent. */
+  readonly reason: string | null;
+  /** 004:T090: the move request's new time once chosen. */
+  readonly requested: RequestedTime | null;
+  readonly status: 'pending' | 'accepted' | 'declined' | 'expired' | 'withdrawn';
   readonly createdAt: Date;
   readonly respondedAt: Date | null;
+  /** 004:T090 (B1 (a1)): an administrator's withdrawal and return, each with its reason. */
+  readonly withdrawnAt: Date | null;
+  readonly withdrawReason: string | null;
+  readonly returnedAt: Date | null;
+  readonly returnReason: string | null;
 }
 
 /**
@@ -249,6 +260,14 @@ export async function cancellationRequestsOf(
       status: true,
       createdAt: true,
       respondedAt: true,
+      withdrawnAt: true,
+      withdrawReason: true,
+      returnedAt: true,
+      returnReason: true,
+      requestedMakeupTimeId: true,
+      requestedDateLocal: true,
+      requestedStartTimeLocal: true,
+      requestedTimezone: true,
       session: { select: { studentUserId: true } },
     },
   });
@@ -257,8 +276,13 @@ export async function cancellationRequestsOf(
     sessionId: row.sessionId,
     requestedBy: row.requestedByUserId === row.session.studentUserId ? 'student' : 'teacher',
     reason: row.reason,
+    requested: requestedTimeOf(row),
     status: row.status,
     createdAt: row.createdAt,
     respondedAt: row.respondedAt,
+    withdrawnAt: row.withdrawnAt,
+    withdrawReason: row.withdrawReason,
+    returnedAt: row.returnedAt,
+    returnReason: row.returnReason,
   }));
 }

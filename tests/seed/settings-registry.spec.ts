@@ -184,6 +184,10 @@ describe('the settings registry (T002, R-410)', () => {
       settingRefusal('rate_limit_signed_in_default', { limit: 200, window_seconds: 60 }),
     ).toBeUndefined();
     expect(settingRefusal('document_link_ttl_seconds', 604_801)).toBe('out_of_bounds');
+    // 004:T091 (B4 (a)): the days past the horizon, 1 to 28.
+    expect(settingRefusal('makeup_past_horizon_days', 0)).toBeDefined();
+    expect(settingRefusal('makeup_past_horizon_days', 29)).toBeDefined();
+    expect(settingRefusal('makeup_past_horizon_days', 28)).toBeUndefined();
     expect(settingRefusal('reminder_offsets_minutes', [1440, 0])).toBe('invalid');
   });
 
@@ -890,7 +894,10 @@ describe('B-MW’s fifteen settings (006:T037)', () => {
     // 002:T206 (rule d): + account_deletion_grace_days (153 + 1). 002:T205 as amended (rule d): + the
     // Terms notice's three (154 + 3). 002:T209 (rule d): + teacher_ijazahs_max (157 + 1). R3 004:T094 (rule d):
     // + chat_block_enabled (158 + 1).
-    expect(registryKeys).toHaveLength(159);
+    // 004:T090 (R3): + the move request's four (159 + 4). 003:T138
+    // (R3): + postponement_enabled (163 + 1). 004:T091 (R3): + makeup_end_placement_enabled (164 + 1),
+    // makeup_past_horizon_days (165 + 1).
+    expect(registryKeys).toHaveLength(166);
   });
 });
 
@@ -944,7 +951,10 @@ describe('rate_limit_address_admin_authentication (002:T149)', () => {
     // 002:T205 as amended (rule d): + the Terms notice's three (154 + 3). 002:T209 (rule d):
     // + teacher_ijazahs_max (157 + 1). R3 004:T094 (rule d):
     // + chat_block_enabled (158 + 1).
-    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(159);
+    // 004:T090 (R3): + the move
+    // request's four (159 + 4). 003:T138 (R3): + postponement_enabled (163 + 1). 004:T091 (R3): +
+    // makeup_end_placement_enabled (164 + 1), makeup_past_horizon_days (165 + 1).
+    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(166);
   });
 
   it('takes another count and another window, and refuses a zero of either', () => {

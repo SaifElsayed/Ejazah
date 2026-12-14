@@ -725,3 +725,124 @@ describe('sessions.endEnrollment’s internal note (T082, nit 3)', () => {
     ]);
   });
 });
+
+// 004:T090 (R3; the owner's B1 (a1) of 2026-12-14): `sessions.moveRequests.withdraw` and `.return`,
+// the administrator kind, each audited on the request's enrollment with its reason on its first run
+// only (`move_request.withdrawn`, `move_request.returned`), a replay recording none. What they do is
+// `move-requests-admin.service.spec.ts`' and `tests/db-integrity/move-requests-admin.spec.ts`'.
+const MOVE_REQUEST = '0199d0a0-0000-7000-8000-0000000000f1';
+
+function moveSurface(replayed = false) {
+  const reached: unknown[][] = [];
+  const contexts = adminContextsOver({
+    moveRequestsAdmin: {
+      withdraw: async (_tx: unknown, adminId: string, input: unknown) => {
+        reached.push(['withdraw', adminId, input]);
+        return {
+          answer: {
+            requestId: MOVE_REQUEST,
+            enrollmentId: ENROLLMENT,
+            status: 'withdrawn',
+            returned: false,
+          },
+          replayed,
+        };
+      },
+      returnToCount: async (_tx: unknown, adminId: string, input: unknown) => {
+        reached.push(['return', adminId, input]);
+        return {
+          answer: {
+            requestId: MOVE_REQUEST,
+            enrollmentId: ENROLLMENT,
+            status: 'declined',
+            returned: true,
+          },
+          replayed,
+        };
+      },
+    },
+  } as never);
+  return {
+    reached,
+    written: contexts.written,
+    as: (session: Parameters<typeof contexts.contextFor>[0]) =>
+      callerFor(contexts.contextFor(session)),
+  };
+}
+
+const MOVE_INPUT = {
+  requestId: MOVE_REQUEST,
+  reason: 'طلب مكرر',
+  idempotencyKey: 'spec-move-key-0001',
+};
+
+describe('sessions.moveRequests (004:T090, B1 (a1))', () => {
+  it('withdraw audits move_request.withdrawn on the enrollment with the reason', async () => {
+    const { as, written, reached } = moveSurface();
+    expect(await as(VERIFIED).sessions.moveRequests.withdraw(MOVE_INPUT)).toEqual({
+      requestId: MOVE_REQUEST,
+      enrollmentId: ENROLLMENT,
+      status: 'withdrawn',
+      returned: false,
+    });
+    expect(reached).toEqual([['withdraw', SPEC_ADMIN, MOVE_INPUT]]);
+    expect(written).toEqual([
+      {
+        adminId: SPEC_ADMIN,
+        action: 'move_request.withdrawn',
+        targetType: 'enrollment',
+        targetId: ENROLLMENT,
+        reason: 'طلب مكرر',
+        after: { requestId: MOVE_REQUEST },
+      },
+    ]);
+  });
+
+  it('return audits move_request.returned on the enrollment with the reason', async () => {
+    const { as, written } = moveSurface();
+    await as(VERIFIED).sessions.moveRequests.return(MOVE_INPUT);
+    expect(written).toEqual([
+      {
+        adminId: SPEC_ADMIN,
+        action: 'move_request.returned',
+        targetType: 'enrollment',
+        targetId: ENROLLMENT,
+        reason: 'طلب مكرر',
+        after: { requestId: MOVE_REQUEST },
+      },
+    ]);
+  });
+
+  it('a replay audits nothing new', async () => {
+    const { as, written } = moveSurface(true);
+    await as(VERIFIED).sessions.moveRequests.withdraw(MOVE_INPUT);
+    expect(written).toEqual([]);
+  });
+
+  it('refuses an anonymous caller and an unverified second factor, reaching nothing', async () => {
+    const { as, written, reached } = moveSurface();
+    expect(await codeOf(as(null).sessions.moveRequests.withdraw(MOVE_INPUT))).toBe(
+      'UNAUTHENTICATED',
+    );
+    expect(
+      await codeOf(
+        as({ ...VERIFIED, mfaVerified: false }).sessions.moveRequests.return(MOVE_INPUT),
+      ),
+    ).toBe('MFA_REQUIRED');
+    expect(reached).toEqual([]);
+    expect(written).toEqual([]);
+  });
+
+  it('refuses a reason of blanks or past 500 characters, reaching nothing', async () => {
+    const { as, reached } = moveSurface();
+    expect(
+      await codeOf(as(VERIFIED).sessions.moveRequests.withdraw({ ...MOVE_INPUT, reason: '  ' })),
+    ).toBe('VALIDATION_FAILED');
+    expect(
+      await codeOf(
+        as(VERIFIED).sessions.moveRequests.return({ ...MOVE_INPUT, reason: 'x'.repeat(501) }),
+      ),
+    ).toBe('VALIDATION_FAILED');
+    expect(reached).toEqual([]);
+  });
+});

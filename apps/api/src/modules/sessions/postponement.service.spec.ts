@@ -54,6 +54,8 @@ const NOW = new Date('2026-11-19T10:00:00.000Z');
 const SETTINGS: Record<string, number> = {
   postponement_notice_hours: 12,
   postponement_interval_weeks: 4,
+  // 003:T138: the switch on, so T112's cases run as before; its own cases turn it off.
+  postponement_enabled: 1,
 };
 
 describe('the week and the interval, pure (Q-1 (a), Q-3 (a))', () => {
@@ -176,7 +178,12 @@ const live: LivePublisher = {
   afterCommit: (to, event) => void published.push({ to, event }),
 };
 
+/** 003:T138: whether the switch was read under the enrollment's lock. */
+let switchReadLocked = false;
+
 beforeEach(() => {
+  SETTINGS['postponement_enabled'] = 1;
+  switchReadLocked = false;
   trace = [];
   terms = enrollment();
   termsUnderLock = undefined;
@@ -233,7 +240,14 @@ beforeEach(() => {
       },
       lockEnrollments: async (_tx, ids) => void trace.push(`lock enrollments ${ids.join(',')}`),
     },
-    settings: { read: async (key, schema) => schema.parse(SETTINGS[key]) },
+    settings: {
+      read: async (key, schema) => {
+        if (key === 'postponement_enabled') {
+          switchReadLocked = trace.includes(`lock enrollments ${ENROLLMENT}`);
+        }
+        return schema.parse(SETTINGS[key]);
+      },
+    },
     offer: {
       offerLocked: async (_tx, sessionId) => {
         trace.push(`offer ${sessionId}`);
@@ -429,6 +443,13 @@ describe('sessions.postpone: the refusals (FR-POSTPONE-1, FR-POSTPONE-3, FR-POST
     expect((await postpone(TEACHER)).sessionIds).toEqual([FIRST, SECOND]);
   });
 
+  // 003:T138 (SRS DEC-132, FR-418): off, a new postponement is refused, read under its locks.
+  it('refuses CONFLICT feature_off while the switch is off, read under the locks, nothing written', async () => {
+    SETTINGS['postponement_enabled'] = 0;
+    expectRefused(await refusalOf(postpone(STUDENT)), 'CONFLICT', 'feature_off', 'feature_off');
+    expect(switchReadLocked).toBe(true);
+  });
+
   it('refuses CONFLICT no_session_in_week when no session is left in the week', async () => {
     sessions = sessions.filter(({ id }) => id === NEAR || id === LATER);
     expectRefused(
@@ -531,6 +552,13 @@ describe('sessions.postpone: the assessment, once per party (006:T029, FR-755)',
     assessment = { ...assessment, studentPostponedAt: new Date('2026-11-17T10:00:00.000Z') };
     await postponeAssessment(TEACHER);
     expect(marked).toEqual([`${ENROLLMENT} teacher ${NOW.toISOString()}`]);
+  });
+
+  // 003:T138: the assessment's own postponement (FR-755) is not the switch's.
+  it('postpones the assessment while the postponement switch is off', async () => {
+    SETTINGS['postponement_enabled'] = 0;
+    await postponeAssessment(STUDENT);
+    expect(marked).toEqual([`${ENROLLMENT} student ${NOW.toISOString()}`]);
   });
 
   it('never applies the 4-week interval to the assessment', async () => {

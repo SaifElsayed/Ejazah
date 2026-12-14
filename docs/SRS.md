@@ -844,7 +844,8 @@ Every value below shall be adjustable from the admin panel without a code deploy
 | Move requests per party per Enrollment per week (count; counted when sent, a refused one included) *(2026-12-12, DEC-132)* | 1 | FR-CANCEL-1 |
 | Move request turned on (off: «حلقة واحدة فقط» is hidden and the server refuses a new move request; requests already sent go on) *(2026-12-13, DEC-132, the owner's «موافق على الباقي» of 2026-12-13 on R0's second conflict check, R3 (b); a top switch)* | on | FR-CANCEL-1 |
 | Postponement without consent turned on (off: the action is hidden and the server refuses a new postponement; those made continue) *(2026-12-12, DEC-132; a top switch)* | off | FR-POSTPONE-1 |
-| Make-up at the package's end turned on (off: a remedy with nothing chosen takes the nearest free make-up-only time, however far) *(2026-12-12, DEC-132; a top switch)* | off | FR-MAKEUP-4 |
+| Make-up placement at the package's end turned on (off: no proposal; the nearest free make-up time is offered, past the horizon if needed) *(2026-12-12, DEC-132; a top switch; R6, R7 (a); text aligned with the registry 2026-12-14, B3)* | off | FR-MAKEUP-4 |
+| Make-up-only times: the days read past the horizon for the nearest free one while the make-up at the package's end is off (days, 1 to 28) *(2026-12-14, the owner's B4 (a); 004:T091)* | 14 | FR-MAKEUP-3, FR-MAKEUP-4 |
 | Room: minutes before the scheduled end the timer warns *(2026-12-12, DEC-144)* | 5 | FR-SESS-21 |
 | Account deletion grace (days; the account closed at once and erased at its end; a sign-in during it may cancel) *(2026-12-12, DEC-136)* | 30 | FR-AUTH-14, FR-AUTH-15 |
 | Ijazahs a Teacher may hold, at most (count; the add action hides at it and the server refuses one more) *(2026-12-12, DEC-131)* | 10 | FR-ISNAD-1, FR-VERIFY-1 |

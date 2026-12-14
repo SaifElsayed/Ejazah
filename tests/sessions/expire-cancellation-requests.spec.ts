@@ -8,6 +8,10 @@
 //     session has not started stays pending; an answered one stays as it was;
 //   - the double-run spec (R-API-14): twice leaves what once leaves, one expiry and one row;
 //   - each expiry one info line of exactly `{ requestId, sessionId }`.
+//   - 004:T090 (R3; SRS DEC-132): a request lapses `move_request_notice_hours` (12) before the
+//     earlier of its session's time and its new time, so «started» reads «lapsed»: a session less
+//     than 12 hours ahead has a lapsed request, one 13 hours ahead not; a new time earlier than the
+//     session lapses the request 12 hours before it, a later one leaves the session's lapse.
 //
 // THE SWEEP IS GLOBAL, and this file runs beside other files' database specs: a run expires every
 // due request of the database. So the job is given the module's store narrowed to this file's own
@@ -49,7 +53,8 @@ const own = new Set<string>();
 let lines: Record<string, unknown>[] = [];
 
 const settings: SettingsReader = {
-  read: async (key, schema) => schema.parse({ first_session_lead_hours: 24 }[key]),
+  read: async (key, schema) =>
+    schema.parse({ first_session_lead_hours: 24, move_request_notice_hours: 12 }[key]),
 };
 
 /** The module's store, its global read narrowed to this file's requests (the header). */
@@ -85,6 +90,7 @@ afterAll(async () => {
 function job() {
   return expireCancellationRequests({
     database,
+    settings,
     enrollments: createEnrollmentSide({ settings }),
     log: createLogger({
       level: 'info',
@@ -111,6 +117,8 @@ async function world(
   startsInMinutes: number,
   request: RequestStatus = 'pending',
   status: 'scheduled' | 'cancelled_by_admin' = 'scheduled',
+  /** 004:T090: the request's new time, this many minutes from now; none when absent. */
+  requestedInMinutes?: number,
 ) {
   const offer = await makeOffer(db);
   const studentId = await makeUser(db, { gender: 'male' });
@@ -132,10 +140,20 @@ async function world(
     scheduled_end_at: new Date(addMinutes(startsAt, 60)).toISOString(),
     status,
   });
+  // 004:T090: the new time on one of the teacher's make-up-only times, its local fields in
+  // Abidjan's zone (UTC, no DST) so its instant is read back exactly.
+  const requested =
+    requestedInMinutes === undefined
+      ? {}
+      : await requestedColumns(
+          offer.teacherId,
+          new Date(addMinutes(new Date(), requestedInMinutes)),
+        );
   const requestId = await insertRow(db, 'cancellation_requests', {
     session_id: sessionId,
     requested_by_user_id: studentId,
     reason: 'سفر طارئ',
+    ...requested,
     status: request,
     ...(request === 'accepted' || request === 'declined'
       ? { responded_at: new Date().toISOString() }
@@ -143,6 +161,23 @@ async function world(
   });
   own.add(requestId);
   return { requestId, sessionId, enrollmentId };
+}
+
+/** 004:T090: a requested time at `at` on a make-up-only time of the teacher's. */
+async function requestedColumns(teacherId: string, at: Date) {
+  const makeupTimeId = await insertRow(db, 'makeup_times', {
+    teacher_user_id: teacherId,
+    day_of_week: at.getUTCDay(),
+    start_time_local: at.toISOString().slice(11, 19),
+    duration_minutes: 60,
+    timezone: 'Africa/Abidjan',
+  });
+  return {
+    requested_makeup_time_id: makeupTimeId,
+    requested_date_local: at.toISOString().slice(0, 10),
+    requested_start_time_local: at.toISOString().slice(11, 19),
+    requested_timezone: 'Africa/Abidjan',
+  };
 }
 
 /** The request's row and the session's `cancellation_expired` rows. */
@@ -164,7 +199,8 @@ describe('expire-cancellation-requests over the real tables (T022, FR-458, SC-41
   it('leaves no request pending after its session’s start, and every other request as it was', async () => {
     const started = await world(-5);
     const cancelled = await world(-5, 'pending', 'cancelled_by_admin');
-    const later = await world(60);
+    // 004:T090: past its lapse, 12 hours before the start, by an hour.
+    const later = await world(13 * 60);
     const declined = await world(-5, 'declined');
     lines = [];
 
@@ -206,6 +242,31 @@ describe('expire-cancellation-requests over the real tables (T022, FR-458, SC-41
           .filter((name) => !['level', 'time', 'pid', 'hostname', 'msg'].includes(name))
           .sort(),
       ).toEqual(['requestId', 'sessionId']);
+    }
+  });
+
+  it('expires a request 12 hours before its earlier new time, and leaves one whose later new time is after the session’s lapse (004:T090)', async () => {
+    // The session three days on, the new time 11 hours on: lapsed an hour ago.
+    const earlier = await world(3 * 24 * 60, 'pending', 'scheduled', 11 * 60);
+    // The new time 13 hours on: lapses in an hour, the session later still.
+    const earlierNotYet = await world(3 * 24 * 60, 'pending', 'scheduled', 13 * 60);
+    // The session 13 hours on, the new time five days on: the session's lapse, an hour on.
+    const laterTime = await world(13 * 60, 'pending', 'scheduled', 5 * 24 * 60);
+    // The session 11 hours on, the new time five days on: the session's lapse, an hour ago.
+    const laterTimeLapsed = await world(11 * 60, 'pending', 'scheduled', 5 * 24 * 60);
+    lines = [];
+    await job().handle({});
+    for (const { requestId, sessionId, enrollmentId } of [earlier, laterTimeLapsed]) {
+      expect(await stateOf(requestId, sessionId)).toEqual({
+        request: { status: 'expired', responded: false },
+        events: [{ kind: 'cancellation_expired', enrollment_id: enrollmentId }],
+      });
+    }
+    for (const { requestId, sessionId } of [earlierNotYet, laterTime]) {
+      expect(await stateOf(requestId, sessionId)).toEqual({
+        request: { status: 'pending', responded: false },
+        events: [],
+      });
     }
   });
 

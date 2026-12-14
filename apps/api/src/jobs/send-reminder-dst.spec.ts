@@ -116,6 +116,7 @@ async function remindedAt(testCase: Case, now: string): Promise<string[]> {
               teacherUserId: TEACHER,
               studentUserId: STUDENT,
               startsAt: new Date(testCase.startsAt),
+              makeupBookedAt: null,
             },
           ]
         : [],

@@ -667,7 +667,7 @@ What a session not consumed is owed (ADR 0018 D2 to D5, FR-MAKEUP-1..6). Added b
 | decided_at | timestamptz, nullable | |
 | case_id | FK → disputes, nullable | The compensation case the remedy was handed to; NULL for a `lapsed` one |
 | placement | enum `remedy_placement` makeup_times · proposal, default `proposal` | Where the make-up is placed: on the teacher's make-up times, the student picking an occurrence and booked at once, or on the system's proposal as before B-MK (SRS DEC-111, the owner's Q-4 (a) and Q-7 (a); T129, changelog row 84). Every row offered before B-MK is `proposal` |
-| fallback_reason | enum `remedy_fallback_reason` no_free_occurrence · too_few_times, nullable | Why a remedy offered from B-MK on fell back to the proposal: the teacher kept fewer than `makeup_times_minimum` make-up times, or none of their occurrences in the horizon is free. Set only on a `proposal` row (§15 rule 87); NULL on every row offered before B-MK (T129, changelog row 84) |
+| fallback_reason | enum `remedy_fallback_reason` no_free_occurrence · too_few_times · teacher_absent_none_free, nullable | Why a remedy offered from B-MK on fell back to the proposal: the teacher kept fewer than `makeup_times_minimum` make-up times, or none of their occurrences in the horizon is free. Set only on a `proposal` row (§15 rule 87); NULL on every row offered before B-MK (T129, changelog row 84). `teacher_absent_none_free` (`specs/004-sessions/tasks.md` T091; the owner's B2 (a) of 2026-12-14, R6 (a); changelog row 115): after a Teacher-No-Show with the placement at the package's end off and no free make-up-only occurrence at all, the remedy is recorded against the teacher with this reason on a `makeup_times` row and handed at once to a compensation case of reason `no_free_makeup_time` for the administrator; the teacher's record lists it beside the proposal's fallbacks (rule 87 as amended) |
 | created_at / updated_at | timestamptz | |
 
 ### `session_participant_events`
@@ -693,9 +693,19 @@ Mutual-agreement flow (FR-CANCEL-1…5), either direction.
 | id | uuid | PK |
 | session_id | FK → sessions | |
 | requested_by_user_id | FK → users | Student or teacher |
-| reason | text | |
-| status | enum pending · accepted · declined · expired | Auto-expires at scheduled start (FR-CANCEL-4); one pending per session (§15 rule 45) |
+| reason | text, nullable | Optional, kept when sent (T090, SRS DEC-132) |
+| status | enum pending · accepted · declined · expired · withdrawn | Auto-expires at scheduled start (FR-CANCEL-4); one pending per session (§15 rule 45). `withdrawn` (T090; the owner's B1 (a1) of 2026-12-14; changelog row 115; §15 rule 107): an administrator withdrew it while pending, with his reason, which frees its held time; final, and read by both parties as lapsed |
 | responded_at | timestamptz, nullable | Set exactly for `accepted` and `declined` (§15 rule 45) |
+| requested_makeup_time_id | FK → makeup_times, nullable | T090: the make-up-only time of the new time; ON DELETE RESTRICT |
+| requested_date_local | date, nullable | T090: the new time's local date |
+| requested_start_time_local | time, nullable | T090: the new time's local start |
+| requested_timezone | text (IANA), nullable | T090: the make-up-only time's zone; the instant is resolved per read through `packages/time` (R-DB-4), never stored. The four `requested_*` columns are all NULL or all set (a check); set on sending the Student's request and on accepting the Teacher's. A pending row holds its new time until its answer or lapse, `move_request_notice_hours` before the earlier of the two times; two requests on one occurrence are serialized on the Teacher's `users` row, not by an index (a lapsed row not yet swept must not block it) |
+| withdrawn_at | timestamptz, nullable | T090 (B1 (a1); changelog row 115): when an administrator withdrew the pending request; set exactly on a `withdrawn` row (§15 rule 107) |
+| withdrawn_by_admin_id | FK → admin_users, nullable | The administrator who withdrew it; ON DELETE RESTRICT; set with `withdrawn_at` |
+| withdraw_reason | text, nullable | His mandatory reason, 1 to 500 characters, trimmed; set with `withdrawn_at` |
+| returned_at | timestamptz, nullable | T090 (B1 (a1); changelog row 115): when an administrator returned the closed request to its sender's weekly count (`move_requests_per_week`), which then leaves it out; never on a `pending` row; once only (§15 rule 108) |
+| returned_by_admin_id | FK → admin_users, nullable | The administrator who returned it; ON DELETE RESTRICT; set with `returned_at` |
+| return_reason | text, nullable | His mandatory reason, 1 to 500 characters, trimmed; set with `returned_at` |
 
 *(Planned 2026-12-13, R0, the redesign's record; changelog row 108; `specs/004-sessions/tasks.md` T090.)* The request becomes the move request (SRS DEC-132): it gains the requested new time and the make-up-only occurrence it holds while pending (freed on decline, lapse or an administrator's withdrawal), and `reason` becomes optional. Its internal name stays.
 
@@ -1410,7 +1420,7 @@ Rules that must hold even if application code is buggy — so they live in the s
 
 86. `sessions`: `makeup_time_id IS NULL OR makeup_for_session_id IS NOT NULL` — check `sessions_makeup_time_check`: only a make-up names the make-up time it was booked on (SRS DEC-111; T129; B-MK; changelog row 83).
 
-87. `session_remedies`: `fallback_reason IS NULL OR placement = 'proposal'` — check `session_remedies_fallback_reason_check`: a fallback reason only on a remedy placed on the proposal. That every `proposal` remedy offered from B-MK on carries one is the offer's rule, not the database's: the rows offered before B-MK hold NULL (SRS DEC-111; T129, T130; B-MK; changelog row 84).
+87. `session_remedies`: `fallback_reason IS NULL OR placement = 'proposal' OR fallback_reason = 'teacher_absent_none_free'` — check `session_remedies_fallback_reason_check`: a fallback reason only on a remedy placed on the proposal, except a Teacher-No-Show's with no free make-up time at all, recorded against the teacher on any placement (amended 2026-12-14, T091, the owner's B2 (a); migration `20261214150000_move_request_admin`; changelog row 115). That every `proposal` remedy offered from B-MK on carries one is the offer's rule, not the database's: the rows offered before B-MK hold NULL (SRS DEC-111; T129, T130; B-MK; changelog row 84).
 
 88. `free_assessment_offers`: one open offer per track — partial unique `free_assessment_offers_one_open_key` on `(track) WHERE ended_at IS NULL`; `((ended_at IS NULL) = (end_reason IS NULL)) AND ((ended_by IS NOT NULL) = (end_reason IS NOT DISTINCT FROM 'admin'))` — check `free_assessment_offers_end_check`: the end's instant and reason set together, the administrator named exactly for `admin`; `ends_at IS NULL OR ends_at > started_at` — check `free_assessment_offers_ends_at_check`; `((period_days IS NULL) = (period_mode = 'none')) AND (period_days IS NULL OR period_days BETWEEN 1 AND 365)` — check `free_assessment_offers_period_check`; UPDATE, DELETE and TRUNCATE revoked from the application role and UPDATE granted back on `ended_at`, `ended_by`, `end_reason` and `updated_at` only (rule 85's and rule 65's patterns) (SRS DEC-115; the owner's Q-1 (a), Q-2 (c); 006:T024; B-FA; changelog row 86). The daily cap and the student's count span rows, so the free booking holds them under `lockKey('free-assessment', <track>)` and the offer's row lock, not the database.
 
@@ -1448,6 +1458,10 @@ Rules that must hold even if application code is buggy — so they live in the s
 105. `enrollment_time_requests`: `(undone_at IS NULL) = (undo_cause IS NULL) AND (undone_at IS NULL OR (state = 'accepted' AND kind IN ('next_add', 'next_swap')))` — check `enrollment_time_requests_undone_check`: an undo's instant and cause set together, and only on an accepted next-month request; a mid-subscription swap and a request not accepted are never undone (owner-decisions §H 63 (1); 006:T042, B-MW finding 3 (a1); changelog row 100). *(Amended 2026-12-03, §H 67, changelog row 101: `AND (undo_cause IS NULL OR undo_cause <> 'returned_by_request' OR kind = 'next_swap')`: a return undoes the swap it names, never an add.)*
 
 106. `enrollment_time_requests`: `(kind = 'next_return') = (returns_request_id IS NOT NULL)` — check `enrollment_time_requests_returns_check`: a return names the accepted swap it returns from, and no other kind names one; that the named row is an accepted, not undone `next_swap` of the same enrollment is the service's rule, read under the swap row's lock (kernel.md's T042 row) (owner-decisions §H 67, §H 68; 006:T042, B-MW lane h; changelog row 101).
+
+107. `cancellation_requests`: `num_nulls(withdrawn_at, withdrawn_by_admin_id, withdraw_reason) IN (0, 3) AND (withdrawn_at IS NOT NULL) = (status = 'withdrawn') AND (withdraw_reason IS NULL OR char_length(btrim(withdraw_reason)) BETWEEN 1 AND 500)` — check `cancellation_requests_withdrawn_check`: an administrator's withdrawal is whole, with its reason, exactly on a `withdrawn` row (`specs/004-sessions/tasks.md` T090; the owner's B1 (a1) of 2026-12-14; changelog row 115).
+
+108. `cancellation_requests`: `num_nulls(returned_at, returned_by_admin_id, return_reason) IN (0, 3) AND (returned_at IS NULL OR status <> 'pending') AND (return_reason IS NULL OR char_length(btrim(return_reason)) BETWEEN 1 AND 500)` — check `cancellation_requests_returned_check`: an administrator's return to the weekly count is whole, with its reason, never on a pending request (T090; B1 (a1); changelog row 115).
 
 Rule 10 is the one to appreciate: the guarantee that a person, a lesson, a purchase, a certificate or an administrator's action cannot be destroyed stops being a code-review item and becomes physics.
 
@@ -1965,3 +1979,9 @@ Amended on 2026-12-14 by Batch R3's documents commit (the redesign), on the owne
 | 113 | §4 `riwayat`, one new table, seeded with the 20 riwayat of the ten readings; `teacher_credentials.riwaya_id` (FK → `riwayat`, nullable), linked on an exact name match only; `teacher_credentials.subject_id` nullable, deprecated, set on a new row to the launch subject «القرآن الكريم» (the owner's Q-A1 (a) of 2026-12-14); §15 rule 23 corrected: the partial unique dropped with none in its place, more than one approved ijazah per Teacher and riwaya within `teacher_ijazahs_max` (corrects row 105) | `specs/002-identity/tasks.md` T209 (Batch R3) |
 | 114 | §12 `settings`: `otp_lockout_minutes` 2 (was 15; amends row 112); a database that already holds data keeps 15 until an administrator changes it | none (the registry and the seed) |
 | 115 | §4 `teacher_profiles.chosen_tracks` (enum `package_track`[], not null, default both, one or both each once); every existing profile given both tracks; مسار الإجازة shown only with an approved credential (the owner's Q-A2 (a) of 2026-12-14) | `specs/002-identity/tasks.md` T209 (Batch R3), `20261214140000_teacher_tracks` |
+
+Amended on 2026-12-14 by Batch R3 lane B, on the owner's fourth-round answers (B1 (a1), B2 (a)).
+
+| # | Change | Migration |
+|---|---|---|
+| 116 | §5 `cancellation_request_status` gains `withdrawn`, at its end; `cancellation_requests.withdrawn_at`, `withdrawn_by_admin_id` (FK → `admin_users`, RESTRICT, indexed), `withdraw_reason`, `returned_at`, `returned_by_admin_id` (FK → `admin_users`, RESTRICT, indexed), `return_reason`: an administrator's withdrawal of a pending move request and his return of a closed one to its sender's weekly count, each with its reason (§15 rules 107, 108); `remedy_fallback_reason` gains `teacher_absent_none_free`, at its end, and §15 rule 87 is amended for it; the compensation case reason `no_free_makeup_time` (a closed list in code, changelog row 25) | `20261214150000_move_request_admin` |

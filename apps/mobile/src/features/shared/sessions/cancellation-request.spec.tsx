@@ -1,11 +1,12 @@
 // T041 of specs/004-sessions (FR-456, FR-458; the note under T041, Q2 (a)): what decides the
 // cancellation request, the same for both roles. The control is shown from `sessions.get`'s answer:
 // the session `scheduled`, no `pending` request, the phone's clock before `startsAt`, and it hides
-// itself at the start; display only, the server decides. The request is keyed (a fresh key per
-// reason, reused on that reason's retry), sends nothing for a blank reason, and reads the session's
-// screens again after the server's answer; an accepted or declined answer reads them again too.
-// `CANCELLATION_PENDING` and `CANCELLATION_EXPIRED` have words of their own; every other failure is
-// `genericErrorKey`'s.
+// itself at the start; display only, the server decides. 004:T090 makes it the move request: the
+// student's request names the picked time, the teacher's none, under the key the sheet minted, and the
+// session's screens are read again after the server's answer; an accepted or declined answer reads
+// them again too, the student's accept naming the time picked. `CANCELLATION_PENDING`,
+// `CANCELLATION_EXPIRED`, the move's causes and a time no longer free have words of their own; every
+// other failure is `genericErrorKey`'s.
 import type { SessionsGetOutput } from '@ijazah/contracts';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -17,6 +18,8 @@ import {
   cancellationAnswerShown,
   cancellationRefusal,
   cancellationRequestShown,
+  declinedByKey,
+  moveTimeTaken,
   settledRequestKey,
   useAnswerRequest,
   useCancellationRequestShown,
@@ -138,6 +141,11 @@ describe('the answer and the words of a request no longer waiting (PR #136, Saif
     );
   });
 
+  it('names who declined to the requester, the other party of the viewer’s role (T090)', () => {
+    expect(declinedByKey('student')).toBe('session.cancellation.declinedByTeacher');
+    expect(declinedByKey('teacher')).toBe('session.cancellation.declinedByStudent');
+  });
+
   it('says only that the request ended once the session is no longer scheduled', () => {
     for (const status of ['cancelled_by_admin', 'done', 'disputed'] as const) {
       expect(settledRequestKey(status, 'expired', true)).toBe('session.cancellation.over');
@@ -155,6 +163,29 @@ describe('the refusals in plain words (T041)', () => {
     });
     expect(cancellationRefusal(apiError('CANCELLATION_EXPIRED'))).toEqual({
       key: 'session.cancellation.refused.expired',
+    });
+  });
+
+  it('says the move request’s causes and a time no longer free in their own words (T090)', () => {
+    const conflict = (cause: string) => apiError('CONFLICT', [{ path: 'cause', code: cause }]);
+    expect(cancellationRefusal(conflict('no_makeup_time'))).toEqual({
+      key: 'session.cancellation.unavailable',
+    });
+    expect(cancellationRefusal(conflict('weekly_limit'))).toEqual({
+      key: 'session.cancellation.refused.weeklyLimit',
+    });
+    expect(cancellationRefusal(conflict('feature_off'))).toEqual({
+      key: 'session.cancellation.refused.off',
+    });
+    for (const code of ['SLOT_NOT_OFFERED', 'MAKEUP_REFUSED']) {
+      expect(cancellationRefusal(apiError(code))).toEqual({
+        key: 'session.cancellation.refused.taken',
+      });
+      expect(moveTimeTaken(apiError(code))).toBe(true);
+    }
+    expect(moveTimeTaken(conflict('weekly_limit'))).toBe(false);
+    expect(cancellationRefusal(conflict('another_cause'))).toEqual({
+      key: 'common.state.actionError',
     });
   });
 
@@ -212,57 +243,33 @@ describe('the request and the answer (T041)', () => {
     return (await renderHook(() => useRequestCancellation(session), { wrapper })).result;
   }
 
-  it('sends the reason trimmed with a key, and reads the session’s screens again', async () => {
+  const PICKED = { makeupTimeId: '0193a6f0-0000-7000-8000-0000000007b1', localDate: '2026-11-12' };
+
+  it('sends the student’s picked time under the caller’s key, and reads the session’s screens again', async () => {
     mockRequest.mockResolvedValue({ requestId: REQUEST_ID, status: 'pending', expiresAt: STARTS });
     const hook = await requests();
     await act(async () => {
-      await hook.current.request('  سفر طارئ  ');
+      await hook.current.request(PICKED, 'move-key-1');
     });
     expect(mockRequest).toHaveBeenCalledWith({
       sessionId: SESSION_ID,
-      reason: 'سفر طارئ',
-      idempotencyKey: 'cancel-key-1',
+      makeupTimeId: PICKED.makeupTimeId,
+      localDate: PICKED.localDate,
+      idempotencyKey: 'move-key-1',
     });
     expect(invalidated).toEqual([[sessionKey, enrollmentKey]]);
   });
 
-  it('reuses the key when the same reason is sent again after a failure, a new one after that', async () => {
-    mockRequest.mockRejectedValueOnce(new TypeError('Network request failed'));
+  it('sends the teacher’s request with no time and no reason', async () => {
     mockRequest.mockResolvedValue({ requestId: REQUEST_ID, status: 'pending', expiresAt: STARTS });
     const hook = await requests();
     await act(async () => {
-      await hook.current.request('سفر طارئ').catch(() => undefined);
-      await hook.current.request('سفر طارئ');
-      await hook.current.request('سفر طارئ');
+      await hook.current.request(undefined, 'move-key-2');
     });
-    const keys = mockRequest.mock.calls.map(
-      ([input]) => (input as { idempotencyKey: string }).idempotencyKey,
-    );
-    expect(keys).toEqual(['cancel-key-1', 'cancel-key-1', 'cancel-key-2']);
-  });
-
-  it('takes a fresh key when the reason changes after a failure', async () => {
-    mockRequest.mockRejectedValueOnce(apiError('CANCELLATION_PENDING'));
-    mockRequest.mockResolvedValue({ requestId: REQUEST_ID, status: 'pending', expiresAt: STARTS });
-    const hook = await requests();
-    await act(async () => {
-      await hook.current.request('سفر طارئ').catch(() => undefined);
-      await hook.current.request('مرض');
+    expect(mockRequest).toHaveBeenCalledWith({
+      sessionId: SESSION_ID,
+      idempotencyKey: 'move-key-2',
     });
-    const keys = mockRequest.mock.calls.map(
-      ([input]) => (input as { idempotencyKey: string }).idempotencyKey,
-    );
-    expect(keys).toEqual(['cancel-key-1', 'cancel-key-2']);
-  });
-
-  it('sends nothing for a blank reason or one past 500 characters', async () => {
-    const hook = await requests();
-    await act(async () => {
-      expect(await hook.current.request('')).toBeUndefined();
-      expect(await hook.current.request('   \n ')).toBeUndefined();
-      expect(await hook.current.request('س'.repeat(501))).toBeUndefined();
-    });
-    expect(mockRequest).not.toHaveBeenCalled();
   });
 
   it('reads the screens again after a refusal, and nothing after a request that never arrived', async () => {
@@ -270,13 +277,30 @@ describe('the request and the answer (T041)', () => {
     mockRequest.mockRejectedValueOnce(new TypeError('Network request failed'));
     const hook = await requests();
     await act(async () => {
-      await expect(hook.current.request('سفر طارئ')).rejects.toBeTruthy();
+      await expect(hook.current.request(PICKED, 'move-key-1')).rejects.toBeTruthy();
     });
     expect(invalidated).toEqual([[sessionKey, enrollmentKey]]);
     await act(async () => {
-      await expect(hook.current.request('سفر طارئ')).rejects.toBeTruthy();
+      await expect(hook.current.request(PICKED, 'move-key-1')).rejects.toBeTruthy();
     });
     expect(invalidated).toEqual([[sessionKey, enrollmentKey]]);
+  });
+
+  it('sends the time the student picks on accepting the teacher’s request, and none otherwise', async () => {
+    mockAnswer.mockResolvedValue({
+      requestId: REQUEST_ID,
+      status: 'accepted',
+      sessionStatus: 'cancelled_by_agreement',
+    });
+    const hook = (await renderHook(() => useAnswerRequest(session), { wrapper })).result;
+    await act(async () => {
+      await hook.current.answer(REQUEST_ID, true, PICKED);
+      await hook.current.answer(REQUEST_ID, true);
+    });
+    expect(mockAnswer.mock.calls.map(([input]) => input)).toEqual([
+      { requestId: REQUEST_ID, accept: true, ...PICKED },
+      { requestId: REQUEST_ID, accept: true },
+    ]);
   });
 
   it('reads the screens again once an accept or a decline went through', async () => {

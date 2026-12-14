@@ -528,6 +528,9 @@ enum RemedyPlacement {
 enum RemedyFallbackReason {
   no_free_occurrence
   too_few_times
+  // 004:T091 (R3, B2 (a)): a teacher's absence with no free make-up-only time at all, the end
+  // placement off; on a remedy handed to the administrator's case (rule 87 as amended).
+  teacher_absent_none_free
 
   @@map("remedy_fallback_reason")
 }
@@ -571,6 +574,8 @@ enum CancellationRequestStatus {
   accepted
   declined
   expired
+  // 004:T090 (R3, B1 (a1)): an administrator's withdrawal, its held time freed.
+  withdrawn
 
   @@map("cancellation_request_status")
 }

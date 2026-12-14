@@ -5,6 +5,11 @@
 // programme, the weekly times with their swap (the role's own component). It is drawn only when one
 // of them is there, so it is never a dead button. The sheet's rows: the title in the row size, the
 // explanation small (50ط). The server decides every request; this draws.
+//
+// 004:T090 (SRS DEC-132; the notes items 23 → 50و, 50ط): the sheet is the choice. «حلقة واحدة فقط»,
+// its small line and the next session's time, leads to that session's page, where its move request is
+// sent; the caller leaves it out while the move request's switch is off. «موعدك كل أسبوع» stands above
+// the role's weekly component (`006:` T041's weekly change, unchanged).
 import { type ReactNode, useState } from 'react';
 import { View } from 'react-native';
 
@@ -13,8 +18,8 @@ import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 
 export interface ChangeTimeOptions {
-  /** The next session's cancellation request: its time, and the page it is sent from. */
-  readonly cancelOne?: { readonly when: string; readonly onPress: () => void };
+  /** 004:T090: the next session's move request: its time, and the page it is sent from. */
+  readonly moveOne?: { readonly when: string; readonly onPress: () => void };
   /** The programme's weekly times with their swap, the role's own component. */
   readonly weekly?: ReactNode;
 }
@@ -29,7 +34,7 @@ export function DetailButtons({
 }) {
   const t = useT();
   const [open, setOpen] = useState(false);
-  const changeable = change.cancelOne !== undefined || change.weekly !== undefined;
+  const changeable = change.moveOne !== undefined || change.weekly !== undefined;
   if (onChat === undefined && !changeable) return null;
   return (
     <View style={{ flexDirection: 'row', gap: tokens.space['2'] }}>
@@ -58,25 +63,33 @@ export function DetailButtons({
         onClose={() => setOpen(false)}
         title={t('common.enrollmentDetails.changeTime')}
       >
-        {change.cancelOne === undefined ? null : (
+        {change.moveOne === undefined ? null : (
           <List>
             <ListRow
               label={
                 <View style={{ gap: tokens.space['1'] }}>
                   <Text weight="medium">{t('common.enrollmentDetails.cancelOne')}</Text>
                   <Text variant="caption" tone="muted">
-                    {change.cancelOne.when}
+                    {t('common.enrollmentDetails.moveOneText')}
+                  </Text>
+                  <Text variant="caption" tone="muted">
+                    {change.moveOne.when}
                   </Text>
                 </View>
               }
               onPress={() => {
                 setOpen(false);
-                change.cancelOne?.onPress();
+                change.moveOne?.onPress();
               }}
             />
           </List>
         )}
-        {change.weekly}
+        {change.weekly === undefined ? null : (
+          <View style={{ gap: tokens.space['2'] }}>
+            <Text weight="medium">{t('common.enrollmentDetails.weekly')}</Text>
+            {change.weekly}
+          </View>
+        )}
       </Sheet>
     </View>
   );

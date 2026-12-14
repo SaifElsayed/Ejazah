@@ -401,6 +401,11 @@ export interface SessionToRemind {
   readonly teacherUserId: string;
   readonly studentUserId: string;
   readonly startsAt: Date;
+  /**
+   * 004:T090 (R3; SRS DEC-132, R5 (a)): when a make-up (a moved session's included) was booked, its
+   * row's creation; null for a session that is not a make-up.
+   */
+  readonly makeupBookedAt: Date | null;
 }
 
 /**
@@ -431,10 +436,14 @@ export async function scheduledEndingWithin(
       teacherUserId: true,
       studentUserId: true,
       scheduledStartAt: true,
+      // 004:T090: a make-up's booking.
+      makeupForSessionId: true,
+      createdAt: true,
     },
   });
-  return rows.map(({ scheduledStartAt, ...session }) => ({
+  return rows.map(({ scheduledStartAt, makeupForSessionId, createdAt, ...session }) => ({
     ...session,
     startsAt: scheduledStartAt,
+    makeupBookedAt: makeupForSessionId === null ? null : createdAt,
   }));
 }

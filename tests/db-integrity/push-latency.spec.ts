@@ -24,8 +24,10 @@
 // whole range SC-606 allows) and the queue's backoff after a failure (`defaultJobOptions`,
 // `jobs/queue.ts`: three attempts, exponential from one second). Work on the stand-in takes
 // milliseconds and is not counted. The producers keep the clocks their own specs give them
-// (`confirmation-world.ts`' NOW, `sweepInstant`, the session three hours ahead of the wall), which
-// decide their outcome and none of the measure.
+// (`confirmation-world.ts`' NOW, `sweepInstant`, the session two days ahead of the wall; 004:T090:
+// past the move request's 12-hour notice, the student's request naming the first free make-up-only
+// time of the teacher's, picked before its cause), which decide their outcome and none of the
+// measure.
 //
 // THE QUEUE. The writer's queue is the spec's, as `stand-in-delivery.spec.ts`' is: a job is taken as
 // soon as it is added, and a delivery that throws is tried again after the backoff of
@@ -117,6 +119,7 @@ import {
   makeOffer,
   makeUser,
 } from './harness';
+import { firstFreeMoveTime, giveMakeupTimes, MOVE_REQUEST_SEEDED } from './move-times';
 
 const CAIRO = 'Africa/Cairo';
 /** SC-606's bound: two minutes. */
@@ -161,6 +164,8 @@ const SEEDED: Record<string, unknown> = {
   [REMINDER_OFFSETS_SETTING]: [1440, 15],
   [REQUEUE_AFTER_SETTING]: 5,
   [REQUEUE_MAX_AGE_SETTING]: 30,
+  // 004:T090: the move request's notice, lead, week and switch.
+  ...MOVE_REQUEST_SEEDED,
 };
 const seeded: SettingsReader = { read: async (key, schema) => schema.parse(SEEDED[key]) };
 
@@ -311,7 +316,10 @@ async function reachable(...userIds: string[]): Promise<void> {
 
 const payments = confirmationWorld(() => database);
 
-/** A male student and an approved male teacher, confirmed, one session three hours ahead. */
+/**
+ * A male student and an approved male teacher with his make-up-only times, confirmed, one session
+ * two days ahead.
+ */
 async function cancellationWorld() {
   const offer = await makeOffer(setup);
   await insertRow(setup, 'user_roles', {
@@ -336,7 +344,7 @@ async function cancellationWorld() {
     confirmed_at: '2026-10-04T07:05:00Z',
   });
   // The service decides «not started» on its own clock, the wall's (cancellation-notices.spec.ts).
-  const startsAt = new Date(addSeconds(new Date(), 3 * 60 * 60));
+  const startsAt = new Date(addSeconds(new Date(), 2 * 24 * 60 * 60));
   const sessionId = await insertRow(setup, 'sessions', {
     enrollment_id: enrollmentId,
     teacher_user_id: offer.teacherId,
@@ -350,6 +358,7 @@ async function cancellationWorld() {
     status: 'scheduled',
   });
   await reachable(offer.teacherId, studentId);
+  await giveMakeupTimes(setup, offer.teacherId);
   return { sessionId, studentId, teacherId: offer.teacherId };
 }
 
@@ -411,13 +420,20 @@ async function causeCancellations(): Promise<void> {
   for (let i = 0; i < 16; i += 1) worlds.push(await cancellationWorld());
   const requests: string[] = [];
   for (const world of worlds) {
+    // 004:T090: the student's pick, read before the cause.
+    const { makeupTimeId, localDate } = await firstFreeMoveTime(
+      services,
+      world.studentId,
+      world.sessionId,
+    );
     await cause(async () => {
       const { requestId } = await asParticipant((live) =>
         services.cancellation.request(
           { userId: world.studentId },
           {
             sessionId: world.sessionId,
-            reason: 'سفر طارئ',
+            makeupTimeId,
+            localDate,
             idempotencyKey: `probe-${randomUUID()}`,
           },
           log,

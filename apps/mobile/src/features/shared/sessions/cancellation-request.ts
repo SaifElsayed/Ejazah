@@ -5,21 +5,30 @@
 // `secondsUntil` (R-TIME-1) and drawn again when the start comes. Display only (R-MOBILE-12): the
 // server decides (`CANCELLATION_PENDING`, `CANCELLATION_EXPIRED`, R-MOBILE-13).
 //
-// `sessions.cancellation.request` is keyed by the client: one key per reason sent, reused when the
-// same reason is sent again after a failure, and a new one once a request went through or the reason
-// changed (`keyed-reason.ts`). A blank reason sends nothing. An answer from the server, a request
-// or a refusal, reads the session's screens again, as a refused answer does (`cancellation.ts`); a
-// request that never reached it reads nothing again.
-import type { SessionsCancellationRequestOutput, SessionsGetOutput } from '@ijazah/contracts';
+// 004:T090 (SRS DEC-132; FR-456 to FR-459, FR-495 as amended, FR-515): the request is the move
+// request. `sessions.cancellation.request` is keyed by the client: the sheet mints one key per opening
+// and per time picked, kept for that pick's retry (the make-up list's pattern, `MakeupTimes`). The
+// student's request names the picked time, the teacher's none; no reason is sent. An answer from the
+// server, a request or a refusal, reads the session's screens again, as a refused answer does
+// (`cancellation.ts`); a request that never reached it reads nothing again. A refusal's words:
+// `CANCELLATION_PENDING`, `CANCELLATION_EXPIRED`, the move's `CONFLICT` causes
+// (`sessionsMoveRefusalCause`, read from `details.cause`) and a time no longer free
+// (`SLOT_NOT_OFFERED`, or the database's `MAKEUP_REFUSED`), which also drops the pick.
+import type {
+  SessionsCancellationRequestOutput,
+  SessionsGetOutput,
+  SessionsMoveRefusalCause,
+} from '@ijazah/contracts';
 import { secondsUntil } from '@ijazah/time/calendar';
 import { useEffect, useState } from 'react';
 
+import type { MessageKey } from '../../../i18n';
 import { useApi } from '../../../lib/api';
-import { errorCodeOf } from '../../../lib/client';
+import { errorCodeOf, errorDetailsOf } from '../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../lib/error-message';
 import { type AnswerCancellation, useAnswerCancellation } from './cancellation';
-import { useReadSessionAgain, useReasonKey } from './keyed-reason';
-import { participantReasonOf } from './reason';
+import { useReadSessionAgain } from './keyed-reason';
+import type { MoveTime } from './move-request';
 
 const SECOND_MS = 1_000;
 /** The longest single wait for the start: setTimeout overflows past 24.8 days. */
@@ -50,6 +59,18 @@ export function cancellationAnswerShown(
   cancellation: Pick<Cancellation, 'status' | 'requestedByMe'>,
 ): boolean {
   return cancellation.status === 'pending' && !cancellation.requestedByMe;
+}
+
+/**
+ * 004:T090 (Q2 (أ)): the words telling the requester that the other party declined, naming that party
+ * by the viewer's own gender: the student's name the teacher, the teacher's the student.
+ */
+export function declinedByKey(
+  viewer: 'student' | 'teacher',
+): 'session.cancellation.declinedByTeacher' | 'session.cancellation.declinedByStudent' {
+  return viewer === 'student'
+    ? 'session.cancellation.declinedByTeacher'
+    : 'session.cancellation.declinedByStudent';
 }
 
 export type SettledRequestKey =
@@ -106,14 +127,38 @@ export function useCancellationRequestShown(session: RequestableSession): boolea
   return shown;
 }
 
+const MOVE_CAUSE_WORDS: Readonly<Record<SessionsMoveRefusalCause, MessageKey>> = {
+  no_makeup_time: 'session.cancellation.unavailable',
+  weekly_limit: 'session.cancellation.refused.weeklyLimit',
+  feature_off: 'session.cancellation.refused.off',
+};
+
+function isMoveCause(cause: string | undefined): cause is SessionsMoveRefusalCause {
+  return cause !== undefined && Object.hasOwn(MOVE_CAUSE_WORDS, cause);
+}
+
+const TAKEN: ReadonlySet<string> = new Set(['SLOT_NOT_OFFERED', 'MAKEUP_REFUSED']);
+
+/** 004:T090: whether the request or the answer was refused because the time is no longer free. */
+export function moveTimeTaken(error: unknown): boolean {
+  const code = errorCodeOf(error);
+  return code !== undefined && TAKEN.has(code);
+}
+
 /**
- * The words for a refused request or answer: `CANCELLATION_PENDING` and `CANCELLATION_EXPIRED` in
- * the screen's own words; every other failure through `genericErrorKey` (T065).
+ * The words for a refused request or answer: `CANCELLATION_PENDING`, `CANCELLATION_EXPIRED`, the
+ * move's causes and a time no longer free in the screen's own words; every other failure through
+ * `genericErrorKey` (T065).
  */
 export function cancellationRefusal(error: unknown): ErrorMessage {
   const code = errorCodeOf(error);
   if (code === 'CANCELLATION_PENDING') return { key: 'session.cancellation.refused.pending' };
   if (code === 'CANCELLATION_EXPIRED') return { key: 'session.cancellation.refused.expired' };
+  if (moveTimeTaken(error)) return { key: 'session.cancellation.refused.taken' };
+  if (code === 'CONFLICT') {
+    const cause = errorDetailsOf(error).find(({ path }) => path === 'cause')?.code;
+    if (isMoveCause(cause)) return { key: MOVE_CAUSE_WORDS[cause] };
+  }
   return genericErrorKey(error, 'common.state.actionError');
 }
 
@@ -128,8 +173,8 @@ export function useAnswerRequest(session: {
   const answers = useAnswerCancellation(session);
   const readAgain = useReadSessionAgain(session);
   return {
-    async answer(requestId, accept) {
-      const answer = await answers.answer(requestId, accept);
+    async answer(requestId, accept, time) {
+      const answer = await answers.answer(requestId, accept, time);
       await readAgain();
       return answer;
     },
@@ -137,35 +182,38 @@ export function useAnswerRequest(session: {
 }
 
 export interface RequestCancellation {
-  /** `sessions.cancellation.request` with `text` trimmed; undefined, nothing sent, when it is blank. */
-  request(text: string): Promise<SessionsCancellationRequestOutput | undefined>;
+  /**
+   * `sessions.cancellation.request` under `idempotencyKey`, naming `time` on the student's request and
+   * nothing on the teacher's.
+   */
+  request(
+    time: MoveTime | undefined,
+    idempotencyKey: string,
+  ): Promise<SessionsCancellationRequestOutput>;
 }
 
-/** Asks to cancel `session`, its screens read again after the server's answer. */
+/** Asks to move `session`, its screens read again after the server's answer. */
 export function useRequestCancellation(session: {
   readonly sessionId: string;
   readonly enrollmentId: string;
 }): RequestCancellation {
   const { client } = useApi();
-  const key = useReasonKey();
   const readAgain = useReadSessionAgain(session);
   return {
-    async request(text) {
-      const reason = participantReasonOf(text);
-      if (reason === undefined) return undefined;
-      const idempotencyKey = key.keyFor(reason);
+    async request(time, idempotencyKey) {
       let answer: SessionsCancellationRequestOutput;
       try {
         answer = await client.api.sessions.cancellation.request.mutate({
           sessionId: session.sessionId,
-          reason,
+          ...(time === undefined
+            ? {}
+            : { makeupTimeId: time.makeupTimeId, localDate: time.localDate }),
           idempotencyKey,
         });
       } catch (error) {
         if (errorCodeOf(error) !== undefined) await readAgain();
         throw error;
       }
-      key.done();
       await readAgain();
       return answer;
     },

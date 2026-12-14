@@ -72,6 +72,8 @@ const SEEDED: Record<string, unknown> = {
   first_session_lead_hours: 24,
   makeup_times_minimum: 2,
   makeup_time_horizon_days: 14,
+  // 004:T091 (rule d): the placement at the package's end on, so today's proposals stand.
+  makeup_end_placement_enabled: 1,
   dispute_window_hours: 72,
   makeup_choice_window_days: 7,
   makeup_counter_answer_hours: 72,

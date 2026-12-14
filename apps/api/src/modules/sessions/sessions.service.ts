@@ -106,6 +106,8 @@ import {
 } from './dispute-raise.service.js';
 import { createDisputeView, type DisputeView } from './dispute-view.js';
 import type { EnrollmentSide, EnrollmentTerms } from './enrollment-side.port.js';
+import type { MoveOccurrences } from './makeup-options.js';
+import { MOVE_REQUEST_NOTICE_SETTING, moveRequestHours } from './move-request.js';
 import { inRoomOf } from './participant-events.repository.js';
 import { postponementsAmong } from './postponement.repository.js';
 import {
@@ -246,6 +248,8 @@ export interface SessionsDependencies {
   readonly idempotency: Pick<IdempotencyService<Transaction>, 'run' | 'runOn'>;
   /** T021: the cancellation's store; the module's unless a spec fakes it. */
   readonly cancellationStore?: CancellationStore;
+  /** 004:T090: the move request's occurrences; the module's unless a spec fakes them. */
+  readonly cancellationOccurrences?: MoveOccurrences;
   /**
    * 005:T016: where a cancellation request and its answer record their push (FR-619), bound by
    * `main.ts` to the notifications module's `NotificationWriter`.
@@ -354,6 +358,7 @@ export function createSessionsServices({
   store,
   idempotency,
   cancellationStore,
+  cancellationOccurrences,
   notifications,
   disputeStore,
   disputeView = createDisputeView({ settings }),
@@ -468,7 +473,11 @@ export function createSessionsServices({
                   partiesActive:
                     own?.accountStatus === 'active' && counterparty?.accountStatus === 'active',
                 },
-                { store: notHeldReads, at: await clock(tx), claimHours: await readClaimHours(settings) },
+                {
+                  store: notHeldReads,
+                  at: await clock(tx),
+                  claimHours: await readClaimHours(settings),
+                },
               );
         // B-FA lane x (Q-p2): the student's cancel's instant, booking's own rule; null to the teacher.
         const noTimeCancelOpensAt =
@@ -502,7 +511,16 @@ export function createSessionsServices({
           },
           ...(request === null
             ? {}
-            : { cancellation: cancellationViewOf(request, session, userId, await clock(tx)) }),
+            : {
+                // 004:T090: the lapse, the notice before the earlier of the two times.
+                cancellation: cancellationViewOf(
+                  request,
+                  session,
+                  userId,
+                  await clock(tx),
+                  await settings.read(MOVE_REQUEST_NOTICE_SETTING, moveRequestHours),
+                ),
+              }),
           ...disputes.get(session.id),
           ...(remedy === undefined ? {} : { remedy }),
           counterpartyInRoom,
@@ -522,10 +540,13 @@ export function createSessionsServices({
       transactions,
       idempotency,
       enrollments: enrollmentSide,
+      // 004:T090: the move request's settings and its switch.
+      settings,
       notifications,
       offer: remedyOffer,
       clock,
       ...(cancellationStore === undefined ? {} : { store: cancellationStore }),
+      ...(cancellationOccurrences === undefined ? {} : { occurrences: cancellationOccurrences }),
     }),
 
     // 003:T112: `sessions.postpone` (`postponement.service.ts`), each session's make-up offered on its

@@ -96,6 +96,10 @@ export const COMPENSATION_REASONS = [
   // on a paid assessment the teacher postponed with no suitable time or missed twice; the
   // administrator decides and refunds the fee by hand (DEC-82). Never a covering reason.
   'assessment_refund_request',
+  // 004:T091 of specs/004-sessions (R3; the owner's B2 (a) of 2026-12-14; R6 (a); ERD changelog row
+  // 115): a Teacher-No-Show's remedy with no free make-up time at all, handed over at its offer for
+  // the administrator; never a covering reason.
+  'no_free_makeup_time',
 ] as const;
 
 /**

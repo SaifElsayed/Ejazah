@@ -71,6 +71,9 @@ export const REMEDY_CASE_REASONS = [
   'makeup_refused',
   // T064: the student's manual case (R-326).
   'admin_opened_for_student',
+  // 004:T091 (R3; the owner's B2 (a) of 2026-12-14): a Teacher-No-Show's remedy with no free make-up
+  // time at all, handed over by its offer (`remedy-offer.service.ts`), its `kind` left `makeup`.
+  'no_free_makeup_time',
 ] as const;
 
 export type RemedyCaseReason = (typeof REMEDY_CASE_REASONS)[number];
@@ -88,6 +91,8 @@ const HANDED_FROM: Readonly<Record<RemedyCaseReason, readonly RemedyStatus[]>> =
   makeup_refused: ['proposed', 'awaiting_choice'],
   // 003:T131 (item 7 (c)): a held remedy, its make-up withdrawn until the ruling, as an open one.
   admin_opened_for_student: ['awaiting_choice', 'proposed', 'counter_proposed', 'frozen', 'held'],
+  // 004:T091 (B2 (a)): the remedy its offer has just written, `proposed`.
+  no_free_makeup_time: ['proposed'],
 };
 
 /**

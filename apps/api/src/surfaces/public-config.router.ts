@@ -42,7 +42,8 @@
 //
 // 004:T086 (FR-SESS-7 as amended on 2026-12-08): `upload_max_bytes`, the key the kernel's upload guard
 // reads, so the phone refuses a larger file before it reads it. 004:T089 (DEC-129): and whether the
-// chat's files are turned on, by chat's own read of `chat_attachments_enabled`.
+// chat's files are turned on, by chat's own read of `chat_attachments_enabled`. 004:T090 (DEC-132):
+// and whether the move request is, by sessions' own read of `move_request_enabled`.
 import {
   checkoutPolling,
   publicConfigOutput,
@@ -54,6 +55,7 @@ import { RENEWAL_PAY_DAYS_SETTING } from '../modules/booking/index.js';
 import { switchOnOf } from '../modules/catalog/index.js';
 import { chatAttachmentsOn } from '../modules/chat/index.js';
 import { TEACHER_SHARE_SETTING } from '../modules/payments/index.js';
+import { moveRequestOn, postponementOn } from '../modules/sessions/index.js';
 import { UPLOAD_MAX_BYTES_SETTING, uploadMaxBytes } from '../platform/guards/upload.middleware.js';
 import { TERMS_VERSION_SETTING } from '../platform/settings/keys.js';
 import { positiveWhole, programmeEnabled } from '../platform/settings/registry.js';
@@ -103,6 +105,8 @@ export const platformRouter = createAppRouter({
       remove,
       largestUpload,
       chatAttachments,
+      moveRequest,
+      postponement,
     ] = await Promise.all([
       settings.read(TERMS_VERSION_SETTING, termsVersion),
       read('confirmationTimeoutSeconds'),
@@ -124,6 +128,10 @@ export const platformRouter = createAppRouter({
       settings.read(UPLOAD_MAX_BYTES_SETTING, uploadMaxBytes),
       // 004:T089: the chat's files turned on.
       chatAttachmentsOn(settings),
+      // 004:T090: the move request turned on.
+      moveRequestOn(settings),
+      // 003:T138: the postponement without consent turned on.
+      postponementOn(settings),
     ]);
     const { paymentMode } = ctx.services.publicConfig;
     if (paymentMode === undefined) {
@@ -147,6 +155,8 @@ export const platformRouter = createAppRouter({
       weeklyTimes: { multiple, add, swap, remove },
       uploadMaxBytes: largestUpload,
       chatAttachments,
+      moveRequest,
+      postponement,
     };
   }),
 });

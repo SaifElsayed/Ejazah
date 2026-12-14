@@ -22,7 +22,7 @@ export function TeacherPreSession() {
   const sessionId = typeof id === 'string' ? id : '';
   return (
     <PreSessionScreen counterpartyRole="student" roomRoute={TEACHER_ROOM_ROUTE}>
-      <CancellationPanel sessionId={sessionId} />
+      <CancellationPanel sessionId={sessionId} viewer="teacher" />
       <DisputePanel sessionId={sessionId} />
       <CounterAnswerPanel sessionId={sessionId} />
       <AssessmentPanel sessionId={sessionId} viewer="teacher" />

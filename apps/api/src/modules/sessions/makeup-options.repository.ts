@@ -60,7 +60,7 @@ export interface MakeupFallback {
   readonly remedyId: string;
   readonly sessionId: string;
   readonly enrollmentId: string;
-  readonly reason: 'no_free_occurrence' | 'too_few_times';
+  readonly reason: 'no_free_occurrence' | 'too_few_times' | 'teacher_absent_none_free';
   readonly offeredAt: Date;
 }
 
@@ -80,8 +80,11 @@ export async function makeupFallbacksOf(
   const [rows, total] = await Promise.all([
     tx.sessionRemedy.findMany({
       where: {
-        placement: 'proposal',
-        fallbackReason: { not: null },
+        // 004:T091 (B2 (a)): a Teacher-No-Show's with no free make-up time, on any placement.
+        OR: [
+          { placement: 'proposal', fallbackReason: { not: null } },
+          { fallbackReason: 'teacher_absent_none_free' },
+        ],
         offeredAt: { gte: since },
         session: { teacherUserId, deletedAt: null },
       },
@@ -98,8 +101,11 @@ export async function makeupFallbacksOf(
     // The same rows as the page's, never capped.
     tx.sessionRemedy.count({
       where: {
-        placement: 'proposal',
-        fallbackReason: { not: null },
+        // 004:T091 (B2 (a)): a Teacher-No-Show's with no free make-up time, on any placement.
+        OR: [
+          { placement: 'proposal', fallbackReason: { not: null } },
+          { fallbackReason: 'teacher_absent_none_free' },
+        ],
         offeredAt: { gte: since },
         session: { teacherUserId, deletedAt: null },
       },

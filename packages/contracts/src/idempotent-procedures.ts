@@ -161,6 +161,10 @@ export const idempotentProcedures = [
   // R1 T207 (the owner's Q4 of 2026-12-13): an administrator removes a linked sign-in, on the kind's
   // transaction (runOn), as `users.cancelDeletion` is.
   'users.removeSignInIdentity',
+  // 004:T090 (R3; the owner's B1 (a1) of 2026-12-14): an administrator's withdrawal of a move request
+  // and its return to the weekly count, on the kind's transaction (runOn).
+  'sessions.moveRequests.withdraw',
+  'sessions.moveRequests.return',
 ] as const;
 
 /** A scope the idempotency service accepts: one of the keyed procedures. */

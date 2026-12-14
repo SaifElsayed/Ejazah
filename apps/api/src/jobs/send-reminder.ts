@@ -50,6 +50,10 @@
 // IDEMPOTENT (R-API-14): a second run finds every due key written and queues the same unpushed rows
 // under the same job ids, which the queue holds once.
 //
+// A MAKE-UP BOOKED LATE (004:T090, R3; SRS DEC-132, R5 (a)): a make-up's reminder (a moved
+// session's included) whose moment came before the make-up was booked, its row's creation, is never
+// sent; the others as every session's.
+//
 // ⚠️ AUTOMATIC, every minute: the reminders and the re-send. LOGS: ids, counts and a reason only.
 import { SESSION_LENGTHS_MINUTES } from '@ijazah/contracts';
 import { addMinutes } from '@ijazah/time';
@@ -160,6 +164,16 @@ function isDue(startsAt: Date, offsetMinutes: number, at: Date): boolean {
   return opensAt.getTime() <= at.getTime() && at.getTime() < startsAt.getTime();
 }
 
+/**
+ * 004:T090 (R3; SRS DEC-132, R5 (a)): whether the reminder's moment (start − offset) came before the
+ * make-up was booked, so it is never sent; a weekly session's never did.
+ */
+function passedAtBooking(session: SessionToRemind, offsetMinutes: number): boolean {
+  if (session.makeupBookedAt === null) return false;
+  const opensAt = new Date(addMinutes(session.startsAt, -offsetMinutes));
+  return opensAt.getTime() < session.makeupBookedAt.getTime();
+}
+
 /** The page's due reminders whose key no row holds, the teacher first in each. */
 function dueAmong(
   sessions: readonly SessionToRemind[],
@@ -172,6 +186,7 @@ function dueAmong(
   for (const session of sessions) {
     for (const offsetMinutes of offsets) {
       if (!isDue(session.startsAt, offsetMinutes, at)) continue;
+      if (passedAtBooking(session, offsetMinutes)) continue;
       const userIds = [session.teacherUserId, session.studentUserId].filter(
         (userId) => !keys.has(keyOf(session.id, userId, offsetMinutes)),
       );

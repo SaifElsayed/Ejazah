@@ -12,8 +12,18 @@
 // moved; a call that never reached it reads nothing again. Each refusal in its own words: the three
 // `CONFLICT` causes of `sessionsPostponeRefusalCause` and `ACCOUNT_RESTRICTED`, which names no
 // account; every other failure through `genericErrorKey` (T065).
-import type { SessionsPostponeOutput, SessionsPostponeRefusalCause } from '@ijazah/contracts';
-import { useQueryClient } from '@tanstack/react-query';
+//
+// 003:T138 (SRS DEC-132; FR-418; §3.14's `postponement_enabled`): the postponement is behind a switch,
+// off by default. `platform.publicConfig`'s `postponement` answers it, and the entry is drawn only
+// while it says on: absent (an older server, or not yet read) is off. A postponement already made keeps
+// showing its own lines (`PostponementLine`) whatever the switch says; the server refuses a new one
+// while it is off (`CONFLICT` `feature_off`).
+import type {
+  PublicConfig,
+  SessionsPostponeOutput,
+  SessionsPostponeRefusalCause,
+} from '@ijazah/contracts';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import type { MessageKey } from '../../../i18n';
 import { useApi } from '../../../lib/api';
@@ -22,6 +32,16 @@ import { type ErrorMessage, genericErrorKey } from '../../../lib/error-message';
 import { keyHoldsAny } from '../../../lib/live-channel';
 import { useReasonKey } from '../sessions/keyed-reason';
 import { participantReasonOf } from '../sessions/reason';
+
+/** 003:T138: whether the postponement's switch is on; off until the server says on. */
+export function usePostponementOn(): boolean {
+  const { client } = useApi();
+  const config = useQuery<PublicConfig>({
+    queryKey: ['platform', 'publicConfig'],
+    queryFn: () => client.publicConfig(),
+  });
+  return config.data?.postponement === true;
+}
 
 /** Whether the postponement is offered: a confirmed enrollment, not paused. */
 export function postponeOffered(enrollment: {
@@ -37,6 +57,8 @@ const CAUSE_WORDS: Readonly<Record<SessionsPostponeRefusalCause, MessageKey>> = 
   enrollment_not_confirmed: 'postponement.refused.enrollmentNotConfirmed',
   // 006:T029 (SRS DEC-118, FR-755): a party's second postponement of the assessment.
   assessment_postponed_once: 'postponement.refused.assessmentPostponedOnce',
+  // 003:T138 (SRS DEC-132, FR-418): the switch turned off before the send reached the server.
+  feature_off: 'postponement.refused.featureOff',
 };
 
 function isRefusalCause(cause: string | undefined): cause is SessionsPostponeRefusalCause {
