@@ -1161,6 +1161,15 @@
       "more": "Session options",
       "swap": "Swap the two pictures",
       "reportProblem": "Report a problem",
+      "poorConnection": "The connection is weak; the picture or the sound may break up.",
+      "audioRoute": {
+        "speaker": "Audio · Speaker",
+        "earpiece": "Audio · Phone earpiece",
+        "headset": "Audio · Headset",
+        "bluetooth": "Audio · Bluetooth",
+        "default": "Audio · Default",
+        "force_speaker": "Audio · Speaker"
+      },
       "anotherDevice": {
         "message": "You joined this session from another device.",
         "action": "Join from this device"

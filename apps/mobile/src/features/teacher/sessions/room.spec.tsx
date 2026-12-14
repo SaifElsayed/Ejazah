@@ -5,13 +5,18 @@
 import type { MeOutput } from '@ijazah/contracts';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, screen } from '@testing-library/react-native';
+import { act, fireEvent, screen } from '@testing-library/react-native';
 import { router } from 'expo-router';
 
 import { translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
-import { resetRooms, rooms } from '../../shared/room/__tests__/fake-room';
+import {
+  DisconnectReason,
+  resetRooms,
+  RoomEvent,
+  rooms,
+} from '../../shared/room/__tests__/fake-room';
 import { inBothAppearances } from '../../shared/room/__tests__/room-look';
 import {
   CAIRO,
@@ -33,7 +38,7 @@ jest.mock('../../shared/room/frame-cryption', () =>
 let mockApi = roomApi();
 jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
 jest.mock('expo-router', () => ({
-  router: { back: jest.fn(), push: jest.fn() },
+  router: { back: jest.fn(), push: jest.fn(), replace: jest.fn() },
   useLocalSearchParams: () => ({ id: '0193a6f0-0000-7000-8000-0000000000c1' }),
   // B40a: the room holds the system's back until it has left (T019's follow-up (a)).
   usePreventRemove: () => () => undefined,
@@ -74,6 +79,26 @@ afterEach(() => {
 });
 
 describe('TeacherRoom (FR-433)', () => {
+  // 004:T093 (Q-C4 (a)): once the room has ended, the role's past screen of the session replaces it.
+  it('opens the session’s past screen once the room has ended', async () => {
+    jest.setSystemTime(new Date('2026-11-11T16:44:50.000Z'));
+    await inBothAppearances(ui, async (direction) => {
+      const locale = direction === 'rtl' ? 'ar' : 'en';
+      await screen.findByRole('button', { name: translate(locale, 'session.room.a11y.chat') });
+      mockApi.sessions.join.mutate.mockRejectedValue(new Error('offline'));
+      await act(async () => {
+        rooms.at(-1)?.emit(RoomEvent.Disconnected, DisconnectReason.SIGNAL_CLOSE);
+        await jest.advanceTimersByTimeAsync(10_000);
+      });
+      expect(router.replace).toHaveBeenLastCalledWith({
+        pathname: '/(teacher)/students/[enrollmentId]/sessions',
+        params: { enrollmentId: ENROLLMENT_ID, session: SESSION_ID },
+      });
+      mockApi.sessions.join.mutate.mockResolvedValue(grant());
+      jest.setSystemTime(new Date('2026-11-11T16:44:50.000Z'));
+    });
+  });
+
   // 004:T093 (FR-517): the chat opens over the room, the role's own chat of the session's enrollment.
   it('opens the chat of the session’s enrollment over the room', async () => {
     await inBothAppearances(ui, async (direction) => {

@@ -1,7 +1,7 @@
 // 004:T093 (SRS DEC-144; FR-517; the notes items 50هـ, 50ز): the room's top bar: the counterparty's
 // name and «متبقي {n} دقيقة», turning into «تنتهي الحلقة بعد {m:ss}» in the warning's tone in the
 // last `room_end_warning_minutes` (`remaining.ts`); the flip beside «⋯» while the camera is on; «⋯»
-// opens the session's options under it.
+// opens the session's options under it: the audio route (Q-C2 (a)) and the problem report.
 import { useRef, useState } from 'react';
 import { useWindowDimensions, View, type ViewInstance } from 'react-native';
 
@@ -18,12 +18,15 @@ export function RoomTopBar({
   cameraOn,
   onFlip,
   options,
+  onOpenOptions,
 }: {
   readonly name: string;
   readonly remaining: RemainingLine | undefined;
   readonly cameraOn: boolean;
   readonly onFlip: () => void;
   readonly options: MenuProps['items'];
+  /** 004:T093 (Q-C2 (a)): «⋯» is opening; the audio outputs are read again. */
+  readonly onOpenOptions: () => void;
 }) {
   const t = useT();
   const { isRTL } = useDirection();
@@ -31,6 +34,7 @@ export function RoomTopBar({
   const more = useRef<ViewInstance>(null);
   const [menuAt, setMenuAt] = useState<{ top: number; end: number } | null>(null);
   const openMenu = () => {
+    onOpenOptions();
     setMenuAt({ top: 0, end: 0 });
     more.current?.measureInWindow((x, y, width, height) =>
       setMenuAt({ top: y + height, end: isRTL ? x : window.width - x - width }),

@@ -26,6 +26,11 @@
 // connection being rejoined, the camera not allowed (with «فتح الإعدادات»), joined from another
 // device, failed to connect, the ended screen. The waiting line names the counterparty's role by the
 // viewer's gender (Q2 (أ)); the platform is same-gender, so it is the counterparty's too.
+//
+// The owner's answers to lane C: a weak connection said from the SDK's connection quality, the camera
+// untouched (Q-C1 (a)); the audio route under «⋯» (Q-C2 (a), `audio-route.ts`); once the room has
+// ended, it is left (the audio stopped) and the role's past screen of the session replaces it (Q-C4
+// (a), `onEnded`).
 import type { SessionsGetOutput } from '@ijazah/contracts';
 import { router, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
@@ -45,6 +50,7 @@ import { RoomBar } from '../components/RoomBar';
 import { RoomStage } from '../components/RoomStage';
 import { RoomTopBar } from '../components/RoomTopBar';
 import { ZoneLines } from '../components/ZoneLines';
+import { useAudioRoute } from '../audio-route';
 import { useRemaining } from '../remaining';
 import { type RoomControls, useRoom } from '../use-room';
 
@@ -57,25 +63,36 @@ function useSessionParam(): string {
 export function RoomScreen({
   counterpartyRole,
   onOpenChat,
+  onEnded,
 }: {
   /** Whose stand-in a deleted counterparty takes: the student meets a teacher, and the reverse. */
   readonly counterpartyRole: PartyRole;
   /** 004:T093: the role's chat of the session's enrollment, opened over the room. */
   readonly onOpenChat: (enrollmentId: string) => void;
+  /** 004:T093 (Q-C4 (a)): the role's past screen of the session, in place of the ended room. */
+  readonly onEnded: (ended: EndedSession) => void;
 }) {
   return (
     <ThemeProvider scheme="dark">
-      <Room counterpartyRole={counterpartyRole} onOpenChat={onOpenChat} />
+      <Room counterpartyRole={counterpartyRole} onOpenChat={onOpenChat} onEnded={onEnded} />
     </ThemeProvider>
   );
+}
+
+/** The session whose room has ended, as the role's past screen is opened with it. */
+export interface EndedSession {
+  readonly enrollmentId: string;
+  readonly sessionId: string;
 }
 
 function Room({
   counterpartyRole,
   onOpenChat,
+  onEnded,
 }: {
   readonly counterpartyRole: PartyRole;
   readonly onOpenChat: (enrollmentId: string) => void;
+  readonly onEnded: (ended: EndedSession) => void;
 }) {
   const t = useT();
   const { color } = useTheme();
@@ -109,6 +126,15 @@ function Room({
       goBack();
     });
   }
+  const joined = room.phase.kind === 'connected' || room.phase.kind === 'reconnecting';
+  const audioRoute = useAudioRoute(joined);
+  const ended = room.phase.kind === 'ended' && session !== undefined;
+  const endedSession =
+    session === undefined ? undefined : { enrollmentId: session.enrollmentId, sessionId };
+  // Q-C4 (a): the ended room is left once (`leave` runs once), then the past screen takes its place.
+  useEffect(() => {
+    if (ended && endedSession !== undefined) leave(() => onEnded(endedSession));
+  }, [ended]);
   const waitingLine = t('session.room.waitingForCounterparty', {
     role: counterpartyRole,
     gender: me.data?.gender === 'female' ? 'female' : 'male',
@@ -120,11 +146,16 @@ function Room({
         remaining={remaining}
         cameraOn={room.view?.cameraOn === true}
         onFlip={room.flipCamera}
-        options={
-          session === undefined
+        onOpenOptions={audioRoute.read}
+        options={[
+          ...audioRoute.outputs.map((output) => ({
+            label: t(output.label),
+            onPress: () => audioRoute.select(output.id),
+          })),
+          ...(session === undefined
             ? []
-            : [{ label: t('session.room.reportProblem'), onPress: () => setReporting(true) }]
-        }
+            : [{ label: t('session.room.reportProblem'), onPress: () => setReporting(true) }]),
+        ]}
       />
       <Body
         room={room}
@@ -351,6 +382,11 @@ function Notices({
             onPress={() => void Linking.openSettings()}
           />
         </View>
+      ) : null}
+      {view?.weakConnection === true ? (
+        <Banner icon={{ name: 'wifi-off' }} tone="warning">
+          {t('session.room.poorConnection')}
+        </Banner>
       ) : null}
       {view?.deviceFailed === true ? (
         <Text variant="caption" tone="danger">

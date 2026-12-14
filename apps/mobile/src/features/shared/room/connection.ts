@@ -44,11 +44,14 @@
 //
 // 004:T093 (SRS DEC-144, FR-517): the room's new look adds the microphone's mute (the participant's
 // own, kept through a room made again) and the flip of a camera that is on between the front and
-// the back (the SDK's `restartTrack` with a facing mode); the API hears of neither.
+// the back (the SDK's `restartTrack` with a facing mode); the API hears of neither. The owner's
+// answers to lane C, Q-C1 (a): this side's connection quality from the SDK (`ConnectionQualityChanged`),
+// «poor» drawn as a notice, with no change to the camera or the media.
 import type { SessionsJoinOutput } from '@ijazah/contracts';
 import { secondsUntil } from '@ijazah/time/calendar';
 import type { TrackReference } from '@livekit/react-native';
 import {
+  ConnectionQuality,
   DisconnectReason,
   type Participant,
   type RemoteTrackPublication,
@@ -92,6 +95,8 @@ export interface RoomView {
   readonly cameraOn: boolean;
   /** 004:T093: the participant's microphone is on (it is at every join; they may mute it). */
   readonly microphoneOn: boolean;
+  /** 004:T093 (Q-C1 (a)): this side's connection quality is poor, as the SDK reports it. */
+  readonly weakConnection: boolean;
   readonly sharing: boolean;
   /** Android refused the camera. */
   readonly cameraRefused: boolean;
@@ -162,6 +167,8 @@ export class RoomConnection {
   private microphoneWanted = true;
   /** 004:T093: the camera faces the participant; a camera turned on starts at the front. */
   private facingFront = true;
+  /** 004:T093 (Q-C1 (a)): the SDK's last word on this side's connection quality was «poor». */
+  private weakConnection = false;
   private cameraRefused = false;
   private deviceFailed = false;
   private shareWarningOpen = false;
@@ -232,6 +239,7 @@ export class RoomConnection {
       ownCamera: trackOf(local, Track.Source.Camera),
       cameraOn: local?.isCameraEnabled ?? false,
       microphoneOn: local?.isMicrophoneEnabled ?? false,
+      weakConnection: this.joined && this.weakConnection,
       sharing: local?.isScreenShareEnabled ?? false,
       cameraRefused: this.cameraRefused,
       deviceFailed: this.deviceFailed,
@@ -417,6 +425,7 @@ export class RoomConnection {
       // 004:T093: on at every first join; a room made again keeps the participant's mute.
       await room.localParticipant.setMicrophoneEnabled(this.microphoneWanted);
       this.facingFront = true;
+      this.weakConnection = false;
       // A camera that fails is a device failure: the room and its audio stay (FR-433).
       if (this.cameraWanted) await this.device(() => room.localParticipant.setCameraEnabled(true));
       if (this.closed || this.room !== room) return;
@@ -564,6 +573,12 @@ export class RoomConnection {
       .on(RoomEvent.ParticipantDisconnected, changed)
       .on(RoomEvent.TrackPublished, (publication) => this.refuseUnencrypted(publication))
       .on(RoomEvent.TrackSubscribed, (_track, publication) => this.refuseUnencrypted(publication))
+      // 004:T093 (Q-C1 (a)): a notice only; the camera and the media are left as they are.
+      .on(RoomEvent.ConnectionQualityChanged, (quality, participant) => {
+        if (this.room !== room || !participant.isLocal) return;
+        this.weakConnection = quality === ConnectionQuality.Poor;
+        this.changed();
+      })
       .on(RoomEvent.TrackUnsubscribed, changed)
       .on(RoomEvent.TrackMuted, changed)
       .on(RoomEvent.TrackUnmuted, changed)

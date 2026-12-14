@@ -33,6 +33,7 @@ import {
   RNKeyProvider,
 } from './__tests__/fake-livekit-rn';
 import {
+  ConnectionQuality,
   DisconnectReason,
   everyRoom,
   FakeRemotePublication,
@@ -86,6 +87,8 @@ jest.mock('expo-router', () => ({
 
 const startAudio = AudioSession.startAudioSession as unknown as jest.Mock;
 const stopAudio = AudioSession.stopAudioSession as unknown as jest.Mock;
+const getOutputs = AudioSession.getAudioOutputs as unknown as jest.Mock<() => Promise<string[]>>;
+const selectOutput = AudioSession.selectAudioOutput as unknown as jest.Mock;
 const join = () => mockApi.sessions.join.mutate;
 const startKeepAlive = startRoomKeepAlive as unknown as jest.Mock<
   (...args: unknown[]) => Promise<void>
@@ -108,9 +111,11 @@ const me = { userId: '0193a6f0-0000-7000-8000-000000000002', timezone: CAIRO } a
 let queries: QueryClient;
 /** 004:T093: the role's chat, opened over the room. */
 const openChat = jest.fn<(enrollmentId: string) => void>();
+/** 004:T093 (Q-C4 (a)): the role's past-session screen, opened once the room has ended. */
+const openEnded = jest.fn<(ended: { enrollmentId: string; sessionId: string }) => void>();
 const ui = (): ReactElement => (
   <QueryClientProvider client={queries}>
-    <RoomScreen counterpartyRole="teacher" onOpenChat={openChat} />
+    <RoomScreen counterpartyRole="teacher" onOpenChat={openChat} onEnded={openEnded} />
   </QueryClientProvider>
 );
 
@@ -185,8 +190,12 @@ beforeEach(() => {
   mockApi.sessions.join.mutate.mockResolvedValue(grant());
   mockBack.mockReset();
   openChat.mockReset();
+  openEnded.mockReset();
   startAudio.mockClear();
   stopAudio.mockClear();
+  getOutputs.mockReset();
+  getOutputs.mockResolvedValue([]);
+  selectOutput.mockClear();
   startKeepAlive.mockClear();
   stopKeepAlive.mockClear();
   resetRooms();
@@ -1688,5 +1697,71 @@ describe('RoomScreen: the new look (004:T093, FR-517)', () => {
     await advance(10_000);
     expect(screen.getByText(said('rtl', 'session.room.ended'))).toBeTruthy();
     expectTokenColours(rendered, 'dark');
+  });
+});
+
+// 004:T093, the owner's answers to lane C (Q-C1 (a), Q-C2 (a), Q-C4 (a)): a weak connection said from
+// the SDK's own connection quality for this side, the camera untouched; the audio route chosen under
+// «⋯» from the outputs the SDK lists; the room, once ended, gives way to the session's past screen.
+describe('RoomScreen: the connection quality, the audio route and the end (004:T093, Q-C1, Q-C2, Q-C4)', () => {
+  const quality = async (level: string, participant: unknown) => {
+    await act(async () => {
+      room().emit(RoomEvent.ConnectionQualityChanged, level, participant);
+    });
+  };
+
+  it('says the connection is weak while this side’s quality is poor, and changes nothing of the camera', async () => {
+    await renderIn('rtl', ui());
+    await screen.findByText(waiting('rtl'));
+    await press('rtl', 'session.room.cameraOn');
+    await advance(0);
+    const notice = said('rtl', 'session.room.poorConnection');
+    await quality(ConnectionQuality.Poor, room().localParticipant);
+    expect(screen.getByText(notice)).toBeTruthy();
+    expect(room().localParticipant.setCameraEnabled).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('video:me:camera')).toBeTruthy();
+    await quality(ConnectionQuality.Good, room().localParticipant);
+    expect(screen.queryByText(notice)).toBeNull();
+  });
+
+  it('says nothing of the counterparty’s own quality', async () => {
+    await renderIn('ltr', ui());
+    await screen.findByText(waiting('ltr'));
+    await act(async () => {
+      room().join('teacher-1');
+    });
+    await quality(ConnectionQuality.Poor, room().remoteParticipants.get('teacher-1'));
+    expect(screen.queryByText(said('ltr', 'session.room.poorConnection'))).toBeNull();
+  });
+
+  it('offers the outputs the SDK lists under «⋯», and selects the one pressed', async () => {
+    getOutputs.mockResolvedValue(['speaker', 'earpiece', 'something_else']);
+    await renderIn('rtl', ui());
+    await screen.findByText(waiting('rtl'));
+    await press('rtl', 'session.room.more');
+    await advance(0);
+    const speaker = said('rtl', 'session.room.audioRoute.speaker');
+    expect(
+      screen.getByRole('menuitem', { name: said('rtl', 'session.room.audioRoute.earpiece') }),
+    ).toBeTruthy();
+    expect(screen.getAllByRole('menuitem')).toHaveLength(3);
+    await fireEvent.press(screen.getByRole('menuitem', { name: speaker }));
+    await advance(0);
+    expect(selectOutput).toHaveBeenCalledWith('speaker');
+  });
+
+  it('opens the session’s past screen once the room has ended, after the audio stops', async () => {
+    jest.setSystemTime(new Date('2026-11-11T16:44:50.000Z'));
+    await renderIn('rtl', ui());
+    await screen.findByText(waiting('rtl'));
+    join().mockRejectedValue(new Error('offline'));
+    await lose();
+    await advance(10_000);
+    expect(openEnded).toHaveBeenCalledTimes(1);
+    expect(openEnded).toHaveBeenCalledWith({ enrollmentId: ENROLLMENT_ID, sessionId: SESSION_ID });
+    expect(stopAudio.mock.invocationCallOrder.at(-1) ?? Infinity).toBeLessThan(
+      openEnded.mock.invocationCallOrder[0] ?? 0,
+    );
+    expect(mockBack).not.toHaveBeenCalled();
   });
 });

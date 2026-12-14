@@ -21,6 +21,17 @@ export const RoomEvent = {
   TrackPublished: 'trackPublished',
   ParticipantEncryptionStatusChanged: 'participantEncryptionStatusChanged',
   EncryptionError: 'encryptionError',
+  // 004:T093 (Q-C1 (a)): a participant's connection quality, as the SDK reports it.
+  ConnectionQualityChanged: 'connectionQualityChanged',
+} as const;
+
+/** 004:T093 (Q-C1 (a)): the SDK's connection quality levels. */
+export const ConnectionQuality = {
+  Excellent: 'excellent',
+  Good: 'good',
+  Poor: 'poor',
+  Lost: 'lost',
+  Unknown: 'unknown',
 } as const;
 
 export const DisconnectReason = {
