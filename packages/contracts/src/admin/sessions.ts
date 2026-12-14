@@ -292,10 +292,23 @@ export const monitorCancellationRequest = z.object({
   requestId: z.uuid(),
   sessionId: z.uuid(),
   requestedBy: z.enum(['student', 'teacher']),
-  reason: z.string(),
+  /** 004:T090 (SRS DEC-132): optional, only when one was sent. */
+  reason: z.string().optional(),
   status: z.enum(['pending', 'accepted', 'declined', 'expired']),
   createdAt: z.iso.datetime(),
   respondedAt: z.iso.datetime().optional(),
+  /**
+   * 004:T090: the move request's new time once chosen, its local date, start and zone and the
+   * instant they resolve to; the old time is its session's (`sessions`).
+   */
+  requested: z
+    .object({
+      localDate: z.iso.date(),
+      startTimeLocal: z.string().regex(/^\d{2}:\d{2}$/),
+      timezone: z.string().min(1),
+      startsAt: z.iso.datetime(),
+    })
+    .optional(),
 });
 
 /** `enrollment_event_kind` and `session_event_kind`, a timeline row's kind by its source. */

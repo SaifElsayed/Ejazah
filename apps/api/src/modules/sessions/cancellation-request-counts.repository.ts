@@ -30,3 +30,20 @@ export async function cancellationRequestCountsOf(
   });
   return { total, recent };
 }
+
+/**
+ * 004:T090 (FR-515; R4 (a)): the move requests `userId` sent on the enrollment's sessions after
+ * `since` (the rolling week's start, exclusive), whatever became of them, for the weekly limit; no
+ * lock (the caller holds the enrollment's row, which every request on it takes first). Over
+ * `cancellation_requests_requested_by_user_id_idx`, bounded by one user's requests.
+ */
+export async function partyRequestsSince(
+  tx: Client,
+  enrollmentId: string,
+  userId: string,
+  since: Date,
+): Promise<number> {
+  return tx.cancellationRequest.count({
+    where: { requestedByUserId: userId, createdAt: { gt: since }, session: { enrollmentId } },
+  });
+}

@@ -410,6 +410,7 @@ export {
   type MakeupOccurrence,
   type MakeupOccurrences,
   type MakeupReading,
+  type MoveOccurrences,
   placementOf,
 } from './makeup-options.js';
 /**
@@ -732,3 +733,8 @@ export {
   type SwapSessionMove,
   swapSessionsOf,
 } from './swap-move.repository.js';
+
+// 004:T090 (R3; SRS DEC-132): the move request's switch (`platform.publicConfig`) and its lapse, the
+// one instant a pending move request ends unanswered (the homes' «مطلوب منك» rows).
+export { moveRequestLapsesAt } from './move-request-deadline.js';
+export { moveRequestOn } from './move-request.js';

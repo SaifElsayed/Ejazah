@@ -23,11 +23,21 @@
 // expiry fails writes one error line `{ requestId }` and is reported to error tracking, and the run
 // goes on to the next, which a later run retries. Run twice, it leaves what one run leaves
 // (R-API-14): a request expires once, by the `pending` guard read under its locks, with one row.
+//
+// 004:T090 of specs/004-sessions (SRS DEC-132; FR-458 as amended): a move request lapses
+// `move_request_notice_hours` before the earlier of its session's time and its new time
+// (`move-request-deadline.ts`), read once per run beside the clock. The due requests are those that
+// may have lapsed by the clock plus the notice; each is decided exactly, at the clock and the notice
+// read under its locks, and left as it is before its lapse. Its lapse frees its held time.
+import { addHours } from '@ijazah/time';
+
 import { clockTimestamp } from '../../platform/db/db-clock.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { Transactions } from '../../platform/db/transaction.repository.js';
 import { reportError } from '../../platform/errors/reporting.js';
 import type { Logger } from '../../platform/logging/logger.js';
+import type { SettingsReader } from '../../platform/settings/settings-reader.js';
+import { requestedStartOf } from './cancellation.service.js';
 import {
   type DueRequest,
   dueForExpiry,
@@ -38,16 +48,18 @@ import {
   requestToExpire,
 } from './cancellation.repository.js';
 import type { EnrollmentSide } from './enrollment-side.port.js';
+import { moveRequestLapsesAt } from './move-request-deadline.js';
+import { MOVE_REQUEST_NOTICE_SETTING, moveRequestHours } from './move-request.js';
 import { recordSessionEvents, type SessionEventRecord } from './session-events.repository.js';
 
 export type { DueRequest, RequestToExpire } from './cancellation.repository.js';
 
 /** What the expiry reads and writes, each on the caller's transaction. */
 export interface CancellationExpiryStore {
-  /** The pending requests whose session started by `at`, in id order after `after`; no lock. */
+  /** The pending requests that may have lapsed by `lapsedBy`, in id order after `after`; no lock. */
   dueForExpiry(
     tx: Transaction,
-    at: Date,
+    lapsedBy: Date,
     after: string | undefined,
     limit: number,
   ): Promise<readonly DueRequest[]>;
@@ -78,13 +90,14 @@ export interface ExpiryRun {
 }
 
 export interface CancellationExpiry {
-  /** Expires every pending request whose session has started, each in its own transaction. */
+  /** Expires every pending request that has lapsed (004:T090), each in its own transaction. */
   expireStarted(): Promise<ExpiryRun>;
 }
 
 export function createCancellationExpiry({
   transactions,
   enrollments,
+  settings,
   log,
   pageSize,
   report = reportError,
@@ -93,6 +106,8 @@ export function createCancellationExpiry({
 }: {
   readonly transactions: Transactions;
   readonly enrollments: Pick<EnrollmentSide, 'lockEnrollments'>;
+  /** 004:T090: `move_request_notice_hours`, read once per run and again under each request's locks. */
+  readonly settings: SettingsReader;
   readonly log: Pick<Logger, 'info' | 'error'>;
   /** How many due requests are read at a time (the job's). */
   readonly pageSize: number;
@@ -102,6 +117,8 @@ export function createCancellationExpiry({
   readonly clock?: (tx: Transaction) => Promise<Date>;
   readonly store?: CancellationExpiryStore;
 }): CancellationExpiry {
+  const notice = () => settings.read(MOVE_REQUEST_NOTICE_SETTING, moveRequestHours);
+
   /** One request on its own transaction; whether it expired it. */
   const expireOne = (due: DueRequest): Promise<boolean> =>
     transactions.run(async (tx) => {
@@ -111,7 +128,12 @@ export function createCancellationExpiry({
       const request = await store.requestToExpire(tx, due.id);
       if (request === null || request.status !== 'pending') return false;
       const at = await clock(tx);
-      if (request.startsAt.getTime() > at.getTime()) return false;
+      const lapsesAt = moveRequestLapsesAt(
+        request.startsAt,
+        requestedStartOf(request.requested),
+        await notice(),
+      );
+      if (lapsesAt.getTime() > at.getTime()) return false;
       if (!(await store.expire(tx, request.id))) return false;
       await store.recordEvents(tx, [
         {
@@ -127,11 +149,14 @@ export function createCancellationExpiry({
   return {
     expireStarted: async () => {
       const at = await transactions.run((tx) => clock(tx));
+      const lapsedBy = new Date(addHours(at, await notice()));
       const expired: string[] = [];
       const failed: string[] = [];
       let after: string | undefined;
       for (;;) {
-        const page = await transactions.run((tx) => store.dueForExpiry(tx, at, after, pageSize));
+        const page = await transactions.run((tx) =>
+          store.dueForExpiry(tx, lapsedBy, after, pageSize),
+        );
         for (const due of page) {
           try {
             if (!(await expireOne(due))) continue;

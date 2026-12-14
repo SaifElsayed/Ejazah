@@ -54,6 +54,8 @@ interface Session {
   readonly startsAt: Date;
   readonly endsAt: Date;
   readonly status: 'scheduled' | 'cancelled_by_agreement' | 'completed';
+  /** 004:T090: when a make-up (a moved session's included) was booked; absent for a weekly one. */
+  readonly makeupBookedAt?: Date;
 }
 
 interface Notification {
@@ -207,12 +209,13 @@ function sweepWorld({
         )
         .sort((one, other) => (one.id < other.id ? -1 : 1))
         .slice(0, limit)
-        .map(({ id, enrollmentId, teacherUserId, studentUserId, startsAt }) => ({
+        .map(({ id, enrollmentId, teacherUserId, studentUserId, startsAt, makeupBookedAt }) => ({
           id,
           enrollmentId,
           teacherUserId,
           studentUserId,
           startsAt,
+          makeupBookedAt: makeupBookedAt ?? null,
         }));
     },
     remindersOf: async (_tx, sessionIds) =>
@@ -527,6 +530,40 @@ describe('send-reminder (005:T017)', () => {
     expect(world.logs.filter((line) => line.fields.reason === 'no_reminder_offsets')).toHaveLength(
       1,
     );
+  });
+});
+
+// 004:T090 (R3; SRS DEC-132, R5 (a); the task's «a reminder whose moment has passed at the
+// acceptance is not sent, and the same for every make-up booked late»): a make-up's reminder whose
+// moment (start − offset) came before the make-up was booked is skipped; one at or after it is sent;
+// a weekly session is reminded as before.
+describe('send-reminder: a make-up booked late (004:T090)', () => {
+  it('skips the offset whose moment passed before the make-up was booked, and sends the later one', async () => {
+    const s = { ...session(at(10 * MINUTE)), makeupBookedAt: at(-20 * MINUTE) };
+    const world = sweepWorld({ sessions: [s] });
+
+    await run(world);
+
+    expect(remindersOf(world)).toEqual([`${s.id} ${STUDENT} 15`, `${s.id} ${TEACHER} 15`].sort());
+  });
+
+  it('sends an offset whose moment is the booking itself', async () => {
+    const s = { ...session(at(10 * MINUTE)), makeupBookedAt: at(-5 * MINUTE) };
+    const world = sweepWorld({ sessions: [s], settings: { offsets: [15] } });
+
+    await run(world);
+
+    expect(remindersOf(world)).toEqual([`${s.id} ${STUDENT} 15`, `${s.id} ${TEACHER} 15`].sort());
+  });
+
+  it('reminds a make-up booked before every moment, and a weekly session, at both offsets', async () => {
+    const makeup = { ...session(at(10 * MINUTE)), makeupBookedAt: at(-3 * 24 * 60 * MINUTE) };
+    const weekly = session(at(10 * MINUTE));
+    const world = sweepWorld({ sessions: [makeup, weekly] });
+
+    await run(world);
+
+    expect(remindersOf(world)).toHaveLength(8);
   });
 });
 

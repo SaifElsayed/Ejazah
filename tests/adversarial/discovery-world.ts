@@ -418,6 +418,8 @@ export const OTHER_RIWAYA = 'ورش عن نافع';
 /** Every teacher's slot (T032): Thursday 09:00, the `time` column written whole as text. */
 const SLOT_DAY = 4;
 const SLOT_START = new Date('1970-01-01T09:00:00Z');
+/** 004:T090 (R3): `movePair`'s make-up-only times start at 20:00 (Cairo), apart from the slots. */
+const MAKEUP_TIME_START = new Date('1970-01-01T20:00:00Z');
 
 /** Every teacher's rating and review count, so a cursor can be written at any of them. */
 export const WORLD_RATING = '4.50';
@@ -596,6 +598,11 @@ const SETTINGS: Record<string, unknown> = {
   next_month_section_days: 7,
   next_month_cutoff_hours: 48,
   weekly_times_cap_recitation: 7,
+  // 004:T090 (R3; SRS §3.14, DEC-132): the move request's switch, notice, lead and week, as seeded.
+  move_request_enabled: 1,
+  move_request_notice_hours: 12,
+  move_request_earliest_lead_hours: 24,
+  move_requests_per_week: 1,
 };
 
 /**
@@ -914,6 +921,13 @@ export interface DiscoverySurface {
    * writes on it (a postponement moves its `later` session), so no other attack meets the change.
    */
   freshSessionPair(gender: Gender): Promise<SessionPair>;
+  /**
+   * 004:T090 (R3): a pair of `gender` whose teacher has make-up-only times (20:00 in Cairo every
+   * day, the session's length), made on first use and kept, so a student's move request names one
+   * free occurrence; the pairs of `sessionPair` keep none (`sessions-remedy.attacks.ts` reads
+   * none).
+   */
+  movePair(gender: Gender): Promise<SessionPair>;
   /**
    * 006:T007: a programme of `gender` awaiting its offer (`ProgrammePair`), made on each call and
    * never cached: an offer moves it to `offered`, so no other attack meets the change.
@@ -1429,6 +1443,8 @@ async function build(): Promise<Built> {
     };
   };
   const pairs = new Map<Gender, Promise<SessionPair>>();
+  // 004:T090 (R3): `movePair`'s.
+  const movePairs = new Map<Gender, Promise<SessionPair>>();
   // T031: `remedySession`'s calls, one after the other.
   let remedies: Promise<unknown> = Promise.resolve();
   const makePair = async (gender: Gender): Promise<SessionPair> => {
@@ -1918,6 +1934,27 @@ async function build(): Promise<Built> {
       if (made !== undefined) return made;
       const making = makePair(gender);
       pairs.set(gender, making);
+      return making;
+    },
+    // 004:T090 (R3).
+    movePair(gender) {
+      const made = movePairs.get(gender);
+      if (made !== undefined) return made;
+      const making = makePair(gender).then(async (pair) => {
+        for (let dayOfWeek = 0; dayOfWeek < 7; dayOfWeek += 1) {
+          await database.makeupTime.create({
+            data: {
+              teacherUserId: pair.teacher.userId,
+              dayOfWeek,
+              startTimeLocal: MAKEUP_TIME_START,
+              durationMinutes: SESSION_MINUTES,
+              timezone: 'Africa/Cairo',
+            },
+          });
+        }
+        return pair;
+      });
+      movePairs.set(gender, making);
       return making;
     },
     remedySession(gender) {

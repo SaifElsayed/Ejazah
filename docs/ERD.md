@@ -692,9 +692,13 @@ Mutual-agreement flow (FR-CANCEL-1…5), either direction.
 | id | uuid | PK |
 | session_id | FK → sessions | |
 | requested_by_user_id | FK → users | Student or teacher |
-| reason | text | |
+| reason | text, nullable | Optional, kept when sent (T090, SRS DEC-132) |
 | status | enum pending · accepted · declined · expired | Auto-expires at scheduled start (FR-CANCEL-4); one pending per session (§15 rule 45) |
 | responded_at | timestamptz, nullable | Set exactly for `accepted` and `declined` (§15 rule 45) |
+| requested_makeup_time_id | FK → makeup_times, nullable | T090: the make-up-only time of the new time; ON DELETE RESTRICT |
+| requested_date_local | date, nullable | T090: the new time's local date |
+| requested_start_time_local | time, nullable | T090: the new time's local start |
+| requested_timezone | text (IANA), nullable | T090: the make-up-only time's zone; the instant is resolved per read through `packages/time` (R-DB-4), never stored. The four `requested_*` columns are all NULL or all set (a check); set on sending the Student's request and on accepting the Teacher's. A pending row holds its new time until its answer or lapse, `move_request_notice_hours` before the earlier of the two times; two requests on one occurrence are serialized on the Teacher's `users` row, not by an index (a lapsed row not yet swept must not block it) |
 
 *(Planned 2026-12-13, R0, the redesign's record; changelog row 108; `specs/004-sessions/tasks.md` T090.)* The request becomes the move request (SRS DEC-132): it gains the requested new time and the make-up-only occurrence it holds while pending (freed on decline, lapse or an administrator's withdrawal), and `reason` becomes optional. Its internal name stays.
 

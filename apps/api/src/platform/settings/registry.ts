@@ -1411,6 +1411,38 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     0,
     { min: 0 },
   ),
+  // 004:T090 (R3; SRS §3.14's rows of 2026-12-12 and 2026-12-13, DEC-132; FR-CANCEL-1, FR-CANCEL-4):
+  // the move request's notice and lapse, its earliest earlier time, its weekly count, and its switch,
+  // on (157 → 161).
+  move_request_notice_hours: whole(
+    positiveWhole,
+    'hours',
+    'sessions',
+    'Move request: hours before the session it may be sent, at the latest, and before the earlier of its two times it lapses (hours)',
+    12,
+  ),
+  move_request_earliest_lead_hours: whole(
+    positiveWhole,
+    'hours',
+    'sessions',
+    'Move request: hours after the request before an earlier new time may start (hours)',
+    24,
+  ),
+  move_requests_per_week: whole(
+    positiveWhole,
+    'count',
+    'sessions',
+    'Move requests per party per Enrollment per week (count; counted when sent, a refused one included)',
+    1,
+  ),
+  move_request_enabled: whole(
+    programmeEnabled,
+    'count',
+    'sessions',
+    'Move request turned on (off: «حلقة واحدة فقط» is hidden and the server refuses a new move request; requests already sent go on)',
+    1,
+    { min: 0, max: PROGRAMME_ENABLED_MAX },
+  ),
 };
 
 /** Whether `key` is a setting the registry names (and so one the panel may change). */

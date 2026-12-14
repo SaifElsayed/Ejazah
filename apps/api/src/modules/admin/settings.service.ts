@@ -204,6 +204,8 @@ export const TOP_SWITCHES: readonly string[] = [
   // R1 T205 as amended (the reviewer's refinements (2); the owner's rule of one switch per feature at
   // the top of the settings): the Terms notice mail, read by identity's `terms-notice.sweep.ts`.
   'terms_notice_mail_enabled',
+  // 004:T090 (R3; SRS §3.14, DEC-132, R3 (b)): the move request, read by `sessions.cancellation`.
+  'move_request_enabled',
 ];
 
 /** 006:T033 (FR-763, FR-736's words, Q-f6): a top switch's words for 1 (on) and for 0 (off). */

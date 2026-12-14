@@ -73,13 +73,61 @@
 // is recorded inside the keyed effect, so a replay records nothing. The row references its
 // recipient, whose `users` row the transaction already holds `FOR UPDATE` (both parties, first).
 // The expiry (`cancellation-expiry.service.ts`) records none in v1.0.
+// 004:T090 of specs/004-sessions/tasks.md (R3; SRS DEC-132, DEC-111; FR-CANCEL-1 to FR-CANCEL-5 as
+// amended; spec.md FR-456 to FR-459, FR-462, FR-469, FR-495 as amended, FR-515; the notes items 3أ to
+// 3د, 5 to 9, 23, 50و, 50أ2 ب5, 50ب5; the owner's decisions of 2026-12-09 to 2026-12-13, R3 (b), R4
+// (a)): THE MOVE REQUEST, «طلب نقل حلقة واحدة», on this machinery, its names kept.
+//
+//   THE NEW TIME. One free occurrence of the teacher's make-up-only times (DEC-111), read by
+//   `makeup-options.ts`' `readingIn` in `move-request.ts`' window and kept by its `movable`: an
+//   earlier one at least `move_request_earliest_lead_hours` after the picking and after the end of
+//   the enrollment's previous session, a later one within the make-up horizon. The student names it
+//   on sending (`makeupTimeId` and `localDate`); the teacher's request names none and the student
+//   names it on accepting («قبول ونقل الحلقة»). A teacher naming a time, or a student naming none,
+//   is refused `VALIDATION_FAILED`. With no free occurrence the request (and the acceptance of the
+//   teacher's) is refused `CONFLICT` `no_makeup_time`; a time not among the free ones
+//   `SLOT_NOT_OFFERED`. `moveOptions` answers both phones whether one is free, so each disables the
+//   action before a press; only the student reads the occurrences.
+//   THE HOLD. A pending request holds its time until its answer or lapse (`makeup-options.ts`): two
+//   requests on one occurrence, and a request against a make-up's booking, meet on the teacher's
+//   `users` row, which every one of them takes first, and the second reads the first's hold under it.
+//   THE NOTICE, THE WEEK AND THE SWITCH. A request is refused `CANCELLATION_EXPIRED` later than
+//   `move_request_notice_hours` before the session (the start included); `CONFLICT` `weekly_limit`
+//   once the party sent `move_requests_per_week` on the enrollment in the rolling week before, a
+//   refused one counted (`cancellation-request-counts.repository.ts`); `CONFLICT` `feature_off` while
+//   `move_request_enabled` is 0 (requests sent before go on); the reason is optional, kept when sent.
+//   THE LAPSE. `move-request-deadline.ts`: `move_request_notice_hours` before the earlier of the
+//   session's time and the new time. An answer at or after it is refused `CANCELLATION_EXPIRED`.
+//   THE ACCEPTANCE. In one transaction under «cancellation accepted»'s locks, widened to
+//   `bookOnTime`'s order (`users`, the key, the enrollment's weekly slots, the teacher's kept make-up
+//   times, the enrollment, the session, its remedies, the request): the new time read again free
+//   under them (its own hold left out), the request `accepted` (the teacher's with the time the
+//   student picked), the session `cancelled_by_agreement`, and its make-up booked on the new time
+//   (`bookMoveOn`, the remedy never offered for a choice). The database's exclusion rolls the whole
+//   acceptance back, `MAKEUP_REFUSED`. A request sent before T090 (a student's with no time) is
+//   accepted as before: the remedy offered by `offerLocked`.
+//   THE DECLINE frees the held time with the request's status; the session stays where it is.
+//
+// Every refusal writes nothing and one info line of ids and its cause (`refusal()`).
 import type {
   SessionsCancellationAnswerInput,
   SessionsCancellationAnswerOutput,
+  SessionsCancellationMoveOptionsInput,
+  SessionsCancellationMoveOptionsOutput,
   SessionsCancellationRequestInput,
   SessionsCancellationRequestOutput,
   SessionsGetOutput,
+  SessionsMoveRefusalCause,
 } from '@ijazah/contracts';
+import {
+  addDays,
+  addMinutes,
+  addSeconds,
+  type LocalDate,
+  resolveLocalDateTime,
+  unixSeconds,
+} from '@ijazah/time';
+import { z } from 'zod';
 
 import { clockTimestamp } from '../../platform/db/db-clock.js';
 import { isUniqueViolation } from '../../platform/db/db-errors.js';
@@ -94,7 +142,10 @@ import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import type { IdempotencyService } from '../../platform/idempotency/idempotency.service.js';
 import { bindToTransaction, type LivePublisher } from '../../platform/live/live-publisher.js';
 import type { Logger } from '../../platform/logging/logger.js';
+import type { SettingsReader } from '../../platform/settings/settings-reader.js';
+import { keptMakeupTimesOf, type MakeupTimeRow } from '../catalog/index.js';
 import { sessionPartiesOf } from '../identity/index.js';
+import { partyRequestsSince } from './cancellation-request-counts.repository.js';
 import {
   answerRequest,
   type CancellationRequestRow,
@@ -105,11 +156,46 @@ import {
   lockSessions,
   lockTeacherSlots,
   pendingRequestOf,
+  previousSessionEndOf,
   requestById,
   requestOfParty,
+  type RequestedTime,
 } from './cancellation.repository.js';
-import type { EnrollmentSide } from './enrollment-side.port.js';
-import { offeredLine, type RemedyOffer } from './remedy-offer.service.js';
+import { type EnrollmentSide, weeklySlotIdsOf } from './enrollment-side.port.js';
+import { lockMakeupTimes, lockSlots } from './makeup-booking.repository.js';
+import {
+  bookMoveOn,
+  type MakeupBooked,
+  makeupRefusalOf,
+  type MoveBookingStore,
+  moveBookingStore,
+} from './makeup-booking.service.js';
+import {
+  createMakeupOccurrences,
+  MAKEUP_LEAD_SETTING,
+  MAKEUP_TIME_HORIZON_SETTING,
+  type MakeupOccurrence,
+  type MoveOccurrences,
+} from './makeup-options.js';
+import { moveRequestLapsesAt } from './move-request-deadline.js';
+import {
+  MOVE_REQUEST_EARLIEST_LEAD_SETTING,
+  MOVE_REQUEST_NOTICE_SETTING,
+  MOVE_REQUESTS_PER_WEEK_SETTING,
+  movable,
+  moveRequestHours,
+  moveRequestOn,
+  moveRequestsPerWeek,
+  moveWindowOf,
+  sendableAt,
+  weekOpensAt,
+} from './move-request.js';
+import {
+  MAKEUP_CHOICE_WINDOW_SETTING,
+  MAKEUP_COUNTER_ANSWER_SETTING,
+  offeredLine,
+  type RemedyOffer,
+} from './remedy-offer.service.js';
 import { recordSessionEvents, type SessionEventRecord } from './session-events.repository.js';
 import { lockSessionParties, type PartySessionRow, sessionOfParty } from './sessions.repository.js';
 
@@ -136,6 +222,12 @@ export interface CancellationStore {
   lockAccounts(tx: Transaction, userIds: readonly string[]): Promise<void>;
   /** The teacher's `lockKey('teacher-slots')`. */
   lockTeacherSlots(tx: Transaction, teacherUserId: string): Promise<void>;
+  /** 004:T090: the enrollment's weekly slots, `FOR UPDATE`, in one call in id order. */
+  lockSlots(tx: Transaction, ids: readonly string[]): Promise<void>;
+  /** 004:T090: catalog's entry, the teacher's kept make-up times (no lock). */
+  keptMakeupTimesOf(tx: Transaction, teacherUserId: string): Promise<readonly MakeupTimeRow[]>;
+  /** 004:T090: the make-up times' rows, `FOR UPDATE`, in one call in id order. */
+  lockMakeupTimes(tx: Transaction, ids: readonly string[]): Promise<void>;
   lockSessions(tx: Transaction, ids: readonly string[]): Promise<void>;
   /** The session's remedy rows, `FOR UPDATE`. */
   lockRemediesOf(tx: Transaction, sessionId: string): Promise<void>;
@@ -148,18 +240,32 @@ export interface CancellationStore {
     row: {
       readonly sessionId: string;
       readonly requestedByUserId: string;
-      readonly reason: string;
+      readonly reason: string | null;
+      readonly requested: RequestedTime | null;
     },
   ): Promise<string>;
-  /** The conditional answer; whether it moved the row. */
+  /**
+   * The conditional answer, with the time the student picked on the teacher's request; whether it
+   * moved the row.
+   */
   answerRequest(
     tx: Transaction,
     id: string,
     answer: 'accepted' | 'declined',
     at: Date,
+    picked?: RequestedTime | null,
   ): Promise<boolean>;
   /** The conditional cancellation; whether it moved the row. */
   cancelByAgreement(tx: Transaction, sessionId: string): Promise<boolean>;
+  /** 004:T090: the end of the enrollment's latest session holding time before `before`. */
+  previousSessionEndOf(tx: Transaction, enrollmentId: string, before: Date): Promise<Date | null>;
+  /** 004:T090: the party's requests on the enrollment sent after `since`. */
+  partyRequestsSince(
+    tx: Transaction,
+    enrollmentId: string,
+    userId: string,
+    since: Date,
+  ): Promise<number>;
   /** T004's writer of `session_events` rows. */
   recordEvents(tx: Transaction, events: readonly SessionEventRecord[]): Promise<void>;
 }
@@ -171,6 +277,9 @@ export const cancellationStore: CancellationStore = {
   partiesOf: sessionPartiesOf,
   lockAccounts: lockSessionParties,
   lockTeacherSlots,
+  lockSlots,
+  keptMakeupTimesOf,
+  lockMakeupTimes,
   lockSessions,
   lockRemediesOf,
   lockRequests,
@@ -179,6 +288,8 @@ export const cancellationStore: CancellationStore = {
   insertRequest,
   answerRequest,
   cancelByAgreement,
+  previousSessionEndOf,
+  partyRequestsSince,
   recordEvents: recordSessionEvents,
 };
 
@@ -189,7 +300,7 @@ export interface CancellationCaller {
 
 /**
  * `sessions.cancellation.request` and `.answer`; T066: `live` is the request's after-commit list
- * (`ctx.live`), the call's `session` event added to it.
+ * (`ctx.live`), the call's `session` event added to it. 004:T090: `.moveOptions`.
  */
 export interface CancellationServices {
   request(
@@ -204,6 +315,12 @@ export interface CancellationServices {
     log: Logger,
     live: LivePublisher,
   ): Promise<SessionsCancellationAnswerOutput>;
+  /** 004:T090: the new times a move request of the session may take, at the database's clock. */
+  moveOptions(
+    caller: CancellationCaller,
+    input: SessionsCancellationMoveOptionsInput,
+    log: Logger,
+  ): Promise<SessionsCancellationMoveOptionsOutput>;
 }
 
 /** 005:T016: the kinds a request and an answer push (FR-619; DEC-71). */
@@ -228,12 +345,22 @@ export interface CancellationNotices {
 export interface CancellationDependencies {
   readonly transactions: Transactions;
   readonly idempotency: Pick<IdempotencyService<Transaction>, 'run'>;
-  readonly enrollments: Pick<EnrollmentSide, 'lockEnrollments'>;
+  /** 004:T090: and the reads the make-up times' occurrences take (`makeup-options.ts`). */
+  readonly enrollments: Pick<
+    EnrollmentSide,
+    'lockEnrollments' | 'enrollmentFor' | 'heldTimesOf' | 'programmeTimesOf'
+  >;
+  /** 004:T090: the move request's settings and its switch, each read at its decision. */
+  readonly settings: SettingsReader;
   /** 005:T016: the pushes' writer. */
   readonly notifications: CancellationNotices;
-  /** T028: the make-up an acceptance owes, offered under the acceptance's locks (decision 5). */
+  /** T028: the make-up a request of before T090 owes, offered under the acceptance's locks. */
   readonly offer: Pick<RemedyOffer, 'offerLocked'>;
   readonly store?: CancellationStore;
+  /** 004:T090: the occurrences; `createMakeupOccurrences({ enrollments, settings })` unless faked. */
+  readonly occurrences?: MoveOccurrences;
+  /** 004:T090: an accepted move's booking writes; `moveBookingStore` unless a spec fakes them. */
+  readonly moveBooking?: MoveBookingStore;
   /** The database's clock on a transaction (`clockTimestamp`). */
   readonly clock?: (tx: Transaction) => Promise<Date>;
 }
@@ -244,9 +371,16 @@ type RefusalReason =
   | 'own_request'
   | 'gender_differs'
   | 'not_scheduled'
-  | 'started'
   | 'request_pending'
-  | 'not_pending';
+  | 'not_pending'
+  // 004:T090.
+  | 'too_late'
+  | 'lapsed'
+  | 'time_required'
+  | 'time_not_allowed'
+  | 'not_offered'
+  | 'makeup_refused'
+  | SessionsMoveRefusalCause;
 
 /** The ids a refusal's line names: the session or the request, the caller, a pending request. */
 interface RefusalIds {
@@ -271,25 +405,102 @@ function refusal(
   return markRefusalLogged(new DomainError(errorCode, undefined, details));
 }
 
+/** 004:T090: a move's `CONFLICT`, its cause in `details.cause`. */
+function moveConflict(log: Logger, ids: RefusalIds, cause: SessionsMoveRefusalCause): DomainError {
+  return refusal(log, ids, 'CONFLICT', cause, { details: [{ path: 'cause', code: cause }] });
+}
+
 const SCOPE = 'sessions.cancellation.request';
+
+const wholeHours = z.int().nonnegative();
+const positiveWhole = z.int().positive();
+
+/** `HH:MM` of an `HH:MM:SS` column, as the contract carries a time of day. */
+const HOURS_AND_MINUTES = '00:00'.length;
+
+/** The seconds of a minute, to read a session's length from its instants. */
+const SECONDS_PER_MINUTE = unixSeconds(new Date(addMinutes(new Date(0), 1)));
+
+/** 004:T090: the occurrence a caller names, by its time and local date. */
+interface NamedTime {
+  readonly makeupTimeId: string;
+  readonly localDate: LocalDate;
+}
+
+/** The named time of an input: both fields, one alone, or none. */
+function namedTimeOf(input: {
+  readonly makeupTimeId?: string | undefined;
+  readonly localDate?: string | undefined;
+}): NamedTime | 'partial' | null {
+  if (input.makeupTimeId === undefined && input.localDate === undefined) return null;
+  if (input.makeupTimeId === undefined || input.localDate === undefined) return 'partial';
+  return { makeupTimeId: input.makeupTimeId, localDate: input.localDate as LocalDate };
+}
+
+/** The instant a requested time starts, resolved by `packages/time` (R-TIME-2); null for none. */
+export function requestedStartOf(requested: RequestedTime | null): Date | null {
+  if (requested === null) return null;
+  const { localDate, startTimeLocal, timezone } = requested;
+  return new Date(
+    resolveLocalDateTime({ localDate, localTime: startTimeLocal, timezone }).startsAt,
+  );
+}
+
+/** The requested time an occurrence is. */
+const requestedOf = (occurrence: MakeupOccurrence): RequestedTime => ({
+  makeupTimeId: occurrence.makeupTimeId,
+  localDate: occurrence.localDate,
+  startTimeLocal: occurrence.startTimeLocal,
+  timezone: occurrence.timezone,
+});
+
+/** 004:T090: the reading's subject: the session, its parties and its length. */
+const subjectOf = (session: PartySessionRow) => ({
+  sessionId: session.id,
+  enrollmentId: session.enrollmentId,
+  studentUserId: session.studentUserId,
+  teacherUserId: session.teacherUserId,
+  lengthMinutes: Math.round(
+    (unixSeconds(session.endsAt) - unixSeconds(session.startsAt)) / SECONDS_PER_MINUTE,
+  ),
+});
+
+/** 004:T090: an occurrence as `moveOptions` answers it to the student (`makeupOption`). */
+const optionOf = (occurrence: MakeupOccurrence) => ({
+  makeupTimeId: occurrence.makeupTimeId,
+  localDate: occurrence.localDate,
+  startTimeLocal: occurrence.startTimeLocal.slice(0, HOURS_AND_MINUTES),
+  timezone: occurrence.timezone,
+  startsAt: occurrence.startsAt.toISOString(),
+  // A make-up time's length is one of the session lengths (catalog's check).
+  durationMinutes:
+    occurrence.durationMinutes as SessionsCancellationMoveOptionsOutput['options'][number]['durationMinutes'],
+  state: occurrence.state,
+});
 
 export function createCancellationServices({
   transactions,
   idempotency,
   enrollments,
+  settings,
   notifications,
   offer,
   store = cancellationStore,
+  occurrences = createMakeupOccurrences({ enrollments, settings }),
+  moveBooking = moveBookingStore,
   clock = clockTimestamp,
 }: CancellationDependencies): CancellationServices {
   /** The session's two accounts, in id order (rule 2). */
   const partiesInOrder = (session: PartySessionRow) =>
     [session.studentUserId, session.teacherUserId].sort();
 
+  /** 004:T090: the notice, read at each decision. */
+  const notice = () => settings.read(MOVE_REQUEST_NOTICE_SETTING, moveRequestHours);
+
   /**
    * Under the locks: the session read again, the other gender refused as a nonexistent session;
    * answers the session and the database's clock read after them. Each path then refuses in its
-   * own order (`notScheduled`, `started`).
+   * own order.
    */
   async function decidable(
     tx: Transaction,
@@ -318,11 +529,81 @@ export function createCancellationServices({
     }
   }
 
-  /** At or after the session's start, by the clock read under the locks, `CANCELLATION_EXPIRED`. */
-  function started(session: PartySessionRow, at: Date, log: Logger, ids: RefusalIds): void {
-    if (at.getTime() >= session.startsAt.getTime()) {
-      throw refusal(log, ids, 'CANCELLATION_EXPIRED', 'started');
-    }
+  /**
+   * 004:T090: the free occurrences a move of `session` may take, picked at `pickedAt` (this file's
+   * head, THE NEW TIME), the held time of `exceptRequestId` left out; on the caller's locks.
+   */
+  async function freeMovesOf(
+    tx: Transaction,
+    session: PartySessionRow,
+    pickedAt: Date,
+    exceptRequestId?: string,
+  ): Promise<readonly MakeupOccurrence[]> {
+    const [makeupLeadHours, horizonDays, earliestLeadHours, previousEndsAt] = await Promise.all([
+      settings.read(MAKEUP_LEAD_SETTING, wholeHours),
+      settings.read(MAKEUP_TIME_HORIZON_SETTING, positiveWhole),
+      settings.read(MOVE_REQUEST_EARLIEST_LEAD_SETTING, moveRequestHours),
+      store.previousSessionEndOf(tx, session.enrollmentId, session.startsAt),
+    ]);
+    const reading = await occurrences.readingIn(
+      tx,
+      subjectOf(session),
+      moveWindowOf(pickedAt, { makeupLeadHours, horizonDays }),
+      pickedAt,
+      exceptRequestId,
+    );
+    return reading.occurrences.filter(
+      ({ state, startsAt }) =>
+        state === 'free' &&
+        movable(startsAt, {
+          pickedAt,
+          sessionStartsAt: session.startsAt,
+          previousEndsAt,
+          earliestLeadHours,
+        }),
+    );
+  }
+
+  /**
+   * 004:T090: `requested`, a pending request's own held time, as a free occurrence at `at`, read
+   * at its start with its own hold left out; undefined when it is no longer free.
+   */
+  async function stillFree(
+    tx: Transaction,
+    session: PartySessionRow,
+    requestId: string,
+    requested: RequestedTime,
+    at: Date,
+  ): Promise<MakeupOccurrence | undefined> {
+    const startsAt = requestedStartOf(requested);
+    if (startsAt === null) return undefined;
+    const reading = await occurrences.readingIn(
+      tx,
+      subjectOf(session),
+      { from: startsAt, to: new Date(addSeconds(startsAt, 1)) },
+      at,
+      requestId,
+    );
+    return reading.occurrences.find(
+      ({ makeupTimeId, localDate, state }) =>
+        state === 'free' &&
+        makeupTimeId === requested.makeupTimeId &&
+        localDate === requested.localDate,
+    );
+  }
+
+  /** 004:T090: the remedy's windows at `at`, as an offer snapshots them (`remedy-offer.service.ts`). */
+  async function windowsAt(at: Date) {
+    const [choiceDays, answerHours, leadHours] = await Promise.all([
+      settings.read(MAKEUP_CHOICE_WINDOW_SETTING, positiveWhole),
+      settings.read(MAKEUP_COUNTER_ANSWER_SETTING, positiveWhole),
+      settings.read(MAKEUP_LEAD_SETTING, wholeHours),
+    ]);
+    return {
+      choiceClosesAt: new Date(addDays(at, choiceDays)),
+      snapshotAnswerWindowHours: answerHours,
+      snapshotFirstSessionLeadHours: leadHours,
+    };
   }
 
   /** T066: `session` for `to`, the session's other party, read under the call's locks. */
@@ -361,6 +642,70 @@ export function createCancellationServices({
       payload: { sessionId: session.id, enrollmentId: session.enrollmentId },
     });
 
+  /** 004:T090: `names` says whether the caller must name a time (this file's head, THE NEW TIME). */
+  function namedByRole(
+    named: NamedTime | 'partial' | null,
+    names: boolean,
+    log: Logger,
+    ids: RefusalIds,
+  ): NamedTime | null {
+    if (named === 'partial' || (names && named === null)) {
+      throw refusal(log, ids, 'VALIDATION_FAILED', 'time_required', {
+        details: [{ path: 'makeupTimeId', code: 'required' }],
+      });
+    }
+    if (!names && named !== null) {
+      throw refusal(log, ids, 'VALIDATION_FAILED', 'time_not_allowed', {
+        details: [{ path: 'makeupTimeId', code: 'not_allowed' }],
+      });
+    }
+    return named;
+  }
+
+  /** 004:T090: the named time among `free`, else `SLOT_NOT_OFFERED`. */
+  function chosenAmong(
+    free: readonly MakeupOccurrence[],
+    named: NamedTime,
+    log: Logger,
+    ids: RefusalIds,
+  ): MakeupOccurrence {
+    const chosen = free.find(
+      ({ makeupTimeId, localDate }) =>
+        makeupTimeId === named.makeupTimeId && localDate === named.localDate,
+    );
+    if (chosen === undefined) throw refusal(log, ids, 'SLOT_NOT_OFFERED', 'not_offered');
+    return chosen;
+  }
+
+  /** 004:T090: an accepted move's booking; the database's exclusion logged as its refusal's line. */
+  async function bookMove(
+    tx: Transaction,
+    session: PartySessionRow,
+    occurrence: MakeupOccurrence,
+    at: Date,
+    log: Logger,
+    ids: RefusalIds,
+  ): Promise<MakeupBooked> {
+    try {
+      return await bookMoveOn(
+        tx,
+        {
+          sessionId: session.id,
+          enrollmentId: session.enrollmentId,
+          studentUserId: session.studentUserId,
+          teacherUserId: session.teacherUserId,
+          occurrence,
+          at,
+          windows: await windowsAt(at),
+        },
+        moveBooking,
+      );
+    } catch (error: unknown) {
+      if (makeupRefusalOf(error) === null) throw error;
+      throw refusal(log, ids, 'MAKEUP_REFUSED', 'makeup_refused', { cause: error });
+    }
+  }
+
   return {
     request: ({ userId }, { idempotencyKey, ...asked }, log, live) =>
       idempotency.run({ scope: SCOPE, key: idempotencyKey, actorId: userId, input: asked }, (tx) =>
@@ -369,6 +714,11 @@ export function createCancellationServices({
           const seen = await store.sessionOfParty(tx, asked.sessionId, userId);
           if (seen === null) throw refusal(log, ids, 'NOT_FOUND', 'not_a_party');
           await store.lockAccounts(tx, partiesInOrder(seen));
+          // 004:T090: the key and the kept make-up times' rows, the new time read from them and
+          // its row referenced by the request (row-lock.ts, Phase 3's general rule).
+          await store.lockTeacherSlots(tx, seen.teacherUserId);
+          const kept = await store.keptMakeupTimesOf(tx, seen.teacherUserId);
+          await store.lockMakeupTimes(tx, kept.map(({ id }) => id).sort());
           await enrollments.lockEnrollments(tx, [seen.enrollmentId]);
           await store.lockSessions(tx, [seen.id]);
           let pending = await store.pendingRequestOf(tx, seen.id);
@@ -377,9 +727,15 @@ export function createCancellationServices({
             pending = await store.pendingRequestOf(tx, seen.id);
           }
           const { session, at } = await decidable(tx, seen.id, log, ids);
-          // The request's order (approved 2026-11-10): the status, then the start.
+          // The request's order (approved 2026-11-10; 004:T090): the status, the switch, the named
+          // time, the notice (in place of the start), a pending request, the week, then the times.
           notScheduled(session, log, ids);
-          started(session, at, log, ids);
+          if (!(await moveRequestOn(settings))) throw moveConflict(log, ids, 'feature_off');
+          const named = namedByRole(namedTimeOf(asked), session.studentUserId === userId, log, ids);
+          const noticeHours = await notice();
+          if (!sendableAt(session.startsAt, at, noticeHours)) {
+            throw refusal(log, ids, 'CANCELLATION_EXPIRED', 'too_late');
+          }
           if (pending !== null) {
             throw refusal(
               log,
@@ -389,12 +745,21 @@ export function createCancellationServices({
               { details: [{ path: 'requestId', code: pending }] },
             );
           }
+          const [perWeek, sent] = await Promise.all([
+            settings.read(MOVE_REQUESTS_PER_WEEK_SETTING, moveRequestsPerWeek),
+            store.partyRequestsSince(tx, session.enrollmentId, userId, weekOpensAt(at)),
+          ]);
+          if (sent >= perWeek) throw moveConflict(log, ids, 'weekly_limit');
+          const free = await freeMovesOf(tx, session, at);
+          if (free.length === 0) throw moveConflict(log, ids, 'no_makeup_time');
+          const chosen = named === null ? null : chosenAmong(free, named, log, ids);
           let requestId: string;
           try {
             requestId = await store.insertRequest(tx, {
               sessionId: session.id,
               requestedByUserId: userId,
-              reason: asked.reason,
+              reason: asked.reason ?? null,
+              requested: chosen === null ? null : requestedOf(chosen),
             });
           } catch (error: unknown) {
             if (isUniqueViolation(error, 'cancellation_requests_one_pending_key')) {
@@ -417,12 +782,16 @@ export function createCancellationServices({
           return {
             requestId,
             status: 'pending' as const,
-            expiresAt: session.startsAt.toISOString(),
+            expiresAt: moveRequestLapsesAt(
+              session.startsAt,
+              chosen?.startsAt ?? null,
+              noticeHours,
+            ).toISOString(),
           };
         }),
       ),
 
-    answer: async ({ userId }, { requestId, accept }, log, live) => {
+    answer: async ({ userId }, { requestId, accept, ...picked }, log, live) => {
       const answered = await transactions.run((tx) =>
         bound(tx, live, async () => {
           const found = await store.requestOfParty(tx, requestId, userId);
@@ -435,7 +804,17 @@ export function createCancellationServices({
           const ids = { requestId, sessionId: seen.id, userId };
 
           await store.lockAccounts(tx, partiesInOrder(seen));
-          if (accept) await store.lockTeacherSlots(tx, seen.teacherUserId);
+          if (accept) {
+            // 004:T090: `bookOnTime`'s order: the key, the enrollment's weekly slots, the teacher's
+            // kept make-up times (read under the key, which every make-up time's write takes first).
+            await store.lockTeacherSlots(tx, seen.teacherUserId);
+            const terms = await enrollments.enrollmentFor(tx, seen.enrollmentId);
+            if (terms !== null) {
+              await store.lockSlots(tx, [...new Set(weeklySlotIdsOf(terms))].sort());
+            }
+            const kept = await store.keptMakeupTimesOf(tx, seen.teacherUserId);
+            await store.lockMakeupTimes(tx, kept.map(({ id }) => id).sort());
+          }
           await enrollments.lockEnrollments(tx, [seen.enrollmentId]);
           await store.lockSessions(tx, [seen.id]);
           if (accept) await store.lockRemediesOf(tx, seen.id);
@@ -445,9 +824,28 @@ export function createCancellationServices({
           // A request is never deleted (data-model.md §2.6); its row stands under its own lock.
           if (request === null) throw new Error('sessions: a locked cancellation request vanished');
           const { session, at } = await decidable(tx, seen.id, log, ids);
-          // The answer's order (the owner's decision of 2026-11-10, B37 Q2): the start, the status,
-          // then the request no longer pending, `CONFLICT` with `details.cause` `not_pending`.
-          started(session, at, log, ids);
+          // 004:T090: the student names the time on accepting the teacher's request; the teacher
+          // never names one, and a decline names none.
+          const named = accept
+            ? namedByRole(
+                namedTimeOf(picked),
+                session.studentUserId === userId &&
+                  request.requestedByUserId === session.teacherUserId,
+                log,
+                ids,
+              )
+            : namedByRole(namedTimeOf(picked), false, log, ids);
+          // The answer's order (the owner's decision of 2026-11-10, B37 Q2): the lapse (004:T090:
+          // the notice before the earlier time), the status, then the request no longer pending,
+          // `CONFLICT` with `details.cause` `not_pending`.
+          const lapsesAt = moveRequestLapsesAt(
+            session.startsAt,
+            requestedStartOf(request.requested),
+            await notice(),
+          );
+          if (at.getTime() >= lapsesAt.getTime()) {
+            throw refusal(log, ids, 'CANCELLATION_EXPIRED', 'lapsed');
+          }
           notScheduled(session, log, ids);
           if (request.status !== 'pending') {
             throw refusal(log, ids, 'CONFLICT', 'not_pending', {
@@ -456,10 +854,28 @@ export function createCancellationServices({
           }
 
           const status = accept ? ('accepted' as const) : ('declined' as const);
-          // Both conditional updates hold: the request is pending and the session scheduled under
-          // the locks just read.
-          await store.answerRequest(tx, requestId, status, at);
-          if (accept) await store.cancelByAgreement(tx, session.id);
+          if (!accept) {
+            await store.answerRequest(tx, requestId, status, at);
+          } else if (named !== null) {
+            // 004:T090: the teacher's request; the student's pick among the times free now.
+            const free = await freeMovesOf(tx, session, at, request.id);
+            if (free.length === 0) throw moveConflict(log, ids, 'no_makeup_time');
+            const chosen = chosenAmong(free, named, log, ids);
+            await store.answerRequest(tx, requestId, status, at, requestedOf(chosen));
+            await store.cancelByAgreement(tx, session.id);
+            await bookMove(tx, session, chosen, at, log, ids);
+          } else if (request.requested !== null) {
+            // 004:T090: the student's request; its held time, read again free under the locks.
+            const held = await stillFree(tx, session, request.id, request.requested, at);
+            if (held === undefined) throw refusal(log, ids, 'SLOT_NOT_OFFERED', 'not_offered');
+            await store.answerRequest(tx, requestId, status, at);
+            await store.cancelByAgreement(tx, session.id);
+            await bookMove(tx, session, held, at, log, ids);
+          } else {
+            // A request of before 004:T090: cancelled by agreement, its make-up offered (T028).
+            await store.answerRequest(tx, requestId, status, at);
+            await store.cancelByAgreement(tx, session.id);
+          }
           await store.recordEvents(tx, [
             {
               enrollmentId: session.enrollmentId,
@@ -468,7 +884,10 @@ export function createCancellationServices({
               occurredAt: at,
             },
           ]);
-          const offered = accept ? await offer.offerLocked(tx, session.id) : null;
+          const offered =
+            accept && named === null && request.requested === null
+              ? await offer.offerLocked(tx, session.id)
+              : null;
           // T066: to the requester, inside this transaction.
           tell(live, request.requestedByUserId, session);
           // 005:T016: last on this transaction.
@@ -491,29 +910,73 @@ export function createCancellationServices({
       if (answered.offered !== null) offeredLine(log, answered.offered);
       return answered.output;
     },
+
+    moveOptions: ({ userId }, { sessionId }, log) =>
+      transactions.run(async (tx) => {
+        const { session, at } = await decidable(tx, sessionId, log, { sessionId, userId });
+        // The sheet's line reads the two numbers (`move_request_notice_hours`, the week's count).
+        const [noticeHours, perWeek] = await Promise.all([
+          notice(),
+          settings.read(MOVE_REQUESTS_PER_WEEK_SETTING, moveRequestsPerWeek),
+        ]);
+        const numbers = { noticeHours, perWeek };
+        if (session.status !== 'scheduled' || !(await moveRequestOn(settings))) {
+          return { available: false, options: [], ...numbers };
+        }
+        const free = await freeMovesOf(tx, session, at);
+        return {
+          available: free.length > 0,
+          // The teacher reads whether one is free, never the student's other times.
+          options: session.studentUserId === userId ? free.map(optionOf) : [],
+          ...numbers,
+        };
+      }),
   };
 }
 
 /** `sessions.get`'s `cancellation`, as the contract shapes it. */
 export type CancellationView = NonNullable<SessionsGetOutput['cancellation']>;
 
+/** 004:T090: a requested time as the views carry it, its instant resolved; nothing for none. */
+export function requestedViewOf(requested: RequestedTime | null) {
+  const startsAt = requestedStartOf(requested);
+  if (requested === null || startsAt === null) return {};
+  return {
+    requested: {
+      localDate: requested.localDate,
+      startTimeLocal: requested.startTimeLocal.slice(0, HOURS_AND_MINUTES),
+      timezone: requested.timezone,
+      startsAt: startsAt.toISOString(),
+    },
+  };
+}
+
 /**
  * The session's latest request as `viewerId` reads it at `at` (FR-458, FR-495): a stored `pending`
- * reads as `expired` from the session's start and once the session is no longer `scheduled`
- * (follow-up 3 of PR #126's review: «shown as over»); its expiry is the start.
+ * reads as `expired` from its lapse (004:T090: `noticeHours` before the earlier of the session's and
+ * the new time) and once the session is no longer `scheduled` (follow-up 3 of PR #126's review:
+ * «shown as over»); its expiry is the lapse, the answer's deadline («ردّ قبل …»). 004:T090: the new
+ * time once chosen («القديم ← الجديد»), the reason only when one was sent.
  */
 export function cancellationViewOf(
   request: CancellationRequestRow,
   session: Pick<PartySessionRow, 'startsAt' | 'status'>,
   viewerId: string,
   at: Date,
+  noticeHours: number,
 ): CancellationView {
-  const over = session.status !== 'scheduled' || at.getTime() >= session.startsAt.getTime();
+  const lapsesAt = moveRequestLapsesAt(
+    session.startsAt,
+    requestedStartOf(request.requested),
+    noticeHours,
+  );
+  const over = session.status !== 'scheduled' || at.getTime() >= lapsesAt.getTime();
   return {
     requestId: request.id,
     requestedByMe: request.requestedByUserId === viewerId,
-    reason: request.reason,
+    ...(request.reason === null ? {} : { reason: request.reason }),
     status: request.status === 'pending' && over ? 'expired' : request.status,
-    expiresAt: session.startsAt.toISOString(),
+    expiresAt: lapsesAt.toISOString(),
+    ...requestedViewOf(request.requested),
   };
 }

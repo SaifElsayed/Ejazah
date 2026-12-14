@@ -27,6 +27,10 @@
 // kind with no limit of their own (the signed-in default counts them); the teacher's, a stranger's and
 // the other gender's refusal is the service's `NOT_FOUND`. `book` hands the service the request's
 // after-commit list (`ctx.live`) for the teacher's `session` and `enrollment` signals.
+//
+// 004:T090 of specs/004-sessions (SRS DEC-132; FR-456 and FR-515 as amended): `sessions.cancellation
+// .moveOptions`, a read of the same kind with no limit of its own, for either party; the request and
+// the answer carry the new time (`makeupTimeId`, `localDate`).
 import {
   sessionsAssessmentNotHeldAnswerInput,
   sessionsAssessmentNotHeldAnswerOutput,
@@ -34,6 +38,8 @@ import {
   sessionsAssessmentNotHeldClaimOutput,
   sessionsCancellationAnswerInput,
   sessionsCancellationAnswerOutput,
+  sessionsCancellationMoveOptionsInput,
+  sessionsCancellationMoveOptionsOutput,
   sessionsCancellationRequestInput,
   sessionsCancellationRequestOutput,
   sessionsComplaintRaiseInput,
@@ -211,6 +217,13 @@ export const sessionsRouter = createAppRouter({
         ctx.log,
         ctx.live,
       ),
+    ),
+    // 004:T090: the times a move request may take; the teacher reads whether one is free only.
+    moveOptions: participantProcedure({
+      input: sessionsCancellationMoveOptionsInput,
+      output: sessionsCancellationMoveOptionsOutput,
+    }).query(({ ctx, input }) =>
+      ctx.services.sessions.cancellation.moveOptions({ userId: ctx.caller.userId }, input, ctx.log),
     ),
   }),
 

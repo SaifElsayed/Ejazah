@@ -1,120 +1,245 @@
 // T041 of specs/004-sessions (FR-456, FR-458, FR-494, FR-495; US3 acceptance 1 to 3; SRS FR-CANCEL-1
-// to FR-CANCEL-4): a session's cancellation request on its screen, the same for both roles
-// (R-MOBILE-3; the note under T041, Q1 (a)): each role's session wrapper places it in the session
-// screen's slot. From `sessions.get`: a pending request with its reason and its expiry at the
-// start, in the session's zone and the viewer's (`ZoneLines`); the counterparty accepts or declines
-// it; a pending request is shown expired from its expiry by the phone's clock (T065's
-// `useCancellationShownExpired`); an answered one says its answer, «the session stands» only while
-// it is scheduled (`settledRequestKey`); the answer offered as `cancellationAnswerShown` says. The
-// request control only while `useCancellationRequestShown` says so, with a free-text reason (Q2,
-// Q4). Refusals in the screen's words or through `genericErrorKey` (`cancellationRefusal`). The
-// hooks and the server decide; this draws.
-import type { SessionsGetOutput } from '@ijazah/contracts';
+// to FR-CANCEL-4): a session's request on its screen, the same for both roles but for who names a
+// time (R-MOBILE-3; the note under T041, Q1 (a)): each role's session wrapper places it in the session
+// screen's slot, saying which role it views as (`viewer`). The hooks and the server decide; this draws.
+//
+// 004:T090 (SRS DEC-132; FR-456 to FR-459, FR-495 as amended, FR-515; the owner's decisions of
+// 2026-12-09 to 2026-12-12): the request is «طلب نقل حلقة واحدة». The control is shown while
+// `useCancellationRequestShown` says so and the switch is on (`useMoveRequestOn`), disabled with «لا
+// توجد مواعيد تعويض متاحة الآن» while `moveOptions` answers no free time. Its sheet: the student picks
+// the new time from the teacher's free make-up times (`MakeupOptionPicker`, the remedy's list), «القديم»
+// and «الجديد» drawn once one is picked; the teacher's names none. The line says what follows and the
+// notice and weekly count the server answers. One key per opening and per pick, kept for that pick's
+// retry. A pending request: the requester's own words naming the other party by the viewer's own
+// gender (Q2 (أ)), the old and new times, and when it lapses; the counterparty's «طلب نقل حلقة من
+// {name}» (a deleted party's stand-in), the times, «ردّ قبل …» in the viewer's zone, and «قبول ونقل
+// الحلقة» or the decline, the student picking the time first on the teacher's request. A pending
+// request is shown expired from its lapse by the phone's clock (T065); an answered one says its answer,
+// a declined one telling its requester who declined. Refusals in the screen's words or through
+// `genericErrorKey` (`cancellationRefusal`); a time no longer free drops the pick.
+import type { MakeupOption, MeOutput, SessionsGetOutput } from '@ijazah/contracts';
+import * as Crypto from 'expo-crypto';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { Button, Card, Text } from '../../../../design/primitives';
+import { Button, Card, Sheet, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import type { ErrorMessage } from '../../../../lib/error-message';
+import { useFormatters } from '../../../../lib/formatters';
+import { usePartyName } from '../../../../lib/party';
 import { useSessionRead } from '../../room/api';
 import { ZoneLines } from '../../room/components/ZoneLines';
+import { NotLoaded } from '../../states';
 import { type CancellationView, useCancellationShownExpired } from '../cancellation';
 import {
   cancellationAnswerShown,
   cancellationRefusal,
+  declinedByKey,
+  moveTimeTaken,
   settledRequestKey,
   useAnswerRequest,
   useCancellationRequestShown,
   useRequestCancellation,
 } from '../cancellation-request';
-import { ReasonForm } from './ReasonForm';
+import { makeupOptionId } from '../makeup-option';
+import { useMoveOptions, useMoveRequestOn } from '../move-request';
+import { MakeupOptionPicker } from './MakeupOptionPicker';
 
-/** The session's cancellation panel, from `sessions.get` for `sessionId`; nothing until it is read. */
-export function CancellationPanel({ sessionId }: { readonly sessionId: string }) {
-  const read = useSessionRead(sessionId);
-  const viewerZone = useMe().data?.timezone;
-  if (read.data === undefined || viewerZone === undefined) return null;
-  return <Loaded session={read.data} viewerZone={viewerZone} />;
+/** Which role the panel is viewed as: the student names the new time, the teacher never. */
+export type CancellationViewer = 'student' | 'teacher';
+
+type Gender = MeOutput['gender'];
+
+interface Viewing {
+  readonly session: SessionsGetOutput;
+  readonly viewer: CancellationViewer;
+  readonly viewerZone: string;
+  readonly gender: Gender;
 }
 
-function Loaded({
-  session,
-  viewerZone,
+/** The session's move request panel, from `sessions.get` for `sessionId`; nothing until it is read. */
+export function CancellationPanel({
+  sessionId,
+  viewer,
 }: {
-  readonly session: SessionsGetOutput;
-  readonly viewerZone: string;
+  readonly sessionId: string;
+  readonly viewer: CancellationViewer;
 }) {
-  const requestShown = useCancellationRequestShown(session);
-  const { cancellation } = session;
+  const read = useSessionRead(sessionId);
+  const me = useMe().data;
+  if (read.data === undefined || me === undefined) return null;
+  return <Loaded session={read.data} viewer={viewer} viewerZone={me.timezone} gender={me.gender} />;
+}
+
+function Loaded(viewing: Viewing) {
+  const shownByClock = useCancellationRequestShown(viewing.session);
+  const moveOn = useMoveRequestOn();
+  const requestShown = shownByClock && moveOn;
+  const { cancellation } = viewing.session;
   if (cancellation === undefined && !requestShown) return null;
   return (
     <Card variant="surface">
       {cancellation === undefined ? null : (
-        <RequestState session={session} cancellation={cancellation} viewerZone={viewerZone} />
+        <RequestState {...viewing} cancellation={cancellation} />
       )}
-      {requestShown ? <RequestControl session={session} /> : null}
+      {requestShown ? <RequestControl {...viewing} /> : null}
     </Card>
   );
 }
 
-function RequestState({
+/** «القديم» and «الجديد»: the session's time and the new one, each in its zone and the viewer's. */
+function OldAndNew({
   session,
-  cancellation,
+  moved,
   viewerZone,
 }: {
   readonly session: SessionsGetOutput;
-  readonly cancellation: CancellationView;
+  readonly moved: { readonly startsAt: string; readonly timezone: string };
   readonly viewerZone: string;
 }) {
   const t = useT();
-  const expired = useCancellationShownExpired(cancellation);
-  const settled = settledRequestKey(session.status, cancellation.status, expired);
-  if (settled !== undefined) return <Text tone="muted">{t(settled)}</Text>;
   return (
     <View style={{ gap: tokens.space['2'] }}>
-      <Text weight="medium">
-        {t(
-          cancellation.requestedByMe
-            ? 'session.cancellation.pending.mine'
-            : 'session.cancellation.pending.theirs',
-        )}
-      </Text>
-      <Text tone="muted">{t('session.cancellation.reason', { reason: cancellation.reason })}</Text>
       <View style={{ gap: tokens.space['1'] }}>
-        <Text variant="caption">{t('session.cancellation.expiresAt')}</Text>
+        <Text variant="caption" tone="muted">
+          {t('session.cancellation.old')}
+        </Text>
         <ZoneLines
-          instant={cancellation.expiresAt}
+          instant={session.startsAt}
           sessionZone={session.timezone}
           viewerZone={viewerZone}
         />
       </View>
+      <View style={{ gap: tokens.space['1'] }}>
+        <Text variant="caption" weight="medium">
+          {t('session.cancellation.new')}
+        </Text>
+        <ZoneLines instant={moved.startsAt} sessionZone={moved.timezone} viewerZone={viewerZone} />
+      </View>
+    </View>
+  );
+}
+
+/** The student's list of the teacher's free times, and «القديم» / «الجديد» once one is picked. */
+function MoveTimes({
+  session,
+  viewerZone,
+  picked,
+  onPick,
+}: {
+  readonly session: SessionsGetOutput;
+  readonly viewerZone: string;
+  readonly picked: MakeupOption | undefined;
+  readonly onPick: (option: MakeupOption) => void;
+}) {
+  const t = useT();
+  const options = useMoveOptions(session.sessionId);
+  const listed = options.data?.options;
+  return (
+    <View style={{ gap: tokens.space['2'] }}>
+      <Text weight="medium">{t('session.cancellation.pick')}</Text>
+      {listed === undefined ? (
+        <NotLoaded
+          failed={options.isError}
+          error={options.error}
+          onRetry={() => void options.refetch()}
+        />
+      ) : listed.length === 0 ? (
+        <Text tone="muted">{t('session.cancellation.unavailable')}</Text>
+      ) : (
+        <MakeupOptionPicker options={listed} picked={picked} onPick={onPick} />
+      )}
+      {picked === undefined ? null : (
+        <OldAndNew session={session} moved={picked} viewerZone={viewerZone} />
+      )}
+    </View>
+  );
+}
+
+function RequestState({
+  cancellation,
+  ...viewing
+}: Viewing & { readonly cancellation: CancellationView }) {
+  const t = useT();
+  const partyName = usePartyName();
+  const { session, viewer, viewerZone, gender } = viewing;
+  const expired = useCancellationShownExpired(cancellation);
+  const settled = settledRequestKey(session.status, cancellation.status, expired);
+  if (settled !== undefined) {
+    const declined =
+      settled === 'session.cancellation.declined' ||
+      settled === 'session.cancellation.declinedOnly';
+    return (
+      <Text tone="muted">
+        {declined && cancellation.requestedByMe ? t(declinedByKey(viewer), { gender }) : t(settled)}
+      </Text>
+    );
+  }
+  const requester = partyName(
+    { displayNameOrNull: session.counterparty.displayName, deleted: session.counterparty.deleted },
+    viewer === 'student' ? 'teacher' : 'student',
+  );
+  return (
+    <View style={{ gap: tokens.space['2'] }}>
+      <Text weight="medium">
+        {cancellation.requestedByMe
+          ? t(
+              viewer === 'student'
+                ? 'session.cancellation.pending.mine'
+                : 'session.cancellation.pending.mineToStudent',
+              { gender },
+            )
+          : t('session.cancellation.pending.theirs', { name: requester })}
+      </Text>
+      {cancellation.reason === undefined ? null : (
+        <Text tone="muted">
+          {t('session.cancellation.reason', { reason: cancellation.reason })}
+        </Text>
+      )}
+      {cancellation.requested === undefined ? null : (
+        <OldAndNew session={session} moved={cancellation.requested} viewerZone={viewerZone} />
+      )}
+      {cancellation.requestedByMe ? (
+        <View style={{ gap: tokens.space['1'] }}>
+          <Text variant="caption">{t('session.cancellation.expiresAt')}</Text>
+          <ZoneLines
+            instant={cancellation.expiresAt}
+            sessionZone={session.timezone}
+            viewerZone={viewerZone}
+          />
+        </View>
+      ) : null}
       {cancellationAnswerShown(cancellation) ? (
-        <Answer session={session} requestId={cancellation.requestId} />
+        <Answer {...viewing} cancellation={cancellation} />
       ) : null}
     </View>
   );
 }
 
 function Answer({
-  session,
-  requestId,
-}: {
-  readonly session: SessionsGetOutput;
-  readonly requestId: string;
-}) {
+  cancellation,
+  ...viewing
+}: Viewing & { readonly cancellation: CancellationView }) {
   const t = useT();
+  const format = useFormatters();
+  const { session, viewer, viewerZone } = viewing;
   const answers = useAnswerRequest(session);
+  // The teacher's request names no time: the student picks it on accepting (FR-515).
+  const picks = viewer === 'student' && cancellation.requested === undefined;
+  const [picked, setPicked] = useState<MakeupOption | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ErrorMessage | undefined>(undefined);
   async function answer(accept: boolean): Promise<void> {
+    if (accept && picks && picked === undefined) return;
     setBusy(true);
     setFailure(undefined);
     try {
-      await answers.answer(requestId, accept);
+      await answers.answer(cancellation.requestId, accept, accept && picks ? picked : undefined);
     } catch (caught: unknown) {
       setFailure(cancellationRefusal(caught));
+      if (moveTimeTaken(caught)) setPicked(undefined);
     } finally {
       setBusy(false);
     }
@@ -124,12 +249,21 @@ function Answer({
       <Text variant="caption" tone="muted">
         {t('session.cancellation.ifAnswer')}
       </Text>
+      <Text variant="caption" tone="muted">
+        {t('session.cancellation.answerBy', {
+          date: format.weekdayDate(cancellation.expiresAt, viewerZone),
+          time: format.time(cancellation.expiresAt, viewerZone),
+        })}
+      </Text>
+      {picks ? (
+        <MoveTimes session={session} viewerZone={viewerZone} picked={picked} onPick={setPicked} />
+      ) : null}
       {failure === undefined ? null : <Text tone="danger">{t(failure.key, failure.values)}</Text>}
       <View style={{ flexDirection: 'row', gap: tokens.space['2'] }}>
         <Button
           label={t('session.cancellation.accept')}
           layout="grow"
-          disabled={busy}
+          disabled={busy || (picks && picked === undefined)}
           onPress={() => void answer(true)}
         />
         <Button
@@ -144,49 +278,101 @@ function Answer({
   );
 }
 
-function RequestControl({ session }: { readonly session: SessionsGetOutput }) {
+/** One opening of the sheet: its key, and the time picked (the student's), each pick a new key. */
+interface Opening {
+  readonly key: string;
+  readonly picked?: MakeupOption;
+}
+
+function RequestControl({ session, viewer, viewerZone, gender }: Viewing) {
   const t = useT();
   const requests = useRequestCancellation(session);
-  const [open, setOpen] = useState(false);
+  const options = useMoveOptions(session.sessionId);
+  const [opening, setOpening] = useState<Opening | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ErrorMessage | undefined>(undefined);
-  if (!open) {
-    return (
-      <Button
-        label={t('session.cancellation.request')}
-        variant="secondary"
-        layout="block"
-        onPress={() => setOpen(true)}
-      />
-    );
+  const unavailable = options.data?.available === false;
+  const picks = viewer === 'student';
+  const close = () => {
+    setOpening(null);
+    setFailure(undefined);
+  };
+  function pick(option: MakeupOption): void {
+    const current = opening?.picked;
+    if (current !== undefined && makeupOptionId(current) === makeupOptionId(option)) return;
+    setFailure(undefined);
+    setOpening({ key: Crypto.randomUUID(), picked: option });
   }
-  async function send(text: string): Promise<void> {
+  async function send(): Promise<void> {
+    if (opening === null || (picks && opening.picked === undefined)) return;
     setBusy(true);
     setFailure(undefined);
     try {
-      if ((await requests.request(text)) !== undefined) setOpen(false);
+      await requests.request(picks ? opening.picked : undefined, opening.key);
+      setOpening(null);
     } catch (caught: unknown) {
       setFailure(cancellationRefusal(caught));
+      if (moveTimeTaken(caught)) setOpening({ key: opening.key });
     } finally {
       setBusy(false);
     }
   }
   return (
-    <ReasonForm
-      words={{
-        label: t('session.cancellation.form.reason'),
-        hint: t('session.cancellation.form.hint'),
-        send: t('session.cancellation.form.send'),
-        back: t('session.cancellation.form.back'),
-        tooLong: t('session.cancellation.form.tooLong'),
-      }}
-      busy={busy}
-      failure={failure === undefined ? undefined : t(failure.key, failure.values)}
-      onSend={(text) => void send(text)}
-      onBack={() => {
-        setOpen(false);
-        setFailure(undefined);
-      }}
-    />
+    <View style={{ gap: tokens.space['2'] }}>
+      <Button
+        label={t('session.cancellation.request')}
+        variant="secondary"
+        layout="block"
+        disabled={unavailable}
+        onPress={() => {
+          setFailure(undefined);
+          setOpening({ key: Crypto.randomUUID() });
+        }}
+      />
+      {unavailable ? (
+        <Text variant="caption" tone="muted">
+          {t('session.cancellation.unavailable')}
+        </Text>
+      ) : null}
+      {opening === null ? null : (
+        <Sheet open onClose={close} title={t('session.cancellation.request')}>
+          <View style={{ gap: tokens.space['3'] }}>
+            {picks ? (
+              <MoveTimes
+                session={session}
+                viewerZone={viewerZone}
+                picked={opening.picked}
+                onPick={pick}
+              />
+            ) : null}
+            <Text tone="muted">
+              {t(
+                picks
+                  ? 'session.cancellation.sheet.ifTeacherAgrees'
+                  : 'session.cancellation.sheet.ifStudentAgrees',
+                { gender },
+              )}
+            </Text>
+            {options.data === undefined ? null : (
+              <Text variant="caption" tone="muted">
+                {t('session.cancellation.sheet.rules', {
+                  hours: options.data.noticeHours,
+                  perWeek: options.data.perWeek,
+                })}
+              </Text>
+            )}
+            {failure === undefined ? null : (
+              <Text tone="danger">{t(failure.key, failure.values)}</Text>
+            )}
+            <Button
+              label={t('session.cancellation.form.send')}
+              layout="block"
+              disabled={busy || (picks && opening.picked === undefined)}
+              onPress={() => void send()}
+            />
+          </View>
+        </Sheet>
+      )}
+    </View>
   );
 }

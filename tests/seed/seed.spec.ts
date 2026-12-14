@@ -257,6 +257,11 @@ const SETTINGS: Record<string, unknown> = {
   rate_limit_encryption_failure: { limit: 5, window_seconds: 60 },
   // 002:T184 (R3): no floor until an administrator raises it.
   min_app_build: 0,
+  // 004:T090 (R3; SRS §3.14, DEC-132): the move request's three numbers and its switch, on.
+  move_request_notice_hours: 12,
+  move_request_earliest_lead_hours: 24,
+  move_requests_per_week: 1,
+  move_request_enabled: 1,
 };
 
 /** T069: the six limits' keys, and the two windows (the restore window's default moved to 14). */
@@ -481,7 +486,8 @@ describe('the seed (T074)', () => {
     // (149 + 1). 004:T089: + chat_attachments_enabled (150 + 1).
     // 002:T194: + otp_resend_wait_seconds (151 + 1). 002:T203: + otp_lockout_minutes (152 + 1).
     // 002:T206: + account_deletion_grace_days (153 + 1). 002:T205 as amended: + terms_notice_days,
-    // terms_notice_mail_enabled and terms_notice_mail_daily_cap (154 + 3).
-    expect(counts).toEqual([{ subjects: '5', settings: '157', admins: '1' }]);
+    // terms_notice_mail_enabled and terms_notice_mail_daily_cap (154 + 3). 004:T090 (R3): + the move
+    // request's four (157 + 4).
+    expect(counts).toEqual([{ subjects: '5', settings: '161', admins: '1' }]);
   });
 });

@@ -30,6 +30,12 @@
 // - 006:T031 (B-FA; SRS DEC-118; Q-10 (a), Q-a1): an assessment both parties agreed did not happen
 //   (`notHeldAgreed`, a `cancelled_by_agreement` session) reads «لم تتم (باتفاق الطرفين)» in place of
 //   its status, with who asked, the reason and when the other party agreed.
+// - 004:T090 (R3; SRS DEC-132; the task's «The administrator», as FR-785 for time requests): every
+//   move request of its sessions, «طلبات النقل», newest first as the server answered it: its
+//   session's number and sender, its old time (its session's) and its new time in the time's own
+//   zone with the panel's (none until the student picks one on accepting the teacher's), its
+//   outcome, when it was sent and answered, its reason only when one was sent; and the counts each
+//   party sent on this enrollment.
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
@@ -40,9 +46,10 @@ import {
   KeyValue,
   Panel,
   Skeleton,
+  type StatusTone,
   TextLink,
 } from '../../design/components';
-import { useLocale, useT } from '../../i18n';
+import { type MessageKey, useLocale, useT } from '../../i18n';
 import { UserText } from '../../i18n/UserText';
 import { errorMessageKey } from '../../lib/error-message';
 import { panelTimeZone } from '../../lib/zone';
@@ -234,6 +241,7 @@ function EnrollmentDetail({ detail }: { readonly detail: MonitorDetail }) {
             </ul>
           )}
         </section>
+        <MoveRequests requests={detail.cancellationRequests} sessions={detail.sessions} />
         <section className="section" aria-label={t('admin.sessions.detail.casesTitle')}>
           <h2 className="group-label">{t('admin.sessions.detail.casesTitle')}</h2>
           {detail.cases.length === 0 ? (
@@ -327,6 +335,120 @@ function EnrollmentDetail({ detail }: { readonly detail: MonitorDetail }) {
         />
       ) : null}
     </>
+  );
+}
+
+type MoveRequest = MonitorDetail['cancellationRequests'][number];
+
+const MOVE_STATUS: Readonly<
+  Record<MoveRequest['status'], { readonly label: MessageKey; readonly tone: StatusTone }>
+> = {
+  pending: { label: 'admin.sessions.detail.moves.status.pending', tone: 'warning' },
+  accepted: { label: 'admin.sessions.detail.moves.status.accepted', tone: 'success' },
+  declined: { label: 'admin.sessions.detail.moves.status.declined', tone: 'neutral' },
+  expired: { label: 'admin.sessions.detail.moves.status.expired', tone: 'neutral' },
+};
+
+const MOVE_SENDER: Readonly<Record<MoveRequest['requestedBy'], MessageKey>> = {
+  student: 'admin.sessions.detail.moves.by.student',
+  teacher: 'admin.sessions.detail.moves.by.teacher',
+};
+
+/** 004:T090: the enrollment's move requests and each party's count. */
+function MoveRequests({
+  requests,
+  sessions,
+}: {
+  readonly requests: readonly MoveRequest[];
+  readonly sessions: readonly MonitoredSession[];
+}) {
+  const t = useT();
+  const locale = useLocale();
+  const zone = panelTimeZone();
+  const byId = new Map(sessions.map((each) => [each.sessionId, each]));
+  const sentBy = (who: MoveRequest['requestedBy']) =>
+    requests.filter(({ requestedBy }) => requestedBy === who).length;
+  return (
+    <section className="section" aria-label={t('admin.sessions.detail.moves.title')}>
+      <h2 className="group-label">{t('admin.sessions.detail.moves.title')}</h2>
+      {requests.length === 0 ? (
+        <p className="text-callout tone-muted">{t('admin.sessions.detail.moves.empty')}</p>
+      ) : (
+        <>
+          <p className="text-callout">
+            {t('admin.sessions.detail.moves.counts', {
+              student: sentBy('student'),
+              teacher: sentBy('teacher'),
+            })}
+          </p>
+          <ul className="stack gap-4">
+            {requests.map((request) => {
+              const session = byId.get(request.sessionId);
+              const drawn = MOVE_STATUS[request.status];
+              const name = t('admin.sessions.detail.moves.row', {
+                n: session?.sequenceNumber ?? '—',
+                by: t(MOVE_SENDER[request.requestedBy]),
+              });
+              const { requested } = request;
+              return (
+                <li key={request.requestId} className="stack gap-2" aria-label={name}>
+                  <span className="row wrap gap-2">
+                    <strong className="text-callout">{name}</strong>
+                    <Badge label={t(drawn.label)} tone={drawn.tone} />
+                  </span>
+                  <KeyValue
+                    items={[
+                      ...(session === undefined
+                        ? []
+                        : [
+                            {
+                              label: t('admin.sessions.detail.moves.old'),
+                              value: <span>{ownTime(session, t, locale)}</span>,
+                            },
+                          ]),
+                      {
+                        label: t('admin.sessions.detail.moves.new'),
+                        value:
+                          requested === undefined ? (
+                            <span className="tone-muted">
+                              {t('admin.sessions.detail.moves.newNone')}
+                            </span>
+                          ) : (
+                            <span className="stack">
+                              <span>{ownTime(requested, t, locale)}</span>
+                              <span className="text-caption tone-muted">
+                                {panelTime(requested.startsAt, t, locale, zone)}
+                              </span>
+                            </span>
+                          ),
+                      },
+                      ...(request.reason === undefined
+                        ? []
+                        : [
+                            {
+                              label: t('admin.sessions.detail.moves.reason'),
+                              value: <UserText>{request.reason}</UserText>,
+                            },
+                          ]),
+                    ]}
+                  />
+                  <span className="text-caption tone-muted">
+                    {t('admin.sessions.detail.moves.sentAt', {
+                      when: instant(request.createdAt, t, locale, zone),
+                    })}
+                    {request.respondedAt === undefined
+                      ? null
+                      : ` · ${t('admin.sessions.detail.moves.answeredAt', {
+                          when: instant(request.respondedAt, t, locale, zone),
+                        })}`}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+    </section>
   );
 }
 

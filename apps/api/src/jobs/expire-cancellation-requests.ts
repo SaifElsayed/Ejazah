@@ -21,6 +21,7 @@ import {
 import type { Database } from '../platform/db/prisma.repository.js';
 import { transactionsOver } from '../platform/db/transaction.repository.js';
 import type { Logger } from '../platform/logging/logger.js';
+import type { SettingsReader } from '../platform/settings/settings-reader.js';
 import { defineJob, type Job } from './job.js';
 
 /** The job's name. */
@@ -37,6 +38,11 @@ export interface ExpireCancellationRequestsDependencies {
   readonly database: Database;
   /** Sessions' `EnrollmentSide`, bound to booking's `createEnrollmentSide({ settings })`. */
   readonly enrollments: Pick<EnrollmentSide, 'lockEnrollments'>;
+  /**
+   * 004:T090: the settings, for `move_request_notice_hours`. Optional only until `worker.ts` passes
+   * it (R3 lane B's integration line); a run without it throws, so the queue reports it.
+   */
+  readonly settings?: SettingsReader;
   readonly log: Pick<Logger, 'info' | 'error'>;
   /** Error tracking; `reportError` unless a spec sets one. */
   readonly report?: (error: Error) => void;
@@ -47,13 +53,21 @@ export interface ExpireCancellationRequestsDependencies {
 function expiryOver({
   database,
   enrollments,
+  settings,
   log,
   report,
   store,
 }: ExpireCancellationRequestsDependencies): CancellationExpiry {
+  if (settings === undefined) {
+    return {
+      expireStarted: () =>
+        Promise.reject(new Error('expire-cancellation-requests: no settings reader was wired')),
+    };
+  }
   return createCancellationExpiry({
     transactions: transactionsOver(database),
     enrollments,
+    settings,
     log,
     pageSize: EXPIRY_PAGE_SIZE,
     ...(report === undefined ? {} : { report }),

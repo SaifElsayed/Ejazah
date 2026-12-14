@@ -45,10 +45,20 @@
 // the sweep's check and the choice window's end never fall back to the weekly time for it
 // (`remedy-offer.service.ts`, `remedy.service.ts`). `makeup_times_minimum` does not apply to it (Q2,
 // the owner's «س١ أ» of 2026-12-02): one kept make-up time free inside the window is offered.
+//
+// 004:T090 of specs/004-sessions (SRS DEC-132; FR-456 and FR-515 as amended): A MOVE REQUEST'S HELD
+// TIME. A pending move request holds its new time until its answer or lapse (`move-request-deadline.ts`):
+// to every other reading it is the teacher's (`taken`) and, on the student's own side, the student's
+// (`busy`, `withOtherTeacher` when the request is with another teacher), read with the sessions
+// (`heldMoveTimesAmong`, under the same locks: every request and every booking takes the teacher's
+// `users` row first). A lapsed one, or one on a session no longer scheduled, holds nothing. The move
+// request reads its own times through `readingIn`: the window it names (`move-request.ts`), its own
+// request's held time left out.
 import { makeupTimeHorizonDays, makeupTimesMinimum } from '@ijazah/contracts';
 import {
   addDays,
   addHours,
+  addSeconds,
   addWeeks,
   calendarDateOf,
   dateColumnOf,
@@ -57,19 +67,24 @@ import {
   localDateIn,
   type LocalTime,
   type Occurrence,
+  resolveLocalDateTime,
   resolveOccurrences,
+  unixSeconds,
 } from '@ijazah/time';
 import { z } from 'zod';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { keptMakeupTimesOf, type MakeupTimeRow } from '../catalog/index.js';
+import { type HeldMoveTime, heldMoveTimesAmong } from './cancellation.repository.js';
 import type { EnrollmentSide, ProgrammeState } from './enrollment-side.port.js';
 import {
   type PartiedSessionTime,
   partiedSessionsBetween,
   postponedAtOf,
 } from './makeup-options.repository.js';
+import { moveRequestLapsesAt } from './move-request-deadline.js';
+import { MOVE_REQUEST_NOTICE_SETTING, moveRequestHours } from './move-request.js';
 import {
   type ReservationReads,
   type ReservedTime,
@@ -160,6 +175,16 @@ export interface MakeupOptionsStore {
   ): Promise<readonly ReservedTime[]>;
   /** When the postponement that moved the session was requested; null for none. */
   postponedAtOf(tx: Transaction, sessionId: string): Promise<Date | null>;
+  /**
+   * 004:T090: the times pending move requests of either party hold near the window, `exceptRequestId`'s
+   * left out; a store with none (a spec's) reads no held time.
+   */
+  heldMoveTimesAmong?(
+    tx: Transaction,
+    parties: { readonly studentUserId: string; readonly teacherUserId: string },
+    window: { readonly from: Date; readonly to: Date },
+    exceptRequestId?: string,
+  ): Promise<readonly HeldMoveTime[]>;
 }
 
 export const makeupOptionsStore: MakeupOptionsStore = {
@@ -167,11 +192,63 @@ export const makeupOptionsStore: MakeupOptionsStore = {
   partiedSessionsBetween,
   reservedTimesOf: (tx, userIds, window, reads) => reservedTimesOf(tx, userIds, window, reads),
   postponedAtOf,
+  heldMoveTimesAmong,
 };
 
 export interface MakeupOccurrences {
   /** The reading at `now`, the database's clock under the caller's locks. */
   readingOf(tx: Transaction, subject: MakeupSubject, now: Date): Promise<MakeupReading>;
+}
+
+/** 004:T090: the occurrences a move request reads, in its own window. */
+export interface MoveOccurrences {
+  /**
+   * The occurrences starting in `window` at `now` (the database's clock under the caller's locks),
+   * the held time of `exceptRequestId` (the request deciding) left out.
+   */
+  readingIn(
+    tx: Transaction,
+    subject: MakeupSubject,
+    window: { readonly from: Date; readonly to: Date },
+    now: Date,
+    exceptRequestId?: string,
+  ): Promise<MakeupReading>;
+}
+
+/** A held time resolved to its instants (this file's head, A MOVE REQUEST'S HELD TIME). */
+interface HeldInstant {
+  readonly startsAt: Date;
+  readonly endsAt: Date;
+  readonly studentUserId: string;
+  readonly teacherUserId: string;
+}
+
+/** The held times of `held` resolved by `packages/time` (R-TIME-2), those lapsed at `now` dropped. */
+function heldInstantsOf(
+  held: readonly HeldMoveTime[],
+  noticeHours: number,
+  now: Date,
+): readonly HeldInstant[] {
+  return held.flatMap((time) => {
+    const { localDate, startTimeLocal, timezone } = time.requested;
+    const startsAt = new Date(
+      resolveLocalDateTime({ localDate, localTime: startTimeLocal, timezone }).startsAt,
+    );
+    if (
+      moveRequestLapsesAt(time.sessionStartsAt, startsAt, noticeHours).getTime() <= now.getTime()
+    ) {
+      return [];
+    }
+    const seconds = unixSeconds(time.sessionEndsAt) - unixSeconds(time.sessionStartsAt);
+    return [
+      {
+        startsAt,
+        endsAt: new Date(addSeconds(startsAt, seconds)),
+        studentUserId: time.studentUserId,
+        teacherUserId: time.teacherUserId,
+      },
+    ];
+  });
 }
 
 export interface MakeupOccurrencesDependencies {
@@ -255,7 +332,7 @@ export function createMakeupOccurrences({
   enrollments,
   settings,
   store = makeupOptionsStore,
-}: MakeupOccurrencesDependencies): MakeupOccurrences {
+}: MakeupOccurrencesDependencies): MakeupOccurrences & MoveOccurrences {
   /**
    * The instants an occurrence may start in (this file's head, WHICH OCCURRENCES): from the later
    * of the lead and a postponement's week's end, for the horizon; a postponed assessment's from the
@@ -293,81 +370,128 @@ export function createMakeupOccurrences({
     };
   }
 
+  /** 004:T090: the held times near `reach`, lapsed ones dropped; none for a store with none. */
+  async function heldNear(
+    tx: Transaction,
+    subject: MakeupSubject,
+    reach: { readonly from: Date; readonly to: Date },
+    now: Date,
+    exceptRequestId: string | undefined,
+  ): Promise<readonly HeldInstant[]> {
+    if (store.heldMoveTimesAmong === undefined) return [];
+    const held = await store.heldMoveTimesAmong(tx, subject, reach, exceptRequestId);
+    if (held.length === 0) return [];
+    const notice = await settings.read(MOVE_REQUEST_NOTICE_SETTING, moveRequestHours);
+    return heldInstantsOf(held, notice, now);
+  }
+
+  /** The occurrences starting in `window` and each one's state (this file's head). */
+  async function readIn(
+    tx: Transaction,
+    subject: MakeupSubject,
+    window: { readonly from: Date; readonly to: Date },
+    now: Date,
+    assessment: boolean,
+    exceptRequestId: string | undefined,
+  ): Promise<MakeupReading> {
+    const [kept, minimum] = await Promise.all([
+      store.keptMakeupTimesOf(tx, subject.teacherUserId),
+      settings.read(MAKEUP_TIMES_MINIMUM_SETTING, makeupTimesMinimum),
+    ]);
+    const candidates = kept
+      .filter(({ durationMinutes }) => durationMinutes >= subject.lengthMinutes)
+      .flatMap((time) =>
+        occurrencesIn(time, subject.lengthMinutes, window).map((occurrence) => ({
+          time,
+          occurrence,
+          startsAt: new Date(occurrence.startsAt),
+          endsAt: new Date(occurrence.endsAt),
+        })),
+      );
+    if (candidates.length === 0) {
+      return { kept: kept.length, minimum, occurrences: [], postponedAssessment: assessment };
+    }
+
+    const reach = {
+      from: new Date(Math.min(...candidates.map(({ startsAt }) => startsAt.getTime()))),
+      to: new Date(Math.max(...candidates.map(({ endsAt }) => endsAt.getTime()))),
+    };
+    const student = [subject.studentUserId];
+    const [sessions, held, programme, reserved, moves] = await Promise.all([
+      store.partiedSessionsBetween(tx, subject, reach),
+      enrollments.heldTimesOf(tx, student, reach),
+      // The student's other active programmes' weekly times (006:T005, N-12).
+      enrollments.programmeTimesOf(tx, student, reach, subject.enrollmentId),
+      store.reservedTimesOf(tx, student, reach, enrollments),
+      // 004:T090: the times pending move requests hold.
+      heldNear(tx, subject, reach, now, exceptRequestId),
+    ]);
+    const studentsTimes = [
+      ...held,
+      ...programme,
+      ...reserved.filter(({ sessionId }) => sessionId !== subject.sessionId),
+    ];
+    const studentsMoves = moves.filter(
+      ({ studentUserId }) => studentUserId === subject.studentUserId,
+    );
+    const teachersMoves = moves.filter(
+      ({ teacherUserId, studentUserId }) =>
+        teacherUserId === subject.teacherUserId && studentUserId !== subject.studentUserId,
+    );
+
+    const occurrences = candidates
+      .map(({ time, occurrence, startsAt, endsAt }): MakeupOccurrence => {
+        const at = { startsAt, endsAt };
+        const base = {
+          makeupTimeId: time.id,
+          localDate: occurrence.requestedLocalDate,
+          startTimeLocal: occurrence.requestedStartTimeLocal,
+          timezone: time.timezone,
+          startsAt,
+          endsAt,
+          durationMinutes: time.durationMinutes,
+        };
+        const own = sessions.find(
+          (session) => session.studentUserId === subject.studentUserId && overlaps(at, session),
+        );
+        if (own !== undefined) {
+          return {
+            ...base,
+            state: 'busy',
+            withOtherTeacher: own.teacherUserId !== subject.teacherUserId,
+          };
+        }
+        if (studentsTimes.some((other) => overlaps(at, other))) {
+          return { ...base, state: 'busy', withOtherTeacher: true };
+        }
+        const ownMove = studentsMoves.find((move) => overlaps(at, move));
+        if (ownMove !== undefined) {
+          return {
+            ...base,
+            state: 'busy',
+            withOtherTeacher: ownMove.teacherUserId !== subject.teacherUserId,
+          };
+        }
+        const teachers =
+          sessions.some(
+            (session) => session.teacherUserId === subject.teacherUserId && overlaps(at, session),
+          ) || teachersMoves.some((move) => overlaps(at, move));
+        return { ...base, state: teachers ? 'taken' : 'free' };
+      })
+      .toSorted(
+        (one, other) =>
+          one.startsAt.getTime() - other.startsAt.getTime() ||
+          (one.makeupTimeId < other.makeupTimeId ? -1 : 1),
+      );
+    return { kept: kept.length, minimum, occurrences, postponedAssessment: assessment };
+  }
+
   return {
     readingOf: async (tx, subject, now) => {
-      const [kept, minimum, { window, postponedAssessment: assessment }] = await Promise.all([
-        store.keptMakeupTimesOf(tx, subject.teacherUserId),
-        settings.read(MAKEUP_TIMES_MINIMUM_SETTING, makeupTimesMinimum),
-        windowOf(tx, subject, now),
-      ]);
-      const candidates = kept
-        .filter(({ durationMinutes }) => durationMinutes >= subject.lengthMinutes)
-        .flatMap((time) =>
-          occurrencesIn(time, subject.lengthMinutes, window).map((occurrence) => ({
-            time,
-            occurrence,
-            startsAt: new Date(occurrence.startsAt),
-            endsAt: new Date(occurrence.endsAt),
-          })),
-        );
-      if (candidates.length === 0) {
-        return { kept: kept.length, minimum, occurrences: [], postponedAssessment: assessment };
-      }
-
-      const reach = {
-        from: new Date(Math.min(...candidates.map(({ startsAt }) => startsAt.getTime()))),
-        to: new Date(Math.max(...candidates.map(({ endsAt }) => endsAt.getTime()))),
-      };
-      const student = [subject.studentUserId];
-      const [sessions, held, programme, reserved] = await Promise.all([
-        store.partiedSessionsBetween(tx, subject, reach),
-        enrollments.heldTimesOf(tx, student, reach),
-        // The student's other active programmes' weekly times (006:T005, N-12).
-        enrollments.programmeTimesOf(tx, student, reach, subject.enrollmentId),
-        store.reservedTimesOf(tx, student, reach, enrollments),
-      ]);
-      const studentsTimes = [
-        ...held,
-        ...programme,
-        ...reserved.filter(({ sessionId }) => sessionId !== subject.sessionId),
-      ];
-
-      const occurrences = candidates
-        .map(({ time, occurrence, startsAt, endsAt }): MakeupOccurrence => {
-          const at = { startsAt, endsAt };
-          const base = {
-            makeupTimeId: time.id,
-            localDate: occurrence.requestedLocalDate,
-            startTimeLocal: occurrence.requestedStartTimeLocal,
-            timezone: time.timezone,
-            startsAt,
-            endsAt,
-            durationMinutes: time.durationMinutes,
-          };
-          const own = sessions.find(
-            (session) => session.studentUserId === subject.studentUserId && overlaps(at, session),
-          );
-          if (own !== undefined) {
-            return {
-              ...base,
-              state: 'busy',
-              withOtherTeacher: own.teacherUserId !== subject.teacherUserId,
-            };
-          }
-          if (studentsTimes.some((other) => overlaps(at, other))) {
-            return { ...base, state: 'busy', withOtherTeacher: true };
-          }
-          const teachers = sessions.some(
-            (session) => session.teacherUserId === subject.teacherUserId && overlaps(at, session),
-          );
-          return { ...base, state: teachers ? 'taken' : 'free' };
-        })
-        .toSorted(
-          (one, other) =>
-            one.startsAt.getTime() - other.startsAt.getTime() ||
-            (one.makeupTimeId < other.makeupTimeId ? -1 : 1),
-        );
-      return { kept: kept.length, minimum, occurrences, postponedAssessment: assessment };
+      const { window, postponedAssessment: assessment } = await windowOf(tx, subject, now);
+      return readIn(tx, subject, window, now, assessment, undefined);
     },
+    readingIn: (tx, subject, window, now, exceptRequestId) =>
+      readIn(tx, subject, window, now, false, exceptRequestId),
   };
 }

@@ -12,6 +12,7 @@ import type { SessionStatus } from '@ijazah/contracts';
 import { calendarDateOf, dateColumnOf, type LocalDate, localTimeOf } from '@ijazah/time';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
+import { type RequestedTime, requestedTimeOf } from './cancellation.repository.js';
 import type { SessionEventKind } from './session-events.repository.js';
 import type { EnrollmentSessionRow } from './sessions.repository.js';
 
@@ -224,7 +225,10 @@ export interface CancellationRequestRow {
   readonly id: string;
   readonly sessionId: string;
   readonly requestedBy: 'student' | 'teacher';
-  readonly reason: string;
+  /** 004:T090: null when none was sent. */
+  readonly reason: string | null;
+  /** 004:T090: the move request's new time once chosen. */
+  readonly requested: RequestedTime | null;
   readonly status: 'pending' | 'accepted' | 'declined' | 'expired';
   readonly createdAt: Date;
   readonly respondedAt: Date | null;
@@ -249,6 +253,10 @@ export async function cancellationRequestsOf(
       status: true,
       createdAt: true,
       respondedAt: true,
+      requestedMakeupTimeId: true,
+      requestedDateLocal: true,
+      requestedStartTimeLocal: true,
+      requestedTimezone: true,
       session: { select: { studentUserId: true } },
     },
   });
@@ -257,6 +265,7 @@ export async function cancellationRequestsOf(
     sessionId: row.sessionId,
     requestedBy: row.requestedByUserId === row.session.studentUserId ? 'student' : 'teacher',
     reason: row.reason,
+    requested: requestedTimeOf(row),
     status: row.status,
     createdAt: row.createdAt,
     respondedAt: row.respondedAt,

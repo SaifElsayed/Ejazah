@@ -81,6 +81,7 @@ import {
 } from '../moderation/index.js';
 import type { NotHeldClaim } from './assessment-not-held.port.js';
 import { notHeldAgreedOf } from './assessment-not-held.service.js';
+import { requestedViewOf } from './cancellation.service.js';
 import { DISPUTE_WINDOW_SETTING, disputeWindowHours } from './completion.service.js';
 import type {
   EnrollmentEventEntry,
@@ -97,7 +98,10 @@ import { TIME_FREEING_STATUSES } from './sessions.repository.js';
 /** 003:T131: the statuses that free a session's time: such a make-up never started. */
 const FREEING: ReadonlySet<string> = new Set(TIME_FREEING_STATUSES);
 import { teacherNoShowCountsOf } from './repeated-absence.repository.js';
-import { REPEATED_ABSENCE_FLAG_SETTING, repeatedAbsenceFlagCount } from './repeated-absence.service.js';
+import {
+  REPEATED_ABSENCE_FLAG_SETTING,
+  repeatedAbsenceFlagCount,
+} from './repeated-absence.service.js';
 import {
   type Closing,
   closingOf,
@@ -148,7 +152,10 @@ export interface SessionsMonitorStore {
     candidateIds: readonly string[],
     typed: string,
   ): Promise<readonly string[]>;
-  monitoredSessionsOf(tx: Transaction, enrollmentId: string): Promise<readonly MonitoredSessionRow[]>;
+  monitoredSessionsOf(
+    tx: Transaction,
+    enrollmentId: string,
+  ): Promise<readonly MonitoredSessionRow[]>;
   sessionEventsOf(tx: Transaction, enrollmentId: string): Promise<readonly SessionEventRow[]>;
   cancellationRequestsOf(
     tx: Transaction,
@@ -232,7 +239,9 @@ function timeOn(localDate: string, localTime: string, timezone: string) {
     localDate,
     startTimeLocal: hoursAndMinutes(localTime),
     timezone,
-    startsAt: new Date(resolveLocalDateTime({ localDate, localTime, timezone }).startsAt).toISOString(),
+    startsAt: new Date(
+      resolveLocalDateTime({ localDate, localTime, timezone }).startsAt,
+    ).toISOString(),
   };
 }
 
@@ -314,7 +323,9 @@ function timelineOf(
     })),
   ];
   // A stable sort: rows of one instant keep the order above.
-  return rows.toSorted((one, other) => other.at.getTime() - one.at.getTime()).map(({ event }) => event);
+  return rows
+    .toSorted((one, other) => other.at.getTime() - one.at.getTime())
+    .map(({ event }) => event);
 }
 
 /** B-FA lane x (Q-a1): the agreed claim on the session, the phone's rule; absent otherwise. */
@@ -350,7 +361,9 @@ export function createSessionsMonitor({
     { student, teacher }: SessionsMonitorListInput,
   ): Promise<EnrollmentPageItem[]> => {
     const named = async (typed: string | undefined, ids: readonly string[]) =>
-      typed === undefined ? null : new Set(await store.namePrefixMatches(tx, [...new Set(ids)], typed));
+      typed === undefined
+        ? null
+        : new Set(await store.namePrefixMatches(tx, [...new Set(ids)], typed));
     const students = await named(
       student,
       items.map(({ studentUserId }) => studentUserId),
@@ -406,10 +419,14 @@ export function createSessionsMonitor({
       store.teacherNoShowCountsOf(tx, ids),
       settings.read(REPEATED_ABSENCE_FLAG_SETTING, repeatedAbsenceFlagCount),
       store.namesOf(tx, [
-        ...new Set(items.flatMap(({ studentUserId, teacherUserId }) => [studentUserId, teacherUserId])),
+        ...new Set(
+          items.flatMap(({ studentUserId, teacherUserId }) => [studentUserId, teacherUserId]),
+        ),
       ]),
     ]);
-    return (item: EnrollmentPageItem): { summary: SessionsMonitorListItem; progress: SessionProgress } => {
+    return (
+      item: EnrollmentPageItem,
+    ): { summary: SessionsMonitorListItem; progress: SessionProgress } => {
       const progress = sessionProgress(sessionsOf(item.enrollmentId), {
         sessionCount: item.sessionCount,
         now,
@@ -598,37 +615,35 @@ export function createSessionsMonitor({
             : { slotReleasedAt: hold.releasedAt.toISOString() }),
           enrollmentRestoreWindowDays,
         },
-        sessions: sessions.map(
-          (session): MonitorSession => ({
-            sessionId: session.id,
-            sequenceNumber: session.sequenceNumber,
-            ...(session.makeupFor === null ? {} : { makeupFor: session.makeupFor }),
-            localDate: session.localDate,
-            startTimeLocal: hoursAndMinutes(session.startTimeLocal),
-            timezone: session.timezone,
-            startsAt: session.startsAt.toISOString(),
-            endsAt: session.endsAt.toISOString(),
-            status: session.status,
-            ...(session.outcomeUnderDispute === undefined
-              ? {}
-              : { outcomeUnderDispute: session.outcomeUnderDispute }),
-            cancellable: session.status === 'scheduled',
-            correctable: isCorrectable(
-              {
-                status: session.status,
-                scheduledEndAt: session.endsAt,
-                // 003:T131 (Q-8d (a)): until its make-up's own start, never from the offer.
-                makeupStartsAt: makeupStartsAt.get(session.id) ?? null,
-                everDisputed: disputed.has(session.id),
-              },
-              { now, disputeWindowHours: windowHours },
-            ),
-            ...(session.remedy === null
-              ? {}
-              : { remedy: remedyOf(session.remedy, proposalTime, now) }),
-            ...agreedOn(claim, session.id),
-          }),
-        ),
+        sessions: sessions.map((session): MonitorSession => ({
+          sessionId: session.id,
+          sequenceNumber: session.sequenceNumber,
+          ...(session.makeupFor === null ? {} : { makeupFor: session.makeupFor }),
+          localDate: session.localDate,
+          startTimeLocal: hoursAndMinutes(session.startTimeLocal),
+          timezone: session.timezone,
+          startsAt: session.startsAt.toISOString(),
+          endsAt: session.endsAt.toISOString(),
+          status: session.status,
+          ...(session.outcomeUnderDispute === undefined
+            ? {}
+            : { outcomeUnderDispute: session.outcomeUnderDispute }),
+          cancellable: session.status === 'scheduled',
+          correctable: isCorrectable(
+            {
+              status: session.status,
+              scheduledEndAt: session.endsAt,
+              // 003:T131 (Q-8d (a)): until its make-up's own start, never from the offer.
+              makeupStartsAt: makeupStartsAt.get(session.id) ?? null,
+              everDisputed: disputed.has(session.id),
+            },
+            { now, disputeWindowHours: windowHours },
+          ),
+          ...(session.remedy === null
+            ? {}
+            : { remedy: remedyOf(session.remedy, proposalTime, now) }),
+          ...agreedOn(claim, session.id),
+        })),
         cases: cases.map(({ caseId, reason, status }) => ({
           caseId,
           // A closed list in code (`COMPENSATION_REASONS`); the output's schema checks it.
@@ -639,10 +654,13 @@ export function createSessionsMonitor({
           requestId: request.id,
           sessionId: request.sessionId,
           requestedBy: request.requestedBy,
-          reason: request.reason,
+          ...(request.reason === null ? {} : { reason: request.reason }),
+          ...requestedViewOf(request.requested),
           status: request.status,
           createdAt: request.createdAt.toISOString(),
-          ...(request.respondedAt === null ? {} : { respondedAt: request.respondedAt.toISOString() }),
+          ...(request.respondedAt === null
+            ? {}
+            : { respondedAt: request.respondedAt.toISOString() }),
         })),
         events: timelineOf(sessionEvents, enrollmentEvents),
       };

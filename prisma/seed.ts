@@ -359,6 +359,12 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   // 002:T206 (SRS §3.14, DEC-136, FR-AUTH-14): the days between a confirmed deletion and its erasure;
   // a sign-in before they end may cancel it.
   ['account_deletion_grace_days', 30],
+  // 004:T090 (R3; SRS §3.14, DEC-132): the move request's notice, earliest earlier time, weekly count
+  // and switch, on (157 → 161).
+  ['move_request_notice_hours', 12],
+  ['move_request_earliest_lead_hours', 24],
+  ['move_requests_per_week', 1],
+  ['move_request_enabled', 1],
 ];
 
 const MFA_SECRET_COLUMN = 'admin_users.mfa_secret_encrypted';

@@ -87,6 +87,12 @@ export const publicConfigOutput = z.object({
    * Additive (R-API-9).
    */
   chatAttachments: z.boolean().optional(),
+  /**
+   * 004:T090 (SRS §3.14, DEC-132, R3 (b)): the move request turned on, `move_request_enabled` 1, so
+   * the phone hides «حلقة واحدة فقط» while it is off; the server refuses a new one as well
+   * (`feature_off`). Additive (R-API-9).
+   */
+  moveRequest: z.boolean().optional(),
 });
 
 export type PublicConfig = z.infer<typeof publicConfigOutput>;

@@ -205,10 +205,22 @@ model CancellationRequest {
   sessionId         String                    @map("session_id") @db.Uuid
   // The student or the teacher.
   requestedByUserId String                    @map("requested_by_user_id") @db.Uuid
-  reason            String
-  // Expires at the scheduled start (FR-CANCEL-4).
+  // 004:T090 (SRS DEC-132; ERD changelog row 108): optional, kept when sent; never blank (rule 45).
+  reason            String?
+  // Lapses `move_request_notice_hours` before the earlier of the session's time and the requested
+  // time (FR-CANCEL-4 as amended; `move-request-deadline.ts`).
   status            CancellationRequestStatus
   respondedAt       DateTime?                 @map("responded_at") @db.Timestamptz(6)
+  // 004:T090 (SRS DEC-132; ERD changelog row 108): the move request's new time, one occurrence of
+  // the teacher's make-up-only times, held while the request is pending: the time (a foreign key to
+  // `makeup_times`, RESTRICT, written in the migration, since its back-relation is catalog's model),
+  // its local date and start, in the time's own zone. All four NULL or all set; set at sending on the
+  // student's request and at acceptance on the teacher's. The instant is resolved when read
+  // (`packages/time`), never stored (R-DB-4).
+  requestedMakeupTimeId   String?   @map("requested_makeup_time_id") @db.Uuid
+  requestedDateLocal      DateTime? @map("requested_date_local") @db.Date
+  requestedStartTimeLocal DateTime? @map("requested_start_time_local") @db.Time(0)
+  requestedTimezone       String?   @map("requested_timezone")
   createdAt         DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -217,6 +229,8 @@ model CancellationRequest {
 
   @@index([sessionId])
   @@index([requestedByUserId])
+  // The foreign key's plain index (ERD §14, FR-035).
+  @@index([requestedMakeupTimeId])
   @@map("cancellation_requests")
 }
 

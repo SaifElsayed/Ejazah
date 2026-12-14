@@ -37,6 +37,11 @@
 // the weekly times with their swap, shown in the card without it); at most 4 upcoming sessions and
 // «كل الحلقات», each session by its day, never its stored number. The postpone button is gone (T138
 // draws today's entry under the two buttons while its switch is on).
+// 004:T090 (SRS DEC-132): «تغيير الموعد» opens the choice: «حلقة واحدة فقط», the next session's move
+// request on its page, left out while the move request's switch is off (`useMoveRequestOn`), and «موعدك
+// كل أسبوع» above the weekly times. 003:T138 (SRS DEC-132; FR-418): the postpone entry
+// (`PostponePanel`) under the two buttons, only while its switch is on (`usePostponementOn`); a
+// postponed session keeps its line whatever the switch says.
 // `EnrollmentSessions` is «كل الحلقات» and, with a `session`, a past session that took place.
 import type { EnrollmentsGetOutput, ListedSession } from '@ijazah/contracts';
 import { cityOf } from '@ijazah/time/cities';
@@ -69,6 +74,7 @@ import {
 import { PostponementLine } from '../../../shared/postponement';
 import { useAskForPush } from '../../../shared/push';
 import { StackScreen } from '../../../shared/screen';
+import { useMoveRequestOn } from '../../../shared/sessions';
 import { LoadError, NotLoaded, OfflineNotice } from '../../../shared/states';
 import { STUDENT_CHAT_ROUTE } from '../../chat/api';
 import { PayReminder, ProgrammePanel } from '../../programme';
@@ -196,7 +202,8 @@ export function EnrollmentDetail() {
 
 /**
  * «المحادثة» while the chat is reached, and «تغيير الموعد» on a confirmed enrollment not paused: the
- * next session's cancellation request and, on a programme, the weekly times with their swap.
+ * next session's move request while its switch is on and, on a programme, the weekly times with their
+ * swap.
  */
 function Buttons({
   enrollment,
@@ -206,6 +213,7 @@ function Buttons({
   readonly zone: string;
 }) {
   const timeOf = useSessionTime();
+  const moveOn = useMoveRequestOn();
   const { next } = enrollment;
   const confirmed = enrollment.status === 'confirmed' && enrollment.paused !== true;
   return (
@@ -217,9 +225,9 @@ function Buttons({
           : undefined
       }
       change={{
-        ...(confirmed && next !== undefined
+        ...(confirmed && moveOn && next !== undefined
           ? {
-              cancelOne: {
+              moveOne: {
                 when: timeOf(next, zone),
                 onPress: () =>
                   router.push({

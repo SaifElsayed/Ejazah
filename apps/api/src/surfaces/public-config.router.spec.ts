@@ -55,6 +55,8 @@ const STORED: Readonly<Record<string, unknown>> = {
   upload_max_bytes: 5_242_880,
   // 004:T089: off, not the seed's 1, so the answer can only come from the row.
   chat_attachments_enabled: 0,
+  // 004:T090 (R3): on, as seeded.
+  move_request_enabled: 1,
 };
 
 const CHECKOUT_KEYS = [
@@ -146,6 +148,8 @@ describe('platform.publicConfig (T038, FR-145)', () => {
       uploadMaxBytes: 5_242_880,
       // 004:T089 (rule d): the chat's files, from their switch's row.
       chatAttachments: false,
+      // 004:T090 (R3): the move request, from its switch's row.
+      moveRequest: true,
     });
   });
 
@@ -174,7 +178,9 @@ describe('platform.publicConfig (T038, FR-145)', () => {
 
   it('answers the payment mode the server runs in, so every app shows «نسخة تجريبية» in test mode (003:T109)', async () => {
     const live = fixture({}, { supportEmail: 'support@ijazah.invalid', paymentMode: 'live' });
-    await expect(live.caller.platform.publicConfig()).resolves.toMatchObject({ paymentMode: 'live' });
+    await expect(live.caller.platform.publicConfig()).resolves.toMatchObject({
+      paymentMode: 'live',
+    });
     await expect(fixture().caller.platform.publicConfig()).resolves.toMatchObject({
       paymentMode: 'test',
     });
@@ -187,7 +193,9 @@ describe('platform.publicConfig (T038, FR-145)', () => {
 
   it("answers the teacher's share rate from its setting, so the package editor shows the share as the price is typed (003:T104, Q-A3 (a))", async () => {
     const { caller } = fixture();
-    await expect(caller.platform.publicConfig()).resolves.toMatchObject({ teacherSharePercent: 65 });
+    await expect(caller.platform.publicConfig()).resolves.toMatchObject({
+      teacherSharePercent: 65,
+    });
     await expect(
       fixture({ teacher_share_percent: 0 }).caller.platform.publicConfig(),
     ).resolves.toMatchObject({ teacherSharePercent: 0 });
@@ -361,6 +369,27 @@ describe('platform.publicConfig’s chatAttachments (004:T089)', () => {
     for (const value of [undefined, 2, true, '1']) {
       await expect(
         fixture({ chat_attachments_enabled: value }).caller.platform.publicConfig(),
+      ).rejects.toMatchObject({ cause: expect.any(SettingError) });
+    }
+  });
+});
+
+// 004:T090 (R3; SRS §3.14, DEC-132, R3 (b); «off = hide in the app + the server refuses»):
+// `move_request_enabled`, so the phone hides «حلقة واحدة فقط»; a missing or invalid row fails closed.
+describe('platform.publicConfig’s moveRequest (004:T090)', () => {
+  it('answers the switch from its row', async () => {
+    await expect(fixture().caller.platform.publicConfig()).resolves.toMatchObject({
+      moveRequest: true,
+    });
+    await expect(
+      fixture({ move_request_enabled: 0 }).caller.platform.publicConfig(),
+    ).resolves.toMatchObject({ moveRequest: false });
+  });
+
+  it('fails closed when it is not stored or is not 0 or 1', async () => {
+    for (const value of [undefined, 2, true, '1']) {
+      await expect(
+        fixture({ move_request_enabled: value }).caller.platform.publicConfig(),
       ).rejects.toMatchObject({ cause: expect.any(SettingError) });
     }
   });

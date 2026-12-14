@@ -22,6 +22,13 @@
 //   - the lists' read (`pendingCancellationsAmong`): a request pending on a scheduled session not
 //     yet started, and nothing else.
 //
+// 004:T090 (R3; SRS DEC-132): the request is the move request. A student's request names one free
+// occurrence of the teacher's make-up-only times (`move-times.ts`), a teacher's none; a request is
+// sent at least 12 hours before its session, so the worlds start two days ahead; the request lapses
+// 12 hours before the earlier of the session's and the new time, so SC-411's probe races the lapse
+// in place of the start; an acceptance books the make-up on the new time in its transaction
+// (`makeup_booked`) in place of T028's offer. The move's own cases are `move-requests.spec.ts`'s.
+//
 // The race against T023's `sessions.cancel`, against T022's sweep and of a `participant_left`
 // against a decline are the integration's (the owner's decision of 2026-11-10 on B37's lanes).
 // The rows are committed, each probe with a world of its own; every connection is the application
@@ -31,7 +38,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { addMinutes, addSeconds } from '../../packages/time/src/index.js';
+import { addHours, addMinutes, addSeconds } from '../../packages/time/src/index.js';
 import {
   createEnrollmentSide,
   terminationSubscriber,
@@ -74,6 +81,7 @@ import {
   makeOffer,
   makeUser,
 } from './harness';
+import { firstFreeMoveTime, giveMakeupTimes, MOVE_REQUEST_SEEDED } from './move-times';
 
 // 005:T016 (rule d): the payment and cancellation pushes' port, which records nothing here.
 const NO_PUSH = { record: async () => undefined };
@@ -99,6 +107,8 @@ const SEEDED: Record<string, unknown> = {
   // T028 (B38): an acceptance offers the make-up it owes, reading the choice and answer windows.
   makeup_choice_window_days: 7,
   makeup_counter_answer_hours: 72,
+  // 004:T090: the move request's notice, lead, week and switch.
+  ...MOVE_REQUEST_SEEDED,
 };
 const settings: SettingsReader = { read: async (key, schema) => schema.parse(SEEDED[key]) };
 const log = createLogger({ level: 'fatal' });
@@ -137,11 +147,16 @@ afterAll(async () => {
   if (database !== undefined) await closeDatabase(database);
 });
 
+/** Two days: past the move request's 12-hour notice. */
+const TWO_DAYS = 2 * 24 * 60 * 60;
+/** The notice in seconds: a session starting this much after now plus `n` lapses `n` from now. */
+const NOTICE_SECONDS = MOVE_REQUEST_SEEDED.move_request_notice_hours * 60 * 60;
+
 /**
- * A male student and an approved male teacher with a confirmed enrollment and one scheduled
- * session of an hour starting `startsInSeconds` from now.
+ * A male student and an approved male teacher with his make-up-only times, a confirmed enrollment
+ * and one scheduled session of an hour starting `startsInSeconds` from now.
  */
-async function world(startsInSeconds = 3 * 60 * 60) {
+async function world(startsInSeconds = TWO_DAYS) {
   const offer = await makeOffer(db);
   await insertRow(db, 'user_roles', {
     user_id: offer.teacherId,
@@ -177,6 +192,7 @@ async function world(startsInSeconds = 3 * 60 * 60) {
     scheduled_end_at: new Date(addMinutes(startsAt, 60)).toISOString(),
     status: 'scheduled',
   });
+  await giveMakeupTimes(db, offer.teacherId);
   return { sessionId, enrollmentId, studentId, teacherId: offer.teacherId, startsAt };
 }
 
@@ -187,10 +203,37 @@ const noLive: LivePublisher = { afterCommit: () => undefined };
 
 const key = () => `probe-${randomUUID()}`;
 
-const ask = (w: World, userId: string, idempotencyKey = key()) =>
-  services.cancellation.request(
+/** The student's pick: the first free occurrence, as the phone sends it. */
+const pickFor = (w: World) => firstFreeMoveTime(services, w.studentId, w.sessionId);
+
+type Named = { readonly makeupTimeId: string; readonly localDate: string };
+
+/** The input's fields of a picked time. */
+const named = ({ makeupTimeId, localDate }: Named): Named => ({ makeupTimeId, localDate });
+
+/**
+ * A request by `userId`: the student's names `time`, the first free one unless given; the
+ * teacher's none.
+ */
+async function ask(w: World, userId: string, idempotencyKey = key(), time?: Named) {
+  const picked = userId === w.studentId ? named(time ?? (await pickFor(w))) : {};
+  return services.cancellation.request(
     { userId },
-    { sessionId: w.sessionId, reason: 'سفر طارئ', idempotencyKey },
+    { sessionId: w.sessionId, ...picked, idempotencyKey },
+    log,
+    noLive,
+  );
+}
+
+/** An answer; the student accepting the teacher's request names `time`. */
+const answerAs = (userId: string, requestId: string, accept: boolean, time?: Named) =>
+  services.cancellation.answer(
+    { userId },
+    {
+      requestId,
+      accept,
+      ...(time === undefined ? {} : named(time)),
+    },
     log,
     noLive,
   );
@@ -257,23 +300,32 @@ async function seenWaitingOnSession(count: number): Promise<void> {
   throw new Error(`fewer than ${String(count)} backends waited on the session's locks`);
 }
 
+/** The lapse: the notice before the earlier of the two times (004:T090). */
+const lapseOf = (sessionStartsAt: Date, requestedStartsAt?: Date) =>
+  new Date(
+    addHours(
+      requestedStartsAt !== undefined && requestedStartsAt < sessionStartsAt
+        ? requestedStartsAt
+        : sessionStartsAt,
+      -MOVE_REQUEST_SEEDED.move_request_notice_hours,
+    ),
+  );
+
 describe('a request and its answer (FR-456, FR-457, FR-458, FR-495)', () => {
-  it('accepted: the session cancelled by agreement, the request accepted, one event each', async () => {
+  it('accepted: the session cancelled by agreement, the request accepted, its make-up booked, one event each', async () => {
     const w = await world();
-    const { requestId, status, expiresAt } = await ask(w, w.studentId);
+    const pick = await pickFor(w);
+    const { requestId, status, expiresAt } = await ask(w, w.studentId, key(), pick);
     expect({ status, expiresAt }).toEqual({
       status: 'pending',
-      expiresAt: w.startsAt.toISOString(),
+      expiresAt: lapseOf(w.startsAt, pick.startsAt).toISOString(),
     });
 
-    expect(
-      await services.cancellation.answer(
-        { userId: w.teacherId },
-        { requestId, accept: true },
-        log,
-        noLive,
-      ),
-    ).toEqual({ requestId, status: 'accepted', sessionStatus: 'cancelled_by_agreement' });
+    expect(await answerAs(w.teacherId, requestId, true)).toEqual({
+      requestId,
+      status: 'accepted',
+      sessionStatus: 'cancelled_by_agreement',
+    });
     const written = await writtenFor(w.sessionId);
     expect(written.session?.status).toBe('cancelled_by_agreement');
     expect(written.requests).toEqual([
@@ -283,33 +335,35 @@ describe('a request and its answer (FR-456, FR-457, FR-458, FR-495)', () => {
         responded: true,
       }),
     ]);
-    // T028 (B38): the acceptance offers the make-up it owes in its transaction (decision 5).
+    // 004:T090: the acceptance books the make-up on the new time in its transaction.
     expect(written.events).toEqual([
       'cancellation_requested',
+      'makeup_booked',
       'cancellation_accepted',
-      'remedy_offered',
     ]);
     const seen = await services.get({ userId: w.studentId }, { sessionId: w.sessionId }, log);
     expect(seen.cancellation).toEqual({
       requestId,
       requestedByMe: true,
-      reason: 'سفر طارئ',
       status: 'accepted',
-      expiresAt: w.startsAt.toISOString(),
+      expiresAt: lapseOf(w.startsAt, pick.startsAt).toISOString(),
+      requested: {
+        localDate: pick.localDate,
+        startTimeLocal: '20:00',
+        timezone: 'Africa/Cairo',
+        startsAt: pick.startsAt.toISOString(),
+      },
     });
   });
 
-  it('declined: the session standing, and a new request admitted after it', async () => {
+  it('declined: the session standing, and a new request of the other party admitted after it', async () => {
     const w = await world();
     const first = await ask(w, w.teacherId);
-    expect(
-      await services.cancellation.answer(
-        { userId: w.studentId },
-        { requestId: first.requestId, accept: false },
-        log,
-        noLive,
-      ),
-    ).toEqual({ requestId: first.requestId, status: 'declined', sessionStatus: 'scheduled' });
+    expect(await answerAs(w.studentId, first.requestId, false)).toEqual({
+      requestId: first.requestId,
+      status: 'declined',
+      sessionStatus: 'scheduled',
+    });
     const second = await ask(w, w.studentId);
     expect(second.requestId).not.toBe(first.requestId);
     const written = await writtenFor(w.sessionId);
@@ -325,8 +379,9 @@ describe('a request and its answer (FR-456, FR-457, FR-458, FR-495)', () => {
   it('a retry with the same key answers the first request and writes nothing more', async () => {
     const w = await world();
     const idempotencyKey = key();
-    const first = await ask(w, w.studentId, idempotencyKey);
-    expect(await ask(w, w.studentId, idempotencyKey)).toEqual(first);
+    const pick = await pickFor(w);
+    const first = await ask(w, w.studentId, idempotencyKey, pick);
+    expect(await ask(w, w.studentId, idempotencyKey, pick)).toEqual(first);
     const written = await writtenFor(w.sessionId);
     expect(written.requests).toHaveLength(1);
     expect(written.events).toEqual(['cancellation_requested']);
@@ -336,18 +391,7 @@ describe('a request and its answer (FR-456, FR-457, FR-458, FR-495)', () => {
     const w = await world();
     const { requestId } = await ask(w, w.studentId);
     const before = await writtenFor(w.sessionId);
-    expect(
-      (
-        await refusalOf(
-          services.cancellation.answer(
-            { userId: w.studentId },
-            { requestId, accept: true },
-            log,
-            noLive,
-          ),
-        )
-      ).code,
-    ).toBe('NOT_FOUND');
+    expect((await refusalOf(answerAs(w.studentId, requestId, true))).code).toBe('NOT_FOUND');
     expect(await writtenFor(w.sessionId)).toEqual(before);
   });
 });
@@ -355,10 +399,11 @@ describe('a request and its answer (FR-456, FR-457, FR-458, FR-495)', () => {
 describe('the probe of rule 45: two requests at once leave one pending (FR-456)', () => {
   it('the second waits on the first’s locks, reads its request and is refused CANCELLATION_PENDING', async () => {
     const w = await world();
+    const pick = await pickFor(w);
     const release = await holdSession(w.sessionId);
     let settled: PromiseSettledResult<unknown>[];
     try {
-      const both = Promise.allSettled([ask(w, w.studentId), ask(w, w.teacherId)]);
+      const both = Promise.allSettled([ask(w, w.studentId, key(), pick), ask(w, w.teacherId)]);
       // The first holds the accounts and waits on the session; the second waits on the accounts.
       await seenWaitingOnSession(2);
       await release();
@@ -386,27 +431,28 @@ describe('the probe of rule 45: two requests at once leave one pending (FR-456)'
   });
 });
 
-describe('the probe of SC-411: an answer racing the start changes nothing', () => {
+describe('the probe of SC-411: an answer racing the lapse changes nothing (004:T090)', () => {
   it.each([true, false])(
-    'accept %s: the answer waits on the session held past the start and is refused CANCELLATION_EXPIRED',
+    'accept %s: the answer waits on the session held past the lapse and is refused CANCELLATION_EXPIRED',
     async (accept) => {
-      const w = await world(2);
-      const { requestId } = await ask(w, w.studentId);
+      // The teacher's request, no new time: it lapses 12 hours before the session, four seconds on.
+      const w = await world(NOTICE_SECONDS + 4);
+      const { requestId } = await ask(w, w.teacherId);
+      const pick = accept ? await pickFor(w) : undefined;
+      const lapsesAt = lapseOf(w.startsAt);
       const before = await writtenFor(w.sessionId);
       const release = await holdSession(w.sessionId);
       let refusal: DomainError;
       try {
-        const answering = refusalOf(
-          services.cancellation.answer({ userId: w.teacherId }, { requestId, accept }, log, noLive),
-        );
+        const answering = refusalOf(answerAs(w.studentId, requestId, accept, pick));
         await seenWaitingOnSession(1);
-        // Hold the session until its start has passed by the database's clock.
+        // Hold the session until the lapse has passed by the database's clock.
         for (;;) {
-          const { rows } = await watcher.query<{ started: boolean }>(
-            'SELECT clock_timestamp() >= $1::timestamptz AS started',
-            [w.startsAt.toISOString()],
+          const { rows } = await watcher.query<{ lapsed: boolean }>(
+            'SELECT clock_timestamp() >= $1::timestamptz AS lapsed',
+            [lapsesAt.toISOString()],
           );
-          if (rows[0]?.started === true) break;
+          if (rows[0]?.lapsed === true) break;
           await new Promise((resolve) => setTimeout(resolve, 100));
         }
         await release();
@@ -436,9 +482,7 @@ describe('an answer after another path cancelled the session (PR #126 follow-up 
         w.sessionId,
       ]);
       const before = await writtenFor(w.sessionId);
-      const refusal = await refusalOf(
-        services.cancellation.answer({ userId: w.teacherId }, { requestId, accept }, log, noLive),
-      );
+      const refusal = await refusalOf(answerAs(w.teacherId, requestId, accept));
       expect(refusal.code).toBe('SESSION_NOT_SCHEDULED');
       expect(await writtenFor(w.sessionId)).toEqual(before);
       expect(before.requests.map(({ status }) => status)).toEqual(['pending']);
@@ -453,6 +497,8 @@ describe('an answer after another path cancelled the session (PR #126 follow-up 
     'accept %s after a teacher’s end (teacher_ended): SESSION_NOT_SCHEDULED, nothing written, the request read as over',
     async (accept) => {
       const w = await world();
+      // The student's pick, read while the session still stands (004:T090: an acceptance names it).
+      const pick = accept ? await pickFor(w) : undefined;
       const { requestId } = await ask(w, w.teacherId);
       const adminId = await makeAdmin(db);
       const consequences = new AccountConsequences();
@@ -467,9 +513,7 @@ describe('an answer after another path cancelled the session (PR #126 follow-up 
       const before = await writtenFor(w.sessionId);
       expect(before.session?.status).toBe('cancelled_by_admin');
 
-      const refusal = await refusalOf(
-        services.cancellation.answer({ userId: w.studentId }, { requestId, accept }, log, noLive),
-      );
+      const refusal = await refusalOf(answerAs(w.studentId, requestId, accept, pick));
       expect(refusal.code).toBe('SESSION_NOT_SCHEDULED');
       expect(await writtenFor(w.sessionId)).toEqual(before);
       expect(before.requests.map(({ status }) => status)).toEqual(['pending']);
@@ -489,12 +533,7 @@ describe('the lists’ read: pendingCancellationsAmong', () => {
     ]);
     await ask(pending, pending.studentId);
     const asked = await ask(declined, declined.studentId);
-    await services.cancellation.answer(
-      { userId: declined.teacherId },
-      { requestId: asked.requestId, accept: false },
-      log,
-      noLive,
-    );
+    await answerAs(declined.teacherId, asked.requestId, false);
     await ask(cancelled, cancelled.teacherId);
     await db.query(`UPDATE sessions SET status = 'cancelled_by_admin' WHERE id = $1`, [
       cancelled.sessionId,

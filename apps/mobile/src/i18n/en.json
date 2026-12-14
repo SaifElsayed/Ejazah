@@ -362,14 +362,16 @@
     "enrollmentDetails": {
       "allSessions": "All sessions",
       "attended": "Time attended",
-      "cancelOne": "Request a session cancellation",
+      "cancelOne": "One session only",
       "changeTime": "Change the time",
       "disputeClosed": "The time to object to this session ended on {date}.",
+      "moveOneText": "One session moves to another day or hour; the others stay at their times",
       "noPast": "No past sessions",
       "noUpcoming": "No upcoming sessions",
       "past": "Past",
       "pastSession": "Past session",
-      "upcoming": "Upcoming"
+      "upcoming": "Upcoming",
+      "weekly": "Your weekly time"
     },
     "file": {
       "pagesAndSize": "{pages, plural, one {# page} other {# pages}} · {size} MB",
@@ -995,13 +997,16 @@
       }
     },
     "cancellation": {
-      "accept": "Accept cancellation",
-      "accepted": "The cancellation request was accepted; the session is cancelled by agreement.",
+      "accept": "Accept and move the session",
+      "accepted": "The move request was accepted; the session moved to its new time.",
+      "answerBy": "Answer before {date} {time}; if you do not, the session stays at its time.",
       "decline": "Decline",
-      "declined": "The cancellation request was declined; the session stands.",
-      "declinedOnly": "The cancellation request was declined.",
-      "expired": "The cancellation request expired unanswered when the session started; the session stands.",
-      "expiresAt": "The request expires when the session starts",
+      "declined": "The move request was declined; the session stays at its time.",
+      "declinedByStudent": "The student declined to move the session",
+      "declinedByTeacher": "The teacher declined to move the session",
+      "declinedOnly": "The move request was declined.",
+      "expired": "The move request ended unanswered; the session stays at its time.",
+      "expiresAt": "The request ends unless answered before",
       "form": {
         "back": "Not now",
         "hint": "The other party sees your reason and accepts or declines. If they do not answer before the session starts, the request expires and the session stands.",
@@ -1009,21 +1014,34 @@
         "send": "Send request",
         "tooLong": "The reason is too long."
       },
-      "ifAnswer": "If you accept, the session is cancelled by agreement; if you decline, it stands.",
-      "over": "The cancellation request ended unanswered.",
+      "ifAnswer": "If you accept, the session moves to its new time.",
+      "new": "New",
+      "old": "Old",
+      "over": "The move request ended unanswered.",
       "pending": {
-        "mine": "You asked to cancel this session; the request is waiting for the other party's answer.",
-        "theirs": "The other party asked to cancel this session."
+        "mine": "You asked to move a session; the request is waiting for the teacher’s answer",
+        "mineToStudent": "You asked to move a session; the request is waiting for the student’s answer",
+        "theirs": "Request to move a session from {name}"
       },
+      "pick": "Choose the new time",
       "reason": "Reason: {reason}",
       "refused": {
-        "expired": "The session has started, so it can no longer be cancelled.",
-        "pending": "This session already has a cancellation request waiting for an answer; another cannot be sent until it is answered."
+        "expired": "The time allowed for this request has passed; the session stays at its time.",
+        "off": "Moving a session is not available right now.",
+        "pending": "This session already has a move request waiting for an answer; another cannot be sent until it is answered.",
+        "taken": "This time is no longer free; choose another.",
+        "weeklyLimit": "You have reached this week’s number of move requests."
       },
-      "request": "Request to cancel the session",
+      "request": "Ask to move one session",
       "row": {
-        "pending": "Cancellation request awaiting an answer"
-      }
+        "pending": "Move request awaiting an answer"
+      },
+      "sheet": {
+        "ifStudentAgrees": "If the student agrees, the session moves to its new time; if there is no answer, it stays at its time.",
+        "ifTeacherAgrees": "If the teacher agrees, the session moves to its new time; if there is no answer, it stays at its time.",
+        "rules": "The request is sent at least {hours, plural, one {# hour} other {# hours}} before the session, and {perWeek, plural, one {one request} other {# requests}} a week."
+      },
+      "unavailable": "No make-up times are open right now"
     },
     "dispute": {
       "closesAt": "This session can be disputed until",

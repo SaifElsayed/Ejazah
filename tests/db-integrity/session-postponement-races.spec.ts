@@ -19,6 +19,11 @@
 // a lock; the second is started and seen waiting; the holder commits, and PostgreSQL grants the
 // enrollment's row in the order the two asked for it. The rows are committed, each probe with a world
 // of its own; every connection is the application role.
+//
+// 004:T090 (R3; SRS DEC-132): the cancellation request is the move request: the student's names a
+// free make-up-only time of the teacher's, and its acceptance books the make-up there in its
+// transaction. The pick is the last free one, past the postponement's week, so the make-up booked
+// by the acceptance leaves the week with no session, as the cancellation alone left it.
 // @module-tag database (T124: skipped unless IJAZAH_DB_SPECS=1)
 import { randomBytes, randomUUID } from 'node:crypto';
 
@@ -58,6 +63,7 @@ import {
   makeOffer,
   makeUser,
 } from './harness';
+import { freeMoveTimes, giveMakeupTimes, MOVE_REQUEST_SEEDED } from './move-times';
 
 const NO_PUSH = { record: async () => undefined };
 
@@ -88,6 +94,8 @@ const SEEDED: Record<string, unknown> = {
   room_close_retry_minutes: 60,
   postponement_notice_hours: 12,
   postponement_interval_weeks: 4,
+  // 004:T090: the move request's notice, lead, week and switch.
+  ...MOVE_REQUEST_SEEDED,
 };
 const settings: SettingsReader = { read: async (key, schema) => schema.parse(SEEDED[key]) };
 const log = createLogger({ level: 'fatal' });
@@ -171,6 +179,7 @@ async function world(...startsIn: number[]) {
       }),
     );
   }
+  await giveMakeupTimes(db, offer.teacherId);
   return { enrollmentId, studentId, teacherId: offer.teacherId, sessionIds };
 }
 
@@ -184,11 +193,21 @@ const postpone = (enrollmentId: string, userId: string) =>
     noLive,
   );
 
-/** The student's pending cancellation request on `sessionId`, committed. */
+/**
+ * The student's pending request on `sessionId`, committed, naming the last free make-up time: past
+ * the postponement's week (004:T090).
+ */
 async function requested(sessionId: string, studentId: string): Promise<string> {
+  const last = (await freeMoveTimes(services, studentId, sessionId)).at(-1);
+  if (last === undefined) throw new Error('no free make-up time to move the session to');
   const answer = await services.cancellation.request(
     { userId: studentId },
-    { sessionId, reason: 'سفر', idempotencyKey: key() },
+    {
+      sessionId,
+      makeupTimeId: last.makeupTimeId,
+      localDate: last.localDate,
+      idempotencyKey: key(),
+    },
     log,
     noLive,
   );

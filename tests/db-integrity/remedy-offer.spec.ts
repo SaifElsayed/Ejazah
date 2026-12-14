@@ -71,6 +71,12 @@ const SETTINGS: Record<string, number> = {
   slot_hold_ttl_minutes: 10,
   slot_hold_grace_minutes: 5,
   admin_list_page_size: 50,
+  // 004:T090: the move request's notice, lead, week and switch, as seeded (an answer reads the
+  // notice; this file's request is one of before T090, with no new time).
+  move_request_enabled: 1,
+  move_request_notice_hours: 12,
+  move_request_earliest_lead_hours: 24,
+  move_requests_per_week: 1,
 };
 const settings: SettingsReader = { read: async (key, schema) => schema.parse(SETTINGS[key]) };
 /** The fourth session ends 2026-11-26 08:00Z; its dispute window closes 72 hours later. */

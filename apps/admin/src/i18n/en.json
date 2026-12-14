@@ -3197,6 +3197,10 @@
         "time_change_swap_enabled": "Lets the student or the teacher ask to swap one weekly time for another, during the subscription or for next month.\nWhen turned off: the swap button disappears and the server refuses any new swap request; a request open before the turn-off stays until it is answered or its window ends.\nWhen turned on: the button shows again.",
         "time_change_remove_enabled": "Lets a student remove one or more weekly times from next month.\nWhen turned off: the «Remove a time» link disappears and the server refuses any new removal.\nWhen turned on: the link shows again.",
         "chat_attachments_enabled": "Lets the student and the teacher send photos and files in the chat.\nWhen turned off: the attach button disappears from the app and the server refuses any new file; text messages go on, and files already sent still open.\nWhen turned on: the button shows again.",
+        "move_request_notice_hours": "The latest time before a session at which moving it may be requested. A request with no answer lapses this long before the earlier of the two times (the current and the new).",
+        "move_request_earliest_lead_hours": "When the new time is earlier than the session, it does not start before this long has passed since the request was sent.",
+        "move_requests_per_week": "How many session move requests each party may send in one subscription each week; a request counts from its sending even if it is refused.",
+        "move_request_enabled": "When turned off, moving one session is not shown and the server refuses new requests. Requests sent before the turn-off go on.",
         "weekly_times_cap_recitation": "The most weekly times one recitation-track enrollment takes (1 to 7). Lowered, a running enrollment follows it at its next renewal. Default: 7.",
         "weekly_times_cap_ijazah": "The most weekly times one ijazah-track enrollment takes (1 to 7). Lowered, it applies to new students only. Default: 7.",
         "time_request_answer_hours": "The hours the other party has to answer a mid-subscription swap request; unanswered, it is cancelled. A next-month request stays open until the renewal opens. Default: 48 hours.",
@@ -3389,6 +3393,10 @@
         "time_change_swap_enabled": "Changing times: swapping a time",
         "time_change_remove_enabled": "Changing times: Remove a time from next month",
         "chat_attachments_enabled": "Sending photos and files in the chat",
+        "move_request_notice_hours": "Moving a session: the latest a request may be sent before it (hours)",
+        "move_request_earliest_lead_hours": "Moving a session: the least time before an earlier new time (hours)",
+        "move_requests_per_week": "Moving a session: requests per party a week",
+        "move_request_enabled": "Moving one session",
         "weekly_times_cap_recitation": "Recitation track: most weekly times",
         "weekly_times_cap_ijazah": "Ijazah track: most weekly times",
         "time_request_answer_hours": "Swap request answer window (hours)",
@@ -4037,7 +4045,29 @@
         "timelineEmpty": "Nothing recorded yet.",
         "slotReleased": "This enrollment's slot was released on {when}; it can be restored while the slot is still free.",
         "release": "Release the slot",
-        "end": "End the enrollment"
+        "end": "End the enrollment",
+        "moves": {
+          "title": "Move requests",
+          "empty": "No session of this enrollment has a move request.",
+          "counts": "The student sent {student, plural, =0 {none} one {one} other {#}}, and the teacher sent {teacher, plural, =0 {none} one {one} other {#}}.",
+          "row": "Session {n} · from the {by}",
+          "by": {
+            "student": "student",
+            "teacher": "teacher"
+          },
+          "status": {
+            "pending": "Awaiting an answer",
+            "accepted": "Accepted, the session moved",
+            "declined": "Declined",
+            "expired": "Lapsed without an answer"
+          },
+          "old": "Old time",
+          "new": "New time",
+          "newNone": "No new time chosen yet: the student picks it on accepting.",
+          "reason": "Reason",
+          "sentAt": "Sent {when}",
+          "answeredAt": "Answered {when}"
+        }
       },
       "remedy": {
         "title": "Remedy · {kind}",
