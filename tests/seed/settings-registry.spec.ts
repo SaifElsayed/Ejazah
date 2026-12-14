@@ -888,8 +888,9 @@ describe('B-MW’s fifteen settings (006:T037)', () => {
     // + rate_limit_address_admin_authentication (149 + 1). 004:T089: + chat_attachments_enabled (150 + 1).
     // 002:T194 (rule d): + otp_resend_wait_seconds (151 + 1). 002:T203: + otp_lockout_minutes (152 + 1).
     // 002:T206 (rule d): + account_deletion_grace_days (153 + 1). 002:T205 as amended (rule d): + the
-    // Terms notice's three (154 + 3). 002:T209 (rule d): + teacher_ijazahs_max (157 + 1).
-    expect(registryKeys).toHaveLength(158);
+    // Terms notice's three (154 + 3). 002:T209 (rule d): + teacher_ijazahs_max (157 + 1). R3 004:T094 (rule d):
+    // + chat_block_enabled (158 + 1).
+    expect(registryKeys).toHaveLength(159);
   });
 });
 
@@ -941,8 +942,9 @@ describe('rate_limit_address_admin_authentication (002:T149)', () => {
     // 004:T089 (rule d): + chat_attachments_enabled (150 + 1). 002:T194: + otp_resend_wait_seconds (151 + 1).
     // 002:T203 (rule d): + otp_lockout_minutes (152 + 1). 002:T206: + account_deletion_grace_days (153 + 1).
     // 002:T205 as amended (rule d): + the Terms notice's three (154 + 3). 002:T209 (rule d):
-    // + teacher_ijazahs_max (157 + 1).
-    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(158);
+    // + teacher_ijazahs_max (157 + 1). R3 004:T094 (rule d):
+    // + chat_block_enabled (158 + 1).
+    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(159);
   });
 
   it('takes another count and another window, and refuses a zero of either', () => {
@@ -985,6 +987,37 @@ describe('chat_attachments_enabled (004:T089)', () => {
   it('is planted right after ijazah_book_again_enabled', () => {
     const keys = [...seeded.keys()];
     expect(keys[keys.indexOf('ijazah_book_again_enabled') + 1]).toBe(KEY);
+  });
+});
+
+// R3 004:T094 (SRS §3.14's row of 2026-12-12, DEC-137, FR-SESS-22; FR-518): the chat's block, a top
+// switch, 0 or 1, default 1 (on), planted right after `chat_attachments_enabled` (157 → 158).
+describe('chat_block_enabled (R3 004:T094)', () => {
+  const KEY = 'chat_block_enabled';
+
+  it('is 0 or 1, default 1, on the notifications and chat page, bound to its own §3.14 row', () => {
+    expect(SETTINGS_REGISTRY[KEY]).toMatchObject({
+      unit: 'count',
+      group: 'notifications',
+      default: 1,
+      bounds: { shape: 'number', value: { min: 0, minExclusive: false, max: 1 } },
+      srsRow:
+        'Chat block turned on (off: «حظر» is hidden and the server refuses a new block; blocks in place stand and may be lifted)',
+    });
+    expect(seeded.get(KEY)).toBe(1);
+  });
+
+  it('refuses 2, -1 and a fraction, and takes 0 and 1', () => {
+    expect(settingRefusal(KEY, 0)).toBeUndefined();
+    expect(settingRefusal(KEY, 1)).toBeUndefined();
+    expect(settingRefusal(KEY, 2)).not.toBeUndefined();
+    expect(settingRefusal(KEY, -1)).not.toBeUndefined();
+    expect(settingRefusal(KEY, 0.5)).toBe('invalid');
+  });
+
+  it('is planted right after chat_attachments_enabled', () => {
+    const keys = [...seeded.keys()];
+    expect(keys[keys.indexOf('chat_attachments_enabled') + 1]).toBe(KEY);
   });
 });
 

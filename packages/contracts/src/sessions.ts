@@ -118,6 +118,50 @@ export const sessionNotHeldClaim = z.object({
   answerBy: z.iso.datetime(),
 });
 
+// ---------------------------------------------------------------------------------------------
+// R3 004:T095 (SRS DEC-146; FR-453, FR-476, FR-495 as amended; the owner's decision of 2026-12-11
+// and Q-E2 (a) of 2026-12-14): the administration's note, shown to both parties with the outcome.
+// A session's latest dispute carries, once closed, whether the raiser's dispute was accepted
+// (`upheld` and a dismissal are not; `re_marked`, `no_show_recorded` and `compensation_ordered`
+// are) and the administrator's note; neither while it is open. An enrollment's latest decided
+// complaint, read by either party (`sessions.complaint.decision`): the enrollment goes on (a
+// dismissal) or ended, with the note. Additive only once merged (R-API-9).
+// ---------------------------------------------------------------------------------------------
+
+/** A ruling's outcome as the parties read it, for the dispute's raiser. */
+export const disputeOutcome = z.enum(['accepted', 'not_accepted']);
+
+/** A session's latest dispute (T026), with R3 T095's outcome and note once it is closed. */
+export const sessionDisputeView = z.object({
+  status: z.enum(['open', 'resolved', 'dismissed']),
+  raisedByMe: z.boolean(),
+  closesAt: z.iso.datetime(),
+  /** R3 T095: absent while open, and on a ruling that names a party (`party_*`). */
+  outcome: disputeOutcome.optional(),
+  /** R3 T095: the administrator's note, absent while open. */
+  note: z.string().min(1).optional(),
+});
+
+/** `sessions.complaint.decision`: the enrollment whose complaint. */
+export const sessionsComplaintDecisionInput = z.object({ enrollmentId: z.uuid() });
+
+/** The enrollment's latest decided complaint; absent while none is decided. */
+export const sessionsComplaintDecisionOutput = z.object({
+  decision: z
+    .object({
+      /** `continued`: closed with the enrollment going on; `ended`: the enrollment ended. */
+      outcome: z.enum(['continued', 'ended']),
+      note: z.string().min(1),
+      decidedAt: z.iso.datetime(),
+    })
+    .optional(),
+});
+
+export type DisputeOutcome = z.infer<typeof disputeOutcome>;
+export type SessionDisputeView = z.infer<typeof sessionDisputeView>;
+export type SessionsComplaintDecisionInput = z.infer<typeof sessionsComplaintDecisionInput>;
+export type SessionsComplaintDecisionOutput = z.infer<typeof sessionsComplaintDecisionOutput>;
+
 /** The pre-session screen's data (FR-434), and what the session's later screens add to it. */
 export const sessionsGetOutput = z.object({
   sessionId: z.uuid(),
@@ -149,13 +193,7 @@ export const sessionsGetOutput = z.object({
   /** T028. */
   remedy: remedyView.optional(),
   /** T026. */
-  dispute: z
-    .object({
-      status: z.enum(['open', 'resolved', 'dismissed']),
-      raisedByMe: z.boolean(),
-      closesAt: z.iso.datetime(),
-    })
-    .optional(),
+  dispute: sessionDisputeView.optional(),
   /** T026. */
   canRaiseDispute: z.boolean().optional(),
   /** T026. */
@@ -551,7 +589,9 @@ export const sessionsAssessmentNotHeldRefusalCause = z.enum([
 ]);
 
 export type SessionNotHeldAgreed = z.infer<typeof sessionNotHeldAgreed>;
-export type SessionsAssessmentNotHeldClaimInput = z.infer<typeof sessionsAssessmentNotHeldClaimInput>;
+export type SessionsAssessmentNotHeldClaimInput = z.infer<
+  typeof sessionsAssessmentNotHeldClaimInput
+>;
 export type SessionsAssessmentNotHeldClaimOutput = z.infer<
   typeof sessionsAssessmentNotHeldClaimOutput
 >;

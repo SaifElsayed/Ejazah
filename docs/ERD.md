@@ -36,7 +36,7 @@ Twelve domains, named exactly as the backend modules that own them (ADR 0005 D2,
 | BOOKING | `booking` | `slot_holds` · `enrollments` · `enrollment_events` · `programmes` · `programme_requests` · `free_assessment_offers` · `enrollment_slots` · `enrollment_time_requests` |
 | PAYMENTS | `payments` | `payments` · `payment_events` · `teacher_share_releases` · `programme_cards` |
 | SESSIONS | `sessions` | `sessions` · `session_participant_events` · `cancellation_requests` · `session_remedies` · `session_events` · `provider_outages` · `session_postponements` |
-| CHAT | `chat` | `chat_messages` |
+| CHAT | `chat` | `chat_messages` · `chat_blocks` |
 | CERTIFICATION | `certification` | `ijazahs` · `ijazah_bars` · `ijazah_requests` |
 | REVIEWS | `reviews` | `reviews` |
 | MODERATION | `moderation` | `disputes` · `gender_flags` · `user_reports` |
@@ -770,6 +770,22 @@ Check constraint: at least one of `body` / `attachment_key`, unless `purged_at` 
 
 *(Planned 2026-12-13, R0, the redesign's record; changelog row 109; `specs/004-sessions/tasks.md` T094.)* One new table, owned by `chat`: a row per chat and blocker, its columns written by T094, so that while one stands the server refuses either party's message in that chat (SRS FR-SESS-22, ADR 0015). Each block and lift is a durable record shown on both users' panels, where an administrator can lift a block. It adds one table to the count when it lands.
 
+### `chat_blocks`
+
+*(Landed 2026-12-14, R3 004:T094, migration `20261214130000_chat_block`; changelog row 109.)* One row per block of an enrollment's chat by one of its two participants, kept as its record: the lift writes the row's lift columns, nothing else of it changes and no row is deleted. While a row stands (`lifted_at` NULL) the server refuses either party's message in that chat, the blocker's own included (SRS FR-SESS-22). A block never touches a session, the room or the enrollment.
+
+| Column | Type | Notes |
+|---|---|---|
+| id | uuid | PK |
+| enrollment_id | FK → enrollments | Indexed; with `blocker_user_id`, one standing block per chat and blocker (a partial unique index where `lifted_at` IS NULL) |
+| blocker_user_id | FK → users | The participant who blocked; indexed |
+| blocked_user_id | FK → users | The enrollment's other participant, as `user_reports` names the reported user; indexed, for an administrator's record of the blocks a user received; never the blocker (check) |
+| blocked_at | timestamptz | The database's clock under the enrollment's lock |
+| lifted_at | timestamptz, nullable | The lift, by its blocker or by an administrator; never before `blocked_at` (check) |
+| lifted_by_admin_id | FK → admin_users, nullable | Set when an administrator lifted the block (its reason in the audit log, SRS FR-ADMIN-4 as amended); only on a lifted row (check) |
+
+Its foreign keys are `ON DELETE RESTRICT ON UPDATE RESTRICT`. The application role may insert a row and update `lifted_at` and `lifted_by_admin_id` only: no other UPDATE, no DELETE, no TRUNCATE.
+
 ## 7. Payments
 
 Records of what the gateway did. Owned by `payments`. The platform takes 0% commission and holds no funds: the gateway settles the net directly to the teacher (FR-PAYG-1, ADR 0007). Nothing here is a balance; there is no wallet, ledger or escrow table and never will be without a new ADR. *(Amended 2026-11-17, ADR 0025: the platform takes a commission; `payments` records each order's rate and the Teacher's share (B-M1), its refunded total and the releases of the Teacher's share an Administrator marks done (B-M2), records of what the gateway was told and did. Still no wallet, ledger or escrow table.)*
@@ -1437,7 +1453,7 @@ Rule 10 is the one to appreciate: the guarantee that a person, a lesson, a purch
 
 Rule 10 treats `audit_logs` differently on purpose. Every other table on that list holds something a person might legitimately need removed — an account, a purchase, a lesson, a certificate. An audit log holds the record of what administrators did, and its only reader is someone checking whether an administrator acted properly. There is no operational need to remove a row, so the table gets no removal mechanism at all rather than one guarded by convention.
 
-*End of document. 57 tables. Every table cites the SRS requirement it serves; every SRS entity in §6 of the spec resolves to a table here.*
+*End of document. 58 tables (R3 004:T094: + `chat_blocks`). Every table cites the SRS requirement it serves; every SRS entity in §6 of the spec resolves to a table here.*
 
 ## Changelog — v1.3 → v1.4 (the Phase 1 ERD pass, 2026-10-18)
 
@@ -1937,7 +1953,7 @@ Planned on 2026-12-13 by R0, the redesign's record (PR #171; SRS DEC-130 to DEC-
 | 106 | §4 `packages.credential_id` (FK → `teacher_credentials`, nullable), set exactly on an ijazah-track package; the subject columns of `packages`, `enrollments` and `ijazah_requests` stay and are no longer chosen or shown | `specs/003-booking/tasks.md` T135 (Batch R3) |
 | 107 | §2 `users`: the pending deletion's instant | `specs/002-identity/tasks.md` T206 (Batch R1) |
 | 108 | §5 `cancellation_requests`: the requested new time and the held make-up-only occurrence; `reason` optional | `specs/004-sessions/tasks.md` T090 (Batch R3) |
-| 109 | §6 the chat block, one new table | `specs/004-sessions/tasks.md` T094 (Batch R3) |
+| 109 | §6 the chat block, one new table | `specs/004-sessions/tasks.md` T094 (Batch R3): `20261214130000_chat_block` (`chat_blocks`) |
 | 110 | §5 the assessment notes per student–teacher pair and track, copied from each pair's latest offer | `specs/006-programme/tasks.md` T049 (Batch R4) |
 | 111 | §5 the stretched holds of the offer on 006:T040's hold rows | `specs/006-programme/tasks.md` T048 (Batch R4) |
 | 112 | §12 `settings`: `otp_max_attempts` 3 (was 5), `otp_lockout_minutes` 15 (2 by row 114), `account_deletion_grace_days` 30, `teacher_ijazahs_max` 10, `move_request_notice_hours` 12, `move_request_earliest_lead_hours` 24, `move_requests_per_week` 1, `move_request_enabled` 1, `makeup_choice_window_days` 3 (was 7), `makeup_end_placement_enabled` 0, `early_join_lead_minutes` 2 (was 15), `room_end_warning_minutes` 5, `chat_block_enabled` 1, `notification_centre_enabled` 1, `offer_stretch_enabled` 1, `postponement_enabled` 0 (SRS §3.14); a database that already holds data keeps its values until an administrator changes them (R15 (a)) | none (the registry and the seed, in each task) |

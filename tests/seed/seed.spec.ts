@@ -202,6 +202,8 @@ const SETTINGS: Record<string, unknown> = {
   ijazah_book_again_enabled: 1,
   // 004:T089 (SRS §3.14, DEC-129): the chat's files, on by default.
   chat_attachments_enabled: 1,
+  // R3 004:T094 (SRS §3.14, DEC-137): the chat's block, on by default.
+  chat_block_enabled: 1,
   // Phase 3 (T001): data-model.md §4 of specs/004-sessions, in its order; `teacher_no_show_threshold`
   // is no longer planted. The default's, the four administrator limits' and the live channel's two
   // are the rows T062's and T063's specs read.
@@ -450,8 +452,8 @@ describe('the seed (T074)', () => {
     const others = rows
       .map((row) => row.table_name)
       .filter((name) => !SEEDED_TABLES.has(name) && !MIGRATION_FILLED_TABLES.has(name));
-    // 58 tables (T003, T094, T097, Phase 2's T004, Phase 3's T001, Phase 4's T001, 003:T105, 003:T112, 002:T174, 006:T001, 003:T129, 006:T024, 006:T036, 002:T209) less the three seeded ones and the one a migration fills.
-    expect(others).toHaveLength(54);
+    // 58 tables (T003, T094, T097, Phase 2's T004, Phase 3's T001, Phase 4's T001, 003:T105, 003:T112, 002:T174, 006:T001, 003:T129, 006:T024, 006:T036, 002:T209, R3 004:T094) less the three seeded ones and the one a migration fills.
+    expect(others).toHaveLength(55);
     for (const table of others) {
       const { rows: present } = await db.query(
         `SELECT 1 FROM ${pg.escapeIdentifier(table)} LIMIT 1`,
@@ -496,7 +498,8 @@ describe('the seed (T074)', () => {
     // 002:T194: + otp_resend_wait_seconds (151 + 1). 002:T203: + otp_lockout_minutes (152 + 1).
     // 002:T206: + account_deletion_grace_days (153 + 1). 002:T205 as amended: + terms_notice_days,
     // terms_notice_mail_enabled and terms_notice_mail_daily_cap (154 + 3). 002:T209: + teacher_ijazahs_max
-    // (157 + 1).
-    expect(counts).toEqual([{ subjects: '5', settings: '158', admins: '1' }]);
+    // (157 + 1). R3 004:T094:
+    // + chat_block_enabled (158 + 1).
+    expect(counts).toEqual([{ subjects: '5', settings: '159', admins: '1' }]);
   });
 });

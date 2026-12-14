@@ -1,5 +1,5 @@
 {
-  "$comment": "Domain-to-module ownership manifest (ERD v1.3 section 1, data-model.md section 1, ADR 0005 D2, ADR 0007 D4, ADR 0008 D2; Phase 1 adds seven tables, specs/002-identity/data-model.md section 1, T003 and T094; T097 adds banned_identifiers; Phase 2's T004 adds enrollment_events, specs/003-booking/data-model.md section 2.5; Phase 3's T001 adds session_events and provider_outages, specs/004-sessions/data-model.md sections 2.4 and 2.5; Phase 4's T001 adds ijazah_requests and session_reminders, specs/005-certification/data-model.md; 003:T105 adds teacher_share_releases, ERD changelog row 57; 003:T112 adds session_postponements, ERD changelog row 59; 002:T174 adds teacher_application_history and teacher_credential_history, ERD changelog rows 62 and 63; 006:T001 adds programmes and programme_requests to booking and programme_cards to payments, ERD changelog rows 71 to 73; 003:T129 adds makeup_times to catalog, ERD changelog row 82; 006:T024 adds free_assessment_offers to booking, ERD changelog row 86; 006:T036 adds enrollment_slots and enrollment_time_requests to booking, ERD changelog rows 93 and 94; 002:T209 adds riwayat to catalog, ERD changelog row 113). Consumed by api/table-ownership (R-API-6). A table lands in exactly one owner or fails the check. 58 tables: 12 modules plus the platform kernel.",
+  "$comment": "Domain-to-module ownership manifest (ERD v1.3 section 1, data-model.md section 1, ADR 0005 D2, ADR 0007 D4, ADR 0008 D2; Phase 1 adds seven tables, specs/002-identity/data-model.md section 1, T003 and T094; T097 adds banned_identifiers; Phase 2's T004 adds enrollment_events, specs/003-booking/data-model.md section 2.5; Phase 3's T001 adds session_events and provider_outages, specs/004-sessions/data-model.md sections 2.4 and 2.5; Phase 4's T001 adds ijazah_requests and session_reminders, specs/005-certification/data-model.md; 003:T105 adds teacher_share_releases, ERD changelog row 57; 003:T112 adds session_postponements, ERD changelog row 59; 002:T174 adds teacher_application_history and teacher_credential_history, ERD changelog rows 62 and 63; 006:T001 adds programmes and programme_requests to booking and programme_cards to payments, ERD changelog rows 71 to 73; 003:T129 adds makeup_times to catalog, ERD changelog row 82; 006:T024 adds free_assessment_offers to booking, ERD changelog row 86; 006:T036 adds enrollment_slots and enrollment_time_requests to booking, ERD changelog rows 93 and 94; 002:T209 adds riwayat to catalog, ERD changelog row 113; 004:T094 (R3) adds chat_blocks to chat, ERD changelog row 109). Consumed by api/table-ownership (R-API-6). A table lands in exactly one owner or fails the check. 59 tables: 12 modules plus the platform kernel.",
   "identity": [
     "users",
     "user_roles",
@@ -55,7 +55,8 @@
     "session_postponements"
   ],
   "chat": [
-    "chat_messages"
+    "chat_messages",
+    "chat_blocks"
   ],
   "certification": [
     "ijazahs",

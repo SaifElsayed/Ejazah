@@ -8,7 +8,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { openAbsenceComplaint } from './absence-complaint.service.js';
-import { openComplaintOf } from './absence-complaint.repository.js';
+import { decidedComplaintsOf, openComplaintOf } from './absence-complaint.repository.js';
 
 const COMPLAINT = '0199d0a0-0000-7000-8000-0000000000f1';
 const ENROLLMENT = '0199d0a0-0000-7000-8000-0000000000e1';
@@ -111,5 +111,113 @@ describe('openComplaintOf', () => {
   it('answers null when none is open', async () => {
     const { tx } = client();
     expect(await openComplaintOf(tx, ENROLLMENT)).toBeNull();
+  });
+});
+
+// R3 004:T095 (SRS DEC-146; FR-453 as amended; the owner's Q-E1 (a) of 2026-12-14): each enrollment's
+// latest decided complaint, with its resolution and the administrator's note, for the two parties'
+// screens; one read for any number of enrollments, none while every complaint is still open.
+describe('decidedComplaintsOf', () => {
+  const OTHER_ENROLLMENT = '0199d0a0-0000-7000-8000-0000000000e2';
+  const LATER = '0199d0a0-0000-7000-8000-0000000000f2';
+  const DECIDED = new Date('2026-12-01T10:00:00.000Z');
+
+  function reading(rows: readonly unknown[]) {
+    const asked: unknown[] = [];
+    const stand = {
+      dispute: {
+        findMany: async (args: unknown) => {
+          asked.push(args);
+          return rows;
+        },
+      },
+    };
+    return { asked, tx: stand as unknown as Parameters<typeof decidedComplaintsOf>[0] };
+  }
+
+  it('asks nothing for no enrollment', async () => {
+    const { asked, tx } = reading([]);
+    expect((await decidedComplaintsOf(tx, [])).size).toBe(0);
+    expect(asked).toEqual([]);
+  });
+
+  it('asks each enrollment once for its closed complaints, newest first, and answers the latest of each', async () => {
+    const { asked, tx } = reading([
+      {
+        id: LATER,
+        enrollmentId: ENROLLMENT,
+        status: 'dismissed',
+        resolution: null,
+        resolutionNotes: 'حضر المعلم في الحلقات المذكورة',
+        resolvedAt: DECIDED,
+      },
+      {
+        id: COMPLAINT,
+        enrollmentId: ENROLLMENT,
+        status: 'resolved',
+        resolution: 'enrollment_ended',
+        resolutionNotes: 'قديمة',
+        resolvedAt: DECIDED,
+      },
+      {
+        id: COMPLAINT,
+        enrollmentId: OTHER_ENROLLMENT,
+        status: 'resolved',
+        resolution: 'enrollment_ended',
+        resolutionNotes: 'ثبت الغياب',
+        resolvedAt: DECIDED,
+      },
+    ]);
+    const decided = await decidedComplaintsOf(tx, [ENROLLMENT, OTHER_ENROLLMENT, ENROLLMENT]);
+    expect(Object.fromEntries(decided)).toEqual({
+      [ENROLLMENT]: {
+        complaintId: LATER,
+        status: 'dismissed',
+        note: 'حضر المعلم في الحلقات المذكورة',
+        decidedAt: DECIDED,
+      },
+      [OTHER_ENROLLMENT]: {
+        complaintId: COMPLAINT,
+        status: 'resolved',
+        resolution: 'enrollment_ended',
+        note: 'ثبت الغياب',
+        decidedAt: DECIDED,
+      },
+    });
+    expect(asked).toEqual([
+      {
+        where: {
+          enrollmentId: { in: [ENROLLMENT, OTHER_ENROLLMENT] },
+          kind: 'absence_complaint',
+          status: { in: ['resolved', 'dismissed'] },
+        },
+        orderBy: [{ enrollmentId: 'asc' }, { id: 'desc' }],
+        select: {
+          id: true,
+          enrollmentId: true,
+          status: true,
+          resolution: true,
+          resolutionNotes: true,
+          resolvedAt: true,
+        },
+      },
+    ]);
+  });
+
+  it('throws on a closed complaint with no note or no closing instant (a closing writes both)', async () => {
+    const row = {
+      id: COMPLAINT,
+      enrollmentId: ENROLLMENT,
+      status: 'dismissed',
+      resolution: null,
+      resolutionNotes: null,
+      resolvedAt: DECIDED,
+    };
+    await expect(decidedComplaintsOf(reading([row]).tx, [ENROLLMENT])).rejects.toThrow(/note/);
+    await expect(
+      decidedComplaintsOf(reading([{ ...row, resolutionNotes: 'x', resolvedAt: null }]).tx, [
+        ENROLLMENT,
+      ]),
+    ).rejects.toThrow(/note/);
   });
 });

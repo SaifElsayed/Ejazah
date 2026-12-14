@@ -388,6 +388,17 @@ describe('deciding a complaint of a teacher’s absence (T050, FR-453)', () => {
     },
   );
 
+  // R3 T095 (SRS DEC-146; FR-453 as amended): the note is shown to both parties, said before saving.
+  it('says before saving that the note is shown to the student and the teacher, in both languages', async () => {
+    await inBothLocales(
+      () => decideOpen(),
+      async (t) => {
+        const dialog = await decideDialog(t);
+        expect(dialog.getByText(t('admin.disputes.noteShown'))).toBeTruthy();
+      },
+    );
+  });
+
   it('sends nothing without a decision or without a note', async () => {
     const { api } = decideOpen();
     const dialog = await decideDialog(ar);

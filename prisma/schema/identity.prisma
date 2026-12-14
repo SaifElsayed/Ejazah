@@ -105,6 +105,9 @@ model User {
   programmeRequests       ProgrammeRequest[]
   // 003:T129: a teacher's make-up-only times, a back-relation only.
   makeupTimes             MakeupTime[]
+  // R3 004:T094: the chat blocks a party placed and received, back-relations only.
+  chatBlocksPlaced        ChatBlock[]               @relation("ChatBlockBlocker")
+  chatBlocksReceived      ChatBlock[]               @relation("ChatBlockBlocked")
 
   @@map("users")
 }

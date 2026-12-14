@@ -5,6 +5,9 @@
 // `canRaiseDispute`, the control with the window's close (`disputeClosesAt`) in the session's zone
 // and the viewer's (`ZoneLines`) and a free-text reason (Q4). Refusals in the screen's words or
 // through `genericErrorKey` (`disputeRefusal`). The hooks and the server decide; this draws.
+// R3 004:T095 (SRS DEC-146; FR-476, FR-495 as amended; the owner's Q-E2 (a)): once closed, the raiser
+// reads «قُبل اعتراضك» or «لم يُقبل اعتراضك» by the served `outcome`, and both parties read the
+// administrator's note as «ملاحظة الإدارة: …»; the server serves neither while the dispute is open.
 import type { SessionsGetOutput } from '@ijazah/contracts';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -35,6 +38,9 @@ export function DisputePanel({ sessionId }: { readonly sessionId: string }) {
       {session.dispute === undefined ? null : (
         <Text weight="medium">{t(stateKey(session.dispute))}</Text>
       )}
+      {session.dispute?.note === undefined ? null : (
+        <Text tone="muted">{t('session.dispute.note', { note: session.dispute.note })}</Text>
+      )}
       {raiseShown ? <RaiseControl session={session} viewerZone={viewerZone} /> : null}
     </Card>
   );
@@ -42,6 +48,11 @@ export function DisputePanel({ sessionId }: { readonly sessionId: string }) {
 
 /** The latest dispute's state as the parties read it; never the outcome frozen beside it (R-308). */
 function stateKey(dispute: DisputeView): MessageKey {
+  // R3 T095: the raiser reads the ruling as their own dispute accepted or not.
+  if (dispute.raisedByMe && dispute.outcome === 'accepted') return 'session.dispute.state.accepted';
+  if (dispute.raisedByMe && dispute.outcome === 'not_accepted') {
+    return 'session.dispute.state.notAccepted';
+  }
   if (dispute.status === 'resolved') return 'session.dispute.state.resolved';
   if (dispute.status === 'dismissed') return 'session.dispute.state.dismissed';
   return dispute.raisedByMe ? 'session.dispute.state.openMine' : 'session.dispute.state.openTheirs';

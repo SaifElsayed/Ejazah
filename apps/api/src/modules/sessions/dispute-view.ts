@@ -14,11 +14,16 @@
 //   while a second may be raised, G1): its status, whether the viewer raised it, and the window's
 //   close. The parties never see the frozen outcome (`status` stays `disputed`, app-surface.md).
 // - The lists' `disputed`: the session's status is `disputed` (`isDisputed`).
+// - R3 004:T095 (SRS DEC-146; FR-476, FR-495 as amended; the owner's Q-E2 (a) of 2026-12-14): once
+//   the dispute is closed, `outcome` and `note`, the same to both parties, none while it is open.
+//   `upheld` and a dismissal are `not_accepted`; `re_marked`, `no_show_recorded` and
+//   `compensation_ordered` `accepted`; a ruling on a party's standing (`party_*`) names no outcome,
+//   since no row records the party it named (the owner's E9 (ج), 2026-12-14), and still serves the note.
 //
 // Read for any number of sessions in one call (`ofSessions`): the window once, the database's clock
 // once, and the latest disputes of all of them through moderation's entry in one read (R-API-6), so
 // a list asks no question per row.
-import type { SessionStatus } from '@ijazah/contracts';
+import type { DisputeOutcome, SessionStatus } from '@ijazah/contracts';
 import { addHours } from '@ijazah/time';
 
 import { clockTimestamp } from '../../platform/db/db-clock.js';
@@ -35,6 +40,10 @@ export interface SessionDisputeFields {
     readonly status: SessionDisputeState['status'];
     readonly raisedByMe: boolean;
     readonly closesAt: string;
+    /** R3 T095: once closed, whether the dispute was accepted; none on a `party_*` ruling. */
+    readonly outcome?: DisputeOutcome;
+    /** R3 T095: once closed, the administrator's note. */
+    readonly note?: string;
   };
   readonly canRaiseDispute: boolean;
   readonly disputeClosesAt?: string;
@@ -57,6 +66,24 @@ const CANCELLED: ReadonlySet<SessionStatus> = new Set([
   'makeup_withdrawn',
 ]);
 const DISPUTABLE: ReadonlySet<SessionStatus> = new Set(DISPUTABLE_STATUSES);
+const ACCEPTED: ReadonlySet<NonNullable<SessionDisputeState['resolution']>> = new Set([
+  're_marked',
+  'no_show_recorded',
+  'compensation_ordered',
+]);
+
+/** R3 T095: a closed dispute's outcome and note as both parties read them; none while open. */
+function rulingOf(latest: SessionDisputeState): { outcome?: DisputeOutcome; note?: string } {
+  if (latest.status === 'open') return {};
+  const note = latest.resolutionNotes === undefined ? {} : { note: latest.resolutionNotes };
+  if (latest.status === 'dismissed' || latest.resolution === 'upheld') {
+    return { outcome: 'not_accepted', ...note };
+  }
+  if (latest.resolution !== undefined && ACCEPTED.has(latest.resolution)) {
+    return { outcome: 'accepted', ...note };
+  }
+  return note;
+}
 
 /**
  * The session's dispute fields, for `viewerUserId`, at the database's instant `at`, under a window of
@@ -87,6 +114,7 @@ export function disputeFieldsOf(
             status: latest.status,
             raisedByMe: latest.raisedByUserId === viewerUserId,
             closesAt: disputeClosesAt,
+            ...rulingOf(latest),
           },
         }),
     canRaiseDispute,

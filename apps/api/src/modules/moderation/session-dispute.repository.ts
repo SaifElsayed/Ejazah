@@ -50,6 +50,10 @@ export interface SessionDisputeState {
   readonly disputeId: string;
   readonly status: 'open' | 'resolved' | 'dismissed';
   readonly raisedByUserId: string | null;
+  /** R3 004:T095 (Q-E1 (a)): the closing's resolution; absent while open or dismissed. */
+  readonly resolution?: SessionDisputeResolution;
+  /** R3 004:T095 (Q-E1 (a)): the administrator's note at the closing; absent while open. */
+  readonly resolutionNotes?: string;
 }
 
 /**
@@ -66,11 +70,25 @@ export async function latestSessionDisputesOf(
   const rows = await tx.dispute.findMany({
     where: { sessionId: { in: [...new Set(sessionIds)] }, kind: 'session_dispute' },
     orderBy: [{ sessionId: 'asc' }, { id: 'desc' }],
-    select: { id: true, sessionId: true, status: true, raisedByUserId: true },
+    select: {
+      id: true,
+      sessionId: true,
+      status: true,
+      raisedByUserId: true,
+      resolution: true,
+      resolutionNotes: true,
+    },
   });
-  for (const { id, sessionId, status, raisedByUserId } of rows) {
+  for (const { id, sessionId, status, raisedByUserId, resolution, resolutionNotes } of rows) {
     if (sessionId === null || latest.has(sessionId)) continue;
-    latest.set(sessionId, { disputeId: id, status, raisedByUserId });
+    latest.set(sessionId, {
+      disputeId: id,
+      status,
+      raisedByUserId,
+      // A complaint's `enrollment_ended` never closes a session dispute (rule 46).
+      ...(resolution === null || resolution === 'enrollment_ended' ? {} : { resolution }),
+      ...(resolutionNotes === null ? {} : { resolutionNotes }),
+    });
   }
   return latest;
 }

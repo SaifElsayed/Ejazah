@@ -279,6 +279,11 @@ export function DecideComplaintDialog({ caseId, onClose, onDone }: DecideComplai
         onChange={setNote}
         disabled={answer !== undefined}
       />
+      {/* R3 T095 (SRS DEC-146): the decision's note is served to both parties with the outcome. */}
+      <p className="row row--top gap-2 text-callout">
+        <Icon name="info" size="sm" />
+        <span>{t('admin.disputes.noteShown')}</span>
+      </p>
       {failure === undefined ? null : (
         <Banner icon={{ name: 'alert-circle' }} tone="danger">
           {t(failure.key, failure.values)}

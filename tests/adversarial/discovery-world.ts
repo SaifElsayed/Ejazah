@@ -212,6 +212,9 @@ import type {
   CertificatesListOutput,
   ChatAttachmentLinkInput,
   ChatAttachmentLinkOutput,
+  // R3 004:T094: the chat's block.
+  ChatBlockInput,
+  ChatBlockOutput,
   ChatListInput,
   ChatListOutput,
   ChatSendInput,
@@ -267,6 +270,8 @@ import type {
   SessionsCancellationAnswerOutput,
   SessionsCancellationRequestInput,
   SessionsCancellationRequestOutput,
+  SessionsComplaintDecisionInput,
+  SessionsComplaintDecisionOutput,
   SessionsComplaintRaiseInput,
   SessionsComplaintRaiseOutput,
   SessionsDisputeRaiseInput,
@@ -578,6 +583,8 @@ const SETTINGS: Record<string, unknown> = {
   rate_limit_upload: { limit: 20, window_seconds: 600 },
   // T089 of specs/004-sessions (rule d): the chat's files, seeded on.
   chat_attachments_enabled: 1,
+  // R3 004:T094 (rule d): the chat's block, seeded on.
+  chat_block_enabled: 1,
   // T006 of specs/005-certification: `teacher.ijazahRequests.send`'s limit, as seeded.
   rate_limit_ijazah_request: { limit: 10, window_seconds: 3600 },
   // 005:T011: `reports.create`'s limit, as seeded (DEC-71).
@@ -746,6 +753,8 @@ export interface AppCaller {
     /** T060: the student's complaint of the teacher's absence, attacked in `sessions.attacks.ts`. */
     readonly complaint: {
       raise(input: SessionsComplaintRaiseInput): Promise<SessionsComplaintRaiseOutput>;
+      /** R3 004:T095: the enrollment's decided complaint, attacked in `sessions.attacks.ts`. */
+      decision(input: SessionsComplaintDecisionInput): Promise<SessionsComplaintDecisionOutput>;
     };
     /** 003:T112: a postponement, attacked in `sessions-postpone.attacks.ts`. */
     postpone(input: SessionsPostponeInput): Promise<SessionsPostponeOutput>;
@@ -770,6 +779,9 @@ export interface AppCaller {
     send(input: ChatSendInput): Promise<ChatSendOutput>;
     /** T038: a signed link to a message's document, attacked in `chat.attacks.ts`. */
     attachmentLink(input: ChatAttachmentLinkInput): Promise<ChatAttachmentLinkOutput>;
+    /** R3 004:T094: the block and its lift, attacked in `chat.attacks.ts`. */
+    block(input: ChatBlockInput): Promise<ChatBlockOutput>;
+    unblock(input: ChatBlockInput): Promise<ChatBlockOutput>;
   };
   /** 006:T007: the teacher's offer, attacked in `programme.attacks.ts`. */
   readonly programme: {
@@ -989,6 +1001,18 @@ export interface DiscoverySurface {
   readonly video: RecordedVideo;
   /** T011 (K2): the account's gender changed in place, as the server's record after a correction. */
   setGender(userId: string, gender: Gender): Promise<void>;
+  /**
+   * R3 004:T095: a dispute or complaint closed by the world's administrator with its note, the
+   * columns T034's and T060's closings write, for `decision-note.spec.ts`.
+   */
+  closeCase(
+    disputeId: string,
+    closing: {
+      readonly status: 'resolved' | 'dismissed';
+      readonly resolution?: 'upheld' | 're_marked' | 'enrollment_ended';
+      readonly notes: string;
+    },
+  ): Promise<void>;
   /**
    * T038 of specs/004-sessions: `POST /uploads/chat` on the world's server, as the phone sends it:
    * the bearer, then the fields in order, then one file.
@@ -2006,6 +2030,18 @@ async function build(): Promise<Built> {
     video,
     async setGender(userId, gender) {
       await database.user.update({ where: { id: userId }, data: { gender } });
+    },
+    async closeCase(disputeId, { status, resolution, notes }) {
+      await database.dispute.update({
+        where: { id: disputeId },
+        data: {
+          status,
+          resolution: resolution ?? null,
+          resolutionNotes: notes,
+          resolvedByAdminId: admin,
+          resolvedAt: new Date(),
+        },
+      });
     },
     uploadChat(accessToken, fields, file) {
       const payload = multipart([

@@ -15,7 +15,8 @@ import { certificatesAttacks } from './certificates.attacks.js';
 import { reportsAttacks } from './reports.attacks.js';
 // 005:T013 (B47): `genderFlags.raise`.
 import { genderFlagsAttacks } from './gender-flags.attacks.js';
-// T037 of specs/004-sessions: `chat.list` and `chat.send`; T038 `chat.attachmentLink`.
+// T037 of specs/004-sessions: `chat.list` and `chat.send`; T038 `chat.attachmentLink`; R3 T094
+// `chat.block` and `chat.unblock` (in `chatAttacks`).
 import { chatAttacks, chatDocumentAttacks } from './chat.attacks.js';
 import { checkoutAttacks } from './checkout.attacks.js';
 import { discoveryAttacks } from './discovery.attacks.js';
@@ -30,7 +31,7 @@ import { freeAssessmentAttacks } from './free-assessment.attacks.js';
 import { bookAgainAttacks } from './book-again.attacks.js';
 // 006:T041 (B-MW lane e1): `programme.timeRequests.*`.
 import { timeRequestsAttacks } from './time-requests.attacks.js';
-// T060: `sessions.complaint.raise`.
+// T060: `sessions.complaint.raise`; R3 004:T095: `sessions.complaint.decision`.
 import {
   sessionComplaintAttacks,
   sessionDisputeAttacks,

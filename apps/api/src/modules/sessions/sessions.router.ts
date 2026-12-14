@@ -36,6 +36,8 @@ import {
   sessionsCancellationAnswerOutput,
   sessionsCancellationRequestInput,
   sessionsCancellationRequestOutput,
+  sessionsComplaintDecisionInput,
+  sessionsComplaintDecisionOutput,
   sessionsComplaintRaiseInput,
   sessionsComplaintRaiseOutput,
   sessionsDisputeRaiseInput,
@@ -78,6 +80,14 @@ const complaintRouter = createAppRouter({
     rateLimit: { key: 'rate_limit_absence_complaint', subject: 'caller' },
   }).mutation(({ ctx, input }) =>
     ctx.services.sessions.complaint.raise({ userId: ctx.caller.userId }, input, ctx.log),
+  ),
+  // R3 004:T095 (SRS DEC-146; FR-453 as amended): `sessions.complaint.decision`, a query of the
+  // participant kind; the service decides the caller is a party of the enrollment.
+  decision: participantProcedure({
+    input: sessionsComplaintDecisionInput,
+    output: sessionsComplaintDecisionOutput,
+  }).query(({ ctx, input }) =>
+    ctx.services.sessions.complaint.decision({ userId: ctx.caller.userId }, input, ctx.log),
   ),
 });
 

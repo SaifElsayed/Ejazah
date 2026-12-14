@@ -185,3 +185,86 @@ describe('DisputePanel: the state after raising (T042, FR-474, FR-495)', () => {
     }
   });
 });
+
+// R3 004:T095 (SRS DEC-146; FR-476, FR-495 as amended; the owner's Q-E2 (a)): once closed, the
+// raiser reads whether the dispute was accepted, and both parties read «ملاحظة الإدارة: …».
+describe('DisputePanel: the ruling and the administration’s note (R3 T095)', () => {
+  const NOTE = 'راجعت الإدارة سجل الحلقة';
+  const ruled = (dispute: NonNullable<SessionsGetOutput['dispute']>) =>
+    disputable({ canRaiseDispute: false, dispute });
+
+  it('tells the raiser an accepted or a not accepted dispute, with the note', async () => {
+    for (const [outcome, key] of [
+      ['accepted', 'session.dispute.state.accepted'],
+      ['not_accepted', 'session.dispute.state.notAccepted'],
+    ] as const) {
+      answering(
+        ruled({ status: 'resolved', raisedByMe: true, closesAt: CLOSES, outcome, note: NOTE }),
+      );
+      await inBothDirections(ui, (_rendered, direction) => {
+        expect(screen.getByText(said(direction, key))).toBeTruthy();
+        expect(
+          screen.getByText(said(direction, 'session.dispute.note', { note: NOTE })),
+        ).toBeTruthy();
+        expect(screen.queryByText(said(direction, 'session.dispute.state.resolved'))).toBeNull();
+      });
+    }
+    expect(said('rtl', 'session.dispute.state.accepted')).toBe('قُبل اعتراضك');
+    expect(said('rtl', 'session.dispute.state.notAccepted')).toBe('لم يُقبل اعتراضك');
+  });
+
+  it('gives the other party the closed state and the same note, never «your dispute»', async () => {
+    answering(
+      ruled({
+        status: 'resolved',
+        raisedByMe: false,
+        closesAt: CLOSES,
+        outcome: 'accepted',
+        note: NOTE,
+      }),
+    );
+    await inBothDirections(ui, (_rendered, direction) => {
+      expect(screen.getByText(said(direction, 'session.dispute.state.resolved'))).toBeTruthy();
+      expect(
+        screen.getByText(said(direction, 'session.dispute.note', { note: NOTE })),
+      ).toBeTruthy();
+      expect(screen.queryByText(said(direction, 'session.dispute.state.accepted'))).toBeNull();
+    });
+  });
+
+  it('shows no note while the server serves none', async () => {
+    answering(
+      disputable({
+        status: 'disputed',
+        canRaiseDispute: false,
+        dispute: { status: 'open', raisedByMe: true, closesAt: CLOSES },
+      }),
+    );
+    await inBothDirections(ui, (_rendered, direction) => {
+      expect(screen.getByText(said(direction, 'session.dispute.state.openMine'))).toBeTruthy();
+      expect(screen.queryByText(/ملاحظة الإدارة|administration's note/)).toBeNull();
+    });
+  });
+});
+
+// The owner's E9 (ج) of 2026-12-14: a ruling on a party's standing (`party_*`) is served with its note
+// and no outcome, so the raiser reads the closed state and the note, never «قُبل» or «لم يُقبل».
+describe('DisputePanel: a ruling on a party’s standing (R3 T095, E9 (ج))', () => {
+  it('tells the raiser the closed state and the note, and neither accepted nor not accepted', async () => {
+    const NOTE = 'أوقفت الإدارة حساب الطرف الآخر';
+    answering(
+      disputable({
+        canRaiseDispute: false,
+        dispute: { status: 'resolved', raisedByMe: true, closesAt: CLOSES, note: NOTE },
+      }),
+    );
+    await inBothDirections(ui, (_rendered, direction) => {
+      expect(screen.getByText(said(direction, 'session.dispute.state.resolved'))).toBeTruthy();
+      expect(
+        screen.getByText(said(direction, 'session.dispute.note', { note: NOTE })),
+      ).toBeTruthy();
+      expect(screen.queryByText(said(direction, 'session.dispute.state.accepted'))).toBeNull();
+      expect(screen.queryByText(said(direction, 'session.dispute.state.notAccepted'))).toBeNull();
+    });
+  });
+});

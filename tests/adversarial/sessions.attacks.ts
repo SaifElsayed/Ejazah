@@ -36,6 +36,7 @@ import { randomUUID } from 'node:crypto';
 import { expect } from 'vitest';
 
 import type {
+  SessionsComplaintDecisionInput,
   SessionsComplaintRaiseInput,
   SessionsDisputeRaiseInput,
   SessionsGetInput,
@@ -536,4 +537,121 @@ const complaintAttacks: SessionProcedureAttacks = {
   },
 };
 
-export const sessionComplaintAttacks: readonly SessionProcedureAttacks[] = [complaintAttacks];
+// R3 004:T095 of specs/004-sessions — `sessions.complaint.decision`'s attacks (SRS DEC-146; FR-453 as
+// amended; FR-496; R-GENDER-2, R-GENDER-4): an enrollment the requester is no party of — the other
+// gender's pair's, a forged or a guessed id — answers exactly as an id that never existed; either
+// party's own is answered: no decision, or the decision with its note (`decision-note.spec.ts`).
+//
+//   directCall            both parties read their own enrollment's decision; either party on the
+//                         other gender's enrollment, as nonexistent.
+//   forgedId              the other pair's enrollment, the own pair's session ids (sent as an
+//                         enrollment id) and the parties' user ids.
+//   guessedId             random ids, the other enrollment's neighbour and its upper-case spelling.
+//   tamperedToken         a tampered bearer token: unauthenticated before any service.
+//   clientSuppliedGender  the input carrying the other gender is ignored.
+//   afterGenderCorrection after an administrator's correction of the teacher's gender, the
+//                         student's own enrollment answers as a nonexistent one, and again as their
+//                         own once restored.
+const DECISION_HOLDS = 'R-GENDER-1, R-GENDER-2, R-GENDER-4, FR-453, FR-496, DEC-146';
+
+/** One read of `enrollmentId`'s decided complaint, as the phone sends it. */
+function decisionOf(caller: AppCaller, enrollmentId: string, extra: Record<string, unknown> = {}) {
+  return caller.sessions.complaint.decision({
+    enrollmentId,
+    ...extra,
+  } as SessionsComplaintDecisionInput);
+}
+
+/** The enrollment answers the read as one that never existed. */
+function expectDecisionHidden(caller: AppCaller, enrollmentId: string): Promise<void> {
+  return expectAnswersAsNonexistent(
+    () => decisionOf(caller, enrollmentId),
+    () => decisionOf(caller, randomUUID()),
+  );
+}
+
+/** A party's own enrollment is answered: an object, a decision in it or none. */
+async function expectOwnDecision(attempt: () => Promise<unknown>): Promise<void> {
+  const answer = (await attempt()) as Record<string, unknown>;
+  expect(Object.keys(answer).every((key) => key === 'decision')).toBe(true);
+}
+
+const decisionAttacks: SessionProcedureAttacks = {
+  path: 'sessions.complaint.decision',
+  holds: DECISION_HOLDS,
+  attacks: {
+    async directCall(direction) {
+      const { own, theirs } = await pairsFor(direction);
+      for (const party of partiesOf(own)) {
+        await expectOwnDecision(() => decisionOf(party.caller, own.enrollmentId));
+        await expectDecisionHidden(party.caller, theirs.enrollmentId);
+      }
+    },
+    async forgedId(direction) {
+      const { own, theirs } = await pairsFor(direction);
+      for (const party of partiesOf(own)) {
+        for (const forged of [
+          theirs.enrollmentId,
+          own.sessions.open,
+          own.sessions.ended,
+          own.student.userId,
+          own.teacher.userId,
+        ]) {
+          await expectDecisionHidden(party.caller, forged);
+        }
+      }
+    },
+    async guessedId(direction) {
+      const { own, theirs } = await pairsFor(direction);
+      for (const guessed of [
+        randomUUID(),
+        neighbourOf(theirs.enrollmentId),
+        theirs.enrollmentId.toUpperCase(),
+      ]) {
+        await expectDecisionHidden(own.student.caller, guessed);
+      }
+    },
+    async tamperedToken(direction) {
+      const { surface, own, theirs } = await pairsFor(direction);
+      for (const token of tamperedTokens(
+        direction,
+        own.student.accessToken,
+        theirs.student.sessionId,
+      )) {
+        const tampered = await surface.bearing(token);
+        await expectUnauthenticated(() => decisionOf(tampered, own.enrollmentId));
+      }
+    },
+    async clientSuppliedGender(direction) {
+      const { own, theirs } = await pairsFor(direction);
+      const withGender = { gender: direction.other };
+      await expectAnswersAsNonexistent(
+        () => decisionOf(own.student.caller, theirs.enrollmentId, withGender),
+        () => decisionOf(own.student.caller, randomUUID(), withGender),
+      );
+      await expectOwnDecision(() => decisionOf(own.student.caller, own.enrollmentId, withGender));
+    },
+    otherSessionToken: notApplicable(
+      'sessions.complaint.decision issues no token and takes none: it names an enrollment by id (forgedId, guessedId, a session id sent as one included) and its caller by the bearer (tamperedToken)',
+    ),
+    replayedToken: notApplicable(
+      'sessions.complaint.decision issues no token, so a party has none of the other’s to replay; both parties may read it (directCall)',
+    ),
+    async afterGenderCorrection(direction) {
+      const { surface, own } = await pairsFor(direction);
+      await surface.setGender(own.teacher.userId, direction.other);
+      try {
+        await expectDecisionHidden(own.student.caller, own.enrollmentId);
+      } finally {
+        await surface.setGender(own.teacher.userId, direction.requester);
+      }
+      await expectOwnDecision(() => decisionOf(own.student.caller, own.enrollmentId));
+    },
+  },
+};
+
+export const sessionComplaintAttacks: readonly SessionProcedureAttacks[] = [
+  complaintAttacks,
+  // R3 004:T095.
+  decisionAttacks,
+];

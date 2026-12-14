@@ -56,10 +56,23 @@ export const chatListInput = z.object({
   cursor: z.uuid().optional(),
 });
 
+/**
+ * R3 T094 (SRS DEC-137, FR-SESS-22; FR-518): a block standing on the chat, and whether it is the
+ * caller's own; nothing of the other party. Absent while none stands.
+ */
+export const chatListBlock = z.object({ byMe: z.boolean() });
+
 /** `chat_page_size` messages, newest first; `nextCursor` while more follow. */
 export const chatListOutput = z.object({
   messages: z.array(chatMessage),
   nextCursor: z.uuid().optional(),
+  /** R3 T094, additive: a block standing on the chat; absent while none stands. */
+  block: chatListBlock.optional(),
+  /**
+   * R3 T094, additive: whether the caller may make a new block now: the switch `chat_block_enabled`
+   * on and no block of the caller's standing. The server decides a block all the same.
+   */
+  blockEnabled: z.boolean().optional(),
 });
 
 /** A text message to the enrollment's chat, keyed by the kernel's idempotency; never blank. */
@@ -120,3 +133,22 @@ export type ChatListInput = z.infer<typeof chatListInput>;
 export type ChatListOutput = z.infer<typeof chatListOutput>;
 export type ChatSendInput = z.infer<typeof chatSendInput>;
 export type ChatSendOutput = z.infer<typeof chatSendOutput>;
+
+// ---------------------------------------------------------------------------------------------
+// R3 T094 of specs/004-sessions (SRS DEC-137, FR-SESS-22, FR-ADMIN-4 as amended; FR-518; ERD §6
+// `chat_blocks`): the chat's block. A participant blocks or lifts their own block of the enrollment's
+// chat, naming the enrollment and nothing else (R-GENDER-4); neither is keyed: a block while one of
+// the caller's stands, and a lift while none does, change nothing and answer the state. The
+// administrator's schemas are `admin/chat-blocks.ts` (the owner's Q-E3). Additive only once merged
+// (R-API-9).
+// ---------------------------------------------------------------------------------------------
+
+/** `chat.block` and `chat.unblock`: the enrollment whose chat. */
+export const chatBlockInput = z.object({ enrollmentId: z.uuid() });
+
+/** Whether the caller's own block of the chat stands after the call. */
+export const chatBlockOutput = z.object({ blockedByMe: z.boolean() });
+
+export type ChatListBlock = z.infer<typeof chatListBlock>;
+export type ChatBlockInput = z.infer<typeof chatBlockInput>;
+export type ChatBlockOutput = z.infer<typeof chatBlockOutput>;

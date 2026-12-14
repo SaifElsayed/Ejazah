@@ -62,6 +62,8 @@ function client({
     sessionId: string | null;
     status: 'open' | 'resolved' | 'dismissed';
     raisedByUserId: string | null;
+    resolution?: SessionDisputeResolution | null;
+    resolutionNotes?: string | null;
   }[];
 } = {}) {
   const asked: unknown[] = [];
@@ -136,9 +138,54 @@ describe('latestSessionDisputesOf', () => {
         {
           where: { sessionId: { in: [SESSION, OTHER] }, kind: 'session_dispute' },
           orderBy: [{ sessionId: 'asc' }, { id: 'desc' }],
-          select: { id: true, sessionId: true, status: true, raisedByUserId: true },
+          select: {
+            id: true,
+            sessionId: true,
+            status: true,
+            raisedByUserId: true,
+            resolution: true,
+            resolutionNotes: true,
+          },
         },
       ],
+    ]);
+  });
+
+  // R3 004:T095 (SRS DEC-146; FR-476 as amended; the owner's Q-E1 (a) of 2026-12-14): the closing's
+  // resolution and the administrator's note, which the parties' screens show; none while open.
+  it('answers a closed dispute’s resolution and note, and none of either while they are empty', async () => {
+    const { tx } = client({
+      rows: [
+        {
+          id: LATER,
+          sessionId: SESSION,
+          status: 'resolved',
+          raisedByUserId: RAISER,
+          resolution: 're_marked',
+          resolutionNotes: 'السجل يثبت الحضور',
+        },
+        {
+          id: DISPUTE,
+          sessionId: OTHER,
+          status: 'open',
+          raisedByUserId: RAISER,
+          resolution: null,
+          resolutionNotes: null,
+        },
+      ],
+    });
+    const latest = await latestSessionDisputesOf(tx, [SESSION, OTHER]);
+    expect(latest.get(SESSION)).toEqual({
+      disputeId: LATER,
+      status: 'resolved',
+      raisedByUserId: RAISER,
+      resolution: 're_marked',
+      resolutionNotes: 'السجل يثبت الحضور',
+    });
+    expect(Object.keys(latest.get(OTHER) ?? {}).sort()).toEqual([
+      'disputeId',
+      'raisedByUserId',
+      'status',
     ]);
   });
 });

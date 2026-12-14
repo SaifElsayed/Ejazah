@@ -218,6 +218,20 @@ const sessions: SessionsServices = {
       // A field no schema names, as a careless service might add it: stripped (R-HONEST-4).
       return { complaintId: COMPLAINT, status: 'open', reason: input.reason } as never;
     },
+    // R3 T095.
+    decision: async (caller, input) => {
+      calls.push(['complaint.decision', caller, input]);
+      if (input.enrollmentId !== ENROLLMENT) throw new DomainError('NOT_FOUND');
+      // A field no schema names, as a careless service might add it: stripped (R-HONEST-4).
+      return {
+        decision: {
+          outcome: 'continued',
+          note: 'حضر المعلم',
+          decidedAt: '2026-12-01T10:00:00.000Z',
+          complaintId: COMPLAINT,
+        },
+      } as never;
+    },
   },
   // T031.
   remedy: {
@@ -1597,4 +1611,52 @@ describe("'sessions.assessmentNotHeld' (006:T029)", () => {
       expect(typeOf(path)).toBe('mutation');
     },
   );
+});
+
+// R3 004:T095 (SRS DEC-146; FR-453 as amended): `sessions.complaint.decision`, a query of the
+// participant kind (the service decides the caller is a party of the enrollment), handing the
+// service the caller's own account and the validated input only, its answer through the schema.
+describe("'sessions.complaint.decision' (R3 T095)", () => {
+  const decision = (caller: Caller, input: Record<string, unknown>) =>
+    caller.sessions.complaint.decision(input as never);
+
+  it("refuses an anonymous caller UNAUTHENTICATED and a restricted account ACCOUNT_RESTRICTED before the service: 'sessions.complaint.decision'", async () => {
+    await expect(decision(callerAs(null), { enrollmentId: ENROLLMENT })).rejects.toEqual(
+      refused('UNAUTHENTICATED'),
+    );
+    for (const who of RESTRICTED) {
+      await expect(
+        decision(callerAs(sessionOf(who)), { enrollmentId: ENROLLMENT }),
+        who,
+      ).rejects.toEqual(refused('ACCOUNT_RESTRICTED'));
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it("hands the service the caller's own account and the enrollment alone, and answers through the output schema: 'sessions.complaint.decision'", async () => {
+    const answer = await decision(callerAs(sessionOf('teacher')), {
+      enrollmentId: ENROLLMENT,
+      userId: OTHER,
+    });
+    expect(answer).toEqual({
+      decision: { outcome: 'continued', note: 'حضر المعلم', decidedAt: '2026-12-01T10:00:00.000Z' },
+    });
+    expect(calls).toEqual([
+      ['complaint.decision', { userId: CALLER }, { enrollmentId: ENROLLMENT }],
+    ]);
+  });
+
+  it("answers the service's NOT_FOUND with no field: 'sessions.complaint.decision'", async () => {
+    await expect(decision(callerAs(sessionOf('student')), { enrollmentId: OTHER })).rejects.toEqual(
+      refused('NOT_FOUND'),
+    );
+  });
+
+  it("is a query of the participant kind with no limit of its own: 'sessions.complaint.decision'", () => {
+    expect(metaOf('sessions.complaint.decision')).toEqual({
+      surface: 'app',
+      caller: 'participant',
+    });
+    expect(typeOf('sessions.complaint.decision')).toBe('query');
+  });
 });
