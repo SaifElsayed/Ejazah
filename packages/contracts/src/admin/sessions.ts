@@ -295,8 +295,8 @@ export const monitorCancellationRequest = z.object({
   requestId: z.uuid(),
   sessionId: z.uuid(),
   requestedBy: z.enum(['student', 'teacher']),
-  /** 004:T090 (SRS DEC-132): optional, only when one was sent. */
-  reason: z.string().optional(),
+  /** 004:T090 (SRS DEC-132): `MOVE_REQUEST_NO_REASON_TEXT` when none was sent, required (R-API-9). */
+  reason: z.string(),
   // 004:T090 (R3, B1 (a1)): `withdrawn`, an administrator's withdrawal; added, additively (R-API-9).
   status: z.enum(['pending', 'accepted', 'declined', 'expired', 'withdrawn']),
   createdAt: z.iso.datetime(),

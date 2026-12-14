@@ -169,6 +169,12 @@ export type SessionsComplaintDecisionInput = z.infer<typeof sessionsComplaintDec
 export type SessionsComplaintDecisionOutput = z.infer<typeof sessionsComplaintDecisionOutput>;
 
 /** The pre-session screen's data (FR-434), and what the session's later screens add to it. */
+/**
+ * 004:T090 (R3, the owner's (أ) of 12/14): the reason both reads answer for a move request sent
+ * with none, so the field stays required (R-API-9); never an empty string.
+ */
+export const MOVE_REQUEST_NO_REASON_TEXT = 'لم يُذكر سبب';
+
 export const sessionsGetOutput = z.object({
   sessionId: z.uuid(),
   enrollmentId: z.uuid(),
@@ -187,8 +193,8 @@ export const sessionsGetOutput = z.object({
   /** From `startsAt − early_join_lead_minutes` until `endsAt` (FR-431). */
   join: z.object({ opensAt: z.iso.datetime(), closesAt: z.iso.datetime() }),
   /**
-   * T021. 004:T090 (SRS DEC-132; FR-495 as amended): the move request. `reason` only when one was
-   * sent; `requested`, its new time («القديم ← الجديد», the old being the session's own), once
+   * T021. 004:T090 (SRS DEC-132; FR-495 as amended): the move request. `reason` always, required as
+   * before (R-API-9): `MOVE_REQUEST_NO_REASON_TEXT` when none was sent; `requested`, its new time («القديم ← الجديد», the old being the session's own), once
    * chosen; `expiresAt` its lapse (`move_request_notice_hours` before the earlier of the two
    * times), the answer's deadline («ردّ قبل …»).
    */
@@ -196,7 +202,7 @@ export const sessionsGetOutput = z.object({
     .object({
       requestId: z.uuid(),
       requestedByMe: z.boolean(),
-      reason: z.string().min(1).max(500).optional(),
+      reason: z.string().min(1).max(500),
       status: z.enum(['pending', 'accepted', 'declined', 'expired']),
       expiresAt: z.iso.datetime(),
       requested: z

@@ -52,6 +52,7 @@
 //
 // THE LOG (the owner's rule). An enrollment no read returns is refused NOT_FOUND through this file's
 // one `refusal`, one info line of ids and a reason code; a read writes no line.
+import { MOVE_REQUEST_NO_REASON_TEXT } from '@ijazah/contracts';
 import type {
   MonitorParty,
   MonitorSession,
@@ -654,7 +655,7 @@ export function createSessionsMonitor({
           requestId: request.id,
           sessionId: request.sessionId,
           requestedBy: request.requestedBy,
-          ...(request.reason === null ? {} : { reason: request.reason }),
+          reason: request.reason ?? MOVE_REQUEST_NO_REASON_TEXT,
           ...requestedViewOf(request.requested),
           status: request.status,
           createdAt: request.createdAt.toISOString(),

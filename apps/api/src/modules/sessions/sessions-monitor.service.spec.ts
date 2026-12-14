@@ -30,6 +30,7 @@
 // `@deprecated` and answered with the hold's end, is present for every closing step 1 admits with its
 // case open, a ban's and a teacher's ban's or revocation's `teacher_ended` closing included, a
 // release leaving it; never for a deletion's or a gender correction's.
+import { MOVE_REQUEST_NO_REASON_TEXT } from '@ijazah/contracts';
 import { sessionsMonitorGetOutput } from '@ijazah/contracts/admin';
 import { addMinutes, resolveLocalDateTime } from '@ijazah/time';
 import { describe, expect, it } from 'vitest';
@@ -613,6 +614,7 @@ describe('sessions.monitor.get (T024, FR-479; R-323 GAP-1, GAP-4; FR-439; FR-454
         requestId: id(72),
         sessionId: id(9),
         requestedBy: 'student',
+        reason: MOVE_REQUEST_NO_REASON_TEXT,
         status: 'pending',
         createdAt: '2026-11-10T09:00:00.000Z',
         requested: {
@@ -643,6 +645,7 @@ describe('sessions.monitor.get (T024, FR-479; R-323 GAP-1, GAP-4; FR-439; FR-454
         requestId: id(69),
         sessionId: id(3),
         requestedBy: 'teacher',
+        reason: MOVE_REQUEST_NO_REASON_TEXT,
         status: 'withdrawn',
         createdAt: '2026-11-07T08:00:00.000Z',
         withdrawnAt: '2026-11-07T09:00:00.000Z',

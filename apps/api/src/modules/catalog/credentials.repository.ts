@@ -86,6 +86,11 @@ export interface IjazahRecordRow {
   readonly listedRiwaya: CredentialRow['listedRiwaya'];
 }
 
+/**
+ * Every ijazah a teacher holds, any status, oldest first: ADMIN-ONLY. Its one caller outside the
+ * specs is the administrator's user record (verification's `users.get` through user-directory);
+ * a rejected or revoked ijazah is not for a student or a teacher's own screen.
+ */
 export async function teacherIjazahsOf(
   tx: Pick<Transaction, 'teacherCredential'>,
   teacherUserId: string,

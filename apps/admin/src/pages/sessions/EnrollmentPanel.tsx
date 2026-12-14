@@ -34,8 +34,8 @@
 //   move request of its sessions, «طلبات النقل», newest first as the server answered it: its
 //   session's number and sender, its old time (its session's) and its new time in the time's own
 //   zone with the panel's (none until the student picks one on accepting the teacher's), its
-//   outcome, when it was sent and answered, its reason only when one was sent; and the counts each
-//   party sent on this enrollment.
+//   outcome, when it was sent and answered, its reason (the server's fixed text when none was
+//   sent); and the counts each party sent on this enrollment.
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
@@ -447,14 +447,11 @@ function MoveRequests({
                             </span>
                           ),
                       },
-                      ...(request.reason === undefined
-                        ? []
-                        : [
-                            {
-                              label: t('admin.sessions.detail.moves.reason'),
-                              value: <UserText>{request.reason}</UserText>,
-                            },
-                          ]),
+                      // 004:T090: always one, the server's fixed text when none was sent.
+                      {
+                        label: t('admin.sessions.detail.moves.reason'),
+                        value: <UserText>{request.reason}</UserText>,
+                      },
                     ]}
                   />
                   <span className="text-caption tone-muted">

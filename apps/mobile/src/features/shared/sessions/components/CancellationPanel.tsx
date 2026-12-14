@@ -17,7 +17,12 @@
 // request is shown expired from its lapse by the phone's clock (T065); an answered one says its answer,
 // a declined one telling its requester who declined. Refusals in the screen's words or through
 // `genericErrorKey` (`cancellationRefusal`); a time no longer free drops the pick.
-import type { MakeupOption, MeOutput, SessionsGetOutput } from '@ijazah/contracts';
+import {
+  type MakeupOption,
+  type MeOutput,
+  MOVE_REQUEST_NO_REASON_TEXT,
+  type SessionsGetOutput,
+} from '@ijazah/contracts';
 import * as Crypto from 'expo-crypto';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -193,7 +198,8 @@ function RequestState({
             )
           : t('session.cancellation.pending.theirs', { name: requester })}
       </Text>
-      {cancellation.reason === undefined ? null : (
+      {/* 004:T090: the server's fixed text for a request sent with no reason draws no line. */}
+      {cancellation.reason === MOVE_REQUEST_NO_REASON_TEXT ? null : (
         <Text tone="muted">
           {t('session.cancellation.reason', { reason: cancellation.reason })}
         </Text>

@@ -20,7 +20,7 @@
 import { randomUUID } from 'node:crypto';
 import { Writable } from 'node:stream';
 
-import type { SessionsGetOutput } from '@ijazah/contracts';
+import { MOVE_REQUEST_NO_REASON_TEXT, type SessionsGetOutput } from '@ijazah/contracts';
 import { addMinutes, addSeconds } from '@ijazah/time';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -597,8 +597,9 @@ describe('sessions.get: the cancellation request (T021)', () => {
   });
 
   // 004:T090 (SRS DEC-132; FR-495 as amended): the new time («القديم ← الجديد») and the lapse at the
-  // earlier of the two times less the notice; no reason when none was sent.
-  it('answers the new time, its lapse 12 hours before an earlier one, and no reason when none was sent', async () => {
+  // earlier of the two times less the notice; the fixed reason text when none was sent (the owner's (أ)
+  // of 12/14, R-API-9).
+  it('answers the new time, its lapse 12 hours before an earlier one, and the fixed reason when none was sent', async () => {
     cancellations.set(
       SESSION,
       pending({
@@ -616,6 +617,7 @@ describe('sessions.get: the cancellation request (T021)', () => {
     expect(seen.cancellation).toEqual({
       requestId: REQUEST,
       requestedByMe: false,
+      reason: MOVE_REQUEST_NO_REASON_TEXT,
       status: 'pending',
       expiresAt: '2026-11-07T03:00:00.000Z',
       requested: {
@@ -625,7 +627,6 @@ describe('sessions.get: the cancellation request (T021)', () => {
         startsAt: '2026-11-07T15:00:00.000Z',
       },
     });
-    expect('reason' in (seen.cancellation ?? {})).toBe(false);
   });
 
   // PR #131's review, round 1, nit 2: the answer reads the request at the database's clock, as the

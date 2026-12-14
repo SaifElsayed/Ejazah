@@ -3,8 +3,9 @@
 // enrollment's record lists every move request («طلبات النقل») from `sessions.monitor.get`'s
 // `cancellationRequests`, each with its session's number, its sender, its old time (its session's)
 // and its new time in the time's own zone with the panel's beside it (none until one is chosen),
-// its outcome, when it was sent and answered, and its reason only when one was sent; and the counts
-// each party sent on this enrollment. None, and it says so.
+// its outcome, when it was sent and answered, and its reason (the server's fixed MSA text when none
+// was sent, the owner's (أ) of 12/14); and the counts each party sent on this enrollment. None, and it says so.
+import { MOVE_REQUEST_NO_REASON_TEXT } from '@ijazah/contracts';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -60,6 +61,7 @@ const MOVES = [
     requestId: id('71'),
     sessionId: S2,
     requestedBy: 'teacher',
+    reason: MOVE_REQUEST_NO_REASON_TEXT,
     status: 'pending',
     createdAt: '2026-11-15T08:00:00.000Z',
   },
@@ -153,7 +155,7 @@ async function movesOf(t: Translate = ar) {
 }
 
 describe('the move requests on the enrollment’s record (004:T090)', () => {
-  it('lists each with its session, sender, old and new times, outcome, dates, and a reason only when sent', async () => {
+  it('lists each with its session, sender, old and new times, outcome, dates, and its reason, the fixed text when none was sent', async () => {
     requests = MOVES;
     await inBothLocales(
       () => open(),
@@ -182,7 +184,7 @@ describe('the move requests on the enrollment’s record (004:T090)', () => {
         );
         expect(pending.getByText(t('admin.sessions.detail.moves.status.pending'))).toBeTruthy();
         expect(pending.getByText(t('admin.sessions.detail.moves.newNone'))).toBeTruthy();
-        expect(pending.queryByText(t('admin.sessions.detail.moves.reason'))).toBeNull();
+        expect(pending.getByText(MOVE_REQUEST_NO_REASON_TEXT)).toBeTruthy();
         expect(
           moves.getByText(t('admin.sessions.detail.moves.counts', { student: 1, teacher: 1 })),
         ).toBeTruthy();

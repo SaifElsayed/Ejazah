@@ -52,6 +52,7 @@ describe('sessions.moveRequests (004:T090, B1 (a1))', () => {
         requestId: REQUEST,
         sessionId: REQUEST,
         requestedBy: 'student',
+        reason: 'سفر',
         status: 'withdrawn',
         createdAt: '2026-12-14T10:00:00.000Z',
         withdrawnAt: '2026-12-14T11:00:00.000Z',

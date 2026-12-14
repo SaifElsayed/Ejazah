@@ -18,6 +18,7 @@ import type {
   SessionsCancellationMoveOptionsOutput,
   SessionsGetOutput,
 } from '@ijazah/contracts';
+import { MOVE_REQUEST_NO_REASON_TEXT } from '@ijazah/contracts';
 import { cityOf } from '@ijazah/time/cities';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -78,6 +79,7 @@ function pending(of: Partial<Cancellation> = {}): Cancellation {
   return {
     requestId: REQUEST_ID,
     requestedByMe: false,
+    reason: MOVE_REQUEST_NO_REASON_TEXT,
     status: 'pending',
     expiresAt: LAPSE,
     ...of,
@@ -480,8 +482,12 @@ describe('CancellationPanel: a pending request (T090, FR-458, FR-494)', () => {
     ).toBeTruthy();
   });
 
-  it('shows no reason line when none was sent', async () => {
-    answering(session({ cancellation: pending({ requestedByMe: true }) }));
+  it('shows no reason line when none was sent (the server’s fixed text, 004:T090)', async () => {
+    answering(
+      session({
+        cancellation: pending({ requestedByMe: true, reason: MOVE_REQUEST_NO_REASON_TEXT }),
+      }),
+    );
     await renderIn('rtl', ui('student')());
     expect(screen.queryByText(/^السبب: /u)).toBeNull();
   });

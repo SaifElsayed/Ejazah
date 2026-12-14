@@ -119,6 +119,7 @@ import type {
   SessionsGetOutput,
   SessionsMoveRefusalCause,
 } from '@ijazah/contracts';
+import { MOVE_REQUEST_NO_REASON_TEXT } from '@ijazah/contracts';
 import {
   addDays,
   addMinutes,
@@ -956,7 +957,8 @@ export function requestedViewOf(requested: RequestedTime | null) {
  * reads as `expired` from its lapse (004:T090: `noticeHours` before the earlier of the session's and
  * the new time) and once the session is no longer `scheduled` (follow-up 3 of PR #126's review:
  * «shown as over»); its expiry is the lapse, the answer's deadline («ردّ قبل …»). 004:T090: the new
- * time once chosen («القديم ← الجديد»), the reason only when one was sent.
+ * time once chosen («القديم ← الجديد»), the reason always (`MOVE_REQUEST_NO_REASON_TEXT` when none
+ * was sent, the owner's (أ) of 12/14).
  */
 export function cancellationViewOf(
   request: CancellationRequestRow,
@@ -974,7 +976,7 @@ export function cancellationViewOf(
   return {
     requestId: request.id,
     requestedByMe: request.requestedByUserId === viewerId,
-    ...(request.reason === null ? {} : { reason: request.reason }),
+    reason: request.reason ?? MOVE_REQUEST_NO_REASON_TEXT,
     // 004:T090 (B1 (a1)): an administrator's withdrawal reads to the parties as over.
     status:
       request.status === 'withdrawn' || (request.status === 'pending' && over)

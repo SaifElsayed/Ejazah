@@ -38,6 +38,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { MOVE_REQUEST_NO_REASON_TEXT } from '../../packages/contracts/src/index.js';
 import { addHours, addMinutes, addSeconds } from '../../packages/time/src/index.js';
 import {
   createEnrollmentSide,
@@ -345,6 +346,7 @@ describe('a request and its answer (FR-456, FR-457, FR-458, FR-495)', () => {
     expect(seen.cancellation).toEqual({
       requestId,
       requestedByMe: true,
+      reason: MOVE_REQUEST_NO_REASON_TEXT,
       status: 'accepted',
       expiresAt: lapseOf(w.startsAt, pick.startsAt).toISOString(),
       requested: {
