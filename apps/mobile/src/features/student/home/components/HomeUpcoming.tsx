@@ -2,6 +2,8 @@
 // hero as the server answers them (at most `UPCOMING_ON_HOME`), the nearest first, each with its time
 // in the student's zone and the teacher's (FR-494), opening its enrollment; no «عرض الكل», hidden when
 // none.
+// R3 integration, the owner's six subject-name lines (a) (003:T135, FR-358 as amended): the package
+// is named «إجازة برواية …» on the ijazah track when it names an ijazah of the list, else by its track.
 import type { StudentHomeSession } from '@ijazah/contracts';
 import { router } from 'expo-router';
 import { View } from 'react-native';
@@ -11,7 +13,7 @@ import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { UPCOMING_ON_HOME } from '../../../../lib/display-counts';
 import { usePartyName } from '../../../../lib/party';
-import { TRACK_LABEL } from '../../discovery/tracks';
+import { usePackageName } from '../../../shared/packages';
 import { ENROLLMENT_ROUTE } from '../../enrollments/api';
 import { SessionWhen } from '../../enrollments/components/SessionWhen';
 
@@ -25,6 +27,7 @@ export function HomeUpcoming({
 }) {
   const t = useT();
   const partyName = usePartyName();
+  const packageName = usePackageName();
   if (sessions.length === 0) return null;
   return (
     <Section title={t('student.home.upcoming.title')}>
@@ -37,7 +40,7 @@ export function HomeUpcoming({
                 <Text weight="medium">
                   {t('student.home.hero.with', {
                     teacher: partyName(session.teacher, 'teacher'),
-                    track: t(TRACK_LABEL[session.summary.track]),
+                    track: packageName(session.summary),
                   })}
                 </Text>
                 <SessionWhen session={session} zone={zone} />

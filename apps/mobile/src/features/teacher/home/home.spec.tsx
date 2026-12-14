@@ -212,11 +212,18 @@ const ar = (key: MessageKey, values?: Record<string, string | number>) =>
   translate('ar', key, values);
 const city = (direction: Direction, zone = CAIRO) => cityOf(zone, localeOf(direction)) ?? zone;
 const track = (direction: Direction) => said(direction, 'common.track.recitation');
+/** The owner's six subject-name lines (a), 003:T135: a row names its package by the track. */
+const rowTrack = (direction: Direction) => said(direction, 'student.discovery.tabs.recitation');
 const rowLine = (direction: Direction, of: TeacherTodaySession) =>
   said(direction, 'teacher.today.rowLine', {
-    track: track(direction),
+    track: rowTrack(direction),
     minutes: of.summary.sessionDurationMinutes,
   });
+const HAFS = {
+  id: '0193a6f0-0000-7000-8000-0000000000f1',
+  nameAr: 'حفص عن عاصم',
+  nameEn: 'Hafs from Asim',
+};
 const greeting = (direction: Direction, me: MeOutput) =>
   said(direction, 'teacher.today.greeting', { gender: me.gender, name: me.displayName });
 const when = (direction: Direction, instant: string) =>
@@ -335,6 +342,30 @@ describe('TeacherHome (003:T139; FR-391, FR-415)', () => {
     await inBothDirections(home, async (_rendered, direction) => {
       expect(await screen.findByText(said(direction, 'common.party.deletedStudent'))).toBeTruthy();
       expect(screen.getByText(rowLine(direction, deleted))).toBeTruthy();
+    });
+  });
+
+  // R3 integration, the owner's six subject-name lines (a) (003:T135, FR-358 as amended): a row of
+  // the day names an ijazah-track package «إجازة برواية …» by its riwaya of the list, never its subject.
+  it('names a row’s ijazah-track package «إجازة برواية …», never its subject', async () => {
+    const other = later(1, 14);
+    const ijazah: TeacherTodaySession = {
+      ...other,
+      summary: { ...other.summary, track: 'ijazah_track', riwaya: HAFS },
+    };
+    today().mockResolvedValue(day([NEXT, ijazah], { hero: HERO }));
+    await inBothDirections(home, async (_rendered, direction) => {
+      expect(await screen.findByText(ijazah.student.displayName)).toBeTruthy();
+      expect(
+        screen.getByText(
+          said(direction, 'teacher.today.rowLine', {
+            track: said(direction, 'common.format.ijazahIn', {
+              riwaya: direction === 'rtl' ? HAFS.nameAr : HAFS.nameEn,
+            }),
+            minutes: ijazah.summary.sessionDurationMinutes,
+          }),
+        ),
+      ).toBeTruthy();
     });
   });
 

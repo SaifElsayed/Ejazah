@@ -14,7 +14,7 @@ import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
 import { formatPounds } from '../../../../lib/formatters';
 import { ProgrammePackage } from '../../programme';
-import { usePackageName } from '../riwaya';
+import { usePackageName } from '../../../shared/packages';
 import { TRACK_LABEL } from '../tracks';
 
 export function ProfilePackage({

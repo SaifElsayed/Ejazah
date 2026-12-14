@@ -17,7 +17,7 @@ import { Avatar, Badge, Card, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
 import { formatPounds, useFormatters } from '../../../../lib/formatters';
-import { useRiwayaName } from '../riwaya';
+import { useRiwayaName } from '../../../shared/packages';
 import { TAB_LABEL } from '../tracks';
 
 /** The name, its first `marked` characters in the primary colour (FR-333). */

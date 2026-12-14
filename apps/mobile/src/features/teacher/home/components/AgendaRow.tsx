@@ -6,6 +6,8 @@
 // 003:T139 (FR-391; the notes items 50ح, 55; Q2 (a)): the start in a time box at 15 (`hero-time`), and
 // «{المسار} · {المدة} د», never the stored sequence number; a session of another day («مواعيدك
 // القادمة») says its day too.
+// R3 integration, the owner's six subject-name lines (a) (003:T135, FR-358 as amended): the package
+// «إجازة برواية …» on the ijazah track when it names an ijazah of the list, else its track.
 import type { TeacherTodaySession } from '@ijazah/contracts';
 import { View } from 'react-native';
 
@@ -14,9 +16,9 @@ import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useFormatters } from '../../../../lib/formatters';
 import { usePartyName } from '../../../../lib/party';
+import { usePackageName } from '../../../shared/packages';
 import { PostponementLine } from '../../../shared/postponement';
 import { openEnrollment, SessionStatusBadge, useInViewerZone } from '../../students';
-import { TRACK_LABEL } from '../api';
 
 export function AgendaRow({
   session,
@@ -33,6 +35,7 @@ export function AgendaRow({
   const format = useFormatters();
   const partyName = usePartyName();
   const inViewerZone = useInViewerZone();
+  const packageName = usePackageName();
   const elsewhere = inViewerZone(session.startsAt, session.timezone, viewerZone);
   return (
     <ListRow
@@ -51,7 +54,7 @@ export function AgendaRow({
           ) : null}
           <Text variant="caption" tone="muted">
             {t('teacher.today.rowLine', {
-              track: t(TRACK_LABEL[session.summary.track]),
+              track: packageName(session.summary),
               minutes: session.summary.sessionDurationMinutes,
             })}
           </Text>

@@ -334,6 +334,28 @@ describe('CredentialNeedsDocument', () => {
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('back'));
   });
 
+  // R3 integration, the owner's «Approve all six» item 5 (002:T209, FR-153 as amended): the request
+  // names the ijazah «إجازة برواية …» by its riwaya of the list, its file the same way, never the subject.
+  it('names the asked ijazah and its file by the riwaya of the list, never its subject', async () => {
+    mockParams = { id: waiting.credentialId };
+    mockApi.api.teacher.credentials.list.query.mockResolvedValue([
+      approved,
+      { ...waiting, listedRiwaya: listed(HAFS) },
+    ]);
+    await inBothDirections(
+      withQueries(() => <CredentialNeedsDocument />),
+      async (_rendered, direction) => {
+        expect(
+          await screen.findByText(
+            said(direction, 'teacher.credentials.fileName', { subject: named(direction, HAFS) }),
+          ),
+        ).toBeTruthy();
+        expect(screen.queryByText(new RegExp(named(direction, QIRAAT)))).toBeNull();
+        expect(screen.getByText(byRiwaya(direction, HAFS))).toBeTruthy();
+      },
+    );
+  });
+
   // 002:T154: an id the teacher's list does not hold (an old link) is said, never a skeleton forever.
   it('says the credential could not be read when the list does not hold it, and reads it again', async () => {
     mockParams = { id: '0193a6f0-0000-7000-8000-0000000000ff' };

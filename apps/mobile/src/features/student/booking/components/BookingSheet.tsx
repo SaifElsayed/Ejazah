@@ -80,8 +80,8 @@ import { useMe } from '../../../../lib/account';
 import { errorCodeOf, errorDetailsOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { useFormatters, weekdayIn } from '../../../../lib/formatters';
-import { useSubjectName } from '../../../../lib/subjects';
 import { zonesShown } from '../../../shared/room/components/ZoneLines';
+import { usePackageName } from '../../../shared/packages';
 import { NotLoaded } from '../../../shared/states';
 import { quotedOf } from '../../checkout/api';
 import { usePublicConfig } from '../../checkout/outcome-api';
@@ -600,7 +600,11 @@ function FreeLines({
   return null;
 }
 
-/** «{subject} · N × M دقيقة · بتوقيت {city}» with the track's badge, in the teacher's city (D5). */
+/**
+ * «{package} · N × M دقيقة · بتوقيت {city}» with the track's badge, in the teacher's city (D5). The
+ * package is named «إجازة برواية …» or by its track, never by its subject (003:T135, FR-358 as
+ * amended; the owner's six subject-name lines (a), R3 integration).
+ */
 function PackageLine({
   item,
   teacherZone,
@@ -610,7 +614,8 @@ function PackageLine({
 }) {
   const t = useT();
   const locale = useLocale();
-  const nameOf = useSubjectName();
+  const packageName = usePackageName();
+  const name = packageName({ track: item.track, riwaya: item.ijazah?.riwaya });
   const city = cityOf(teacherZone, locale) ?? teacherZone;
   return (
     <View
@@ -623,9 +628,9 @@ function PackageLine({
     >
       <Text variant="callout">
         {item.isProgramme === true
-          ? t('programme.student.booking.packageLine', { subject: nameOf(item.subject), city })
+          ? t('programme.student.booking.packageLine', { subject: name, city })
           : t('student.booking.packageLine', {
-              subject: nameOf(item.subject),
+              subject: name,
               sessions: item.sessionCount,
               minutes: item.sessionDurationMinutes,
               city,

@@ -1995,6 +1995,7 @@
         "heading": "طلب المشرف ملفًا آخر",
         "resubmit": "إعادة إرسال الطلب",
         "title": "طلب الانضمام",
+        "uploadIjazah": "رفع إجازة برواية {riwaya}",
         "uploadTitle": "ارفع المطلوب"
       },
       "rejected": {
@@ -2014,7 +2015,7 @@
           "decision": "القرار",
           "review": "مراجعة الوثائق والإجازات",
           "submitted": "أُرسل الطلب",
-          "submittedMeta": "{date} · {count, plural, one {مادة واحدة} two {مادتان} few {# مواد} many {# مادة} other {# مادة}}"
+          "submittedMeta": "{date} · {count, plural, one {إجازة واحدة} two {إجازتان} few {# إجازات} many {# إجازة} other {# إجازة}}"
         },
         "title": "طلب الانضمام"
       },

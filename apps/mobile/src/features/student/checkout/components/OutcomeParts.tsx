@@ -10,7 +10,7 @@ import { View } from 'react-native';
 import { Badge, Skeleton, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
-import { usePackageName } from '../../discovery/riwaya';
+import { usePackageName } from '../../../shared/packages';
 import { StackScreen } from '../../../shared/screen';
 import { NotLoaded } from '../../../shared/states';
 import { type CheckoutOutcome, outcomeRoute } from '../outcome';

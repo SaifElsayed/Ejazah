@@ -162,10 +162,20 @@ const at = (direction: Direction, instant: string) =>
     date: formatWeekdayDate(instant, STUDENT_ZONE, localeOf(direction)),
     time: formatTime(instant, STUDENT_ZONE, localeOf(direction)),
   });
+// The owner's six subject-name lines (a), 003:T135: the package named by its track, «مسار الإجازة».
 const withTeacher = (direction: Direction) =>
   said(direction, 'student.home.hero.with', {
     teacher: TEACHER,
-    track: said(direction, 'common.track.ijazahTrack'),
+    track: said(direction, 'student.discovery.tabs.ijazahTrack'),
+  });
+const HAFS = {
+  id: '0193a6f0-0000-7000-8000-0000000000f1',
+  nameAr: 'حفص عن عاصم',
+  nameEn: 'Hafs from Asim',
+};
+const inHafs = (direction: Direction) =>
+  said(direction, 'common.format.ijazahIn', {
+    riwaya: direction === 'rtl' ? HAFS.nameAr : HAFS.nameEn,
   });
 
 let queries: QueryClient;
@@ -327,6 +337,36 @@ describe('Main (003:T137)', () => {
     expect(mockPush).toHaveBeenLastCalledWith({
       pathname: '/(student)/enrollments/[id]',
       params: { id: E2 },
+    });
+  });
+
+  // R3 integration, the owner's six subject-name lines (a) (003:T135, FR-358 as amended): the hero,
+  // «مواعيدك القادمة» and «مطلوب منك» name an ijazah-track package «إجازة برواية …», never its subject.
+  it('names an ijazah-track package «إجازة برواية …» on the hero, the upcoming and the rows', async () => {
+    jest.useFakeTimers({ now: new Date('2026-11-24T09:00:00Z') });
+    const named = { ...summary, riwaya: HAFS };
+    answer(
+      home({
+        hero: { ...hero, summary: named },
+        upcoming: upcoming.map((session) => ({ ...session, summary: named })),
+        required: [{ kind: 'pay_offer', enrollmentId: E2, teacher, summary: named, dueAt: PAY_BY }],
+      }),
+    );
+    await inBothDirections(within(<Main />), async (_rendered, direction) => {
+      const line = said(direction, 'student.home.hero.with', {
+        teacher: TEACHER,
+        track: inHafs(direction),
+      });
+      // The hero's line and the three upcoming rows'.
+      expect(await screen.findAllByText(line)).toHaveLength(4);
+      expect(
+        screen.getByText(
+          said(direction, 'student.home.required.package', {
+            track: inHafs(direction),
+            teacher: TEACHER,
+          }),
+        ),
+      ).toBeTruthy();
     });
   });
 

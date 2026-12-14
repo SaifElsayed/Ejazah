@@ -10,7 +10,7 @@ import { View } from 'react-native';
 import { Badge, type SummaryProps, Summary, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
-import { usePackageName } from '../../discovery/riwaya';
+import { usePackageName } from '../../../shared/packages';
 import { useFormatters } from '../../../../lib/formatters';
 
 const TRACK_LABEL: Readonly<Record<PackageTrack, MessageKey>> = {

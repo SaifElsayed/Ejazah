@@ -44,6 +44,8 @@
 // كل أسبوع» above the weekly times. 003:T138 (SRS DEC-132; FR-418): the postpone entry
 // (`PostponePanel`) under the two buttons, only while its switch is on (`usePostponementOn`); a
 // postponed session keeps its line whatever the switch says.
+// R3 integration, the owner's six subject-name lines (a) (003:T135, FR-358 as amended): the package
+// is named «إجازة برواية …» on the ijazah track when it names an ijazah of the list, else by its track.
 // `TeacherEnrollmentSessions` is «كل الحلقات», the teacher's page new, and with a `session`, a past
 // session that took place.
 import type { ListedSession, TeacherStudentsGetOutput } from '@ijazah/contracts';
@@ -58,7 +60,6 @@ import { useMe } from '../../../../lib/account';
 import { useFormatters, weekdayIn } from '../../../../lib/formatters';
 import { useOnline } from '../../../../lib/online';
 import { avatarNameOf, usePartyName } from '../../../../lib/party';
-import { useSubjectName } from '../../../../lib/subjects';
 import { chatReachable } from '../../../shared/chat';
 import {
   AllSessions,
@@ -67,6 +68,7 @@ import {
   PastSession,
   UpcomingSessions,
 } from '../../../shared/enrollment-details';
+import { usePackageName } from '../../../shared/packages';
 import { PostponementLine, PostponePanel, usePostponementOn } from '../../../shared/postponement';
 import { ZoneLines } from '../../../shared/room/components/ZoneLines';
 import { StackScreen } from '../../../shared/screen';
@@ -127,7 +129,7 @@ export const TEACHER_SESSIONS_ROUTE = '/(teacher)/students/[enrollmentId]/sessio
 
 function EnrollmentBody({ enrollment }: { readonly enrollment: TeacherStudentsGetOutput }) {
   const t = useT();
-  const nameOf = useSubjectName();
+  const packageName = usePackageName();
   const partyName = usePartyName();
   const zone = useMe().data?.timezone ?? enrollment.sessions[0]?.timezone ?? 'UTC';
   const subscribed = enrollment.programme !== undefined && enrollment.status === 'confirmed';
@@ -146,7 +148,7 @@ function EnrollmentBody({ enrollment }: { readonly enrollment: TeacherStudentsGe
             <Text variant="headline">{partyName(enrollment.student, 'student')}</Text>
             <Text variant="caption" tone="muted">
               {t('common.package.full', {
-                subject: nameOf(enrollment.summary.subject),
+                subject: packageName(enrollment.summary),
                 sessions: enrollment.summary.sessionCount,
                 minutes: enrollment.summary.sessionDurationMinutes,
               })}

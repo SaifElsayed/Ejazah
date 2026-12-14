@@ -436,6 +436,11 @@ describe('ApplicationStatus (FR-152)', () => {
         expect(
           screen.getByText(said(direction, 'teacher.application.status.timeline.call')),
         ).toBeTruthy();
+        // R3 integration, the owner's «Approve all six» item 5 (002:T209): the count is of the
+        // ijazahs sent, never of subjects.
+        // The English count is isolated (U+2068 2 U+2069) before the word.
+        const counted = direction === 'rtl' ? /· إجازتان$/ : /2\u2069 ijazahs$/;
+        expect(screen.getByText(counted)).toBeTruthy();
       },
     );
   });
@@ -643,6 +648,35 @@ describe('ApplicationMoreInfo (FR-152)', () => {
             }),
           ),
         ).toBeNull();
+      },
+    );
+  });
+
+  // R3 integration, the owner's «Approve all six» item 5 (002:T209, FR-153 as amended): an asked
+  // ijazah is named by its riwaya of the list, «رفع إجازة برواية …», never by its subject.
+  it('names an asked ijazah by its riwaya of the list, never its subject', async () => {
+    mockApi.api.teacher.credentials.list.query.mockResolvedValue([
+      { ...waiting, listedRiwaya: { id: HAFS.id, nameAr: HAFS.nameAr, nameEn: HAFS.nameEn } },
+      fine,
+    ]);
+    await inBothDirections(
+      withQueries(() => <ApplicationMoreInfo />),
+      async (_rendered, direction) => {
+        expect(await screen.findByText('نحتاج نسخة أوضح من إجازة الحفظ')).toBeTruthy();
+        expect(
+          screen.queryByText(
+            said(direction, 'teacher.application.ijazahs.upload', {
+              subject: direction === 'rtl' ? QURAN.nameAr : QURAN.nameEn,
+            }),
+          ),
+        ).toBeNull();
+        expect(
+          screen.getByText(
+            said(direction, 'teacher.application.moreInfo.uploadIjazah', {
+              riwaya: direction === 'rtl' ? HAFS.nameAr : HAFS.nameEn,
+            }),
+          ),
+        ).toBeTruthy();
       },
     );
   });

@@ -1995,6 +1995,7 @@
         "heading": "The reviewer asked for another file",
         "resubmit": "Resubmit the application",
         "title": "Application",
+        "uploadIjazah": "Upload the ijazah in the {riwaya} riwaya",
         "uploadTitle": "Upload what was asked for"
       },
       "rejected": {
@@ -2014,7 +2015,7 @@
           "decision": "Decision",
           "review": "Review of documents and ijazahs",
           "submitted": "Application submitted",
-          "submittedMeta": "{date} · {count, plural, one {# subject} other {# subjects}}"
+          "submittedMeta": "{date} · {count, plural, one {# ijazah} other {# ijazahs}}"
         },
         "title": "Application"
       },

@@ -2,7 +2,7 @@
 // in force, each removing its own filter, and «مسح الكل» removing them all. 003:T135: the riwaya of
 // the list alone, named in the app's language.
 import { FilterChips } from '../../../../design/primitives';
-import { useRiwayaName } from '../riwaya';
+import { useRiwayaName } from '../../../shared/packages';
 import { type DiscoveryFilters, NO_FILTERS, withFilter } from '../state';
 
 export function DiscoveryFiltered({

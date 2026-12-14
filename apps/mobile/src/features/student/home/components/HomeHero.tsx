@@ -5,6 +5,8 @@
 // the stored sequence number). Tapping it opens the session; at join time it carries the soft green
 // shadow (`shadow.speaking`) and «دخول الحلقة», which opens the room. When the session ends the home
 // reads again, so the hero turns to the next.
+// R3 integration, the owner's six subject-name lines (a) (003:T135, FR-358 as amended): the package
+// is named «إجازة برواية …» on the ijazah track when it names an ijazah of the list, else by its track.
 import type { StudentHomeHero } from '@ijazah/contracts';
 import { router } from 'expo-router';
 import { useEffect } from 'react';
@@ -18,8 +20,8 @@ import { useT } from '../../../../i18n';
 import { useFormatters } from '../../../../lib/formatters';
 import { usePartyName } from '../../../../lib/party';
 import { enrollmentProgress } from '../../../shared/enrollment-details';
+import { usePackageName } from '../../../shared/packages';
 import { useJoinWindow } from '../../../shared/room/join-window';
-import { TRACK_LABEL } from '../../discovery/tracks';
 import { SessionWhen } from '../../enrollments/components/SessionWhen';
 import { STUDENT_PRE_SESSION_ROUTE, STUDENT_ROOM_ROUTE } from '../../sessions/api';
 
@@ -37,6 +39,7 @@ export function HomeHero({
   const t = useT();
   const format = useFormatters();
   const partyName = usePartyName();
+  const packageName = usePackageName();
   const { color } = useTheme();
   const window = useJoinWindow(hero.join);
   useEffect(() => {
@@ -67,7 +70,7 @@ export function HomeHero({
         <Text variant="card-body">
           {t('student.home.hero.with', {
             teacher: partyName(hero.teacher, 'teacher'),
-            track: t(TRACK_LABEL[hero.summary.track]),
+            track: packageName(hero.summary),
           })}
         </Text>
         {progress === null ? null : (

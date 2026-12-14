@@ -9,6 +9,8 @@
 // 006:T050's R2 frame «حجز حلقة التقييم مجانًا» (`sfree`; the owner's «موافق» on the second review,
 // 2026-12-13): the fee as «رسوم التقييم: {المبلغ}», and «مجانًا» beside it while the free assessment is
 // open, in place of the badge.
+// R3 integration, the owner's six subject-name lines (a) (003:T135, FR-358 as amended): the package
+// is named «إجازة برواية …» on the ijazah track when it names an ijazah of the list, else by its track.
 import type { DiscoveryProgrammePackage } from '@ijazah/contracts';
 import { piasters } from '@ijazah/money';
 import { View } from 'react-native';
@@ -17,7 +19,7 @@ import { Badge, Card, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
 import { formatPounds } from '../../../../lib/formatters';
-import { useSubjectName } from '../../../../lib/subjects';
+import { usePackageName } from '../../../shared/packages';
 import { useFreeStatus } from '../../booking/api';
 import { TRACK_LABEL } from '../../discovery/tracks';
 
@@ -32,7 +34,7 @@ export function ProgrammePackage({
 }) {
   const t = useT();
   const locale = useLocale();
-  const nameOf = useSubjectName();
+  const packageName = usePackageName();
   const pounds = (amount: number) => formatPounds(piasters(amount), locale);
   const again = item.bookAgainOpen === true;
   const free = useFreeStatus(item.track, !again).data?.state === 'available';
@@ -47,7 +49,7 @@ export function ProgrammePackage({
         }}
       >
         <Text variant="body" weight="bold">
-          {nameOf(item.subject)}
+          {packageName({ track: item.track, riwaya: item.ijazah?.riwaya })}
         </Text>
         <Badge
           label={t(TRACK_LABEL[item.track])}

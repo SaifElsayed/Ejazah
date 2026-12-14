@@ -14,7 +14,7 @@ import { useT } from '../../../../i18n';
 import type { PackageTrack } from '@ijazah/contracts';
 
 import { useDiscoveryFilters } from '../api';
-import { useRiwayaName } from '../riwaya';
+import { useRiwayaName } from '../../../shared/packages';
 import { type DiscoveryFilters, NO_FILTERS, withFilter } from '../state';
 
 /** The sheet's tallest, a fraction of the screen; its groups scroll past it. */

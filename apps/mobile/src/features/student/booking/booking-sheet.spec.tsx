@@ -166,8 +166,9 @@ describe('BookingSheet (FR-350, FR-386)', () => {
       expect(screen.getByText(said(direction, 'student.booking.title'))).toBeTruthy();
       expect(
         screen.getByText(
+          // The owner's six subject-name lines (a), 003:T135: the package by its track.
           said(direction, 'student.booking.packageLine', {
-            subject: direction === 'rtl' ? QURAN.nameAr : QURAN.nameEn,
+            subject: said(direction, 'student.discovery.tabs.recitation'),
             sessions: item.sessionCount,
             minutes: item.sessionDurationMinutes,
             city: cityOf(TEACHER_ZONE, localeOf(direction)) ?? TEACHER_ZONE,
@@ -181,6 +182,42 @@ describe('BookingSheet (FR-350, FR-386)', () => {
       expect(continueButton(direction).props.accessibilityState).toMatchObject({ disabled: true });
     });
     expect(mockApi.api.booking.slots.query).toHaveBeenCalledWith({ packageId: item.packageId });
+  });
+
+  // R3 integration, the owner's six subject-name lines (a) (003:T135, FR-358 as amended).
+  it('names an ijazah-track package «إجازة برواية …» by its riwaya, never its subject', async () => {
+    const hafs = {
+      id: '0193a6f0-0000-7000-8000-0000000000f1',
+      nameAr: 'حفص عن عاصم',
+      nameEn: 'Hafs from Asim',
+    };
+    const named: DiscoveryTeacherPackage = {
+      ...item,
+      track: 'ijazah_track',
+      ijazah: { credentialId: '0193a6f0-0000-7000-8000-0000000000c7', riwaya: hafs },
+    };
+    await inBothDirections(
+      () => (
+        <QueryClientProvider client={queries}>
+          <BookingSheet item={named} onClose={onClose} />
+        </QueryClientProvider>
+      ),
+      async (_rendered, direction) => {
+        expect(await screen.findByText(slotLabel(direction, thursday))).toBeTruthy();
+        expect(
+          screen.getByText(
+            said(direction, 'student.booking.packageLine', {
+              subject: said(direction, 'common.format.ijazahIn', {
+                riwaya: direction === 'rtl' ? hafs.nameAr : hafs.nameEn,
+              }),
+              sessions: item.sessionCount,
+              minutes: item.sessionDurationMinutes,
+              city: cityOf(TEACHER_ZONE, localeOf(direction)) ?? TEACHER_ZONE,
+            }),
+          ),
+        ).toBeTruthy();
+      },
+    );
   });
 
   it("adds each slot as it falls in the student's own zone when it is another (ADR 0009 D5)", async () => {

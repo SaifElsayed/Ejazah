@@ -4,6 +4,8 @@
 // «عرض الكل (n)» opens them all in the same order; hidden when none. A payment or a weekly-time
 // change opens the enrollment, where it is paid or answered; a make-up to pick or a move to answer
 // opens the session.
+// R3 integration, the owner's six subject-name lines (a) (003:T135, FR-358 as amended): the package
+// is named «إجازة برواية …» on the ijazah track when it names an ijazah of the list, else by its track.
 import type { StudentHomeRow, StudentHomeRowKind } from '@ijazah/contracts';
 import { router } from 'expo-router';
 import { useState } from 'react';
@@ -16,7 +18,7 @@ import { type MessageKey, useT } from '../../../../i18n';
 import { NEEDS_YOU_ROWS } from '../../../../lib/display-counts';
 import { useFormatters } from '../../../../lib/formatters';
 import { usePartyName } from '../../../../lib/party';
-import { TRACK_LABEL } from '../../discovery/tracks';
+import { usePackageName } from '../../../shared/packages';
 import { ENROLLMENT_ROUTE } from '../../enrollments/api';
 import { STUDENT_PRE_SESSION_ROUTE } from '../../sessions/api';
 
@@ -103,6 +105,7 @@ function RequiredRows({
   const t = useT();
   const format = useFormatters();
   const partyName = usePartyName();
+  const packageName = usePackageName();
   const when = (instant: string) =>
     t('common.format.dateTime', {
       date: format.weekdayDate(instant, zone),
@@ -115,7 +118,7 @@ function RequiredRows({
         const about =
           row.session === undefined
             ? t('student.home.required.package', {
-                track: t(TRACK_LABEL[row.summary.track]),
+                track: packageName(row.summary),
                 teacher,
               })
             : t(
