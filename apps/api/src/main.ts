@@ -457,6 +457,8 @@ const services = {
     idempotency,
     // 005:T016: the cancellation request and its answer record their push.
     notifications: notificationWriter,
+    // R3 PR #174 r1 (B nit 2): the remedy offer's no-free-time line at the first attempt.
+    log,
   }),
   // `chat.list`, `chat.send` and `chat.attachmentLink` (T037, T038 of specs/004-sessions): the
   // enrollment's parties and status through booking's side (R-301), `chat.send` keyed by the

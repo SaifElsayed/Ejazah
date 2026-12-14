@@ -264,9 +264,14 @@ export interface SessionsDependencies {
   readonly clock?: (tx: Transaction) => Promise<Date>;
   /**
    * T028: the offer an accepted cancellation makes on its transaction;
-   * `createRemedyOffer({ enrollments: enrollmentSide, settings })` unless a spec fakes it.
+   * `createRemedyOffer({ enrollments: enrollmentSide, settings, log })` unless a spec fakes it.
    */
   readonly remedyOffer?: Pick<RemedyOffer, 'offerLocked'>;
+  /**
+   * R3 PR #174 r1 (B nit 2): the process's logger, bound by `main.ts`, so the default offer writes
+   * its no-free-time warn line at the first attempt (`remedy-offer.service.ts`).
+   */
+  readonly log?: Pick<Logger, 'warn'>;
   /** T031: the remedy procedures' store; `remedyStore` unless a spec narrows it. */
   readonly remedyStore?: RemedyStore;
   /**
@@ -364,7 +369,12 @@ export function createSessionsServices({
   disputeView = createDisputeView({ settings }),
   now = () => new Date(),
   clock = clockTimestamp,
-  remedyOffer = createRemedyOffer({ enrollments: enrollmentSide, settings }),
+  log: offerLog,
+  remedyOffer = createRemedyOffer({
+    enrollments: enrollmentSide,
+    settings,
+    ...(offerLog === undefined ? {} : { log: offerLog }),
+  }),
   remedyStore,
   inRoom = inRoomOf,
   postponementStore,
