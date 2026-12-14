@@ -1,43 +1,58 @@
-// T034 (FR-202): the student's home before the first enrollment (`StudentHomeEmpty`), drawn with
-// no data path: the brand, the first step with its three lines, and the way to discovery. The
-// greeting by name and the subject chips are data and arrive with the home in Phase 2. T074: the
-// route hands it the identity request's card, drawn first while the account is under one.
+// T034 (FR-202), 003:T137 (FR-416, new; the notes items 17, 18; Q2 (أ)): the student's home with no
+// enrollment, the first-time home. The greeting and the date; «كيف تبدأ», three grey numbered steps
+// and no button, their teacher named by the student's own gender; «ابدأ باختيار مسارك», two rows with
+// no icons, each opening Explore on its track; «معلمون متاحون هذا الأسبوع» from `available`, hidden
+// when none. Drawn from what it is handed, with no read of its own. T074: the route's notice (the
+// identity request's card) is drawn first.
+import type { DiscoveryAvailableTeacher, Gender, PackageTrack } from '@ijazah/contracts';
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
-import { AppHeader, Button, Card, Text } from '../../../../design/primitives';
+import { List, ListRow, Section, Text } from '../../../../design/primitives';
 import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
 import { useFormatters } from '../../../../lib/formatters';
 import { TabScreen } from '../../../shared/screen';
+import { TRACK_LABEL } from '../../discovery/tracks';
+import { DISCOVERY_ROUTE } from '../api';
+import { AvailableTeachers } from '../components/AvailableTeachers';
+import { HomeGreeting } from '../components/HomeGreeting';
 
 const STEPS: readonly MessageKey[] = [
-  'student.home.empty.step1',
-  'student.home.empty.step2',
-  'student.home.empty.step3',
+  'student.home.start.step1',
+  'student.home.start.step2',
+  'student.home.start.step3',
 ];
 
-export function StudentHomeEmpty({ notice }: { readonly notice?: ReactNode }) {
+/** The tracks in the order the rows show them: the ijazah's first. */
+const START_TRACKS: readonly PackageTrack[] = ['ijazah_track', 'recitation'];
+
+export function StudentHomeEmpty({
+  student,
+  available,
+  notice,
+}: {
+  readonly student: { readonly name: string; readonly gender: Gender; readonly zone: string };
+  /** «معلمون متاحون هذا الأسبوع», as `discovery.available` answers it; hidden while none. */
+  readonly available?: readonly DiscoveryAvailableTeacher[];
+  readonly notice?: ReactNode;
+}) {
   const t = useT();
   const format = useFormatters();
   const { color } = useTheme();
   return (
-    <TabScreen header={<AppHeader brand />}>
+    <TabScreen header={null}>
       {notice}
-      <Card variant="hero">
-        <Text variant="callout" tone="muted">
-          {t('student.home.empty.kicker')}
-        </Text>
-        <Text variant="title-2">{t('student.home.empty.title')}</Text>
-        <View style={{ gap: tokens.space['2'] }}>
+      <HomeGreeting name={student.name} zone={student.zone} />
+      <Section title={t('student.home.start.title')}>
+        <View style={{ gap: tokens.space['3'] }}>
           {STEPS.map((step, index) => (
             <View
               key={step}
               style={{ flexDirection: 'row', alignItems: 'center', gap: tokens.space['3'] }}
             >
-              {/* The first step is the one to take (`.timeline__marker--done`), the rest wait. */}
               <View
                 style={{
                   width: tokens.media.xs,
@@ -46,26 +61,33 @@ export function StudentHomeEmpty({ notice }: { readonly notice?: ReactNode }) {
                   justifyContent: 'center',
                   borderRadius: tokens.radius.full,
                   borderWidth: tokens.borderWidth.hairline,
-                  borderColor: index === 0 ? color.primary : color['border-strong'],
-                  backgroundColor: index === 0 ? color.primary : color.bg,
+                  borderColor: color['border-strong'],
+                  backgroundColor: color.bg,
                 }}
               >
-                <Text variant="caption" weight="bold" tone={index === 0 ? 'on-primary' : 'muted'}>
+                <Text variant="caption" weight="bold" tone="muted">
                   {format.number(index + 1)}
                 </Text>
               </View>
               <View style={{ flex: 1, minWidth: 0 }}>
-                <Text>{t(step)}</Text>
+                <Text tone="muted">{t(step, { gender: student.gender })}</Text>
               </View>
             </View>
           ))}
         </View>
-        <Button
-          label={t('student.home.empty.findTeacher')}
-          layout="block"
-          onPress={() => router.navigate('/(student)/(tabs)/discovery')}
-        />
-      </Card>
+      </Section>
+      <Section title={t('student.home.tracks.title')}>
+        <List>
+          {START_TRACKS.map((track) => (
+            <ListRow
+              key={track}
+              label={t(TRACK_LABEL[track])}
+              onPress={() => router.navigate({ pathname: DISCOVERY_ROUTE, params: { track } })}
+            />
+          ))}
+        </List>
+      </Section>
+      <AvailableTeachers teachers={available ?? []} gender={student.gender} zone={student.zone} />
     </TabScreen>
   );
 }
