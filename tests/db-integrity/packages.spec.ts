@@ -927,6 +927,8 @@ describe('a programme package’s row against rule 73 (006:T004)', () => {
         packagesStore.insert(tx, {
           teacherUserId: teacherId,
           subjectId,
+          // 003:T135 (R3, 20261214110000_package_credential): no ijazah named by this probe.
+          credentialId: null,
           track: 'ijazah_track',
           isProgramme: true,
           prices: PRICES,
@@ -934,6 +936,8 @@ describe('a programme package’s row against rule 73 (006:T004)', () => {
         }),
       OPTIONS,
     );
+    // 003:T135: null only when the package names an ijazah the teacher does not hold; none here.
+    if (written === null) throw new Error('the programme package was not written');
     expect(written).toMatchObject({ isProgramme: true, prices: PRICES, isActive: true });
     expect(await rowOf(written.id)).toMatchObject({
       ...PROGRAMME_COLUMNS,

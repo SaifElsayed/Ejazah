@@ -230,6 +230,7 @@ import type {
   CheckoutRetryOutput,
   CheckoutStatusInput,
   CheckoutStatusOutput,
+  DiscoveryAvailableOutput,
   DiscoveryBrowseInput,
   DiscoveryBrowseOutput,
   DiscoveryFiltersInput,
@@ -238,6 +239,7 @@ import type {
   DiscoveryTeacherOutput,
   EnrollmentsGetInput,
   EnrollmentsGetOutput,
+  EnrollmentsHomeOutput,
   EnrollmentsListInput,
   EnrollmentsListOutput,
   IjazahRequestsGetInput,
@@ -268,6 +270,8 @@ import type {
   ProgrammeSetRenewalOutput,
   SessionsCancellationAnswerInput,
   SessionsCancellationAnswerOutput,
+  SessionsCancellationMoveOptionsInput,
+  SessionsCancellationMoveOptionsOutput,
   SessionsCancellationRequestInput,
   SessionsCancellationRequestOutput,
   SessionsComplaintDecisionInput,
@@ -706,6 +710,8 @@ export interface AppCaller {
     browse(input: DiscoveryBrowseInput): Promise<DiscoveryBrowseOutput>;
     filters(input: DiscoveryFiltersInput): Promise<DiscoveryFiltersOutput>;
     teacher(input: DiscoveryTeacherInput): Promise<DiscoveryTeacherOutput>;
+    /** 003:T137: «معلمون متاحون هذا الأسبوع», attacked in `discovery.attacks.ts`. */
+    available(input: Record<string, never>): Promise<DiscoveryAvailableOutput>;
   };
   readonly booking: {
     slots(input: BookingSlotsInput): Promise<BookingSlotsOutput>;
@@ -731,6 +737,8 @@ export interface AppCaller {
   readonly enrollments: {
     list(input: EnrollmentsListInput): Promise<EnrollmentsListOutput>;
     get(input: EnrollmentsGetInput): Promise<EnrollmentsGetOutput>;
+    /** 003:T137: the student's home, attacked in `enrollments.attacks.ts`. */
+    home(input: Record<string, never>): Promise<EnrollmentsHomeOutput>;
   };
   /** T011 of specs/004-sessions: a session read and joined, attacked in `sessions.attacks.ts`. */
   readonly sessions: {
@@ -740,6 +748,10 @@ export interface AppCaller {
     readonly cancellation: {
       request(input: SessionsCancellationRequestInput): Promise<SessionsCancellationRequestOutput>;
       answer(input: SessionsCancellationAnswerInput): Promise<SessionsCancellationAnswerOutput>;
+      /** 004:T090: the move request's make-up times, attacked in `sessions-cancellation.attacks.ts`. */
+      moveOptions(
+        input: SessionsCancellationMoveOptionsInput,
+      ): Promise<SessionsCancellationMoveOptionsOutput>;
     };
     /** T026: a dispute raised, attacked in `sessions.attacks.ts`. */
     readonly dispute: {

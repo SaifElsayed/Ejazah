@@ -305,7 +305,8 @@ function cancellationOver(settings: SettingsReader) {
     requestById: async (_tx, id) => requests.get(id) ?? null,
     insertRequest: async (_tx, row) => {
       const id = `0199d0a0-0000-7000-8000-0000000ec${String(requests.size + 1).padStart(3, '0')}`;
-      requests.set(id, { id, ...row, status: 'pending' });
+      // 004:T090: when it was sent (the week's count); this fake's clock.
+      requests.set(id, { id, ...row, status: 'pending', createdAt: new Date() });
       return id;
     },
     answerRequest: async (_tx, id, answer) => {
