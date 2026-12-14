@@ -466,7 +466,7 @@ describe('the seed (T074)', () => {
     const others = rows
       .map((row) => row.table_name)
       .filter((name) => !SEEDED_TABLES.has(name) && !MIGRATION_FILLED_TABLES.has(name));
-    // 58 tables (T003, T094, T097, Phase 2's T004, Phase 3's T001, Phase 4's T001, 003:T105, 003:T112, 002:T174, 006:T001, 003:T129, 006:T024, 006:T036, 002:T209, R3 004:T094) less the three seeded ones and the one a migration fills.
+    // 59 tables (T003, T094, T097, Phase 2's T004, Phase 3's T001, Phase 4's T001, 003:T105, 003:T112, 002:T174, 006:T001, 003:T129, 006:T024, 006:T036, 002:T209, R3 004:T094) less the three seeded ones and the one a migration fills.
     expect(others).toHaveLength(55);
     for (const table of others) {
       const { rows: present } = await db.query(
