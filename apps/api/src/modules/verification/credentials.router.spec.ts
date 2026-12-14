@@ -1,8 +1,8 @@
 // T057 — the `teacher.credentials` namespace as the user surface serves it (app-surface.md
 // "`teacher.credentials` — after approval"; R-106, FR-153).
 //
-// Every procedure is the teacher kind. `list` admits an applicant (the credentials page is
-// reachable from the status screen); `add`, `replaceDocument` and `documentLink` admit an approved
+// Every procedure is the teacher kind. `list` and `riwayat` (002:T209) admit an applicant (the
+// credentials page is reachable from the status screen); `add`, `replaceDocument` and `documentLink` admit an approved
 // teacher only, so an applicant is FORBIDDEN as a student is. An anonymous caller is
 // UNAUTHENTICATED, a suspended or banned teacher ACCOUNT_RESTRICTED, which the phone's credentials
 // pages (T059, B11b) rely on. The authorization gate (T028, R-MOBILE-13) reads these cases by
@@ -55,14 +55,14 @@ describe('the namespace', () => {
     }
   });
 
-  it("refuses an anonymous caller UNAUTHENTICATED: 'teacher.credentials.list', 'teacher.credentials.add', 'teacher.credentials.replaceDocument', 'teacher.credentials.documentLink'", async () => {
+  it("refuses an anonymous caller UNAUTHENTICATED: 'teacher.credentials.list', 'teacher.credentials.riwayat', 'teacher.credentials.add', 'teacher.credentials.replaceDocument', 'teacher.credentials.documentLink'", async () => {
     for (const [path, call] of Object.entries(calls(surface.anonymous()))) {
       await expect(call(), path).rejects.toEqual(refused('UNAUTHENTICATED'));
     }
     expect(services.calls).toEqual([]);
   });
 
-  it("refuses a student FORBIDDEN: 'teacher.credentials.list', 'teacher.credentials.add', 'teacher.credentials.replaceDocument', 'teacher.credentials.documentLink'", async () => {
+  it("refuses a student FORBIDDEN: 'teacher.credentials.list', 'teacher.credentials.riwayat', 'teacher.credentials.add', 'teacher.credentials.replaceDocument', 'teacher.credentials.documentLink'", async () => {
     for (const [path, call] of Object.entries(calls(surface.as('student')))) {
       await expect(call(), path).rejects.toEqual(refused('FORBIDDEN'));
     }

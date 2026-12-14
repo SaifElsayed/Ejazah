@@ -27,3 +27,4 @@ _Filled as SRS requirements land in this module._
 - FR-155 (a banned person's deleted account keeps its sign-in identifiers as keyed hashes, T097): `banned-identifiers.ts`, `banned-identifiers.repository.ts`, the deletion's transaction in `deletion.service.ts`, and the checks in `email-auth.service.ts`, `sign-in.service.ts` and `onboarding.service.ts`.
 - FR-487 (a deleted person's held photo, read for verification's `createDisputeHeldFiles()` over the repository the erase job reads; T040 of specs/004-sessions): `createHeldPhotos` in `index.ts`, over `DeletedPhotosRepository`.
 - 002:T209 (R3, Q-A2 (a)): `teacher_profiles.chosen_tracks`, written by the application's `open`; `chosenTracksOf` batched for verification's review and catalog's discovery.
+- 002:T209 (R3, the owner's «Approve all six», 1): `teacher.profile.get` answers `tracks` («مساراتك») through its `tracksOf` dependency, catalog's `teacherTracksOf` bound by `main.ts`; identity reads no catalog row.

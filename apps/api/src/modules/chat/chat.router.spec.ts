@@ -191,13 +191,17 @@ const procedures = {
 } as const;
 
 // R3 T094 (SRS DEC-137, FR-SESS-22; FR-518): the block and its lift, the participant kind, under the
-// signed-in default; the service handed the caller's own account and the enrollment alone.
-describe.each(['chat.block', 'chat.unblock'] as const)("'%s' (R3 T094)", (path) => {
-  it(`refuses an anonymous caller UNAUTHENTICATED before the service: '${path}'`, async () => {
+// signed-in default; the service handed the caller's own account and the enrollment alone. The
+// anonymous refusal names both paths in its own table, so the authorization gate (T028) reads it.
+it.each(['chat.block', 'chat.unblock'] as const)(
+  "refuses an anonymous caller UNAUTHENTICATED before the service: '%s' (R3 T094)",
+  async (path) => {
     await expect(procedures[path](callerAs(null))).rejects.toEqual(refused('UNAUTHENTICATED'));
     expect(calls).toEqual([]);
-  });
+  },
+);
 
+describe.each(['chat.block', 'chat.unblock'] as const)("'%s' (R3 T094)", (path) => {
   it.each(['suspended student', 'banned student', 'suspended teacher', 'banned teacher'] as const)(
     `refuses a %s ACCOUNT_RESTRICTED before the service: '${path}'`,
     async (who) => {

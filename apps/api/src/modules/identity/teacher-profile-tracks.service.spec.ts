@@ -6,9 +6,12 @@
 import type { PackageTrack } from '@ijazah/contracts';
 import { describe, expect, it } from 'vitest';
 
+import type { RequesterGender } from '../../platform/guards/requester-gender.js';
 import { createTeacherProfileService } from './index.js';
 
 const TEACHER = '0193a6f0-0000-7000-8000-00000000d001';
+/** The session's gender, as the guard brands it. */
+const FEMALE = 'female' as RequesterGender;
 
 /** The database as the profile reads it: one approved teacher, not published. */
 const database = {
@@ -39,15 +42,15 @@ function serviceOver(tracks: readonly PackageTrack[], asked: string[]) {
 describe('teacher.profile.get, «مساراتك»', () => {
   it("answers the tracks catalog's rule gives for the caller's own id", async () => {
     const asked: string[] = [];
-    const answer = await serviceOver(['recitation'], asked).get(TEACHER, 'female');
+    const answer = await serviceOver(['recitation'], asked).get(TEACHER, FEMALE);
     expect(answer.tracks).toEqual(['recitation']);
     expect(asked).toEqual([TEACHER]);
   });
 
   it('answers both, and none, as the rule says', async () => {
     expect(
-      (await serviceOver(['ijazah_track', 'recitation'], []).get(TEACHER, 'female')).tracks,
+      (await serviceOver(['ijazah_track', 'recitation'], []).get(TEACHER, FEMALE)).tracks,
     ).toEqual(['ijazah_track', 'recitation']);
-    expect((await serviceOver([], []).get(TEACHER, 'female')).tracks).toEqual([]);
+    expect((await serviceOver([], []).get(TEACHER, FEMALE)).tracks).toEqual([]);
   });
 });
