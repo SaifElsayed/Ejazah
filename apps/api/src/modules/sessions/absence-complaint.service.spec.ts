@@ -16,10 +16,8 @@ import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import { isRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import { createLogger } from '../../platform/logging/logger.js';
-import {
-  type AbsenceComplaintStore,
-  createAbsenceComplaint,
-} from './absence-complaint.service.js';
+import { type AbsenceComplaintStore, createAbsenceComplaint } from './absence-complaint.service.js';
+import type { DecidedComplaint } from '../moderation/index.js';
 import type { EnrollmentStatus, EnrollmentTerms } from './enrollment-side.port.js';
 import type { PartyStanding } from './sessions.service.js';
 
@@ -60,6 +58,8 @@ interface Given {
   readonly opened?: string | null;
   readonly openFound?: string | null;
   readonly insertFails?: Error;
+  /** R3 T095: the enrollment's latest decided complaint, as moderation reads it. */
+  readonly decided?: DecidedComplaint;
 }
 
 function world(given: Given = {}) {
@@ -86,6 +86,10 @@ function world(given: Given = {}) {
       return given.openFound === undefined ? COMPLAINT : given.openFound;
     },
     recordEvents: async (_tx, events) => void calls.push(['recordEvents', events]),
+    decidedOf: async (_tx, enrollmentIds) => {
+      calls.push(['decidedOf', enrollmentIds]);
+      return new Map(given.decided === undefined ? [] : [[ENROLLMENT, given.decided]]);
+    },
   };
   const raise = createAbsenceComplaint({
     transactions: {
@@ -127,7 +131,9 @@ function world(given: Given = {}) {
     void [level, time, pid, hostname, msg];
     return own;
   };
-  return { calls, lines, outcomes, raiseAs, writes, ownFields };
+  const decisionAs = (userId: string) =>
+    raise.decision({ userId }, { enrollmentId: ENROLLMENT }, log);
+  return { calls, lines, outcomes, raiseAs, decisionAs, writes, ownFields };
 }
 
 async function refusalOf(attempt: Promise<unknown>) {
@@ -135,7 +141,8 @@ async function refusalOf(attempt: Promise<unknown>) {
     () => undefined,
     (error: unknown) => error,
   );
-  if (!(thrown instanceof DomainError)) throw new Error(`expected a refusal, got ${String(thrown)}`);
+  if (!(thrown instanceof DomainError))
+    throw new Error(`expected a refusal, got ${String(thrown)}`);
   return { code: thrown.code, details: thrown.details, logged: isRefusalLogged(thrown) };
 }
 
@@ -180,18 +187,26 @@ describe('sessions.complaint.raise (FR-452)', () => {
     ['no such enrollment', STUDENT, { reads: [null] }, 'not_the_student'],
     ['the enrollment’s teacher', TEACHER, {}, 'not_the_student'],
     ['another enrollment’s student', STRANGER, {}, 'not_the_student'],
-    ['a teacher of the other gender by the records', STUDENT, { teacherGender: 'male' }, 'gender_differs'],
+    [
+      'a teacher of the other gender by the records',
+      STUDENT,
+      { teacherGender: 'male' },
+      'gender_differs',
+    ],
     ['an enrollment gone under the lock', STUDENT, { reads: [terms(), null] }, 'not_the_student'],
-  ] as const)('answers %s NOT_FOUND, writing nothing, in one line', async (_name, caller, given, reason) => {
-    const one = world(given as Given);
-    const refused = await refusalOf(one.raiseAs(caller));
-    expect(refused).toEqual({ code: 'NOT_FOUND', details: undefined, logged: true });
-    expect(one.writes()).toEqual([]);
-    expect(one.outcomes).toEqual(['rolled back']);
-    expect(one.lines.map(one.ownFields)).toEqual([
-      { enrollmentId: ENROLLMENT, userId: caller, errorCode: 'NOT_FOUND', reason },
-    ]);
-  });
+  ] as const)(
+    'answers %s NOT_FOUND, writing nothing, in one line',
+    async (_name, caller, given, reason) => {
+      const one = world(given as Given);
+      const refused = await refusalOf(one.raiseAs(caller));
+      expect(refused).toEqual({ code: 'NOT_FOUND', details: undefined, logged: true });
+      expect(one.writes()).toEqual([]);
+      expect(one.outcomes).toEqual(['rolled back']);
+      expect(one.lines.map(one.ownFields)).toEqual([
+        { enrollmentId: ENROLLMENT, userId: caller, errorCode: 'NOT_FOUND', reason },
+      ]);
+    },
+  );
 
   it('takes no lock for a caller who is not the enrollment’s student', async () => {
     const one = world();
@@ -259,5 +274,86 @@ describe('sessions.complaint.raise (FR-452)', () => {
     await expect(one.raiseAs(STUDENT)).rejects.toBe(failure);
     expect(one.outcomes).toEqual(['rolled back']);
     expect(one.lines).toEqual([]);
+  });
+});
+
+// R3 004:T095 (SRS DEC-146; FR-453 as amended; the owner's decision of 2026-12-11 and Q-E1 (a) of
+// 2026-12-14): `sessions.complaint.decision`, the enrollment's latest decided complaint read by
+// either party with the outcome and the administrator's note; with no lock (nothing is decided on
+// it). Anyone else, and a teacher of the other gender by the server's records, answers the NOT_FOUND
+// a nonexistent enrollment answers, reading nothing of the complaint, in one line marked «logged».
+describe('sessions.complaint.decision (R3 T095)', () => {
+  const NOTE = 'حضر المعلم في الحلقات المذكورة';
+  const DECIDED_AT = new Date('2026-12-01T10:00:00.000Z');
+  const dismissed: DecidedComplaint = {
+    complaintId: COMPLAINT,
+    status: 'dismissed',
+    note: NOTE,
+    decidedAt: DECIDED_AT,
+  };
+
+  it('answers the student a dismissal as the enrollment going on, with the note, reading with no lock', async () => {
+    const given = world({ reads: [terms()], decided: dismissed });
+    expect(await given.decisionAs(STUDENT)).toEqual({
+      decision: { outcome: 'continued', note: NOTE, decidedAt: DECIDED_AT.toISOString() },
+    });
+    expect(given.calls).toEqual([
+      ['transaction'],
+      ['enrollmentFor', ENROLLMENT],
+      ['partiesOf', [STUDENT, TEACHER]],
+      ['decidedOf', [ENROLLMENT]],
+    ]);
+    expect(given.lines).toEqual([]);
+  });
+
+  it('answers the teacher the same, and an end of the enrollment or a suspension as ended', async () => {
+    for (const resolution of ['enrollment_ended', 'party_suspended'] as const) {
+      const given = world({
+        reads: [terms('terminated_no_show')],
+        decided: { ...dismissed, status: 'resolved', resolution },
+      });
+      expect(await given.decisionAs(TEACHER), resolution).toEqual({
+        decision: { outcome: 'ended', note: NOTE, decidedAt: DECIDED_AT.toISOString() },
+      });
+    }
+  });
+
+  it('answers no decision while none is decided', async () => {
+    const given = world({ reads: [terms()] });
+    expect(await given.decisionAs(STUDENT)).toEqual({});
+  });
+
+  it('answers anyone else, and an enrollment that does not exist, as nonexistent, reading nothing of the complaint', async () => {
+    for (const [userId, reads] of [
+      [STRANGER, [terms()]],
+      [STUDENT, [null]],
+    ] as const) {
+      const given = world({ reads, decided: dismissed });
+      const refused = await refusalOf(given.decisionAs(userId));
+      expect(refused, userId).toEqual({ code: 'NOT_FOUND', details: undefined, logged: true });
+      // Refused on the enrollment's own read: neither the accounts nor the complaint are read.
+      expect(given.calls).toEqual([['transaction'], ['enrollmentFor', ENROLLMENT]]);
+      expect(given.lines.map(given.ownFields)).toEqual([
+        { enrollmentId: ENROLLMENT, userId, errorCode: 'NOT_FOUND', reason: 'not_a_party' },
+      ]);
+    }
+  });
+
+  it('answers a party whose counterpart is of the other gender by the records as nonexistent', async () => {
+    const given = world({ reads: [terms()], teacherGender: 'male', decided: dismissed });
+    expect(await refusalOf(given.decisionAs(STUDENT))).toEqual({
+      code: 'NOT_FOUND',
+      details: undefined,
+      logged: true,
+    });
+    expect(given.calls.filter(([name]) => name === 'decidedOf')).toEqual([]);
+    expect(given.lines.map(given.ownFields)).toEqual([
+      {
+        enrollmentId: ENROLLMENT,
+        userId: STUDENT,
+        errorCode: 'NOT_FOUND',
+        reason: 'gender_differs',
+      },
+    ]);
   });
 });

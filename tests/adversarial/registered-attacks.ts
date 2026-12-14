@@ -31,7 +31,7 @@ import { freeAssessmentAttacks } from './free-assessment.attacks.js';
 import { bookAgainAttacks } from './book-again.attacks.js';
 // 006:T041 (B-MW lane e1): `programme.timeRequests.*`.
 import { timeRequestsAttacks } from './time-requests.attacks.js';
-// T060: `sessions.complaint.raise`.
+// T060: `sessions.complaint.raise`; R3 004:T095: `sessions.complaint.decision`.
 import {
   sessionComplaintAttacks,
   sessionDisputeAttacks,

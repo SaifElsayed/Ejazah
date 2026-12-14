@@ -3,19 +3,71 @@
 // mandatory free-text reason (`ReasonForm`, the notes under T042, Q4), then, while `enrollments.get`'s
 // `complaintOpen` is true, the button reads «شكوتك قيد المراجعة» and does nothing. Refusals in the
 // complaint's own words (`complaintRefusal`). The hook and the server decide; this draws.
-import type { EnrollmentsGetOutput } from '@ijazah/contracts';
+//
+// R3 004:T095 (SRS DEC-146; FR-453 as amended; the owner's decision of 2026-12-11): the enrollment's
+// latest decided complaint (`sessions.complaint.decision`), above the button: «أغلقت الإدارة شكواك،
+// ويستمر الاشتراك» or the enrollment ended after it, with «ملاحظة الإدارة: …»; shown on an enrollment
+// that ended too. Q2 (أ): the button names the teacher by the student's own gender.
+import type { EnrollmentsGetOutput, SessionsComplaintDecisionOutput } from '@ijazah/contracts';
+import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { View } from 'react-native';
 
 import { Button, Card, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
+import { useMe } from '../../../../lib/account';
+import { useApi } from '../../../../lib/api';
 import type { ErrorMessage } from '../../../../lib/error-message';
 import { ReasonForm } from '../../../shared/sessions';
 import { complaintRefusal, complaintStateOf, useRaiseComplaint } from '../complaint';
 
-export function ComplaintPanel({ enrollment }: { readonly enrollment: EnrollmentsGetOutput }) {
+/** R3 T095: the enrollment's latest decided complaint, read by either party. */
+function useComplaintDecision(enrollmentId: string) {
+  const { client } = useApi();
+  return useQuery<SessionsComplaintDecisionOutput>({
+    queryKey: ['sessions', 'complaint', 'decision', enrollmentId] as const,
+    queryFn: () => client.api.sessions.complaint.decision.query({ enrollmentId }),
+  });
+}
+
+/** R3 T095: the decided complaint's outcome and the administration's note. */
+function DecisionCard({
+  decision,
+}: {
+  readonly decision: NonNullable<SessionsComplaintDecisionOutput['decision']>;
+}) {
   const t = useT();
+  return (
+    <Card variant="surface">
+      <Text weight="medium">
+        {t(
+          decision.outcome === 'continued'
+            ? 'student.complaint.decided.continued'
+            : 'student.complaint.decided.ended',
+        )}
+      </Text>
+      <Text tone="muted">{t('student.complaint.decided.note', { note: decision.note })}</Text>
+    </Card>
+  );
+}
+
+export function ComplaintPanel({ enrollment }: { readonly enrollment: EnrollmentsGetOutput }) {
+  const decision = useComplaintDecision(enrollment.enrollmentId).data?.decision;
+  const action = <ComplaintAction enrollment={enrollment} />;
+  if (decision === undefined) return action;
+  return (
+    <View style={{ gap: tokens.space['3'] }}>
+      <DecisionCard decision={decision} />
+      {action}
+    </View>
+  );
+}
+
+function ComplaintAction({ enrollment }: { readonly enrollment: EnrollmentsGetOutput }) {
+  const t = useT();
+  // Q2 (أ): «الشيخ» or «المعلمة» by the student's own gender; the server's record.
+  const gender = useMe().data?.gender ?? 'male';
   const complaints = useRaiseComplaint(enrollment.enrollmentId);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -51,7 +103,7 @@ export function ComplaintPanel({ enrollment }: { readonly enrollment: Enrollment
   if (!open) {
     return (
       <Button
-        label={t('student.complaint.raise')}
+        label={t('student.complaint.raise', { gender })}
         variant="secondary"
         layout="block"
         onPress={() => setOpen(true)}

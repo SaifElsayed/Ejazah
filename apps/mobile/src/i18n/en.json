@@ -1043,6 +1043,7 @@
         "send": "Send dispute",
         "tooLong": "The reason is too long."
       },
+      "note": "Administration's note: {note}",
       "raise": "Dispute this session",
       "refused": {
         "notDisputable": "A cancelled session cannot be disputed.",
@@ -1051,7 +1052,9 @@
         "windowClosed": "The time to dispute this session has ended."
       },
       "state": {
+        "accepted": "Your dispute was accepted",
         "dismissed": "Administration dismissed the dispute on this session.",
+        "notAccepted": "Your dispute was not accepted",
         "openMine": "You disputed this session; Administration is reviewing it.",
         "openTheirs": "The other party disputed this session; Administration is reviewing it.",
         "resolved": "Administration has resolved the dispute on this session."
@@ -1401,6 +1404,11 @@
       "title": "Your payment arrived, but the slot is no longer available"
     },
     "complaint": {
+      "decided": {
+        "continued": "Administration closed your complaint, and the enrollment continues",
+        "ended": "Administration ended the enrollment after your complaint",
+        "note": "Administration's note: {note}"
+      },
       "form": {
         "back": "Not now",
         "hint": "Your complaint goes to Administration, which reviews it and decides.",
@@ -1409,7 +1417,7 @@
         "tooLong": "The reason is too long."
       },
       "open": "Your complaint is under review",
-      "raise": "Complain of the teacher's absence",
+      "raise": "{gender, select, female {Complain of the teacher's absence} other {Complain of the sheikh's absence}}",
       "refused": {
         "open": "You already have an open complaint on this enrollment, under review.",
         "rateLimited": "You have sent too many complaints in a short time. Wait a little and try again.",

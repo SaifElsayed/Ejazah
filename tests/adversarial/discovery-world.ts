@@ -262,6 +262,8 @@ import type {
   SessionsCancellationAnswerOutput,
   SessionsCancellationRequestInput,
   SessionsCancellationRequestOutput,
+  SessionsComplaintDecisionInput,
+  SessionsComplaintDecisionOutput,
   SessionsComplaintRaiseInput,
   SessionsComplaintRaiseOutput,
   SessionsDisputeRaiseInput,
@@ -725,6 +727,8 @@ export interface AppCaller {
     /** T060: the student's complaint of the teacher's absence, attacked in `sessions.attacks.ts`. */
     readonly complaint: {
       raise(input: SessionsComplaintRaiseInput): Promise<SessionsComplaintRaiseOutput>;
+      /** R3 004:T095: the enrollment's decided complaint, attacked in `sessions.attacks.ts`. */
+      decision(input: SessionsComplaintDecisionInput): Promise<SessionsComplaintDecisionOutput>;
     };
     /** 003:T112: a postponement, attacked in `sessions-postpone.attacks.ts`. */
     postpone(input: SessionsPostponeInput): Promise<SessionsPostponeOutput>;
@@ -962,6 +966,18 @@ export interface DiscoverySurface {
   readonly video: RecordedVideo;
   /** T011 (K2): the account's gender changed in place, as the server's record after a correction. */
   setGender(userId: string, gender: Gender): Promise<void>;
+  /**
+   * R3 004:T095: a dispute or complaint closed by the world's administrator with its note, the
+   * columns T034's and T060's closings write, for `decision-note.spec.ts`.
+   */
+  closeCase(
+    disputeId: string,
+    closing: {
+      readonly status: 'resolved' | 'dismissed';
+      readonly resolution?: 'upheld' | 're_marked' | 'enrollment_ended';
+      readonly notes: string;
+    },
+  ): Promise<void>;
   /**
    * T038 of specs/004-sessions: `POST /uploads/chat` on the world's server, as the phone sends it:
    * the bearer, then the fields in order, then one file.
@@ -1979,6 +1995,18 @@ async function build(): Promise<Built> {
     video,
     async setGender(userId, gender) {
       await database.user.update({ where: { id: userId }, data: { gender } });
+    },
+    async closeCase(disputeId, { status, resolution, notes }) {
+      await database.dispute.update({
+        where: { id: disputeId },
+        data: {
+          status,
+          resolution: resolution ?? null,
+          resolutionNotes: notes,
+          resolvedByAdminId: admin,
+          resolvedAt: new Date(),
+        },
+      });
     },
     uploadChat(accessToken, fields, file) {
       const payload = multipart([

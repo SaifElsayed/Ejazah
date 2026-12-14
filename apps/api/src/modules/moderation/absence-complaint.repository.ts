@@ -53,3 +53,67 @@ export async function openComplaintOf(tx: Client, enrollmentId: string): Promise
   });
   return row?.id ?? null;
 }
+
+// ---------------------------------------------------------------------------------------------
+// R3 004:T095 (SRS DEC-146; FR-453 as amended; the owner's Q-E1 (a) of 2026-12-14): the decided
+// complaints the two parties' screens read, the administrator's note shown to both with the outcome.
+// ---------------------------------------------------------------------------------------------
+
+/** A complaint's closing: `dismissed` (the enrollment goes on) or `resolved` with its resolution. */
+export interface DecidedComplaint {
+  readonly complaintId: string;
+  readonly status: 'resolved' | 'dismissed';
+  /** `enrollment_ended` or `party_suspended` on a `resolved` one; absent on a dismissal. */
+  readonly resolution?: 'enrollment_ended' | 'party_suspended' | 'compensation_ordered';
+  /** The administrator's mandatory note (T060's decision). */
+  readonly note: string;
+  readonly decidedAt: Date;
+}
+
+/**
+ * Of `enrollmentIds`, each enrollment's latest closed complaint (the greatest id, uuidv7); an
+ * enrollment with none closed is absent. One read over `disputes_enrollment_id_idx`, bounded by the
+ * ids asked; no lock: nothing is decided on it. A closed complaint with no note or no closing instant
+ * breaks T060's closing, which writes both, and is thrown.
+ */
+export async function decidedComplaintsOf(
+  tx: Client,
+  enrollmentIds: readonly string[],
+): Promise<ReadonlyMap<string, DecidedComplaint>> {
+  const decided = new Map<string, DecidedComplaint>();
+  if (enrollmentIds.length === 0) return decided;
+  const rows = await tx.dispute.findMany({
+    where: {
+      enrollmentId: { in: [...new Set(enrollmentIds)] },
+      kind: 'absence_complaint',
+      status: { in: ['resolved', 'dismissed'] },
+    },
+    orderBy: [{ enrollmentId: 'asc' }, { id: 'desc' }],
+    select: {
+      id: true,
+      enrollmentId: true,
+      status: true,
+      resolution: true,
+      resolutionNotes: true,
+      resolvedAt: true,
+    },
+  });
+  for (const { id, enrollmentId, status, resolution, resolutionNotes, resolvedAt } of rows) {
+    if (decided.has(enrollmentId)) continue;
+    if (resolutionNotes === null || resolvedAt === null || status === 'open') {
+      throw new Error('moderation: a closed complaint without its note or its closing instant');
+    }
+    decided.set(enrollmentId, {
+      complaintId: id,
+      status,
+      ...(resolution === 'enrollment_ended' ||
+      resolution === 'party_suspended' ||
+      resolution === 'compensation_ordered'
+        ? { resolution }
+        : {}),
+      note: resolutionNotes,
+      decidedAt: resolvedAt,
+    });
+  }
+  return decided;
+}

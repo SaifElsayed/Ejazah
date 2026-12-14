@@ -95,7 +95,13 @@ describe('disputeFieldsOf (T026)', () => {
         fieldsAt('student_no_show', INSIDE, { disputeId: DISPUTE, status, raisedByUserId: OTHER }),
         status,
       ).toEqual({
-        dispute: { status, raisedByMe: false, closesAt: CLOSES_AT },
+        dispute: {
+          status,
+          raisedByMe: false,
+          closesAt: CLOSES_AT,
+          // R3 T095: a dismissal reads as not accepted (Q-E2 (a)).
+          ...(status === 'dismissed' ? { outcome: 'not_accepted' } : {}),
+        },
         canRaiseDispute: true,
         disputeClosesAt: CLOSES_AT,
       });
@@ -235,5 +241,70 @@ describe('createDisputeView: the teacher who joined the make-up’s room (003:T1
     );
     expect(fields.get(SESSION_A)?.canRaiseDispute).toBe(true);
     expect(asked).toEqual([]);
+  });
+});
+
+// R3 004:T095 (SRS DEC-146; FR-476, FR-495 as amended; the owner's decision of 2026-12-11 and Q-E2 (a)
+// of 2026-12-14): once closed, the dispute carries whether it was accepted and the administrator's
+// note, the same to both parties; while open, neither, whatever the row holds.
+describe('disputeFieldsOf: the ruling’s outcome and note (R3 T095)', () => {
+  const NOTE = 'راجعت الإدارة سجل الحلقة';
+  const closed = (
+    status: 'resolved' | 'dismissed',
+    resolution?: SessionDisputeState['resolution'],
+  ): SessionDisputeState => ({
+    disputeId: DISPUTE,
+    status,
+    raisedByUserId: VIEWER,
+    ...(resolution === undefined ? {} : { resolution }),
+    resolutionNotes: NOTE,
+  });
+  const ruled = (latest: SessionDisputeState, viewer = VIEWER) =>
+    disputeFieldsOf({ status: 'done', endsAt: ENDS_AT }, latest, viewer, INSIDE, HOURS).dispute;
+
+  it('serves neither the outcome nor the note while the dispute is open', () => {
+    const open = { ...closed('resolved', 're_marked'), status: 'open' } as const;
+    expect(ruled(open)).toEqual({ status: 'open', raisedByMe: true, closesAt: CLOSES_AT });
+  });
+
+  it('reads re_marked, no_show_recorded and compensation_ordered as accepted, with the note', () => {
+    for (const resolution of ['re_marked', 'no_show_recorded', 'compensation_ordered'] as const) {
+      expect(ruled(closed('resolved', resolution)), resolution).toEqual({
+        status: 'resolved',
+        raisedByMe: true,
+        closesAt: CLOSES_AT,
+        outcome: 'accepted',
+        note: NOTE,
+      });
+    }
+  });
+
+  it('reads upheld and a dismissal as not accepted, with the note', () => {
+    expect(ruled(closed('resolved', 'upheld'))?.outcome).toBe('not_accepted');
+    expect(ruled(closed('dismissed'))).toEqual({
+      status: 'dismissed',
+      raisedByMe: true,
+      closesAt: CLOSES_AT,
+      outcome: 'not_accepted',
+      note: NOTE,
+    });
+  });
+
+  it('serves the same outcome and note to the party who did not raise it', () => {
+    expect(ruled(closed('resolved', 're_marked'), OTHER)).toEqual({
+      status: 'resolved',
+      raisedByMe: false,
+      closesAt: CLOSES_AT,
+      outcome: 'accepted',
+      note: NOTE,
+    });
+  });
+
+  it('names no outcome for a ruling on a party’s standing, whose party no row records, and still serves the note', () => {
+    for (const resolution of ['party_suspended', 'party_banned'] as const) {
+      const dispute = ruled(closed('resolved', resolution));
+      expect(dispute?.outcome, resolution).toBeUndefined();
+      expect(dispute?.note, resolution).toBe(NOTE);
+    }
   });
 });

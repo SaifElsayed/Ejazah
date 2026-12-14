@@ -24,10 +24,19 @@
 // THE LIMIT is the procedure's (`rate_limit_absence_complaint`, the student as subject), applied by
 // the kind before this service and apart from the one-open rule (R-321, item 6).
 //
+// THE DECISION (R3 004:T095; SRS DEC-146; FR-453 as amended; the owner's decision of 2026-12-11 and
+// Q-E1 (a) of 2026-12-14): `sessions.complaint.decision`, either party of the enrollment reads its
+// latest decided complaint, the outcome (a dismissal: the enrollment goes on; a resolution: it
+// ended) with the administrator's note, and nothing while none is decided. A read: no lock. Anyone
+// else, and a party whose counterpart is of the other gender by the server's records, answers the
+// NOT_FOUND a nonexistent enrollment answers, before anything of the complaint is read.
+//
 // THE LOG (the owner's rule). A refusal writes one info line of ids and its reason, marked «logged»
 // (`markRefusalLogged`); a complaint raised one line `{ enrollmentId, complaintId, userId }` after
 // its commit. Never the reason's text.
 import type {
+  SessionsComplaintDecisionInput,
+  SessionsComplaintDecisionOutput,
   SessionsComplaintRaiseInput,
   SessionsComplaintRaiseOutput,
 } from '@ijazah/contracts';
@@ -44,7 +53,12 @@ import {
 import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import type { Logger } from '../../platform/logging/logger.js';
 import { sessionPartiesOf } from '../identity/index.js';
-import { openAbsenceComplaint, openComplaintOf } from '../moderation/index.js';
+import {
+  type DecidedComplaint,
+  decidedComplaintsOf,
+  openAbsenceComplaint,
+  openComplaintOf,
+} from '../moderation/index.js';
 import type { EnrollmentSide } from './enrollment-side.port.js';
 import { recordSessionEvents, type SessionEventRecord } from './session-events.repository.js';
 import type { PartyStanding } from './sessions.service.js';
@@ -68,6 +82,11 @@ export interface AbsenceComplaintStore {
   /** Moderation's: the enrollment's open complaint's id, or null. */
   openComplaintOf(tx: Transaction, enrollmentId: string): Promise<string | null>;
   recordEvents(tx: Transaction, events: readonly SessionEventRecord[]): Promise<void>;
+  /** R3 T095: moderation's latest decided complaint of each enrollment, batched, no lock. */
+  decidedOf(
+    tx: Transaction,
+    enrollmentIds: readonly string[],
+  ): Promise<ReadonlyMap<string, DecidedComplaint>>;
 }
 
 /** The store over the kernel's lock and the owners' entries (R-API-6). */
@@ -77,6 +96,7 @@ export const absenceComplaintStore: AbsenceComplaintStore = {
   openComplaint: openAbsenceComplaint,
   openComplaintOf,
   recordEvents: recordSessionEvents,
+  decidedOf: decidedComplaintsOf,
 };
 
 export interface AbsenceComplaint {
@@ -86,6 +106,12 @@ export interface AbsenceComplaint {
     input: SessionsComplaintRaiseInput,
     log: Logger,
   ): Promise<SessionsComplaintRaiseOutput>;
+  /** R3 T095: `sessions.complaint.decision` (this file's head). */
+  decision(
+    caller: { readonly userId: string },
+    input: SessionsComplaintDecisionInput,
+    log: Logger,
+  ): Promise<SessionsComplaintDecisionOutput>;
 }
 
 export interface AbsenceComplaintDependencies {
@@ -98,7 +124,12 @@ export interface AbsenceComplaintDependencies {
 
 /** Why a raise was refused, as its one log line names it. */
 type RefusalReason =
-  'not_the_student' | 'gender_differs' | 'enrollment_not_confirmed' | 'complaint_open';
+  | 'not_the_student'
+  | 'gender_differs'
+  | 'enrollment_not_confirmed'
+  | 'complaint_open'
+  // R3 T095: the decision's reader is neither party of the enrollment.
+  | 'not_a_party';
 
 /** Logs the refusal with ids and its reason only, and answers the error to throw, marked logged. */
 function refusal(
@@ -176,8 +207,39 @@ export function createAbsenceComplaint({
           openId === null ? undefined : [{ path: 'complaintId', code: openId }],
         );
       }
-      log.info({ enrollmentId, complaintId, userId }, 'A complaint of the teacher’s absence was raised');
+      log.info(
+        { enrollmentId, complaintId, userId },
+        'A complaint of the teacher’s absence was raised',
+      );
       return { complaintId, status: 'open' };
+    },
+    decision: async ({ userId }, { enrollmentId }, log) => {
+      const ids = { enrollmentId, userId };
+      const decided = await transactions.run(async (tx) => {
+        const terms = await enrollments.enrollmentFor(tx, enrollmentId);
+        if (terms === null || (terms.studentUserId !== userId && terms.teacherUserId !== userId)) {
+          throw refusal(log, ids, 'NOT_FOUND', 'not_a_party');
+        }
+        const counterpart =
+          userId === terms.studentUserId ? terms.teacherUserId : terms.studentUserId;
+        const parties = await store.partiesOf(tx, [terms.studentUserId, terms.teacherUserId]);
+        const own = parties.get(userId);
+        const other = parties.get(counterpart);
+        if (own === undefined) throw refusal(log, ids, 'NOT_FOUND', 'not_a_party');
+        if (other !== undefined && other.gender !== own.gender) {
+          throw refusal(log, ids, 'NOT_FOUND', 'gender_differs');
+        }
+        return (await store.decidedOf(tx, [enrollmentId])).get(enrollmentId);
+      });
+      if (decided === undefined) return {};
+      return {
+        decision: {
+          // A dismissal closes the complaint with the enrollment going on; a resolution ended it.
+          outcome: decided.status === 'dismissed' ? 'continued' : 'ended',
+          note: decided.note,
+          decidedAt: decided.decidedAt.toISOString(),
+        },
+      };
     },
   };
 }
