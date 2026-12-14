@@ -13,7 +13,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 
-import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
+import {
+  colour,
+  inBothDirections,
+  renderIn,
+  styleOf,
+  unmarked,
+} from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, type MessageValues, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
@@ -172,7 +178,10 @@ describe('the ijazah request on TeacherEnrollment (FR-603)', () => {
       if (language === 'en')
         await fireEvent.press(screen.getByText(said(direction, 'account.languages.en')));
       await fireEvent.press(screen.getByText(said(direction, 'teacher.ijazahRequest.preview')));
-      expect(await screen.findByText('حفص بن سليمان')).toBeTruthy();
+      // 003:T136 (rule d): the chain sits behind its row «السند · {n} جيلًا» (the next cases).
+      expect(
+        await screen.findByText(said(direction, 'common.unit.generations', { count: 3 })),
+      ).toBeTruthy();
       expect(
         screen.getByText(
           said(direction, 'teacher.ijazahRequest.riwayaValue', {
@@ -201,6 +210,105 @@ describe('the ijazah request on TeacherEnrollment (FR-603)', () => {
       expect(get()).toHaveBeenCalledTimes(2);
     },
   );
+
+  // 003:T136 (50ب8; frames «طلب إجازة: البيانات», «السند»): the preview's row «السند · {n} جيلًا»
+  // (the teacher appended, FR-ISNAD-7) opens the chain page in the sheet: the riwaya and its tariq
+  // first, the chain from its origin, the teacher's line in the accent tone with «أنت · يُضاف اسمك
+  // عند إصدار الإجازة», the student's with «تُمنح له الإجازة» (لها for a woman teacher's student, the
+  // same gender), then the correction line; «رجوع» goes back to the preview.
+  describe('the chain page from the request (003:T136)', () => {
+    const chainRow = (direction: Direction) =>
+      screen.getByRole('button', {
+        name: new RegExp(said(direction, 'teacher.ijazahRequest.chain')),
+      });
+
+    it('opens the chain from «السند · {n} جيلًا», ending with the teacher and the student, then the correction line', async () => {
+      get().mockResolvedValue(enrollment());
+      await inBothDirections(ui, async (_rendered, direction) => {
+        await openPreview(direction);
+        expect(
+          await screen.findByText(said(direction, 'common.unit.generations', { count: 3 })),
+        ).toBeTruthy();
+        expect(screen.queryByText('حفص بن سليمان')).toBeNull();
+        await fireEvent.press(chainRow(direction));
+        expect(screen.getByText('عاصم بن أبي النجود')).toBeTruthy();
+        expect(screen.getByText('حفص بن سليمان')).toBeTruthy();
+        const teacherLine = screen.getByText('أحمد سالم');
+        expect(styleOf(teacherLine)['color']).toBe(colour('light', 'accent-text'));
+        expect(
+          screen.getByText(said(direction, 'teacher.ijazahRequest.chainHolderNote')),
+        ).toBeTruthy();
+        expect(screen.getByText('يوسف أحمد علي')).toBeTruthy();
+        expect(
+          screen.getByText(
+            said(direction, 'teacher.ijazahRequest.chainRecipientNote', { gender: 'male' }),
+          ),
+        ).toBeTruthy();
+        expect(
+          screen.getByText(said(direction, 'teacher.ijazahRequest.chainCorrection')),
+        ).toBeTruthy();
+        // The certificate's rows wait behind the page; «رجوع» brings them back.
+        expect(screen.queryByText(said(direction, 'teacher.ijazahRequest.send'))).toBeNull();
+        // The page's own «رجوع», the sheet's last (the screen under it has one too).
+        await fireEvent.press(
+          screen.getAllByRole('button', { name: said(direction, 'common.action.back') }).at(-1)!,
+        );
+        expect(screen.getByText(said(direction, 'teacher.ijazahRequest.send'))).toBeTruthy();
+        expect(screen.queryByText('عاصم بن أبي النجود')).toBeNull();
+      });
+    });
+
+    it('words the correction line exactly, and puts the riwaya and its tariq before the chain', async () => {
+      get().mockResolvedValue(enrollment());
+      const rendered = await renderIn('rtl', ui());
+      await openPreview('rtl');
+      await fireEvent.press(
+        await screen.findByRole('button', {
+          name: new RegExp(said('rtl', 'teacher.ijazahRequest.chain')),
+        }),
+      );
+      const correction = said('rtl', 'teacher.ijazahRequest.chainCorrection');
+      expect(unmarked(correction)).toBe(
+        'إن وجدت خطأ في اسم أو ترتيب فراسل الدعم قبل الإرسال؛ الإدارة وحدها تصحّح السند.',
+      );
+      expect(screen.getByText(correction)).toBeTruthy();
+      const texts = JSON.stringify(rendered.toJSON());
+      const riwaya = said('rtl', 'teacher.ijazahRequest.riwayaValue', {
+        riwaya: 'حفص',
+        tariq: 'الشاطبية',
+      });
+      expect(texts.indexOf(JSON.stringify(riwaya).slice(1, -1))).toBeGreaterThan(-1);
+      expect(texts.indexOf(JSON.stringify(riwaya).slice(1, -1))).toBeLessThan(
+        texts.indexOf('عاصم بن أبي النجود'),
+      );
+      expect(texts.indexOf('عاصم بن أبي النجود')).toBeLessThan(texts.indexOf('أحمد سالم'));
+      expect(texts.indexOf('أحمد سالم')).toBeLessThan(texts.indexOf('يوسف أحمد علي'));
+    });
+
+    it("says «تُمنح لها الإجازة» for a woman teacher's student", async () => {
+      get().mockResolvedValue(enrollment());
+      queries.setQueryData(ME_QUERY_KEY, {
+        userId: '0193a6f0-0000-7000-8000-000000000002',
+        timezone: CAIRO,
+        gender: 'female',
+      });
+      await renderIn('rtl', ui());
+      await openPreview('rtl');
+      await fireEvent.press(
+        await screen.findByRole('button', {
+          name: new RegExp(said('rtl', 'teacher.ijazahRequest.chain')),
+        }),
+      );
+      expect(
+        screen.getByText(
+          said('rtl', 'teacher.ijazahRequest.chainRecipientNote', { gender: 'female' }),
+        ),
+      ).toBeTruthy();
+      expect(
+        said('rtl', 'teacher.ijazahRequest.chainRecipientNote', { gender: 'female' }),
+      ).toContain('تُمنح لها الإجازة');
+    });
+  });
 
   it('takes another completion date from the lists', async () => {
     get().mockResolvedValue(enrollment());

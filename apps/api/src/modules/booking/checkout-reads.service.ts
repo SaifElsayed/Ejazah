@@ -18,7 +18,12 @@
 // its status and reason as the database holds them (R-HONEST-1), the snapshot's summary, its
 // sessions once generated, each with its local date, local start, zone and instants (FR-393), and
 // the first session's move when session 1 is not on the date the checkout showed (FR-386, R-209).
-import type { CheckoutStatusOutput, CheckoutSummary, SubjectSummary } from '@ijazah/contracts';
+import type {
+  CheckoutStatusOutput,
+  CheckoutSummary,
+  RiwayaSummary,
+  SubjectSummary,
+} from '@ijazah/contracts';
 import { piasters } from '@ijazah/money';
 import { calendarDateOf } from '@ijazah/time';
 
@@ -28,6 +33,7 @@ import type { RequesterGender } from '../../platform/guards/requester-gender.js'
 import {
   type PackageRow,
   packageOwnerOf,
+  packageRiwayasOf,
   readSlot,
   type SlotRow,
   subjectSummariesOf,
@@ -73,6 +79,11 @@ export interface CheckoutReadsStore {
   ): Promise<CheckoutEnrollmentRow | null>;
   subjectsOf(tx: Transaction, ids: readonly string[]): Promise<ReadonlyMap<string, SubjectSummary>>;
   sessionsOf(tx: Transaction, enrollmentId: string): Promise<readonly EnrollmentSessionRow[]>;
+  /** 003:T135: the riwaya of the approved ijazah each package names (catalog's), in one read. */
+  packageRiwayasOf(
+    tx: Transaction,
+    packageIds: readonly string[],
+  ): Promise<ReadonlyMap<string, RiwayaSummary>>;
 }
 
 export const checkoutReadsStore: CheckoutReadsStore = {
@@ -92,6 +103,7 @@ export const checkoutReadsStore: CheckoutReadsStore = {
   studentEnrollment,
   subjectsOf: subjectSummariesOf,
   sessionsOf: enrollmentSessionsOf,
+  packageRiwayasOf,
 };
 
 /** The current hold as `checkout.current` answers it, before payments adds its last order. */
@@ -116,10 +128,11 @@ export async function currentHoldOf(
   if (hold === null || hold.expiresAt.getTime() <= rule.now.getTime()) return null;
   const teacherUserId = await store.packageOwnerOf(tx, hold.packageId);
   if (teacherUserId === null) return null;
-  const [pkg, displayName, slot] = await Promise.all([
+  const [pkg, displayName, slot, riwayas] = await Promise.all([
     store.teacherPackageOf(tx, teacherUserId, hold.packageId),
     store.visibleTeacherName(tx, student.gender, teacherUserId),
     store.slotOf(tx, hold.slotId),
+    store.packageRiwayasOf(tx, [hold.packageId]),
   ]);
   if (pkg === null || displayName === null) return null;
   // `slot_holds.slot_id` is a foreign key to the slot (ERD `slot_holds`), as Pay reads it.
@@ -129,7 +142,11 @@ export async function currentHoldOf(
     holdId: hold.id,
     expiresAt: hold.expiresAt,
     enrollmentId: hold.enrollmentId,
-    summary: summaryOf({ teacherId: teacherUserId, displayName }, terms),
+    summary: summaryOf(
+      { teacherId: teacherUserId, displayName },
+      terms,
+      riwayas.get(hold.packageId),
+    ),
     ...sessionPreviewsOn(slot, rule, terms.sessionCount),
   };
 }
@@ -163,10 +180,11 @@ export async function enrollmentStatusOf(
 ): Promise<EnrollmentStatusAnswer> {
   const enrollment = await store.studentEnrollment(tx, enrollmentId, studentUserId);
   if (enrollment === null) throw new DomainError('NOT_FOUND');
-  const [displayName, subjects, sessions] = await Promise.all([
+  const [displayName, subjects, sessions, riwayas] = await Promise.all([
     store.teacherName(tx, enrollment.teacherUserId),
     store.subjectsOf(tx, [enrollment.snapshotSubjectId]),
     store.sessionsOf(tx, enrollment.id),
+    store.packageRiwayasOf(tx, [enrollment.packageId]),
   ]);
   const subject = subjects.get(enrollment.snapshotSubjectId);
   if (subject === undefined) throw new Error('checkout: an enrollment without its subject');
@@ -179,6 +197,7 @@ export async function enrollmentStatusOf(
       sessionDurationMinutes: enrollment.snapshotDurationMinutes,
       price_piasters: piasters(Number(enrollment.snapshotPricePiasters)),
     },
+    riwayas.get(enrollment.packageId),
   );
   const quoted = calendarDateOf(enrollment.quotedFirstSessionLocalDate);
   const [first] = sessions;

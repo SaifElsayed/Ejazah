@@ -7,6 +7,7 @@
 // R3 T185: the privacy policy's row, right after the Terms'.
 // T201 (SRS DEC-135; FR-AUTH-5, FR-LOC-3, NFR-USE-3; FR-131 as amended): «اللغة» names the choice
 // and opens «اختيار اللغة»; «المظهر» names its own and opens «اختيار المظهر», both sheets.
+// 003:T136 (the notes item 36): the zone's line is its city alone, «من الجهاز» removed.
 // R2 T210 (SRS DEC-134; FR-202 as amended; frame «حسابي»): the settings take the frame's groups:
 // «الحساب» (the role's rows, then «إعدادات الحساب», where the sign-in methods, the birth date, the
 // gender and the deletion went), «التطبيق» (the language, the appearance, the zone), «المساعدة»
@@ -22,7 +23,6 @@ import { Banner, Icon, List, ListRow, Skeleton } from '../../../../design/primit
 import { useAppearance } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useLocale, useT } from '../../../../i18n';
-import { deviceTimeZone } from '../../../../lib/time-zone';
 import { useAccountActions } from '../hooks';
 import { useWriteToSupport } from '../support';
 import { APPEARANCE_NAME, AppearanceSheet } from './AppearanceSheet';
@@ -85,9 +85,8 @@ export function AccountSettings({
         />
         <ListRow
           label={t('account.timeZone')}
-          value={
-            me.timezone === deviceTimeZone() ? t('account.timeZoneFromDevice', { city }) : city
-          }
+          // 003:T136 (36; frame «حسابي»): the city alone, never «من الجهاز».
+          value={city}
           trailing={chevron}
           onPress={() => router.push('/time-zone')}
         />

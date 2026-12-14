@@ -15,7 +15,7 @@ import { z } from 'zod';
 import { subjectSummary } from './catalog.js';
 import { enrollmentIjazahRequest } from './ijazah-requests.js';
 import { enrollmentSession, enrollmentStatus } from './checkout.js';
-import { packageTrack, sessionLengthMinutes } from './packages.js';
+import { packageTrack, riwayaSummary, sessionLengthMinutes } from './packages.js';
 import { enrollmentProgramme, MAX_PROGRAMME_SESSION_COUNT } from './programme.js';
 
 /** The two tabs of «اشتراكاتي» and «طلابي» (FR-390, FR-391). */
@@ -120,6 +120,11 @@ export const enrollmentTerms = z.object({
   // sessions on every read that answers it (the enrollment reads, the admin payment detail).
   sessionCount: z.int().min(1).max(MAX_ENROLLMENT_SESSION_COUNT),
   sessionDurationMinutes: sessionLengthMinutes,
+  /**
+   * 003:T135 (FR-358 as amended): the riwaya of the list of the approved ijazah the enrollment's
+   * package names, which the line says «إجازة برواية …»; absent otherwise. Additive.
+   */
+  riwaya: riwayaSummary.exactOptional(),
 });
 
 /** A count of sessions the server derived (FR-392). */

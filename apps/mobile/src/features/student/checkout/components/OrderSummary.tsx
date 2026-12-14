@@ -10,8 +10,8 @@ import { View } from 'react-native';
 import { Badge, type SummaryProps, Summary, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
+import { usePackageName } from '../../discovery/riwaya';
 import { useFormatters } from '../../../../lib/formatters';
-import { useSubjectName } from '../../../../lib/subjects';
 
 const TRACK_LABEL: Readonly<Record<PackageTrack, MessageKey>> = {
   recitation: 'common.track.recitation',
@@ -70,7 +70,7 @@ export function OrderSummary({
 
 function PackageValue({ summary }: { readonly summary: CheckoutSummary }) {
   const t = useT();
-  const nameOf = useSubjectName();
+  const nameOf = usePackageName();
   return (
     <View
       style={{
@@ -84,7 +84,7 @@ function PackageValue({ summary }: { readonly summary: CheckoutSummary }) {
     >
       <Text variant="body" weight="medium" align="end">
         {t('student.checkout.packageValue', {
-          subject: nameOf(summary.subject),
+          subject: nameOf(summary),
           sessions: t('common.sessions', { count: summary.sessionCount }),
           minutes: summary.sessionDurationMinutes,
         })}

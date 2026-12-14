@@ -79,6 +79,7 @@ import {
   connectAsApplication,
   type Db,
   insertRow,
+  makeCredential,
   makeSubject,
   makeUser,
 } from './harness';
@@ -112,8 +113,30 @@ const creationSettings: SettingsReader = {
 /** 006:T034 (rule d): a programme package's three prices, as the contract carries them. */
 const PRICES_PLAIN = { m30_piasters: 20_000, m45_piasters: 28_000, m60_piasters: 35_000 };
 
+/**
+ * 003:T135 (SRS DEC-131): the launch subject every new package is written on, the seeded «القرآن
+ * الكريم» (`prisma/seed.ts`; catalog's `LAUNCH_SUBJECT_ID`).
+ */
+const LAUNCH_SUBJECT = '01a1231c-0000-7000-8000-000000000101';
+
+/** 003:T135: each teacher's approved ijazah, planted by `approvedTeacher`. */
+const ijazahs = new Map<string, string>();
+
+/** 003:T135: the teacher's approved ijazah, which an ijazah-track package names. */
+function ijazahOf(teacherId: string): string {
+  const credentialId = ijazahs.get(teacherId);
+  if (credentialId === undefined) throw new Error(`no ijazah planted for ${teacherId}`);
+  return credentialId;
+}
+
 beforeAll(async () => {
   [db, watcher] = await Promise.all([connectAsApplication(), connectAsApplication()]);
+  // 003:T135: the launch subject, as the seed plants it; already there on a seeded database.
+  await db.query(
+    `INSERT INTO subjects (id, name_ar, name_en, is_active, created_at, updated_at)
+     VALUES ($1, 'القرآن الكريم', 'Qur''an', true, now(), now()) ON CONFLICT (id) DO NOTHING`,
+    [LAUNCH_SUBJECT],
+  );
   database = openDatabase(specDatabaseUrl('DATABASE_URL'), {
     poolMax: 4,
     statementTimeoutMs: 30_000,
@@ -258,7 +281,8 @@ function publishedCaller(teacherId: string, gender: 'male' | 'female') {
 
 /**
  * A committed approved teacher holding `subjectId` by an approved credential's grant; `values` adds
- * columns of the account and of the profile.
+ * columns of the account and of the profile. 003:T135 (rule d): the teacher holds the launch subject
+ * too (unless `launch` is false) and one approved ijazah (`ijazahOf`).
  */
 async function approvedTeacher(
   subjectId: string,
@@ -266,6 +290,7 @@ async function approvedTeacher(
   values: {
     readonly user?: Readonly<Record<string, unknown>>;
     readonly profile?: Readonly<Record<string, unknown>>;
+    readonly launch?: false;
   } = {},
 ): Promise<string> {
   const userId = await makeUser(db, { gender, ...values.user });
@@ -286,6 +311,13 @@ async function approvedTeacher(
     ...values.profile,
   });
   await insertRow(db, 'teacher_subjects', { teacher_user_id: userId, subject_id: subjectId });
+  if (values.launch !== false && subjectId !== LAUNCH_SUBJECT) {
+    await insertRow(db, 'teacher_subjects', { teacher_user_id: userId, subject_id: LAUNCH_SUBJECT });
+  }
+  ijazahs.set(
+    userId,
+    await makeCredential(db, { teacherId: userId, subjectId: LAUNCH_SUBJECT, status: 'approved' }),
+  );
   return userId;
 }
 
@@ -457,7 +489,8 @@ function refusalOf(outcome: { readonly value: unknown } | { readonly thrown: unk
 
 describe('create and list (T018, FR-311)', () => {
   // 006:T034 (rule d; FR-764): a programme package, its three prices.
-  it('writes a package on one of the teacher’s subjects, keyed, and lists it with its prices', async () => {
+  // 003:T135 (rule d; DEC-131): on the launch subject, whatever subject the client names.
+  it('writes a package on the launch subject, keyed, and lists it with its prices', async () => {
     const subjectId = await makeSubject(db);
     const teacherId = await approvedTeacher(subjectId, 'female');
     const input = programmeCreation(subjectId);
@@ -467,7 +500,8 @@ describe('create and list (T018, FR-311)', () => {
     expect(await packagesOfTeacher(teacherId)).toBe(1);
     expect(await rowOf(created.id)).toMatchObject({
       teacher_user_id: teacherId,
-      subject_id: subjectId,
+      subject_id: LAUNCH_SUBJECT,
+      credential_id: null,
       track: 'recitation',
       is_programme: true,
       price_30_piasters: '20000',
@@ -504,15 +538,60 @@ describe('create and list (T018, FR-311)', () => {
     expect(await packagesOfTeacher(teacherId)).toBe(1);
   });
 
-  it('refuses a subject that is not one of the teacher’s SUBJECT_NOT_APPROVED and writes nothing', async () => {
+  // 003:T135 (rule d; DEC-131): the subject held is the launch subject, whatever the client names.
+  it('refuses a teacher who does not hold the launch subject SUBJECT_NOT_APPROVED and writes nothing', async () => {
     const held = await makeSubject(db);
-    const notHeld = await makeSubject(db);
-    const teacherId = await approvedTeacher(held, 'male');
-    // Another teacher's subject is not this teacher's.
-    await approvedTeacher(notHeld, 'male');
-    expect(await codeOf(service().create(teacherId, programmeCreation(notHeld)))).toBe(
+    const teacherId = await approvedTeacher(held, 'male', { launch: false });
+    expect(await codeOf(service().create(teacherId, programmeCreation(held)))).toBe(
       'SUBJECT_NOT_APPROVED',
     );
+    expect(await packagesOfTeacher(teacherId)).toBe(0);
+  });
+});
+
+// 003:T135 of specs/003-booking/tasks.md (ERD §4 `packages.credential_id`, row 106; Q5 (a), F2):
+// an ijazah-track package names one of the teacher's approved ijazahs, read by the insert under the
+// teacher's account lock; another teacher's ijazah, or the teacher's own not approved, is refused
+// `CONFLICT` `ijazah_not_approved` with nothing written.
+describe('the ijazah an ijazah-track package names (003:T135)', () => {
+  const ijazahCreation = (credentialId: string) => ({
+    ...programmeCreation(LAUNCH_SUBJECT, 'ijazah_track'),
+    credentialId,
+  });
+
+  it('writes the teacher’s approved ijazah on the package and answers it', async () => {
+    const teacherId = await approvedTeacher(LAUNCH_SUBJECT, 'female');
+    const created = await service().create(teacherId, ijazahCreation(ijazahOf(teacherId)));
+    expect(created.ijazah).toEqual({ credentialId: ijazahOf(teacherId) });
+    expect(await rowOf(created.id)).toMatchObject({
+      credential_id: ijazahOf(teacherId),
+      track: 'ijazah_track',
+    });
+  });
+
+  it('refuses another teacher’s approved ijazah CONFLICT ijazah_not_approved, nothing written', async () => {
+    const teacherId = await approvedTeacher(LAUNCH_SUBJECT, 'male');
+    const other = await approvedTeacher(LAUNCH_SUBJECT, 'male');
+    const thrown = await service()
+      .create(teacherId, ijazahCreation(ijazahOf(other)))
+      .catch((error: unknown) => error);
+    expect(thrown).toBeInstanceOf(DomainError);
+    expect((thrown as DomainError).code).toBe('CONFLICT');
+    expect((thrown as DomainError).details).toEqual([
+      { path: 'credentialId', code: 'ijazah_not_approved' },
+    ]);
+    expect(await packagesOfTeacher(teacherId)).toBe(0);
+  });
+
+  it('refuses the teacher’s own ijazah not approved CONFLICT ijazah_not_approved, nothing written', async () => {
+    const teacherId = await approvedTeacher(LAUNCH_SUBJECT, 'female');
+    const pending = await makeCredential(db, { teacherId, subjectId: LAUNCH_SUBJECT });
+    const thrown = await service()
+      .create(teacherId, ijazahCreation(pending))
+      .catch((error: unknown) => error);
+    expect((thrown as DomainError).details).toEqual([
+      { path: 'credentialId', code: 'ijazah_not_approved' },
+    ]);
     expect(await packagesOfTeacher(teacherId)).toBe(0);
   });
 });
@@ -580,17 +659,11 @@ describe('update (T018, FR-312, FR-314, M3)', () => {
     expect(
       await codeOf(service().update(teacherId, { packageId, sessionDurationMinutes: 30 })),
     ).toBe('PACKAGE_FROZEN');
-    // 006:T034 (rule d): a turn of today's shape to the ijazah track without prices is refused
-    // `programme_switch_on` while that switch is on (the edit's rules, unchanged), so the freeze is
-    // shown with it off.
-    SWITCHES['programme_enabled'] = 0;
-    try {
-      expect(await codeOf(service().update(teacherId, { packageId, track: 'ijazah_track' }))).toBe(
-        'PACKAGE_FROZEN',
-      );
-    } finally {
-      SWITCHES['programme_enabled'] = 1;
-    }
+    // 003:T135 (rule d; the owner's Q-A4 (a), 2026-12-14): a recitation package never moves onto the
+    // ijazah track, enrolled or not, so the turn is refused before the freeze is read.
+    expect(await codeOf(service().update(teacherId, { packageId, track: 'ijazah_track' }))).toBe(
+      'VALIDATION_FAILED',
+    );
     await expect(
       service().update(teacherId, {
         packageId,
@@ -719,7 +792,10 @@ describe('the creation switches (006:T034, FR-764)', () => {
       ]);
       expect(await packagesOfTeacher(teacherId)).toBe(0);
       await expect(
-        service().create(teacherId, programmeCreation(subjectId, 'ijazah_track')),
+        service().create(teacherId, {
+          ...programmeCreation(subjectId, 'ijazah_track'),
+          credentialId: ijazahOf(teacherId),
+        }),
       ).resolves.toMatchObject({ track: 'ijazah_track', isProgramme: true });
     });
     expect(await packagesOfTeacher(teacherId)).toBe(1);
@@ -765,7 +841,10 @@ describe('the creation switches (006:T034, FR-764)', () => {
   it('off: an active package stays listed and active', async () => {
     const subjectId = await makeSubject(db);
     const teacherId = await approvedTeacher(subjectId, 'male');
-    const created = await service().create(teacherId, programmeCreation(subjectId, 'ijazah_track'));
+    const created = await service().create(teacherId, {
+      ...programmeCreation(subjectId, 'ijazah_track'),
+      credentialId: ijazahOf(teacherId),
+    });
     await switchedOff('programme_enabled', async () => {
       await expect(service().list(teacherId, 'male' as RequesterGender)).resolves.toMatchObject({
         packages: [{ id: created.id, isActive: true }],

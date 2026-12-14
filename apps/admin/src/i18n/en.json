@@ -88,6 +88,7 @@
         "callNotesPlaceholder": "What you checked on the call",
         "callSaved": "The call record is saved.",
         "credentialFile": "{subject} (PDF)",
+        "credentialFileRiwaya": "Ijazah in the riwaya of {riwaya} (PDF)",
         "credentials": "Ijazahs · one PDF per subject",
         "footer": "Approve unlocks once the verification call record is saved: date, outcome and notes. The applicant receives the decision with your note, and it is recorded in the audit log.",
         "identity": "Identity · view only",
@@ -107,6 +108,12 @@
         "suitable": "Suitable",
         "unsuitable": "Unsuitable",
         "liftBan": "Lift the ban",
+        "tracks": "Tracks and qualification",
+        "tracksHint": "The tracks the applicant chose. The teacher appears on the ijazah track only once at least one of his ijazahs is approved.",
+        "track": {
+          "ijazahTrack": "Ijazah track",
+          "recitation": "Recitation track"
+        },
         "history": {
           "title": "Decision history",
           "empty": "No decision on the application yet.",
@@ -784,6 +791,7 @@
         "verifiedAndDocument": "Verified ijazahs and document"
       },
       "columns": {
+        "riwaya": "Riwaya",
         "source": "Source",
         "submitted": "Submitted",
         "teacherSubject": "Teacher and subject",
@@ -851,6 +859,12 @@
         "generationWas": "Was in generation {n}: {name}",
         "holderName": "Holder's name as in the file",
         "holderNameHint": "Copied verbatim from the ijazah file, and printed on every ijazah the teacher grants.",
+        "listedRiwaya": "Riwaya from the list",
+        "listedRiwayaHint": "The riwaya the teacher chose from the riwayat list; his ijazah and its packages are shown to students by it. An ijazah with no riwaya from the list is not approved.",
+        "listedRiwayaNone": "Not set yet",
+        "listedRiwayaUnset": "No riwaya from the list is set for this ijazah yet.",
+        "listedRiwayaRequired": "Choose a riwaya from the list before approving.",
+        "listedRiwayaCorrectHint": "To change the riwaya, choose another from the list; the change is kept with the correction's reason in the ijazah's history.",
         "holderRow": "{teacher} · holder",
         "metaAdded": "Added subject · uploaded {date} · ",
         "metaAtApplication": "At application · uploaded {date} · ",
@@ -2426,7 +2440,7 @@
         "a11y": "Order details",
         "a11yEvents": "Order events",
         "amountsTitle": "Amounts as reported by the gateway",
-        "enrollment": "Enrollment · {subject} · {sessions}",
+        "enrollment": "Enrollment · {package} · {sessions}",
         "enrollmentSince": "Active since {date} · {done} of {total}",
         "events": {
           "confirmed": "Enrollment confirmed and its eight sessions created",
@@ -2458,10 +2472,15 @@
         "gross": "Gross",
         "netToTeacher": "Net after the gateway's fee",
         "orderNo": "Order number",
+        "packageName": {
+          "ijazahTrack": "Ijazah track",
+          "recitation": "Recitation track",
+          "riwaya": "Ijazah in the riwaya of {riwaya}"
+        },
         "paidOrdersNote": "A compensation case covers every paid order of this enrollment.",
         "paidOrdersTitle": "Paid orders of this enrollment",
         "referencesTitle": "References",
-        "subtitle": "{student} · {subject} · {sessions} with {teacher}",
+        "subtitle": "{student} · {package} · {sessions} with {teacher}",
         "termsTitle": "What the order pays for",
         "transactionNo": "Transaction number",
         "holdsTitle": "Slot holds",
@@ -3249,6 +3268,7 @@
         "slot_hold_grace_minutes": "Extra minutes the time stays held after the payment order expires, so a payment started at the last moment is still confirmed.",
         "slot_hold_ttl_minutes": "The minutes the student has to pay: the Paymob order expires after them, and the time stays held for the student during them plus the grace.",
         "slot_release_buffer_weeks": "Extra weeks after an enrollment’s last session before its weekly time can be booked again. Zero opens it from the week after the last session.",
+        "teacher_ijazahs_max": "The most ijazahs a teacher uploads, one PDF each. The add button hides when it is reached.",
         "teacher_share_percent": "The teacher’s share of each payment order, set when the order is created. A change reaches new orders only. A programme’s later orders keep the rate of its first order, the assessment’s.",
         "terms_notice_days": "The days between raising the Terms version and its taking effect. During them every user receives a notice by email and in the app, and whoever keeps using the app after them is taken to agree.",
         "terms_notice_mail_daily_cap": "The most Terms notice emails sent in a day. This number × the notice days = the most users the notice reaches before the version takes effect.",
@@ -3437,6 +3457,7 @@
         "slot_hold_grace_minutes": "Extra time for the slot",
         "slot_hold_ttl_minutes": "Payment window",
         "slot_release_buffer_weeks": "Slot re-release",
+        "teacher_ijazahs_max": "Ijazahs per teacher, at most",
         "teacher_share_percent": "Teacher's share of each payment",
         "terms_notice_days": "Terms update notice days",
         "terms_notice_mail_daily_cap": "Terms notice mails a day",

@@ -581,6 +581,8 @@ describe("R1b: an ever-approved teacher's call notes are kept (T186)", () => {
         identityDocumentId,
         identityDocumentType: 'national_id',
         submittedAt: new Date('2026-11-23T09:00:00Z'),
+        // 002:T209 (rule d): the tracks the application now writes.
+        chosenTracks: ['recitation', 'ijazah_track'],
       }),
     );
   }

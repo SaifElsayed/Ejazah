@@ -62,6 +62,14 @@ const TEACHER = '0199d0a0-0000-7000-8000-0000000000b1';
 const SUBJECT = '0199d0a0-0000-7000-8000-0000000000c1';
 const E1 = '0199d0a0-0000-7000-8000-0000000000e1';
 const E2 = '0199d0a0-0000-7000-8000-0000000000e2';
+/** 003:T135: the package an enrollment was bought from; another for the second enrollment's cases. */
+const PACKAGE = '0199d0a0-0000-7000-8000-0000000000f1';
+const OTHER_PACKAGE = '0199d0a0-0000-7000-8000-0000000000f2';
+const HAFS = {
+  id: '01a1231c-0000-7000-8000-000000000210',
+  nameAr: 'حفص عن عاصم',
+  nameEn: 'Hafs from Asim',
+};
 const E3 = '0199d0a0-0000-7000-8000-0000000000e3';
 const E4 = '0199d0a0-0000-7000-8000-0000000000e4';
 
@@ -73,6 +81,8 @@ function row(id: string, overrides: Partial<ListedEnrollmentRow> = {}): ListedEn
     studentUserId: STUDENT,
     teacherUserId: TEACHER,
     status: 'confirmed',
+    // 003:T135 (rule d): the package, for the riwaya of the ijazah it names.
+    packageId: PACKAGE,
     snapshotSubjectId: SUBJECT,
     snapshotTrack: 'recitation',
     snapshotSessionCount: 4,
@@ -151,6 +161,8 @@ interface Asked {
   readonly programmes: (readonly string[])[];
   /** 006:T029 (Q-p9 (a)): each read of the agreed claims, by the enrollments asked. */
   readonly agreed: (readonly string[])[];
+  /** 003:T135: each read of the packages' riwayas, by the packages asked. */
+  readonly riwayas: (readonly string[])[];
 }
 
 function storeOf(
@@ -180,6 +192,8 @@ function storeOf(
     programmes?: Record<string, EnrollmentProgramme>;
     /** 006:T029 (Q-p9 (a)): the sessions whose «did not happen» claim was agreed. */
     agreed?: readonly string[];
+    /** 003:T135: the riwaya of the approved ijazah each package names, as catalog answers it. */
+    riwayas?: Record<string, typeof HAFS>;
   } = {},
 ): { store: EnrollmentListsStore; asked: Asked } {
   const asked: Asked = {
@@ -192,6 +206,7 @@ function storeOf(
     ijazahRequests: [],
     programmes: [],
     agreed: [],
+    riwayas: [],
   };
   const store: EnrollmentListsStore = {
     activeOfStudent: async () => data.active ?? [],
@@ -265,6 +280,16 @@ function storeOf(
     notHeldAgreedAmong: async (_tx, enrollmentIds) => {
       asked.agreed.push(enrollmentIds);
       return new Set(data.agreed ?? []);
+    },
+    // 003:T135.
+    packageRiwayasOf: async (_tx, packageIds) => {
+      asked.riwayas.push(packageIds);
+      return new Map(
+        packageIds.flatMap((id) => {
+          const riwaya = data.riwayas?.[id];
+          return riwaya === undefined ? [] : [[id, riwaya] as const];
+        }),
+      );
     },
     // 006:T019, T020.
     programmesOf: async (_tx, enrollmentIds) => {
@@ -619,6 +644,65 @@ describe('the teacher’s students (FR-391, FR-392, FR-395)', () => {
     await expect(
       teacherStudentOf(tx, store, TEACHER, { enrollmentId: E2 }, NOW, WINDOWS),
     ).rejects.toEqual(new DomainError('NOT_FOUND'));
+  });
+});
+
+// 003:T135 (FR-358 as amended; the owner's «أ», 2026-12-14): each line names the riwaya of the approved
+// ijazah its package names, read once per list for every package in it.
+describe('the package line’s riwaya (003:T135)', () => {
+  const twoPackages = () => ({
+    active: [row(E1), row(E2, { packageId: OTHER_PACKAGE, studentUserId: OTHER_STUDENT })],
+    riwayas: { [PACKAGE]: HAFS },
+  });
+
+  it('answers the riwaya on the student’s list item, one batched read, and none on a package naming none', async () => {
+    const { store, asked } = storeOf(twoPackages());
+    const { items } = await studentEnrollmentsOf(
+      tx,
+      store,
+      STUDENT,
+      { tab: 'active' },
+      CLOCK,
+      WINDOWS,
+    );
+    expect(items.map(({ enrollmentId, summary }) => [enrollmentId, summary.riwaya])).toEqual(
+      expect.arrayContaining([
+        [E1, HAFS],
+        [E2, undefined],
+      ]),
+    );
+    expect('riwaya' in (items.find(({ enrollmentId }) => enrollmentId === E2)?.summary ?? {})).toBe(
+      false,
+    );
+    expect(asked.riwayas.map((ids) => [...ids].sort())).toEqual([[PACKAGE, OTHER_PACKAGE].sort()]);
+  });
+
+  it('answers the riwaya on the teacher’s detail and day', async () => {
+    const detail = storeOf({ listed: row(E1), riwayas: { [PACKAGE]: HAFS } });
+    const answer = await teacherStudentOf(
+      tx,
+      detail.store,
+      TEACHER,
+      { enrollmentId: E1 },
+      NOW,
+      WINDOWS,
+    );
+    expect(answer.summary.riwaya).toEqual(HAFS);
+    const day = storeOf({
+      ...twoPackages(),
+      day: [
+        { enrollmentId: E1, ...session(1, '2026-11-10T13:00:00Z') },
+        { enrollmentId: E2, ...session(1, '2026-11-10T15:00:00Z') },
+      ],
+    });
+    const today = await teacherTodayOf(tx, day.store, TEACHER, NOW, WINDOWS);
+    expect(
+      today.sessions.map(({ enrollmentId, summary }) => [enrollmentId, summary.riwaya]),
+    ).toEqual([
+      [E1, HAFS],
+      [E2, undefined],
+    ]);
+    expect(day.asked.riwayas).toHaveLength(1);
   });
 });
 

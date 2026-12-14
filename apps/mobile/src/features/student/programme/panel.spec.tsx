@@ -695,7 +695,8 @@ describe('a programme of more than 51 sessions (Q-4 (a))', () => {
       expect(
         screen.getByText(
           said(direction, 'common.format.packageFull', {
-            subject: direction === 'rtl' ? QURAN.nameAr : QURAN.nameEn,
+            // 003:T135 (rule d): named by its track, the package naming no listed riwaya here.
+            subject: said(direction, 'student.discovery.tabs.ijazahTrack'),
             count: 61,
             minutes: 60,
           }),
@@ -758,7 +759,9 @@ describe('the offer’s weekly times (006:T043; Q-f4)', () => {
 
   it('each swap «تم تبديل [old] بـ [new]»', async () => {
     timesOf(sunday, friday);
-    get().mockResolvedValue(offered({ offer: { ...OFFER, swaps: [{ from: thursday, to: friday }] } }));
+    get().mockResolvedValue(
+      offered({ offer: { ...OFFER, swaps: [{ from: thursday, to: friday }] } }),
+    );
     await inBothDirections(ui, async (_rendered, direction) => {
       await shown(direction);
       expect(
@@ -805,7 +808,9 @@ describe('the offer’s weekly times (006:T043; Q-f4)', () => {
     await renderIn('rtl', ui());
     await shown('rtl');
     await monthly('rtl');
-    expect(screen.queryByText(ar('weeklyTimes.offer.monthsFull', { months: 10, sessions: 4 }))).toBeNull();
+    expect(
+      screen.queryByText(ar('weeklyTimes.offer.monthsFull', { months: 10, sessions: 4 })),
+    ).toBeNull();
     await cleanup();
     queries.clear();
     queries.setQueryData(ME_QUERY_KEY, me);
@@ -819,7 +824,9 @@ describe('the offer’s weekly times (006:T043; Q-f4)', () => {
           .timeRequests.get.query,
       ).toHaveBeenCalled(),
     );
-    expect(screen.queryByText(ar('weeklyTimes.offer.monthsFull', { months: 10, sessions: 4 }))).toBeNull();
+    expect(
+      screen.queryByText(ar('weeklyTimes.offer.monthsFull', { months: 10, sessions: 4 })),
+    ).toBeNull();
   });
 
   // Q-f3 (§B 7, §H 55): each month's amount beside its line, of the rest (the total less the

@@ -938,7 +938,7 @@ describe('signing out or deleting the account leaves no draft behind (T136)', ()
   /** What one person left on the phone: every draft, and the pending address with its password. */
   function leaveDraftsBehind(): void {
     startApplication('reapply');
-    updateApplication({ subjectIds: ['subject-1'], qualification: 'إجازة بحفص' });
+    updateApplication({ tracks: ['recitation'], qualification: 'إجازة بحفص' });
     startOnboarding({
       onboardingToken: 'onboarding-token',
       identity: 'email',
@@ -953,10 +953,10 @@ describe('signing out or deleting the account leaves no draft behind (T136)', ()
   function expectNothingLeft(): void {
     expect(getApplication()).toMatchObject({
       mode: 'submit',
-      subjectIds: [],
+      tracks: [],
       qualification: '',
       identity: undefined,
-      ijazahs: {},
+      ijazahs: [],
     });
     expect(getDraft()).toBeNull();
     expect(getPendingEmail()).toBeNull();

@@ -15,7 +15,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 
 import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
-import { type MessageKey, translate } from '../../../i18n';
+import { type MessageKey, type MessageValues, translate } from '../../../i18n';
 import { apiError, CHECKOUT_POLLING, fakeApi } from '../../shared/__tests__/api-double';
 import { PackageEditor, Packages } from './index';
 
@@ -57,7 +57,7 @@ const OFF_LINE = {
 } as const satisfies Record<string, MessageKey>;
 const said = (direction: 'rtl' | 'ltr', key: MessageKey) =>
   translate(direction === 'rtl' ? 'ar' : 'en', key);
-const ar = (key: MessageKey) => translate('ar', key);
+const ar = (key: MessageKey, values?: MessageValues) => translate('ar', key, values);
 
 function creation(packageCreation?: PublicConfig['packageCreation']): void {
   mockApi.value.client.publicConfig.mockResolvedValue({
@@ -75,10 +75,14 @@ let queries: QueryClient;
 const withQueries = (ui: () => ReactElement) => () => (
   <QueryClientProvider client={queries}>{ui()}</QueryClientProvider>
 );
-const optionsName = (direction: 'rtl' | 'ltr') =>
+// 003:T135 (rule d): a package is named by its track, so each card's «⋯» has a name of its own.
+const optionsName = (direction: 'rtl' | 'ltr', track: 'recitation' | 'ijazah_track') =>
   translate(direction === 'rtl' ? 'ar' : 'en', 'teacher.packages.a11y.options', {
     package: translate(direction === 'rtl' ? 'ar' : 'en', 'programme.teacher.package.short', {
-      subject: direction === 'rtl' ? QURAN.nameAr : QURAN.nameEn,
+      subject: said(
+        direction,
+        track === 'recitation' ? 'common.track.recitation' : 'common.track.ijazahTrack',
+      ),
     }),
   });
 const disabledOf = (node: { props: { accessibilityState?: { disabled?: boolean } } }) =>
@@ -86,7 +90,11 @@ const disabledOf = (node: { props: { accessibilityState?: { disabled?: boolean }
 /** The items the «⋯» of card `at` (0 the recitation package's, 1 the ijazah one's) offers, a disabled one marked « (disabled)». */
 async function itemsOf(direction: 'rtl' | 'ltr', at: number): Promise<string[]> {
   await fireEvent.press(
-    (await screen.findAllByRole('button', { name: optionsName(direction) }))[at]!,
+    (
+      await screen.findAllByRole('button', {
+        name: optionsName(direction, at === 0 ? 'recitation' : 'ijazah_track'),
+      })
+    )[0]!,
   );
   const items = screen
     .getAllByRole('menuitem')
@@ -137,7 +145,9 @@ describe('a paused package of a track whose creation is off (FR-764)', () => {
       apiError('CONFLICT', [{ path: 'isActive', code: 'package_creation_off' }]),
     );
     await renderIn('rtl', withQueries(() => <Packages />)());
-    await fireEvent.press((await screen.findAllByRole('button', { name: optionsName('rtl') }))[1]!);
+    await fireEvent.press(
+      (await screen.findAllByRole('button', { name: optionsName('rtl', 'ijazah_track') }))[0]!,
+    );
     await fireEvent.press(
       await screen.findByRole('menuitem', { name: ar('teacher.packages.activate') }),
     );
@@ -194,18 +204,28 @@ describe('«باقة جديدة» (FR-764)', () => {
         status: 'approved',
         submittedAt: '2026-10-21T09:00:00.000Z',
         document: {},
+        listedRiwaya: {
+          id: '01a1231c-0000-7000-8000-000000000210',
+          nameAr: 'حفص عن عاصم',
+          nameEn: 'Hafs from Asim',
+        },
       },
     ]);
     mockApi.api.teacher.packages.create.mutate.mockRejectedValue(
       apiError('CONFLICT', [{ path: 'track', code: 'package_creation_off' }]),
     );
     await renderIn('rtl', withQueries(() => <PackageEditor />)());
+    // 003:T135 (rule d): no subject; the ijazah track names an approved ijazah.
     await fireEvent.press(
-      await screen.findByRole('button', { name: ar('teacher.packages.editor.subject') }),
+      await screen.findByRole('radio', { name: ar('common.track.ijazahTrack') }),
     );
-    await fireEvent.press(await screen.findByText(QURAN.nameAr));
+    await fireEvent.press(
+      await screen.findByRole('button', { name: ar('teacher.packages.editor.ijazah') }),
+    );
+    await fireEvent.press(
+      await screen.findByText(ar('common.format.ijazahIn', { riwaya: 'حفص عن عاصم' })),
+    );
     await fireEvent.press(screen.getByRole('button', { name: ar('common.action.done') }));
-    await fireEvent.press(screen.getByRole('radio', { name: ar('common.track.ijazahTrack') }));
     for (const minutes of [30, 45, 60] as const) {
       await fireEvent.changeText(
         await screen.findByLabelText(

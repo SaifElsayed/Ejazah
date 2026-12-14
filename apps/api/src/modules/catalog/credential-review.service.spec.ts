@@ -15,12 +15,15 @@ import { DomainError } from '../../platform/errors/domain-error.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import {
   ADMIN,
+  HAFS_RIWAYA,
   MemoryReviewStore,
   OTHER_SUBJECT,
   OTHER_TEACHER,
   SUBJECT,
   TEACHER,
   TX,
+  UNLISTED_RIWAYA,
+  WARSH_RIWAYA,
 } from './credential-review.fixtures.js';
 import { auditTranscriptionsOf, CredentialReviewService } from './credential-review.service.js';
 
@@ -159,16 +162,46 @@ describe('approve', () => {
     expect(store.held(credentialId).tariq).toBeNull();
   });
 
-  it('refuses a second approved credential for the teacher and subject', async () => {
+  // 002:T209 (Q-A3; ERD rule 23 as corrected, changelog row 113): more than one approved ijazah in
+  // the same riwaya, on the launch subject; the cap is the upload's.
+  it('approves a second ijazah of the teacher in the same riwaya', async () => {
     const store = new MemoryReviewStore();
     store.plant({ status: 'approved' });
     const second = store.plant();
-    expect(
-      await codeOf(
-        serviceOver(store).approve(TX, ADMIN, { credentialId: second, ...TRANSCRIPTION }),
-      ),
-    ).toBe('CONFLICT');
-    expect(store.held(second).status).toBe('pending');
+    await serviceOver(store).approve(TX, ADMIN, { credentialId: second, ...TRANSCRIPTION });
+    expect(store.held(second)).toMatchObject({ status: 'approved', riwayaId: HAFS_RIWAYA.id });
+  });
+
+  // 002:T209 (ERD `teacher_credentials.riwaya_id`): the administration may set or correct the
+  // riwaya from the list at the approval; an old row without one needs it.
+  it('approves with a riwaya chosen from the list, keeps the uploaded one when none is given, and refuses one off the list or none at all', async () => {
+    const store = new MemoryReviewStore();
+    const chosen = store.plant();
+    const old = store.plant({ riwayaId: null });
+    const service = serviceOver(store);
+    await service.approve(TX, ADMIN, {
+      credentialId: chosen,
+      ...TRANSCRIPTION,
+      riwayaId: WARSH_RIWAYA.id,
+    });
+    expect(store.held(chosen).riwayaId).toBe(WARSH_RIWAYA.id);
+    for (const [riwayaId, code] of [
+      [UNLISTED_RIWAYA, 'unknown'],
+      [undefined, 'required'],
+    ] as const) {
+      await expect(
+        service.approve(TX, ADMIN, {
+          credentialId: old,
+          ...TRANSCRIPTION,
+          ...(riwayaId === undefined ? {} : { riwayaId }),
+        }),
+      ).rejects.toMatchObject({
+        code: 'VALIDATION_FAILED',
+        details: [{ path: 'riwayaId', code }],
+      });
+    }
+    expect(store.held(old)).toMatchObject({ status: 'pending', riwayaId: null });
+    expect(store.history.map(({ credentialId }) => credentialId)).toEqual([chosen]);
   });
 
   it('allows the same subject for another teacher, and another subject for the same one', async () => {
@@ -239,13 +272,16 @@ describe('approve', () => {
 
   it('writes no history row for an approval refused (T174)', async () => {
     const store = new MemoryReviewStore();
-    store.plant({ status: 'approved' });
-    const taken = store.plant();
+    // 002:T209 (rule d): a second approved one is taken now; an old row with no riwaya is refused.
+    const unset = store.plant({ riwayaId: null });
     const moved = store.plant({ status: 'rejected', subject: OTHER_SUBJECT });
     const service = serviceOver(store);
-    for (const credentialId of [taken, moved]) {
+    for (const [credentialId, code] of [
+      [unset, 'VALIDATION_FAILED'],
+      [moved, 'CONFLICT'],
+    ] as const) {
       expect(await codeOf(service.approve(TX, ADMIN, { credentialId, ...TRANSCRIPTION }))).toBe(
-        'CONFLICT',
+        code,
       );
     }
     expect(store.history).toEqual([]);
@@ -502,6 +538,34 @@ describe('correct', () => {
     expect(JSON.stringify(audited)).not.toContain('عمر');
   });
 
+  // 002:T209 (ERD `teacher_credentials.riwaya_id`): the riwaya corrected from the list, audited in
+  // the history as the transcription's riwaya before and after.
+  it('corrects the riwaya from the list: the riwaya written and its name in the history after; one off the list refused', async () => {
+    const store = new MemoryReviewStore();
+    const credentialId = store.plant({ status: 'approved' });
+    const service = serviceOver(store);
+    await expect(
+      service.correct(TX, ADMIN, { credentialId, riwayaId: UNLISTED_RIWAYA, reason: 'رواية أخرى' }),
+    ).rejects.toMatchObject({
+      code: 'VALIDATION_FAILED',
+      details: [{ path: 'riwayaId', code: 'unknown' }],
+    });
+    expect(store.history).toEqual([]);
+    const answer = await service.correct(TX, ADMIN, {
+      credentialId,
+      riwayaId: WARSH_RIWAYA.id,
+      reason: 'الرواية كما في الملف',
+    });
+    expect(store.held(credentialId)).toMatchObject({
+      riwayaId: WARSH_RIWAYA.id,
+      riwaya: WARSH_RIWAYA.nameAr,
+    });
+    expect(store.history.map(({ before, after }) => [before?.riwaya, after?.riwaya])).toEqual([
+      [HELD.riwaya, WARSH_RIWAYA.nameAr],
+    ]);
+    expect(answer.after.riwaya).toBe(WARSH_RIWAYA.nameAr);
+  });
+
   it('locks the credential before it reads the transcription before, and writes the history after the correction (T174)', async () => {
     const store = new MemoryReviewStore();
     const credentialId = store.plant({ status: 'approved' });
@@ -595,6 +659,7 @@ describe('list and get', () => {
       origin: 'added',
       submittedAt: '2026-10-18T09:00:00.000Z',
       status: 'pending',
+      listedRiwaya: HAFS_RIWAYA,
     });
     const two = await service.list(TX, { tab: 'pending', page: 2 });
     expect(two.rows.map((row) => row.credentialId)).toEqual([third]);
@@ -614,6 +679,20 @@ describe('list and get', () => {
     expect(rows.map((row) => row.credentialId)).toEqual([newer, older]);
     // A decided row says when it was decided (the board's «وُثّقت» column; B14c).
     expect(rows[0]?.reviewedAt).toBe('2026-10-21T09:00:00.000Z');
+  });
+
+  // 002:T209 (Q-A2-2): the queue's column names each credential's riwaya of the list.
+  it('lists each row with its riwaya of the list, and none on an old row not set yet', async () => {
+    const store = new MemoryReviewStore();
+    const set = store.plant({
+      createdAt: new Date('2026-10-18T09:00:00Z'),
+      riwayaId: WARSH_RIWAYA.id,
+    });
+    const unset = store.plant({ createdAt: new Date('2026-10-19T09:00:00Z'), riwayaId: null });
+    const { rows } = await serviceOver(store).list(TX, { tab: 'pending', page: 1 });
+    expect(rows.map((row) => row.credentialId)).toEqual([set, unset]);
+    expect(rows[0]?.listedRiwaya).toEqual(WARSH_RIWAYA);
+    expect(rows[1]).not.toHaveProperty('listedRiwaya');
   });
 
   it("filters by the teacher's name", async () => {
@@ -648,6 +727,8 @@ describe('list and get', () => {
     });
     expect(credential.chain).toHaveLength(3);
     expect(credential).not.toHaveProperty('reviewReason');
+    // 002:T209: the riwaya of the list.
+    expect(credential.listedRiwaya).toEqual(HAFS_RIWAYA);
   });
 
   it("gets the credential's history oldest first: each note, a correction's reason, the name and chain before and after (T174)", async () => {

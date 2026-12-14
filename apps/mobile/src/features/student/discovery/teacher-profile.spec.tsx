@@ -7,6 +7,12 @@
 // case waits for the loaded content itself, never for a frame drawn while loading (PR #117). T044:
 // a package is chosen on the page, the first one until another is pressed, and the action bar opens
 // the booking sheet for it (screens.md §4 and §5).
+// 003:T136 (FR-336 as amended; the notes items 31, 36, 50ي; frames «صفحة المعلم», «صفحة المعلمة»,
+// «السند»): no gender badge, no subjects, no rating and no «لا تقييمات بعد»; the tracks the teacher
+// is listed on; a «السند» section, one row per approved ijazah with a chain, «عرض السند كاملًا ·
+// {n} جيلًا» (the teacher's own line counted), opening a sheet with the chain: the riwaya and its
+// tariq first, the generations from the Prophet ﷺ, the middle folded under «عرض {n} جيلًا آخر» until
+// pressed, and the teacher's line last in the accent tone.
 import type { DiscoveryTeacherOutput } from '@ijazah/contracts';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { piasters } from '@ijazah/money';
@@ -15,13 +21,15 @@ import { act, fireEvent, screen } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 
 import {
+  colour,
   inBothDirections,
   nodesOf,
   renderIn,
+  styleOf,
   unmarked,
 } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, type MessageValues, translate } from '../../../i18n';
-import { formatPounds, formatRating } from '../../../lib/formatters';
+import { formatPounds } from '../../../lib/formatters';
 import { apiError, fakeApi } from '../../shared/__tests__/api-double';
 import { TeacherProfile } from './index';
 
@@ -73,6 +81,15 @@ const ijazahTrack = {
   sessionDurationMinutes: 60,
   price_piasters: 216_000,
   perSession_piasters: 18_000,
+  // 003:T135: the approved ijazah it names, by its riwaya of the list.
+  ijazah: {
+    credentialId: '0193a6f0-0000-7000-8000-0000000000e1',
+    riwaya: {
+      id: '01a1231c-0000-7000-8000-000000000210',
+      nameAr: 'حفص عن عاصم',
+      nameEn: 'Hafs from Asim',
+    },
+  },
 } as const;
 /** A price with piasters: 1,000.50 pounds over three sessions, 333.50 each. */
 const withPiasters = {
@@ -97,6 +114,38 @@ const full: DiscoveryTeacherOutput = {
   rating: 4.96,
   reviewCount: 86,
   packages: [recitation, ijazahTrack],
+  // 003:T136: the tracks it is listed on.
+  tracks: ['ijazah_track', 'recitation'],
+};
+
+/** 003:T136: a chain of `count` generations, the Prophet ﷺ first, two names in the second. */
+const chainOf = (count: number) =>
+  Array.from({ length: count }, (_, index) => ({
+    position: index + 1,
+    names:
+      index === 0
+        ? ['رسول الله ﷺ']
+        : index === 1
+          ? ['عثمان بن عفان', 'علي بن أبي طالب']
+          : [`جيل ${String(index + 1)}`],
+  }));
+const HAFS = {
+  id: '01a1231c-0000-7000-8000-000000000210',
+  nameAr: 'حفص عن عاصم',
+  nameEn: 'Hafs from Asim',
+};
+const WARSH = {
+  id: '01a1231c-0000-7000-8000-000000000220',
+  nameAr: 'ورش عن نافع',
+  nameEn: 'Warsh from Nafi',
+};
+/** An approved ijazah of 12 generations: 13 lines with the teacher's, 6 + 4 shown, 3 folded. */
+const hafsIjazah = {
+  credentialId: '0193a6f0-0000-7000-8000-0000000000e1',
+  riwaya: HAFS,
+  riwayaText: 'حفص',
+  tariq: 'الشاطبية',
+  chain: chainOf(12),
 };
 
 const bare: DiscoveryTeacherOutput = {
@@ -114,6 +163,22 @@ const said = (direction: Direction, key: MessageKey, values?: MessageValues) =>
   translate(direction === 'rtl' ? 'ar' : 'en', key, values);
 const ar = (key: MessageKey, values?: MessageValues) => translate('ar', key, values);
 const localeOf = (direction: Direction) => (direction === 'rtl' ? 'ar' : 'en');
+/**
+ * 003:T135 (FR-358 as amended; rule d): a package is named by its track, «إجازة برواية …» on the
+ * ijazah track when it names an ijazah of the list; never by its subject.
+ */
+const packageName = (
+  direction: Direction,
+  item: { readonly track: string; readonly ijazah?: { readonly riwaya?: typeof QURAN } },
+) =>
+  item.ijazah?.riwaya !== undefined
+    ? said(direction, 'common.format.ijazahIn', { riwaya: named(direction, item.ijazah.riwaya) })
+    : said(
+        direction,
+        item.track === 'recitation'
+          ? 'student.discovery.tabs.recitation'
+          : 'student.discovery.tabs.ijazahTrack',
+      );
 const named = (direction: Direction, subject: typeof QURAN) =>
   direction === 'rtl' ? subject.nameAr : subject.nameEn;
 const pounds = (direction: Direction, amount: number) =>
@@ -151,25 +216,28 @@ beforeEach(() => {
 afterEach(() => onlineManager.setOnline(true));
 
 describe('TeacherProfile', () => {
-  it('shows the whole profile: photo, name, gender, subjects, rating, bio, qualification and each package', async () => {
+  it('shows the profile: photo, name, tracks, bio, qualification and each package; no gender, subject or rating (003:T136)', async () => {
     await inBothDirections(profile, async (rendered, direction) => {
       expect(await screen.findByText(full.displayName)).toBeTruthy();
       expect(imagesOf(rendered)).toEqual([PHOTO]);
-      expect(screen.getByText(said(direction, 'common.gender.male'))).toBeTruthy();
+      // (36): no «ذكر»; (50ب): the tracks in place of the subjects.
+      expect(screen.queryByText(said(direction, 'common.gender.male'))).toBeNull();
       expect(
         screen.getByText(
-          [named(direction, QURAN), named(direction, TAJWEED)].join(
-            said(direction, 'student.teacherProfile.subjectsSeparator'),
-          ),
+          [
+            said(direction, 'student.discovery.tabs.ijazahTrack'),
+            said(direction, 'student.discovery.tabs.recitation'),
+          ].join(said(direction, 'student.teacherProfile.subjectsSeparator')),
         ),
       ).toBeTruthy();
-      const ratingLine = said(direction, 'student.teacherProfile.ratingOf', {
-        rating: formatRating(4.96, localeOf(direction)),
-        count: 86,
-      });
-      expect(ratingLine).toContain('5.0');
-      expect(screen.getByText(ratingLine)).toBeTruthy();
+      expect(
+        screen.queryByText(new RegExp(`${named(direction, QURAN)}|${named(direction, TAJWEED)}`)),
+      ).toBeNull();
+      // (31): no rating, review count or «لا تقييمات بعد» until reviews ship.
+      expect(screen.queryByText(/5\.0|4\.9|86|تقييم|review/i)).toBeNull();
       expect(screen.queryByText(said(direction, 'student.teacherProfile.noReviews'))).toBeNull();
+      // (36): no «معتمد» or «موثّق» badge.
+      expect(screen.queryByText(/معتمد|موثّق|Approved|Verified/)).toBeNull();
       expect(screen.getByText(full.bio)).toBeTruthy();
       expect(
         screen.getByText(said(direction, 'student.teacherProfile.qualification')),
@@ -180,7 +248,7 @@ describe('TeacherProfile', () => {
         expect(
           screen.getByText(
             said(direction, 'common.format.packageShort', {
-              subject: named(direction, item.subject),
+              subject: packageName(direction, item),
               count: item.sessionCount,
             }),
           ),
@@ -207,15 +275,19 @@ describe('TeacherProfile', () => {
     expect(mockApi.api.discovery.teacher.query).toHaveBeenCalledWith({ teacherId: TEACHER_ID });
   });
 
-  it('draws the initials for no photo, and the no-reviews line with no rating for no review', async () => {
+  it('draws the initials for no photo, and no «لا تقييمات بعد» for no review (003:T136 (31))', async () => {
     mockApi.api.discovery.teacher.query.mockResolvedValue(bare);
     await inBothDirections(profile, async (rendered, direction) => {
       expect(await screen.findByText(bare.displayName)).toBeTruthy();
       expect(imagesOf(rendered)).toEqual([]);
       expect(screen.getByText('عح')).toBeTruthy();
-      expect(screen.getByText(said(direction, 'student.teacherProfile.noReviews'))).toBeTruthy();
+      expect(screen.queryByText(said(direction, 'student.teacherProfile.noReviews'))).toBeNull();
       expect(screen.queryByText(/4\.9|من \d|from \d/)).toBeNull();
-      expect(screen.getByText(named(direction, TAJWEED))).toBeTruthy();
+      expect(screen.queryByText(named(direction, TAJWEED))).toBeNull();
+      // An answer with no tracks draws no tracks line, and no «السند» with no ijazah.
+      expect(
+        screen.queryByText(said(direction, 'student.teacherProfile.isnad.heading')),
+      ).toBeNull();
     });
   });
 
@@ -224,24 +296,21 @@ describe('TeacherProfile', () => {
   it.each([
     ['recitation', recitation],
     ['ijazah_track', ijazahTrack],
-  ] as const)(
-    'writes no remedy line under a package of the %s track',
-    async (_track, item) => {
-      mockApi.api.discovery.teacher.query.mockResolvedValue({ ...full, packages: [item] });
-      await inBothDirections(profile, async (_rendered, direction) => {
-        expect(
-          await screen.findByText(
-            said(direction, 'student.teacherProfile.minutesPerSession', {
-              minutes: item.sessionDurationMinutes,
-            }),
-          ),
-        ).toBeTruthy();
-        expect(screen.queryByText(/تعويضية|make-up|استرداد|refund/)).toBeNull();
-        // No promise of an ijazah on completion (FR-IJAZAH-1; the owner's decision of 2026-11-02).
-        expect(screen.queryByText(/الإجازة بعد الإتمام|ijazah after completion/)).toBeNull();
-      });
-    },
-  );
+  ] as const)('writes no remedy line under a package of the %s track', async (_track, item) => {
+    mockApi.api.discovery.teacher.query.mockResolvedValue({ ...full, packages: [item] });
+    await inBothDirections(profile, async (_rendered, direction) => {
+      expect(
+        await screen.findByText(
+          said(direction, 'student.teacherProfile.minutesPerSession', {
+            minutes: item.sessionDurationMinutes,
+          }),
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByText(/تعويضية|make-up|استرداد|refund/)).toBeNull();
+      // No promise of an ijazah on completion (FR-IJAZAH-1; the owner's decision of 2026-11-02).
+      expect(screen.queryByText(/الإجازة بعد الإتمام|ijazah after completion/)).toBeNull();
+    });
+  });
 
   it('draws the prices sent in piasters in pounds, whole pounds bare and piasters to two places', async () => {
     mockApi.api.discovery.teacher.query.mockResolvedValue({
@@ -266,23 +335,138 @@ describe('TeacherProfile', () => {
     );
   });
 
-  it('shows no riwaya, tariq or chain, even were the answer to carry one (FR-336)', async () => {
-    mockApi.api.discovery.teacher.query.mockResolvedValue({
-      ...full,
-      riwaya: 'حفص عن عاصم',
-      tariq: 'من طريق الشاطبية',
-      chain: ['رسول الله ﷺ', 'الشيخ أحمد المصري'],
+  // 003:T136 (50ي, 50ب8; FR-ISNAD-5): inverted from T030's «no riwaya, tariq or chain».
+  describe('«السند» (003:T136)', () => {
+    const openRow = (direction: Direction) =>
+      screen.getByRole('button', {
+        name: new RegExp(said(direction, 'student.teacherProfile.showFullChain')),
+      });
+
+    it('shows «السند» for an approved ijazah with a chain, «عرض السند كاملًا · {n} جيلًا» with the teacher counted, and opens the chain in a sheet', async () => {
+      mockApi.api.discovery.teacher.query.mockResolvedValue({ ...full, ijazahs: [hafsIjazah] });
+      await inBothDirections(profile, async (_rendered, direction) => {
+        expect(await screen.findByText(full.displayName)).toBeTruthy();
+        expect(
+          screen.getByText(said(direction, 'student.teacherProfile.isnad.heading')),
+        ).toBeTruthy();
+        expect(
+          screen.getByText(said(direction, 'student.teacherProfile.showFullChain')),
+        ).toBeTruthy();
+        expect(
+          screen.getByText(said(direction, 'common.unit.generations', { count: 13 })),
+        ).toBeTruthy();
+        // Closed until pressed: no generation drawn on the page.
+        expect(screen.queryByText('رسول الله ﷺ')).toBeNull();
+        await fireEvent.press(openRow(direction));
+        // The sheet's title and the chain's own label both read «السند».
+        expect(
+          screen.getAllByLabelText(said(direction, 'teacher.credentials.a11y.chain')).length,
+        ).toBeGreaterThan(0);
+        expect(screen.getByText('رسول الله ﷺ')).toBeTruthy();
+      });
     });
-    await inBothDirections(profile, async (_rendered, direction) => {
+
+    it('draws the riwaya and its tariq first, then the chain from the Prophet ﷺ, a generation holding more than one name', async () => {
+      mockApi.api.discovery.teacher.query.mockResolvedValue({ ...full, ijazahs: [hafsIjazah] });
+      const rendered = await renderIn('rtl', profile());
       expect(await screen.findByText(full.displayName)).toBeTruthy();
-      expect(screen.queryByText(/حفص عن عاصم|الشاطبية|رسول الله/)).toBeNull();
-      expect(screen.queryByText(/السند|Chain of transmission/)).toBeNull();
+      await fireEvent.press(openRow('rtl'));
+      const riwaya = ar('student.teacherProfile.isnad.riwayaValue', {
+        riwaya: HAFS.nameAr,
+        tariq: 'الشاطبية',
+      });
+      const words = wordsOf(rendered);
+      const at = (text: string) => words.indexOf(unmarked(text));
+      expect(at(ar('teacher.credentials.chainRiwaya'))).toBeGreaterThan(-1);
+      expect(at(riwaya)).toBeGreaterThan(at(ar('teacher.credentials.chainRiwaya')));
+      expect(at('رسول الله ﷺ')).toBeGreaterThan(at(riwaya));
       expect(
-        screen.queryByText(said(direction, 'student.teacherProfile.showFullChain')),
-      ).toBeNull();
-      expect(
-        screen.queryByLabelText(said(direction, 'student.teacherProfile.isnad.a11y.chain')),
-      ).toBeNull();
+        at(`عثمان بن عفان${ar('teacher.credentials.chainNamesSeparator')}علي بن أبي طالب`),
+      ).toBe(at('رسول الله ﷺ') + 2);
+    });
+
+    it('folds the middle under «عرض {n} جيلًا آخر» and shows it once pressed, the teacher last in the accent tone', async () => {
+      mockApi.api.discovery.teacher.query.mockResolvedValue({ ...full, ijazahs: [hafsIjazah] });
+      await inBothDirections(profile, async (_rendered, direction) => {
+        expect(await screen.findByText(full.displayName)).toBeTruthy();
+        await fireEvent.press(openRow(direction));
+        // 13 lines: the first 6, then 3 folded, then generations 10 to 12 and the teacher.
+        expect(screen.getByText('جيل 6')).toBeTruthy();
+        for (const hidden of ['جيل 7', 'جيل 8', 'جيل 9'])
+          expect(screen.queryByText(hidden)).toBeNull();
+        expect(screen.getByText('جيل 10')).toBeTruthy();
+        expect(screen.getByText('جيل 12')).toBeTruthy();
+        const teacherLine = screen.getAllByText(full.displayName).at(-1)!;
+        expect(styleOf(teacherLine)['color']).toBe(colour('light', 'accent-text'));
+        await fireEvent.press(
+          screen.getByRole('button', {
+            name: said(direction, 'teacher.credentials.chainShowMore', { count: 3 }),
+          }),
+        );
+        for (const shown of ['جيل 7', 'جيل 8', 'جيل 9'])
+          expect(screen.getByText(shown)).toBeTruthy();
+        expect(
+          screen.queryByText(said(direction, 'teacher.credentials.chainShowMore', { count: 3 })),
+        ).toBeNull();
+      });
+    });
+
+    it('folds nothing in a short chain', async () => {
+      mockApi.api.discovery.teacher.query.mockResolvedValue({
+        ...full,
+        ijazahs: [{ ...hafsIjazah, chain: chainOf(9) }],
+      });
+      await renderIn('rtl', profile());
+      expect(await screen.findByText(full.displayName)).toBeTruthy();
+      await fireEvent.press(openRow('rtl'));
+      for (let n = 3; n <= 9; n += 1) expect(screen.getByText(`جيل ${String(n)}`)).toBeTruthy();
+      expect(screen.queryByText(/أخرى|آخر/u)).toBeNull();
+    });
+
+    it('offers one row per approved ijazah with a chain, named by its riwaya, and none for an ijazah with no chain', async () => {
+      mockApi.api.discovery.teacher.query.mockResolvedValue({
+        ...full,
+        ijazahs: [
+          hafsIjazah,
+          {
+            credentialId: '0193a6f0-0000-7000-8000-0000000000e2',
+            riwaya: WARSH,
+            chain: chainOf(4),
+          },
+          { credentialId: '0193a6f0-0000-7000-8000-0000000000e3', riwayaText: 'قالون', chain: [] },
+        ],
+      });
+      await inBothDirections(profile, async (_rendered, direction) => {
+        expect(await screen.findByText(full.displayName)).toBeTruthy();
+        const rowOf = (riwaya: typeof HAFS) =>
+          said(direction, 'common.format.ijazahIn', { riwaya: named(direction, riwaya) });
+        expect(screen.getByText(rowOf(HAFS))).toBeTruthy();
+        expect(screen.getByText(rowOf(WARSH))).toBeTruthy();
+        expect(screen.queryByText(/قالون/)).toBeNull();
+        expect(
+          screen.getByText(said(direction, 'common.unit.generations', { count: 5 })),
+        ).toBeTruthy();
+        await fireEvent.press(screen.getByRole('button', { name: new RegExp(rowOf(WARSH)) }));
+        expect(screen.getByText('جيل 4')).toBeTruthy();
+        // No tariq: the riwaya alone heads the chain.
+        expect(screen.getByText(named(direction, WARSH))).toBeTruthy();
+      });
+    });
+
+    it('shows no «السند» when no approved ijazah carries a chain', async () => {
+      mockApi.api.discovery.teacher.query.mockResolvedValue({
+        ...full,
+        ijazahs: [{ ...hafsIjazah, chain: [] }],
+      });
+      await inBothDirections(profile, async (_rendered, direction) => {
+        expect(await screen.findByText(full.displayName)).toBeTruthy();
+        expect(
+          screen.queryByText(said(direction, 'student.teacherProfile.isnad.heading')),
+        ).toBeNull();
+        expect(
+          screen.queryByText(said(direction, 'student.teacherProfile.showFullChain')),
+        ).toBeNull();
+      });
     });
   });
 
@@ -359,7 +543,7 @@ describe('TeacherProfile', () => {
     const chooseSlot = (direction: Direction, item: typeof recitation | typeof ijazahTrack) =>
       said(direction, 'student.teacherProfile.chooseSlot', {
         package: said(direction, 'common.format.packageShort', {
-          subject: named(direction, item.subject),
+          subject: packageName(direction, item),
           count: item.sessionCount,
         }),
       });
@@ -380,7 +564,7 @@ describe('TeacherProfile', () => {
         await fireEvent.press(
           screen.getByText(
             said(direction, 'common.format.packageShort', {
-              subject: named(direction, TAJWEED),
+              subject: packageName(direction, ijazahTrack),
               count: ijazahTrack.sessionCount,
             }),
           ),
@@ -398,7 +582,9 @@ describe('TeacherProfile', () => {
       await renderIn('rtl', profile());
       expect(await screen.findByText(full.displayName)).toBeTruthy();
       await fireEvent.press(
-        screen.getByText(ar('common.format.packageShort', { subject: TAJWEED.nameAr, count: 12 })),
+        screen.getByText(
+          ar('common.format.packageShort', { subject: packageName('rtl', ijazahTrack), count: 12 }),
+        ),
       );
       await fireEvent.press(screen.getByRole('button', { name: chooseSlot('rtl', ijazahTrack) }));
       expect(await screen.findByText(ar('student.booking.noSlots.title'))).toBeTruthy();

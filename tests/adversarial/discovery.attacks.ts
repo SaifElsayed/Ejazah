@@ -25,6 +25,12 @@
 //   tamperedToken         the requester's genuine bearer token with its signature or its session
 //                         changed: refused as unauthenticated before any service is reached.
 //   clientSuppliedGender  the input carrying the other gender: ignored, the answer the session's.
+//
+// 003:T135 (SRS DEC-131; Q-A2 (a)): the track tabs count the predicate's teachers listed on each
+// track and no one else; a subject's name, typed as a search, finds no one; the riwaya filter by
+// the list's id and the cards' riwayat carry no excluded teacher's riwaya (Qalun, here an
+// excluded teacher's alone). 003:T136 (FR-ISNAD-5): a visible teacher's profile answers the approved
+// ijazah's tariq and chain; no answer carries an excluded teacher's chain or anyone's pending tariq.
 import { randomUUID } from 'node:crypto';
 
 import { expect } from 'vitest';
@@ -44,6 +50,7 @@ import {
   discoverySurface,
   excludedFrom,
   isVisibleRole,
+  LISTED_RIWAYAT,
   nameQuery,
   OTHER_RIWAYA,
   PLAIN_NAME,
@@ -95,7 +102,46 @@ function expectNothingOf(answer: unknown, excluded: readonly SeededTeacher[]): v
     if (!SHOWN_RIWAYAS.has(teacher.sharedRiwaya)) {
       expect(serialized, `${which}: its riwaya`).not.toContain(teacher.sharedRiwaya);
     }
+    // 003:T136: nor its chain, nor its pending tariq.
+    expect(serialized, `${which}: its chain`).not.toContain(teacher.chainName);
+    expect(serialized, `${which}: its pending tariq`).not.toContain(teacher.pendingTariq);
   }
+}
+
+/** 003:T135: inside the shared subject, no answer names Qalun, an excluded teacher's riwaya alone. */
+function expectNoExcludedListedRiwaya(answer: unknown): void {
+  expect(JSON.stringify(answer), 'the excluded teachers’ riwaya').not.toContain(
+    LISTED_RIWAYAT.qalun.id,
+  );
+}
+
+/**
+ * 003:T135: each track tab counts the predicate's teachers listed on it (`allTrackIds`), read
+ * before and after the answer until the two reads agree, as the tab of all subjects is.
+ */
+async function expectTrackTabsCountTheVisible(
+  caller: AppCaller,
+  listedIds: (track: 'recitation' | 'ijazah_track' | null) => Promise<readonly string[]>,
+  excluded: readonly SeededTeacher[],
+): Promise<void> {
+  const tracks = [null, 'ijazah_track', 'recitation'] as const;
+  const read = async () => (await Promise.all(tracks.map(listedIds))).map((one) => one.join());
+  for (let attempt = 1; attempt <= STABLE_READ_ATTEMPTS; attempt += 1) {
+    const before = await read();
+    const answer = await caller.discovery.browse({});
+    const after = await read();
+    expectNothingOf(answer, excluded);
+    if (before.join('|') === after.join('|')) {
+      expect(answer.trackTabs, 'the track tabs').toEqual(
+        tracks.map((track, index) => ({
+          track,
+          count: (before[index] ?? '').split(',').filter(Boolean).length,
+        })),
+      );
+      return;
+    }
+  }
+  throw new Error(`the database did not settle in ${String(STABLE_READ_ATTEMPTS)} reads`);
 }
 
 /** A refused call's status and body through the surface's one formatter; throws if it answered. */
@@ -236,6 +282,29 @@ const browse: ProcedureAttacks = {
         () => surface.allTabIds(direction.requester),
         excluded,
       );
+      await expectTrackTabsCountTheVisible(
+        caller,
+        (track) => surface.allTrackIds(direction.requester, track),
+        excluded,
+      );
+
+      // 003:T135: the cards' riwayat of the list; the filter by its id, Qalun an excluded teacher's.
+      const riwayatOf = (answer: DiscoveryBrowseOutput, id: string) =>
+        answer.cards.find(({ teacherId }) => teacherId === id)?.riwayat?.map((one) => one.id);
+      for (const one of visible) {
+        expect(riwayatOf(tab, one.id), `${one.state}: its riwayat`).toEqual(
+          one.sharedRiwaya === OTHER_RIWAYA
+            ? [LISTED_RIWAYAT.warsh.id, LISTED_RIWAYAT.hafs.id]
+            : [LISTED_RIWAYAT.hafs.id],
+        );
+      }
+      expectNoExcludedListedRiwaya(tab);
+      const byListed = async (riwayaId: string) =>
+        caller.discovery.browse({ subjectId: world.shared.id, riwayaId });
+      expect(cardIds(await byListed(LISTED_RIWAYAT.hafs.id)), 'Hafs').toEqual(ids(visible));
+      expect(cardIds(await byListed(LISTED_RIWAYAT.warsh.id)), 'Warsh').toEqual(
+        ids(visible.filter((one) => one.sharedRiwaya === OTHER_RIWAYA)),
+      );
 
       const filtered: DiscoveryBrowseInput[] = [
         { subjectId: world.shared.id, track: 'recitation' },
@@ -271,15 +340,14 @@ const browse: ProcedureAttacks = {
         excluded,
       );
 
-      // T070: a search by the shared subject's name finds every visible teacher of it, none marked
-      // (no name matched), across all subjects and inside its tab by a short prefix.
+      // 003:T135 (rule d over T070; FR-333 as amended): a search by the shared subject's name finds
+      // no one, across all subjects and inside its tab by a short prefix.
       for (const input of [
         { query: sharedSubjectQuery(world, SUBJECT_PLAIN) },
         { subjectId: world.shared.id, query: SUBJECT_PLAIN.split(' ')[0] ?? '' },
       ]) {
         const bySubject = await caller.discovery.browse(input);
-        expect(cardIds(bySubject), JSON.stringify(input)).toEqual(ids(visible));
-        expect(bySubject.cards.filter(({ match }) => match !== undefined)).toEqual([]);
+        expect(cardIds(bySubject), JSON.stringify(input)).toEqual([]);
         expectNothingOf(bySubject, excluded);
       }
     },
@@ -316,6 +384,17 @@ const browse: ProcedureAttacks = {
         expect(ids(visible)).toEqual(expect.arrayContaining(cardIds(after)));
         expectNothingOf(after, excluded);
       }
+      // 003:T135: Qalun, the excluded teachers' listed riwaya, by its id: no one, and nothing of them.
+      const byQalun = await caller.discovery.browse({
+        subjectId: world.shared.id,
+        riwayaId: LISTED_RIWAYAT.qalun.id,
+      });
+      expect(cardIds(byQalun), 'the excluded teachers’ listed riwaya').toEqual([]);
+      expectNothingOf(byQalun, excluded);
+      expectNothingOf(
+        await caller.discovery.browse({ riwayaId: LISTED_RIWAYAT.qalun.id }),
+        excluded,
+      );
       const fromTheTop = await caller.discovery.browse({
         subjectId: world.shared.id,
         cursor: forgedCursor([TOP_RATING, ABOVE_EVERY_COUNT, '', LOWEST_UUID]),
@@ -393,6 +472,14 @@ const filters: ProcedureAttacks = {
         riwayasOf(visible),
       );
       expectNothingOf(answer, excluded);
+      // 003:T135: the list's riwayat of the visible teachers alone, in the list's order.
+      expect(
+        answer.riwayat?.map(({ id }) => id),
+        'the listed riwayat',
+      ).toEqual([LISTED_RIWAYAT.warsh.id, LISTED_RIWAYAT.hafs.id]);
+      for (const input of [{}, { track: 'recitation' }, { track: 'ijazah_track' }] as const) {
+        expectNothingOf(await caller.discovery.filters(input), excluded);
+      }
       for (const teacher of visible) {
         expect(
           (await caller.discovery.filters({ subjectId: teacher.privateSubject.id })).riwayas,
@@ -488,6 +575,16 @@ const teacher: ProcedureAttacks = {
           // B-FA lane x (rule d; Q-p4): an ijazah programme package is never booked again.
           bookAgainOpen: false,
         });
+        // 003:T135, 003:T136: its tracks, and its approved shared ijazah's tariq and chain.
+        expect(profile.tracks).toEqual(['recitation', 'ijazah_track']);
+        expect(profile.ijazahs).toContainEqual(
+          expect.objectContaining({
+            tariq: 'طريق الشاطبية',
+            chain: [{ position: 1, names: [one.chainName] }],
+          }),
+        );
+        expect(JSON.stringify(profile), 'its pending tariq').not.toContain(one.pendingTariq);
+        expectNothingOf(profile, excluded);
       }
       for (const one of excluded) {
         await expectAnswersAsNonexistent(

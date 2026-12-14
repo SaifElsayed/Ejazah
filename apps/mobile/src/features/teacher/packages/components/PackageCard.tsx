@@ -1,5 +1,6 @@
 // T021 (FR-311, FR-312, FR-315): one package on the tab (screens.md §13). A package has no name: its
-// subject, its count and length, and its track.
+// count and length, and its track; 003:T135: «إجازة برواية …» when it names an ijazah of the list, never
+// its subject.
 // 006:T020 (FR-704; ADR 0024, R-503; B-P4's conflict check): a programme package has no count, length
 // or total until an offer (R-506): its card shows its three prices, for 30, 45 and 60 minutes; the
 // teacher sees no share per order (owner, 2026-11-17).
@@ -30,7 +31,6 @@ import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useLocale, useT } from '../../../../i18n';
 import { useDirection } from '../../../../lib/direction';
 import { formatPounds } from '../../../../lib/formatters';
-import { useSubjectName } from '../../../../lib/subjects';
 import { CREATION_OFF_LINE } from '../api';
 
 export const TRACK_LABEL: Readonly<Record<PackageTrack, MessageKey>> = {
@@ -45,15 +45,30 @@ export function TrackBadge({ track }: { readonly track: PackageTrack }) {
   );
 }
 
+/**
+ * 003:T135 (FR-358 as amended): what names a package in place of its subject: «إجازة برواية …» when it
+ * names an ijazah of the list, otherwise its track.
+ */
+function usePackageTitle(): (item: TeacherPackage) => string {
+  const t = useT();
+  const locale = useLocale();
+  return ({ ijazah, track }) =>
+    ijazah?.riwaya === undefined
+      ? t(TRACK_LABEL[track])
+      : t('common.format.ijazahIn', {
+          riwaya: locale === 'ar' ? ijazah.riwaya.nameAr : ijazah.riwaya.nameEn,
+        });
+}
+
 /** A package's short name, as its «⋯» and its hiding sheet say it. */
 export function usePackageName(): (item: TeacherPackage) => string {
   const t = useT();
-  const nameOf = useSubjectName();
+  const titleOf = usePackageTitle();
   return (item) =>
     item.isProgramme === true
-      ? t('programme.teacher.package.short', { subject: nameOf(item.subject) })
+      ? t('programme.teacher.package.short', { subject: titleOf(item) })
       : t('common.format.packageShort', {
-          subject: nameOf(item.subject),
+          subject: titleOf(item),
           count: item.sessionCount,
         });
 }
@@ -85,7 +100,6 @@ export function PackageCard({
 }) {
   const t = useT();
   const locale = useLocale();
-  const nameOf = useSubjectName();
   const packageName = usePackageName();
   const { isRTL } = useDirection();
   const window = useWindowDimensions();
@@ -147,7 +161,14 @@ export function PackageCard({
               gap: tokens.space['2'],
             }}
           >
-            <Text variant="headline">{nameOf(item.subject)}</Text>
+            {/* 003:T135: the riwaya names the package; without one the track badge alone does. */}
+            {item.ijazah?.riwaya === undefined ? null : (
+              <Text variant="headline">
+                {t('common.format.ijazahIn', {
+                  riwaya: locale === 'ar' ? item.ijazah.riwaya.nameAr : item.ijazah.riwaya.nameEn,
+                })}
+              </Text>
+            )}
             <TrackBadge track={item.track} />
           </View>
           <Text variant="caption" tone="muted">

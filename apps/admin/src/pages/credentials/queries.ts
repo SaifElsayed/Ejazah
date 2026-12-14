@@ -48,6 +48,22 @@ export function useCredential(credentialId: string) {
   });
 }
 
+/**
+ * 002:T209 (Q-A2-1): the seeded riwayat list the approval and the correction choose from. Read
+ * only while a credential can be edited; the list is written once by its migration, so it is kept.
+ */
+export function useRiwayat(enabled: boolean) {
+  const { client } = useAdmin();
+  return useQuery({
+    // Its own key: a decision's re-read of the queue (`CREDENTIALS`) leaves the list alone.
+    queryKey: ['riwayat'],
+    queryFn: () => client.api.credentials.riwayat.query(),
+    enabled,
+    staleTime: Infinity,
+    select: (answer) => answer.riwayat,
+  });
+}
+
 /** The queue's count, from the home's summary (one `home.read`, shared with the applications'). */
 export function useCredentialCount() {
   const { client } = useAdmin();

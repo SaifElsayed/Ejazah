@@ -11,12 +11,15 @@
 // tests/db-integrity/teacher-application.spec.ts's.
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { ApplicationService } from './application.service.js';
 import {
-  INACTIVE_SUBJECT,
+  LAUNCH_SUBJECT,
   MemoryStores,
   recordedIdempotency,
+  RIWAYAT,
   SUBJECTS,
+  UNLISTED_RIWAYA,
 } from './__fixtures__/stores.js';
 
 const APPLICANT = '0199d0a0-0000-7000-8000-00000000000a';
@@ -25,7 +28,18 @@ const NOW = new Date('2026-10-21T09:00:00Z');
 const LATER = new Date('2026-10-23T12:30:00Z');
 const KEY = 'apply-0199d0a0-0000-7000-8000';
 
-const [quran, tajweed] = SUBJECTS;
+const [quran] = SUBJECTS;
+const [qalun, , hafs] = RIWAYAT;
+
+/** 002:T209: `teacher_ijazahs_max` as given, the only setting the service reads. */
+function capOf(max: number): SettingsReader {
+  return {
+    read: async (key, schema) => {
+      if (key !== 'teacher_ijazahs_max') throw new Error(`no setting ${key} in this spec`);
+      return schema.parse(max);
+    },
+  };
+}
 
 let stores: MemoryStores;
 let idempotency: ReturnType<typeof recordedIdempotency>;
@@ -36,20 +50,23 @@ beforeEach(() => {
   stores = new MemoryStores();
   idempotency = recordedIdempotency();
   clock = NOW;
-  service = new ApplicationService({ stores, idempotency, now: () => clock });
+  service = new ApplicationService({ stores, idempotency, settings: capOf(10), now: () => clock });
 });
 
 const refused = (code: string) => expect.objectContaining({ code });
 
-/** An application of the two subjects, every document the applicant's upload. */
+/**
+ * 002:T209 (rule d): an application of both tracks with two ijazahs, each a riwaya of the list, every
+ * document the applicant's upload.
+ */
 function application(userId = APPLICANT) {
   return {
-    subjectIds: [quran.id, tajweed.id],
+    tracks: ['ijazah_track', 'recitation'] as ('ijazah_track' | 'recitation')[],
     qualificationSummary: 'إجازة في حفظ القرآن، أدرّس منذ ثماني سنوات',
     identityDocument: { type: 'national_id' as const, documentId: stores.upload(userId) },
     credentials: [
-      { subjectId: quran.id, documentId: stores.upload(userId) },
-      { subjectId: tajweed.id, documentId: stores.upload(userId) },
+      { riwayaId: hafs.id, documentId: stores.upload(userId) },
+      { riwayaId: qalun.id, documentId: stores.upload(userId) },
     ],
   };
 }
@@ -61,7 +78,7 @@ async function submitted(userId = APPLICANT) {
 }
 
 describe('submit (FR-150)', () => {
-  it('writes the application in_review and one pending credential per subject, sent with it', async () => {
+  it('writes the application in_review and one pending credential per ijazah, its riwaya on the launch subject, sent with it', async () => {
     const input = await submitted();
 
     expect(stores.profiles.get(APPLICANT)).toMatchObject({
@@ -72,19 +89,22 @@ describe('submit (FR-150)', () => {
       identityDocumentType: 'national_id',
       note: null,
       decidedAt: null,
+      chosenTracks: ['ijazah_track', 'recitation'],
     });
     expect(
       stores
         .credentialsFor(APPLICANT)
-        .map(({ subjectId, documentId, status, submittedWithApplication }) => ({
+        .map(({ subjectId, riwayaId, documentId, status, submittedWithApplication }) => ({
           subjectId,
+          riwayaId,
           documentId,
           status,
           submittedWithApplication,
         })),
     ).toEqual(
-      input.credentials.map(({ subjectId, documentId }) => ({
-        subjectId,
+      input.credentials.map(({ riwayaId, documentId }) => ({
+        subjectId: LAUNCH_SUBJECT.id,
+        riwayaId,
         documentId,
         status: 'pending',
         submittedWithApplication: true,
@@ -99,15 +119,44 @@ describe('submit (FR-150)', () => {
     ]);
   });
 
-  it('refuses a chosen subject without its PDF with APPLICATION_INCOMPLETE, writing nothing', async () => {
+  // 002:T209 (FR-150 as amended): an ijazah is required with مسار الإجازة.
+  it('refuses مسار الإجازة with no ijazah APPLICATION_INCOMPLETE, writing nothing', async () => {
     const input = application();
+    for (const credentials of [[], undefined]) {
+      const { credentials: _all, ...rest } = input;
+      await expect(
+        service.submit(APPLICANT, {
+          ...rest,
+          ...(credentials === undefined ? {} : { credentials }),
+          idempotencyKey: KEY,
+        }),
+      ).rejects.toEqual(refused('APPLICATION_INCOMPLETE'));
+    }
+    expect(stores.writes).toEqual([]);
+  });
+
+  // 002:T209: with مسار الحفظ alone the ijazah step is skipped in v1.0.
+  it('takes مسار الحفظ alone with no ijazah, writing no credential', async () => {
+    const { credentials: _none, ...input } = application();
+    await service.submit(APPLICANT, { ...input, tracks: ['recitation'], idempotencyKey: KEY });
+    expect(stores.profiles.get(APPLICANT)).toMatchObject({
+      status: 'in_review',
+      chosenTracks: ['recitation'],
+    });
+    expect(stores.credentialsFor(APPLICANT)).toEqual([]);
+  });
+
+  // 002:T209: up to `teacher_ijazahs_max` ijazahs, read at the request.
+  it('refuses more ijazahs than the cap CONFLICT ijazahs_cap, writing nothing', async () => {
+    service = new ApplicationService({ stores, idempotency, settings: capOf(1), now: () => clock });
     await expect(
-      service.submit(APPLICANT, {
-        ...input,
-        credentials: input.credentials.slice(0, 1),
-        idempotencyKey: KEY,
+      service.submit(APPLICANT, { ...application(), idempotencyKey: KEY }),
+    ).rejects.toEqual(
+      expect.objectContaining({
+        code: 'CONFLICT',
+        details: [{ path: 'credentials', code: 'ijazahs_cap' }],
       }),
-    ).rejects.toEqual(refused('APPLICATION_INCOMPLETE'));
+    );
     expect(stores.writes).toEqual([]);
   });
 
@@ -119,7 +168,7 @@ describe('submit (FR-150)', () => {
       {
         credentials: [
           input.credentials[0]!,
-          { subjectId: tajweed.id, documentId: '0199d0a0-0000-7000-8000-0000000000ff' },
+          { riwayaId: qalun.id, documentId: '0199d0a0-0000-7000-8000-0000000000ff' },
         ],
       },
     ]) {
@@ -130,34 +179,40 @@ describe('submit (FR-150)', () => {
     expect(stores.writes).toEqual([]);
   });
 
-  it('refuses a PDF for a subject not chosen, a subject twice, one document twice and an inactive subject', async () => {
+  // 002:T209 (rule d): the tracks and the riwayat replace the subjects.
+  it('refuses no tracks, a track twice, an ijazah with مسار الحفظ alone, one document twice, and a riwaya missing or not on the list', async () => {
     const input = application();
+    const { tracks: _tracks, ...noTracks } = input;
     const cases = [
+      { ...noTracks, subjectIds: [quran.id] },
+      { ...input, tracks: ['recitation', 'recitation'] as ('ijazah_track' | 'recitation')[] },
+      { ...input, tracks: ['recitation'] as ('ijazah_track' | 'recitation')[] },
       {
-        credentials: [
-          ...input.credentials,
-          { subjectId: SUBJECTS[2].id, documentId: stores.upload(APPLICANT) },
-        ],
-      },
-      { subjectIds: [quran.id, quran.id, tajweed.id] },
-      {
+        ...input,
         credentials: [
           input.credentials[0]!,
-          { subjectId: tajweed.id, documentId: input.identityDocument.documentId },
+          { riwayaId: qalun.id, documentId: input.identityDocument.documentId },
         ],
       },
       {
-        subjectIds: [quran.id, INACTIVE_SUBJECT],
+        ...input,
         credentials: [
           input.credentials[0]!,
-          { subjectId: INACTIVE_SUBJECT, documentId: stores.upload(APPLICANT) },
+          { subjectId: quran.id, documentId: stores.upload(APPLICANT) },
+        ],
+      },
+      {
+        ...input,
+        credentials: [
+          input.credentials[0]!,
+          { riwayaId: UNLISTED_RIWAYA, documentId: stores.upload(APPLICANT) },
         ],
       },
     ];
     for (const change of cases) {
-      await expect(
-        service.submit(APPLICANT, { ...input, ...change, idempotencyKey: KEY }),
-      ).rejects.toEqual(refused('VALIDATION_FAILED'));
+      await expect(service.submit(APPLICANT, { ...change, idempotencyKey: KEY })).rejects.toEqual(
+        refused('VALIDATION_FAILED'),
+      );
     }
     expect(stores.writes).toEqual([]);
   });
@@ -276,7 +331,7 @@ describe('reapply (FR-155)', () => {
     const input = application();
     await service.reapply(APPLICANT, {
       ...input,
-      subjectIds: [quran.id],
+      tracks: ['ijazah_track'],
       credentials: input.credentials.slice(0, 1),
     });
 

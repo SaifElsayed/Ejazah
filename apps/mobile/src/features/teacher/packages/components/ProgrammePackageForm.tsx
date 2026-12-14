@@ -1,5 +1,5 @@
 // 006:T020 (FR-704, FR-704a; ADR 0024, R-503; B-P4's conflict check): a programme package in the
-// editor. Its subject and track are fixed and shown; its three session prices, for 30, 45 and 60
+// editor. Its track (and, 003:T135, the ijazah it names) is fixed and shown, no subject; its three session prices, for 30, 45 and 60
 // minutes, are typed in pounds and sent in piasters (`price.ts` over `packages/money`), as `prices`
 // alone: a programme package has no count, length or total until an offer (R-506). Beside each price,
 // what today's editor shows beside its own: the teacher's share of it at the rate the platform answers
@@ -41,11 +41,11 @@ import { useLocale, useT } from '../../../../i18n';
 import { errorCodeOf, errorDetailsOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { formatPoundAmount } from '../../../../lib/formatters';
-import { useSubjectName } from '../../../../lib/subjects';
 import { StackScreen } from '../../../shared/screen';
 import { useAveragePrice, usePackageActions, useTeacherShareRate } from '../api';
 import { piastersOfPounds, poundsOf } from '../price';
 import { TRACK_LABEL } from './PackageCard';
+import { usePackageIjazahLine } from './PackageIjazahPicker';
 
 /** The three prices as typed, in pounds, by length. */
 export type PricesText = Readonly<Record<SessionLengthMinutes, string>>;
@@ -172,7 +172,7 @@ export function ProgrammePriceFields({
 
 export function ProgrammePackageForm({ item }: { readonly item: TeacherProgrammePackage }) {
   const t = useT();
-  const nameOf = useSubjectName();
+  const ijazahLine = usePackageIjazahLine(item);
   const actions = usePackageActions();
   const [texts, setTexts] = useState<PricesText>(() => ({
     30: poundsOf(piasters(item.prices.m30_piasters)),
@@ -221,12 +221,14 @@ export function ProgrammePackageForm({ item }: { readonly item: TeacherProgramme
         </ActionBar>
       }
     >
-      <Field label={t('teacher.packages.editor.subject')}>
-        <Text variant="body-lg">{nameOf(item.subject)}</Text>
-      </Field>
       <Field label={t('teacher.packages.editor.track')}>
         <Text variant="body-lg">{t(TRACK_LABEL[item.track])}</Text>
       </Field>
+      {ijazahLine === undefined ? null : (
+        <Field label={t('teacher.packages.editor.ijazah')}>
+          <Text variant="body-lg">{ijazahLine}</Text>
+        </Field>
+      )}
       <ProgrammePriceFields track={item.track} texts={texts} onChange={setTexts} />
       <Banner icon={{ name: 'info' }} tone="info">
         {t('programme.teacher.package.editNote')}

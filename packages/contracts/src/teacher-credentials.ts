@@ -9,6 +9,7 @@
 import { z } from 'zod';
 
 import { subjectSummary } from './catalog.js';
+import { riwayaSummary } from './packages.js';
 
 export const credentialStatus = z.enum(['pending', 'needs_document', 'approved', 'rejected']);
 
@@ -31,12 +32,45 @@ export const credentialSummary = z.object({
   /** The reviewer's reason, while the credential waits on a document or after a rejection. */
   note: z.string().optional(),
   document: z.object({ sizeBytes: z.int().positive().optional() }),
+  /**
+   * 002:T209 (SRS DEC-131; ERD §4 `teacher_credentials.riwaya_id`): the riwaya from the seeded list
+   * the teacher picked at the upload (or the administration set), in every status; absent on an old
+   * credential not yet linked. `subject` stays, deprecated and unread by the screens. Additive.
+   */
+  listedRiwaya: riwayaSummary.exactOptional(),
 });
 
 /** `teacher.credentials.list`'s answer. */
 export const credentialsListOutput = z.array(credentialSummary);
 
-export const credentialsAddInput = z.object({ subjectId: z.uuid(), documentId: z.uuid() });
+/**
+ * 002:T209: an ijazah is added by its riwaya from the seeded list (`riwayaId`, which the service
+ * requires) and one PDF; `subjectId` is deprecated and unread. Up to `teacher_ijazahs_max` ijazahs
+ * held (pending, waiting on a document or approved); one more is refused `CONFLICT` `ijazahs_cap`.
+ */
+export const credentialsAddInput = z.object({
+  subjectId: z.uuid().optional(),
+  riwayaId: z.uuid().optional(),
+  documentId: z.uuid(),
+});
+
+/** 002:T209: one riwaya of the seeded list, as the picker shows it, in the list's order. */
+export const riwayaListItem = riwayaSummary.extend({
+  readingAr: z.string().min(1),
+  readingEn: z.string().min(1),
+});
+
+/**
+ * 002:T209: `teacher.credentials.riwayat`, the seeded list (20 rows, in order) and the cap the add
+ * action hides at (`teacher_ijazahs_max`, read at the request).
+ */
+export const credentialsRiwayatOutput = z.object({
+  riwayat: z.array(riwayaListItem),
+  ijazahsMax: z.int().min(1),
+});
+
+/** 002:T209: the refusal of one ijazah past the cap, a `CONFLICT` with this code on `riwayaId`. */
+export const credentialsAddRefusal = z.enum(['ijazahs_cap']);
 
 export const credentialsAddOutput = z.object({ credentialId: z.uuid() });
 
@@ -56,4 +90,6 @@ export const credentialsDocumentLinkOutput = z.object({
 export type CredentialStatus = z.infer<typeof credentialStatus>;
 export type CredentialSummary = z.infer<typeof credentialSummary>;
 export type CredentialsAddInput = z.infer<typeof credentialsAddInput>;
+export type RiwayaListItem = z.infer<typeof riwayaListItem>;
+export type CredentialsRiwayatOutput = z.infer<typeof credentialsRiwayatOutput>;
 export type CredentialsReplaceDocumentInput = z.infer<typeof credentialsReplaceDocumentInput>;

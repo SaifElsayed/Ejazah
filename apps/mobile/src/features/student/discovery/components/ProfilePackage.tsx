@@ -2,7 +2,8 @@
 // §4): the subject and count with the track's badge, the session length, then the total and the
 // price per session, both computed by the server in `packages/money` and drawn here in pounds. T200:
 // no remedy line here; it is said once, at checkout. T044: the package the student chose is drawn
-// selected, and a press chooses it (screens.md §4).
+// selected, and a press chooses it (screens.md §4). 003:T135 (FR-358 as amended): named by its track,
+// «إجازة برواية …» on the ijazah track, never by its subject.
 // 006:T019 (FR-704): a programme package is drawn as the programme's card (`ProgrammePackage`).
 import type { DiscoveryTeacherPackage } from '@ijazah/contracts';
 import { piasters } from '@ijazah/money';
@@ -12,8 +13,8 @@ import { Badge, Card, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
 import { formatPounds } from '../../../../lib/formatters';
-import { useSubjectName } from '../../../../lib/subjects';
 import { ProgrammePackage } from '../../programme';
+import { usePackageName } from '../riwaya';
 import { TRACK_LABEL } from '../tracks';
 
 export function ProfilePackage({
@@ -27,7 +28,7 @@ export function ProfilePackage({
 }) {
   const t = useT();
   const locale = useLocale();
-  const nameOf = useSubjectName();
+  const nameOf = usePackageName();
   if (item.isProgramme === true) {
     return <ProgrammePackage item={item} selected={selected} onPress={onPress} />;
   }
@@ -52,7 +53,7 @@ export function ProfilePackage({
           >
             <Text variant="body" weight="bold">
               {t('common.format.packageShort', {
-                subject: nameOf(item.subject),
+                subject: nameOf({ track: item.track, riwaya: item.ijazah?.riwaya }),
                 count: item.sessionCount,
               })}
             </Text>

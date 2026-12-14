@@ -81,6 +81,8 @@ const SETTINGS: Record<string, unknown> = {
   otp_purge_after_hours: 24,
   // 002:T206 (SRS §3.14, DEC-136): the days between a confirmed deletion and its erasure.
   account_deletion_grace_days: 30,
+  // 002:T209 (SRS §3.14, DEC-131): the ijazahs a teacher may hold, at most.
+  teacher_ijazahs_max: 10,
   onboarding_token_ttl_minutes: 15,
   session_access_ttl_minutes: 15,
   session_refresh_ttl_days: 30,
@@ -282,6 +284,9 @@ const PHASE_4_RATE_LIMITS = {
 
 const SEEDED_TABLES = new Set(['subjects', 'settings', 'admin_users']);
 
+/** 002:T209: the tables a migration fills, not the seed: the 20 riwayat of `20261214100000_riwayat`. */
+const MIGRATION_FILLED_TABLES = new Set(['riwayat']);
+
 interface AdministratorRow {
   id: string;
   email: string;
@@ -429,14 +434,23 @@ describe('the seed (T074)', () => {
     expect(rows.map((row) => row.instant)).toEqual(['2026-10-10T00:00:00+00:00']);
   });
 
+  it('adds no riwaya: the list is the migration’s 20 rows (002:T209)', async () => {
+    const { rows } = await db.query<{ riwayat: string }>(
+      `SELECT count(*)::text AS riwayat FROM riwayat`,
+    );
+    expect(rows).toEqual([{ riwayat: '20' }]);
+  });
+
   it('plants nothing else', async () => {
     const { rows } = await db.query<{ table_name: string }>(
       `SELECT table_name FROM information_schema.tables
         WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
           AND table_name <> '_prisma_migrations'`,
     );
-    const others = rows.map((row) => row.table_name).filter((name) => !SEEDED_TABLES.has(name));
-    // 57 tables (T003, T094, T097, Phase 2's T004, Phase 3's T001, Phase 4's T001, 003:T105, 003:T112, 002:T174, 006:T001, 003:T129, 006:T024, 006:T036) less the three seeded ones.
+    const others = rows
+      .map((row) => row.table_name)
+      .filter((name) => !SEEDED_TABLES.has(name) && !MIGRATION_FILLED_TABLES.has(name));
+    // 58 tables (T003, T094, T097, Phase 2's T004, Phase 3's T001, Phase 4's T001, 003:T105, 003:T112, 002:T174, 006:T001, 003:T129, 006:T024, 006:T036, 002:T209) less the three seeded ones and the one a migration fills.
     expect(others).toHaveLength(54);
     for (const table of others) {
       const { rows: present } = await db.query(
@@ -481,7 +495,8 @@ describe('the seed (T074)', () => {
     // (149 + 1). 004:T089: + chat_attachments_enabled (150 + 1).
     // 002:T194: + otp_resend_wait_seconds (151 + 1). 002:T203: + otp_lockout_minutes (152 + 1).
     // 002:T206: + account_deletion_grace_days (153 + 1). 002:T205 as amended: + terms_notice_days,
-    // terms_notice_mail_enabled and terms_notice_mail_daily_cap (154 + 3).
-    expect(counts).toEqual([{ subjects: '5', settings: '157', admins: '1' }]);
+    // terms_notice_mail_enabled and terms_notice_mail_daily_cap (154 + 3). 002:T209: + teacher_ijazahs_max
+    // (157 + 1).
+    expect(counts).toEqual([{ subjects: '5', settings: '158', admins: '1' }]);
   });
 });

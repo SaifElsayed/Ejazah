@@ -1,13 +1,17 @@
 // T021 (FR-311, FR-312): a new package or one of the list, at `(teacher)/packages/[id]` (`new` for a
-// new one; screens.md §13, PackageEditor). The subject is one of the teacher's approved subjects,
-// chosen in `PackageSubjectPicker`, and never changes once the package exists; the track; the count,
+// new one; screens.md §13, PackageEditor). The track; the count,
 // one to 52; the length, 30, 45 or 60 minutes; the total price typed in pounds and sent in piasters,
 // with the price per session under it (R-212). Once the package has an enrollment (`frozen`) its
 // track and length are shown as fixed and never sent. A new package is sent under one key for the
-// whole draft, so a retry is the same request; `SUBJECT_NOT_APPROVED` and `PACKAGE_FROZEN` are said
-// plainly, the second reading the package again, after which the fixed track and length drawn are
+// whole draft, so a retry is the same request; `PACKAGE_FROZEN` is said
+// plainly, reading the package again, after which the fixed track and length drawn are
 // the package's own, never the choice the editor did not send (T069; PR #116's review). Not drawn on the board and left out: the weekly
 // slots hint and the «الباقة فعّالة» check (a new package is active; pausing is the list's).
+// 003:T135 (FR-311 as amended, SRS DEC-131; the owner's Q5 (a), F2): a package carries no subject and
+// `PackageSubjectPicker` is gone; a new package is sent with no `subjectId`. On the ijazah track it
+// names one of the teacher's approved ijazahs («الرواية», `PackageIjazahPicker`), sent as
+// `credentialId`, and the save waits for one; a recitation package names none. An ijazah the server
+// refuses (`ijazah_not_approved`) is said under «الرواية»; a package of the list shows its ijazah fixed.
 // 006:T020 (FR-704, FR-704a; B-P4's conflict check): a programme package of the list opens its own
 // form, its three prices (`ProgrammePackageForm`). B-P4 round 2 (Q-B1 (a); R-503): while the
 // programme's switch is on (`platform.publicConfig.programmeEnabled`), a new package on the ijazah track
@@ -21,12 +25,7 @@
 // with the recitation track's averages, created on its track. A track whose creation is off shows the
 // owner's line under the track before any press, and the save stays disabled; a create refused
 // `package_creation_off` in a race says the same line.
-import type {
-  PackageTrack,
-  SessionLengthMinutes,
-  SubjectSummary,
-  TeacherFixedPackage,
-} from '@ijazah/contracts';
+import type { PackageTrack, SessionLengthMinutes, TeacherFixedPackage } from '@ijazah/contracts';
 import { MAX_SESSION_COUNT, SESSION_LENGTHS_MINUTES } from '@ijazah/contracts';
 import { perSession, piasters, teacherShare } from '@ijazah/money';
 import * as Crypto from 'expo-crypto';
@@ -47,10 +46,9 @@ import {
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
-import { errorCodeOf } from '../../../../lib/client';
+import { errorCodeOf, errorDetailsOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { formatPoundAmount } from '../../../../lib/formatters';
-import { useSubjectName } from '../../../../lib/subjects';
 import { StackScreen } from '../../../shared/screen';
 import { NotLoaded } from '../../../shared/states';
 import {
@@ -65,7 +63,13 @@ import {
   useTeacherShareRate,
 } from '../api';
 import { TRACK_LABEL } from '../components/PackageCard';
-import { PackageSubjectPicker } from '../components/PackageSubjectPicker';
+import { useCredentials } from '../../credentials';
+import {
+  approvedIjazahs,
+  PackageIjazahPicker,
+  useIjazahLabel,
+  usePackageIjazahLine,
+} from '../components/PackageIjazahPicker';
 import {
   EMPTY_PRICES_TEXT,
   type PricesText,
@@ -80,7 +84,15 @@ const NEW = 'new';
 
 const TRACKS: readonly PackageTrack[] = ['recitation', 'ijazah_track'];
 
-type Refusal = 'subject' | 'frozen' | ErrorMessage;
+type Refusal = 'ijazah' | 'frozen' | ErrorMessage;
+
+/** 003:T135: the ijazah the package names is not one of the teacher's approved ijazahs. */
+function isIjazahRefusal(caught: unknown): boolean {
+  return (
+    errorCodeOf(caught) === 'CONFLICT' &&
+    errorDetailsOf(caught).some(({ code }) => code === 'ijazah_not_approved')
+  );
+}
 
 export function PackageEditor() {
   const t = useT();
@@ -108,11 +120,12 @@ function EditorHeader({ title }: { readonly title: string }) {
 function PackageForm({ item }: { readonly item?: TeacherFixedPackage }) {
   const t = useT();
   const locale = useLocale();
-  const nameOf = useSubjectName();
+  const labelOf = useIjazahLabel();
+  const credentials = useCredentials();
   const actions = usePackageActions();
   const shareRate = useTeacherShareRate();
   const [idempotencyKey] = useState(() => Crypto.randomUUID());
-  const [subject, setSubject] = useState<SubjectSummary | undefined>(item?.subject);
+  const [credentialId, setCredentialId] = useState<string | undefined>(item?.ijazah?.credentialId);
   const [track, setTrack] = useState<PackageTrack>(item?.track ?? 'recitation');
   const [minutes, setMinutes] = useState<SessionLengthMinutes>(
     item?.sessionDurationMinutes ?? SESSION_LENGTHS_MINUTES[0],
@@ -151,23 +164,32 @@ function PackageForm({ item }: { readonly item?: TeacherFixedPackage }) {
   const creationOff = item === undefined && creationOffIn(creation, track);
   // Reading 1 («د»): the track a package of the list shows fixed, a frozen one's or, while the switch is
   // on, a recitation one's.
-  const trackLocked = item !== undefined && programmeOn && item.track === 'recitation';
+  // 003:T135 (the owner, 2026-12-14, third round, 2 (a)): an existing recitation package never turns
+  // onto the ijazah track, the programme on or off; 006:T028's turn is removed (the server refuses it).
+  const trackLocked = item !== undefined && item.track === 'recitation';
   const shownTrack = fixed?.track ?? (trackLocked ? item.track : undefined);
   const prices = programmePricesOf(pricesText);
+  // 003:T135: a new ijazah-track package names an approved ijazah; a recitation one names none.
+  const naming = item === undefined && track === 'ijazah_track';
+  const ijazahTerms = naming && credentialId !== undefined ? { credentialId } : {};
+  const chosen = approvedIjazahs(credentials.data ?? []).find(
+    (ijazah) => ijazah.credentialId === credentialId,
+  );
+  const fixedIjazah = usePackageIjazahLine(item);
   const ready =
-    subject !== undefined &&
+    (!naming || credentialId !== undefined) &&
     !sending &&
     !creationOff &&
     (asProgramme ? prices !== null : sessionCount !== null && price_piasters !== null);
 
   async function createProgramme(): Promise<void> {
-    if (subject === undefined || prices === null) return;
+    if (prices === null) return;
     setSending(true);
     setRefusal(undefined);
     try {
       await actions.create({
-        subjectId: subject.id,
         track,
+        ...ijazahTerms,
         prices,
         isActive: true,
         idempotencyKey,
@@ -175,8 +197,8 @@ function PackageForm({ item }: { readonly item?: TeacherFixedPackage }) {
       router.back();
     } catch (caught) {
       setRefusal(
-        errorCodeOf(caught) === 'SUBJECT_NOT_APPROVED'
-          ? 'subject'
+        isIjazahRefusal(caught)
+          ? 'ijazah'
           : isCreationOffRefusal(caught)
             ? { key: CREATION_OFF_LINE[track] }
             : programmePackageRefusalOf(caught),
@@ -191,14 +213,14 @@ function PackageForm({ item }: { readonly item?: TeacherFixedPackage }) {
       await createProgramme();
       return;
     }
-    if (subject === undefined || sessionCount === null || price_piasters === null) return;
+    if (sessionCount === null || price_piasters === null) return;
     setSending(true);
     setRefusal(undefined);
     try {
       if (item === undefined) {
         await actions.create({
-          subjectId: subject.id,
           track,
+          ...ijazahTerms,
           sessionCount,
           sessionDurationMinutes: minutes,
           price_piasters,
@@ -218,8 +240,8 @@ function PackageForm({ item }: { readonly item?: TeacherFixedPackage }) {
       const code = errorCodeOf(caught);
       if (code === 'PACKAGE_FROZEN') void actions.refreshed();
       setRefusal(
-        code === 'SUBJECT_NOT_APPROVED'
-          ? 'subject'
+        isIjazahRefusal(caught)
+          ? 'ijazah'
           : code === 'PACKAGE_FROZEN'
             ? 'frozen'
             : genericErrorKey(caught, 'common.state.actionError'),
@@ -252,24 +274,6 @@ function PackageForm({ item }: { readonly item?: TeacherFixedPackage }) {
         </ActionBar>
       }
     >
-      <Field
-        label={t('teacher.packages.editor.subject')}
-        {...(refusal === 'subject'
-          ? { error: t('teacher.packages.editor.error.subjectNotApproved') }
-          : {})}
-      >
-        {item === undefined ? (
-          <Select
-            label={t('teacher.packages.editor.subject')}
-            placeholder={t('teacher.packages.editor.subjectPlaceholder')}
-            {...(subject === undefined ? {} : { value: nameOf(subject) })}
-            onPress={() => setPicking(true)}
-          />
-        ) : (
-          <Text variant="body-lg">{nameOf(item.subject)}</Text>
-        )}
-      </Field>
-
       {shownTrack !== undefined ? (
         <Field label={t('teacher.packages.editor.track')}>
           <Text variant="body-lg">{t(TRACK_LABEL[shownTrack])}</Text>
@@ -287,6 +291,25 @@ function PackageForm({ item }: { readonly item?: TeacherFixedPackage }) {
           />
         </Field>
       )}
+      {naming ? (
+        <Field
+          label={t('teacher.packages.editor.ijazah')}
+          {...(refusal === 'ijazah'
+            ? { error: t('teacher.packages.editor.error.ijazahNotApproved') }
+            : {})}
+        >
+          <Select
+            label={t('teacher.packages.editor.ijazah')}
+            placeholder={t('teacher.packages.editor.ijazahPlaceholder')}
+            {...(chosen === undefined ? {} : { value: labelOf(chosen) })}
+            onPress={() => setPicking(true)}
+          />
+        </Field>
+      ) : fixedIjazah !== undefined ? (
+        <Field label={t('teacher.packages.editor.ijazah')}>
+          <Text variant="body-lg">{fixedIjazah}</Text>
+        </Field>
+      ) : null}
       {creationOff ? (
         <Banner icon={{ name: 'info' }} tone="info">
           {t(CREATION_OFF_LINE[track])}
@@ -399,12 +422,12 @@ function PackageForm({ item }: { readonly item?: TeacherFixedPackage }) {
       ) : null}
 
       {item === undefined ? (
-        <PackageSubjectPicker
+        <PackageIjazahPicker
           open={picking}
-          {...(subject === undefined ? {} : { value: subject })}
-          onChange={(chosen) => {
-            setSubject(chosen);
-            if (refusal === 'subject') setRefusal(undefined);
+          {...(credentialId === undefined ? {} : { value: credentialId })}
+          onChange={(id) => {
+            setCredentialId(id);
+            if (refusal === 'ijazah') setRefusal(undefined);
           }}
           onClose={() => setPicking(false)}
         />

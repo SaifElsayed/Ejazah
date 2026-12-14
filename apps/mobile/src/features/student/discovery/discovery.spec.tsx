@@ -1,12 +1,14 @@
 // T029 (FR-332 to FR-335): the discovery tab against the boards (screens.md §4), in both languages.
-// The subject tabs with their counts (FR-332, the first page's); the cards with the name, the
-// subjects, the track badges, the bio's first line, the rating and its count, the nearest slot in
-// the student's own zone and the lowest price per session, and no photo (FR-335, the owner's
-// decision of 2026-11-02); the next page asked with the cursor the last answered; the search across
-// every subject with the matched prefix marked (FR-333); the filters applied as chips removable one
-// by one (FR-334); the empty states, the state with no teacher at all, a failed read and no
-// connection. Each case waits for the loaded content itself, never for a header the loading state
-// also draws (PR #117's review).
+// 003:T135 (SRS DEC-131; the frames «استكشف», «الفلاتر والقائمة المنسدلة», «استكشف بلا نتائج» and
+// «استكشف: لا يوجد معلمون»): the track tabs «الكل», «مسار الإجازة» and «مسار الحفظ» with their counts,
+// the one a home link names (`params: { track }`) chosen first; the cards with the photo beside the
+// name (the first letter in a circle without one), the riwayat and the tracks, the nearest slot in the
+// student's own zone and the lowest price per session, and no subject; the next page asked with the
+// cursor the last answered; the search by the name only, its matched prefix marked (FR-333); the
+// filter holding the riwaya of the list only, its chip removable (FR-334); the empty states, the
+// state with no teacher at all, a failed read and no connection. 003:T136 (31): no rating, review
+// count or «لا تقييمات بعد» on a card or in the filter. Each case waits for the loaded content
+// itself, never for a header the loading state also draws (PR #117's review).
 import type { DiscoveryBrowseInput, DiscoveryCard, MeOutput } from '@ijazah/contracts';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { piasters } from '@ijazah/money';
@@ -26,7 +28,7 @@ import {
 } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, type MessageValues, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
-import { formatPounds, formatRating, formatTime, formatWeekdayDate } from '../../../lib/formatters';
+import { formatPounds, formatTime, formatWeekdayDate } from '../../../lib/formatters';
 import { fakeApi } from '../../shared/__tests__/api-double';
 import { browseQueryKey } from './api';
 import { Discovery } from './index';
@@ -35,15 +37,22 @@ let mockApi = fakeApi();
 jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
 
 const mockPush = jest.fn();
+let mockParams: Record<string, string> = {};
 jest.mock('expo-router', () => ({
   router: { push: (route: unknown) => mockPush(route), navigate: jest.fn() },
+  useLocalSearchParams: () => mockParams,
 }));
 
 const QURAN = { id: '0193a6f0-0000-7000-8000-0000000000a1', nameAr: 'حفظ القرآن', nameEn: 'Quran' };
-const TAJWEED = {
-  id: '0193a6f0-0000-7000-8000-0000000000a2',
-  nameAr: 'التجويد',
-  nameEn: 'Tajweed',
+const HAFS = {
+  id: '01a1231c-0000-7000-8000-000000000210',
+  nameAr: 'حفص عن عاصم',
+  nameEn: 'Hafs from Asim',
+};
+const WARSH = {
+  id: '01a1231c-0000-7000-8000-000000000202',
+  nameAr: 'ورش عن نافع',
+  nameEn: "Warsh from Nafi'",
 };
 
 /** The student lives in Riyadh; the teacher's slot is in Cairo's zone. */
@@ -67,12 +76,13 @@ const me: MeOutput = {
 const ahmed: DiscoveryCard = {
   teacherId: '0193a6f0-0000-7000-8000-0000000000c1',
   displayName: 'الشيخة أمينة المصري',
-  // Set to show the card never draws it (the owner's decision of 2026-11-02).
   photoUrl: 'https://files.ijazah.test/photos/c1.jpg?signature=1',
-  subjects: [QURAN, TAJWEED],
+  // Deprecated and drawn by no screen (003:T135): set to show the card never names it.
+  subjects: [QURAN],
   tracks: ['recitation', 'ijazah_track'],
+  riwayat: [WARSH, HAFS],
   bioExcerpt: 'أدرّس الحفظ والمراجعة للكبار منذ اثني عشر عامًا',
-  // Rounds up to «5.0»: the card and the teacher's page draw it through one formatter (T070).
+  // Set to show the card draws no rating (003:T136 (31)).
   rating: 4.96,
   reviewCount: 86,
   nearestSlot: { startsAt: '2026-11-08T17:30:00.000Z', timezone: 'Africa/Cairo' },
@@ -81,9 +91,10 @@ const ahmed: DiscoveryCard = {
 
 const mahmoud: DiscoveryCard = {
   teacherId: '0193a6f0-0000-7000-8000-0000000000c2',
-  displayName: 'الشيخة مريم فتحي',
-  subjects: [QURAN],
+  displayName: 'مريم فتحي',
+  subjects: [],
   tracks: ['recitation'],
+  riwayat: [],
   bioExcerpt: 'نبدأ من مخارج الحروف',
   reviewCount: 0,
   lowestPerSession_piasters: 12_050,
@@ -92,36 +103,36 @@ const mahmoud: DiscoveryCard = {
 const khadija: DiscoveryCard = {
   teacherId: '0193a6f0-0000-7000-8000-0000000000c3',
   displayName: 'الشيخة خديجة عبد العزيز',
-  subjects: [TAJWEED],
+  subjects: [],
   tracks: ['ijazah_track'],
+  riwayat: [HAFS],
   bioExcerpt: 'عشرون عامًا في الإقراء',
-  rating: 5,
   reviewCount: 12,
   lowestPerSession_piasters: 18_000,
 };
 
-const TABS = [
-  { subjectId: null, count: 3 },
-  { subjectId: QURAN.id, nameAr: QURAN.nameAr, nameEn: QURAN.nameEn, count: 2 },
-  { subjectId: TAJWEED.id, nameAr: TAJWEED.nameAr, nameEn: TAJWEED.nameEn, count: 1 },
-];
+const TRACK_TABS = [
+  { track: null, count: 3 },
+  { track: 'ijazah_track', count: 2 },
+  { track: 'recitation', count: 7 },
+] as const;
 
 const CURSOR = 'opaque-cursor-1';
 
 type Browse = (input?: unknown) => Promise<unknown>;
 
-/** Every subject's teachers in two pages, a subject's in one, a search marking its prefix. */
+/** Every teacher in two pages, a track's in one, a search marking its prefix. */
 const answer: Browse = async (raw) => {
   const input = (raw ?? {}) as DiscoveryBrowseInput;
   if (input.query !== undefined) {
     return {
-      tabs: TABS,
+      trackTabs: TRACK_TABS,
       cards: [{ ...ahmed, match: { length: 'الشيخة أ'.length } }],
     };
   }
-  if (input.subjectId === QURAN.id) return { tabs: TABS, cards: [ahmed, mahmoud] };
+  if (input.track === 'ijazah_track') return { trackTabs: TRACK_TABS, cards: [ahmed, khadija] };
   if (input.cursor === CURSOR) return { cards: [khadija] };
-  return { tabs: TABS, cards: [ahmed, mahmoud], nextCursor: CURSOR };
+  return { trackTabs: TRACK_TABS, cards: [ahmed, mahmoud], nextCursor: CURSOR };
 };
 
 const said = (direction: 'rtl' | 'ltr', key: MessageKey, values?: MessageValues) =>
@@ -159,8 +170,8 @@ async function touchScrolled(text: string, y: number) {
   await fireEvent(list, 'touchStart');
 }
 const localeOf = (direction: 'rtl' | 'ltr') => (direction === 'rtl' ? 'ar' : 'en');
-const named = (direction: 'rtl' | 'ltr', subject: typeof QURAN) =>
-  direction === 'rtl' ? subject.nameAr : subject.nameEn;
+const named = (direction: 'rtl' | 'ltr', riwaya: typeof HAFS) =>
+  direction === 'rtl' ? riwaya.nameAr : riwaya.nameEn;
 
 /** The nearest slot's line, in the student's zone. */
 const nearestLine = (direction: 'rtl' | 'ltr', startsAt: string) =>
@@ -176,6 +187,14 @@ const priceLine = (direction: 'rtl' | 'ltr', amount: number) =>
     price: formatPounds(piasters(amount), localeOf(direction)),
   });
 
+const tabLabel = (direction: 'rtl' | 'ltr', track: 'ijazah_track' | 'recitation') =>
+  said(
+    direction,
+    track === 'ijazah_track'
+      ? 'student.discovery.tabs.ijazahTrack'
+      : 'student.discovery.tabs.recitation',
+  );
+
 let queries: QueryClient;
 const withQueries = (ui: () => ReactElement) => () => (
   <QueryClientProvider client={queries}>{ui()}</QueryClientProvider>
@@ -187,18 +206,17 @@ const browsedWith = () => browse().mock.calls.map(([input]) => input);
 
 beforeEach(() => {
   mockApi = fakeApi();
+  mockParams = {};
   mockApi.api.discovery.browse.query.mockImplementation(answer);
-  mockApi.api.discovery.filters.query.mockResolvedValue({
-    riwayas: ['حفص عن عاصم', 'ورش عن نافع'],
-  });
+  mockApi.api.discovery.filters.query.mockResolvedValue({ riwayas: [], riwayat: [WARSH, HAFS] });
   mockPush.mockReset();
   queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   queries.setQueryData(ME_QUERY_KEY, me);
 });
 afterEach(() => onlineManager.setOnline(true));
 
-describe('Discovery (FR-332, FR-335)', () => {
-  it('draws the subject tabs with their counts and each card, with no photo', async () => {
+describe('Discovery by track (003:T135, FR-332, FR-335)', () => {
+  it('draws the track tabs with their counts and each card: photo, riwayat, tracks, no subject, no rating', async () => {
     await inBothDirections(discovery, async (rendered, direction) => {
       expect(await screen.findByText(ahmed.displayName)).toBeTruthy();
       expect(screen.getByText(mahmoud.displayName)).toBeTruthy();
@@ -206,44 +224,46 @@ describe('Discovery (FR-332, FR-335)', () => {
       const tabs = screen.getAllByRole('tab');
       expect(tabs).toHaveLength(3);
       expect(screen.getByText(said(direction, 'student.discovery.all'))).toBeTruthy();
+      expect(screen.getAllByText(tabLabel(direction, 'ijazah_track')).length).toBeGreaterThan(0);
       expect(screen.getByText('3')).toBeTruthy();
       expect(screen.getByText('2')).toBeTruthy();
-      expect(screen.getByText('1')).toBeTruthy();
+      expect(screen.getByText('7')).toBeTruthy();
       expect(tabs[0]?.props.accessibilityState).toMatchObject({ selected: true });
 
-      // The first card: its subjects, both track badges, its bio, its rating, its slot, its price.
+      // The first card: its photo, its riwayat, both tracks, its bio, its slot, its price.
+      const images = nodesOf(rendered).filter((node) => node.type === 'Image');
+      expect(images).toHaveLength(1);
+      expect(images[0]?.props.source).toMatchObject({ uri: ahmed.photoUrl });
       expect(
         screen.getByText(
-          `${named(direction, QURAN)}${said(direction, 'student.discovery.card.subjectsSeparator')}${named(direction, TAJWEED)}`,
+          [WARSH, HAFS]
+            .map((one) => named(direction, one))
+            .join(said(direction, 'student.discovery.card.subjectsSeparator')),
         ),
       ).toBeTruthy();
-      expect(screen.getAllByText(said(direction, 'common.track.recitation'))).toHaveLength(2);
-      expect(screen.getAllByText(said(direction, 'common.track.ijazahTrack'))).toHaveLength(1);
+      // The tab and the first card name مسار الإجازة; both cards مسار الحفظ, as does its tab.
+      expect(screen.getAllByText(tabLabel(direction, 'ijazah_track'))).toHaveLength(2);
+      expect(screen.getAllByText(tabLabel(direction, 'recitation'))).toHaveLength(3);
       const bio = screen.getByText(
         said(direction, 'student.discovery.card.bio', { bio: ahmed.bioExcerpt }),
       );
       expect(bio.props.numberOfLines).toBe(2);
-      const ratingLine = said(direction, 'student.discovery.card.ratingCount', {
-        rating: formatRating(4.96, localeOf(direction)),
-        count: 86,
-      });
-      expect(ratingLine).toContain('5.0');
-      expect(screen.getByText(ratingLine)).toBeTruthy();
       expect(screen.getByText(nearestLine(direction, ahmed.nearestSlot!.startsAt))).toBeTruthy();
       expect(screen.getByText(priceLine(direction, 15_000))).toBeTruthy();
 
-      // The second card: no review yet, no free slot, a price with its piasters.
-      expect(screen.getByText(said(direction, 'student.teacherProfile.noReviews'))).toBeTruthy();
+      // The second card: the first letter in a circle, no riwaya line, no free slot.
+      expect(screen.getByText('م')).toBeTruthy();
       expect(screen.getByText(priceLine(direction, 12_050))).toBeTruthy();
-      // Only the first card has a free slot.
       const slotPrefix = unmarked(
         said(direction, 'student.discovery.card.nearestSlot', { slot: '' }),
       ).trim();
       expect(screen.queryAllByText(new RegExp(`^${slotPrefix}`))).toHaveLength(1);
 
-      // No photo and no avatar in its place.
-      expect(nodesOf(rendered).filter((node) => node.type === 'Image')).toHaveLength(0);
-      expect(screen.queryByText('أ')).toBeNull();
+      // No subject, no rating, no review count, no «لا تقييمات بعد».
+      expect(screen.queryByText(QURAN.nameAr)).toBeNull();
+      expect(screen.queryByText(QURAN.nameEn)).toBeNull();
+      expect(screen.queryByText(said(direction, 'student.teacherProfile.noReviews'))).toBeNull();
+      expect(screen.queryByText(/86/)).toBeNull();
     });
   });
 
@@ -255,17 +275,32 @@ describe('Discovery (FR-332, FR-335)', () => {
     );
   });
 
-  it('asks a subject tab with its subject and keeps the first page’s tabs', async () => {
+  it('asks a track tab with its track and keeps the first page’s tabs', async () => {
     await renderIn('rtl', discovery());
     expect(await screen.findByText(ahmed.displayName)).toBeTruthy();
     await fireEvent.press(screen.getAllByRole('tab')[1]!);
-    await waitFor(() => expect(browsedWith()).toContainEqual({ subjectId: QURAN.id }));
+    await waitFor(() => expect(browsedWith()).toContainEqual({ track: 'ijazah_track' }));
+    expect(await screen.findByText(khadija.displayName)).toBeTruthy();
     await waitFor(() =>
       expect(screen.getAllByRole('tab')[1]?.props.accessibilityState).toMatchObject({
         selected: true,
       }),
     );
     expect(screen.getAllByRole('tab')).toHaveLength(3);
+  });
+
+  it('opens on the track a link names (lane D’s `params: { track }`), and on «الكل» for any other', async () => {
+    mockParams = { track: 'ijazah_track' };
+    await renderIn('rtl', discovery());
+    expect(await screen.findByText(khadija.displayName)).toBeTruthy();
+    expect(browsedWith()[0]).toEqual({ track: 'ijazah_track' });
+    expect(screen.getAllByRole('tab')[1]?.props.accessibilityState).toMatchObject({
+      selected: true,
+    });
+    mockParams = { track: 'subject' };
+    browse().mockClear();
+    await renderIn('rtl', discovery());
+    await waitFor(() => expect(browsedWith()[0]).toEqual({}));
   });
 
   it('asks the next page with the cursor the last page answered, the tabs on the first only', async () => {
@@ -275,7 +310,6 @@ describe('Discovery (FR-332, FR-335)', () => {
     await reachEnd(screen.getByText(ahmed.displayName));
     expect(await screen.findByText(khadija.displayName)).toBeTruthy();
     expect(browsedWith()).toContainEqual({ cursor: CURSOR });
-    // The second page carries no tabs; the first page's stay.
     expect(screen.getAllByRole('tab')).toHaveLength(3);
     expect(screen.getByText(ahmed.displayName)).toBeTruthy();
   });
@@ -290,36 +324,37 @@ describe('Discovery (FR-332, FR-335)', () => {
   });
 });
 
-describe('DiscoverySearch and DiscoverySearchEmpty (FR-333)', () => {
-  it('searches every subject, hides the tabs and marks the matched prefix', async () => {
-    await inBothDirections(discovery, async (rendered, direction) => {
+describe('DiscoverySearch and DiscoverySearchEmpty (FR-333 as amended)', () => {
+  it('searches by the name across every track, hides the tabs and marks the matched prefix', async () => {
+    await inBothDirections(discovery, async (_rendered, direction) => {
       expect(await screen.findByText(mahmoud.displayName)).toBeTruthy();
       await fireEvent.press(screen.getAllByRole('tab')[1]!);
       await fireEvent.changeText(
-        screen.getByPlaceholderText(said(direction, 'student.discovery.searchPlaceholder')),
+        screen.getByPlaceholderText(
+          said(direction, 'student.discovery.searchPlaceholder', { gender: 'female' }),
+        ),
         'الشيخة أ',
       );
-      await waitFor(() => expect(screen.queryByText(mahmoud.displayName)).toBeNull());
+      await waitFor(() => expect(screen.queryByText(khadija.displayName)).toBeNull());
       expect(browsedWith()).toContainEqual({ query: 'الشيخة أ' });
       expect(screen.queryAllByRole('tab')).toHaveLength(0);
       const marked = screen.getByText('الشيخة أ');
       expect(styleOf(marked)['color']).toBe(colour('light', 'primary'));
       expect(screen.getByText(ahmed.displayName)).toBeTruthy();
-      expect(nodesOf(rendered).filter((node) => node.type === 'Image')).toHaveLength(0);
     });
   });
 
-  it('says a search found nobody, and clears it back to the tabs', async () => {
+  it('says a search found nobody, naming no subject, and clears it back to the tabs', async () => {
     mockApi.api.discovery.browse.query.mockImplementation(async (raw) => {
       const input = (raw ?? {}) as DiscoveryBrowseInput;
-      return input.query === undefined ? answer(raw) : { tabs: TABS, cards: [] };
+      return input.query === undefined ? answer(raw) : { trackTabs: TRACK_TABS, cards: [] };
     });
     await inBothDirections(discovery, async (_rendered, direction) => {
       expect(await screen.findByText(ahmed.displayName)).toBeTruthy();
-      await fireEvent.changeText(
-        screen.getByPlaceholderText(said(direction, 'student.discovery.searchPlaceholder')),
-        'زيد',
+      const field = screen.getByPlaceholderText(
+        said(direction, 'student.discovery.searchPlaceholder', { gender: 'female' }),
       );
+      await fireEvent.changeText(field, 'زيد');
       expect(
         await screen.findByText(said(direction, 'student.discovery.search.empty.title')),
       ).toBeTruthy();
@@ -329,10 +364,10 @@ describe('DiscoverySearch and DiscoverySearchEmpty (FR-333)', () => {
         ),
       ).toBeTruthy();
       expect(screen.getByText(said(direction, 'student.discovery.search.empty.text'))).toBeTruthy();
-      // The search by subject is built (T070): the field and the no-result line both offer it.
+      // The subject search is gone (003:T135): no line or field offers it.
       const subjectWord = direction === 'rtl' ? /المادة/ : /subject/i;
-      expect(screen.getByText(subjectWord)).toBeTruthy();
-      expect(screen.getByPlaceholderText(subjectWord)).toBeTruthy();
+      expect(screen.queryByText(subjectWord)).toBeNull();
+      expect(screen.queryByPlaceholderText(subjectWord)).toBeNull();
       await fireEvent.press(
         screen.getByRole('button', {
           name: said(direction, 'student.discovery.search.empty.clear'),
@@ -344,82 +379,56 @@ describe('DiscoverySearch and DiscoverySearchEmpty (FR-333)', () => {
   });
 });
 
-describe('DiscoveryFilter, DiscoveryFiltered and DiscoveryEmpty (FR-334)', () => {
+describe('DiscoveryFilter, DiscoveryFiltered and DiscoveryEmpty (FR-334 as amended)', () => {
   async function openFilters(direction: 'rtl' | 'ltr') {
     await fireEvent.press(
       screen.getByRole('button', { name: said(direction, 'common.a11y.filters') }),
     );
   }
 
-  it('applies the rating, the riwaya of the subject and the track, each a removable chip', async () => {
+  it('holds the riwaya of the list only, asked for the tab’s track, its chip removable', async () => {
     await inBothDirections(discovery, async (_rendered, direction) => {
       expect(await screen.findByText(ahmed.displayName)).toBeTruthy();
       await fireEvent.press(screen.getAllByRole('tab')[1]!);
-      await waitFor(() => expect(browsedWith()).toContainEqual({ subjectId: QURAN.id }));
+      await waitFor(() => expect(browsedWith()).toContainEqual({ track: 'ijazah_track' }));
       await openFilters(direction);
-      const fourStars = said(direction, 'student.discovery.filter.starsAndUp', { count: 4 });
-      await fireEvent.press(await screen.findByRole('button', { name: fourStars }));
-      await fireEvent.press(await screen.findByRole('button', { name: 'حفص عن عاصم' }));
       expect(
-        screen.getByText(
-          said(direction, 'student.discovery.filter.riwaya', { subject: named(direction, QURAN) }),
-        ),
+        await screen.findByText(said(direction, 'student.discovery.filter.riwayaOnly')),
       ).toBeTruthy();
-      await fireEvent.press(
-        screen.getByRole('button', { name: said(direction, 'common.track.ijazahTrack') }),
-      );
+      // No rating and no track group (003:T136 (31); the track is the tab).
+      expect(screen.queryByText(said(direction, 'student.discovery.filter.rating'))).toBeNull();
+      expect(screen.queryByText(said(direction, 'student.discovery.filter.track'))).toBeNull();
+      await fireEvent.press(screen.getByRole('button', { name: named(direction, HAFS) }));
       await fireEvent.press(
         screen.getByRole('button', { name: said(direction, 'student.discovery.filter.apply') }),
       );
       await waitFor(() =>
-        expect(browsedWith()).toContainEqual({
-          subjectId: QURAN.id,
-          track: 'ijazah_track',
-          minRating: 4,
-          riwaya: 'حفص عن عاصم',
-        }),
+        expect(browsedWith()).toContainEqual({ track: 'ijazah_track', riwayaId: HAFS.id }),
       );
-      expect(mockApi.api.discovery.filters.query).toHaveBeenCalledWith({ subjectId: QURAN.id });
+      expect(mockApi.api.discovery.filters.query).toHaveBeenCalledWith({ track: 'ijazah_track' });
       expect(
         screen.getByRole('button', {
-          name: said(direction, 'common.a11y.filtersActive', { count: 3 }),
+          name: said(direction, 'common.a11y.filtersActive', { count: 1 }),
         }),
       ).toBeTruthy();
 
-      // Each chip removes its own filter.
-      await fireEvent.press(screen.getByRole('button', { name: fourStars }));
-      await waitFor(() =>
-        expect(browsedWith()).toContainEqual({
-          subjectId: QURAN.id,
-          track: 'ijazah_track',
-          riwaya: 'حفص عن عاصم',
-        }),
-      );
-      expect(screen.queryByRole('button', { name: fourStars })).toBeNull();
-      expect(screen.getByRole('button', { name: 'حفص عن عاصم' })).toBeTruthy();
-      await fireEvent.press(
-        screen.getByRole('link', { name: said(direction, 'common.action.clearAll') }),
-      );
+      // The chip removes it.
+      await fireEvent.press(screen.getByRole('button', { name: named(direction, HAFS) }));
       await waitFor(() =>
         expect(
           screen.getByRole('button', { name: said(direction, 'common.a11y.filters') }),
         ).toBeTruthy(),
       );
-      expect(screen.queryByRole('button', { name: 'حفص عن عاصم' })).toBeNull();
+      expect(browse().mock.calls.at(-1)?.[0]).toEqual({ track: 'ijazah_track' });
     });
   });
 
-  it('offers no riwaya on the tab of all subjects', async () => {
+  it('asks the riwayat of every track on «الكل»', async () => {
     await renderIn('rtl', discovery());
     expect(await screen.findByText(ahmed.displayName)).toBeTruthy();
     await openFilters('rtl');
-    expect(
-      await screen.findByRole('button', { name: ar('student.discovery.filter.apply') }),
-    ).toBeTruthy();
-    expect(
-      screen.queryByText(ar('student.discovery.filter.riwaya', { subject: QURAN.nameAr })),
-    ).toBeNull();
-    expect(mockApi.api.discovery.filters.query).not.toHaveBeenCalled();
+    expect(await screen.findByRole('button', { name: WARSH.nameAr })).toBeTruthy();
+    expect(mockApi.api.discovery.filters.query).toHaveBeenCalledWith({});
   });
 
   // R2 T213, PR #173 r1 Major 2 (FR-207): the filters scroll in the sheet; a pull over them while
@@ -430,13 +439,14 @@ describe('DiscoveryFilter, DiscoveryFiltered and DiscoveryEmpty (FR-334)', () =>
     await openFilters('rtl');
     const apply = ar('student.discovery.filter.apply');
     expect(await screen.findByRole('button', { name: apply })).toBeTruthy();
+    const title = ar('student.discovery.filter.riwayaOnly');
+    expect(await screen.findByText(title)).toBeTruthy();
     jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] });
     try {
-      const rating = ar('student.discovery.filter.rating');
-      await touchScrolled(rating, 120);
+      await touchScrolled(title, 120);
       await pullSheet();
       expect(screen.getByRole('button', { name: apply })).toBeTruthy();
-      await touchScrolled(rating, 0);
+      await touchScrolled(title, 0);
       await pullSheet();
       expect(screen.queryByRole('button', { name: apply })).toBeNull();
     } finally {
@@ -444,27 +454,22 @@ describe('DiscoveryFilter, DiscoveryFiltered and DiscoveryEmpty (FR-334)', () =>
     }
   });
 
-  it('says no teacher matches the filters, and clears them', async () => {
+  it('says no teacher matches the riwaya, and clears it', async () => {
     mockApi.api.discovery.browse.query.mockImplementation(async (raw) => {
       const input = (raw ?? {}) as DiscoveryBrowseInput;
-      return input.track === undefined ? answer(raw) : { tabs: TABS, cards: [] };
+      return input.riwayaId === undefined ? answer(raw) : { trackTabs: TRACK_TABS, cards: [] };
     });
     await inBothDirections(discovery, async (_rendered, direction) => {
       expect(await screen.findByText(ahmed.displayName)).toBeTruthy();
       await openFilters(direction);
-      await fireEvent.press(
-        await screen.findByRole('button', { name: said(direction, 'common.track.recitation') }),
-      );
+      await fireEvent.press(await screen.findByRole('button', { name: named(direction, WARSH) }));
       await fireEvent.press(
         screen.getByRole('button', { name: said(direction, 'student.discovery.filter.apply') }),
       );
       expect(
         await screen.findByText(said(direction, 'student.discovery.empty.title')),
       ).toBeTruthy();
-      expect(screen.getByText(said(direction, 'student.discovery.empty.text'))).toBeTruthy();
-      expect(
-        screen.getByRole('button', { name: said(direction, 'common.track.recitation') }),
-      ).toBeTruthy();
+      expect(screen.getByRole('button', { name: named(direction, WARSH) })).toBeTruthy();
       await fireEvent.press(
         screen.getByRole('button', {
           name: said(direction, 'student.discovery.empty.clearFilters'),
@@ -474,18 +479,17 @@ describe('DiscoveryFilter, DiscoveryFiltered and DiscoveryEmpty (FR-334)', () =>
     });
   });
 
-  it('says a section with no filter in force is empty, naming no filter and clearing none', async () => {
+  it('says a track with no teacher is empty, naming no filter and clearing none', async () => {
     mockApi.api.discovery.browse.query.mockImplementation(async (raw) => {
       const input = (raw ?? {}) as DiscoveryBrowseInput;
-      return input.subjectId === undefined ? answer(raw) : { cards: [] };
+      return input.track === undefined ? answer(raw) : { cards: [] };
     });
     await inBothDirections(discovery, async (_rendered, direction) => {
       expect(await screen.findByText(ahmed.displayName)).toBeTruthy();
-      await fireEvent.press(screen.getAllByRole('tab')[1]!);
+      await fireEvent.press(screen.getAllByRole('tab')[2]!);
       expect(
-        await screen.findByText(said(direction, 'student.discovery.empty.sectionTitle')),
+        await screen.findByText(said(direction, 'student.discovery.empty.trackTitle')),
       ).toBeTruthy();
-      expect(screen.getByText(said(direction, 'student.discovery.empty.sectionText'))).toBeTruthy();
       expect(screen.queryByText(said(direction, 'student.discovery.empty.title'))).toBeNull();
       expect(
         screen.queryByRole('button', {
@@ -500,7 +504,11 @@ describe('DiscoveryNoTeachers and the shared states', () => {
   // R2 T210 (frame «استكشف: لا يوجد معلمون»): the frame's words.
   it('says no teacher is available now, with no search or tabs, and refreshes', async () => {
     mockApi.api.discovery.browse.query.mockResolvedValue({
-      tabs: [{ subjectId: null, count: 0 }],
+      trackTabs: [
+        { track: null, count: 0 },
+        { track: 'ijazah_track', count: 0 },
+        { track: 'recitation', count: 0 },
+      ],
       cards: [],
     });
     await inBothDirections(discovery, async (_rendered, direction) => {
@@ -511,7 +519,9 @@ describe('DiscoveryNoTeachers and the shared states', () => {
         screen.getByText(said(direction, 'student.discovery.noTeachersNow.text')),
       ).toBeTruthy();
       expect(
-        screen.queryByPlaceholderText(said(direction, 'student.discovery.searchPlaceholder')),
+        screen.queryByPlaceholderText(
+          said(direction, 'student.discovery.searchPlaceholder', { gender: 'female' }),
+        ),
       ).toBeNull();
       expect(screen.queryAllByRole('tab')).toHaveLength(0);
       const before = browse().mock.calls.length;
@@ -541,7 +551,7 @@ describe('DiscoveryNoTeachers and the shared states', () => {
 
   it('keeps the cached cards under the offline banner', async () => {
     queries.setQueryData(browseQueryKey({}), {
-      pages: [{ tabs: TABS, cards: [ahmed] }],
+      pages: [{ trackTabs: TRACK_TABS, cards: [ahmed] }],
       pageParams: [undefined],
     });
     onlineManager.setOnline(false);

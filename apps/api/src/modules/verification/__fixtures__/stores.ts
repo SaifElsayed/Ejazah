@@ -28,14 +28,61 @@ export const SUBJECTS = [
 ] as const;
 export const INACTIVE_SUBJECT = '0199d0a0-0000-7000-8000-0000000000a9';
 
+/** 002:T209 (Q-A1 (a)): the launch subject every new ijazah is written on, catalog's seeded one. */
+export const LAUNCH_SUBJECT = {
+  id: '01a1231c-0000-7000-8000-000000000101',
+  nameAr: 'القرآن الكريم',
+  nameEn: "Qur'an",
+} as const;
+
+/** 002:T209: three riwayat of the seeded list, in its order. */
+export const RIWAYAT = [
+  {
+    id: '01a1231c-0000-7000-8000-000000000201',
+    nameAr: 'قالون عن نافع',
+    nameEn: 'Qalun from Nafi',
+    readingAr: 'قراءة نافع المدني',
+    readingEn: "Nafi' al-Madani",
+  },
+  {
+    id: '01a1231c-0000-7000-8000-000000000202',
+    nameAr: 'ورش عن نافع',
+    nameEn: 'Warsh from Nafi',
+    readingAr: 'قراءة نافع المدني',
+    readingEn: "Nafi' al-Madani",
+  },
+  {
+    id: '01a1231c-0000-7000-8000-000000000210',
+    nameAr: 'حفص عن عاصم',
+    nameEn: 'Hafs from Asim',
+    readingAr: 'قراءة عاصم الكوفي',
+    readingEn: 'Asim al-Kufi',
+  },
+] as const;
+
+/** 002:T209: an id on no list. */
+export const UNLISTED_RIWAYA = '01a1231c-0000-7000-8000-0000000002ff';
+
+/** A riwaya of the list as a credential answers it. */
+function listedOf(riwayaId: string | null) {
+  const riwaya = RIWAYAT.find(({ id }) => id === riwayaId);
+  return riwaya === undefined
+    ? null
+    : { id: riwaya.id, nameAr: riwaya.nameAr, nameEn: riwaya.nameEn };
+}
+
 interface StoredProfile extends ApplicationRecord {
   qualificationSummary: string;
   identityDocumentId: string | null;
   identityDocumentType: 'national_id' | 'passport' | null;
+  /** 002:T209 (Q-A2 (a)). */
+  chosenTracks?: readonly ('recitation' | 'ijazah_track')[];
 }
 
-interface StoredCredential extends Omit<CredentialRecord, 'subject'> {
+interface StoredCredential extends Omit<CredentialRecord, 'subject' | 'listedRiwaya'> {
   teacherUserId: string;
+  /** 002:T209. */
+  riwayaId?: string | null;
 }
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
@@ -151,6 +198,7 @@ export class MemoryStores implements VerificationStores {
           qualificationSummary: change.qualificationSummary,
           identityDocumentId: change.identityDocumentId,
           identityDocumentType: change.identityDocumentType,
+          chosenTracks: [...change.chosenTracks],
         });
         break;
       }
@@ -181,11 +229,13 @@ export class MemoryStores implements VerificationStores {
 
   async credentialsOf(_tx: Transaction, userId: string): Promise<CredentialRecord[]> {
     this.journal.push(`credentials:${userId}`);
-    return this.credentialsFor(userId).map(({ teacherUserId: _teacher, ...credential }) => {
-      const subject = SUBJECTS.find(({ id }) => id === credential.subjectId);
-      if (subject === undefined) throw new Error(`no subject ${credential.subjectId}`);
-      return { ...credential, subject };
-    });
+    return this.credentialsFor(userId).map(
+      ({ teacherUserId: _teacher, riwayaId, ...credential }) => {
+        const subject = [...SUBJECTS, LAUNCH_SUBJECT].find(({ id }) => id === credential.subjectId);
+        if (subject === undefined) throw new Error(`no subject ${credential.subjectId}`);
+        return { ...credential, subject, listedRiwaya: listedOf(riwayaId ?? null) };
+      },
+    );
   }
 
   async addCredential(_tx: Transaction, row: NewCredential): Promise<string> {
@@ -194,6 +244,7 @@ export class MemoryStores implements VerificationStores {
       id,
       teacherUserId: row.teacherUserId,
       subjectId: row.subjectId,
+      riwayaId: row.riwayaId ?? null,
       documentId: row.documentId,
       status: 'pending',
       submittedWithApplication: row.submittedWithApplication,
@@ -207,6 +258,17 @@ export class MemoryStores implements VerificationStores {
     });
     this.writes.push('credential.add');
     return id;
+  }
+
+  /** 002:T209: the seeded list, in order. */
+  async riwayat(_tx: Transaction) {
+    this.journal.push('riwayat');
+    return RIWAYAT.map((riwaya) => ({ ...riwaya }));
+  }
+
+  /** 002:T209: of `ids`, those on the list. */
+  async listedRiwayatAmong(_tx: Transaction, ids: readonly string[]): Promise<ReadonlySet<string>> {
+    return new Set(ids.filter((id) => RIWAYAT.some((riwaya) => riwaya.id === id)));
   }
 
   async replaceCredentialDocument(

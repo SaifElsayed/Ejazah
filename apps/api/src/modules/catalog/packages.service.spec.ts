@@ -24,7 +24,9 @@ import {
   OTHER_TEACHER,
   SUBJECT,
   TEACHER,
+  TEACHER_IJAZAH,
   TX,
+  withIjazah,
 } from './packages.fixtures.js';
 import { assessmentFeeOf, PackagesService, programmeAvailabilityOf } from './packages.service.js';
 
@@ -185,6 +187,8 @@ describe('list', () => {
 const CREATE = {
   subjectId: SUBJECT.id,
   track: 'ijazah_track',
+  // 003:T135 (rule d): an ijazah-track package names the teacher's approved ijazah.
+  credentialId: TEACHER_IJAZAH.credentialId,
   prices: { m30_piasters: 20_000, m45_piasters: 28_000, m60_piasters: 35_000 },
   isActive: true,
   idempotencyKey: KEY,
@@ -217,6 +221,7 @@ describe('create', () => {
       isActive: true,
       activeEnrollmentCount: 0,
       frozen: false,
+      ijazah: { credentialId: TEACHER_IJAZAH.credentialId },
     });
   });
 
@@ -297,12 +302,14 @@ describe('update', () => {
     ).toBe('NOT_FOUND');
   });
 
+  // 003:T135 (rule d; Q-A4 (a)): a recitation package never moves onto the ijazah track, so the
+  // old-style ijazah-track package is turned to recitation instead.
   it('changes every field of a package with no enrollment and answers it', async () => {
     const memory = new MemoryPackages();
-    const id = memory.plant(TEACHER, RECITATION);
+    const id = memory.plant(TEACHER, { ...RECITATION, track: 'ijazah_track' });
     const answer = await serviceOver(memory).service.update(TEACHER, {
       packageId: id,
-      track: 'ijazah_track',
+      track: 'recitation',
       sessionCount: 10,
       sessionDurationMinutes: 60,
       price_piasters: 250_000,
@@ -311,7 +318,7 @@ describe('update', () => {
     expect(answer).toEqual({
       id,
       subject: SUBJECT,
-      track: 'ijazah_track',
+      track: 'recitation',
       sessionCount: 10,
       sessionDurationMinutes: 60,
       price_piasters: 250_000,
@@ -320,7 +327,7 @@ describe('update', () => {
       activeEnrollmentCount: 0,
       frozen: false,
     });
-    expect(memory.held(id)).toMatchObject({ track: 'ijazah_track', sessionDurationMinutes: 60 });
+    expect(memory.held(id)).toMatchObject({ track: 'recitation', sessionDurationMinutes: 60 });
   });
 
   // 006:T034 (B-FA lane k, rule d; FR-764): a programme package under its creation switch on, since an
@@ -342,15 +349,16 @@ describe('update', () => {
 
   it('refuses a new track or a new length once the package has an enrollment PACKAGE_FROZEN, and writes nothing (FR-312)', async () => {
     const memory = new MemoryPackages();
-    const id = memory.plant(TEACHER, RECITATION);
+    // 003:T135 (rule d; Q-A4 (a)): the old-style ijazah-track package, its track turned to recitation.
+    const id = memory.plant(TEACHER, { ...RECITATION, track: 'ijazah_track' });
     // A cancelled enrollment freezes it as well: the port counts every status.
     memory.enrol(id, { total: 1, active: 0 });
     const before = memory.held(id);
     const { service } = serviceOver(memory);
     for (const change of [
-      { track: 'ijazah_track' as const },
+      { track: 'recitation' as const },
       { sessionDurationMinutes: 60 as const },
-      { track: 'ijazah_track' as const, price_piasters: 5 },
+      { track: 'recitation' as const, price_piasters: 5 },
     ]) {
       expect(await codeOf(service.update(TEACHER, { packageId: id, ...change }))).toBe(
         'PACKAGE_FROZEN',
@@ -734,17 +742,21 @@ describe('programme packages (006:T004)', () => {
     ).service.create(TEACHER, {
       subjectId: SUBJECT.id,
       track: 'ijazah_track',
+      ...withIjazah('ijazah_track'),
       prices: PLAIN_PRICES,
       isActive: true,
       idempotencyKey: KEY,
     });
     const [written] = memory.all();
+    // 003:T135 (rule d): naming the teacher's ijazah.
     expect(written).toStrictEqual({
       ...PROGRAMME,
+      ijazah: TEACHER_IJAZAH,
       id: written?.id,
       teacherUserId: TEACHER,
     });
     expect(answer).toEqual({
+      ijazah: { credentialId: TEACHER_IJAZAH.credentialId },
       id: written?.id,
       subject: SUBJECT,
       track: 'ijazah_track',
@@ -824,10 +836,16 @@ const shape = (path: string) => ({
 const PROGRAMME_CREATE = {
   subjectId: SUBJECT.id,
   track: 'ijazah_track',
+  // 003:T135 (rule d).
+  credentialId: TEACHER_IJAZAH.credentialId,
   prices: PLAIN_PRICES,
   isActive: true,
   idempotencyKey: KEY,
 } as const;
+
+/** 003:T135 (rule d): `PROGRAMME_CREATE` on the recitation track, naming no ijazah. */
+const { credentialId: _ijazah, ...PROGRAMME_FIELDS } = PROGRAMME_CREATE;
+const RECITATION_CREATE = { ...PROGRAMME_FIELDS, track: 'recitation' } as const;
 
 // 006:T004 (Q-B2 settled, SRS DEC-110; Q-5 (a)): a programme package is created or activated only
 // while the assessment's price is above 0; a draft is allowed. 006:T034 (B-FA lane k, rule d;
@@ -908,7 +926,7 @@ describe('create under the programme’s switch (006:T004)', () => {
       await refusedWith(
         serviceOver(recitation, programmeSettings({ enabled: 1, fee: 0 }, log)).service.create(
           TEACHER,
-          { ...PROGRAMME_CREATE, track: 'recitation' },
+          RECITATION_CREATE,
         ),
       ),
     ).toEqual(conflict('track', 'package_creation_off'));
@@ -941,8 +959,7 @@ describe('create under the programme’s switch (006:T004)', () => {
     // The recitation creation is off in these settings: refused, after its own key.
     await refusedWith(
       serviceOver(memory, programmeSettings({ enabled: 1, fee: 50_000 })).service.create(TEACHER, {
-        ...PROGRAMME_CREATE,
-        track: 'recitation',
+        ...RECITATION_CREATE,
       }),
     );
     expect(memory.log[0]).toBe('lockProgrammeSwitch:recitation');
@@ -957,7 +974,10 @@ describe('update and the switch’s key (006:T004)', () => {
   it('takes the switch’s key first, before the account, for a turn to the ijazah track without prices', async () => {
     const memory = new MemoryPackages();
     const id = memory.plant(TEACHER, RECITATION);
-    await serviceOver(memory).service.update(TEACHER, { packageId: id, track: 'ijazah_track' });
+    // 003:T135 (rule d; Q-A4 (a)): the turn is refused once the package is read; the keys first all the same.
+    await serviceOver(memory)
+      .service.update(TEACHER, { packageId: id, track: 'ijazah_track' })
+      .catch(() => undefined);
     expect(memory.log.slice(0, 2)).toEqual(['lockProgrammeSwitch', `lockAccount:${TEACHER}`]);
   });
 
@@ -983,12 +1003,15 @@ describe('update and the switch’s key (006:T004)', () => {
     await service.update(TEACHER, { packageId: id, price_piasters: 90_000 });
     await service.update(TEACHER, { packageId: id, sessionCount: 5 });
     await service.update(TEACHER, { packageId: id, isActive: false });
-    await service.update(TEACHER, {
-      packageId: id,
-      track: 'ijazah_track',
-      prices: PLAIN_PRICES,
-      isActive: false,
-    });
+    // 003:T135 (rule d; Q-A4 (a)): the turn is refused, after taking no key.
+    await service
+      .update(TEACHER, {
+        packageId: id,
+        track: 'ijazah_track',
+        prices: PLAIN_PRICES,
+        isActive: false,
+      })
+      .catch(() => undefined);
     expect(memory.log).not.toContain('lockProgrammeSwitch');
   });
 });
@@ -1060,73 +1083,26 @@ describe('update of a programme package and to one (006:T004)', () => {
     expect(memory.log).not.toContain('change');
   });
 
-  it('refuses turning a recitation package to ijazah-track without prices while the switch is on, programme_switch_on', async () => {
-    const memory = new MemoryPackages();
-    const id = memory.plant(TEACHER, RECITATION);
-    const { service } = serviceOver(memory, programmeSettings(OPEN));
-    expect(
-      await refusedWith(service.update(TEACHER, { packageId: id, track: 'ijazah_track' })),
-    ).toEqual(conflict('track', 'programme_switch_on'));
-    expect(memory.held(id).track).toBe('recitation');
-  });
-
-  it('turns a recitation package to a programme package with its prices while the switch is on', async () => {
-    const memory = new MemoryPackages();
-    const id = memory.plant(TEACHER, RECITATION);
-    const { service } = serviceOver(memory, programmeSettings(OPEN));
-    await expect(
-      service.update(TEACHER, { packageId: id, track: 'ijazah_track', prices: NEW_PRICES }),
-    ).resolves.toEqual({
-      id,
-      subject: SUBJECT,
-      track: 'ijazah_track',
-      isProgramme: true,
-      prices: NEW_PRICES,
-      isActive: true,
-      activeEnrollmentCount: 0,
-      frozen: false,
-    });
-    expect(memory.held(id)).not.toHaveProperty('sessionCount');
-  });
-
-  it('refuses that turn while the switch is off, programme_disabled, writing nothing', async () => {
-    const memory = new MemoryPackages();
-    const id = memory.plant(TEACHER, RECITATION);
-    const { service } = serviceOver(memory, programmeSettings({ enabled: 0, fee: 50_000 }));
-    expect(
-      await refusedWith(
-        service.update(TEACHER, { packageId: id, track: 'ijazah_track', prices: NEW_PRICES }),
-      ),
-    ).toEqual(conflict('prices', 'programme_disabled'));
-    expect(memory.held(id).isProgramme).toBe(false);
-  });
-
-  it('refuses that turn to an active programme package while the price is 0; a draft turns', async () => {
-    const memory = new MemoryPackages();
-    const id = memory.plant(TEACHER, RECITATION);
-    const { service } = serviceOver(memory, programmeSettings({ enabled: 1, fee: 0 }));
-    const turn = { packageId: id, track: 'ijazah_track', prices: NEW_PRICES } as const;
-    expect(await refusedWith(service.update(TEACHER, turn))).toEqual(
-      conflict('isActive', 'assessment_fee_unset'),
-    );
-    expect(memory.held(id).isProgramme).toBe(false);
-    await expect(service.update(TEACHER, { ...turn, isActive: false })).resolves.toMatchObject({
-      isProgramme: true,
-      isActive: false,
-    });
-  });
-
-  it('refuses that turn once the package has an enrollment, PACKAGE_FROZEN', async () => {
-    const memory = new MemoryPackages();
-    const id = memory.plant(TEACHER, RECITATION);
-    memory.enrol(id, { total: 1, active: 1 });
-    const { service } = serviceOver(memory, programmeSettings(OPEN));
-    expect(
-      await codeOf(
-        service.update(TEACHER, { packageId: id, track: 'ijazah_track', prices: NEW_PRICES }),
-      ),
-    ).toBe('PACKAGE_FROZEN');
-    expect(memory.held(id).isProgramme).toBe(false);
+  // 003:T135 (rule d; the owner's Q-A4 (a), 2026-12-14): a recitation package never moves onto the
+  // ijazah track, which names an ijazah, so 006:T028's turn of a recitation package to a programme
+  // package is refused under every switch and price, before the freeze, and writes nothing.
+  it('refuses turning a recitation package onto the ijazah track, with prices or without, switch on or off, enrolled or not', async () => {
+    for (const values of [OPEN, { enabled: 0, fee: 50_000 }, { enabled: 1, fee: 0 }] as const) {
+      const memory = new MemoryPackages();
+      const id = memory.plant(TEACHER, RECITATION);
+      const enrolled = memory.plant(TEACHER, RECITATION);
+      memory.enrol(enrolled, { total: 1, active: 1 });
+      const { service } = serviceOver(memory, programmeSettings(values));
+      for (const packageId of [id, enrolled]) {
+        for (const turn of [{}, { prices: NEW_PRICES }, { prices: NEW_PRICES, isActive: false }]) {
+          expect(
+            await refusedWith(service.update(TEACHER, { packageId, track: 'ijazah_track', ...turn })),
+          ).toEqual(shape('track'));
+        }
+      }
+      expect(memory.held(id)).toMatchObject({ track: 'recitation', isProgramme: false });
+      expect(memory.log).not.toContain('change');
+    }
   });
 });
 

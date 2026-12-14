@@ -23,7 +23,7 @@
 // counted in UTF-16 units, as the phone slices the name, and never splitting a code point. Both
 // folds are the kernel's `foldedTexts`: no second fold is written here.
 //
-// THE SEARCH BY SUBJECT (T070, FR-333, R-203). A query matches a subject when the subject is active
+// THE SEARCH BY SUBJECT (T070, FR-333, R-203; removed by 003:T135, a query matches the name only). A query matches a subject when the subject is active
 // and its Arabic or its English name, folded, begins with the folded query: a prefix, as the name's.
 // Its teachers are the candidates with an active package in a matched subject (of the tab and the
 // track when named, in one package, as any candidate), and identity keeps them beside the names
@@ -45,6 +45,15 @@
 // and the assessment's price; on a card through its lowest price; and as an offering, so a teacher
 // whose only active package is a programme one is no candidate, no tab counts it and the riwaya
 // filter takes none of its values while the programme is closed.
+//
+// THE TRACKS (003:T135; SRS DEC-131; the owner's Q-A2 (a), 2026-12-14). A teacher is listed on
+// مسار الحفظ when the teacher chose it, and on مسار الإجازة when the teacher holds an approved
+// ijazah, chosen or not, each with an active package shown of that track. The candidates of a track
+// are the teachers listed on it, «الكل» those listed on either; `trackTabs` counts each after the
+// predicate. A query matches the name only (the subject search is gone). The riwaya filter is the
+// seeded list's (`riwayaId`), over the approved ijazahs; the card answers the photo (a signed link),
+// the listed riwayat and the tracks, and no subject. The profile (003:T136) answers the tracks and
+// the approved ijazahs' riwaya, tariq and chain, read only after the predicate answered the teacher.
 import {
   type DiscoveryBrowseInput,
   type DiscoveryBrowseOutput,
@@ -52,12 +61,12 @@ import {
   type DiscoveryFiltersInput,
   type DiscoveryFiltersOutput,
   type DiscoveryTab,
+  type DiscoveryTeacherIjazah,
   type DiscoveryTeacherInput,
   type DiscoveryTeacherOutput,
   type DiscoveryTeacherPackage,
   type PackageTrack,
   packageTrack,
-  type SubjectSummary,
 } from '@ijazah/contracts';
 import { lowest, perSession, type Piasters, toPlainNumber } from '@ijazah/money';
 import { z } from 'zod';
@@ -68,11 +77,19 @@ import type { RequesterGender } from '../../platform/guards/requester-gender.js'
 import type { StoragePort } from '../../platform/ports/storage/storage.port.js';
 import { DOCUMENT_LINK_TTL_SETTING, documentLinkTtl } from '../../platform/settings/keys.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
-import type { TeacherPageQuery, VisibilityPurpose, VisibleTeacher } from '../identity/index.js';
+import type {
+  TeacherPageQuery,
+  TeacherTrack,
+  VisibilityPurpose,
+  VisibleTeacher,
+} from '../identity/index.js';
 import { readCursor, writeCursor } from './discovery-cursor.js';
 import type {
+  ApprovedChainRow,
+  ApprovedIjazahRow,
   CardPackage,
   CardSubject,
+  ListedRiwaya,
   Offering,
   ProfilePackage,
   RiwayaRow,
@@ -109,6 +126,15 @@ export interface DiscoveryStore {
     requester: RequesterGender,
     query: { readonly purpose: VisibilityPurpose; readonly teacherIds: readonly string[] },
   ): Promise<VisibleTeacher[]>;
+  /** 003:T135: the tracks each teacher chose, identity's (Q-A2 (a)). */
+  chosenTracksOf(
+    tx: Transaction,
+    teacherIds: readonly string[],
+  ): Promise<ReadonlyMap<string, readonly TeacherTrack[]>>;
+  /** 003:T135: the approved ijazahs of `teacherIds` and their listed riwayat. */
+  approvedIjazahsOf(tx: Transaction, teacherIds: readonly string[]): Promise<ApprovedIjazahRow[]>;
+  /** 003:T136: one visible teacher's approved ijazahs with their chains. */
+  approvedChainsOf(tx: Transaction, teacherId: string): Promise<ApprovedChainRow[]>;
   /** Identity's ordered page of the visible teachers among the candidates (R-204). */
   visibleTeacherPage(
     tx: Transaction,
@@ -214,6 +240,7 @@ function profileAnswerOf(
         sessionDurationMinutes: pkg.sessionDurationMinutes,
         price_piasters: toPlainNumber(pkg.price_piasters),
         perSession_piasters: toPlainNumber(perSession(pkg.price_piasters, pkg.sessionCount)),
+        ...packageIjazahOf(pkg),
       },
     ];
   }
@@ -231,8 +258,16 @@ function profileAnswerOf(
         highest_piasters: toPlainNumber(highestOf(prices)),
       },
       assessmentPrice_piasters: toPlainNumber(availability.assessmentPrice_piasters),
+      ...packageIjazahOf(pkg),
     },
   ];
+}
+
+/** 003:T135: the approved ijazah a profile package names, its riwaya when listed; none otherwise. */
+function packageIjazahOf({ ijazah }: ProfilePackage): Pick<DiscoveryTeacherPackage, 'ijazah'> {
+  if (ijazah === null || ijazah === undefined) return {};
+  const { credentialId, riwaya } = ijazah;
+  return { ijazah: riwaya === null ? { credentialId } : { credentialId, riwaya } };
 }
 
 /** The teachers with an active package of the tab's subject and the track, both in one package. */
@@ -249,6 +284,42 @@ function candidatesOf(
       )
       .map(({ teacherUserId }) => teacherUserId),
   );
+}
+
+/** 003:T135: each teacher's listed tracks, in the contract's order. */
+type Listing = ReadonlyMap<string, readonly PackageTrack[]>;
+
+/** 003:T135: the teachers listed on `track`, or on either for «الكل». */
+function listedOn(listing: Listing, track: PackageTrack | undefined): Set<string> {
+  return new Set(
+    [...listing]
+      .filter(([, tracks]) => track === undefined || tracks.includes(track))
+      .map(([id]) => id),
+  );
+}
+
+/** 003:T135: the listed riwayat of `rows`, once each, in the list's order. */
+function riwayatOf(
+  rows: readonly ApprovedIjazahRow[],
+): { id: string; nameAr: string; nameEn: string }[] {
+  const byId = new Map<string, ListedRiwaya>();
+  for (const { riwaya } of rows) if (riwaya !== null) byId.set(riwaya.id, riwaya);
+  return [...byId.values()]
+    .sort((left, right) => left.sortOrder - right.sortOrder)
+    .map(({ id, nameAr, nameEn }) => ({ id, nameAr, nameEn }));
+}
+
+/** 003:T136: one approved ijazah as the profile answers it. */
+function ijazahAnswerOf(row: ApprovedChainRow): DiscoveryTeacherIjazah {
+  return {
+    credentialId: row.credentialId,
+    ...(row.riwaya === null
+      ? {}
+      : { riwaya: { id: row.riwaya.id, nameAr: row.riwaya.nameAr, nameEn: row.riwaya.nameEn } }),
+    ...(row.riwayaText === null ? {} : { riwayaText: row.riwayaText }),
+    ...(row.tariq === null ? {} : { tariq: row.tariq }),
+    chain: row.chain.map(({ position, names }) => ({ position, names: [...names] })),
+  };
 }
 
 export class DiscoveryService implements DiscoveryCatalog {
@@ -273,17 +344,22 @@ export class DiscoveryService implements DiscoveryCatalog {
     const offerings = (await this.#store.offerings(tx)).filter((offering) =>
       isShown(offering, availability),
     );
-    let candidates = candidatesOf(offerings, input);
+    const { listing, approved } = await this.#listing(tx, offerings);
+    const offered = candidatesOf(offerings, { subjectId: input.subjectId });
+    let candidates = new Set([...listedOn(listing, input.track)].filter((id) => offered.has(id)));
     if (input.riwaya !== undefined) {
       candidates = await this.#withRiwaya(tx, candidates, input.subjectId, input.riwaya);
     }
-    const search =
-      input.query === undefined
-        ? {}
-        : {
-            namePrefix: input.query,
-            alsoMatched: await this.#bySubjectName(tx, offerings, input, candidates, input.query),
-          };
+    if (input.riwayaId !== undefined) {
+      const holders = new Set(
+        approved
+          .filter(({ riwaya }) => riwaya?.id === input.riwayaId)
+          .map(({ teacherUserId }) => teacherUserId),
+      );
+      candidates = new Set([...candidates].filter((id) => holders.has(id)));
+    }
+    // 003:T135 (FR-333 as amended): the name only.
+    const search = input.query === undefined ? {} : { namePrefix: input.query };
     const rows = await this.#store.visibleTeacherPage(tx, requester, {
       candidateIds: [...candidates],
       ...search,
@@ -292,13 +368,15 @@ export class DiscoveryService implements DiscoveryCatalog {
       limit: size + 1,
     });
     const page = rows.slice(0, size);
-    const [cards, tabs] = await Promise.all([
-      this.#cards(tx, page, input.query, availability),
+    const [cards, tabs, trackTabs] = await Promise.all([
+      this.#cards(tx, page, input.query, availability, listing, approved),
       after === undefined ? this.#tabs(tx, requester, offerings) : undefined,
+      after === undefined ? this.#trackTabs(tx, requester, listing) : undefined,
     ]);
     const last = page.at(-1);
     return {
       ...(tabs === undefined ? {} : { tabs }),
+      ...(trackTabs === undefined ? {} : { trackTabs }),
       cards,
       ...(rows.length > size && last !== undefined ? { nextCursor: writeCursor(last) } : {}),
     };
@@ -307,21 +385,24 @@ export class DiscoveryService implements DiscoveryCatalog {
   async filters(
     tx: Transaction,
     requester: RequesterGender,
-    { subjectId }: DiscoveryFiltersInput,
+    { subjectId, track }: DiscoveryFiltersInput,
   ): Promise<DiscoveryFiltersOutput> {
     const availability = await programmeAvailabilityOf(this.#settings);
     const offerings = (await this.#store.offerings(tx, subjectId)).filter((offering) =>
       isShown(offering, availability),
     );
-    const offered = candidatesOf(offerings, { subjectId });
+    const { listing, approved } = await this.#listing(tx, offerings);
+    const offered = listedOn(listing, track);
     const rows = (await this.#store.riwayas(tx, subjectId)).filter(({ teacherUserId }) =>
       offered.has(teacherUserId),
     );
+    const holders = approved.filter(({ teacherUserId }) => offered.has(teacherUserId));
     const visible = await this.#store.visibleTeachers(tx, requester, {
       purpose: 'discover',
-      teacherIds: [...new Set(rows.map(({ teacherUserId }) => teacherUserId))],
+      teacherIds: [...new Set([...rows, ...holders].map(({ teacherUserId }) => teacherUserId))],
     });
     const shown = new Set(visible.map(({ id }) => id));
+    const riwayat = riwayatOf(holders.filter(({ teacherUserId }) => shown.has(teacherUserId)));
     const typed = rows.filter(({ teacherUserId }) => shown.has(teacherUserId));
     const folded = await this.#store.fold(
       tx,
@@ -335,7 +416,7 @@ export class DiscoveryService implements DiscoveryCatalog {
     const riwayas = [...spellings.values()].map(
       (group) => group.map(({ riwaya }) => riwaya).sort(riwayaOrder)[0] ?? '',
     );
-    return { riwayas: riwayas.sort(riwayaOrder) };
+    return { riwayas: riwayas.sort(riwayaOrder), riwayat };
   }
 
   async teacher(
@@ -348,12 +429,23 @@ export class DiscoveryService implements DiscoveryCatalog {
       teacherIds: [teacherId],
     });
     if (profile === undefined) throw new DomainError('NOT_FOUND');
-    const [subjects, packages, photoUrl, availability] = await Promise.all([
+    const [subjects, packages, photoUrl, availability, chains] = await Promise.all([
       this.#store.subjectsOf(tx, [teacherId]),
       this.#store.profilePackagesOf(tx, teacherId),
       this.#photoUrl(profile.photoKey),
       programmeAvailabilityOf(this.#settings),
+      this.#store.approvedChainsOf(tx, teacherId),
     ]);
+    // 003:T135: the tracks from the teacher's own active packages shown, never the whole catalogue.
+    const offerings = packages
+      .filter((pkg) => isShown(pkg, availability))
+      .map(({ subject, track, isProgramme }) => ({
+        teacherUserId: teacherId,
+        subjectId: subject.id,
+        track,
+        isProgramme,
+      }));
+    const { listing } = await this.#listing(tx, offerings);
     return {
       teacherId: profile.id,
       displayName: profile.displayName,
@@ -365,7 +457,57 @@ export class DiscoveryService implements DiscoveryCatalog {
       ...(profile.averageRating === null ? {} : { rating: Number(profile.averageRating) }),
       reviewCount: profile.reviewCount,
       packages: packages.flatMap((pkg) => profileAnswerOf(pkg, availability)),
+      tracks: [...(listing.get(teacherId) ?? [])],
+      ijazahs: chains.map(ijazahAnswerOf),
     };
+  }
+
+  /**
+   * 003:T135 (Q-A2 (a)): each teacher of `offerings` and the tracks the teacher is listed on (none
+   * listed, absent), and the teachers' approved ijazahs.
+   */
+  async #listing(
+    tx: Transaction,
+    offerings: readonly Offering[],
+  ): Promise<{ listing: Listing; approved: ApprovedIjazahRow[] }> {
+    const ids = [...new Set(offerings.map(({ teacherUserId }) => teacherUserId))];
+    const [chosen, approved] = await Promise.all([
+      this.#store.chosenTracksOf(tx, ids),
+      this.#store.approvedIjazahsOf(tx, ids),
+    ]);
+    const holders = new Set(approved.map(({ teacherUserId }) => teacherUserId));
+    const offeredBy = groupBy(offerings, ({ teacherUserId }) => teacherUserId);
+    const listing = new Map<string, PackageTrack[]>();
+    for (const id of ids) {
+      const offered = new Set((offeredBy.get(id) ?? []).map(({ track }) => track));
+      const tracks = packageTrack.options.filter(
+        (track) =>
+          offered.has(track) &&
+          (track === 'ijazah_track' ? holders.has(id) : (chosen.get(id) ?? []).includes(track)),
+      );
+      if (tracks.length > 0) listing.set(id, tracks);
+    }
+    return { listing, approved };
+  }
+
+  /** 003:T135: «الكل» and each track, the listed teachers the predicate allows. */
+  async #trackTabs(
+    tx: Transaction,
+    requester: RequesterGender,
+    listing: Listing,
+  ): Promise<{ track: PackageTrack | null; count: number }[]> {
+    const visible = await this.#store.visibleTeachers(tx, requester, {
+      purpose: 'discover',
+      teacherIds: [...listing.keys()],
+    });
+    const shown = new Set(visible.map(({ id }) => id));
+    const count = (track?: PackageTrack) =>
+      [...listedOn(listing, track)].filter((id) => shown.has(id)).length;
+    return [
+      { track: null, count: count() },
+      { track: 'ijazah_track', count: count('ijazah_track') },
+      { track: 'recitation', count: count('recitation') },
+    ];
   }
 
   /** The photo as a signed link that lapses after `document_link_ttl_seconds`; never the key. */
@@ -373,44 +515,6 @@ export class DiscoveryService implements DiscoveryCatalog {
     if (photoKey === null) return undefined;
     const seconds = await this.#settings.read(DOCUMENT_LINK_TTL_SETTING, documentLinkTtl);
     return this.#storage.temporaryLink(photoKey, seconds);
-  }
-
-  /**
-   * Of `candidates`, those with an active package in an active subject whose Arabic or English
-   * name, folded, begins with `query`, folded (T070), of the tab and the track when named. The
-   * article «ال» is dropped from the start of both first, so «تجويد» finds «التجويد» as the
-   * student would type it; a query that is the article alone matches no subject (R-203, the
-   * owner's decision of 2026-11-02).
-   */
-  async #bySubjectName(
-    tx: Transaction,
-    offerings: readonly Offering[],
-    input: Pick<DiscoveryBrowseInput, 'subjectId' | 'track'>,
-    candidates: ReadonlySet<string>,
-    query: string,
-  ): Promise<string[]> {
-    const subjects = await this.#store.activeSubjects(tx);
-    const [wanted = '', ...folded] = await this.#store.fold(tx, [
-      query,
-      ...subjects.map(({ nameAr }) => nameAr),
-      ...subjects.map(({ nameEn }) => nameEn),
-    ]);
-    const prefix = withoutArticle(wanted);
-    if (prefix === '') return [];
-    const arabic = folded.slice(0, subjects.length).map((name) => withoutArticle(name ?? ''));
-    const english = folded.slice(subjects.length);
-    const matched = new Set(
-      subjects
-        .filter((_, index) =>
-          [arabic[index], english[index]].some((name) => name?.startsWith(prefix) === true),
-        )
-        .map(({ id }) => id),
-    );
-    const offered = candidatesOf(
-      offerings.filter(({ subjectId }) => matched.has(subjectId)),
-      input,
-    );
-    return [...offered].filter((id) => candidates.has(id));
   }
 
   /** Of `candidates`, those with an approved credential whose riwaya folds as `riwaya` does. */
@@ -468,11 +572,13 @@ export class DiscoveryService implements DiscoveryCatalog {
     page: readonly VisibleTeacher[],
     query: string | undefined,
     availability: ProgrammeAvailability,
+    listing: Listing,
+    approved: readonly ApprovedIjazahRow[],
   ): Promise<DiscoveryCard[]> {
     if (page.length === 0) return [];
     const ids = page.map(({ id }) => id);
-    const [subjects, packages, matches] = await Promise.all([
-      this.#store.subjectsOf(tx, ids),
+    const [photos, packages, matches] = await Promise.all([
+      Promise.all(page.map(({ photoKey }) => this.#photoUrl(photoKey))),
       this.#store.packagesOf(tx, ids),
       query === undefined
         ? undefined
@@ -482,7 +588,7 @@ export class DiscoveryService implements DiscoveryCatalog {
             query,
           ),
     ]);
-    const subjectsBy = groupBy(subjects, ({ teacherUserId }) => teacherUserId);
+    const approvedBy = groupBy(approved, ({ teacherUserId }) => teacherUserId);
     const packagesBy = groupBy(
       packages.filter((pkg) => isShown(pkg, availability)),
       ({ teacherUserId }) => teacherUserId,
@@ -493,17 +599,18 @@ export class DiscoveryService implements DiscoveryCatalog {
       // Deactivated since the candidates were read: no longer a candidate, so no card.
       if (first_piasters === undefined) return [];
       const lowest_piasters: Piasters = lowest([first_piasters, ...rest_piasters]);
-      const tracks = new Set<PackageTrack>(offered.map(({ track }) => track));
       const matched = matches?.[index];
+      const photoUrl = photos[index];
       return [
         {
           teacherId: teacher.id,
           displayName: teacher.displayName,
           ...(matched === undefined ? {} : { match: { length: matched } }),
-          subjects: (subjectsBy.get(teacher.id) ?? []).map(
-            ({ subject }): SubjectSummary => subject,
-          ),
-          tracks: packageTrack.options.filter((track) => tracks.has(track)),
+          ...(photoUrl === undefined ? {} : { photoUrl }),
+          // 003:T135: deprecated, sent empty: a card names no subject.
+          subjects: [],
+          tracks: [...(listing.get(teacher.id) ?? [])],
+          riwayat: riwayatOf(approvedBy.get(teacher.id) ?? []),
           bioExcerpt: excerptOf(teacher.bio),
           ...(teacher.averageRating === null ? {} : { rating: Number(teacher.averageRating) }),
           reviewCount: teacher.reviewCount,
@@ -538,12 +645,4 @@ export class DiscoveryService implements DiscoveryCatalog {
       return length;
     });
   }
-}
-
-/** The Arabic definite article, as `ijazah_fold` leaves it at the start of a folded text. */
-const ARTICLE = 'ال';
-
-/** `text` without the article at its start (R-203, T070). */
-function withoutArticle(text: string): string {
-  return text.startsWith(ARTICLE) ? text.slice(ARTICLE.length) : text;
 }

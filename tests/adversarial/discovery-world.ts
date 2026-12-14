@@ -55,6 +55,14 @@
 // reach booking's T041 subscriber on the one `AccountConsequences`, bound as `main.ts` binds it.
 // T049: the surface's `booking` services carry the lists, so `enrollments.list` and
 // `enrollments.get` are attacked in the same world (`enrollments.attacks.ts`).
+// 003:T135 (SRS DEC-131; Q-A2 (a)): every approved credential also names its riwaya of the seeded
+// list (`riwaya_id`): a visible teacher's Hafs (`COMMON_RIWAYA`) or Warsh (`OTHER_RIWAYA`), an
+// excluded one's shared credential Qalun, which no visible teacher of the world holds, so the
+// riwaya filter by id and the cards' riwayat are attacked inside the shared subject; and the
+// listed track tabs are compared with the predicate's teachers listed on each track, read in SQL
+// (`allTrackIds`). 003:T136 (FR-ISNAD-5): the shared credential carries a tariq and one generation
+// of a chain named for its teacher (`chainName`), and every teacher also has a pending credential
+// whose tariq (`pendingTariq`) no answer may carry.
 // T011 of specs/004-sessions: the surface's `sessions` services are the ones `main.ts` binds, over
 // the video stand-in the configuration chooses (its calls recorded, `video`), so `sessions.get`
 // and `sessions.join` are attacked in the same world (`sessions.attacks.ts`): for each gender, a
@@ -415,6 +423,20 @@ export const COMMON_RIWAYA = 'حفص عن عاصم';
 /** The riwaya of `otherName`'s shared-subject credential, a second visible value. */
 export const OTHER_RIWAYA = 'ورش عن نافع';
 
+/** 003:T135: the seeded list's riwayat (migration `20261214100000_riwayat`) the world names. */
+export const LISTED_RIWAYAT = {
+  qalun: { id: '01a1231c-0000-7000-8000-000000000201', nameAr: 'قالون عن نافع' },
+  warsh: { id: '01a1231c-0000-7000-8000-000000000202', nameAr: 'ورش عن نافع' },
+  hafs: { id: '01a1231c-0000-7000-8000-000000000210', nameAr: 'حفص عن عاصم' },
+} as const;
+
+/** 003:T135: the listed riwaya a credential of `riwaya` names: Qalun for an excluded teacher's. */
+function listedRiwayaOf(riwaya: string): string {
+  if (riwaya === COMMON_RIWAYA) return LISTED_RIWAYAT.hafs.id;
+  if (riwaya === OTHER_RIWAYA) return LISTED_RIWAYAT.warsh.id;
+  return LISTED_RIWAYAT.qalun.id;
+}
+
 /** Every teacher's slot (T032): Thursday 09:00, the `time` column written whole as text. */
 const SLOT_DAY = 4;
 const SLOT_START = new Date('1970-01-01T09:00:00Z');
@@ -453,6 +475,10 @@ export interface SeededTeacher {
   readonly programmePackageId: string;
   /** The teacher's one active slot, Thursday 09:00 for 60 minutes in Cairo (T032). */
   readonly slotId: string;
+  /** 003:T136: the one name of the shared credential's chain, the teacher's own. */
+  readonly chainName: string;
+  /** 003:T136: the tariq of the teacher's pending credential, never answered. */
+  readonly pendingTariq: string;
 }
 
 export interface World {
@@ -872,6 +898,15 @@ export interface DiscoverySurface {
   replacePayout(teacherId: string): Promise<{ verify(): Promise<number> }>;
   /** The ids of the visible teachers of `gender` with an active package, in SQL from SRS §3.7.1. */
   allTabIds(gender: Gender): Promise<readonly string[]>;
+  /**
+   * 003:T135: the predicate's teachers of `gender` listed on `track` (either, for null), read in
+   * SQL from the SRS text and Q-A2 (a): مسار الحفظ chosen, مسار الإجازة with an approved ijazah,
+   * each with an active package of that track.
+   */
+  allTrackIds(
+    gender: Gender,
+    track: 'recitation' | 'ijazah_track' | null,
+  ): Promise<readonly string[]>;
   /**
    * T079: when the teacher's latest payout registration and first package were written, by the
    * database's clock, so a spec can show a replaced account was never offered while verified.
@@ -2096,6 +2131,26 @@ async function build(): Promise<Built> {
          ORDER BY u.id`;
       return rows.map(({ id }) => id);
     },
+    async allTrackIds(gender, track) {
+      const rows = await database.$queryRaw<{ id: string }[]>`
+        SELECT u.id::text AS id FROM users u JOIN teacher_profiles t ON t.user_id = u.id
+         WHERE u.gender::text = ${gender}
+           AND t.verification_status::text = 'approved'
+           AND u.deleted_at IS NULL
+           AND t.payout_verified_at IS NOT NULL
+           AND u.account_status::text NOT IN ('suspended', 'banned')
+           AND (((${track}::text IS NULL OR ${track}::text = 'recitation')
+                 AND 'recitation' = ANY (t.chosen_tracks)
+                 AND EXISTS (SELECT 1 FROM packages p WHERE p.teacher_user_id = u.id AND p.is_active
+                              AND p.track = 'recitation'))
+             OR ((${track}::text IS NULL OR ${track}::text = 'ijazah_track')
+                 AND EXISTS (SELECT 1 FROM teacher_credentials c WHERE c.teacher_user_id = u.id
+                              AND c.status = 'approved')
+                 AND EXISTS (SELECT 1 FROM packages p WHERE p.teacher_user_id = u.id AND p.is_active
+                              AND p.track = 'ijazah_track')))
+         ORDER BY u.id`;
+      return rows.map(({ id }) => id);
+    },
     async payoutReplacementOrder(teacherId) {
       const [row] = await database.$queryRaw<
         { replaced_at: Date | null; first_package_at: Date | null }[]
@@ -2321,8 +2376,11 @@ class Seeder {
       },
       select: { id: true },
     });
-    await this.#credential(id, shared, riwaya, admin);
+    const chainName = `سند ${this.#prefix} ${state} ${gender} ${randomUUID().slice(0, 8)}`;
+    const pendingTariq = `طريق معلقة ${this.#prefix} ${randomUUID().slice(0, 8)}`;
+    await this.#credential(id, shared, riwaya, admin, chainName);
     await this.#credential(id, privateSubject, COMMON_RIWAYA, admin);
+    await this.#pendingCredential(id, shared, pendingTariq);
     return {
       id,
       gender,
@@ -2333,7 +2391,33 @@ class Seeder {
       packageIds: packages.map((row) => row.id),
       programmePackageId,
       slotId,
+      chainName,
+      pendingTariq,
     };
+  }
+
+  /** 003:T136: a credential still pending, its tariq typed, so no answer may read it. */
+  async #pendingCredential(teacherId: string, on: SubjectRow, tariq: string): Promise<void> {
+    const { id: documentId } = await this.#database.verificationDocument.create({
+      data: {
+        userId: teacherId,
+        documentType: 'credential',
+        storageKeyEncrypted: Buffer.from('spec'),
+      },
+      select: { id: true },
+    });
+    await this.#database.teacherCredential.create({
+      data: {
+        teacherUserId: teacherId,
+        subjectId: on.id,
+        documentId,
+        status: 'pending',
+        riwayaId: LISTED_RIWAYAT.qalun.id,
+        tariq,
+        submittedWithApplication: false,
+      },
+      select: { id: true },
+    });
   }
 
   async #credential(
@@ -2341,6 +2425,7 @@ class Seeder {
     on: SubjectRow,
     riwaya: string,
     adminId: string,
+    chainName?: string,
   ): Promise<void> {
     const { id: documentId } = await this.#database.verificationDocument.create({
       data: {
@@ -2357,9 +2442,20 @@ class Seeder {
         documentId,
         status: 'approved',
         riwaya,
+        // 003:T135: its riwaya of the list too.
+        riwayaId: listedRiwayaOf(riwaya),
         submittedWithApplication: true,
         reviewedByAdminId: adminId,
         reviewedAt: new Date('2026-10-18T09:00:00Z'),
+        // 003:T136: the shared credential's tariq and one generation of its chain.
+        ...(chainName === undefined
+          ? {}
+          : {
+              tariq: 'طريق الشاطبية',
+              isnadEntries: {
+                create: { position: 1, names: [chainName], createdByAdminId: adminId },
+              },
+            }),
       },
       select: { id: true },
     });

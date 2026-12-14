@@ -12,7 +12,13 @@ import { describe, expect, it } from 'vitest';
 
 import { toErrorShape } from '../../surfaces/procedures.js';
 import { type CredentialsCaller, NOW, surfaceOver } from './credentials-admin.fixtures.js';
-import { ADMIN, MemoryReviewStore, TEACHER } from './credential-review.fixtures.js';
+import {
+  ADMIN,
+  MemoryReviewStore,
+  RIWAYAT_LIST,
+  TEACHER,
+  UNLISTED_RIWAYA,
+} from './credential-review.fixtures.js';
 
 async function codeOf(call: Promise<unknown>): Promise<string> {
   const thrown: unknown = await call.then(
@@ -35,6 +41,7 @@ describe('the administrator kind', () => {
   const calls = {
     'credentials.list': (caller: CredentialsCaller) =>
       caller.credentials.list({ tab: 'pending', page: 1 }),
+    'credentials.riwayat': (caller: CredentialsCaller) => caller.credentials.riwayat(),
     'credentials.get': (caller: CredentialsCaller) =>
       caller.credentials.get({ credentialId: CREDENTIAL }),
     'credentials.approve': (caller: CredentialsCaller) =>
@@ -112,14 +119,18 @@ describe('credentials.approve', () => {
     expect(surface.written).toEqual([]);
   });
 
-  it('keeps nothing of a refused approval: a second approved credential writes no entry', async () => {
+  // 002:T209 (rule d): a second approved credential is taken now; a riwaya off the list is refused.
+  it('keeps nothing of a refused approval: a riwaya off the list writes no entry', async () => {
     const store = new MemoryReviewStore();
-    store.plant({ status: 'approved' });
     const credentialId = store.plant();
     const surface = surfaceOver(store);
     expect(
-      await codeOf(surface.verified().credentials.approve({ credentialId, ...TRANSCRIPTION })),
-    ).toBe('CONFLICT');
+      await codeOf(
+        surface
+          .verified()
+          .credentials.approve({ credentialId, ...TRANSCRIPTION, riwayaId: UNLISTED_RIWAYA }),
+      ),
+    ).toBe('VALIDATION_FAILED');
     expect(surface.written).toEqual([]);
   });
 });
@@ -274,6 +285,18 @@ describe('credentials.list and credentials.get', () => {
         adminName: 'هالة سعيد',
         at: NOW.toISOString(),
       },
+    ]);
+  });
+});
+
+// 002:T209 (Q-A2-1): the list the panel's riwaya choice reads at the approval and the correction.
+describe('credentials.riwayat', () => {
+  it('answers the seeded list in its order, a read audited as credentials.read on the reader', async () => {
+    const surface = surfaceOver(new MemoryReviewStore());
+    const answer = await surface.verified().credentials.riwayat();
+    expect(answer).toEqual({ riwayat: RIWAYAT_LIST });
+    expect(surface.written).toEqual([
+      { adminId: ADMIN, action: 'credentials.read', targetType: 'admin', targetId: ADMIN },
     ]);
   });
 });

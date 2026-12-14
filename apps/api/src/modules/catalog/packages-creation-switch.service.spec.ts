@@ -20,7 +20,7 @@ import { describe, expect, it } from 'vitest';
 
 import { DomainError } from '../../platform/errors/domain-error.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
-import { MemoryPackages, SUBJECT, TEACHER, TX } from './packages.fixtures.js';
+import { MemoryPackages, SUBJECT, TEACHER, TX, withIjazah } from './packages.fixtures.js';
 import { PackagesService, programmeAvailabilityOf } from './packages.service.js';
 
 const PRICES = { m30_piasters: 20_000, m45_piasters: 28_000, m60_piasters: 35_000 };
@@ -61,6 +61,8 @@ function serviceOver(memory: MemoryPackages, settings: SettingsReader) {
 const create = (track: 'ijazah_track' | 'recitation', change: Record<string, unknown> = {}) => ({
   subjectId: SUBJECT.id,
   track,
+  // 003:T135 (rule d): an ijazah-track package names the teacher's approved ijazah.
+  ...withIjazah(track),
   prices: PRICES,
   isActive: true,
   idempotencyKey: `spec-creation-${track}`,

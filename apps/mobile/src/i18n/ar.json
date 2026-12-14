@@ -386,6 +386,7 @@
       "packageLine": "{count, plural, one {حلقة واحدة} two {حلقتان} few {# حلقات} many {# حلقة} other {# حلقة}} · {minutes} دقيقة",
       "packageLineWithPrice": "{count, plural, one {حلقة واحدة} two {حلقتان} few {# حلقات} many {# حلقة} other {# حلقة}} · {minutes} دقيقة · {amount} ج.م",
       "packageShort": "{subject} · {count, plural, one {حلقة واحدة} two {حلقتان} few {# حلقات} many {# حلقة} other {# حلقة}}",
+      "ijazahIn": "إجازة برواية {riwaya}",
       "price": "{amount} ج.م",
       "progress": "{done} من {total}",
       "sessionOf": "الحلقة {n} من {total}",
@@ -1446,6 +1447,7 @@
         "clearFilters": "مسح الفلاتر",
         "sectionText": "جرّب قسمًا آخر.",
         "sectionTitle": "لا يوجد معلم في هذا القسم بعد",
+        "trackTitle": "لا يوجد معلم في هذا المسار",
         "text": "جرّب إزالة فلتر أو اختيار قسم آخر.",
         "title": "لا يوجد معلم يطابق هذه الفلاتر"
       },
@@ -1463,6 +1465,7 @@
         "rating": "التقييم",
         "resultCount": "{count, plural, zero {لا معلمين} one {معلم واحد} two {معلمان} few {# معلمين} many {# معلمًا} other {# معلم}}",
         "riwaya": "الرواية · داخل {subject}",
+        "riwayaOnly": "الرواية",
         "show": "{count, plural, zero {لا معلمين} one {عرض معلم واحد} two {عرض معلمَين} few {عرض # معلمين} many {عرض # معلمًا} other {عرض # معلم}}",
         "starsAndUp": "{count, plural, zero {# نجمة فأعلى} one {نجمة واحدة فأعلى} two {نجمتان فأعلى} few {# نجوم فأعلى} many {# نجمة فأعلى} other {# نجمة فأعلى}}",
         "title": "الفلاتر",
@@ -1483,14 +1486,18 @@
         },
         "empty": {
           "clear": "مسح البحث",
-          "text": "جرّب اسمًا آخر، أو ابحث باسم المادة.",
+          "text": "جرّب اسمًا آخر.",
           "title": "لم نجد معلمًا بهذا الاسم"
         },
         "hintText": "مثل: التجويد، القراءات",
         "hintTitle": "جرّب البحث باسم المادة",
         "resultCount": "{count, plural, zero {لا نتائج} one {نتيجة واحدة} two {نتيجتان} few {# نتائج} many {# نتيجة} other {# نتيجة}} لـ «{query}» · في كل الأقسام"
       },
-      "searchPlaceholder": "ابحث باسم الشيخ أو المادة",
+      "tabs": {
+        "ijazahTrack": "مسار الإجازة",
+        "recitation": "مسار الحفظ"
+      },
+      "searchPlaceholder": "ابحث باسم {gender, select, female {المعلمة} other {الشيخ}}",
       "title": "استكشف"
     },
     "dispute": {
@@ -1771,8 +1778,10 @@
           "chain": "السند"
         },
         "generations": "{count, plural, one {جيل واحد} two {جيلان} few {# أجيال} many {# جيلًا} other {# جيل}}",
+        "heading": "السند",
         "meta": "{riwaya} · {tariq} · {generations}",
         "more": "… {generations}",
+        "riwayaValue": "{riwaya} · من طريق {tariq}",
         "title": "السند — {subject}"
       },
       "minutesPerSession": "{minutes} دقيقة للحلقة",
@@ -1867,17 +1876,23 @@
       },
       "documents": {
         "identityHint": "ملف PDF واحد فيه وجهَا البطاقة.",
+        "identityNote": "ارفع بطاقة الرقم القومي بوجهيها أو صفحة البيانات في جواز السفر، في ملف PDF واحد.",
+        "identityPdf": "ملف PDF",
         "identityTitle": "إثبات الهوية",
-        "nationalId": "بطاقة الرقم القومي",
-        "next": "التالي: الإجازات",
-        "passport": "جواز السفر",
+        "identityUpload": "وثيقة هويتك",
+        "next": "التالي: الإجازة",
         "title": "الوثائق"
       },
       "ijazahs": {
-        "lede": "ارفع إجازتك في كل مادة اخترتها، ملف PDF.",
+        "add": "إضافة إجازة",
+        "item": "إجازة {riwaya}",
+        "lede": "ارفع إجازتك. إن كان لك أكثر من إجازة فارفعها كلها، كل إجازة في ملف.",
+        "oneForBoth": "إجازة واحدة تكفي للمسارين.",
+        "riwaya": "الرواية",
         "submit": "إرسال الطلب",
-        "title": "الإجازات",
-        "upload": "رفع إجازة {subject}"
+        "title": "الإجازة",
+        "upload": "رفع إجازة {subject}",
+        "uploadIn": "إجازتك في هذه الرواية"
       },
       "moreInfo": {
         "heading": "طلب المشرف ملفًا آخر",
@@ -1909,16 +1924,20 @@
       "steps": {
         "a11y": "خطوات الطلب",
         "documents": "الوثائق",
-        "ijazahs": "الإجازات",
+        "ijazahs": "الإجازة",
         "stepOf": "الخطوة {n} من {total}",
-        "subjects": "المواد"
+        "tracks": "المسارات"
       },
-      "subjects": {
+      "tracks": {
+        "hint": "اختر واحدًا أو أكثر.",
+        "ijazahTrack": "مسار الإجازة",
+        "ijazahTrackHint": "يُسمّع عليك الطالب حتى ينال إجازته بالسند.",
+        "label": "ما المسارات التي تدرّسها؟",
         "next": "التالي: الوثائق",
         "qualificationHint": "نوع الإجازة أو الشهادة، وسنوات التدريس.",
         "qualificationLabel": "مؤهلك",
-        "subjectsHint": "اختر واحدة أو أكثر.",
-        "subjectsLabel": "ما المواد التي تدرّسها؟",
+        "recitation": "مسار الحفظ",
+        "recitationHint": "يحفظ عليك الطالب ويُسمِّعك ما حفظ.",
         "title": "طلب الانضمام كمعلم"
       }
     },
@@ -2035,20 +2054,23 @@
         "openFile": "فتح الملف"
       },
       "add": {
-        "note": "تصبح المادة متاحة لك بعد المراجعة.",
+        "note": "تُضاف بعد المراجعة.",
         "pdfOnly": "\u200FPDF فقط.",
         "picker": {
-          "placeholder": "اختر المادة",
-          "search": "ابحث في المواد",
-          "title": "اختر المادة"
+          "placeholder": "اختر الرواية",
+          "search": "ابحث في الروايات",
+          "title": "اختر الرواية"
         },
-        "subject": "المادة",
+        "riwaya": "الرواية",
         "submit": "إرسال للمراجعة",
-        "title": "إضافة مادة",
-        "yourIjazah": "إجازتك في هذه المادة"
+        "title": "إضافة إجازة",
+        "yourIjazah": "إجازتك في هذه الرواية"
       },
+      "addIjazah": "إضافة إجازة",
       "chainMore": "… {count, plural, one {جيل واحد} two {جيلان} few {# أجيال} many {# جيلًا} other {# جيل}}",
       "chainNamesSeparator": "، ",
+      "chainRiwaya": "الرواية",
+      "chainShowMore": "عرض {count, plural, one {جيلًا واحدًا آخر} two {جيلين آخرين} few {# أجيال أخرى} many {# جيلًا آخر} other {# جيل آخر}}",
       "credential": {
         "currentFile": "الملف الحالي",
         "heading": "طلب المشرف ملفًا آخر",
@@ -2056,9 +2078,8 @@
         "uploadAnother": "رفع ملف آخر"
       },
       "fileName": "إجازة {subject}.pdf",
-      "riwayaLine": "برواية {riwaya} · من طريق {tariq}",
-      "riwayaOnly": "برواية {riwaya}",
       "submittedOn": "أُرسلت {date}",
+      "tariqLine": "من طريق {tariq}",
       "title": "إجازاتي",
       "verifiedOn": "وُثّقت {date} · السند {count, plural, one {جيل واحد} two {جيلان} few {# أجيال} many {# جيلًا} other {# جيل}}"
     },
@@ -2140,6 +2161,9 @@
         "upload": "رفع التوقيع"
       },
       "chain": "السند",
+      "chainCorrection": "إن وجدت خطأ في اسم أو ترتيب فراسل الدعم قبل الإرسال؛ الإدارة وحدها تصحّح السند.",
+      "chainHolderNote": "أنت · يُضاف اسمك عند إصدار الإجازة",
+      "chainRecipientNote": "تُمنح {gender, select, female {لها} other {له}} الإجازة",
       "completionDate": "تاريخ الإتمام",
       "enrollmentMeta": "{subject} · {count, plural, one {حلقة واحدة} two {حلقتان} few {# حلقات} many {# حلقة} other {# حلقة}} · اكتمل {date}",
       "issueDate": "تاريخ الإصدار",
@@ -2257,11 +2281,18 @@
         "editNote": "يسري التعديل على الاشتراكات الجديدة فقط.",
         "error": {
           "frozen": "اشترك طالب في هذه الباقة، فلم يعد مسارها ولا مدتها يتغيّران. ما زال يمكنك تعديل السعر وعدد الحلقات.",
+          "ijazahNotApproved": "هذه الإجازة ليست من إجازاتك المعتمدة. اختر إجازة معتمدة.",
           "price": "اكتب سعرًا بالجنيه أكبر من صفر، وبرقمين على الأكثر بعد العلامة العشرية.",
           "sessionCount": "اكتب عدد حلقات من {min} إلى {max}.",
           "subjectNotApproved": "هذه المادة ليست من موادك المعتمدة. اختر مادة معتمدة أو أضف مادة."
         },
         "frozenHint": "لا يتغيّر المسار ولا المدة بعد أول اشتراك؛ السعر يسري على الاشتراكات الجديدة.",
+        "ijazah": "الرواية",
+        "ijazahPicker": {
+          "none": "لا توجد لديك إجازة معتمدة بعد.",
+          "title": "إجازة الباقة"
+        },
+        "ijazahPlaceholder": "اختر الإجازة",
         "newTitle": "باقة جديدة",
         "perSessionHint": "{amount} ج.م للحلقة",
         "save": "حفظ الباقة",

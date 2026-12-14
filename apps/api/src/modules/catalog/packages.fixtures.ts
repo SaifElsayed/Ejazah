@@ -12,18 +12,20 @@ import type { CatalogUse, PackageEnrollmentCounts } from './catalog-use.port.js'
 import type {
   NewPackageRow,
   PackageChange,
+  PackageIjazahRow,
   PackageRow,
   PeerPackageRow,
   PeerPackagesQuery,
   TeacherPackageRow,
 } from './packages.repository.js';
 import { priceForLength } from './packages.repository.js';
-import type { PackagesStore } from './packages.service.js';
+import { LAUNCH_SUBJECT_ID, type PackagesStore } from './packages.service.js';
 
 export const TEACHER = '0199d0a0-0000-7000-8000-0000000000d1';
 export const OTHER_TEACHER = '0199d0a0-0000-7000-8000-0000000000d2';
+/** 003:T135: the launch subject, which every new package is written on (DEC-131: all Quran). */
 export const SUBJECT = {
-  id: '0199d0a0-0000-7000-8000-000000000061',
+  id: LAUNCH_SUBJECT_ID,
   nameAr: 'القرآن الكريم',
   nameEn: "Qur'an",
 };
@@ -37,16 +39,33 @@ function fail(reason: string): never {
   throw new Error(`packages fixture: ${reason}`);
 }
 
+/**
+ * 003:T135: the approved ijazah `TEACHER` holds in every memory store, which an ijazah-track package
+ * names (`withIjazah`); its riwaya is not listed.
+ */
+export const TEACHER_IJAZAH: PackageIjazahRow = {
+  credentialId: '0199d0a0-0000-7000-8000-0000000000c0',
+  riwaya: null,
+};
+
+/** 003:T135: a create's `credentialId`, `TEACHER_IJAZAH`'s on the ijazah track, none on recitation. */
+export function withIjazah(track: PackageTrack): { readonly credentialId?: string } {
+  return track === 'ijazah_track' ? { credentialId: TEACHER_IJAZAH.credentialId } : {};
+}
+
 /** Stands in for the call's transaction, which the memory store never reads. */
 export const TX = {} as Transaction;
 
 /** Every row held with its teacher. */
 type Held = TeacherPackageRow & { readonly teacherUserId: string };
 
-/** A package as planted: either shape, without its id (006:T004). */
+/**
+ * A package as planted: either shape, without its id (006:T004); 003:T135: naming no ijazah unless
+ * one is given.
+ */
 export type PlantedPackage = PackageRow extends infer Row
   ? Row extends PackageRow
-    ? Omit<Row, 'id'>
+    ? Omit<Row, 'id' | 'ijazah'> & { readonly ijazah?: PackageIjazahRow | null }
     : never
   : never;
 
@@ -57,6 +76,15 @@ export class MemoryPackages implements PackagesStore, CatalogUse {
   readonly #subjects = new Set<string>();
   readonly #enrollments = new Map<string, PackageEnrollmentCounts>();
   readonly #published = new Set<string>();
+  /** 003:T135: each teacher's approved ijazahs, by credential id, with their riwaya. */
+  readonly #ijazahs = new Map<string, { teacherUserId: string; ijazah: PackageIjazahRow }>([
+    [TEACHER_IJAZAH.credentialId, { teacherUserId: TEACHER, ijazah: TEACHER_IJAZAH }],
+  ]);
+
+  /** 003:T135: an approved ijazah of the teacher, with its riwaya from the list or none. */
+  approveIjazah(teacherUserId: string, ijazah: PackageIjazahRow): void {
+    this.#ijazahs.set(ijazah.credentialId, { teacherUserId, ijazah });
+  }
 
   /** Makes the predicate show the teacher to a student of `gender`. */
   publish(teacherUserId: string, gender: 'male' | 'female'): void {
@@ -71,7 +99,7 @@ export class MemoryPackages implements PackagesStore, CatalogUse {
   /** A package of the teacher, as written; its id. */
   plant(teacherUserId: string, row: PlantedPackage): string {
     const id = randomUUID();
-    this.#rows.set(id, { ...row, id, teacherUserId } as Held);
+    this.#rows.set(id, { ...row, ijazah: row.ijazah ?? null, id, teacherUserId } as Held);
     return id;
   }
 
@@ -143,13 +171,20 @@ export class MemoryPackages implements PackagesStore, CatalogUse {
     return rest;
   }
 
-  async insert(_tx: Transaction, row: NewPackageRow): Promise<TeacherPackageRow> {
+  async insert(_tx: Transaction, row: NewPackageRow): Promise<TeacherPackageRow | null> {
     this.log.push('insert');
     const subject = [SUBJECT, OTHER_SUBJECT].find(({ id }) => id === row.subjectId);
     if (subject === undefined) throw new Error(`no subject ${row.subjectId}`);
-    const { subjectId: _subject, teacherUserId, ...rest } = row;
+    const { subjectId: _subject, teacherUserId, credentialId, ...rest } = row;
+    // 003:T135: as the query, nothing written unless the ijazah is the teacher's approved one.
+    let ijazah: PackageIjazahRow | null = null;
+    if (credentialId !== null) {
+      const held = this.#ijazahs.get(credentialId);
+      if (held === undefined || held.teacherUserId !== teacherUserId) return null;
+      ijazah = held.ijazah;
+    }
     // 006:T004: either shape, as written.
-    const id = this.plant(teacherUserId, { ...rest, subject } as PlantedPackage);
+    const id = this.plant(teacherUserId, { ...rest, subject, ijazah } as PlantedPackage);
     const { teacherUserId: _teacher, ...written } = this.held(id);
     return written;
   }
@@ -167,6 +202,7 @@ export class MemoryPackages implements PackagesStore, CatalogUse {
     const { isProgramme, prices, ...fields } = change;
     if (isProgramme === true || row.isProgramme) {
       const { id, subject, isActive, teacherUserId: teacher } = row;
+      const ijazah = row.ijazah ?? null;
       const kept = row.isProgramme ? row.prices : undefined;
       this.#rows.set(packageId, {
         id,
@@ -177,6 +213,8 @@ export class MemoryPackages implements PackagesStore, CatalogUse {
         isProgramme: true,
         prices: prices ?? kept ?? fail('a programme package with no prices'),
         isActive: fields.isActive ?? isActive,
+        // 003:T135: an edit never changes the ijazah a package names.
+        ijazah,
       });
       return true;
     }

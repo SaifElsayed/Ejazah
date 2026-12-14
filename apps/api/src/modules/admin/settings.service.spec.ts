@@ -279,6 +279,8 @@ describe('settings.update (T024)', () => {
     ['invalid', 'chat_page_size', 'forty', 'value'],
     // The schema admits 150; the percent's ceiling (100) refuses it.
     ['out_of_bounds', 'attendance_threshold_pct', 150, 'value'],
+    // 002:T209 (the owner's answer of 2026-12-14, third round, 3 (a)): ten at most.
+    ['out_of_bounds', 'teacher_ijazahs_max', 11, 'value'],
   ] as const)(
     'refuses %s VALIDATION_FAILED through settingRefusal, before anything is keyed or written, logging no value',
     async (reason, key, value, path) => {

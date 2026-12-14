@@ -9,7 +9,18 @@
 // 005:T021 (FR-611, FR-614; B47's Q-R4 (a)): «إبلاغ» opens the report and flag sheet on the teacher
 // the profile shows (`teacherId`), from the profile; an unknown teacher offers none.
 // 006:T019 (FR-701): a programme package's bar names its assessment's time.
-import type { DiscoveryTeacherOutput, DiscoveryTeacherPackage } from '@ijazah/contracts';
+// 003:T136 (FR-336 as amended; the notes items 31, 36, 50ي, 50ب8; frames «صفحة المعلم», «صفحة
+// المعلمة», «السند»): no gender badge, no subjects, no rating and no «لا تقييمات بعد» (until reviews
+// ship); the tracks the teacher is listed on («مسار الإجازة»، «مسار الحفظ») under the name. «السند»:
+// one row per approved ijazah with a chain (`discovery.teacher`'s `ijazahs`, read after the
+// predicate), «عرض السند كاملًا · {n} جيلًا» for one, each named «إجازة برواية …» for more, where n
+// counts the teacher's own line; it opens the chain in a sheet (`Chain`): the riwaya and its tariq
+// first, the chain from the Prophet ﷺ to the teacher, the middle folded.
+import type {
+  DiscoveryTeacherIjazah,
+  DiscoveryTeacherOutput,
+  DiscoveryTeacherPackage,
+} from '@ijazah/contracts';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -17,24 +28,28 @@ import { View } from 'react-native';
 import {
   ActionBar,
   Avatar,
-  Badge,
   Button,
   EmptyState,
-  Icon,
+  List,
+  ListRow,
   Section,
+  Sheet,
+  SheetScrollView,
   Skeleton,
   Text,
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
-import { useFormatters } from '../../../../lib/formatters';
 import { useSubjectName } from '../../../../lib/subjects';
 import { initialsOf } from '../../../shared/account';
+import { Chain } from '../../../shared/credentials/components/Chain';
 import { ReportEntry } from '../../../shared/reports';
 import { BookingSheet } from '../../booking';
 import { BackBar, StackScreen } from '../../../shared/screen';
 import { NotLoaded, OfflineNotice } from '../../../shared/states';
 import { ProfilePackage } from '../components/ProfilePackage';
+import { usePackageName, useRiwayaName } from '../riwaya';
+import { TAB_LABEL } from '../tracks';
 import { isTeacherId, isUnknownTeacher, useDiscoveryTeacher } from '../teacher-api';
 
 export function TeacherProfile() {
@@ -98,6 +113,7 @@ function ChooseSlot({
 }) {
   const t = useT();
   const nameOf = useSubjectName();
+  const packageNameOf = usePackageName();
   return (
     <ActionBar>
       <Button
@@ -106,7 +122,7 @@ function ChooseSlot({
             ? t('programme.student.profile.chooseSlot', { subject: nameOf(item.subject) })
             : t('student.teacherProfile.chooseSlot', {
                 package: t('common.format.packageShort', {
-                  subject: nameOf(item.subject),
+                  subject: packageNameOf({ track: item.track, riwaya: item.ijazah?.riwaya }),
                   count: item.sessionCount,
                 }),
               })
@@ -138,14 +154,14 @@ function Profile({
         />
         <View style={{ flex: 1, minWidth: 0, gap: tokens.space['1'] }}>
           <Text variant="title-2">{teacher.displayName}</Text>
-          <Identity teacher={teacher} />
-          <RatingLine teacher={teacher} />
+          <Tracks teacher={teacher} />
         </View>
       </View>
       <Text variant="callout">{teacher.bio}</Text>
       <Section title={t('student.teacherProfile.qualification')}>
         <Text variant="callout">{teacher.qualificationSummary}</Text>
       </Section>
+      <Isnad teacher={teacher} />
       {teacher.packages.length === 0 ? null : (
         <Section title={t('student.teacherProfile.packages')}>
           {teacher.packages.map((item) => (
@@ -173,50 +189,73 @@ function Profile({
   );
 }
 
-/** The gender badge, then the subjects with an approved credential (FR-PROFILE-7). */
-function Identity({ teacher }: { readonly teacher: DiscoveryTeacherOutput }) {
+/** 003:T136: the tracks the teacher is listed on, in place of the gender and the subjects. */
+function Tracks({ teacher }: { readonly teacher: DiscoveryTeacherOutput }) {
   const t = useT();
-  const nameOf = useSubjectName();
+  const tracks = teacher.tracks ?? [];
+  if (tracks.length === 0) return null;
   return (
-    <View
-      style={{
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        alignItems: 'center',
-        gap: tokens.space['2'],
-      }}
-    >
-      <Badge
-        label={t(teacher.gender === 'female' ? 'common.gender.female' : 'common.gender.male')}
-        tone="neutral"
-      />
-      <Text variant="callout" tone="muted">
-        {teacher.subjects.map(nameOf).join(t('student.teacherProfile.subjectsSeparator'))}
-      </Text>
-    </View>
+    <Text variant="callout" tone="muted">
+      {tracks
+        .map((track) => t(TAB_LABEL[track]))
+        .join(t('student.teacherProfile.subjectsSeparator'))}
+    </Text>
   );
 }
 
-/** The aggregate rating and its count, or, with no review yet, no stars and the line saying so. */
-function RatingLine({ teacher }: { readonly teacher: DiscoveryTeacherOutput }) {
+/**
+ * 003:T136 (50ي): «السند», a row per approved ijazah with a chain, opening its chain in a sheet;
+ * nothing when none carries one.
+ */
+function Isnad({ teacher }: { readonly teacher: DiscoveryTeacherOutput }) {
   const t = useT();
-  const format = useFormatters();
-  if (teacher.rating === undefined || teacher.reviewCount === 0) {
-    return (
-      <Text variant="callout" tone="muted">
-        {t('student.teacherProfile.noReviews')}
-      </Text>
-    );
-  }
+  const riwayaOf = useRiwayaOf();
+  const [open, setOpen] = useState<DiscoveryTeacherIjazah | null>(null);
+  const ijazahs = (teacher.ijazahs ?? []).filter(({ chain }) => chain.length > 0);
+  if (ijazahs.length === 0) return null;
+  const heading = t('student.teacherProfile.isnad.heading');
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: tokens.space['1'] }}>
-      <Icon name="star" size="sm" fill="filled" />
-      <Text variant="callout">
-        {t('student.teacherProfile.ratingOf', {
-          rating: format.rating(teacher.rating),
-          count: teacher.reviewCount,
-        })}
-      </Text>
-    </View>
+    <Section title={heading}>
+      <List>
+        {ijazahs.map((ijazah) => (
+          <ListRow
+            key={ijazah.credentialId}
+            label={
+              ijazahs.length === 1
+                ? t('student.teacherProfile.showFullChain')
+                : t('common.format.ijazahIn', { riwaya: riwayaOf(ijazah) })
+            }
+            // The teacher's own line is the chain's last generation (the frame «السند»).
+            value={t('common.unit.generations', { count: ijazah.chain.length + 1 })}
+            onPress={() => setOpen(ijazah)}
+          />
+        ))}
+      </List>
+      {open === null ? null : (
+        <Sheet open onClose={() => setOpen(null)} title={heading} snapPoints={[0.9]}>
+          <SheetScrollView>
+            <Chain
+              generations={open.chain}
+              holder={teacher.displayName}
+              riwaya={
+                open.tariq === undefined
+                  ? riwayaOf(open)
+                  : t('student.teacherProfile.isnad.riwayaValue', {
+                      riwaya: riwayaOf(open),
+                      tariq: open.tariq,
+                    })
+              }
+            />
+          </SheetScrollView>
+        </Sheet>
+      )}
+    </Section>
   );
+}
+
+/** An ijazah's riwaya: the list's name, or the riwaya as transcribed on an older unlinked one. */
+function useRiwayaOf(): (ijazah: DiscoveryTeacherIjazah) => string {
+  const nameOf = useRiwayaName();
+  return (ijazah) =>
+    ijazah.riwaya === undefined ? (ijazah.riwayaText ?? '') : nameOf(ijazah.riwaya);
 }

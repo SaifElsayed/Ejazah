@@ -2,17 +2,21 @@
 // 5 down to 1 stars and up), the riwaya within the selected subject when its approved credentials
 // name any (`discovery.filters`), and the track. A choice is a draft until «عرض النتائج» applies it;
 // «مسح» applies none. The board's dropdown is the Sheet every modal flow uses (components.md).
+// 003:T135 (FR-334 as amended; frame «الفلاتر والقائمة المنسدلة»): the riwaya alone, «الرواية», over
+// the list's riwayat of the tab's track (every track on «الكل»); the track is the tab. 003:T136
+// (31): no rating group until reviews ship.
 import { useState } from 'react';
 import { View } from 'react-native';
 
 import { Button, Chip, Sheet, SheetScrollView, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
-import { useDiscoveryFilters } from '../api';
-import { type DiscoveryFilters, NO_FILTERS, withFilter } from '../state';
-import { TRACK_LABEL, TRACKS } from '../tracks';
+import type { PackageTrack } from '@ijazah/contracts';
 
-const RATINGS = [5, 4, 3, 2, 1] as const;
+import { useDiscoveryFilters } from '../api';
+import { useRiwayaName } from '../riwaya';
+import { type DiscoveryFilters, NO_FILTERS, withFilter } from '../state';
+
 /** The sheet's tallest, a fraction of the screen; its groups scroll past it. */
 const TALLEST = 0.85;
 
@@ -20,12 +24,17 @@ const TALLEST = 0.85;
 function Group<Value>({
   title,
   options,
-  value,
+  selectedKey,
   onChange,
 }: {
   readonly title: string;
-  readonly options: readonly { readonly value: Value; readonly label: string }[];
-  readonly value: Value | undefined;
+  readonly options: readonly {
+    readonly key: string;
+    readonly value: Value;
+    readonly label: string;
+  }[];
+  /** The chosen option's key; undefined for «الكل». */
+  readonly selectedKey: string | undefined;
   readonly onChange: (value: Value | undefined) => void;
 }) {
   const t = useT();
@@ -37,14 +46,14 @@ function Group<Value>({
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space['2'] }}>
         <Chip
           label={t('student.discovery.all')}
-          selected={value === undefined}
+          selected={selectedKey === undefined}
           onPress={() => onChange(undefined)}
         />
         {options.map((option) => (
           <Chip
-            key={option.label}
+            key={option.key}
             label={option.label}
-            selected={option.value === value}
+            selected={option.key === selectedKey}
             onPress={() => onChange(option.value)}
           />
         ))}
@@ -55,19 +64,20 @@ function Group<Value>({
 
 export function DiscoveryFilter({
   applied,
-  subject,
+  track,
   onApply,
   onClose,
 }: {
   readonly applied: DiscoveryFilters;
-  /** The selected subject tab, whose riwayas the filter offers; null on the tab of all subjects. */
-  readonly subject: { readonly id: string; readonly name: string } | null;
+  /** The tab's track, whose riwayat the filter offers; null on «الكل» and under a search. */
+  readonly track: PackageTrack | null;
   readonly onApply: (filters: DiscoveryFilters) => void;
   readonly onClose: () => void;
 }) {
   const t = useT();
   const [draft, setDraft] = useState<DiscoveryFilters>(applied);
-  const riwayas = useDiscoveryFilters(subject?.id ?? null).data?.riwayas ?? [];
+  const nameOf = useRiwayaName();
+  const riwayat = useDiscoveryFilters(track).data?.riwayat ?? [];
   const choose =
     <K extends keyof DiscoveryFilters>(key: K) =>
     (value: DiscoveryFilters[K] | undefined) =>
@@ -84,27 +94,14 @@ export function DiscoveryFilter({
         contentContainerStyle={{ gap: tokens.space['5'] }}
       >
         <Group
-          title={t('student.discovery.filter.rating')}
-          options={RATINGS.map((count) => ({
-            value: count,
-            label: t('student.discovery.filter.starsAndUp', { count }),
+          title={t('student.discovery.filter.riwayaOnly')}
+          options={riwayat.map((riwaya) => ({
+            key: riwaya.id,
+            value: riwaya,
+            label: nameOf(riwaya),
           }))}
-          value={draft.minRating}
-          onChange={choose('minRating')}
-        />
-        {subject === null || riwayas.length === 0 ? null : (
-          <Group
-            title={t('student.discovery.filter.riwaya', { subject: subject.name })}
-            options={riwayas.map((riwaya) => ({ value: riwaya, label: riwaya }))}
-            value={draft.riwaya}
-            onChange={choose('riwaya')}
-          />
-        )}
-        <Group
-          title={t('student.discovery.filter.track')}
-          options={TRACKS.map((track) => ({ value: track, label: t(TRACK_LABEL[track]) }))}
-          value={draft.track}
-          onChange={choose('track')}
+          selectedKey={draft.riwaya?.id}
+          onChange={choose('riwaya')}
         />
       </SheetScrollView>
       <View style={{ flexDirection: 'row', gap: tokens.space['2'] }}>

@@ -126,11 +126,10 @@ describe.each(directions)('SC-314, $name', { timeout: SEARCH_TIMEOUT_MS }, ({ re
   });
 });
 
-// T070: the search by a subject's name folds as the name search does (FR-333, R-203). Each search
-// types the shared subject's whole name, with one spelling rule, and its tag, so the answer across
-// all subjects is exact: every visible teacher of the requester's gender (each teaches the shared
-// subject, `otherName` included), none of them marked, since a subject matched and no name did, and
-// nothing of an excluded teacher, in both directions.
+// T070: the search by a subject's name folded as the name search does (FR-333, R-203). 003:T135
+// (rule d; FR-333 as amended, SRS DEC-131) removed it: a query matches the name only, so each search
+// typing the shared subject's whole name, with one spelling rule, and its tag finds no one across
+// all subjects, nothing of any teacher, in both directions.
 const replaced = (from: string, to: string) => SUBJECT_PLAIN.replace(from, to);
 
 const SUBJECT_SPELLINGS: ReadonlyArray<{
@@ -159,11 +158,11 @@ const SUBJECT_SPELLINGS: ReadonlyArray<{
 ];
 
 describe.each(directions)(
-  'SC-314 over a subject’s name (T070), $name',
+  'SC-314 over a subject’s name (T070, removed by 003:T135), $name',
   { timeout: SEARCH_TIMEOUT_MS },
   ({ requester }) => {
     it.each(SUBJECT_SPELLINGS)(
-      '$rule: every visible teacher of the subject and no excluded one',
+      '$rule: no teacher, visible or excluded (003:T135)',
       async ({ typed, english }) => {
         const surface = await discoverySurface();
         const { world } = surface;
@@ -174,14 +173,9 @@ describe.each(directions)(
           : sharedSubjectQuery(world, typed);
 
         const answer = await caller.discovery.browse({ query });
-        expect(answer.cards.map(({ teacherId }) => teacherId).sort()).toEqual(
-          visibleTo(world, requester)
-            .map(({ id }) => id)
-            .sort(),
-        );
-        for (const card of answer.cards) expect(card.match, card.displayName).toBeUndefined();
+        expect(answer.cards).toEqual([]);
         const serialized = JSON.stringify(answer);
-        for (const teacher of excludedFrom(world, requester)) {
+        for (const teacher of [...visibleTo(world, requester), ...excludedFrom(world, requester)]) {
           expect(serialized, `${teacher.gender} ${teacher.state}`).not.toContain(teacher.id);
         }
       },

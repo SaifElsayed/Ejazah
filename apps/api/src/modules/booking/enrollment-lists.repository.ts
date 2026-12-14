@@ -30,6 +30,8 @@ export interface ListedEnrollmentRow {
   readonly studentUserId: string;
   readonly teacherUserId: string;
   readonly status: EnrollmentStatus;
+  /** 003:T135: the package bought, for the riwaya of the ijazah it names. */
+  readonly packageId: string;
   readonly snapshotSubjectId: string;
   readonly snapshotTrack: PackageTrack;
   readonly snapshotSessionCount: number;
@@ -73,6 +75,7 @@ export function activeEnrollmentsOfStudent(
       studentUserId: true,
       teacherUserId: true,
       status: true,
+      packageId: true,
       snapshotSubjectId: true,
       snapshotTrack: true,
       snapshotSessionCount: true,
@@ -102,6 +105,7 @@ export function activeEnrollmentsOfTeacher(
       studentUserId: true,
       teacherUserId: true,
       status: true,
+      packageId: true,
       snapshotSubjectId: true,
       snapshotTrack: true,
       snapshotSessionCount: true,
@@ -150,6 +154,7 @@ export function endedEnrollmentPage(
       studentUserId: true,
       teacherUserId: true,
       status: true,
+      packageId: true,
       snapshotSubjectId: true,
       snapshotTrack: true,
       snapshotSessionCount: true,
@@ -209,6 +214,7 @@ export function listedEnrollmentOf(
         studentUserId: true,
         teacherUserId: true,
         status: true,
+        packageId: true,
         snapshotSubjectId: true,
         snapshotTrack: true,
         snapshotSessionCount: true,
@@ -233,6 +239,7 @@ export function listedEnrollmentOf(
       studentUserId: true,
       teacherUserId: true,
       status: true,
+      packageId: true,
       snapshotSubjectId: true,
       snapshotTrack: true,
       snapshotSessionCount: true,
@@ -282,6 +289,7 @@ export function teacherEnrollmentsAmong(
       studentUserId: true,
       teacherUserId: true,
       status: true,
+      packageId: true,
       snapshotSubjectId: true,
       snapshotTrack: true,
       snapshotSessionCount: true,

@@ -33,6 +33,26 @@ export const MAX_SESSION_COUNT = 52;
 const sessionCount = z.int().min(1).max(MAX_SESSION_COUNT);
 
 /**
+ * 002:T209, 003:T135 (SRS DEC-131; ERD §4 `riwayat`): one riwaya of the seeded list, in both
+ * languages; a name is data, never a catalogue key.
+ */
+export const riwayaSummary = z.object({
+  id: z.uuid(),
+  nameAr: z.string().min(1),
+  nameEn: z.string().min(1),
+});
+
+/**
+ * 003:T135 (SRS DEC-131; Q5 (a), F2): the approved ijazah an ijazah-track package names, and its
+ * riwaya from the list when the ijazah has one (an older ijazah the administration has not linked
+ * has none yet). Absent on a recitation package and on an older ijazah-track one. Additive.
+ */
+export const packageIjazah = z.object({
+  credentialId: z.uuid(),
+  riwaya: riwayaSummary.exactOptional(),
+});
+
+/**
  * One of the teacher's packages with a count, a length and a total: a recitation package, or an
  * ijazah-track one created while `programme_enabled` was off. 006:T003 (K-3): unchanged and
  * non-null; `isProgramme` is absent or false on it.
@@ -51,6 +71,8 @@ export const teacherFixedPackage = z.object({
   isActive: z.boolean(),
   activeEnrollmentCount: z.int().nonnegative(),
   frozen: z.boolean(),
+  /** 003:T135: the ijazah an ijazah-track package names. */
+  ijazah: packageIjazah.exactOptional(),
 });
 
 /**
@@ -80,6 +102,8 @@ export const teacherProgrammePackage = z.object({
   isActive: z.boolean(),
   activeEnrollmentCount: z.int().nonnegative(),
   frozen: z.boolean(),
+  /** 003:T135: the ijazah an ijazah-track package names. */
+  ijazah: packageIjazah.exactOptional(),
 });
 
 /**
@@ -98,8 +122,14 @@ export const packagesListOutput = z.object({
 });
 
 const packageCreateTerms = z.object({
-  subjectId: z.uuid(),
+  /** Deprecated (003:T135, SRS DEC-131): a package carries no subject; unread by the server. */
+  subjectId: z.uuid().optional(),
   track: packageTrack,
+  /**
+   * 003:T135 (Q5 (a), F2): one of the teacher's approved ijazahs, named on an ijazah-track package
+   * and on no recitation one; the service refuses another (`CONFLICT`).
+   */
+  credentialId: z.uuid().optional(),
   /** Set on today's package; absent on a programme package (006:T003). */
   sessionCount: sessionCount.optional(),
   sessionDurationMinutes: sessionLengthMinutes.optional(),
@@ -132,7 +162,9 @@ export const packagesCreateInput = packageCreateTerms.refine(hasOneShape, {
  * `prices`), and `teacher.packages.create` is refused `CONFLICT` with this code on `track` while the
  * track's creation switch is off (`programme_enabled`, `recitation_programme_enabled`). Additive.
  */
-export const packageCreateRefusal = z.enum(['package_creation_off']);
+// 003:T135 (ERD §4 row 106): `ijazah_not_approved` on `credentialId`, a credential that is not one of the
+// teacher's approved ijazahs. Additive.
+export const packageCreateRefusal = z.enum(['package_creation_off', 'ijazah_not_approved']);
 
 /**
  * 006:T003 (FR-701, SRS DEC-110, the owner's Q-3 (a)(a); lane b's T002): `teacher.packages.update`
@@ -197,3 +229,5 @@ export const priceAverageMinTeachers = z.int().min(2).max(100);
 export type PackagesAveragePriceInput = z.infer<typeof packagesAveragePriceInput>;
 export type PackagesAveragePriceOutput = z.infer<typeof packagesAveragePriceOutput>;
 export type PackageCreateRefusal = z.infer<typeof packageCreateRefusal>;
+export type RiwayaSummary = z.infer<typeof riwayaSummary>;
+export type PackageIjazah = z.infer<typeof packageIjazah>;

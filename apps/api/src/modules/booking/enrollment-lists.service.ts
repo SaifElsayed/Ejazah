@@ -99,6 +99,7 @@ import type {
   EnrollmentTerms,
   ListedPartyName,
   ListedSession,
+  RiwayaSummary,
   StudentEnrollmentItem,
   SubjectSummary,
   TeacherStudentItem,
@@ -118,7 +119,7 @@ import { transactionsOver } from '../../platform/db/transaction.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import { programmePayReminderHours } from '../../platform/settings/registry.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
-import { subjectSummariesOf } from '../catalog/index.js';
+import { packageRiwayasOf, subjectSummariesOf } from '../catalog/index.js';
 import { accountTimezone, displayNamesOf } from '../identity/index.js';
 import {
   compensationCasesAmong,
@@ -186,6 +187,11 @@ export interface EnrollmentIjazahRequests {
 
 /** What the lists read, each through its owner's entry, on the caller's transaction; faked in a spec. */
 export interface EnrollmentListsStore {
+  /** 003:T135: the riwaya of the approved ijazah each package names (catalog's), in one read. */
+  packageRiwayasOf(
+    tx: Transaction,
+    packageIds: readonly string[],
+  ): Promise<ReadonlyMap<string, RiwayaSummary>>;
   activeOfStudent(tx: Transaction, studentUserId: string): Promise<readonly ListedEnrollmentRow[]>;
   activeOfTeacher(tx: Transaction, teacherUserId: string): Promise<readonly ListedEnrollmentRow[]>;
   endedPage(
@@ -285,6 +291,7 @@ export const enrollmentListsStore: Omit<EnrollmentListsStore, JoinedEntries> = {
   teacherDay: teacherSessionsBetween,
   namesOf: displayNamesOf,
   subjectsOf: subjectSummariesOf,
+  packageRiwayasOf,
   namePrefixMatches: idsWithFoldedNamePrefix,
   timezoneOf: accountTimezone,
   pendingCancellationsOf: pendingCancellationsAmong,
@@ -410,7 +417,10 @@ function attendedOf(session: EnrollmentSessionRow): Pick<ListedSession, 'attende
 function termsOf(
   row: ListedEnrollmentRow,
   subjects: ReadonlyMap<string, SubjectSummary>,
+  riwayas: ReadonlyMap<string, RiwayaSummary>,
 ): EnrollmentTerms {
+  // 003:T135 (FR-358 as amended): the riwaya of the approved ijazah the package names, when listed.
+  const riwaya = riwayas.get(row.packageId);
   const subject = subjects.get(row.snapshotSubjectId);
   // `enrollments.snapshot_subject_id` is a foreign key to the subject (ERD `enrollments`).
   if (subject === undefined) throw new Error('enrollments: an enrollment without its subject');
@@ -420,6 +430,7 @@ function termsOf(
     sessionCount: row.snapshotSessionCount,
     sessionDurationMinutes:
       row.snapshotDurationMinutes as EnrollmentTerms['sessionDurationMinutes'],
+    ...(riwaya === undefined ? {} : { riwaya }),
   };
 }
 
@@ -465,6 +476,8 @@ interface ItemContext {
   readonly paused: ReadonlySet<string>;
   /** 006:T019, T020: the programmes' markers, absent for an enrollment that is no programme. */
   readonly programmes: ReadonlyMap<string, EnrollmentProgramme>;
+  /** 003:T135: the riwaya of the approved ijazah each package names, by package. */
+  readonly riwayas: ReadonlyMap<string, RiwayaSummary>;
 }
 
 async function contextOf(
@@ -476,7 +489,7 @@ async function contextOf(
   windowDays: WindowDays,
 ): Promise<ItemContext> {
   const enrollmentIds = rows.map(({ id }) => id);
-  const [sessions, names, subjects, paused, programmes, agreed] = await Promise.all([
+  const [sessions, names, subjects, paused, programmes, agreed, riwayas] = await Promise.all([
     store.sessionsOf(tx, enrollmentIds),
     store.namesOf(tx, [...new Set(rows.map(otherParty))]),
     store.subjectsOf(tx, [...new Set(rows.map(({ snapshotSubjectId }) => snapshotSubjectId))]),
@@ -485,6 +498,8 @@ async function contextOf(
     store.programmesOf(tx, enrollmentIds),
     // 006:T029 (Q-p9 (a)): one read for every enrollment answered.
     store.notHeldAgreedAmong(tx, enrollmentIds),
+    // 003:T135: one read for every package answered.
+    store.packageRiwayasOf(tx, [...new Set(rows.map(({ packageId }) => packageId))]),
   ]);
   const sessionIds = [...sessions.values()].flatMap((rows) => rows.map(({ id }) => id));
   const [pending, remedies, postponements] = await Promise.all([
@@ -503,6 +518,7 @@ async function contextOf(
     now,
     paused,
     programmes,
+    riwayas,
   };
 }
 
@@ -516,7 +532,7 @@ function coreOf(row: ListedEnrollmentRow, context: ItemContext): ItemCore {
   const programme = context.programmes.get(row.id);
   return {
     enrollmentId: row.id,
-    summary: termsOf(row, context.subjects),
+    summary: termsOf(row, context.subjects, context.riwayas),
     status: row.status,
     ...(paused || progress.next === undefined
       ? {}
@@ -792,7 +808,7 @@ export async function teacherTodayOf(
     ...new Set(day.map(({ enrollmentId }) => enrollmentId)),
   ]);
   const byId = new Map(rows.map((row) => [row.id, row]));
-  const [names, subjects, pending, remedies, paused] = await Promise.all([
+  const [names, subjects, pending, remedies, paused, riwayas] = await Promise.all([
     store.namesOf(tx, [...new Set(rows.map(ofStudent))]),
     store.subjectsOf(tx, [...new Set(rows.map(({ snapshotSubjectId }) => snapshotSubjectId))]),
     store.pendingCancellationsOf(
@@ -805,6 +821,8 @@ export async function teacherTodayOf(
       day.map(({ id }) => id),
     ),
     pausedAmong(tx, store, rows, now, windowDays),
+    // 003:T135: one read for the day's packages.
+    store.packageRiwayasOf(tx, [...new Set(rows.map(({ packageId }) => packageId))]),
   ]);
   // 003:T112: each day's session's postponement.
   const postponements = await store.postponementsOf(
@@ -828,7 +846,7 @@ export async function teacherTodayOf(
           ...listedSessionOf(session, pending, remedies, postponements, agreed),
           enrollmentId: row.id,
           student: studentOf(names, row.studentUserId),
-          summary: termsOf(row, subjects),
+          summary: termsOf(row, subjects, riwayas),
         },
       ];
     }),

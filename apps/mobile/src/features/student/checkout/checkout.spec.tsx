@@ -106,9 +106,21 @@ const said = (direction: Direction, key: MessageKey, values?: MessageValues) =>
 const locale = (direction: Direction) => (direction === 'rtl' ? 'ar' : 'en');
 const price = (direction: Direction, amount: number) =>
   formatPounds(piasters(amount), locale(direction));
+/** 003:T135 (rule d): the package named by its track, «إجازة برواية …» with a listed riwaya. */
+const packageName = (direction: Direction, summary: CheckoutSummary) =>
+  summary.riwaya === undefined
+    ? said(
+        direction,
+        summary.track === 'recitation'
+          ? 'student.discovery.tabs.recitation'
+          : 'student.discovery.tabs.ijazahTrack',
+      )
+    : said(direction, 'common.format.ijazahIn', {
+        riwaya: direction === 'rtl' ? summary.riwaya.nameAr : summary.riwaya.nameEn,
+      });
 const packageValue = (direction: Direction, summary = recitationSummary) =>
   said(direction, 'student.checkout.packageValue', {
-    subject: direction === 'rtl' ? summary.subject.nameAr : summary.subject.nameEn,
+    subject: packageName(direction, summary),
     sessions: said(direction, 'common.sessions', { count: summary.sessionCount }),
     minutes: summary.sessionDurationMinutes,
   });
@@ -151,6 +163,30 @@ afterEach(() => {
 });
 
 describe('Checkout: the one payment summary (FR-358)', () => {
+  // 003:T135 (FR-358 as amended; the owner's «أ», 2026-12-14): an ijazah-track package naming an
+  // ijazah of the list is said «إجازة برواية …», never by its subject.
+  it('names an ijazah-track package by its riwaya, never its subject', async () => {
+    const riwayaSummary: CheckoutSummary = {
+      ...recitationSummary,
+      track: 'ijazah_track',
+      riwaya: {
+        id: '01a1231c-0000-7000-8000-000000000210',
+        nameAr: 'حفص عن عاصم',
+        nameEn: 'Hafs from Asim',
+      },
+    };
+    mockApi.api.checkout.current.query.mockResolvedValue(hold({ summary: riwayaSummary }));
+    await inBothDirections(
+      withQueries(() => <Checkout />),
+      async (_rendered, direction) => {
+        expect(await screen.findByText(packageValue(direction, riwayaSummary))).toBeTruthy();
+        expect(
+          screen.queryByText(new RegExp(direction === 'rtl' ? QURAN.nameAr : QURAN.nameEn)),
+        ).toBeNull();
+      },
+    );
+  });
+
   it('shows the teacher, the package with its track, the total, both captions and Pay', async () => {
     mockApi.api.checkout.current.query.mockResolvedValue(hold());
     await inBothDirections(
