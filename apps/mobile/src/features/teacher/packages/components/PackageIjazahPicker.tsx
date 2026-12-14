@@ -17,8 +17,8 @@ import { useCredentials } from '../../credentials';
 
 export type IjazahNamed = {
   readonly subject: SubjectSummary;
-  readonly listedRiwaya?: RiwayaSummary;
-  readonly riwaya?: string;
+  readonly listedRiwaya?: RiwayaSummary | undefined;
+  readonly riwaya?: string | undefined;
 };
 
 /** The teacher's approved ijazahs, in the list's order. */

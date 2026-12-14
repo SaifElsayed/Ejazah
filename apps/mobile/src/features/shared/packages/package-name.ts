@@ -23,7 +23,7 @@ export function useRiwayaName(): (riwaya: RiwayaSummary) => string {
  */
 export function usePackageName(): (item: {
   readonly track: PackageTrack;
-  readonly riwaya?: RiwayaSummary;
+  readonly riwaya?: RiwayaSummary | undefined;
 }) => string {
   const t = useT();
   const nameOf = useRiwayaName();

@@ -428,7 +428,7 @@ export { teacherTracksOf } from './teacher-tracks.js';
 // R3 integration, the owner's «Approve all six» item 4 (002:T209, 003:T135): a teacher's ijazahs
 // by their riwaya of the list and status, one query, for the administrator's `users.get` (bound by
 // verification's `createUserDirectory`), beside the tracks above.
-export { type TeacherIjazahRow, teacherIjazahsOf } from './credentials.repository.js';
+export { type IjazahRecordRow, teacherIjazahsOf } from './credentials.repository.js';
 /** Subjects by id, active or not, with both names: an enrollment's snapshot subject (T037, FR-358). */
 export { subjectSummariesOf } from './subjects.repository.js';
 

@@ -80,7 +80,7 @@ export async function listCredentials(
  * teacher's ijazahs as the administrator's record lists them, oldest first: each one's id, status
  * and riwaya of the seeded list (null on an old row not linked), in one query on `tx`, no lock.
  */
-export interface TeacherIjazahRow {
+export interface IjazahRecordRow {
   readonly id: string;
   readonly status: CredentialRow['status'];
   readonly listedRiwaya: CredentialRow['listedRiwaya'];
@@ -89,7 +89,7 @@ export interface TeacherIjazahRow {
 export async function teacherIjazahsOf(
   tx: Pick<Transaction, 'teacherCredential'>,
   teacherUserId: string,
-): Promise<TeacherIjazahRow[]> {
+): Promise<IjazahRecordRow[]> {
   return tx.teacherCredential.findMany({
     where: { teacherUserId },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],

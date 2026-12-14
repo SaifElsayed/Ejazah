@@ -511,7 +511,13 @@ function MoveRequests({
 }
 
 /** 004:T090 (B1 (a1)): an administrator's action on a move request: when, and his reason. */
-function AdminNote({ line, reason }: { readonly line: string; readonly reason?: string }) {
+function AdminNote({
+  line,
+  reason,
+}: {
+  readonly line: string;
+  readonly reason?: string | undefined;
+}) {
   const t = useT();
   return (
     <span className="stack">
