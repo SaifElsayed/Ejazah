@@ -305,7 +305,7 @@ function riwayatOf(
   const byId = new Map<string, ListedRiwaya>();
   for (const { riwaya } of rows) if (riwaya !== null) byId.set(riwaya.id, riwaya);
   return [...byId.values()]
-    .sort((left, right) => left.sortOrder - right.sortOrder)
+    .sort((leftRiwaya, rightRiwaya) => leftRiwaya.sortOrder - rightRiwaya.sortOrder)
     .map(({ id, nameAr, nameEn }) => ({ id, nameAr, nameEn }));
 }
 

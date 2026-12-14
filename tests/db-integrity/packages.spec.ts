@@ -263,6 +263,8 @@ function publishedCaller(teacherId: string, gender: 'male' | 'female') {
           database,
           settings: { read: async () => Promise.reject(new Error('no photo in this probe')) },
           storage: { temporaryLink: async () => Promise.reject(new Error('no photo')) },
+          // 002:T209: «مساراتك» is not this probe's; the publication is.
+          tracksOf: async () => [],
         }),
         catalog: new Proxy(unusedCatalogServices, {
           get: (target, name) => (name === 'packages' ? service() : Reflect.get(target, name)),

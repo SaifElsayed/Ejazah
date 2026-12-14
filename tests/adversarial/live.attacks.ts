@@ -235,6 +235,15 @@ function chatOver() {
     insertAttachment: async () => {
       throw new Error('no document in this attack');
     },
+    // R3 T094: no block stands between these parties; this attack writes none.
+    lockParties: async () => undefined,
+    standingBlocksOf: async () => [],
+    insertBlock: async () => {
+      throw new Error('no block in this attack');
+    },
+    liftBlock: async () => {
+      throw new Error('no block in this attack');
+    },
   };
   return createChatServices({
     transactions,

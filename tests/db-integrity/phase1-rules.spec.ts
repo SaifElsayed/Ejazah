@@ -102,7 +102,10 @@ describe('ERD §15 rules 22 to 32, each refused by the database (T008, SC-113)',
     });
   });
 
-  it('rule 23: one approved credential per teacher and subject; a rejected one stays as history', async () => {
+  // 003:T135 (R3, migration 20261214100000_riwayat; §15 rule 23 as corrected, ERD changelog row
+  // 113): the partial unique is dropped with none in its place: several approved ijazahs in one
+  // subject, one PDF each (the owner's word of 12/11).
+  it('rule 23 as corrected: several approved credentials per teacher and subject; a rejected one stays as history', async () => {
     await inRollback(db, async () => {
       const teacher = await makeUser(db);
       const subject = await makeSubject(db);
@@ -116,7 +119,7 @@ describe('ERD §15 rules 22 to 32, each refused by the database (T008, SC-113)',
       ).resolves.toBeDefined();
       await expect(
         makeCredential(db, { teacherId: teacher, subjectId: subject, status: 'approved', admin }),
-      ).rejects.toMatchObject({ code: SQLSTATE.uniqueViolation });
+      ).resolves.toBeDefined();
     });
   });
 
