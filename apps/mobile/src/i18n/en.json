@@ -170,6 +170,9 @@
       "tip": "Photograph it whole and clearly.",
       "title": "Identity confirmation",
       "upload": {
+        "document": "Your identity document",
+        "documentHint": "PDF file",
+        "documentNote": "Upload both sides of your national ID card, or the data page of your passport, in one PDF file.",
         "nationalId": "Upload the national ID card",
         "nationalIdHint": "One PDF file with both sides of the card",
         "passport": "Upload your passport",
@@ -2179,6 +2182,7 @@
       "submittedOn": "Submitted {date}",
       "tariqLine": "By the tariq of {tariq}",
       "title": "My ijazahs",
+      "tracksTitle": "Your tracks",
       "verifiedOn": "Verified {date} · chain of {count, plural, one {# generation} other {# generations}}"
     },
     "deleteAccount": {

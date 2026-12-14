@@ -119,6 +119,35 @@ describe('submit (FR-150)', () => {
     ]);
   });
 
+  // 002:T209 (the owner's «Approve all six», 2): the identity document is one upload with no type
+  // chosen; the profile's `identity_document_type` (nullable, ERD §2) still holds a kind, so the
+  // reads that need one (the request's document, the panel, the kept documents at an approved
+  // teacher's deletion) keep working: `national_id`, the kind the phone has sent since the type
+  // choice left it.
+  it('stores an identity document sent with no type as national_id', async () => {
+    const input = application();
+    await service.submit(APPLICANT, {
+      ...input,
+      identityDocument: { documentId: input.identityDocument.documentId },
+      idempotencyKey: KEY,
+    });
+    expect(stores.profiles.get(APPLICANT)).toMatchObject({
+      status: 'in_review',
+      identityDocumentId: input.identityDocument.documentId,
+      identityDocumentType: 'national_id',
+    });
+  });
+
+  it('keeps the type an older build still names', async () => {
+    const input = application();
+    await service.submit(APPLICANT, {
+      ...input,
+      identityDocument: { type: 'passport', documentId: input.identityDocument.documentId },
+      idempotencyKey: KEY,
+    });
+    expect(stores.profiles.get(APPLICANT)).toMatchObject({ identityDocumentType: 'passport' });
+  });
+
   // 002:T209 (FR-150 as amended): an ijazah is required with مسار الإجازة.
   it('refuses مسار الإجازة with no ijazah APPLICATION_INCOMPLETE, writing nothing', async () => {
     const input = application();

@@ -1,7 +1,7 @@
 // T074 (FR-166, FR-VERIFY-10): the `verify-identity` route, outside the role groups, for either role
 // under an identity request (`account.identityVerification.*`). The reason the administrator gave,
-// the document's type switched in place, its one PDF uploaded as it is picked (the uploads route,
-// `kind: identity`), and «إرسال للمراجعة» attaching it to the open request. Once a document is
+// the document's one PDF uploaded as it is picked (the uploads route, `kind: identity`), and
+// «إرسال للمراجعة» attaching it to the open request. Once a document is
 // attached the screen says it waits for review, with nothing to send again; another request
 // (`documents.requestAnother`) opens the form again. The board draws a student: the warning that
 // no package can be booked meanwhile is a student's, so a teacher's screen goes without it.
@@ -9,7 +9,12 @@
 // T115 (b): a banner says how the latest closed request ended, and when, in the account's zone: the
 // document accepted, or turned away with the reason of the request that replaced it; since an
 // accepted request only made the home card vanish and a refused one only reopened the form.
-import type { IdentityDocumentType, IdentityVerificationOutcome } from '@ijazah/contracts';
+//
+// 002:T209 (FR-VERIFY-1 as amended, SRS DEC-131; the owner's «Approve all six», 3, 2026-12-14; frame
+// «تأكيد الهوية»): no choice of the document's type: one upload, «وثيقة هويتك», a single PDF, with the
+// note of what it holds (`shared/documents`' `IdentityDocumentField`, as the application draws it),
+// sent with no type (`account.identityVerification.submit`'s `documentType` is optional).
+import type { IdentityVerificationOutcome } from '@ijazah/contracts';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -19,9 +24,7 @@ import {
   Banner,
   Button,
   Card,
-  Field,
   NavHeader,
-  Segmented,
   Skeleton,
   Text,
 } from '../../../../design/primitives';
@@ -30,21 +33,10 @@ import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { useFormatters } from '../../../../lib/formatters';
-import { PdfField, type UploadedPdf } from '../../documents';
+import { IdentityDocumentField, type UploadedPdf } from '../../documents';
 import { StackScreen } from '../../screen';
 import { NotLoaded } from '../../states';
 import { useIdentityActions, useIdentityRequest } from '../identity';
-
-const UPLOAD = {
-  national_id: {
-    label: 'account.verifyIdentity.upload.nationalId',
-    hint: 'account.verifyIdentity.upload.nationalIdHint',
-  },
-  passport: {
-    label: 'account.verifyIdentity.upload.passport',
-    hint: 'account.verifyIdentity.upload.passportHint',
-  },
-} as const;
 
 /**
  * How the latest closed request ended, dated in the account's zone (T115). A replacement's reason
@@ -88,7 +80,6 @@ export function VerifyIdentity() {
   const me = useMe();
   const request = useIdentityRequest();
   const actions = useIdentityActions();
-  const [type, setType] = useState<IdentityDocumentType>('national_id');
   const [document, setDocument] = useState<UploadedPdf | undefined>(undefined);
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<ErrorMessage | null>(null);
@@ -107,7 +98,7 @@ export function VerifyIdentity() {
     setSending(true);
     setFailure(null);
     try {
-      await actions.submit(type, document.documentId);
+      await actions.submit(document.documentId);
     } catch (caught: unknown) {
       setFailure(genericErrorKey(caught, 'common.state.actionError'));
     } finally {
@@ -182,25 +173,11 @@ export function VerifyIdentity() {
               <Text>{answer.reason}</Text>
             </Card>
           )}
-          <Field label={t('account.verifyIdentity.docType')}>
-            <Segmented
-              accessibilityLabel={t('account.verifyIdentity.docType')}
-              options={[
-                { value: 'national_id', label: t('account.verifyIdentity.docTypes.nationalId') },
-                { value: 'passport', label: t('account.verifyIdentity.docTypes.passport') },
-              ]}
-              value={type}
-              onChange={(value) => {
-                setType(value === 'passport' ? 'passport' : 'national_id');
-                setDocument(undefined);
-              }}
-            />
-          </Field>
-          <PdfField
-            kind="identity"
+          <IdentityDocumentField
             file={document}
-            label={t(UPLOAD[type].label)}
-            hint={t(UPLOAD[type].hint)}
+            label={t('account.verifyIdentity.upload.document')}
+            hint={t('account.verifyIdentity.upload.documentHint')}
+            note={t('account.verifyIdentity.upload.documentNote')}
             onChange={setDocument}
           />
           <Text variant="caption" tone="muted">

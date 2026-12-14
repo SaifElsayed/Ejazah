@@ -20,6 +20,16 @@ import type { DocumentLink, DocumentViewer } from './verification.service.js';
 type AccountStatus = 'active' | 'suspended' | 'verification_required' | 'banned';
 type DocumentType = 'national_id' | 'passport';
 
+/**
+ * 002:T209 (the owner's «Approve all six», 2, 2026-12-14): the kind stored for an identity document
+ * sent with no type, since «تأكيد الهوية» and the application ask none (one upload, «وثيقة هويتك»).
+ * The columns are nullable (ERD §2 `teacher_profiles.identity_document_type`, §3
+ * `verification_requests.document_type`), but a request without one reads as having no document,
+ * and the deletion keeps an approved teacher's identity document by its kind (`KEPT_DOCUMENT_TYPES`);
+ * `national_id` is the kind the phone already sent once the choice left it.
+ */
+export const UNTYPED_IDENTITY_DOCUMENT: DocumentType = 'national_id';
+
 /** A request as the services read it. */
 export interface IdentityRequestRecord {
   readonly requestId: string;
@@ -254,7 +264,7 @@ export class IdentityVerificationService {
   /** `account.identityVerification.submit`: the user's own document on their open request. */
   submit(
     userId: string,
-    input: { readonly documentType: DocumentType; readonly documentId: string },
+    input: { readonly documentType?: DocumentType | undefined; readonly documentId: string },
   ): Promise<void> {
     return this.#store.run(async (tx) => {
       const request = await this.#store.openRequestOf(tx, userId);
@@ -265,7 +275,7 @@ export class IdentityVerificationService {
       const attached = await this.#store.attachDocument(tx, {
         requestId: request.requestId,
         documentId: input.documentId,
-        documentType: input.documentType,
+        documentType: input.documentType ?? UNTYPED_IDENTITY_DOCUMENT,
       });
       if (!attached) throw conflict('documentId', 'submitted');
     });

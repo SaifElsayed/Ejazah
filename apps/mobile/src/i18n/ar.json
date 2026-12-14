@@ -170,6 +170,9 @@
       "tip": "صوّرها كاملة وواضحة.",
       "title": "تأكيد الهوية",
       "upload": {
+        "document": "وثيقة هويتك",
+        "documentHint": "ملف PDF",
+        "documentNote": "ارفع بطاقة الرقم القومي بوجهيها أو صفحة البيانات في جواز السفر، في ملف PDF واحد.",
         "nationalId": "رفع بطاقة الرقم القومي",
         "nationalIdHint": "ملف PDF واحد فيه وجهَا البطاقة",
         "passport": "رفع جواز السفر",
@@ -2179,6 +2182,7 @@
       "submittedOn": "أُرسلت {date}",
       "tariqLine": "من طريق {tariq}",
       "title": "إجازاتي",
+      "tracksTitle": "مساراتك",
       "verifiedOn": "وُثّقت {date} · السند {count, plural, one {جيل واحد} two {جيلان} few {# أجيال} many {# جيلًا} other {# جيل}}"
     },
     "deleteAccount": {

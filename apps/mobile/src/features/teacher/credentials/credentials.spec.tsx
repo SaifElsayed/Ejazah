@@ -8,6 +8,10 @@
 //
 // 002:T209 (FR-153 as amended): «إجازاتي» names each ijazah by its listed riwaya; «إضافة إجازة» takes a
 // riwaya of the list and one PDF, and is hidden once the held ijazahs reach `ijazahsMax`.
+//
+// 002:T209 (the owner's «Approve all six», 1, 2026-12-14): beside the ijazahs, «مساراتك» lists the
+// tracks `teacher.profile.get` answers (مسار الإجازة, then مسار الحفظ); with none, or an older server
+// that sends no `tracks`, no heading is drawn.
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, screen, waitFor } from '@testing-library/react-native';
@@ -119,6 +123,15 @@ const rejected = {
   listedRiwaya: listed(SHUBA),
 };
 
+/** 002:T209: `teacher.profile.get` as it answers; `tracks` planted by the cases that read it. */
+const profile = {
+  displayName: 'سارة عادل',
+  bio: '',
+  qualificationSummary: 'إجازة في حفظ القرآن',
+  gender: 'female' as const,
+  published: true,
+};
+
 const me = {
   userId: '0193a6f0-0000-7000-8000-000000000002',
   role: 'teacher' as const,
@@ -161,6 +174,7 @@ beforeEach(() => {
   mockApi = fakeApi();
   mockApi.api.teacher.credentials.list.query.mockResolvedValue([approved, pending, waiting]);
   mockApi.api.catalog.subjects.list.query.mockResolvedValue([QURAN, TAJWEED, QIRAAT]);
+  mockApi.api.teacher.profile.get.query.mockResolvedValue(profile);
   mockRiwayat.mockReset();
   mockRiwayat.mockResolvedValue({ riwayat: [HAFS, SHUBA], ijazahsMax: 10 });
   Object.assign(mockApi.api.teacher.credentials, { riwayat: { query: mockRiwayat } });
@@ -293,6 +307,58 @@ describe('TeacherCredentials', () => {
     await renderIn('rtl', withQueries(() => <TeacherCredentials />)());
     expect(await screen.findByText(ar('common.state.loadError'))).toBeTruthy();
   });
+});
+
+describe('«مساراتك» on «إجازاتي» (002:T209)', () => {
+  const tracksTitle = (direction: 'rtl' | 'ltr') =>
+    said(direction, 'teacher.credentials.tracksTitle');
+  const ijazahTrack = (direction: 'rtl' | 'ltr') =>
+    said(direction, 'teacher.application.tracks.ijazahTrack');
+  const recitation = (direction: 'rtl' | 'ltr') =>
+    said(direction, 'teacher.application.tracks.recitation');
+
+  it('lists both tracks under «مساراتك», مسار الإجازة first', async () => {
+    mockApi.api.teacher.profile.get.query.mockResolvedValue({
+      ...profile,
+      tracks: ['recitation', 'ijazah_track'],
+    });
+    await inBothDirections(
+      withQueries(() => <TeacherCredentials />),
+      async (_rendered, direction) => {
+        expect(await screen.findByRole('header', { name: tracksTitle(direction) })).toBeTruthy();
+        const names = [ijazahTrack(direction), recitation(direction)];
+        const drawn = screen
+          .getAllByText(new RegExp(`^(${names.join('|')})$`))
+          .map((node) => node.props.children as string);
+        expect(drawn).toEqual(names);
+      },
+    );
+  });
+
+  it('lists the one track the teacher is shown on', async () => {
+    mockApi.api.teacher.profile.get.query.mockResolvedValue({ ...profile, tracks: ['recitation'] });
+    await renderIn('rtl', withQueries(() => <TeacherCredentials />)());
+    expect(await screen.findByRole('header', { name: tracksTitle('rtl') })).toBeTruthy();
+    expect(screen.getByText(recitation('rtl'))).toBeTruthy();
+    expect(screen.queryByText(ijazahTrack('rtl'))).toBeNull();
+  });
+
+  for (const [when, answer] of [
+    ['with no track', { ...profile, tracks: [] }],
+    ['when the server sends none', profile],
+  ] as const) {
+    it(`draws no «مساراتك» ${when}`, async () => {
+      mockApi.api.teacher.profile.get.query.mockResolvedValue(answer);
+      await renderIn('rtl', withQueries(() => <TeacherCredentials />)());
+      expect(await screen.findByText(byRiwaya('rtl', HAFS))).toBeTruthy();
+      await waitFor(() =>
+        expect(queries.getQueryState(['teacher', 'profile'])?.status).toBe('success'),
+      );
+      expect(screen.queryByText(tracksTitle('rtl'))).toBeNull();
+      expect(screen.queryByText(recitation('rtl'))).toBeNull();
+      expect(screen.queryByText(ijazahTrack('rtl'))).toBeNull();
+    });
+  }
 });
 
 describe('CredentialNeedsDocument', () => {

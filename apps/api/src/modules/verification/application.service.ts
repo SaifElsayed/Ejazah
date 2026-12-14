@@ -39,6 +39,7 @@ import type { SettingsReader } from '../../platform/settings/settings-reader.js'
 import { LAUNCH_SUBJECT_ID } from '../catalog/index.js';
 import { ijazahsMaxOf } from './credentials.service.js';
 import type { ApplicationRecord, CredentialRecord, VerificationStores } from './stores.js';
+import { UNTYPED_IDENTITY_DOCUMENT } from './verification-request.service.js';
 
 export interface ApplicationServiceDependencies {
   readonly stores: VerificationStores;
@@ -275,7 +276,7 @@ export class ApplicationService {
       from,
       qualificationSummary: application.qualificationSummary,
       identityDocumentId: application.identityDocument.documentId,
-      identityDocumentType: application.identityDocument.type,
+      identityDocumentType: application.identityDocument.type ?? UNTYPED_IDENTITY_DOCUMENT,
       submittedAt,
       // Checked by `#checkApplication`: present, each once.
       chosenTracks: application.tracks ?? [],

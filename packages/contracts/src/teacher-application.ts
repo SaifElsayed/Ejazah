@@ -36,7 +36,11 @@ const application = {
   subjectIds: subjectIds.optional(),
   tracks: applicationTracks.optional(),
   qualificationSummary: z.string().trim().min(1).max(QUALIFICATION_MAX_LENGTH),
-  identityDocument: z.object({ type: identityDocumentType, documentId: z.uuid() }),
+  /**
+   * 002:T209 (the owner's «Approve all six», 2, 2026-12-14): the type is optional, the application
+   * asks no type (one upload, «وثيقة هويتك»); an older build's type is still read.
+   */
+  identityDocument: z.object({ type: identityDocumentType.optional(), documentId: z.uuid() }),
   /**
    * 002:T209: the ijazahs, each a riwaya from the seeded list (`riwayaId`) and one PDF, up to
    * `teacher_ijazahs_max`; at least one with مسار الإجازة, none with مسار الحفظ alone. `subjectId`
