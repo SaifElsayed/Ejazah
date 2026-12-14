@@ -53,7 +53,7 @@ export function ProfilePackage({
           >
             <Text variant="body" weight="bold">
               {t('common.format.packageShort', {
-                subject: nameOf(item),
+                subject: nameOf({ track: item.track, riwaya: item.ijazah?.riwaya }),
                 count: item.sessionCount,
               })}
             </Text>

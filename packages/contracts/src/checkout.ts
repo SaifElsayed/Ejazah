@@ -20,6 +20,7 @@ import {
   MAX_SESSION_COUNT,
   packagePricePiasters,
   packageTrack,
+  riwayaSummary,
   sessionLengthMinutes,
 } from './packages.js';
 import { slotStartTimeLocal } from './slots.js';
@@ -77,6 +78,11 @@ export const checkoutSummary = z.object({
   sessionCount: z.int().min(1).max(MAX_SESSION_COUNT),
   sessionDurationMinutes: sessionLengthMinutes,
   price_piasters: packagePricePiasters,
+  /**
+   * 003:T135 (FR-358 as amended): the riwaya of the list of the approved ijazah the package names,
+   * which the line says «إجازة برواية …»; absent otherwise. Additive.
+   */
+  riwaya: riwayaSummary.optional(),
 });
 
 /** One session of an enrollment, as every output carries it (FR-393, R-TIME-6). */

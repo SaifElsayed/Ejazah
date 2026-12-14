@@ -37,7 +37,7 @@
 // 006:T039 (ADR 0028 D2). A checkout of several weekly times is its group's lead: the student's
 // current hold, Retry's and the order's are the lead's. A new checkout releases the old one's whole
 // group, locked in one call, and places every time asked.
-import type { CheckoutSummary } from '@ijazah/contracts';
+import type { CheckoutSummary, RiwayaSummary } from '@ijazah/contracts';
 import { toPlainNumber } from '@ijazah/money';
 import type { Occurrence } from '@ijazah/time';
 
@@ -49,6 +49,7 @@ import {
   type BookablePackage,
   bookablePackageOf,
   type PackageRow,
+  packageRiwayasOf,
   teacherPackageOf,
 } from '../catalog/index.js';
 import { visibleTeachers } from '../identity/index.js';
@@ -174,6 +175,11 @@ export interface CheckoutHoldStore {
   ): Promise<string | null>;
   /** 006:T009: the enrollments of the student's active programmes (booking's `programmes`). */
   programmeEnrollmentsOf(tx: Transaction, studentUserId: string): Promise<readonly string[]>;
+  /** 003:T135: the riwaya of the approved ijazah each package names (catalog's), in one read. */
+  packageRiwayasOf(
+    tx: Transaction,
+    packageIds: readonly string[],
+  ): Promise<ReadonlyMap<string, RiwayaSummary>>;
 }
 
 /**
@@ -202,6 +208,7 @@ export const checkoutHoldStore: CheckoutHoldStore = {
   groupMemberIds,
   teacherPackageOf,
   teacherName: checkoutTeacherName,
+  packageRiwayasOf,
   programmeEnrollmentsOf: async (tx, studentUserId) =>
     (await activeProgrammeSlotsOf(tx, [studentUserId])).map(({ enrollmentId }) => enrollmentId),
 };
@@ -253,6 +260,8 @@ export interface SummaryTerms extends Pick<
 export function summaryOf(
   teacher: { readonly teacherId: string; readonly displayName: string },
   terms: SummaryTerms,
+  // 003:T135 (FR-358 as amended): the riwaya of the approved ijazah the package names, when listed.
+  riwaya?: RiwayaSummary,
 ): CheckoutSummary {
   return {
     teacher,
@@ -263,6 +272,7 @@ export function summaryOf(
     sessionDurationMinutes:
       terms.sessionDurationMinutes as CheckoutSummary['sessionDurationMinutes'],
     price_piasters: toPlainNumber(terms.price_piasters),
+    ...(riwaya === undefined ? {} : { riwaya }),
   };
 }
 
@@ -370,9 +380,10 @@ export async function placeCheckoutHold(
     ...(dependencies.log === undefined ? {} : { log: dependencies.log }),
   });
   const teacherUserId = placed.package.teacherUserId;
-  const [pkg, displayName] = await Promise.all([
+  const [pkg, displayName, riwayas] = await Promise.all([
     store.teacherPackageOf(tx, teacherUserId, placed.package.id),
     store.teacherName(tx, student.gender, teacherUserId),
+    store.packageRiwayasOf(tx, [placed.package.id]),
   ]);
   if (pkg === null || displayName === null) {
     throw new Error('checkout: the package or the teacher just held is not there to read');
@@ -381,7 +392,11 @@ export async function placeCheckoutHold(
   return {
     holdId: placed.holdId,
     expiresAt: placed.expiresAt,
-    summary: summaryOf({ teacherId: teacherUserId, displayName }, terms),
+    summary: summaryOf(
+      { teacherId: teacherUserId, displayName },
+      terms,
+      riwayas.get(placed.package.id),
+    ),
     firstSession: placed.firstSession,
     lastSession: placed.lastSession,
   };

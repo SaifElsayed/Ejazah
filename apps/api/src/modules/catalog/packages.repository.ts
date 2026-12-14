@@ -272,6 +272,37 @@ export async function packageOwnerOf(tx: Client, packageId: string): Promise<str
   return row?.teacherUserId ?? null;
 }
 
+/**
+ * 003:T135 (FR-358 as amended; the owner's «أ», 2026-12-14): the riwaya of the list of the approved
+ * ijazah each package names, for the checkout's and the enrollments' lines, in one read for every
+ * package asked; a package naming none, an unlisted one or one no longer approved is left out.
+ */
+export async function packageRiwayasOf(
+  tx: Pick<Transaction, 'package'>,
+  packageIds: readonly string[],
+): Promise<ReadonlyMap<string, RiwayaSummary>> {
+  if (packageIds.length === 0) return new Map();
+  const rows = await tx.package.findMany({
+    where: { id: { in: [...new Set(packageIds)] } },
+    select: {
+      id: true,
+      credential: {
+        select: {
+          status: true,
+          listedRiwaya: { select: { id: true, nameAr: true, nameEn: true } },
+        },
+      },
+    },
+  });
+  return new Map(
+    rows.flatMap(({ id, credential }) =>
+      credential?.status === 'approved' && credential.listedRiwaya !== null
+        ? [[id, credential.listedRiwaya] as const]
+        : [],
+    ),
+  );
+}
+
 /** The teacher's package of that id; null for an unknown id and for another teacher's. */
 export async function packageOf(
   tx: Client,

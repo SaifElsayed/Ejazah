@@ -11,16 +11,17 @@ export function useRiwayaName(): (riwaya: RiwayaSummary) => string {
 
 /**
  * 003:T135 (FR-358 as amended): how a package is named in place of its subject: «إجازة برواية …» on
- * the ijazah track when it names an ijazah of the list, otherwise its track.
+ * the ijazah track when it names an ijazah of the list, otherwise its track. The profile's packages,
+ * the checkout's summary and the enrollments' lines (FR-358).
  */
 export function usePackageName(): (item: {
   readonly track: PackageTrack;
-  readonly ijazah?: { readonly riwaya?: RiwayaSummary };
+  readonly riwaya?: RiwayaSummary;
 }) => string {
   const t = useT();
   const nameOf = useRiwayaName();
-  return ({ track, ijazah }) =>
-    ijazah?.riwaya !== undefined
-      ? t('common.format.ijazahIn', { riwaya: nameOf(ijazah.riwaya) })
+  return ({ track, riwaya }) =>
+    riwaya !== undefined
+      ? t('common.format.ijazahIn', { riwaya: nameOf(riwaya) })
       : t(TAB_LABEL[track]);
 }

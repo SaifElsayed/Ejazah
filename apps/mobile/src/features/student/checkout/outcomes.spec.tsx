@@ -155,7 +155,11 @@ const named = (direction: Direction) => (direction === 'rtl' ? QURAN.nameAr : QU
 const pounds = (direction: Direction) =>
   formatPounds(piasters(summary.price_piasters), localeOf(direction));
 const packageShort = (direction: Direction) =>
-  said(direction, 'common.format.packageShort', { subject: named(direction), count: 8 });
+  // 003:T135 (rule d): a recitation package is named by its track, never by its subject.
+  said(direction, 'common.format.packageShort', {
+    subject: said(direction, 'student.discovery.tabs.recitation'),
+    count: 8,
+  });
 
 /** A `RATE_LIMITED` refusal, with the seconds until its window ends (T065 of specs/004-sessions). */
 const rateLimited = (seconds: string) =>

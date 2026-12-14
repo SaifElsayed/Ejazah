@@ -12,6 +12,7 @@ import {
   bookablePackageOf,
   changePackage,
   insertPackage,
+  packageRiwayasOf,
   packagesOf,
   peerPackagesOf,
 } from './packages.repository.js';
@@ -397,5 +398,37 @@ describe('a package naming an ijazah (003:T135)', () => {
     const { client, calls } = clientOf([NAMING], []);
     await expect(insertPackage(client, ROW)).resolves.toBeNull();
     expect(calls.map(([name]) => name)).toEqual(['credential.findFirst']);
+  });
+});
+
+// 003:T135 (FR-358 as amended; the owner's «أ», 2026-12-14): the riwaya each package names for the
+// checkout's and the enrollments' lines, in one read for every package asked: only an approved
+// ijazah's riwaya of the list, as the profile answers it.
+describe('packageRiwayasOf (003:T135)', () => {
+  const HAFS = {
+    id: '01a1231c-0000-7000-8000-000000000210',
+    nameAr: 'حفص عن عاصم',
+    nameEn: 'Hafs from Asim',
+  };
+  const id = (n: number) => `0199d0a0-0000-7000-8000-${String(n).padStart(12, '0')}`;
+
+  it('reads nothing for no package', async () => {
+    const { client, calls } = clientOf([]);
+    await expect(packageRiwayasOf(client, [])).resolves.toEqual(new Map());
+    expect(calls).toEqual([]);
+  });
+
+  it('asks every package in one read and answers only an approved ijazah’s listed riwaya', async () => {
+    const { client, calls } = clientOf([
+      { id: id(1), credential: { status: 'approved', listedRiwaya: HAFS } },
+      { id: id(2), credential: { status: 'approved', listedRiwaya: null } },
+      { id: id(3), credential: { status: 'rejected', listedRiwaya: HAFS } },
+      { id: id(4), credential: null },
+    ]);
+    await expect(packageRiwayasOf(client, [id(1), id(2), id(3), id(4), id(1)])).resolves.toEqual(
+      new Map([[id(1), HAFS]]),
+    );
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.[1]).toMatchObject({ where: { id: { in: [id(1), id(2), id(3), id(4)] } } });
   });
 });

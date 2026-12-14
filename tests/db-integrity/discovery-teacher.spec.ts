@@ -21,6 +21,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 
 import {
   createDiscoveryCatalog,
+  packageRiwayasOf,
   type DiscoveryCatalog,
 } from '../../apps/api/src/modules/catalog/index.js';
 import {
@@ -244,6 +245,9 @@ async function answerOf(tx: Transaction, own: Gender, teacherId: string) {
   );
 }
 
+/** 003:T135: Hafs on the seeded list (migration `20261214100000_riwayat`). */
+const HAFS_ID = '01a1231c-0000-7000-8000-000000000210';
+
 const NOT_FOUND = {
   refused: {
     status: 404,
@@ -354,6 +358,33 @@ describe.each(DIRECTIONS)('discovery.teacher for $name (FR-336)', ({ own }) => {
           ? rejected.profile.packages.map((pkg) => [pkg.packageId, 'ijazah' in pkg])
           : rejected,
       ).toEqual([[packageId, false]]);
+    });
+  });
+
+  // 003:T135 (FR-358 as amended; the owner's «أ», 2026-12-14): the checkout's and the enrollments'
+  // lines read each package's riwaya in one read: an approved ijazah's riwaya of the list only.
+  it('answers the packages’ riwayas: an approved listed ijazah’s, none once rejected or unlisted', async () => {
+    await inRollback(async (tx) => {
+      const id = await teacher(tx, {
+        gender: own,
+        photoKey: null,
+        averageRating: null,
+        reviewCount: 0,
+      });
+      const quran = await subject(tx);
+      await grant(tx, id, [quran]);
+      const listed = await approvedCredential(tx, id, quran);
+      await tx.teacherCredential.update({ where: { id: listed }, data: { riwayaId: HAFS_ID } });
+      const unlisted = await approvedCredential(tx, id, quran);
+      const named = await offer(tx, id, quran, { track: 'ijazah_track', credentialId: listed });
+      const plain = await offer(tx, id, quran, { track: 'ijazah_track', credentialId: unlisted });
+      const recitation = await offer(tx, id, quran);
+      const riwayas = await packageRiwayasOf(tx, [named, plain, recitation]);
+      expect([...riwayas.entries()]).toEqual([
+        [named, { id: HAFS_ID, nameAr: 'حفص عن عاصم', nameEn: expect.any(String) }],
+      ]);
+      await tx.teacherCredential.update({ where: { id: listed }, data: { status: 'rejected' } });
+      expect((await packageRiwayasOf(tx, [named])).size).toBe(0);
     });
   });
 

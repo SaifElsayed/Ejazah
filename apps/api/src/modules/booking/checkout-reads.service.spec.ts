@@ -110,6 +110,10 @@ interface World {
   readonly sessions?: readonly EnrollmentSessionRow[];
   /** 006:T005: the package the hold names, as catalog now answers it. */
   readonly pkg?: PackageRow;
+  /** 003:T135: the riwaya of the approved ijazah each package names, as catalog answers it. */
+  readonly riwayas?: ReadonlyMap<string, { id: string; nameAr: string; nameEn: string }>;
+  /** 003:T135: the package ids each riwaya read asked for, in order. */
+  readonly asked?: (readonly string[])[];
 }
 
 function storeOf(world: World): CheckoutReadsStore {
@@ -126,8 +130,50 @@ function storeOf(world: World): CheckoutReadsStore {
     studentEnrollment: async () => (world.enrollment === undefined ? enrollment : world.enrollment),
     subjectsOf: async () => new Map([[SUBJECT, subject]]),
     sessionsOf: async () => world.sessions ?? [],
+    // 003:T135 (rule d): no package names a listed riwaya unless the case says so.
+    packageRiwayasOf: async (_tx, ids) => {
+      world.asked?.push([...ids]);
+      return world.riwayas ?? new Map();
+    },
   };
 }
+
+// 003:T135 (FR-358 as amended; the owner's «أ», 2026-12-14): the summary names the riwaya of the
+// approved ijazah the package names, read once per summary in one batched read.
+describe('the summary’s riwaya (003:T135)', () => {
+  const HAFS = { id: id(210), nameAr: 'حفص عن عاصم', nameEn: 'Hafs from Asim' };
+
+  it('answers the held package’s riwaya on the current hold, asked for that package once', async () => {
+    const asked: (readonly string[])[] = [];
+    const answer = await currentHoldOf(
+      tx,
+      student,
+      RULE,
+      storeOf({ riwayas: new Map([[PACKAGE, HAFS]]), asked }),
+    );
+    expect(answer?.summary.riwaya).toEqual(HAFS);
+    expect(asked).toEqual([[PACKAGE]]);
+  });
+
+  it('answers the enrollment’s package riwaya on its status, asked for its package once', async () => {
+    const asked: (readonly string[])[] = [];
+    const answer = await enrollmentStatusOf(
+      tx,
+      STUDENT,
+      ENROLLMENT,
+      storeOf({ riwayas: new Map([[PACKAGE, HAFS]]), asked }),
+    );
+    expect(answer.summary.riwaya).toEqual(HAFS);
+    expect(asked).toEqual([[PACKAGE]]);
+  });
+
+  it('answers no riwaya key when the package names none the read answers', async () => {
+    const current = await currentHoldOf(tx, student, RULE, storeOf({}));
+    const status = await enrollmentStatusOf(tx, STUDENT, ENROLLMENT, storeOf({}));
+    expect(current === null ? null : 'riwaya' in current.summary).toBe(false);
+    expect('riwaya' in status.summary).toBe(false);
+  });
+});
 
 const student = { userId: STUDENT, gender: female };
 

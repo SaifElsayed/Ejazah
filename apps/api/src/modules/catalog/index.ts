@@ -379,6 +379,8 @@ export { switchOnOf } from './packages.service.js';
  */
 export {
   packageOwnerOf,
+  /** 003:T135: the riwaya of the approved ijazah each package names, in one read. */
+  packageRiwayasOf,
   packageOf as teacherPackageOf,
   type PackageRow,
 } from './packages.repository.js';

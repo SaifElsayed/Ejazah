@@ -108,7 +108,7 @@ function ChooseSlot({
             ? t('programme.student.profile.chooseSlot', { subject: nameOf(item.subject) })
             : t('student.teacherProfile.chooseSlot', {
                 package: t('common.format.packageShort', {
-                  subject: packageNameOf(item),
+                  subject: packageNameOf({ track: item.track, riwaya: item.ijazah?.riwaya }),
                   count: item.sessionCount,
                 }),
               })
