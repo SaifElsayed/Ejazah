@@ -120,6 +120,14 @@ export const attendancePercent = z.number().positive();
  */
 export const reminderOffsets = z.array(z.int().positive());
 
+/**
+ * `teacher_ijazahs_max` (002:T209): a whole count from 1 to 10, the owner's bound of 2026-12-14
+ * (third round, 3 (a)); verification's read site imports it from here, the registry's bound refusing
+ * a change above it.
+ */
+export const TEACHER_IJAZAHS_MAX = 10;
+export const teacherIjazahsMax = z.int().min(1).max(TEACHER_IJAZAHS_MAX);
+
 /** A percent's ceiling: the unit's. */
 const PERCENT_MAX = 100;
 
@@ -512,11 +520,13 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   // 002:T209 (SRS §3.14, DEC-131, FR-ISNAD-1, FR-VERIFY-1): the ijazahs a teacher may hold, one PDF
   // each; the add action hides at it and the server refuses one more.
   teacher_ijazahs_max: whole(
+    // The schema admits any whole count; the bound (10) refuses 11 as `out_of_bounds`.
     positiveWhole,
     'count',
     'accounts',
     'Ijazahs a Teacher may hold, at most (count; the add action hides at it and the server refuses one more)',
     10,
+    { max: TEACHER_IJAZAHS_MAX },
   ),
   onboarding_token_ttl_minutes: whole(
     positiveWhole,

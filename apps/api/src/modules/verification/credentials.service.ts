@@ -25,10 +25,9 @@ import type {
   CredentialSummary,
 } from '@ijazah/contracts';
 
-import { z } from 'zod';
-
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
+import { teacherIjazahsMax } from '../../platform/settings/registry.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { LAUNCH_SUBJECT_ID } from '../catalog/index.js';
 import type { CredentialRecord, VerificationStores } from './stores.js';
@@ -42,13 +41,12 @@ export interface CredentialsServiceDependencies {
   readonly now?: () => Date;
 }
 
-/** 002:T209: the cap's setting and its shape (registry: a whole count of 1 and up). */
+/** 002:T209: the cap's setting; its shape is the registry's (a whole count from 1 to 10). */
 export const IJAZAHS_MAX_SETTING = 'teacher_ijazahs_max';
-const ijazahsMax = z.int().min(1);
 
 /** 002:T209: `teacher_ijazahs_max` at the request. */
 export function ijazahsMaxOf(settings: SettingsReader): Promise<number> {
-  return settings.read(IJAZAHS_MAX_SETTING, ijazahsMax);
+  return settings.read(IJAZAHS_MAX_SETTING, teacherIjazahsMax);
 }
 
 const invalidRiwaya = (code: 'required' | 'unknown') =>
