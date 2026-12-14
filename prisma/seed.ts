@@ -365,6 +365,8 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   ['move_request_earliest_lead_hours', 24],
   ['move_requests_per_week', 1],
   ['move_request_enabled', 1],
+  // 003:T138 (R3): the postponement without consent, off.
+  ['postponement_enabled', 0],
 ];
 
 const MFA_SECRET_COLUMN = 'admin_users.mfa_secret_encrypted';

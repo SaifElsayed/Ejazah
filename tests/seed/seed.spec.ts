@@ -262,6 +262,8 @@ const SETTINGS: Record<string, unknown> = {
   move_request_earliest_lead_hours: 24,
   move_requests_per_week: 1,
   move_request_enabled: 1,
+  // 003:T138 (R3): the postponement without consent, off.
+  postponement_enabled: 0,
 };
 
 /** T069: the six limits' keys, and the two windows (the restore window's default moved to 14). */
@@ -487,7 +489,7 @@ describe('the seed (T074)', () => {
     // 002:T194: + otp_resend_wait_seconds (151 + 1). 002:T203: + otp_lockout_minutes (152 + 1).
     // 002:T206: + account_deletion_grace_days (153 + 1). 002:T205 as amended: + terms_notice_days,
     // terms_notice_mail_enabled and terms_notice_mail_daily_cap (154 + 3). 004:T090 (R3): + the move
-    // request's four (157 + 4).
-    expect(counts).toEqual([{ subjects: '5', settings: '161', admins: '1' }]);
+    // request's four (157 + 4). 003:T138 (R3): + postponement_enabled (161 + 1).
+    expect(counts).toEqual([{ subjects: '5', settings: '162', admins: '1' }]);
   });
 });

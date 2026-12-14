@@ -93,6 +93,12 @@ export const publicConfigOutput = z.object({
    * (`feature_off`). Additive (R-API-9).
    */
   moveRequest: z.boolean().optional(),
+  /**
+   * 003:T138 (SRS §3.14, DEC-132): the postponement without consent turned on, `postponement_enabled`
+   * 1, so both phones hide the postpone entry while it is off (the default); the server refuses a new
+   * postponement as well (`feature_off`). Additive (R-API-9).
+   */
+  postponement: z.boolean().optional(),
 });
 
 export type PublicConfig = z.infer<typeof publicConfigOutput>;

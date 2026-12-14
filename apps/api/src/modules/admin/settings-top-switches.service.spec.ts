@@ -76,6 +76,7 @@ const TOP = [
   'terms_notice_mail_enabled',
   // 004:T090 (R3; SRS §3.14, DEC-132): the move request.
   'move_request_enabled',
+  'postponement_enabled',
 ] as const;
 
 async function refusalOf(call: Promise<unknown>): Promise<DomainError> {

@@ -55,7 +55,7 @@ import { RENEWAL_PAY_DAYS_SETTING } from '../modules/booking/index.js';
 import { switchOnOf } from '../modules/catalog/index.js';
 import { chatAttachmentsOn } from '../modules/chat/index.js';
 import { TEACHER_SHARE_SETTING } from '../modules/payments/index.js';
-import { moveRequestOn } from '../modules/sessions/index.js';
+import { moveRequestOn, postponementOn } from '../modules/sessions/index.js';
 import { UPLOAD_MAX_BYTES_SETTING, uploadMaxBytes } from '../platform/guards/upload.middleware.js';
 import { TERMS_VERSION_SETTING } from '../platform/settings/keys.js';
 import { positiveWhole, programmeEnabled } from '../platform/settings/registry.js';
@@ -106,6 +106,7 @@ export const platformRouter = createAppRouter({
       largestUpload,
       chatAttachments,
       moveRequest,
+      postponement,
     ] = await Promise.all([
       settings.read(TERMS_VERSION_SETTING, termsVersion),
       read('confirmationTimeoutSeconds'),
@@ -129,6 +130,8 @@ export const platformRouter = createAppRouter({
       chatAttachmentsOn(settings),
       // 004:T090: the move request turned on.
       moveRequestOn(settings),
+      // 003:T138: the postponement without consent turned on.
+      postponementOn(settings),
     ]);
     const { paymentMode } = ctx.services.publicConfig;
     if (paymentMode === undefined) {
@@ -153,6 +156,7 @@ export const platformRouter = createAppRouter({
       uploadMaxBytes: largestUpload,
       chatAttachments,
       moveRequest,
+      postponement,
     };
   }),
 });

@@ -738,3 +738,4 @@ export {
 // one instant a pending move request ends unanswered (the homes' «مطلوب منك» rows).
 export { moveRequestLapsesAt } from './move-request-deadline.js';
 export { moveRequestOn } from './move-request.js';
+export { postponementOn } from './postponement.service.js';

@@ -525,6 +525,9 @@ export const sessionsPostponeRefusalCause = z.enum([
   // 006:T029 (SRS DEC-118, FR-755): a party's second postponement of the programme's assessment
   // (session 1 or its make-up, not yet held); once per party, never the 4-week interval.
   'assessment_postponed_once',
+  // 003:T138 (R3; SRS DEC-132, FR-418): the postponement without consent turned off
+  // (`postponement_enabled` 0); the assessment's own (FR-755) is not refused by it.
+  'feature_off',
 ]);
 
 export type SessionsPostponeInput = z.infer<typeof sessionsPostponeInput>;

@@ -1443,6 +1443,15 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     1,
     { min: 0, max: PROGRAMME_ENABLED_MAX },
   ),
+  // 003:T138 (R3; SRS §3.14, DEC-132; FR-418): the postponement without consent, a top switch, off.
+  postponement_enabled: whole(
+    programmeEnabled,
+    'count',
+    'sessions',
+    'Postponement without consent turned on (off: the action is hidden and the server refuses a new postponement; those made continue)',
+    0,
+    { min: 0, max: PROGRAMME_ENABLED_MAX },
+  ),
 };
 
 /** Whether `key` is a setting the registry names (and so one the panel may change). */

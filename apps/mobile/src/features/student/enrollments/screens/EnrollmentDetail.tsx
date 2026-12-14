@@ -71,7 +71,7 @@ import {
   PastSession,
   UpcomingSessions,
 } from '../../../shared/enrollment-details';
-import { PostponementLine } from '../../../shared/postponement';
+import { PostponementLine, PostponePanel, usePostponementOn } from '../../../shared/postponement';
 import { useAskForPush } from '../../../shared/push';
 import { StackScreen } from '../../../shared/screen';
 import { useMoveRequestOn } from '../../../shared/sessions';
@@ -127,6 +127,7 @@ export function EnrollmentDetail() {
     orders.retry();
   };
   const zone = me.data?.timezone;
+  const postponementOn = usePostponementOn();
   useAskForPush(read.data !== undefined);
   const header = (
     <NavHeader
@@ -179,6 +180,7 @@ export function EnrollmentDetail() {
         </>
       ) : null}
       <Buttons enrollment={shown} zone={zone} />
+      {postponementOn ? <PostponePanel enrollment={shown} /> : null}
       <UpcomingSessions
         sessions={shown.sessions}
         next={shown.next}

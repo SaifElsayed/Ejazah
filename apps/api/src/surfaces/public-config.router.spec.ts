@@ -57,6 +57,8 @@ const STORED: Readonly<Record<string, unknown>> = {
   chat_attachments_enabled: 0,
   // 004:T090 (R3): on, as seeded.
   move_request_enabled: 1,
+  // 003:T138 (R3): on, not the seed's 0, so the answer can only come from the row.
+  postponement_enabled: 1,
 };
 
 const CHECKOUT_KEYS = [
@@ -150,6 +152,8 @@ describe('platform.publicConfig (T038, FR-145)', () => {
       chatAttachments: false,
       // 004:T090 (R3): the move request, from its switch's row.
       moveRequest: true,
+      // 003:T138 (R3): the postponement without consent, from its switch's row.
+      postponement: true,
     });
   });
 
@@ -390,6 +394,27 @@ describe('platform.publicConfig’s moveRequest (004:T090)', () => {
     for (const value of [undefined, 2, true, '1']) {
       await expect(
         fixture({ move_request_enabled: value }).caller.platform.publicConfig(),
+      ).rejects.toMatchObject({ cause: expect.any(SettingError) });
+    }
+  });
+});
+
+// 003:T138 (R3; SRS §3.14, DEC-132; «off = hide in the app + the server refuses»):
+// `postponement_enabled`, so both phones hide the postpone entry; a missing or invalid row fails closed.
+describe('platform.publicConfig’s postponement (003:T138)', () => {
+  it('answers the switch from its row', async () => {
+    await expect(fixture().caller.platform.publicConfig()).resolves.toMatchObject({
+      postponement: true,
+    });
+    await expect(
+      fixture({ postponement_enabled: 0 }).caller.platform.publicConfig(),
+    ).resolves.toMatchObject({ postponement: false });
+  });
+
+  it('fails closed when it is not stored or is not 0 or 1', async () => {
+    for (const value of [undefined, 2, true, '1']) {
+      await expect(
+        fixture({ postponement_enabled: value }).caller.platform.publicConfig(),
       ).rejects.toMatchObject({ cause: expect.any(SettingError) });
     }
   });

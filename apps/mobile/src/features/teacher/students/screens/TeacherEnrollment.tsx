@@ -67,7 +67,7 @@ import {
   PastSession,
   UpcomingSessions,
 } from '../../../shared/enrollment-details';
-import { PostponementLine } from '../../../shared/postponement';
+import { PostponementLine, PostponePanel, usePostponementOn } from '../../../shared/postponement';
 import { ZoneLines } from '../../../shared/room/components/ZoneLines';
 import { StackScreen } from '../../../shared/screen';
 import { useMoveRequestOn } from '../../../shared/sessions';
@@ -130,6 +130,7 @@ function EnrollmentBody({ enrollment }: { readonly enrollment: TeacherStudentsGe
   const partyName = usePartyName();
   const zone = useMe().data?.timezone ?? enrollment.sessions[0]?.timezone ?? 'UTC';
   const subscribed = enrollment.programme !== undefined && enrollment.status === 'confirmed';
+  const postponementOn = usePostponementOn();
   const progress = enrollmentProgress(
     enrollment.sessions,
     enrollment.summary.sessionCount,
@@ -177,6 +178,7 @@ function EnrollmentBody({ enrollment }: { readonly enrollment: TeacherStudentsGe
       ) : null}
       <RenewalSwitch enrollment={enrollment} />
       <Buttons enrollment={enrollment} zone={zone} subscribed={subscribed} />
+      {postponementOn ? <PostponePanel enrollment={enrollment} /> : null}
       <UpcomingSessions
         sessions={enrollment.sessions}
         next={enrollment.next}

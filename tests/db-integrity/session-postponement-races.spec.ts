@@ -96,6 +96,8 @@ const SEEDED: Record<string, unknown> = {
   postponement_interval_weeks: 4,
   // 004:T090: the move request's notice, lead, week and switch.
   ...MOVE_REQUEST_SEEDED,
+  // 003:T138: the postponement's switch, on for these races (seeded off).
+  postponement_enabled: 1,
 };
 const settings: SettingsReader = { read: async (key, schema) => schema.parse(SEEDED[key]) };
 const log = createLogger({ level: 'fatal' });
@@ -377,5 +379,72 @@ describe('a postponement raced against the evaluation sweep on the same enrollme
     ).settleDue();
     expect(run.settled).toEqual([]);
     expect(await statusOf(session)).toBe('postponed');
+  });
+});
+
+// 003:T138 (R3; SRS DEC-132, FR-418): the postponement without consent behind its switch, read under
+// the postponement's locks. A turn-off committed while a postponement waits on the enrollment's row
+// is read once the row is granted, so the postponement is refused with nothing written; one made
+// while on stands after the turn-off, its sessions postponed and its make-ups owed. The switch here
+// is the spec's reader (`SEEDED`), turned while the postponement is seen waiting: the order is the
+// database's lock, not timing.
+describe('a postponement against its switch turned off (003:T138)', () => {
+  it('waits on the enrollment’s row; the switch turned off meanwhile: refused feature_off, nothing written', async () => {
+    const w = await world(2 * DAY);
+    const [session] = w.sessionIds as [string];
+    const held = await hold(w.enrollmentId);
+    let settled: PromiseSettledResult<unknown>;
+    try {
+      const waiting = postpone(w.enrollmentId, w.teacherId).then(
+        (value) => ({ status: 'fulfilled', value }) as const,
+        (reason: unknown) => ({ status: 'rejected', reason }) as const,
+      );
+      await seenWaiting(1);
+      SEEDED['postponement_enabled'] = 0;
+      await held.release();
+      settled = await waiting;
+    } finally {
+      SEEDED['postponement_enabled'] = 1;
+      await holder.query('ROLLBACK').catch(() => undefined);
+    }
+    expect(refusal(settled)).toEqual({
+      code: 'CONFLICT',
+      details: [{ path: 'cause', code: 'feature_off' }],
+    });
+    expect(await statusOf(session)).toBe('scheduled');
+    const rows = await db.query('SELECT 1 FROM session_postponements WHERE enrollment_id = $1', [
+      w.enrollmentId,
+    ]);
+    expect(rows.rowCount).toBe(0);
+  });
+
+  it('a postponement made while on stands after the turn-off, its make-up still owed', async () => {
+    const w = await world(2 * DAY);
+    const [session] = w.sessionIds as [string];
+    await postpone(w.enrollmentId, w.teacherId);
+    const remedies = async () =>
+      (
+        await db.query<{ status: string }>(
+          'SELECT status::text FROM session_remedies WHERE session_id = $1 ORDER BY id',
+          [session],
+        )
+      ).rows;
+    const owed = await remedies();
+    expect(owed).not.toHaveLength(0);
+    SEEDED['postponement_enabled'] = 0;
+    try {
+      const again = await postpone(w.enrollmentId, w.studentId).then(
+        (value) => ({ status: 'fulfilled', value }) as const,
+        (reason: unknown) => ({ status: 'rejected', reason }) as const,
+      );
+      expect(refusal(again)).toEqual({
+        code: 'CONFLICT',
+        details: [{ path: 'cause', code: 'feature_off' }],
+      });
+    } finally {
+      SEEDED['postponement_enabled'] = 1;
+    }
+    expect(await statusOf(session)).toBe('postponed');
+    expect(await remedies()).toEqual(owed);
   });
 });

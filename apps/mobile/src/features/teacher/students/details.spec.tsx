@@ -392,6 +392,34 @@ describe('TeacherEnrollment: «تغيير الموعد» and the move request (0
   });
 });
 
+describe('TeacherEnrollment: the postponement behind its switch (003:T138)', () => {
+  it('draws no postpone entry while the switch is off, as seeded', async () => {
+    mockApi.api.teacher.students.get.query.mockResolvedValue(enrollment(TEN));
+    await inBothDirections(
+      within(() => <TeacherEnrollment />),
+      async (_rendered, direction) => {
+        expect(await screen.findByText(said(direction, 'chat.thread.title'))).toBeTruthy();
+        await waitFor(() => expect(mockApi.value.client.publicConfig).toHaveBeenCalled());
+        expect(screen.queryByText(said(direction, 'postponement.action'))).toBeNull();
+      },
+    );
+  });
+
+  it('draws today’s entry under the two buttons while the switch is on', async () => {
+    await configWith({ postponement: true });
+    mockApi.api.teacher.students.get.query.mockResolvedValue(enrollment(TEN));
+    await inBothDirections(
+      within(() => <TeacherEnrollment />),
+      async (_rendered, direction) => {
+        expect(await screen.findByText(said(direction, 'postponement.action'))).toBeTruthy();
+        const entry = placeOf(said(direction, 'postponement.action'));
+        expect(placeOf(said(direction, 'common.enrollmentDetails.changeTime'))).toBeLessThan(entry);
+        expect(entry).toBeLessThan(placeOf(said(direction, 'common.enrollmentDetails.upcoming')));
+      },
+    );
+  });
+});
+
 // B2 (the owner's (ب) of 2026-12-13, «عايزين شغل محترم»): the «كل الحلقات» route reads its screen
 // from the feature's entry, as the app's other routes do, never from below it.
 describe('the «كل الحلقات» route (B2)', () => {

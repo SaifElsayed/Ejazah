@@ -68,6 +68,13 @@ describe('each refusal in its own words (FR-POSTPONE-3, FR-POSTPONE-4)', () => {
     });
   });
 
+  // 003:T138 (SRS DEC-132, FR-418): the switch turned off between the screen's read and the send.
+  it('says the postponement is turned off (`feature_off`)', () => {
+    expect(postponementRefusal(conflict('feature_off'))).toEqual({
+      key: 'postponement.refused.featureOff',
+    });
+  });
+
   it('says the enrollment is no longer running (`enrollment_not_confirmed`)', () => {
     expect(postponementRefusal(conflict('enrollment_not_confirmed'))).toEqual({
       key: 'postponement.refused.enrollmentNotConfirmed',
