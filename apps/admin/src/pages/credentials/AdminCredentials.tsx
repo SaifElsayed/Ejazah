@@ -8,6 +8,8 @@
 // الإجازة»). An empty tab, an empty search and a list that could not be read each say so; the
 // filter the board draws beside the search has no content drawn, so it is not built. The panel's
 // «اعتماد» waits for the file beside it to load (T116).
+// 002:T209: each row's riwaya of the list (`listedRiwaya`) in its own column, «لم تُحدَّد بعد» on an
+// old row the administration has not set.
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 
@@ -132,6 +134,7 @@ export function AdminCredentials() {
       <DataTable
         columns={[
           { key: 'teacher', header: t('admin.credentials.columns.teacherSubject') },
+          { key: 'riwaya', header: t('admin.credentials.columns.riwaya') },
           ...(verifiedTab
             ? [{ key: 'verified', header: t('admin.credentials.columns.verifiedOn') }]
             : [
@@ -153,6 +156,12 @@ export function AdminCredentials() {
                 </span>
               </span>
             ),
+            riwaya:
+              row.listedRiwaya === undefined ? (
+                <span className="tone-muted">{t('admin.credentials.panel.listedRiwayaNone')}</span>
+              ) : (
+                <bdi>{locale === 'ar' ? row.listedRiwaya.nameAr : row.listedRiwaya.nameEn}</bdi>
+              ),
             source: (
               <Badge
                 label={t(

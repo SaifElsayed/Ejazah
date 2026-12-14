@@ -1,0 +1,120 @@
+// 002:T209 (Q-A2 (a)): the application's detail shows the tracks the applicant chose, as
+// `applications.get` answers them, in both languages, with the line saying what they decide; an
+// older answer with no tracks still shows the subjects as before.
+import { screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { setLocale, translate, type MessageKey } from '../../i18n';
+import { inBothLocales, mutation, query, renderApp } from '../../test/app-harness';
+
+afterEach(() => setLocale('ar'));
+
+const A = '0193a6f0-0000-7000-8000-00000000000a';
+const QURAN = { id: '0193a6f0-0000-7000-8000-0000000000a1', nameAr: 'حفظ القرآن', nameEn: 'Quran' };
+
+const row = {
+  teacherUserId: A,
+  displayName: 'الشيخ ياسر حمدي',
+  email: 'yasser@example.com',
+  gender: 'male',
+  isMinor: false,
+  subjects: [QURAN],
+  submittedAt: '2026-10-14T09:00:00.000Z',
+  status: 'in_review',
+} as const;
+
+function detailOf(more: Record<string, unknown>) {
+  return {
+    ...row,
+    qualificationSummary: 'إجازة في حفظ القرآن بالسند المتصل.',
+    timezoneCity: 'Africa/Cairo',
+    accountStatus: 'active',
+    identityDocument: {
+      documentId: '0193a6f0-0000-7000-8000-0000000000d0',
+      type: 'national_id',
+      uploadedAt: row.submittedAt,
+    },
+    credentials: [
+      {
+        credentialId: '0193a6f0-0000-7000-8000-0000000000c0',
+        subject: QURAN,
+        status: 'pending',
+        documentId: '0193a6f0-0000-7000-8000-0000000000e0',
+      },
+    ],
+    call: {},
+    history: [],
+    banRestoreWindowDays: 14,
+    ...more,
+  };
+}
+
+function open(detail: Record<string, unknown>) {
+  const api = {
+    applications: {
+      list: query(),
+      get: query(),
+      recordCall: mutation(),
+      approve: mutation(),
+      reject: mutation(),
+      requestInfo: mutation(),
+      ban: mutation(),
+    },
+    home: { summary: query() },
+  };
+  api.applications.list.query.mockResolvedValue({ rows: [row], total: 1, pageSize: 25 });
+  api.applications.get.query.mockResolvedValue(detail);
+  api.home.summary.query.mockResolvedValue({
+    queues: {
+      applications: { open: 1, waitingOnApplicant: 0 },
+      credentials: { open: 0, addedSubjects: 0 },
+    },
+    latestActions: [],
+  });
+  return renderApp({
+    at: `/applications?teacher=${A}`,
+    session: { token: 't', step: 'verified' },
+    api,
+  });
+}
+
+const ar = (key: MessageKey) => translate('ar', key);
+
+async function aside() {
+  return within(
+    await screen.findByRole('complementary', { name: ar('admin.applications.detail.a11y') }),
+  );
+}
+
+describe('the application’s tracks (002:T209)', () => {
+  it('shows both tracks chosen, with the line saying what they decide, in both languages', async () => {
+    await inBothLocales(
+      () => open(detailOf({ tracks: ['ijazah_track', 'recitation'] })),
+      async (t) => {
+        const detail = within(
+          await screen.findByRole('complementary', { name: t('admin.applications.detail.a11y') }),
+        );
+        expect(await detail.findByText(t('admin.applications.detail.tracks'))).toBeTruthy();
+        expect(detail.getByText(t('admin.applications.detail.track.ijazahTrack'))).toBeTruthy();
+        expect(detail.getByText(t('admin.applications.detail.track.recitation'))).toBeTruthy();
+        expect(detail.getByText(t('admin.applications.detail.tracksHint'))).toBeTruthy();
+        // The tracks take the subjects' place.
+        expect(detail.queryByText(t('admin.applications.detail.subjects'))).toBeNull();
+      },
+    );
+  });
+
+  it('shows مسار الحفظ alone when the applicant chose it alone', async () => {
+    open(detailOf({ tracks: ['recitation'] }));
+    const detail = await aside();
+    expect(await detail.findByText(ar('admin.applications.detail.track.recitation'))).toBeTruthy();
+    expect(detail.queryByText(ar('admin.applications.detail.track.ijazahTrack'))).toBeNull();
+  });
+
+  it('shows the subjects as before when the answer carries no tracks', async () => {
+    open(detailOf({}));
+    const detail = await aside();
+    expect(await detail.findByText(ar('admin.applications.detail.subjects'))).toBeTruthy();
+    expect(detail.queryByText(ar('admin.applications.detail.tracks'))).toBeNull();
+  });
+});

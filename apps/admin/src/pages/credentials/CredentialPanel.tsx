@@ -10,6 +10,8 @@
 // T174 (SRS DEC-97): under the panel, the credential's decision history, oldest first: each decision
 // and correction in words, its note or reason, the name and the chain before and after a correction,
 // who and when. The audit log holds none of that text; this is where it is read.
+// 002:T209: the credential's riwaya of the list (`listedRiwaya`), with the line saying what it
+// decides, or that an old row has none set yet.
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
@@ -172,6 +174,26 @@ function CredentialHistory({ history }: { readonly history: readonly HistoryRow[
           })}
         </ol>
       )}
+    </section>
+  );
+}
+
+/** 002:T209: the riwaya of the list the credential names, or that none is set yet. */
+function ListedRiwaya({ detail }: { readonly detail: CredentialDetail }) {
+  const t = useT();
+  const locale = useLocale();
+  const listed = detail.listedRiwaya;
+  return (
+    <section className="section">
+      <h2 className="group-label">{t('admin.credentials.panel.listedRiwaya')}</h2>
+      {listed === undefined ? (
+        <p className="text-callout tone-muted">{t('admin.credentials.panel.listedRiwayaUnset')}</p>
+      ) : (
+        <p className="text-callout text-medium">
+          <bdi>{locale === 'ar' ? listed.nameAr : listed.nameEn}</bdi>
+        </p>
+      )}
+      <p className="text-caption tone-muted">{t('admin.credentials.panel.listedRiwayaHint')}</p>
     </section>
   );
 }
@@ -369,6 +391,7 @@ function Transcription({
             ? { note: t('admin.credentials.panel.correctFooter') }
             : {})}
       >
+        <ListedRiwaya detail={detail} />
         {editing ? (
           <>
             <Field

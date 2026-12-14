@@ -13,6 +13,8 @@
 // R1a (002:T174, DEC-97): the decision history, each decision's note kept after a later one
 // overwrites the application's note (`DecisionHistory`).
 // 002:T153: what the applicant and the administrators typed is `UserText`.
+// 002:T209 (Q-A2 (a)): the tracks the applicant chose, as `applications.get` answers them, in the
+// subjects' place, with the line saying the ijazah track waits on an approved ijazah.
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
@@ -53,6 +55,12 @@ const CREDENTIAL_TEXT: Readonly<
   needs_document: 'admin.status.credential.anotherFileNeeded',
   approved: 'admin.status.credential.verified',
   rejected: 'admin.status.credential.rejected',
+};
+
+/** 002:T209: each track the applicant chose, by its name. */
+const TRACK_TEXT: Readonly<Record<NonNullable<ApplicationDetail['tracks']>[number], MessageKey>> = {
+  ijazah_track: 'admin.applications.detail.track.ijazahTrack',
+  recitation: 'admin.applications.detail.track.recitation',
 };
 
 const CREDENTIAL_TONE = {
@@ -377,13 +385,29 @@ function Detail({ detail }: { readonly detail: ApplicationDetail }) {
 
         <CallRecord detail={detail} editable={allowed.recordCall} />
 
+        {/* 002:T209 (Q-A2 (a)): the tracks the applicant chose, in the subjects' place; an older
+            answer with none shows the subjects as before. */}
         <section className="section">
-          <h2 className="group-label">{t('admin.applications.detail.subjects')}</h2>
-          <div className="row wrap gap-2">
-            {detail.subjects.map((subject) => (
-              <Badge key={subject.id} label={subjectName(subject)} tone="neutral" />
-            ))}
-          </div>
+          {detail.tracks === undefined ? (
+            <>
+              <h2 className="group-label">{t('admin.applications.detail.subjects')}</h2>
+              <div className="row wrap gap-2">
+                {detail.subjects.map((subject) => (
+                  <Badge key={subject.id} label={subjectName(subject)} tone="neutral" />
+                ))}
+              </div>
+            </>
+          ) : (
+            <>
+              <h2 className="group-label">{t('admin.applications.detail.tracks')}</h2>
+              <div className="row wrap gap-2">
+                {detail.tracks.map((track) => (
+                  <Badge key={track} label={t(TRACK_TEXT[track])} tone="accent" />
+                ))}
+              </div>
+              <p className="text-caption tone-muted">{t('admin.applications.detail.tracksHint')}</p>
+            </>
+          )}
           <p className="text-callout">
             <UserText>{detail.qualificationSummary}</UserText>
           </p>

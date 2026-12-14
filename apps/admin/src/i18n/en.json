@@ -107,6 +107,12 @@
         "suitable": "Suitable",
         "unsuitable": "Unsuitable",
         "liftBan": "Lift the ban",
+        "tracks": "Tracks and qualification",
+        "tracksHint": "The tracks the applicant chose. The teacher appears on the ijazah track only once at least one of his ijazahs is approved.",
+        "track": {
+          "ijazahTrack": "Ijazah track",
+          "recitation": "Recitation track"
+        },
         "history": {
           "title": "Decision history",
           "empty": "No decision on the application yet.",
@@ -784,6 +790,7 @@
         "verifiedAndDocument": "Verified ijazahs and document"
       },
       "columns": {
+        "riwaya": "Riwaya",
         "source": "Source",
         "submitted": "Submitted",
         "teacherSubject": "Teacher and subject",
@@ -851,6 +858,10 @@
         "generationWas": "Was in generation {n}: {name}",
         "holderName": "Holder's name as in the file",
         "holderNameHint": "Copied verbatim from the ijazah file, and printed on every ijazah the teacher grants.",
+        "listedRiwaya": "Riwaya from the list",
+        "listedRiwayaHint": "The riwaya the teacher chose from the riwayat list; his ijazah and its packages are shown to students by it. An ijazah with no riwaya from the list is not approved.",
+        "listedRiwayaNone": "Not set yet",
+        "listedRiwayaUnset": "No riwaya from the list is set for this ijazah yet.",
         "holderRow": "{teacher} · holder",
         "metaAdded": "Added subject · uploaded {date} · ",
         "metaAtApplication": "At application · uploaded {date} · ",
