@@ -21,8 +21,8 @@
 // name and the time left, the warning in the last `room_end_warning_minutes` (`RoomTopBar`); the
 // flip beside «⋯» while the camera is on; «⋯» with the problem report (005:T021's sheet). The
 // counterparty centred, the own video a small corner tile only while the camera is on, a tap
-// swapping the two (`RoomStage`). Five buttons (`RoomBar`); the chat opens over the room through
-// the role's `onOpenChat`, the room staying joined beneath it. The states drawn in the new look: the
+// swapping the two (`RoomStage`). Five buttons (`RoomBar`); the chat opens over the room, the room
+// staying joined beneath it. The states drawn in the new look: the
 // connection being rejoined, the camera not allowed (with «فتح الإعدادات»), joined from another
 // device, failed to connect, the ended screen. The waiting line names the counterparty's role by the
 // viewer's gender (Q2 (أ)); the platform is same-gender, so it is the counterparty's too.
@@ -30,13 +30,17 @@
 // The owner's answers to lane C: a weak connection said from the SDK's connection quality, the camera
 // untouched (Q-C1 (a)); the audio route under «⋯» (Q-C2 (a), `audio-route.ts`); once the room has
 // ended, it is left (the audio stopped) and the role's past screen of the session replaces it (Q-C4
-// (a), `onEnded`).
+// (a), `onEnded`). Q-C3 (b): the chat's thread (`ChatPanel`, exported from the chat's
+// `ChatScreen.tsx`) in a sheet over the mounted room, in place of the role's chat route pushed over
+// it: no navigation, the room joined beneath; a block's lines as the chat draws them (R3 T094). Its
+// composer is drawn: the room opens only for a session the server lets join, and the server refuses
+// a send all the same (`CHAT_CLOSED`).
 import type { SessionsGetOutput } from '@ijazah/contracts';
 import { router, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Linking, View } from 'react-native';
 
-import { Banner, Button, Dialog, Icon, Spinner, Text } from '../../../../design/primitives';
+import { Banner, Button, Dialog, Icon, Sheet, Spinner, Text } from '../../../../design/primitives';
 import { ThemeProvider, useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
@@ -44,6 +48,7 @@ import { useMe } from '../../../../lib/account';
 import { genericErrorKey } from '../../../../lib/error-message';
 import { avatarNameOf, type PartyRole, usePartyName } from '../../../../lib/party';
 import { initialsOf } from '../../account';
+import { ChatPanel } from '../../chat';
 import { ReportSheet } from '../../reports';
 import { useRoomEndWarning, useSessionRead } from '../api';
 import { RoomBar } from '../components/RoomBar';
@@ -54,6 +59,9 @@ import { useAudioRoute } from '../audio-route';
 import { useRemaining } from '../remaining';
 import { type RoomControls, useRoom } from '../use-room';
 
+/** Q-C3 (b): the share of the screen the chat's sheet takes, the video still seen above it. */
+const CHAT_SHEET = 0.6;
+
 /** The route's `id`, or '' when the link carries none. */
 function useSessionParam(): string {
   const params = useLocalSearchParams<{ id: string }>();
@@ -62,19 +70,16 @@ function useSessionParam(): string {
 
 export function RoomScreen({
   counterpartyRole,
-  onOpenChat,
   onEnded,
 }: {
   /** Whose stand-in a deleted counterparty takes: the student meets a teacher, and the reverse. */
   readonly counterpartyRole: PartyRole;
-  /** 004:T093: the role's chat of the session's enrollment, opened over the room. */
-  readonly onOpenChat: (enrollmentId: string) => void;
   /** 004:T093 (Q-C4 (a)): the role's past screen of the session, in place of the ended room. */
   readonly onEnded: (ended: EndedSession) => void;
 }) {
   return (
     <ThemeProvider scheme="dark">
-      <Room counterpartyRole={counterpartyRole} onOpenChat={onOpenChat} onEnded={onEnded} />
+      <Room counterpartyRole={counterpartyRole} onEnded={onEnded} />
     </ThemeProvider>
   );
 }
@@ -87,11 +92,9 @@ export interface EndedSession {
 
 function Room({
   counterpartyRole,
-  onOpenChat,
   onEnded,
 }: {
   readonly counterpartyRole: PartyRole;
-  readonly onOpenChat: (enrollmentId: string) => void;
   readonly onEnded: (ended: EndedSession) => void;
 }) {
   const t = useT();
@@ -112,6 +115,8 @@ function Room({
         };
   const name = party === undefined ? '' : partyName(party, counterpartyRole);
   const [reporting, setReporting] = useState(false);
+  // Q-C3 (b): the chat's sheet over the room.
+  const [chatting, setChatting] = useState(false);
   const leaving = useRef(false);
   const [left, setLeft] = useState(false);
   // The system's back waits for the room to be left, then goes on (follow-up (a)).
@@ -164,7 +169,7 @@ function Room({
         name={name}
         avatar={party === undefined ? '' : initialsOf(avatarNameOf(party))}
         waitingLine={waitingLine}
-        onChat={session === undefined ? undefined : () => onOpenChat(session.enrollmentId)}
+        onChat={session === undefined ? undefined : () => setChatting(true)}
         onLeave={() => leave()}
       />
       <Dialog
@@ -177,6 +182,17 @@ function Room({
       >
         {t('session.room.screenShare.warning')}
       </Dialog>
+      {/* Q-C3 (b): the chat's thread over the video; the room stays mounted and joined beneath. */}
+      {session === undefined || !chatting ? null : (
+        <Sheet
+          open
+          onClose={() => setChatting(false)}
+          title={t('chat.thread.title')}
+          snapPoints={[CHAT_SHEET]}
+        >
+          <ChatPanel enrollmentId={session.enrollmentId} counterpart={name} writable />
+        </Sheet>
+      )}
       {/* 005:T021, E1 (a) (FR-611): the same report as the pre-session screen's, under «⋯». */}
       {session === undefined || !reporting ? null : (
         <ReportSheet

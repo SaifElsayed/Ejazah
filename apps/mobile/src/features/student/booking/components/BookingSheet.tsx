@@ -81,6 +81,7 @@ import { errorCodeOf, errorDetailsOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { useFormatters, weekdayIn } from '../../../../lib/formatters';
 import { useSubjectName } from '../../../../lib/subjects';
+import { zonesShown } from '../../../shared/room/components/ZoneLines';
 import { NotLoaded } from '../../../shared/states';
 import { quotedOf } from '../../checkout/api';
 import { usePublicConfig } from '../../checkout/outcome-api';
@@ -259,8 +260,10 @@ function Booking({
   const picked = (choice?.slotIds ?? []).filter((slotId) => !taken.includes(slotId)).slice(0, cap);
   const chosen = picked.flatMap((slotId) => slots.filter((slot) => slot.slotId === slotId));
   const complete = chosen.length > 0;
-  const otherZone =
-    studentZone === undefined || studentZone === teacherZone ? undefined : studentZone;
+  // 003:T136 (32): the student's zone under a slot only when it gives another local time at the
+  // slot's first session, by ZoneLines' rule (`zonesShown`).
+  const otherZone = (startsAt: string): string | undefined =>
+    studentZone === undefined ? undefined : zonesShown(startsAt, teacherZone, studentZone)[1];
   const freeOpen = programme && !again && allowance?.state === 'available';
   // 006:T030: the free booking's (or the booking again's) key, drawn on its first send for the choice and kept for it, so a
   // retry after a lost answer is one booking and another slot is a new one.
@@ -510,7 +513,7 @@ function Booking({
                   key={slot.slotId}
                   label={label(slot)}
                   startsAt={slot.firstSession.startsAt}
-                  otherZone={otherZone}
+                  otherZone={otherZone(slot.firstSession.startsAt)}
                   state={
                     taken.includes(slot.slotId)
                       ? 'taken'
@@ -690,8 +693,9 @@ function PreferenceLines({
 }
 
 /**
- * One slot: as the teacher set it, and under it, when the student lives in another zone, the day
- * and time its first session falls on there. A taken slot is drawn booked and cannot be pressed.
+ * One slot: as the teacher set it, and under it, when the student's zone gives another local time
+ * at its first session (003:T136 (32): `otherZone` is then the student's), the day and time that
+ * session falls on there. A taken slot is drawn booked and cannot be pressed.
  */
 function SlotChoice({
   label,

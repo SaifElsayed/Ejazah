@@ -102,18 +102,21 @@ describe('Room (FR-433)', () => {
     });
   });
 
-  // 004:T093 (FR-517): the chat opens over the room, the role's own chat of the session's enrollment.
-  it('opens the chat of the session’s enrollment over the room', async () => {
+  // 004:T093 (FR-517; Q-C3 (b), rule d): the chat of the session's enrollment opens in a sheet over the
+  // room (`features/shared/room/room.spec.tsx`), no route pushed.
+  it('opens the chat of the session’s enrollment in a sheet over the room', async () => {
+    const list = jest.fn(async (_input: unknown) => ({ messages: [] }));
+    Object.assign(mockApi.api, { chat: { list: { query: list } } });
     await inBothAppearances(ui, async (direction) => {
       const locale = direction === 'rtl' ? 'ar' : 'en';
       await fireEvent.press(
         await screen.findByRole('button', { name: translate(locale, 'session.room.a11y.chat') }),
       );
+      expect(await screen.findByText(translate(locale, 'chat.empty.title'))).toBeTruthy();
+      expect(screen.getByText(translate(locale, 'chat.thread.title'))).toBeTruthy();
     });
-    expect(router.push).toHaveBeenLastCalledWith({
-      pathname: '/(student)/enrollments/[id]/chat',
-      params: { id: ENROLLMENT_ID },
-    });
+    expect(list).toHaveBeenCalledWith({ enrollmentId: ENROLLMENT_ID });
+    expect(router.push).not.toHaveBeenCalled();
   });
 
   it('joins the session the route names, waiting for a deleted counterparty by the stand-in', async () => {

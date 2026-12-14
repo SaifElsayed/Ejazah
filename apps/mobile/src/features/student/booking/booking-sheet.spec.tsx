@@ -195,6 +195,53 @@ describe('BookingSheet (FR-350, FR-386)', () => {
     });
   });
 
+  // 003:T136 part (32) (FR-393 as amended; notes item 32): the student's line under a slot follows
+  // ZoneLines' rule (`zonesShown`): only when the student's zone gives another local time at the
+  // slot's first session. Cairo and Riyadh in July (Egypt's summer time, both UTC+3): none; in
+  // December (Cairo UTC+2, Riyadh UTC+3): the line.
+  describe('the student’s zone line by the local time (003:T136 (32))', () => {
+    /** Thursday 20:00 in Cairo, first in July (17:00Z, UTC+3): 20:00 in Riyadh too. */
+    const julyThursday = {
+      slotId: '0193a6f0-0000-7000-8000-0000000000e7',
+      dayOfWeek: 4,
+      startTimeLocal: '20:00',
+      durationMinutes: 45,
+      firstSession: { localDate: '2026-07-16', startsAt: '2026-07-16T17:00:00.000Z' },
+      lastSession: { localDate: '2026-09-03', startsAt: '2026-09-03T17:00:00.000Z' },
+    } as const;
+    /** Saturday 18:00 in Cairo, first in December (16:00Z, UTC+2): 19:00 in Riyadh (UTC+3). */
+    const decemberSaturday = {
+      slotId: '0193a6f0-0000-7000-8000-0000000000e8',
+      dayOfWeek: 6,
+      startTimeLocal: '18:00',
+      durationMinutes: 45,
+      firstSession: { localDate: '2026-12-19', startsAt: '2026-12-19T16:00:00.000Z' },
+      lastSession: { localDate: '2027-02-06', startsAt: '2027-02-06T16:00:00.000Z' },
+    } as const;
+
+    beforeEach(() => {
+      mockApi.api.booking.slots.query.mockResolvedValue({
+        teacherTimezone: TEACHER_ZONE,
+        slots: [julyThursday, decemberSaturday],
+      });
+      queries.setQueryData(ME_QUERY_KEY, me(RIYADH));
+    });
+
+    it('draws no second line for a Riyadh student when July gives Cairo the same time', async () => {
+      await inBothDirections(sheet, async (_rendered, direction) => {
+        expect(await screen.findByText(slotLabel(direction, julyThursday))).toBeTruthy();
+        expect(screen.queryByText(inZone(direction, julyThursday, RIYADH))).toBeNull();
+      });
+    });
+
+    it('draws the second line for a Riyadh student when December gives another time', async () => {
+      await inBothDirections(sheet, async (_rendered, direction) => {
+        expect(await screen.findByText(slotLabel(direction, decemberSaturday))).toBeTruthy();
+        expect(screen.getByText(inZone(direction, decemberSaturday, RIYADH))).toBeTruthy();
+      });
+    });
+  });
+
   it('shows the chosen slot’s first and last session dates and enables continue', async () => {
     await inBothDirections(sheet, async (_rendered, direction) => {
       await fireEvent.press(await screen.findByText(slotLabel(direction, thursday)));

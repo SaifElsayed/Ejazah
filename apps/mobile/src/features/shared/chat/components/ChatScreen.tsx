@@ -27,6 +27,10 @@
 // the person's own block stands, their line «حظرت هذه المحادثة، فلا تصلك رسائل منها.» and «إلغاء
 // الحظر» in place of the composer; while the other's stands, only the neutral line «لا يمكن إرسال رسائل
 // في هذه المحادثة الآن.», never a word of the block. The server refuses a message all the same.
+//
+// 004:T093 (Q-C3 (b), the owner's answer of 2026-12-14): the thread is also drawn outside its screen,
+// in the room's sheet over the video (`ChatPanel`): the same thread, held by the sheet in place of
+// the screen's header and frame. The chat's own screen is unchanged.
 import type { ChatMessage, EnrollmentStatus } from '@ijazah/contracts';
 import { router } from 'expo-router';
 import { type ReactNode, useState } from 'react';
@@ -91,6 +95,7 @@ export function ChatScreen({
   report,
 }: ChatScreenProps) {
   const t = useT();
+  const { color } = useTheme();
   const me = useMe();
   const zone = me.data?.timezone;
   // R3 T094: the thread hands in «حظر», drawn beside «إبلاغ».
@@ -131,30 +136,84 @@ export function ChatScreen({
   }
   return (
     <ChatThread
-      headerWith={headerWith}
       enrollmentId={enrollmentId}
       writable={chatWritable(status)}
       counterpart={counterpart ?? ''}
       zone={zone}
+      panel={false}
+      frame={(blockEntry, content, loaded) =>
+        loaded ? (
+          // T114's frame (features/shared/screen): padding on Android too, under edge-to-edge.
+          <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: color.bg }}>
+            {headerWith(blockEntry)}
+            {content}
+          </KeyboardAvoidingView>
+        ) : (
+          <StackScreen header={headerWith(blockEntry)}>{content}</StackScreen>
+        )
+      }
+    />
+  );
+}
+
+export interface ChatPanelProps {
+  readonly enrollmentId: string;
+  /** The counterparty's name, as the block's confirmation names them. */
+  readonly counterpart: string;
+  /** Whether the composer is drawn: the enrollment is confirmed (`chatWritable`). */
+  readonly writable: boolean;
+}
+
+/**
+ * 004:T093 (Q-C3 (b), the owner's answer of 2026-12-14): the thread alone, for a sheet over the room's
+ * video. The same thread as the screen's: its messages, its composer, and a block's lines as R3 T094
+ * draws them (the blocker's line and «إلغاء الحظر», the other side's neutral line); «حظر» at its
+ * head while a block can be made. No header and no back: the sheet holding it has its title and
+ * its close.
+ */
+export function ChatPanel({ enrollmentId, counterpart, writable }: ChatPanelProps) {
+  const me = useMe();
+  const zone = me.data?.timezone;
+  if (zone === undefined) {
+    return <NotLoaded failed={me.isError} error={me.error} onRetry={() => void me.refetch()} />;
+  }
+  return (
+    <ChatThread
+      enrollmentId={enrollmentId}
+      writable={writable}
+      counterpart={counterpart}
+      zone={zone}
+      panel
+      frame={(blockEntry, content) => (
+        <View style={{ flexShrink: 1, gap: tokens.space['2'] }}>
+          {blockEntry === undefined ? null : (
+            <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}>{blockEntry}</View>
+          )}
+          {content}
+        </View>
+      )}
     />
   );
 }
 
 function ChatThread({
-  headerWith,
+  frame,
+  panel,
   enrollmentId,
   writable,
   counterpart,
   zone,
 }: {
-  readonly headerWith: (blockEntry?: ReactNode) => ReactNode;
+  /** What holds the thread: the screen's header and frame, or the room's sheet (`ChatPanel`). */
+  readonly frame: (blockEntry: ReactNode, content: ReactNode, loaded: boolean) => ReactNode;
+  /** Drawn in a sheet, which pads its own sides and sizes itself to what it holds. */
+  readonly panel: boolean;
   readonly enrollmentId: string;
   readonly writable: boolean;
   readonly counterpart: string;
   readonly zone: string;
 }) {
   const t = useT();
-  const { color } = useTheme();
   const pages = useChatPages(enrollmentId);
   const opener = useOpenAttachment();
   const blocker = useChatBlock(enrollmentId);
@@ -162,7 +221,7 @@ function ChatThread({
   const block = async () => {
     if (await blocker.block()) setConfirming(false);
   };
-  const header = headerWith(
+  const blockEntry =
     writable && pages.loaded && pages.blockEnabled ? (
       <IconButton
         key="block"
@@ -170,21 +229,21 @@ function ChatThread({
         accessibilityLabel={t('chat.block.action')}
         onPress={() => setConfirming(true)}
       />
-    ) : undefined,
-  );
+    ) : undefined;
   if (!pages.loaded) {
-    return (
-      <StackScreen header={header}>
-        <NotLoaded failed={pages.failed} error={pages.error} onRetry={pages.retry} />
-      </StackScreen>
+    return frame(
+      blockEntry,
+      <NotLoaded failed={pages.failed} error={pages.error} onRetry={pages.retry} />,
+      false,
     );
   }
-  return (
-    // T114's frame (features/shared/screen): padding on Android too, under edge-to-edge.
-    <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: color.bg }}>
-      {header}
+  const fill = panel ? { flexShrink: 1 } : { flex: 1 };
+  const gutter = panel ? 0 : tokens.layout.gutter;
+  return frame(
+    blockEntry,
+    <>
       {pages.messages.length === 0 ? (
-        <View style={{ flex: 1, justifyContent: 'center' }}>
+        <View style={{ ...fill, justifyContent: 'center' }}>
           <EmptyState
             icon={{ name: 'message-square' }}
             title={t('chat.empty.title')}
@@ -207,7 +266,7 @@ function ChatThread({
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{
             gap: tokens.space['3'],
-            paddingHorizontal: tokens.layout.gutter,
+            paddingHorizontal: gutter,
             paddingVertical: tokens.space['4'],
           }}
         />
@@ -215,7 +274,7 @@ function ChatThread({
       <View
         style={{
           gap: tokens.space['2'],
-          paddingHorizontal: tokens.layout.gutter,
+          paddingHorizontal: gutter,
           paddingVertical: tokens.space['3'],
         }}
       >
@@ -269,7 +328,8 @@ function ChatThread({
           />
         </View>
       </Sheet>
-    </KeyboardAvoidingView>
+    </>,
+    true,
   );
 }
 

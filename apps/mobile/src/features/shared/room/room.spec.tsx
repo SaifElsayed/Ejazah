@@ -68,13 +68,15 @@ let mockApi = roomApi();
 jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
 
 const mockBack = jest.fn();
+/** 004:T093 (Q-C3 (b)): any route the room pushes; the chat opens in a sheet over it, so none. */
+const mockPush = jest.fn();
 /** What the screen last asked of the navigator's removal prevention: the system's back (T019 (a)). */
 let mockPreventRemove: {
   readonly prevent: boolean;
   readonly callback?: (blocked: { data: { action: unknown }; repeat: () => void }) => void;
 } = { prevent: false };
 jest.mock('expo-router', () => ({
-  router: { back: () => mockBack(), push: jest.fn() },
+  router: { back: () => mockBack(), push: (route: unknown) => mockPush(route) },
   useLocalSearchParams: () => ({ id: '0193a6f0-0000-7000-8000-0000000000c1' }),
   usePreventRemove: (
     prevent: boolean,
@@ -109,13 +111,11 @@ const press = async (direction: Direction, key: MessageKey) =>
 const me = { userId: '0193a6f0-0000-7000-8000-000000000002', timezone: CAIRO } as MeOutput;
 
 let queries: QueryClient;
-/** 004:T093: the role's chat, opened over the room. */
-const openChat = jest.fn<(enrollmentId: string) => void>();
 /** 004:T093 (Q-C4 (a)): the role's past-session screen, opened once the room has ended. */
 const openEnded = jest.fn<(ended: { enrollmentId: string; sessionId: string }) => void>();
 const ui = (): ReactElement => (
   <QueryClientProvider client={queries}>
-    <RoomScreen counterpartyRole="teacher" onOpenChat={openChat} onEnded={openEnded} />
+    <RoomScreen counterpartyRole="teacher" onEnded={openEnded} />
   </QueryClientProvider>
 );
 
@@ -189,7 +189,7 @@ beforeEach(() => {
   mockApi.sessions.get.query.mockResolvedValue(session());
   mockApi.sessions.join.mutate.mockResolvedValue(grant());
   mockBack.mockReset();
-  openChat.mockReset();
+  mockPush.mockReset();
   openEnded.mockReset();
   startAudio.mockClear();
   stopAudio.mockClear();
@@ -1613,13 +1613,80 @@ describe('RoomScreen: the new look (004:T093, FR-517)', () => {
     expect(join()).toHaveBeenCalledTimes(1);
   });
 
-  it('opens the chat over the room, the room staying joined', async () => {
-    await renderIn('rtl', ui());
-    await screen.findByText(waiting('rtl'));
-    await press('rtl', 'session.room.a11y.chat');
-    expect(openChat).toHaveBeenCalledWith(ENROLLMENT_ID);
-    expect(room().disconnect).not.toHaveBeenCalled();
-    expect(mockBack).not.toHaveBeenCalled();
+  // Q-C3 (b) (the owner, 2026-12-14): the chat's thread (lane E's, exported from `ChatScreen.tsx`) in
+  // a sheet over the room: the room stays mounted and joined beneath it, no route is pushed, and
+  // closing the sheet leaves the room as it was. The thread is the chat's own: its messages, its
+  // composer, and a block's lines as lane E drew them (R3 T094, FR-518).
+  describe('the chat in a sheet over the room (Q-C3 (b))', () => {
+    const MESSAGE = 'نبدأ التسميع من الآية 12.';
+    const chatList = jest.fn<(input: unknown) => Promise<unknown>>();
+    const withChat = (answer: object) => {
+      chatList.mockReset();
+      chatList.mockResolvedValue({
+        messages: [
+          {
+            messageId: '0193a6f0-0000-7000-8000-0000000000f1',
+            mine: false,
+            body: MESSAGE,
+            sentAt: '2026-11-11T15:59:00.000Z',
+            purged: false,
+          },
+        ],
+        ...answer,
+      });
+      Object.assign(mockApi.api, {
+        chat: {
+          list: { query: chatList },
+          send: { mutate: jest.fn() },
+          attachmentLink: { query: jest.fn() },
+          block: { mutate: jest.fn() },
+          unblock: { mutate: jest.fn() },
+        },
+      });
+    };
+
+    for (const direction of ['rtl', 'ltr'] as const) {
+      it(`opens the thread in a sheet over the joined room, pushing no route (${direction})`, async () => {
+        withChat({ blockEnabled: true });
+        await renderIn(direction, ui());
+        await screen.findByText(waiting(direction));
+        await press(direction, 'session.room.a11y.chat');
+        await advance(0);
+        expect(await screen.findByText(MESSAGE)).toBeTruthy();
+        expect(chatList).toHaveBeenCalledWith({ enrollmentId: ENROLLMENT_ID });
+        expect(screen.getByText(said(direction, 'chat.thread.title'))).toBeTruthy();
+        expect(screen.getByLabelText(said(direction, 'chat.message'))).toBeTruthy();
+        expect(
+          screen.getByRole('button', { name: said(direction, 'chat.block.action') }),
+        ).toBeTruthy();
+        // The room is still there beneath the sheet, joined; nothing navigated.
+        expect(screen.getByText(waiting(direction))).toBeTruthy();
+        expect(mockPush).not.toHaveBeenCalled();
+        expect(mockBack).not.toHaveBeenCalled();
+        expect(room().disconnect).not.toHaveBeenCalled();
+        await fireEvent.press(
+          screen.getByRole('button', { name: said(direction, 'common.a11y.close') }),
+        );
+        expect(screen.queryByText(MESSAGE)).toBeNull();
+        expect(screen.getByText(waiting(direction))).toBeTruthy();
+        expect(room().disconnect).not.toHaveBeenCalled();
+      });
+
+      it(`keeps the blocked side neutral in the sheet: the line, no composer, no «حظر» (${direction})`, async () => {
+        withChat({ block: { byMe: false }, blockEnabled: false });
+        await renderIn(direction, ui());
+        await screen.findByText(waiting(direction));
+        await press(direction, 'session.room.a11y.chat');
+        await advance(0);
+        expect(await screen.findByText(said(direction, 'chat.block.unavailable'))).toBeTruthy();
+        expect(screen.queryByLabelText(said(direction, 'chat.message'))).toBeNull();
+        expect(
+          screen.queryByRole('button', { name: said(direction, 'chat.block.action') }),
+        ).toBeNull();
+        expect(screen.queryByText(said(direction, 'chat.block.byMe'))).toBeNull();
+        expect(mockPush).not.toHaveBeenCalled();
+      });
+    }
   });
 
   it('opens the problem report from «⋯»', async () => {
