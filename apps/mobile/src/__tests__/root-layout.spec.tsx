@@ -212,6 +212,10 @@ beforeEach(() => {
   mockApi.account.me.query.mockReturnValue(new Promise(() => undefined));
   // The homes and tabs read their lists (T050, T051); empty, they draw their empty states.
   mockApi.enrollments.list.query.mockResolvedValue({ items: [] });
+  // 003:T137 (R3, rule d): the student's home reads `enrollments.home`; none enrolled draws the
+  // first-time home («كيف تبدأ»), whose available teachers are none here.
+  mockApi.enrollments.home.query.mockResolvedValue({ enrolled: false, required: [], upcoming: [] });
+  mockApi.discovery.available.query.mockResolvedValue({ teachers: [] });
   mockApi.teacher.students.list.query.mockResolvedValue({ items: [] });
   mockApi.teacher.today.query.mockResolvedValue({
     localDate: '2026-11-04',
@@ -380,9 +384,11 @@ describe('the root layout', () => {
   });
 
   it("lands a student on the student's tabs, with the bar", async () => {
+    // 003:T137 (R3, rule d): the new home draws once the account is read.
+    mockApi.account.me.query.mockResolvedValue(account('student_home'));
     setSession({ kind: 'signed-in', landing: 'student_home' });
     await renderRouter(routes, { initialUrl: '/(auth)/welcome' });
-    expect(await screen.findByText('اختر معلمًا وباقة تناسبك')).toBeTruthy();
+    expect(await screen.findByText('كيف تبدأ')).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'الرئيسية' }).props['accessibilityState']).toMatchObject(
       {
         selected: true,
@@ -449,7 +455,7 @@ describe('the root layout', () => {
     signOutProviders.mockClear();
     setSession({ kind: 'signed-in', landing: 'teacher_home' });
     await renderRouter(routes, { initialUrl: '/(teacher)/(tabs)' });
-    expect(await screen.findByText('لا حلقات في هذا اليوم')).toBeTruthy();
+    expect(await screen.findByText(/لا حلقات اليوم/)).toBeTruthy();
     await act(async () => mockClientOptions.onSignedOut?.());
     expect(await screen.findByText('welcome')).toBeTruthy();
     await waitFor(() => expect(signOutProviders).toHaveBeenCalledTimes(1));
@@ -458,7 +464,7 @@ describe('the root layout', () => {
   it('moves the person when the session changes', async () => {
     setSession({ kind: 'signed-in', landing: 'teacher_home' });
     await renderRouter(routes, { initialUrl: '/(teacher)/(tabs)' });
-    expect(await screen.findByText('لا حلقات في هذا اليوم')).toBeTruthy();
+    expect(await screen.findByText(/لا حلقات اليوم/)).toBeTruthy();
     await act(async () => setSession({ kind: 'signed-out' }));
     expect(await screen.findByText('welcome')).toBeTruthy();
   });
@@ -578,8 +584,10 @@ describe('the root layout', () => {
       await renderRouter(routes, { initialUrl: '/(student)/(tabs)' });
       expect(await screen.findByText('restricted')).toBeTruthy();
       expect(mockApi.live.events.subscribe).not.toHaveBeenCalled();
+      // 003:T137 (R3, rule d): the new home draws once the account is read.
+      mockApi.account.me.query.mockResolvedValue(account('student_home'));
       await act(async () => setSession({ kind: 'signed-in', landing: 'student_home' }));
-      expect(await screen.findByText('اختر معلمًا وباقة تناسبك')).toBeTruthy();
+      expect(await screen.findByText('كيف تبدأ')).toBeTruthy();
       // As in the case above, a layout mounted again closes its stream first: one is open.
       expect(mockApi.live.events.subscribe).toHaveBeenCalled();
       expect(openStreams()).toBe(1);
@@ -589,9 +597,11 @@ describe('the root layout', () => {
   });
 
   async function liveChannelOpensAndCloses() {
+    // 003:T137 (R3, rule d): the new home draws once the account is read.
+    mockApi.account.me.query.mockResolvedValue(account('student_home'));
     setSession({ kind: 'signed-in', landing: 'student_home' });
     await renderRouter(routes, { initialUrl: '/(auth)/welcome' });
-    expect(await screen.findByText('اختر معلمًا وباقة تناسبك')).toBeTruthy();
+    expect(await screen.findByText('كيف تبدأ')).toBeTruthy();
     // A layout mounted again closes its stream first: one stream is open at a time.
     expect(openStreams()).toBe(1);
     const opens = mockApi.live.events.subscribe.mock.calls.length;
@@ -629,7 +639,7 @@ describe('the root layout', () => {
     );
     setSession({ kind: 'restoring' });
     await renderRouter(routes, { initialUrl: '/(auth)/welcome' });
-    expect(await screen.findByText('اختر معلمًا وباقة تناسبك')).toBeTruthy();
+    expect(await screen.findByText('كيف تبدأ')).toBeTruthy();
     expect(mockApi.account.reportDeviceTimezone.mutate).not.toHaveBeenCalled();
   });
 
@@ -1061,12 +1071,14 @@ describe('a build below the floor (R3 T184)', () => {
   });
 
   it('draws the update screen in place of the routes, the tabs among them, once a call is refused', async () => {
+    // 003:T137 (R3, rule d): the new home draws once the account is read.
+    mockApi.account.me.query.mockResolvedValue(account('student_home'));
     setSession({ kind: 'signed-in', landing: 'student_home' });
     await renderRouter(routes, { initialUrl: '/(auth)/welcome' });
-    expect(await screen.findByText('اختر معلمًا وباقة تناسبك')).toBeTruthy();
+    expect(await screen.findByText('كيف تبدأ')).toBeTruthy();
     await act(async () => mockClientOptions.onUpdateRequired?.());
     expect(await screen.findByText(ar('common.update.body'))).toBeTruthy();
-    expect(screen.queryByText('اختر معلمًا وباقة تناسبك')).toBeNull();
+    expect(screen.queryByText('كيف تبدأ')).toBeNull();
     expect(screen.queryAllByRole('tab')).toHaveLength(0);
   });
 
@@ -1108,7 +1120,7 @@ describe('the landing of a deletion’s grace (R1 T206)', () => {
     translate('ar', 'account.deletionPending.title', {
       date: formatFullDate(ERASES_AT, 'Africa/Cairo', 'ar'),
     });
-  const HOME = 'اختر معلمًا وباقة تناسبك';
+  const HOME = 'كيف تبدأ';
 
   it('lands on the date, «إلغاء الحذف» and «تسجيل الخروج», and nothing else is reachable', async () => {
     mockApi.account.me.query.mockResolvedValue(account('student_home', pendingDeletion));
@@ -1231,7 +1243,7 @@ describe('the landing of a deletion’s grace (R1 T206)', () => {
 // R1 T205 as amended (SRS FR-AUTH-11, DEC-143): a version of the Terms to accept is a notice over what
 // is open, never a landing: the home stays drawn and reachable behind it, and no call waits on it.
 describe('the notice of updated Terms (R1 T205)', () => {
-  const HOME = 'اختر معلمًا وباقة تناسبك';
+  const HOME = 'كيف تبدأ';
   const termsToAccept = {
     pending: { termsToAccept: { version: '2026-12', effectiveOn: '2026-12-27T10:00:00.000Z' } },
   };
