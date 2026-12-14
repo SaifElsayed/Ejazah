@@ -1151,6 +1151,17 @@ export async function studentHomeOf(
   };
 }
 
+/** 003:T139 RED STUB. */
+export async function teacherHomeOf(
+  tx: Transaction,
+  store: EnrollmentListsStore,
+  teacherUserId: string,
+  clock: HomeClock,
+  windowDays: WindowDays,
+): Promise<TeacherTodayOutput> {
+  return teacherTodayOf(tx, store, teacherUserId, clock.now, windowDays);
+}
+
 /** The lists' services over the process's client: each call one read transaction (this file's head). */
 export interface EnrollmentListServices {
   /** 003:T137: `enrollments.home`, the student's home (FR-390, FR-415, FR-416). */

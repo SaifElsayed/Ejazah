@@ -10,6 +10,9 @@ import { describe, expect, it } from 'vitest';
 
 import { DISCOVERY_QUERY_MAX_LENGTH } from './discovery.js';
 import {
+  TODAY_NEXT_SESSIONS,
+  teacherHomeRow,
+  teacherHomeRowKind,
   teacherStudentItem,
   teacherStudentsGetInput,
   teacherStudentsGetOutput,
@@ -266,5 +269,93 @@ describe('003:T140: a session’s attended time on the teacher’s detail (FR-39
     const attended = { ...session, status: 'done', attendedSeconds: 2700 };
     const detail = { ...item, sessions: [attended], ijazahRequest: null };
     expect(teacherStudentsGetOutput.parse(detail).sessions[0]?.attendedSeconds).toBe(2700);
+  });
+});
+
+// 003:T139 (SRS DEC-134; FR-391, FR-415 as amended and new): «اليوم» gains «مطلوب منك», the hero
+// with its join period, and on a day with no session the next session and exactly 3 more; each
+// optional, so an older server's answer still parses (R-API-9).
+describe('003:T139: «اليوم»’s rows, hero and next sessions', () => {
+  const today = {
+    enrollmentId: ids.enrollment,
+    student: item.student,
+    summary,
+    ...session,
+  } as const;
+  const day = { localDate: '2026-11-08', timezone: 'Africa/Cairo', sessions: [today] } as const;
+  const DUE = '2026-11-09T09:00:00.000Z';
+  const rows = [
+    {
+      kind: 'write_offer',
+      enrollmentId: ids.enrollment,
+      student: item.student,
+      summary,
+      dueAt: DUE,
+    },
+    {
+      kind: 'answer_move',
+      enrollmentId: ids.enrollment,
+      student: item.student,
+      summary,
+      session,
+      dueAt: DUE,
+    },
+    {
+      kind: 'answer_time_change',
+      enrollmentId: ids.enrollment,
+      student: item.student,
+      summary,
+      dueAt: DUE,
+    },
+  ] as const;
+  const join = { opensAt: '2026-11-08T14:58:00.000Z', closesAt: '2026-11-08T15:45:00.000Z' };
+
+  it('parses a day with its rows and its hero', () => {
+    const answer = { ...day, required: rows, hero: { ...today, join } };
+    expect(teacherTodayOutput.parse(answer)).toEqual(answer);
+  });
+
+  it('parses an empty day with the next session and exactly 3 more, refusing a 4th', () => {
+    const later = (n: number) => ({
+      ...today,
+      sessionId: `0199d0a0-0000-7000-8000-00000000${n}d00`,
+    });
+    const answer = {
+      ...day,
+      sessions: [],
+      required: [],
+      next: today,
+      upcoming: [1, 2, 3].map(later),
+    };
+    expect(teacherTodayOutput.parse(answer)).toEqual(answer);
+    expect(TODAY_NEXT_SESSIONS).toBe(3);
+    expect(
+      teacherTodayOutput.safeParse({ ...answer, upcoming: [1, 2, 3, 4].map(later) }).success,
+    ).toBe(false);
+  });
+
+  it('still parses an older server’s day, with none of them (R-API-9)', () => {
+    expect(teacherTodayOutput.parse(day)).toEqual(day);
+  });
+
+  it('names the three things that wait on the teacher, and no other', () => {
+    expect(teacherHomeRowKind.options).toEqual([
+      'answer_move',
+      'answer_time_change',
+      'write_offer',
+    ]);
+    expect(teacherHomeRow.safeParse({ ...rows[0], kind: 'pay_offer' }).success).toBe(false);
+    const { dueAt: _dueAt, ...noDeadline } = rows[0];
+    expect(teacherHomeRow.safeParse(noDeadline).success).toBe(false);
+  });
+
+  it('strips what R-HONEST-4 keeps from the teacher, from a row’s student', () => {
+    expect(
+      teacherHomeRow.parse({
+        ...rows[1],
+        ...forbidden,
+        student: { ...item.student, ...forbidden },
+      }),
+    ).toEqual(rows[1]);
   });
 });

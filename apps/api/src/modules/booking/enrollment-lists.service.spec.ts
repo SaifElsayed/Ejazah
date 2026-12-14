@@ -50,6 +50,7 @@ import {
   studentEnrollmentOf,
   studentEnrollmentsOf,
   teacherStudentOf,
+  teacherHomeOf,
   teacherStudentsOf,
   teacherTodayOf,
 } from './enrollment-lists.service.js';
@@ -893,7 +894,10 @@ describe('the lists’ instant is the database’s clock on the read’s transac
     await lists.students(TEACHER, { tab: 'active' });
     await lists.student(TEACHER, { enrollmentId: E1 });
     await lists.today(TEACHER);
-    expect(asked.pending.map(({ at }) => at)).toEqual(Array(5).fill(AT_END.toISOString()));
+    // 003:T139: `today` reads the pending requests of its day and of the teacher's enrollments, both
+    // at the one instant it read.
+    expect(new Set(asked.pending.map(({ at }) => at))).toEqual(new Set([AT_END.toISOString()]));
+    expect(asked.pending.length).toBeGreaterThanOrEqual(5);
     expect(clocked).toEqual(Array(5).fill(tx));
   });
 
@@ -924,6 +928,10 @@ describe('the lists’ instant is the database’s clock on the read’s transac
       store,
     });
     const home = await lists.home(STUDENT);
+    expect(asked).toContain('early_join_lead_minutes');
+    // 003:T139: the teacher's hero reads the same lead.
+    asked.length = 0;
+    await lists.today(TEACHER);
     expect(asked).toContain('early_join_lead_minutes');
     expect(home.hero?.join).toEqual({
       opensAt: '2099-01-01T09:50:00.000Z',
@@ -1958,5 +1966,216 @@ describe('003:T137: the student’s home (FR-390, FR-415, FR-416)', () => {
     expect(moveRequestAnswerBy({ startsAt: at('2026-11-11T00:00:00Z') })).toEqual(
       at('2026-11-11T00:00:00Z'),
     );
+  });
+});
+
+// 003:T139 (SRS DEC-134; FR-391, FR-415 as amended and new; the notes items 16, 17, 50ح, 55): the
+// teacher's «اليوم» over the same reads as the day (`teacherTodayOf`) and the students' tab
+// (`contextOf` over `activeOfTeacher`):
+//   - «مطلوب منك»: a student's move request, a student's weekly-time change and the offer to write
+//     after the assessment (`awaiting_offer` with its deadline), the nearest deadline first; a passed
+//     deadline is no row, the teacher's own request is none, a paused enrollment has none;
+//   - the hero: the session of the day under way or the nearest, with its join period;
+//   - a day with no session: the next session of all, and exactly the 3 after it.
+describe('003:T139: the teacher’s «اليوم» (FR-391, FR-415)', () => {
+  const CLOCK = { now: NOW, joinLeadMinutes: 15 };
+  const hoursFromNow = (hours: number) => new Date(addMinutes(NOW, hours * 60));
+  const NAMES = { [STUDENT]: 'يوسف علي', [OTHER_STUDENT]: 'زياد حسن' };
+  // The day, Cairo's 10 November: one done, one under way at NOW (11:30 to 12:30), six later.
+  const EARLY = session(1, '2026-11-10T06:00:00Z', 'done');
+  const UNDER_WAY = session(2, '2026-11-10T11:30:00Z');
+  const LATER = [13, 14, 15, 16, 17, 18].map((hour, index) =>
+    session(3 + index, `2026-11-10T${hour}:00:00Z`),
+  );
+  const DAY = [EARLY, UNDER_WAY, ...LATER];
+  const dayOf = (sessions: readonly EnrollmentSessionRow[]): DaySession[] =>
+    sessions.map((one) => ({ enrollmentId: E1, ...one }));
+  // Ahead on other days, for the empty day.
+  const AHEAD = ['2026-11-12T12:00:00Z', '2026-11-13T12:00:00Z', '2026-11-14T12:00:00Z'];
+  const E2_AHEAD = [session(1, '2026-11-11T12:00:00Z'), session(2, '2026-11-15T12:00:00Z')];
+
+  it('answers every session of the day, the hero the one under way, with its join period', async () => {
+    const { store } = storeOf({
+      active: [row(E1)],
+      sessions: { [E1]: DAY },
+      day: dayOf(DAY),
+      names: NAMES,
+    });
+    const today = await teacherHomeOf(tx, store, TEACHER, CLOCK, WINDOWS);
+    expect(today.sessions).toHaveLength(8);
+    expect(today.hero).toMatchObject({
+      sessionId: UNDER_WAY.id,
+      enrollmentId: E1,
+      student: studentOf(STUDENT, 'يوسف علي'),
+      join: { opensAt: '2026-11-10T11:15:00.000Z', closesAt: '2026-11-10T12:30:00.000Z' },
+    });
+    expect(today.next).toBeUndefined();
+    expect(today.upcoming).toEqual([]);
+  });
+
+  it('turns the hero to the next of the day once one ends, and answers none when the day is over', async () => {
+    const { store } = storeOf({ active: [row(E1)], sessions: { [E1]: DAY }, day: dayOf(DAY) });
+    const after = await teacherHomeOf(
+      tx,
+      store,
+      TEACHER,
+      { ...CLOCK, now: new Date('2026-11-10T12:31:00Z') },
+      WINDOWS,
+    );
+    expect(after.hero?.sessionId).toBe(LATER[0]?.id);
+    const over = await teacherHomeOf(
+      tx,
+      store,
+      TEACHER,
+      { ...CLOCK, now: new Date('2026-11-10T19:30:00Z') },
+      WINDOWS,
+    );
+    expect(over.hero).toBeUndefined();
+    expect(over.next).toBeUndefined();
+  });
+
+  it('on a day with no session: the next session of all enrollments and exactly the 3 after it', async () => {
+    const { store } = storeOf({
+      active: [row(E1), row(E2, { studentUserId: OTHER_STUDENT })],
+      sessions: {
+        [E1]: [EARLY, ...AHEAD.map((at, index) => session(3 + index, at))],
+        [E2]: E2_AHEAD,
+      },
+      day: [],
+      names: NAMES,
+    });
+    const today = await teacherHomeOf(tx, store, TEACHER, CLOCK, WINDOWS);
+    expect(today.sessions).toEqual([]);
+    expect(today.hero).toBeUndefined();
+    expect(today.next).toMatchObject({
+      enrollmentId: E2,
+      startsAt: '2026-11-11T12:00:00.000Z',
+      student: studentOf(OTHER_STUDENT, 'زياد حسن'),
+    });
+    expect(today.upcoming?.map(({ startsAt }) => startsAt)).toEqual([
+      '2026-11-12T12:00:00.000Z',
+      '2026-11-13T12:00:00.000Z',
+      '2026-11-14T12:00:00.000Z',
+    ]);
+  });
+
+  describe('«مطلوب منك»', () => {
+    const MOVED = session(3, '2026-11-17T12:00:00Z');
+    const OWN = session(4, '2026-11-24T12:00:00Z');
+    const OTHERS_MOVE = session(1, '2026-11-12T12:00:00Z');
+
+    it('answers a student’s move, a student’s time change and the offer to write, by the nearest deadline', async () => {
+      const { store, asked } = storeOf({
+        active: [row(E1), row(E2, { studentUserId: OTHER_STUDENT, snapshotTrack: 'ijazah_track' })],
+        sessions: { [E1]: [MOVED, OWN], [E2]: [OTHERS_MOVE] },
+        day: [],
+        names: NAMES,
+        pending: [MOVED.id, OWN.id],
+        requesters: { [MOVED.id]: STUDENT, [OWN.id]: TEACHER },
+        homeProgrammes: {
+          [E2]: {
+            state: 'awaiting_offer',
+            payByAt: null,
+            offerDueAt: hoursFromNow(10),
+            assessmentKind: 'paid',
+          },
+        },
+        timeRequests: [
+          { id: 'r1', enrollmentId: E1, answerDueAt: hoursFromNow(30), sentBy: 'student' },
+          { id: 'r2', enrollmentId: E2, answerDueAt: hoursFromNow(5), sentBy: 'teacher' },
+        ],
+      });
+      const today = await teacherHomeOf(tx, store, TEACHER, CLOCK, WINDOWS);
+      expect(
+        today.required?.map(({ kind, enrollmentId, dueAt, session }) => [
+          kind,
+          enrollmentId,
+          dueAt,
+          session?.sessionId,
+        ]),
+      ).toEqual([
+        ['write_offer', E2, hoursFromNow(10).toISOString(), undefined],
+        ['answer_time_change', E1, hoursFromNow(30).toISOString(), undefined],
+        ['answer_move', E1, moveRequestAnswerBy(MOVED).toISOString(), MOVED.id],
+      ]);
+      expect(today.required?.[0]?.student).toEqual(studentOf(OTHER_STUDENT, 'زياد حسن'));
+      expect(today.required?.[0]?.summary).toMatchObject({ track: 'ijazah_track' });
+      expect(asked.timeRequests).toEqual([{ enrollmentIds: [E1, E2], sentBy: 'student' }]);
+    });
+
+    it('answers no row whose deadline has passed, and no offer row before its deadline is set', async () => {
+      const { store } = storeOf({
+        active: [row(E1), row(E2, { studentUserId: OTHER_STUDENT })],
+        sessions: { [E1]: [], [E2]: [] },
+        day: [],
+        homeProgrammes: {
+          [E1]: {
+            state: 'awaiting_offer',
+            payByAt: null,
+            offerDueAt: hoursFromNow(-1),
+            assessmentKind: 'paid',
+          },
+          [E2]: {
+            state: 'awaiting_offer',
+            payByAt: null,
+            offerDueAt: null,
+            assessmentKind: 'paid',
+          },
+        },
+        timeRequests: [
+          { id: 'r1', enrollmentId: E1, answerDueAt: hoursFromNow(-2), sentBy: 'student' },
+        ],
+      });
+      expect((await teacherHomeOf(tx, store, TEACHER, CLOCK, WINDOWS)).required).toEqual([]);
+    });
+
+    it('answers no offer row once the offer is sent or the programme runs', async () => {
+      const { store } = storeOf({
+        active: [row(E1), row(E2, { studentUserId: OTHER_STUDENT })],
+        sessions: { [E1]: [], [E2]: [] },
+        day: [],
+        homeProgrammes: {
+          [E1]: {
+            state: 'offered',
+            payByAt: hoursFromNow(24),
+            offerDueAt: hoursFromNow(10),
+            assessmentKind: 'paid',
+          },
+          [E2]: {
+            state: 'active',
+            payByAt: null,
+            offerDueAt: hoursFromNow(10),
+            assessmentKind: 'paid',
+          },
+        },
+      });
+      expect((await teacherHomeOf(tx, store, TEACHER, CLOCK, WINDOWS)).required).toEqual([]);
+    });
+
+    it('answers nothing of a paused enrollment (004:T074)', async () => {
+      const { store } = storeOf({
+        active: [row(E1)],
+        sessions: { [E1]: [MOVED] },
+        day: [],
+        pending: [MOVED.id],
+        requesters: { [MOVED.id]: STUDENT },
+        cases: {
+          [E1]: [
+            {
+              caseId: '0199d0a0-0000-7000-8000-0000000000f1',
+              reason: 'teacher_suspended',
+              status: 'open',
+              createdAt: new Date('2026-11-05T12:00:00Z'),
+            },
+          ],
+        },
+        timeRequests: [
+          { id: 'r1', enrollmentId: E1, answerDueAt: hoursFromNow(30), sentBy: 'student' },
+        ],
+      });
+      const today = await teacherHomeOf(tx, store, TEACHER, CLOCK, WINDOWS);
+      expect(today.required).toEqual([]);
+      expect(today.next).toBeUndefined();
+    });
   });
 });

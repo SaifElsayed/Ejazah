@@ -85,11 +85,21 @@ export const teacherTodaySession = listedSession.extend({
   summary: enrollmentTerms,
 });
 
+// 003:T139 RED STUB: «اليوم»'s additions, refusing everything until written.
+export const TODAY_NEXT_SESSIONS = 0;
+export const teacherHomeRowKind = z.enum(['stub']);
+export const teacherHomeRow = z.never();
+export const teacherTodayHero = z.never();
+
 /** The teacher's local day in the teacher's zone, and its sessions by start (`TeacherHome`). */
 export const teacherTodayOutput = z.object({
   localDate: calendarDate,
   timezone: timeZone,
   sessions: z.array(teacherTodaySession),
+  required: z.array(teacherHomeRow).optional(),
+  hero: teacherTodayHero.optional(),
+  next: teacherTodaySession.optional(),
+  upcoming: z.array(teacherTodaySession).max(TODAY_NEXT_SESSIONS).optional(),
 });
 
 export type TeacherStudentsListInput = z.infer<typeof teacherStudentsListInput>;
@@ -99,3 +109,6 @@ export type TeacherStudentsGetInput = z.infer<typeof teacherStudentsGetInput>;
 export type TeacherStudentsGetOutput = z.infer<typeof teacherStudentsGetOutput>;
 export type TeacherTodaySession = z.infer<typeof teacherTodaySession>;
 export type TeacherTodayOutput = z.infer<typeof teacherTodayOutput>;
+export type TeacherHomeRowKind = z.infer<typeof teacherHomeRowKind>;
+export type TeacherHomeRow = z.infer<typeof teacherHomeRow>;
+export type TeacherTodayHero = z.infer<typeof teacherTodayHero>;
