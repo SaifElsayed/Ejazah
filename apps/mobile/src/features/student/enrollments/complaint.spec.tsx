@@ -343,5 +343,11 @@ describe('EnrollmentDetail: the decided complaint (R3 T095)', () => {
       'الشكوى من غياب المعلمة',
     );
     expect(said('rtl', 'student.complaint.raise', RAISE)).toBe('الشكوى من غياب الشيخ');
+    // The owner's E11 (2026-12-14): the English names neither word, in both branches.
+    for (const gender of ['male', 'female']) {
+      expect(said('ltr', 'student.complaint.raise', { gender })).toBe(
+        "Report the teacher's absence",
+      );
+    }
   });
 });

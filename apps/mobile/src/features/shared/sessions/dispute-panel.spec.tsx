@@ -246,3 +246,25 @@ describe('DisputePanel: the ruling and the administration’s note (R3 T095)', (
     });
   });
 });
+
+// The owner's E9 (ج) of 2026-12-14: a ruling on a party's standing (`party_*`) is served with its note
+// and no outcome, so the raiser reads the closed state and the note, never «قُبل» or «لم يُقبل».
+describe('DisputePanel: a ruling on a party’s standing (R3 T095, E9 (ج))', () => {
+  it('tells the raiser the closed state and the note, and neither accepted nor not accepted', async () => {
+    const NOTE = 'أوقفت الإدارة حساب الطرف الآخر';
+    answering(
+      disputable({
+        canRaiseDispute: false,
+        dispute: { status: 'resolved', raisedByMe: true, closesAt: CLOSES, note: NOTE },
+      }),
+    );
+    await inBothDirections(ui, (_rendered, direction) => {
+      expect(screen.getByText(said(direction, 'session.dispute.state.resolved'))).toBeTruthy();
+      expect(
+        screen.getByText(said(direction, 'session.dispute.note', { note: NOTE })),
+      ).toBeTruthy();
+      expect(screen.queryByText(said(direction, 'session.dispute.state.accepted'))).toBeNull();
+      expect(screen.queryByText(said(direction, 'session.dispute.state.notAccepted'))).toBeNull();
+    });
+  });
+});

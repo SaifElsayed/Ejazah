@@ -18,7 +18,7 @@
 //   the dispute is closed, `outcome` and `note`, the same to both parties, none while it is open.
 //   `upheld` and a dismissal are `not_accepted`; `re_marked`, `no_show_recorded` and
 //   `compensation_ordered` `accepted`; a ruling on a party's standing (`party_*`) names no outcome,
-//   since no row records the party it named (lane E's Q-E9), and still serves the note.
+//   since no row records the party it named (the owner's E9 (ج), 2026-12-14), and still serves the note.
 //
 // Read for any number of sessions in one call (`ofSessions`): the window once, the database's clock
 // once, and the latest disputes of all of them through moderation's entry in one read (R-API-6), so

@@ -1417,7 +1417,7 @@
         "tooLong": "The reason is too long."
       },
       "open": "Your complaint is under review",
-      "raise": "{gender, select, female {Complain of the teacher's absence} other {Complain of the sheikh's absence}}",
+      "raise": "{gender, select, female {Report the teacher's absence} other {Report the teacher's absence}}",
       "refused": {
         "open": "You already have an open complaint on this enrollment, under review.",
         "rateLimited": "You have sent too many complaints in a short time. Wait a little and try again.",
