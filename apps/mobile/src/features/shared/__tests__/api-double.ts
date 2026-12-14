@@ -99,6 +99,8 @@ export function fakeProcedures() {
     enrollments: {
       list: { query: procedure() },
       get: { query: procedure() },
+      // 003:T137: the student's home.
+      home: { query: procedure() },
     },
     // 006:T019 (B-P4 lane a): the programme. `get` answers NOT_FOUND, the server's answer for an
     // enrollment that is not a programme, unless a case plants one.

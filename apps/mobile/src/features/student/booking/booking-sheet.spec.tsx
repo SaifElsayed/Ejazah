@@ -14,7 +14,7 @@ import type { BookingSlotsOutput, DiscoveryTeacherPackage, MeOutput } from '@ija
 import { cityOf } from '@ijazah/time/cities';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react-native';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 
 import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
@@ -106,6 +106,8 @@ const localeOf = (direction: Direction) => (direction === 'rtl' ? 'ar' : 'en');
 const said = (direction: Direction, key: MessageKey, values?: MessageValues) =>
   translate(localeOf(direction), key, values);
 const ar = (key: MessageKey, values?: MessageValues) => translate('ar', key, values);
+/** 003:T137 Q2 (أ): the lines naming the teacher follow the student's gender, a woman here. */
+const FEMALE = { gender: 'female' } as const;
 
 type Slot = BookingSlotsOutput['slots'][number];
 
@@ -628,7 +630,9 @@ describe('BookingSheet by days (003:T141)', () => {
 
   it('on «احجز مجددًا»: nothing to pay now in the summary, and its one line in the scroll', async () => {
     await inBothDirections(sheetOf(againItem), async (_rendered, direction) => {
-      expect(await screen.findByText(said(direction, 'student.booking.againLine'))).toBeTruthy();
+      expect(
+        await screen.findByText(said(direction, 'student.booking.againLine', FEMALE)),
+      ).toBeTruthy();
       await fireEvent.press(screen.getByText(timeOf(direction, thursday)));
       expect(
         screen.getByText(
@@ -637,7 +641,7 @@ describe('BookingSheet by days (003:T141)', () => {
           }),
         ),
       ).toBeTruthy();
-      expect(screen.queryByText(said(direction, 'student.booking.offerAfter'))).toBeNull();
+      expect(screen.queryByText(said(direction, 'student.booking.offerAfter', FEMALE))).toBeNull();
     });
   });
 
@@ -661,10 +665,36 @@ describe('BookingSheet by days (003:T141)', () => {
         within(preference).queryByText(said(direction, 'weeklyTimes.booking.held')),
       ).toBeNull();
       expect(
-        within(preference).getByText(said(direction, 'student.booking.offerAfter')),
+        within(preference).getByText(said(direction, 'student.booking.offerAfter', FEMALE)),
       ).toBeTruthy();
-      expect(screen.queryByText(said(direction, 'student.booking.againLine'))).toBeNull();
+      expect(screen.queryByText(said(direction, 'student.booking.againLine', FEMALE))).toBeNull();
     });
+  });
+
+  // 003:T137 Q2 (أ): «المعلمة» for a female student, «الشيخ» for a male one, on both lines.
+  it('names the teacher by the student’s gender: «المعلمة» for her, «الشيخ» for him', async () => {
+    await renderIn('rtl', sheetOf(programmeItem)());
+    await fireEvent.press(await screen.findByText(timeOf('rtl', thursday)));
+    const forHer = ar('student.booking.offerAfter', { gender: 'female' });
+    expect(forHer).toContain('المعلمة');
+    expect(screen.getByText(forHer)).toBeTruthy();
+    await cleanup();
+    await renderIn('rtl', sheetOf(againItem)());
+    const againForHer = ar('student.booking.againLine', { gender: 'female' });
+    expect(againForHer).toContain('المعلمة');
+    expect(await screen.findByText(againForHer)).toBeTruthy();
+    await cleanup();
+    queries.setQueryData(ME_QUERY_KEY, { ...me(TEACHER_ZONE), gender: 'male' });
+    await renderIn('rtl', sheetOf(programmeItem)());
+    await fireEvent.press(await screen.findByText(timeOf('rtl', thursday)));
+    const forHim = ar('student.booking.offerAfter', { gender: 'male' });
+    expect(forHim).toContain('الشيخ');
+    expect(screen.getByText(forHim)).toBeTruthy();
+    await cleanup();
+    await renderIn('rtl', sheetOf(againItem)());
+    const againForHim = ar('student.booking.againLine', { gender: 'male' });
+    expect(againForHim).toContain('الشيخ');
+    expect(await screen.findByText(againForHim)).toBeTruthy();
   });
 
   it('opens the checkout as the paid assessment’s on a programme package', async () => {

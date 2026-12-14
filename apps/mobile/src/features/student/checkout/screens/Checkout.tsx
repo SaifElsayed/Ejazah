@@ -32,6 +32,7 @@ import {
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
+import { useMe } from '../../../../lib/account';
 import { errorCodeOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { formatPounds } from '../../../../lib/formatters';
@@ -109,6 +110,8 @@ function OpenCheckout({
 }) {
   const t = useT();
   const locale = useLocale();
+  // 003:T137 Q2 (أ): the assessment line names the teacher by the student's own gender.
+  const gender = useMe().data?.gender ?? 'male';
   const seconds = useSecondsLeft(hold.payBy);
   const pay = usePay(hold.holdId);
   const [refused, setRefused] = useState<'changed' | 'expired' | ErrorMessage | null>(null);
@@ -171,7 +174,7 @@ function OpenCheckout({
       <View style={{ gap: tokens.space['2'] }}>
         {assessment ? (
           <Text variant="caption" tone="muted">
-            {t('student.checkout.note.assessment')}
+            {t('student.checkout.note.assessment', { gender })}
           </Text>
         ) : null}
         <Text variant="caption" tone="muted">

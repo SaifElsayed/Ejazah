@@ -1,19 +1,22 @@
-// T050 (FR-390, FR-393, FR-383, FR-384; screens.md §3): the student's home. `Main` draws the next
-// session, the earliest of the active enrollments the server orders by next session, in the
-// student's zone and the teacher's, with the active enrollments under it; with no active enrollment
-// it is `StudentHomeEmpty`; with no connection, `MainOffline`: the cached home under the offline
-// banner with the time it was last read. It decides only on an answer read since it opened (the
-// owner's decision of 2026-11-04), and reads a Confirming enrollment on FR-383's schedule.
+// 003:T137 (SRS DEC-134; FR-390, FR-415, FR-416 as amended and new; the notes items 15–18, 47, 53,
+// 54; Q2 (أ)): the student's home reads `enrollments.home`. From the top: the greeting by name and
+// the date; «مطلوب منك», at most 3 rows and «عرض الكل (n)» opening them all, hidden when empty; the
+// hero, the one nearest session, «حلقتك اليوم» on its day and «حلقتك القادمة» before, «الحلقة N من
+// M» from T140's count, opening the session, and at join time «دخول الحلقة»; «مواعيدك القادمة», the
+// next 3, hidden when none. With no enrollment the first-time home (`StudentHomeEmpty`). It decides
+// only on an answer read since it opened (the owner's decision of 2026-11-04); with no connection,
+// the cached home under the offline banner with the time it was read (`MainOffline`).
 import type {
-  EnrollmentsListOutput,
+  EnrollmentsHomeOutput,
   ListedSession,
   MeOutput,
-  StudentEnrollmentItem,
+  StudentHomeHero,
+  StudentHomeRow,
+  StudentHomeSession,
 } from '@ijazah/contracts';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { cityOf } from '@ijazah/time/cities';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, screen } from '@testing-library/react-native';
+import { cleanup, fireEvent, screen } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 import { Text } from 'react-native';
 
@@ -21,9 +24,9 @@ import { inBothDirections, renderIn } from '../../../design/primitives/__tests__
 import { type Locale, type MessageKey, type MessageValues, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import { formatTime, formatWeekdayDate } from '../../../lib/formatters';
-import { apiError, CHECKOUT_POLLING, fakeApi } from '../../shared/__tests__/api-double';
-import { ACTIVE_ENROLLMENTS_QUERY_KEY } from '../enrollments/api';
-import { Main } from './index';
+import { apiError, fakeApi } from '../../shared/__tests__/api-double';
+import { STUDENT_HOME_QUERY_KEY } from './api';
+import { Main, StudentHomeEmpty } from './index';
 
 let mockApi = fakeApi();
 jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
@@ -39,14 +42,16 @@ jest.mock('expo-router', () => ({
 
 type Direction = 'rtl' | 'ltr';
 
-const ENROLLMENT_ID = '0193a6f0-0000-7000-8000-0000000000e1';
+const E1 = '0193a6f0-0000-7000-8000-0000000000e1';
+const E2 = '0193a6f0-0000-7000-8000-0000000000e2';
 const TEACHER_ID = '0193a6f0-0000-7000-8000-0000000000d1';
 const QURAN = { id: '0193a6f0-0000-7000-8000-0000000000a1', nameAr: 'حفظ القرآن', nameEn: 'Quran' };
 const TEACHER = 'الشيخ أحمد المصري';
 const TEACHER_ZONE = 'Africa/Cairo';
 const STUDENT_ZONE = 'Asia/Riyadh';
+const sessionId = (n: number) => `0193a6f0-0000-7000-8000-${String(n).padStart(12, '0')}`;
 
-const me: MeOutput = {
+const female: MeOutput = {
   userId: '0193a6f0-0000-7000-8000-000000000001',
   role: 'student',
   displayName: 'أمل حسن',
@@ -60,56 +65,107 @@ const me: MeOutput = {
   accountStatus: 'active',
   landing: 'student_home',
 };
+const male: MeOutput = { ...female, displayName: 'يوسف أحمد', gender: 'male' };
 
-const next: ListedSession = {
-  sessionId: '0193a6f0-0000-7000-8000-000000000503',
-  sequenceNumber: 3,
-  localDate: '2026-11-26',
+const teacher = {
+  teacherId: TEACHER_ID,
+  displayName: TEACHER,
+  displayNameOrNull: TEACHER,
+  deleted: false,
+};
+const summary = {
+  subject: QURAN,
+  track: 'ijazah_track' as const,
+  sessionCount: 8,
+  sessionDurationMinutes: 45 as const,
+};
+
+/** A scheduled session starting at `startsAt` and ending at `endsAt`. */
+const sessionOf = (n: number, startsAt: string, endsAt: string): ListedSession => ({
+  sessionId: sessionId(n),
+  sequenceNumber: n,
+  localDate: startsAt.slice(0, 10),
   startTimeLocal: '20:00',
   timezone: TEACHER_ZONE,
-  startsAt: '2026-11-26T18:00:00Z',
-  endsAt: '2026-11-26T18:45:00Z',
+  startsAt,
+  endsAt,
   status: 'scheduled',
   pendingCancellation: false,
   disputed: false,
+});
+const homeSession = (session: ListedSession, enrollmentId: string = E1): StudentHomeSession => ({
+  ...session,
+  enrollmentId,
+  teacher,
+  summary,
+});
+
+const HERO_START = '2026-11-26T18:00:00Z';
+const HERO_END = '2026-11-26T18:45:00Z';
+const heroSession = sessionOf(3, HERO_START, HERO_END);
+const hero: StudentHomeHero = {
+  ...homeSession(heroSession),
+  placed: [
+    { startsAt: '2026-11-12T18:00:00Z', status: 'done', counts: true },
+    { startsAt: '2026-11-19T18:00:00Z', status: 'done', counts: true },
+    { startsAt: HERO_START, status: 'scheduled', counts: false },
+  ],
+  join: { opensAt: '2026-11-26T17:58:00Z', closesAt: HERO_END },
 };
-const ongoing: StudentEnrollmentItem = {
-  enrollmentId: ENROLLMENT_ID,
-  teacher: {
-    teacherId: TEACHER_ID,
-    displayName: TEACHER,
-    displayNameOrNull: TEACHER,
-    deleted: false,
-  },
-  summary: { subject: QURAN, track: 'recitation', sessionCount: 8, sessionDurationMinutes: 45 },
-  status: 'confirmed',
-  paused: false,
-  next,
-  last: { ...next, sequenceNumber: 8, localDate: '2026-12-31', startsAt: '2026-12-31T18:00:00Z' },
-  upcoming: 6,
-  completed: 2,
-  remaining: 6,
-};
-const list = (...items: StudentEnrollmentItem[]): EnrollmentsListOutput => ({ items });
+const upcoming = [
+  homeSession(sessionOf(4, '2026-11-27T18:00:00Z', '2026-11-27T18:45:00Z'), E2),
+  homeSession(sessionOf(5, '2026-12-03T18:00:00Z', '2026-12-03T18:45:00Z')),
+  homeSession(sessionOf(6, '2026-12-10T18:00:00Z', '2026-12-10T18:45:00Z')),
+];
+const home = (over: Partial<EnrollmentsHomeOutput> = {}): EnrollmentsHomeOutput => ({
+  enrolled: true,
+  required: [],
+  hero,
+  upcoming,
+  ...over,
+});
+
+const PAY_BY = '2026-11-24T21:00:00Z';
+const PICK_BY = '2026-11-25T09:00:00Z';
+const MOVE_BY = '2026-11-25T15:00:00Z';
+const CHANGE_BY = '2026-11-28T09:00:00Z';
+const missed = sessionOf(2, '2026-11-19T18:00:00Z', '2026-11-19T18:45:00Z');
+const moved = sessionOf(5, '2026-12-03T18:00:00Z', '2026-12-03T18:45:00Z');
+const fourRows: StudentHomeRow[] = [
+  { kind: 'pay_offer', enrollmentId: E2, teacher, summary, dueAt: PAY_BY },
+  { kind: 'pick_makeup', enrollmentId: E1, teacher, summary, session: missed, dueAt: PICK_BY },
+  { kind: 'answer_move', enrollmentId: E1, teacher, summary, session: moved, dueAt: MOVE_BY },
+  { kind: 'answer_time_change', enrollmentId: E1, teacher, summary, dueAt: CHANGE_BY },
+];
 
 const localeOf = (direction: Direction): Locale => (direction === 'rtl' ? 'ar' : 'en');
 const said = (direction: Direction, key: MessageKey, values?: MessageValues) =>
   translate(localeOf(direction), key, values);
 const ar = (key: MessageKey, values?: MessageValues) => translate('ar', key, values);
-const when = (direction: Direction, zone: string) => {
-  const locale = localeOf(direction);
-  return said(direction, 'student.enrollments.sessionTime', {
-    date: formatWeekdayDate(next.startsAt, zone, locale),
-    start: formatTime(next.startsAt, zone, locale),
-    end: formatTime(next.endsAt, zone, locale),
-    city: cityOf(zone, locale) ?? zone,
+/** A deadline or a free time as the home says it: the day and the time in the student's zone. */
+const at = (direction: Direction, instant: string) =>
+  said(direction, 'common.format.dateTime', {
+    date: formatWeekdayDate(instant, STUDENT_ZONE, localeOf(direction)),
+    time: formatTime(instant, STUDENT_ZONE, localeOf(direction)),
   });
-};
+const withTeacher = (direction: Direction) =>
+  said(direction, 'student.home.hero.with', {
+    teacher: TEACHER,
+    track: said(direction, 'common.track.ijazahTrack'),
+  });
 
 let queries: QueryClient;
 const within = (ui: ReactElement) => () => (
   <QueryClientProvider client={queries}>{ui}</QueryClientProvider>
 );
+const answer = (output: EnrollmentsHomeOutput) =>
+  mockApi.api.enrollments.home.query.mockResolvedValue(output);
+/** Unmounts and starts again from an empty cache, the student's account read. */
+const again = async () => {
+  await cleanup();
+  queries.clear();
+  queries.setQueryData(ME_QUERY_KEY, female);
+};
 
 beforeEach(() => {
   mockApi = fakeApi();
@@ -117,7 +173,7 @@ beforeEach(() => {
   mockNavigate.mockReset();
   onlineManager.setOnline(true);
   queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  queries.setQueryData(ME_QUERY_KEY, me);
+  queries.setQueryData(ME_QUERY_KEY, female);
 });
 afterEach(async () => {
   // Unmounted before the cache is cleared, so no observer schedules a collection after it.
@@ -127,59 +183,238 @@ afterEach(async () => {
   jest.useRealTimers();
 });
 
-describe('Main', () => {
-  it('draws the next session in the student’s zone and the teacher’s, and the active enrollments', async () => {
-    mockApi.api.enrollments.list.query.mockResolvedValue(list(ongoing));
-    await inBothDirections(within(<Main />), async (_rendered, direction) => {
-      expect(await screen.findByText(said(direction, 'student.home.nextSession'))).toBeTruthy();
-      expect(
-        screen.getByText(
-          said(direction, 'student.home.sessionTitle', {
-            subject: direction === 'rtl' ? QURAN.nameAr : QURAN.nameEn,
-            teacher: TEACHER,
-          }),
-        ),
-      ).toBeTruthy();
-      expect(screen.getAllByText(when(direction, STUDENT_ZONE)).length).toBeGreaterThan(0);
-      expect(screen.getAllByText(when(direction, TEACHER_ZONE)).length).toBeGreaterThan(0);
-      expect(screen.getByText(TEACHER)).toBeTruthy();
-      expect(screen.getByText(said(direction, 'status.enrollment.confirmed'))).toBeTruthy();
-    });
-    expect(mockApi.api.enrollments.list.query).toHaveBeenCalledWith({ tab: 'active' });
-    await renderIn('rtl', within(<Main />)());
-    await fireEvent.press(await screen.findByText(TEACHER));
-    expect(mockPush).toHaveBeenCalledWith({
-      pathname: '/(student)/enrollments/[id]',
-      params: { id: ENROLLMENT_ID },
-    });
-  });
-
-  // T007 (FR-426): a deleted teacher has no name; the next session's title names the stand-in.
-  it('names a deleted teacher by the stand-in text in the next session’s title', async () => {
-    mockApi.api.enrollments.list.query.mockResolvedValue(
-      list({
-        ...ongoing,
-        teacher: { teacherId: TEACHER_ID, displayName: '', displayNameOrNull: null, deleted: true },
-      }),
-    );
+describe('Main (003:T137)', () => {
+  it('greets the student by name over today’s date, and reads `enrollments.home`', async () => {
+    jest.useFakeTimers({ now: new Date('2026-11-24T09:00:00Z') });
+    answer(home());
     await inBothDirections(within(<Main />), async (_rendered, direction) => {
       expect(
         await screen.findByText(
-          said(direction, 'student.home.sessionTitle', {
-            subject: direction === 'rtl' ? QURAN.nameAr : QURAN.nameEn,
-            teacher: said(direction, 'common.party.deletedTeacher'),
-          }),
+          said(direction, 'student.home.greetingName', { name: female.displayName }),
         ),
+      ).toBeTruthy();
+      expect(
+        screen.getByText(
+          formatWeekdayDate('2026-11-24T09:00:00Z', STUDENT_ZONE, localeOf(direction)),
+        ),
+      ).toBeTruthy();
+    });
+    expect(mockApi.api.enrollments.home.query).toHaveBeenCalledWith({});
+    expect(mockApi.api.enrollments.list.query).not.toHaveBeenCalled();
+  });
+
+  describe('«مطلوب منك» (FR-415)', () => {
+    it('four rows waiting: the first 3 as the server orders them, and «عرض الكل (4)» opens all four', async () => {
+      jest.useFakeTimers({ now: new Date('2026-11-24T09:00:00Z') });
+      answer(home({ required: fourRows }));
+      await inBothDirections(within(<Main />), async (_rendered, direction) => {
+        expect(
+          await screen.findByText(said(direction, 'student.home.required.title')),
+        ).toBeTruthy();
+        expect(
+          screen.getByText(said(direction, 'student.home.required.kind.pay_offer')),
+        ).toBeTruthy();
+        expect(
+          screen.getByText(
+            said(direction, 'student.home.required.due.pay', { when: at(direction, PAY_BY) }),
+          ),
+        ).toBeTruthy();
+        expect(
+          screen.getByText(said(direction, 'student.home.required.kind.pick_makeup')),
+        ).toBeTruthy();
+        expect(
+          screen.getByText(
+            said(direction, 'student.home.required.due.pick', { when: at(direction, PICK_BY) }),
+          ),
+        ).toBeTruthy();
+        expect(
+          screen.getByText(said(direction, 'student.home.required.kind.answer_move')),
+        ).toBeTruthy();
+        expect(
+          screen.queryByText(said(direction, 'student.home.required.kind.answer_time_change')),
+        ).toBeNull();
+        await fireEvent.press(
+          screen.getByText(said(direction, 'student.home.required.all', { count: 4 })),
+        );
+        expect(
+          await screen.findByText(said(direction, 'student.home.required.kind.answer_time_change')),
+        ).toBeTruthy();
+        expect(
+          screen.getByText(
+            said(direction, 'student.home.required.due.answer', {
+              when: at(direction, CHANGE_BY),
+            }),
+          ),
+        ).toBeTruthy();
+      });
+    });
+
+    it('three rows or fewer: no «عرض الكل»; none: no section', async () => {
+      answer(home({ required: fourRows.slice(0, 3) }));
+      await renderIn('rtl', within(<Main />)());
+      expect(await screen.findByText(ar('student.home.required.title'))).toBeTruthy();
+      expect(screen.queryByText(ar('student.home.required.all', { count: 3 }))).toBeNull();
+      await again();
+      answer(home({ required: [] }));
+      await renderIn('rtl', within(<Main />)());
+      expect(await screen.findByText(ar('student.home.nextSession'))).toBeTruthy();
+      expect(screen.queryByText(ar('student.home.required.title'))).toBeNull();
+    });
+
+    it('each row opens its target: a payment or a time change the enrollment, a make-up or a move the session', async () => {
+      answer(home({ required: fourRows }));
+      await renderIn('rtl', within(<Main />)());
+      await fireEvent.press(await screen.findByText(ar('student.home.required.kind.pay_offer')));
+      expect(mockPush).toHaveBeenLastCalledWith({
+        pathname: '/(student)/enrollments/[id]',
+        params: { id: E2 },
+      });
+      await fireEvent.press(screen.getByText(ar('student.home.required.kind.pick_makeup')));
+      expect(mockPush).toHaveBeenLastCalledWith({
+        pathname: '/(student)/sessions/[id]',
+        params: { id: missed.sessionId },
+      });
+      await fireEvent.press(screen.getByText(ar('student.home.required.kind.answer_move')));
+      expect(mockPush).toHaveBeenLastCalledWith({
+        pathname: '/(student)/sessions/[id]',
+        params: { id: moved.sessionId },
+      });
+      await fireEvent.press(screen.getByText(ar('student.home.required.all', { count: 4 })));
+      await fireEvent.press(
+        await screen.findByText(ar('student.home.required.kind.answer_time_change')),
+      );
+      expect(mockPush).toHaveBeenLastCalledWith({
+        pathname: '/(student)/enrollments/[id]',
+        params: { id: E1 },
+      });
+    });
+  });
+
+  describe('the hero', () => {
+    it('«حلقتك القادمة» before its day: the teacher, the track and «الحلقة N من M», opening the session', async () => {
+      jest.useFakeTimers({ now: new Date('2026-11-24T09:00:00Z') });
+      answer(home());
+      await inBothDirections(within(<Main />), async (_rendered, direction) => {
+        expect(await screen.findByText(said(direction, 'student.home.nextSession'))).toBeTruthy();
+        expect(screen.queryByText(said(direction, 'student.home.hero.today'))).toBeNull();
+        expect(screen.getAllByText(withTeacher(direction)).length).toBeGreaterThan(0);
+        expect(
+          screen.getByText(said(direction, 'common.format.sessionOf', { n: 3, total: 8 })),
+        ).toBeTruthy();
+        expect(screen.queryByText(said(direction, 'session.pre.join'))).toBeNull();
+      });
+      await renderIn('rtl', within(<Main />)());
+      await fireEvent.press(await screen.findByText(ar('student.home.nextSession')));
+      expect(mockPush).toHaveBeenCalledWith({
+        pathname: '/(student)/sessions/[id]',
+        params: { id: heroSession.sessionId },
+      });
+    });
+
+    it('«حلقتك اليوم» on its day, before the join opens', async () => {
+      jest.useFakeTimers({ now: new Date('2026-11-26T09:00:00Z') });
+      answer(home());
+      await renderIn('rtl', within(<Main />)());
+      expect(await screen.findByText(ar('student.home.hero.today'))).toBeTruthy();
+      expect(screen.queryByText(ar('student.home.nextSession'))).toBeNull();
+      expect(screen.queryByText(ar('session.pre.join'))).toBeNull();
+    });
+
+    it('at join time «دخول الحلقة» inside it, opening the room', async () => {
+      jest.useFakeTimers({ now: new Date('2026-11-26T18:05:00Z') });
+      answer(home());
+      await inBothDirections(within(<Main />), async (_rendered, direction) => {
+        expect(await screen.findByText(said(direction, 'session.pre.join'))).toBeTruthy();
+      });
+      await renderIn('rtl', within(<Main />)());
+      await fireEvent.press(await screen.findByRole('button', { name: ar('session.pre.join') }));
+      expect(mockPush).toHaveBeenCalledWith({
+        pathname: '/(student)/sessions/room',
+        params: { id: heroSession.sessionId },
+      });
+    });
+
+    // Q2 (a), 2026-12-12: N counts the sessions that count before it by time, never the stored
+    // sequence number (3 here in every case).
+    it.each([
+      {
+        name: 'a programme, its assessment counted as session 1',
+        sessionCount: 9,
+        placed: [
+          { startsAt: '2026-11-12T18:00:00Z', status: 'done' as const, counts: true },
+          { startsAt: HERO_START, status: 'scheduled' as const, counts: false },
+        ],
+        n: 2,
+      },
+      {
+        name: 'a moved session (cancelled, then its make-up)',
+        sessionCount: 8,
+        placed: [
+          { startsAt: '2026-11-12T18:00:00Z', status: 'done' as const, counts: true },
+          { startsAt: '2026-11-19T18:00:00Z', status: 'cancelled_by_agreement' as const, counts: false },
+          { startsAt: '2026-11-21T18:00:00Z', status: 'done' as const, counts: true },
+          { startsAt: HERO_START, status: 'scheduled' as const, counts: false },
+        ],
+        n: 3,
+      },
+      {
+        name: 'a make-up after the last session',
+        sessionCount: 4,
+        placed: [
+          { startsAt: '2026-11-05T18:00:00Z', status: 'done' as const, counts: true },
+          { startsAt: '2026-11-12T18:00:00Z', status: 'teacher_no_show' as const, counts: false },
+          { startsAt: '2026-11-19T18:00:00Z', status: 'done' as const, counts: true },
+          { startsAt: '2026-11-24T18:00:00Z', status: 'done' as const, counts: true },
+          { startsAt: HERO_START, status: 'scheduled' as const, counts: false },
+        ],
+        n: 4,
+      },
+    ])('«الحلقة N من M» on $name', async ({ sessionCount, placed, n }) => {
+      answer(home({ hero: { ...hero, summary: { ...summary, sessionCount }, placed } }));
+      await renderIn('rtl', within(<Main />)());
+      expect(
+        await screen.findByText(ar('common.format.sessionOf', { n, total: sessionCount })),
       ).toBeTruthy();
     });
   });
 
-  it('with no active enrollment: StudentHomeEmpty, with the notice it is given', async () => {
-    mockApi.api.enrollments.list.query.mockResolvedValue(list());
+  it('«مواعيدك القادمة»: the next 3 the server answers, each opening its enrollment; none: no section', async () => {
+    answer(home());
+    await inBothDirections(within(<Main />), async (_rendered, direction) => {
+      expect(await screen.findByText(said(direction, 'student.home.upcoming.title'))).toBeTruthy();
+      // The hero's line and the three rows'.
+      expect(screen.getAllByText(withTeacher(direction))).toHaveLength(4);
+    });
+    await renderIn('rtl', within(<Main />)());
+    const rows = await screen.findAllByText(withTeacher('rtl'));
+    await fireEvent.press(rows[1]!);
+    expect(mockPush).toHaveBeenLastCalledWith({
+      pathname: '/(student)/enrollments/[id]',
+      params: { id: E2 },
+    });
+    await again();
+    answer(home({ upcoming: [] }));
+    await renderIn('rtl', within(<Main />)());
+    expect(await screen.findByText(ar('student.home.nextSession'))).toBeTruthy();
+    expect(screen.queryByText(ar('student.home.upcoming.title'))).toBeNull();
+  });
+
+  it('enrolled with nothing ahead and nothing waiting: the greeting only, not the first-time home', async () => {
+    answer({ enrolled: true, required: [], upcoming: [] });
+    await renderIn('rtl', within(<Main />)());
+    expect(
+      await screen.findByText(ar('student.home.greetingName', { name: female.displayName })),
+    ).toBeTruthy();
+    expect(screen.queryByText(ar('student.home.start.title'))).toBeNull();
+    expect(screen.queryByText(ar('student.home.nextSession'))).toBeNull();
+  });
+
+  it('with no enrollment: the first-time home, with the notice it is given', async () => {
+    answer({ enrolled: false, required: [], upcoming: [] });
     await inBothDirections(
       within(<Main notice={<Text>notice</Text>} />),
       async (_rendered, direction) => {
-        expect(await screen.findByText(said(direction, 'student.home.empty.kicker'))).toBeTruthy();
+        expect(await screen.findByText(said(direction, 'student.home.start.title'))).toBeTruthy();
         expect(screen.getByText('notice')).toBeTruthy();
       },
     );
@@ -187,7 +422,7 @@ describe('Main', () => {
 
   it('MainOffline: the cached home under the offline banner, with the time it was read', async () => {
     jest.useFakeTimers({ now: new Date('2026-11-25T09:30:00Z') });
-    queries.setQueryData(ACTIVE_ENROLLMENTS_QUERY_KEY, list(ongoing));
+    queries.setQueryData(STUDENT_HOME_QUERY_KEY, home());
     onlineManager.setOnline(false);
     await renderIn('rtl', within(<Main />)());
     expect(await screen.findByText(ar('common.state.offline'))).toBeTruthy();
@@ -199,44 +434,115 @@ describe('Main', () => {
         }),
       ),
     ).toBeTruthy();
-    expect(mockApi.api.enrollments.list.query).not.toHaveBeenCalled();
+    expect(mockApi.api.enrollments.home.query).not.toHaveBeenCalled();
   });
 
   it('a failed read on opening, with an earlier answer cached: the retry state, never the cached answer', async () => {
-    queries.setQueryData(ACTIVE_ENROLLMENTS_QUERY_KEY, list(ongoing));
-    mockApi.api.enrollments.list.query.mockRejectedValue(apiError('INTERNAL_SERVER_ERROR'));
+    queries.setQueryData(STUDENT_HOME_QUERY_KEY, home());
+    mockApi.api.enrollments.home.query.mockRejectedValue(apiError('INTERNAL_SERVER_ERROR'));
     await renderIn('rtl', within(<Main />)());
     expect(await screen.findByText(ar('common.state.loadError'))).toBeTruthy();
     expect(screen.queryByText(ar('student.home.nextSession'))).toBeNull();
-    expect(screen.queryByText(ar('student.home.empty.kicker'))).toBeNull();
+    expect(screen.queryByText(ar('student.home.start.title'))).toBeNull();
+  });
+});
+
+describe('StudentHomeEmpty (003:T137, FR-416)', () => {
+  const AVAILABLE = [
+    {
+      teacherId: '0193a6f0-0000-7000-8000-0000000000d2',
+      displayName: 'الشيخ محمود فتحي',
+      nearestSlot: { startsAt: '2026-11-25T17:00:00Z', timezone: TEACHER_ZONE },
+    },
+    {
+      teacherId: '0193a6f0-0000-7000-8000-0000000000d3',
+      displayName: 'الشيخ أحمد المصري',
+      nearestSlot: { startsAt: '2026-11-27T18:00:00Z', timezone: TEACHER_ZONE },
+    },
+  ];
+  const student = { name: female.displayName, gender: 'female' as const, zone: STUDENT_ZONE };
+
+  it('«كيف تبدأ» with three numbered steps and no button, «ابدأ باختيار مسارك» opening Explore on each track', async () => {
+    await inBothDirections(
+      () => <StudentHomeEmpty student={student} />,
+      (_rendered, direction) => {
+        expect(
+          screen.getByText(said(direction, 'student.home.greetingName', { name: student.name })),
+        ).toBeTruthy();
+        expect(screen.getByText(said(direction, 'student.home.start.title'))).toBeTruthy();
+        for (const step of ['step1', 'step2', 'step3'] as const) {
+          expect(
+            screen.getByText(said(direction, `student.home.start.${step}`, { gender: 'female' })),
+          ).toBeTruthy();
+        }
+        expect(screen.getByText(said(direction, 'student.home.tracks.title'))).toBeTruthy();
+        expect(screen.queryAllByRole('button')).toHaveLength(2);
+      },
+    );
+    await renderIn('rtl', <StudentHomeEmpty student={student} />);
+    await fireEvent.press(screen.getByText(ar('common.track.ijazahTrack')));
+    expect(mockNavigate).toHaveBeenLastCalledWith({
+      pathname: '/(student)/(tabs)/discovery',
+      params: { track: 'ijazah_track' },
+    });
+    await fireEvent.press(screen.getByText(ar('common.track.recitation')));
+    expect(mockNavigate).toHaveBeenLastCalledWith({
+      pathname: '/(student)/(tabs)/discovery',
+      params: { track: 'recitation' },
+    });
   });
 
-  it('reads a Confirming enrollment on the schedule, then says FR-384’s message', async () => {
-    jest.useFakeTimers();
-    const confirming: StudentEnrollmentItem = {
-      ...ongoing,
-      status: 'pending_payment',
-      upcoming: 0,
-      completed: 0,
-      remaining: 8,
-    };
-    delete (confirming as { next?: unknown }).next;
-    delete (confirming as { last?: unknown }).last;
-    mockApi.api.enrollments.list.query.mockResolvedValue(list(confirming));
-    mockApi.api.checkout.status.query.mockResolvedValue({
-      status: 'pending_payment',
-      lastOrder: { status: 'created', reference: 'IJZ-7Q4K2M' },
-      summary: { ...ongoing.summary, teacher: ongoing.teacher, price_piasters: 120_000 },
+  // The frame «الرئيسية: طالبة مع معلمة» (Q2 (أ)): every line naming the teacher follows the
+  // student's own gender.
+  it('a female student reads «المعلمة», a male student «الشيخ»', async () => {
+    await renderIn('rtl', <StudentHomeEmpty student={student} available={AVAILABLE} />);
+    expect(screen.getByText(ar('student.home.start.step1', { gender: 'female' }))).toBeTruthy();
+    expect(ar('student.home.start.step1', { gender: 'female' })).toContain('المعلمة');
+    expect(ar('student.home.start.step3', { gender: 'female' })).toContain('المعلمة');
+    expect(screen.getByText(ar('student.home.available.title', { gender: 'female' }))).toBeTruthy();
+    await cleanup();
+    await renderIn(
+      'rtl',
+      <StudentHomeEmpty
+        student={{ ...student, name: male.displayName, gender: 'male' }}
+        available={AVAILABLE}
+      />,
+    );
+    expect(screen.getByText(ar('student.home.start.step1', { gender: 'male' }))).toBeTruthy();
+    expect(ar('student.home.start.step1', { gender: 'male' })).toContain('الشيخ');
+    expect(ar('student.home.start.step3', { gender: 'male' })).toContain('الشيخ');
+    expect(screen.getByText(ar('student.home.available.title', { gender: 'male' }))).toBeTruthy();
+  });
+
+  it('«معلمون متاحون هذا الأسبوع»: each teacher with the nearest time, opening the page; «عرض الكل» opens Explore; hidden when none', async () => {
+    await inBothDirections(
+      () => <StudentHomeEmpty student={student} available={AVAILABLE} />,
+      (_rendered, direction) => {
+        for (const one of AVAILABLE) {
+          expect(screen.getByText(one.displayName)).toBeTruthy();
+          expect(
+            screen.getByText(
+              said(direction, 'student.discovery.card.nearestSlot', {
+                slot: at(direction, one.nearestSlot.startsAt),
+              }),
+            ),
+          ).toBeTruthy();
+        }
+      },
+    );
+    await renderIn('rtl', <StudentHomeEmpty student={student} available={AVAILABLE} />);
+    await fireEvent.press(screen.getByText(AVAILABLE[1]!.displayName));
+    expect(mockPush).toHaveBeenLastCalledWith({
+      pathname: '/(student)/discovery/[teacherId]',
+      params: { teacherId: AVAILABLE[1]!.teacherId },
     });
-    await renderIn('rtl', within(<Main />)());
-    expect(await screen.findByText(ar('status.enrollment.confirming'))).toBeTruthy();
-    await act(async () => {
-      await jest.advanceTimersByTimeAsync(CHECKOUT_POLLING.confirmingPollSeconds * 1_000);
-    });
-    expect(mockApi.api.enrollments.list.query.mock.calls.length).toBe(2);
-    await act(async () => {
-      await jest.advanceTimersByTimeAsync(CHECKOUT_POLLING.confirmingPollWindowMinutes * 60_000);
-    });
-    expect(await screen.findByText(ar('student.enrollments.confirming.title'))).toBeTruthy();
+    await fireEvent.press(screen.getByText(ar('student.home.available.all')));
+    expect(mockNavigate).toHaveBeenLastCalledWith('/(student)/(tabs)/discovery');
+    await cleanup();
+    await renderIn('rtl', <StudentHomeEmpty student={student} available={[]} />);
+    expect(screen.queryByText(ar('student.home.available.title', { gender: 'female' }))).toBeNull();
+    await cleanup();
+    await renderIn('rtl', <StudentHomeEmpty student={student} />);
+    expect(screen.queryByText(ar('student.home.available.title', { gender: 'female' }))).toBeNull();
   });
 });

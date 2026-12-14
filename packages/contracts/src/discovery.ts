@@ -249,3 +249,23 @@ export type DiscoveryTeacherPackage = z.infer<typeof discoveryTeacherPackage>;
 export type DiscoveryFixedPackage = z.infer<typeof discoveryFixedPackage>;
 export type DiscoveryProgrammePackage = z.infer<typeof discoveryProgrammePackage>;
 export type DiscoveryTeacherOutput = z.infer<typeof discoveryTeacherOutput>;
+
+// 003:T137 (FR-416, new; the notes items 17, 18): «معلمون متاحون هذا الأسبوع» on the student's
+// first-time home: the teachers the predicate allows (FR-330's filter) with the nearest free time this
+// week (FR-335's rule), nearest first, at most `AVAILABLE_TEACHERS_SHOWN`; none hides the section.
+// Each opens the teacher's page. The input names nothing (R-GENDER-4). Additive.
+
+/** The teachers the section shows (the notes item 17; a code constant). */
+export const AVAILABLE_TEACHERS_SHOWN = 2;
+
+export const discoveryAvailableTeacher = z.object({
+  teacherId: z.uuid(),
+  displayName: z.string(),
+  nearestSlot: z.object({ startsAt: z.iso.datetime(), timezone: timeZone }),
+});
+
+export const discoveryAvailableOutput = z.object({
+  teachers: z.array(discoveryAvailableTeacher).max(AVAILABLE_TEACHERS_SHOWN),
+});
+export type DiscoveryAvailableTeacher = z.infer<typeof discoveryAvailableTeacher>;
+export type DiscoveryAvailableOutput = z.infer<typeof discoveryAvailableOutput>;

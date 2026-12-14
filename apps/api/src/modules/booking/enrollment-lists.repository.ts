@@ -17,7 +17,7 @@ import type { Prisma } from '@prisma/client';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { EnrollmentCancellationReason } from './enrollment-events.repository.js';
-import type { ProgrammeState } from './programmes.repository.js';
+import type { AssessmentKind, ProgrammeState } from './programmes.repository.js';
 
 /**
  * One enrollment as the lists read it: its parties, its status and its snapshot's package line; and
@@ -299,4 +299,69 @@ export function teacherEnrollmentsAmong(
       adminEndReason: true,
     },
   });
+}
+
+/**
+ * 003:T137, T139 (FR-415): what «مطلوب منك» reads of a programme: its state, the student's `pay_by_at`
+ * (the rest after the assessment, a renewal), the teacher's stored `offer_due_at` (`programme.get`
+ * answers the same column) and whether it has an assessment (renewals' open renewal: `none`).
+ */
+export interface HomeProgrammeRow {
+  readonly state: ProgrammeState;
+  readonly payByAt: Date | null;
+  readonly offerDueAt: Date | null;
+  readonly assessmentKind: AssessmentKind;
+}
+
+/** Of `enrollmentIds`, each programme's row, in one statement over the primary key. */
+export async function homeProgrammesAmong(
+  tx: Pick<Transaction, 'programme'>,
+  enrollmentIds: readonly string[],
+): Promise<ReadonlyMap<string, HomeProgrammeRow>> {
+  if (enrollmentIds.length === 0) return new Map();
+  const rows = await tx.programme.findMany({
+    where: { enrollmentId: { in: [...enrollmentIds] } },
+    select: {
+      enrollmentId: true,
+      state: true,
+      payByAt: true,
+      offerDueAt: true,
+      assessmentKind: true,
+    },
+  });
+  return new Map(rows.map(({ enrollmentId, ...row }) => [enrollmentId, row]));
+}
+
+/** 003:T137, T139 (FR-415): an open weekly-time change waiting on the other party's answer. */
+export interface OpenTimeRequestRow {
+  readonly id: string;
+  readonly enrollmentId: string;
+  readonly answerDueAt: Date;
+}
+
+/**
+ * Of `enrollmentIds`, the open requests `sentBy` sent that wait on an answer: not paused (a paused
+ * request's window is stopped, `answer_due_at` empty), over `enrollment_id`'s index. At most one
+ * open per enrollment (`enrollment_time_requests_one_open_key`), so bounded by the caller's own enrollments.
+ */
+export async function openTimeRequestsAmong(
+  tx: Pick<Transaction, 'enrollmentTimeRequest'>,
+  enrollmentIds: readonly string[],
+  sentBy: 'student' | 'teacher',
+): Promise<readonly OpenTimeRequestRow[]> {
+  if (enrollmentIds.length === 0) return [];
+  const rows = await tx.enrollmentTimeRequest.findMany({
+    where: {
+      enrollmentId: { in: [...enrollmentIds] },
+      sentBy,
+      state: 'open',
+      pausedAt: null,
+      answerDueAt: { not: null },
+    },
+    orderBy: { id: 'asc' },
+    select: { id: true, enrollmentId: true, answerDueAt: true },
+  });
+  return rows.flatMap(({ answerDueAt, ...row }) =>
+    answerDueAt === null ? [] : [{ ...row, answerDueAt }],
+  );
 }

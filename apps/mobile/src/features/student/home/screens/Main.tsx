@@ -1,134 +1,78 @@
-// T050 (FR-390, FR-393, FR-383, FR-384; screens.md §3 `Main`, `MainOffline`, `StudentHomeEmpty`):
-// the student's home. It reads the active tab of the enrollments, which the server orders by next
-// session, so the first enrollment with a next session holds the home's next session: «جلستك
-// القادمة», the subject and the teacher, its day and time in the student's zone and the teacher's.
-// Under it, each active enrollment's card, as the tab draws it (`ActiveCards`), opening its detail;
-// one awaiting payment says what its last order says, and a Confirming one is read on FR-383's
-// schedule and, once the window ends, carries FR-384's message. With no
-// active enrollment the home is `StudentHomeEmpty`. Drawn only on an answer read since the home
-// opened; with no connection the cached home under the offline banner, with the time it was read
-// when that was today (`MainOffline`). The notice the route hands it (the identity request's card,
-// 002:T074) is drawn first.
-import type { ListedSession, StudentEnrollmentItem } from '@ijazah/contracts';
+// T050, 003:T137 (SRS DEC-134; FR-390, FR-415, FR-416 as amended and new; the notes items 15–18, 47,
+// 53, 54): the student's home, one read (`enrollments.home`). From the top: the greeting and the date
+// (`HomeGreeting`); «مطلوب منك» (`RequiredSection`), hidden when nothing waits; the hero, the one
+// nearest session (`HomeHero`); «مواعيدك القادمة», the next 3 (`HomeUpcoming`). The old subscription
+// cards are gone from here: an offer awaiting payment is «مطلوب منك»'s row, and a checkout being
+// confirmed is the subscriptions tab's (FR-383, FR-384). With no enrollment the home is
+// `StudentHomeEmpty`. Drawn only on an answer read since the home opened (the owner's decision of
+// 2026-11-04); with no connection the cached home under the offline banner, with the time it was
+// read when that was today (`MainOffline`). The notice the route hands it (the identity request's
+// card, 002:T074) is drawn first.
 import type { ReactNode } from 'react';
+import { useCallback } from 'react';
 import { View } from 'react-native';
 
-import { AppHeader, Card, Text } from '../../../../design/primitives';
-import { tokens } from '../../../../design/tokens';
+import { Text } from '../../../../design/primitives';
 import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { useFormatters } from '../../../../lib/formatters';
 import { useOnline } from '../../../../lib/online';
-import { usePartyName } from '../../../../lib/party';
-import { useSubjectName } from '../../../../lib/subjects';
 import { TabScreen } from '../../../shared/screen';
-import { LoadError, NotLoaded, OfflineBanner } from '../../../shared/states';
-import {
-  ACTIVE_ENROLLMENTS_QUERY_KEY,
-  isAwaitingPayment,
-  useActiveEnrollments,
-} from '../../enrollments/api';
-import { ActiveCards } from '../../enrollments/components/ActiveCards';
-import { SessionWhen } from '../../enrollments/components/SessionWhen';
-import { useConfirmingSchedule, useScheduledRead } from '../../enrollments/confirming';
-import { useOrderStates } from '../../enrollments/order-state';
+import { NotLoaded, OfflineBanner } from '../../../shared/states';
+import { failedSinceMount, useAnsweredSinceMount } from '../../../shared/states/fresh';
+import { STUDENT_HOME_QUERY_KEY, useStudentHome } from '../api';
+import { HomeGreeting } from '../components/HomeGreeting';
+import { HomeHero } from '../components/HomeHero';
+import { HomeUpcoming } from '../components/HomeUpcoming';
+import { RequiredSection } from '../components/RequiredSection';
 import { StudentHomeEmpty } from './StudentHomeEmpty';
 
 export function Main({ notice }: { readonly notice?: ReactNode }) {
   const online = useOnline();
   const me = useMe();
-  const schedule = useConfirmingSchedule();
-  const active = useActiveEnrollments(schedule.everyMs);
-  const orders = useOrderStates();
-  const read = useScheduledRead(schedule, active, ACTIVE_ENROLLMENTS_QUERY_KEY, (answer) =>
-    answer.items.some((item) => isAwaitingPayment(item) && orders.isConfirming(item.enrollmentId)),
-  );
-  const items = read.data?.items;
-  const failed =
-    read.failed ||
-    orders.failed(items?.filter(isAwaitingPayment).map((item) => item.enrollmentId) ?? []);
-  const retry = () => {
-    read.retry();
-    orders.retry();
-  };
-  const zone = me.data?.timezone;
-  const header = <AppHeader brand />;
+  const read = useStudentHome();
+  const answered = useAnsweredSinceMount(read, STUDENT_HOME_QUERY_KEY);
+  const home = answered || !online ? read.data : undefined;
+  const account = me.data;
+  const { refetch } = read;
+  const readAgain = useCallback(() => void refetch(), [refetch]);
 
-  // The empty home shows no time, so it waits only for the enrollments, not for the account.
-  if (items?.length === 0)
-    return <StudentHomeEmpty {...(notice === undefined ? {} : { notice })} />;
-  if (items === undefined || zone === undefined) {
+  if (home === undefined || account === undefined) {
     return (
-      <TabScreen header={header}>
+      <TabScreen header={null}>
         {notice}
         <NotLoaded
-          failed={read.failed || me.isError}
+          failed={failedSinceMount(read, answered) || me.isError}
           error={read.error ?? me.error}
           onRetry={() => {
-            read.retry();
+            readAgain();
             if (me.isError) void me.refetch();
           }}
         />
       </TabScreen>
     );
   }
-
-  const nextOf = items.find((item) => item.next !== undefined);
-  return (
-    <TabScreen header={header}>
-      {online ? null : <OfflineBanner onRetry={retry} />}
-      {failed && online ? (
-        <LoadError
-          error={
-            read.error ??
-            orders.error(items.filter(isAwaitingPayment).map((item) => item.enrollmentId))
-          }
-          onRetry={retry}
-        />
-      ) : null}
-      {notice}
-      {nextOf?.next === undefined ? null : (
-        <NextSession item={nextOf} session={nextOf.next} zone={zone} />
-      )}
-      <ActiveCards
-        items={items}
-        zone={zone}
-        everyMs={schedule.everyMs}
-        over={read.over}
-        orders={orders}
-        onCheckAgain={read.retry}
+  const zone = account.timezone;
+  if (!home.enrolled) {
+    return (
+      <StudentHomeEmpty
+        student={{ name: account.displayName, gender: account.gender, zone }}
+        {...(notice === undefined ? {} : { notice })}
       />
-      {online ? null : <LastUpdated updatedAt={read.updatedAt} zone={zone} />}
-    </TabScreen>
-  );
-}
-
-/** «جلستك القادمة»: the subject and the teacher, the day and the time in both zones (FR-393). */
-function NextSession({
-  item,
-  session,
-  zone,
-}: {
-  readonly item: StudentEnrollmentItem;
-  readonly session: ListedSession;
-  readonly zone: string;
-}) {
-  const t = useT();
-  const nameOf = useSubjectName();
-  const partyName = usePartyName();
+    );
+  }
   return (
-    <Card variant="hero">
-      <Text variant="callout" tone="muted">
-        {t('student.home.nextSession')}
-      </Text>
-      <Text variant="title-3">
-        {t('student.home.sessionTitle', {
-          subject: nameOf(item.summary.subject),
-          teacher: partyName(item.teacher, 'teacher'),
-        })}
-      </Text>
-      <SessionWhen session={session} zone={zone} />
-    </Card>
+    <TabScreen header={null}>
+      {online ? null : <OfflineBanner onRetry={readAgain} />}
+      {notice}
+      <HomeGreeting name={account.displayName} zone={zone} />
+      <RequiredSection rows={home.required} zone={zone} />
+      {home.hero === undefined ? null : (
+        <HomeHero hero={home.hero} zone={zone} onEnded={readAgain} />
+      )}
+      <HomeUpcoming sessions={home.upcoming} zone={zone} />
+      {online ? null : <LastUpdated updatedAt={read.dataUpdatedAt} zone={zone} />}
+    </TabScreen>
   );
 }
 

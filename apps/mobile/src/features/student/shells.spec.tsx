@@ -18,28 +18,29 @@ const said = (direction: 'rtl' | 'ltr', key: Parameters<typeof translate>[1]) =>
   translate(direction === 'rtl' ? 'ar' : 'en', key);
 
 describe('StudentHomeEmpty', () => {
-  it('draws the brand, the first step with its three lines, and the way to discovery', async () => {
-    mockNavigate.mockReset();
+  // 003:T137 (FR-416): the first-time home greets the student and says how to start; its cases are
+  // `home/home.spec.tsx`'s.
+  const student = { name: 'أمل حسن', gender: 'female' as const, zone: 'Asia/Riyadh' };
+
+  it('greets the student and says how to start', async () => {
     await inBothDirections(
-      () => <StudentHomeEmpty />,
-      async (_rendered, direction) => {
-        expect(screen.getByText(said(direction, 'common.brand.name'))).toBeTruthy();
-        expect(screen.getByText(said(direction, 'student.home.empty.kicker'))).toBeTruthy();
-        expect(screen.getByText(said(direction, 'student.home.empty.title'))).toBeTruthy();
-        for (const step of ['step1', 'step2', 'step3'] as const) {
-          expect(screen.getByText(said(direction, `student.home.empty.${step}`))).toBeTruthy();
-        }
-        await fireEvent.press(
-          screen.getByRole('button', { name: said(direction, 'student.home.empty.findTeacher') }),
-        );
+      () => <StudentHomeEmpty student={student} />,
+      (_rendered, direction) => {
+        expect(
+          screen.getByText(
+            translate(direction === 'rtl' ? 'ar' : 'en', 'student.home.greetingName', {
+              name: student.name,
+            }),
+          ),
+        ).toBeTruthy();
+        expect(screen.getByText(said(direction, 'student.home.start.title'))).toBeTruthy();
       },
     );
-    expect(mockNavigate).toHaveBeenCalledWith('/(student)/(tabs)/discovery');
   });
 
   it('draws the notice it is given above the first step (the identity request, T074)', async () => {
     await inBothDirections(
-      () => <StudentHomeEmpty notice={<Text>notice</Text>} />,
+      () => <StudentHomeEmpty student={student} notice={<Text>notice</Text>} />,
       () => {
         expect(screen.getByText('notice')).toBeTruthy();
       },

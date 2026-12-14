@@ -242,7 +242,10 @@ function Booking({
   const allowance = useFreeStatus(item.track, programme && !again).data;
   const bookFree = useBookFree(item.track);
   const bookAgain = useBookAgain();
-  const studentZone = useMe().data?.timezone;
+  const me = useMe().data;
+  const studentZone = me?.timezone;
+  // 003:T137 Q2 (أ): the line names the teacher by the student's own gender.
+  const gender = me?.gender ?? 'male';
   const [choice, setChoice] = useState<Choice | null>(null);
   const [preferred, setPreferred] = useState<SessionLengthMinutes | null>(null);
   const [taken, setTaken] = useState<readonly string[]>([]);
@@ -478,7 +481,7 @@ function Booking({
       <PackageLine item={item} teacherZone={teacherZone} />
       {again ? (
         <Banner icon={{ name: 'circle-check' }} tone="success">
-          {t('student.booking.againLine')}
+          {t('student.booking.againLine', { gender })}
         </Banner>
       ) : null}
       {programme && !again ? (
@@ -659,6 +662,7 @@ function PreferenceLines({
   readonly offerAfter: boolean;
 }) {
   const t = useT();
+  const gender = useMe().data?.gender ?? 'male';
   return (
     <Card variant="surface">
       <Text variant="callout" tone="muted">
@@ -678,7 +682,7 @@ function PreferenceLines({
       </Field>
       {offerAfter ? (
         <Text variant="callout" tone="muted">
-          {t('student.booking.offerAfter')}
+          {t('student.booking.offerAfter', { gender })}
         </Text>
       ) : null}
     </Card>
