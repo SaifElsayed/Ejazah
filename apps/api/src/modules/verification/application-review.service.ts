@@ -205,8 +205,20 @@ export class ApplicationReviewService {
       tx,
       rows.map((row) => row.userId),
     );
+    // R3 integration, the owner's «Approve all six» item 5 (002:T209 Q-A2 (a)): the tracks each
+    // applicant chose, the queue's column, one read for the page.
+    const tracks = await this.#store.chosenTracksOf(
+      tx,
+      rows.map((row) => row.userId),
+    );
     return {
-      rows: rows.map((row) => this.#rowOf(row, ofApplication(row, credentials))),
+      rows: rows.map((row) => {
+        const chosen = tracks.get(row.userId);
+        return {
+          ...this.#rowOf(row, ofApplication(row, credentials)),
+          ...(chosen === undefined ? {} : { tracks: [...chosen] }),
+        };
+      }),
       total,
       pageSize: size,
     };

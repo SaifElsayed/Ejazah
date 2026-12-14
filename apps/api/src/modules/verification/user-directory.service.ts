@@ -56,13 +56,23 @@
 // R1 T207 (SRS DEC-138; the owner's Q4 of 2026-12-13): `signInIdentities`, each linked sign-in, its
 // id, its provider and the instant it was linked, in identity's order (oldest first).
 //
+// R3 integration, the owner's «Approve all six» item 4 (002:T209, 003:T135; FR-ADMIN-19 as amended):
+// a teacher's record answers `tracks`, the tracks the teacher is shown on by discovery's one rule
+// (catalog's `teacherTracksOf`), and `ijazahs`, each credential oldest first with its riwaya of the
+// list (none on an old row not linked) and its status (catalog's `teacherIjazahsOf`, one query), both
+// through catalog's entry on the call's transaction (ARCHITECTURE §4: verification imports catalog);
+// a student's record neither, reading neither. The read is `users.get`'s, audited `user.viewed` as
+// before.
+//
 // THE DATE OF BIRTH (the reviewer's requirement; PDPL, a minor's data is sensitive): read only to
 // derive `isMinor`. It never leaves this file: not in the answer, a log line or an audit entry.
 //
 // THE LOG (the owner's rule). A user no read returns is refused NOT_FOUND through this file's one
 // `refusal`, one info line of ids and a reason code; a read writes no line.
+import type { PackageTrack, RiwayaSummary } from '@ijazah/contracts';
 import type {
   MonitorParty,
+  UserIjazah,
   UsersGetInput,
   UsersGetOutput,
   UsersListInput,
@@ -135,6 +145,21 @@ export interface MakeupRecordReads {
   ): Promise<{ readonly items: readonly MakeupFallback[]; readonly total: number }>;
 }
 
+/** R3, item 4: catalog's tracks shown and ijazahs of one teacher, each on the call's transaction. */
+export interface TeachingReads {
+  tracksOf(tx: Transaction, teacherUserId: string): Promise<readonly PackageTrack[]>;
+  ijazahsOf(
+    tx: Transaction,
+    teacherUserId: string,
+  ): Promise<
+    readonly {
+      readonly id: string;
+      readonly status: UserIjazah['status'];
+      readonly listedRiwaya: RiwayaSummary | null;
+    }[]
+  >;
+}
+
 export interface UserDirectory {
   /** `users.list` (this file's head). */
   list(tx: Transaction, adminId: string, input: UsersListInput): Promise<UsersListOutput>;
@@ -185,6 +210,7 @@ export function createUserDirectoryService({
   held,
   kept,
   makeup,
+  teaching,
 }: {
   readonly store: UserDirectoryStore;
   readonly settings: SettingsReader;
@@ -199,6 +225,8 @@ export function createUserDirectoryService({
   readonly kept: KeptDataReads;
   /** 003:T134: a teacher's make-up times, catalog's and sessions' reads. */
   readonly makeup: MakeupRecordReads;
+  /** R3, item 4: a teacher's tracks shown and ijazahs, catalog's reads. */
+  readonly teaching: TeachingReads;
 }): UserDirectory {
   /** Of a batch, the users whose name begins with `name`, folded, in the batch's order. */
   const matching = async (
@@ -265,6 +293,23 @@ export function createUserDirectoryService({
           offeredAt: offeredAt.toISOString(),
         })),
       },
+    };
+  };
+
+  /** R3, item 4 (this file's head): a teacher's tracks shown and ijazahs by riwaya and status. */
+  const teachingOf = async (
+    tx: Transaction,
+    teacherUserId: string,
+  ): Promise<Required<Pick<UsersGetOutput, 'tracks' | 'ijazahs'>>> => {
+    const tracks = await teaching.tracksOf(tx, teacherUserId);
+    const ijazahs = await teaching.ijazahsOf(tx, teacherUserId);
+    return {
+      tracks: [...tracks],
+      ijazahs: ijazahs.map(({ id, status, listedRiwaya }) => ({
+        credentialId: id,
+        ...(listedRiwaya === null ? {} : { riwaya: { ...listedRiwaya } }),
+        status,
+      })),
     };
   };
 
@@ -335,6 +380,8 @@ export function createUserDirectoryService({
       // 003:T134 (Q-p-3 (a)): on the database's clock read above.
       const makeupTimes =
         record.role === 'teacher' ? await makeupTimesOf(tx, targetUserId, now) : undefined;
+      // R3, item 4: a teacher's tracks and ijazahs; nothing read for anyone else.
+      const taught = record.role === 'teacher' ? await teachingOf(tx, targetUserId) : {};
       // A live person's date of birth is set (ERD §15 rule 32); a deleted one's may be erased.
       const isMinor =
         record.dateOfBirth !== null &&
@@ -389,6 +436,7 @@ export function createUserDirectoryService({
           provider,
           linkedAt: linkedAt.toISOString(),
         })),
+        ...taught,
       };
     },
   };

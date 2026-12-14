@@ -31,11 +31,14 @@ import {
   type Db,
   enrollmentValues,
   insertRow,
+  makeCredential,
   makeOffer,
   makeUser,
 } from './harness';
 
 const ADMIN = '0199d0a0-0000-7000-8000-0000000000a1';
+/** R3, item 4: Hafs on the seeded list (migration `20261214100000_riwayat`). */
+const HAFS_ID = '01a1231c-0000-7000-8000-000000000210';
 
 let db: Db;
 let database: Database;
@@ -259,6 +262,55 @@ describe('users.get (T058, SRS FR-ADMIN-4)', () => {
         },
       ],
     });
+  });
+
+  // R3 integration, the owner's «Approve all six» item 4 (002:T209, 003:T135): a teacher's record
+  // answers the tracks the teacher is shown on (the choice, and مسار الإجازة only while an ijazah is
+  // approved) and each ijazah oldest first with its riwaya of the list and its status, through
+  // catalog's reads over the real tables; a student's record neither (the case below, `toEqual`).
+  it("answers a teacher's tracks shown and each ijazah by its riwaya and status", async () => {
+    const offer = await makeOffer(db);
+    await withRole(offer.teacherId, 'teacher');
+    await insertRow(db, 'teacher_profiles', {
+      user_id: offer.teacherId,
+      bio: 'نبذة',
+      qualification_summary: 'إجازة',
+      verification_status: 'approved',
+      approved_at: '2026-10-01T00:00:00Z',
+      application_status: 'approved',
+      application_submitted_at: '2026-09-30T00:00:00Z',
+    });
+    await db.query(
+      "UPDATE teacher_profiles SET chosen_tracks = '{recitation,ijazah_track}' WHERE user_id = $1",
+      [offer.teacherId],
+    );
+    const pending = await makeCredential(db, {
+      teacherId: offer.teacherId,
+      subjectId: offer.subjectId,
+    });
+    expect(await get(offer.teacherId)).toMatchObject({
+      tracks: ['recitation'],
+      ijazahs: [{ credentialId: pending, status: 'pending' }],
+    });
+    const approved = await makeCredential(db, {
+      teacherId: offer.teacherId,
+      subjectId: offer.subjectId,
+      status: 'approved',
+    });
+    await db.query('UPDATE teacher_credentials SET riwaya_id = $1 WHERE id = $2', [
+      HAFS_ID,
+      approved,
+    ]);
+    const record = await get(offer.teacherId);
+    expect(record.tracks).toEqual(['recitation', 'ijazah_track']);
+    expect(record.ijazahs).toEqual([
+      { credentialId: pending, status: 'pending' },
+      {
+        credentialId: approved,
+        riwaya: { id: HAFS_ID, nameAr: 'حفص عن عاصم', nameEn: 'Hafs from Asim' },
+        status: 'approved',
+      },
+    ]);
   });
 
   it("answers a student's record with the minor flag derived, and no date of birth", async () => {

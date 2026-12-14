@@ -61,6 +61,11 @@ export const applicationsListRow = z.object({
   callRecordedOn: calendarDate.optional(),
   submittedAt: z.iso.datetime(),
   status: teacherApplicationStatus.exclude(['not_started']),
+  /**
+   * R3 integration, the owner's «Approve all six» item 5 (002:T209 Q-A2 (a)): the tracks the
+   * applicant chose, the queue's column in the subjects' place. Additive (R-API-9).
+   */
+  tracks: z.array(packageTrack).optional(),
 });
 
 export const applicationsListOutput = z.object({

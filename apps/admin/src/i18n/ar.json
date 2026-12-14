@@ -73,7 +73,8 @@
         "applicant": "المتقدّم",
         "call": "مكالمة التحقق",
         "subjects": "المواد",
-        "submitted": "أُرسل"
+        "submitted": "أُرسل",
+        "tracks": "المسارات"
       },
       "detail": {
         "a11y": "تفاصيل الطلب",
@@ -89,7 +90,7 @@
         "callSaved": "حُفظ سجل المكالمة.",
         "credentialFile": "{subject} (PDF)",
         "credentialFileRiwaya": "إجازة برواية {riwaya} (PDF)",
-        "credentials": "الإجازات · ملف لكل مادة",
+        "credentials": "الإجازات · ملف لكل إجازة",
         "footer": "يُتاح الاعتماد بعد حفظ سجل مكالمة التحقق: التاريخ والنتيجة والملاحظات. يصل القرار إلى المتقدّم مع ملاحظتك، ويُسجَّل في سجل التدقيق.",
         "identity": "الهوية · عرض فقط",
         "identityRequest": {
@@ -1884,7 +1885,7 @@
         "dismissLabel": "رفض البلاغ",
         "dismissReasonLabel": "سبب رفض البلاغ (إلزامي)",
         "dismissText": "يُغلق البلاغ دون أي تغيير",
-        "enrollmentLine": "{subject} · {sessions} · {counterpart}",
+        "enrollmentLine": "{package} · {sessions} · {counterpart}",
         "enrollmentMeta": "{status} · {done} من {total} · {day} {time}",
         "flagged": "المُبلَّغ عنه",
         "footer": "لا يصدر قرار دون سبب. التصحيح يلغي الاشتراكات غير المتوافقة ويفتح لها قضايا تعويض؛ الحظر يلغي كل الاشتراكات ويفتح قضايا تعويض. يُسجَّل السبب في سجل التدقيق.",
@@ -4003,7 +4004,12 @@
           "rejected": "مرفوض",
           "revoked": "سُحب الاعتماد",
           "suspended": "موقوف"
-        }
+        },
+        "teaching": "المسارات والإجازات",
+        "tracksNote": "يظهر في مسار الحفظ إن اختاره، وفي مسار الإجازة متى كانت له إجازة معتمدة واحدة على الأقل.",
+        "noTracks": "لا يظهر في أي مسار الآن.",
+        "ijazahUnlisted": "إجازة لم تُحدَّد روايتها بعد",
+        "noIjazahs": "لم يرفع أي إجازة."
       },
       "roleWithStatus": "{role} · {status}",
       "search": {

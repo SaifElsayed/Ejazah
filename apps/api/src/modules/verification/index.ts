@@ -47,7 +47,7 @@ import {
 } from '../sessions/index.js';
 // 003:T134 (the owner's Q-p-3 (a)): the teacher's kept make-up times (ARCHITECTURE §4: verification
 // imports catalog).
-import { keptMakeupTimesOf } from '../catalog/index.js';
+import { keptMakeupTimesOf, teacherIjazahsOf, teacherTracksOf } from '../catalog/index.js';
 import {
   createUserDirectoryService,
   // T072 of specs/004-sessions: the hold's end, sessions' read handed in.
@@ -287,6 +287,9 @@ export function createUserDirectory({
       keptCountOf: async (tx, teacherUserId) => (await keptMakeupTimesOf(tx, teacherUserId)).length,
       fallbacksOf: makeupFallbacksOf,
     },
+    // R3 integration, the owner's «Approve all six» item 4 (002:T209, 003:T135): the teacher's
+    // tracks shown (discovery's one rule) and ijazahs by riwaya, on the call's transaction.
+    teaching: { tracksOf: teacherTracksOf, ijazahsOf: teacherIjazahsOf },
   });
 }
 export type { UserDirectory, UserDirectoryStore } from './user-directory.service.js';

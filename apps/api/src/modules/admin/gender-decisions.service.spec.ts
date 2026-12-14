@@ -91,6 +91,22 @@ const ENROLLMENTS = [
   { id: E4, studentUserId: GONE, teacherUserId: PERSON, subject: HIFZ, sessions: 4 },
 ];
 
+/**
+ * R3, item 5 (003:T135): each enrollment's package and its track; E1's package names an ijazah of
+ * the list (riwaya Warsh), the others none, so a line drawn with another's riwaya shows.
+ */
+const WARSH_RIWAYA = {
+  id: '0199d0a0-0000-7000-8000-0000000209a2',
+  nameAr: 'ورش عن نافع',
+  nameEn: 'Warsh from Nafi',
+};
+const PACKAGE_OF: Readonly<Record<string, { id: string; track: 'ijazah_track' | 'recitation' }>> = {
+  [E1]: { id: '0199d0a0-0000-7000-8000-0000000209b1', track: 'ijazah_track' },
+  [E2]: { id: '0199d0a0-0000-7000-8000-0000000209b2', track: 'recitation' },
+  [E3]: { id: '0199d0a0-0000-7000-8000-0000000209b3', track: 'recitation' },
+  [E4]: { id: '0199d0a0-0000-7000-8000-0000000209b4', track: 'recitation' },
+};
+
 const reads: GenderDecisionReads = {
   confirmedEnrollmentsOf: async (_tx, userId) => {
     calls.push({ name: 'confirmedEnrollmentsOf', args: [userId] });
@@ -114,8 +130,15 @@ const reads: GenderDecisionReads = {
         teacherUserId,
         snapshotSubjectId: subject.id,
         snapshotSessionCount: sessions,
+        // R3, item 5 (rule d): the package and its track at purchase.
+        packageId: PACKAGE_OF[id]!.id,
+        snapshotTrack: PACKAGE_OF[id]!.track,
       })),
       subjects: new Map(rows.map(({ subject }) => [subject.id, subject])),
+      // R3, item 5: the riwaya of the ijazah each package names, catalog's read.
+      riwayas: new Map(
+        rows.some(({ id }) => id === E1) ? [[PACKAGE_OF[E1]!.id, WARSH_RIWAYA]] : [],
+      ),
       names: new Map(
         [...names].filter(([id]) =>
           rows.some(
@@ -131,12 +154,17 @@ const reads: GenderDecisionReads = {
 const LINE_E1 = {
   enrollmentId: E1,
   subject: TAJWEED,
+  // R3, item 5 (rule d): the package's track and the riwaya it names.
+  track: 'ijazah_track' as const,
+  riwaya: WARSH_RIWAYA,
   sessions: 8,
   counterpart: { userId: SAME_TOO, displayName: 'المعلم' },
 };
 const LINE_E2 = {
   enrollmentId: E2,
   subject: HIFZ,
+  // R3, item 5 (rule d): a recitation package names no riwaya.
+  track: 'recitation' as const,
   sessions: 4,
   counterpart: { userId: SAME, displayName: 'الطالب' },
 };
@@ -252,6 +280,19 @@ describe('genderFlags.get', () => {
       [E1, TAJWEED, 8],
       [E2, HIFZ, 4],
     ]);
+  });
+
+  // R3, item 5 (003:T135, FR-358 as amended): the panel names each line by its own package's track,
+  // «إجازة برواية …» when the package names an ijazah of the list, never by its subject.
+  it('draws each line with its own package’s track, and the riwaya only where its package names one', async () => {
+    worldOf('male');
+    const { lines } = (await decisions.get(TX, ADMIN, { flagId: FLAG })).correctionWouldEnd;
+    expect(lines.map(({ enrollmentId, track }) => [enrollmentId, track])).toEqual([
+      [E1, 'ijazah_track'],
+      [E2, 'recitation'],
+    ]);
+    expect(lines[0]?.riwaya).toEqual(WARSH_RIWAYA);
+    expect(lines[1]).not.toHaveProperty('riwaya');
   });
 
   it('counts the lines it draws: an enrollment gone between the reads is neither drawn nor counted', async () => {

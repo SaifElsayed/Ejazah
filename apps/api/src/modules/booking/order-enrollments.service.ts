@@ -6,14 +6,22 @@
 //
 // DERIVED, NEVER STORED (FR-392, R-DB-4). Progress is the sessions module's `sessionProgress` over the
 // enrollment's sessions and its snapshot's count, at the read's instant, as the lists derive it. The
-// package line is the enrollment's snapshot, its subject named through catalog's entry.
+// package line is the enrollment's snapshot, its subject named through catalog's entry. R3
+// integration, the owner's «Approve all six» item 5 (003:T135, FR-358 as amended): the line also
+// carries `riwaya`, the riwaya of the list of the approved ijazah its package names (catalog's
+// `packageRiwayasOf`, one read), so the payment's detail names it «إجازة برواية …»; none otherwise.
 //
 // THE HOLDS (T024 of specs/004-sessions; research R-323 GAP-8): the enrollment's `slot_holds`, oldest
 // first, each with its release and its reason when recorded, so the monitor shows why a hold ended.
-import type { EnrollmentStatus, EnrollmentTerms, SubjectSummary } from '@ijazah/contracts';
+import type {
+  EnrollmentStatus,
+  EnrollmentTerms,
+  RiwayaSummary,
+  SubjectSummary,
+} from '@ijazah/contracts';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
-import { subjectSummariesOf } from '../catalog/index.js';
+import { packageRiwayasOf, subjectSummariesOf } from '../catalog/index.js';
 import {
   type EnrollmentSessionRow,
   sessionProgress,
@@ -68,6 +76,11 @@ export interface OrderEnrollmentsStore {
     enrollmentIds: readonly string[],
   ): Promise<ReadonlyMap<string, readonly EnrollmentSessionRow[]>>;
   subjectsOf(tx: Transaction, ids: readonly string[]): Promise<ReadonlyMap<string, SubjectSummary>>;
+  /** R3, item 5: catalog's riwaya of the approved ijazah each package names, by package. */
+  riwayasOf(
+    tx: Transaction,
+    packageIds: readonly string[],
+  ): Promise<ReadonlyMap<string, RiwayaSummary>>;
 }
 
 /** The store over booking's own queries and the owners' entries (R-API-6). */
@@ -77,6 +90,7 @@ export const orderEnrollmentsStore: OrderEnrollmentsStore = {
   holdsOf: holdsOfEnrollment,
   sessionsOf: sessionsOfEnrollments,
   subjectsOf: subjectSummariesOf,
+  riwayasOf: packageRiwayasOf,
 };
 
 /** Of `enrollmentIds`, each one's student and status; an enrollment no ordinary read returns is absent. */
@@ -100,12 +114,15 @@ export async function monitoredEnrollmentOf(
 ): Promise<MonitoredEnrollment | null> {
   const [row] = await store.enrollmentsAmong(tx, [enrollmentId]);
   if (row === undefined) return null;
-  const [sessions, subjects, outcomes, holds] = await Promise.all([
+  const [sessions, subjects, outcomes, holds, riwayas] = await Promise.all([
     store.sessionsOf(tx, [row.id]),
     store.subjectsOf(tx, [row.snapshotSubjectId]),
     store.outcomesOf(tx, row.id),
     store.holdsOf(tx, row.id),
+    // R3, item 5 (003:T135).
+    store.riwayasOf(tx, [row.packageId]),
   ]);
+  const riwaya = riwayas.get(row.packageId);
   const subject = subjects.get(row.snapshotSubjectId);
   // `enrollments.snapshot_subject_id` is a foreign key to the subject (ERD `enrollments`).
   if (subject === undefined) throw new Error('payments monitor: an enrollment without its subject');
@@ -125,6 +142,7 @@ export async function monitoredEnrollmentOf(
       sessionCount: row.snapshotSessionCount,
       sessionDurationMinutes:
         row.snapshotDurationMinutes as EnrollmentTerms['sessionDurationMinutes'],
+      ...(riwaya === undefined ? {} : { riwaya }),
     },
     completed: progress.completed,
     total: row.snapshotSessionCount,

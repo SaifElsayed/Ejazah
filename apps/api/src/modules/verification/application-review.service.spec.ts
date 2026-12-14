@@ -114,7 +114,28 @@ describe('the queue', () => {
         callRecordedOn: '2026-10-20',
         submittedAt: SUBMITTED.toISOString(),
         status: 'in_review',
+        // R3, item 5 (rule d): the tracks the applicant chose, additive.
+        tracks: ['recitation', 'ijazah_track'],
       },
+    ]);
+  });
+
+  // R3 integration, the owner's «Approve all six» item 5 (002:T209, Q-A2 (a)): the queue's column
+  // shows the tracks each applicant chose in the subjects' place, read for the page's applicants.
+  it('answers each row with the tracks its applicant chose', async () => {
+    const both = store.plant({ submittedAt: new Date('2026-10-17T09:00:00Z') });
+    const recitation = store.plant({
+      submittedAt: new Date('2026-10-18T09:00:00Z'),
+      tracks: ['recitation'],
+    });
+    const { rows } = await service.list(TX, { tab: 'in_review', page: 1 });
+    expect(rows.map((row) => [row.teacherUserId, row.tracks])).toEqual([
+      [both, ['recitation', 'ijazah_track']],
+      [recitation, ['recitation']],
+    ]);
+    expect(store.journal.filter((entry) => entry.startsWith('tracks:'))).toEqual([
+      `tracks:${both}`,
+      `tracks:${recitation}`,
     ]);
   });
 

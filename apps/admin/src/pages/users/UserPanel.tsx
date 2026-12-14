@@ -33,6 +33,10 @@
 // instant of the erasure; cancelling it waits for `users.cancelDeletion`'s wiring.
 // R3 004:T094 (SRS DEC-137, FR-ADMIN-4 as amended; the owner's Q-E8): below the record, the chat
 // blocks the user placed or received, with the lift of a standing one (`ChatBlocksSection`).
+// R3 integration, the owner's «Approve all six» item 4 (002:T209, 003:T135; FR-ADMIN-19 as amended):
+// a teacher's record shows the tracks the teacher is shown on and each ijazah by its riwaya of the
+// list («إجازة برواية …», or that none is set yet) with its status (`TeachingSection`); a student's
+// record answers neither and shows nothing of it.
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -258,6 +262,9 @@ function UserRecordPanel({ record }: { readonly record: UserRecord }) {
             ]}
           />
         </section>
+        {record.tracks === undefined && record.ijazahs === undefined ? null : (
+          <TeachingSection tracks={record.tracks ?? []} ijazahs={record.ijazahs ?? []} />
+        )}
         <section className="section">
           <h2 className="group-label">{t('admin.users.detail.cancelRequests')}</h2>
           <KeyValue
@@ -714,6 +721,77 @@ function TermsAcceptancesSection({
               </span>
             </li>
           ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** R3, item 4: each track by its name, as the application's detail names it. */
+const TRACK_TEXT: Readonly<Record<NonNullable<UserRecord['tracks']>[number], MessageKey>> = {
+  ijazah_track: 'admin.applications.detail.track.ijazahTrack',
+  recitation: 'admin.applications.detail.track.recitation',
+};
+
+/** R3, item 4: an ijazah's status, in the words and tones the credentials' pages use. */
+const IJAZAH_STATUS: Readonly<
+  Record<
+    NonNullable<UserRecord['ijazahs']>[number]['status'],
+    { readonly label: MessageKey; readonly tone: 'warning' | 'success' | 'danger' }
+  >
+> = {
+  pending: { label: 'admin.status.credential.inReview', tone: 'warning' },
+  needs_document: { label: 'admin.status.credential.anotherFileNeeded', tone: 'warning' },
+  approved: { label: 'admin.status.credential.verified', tone: 'success' },
+  rejected: { label: 'admin.status.credential.rejected', tone: 'danger' },
+};
+
+/**
+ * R3 integration, the owner's «Approve all six» item 4 (002:T209, 003:T135): a teacher's tracks
+ * shown, with what decides them, and each ijazah oldest first by its riwaya of the list with its
+ * status; an old row not linked says its riwaya is not set yet.
+ */
+function TeachingSection({
+  tracks,
+  ijazahs,
+}: {
+  readonly tracks: NonNullable<UserRecord['tracks']>;
+  readonly ijazahs: NonNullable<UserRecord['ijazahs']>;
+}) {
+  const t = useT();
+  const locale = useLocale();
+  return (
+    <section className="section" aria-label={t('admin.users.record.teaching')}>
+      <h2 className="group-label">{t('admin.users.record.teaching')}</h2>
+      {tracks.length === 0 ? (
+        <p className="text-callout tone-muted">{t('admin.users.record.noTracks')}</p>
+      ) : (
+        <div className="row wrap gap-2">
+          {tracks.map((track) => (
+            <Badge key={track} label={t(TRACK_TEXT[track])} tone="accent" />
+          ))}
+        </div>
+      )}
+      <p className="text-caption tone-muted">{t('admin.users.record.tracksNote')}</p>
+      {ijazahs.length === 0 ? (
+        <p className="text-callout tone-muted">{t('admin.users.record.noIjazahs')}</p>
+      ) : (
+        <ul className="stack gap-2">
+          {ijazahs.map(({ credentialId, riwaya, status }) => {
+            const shown = IJAZAH_STATUS[status];
+            return (
+              <li key={credentialId} className="row wrap gap-2 text-callout">
+                <span>
+                  {riwaya === undefined
+                    ? t('admin.users.record.ijazahUnlisted')
+                    : t('admin.payments.detail.packageName.riwaya', {
+                        riwaya: locale === 'ar' ? riwaya.nameAr : riwaya.nameEn,
+                      })}
+                </span>
+                <Badge label={t(shown.label)} tone={shown.tone} />
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>

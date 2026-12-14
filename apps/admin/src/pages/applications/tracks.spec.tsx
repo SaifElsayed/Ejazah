@@ -49,7 +49,7 @@ function detailOf(more: Record<string, unknown>) {
   };
 }
 
-function open(detail: Record<string, unknown>) {
+function open(detail: Record<string, unknown>, rows: readonly unknown[] = [row]) {
   const api = {
     applications: {
       list: query(),
@@ -62,7 +62,7 @@ function open(detail: Record<string, unknown>) {
     },
     home: { summary: query() },
   };
-  api.applications.list.query.mockResolvedValue({ rows: [row], total: 1, pageSize: 25 });
+  api.applications.list.query.mockResolvedValue({ rows, total: rows.length, pageSize: 25 });
   api.applications.get.query.mockResolvedValue(detail);
   api.home.summary.query.mockResolvedValue({
     queues: {
@@ -165,5 +165,49 @@ describe('each ijazah’s riwaya (002:T209, Q-A2-3)', () => {
         ).toBeTruthy();
       },
     );
+  });
+});
+
+// R3 integration, the owner's «Approve all six» item 5 (002:T209, Q-A2 (a)): the queue's column
+// shows the tracks each applicant chose in the subjects' place (an older row with none, its
+// subjects); the credentials' heading says one file per ijazah, never per subject.
+describe('the queue’s tracks and the credentials’ heading (R3, item 5)', () => {
+  it('heads the column «المسارات» and lists each row’s tracks, never its subjects, in both languages', async () => {
+    await inBothLocales(
+      () => open(detailOf({}), [{ ...row, tracks: ['ijazah_track', 'recitation'] }]),
+      async (t, locale) => {
+        expect(
+          await screen.findByRole('columnheader', { name: t('admin.applications.columns.tracks') }),
+        ).toBeTruthy();
+        const table = within(screen.getByRole('table'));
+        expect(
+          table.getByText(
+            [
+              t('admin.applications.detail.track.ijazahTrack'),
+              t('admin.applications.detail.track.recitation'),
+            ].join(locale === 'ar' ? '، ' : ', '),
+          ),
+        ).toBeTruthy();
+        expect(table.queryByText(locale === 'ar' ? QURAN.nameAr : QURAN.nameEn)).toBeNull();
+      },
+    );
+  });
+
+  it('lists an older row’s subjects when it carries no tracks', async () => {
+    open(detailOf({}));
+    const table = within(await screen.findByRole('table'));
+    expect(await table.findByText(QURAN.nameAr)).toBeTruthy();
+  });
+
+  it('heads the ijazahs «ملف لكل إجازة», naming no subject, in both languages', async () => {
+    expect(translate('ar', 'admin.applications.detail.credentials')).toBe(
+      'الإجازات · ملف لكل إجازة',
+    );
+    expect(translate('en', 'admin.applications.detail.credentials')).toBe(
+      'Ijazahs · one PDF per ijazah',
+    );
+    open(detailOf({}));
+    const detail = await aside();
+    expect(await detail.findByText(ar('admin.applications.detail.credentials'))).toBeTruthy();
   });
 });

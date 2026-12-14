@@ -73,7 +73,8 @@
         "applicant": "Applicant",
         "call": "Call",
         "subjects": "Subjects",
-        "submitted": "Submitted"
+        "submitted": "Submitted",
+        "tracks": "Tracks"
       },
       "detail": {
         "a11y": "Application details",
@@ -89,7 +90,7 @@
         "callSaved": "The call record is saved.",
         "credentialFile": "{subject} (PDF)",
         "credentialFileRiwaya": "Ijazah in the riwaya of {riwaya} (PDF)",
-        "credentials": "Ijazahs · one PDF per subject",
+        "credentials": "Ijazahs · one PDF per ijazah",
         "footer": "Approve unlocks once the verification call record is saved: date, outcome and notes. The applicant receives the decision with your note, and it is recorded in the audit log.",
         "identity": "Identity · view only",
         "identityRequest": {
@@ -1884,7 +1885,7 @@
         "dismissLabel": "Dismiss the dispute",
         "dismissReasonLabel": "Reason for dismissing the dispute (required)",
         "dismissText": "Closes the dispute without any change",
-        "enrollmentLine": "{subject} · {sessions} · {counterpart}",
+        "enrollmentLine": "{package} · {sessions} · {counterpart}",
         "enrollmentMeta": "{status} · {done} of {total} · {day} {time}",
         "flagged": "Flagged person",
         "footer": "No decision is issued without a reason. Correction cancels the non-compliant enrollments and opens compensation cases for them; a ban cancels all enrollments and opens compensation cases. The reason is recorded in the audit log.",
@@ -4003,7 +4004,12 @@
           "rejected": "Rejected",
           "revoked": "Approval revoked",
           "suspended": "Suspended"
-        }
+        },
+        "teaching": "Tracks and ijazahs",
+        "tracksNote": "Shown on the recitation track when chosen, and on the ijazah track once at least one of the teacher's ijazahs is approved.",
+        "noTracks": "Not shown on any track now.",
+        "ijazahUnlisted": "An ijazah with no riwaya set yet",
+        "noIjazahs": "No ijazah uploaded."
       },
       "roleWithStatus": "{role} · {status}",
       "search": {

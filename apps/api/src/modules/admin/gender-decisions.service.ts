@@ -17,6 +17,10 @@
 // catalog's `subjectSummariesOf`) and its other party relative to the person, named through
 // identity's `sessionPartiesOf` (null once that account is deleted). The count is the number of
 // lines: an enrollment gone between the reads is neither drawn nor counted. No lock; no log line.
+// R3 integration, the owner's «Approve all six» item 5 (003:T135, FR-358 as amended): each line also
+// carries its package's track at purchase (the snapshot's) and, when its package names an approved
+// ijazah of the list, its riwaya (catalog's `packageRiwayasOf`, one read for the lines), so the
+// panel names it «إجازة برواية …» or by its track; `subject` stays, deprecated (R-API-9).
 //
 // GENDERFLAGS.CORRECT (T014; FR-616, FR-GENDER-7; research R-409; the note under T014: Q-G2 (c),
 // Q-G3 (a), Q-G4 (a), Q-G4b (a), Q-G6 (a), Q-G7 (a)). An honest error corrected, on the
@@ -62,7 +66,7 @@
 // and `KIND_OF` are unchanged. The ban's own live `account` event follows the commit.
 // ⚠️ Liftable: `students.liftBan` and `teachers.liftBan` restore only the pairings the corrected
 // genders allow. One info line of ids and the role; never a gender, the reason or the note.
-import type { SubjectSummary } from '@ijazah/contracts';
+import type { PackageTrack, RiwayaSummary, SubjectSummary } from '@ijazah/contracts';
 import type {
   AdminGenderFlagsCorrectInput,
   AdminGenderFlagsDismissInput,
@@ -96,7 +100,7 @@ import {
   type OrderStandings,
   releaseHolds,
 } from '../booking/index.js';
-import { lockTeacherSlots, subjectSummariesOf } from '../catalog/index.js';
+import { lockTeacherSlots, packageRiwayasOf, subjectSummariesOf } from '../catalog/index.js';
 import {
   declaredGenderOf,
   lockAccount,
@@ -141,12 +145,17 @@ export interface PreviewEnrollment {
   readonly teacherUserId: string;
   readonly snapshotSubjectId: string;
   readonly snapshotSessionCount: number;
+  /** R3, item 5 (003:T135): the package bought and its track at purchase. */
+  readonly packageId: string;
+  readonly snapshotTrack: PackageTrack;
 }
 
 /** 005:T023: `previewOf`'s answer. */
 export interface PreviewReads {
   readonly enrollments: readonly PreviewEnrollment[];
   readonly subjects: ReadonlyMap<string, SubjectSummary>;
+  /** R3, item 5: the riwaya of the approved ijazah each package names, by package (catalog's). */
+  readonly riwayas: ReadonlyMap<string, RiwayaSummary>;
   /** The live parties' display names, by user id. */
   readonly names: ReadonlyMap<string, string>;
 }
@@ -166,6 +175,10 @@ export const genderDecisionReads: GenderDecisionReads = {
     const subjects = await subjectSummariesOf(tx, [
       ...new Set(enrollments.map(({ snapshotSubjectId }) => snapshotSubjectId)),
     ]);
+    // R3, item 5 (003:T135): one read for every line's package.
+    const riwayas = await packageRiwayasOf(tx, [
+      ...new Set(enrollments.map(({ packageId }) => packageId)),
+    ]);
     const parties = await sessionPartiesOf(tx, [
       ...new Set(
         enrollments.flatMap(({ studentUserId, teacherUserId }) => [studentUserId, teacherUserId]),
@@ -174,6 +187,7 @@ export const genderDecisionReads: GenderDecisionReads = {
     return {
       enrollments,
       subjects,
+      riwayas,
       names: new Map([...parties].map(([id, { displayName }]) => [id, displayName])),
     };
   },
@@ -185,7 +199,7 @@ export const genderDecisionReads: GenderDecisionReads = {
  * name null once that account is deleted.
  */
 export function previewLines(
-  { enrollments, subjects, names }: PreviewReads,
+  { enrollments, subjects, riwayas, names }: PreviewReads,
   person: string,
   enrollmentIds: readonly string[],
 ): GenderCorrectionLine[] {
@@ -199,10 +213,16 @@ export function previewLines(
     }
     const counterpart =
       enrollment.studentUserId === person ? enrollment.teacherUserId : enrollment.studentUserId;
+    const riwaya = riwayas.get(enrollment.packageId);
     return [
       {
         enrollmentId,
         subject: { id: subject.id, nameAr: subject.nameAr, nameEn: subject.nameEn },
+        // R3, item 5 (003:T135).
+        track: enrollment.snapshotTrack,
+        ...(riwaya === undefined
+          ? {}
+          : { riwaya: { id: riwaya.id, nameAr: riwaya.nameAr, nameEn: riwaya.nameEn } }),
         sessions: enrollment.snapshotSessionCount,
         counterpart: { userId: counterpart, displayName: names.get(counterpart) ?? null },
       },

@@ -21,8 +21,10 @@ import { authProvider } from '../auth.js';
 import { enrollmentStatus } from '../checkout.js';
 import { idempotencyKey } from '../idempotency-key.js';
 import { gender, role } from '../onboarding.js';
+import { packageTrack, riwayaSummary } from '../packages.js';
 import { termsVersion } from '../platform.js';
 import { remedyFallbackReason } from '../sessions.js';
+import { credentialStatus } from '../teacher-credentials.js';
 import { adminReason, adminSearch } from './admins.js';
 import { monitorParty } from './sessions.js';
 
@@ -154,6 +156,17 @@ export const userSignInIdentity = z.object({
   linkedAt: z.iso.datetime(),
 });
 
+/**
+ * R3 integration, the owner's «Approve all six» item 4 (002:T209, 003:T135; FR-ADMIN-19 as amended):
+ * one of a teacher's ijazahs on his record: its credential, its riwaya of the seeded list (absent on
+ * an old row the administration has not set) and its status.
+ */
+export const userIjazah = z.object({
+  credentialId: z.uuid(),
+  riwaya: riwayaSummary.optional(),
+  status: credentialStatus,
+});
+
 export const usersGetOutput = z.object({
   userId: z.uuid(),
   profile: userProfile,
@@ -222,6 +235,14 @@ export const usersGetOutput = z.object({
     .object({ version: z.string().min(1), mailedAt: z.iso.datetime() })
     .nullable()
     .optional(),
+  /**
+   * R3 integration, the owner's «Approve all six» item 4 (002:T209 Q-A2 (a), 003:T135): a teacher's
+   * tracks as Explore shows them (مسار الحفظ when chosen, مسار الإجازة while an ijazah is approved),
+   * in the contract's order; absent for anyone else. Additive (R-API-9).
+   */
+  tracks: z.array(packageTrack).optional(),
+  /** R3, item 4: each of a teacher's ijazahs, oldest first; absent for anyone else. Additive (R-API-9). */
+  ijazahs: z.array(userIjazah).optional(),
 });
 
 // T081 of specs/004-sessions (FR-512; SRS FR-ADMIN-22; contracts/admin-surface.md, `users.delete`):
@@ -271,6 +292,7 @@ export type UserRepeatedAbsence = z.infer<typeof userRepeatedAbsence>;
 export type UserMakeupTimes = z.infer<typeof userMakeupTimes>;
 export type UserKeptData = z.infer<typeof userKeptData>;
 export type UserTermsAcceptance = z.infer<typeof userTermsAcceptance>;
+export type UserIjazah = z.infer<typeof userIjazah>;
 
 // T004 of specs/005-certification (FR-602; ADR 0019 D1; admin-surface.md, `users.setCertificateName`;
 // the note under T004, Q4 (a)): an administrator sets or changes a student's certificate name at the

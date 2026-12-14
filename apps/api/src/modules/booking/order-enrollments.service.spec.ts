@@ -29,6 +29,14 @@ const E2 = '0199d0a0-0000-7000-8000-0000000000e2';
 const ORDER = '0199d0a0-0000-7000-8000-0000000000f1';
 
 const subject = { id: SUBJECT, nameAr: 'حفظ القرآن', nameEn: 'Quran memorisation' };
+/** R3, item 5: the package each enrollment was bought from; only LISTED names an ijazah of the list. */
+const LISTED = '0199d0a0-0000-7000-8000-0000000209b1';
+const UNLISTED = '0199d0a0-0000-7000-8000-0000000209b2';
+const riwaya = {
+  id: '0199d0a0-0000-7000-8000-0000000209a1',
+  nameAr: 'حفص عن عاصم',
+  nameEn: 'Hafs from Asim',
+};
 
 function row(id: string, overrides: Partial<OrderEnrollmentRow> = {}): OrderEnrollmentRow {
   return {
@@ -38,6 +46,8 @@ function row(id: string, overrides: Partial<OrderEnrollmentRow> = {}): OrderEnro
     status: 'confirmed',
     cancellationReason: null,
     snapshotSubjectId: SUBJECT,
+    // R3, item 5 (rule d): the package the enrollment was bought from.
+    packageId: UNLISTED,
     snapshotTrack: 'ijazah_track',
     snapshotSessionCount: 4,
     snapshotDurationMinutes: 45,
@@ -88,6 +98,11 @@ function storeOf(
     sessionsOf: async (_tx, ids) => new Map(ids.map((id) => [id, sessions] as const)),
     subjectsOf: async (_tx, ids) =>
       new Map(ids.filter((id) => id === SUBJECT).map((id) => [id, subject] as const)),
+    // R3, item 5: catalog's riwaya of the approved ijazah each package names.
+    riwayasOf: async (_tx, packageIds) => {
+      asked.push(['riwayasOf', packageIds]);
+      return new Map(packageIds.filter((id) => id === LISTED).map((id) => [id, riwaya] as const));
+    },
   };
 }
 
@@ -184,6 +199,18 @@ describe('monitoredEnrollmentOf', () => {
     });
     const confirmed = await monitoredEnrollmentOf(tx, E1, NOW, storeOf([row(E1)]));
     expect(confirmed).not.toHaveProperty('cancellationReason');
+  });
+
+  // R3 integration, the owner's «Approve all six» item 5 (003:T135, FR-358 as amended): the payment's
+  // detail names the package «إجازة برواية …» from `summary.riwaya`, the riwaya of the list of the
+  // approved ijazah its package names (catalog's `packageRiwayasOf`, one read); none otherwise.
+  it('carries the riwaya of the ijazah its package names, and none for a package naming none', async () => {
+    const store = storeOf([row(E1, { packageId: LISTED })]);
+    const listed = await monitoredEnrollmentOf(tx, E1, NOW, store);
+    expect(listed?.summary.riwaya).toEqual(riwaya);
+    expect(store.asked).toContainEqual(['riwayasOf', [LISTED]]);
+    const unlisted = await monitoredEnrollmentOf(tx, E1, NOW, storeOf([row(E1)]));
+    expect(unlisted?.summary).not.toHaveProperty('riwaya');
   });
 
   it('answers null for an enrollment no read returns, asking nothing more', async () => {

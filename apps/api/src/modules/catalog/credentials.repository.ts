@@ -75,6 +75,32 @@ export async function listCredentials(
   return rows.map(({ isnadEntries, ...row }) => ({ ...row, chain: isnadEntries }));
 }
 
+/**
+ * R3 integration, the owner's «Approve all six» item 4 (002:T209, FR-ADMIN-19 as amended): a
+ * teacher's ijazahs as the administrator's record lists them, oldest first: each one's id, status
+ * and riwaya of the seeded list (null on an old row not linked), in one query on `tx`, no lock.
+ */
+export interface TeacherIjazahRow {
+  readonly id: string;
+  readonly status: CredentialRow['status'];
+  readonly listedRiwaya: CredentialRow['listedRiwaya'];
+}
+
+export async function teacherIjazahsOf(
+  tx: Pick<Transaction, 'teacherCredential'>,
+  teacherUserId: string,
+): Promise<TeacherIjazahRow[]> {
+  return tx.teacherCredential.findMany({
+    where: { teacherUserId },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    select: {
+      id: true,
+      status: true,
+      listedRiwaya: { select: { id: true, nameAr: true, nameEn: true } },
+    },
+  });
+}
+
 /** Writes a pending credential on `tx`; its id. */
 export async function addCredential(
   tx: Pick<Transaction, 'teacherCredential'>,

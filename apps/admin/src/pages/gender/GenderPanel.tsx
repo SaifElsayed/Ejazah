@@ -6,10 +6,13 @@
 // with a mandatory reason:
 // - the dismissal: the declared gender stays;
 // - the correction (an honest error): its dialog draws each enrollment it ends (`enrollmentLine`: the
-//   subject, the sessions, the other party, a link to `/sessions?enrollment=`) and below them that
+//   package, the sessions, the other party, a link to `/sessions?enrollment=`) and below them that
 //   they can never be restored (FR-616, DEC-69). ⚠️ Irreversible;
 // - the fraud ban: the gender corrected, then the account banned, with the note an applicant sees
 //   (`applicantNote`, Q-G5 (b); the server refuses an applicant's ban without it).
+// R3 integration, the owner's «Approve all six» item 5 (003:T135, FR-358 as amended): each line names
+// its package by the panel's `usePackageName`, «إجازة برواية …» or its track, never its subject; a
+// line of before with no track (an older server) keeps its subject.
 // The «notified» effects of the board are not drawn: v1.0 sends no push for these (Q-G7 (a)).
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -28,6 +31,7 @@ import { UserText } from '../../i18n/UserText';
 import { errorMessageKey } from '../../lib/error-message';
 import { dayMonthYear } from '../../lib/format';
 import { panelTimeZone } from '../../lib/zone';
+import { usePackageName } from '../_shared';
 import { DecisionDialog } from './DecisionDialog';
 import { PersonLink } from './PersonLink';
 import { type GenderFlagDetail, useGenderActions, useGenderFlag } from './queries';
@@ -239,6 +243,7 @@ function CorrectionLines({
   const t = useT();
   const locale = useLocale();
   const navigate = useNavigate();
+  const nameOf = usePackageName();
   return (
     <section className="section">
       <h3 className="group-label">
@@ -254,7 +259,12 @@ function CorrectionLines({
               <li key={line.enrollmentId}>
                 <TextLink
                   label={t('admin.gender.detail.enrollmentLine', {
-                    subject: locale === 'ar' ? line.subject.nameAr : line.subject.nameEn,
+                    package:
+                      line.track === undefined
+                        ? locale === 'ar'
+                          ? line.subject.nameAr
+                          : line.subject.nameEn
+                        : nameOf({ track: line.track, riwaya: line.riwaya }),
                     sessions: t('admin.common.sessions', { count: line.sessions }),
                     counterpart:
                       line.counterpart.displayName ?? t('admin.users.directory.deletedAccount'),
