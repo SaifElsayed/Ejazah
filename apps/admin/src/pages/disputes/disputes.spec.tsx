@@ -703,6 +703,19 @@ describe('the resolution (FR-476; research R-308)', () => {
     );
   });
 
+  // R3 T095 (SRS DEC-146; FR-476 as amended): the reason is shown to both parties, said before saving.
+  it('says before saving that the note is shown to the student and the teacher, in both languages', async () => {
+    await inBothLocales(
+      () => open(fakeApi(), `/disputes?dispute=${D1}`),
+      async (t) => {
+        const aside = await detail(t);
+        fireEvent.click(aside.getByRole('button', { name: t('admin.disputes.detail.issue') }));
+        const box = await dialog(t('admin.disputes.resolve.title'));
+        expect(box.getByText(t('admin.disputes.noteShown'))).toBeTruthy();
+      },
+    );
+  });
+
   it('sends nothing without a reason, nor while a choice lacks whom it names', async () => {
     const api = fakeApi();
     const box = await resolution(api);

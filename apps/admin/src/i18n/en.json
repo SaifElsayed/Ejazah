@@ -1547,6 +1547,7 @@
       },
       "lede": "{count, plural, one {# open dispute} other {# open disputes}} over session outcomes. The dispute window is {hours} hours from the end of the session, and every decision is recorded in the audit log.",
       "ledeEmpty": "No open disputes now. Every decision is recorded in the audit log.",
+      "noteShown": "This note is shown to the student and the teacher.",
       "pagerSummary": "{shown} of {total} · open first",
       "queue": {
         "columns": {
