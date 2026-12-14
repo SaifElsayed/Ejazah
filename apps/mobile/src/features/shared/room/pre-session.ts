@@ -7,7 +7,7 @@ import type { SessionsGetOutput, SessionStatus } from '@ijazah/contracts';
 
 import type { MessageKey } from '../../../i18n';
 import { type JoinWindow, useJoinWindow } from './join-window';
-import { type Microphone, useMicrophone } from './permissions';
+import { type DeviceAccess, type Microphone, useDeviceAccess, useMicrophone } from './permissions';
 
 /** A session's status as the pre-session screen says it when it is no longer `scheduled`. */
 export const SESSION_STATUS_LABEL: Readonly<Record<SessionStatus, MessageKey>> = {
@@ -30,6 +30,8 @@ export const SESSION_STATUS_LABEL: Readonly<Record<SessionStatus, MessageKey>> =
 export interface PreSession {
   readonly window: JoinWindow;
   readonly microphone: Microphone;
+  /** 004:T093: the camera's permission; its row is drawn only while it is missing. */
+  readonly camera: DeviceAccess;
   /** The period has closed or the session is no longer `scheduled`. */
   readonly unavailable: boolean;
   readonly canJoin: boolean;
@@ -38,7 +40,8 @@ export interface PreSession {
 export function usePreSession(session: SessionsGetOutput): PreSession {
   const window = useJoinWindow(session.join);
   const microphone = useMicrophone();
+  const camera = useDeviceAccess('camera');
   const unavailable = window === 'closed' || session.status !== 'scheduled';
   const canJoin = !unavailable && window === 'open' && microphone.access === 'granted';
-  return { window, microphone, unavailable, canJoin };
+  return { window, microphone, camera, unavailable, canJoin };
 }

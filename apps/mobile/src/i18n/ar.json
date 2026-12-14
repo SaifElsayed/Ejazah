@@ -1150,6 +1150,17 @@
       "weakConnection": "الاتصال ضعيف — نكمل بالصوت فقط",
       "you": "أنت",
       "youInSession": "أنت · في الحلقة",
+      "remaining": "متبقي {minutes, plural, one {دقيقة واحدة} two {دقيقتان} few {# دقائق} many {# دقيقة} other {# دقيقة}}",
+      "endsIn": "تنتهي الحلقة بعد {time}",
+      "youAreSharing": "أنت تشارك شاشتك",
+      "stopSharing": "إيقاف المشاركة",
+      "waitingForCounterparty": "بانتظار انضمام {role, select, teacher {{gender, select, female {المعلمة} other {الشيخ}}} other {{gender, select, female {الطالبة} other {الطالب}}}}…",
+      "micOff": "كتم الميكروفون",
+      "micOn": "تشغيل الميكروفون",
+      "flipCamera": "تبديل الكاميرا الأمامية والخلفية",
+      "more": "خيارات الحلقة",
+      "swap": "تبديل الصورتين",
+      "reportProblem": "الإبلاغ عن مشكلة",
       "anotherDevice": {
         "message": "دخلت إلى هذه الحلقة من جهاز آخر.",
         "action": "الدخول من هذا الجهاز"

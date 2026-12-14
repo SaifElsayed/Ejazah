@@ -12,6 +12,10 @@ export interface RoomControls {
   readonly phase: RoomPhase;
   readonly view: RoomView | undefined;
   readonly toggleCamera: () => void;
+  /** 004:T093: mutes or unmutes the microphone. */
+  readonly toggleMicrophone: () => void;
+  /** 004:T093: the camera turned between the front and the back. */
+  readonly flipCamera: () => void;
   readonly askToShare: () => void;
   readonly cancelShare: () => void;
   readonly confirmShare: () => void;
@@ -49,6 +53,8 @@ export function useRoom(sessionId: string, scheduledEnd?: string): RoomControls 
     phase: connection?.phase ?? CONNECTING,
     view: connection?.view(),
     toggleCamera: () => void connection?.toggleCamera(),
+    toggleMicrophone: () => void connection?.toggleMicrophone(),
+    flipCamera: () => void connection?.flipCamera(),
     askToShare: () => connection?.askToShare(),
     cancelShare: () => connection?.cancelShare(),
     confirmShare: () =>

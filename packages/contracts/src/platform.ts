@@ -87,6 +87,12 @@ export const publicConfigOutput = z.object({
    * Additive (R-API-9).
    */
   chatAttachments: z.boolean().optional(),
+  /**
+   * 004:T093 (SRS DEC-144, FR-SESS-21 as amended; 004 FR-517): `room_end_warning_minutes`, the minutes
+   * before the scheduled end in which the room's timer turns into the warning; 0 is no warning.
+   * Additive (R-API-9).
+   */
+  roomEndWarningMinutes: z.int().nonnegative().optional(),
 });
 
 export type PublicConfig = z.infer<typeof publicConfigOutput>;

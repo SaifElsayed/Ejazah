@@ -1411,6 +1411,16 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     0,
     { min: 0 },
   ),
+  // 004:T093 (R3 lane C; SRS DEC-144, §3.14, FR-SESS-21 as amended; 004 FR-517): the room's timer turns
+  // into «تنتهي الحلقة بعد {m:ss}» this many minutes before the scheduled end; 0 = no warning.
+  room_end_warning_minutes: whole(
+    wholeNonNegative,
+    'minutes',
+    'sessions',
+    'Room: minutes before the scheduled end the timer warns',
+    5,
+    { min: 0 },
+  ),
 };
 
 /** Whether `key` is a setting the registry names (and so one the panel may change). */

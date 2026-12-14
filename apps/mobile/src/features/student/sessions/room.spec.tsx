@@ -6,13 +6,21 @@ import type { MeOutput } from '@ijazah/contracts';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, screen } from '@testing-library/react-native';
+import { router } from 'expo-router';
 
-import { inBothDirections } from '../../../design/primitives/__tests__/harness';
 import { translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
 import { resetRooms, rooms } from '../../shared/room/__tests__/fake-room';
-import { CAIRO, grant, roomApi, SESSION_ID, session } from '../../shared/room/__tests__/room-api';
+import { inBothAppearances } from '../../shared/room/__tests__/room-look';
+import {
+  CAIRO,
+  ENROLLMENT_ID,
+  grant,
+  roomApi,
+  SESSION_ID,
+  session,
+} from '../../shared/room/__tests__/room-api';
 import { Room } from './index';
 
 jest.mock('livekit-client', () => require('../../shared/room/__tests__/fake-room'));
@@ -69,14 +77,33 @@ afterEach(() => {
 });
 
 describe('Room (FR-433)', () => {
+  // 004:T093 (FR-517): the chat opens over the room, the role's own chat of the session's enrollment.
+  it('opens the chat of the session’s enrollment over the room', async () => {
+    await inBothAppearances(ui, async (direction) => {
+      const locale = direction === 'rtl' ? 'ar' : 'en';
+      await fireEvent.press(
+        await screen.findByRole('button', { name: translate(locale, 'session.room.a11y.chat') }),
+      );
+    });
+    expect(router.push).toHaveBeenLastCalledWith({
+      pathname: '/(student)/enrollments/[id]/chat',
+      params: { id: ENROLLMENT_ID },
+    });
+  });
+
   it('joins the session the route names, waiting for a deleted counterparty by the stand-in', async () => {
-    await inBothDirections(ui, async (_rendered, direction) => {
-      const name = said(direction, 'common.party.deletedTeacher');
+    // 004:T093 (rule d; FR-517, Q2 (أ)): the stand-in names the top bar; the waiting line names the role.
+    await inBothAppearances(ui, async (direction) => {
+      const locale = direction === 'rtl' ? 'ar' : 'en';
       expect(
         await screen.findByText(
-          translate(direction === 'rtl' ? 'ar' : 'en', 'session.room.waitingFor', { name }),
+          translate(locale, 'session.room.waitingForCounterparty', {
+            role: 'teacher',
+            gender: 'male',
+          }),
         ),
       ).toBeTruthy();
+      expect(screen.getByText(said(direction, 'common.party.deletedTeacher'))).toBeTruthy();
     });
     expect(mockApi.sessions.join.mutate).toHaveBeenCalledWith({ sessionId: SESSION_ID });
     expect(rooms.at(-1)?.connect).toHaveBeenCalledWith('wss://video.ijazah.test', 'token-1');
@@ -95,10 +122,14 @@ describe('the report from inside the room (005:T021, E1 (a))', () => {
       genderFlags: { raise: { mutate: raise } },
     });
     mockApi.sessions.get.query.mockResolvedValue(read);
-    await inBothDirections(ui, async (_rendered, direction) => {
+    await inBothAppearances(ui, async (direction) => {
       const name = read.counterparty.displayName ?? '';
+      // 004:T093 (rule d; FR-517): the report is under «⋯».
       await fireEvent.press(
-        await screen.findByRole('button', { name: said(direction, 'common.a11y.report') }),
+        await screen.findByRole('button', { name: said(direction, 'session.room.more') }),
+      );
+      await fireEvent.press(
+        screen.getByRole('menuitem', { name: said(direction, 'session.room.reportProblem') }),
       );
       const locale = direction === 'rtl' ? 'ar' : 'en';
       expect(

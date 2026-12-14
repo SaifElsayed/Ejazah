@@ -41,6 +41,10 @@
 // is unsubscribed (audio plays natively once subscribed); it, and frames that cannot be decrypted,
 // are said to be unavailable, not drawn black. The screen never names the encryption (DEC-107).
 // The key is in memory only and dropped with the room.
+//
+// 004:T093 (SRS DEC-144, FR-517): the room's new look adds the microphone's mute (the participant's
+// own, kept through a room made again) and the flip of a camera that is on between the front and
+// the back (the SDK's `restartTrack` with a facing mode); the API hears of neither.
 import type { SessionsJoinOutput } from '@ijazah/contracts';
 import { secondsUntil } from '@ijazah/time/calendar';
 import type { TrackReference } from '@livekit/react-native';
@@ -86,6 +90,8 @@ export interface RoomView {
   readonly counterpartyScreen: TrackReference | undefined;
   readonly ownCamera: TrackReference | undefined;
   readonly cameraOn: boolean;
+  /** 004:T093: the participant's microphone is on (it is at every join; they may mute it). */
+  readonly microphoneOn: boolean;
   readonly sharing: boolean;
   /** Android refused the camera. */
   readonly cameraRefused: boolean;
@@ -152,6 +158,10 @@ export class RoomConnection {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private endsAt: string | undefined;
   private cameraWanted = false;
+  /** 004:T093: the microphone as the participant left it, kept through a room made again. */
+  private microphoneWanted = true;
+  /** 004:T093: the camera faces the participant; a camera turned on starts at the front. */
+  private facingFront = true;
   private cameraRefused = false;
   private deviceFailed = false;
   private shareWarningOpen = false;
@@ -221,6 +231,7 @@ export class RoomConnection {
       counterpartyScreen: counterpartyTrack(Track.Source.ScreenShare),
       ownCamera: trackOf(local, Track.Source.Camera),
       cameraOn: local?.isCameraEnabled ?? false,
+      microphoneOn: local?.isMicrophoneEnabled ?? false,
       sharing: local?.isScreenShareEnabled ?? false,
       cameraRefused: this.cameraRefused,
       deviceFailed: this.deviceFailed,
@@ -247,7 +258,28 @@ export class RoomConnection {
     this.cameraRefused = false;
     if (await this.device(() => room.localParticipant.setCameraEnabled(turnOn))) {
       this.cameraWanted = turnOn;
+      if (turnOn) this.facingFront = true;
     }
+  }
+
+  /** 004:T093 (FR-517): mutes or unmutes the microphone; the API hears nothing of it. */
+  async toggleMicrophone(): Promise<void> {
+    const room = this.joined ? this.room : undefined;
+    if (room === undefined) return;
+    const turnOn = !room.localParticipant.isMicrophoneEnabled;
+    if (await this.device(() => room.localParticipant.setMicrophoneEnabled(turnOn))) {
+      this.microphoneWanted = turnOn;
+    }
+  }
+
+  /** 004:T093 (FR-517): the camera that is on turned to the back, or to the front again. */
+  async flipCamera(): Promise<void> {
+    const room = this.joined ? this.room : undefined;
+    const track = room?.localParticipant.getTrackPublication(Track.Source.Camera)?.track;
+    if (track === undefined) return;
+    const front = !this.facingFront;
+    const facingMode = front ? 'user' : 'environment';
+    if (await this.device(() => track.restartTrack({ facingMode }))) this.facingFront = front;
   }
 
   /** FR-500: the warning first, every time; none while a share is starting or stopping. */
@@ -382,7 +414,9 @@ export class RoomConnection {
       if (this.closed || this.room !== room) return;
       this.joined = true;
       this.failures = 0;
-      await room.localParticipant.setMicrophoneEnabled(true);
+      // 004:T093: on at every first join; a room made again keeps the participant's mute.
+      await room.localParticipant.setMicrophoneEnabled(this.microphoneWanted);
+      this.facingFront = true;
       // A camera that fails is a device failure: the room and its audio stay (FR-433).
       if (this.cameraWanted) await this.device(() => room.localParticipant.setCameraEnabled(true));
       if (this.closed || this.room !== room) return;

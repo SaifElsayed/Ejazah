@@ -888,8 +888,8 @@ describe('B-MW’s fifteen settings (006:T037)', () => {
     // + rate_limit_address_admin_authentication (149 + 1). 004:T089: + chat_attachments_enabled (150 + 1).
     // 002:T194 (rule d): + otp_resend_wait_seconds (151 + 1). 002:T203: + otp_lockout_minutes (152 + 1).
     // 002:T206 (rule d): + account_deletion_grace_days (153 + 1). 002:T205 as amended (rule d): + the
-    // Terms notice's three (154 + 3).
-    expect(registryKeys).toHaveLength(157);
+    // Terms notice's three (154 + 3). R3 lane C, 004:T093: + room_end_warning_minutes (157 + 1).
+    expect(registryKeys).toHaveLength(158);
   });
 });
 
@@ -940,8 +940,9 @@ describe('rate_limit_address_admin_authentication (002:T149)', () => {
     expect(seeded.get(KEY)).toEqual({ limit: 30, window_seconds: 900 });
     // 004:T089 (rule d): + chat_attachments_enabled (150 + 1). 002:T194: + otp_resend_wait_seconds (151 + 1).
     // 002:T203 (rule d): + otp_lockout_minutes (152 + 1). 002:T206: + account_deletion_grace_days (153 + 1).
-    // 002:T205 as amended (rule d): + the Terms notice's three (154 + 3).
-    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(157);
+    // 002:T205 as amended (rule d): + the Terms notice's three (154 + 3). R3 lane C, 004:T093:
+    // + room_end_warning_minutes (157 + 1).
+    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(158);
   });
 
   it('takes another count and another window, and refuses a zero of either', () => {

@@ -104,6 +104,10 @@ export class FakeLocalParticipant {
     },
   );
   isCameraEnabled = false;
+  /** 004:T093: the camera's track; `restartTrack` turns it to the front or the back camera. */
+  readonly cameraTrack: {
+    readonly restartTrack: jest.Mock<(options: { facingMode: string }) => Promise<void>>;
+  } = { restartTrack: jest.fn(async (_options: { facingMode: string }) => undefined) };
   isScreenShareEnabled = false;
   isMicrophoneEnabled = false;
   readonly setMicrophoneEnabled: jest.Mock<(on: boolean) => Promise<undefined>> = jest.fn(
@@ -129,7 +133,7 @@ export class FakeLocalParticipant {
       return { isSubscribed: true, isMuted: false, track: this.screenTrack, isEncrypted: true };
     }
     return source === Track.Source.Camera && this.isCameraEnabled
-      ? { isSubscribed: true, isMuted: false, track: {}, isEncrypted: true }
+      ? { isSubscribed: true, isMuted: false, track: this.cameraTrack, isEncrypted: true }
       : undefined;
   }
 }

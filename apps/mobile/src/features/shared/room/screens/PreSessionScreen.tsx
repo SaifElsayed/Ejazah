@@ -18,6 +18,10 @@
 // «إبلاغ» opens the report and flag sheet on the counterparty `sessions.get` names
 // (`counterparty.userId`), from this session, for both roles.
 //
+// 004:T093 (SRS DEC-144; FR-434 as amended): the microphone's and the camera's rows only while their
+// permission is missing (the microphone's with «فتح الإعدادات», the join waiting for it); the zone
+// line by 003:T136 (`ZoneLines`).
+//
 // 003:T112 (SRS FR-POSTPONE-5, DEC-90): a postponed session says, under its status, which party
 // postponed it and why, from `sessions.get`'s `postponement` (`PostponementLine`).
 //
@@ -53,6 +57,7 @@ import { StackScreen } from '../../screen';
 import { NotLoaded } from '../../states';
 import { useSessionRead } from '../api';
 import { ZoneLines } from '../components/ZoneLines';
+import type { Access } from '../permissions';
 import { type PreSession, SESSION_STATUS_LABEL, usePreSession } from '../pre-session';
 
 /** The route's `id`, or '' when the link carries none. */
@@ -227,20 +232,22 @@ function Loaded({
             }
           />
         ) : null}
-        <MicrophoneRow state={state} />
-        <ListRow
-          label={
-            <DeviceLabel name={t('session.pre.camera')} note={t('session.pre.cameraOptional')} />
-          }
-          value={
-            <View style={{ alignItems: 'flex-end', gap: tokens.space['1'] }}>
-              <Badge label={t('session.pre.cameraStatus.off')} tone="neutral" />
-              <Text variant="caption" tone="muted">
-                {t('session.pre.cameraInRoom')}
-              </Text>
-            </View>
-          }
-        />
+        {missing(state.microphone.access) ? <MicrophoneRow state={state} /> : null}
+        {missing(state.camera.access) ? (
+          <ListRow
+            label={
+              <DeviceLabel name={t('session.pre.camera')} note={t('session.pre.cameraOptional')} />
+            }
+            value={
+              <View style={{ alignItems: 'flex-end', gap: tokens.space['1'] }}>
+                <Badge label={t('session.pre.cameraStatus.off')} tone="neutral" />
+                <Text variant="caption" tone="muted">
+                  {t('session.pre.cameraInRoom')}
+                </Text>
+              </View>
+            }
+          />
+        ) : null}
       </List>
       {children}
     </StackScreen>
@@ -259,6 +266,12 @@ function AgreedNotHeldLines({ agreed }: { readonly agreed: SessionNotHeldAgreed 
     </>
   );
 }
+
+/**
+ * 004:T093 (FR-434 as amended): a device's row is drawn only while its permission is missing; not
+ * while the first read is on its way, so a granted device never flashes its row.
+ */
+const missing = (access: Access | undefined) => access !== undefined && access !== 'granted';
 
 function DeviceLabel({ name, note }: { readonly name: string; readonly note: string }) {
   return (

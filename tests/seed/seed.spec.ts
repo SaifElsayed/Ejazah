@@ -257,6 +257,8 @@ const SETTINGS: Record<string, unknown> = {
   rate_limit_encryption_failure: { limit: 5, window_seconds: 60 },
   // 002:T184 (R3): no floor until an administrator raises it.
   min_app_build: 0,
+  // 004:T093 (SRS DEC-144, §3.14): the room's timer warns 5 minutes before the scheduled end.
+  room_end_warning_minutes: 5,
 };
 
 /** T069: the six limits' keys, and the two windows (the restore window's default moved to 14). */
@@ -482,6 +484,7 @@ describe('the seed (T074)', () => {
     // 002:T194: + otp_resend_wait_seconds (151 + 1). 002:T203: + otp_lockout_minutes (152 + 1).
     // 002:T206: + account_deletion_grace_days (153 + 1). 002:T205 as amended: + terms_notice_days,
     // terms_notice_mail_enabled and terms_notice_mail_daily_cap (154 + 3).
-    expect(counts).toEqual([{ subjects: '5', settings: '157', admins: '1' }]);
+    // R3 lane C, 004:T093: + room_end_warning_minutes (157 + 1; the integration sets the batch's count).
+    expect(counts).toEqual([{ subjects: '5', settings: '158', admins: '1' }]);
   });
 });

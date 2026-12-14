@@ -359,6 +359,9 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   // 002:T206 (SRS §3.14, DEC-136, FR-AUTH-14): the days between a confirmed deletion and its erasure;
   // a sign-in before they end may cancel it.
   ['account_deletion_grace_days', 30],
+  // 004:T093 (R3 lane C; SRS DEC-144, §3.14): the room's timer warns 5 minutes before the scheduled end;
+  // a new key, so a seeded database gains it too (ON CONFLICT DO NOTHING).
+  ['room_end_warning_minutes', 5],
 ];
 
 const MFA_SECRET_COLUMN = 'admin_users.mfa_secret_encrypted';
