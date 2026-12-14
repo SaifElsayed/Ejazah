@@ -386,6 +386,7 @@
       "packageLine": "{count, plural, one {# session} other {# sessions}} · {minutes} minutes",
       "packageLineWithPrice": "{count, plural, one {# session} other {# sessions}} · {minutes} minutes · EGP {amount}",
       "packageShort": "{subject} · {count, plural, one {# session} other {# sessions}}",
+      "ijazahIn": "Ijazah in the {riwaya} riwaya",
       "price": "EGP {amount}",
       "progress": "{done} of {total}",
       "sessionOf": "Session {n} of {total}",
@@ -2263,11 +2264,18 @@
         "editNote": "The change applies to new enrollments only.",
         "error": {
           "frozen": "A student has enrolled in this package, so its track and length can no longer change. You can still change the price and the number of sessions.",
+          "ijazahNotApproved": "This ijazah is not one of your approved ijazahs. Choose an approved one.",
           "price": "Enter a price in pounds above zero, with at most two decimal places.",
           "sessionCount": "Enter a number of sessions from {min} to {max}.",
           "subjectNotApproved": "This subject is not one of your approved subjects. Choose an approved subject or add one."
         },
         "frozenHint": "The track and the length do not change after the first enrollment; the price applies to new enrollments.",
+        "ijazah": "Riwaya",
+        "ijazahPicker": {
+          "none": "You have no approved ijazah yet.",
+          "title": "The package's ijazah"
+        },
+        "ijazahPlaceholder": "Choose the ijazah",
         "newTitle": "New package",
         "perSessionHint": "EGP {amount} per session",
         "save": "Save package",

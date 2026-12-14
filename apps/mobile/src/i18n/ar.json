@@ -386,6 +386,7 @@
       "packageLine": "{count, plural, one {حلقة واحدة} two {حلقتان} few {# حلقات} many {# حلقة} other {# حلقة}} · {minutes} دقيقة",
       "packageLineWithPrice": "{count, plural, one {حلقة واحدة} two {حلقتان} few {# حلقات} many {# حلقة} other {# حلقة}} · {minutes} دقيقة · {amount} ج.م",
       "packageShort": "{subject} · {count, plural, one {حلقة واحدة} two {حلقتان} few {# حلقات} many {# حلقة} other {# حلقة}}",
+      "ijazahIn": "إجازة برواية {riwaya}",
       "price": "{amount} ج.م",
       "progress": "{done} من {total}",
       "sessionOf": "الحلقة {n} من {total}",
@@ -2263,11 +2264,18 @@
         "editNote": "يسري التعديل على الاشتراكات الجديدة فقط.",
         "error": {
           "frozen": "اشترك طالب في هذه الباقة، فلم يعد مسارها ولا مدتها يتغيّران. ما زال يمكنك تعديل السعر وعدد الحلقات.",
+          "ijazahNotApproved": "هذه الإجازة ليست من إجازاتك المعتمدة. اختر إجازة معتمدة.",
           "price": "اكتب سعرًا بالجنيه أكبر من صفر، وبرقمين على الأكثر بعد العلامة العشرية.",
           "sessionCount": "اكتب عدد حلقات من {min} إلى {max}.",
           "subjectNotApproved": "هذه المادة ليست من موادك المعتمدة. اختر مادة معتمدة أو أضف مادة."
         },
         "frozenHint": "لا يتغيّر المسار ولا المدة بعد أول اشتراك؛ السعر يسري على الاشتراكات الجديدة.",
+        "ijazah": "الرواية",
+        "ijazahPicker": {
+          "none": "لا توجد لديك إجازة معتمدة بعد.",
+          "title": "إجازة الباقة"
+        },
+        "ijazahPlaceholder": "اختر الإجازة",
         "newTitle": "باقة جديدة",
         "perSessionHint": "{amount} ج.م للحلقة",
         "save": "حفظ الباقة",

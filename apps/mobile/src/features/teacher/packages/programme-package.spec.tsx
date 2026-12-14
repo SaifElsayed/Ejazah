@@ -186,12 +186,16 @@ describe('the programme package in the editor (FR-704, FR-704a)', () => {
   const save = (direction: 'rtl' | 'ltr' = 'rtl') =>
     screen.getByRole('button', { name: said(direction, 'teacher.packages.editor.save') });
 
-  it('shows the subject and track as fixed, the three prices in pounds, each with its share and its own average', async () => {
+  it('shows the track as fixed and no subject, the three prices in pounds, each with its share and its own average', async () => {
     mockParams = { id: programme.id };
     await inBothDirections(
       withQueries(() => <PackageEditor />),
       async (_rendered, direction) => {
-        expect(await screen.findByText(named(direction))).toBeTruthy();
+        // 003:T135 (rule d): the editor names no subject.
+        expect(
+          await screen.findByText(said(direction, 'teacher.packages.editor.track')),
+        ).toBeTruthy();
+        expect(screen.queryByText(named(direction))).toBeNull();
         expect(screen.getByText(said(direction, 'common.track.ijazahTrack'))).toBeTruthy();
         expect(
           screen.queryByLabelText(said(direction, 'teacher.packages.editor.sessionCount')),
@@ -269,7 +273,11 @@ describe('the programme package in the editor (FR-704, FR-704a)', () => {
       await inBothDirections(
         withQueries(() => <PackageEditor />),
         async (_rendered, direction) => {
-          expect(await screen.findByText(named(direction))).toBeTruthy();
+          // 003:T135 (rule d): the editor names no subject.
+          expect(
+            await screen.findByText(said(direction, 'teacher.packages.editor.track')),
+          ).toBeTruthy();
+          expect(screen.queryByText(named(direction))).toBeNull();
           expect(screen.getByText(said(direction, 'common.track.recitation'))).toBeTruthy();
           for (const minutes of [30, 45, 60]) {
             expect(
@@ -294,7 +302,11 @@ describe('the programme package in the editor (FR-704, FR-704a)', () => {
       await inBothDirections(
         withQueries(() => <PackageEditor />),
         async (_rendered, direction) => {
-          expect(await screen.findByText(named(direction))).toBeTruthy();
+          // 003:T135 (rule d): the editor names no subject.
+          expect(
+            await screen.findByText(said(direction, 'teacher.packages.editor.track')),
+          ).toBeTruthy();
+          expect(screen.queryByText(named(direction))).toBeNull();
           expect(
             await screen.findByText(
               said(direction, 'money.packageEditor.averagePrice', {
@@ -312,7 +324,7 @@ describe('the programme package in the editor (FR-704, FR-704a)', () => {
   it('sends the three prices in piasters and nothing else, then goes back', async () => {
     mockParams = { id: programme.id };
     await renderIn('rtl', withQueries(() => <PackageEditor />)());
-    await screen.findByText(QURAN.nameAr);
+    await screen.findByText(ar('teacher.packages.editor.track')); // 003:T135 (rule d): no subject drawn.
     await typeIn('rtl', 30, '١٦٠');
     await typeIn('rtl', 60, '300.25');
     await fireEvent.press(save());
@@ -328,7 +340,7 @@ describe('the programme package in the editor (FR-704, FR-704a)', () => {
   it('cannot send a price of zero or with a third decimal, and says so under its field', async () => {
     mockParams = { id: programme.id };
     await renderIn('rtl', withQueries(() => <PackageEditor />)());
-    await screen.findByText(QURAN.nameAr);
+    await screen.findByText(ar('teacher.packages.editor.track')); // 003:T135 (rule d): no subject drawn.
     await typeIn('rtl', 45, '0');
     expect(screen.getByText(ar('teacher.packages.editor.error.price'))).toBeTruthy();
     expect(save().props.accessibilityState).toMatchObject({ disabled: true });
@@ -356,20 +368,28 @@ describe('a new programme package while the programme is on (Q-B1 (a))', () => {
     });
   const priceField = (direction: 'rtl' | 'ltr', minutes: number) =>
     screen.queryByLabelText(said(direction, 'programme.teacher.package.price', { minutes }));
-  async function chooseSubjectAndTrack(
+  // 003:T135 (rule d): no subject; on the ijazah track the package names an approved ijazah.
+  async function chooseTrack(
     direction: 'rtl' | 'ltr',
     track: 'common.track.ijazahTrack' | 'common.track.recitation',
   ): Promise<void> {
+    await fireEvent.press(await screen.findByRole('radio', { name: said(direction, track) }));
+    if (track === 'common.track.recitation') return;
     await fireEvent.press(
       await screen.findByRole('button', {
-        name: said(direction, 'teacher.packages.editor.subject'),
+        name: said(direction, 'teacher.packages.editor.ijazah'),
       }),
     );
-    await fireEvent.press(await screen.findByText(named(direction)));
+    await fireEvent.press(
+      await screen.findByText(
+        said(direction, 'common.format.ijazahIn', {
+          riwaya: direction === 'rtl' ? 'حفص عن عاصم' : 'Hafs from Asim',
+        }),
+      ),
+    );
     await fireEvent.press(
       screen.getByRole('button', { name: said(direction, 'common.action.done') }),
     );
-    await fireEvent.press(screen.getByRole('radio', { name: said(direction, track) }));
   }
 
   beforeEach(() => {
@@ -381,6 +401,11 @@ describe('a new programme package while the programme is on (Q-B1 (a))', () => {
         status: 'approved',
         submittedAt: '2026-10-21T09:00:00.000Z',
         document: {},
+        listedRiwaya: {
+          id: '01a1231c-0000-7000-8000-000000000210',
+          nameAr: 'حفص عن عاصم',
+          nameEn: 'Hafs from Asim',
+        },
       },
     ]);
     mockApi.api.teacher.packages.create.mutate.mockResolvedValue(programme);
@@ -391,7 +416,7 @@ describe('a new programme package while the programme is on (Q-B1 (a))', () => {
     await inBothDirections(
       withQueries(() => <PackageEditor />),
       async (_rendered, direction) => {
-        await chooseSubjectAndTrack(direction, 'common.track.ijazahTrack');
+        await chooseTrack(direction, 'common.track.ijazahTrack');
         for (const minutes of [30, 45, 60]) {
           expect(
             await screen.findByLabelText(
@@ -424,7 +449,7 @@ describe('a new programme package while the programme is on (Q-B1 (a))', () => {
   it('creates it keyed with its three prices in piasters, active, then goes back', async () => {
     switchTo(true);
     await renderIn('rtl', withQueries(() => <PackageEditor />)());
-    await chooseSubjectAndTrack('rtl', 'common.track.ijazahTrack');
+    await chooseTrack('rtl', 'common.track.ijazahTrack');
     await fireEvent.changeText(
       await screen.findByLabelText(ar('programme.teacher.package.price', { minutes: 30 })),
       '150',
@@ -440,8 +465,8 @@ describe('a new programme package while the programme is on (Q-B1 (a))', () => {
     await fireEvent.press(screen.getByRole('button', { name: ar('teacher.packages.editor.save') }));
     await waitFor(() =>
       expect(mockApi.api.teacher.packages.create.mutate).toHaveBeenCalledWith({
-        subjectId: QURAN.id,
         track: 'ijazah_track',
+        credentialId: '0193a6f0-0000-7000-8000-0000000000d1',
         prices: { m30_piasters: 15_000, m45_piasters: 20_000, m60_piasters: 25_050 },
         isActive: true,
         idempotencyKey: 'package-key-0193a6f0-1',
@@ -456,7 +481,7 @@ describe('a new programme package while the programme is on (Q-B1 (a))', () => {
       apiError('CONFLICT', [{ path: 'isActive', code: 'assessment_fee_unset' }]),
     );
     await renderIn('rtl', withQueries(() => <PackageEditor />)());
-    await chooseSubjectAndTrack('rtl', 'common.track.ijazahTrack');
+    await chooseTrack('rtl', 'common.track.ijazahTrack');
     for (const minutes of [30, 45, 60]) {
       await fireEvent.changeText(
         await screen.findByLabelText(ar('programme.teacher.package.price', { minutes })),
@@ -473,7 +498,7 @@ describe('a new programme package while the programme is on (Q-B1 (a))', () => {
     await inBothDirections(
       withQueries(() => <PackageEditor />),
       async (_rendered, direction) => {
-        await chooseSubjectAndTrack(direction, 'common.track.ijazahTrack');
+        await chooseTrack(direction, 'common.track.ijazahTrack');
         expect(
           await screen.findByLabelText(said(direction, 'teacher.packages.editor.sessionCount')),
         ).toBeTruthy();
@@ -485,7 +510,7 @@ describe('a new programme package while the programme is on (Q-B1 (a))', () => {
   it('no programme prices on the recitation track, the programme on', async () => {
     switchTo(true);
     await renderIn('rtl', withQueries(() => <PackageEditor />)());
-    await chooseSubjectAndTrack('rtl', 'common.track.recitation');
+    await chooseTrack('rtl', 'common.track.recitation');
     expect(await screen.findByLabelText(ar('teacher.packages.editor.sessionCount'))).toBeTruthy();
     expect(priceField('rtl', 30)).toBeNull();
   });
@@ -524,7 +549,7 @@ describe('a new programme package while the programme is on (Q-B1 (a))', () => {
       await inBothDirections(
         withQueries(() => <PackageEditor />),
         async (_rendered, direction) => {
-          await chooseSubjectAndTrack(direction, 'common.track.recitation');
+          await chooseTrack(direction, 'common.track.recitation');
           for (const minutes of [30, 45, 60]) {
             expect(
               await screen.findByLabelText(
@@ -549,7 +574,7 @@ describe('a new programme package while the programme is on (Q-B1 (a))', () => {
     it('creates it on the recitation track, keyed, with its three prices', async () => {
       recitationOn(true);
       await renderIn('rtl', withQueries(() => <PackageEditor />)());
-      await chooseSubjectAndTrack('rtl', 'common.track.recitation');
+      await chooseTrack('rtl', 'common.track.recitation');
       for (const [minutes, text] of [
         [30, '150'],
         [45, '200'],
@@ -565,7 +590,6 @@ describe('a new programme package while the programme is on (Q-B1 (a))', () => {
       );
       await waitFor(() =>
         expect(mockApi.api.teacher.packages.create.mutate).toHaveBeenCalledWith({
-          subjectId: QURAN.id,
           track: 'recitation',
           prices: { m30_piasters: 15_000, m45_piasters: 20_000, m60_piasters: 25_000 },
           isActive: true,
@@ -579,7 +603,7 @@ describe('a new programme package while the programme is on (Q-B1 (a))', () => {
       await inBothDirections(
         withQueries(() => <PackageEditor />),
         async (_rendered, direction) => {
-          await chooseSubjectAndTrack(direction, 'common.track.recitation');
+          await chooseTrack(direction, 'common.track.recitation');
           expect(
             await screen.findByText(said(direction, 'teacher.packages.creationOff.recitation')),
           ).toBeTruthy();
@@ -595,9 +619,8 @@ describe('a new programme package while the programme is on (Q-B1 (a))', () => {
             name: said(direction, 'teacher.packages.editor.save'),
           });
           expect(save.props.accessibilityState?.disabled).toBe(true);
-          await fireEvent.press(
-            screen.getByRole('radio', { name: said(direction, 'common.track.ijazahTrack') }),
-          );
+          // 003:T135 (rule d): the ijazah track waits for an approved ijazah.
+          await chooseTrack(direction, 'common.track.ijazahTrack');
           expect(
             screen.queryByText(said(direction, 'teacher.packages.creationOff.recitation')),
           ).toBeNull();
