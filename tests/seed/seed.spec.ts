@@ -51,7 +51,7 @@ const SETTINGS: Record<string, unknown> = {
   attendance_threshold_pct: 70,
   join_window_minutes: 10,
   minimum_connection_seconds: 60,
-  early_join_lead_minutes: 15,
+  early_join_lead_minutes: 2,
   dispute_window_hours: 72,
   slot_hold_ttl_minutes: 10,
   slot_hold_grace_minutes: 5,
@@ -273,6 +273,8 @@ const SETTINGS: Record<string, unknown> = {
   makeup_end_placement_enabled: 0,
   // 004:T091 (R3, B4 (a)): the days read past the horizon while it is off.
   makeup_past_horizon_days: 14,
+  // 004:T093 (SRS DEC-144, §3.14): the room's timer warns 5 minutes before the scheduled end.
+  room_end_warning_minutes: 5,
 };
 
 /** T069: the six limits' keys, and the two windows (the restore window's default moved to 14). */
@@ -515,6 +517,7 @@ describe('the seed (T074)', () => {
     // 004:T090 (R3): + the move
     // request's four (159 + 4). 003:T138 (R3): + postponement_enabled (163 + 1). 004:T091 (R3): +
     // makeup_end_placement_enabled (164 + 1), makeup_past_horizon_days (165 + 1).
-    expect(counts).toEqual([{ subjects: '5', settings: '166', admins: '1' }]);
+    // 004:T093 (R3): + room_end_warning_minutes (166 + 1).
+    expect(counts).toEqual([{ subjects: '5', settings: '167', admins: '1' }]);
   });
 });

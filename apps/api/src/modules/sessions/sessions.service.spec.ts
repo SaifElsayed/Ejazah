@@ -21,8 +21,8 @@ import { randomUUID } from 'node:crypto';
 import { Writable } from 'node:stream';
 
 import type { SessionsGetOutput } from '@ijazah/contracts';
-import { addSeconds } from '@ijazah/time';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { addMinutes, addSeconds } from '@ijazah/time';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { Transactions } from '../../platform/db/transaction.repository.js';
@@ -33,6 +33,7 @@ import {
   mediaKeyOf,
   type VideoPort,
 } from '../../platform/ports/video/video.port.js';
+import { SETTINGS_REGISTRY } from '../../platform/settings/registry.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import type { CancellationRequestRow } from './cancellation.repository.js';
 import type { DisputeView, SessionDisputeFields } from './dispute-view.js';
@@ -876,6 +877,44 @@ describe('sessions.join: refused, with no video call (FR-431, FR-432, FR-482, R-
     now = ENDS;
     await refused(STUDENT);
     expect(trace.at(-1)).toBe('rollback');
+  });
+});
+
+// 004:T092 (SRS DEC-144; FR-431 as amended; Q8 (a)): with `early_join_lead_minutes` at the registry's
+// default, 2, the join is refused 3 minutes before the start and admitted 2 minutes before it.
+describe('sessions.join at the default early-join lead (004:T092)', () => {
+  const lead = SETTINGS_REGISTRY['early_join_lead_minutes']?.default;
+  const before = (minutes: number) => new Date(addMinutes(STARTS, -minutes));
+
+  beforeEach(() => {
+    SETTINGS['early_join_lead_minutes'] = lead as number;
+  });
+  afterEach(() => {
+    SETTINGS['early_join_lead_minutes'] = 15;
+  });
+
+  it('is 2 minutes by default', () => {
+    expect(lead).toBe(2);
+  });
+
+  it('refuses 3 minutes before the start JOIN_NOT_OPEN, the opening at 2 minutes before', async () => {
+    now = before(3);
+    const early = await refusalOf(services.join({ userId: STUDENT }, { sessionId: SESSION }, log));
+    expect({ code: early.code, details: early.details }).toEqual({
+      code: 'JOIN_NOT_OPEN',
+      details: [{ path: 'opensAt', code: before(2).toISOString() }],
+    });
+    expect(video.calls).toEqual([]);
+  });
+
+  it('admits both parties from 2 minutes before the start', async () => {
+    now = before(2);
+    await expect(
+      services.join({ userId: STUDENT }, { sessionId: SESSION }, log),
+    ).resolves.toMatchObject({ sessionId: SESSION });
+    await expect(
+      services.join({ userId: TEACHER }, { sessionId: SESSION }, log),
+    ).resolves.toMatchObject({ sessionId: SESSION });
   });
 });
 

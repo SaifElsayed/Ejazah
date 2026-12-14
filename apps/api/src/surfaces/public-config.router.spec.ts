@@ -59,6 +59,8 @@ const STORED: Readonly<Record<string, unknown>> = {
   move_request_enabled: 1,
   // 003:T138 (R3): on, not the seed's 0, so the answer can only come from the row.
   postponement_enabled: 1,
+  // 004:T093: not the seed's 5, so the answer can only come from the row.
+  room_end_warning_minutes: 7,
 };
 
 const CHECKOUT_KEYS = [
@@ -154,6 +156,8 @@ describe('platform.publicConfig (T038, FR-145)', () => {
       moveRequest: true,
       // 003:T138 (R3): the postponement without consent, from its switch's row.
       postponement: true,
+      // 004:T093 (rule d): the room's end warning, from its row.
+      roomEndWarningMinutes: 7,
     });
   });
 
@@ -415,6 +419,28 @@ describe('platform.publicConfig’s postponement (003:T138)', () => {
     for (const value of [undefined, 2, true, '1']) {
       await expect(
         fixture({ postponement_enabled: value }).caller.platform.publicConfig(),
+      ).rejects.toMatchObject({ cause: expect.any(SettingError) });
+    }
+  });
+});
+
+// 004:T093 (SRS DEC-144, FR-SESS-21 as amended; 004 FR-517): `room_end_warning_minutes`, so the room's
+// timer turns into the warning that many minutes before the scheduled end; 0 is no warning; a missing
+// or invalid row fails closed. Run red first.
+describe('platform.publicConfig’s roomEndWarningMinutes (004:T093)', () => {
+  it('answers it from its row, 0 included', async () => {
+    await expect(fixture().caller.platform.publicConfig()).resolves.toMatchObject({
+      roomEndWarningMinutes: 7,
+    });
+    await expect(
+      fixture({ room_end_warning_minutes: 0 }).caller.platform.publicConfig(),
+    ).resolves.toMatchObject({ roomEndWarningMinutes: 0 });
+  });
+
+  it('fails closed when it is not stored or is not a whole number of minutes', async () => {
+    for (const value of [undefined, -1, 1.5, '5']) {
+      await expect(
+        fixture({ room_end_warning_minutes: value }).caller.platform.publicConfig(),
       ).rejects.toMatchObject({ cause: expect.any(SettingError) });
     }
   });

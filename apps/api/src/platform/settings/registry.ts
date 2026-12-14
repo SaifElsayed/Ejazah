@@ -374,7 +374,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     'minutes',
     'sessions',
     'Early-join lead time (minutes)',
-    15,
+    2,
     { min: 0 },
   ),
   dispute_window_hours: whole(positiveWhole, 'hours', 'sessions', 'Dispute window (hours)', 72),
@@ -1501,6 +1501,16 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     "Make-up-only times: the days read past the horizon for the nearest free one while the make-up at the package's end is off (days, 1 to 28)",
     14,
     { max: MAKEUP_TIME_HORIZON_DAYS_MAX },
+  ),
+  // 004:T093 (R3 lane C; SRS DEC-144, §3.14, FR-SESS-21 as amended; 004 FR-517): the room's timer turns
+  // into «تنتهي الحلقة بعد {m:ss}» this many minutes before the scheduled end; 0 = no warning.
+  room_end_warning_minutes: whole(
+    wholeNonNegative,
+    'minutes',
+    'sessions',
+    'Room: minutes before the scheduled end the timer warns',
+    5,
+    { min: 0 },
   ),
 };
 

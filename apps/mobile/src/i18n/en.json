@@ -1182,6 +1182,26 @@
       "weakConnection": "Weak connection — continuing with audio only",
       "you": "You",
       "youInSession": "You · in the session",
+      "remaining": "{minutes, plural, one {# minute} other {# minutes}} left",
+      "endsIn": "The session ends in {time}",
+      "youAreSharing": "You are sharing your screen",
+      "stopSharing": "Stop sharing",
+      "waitingForCounterparty": "Waiting for {role, select, teacher {the teacher} other {the student}} to join…",
+      "micOff": "Mute the microphone",
+      "micOn": "Turn the microphone on",
+      "flipCamera": "Switch between the front and back cameras",
+      "more": "Session options",
+      "swap": "Swap the two pictures",
+      "reportProblem": "Report a problem",
+      "poorConnection": "The connection is weak; the picture or the sound may break up.",
+      "audioRoute": {
+        "speaker": "Audio · Speaker",
+        "earpiece": "Audio · Phone earpiece",
+        "headset": "Audio · Headset",
+        "bluetooth": "Audio · Bluetooth",
+        "default": "Audio · Default",
+        "force_speaker": "Audio · Speaker"
+      },
       "anotherDevice": {
         "message": "You joined this session from another device.",
         "action": "Join from this device"

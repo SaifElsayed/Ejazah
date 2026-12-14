@@ -897,7 +897,8 @@ describe('B-MW’s fifteen settings (006:T037)', () => {
     // 004:T090 (R3): + the move request's four (159 + 4). 003:T138
     // (R3): + postponement_enabled (163 + 1). 004:T091 (R3): + makeup_end_placement_enabled (164 + 1),
     // makeup_past_horizon_days (165 + 1).
-    expect(registryKeys).toHaveLength(166);
+    // 004:T093 (R3): + room_end_warning_minutes (166 + 1).
+    expect(registryKeys).toHaveLength(167);
   });
 });
 
@@ -954,7 +955,8 @@ describe('rate_limit_address_admin_authentication (002:T149)', () => {
     // 004:T090 (R3): + the move
     // request's four (159 + 4). 003:T138 (R3): + postponement_enabled (163 + 1). 004:T091 (R3): +
     // makeup_end_placement_enabled (164 + 1), makeup_past_horizon_days (165 + 1).
-    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(166);
+    // 004:T093 (R3): + room_end_warning_minutes (166 + 1).
+    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(167);
   });
 
   it('takes another count and another window, and refuses a zero of either', () => {

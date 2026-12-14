@@ -43,7 +43,8 @@
 // 004:T086 (FR-SESS-7 as amended on 2026-12-08): `upload_max_bytes`, the key the kernel's upload guard
 // reads, so the phone refuses a larger file before it reads it. 004:T089 (DEC-129): and whether the
 // chat's files are turned on, by chat's own read of `chat_attachments_enabled`. 004:T090 (DEC-132):
-// and whether the move request is, by sessions' own read of `move_request_enabled`.
+// and whether the move request is, by sessions' own read of `move_request_enabled`. 004:T093 (DEC-144,
+// FR-517): `room_end_warning_minutes`, so the room's timer turns into the warning in its last minutes.
 import {
   checkoutPolling,
   publicConfigOutput,
@@ -58,7 +59,11 @@ import { TEACHER_SHARE_SETTING } from '../modules/payments/index.js';
 import { moveRequestOn, postponementOn } from '../modules/sessions/index.js';
 import { UPLOAD_MAX_BYTES_SETTING, uploadMaxBytes } from '../platform/guards/upload.middleware.js';
 import { TERMS_VERSION_SETTING } from '../platform/settings/keys.js';
-import { positiveWhole, programmeEnabled } from '../platform/settings/registry.js';
+import {
+  positiveWhole,
+  programmeEnabled,
+  wholeNonNegative,
+} from '../platform/settings/registry.js';
 import { PUBLIC_PAGE_RATE_LIMIT } from '../platform/web/route.js';
 import { createAppRouter, publicProcedure } from './procedures.js';
 
@@ -69,6 +74,9 @@ const WEEKLY_TIMES_SETTINGS = {
   swap: 'time_change_swap_enabled',
   remove: 'time_change_remove_enabled',
 } as const;
+
+/** 004:T093 (SRS §3.14, DEC-144): the room's end warning, in minutes before the scheduled end. */
+const ROOM_END_WARNING_SETTING = 'room_end_warning_minutes';
 
 /** Each checkout number's setting (specs/003-booking/data-model.md §4; SRS §3.14). */
 const CHECKOUT_SETTINGS = {
@@ -107,6 +115,7 @@ export const platformRouter = createAppRouter({
       chatAttachments,
       moveRequest,
       postponement,
+      roomEndWarningMinutes,
     ] = await Promise.all([
       settings.read(TERMS_VERSION_SETTING, termsVersion),
       read('confirmationTimeoutSeconds'),
@@ -132,6 +141,8 @@ export const platformRouter = createAppRouter({
       moveRequestOn(settings),
       // 003:T138: the postponement without consent turned on.
       postponementOn(settings),
+      // 004:T093: the room's end warning.
+      settings.read(ROOM_END_WARNING_SETTING, wholeNonNegative),
     ]);
     const { paymentMode } = ctx.services.publicConfig;
     if (paymentMode === undefined) {
@@ -157,6 +168,7 @@ export const platformRouter = createAppRouter({
       chatAttachments,
       moveRequest,
       postponement,
+      roomEndWarningMinutes,
     };
   }),
 });

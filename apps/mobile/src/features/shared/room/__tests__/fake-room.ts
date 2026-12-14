@@ -21,6 +21,17 @@ export const RoomEvent = {
   TrackPublished: 'trackPublished',
   ParticipantEncryptionStatusChanged: 'participantEncryptionStatusChanged',
   EncryptionError: 'encryptionError',
+  // 004:T093 (Q-C1 (a)): a participant's connection quality, as the SDK reports it.
+  ConnectionQualityChanged: 'connectionQualityChanged',
+} as const;
+
+/** 004:T093 (Q-C1 (a)): the SDK's connection quality levels. */
+export const ConnectionQuality = {
+  Excellent: 'excellent',
+  Good: 'good',
+  Poor: 'poor',
+  Lost: 'lost',
+  Unknown: 'unknown',
 } as const;
 
 export const DisconnectReason = {
@@ -104,6 +115,10 @@ export class FakeLocalParticipant {
     },
   );
   isCameraEnabled = false;
+  /** 004:T093: the camera's track; `restartTrack` turns it to the front or the back camera. */
+  readonly cameraTrack: {
+    readonly restartTrack: jest.Mock<(options: { facingMode: string }) => Promise<void>>;
+  } = { restartTrack: jest.fn(async (_options: { facingMode: string }) => undefined) };
   isScreenShareEnabled = false;
   isMicrophoneEnabled = false;
   readonly setMicrophoneEnabled: jest.Mock<(on: boolean) => Promise<undefined>> = jest.fn(
@@ -129,7 +144,7 @@ export class FakeLocalParticipant {
       return { isSubscribed: true, isMuted: false, track: this.screenTrack, isEncrypted: true };
     }
     return source === Track.Source.Camera && this.isCameraEnabled
-      ? { isSubscribed: true, isMuted: false, track: {}, isEncrypted: true }
+      ? { isSubscribed: true, isMuted: false, track: this.cameraTrack, isEncrypted: true }
       : undefined;
   }
 }

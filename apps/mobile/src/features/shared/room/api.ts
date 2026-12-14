@@ -2,7 +2,7 @@
 // participants read it, `sessions.get`, once into the query cache: the pre-session screen draws it,
 // and the room (T019) names the counterparty from the same answer. The routes of both roles are the
 // role feature's (`features/student/sessions/`, `features/teacher/sessions/`).
-import { type SessionsGetOutput, sessionsGetInput } from '@ijazah/contracts';
+import { type PublicConfig, type SessionsGetOutput, sessionsGetInput } from '@ijazah/contracts';
 import { useQuery } from '@tanstack/react-query';
 
 import { useApi } from '../../../lib/api';
@@ -22,4 +22,17 @@ export function useSessionRead(sessionId: string) {
     queryFn: () => client.api.sessions.get.query({ sessionId }),
     enabled: isSessionId(sessionId),
   });
+}
+
+/**
+ * 004:T093 (SRS DEC-144, FR-517): `room_end_warning_minutes` from `platform.publicConfig`, the minutes
+ * before the end in which the room's timer warns; undefined until it is read (no warning).
+ */
+export function useRoomEndWarning(): number | undefined {
+  const { client } = useApi();
+  const config = useQuery<PublicConfig>({
+    queryKey: ['platform', 'publicConfig'],
+    queryFn: () => client.publicConfig(),
+  });
+  return config.data?.roomEndWarningMinutes;
 }
