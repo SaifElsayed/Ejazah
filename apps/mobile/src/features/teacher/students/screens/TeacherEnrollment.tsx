@@ -73,6 +73,7 @@ import { TeacherRemedyStatusLine } from '../../sessions';
 import { TEACHER_PRE_SESSION_ROUTE } from '../../sessions/api';
 import { enrollmentQueryKey, isEnrollmentId, useTeacherEnrollment } from '../api';
 import { EnrollmentBadges, SessionStatusBadge } from '../components/Badges';
+import { DecidedComplaint } from '../components/DecidedComplaint';
 import { EndedByAdmin } from '../components/EndedByAdmin';
 import { IjazahRequestCard } from '../components/IjazahRequestCard';
 import { NextMonthNotice } from '../components/NextMonthNotice';
@@ -162,6 +163,8 @@ function EnrollmentBody({ enrollment }: { readonly enrollment: TeacherStudentsGe
           </View>
         )}
       </Card>
+      {/* R3 004:T095 (E10): the student's decided complaint of his absence, with the note. */}
+      <DecidedComplaint enrollmentId={enrollment.enrollmentId} />
       <TeacherProgrammePanel enrollment={enrollment} />
       {subscribed ? (
         <>
