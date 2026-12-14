@@ -107,7 +107,7 @@ function teacher(id: string): VisibleTeacher {
 }
 
 function world() {
-  const asked: { candidateIds: readonly string[]; [key: string]: unknown }[] = [];
+  const asked: { readonly candidateIds: readonly string[] }[] = [];
   const calls: string[] = [];
   const visible = (ids: readonly string[]) => ids.filter((id) => id !== X).map(teacher);
   const store: DiscoveryStore = {

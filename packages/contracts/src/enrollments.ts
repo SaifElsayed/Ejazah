@@ -124,7 +124,7 @@ export const enrollmentTerms = z.object({
    * 003:T135 (FR-358 as amended): the riwaya of the list of the approved ijazah the enrollment's
    * package names, which the line says «إجازة برواية …»; absent otherwise. Additive.
    */
-  riwaya: riwayaSummary.optional(),
+  riwaya: riwayaSummary.exactOptional(),
 });
 
 /** A count of sessions the server derived (FR-392). */

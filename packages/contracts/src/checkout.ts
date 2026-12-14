@@ -82,7 +82,7 @@ export const checkoutSummary = z.object({
    * 003:T135 (FR-358 as amended): the riwaya of the list of the approved ijazah the package names,
    * which the line says «إجازة برواية …»; absent otherwise. Additive.
    */
-  riwaya: riwayaSummary.optional(),
+  riwaya: riwayaSummary.exactOptional(),
 });
 
 /** One session of an enrollment, as every output carries it (FR-393, R-TIME-6). */
