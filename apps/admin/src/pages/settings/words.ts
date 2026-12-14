@@ -97,6 +97,15 @@ export const SWITCH_EFFECTS: Readonly<
       'admin.settings.switch.effects.bookAgainKept',
     ],
   },
+  // R3 004:T094 (SRS DEC-137; FR-518; Q-E5): off hides «حظر» and refuses a new block
+  // (`feature_off`), a standing block kept until lifted; on shows «حظر» again.
+  chat_block_enabled: {
+    on: ['admin.settings.switch.effects.chatBlockShow'],
+    off: [
+      'admin.settings.switch.effects.chatBlockHide',
+      'admin.settings.switch.effects.chatBlockKept',
+    ],
+  },
 };
 
 /** The groups in the page's order: the contract's. */

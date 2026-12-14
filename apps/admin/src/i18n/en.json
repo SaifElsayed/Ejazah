@@ -183,6 +183,10 @@
         "caseViewed": "View a case or complaint",
         "casesListed": "View cases and complaints",
         "chatFileView": "Open a chat file",
+        "chatBlocks": {
+          "lifted": "Lift a chat block",
+          "viewed": "View a chat's blocks"
+        },
         "chatRead": "Read a dispute's chat",
         "complaintDecided": "Decide a complaint of a teacher's absence",
         "credentialCorrect": "Correct an ijazah transcription",
@@ -3528,6 +3532,9 @@
           "bookAgainShow": "The «Book again» button shows again for every student who attended an assessment session with the teacher.",
           "bookAgainHide": "The «Book again» button disappears from the app, and the server refuses any new booking made this way.",
           "bookAgainKept": "A booking made before it was turned off stays as it is, and the student can pay it.",
+          "chatBlockHide": "The «Block» button disappears from the chat, and the server refuses any new block.",
+          "chatBlockKept": "A standing block stays until its owner or the administration lifts it; sessions and enrollments go on.",
+          "chatBlockShow": "The «Block» button shows again in the chat for both parties of every enrollment.",
           "ijazahBookAgainShow": "The «Book again» button for ijazah packages shows again for every student who attended an ijazah assessment session with the teacher.",
           "ijazahBookAgainHide": "The «Book again» button for ijazah packages disappears from the app, and the server refuses any new booking made this way.",
           "ijazahOn": "Ijazah-track teachers can create new packages and activate a stopped package of theirs.",

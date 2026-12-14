@@ -172,6 +172,10 @@ const ACTION_TEXT: Readonly<Record<string, MessageKey>> = {
   'time_request.cancelled': 'admin.audit.actions.timeRequests.cancelled',
   'time_request.returned': 'admin.audit.actions.timeRequests.excluded',
   'time_requests.viewed': 'admin.audit.actions.timeRequests.viewed',
+  // R3 004:T094 (SRS DEC-137, FR-ADMIN-4 as amended; Q-E4): the reads of a user's or an
+  // enrollment's chat blocks, and the administrator's lift, on the enrollment.
+  'chat_blocks.viewed': 'admin.audit.actions.chatBlocks.viewed',
+  'chat_block.lifted': 'admin.audit.actions.chatBlocks.lifted',
 };
 
 const TARGET_TEXT: Readonly<Record<AuditRow['targetType'], MessageKey>> = {

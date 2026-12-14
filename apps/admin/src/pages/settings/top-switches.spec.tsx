@@ -473,3 +473,26 @@ describe('turning a top switch on or off in three steps (006:T033, FR-763)', () 
     ).toBeNull();
   });
 });
+
+// R3 004:T094 (SRS DEC-137; FR-518; the owner's Q-E5 of 2026-12-14): the chat's block switch says
+// what each act does, as the server does it: off hides «حظر» and refuses a new block, a standing one
+// kept until lifted; on shows «حظر» again.
+describe('the chat block switch’s words (R3 T094, Q-E5)', () => {
+  const CHAT_BLOCK = 'chat_block_enabled';
+
+  it('off says «حظر» hides, a new block is refused and a standing one is kept', async () => {
+    const { view } = open(fakeApi([...ITEMS, switchOf(CHAT_BLOCK, 1)], [...TOP, CHAT_BLOCK]));
+    const dialog = await toLastStep(CHAT_BLOCK, 'off');
+    expect(dialog.getByText(ar('admin.settings.switch.effects.chatBlockHide'))).toBeTruthy();
+    expect(dialog.getByText(ar('admin.settings.switch.effects.chatBlockKept'))).toBeTruthy();
+    view.unmount();
+  });
+
+  it('on says «حظر» shows again', async () => {
+    const { view } = open(fakeApi([...ITEMS, switchOf(CHAT_BLOCK, 0)], [...TOP, CHAT_BLOCK]));
+    const dialog = await toLastStep(CHAT_BLOCK, 'on');
+    expect(dialog.getByText(ar('admin.settings.switch.effects.chatBlockShow'))).toBeTruthy();
+    expect(dialog.queryByText(ar('admin.settings.switch.effects.chatBlockKept'))).toBeNull();
+    view.unmount();
+  });
+});

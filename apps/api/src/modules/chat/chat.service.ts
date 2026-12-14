@@ -60,12 +60,7 @@
 // the audit entry's, written by the router).
 import {
   type ChatBlockInput,
-  type ChatBlockLiftInput,
   type ChatBlockOutput,
-  type ChatBlockRecord,
-  type ChatBlocksOfEnrollmentInput,
-  type ChatBlocksOfUserInput,
-  type ChatBlocksPage,
   type ChatAttachmentLinkInput,
   type ChatAttachmentLinkOutput,
   type ChatAttachmentMime,
@@ -76,6 +71,13 @@ import {
   type ChatSendOutput,
   chatSendOutput,
 } from '@ijazah/contracts';
+import type {
+  ChatBlockLiftInput,
+  ChatBlockRecord,
+  ChatBlocksOfEnrollmentInput,
+  ChatBlocksOfUserInput,
+  ChatBlocksPage,
+} from '@ijazah/contracts/admin';
 import { addSeconds } from '@ijazah/time';
 import { z } from 'zod';
 

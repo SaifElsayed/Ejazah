@@ -21,12 +21,7 @@
 // are bound by `main.ts`; a surface built for a spec without them fails closed.
 import {
   chatBlockInput,
-  chatBlockLiftInput,
   chatBlockOutput,
-  chatBlockRecord,
-  chatBlocksOfEnrollmentInput,
-  chatBlocksOfUserInput,
-  chatBlocksPage,
   chatAttachmentLinkInput,
   chatAttachmentLinkOutput,
   chatListInput,
@@ -34,6 +29,13 @@ import {
   chatSendInput,
   chatSendOutput,
 } from '@ijazah/contracts';
+import {
+  chatBlockLiftInput,
+  chatBlockRecord,
+  chatBlocksOfEnrollmentInput,
+  chatBlocksOfUserInput,
+  chatBlocksPage,
+} from '@ijazah/contracts/admin';
 
 import { DomainError } from '../../platform/errors/domain-error.js';
 import type { RateLimitKey } from '../../platform/guards/rate-limit.guard.js';

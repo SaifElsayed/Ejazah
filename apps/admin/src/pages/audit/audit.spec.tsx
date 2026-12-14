@@ -1272,3 +1272,15 @@ describe('006:T031, T032: the free offers’ and the excused release’s fields 
     expect(detail.queryByText(ar('admin.freeOffers.track.recitation'))).toBeNull();
   });
 });
+
+// R3 004:T094 (SRS DEC-137, FR-ADMIN-4 as amended; the owner's Q-E4 of 2026-12-14): the
+// administrator's reads of the chat's blocks and his lift, named in Arabic and in English.
+describe('R3 T094: the chat blocks’ read and lift by name', () => {
+  it.each([
+    ['chat_blocks.viewed', 'عرض حالات حظر المحادثة', "View a chat's blocks"],
+    ['chat_block.lifted', 'إلغاء حظر محادثة', 'Lift a chat block'],
+  ])('%s reads «%s» and "%s", never the stored code', (action, arText, enText) => {
+    expect(actionText(action, (key: MessageKey) => translate('ar', key))).toBe(arText);
+    expect(actionText(action, (key: MessageKey) => translate('en', key))).toBe(enText);
+  });
+});
