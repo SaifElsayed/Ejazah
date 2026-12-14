@@ -1272,3 +1272,36 @@ describe('006:T031, T032: the free offers’ and the excused release’s fields 
     expect(detail.queryByText(ar('admin.freeOffers.track.recitation'))).toBeNull();
   });
 });
+
+// R3 004:T094 (SRS DEC-137, FR-ADMIN-4 as amended; the owner's Q-E4 of 2026-12-14): the
+// administrator's reads of the chat's blocks and his lift, named in Arabic and in English.
+describe('R3 T094: the chat blocks’ read and lift by name', () => {
+  it.each([
+    ['chat_blocks.viewed', 'عرض حالات حظر المحادثة', "View a chat's blocks"],
+    ['chat_block.lifted', 'إلغاء حظر محادثة', 'Lift a chat block'],
+  ])('%s reads «%s» and "%s", never the stored code', (action, arText, enText) => {
+    expect(actionText(action, (key: MessageKey) => translate('ar', key))).toBe(arText);
+    expect(actionText(action, (key: MessageKey) => translate('en', key))).toBe(enText);
+  });
+});
+
+// 004:T090 (R3; the owner's B1 (a1) of 2026-12-14): a move request's withdrawal and its return to
+// the weekly count, each on the enrollment, by name.
+const R3_MOVE_ACTIONS: readonly (readonly [string, string, string])[] = [
+  ['move_request.withdrawn', 'سحب طلب نقل حلقة', 'Withdrew a session move request'],
+  [
+    'move_request.returned',
+    'استبعاد طلب نقل حلقة من العدّ',
+    'Excluded a session move request from the count',
+  ],
+];
+
+describe('004:T090: the move requests’ actions by name', () => {
+  it.each(R3_MOVE_ACTIONS)(
+    '%s reads «%s» and "%s", never the stored code',
+    (action, arText, enText) => {
+      expect(actionText(action, (key: MessageKey) => translate('ar', key))).toBe(arText);
+      expect(actionText(action, (key: MessageKey) => translate('en', key))).toBe(enText);
+    },
+  );
+});

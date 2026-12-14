@@ -111,6 +111,18 @@ const chat: ChatServices = {
     if (input.enrollmentId !== ENROLLMENT) throw new DomainError('NOT_FOUND');
     return { ...item, body: input.body, senderUserId: CALLER } as never;
   },
+  // R3 T094.
+  block: async (caller, input) => {
+    calls.push(['block', caller, input]);
+    if (input.enrollmentId !== ENROLLMENT) throw new DomainError('NOT_FOUND');
+    // A field no schema names, as a careless service might add it: stripped.
+    return { blockedByMe: true, blockedUserId: CALLER } as never;
+  },
+  unblock: async (caller, input) => {
+    calls.push(['unblock', caller, input]);
+    if (input.enrollmentId !== ENROLLMENT) throw new DomainError('NOT_FOUND');
+    return { blockedByMe: false };
+  },
   // T038.
   attachmentLink: async (caller, input) => {
     calls.push(['attachmentLink', caller, input]);
@@ -172,7 +184,67 @@ const procedures = {
   // T038.
   'chat.attachmentLink': (caller: Caller, messageId = MESSAGE) =>
     caller.chat.attachmentLink({ messageId }),
+  // R3 T094.
+  'chat.block': (caller: Caller, enrollmentId = ENROLLMENT) => caller.chat.block({ enrollmentId }),
+  'chat.unblock': (caller: Caller, enrollmentId = ENROLLMENT) =>
+    caller.chat.unblock({ enrollmentId }),
 } as const;
+
+// R3 T094 (SRS DEC-137, FR-SESS-22; FR-518): the block and its lift, the participant kind, under the
+// signed-in default; the service handed the caller's own account and the enrollment alone. The
+// anonymous refusal names both paths in its own table, so the authorization gate (T028) reads it.
+it.each(['chat.block', 'chat.unblock'] as const)(
+  "refuses an anonymous caller UNAUTHENTICATED before the service: '%s' (R3 T094)",
+  async (path) => {
+    await expect(procedures[path](callerAs(null))).rejects.toEqual(refused('UNAUTHENTICATED'));
+    expect(calls).toEqual([]);
+  },
+);
+
+describe.each(['chat.block', 'chat.unblock'] as const)("'%s' (R3 T094)", (path) => {
+  it.each(['suspended student', 'banned student', 'suspended teacher', 'banned teacher'] as const)(
+    `refuses a %s ACCOUNT_RESTRICTED before the service: '${path}'`,
+    async (who) => {
+      await expect(procedures[path](callerAs(sessionOf(who)))).rejects.toEqual(
+        refused('ACCOUNT_RESTRICTED'),
+      );
+      expect(calls).toEqual([]);
+    },
+  );
+
+  it.each(['student', 'teacher'] as const)(
+    `hands the service the %s's own account and the enrollment alone, the answer stripped: '${path}'`,
+    async (who) => {
+      const answer = await callerAs(sessionOf(who)).chat[
+        path === 'chat.block' ? 'block' : 'unblock'
+      ]({
+        enrollmentId: ENROLLMENT,
+        userId: '0199d0a0-0000-7000-8000-00000000dbad',
+      } as never);
+      expect(answer).toEqual({ blockedByMe: path === 'chat.block' });
+      expect(calls).toEqual([
+        [
+          path === 'chat.block' ? 'block' : 'unblock',
+          { userId: CALLER },
+          { enrollmentId: ENROLLMENT },
+        ],
+      ]);
+    },
+  );
+
+  it(`answers the service's NOT_FOUND with no field: '${path}'`, async () => {
+    const { status, body } = await shapeOf(
+      procedures[path](callerAs(sessionOf('student')), NOWHERE),
+    );
+    expect(status).toBe(404);
+    expect(Object.keys(body).sort()).toEqual(['code', 'message']);
+  });
+
+  it(`is counted under the signed-in default: '${path}'`, async () => {
+    await procedures[path](callerAs(sessionOf('student')));
+    expect(limited.map(([key]) => key)).toEqual([SIGNED_IN_DEFAULT_RATE_LIMIT]);
+  });
+});
 
 describe("'chat.list' (T037)", () => {
   it("refuses an anonymous caller UNAUTHENTICATED before the service: 'chat.list'", async () => {

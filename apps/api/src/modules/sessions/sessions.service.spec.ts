@@ -20,9 +20,9 @@
 import { randomUUID } from 'node:crypto';
 import { Writable } from 'node:stream';
 
-import type { SessionsGetOutput } from '@ijazah/contracts';
-import { addSeconds } from '@ijazah/time';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { MOVE_REQUEST_NO_REASON_TEXT, type SessionsGetOutput } from '@ijazah/contracts';
+import { addMinutes, addSeconds } from '@ijazah/time';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { Transactions } from '../../platform/db/transaction.repository.js';
@@ -33,6 +33,7 @@ import {
   mediaKeyOf,
   type VideoPort,
 } from '../../platform/ports/video/video.port.js';
+import { SETTINGS_REGISTRY } from '../../platform/settings/registry.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import type { CancellationRequestRow } from './cancellation.repository.js';
 import type { DisputeView, SessionDisputeFields } from './dispute-view.js';
@@ -70,6 +71,8 @@ const SETTINGS: Record<string, number> = {
   assessment_not_held_answer_hours: 48,
   // B-FA lane k (rule d; Q-p10 (a)): the claim's window `notHeldClaimOpen` reads.
   assessment_not_held_claim_hours: 48,
+  // 004:T090: a request lapses 12 hours before the earlier of its two times.
+  move_request_notice_hours: 12,
 };
 
 /** B-FA lane k (Q-p10 (a)): the assessment's chain and an open dispute, as the claim reads them. */
@@ -556,8 +559,12 @@ describe('sessions.get: the cancellation request (T021)', () => {
     requestedByUserId: STUDENT,
     reason: 'سفر طارئ',
     status: 'pending',
+    requested: null,
+    createdAt: new Date('2026-11-07T10:00:00.000Z'),
     ...overrides,
   });
+  /** 004:T090: the lapse, 12 hours before the session (no new time, or a later one). */
+  const LAPSE = new Date('2026-11-08T03:00:00.000Z');
   const statusSeenBy = async (userId: string) =>
     (await services.get({ userId }, { sessionId: SESSION }, log)).cancellation?.status;
 
@@ -566,13 +573,14 @@ describe('sessions.get: the cancellation request (T021)', () => {
     expect('cancellation' in seen).toBe(false);
   });
 
-  it('answers the pending request to its requester and to the counterparty, expiring at the start', async () => {
+  it('answers the pending request to its requester and to the counterparty, expiring at its lapse (004:T090)', async () => {
     cancellations.set(SESSION, pending());
+    databaseNow = new Date('2026-11-08T02:00:00.000Z');
     const shown = {
       requestId: REQUEST,
       reason: 'سفر طارئ',
       status: 'pending',
-      expiresAt: STARTS.toISOString(),
+      expiresAt: LAPSE.toISOString(),
     };
     const byStudent = await services.get({ userId: STUDENT }, { sessionId: SESSION }, log);
     const byTeacher = await services.get({ userId: TEACHER }, { sessionId: SESSION }, log);
@@ -580,23 +588,56 @@ describe('sessions.get: the cancellation request (T021)', () => {
     expect(byTeacher.cancellation).toEqual({ ...shown, requestedByMe: false });
   });
 
-  it('reads a pending request as pending one millisecond before the start, and expired at it (FR-458)', async () => {
+  it('reads a pending request as pending one millisecond before its lapse, and expired at it (FR-458; 004:T090)', async () => {
     cancellations.set(SESSION, pending());
-    databaseNow = new Date('2026-11-08T14:59:59.999Z');
+    databaseNow = new Date('2026-11-08T02:59:59.999Z');
     expect(await statusSeenBy(TEACHER)).toBe('pending');
-    databaseNow = STARTS;
+    databaseNow = LAPSE;
     expect(await statusSeenBy(TEACHER)).toBe('expired');
+  });
+
+  // 004:T090 (SRS DEC-132; FR-495 as amended): the new time («القديم ← الجديد») and the lapse at the
+  // earlier of the two times less the notice; the fixed reason text when none was sent (the owner's (أ)
+  // of 12/14, R-API-9).
+  it('answers the new time, its lapse 12 hours before an earlier one, and the fixed reason when none was sent', async () => {
+    cancellations.set(
+      SESSION,
+      pending({
+        reason: null,
+        requested: {
+          makeupTimeId: '0199d0a0-0000-7000-8000-00000000f0a1',
+          localDate: '2026-11-07' as never,
+          startTimeLocal: '17:00:00' as never,
+          timezone: 'Africa/Cairo',
+        },
+      }),
+    );
+    databaseNow = new Date('2026-11-06T20:00:00.000Z');
+    const seen = await services.get({ userId: TEACHER }, { sessionId: SESSION }, log);
+    expect(seen.cancellation).toEqual({
+      requestId: REQUEST,
+      requestedByMe: false,
+      reason: MOVE_REQUEST_NO_REASON_TEXT,
+      status: 'pending',
+      expiresAt: '2026-11-07T03:00:00.000Z',
+      requested: {
+        localDate: '2026-11-07',
+        startTimeLocal: '17:00',
+        timezone: 'Africa/Cairo',
+        startsAt: '2026-11-07T15:00:00.000Z',
+      },
+    });
   });
 
   // PR #131's review, round 1, nit 2: the answer reads the request at the database's clock, as the
   // dispute fields beside it and every decision path read it, never the process's.
-  it('reads the request at the database clock: expired at the start though the process clock is before it', async () => {
+  it('reads the request at the database clock: expired at its lapse though the process clock is before it', async () => {
     cancellations.set(SESSION, pending());
-    now = new Date('2026-11-08T14:59:59.999Z');
-    databaseNow = STARTS;
+    now = new Date('2026-11-08T02:59:59.999Z');
+    databaseNow = LAPSE;
     expect(await statusSeenBy(TEACHER)).toBe('expired');
-    now = STARTS;
-    databaseNow = new Date('2026-11-08T14:59:59.999Z');
+    now = LAPSE;
+    databaseNow = new Date('2026-11-08T02:59:59.999Z');
     expect(await statusSeenBy(TEACHER)).toBe('pending');
   });
 
@@ -837,6 +878,44 @@ describe('sessions.join: refused, with no video call (FR-431, FR-432, FR-482, R-
     now = ENDS;
     await refused(STUDENT);
     expect(trace.at(-1)).toBe('rollback');
+  });
+});
+
+// 004:T092 (SRS DEC-144; FR-431 as amended; Q8 (a)): with `early_join_lead_minutes` at the registry's
+// default, 2, the join is refused 3 minutes before the start and admitted 2 minutes before it.
+describe('sessions.join at the default early-join lead (004:T092)', () => {
+  const lead = SETTINGS_REGISTRY['early_join_lead_minutes']?.default;
+  const before = (minutes: number) => new Date(addMinutes(STARTS, -minutes));
+
+  beforeEach(() => {
+    SETTINGS['early_join_lead_minutes'] = lead as number;
+  });
+  afterEach(() => {
+    SETTINGS['early_join_lead_minutes'] = 15;
+  });
+
+  it('is 2 minutes by default', () => {
+    expect(lead).toBe(2);
+  });
+
+  it('refuses 3 minutes before the start JOIN_NOT_OPEN, the opening at 2 minutes before', async () => {
+    now = before(3);
+    const early = await refusalOf(services.join({ userId: STUDENT }, { sessionId: SESSION }, log));
+    expect({ code: early.code, details: early.details }).toEqual({
+      code: 'JOIN_NOT_OPEN',
+      details: [{ path: 'opensAt', code: before(2).toISOString() }],
+    });
+    expect(video.calls).toEqual([]);
+  });
+
+  it('admits both parties from 2 minutes before the start', async () => {
+    now = before(2);
+    await expect(
+      services.join({ userId: STUDENT }, { sessionId: SESSION }, log),
+    ).resolves.toMatchObject({ sessionId: SESSION });
+    await expect(
+      services.join({ userId: TEACHER }, { sessionId: SESSION }, log),
+    ).resolves.toMatchObject({ sessionId: SESSION });
   });
 });
 
@@ -1317,7 +1396,13 @@ describe('sessions.get: noTimeCancelOpensAt (B-FA lane x, Q-p2)', () => {
 // on a programme's session only; the rule's boundaries are `assessment-not-held.service.spec.ts`'.
 // The session ended Sunday 15:45Z: open until Tuesday 15:44:59.999Z. Red first.
 describe('sessions.get: notHeldClaimOpen (B-FA lane k, Q-p10 (a))', () => {
-  const awaiting = { state: 'awaiting_offer' as const, kind: 'paid' as const, studentPostponedAt: null, teacherPostponedAt: null, claim: null };
+  const awaiting = {
+    state: 'awaiting_offer' as const,
+    kind: 'paid' as const,
+    studentPostponedAt: null,
+    teacherPostponedAt: null,
+    claim: null,
+  };
   const openOf = async (userId: string) =>
     (await services.get({ userId }, { sessionId: SESSION }, log)).notHeldClaimOpen;
 

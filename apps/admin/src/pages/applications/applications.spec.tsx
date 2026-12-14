@@ -145,7 +145,8 @@ describe('AdminApplications (FR-160)', () => {
           `${t('admin.applications.tabs.waitingOnApplicant')}1`,
           t('admin.applications.tabs.decided'),
         ]);
-        for (const column of ['applicant', 'subjects', 'call', 'submitted'] as const) {
+        // R3, item 5 (rule d): «المسارات» in the subjects' column.
+        for (const column of ['applicant', 'tracks', 'call', 'submitted'] as const) {
           expect(
             screen.getByRole('columnheader', { name: t(`admin.applications.columns.${column}`) }),
           ).toBeTruthy();

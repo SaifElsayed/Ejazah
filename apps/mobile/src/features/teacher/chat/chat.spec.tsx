@@ -253,8 +253,15 @@ describe('the report from the chat (005:T021, FR-611)', () => {
       () => <TeacherChat />,
       async (direction) => {
         expect(await screen.findByText('متى نبدأ سورة البقرة؟')).toBeTruthy();
+        // R3 T094, the owner's point 3 (2026-12-14): «إبلاغ» is an item of the header's three dots.
+        expect(
+          screen.queryByRole('button', { name: said(direction, 'common.a11y.report') }),
+        ).toBeNull();
         await fireEvent.press(
-          screen.getByRole('button', { name: said(direction, 'common.a11y.report') }),
+          screen.getByRole('button', { name: said(direction, 'chat.a11y.options') }),
+        );
+        await fireEvent.press(
+          screen.getByRole('menuitem', { name: said(direction, 'common.a11y.report') }),
         );
         expect(
           screen.getByText(said(direction, 'teacher.report.title', { student: STUDENT })),

@@ -160,7 +160,7 @@ async function dbNow(): Promise<Date> {
 async function dueWorld() {
   const teacherId = await person('male');
   await database.teacherProfile.create({
-    data: { userId: teacherId, bio: 'Probe', qualificationSummary: 'Probe', verificationStatus: 'approved' },
+    data: { chosenTracks: ['recitation', 'ijazah_track'], userId: teacherId, bio: 'Probe', qualificationSummary: 'Probe', verificationStatus: 'approved' },
   });
   const { id: subjectId } = await database.subject.create({
     data: { nameAr: 'مادة', nameEn: 'Subject', isActive: true },

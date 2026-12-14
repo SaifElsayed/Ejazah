@@ -15,15 +15,17 @@ import type {
   CheckoutCurrentOutput,
   CheckoutStatusOutput,
   CheckoutSummary,
+  MeOutput,
 } from '@ijazah/contracts';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { piasters } from '@ijazah/money';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, screen } from '@testing-library/react-native';
+import { act, cleanup, fireEvent, screen } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 
 import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, type MessageValues, translate } from '../../../i18n';
+import { ME_QUERY_KEY } from '../../../lib/account';
 import { formatCalendarDate, formatPounds } from '../../../lib/formatters';
 import { apiError, fakeApi } from '../../shared/__tests__/api-double';
 import {
@@ -106,9 +108,21 @@ const said = (direction: Direction, key: MessageKey, values?: MessageValues) =>
 const locale = (direction: Direction) => (direction === 'rtl' ? 'ar' : 'en');
 const price = (direction: Direction, amount: number) =>
   formatPounds(piasters(amount), locale(direction));
+/** 003:T135 (rule d): the package named by its track, «إجازة برواية …» with a listed riwaya. */
+const packageName = (direction: Direction, summary: CheckoutSummary) =>
+  summary.riwaya === undefined
+    ? said(
+        direction,
+        summary.track === 'recitation'
+          ? 'student.discovery.tabs.recitation'
+          : 'student.discovery.tabs.ijazahTrack',
+      )
+    : said(direction, 'common.format.ijazahIn', {
+        riwaya: direction === 'rtl' ? summary.riwaya.nameAr : summary.riwaya.nameEn,
+      });
 const packageValue = (direction: Direction, summary = recitationSummary) =>
   said(direction, 'student.checkout.packageValue', {
-    subject: direction === 'rtl' ? summary.subject.nameAr : summary.subject.nameEn,
+    subject: packageName(direction, summary),
     sessions: said(direction, 'common.sessions', { count: summary.sessionCount }),
     minutes: summary.sessionDurationMinutes,
   });
@@ -118,6 +132,21 @@ const payWithin = (direction: Direction, time: string) =>
 const ltr = (text: string) => `⁦${text}⁩`;
 
 let queries: QueryClient;
+/** The student's account, of `gender` (003:T137 Q2 (أ)). */
+const studentOf = (gender: 'female' | 'male'): MeOutput => ({
+  userId: '0193a6f0-0000-7000-8000-000000000001',
+  role: 'student',
+  displayName: gender === 'female' ? 'أمل حسن' : 'يوسف أحمد',
+  email: 'student@example.com',
+  gender,
+  dateOfBirth: '2004-03-12',
+  preferredLanguage: 'ar',
+  timezone: 'Africa/Cairo',
+  signInMethod: 'google',
+  memberSince: '2026-02-02T09:00:00Z',
+  accountStatus: 'active',
+  landing: 'student_home',
+});
 const withQueries = (ui: () => ReactElement) => () => (
   <QueryClientProvider client={queries}>{ui()}</QueryClientProvider>
 );
@@ -151,6 +180,30 @@ afterEach(() => {
 });
 
 describe('Checkout: the one payment summary (FR-358)', () => {
+  // 003:T135 (FR-358 as amended; the owner's «أ», 2026-12-14): an ijazah-track package naming an
+  // ijazah of the list is said «إجازة برواية …», never by its subject.
+  it('names an ijazah-track package by its riwaya, never its subject', async () => {
+    const riwayaSummary: CheckoutSummary = {
+      ...recitationSummary,
+      track: 'ijazah_track',
+      riwaya: {
+        id: '01a1231c-0000-7000-8000-000000000210',
+        nameAr: 'حفص عن عاصم',
+        nameEn: 'Hafs from Asim',
+      },
+    };
+    mockApi.api.checkout.current.query.mockResolvedValue(hold({ summary: riwayaSummary }));
+    await inBothDirections(
+      withQueries(() => <Checkout />),
+      async (_rendered, direction) => {
+        expect(await screen.findByText(packageValue(direction, riwayaSummary))).toBeTruthy();
+        expect(
+          screen.queryByText(new RegExp(direction === 'rtl' ? QURAN.nameAr : QURAN.nameEn)),
+        ).toBeNull();
+      },
+    );
+  });
+
   it('shows the teacher, the package with its track, the total, both captions and Pay', async () => {
     mockApi.api.checkout.current.query.mockResolvedValue(hold());
     await inBothDirections(
@@ -829,16 +882,33 @@ describe('a read that fails on opening, with an earlier answer cached (T086)', (
 describe('Checkout: the paid assessment’s line (003:T141)', () => {
   it('says what becomes of the fee and of the times on a paid assessment', async () => {
     mockParams = { assessment: '1' };
+    queries.setQueryData(ME_QUERY_KEY, studentOf('female'));
     mockApi.api.checkout.current.query.mockResolvedValue(hold());
     await inBothDirections(
       withQueries(() => <Checkout />),
       async (_rendered, direction) => {
         expect(
-          await screen.findByText(said(direction, 'student.checkout.note.assessment')),
+          await screen.findByText(
+            said(direction, 'student.checkout.note.assessment', { gender: 'female' }),
+          ),
         ).toBeTruthy();
         expect(screen.getByText(said(direction, 'student.checkout.note.remedy'))).toBeTruthy();
       },
     );
+  });
+
+  // 003:T137 Q2 (أ): the offer is «المعلمة»'s for a female student and «الشيخ»'s for a male one.
+  it('names the teacher by the student’s gender: «المعلمة» for her, «الشيخ» for him', async () => {
+    mockParams = { assessment: '1' };
+    mockApi.api.checkout.current.query.mockResolvedValue(hold());
+    for (const gender of ['female', 'male'] as const) {
+      queries.setQueryData(ME_QUERY_KEY, studentOf(gender));
+      await renderIn('rtl', withQueries(() => <Checkout />)());
+      const line = said('rtl', 'student.checkout.note.assessment', { gender });
+      expect(line).toContain(gender === 'female' ? 'المعلمة' : 'الشيخ');
+      expect(await screen.findByText(line)).toBeTruthy();
+      await cleanup();
+    }
   });
 
   it('draws no such line on any other checkout', async () => {
@@ -847,7 +917,11 @@ describe('Checkout: the paid assessment’s line (003:T141)', () => {
       withQueries(() => <Checkout />),
       async (_rendered, direction) => {
         expect(await screen.findByText(recitationSummary.teacher.displayName)).toBeTruthy();
-        expect(screen.queryByText(said(direction, 'student.checkout.note.assessment'))).toBeNull();
+        expect(
+          screen.queryByText(
+            said(direction, 'student.checkout.note.assessment', { gender: 'female' }),
+          ),
+        ).toBeNull();
       },
     );
   });

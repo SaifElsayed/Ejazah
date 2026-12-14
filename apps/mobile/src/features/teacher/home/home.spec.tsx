@@ -6,25 +6,37 @@
 // with the same date and line. The screen decides only on what it read since it opened (the owner's
 // decision of 2026-11-04; T086): a failed read on opening is the retry state, never the earlier
 // answer cached; offline, the cached day stays under the offline banner (002:T138).
+// 003:T139 (SRS DEC-134; FR-391, FR-415; the notes items 16, 17, 50ح, 55): the new «اليوم». The greeting
+// «السلام عليكم يا شيخ/يا معلمة {الاسم}» over the date only; «مطلوب منك», 3 and «عرض الكل (n)»; the
+// hero, green with «دخول الحلقة» only at join time; «بقية اليوم», every other session, each by its time
+// box and «{المسار} · {المدة} د», never the stored sequence number; the day's finished sessions in one
+// grey line «تمت اليوم: …»; a day with no session «{التاريخ} · لا حلقات اليوم», «حلقتك القادمة» and
+// «مواعيدك القادمة», exactly 3, no link and no availability button.
 // R3 (005:T020's follow-up of #148 Saif r1; Q-4′ (b)): the home is reached only once the teacher is
 // approved, and each time it opens it asks for pushes (the system answers without a prompt once
 // the teacher has decided) and registers the device's token.
-import type { TeacherTodayOutput, TeacherTodaySession } from '@ijazah/contracts';
+import type {
+  MeOutput,
+  TeacherHomeRow,
+  TeacherTodayOutput,
+  TeacherTodaySession,
+} from '@ijazah/contracts';
 import { cityOf } from '@ijazah/time/cities';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 import { Text } from 'react-native';
 
 import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, translate } from '../../../i18n';
+import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
 import {
   formatCalendarWeekdayDate,
   formatDate,
-  formatHoursMinutes,
   formatTime,
+  formatWeekdayDate,
 } from '../../../lib/formatters';
 import { apiError, fakeApi } from '../../shared/__tests__/api-double';
 import type { PushBinding } from '../../shared/push';
@@ -96,6 +108,27 @@ function session(
   };
 }
 
+/** Another of the day's sessions, its own student and enrollment, at `hour` (UTC) for 45 minutes. */
+function later(index: number, hour: number): TeacherTodaySession {
+  const at = (minutes: number) =>
+    `2026-11-04T${String(hour).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:00.000Z`;
+  return {
+    ...session(`f${index}`, `طالب ${index}`, {
+      n: 10 + index,
+      total: 20,
+      minutes: 45,
+      startsAt: at(0),
+      endsAt: at(45),
+    }),
+    student: {
+      studentId: `0193a6f0-0000-7000-8000-0000000007${String(index).padStart(2, '0')}`,
+      displayName: `طالب ${index}`,
+      displayNameOrNull: `طالب ${index}`,
+      deleted: false,
+    },
+  };
+}
+
 const DONE = session(
   'e1',
   'عبد الرحمن علي',
@@ -115,11 +148,62 @@ const NEXT = session('e2', 'نور سمير', {
   startsAt: '2026-11-04T12:00:00.000Z',
   endsAt: '2026-11-04T13:00:00.000Z',
 });
-const day = (sessions: readonly TeacherTodaySession[]): TeacherTodayOutput => ({
+const day = (
+  sessions: readonly TeacherTodaySession[],
+  more: Partial<TeacherTodayOutput> = {},
+): TeacherTodayOutput => ({
   localDate: '2026-11-04',
   timezone: CAIRO,
   sessions: [...sessions],
+  ...more,
 });
+/** NEXT as the hero, its join opening 2 minutes before it. */
+const HERO = { ...NEXT, join: { opensAt: '2026-11-04T11:58:00.000Z', closesAt: NEXT.endsAt } };
+
+const male: MeOutput = {
+  userId: '0193a6f0-0000-7000-8000-000000000002',
+  role: 'teacher',
+  displayName: 'أحمد سالم',
+  email: 'ahmad@example.com',
+  gender: 'male',
+  dateOfBirth: '1980-03-12',
+  preferredLanguage: 'ar',
+  timezone: CAIRO,
+  signInMethod: 'google',
+  memberSince: '2026-02-02T09:00:00Z',
+  accountStatus: 'active',
+  landing: 'teacher_home',
+};
+const female: MeOutput = { ...male, displayName: 'هدى علي', gender: 'female' };
+
+/** A row of «مطلوب منك» about NEXT's enrollment, due at `dueAt`. */
+const row = (kind: TeacherHomeRow['kind'], dueAt: string, withSession = false): TeacherHomeRow => ({
+  kind,
+  enrollmentId: NEXT.enrollmentId,
+  student: NEXT.student,
+  summary: NEXT.summary,
+  ...(withSession
+    ? {
+        session: {
+          sessionId: NEXT.sessionId,
+          sequenceNumber: NEXT.sequenceNumber,
+          localDate: NEXT.localDate,
+          startTimeLocal: NEXT.startTimeLocal,
+          timezone: NEXT.timezone,
+          startsAt: NEXT.startsAt,
+          endsAt: NEXT.endsAt,
+          status: NEXT.status,
+          pendingCancellation: false,
+          disputed: false,
+        },
+      }
+    : {}),
+  dueAt,
+});
+const OFFER = row('write_offer', '2026-11-04T21:00:00.000Z');
+const MOVE = row('answer_move', '2026-11-05T07:00:00.000Z', true);
+const CHANGE = row('answer_time_change', '2026-11-06T09:00:00.000Z');
+const FOURTH = { ...CHANGE, dueAt: '2026-11-07T09:00:00.000Z' };
 
 const localeOf = (direction: Direction) => (direction === 'rtl' ? 'ar' : 'en');
 const said = (direction: Direction, key: MessageKey, values?: Record<string, string | number>) =>
@@ -127,12 +211,25 @@ const said = (direction: Direction, key: MessageKey, values?: Record<string, str
 const ar = (key: MessageKey, values?: Record<string, string | number>) =>
   translate('ar', key, values);
 const city = (direction: Direction, zone = CAIRO) => cityOf(zone, localeOf(direction)) ?? zone;
-const rowMeta = (direction: Direction, of: TeacherTodaySession) =>
-  said(direction, 'teacher.today.rowMeta', {
-    subject: direction === 'rtl' ? QURAN.nameAr : QURAN.nameEn,
-    n: of.sequenceNumber,
-    total: of.summary.sessionCount,
+const track = (direction: Direction) => said(direction, 'common.track.recitation');
+/** The owner's six subject-name lines (a), 003:T135: a row names its package by the track. */
+const rowTrack = (direction: Direction) => said(direction, 'student.discovery.tabs.recitation');
+const rowLine = (direction: Direction, of: TeacherTodaySession) =>
+  said(direction, 'teacher.today.rowLine', {
+    track: rowTrack(direction),
     minutes: of.summary.sessionDurationMinutes,
+  });
+const HAFS = {
+  id: '0193a6f0-0000-7000-8000-0000000000f1',
+  nameAr: 'حفص عن عاصم',
+  nameEn: 'Hafs from Asim',
+};
+const greeting = (direction: Direction, me: MeOutput) =>
+  said(direction, 'teacher.today.greeting', { gender: me.gender, name: me.displayName });
+const when = (direction: Direction, instant: string) =>
+  said(direction, 'common.format.dateTime', {
+    date: formatWeekdayDate(instant, CAIRO, localeOf(direction)),
+    time: formatTime(instant, CAIRO, localeOf(direction)),
   });
 
 let queries: QueryClient;
@@ -150,50 +247,90 @@ beforeEach(() => {
   mockPush.mockReset();
   mockNavigate.mockReset();
   queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  queries.setQueryData(ME_QUERY_KEY, male);
 });
-afterEach(() => onlineManager.setOnline(true));
+afterEach(async () => {
+  await cleanup();
+  onlineManager.setOnline(true);
+  queries.clear();
+  jest.useRealTimers();
+});
 
-describe('TeacherHome (FR-391, FR-393)', () => {
-  it('draws the day, what is done and left, and the agenda by start in the session’s zone', async () => {
-    today().mockResolvedValue(day([DONE, NEXT]));
+describe('TeacherHome (003:T139; FR-391, FR-415)', () => {
+  it('greets the teacher by name over the date only, «يا شيخ» or «يا معلمة» by the teacher’s gender', async () => {
+    today().mockResolvedValue(day([DONE, NEXT], { hero: HERO }));
+    for (const me of [male, female]) {
+      queries.setQueryData(ME_QUERY_KEY, me);
+      await inBothDirections(home, async (_rendered, direction) => {
+        expect(await screen.findByText(greeting(direction, me))).toBeTruthy();
+        expect(
+          screen.getByText(formatCalendarWeekdayDate('2026-11-04', localeOf(direction))),
+        ).toBeTruthy();
+        expect(screen.getByText('notice')).toBeTruthy();
+        // The date only: no count, hours or city, no tiles, no page title.
+        expect(screen.queryByText(said(direction, 'teacher.today.title'))).toBeNull();
+        expect(screen.queryByText(said(direction, 'teacher.today.stats.remaining'))).toBeNull();
+        expect(screen.queryByText(new RegExp(city(direction)))).toBeNull();
+      });
+    }
+    expect(said('rtl', 'teacher.today.greeting', { gender: 'male', name: 'أحمد' })).toContain(
+      'يا شيخ',
+    );
+    expect(said('rtl', 'teacher.today.greeting', { gender: 'female', name: 'هدى' })).toContain(
+      'يا معلمة',
+    );
+  });
+
+  it('eight sessions today all shown: the finished one in the grey line, the hero, and every other in «بقية اليوم»', async () => {
+    jest.useFakeTimers({ now: new Date('2026-11-04T10:00:00Z') });
+    const first = later(1, 13);
+    const rest = [first, ...[14, 15, 16, 17, 18].map((hour, index) => later(index + 2, hour))];
+    today().mockResolvedValue(day([DONE, NEXT, ...rest], { hero: HERO }));
     await inBothDirections(home, async (_rendered, direction) => {
-      expect(await screen.findByText(NEXT.student.displayName)).toBeTruthy();
-      expect(screen.getByText('notice')).toBeTruthy();
-      expect(screen.getByText(said(direction, 'teacher.today.title'))).toBeTruthy();
-      expect(
-        screen.getByText(formatCalendarWeekdayDate('2026-11-04', localeOf(direction))),
-      ).toBeTruthy();
+      expect(await screen.findByText(said(direction, 'teacher.today.rest'))).toBeTruthy();
       expect(
         screen.getByText(
-          said(direction, 'teacher.today.summary', {
-            count: 2,
-            hours: formatHoursMinutes(105, localeOf(direction)),
-            city: city(direction),
+          said(direction, 'teacher.today.done.line', {
+            sessions: said(direction, 'teacher.today.done.entry', {
+              name: DONE.student.displayName,
+              time: formatTime(DONE.startsAt, CAIRO, localeOf(direction)),
+            }),
           }),
         ),
       ).toBeTruthy();
-      // «تمت» is both the tile's label and the done session's badge.
-      const doneWord = said(direction, 'teacher.today.stats.done');
-      expect(screen.getAllByText(doneWord)).toHaveLength(
-        doneWord === said(direction, 'status.session.done') ? 2 : 1,
-      );
-      expect(screen.getByText(said(direction, 'teacher.today.stats.remaining'))).toBeTruthy();
-      for (const row of [DONE, NEXT]) {
-        expect(screen.getByText(row.student.displayName)).toBeTruthy();
-        expect(screen.getByText(rowMeta(direction, row))).toBeTruthy();
-        expect(screen.getByText(formatTime(row.startsAt, CAIRO, localeOf(direction)))).toBeTruthy();
+      expect(screen.getByText(said(direction, 'teacher.today.next'))).toBeTruthy();
+      expect(
+        screen.getByText(
+          said(direction, 'teacher.today.heroLine', {
+            student: NEXT.student.displayName,
+            track: track(direction),
+          }),
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByText(NEXT.student.displayName)).toBeNull();
+      for (const one of rest) {
+        expect(screen.getByText(one.student.displayName)).toBeTruthy();
+        expect(screen.getByText(formatTime(one.startsAt, CAIRO, localeOf(direction)))).toBeTruthy();
       }
-      // A session with an outcome carries its badge; one still to come does not.
-      expect(screen.getAllByText(said(direction, 'status.session.done')).length).toBeGreaterThan(0);
-      expect(screen.queryByText(said(direction, 'status.session.scheduled'))).toBeNull();
-      expect(screen.queryByText(said(direction, 'teacher.today.empty.title'))).toBeNull();
+      expect(screen.getAllByText(rowLine(direction, first))).toHaveLength(rest.length);
+      // Never the stored sequence number; the finished one is no row of its own.
+      expect(
+        screen.queryByText(
+          said(direction, 'teacher.today.rowMeta', {
+            subject: direction === 'rtl' ? QURAN.nameAr : QURAN.nameEn,
+            n: first.sequenceNumber,
+            total: first.summary.sessionCount,
+            minutes: first.summary.sessionDurationMinutes,
+          }),
+        ),
+      ).toBeNull();
+      expect(screen.queryByText(DONE.student.displayName)).toBeNull();
     });
   });
 
-  // T007 (FR-426): a deleted student has no name; the row draws the stand-in, never an empty line.
   it('draws a deleted student by the stand-in text', async () => {
     const deleted: TeacherTodaySession = {
-      ...NEXT,
+      ...later(1, 14),
       student: {
         studentId: '0193a6f0-0000-7000-8000-0000000000b9',
         displayName: '',
@@ -201,26 +338,51 @@ describe('TeacherHome (FR-391, FR-393)', () => {
         deleted: true,
       },
     };
-    today().mockResolvedValue(day([deleted]));
+    today().mockResolvedValue(day([NEXT, deleted], { hero: HERO }));
     await inBothDirections(home, async (_rendered, direction) => {
       expect(await screen.findByText(said(direction, 'common.party.deletedStudent'))).toBeTruthy();
-      expect(screen.getByText(rowMeta(direction, deleted))).toBeTruthy();
+      expect(screen.getByText(rowLine(direction, deleted))).toBeTruthy();
     });
   });
 
-  it('opens the enrollment from a row', async () => {
-    today().mockResolvedValue(day([NEXT]));
+  // R3 integration, the owner's six subject-name lines (a) (003:T135, FR-358 as amended): a row of
+  // the day names an ijazah-track package «إجازة برواية …» by its riwaya of the list, never its subject.
+  it('names a row’s ijazah-track package «إجازة برواية …», never its subject', async () => {
+    const other = later(1, 14);
+    const ijazah: TeacherTodaySession = {
+      ...other,
+      summary: { ...other.summary, track: 'ijazah_track', riwaya: HAFS },
+    };
+    today().mockResolvedValue(day([NEXT, ijazah], { hero: HERO }));
+    await inBothDirections(home, async (_rendered, direction) => {
+      expect(await screen.findByText(ijazah.student.displayName)).toBeTruthy();
+      expect(
+        screen.getByText(
+          said(direction, 'teacher.today.rowLine', {
+            track: said(direction, 'common.format.ijazahIn', {
+              riwaya: direction === 'rtl' ? HAFS.nameAr : HAFS.nameEn,
+            }),
+            minutes: ijazah.summary.sessionDurationMinutes,
+          }),
+        ),
+      ).toBeTruthy();
+    });
+  });
+
+  it('opens the enrollment from a row of «بقية اليوم»', async () => {
+    const other = later(1, 14);
+    today().mockResolvedValue(day([NEXT, other], { hero: HERO }));
     await renderIn('rtl', home());
-    await fireEvent.press(await screen.findByText(NEXT.student.displayName));
+    await fireEvent.press(await screen.findByText(other.student.displayName));
     expect(mockPush).toHaveBeenCalledWith({
       pathname: '/(teacher)/students/[enrollmentId]',
-      params: { enrollmentId: NEXT.enrollmentId },
+      params: { enrollmentId: other.enrollmentId },
     });
   });
 
   it('says a session of another zone in the teacher’s too (ADR 0009 D5)', async () => {
-    const away = { ...NEXT, timezone: DUBAI };
-    today().mockResolvedValue(day([away]));
+    const away = { ...later(1, 14), timezone: DUBAI };
+    today().mockResolvedValue(day([NEXT, away], { hero: HERO }));
     await inBothDirections(home, async (_rendered, direction) => {
       expect(await screen.findByText(away.student.displayName)).toBeTruthy();
       expect(screen.getByText(formatTime(away.startsAt, DUBAI, localeOf(direction)))).toBeTruthy();
@@ -236,52 +398,264 @@ describe('TeacherHome (FR-391, FR-393)', () => {
     });
   });
 
-  it('draws TeacherHomeEmpty with the day’s date and line when the day has no session', async () => {
-    today().mockResolvedValue(day([]));
-    await inBothDirections(home, async (_rendered, direction) => {
-      expect(await screen.findByText(said(direction, 'teacher.today.empty.title'))).toBeTruthy();
-      expect(
-        screen.getByText(formatCalendarWeekdayDate('2026-11-04', localeOf(direction))),
-      ).toBeTruthy();
-      expect(
-        screen.getByText(said(direction, 'teacher.today.emptySummary', { city: city(direction) })),
-      ).toBeTruthy();
-      expect(screen.getByText('notice')).toBeTruthy();
-      await fireEvent.press(
-        screen.getByRole('button', { name: said(direction, 'teacher.today.empty.availability') }),
-      );
+  describe('the hero', () => {
+    it('before its join: the session, the student and the track, opening the session, no join', async () => {
+      jest.useFakeTimers({ now: new Date('2026-11-04T10:00:00Z') });
+      today().mockResolvedValue(day([NEXT], { hero: HERO }));
+      await inBothDirections(home, async (_rendered, direction) => {
+        expect(await screen.findByText(said(direction, 'teacher.today.next'))).toBeTruthy();
+        expect(
+          screen.getByText(
+            said(direction, 'teacher.today.heroLine', {
+              student: NEXT.student.displayName,
+              track: track(direction),
+            }),
+          ),
+        ).toBeTruthy();
+        expect(screen.queryByText(said(direction, 'session.pre.join'))).toBeNull();
+      });
+      await renderIn('rtl', home());
+      await fireEvent.press(await screen.findByText(ar('teacher.today.next')));
+      expect(mockPush).toHaveBeenCalledWith({
+        pathname: '/(teacher)/sessions/[id]',
+        params: { id: NEXT.sessionId },
+      });
     });
-    expect(mockNavigate).toHaveBeenCalledWith('/(teacher)/(tabs)/availability');
+
+    it('at join time «دخول الحلقة» inside it, opening the room', async () => {
+      jest.useFakeTimers({ now: new Date('2026-11-04T12:05:00Z') });
+      today().mockResolvedValue(day([NEXT], { hero: HERO }));
+      await renderIn('rtl', home());
+      await fireEvent.press(await screen.findByRole('button', { name: ar('session.pre.join') }));
+      expect(mockPush).toHaveBeenCalledWith({
+        pathname: '/(teacher)/sessions/room',
+        params: { id: NEXT.sessionId },
+      });
+    });
+
+    it('none once the day’s sessions are over: the grey line alone', async () => {
+      today().mockResolvedValue(day([DONE]));
+      await renderIn('rtl', home());
+      expect(await screen.findByText(greeting('rtl', male))).toBeTruthy();
+      expect(screen.queryByText(ar('teacher.today.next'))).toBeNull();
+      expect(screen.queryByText(ar('teacher.today.rest'))).toBeNull();
+      expect(screen.getByText(new RegExp(DONE.student.displayName))).toBeTruthy();
+    });
+  });
+
+  describe('«مطلوب منك» (FR-415)', () => {
+    it('four rows: the first 3 in the server’s order, and «عرض الكل (4)» opens all four', async () => {
+      jest.useFakeTimers({ now: new Date('2026-11-04T10:00:00Z') });
+      today().mockResolvedValue(
+        day([NEXT], { hero: HERO, required: [OFFER, MOVE, CHANGE, FOURTH] }),
+      );
+      await inBothDirections(home, async (_rendered, direction) => {
+        expect(
+          await screen.findByText(said(direction, 'teacher.today.required.title')),
+        ).toBeTruthy();
+        expect(
+          screen.getByText(said(direction, 'teacher.today.required.kind.write_offer')),
+        ).toBeTruthy();
+        expect(
+          screen.getByText(
+            said(direction, 'teacher.today.required.due.write', {
+              when: when(direction, OFFER.dueAt),
+            }),
+          ),
+        ).toBeTruthy();
+        expect(
+          screen.getByText(
+            said(direction, 'teacher.today.required.due.answer', {
+              when: when(direction, MOVE.dueAt),
+            }),
+          ),
+        ).toBeTruthy();
+        expect(
+          screen.getAllByText(said(direction, 'teacher.today.required.kind.answer_time_change')),
+        ).toHaveLength(1);
+        expect(
+          screen.queryByText(
+            said(direction, 'teacher.today.required.due.answer', {
+              when: when(direction, FOURTH.dueAt),
+            }),
+          ),
+        ).toBeNull();
+      });
+      await renderIn('rtl', home());
+      await fireEvent.press(
+        await screen.findByRole('link', { name: ar('teacher.today.required.all', { count: 4 }) }),
+      );
+      expect(
+        await screen.findByText(
+          ar('teacher.today.required.due.answer', { when: when('rtl', FOURTH.dueAt) }),
+        ),
+      ).toBeTruthy();
+    });
+
+    it('3 rows or fewer: no «عرض الكل»; none: no section', async () => {
+      today().mockResolvedValue(day([NEXT], { hero: HERO, required: [OFFER, MOVE, CHANGE] }));
+      await renderIn('rtl', home());
+      expect(await screen.findByText(ar('teacher.today.required.title'))).toBeTruthy();
+      expect(screen.queryByText(ar('teacher.today.required.all', { count: 3 }))).toBeNull();
+      await cleanup();
+      queries.clear();
+      queries.setQueryData(ME_QUERY_KEY, male);
+      today().mockResolvedValue(day([NEXT], { hero: HERO, required: [] }));
+      await renderIn('rtl', home());
+      expect(await screen.findByText(greeting('rtl', male))).toBeTruthy();
+      expect(screen.queryByText(ar('teacher.today.required.title'))).toBeNull();
+    });
+
+    // R3 integration (004:T090; FR-391's «with its new time»): a student's move request names the new
+    // time it chose, in its own zone and the teacher's; a row without one names none.
+    it('a move row names its new time, in its zone and the teacher’s; none without one', async () => {
+      const RIYADH = 'Asia/Riyadh';
+      const NEW_AT = '2026-11-12T09:00:00.000Z';
+      const timeIn = (direction: Direction, zone: string) =>
+        said(direction, 'session.pre.timeIn', {
+          date: formatWeekdayDate(NEW_AT, zone, localeOf(direction)),
+          time: formatTime(NEW_AT, zone, localeOf(direction)),
+          city: city(direction, zone),
+        });
+      today().mockResolvedValue(
+        day([NEXT], {
+          hero: HERO,
+          required: [OFFER, { ...MOVE, requested: { startsAt: NEW_AT, timezone: RIYADH } }],
+        }),
+      );
+      await inBothDirections(home, async (_rendered, direction) => {
+        expect(
+          await screen.findByText(said(direction, 'teacher.today.required.kind.answer_move')),
+        ).toBeTruthy();
+        expect(screen.getByText(said(direction, 'session.cancellation.new'))).toBeTruthy();
+        expect(screen.getByText(timeIn(direction, RIYADH))).toBeTruthy();
+        expect(screen.getByText(timeIn(direction, CAIRO))).toBeTruthy();
+      });
+      await cleanup();
+      queries.clear();
+      queries.setQueryData(ME_QUERY_KEY, male);
+      today().mockResolvedValue(day([NEXT], { hero: HERO, required: [OFFER, MOVE] }));
+      await renderIn('rtl', home());
+      expect(await screen.findByText(ar('teacher.today.required.kind.answer_move'))).toBeTruthy();
+      expect(screen.queryByText(ar('session.cancellation.new'))).toBeNull();
+    });
+
+    it('a move opens its session; the offer and a weekly-time change open the enrollment', async () => {
+      today().mockResolvedValue(day([NEXT], { hero: HERO, required: [OFFER, MOVE, CHANGE] }));
+      await renderIn('rtl', home());
+      await fireEvent.press(await screen.findByText(ar('teacher.today.required.kind.answer_move')));
+      expect(mockPush).toHaveBeenLastCalledWith({
+        pathname: '/(teacher)/sessions/[id]',
+        params: { id: NEXT.sessionId },
+      });
+      for (const kind of [
+        'teacher.today.required.kind.write_offer',
+        'teacher.today.required.kind.answer_time_change',
+      ] as const) {
+        await fireEvent.press(screen.getByText(ar(kind)));
+        expect(mockPush).toHaveBeenLastCalledWith({
+          pathname: '/(teacher)/students/[enrollmentId]',
+          params: { enrollmentId: NEXT.enrollmentId },
+        });
+      }
+    });
+  });
+
+  describe('a day with no session', () => {
+    const ahead = (index: number, date: string): TeacherTodaySession => ({
+      ...later(index, 12),
+      localDate: date,
+      startsAt: `${date}T12:00:00.000Z`,
+      endsAt: `${date}T12:45:00.000Z`,
+    });
+    const nextOne = ahead(1, '2026-11-05');
+    const three = [ahead(2, '2026-11-06'), ahead(3, '2026-11-07'), ahead(4, '2026-11-08')];
+
+    it('«{التاريخ} · لا حلقات اليوم», «حلقتك القادمة» and «مواعيدك القادمة», exactly 3 with no link', async () => {
+      today().mockResolvedValue(day([], { next: nextOne, upcoming: three, required: [] }));
+      await inBothDirections(home, async (_rendered, direction) => {
+        expect(
+          await screen.findByText(
+            said(direction, 'teacher.today.dateEmpty', {
+              date: formatCalendarWeekdayDate('2026-11-04', localeOf(direction)),
+            }),
+          ),
+        ).toBeTruthy();
+        expect(screen.getByText(greeting(direction, male))).toBeTruthy();
+        expect(screen.getByText(said(direction, 'teacher.today.next'))).toBeTruthy();
+        expect(
+          screen.getByText(
+            said(direction, 'teacher.today.heroLine', {
+              student: nextOne.student.displayName,
+              track: track(direction),
+            }),
+          ),
+        ).toBeTruthy();
+        expect(screen.getByText(said(direction, 'teacher.today.upcoming'))).toBeTruthy();
+        for (const one of three) {
+          expect(
+            screen.getByText(formatWeekdayDate(one.startsAt, CAIRO, localeOf(direction)), {
+              exact: false,
+            }),
+          ).toBeTruthy();
+          expect(screen.getByText(one.student.displayName)).toBeTruthy();
+        }
+        expect(screen.getByText('notice')).toBeTruthy();
+        expect(
+          screen.queryByRole('button', {
+            name: said(direction, 'teacher.today.empty.availability'),
+          }),
+        ).toBeNull();
+        expect(
+          screen.queryByText(said(direction, 'teacher.today.required.all', { count: 3 })),
+        ).toBeNull();
+      });
+    });
+
+    it('nothing ahead at all: the date line alone', async () => {
+      today().mockResolvedValue(day([], { required: [], upcoming: [] }));
+      await renderIn('rtl', home());
+      expect(
+        await screen.findByText(
+          ar('teacher.today.dateEmpty', { date: formatCalendarWeekdayDate('2026-11-04', 'ar') }),
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByText(ar('teacher.today.next'))).toBeNull();
+      expect(screen.queryByText(ar('teacher.today.upcoming'))).toBeNull();
+    });
   });
 });
 
 describe('TeacherHome reads since it opened (the owner’s decision of 2026-11-04; T086)', () => {
+  const emptyLine = () =>
+    ar('teacher.today.dateEmpty', { date: formatCalendarWeekdayDate('2026-11-04', 'ar') });
+
   it('shows the retry state, not the earlier day cached, when the read on opening fails', async () => {
     queries.setQueryData(TEACHER_TODAY_QUERY_KEY, day([DONE]));
     today().mockRejectedValue(apiError('INTERNAL'));
     await renderIn('rtl', home());
     expect(await screen.findByText(ar('common.state.loadError'))).toBeTruthy();
-    expect(screen.queryByText(DONE.student.displayName)).toBeNull();
-    expect(screen.queryByText(ar('teacher.today.empty.title'))).toBeNull();
-    today().mockResolvedValue(day([NEXT]));
+    expect(screen.queryByText(new RegExp(DONE.student.displayName))).toBeNull();
+    expect(screen.queryByText(emptyLine())).toBeNull();
+    today().mockResolvedValue(day([NEXT], { hero: HERO }));
     await fireEvent.press(screen.getByRole('button', { name: ar('common.action.retry') }));
-    expect(await screen.findByText(NEXT.student.displayName)).toBeTruthy();
+    expect(await screen.findByText(NEXT.student.displayName, { exact: false })).toBeTruthy();
   });
 
   it('does not decide on the cached day while its own read is on the way', async () => {
     queries.setQueryData(TEACHER_TODAY_QUERY_KEY, day([]));
     today().mockReturnValue(new Promise(() => undefined));
     await renderIn('rtl', home());
-    expect(screen.queryByText(ar('teacher.today.empty.title'))).toBeNull();
+    expect(screen.queryByText(emptyLine())).toBeNull();
     expect(screen.queryByText(ar('common.state.loadError'))).toBeNull();
   });
 
   it('keeps the cached day under the offline banner with no connection (002:T138)', async () => {
-    queries.setQueryData(TEACHER_TODAY_QUERY_KEY, day([NEXT]));
+    queries.setQueryData(TEACHER_TODAY_QUERY_KEY, day([NEXT, later(1, 14)], { hero: HERO }));
     onlineManager.setOnline(false);
     await renderIn('rtl', home());
     expect(screen.getByText(ar('common.state.offline'))).toBeTruthy();
-    expect(screen.getByText(NEXT.student.displayName)).toBeTruthy();
+    expect(screen.getByText(later(1, 14).student.displayName)).toBeTruthy();
   });
 });
 
@@ -295,9 +669,9 @@ describe('TeacherHome asks for pushes (Q-4′ (b); FR-623)', () => {
   });
 
   it('asks once the home opens, and registers the device’s token', async () => {
-    today().mockResolvedValue(day([NEXT]));
+    today().mockResolvedValue(day([NEXT, later(1, 14)], { hero: HERO }));
     await renderIn('rtl', home());
-    expect(await screen.findByText(NEXT.student.displayName)).toBeTruthy();
+    expect(await screen.findByText(later(1, 14).student.displayName)).toBeTruthy();
     await waitFor(() => expect(register).toHaveBeenCalledTimes(1));
     expect(mockAsk).toHaveBeenCalledTimes(1);
     expect(register).toHaveBeenCalledWith({ token: TOKEN, platform: 'ios' });
@@ -306,11 +680,15 @@ describe('TeacherHome asks for pushes (Q-4′ (b); FR-623)', () => {
   it('asks on a day without sessions too, and once for the opening, however often it redraws', async () => {
     today().mockResolvedValue(day([]));
     await renderIn('rtl', home());
-    expect(await screen.findByText(ar('teacher.today.empty.title'))).toBeTruthy();
+    expect(
+      await screen.findByText(
+        ar('teacher.today.dateEmpty', { date: formatCalendarWeekdayDate('2026-11-04', 'ar') }),
+      ),
+    ).toBeTruthy();
     await waitFor(() => expect(register).toHaveBeenCalledTimes(1));
-    today().mockResolvedValue(day([NEXT]));
+    today().mockResolvedValue(day([NEXT, later(1, 14)], { hero: HERO }));
     await act(() => queries.invalidateQueries({ queryKey: TEACHER_TODAY_QUERY_KEY }));
-    expect(await screen.findByText(NEXT.student.displayName)).toBeTruthy();
+    expect(await screen.findByText(later(1, 14).student.displayName)).toBeTruthy();
     expect(mockAsk).toHaveBeenCalledTimes(1);
     expect(register).toHaveBeenCalledTimes(1);
   });

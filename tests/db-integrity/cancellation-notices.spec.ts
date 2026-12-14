@@ -13,6 +13,10 @@
 // mutant «list not bound» at each of the two transactions (lane A's `mutants\`), and under the
 // expiry made to record `cancellation_requested`. The rows are committed, each probe with a world
 // of its own; every connection is the application role.
+//
+// 004:T090 (R3): the request is the move request: the worlds start two days ahead (past its 12-hour
+// notice), the teacher has make-up-only times and the student's request names the first free one
+// (`move-times.ts`); the sweep reads the notice (`settings`).
 // @module-tag database (T124: skipped unless IJAZAH_DB_SPECS=1)
 import { randomBytes, randomUUID } from 'node:crypto';
 
@@ -49,6 +53,7 @@ import {
   makeOffer,
   makeUser,
 } from './harness';
+import { firstFreeMoveTime, giveMakeupTimes, MOVE_REQUEST_SEEDED } from './move-times';
 
 let db: Db;
 let database: Database;
@@ -69,6 +74,8 @@ const SEEDED: Record<string, unknown> = {
   dispute_window_hours: 72,
   makeup_choice_window_days: 7,
   makeup_counter_answer_hours: 72,
+  // 004:T090: the move request's notice, lead, week and switch.
+  ...MOVE_REQUEST_SEEDED,
 };
 const settings: SettingsReader = { read: async (key, schema) => schema.parse(SEEDED[key]) };
 const log = createLogger({ level: 'fatal' });
@@ -114,7 +121,7 @@ afterAll(async () => {
 });
 
 /** A male student and an approved male teacher, a confirmed enrollment and one scheduled session. */
-async function world(startsInSeconds = 3 * 60 * 60) {
+async function world(startsInSeconds = 2 * 24 * 60 * 60) {
   const offer = await makeOffer(db);
   await insertRow(db, 'user_roles', {
     user_id: offer.teacherId,
@@ -150,6 +157,7 @@ async function world(startsInSeconds = 3 * 60 * 60) {
     scheduled_end_at: new Date(addMinutes(startsAt, 60)).toISOString(),
     status: 'scheduled',
   });
+  await giveMakeupTimes(db, offer.teacherId);
   return { sessionId, enrollmentId, studentId, teacherId: offer.teacherId };
 }
 
@@ -171,15 +179,23 @@ async function asParticipant<T>(call: (live: RequestLive) => Promise<T>): Promis
   }
 }
 
-const ask = (w: World, userId: string, idempotencyKey = `probe-${randomUUID()}`) =>
-  asParticipant((live) =>
+/** A request by `userId`: the student's names the first free make-up time (004:T090). */
+async function ask(w: World, userId: string, idempotencyKey = `probe-${randomUUID()}`) {
+  const picked =
+    userId === w.studentId
+      ? await firstFreeMoveTime(services, w.studentId, w.sessionId).then(
+          ({ makeupTimeId, localDate }) => ({ makeupTimeId, localDate }),
+        )
+      : {};
+  return asParticipant((live) =>
     services.cancellation.request(
       { userId },
-      { sessionId: w.sessionId, reason: 'سفر طارئ', idempotencyKey },
+      { sessionId: w.sessionId, ...picked, idempotencyKey },
       log,
       live,
     ),
   );
+}
 
 const answer = (userId: string, requestId: string, accept: boolean) =>
   asParticipant((live) =>
@@ -257,6 +273,7 @@ describe('an expired request pushes nothing (FR-619: none in v1.0)', () => {
     });
     await expireCancellationRequests({
       database,
+      settings,
       enrollments: createEnrollmentSide({ settings }),
       log: SILENT,
       report: () => undefined,

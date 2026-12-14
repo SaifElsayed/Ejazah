@@ -47,7 +47,7 @@ import {
 } from '../sessions/index.js';
 // 003:T134 (the owner's Q-p-3 (a)): the teacher's kept make-up times (ARCHITECTURE §4: verification
 // imports catalog).
-import { keptMakeupTimesOf } from '../catalog/index.js';
+import { keptMakeupTimesOf, teacherIjazahsOf, teacherTracksOf } from '../catalog/index.js';
 import {
   createUserDirectoryService,
   // T072 of specs/004-sessions: the hold's end, sessions' read handed in.
@@ -85,7 +85,7 @@ export interface VerificationServices {
   >;
   readonly credentials: Pick<
     CredentialsService,
-    'list' | 'add' | 'replaceDocument' | 'documentLink'
+    'list' | 'add' | 'replaceDocument' | 'documentLink' | 'riwayat'
   >;
   /** The person's side of an identity request (T068, FR-166). */
   readonly identityVerification: Pick<IdentityVerificationService, 'get' | 'submit'>;
@@ -111,10 +111,12 @@ export function createVerificationServices({
 }: VerificationServiceDependencies): VerificationServices {
   const stores = createVerificationStores(database);
   return {
-    application: new ApplicationService({ stores, idempotency }),
+    application: new ApplicationService({ stores, idempotency, settings }),
     credentials: new CredentialsService({
       stores,
       links: new VerificationService({ storage, cipher, settings }),
+      // 002:T209 (Q-A3): `teacher_ijazahs_max`.
+      settings,
     }),
     identityVerification: new IdentityVerificationService({
       store: createIdentityRequestStore(database),
@@ -285,6 +287,9 @@ export function createUserDirectory({
       keptCountOf: async (tx, teacherUserId) => (await keptMakeupTimesOf(tx, teacherUserId)).length,
       fallbacksOf: makeupFallbacksOf,
     },
+    // R3 integration, the owner's «Approve all six» item 4 (002:T209, 003:T135): the teacher's
+    // tracks shown (discovery's one rule) and ijazahs by riwaya, on the call's transaction.
+    teaching: { tracksOf: teacherTracksOf, ijazahsOf: teacherIjazahsOf },
   });
 }
 export type { UserDirectory, UserDirectoryStore } from './user-directory.service.js';

@@ -114,6 +114,17 @@ const KEPT_DATA = {
   signature: null,
 };
 
+/** R3, item 4: the teacher's ijazahs as catalog reads them, one listed and one old row not linked. */
+const RIWAYA = {
+  id: '0199d0a0-0000-7000-8000-0000000209a1',
+  nameAr: 'حفص عن عاصم',
+  nameEn: 'Hafs from Asim',
+};
+const IJAZAHS = [
+  { id: '0199d0a0-0000-7000-8000-0000000209c1', status: 'rejected' as const, listedRiwaya: RIWAYA },
+  { id: '0199d0a0-0000-7000-8000-0000000209c2', status: 'approved' as const, listedRiwaya: null },
+];
+
 function world({
   records = [TEACHER_ROW, STUDENT_ROW],
   heldUntil = new Map<string, Date>(),
@@ -134,6 +145,8 @@ function world({
   const lines: { fields: unknown; message: string }[] = [];
   // 003:T134 (Q-p-3 (a)): what the make-up times' reads were asked.
   const makeupAsked: unknown[] = [];
+  // R3, item 4: what catalog's tracks and ijazahs reads were asked.
+  const teachingAsked: unknown[] = [];
   const store: UserDirectoryStore = {
     usersPage: async (after, limit) => {
       pages.push([after, limit]);
@@ -210,6 +223,17 @@ function world({
         };
       },
     },
+    // R3, item 4 (002:T209, 003:T135): catalog's tracks shown and ijazahs by riwaya.
+    teaching: {
+      tracksOf: async (_tx, teacherUserId) => {
+        teachingAsked.push(['tracks', teacherUserId]);
+        return ['recitation'];
+      },
+      ijazahsOf: async (_tx, teacherUserId) => {
+        teachingAsked.push(['ijazahs', teacherUserId]);
+        return IJAZAHS;
+      },
+    },
     // T077 (N3): the kept-data reads.
     kept: {
       keptDataOf: async (_tx, userId) => {
@@ -232,6 +256,7 @@ function world({
     lines,
     keptAsked,
     makeupAsked,
+    teachingAsked,
   };
 }
 
@@ -331,6 +356,9 @@ describe('users.get (T058, SRS FR-ADMIN-4)', () => {
       termsNotice: null,
       // R1 T207 (rule d): no linked sign-in, additive.
       signInIdentities: [],
+      // R3, item 4 (rule d): the tracks and the ijazahs, additive.
+      tracks: expect.any(Array),
+      ijazahs: expect.any(Array),
     });
     expect(marksAsked).toEqual([TEACHER]);
     expect(countsAsked).toEqual([TEACHER]);
@@ -560,5 +588,34 @@ describe('users.get: the kept data (T077)', () => {
       expect(record).not.toHaveProperty('payoutKeptOnDeletedTeacher');
       expect(keptAsked).toEqual([]);
     }
+  });
+});
+
+// R3 integration, the owner's «Approve all six» item 4 (002:T209, 003:T135; FR-ADMIN-19 as
+// amended): a teacher's record answers the tracks the teacher is shown on (catalog's
+// `teacherTracksOf`, discovery's one rule) and each ijazah, oldest first, with its riwaya of the list
+// (none on an old row not linked) and its status, each read once through catalog's entry; a
+// student's record answers neither and reads neither.
+describe('users.get: a teacher’s tracks and ijazahs (R3, item 4)', () => {
+  it('answers the tracks shown and each ijazah by its riwaya and status, reading each once', async () => {
+    const { directory, teachingAsked } = world();
+    const record = await directory.get(tx, ADMIN, { targetUserId: TEACHER });
+    expect(record.tracks).toEqual(['recitation']);
+    expect(record.ijazahs).toEqual([
+      { credentialId: IJAZAHS[0]!.id, riwaya: RIWAYA, status: 'rejected' },
+      { credentialId: IJAZAHS[1]!.id, status: 'approved' },
+    ]);
+    expect(teachingAsked).toEqual([
+      ['tracks', TEACHER],
+      ['ijazahs', TEACHER],
+    ]);
+  });
+
+  it('answers a student neither, reading neither', async () => {
+    const { directory, teachingAsked } = world();
+    const record = await directory.get(tx, ADMIN, { targetUserId: STUDENT });
+    expect(record).not.toHaveProperty('tracks');
+    expect(record).not.toHaveProperty('ijazahs');
+    expect(teachingAsked).toEqual([]);
   });
 });

@@ -227,6 +227,7 @@ async function teacher(approved = true): Promise<string> {
   const teacherId = await person('teacher');
   await database.teacherProfile.create({
     data: {
+      chosenTracks: ['recitation', 'ijazah_track'],
       userId: teacherId,
       bio: 'Probe',
       qualificationSummary: 'Probe',
@@ -802,6 +803,8 @@ describe('a teacher’s credentials at the deletion (T174, DEC-97)', () => {
   const TRANSCRIPTION = {
     holderName: HOLDER,
     riwaya: 'حفص عن عاصم',
+    // 002:T209 (rule d): the riwaya of the list (حفص عن عاصم), which a row with none needs.
+    riwayaId: '01a1231c-0000-7000-8000-000000000210',
     tariq: 'الشاطبية',
     chain: [{ names: ['رسول الله ﷺ'] }, { names: ['جبريل'] }],
   };

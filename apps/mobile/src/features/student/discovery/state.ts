@@ -1,17 +1,19 @@
 // T029 (FR-332 to FR-334): what the discovery tab asks and which of its states it draws, from what
-// the student chose: a subject tab, a search, the filters. A search spans every subject, so it sends
-// no subject; the riwaya filter belongs to the subject whose riwayas it offered, so it applies only
-// within that subject and outside a search (screens.md §4, `DiscoveryFilter`, `DiscoverySearch`).
-import { DISCOVERY_QUERY_MAX_LENGTH, type PackageTrack } from '@ijazah/contracts';
+// the student chose. 003:T135 (SRS DEC-131): a track tab («الكل», «مسار الإجازة», «مسار الحفظ»), a
+// search by the name across every track, and the filter holding the riwaya of the seeded list only,
+// in force on every tab and under a search (screens.md §4, `DiscoveryFilter`, `DiscoverySearch`).
+import {
+  DISCOVERY_QUERY_MAX_LENGTH,
+  type PackageTrack,
+  packageTrack,
+  type RiwayaSummary,
+} from '@ijazah/contracts';
 
 import type { BrowseQuery } from './api';
 
-/** The filters of FR-334, each absent for «الكل». */
+/** The filter of FR-334 as amended: the riwaya of the list, absent for «الكل». */
 export interface DiscoveryFilters {
-  readonly track?: PackageTrack;
-  /** At least this many whole stars, 1 to 5. */
-  readonly minRating?: number;
-  readonly riwaya?: string;
+  readonly riwaya?: RiwayaSummary;
 }
 
 export const NO_FILTERS: DiscoveryFilters = {};
@@ -31,8 +33,8 @@ export function withFilter<K extends keyof DiscoveryFilters>(
 
 /** What the student chose on the tab. */
 export interface DiscoveryChoice {
-  /** The subject tab; null for the tab of all subjects. */
-  readonly subjectId: string | null;
+  /** The track tab; null for «الكل». */
+  readonly track: PackageTrack | null;
   /** The search as typed, once it settled; empty when not searching. */
   readonly search: string;
   readonly filters: DiscoveryFilters;
@@ -43,37 +45,31 @@ export function searchOf(typed: string): string {
   return typed.trim().slice(0, DISCOVERY_QUERY_MAX_LENGTH).trim();
 }
 
-/** The filters in force: the riwaya only within a subject and outside a search. */
-export function appliedFilters({ subjectId, search, filters }: DiscoveryChoice): DiscoveryFilters {
-  const { riwaya, ...rest } = filters;
-  return riwaya !== undefined && subjectId !== null && searchOf(search) === ''
-    ? { ...rest, riwaya }
-    : rest;
-}
-
 /** How many filters are in force: the filter trigger's count and the chips. */
 export function filterCount(filters: DiscoveryFilters): number {
-  return [filters.track, filters.minRating, filters.riwaya].filter((one) => one !== undefined)
-    .length;
+  return filters.riwaya === undefined ? 0 : 1;
 }
 
-/** `discovery.browse`'s input for the choice, without the cursor. */
+/** `discovery.browse`'s input for the choice, without the cursor; a search spans every track. */
 export function browseQueryOf(choice: DiscoveryChoice): BrowseQuery {
   const query = searchOf(choice.search);
-  const { track, minRating, riwaya } = appliedFilters(choice);
+  const { riwaya } = choice.filters;
   return {
-    ...(query === '' ? (choice.subjectId === null ? {} : { subjectId: choice.subjectId }) : {}),
-    ...(query === '' ? {} : { query }),
-    ...(track === undefined ? {} : { track }),
-    ...(minRating === undefined ? {} : { minRating }),
-    ...(riwaya === undefined ? {} : { riwaya }),
+    ...(query === '' ? (choice.track === null ? {} : { track: choice.track }) : { query }),
+    ...(riwaya === undefined ? {} : { riwayaId: riwaya.id }),
   };
+}
+
+/** 003:T135: the track a link names (lane D's `params: { track }`); anything else is «الكل». */
+export function trackOfParam(value: string | readonly string[] | undefined): PackageTrack | null {
+  const parsed = packageTrack.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
 /**
  * The state the tab draws: not read yet; no teacher at all for the student (`DiscoveryNoTeachers`,
- * the tab of all subjects counting none, whatever the filters); the cards; a search with none
- * (`DiscoverySearchEmpty`); else none for the section and its filters (`DiscoveryEmpty`).
+ * «الكل» counting none, whatever the filter); the cards; a search with none
+ * (`DiscoverySearchEmpty`); else none for the track and its filter (`DiscoveryEmpty`).
  */
 export type DiscoveryView = 'loading' | 'noTeachers' | 'cards' | 'searchEmpty' | 'filteredEmpty';
 
@@ -84,7 +80,7 @@ export function discoveryView({
   searching,
 }: {
   readonly loaded: boolean;
-  /** The count of the tab of all subjects; undefined until a first page said it. */
+  /** The count of «الكل»; undefined until a first page said it. */
   readonly allCount: number | undefined;
   readonly cardCount: number;
   readonly searching: boolean;

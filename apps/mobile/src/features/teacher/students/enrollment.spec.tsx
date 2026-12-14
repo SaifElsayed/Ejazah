@@ -131,8 +131,9 @@ describe('TeacherEnrollment (FR-391, FR-393)', () => {
       expect(screen.getByText('ي')).toBeTruthy();
       expect(
         screen.getByText(
+          // The owner's six subject-name lines (a), 003:T135: the package by its track.
           said(direction, 'common.package.full', {
-            subject: direction === 'rtl' ? QURAN.nameAr : QURAN.nameEn,
+            subject: said(direction, 'student.discovery.tabs.recitation'),
             sessions: 5,
             minutes: 45,
           }),
@@ -189,6 +190,39 @@ describe('TeacherEnrollment (FR-391, FR-393)', () => {
     );
     await inBothDirections(detail, async (_rendered, direction) => {
       expect(await screen.findByText(said(direction, 'common.track.ijazahTrack'))).toBeTruthy();
+    });
+  });
+
+  // R3 integration, the owner's six subject-name lines (a) (003:T135, FR-358 as amended).
+  it('names an ijazah-track package «إجازة برواية …» by its riwaya, never its subject', async () => {
+    const hafs = {
+      id: '0193a6f0-0000-7000-8000-0000000000f1',
+      nameAr: 'حفص عن عاصم',
+      nameEn: 'Hafs from Asim',
+    };
+    get().mockResolvedValue(
+      enrollment({
+        summary: {
+          subject: QURAN,
+          track: 'ijazah_track',
+          sessionCount: 5,
+          sessionDurationMinutes: 45,
+          riwaya: hafs,
+        },
+      }),
+    );
+    await inBothDirections(detail, async (_rendered, direction) => {
+      expect(
+        await screen.findByText(
+          said(direction, 'common.package.full', {
+            subject: said(direction, 'common.format.ijazahIn', {
+              riwaya: direction === 'rtl' ? hafs.nameAr : hafs.nameEn,
+            }),
+            sessions: 5,
+            minutes: 45,
+          }),
+        ),
+      ).toBeTruthy();
     });
   });
 

@@ -80,7 +80,8 @@ import { useMe } from '../../../../lib/account';
 import { errorCodeOf, errorDetailsOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { useFormatters, weekdayIn } from '../../../../lib/formatters';
-import { useSubjectName } from '../../../../lib/subjects';
+import { zonesShown } from '../../../shared/room/components/ZoneLines';
+import { usePackageName } from '../../../shared/packages';
 import { NotLoaded } from '../../../shared/states';
 import { quotedOf } from '../../checkout/api';
 import { usePublicConfig } from '../../checkout/outcome-api';
@@ -242,7 +243,10 @@ function Booking({
   const allowance = useFreeStatus(item.track, programme && !again).data;
   const bookFree = useBookFree(item.track);
   const bookAgain = useBookAgain();
-  const studentZone = useMe().data?.timezone;
+  const me = useMe().data;
+  const studentZone = me?.timezone;
+  // 003:T137 Q2 (أ): the line names the teacher by the student's own gender.
+  const gender = me?.gender ?? 'male';
   const [choice, setChoice] = useState<Choice | null>(null);
   const [preferred, setPreferred] = useState<SessionLengthMinutes | null>(null);
   const [taken, setTaken] = useState<readonly string[]>([]);
@@ -256,8 +260,10 @@ function Booking({
   const picked = (choice?.slotIds ?? []).filter((slotId) => !taken.includes(slotId)).slice(0, cap);
   const chosen = picked.flatMap((slotId) => slots.filter((slot) => slot.slotId === slotId));
   const complete = chosen.length > 0;
-  const otherZone =
-    studentZone === undefined || studentZone === teacherZone ? undefined : studentZone;
+  // 003:T136 (32): the student's zone under a slot only when it gives another local time at the
+  // slot's first session, by ZoneLines' rule (`zonesShown`).
+  const otherZone = (startsAt: string): string | undefined =>
+    studentZone === undefined ? undefined : zonesShown(startsAt, teacherZone, studentZone)[1];
   const freeOpen = programme && !again && allowance?.state === 'available';
   // 006:T030: the free booking's (or the booking again's) key, drawn on its first send for the choice and kept for it, so a
   // retry after a lost answer is one booking and another slot is a new one.
@@ -478,7 +484,7 @@ function Booking({
       <PackageLine item={item} teacherZone={teacherZone} />
       {again ? (
         <Banner icon={{ name: 'circle-check' }} tone="success">
-          {t('student.booking.againLine')}
+          {t('student.booking.againLine', { gender })}
         </Banner>
       ) : null}
       {programme && !again ? (
@@ -507,7 +513,7 @@ function Booking({
                   key={slot.slotId}
                   label={label(slot)}
                   startsAt={slot.firstSession.startsAt}
-                  otherZone={otherZone}
+                  otherZone={otherZone(slot.firstSession.startsAt)}
                   state={
                     taken.includes(slot.slotId)
                       ? 'taken'
@@ -594,7 +600,11 @@ function FreeLines({
   return null;
 }
 
-/** «{subject} · N × M دقيقة · بتوقيت {city}» with the track's badge, in the teacher's city (D5). */
+/**
+ * «{package} · N × M دقيقة · بتوقيت {city}» with the track's badge, in the teacher's city (D5). The
+ * package is named «إجازة برواية …» or by its track, never by its subject (003:T135, FR-358 as
+ * amended; the owner's six subject-name lines (a), R3 integration).
+ */
 function PackageLine({
   item,
   teacherZone,
@@ -604,7 +614,8 @@ function PackageLine({
 }) {
   const t = useT();
   const locale = useLocale();
-  const nameOf = useSubjectName();
+  const packageName = usePackageName();
+  const name = packageName({ track: item.track, riwaya: item.ijazah?.riwaya });
   const city = cityOf(teacherZone, locale) ?? teacherZone;
   return (
     <View
@@ -617,9 +628,9 @@ function PackageLine({
     >
       <Text variant="callout">
         {item.isProgramme === true
-          ? t('programme.student.booking.packageLine', { subject: nameOf(item.subject), city })
+          ? t('programme.student.booking.packageLine', { subject: name, city })
           : t('student.booking.packageLine', {
-              subject: nameOf(item.subject),
+              subject: name,
               sessions: item.sessionCount,
               minutes: item.sessionDurationMinutes,
               city,
@@ -659,6 +670,7 @@ function PreferenceLines({
   readonly offerAfter: boolean;
 }) {
   const t = useT();
+  const gender = useMe().data?.gender ?? 'male';
   return (
     <Card variant="surface">
       <Text variant="callout" tone="muted">
@@ -678,7 +690,7 @@ function PreferenceLines({
       </Field>
       {offerAfter ? (
         <Text variant="callout" tone="muted">
-          {t('student.booking.offerAfter')}
+          {t('student.booking.offerAfter', { gender })}
         </Text>
       ) : null}
     </Card>
@@ -686,8 +698,9 @@ function PreferenceLines({
 }
 
 /**
- * One slot: as the teacher set it, and under it, when the student lives in another zone, the day
- * and time its first session falls on there. A taken slot is drawn booked and cannot be pressed.
+ * One slot: as the teacher set it, and under it, when the student's zone gives another local time
+ * at its first session (003:T136 (32): `otherZone` is then the student's), the day and time that
+ * session falls on there. A taken slot is drawn booked and cannot be pressed.
  */
 function SlotChoice({
   label,

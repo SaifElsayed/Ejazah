@@ -13,6 +13,10 @@
 // 006:T021 (B-P4; admin-surface.md `payments.monitor`): what the order pays for, its month (an
 // instalment's), whether it is an automatic charge of a saved card, and why an automatic one failed,
 // in the panel's own section (`orderTerms`, the list's four columns too); a dash where it has none.
+// 003:T135 (FR-358 as amended): the enrollment's package is named by its track, «إجازة برواية …» when
+// it names an ijazah of the list (`summary.riwaya`), never by its subject; R3 integration, item 5: the
+// naming is the panel's shared `usePackageName` (`_shared/package-name.ts`), which the gender
+// correction's lines draw too.
 import { piasters } from '@ijazah/money';
 
 import {
@@ -28,6 +32,7 @@ import { type MessageKey, useLocale, useT } from '../../i18n';
 import { errorMessageKey } from '../../lib/error-message';
 import { dayMonth, formatPounds, timeOfDay } from '../../lib/format';
 import { panelTimeZone } from '../../lib/zone';
+import { usePackageName } from '../_shared';
 import { amountOrDash, HOLD_RELEASE_REASONS, orderHistory } from './history';
 import { type PaymentDetail, type PaymentStatus, usePayment } from './queries';
 
@@ -147,8 +152,8 @@ function PaymentDetailPanel({ detail }: { readonly detail: PaymentDetail }) {
   const locale = useLocale();
   const zone = panelTimeZone();
   const { enrollment } = detail;
-  const subjectName = (subject: { readonly nameAr: string; readonly nameEn: string }) =>
-    locale === 'ar' ? subject.nameAr : subject.nameEn;
+  const nameOf = usePackageName();
+  const packageName = enrollment === undefined ? '' : nameOf(enrollment.summary);
   const status = PAYMENT_STATUS[detail.status];
   const terms = orderTerms(detail, t);
   const at = (value: string) =>
@@ -169,7 +174,7 @@ function PaymentDetailPanel({ detail }: { readonly detail: PaymentDetail }) {
             <span className="text-caption tone-muted">
               {t('admin.payments.detail.subtitle', {
                 student: detail.student.displayName,
-                subject: subjectName(enrollment.summary.subject),
+                package: packageName,
                 sessions: t('admin.common.sessions', { count: enrollment.summary.sessionCount }),
                 teacher: enrollment.teacher.displayName,
               })}
@@ -278,7 +283,7 @@ function PaymentDetailPanel({ detail }: { readonly detail: PaymentDetail }) {
         <section className="section">
           <h2 className="group-label">
             {t('admin.payments.detail.enrollment', {
-              subject: subjectName(enrollment.summary.subject),
+              package: packageName,
               sessions: t('admin.common.sessions', { count: enrollment.summary.sessionCount }),
             })}
           </h2>

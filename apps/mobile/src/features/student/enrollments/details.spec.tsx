@@ -19,7 +19,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 
-import { inBothDirections } from '../../../design/primitives/__tests__/harness';
+import { inBothDirections, unmarked } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
@@ -343,6 +343,84 @@ describe('EnrollmentDetail: the two buttons (003:T140; 50ط)', () => {
         expect(
           screen.queryByText(said(direction, 'common.enrollmentDetails.changeTime')),
         ).toBeNull();
+      },
+    );
+  });
+});
+
+/** `platform.publicConfig` as seeded, with `of` over it. */
+async function configWith(of: Record<string, boolean>): Promise<void> {
+  const seeded = await mockApi.value.client.publicConfig();
+  mockApi.value.client.publicConfig.mockResolvedValue({ ...seeded, ...of });
+}
+
+describe('EnrollmentDetail: «تغيير الموعد» and the move request (004:T090)', () => {
+  it('opens the choice: «حلقة واحدة فقط» with its line and the next session’s time, leading to its page', async () => {
+    mockApi.api.enrollments.get.query.mockResolvedValue(detail(TEN));
+    await inBothDirections(
+      within(() => <EnrollmentDetail />),
+      async (_rendered, direction) => {
+        await fireEvent.press(
+          await screen.findByText(said(direction, 'common.enrollmentDetails.changeTime')),
+        );
+        expect(
+          screen.getByText(said(direction, 'common.enrollmentDetails.moveOneText')),
+        ).toBeTruthy();
+        await fireEvent.press(
+          screen.getByText(said(direction, 'common.enrollmentDetails.cancelOne')),
+        );
+        expect(mockPush).toHaveBeenLastCalledWith({
+          pathname: '/(student)/sessions/[id]',
+          params: { id: TEN[3]?.sessionId },
+        });
+      },
+    );
+    expect(unmarked(translate('ar', 'common.enrollmentDetails.cancelOne'))).toBe('حلقة واحدة فقط');
+  });
+
+  it('hides «حلقة واحدة فقط» while the move request is off: with nothing else to change, no button', async () => {
+    await configWith({ moveRequest: false });
+    mockApi.api.enrollments.get.query.mockResolvedValue(detail(TEN));
+    await inBothDirections(
+      within(() => <EnrollmentDetail />),
+      async (_rendered, direction) => {
+        expect(await screen.findByText(said(direction, 'chat.thread.title'))).toBeTruthy();
+        await waitFor(() =>
+          expect(
+            screen.queryByText(said(direction, 'common.enrollmentDetails.changeTime')),
+          ).toBeNull(),
+        );
+        expect(
+          screen.queryByText(said(direction, 'common.enrollmentDetails.cancelOne')),
+        ).toBeNull();
+      },
+    );
+  });
+});
+
+describe('EnrollmentDetail: the postponement behind its switch (003:T138)', () => {
+  it('draws no postpone entry while the switch is off, as seeded', async () => {
+    mockApi.api.enrollments.get.query.mockResolvedValue(detail(TEN));
+    await inBothDirections(
+      within(() => <EnrollmentDetail />),
+      async (_rendered, direction) => {
+        expect(await screen.findByText(said(direction, 'chat.thread.title'))).toBeTruthy();
+        await waitFor(() => expect(mockApi.value.client.publicConfig).toHaveBeenCalled());
+        expect(screen.queryByText(said(direction, 'postponement.action'))).toBeNull();
+      },
+    );
+  });
+
+  it('draws today’s entry under the two buttons while the switch is on', async () => {
+    await configWith({ postponement: true });
+    mockApi.api.enrollments.get.query.mockResolvedValue(detail(TEN));
+    await inBothDirections(
+      within(() => <EnrollmentDetail />),
+      async (_rendered, direction) => {
+        expect(await screen.findByText(said(direction, 'postponement.action'))).toBeTruthy();
+        const entry = placeOf(said(direction, 'postponement.action'));
+        expect(placeOf(said(direction, 'common.enrollmentDetails.changeTime'))).toBeLessThan(entry);
+        expect(entry).toBeLessThan(placeOf(said(direction, 'common.enrollmentDetails.upcoming')));
       },
     );
   });

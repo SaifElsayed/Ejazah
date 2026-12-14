@@ -158,7 +158,11 @@ export const identityVerificationGetOutput = z.object({
 });
 
 export const identityVerificationSubmitInput = z.object({
-  documentType: identityDocumentType,
+  /**
+   * 002:T209 (the owner's «Approve all six», 2, 2026-12-14): optional, «تأكيد الهوية» asks no type
+   * (one upload, «وثيقة هويتك»); an older build's type is still read.
+   */
+  documentType: identityDocumentType.optional(),
   /** The id `POST /uploads/documents` returned and the caller owns (public-pages.md). */
   documentId: z.uuid(),
 });

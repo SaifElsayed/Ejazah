@@ -15,6 +15,11 @@
 // applicant sees (owner's decision 2026-10-22). An `unsuitable` call
 // blocks nothing: the reviewer decides. Each decision writes the note the applicant sees and its
 // moment. Every method runs on the administrator kind's transaction (`tx`).
+//
+// 002:T209 (the owner's Q-A2 (a) of 2026-12-14): an applicant who chose مسار الحفظ needs no
+// approved ijazah (`none_approved` blocks مسار الإجازة alone), and every approval grants the
+// launch subject «القرآن الكريم» besides the approved credentials' subjects, so a recitation
+// teacher can publish a package; the detail answers the tracks chosen.
 import type {
   applicationsApproveInput,
   applicationsBanInput,
@@ -52,11 +57,13 @@ import type {
   ApplicationHistoryRow,
   CallNotes,
   CallRecord,
+  TeacherTrack,
 } from '../identity/index.js';
 
 /** A rejected application's undecided credentials closed (T122), catalog's entry's shape. */
 export type { CredentialClosure } from '../catalog/index.js';
 import type { CredentialClosure } from '../catalog/index.js';
+import { LAUNCH_SUBJECT_ID } from '../catalog/index.js';
 // B42b, T075 of specs/004-sessions (Q-O2 (a)): the ban restore window's setting, read as sessions reads it.
 import { BAN_RESTORE_WINDOW_SETTING, windowDaysOf } from '../sessions/index.js';
 
@@ -82,6 +89,12 @@ export interface CredentialOfApplicant {
   readonly documentId: string;
   readonly submittedWithApplication: boolean;
   readonly createdAt: Date;
+  /** 002:T209 (Q-A2-3): the riwaya of the list; null on an old row not set yet. */
+  readonly listedRiwaya: {
+    readonly id: string;
+    readonly nameAr: string;
+    readonly nameEn: string;
+  } | null;
 }
 
 export type OpenIdentityRequest = z.input<typeof openIdentityRequest>;
@@ -111,6 +124,11 @@ export interface ApplicationReviewStore {
   recordCall(tx: Transaction, userId: string, call: CallRecord): Promise<boolean>;
   decide(tx: Transaction, userId: string, decision: ApplicationDecision): Promise<boolean>;
   grantSubjects(tx: Transaction, userId: string, subjectIds: readonly string[]): Promise<void>;
+  /** 002:T209 (Q-A2 (a)): the tracks each applicant chose, identity's. */
+  chosenTracksOf(
+    tx: Transaction,
+    userIds: readonly string[],
+  ): Promise<ReadonlyMap<string, readonly TeacherTrack[]>>;
   /** Rejects those still `pending` or `needs_document` (catalog's entry, T122); how many it moved. */
   closeCredentials(tx: Transaction, closure: CredentialClosure): Promise<number>;
   /**
@@ -187,8 +205,20 @@ export class ApplicationReviewService {
       tx,
       rows.map((row) => row.userId),
     );
+    // R3 integration, the owner's «Approve all six» item 5 (002:T209 Q-A2 (a)): the tracks each
+    // applicant chose, the queue's column, one read for the page.
+    const tracks = await this.#store.chosenTracksOf(
+      tx,
+      rows.map((row) => row.userId),
+    );
     return {
-      rows: rows.map((row) => this.#rowOf(row, ofApplication(row, credentials))),
+      rows: rows.map((row) => {
+        const chosen = tracks.get(row.userId);
+        return {
+          ...this.#rowOf(row, ofApplication(row, credentials)),
+          ...(chosen === undefined ? {} : { tracks: [...chosen] }),
+        };
+      }),
       total,
       pageSize: size,
     };
@@ -209,6 +239,7 @@ export class ApplicationReviewService {
     const request = await this.#store.openRequestOf(tx, userId);
     const banRestoreWindowDays = await windowDaysOf(this.#settings)(BAN_RESTORE_WINDOW_SETTING);
     const history = await this.#store.historyOf(tx, userId);
+    const tracks = (await this.#store.chosenTracksOf(tx, [userId])).get(userId);
     return {
       ...this.#rowOf(applicant, credentials),
       qualificationSummary: applicant.qualificationSummary,
@@ -220,12 +251,16 @@ export class ApplicationReviewService {
         type: applicant.identityDocumentType ?? 'national_id',
         uploadedAt: (uploadedAt ?? applicant.submittedAt).toISOString(),
       },
-      credentials: credentials.map(({ credentialId, subject, status, documentId: pdf }) => ({
-        credentialId,
-        subject,
-        status,
-        documentId: pdf,
-      })),
+      credentials: credentials.map(
+        ({ credentialId, subject, status, documentId: pdf, listedRiwaya }) => ({
+          credentialId,
+          subject,
+          status,
+          documentId: pdf,
+          // 002:T209 (Q-A2-3): read with the credentials, in the same one query.
+          ...(listedRiwaya === null ? {} : { listedRiwaya: { ...listedRiwaya } }),
+        }),
+      ),
       call: {
         ...(applicant.callCompletedOn === null
           ? {}
@@ -236,6 +271,7 @@ export class ApplicationReviewService {
       ...(applicant.note === null ? {} : { note: applicant.note }),
       ...(request === null ? {} : { identityRequest: request }),
       banRestoreWindowDays,
+      ...(tracks === undefined ? {} : { tracks: [...tracks] }),
       history: history.map(({ action, note, adminName, at }) => ({
         action,
         ...(note === null ? {} : { note }),
@@ -307,12 +343,14 @@ export class ApplicationReviewService {
       await this.#store.credentialsOf(tx, [applicant.userId]),
     );
     const approved = credentials.filter((credential) => credential.status === 'approved');
+    const tracks = (await this.#store.chosenTracksOf(tx, [applicant.userId])).get(applicant.userId);
+    const recitation = tracks?.includes('recitation') ?? false;
     const reasons = [
       ...(applicant.callCompletedOn === null ? ['call_not_recorded'] : []),
       ...(credentials.some(({ status }) => status === 'pending' || status === 'needs_document')
         ? ['credential_undecided']
         : []),
-      ...(approved.length === 0 ? ['none_approved'] : []),
+      ...(approved.length === 0 && !recitation ? ['none_approved'] : []),
     ];
     if (reasons.length > 0) {
       throw new DomainError('APPROVAL_BLOCKED', undefined, {
@@ -335,7 +373,9 @@ export class ApplicationReviewService {
       adminId,
       at: decision.at,
     });
-    const subjectIds = approved.map((credential) => credential.subject.id);
+    const subjectIds = [
+      ...new Set([LAUNCH_SUBJECT_ID, ...approved.map((credential) => credential.subject.id)]),
+    ];
     await this.#store.grantSubjects(tx, applicant.userId, subjectIds);
     return { before: { status: 'in_review' }, after: { status: 'approved' }, subjectIds };
   }

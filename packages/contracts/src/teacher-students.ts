@@ -20,6 +20,7 @@ import {
   enrollmentTerms,
   listedPartyName,
   listedSession,
+  sessionJoinPeriod,
 } from './enrollments.js';
 import { calendarDate, timeZone } from './onboarding.js';
 import { enrollmentProgramme } from './programme.js';
@@ -85,11 +86,45 @@ export const teacherTodaySession = listedSession.extend({
   summary: enrollmentTerms,
 });
 
+// 003:T139 (SRS DEC-134; FR-391, FR-415 as amended and new; the notes items 16, 17, 50ح, 55): «اليوم»'s
+// additions, each optional (R-API-9: an older server answers none). «مطلوب منك»: every row waiting on
+// the teacher, the nearest deadline first: a student's move request, a student's weekly-time change,
+// and the offer to write after the assessment. The hero: the session under way or the nearest today,
+// with its join period. On a day with no session, the next session and the 3 after it.
+
+/** «مواعيدك القادمة» on a day with no session: the 3 after the next (the notes item 53; a code constant). */
+export const TODAY_NEXT_SESSIONS = 3;
+
+/** What a row of the teacher's «مطلوب منك» asks of them. */
+export const teacherHomeRowKind = z.enum(['answer_move', 'answer_time_change', 'write_offer']);
+
+/** One row: its kind, the enrollment and student it is about, the session if one, and its deadline. */
+export const teacherHomeRow = z.object({
+  kind: teacherHomeRowKind,
+  enrollmentId: z.uuid(),
+  student: listedStudent,
+  summary: enrollmentTerms,
+  session: listedSession.optional(),
+  /**
+   * R3 integration (004:T090; FR-391's «with its new time»): a move request's new time, its instant
+   * and zone, once the student chose one (`answer_move` only; additive, R-API-9).
+   */
+  requested: z.object({ startsAt: z.iso.datetime(), timezone: timeZone }).optional(),
+  dueAt: z.iso.datetime(),
+});
+
+/** The hero: one session of the day, with when its join opens and closes (`sessions.get`'s rule). */
+export const teacherTodayHero = teacherTodaySession.extend({ join: sessionJoinPeriod });
+
 /** The teacher's local day in the teacher's zone, and its sessions by start (`TeacherHome`). */
 export const teacherTodayOutput = z.object({
   localDate: calendarDate,
   timezone: timeZone,
   sessions: z.array(teacherTodaySession),
+  required: z.array(teacherHomeRow).optional(),
+  hero: teacherTodayHero.optional(),
+  next: teacherTodaySession.optional(),
+  upcoming: z.array(teacherTodaySession).max(TODAY_NEXT_SESSIONS).optional(),
 });
 
 export type TeacherStudentsListInput = z.infer<typeof teacherStudentsListInput>;
@@ -99,3 +134,6 @@ export type TeacherStudentsGetInput = z.infer<typeof teacherStudentsGetInput>;
 export type TeacherStudentsGetOutput = z.infer<typeof teacherStudentsGetOutput>;
 export type TeacherTodaySession = z.infer<typeof teacherTodaySession>;
 export type TeacherTodayOutput = z.infer<typeof teacherTodayOutput>;
+export type TeacherHomeRowKind = z.infer<typeof teacherHomeRowKind>;
+export type TeacherHomeRow = z.infer<typeof teacherHomeRow>;
+export type TeacherTodayHero = z.infer<typeof teacherTodayHero>;

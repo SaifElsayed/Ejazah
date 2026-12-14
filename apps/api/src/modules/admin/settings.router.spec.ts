@@ -380,8 +380,14 @@ describe('settings.update of a top switch with its typed word (006:T033, FR-763)
       'time_change_remove_enabled',
       // 004:T089 (rule d): the chat's files.
       'chat_attachments_enabled',
+      // R3 004:T094 (rule d): the chat's block.
+      'chat_block_enabled',
       // R1 T205 as amended (rule d): the Terms notice mail.
       'terms_notice_mail_enabled',
+      // 004:T090 (R3): the move request.
+      'move_request_enabled',
+      'postponement_enabled',
+      'makeup_end_placement_enabled',
     ]);
   });
 });

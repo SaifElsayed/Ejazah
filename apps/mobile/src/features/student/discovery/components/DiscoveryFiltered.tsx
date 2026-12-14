@@ -1,9 +1,9 @@
 // T029 (FR-334): the filters applied (`DiscoveryFiltered`, screens.md §4): one chip for each filter
-// in force, each removing its own filter, and «مسح الكل» removing them all.
+// in force, each removing its own filter, and «مسح الكل» removing them all. 003:T135: the riwaya of
+// the list alone, named in the app's language.
 import { FilterChips } from '../../../../design/primitives';
-import { useT } from '../../../../i18n';
+import { useRiwayaName } from '../../../shared/packages';
 import { type DiscoveryFilters, NO_FILTERS, withFilter } from '../state';
-import { TRACK_LABEL } from '../tracks';
 
 export function DiscoveryFiltered({
   filters,
@@ -13,36 +13,17 @@ export function DiscoveryFiltered({
   readonly filters: DiscoveryFilters;
   readonly onChange: (filters: DiscoveryFilters) => void;
 }) {
-  const t = useT();
-  const { minRating, riwaya, track } = filters;
-  const chips = [
-    ...(minRating === undefined
-      ? []
-      : [
-          {
-            key: 'rating',
-            content: t('student.discovery.filter.starsAndUp', { count: minRating }),
-            onRemove: () => onChange(withFilter(filters, 'minRating', undefined)),
-          },
-        ]),
-    ...(riwaya === undefined
+  const nameOf = useRiwayaName();
+  const { riwaya } = filters;
+  const chips =
+    riwaya === undefined
       ? []
       : [
           {
             key: 'riwaya',
-            content: riwaya,
+            content: nameOf(riwaya),
             onRemove: () => onChange(withFilter(filters, 'riwaya', undefined)),
           },
-        ]),
-    ...(track === undefined
-      ? []
-      : [
-          {
-            key: 'track',
-            content: t(TRACK_LABEL[track]),
-            onRemove: () => onChange(withFilter(filters, 'track', undefined)),
-          },
-        ]),
-  ];
+        ];
   return <FilterChips chips={chips} onClearAll={() => onChange(NO_FILTERS)} />;
 }

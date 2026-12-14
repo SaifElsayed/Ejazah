@@ -202,6 +202,7 @@ async function recitationTeacher(tx: Transaction, gender: Gender) {
   const teacherId = await personOf(tx, gender);
   await tx.teacherProfile.create({
     data: {
+      chosenTracks: ['recitation', 'ijazah_track'],
       userId: teacherId,
       bio: '',
       qualificationSummary: '',

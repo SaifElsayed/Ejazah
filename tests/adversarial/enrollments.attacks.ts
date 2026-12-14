@@ -19,12 +19,18 @@
 //   tamperedToken         the requester's genuine bearer token with its signature or its session
 //                         changed: refused as unauthenticated before any service is reached.
 //   clientSuppliedGender  the input carrying the other gender: ignored, the answer the session's.
+//
+// 003:T137 (FR-390, FR-415, FR-416): `enrollments.home` takes no input, so it names no id to forge or
+// guess; what holds is that the home names nothing of the other student's (no enrollment, no teacher
+// of the other gender) and that the requester's own enrollment makes it `enrolled`, so no attack
+// passes on a refusal of everything. A gender sent is refused by the strict empty input.
 import { randomUUID } from 'node:crypto';
 
 import { expect } from 'vitest';
 
 import type {
   EnrollmentsGetInput,
+  EnrollmentsHomeOutput,
   EnrollmentsListInput,
   EnrollmentsListOutput,
 } from '../../packages/contracts/src/index.js';
@@ -34,6 +40,7 @@ import type { AppCaller } from './discovery-world.js';
 import {
   type Direction,
   expectAnswersAsNonexistent,
+  notApplicable,
   type ProcedureAttacks,
 } from './procedure-harness.js';
 
@@ -180,5 +187,59 @@ const list: ProcedureAttacks = {
   },
 };
 
-/** The `enrollments` namespace's registrations (T049). */
-export const enrollmentsAttacks: readonly ProcedureAttacks[] = [list, get];
+/** 003:T137: the home names only the requester's own enrollments and teachers of their gender. */
+function expectHomeOwnOnly(direction: Direction, paid: Paid, home: EnrollmentsHomeOutput): void {
+  expect(home.enrolled, 'the requester’s own enrollment makes the home enrolled').toBe(true);
+  const otherGender = new Set(
+    paid.world.teachers.filter(({ gender }) => gender === direction.other).map(({ id }) => id),
+  );
+  const named = [
+    ...home.required,
+    ...home.upcoming,
+    ...(home.hero === undefined ? [] : [home.hero]),
+  ];
+  for (const one of named) {
+    expect(one.enrollmentId, 'another student’s enrollment on the home').not.toBe(
+      paid.theirEnrollment,
+    );
+    expect(otherGender.has(one.teacher.teacherId), 'a teacher of the other gender').toBe(false);
+  }
+}
+
+const HOME_ONLY = 'takes no id: it answers the session’s own enrollments, and no input names one';
+
+const home: ProcedureAttacks = {
+  path: 'enrollments.home',
+  holds: HOLDS,
+  attacks: {
+    async directCall(direction) {
+      const paid = await paidFor(direction);
+      expectHomeOwnOnly(direction, paid, await paid.caller.enrollments.home({}));
+    },
+    forgedId: notApplicable(HOME_ONLY),
+    guessedId: notApplicable(HOME_ONLY),
+    async tamperedToken(direction) {
+      const { surface } = await paidFor(direction);
+      const mine = surface.student(direction.requester);
+      const theirs = surface.student(direction.other);
+      for (const token of tamperedTokens(direction, mine.accessToken, theirs.sessionId)) {
+        const tampered = await surface.bearing(token);
+        await expectUnauthenticated(() => tampered.enrollments.home({}));
+      }
+    },
+    async clientSuppliedGender(direction) {
+      const paid = await paidFor(direction);
+      // The input is strictly empty: a gender sent is refused, and never reaches the service.
+      await expect(
+        paid.caller.enrollments.home({ gender: direction.other } as unknown as Record<
+          string,
+          never
+        >),
+      ).rejects.toThrow();
+      expectHomeOwnOnly(direction, paid, await paid.caller.enrollments.home({}));
+    },
+  },
+};
+
+/** The `enrollments` namespace's registrations (T049; 003:T137 `enrollments.home`). */
+export const enrollmentsAttacks: readonly ProcedureAttacks[] = [list, get, home];

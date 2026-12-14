@@ -113,6 +113,8 @@ describe('the causes', () => {
       'no_session_in_week',
       'interval_not_passed',
       'assessment_postponed_once',
+      // 003:T138 (R3): the postponement's switch off, last (R-API-9).
+      'feature_off',
     ]);
   });
 

@@ -7,6 +7,8 @@
 // answers; a row opens its detail beside it, and `?teacher=` opens one at once (the credentials'
 // «طلب الانضمام», T072). An empty tab, an empty search and a list that could not be read each say
 // so. T111: «أُرسل» wraps rather than being cut at the table's edge.
+// R3 integration, the owner's «Approve all six» item 5 (002:T209 Q-A2 (a)): the column «المسارات»
+// lists the tracks each applicant chose in the subjects' place; an older row with none, its subjects.
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 
@@ -82,11 +84,23 @@ export function AdminApplications() {
     setSelected(null);
   };
 
-  // The board lists the subjects with the language's comma («حفظ القرآن، التجويد»).
-  const subjectsOf = (row: ApplicationRow) =>
-    row.subjects
-      .map((subject) => (locale === 'ar' ? subject.nameAr : subject.nameEn))
-      .join(locale === 'ar' ? '، ' : ', ');
+  // The board lists the subjects with the language's comma («حفظ القرآن، التجويد»); R3, item 5: the
+  // tracks the same way, by their names, and the subjects only on a row with no tracks.
+  const comma = locale === 'ar' ? '، ' : ', ';
+  const tracksOf = (row: ApplicationRow) =>
+    row.tracks === undefined
+      ? row.subjects
+          .map((subject) => (locale === 'ar' ? subject.nameAr : subject.nameEn))
+          .join(comma)
+      : row.tracks
+          .map((track) =>
+            t(
+              track === 'ijazah_track'
+                ? 'admin.applications.detail.track.ijazahTrack'
+                : 'admin.applications.detail.track.recitation',
+            ),
+          )
+          .join(comma);
 
   const listed = list.data;
   keepPageWithin(page, setPage, listed);
@@ -154,7 +168,7 @@ export function AdminApplications() {
             <DataTable
               columns={[
                 { key: 'applicant', header: t('admin.applications.columns.applicant') },
-                { key: 'subjects', header: t('admin.applications.columns.subjects') },
+                { key: 'tracks', header: t('admin.applications.columns.tracks') },
                 { key: 'call', header: t('admin.applications.columns.call') },
                 {
                   key: 'submitted',
@@ -174,7 +188,7 @@ export function AdminApplications() {
                       </span>
                     </span>
                   ),
-                  subjects: subjectsOf(row),
+                  tracks: tracksOf(row),
                   call:
                     row.callRecordedOn === undefined ? (
                       <Badge label={t('admin.status.call.notRecorded')} tone="neutral" />

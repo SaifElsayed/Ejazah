@@ -379,6 +379,9 @@ const services = {
     database,
     settings,
     storage: ports.storage,
+    // 002:T209 (the owner's «Approve all six», 1): «مساراتك», catalog's one rule, in a read of its own.
+    tracksOf: (teacherUserId) =>
+      transactionsOver(database).run((tx) => catalog.teacherTracksOf(tx, teacherUserId)),
   }),
   // `discovery` (T026, T027): catalog's discovery service (T025) composed with booking's nearest
   // slots; the profile's photo is the storage port's signed link (T027).
@@ -454,6 +457,8 @@ const services = {
     idempotency,
     // 005:T016: the cancellation request and its answer record their push.
     notifications: notificationWriter,
+    // R3 PR #174 r1 (B nit 2): the remedy offer's no-free-time line at the first attempt.
+    log,
   }),
   // `chat.list`, `chat.send` and `chat.attachmentLink` (T037, T038 of specs/004-sessions): the
   // enrollment's parties and status through booking's side (R-301), `chat.send` keyed by the
@@ -722,6 +727,17 @@ const adminServices = {
   // a track's free offer turned on and off and an allowance's correction, keyed on the kind's
   // transaction, the track's fee and numbers read through the settings.
   freeOffers: booking.createFreeOfferAdmin({ idempotency, settings, log }),
+  // 004:T090 of specs/004-sessions (R3; the owner's B1 (a1) of 2026-12-14): `sessions.moveRequests
+  // .withdraw` (frees the held time) and `.return` (back to its sender's weekly count), keyed on the
+  // call's transaction, booking's half through the bound `EnrollmentSide`.
+  moveRequestsAdmin: sessionsModule.createMoveRequestsAdmin({
+    enrollments: enrollmentSide,
+    idempotency,
+    log,
+  }),
+  // R3 004:T094 (SRS DEC-137, FR-ADMIN-4 as amended): `chatBlocks.*`, a user's or an enrollment's
+  // chat blocks, read audited, and the administrator's lift with its reason.
+  chatBlocks: chat.createChatBlockAdministration({ settings }),
   // 006:T041 of specs/006-programme (B-MW lane e1; SRS DEC-125; owner-decisions §C3 23):
   // `enrollments.cancelTimeRequest` and `.returnTimeRequest`, keyed on the kind's transaction.
   enrollmentTimeRequests: booking.createTimeRequestAdmin({

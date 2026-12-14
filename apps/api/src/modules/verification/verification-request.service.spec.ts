@@ -143,6 +143,27 @@ describe("the user's side", () => {
     });
   });
 
+  // 002:T209 (the owner's «Approve all six», 2): «تأكيد الهوية» asks no type; the request's
+  // `document_type` still holds a kind, so the request reads as submitted and the document is kept
+  // by kind: `national_id`, the kind the application stores for an untyped document too.
+  it('submit takes the document with no type, stored as national_id, and get answers it sent', async () => {
+    const { userId } = await requested(false);
+    await person.submit(userId, { documentId: store.upload(userId) });
+    expect(store.requests(userId)).toMatchObject([{ status: 'open', documentType: 'national_id' }]);
+    expect(await person.get(userId)).toEqual({
+      open: true,
+      reason: 'بلاغ من طالب',
+      requestedAt: NOW.toISOString(),
+      documentType: 'national_id',
+      submittedAt: UPLOADED.toISOString(),
+    });
+  });
+
+  it('submit keeps the type an older build still names', async () => {
+    const { userId } = await requested(true);
+    expect(store.requests(userId)).toMatchObject([{ status: 'open', documentType: 'passport' }]);
+  });
+
   it('get answers the new request with no document after requestAnother, so the phone asks again (T074)', async () => {
     const { userId, requestId } = await requested(true);
     await service.requestAnother(TX, ADMIN, { requestId, note: 'الصورة غير واضحة' });

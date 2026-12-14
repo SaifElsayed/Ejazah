@@ -119,6 +119,8 @@ function callerAs(who: UserSession | null) {
     slots: unreached('booking.slots'),
     enrollments: unreached('enrollments.list'),
     enrollment: unreached('enrollments.get'),
+    // 003:T137 (rule d): the student's home, which no case here reaches.
+    home: unreached('enrollments.home'),
     students: unreached('teacher.students.list'),
     student: unreached('teacher.students.get'),
     today: unreached('teacher.today'),

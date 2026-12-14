@@ -16,7 +16,12 @@
 import type { PackageTrack, SubjectSummary } from '@ijazah/contracts';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
-import { type FixedTerms, packageTermsOf, type ProgrammeTerms } from './packages.repository.js';
+import {
+  type FixedTerms,
+  type PackageIjazahRow,
+  packageTermsOf,
+  type ProgrammeTerms,
+} from './packages.repository.js';
 
 /**
  * One teacher's active packages on one subject and track, once however many there are; 006:T004:
@@ -130,9 +135,15 @@ export async function cardPackages(
  * One of a profile's active packages (T027, FR-336): what the profile shows of it; 006:T004: by
  * shape, a programme package's three prices.
  */
-export type ProfilePackage = { readonly id: string; readonly subject: SubjectSummary } & (
-  FixedTerms | ProgrammeTerms
-);
+export type ProfilePackage = {
+  readonly id: string;
+  readonly subject: SubjectSummary;
+  /**
+   * 003:T135: the approved ijazah it names; null on a recitation, an older or a revoked one. Optional
+   * for the rows other specs build by hand; the read here sets it.
+   */
+  readonly ijazah?: PackageIjazahRow | null;
+} & (FixedTerms | ProgrammeTerms);
 
 /** The teacher's active packages, oldest first (the id is a UUID v7), as the teacher's own list. */
 export async function profilePackages(
@@ -146,6 +157,14 @@ export async function profilePackages(
       id: true,
       // Subjects are never deleted: the table has no `deleted_at`.
       subject: { select: { id: true, nameAr: true, nameEn: true } },
+      // 003:T135: the ijazah it names, answered only while approved, and its riwaya of the list.
+      credential: {
+        select: {
+          id: true,
+          status: true,
+          listedRiwaya: { select: { id: true, nameAr: true, nameEn: true } },
+        },
+      },
       track: true,
       isProgramme: true,
       sessionCount: true,
@@ -156,5 +175,90 @@ export async function profilePackages(
       price60Piasters: true,
     },
   });
-  return rows.map(({ id, subject, ...columns }) => ({ id, subject, ...packageTermsOf(columns) }));
+  return rows.map(({ id, subject, credential, ...columns }) => ({
+    id,
+    subject,
+    ijazah:
+      credential?.status === 'approved'
+        ? { credentialId: credential.id, riwaya: credential.listedRiwaya }
+        : null,
+    ...packageTermsOf(columns),
+  }));
+}
+
+/** 003:T135: a riwaya of the seeded list as discovery orders and answers it. */
+export interface ListedRiwaya {
+  readonly id: string;
+  readonly nameAr: string;
+  readonly nameEn: string;
+  readonly sortOrder: number;
+}
+
+/**
+ * 003:T135: one approved ijazah of a teacher and its riwaya of the list (null on an old row not
+ * linked yet): it opens مسار الإجازة and gives the card and the filter their riwayat.
+ */
+export interface ApprovedIjazahRow {
+  readonly teacherUserId: string;
+  readonly credentialId: string;
+  readonly riwaya: ListedRiwaya | null;
+}
+
+/** 003:T135: the approved ijazahs of `teacherIds`, by `teacher_credentials`' teacher index. */
+export async function approvedIjazahs(
+  tx: Pick<Transaction, 'teacherCredential'>,
+  teacherIds: readonly string[],
+): Promise<ApprovedIjazahRow[]> {
+  if (teacherIds.length === 0) return [];
+  const rows = await tx.teacherCredential.findMany({
+    where: { teacherUserId: { in: [...new Set(teacherIds)] }, status: 'approved' },
+    orderBy: { id: 'asc' },
+    select: {
+      id: true,
+      teacherUserId: true,
+      listedRiwaya: { select: { id: true, nameAr: true, nameEn: true, sortOrder: true } },
+    },
+  });
+  return rows.map(({ id, teacherUserId, listedRiwaya }) => ({
+    teacherUserId,
+    credentialId: id,
+    riwaya: listedRiwaya,
+  }));
+}
+
+/** 003:T136: one approved ijazah on the teacher's page, its chain origin first. */
+export interface ApprovedChainRow {
+  readonly credentialId: string;
+  readonly riwaya: ListedRiwaya | null;
+  readonly riwayaText: string | null;
+  readonly tariq: string | null;
+  readonly chain: readonly { readonly position: number; readonly names: readonly string[] }[];
+}
+
+/**
+ * 003:T136 (FR-ISNAD-5): the approved ijazahs of one teacher the predicate has already answered,
+ * oldest first; a pending, waiting or rejected one is never read.
+ */
+export async function approvedChains(
+  tx: Pick<Transaction, 'teacherCredential'>,
+  teacherId: string,
+): Promise<ApprovedChainRow[]> {
+  const rows = await tx.teacherCredential.findMany({
+    where: { teacherUserId: teacherId, status: 'approved' },
+    orderBy: { id: 'asc' },
+    select: {
+      id: true,
+      riwaya: true,
+      tariq: true,
+      listedRiwaya: { select: { id: true, nameAr: true, nameEn: true, sortOrder: true } },
+      isnadEntries: { orderBy: { position: 'asc' }, select: { position: true, names: true } },
+    },
+  });
+  return rows.map(({ id, riwaya, tariq, listedRiwaya, isnadEntries }) => ({
+    credentialId: id,
+    riwaya: listedRiwaya,
+    riwayaText: riwaya,
+    tariq,
+    chain: isnadEntries,
+  }));
 }

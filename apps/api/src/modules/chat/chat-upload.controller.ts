@@ -12,6 +12,9 @@
 //   2. the enrollment and its two parties read with no lock (a stranger, a nonexistent enrollment
 //      and the other gender `NOT_FOUND`; any status but `confirmed` `CHAT_CLOSED`), so a refused
 //      upload stores nothing and takes no turn of the image line;
+//      R3 T094 (SRS FR-SESS-22; FR-518): while a block stands on the chat, either party's file
+//      `FORBIDDEN`, cause `chat_blocked`, the blocker's own included, logged as every chat refusal,
+//      and read again under step 5's locks;
 //      T089 (SRS §3.14, DEC-129): then, while the switch `chat_attachments_enabled` is off, `CONFLICT`,
 //      `feature_off`, as the time changes' switches refuse (006:T041), logged as every chat refusal;
 //   3. the file made the one the chat stores (chat-file.ts): a JPEG or PNG without its metadata, in
@@ -74,7 +77,11 @@ export interface ChatUploadDependencies extends UploadRouteDependencies {
   readonly enrollments: ChatEnrollments;
   /** The process's one image line (003:T081), shared with the photos and the signature routes. */
   readonly turns: Pick<PhotoTurns, 'take'>;
-  readonly store?: Pick<ChatStore, 'partiesOf' | 'lockSender' | 'insertAttachment'>;
+  /** R3 T094: and the chat's standing blocks, read before storing and again under the locks. */
+  readonly store?: Pick<
+    ChatStore,
+    'partiesOf' | 'lockSender' | 'insertAttachment' | 'standingBlocksOf' | 'lockParties'
+  >;
   /** The database's clock on the transaction (`clock_timestamp()`). */
   readonly clock?: (tx: Transaction) => Promise<Date>;
 }

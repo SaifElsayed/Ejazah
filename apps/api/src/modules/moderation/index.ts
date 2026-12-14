@@ -116,6 +116,11 @@ export { sessionDisputesOfSession } from './session-dispute.repository.js';
 export { openAbsenceComplaint } from './absence-complaint.service.js';
 export { openComplaintOf } from './absence-complaint.repository.js';
 /**
+ * R3 004:T095 (SRS DEC-146; the owner's Q-E1 (a)): each enrollment's latest decided complaint, with
+ * the administrator's note, for the two parties' screens; batched, no lock.
+ */
+export { type DecidedComplaint, decidedComplaintsOf } from './absence-complaint.repository.js';
+/**
  * T070 A1 of specs/004-sessions (the owner's approval of 2026-11-13; the first follow-up under T070,
  * the speed): many enrollments' compensation cases in one statement, each as `compensationCasesOf`
  * answers it, with no lock, for booking's slot hold (`slotUses`).

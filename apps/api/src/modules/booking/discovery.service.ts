@@ -7,7 +7,10 @@
 // are computed under the same visible set as the cards, and a card is never added, only completed.
 // The profile (T027, FR-336) is catalog's answer as it is, asked with the same gender: catalog asks
 // the predicate first and answers NOT_FOUND, with no field, for an excluded or unknown teacher.
+// 003:T137 (FR-416): «معلمون متاحون هذا الأسبوع» is booking's own read (`available-teachers.service.ts`),
+// asked with the same gender; catalog is not asked.
 import type {
+  DiscoveryAvailableOutput,
   DiscoveryBrowseInput,
   discoveryBrowseOutput,
   DiscoveryFiltersInput,
@@ -19,6 +22,7 @@ import type {
 import type { z } from 'zod';
 
 import type { RequesterGender } from '../../platform/guards/requester-gender.js';
+import type { AvailableTeachers } from './available-teachers.service.js';
 import type { NearestSlots } from './nearest-slot.service.js';
 
 export type { NearestSlots } from './nearest-slot.service.js';
@@ -68,20 +72,30 @@ export class DiscoveryService {
   readonly #catalog: DiscoveryCatalog;
   readonly #nearest: NearestSlots;
   readonly #bookAgain: BookAgainPairs | undefined;
+  readonly #available: AvailableTeachers;
 
   constructor({
     catalog,
     nearest,
+    available,
     bookAgain,
   }: {
     catalog: DiscoveryCatalog;
     nearest: NearestSlots;
+    /** 003:T137 (FR-416): booking's «معلمون متاحون هذا الأسبوع». */
+    available: AvailableTeachers;
     /** B-FA lane x (Q-p4): absent, the profile is catalog's as it is. */
     bookAgain?: BookAgainPairs;
   }) {
     this.#catalog = catalog;
     this.#nearest = nearest;
     this.#bookAgain = bookAgain;
+    this.#available = available;
+  }
+
+  /** `discovery.available` (003:T137, FR-416): booking's read, with the requester's gender. */
+  available(requester: RequesterGender): Promise<DiscoveryAvailableOutput> {
+    return this.#available.of(requester);
   }
 
   /** `discovery.browse`: catalog's page, each card with its teacher's nearest free slot when one is. */
@@ -144,5 +158,5 @@ export class DiscoveryService {
   }
 }
 
-/** The `discovery` procedures' services on the user surface (T026, T027). */
-export type DiscoveryServices = Pick<DiscoveryService, 'browse' | 'filters' | 'teacher'>;
+/** The `discovery` procedures' services on the user surface (T026, T027; 003:T137 `available`). */
+export type DiscoveryServices = Pick<DiscoveryService, 'browse' | 'filters' | 'teacher' | 'available'>;

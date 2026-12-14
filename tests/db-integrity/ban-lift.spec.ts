@@ -520,6 +520,7 @@ describe('a teacher’s or an applicant’s lift (teachers.liftBan) and a revoca
     await database.userRole.create({ data: { userId, role: 'teacher', status: 'active' } });
     await database.teacherProfile.create({
       data: {
+        chosenTracks: ['recitation', 'ijazah_track'],
         userId,
         bio: '',
         qualificationSummary: 'Probe',

@@ -55,6 +55,7 @@ import {
   endFailure,
   instant,
   releaseFailure,
+  moveRequestFailure,
   restoreFailure,
   type SlotHold,
 } from './words';
@@ -456,5 +457,56 @@ export function EndEnrollmentDialog({
         </Banner>
       )}
     </Dialog>
+  );
+}
+
+/**
+ * 004:T090 (R3; the owner's B1 (a1) of 2026-12-14): the withdrawal of a pending move request (its
+ * held time freed) or the return of a closed one to its sender's weekly count, with its mandatory
+ * reason and its key minted when the dialog opens and reused on its retry.
+ */
+export function MoveRequestDialog({
+  action,
+  requestId,
+  onClose,
+}: {
+  readonly action: 'withdraw' | 'exclude';
+  readonly requestId: string;
+  readonly onClose: () => void;
+}) {
+  const t = useT();
+  const { client } = useAdmin();
+  const reread = useRereadMonitor();
+  const [idempotencyKey] = useState(mintIdempotencyKey);
+  const [failure, setFailure] = useState<ErrorMessage | undefined>(undefined);
+  const send = useMutation({
+    mutationFn: (reason: string) => {
+      const input = { requestId, reason, idempotencyKey };
+      return action === 'withdraw'
+        ? client.api.sessions.moveRequests.withdraw.mutate(input)
+        : client.api.sessions.moveRequests.return.mutate(input);
+    },
+  });
+  return (
+    <ReasonDialog
+      title={t(`admin.sessions.detail.moves.${action}.title`)}
+      icon="calendar"
+      effect={t(`admin.sessions.detail.moves.${action}.effect`)}
+      reasonLabel={t(`admin.sessions.detail.moves.${action}.reasonLabel`)}
+      confirm={t(`admin.sessions.detail.moves.${action}.confirm`)}
+      pending={send.isPending}
+      failure={failure}
+      onClose={onClose}
+      onSend={(reason) => {
+        setFailure(undefined);
+        send.mutate(reason, {
+          onSuccess: () => {
+            void reread();
+            onClose();
+          },
+          onError: (error) => setFailure(moveRequestFailure(error)),
+        });
+      }}
+    />
   );
 }

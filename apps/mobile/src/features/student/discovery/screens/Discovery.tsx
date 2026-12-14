@@ -5,8 +5,12 @@
 // (`DiscoveryFiltered`), and the cards, or the empty state of a search (`DiscoverySearchEmpty`) or of
 // the section and its filters (`DiscoveryEmpty`). The cards page as the list reaches its end, each
 // page asked with the cursor the last answered (R-204). The filters open in `DiscoveryFilter`.
-import type { DiscoveryCard } from '@ijazah/contracts';
-import { router } from 'expo-router';
+// 003:T135 (SRS DEC-131): the tabs are the tracks («الكل», «مسار الإجازة», «مسار الحفظ», the
+// predicate's counts), the first the one a link names (`params: { track }`, lane D's home); the
+// search is by the name only, its placeholder naming «الشيخ» or «المعلمة» by the student's gender;
+// the filter holds the list's riwaya only.
+import type { DiscoveryCard, PackageTrack } from '@ijazah/contracts';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { FlatList, View } from 'react-native';
 
@@ -15,7 +19,6 @@ import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
-import { useSubjectName } from '../../../../lib/subjects';
 import { LoadError, NotLoaded, OfflineNotice } from '../../../shared/states';
 import { useDiscoveryBrowse } from '../api';
 import { DiscoveryFilter } from '../components/DiscoveryFilter';
@@ -24,19 +27,19 @@ import { LoadingCards } from '../components/LoadingCards';
 import { TeacherCard } from '../components/TeacherCard';
 import { useSettledSearch } from '../search';
 import {
-  appliedFilters,
   browseQueryOf,
   type DiscoveryFilters,
   discoveryView,
   filterCount,
   NO_FILTERS,
-  withFilter,
+  trackOfParam,
 } from '../state';
+import { TAB_LABEL } from '../tracks';
 import { DiscoveryEmpty } from './DiscoveryEmpty';
 import { DiscoveryNoTeachers } from './DiscoveryNoTeachers';
 import { DiscoverySearchEmpty } from './DiscoverySearchEmpty';
 
-/** The tab of all subjects, which has no subject. */
+/** «الكل», which has no track. */
 const ALL = 'all';
 
 /** The teacher's page (T030). */
@@ -47,23 +50,22 @@ function openTeacher(teacherId: string): void {
 export function Discovery() {
   const t = useT();
   const { color } = useTheme();
-  const nameOf = useSubjectName();
   const me = useMe();
-  const [subjectId, setSubjectId] = useState<string | null>(null);
+  const linked = useLocalSearchParams<{ track?: string }>().track;
+  const [track, setTrack] = useState<PackageTrack | null>(() => trackOfParam(linked));
   const [typed, setTyped] = useState('');
   const [filters, setFilters] = useState<DiscoveryFilters>(NO_FILTERS);
   const [filtering, setFiltering] = useState(false);
   const search = useSettledSearch(typed);
-  const choice = { subjectId, search, filters };
-  const applied = appliedFilters(choice);
-  const browse = useDiscoveryBrowse(browseQueryOf(choice));
+  const applied = filters;
+  const browse = useDiscoveryBrowse(browseQueryOf({ track, search, filters }));
   const pages = browse.data?.pages;
-  const tabs = pages?.[0]?.tabs;
+  const tabs = pages?.[0]?.trackTabs;
   const cards = useMemo(() => pages?.flatMap((page) => page.cards) ?? [], [pages]);
   const searching = search !== '';
   const view = discoveryView({
     loaded: browse.data !== undefined,
-    allCount: tabs?.find((tab) => tab.subjectId === null)?.count,
+    allCount: tabs?.find((tab) => tab.track === null)?.count,
     cardCount: cards.length,
     searching,
   });
@@ -71,16 +73,8 @@ export function Discovery() {
 
   if (view === 'noTeachers') return <DiscoveryNoTeachers onRefresh={retry} />;
 
-  const selected = tabs?.find((tab) => tab.subjectId !== null && tab.subjectId === subjectId);
-  const subject =
-    selected === undefined || selected.subjectId === null || searching
-      ? null
-      : { id: selected.subjectId, name: nameOf(selected) };
-
   function chooseTab(value: string): void {
-    setSubjectId(value === ALL ? null : value);
-    // A riwaya is offered within one subject (FR-334).
-    setFilters((before) => withFilter(before, 'riwaya', undefined));
+    setTrack(trackOfParam(value));
   }
 
   function more(): void {
@@ -95,17 +89,19 @@ export function Discovery() {
       <SearchRow
         value={typed}
         onChangeText={setTyped}
-        placeholder={t('student.discovery.searchPlaceholder')}
+        placeholder={t('student.discovery.searchPlaceholder', {
+          gender: me.data?.gender ?? 'male',
+        })}
         filters={{ count: filterCount(applied), onPress: () => setFiltering(true) }}
       />
       {searching || tabs === undefined ? null : (
         <CategoryTabs
           tabs={tabs.map((tab) =>
-            tab.subjectId === null
+            tab.track === null
               ? { value: ALL, label: t('student.discovery.all'), count: tab.count }
-              : { value: tab.subjectId, label: nameOf(tab), count: tab.count },
+              : { value: tab.track, label: t(TAB_LABEL[tab.track]), count: tab.count },
           )}
-          value={subjectId ?? ALL}
+          value={track ?? ALL}
           onChange={chooseTab}
           accessibilityLabel={t('student.discovery.filter.a11y.section')}
         />
@@ -165,7 +161,7 @@ export function Discovery() {
       {filtering ? (
         <DiscoveryFilter
           applied={applied}
-          subject={subject}
+          track={searching ? null : track}
           onApply={(chosen) => {
             setFilters(chosen);
             setFiltering(false);

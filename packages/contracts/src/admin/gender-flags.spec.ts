@@ -268,3 +268,35 @@ describe('genderFlags.fraudBan', () => {
     expect(isIdempotentProcedure('genderFlags.fraudBan')).toBe(true);
   });
 });
+
+// R3 integration, the owner's «Approve all six» item 5 (003:T135, FR-358 as amended): each line also
+// carries the package's track and, when its package names an ijazah of the list, the riwaya, so the
+// panel names it «إجازة برواية …» or by its track, never by its subject; both optional (R-API-9).
+describe('genderFlags.get: a line by its track and riwaya (R3, item 5)', () => {
+  const RIWAYA = {
+    id: '0199d0a0-0000-7000-8000-0000000209a1',
+    nameAr: 'ورش عن نافع',
+    nameEn: 'Warsh from Nafi',
+  };
+
+  it('carries the track and the riwaya, and parses a line of before without them', () => {
+    const named = { ...LINE, track: 'ijazah_track', riwaya: RIWAYA };
+    const recitation = { ...LINE, track: 'recitation' };
+    const preview = previewOf([named, recitation, LINE]);
+    expect(adminGenderFlagsGetOutput.parse(detailWith(preview)).correctionWouldEnd).toEqual(
+      preview,
+    );
+  });
+
+  it('refuses a track that is not one or a riwaya without its names', () => {
+    for (const line of [
+      { ...LINE, track: 'tajweed' },
+      { ...LINE, riwaya: { id: RIWAYA.id, nameAr: 'ورش' } },
+    ]) {
+      expect(
+        adminGenderFlagsGetOutput.safeParse(detailWith({ ...previewOf([LINE]), lines: [line] }))
+          .success,
+      ).toBe(false);
+    }
+  });
+});

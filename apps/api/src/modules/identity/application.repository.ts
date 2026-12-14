@@ -38,7 +38,12 @@ export interface OpenedApplication {
   readonly identityDocumentId: string;
   readonly identityDocumentType: 'national_id' | 'passport';
   readonly submittedAt: Date;
+  /** 002:T209 (Q-A2 (a)): the tracks the applicant chose, one or both. */
+  readonly chosenTracks: readonly TeacherTrack[];
 }
+
+/** 002:T209: a track a teacher may choose (the `package_track` enum). */
+export type TeacherTrack = 'recitation' | 'ijazah_track';
 
 export class ApplicationRepository {
   readonly #tx: Client;
@@ -93,6 +98,7 @@ export class ApplicationRepository {
       approvedShownAt: null,
       identityDocumentId: application.identityDocumentId,
       identityDocumentType: application.identityDocumentType,
+      chosenTracks: [...application.chosenTracks],
     };
     // A banned teacher never reapplies (T142): `teachers.ban` after a revocation leaves the
     // application `rejected` and writes only `verification_status`.
@@ -338,4 +344,20 @@ export async function decideApplication(
             data: { ...decided, applicationStatus: 'needs_document' },
           });
   return count === 1;
+}
+
+/**
+ * 002:T209 (Q-A2 (a)): the tracks each of `userIds` chose, one query for the page; a user with no
+ * profile is absent.
+ */
+export async function chosenTracksOf(
+  tx: Client,
+  userIds: readonly string[],
+): Promise<ReadonlyMap<string, readonly TeacherTrack[]>> {
+  if (userIds.length === 0) return new Map();
+  const rows = await tx.teacherProfile.findMany({
+    where: { userId: { in: [...userIds] } },
+    select: { userId: true, chosenTracks: true },
+  });
+  return new Map(rows.map(({ userId, chosenTracks }) => [userId, chosenTracks]));
 }

@@ -414,8 +414,9 @@ async function plantPendingTeacher(
     `INSERT INTO teacher_profiles (id, user_id, bio, qualification_summary, verification_status,
                                    approved_at, application_status, application_submitted_at,
                                    payout_account_ref_encrypted, payout_account_ref_hash,
-                                   payout_configured_at, updated_at)
-     VALUES ($1, $2, '', 'Hafs', 'approved', now(), 'approved', now(), $3, $4, now(), now())`,
+                                   payout_configured_at, updated_at, chosen_tracks)
+     VALUES ($1, $2, '', 'Hafs', 'approved', now(), 'approved', now(), $3, $4, now(), now(),
+             '{recitation,ijazah_track}')`,
     [profileId, userId, encrypted, payoutRefHash(recipientRef)],
   );
   return userId;

@@ -8,11 +8,14 @@ export {
   useCancellationShownExpired,
 } from './cancellation';
 // T041: the request, its control and its words, and the panel each role's session screen places
-// in its slot.
+// in its slot. 004:T090: the request is the move request: its switch, its times, and the make-up
+// list it shares with the student's remedy.
 export {
   cancellationAnswerShown,
   cancellationRefusal,
   cancellationRequestShown,
+  declinedByKey,
+  moveTimeTaken,
   type RequestableSession,
   type RequestCancellation,
   type SettledRequestKey,
@@ -22,6 +25,14 @@ export {
   useRequestCancellation,
 } from './cancellation-request';
 export { CancellationPanel } from './components/CancellationPanel';
+export { MakeupOptionPicker } from './components/MakeupOptionPicker';
+export { isPickable, makeupOptionId } from './makeup-option';
+export {
+  moveOptionsQueryKey,
+  type MoveTime,
+  useMoveOptions,
+  useMoveRequestOn,
+} from './move-request';
 export { participantReasonOf, reasonTooLong } from './reason';
 // T042: the dispute's control, its raise and its words, and its panel; the reason form the
 // student's complaint shares.

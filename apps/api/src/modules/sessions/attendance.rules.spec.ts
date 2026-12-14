@@ -7,6 +7,7 @@
 import { addSeconds, measureSeconds } from '@ijazah/time';
 import { describe, expect, it } from 'vitest';
 
+import { SETTINGS_REGISTRY } from '../../platform/settings/registry.js';
 import {
   type AttendanceEvent,
   type AttendanceSettings,
@@ -476,5 +477,47 @@ describe('connectedIntervals: the telemetry’s intervals (T033)', () => {
     expect(measureSeconds(together)).toBe(
       evaluateAttendance(events, window(), SETTINGS).simultaneousSeconds,
     );
+  });
+});
+
+// 004:T092 (SRS DEC-144; FR-431 as amended): under the registry's default early-join lead, 2 minutes,
+// a session joined early is evaluated as it was under 15: the time from the lead counts toward
+// joining, never toward the simultaneous time, and a whole session joined 2 minutes early is done.
+describe('evaluateAttendance at the default early-join lead (004:T092)', () => {
+  const lead = SETTINGS_REGISTRY['early_join_lead_minutes']?.default as number;
+  const atDefault: AttendanceSettings = { ...SETTINGS, earlyJoinLeadMinutes: lead };
+
+  it('reads the lead of 2 minutes', () => {
+    expect(lead).toBe(2);
+  });
+
+  it('a session both joined 2 minutes early and kept to its end: done, as under 15', () => {
+    const early = [
+      ...connection(TEACHER, 't1', -120, LENGTH),
+      ...connection(STUDENT, 's1', -120, LENGTH),
+    ];
+    const expected = {
+      outcome: 'done',
+      simultaneousSeconds: LENGTH,
+      teacherJoined: true,
+      studentJoined: true,
+    };
+    expect(evaluateAttendance(early, window(), atDefault)).toEqual(expected);
+    expect(evaluateAttendance(early, window(), SETTINGS)).toEqual(expected);
+  });
+
+  it('a minute connected inside the 2 minutes before the start joins, and counts nothing together', () => {
+    const early = [
+      ...connection(TEACHER, 't1', -120, -60),
+      ...connection(STUDENT, 's1', -120, -60),
+    ];
+    const expected = {
+      outcome: 'under_threshold',
+      simultaneousSeconds: 0,
+      teacherJoined: true,
+      studentJoined: true,
+    };
+    expect(evaluateAttendance(early, window(), atDefault)).toEqual(expected);
+    expect(evaluateAttendance(early, window(), SETTINGS)).toEqual(expected);
   });
 });

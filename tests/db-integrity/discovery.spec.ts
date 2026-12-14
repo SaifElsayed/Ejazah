@@ -138,6 +138,7 @@ async function teacher(tx: Transaction, values: TeacherValues): Promise<string> 
   });
   await tx.teacherProfile.create({
     data: {
+      chosenTracks: ['recitation', 'ijazah_track'],
       userId: id,
       bio: values.bio ?? 'نبذة',
       qualificationSummary: 'إجازة',
@@ -278,7 +279,9 @@ async function allPages(
 const idsOf = (page: DiscoveryBrowseOutput) => page.cards.map(({ teacherId }) => teacherId);
 
 describe('discovery.browse: the cards (T025, FR-335)', () => {
-  it('carries the subjects, the tracks of active packages, the bio excerpt, the rating, the count and the lowest per session', async () => {
+  // 003:T135 (rule d): no subject on the card; the tracks it is listed on (مسار الإجازة with an
+  // approved ijazah) and the riwayat of the list (none linked here).
+  it('carries the listed tracks and riwayat, no subject, the bio excerpt, the rating, the count and the lowest per session', async () => {
     await inRollback(async (tx) => {
       const [quran, tajweed] = [await subject(tx), await subject(tx)];
       const bio = 'أدرّس حفظ القرآن\nوأجيز بالسند المتصل';
@@ -296,6 +299,7 @@ describe('discovery.browse: the cards (T025, FR-335)', () => {
       await offer(tx, id, quran, { track: 'recitation', sessionCount: 4, price: 100_000 });
       await offer(tx, id, quran, { track: 'recitation', sessionCount: 4, price: 120_000 });
       await offer(tx, id, quran, { sessionCount: 10, price: 10_000, isActive: false });
+      await credential(tx, id, tajweed, 'حفص');
 
       const { cards } = await catalog.browse(tx, requesterOf('female'), { subjectId: quran.id });
 
@@ -304,8 +308,9 @@ describe('discovery.browse: the cards (T025, FR-335)', () => {
       expect(card).toEqual({
         teacherId: id,
         displayName: 'فاطمة',
-        subjects: [quran, tajweed],
+        subjects: [],
         tracks: ['recitation', 'ijazah_track'],
+        riwayat: [],
         bioExcerpt: 'أدرّس حفظ القرآن',
         rating: 4.5,
         reviewCount: 12,
@@ -431,17 +436,20 @@ describe('discovery.browse: the tabs (T025, FR-332, R-GENDER-3, PR #109 follow-u
 });
 
 describe('discovery.browse: the filters (T025, FR-334)', () => {
-  it('narrows by track, the package of the subject carrying it', async () => {
+  // 003:T135 (rule d; Q-A2 (a)): مسار الحفظ for a teacher who chose it (every profile here chose
+  // both), مسار الإجازة for one holding an approved ijazah, each with an active package of the track.
+  it('narrows by track: مسار الحفظ chosen, مسار الإجازة with an approved ijazah', async () => {
     await inRollback(async (tx) => {
-      const [quran, tajweed] = [await subject(tx), await subject(tx)];
+      const quran = await subject(tx);
       const recites = await teacher(tx, { gender: 'male' });
       const grants = await teacher(tx, { gender: 'male' });
-      const elsewhere = await teacher(tx, { gender: 'male' });
+      const unapproved = await teacher(tx, { gender: 'male' });
       await offer(tx, recites, quran, { track: 'recitation' });
       await offer(tx, grants, quran, { track: 'ijazah_track' });
-      // The ijazah track in another subject only: not a quran ijazah-track teacher.
-      await offer(tx, elsewhere, quran, { track: 'recitation' });
-      await offer(tx, elsewhere, tajweed, { track: 'ijazah_track' });
+      await credential(tx, grants, quran, 'حفص');
+      await offer(tx, unapproved, quran, { track: 'ijazah_track' });
+      await credential(tx, unapproved, quran, 'ورش', 'rejected');
+      await credential(tx, unapproved, quran, 'ورش', 'pending');
 
       const ijazah = await catalog.browse(tx, requesterOf('male'), {
         subjectId: quran.id,
@@ -453,7 +461,7 @@ describe('discovery.browse: the filters (T025, FR-334)', () => {
       });
 
       expect(idsOf(ijazah)).toEqual([grants]);
-      expect(new Set(idsOf(recitation))).toEqual(new Set([recites, elsewhere]));
+      expect(idsOf(recitation)).toEqual([recites]);
     });
   });
 
@@ -562,6 +570,7 @@ describe('discovery.filters: the riwaya values (T025, FR-334, R-204)', () => {
       await offer(tx, id, quran);
       expect(await catalog.filters(tx, requesterOf('male'), { subjectId: quran.id })).toEqual({
         riwayas: [],
+        riwayat: [],
       });
     });
   });
@@ -605,73 +614,34 @@ describe('discovery.browse: the name search (T025, FR-333, R-203)', () => {
   });
 });
 
-// T070: FR-333's "match by subject". A subject matches when its Arabic or its English name, folded
-// by the same `ijazah_fold`, begins with the folded query; a teacher matches by a name with the
-// prefix or by an active package in a matched subject, and only then through the predicate. Every
-// name carries a tag of its own, so what other specs commit never answers these searches.
-describe('discovery.browse: the search by subject (T070, FR-333, R-203)', () => {
+// T070 (FR-333, R-203) searched a subject's name too; 003:T135 removed it (rule d below).
+describe('discovery.browse: the search by subject, gone (T070; 003:T135, FR-333 as amended)', () => {
+  // 003:T135 (rule d; SRS DEC-131): a query matches the display name only; T070's search by a
+  // subject's name is removed, so every spelling of a subject's name finds no one.
   const tagged = () => randomUUID().slice(0, 8);
   const pick = (page: DiscoveryBrowseOutput) =>
     page.cards.map(({ teacherId, match }) => ({ teacherId, match }));
 
-  it('finds the teachers of a subject whose folded name begins with the query, in Arabic or in English, and marks no name', async () => {
+  it('finds no teacher by a subject’s name, folded or not, in Arabic or in English, in its tab or not', async () => {
     await inRollback(async (tx) => {
       const tag = tagged();
       const rules = await namedSubject(tx, `أَحكامُ التجويـد ${tag}`, `Tajweed rules ${tag}`);
-      const elsewhere = await subject(tx);
-      const salem = await teacher(tx, { gender: 'male', displayName: 'سالم', reviewCount: 2 });
-      const yusuf = await teacher(tx, { gender: 'male', displayName: 'يوسف', reviewCount: 1 });
-      const zaid = await teacher(tx, { gender: 'male', displayName: 'زيد' });
+      const salem = await teacher(tx, { gender: 'male', displayName: 'سالم' });
       await offer(tx, salem, rules);
-      await offer(tx, yusuf, rules, { track: 'ijazah_track' });
-      await offer(tx, zaid, elsewhere);
       const search = (input: DiscoveryBrowseInput) =>
         catalog.browse(tx, requesterOf('male'), input);
-      const both = [
-        { teacherId: salem, match: undefined },
-        { teacherId: yusuf, match: undefined },
-      ];
-
-      for (const query of [
-        `احكام التجويد ${tag}`,
-        `أحكام التجويد ${tag}`,
-        `اَحْكامُ التجويـد ${tag}`,
-        `TAJWEED RULES ${tag}`,
-        `tajweed rules ${tag}`,
-      ]) {
-        expect(pick(await search({ query })), query).toEqual(both);
+      for (const query of [`احكام التجويد ${tag}`, `TAJWEED RULES ${tag}`]) {
+        expect(pick(await search({ query })), query).toEqual([]);
       }
-      // A short prefix inside the subject's own tab; a part of the name that does not begin it
-      // matches nothing (a prefix, as the name's).
-      expect(pick(await search({ subjectId: rules.id, query: 'احكام' }))).toEqual(both);
-      expect(pick(await search({ subjectId: rules.id, query: 'التجويد' }))).toEqual([]);
-      // The track narrows the subject's teachers as it narrows any browse.
-      expect(pick(await search({ query: `tajweed rules ${tag}`, track: 'ijazah_track' }))).toEqual([
-        { teacherId: yusuf, match: undefined },
+      expect(pick(await search({ subjectId: rules.id, query: 'احكام' }))).toEqual([]);
+      // The name still finds him, inside the subject's tab.
+      expect(pick(await search({ subjectId: rules.id, query: 'سال' }))).toEqual([
+        { teacherId: salem, match: { length: 3 } },
       ]);
     });
   });
 
-  it('drops the article «ال» from the subject and the query: «تجويد», «التجويد» and «تج» find «التجويد», the article or «ل» alone no subject', async () => {
-    await inRollback(async (tx) => {
-      const tag = tagged();
-      const tajweed = await namedSubject(tx, `التجويد ${tag}`, `Tajweed ${tag}`);
-      const salem = await teacher(tx, { gender: 'male', displayName: 'سالم' });
-      await offer(tx, salem, tajweed);
-      const inTab = (query: string) =>
-        catalog.browse(tx, requesterOf('male'), { subjectId: tajweed.id, query });
-      // Inside the subject's own tab, so the database's other subjects and teachers stay out.
-      for (const query of ['تجويد', 'التجويد', 'تج', 'تَجْويد']) {
-        expect(pick(await inTab(query)), query).toEqual([{ teacherId: salem, match: undefined }]);
-      }
-      // The owner's decision of 2026-11-02: a lone «ل», or the article alone, matches no subject.
-      for (const query of ['ل', 'ال']) {
-        expect(pick(await inTab(query)), query).toEqual([]);
-      }
-    });
-  });
-
-  it('a mixed search: a teacher whose name has the prefix or who teaches a subject that begins with it, the name marked', async () => {
+  it('a mixed search finds the name’s teacher alone, the name marked', async () => {
     await inRollback(async (tx) => {
       const tag = `zq${tagged()}`;
       const named = await subject(tx);
@@ -682,57 +652,18 @@ describe('discovery.browse: the search by subject (T070, FR-333, R-203)', () => 
         reviewCount: 2,
       });
       const bySubject = await teacher(tx, { gender: 'female', displayName: 'هدى', reviewCount: 1 });
-      const neither = await teacher(tx, { gender: 'female', displayName: `Maryam ${tag}` });
       await offer(tx, byName, named);
       await offer(tx, bySubject, studies);
-      await offer(tx, neither, named);
 
       const { cards } = await catalog.browse(tx, requesterOf('female'), { query: tag });
       expect(cards.map(({ teacherId, match }) => ({ teacherId, match }))).toEqual([
         { teacherId: byName, match: { length: tag.length } },
-        { teacherId: bySubject, match: undefined },
       ]);
     });
   });
 
-  it('pages a search by subject through the cursor at every page size, each card once, in R-204’s order', async () => {
-    await inRollback(async (tx) => {
-      const tag = `zq${tagged()}`;
-      const studies = await namedSubject(tx, `مادة ${tag}`, `${tag} studies`);
-      const named = await subject(tx);
-      const rows = [
-        { name: 'ب', rating: '4.00', count: 2 },
-        { name: 'ب', rating: '4.00', count: 2 },
-        { name: 'ا', rating: '5.00', count: 1 },
-        { name: 'ج', rating: null, count: 0 },
-        { name: `${tag} ي`, rating: '4.00', count: 2 },
-        { name: `${tag} ا`, rating: null, count: 0 },
-      ];
-      for (const row of rows) {
-        const id = await teacher(tx, {
-          gender: 'male',
-          displayName: row.name,
-          averageRating: row.rating,
-          reviewCount: row.count,
-        });
-        await offer(tx, id, row.name.startsWith(tag) ? named : studies);
-      }
-      const whole = await catalogWithPageSize(rows.length + 1).browse(tx, requesterOf('male'), {
-        query: tag,
-      });
-      expect(whole.cards).toHaveLength(rows.length);
-      for (let size = 1; size <= rows.length; size += 1) {
-        const pages = await allPages(tx, catalogWithPageSize(size), requesterOf('male'), {
-          query: tag,
-        });
-        expect(pages.flatMap(idsOf), `page size ${size}`).toEqual(idsOf(whole));
-        expect(pages.at(-1)?.nextCursor, `page size ${size}`).toBeUndefined();
-      }
-    });
-  });
-
   for (const { name, own } of DIRECTIONS) {
-    it(`never answers a hidden teacher of a matched subject, for ${name}`, async () => {
+    it(`never answers a teacher, shown or hidden, by a subject's name, for ${name}`, async () => {
       await inRollback(async (tx) => {
         const tag = tagged();
         const rules = await namedSubject(tx, `أحكام ${tag}`, `Rules ${tag}`);
@@ -742,26 +673,18 @@ describe('discovery.browse: the search by subject (T070, FR-333, R-203)', () => 
         for (const values of [
           { gender: otherOf(own) },
           { gender: own, verificationStatus: 'pending' as const },
-          { gender: own, verificationStatus: 'rejected' as const },
           { gender: own, payoutVerified: false },
-          { gender: own, deleted: true },
-          { gender: own, accountStatus: 'suspended' as const },
           { gender: own, accountStatus: 'banned' as const },
         ]) {
           const id = await teacher(tx, { ...values, displayName: 'بلال' });
           await offer(tx, id, rules);
           hidden.push(id);
         }
-
-        const answers = await Promise.all(
-          [`احكام ${tag}`, `RULES ${tag}`].map((query) =>
-            allPages(tx, catalog, requesterOf(own), { query }),
-          ),
-        );
-        for (const pages of answers) {
-          expect(pages.flatMap(idsOf)).toEqual([shown]);
+        for (const query of [`احكام ${tag}`, `RULES ${tag}`]) {
+          const pages = await allPages(tx, catalog, requesterOf(own), { query });
+          expect(pages.flatMap(idsOf), query).toEqual([]);
           const serialized = JSON.stringify(pages);
-          for (const id of hidden) expect(serialized).not.toContain(id);
+          for (const id of [shown, ...hidden]) expect(serialized).not.toContain(id);
         }
         const tab = await catalog.browse(tx, requesterOf(own), {});
         expect(tab.tabs?.find(({ subjectId }) => subjectId === rules.id)?.count).toBe(1);

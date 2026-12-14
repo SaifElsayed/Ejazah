@@ -292,6 +292,7 @@ describe('the fraud ban over the real tables (FR-617, FR-GENDER-6)', () => {
     const applicant = made.studentId;
     await database.teacherProfile.create({
       data: {
+        chosenTracks: ['recitation', 'ijazah_track'],
         userId: applicant,
         bio: '',
         qualificationSummary: 'متقدم',

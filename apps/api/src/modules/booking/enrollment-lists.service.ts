@@ -94,21 +94,34 @@ import type {
   EnrollmentProgramme,
   EnrollmentsGetInput,
   EnrollmentsGetOutput,
+  EnrollmentsHomeOutput,
   EnrollmentsListInput,
   EnrollmentsListOutput,
   EnrollmentTerms,
   ListedPartyName,
   ListedSession,
+  RiwayaSummary,
   StudentEnrollmentItem,
+  StudentHomeRow,
+  StudentHomeSession,
   SubjectSummary,
   TeacherStudentItem,
   TeacherStudentsGetInput,
   TeacherStudentsGetOutput,
   TeacherStudentsListInput,
   TeacherStudentsListOutput,
+  TeacherHomeRow,
   TeacherTodayOutput,
+  TeacherTodaySession,
 } from '@ijazah/contracts';
-import { endOfLocalDay, localDateIn, startOfLocalDay } from '@ijazah/time';
+import { HOME_NEXT_SESSIONS, TODAY_NEXT_SESSIONS } from '@ijazah/contracts';
+import {
+  addMinutes,
+  endOfLocalDay,
+  localDateIn,
+  resolveLocalDateTime,
+  startOfLocalDay,
+} from '@ijazah/time';
 import { z } from 'zod';
 
 import { clockTimestamp } from '../../platform/db/db-clock.js';
@@ -118,7 +131,7 @@ import { transactionsOver } from '../../platform/db/transaction.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import { programmePayReminderHours } from '../../platform/settings/registry.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
-import { subjectSummariesOf } from '../catalog/index.js';
+import { packageRiwayasOf, subjectSummariesOf } from '../catalog/index.js';
 import { accountTimezone, displayNamesOf } from '../identity/index.js';
 import {
   compensationCasesAmong,
@@ -126,16 +139,19 @@ import {
   openComplaintOf,
 } from '../moderation/index.js';
 import {
+  cancellationStore,
   type ClosingKind,
   closingOf,
   type DaySession,
   type EnrollmentSessionRow,
   isDisputed,
   latestEndCaseOf,
+  moveRequestLapsesAt,
   notHeldAgreedOf,
   pendingCancellationsAmong,
   postponementsAmong,
   remedyStatusesAmong,
+  remedyViewRowOf,
   restorableUntil,
   sessionConsumed,
   sessionProgress,
@@ -150,17 +166,30 @@ import {
   activeEnrollmentsOfTeacher,
   endedEnrollmentPage,
   endedStudentIdsOf,
+  type HomeProgrammeRow,
+  homeProgrammesAmong,
   type ListedEnrollmentRow,
   listedEnrollmentOf,
   type ListedProgrammeRow,
   type ListParty,
+  openTimeRequestsAmong,
+  type OpenTimeRequestRow,
   programmesAmong,
   teacherEnrollmentsAmong,
 } from './enrollment-lists.repository.js';
-import { PROGRAMME_PAY_REMINDER_HOURS_SETTING, payReminderFromOf } from './programmes.service.js';
+import {
+  monthPaymentDueOf,
+  PROGRAMME_PAY_REMINDER_HOURS_SETTING,
+  PROGRAMME_RENEW_EARLY_DAYS_SETTING,
+  type ProgrammeReadPayments,
+  type ProgrammeReadStore,
+  payReminderFromOf,
+} from './programmes.service.js';
 
 export type {
+  HomeProgrammeRow,
   ListedEnrollmentRow,
+  OpenTimeRequestRow,
   ListedProgrammeRow,
   ListParty,
 } from './enrollment-lists.repository.js';
@@ -172,6 +201,27 @@ export type {
 export const LIST_PAGE_SIZE_SETTING = 'discovery_page_size';
 
 const positiveWhole = z.int().positive();
+
+/**
+ * 003:T137, T139: the minutes a session's join period opens before its start, the setting
+ * `sessions.get`'s `join` reads (`sessions.service.ts`' `EARLY_JOIN_LEAD_SETTING`), so the homes
+ * draw «دخول الحلقة» when the pre-session screen offers it.
+ */
+export const EARLY_JOIN_LEAD_SETTING = 'early_join_lead_minutes';
+
+const wholeMinutes = z.int().nonnegative();
+
+/**
+ * R3 integration (004:T090; SRS DEC-132): the hours a pending move request lapses before the earlier of
+ * its session's time and its new time, the setting sessions' lapse reads (`move-request.ts`'
+ * `MOVE_REQUEST_NOTICE_SETTING`), so «مطلوب منك»'s move row ends when sessions refuses its answer.
+ */
+export const MOVE_REQUEST_NOTICE_SETTING = 'move_request_notice_hours';
+
+const wholeHours = z.int().positive();
+
+/** `programme_renew_early_days`, as `programme.get` reads it (whole days, none or more). */
+const wholeDays = z.int().nonnegative();
 
 /**
  * 005:T006 (the note under T006, Q4 (a)): each enrollment's latest ijazah request among
@@ -186,6 +236,11 @@ export interface EnrollmentIjazahRequests {
 
 /** What the lists read, each through its owner's entry, on the caller's transaction; faked in a spec. */
 export interface EnrollmentListsStore {
+  /** 003:T135: the riwaya of the approved ijazah each package names (catalog's), in one read. */
+  packageRiwayasOf(
+    tx: Transaction,
+    packageIds: readonly string[],
+  ): Promise<ReadonlyMap<string, RiwayaSummary>>;
   activeOfStudent(tx: Transaction, studentUserId: string): Promise<readonly ListedEnrollmentRow[]>;
   activeOfTeacher(tx: Transaction, teacherUserId: string): Promise<readonly ListedEnrollmentRow[]>;
   endedPage(
@@ -264,10 +319,53 @@ export interface EnrollmentListsStore {
     tx: Transaction,
     enrollmentIds: readonly string[],
   ): Promise<ReadonlyMap<string, EnrollmentProgramme>>;
+  /** 003:T137, T139 (FR-415): of `enrollmentIds`, each programme's state, deadlines and assessment. */
+  homeProgrammesOf(
+    tx: Transaction,
+    enrollmentIds: readonly string[],
+  ): Promise<ReadonlyMap<string, HomeProgrammeRow>>;
+  /** 003:T137, T139 (FR-415): the open weekly-time changes `sentBy` sent on `enrollmentIds`. */
+  openTimeRequestsOf(
+    tx: Transaction,
+    enrollmentIds: readonly string[],
+    sentBy: 'student' | 'teacher',
+  ): Promise<readonly OpenTimeRequestRow[]>;
+  /**
+   * 003:T137, T139 (FR-415): of `sessionIds` (each with a request pending), who asked to move it and,
+   * once chosen, its new time (004:T090), through sessions' entry (`cancellationStore`).
+   */
+  pendingRequestsOf(
+    tx: Transaction,
+    sessionIds: readonly string[],
+  ): Promise<ReadonlyMap<string, PendingMoveRequest>>;
+  /**
+   * 003:T137 (FR-415): of `sessionIds` (each with a remedy to pick), when the choice closes,
+   * through sessions' entry (`remedyViewRowOf`).
+   */
+  remedyDeadlinesOf(
+    tx: Transaction,
+    sessionIds: readonly string[],
+  ): Promise<ReadonlyMap<string, Date>>;
+  /**
+   * R3 integration (003:T137, Q-D1 (a)): of `enrollmentIds` (running programmes), each month the
+   * student may pay by hand now, by its due point (programmes' `monthPaymentDueOf`); composed by
+   * `createEnrollmentListServices` (`monthPaymentsOver`).
+   */
+  monthPaymentsOf(
+    tx: Transaction,
+    enrollmentIds: readonly string[],
+  ): Promise<ReadonlyMap<string, Date>>;
+}
+
+/** A pending move request as the homes read it: who asked, and its new time once one is chosen. */
+export interface PendingMoveRequest {
+  readonly requestedByUserId: string;
+  /** 004:T090: the new time's instant and zone; null on the teacher's request until accepted. */
+  readonly requested: { readonly startsAt: Date; readonly timezone: string } | null;
 }
 
 /** The entries `createEnrollmentListServices` joins over its own bindings and settings. */
-type JoinedEntries = 'ijazahRequestsOf' | 'programmesOf';
+type JoinedEntries = 'ijazahRequestsOf' | 'programmesOf' | 'monthPaymentsOf';
 
 /**
  * The store over booking's own queries and the owners' entries (R-API-6); the ijazah requests are
@@ -285,6 +383,7 @@ export const enrollmentListsStore: Omit<EnrollmentListsStore, JoinedEntries> = {
   teacherDay: teacherSessionsBetween,
   namesOf: displayNamesOf,
   subjectsOf: subjectSummariesOf,
+  packageRiwayasOf,
   namePrefixMatches: idsWithFoldedNamePrefix,
   timezoneOf: accountTimezone,
   pendingCancellationsOf: pendingCancellationsAmong,
@@ -299,6 +398,37 @@ export const enrollmentListsStore: Omit<EnrollmentListsStore, JoinedEntries> = {
     ),
   complaintOpenOf: async (tx, enrollmentId) => (await openComplaintOf(tx, enrollmentId)) !== null,
   casesAmong: compensationCasesAmong,
+  // 003:T137, T139 (FR-415): booking's own rows.
+  homeProgrammesOf: homeProgrammesAmong,
+  openTimeRequestsOf: openTimeRequestsAmong,
+  // 003:T137, T139: sessions' entry, once per session holding a pending request (a few at most:
+  // one pending per session, rule 45, on the caller's own enrollments), read concurrently.
+  pendingRequestsOf: async (tx, sessionIds) => {
+    const found = await Promise.all(
+      sessionIds.map(async (sessionId) => {
+        const requestId = await cancellationStore.pendingRequestOf(tx, sessionId);
+        const request =
+          requestId === null ? null : await cancellationStore.requestById(tx, requestId);
+        if (request === null) return [];
+        const pending: PendingMoveRequest = {
+          requestedByUserId: request.requestedByUserId,
+          requested: requestedTimeOf(request.requested),
+        };
+        return [[sessionId, pending] as const];
+      }),
+    );
+    return new Map(found.flat());
+  },
+  // 003:T137: sessions' entry, once per session whose remedy waits on the student's pick.
+  remedyDeadlinesOf: async (tx, sessionIds) => {
+    const found = await Promise.all(
+      sessionIds.map(async (sessionId) => {
+        const remedy = await remedyViewRowOf(tx, sessionId);
+        return remedy === null ? [] : [[sessionId, remedy.choiceClosesAt] as const];
+      }),
+    );
+    return new Map(found.flat());
+  },
 };
 
 /** 004:T074: the case a teacher's suspension opens on each enrollment it pauses (T071, R-313). */
@@ -410,7 +540,10 @@ function attendedOf(session: EnrollmentSessionRow): Pick<ListedSession, 'attende
 function termsOf(
   row: ListedEnrollmentRow,
   subjects: ReadonlyMap<string, SubjectSummary>,
+  riwayas: ReadonlyMap<string, RiwayaSummary>,
 ): EnrollmentTerms {
+  // 003:T135 (FR-358 as amended): the riwaya of the approved ijazah the package names, when listed.
+  const riwaya = riwayas.get(row.packageId);
   const subject = subjects.get(row.snapshotSubjectId);
   // `enrollments.snapshot_subject_id` is a foreign key to the subject (ERD `enrollments`).
   if (subject === undefined) throw new Error('enrollments: an enrollment without its subject');
@@ -420,6 +553,7 @@ function termsOf(
     sessionCount: row.snapshotSessionCount,
     sessionDurationMinutes:
       row.snapshotDurationMinutes as EnrollmentTerms['sessionDurationMinutes'],
+    ...(riwaya === undefined ? {} : { riwaya }),
   };
 }
 
@@ -465,6 +599,8 @@ interface ItemContext {
   readonly paused: ReadonlySet<string>;
   /** 006:T019, T020: the programmes' markers, absent for an enrollment that is no programme. */
   readonly programmes: ReadonlyMap<string, EnrollmentProgramme>;
+  /** 003:T135: the riwaya of the approved ijazah each package names, by package. */
+  readonly riwayas: ReadonlyMap<string, RiwayaSummary>;
 }
 
 async function contextOf(
@@ -476,7 +612,7 @@ async function contextOf(
   windowDays: WindowDays,
 ): Promise<ItemContext> {
   const enrollmentIds = rows.map(({ id }) => id);
-  const [sessions, names, subjects, paused, programmes, agreed] = await Promise.all([
+  const [sessions, names, subjects, paused, programmes, agreed, riwayas] = await Promise.all([
     store.sessionsOf(tx, enrollmentIds),
     store.namesOf(tx, [...new Set(rows.map(otherParty))]),
     store.subjectsOf(tx, [...new Set(rows.map(({ snapshotSubjectId }) => snapshotSubjectId))]),
@@ -485,6 +621,8 @@ async function contextOf(
     store.programmesOf(tx, enrollmentIds),
     // 006:T029 (Q-p9 (a)): one read for every enrollment answered.
     store.notHeldAgreedAmong(tx, enrollmentIds),
+    // 003:T135: one read for every package answered.
+    store.packageRiwayasOf(tx, [...new Set(rows.map(({ packageId }) => packageId))]),
   ]);
   const sessionIds = [...sessions.values()].flatMap((rows) => rows.map(({ id }) => id));
   const [pending, remedies, postponements] = await Promise.all([
@@ -503,6 +641,7 @@ async function contextOf(
     now,
     paused,
     programmes,
+    riwayas,
   };
 }
 
@@ -516,7 +655,7 @@ function coreOf(row: ListedEnrollmentRow, context: ItemContext): ItemCore {
   const programme = context.programmes.get(row.id);
   return {
     enrollmentId: row.id,
-    summary: termsOf(row, context.subjects),
+    summary: termsOf(row, context.subjects, context.riwayas),
     status: row.status,
     ...(paused || progress.next === undefined
       ? {}
@@ -792,7 +931,7 @@ export async function teacherTodayOf(
     ...new Set(day.map(({ enrollmentId }) => enrollmentId)),
   ]);
   const byId = new Map(rows.map((row) => [row.id, row]));
-  const [names, subjects, pending, remedies, paused] = await Promise.all([
+  const [names, subjects, pending, remedies, paused, riwayas] = await Promise.all([
     store.namesOf(tx, [...new Set(rows.map(ofStudent))]),
     store.subjectsOf(tx, [...new Set(rows.map(({ snapshotSubjectId }) => snapshotSubjectId))]),
     store.pendingCancellationsOf(
@@ -805,6 +944,8 @@ export async function teacherTodayOf(
       day.map(({ id }) => id),
     ),
     pausedAmong(tx, store, rows, now, windowDays),
+    // 003:T135: one read for the day's packages.
+    store.packageRiwayasOf(tx, [...new Set(rows.map(({ packageId }) => packageId))]),
   ]);
   // 003:T112: each day's session's postponement.
   const postponements = await store.postponementsOf(
@@ -828,7 +969,7 @@ export async function teacherTodayOf(
           ...listedSessionOf(session, pending, remedies, postponements, agreed),
           enrollmentId: row.id,
           student: studentOf(names, row.studentUserId),
-          summary: termsOf(row, subjects),
+          summary: termsOf(row, subjects, riwayas),
         },
       ];
     }),
@@ -870,8 +1011,479 @@ export function programmeMarkersOver(
   };
 }
 
+// ---------------------------------------------------------------------------------------------
+// 003:T137 (SRS DEC-134; FR-390, FR-415, FR-416): the student's home, over the same reads as the
+// active tab (`contextOf`), so the hero, the next sessions and the rows agree with the lists.
+
+/**
+ * R3 integration (003:T137, Q-D1 (a), the owner's word): the home's months to pay by hand, programmes'
+ * own rule (`monthPaymentDueOf`, `programme.get`'s `renewOpen`) over the programmes' payments reads
+ * `main.ts` hands booking (`programmeReads`), `programme_renew_early_days` read once when one is
+ * asked; none read, and none answered, where those reads are unbound or no programme runs. One
+ * enrollment at a time on the caller's transaction: a student runs a few programmes at most.
+ */
+export function monthPaymentsOver(
+  payments: ProgrammeReadPayments | undefined,
+  settings: SettingsReader,
+  store?: ProgrammeReadStore,
+): EnrollmentListsStore['monthPaymentsOf'] {
+  return async (tx, enrollmentIds) => {
+    if (payments === undefined || enrollmentIds.length === 0) return new Map();
+    const earlyDays = await settings.read(PROGRAMME_RENEW_EARLY_DAYS_SETTING, wholeDays);
+    const due = new Map<string, Date>();
+    for (const enrollmentId of enrollmentIds) {
+      const at = await monthPaymentDueOf(tx, enrollmentId, {
+        payments,
+        earlyDays,
+        ...(store === undefined ? {} : { store }),
+      });
+      if (at !== null) due.set(enrollmentId, at);
+    }
+    return due;
+  };
+}
+
+/**
+ * The home's instant, `early_join_lead_minutes` and `move_request_notice_hours`, read before the
+ * transaction.
+ */
+export interface HomeClock {
+  readonly now: Date;
+  readonly joinLeadMinutes: number;
+  /** R3 integration (004:T090): the move request's lapse before the earlier of its two times. */
+  readonly moveNoticeHours: number;
+}
+
+/**
+ * A requested time's instant and zone, resolved by `packages/time` (R-TIME-2) as sessions' own
+ * `requestedStartOf` resolves it; null for none.
+ */
+function requestedTimeOf(
+  requested: { readonly localDate: string; readonly startTimeLocal: string; readonly timezone: string } | null,
+): PendingMoveRequest['requested'] {
+  if (requested === null) return null;
+  const { localDate, startTimeLocal, timezone } = requested;
+  return {
+    startsAt: new Date(
+      resolveLocalDateTime({ localDate, localTime: startTimeLocal, timezone }).startsAt,
+    ),
+    timezone,
+  };
+}
+
+/**
+ * When the other party's move request stops waiting on an answer: sessions' own lapse (004:T090,
+ * `moveRequestLapsesAt`), `move_request_notice_hours` before the earlier of the session's time and
+ * the new time, the instant sessions refuses its answer `CANCELLATION_EXPIRED`.
+ */
+function moveAnswerBy(
+  session: EnrollmentSessionRow,
+  request: PendingMoveRequest,
+  clock: HomeClock,
+): Date {
+  return moveRequestLapsesAt(
+    session.startsAt,
+    request.requested?.startsAt ?? null,
+    clock.moveNoticeHours,
+  );
+}
+
+/** A session still ahead: scheduled and not yet ended, `sessionProgress`'s own rule. */
+const isAhead = (session: EnrollmentSessionRow, now: Date): boolean =>
+  session.status === 'scheduled' && session.endsAt.getTime() > now.getTime();
+
+/** The remedy statuses that wait on the student's pick (FR-MAKEUP: awaiting a choice or a proposal). */
+const PICKED_BY_STUDENT: ReadonlySet<string> = new Set(['awaiting_choice', 'proposed']);
+
+/** The rows that are a payment, shown first (FR-415). */
+const PAYMENTS: ReadonlySet<StudentHomeRow['kind']> = new Set([
+  'pay_month',
+  'pay_offer',
+  'pay_renewal',
+]);
+
+/** The programme states a month is paid in (R-507): running, or paused. */
+const RUNNING: ReadonlySet<string> = new Set(['active', 'paused']);
+
+/** A payment first, then the nearest deadline; ties by enrollment and kind, so the order is stable. */
+function byPaymentThenDeadline(a: StudentHomeRow, b: StudentHomeRow): number {
+  const paymentFirst = Number(PAYMENTS.has(b.kind)) - Number(PAYMENTS.has(a.kind));
+  return (
+    paymentFirst ||
+    a.dueAt.localeCompare(b.dueAt) ||
+    a.enrollmentId.localeCompare(b.enrollmentId) ||
+    a.kind.localeCompare(b.kind)
+  );
+}
+
+/**
+ * The programme's payment row, if one waits: `offered` with its window open. A renewal by renewals'
+ * own rule (`renewals.repository.ts`' `openProgramme`: no assessment, recitation); the rest after
+ * the assessment otherwise.
+ */
+function paymentKindOf(
+  programme: HomeProgrammeRow | undefined,
+  row: ListedEnrollmentRow,
+  now: Date,
+): { kind: StudentHomeRow['kind']; dueAt: Date } | undefined {
+  if (programme?.state !== 'offered' || programme.payByAt === null) return undefined;
+  if (programme.payByAt.getTime() <= now.getTime()) return undefined;
+  const renewal = programme.assessmentKind === 'none' && row.snapshotTrack === 'recitation';
+  return { kind: renewal ? 'pay_renewal' : 'pay_offer', dueAt: programme.payByAt };
+}
+
+/** «مطلوب منك»: every row waiting on the student among `rows` (none paused), in FR-415's order. */
+async function studentRequiredOf(
+  tx: Transaction,
+  store: EnrollmentListsStore,
+  rows: readonly ListedEnrollmentRow[],
+  context: ItemContext,
+  clock: HomeClock,
+): Promise<StudentHomeRow[]> {
+  const { now } = context;
+  const enrollmentIds = rows.map(({ id }) => id);
+  const sessionsOf = (row: ListedEnrollmentRow) => context.sessions.get(row.id) ?? [];
+  const moved = rows.flatMap((row) => sessionsOf(row).filter(({ id }) => context.pending.has(id)));
+  const owed = rows.flatMap((row) =>
+    sessionsOf(row).filter(({ id }) => PICKED_BY_STUDENT.has(context.remedies.get(id) ?? '')),
+  );
+  const [programmes, timeRequests, requesters, choices] = await Promise.all([
+    store.homeProgrammesOf(tx, enrollmentIds),
+    store.openTimeRequestsOf(tx, enrollmentIds, 'teacher'),
+    store.pendingRequestsOf(
+      tx,
+      moved.map(({ id }) => id),
+    ),
+    store.remedyDeadlinesOf(
+      tx,
+      owed.map(({ id }) => id),
+    ),
+  ]);
+  // R3 integration (Q-D1 (a)): the month to pay by hand, of the programmes that run, in this read.
+  const months = await store.monthPaymentsOf(
+    tx,
+    enrollmentIds.filter((id) => RUNNING.has(programmes.get(id)?.state ?? '')),
+  );
+  const listed = (session: EnrollmentSessionRow) =>
+    listedSessionOf(
+      session,
+      context.pending,
+      context.remedies,
+      context.postponements,
+      context.agreed,
+    );
+  const rowOf = (
+    row: ListedEnrollmentRow,
+    kind: StudentHomeRow['kind'],
+    dueAt: Date,
+    session?: EnrollmentSessionRow,
+  ): StudentHomeRow[] =>
+    dueAt.getTime() <= now.getTime()
+      ? []
+      : [
+          {
+            kind,
+            enrollmentId: row.id,
+            teacher: {
+              teacherId: row.teacherUserId,
+              ...partyNameOf(context.names, row.teacherUserId),
+            },
+            summary: termsOf(row, context.subjects, context.riwayas),
+            ...(session === undefined ? {} : { session: listed(session) }),
+            dueAt: dueAt.toISOString(),
+          },
+        ];
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return rows
+    .flatMap((row) => {
+      const payment = paymentKindOf(programmes.get(row.id), row, now);
+      const month = months.get(row.id);
+      return [
+        ...(month === undefined ? [] : rowOf(row, 'pay_month', month)),
+        ...(payment === undefined ? [] : rowOf(row, payment.kind, payment.dueAt)),
+        // The teacher's move request, until it lapses (004:T090); the student's own waits on the
+        // teacher, not on them.
+        ...sessionsOf(row).flatMap((session) => {
+          const request = requesters.get(session.id);
+          return request?.requestedByUserId === row.teacherUserId
+            ? rowOf(row, 'answer_move', moveAnswerBy(session, request, clock), session)
+            : [];
+        }),
+        ...sessionsOf(row).flatMap((session) => {
+          const closes = choices.get(session.id);
+          return closes === undefined ? [] : rowOf(row, 'pick_makeup', closes, session);
+        }),
+      ];
+    })
+    .concat(
+      timeRequests.flatMap(({ enrollmentId, answerDueAt }) => {
+        const row = byId.get(enrollmentId);
+        return row === undefined ? [] : rowOf(row, 'answer_time_change', answerDueAt);
+      }),
+    )
+    .sort(byPaymentThenDeadline);
+}
+
+/** `enrollments.home`: the student's home over their own active enrollments (FR-390, FR-415, FR-416). */
+export async function studentHomeOf(
+  tx: Transaction,
+  store: EnrollmentListsStore,
+  studentUserId: string,
+  clock: HomeClock,
+  windowDays: WindowDays,
+): Promise<EnrollmentsHomeOutput> {
+  const rows = await store.activeOfStudent(tx, studentUserId);
+  if (rows.length === 0) return { enrolled: false, required: [], upcoming: [] };
+  const context = await contextOf(tx, store, rows, ofTeacher, clock.now, windowDays);
+  // 004:T074: a paused enrollment shows nothing (this file's head, «PAUSED»).
+  const live = rows.filter(({ id }) => !context.paused.has(id));
+  const sessionOf = (
+    row: ListedEnrollmentRow,
+    session: EnrollmentSessionRow,
+  ): StudentHomeSession => ({
+    ...listedSessionOf(
+      session,
+      context.pending,
+      context.remedies,
+      context.postponements,
+      context.agreed,
+    ),
+    enrollmentId: row.id,
+    teacher: { teacherId: row.teacherUserId, ...partyNameOf(context.names, row.teacherUserId) },
+    summary: termsOf(row, context.subjects, context.riwayas),
+  });
+  const ahead = live
+    .flatMap((row) =>
+      (context.sessions.get(row.id) ?? [])
+        .filter((session) => isAhead(session, clock.now))
+        .map((session) => ({ row, session })),
+    )
+    .sort(
+      (a, b) =>
+        a.session.startsAt.getTime() - b.session.startsAt.getTime() ||
+        a.session.id.localeCompare(b.session.id),
+    );
+  const [first, ...rest] = ahead;
+  const required = await studentRequiredOf(tx, store, live, context, clock);
+  return {
+    enrolled: true,
+    required,
+    ...(first === undefined
+      ? {}
+      : {
+          hero: {
+            ...sessionOf(first.row, first.session),
+            placed: (context.sessions.get(first.row.id) ?? []).map((one) => ({
+              startsAt: one.startsAt.toISOString(),
+              status: one.status,
+              counts: sessionConsumed(one),
+            })),
+            join: {
+              opensAt: new Date(
+                addMinutes(first.session.startsAt, -clock.joinLeadMinutes),
+              ).toISOString(),
+              closesAt: first.session.endsAt.toISOString(),
+            },
+          },
+        }),
+    upcoming: rest.slice(0, HOME_NEXT_SESSIONS).map(({ row, session }) => sessionOf(row, session)),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// 003:T139 (SRS DEC-134; FR-391, FR-415 as amended and new; the notes items 16, 17, 50ح, 55): the
+// teacher's «اليوم», the day (`teacherTodayOf`) beside the students' tab's reads (`contextOf` over
+// `activeOfTeacher`), so the rows and the next sessions agree with the lists. Nothing of a paused
+// enrollment (004:T074's rule, this file's head).
+
+/** The offer to write, if one waits: the assessment held and the deadline set and not passed. */
+function offerDueOf(programme: HomeProgrammeRow | undefined, now: Date): Date | undefined {
+  if (programme?.state !== 'awaiting_offer' || programme.offerDueAt === null) return undefined;
+  return programme.offerDueAt.getTime() > now.getTime() ? programme.offerDueAt : undefined;
+}
+
+/** The nearest deadline first; ties by enrollment and kind, so the order is stable. */
+function byDeadline(a: TeacherHomeRow, b: TeacherHomeRow): number {
+  return (
+    a.dueAt.localeCompare(b.dueAt) ||
+    a.enrollmentId.localeCompare(b.enrollmentId) ||
+    a.kind.localeCompare(b.kind)
+  );
+}
+
+/** A session as every list answers it, from `context`'s reads. */
+function listedIn(context: ItemContext): (session: EnrollmentSessionRow) => ListedSession {
+  return (session) =>
+    listedSessionOf(
+      session,
+      context.pending,
+      context.remedies,
+      context.postponements,
+      context.agreed,
+    );
+}
+
+/** A session of `row` as the teacher's day answers it: with the enrollment, the student, the package. */
+function teacherSessionOf(
+  row: ListedEnrollmentRow,
+  session: EnrollmentSessionRow,
+  context: ItemContext,
+): TeacherTodaySession {
+  return {
+    ...listedIn(context)(session),
+    enrollmentId: row.id,
+    student: studentOf(context.names, row.studentUserId),
+    summary: termsOf(row, context.subjects, context.riwayas),
+  };
+}
+
+/** «مطلوب منك»: every row waiting on the teacher among `rows` (none paused), the nearest deadline first. */
+async function teacherRequiredOf(
+  tx: Transaction,
+  store: EnrollmentListsStore,
+  rows: readonly ListedEnrollmentRow[],
+  context: ItemContext,
+  clock: HomeClock,
+): Promise<TeacherHomeRow[]> {
+  const { now } = context;
+  const enrollmentIds = rows.map(({ id }) => id);
+  const sessionsOf = (row: ListedEnrollmentRow) => context.sessions.get(row.id) ?? [];
+  const listedOf = listedIn(context);
+  const moved = rows.flatMap((row) => sessionsOf(row).filter(({ id }) => context.pending.has(id)));
+  const [programmes, timeRequests, requesters] = await Promise.all([
+    store.homeProgrammesOf(tx, enrollmentIds),
+    store.openTimeRequestsOf(tx, enrollmentIds, 'student'),
+    store.pendingRequestsOf(
+      tx,
+      moved.map(({ id }) => id),
+    ),
+  ]);
+  const rowOf = (
+    row: ListedEnrollmentRow,
+    kind: TeacherHomeRow['kind'],
+    dueAt: Date,
+    session?: EnrollmentSessionRow,
+    requested?: PendingMoveRequest['requested'],
+  ): TeacherHomeRow[] => {
+    if (dueAt.getTime() <= now.getTime()) return [];
+    return [
+      {
+        kind,
+        enrollmentId: row.id,
+        student: studentOf(context.names, row.studentUserId),
+        summary: termsOf(row, context.subjects, context.riwayas),
+        ...(session === undefined ? {} : { session: listedOf(session) }),
+        // 004:T090: the move request's new time, once the student chose one.
+        ...(requested === undefined || requested === null
+          ? {}
+          : {
+              requested: {
+                startsAt: requested.startsAt.toISOString(),
+                timezone: requested.timezone,
+              },
+            }),
+        dueAt: dueAt.toISOString(),
+      },
+    ];
+  };
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return rows
+    .flatMap((row) => {
+      const offerDue = offerDueOf(programmes.get(row.id), now);
+      return [
+        ...(offerDue === undefined ? [] : rowOf(row, 'write_offer', offerDue)),
+        // The student's move request with its new time, until it lapses (004:T090); the teacher's
+        // own waits on the student, not on them.
+        ...sessionsOf(row).flatMap((session) => {
+          const request = requesters.get(session.id);
+          return request?.requestedByUserId === row.studentUserId
+            ? rowOf(
+                row,
+                'answer_move',
+                moveAnswerBy(session, request, clock),
+                session,
+                request.requested,
+              )
+            : [];
+        }),
+      ];
+    })
+    .concat(
+      timeRequests.flatMap(({ enrollmentId, answerDueAt }) => {
+        const row = byId.get(enrollmentId);
+        return row === undefined ? [] : rowOf(row, 'answer_time_change', answerDueAt);
+      }),
+    )
+    .sort(byDeadline);
+}
+
+/**
+ * `teacher.today`: the day, «مطلوب منك», the hero (the session of the day under way or the nearest,
+ * with its join period from `early_join_lead_minutes`), and on a day with no session the next session
+ * of all the teacher's enrollments and exactly the `TODAY_NEXT_SESSIONS` after it (FR-391, FR-415).
+ */
+export async function teacherHomeOf(
+  tx: Transaction,
+  store: EnrollmentListsStore,
+  teacherUserId: string,
+  clock: HomeClock,
+  windowDays: WindowDays,
+): Promise<TeacherTodayOutput> {
+  const { now } = clock;
+  const [day, rows] = await Promise.all([
+    teacherTodayOf(tx, store, teacherUserId, now, windowDays),
+    store.activeOfTeacher(tx, teacherUserId),
+  ]);
+  const context = await contextOf(tx, store, rows, ofStudent, now, windowDays);
+  const live = rows.filter(({ id }) => !context.paused.has(id));
+  const required = await teacherRequiredOf(tx, store, live, context, clock);
+  if (day.sessions.length > 0) {
+    const hero = day.sessions.find(
+      ({ status, endsAt }) => status === 'scheduled' && Date.parse(endsAt) > now.getTime(),
+    );
+    return {
+      ...day,
+      required,
+      ...(hero === undefined
+        ? {}
+        : {
+            hero: {
+              ...hero,
+              join: {
+                opensAt: new Date(
+                  addMinutes(new Date(hero.startsAt), -clock.joinLeadMinutes),
+                ).toISOString(),
+                closesAt: hero.endsAt,
+              },
+            },
+          }),
+      upcoming: [],
+    };
+  }
+  const [next, ...rest] = live
+    .flatMap((row) =>
+      (context.sessions.get(row.id) ?? [])
+        .filter((session) => isAhead(session, now))
+        .map((session) => ({ row, session })),
+    )
+    .sort(
+      (a, b) =>
+        a.session.startsAt.getTime() - b.session.startsAt.getTime() ||
+        a.session.id.localeCompare(b.session.id),
+    )
+    .map(({ row, session }) => teacherSessionOf(row, session, context));
+  return {
+    ...day,
+    required,
+    ...(next === undefined ? {} : { next }),
+    upcoming: rest.slice(0, TODAY_NEXT_SESSIONS),
+  };
+}
+
 /** The lists' services over the process's client: each call one read transaction (this file's head). */
 export interface EnrollmentListServices {
+  /** 003:T137: `enrollments.home`, the student's home (FR-390, FR-415, FR-416). */
+  home(studentUserId: string): Promise<EnrollmentsHomeOutput>;
   enrollments(studentUserId: string, input: EnrollmentsListInput): Promise<EnrollmentsListOutput>;
   enrollment(studentUserId: string, input: EnrollmentsGetInput): Promise<EnrollmentsGetOutput>;
   students(
@@ -893,6 +1505,7 @@ export function createEnrollmentListServices({
   database,
   settings,
   ijazahRequests,
+  programmeReads,
   clock = clockTimestamp,
   store: entries = enrollmentListsStore,
 }: {
@@ -904,18 +1517,41 @@ export function createEnrollmentListServices({
   readonly clock?: (tx: Transaction) => Promise<Date>;
   /** 006:T019: a spec may stand in the programmes' markers; booking's rows otherwise. */
   readonly store?: Omit<EnrollmentListsStore, JoinedEntries> &
-    Partial<Pick<EnrollmentListsStore, 'programmesOf'>>;
+    Partial<Pick<EnrollmentListsStore, 'programmesOf' | 'monthPaymentsOf'>>;
+  /**
+   * R3 integration (003:T137, Q-D1 (a)): `programme.get`'s payments reads, which `main.ts` hands
+   * booking, for the home's month to pay; none read where unbound.
+   */
+  readonly programmeReads?: ProgrammeReadPayments;
 }): EnrollmentListServices {
   const transactions = transactionsOver(database);
   const store: EnrollmentListsStore = {
     ...entries,
     ijazahRequestsOf: (tx, enrollmentIds) => ijazahRequests.of(tx, enrollmentIds),
     programmesOf: entries.programmesOf ?? programmeMarkersOver(programmesAmong, settings),
+    monthPaymentsOf: entries.monthPaymentsOf ?? monthPaymentsOver(programmeReads, settings),
   };
   const pageSize = () => settings.read(LIST_PAGE_SIZE_SETTING, positiveWhole);
+  // 003:T137, T139: the join period's lead, `sessions.get`'s setting, read before the transaction.
+  const joinLead = () => settings.read(EARLY_JOIN_LEAD_SETTING, wholeMinutes);
+  // R3 integration (004:T090): the move request's lapse, sessions' setting, read before it too.
+  const moveNotice = () => settings.read(MOVE_REQUEST_NOTICE_SETTING, wholeHours);
   // 004:T074: the two restore windows, each read when a held closing needs it (R-MONEY-12).
   const windowDays = windowDaysOf(settings);
   return {
+    home: async (studentUserId) => {
+      const joinLeadMinutes = await joinLead();
+      const moveNoticeHours = await moveNotice();
+      return transactions.run(async (tx) =>
+        studentHomeOf(
+          tx,
+          store,
+          studentUserId,
+          { now: await clock(tx), joinLeadMinutes, moveNoticeHours },
+          windowDays,
+        ),
+      );
+    },
     enrollments: async (studentUserId, input) => {
       const size = await pageSize();
       return transactions.run(async (tx) =>
@@ -950,9 +1586,19 @@ export function createEnrollmentListServices({
       transactions.run(async (tx) =>
         teacherStudentOf(tx, store, teacherUserId, input, await clock(tx), windowDays),
       ),
-    today: (teacherUserId) =>
-      transactions.run(async (tx) =>
-        teacherTodayOf(tx, store, teacherUserId, await clock(tx), windowDays),
-      ),
+    // 003:T139: the day with «مطلوب منك», the hero and the next sessions; the lead read first.
+    today: async (teacherUserId) => {
+      const joinLeadMinutes = await joinLead();
+      const moveNoticeHours = await moveNotice();
+      return transactions.run(async (tx) =>
+        teacherHomeOf(
+          tx,
+          store,
+          teacherUserId,
+          { now: await clock(tx), joinLeadMinutes, moveNoticeHours },
+          windowDays,
+        ),
+      );
+    },
   };
 }

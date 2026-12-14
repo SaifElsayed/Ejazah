@@ -68,14 +68,28 @@ const fraudFlag = {
   status: 'fraud_ban',
 } as const;
 
+/** R3, item 5 (003:T135): E1's package names an ijazah of the list, E2's is a recitation one. */
+const WARSH = {
+  id: '0193a6f0-0000-7000-8000-0000000004f1',
+  nameAr: 'ورش عن نافع',
+  nameEn: 'Warsh from Nafi',
+};
 const LINES = [
   {
     enrollmentId: E1,
     subject: TAJWEED,
+    track: 'ijazah_track',
+    riwaya: WARSH,
     sessions: 8,
     counterpart: { userId: C1, displayName: 'فاطمة علي' },
   },
-  { enrollmentId: E2, subject: HIFZ, sessions: 4, counterpart: { userId: C2, displayName: null } },
+  {
+    enrollmentId: E2,
+    subject: HIFZ,
+    track: 'recitation',
+    sessions: 4,
+    counterpart: { userId: C2, displayName: null },
+  },
 ];
 
 function fakeApi() {
@@ -214,12 +228,17 @@ describe('the correction dialog (FR-616, DEC-69; Q-G1 (b))', () => {
         ).toBeTruthy();
         fireEvent.click(panel.getByRole('button', { name: t('admin.gender.detail.correct') }));
         const dialog = within(await screen.findByRole('dialog'));
+        // R3, item 5 (003:T135): each line names its package «إجازة برواية …» or by its track,
+        // never by its subject.
+        const packages = [
+          t('admin.payments.detail.packageName.riwaya', {
+            riwaya: locale === 'ar' ? WARSH.nameAr : WARSH.nameEn,
+          }),
+          t('admin.payments.detail.packageName.recitation'),
+        ];
         const lineOf = (index: 0 | 1, counterpart: string) =>
           t('admin.gender.detail.enrollmentLine', {
-            subject:
-              locale === 'ar'
-                ? (LINES[index]?.subject.nameAr ?? '')
-                : (LINES[index]?.subject.nameEn ?? ''),
+            package: packages[index] ?? '',
             sessions: t('admin.common.sessions', { count: LINES[index]?.sessions ?? 0 }),
             counterpart,
           });
@@ -232,6 +251,10 @@ describe('the correction dialog (FR-616, DEC-69; Q-G1 (b))', () => {
             .getAttribute('href'),
         ).toBe(`/sessions?enrollment=${E2}`);
         expect(dialog.getByText(t('admin.gender.detail.neverRestored'))).toBeTruthy();
+        // «الحفظ» is inside «مسار الحفظ», so the line's subject is looked for by Tajweed's name.
+        expect(
+          dialog.queryByText(locale === 'ar' ? TAJWEED.nameAr : TAJWEED.nameEn, { exact: false }),
+        ).toBeNull();
       },
     );
   });

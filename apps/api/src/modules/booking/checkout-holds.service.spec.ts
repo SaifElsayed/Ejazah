@@ -116,11 +116,14 @@ interface World {
   readonly ownGroup?: readonly string[];
   /** 006:T039 (integration): the log the weekly times' refusals are written to. */
   readonly refusalLog?: RefusalLog;
+  /** 003:T135: the riwaya of the approved ijazah each package names. */
+  readonly riwayas?: ReadonlyMap<string, { id: string; nameAr: string; nameEn: string }>;
 }
 
 function setUp(world: World = {}) {
   const log: unknown[][] = [];
   const placedWith: Parameters<typeof placeHold>[3][] = [];
+  const asked: string[][] = [];
   const store: CheckoutHoldStore = {
     lockRows: async (_tx, table, ids) => void log.push(['lock', table, [...ids]]),
     packageOf: async () => (world.pkg === undefined ? bookable : world.pkg),
@@ -139,6 +142,11 @@ function setUp(world: World = {}) {
     groupMemberIds: async (_tx, ids) => [...new Set([...ids, ...(world.ownGroup ?? [])])].sort(),
     teacherPackageOf: async () => world.row ?? row,
     teacherName: async () => (world.name === undefined ? 'الشيخ' : world.name),
+    // 003:T135 (rule d): no listed riwaya unless the case says so; each read recorded.
+    packageRiwayasOf: async (_tx, ids) => {
+      asked.push([...ids]);
+      return world.riwayas ?? new Map();
+    },
     programmeEnrollmentsOf: async (_tx, studentUserId) => {
       expect(studentUserId).toBe(STUDENT);
       return world.programmeEnrollments ?? [];
@@ -195,7 +203,7 @@ function setUp(world: World = {}) {
         },
       },
     );
-  return { log, placedWith, run };
+  return { asked, log, placedWith, run };
 }
 
 const ownHold = (values: Partial<HeldRow> = {}): HeldRow => ({
@@ -302,6 +310,28 @@ describe('placeCheckoutHold: a programme package’s assessment (006:T005; FR-70
         details: [{ path: 'cause', code: 'assessment_fee_unset' }],
       }),
     );
+  });
+});
+
+// 003:T135 (FR-358 as amended; the owner's «أ», 2026-12-14): the hold's summary names the riwaya of
+// the approved ijazah its package names, read once in one batched read.
+describe('placeCheckoutHold: the summary’s riwaya (003:T135)', () => {
+  const HAFS = {
+    id: '01a1231c-0000-7000-8000-000000000210',
+    nameAr: 'حفص عن عاصم',
+    nameEn: 'Hafs from Asim',
+  };
+
+  it('answers the held package’s riwaya, asked for that package once', async () => {
+    const { asked, run } = setUp({ riwayas: new Map([[PACKAGE, HAFS]]) });
+    const answer = await run();
+    expect(answer.summary.riwaya).toEqual(HAFS);
+    expect(asked).toEqual([[PACKAGE]]);
+  });
+
+  it('answers no riwaya key when the package names none the read answers', async () => {
+    const { run } = setUp();
+    expect('riwaya' in (await run()).summary).toBe(false);
   });
 });
 

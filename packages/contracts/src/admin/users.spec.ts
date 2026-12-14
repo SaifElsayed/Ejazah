@@ -399,3 +399,38 @@ describe('users.get and users.removeSignInIdentity: the linked sign-ins (R1 T207
     }
   });
 });
+
+// R3 integration, the owner's «Approve all six» item 4 (002:T209, 003:T135; FR-ADMIN-19 as amended):
+// a teacher's record carries the tracks the teacher is shown on and each ijazah with its riwaya of
+// the list (absent on an old row not linked) and its status; both absent on a student's record and
+// in a fixture of before (R-API-9).
+describe('users.get: a teacher’s tracks and ijazahs (R3, item 4)', () => {
+  const RIWAYA = {
+    id: '0199d0a0-0000-7000-8000-0000000209a1',
+    nameAr: 'حفص عن عاصم',
+    nameEn: 'Hafs from Asim',
+  };
+  const ijazahs = [
+    { credentialId: '0199d0a0-0000-7000-8000-0000000209c1', riwaya: RIWAYA, status: 'approved' },
+    { credentialId: '0199d0a0-0000-7000-8000-0000000209c2', status: 'rejected' },
+  ];
+
+  it('carries the tracks and the ijazahs, and parses without them', () => {
+    const record = { ...TEACHER_RECORD, tracks: ['ijazah_track', 'recitation'], ijazahs };
+    expect(usersGetOutput.parse(record)).toEqual(record);
+    expect(usersGetOutput.parse(TEACHER_RECORD)).not.toHaveProperty('tracks');
+    expect(usersGetOutput.parse(TEACHER_RECORD)).not.toHaveProperty('ijazahs');
+  });
+
+  it('refuses a track that is not one, a status that is not one or an ijazah with no id', () => {
+    const [one] = ijazahs;
+    for (const broken of [
+      { tracks: ['tajweed'] },
+      { ijazahs: [{ ...one, status: 'revoked' }] },
+      { ijazahs: [{ ...one, credentialId: 'x' }] },
+      { ijazahs: [{ ...one, riwaya: { id: RIWAYA.id, nameAr: 'حفص' } }] },
+    ]) {
+      expect(usersGetOutput.safeParse({ ...TEACHER_RECORD, ...broken }).success).toBe(false);
+    }
+  });
+});

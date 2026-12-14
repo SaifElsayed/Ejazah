@@ -179,11 +179,13 @@ describe('t: every value in a sentence is isolated (002:T153)', () => {
     expect(
       translate('ar', 'admin.payments.detail.subtitle', {
         student: 'Amal Ali',
-        subject: 'تجويد',
+        package: 'مسار الحفظ',
         sessions: '8 جلسات',
         teacher: 'Sara',
       }),
-    ).toBe('\u2068Amal Ali\u2069 · \u2068تجويد\u2069 · \u20688 جلسات\u2069 مع \u2068Sara\u2069');
+    ).toBe(
+      '\u2068Amal Ali\u2069 · \u2068مسار الحفظ\u2069 · \u20688 جلسات\u2069 مع \u2068Sara\u2069',
+    );
   });
 
   it('isolates a number and a plural count, and chooses the branch on the bare value', () => {

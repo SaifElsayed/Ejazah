@@ -59,3 +59,16 @@ describe('useJoinWindow', () => {
     timers.mockRestore();
   });
 });
+
+// 004:T092 (SRS DEC-144; FR-431 as amended): with the default lead, 2 minutes, the server answers
+// `opensAt` 2 minutes before the start; the phone offers the join from then, not 3 minutes before.
+describe('joinWindowAt at the default early-join lead (004:T092)', () => {
+  const start = '2026-12-12T16:00:00.000Z';
+  const atDefault = { opensAt: '2026-12-12T15:58:00.000Z', closesAt: '2026-12-12T16:45:00.000Z' };
+
+  it('is before 3 minutes before the start and open 2 minutes before it', () => {
+    expect(joinWindowAt(atDefault, new Date('2026-12-12T15:57:00.000Z'))).toBe('before');
+    expect(joinWindowAt(atDefault, new Date('2026-12-12T15:58:00.000Z'))).toBe('open');
+    expect(joinWindowAt(atDefault, new Date(start))).toBe('open');
+  });
+});

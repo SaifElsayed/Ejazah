@@ -11,6 +11,11 @@
 //   - the sweep, narrowed to this file's rows, run twice: one remedy per session (the Cancelled-By-
 //     Agreement backfill among them), a frozen remedy offered again once its student is reinstated,
 //     and T015's completion held by an open `admin_cancellation` case (Q3 (a)) and done without one;
+//   - 004:T091 (R3; the owner's B2 (a) of 2026-12-14): with the placement at the package's end off
+//     and no free make-up time at all, a Teacher-No-Show's remedy is recorded against the teacher
+//     (`teacher_absent_none_free` on a make-up times row) and handed in the offer's transaction to
+//     one open `no_free_makeup_time` case, which the teacher's record lists; a Both-No-Show's is
+//     not written, and a second offer writes nothing more;
 //   - P1: `checkout.hold` against the offer for the same teacher and student, each holding its first
 //     path after its first lock until the other is seen waiting, in both orders: no deadlock, and the
 //     hold's session and the proposal never on the same time.
@@ -30,6 +35,7 @@ import {
   createCompletion,
   createRemedyAdvance,
   createRemedyOffer,
+  makeupFallbacksOf,
   remedyAdvanceStore,
   remedyOfferStore,
   createSessionsServices,
@@ -67,10 +73,18 @@ const SETTINGS: Record<string, number> = {
   // 003:T130 (rule d): the make-up-only times every offer now reads, as seeded.
   makeup_times_minimum: 2,
   makeup_time_horizon_days: 14,
+  // 004:T091 (rule d): the placement at the package's end on, so today's proposals stand.
+  makeup_end_placement_enabled: 1,
   slot_release_buffer_weeks: 0,
   slot_hold_ttl_minutes: 10,
   slot_hold_grace_minutes: 5,
   admin_list_page_size: 50,
+  // 004:T090: the move request's notice, lead, week and switch, as seeded (an answer reads the
+  // notice; this file's request is one of before T090, with no new time).
+  move_request_enabled: 1,
+  move_request_notice_hours: 12,
+  move_request_earliest_lead_hours: 24,
+  move_requests_per_week: 1,
 };
 const settings: SettingsReader = { read: async (key, schema) => schema.parse(SETTINGS[key]) };
 /** The fourth session ends 2026-11-26 08:00Z; its dispute window closes 72 hours later. */
@@ -563,4 +577,85 @@ describe('P1: checkout.hold against the offer for the same teacher and student (
       }
     },
   );
+});
+
+// 004:T091 (R3; the owner's B2 (a) of 2026-12-14; R6 (a)): the teacher of this world keeps no
+// make-up-only time, so with the placement at the package's end off nothing is free at all.
+describe('a Teacher-No-Show with no free make-up time at all (004:T091, B2 (a))', () => {
+  const OFF: SettingsReader = {
+    read: async (key, schema) =>
+      schema.parse(
+        key === 'makeup_end_placement_enabled'
+          ? 0
+          : key === 'makeup_past_horizon_days'
+            ? 14
+            : SETTINGS[key],
+      ),
+  };
+  const offerOff = (at: Date) => {
+    const enrollments = createEnrollmentSide({ settings: OFF, now: () => at });
+    return createRemedyOffer({ enrollments, settings: OFF, clock: async () => at, log: SILENT });
+  };
+
+  it('records it against the teacher and opens one case for the administrator, in the offer’s commit', async () => {
+    const confirmed = await confirmedWorld();
+    const sessionId = await sessionNumbered(confirmed.enrollmentId, 4);
+    await setSession(sessionId, 'teacher_no_show');
+    const offer = offerOff(WINDOW_CLOSES);
+
+    expect(await database.$transaction((tx) => offer.offer(tx, sessionId))).toBeNull();
+    const remedy = await database.sessionRemedy.findUniqueOrThrow({
+      where: { sessionId },
+      select: {
+        id: true,
+        status: true,
+        kind: true,
+        placement: true,
+        fallbackReason: true,
+        caseId: true,
+      },
+    });
+    expect(remedy).toMatchObject({
+      status: 'refund_case',
+      kind: 'makeup',
+      placement: 'makeup_times',
+      fallbackReason: 'teacher_absent_none_free',
+    });
+    const cases = await database.dispute.findMany({
+      where: { enrollmentId: confirmed.enrollmentId },
+      select: { id: true, kind: true, reason: true, status: true },
+    });
+    expect(cases).toEqual([
+      {
+        id: remedy.caseId,
+        kind: 'compensation_case',
+        reason: 'no_free_makeup_time',
+        status: 'open',
+      },
+    ]);
+    expect(await eventKinds(sessionId)).toEqual(['remedy_offered', 'remedy_handed_to_case']);
+
+    const fallbacks = await database.$transaction((tx) =>
+      makeupFallbacksOf(tx, confirmed.teacherId, new Date('2026-11-01T00:00:00Z'), 10),
+    );
+    expect(fallbacks.items.map(({ remedyId, reason }) => [remedyId, reason])).toEqual([
+      [remedy.id, 'teacher_absent_none_free'],
+    ]);
+
+    expect(await database.$transaction((tx) => offer.offer(tx, sessionId))).toBeNull();
+    expect(await eventKinds(sessionId)).toEqual(['remedy_offered', 'remedy_handed_to_case']);
+  });
+
+  it('writes nothing for a Both-No-Show’s, which the sweep tries again', async () => {
+    const confirmed = await confirmedWorld();
+    const sessionId = await sessionNumbered(confirmed.enrollmentId, 4);
+    await database.session.update({ where: { id: sessionId }, data: { status: 'both_no_show' } });
+    expect(
+      await database.$transaction((tx) => offerOff(WINDOW_CLOSES).offer(tx, sessionId)),
+    ).toBeNull();
+    expect(await remedyOf(sessionId)).toBeNull();
+    expect(await database.dispute.count({ where: { enrollmentId: confirmed.enrollmentId } })).toBe(
+      0,
+    );
+  });
 });

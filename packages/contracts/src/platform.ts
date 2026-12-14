@@ -87,6 +87,24 @@ export const publicConfigOutput = z.object({
    * Additive (R-API-9).
    */
   chatAttachments: z.boolean().optional(),
+  /**
+   * 004:T090 (SRS §3.14, DEC-132, R3 (b)): the move request turned on, `move_request_enabled` 1, so
+   * the phone hides «حلقة واحدة فقط» while it is off; the server refuses a new one as well
+   * (`feature_off`). Additive (R-API-9).
+   */
+  moveRequest: z.boolean().optional(),
+  /**
+   * 003:T138 (SRS §3.14, DEC-132): the postponement without consent turned on, `postponement_enabled`
+   * 1, so both phones hide the postpone entry while it is off (the default); the server refuses a new
+   * postponement as well (`feature_off`). Additive (R-API-9).
+   */
+  postponement: z.boolean().optional(),
+  /**
+   * 004:T093 (SRS DEC-144, FR-SESS-21 as amended; 004 FR-517): `room_end_warning_minutes`, the minutes
+   * before the scheduled end in which the room's timer turns into the warning; 0 is no warning.
+   * Additive (R-API-9).
+   */
+  roomEndWarningMinutes: z.int().nonnegative().optional(),
 });
 
 export type PublicConfig = z.infer<typeof publicConfigOutput>;

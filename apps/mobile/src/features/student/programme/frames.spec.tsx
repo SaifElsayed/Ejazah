@@ -11,6 +11,7 @@
 import type {
   DiscoveryProgrammePackage,
   EnrollmentProgramme,
+  MeOutput,
   ProgrammeGetOutput,
 } from '@ijazah/contracts';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
@@ -19,8 +20,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 
-import { inBothDirections, unmarked } from '../../../design/primitives/__tests__/harness';
+import { inBothDirections, renderIn, unmarked } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, type MessageValues, translate } from '../../../i18n';
+import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
 import { formatDate, formatPounds, formatTime } from '../../../lib/formatters';
 import { fakeApi } from '../../shared/__tests__/api-double';
@@ -117,6 +119,21 @@ function inOrder(wanted: readonly string[]): void {
 }
 
 let queries: QueryClient;
+/** The student's account, of `gender` (003:T137 Q2 (أ)). */
+const studentOf = (gender: 'female' | 'male'): MeOutput => ({
+  userId: '0193a6f0-0000-7000-8000-000000000001',
+  role: 'student',
+  displayName: gender === 'female' ? 'أمل حسن' : 'يوسف أحمد',
+  email: 'student@example.com',
+  gender,
+  dateOfBirth: '2004-03-12',
+  preferredLanguage: 'ar',
+  timezone: CAIRO,
+  signInMethod: 'google',
+  memberSince: '2026-02-02T09:00:00Z',
+  accountStatus: 'active',
+  landing: 'student_home',
+});
 const panel = (marker: EnrollmentProgramme, weeklyTimes?: number) => (): ReactElement => (
   <QueryClientProvider client={queries}>
     <ProgrammePanel
@@ -262,27 +279,64 @@ describe('«عرض الشيخ بعد التقييم» (soffer; 006:T050 R2)', ()
 
 describe('«تم حجز حلقة التقييم» (sasok; 006:T050 R2)', () => {
   it('says the teacher’s offer comes by its deadline and the weekly times stay held', async () => {
+    queries.setQueryData(ME_QUERY_KEY, studentOf('female'));
     mockApi.api.programme.get.query.mockResolvedValue(
       programme({ state: 'awaiting_offer', offer: null, payBy: null }),
     );
     await inBothDirections(panel(marker('awaiting_offer')), async (_rendered, direction) => {
       expect(
         await screen.findByText(
-          said(direction, 'programme.student.awaiting.by', { when: when(direction, OFFER_DUE) }),
+          said(direction, 'programme.student.awaiting.by', {
+            when: when(direction, OFFER_DUE),
+            gender: 'female',
+          }),
         ),
       ).toBeTruthy();
     });
   });
 
   it('says it comes after the assessment while its deadline is not set yet', async () => {
+    queries.setQueryData(ME_QUERY_KEY, studentOf('female'));
     mockApi.api.programme.get.query.mockResolvedValue(
       programme({ state: 'awaiting_offer', offer: null, payBy: null, offerDueAt: null }),
     );
     await inBothDirections(panel(marker('awaiting_offer')), async (_rendered, direction) => {
       expect(
-        await screen.findByText(said(direction, 'programme.student.awaiting.after')),
+        await screen.findByText(
+          said(direction, 'programme.student.awaiting.after', { gender: 'female' }),
+        ),
       ).toBeTruthy();
     });
+  });
+
+  // 003:T137 Q2 (أ): «المعلمة» for a female student, «الشيخ» for a male one, on both lines.
+  it('names the teacher by the student’s gender: «المعلمة» for her, «الشيخ» for him', async () => {
+    for (const gender of ['female', 'male'] as const) {
+      const word = gender === 'female' ? 'المعلمة' : 'الشيخ';
+      queries.setQueryData(ME_QUERY_KEY, studentOf(gender));
+      mockApi.api.programme.get.query.mockResolvedValue(
+        programme({ state: 'awaiting_offer', offer: null, payBy: null }),
+      );
+      await renderIn('rtl', panel(marker('awaiting_offer'))());
+      const by = said('rtl', 'programme.student.awaiting.by', {
+        when: when('rtl', OFFER_DUE),
+        gender,
+      });
+      expect(by).toContain(word);
+      expect(await screen.findByText(by)).toBeTruthy();
+      await cleanup();
+      queries.clear();
+      queries.setQueryData(ME_QUERY_KEY, studentOf(gender));
+      mockApi.api.programme.get.query.mockResolvedValue(
+        programme({ state: 'awaiting_offer', offer: null, payBy: null, offerDueAt: null }),
+      );
+      await renderIn('rtl', panel(marker('awaiting_offer'))());
+      const after = said('rtl', 'programme.student.awaiting.after', { gender });
+      expect(after).toContain(word);
+      expect(await screen.findByText(after)).toBeTruthy();
+      await cleanup();
+      queries.clear();
+    }
   });
 });
 

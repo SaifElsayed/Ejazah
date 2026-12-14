@@ -23,6 +23,8 @@ export type CredentialDecision =
         readonly riwaya: string;
         readonly tariq?: string;
         readonly chain: readonly { readonly names: readonly string[] }[];
+        /** 002:T209 (Q-A2-1): the riwaya of the list chosen, when it is not the uploaded one. */
+        readonly riwayaId?: string;
       };
     }
   | { readonly kind: 'requestDocument'; readonly reason: string }
@@ -34,6 +36,8 @@ export type CredentialDecision =
         readonly riwaya?: string;
         readonly tariq?: string;
         readonly chain?: readonly { readonly names: readonly string[] }[];
+        /** 002:T209 (Q-A2-1): another riwaya of the list. */
+        readonly riwayaId?: string;
       };
       readonly reason: string;
     };

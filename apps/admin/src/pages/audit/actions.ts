@@ -172,6 +172,14 @@ const ACTION_TEXT: Readonly<Record<string, MessageKey>> = {
   'time_request.cancelled': 'admin.audit.actions.timeRequests.cancelled',
   'time_request.returned': 'admin.audit.actions.timeRequests.excluded',
   'time_requests.viewed': 'admin.audit.actions.timeRequests.viewed',
+  // R3 004:T094 (SRS DEC-137, FR-ADMIN-4 as amended; Q-E4): the reads of a user's or an
+  // enrollment's chat blocks, and the administrator's lift, on the enrollment.
+  'chat_blocks.viewed': 'admin.audit.actions.chatBlocks.viewed',
+  'chat_block.lifted': 'admin.audit.actions.chatBlocks.lifted',
+  // 004:T090 (R3; the owner's B1 (a1) of 2026-12-14): a move request's withdrawal and its return to
+  // the weekly count, on the enrollment.
+  'move_request.withdrawn': 'admin.audit.actions.moveRequests.withdrawn',
+  'move_request.returned': 'admin.audit.actions.moveRequests.excluded',
 };
 
 const TARGET_TEXT: Readonly<Record<AuditRow['targetType'], MessageKey>> = {

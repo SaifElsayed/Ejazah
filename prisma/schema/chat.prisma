@@ -33,3 +33,33 @@ model ChatMessage {
   @@index([senderUserId])
   @@map("chat_messages")
 }
+
+// R3 T094 of specs/004-sessions (SRS DEC-137, FR-SESS-22; FR-518; ERD §6 «The chat block», changelog
+// row 109): a participant's block of an enrollment's chat, one row per block, kept as its record.
+// While a row stands (`lifted_at` NULL) the server refuses either party's message in that chat. The
+// lift sets `lifted_at`, and `lifted_by_admin_id` when an administrator lifted it; nothing else of a
+// row changes and none is deleted. In migration `20261214130000_chat_block`, by hand: one standing
+// block per chat and blocker (a partial unique index), the checks, and the privileges (the
+// application role updates the lift's two columns only, never deletes).
+model ChatBlock {
+  id              String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  enrollmentId    String    @map("enrollment_id") @db.Uuid
+  // The participant who blocked; the other party of the enrollment is `blockedUserId`, as a report
+  // names both (`user_reports`).
+  blockerUserId   String    @map("blocker_user_id") @db.Uuid
+  blockedUserId   String    @map("blocked_user_id") @db.Uuid
+  blockedAt       DateTime  @map("blocked_at") @db.Timestamptz(6)
+  liftedAt        DateTime? @map("lifted_at") @db.Timestamptz(6)
+  // Set when an administrator lifted the block (FR-ADMIN-4 as amended); NULL when its blocker did.
+  liftedByAdminId String?   @map("lifted_by_admin_id") @db.Uuid
+
+  enrollment     Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  blocker        User       @relation("ChatBlockBlocker", fields: [blockerUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  blocked        User       @relation("ChatBlockBlocked", fields: [blockedUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  liftedByAdmin  AdminUser? @relation(fields: [liftedByAdminId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([enrollmentId])
+  @@index([blockerUserId])
+  @@index([blockedUserId])
+  @@map("chat_blocks")
+}

@@ -37,3 +37,5 @@ export * from './payouts.js';
 export * from './programme.js';
 // 006:T025 (B-FA; SRS DEC-115): the `freeOffers` namespace, a track's free assessment offer.
 export * from './free-offers.js';
+// R3 004:T094 (SRS DEC-137; the owner's Q-E3): the `chatBlocks` namespace, the chat's blocks and the lift.
+export * from './chat-blocks.js';

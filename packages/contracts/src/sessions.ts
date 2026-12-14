@@ -64,7 +64,13 @@ const remedyTime = z.object({
  * and why one offered from B-MK on fell back to the proposal (FR-MAKEUP-3 as amended).
  */
 export const remedyPlacement = z.enum(['makeup_times', 'proposal']);
-export const remedyFallbackReason = z.enum(['no_free_occurrence', 'too_few_times']);
+// 004:T091 (R3; the owner's B2 (a) of 2026-12-14): `teacher_absent_none_free`, a Teacher-No-Show's
+// with no free make-up time at all, recorded against the teacher; added, additively (R-API-9).
+export const remedyFallbackReason = z.enum([
+  'no_free_occurrence',
+  'too_few_times',
+  'teacher_absent_none_free',
+]);
 
 /** A remedy as the parties see it (app-surface.md, `RemedyView`); never a `lapsed` one. */
 export const remedyView = z.object({
@@ -118,7 +124,57 @@ export const sessionNotHeldClaim = z.object({
   answerBy: z.iso.datetime(),
 });
 
+// ---------------------------------------------------------------------------------------------
+// R3 004:T095 (SRS DEC-146; FR-453, FR-476, FR-495 as amended; the owner's decision of 2026-12-11
+// and Q-E2 (a) of 2026-12-14): the administration's note, shown to both parties with the outcome.
+// A session's latest dispute carries, once closed, whether the raiser's dispute was accepted
+// (`upheld` and a dismissal are not; `re_marked`, `no_show_recorded` and `compensation_ordered`
+// are) and the administrator's note; neither while it is open. An enrollment's latest decided
+// complaint, read by either party (`sessions.complaint.decision`): the enrollment goes on (a
+// dismissal) or ended, with the note. Additive only once merged (R-API-9).
+// ---------------------------------------------------------------------------------------------
+
+/** A ruling's outcome as the parties read it, for the dispute's raiser. */
+export const disputeOutcome = z.enum(['accepted', 'not_accepted']);
+
+/** A session's latest dispute (T026), with R3 T095's outcome and note once it is closed. */
+export const sessionDisputeView = z.object({
+  status: z.enum(['open', 'resolved', 'dismissed']),
+  raisedByMe: z.boolean(),
+  closesAt: z.iso.datetime(),
+  /** R3 T095: absent while open, and on a ruling that names a party (`party_*`). */
+  outcome: disputeOutcome.optional(),
+  /** R3 T095: the administrator's note, absent while open. */
+  note: z.string().min(1).optional(),
+});
+
+/** `sessions.complaint.decision`: the enrollment whose complaint. */
+export const sessionsComplaintDecisionInput = z.object({ enrollmentId: z.uuid() });
+
+/** The enrollment's latest decided complaint; absent while none is decided. */
+export const sessionsComplaintDecisionOutput = z.object({
+  decision: z
+    .object({
+      /** `continued`: closed with the enrollment going on; `ended`: the enrollment ended. */
+      outcome: z.enum(['continued', 'ended']),
+      note: z.string().min(1),
+      decidedAt: z.iso.datetime(),
+    })
+    .optional(),
+});
+
+export type DisputeOutcome = z.infer<typeof disputeOutcome>;
+export type SessionDisputeView = z.infer<typeof sessionDisputeView>;
+export type SessionsComplaintDecisionInput = z.infer<typeof sessionsComplaintDecisionInput>;
+export type SessionsComplaintDecisionOutput = z.infer<typeof sessionsComplaintDecisionOutput>;
+
 /** The pre-session screen's data (FR-434), and what the session's later screens add to it. */
+/**
+ * 004:T090 (R3, the owner's (أ) of 12/14): the reason both reads answer for a move request sent
+ * with none, so the field stays required (R-API-9); never an empty string.
+ */
+export const MOVE_REQUEST_NO_REASON_TEXT = 'لم يُذكر سبب';
+
 export const sessionsGetOutput = z.object({
   sessionId: z.uuid(),
   enrollmentId: z.uuid(),
@@ -136,7 +192,12 @@ export const sessionsGetOutput = z.object({
   counterparty: sessionParty,
   /** From `startsAt − early_join_lead_minutes` until `endsAt` (FR-431). */
   join: z.object({ opensAt: z.iso.datetime(), closesAt: z.iso.datetime() }),
-  /** T021. */
+  /**
+   * T021. 004:T090 (SRS DEC-132; FR-495 as amended): the move request. `reason` always, required as
+   * before (R-API-9): `MOVE_REQUEST_NO_REASON_TEXT` when none was sent; `requested`, its new time («القديم ← الجديد», the old being the session's own), once
+   * chosen; `expiresAt` its lapse (`move_request_notice_hours` before the earlier of the two
+   * times), the answer's deadline («ردّ قبل …»).
+   */
   cancellation: z
     .object({
       requestId: z.uuid(),
@@ -144,18 +205,20 @@ export const sessionsGetOutput = z.object({
       reason: z.string().min(1).max(500),
       status: z.enum(['pending', 'accepted', 'declined', 'expired']),
       expiresAt: z.iso.datetime(),
+      requested: z
+        .object({
+          localDate: calendarDate,
+          startTimeLocal: slotStartTimeLocal,
+          timezone: timeZone,
+          startsAt: z.iso.datetime(),
+        })
+        .optional(),
     })
     .optional(),
   /** T028. */
   remedy: remedyView.optional(),
   /** T026. */
-  dispute: z
-    .object({
-      status: z.enum(['open', 'resolved', 'dismissed']),
-      raisedByMe: z.boolean(),
-      closesAt: z.iso.datetime(),
-    })
-    .optional(),
+  dispute: sessionDisputeView.optional(),
   /** T026. */
   canRaiseDispute: z.boolean().optional(),
   /** T026. */
@@ -248,6 +311,15 @@ export type SessionsEncryptionFailedInput = z.infer<typeof sessionsEncryptionFai
 // the kernel's idempotency (`idempotent-procedures.ts`); the counterparty accepts or declines.
 // The request expires at the session's start (`expiresAt`), read so from that instant whatever its
 // row says (FR-458). The caller names the session or the request and nothing else (R-GENDER-4).
+//
+// 004:T090 (SRS DEC-132; FR-456, FR-458 and FR-515 as amended): the request is «طلب نقل حلقة
+// واحدة». The student names its new time on sending, the teacher's request names none and the
+// student names it on accepting, each by a make-up-only time and its local date, never an instant or
+// a zone (R-TIME-6), from `moveOptions`; the reason is optional (kept when sent). `expiresAt` is its
+// lapse: `move_request_notice_hours` before the earlier of the session's and the new time. Refused
+// `CONFLICT` with `details.cause` one of `sessionsMoveRefusalCause`; a time not offered
+// `SLOT_NOT_OFFERED`; sent later than the notice before the session, or answered at or after the
+// lapse, `CANCELLATION_EXPIRED`.
 // ---------------------------------------------------------------------------------------------
 
 /**
@@ -258,7 +330,11 @@ export const PARTICIPANT_REASON_MAX_LENGTH = 500;
 
 export const sessionsCancellationRequestInput = z.object({
   sessionId: z.uuid(),
-  reason: z.string().trim().min(1).max(PARTICIPANT_REASON_MAX_LENGTH),
+  /** 004:T090: optional, kept when sent. */
+  reason: z.string().trim().min(1).max(PARTICIPANT_REASON_MAX_LENGTH).optional(),
+  /** 004:T090: the new time, the student's request only: a make-up-only time and its local date. */
+  makeupTimeId: z.uuid().optional(),
+  localDate: calendarDate.optional(),
   idempotencyKey,
 });
 
@@ -272,6 +348,9 @@ export const sessionsCancellationRequestOutput = z.object({
 export const sessionsCancellationAnswerInput = z.object({
   requestId: z.uuid(),
   accept: z.boolean(),
+  /** 004:T090: the new time the student picks on accepting the teacher's request. */
+  makeupTimeId: z.uuid().optional(),
+  localDate: calendarDate.optional(),
 });
 
 /** The answer: accepted cancels the session by agreement (FR-457); declined leaves it (FR-458). */
@@ -285,6 +364,15 @@ export type SessionsCancellationRequestInput = z.infer<typeof sessionsCancellati
 export type SessionsCancellationRequestOutput = z.infer<typeof sessionsCancellationRequestOutput>;
 export type SessionsCancellationAnswerInput = z.infer<typeof sessionsCancellationAnswerInput>;
 export type SessionsCancellationAnswerOutput = z.infer<typeof sessionsCancellationAnswerOutput>;
+
+/**
+ * 004:T090: why a move request was refused, as `CONFLICT`'s `details.cause`: the move request
+ * turned off (`move_request_enabled` 0; requests already sent go on), the party's requests on the
+ * enrollment in the rolling week at `move_requests_per_week`, or no free make-up-only occurrence
+ * («لا توجد مواعيد تعويض متاحة الآن»).
+ */
+export const sessionsMoveRefusalCause = z.enum(['feature_off', 'weekly_limit', 'no_makeup_time']);
+export type SessionsMoveRefusalCause = z.infer<typeof sessionsMoveRefusalCause>;
 
 // T026 of specs/004-sessions: `sessions.dispute.raise` (contracts/app-surface.md, "`sessions.dispute`";
 // FR-473, FR-474; research R-308). Either participant disputes a session of theirs with a reason,
@@ -487,6 +575,9 @@ export const sessionsPostponeRefusalCause = z.enum([
   // 006:T029 (SRS DEC-118, FR-755): a party's second postponement of the programme's assessment
   // (session 1 or its make-up, not yet held); once per party, never the 4-week interval.
   'assessment_postponed_once',
+  // 003:T138 (R3; SRS DEC-132, FR-418): the postponement without consent turned off
+  // (`postponement_enabled` 0); the assessment's own (FR-755) is not refused by it.
+  'feature_off',
 ]);
 
 export type SessionsPostponeInput = z.infer<typeof sessionsPostponeInput>;
@@ -551,7 +642,9 @@ export const sessionsAssessmentNotHeldRefusalCause = z.enum([
 ]);
 
 export type SessionNotHeldAgreed = z.infer<typeof sessionNotHeldAgreed>;
-export type SessionsAssessmentNotHeldClaimInput = z.infer<typeof sessionsAssessmentNotHeldClaimInput>;
+export type SessionsAssessmentNotHeldClaimInput = z.infer<
+  typeof sessionsAssessmentNotHeldClaimInput
+>;
 export type SessionsAssessmentNotHeldClaimOutput = z.infer<
   typeof sessionsAssessmentNotHeldClaimOutput
 >;
@@ -563,4 +656,27 @@ export type SessionsAssessmentNotHeldAnswerOutput = z.infer<
 >;
 export type SessionsAssessmentNotHeldRefusalCause = z.infer<
   typeof sessionsAssessmentNotHeldRefusalCause
+>;
+
+// 004:T090 of specs/004-sessions (SRS DEC-132; FR-456 and FR-515 as amended): `sessions.cancellation
+// .moveOptions`, the times a move request may take, for either party of a scheduled session: the
+// teacher's make-up-only occurrences from now to the make-up horizon, an earlier one at least
+// `move_request_earliest_lead_hours` on and after the enrollment's previous session (`makeupOption`'s
+// shape). `available` says whether one is free, so both phones disable the action before a press
+// («لا توجد مواعيد تعويض متاحة الآن»). The student reads the occurrences with their states; the
+// teacher reads none, only `available` (no teacher-reachable output carries `busy`). A stranger and
+// the other gender answer `NOT_FOUND` (R-GENDER-2).
+export const sessionsCancellationMoveOptionsInput = z.object({ sessionId: z.uuid() });
+export const sessionsCancellationMoveOptionsOutput = z.object({
+  available: z.boolean(),
+  options: z.array(makeupOption),
+  /** `move_request_notice_hours` and `move_requests_per_week`, for the sheet's line. */
+  noticeHours: z.int().positive(),
+  perWeek: z.int().positive(),
+});
+export type SessionsCancellationMoveOptionsInput = z.infer<
+  typeof sessionsCancellationMoveOptionsInput
+>;
+export type SessionsCancellationMoveOptionsOutput = z.infer<
+  typeof sessionsCancellationMoveOptionsOutput
 >;

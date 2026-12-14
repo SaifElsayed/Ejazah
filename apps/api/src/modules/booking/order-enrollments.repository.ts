@@ -26,6 +26,11 @@ export interface OrderEnrollmentRow {
   readonly status: EnrollmentStatus;
   readonly cancellationReason: EnrollmentCancellationReason | null;
   readonly snapshotSubjectId: string;
+  /**
+   * R3 integration, the owner's «Approve all six» item 5 (003:T135): the package bought, whose
+   * approved ijazah's riwaya names the line (catalog's `packageRiwayasOf`).
+   */
+  readonly packageId: string;
   readonly snapshotTrack: PackageTrack;
   readonly snapshotSessionCount: number;
   readonly snapshotDurationMinutes: number;
@@ -76,6 +81,8 @@ export async function enrollmentsAmong(
       status: true,
       cancellationReason: true,
       snapshotSubjectId: true,
+      // R3, item 5 (003:T135): the package bought.
+      packageId: true,
       snapshotTrack: true,
       snapshotSessionCount: true,
       snapshotDurationMinutes: true,

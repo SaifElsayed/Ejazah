@@ -24,6 +24,8 @@ import { enrollmentsAdminRouter } from '../modules/booking/index.js';
 import { programmesAdminRouter } from '../modules/booking/index.js';
 // 006:T025 of specs/006-programme (B-FA; SRS DEC-115): booking's `freeOffers` namespace.
 import { freeOffersAdminRouter } from '../modules/booking/index.js';
+// R3 004:T094 (SRS DEC-137, FR-ADMIN-4 as amended): chat's `chatBlocks` namespace.
+import { chatBlocksAdminRouter } from '../modules/chat/index.js';
 // T007 of specs/005-certification: certification's `ijazahRequests`; T010 and T032 its `ijazahs`.
 import { ijazahRequestsAdminRouter, ijazahsAdminRouter } from '../modules/certification/index.js';
 // 005:T011 (B47): moderation's administrators' `reports`.
@@ -75,6 +77,9 @@ export const adminRouter = createAdminRouter({
   // 006:T025 of specs/006-programme (B-FA; SRS DEC-115; FR-735 to FR-737, FR-759): a track's free
   // assessment offer turned on and off, its list, and one allowance's return and re-count.
   freeOffers: freeOffersAdminRouter,
+  // R3 004:T094 (SRS DEC-137, FR-ADMIN-4 as amended): a user's or an enrollment's chat blocks, and
+  // their lift with a reason.
+  chatBlocks: chatBlocksAdminRouter,
 });
 
 /** The administrator surface's type, for apps/admin only. */

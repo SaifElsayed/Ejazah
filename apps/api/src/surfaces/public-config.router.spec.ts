@@ -55,6 +55,12 @@ const STORED: Readonly<Record<string, unknown>> = {
   upload_max_bytes: 5_242_880,
   // 004:T089: off, not the seed's 1, so the answer can only come from the row.
   chat_attachments_enabled: 0,
+  // 004:T090 (R3): on, as seeded.
+  move_request_enabled: 1,
+  // 003:T138 (R3): on, not the seed's 0, so the answer can only come from the row.
+  postponement_enabled: 1,
+  // 004:T093: not the seed's 5, so the answer can only come from the row.
+  room_end_warning_minutes: 7,
 };
 
 const CHECKOUT_KEYS = [
@@ -146,6 +152,12 @@ describe('platform.publicConfig (T038, FR-145)', () => {
       uploadMaxBytes: 5_242_880,
       // 004:T089 (rule d): the chat's files, from their switch's row.
       chatAttachments: false,
+      // 004:T090 (R3): the move request, from its switch's row.
+      moveRequest: true,
+      // 003:T138 (R3): the postponement without consent, from its switch's row.
+      postponement: true,
+      // 004:T093 (rule d): the room's end warning, from its row.
+      roomEndWarningMinutes: 7,
     });
   });
 
@@ -174,7 +186,9 @@ describe('platform.publicConfig (T038, FR-145)', () => {
 
   it('answers the payment mode the server runs in, so every app shows «نسخة تجريبية» in test mode (003:T109)', async () => {
     const live = fixture({}, { supportEmail: 'support@ijazah.invalid', paymentMode: 'live' });
-    await expect(live.caller.platform.publicConfig()).resolves.toMatchObject({ paymentMode: 'live' });
+    await expect(live.caller.platform.publicConfig()).resolves.toMatchObject({
+      paymentMode: 'live',
+    });
     await expect(fixture().caller.platform.publicConfig()).resolves.toMatchObject({
       paymentMode: 'test',
     });
@@ -187,7 +201,9 @@ describe('platform.publicConfig (T038, FR-145)', () => {
 
   it("answers the teacher's share rate from its setting, so the package editor shows the share as the price is typed (003:T104, Q-A3 (a))", async () => {
     const { caller } = fixture();
-    await expect(caller.platform.publicConfig()).resolves.toMatchObject({ teacherSharePercent: 65 });
+    await expect(caller.platform.publicConfig()).resolves.toMatchObject({
+      teacherSharePercent: 65,
+    });
     await expect(
       fixture({ teacher_share_percent: 0 }).caller.platform.publicConfig(),
     ).resolves.toMatchObject({ teacherSharePercent: 0 });
@@ -361,6 +377,70 @@ describe('platform.publicConfig’s chatAttachments (004:T089)', () => {
     for (const value of [undefined, 2, true, '1']) {
       await expect(
         fixture({ chat_attachments_enabled: value }).caller.platform.publicConfig(),
+      ).rejects.toMatchObject({ cause: expect.any(SettingError) });
+    }
+  });
+});
+
+// 004:T090 (R3; SRS §3.14, DEC-132, R3 (b); «off = hide in the app + the server refuses»):
+// `move_request_enabled`, so the phone hides «حلقة واحدة فقط»; a missing or invalid row fails closed.
+describe('platform.publicConfig’s moveRequest (004:T090)', () => {
+  it('answers the switch from its row', async () => {
+    await expect(fixture().caller.platform.publicConfig()).resolves.toMatchObject({
+      moveRequest: true,
+    });
+    await expect(
+      fixture({ move_request_enabled: 0 }).caller.platform.publicConfig(),
+    ).resolves.toMatchObject({ moveRequest: false });
+  });
+
+  it('fails closed when it is not stored or is not 0 or 1', async () => {
+    for (const value of [undefined, 2, true, '1']) {
+      await expect(
+        fixture({ move_request_enabled: value }).caller.platform.publicConfig(),
+      ).rejects.toMatchObject({ cause: expect.any(SettingError) });
+    }
+  });
+});
+
+// 003:T138 (R3; SRS §3.14, DEC-132; «off = hide in the app + the server refuses»):
+// `postponement_enabled`, so both phones hide the postpone entry; a missing or invalid row fails closed.
+describe('platform.publicConfig’s postponement (003:T138)', () => {
+  it('answers the switch from its row', async () => {
+    await expect(fixture().caller.platform.publicConfig()).resolves.toMatchObject({
+      postponement: true,
+    });
+    await expect(
+      fixture({ postponement_enabled: 0 }).caller.platform.publicConfig(),
+    ).resolves.toMatchObject({ postponement: false });
+  });
+
+  it('fails closed when it is not stored or is not 0 or 1', async () => {
+    for (const value of [undefined, 2, true, '1']) {
+      await expect(
+        fixture({ postponement_enabled: value }).caller.platform.publicConfig(),
+      ).rejects.toMatchObject({ cause: expect.any(SettingError) });
+    }
+  });
+});
+
+// 004:T093 (SRS DEC-144, FR-SESS-21 as amended; 004 FR-517): `room_end_warning_minutes`, so the room's
+// timer turns into the warning that many minutes before the scheduled end; 0 is no warning; a missing
+// or invalid row fails closed. Run red first.
+describe('platform.publicConfig’s roomEndWarningMinutes (004:T093)', () => {
+  it('answers it from its row, 0 included', async () => {
+    await expect(fixture().caller.platform.publicConfig()).resolves.toMatchObject({
+      roomEndWarningMinutes: 7,
+    });
+    await expect(
+      fixture({ room_end_warning_minutes: 0 }).caller.platform.publicConfig(),
+    ).resolves.toMatchObject({ roomEndWarningMinutes: 0 });
+  });
+
+  it('fails closed when it is not stored or is not a whole number of minutes', async () => {
+    for (const value of [undefined, -1, 1.5, '5']) {
+      await expect(
+        fixture({ room_end_warning_minutes: value }).caller.platform.publicConfig(),
       ).rejects.toMatchObject({ cause: expect.any(SettingError) });
     }
   });

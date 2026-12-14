@@ -8,6 +8,7 @@
 import { z } from 'zod';
 
 import { gender } from './onboarding.js';
+import { packageTrack } from './packages.js';
 import { QUALIFICATION_MAX_LENGTH } from './teacher-application.js';
 
 /** The longest bio the profile takes, in characters. Empty is allowed: the column holds `''`. */
@@ -22,6 +23,12 @@ export const teacherProfileGetOutput = z.object({
   qualificationSummary: z.string(),
   gender,
   published: z.boolean(),
+  /**
+   * 002:T209 (the owner's «Approve all six», 1, 2026-12-14): «مساراتك» on «إجازاتي», the tracks the
+   * teacher is shown on (مسار الحفظ when chosen; مسار الإجازة only with an approved ijazah).
+   * Optional, additive.
+   */
+  tracks: z.array(packageTrack).max(2).optional(),
 });
 
 /** The qualification has the application form's bound: the same column (FR-150). */

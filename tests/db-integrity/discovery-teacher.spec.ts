@@ -4,8 +4,9 @@
 // What is probed: a visible teacher's profile, field by field: the display name, the gender, the
 // photo as the storage port's signed link (never `users.photo_key`), the bio, the qualification, the
 // subjects of `teacher_subjects` whose subject is active, the rating and the review count, and the
-// active packages only, each with its subject, track, length, total and price per session; no
-// riwaya, tariq or chain of the teacher's approved credential appears anywhere in the answer. An
+// active packages only, each with its subject, track, length, total and price per session. Until
+// 003:T136 no riwaya, tariq or chain appeared; now the approved ijazahs answer theirs (FR-ISNAD-5)
+// with the listed tracks (003:T135), and a pending one is never read. An
 // excluded teacher (the other gender, a suspended or banned account, an application not approved, a
 // payout account not verified, a soft-deleted account) answers exactly what an unknown id answers,
 // NOT_FOUND with no field, in both directions. The router's refusals and its rate limit are
@@ -20,6 +21,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 
 import {
   createDiscoveryCatalog,
+  packageRiwayasOf,
   type DiscoveryCatalog,
 } from '../../apps/api/src/modules/catalog/index.js';
 import {
@@ -126,6 +128,7 @@ async function teacher(tx: Transaction, values: TeacherValues): Promise<string> 
   });
   await tx.teacherProfile.create({
     data: {
+      chosenTracks: ['recitation', 'ijazah_track'],
       userId: id,
       bio: 'نبذة الملف\nسطرها الثاني',
       qualificationSummary: 'إجازة برواية حفص',
@@ -166,6 +169,8 @@ interface PackageValues {
   readonly minutes?: 30 | 45 | 60;
   readonly price?: number;
   readonly isActive?: boolean;
+  /** 003:T135: the approved ijazah an ijazah-track package names. */
+  readonly credentialId?: string;
 }
 
 async function offer(
@@ -183,6 +188,7 @@ async function offer(
       sessionDurationMinutes: values.minutes ?? 60,
       pricePiasters: BigInt(values.price ?? 100_000),
       isActive: values.isActive ?? true,
+      ...(values.credentialId === undefined ? {} : { credentialId: values.credentialId }),
     },
     select: { id: true },
   });
@@ -190,7 +196,13 @@ async function offer(
 }
 
 /** An approved credential of the teacher on `on`, with a riwaya and a tariq as transcribed. */
-async function approvedCredential(tx: Transaction, teacherId: string, on: SubjectRow) {
+async function approvedCredential(
+  tx: Transaction,
+  teacherId: string,
+  on: SubjectRow,
+  status: 'approved' | 'pending' = 'approved',
+  tariq: string = TARIQ,
+): Promise<string> {
   const { id: adminId } = await tx.adminUser.create({
     data: {
       email: `discovery-teacher-${randomUUID()}@example.invalid`,
@@ -208,20 +220,22 @@ async function approvedCredential(tx: Transaction, teacherId: string, on: Subjec
     },
     select: { id: true },
   });
-  await tx.teacherCredential.create({
+  const { id } = await tx.teacherCredential.create({
     data: {
       teacherUserId: teacherId,
       subjectId: on.id,
       documentId,
-      status: 'approved',
+      status,
       riwaya: RIWAYA,
-      tariq: TARIQ,
+      tariq,
       submittedWithApplication: true,
-      reviewedByAdminId: adminId,
-      reviewedAt: new Date('2026-10-18T09:00:00Z'),
+      ...(status === 'approved'
+        ? { reviewedByAdminId: adminId, reviewedAt: new Date('2026-10-18T09:00:00Z') }
+        : {}),
     },
     select: { id: true },
   });
+  return id;
 }
 
 /** What the profile read answers, or how it was refused, as the error filter would send it. */
@@ -231,6 +245,9 @@ async function answerOf(tx: Transaction, own: Gender, teacherId: string) {
     (error: unknown) => ({ refused: mapError(error) }),
   );
 }
+
+/** 003:T135: Hafs on the seeded list (migration `20261214100000_riwayat`). */
+const HAFS_ID = '01a1231c-0000-7000-8000-000000000210';
 
 const NOT_FOUND = {
   refused: {
@@ -251,7 +268,10 @@ describe.each(DIRECTIONS)('discovery.teacher for $name (FR-336)', ({ own }) => {
       const photoKey = `photos/${randomUUID()}/kept-private.webp`;
       const id = await teacher(tx, { gender: own, photoKey });
       await grant(tx, id, [quran, tajweed, retired]);
-      await approvedCredential(tx, id, quran);
+      const credentialId = await approvedCredential(tx, id, quran);
+      // 003:T136: a pending ijazah is never read.
+      const pendingTariq = `طريق معلقة ${randomUUID()}`;
+      await approvedCredential(tx, id, tajweed, 'pending', pendingTariq);
       const first = await offer(tx, id, quran, {
         track: 'ijazah_track',
         sessionCount: 3,
@@ -293,15 +313,79 @@ describe.each(DIRECTIONS)('discovery.teacher for $name (FR-336)', ({ own }) => {
               perSession_piasters: 20_000,
             },
           ],
+          // 003:T135, 003:T136 (rule d over T027's «no riwaya, tariq or chain»): the tracks, and the
+          // approved ijazah with its riwaya and tariq as transcribed and its chain (none here).
+          tracks: ['recitation', 'ijazah_track'],
+          ijazahs: [{ credentialId, riwayaText: RIWAYA, tariq: TARIQ, chain: [] }],
         },
       });
       if (!('profile' in answer)) throw new Error('the profile was refused');
       expect(answer.profile.subjects).toHaveLength(2);
       expect(discoveryTeacherOutput.strict().safeParse(answer.profile).success).toBe(true);
       const sent = JSON.stringify(answer);
-      for (const hidden of [photoKey, RIWAYA, TARIQ, 'riwaya', 'tariq', 'chain', 'photoKey']) {
+      for (const hidden of [photoKey, pendingTariq, 'photoKey']) {
         expect(sent, hidden).not.toContain(hidden);
       }
+    });
+  });
+
+  // 003:T135 (FR-358 as amended; Q5 (a)): an ijazah-track package answers the ijazah it names while
+  // that ijazah is approved, and nothing of it once the administration rejected it.
+  it('answers an ijazah-track package its approved ijazah, and none once that ijazah is rejected', async () => {
+    await inRollback(async (tx) => {
+      const id = await teacher(tx, {
+        gender: own,
+        photoKey: null,
+        averageRating: null,
+        reviewCount: 0,
+      });
+      const quran = await subject(tx);
+      await grant(tx, id, [quran]);
+      const credentialId = await approvedCredential(tx, id, quran);
+      const packageId = await offer(tx, id, quran, { track: 'ijazah_track', credentialId });
+      const named = await answerOf(tx, own, id);
+      expect(
+        'profile' in named
+          ? named.profile.packages.map((pkg) => [pkg.packageId, pkg.ijazah])
+          : named,
+      ).toEqual([[packageId, { credentialId }]]);
+      await tx.teacherCredential.update({
+        where: { id: credentialId },
+        data: { status: 'rejected' },
+      });
+      const rejected = await answerOf(tx, own, id);
+      expect(
+        'profile' in rejected
+          ? rejected.profile.packages.map((pkg) => [pkg.packageId, 'ijazah' in pkg])
+          : rejected,
+      ).toEqual([[packageId, false]]);
+    });
+  });
+
+  // 003:T135 (FR-358 as amended; the owner's «أ», 2026-12-14): the checkout's and the enrollments'
+  // lines read each package's riwaya in one read: an approved ijazah's riwaya of the list only.
+  it('answers the packages’ riwayas: an approved listed ijazah’s, none once rejected or unlisted', async () => {
+    await inRollback(async (tx) => {
+      const id = await teacher(tx, {
+        gender: own,
+        photoKey: null,
+        averageRating: null,
+        reviewCount: 0,
+      });
+      const quran = await subject(tx);
+      await grant(tx, id, [quran]);
+      const listed = await approvedCredential(tx, id, quran);
+      await tx.teacherCredential.update({ where: { id: listed }, data: { riwayaId: HAFS_ID } });
+      const unlisted = await approvedCredential(tx, id, quran);
+      const named = await offer(tx, id, quran, { track: 'ijazah_track', credentialId: listed });
+      const plain = await offer(tx, id, quran, { track: 'ijazah_track', credentialId: unlisted });
+      const recitation = await offer(tx, id, quran);
+      const riwayas = await packageRiwayasOf(tx, [named, plain, recitation]);
+      expect([...riwayas.entries()]).toEqual([
+        [named, { id: HAFS_ID, nameAr: 'حفص عن عاصم', nameEn: expect.any(String) }],
+      ]);
+      await tx.teacherCredential.update({ where: { id: listed }, data: { status: 'rejected' } });
+      expect((await packageRiwayasOf(tx, [named])).size).toBe(0);
     });
   });
 
@@ -324,6 +408,8 @@ describe.each(DIRECTIONS)('discovery.teacher for $name (FR-336)', ({ own }) => {
           subjects: [],
           reviewCount: 0,
           packages: [],
+          tracks: [],
+          ijazahs: [],
         },
       });
     });

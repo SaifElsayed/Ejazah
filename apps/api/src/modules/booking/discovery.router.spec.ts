@@ -37,6 +37,11 @@ import type { DiscoveryServices } from './index.js';
 const CALLER = '0199d0a0-0000-7000-8000-0000000000f1';
 const SUBJECT = '0199d0a0-0000-7000-8000-0000000000f2';
 const TEACHER = '0199d0a0-0000-7000-8000-0000000000f3';
+const AVAILABLE = {
+  teacherId: TEACHER,
+  displayName: 'Teacher',
+  nearestSlot: { startsAt: '2026-12-15T08:00:00Z', timezone: 'Africa/Cairo' },
+};
 
 const surfaceRouter = createAppRouter({ discovery: discoveryRouter });
 const callerFor = createAppCallerFactory(surfaceRouter);
@@ -80,6 +85,11 @@ const discovery: DiscoveryServices = {
   filters: async (...args) => {
     calls.push(['filters', ...args]);
     return { riwayas: [] };
+  },
+  // 003:T137 (FR-416): «معلمون متاحون هذا الأسبوع», booking's read with the session's gender.
+  available: async (...args) => {
+    calls.push(['available', ...args]);
+    return { teachers: [AVAILABLE] };
   },
   teacher: async (...args) => {
     calls.push(['teacher', ...args]);
@@ -137,6 +147,7 @@ function callsOf(caller: Caller) {
     'discovery.browse': () => caller.discovery.browse({}),
     'discovery.filters': () => caller.discovery.filters({ subjectId: SUBJECT }),
     'discovery.teacher': () => caller.discovery.teacher({ teacherId: TEACHER }),
+    'discovery.available': () => caller.discovery.available({}),
   };
 }
 
@@ -144,21 +155,21 @@ const refused = (code: string) =>
   expect.objectContaining({ cause: expect.objectContaining({ code }) });
 
 describe('the namespace', () => {
-  it("refuses an anonymous caller UNAUTHENTICATED: 'discovery.browse', 'discovery.filters', 'discovery.teacher'", async () => {
+  it("refuses an anonymous caller UNAUTHENTICATED: 'discovery.browse', 'discovery.filters', 'discovery.teacher', 'discovery.available'", async () => {
     for (const [path, call] of Object.entries(callsOf(callerAs(null)))) {
       await expect(call(), path).rejects.toEqual(refused('UNAUTHENTICATED'));
     }
     expect(calls).toEqual([]);
   });
 
-  it("refuses a teacher FORBIDDEN: 'discovery.browse', 'discovery.filters', 'discovery.teacher'", async () => {
+  it("refuses a teacher FORBIDDEN: 'discovery.browse', 'discovery.filters', 'discovery.teacher', 'discovery.available'", async () => {
     for (const [path, call] of Object.entries(callsOf(callerAs(sessionOf('teacher'))))) {
       await expect(call(), path).rejects.toEqual(refused('FORBIDDEN'));
     }
     expect(calls).toEqual([]);
   });
 
-  it("refuses a suspended or a banned student ACCOUNT_RESTRICTED: 'discovery.browse', 'discovery.filters', 'discovery.teacher'", async () => {
+  it("refuses a suspended or a banned student ACCOUNT_RESTRICTED: 'discovery.browse', 'discovery.filters', 'discovery.teacher', 'discovery.available'", async () => {
     for (const who of ['suspended student', 'banned student'] as const) {
       for (const [path, call] of Object.entries(callsOf(callerAs(sessionOf(who))))) {
         await expect(call(), `${who} ${path}`).rejects.toEqual(refused('ACCOUNT_RESTRICTED'));
@@ -181,7 +192,7 @@ describe('the namespace', () => {
     ]);
   });
 
-  it("refuses a call past the limit RATE_LIMITED before the service: 'discovery.browse', 'discovery.filters', 'discovery.teacher'", async () => {
+  it("refuses a call past the limit RATE_LIMITED before the service: 'discovery.browse', 'discovery.filters', 'discovery.teacher', 'discovery.available'", async () => {
     refuseAtLimit = true;
     for (const [path, call] of Object.entries(callsOf(callerAs(sessionOf('student'))))) {
       await expect(call(), path).rejects.toEqual(refused('RATE_LIMITED'));
@@ -248,5 +259,41 @@ describe("'discovery.teacher' hands the session's own id (B-FA lane x, Q-p4)", (
     const caller = callerAs(sessionOf('student', 'female'));
     await caller.discovery.teacher({ teacherId: TEACHER, studentUserId: TEACHER } as never);
     expect(calls.at(-1)).toEqual(['teacher', 'female', { teacherId: TEACHER }, CALLER]);
+  });
+});
+
+// 003:T137 (FR-416; the notes items 17, 18; R-GENDER-4, R-GENDER-5): «معلمون متاحون هذا الأسبوع»
+// on the first-time home. The student kind (its refusals are the namespace's cases above), counted
+// under `rate_limit_search` by the caller's own id, the input strictly empty, the service handed the
+// session's gender in both directions, its answer parsed by `discoveryAvailableOutput`.
+describe("'discovery.available' (003:T137, FR-416)", () => {
+  it("counts 'discovery.available' under rate_limit_search by the caller's id", async () => {
+    const caller = callerAs(sessionOf('student'));
+    await caller.discovery.available({});
+    expect(limited).toEqual([
+      ['rate_limit_search', { kind: 'user', userId: CALLER }, 'discovery.available'],
+    ]);
+  });
+
+  it("hands 'discovery.available' the session's gender, in both directions, and answers its teachers", async () => {
+    for (const gender of ['female', 'male'] as const) {
+      const caller = callerAs(sessionOf('student', gender));
+      await expect(caller.discovery.available({})).resolves.toEqual({ teachers: [AVAILABLE] });
+    }
+    expect(calls).toEqual([
+      ['available', 'female'],
+      ['available', 'male'],
+    ]);
+  });
+
+  it("refuses an input to 'discovery.available' VALIDATION_FAILED before the service: a gender sent is never read", async () => {
+    const caller = callerAs(sessionOf('student', 'female'));
+    const thrown: unknown = await caller.discovery
+      .available({ gender: 'male' } as never)
+      .catch((error: unknown) => error);
+    expect(toErrorShape(thrown as Parameters<typeof toErrorShape>[0]).body.code).toBe(
+      'VALIDATION_FAILED',
+    );
+    expect(calls).toEqual([]);
   });
 });

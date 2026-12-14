@@ -237,6 +237,7 @@ async function teacher(days: readonly [number, number] = [4, 0]): Promise<Teache
   const teacherId = await person();
   await database.teacherProfile.create({
     data: {
+      chosenTracks: ['recitation', 'ijazah_track'],
       userId: teacherId,
       bio: 'Probe',
       qualificationSummary: 'Probe',

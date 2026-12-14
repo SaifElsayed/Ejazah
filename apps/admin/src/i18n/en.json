@@ -73,7 +73,8 @@
         "applicant": "Applicant",
         "call": "Call",
         "subjects": "Subjects",
-        "submitted": "Submitted"
+        "submitted": "Submitted",
+        "tracks": "Tracks"
       },
       "detail": {
         "a11y": "Application details",
@@ -88,7 +89,8 @@
         "callNotesPlaceholder": "What you checked on the call",
         "callSaved": "The call record is saved.",
         "credentialFile": "{subject} (PDF)",
-        "credentials": "Ijazahs · one PDF per subject",
+        "credentialFileRiwaya": "Ijazah in the riwaya of {riwaya} (PDF)",
+        "credentials": "Ijazahs · one PDF per ijazah",
         "footer": "Approve unlocks once the verification call record is saved: date, outcome and notes. The applicant receives the decision with your note, and it is recorded in the audit log.",
         "identity": "Identity · view only",
         "identityRequest": {
@@ -107,6 +109,12 @@
         "suitable": "Suitable",
         "unsuitable": "Unsuitable",
         "liftBan": "Lift the ban",
+        "tracks": "Tracks and qualification",
+        "tracksHint": "The tracks the applicant chose. The teacher appears on the ijazah track only once at least one of his ijazahs is approved.",
+        "track": {
+          "ijazahTrack": "Ijazah track",
+          "recitation": "Recitation track"
+        },
         "history": {
           "title": "Decision history",
           "empty": "No decision on the application yet.",
@@ -183,6 +191,10 @@
         "caseViewed": "View a case or complaint",
         "casesListed": "View cases and complaints",
         "chatFileView": "Open a chat file",
+        "chatBlocks": {
+          "lifted": "Lift a chat block",
+          "viewed": "View a chat's blocks"
+        },
         "chatRead": "Read a dispute's chat",
         "complaintDecided": "Decide a complaint of a teacher's absence",
         "credentialCorrect": "Correct an ijazah transcription",
@@ -288,6 +300,10 @@
           "cancelled": "Cancelled a time change request",
           "excluded": "Excluded a time change request from the count",
           "viewed": "Viewed an enrollment's times and change requests"
+        },
+        "moveRequests": {
+          "withdrawn": "Withdrew a session move request",
+          "excluded": "Excluded a session move request from the count"
         }
       },
       "clearAll": "Clear all",
@@ -559,7 +575,8 @@
         "genderCorrection": "A party’s declared gender was corrected, ending the enrollment",
         "studentComplaintEnded": "The administration ended the enrollment on a complaint against the student",
         "accountDeleted": "The administration deleted the student’s account at their request, ending the enrollment",
-        "assessmentRefundRequest": "Assessment fee refund request"
+        "assessmentRefundRequest": "Assessment fee refund request",
+        "noFreeMakeupTime": "The teacher was absent and no make-up time is free"
       },
       "status": {
         "dismissed": "Dismissed",
@@ -597,6 +614,32 @@
       "subtitle": "{student} with {teacher} · {subject} · {sessions} · {minutes}",
       "title": "Enrollment chat",
       "viewLogged": "Your viewing was recorded: {admin} · {date} · {time}."
+    },
+    "chatBlocks": {
+      "title": "Chat blocks",
+      "userLede": "Every block of an enrollment's chat this user placed or received, newest first. A block stops messages in that chat only; it does not stop the sessions or the enrollment. You can lift a standing block with a reason; the lift is recorded in the audit log.",
+      "enrollmentLede": "Every block of this enrollment's chat, newest first. A block stops messages in the chat only; it does not stop the sessions or the enrollment. You can lift a standing block with a reason; the lift is recorded in the audit log.",
+      "empty": "No blocks.",
+      "made": "This user blocked the other party in an enrollment's chat.",
+      "received": "The other party blocked this user in an enrollment's chat.",
+      "between": "Blocked by {blocker}, on {blocked}.",
+      "openEnrollment": "Open the enrollment",
+      "blockedAt": "Blocked: {date}, {time}",
+      "status": {
+        "standing": "Standing",
+        "lifted": "Lifted"
+      },
+      "liftedByBlocker": "Lifted by the one who placed it: {date}, {time}",
+      "liftedByAdmin": "Lifted by the administration: {date}, {time}. The reason is in the audit log.",
+      "more": "Show more",
+      "lift": {
+        "action": "Lift the block",
+        "title": "Lift the chat block",
+        "effect": "This block is lifted, so the two parties can message each other in the enrollment's chat again unless another block stands on it. Nothing changes in the sessions or the enrollment; the lift and its reason are recorded in the audit log.",
+        "reasonLabel": "Reason for lifting the block",
+        "confirm": "Lift the block",
+        "notFound": "This block was not found."
+      }
     },
     "common": {
       "a11y": {
@@ -784,6 +827,7 @@
         "verifiedAndDocument": "Verified ijazahs and document"
       },
       "columns": {
+        "riwaya": "Riwaya",
         "source": "Source",
         "submitted": "Submitted",
         "teacherSubject": "Teacher and subject",
@@ -851,6 +895,12 @@
         "generationWas": "Was in generation {n}: {name}",
         "holderName": "Holder's name as in the file",
         "holderNameHint": "Copied verbatim from the ijazah file, and printed on every ijazah the teacher grants.",
+        "listedRiwaya": "Riwaya from the list",
+        "listedRiwayaHint": "The riwaya the teacher chose from the riwayat list; his ijazah and its packages are shown to students by it. An ijazah with no riwaya from the list is not approved.",
+        "listedRiwayaNone": "Not set yet",
+        "listedRiwayaUnset": "No riwaya from the list is set for this ijazah yet.",
+        "listedRiwayaRequired": "Choose a riwaya from the list before approving.",
+        "listedRiwayaCorrectHint": "To change the riwaya, choose another from the list; the change is kept with the correction's reason in the ijazah's history.",
         "holderRow": "{teacher} · holder",
         "metaAdded": "Added subject · uploaded {date} · ",
         "metaAtApplication": "At application · uploaded {date} · ",
@@ -1547,6 +1597,7 @@
       },
       "lede": "{count, plural, one {# open dispute} other {# open disputes}} over session outcomes. The dispute window is {hours} hours from the end of the session, and every decision is recorded in the audit log.",
       "ledeEmpty": "No open disputes now. Every decision is recorded in the audit log.",
+      "noteShown": "This note is shown to the student and the teacher.",
       "pagerSummary": "{shown} of {total} · open first",
       "queue": {
         "columns": {
@@ -1834,7 +1885,7 @@
         "dismissLabel": "Dismiss the dispute",
         "dismissReasonLabel": "Reason for dismissing the dispute (required)",
         "dismissText": "Closes the dispute without any change",
-        "enrollmentLine": "{subject} · {sessions} · {counterpart}",
+        "enrollmentLine": "{package} · {sessions} · {counterpart}",
         "enrollmentMeta": "{status} · {done} of {total} · {day} {time}",
         "flagged": "Flagged person",
         "footer": "No decision is issued without a reason. Correction cancels the non-compliant enrollments and opens compensation cases for them; a ban cancels all enrollments and opens compensation cases. The reason is recorded in the audit log.",
@@ -2426,7 +2477,7 @@
         "a11y": "Order details",
         "a11yEvents": "Order events",
         "amountsTitle": "Amounts as reported by the gateway",
-        "enrollment": "Enrollment · {subject} · {sessions}",
+        "enrollment": "Enrollment · {package} · {sessions}",
         "enrollmentSince": "Active since {date} · {done} of {total}",
         "events": {
           "confirmed": "Enrollment confirmed and its eight sessions created",
@@ -2458,10 +2509,15 @@
         "gross": "Gross",
         "netToTeacher": "Net after the gateway's fee",
         "orderNo": "Order number",
+        "packageName": {
+          "ijazahTrack": "Ijazah track",
+          "recitation": "Recitation track",
+          "riwaya": "Ijazah in the riwaya of {riwaya}"
+        },
         "paidOrdersNote": "A compensation case covers every paid order of this enrollment.",
         "paidOrdersTitle": "Paid orders of this enrollment",
         "referencesTitle": "References",
-        "subtitle": "{student} · {subject} · {sessions} with {teacher}",
+        "subtitle": "{student} · {package} · {sessions} with {teacher}",
         "termsTitle": "What the order pays for",
         "transactionNo": "Transaction number",
         "holdsTitle": "Slot holds",
@@ -3129,7 +3185,7 @@
         "document_link_ttl_seconds": "The seconds a link to open an uploaded document works before it expires. A week at most.",
         "document_unreferenced_max_per_user": "The most unused uploaded documents one person may have. Beyond it a new upload is refused until earlier ones are used or deleted.",
         "document_unreferenced_purge_after_hours": "The hours after which an uploaded document that no request uses is deleted.",
-        "early_join_lead_minutes": "How many minutes before the session starts the parties may enter the room, at most.",
+        "early_join_lead_minutes": "How many minutes before the session's time both parties may enter it.",
         "enrollment_restore_window_days": "The days a weekly time stays held after the administration ends an enrollment that can be restored, so nobody else books it and a restore finds it free.",
         "first_session_lead_hours": "The fewest hours between the payment’s confirmation and an enrollment’s first generated session.",
         "free_assessment_count_ijazah": "How many free assessments each student may take in one free offer of the ijazah track. 1 to 100.",
@@ -3197,6 +3253,14 @@
         "time_change_swap_enabled": "Lets the student or the teacher ask to swap one weekly time for another, during the subscription or for next month.\nWhen turned off: the swap button disappears and the server refuses any new swap request; a request open before the turn-off stays until it is answered or its window ends.\nWhen turned on: the button shows again.",
         "time_change_remove_enabled": "Lets a student remove one or more weekly times from next month.\nWhen turned off: the «Remove a time» link disappears and the server refuses any new removal.\nWhen turned on: the link shows again.",
         "chat_attachments_enabled": "Lets the student and the teacher send photos and files in the chat.\nWhen turned off: the attach button disappears from the app and the server refuses any new file; text messages go on, and files already sent still open.\nWhen turned on: the button shows again.",
+        "chat_block_enabled": "Lets either party block the subscription's chat, so the other party cannot message them there until the block is lifted. A block stops neither the sessions nor the subscription. When turned off: the block button disappears and the server refuses any new block; a block already in place stays until it is lifted.",
+        "move_request_notice_hours": "The latest time before a session at which moving it may be requested. A request with no answer lapses this long before the earlier of the two times (the current and the new).",
+        "move_request_earliest_lead_hours": "When the new time is earlier than the session, it does not start before this long has passed since the request was sent.",
+        "move_requests_per_week": "How many session move requests each party may send in one subscription each week; a request counts from its sending even if it is refused.",
+        "move_request_enabled": "When turned off, moving one session is not shown and the server refuses new requests. Requests sent before the turn-off go on.",
+        "postponement_enabled": "Lets each party postpone their sessions of the next seven days without the other party's agreement. When turned off, the postpone button disappears from the app and the server refuses any new postponement. A postponement made before the turn-off continues as it is.",
+        "makeup_end_placement_enabled": "When on: with no free make-up time within the horizon, the make-up session is proposed after the package's last session, on the weekly time. When off: the nearest free make-up time is offered, even past the horizon.",
+        "makeup_past_horizon_days": "When the make-up after the package's last session is off and no make-up time is free within the shown days, the nearest free one is looked for in this many days after them. With none there, no make-up is booked and the search runs again later.",
         "weekly_times_cap_recitation": "The most weekly times one recitation-track enrollment takes (1 to 7). Lowered, a running enrollment follows it at its next renewal. Default: 7.",
         "weekly_times_cap_ijazah": "The most weekly times one ijazah-track enrollment takes (1 to 7). Lowered, it applies to new students only. Default: 7.",
         "time_request_answer_hours": "The hours the other party has to answer a mid-subscription swap request; unanswered, it is cancelled. A next-month request stays open until the renewal opens. Default: 48 hours.",
@@ -3241,6 +3305,7 @@
         "repeated_absence_flag_count": "The number of teacher no-shows in one enrollment after which the enrollment shows the «repeated absence» mark, to administrators only. No number ends an enrollment by itself.",
         "room_close_grace_minutes": "The minutes after a session’s scheduled end after which its video room is closed, whatever the session’s status. Zero closes it at the end.",
         "room_close_retry_minutes": "The period after the end plus the grace during which the video provider is asked each minute to close the room, until it reports the room ended.",
+        "room_end_warning_minutes": "This many minutes before the session ends, the timer at the top of the session turns into a warning of the time left, because the session closes on time.",
         "session_access_ttl_minutes": "The minutes an access token works before the app renews it by itself.",
         "session_evaluation_delay_minutes": "The minutes after a session’s scheduled end before its outcome is evaluated from the attendance record.",
         "session_purge_after_days": "The days after which ended sign-in sessions are deleted from the database.",
@@ -3249,6 +3314,7 @@
         "slot_hold_grace_minutes": "Extra minutes the time stays held after the payment order expires, so a payment started at the last moment is still confirmed.",
         "slot_hold_ttl_minutes": "The minutes the student has to pay: the Paymob order expires after them, and the time stays held for the student during them plus the grace.",
         "slot_release_buffer_weeks": "Extra weeks after an enrollment’s last session before its weekly time can be booked again. Zero opens it from the week after the last session.",
+        "teacher_ijazahs_max": "The most ijazahs a teacher uploads, one PDF each. The add button hides when it is reached.",
         "teacher_share_percent": "The teacher’s share of each payment order, set when the order is created. A change reaches new orders only. A programme’s later orders keep the rate of its first order, the assessment’s.",
         "terms_notice_days": "The days between raising the Terms version and its taking effect. During them every user receives a notice by email and in the app, and whoever keeps using the app after them is taken to agree.",
         "terms_notice_mail_daily_cap": "The most Terms notice emails sent in a day. This number × the notice days = the most users the notice reaches before the version takes effect.",
@@ -3389,6 +3455,14 @@
         "time_change_swap_enabled": "Changing times: swapping a time",
         "time_change_remove_enabled": "Changing times: Remove a time from next month",
         "chat_attachments_enabled": "Sending photos and files in the chat",
+        "chat_block_enabled": "Blocking in the chat",
+        "move_request_notice_hours": "Moving a session: the latest a request may be sent before it (hours)",
+        "move_request_earliest_lead_hours": "Moving a session: the least time before an earlier new time (hours)",
+        "move_requests_per_week": "Moving a session: requests per party a week",
+        "move_request_enabled": "Moving one session",
+        "postponement_enabled": "Immediate postponement without agreement",
+        "makeup_end_placement_enabled": "Make-up after the package’s last session",
+        "makeup_past_horizon_days": "Days searched past the shown days",
         "weekly_times_cap_recitation": "Recitation track: most weekly times",
         "weekly_times_cap_ijazah": "Ijazah track: most weekly times",
         "time_request_answer_hours": "Swap request answer window (hours)",
@@ -3429,6 +3503,7 @@
         "repeated_absence_flag_count": "Teacher absences before a flag",
         "room_close_grace_minutes": "Room close grace after the end",
         "room_close_retry_minutes": "Room close retries",
+        "room_end_warning_minutes": "Room end warning",
         "session_access_ttl_minutes": "Access token validity",
         "session_evaluation_delay_minutes": "Session evaluation delay",
         "session_purge_after_days": "Expired sign-ins deleted after",
@@ -3437,6 +3512,7 @@
         "slot_hold_grace_minutes": "Extra time for the slot",
         "slot_hold_ttl_minutes": "Payment window",
         "slot_release_buffer_weeks": "Slot re-release",
+        "teacher_ijazahs_max": "Ijazahs per teacher, at most",
         "teacher_share_percent": "Teacher's share of each payment",
         "terms_notice_days": "Terms update notice days",
         "terms_notice_mail_daily_cap": "Terms notice mails a day",
@@ -3525,6 +3601,9 @@
           "bookAgainShow": "The «Book again» button shows again for every student who attended an assessment session with the teacher.",
           "bookAgainHide": "The «Book again» button disappears from the app, and the server refuses any new booking made this way.",
           "bookAgainKept": "A booking made before it was turned off stays as it is, and the student can pay it.",
+          "chatBlockHide": "The «Block» button disappears from the chat, and the server refuses any new block.",
+          "chatBlockKept": "A standing block stays until its owner or the administration lifts it; sessions and enrollments go on.",
+          "chatBlockShow": "The «Block» button shows again in the chat for both parties of every enrollment.",
           "ijazahBookAgainShow": "The «Book again» button for ijazah packages shows again for every student who attended an ijazah assessment session with the teacher.",
           "ijazahBookAgainHide": "The «Book again» button for ijazah packages disappears from the app, and the server refuses any new booking made this way.",
           "ijazahOn": "Ijazah-track teachers can create new packages and activate a stopped package of theirs.",
@@ -3925,7 +4004,12 @@
           "rejected": "Rejected",
           "revoked": "Approval revoked",
           "suspended": "Suspended"
-        }
+        },
+        "teaching": "Tracks and ijazahs",
+        "tracksNote": "Shown on the recitation track when chosen, and on the ijazah track once at least one of the teacher's ijazahs is approved.",
+        "noTracks": "Not shown on any track now.",
+        "ijazahUnlisted": "An ijazah with no riwaya set yet",
+        "noIjazahs": "No ijazah uploaded."
       },
       "roleWithStatus": "{role} · {status}",
       "search": {
@@ -4037,7 +4121,53 @@
         "timelineEmpty": "Nothing recorded yet.",
         "slotReleased": "This enrollment's slot was released on {when}; it can be restored while the slot is still free.",
         "release": "Release the slot",
-        "end": "End the enrollment"
+        "end": "End the enrollment",
+        "moves": {
+          "title": "Move requests",
+          "empty": "No session of this enrollment has a move request.",
+          "counts": "The student sent {student, plural, =0 {none} one {one} other {#}}, and the teacher sent {teacher, plural, =0 {none} one {one} other {#}}.",
+          "row": "Session {n} · from the {by}",
+          "by": {
+            "student": "student",
+            "teacher": "teacher"
+          },
+          "status": {
+            "pending": "Awaiting an answer",
+            "accepted": "Accepted, the session moved",
+            "declined": "Declined",
+            "expired": "Lapsed without an answer",
+            "withdrawn": "Withdrawn by the administration"
+          },
+          "old": "Old time",
+          "new": "New time",
+          "newNone": "No new time chosen yet: the student picks it on accepting.",
+          "reason": "Reason",
+          "sentAt": "Sent {when}",
+          "answeredAt": "Answered {when}",
+          "withdrawnAt": "Withdrawn by the administration {when}",
+          "excludedAt": "Excluded from the weekly count {when}",
+          "adminReason": "The administration's reason",
+          "withdraw": {
+            "action": "Withdraw the request",
+            "title": "Withdraw the session move request",
+            "effect": "The request closes with no answer, the session stays at its time, and the time held for the request is free again. Both parties are told. The request still counts toward its sender's weekly limit unless it is excluded.",
+            "reasonLabel": "Reason for the withdrawal (required)",
+            "confirm": "Withdraw the request"
+          },
+          "exclude": {
+            "action": "Exclude from the count",
+            "title": "Exclude the session move request from the count",
+            "effect": "This request no longer counts toward its sender's weekly move limit, so they can send another this week. Nothing changes in the session.",
+            "reasonLabel": "Reason for the exclusion (required)",
+            "confirm": "Exclude from the count"
+          },
+          "refused": {
+            "notPending": "The request is no longer awaiting an answer, so it cannot be withdrawn.",
+            "pending": "The request is still awaiting an answer, so it cannot be excluded before it closes.",
+            "excluded": "This request was already excluded from the count.",
+            "notFound": "This request no longer exists."
+          }
+        }
       },
       "remedy": {
         "title": "Remedy · {kind}",
@@ -4070,7 +4200,8 @@
         },
         "fallback": {
           "tooFewTimes": "Why: the teacher has fewer make-up times than the minimum",
-          "noFreeOccurrence": "Why: no make-up time is free in the days shown to the student"
+          "noFreeOccurrence": "Why: no make-up time is free in the days shown to the student",
+          "teacherAbsentNoneFree": "Why: the teacher was absent and no make-up time is free at all, so it went to the administration"
         },
         "withdrawn": "Make-up session {n} ({time}) was withdrawn before it started; its time is free again.",
         "heldNote": "The teacher's dispute withdrew the make-up. The ruling decides: if the make-up is still owed, it is offered to the student again; otherwise it lapses."
@@ -4094,7 +4225,8 @@
         "adminEnded": "The administration ended the enrollment",
         "genderCorrection": "Correction of a declared gender",
         "accountDeleted": "The administration deleted the student’s account at their request",
-        "assessmentRefundRequest": "Assessment fee refund request"
+        "assessmentRefundRequest": "Assessment fee refund request",
+        "noFreeMakeupTime": "Teacher's absence with no free make-up time"
       },
       "caseStatus": {
         "open": "Open",

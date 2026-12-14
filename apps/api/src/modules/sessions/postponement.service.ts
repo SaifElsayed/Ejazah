@@ -66,6 +66,7 @@ import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import type { IdempotencyService } from '../../platform/idempotency/idempotency.service.js';
 import type { LivePublisher } from '../../platform/live/live-publisher.js';
 import type { Logger } from '../../platform/logging/logger.js';
+import { programmeEnabled } from '../../platform/settings/registry.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { sessionPartiesOf } from '../identity/index.js';
 import type { AssessmentParty, AssessmentSide } from './assessment-not-held.port.js';
@@ -88,6 +89,13 @@ import type { PartyStanding } from './sessions.service.js';
 export const POSTPONEMENT_NOTICE_SETTING = 'postponement_notice_hours';
 /** Weeks between a party's postponements of one enrollment (FR-POSTPONE-4; SRS §3.14, 4). */
 export const POSTPONEMENT_INTERVAL_SETTING = 'postponement_interval_weeks';
+/** 003:T138 (R3; SRS §3.14, DEC-132): the postponement without consent turned on, a top switch. */
+export const POSTPONEMENT_ENABLED_SETTING = 'postponement_enabled';
+
+/** 003:T138: whether `postponement_enabled` is 1; `platform.publicConfig` reads it too. */
+export async function postponementOn(settings: SettingsReader): Promise<boolean> {
+  return (await settings.read(POSTPONEMENT_ENABLED_SETTING, programmeEnabled)) === 1;
+}
 
 /** Both settings' read-site schema: a whole number, at least 1 (the registry's `positiveWhole`). */
 const atLeastOne = z.int().positive();
@@ -207,7 +215,8 @@ type RefusalReason =
   | 'enrollment_not_confirmed'
   | 'interval_not_passed'
   | 'no_session_in_week'
-  | 'assessment_postponed_once';
+  | 'assessment_postponed_once'
+  | 'feature_off';
 
 /**
  * Logs the refusal with ids and its reason only, and answers the error to throw, marked «logged» so
@@ -232,7 +241,8 @@ const conflict = (
     | 'enrollment_not_confirmed'
     | 'interval_not_passed'
     | 'no_session_in_week'
-    | 'assessment_postponed_once',
+    | 'assessment_postponed_once'
+    | 'feature_off',
 ) => refusal(log, ids, 'CONFLICT', cause, { details: [{ path: 'cause', code: cause }] });
 
 const SCOPE = 'sessions.postpone';
@@ -293,6 +303,11 @@ export function createPostponement({
             assessments === undefined ? null : await assessments.assessmentOf(tx, terms.id);
           const party: AssessmentParty = terms.studentUserId === userId ? 'student' : 'teacher';
           const onAssessment = assessment?.state === 'awaiting_offer';
+          // 003:T138: the switch, read under the locks, so a request racing a turn-off commits whole
+          // or is refused with nothing written; the assessment's own postponement is not its.
+          if (!onAssessment && !(await postponementOn(settings))) {
+            throw conflict(log, ids, 'feature_off');
+          }
           if (onAssessment) {
             const before =
               party === 'student' ? assessment.studentPostponedAt : assessment.teacherPostponedAt;

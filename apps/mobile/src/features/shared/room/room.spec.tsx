@@ -11,14 +11,15 @@ import type { MeOutput } from '@ijazah/contracts';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { AudioSession } from '@livekit/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, screen } from '@testing-library/react-native';
+import { act, fireEvent, screen, within } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
-import { PermissionsAndroid, Platform } from 'react-native';
+import { Linking, PermissionsAndroid, Platform } from 'react-native';
 
-import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
+import { expectTokenColours, renderIn } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
+import { formatCountdown } from '../../../lib/formatters';
 import { startRoomKeepAlive, stopRoomKeepAlive } from '../../../lib/room-keep-alive';
 import { apiError } from '../__tests__/api-double';
 import { report, resetCryption, watchers } from './__tests__/fake-frame-cryption';
@@ -32,6 +33,7 @@ import {
   RNKeyProvider,
 } from './__tests__/fake-livekit-rn';
 import {
+  ConnectionQuality,
   DisconnectReason,
   everyRoom,
   FakeRemotePublication,
@@ -43,7 +45,8 @@ import {
   rooms,
   Track,
 } from './__tests__/fake-room';
-import { CAIRO, grant, roomApi, SESSION_ID, session } from './__tests__/room-api';
+import { inBothAppearances } from './__tests__/room-look';
+import { CAIRO, ENROLLMENT_ID, grant, roomApi, SESSION_ID, session } from './__tests__/room-api';
 import { RoomScreen } from './index';
 
 jest.mock('livekit-client', () => require('./__tests__/fake-room'));
@@ -65,13 +68,15 @@ let mockApi = roomApi();
 jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
 
 const mockBack = jest.fn();
+/** 004:T093 (Q-C3 (b)): any route the room pushes; the chat opens in a sheet over it, so none. */
+const mockPush = jest.fn();
 /** What the screen last asked of the navigator's removal prevention: the system's back (T019 (a)). */
 let mockPreventRemove: {
   readonly prevent: boolean;
   readonly callback?: (blocked: { data: { action: unknown }; repeat: () => void }) => void;
 } = { prevent: false };
 jest.mock('expo-router', () => ({
-  router: { back: () => mockBack(), push: jest.fn() },
+  router: { back: () => mockBack(), push: (route: unknown) => mockPush(route) },
   useLocalSearchParams: () => ({ id: '0193a6f0-0000-7000-8000-0000000000c1' }),
   usePreventRemove: (
     prevent: boolean,
@@ -84,6 +89,8 @@ jest.mock('expo-router', () => ({
 
 const startAudio = AudioSession.startAudioSession as unknown as jest.Mock;
 const stopAudio = AudioSession.stopAudioSession as unknown as jest.Mock;
+const getOutputs = AudioSession.getAudioOutputs as unknown as jest.Mock<() => Promise<string[]>>;
+const selectOutput = AudioSession.selectAudioOutput as unknown as jest.Mock;
 const join = () => mockApi.sessions.join.mutate;
 const startKeepAlive = startRoomKeepAlive as unknown as jest.Mock<
   (...args: unknown[]) => Promise<void>
@@ -104,11 +111,17 @@ const press = async (direction: Direction, key: MessageKey) =>
 const me = { userId: '0193a6f0-0000-7000-8000-000000000002', timezone: CAIRO } as MeOutput;
 
 let queries: QueryClient;
+/** 004:T093 (Q-C4 (a)): the role's past-session screen, opened once the room has ended. */
+const openEnded = jest.fn<(ended: { enrollmentId: string; sessionId: string }) => void>();
 const ui = (): ReactElement => (
   <QueryClientProvider client={queries}>
-    <RoomScreen counterpartyRole="teacher" />
+    <RoomScreen counterpartyRole="teacher" onEnded={openEnded} />
   </QueryClientProvider>
 );
+
+/** 004:T093 (rule d; Q2 (أ)): the waiting line names the teacher by the role, «الشيخ» for a male viewer. */
+const waiting = (direction: Direction) =>
+  said(direction, 'session.room.waitingForCounterparty', { role: 'teacher', gender: 'male' });
 
 /** Runs the pending effects and the timers of `ms` milliseconds. */
 async function advance(ms: number) {
@@ -176,8 +189,13 @@ beforeEach(() => {
   mockApi.sessions.get.query.mockResolvedValue(session());
   mockApi.sessions.join.mutate.mockResolvedValue(grant());
   mockBack.mockReset();
+  mockPush.mockReset();
+  openEnded.mockReset();
   startAudio.mockClear();
   stopAudio.mockClear();
+  getOutputs.mockReset();
+  getOutputs.mockResolvedValue([]);
+  selectOutput.mockClear();
   startKeepAlive.mockClear();
   stopKeepAlive.mockClear();
   resetRooms();
@@ -200,10 +218,8 @@ afterEach(() => {
 
 describe('RoomScreen: joining (FR-433, FR-436)', () => {
   it('starts the audio, joins with sessions.join’s address and token, and turns the microphone on', async () => {
-    await inBothDirections(ui, async (_rendered, direction) => {
-      expect(
-        await screen.findByText(said(direction, 'session.room.waitingFor', { name: 'يوسف أحمد' })),
-      ).toBeTruthy();
+    await inBothAppearances(ui, async (direction) => {
+      expect(await screen.findByText(waiting(direction))).toBeTruthy();
     });
     expect(join()).toHaveBeenCalledWith({ sessionId: SESSION_ID });
     expect(startAudio.mock.invocationCallOrder[0]).toBeLessThan(
@@ -217,15 +233,11 @@ describe('RoomScreen: joining (FR-433, FR-436)', () => {
 
   it('draws the counterparty once they join, their camera and their screen when they share', async () => {
     await renderIn('rtl', ui());
-    expect(
-      await screen.findByText(said('rtl', 'session.room.waitingFor', { name: 'يوسف أحمد' })),
-    ).toBeTruthy();
+    expect(await screen.findByText(waiting('rtl'))).toBeTruthy();
     await act(async () => {
       room().join('teacher-1');
     });
-    expect(
-      screen.queryByText(said('rtl', 'session.room.waitingFor', { name: 'يوسف أحمد' })),
-    ).toBeNull();
+    expect(screen.queryByText(waiting('rtl'))).toBeNull();
     expect(screen.getAllByText('يوسف أحمد').length).toBeGreaterThan(0);
     const remote = room().remoteParticipants.get('teacher-1');
     await act(async () => {
@@ -273,16 +285,14 @@ describe('RoomScreen: joining (FR-433, FR-436)', () => {
     join().mockRejectedValueOnce(new Error('offline'));
     await renderIn('rtl', ui());
     await press('rtl', 'common.action.retry');
-    expect(
-      await screen.findByText(said('rtl', 'session.room.waitingFor', { name: 'يوسف أحمد' })),
-    ).toBeTruthy();
+    expect(await screen.findByText(waiting('rtl'))).toBeTruthy();
   });
 });
 
 describe('RoomScreen: the camera and the screen share are the participant’s own (FR-433)', () => {
   it('turns the camera on and off, asking Android for the camera and the API for nothing', async () => {
-    await inBothDirections(ui, async (_rendered, direction) => {
-      await screen.findByText(said(direction, 'session.room.waitingFor', { name: 'يوسف أحمد' }));
+    await inBothAppearances(ui, async (direction) => {
+      await screen.findByText(waiting(direction));
       await press(direction, 'session.room.cameraOn');
       expect(room().localParticipant.setCameraEnabled).toHaveBeenLastCalledWith(true);
       expect(await screen.findByTestId('video:me:camera')).toBeTruthy();
@@ -298,15 +308,15 @@ describe('RoomScreen: the camera and the screen share are the participant’s ow
   it('keeps the camera off when Android refuses it', async () => {
     request.mockResolvedValue(PermissionsAndroid.RESULTS.DENIED);
     await renderIn('rtl', ui());
-    await screen.findByText(said('rtl', 'session.room.waitingFor', { name: 'يوسف أحمد' }));
+    await screen.findByText(waiting('rtl'));
     await press('rtl', 'session.room.cameraOn');
     expect(await screen.findByText(said('rtl', 'session.room.cameraDenied'))).toBeTruthy();
     expect(room().localParticipant.setCameraEnabled).not.toHaveBeenCalled();
   });
 
   it('warns before every whole-screen share; a cancel starts nothing (FR-500)', async () => {
-    await inBothDirections(ui, async (_rendered, direction) => {
-      await screen.findByText(said(direction, 'session.room.waitingFor', { name: 'يوسف أحمد' }));
+    await inBothAppearances(ui, async (direction) => {
+      await screen.findByText(waiting(direction));
       const share = room().localParticipant.createScreenTracks;
       const stop = room().localParticipant.setScreenShareEnabled;
       await press(direction, 'session.room.shareScreen');
@@ -342,7 +352,7 @@ describe('RoomScreen: the camera and the screen share are the participant’s ow
 describe('RoomScreen: a dropped connection and a lost room (FR-435)', () => {
   it('leaves a dropped connection to the SDK, saying it reconnects', async () => {
     await renderIn('rtl', ui());
-    await screen.findByText(said('rtl', 'session.room.waitingFor', { name: 'يوسف أحمد' }));
+    await screen.findByText(waiting('rtl'));
     await act(async () => {
       room().emit(RoomEvent.Reconnecting);
     });
@@ -357,7 +367,7 @@ describe('RoomScreen: a dropped connection and a lost room (FR-435)', () => {
 
   it('asks again after 2, 4, 8 and 16 s, then every 30 s', async () => {
     await renderIn('rtl', ui());
-    await screen.findByText(said('rtl', 'session.room.waitingFor', { name: 'يوسف أحمد' }));
+    await screen.findByText(waiting('rtl'));
     join().mockRejectedValue(new Error('offline'));
     await lose();
     expect(screen.getByText(said('rtl', 'session.room.reconnecting'))).toBeTruthy();
@@ -382,7 +392,7 @@ describe('RoomScreen: a dropped connection and a lost room (FR-435)', () => {
 
   it('returns to a room made again, and starts the backoff afresh on the next loss', async () => {
     await renderIn('rtl', ui());
-    await screen.findByText(said('rtl', 'session.room.waitingFor', { name: 'يوسف أحمد' }));
+    await screen.findByText(waiting('rtl'));
     const first = room();
     await lose(DisconnectReason.ROOM_DELETED);
     await advance(2_000);
@@ -399,7 +409,7 @@ describe('RoomScreen: a dropped connection and a lost room (FR-435)', () => {
 
   it('turns the camera back on in the room made again when it was on', async () => {
     await renderIn('rtl', ui());
-    await screen.findByText(said('rtl', 'session.room.waitingFor', { name: 'يوسف أحمد' }));
+    await screen.findByText(waiting('rtl'));
     await press('rtl', 'session.room.cameraOn');
     await advance(0);
     await lose();
@@ -409,8 +419,8 @@ describe('RoomScreen: a dropped connection and a lost room (FR-435)', () => {
   });
 
   it('stops trying when the same account joins from another device, and says so (the note under T019)', async () => {
-    await inBothDirections(ui, async (_rendered, direction) => {
-      await screen.findByText(said(direction, 'session.room.waitingFor', { name: 'يوسف أحمد' }));
+    await inBothAppearances(ui, async (direction) => {
+      await screen.findByText(waiting(direction));
       join().mockClear();
       await lose(DisconnectReason.DUPLICATE_IDENTITY);
       expect(screen.getByText(said(direction, 'session.room.anotherDevice.message'))).toBeTruthy();
@@ -424,7 +434,7 @@ describe('RoomScreen: a dropped connection and a lost room (FR-435)', () => {
 
   it('joins once for each press of «الدخول من هذا الجهاز», with no backoff after it', async () => {
     await renderIn('rtl', ui());
-    await screen.findByText(said('rtl', 'session.room.waitingFor', { name: 'يوسف أحمد' }));
+    await screen.findByText(waiting('rtl'));
     await lose(DisconnectReason.DUPLICATE_IDENTITY);
     join().mockClear();
     join().mockRejectedValueOnce(new Error('offline'));
@@ -444,7 +454,7 @@ describe('RoomScreen: a dropped connection and a lost room (FR-435)', () => {
   it('offers the press only until the scheduled end', async () => {
     jest.setSystemTime(new Date('2026-11-11T16:44:50.000Z'));
     await renderIn('rtl', ui());
-    await screen.findByText(said('rtl', 'session.room.waitingFor', { name: 'يوسف أحمد' }));
+    await screen.findByText(waiting('rtl'));
     await lose(DisconnectReason.DUPLICATE_IDENTITY);
     expect(screen.getByText(said('rtl', 'session.room.anotherDevice.message'))).toBeTruthy();
     await advance(11_000);
@@ -454,7 +464,7 @@ describe('RoomScreen: a dropped connection and a lost room (FR-435)', () => {
 
   it('stops at a final refusal', async () => {
     await renderIn('ltr', ui());
-    await screen.findByText(said('ltr', 'session.room.waitingFor', { name: 'يوسف أحمد' }));
+    await screen.findByText(waiting('ltr'));
     join().mockRejectedValue(apiError('SESSION_NOT_SCHEDULED'));
     await lose();
     await advance(2_000);
@@ -467,7 +477,7 @@ describe('RoomScreen: a dropped connection and a lost room (FR-435)', () => {
   it('stops at the scheduled end', async () => {
     jest.setSystemTime(new Date('2026-11-11T16:44:50.000Z'));
     await renderIn('rtl', ui());
-    await screen.findByText(said('rtl', 'session.room.waitingFor', { name: 'يوسف أحمد' }));
+    await screen.findByText(waiting('rtl'));
     join().mockRejectedValue(new Error('offline'));
     await lose();
     // 16:44:52 and 16:44:56; the next, at 16:45:04, would come after the end.
@@ -482,8 +492,8 @@ describe('RoomScreen: a dropped connection and a lost room (FR-435)', () => {
 
 describe('RoomScreen: leaving the room', () => {
   it('disconnects, then stops the audio, and goes back; nothing joins again', async () => {
-    await inBothDirections(ui, async (_rendered, direction) => {
-      await screen.findByText(said(direction, 'session.room.waitingFor', { name: 'يوسف أحمد' }));
+    await inBothAppearances(ui, async (direction) => {
+      await screen.findByText(waiting(direction));
       const left = room();
       await press(direction, 'session.room.leave');
       expect(left.disconnect).toHaveBeenCalledTimes(1);
@@ -499,7 +509,7 @@ describe('RoomScreen: leaving the room', () => {
 
   it('disconnects and stops the audio when the screen goes away, with no timer left', async () => {
     await renderIn('rtl', ui());
-    await screen.findByText(said('rtl', 'session.room.waitingFor', { name: 'يوسف أحمد' }));
+    await screen.findByText(waiting('rtl'));
     join().mockRejectedValue(new Error('offline'));
     await lose();
     const lost = room();
@@ -514,7 +524,7 @@ describe('RoomScreen: leaving the room', () => {
 describe('RoomScreen: what the review at 3a14fc7 and the device check found (the notes under T019)', () => {
   const inRoom = async () => {
     await renderIn('rtl', ui());
-    await screen.findByText(said('rtl', 'session.room.waitingFor', { name: 'يوسف أحمد' }));
+    await screen.findByText(waiting('rtl'));
   };
   const cameraOn = async () => {
     await press('rtl', 'session.room.cameraOn');
@@ -676,7 +686,7 @@ describe('RoomScreen: what the review at 3a14fc7 and the device check found (the
 describe('RoomScreen: the service that keeps the room alive while sharing (the owner’s conditions of 2026-11-09)', () => {
   const inRoom = async () => {
     await renderIn('rtl', ui());
-    await screen.findByText(said('rtl', 'session.room.waitingFor', { name: 'يوسف أحمد' }));
+    await screen.findByText(waiting('rtl'));
   };
   const askShare = async () => {
     await press('rtl', 'session.room.shareScreen');
@@ -871,7 +881,7 @@ describe('RoomScreen: the service that keeps the room alive while sharing (the o
 describe('RoomScreen: a share while one starts, and a stop that fails (PR #130’s review, round 1, the notes under T019)', () => {
   const inRoom = async () => {
     await renderIn('rtl', ui());
-    await screen.findByText(said('rtl', 'session.room.waitingFor', { name: 'يوسف أحمد' }));
+    await screen.findByText(waiting('rtl'));
   };
   const askShare = async () => {
     await press('rtl', 'session.room.shareScreen');
@@ -1048,7 +1058,7 @@ describe('RoomScreen: leaving by the system’s back (T019 follow-up (a), B40a)'
 
   it('keeps the screen until close() has stopped the audio, then lets the back go on', async () => {
     await renderIn('rtl', ui());
-    await screen.findByText(said('rtl', 'session.room.waitingFor', { name: 'يوسف أحمد' }));
+    await screen.findByText(waiting('rtl'));
     const disconnecting = deferred<void>();
     room().disconnect.mockReturnValueOnce(disconnecting.promise);
     const repeat = jest.fn();
@@ -1070,7 +1080,7 @@ describe('RoomScreen: leaving by the system’s back (T019 follow-up (a), B40a)'
 
   it('starts the next room’s audio only after the old room’s was stopped', async () => {
     await renderIn('ltr', ui());
-    await screen.findByText(said('ltr', 'session.room.waitingFor', { name: 'يوسف أحمد' }));
+    await screen.findByText(waiting('ltr'));
     const repeat = jest.fn();
     await systemBack(repeat);
     await advance(0);
@@ -1078,7 +1088,7 @@ describe('RoomScreen: leaving by the system’s back (T019 follow-up (a), B40a)'
     await screen.unmount();
     startAudio.mockClear();
     await renderIn('ltr', ui());
-    await screen.findByText(said('ltr', 'session.room.waitingFor', { name: 'يوسف أحمد' }));
+    await screen.findByText(waiting('ltr'));
     expect(startAudio.mock.invocationCallOrder[0]).toBeGreaterThan(
       stopAudio.mock.invocationCallOrder.at(-1) ?? 0,
     );
@@ -1086,7 +1096,7 @@ describe('RoomScreen: leaving by the system’s back (T019 follow-up (a), B40a)'
 
   it('leaves once when the header’s back and the system’s back both come', async () => {
     await renderIn('rtl', ui());
-    await screen.findByText(said('rtl', 'session.room.waitingFor', { name: 'يوسف أحمد' }));
+    await screen.findByText(waiting('rtl'));
     const disconnecting = deferred<void>();
     room().disconnect.mockReturnValueOnce(disconnecting.promise);
     const repeat = jest.fn();
@@ -1108,7 +1118,7 @@ describe('RoomScreen: joining before the server’s period opens (T019 follow-up
 
   it('says when joining opens, in Arabic and English', async () => {
     join().mockRejectedValue(notOpen());
-    await inBothDirections(ui, async (_rendered, direction) => {
+    await inBothAppearances(ui, async (direction) => {
       expect(await screen.findByText(said(direction, 'session.pre.opensAt'))).toBeTruthy();
     });
   });
@@ -1132,9 +1142,7 @@ describe('RoomScreen: joining before the server’s period opens (T019 follow-up
     }
     join().mockResolvedValue(grant());
     await advance(30_000);
-    expect(
-      await screen.findByText(said('rtl', 'session.room.waitingFor', { name: 'يوسف أحمد' })),
-    ).toBeTruthy();
+    expect(await screen.findByText(waiting('rtl'))).toBeTruthy();
     expect(room().connect).toHaveBeenCalledWith('wss://video.ijazah.test', 'token-1');
     await advance(10 * 60_000);
     expect(join()).toHaveBeenCalledTimes(7);
@@ -1149,9 +1157,7 @@ describe('RoomScreen: joining before the server’s period opens (T019 follow-up
     expect(screen.getByText(said('ltr', 'session.pre.opensAt'))).toBeTruthy();
     await advance(4_000);
     expect(join()).toHaveBeenCalledTimes(3);
-    expect(
-      await screen.findByText(said('ltr', 'session.room.waitingFor', { name: 'يوسف أحمد' })),
-    ).toBeTruthy();
+    expect(await screen.findByText(waiting('ltr'))).toBeTruthy();
   });
 
   it('stops at a final refusal', async () => {
@@ -1181,7 +1187,7 @@ describe('RoomScreen: joining before the server’s period opens (T019 follow-up
 describe('RoomScreen: the generic error after RATE_LIMITED (T065)', () => {
   it('says when to try again when the refusal gives a time, in Arabic and English', async () => {
     join().mockRejectedValue(apiError('RATE_LIMITED', [{ path: 'retryAfterSeconds', code: '61' }]));
-    await inBothDirections(ui, async (_rendered, direction) => {
+    await inBothAppearances(ui, async (direction) => {
       expect(
         await screen.findByText(said(direction, 'common.state.rateLimitedIn', { count: 2 })),
       ).toBeTruthy();
@@ -1191,7 +1197,7 @@ describe('RoomScreen: the generic error after RATE_LIMITED (T065)', () => {
 
   it('says to wait a little when it gives none, and the screen’s own words for any other failure', async () => {
     join().mockRejectedValue(apiError('RATE_LIMITED'));
-    await inBothDirections(ui, async (_rendered, direction) => {
+    await inBothAppearances(ui, async (direction) => {
       expect(await screen.findByText(said(direction, 'common.state.rateLimited'))).toBeTruthy();
     });
     await screen.unmount();
@@ -1206,8 +1212,6 @@ describe('RoomScreen: the session’s media encrypted end to end (004:T084, NFR-
   const KEY = grant().mediaKey;
   const KEY_BYTES = new Uint8Array(32).fill(1);
   const reported = () => mockApi.sessions.encryptionFailed.mutate;
-  const waiting = (direction: Direction) =>
-    said(direction, 'session.room.waitingFor', { name: 'يوسف أحمد' });
   const lastKeyProvider = (): FakeKeyProvider => {
     const last = keyProviders.at(-1);
     if (last === undefined) throw new Error('no key provider was made');
@@ -1248,7 +1252,7 @@ describe('RoomScreen: the session’s media encrypted end to end (004:T084, NFR-
   });
 
   it('turns encryption on before connecting and before the microphone is published, and names it nowhere (DEC-107)', async () => {
-    await inBothDirections(ui, async (_rendered, direction) => {
+    await inBothAppearances(ui, async (direction) => {
       expect(await screen.findByText(waiting(direction))).toBeTruthy();
       const made = room();
       expect(made.setE2EEEnabled).toHaveBeenCalledWith(true);
@@ -1262,7 +1266,7 @@ describe('RoomScreen: the session’s media encrypted end to end (004:T084, NFR-
 
   it('does not join when the key cannot be set: says it could not connect, in Arabic and English, and tells the server once', async () => {
     everyKeyProvider((made) => made.setSharedKey.mockRejectedValue(new Error('no frame cryptor')));
-    await inBothDirections(ui, async (_rendered, direction) => {
+    await inBothAppearances(ui, async (direction) => {
       expect(
         await screen.findByText(said(direction, 'session.room.connectFailed')),
       ).toBeTruthy();
@@ -1500,5 +1504,350 @@ describe('RoomScreen: the session’s media encrypted end to end (004:T084, NFR-
       .map(text);
     expect(written.filter((line) => line.includes(KEY))).toEqual([]);
     expect(keyProviders).toHaveLength(2);
+  });
+});
+
+// 004:T093 (SRS DEC-144; FR-517; the notes items 33, 34, 50هـ, 50ز, 50أ2 أ): the room's new look. Dark in
+// both appearances (the cases above draw each direction under both); the counterparty centred; the
+// participant's own video a small tile only while the camera is on, a tap swapping the two; the flip
+// beside «⋯» while the camera is on; the name and «متبقي {n} دقيقة» at the top, the warning
+// «تنتهي الحلقة بعد {m:ss}» in the last `room_end_warning_minutes`; the microphone, the camera, the
+// share, the chat (over the room) and leaving; «⋯» with the problem report; each state's screen.
+describe('RoomScreen: the new look (004:T093, FR-517)', () => {
+  const END_WARNING = 5;
+  const withWarning = async () => {
+    const config = await mockApi.value.client.publicConfig();
+    mockApi.value.client.publicConfig.mockResolvedValue({
+      ...config,
+      roomEndWarningMinutes: END_WARNING,
+    });
+  };
+
+  it('says the minutes left at 5:01 before the end, and turns into the warning at 5:00', async () => {
+    await withWarning();
+    for (const direction of ['rtl', 'ltr'] as const) {
+      jest.setSystemTime(new Date('2026-11-11T16:39:59.000Z'));
+      await renderIn(direction, ui());
+      await screen.findByText(waiting(direction));
+      expect(
+        await screen.findByText(said(direction, 'session.room.remaining', { minutes: 6 })),
+      ).toBeTruthy();
+      const warning = said(direction, 'session.room.endsIn', {
+        time: formatCountdown(300, localeOf(direction)),
+      });
+      expect(screen.queryByText(warning)).toBeNull();
+      await advance(1_000);
+      expect(screen.getByText(warning)).toBeTruthy();
+      expect(
+        screen.queryByText(said(direction, 'session.room.remaining', { minutes: 5 })),
+      ).toBeNull();
+      await screen.unmount();
+    }
+  });
+
+  it('draws the own video as a small tile only while the camera is on, and a tap swaps the two', async () => {
+    await renderIn('rtl', ui());
+    await screen.findByText(waiting('rtl'));
+    await act(async () => {
+      room().join('teacher-1');
+    });
+    const remote = room().remoteParticipants.get('teacher-1');
+    await act(async () => {
+      const camera = new FakeRemotePublication(Track.Source.Camera, true);
+      remote?.publications.set(Track.Source.Camera, camera);
+      room().emit(RoomEvent.TrackSubscribed, camera.track, camera, remote);
+    });
+    expect(screen.queryByTestId('room-self-tile')).toBeNull();
+    expect(
+      within(screen.getByTestId('room-stage')).getByTestId('video:teacher-1:camera'),
+    ).toBeTruthy();
+    await press('rtl', 'session.room.cameraOn');
+    await advance(0);
+    const tile = () => within(screen.getByTestId('room-self-tile'));
+    const stage = () => within(screen.getByTestId('room-stage'));
+    expect(tile().getByTestId('video:me:camera')).toBeTruthy();
+    expect(stage().getByTestId('video:teacher-1:camera')).toBeTruthy();
+    await press('rtl', 'session.room.swap');
+    expect(tile().getByTestId('video:teacher-1:camera')).toBeTruthy();
+    expect(stage().getByTestId('video:me:camera')).toBeTruthy();
+    await press('rtl', 'session.room.swap');
+    expect(tile().getByTestId('video:me:camera')).toBeTruthy();
+    // Swapped, then the camera off: the tile goes and the counterparty is in the middle again.
+    await press('rtl', 'session.room.swap');
+    await press('rtl', 'session.room.cameraOff');
+    await advance(0);
+    expect(screen.queryByTestId('room-self-tile')).toBeNull();
+    expect(screen.queryByTestId('video:me:camera')).toBeNull();
+    expect(stage().getByTestId('video:teacher-1:camera')).toBeTruthy();
+  });
+
+  it('flips the camera between the front and the back, the flip offered only while it is on', async () => {
+    await renderIn('ltr', ui());
+    await screen.findByText(waiting('ltr'));
+    const flip = said('ltr', 'session.room.flipCamera');
+    expect(screen.queryByRole('button', { name: flip })).toBeNull();
+    await press('ltr', 'session.room.cameraOn');
+    await advance(0);
+    const restart = room().localParticipant.cameraTrack.restartTrack;
+    await press('ltr', 'session.room.flipCamera');
+    await advance(0);
+    expect(restart).toHaveBeenLastCalledWith({ facingMode: 'environment' });
+    await press('ltr', 'session.room.flipCamera');
+    await advance(0);
+    expect(restart).toHaveBeenLastCalledWith({ facingMode: 'user' });
+    await press('ltr', 'session.room.cameraOff');
+    await advance(0);
+    expect(screen.queryByRole('button', { name: flip })).toBeNull();
+  });
+
+  it('mutes and unmutes the microphone, asking the API for nothing', async () => {
+    await renderIn('rtl', ui());
+    await screen.findByText(waiting('rtl'));
+    const microphone = room().localParticipant.setMicrophoneEnabled;
+    await press('rtl', 'session.room.micOff');
+    await advance(0);
+    expect(microphone).toHaveBeenLastCalledWith(false);
+    await press('rtl', 'session.room.micOn');
+    await advance(0);
+    expect(microphone).toHaveBeenLastCalledWith(true);
+    expect(join()).toHaveBeenCalledTimes(1);
+  });
+
+  // Q-C3 (b) (the owner, 2026-12-14): the chat's thread (lane E's, exported from `ChatScreen.tsx`) in
+  // a sheet over the room: the room stays mounted and joined beneath it, no route is pushed, and
+  // closing the sheet leaves the room as it was. The thread is the chat's own: its messages, its
+  // composer, and a block's lines as lane E drew them (R3 T094, FR-518); «حظر» under the thread's
+  // three dots «خيارات المحادثة», as on the chat's screen (R3 T094, the owner's point 3, 2026-12-14).
+  describe('the chat in a sheet over the room (Q-C3 (b))', () => {
+    const MESSAGE = 'نبدأ التسميع من الآية 12.';
+    const chatList = jest.fn<(input: unknown) => Promise<unknown>>();
+    const withChat = (answer: object) => {
+      chatList.mockReset();
+      chatList.mockResolvedValue({
+        messages: [
+          {
+            messageId: '0193a6f0-0000-7000-8000-0000000000f1',
+            mine: false,
+            body: MESSAGE,
+            sentAt: '2026-11-11T15:59:00.000Z',
+            purged: false,
+          },
+        ],
+        ...answer,
+      });
+      Object.assign(mockApi.api, {
+        chat: {
+          list: { query: chatList },
+          send: { mutate: jest.fn() },
+          attachmentLink: { query: jest.fn() },
+          block: { mutate: jest.fn() },
+          unblock: { mutate: jest.fn() },
+        },
+      });
+    };
+
+    for (const direction of ['rtl', 'ltr'] as const) {
+      it(`opens the thread in a sheet over the joined room, pushing no route (${direction})`, async () => {
+        withChat({ blockEnabled: true });
+        await renderIn(direction, ui());
+        await screen.findByText(waiting(direction));
+        await press(direction, 'session.room.a11y.chat');
+        await advance(0);
+        expect(await screen.findByText(MESSAGE)).toBeTruthy();
+        expect(chatList).toHaveBeenCalledWith({ enrollmentId: ENROLLMENT_ID });
+        expect(screen.getByText(said(direction, 'chat.thread.title'))).toBeTruthy();
+        expect(screen.getByLabelText(said(direction, 'chat.message'))).toBeTruthy();
+        expect(
+          screen.queryByRole('button', { name: said(direction, 'chat.block.action') }),
+        ).toBeNull();
+        await fireEvent.press(
+          screen.getByRole('button', { name: said(direction, 'chat.a11y.options') }),
+        );
+        expect(
+          screen.getAllByRole('menuitem').map((item) => item.props.accessibilityLabel as string),
+        ).toEqual([said(direction, 'chat.block.action')]);
+        await fireEvent.press(
+          screen.getByRole('menuitem', { name: said(direction, 'chat.block.action') }),
+        );
+        expect(
+          await screen.findByText(
+            said(direction, 'chat.block.confirmTitle', { name: 'يوسف أحمد' }),
+          ),
+        ).toBeTruthy();
+        await fireEvent.press(screen.getByText(said(direction, 'common.action.cancel')));
+        // The room is still there beneath the sheet, joined; nothing navigated.
+        expect(screen.getByText(waiting(direction))).toBeTruthy();
+        expect(mockPush).not.toHaveBeenCalled();
+        expect(mockBack).not.toHaveBeenCalled();
+        expect(room().disconnect).not.toHaveBeenCalled();
+        await fireEvent.press(
+          screen.getByRole('button', { name: said(direction, 'common.a11y.close') }),
+        );
+        expect(screen.queryByText(MESSAGE)).toBeNull();
+        expect(screen.getByText(waiting(direction))).toBeTruthy();
+        expect(room().disconnect).not.toHaveBeenCalled();
+      });
+
+      it(`keeps the blocked side neutral in the sheet: the line, no composer, no «حظر» (${direction})`, async () => {
+        withChat({ block: { byMe: false }, blockEnabled: false });
+        await renderIn(direction, ui());
+        await screen.findByText(waiting(direction));
+        await press(direction, 'session.room.a11y.chat');
+        await advance(0);
+        expect(await screen.findByText(said(direction, 'chat.block.unavailable'))).toBeTruthy();
+        expect(screen.queryByLabelText(said(direction, 'chat.message'))).toBeNull();
+        expect(
+          screen.queryByRole('button', { name: said(direction, 'chat.block.action') }),
+        ).toBeNull();
+        expect(
+          screen.queryByRole('button', { name: said(direction, 'chat.a11y.options') }),
+        ).toBeNull();
+        expect(screen.queryByText(said(direction, 'chat.block.byMe'))).toBeNull();
+        expect(mockPush).not.toHaveBeenCalled();
+      });
+    }
+  });
+
+  it('opens the problem report from «⋯»', async () => {
+    await renderIn('rtl', ui());
+    await screen.findByText(waiting('rtl'));
+    await press('rtl', 'session.room.more');
+    await fireEvent.press(
+      screen.getByRole('menuitem', { name: said('rtl', 'session.room.reportProblem') }),
+    );
+    expect(
+      await screen.findByText(translate('ar', 'student.report.title', { teacher: 'يوسف أحمد' })),
+    ).toBeTruthy();
+  });
+
+  it('says «أنت تشارك شاشتك» while sharing, and «إيقاف المشاركة» stops it', async () => {
+    await renderIn('rtl', ui());
+    await screen.findByText(waiting('rtl'));
+    await press('rtl', 'session.room.shareScreen');
+    await press('rtl', 'common.action.continue');
+    await advance(0);
+    expect(screen.getByText(said('rtl', 'session.room.youAreSharing'))).toBeTruthy();
+    await press('rtl', 'session.room.stopSharing');
+    await advance(0);
+    expect(room().localParticipant.setScreenShareEnabled).toHaveBeenLastCalledWith(false);
+    expect(screen.queryByText(said('rtl', 'session.room.youAreSharing'))).toBeNull();
+  });
+
+  it('draws each state on the dark tokens in the light appearance', async () => {
+    // Waiting for the other party, then the connection being rejoined.
+    let rendered = await renderIn('rtl', ui(), 'light');
+    await screen.findByText(waiting('rtl'));
+    expectTokenColours(rendered, 'dark');
+    await act(async () => {
+      room().emit(RoomEvent.Reconnecting);
+    });
+    expect(screen.getByText(said('rtl', 'session.room.reconnecting'))).toBeTruthy();
+    expectTokenColours(rendered, 'dark');
+    await rendered.unmount();
+
+    // The camera not allowed, with the settings.
+    request.mockResolvedValue(PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN);
+    const openSettings = jest.spyOn(Linking, 'openSettings').mockResolvedValue(undefined);
+    rendered = await renderIn('ltr', ui(), 'light');
+    await screen.findByText(waiting('ltr'));
+    await press('ltr', 'session.room.cameraOn');
+    expect(await screen.findByText(said('ltr', 'session.room.cameraDenied'))).toBeTruthy();
+    expectTokenColours(rendered, 'dark');
+    await press('ltr', 'session.pre.permission.openSettings');
+    expect(openSettings).toHaveBeenCalledTimes(1);
+    await rendered.unmount();
+
+    // Joined from another device.
+    rendered = await renderIn('rtl', ui(), 'light');
+    await screen.findByText(waiting('rtl'));
+    await lose(DisconnectReason.DUPLICATE_IDENTITY);
+    expect(screen.getByText(said('rtl', 'session.room.anotherDevice.message'))).toBeTruthy();
+    expectTokenColours(rendered, 'dark');
+    await rendered.unmount();
+
+    // Failed to connect.
+    join().mockRejectedValueOnce(new Error('offline'));
+    rendered = await renderIn('rtl', ui(), 'light');
+    expect(
+      await screen.findByRole('button', { name: said('rtl', 'common.action.retry') }),
+    ).toBeTruthy();
+    expectTokenColours(rendered, 'dark');
+    await rendered.unmount();
+
+    // The ended screen.
+    jest.setSystemTime(new Date('2026-11-11T16:44:50.000Z'));
+    rendered = await renderIn('rtl', ui(), 'light');
+    await screen.findByText(waiting('rtl'));
+    join().mockRejectedValue(new Error('offline'));
+    await lose();
+    await advance(10_000);
+    expect(screen.getByText(said('rtl', 'session.room.ended'))).toBeTruthy();
+    expectTokenColours(rendered, 'dark');
+  });
+});
+
+// 004:T093, the owner's answers to lane C (Q-C1 (a), Q-C2 (a), Q-C4 (a)): a weak connection said from
+// the SDK's own connection quality for this side, the camera untouched; the audio route chosen under
+// «⋯» from the outputs the SDK lists; the room, once ended, gives way to the session's past screen.
+describe('RoomScreen: the connection quality, the audio route and the end (004:T093, Q-C1, Q-C2, Q-C4)', () => {
+  const quality = async (level: string, participant: unknown) => {
+    await act(async () => {
+      room().emit(RoomEvent.ConnectionQualityChanged, level, participant);
+    });
+  };
+
+  it('says the connection is weak while this side’s quality is poor, and changes nothing of the camera', async () => {
+    await renderIn('rtl', ui());
+    await screen.findByText(waiting('rtl'));
+    await press('rtl', 'session.room.cameraOn');
+    await advance(0);
+    const notice = said('rtl', 'session.room.poorConnection');
+    await quality(ConnectionQuality.Poor, room().localParticipant);
+    expect(screen.getByText(notice)).toBeTruthy();
+    expect(room().localParticipant.setCameraEnabled).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('video:me:camera')).toBeTruthy();
+    await quality(ConnectionQuality.Good, room().localParticipant);
+    expect(screen.queryByText(notice)).toBeNull();
+  });
+
+  it('says nothing of the counterparty’s own quality', async () => {
+    await renderIn('ltr', ui());
+    await screen.findByText(waiting('ltr'));
+    await act(async () => {
+      room().join('teacher-1');
+    });
+    await quality(ConnectionQuality.Poor, room().remoteParticipants.get('teacher-1'));
+    expect(screen.queryByText(said('ltr', 'session.room.poorConnection'))).toBeNull();
+  });
+
+  it('offers the outputs the SDK lists under «⋯», and selects the one pressed', async () => {
+    getOutputs.mockResolvedValue(['speaker', 'earpiece', 'something_else']);
+    await renderIn('rtl', ui());
+    await screen.findByText(waiting('rtl'));
+    await press('rtl', 'session.room.more');
+    await advance(0);
+    const speaker = said('rtl', 'session.room.audioRoute.speaker');
+    expect(
+      screen.getByRole('menuitem', { name: said('rtl', 'session.room.audioRoute.earpiece') }),
+    ).toBeTruthy();
+    expect(screen.getAllByRole('menuitem')).toHaveLength(3);
+    await fireEvent.press(screen.getByRole('menuitem', { name: speaker }));
+    await advance(0);
+    expect(selectOutput).toHaveBeenCalledWith('speaker');
+  });
+
+  it('opens the session’s past screen once the room has ended, after the audio stops', async () => {
+    jest.setSystemTime(new Date('2026-11-11T16:44:50.000Z'));
+    await renderIn('rtl', ui());
+    await screen.findByText(waiting('rtl'));
+    join().mockRejectedValue(new Error('offline'));
+    await lose();
+    await advance(10_000);
+    expect(openEnded).toHaveBeenCalledTimes(1);
+    expect(openEnded).toHaveBeenCalledWith({ enrollmentId: ENROLLMENT_ID, sessionId: SESSION_ID });
+    expect(stopAudio.mock.invocationCallOrder.at(-1) ?? Infinity).toBeLessThan(
+      openEnded.mock.invocationCallOrder[0] ?? 0,
+    );
+    expect(mockBack).not.toHaveBeenCalled();
   });
 });

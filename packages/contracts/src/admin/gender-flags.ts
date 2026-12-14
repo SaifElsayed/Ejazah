@@ -16,6 +16,7 @@ import { z } from 'zod';
 
 import { subjectSummary } from '../catalog.js';
 import { idempotencyKey } from '../idempotency-key.js';
+import { packageTrack, riwayaSummary } from '../packages.js';
 import { adminReason } from './admins.js';
 
 /** A flag's state (`gender_flag_status`, ERD §10). */
@@ -79,7 +80,15 @@ const party = z.object({ userId: z.uuid(), displayName: z.string().nullable() })
  */
 export const genderCorrectionLine = z.object({
   enrollmentId: z.uuid(),
+  /** Deprecated (003:T135): the panel names the package by `track` and `riwaya`. */
   subject: subjectSummary,
+  /**
+   * R3 integration, the owner's «Approve all six» item 5 (003:T135, FR-358 as amended): the
+   * package's track at purchase; optional so a line of before reads as it did. Additive (R-API-9).
+   */
+  track: packageTrack.optional(),
+  /** R3, item 5: the riwaya of the list of the approved ijazah the package names; else absent. */
+  riwaya: riwayaSummary.optional(),
   sessions: z.int().min(1),
   counterpart: party,
 });

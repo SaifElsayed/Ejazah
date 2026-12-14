@@ -89,6 +89,29 @@ describe('the outputs', () => {
     expect(parsed).not.toHaveProperty('userId');
   });
 
+  // 002:T209 (the owner's «Approve all six», 1, 2026-12-14): «مساراتك» on «إجازاتي», optional
+  // (additive), each track once at most.
+  it('get answers the tracks the teacher is shown on, optional, each a track', () => {
+    expect(teacherProfileGetOutput.parse({ ...profile, tracks: ['recitation'] })).toEqual({
+      ...profile,
+      tracks: ['recitation'],
+    });
+    expect(
+      teacherProfileGetOutput.parse({ ...profile, tracks: ['recitation', 'ijazah_track'] }).tracks,
+    ).toEqual(['recitation', 'ijazah_track']);
+    expect(teacherProfileGetOutput.parse({ ...profile, tracks: [] }).tracks).toEqual([]);
+    expect(teacherProfileGetOutput.parse(profile)).not.toHaveProperty('tracks');
+    expect(teacherProfileGetOutput.safeParse({ ...profile, tracks: ['tajweed'] }).success).toBe(
+      false,
+    );
+    expect(
+      teacherProfileGetOutput.safeParse({
+        ...profile,
+        tracks: ['recitation', 'ijazah_track', 'recitation'],
+      }).success,
+    ).toBe(false);
+  });
+
   it('update answers the two texts as saved', () => {
     expect(teacherProfileUpdateOutput.parse(update)).toEqual(update);
   });

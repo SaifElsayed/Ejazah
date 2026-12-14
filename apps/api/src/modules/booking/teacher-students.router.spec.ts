@@ -166,6 +166,8 @@ const booking: BookingServices = {
   },
   enrollments: unreached('enrollments.list'),
   enrollment: unreached('enrollments.get'),
+  // 003:T137 (rule d): the student's home, which no case here reaches.
+  home: unreached('enrollments.home'),
   students: async (...args) => {
     calls.push(['students', ...args]);
     return {

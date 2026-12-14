@@ -115,6 +115,7 @@ async function offered(passedMinutesAgo = 5) {
   const teacherId = await person('male');
   await database.teacherProfile.create({
     data: {
+      chosenTracks: ['recitation', 'ijazah_track'],
       userId: teacherId,
       bio: 'Probe',
       qualificationSummary: 'Probe',

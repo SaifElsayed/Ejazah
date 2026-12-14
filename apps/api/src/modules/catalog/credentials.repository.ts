@@ -27,12 +27,20 @@ export interface CredentialRow {
   readonly riwaya: string | null;
   readonly tariq: string | null;
   readonly chain: readonly { readonly position: number; readonly names: readonly string[] }[];
+  /** 002:T209: the riwaya from the seeded list, or null on an old credential not yet linked. */
+  readonly listedRiwaya: {
+    readonly id: string;
+    readonly nameAr: string;
+    readonly nameEn: string;
+  } | null;
 }
 
 /** A credential to write: pending until reviewed. */
 export interface NewCredentialRow {
   readonly teacherUserId: string;
   readonly subjectId: string;
+  /** 002:T209: the riwaya the teacher picked from the seeded list. */
+  readonly riwayaId?: string;
   readonly documentId: string;
   readonly submittedWithApplication: boolean;
   /** The application's submission for a credential sent with it, so the two share one instant. */
@@ -61,9 +69,41 @@ export async function listCredentials(
       riwaya: true,
       tariq: true,
       isnadEntries: { orderBy: { position: 'asc' }, select: { position: true, names: true } },
+      listedRiwaya: { select: { id: true, nameAr: true, nameEn: true } },
     },
   });
   return rows.map(({ isnadEntries, ...row }) => ({ ...row, chain: isnadEntries }));
+}
+
+/**
+ * R3 integration, the owner's «Approve all six» item 4 (002:T209, FR-ADMIN-19 as amended): a
+ * teacher's ijazahs as the administrator's record lists them, oldest first: each one's id, status
+ * and riwaya of the seeded list (null on an old row not linked), in one query on `tx`, no lock.
+ */
+export interface IjazahRecordRow {
+  readonly id: string;
+  readonly status: CredentialRow['status'];
+  readonly listedRiwaya: CredentialRow['listedRiwaya'];
+}
+
+/**
+ * Every ijazah a teacher holds, any status, oldest first: ADMIN-ONLY. Its one caller outside the
+ * specs is the administrator's user record (verification's `users.get` through user-directory);
+ * a rejected or revoked ijazah is not for a student or a teacher's own screen.
+ */
+export async function teacherIjazahsOf(
+  tx: Pick<Transaction, 'teacherCredential'>,
+  teacherUserId: string,
+): Promise<IjazahRecordRow[]> {
+  return tx.teacherCredential.findMany({
+    where: { teacherUserId },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    select: {
+      id: true,
+      status: true,
+      listedRiwaya: { select: { id: true, nameAr: true, nameEn: true } },
+    },
+  });
 }
 
 /** Writes a pending credential on `tx`; its id. */
@@ -231,6 +271,7 @@ export async function credentialsOfTeachers(
       riwaya: true,
       tariq: true,
       isnadEntries: { orderBy: { position: 'asc' }, select: { position: true, names: true } },
+      listedRiwaya: { select: { id: true, nameAr: true, nameEn: true } },
     },
   });
   return rows.map(({ isnadEntries, ...row }) => ({ ...row, chain: isnadEntries }));

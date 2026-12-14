@@ -13,6 +13,7 @@ export type {
   ApplicationRecord,
   ApplicationStatus,
   OpenedApplication,
+  TeacherTrack,
 } from './application.repository.js';
 
 /** A change to the application, each from the one state it may move from. */

@@ -116,6 +116,8 @@ const settings: SettingsReader = {
   read: async (key, schema) => {
     trace.push(`setting ${key}`);
     if (key === DOCUMENT_LINK_TTL_SETTING) return schema.parse(LINK_SECONDS);
+    // R3 T094 (rule d): the chat's block, on.
+    if (key === 'chat_block_enabled') return schema.parse(1);
     if (key !== CHAT_PAGE_SIZE_SETTING) throw new Error(`unexpected setting ${key}`);
     return schema.parse(pageSize);
   },
@@ -145,6 +147,11 @@ const store: ChatStore = {
   lockSender: async (_tx, userId) => {
     trace.push(`lock users ${userId}`);
   },
+  // R3 T094 (rule d): no block in this spec (chat-block.service.spec.ts holds the block's cases).
+  lockParties: async () => undefined,
+  standingBlocksOf: async () => [],
+  insertBlock: async () => undefined,
+  liftBlock: async () => false,
   messagePage: async (_tx, { enrollmentId, before, take }) => {
     trace.push(`read page of ${enrollmentId} before ${String(before)} take ${take}`);
     return [...messages]
@@ -298,6 +305,8 @@ describe('chat.list (FR-488, FR-491)', () => {
         },
       ],
       nextCursor: message(2).id,
+      // R3 T094 (rule d): no block stands, and one may be made.
+      blockEnabled: true,
     });
     const rest = await list(STUDENT, ENROLLMENT, first.nextCursor);
     expect(rest).toEqual({
@@ -310,6 +319,7 @@ describe('chat.list (FR-488, FR-491)', () => {
           purged: false,
         },
       ],
+      blockEnabled: true,
     });
   });
 
@@ -317,6 +327,8 @@ describe('chat.list (FR-488, FR-491)', () => {
     await list(TEACHER);
     expect(trace).toEqual([
       `setting ${CHAT_PAGE_SIZE_SETTING}`,
+      // R3 T094 (rule d): the block's switch, read before the transaction.
+      'setting chat_block_enabled',
       'begin',
       `read enrollment ${ENROLLMENT}`,
       `read parties ${STUDENT},${TEACHER}`,

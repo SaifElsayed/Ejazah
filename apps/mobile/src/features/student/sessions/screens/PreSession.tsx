@@ -26,7 +26,7 @@ export function PreSession() {
   const enrollmentId = useSessionRead(sessionId).data?.enrollmentId;
   return (
     <PreSessionScreen counterpartyRole="teacher" roomRoute={STUDENT_ROOM_ROUTE}>
-      <CancellationPanel sessionId={sessionId} />
+      <CancellationPanel sessionId={sessionId} viewer="student" />
       <DisputePanel sessionId={sessionId} />
       <StudentRemedyPanel sessionId={sessionId} />
       <AssessmentPanel

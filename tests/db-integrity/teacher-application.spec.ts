@@ -45,7 +45,14 @@ const cipher = new ColumnCipher(Buffer.alloc(32, 7).toString('base64'));
 const SETTINGS: Readonly<Record<string, unknown>> = {
   idempotency_key_ttl_hours: 24,
   document_link_ttl_seconds: 300,
+  // 002:T209 (rule d): the ijazahs cap, its seed value.
+  teacher_ijazahs_max: 10,
 };
+
+/** 002:T209 (rule d): two riwayat of the seeded list (`20261214100000_riwayat`) and the launch subject. */
+const HAFS = '01a1231c-0000-7000-8000-000000000210';
+const QALUN = '01a1231c-0000-7000-8000-000000000201';
+const LAUNCH_SUBJECT = '01a1231c-0000-7000-8000-000000000101';
 const settings: SettingsReader = {
   read: async (key, schema) => schema.parse(SETTINGS[key]),
 };
@@ -94,20 +101,22 @@ function upload(userId: string, sizeBytes: number | null = 4096): Promise<string
   });
 }
 
-/** A teacher with two active subjects to choose and an application's documents uploaded. */
+/**
+ * A teacher applying on both tracks with two ijazahs (002:T209, rule d: the tracks and the riwayat
+ * replace the subjects) and the application's documents uploaded.
+ */
 async function applicant() {
   const userId = await makeUser(db);
-  const subjects = [await makeSubject(db), await makeSubject(db)];
   const application = {
-    subjectIds: subjects,
+    tracks: ['ijazah_track', 'recitation'] as ('ijazah_track' | 'recitation')[],
     qualificationSummary: 'إجازة في حفظ القرآن',
     identityDocument: { type: 'national_id' as const, documentId: await upload(userId) },
     credentials: [
-      { subjectId: subjects[0]!, documentId: await upload(userId) },
-      { subjectId: subjects[1]!, documentId: await upload(userId) },
+      { riwayaId: HAFS, documentId: await upload(userId) },
+      { riwayaId: QALUN, documentId: await upload(userId) },
     ],
   };
-  return { userId, subjects, application };
+  return { userId, application };
 }
 
 async function profileOf(userId: string) {
@@ -123,13 +132,14 @@ async function profileOf(userId: string) {
 
 async function credentialsOf(userId: string) {
   const { rows } = await db.query(
-    `SELECT id, subject_id, document_id, status, submitted_with_application
+    `SELECT id, subject_id, riwaya_id, document_id, status, submitted_with_application
        FROM teacher_credentials WHERE teacher_user_id = $1 ORDER BY created_at, id`,
     [userId],
   );
   return rows as {
     id: string;
     subject_id: string;
+    riwaya_id: string | null;
     document_id: string;
     status: string;
     submitted_with_application: boolean;
@@ -147,7 +157,7 @@ async function decide(userId: string, status: string, note: string | null): Prom
 }
 
 describe('the application over the tables (T056)', () => {
-  it('writes the profile in_review and one pending credential per subject; a keyed retry answers the first outcome', async () => {
+  it('writes the profile in_review and one pending credential per ijazah, its riwaya on the launch subject; a keyed retry answers the first outcome', async () => {
     const { userId, application } = await applicant();
     const idempotencyKey = key();
     await services.application.submit(userId, { ...application, idempotencyKey });
@@ -167,16 +177,18 @@ describe('the application over the tables (T056)', () => {
     ]);
     expect(
       (await credentialsOf(userId)).map(
-        ({ subject_id, document_id, status, submitted_with_application }) => ({
+        ({ subject_id, riwaya_id, document_id, status, submitted_with_application }) => ({
           subject_id,
+          riwaya_id,
           document_id,
           status,
           submitted_with_application,
         }),
       ),
     ).toEqual(
-      application.credentials.map(({ subjectId, documentId }) => ({
-        subject_id: subjectId,
+      application.credentials.map(({ riwayaId, documentId }) => ({
+        subject_id: LAUNCH_SUBJECT,
+        riwaya_id: riwayaId,
         document_id: documentId,
         status: 'pending',
         submitted_with_application: true,
@@ -186,6 +198,12 @@ describe('the application over the tables (T056)', () => {
       status: 'in_review',
       subjectCount: 2,
     });
+    // 002:T209 (Q-A2 (a)): the tracks chosen, stored.
+    const { rows: tracks } = await db.query(
+      'SELECT chosen_tracks::text AS tracks FROM teacher_profiles WHERE user_id = $1',
+      [userId],
+    );
+    expect(tracks).toEqual([{ tracks: '{ijazah_track,recitation}' }]);
   });
 
   it('lets one of two applications racing from none through, the other CONFLICT, leaving one set of rows', async () => {
@@ -260,8 +278,8 @@ describe('the application over the tables (T056)', () => {
       ...application,
       identityDocument: { type: 'passport' as const, documentId: await upload(userId) },
       credentials: [
-        { subjectId: application.subjectIds[0]!, documentId: await upload(userId) },
-        { subjectId: application.subjectIds[1]!, documentId: await upload(userId) },
+        { riwayaId: HAFS, documentId: await upload(userId) },
+        { riwayaId: QALUN, documentId: await upload(userId) },
       ],
     };
     await services.application.reapply(userId, again);
@@ -304,8 +322,8 @@ describe('the application over the tables (T056)', () => {
       ...application,
       identityDocument: { type: 'passport' as const, documentId: await upload(userId) },
       credentials: [
-        { subjectId: application.subjectIds[0]!, documentId: await upload(userId) },
-        { subjectId: application.subjectIds[1]!, documentId: await upload(userId) },
+        { riwayaId: HAFS, documentId: await upload(userId) },
+        { riwayaId: QALUN, documentId: await upload(userId) },
       ],
     };
     await expect(services.application.reapply(userId, again)).rejects.toEqual(refused('CONFLICT'));
@@ -382,16 +400,17 @@ describe('the credentials over the tables (T057)', () => {
     ]);
   });
 
-  it('adds a subject, refuses a second while one waits, and takes a new PDF only while one is asked for', async () => {
+  // 002:T209 (rule d): an ijazah by its riwaya; a second in the same riwaya is taken.
+  it('adds an ijazah by its riwaya, takes a second in the same riwaya, and takes a new PDF only while one is asked for', async () => {
     const userId = await makeUser(db);
-    const subjectId = await makeSubject(db);
     const { credentialId } = await services.credentials.add(userId, {
-      subjectId,
+      riwayaId: HAFS,
       documentId: await upload(userId, null),
     });
-    await expect(
-      services.credentials.add(userId, { subjectId, documentId: await upload(userId) }),
-    ).rejects.toEqual(refused('CONFLICT'));
+    const second = await services.credentials.add(userId, {
+      riwayaId: HAFS,
+      documentId: await upload(userId),
+    });
     await expect(
       services.credentials.replaceDocument(userId, {
         credentialId,
@@ -407,7 +426,14 @@ describe('the credentials over the tables (T057)', () => {
     const documentId = await upload(userId);
     await services.credentials.replaceDocument(userId, { credentialId, documentId });
     expect(await credentialsOf(userId)).toEqual([
-      expect.objectContaining({ id: credentialId, document_id: documentId, status: 'pending' }),
+      expect.objectContaining({
+        id: credentialId,
+        document_id: documentId,
+        status: 'pending',
+        riwaya_id: HAFS,
+        subject_id: LAUNCH_SUBJECT,
+      }),
+      expect.objectContaining({ id: second.credentialId, riwaya_id: HAFS }),
     ]);
   });
 
@@ -499,7 +525,7 @@ describe('a request for another ijazah and the application (T155)', () => {
       [userId],
     );
     const { credentialId } = await services.credentials.add(userId, {
-      subjectId: await makeSubject(db),
+      riwayaId: QALUN,
       documentId: await upload(userId),
     });
 

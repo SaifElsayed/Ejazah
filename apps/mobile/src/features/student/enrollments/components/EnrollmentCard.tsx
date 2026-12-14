@@ -13,9 +13,9 @@ import { View } from 'react-native';
 import { Badge, Card, Stats, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
+import { usePackageName } from '../../../shared/packages';
 import { useFormatters } from '../../../../lib/formatters';
 import { usePartyName } from '../../../../lib/party';
-import { useSubjectName } from '../../../../lib/subjects';
 import { PayReminder } from '../../programme';
 import { ENROLLMENT_STATUS, PAUSED_ENROLLMENT } from '../status';
 import { EndedByAdmin } from './EndedByAdmin';
@@ -33,7 +33,7 @@ const TRACK_LABEL: Readonly<Record<StudentEnrollmentItem['summary']['track'], Me
 /** The package line and its track badge. */
 export function PackageLine({ summary }: { readonly summary: StudentEnrollmentItem['summary'] }) {
   const t = useT();
-  const nameOf = useSubjectName();
+  const nameOf = usePackageName();
   return (
     <View
       style={{
@@ -45,7 +45,7 @@ export function PackageLine({ summary }: { readonly summary: StudentEnrollmentIt
     >
       <Text variant="headline">
         {t('common.format.packageFull', {
-          subject: nameOf(summary.subject),
+          subject: nameOf(summary),
           count: summary.sessionCount,
           minutes: summary.sessionDurationMinutes,
         })}

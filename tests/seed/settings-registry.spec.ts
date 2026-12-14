@@ -184,6 +184,10 @@ describe('the settings registry (T002, R-410)', () => {
       settingRefusal('rate_limit_signed_in_default', { limit: 200, window_seconds: 60 }),
     ).toBeUndefined();
     expect(settingRefusal('document_link_ttl_seconds', 604_801)).toBe('out_of_bounds');
+    // 004:T091 (B4 (a)): the days past the horizon, 1 to 28.
+    expect(settingRefusal('makeup_past_horizon_days', 0)).toBeDefined();
+    expect(settingRefusal('makeup_past_horizon_days', 29)).toBeDefined();
+    expect(settingRefusal('makeup_past_horizon_days', 28)).toBeUndefined();
     expect(settingRefusal('reminder_offsets_minutes', [1440, 0])).toBe('invalid');
   });
 
@@ -888,8 +892,13 @@ describe('B-MW’s fifteen settings (006:T037)', () => {
     // + rate_limit_address_admin_authentication (149 + 1). 004:T089: + chat_attachments_enabled (150 + 1).
     // 002:T194 (rule d): + otp_resend_wait_seconds (151 + 1). 002:T203: + otp_lockout_minutes (152 + 1).
     // 002:T206 (rule d): + account_deletion_grace_days (153 + 1). 002:T205 as amended (rule d): + the
-    // Terms notice's three (154 + 3).
-    expect(registryKeys).toHaveLength(157);
+    // Terms notice's three (154 + 3). 002:T209 (rule d): + teacher_ijazahs_max (157 + 1). R3 004:T094 (rule d):
+    // + chat_block_enabled (158 + 1).
+    // 004:T090 (R3): + the move request's four (159 + 4). 003:T138
+    // (R3): + postponement_enabled (163 + 1). 004:T091 (R3): + makeup_end_placement_enabled (164 + 1),
+    // makeup_past_horizon_days (165 + 1).
+    // 004:T093 (R3): + room_end_warning_minutes (166 + 1).
+    expect(registryKeys).toHaveLength(167);
   });
 });
 
@@ -940,8 +949,14 @@ describe('rate_limit_address_admin_authentication (002:T149)', () => {
     expect(seeded.get(KEY)).toEqual({ limit: 30, window_seconds: 900 });
     // 004:T089 (rule d): + chat_attachments_enabled (150 + 1). 002:T194: + otp_resend_wait_seconds (151 + 1).
     // 002:T203 (rule d): + otp_lockout_minutes (152 + 1). 002:T206: + account_deletion_grace_days (153 + 1).
-    // 002:T205 as amended (rule d): + the Terms notice's three (154 + 3).
-    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(157);
+    // 002:T205 as amended (rule d): + the Terms notice's three (154 + 3). 002:T209 (rule d):
+    // + teacher_ijazahs_max (157 + 1). R3 004:T094 (rule d):
+    // + chat_block_enabled (158 + 1).
+    // 004:T090 (R3): + the move
+    // request's four (159 + 4). 003:T138 (R3): + postponement_enabled (163 + 1). 004:T091 (R3): +
+    // makeup_end_placement_enabled (164 + 1), makeup_past_horizon_days (165 + 1).
+    // 004:T093 (R3): + room_end_warning_minutes (166 + 1).
+    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(167);
   });
 
   it('takes another count and another window, and refuses a zero of either', () => {
@@ -987,6 +1002,37 @@ describe('chat_attachments_enabled (004:T089)', () => {
   });
 });
 
+// R3 004:T094 (SRS §3.14's row of 2026-12-12, DEC-137, FR-SESS-22; FR-518): the chat's block, a top
+// switch, 0 or 1, default 1 (on), planted right after `chat_attachments_enabled` (157 → 158).
+describe('chat_block_enabled (R3 004:T094)', () => {
+  const KEY = 'chat_block_enabled';
+
+  it('is 0 or 1, default 1, on the notifications and chat page, bound to its own §3.14 row', () => {
+    expect(SETTINGS_REGISTRY[KEY]).toMatchObject({
+      unit: 'count',
+      group: 'notifications',
+      default: 1,
+      bounds: { shape: 'number', value: { min: 0, minExclusive: false, max: 1 } },
+      srsRow:
+        'Chat block turned on (off: «حظر» is hidden and the server refuses a new block; blocks in place stand and may be lifted)',
+    });
+    expect(seeded.get(KEY)).toBe(1);
+  });
+
+  it('refuses 2, -1 and a fraction, and takes 0 and 1', () => {
+    expect(settingRefusal(KEY, 0)).toBeUndefined();
+    expect(settingRefusal(KEY, 1)).toBeUndefined();
+    expect(settingRefusal(KEY, 2)).not.toBeUndefined();
+    expect(settingRefusal(KEY, -1)).not.toBeUndefined();
+    expect(settingRefusal(KEY, 0.5)).toBe('invalid');
+  });
+
+  it('is planted right after chat_attachments_enabled', () => {
+    const keys = [...seeded.keys()];
+    expect(keys[keys.indexOf('chat_attachments_enabled') + 1]).toBe(KEY);
+  });
+});
+
 // 002:T206 (R1; SRS §3.14 «Account deletion grace», DEC-136, FR-AUTH-14, FR-AUTH-15): the days between
 // a confirmed deletion and its erasure, on the accounts page, 30 by default, planted last (153 → 154).
 describe('account_deletion_grace_days (002:T206)', () => {
@@ -1015,5 +1061,39 @@ describe('account_deletion_grace_days (002:T206)', () => {
   it('is planted right after otp_lockout_minutes', () => {
     const keys = [...seeded.keys()];
     expect(keys[keys.indexOf('otp_lockout_minutes') + 1]).toBe(KEY);
+  });
+});
+
+// 002:T209 (R3; SRS §3.14 «Ijazahs a Teacher may hold, at most», DEC-131, FR-ISNAD-1, FR-VERIFY-1):
+// the ijazahs a teacher may hold, 10 by default, on the accounts page, planted right after
+// account_deletion_grace_days (157 → 158).
+describe('teacher_ijazahs_max (002:T209)', () => {
+  const KEY = 'teacher_ijazahs_max';
+
+  it('is a count, on the accounts page, default 10, bound to its own §3.14 row', () => {
+    expect(SETTINGS_REGISTRY[KEY]).toMatchObject({
+      unit: 'count',
+      group: 'accounts',
+      default: 10,
+      // The owner's third round, 3 (a), 2026-12-14 (rule d): bounded to 10.
+      bounds: { shape: 'number', value: { min: 1, minExclusive: false, max: 10 } },
+      srsRow:
+        'Ijazahs a Teacher may hold, at most (count; the add action hides at it and the server refuses one more)',
+    });
+    expect(seeded.get(KEY)).toBe(10);
+  });
+
+  it('refuses 0, a negative, a fraction and 11, and takes 1 and 10', () => {
+    expect(settingRefusal(KEY, 1)).toBeUndefined();
+    expect(settingRefusal(KEY, 10)).toBeUndefined();
+    expect(settingRefusal(KEY, 11)).toBe('out_of_bounds');
+    expect(settingRefusal(KEY, 0)).not.toBeUndefined();
+    expect(settingRefusal(KEY, -1)).not.toBeUndefined();
+    expect(settingRefusal(KEY, 1.5)).toBe('invalid');
+  });
+
+  it('is planted right after account_deletion_grace_days', () => {
+    const keys = [...seeded.keys()];
+    expect(keys[keys.indexOf('account_deletion_grace_days') + 1]).toBe(KEY);
   });
 });

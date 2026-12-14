@@ -11,9 +11,14 @@ export const registerGlobals: jest.Mock<() => void> = jest.fn();
 export const AudioSession: {
   readonly startAudioSession: jest.Mock<() => Promise<void>>;
   readonly stopAudioSession: jest.Mock<() => Promise<void>>;
+  /** 004:T093 (Q-C2 (a)): the outputs the phone offers, and the one chosen. */
+  readonly getAudioOutputs: jest.Mock<() => Promise<string[]>>;
+  readonly selectAudioOutput: jest.Mock<(deviceId: string) => Promise<void>>;
 } = {
   startAudioSession: jest.fn(() => Promise.resolve()),
   stopAudioSession: jest.fn(() => Promise.resolve()),
+  getAudioOutputs: jest.fn(() => Promise.resolve([] as string[])),
+  selectAudioOutput: jest.fn((_deviceId: string) => Promise.resolve()),
 };
 
 /**
@@ -25,7 +30,9 @@ export class FakeKeyProvider {
   readonly keys: Uint8Array[] = [];
   readonly setSharedKey: jest.Mock<(key: string | Uint8Array) => Promise<boolean>> = jest.fn(
     async (key: string | Uint8Array) => {
-      this.keys.push(typeof key === 'string' ? new TextEncoder().encode(key) : Uint8Array.from(key));
+      this.keys.push(
+        typeof key === 'string' ? new TextEncoder().encode(key) : Uint8Array.from(key),
+      );
       return true;
     },
   );
@@ -42,8 +49,7 @@ function keyProvider(options: unknown): FakeKeyProvider {
   return made;
 }
 
-export const RNKeyProvider: jest.Mock<(options: unknown) => FakeKeyProvider> =
-  jest.fn(keyProvider);
+export const RNKeyProvider: jest.Mock<(options: unknown) => FakeKeyProvider> = jest.fn(keyProvider);
 
 /** Every key provider made from now on, as `prepare` sets it up. */
 export function everyKeyProvider(prepare: (made: FakeKeyProvider) => void): void {

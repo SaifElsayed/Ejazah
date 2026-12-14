@@ -1,7 +1,7 @@
 // T074 (FR-166): `account.identityVerification` as the screens call it (app-surface.md). The open
 // request is one query; sending the document reads it again, so the screen turns to «وصلتنا
 // الوثيقة» from the server's answer, never from a guess.
-import type { IdentityDocumentType, IdentityVerificationGetOutput } from '@ijazah/contracts';
+import type { IdentityVerificationGetOutput } from '@ijazah/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 
@@ -23,9 +23,12 @@ export function useIdentityActions() {
   const queries = useQueryClient();
   return useMemo(
     () => ({
-      /** Sends the uploaded document to the open request, then reads the request again. */
-      async submit(documentType: IdentityDocumentType, documentId: string): Promise<void> {
-        await client.api.account.identityVerification.submit.mutate({ documentType, documentId });
+      /**
+       * Sends the uploaded document to the open request, then reads the request again. 002:T209: with
+       * no type, the screen asks none.
+       */
+      async submit(documentId: string): Promise<void> {
+        await client.api.account.identityVerification.submit.mutate({ documentId });
         await queries.invalidateQueries({ queryKey: IDENTITY_REQUEST_QUERY_KEY });
       },
     }),

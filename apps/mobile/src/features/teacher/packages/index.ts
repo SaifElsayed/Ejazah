@@ -6,7 +6,6 @@ export { offerCountOf } from './price';
 /** A track's badge, which the teacher's students draw too (T051). */
 export { TrackBadge } from './components/PackageCard';
 export { PackageDeactivateSheet } from './components/PackageDeactivateSheet';
-export { PackageSubjectPicker } from './components/PackageSubjectPicker';
 /** The warning to the payout and «غير منشورة», which the availability tab draws too (T069, FR-315). */
 export { UnpublishedBadge, UnpublishedBanner } from './components/Unpublished';
 export { PackageEditor } from './screens/PackageEditor';

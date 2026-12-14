@@ -7,10 +7,12 @@
 //   (FR-439; T047, T048).
 // - `ManualCaseDialog`: the manual compensation case over T064's `cases.openManual` (FR-493;
 //   T047, T050).
+// - `usePackageName`: a package by its riwaya or its track, never its subject (003:T135; R3 item 5).
 // - `HeldFilesSection`: a deleted party's held files over T040's `disputes.heldFiles` and
 //   `disputes.heldFileLink` (FR-487; T049, T050).
 export { CorrectionDialog, type CorrectionDialogProps } from './CorrectionDialog';
 export { HeldFilesSection, type HeldFilesSectionProps } from './HeldFilesSection';
 export { ManualCaseDialog, type ManualCaseDialogProps } from './ManualCaseDialog';
 export { NoShowMark } from './NoShowMark';
+export { type PackageNaming, usePackageName } from './package-name';
 export { partyLabel, PartyName, type PartyRole } from './PartyName';

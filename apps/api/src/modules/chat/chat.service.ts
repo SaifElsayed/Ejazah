@@ -38,7 +38,29 @@
 // THE KEY HOLDS NO BODY (T175, R1a; the note under T175, (1)). The send's key stores `{ messageId }`;
 // the first call answers the message it wrote, and a replay reads the message again by its id
 // (`messageById`, no lock), so a purged one answers `purged` with nothing of it.
+//
+// R3 T094 (SRS DEC-137, FR-SESS-22, FR-ADMIN-4 as amended; FR-518; ADR 0015 and NFR-COMP-3 as amended;
+// the note items 50ب5): THE BLOCK. `chat.block` and `chat.unblock` by a party of the enrollment, any
+// status; a stranger and the other gender `NOT_FOUND` as every chat call. The enrollment is read with
+// no lock to learn its parties, then both parties' `users` rows are locked in one call (a block
+// references both: `003:T005` rule 2), then the enrollment, and the parties read again under them
+// (rule 1). A block inserts one `chat_blocks` row naming the blocker and the other party, unless one
+// of the caller's already stands (then nothing is written and it is answered); while
+// `chat_block_enabled` is off a new block is refused `CONFLICT` `feature_off` and a standing one
+// stays. A lift writes the lift's instant on the caller's own standing block, never the other
+// party's, the switch on or off. Neither is keyed: each answers the state it leaves. While any block
+// stands on the chat, `chat.send` and the upload refuse either party's message `FORBIDDEN`, cause
+// `chat_blocked`, the blocker's own included, nothing written, one line; the standing blocks are read
+// under the enrollment's lock, which every block and lift also holds, so a send and a block never
+// interleave. A block touches no session, no room and no enrollment: it writes its row alone.
+// `chat.list` says a standing block, whether it is the caller's, and whether a new block can be made.
+// THE ADMINISTRATOR (`createChatBlockAdministration`): a user's or an enrollment's blocks, a page of
+// `admin_list_page_size` newest first; and the lift of a standing block, the block's enrollment
+// locked first and the block read again under it, its lift naming the administrator (the reason is
+// the audit entry's, written by the router).
 import {
+  type ChatBlockInput,
+  type ChatBlockOutput,
   type ChatAttachmentLinkInput,
   type ChatAttachmentLinkOutput,
   type ChatAttachmentMime,
@@ -49,6 +71,13 @@ import {
   type ChatSendOutput,
   chatSendOutput,
 } from '@ijazah/contracts';
+import type {
+  ChatBlockLiftInput,
+  ChatBlockRecord,
+  ChatBlocksOfEnrollmentInput,
+  ChatBlocksOfUserInput,
+  ChatBlocksPage,
+} from '@ijazah/contracts/admin';
 import { addSeconds } from '@ijazah/time';
 import { z } from 'zod';
 
@@ -71,6 +100,17 @@ import type { SettingsReader } from '../../platform/settings/settings-reader.js'
 import { sessionPartiesOf } from '../identity/index.js';
 import {
   attachmentOf,
+  blockById,
+  blocksPage,
+  type ChatBlockRow,
+  type ChatBlocksOwner,
+  insertBlock,
+  liftBlock,
+  lockBlockEnrollment,
+  lockParties,
+  type NewChatBlock,
+  standingBlocksOf,
+  type StandingChatBlock,
   type ChatAttachmentRow,
   type ChatMessageRow,
   type ChatPageQuery,
@@ -129,6 +169,21 @@ export interface ChatStore {
   attachmentOf(tx: Transaction, messageId: string): Promise<ChatAttachmentRow | null>;
   /** T038: a document's message, inserted. */
   insertAttachment(tx: Transaction, row: NewChatAttachment): Promise<ChatMessageRow>;
+  /** R3 T094: both parties' `users` rows, `FOR UPDATE`, id order, in one call. */
+  lockParties(tx: Transaction, userIds: readonly string[]): Promise<void>;
+  /** R3 T094: the enrollment's standing blocks; no lock of their own. */
+  standingBlocksOf(tx: Transaction, enrollmentId: string): Promise<StandingChatBlock[]>;
+  /** R3 T094: a block, inserted. */
+  insertBlock(tx: Transaction, row: NewChatBlock): Promise<void>;
+  /** R3 T094: a standing block lifted; true when this call lifted it. */
+  liftBlock(
+    tx: Transaction,
+    lift: {
+      readonly blockId: string;
+      readonly liftedAt: Date;
+      readonly liftedByAdminId: string | null;
+    },
+  ): Promise<boolean>;
 }
 
 /** The chat's repository and identity's entry, as the services use them by default. */
@@ -140,6 +195,10 @@ export const chatStore: ChatStore = {
   messageById,
   attachmentOf,
   insertAttachment,
+  lockParties,
+  standingBlocksOf,
+  insertBlock,
+  liftBlock,
 };
 
 export interface ChatCaller {
@@ -155,6 +214,10 @@ export interface ChatServices {
     log: Logger,
     live: LivePublisher,
   ): Promise<ChatSendOutput>;
+  /** R3 T094: the caller's block of the enrollment's chat; answers whether it stands. */
+  block(caller: ChatCaller, input: ChatBlockInput, log: Logger): Promise<ChatBlockOutput>;
+  /** R3 T094: the lift of the caller's own block of the enrollment's chat. */
+  unblock(caller: ChatCaller, input: ChatBlockInput, log: Logger): Promise<ChatBlockOutput>;
   /** T038: a signed link to a message's document, valid `document_link_ttl_seconds`. */
   attachmentLink(
     caller: ChatCaller,
@@ -187,11 +250,17 @@ export type ChatRefusalReason =
   // T038: `chat.attachmentLink`'s.
   | 'no_message'
   | 'purged'
-  | 'no_attachment';
+  | 'no_attachment'
+  // R3 T094: a message while a block stands; an administrator's lift of a block that is not.
+  | 'chat_blocked'
+  | 'no_block';
 
 export interface ChatRefusalIds {
   readonly enrollmentId?: string;
-  readonly userId: string;
+  readonly userId?: string;
+  /** R3 T094: the block an administrator names, and the administrator. */
+  readonly blockId?: string;
+  readonly adminId?: string;
   /** T038: the message `chat.attachmentLink` names. */
   readonly messageId?: string;
 }
@@ -199,6 +268,7 @@ export interface ChatRefusalIds {
 /** The ids of a call on an enrollment's chat. */
 export interface ChatEnrollmentIds extends ChatRefusalIds {
   readonly enrollmentId: string;
+  readonly userId: string;
 }
 
 /**
@@ -224,6 +294,19 @@ export const CHAT_ATTACHMENTS_SETTING = 'chat_attachments_enabled';
 /** T089: whether the chat's files are turned on, read on every call; a missing row fails closed. */
 export async function chatAttachmentsOn(settings: SettingsReader): Promise<boolean> {
   return (await settings.read(CHAT_ATTACHMENTS_SETTING, programmeEnabled)) === 1;
+}
+
+/** R3 T094: the switch of the chat's block (SRS §3.14, DEC-137): 1 on, 0 off. */
+export const CHAT_BLOCK_SETTING = 'chat_block_enabled';
+
+/** R3 T094: whether a new block may be made, read on every call; a missing row fails closed. */
+export async function chatBlockOn(settings: SettingsReader): Promise<boolean> {
+  return (await settings.read(CHAT_BLOCK_SETTING, programmeEnabled)) === 1;
+}
+
+/** R3 T094: the enrollment's other party. */
+function otherParty(terms: ChatEnrollmentTerms, userId: string): string {
+  return terms.studentUserId === userId ? terms.teacherUserId : terms.studentUserId;
 }
 
 /** A message as the caller reads it: `mine` from the sender, a purged one with nothing of it. */
@@ -281,11 +364,15 @@ export function createChatServices({
   storage,
   now = () => new Date(),
 }: ChatDependencies): ChatServices {
-  const { participantOf, lockedParticipantOf } = createChatAccess({ enrollments, store });
+  const { participantOf, lockedParticipantOf, lockedPartyOf } = createChatAccess({
+    enrollments,
+    store,
+  });
 
   return {
     list: async ({ userId }, { enrollmentId, cursor }, log) => {
       const pageSize = await settings.read(CHAT_PAGE_SIZE_SETTING, positiveWhole);
+      const blockOn = await chatBlockOn(settings);
       return transactions.run(async (tx) => {
         await participantOf(tx, { enrollmentId, userId }, log);
         const rows = await store.messagePage(tx, {
@@ -293,14 +380,60 @@ export function createChatServices({
           before: cursor,
           take: pageSize + 1,
         });
+        // R3 T094: the standing blocks, read with the page and no lock (a hint; the send decides).
+        const standing = await store.standingBlocksOf(tx, enrollmentId);
+        const byMe = standing.some((row) => row.blockerUserId === userId);
         const page = rows.slice(0, pageSize);
         const last = page.at(-1);
         const messages = page.map((row) => chatMessageOf(row, userId));
-        return rows.length > pageSize && last !== undefined
-          ? { messages, nextCursor: last.id }
-          : { messages };
+        return {
+          messages,
+          ...(rows.length > pageSize && last !== undefined ? { nextCursor: last.id } : {}),
+          ...(standing.length === 0 ? {} : { block: { byMe } }),
+          blockEnabled: blockOn && !byMe,
+        };
       });
     },
+
+    // R3 T094: the switch read first; the caller's own standing block answered, never doubled.
+    block: async ({ userId }, { enrollmentId }, log) => {
+      const on = await chatBlockOn(settings);
+      return transactions.run(async (tx) => {
+        const ids = { enrollmentId, userId };
+        const terms = await lockedPartyOf(tx, ids, log);
+        const standing = await store.standingBlocksOf(tx, enrollmentId);
+        if (standing.some((row) => row.blockerUserId === userId)) return { blockedByMe: true };
+        if (!on) {
+          throw chatRefusal(log, ids, 'CONFLICT', 'feature_off', [
+            { path: 'cause', code: 'feature_off' },
+          ]);
+        }
+        await store.insertBlock(tx, {
+          enrollmentId,
+          blockerUserId: userId,
+          blockedUserId: otherParty(terms, userId),
+          blockedAt: await clock(tx),
+        });
+        return { blockedByMe: true };
+      });
+    },
+
+    // R3 T094: the caller's own standing block lifted, the switch on or off; none, nothing written.
+    unblock: async ({ userId }, { enrollmentId }, log) =>
+      transactions.run(async (tx) => {
+        await lockedPartyOf(tx, { enrollmentId, userId }, log);
+        const own = (await store.standingBlocksOf(tx, enrollmentId)).find(
+          (row) => row.blockerUserId === userId,
+        );
+        if (own !== undefined) {
+          await store.liftBlock(tx, {
+            blockId: own.id,
+            liftedAt: await clock(tx),
+            liftedByAdminId: null,
+          });
+        }
+        return { blockedByMe: false };
+      }),
 
     // T175: the key stores the message's id; the first call answers the message it wrote, a replay
     // the message read again by that id. Either is parsed by the contract's schema on its way out.
@@ -369,7 +502,7 @@ export function createChatAccess({
   store,
 }: {
   readonly enrollments: ChatEnrollments;
-  readonly store: Pick<ChatStore, 'partiesOf' | 'lockSender'>;
+  readonly store: Pick<ChatStore, 'partiesOf' | 'lockSender' | 'lockParties' | 'standingBlocksOf'>;
 }): {
   participantOf(tx: Transaction, ids: ChatEnrollmentIds, log: Logger): Promise<ChatEnrollmentTerms>;
   /** T038: `participantOf` and the status `confirmed`, with no lock (the upload's check before storing). */
@@ -383,6 +516,11 @@ export function createChatAccess({
     ids: ChatEnrollmentIds,
     log: Logger,
   ): Promise<ChatEnrollmentTerms>;
+  /**
+   * R3 T094: the block's and the lift's: a stranger refused before any lock, then both parties'
+   * `users` rows and the enrollment locked and read again under them; any status.
+   */
+  lockedPartyOf(tx: Transaction, ids: ChatEnrollmentIds, log: Logger): Promise<ChatEnrollmentTerms>;
 } {
   /** The enrollment when the caller is one of its parties; NOT_FOUND otherwise. */
   async function partyEnrollment(
@@ -423,6 +561,15 @@ export function createChatAccess({
     if (terms.status !== 'confirmed') throw chatRefusal(log, ids, 'CHAT_CLOSED', 'not_confirmed');
   }
 
+  /** R3 T094: any block standing on the chat, the caller's own included, `FORBIDDEN` `chat_blocked`. */
+  async function notBlocked(tx: Transaction, ids: ChatEnrollmentIds, log: Logger): Promise<void> {
+    if ((await store.standingBlocksOf(tx, ids.enrollmentId)).length > 0) {
+      throw chatRefusal(log, ids, 'FORBIDDEN', 'chat_blocked', [
+        { path: 'cause', code: 'chat_blocked' },
+      ]);
+    }
+  }
+
   const participantOf = async (
     tx: Transaction,
     ids: ChatEnrollmentIds,
@@ -438,6 +585,7 @@ export function createChatAccess({
     openParticipantOf: async (tx, ids, log) => {
       const terms = await participantOf(tx, ids, log);
       open(terms, ids, log);
+      await notBlocked(tx, ids, log);
       return terms;
     },
     lockedParticipantOf: async (tx, ids, log) => {
@@ -446,7 +594,125 @@ export function createChatAccess({
       await enrollments.lockEnrollments(tx, [ids.enrollmentId]);
       const terms = await participantOf(tx, ids, log);
       open(terms, ids, log);
+      await notBlocked(tx, ids, log);
       return terms;
+    },
+    lockedPartyOf: async (tx, ids, log) => {
+      const read = await partyEnrollment(tx, ids, log);
+      await store.lockParties(tx, [read.studentUserId, read.teacherUserId].sort());
+      await enrollments.lockEnrollments(tx, [ids.enrollmentId]);
+      return participantOf(tx, ids, log);
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// R3 T094: the administrator's blocks (SRS FR-ADMIN-4 as amended; FR-518), on the administrator
+// kind's transaction.
+// ---------------------------------------------------------------------------------------------
+
+/** R3 T094: the page size of an administrator's lists (`admin_list_page_size`). */
+export const ADMIN_LIST_PAGE_SIZE_SETTING = 'admin_list_page_size';
+
+/** What the administrator's reads and lift ask of the chat's repository. */
+export interface ChatBlockAdminStore {
+  blocksPage(
+    tx: Transaction,
+    owner: ChatBlocksOwner,
+    before: string | undefined,
+    take: number,
+  ): Promise<ChatBlockRow[]>;
+  blockById(tx: Transaction, blockId: string): Promise<ChatBlockRow | null>;
+  lockBlockEnrollment(tx: Transaction, enrollmentId: string): Promise<void>;
+  liftBlock: ChatStore['liftBlock'];
+}
+
+export const chatBlockAdminStore: ChatBlockAdminStore = {
+  blocksPage,
+  blockById,
+  lockBlockEnrollment,
+  liftBlock,
+};
+
+/** The administrator's reads of the chat's blocks, and his lift. */
+export interface ChatBlockAdministration {
+  ofUser(tx: Transaction, input: ChatBlocksOfUserInput): Promise<ChatBlocksPage>;
+  ofEnrollment(tx: Transaction, input: ChatBlocksOfEnrollmentInput): Promise<ChatBlocksPage>;
+  /** `lifted` false when the block had already been lifted: nothing written, nothing to audit. */
+  lift(
+    tx: Transaction,
+    adminId: string,
+    input: ChatBlockLiftInput,
+    log: Logger,
+  ): Promise<{ readonly lifted: boolean; readonly block: ChatBlockRecord }>;
+}
+
+export interface ChatBlockAdministrationDependencies {
+  readonly settings: SettingsReader;
+  readonly store?: ChatBlockAdminStore;
+  readonly clock?: (tx: Transaction) => Promise<Date>;
+}
+
+/** A block as the administrator reads it. */
+export function chatBlockRecordOf(row: ChatBlockRow): ChatBlockRecord {
+  const liftedBy: NonNullable<ChatBlockRecord['liftedBy']> =
+    row.liftedByAdminId === null ? 'blocker' : 'admin';
+  return {
+    blockId: row.id,
+    enrollmentId: row.enrollmentId,
+    blockerUserId: row.blockerUserId,
+    blockedUserId: row.blockedUserId,
+    blockedAt: row.blockedAt.toISOString(),
+    ...(row.liftedAt === null
+      ? {}
+      : {
+          liftedAt: row.liftedAt.toISOString(),
+          liftedBy,
+        }),
+  };
+}
+
+export function createChatBlockAdministration({
+  settings,
+  store = chatBlockAdminStore,
+  clock = clockTimestamp,
+}: ChatBlockAdministrationDependencies): ChatBlockAdministration {
+  async function page(
+    tx: Transaction,
+    owner: ChatBlocksOwner,
+    cursor: string | undefined,
+  ): Promise<ChatBlocksPage> {
+    const size = await settings.read(ADMIN_LIST_PAGE_SIZE_SETTING, positiveWhole);
+    const rows = await store.blocksPage(tx, owner, cursor, size + 1);
+    const shown = rows.slice(0, size);
+    const last = shown.at(-1);
+    return {
+      blocks: shown.map(chatBlockRecordOf),
+      ...(rows.length > size && last !== undefined ? { nextCursor: last.id } : {}),
+    };
+  }
+
+  return {
+    ofUser: (tx, { targetUserId, cursor }) => page(tx, { userId: targetUserId }, cursor),
+    ofEnrollment: (tx, { enrollmentId, cursor }) => page(tx, { enrollmentId }, cursor),
+    // The block read with no lock to learn its enrollment, the enrollment locked, the block read
+    // again under it (rule 1), lifted while it stands, and read once more for the answer.
+    lift: async (tx, adminId, { blockId }, log) => {
+      const ids = { blockId, adminId };
+      const found = await store.blockById(tx, blockId);
+      if (found === null) throw chatRefusal(log, ids, 'NOT_FOUND', 'no_block');
+      await store.lockBlockEnrollment(tx, found.enrollmentId);
+      const locked = await store.blockById(tx, blockId);
+      if (locked === null) throw chatRefusal(log, ids, 'NOT_FOUND', 'no_block');
+      if (locked.liftedAt !== null) return { lifted: false, block: chatBlockRecordOf(locked) };
+      const lifted = await store.liftBlock(tx, {
+        blockId,
+        liftedAt: await clock(tx),
+        liftedByAdminId: adminId,
+      });
+      const after = await store.blockById(tx, blockId);
+      if (after === null) throw chatRefusal(log, ids, 'NOT_FOUND', 'no_block');
+      return { lifted, block: chatBlockRecordOf(after) };
     },
   };
 }

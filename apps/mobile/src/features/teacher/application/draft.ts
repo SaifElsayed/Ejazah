@@ -5,6 +5,12 @@
 // application) or `reapply` (after a rejection). The draft lives in memory, like the onboarding's:
 // a relaunch starts the steps again, and the uploaded documents nothing points at are swept by the
 // server (T093).
+//
+// 002:T209 (FR-150 as amended, SRS DEC-131): the draft holds the tracks chosen, not subjects, and the
+// ijazahs as a list, each a riwaya of the seeded list with its one PDF (several, up to the cap, two
+// in the same riwaya allowed). The identity is one upload with no type chosen: `identityType` stays
+// at its first value only because `teacher.application` still requires a type (asked, R3 lane A2).
+import type { PackageTrack } from '@ijazah/contracts';
 import * as Crypto from 'expo-crypto';
 import { useSyncExternalStore } from 'react';
 
@@ -15,23 +21,32 @@ export interface ApplicationDraft {
   readonly mode: 'submit' | 'reapply';
   /** `teacher.application.submit`'s key, one per draft (FR-106). */
   readonly idempotencyKey: string;
-  readonly subjectIds: readonly string[];
+  /** «ما المسارات التي تدرّسها؟»: one or both, in the order `TRACKS` lists them. */
+  readonly tracks: readonly PackageTrack[];
   readonly qualification: string;
   readonly identityType: 'national_id' | 'passport';
   readonly identity: UploadedPdf | undefined;
-  /** One ijazah PDF per chosen subject, by subject id. */
-  readonly ijazahs: Readonly<Record<string, UploadedPdf>>;
+  /** The ijazahs, in the order they were added: each a riwaya of the list and its one PDF. */
+  readonly ijazahs: readonly DraftIjazah[];
 }
+
+export interface DraftIjazah {
+  readonly riwayaId: string;
+  readonly file: UploadedPdf;
+}
+
+/** The two tracks, in the order the step lists them and the application sends them. */
+export const TRACKS: readonly PackageTrack[] = ['ijazah_track', 'recitation'];
 
 function fresh(mode: ApplicationDraft['mode']): ApplicationDraft {
   return {
     mode,
     idempotencyKey: Crypto.randomUUID(),
-    subjectIds: [],
+    tracks: [],
     qualification: '',
     identityType: 'national_id',
     identity: undefined,
-    ijazahs: {},
+    ijazahs: [],
   };
 }
 
@@ -70,9 +85,12 @@ export function useApplicationDraft(): ApplicationDraft {
   return useSyncExternalStore(subscribe, getApplication, getApplication);
 }
 
-/** The draft's subjects that have their ijazah, and whether every chosen one has. */
+/** Whether the draft asks the ijazah step: only with مسار الإجازة (with مسار الحفظ alone it is skipped). */
+export function asksIjazahs(draft: ApplicationDraft): boolean {
+  return draft.tracks.includes('ijazah_track');
+}
+
+/** Whether the ijazahs are as the tracks need them: at least one with مسار الإجازة, none asked otherwise. */
 export function ijazahsComplete(draft: ApplicationDraft): boolean {
-  return (
-    draft.subjectIds.length > 0 && draft.subjectIds.every((id) => draft.ijazahs[id] !== undefined)
-  );
+  return asksIjazahs(draft) ? draft.ijazahs.length > 0 : true;
 }

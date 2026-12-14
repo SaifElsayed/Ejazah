@@ -47,6 +47,7 @@ import {
   type CancellationStore,
   createSessionsServices,
   type EnrollmentSide,
+  type MakeupOccurrence,
   type SessionsStore,
 } from '../../apps/api/src/modules/sessions/index.js';
 import type { Transaction } from '../../apps/api/src/platform/db/prisma.repository.js';
@@ -234,6 +235,15 @@ function chatOver() {
     insertAttachment: async () => {
       throw new Error('no document in this attack');
     },
+    // R3 T094: no block stands between these parties; this attack writes none.
+    lockParties: async () => undefined,
+    standingBlocksOf: async () => [],
+    insertBlock: async () => {
+      throw new Error('no block in this attack');
+    },
+    liftBlock: async () => {
+      throw new Error('no block in this attack');
+    },
   };
   return createChatServices({
     transactions,
@@ -295,7 +305,8 @@ function cancellationOver(settings: SettingsReader) {
     requestById: async (_tx, id) => requests.get(id) ?? null,
     insertRequest: async (_tx, row) => {
       const id = `0199d0a0-0000-7000-8000-0000000ec${String(requests.size + 1).padStart(3, '0')}`;
-      requests.set(id, { id, ...row, status: 'pending' });
+      // 004:T090: when it was sent (the week's count); this fake's clock.
+      requests.set(id, { id, ...row, status: 'pending', createdAt: new Date() });
       return id;
     },
     answerRequest: async (_tx, id, answer) => {
@@ -306,6 +317,12 @@ function cancellationOver(settings: SettingsReader) {
     },
     cancelByAgreement: async () => true,
     recordEvents: async () => undefined,
+    // 004:T090 (R3): the move request's reads; the teacher asks (no time), so none is held.
+    lockSlots: async () => undefined,
+    keptMakeupTimesOf: async () => [],
+    lockMakeupTimes: async () => undefined,
+    previousSessionEndOf: async () => null,
+    partyRequestsSince: async () => 0,
   };
   return createSessionsServices({
     notifications: NO_PUSH,
@@ -316,6 +333,26 @@ function cancellationOver(settings: SettingsReader) {
     store: {} as SessionsStore,
     idempotency: keyedOnce(),
     cancellationStore: store,
+    // 004:T090 (R3): one free make-up time two days after the session, so a move may be asked.
+    cancellationOccurrences: {
+      readingIn: async () => ({
+        kept: 2,
+        minimum: 2,
+        postponedAssessment: false,
+        occurrences: [
+          {
+            makeupTimeId: '0199d0a0-0000-7000-8000-0000000ed001',
+            localDate: '2026-11-22' as MakeupOccurrence['localDate'],
+            startTimeLocal: '17:00:00' as MakeupOccurrence['startTimeLocal'],
+            timezone: 'Africa/Cairo',
+            startsAt: new Date(addHours(startsAt, 48)),
+            endsAt: new Date(addHours(startsAt, 49)),
+            durationMinutes: 60,
+            state: 'free',
+          },
+        ],
+      }),
+    },
     clock: async () => new Date(),
     remedyOffer: { offerLocked: async () => null },
   });
@@ -338,6 +375,14 @@ function liveWorld(): Promise<LiveWorld> {
       live_channel_max_connections_per_user: 3,
       // T066: `chat.send`'s own limit.
       rate_limit_chat_message: { limit: 1_000, window_seconds: 60 },
+      // 004:T090 (R3): the move request's switch, notice, lead and week, as seeded.
+      move_request_enabled: 1,
+      move_request_notice_hours: 12,
+      move_request_earliest_lead_hours: 24,
+      move_requests_per_week: 1,
+      // The make-up times' lead and horizon the move's window reads, as seeded.
+      first_session_lead_hours: 24,
+      makeup_time_horizon_days: 14,
     };
     const settings: SettingsReader = {
       read: async (key, schema) => schema.parse(rows[key]),
@@ -512,7 +557,11 @@ async function chatAndCancellationStayBetween(direction: Direction): Promise<voi
   }
 }
 
-/** A sends, B answers, A asks to cancel, B declines: each through the real procedure over HTTP. */
+/**
+ * A sends, B answers, B asks to move a session, A declines: each through the real procedure over
+ * HTTP. 004:T090 (R3): the teacher asks, the request naming no time (a student's names one of the
+ * teacher's make-up times, which this fixture keeps none of).
+ */
 async function sendBetween(own: Gender, enrollmentId: string, sessionId: string): Promise<void> {
   await mutate(`student-${own}`, 'chat.send', {
     enrollmentId,
@@ -524,12 +573,11 @@ async function sendBetween(own: Gender, enrollmentId: string, sessionId: string)
     body: 'وعليكم السلام',
     idempotencyKey: `live-attack-chat-b-${own}`,
   });
-  const requested = (await mutate(`student-${own}`, 'sessions.cancellation.request', {
+  const requested = (await mutate(`teacher-${own}`, 'sessions.cancellation.request', {
     sessionId,
-    reason: 'سفر',
     idempotencyKey: `live-attack-cancel-${own}`,
   })) as { requestId: string };
-  await mutate(`teacher-${own}`, 'sessions.cancellation.answer', {
+  await mutate(`student-${own}`, 'sessions.cancellation.answer', {
     requestId: requested.requestId,
     accept: false,
   });

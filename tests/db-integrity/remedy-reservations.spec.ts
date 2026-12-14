@@ -144,6 +144,7 @@ async function otherTeacher(): Promise<{ teacherId: string; packageId: string; s
   const teacherId = await person('female');
   await database.teacherProfile.create({
     data: {
+      chosenTracks: ['recitation', 'ijazah_track'],
       userId: teacherId,
       bio: 'Probe',
       qualificationSummary: 'Probe',

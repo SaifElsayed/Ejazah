@@ -12,6 +12,7 @@ import { z } from 'zod';
 
 import { identityDocumentType } from './account.js';
 import { idempotencyKey } from './idempotency-key.js';
+import { packageTrack } from './packages.js';
 
 /** How many subjects one application may choose (app-surface.md: 1 to 10). */
 export const APPLICATION_SUBJECTS_MAX = 10;
@@ -22,17 +23,39 @@ export const QUALIFICATION_MAX_LENGTH = 500;
 /** The kernel's idempotency key (FR-106); kept exported from here, where it was first published. */
 export { idempotencyKey };
 
+/** Deprecated (002:T209, SRS DEC-131): the launch has two tracks and no subjects; unread. */
 const subjectIds = z.array(z.uuid()).min(1).max(APPLICATION_SUBJECTS_MAX);
 
+/**
+ * 002:T209 (FR-150 as amended): «ما المسارات التي تدرّسها؟», one or both tracks, each once; the
+ * service requires it.
+ */
+export const applicationTracks = z.array(packageTrack).min(1).max(2);
+
 const application = {
-  subjectIds,
+  subjectIds: subjectIds.optional(),
+  tracks: applicationTracks.optional(),
   qualificationSummary: z.string().trim().min(1).max(QUALIFICATION_MAX_LENGTH),
-  identityDocument: z.object({ type: identityDocumentType, documentId: z.uuid() }),
-  /** One ijazah PDF per chosen subject; the service refuses a chosen subject without one. */
+  /**
+   * 002:T209 (the owner's «Approve all six», 2, 2026-12-14): the type is optional, the application
+   * asks no type (one upload, «وثيقة هويتك»); an older build's type is still read.
+   */
+  identityDocument: z.object({ type: identityDocumentType.optional(), documentId: z.uuid() }),
+  /**
+   * 002:T209: the ijazahs, each a riwaya from the seeded list (`riwayaId`) and one PDF, up to
+   * `teacher_ijazahs_max`; at least one with مسار الإجازة, none with مسار الحفظ alone. `subjectId`
+   * is deprecated and unread.
+   */
   credentials: z
-    .array(z.object({ subjectId: z.uuid(), documentId: z.uuid() }))
-    .min(1)
-    .max(APPLICATION_SUBJECTS_MAX),
+    .array(
+      z.object({
+        subjectId: z.uuid().optional(),
+        riwayaId: z.uuid().optional(),
+        documentId: z.uuid(),
+      }),
+    )
+    .max(APPLICATION_SUBJECTS_MAX)
+    .optional(),
 };
 
 export const applicationSubmitInput = z.object({ ...application, idempotencyKey });

@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { accountStatus, identityDocumentType, teacherApplicationStatus } from '../account.js';
 import { subjectSummary } from '../catalog.js';
 import { calendarDate, gender, timeZone } from '../onboarding.js';
+import { packageTrack, riwayaSummary } from '../packages.js';
 import { credentialStatus } from '../teacher-credentials.js';
 import { adminPage, adminReason, adminSearch } from './admins.js';
 
@@ -60,6 +61,11 @@ export const applicationsListRow = z.object({
   callRecordedOn: calendarDate.optional(),
   submittedAt: z.iso.datetime(),
   status: teacherApplicationStatus.exclude(['not_started']),
+  /**
+   * R3 integration, the owner's «Approve all six» item 5 (002:T209 Q-A2 (a)): the tracks the
+   * applicant chose, the queue's column in the subjects' place. Additive (R-API-9).
+   */
+  tracks: z.array(packageTrack).optional(),
 });
 
 export const applicationsListOutput = z.object({
@@ -123,6 +129,11 @@ export const applicationsGetOutput = applicationsListRow.extend({
       subject: subjectSummary,
       status: credentialStatus,
       documentId: z.uuid(),
+      /**
+       * 002:T209 (Q-A2-3): the ijazah's riwaya of the list, the panel's «إجازة برواية …»; absent on
+       * an old row the administration has not set, which the panel names by its subject.
+       */
+      listedRiwaya: riwayaSummary.optional(),
     }),
   ),
   call: z.object({
@@ -132,6 +143,8 @@ export const applicationsGetOutput = applicationsListRow.extend({
   }),
   note: z.string().optional(),
   identityRequest: openIdentityRequest.optional(),
+  /** 002:T209 (Q-A2 (a)): the tracks the applicant chose. */
+  tracks: z.array(packageTrack).optional(),
   /**
    * B42b, T075 of specs/004-sessions (the note under T075, Q-O2 (a)): `ban_restore_window_days`,
    * the days a ban's closing holds its slot (DEC-66, DEC-69), for the panel's `{days}` in an approved

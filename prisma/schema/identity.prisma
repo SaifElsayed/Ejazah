@@ -105,6 +105,9 @@ model User {
   programmeRequests       ProgrammeRequest[]
   // 003:T129: a teacher's make-up-only times, a back-relation only.
   makeupTimes             MakeupTime[]
+  // R3 004:T094: the chat blocks a party placed and received, back-relations only.
+  chatBlocksPlaced        ChatBlock[]               @relation("ChatBlockBlocker")
+  chatBlocksReceived      ChatBlock[]               @relation("ChatBlockBlocked")
 
   @@map("users")
 }
@@ -261,6 +264,9 @@ model TeacherProfile {
   identityDocumentType        IdentityDocumentType?     @map("identity_document_type")
   // The once-only `ApplicationApproved` was shown (FR-152).
   approvedShownAt             DateTime?                 @map("approved_shown_at") @db.Timestamptz(6)
+  // 002:T209 (Q-A2 (a)): the tracks the applicant chose, one or both, each once (a check in the
+  // migration); مسار الإجازة shows only with an approved ijazah, decided at the read.
+  chosenTracks                PackageTrack[]            @default([]) @map("chosen_tracks")
   // SHA-256 lookup hash of the recipient reference beside the encrypted column; routes recipient
   // events (FR-109, R-114). Unique where present among the profiles not kept (rule 27 as widened by
   // T069, Q-E (a)): a partial unique `WHERE kept_at IS NULL`, which the schema language cannot say,

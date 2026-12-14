@@ -10,6 +10,10 @@
 // T174 (SRS DEC-97): under the panel, the credential's decision history, oldest first: each decision
 // and correction in words, its note or reason, the name and the chain before and after a correction,
 // who and when. The audit log holds none of that text; this is where it is read.
+// 002:T209: the credential's riwaya of the list (`listedRiwaya`), with the line saying what it
+// decides, or that an old row has none set yet. Q-A2-1: on a credential that can be edited it is
+// chosen from the list (`credentials.riwayat`): required at the approval of an old row with none,
+// the uploaded one kept otherwise; changed on a verified one by a correction; sent as `riwayaId`.
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
@@ -18,6 +22,8 @@ import {
   Banner,
   Button,
   ChainInput,
+  Choice,
+  ChoiceGroup,
   Field,
   IconTile,
   Input,
@@ -30,7 +36,7 @@ import { errorMessageKey } from '../../lib/error-message';
 import { dayMonthYear, timeOfDay } from '../../lib/format';
 import { panelTimeZone } from '../../lib/zone';
 import { CredentialConfirm, type CredentialDecision } from './CredentialConfirm';
-import { type CredentialDetail, useCredential } from './queries';
+import { type CredentialDetail, useCredential, useRiwayat } from './queries';
 
 export const STATUS_TEXT: Readonly<Record<CredentialDetail['status'], MessageKey>> = {
   pending: 'admin.status.credential.inReview',
@@ -176,6 +182,92 @@ function CredentialHistory({ history }: { readonly history: readonly HistoryRow[
   );
 }
 
+/** 002:T209: the riwaya of the list the credential names, or that none is set yet. */
+function ListedRiwaya({ detail }: { readonly detail: CredentialDetail }) {
+  const t = useT();
+  const locale = useLocale();
+  const listed = detail.listedRiwaya;
+  return (
+    <section className="section">
+      <h2 className="group-label">{t('admin.credentials.panel.listedRiwaya')}</h2>
+      {listed === undefined ? (
+        <p className="text-callout tone-muted">{t('admin.credentials.panel.listedRiwayaUnset')}</p>
+      ) : (
+        <p className="text-callout text-medium">
+          <bdi>{locale === 'ar' ? listed.nameAr : listed.nameEn}</bdi>
+        </p>
+      )}
+      <p className="text-caption tone-muted">{t('admin.credentials.panel.listedRiwayaHint')}</p>
+    </section>
+  );
+}
+
+/**
+ * 002:T209 (Q-A2-1): the riwaya chosen from the list on a credential that can be edited: at the
+ * approval it is required on an old row with none and the uploaded one otherwise; on a verified one,
+ * choosing another is a correction. Until the list has loaded, what the credential names is shown.
+ */
+function RiwayaChoice({
+  detail,
+  chosen,
+  onChoose,
+}: {
+  readonly detail: CredentialDetail;
+  /** The id chosen; empty while none is. */
+  readonly chosen: string;
+  readonly onChoose: (riwayaId: string) => void;
+}) {
+  const t = useT();
+  const locale = useLocale();
+  const riwayat = useRiwayat(true);
+  const correcting = detail.status === 'approved';
+  if (riwayat.data === undefined) {
+    const failure = errorMessageKey(riwayat.error, 'admin.common.loadError.text');
+    return (
+      <>
+        <ListedRiwaya detail={detail} />
+        {riwayat.isError ? (
+          <Banner icon={{ name: 'alert-circle' }} tone="danger">
+            {t(failure.key, failure.values)}
+          </Banner>
+        ) : null}
+      </>
+    );
+  }
+  return (
+    <section className="section">
+      <ChoiceGroup legend={t('admin.credentials.panel.listedRiwaya')}>
+        <div className="grid-2 gap-2">
+          {riwayat.data.map((item) => (
+            <Choice
+              key={item.id}
+              label={locale === 'ar' ? item.nameAr : item.nameEn}
+              selected={item.id === chosen}
+              onPress={() => onChoose(item.id)}
+            />
+          ))}
+        </div>
+      </ChoiceGroup>
+      {chosen !== '' ? null : (
+        <p className="text-callout tone-muted">
+          {t(
+            correcting
+              ? 'admin.credentials.panel.listedRiwayaUnset'
+              : 'admin.credentials.panel.listedRiwayaRequired',
+          )}
+        </p>
+      )}
+      <p className="text-caption tone-muted">
+        {t(
+          correcting
+            ? 'admin.credentials.panel.listedRiwayaCorrectHint'
+            : 'admin.credentials.panel.listedRiwayaHint',
+        )}
+      </p>
+    </section>
+  );
+}
+
 function Transcription({
   detail,
   fileLoaded,
@@ -194,8 +286,13 @@ function Transcription({
   const zone = panelTimeZone();
   const original: Chain = (detail.chain ?? []).map(({ names }) => names);
   const [holderName, setHolderName] = useState(detail.holderName ?? '');
-  const [riwaya, setRiwaya] = useState(detail.riwaya ?? '');
+  // PR #174 r1 D3: a new upload holds only its riwaya of the list; its Arabic name starts the text.
+  const [riwaya, setRiwaya] = useState(detail.riwaya ?? detail.listedRiwaya?.nameAr ?? '');
   const [tariq, setTariq] = useState(detail.tariq ?? '');
+  // 002:T209 (Q-A2-1): the riwaya of the list, the uploaded one until another is chosen.
+  const listedId = detail.listedRiwaya?.id ?? '';
+  const [riwayaId, setRiwayaId] = useState(listedId);
+  const riwayaChanged = riwayaId !== '' && riwayaId !== listedId;
   const [chain, setChain] = useState<Chain>(original);
   const [unfolded, setUnfolded] = useState(false);
   const [request, setRequest] = useState('');
@@ -228,6 +325,7 @@ function Transcription({
       ? { tariq: written.tariq }
       : {}),
     ...(sameChain(chain, original) ? {} : { chain: chain.map((names) => ({ names })) }),
+    ...(riwayaChanged ? { riwayaId } : {}),
   };
 
   const meta = correcting
@@ -324,7 +422,8 @@ function Transcription({
               <Button
                 label={t('admin.credentials.panel.approve')}
                 // A reminder on the screen, not a protection (R-MOBILE-13): the server's rule is T120.
-                disabled={!complete || !fileLoaded}
+                // 002:T209: an old row with no riwaya of the list needs one chosen.
+                disabled={!complete || !fileLoaded || riwayaId === ''}
                 onPress={() =>
                   setDeciding({
                     kind: 'approve',
@@ -333,6 +432,7 @@ function Transcription({
                       riwaya: written.riwaya,
                       ...(written.tariq === '' ? {} : { tariq: written.tariq }),
                       chain: chain.map((names) => ({ names })),
+                      ...(riwayaChanged ? { riwayaId } : {}),
                     },
                   })
                 }
@@ -369,6 +469,11 @@ function Transcription({
             ? { note: t('admin.credentials.panel.correctFooter') }
             : {})}
       >
+        {editing ? (
+          <RiwayaChoice detail={detail} chosen={riwayaId} onChoose={setRiwayaId} />
+        ) : (
+          <ListedRiwaya detail={detail} />
+        )}
         {editing ? (
           <>
             <Field

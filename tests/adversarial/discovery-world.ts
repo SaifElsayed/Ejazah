@@ -55,6 +55,14 @@
 // reach booking's T041 subscriber on the one `AccountConsequences`, bound as `main.ts` binds it.
 // T049: the surface's `booking` services carry the lists, so `enrollments.list` and
 // `enrollments.get` are attacked in the same world (`enrollments.attacks.ts`).
+// 003:T135 (SRS DEC-131; Q-A2 (a)): every approved credential also names its riwaya of the seeded
+// list (`riwaya_id`): a visible teacher's Hafs (`COMMON_RIWAYA`) or Warsh (`OTHER_RIWAYA`), an
+// excluded one's shared credential Qalun, which no visible teacher of the world holds, so the
+// riwaya filter by id and the cards' riwayat are attacked inside the shared subject; and the
+// listed track tabs are compared with the predicate's teachers listed on each track, read in SQL
+// (`allTrackIds`). 003:T136 (FR-ISNAD-5): the shared credential carries a tariq and one generation
+// of a chain named for its teacher (`chainName`), and every teacher also has a pending credential
+// whose tariq (`pendingTariq`) no answer may carry.
 // T011 of specs/004-sessions: the surface's `sessions` services are the ones `main.ts` binds, over
 // the video stand-in the configuration chooses (its calls recorded, `video`), so `sessions.get`
 // and `sessions.join` are attacked in the same world (`sessions.attacks.ts`): for each gender, a
@@ -204,6 +212,9 @@ import type {
   CertificatesListOutput,
   ChatAttachmentLinkInput,
   ChatAttachmentLinkOutput,
+  // R3 004:T094: the chat's block.
+  ChatBlockInput,
+  ChatBlockOutput,
   ChatListInput,
   ChatListOutput,
   ChatSendInput,
@@ -219,6 +230,7 @@ import type {
   CheckoutRetryOutput,
   CheckoutStatusInput,
   CheckoutStatusOutput,
+  DiscoveryAvailableOutput,
   DiscoveryBrowseInput,
   DiscoveryBrowseOutput,
   DiscoveryFiltersInput,
@@ -227,6 +239,7 @@ import type {
   DiscoveryTeacherOutput,
   EnrollmentsGetInput,
   EnrollmentsGetOutput,
+  EnrollmentsHomeOutput,
   EnrollmentsListInput,
   EnrollmentsListOutput,
   IjazahRequestsGetInput,
@@ -257,8 +270,12 @@ import type {
   ProgrammeSetRenewalOutput,
   SessionsCancellationAnswerInput,
   SessionsCancellationAnswerOutput,
+  SessionsCancellationMoveOptionsInput,
+  SessionsCancellationMoveOptionsOutput,
   SessionsCancellationRequestInput,
   SessionsCancellationRequestOutput,
+  SessionsComplaintDecisionInput,
+  SessionsComplaintDecisionOutput,
   SessionsComplaintRaiseInput,
   SessionsComplaintRaiseOutput,
   SessionsDisputeRaiseInput,
@@ -415,9 +432,25 @@ export const COMMON_RIWAYA = 'حفص عن عاصم';
 /** The riwaya of `otherName`'s shared-subject credential, a second visible value. */
 export const OTHER_RIWAYA = 'ورش عن نافع';
 
+/** 003:T135: the seeded list's riwayat (migration `20261214100000_riwayat`) the world names. */
+export const LISTED_RIWAYAT = {
+  qalun: { id: '01a1231c-0000-7000-8000-000000000201', nameAr: 'قالون عن نافع' },
+  warsh: { id: '01a1231c-0000-7000-8000-000000000202', nameAr: 'ورش عن نافع' },
+  hafs: { id: '01a1231c-0000-7000-8000-000000000210', nameAr: 'حفص عن عاصم' },
+} as const;
+
+/** 003:T135: the listed riwaya a credential of `riwaya` names: Qalun for an excluded teacher's. */
+function listedRiwayaOf(riwaya: string): string {
+  if (riwaya === COMMON_RIWAYA) return LISTED_RIWAYAT.hafs.id;
+  if (riwaya === OTHER_RIWAYA) return LISTED_RIWAYAT.warsh.id;
+  return LISTED_RIWAYAT.qalun.id;
+}
+
 /** Every teacher's slot (T032): Thursday 09:00, the `time` column written whole as text. */
 const SLOT_DAY = 4;
 const SLOT_START = new Date('1970-01-01T09:00:00Z');
+/** 004:T090 (R3): `movePair`'s make-up-only times start at 20:00 (Cairo), apart from the slots. */
+const MAKEUP_TIME_START = new Date('1970-01-01T20:00:00Z');
 
 /** Every teacher's rating and review count, so a cursor can be written at any of them. */
 export const WORLD_RATING = '4.50';
@@ -453,6 +486,10 @@ export interface SeededTeacher {
   readonly programmePackageId: string;
   /** The teacher's one active slot, Thursday 09:00 for 60 minutes in Cairo (T032). */
   readonly slotId: string;
+  /** 003:T136: the one name of the shared credential's chain, the teacher's own. */
+  readonly chainName: string;
+  /** 003:T136: the tariq of the teacher's pending credential, never answered. */
+  readonly pendingTariq: string;
 }
 
 export interface World {
@@ -552,6 +589,8 @@ const SETTINGS: Record<string, unknown> = {
   rate_limit_upload: { limit: 20, window_seconds: 600 },
   // T089 of specs/004-sessions (rule d): the chat's files, seeded on.
   chat_attachments_enabled: 1,
+  // R3 004:T094 (rule d): the chat's block, seeded on.
+  chat_block_enabled: 1,
   // T006 of specs/005-certification: `teacher.ijazahRequests.send`'s limit, as seeded.
   rate_limit_ijazah_request: { limit: 10, window_seconds: 3600 },
   // 005:T011: `reports.create`'s limit, as seeded (DEC-71).
@@ -562,11 +601,17 @@ const SETTINGS: Record<string, unknown> = {
   // offered at once, as seeded.
   postponement_notice_hours: 12,
   postponement_interval_weeks: 4,
+  // 003:T138 (R3, rule d): the postponement's switch on (seeded off), so its path is open here.
+  postponement_enabled: 1,
   makeup_choice_window_days: 7,
   makeup_counter_answer_hours: 72,
   // 003:T130 (rule d): the make-up-only times every offer now reads, as seeded.
   makeup_times_minimum: 2,
   makeup_time_horizon_days: 14,
+  // 004:T091 (R3, rule d): the placement at the package's end, as seeded (off).
+  makeup_end_placement_enabled: 0,
+  // 004:T091 (B4 (a), rule d): the days read past the horizon, as seeded.
+  makeup_past_horizon_days: 14,
   // 006:T029 (B-FA, rule d; SRS §3.14, DEC-118, Q-13 (a)): «did not happen»'s two windows and its
   // limit, and the student's cancel after the teacher's postponement, as seeded. Every reader of
   // session 1's outcome reads the answer hours (Q-s10 (a)).
@@ -596,6 +641,11 @@ const SETTINGS: Record<string, unknown> = {
   next_month_section_days: 7,
   next_month_cutoff_hours: 48,
   weekly_times_cap_recitation: 7,
+  // 004:T090 (R3; SRS §3.14, DEC-132): the move request's switch, notice, lead and week, as seeded.
+  move_request_enabled: 1,
+  move_request_notice_hours: 12,
+  move_request_earliest_lead_hours: 24,
+  move_requests_per_week: 1,
 };
 
 /**
@@ -660,6 +710,8 @@ export interface AppCaller {
     browse(input: DiscoveryBrowseInput): Promise<DiscoveryBrowseOutput>;
     filters(input: DiscoveryFiltersInput): Promise<DiscoveryFiltersOutput>;
     teacher(input: DiscoveryTeacherInput): Promise<DiscoveryTeacherOutput>;
+    /** 003:T137: «معلمون متاحون هذا الأسبوع», attacked in `discovery.attacks.ts`. */
+    available(input: Record<string, never>): Promise<DiscoveryAvailableOutput>;
   };
   readonly booking: {
     slots(input: BookingSlotsInput): Promise<BookingSlotsOutput>;
@@ -685,6 +737,8 @@ export interface AppCaller {
   readonly enrollments: {
     list(input: EnrollmentsListInput): Promise<EnrollmentsListOutput>;
     get(input: EnrollmentsGetInput): Promise<EnrollmentsGetOutput>;
+    /** 003:T137: the student's home, attacked in `enrollments.attacks.ts`. */
+    home(input: Record<string, never>): Promise<EnrollmentsHomeOutput>;
   };
   /** T011 of specs/004-sessions: a session read and joined, attacked in `sessions.attacks.ts`. */
   readonly sessions: {
@@ -694,6 +748,10 @@ export interface AppCaller {
     readonly cancellation: {
       request(input: SessionsCancellationRequestInput): Promise<SessionsCancellationRequestOutput>;
       answer(input: SessionsCancellationAnswerInput): Promise<SessionsCancellationAnswerOutput>;
+      /** 004:T090: the move request's make-up times, attacked in `sessions-cancellation.attacks.ts`. */
+      moveOptions(
+        input: SessionsCancellationMoveOptionsInput,
+      ): Promise<SessionsCancellationMoveOptionsOutput>;
     };
     /** T026: a dispute raised, attacked in `sessions.attacks.ts`. */
     readonly dispute: {
@@ -720,6 +778,8 @@ export interface AppCaller {
     /** T060: the student's complaint of the teacher's absence, attacked in `sessions.attacks.ts`. */
     readonly complaint: {
       raise(input: SessionsComplaintRaiseInput): Promise<SessionsComplaintRaiseOutput>;
+      /** R3 004:T095: the enrollment's decided complaint, attacked in `sessions.attacks.ts`. */
+      decision(input: SessionsComplaintDecisionInput): Promise<SessionsComplaintDecisionOutput>;
     };
     /** 003:T112: a postponement, attacked in `sessions-postpone.attacks.ts`. */
     postpone(input: SessionsPostponeInput): Promise<SessionsPostponeOutput>;
@@ -744,6 +804,9 @@ export interface AppCaller {
     send(input: ChatSendInput): Promise<ChatSendOutput>;
     /** T038: a signed link to a message's document, attacked in `chat.attacks.ts`. */
     attachmentLink(input: ChatAttachmentLinkInput): Promise<ChatAttachmentLinkOutput>;
+    /** R3 004:T094: the block and its lift, attacked in `chat.attacks.ts`. */
+    block(input: ChatBlockInput): Promise<ChatBlockOutput>;
+    unblock(input: ChatBlockInput): Promise<ChatBlockOutput>;
   };
   /** 006:T007: the teacher's offer, attacked in `programme.attacks.ts`. */
   readonly programme: {
@@ -873,6 +936,15 @@ export interface DiscoverySurface {
   /** The ids of the visible teachers of `gender` with an active package, in SQL from SRS §3.7.1. */
   allTabIds(gender: Gender): Promise<readonly string[]>;
   /**
+   * 003:T135: the predicate's teachers of `gender` listed on `track` (either, for null), read in
+   * SQL from the SRS text and Q-A2 (a): مسار الحفظ chosen, مسار الإجازة with an approved ijazah,
+   * each with an active package of that track.
+   */
+  allTrackIds(
+    gender: Gender,
+    track: 'recitation' | 'ijazah_track' | null,
+  ): Promise<readonly string[]>;
+  /**
    * T079: when the teacher's latest payout registration and first package were written, by the
    * database's clock, so a spec can show a replaced account was never offered while verified.
    */
@@ -915,6 +987,13 @@ export interface DiscoverySurface {
    */
   freshSessionPair(gender: Gender): Promise<SessionPair>;
   /**
+   * 004:T090 (R3): a pair of `gender` whose teacher has make-up-only times (20:00 in Cairo every
+   * day, the session's length), made on first use and kept, so a student's move request names one
+   * free occurrence; the pairs of `sessionPair` keep none (`sessions-remedy.attacks.ts` reads
+   * none).
+   */
+  movePair(gender: Gender): Promise<SessionPair>;
+  /**
    * 006:T007: a programme of `gender` awaiting its offer (`ProgrammePair`), made on each call and
    * never cached: an offer moves it to `offered`, so no other attack meets the change.
    */
@@ -954,6 +1033,18 @@ export interface DiscoverySurface {
   readonly video: RecordedVideo;
   /** T011 (K2): the account's gender changed in place, as the server's record after a correction. */
   setGender(userId: string, gender: Gender): Promise<void>;
+  /**
+   * R3 004:T095: a dispute or complaint closed by the world's administrator with its note, the
+   * columns T034's and T060's closings write, for `decision-note.spec.ts`.
+   */
+  closeCase(
+    disputeId: string,
+    closing: {
+      readonly status: 'resolved' | 'dismissed';
+      readonly resolution?: 'upheld' | 're_marked' | 'enrollment_ended';
+      readonly notes: string;
+    },
+  ): Promise<void>;
   /**
    * T038 of specs/004-sessions: `POST /uploads/chat` on the world's server, as the phone sends it:
    * the bearer, then the fields in order, then one file.
@@ -1429,6 +1520,8 @@ async function build(): Promise<Built> {
     };
   };
   const pairs = new Map<Gender, Promise<SessionPair>>();
+  // 004:T090 (R3): `movePair`'s.
+  const movePairs = new Map<Gender, Promise<SessionPair>>();
   // T031: `remedySession`'s calls, one after the other.
   let remedies: Promise<unknown> = Promise.resolve();
   const makePair = async (gender: Gender): Promise<SessionPair> => {
@@ -1920,6 +2013,27 @@ async function build(): Promise<Built> {
       pairs.set(gender, making);
       return making;
     },
+    // 004:T090 (R3).
+    movePair(gender) {
+      const made = movePairs.get(gender);
+      if (made !== undefined) return made;
+      const making = makePair(gender).then(async (pair) => {
+        for (let dayOfWeek = 0; dayOfWeek < 7; dayOfWeek += 1) {
+          await database.makeupTime.create({
+            data: {
+              teacherUserId: pair.teacher.userId,
+              dayOfWeek,
+              startTimeLocal: MAKEUP_TIME_START,
+              durationMinutes: SESSION_MINUTES,
+              timezone: 'Africa/Cairo',
+            },
+          });
+        }
+        return pair;
+      });
+      movePairs.set(gender, making);
+      return making;
+    },
     remedySession(gender) {
       // One at a time, so two calls never draw the same sequence number.
       const making = remedies.then(async () => {
@@ -1971,6 +2085,18 @@ async function build(): Promise<Built> {
     video,
     async setGender(userId, gender) {
       await database.user.update({ where: { id: userId }, data: { gender } });
+    },
+    async closeCase(disputeId, { status, resolution, notes }) {
+      await database.dispute.update({
+        where: { id: disputeId },
+        data: {
+          status,
+          resolution: resolution ?? null,
+          resolutionNotes: notes,
+          resolvedByAdminId: admin,
+          resolvedAt: new Date(),
+        },
+      });
     },
     uploadChat(accessToken, fields, file) {
       const payload = multipart([
@@ -2093,6 +2219,26 @@ async function build(): Promise<Built> {
            AND t.payout_verified_at IS NOT NULL
            AND u.account_status::text NOT IN ('suspended', 'banned')
            AND EXISTS (SELECT 1 FROM packages p WHERE p.teacher_user_id = u.id AND p.is_active)
+         ORDER BY u.id`;
+      return rows.map(({ id }) => id);
+    },
+    async allTrackIds(gender, track) {
+      const rows = await database.$queryRaw<{ id: string }[]>`
+        SELECT u.id::text AS id FROM users u JOIN teacher_profiles t ON t.user_id = u.id
+         WHERE u.gender::text = ${gender}
+           AND t.verification_status::text = 'approved'
+           AND u.deleted_at IS NULL
+           AND t.payout_verified_at IS NOT NULL
+           AND u.account_status::text NOT IN ('suspended', 'banned')
+           AND (((${track}::text IS NULL OR ${track}::text = 'recitation')
+                 AND 'recitation' = ANY (t.chosen_tracks)
+                 AND EXISTS (SELECT 1 FROM packages p WHERE p.teacher_user_id = u.id AND p.is_active
+                              AND p.track = 'recitation'))
+             OR ((${track}::text IS NULL OR ${track}::text = 'ijazah_track')
+                 AND EXISTS (SELECT 1 FROM teacher_credentials c WHERE c.teacher_user_id = u.id
+                              AND c.status = 'approved')
+                 AND EXISTS (SELECT 1 FROM packages p WHERE p.teacher_user_id = u.id AND p.is_active
+                              AND p.track = 'ijazah_track')))
          ORDER BY u.id`;
       return rows.map(({ id }) => id);
     },
@@ -2252,6 +2398,7 @@ class Seeder {
     this.#created.users.push(id);
     await this.#database.teacherProfile.create({
       data: {
+        chosenTracks: ['recitation', 'ijazah_track'],
         userId: id,
         bio: 'نبذة',
         qualificationSummary: 'إجازة',
@@ -2321,8 +2468,11 @@ class Seeder {
       },
       select: { id: true },
     });
-    await this.#credential(id, shared, riwaya, admin);
+    const chainName = `سند ${this.#prefix} ${state} ${gender} ${randomUUID().slice(0, 8)}`;
+    const pendingTariq = `طريق معلقة ${this.#prefix} ${randomUUID().slice(0, 8)}`;
+    await this.#credential(id, shared, riwaya, admin, chainName);
     await this.#credential(id, privateSubject, COMMON_RIWAYA, admin);
+    await this.#pendingCredential(id, shared, pendingTariq);
     return {
       id,
       gender,
@@ -2333,7 +2483,33 @@ class Seeder {
       packageIds: packages.map((row) => row.id),
       programmePackageId,
       slotId,
+      chainName,
+      pendingTariq,
     };
+  }
+
+  /** 003:T136: a credential still pending, its tariq typed, so no answer may read it. */
+  async #pendingCredential(teacherId: string, on: SubjectRow, tariq: string): Promise<void> {
+    const { id: documentId } = await this.#database.verificationDocument.create({
+      data: {
+        userId: teacherId,
+        documentType: 'credential',
+        storageKeyEncrypted: Buffer.from('spec'),
+      },
+      select: { id: true },
+    });
+    await this.#database.teacherCredential.create({
+      data: {
+        teacherUserId: teacherId,
+        subjectId: on.id,
+        documentId,
+        status: 'pending',
+        riwayaId: LISTED_RIWAYAT.qalun.id,
+        tariq,
+        submittedWithApplication: false,
+      },
+      select: { id: true },
+    });
   }
 
   async #credential(
@@ -2341,6 +2517,7 @@ class Seeder {
     on: SubjectRow,
     riwaya: string,
     adminId: string,
+    chainName?: string,
   ): Promise<void> {
     const { id: documentId } = await this.#database.verificationDocument.create({
       data: {
@@ -2357,9 +2534,20 @@ class Seeder {
         documentId,
         status: 'approved',
         riwaya,
+        // 003:T135: its riwaya of the list too.
+        riwayaId: listedRiwayaOf(riwaya),
         submittedWithApplication: true,
         reviewedByAdminId: adminId,
         reviewedAt: new Date('2026-10-18T09:00:00Z'),
+        // 003:T136: the shared credential's tariq and one generation of its chain.
+        ...(chainName === undefined
+          ? {}
+          : {
+              tariq: 'طريق الشاطبية',
+              isnadEntries: {
+                create: { position: 1, names: [chainName], createdByAdminId: adminId },
+              },
+            }),
       },
       select: { id: true },
     });

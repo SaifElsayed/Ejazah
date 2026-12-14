@@ -58,6 +58,7 @@ export async function createTeacher(tx: Client, teacher: SpecTeacher): Promise<s
   const userId = await createPerson(tx, teacher);
   await tx.teacherProfile.create({
     data: {
+      chosenTracks: ['recitation', 'ijazah_track'],
       userId,
       bio: 'Spec bio',
       qualificationSummary: 'Spec qualification',

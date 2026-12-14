@@ -112,8 +112,8 @@ describe('the admin_ended case and the monitor (FR-513; Q-O1 (a))', () => {
     // `student_complaint_ended` after that.
     // 003:T125 (rule d): `account_deleted` follows them, additively (R-API-9); 006:T029 (rule d):
     // `assessment_refund_request` after that.
-    expect(compensationCaseReason.options.at(-5)).toBe('admin_ended');
-    expect(compensationCaseReason.options).toHaveLength(20);
+    expect(compensationCaseReason.options.at(-6)).toBe('admin_ended');
+    expect(compensationCaseReason.options).toHaveLength(21);
   });
 
   it('answers enrollmentRestoreWindowDays on the monitor enrollment, a whole positive number', () => {
@@ -147,7 +147,7 @@ describe('005:T014: gender_correction and gender_mismatch', () => {
   it('adds gender_correction to the case reasons, at the end', () => {
     // 003:T112 (rule d): `student_complaint_ended` follows it, additively (R-API-9); 003:T125 (rule
     // d): `account_deleted` after that; 006:T029 (rule d): `assessment_refund_request` last.
-    expect(compensationCaseReason.options.at(-4)).toBe('gender_correction');
+    expect(compensationCaseReason.options.at(-5)).toBe('gender_correction');
     expect(compensationCaseReason.parse('gender_correction')).toBe('gender_correction');
   });
 
@@ -168,7 +168,7 @@ describe('003:T112: the end on a complaint against the student', () => {
   it('adds student_complaint_ended to the case reasons, at the end', () => {
     // 003:T125 (rule d): `account_deleted` follows it, additively (R-API-9); 006:T029 (rule d):
     // `assessment_refund_request` last.
-    expect(compensationCaseReason.options.at(-3)).toBe('student_complaint_ended');
+    expect(compensationCaseReason.options.at(-4)).toBe('student_complaint_ended');
   });
 
   it('names the end’s two causes: today’s end and a complaint against the student', () => {
@@ -244,7 +244,7 @@ describe('003:T125: who stopped, and the deletion’s case', () => {
 
   it('adds account_deleted to the case reasons, at the end', () => {
     // 006:T029 (rule d): `assessment_refund_request` follows it, additively (R-API-9).
-    expect(compensationCaseReason.options.at(-2)).toBe('account_deleted');
+    expect(compensationCaseReason.options.at(-3)).toBe('account_deleted');
     expect(compensationCaseReason.parse('account_deleted')).toBe('account_deleted');
   });
 });
@@ -293,9 +293,18 @@ describe('004:T084: the encryption failures in the session’s record', () => {
 // assessment's refund request is a case reason the panel lists, at the end; additive (R-API-9).
 describe('the assessment’s refund request as a case reason (006:T029)', () => {
   it('adds assessment_refund_request to the case reasons, at the end', () => {
-    expect(compensationCaseReason.options.at(-1)).toBe('assessment_refund_request');
+    expect(compensationCaseReason.options.at(-2)).toBe('assessment_refund_request');
     expect(compensationCaseReason.parse('assessment_refund_request')).toBe(
       'assessment_refund_request',
     );
+  });
+});
+
+// 004:T091 (R3; the owner's B2 (a) of 2026-12-14; R6 (a)): a Teacher-No-Show with no free make-up
+// time at all opens a case for the administrator, its own reason, at the end, additively (R-API-9).
+describe('the case of a teacher’s absence with no free make-up time (004:T091, B2 (a))', () => {
+  it('adds no_free_makeup_time to the case reasons, at the end', () => {
+    expect(compensationCaseReason.options.at(-1)).toBe('no_free_makeup_time');
+    expect(compensationCaseReason.parse('no_free_makeup_time')).toBe('no_free_makeup_time');
   });
 });

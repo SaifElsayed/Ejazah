@@ -36,7 +36,7 @@ Twelve domains, named exactly as the backend modules that own them (ADR 0005 D2,
 | BOOKING | `booking` | `slot_holds` · `enrollments` · `enrollment_events` · `programmes` · `programme_requests` · `free_assessment_offers` · `enrollment_slots` · `enrollment_time_requests` |
 | PAYMENTS | `payments` | `payments` · `payment_events` · `teacher_share_releases` · `programme_cards` |
 | SESSIONS | `sessions` | `sessions` · `session_participant_events` · `cancellation_requests` · `session_remedies` · `session_events` · `provider_outages` · `session_postponements` |
-| CHAT | `chat` | `chat_messages` |
+| CHAT | `chat` | `chat_messages` · `chat_blocks` |
 | CERTIFICATION | `certification` | `ijazahs` · `ijazah_bars` · `ijazah_requests` |
 | REVIEWS | `reviews` | `reviews` |
 | MODERATION | `moderation` | `disputes` · `gender_flags` · `user_reports` |
@@ -185,6 +185,7 @@ Exists only for users holding the teacher role. 1:1 with the role.
 | identity_document_id | FK → verification_documents, nullable | The identity document of the current application |
 | identity_document_type | enum national_id · passport, nullable | One type shared with `verification_requests.document_type` |
 | approved_shown_at | timestamptz, nullable | The once-only `ApplicationApproved` was shown (FR-152 of Phase 1) |
+| chosen_tracks | enum package_track[], not null, default `{}` | *(2026-12-14, changelog rows 115 and 117; the owner's Q-A2 (a) and «ب»; 002:T209.)* The tracks the applicant chose, one or both, each once (a check), always written by the application: the default `{}` is refused by the check, so a profile written without its tracks fails closed. مسار الحفظ shows when chosen; مسار الإجازة only while the Teacher holds at least one approved credential, chosen or not, decided at the read, so a Teacher whose later ijazah is approved gains it and one whose every ijazah is rejected shows on مسار الحفظ only. `20261214140000_teacher_tracks` gives every existing profile both tracks; `20261214160000_chosen_tracks_default` sets the default back to `{}`, no row changed |
 | payout_account_ref_hash | text, nullable, unique among the profiles not kept | SHA-256 lookup hash of the recipient reference beside the encrypted column; routes recipient events (§15 rule 27). A partial unique `WHERE kept_at IS NULL` since T069: the hash binds the live accounts only, so a new account may register the payout account a deleted teacher's kept profile holds (Q-E (a); changelog row 40) |
 | payout_rejected_reason | text, nullable | The gateway's last rejection reason, shown to the teacher; cleared on verification |
 | kept_at / kept_erase_at / kept_erased_at | timestamptz, nullable | A teacher ever approved keeps, after the deletion, the identity and credential documents and the payout recipient reference, for fraud prevention, with no end date (SRS FR-AUTH-14 as amended on 2026-11-12, DEC-67): `kept_at` the deletion that kept them, `kept_erase_at` the erasure date an administrator set, `kept_erased_at` their erasure, final (SRS FR-ADMIN-21; T069, T076, T077; changelog row 38) *(2026-11-21, SRS DEC-97: a teacher ever approved also keeps the credentials' holder name and transcription, the verification notes and the history of the application's and the credential's decisions and corrections, after `kept_erased_at` too; `specs/002-identity/tasks.md` T174 adds the history's tables.)* |
@@ -342,6 +343,42 @@ A teacher's weekly make-up-only times (SRS DEC-111, FR-PROFILE-4 and FR-PROFILE-
 | updated_at | timestamptz | §0's rule for a mutable table; only `deleted_at` ever changes *(added 2026-11-29, the owner's Q-s1-3 (b))* |
 | deleted_at | timestamptz, nullable | Removal by the teacher. DELETE and TRUNCATE are revoked from the application role (§15 rule 85); a removed time stays as the history of the make-ups booked on it |
 
+### `riwayat`
+
+*(2026-12-14, changelog row 113; the owner's «أ» of 2026-12-13 on a fixed seeded list, and his Q1 (أ) of 2026-12-14; `specs/002-identity/tasks.md` T209.)* The fixed list of the 20 riwayat of the ten readings, two per reading. A Teacher's ijazah (`teacher_credentials.riwaya_id`) names one; Explore's riwaya filter reads it (`specs/003-booking/tasks.md` T135). T209's migration creates the table and inserts the 20 rows, so a database migrated from empty or with data holds the same list; no screen adds, edits or removes a row. Owned by `catalog`.
+
+| Column | Type | Notes |
+|---|---|---|
+| id | uuid | PK |
+| name_ar / name_en | text / text | Both mandatory (FR-LOC-1), each unique: «حفص عن عاصم» / "Hafs from Asim" |
+| reading_ar / reading_en | text / text | The reading (القراءة) the riwaya transmits: «عاصم» / "Asim" |
+| sort_order | int | Unique, 1 to 20: the readings in their customary order, each reading's first rawi first |
+
+The seeded rows:
+
+| sort_order | name_ar | name_en | reading_ar | reading_en |
+|---|---|---|---|---|
+| 1 | قالون عن نافع | Qalun from Nafi' | نافع | Nafi' |
+| 2 | ورش عن نافع | Warsh from Nafi' | نافع | Nafi' |
+| 3 | البزي عن ابن كثير | al-Bazzi from Ibn Kathir | ابن كثير | Ibn Kathir |
+| 4 | قنبل عن ابن كثير | Qunbul from Ibn Kathir | ابن كثير | Ibn Kathir |
+| 5 | الدوري عن أبي عمرو | al-Duri from Abu Amr | أبو عمرو | Abu Amr |
+| 6 | السوسي عن أبي عمرو | al-Susi from Abu Amr | أبو عمرو | Abu Amr |
+| 7 | هشام عن ابن عامر | Hisham from Ibn Amir | ابن عامر | Ibn Amir |
+| 8 | ابن ذكوان عن ابن عامر | Ibn Dhakwan from Ibn Amir | ابن عامر | Ibn Amir |
+| 9 | شعبة عن عاصم | Shu'bah from Asim | عاصم | Asim |
+| 10 | حفص عن عاصم | Hafs from Asim | عاصم | Asim |
+| 11 | خلف عن حمزة | Khalaf from Hamzah | حمزة | Hamzah |
+| 12 | خلاد عن حمزة | Khallad from Hamzah | حمزة | Hamzah |
+| 13 | أبو الحارث عن الكسائي | Abu al-Harith from al-Kisa'i | الكسائي | al-Kisa'i |
+| 14 | الدوري عن الكسائي | al-Duri from al-Kisa'i | الكسائي | al-Kisa'i |
+| 15 | ابن وردان عن أبي جعفر | Ibn Wardan from Abu Ja'far | أبو جعفر | Abu Ja'far |
+| 16 | ابن جماز عن أبي جعفر | Ibn Jammaz from Abu Ja'far | أبو جعفر | Abu Ja'far |
+| 17 | رويس عن يعقوب | Ruways from Ya'qub | يعقوب | Ya'qub |
+| 18 | روح عن يعقوب | Rawh from Ya'qub | يعقوب | Ya'qub |
+| 19 | إسحاق عن خلف العاشر | Ishaq from Khalaf al-Ashir | خلف العاشر | Khalaf al-Ashir |
+| 20 | إدريس عن خلف العاشر | Idris from Khalaf al-Ashir | خلف العاشر | Khalaf al-Ashir |
+
 ### `teacher_credentials`
 
 One ijazah PDF per subject with its transcription; the chain hangs under it (ADR 0017 D5, FR-PROFILE-11). Added by the Phase 1 pass (migration `20261018000200`; specs/002-identity/data-model.md §1). Owned by `catalog`; the document itself is `verification`'s.
@@ -350,17 +387,18 @@ One ijazah PDF per subject with its transcription; the chain hangs under it (ADR
 |---|---|---|
 | id | uuid | PK |
 | teacher_user_id | FK → users | |
-| subject_id | FK → subjects | *(Planned 2026-12-13, R0, the redesign's record; changelog row 105; `specs/002-identity/tasks.md` T209.)* No longer the key: a credential is the Teacher's ijazah in one riwaya; the column stays for rows older than the change |
+| subject_id | FK → subjects | *(Planned 2026-12-13, R0, the redesign's record; changelog row 105; `specs/002-identity/tasks.md` T209.)* No longer the key: a credential is the Teacher's ijazah in one riwaya; the column stays for rows older than the change. *(2026-12-14, changelog row 113, the owner's Q1 (أ).)* Deprecated: nullable from T209's migration; an old row keeps its subject; no data is deleted. *(2026-12-14, the owner's Q-A1 (a).)* A new row is written on the launch subject «القرآن الكريم», so the grant of subjects at approval and the packages' subject check keep working unchanged |
 | document_id | FK → verification_documents | The ijazah PDF |
 | holder_name | text, nullable | The teacher's full name as on the PDF, transcribed at approval (ADR 0019 D1), blanked with the riwaya, the tariq and the review reason by the deletion of a teacher never approved (SRS DEC-97, T174) |
-| riwaya / tariq | text, nullable | Transcribed at approval, Arabic as typed (ADR 0021 D1). *(Planned 2026-12-13, R0, the redesign's record; changelog row 105; 002:T209.)* The riwaya is chosen at the upload and becomes the credential's key (rule 23 as amended); at most `teacher_ijazahs_max` (10) per Teacher (SRS §3.14) |
+| riwaya / tariq | text, nullable | Transcribed at approval, Arabic as typed (ADR 0021 D1). *(Planned 2026-12-13, R0, the redesign's record; changelog row 105; 002:T209.)* The riwaya is chosen at the upload and becomes the credential's key (rule 23 as amended); at most `teacher_ijazahs_max` (10) per Teacher (SRS §3.14). *(2026-12-14, changelog row 113, the owner's Q1 (أ).)* The riwaya is chosen as `riwaya_id`; the text `riwaya` stays on older rows as typed and is no longer the key; the tariq is still transcribed at approval |
+| riwaya_id | FK → riwayat, nullable | *(2026-12-14, changelog row 113; the owner's Q1 (أ) of 2026-12-13 and 2026-12-14; 002:T209.)* The riwaya the Teacher picks at the upload from the seeded list, required on a new upload; the administration may correct it from the same list, audited in `teacher_credential_history` as the transcription's corrections. T209's migration sets it on an existing row only where the text `riwaya` equals a list row's `name_ar` exactly; otherwise it stays empty for the administration to set in the panel |
 | status | enum pending · needs_document · approved · rejected | |
 | review_reason | text, nullable | Mandatory on reject and needs_document; the teacher sees it |
 | reviewed_by_admin_id / reviewed_at | FK → admin_users, nullable; timestamptz, nullable | |
 | submitted_with_application | boolean | Whether it came with an application («عند التقدّم») or was added after approval |
 | created_at / updated_at | timestamptz | |
 
-One approved credential per teacher and subject: partial unique `(teacher_user_id, subject_id) WHERE status = 'approved'` (§15 rule 23). *(Planned 2026-12-13, R0, the redesign's record; changelog row 105; 002:T209.)* One approved credential per teacher and riwaya: the unique moves to `(teacher_user_id, riwaya) WHERE status = 'approved'`, in T209's migration. A rejected credential stays as history; a new upload for the same subject is a new row. Rejecting an application closes its undecided credentials: each still `pending` or `needs_document` becomes `rejected` with the rejection's note as `review_reason`, its administrator and its moment (T122).
+One approved credential per teacher and subject: partial unique `(teacher_user_id, subject_id) WHERE status = 'approved'` (§15 rule 23). *(Planned 2026-12-13, R0, the redesign's record; changelog row 105; 002:T209.)* One approved credential per teacher and riwaya: the unique moves to `(teacher_user_id, riwaya) WHERE status = 'approved'`, in T209's migration. *(Corrected 2026-12-14, changelog row 113; the owner's F2 of 2026-12-13, «أيوه، أكتر من واحدة».)* No uniqueness per riwaya: a Teacher may hold more than one approved ijazah in the same riwaya, within `teacher_ijazahs_max` (10), which the service counts; T209's migration drops the partial unique `(teacher_user_id, subject_id) WHERE status = 'approved'`. A package names one ijazah (`packages.credential_id`), and the certificate prints that ijazah's sanad. A rejected credential stays as history; a new upload for the same subject is a new row. Rejecting an application closes its undecided credentials: each still `pending` or `needs_document` becomes `rejected` with the rejection's note as `review_reason`, its administrator and its moment (T122).
 
 ### `teacher_credential_history`
 
@@ -629,7 +667,7 @@ What a session not consumed is owed (ADR 0018 D2 to D5, FR-MAKEUP-1..6). Added b
 | decided_at | timestamptz, nullable | |
 | case_id | FK → disputes, nullable | The compensation case the remedy was handed to; NULL for a `lapsed` one |
 | placement | enum `remedy_placement` makeup_times · proposal, default `proposal` | Where the make-up is placed: on the teacher's make-up times, the student picking an occurrence and booked at once, or on the system's proposal as before B-MK (SRS DEC-111, the owner's Q-4 (a) and Q-7 (a); T129, changelog row 84). Every row offered before B-MK is `proposal` |
-| fallback_reason | enum `remedy_fallback_reason` no_free_occurrence · too_few_times, nullable | Why a remedy offered from B-MK on fell back to the proposal: the teacher kept fewer than `makeup_times_minimum` make-up times, or none of their occurrences in the horizon is free. Set only on a `proposal` row (§15 rule 87); NULL on every row offered before B-MK (T129, changelog row 84) |
+| fallback_reason | enum `remedy_fallback_reason` no_free_occurrence · too_few_times · teacher_absent_none_free, nullable | Why a remedy offered from B-MK on fell back to the proposal: the teacher kept fewer than `makeup_times_minimum` make-up times, or none of their occurrences in the horizon is free. Set only on a `proposal` row (§15 rule 87); NULL on every row offered before B-MK (T129, changelog row 84). `teacher_absent_none_free` (`specs/004-sessions/tasks.md` T091; the owner's B2 (a) of 2026-12-14, R6 (a); changelog row 116): after a Teacher-No-Show with the placement at the package's end off and no free make-up-only occurrence at all, the remedy is recorded against the teacher with this reason on a `makeup_times` row and handed at once to a compensation case of reason `no_free_makeup_time` for the administrator; the teacher's record lists it beside the proposal's fallbacks (rule 87 as amended) |
 | created_at / updated_at | timestamptz | |
 
 ### `session_participant_events`
@@ -655,9 +693,19 @@ Mutual-agreement flow (FR-CANCEL-1…5), either direction.
 | id | uuid | PK |
 | session_id | FK → sessions | |
 | requested_by_user_id | FK → users | Student or teacher |
-| reason | text | |
-| status | enum pending · accepted · declined · expired | Auto-expires at scheduled start (FR-CANCEL-4); one pending per session (§15 rule 45) |
+| reason | text, nullable | Optional, kept when sent (T090, SRS DEC-132) |
+| status | enum pending · accepted · declined · expired · withdrawn | Auto-expires at scheduled start (FR-CANCEL-4); one pending per session (§15 rule 45). `withdrawn` (T090; the owner's B1 (a1) of 2026-12-14; changelog row 116; §15 rule 107): an administrator withdrew it while pending, with his reason, which frees its held time; final, and read by both parties as lapsed |
 | responded_at | timestamptz, nullable | Set exactly for `accepted` and `declined` (§15 rule 45) |
+| requested_makeup_time_id | FK → makeup_times, nullable | T090: the make-up-only time of the new time; ON DELETE RESTRICT |
+| requested_date_local | date, nullable | T090: the new time's local date |
+| requested_start_time_local | time, nullable | T090: the new time's local start |
+| requested_timezone | text (IANA), nullable | T090: the make-up-only time's zone; the instant is resolved per read through `packages/time` (R-DB-4), never stored. The four `requested_*` columns are all NULL or all set (a check); set on sending the Student's request and on accepting the Teacher's. A pending row holds its new time until its answer or lapse, `move_request_notice_hours` before the earlier of the two times; two requests on one occurrence are serialized on the Teacher's `users` row, not by an index (a lapsed row not yet swept must not block it) |
+| withdrawn_at | timestamptz, nullable | T090 (B1 (a1); changelog row 116): when an administrator withdrew the pending request; set exactly on a `withdrawn` row (§15 rule 107) |
+| withdrawn_by_admin_id | FK → admin_users, nullable | The administrator who withdrew it; ON DELETE RESTRICT; set with `withdrawn_at` |
+| withdraw_reason | text, nullable | His mandatory reason, 1 to 500 characters, trimmed; set with `withdrawn_at` |
+| returned_at | timestamptz, nullable | T090 (B1 (a1); changelog row 116): when an administrator returned the closed request to its sender's weekly count (`move_requests_per_week`), which then leaves it out; never on a `pending` row; once only (§15 rule 108) |
+| returned_by_admin_id | FK → admin_users, nullable | The administrator who returned it; ON DELETE RESTRICT; set with `returned_at` |
+| return_reason | text, nullable | His mandatory reason, 1 to 500 characters, trimmed; set with `returned_at` |
 
 *(Planned 2026-12-13, R0, the redesign's record; changelog row 108; `specs/004-sessions/tasks.md` T090.)* The request becomes the move request (SRS DEC-132): it gains the requested new time and the make-up-only occurrence it holds while pending (freed on decline, lapse or an administrator's withdrawal), and `reason` becomes optional. Its internal name stays.
 
@@ -731,6 +779,22 @@ Check constraint: at least one of `body` / `attachment_key`, unless `purged_at` 
 ### The chat block
 
 *(Planned 2026-12-13, R0, the redesign's record; changelog row 109; `specs/004-sessions/tasks.md` T094.)* One new table, owned by `chat`: a row per chat and blocker, its columns written by T094, so that while one stands the server refuses either party's message in that chat (SRS FR-SESS-22, ADR 0015). Each block and lift is a durable record shown on both users' panels, where an administrator can lift a block. It adds one table to the count when it lands.
+
+### `chat_blocks`
+
+*(Landed 2026-12-14, R3 004:T094, migration `20261214130000_chat_block`; changelog row 109.)* One row per block of an enrollment's chat by one of its two participants, kept as its record: the lift writes the row's lift columns, nothing else of it changes and no row is deleted. While a row stands (`lifted_at` NULL) the server refuses either party's message in that chat, the blocker's own included (SRS FR-SESS-22). A block never touches a session, the room or the enrollment.
+
+| Column | Type | Notes |
+|---|---|---|
+| id | uuid | PK |
+| enrollment_id | FK → enrollments | Indexed; with `blocker_user_id`, one standing block per chat and blocker (a partial unique index where `lifted_at` IS NULL) |
+| blocker_user_id | FK → users | The participant who blocked; indexed |
+| blocked_user_id | FK → users | The enrollment's other participant, as `user_reports` names the reported user; indexed, for an administrator's record of the blocks a user received; never the blocker (check) |
+| blocked_at | timestamptz | The database's clock under the enrollment's lock |
+| lifted_at | timestamptz, nullable | The lift, by its blocker or by an administrator; never before `blocked_at` (check) |
+| lifted_by_admin_id | FK → admin_users, nullable | Set when an administrator lifted the block (its reason in the audit log, SRS FR-ADMIN-4 as amended); only on a lifted row (check) |
+
+Its foreign keys are `ON DELETE RESTRICT ON UPDATE RESTRICT`. The application role may insert a row and update `lifted_at` and `lifted_by_admin_id` only: no other UPDATE, no DELETE, no TRUNCATE.
 
 ## 7. Payments
 
@@ -1239,7 +1303,7 @@ Rules that must hold even if application code is buggy — so they live in the s
 20. `payment_events`: `payment_id IS NULL` exactly when `event_type` is `recipient_verified` or `recipient_rejected` — check constraint. An order event always names its gateway order; a payout-recipient event never does (FR-PAYG-4, FR-PAYG-15, PR #39).
 21. `audit_logs`, `payment_events`, `session_participant_events`: no UPDATE, no DELETE and no TRUNCATE, revoked at the Postgres role level. Each row records something that happened: an administrator's action, a gateway's signed event, a provider's attendance evidence. It is written once and never rewritten, which restores for these tables the guarantee retired rule 6 gave the ledger. Rule 10 already revokes DELETE on `audit_logs`; this rule adds UPDATE and TRUNCATE there, and all three on the two event tables (PR #39). Their foreign keys are `ON UPDATE RESTRICT`, so an update of a referenced key is refused rather than cascaded into these rows (T135, migration `20261101050220_append_only_foreign_keys_restrict`, 2026-11-01).
 22. `auth_identities (provider, provider_subject)` unique — one provider account is one platform account (ADR 0012 D2; Phase 1 pass).
-23. `teacher_credentials (teacher_user_id, subject_id)` unique `WHERE status = 'approved'` — one approved credential per teacher and subject; a rejected one stays as history (ADR 0017 D5; Phase 1 pass). *(Planned 2026-12-13, R0, the redesign's record; changelog row 105; 002:T209.)* Becomes `(teacher_user_id, riwaya)` unique `WHERE status = 'approved'`: one approved ijazah per teacher and riwaya (SRS DEC-131).
+23. `teacher_credentials (teacher_user_id, subject_id)` unique `WHERE status = 'approved'` — one approved credential per teacher and subject; a rejected one stays as history (ADR 0017 D5; Phase 1 pass). *(Planned 2026-12-13, R0, the redesign's record; changelog row 105; 002:T209.)* Becomes `(teacher_user_id, riwaya)` unique `WHERE status = 'approved'`: one approved ijazah per teacher and riwaya (SRS DEC-131). *(Corrected 2026-12-14, changelog row 113; the owner's F2 of 2026-12-13, «أيوه، أكتر من واحدة».)* Dropped by T209's migration, with no unique in its place: a Teacher may hold more than one approved ijazah in the same riwaya, within `teacher_ijazahs_max` (10), counted by the service (SRS §3.14); a rejected one stays as history.
 24. `user_roles (user_id)` unique — one role row per user in the MVP (ADR 0016 D3; Phase 1 pass).
 25. `user_sessions.refresh_token_hash` and `admin_sessions.token_hash` unique — a presented token names one session (Phase 1 pass).
 26. `idempotency_keys (scope, actor_id, key)` unique with `actor_id` NOT NULL — replaces rule 16's `(scope, key)`; lands with the kernel batch of Phase 1 (B4), beside the service that writes the actor.
@@ -1356,7 +1420,7 @@ Rules that must hold even if application code is buggy — so they live in the s
 
 86. `sessions`: `makeup_time_id IS NULL OR makeup_for_session_id IS NOT NULL` — check `sessions_makeup_time_check`: only a make-up names the make-up time it was booked on (SRS DEC-111; T129; B-MK; changelog row 83).
 
-87. `session_remedies`: `fallback_reason IS NULL OR placement = 'proposal'` — check `session_remedies_fallback_reason_check`: a fallback reason only on a remedy placed on the proposal. That every `proposal` remedy offered from B-MK on carries one is the offer's rule, not the database's: the rows offered before B-MK hold NULL (SRS DEC-111; T129, T130; B-MK; changelog row 84).
+87. `session_remedies`: `fallback_reason IS NULL OR placement = 'proposal' OR fallback_reason = 'teacher_absent_none_free'` — check `session_remedies_fallback_reason_check`: a fallback reason only on a remedy placed on the proposal, except a Teacher-No-Show's with no free make-up time at all, recorded against the teacher on any placement (amended 2026-12-14, T091, the owner's B2 (a); migration `20261214150000_move_request_admin`; changelog row 116). That every `proposal` remedy offered from B-MK on carries one is the offer's rule, not the database's: the rows offered before B-MK hold NULL (SRS DEC-111; T129, T130; B-MK; changelog row 84).
 
 88. `free_assessment_offers`: one open offer per track — partial unique `free_assessment_offers_one_open_key` on `(track) WHERE ended_at IS NULL`; `((ended_at IS NULL) = (end_reason IS NULL)) AND ((ended_by IS NOT NULL) = (end_reason IS NOT DISTINCT FROM 'admin'))` — check `free_assessment_offers_end_check`: the end's instant and reason set together, the administrator named exactly for `admin`; `ends_at IS NULL OR ends_at > started_at` — check `free_assessment_offers_ends_at_check`; `((period_days IS NULL) = (period_mode = 'none')) AND (period_days IS NULL OR period_days BETWEEN 1 AND 365)` — check `free_assessment_offers_period_check`; UPDATE, DELETE and TRUNCATE revoked from the application role and UPDATE granted back on `ended_at`, `ended_by`, `end_reason` and `updated_at` only (rule 85's and rule 65's patterns) (SRS DEC-115; the owner's Q-1 (a), Q-2 (c); 006:T024; B-FA; changelog row 86). The daily cap and the student's count span rows, so the free booking holds them under `lockKey('free-assessment', <track>)` and the offer's row lock, not the database.
 
@@ -1395,11 +1459,15 @@ Rules that must hold even if application code is buggy — so they live in the s
 
 106. `enrollment_time_requests`: `(kind = 'next_return') = (returns_request_id IS NOT NULL)` — check `enrollment_time_requests_returns_check`: a return names the accepted swap it returns from, and no other kind names one; that the named row is an accepted, not undone `next_swap` of the same enrollment is the service's rule, read under the swap row's lock (kernel.md's T042 row) (owner-decisions §H 67, §H 68; 006:T042, B-MW lane h; changelog row 101).
 
+107. `cancellation_requests`: `num_nulls(withdrawn_at, withdrawn_by_admin_id, withdraw_reason) IN (0, 3) AND (withdrawn_at IS NOT NULL) = (status = 'withdrawn') AND (withdraw_reason IS NULL OR char_length(btrim(withdraw_reason)) BETWEEN 1 AND 500)` — check `cancellation_requests_withdrawn_check`: an administrator's withdrawal is whole, with its reason, exactly on a `withdrawn` row (`specs/004-sessions/tasks.md` T090; the owner's B1 (a1) of 2026-12-14; changelog row 116).
+
+108. `cancellation_requests`: `num_nulls(returned_at, returned_by_admin_id, return_reason) IN (0, 3) AND (returned_at IS NULL OR status <> 'pending') AND (return_reason IS NULL OR char_length(btrim(return_reason)) BETWEEN 1 AND 500)` — check `cancellation_requests_returned_check`: an administrator's return to the weekly count is whole, with its reason, never on a pending request (T090; B1 (a1); changelog row 116).
+
 Rule 10 is the one to appreciate: the guarantee that a person, a lesson, a purchase, a certificate or an administrator's action cannot be destroyed stops being a code-review item and becomes physics.
 
 Rule 10 treats `audit_logs` differently on purpose. Every other table on that list holds something a person might legitimately need removed — an account, a purchase, a lesson, a certificate. An audit log holds the record of what administrators did, and its only reader is someone checking whether an administrator acted properly. There is no operational need to remove a row, so the table gets no removal mechanism at all rather than one guarded by convention.
 
-*End of document. 57 tables. Every table cites the SRS requirement it serves; every SRS entity in §6 of the spec resolves to a table here.*
+*End of document. 59 tables (R3 002:T209: + `riwayat`; R3 004:T094: + `chat_blocks`). Every table cites the SRS requirement it serves; every SRS entity in §6 of the spec resolves to a table here.*
 
 ## Changelog — v1.3 → v1.4 (the Phase 1 ERD pass, 2026-10-18)
 
@@ -1895,11 +1963,31 @@ Planned on 2026-12-13 by R0, the redesign's record (PR #171; SRS DEC-130 to DEC-
 
 | # | Change | Migration |
 |---|---|---|
-| 105 | §4 `teacher_credentials`: keyed by the riwaya chosen at the upload, not the subject; §15 rule 23 becomes `(teacher_user_id, riwaya)` unique where approved; at most `teacher_ijazahs_max` per Teacher | `specs/002-identity/tasks.md` T209 (Batch R3) |
+| 105 | §4 `teacher_credentials`: keyed by the riwaya chosen at the upload, not the subject; §15 rule 23 becomes `(teacher_user_id, riwaya)` unique where approved; at most `teacher_ijazahs_max` per Teacher *(corrected by row 113)* | `specs/002-identity/tasks.md` T209 (Batch R3) |
 | 106 | §4 `packages.credential_id` (FK → `teacher_credentials`, nullable), set exactly on an ijazah-track package; the subject columns of `packages`, `enrollments` and `ijazah_requests` stay and are no longer chosen or shown | `specs/003-booking/tasks.md` T135 (Batch R3) |
 | 107 | §2 `users`: the pending deletion's instant | `specs/002-identity/tasks.md` T206 (Batch R1) |
 | 108 | §5 `cancellation_requests`: the requested new time and the held make-up-only occurrence; `reason` optional | `specs/004-sessions/tasks.md` T090 (Batch R3) |
-| 109 | §6 the chat block, one new table | `specs/004-sessions/tasks.md` T094 (Batch R3) |
+| 109 | §6 the chat block, one new table | `specs/004-sessions/tasks.md` T094 (Batch R3): `20261214130000_chat_block` (`chat_blocks`) |
 | 110 | §5 the assessment notes per student–teacher pair and track, copied from each pair's latest offer | `specs/006-programme/tasks.md` T049 (Batch R4) |
 | 111 | §5 the stretched holds of the offer on 006:T040's hold rows | `specs/006-programme/tasks.md` T048 (Batch R4) |
-| 112 | §12 `settings`: `otp_max_attempts` 3 (was 5), `otp_lockout_minutes` 15, `account_deletion_grace_days` 30, `teacher_ijazahs_max` 10, `move_request_notice_hours` 12, `move_request_earliest_lead_hours` 24, `move_requests_per_week` 1, `move_request_enabled` 1, `makeup_choice_window_days` 3 (was 7), `makeup_end_placement_enabled` 0, `early_join_lead_minutes` 2 (was 15), `room_end_warning_minutes` 5, `chat_block_enabled` 1, `notification_centre_enabled` 1, `offer_stretch_enabled` 1, `postponement_enabled` 0 (SRS §3.14); a database that already holds data keeps its values until an administrator changes them (R15 (a)) | none (the registry and the seed, in each task) |
+| 112 | §12 `settings`: `otp_max_attempts` 3 (was 5), `otp_lockout_minutes` 15 (2 by row 114), `account_deletion_grace_days` 30, `teacher_ijazahs_max` 10, `move_request_notice_hours` 12, `move_request_earliest_lead_hours` 24, `move_requests_per_week` 1, `move_request_enabled` 1, `makeup_choice_window_days` 3 (was 7), `makeup_end_placement_enabled` 0, `early_join_lead_minutes` 2 (was 15), `room_end_warning_minutes` 5, `chat_block_enabled` 1, `notification_centre_enabled` 1, `offer_stretch_enabled` 1, `postponement_enabled` 0 (SRS §3.14); a database that already holds data keeps its values until an administrator changes them (R15 (a)) | none (the registry and the seed, in each task) |
+
+Amended on 2026-12-14 by Batch R3's documents commit (the redesign), on the owner's decisions of 2026-12-13 and 2026-12-14 (F2, «أيوه، أكتر من واحدة»; the riwayat list, «أ», and Q1 (أ); the code lockout, «تمام ب»). Nothing is migrated here: row 113's migration is `specs/002-identity/tasks.md` T209's, which amends this file's counts when it lands.
+
+| # | Change | Migration |
+|---|---|---|
+| 113 | §4 `riwayat`, one new table, seeded with the 20 riwayat of the ten readings, inserted by the migration itself (the owner's «في الـmigration», 2026-12-14); `teacher_credentials.riwaya_id` (FK → `riwayat`, nullable), linked on an exact name match only; `teacher_credentials.subject_id` nullable, deprecated, set on a new row to the launch subject «القرآن الكريم» (the owner's Q-A1 (a) of 2026-12-14); §15 rule 23 corrected: the partial unique dropped with none in its place, more than one approved ijazah per Teacher and riwaya within `teacher_ijazahs_max` (corrects row 105) | `specs/002-identity/tasks.md` T209 (Batch R3) |
+| 114 | §12 `settings`: `otp_lockout_minutes` 2 (was 15; amends row 112); a database that already holds data keeps 15 until an administrator changes it | none (the registry and the seed) |
+| 115 | §4 `teacher_profiles.chosen_tracks` (enum `package_track`[], not null, default both, one or both each once); every existing profile given both tracks; مسار الإجازة shown only with an approved credential (the owner's Q-A2 (a) of 2026-12-14) | `specs/002-identity/tasks.md` T209 (Batch R3), `20261214140000_teacher_tracks` |
+
+Amended on 2026-12-14 by Batch R3 lane B, on the owner's fourth-round answers (B1 (a1), B2 (a)).
+
+| # | Change | Migration |
+|---|---|---|
+| 116 | §5 `cancellation_request_status` gains `withdrawn`, at its end; `cancellation_requests.withdrawn_at`, `withdrawn_by_admin_id` (FK → `admin_users`, RESTRICT, indexed), `withdraw_reason`, `returned_at`, `returned_by_admin_id` (FK → `admin_users`, RESTRICT, indexed), `return_reason`: an administrator's withdrawal of a pending move request and his return of a closed one to its sender's weekly count, each with its reason (§15 rules 107, 108); `remedy_fallback_reason` gains `teacher_absent_none_free`, at its end, and §15 rule 87 is amended for it; the compensation case reason `no_free_makeup_time` (a closed list in code, changelog row 25) | `20261214150000_move_request_admin` |
+
+Amended on 2026-12-14 by PR #174's round-1 fixes (Saif r1 Major A1), on the owner's «ب».
+
+| # | Change | Migration |
+|---|---|---|
+| 117 | §4 `teacher_profiles.chosen_tracks` default `{}` (was both, row 115), the DDL the owner approved: a profile written without its tracks is refused by the one-or-two check; every existing profile keeps both tracks; مسار الإجازة shown while the Teacher holds an approved credential, chosen or not (row 115's wording corrected) | `specs/002-identity/tasks.md` T209 (Batch R3), `20261214160000_chosen_tracks_default` |

@@ -9,7 +9,8 @@
 import { z } from 'zod';
 
 import { subjectSummary } from '../catalog.js';
-import { chainGeneration, credentialStatus } from '../teacher-credentials.js';
+import { riwayaSummary } from '../packages.js';
+import { chainGeneration, credentialStatus, riwayaListItem } from '../teacher-credentials.js';
 import { adminPage, adminReason, adminSearch } from './admins.js';
 
 /** A transcribed field, Arabic as typed. */
@@ -48,6 +49,8 @@ export const adminCredentialsListRow = z.object({
   status: credentialStatus,
   /** When it was decided: the decided tabs' «وُثّقت» column (B14c, owner's decision). */
   reviewedAt: z.iso.datetime().optional(),
+  /** 002:T209: the riwaya of the list; absent on an old row the administration has not set. */
+  listedRiwaya: riwayaSummary.optional(),
 });
 
 export const adminCredentialsListOutput = z.object({
@@ -112,6 +115,8 @@ export const adminCredentialsApproveInput = z.strictObject({
   riwaya: transcribed,
   tariq: transcribed.optional(),
   chain: chainInput,
+  /** 002:T209: the riwaya of the list, set or corrected at the approval; the uploaded one otherwise. */
+  riwayaId: z.uuid().optional(),
   /** The reviewer's own note; it reaches neither the teacher nor the audit log: the history holds it (T174). */
   note: adminReason.optional(),
 });
@@ -133,11 +138,13 @@ export const adminCredentialsCorrectInput = z
     riwaya: transcribed.optional(),
     tariq: transcribed.optional(),
     chain: chainInput.optional(),
+    /** 002:T209: the riwaya of the list; its name becomes the transcription's riwaya unless one is typed. */
+    riwayaId: z.uuid().optional(),
     reason: adminReason,
   })
   .refine(
-    ({ holderName, riwaya, tariq, chain }) =>
-      [holderName, riwaya, tariq, chain].some((field) => field !== undefined),
+    ({ holderName, riwaya, tariq, chain, riwayaId }) =>
+      [holderName, riwaya, tariq, chain, riwayaId].some((field) => field !== undefined),
     { message: 'A correction changes at least one field.', path: ['chain'] },
   );
 
@@ -145,4 +152,12 @@ export const adminCredentialsCorrectInput = z
 export const adminCredentialCorrection = z.object({
   before: adminCredentialTranscription,
   after: adminCredentialTranscription,
+});
+
+/**
+ * 002:T209 (Q-A2-1): `credentials.riwayat`, the seeded list (20 rows, in its order) the panel's
+ * riwaya choice reads at the approval and at the correction.
+ */
+export const adminCredentialsRiwayatOutput = z.object({
+  riwayat: z.array(riwayaListItem),
 });

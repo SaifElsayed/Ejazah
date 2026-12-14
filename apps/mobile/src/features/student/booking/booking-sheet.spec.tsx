@@ -14,7 +14,7 @@ import type { BookingSlotsOutput, DiscoveryTeacherPackage, MeOutput } from '@ija
 import { cityOf } from '@ijazah/time/cities';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react-native';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 
 import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
@@ -106,6 +106,8 @@ const localeOf = (direction: Direction) => (direction === 'rtl' ? 'ar' : 'en');
 const said = (direction: Direction, key: MessageKey, values?: MessageValues) =>
   translate(localeOf(direction), key, values);
 const ar = (key: MessageKey, values?: MessageValues) => translate('ar', key, values);
+/** 003:T137 Q2 (أ): the lines naming the teacher follow the student's gender, a woman here. */
+const FEMALE = { gender: 'female' } as const;
 
 type Slot = BookingSlotsOutput['slots'][number];
 
@@ -164,8 +166,9 @@ describe('BookingSheet (FR-350, FR-386)', () => {
       expect(screen.getByText(said(direction, 'student.booking.title'))).toBeTruthy();
       expect(
         screen.getByText(
+          // The owner's six subject-name lines (a), 003:T135: the package by its track.
           said(direction, 'student.booking.packageLine', {
-            subject: direction === 'rtl' ? QURAN.nameAr : QURAN.nameEn,
+            subject: said(direction, 'student.discovery.tabs.recitation'),
             sessions: item.sessionCount,
             minutes: item.sessionDurationMinutes,
             city: cityOf(TEACHER_ZONE, localeOf(direction)) ?? TEACHER_ZONE,
@@ -181,6 +184,42 @@ describe('BookingSheet (FR-350, FR-386)', () => {
     expect(mockApi.api.booking.slots.query).toHaveBeenCalledWith({ packageId: item.packageId });
   });
 
+  // R3 integration, the owner's six subject-name lines (a) (003:T135, FR-358 as amended).
+  it('names an ijazah-track package «إجازة برواية …» by its riwaya, never its subject', async () => {
+    const hafs = {
+      id: '0193a6f0-0000-7000-8000-0000000000f1',
+      nameAr: 'حفص عن عاصم',
+      nameEn: 'Hafs from Asim',
+    };
+    const named: DiscoveryTeacherPackage = {
+      ...item,
+      track: 'ijazah_track',
+      ijazah: { credentialId: '0193a6f0-0000-7000-8000-0000000000c7', riwaya: hafs },
+    };
+    await inBothDirections(
+      () => (
+        <QueryClientProvider client={queries}>
+          <BookingSheet item={named} onClose={onClose} />
+        </QueryClientProvider>
+      ),
+      async (_rendered, direction) => {
+        expect(await screen.findByText(slotLabel(direction, thursday))).toBeTruthy();
+        expect(
+          screen.getByText(
+            said(direction, 'student.booking.packageLine', {
+              subject: said(direction, 'common.format.ijazahIn', {
+                riwaya: direction === 'rtl' ? hafs.nameAr : hafs.nameEn,
+              }),
+              sessions: item.sessionCount,
+              minutes: item.sessionDurationMinutes,
+              city: cityOf(TEACHER_ZONE, localeOf(direction)) ?? TEACHER_ZONE,
+            }),
+          ),
+        ).toBeTruthy();
+      },
+    );
+  });
+
   it("adds each slot as it falls in the student's own zone when it is another (ADR 0009 D5)", async () => {
     queries.setQueryData(ME_QUERY_KEY, me(RIYADH));
     await inBothDirections(sheet, async (_rendered, direction) => {
@@ -190,6 +229,53 @@ describe('BookingSheet (FR-350, FR-386)', () => {
       const sunday = inZone(direction, saturday, RIYADH);
       expect(sunday).toContain(formatWeekday(0, localeOf(direction)));
       expect(screen.getByText(sunday)).toBeTruthy();
+    });
+  });
+
+  // 003:T136 part (32) (FR-393 as amended; notes item 32): the student's line under a slot follows
+  // ZoneLines' rule (`zonesShown`): only when the student's zone gives another local time at the
+  // slot's first session. Cairo and Riyadh in July (Egypt's summer time, both UTC+3): none; in
+  // December (Cairo UTC+2, Riyadh UTC+3): the line.
+  describe('the student’s zone line by the local time (003:T136 (32))', () => {
+    /** Thursday 20:00 in Cairo, first in July (17:00Z, UTC+3): 20:00 in Riyadh too. */
+    const julyThursday = {
+      slotId: '0193a6f0-0000-7000-8000-0000000000e7',
+      dayOfWeek: 4,
+      startTimeLocal: '20:00',
+      durationMinutes: 45,
+      firstSession: { localDate: '2026-07-16', startsAt: '2026-07-16T17:00:00.000Z' },
+      lastSession: { localDate: '2026-09-03', startsAt: '2026-09-03T17:00:00.000Z' },
+    } as const;
+    /** Saturday 18:00 in Cairo, first in December (16:00Z, UTC+2): 19:00 in Riyadh (UTC+3). */
+    const decemberSaturday = {
+      slotId: '0193a6f0-0000-7000-8000-0000000000e8',
+      dayOfWeek: 6,
+      startTimeLocal: '18:00',
+      durationMinutes: 45,
+      firstSession: { localDate: '2026-12-19', startsAt: '2026-12-19T16:00:00.000Z' },
+      lastSession: { localDate: '2027-02-06', startsAt: '2027-02-06T16:00:00.000Z' },
+    } as const;
+
+    beforeEach(() => {
+      mockApi.api.booking.slots.query.mockResolvedValue({
+        teacherTimezone: TEACHER_ZONE,
+        slots: [julyThursday, decemberSaturday],
+      });
+      queries.setQueryData(ME_QUERY_KEY, me(RIYADH));
+    });
+
+    it('draws no second line for a Riyadh student when July gives Cairo the same time', async () => {
+      await inBothDirections(sheet, async (_rendered, direction) => {
+        expect(await screen.findByText(slotLabel(direction, julyThursday))).toBeTruthy();
+        expect(screen.queryByText(inZone(direction, julyThursday, RIYADH))).toBeNull();
+      });
+    });
+
+    it('draws the second line for a Riyadh student when December gives another time', async () => {
+      await inBothDirections(sheet, async (_rendered, direction) => {
+        expect(await screen.findByText(slotLabel(direction, decemberSaturday))).toBeTruthy();
+        expect(screen.getByText(inZone(direction, decemberSaturday, RIYADH))).toBeTruthy();
+      });
     });
   });
 
@@ -628,7 +714,9 @@ describe('BookingSheet by days (003:T141)', () => {
 
   it('on «احجز مجددًا»: nothing to pay now in the summary, and its one line in the scroll', async () => {
     await inBothDirections(sheetOf(againItem), async (_rendered, direction) => {
-      expect(await screen.findByText(said(direction, 'student.booking.againLine'))).toBeTruthy();
+      expect(
+        await screen.findByText(said(direction, 'student.booking.againLine', FEMALE)),
+      ).toBeTruthy();
       await fireEvent.press(screen.getByText(timeOf(direction, thursday)));
       expect(
         screen.getByText(
@@ -637,7 +725,7 @@ describe('BookingSheet by days (003:T141)', () => {
           }),
         ),
       ).toBeTruthy();
-      expect(screen.queryByText(said(direction, 'student.booking.offerAfter'))).toBeNull();
+      expect(screen.queryByText(said(direction, 'student.booking.offerAfter', FEMALE))).toBeNull();
     });
   });
 
@@ -661,10 +749,38 @@ describe('BookingSheet by days (003:T141)', () => {
         within(preference).queryByText(said(direction, 'weeklyTimes.booking.held')),
       ).toBeNull();
       expect(
-        within(preference).getByText(said(direction, 'student.booking.offerAfter')),
+        within(preference).getByText(said(direction, 'student.booking.offerAfter', FEMALE)),
       ).toBeTruthy();
-      expect(screen.queryByText(said(direction, 'student.booking.againLine'))).toBeNull();
+      expect(screen.queryByText(said(direction, 'student.booking.againLine', FEMALE))).toBeNull();
     });
+  });
+
+  // 003:T137 Q2 (أ): «المعلمة» for a female student, «الشيخ» for a male one, on both lines.
+  it('names the teacher by the student’s gender: «المعلمة» for her, «الشيخ» for him', async () => {
+    await renderIn('rtl', sheetOf(programmeItem)());
+    await fireEvent.press(await screen.findByText(timeOf('rtl', thursday)));
+    const forHer = ar('student.booking.offerAfter', { gender: 'female' });
+    expect(forHer).toContain('المعلمة');
+    expect(screen.getByText(forHer)).toBeTruthy();
+    await cleanup();
+    await renderIn('rtl', sheetOf(againItem)());
+    const againForHer = ar('student.booking.againLine', { gender: 'female' });
+    expect(againForHer).toContain('المعلمة');
+    // PR #174 r1 C3: her verbs too («درستِ… لا تحتاجين»), which the owner was told the line carries.
+    expect(againForHer).toContain('درستِ مع المعلمة في هذا المسار، فلا تحتاجين');
+    expect(await screen.findByText(againForHer)).toBeTruthy();
+    await cleanup();
+    queries.setQueryData(ME_QUERY_KEY, { ...me(TEACHER_ZONE), gender: 'male' });
+    await renderIn('rtl', sheetOf(programmeItem)());
+    await fireEvent.press(await screen.findByText(timeOf('rtl', thursday)));
+    const forHim = ar('student.booking.offerAfter', { gender: 'male' });
+    expect(forHim).toContain('الشيخ');
+    expect(screen.getByText(forHim)).toBeTruthy();
+    await cleanup();
+    await renderIn('rtl', sheetOf(againItem)());
+    const againForHim = ar('student.booking.againLine', { gender: 'male' });
+    expect(againForHim).toContain('الشيخ');
+    expect(await screen.findByText(againForHim)).toBeTruthy();
   });
 
   it('opens the checkout as the paid assessment’s on a programme package', async () => {

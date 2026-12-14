@@ -30,6 +30,12 @@
 // - 006:T031 (B-FA; SRS DEC-118; Q-10 (a), Q-a1): an assessment both parties agreed did not happen
 //   (`notHeldAgreed`, a `cancelled_by_agreement` session) reads «لم تتم (باتفاق الطرفين)» in place of
 //   its status, with who asked, the reason and when the other party agreed.
+// - 004:T090 (R3; SRS DEC-132; the task's «The administrator», as FR-785 for time requests): every
+//   move request of its sessions, «طلبات النقل», newest first as the server answered it: its
+//   session's number and sender, its old time (its session's) and its new time in the time's own
+//   zone with the panel's (none until the student picks one on accepting the teacher's), its
+//   outcome, when it was sent and answered, its reason (the server's fixed text when none was
+//   sent); and the counts each party sent on this enrollment.
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
@@ -40,15 +46,18 @@ import {
   KeyValue,
   Panel,
   Skeleton,
+  type StatusTone,
   TextLink,
 } from '../../design/components';
-import { useLocale, useT } from '../../i18n';
+import { type MessageKey, useLocale, useT } from '../../i18n';
 import { UserText } from '../../i18n/UserText';
 import { errorMessageKey } from '../../lib/error-message';
 import { panelTimeZone } from '../../lib/zone';
 import { CorrectionDialog, ManualCaseDialog, NoShowMark, partyLabel, PartyName } from '../_shared';
 // 006:T045 (B-MW lane g; FR-785; the owner's §H 59 group 4): the weekly times and time requests.
 import { TimesSection } from '../enrollments/TimesSection';
+// R3 004:T094 (SRS DEC-137, FR-ADMIN-4 as amended; the owner's Q-E8): the enrollment's chat blocks.
+import { ChatBlocksSection } from '../chat-blocks/ChatBlocksSection';
 import {
   type MonitorDetail,
   type MonitoredRemedy,
@@ -59,6 +68,7 @@ import {
 import {
   CancelSessionDialog,
   EndEnrollmentDialog,
+  MoveRequestDialog,
   ReleaseSlotDialog,
   RestoreDialog,
 } from './SessionDialogs';
@@ -105,7 +115,9 @@ type Opened =
   | { readonly action: 'restore'; readonly hold: SlotHold }
   | { readonly action: 'release'; readonly until: string }
   | { readonly action: 'case'; readonly remedyId?: string }
-  | { readonly action: 'end' };
+  | { readonly action: 'end' }
+  // 004:T090 (B1 (a1)): a move request's withdrawal or return to the weekly count.
+  | { readonly action: 'withdraw' | 'exclude'; readonly requestId: string };
 
 function EnrollmentDetail({ detail }: { readonly detail: MonitorDetail }) {
   const t = useT();
@@ -234,6 +246,11 @@ function EnrollmentDetail({ detail }: { readonly detail: MonitorDetail }) {
             </ul>
           )}
         </section>
+        <MoveRequests
+          requests={detail.cancellationRequests}
+          sessions={detail.sessions}
+          onAct={(action, requestId) => setOpened({ action, requestId })}
+        />
         <section className="section" aria-label={t('admin.sessions.detail.casesTitle')}>
           <h2 className="group-label">{t('admin.sessions.detail.casesTitle')}</h2>
           {detail.cases.length === 0 ? (
@@ -284,6 +301,12 @@ function EnrollmentDetail({ detail }: { readonly detail: MonitorDetail }) {
         </section>
       </Panel>
       <TimesSection enrollmentId={enrollment.enrollmentId} />
+      <ChatBlocksSection
+        kind="enrollment"
+        enrollmentId={enrollment.enrollmentId}
+        student={enrollment.student}
+        teacher={enrollment.teacher}
+      />
       {opened?.action === 'cancel' ? (
         <CancelSessionDialog
           sessionId={opened.session.sessionId}
@@ -319,6 +342,9 @@ function EnrollmentDetail({ detail }: { readonly detail: MonitorDetail }) {
           onClose={close}
         />
       ) : null}
+      {opened?.action === 'withdraw' || opened?.action === 'exclude' ? (
+        <MoveRequestDialog action={opened.action} requestId={opened.requestId} onClose={close} />
+      ) : null}
       {opened?.action === 'end' ? (
         <EndEnrollmentDialog
           enrollmentId={enrollment.enrollmentId}
@@ -327,6 +353,178 @@ function EnrollmentDetail({ detail }: { readonly detail: MonitorDetail }) {
         />
       ) : null}
     </>
+  );
+}
+
+type MoveRequest = MonitorDetail['cancellationRequests'][number];
+
+const MOVE_STATUS: Readonly<
+  Record<MoveRequest['status'], { readonly label: MessageKey; readonly tone: StatusTone }>
+> = {
+  pending: { label: 'admin.sessions.detail.moves.status.pending', tone: 'warning' },
+  accepted: { label: 'admin.sessions.detail.moves.status.accepted', tone: 'success' },
+  declined: { label: 'admin.sessions.detail.moves.status.declined', tone: 'neutral' },
+  expired: { label: 'admin.sessions.detail.moves.status.expired', tone: 'neutral' },
+  // 004:T090 (B1 (a1)).
+  withdrawn: { label: 'admin.sessions.detail.moves.status.withdrawn', tone: 'neutral' },
+};
+
+const MOVE_SENDER: Readonly<Record<MoveRequest['requestedBy'], MessageKey>> = {
+  student: 'admin.sessions.detail.moves.by.student',
+  teacher: 'admin.sessions.detail.moves.by.teacher',
+};
+
+/**
+ * 004:T090: the enrollment's move requests and each party's count; B1 (a1): a pending one may be
+ * withdrawn, a closed one not yet returned may be returned to its sender's weekly count.
+ */
+function MoveRequests({
+  requests,
+  sessions,
+  onAct,
+}: {
+  readonly requests: readonly MoveRequest[];
+  readonly sessions: readonly MonitoredSession[];
+  readonly onAct: (action: 'withdraw' | 'exclude', requestId: string) => void;
+}) {
+  const t = useT();
+  const locale = useLocale();
+  const zone = panelTimeZone();
+  const byId = new Map(sessions.map((each) => [each.sessionId, each]));
+  const sentBy = (who: MoveRequest['requestedBy']) =>
+    requests.filter(({ requestedBy }) => requestedBy === who).length;
+  return (
+    <section className="section" aria-label={t('admin.sessions.detail.moves.title')}>
+      <h2 className="group-label">{t('admin.sessions.detail.moves.title')}</h2>
+      {requests.length === 0 ? (
+        <p className="text-callout tone-muted">{t('admin.sessions.detail.moves.empty')}</p>
+      ) : (
+        <>
+          <p className="text-callout">
+            {t('admin.sessions.detail.moves.counts', {
+              student: sentBy('student'),
+              teacher: sentBy('teacher'),
+            })}
+          </p>
+          <ul className="stack gap-4">
+            {requests.map((request) => {
+              const session = byId.get(request.sessionId);
+              const drawn = MOVE_STATUS[request.status];
+              const name = t('admin.sessions.detail.moves.row', {
+                n: session?.sequenceNumber ?? '—',
+                by: t(MOVE_SENDER[request.requestedBy]),
+              });
+              const { requested } = request;
+              return (
+                <li key={request.requestId} className="stack gap-2" aria-label={name}>
+                  <span className="row wrap gap-2">
+                    <strong className="text-callout">{name}</strong>
+                    <Badge label={t(drawn.label)} tone={drawn.tone} />
+                  </span>
+                  <KeyValue
+                    items={[
+                      ...(session === undefined
+                        ? []
+                        : [
+                            {
+                              label: t('admin.sessions.detail.moves.old'),
+                              value: <span>{ownTime(session, t, locale)}</span>,
+                            },
+                          ]),
+                      {
+                        label: t('admin.sessions.detail.moves.new'),
+                        value:
+                          requested === undefined ? (
+                            <span className="tone-muted">
+                              {t('admin.sessions.detail.moves.newNone')}
+                            </span>
+                          ) : (
+                            <span className="stack">
+                              <span>{ownTime(requested, t, locale)}</span>
+                              <span className="text-caption tone-muted">
+                                {panelTime(requested.startsAt, t, locale, zone)}
+                              </span>
+                            </span>
+                          ),
+                      },
+                      // 004:T090: always one, the server's fixed text when none was sent.
+                      {
+                        label: t('admin.sessions.detail.moves.reason'),
+                        value: <UserText>{request.reason}</UserText>,
+                      },
+                    ]}
+                  />
+                  <span className="text-caption tone-muted">
+                    {t('admin.sessions.detail.moves.sentAt', {
+                      when: instant(request.createdAt, t, locale, zone),
+                    })}
+                    {request.respondedAt === undefined
+                      ? null
+                      : ` · ${t('admin.sessions.detail.moves.answeredAt', {
+                          when: instant(request.respondedAt, t, locale, zone),
+                        })}`}
+                  </span>
+                  {request.withdrawnAt === undefined ? null : (
+                    <AdminNote
+                      line={t('admin.sessions.detail.moves.withdrawnAt', {
+                        when: instant(request.withdrawnAt, t, locale, zone),
+                      })}
+                      reason={request.withdrawReason}
+                    />
+                  )}
+                  {request.returnedAt === undefined ? null : (
+                    <AdminNote
+                      line={t('admin.sessions.detail.moves.excludedAt', {
+                        when: instant(request.returnedAt, t, locale, zone),
+                      })}
+                      reason={request.returnReason}
+                    />
+                  )}
+                  {request.status === 'pending' ? (
+                    <span className="row wrap gap-2">
+                      <Button
+                        label={t('admin.sessions.detail.moves.withdraw.action')}
+                        variant="secondary"
+                        onPress={() => onAct('withdraw', request.requestId)}
+                      />
+                    </span>
+                  ) : request.returnedAt === undefined ? (
+                    <span className="row wrap gap-2">
+                      <Button
+                        label={t('admin.sessions.detail.moves.exclude.action')}
+                        variant="secondary"
+                        onPress={() => onAct('exclude', request.requestId)}
+                      />
+                    </span>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** 004:T090 (B1 (a1)): an administrator's action on a move request: when, and his reason. */
+function AdminNote({
+  line,
+  reason,
+}: {
+  readonly line: string;
+  readonly reason?: string | undefined;
+}) {
+  const t = useT();
+  return (
+    <span className="stack">
+      <span className="text-caption tone-muted">{line}</span>
+      {reason === undefined ? null : (
+        <span className="text-caption">
+          {t('admin.sessions.detail.moves.adminReason')}: <UserText>{reason}</UserText>
+        </span>
+      )}
+    </span>
   );
 }
 

@@ -82,6 +82,7 @@ import {
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useLocale, useT } from '../../../../i18n';
+import { useMe } from '../../../../lib/account';
 import { errorCodeOf, errorDetailsOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { formatPounds, useFormatters } from '../../../../lib/formatters';
@@ -170,6 +171,8 @@ function Programme({
   const when = useWhen(zone);
   const dateOf = useDateOf(zone);
   const badge = STATE_BADGE[programme.state];
+  // 003:T137 Q2 (أ): the offer's lines name the teacher by the student's own gender.
+  const gender = useMe().data?.gender ?? 'male';
 
   async function act(what: Exclude<Busy, null>, send: () => Promise<unknown>): Promise<void> {
     setBusy(what);
@@ -220,8 +223,8 @@ function Programme({
       {programme.state === 'awaiting_offer' && programme.refundRequestOpen !== true ? (
         <Text variant="callout" tone="muted">
           {programme.offerDueAt === null
-            ? t('programme.student.awaiting.after')
-            : t('programme.student.awaiting.by', { when: when(programme.offerDueAt) })}
+            ? t('programme.student.awaiting.after', { gender })
+            : t('programme.student.awaiting.by', { when: when(programme.offerDueAt), gender })}
         </Text>
       ) : null}
       {view.offer === null || programme.offer === null ? null : (

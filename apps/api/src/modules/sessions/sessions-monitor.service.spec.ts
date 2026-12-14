@@ -30,6 +30,7 @@
 // `@deprecated` and answered with the hold's end, is present for every closing step 1 admits with its
 // case open, a ban's and a teacher's ban's or revocation's `teacher_ended` closing included, a
 // release leaving it; never for a deletion's or a gender correction's.
+import { MOVE_REQUEST_NO_REASON_TEXT } from '@ijazah/contracts';
 import { sessionsMonitorGetOutput } from '@ijazah/contracts/admin';
 import { addMinutes, resolveLocalDateTime } from '@ijazah/time';
 import { describe, expect, it } from 'vitest';
@@ -526,23 +527,68 @@ describe('sessions.monitor.get (T024, FR-479; R-323 GAP-1, GAP-4; FR-439; FR-454
         },
       ],
       requests: [
+        // 004:T090: a move request with its new time and no reason.
+        {
+          id: id(72),
+          sessionId: id(9),
+          requestedBy: 'student',
+          reason: null,
+          requested: {
+            makeupTimeId: id(80),
+            localDate: '2026-11-12' as never,
+            startTimeLocal: '17:00:00' as never,
+            timezone: 'Africa/Cairo',
+          },
+          status: 'pending',
+          createdAt: new Date('2026-11-10T09:00:00Z'),
+          respondedAt: null,
+          withdrawnAt: null,
+          withdrawReason: null,
+          returnedAt: null,
+          returnReason: null,
+        },
         {
           id: id(71),
           sessionId: id(8),
           requestedBy: 'teacher',
           reason: 'سفر',
+          requested: null,
           status: 'pending',
           createdAt: new Date('2026-11-10T08:00:00Z'),
           respondedAt: null,
+          withdrawnAt: null,
+          withdrawReason: null,
+          returnedAt: null,
+          returnReason: null,
         },
         {
           id: id(70),
           sessionId: id(2),
           requestedBy: 'student',
           reason: 'مرض',
+          requested: null,
           status: 'declined',
           createdAt: new Date('2026-11-08T08:00:00Z'),
           respondedAt: new Date('2026-11-08T09:00:00Z'),
+          withdrawnAt: null,
+          withdrawReason: null,
+          returnedAt: null,
+          returnReason: null,
+        },
+        // 004:T090 (B1 (a1)): withdrawn by an administrator, then returned to the count.
+        {
+          id: id(69),
+          sessionId: id(3),
+          requestedBy: 'teacher',
+          reason: null,
+          requested: null,
+          status: 'withdrawn',
+          createdAt: new Date('2026-11-07T08:00:00Z'),
+          respondedAt: null,
+          withdrawnAt: new Date('2026-11-07T09:00:00Z'),
+          withdrawReason: 'طلب مكرر',
+          returnedAt: new Date('2026-11-07T10:00:00Z'),
+          returnReason: 'لا يُحسب',
         },
       ],
     });
@@ -563,6 +609,21 @@ describe('sessions.monitor.get (T024, FR-479; R-323 GAP-1, GAP-4; FR-439; FR-454
     });
     expect(answer.cases).toEqual([{ caseId: id(61), reason: 'refund_choice', status: 'open' }]);
     expect(answer.cancellationRequests).toEqual([
+      // 004:T090: the move request's new time, its instant resolved; the old is its session's.
+      {
+        requestId: id(72),
+        sessionId: id(9),
+        requestedBy: 'student',
+        reason: MOVE_REQUEST_NO_REASON_TEXT,
+        status: 'pending',
+        createdAt: '2026-11-10T09:00:00.000Z',
+        requested: {
+          localDate: '2026-11-12',
+          startTimeLocal: '17:00',
+          timezone: 'Africa/Cairo',
+          startsAt: '2026-11-12T15:00:00.000Z',
+        },
+      },
       {
         requestId: id(71),
         sessionId: id(8),
@@ -579,6 +640,18 @@ describe('sessions.monitor.get (T024, FR-479; R-323 GAP-1, GAP-4; FR-439; FR-454
         status: 'declined',
         createdAt: '2026-11-08T08:00:00.000Z',
         respondedAt: '2026-11-08T09:00:00.000Z',
+      },
+      {
+        requestId: id(69),
+        sessionId: id(3),
+        requestedBy: 'teacher',
+        reason: MOVE_REQUEST_NO_REASON_TEXT,
+        status: 'withdrawn',
+        createdAt: '2026-11-07T08:00:00.000Z',
+        withdrawnAt: '2026-11-07T09:00:00.000Z',
+        withdrawReason: 'طلب مكرر',
+        returnedAt: '2026-11-07T10:00:00.000Z',
+        returnReason: 'لا يُحسب',
       },
     ]);
   });

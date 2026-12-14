@@ -86,11 +86,15 @@ const SEEDED: Record<string, unknown> = {
   // 003:T130 (rule d): the make-up-only times every offer now reads, as seeded.
   makeup_times_minimum: 2,
   makeup_time_horizon_days: 14,
+  // 004:T091 (rule d): the placement at the package's end on, so today's proposals stand.
+  makeup_end_placement_enabled: 1,
   dispute_window_hours: 72,
   makeup_choice_window_days: 7,
   makeup_counter_answer_hours: 72,
   postponement_notice_hours: 12,
   postponement_interval_weeks: 4,
+  // 003:T138 (R3, rule d): the postponement's switch on (seeded off), so its path is open here.
+  postponement_enabled: 1,
   [REMINDER_OFFSETS_SETTING]: [1440, 15],
   [REQUEUE_AFTER_SETTING]: 5,
   [REQUEUE_MAX_AGE_SETTING]: 30,

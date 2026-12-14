@@ -43,6 +43,12 @@ const TAJWEED = {
   nameAr: 'التجويد',
   nameEn: 'Tajweed',
 };
+/** 002:T209 (rule d): a riwaya of the list, as `credentials.riwayat` answers it. */
+const HAFS = {
+  id: '0193a6f0-0000-7000-8000-0000000000f1',
+  nameAr: 'حفص عن عاصم',
+  nameEn: 'Hafs from Asim',
+};
 const LINK = 'http://localhost:3000/files/credentials/a.pdf?expires=x&signature=y';
 
 const rowA = {
@@ -74,6 +80,8 @@ const rowV = {
 const detailOf = (row: Readonly<Record<string, unknown>>, more: Record<string, unknown> = {}) => ({
   ...row,
   documentId: '0193a6f0-0000-7000-8000-0000000000d1',
+  // 002:T209 (rule d): the riwaya of the list the teacher chose, kept at the approval.
+  listedRiwaya: HAFS,
   // T174: the credential's history, empty unless a case gives one.
   history: [],
   ...more,
@@ -99,6 +107,7 @@ function fakeApi() {
       reject: mutation(),
       requestDocument: mutation(),
       correct: mutation(),
+      riwayat: query(),
     },
     home: { summary: query() },
     documents: { link: mutation() },
@@ -113,6 +122,9 @@ function fakeApi() {
     const { credentialId } = input as { credentialId: string };
     if (credentialId === V) return verifiedDetail;
     return detailOf(credentialId === A ? rowA : rowB);
+  });
+  api.credentials.riwayat.query.mockResolvedValue({
+    riwayat: [{ ...HAFS, readingAr: 'عاصم', readingEn: 'Asim' }],
   });
   api.home.summary.query.mockResolvedValue({
     queues: {

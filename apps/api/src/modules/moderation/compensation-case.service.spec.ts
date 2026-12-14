@@ -153,8 +153,8 @@ describe('COMPENSATION_REASONS: the gender correction (005:T014)', () => {
   it('ends with gender_correction, which covers no second paid order', () => {
     // 003:T112 (rule d): `student_complaint_ended` follows it; 003:T125 (rule d): `account_deleted`;
     // 006:T029 (rule d): `assessment_refund_request`.
-    expect(COMPENSATION_REASONS.at(-4)).toBe('gender_correction');
-    expect(COMPENSATION_REASONS.at(-5)).toBe('admin_ended');
+    expect(COMPENSATION_REASONS.at(-5)).toBe('gender_correction');
+    expect(COMPENSATION_REASONS.at(-6)).toBe('admin_ended');
     expect(COVERING_REASONS).not.toContain('gender_correction');
   });
 });
@@ -165,7 +165,7 @@ describe('COMPENSATION_REASONS: the gender correction (005:T014)', () => {
 describe('COMPENSATION_REASONS: the end on a complaint against the student (003:T112)', () => {
   it('ends with student_complaint_ended, which covers no second paid order', () => {
     // 003:T125 (rule d): `account_deleted` follows it; 006:T029 (rule d): `assessment_refund_request`.
-    expect(COMPENSATION_REASONS.at(-3)).toBe('student_complaint_ended');
+    expect(COMPENSATION_REASONS.at(-4)).toBe('student_complaint_ended');
     expect(COVERING_REASONS).not.toContain('student_complaint_ended');
   });
 });
@@ -176,7 +176,7 @@ describe('COMPENSATION_REASONS: the end on a complaint against the student (003:
 describe('COMPENSATION_REASONS: a student’s deletion by an administrator (003:T125)', () => {
   it('ends with account_deleted, which covers no second paid order', () => {
     // 006:T029 (rule d): `assessment_refund_request` follows it.
-    expect(COMPENSATION_REASONS.at(-2)).toBe('account_deleted');
+    expect(COMPENSATION_REASONS.at(-3)).toBe('account_deleted');
     expect(COVERING_REASONS).not.toContain('account_deleted');
   });
 });
@@ -188,8 +188,19 @@ describe('COMPENSATION_REASONS: a student’s deletion by an administrator (003:
 // Written before the list changed, run red first.
 describe('COMPENSATION_REASONS: the assessment’s refund request (006:T029)', () => {
   it('ends with assessment_refund_request, which covers no second paid order', () => {
-    expect(COMPENSATION_REASONS.at(-1)).toBe('assessment_refund_request');
-    expect(COMPENSATION_REASONS.at(-2)).toBe('account_deleted');
+    expect(COMPENSATION_REASONS.at(-2)).toBe('assessment_refund_request');
+    expect(COMPENSATION_REASONS.at(-3)).toBe('account_deleted');
     expect(COVERING_REASONS).not.toContain('assessment_refund_request');
+  });
+});
+
+// 004:T091 of specs/004-sessions (R3; the owner's B2 (a) of 2026-12-14; R6 (a)): a Teacher-No-Show's
+// remedy with no free make-up time at all opens its case as `no_free_makeup_time`, at the list's
+// end; never a covering reason.
+describe('COMPENSATION_REASONS: no free make-up time after a teacher’s absence (004:T091)', () => {
+  it('ends with no_free_makeup_time, which covers no second paid order', () => {
+    expect(COMPENSATION_REASONS.at(-1)).toBe('no_free_makeup_time');
+    expect(COMPENSATION_REASONS.at(-2)).toBe('assessment_refund_request');
+    expect(COVERING_REASONS).not.toContain('no_free_makeup_time');
   });
 });

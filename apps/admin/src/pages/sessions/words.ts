@@ -91,11 +91,19 @@ export const REMEDY_PLACEMENT: Readonly<Record<Placement, MessageKey>> = {
 export const REMEDY_FALLBACK: Readonly<Record<FallbackReason, MessageKey>> = {
   too_few_times: 'admin.sessions.remedy.fallback.tooFewTimes',
   no_free_occurrence: 'admin.sessions.remedy.fallback.noFreeOccurrence',
+  // 004:T091 (B2 (a)): a Teacher-No-Show with no free make-up time at all, on any placement.
+  teacher_absent_none_free: 'admin.sessions.remedy.fallback.teacherAbsentNoneFree',
 };
 
-/** 003:T134: why a proposal fell back from the make-up times; none on any other placement. */
+/**
+ * 003:T134: why a proposal fell back from the make-up times; none on any other placement, except
+ * 004:T091's Teacher-No-Show with no free make-up time at all (B2 (a)), drawn on any.
+ */
 export function fallbackOf(remedy: MonitoredRemedy): MessageKey | undefined {
-  if (remedy.placement !== 'proposal' || remedy.fallbackReason === undefined) return undefined;
+  if (remedy.fallbackReason === undefined) return undefined;
+  if (remedy.placement !== 'proposal' && remedy.fallbackReason !== 'teacher_absent_none_free') {
+    return undefined;
+  }
   return REMEDY_FALLBACK[remedy.fallbackReason];
 }
 
@@ -165,6 +173,8 @@ export const CASE_REASON: Readonly<Record<MonitoredCase['reason'], MessageKey>> 
   account_deleted: 'admin.sessions.caseReason.accountDeleted',
   // 006:T029 (SRS DEC-118; Q-d3 (a)): the student's refund request on a paid assessment.
   assessment_refund_request: 'admin.sessions.caseReason.assessmentRefundRequest',
+  // 004:T091 (R3; the owner's B2 (a) of 2026-12-14): a Teacher-No-Show with no free make-up time.
+  no_free_makeup_time: 'admin.sessions.caseReason.noFreeMakeupTime',
 };
 
 export const CASE_STATUS: Readonly<Record<MonitoredCase['status'], Drawn>> = {
@@ -331,6 +341,21 @@ const CANCEL_REFUSALS: Readonly<Record<string, MessageKey>> = {
 export function cancelFailure(error: unknown): ErrorMessage {
   const code = errorCodeOf(error);
   const named = code === undefined ? undefined : CANCEL_REFUSALS[code];
+  return named === undefined ? errorMessageKey(error, 'admin.dialogs.submitError') : { key: named };
+}
+
+const MOVE_REQUEST_CAUSES: Readonly<Record<string, MessageKey>> = {
+  move_request_not_pending: 'admin.sessions.detail.moves.refused.notPending',
+  move_request_pending: 'admin.sessions.detail.moves.refused.pending',
+  move_request_returned: 'admin.sessions.detail.moves.refused.excluded',
+};
+
+/** 004:T090 (B1 (a1)): the words of a refused withdrawal or return of a move request. */
+export function moveRequestFailure(error: unknown): ErrorMessage {
+  const code = errorCodeOf(error);
+  if (code === 'NOT_FOUND') return { key: 'admin.sessions.detail.moves.refused.notFound' };
+  const cause = code === 'CONFLICT' ? detailOf(error, 'cause') : undefined;
+  const named = cause === undefined ? undefined : MOVE_REQUEST_CAUSES[cause];
   return named === undefined ? errorMessageKey(error, 'admin.dialogs.submitError') : { key: named };
 }
 

@@ -120,6 +120,14 @@ export const attendancePercent = z.number().positive();
  */
 export const reminderOffsets = z.array(z.int().positive());
 
+/**
+ * `teacher_ijazahs_max` (002:T209): a whole count from 1 to 10, the owner's bound of 2026-12-14
+ * (third round, 3 (a)); verification's read site imports it from here, the registry's bound refusing
+ * a change above it.
+ */
+export const TEACHER_IJAZAHS_MAX = 10;
+export const teacherIjazahsMax = z.int().min(1).max(TEACHER_IJAZAHS_MAX);
+
 /** A percent's ceiling: the unit's. */
 const PERCENT_MAX = 100;
 
@@ -366,7 +374,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     'minutes',
     'sessions',
     'Early-join lead time (minutes)',
-    15,
+    2,
     { min: 0 },
   ),
   dispute_window_hours: whole(positiveWhole, 'hours', 'sessions', 'Dispute window (hours)', 72),
@@ -466,7 +474,8 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     'days',
     'sessions',
     'Make-up choice window (days)',
-    7,
+    // 004:T091 (R3; SRS §3.14 as amended 2026-12-12, DEC-132, Q3 (a)): was 7.
+    3,
   ),
   otp_code_ttl_minutes: whole(
     positiveWhole,
@@ -497,7 +506,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     'minutes',
     'accounts',
     "Wait after a code's attempts run out (minutes)",
-    15,
+    2,
   ),
   otp_purge_after_hours: whole(positiveWhole, 'hours', 'accounts', OPERATIONAL_SETTINGS_ROW, 24),
   // 002:T206 (SRS DEC-136, FR-AUTH-14, FR-AUTH-15): a confirmed deletion closes the account at once;
@@ -508,6 +517,17 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     'accounts',
     'Account deletion grace (days; the account closed at once and erased at its end; a sign-in during it may cancel)',
     30,
+  ),
+  // 002:T209 (SRS §3.14, DEC-131, FR-ISNAD-1, FR-VERIFY-1): the ijazahs a teacher may hold, one PDF
+  // each; the add action hides at it and the server refuses one more.
+  teacher_ijazahs_max: whole(
+    // The schema admits any whole count; the bound (10) refuses 11 as `out_of_bounds`.
+    positiveWhole,
+    'count',
+    'accounts',
+    'Ijazahs a Teacher may hold, at most (count; the add action hides at it and the server refuses one more)',
+    10,
+    { max: TEACHER_IJAZAHS_MAX },
   ),
   onboarding_token_ttl_minutes: whole(
     positiveWhole,
@@ -1190,6 +1210,16 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     1,
     { min: 0, max: PROGRAMME_ENABLED_MAX },
   ),
+  // R3 004:T094 (SRS §3.14's row of 2026-12-12, DEC-137, FR-SESS-22): the chat's block, a top switch,
+  // 0 or 1, on; read by `chat.block` and `chat.list` (`chat.service.ts`).
+  chat_block_enabled: whole(
+    programmeEnabled,
+    'count',
+    'notifications',
+    'Chat block turned on (off: «حظر» is hidden and the server refuses a new block; blocks in place stand and may be lifted)',
+    1,
+    { min: 0, max: PROGRAMME_ENABLED_MAX },
+  ),
   session_evaluation_delay_minutes: whole(
     wholeNonNegative,
     'minutes',
@@ -1409,6 +1439,77 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     'general',
     'Minimum app build admitted (build number)',
     0,
+    { min: 0 },
+  ),
+  // 004:T090 (R3; SRS §3.14's rows of 2026-12-12 and 2026-12-13, DEC-132; FR-CANCEL-1, FR-CANCEL-4):
+  // the move request's notice and lapse, its earliest earlier time, its weekly count, and its switch,
+  // on (157 → 161).
+  move_request_notice_hours: whole(
+    positiveWhole,
+    'hours',
+    'sessions',
+    'Move request: hours before the session it may be sent, at the latest, and before the earlier of its two times it lapses (hours)',
+    12,
+  ),
+  move_request_earliest_lead_hours: whole(
+    positiveWhole,
+    'hours',
+    'sessions',
+    'Move request: hours after the request before an earlier new time may start (hours)',
+    24,
+  ),
+  move_requests_per_week: whole(
+    positiveWhole,
+    'count',
+    'sessions',
+    'Move requests per party per Enrollment per week (count; counted when sent, a refused one included)',
+    1,
+  ),
+  move_request_enabled: whole(
+    programmeEnabled,
+    'count',
+    'sessions',
+    'Move request turned on (off: «حلقة واحدة فقط» is hidden and the server refuses a new move request; requests already sent go on)',
+    1,
+    { min: 0, max: PROGRAMME_ENABLED_MAX },
+  ),
+  // 003:T138 (R3; SRS §3.14, DEC-132; FR-418): the postponement without consent, a top switch, off.
+  postponement_enabled: whole(
+    programmeEnabled,
+    'count',
+    'sessions',
+    'Postponement without consent turned on (off: the action is hidden and the server refuses a new postponement; those made continue)',
+    0,
+    { min: 0, max: PROGRAMME_ENABLED_MAX },
+  ),
+  // 004:T091 (R3; SRS DEC-111's fallback, DEC-132; R6, R7 (a)): the placement at the package's end,
+  // a top switch, off.
+  makeup_end_placement_enabled: whole(
+    programmeEnabled,
+    'count',
+    'sessions',
+    "Make-up placement at the package's end turned on (off: no proposal; the nearest free make-up time is offered, past the horizon if needed)",
+    0,
+    { min: 0, max: PROGRAMME_ENABLED_MAX },
+  ),
+  // 004:T091 (R3, the owner's B4 (a) of 2026-12-14): how far past the horizon the nearest free
+  // make-up-only time is read while the placement at the package's end is off.
+  makeup_past_horizon_days: whole(
+    makeupTimeHorizonDays,
+    'days',
+    'sessions',
+    "Make-up-only times: the days read past the horizon for the nearest free one while the make-up at the package's end is off (days, 1 to 28)",
+    14,
+    { max: MAKEUP_TIME_HORIZON_DAYS_MAX },
+  ),
+  // 004:T093 (R3 lane C; SRS DEC-144, §3.14, FR-SESS-21 as amended; 004 FR-517): the room's timer turns
+  // into «تنتهي الحلقة بعد {m:ss}» this many minutes before the scheduled end; 0 = no warning.
+  room_end_warning_minutes: whole(
+    wholeNonNegative,
+    'minutes',
+    'sessions',
+    'Room: minutes before the scheduled end the timer warns',
+    5,
     { min: 0 },
   ),
 };

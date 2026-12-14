@@ -159,19 +159,41 @@ describe('PreSessionScreen (FR-434, FR-494)', () => {
     expect(mockApi.sessions.join.mutate).not.toHaveBeenCalled();
   });
 
-  it('shows the microphone working and the camera off, asking for neither', async () => {
+  // 004:T093 (rule d; SRS DEC-144, FR-434 as amended): the microphone's and the camera's rows only
+  // while their permission is missing; both granted, neither is drawn, and nothing is asked.
+  it('hides both device rows while both permissions are granted, asking for neither (004:T093)', async () => {
     mockApi.sessions.get.query.mockResolvedValue(session());
     await inBothDirections(ui, async (_rendered, direction) => {
       expect(await screen.findByText('يوسف أحمد')).toBeTruthy();
-      expect(shown(said(direction, 'session.pre.mic'))).toBeTruthy();
-      expect(shown(said(direction, 'session.pre.micStatus.working'))).toBeTruthy();
-      expect(shown(said(direction, 'session.pre.camera'))).toBeTruthy();
-      expect(shown(said(direction, 'session.pre.cameraStatus.off'))).toBeTruthy();
-      expect(shown(said(direction, 'session.pre.cameraInRoom'))).toBeTruthy();
+      expect(screen.queryByText(said(direction, 'session.pre.mic'))).toBeNull();
+      expect(screen.queryByText(said(direction, 'session.pre.camera'))).toBeNull();
+      const join = screen.getByRole('button', { name: said(direction, 'session.pre.join') });
+      expect(join.props.accessibilityState?.disabled).toBe(false);
     });
     expect(request).not.toHaveBeenCalled();
     expect(check).toHaveBeenCalledWith(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO);
-    expect(check).not.toHaveBeenCalledWith(PermissionsAndroid.PERMISSIONS.CAMERA);
+    expect(check).toHaveBeenCalledWith(PermissionsAndroid.PERMISSIONS.CAMERA);
+  });
+
+  it('shows the one row whose permission is missing, and only it (004:T093)', async () => {
+    mockApi.sessions.get.query.mockResolvedValue(session());
+    let granted: string = PermissionsAndroid.PERMISSIONS.RECORD_AUDIO;
+    check.mockImplementation(async (permission) => permission === granted);
+    await inBothDirections(ui, async (_rendered, direction) => {
+      expect(await screen.findByText('يوسف أحمد')).toBeTruthy();
+      expect(await screen.findByText(said(direction, 'session.pre.camera'))).toBeTruthy();
+      expect(shown(said(direction, 'session.pre.cameraInRoom'))).toBeTruthy();
+      expect(screen.queryByText(said(direction, 'session.pre.mic'))).toBeNull();
+    });
+    granted = PermissionsAndroid.PERMISSIONS.CAMERA;
+    await inBothDirections(ui, async (_rendered, direction) => {
+      expect(await screen.findByText('يوسف أحمد')).toBeTruthy();
+      expect(await screen.findByText(said(direction, 'session.pre.mic'))).toBeTruthy();
+      expect(screen.queryByText(said(direction, 'session.pre.camera'))).toBeNull();
+      const join = screen.getByRole('button', { name: said(direction, 'session.pre.join') });
+      expect(join.props.accessibilityState?.disabled).toBe(true);
+    });
+    expect(request).not.toHaveBeenCalled();
   });
 
   it('grants the microphone here, and the join waits for it (US1 acceptance 4)', async () => {
@@ -185,7 +207,11 @@ describe('PreSessionScreen (FR-434, FR-494)', () => {
       screen.getByRole('button', { name: said('ltr', 'session.pre.allowMic') }),
     );
     expect(request).toHaveBeenCalledWith(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO);
-    expect(await screen.findByText(said('ltr', 'session.pre.micStatus.working'))).toBeTruthy();
+    // 004:T093 (rule d): granted, the microphone's row goes, and the join opens.
+    expect(
+      await screen.findByRole('button', { name: said('ltr', 'session.pre.join') }),
+    ).toBeTruthy();
+    expect(screen.queryByText(said('ltr', 'session.pre.mic'))).toBeNull();
     expect(join().props.accessibilityState?.disabled).toBe(false);
   });
 

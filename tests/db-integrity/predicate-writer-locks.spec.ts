@@ -251,6 +251,7 @@ async function payWorld(): Promise<PayWorld> {
   const recipientRef = `probe-rcp-${randomUUID()}`;
   await database.teacherProfile.create({
     data: {
+      chosenTracks: ['recitation', 'ijazah_track'],
       userId: teacherId,
       bio: 'Probe',
       qualificationSummary: 'Probe',

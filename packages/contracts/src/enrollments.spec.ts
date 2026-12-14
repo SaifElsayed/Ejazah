@@ -10,6 +10,10 @@ import { describe, expect, it } from 'vitest';
 
 import {
   enrollmentListTab,
+  enrollmentsHomeOutput,
+  HOME_NEXT_SESSIONS,
+  studentHomeRow,
+  studentHomeRowKind,
   enrollmentsGetInput,
   enrollmentsGetOutput,
   enrollmentsListInput,
@@ -221,7 +225,9 @@ describe('what the student is answered (FR-390, FR-392, FR-395)', () => {
   });
 
   it('keeps the summary to the package line the screens draw: no price, no teacher inside it', () => {
+    // 003:T135 (lane A item 2, the owner's «أ»): the riwaya of the package's approved ijazah.
     expect(Object.keys(enrollmentTerms.shape).sort()).toEqual([
+      'riwaya',
       'sessionCount',
       'sessionDurationMinutes',
       'subject',
@@ -392,5 +398,76 @@ describe('003:T140 B5: a listed session’s counts flag', () => {
   it('refuses a counts that is no boolean', () => {
     expect(listedSession.safeParse({ ...session, counts: 'yes' }).success).toBe(false);
     expect(listedSession.safeParse({ ...session, counts: 1 }).success).toBe(false);
+  });
+});
+
+// 003:T137 (SRS DEC-134; FR-390, FR-415, FR-416 as amended and new): `enrollments.home`, the student's
+// home in one read: «مطلوب منك»'s rows with their kinds, deadlines and targets, the hero with what
+// T140's count reads and its join period, the next 3. Additive (R-API-9); red first against a stub.
+describe('003:T137: the student’s home (`enrollments.home`)', () => {
+  const teacher = item.teacher;
+  const homeSession = { ...session, enrollmentId: ids.enrollment, teacher, summary };
+  const row = {
+    kind: 'answer_move',
+    enrollmentId: ids.enrollment,
+    teacher,
+    summary,
+    session,
+    dueAt: '2026-11-08T15:00:00.000Z',
+  } as const;
+  const home = {
+    enrolled: true,
+    required: [row],
+    hero: {
+      ...homeSession,
+      placed: [{ startsAt: session.startsAt, status: 'scheduled', counts: false }],
+      join: { opensAt: '2026-11-08T14:58:00.000Z', closesAt: session.endsAt },
+    },
+    upcoming: [homeSession, homeSession, homeSession],
+  };
+
+  it('answers the rows, the hero with its sessions and join period, and the next 3', () => {
+    const parsed = enrollmentsHomeOutput.parse(home);
+    expect(parsed.required[0]?.kind).toBe('answer_move');
+    expect(parsed.hero?.placed).toEqual([
+      { startsAt: session.startsAt, status: 'scheduled', counts: false },
+    ]);
+    expect(parsed.hero?.join.opensAt).toBe('2026-11-08T14:58:00.000Z');
+    expect(parsed.upcoming).toHaveLength(3);
+  });
+
+  it('answers a home with no enrollment: nothing required, no hero, no session', () => {
+    expect(enrollmentsHomeOutput.parse({ enrolled: false, required: [], upcoming: [] })).toEqual({
+      enrolled: false,
+      required: [],
+      upcoming: [],
+    });
+  });
+
+  it('refuses a fourth session after the hero (the notes item 54: 3, a code constant)', () => {
+    expect(HOME_NEXT_SESSIONS).toBe(3);
+    expect(
+      enrollmentsHomeOutput.safeParse({ ...home, upcoming: [...home.upcoming, homeSession] })
+        .success,
+    ).toBe(false);
+  });
+
+  // R3 integration (Q-D1 (a), the owner's word): the month's instalment («a month's instalment»,
+  // T137's first payment), added at the end (R-API-9: additive).
+  it('has the six kinds of row FR-415 names for the student, the month’s instalment last added', () => {
+    expect(studentHomeRowKind.options).toEqual([
+      'pay_offer',
+      'pay_renewal',
+      'pick_makeup',
+      'answer_move',
+      'answer_time_change',
+      'pay_month',
+    ]);
+  });
+
+  it('strips what a row does not name (FR-395)', () => {
+    const parsed = studentHomeRow.parse({ ...row, price_piasters: 1, reason: 'x' });
+    expect(parsed).not.toHaveProperty('price_piasters');
+    expect(parsed).not.toHaveProperty('reason');
   });
 });

@@ -10,7 +10,7 @@ import { View } from 'react-native';
 import { Badge, Skeleton, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
-import { useSubjectName } from '../../../../lib/subjects';
+import { usePackageName } from '../../../shared/packages';
 import { StackScreen } from '../../../shared/screen';
 import { NotLoaded } from '../../../shared/states';
 import { type CheckoutOutcome, outcomeRoute } from '../outcome';
@@ -36,10 +36,10 @@ export function useLeaveFor(
 /** «{subject} · N sessions». */
 export function usePackageLine(): (summary: CheckoutSummary) => string {
   const t = useT();
-  const nameOf = useSubjectName();
+  const nameOf = usePackageName();
   return (summary) =>
     t('common.format.packageShort', {
-      subject: nameOf(summary.subject),
+      subject: nameOf(summary),
       count: summary.sessionCount,
     });
 }

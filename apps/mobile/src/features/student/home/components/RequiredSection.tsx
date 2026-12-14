@@ -1,0 +1,156 @@
+// 003:T137 (FR-415; the notes items 15, 53, 54): «مطلوب منك», the rows the server answers in its
+// order (a payment first, then the nearest deadline), each with its real deadline in the student's
+// zone (a month's instalment, R3's Q-D1 (a), among the payments). The first `NEEDS_YOU_ROWS` here;
+// «عرض الكل (n)» opens them all in the same order; hidden when none. A payment or a weekly-time
+// change opens the enrollment, where it is paid or answered; a make-up to pick or a move to answer
+// opens the session.
+// R3 integration, the owner's six subject-name lines (a) (003:T135, FR-358 as amended): the package
+// is named «إجازة برواية …» on the ijazah track when it names an ijazah of the list, else by its track.
+import type { StudentHomeRow, StudentHomeRowKind } from '@ijazah/contracts';
+import { router } from 'expo-router';
+import { useState } from 'react';
+import { View } from 'react-native';
+
+import { IconTile, List, ListRow, Section, Sheet, Text } from '../../../../design/primitives';
+import type { IconName } from '../../../../design/primitives';
+import { tokens } from '../../../../design/tokens';
+import { type MessageKey, useT } from '../../../../i18n';
+import { NEEDS_YOU_ROWS } from '../../../../lib/display-counts';
+import { useFormatters } from '../../../../lib/formatters';
+import { usePartyName } from '../../../../lib/party';
+import { usePackageName } from '../../../shared/packages';
+import { ENROLLMENT_ROUTE } from '../../enrollments/api';
+import { STUDENT_PRE_SESSION_ROUTE } from '../../sessions/api';
+
+const KIND: Readonly<Record<StudentHomeRowKind, MessageKey>> = {
+  // R3 integration (Q-D1 (a)): a month's instalment.
+  pay_month: 'student.home.required.kind.pay_month',
+  pay_offer: 'student.home.required.kind.pay_offer',
+  pay_renewal: 'student.home.required.kind.pay_renewal',
+  pick_makeup: 'student.home.required.kind.pick_makeup',
+  answer_move: 'student.home.required.kind.answer_move',
+  answer_time_change: 'student.home.required.kind.answer_time_change',
+};
+
+const DUE: Readonly<Record<StudentHomeRowKind, MessageKey>> = {
+  pay_month: 'student.home.required.due.pay',
+  pay_offer: 'student.home.required.due.pay',
+  pay_renewal: 'student.home.required.due.pay',
+  pick_makeup: 'student.home.required.due.pick',
+  answer_move: 'student.home.required.due.answer',
+  answer_time_change: 'student.home.required.due.answer',
+};
+
+const ICON: Readonly<Record<StudentHomeRowKind, IconName>> = {
+  pay_month: 'credit-card',
+  pay_offer: 'credit-card',
+  pay_renewal: 'credit-card',
+  pick_makeup: 'calendar',
+  answer_move: 'calendar',
+  answer_time_change: 'refresh-cw',
+};
+
+/** Where a row is done: the session for a make-up or a move, else the enrollment. */
+function openRow(row: StudentHomeRow): void {
+  if (row.session !== undefined) {
+    router.push({ pathname: STUDENT_PRE_SESSION_ROUTE, params: { id: row.session.sessionId } });
+    return;
+  }
+  router.push({ pathname: ENROLLMENT_ROUTE, params: { id: row.enrollmentId } });
+}
+
+export function RequiredSection({
+  rows,
+  zone,
+}: {
+  readonly rows: readonly StudentHomeRow[];
+  /** The student's own zone. */
+  readonly zone: string;
+}) {
+  const t = useT();
+  const [all, setAll] = useState(false);
+  if (rows.length === 0) return null;
+  const more = rows.length > NEEDS_YOU_ROWS;
+  return (
+    <>
+      <Section
+        title={t('student.home.required.title')}
+        {...(more
+          ? {
+              action: {
+                label: t('student.home.required.all', { count: rows.length }),
+                onPress: () => setAll(true),
+              },
+            }
+          : {})}
+      >
+        <RequiredRows rows={rows.slice(0, NEEDS_YOU_ROWS)} zone={zone} />
+      </Section>
+      <Sheet open={all} onClose={() => setAll(false)} title={t('student.home.required.title')}>
+        <RequiredRows rows={rows} zone={zone} onOpen={() => setAll(false)} />
+      </Sheet>
+    </>
+  );
+}
+
+function RequiredRows({
+  rows,
+  zone,
+  onOpen,
+}: {
+  readonly rows: readonly StudentHomeRow[];
+  readonly zone: string;
+  readonly onOpen?: () => void;
+}) {
+  const t = useT();
+  const format = useFormatters();
+  const partyName = usePartyName();
+  const packageName = usePackageName();
+  const when = (instant: string) =>
+    t('common.format.dateTime', {
+      date: format.weekdayDate(instant, zone),
+      time: format.time(instant, zone),
+    });
+  return (
+    <List>
+      {rows.map((row) => {
+        const teacher = partyName(row.teacher, 'teacher');
+        const about =
+          row.session === undefined
+            ? t('student.home.required.package', {
+                track: packageName(row.summary),
+                teacher,
+              })
+            : t(
+                row.kind === 'pick_makeup'
+                  ? 'student.home.required.missed'
+                  : 'student.home.required.session',
+                { date: format.weekdayDate(row.session.startsAt, zone), teacher },
+              );
+        return (
+          <ListRow
+            key={`${row.kind}:${row.session?.sessionId ?? row.enrollmentId}`}
+            leading={
+              <IconTile icon={{ name: ICON[row.kind], size: 'sm' }} size="sm" tone="warning" />
+            }
+            label={
+              <View style={{ gap: tokens.space['1'], minWidth: 0 }}>
+                <Text weight="medium">{t(KIND[row.kind])}</Text>
+                <Text variant="caption" tone="muted">
+                  {about}
+                </Text>
+                <Text variant="caption" weight="medium" tone="warning">
+                  {t(DUE[row.kind], { when: when(row.dueAt) })}
+                </Text>
+              </View>
+            }
+            onPress={() => {
+              onOpen?.();
+              openRow(row);
+            }}
+          />
+        );
+      })}
+    </List>
+  );
+}

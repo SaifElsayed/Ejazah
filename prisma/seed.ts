@@ -111,7 +111,7 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   ['attendance_threshold_pct', 70],
   ['join_window_minutes', 10],
   ['minimum_connection_seconds', 60],
-  ['early_join_lead_minutes', 15],
+  ['early_join_lead_minutes', 2],
   ['dispute_window_hours', 72],
   ['slot_hold_ttl_minutes', 10],
   ['slot_hold_grace_minutes', 5],
@@ -128,7 +128,8 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   ['rate_limit_authentication_budget', { limit: 1000, window_seconds: 900 }],
   ['admin_lockout_attempts', 5],
   ['admin_lockout_minutes', 15],
-  ['makeup_choice_window_days', 7],
+  // 004:T091 (R3; Q3 (a)): was 7; a database already seeded keeps its value (ON CONFLICT DO NOTHING).
+  ['makeup_choice_window_days', 3],
   ['otp_code_ttl_minutes', 10],
   // 002:T203 (SRS §3.14, DEC-135, Q4 (a)): 3 on a new database (was 5); a database already seeded
   // keeps its row until an administrator changes it (F4).
@@ -278,6 +279,8 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   ['ijazah_book_again_enabled', 1],
   // T089 of specs/004-sessions (SRS §3.14, DEC-129): the chat's files, a top switch, on (150 → 151).
   ['chat_attachments_enabled', 1],
+  // R3 004:T094 (SRS §3.14, DEC-137): the chat's block, a top switch, on (157 → 158).
+  ['chat_block_enabled', 1],
   // T001 (Phase 3, specs/004-sessions/data-model.md §4).
   ['session_evaluation_delay_minutes', 2],
   ['rate_limit_chat_message', { limit: 30, window_seconds: 60 }],
@@ -355,10 +358,27 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   ['otp_resend_wait_seconds', 120],
   // 002:T203 (SRS §3.14, DEC-135, Q4 (a)): no new code for an address and purpose this long after
   // its code's last attempt.
-  ['otp_lockout_minutes', 15],
+  ['otp_lockout_minutes', 2],
   // 002:T206 (SRS §3.14, DEC-136, FR-AUTH-14): the days between a confirmed deletion and its erasure;
   // a sign-in before they end may cancel it.
   ['account_deletion_grace_days', 30],
+  // 002:T209 (SRS §3.14, DEC-131): the ijazahs a teacher may hold, at most; the add action hides at it.
+  ['teacher_ijazahs_max', 10],
+  // 004:T090 (R3; SRS §3.14, DEC-132): the move request's notice, earliest earlier time, weekly count
+  // and switch, on (157 → 161).
+  ['move_request_notice_hours', 12],
+  ['move_request_earliest_lead_hours', 24],
+  ['move_requests_per_week', 1],
+  ['move_request_enabled', 1],
+  // 003:T138 (R3): the postponement without consent, off.
+  ['postponement_enabled', 0],
+  // 004:T091 (R3): the placement at the package's end, off.
+  ['makeup_end_placement_enabled', 0],
+  // 004:T091 (R3, B4 (a)): the days read past the horizon while it is off.
+  ['makeup_past_horizon_days', 14],
+  // 004:T093 (R3 lane C; SRS DEC-144, §3.14): the room's timer warns 5 minutes before the scheduled end;
+  // a new key, so a seeded database gains it too (ON CONFLICT DO NOTHING).
+  ['room_end_warning_minutes', 5],
 ];
 
 const MFA_SECRET_COLUMN = 'admin_users.mfa_secret_encrypted';

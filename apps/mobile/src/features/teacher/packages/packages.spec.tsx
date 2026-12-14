@@ -88,12 +88,29 @@ const paused = {
   frozen: false,
 };
 
-const credential = (subject: typeof QURAN, status: string, suffix: string) => ({
+const HAFS = {
+  id: '01a1231c-0000-7000-8000-000000000210',
+  nameAr: 'حفص عن عاصم',
+  nameEn: 'Hafs from Asim',
+};
+const WARSH = {
+  id: '01a1231c-0000-7000-8000-000000000202',
+  nameAr: 'ورش عن نافع',
+  nameEn: "Warsh from Nafi'",
+};
+
+const credential = (
+  subject: typeof QURAN,
+  status: string,
+  suffix: string,
+  riwaya: { readonly listedRiwaya?: typeof HAFS; readonly riwaya?: string } = {},
+) => ({
   credentialId: `0193a6f0-0000-7000-8000-0000000000${suffix}`,
   subject,
   status,
   submittedAt: '2026-10-21T09:00:00.000Z',
   document: {},
+  ...riwaya,
 });
 
 const said = (direction: 'rtl' | 'ltr', key: MessageKey, values?: MessageValues) =>
@@ -107,17 +124,25 @@ const amountOf = (direction: 'rtl' | 'ltr', amount: number) =>
   formatPoundAmount(piasters(amount), direction === 'rtl' ? 'ar' : 'en');
 
 /** The short name the card's «⋯» and the sheet's title give a package. */
-const shortOf = (direction: 'rtl' | 'ltr', item: { readonly sessionCount: number }) =>
+// 003:T135 (FR-358 as amended; rule d): named by its track, «إجازة برواية …» with a listed riwaya.
+const trackName = (direction: 'rtl' | 'ltr', track: string) =>
+  said(direction, track === 'recitation' ? 'common.track.recitation' : 'common.track.ijazahTrack');
+const shortOf = (
+  direction: 'rtl' | 'ltr',
+  item: { readonly sessionCount: number; readonly track: string },
+) =>
   said(direction, 'common.format.packageShort', {
-    subject: named(direction, QURAN),
+    subject: trackName(direction, item.track),
     count: item.sessionCount,
   });
-const optionsName = (direction: 'rtl' | 'ltr', item: { readonly sessionCount: number }) =>
-  said(direction, 'teacher.packages.a11y.options', { package: shortOf(direction, item) });
+const optionsName = (
+  direction: 'rtl' | 'ltr',
+  item: { readonly sessionCount: number; readonly track: string },
+) => said(direction, 'teacher.packages.a11y.options', { package: shortOf(direction, item) });
 /** Opens the card's «⋯» (`at`: among the cards of the same name, in their order) and presses `key`. */
 async function pick(
   direction: 'rtl' | 'ltr',
-  item: { readonly sessionCount: number },
+  item: { readonly sessionCount: number; readonly track: string },
   key: MessageKey,
   at = 0,
 ) {
@@ -143,9 +168,11 @@ beforeEach(() => {
   mockApi.api.teacher.packages.create.mutate.mockResolvedValue(ijazahTrack);
   mockApi.api.teacher.packages.update.mutate.mockResolvedValue(ijazahTrack);
   mockApi.api.teacher.credentials.list.query.mockResolvedValue([
-    credential(QURAN, 'approved', 'c1'),
-    credential(TAJWEED, 'pending', 'c2'),
-    credential(QIRAAT, 'rejected', 'c3'),
+    credential(QURAN, 'approved', 'c1', { listedRiwaya: HAFS }),
+    credential(TAJWEED, 'pending', 'c2', { listedRiwaya: WARSH }),
+    credential(QIRAAT, 'rejected', 'c3', { listedRiwaya: WARSH }),
+    // An older approved ijazah the administration has not linked to the list: its riwaya as typed.
+    credential(QURAN, 'approved', 'c4', { riwaya: 'قالون' }),
   ]);
   mockNavigate.mockReset();
   mockParams = {};
@@ -154,6 +181,37 @@ beforeEach(() => {
 });
 
 describe('Packages', () => {
+  // 003:T135 (FR-358 as amended): a package naming an ijazah of the list is named «إجازة برواية …» on
+  // its card and in its «⋯»; one naming none is named by its track badge alone.
+  it('names a package by its riwaya on the card and in «⋯», never by its subject', async () => {
+    mockApi.api.teacher.packages.list.query.mockResolvedValue({
+      published: true,
+      packages: [
+        {
+          ...ijazahTrack,
+          ijazah: { credentialId: '0193a6f0-0000-7000-8000-0000000000c1', riwaya: HAFS },
+        },
+      ],
+    });
+    await inBothDirections(
+      withQueries(() => <Packages />),
+      async (_rendered, direction) => {
+        const name = said(direction, 'common.format.ijazahIn', {
+          riwaya: direction === 'rtl' ? HAFS.nameAr : HAFS.nameEn,
+        });
+        expect(await screen.findByText(name)).toBeTruthy();
+        expect(
+          screen.getByRole('button', {
+            name: said(direction, 'teacher.packages.a11y.options', {
+              package: said(direction, 'common.format.packageShort', { subject: name, count: 12 }),
+            }),
+          }),
+        ).toBeTruthy();
+        expect(screen.queryByText(named(direction, QURAN))).toBeNull();
+      },
+    );
+  });
+
   it('draws the active group and the paused group, each card its state line, its prices and «⋯», and no «غير منشورة» once published', async () => {
     await inBothDirections(
       withQueries(() => <Packages />),
@@ -164,7 +222,8 @@ describe('Packages', () => {
         expect(
           screen.getByText(said(direction, 'teacher.packages.pausedGroup', { count: 1 })),
         ).toBeTruthy();
-        expect(screen.getAllByText(named(direction, QURAN))).toHaveLength(3);
+        // 003:T135 (rule d): no card names the subject.
+        expect(screen.queryByText(named(direction, QURAN))).toBeNull();
         expect(
           screen.getAllByText(
             said(direction, 'common.format.packageLine', { count: 8, minutes: 45 }),
@@ -183,12 +242,10 @@ describe('Packages', () => {
           screen.getByText(said(direction, 'teacher.packages.enrollmentsLine', { count: 0 })),
         ).toBeTruthy();
         expect(screen.getAllByText(said(direction, 'teacher.packages.hiddenLine'))).toHaveLength(1);
-        expect(
-          screen.getAllByRole('button', { name: optionsName(direction, recitation) }),
-        ).toHaveLength(2);
-        expect(
-          screen.getByRole('button', { name: optionsName(direction, ijazahTrack) }),
-        ).toBeTruthy();
+        // 003:T135 (rule d): each package's «⋯» names its own track now.
+        for (const item of [recitation, ijazahTrack, paused]) {
+          expect(screen.getByRole('button', { name: optionsName(direction, item) })).toBeTruthy();
+        }
         expect(
           screen.queryByRole('button', { name: said(direction, 'common.action.edit') }),
         ).toBeNull();
@@ -221,7 +278,8 @@ describe('Packages', () => {
           screen.getByRole('button', { name: said(direction, 'common.a11y.close') }),
         );
         await fireEvent.press(
-          screen.getAllByRole('button', { name: optionsName(direction, paused) })[1]!,
+          // 003:T135 (rule d): its name is its own now, no longer shared with the recitation package.
+          screen.getAllByRole('button', { name: optionsName(direction, paused) })[0]!,
         );
         expect(
           screen.getAllByRole('menuitem').map((item) => item.props.accessibilityLabel as string),
@@ -327,7 +385,7 @@ describe('Packages', () => {
 
   it('activates a paused package in place and reads the list again', async () => {
     await renderIn('rtl', withQueries(() => <Packages />)());
-    await pick('rtl', paused, 'teacher.packages.activate', 1);
+    await pick('rtl', paused, 'teacher.packages.activate'); // 003:T135 (rule d): a name of its own.
     await waitFor(() =>
       expect(mockApi.api.teacher.packages.update.mutate).toHaveBeenCalledWith({
         packageId: paused.id,
@@ -345,10 +403,7 @@ describe('Packages', () => {
         expect(
           await screen.findByText(
             said(direction, 'teacher.packages.deactivateSheet.title', {
-              package: said(direction, 'common.format.packageShort', {
-                subject: named(direction, QURAN),
-                count: 8,
-              }),
+              package: shortOf(direction, recitation),
             }),
           ),
         ).toBeTruthy();
@@ -440,13 +495,16 @@ describe('Packages', () => {
   });
 });
 
-describe('PackageEditor and PackageSubjectPicker', () => {
+describe('PackageEditor', () => {
   const save = (direction: 'rtl' | 'ltr' = 'rtl') =>
     screen.getByRole('button', { name: said(direction, 'teacher.packages.editor.save') });
   const typeIn = async (direction: 'rtl' | 'ltr', label: MessageKey, text: string) =>
     fireEvent.changeText(screen.getByLabelText(said(direction, label)), text);
 
-  it('offers the approved subjects only, with the entry to add a subject', async () => {
+  // 003:T135 (FR-311 as amended; frame «باقة جديدة»): no subject; «المسار», and on the ijazah track
+  // «الرواية» offering the teacher's approved ijazahs only (Q5 (a), F2), an older unlinked one by its
+  // riwaya as typed; a recitation package names none.
+  it('asks no subject: on the ijazah track «الرواية» offers the approved ijazahs only', async () => {
     mockParams = { id: 'new' };
     await inBothDirections(
       withQueries(() => <PackageEditor />),
@@ -454,38 +512,40 @@ describe('PackageEditor and PackageSubjectPicker', () => {
         expect(
           await screen.findByText(said(direction, 'teacher.packages.editor.newTitle')),
         ).toBeTruthy();
+        expect(screen.queryByText(said(direction, 'teacher.packages.editor.subject'))).toBeNull();
+        expect(screen.queryByText(said(direction, 'teacher.packages.editor.ijazah'))).toBeNull();
         await fireEvent.press(
-          screen.getByRole('button', { name: said(direction, 'teacher.packages.editor.subject') }),
+          screen.getByRole('radio', { name: said(direction, 'common.track.ijazahTrack') }),
+        );
+        await fireEvent.press(
+          await screen.findByRole('button', {
+            name: said(direction, 'teacher.packages.editor.ijazah'),
+          }),
         );
         expect(
-          await screen.findByText(said(direction, 'teacher.packages.editor.subjectPicker.title')),
+          await screen.findByText(
+            said(direction, 'common.format.ijazahIn', {
+              riwaya: direction === 'rtl' ? HAFS.nameAr : HAFS.nameEn,
+            }),
+          ),
         ).toBeTruthy();
-        expect(await screen.findByText(named(direction, QURAN))).toBeTruthy();
-        expect(screen.queryByText(named(direction, TAJWEED))).toBeNull();
-        expect(screen.queryByText(named(direction, QIRAAT))).toBeNull();
         expect(
-          screen.getByText(said(direction, 'teacher.packages.editor.subjectPicker.addAnother')),
+          screen.getByText(said(direction, 'common.format.ijazahIn', { riwaya: 'قالون' })),
         ).toBeTruthy();
+        expect(
+          screen.queryByText(new RegExp(direction === 'rtl' ? WARSH.nameAr : 'Warsh')),
+        ).toBeNull();
+        expect(screen.queryByText(named(direction, QURAN))).toBeNull();
       },
     );
-    await renderIn('rtl', withQueries(() => <PackageEditor />)());
-    await fireEvent.press(
-      await screen.findByRole('button', { name: ar('teacher.packages.editor.subject') }),
-    );
-    await fireEvent.press(
-      await screen.findByRole('button', { name: ar('common.action.addSubject') }),
-    );
-    expect(mockNavigate).toHaveBeenCalledWith('/(teacher)/credentials/add');
   });
 
-  it('creates a package: 30, 45 or 60, the price typed in pounds and sent in piasters, with its key', async () => {
+  it('creates an ijazah-track package naming the chosen ijazah, and no subject, with its key', async () => {
     mockParams = { id: 'new' };
     await renderIn('rtl', withQueries(() => <PackageEditor />)());
     await fireEvent.press(
-      await screen.findByRole('button', { name: ar('teacher.packages.editor.subject') }),
+      await screen.findByRole('radio', { name: ar('common.track.ijazahTrack') }),
     );
-    await fireEvent.press(await screen.findByText(QURAN.nameAr));
-    await fireEvent.press(screen.getByRole('button', { name: ar('common.action.done') }));
     for (const minutes of [30, 45, 60]) {
       expect(
         screen.getByRole('radio', {
@@ -493,7 +553,6 @@ describe('PackageEditor and PackageSubjectPicker', () => {
         }),
       ).toBeTruthy();
     }
-    await fireEvent.press(screen.getByRole('radio', { name: ar('common.track.ijazahTrack') }));
     await fireEvent.press(
       screen.getByRole('radio', {
         name: ar('teacher.packages.editor.durationOption', { minutes: 60 }),
@@ -506,11 +565,20 @@ describe('PackageEditor and PackageSubjectPicker', () => {
         ar('teacher.packages.editor.perSessionHint', { amount: amountOf('rtl', 15_006) }),
       ),
     ).toBeTruthy();
+    // No ijazah chosen yet: the save waits for one.
+    expect(save().props.accessibilityState).toMatchObject({ disabled: true });
+    await fireEvent.press(
+      screen.getByRole('button', { name: ar('teacher.packages.editor.ijazah') }),
+    );
+    await fireEvent.press(
+      await screen.findByText(ar('common.format.ijazahIn', { riwaya: HAFS.nameAr })),
+    );
+    await fireEvent.press(screen.getByRole('button', { name: ar('common.action.done') }));
     await fireEvent.press(save());
     await waitFor(() =>
       expect(mockApi.api.teacher.packages.create.mutate).toHaveBeenCalledWith({
-        subjectId: QURAN.id,
         track: 'ijazah_track',
+        credentialId: '0193a6f0-0000-7000-8000-0000000000c1',
         sessionCount: 8,
         sessionDurationMinutes: 60,
         price_piasters: 120_050,
@@ -519,6 +587,24 @@ describe('PackageEditor and PackageSubjectPicker', () => {
       }),
     );
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('back'));
+  });
+
+  it('creates a recitation package naming no ijazah and no subject', async () => {
+    mockParams = { id: 'new' };
+    await renderIn('rtl', withQueries(() => <PackageEditor />)());
+    await typeIn('rtl', 'teacher.packages.editor.sessionCount', '8');
+    await typeIn('rtl', 'teacher.packages.editor.totalPrice', '1200');
+    await fireEvent.press(save());
+    await waitFor(() =>
+      expect(mockApi.api.teacher.packages.create.mutate).toHaveBeenCalledWith({
+        track: 'recitation',
+        sessionCount: 8,
+        sessionDurationMinutes: 30,
+        price_piasters: 120_000,
+        isActive: true,
+        idempotencyKey: 'package-key-0193a6f0-1',
+      }),
+    );
   });
 
   it('shows the teacher’s share of the price as it is typed, rounded up, at the rate the platform answers (003:T104, Q-A3 (a))', async () => {
@@ -609,11 +695,6 @@ describe('PackageEditor and PackageSubjectPicker', () => {
   it('cannot send 53 sessions or a price of zero', async () => {
     mockParams = { id: 'new' };
     await renderIn('rtl', withQueries(() => <PackageEditor />)());
-    await fireEvent.press(
-      await screen.findByRole('button', { name: ar('teacher.packages.editor.subject') }),
-    );
-    await fireEvent.press(await screen.findByText(QURAN.nameAr));
-    await fireEvent.press(screen.getByRole('button', { name: ar('common.action.done') }));
     await typeIn('rtl', 'teacher.packages.editor.sessionCount', '53');
     await typeIn('rtl', 'teacher.packages.editor.totalPrice', '1200');
     expect(
@@ -695,22 +776,29 @@ describe('PackageEditor and PackageSubjectPicker', () => {
     );
   });
 
-  it('says plainly that the subject is not approved, stays, and resends with the same key', async () => {
+  // 003:T135 (rule d over the subject's refusal): an ijazah that is no longer the teacher's approved
+  // one is said on «الرواية»; the save stays and resends under the same key.
+  it('says plainly that the ijazah is not approved, stays, and resends with the same key', async () => {
     mockParams = { id: 'new' };
     mockApi.api.teacher.packages.create.mutate.mockRejectedValueOnce(
-      apiError('SUBJECT_NOT_APPROVED'),
+      apiError('CONFLICT', [{ path: 'credentialId', code: 'ijazah_not_approved' }]),
     );
     await renderIn('rtl', withQueries(() => <PackageEditor />)());
     await fireEvent.press(
-      await screen.findByRole('button', { name: ar('teacher.packages.editor.subject') }),
+      await screen.findByRole('radio', { name: ar('common.track.ijazahTrack') }),
     );
-    await fireEvent.press(await screen.findByText(QURAN.nameAr));
+    await fireEvent.press(
+      screen.getByRole('button', { name: ar('teacher.packages.editor.ijazah') }),
+    );
+    await fireEvent.press(
+      await screen.findByText(ar('common.format.ijazahIn', { riwaya: HAFS.nameAr })),
+    );
     await fireEvent.press(screen.getByRole('button', { name: ar('common.action.done') }));
     await typeIn('rtl', 'teacher.packages.editor.sessionCount', '8');
     await typeIn('rtl', 'teacher.packages.editor.totalPrice', '1200');
     await fireEvent.press(save());
     expect(
-      await screen.findByText(ar('teacher.packages.editor.error.subjectNotApproved')),
+      await screen.findByText(ar('teacher.packages.editor.error.ijazahNotApproved')),
     ).toBeTruthy();
     expect(mockNavigate).not.toHaveBeenCalledWith('back');
     await fireEvent.press(save());
@@ -721,6 +809,72 @@ describe('PackageEditor and PackageSubjectPicker', () => {
       ([input]) => (input as { idempotencyKey: string }).idempotencyKey,
     );
     expect(new Set(keys).size).toBe(1);
+  });
+
+  it('shows an ijazah-track package’s ijazah fixed on editing', async () => {
+    mockParams = { id: ijazahTrack.id };
+    mockApi.api.teacher.packages.list.query.mockResolvedValue({
+      published: true,
+      packages: [
+        recitation,
+        {
+          ...ijazahTrack,
+          ijazah: { credentialId: '0193a6f0-0000-7000-8000-0000000000c1', riwaya: HAFS },
+        },
+      ],
+    });
+    await inBothDirections(
+      withQueries(() => <PackageEditor />),
+      async (_rendered, direction) => {
+        expect(
+          await screen.findByText(
+            said(direction, 'common.format.ijazahIn', {
+              riwaya: direction === 'rtl' ? HAFS.nameAr : HAFS.nameEn,
+            }),
+          ),
+        ).toBeTruthy();
+        expect(
+          screen.queryByRole('button', { name: said(direction, 'teacher.packages.editor.ijazah') }),
+        ).toBeNull();
+      },
+    );
+  });
+
+  // PR #174 r1 C1: an ijazah-track package that names an ijazah never turns onto مسار الحفظ (the
+  // server refuses it, `catalog/packages.service.ts`), so its track is shown fixed, as a recitation
+  // package's is, and its own track is the one sent.
+  it('shows the track fixed on an ijazah-track package that names an ijazah, and sends its own track', async () => {
+    mockParams = { id: ijazahTrack.id };
+    mockApi.api.teacher.packages.list.query.mockResolvedValue({
+      published: true,
+      packages: [
+        recitation,
+        {
+          ...ijazahTrack,
+          ijazah: { credentialId: '0193a6f0-0000-7000-8000-0000000000c1', riwaya: HAFS },
+        },
+      ],
+    });
+    await inBothDirections(
+      withQueries(() => <PackageEditor />),
+      async (_rendered, direction) => {
+        expect(
+          await screen.findByText(said(direction, 'common.track.ijazahTrack')),
+        ).toBeTruthy();
+        expect(
+          screen.queryByRole('radio', { name: said(direction, 'common.track.recitation') }),
+        ).toBeNull();
+      },
+    );
+    await renderIn('rtl', withQueries(() => <PackageEditor />)());
+    await screen.findByDisplayValue('2160');
+    await typeIn('rtl', 'teacher.packages.editor.totalPrice', '1500');
+    await fireEvent.press(save());
+    await waitFor(() =>
+      expect(mockApi.api.teacher.packages.update.mutate).toHaveBeenCalledWith(
+        expect.objectContaining({ packageId: ijazahTrack.id, track: 'ijazah_track' }),
+      ),
+    );
   });
 
   it('says plainly that an enrollment has frozen the package, reads it again, and draws the package’s own track and length, not the unsent choice', async () => {

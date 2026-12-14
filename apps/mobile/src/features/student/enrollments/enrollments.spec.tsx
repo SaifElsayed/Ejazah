@@ -48,7 +48,6 @@ import {
   enrollmentQueryKey,
 } from './api';
 import { checkoutStatusQueryKey } from '../checkout/outcome-api';
-import { Main } from '../home';
 import { EnrollmentDetail, Enrollments, EnrollmentsEnded } from './index';
 import { EnrollmentSessions } from './screens/EnrollmentDetail';
 
@@ -75,6 +74,11 @@ const ENROLLMENT_ID = '0193a6f0-0000-7000-8000-0000000000e1';
 const SECOND_ENROLLMENT_ID = '0193a6f0-0000-7000-8000-0000000000e2';
 const ENDED_ID = '0193a6f0-0000-7000-8000-0000000000e3';
 const TEACHER_ID = '0193a6f0-0000-7000-8000-0000000000d1';
+const HAFS = {
+  id: '01a1231c-0000-7000-8000-000000000210',
+  nameAr: 'حفص عن عاصم',
+  nameEn: 'Hafs from Asim',
+};
 const QURAN = { id: '0193a6f0-0000-7000-8000-0000000000a1', nameAr: 'حفظ القرآن', nameEn: 'Quran' };
 const TEACHER = 'الشيخ أحمد المصري';
 const REFERENCE = 'IJZ-7Q4K2M';
@@ -132,6 +136,8 @@ const terms: StudentEnrollmentItem['summary'] = {
   track: 'ijazah_track',
   sessionCount: 8,
   sessionDurationMinutes: 45,
+  // 003:T135 (FR-358 as amended): the riwaya of the approved ijazah the package names.
+  riwaya: HAFS,
 };
 
 /** Two sessions held, the third next. */
@@ -213,6 +219,11 @@ const said = (direction: Direction, key: MessageKey, values?: MessageValues) =>
   translate(localeOf(direction), key, values);
 const ar = (key: MessageKey, values?: MessageValues) => translate('ar', key, values);
 const named = (direction: Direction) => (direction === 'rtl' ? QURAN.nameAr : QURAN.nameEn);
+/** 003:T135 (rule d): the line names the riwaya, never the subject. */
+const ijazahIn = (direction: Direction) =>
+  said(direction, 'common.format.ijazahIn', {
+    riwaya: direction === 'rtl' ? HAFS.nameAr : HAFS.nameEn,
+  });
 /** A `RATE_LIMITED` refusal, with the seconds until its window ends (T065 of specs/004-sessions). */
 const rateLimited = (seconds: string) =>
   apiError('RATE_LIMITED', [{ path: 'retryAfterSeconds', code: seconds }]);
@@ -276,7 +287,7 @@ describe('Enrollments', () => {
       expect(
         screen.getByText(
           said(direction, 'common.format.packageFull', {
-            subject: named(direction),
+            subject: ijazahIn(direction),
             count: 8,
             minutes: 45,
           }),
@@ -736,10 +747,10 @@ describe('EnrollmentDetail', () => {
 // The owner's decision of 2026-11-04 (reading 6 of B31's report refused): a pending enrollment
 // whose last order the server reports failed or expired is not Confirming. It says «بانتظار الدفع»,
 // runs no schedule and never says FR-384's message; one whose order is not read since the screen
-// opened claims nothing. On the tab, the home and the detail alike.
+// opened claims nothing. On the tab and the detail alike. (003:T137, R3, rule d: the home no longer
+// shows a pending enrollment nor polls Confirming; its own spec, `student/home/home.spec.tsx`, holds it.)
 describe.each<[string, () => ReactElement]>([
   ['Enrollments', () => <Enrollments />],
-  ['Main', () => <Main />],
   ['EnrollmentDetail', () => <EnrollmentDetail />],
 ])('%s: a pending enrollment’s last order', (_name, ui) => {
   const answer = (item: StudentEnrollmentItem) => {

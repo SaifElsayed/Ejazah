@@ -855,10 +855,15 @@ describe('ERD §15 rule 45: one pending cancellation request per session, answer
     });
   });
 
+  // 004:T090 (R3): the new time's four columns together (20261214120000_move_request_time), and an
+  // administrator's withdrawal and return each with its reason (20261214150000_move_request_admin).
   it('holds its checks and its partial unique by name', async () => {
     expect(await constraintsOf('cancellation_requests', 'c')).toEqual([
       'cancellation_requests_reason_check',
+      'cancellation_requests_requested_time_check',
       'cancellation_requests_responded_at_check',
+      'cancellation_requests_returned_check',
+      'cancellation_requests_withdrawn_check',
     ]);
     expect(await indexDefinition('cancellation_requests_one_pending_key')).toBe(
       "CREATE UNIQUE INDEX cancellation_requests_one_pending_key ON public.cancellation_requests USING btree (session_id) WHERE (status = 'pending'::cancellation_request_status)",

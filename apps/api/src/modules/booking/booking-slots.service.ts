@@ -347,7 +347,13 @@ export function createBookingServices({
 }): BookingServices {
   const transactions = transactionsOver(database);
   return {
-    ...createEnrollmentListServices({ database, settings, ijazahRequests }),
+    // R3 integration (003:T137, Q-D1 (a)): the home's month to pay reads `programme.get`'s payments.
+    ...createEnrollmentListServices({
+      database,
+      settings,
+      ijazahRequests,
+      ...(programmeReads === undefined ? {} : { programmeReads }),
+    }),
     slots: async (student, input) => {
       const leadHours = await settings.read(FIRST_SESSION_LEAD_SETTING, firstSessionLeadHours);
       const clock: DiscoveryClock = {

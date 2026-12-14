@@ -4,6 +4,9 @@
 // what was replaced (`teacher.application.resubmit`), which returns the application to the queue,
 // and opens its status. T098: «حذف الحساب» at the foot, as on the status. T162: the application
 // keeps its first note (T155), so each asked ijazah's own reason sits under its field.
+// R3 integration, the owner's «Approve all six» item 5 (002:T209, FR-153 as amended): an asked ijazah
+// is named by its riwaya, «رفع إجازة برواية …» (the listed one, else the transcribed one of an old
+// row); the subject only on an old row with neither.
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -22,11 +25,11 @@ import {
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
-import { useSubjectName } from '../../../../lib/subjects';
-import { PdfField, type UploadedPdf } from '../../../shared/documents';
+import { IdentityDocumentField, PdfField, type UploadedPdf } from '../../../shared/documents';
 import { StackScreen } from '../../../shared/screen';
 import { NotLoaded } from '../../../shared/states';
 import { useCredentials } from '../../credentials/api';
+import { useIjazahName } from '../../credentials/ijazahs';
 import { useApplicationActions, useApplicationStatus } from '../api';
 import { DeleteAccountAction, useApplicationDate } from './ApplicationStatus';
 
@@ -34,7 +37,7 @@ export function ApplicationMoreInfo() {
   const t = useT();
   const application = useApplicationStatus();
   const credentials = useCredentials();
-  const nameOf = useSubjectName();
+  const nameOf = useIjazahName();
   const dated = useApplicationDate();
   const actions = useApplicationActions();
   const [identity, setIdentity] = useState<UploadedPdf | undefined>(undefined);
@@ -42,6 +45,10 @@ export function ApplicationMoreInfo() {
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<ErrorMessage | null>(null);
 
+  const uploadLabel = ({ name, byRiwaya }: { name: string; byRiwaya: boolean }) =>
+    byRiwaya
+      ? t('teacher.application.moreInfo.uploadIjazah', { riwaya: name })
+      : t('teacher.application.ijazahs.upload', { subject: name });
   const asked = (credentials.data ?? []).filter(({ status }) => status === 'needs_document');
   const ready =
     asked.length > 0
@@ -126,9 +133,7 @@ export function ApplicationMoreInfo() {
                   <PdfField
                     kind="credential"
                     file={replaced[credential.credentialId]}
-                    label={t('teacher.application.ijazahs.upload', {
-                      subject: nameOf(credential.subject),
-                    })}
+                    label={uploadLabel(nameOf(credential))}
                     hint={t('common.file.pdfOnly')}
                     replaceOnly
                     onChange={(file) => {
@@ -140,11 +145,13 @@ export function ApplicationMoreInfo() {
                   {credential.note === undefined ? null : <Text>{credential.note}</Text>}
                 </View>
               ))}
-              <PdfField
-                kind="identity"
+              {/* PR #174 r1 C2 (002:T209): the one upload «وثيقة هويتك» with its note, as applying. */}
+              <IdentityDocumentField
                 file={identity}
-                label={t('teacher.application.documents.identityTitle')}
-                hint={t('teacher.application.documents.identityHint')}
+                title={t('teacher.application.documents.identityTitle')}
+                label={t('teacher.application.documents.identityUpload')}
+                hint={t('teacher.application.documents.identityPdf')}
+                note={t('teacher.application.documents.identityNote')}
                 onChange={setIdentity}
               />
             </View>

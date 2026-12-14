@@ -120,6 +120,8 @@ model Enrollment {
   sessions      Session[]
   payments      Payment[]
   chatMessages  ChatMessage[]
+  // R3 004:T094: the chat's blocks, a back-relation only.
+  chatBlocks    ChatBlock[]
   ijazahs       Ijazah[]
   // Phase 4 (T001 of specs/005-certification): certification's requests and moderation's reports,
   // back-relations only.

@@ -1,19 +1,32 @@
-// T041 of specs/004-sessions (FR-456, FR-458, FR-494, FR-495; US3 acceptance 1 to 3): the session's
-// cancellation panel, the same for both roles, in Arabic and English. The request control on a
-// scheduled session before its start, a free-text reason (nothing sent while it is blank), the
-// request keyed; a pending request with its reason and its expiry at the start in the session's
-// zone and the viewer's; the counterparty's accept and decline; a pending request shown expired by
-// the phone's clock (T065); an answered request's answer; the refusals in plain words, a
-// `RATE_LIMITED` one as «طلبات كثيرة…» (T065's `genericErrorKey`).
-import type { MeOutput, SessionsGetOutput } from '@ijazah/contracts';
+// T041 of specs/004-sessions (FR-456, FR-458, FR-494, FR-495; US3 acceptance 1 to 3), as 004:T090
+// makes it the move request (SRS DEC-132; FR-456 to FR-459, FR-495 as amended, FR-515): the session's
+// panel, the same for both roles but for who names a time, in Arabic and English. The student's sheet
+// «طلب نقل حلقة واحدة» lists `sessions.cancellation.moveOptions`' free times, shows «القديم» and
+// «الجديد» once one is picked, and sends it keyed (one key per opening and per pick, kept for the
+// retry); the teacher's sends no time. The sheet's line carries the notice and the weekly count the
+// server answers. With no free time the action is disabled with «لا توجد مواعيد تعويض متاحة الآن»; the
+// switch off hides it (a request already sent still shows). A pending request: the requester's own
+// words naming the other party by the viewer's own gender (Q2 (أ)); the counterparty's «طلب نقل حلقة
+// من {name}» with the old and new times, «ردّ قبل …», and «قبول ونقل الحلقة» (the student picks the
+// time when accepting the teacher's request). A pending request shown expired by the phone's clock
+// (T065); an answered one's words; the refusals in plain words (the causes `no_makeup_time`,
+// `weekly_limit`, `feature_off`, `SLOT_NOT_OFFERED`), a `RATE_LIMITED` one as «طلبات كثيرة…».
+import type {
+  MakeupOption,
+  MeOutput,
+  PublicConfig,
+  SessionsCancellationMoveOptionsOutput,
+  SessionsGetOutput,
+} from '@ijazah/contracts';
+import { MOVE_REQUEST_NO_REASON_TEXT } from '@ijazah/contracts';
 import { cityOf } from '@ijazah/time/cities';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, screen } from '@testing-library/react-native';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 
-import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
-import { type MessageKey, translate } from '../../../i18n';
+import { inBothDirections, renderIn, unmarked } from '../../../design/primitives/__tests__/harness';
+import { type MessageKey, type MessageValues, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
 import { formatTime, formatWeekdayDate } from '../../../lib/formatters';
@@ -23,33 +36,82 @@ import { sessionQueryKey } from '../room/api';
 import { CancellationPanel } from './index';
 
 const REQUEST_ID = '0193a6f0-0000-7000-8000-0000000000a1';
-/** An hour before the session's start (16:00 UTC). */
-const NOW = '2026-11-11T15:00:00.000Z';
+/** A day before the session's start (Wed 2026-11-11 16:00 UTC). */
+const NOW = '2026-11-10T15:00:00.000Z';
 const STARTS = '2026-11-11T16:00:00.000Z';
+/** The lapse: 12 hours before the earlier of the two times. */
+const LAPSE = '2026-11-11T04:00:00.000Z';
 
 type Cancellation = NonNullable<SessionsGetOutput['cancellation']>;
+type Viewer = 'student' | 'teacher';
+
+const option = (of: Partial<MakeupOption> & Pick<MakeupOption, 'startsAt'>): MakeupOption => ({
+  makeupTimeId: '0193a6f0-0000-7000-8000-0000000007b1',
+  localDate: of.startsAt.slice(0, 10),
+  startTimeLocal: '20:00',
+  timezone: CAIRO,
+  durationMinutes: 45,
+  state: 'free',
+  ...of,
+});
+
+/** Two free occurrences of the teacher's make-up times and a taken one, in the order answered. */
+const FREE = option({ startsAt: '2026-11-12T18:00:00.000Z' });
+const TAKEN = option({
+  makeupTimeId: '0193a6f0-0000-7000-8000-0000000007b2',
+  startTimeLocal: '16:00',
+  startsAt: '2026-11-14T14:00:00.000Z',
+  state: 'taken',
+});
+const LATER = option({ startsAt: '2026-11-19T18:00:00.000Z' });
+
+const moveOptions = (
+  of: Partial<SessionsCancellationMoveOptionsOutput> = {},
+): SessionsCancellationMoveOptionsOutput => ({
+  available: true,
+  options: [FREE, TAKEN, LATER],
+  noticeHours: 12,
+  perWeek: 1,
+  ...of,
+});
 
 function pending(of: Partial<Cancellation> = {}): Cancellation {
   return {
     requestId: REQUEST_ID,
     requestedByMe: false,
-    reason: 'سفر طارئ',
+    reason: MOVE_REQUEST_NO_REASON_TEXT,
     status: 'pending',
-    expiresAt: STARTS,
+    expiresAt: LAPSE,
     ...of,
   };
 }
 
+/** The new time the student's request names. */
+const REQUESTED: NonNullable<Cancellation['requested']> = {
+  localDate: '2026-11-12',
+  startTimeLocal: '20:00',
+  timezone: CAIRO,
+  startsAt: FREE.startsAt,
+};
+
 const mockGet = jest.fn<(input: unknown) => Promise<SessionsGetOutput>>();
 const mockRequest = jest.fn<(input: unknown) => Promise<unknown>>();
 const mockAnswer = jest.fn<(input: unknown) => Promise<unknown>>();
+const mockMoveOptions =
+  jest.fn<(input: unknown) => Promise<SessionsCancellationMoveOptionsOutput>>();
+const mockPublicConfig = jest.fn<() => Promise<PublicConfig>>();
 jest.mock('../../../lib/api', () => ({
   useApi: () => ({
     client: {
+      publicConfig: mockPublicConfig,
       api: {
         sessions: {
           get: { query: mockGet },
-          cancellation: { request: { mutate: mockRequest }, answer: { mutate: mockAnswer } },
+          cancellation: {
+            request: { mutate: mockRequest },
+            answer: { mutate: mockAnswer },
+            moveOptions: { query: mockMoveOptions },
+          },
         },
       },
     },
@@ -60,8 +122,10 @@ let mockKey = 0;
 jest.mock('expo-crypto', () => ({ randomUUID: () => `cancel-key-${String(++mockKey)}` }));
 
 const localeOf = (direction: Direction) => (direction === 'rtl' ? 'ar' : 'en');
-const said = (direction: Direction, key: MessageKey, values?: Record<string, string | number>) =>
+const said = (direction: Direction, key: MessageKey, values?: MessageValues) =>
   translate(localeOf(direction), key, values);
+/** The Arabic words of `key`, without the direction marks `translate` writes (T109). */
+const arabic = (key: MessageKey, values?: MessageValues) => unmarked(translate('ar', key, values));
 const lineIn = (direction: Direction, instant: string, zone: string) =>
   said(direction, 'session.pre.timeIn', {
     date: formatWeekdayDate(instant, zone, localeOf(direction)),
@@ -72,15 +136,20 @@ const button = (direction: Direction, key: MessageKey) =>
   screen.getByRole('button', { name: said(direction, key) });
 const absentButton = (direction: Direction, key: MessageKey) =>
   screen.queryByRole('button', { name: said(direction, key) });
+const isDisabled = (node: { props: { accessibilityState?: { disabled?: boolean } } }) =>
+  node.props.accessibilityState?.disabled === true;
 
-const me = { userId: '0193a6f0-0000-7000-8000-000000000002', timezone: DUBAI } as MeOutput;
+const meOf = (gender: 'male' | 'female'): MeOutput =>
+  ({ userId: '0193a6f0-0000-7000-8000-000000000002', timezone: DUBAI, gender }) as MeOutput;
 
 let queries: QueryClient;
-const ui = (): ReactElement => (
-  <QueryClientProvider client={queries}>
-    <CancellationPanel sessionId={SESSION_ID} />
-  </QueryClientProvider>
-);
+const ui =
+  (viewer: Viewer): (() => ReactElement) =>
+  () => (
+    <QueryClientProvider client={queries}>
+      <CancellationPanel sessionId={SESSION_ID} viewer={viewer} />
+    </QueryClientProvider>
+  );
 
 /** The panel over `read`, as `sessions.get` answers it. */
 function answering(read: SessionsGetOutput): void {
@@ -93,9 +162,13 @@ beforeEach(() => {
   mockGet.mockReset();
   mockRequest.mockReset();
   mockAnswer.mockReset();
+  mockMoveOptions.mockReset();
+  mockMoveOptions.mockResolvedValue(moveOptions());
+  mockPublicConfig.mockReset();
+  mockPublicConfig.mockResolvedValue({} as PublicConfig);
   mockKey = 0;
   queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  queries.setQueryData(ME_QUERY_KEY, me);
+  queries.setQueryData(ME_QUERY_KEY, meOf('male'));
 });
 
 afterEach(async () => {
@@ -104,83 +177,207 @@ afterEach(async () => {
   jest.useRealTimers();
 });
 
-async function openForm(direction: Direction): Promise<void> {
+async function openSheet(direction: Direction): Promise<void> {
+  await waitFor(() =>
+    expect(isDisabled(button(direction, 'session.cancellation.request'))).toBe(false),
+  );
   await fireEvent.press(button(direction, 'session.cancellation.request'));
 }
 
-async function typeReason(direction: Direction, text: string): Promise<void> {
-  await fireEvent.changeText(
-    screen.getByLabelText(said(direction, 'session.cancellation.form.reason')),
-    text,
+async function pick(direction: Direction, picked: MakeupOption): Promise<void> {
+  await fireEvent.press(
+    (await screen.findAllByText(lineIn(direction, picked.startsAt, CAIRO)))[0]!,
   );
 }
 
-describe('CancellationPanel: the request (T041, FR-456)', () => {
-  it('asks to cancel a scheduled session before its start, with the reason the party wrote', async () => {
-    answering(session());
-    mockRequest.mockResolvedValue({ requestId: REQUEST_ID, status: 'pending', expiresAt: STARTS });
-    await inBothDirections(ui, async (_rendered, direction) => {
-      await openForm(direction);
-      expect(screen.getByText(said(direction, 'session.cancellation.form.hint'))).toBeTruthy();
-      await typeReason(direction, '  سفر طارئ  ');
-      await act(async () => {
-        await fireEvent.press(button(direction, 'session.cancellation.form.send'));
-      });
-    });
-    expect(mockRequest).toHaveBeenCalledWith({
-      sessionId: SESSION_ID,
-      reason: 'سفر طارئ',
-      idempotencyKey: 'cancel-key-1',
-    });
-    expect(mockRequest).toHaveBeenCalledTimes(2);
+async function send(direction: Direction): Promise<void> {
+  await act(async () => {
+    await fireEvent.press(button(direction, 'session.cancellation.form.send'));
   });
+}
 
-  it('sends nothing while the reason is blank', async () => {
+describe('CancellationPanel: the student’s move request (T090, FR-456, FR-515)', () => {
+  it('opens «طلب نقل حلقة واحدة» with the free times, the line’s numbers, and the old and new times once one is picked', async () => {
     answering(session());
-    await inBothDirections(ui, async (_rendered, direction) => {
-      await openForm(direction);
-      const send = button(direction, 'session.cancellation.form.send');
-      expect(send.props.accessibilityState?.disabled).toBe(true);
-      await typeReason(direction, '   ');
+    await inBothDirections(ui('student'), async (_rendered, direction) => {
+      await openSheet(direction);
       expect(
-        button(direction, 'session.cancellation.form.send').props.accessibilityState?.disabled,
-      ).toBe(true);
-      await fireEvent.press(button(direction, 'session.cancellation.form.send'));
+        screen.getByText(
+          said(direction, 'session.cancellation.sheet.ifTeacherAgrees', { gender: 'male' }),
+        ),
+      ).toBeTruthy();
+      expect(
+        screen.getByText(
+          said(direction, 'session.cancellation.sheet.rules', { hours: 12, perWeek: 1 }),
+        ),
+      ).toBeTruthy();
+      expect(screen.getAllByRole('radio')).toHaveLength(3);
+      expect(isDisabled(screen.getAllByRole('radio')[1]!)).toBe(true);
+      expect(screen.queryByText(said(direction, 'session.cancellation.new'))).toBeNull();
+      expect(isDisabled(button(direction, 'session.cancellation.form.send'))).toBe(true);
+      await pick(direction, FREE);
+      expect(screen.getByText(said(direction, 'session.cancellation.old'))).toBeTruthy();
+      expect(screen.getByText(said(direction, 'session.cancellation.new'))).toBeTruthy();
+      expect(screen.getAllByText(lineIn(direction, STARTS, CAIRO)).length).toBeGreaterThan(0);
+      expect(screen.getAllByText(lineIn(direction, FREE.startsAt, CAIRO)).length).toBe(2);
+      expect(isDisabled(button(direction, 'session.cancellation.form.send'))).toBe(false);
     });
-    expect(mockRequest).not.toHaveBeenCalled();
+    expect(mockMoveOptions).toHaveBeenCalledWith({ sessionId: SESSION_ID });
   });
 
-  it('says a reason past 500 characters is too long, and sends nothing', async () => {
+  it('writes the line with the numbers the server answers, naming «المعلمة» for a student of hers', async () => {
+    queries.setQueryData(ME_QUERY_KEY, meOf('female'));
+    mockMoveOptions.mockResolvedValue(moveOptions({ noticeHours: 24, perWeek: 2 }));
     answering(session());
-    await renderIn('rtl', ui());
-    await openForm('rtl');
-    await typeReason('rtl', 'س'.repeat(501));
-    expect(screen.getByText(said('rtl', 'session.cancellation.form.tooLong'))).toBeTruthy();
+    await inBothDirections(ui('student'), async (_rendered, direction) => {
+      await openSheet(direction);
+      expect(
+        screen.getByText(
+          said(direction, 'session.cancellation.sheet.ifTeacherAgrees', { gender: 'female' }),
+        ),
+      ).toBeTruthy();
+      expect(
+        screen.getByText(
+          said(direction, 'session.cancellation.sheet.rules', { hours: 24, perWeek: 2 }),
+        ),
+      ).toBeTruthy();
+    });
+    expect(arabic('session.cancellation.sheet.ifTeacherAgrees', { gender: 'female' })).toContain(
+      'المعلمة',
+    );
+    expect(arabic('session.cancellation.sheet.ifTeacherAgrees', { gender: 'male' })).toContain(
+      'الشيخ',
+    );
+    expect(arabic('session.cancellation.sheet.rules', { hours: 12, perWeek: 1 })).toContain(
+      'طلب واحد',
+    );
+  });
+
+  it('sends the picked time keyed, and closes once it went through', async () => {
+    answering(session());
+    mockRequest.mockResolvedValue({ requestId: REQUEST_ID, status: 'pending', expiresAt: LAPSE });
+    await inBothDirections(ui('student'), async (_rendered, direction) => {
+      await openSheet(direction);
+      await pick(direction, FREE);
+      await send(direction);
+      await waitFor(() =>
+        expect(screen.queryByText(said(direction, 'session.cancellation.new'))).toBeNull(),
+      );
+    });
+    expect(mockRequest.mock.calls.map(([input]) => input)).toEqual([
+      {
+        sessionId: SESSION_ID,
+        makeupTimeId: FREE.makeupTimeId,
+        localDate: FREE.localDate,
+        idempotencyKey: 'cancel-key-2',
+      },
+      {
+        sessionId: SESSION_ID,
+        makeupTimeId: FREE.makeupTimeId,
+        localDate: FREE.localDate,
+        idempotencyKey: 'cancel-key-4',
+      },
+    ]);
+  });
+
+  it('keeps the key for the retry of one pick, and takes a new one for another pick', async () => {
+    answering(session());
+    mockRequest.mockRejectedValueOnce(new TypeError('Network request failed'));
+    mockRequest.mockRejectedValueOnce(new TypeError('Network request failed'));
+    mockRequest.mockResolvedValue({ requestId: REQUEST_ID, status: 'pending', expiresAt: LAPSE });
+    await renderIn('rtl', ui('student')());
+    await openSheet('rtl');
+    await pick('rtl', FREE);
+    await send('rtl');
+    await send('rtl');
+    await pick('rtl', LATER);
+    await send('rtl');
+    expect(
+      mockRequest.mock.calls.map(([input]) => [
+        (input as { localDate: string }).localDate,
+        (input as { idempotencyKey: string }).idempotencyKey,
+      ]),
+    ).toEqual([
+      [FREE.localDate, 'cancel-key-2'],
+      [FREE.localDate, 'cancel-key-2'],
+      [LATER.localDate, 'cancel-key-3'],
+    ]);
+  });
+
+  it('a taken time cannot be picked: the send stays disabled and nothing is sent', async () => {
+    answering(session());
+    await renderIn('rtl', ui('student')());
+    await openSheet('rtl');
+    await pick('rtl', TAKEN);
+    expect(screen.queryByText(said('rtl', 'session.cancellation.new'))).toBeNull();
     await fireEvent.press(button('rtl', 'session.cancellation.form.send'));
     expect(mockRequest).not.toHaveBeenCalled();
   });
+});
 
-  it('says CANCELLATION_PENDING and CANCELLATION_EXPIRED in plain words, RATE_LIMITED with its time', async () => {
+describe('CancellationPanel: the teacher’s move request (T090)', () => {
+  it('sends no time: no list, the line naming the student, and the request keyed by its opening', async () => {
     answering(session());
-    const refusals = [
-      [apiError('CANCELLATION_PENDING'), 'session.cancellation.refused.pending', undefined],
-      [apiError('CANCELLATION_EXPIRED'), 'session.cancellation.refused.expired', undefined],
-      [
-        apiError('RATE_LIMITED', [{ path: 'retryAfterSeconds', code: '90' }]),
-        'common.state.rateLimitedIn',
-        { count: 2 },
-      ],
-    ] as const;
-    await inBothDirections(ui, async (_rendered, direction) => {
-      await openForm(direction);
-      await typeReason(direction, 'سفر طارئ');
-      for (const [error, key, values] of refusals) {
-        mockRequest.mockRejectedValueOnce(error);
-        await act(async () => {
-          await fireEvent.press(button(direction, 'session.cancellation.form.send'));
-        });
-        expect(await screen.findByText(said(direction, key, values))).toBeTruthy();
-      }
+    mockMoveOptions.mockResolvedValue(moveOptions({ options: [] }));
+    mockRequest.mockResolvedValue({ requestId: REQUEST_ID, status: 'pending', expiresAt: LAPSE });
+    await inBothDirections(ui('teacher'), async (_rendered, direction) => {
+      await openSheet(direction);
+      expect(screen.queryAllByRole('radio')).toHaveLength(0);
+      expect(
+        screen.getByText(
+          said(direction, 'session.cancellation.sheet.ifStudentAgrees', { gender: 'male' }),
+        ),
+      ).toBeTruthy();
+      expect(
+        screen.getByText(
+          said(direction, 'session.cancellation.sheet.rules', { hours: 12, perWeek: 1 }),
+        ),
+      ).toBeTruthy();
+      await send(direction);
+    });
+    expect(mockRequest.mock.calls.map(([input]) => input)).toEqual([
+      { sessionId: SESSION_ID, idempotencyKey: 'cancel-key-1' },
+      { sessionId: SESSION_ID, idempotencyKey: 'cancel-key-2' },
+    ]);
+    expect(arabic('session.cancellation.sheet.ifStudentAgrees', { gender: 'female' })).toContain(
+      'الطالبة',
+    );
+  });
+});
+
+describe('CancellationPanel: when the move request is not offered (T090)', () => {
+  it('disables the action with «لا توجد مواعيد تعويض متاحة الآن» when no free time is left, on both phones', async () => {
+    mockMoveOptions.mockResolvedValue(moveOptions({ available: false, options: [] }));
+    answering(session());
+    for (const viewer of ['student', 'teacher'] as const) {
+      await inBothDirections(ui(viewer), async (_rendered, direction) => {
+        expect(
+          await screen.findByText(said(direction, 'session.cancellation.unavailable')),
+        ).toBeTruthy();
+        expect(isDisabled(button(direction, 'session.cancellation.request'))).toBe(true);
+        await fireEvent.press(button(direction, 'session.cancellation.request'));
+        expect(screen.queryByText(said(direction, 'session.cancellation.form.send'))).toBeNull();
+      });
+    }
+    expect(mockRequest).not.toHaveBeenCalled();
+  });
+
+  it('hides the action while the switch is off, yet still shows a request already sent', async () => {
+    mockPublicConfig.mockResolvedValue({ moveRequest: false } as PublicConfig);
+    answering(session());
+    await inBothDirections(ui('student'), async (_rendered, direction) => {
+      await waitFor(() => expect(mockPublicConfig).toHaveBeenCalled());
+      await waitFor(() =>
+        expect(absentButton(direction, 'session.cancellation.request')).toBeNull(),
+      );
+    });
+    answering(session({ cancellation: pending({ requestedByMe: true, requested: REQUESTED }) }));
+    await inBothDirections(ui('student'), async (_rendered, direction) => {
+      expect(
+        await screen.findByText(
+          said(direction, 'session.cancellation.pending.mine', { gender: 'male' }),
+        ),
+      ).toBeTruthy();
     });
   });
 
@@ -194,41 +391,131 @@ describe('CancellationPanel: the request (T041, FR-456)', () => {
     for (const [now, read] of hidden) {
       jest.setSystemTime(new Date(now));
       answering(read);
-      await inBothDirections(ui, (_rendered, direction) => {
+      await inBothDirections(ui('student'), (_rendered, direction) => {
         expect(absentButton(direction, 'session.cancellation.request')).toBeNull();
       });
     }
   });
 });
 
-describe('CancellationPanel: a pending request (T041, FR-456, FR-458, FR-494)', () => {
-  it('shows the party’s own pending request, its reason and its expiry at the start in both zones', async () => {
-    answering(session({ cancellation: pending({ requestedByMe: true }) }));
-    await inBothDirections(ui, (_rendered, direction) => {
-      expect(screen.getByText(said(direction, 'session.cancellation.pending.mine'))).toBeTruthy();
-      expect(
-        screen.getByText(said(direction, 'session.cancellation.reason', { reason: 'سفر طارئ' })),
-      ).toBeTruthy();
-      expect(screen.getByText(said(direction, 'session.cancellation.expiresAt'))).toBeTruthy();
-      expect(screen.getByText(lineIn(direction, STARTS, CAIRO))).toBeTruthy();
-      expect(screen.getByText(lineIn(direction, STARTS, DUBAI))).toBeTruthy();
-      expect(absentButton(direction, 'session.cancellation.accept')).toBeNull();
-      expect(absentButton(direction, 'session.cancellation.decline')).toBeNull();
+describe('CancellationPanel: the refusals in plain words (T090)', () => {
+  it('says each cause, SLOT_NOT_OFFERED, CANCELLATION_PENDING and CANCELLATION_EXPIRED, RATE_LIMITED with its time', async () => {
+    answering(session());
+    const conflict = (cause: string) => apiError('CONFLICT', [{ path: 'cause', code: cause }]);
+    const refusals = [
+      [conflict('no_makeup_time'), 'session.cancellation.unavailable', undefined],
+      [conflict('weekly_limit'), 'session.cancellation.refused.weeklyLimit', undefined],
+      [conflict('feature_off'), 'session.cancellation.refused.off', undefined],
+      [apiError('CANCELLATION_PENDING'), 'session.cancellation.refused.pending', undefined],
+      [apiError('CANCELLATION_EXPIRED'), 'session.cancellation.refused.expired', undefined],
+      [
+        apiError('RATE_LIMITED', [{ path: 'retryAfterSeconds', code: '90' }]),
+        'common.state.rateLimitedIn',
+        { count: 2 },
+      ],
+      [apiError('SLOT_NOT_OFFERED'), 'session.cancellation.refused.taken', undefined],
+    ] as const;
+    await inBothDirections(ui('student'), async (_rendered, direction) => {
+      await openSheet(direction);
+      for (const [error, key, values] of refusals) {
+        await pick(direction, FREE);
+        mockRequest.mockRejectedValueOnce(error);
+        await send(direction);
+        expect(await screen.findByText(said(direction, key, values))).toBeTruthy();
+      }
+      // A time no longer free is dropped: another is picked before the next send.
+      expect(screen.queryByText(said(direction, 'session.cancellation.new'))).toBeNull();
+      expect(isDisabled(button(direction, 'session.cancellation.form.send'))).toBe(true);
     });
   });
+});
 
-  it('lets the counterparty accept or decline it', async () => {
-    answering(session({ cancellation: pending() }));
+describe('CancellationPanel: a pending request (T090, FR-458, FR-494)', () => {
+  it('shows the student’s own pending request naming the teacher by the student’s gender, with the old and new times', async () => {
+    for (const gender of ['male', 'female'] as const) {
+      queries.setQueryData(ME_QUERY_KEY, meOf(gender));
+      answering(session({ cancellation: pending({ requestedByMe: true, requested: REQUESTED }) }));
+      await inBothDirections(ui('student'), (_rendered, direction) => {
+        expect(
+          screen.getByText(said(direction, 'session.cancellation.pending.mine', { gender })),
+        ).toBeTruthy();
+        expect(screen.getByText(said(direction, 'session.cancellation.old'))).toBeTruthy();
+        expect(screen.getByText(said(direction, 'session.cancellation.new'))).toBeTruthy();
+        expect(screen.getByText(lineIn(direction, STARTS, CAIRO))).toBeTruthy();
+        expect(screen.getByText(lineIn(direction, REQUESTED.startsAt, CAIRO))).toBeTruthy();
+        expect(screen.getByText(said(direction, 'session.cancellation.expiresAt'))).toBeTruthy();
+        expect(screen.getByText(lineIn(direction, LAPSE, DUBAI))).toBeTruthy();
+        expect(absentButton(direction, 'session.cancellation.accept')).toBeNull();
+        expect(absentButton(direction, 'session.cancellation.decline')).toBeNull();
+      });
+    }
+    expect(arabic('session.cancellation.pending.mine', { gender: 'male' })).toBe(
+      'طلبت نقل حلقة، والطلب بانتظار رد الشيخ',
+    );
+    expect(arabic('session.cancellation.pending.mine', { gender: 'female' })).toBe(
+      'طلبت نقل حلقة، والطلب بانتظار رد المعلمة',
+    );
+  });
+
+  it('shows the teacher’s own pending request naming the student by the teacher’s gender', async () => {
+    for (const gender of ['male', 'female'] as const) {
+      queries.setQueryData(ME_QUERY_KEY, meOf(gender));
+      answering(session({ cancellation: pending({ requestedByMe: true }) }));
+      await inBothDirections(ui('teacher'), (_rendered, direction) => {
+        expect(
+          screen.getByText(
+            said(direction, 'session.cancellation.pending.mineToStudent', { gender }),
+          ),
+        ).toBeTruthy();
+      });
+    }
+    expect(arabic('session.cancellation.pending.mineToStudent', { gender: 'female' })).toBe(
+      'طلبت نقل حلقة، والطلب بانتظار رد الطالبة',
+    );
+  });
+
+  it('shows a reason only when one was sent', async () => {
+    answering(session({ cancellation: pending({ requestedByMe: true, reason: 'سفر طارئ' }) }));
+    await renderIn('rtl', ui('student')());
+    expect(
+      screen.getByText(said('rtl', 'session.cancellation.reason', { reason: 'سفر طارئ' })),
+    ).toBeTruthy();
+  });
+
+  it('shows no reason line when none was sent (the server’s fixed text, 004:T090)', async () => {
+    answering(
+      session({
+        cancellation: pending({ requestedByMe: true, reason: MOVE_REQUEST_NO_REASON_TEXT }),
+      }),
+    );
+    await renderIn('rtl', ui('student')());
+    expect(screen.queryByText(/^السبب: /u)).toBeNull();
+  });
+
+  it('lets the teacher accept or decline the student’s request, with the old and new times and «ردّ قبل …»', async () => {
+    answering(session({ cancellation: pending({ requested: REQUESTED }) }));
     mockAnswer.mockResolvedValue({
       requestId: REQUEST_ID,
       status: 'accepted',
       sessionStatus: 'cancelled_by_agreement',
     });
-    await inBothDirections(ui, async (_rendered, direction) => {
-      expect(screen.getByText(said(direction, 'session.cancellation.pending.theirs'))).toBeTruthy();
+    await inBothDirections(ui('teacher'), async (_rendered, direction) => {
+      expect(
+        screen.getByText(
+          said(direction, 'session.cancellation.pending.theirs', { name: 'يوسف أحمد' }),
+        ),
+      ).toBeTruthy();
       expect(screen.getByText(lineIn(direction, STARTS, CAIRO))).toBeTruthy();
-      expect(screen.getByText(lineIn(direction, STARTS, DUBAI))).toBeTruthy();
-      expect(screen.getByText(said(direction, 'session.cancellation.ifAnswer'))).toBeTruthy();
+      expect(screen.getByText(lineIn(direction, REQUESTED.startsAt, CAIRO))).toBeTruthy();
+      expect(
+        screen.getByText(
+          said(direction, 'session.cancellation.answerBy', {
+            date: formatWeekdayDate(LAPSE, DUBAI, localeOf(direction)),
+            time: formatTime(LAPSE, DUBAI, localeOf(direction)),
+          }),
+        ),
+      ).toBeTruthy();
+      expect(screen.queryAllByRole('radio')).toHaveLength(0);
       await act(async () => {
         await fireEvent.press(button(direction, 'session.cancellation.accept'));
       });
@@ -244,9 +531,70 @@ describe('CancellationPanel: a pending request (T041, FR-456, FR-458, FR-494)', 
     ]);
   });
 
-  it('says a refused answer in plain words, and reads sessions.get again', async () => {
+  it('lets the student accept the teacher’s request only once a time is picked, and sends it', async () => {
     answering(session({ cancellation: pending() }));
-    await renderIn('rtl', ui());
+    mockAnswer.mockResolvedValue({
+      requestId: REQUEST_ID,
+      status: 'accepted',
+      sessionStatus: 'cancelled_by_agreement',
+    });
+    await inBothDirections(ui('student'), async (_rendered, direction) => {
+      await waitFor(() => expect(screen.getAllByRole('radio')).toHaveLength(3));
+      expect(isDisabled(button(direction, 'session.cancellation.accept'))).toBe(true);
+      await fireEvent.press(button(direction, 'session.cancellation.accept'));
+      expect(mockAnswer).toHaveBeenCalledTimes(direction === 'rtl' ? 0 : 2);
+      await pick(direction, LATER);
+      expect(screen.getByText(said(direction, 'session.cancellation.new'))).toBeTruthy();
+      await act(async () => {
+        await fireEvent.press(button(direction, 'session.cancellation.accept'));
+      });
+      await act(async () => {
+        await fireEvent.press(button(direction, 'session.cancellation.decline'));
+      });
+    });
+    expect(mockAnswer.mock.calls.map(([input]) => input)).toEqual([
+      {
+        requestId: REQUEST_ID,
+        accept: true,
+        makeupTimeId: LATER.makeupTimeId,
+        localDate: LATER.localDate,
+      },
+      { requestId: REQUEST_ID, accept: false },
+      {
+        requestId: REQUEST_ID,
+        accept: true,
+        makeupTimeId: LATER.makeupTimeId,
+        localDate: LATER.localDate,
+      },
+      { requestId: REQUEST_ID, accept: false },
+    ]);
+  });
+
+  it('names a deleted requester by the role’s stand-in', async () => {
+    answering(
+      session({
+        cancellation: pending({ requested: REQUESTED }),
+        counterparty: {
+          userId: '0193a6f0-0000-7000-8000-0000000000b8',
+          displayName: null,
+          deleted: true,
+        },
+      }),
+    );
+    await inBothDirections(ui('teacher'), (_rendered, direction) => {
+      expect(
+        screen.getByText(
+          said(direction, 'session.cancellation.pending.theirs', {
+            name: said(direction, 'common.party.deletedStudent'),
+          }),
+        ),
+      ).toBeTruthy();
+    });
+  });
+
+  it('says a refused answer in plain words, and reads sessions.get again', async () => {
+    answering(session({ cancellation: pending({ requested: REQUESTED }) }));
+    await renderIn('rtl', ui('teacher')());
     const reads = mockGet.mock.calls.length;
     mockAnswer.mockRejectedValueOnce(apiError('CANCELLATION_EXPIRED'));
     await act(async () => {
@@ -263,16 +611,17 @@ describe('CancellationPanel: a pending request (T041, FR-456, FR-458, FR-494)', 
     expect(await screen.findByText(said('rtl', 'common.state.rateLimited'))).toBeTruthy();
   });
 
-  it('shows a pending request expired from the start by the phone’s clock, with no answer offered', async () => {
-    jest.setSystemTime(new Date(STARTS));
-    answering(session({ cancellation: pending() }));
-    await inBothDirections(ui, (_rendered, direction) => {
+  it('shows a pending request expired from its lapse by the phone’s clock, with no answer offered', async () => {
+    jest.setSystemTime(new Date(LAPSE));
+    answering(session({ cancellation: pending({ requested: REQUESTED }) }));
+    await inBothDirections(ui('teacher'), (_rendered, direction) => {
       expect(screen.getByText(said(direction, 'session.cancellation.expired'))).toBeTruthy();
-      expect(screen.queryByText(said(direction, 'session.cancellation.pending.theirs'))).toBeNull();
       expect(absentButton(direction, 'session.cancellation.accept')).toBeNull();
     });
   });
+});
 
+describe('CancellationPanel: an answered request (T090, FR-495)', () => {
   it('says an answered request’s answer', async () => {
     const answered = [
       [
@@ -287,9 +636,27 @@ describe('CancellationPanel: a pending request (T041, FR-456, FR-458, FR-494)', 
     ] as const;
     for (const [read, key] of answered) {
       answering(read);
-      await inBothDirections(ui, (_rendered, direction) => {
+      await inBothDirections(ui('teacher'), (_rendered, direction) => {
         expect(screen.getByText(said(direction, key))).toBeTruthy();
       });
+    }
+  });
+
+  it('tells the requester who declined, by the viewer’s own gender', async () => {
+    const cases = [
+      ['student', 'male', 'session.cancellation.declinedByTeacher', 'رفض الشيخ نقل الحلقة'],
+      ['student', 'female', 'session.cancellation.declinedByTeacher', 'رفضت المعلمة نقل الحلقة'],
+      ['teacher', 'male', 'session.cancellation.declinedByStudent', 'رفض الطالب نقل الحلقة'],
+      ['teacher', 'female', 'session.cancellation.declinedByStudent', 'رفضت الطالبة نقل الحلقة'],
+    ] as const;
+    for (const [viewer, gender, key, words] of cases) {
+      queries.setQueryData(ME_QUERY_KEY, meOf(gender));
+      answering(session({ cancellation: pending({ requestedByMe: true, status: 'declined' }) }));
+      await inBothDirections(ui(viewer), (_rendered, direction) => {
+        expect(screen.getByText(said(direction, key, { gender }))).toBeTruthy();
+        expect(screen.queryByText(said(direction, 'session.cancellation.declined'))).toBeNull();
+      });
+      expect(arabic(key, { gender })).toBe(words);
     }
   });
 
@@ -300,7 +667,7 @@ describe('CancellationPanel: a pending request (T041, FR-456, FR-458, FR-494)', 
     ] as const;
     for (const [status, key, stands] of over) {
       answering(session({ status: 'cancelled_by_admin', cancellation: pending({ status }) }));
-      await inBothDirections(ui, (_rendered, direction) => {
+      await inBothDirections(ui('teacher'), (_rendered, direction) => {
         expect(screen.getByText(said(direction, key))).toBeTruthy();
         expect(screen.queryByText(said(direction, stands))).toBeNull();
       });

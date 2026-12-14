@@ -52,6 +52,12 @@ const QURAN = {
   nameEn: 'Quran memorization',
 };
 
+const HAFS = {
+  id: '0193a6f0-0000-7000-8000-0000000000f1',
+  nameAr: 'حفص عن عاصم',
+  nameEn: 'Hafs from Asim',
+};
+
 const programmePackage: DiscoveryTeacherPackage = {
   packageId: '0193a6f0-0000-7000-8000-0000000000b9',
   subject: QURAN,
@@ -60,7 +66,13 @@ const programmePackage: DiscoveryTeacherPackage = {
   prices: { m30_piasters: 15_000, m45_piasters: 20_000, m60_piasters: 25_000 },
   priceRange: { lowest_piasters: 15_000, highest_piasters: 25_000 },
   assessmentPrice_piasters: 50_000,
+  // The owner's six subject-name lines (a), 003:T135: the approved ijazah the package names.
+  ijazah: { credentialId: '0193a6f0-0000-7000-8000-0000000000c7', riwaya: HAFS },
 };
+
+/** A recitation programme package names no ijazah (003:T135): named by its track. */
+const { ijazah: _none, ...unnamed } = programmePackage;
+const recitationProgramme = { ...unnamed, track: 'recitation' as const };
 
 const teacher: DiscoveryTeacherOutput = {
   teacherId: '0193a6f0-0000-7000-8000-0000000000d1',
@@ -96,7 +108,11 @@ const me = { userId: '0193a6f0-0000-7000-8000-000000000001', timezone: TEACHER_Z
 const localeOf = (direction: Direction) => (direction === 'rtl' ? 'ar' : 'en');
 const said = (direction: Direction, key: MessageKey, values?: MessageValues) =>
   translate(localeOf(direction), key, values);
-const named = (direction: Direction) => (direction === 'rtl' ? QURAN.nameAr : QURAN.nameEn);
+/** 003:T135 (the owner's six subject-name lines (a)): the package «إجازة برواية …», never its subject. */
+const named = (direction: Direction) =>
+  said(direction, 'common.format.ijazahIn', {
+    riwaya: direction === 'rtl' ? HAFS.nameAr : HAFS.nameEn,
+  });
 const pounds = (direction: Direction, amount: number) =>
   formatPounds(piasters(amount), localeOf(direction));
 
@@ -142,10 +158,22 @@ afterEach(async () => {
 });
 
 describe('the profile’s programme card (FR-704)', () => {
-  it('shows the subject, the track, the per-session range and the assessment’s fee', async () => {
+  it('shows the package’s name, the track, the per-session range and the assessment’s fee', async () => {
     await inBothDirections(profile, async (_rendered, direction) => {
-      // The subject: on the card, beside the subjects line under the name.
-      expect(await screen.findAllByText(named(direction))).toHaveLength(2);
+      // 003:T135 (the owner's six subject-name lines (a)): the card names the package «إجازة برواية …»;
+      // the subject is drawn nowhere.
+      expect(
+        await screen.findByText(
+          said(direction, 'programme.student.profile.range', {
+            lowest: pounds(direction, 15_000),
+            highest: pounds(direction, 25_000),
+          }),
+        ),
+      ).toBeTruthy();
+      expect(
+        screen.queryByText(new RegExp(direction === 'rtl' ? QURAN.nameAr : QURAN.nameEn)),
+      ).toBeNull();
+      expect(screen.getAllByText(named(direction))).toHaveLength(1);
       expect(screen.getByText(said(direction, 'common.track.ijazahTrack'))).toBeTruthy();
       expect(
         screen.getByText(
@@ -168,11 +196,17 @@ describe('the profile’s programme card (FR-704)', () => {
   it('a recitation programme package shows the recitation badge and its own fee', async () => {
     mockApi.api.discovery.teacher.query.mockResolvedValue({
       ...teacher,
-      packages: [{ ...programmePackage, track: 'recitation', assessmentPrice_piasters: 30_000 }],
+      packages: [{ ...recitationProgramme, assessmentPrice_piasters: 30_000 }],
     });
     await inBothDirections(profile, async (_rendered, direction) => {
-      expect(await screen.findAllByText(named(direction))).toHaveLength(2);
-      expect(screen.getByText(said(direction, 'common.track.recitation'))).toBeTruthy();
+      expect(
+        (await screen.findAllByText(said(direction, 'student.discovery.tabs.recitation'))).length,
+      ).toBeGreaterThan(0);
+      expect(screen.queryByText(direction === 'rtl' ? QURAN.nameAr : QURAN.nameEn)).toBeNull();
+      // The badge (in Arabic the track's name and the badge read alike, «مسار الحفظ»).
+      expect(
+        screen.getAllByText(said(direction, 'common.track.recitation')).length,
+      ).toBeGreaterThan(0);
       expect(screen.queryByText(said(direction, 'common.track.ijazahTrack'))).toBeNull();
       expect(
         screen.getByText(
@@ -194,15 +228,16 @@ describe('the profile’s programme card (FR-704)', () => {
       ...teacher,
       packages: [
         {
-          ...programmePackage,
-          track: 'recitation',
+          ...recitationProgramme,
           assessmentPrice_piasters: 30_000,
           bookAgainOpen: true,
         },
       ],
     });
     await inBothDirections(profile, async (_rendered, direction) => {
-      expect(await screen.findAllByText(named(direction))).toHaveLength(2);
+      expect(
+        (await screen.findAllByText(said(direction, 'student.discovery.tabs.recitation'))).length,
+      ).toBeGreaterThan(0);
       expect(
         screen.queryByText(
           said(direction, 'programme.student.profile.fee', { fee: pounds(direction, 30_000) }),
@@ -239,7 +274,7 @@ describe('the profile’s programme card (FR-704)', () => {
         state === 'wait' ? { state, nextDay: '2026-12-03' } : { state },
       );
       await renderIn('rtl', profile());
-      expect(await screen.findAllByText(named('rtl'))).toHaveLength(2);
+      expect(await screen.findAllByText(named('rtl'))).toHaveLength(1);
       await waitFor(() =>
         expect(mockApi.api.booking.assessment.freeStatus.query).toHaveBeenCalled(),
       );

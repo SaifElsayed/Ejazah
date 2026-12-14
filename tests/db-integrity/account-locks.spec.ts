@@ -61,12 +61,22 @@ let standing: StandingService;
 let review: ReturnType<typeof createVerificationAdminServices>;
 let credentials: ReturnType<typeof createCredentialReviewService>;
 
+/** 002:T209 (rule d): the launch subject every approval grants, and حفص عن عاصم of the seeded list. */
+const LAUNCH_SUBJECT = '01a1231c-0000-7000-8000-000000000101';
+const HAFS_RIWAYA = '01a1231c-0000-7000-8000-000000000210';
+
 const unused = async (): Promise<never> => {
   throw new Error('not used by these probes');
 };
 
 beforeAll(async () => {
   [db, watcher] = await Promise.all([connectAsApplication(), connectAsApplication()]);
+  // 002:T209 (rule d): the launch subject an approval grants, as the seed plants it.
+  await db.query(
+    `INSERT INTO subjects (id, name_ar, name_en, is_active, created_at, updated_at)
+     VALUES ($1, 'القرآن الكريم', 'Qur''an', true, now(), now()) ON CONFLICT (id) DO NOTHING`,
+    [LAUNCH_SUBJECT],
+  );
   database = openDatabase(process.env['DATABASE_URL'] ?? '', {
     poolMax: 4,
     statementTimeoutMs: 30_000,
@@ -412,7 +422,8 @@ describe("the application's other decisions, under its lock (T164)", () => {
       value: {
         before: { status: 'in_review' },
         after: { status: 'approved' },
-        subjectIds: [subjectId],
+        // 002:T209 (rule d): every approval grants the launch subject too.
+        subjectIds: [LAUNCH_SUBJECT, subjectId],
       },
     });
   });
@@ -458,7 +469,10 @@ function applicationIn(tx: Transaction) {
     database: inside,
     storage: { temporaryLink: unused },
     cipher: { decrypt: () => unused() as never },
-    settings: { read: unused },
+    // 002:T209 (rule d): the ijazahs cap a reapplication reads, its seed value.
+    settings: {
+      read: async (key, schema) => (key === 'teacher_ijazahs_max' ? schema.parse(10) : unused()),
+    },
     idempotency: { run: unused },
   }).application;
 }
@@ -503,6 +517,8 @@ describe("a credential's approval and a revocation (T142)", () => {
           holderName: 'عمر بن فاروق',
           riwaya: 'حفص عن عاصم',
           chain: [{ names: ['رسول الله ﷺ'] }, { names: ['جبريل'] }],
+          // 002:T209 (rule d): the riwaya of the list, which a row with none needs.
+          riwayaId: HAFS_RIWAYA,
         }),
     );
     expect(ended).toMatchObject({ value: { after: { holderName: 'عمر بن فاروق' } } });
@@ -624,7 +640,7 @@ describe('an approval and a ban of the same teacher, the account locked first (T
         value: {
           before: { status: 'in_review' },
           after: { status: 'approved' },
-          subjectIds: [subjectId],
+          subjectIds: [LAUNCH_SUBJECT, subjectId],
         },
       },
       second: {
@@ -650,6 +666,8 @@ describe('an approval and a ban of the same teacher, the account locked first (T
           holderName: 'عمر بن فاروق',
           riwaya: 'حفص عن عاصم',
           chain: [{ names: ['رسول الله ﷺ'] }, { names: ['جبريل'] }],
+          // 002:T209 (rule d): the riwaya of the list, which a row with none needs.
+          riwayaId: HAFS_RIWAYA,
         }),
       (tx) => standing.ban(tx, adminId, userId),
     );
@@ -677,7 +695,6 @@ describe('a reapplication and a ban of the same teacher, the account locked firs
               application_decided_at = now() WHERE user_id = $1`,
       [userId],
     );
-    const subjectId = await makeSubject(db);
     const [identityDocumentId, pdfId] = await Promise.all([
       insertRow(db, 'verification_documents', {
         user_id: userId,
@@ -694,10 +711,11 @@ describe('a reapplication and a ban of the same teacher, the account locked firs
       { model: 'teacherCredential', method: 'create' },
       (tx) =>
         applicationIn(tx).reapply(userId, {
-          subjectIds: [subjectId],
+          // 002:T209 (rule d): the track and the ijazah's riwaya (حفص عن عاصم, the seeded list).
+          tracks: ['ijazah_track'],
           qualificationSummary: 'إجازة في حفص',
           identityDocument: { type: 'passport', documentId: identityDocumentId },
-          credentials: [{ subjectId, documentId: pdfId }],
+          credentials: [{ riwayaId: HAFS_RIWAYA, documentId: pdfId }],
         }),
       (tx) =>
         review.applications.ban(tx, adminId, {

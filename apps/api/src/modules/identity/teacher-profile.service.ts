@@ -9,11 +9,16 @@
 //   would get it (FR-315), asked of the predicate itself with the session's gender
 //   (`isPublishedTeacher`, which `teacher.packages.list` asks too), so it holds exactly when
 //   discovery would show the teacher.
+// - 002:T209 (the owner's «Approve all six», 1, 2026-12-14): `get` also answers `tracks`, «مساراتك»
+//   on «إجازاتي»: the tracks the teacher is shown on, by catalog's one rule (`teacherTracksOf`,
+//   bound as `tracksOf` by `main.ts`; identity never reads catalog's rows): مسار الحفظ when chosen,
+//   مسار الإجازة only with an approved ijazah.
 // - `update` writes the bio and the qualification summary and nothing else: the display name stays
 //   `account.updateProfile`'s (T158), the photo the upload route's, and no input names the gender
 //   (R-GENDER-6). One conditional statement on the approved profile, no lock: no read decides it
 //   (T005's rule 1), and it holds no lock but its own row's, so no order is at stake (rule 2).
 import type {
+  PackageTrack,
   TeacherProfileGetOutput,
   TeacherProfileUpdateInput,
   TeacherProfileUpdateOutput,
@@ -33,6 +38,8 @@ export interface TeacherProfileDependencies {
   readonly database: Pick<Database, 'user' | 'teacherProfile'>;
   readonly settings: SettingsReader;
   readonly storage: Pick<StoragePort, 'temporaryLink'>;
+  /** 002:T209: the tracks the teacher is shown on, catalog's `teacherTracksOf`. */
+  readonly tracksOf: (teacherUserId: string) => Promise<readonly PackageTrack[]>;
 }
 
 export class TeacherProfileService {
@@ -46,9 +53,10 @@ export class TeacherProfileService {
 
   /** The teacher's own profile; `requester` is the session's gender, the teacher's own. */
   async get(teacherUserId: string, requester: RequesterGender): Promise<TeacherProfileGetOutput> {
-    const [row, published] = await Promise.all([
+    const [row, published, tracks] = await Promise.all([
       this.#profiles.readOwn(teacherUserId),
       isPublishedTeacher(this.#dependencies.database, requester, teacherUserId),
+      this.#dependencies.tracksOf(teacherUserId),
     ]);
     if (row === null) throw new DomainError('FORBIDDEN');
     const photoUrl = await this.#photoUrl(row.photoKey);
@@ -59,6 +67,7 @@ export class TeacherProfileService {
       qualificationSummary: row.qualificationSummary,
       gender: row.gender,
       published,
+      tracks: [...tracks],
     };
   }
 

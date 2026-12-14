@@ -2,8 +2,12 @@
 // in both languages. A suspended or banned account sees its role's screen (`AccountRestricted`,
 // `TeacherRestricted`), the banned title without the review line; «تواصل مع الدعم» writes to the
 // support address of the public configuration; «تسجيل الخروج» opens the sheet. `VerifyIdentity`
-// takes the document's type and its one PDF, sends it to the open request, and then says it waits
-// for review; the card on a home opens it while the account is under a request.
+// takes the document's one PDF, sends it to the open request, and then says it waits for review; the
+// card on a home opens it while the account is under a request.
+//
+// 002:T209 (FR-VERIFY-1 as amended, SRS DEC-131; the owner's «Approve all six», 3, 2026-12-14; rule d
+// on the T074 cases): «تأكيد الهوية» asks no type: one upload, «وثيقة هويتك», a single PDF, with the
+// note of what it holds, and the input names no type.
 //
 // T097 (FR-155): a sign-up refused because the identifiers belong to a banned person's deleted
 // account lands on `BannedSignedOut`, with no session: the banned title and the final line, the
@@ -389,7 +393,7 @@ describe('VerifyIdentity (FR-166)', () => {
   }
   const open = { open: true, reason: 'بلاغ من معلمة', requestedAt: REQUESTED };
 
-  it("draws a student's request: the booking line, the reason, the type and the upload", async () => {
+  it("draws a student's request: the booking line, the reason, «وثيقة هويتك» with its note, and no type to choose (002:T209)", async () => {
     request(open);
     await inBothDirections(
       as('student', 'verification_required', () => <VerifyIdentity />),
@@ -402,16 +406,23 @@ describe('VerifyIdentity (FR-166)', () => {
           'account.verifyIdentity.banner.strong',
           'account.verifyIdentity.banner.text',
           'account.verifyIdentity.reasonTitle',
-          'account.verifyIdentity.docType',
-          'account.verifyIdentity.docTypes.nationalId',
-          'account.verifyIdentity.docTypes.passport',
-          'account.verifyIdentity.upload.nationalId',
-          'account.verifyIdentity.upload.nationalIdHint',
+          'account.verifyIdentity.upload.document',
+          'account.verifyIdentity.upload.documentHint',
+          'account.verifyIdentity.upload.documentNote',
           'account.verifyIdentity.tip',
         ] as const) {
           expect(screen.getByText(said(direction, key))).toBeTruthy();
         }
         expect(screen.getByText('بلاغ من معلمة')).toBeTruthy();
+        for (const key of [
+          'account.verifyIdentity.docType',
+          'account.verifyIdentity.docTypes.nationalId',
+          'account.verifyIdentity.docTypes.passport',
+          'account.verifyIdentity.upload.nationalId',
+          'account.verifyIdentity.upload.passport',
+        ] as const) {
+          expect(screen.queryByText(said(direction, key))).toBeNull();
+        }
       },
     );
   });
@@ -423,13 +434,13 @@ describe('VerifyIdentity (FR-166)', () => {
     expect(screen.queryByText(ar('account.verifyIdentity.banner.strong'))).toBeNull();
   });
 
-  it('uploads the national ID as it is picked, sends it, and then says it waits for review', async () => {
+  it('uploads «وثيقة هويتك» as it is picked, sends it with no type, and then says it waits for review (002:T209)', async () => {
     request(open);
     mockPick.mockResolvedValue(pdf('id.pdf'));
     await renderIn('rtl', as('student', 'verification_required', () => <VerifyIdentity />)());
     const send = await screen.findByRole('button', { name: ar('account.verifyIdentity.submit') });
     expect(send.props.accessibilityState).toMatchObject({ disabled: true });
-    await fireEvent.press(screen.getByText(ar('account.verifyIdentity.upload.nationalId')));
+    await fireEvent.press(screen.getByText(ar('account.verifyIdentity.upload.document')));
     expect(await screen.findByText('id.pdf')).toBeTruthy();
     expect(mockApi.value.client.uploadDocument).toHaveBeenCalledWith(
       'identity',
@@ -441,30 +452,10 @@ describe('VerifyIdentity (FR-166)', () => {
     );
     await waitFor(() =>
       expect(mockApi.api.account.identityVerification.submit.mutate).toHaveBeenCalledWith({
-        documentType: 'national_id',
         documentId: '0193a6f0-0000-7000-8000-000000000001',
       }),
     );
     expect(await screen.findByText(ar('account.verifyIdentity.submitted.title'))).toBeTruthy();
-  });
-
-  it('switches to the passport in place and sends it as one', async () => {
-    request(open);
-    mockPick.mockResolvedValue(pdf('passport.pdf'));
-    await renderIn('rtl', as('teacher', 'verification_required', () => <VerifyIdentity />)());
-    await fireEvent.press(await screen.findByText(ar('account.verifyIdentity.docTypes.passport')));
-    expect(screen.getByText(ar('account.verifyIdentity.upload.passportHint'))).toBeTruthy();
-    expect(screen.queryByText(ar('account.verifyIdentity.upload.nationalId'))).toBeNull();
-    await fireEvent.press(screen.getByText(ar('account.verifyIdentity.upload.passport')));
-    expect(await screen.findByText('passport.pdf')).toBeTruthy();
-    await fireEvent.press(
-      screen.getByRole('button', { name: ar('account.verifyIdentity.submit') }),
-    );
-    await waitFor(() =>
-      expect(mockApi.api.account.identityVerification.submit.mutate).toHaveBeenCalledWith(
-        expect.objectContaining({ documentType: 'passport' }),
-      ),
-    );
   });
 
   it('says a sent document waits for review, with nothing to send again', async () => {
@@ -587,7 +578,8 @@ describe('VerifyIdentity (FR-166)', () => {
       apiError('INTERNAL'),
     );
     await renderIn('rtl', as('student', 'verification_required', () => <VerifyIdentity />)());
-    await fireEvent.press(await screen.findByText(ar('account.verifyIdentity.upload.nationalId')));
+    // 002:T209 (rule d): the one upload, «وثيقة هويتك».
+    await fireEvent.press(await screen.findByText(ar('account.verifyIdentity.upload.document')));
     expect(await screen.findByText('id.pdf')).toBeTruthy();
     await fireEvent.press(
       screen.getByRole('button', { name: ar('account.verifyIdentity.submit') }),

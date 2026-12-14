@@ -93,6 +93,8 @@ describe('the applications card', () => {
           identityDocumentId: person.documentId,
           identityDocumentType: 'national_id',
           submittedAt,
+          // 002:T209 (rule d): the tracks the application now writes.
+          chosenTracks: ['recitation', 'ijazah_track'],
         });
         expect(opened).toBe(true);
       }
@@ -114,6 +116,8 @@ describe('the applications card', () => {
         identityDocumentId: person.documentId,
         identityDocumentType: 'national_id',
         submittedAt: new Date('1970-06-01T00:00:00Z'),
+        // 002:T209 (rule d): the tracks the application now writes.
+        chosenTracks: ['recitation', 'ijazah_track'],
       });
       await tx.user.update({ where: { id: person.userId }, data: { deletedAt: new Date() } });
       return [counted, await readApplicationQueue(tx)] as const;

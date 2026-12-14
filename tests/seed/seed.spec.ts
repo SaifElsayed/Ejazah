@@ -51,7 +51,7 @@ const SETTINGS: Record<string, unknown> = {
   attendance_threshold_pct: 70,
   join_window_minutes: 10,
   minimum_connection_seconds: 60,
-  early_join_lead_minutes: 15,
+  early_join_lead_minutes: 2,
   dispute_window_hours: 72,
   slot_hold_ttl_minutes: 10,
   slot_hold_grace_minutes: 5,
@@ -70,17 +70,20 @@ const SETTINGS: Record<string, unknown> = {
   // Phase 1 (T002): data-model.md §4 of specs/002-identity, in its order.
   admin_lockout_attempts: 5,
   admin_lockout_minutes: 15,
-  makeup_choice_window_days: 7,
+  // 004:T091 (R3; Q3 (a)): three days, one setting for every remedy (was 7).
+  makeup_choice_window_days: 3,
   otp_code_ttl_minutes: 10,
   // 002:T203 (SRS §3.14, DEC-135, Q4 (a)): 3 on a new database (was 5); a seeded one keeps its row.
   otp_max_attempts: 3,
   // 002:T194 (SRS §3.14, the owner's decision of 2026-12-03): the wait between one-time codes.
   otp_resend_wait_seconds: 120,
   // 002:T203 (SRS §3.14, DEC-135, Q4 (a)): the wait after a code's attempts run out.
-  otp_lockout_minutes: 15,
+  otp_lockout_minutes: 2,
   otp_purge_after_hours: 24,
   // 002:T206 (SRS §3.14, DEC-136): the days between a confirmed deletion and its erasure.
   account_deletion_grace_days: 30,
+  // 002:T209 (SRS §3.14, DEC-131): the ijazahs a teacher may hold, at most.
+  teacher_ijazahs_max: 10,
   onboarding_token_ttl_minutes: 15,
   session_access_ttl_minutes: 15,
   session_refresh_ttl_days: 30,
@@ -200,6 +203,8 @@ const SETTINGS: Record<string, unknown> = {
   ijazah_book_again_enabled: 1,
   // 004:T089 (SRS §3.14, DEC-129): the chat's files, on by default.
   chat_attachments_enabled: 1,
+  // R3 004:T094 (SRS §3.14, DEC-137): the chat's block, on by default.
+  chat_block_enabled: 1,
   // Phase 3 (T001): data-model.md §4 of specs/004-sessions, in its order; `teacher_no_show_threshold`
   // is no longer planted. The default's, the four administrator limits' and the live channel's two
   // are the rows T062's and T063's specs read.
@@ -257,6 +262,19 @@ const SETTINGS: Record<string, unknown> = {
   rate_limit_encryption_failure: { limit: 5, window_seconds: 60 },
   // 002:T184 (R3): no floor until an administrator raises it.
   min_app_build: 0,
+  // 004:T090 (R3; SRS §3.14, DEC-132): the move request's three numbers and its switch, on.
+  move_request_notice_hours: 12,
+  move_request_earliest_lead_hours: 24,
+  move_requests_per_week: 1,
+  move_request_enabled: 1,
+  // 003:T138 (R3): the postponement without consent, off.
+  postponement_enabled: 0,
+  // 004:T091 (R3): the placement at the package's end, off.
+  makeup_end_placement_enabled: 0,
+  // 004:T091 (R3, B4 (a)): the days read past the horizon while it is off.
+  makeup_past_horizon_days: 14,
+  // 004:T093 (SRS DEC-144, §3.14): the room's timer warns 5 minutes before the scheduled end.
+  room_end_warning_minutes: 5,
 };
 
 /** T069: the six limits' keys, and the two windows (the restore window's default moved to 14). */
@@ -281,6 +299,9 @@ const PHASE_4_RATE_LIMITS = {
 } as const;
 
 const SEEDED_TABLES = new Set(['subjects', 'settings', 'admin_users']);
+
+/** 002:T209: the tables a migration fills, not the seed: the 20 riwayat of `20261214100000_riwayat`. */
+const MIGRATION_FILLED_TABLES = new Set(['riwayat']);
 
 interface AdministratorRow {
   id: string;
@@ -429,15 +450,24 @@ describe('the seed (T074)', () => {
     expect(rows.map((row) => row.instant)).toEqual(['2026-10-10T00:00:00+00:00']);
   });
 
+  it('adds no riwaya: the list is the migration’s 20 rows (002:T209)', async () => {
+    const { rows } = await db.query<{ riwayat: string }>(
+      `SELECT count(*)::text AS riwayat FROM riwayat`,
+    );
+    expect(rows).toEqual([{ riwayat: '20' }]);
+  });
+
   it('plants nothing else', async () => {
     const { rows } = await db.query<{ table_name: string }>(
       `SELECT table_name FROM information_schema.tables
         WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
           AND table_name <> '_prisma_migrations'`,
     );
-    const others = rows.map((row) => row.table_name).filter((name) => !SEEDED_TABLES.has(name));
-    // 57 tables (T003, T094, T097, Phase 2's T004, Phase 3's T001, Phase 4's T001, 003:T105, 003:T112, 002:T174, 006:T001, 003:T129, 006:T024, 006:T036) less the three seeded ones.
-    expect(others).toHaveLength(54);
+    const others = rows
+      .map((row) => row.table_name)
+      .filter((name) => !SEEDED_TABLES.has(name) && !MIGRATION_FILLED_TABLES.has(name));
+    // 59 tables (T003, T094, T097, Phase 2's T004, Phase 3's T001, Phase 4's T001, 003:T105, 003:T112, 002:T174, 006:T001, 003:T129, 006:T024, 006:T036, 002:T209, R3 004:T094) less the three seeded ones and the one a migration fills.
+    expect(others).toHaveLength(55);
     for (const table of others) {
       const { rows: present } = await db.query(
         `SELECT 1 FROM ${pg.escapeIdentifier(table)} LIMIT 1`,
@@ -481,7 +511,13 @@ describe('the seed (T074)', () => {
     // (149 + 1). 004:T089: + chat_attachments_enabled (150 + 1).
     // 002:T194: + otp_resend_wait_seconds (151 + 1). 002:T203: + otp_lockout_minutes (152 + 1).
     // 002:T206: + account_deletion_grace_days (153 + 1). 002:T205 as amended: + terms_notice_days,
-    // terms_notice_mail_enabled and terms_notice_mail_daily_cap (154 + 3).
-    expect(counts).toEqual([{ subjects: '5', settings: '157', admins: '1' }]);
+    // terms_notice_mail_enabled and terms_notice_mail_daily_cap (154 + 3). 002:T209: + teacher_ijazahs_max
+    // (157 + 1). R3 004:T094:
+    // + chat_block_enabled (158 + 1).
+    // 004:T090 (R3): + the move
+    // request's four (159 + 4). 003:T138 (R3): + postponement_enabled (163 + 1). 004:T091 (R3): +
+    // makeup_end_placement_enabled (164 + 1), makeup_past_horizon_days (165 + 1).
+    // 004:T093 (R3): + room_end_warning_minutes (166 + 1).
+    expect(counts).toEqual([{ subjects: '5', settings: '167', admins: '1' }]);
   });
 });

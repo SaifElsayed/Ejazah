@@ -108,6 +108,8 @@ export function recordingServices() {
       markApprovedShown: recorded('application.markApprovedShown', undefined),
     },
     credentials: {
+      // 002:T209 (rule d): the riwayat list the application reads.
+      riwayat: recorded('credentials.riwayat', { riwayat: [], ijazahsMax: 10 }),
       list: recorded('credentials.list', []),
       add: recorded('credentials.add', { credentialId: '0199d0a0-0000-7000-8000-0000000000e1' }),
       replaceDocument: recorded('credentials.replaceDocument', undefined),

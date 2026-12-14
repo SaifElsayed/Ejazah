@@ -89,6 +89,7 @@ export function confirmationWorld(databaseOf: () => Database) {
     const teacherId = await person(gender, options.teacher);
     await databaseOf().teacherProfile.create({
       data: {
+        chosenTracks: ['recitation', 'ijazah_track'],
         userId: teacherId,
         bio: 'Probe',
         qualificationSummary: 'Probe',

@@ -10,6 +10,13 @@
 // `chat` event of the live channel is merged into the open chat's first page by `messageId`, a
 // message already there not added twice, one out of order placed by its time; a (re)start of the
 // channel reads the first page again, and a signal of the enrollment does not.
+// R3 T094 (SRS DEC-137, FR-SESS-22; FR-518): «حظر» while the chat is open and a new block can be made
+// (`blockEnabled`), its confirmation sheet, `chat.block`; the blocker's line with
+// «إلغاء الحظر» in place of the composer, `chat.unblock`; the blocked party's neutral line, never told
+// of the block; a send refused `chat_blocked` in those neutral words, the first page read again.
+// R3 T094, the owner's point 3 (2026-12-14): «حظر» and «إبلاغ» are no longer header buttons; the
+// header's vertical three dots «خيارات المحادثة» (`chat.a11y.options`) open a menu of «حظر» and
+// «إبلاغ», «إبلاغ» alone while the switch is off; each item opens its flow as before.
 import type {
   ChatListOutput,
   ChatMessage,
@@ -31,6 +38,7 @@ import { formatDate, formatTime } from '../../../lib/formatters';
 import { CameraRefused } from '../../../lib/files';
 import { handChatEvent, Rereads } from '../../../lib/live-channel';
 import { apiError, CHECKOUT_POLLING, fakeApi, type Procedure } from '../__tests__/api-double';
+import type { ReportTarget } from '../reports';
 import { ChatScreen } from './index';
 
 let mockApi = fakeApi();
@@ -81,6 +89,9 @@ function chatProcedures() {
     list: { query: jest.fn(async () => page([])) as Procedure },
     send: { mutate: jest.fn(async () => undefined) as Procedure },
     attachmentLink: { query: jest.fn(async () => undefined) as Procedure },
+    // R3 T094.
+    block: { mutate: jest.fn(async () => ({ blockedByMe: true })) as Procedure },
+    unblock: { mutate: jest.fn(async () => ({ blockedByMe: false })) as Procedure },
   };
   const uploadChatDocument = jest.fn(
     async (_enrollmentId: string, _filename: string, _file: { uri: string }) =>
@@ -109,7 +120,11 @@ beforeEach(() => {
   queries.setQueryData(ME_QUERY_KEY, me);
 });
 
-function ui(status: EnrollmentStatus = 'confirmed', enrollmentId = ENROLLMENT_ID) {
+function ui(
+  status: EnrollmentStatus = 'confirmed',
+  enrollmentId = ENROLLMENT_ID,
+  report?: ReportTarget,
+) {
   return (
     <QueryClientProvider client={queries}>
       <ChatScreen
@@ -119,6 +134,7 @@ function ui(status: EnrollmentStatus = 'confirmed', enrollmentId = ENROLLMENT_ID
         failed={false}
         error={undefined}
         onRetry={() => undefined}
+        {...(report === undefined ? {} : { report })}
       />
     </QueryClientProvider>
   );
@@ -697,6 +713,24 @@ describe('a file attached and opened (T045, T087; FR-489, FR-490)', () => {
   });
 });
 
+/** How many drawings of a rendered tree carry the icon set's `name` (R3 T094's three dots). */
+function drawingsNamed(tree: unknown, name: string): number {
+  let found = 0;
+  const walk = (node: unknown): void => {
+    if (node === null || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      for (const child of node) walk(child);
+      return;
+    }
+    const host = node as { props?: Record<string, unknown>; children?: unknown };
+    const named = host.props?.['className'];
+    if (typeof named === 'string' && named.split(' ').includes(name)) found += 1;
+    walk(host.children);
+  };
+  walk(tree);
+  return found;
+}
+
 /** The path data of every drawing in a rendered tree, through its host nodes' children. */
 function pathsIn(tree: unknown): string[] {
   const found: string[] = [];
@@ -850,6 +884,264 @@ describe('the live channel’s `chat` events (T045, FR-427)', () => {
         chat.list.query
           .mockResolvedValueOnce(page([message(11)]))
           .mockResolvedValue(page([message(12), message(11)])),
+    );
+  });
+});
+
+/** The header's three dots, «خيارات المحادثة» (the owner's point 3, 2026-12-14). */
+const optionsButton = (direction: Direction) =>
+  screen.queryByRole('button', { name: said(direction, 'chat.a11y.options') });
+/** Opens the three dots' menu. */
+async function openOptions(direction: Direction): Promise<void> {
+  const dots = optionsButton(direction);
+  expect(dots).not.toBeNull();
+  await fireEvent.press(dots as TestInstance);
+}
+/** One of the menu's items by its words. */
+const menuItem = (direction: Direction, key: MessageKey) =>
+  screen.queryByRole('menuitem', { name: said(direction, key) });
+/** «حظر» or «إبلاغ» drawn as a header button of its own, outside the menu. */
+const headerButton = (direction: Direction, key: MessageKey) =>
+  screen.queryByRole('button', { name: said(direction, key) });
+
+describe('the chat’s block (R3 T094, FR-518)', () => {
+  const field = (direction: Direction) => screen.queryByLabelText(said(direction, 'chat.message'));
+  const open = { messages: [message(11)], blockEnabled: true };
+
+  it('offers «حظر» in the three dots’ menu while the chat is open and a block can be made, and not while the switch is off or it has ended', async () => {
+    await inEach(
+      async (direction) => {
+        await renderIn(direction, ui());
+        await screen.findByText('رسالة 11');
+        expect(headerButton(direction, 'chat.block.action')).toBeNull();
+        await openOptions(direction);
+        expect(menuItem(direction, 'chat.block.action')).not.toBeNull();
+      },
+      () => chat.list.query.mockResolvedValue(open),
+    );
+    await inEach(
+      async (direction) => {
+        await renderIn(direction, ui());
+        await screen.findByText('رسالة 11');
+        // Nothing to offer: no three dots at all.
+        expect(optionsButton(direction)).toBeNull();
+        expect(headerButton(direction, 'chat.block.action')).toBeNull();
+        expect(field(direction)).not.toBeNull();
+      },
+      () => chat.list.query.mockResolvedValue({ messages: [message(11)], blockEnabled: false }),
+    );
+    await inEach(
+      async (direction) => {
+        await renderIn(direction, ui('completed'));
+        await screen.findByText('رسالة 11');
+        expect(optionsButton(direction)).toBeNull();
+        expect(headerButton(direction, 'chat.block.action')).toBeNull();
+      },
+      () => chat.list.query.mockResolvedValue(open),
+    );
+  });
+
+  it('asks first, then blocks: the confirmation names the counterparty, «إلغاء» sends nothing', async () => {
+    await inEach(
+      async (direction) => {
+        await renderIn(direction, ui());
+        await screen.findByText('رسالة 11');
+        await openOptions(direction);
+        await fireEvent.press(menuItem(direction, 'chat.block.action') as TestInstance);
+        expect(
+          await screen.findByText(said(direction, 'chat.block.confirmTitle', { name: TEACHER })),
+        ).toBeTruthy();
+        expect(
+          screen.getByText(said(direction, 'chat.block.confirmText', { gender: 'male' })),
+        ).toBeTruthy();
+        expect(screen.getByText(said(direction, 'chat.block.confirmNote'))).toBeTruthy();
+        await fireEvent.press(screen.getByText(said(direction, 'common.action.cancel')));
+        expect(chat.block.mutate).not.toHaveBeenCalled();
+        await openOptions(direction);
+        await fireEvent.press(menuItem(direction, 'chat.block.action') as TestInstance);
+        const sheetBlock = await screen.findAllByRole('button', {
+          name: said(direction, 'chat.block.action'),
+        });
+        await fireEvent.press(sheetBlock.at(-1) as TestInstance);
+        await waitFor(() =>
+          expect(chat.block.mutate.mock.calls).toEqual([[{ enrollmentId: ENROLLMENT_ID }]]),
+        );
+        expect(await screen.findByText(said(direction, 'chat.block.byMe'))).toBeTruthy();
+        expect(field(direction)).toBeNull();
+        expect(chat.list.query).toHaveBeenCalledTimes(2);
+      },
+      () =>
+        chat.list.query
+          .mockResolvedValueOnce(open)
+          .mockResolvedValue({
+            messages: [message(11)],
+            block: { byMe: true },
+            blockEnabled: false,
+          }),
+    );
+  });
+
+  // PR #174 r1 C nit 1: the pair is of one gender, so the line is said by the viewer’s gender.
+  it('says the confirmation by the viewer’s gender: «لن تستطيع مراسلتكِ» to her', async () => {
+    queries.setQueryData(ME_QUERY_KEY, { ...me, gender: 'female' });
+    chat.list.query.mockResolvedValue(open);
+    await renderIn('rtl', ui());
+    await screen.findByText('رسالة 11');
+    await openOptions('rtl');
+    await fireEvent.press(menuItem('rtl', 'chat.block.action') as TestInstance);
+    const forHer = said('rtl', 'chat.block.confirmText', { gender: 'female' });
+    expect(forHer).toContain('لن تستطيع مراسلتكِ');
+    expect(await screen.findByText(forHer)).toBeTruthy();
+  });
+
+  it('the blocker sees their line and «إلغاء الحظر» in place of the composer; the lift brings it back', async () => {
+    await inEach(
+      async (direction) => {
+        await renderIn(direction, ui());
+        expect(await screen.findByText(said(direction, 'chat.block.byMe'))).toBeTruthy();
+        expect(field(direction)).toBeNull();
+        // The blocker's own block stands: «حظر» is offered nowhere, so no three dots.
+        expect(optionsButton(direction)).toBeNull();
+        expect(headerButton(direction, 'chat.block.action')).toBeNull();
+        await fireEvent.press(screen.getByText(said(direction, 'chat.block.lift')));
+        await waitFor(() =>
+          expect(chat.unblock.mutate.mock.calls).toEqual([[{ enrollmentId: ENROLLMENT_ID }]]),
+        );
+        await waitFor(() => expect(field(direction)).not.toBeNull());
+        expect(screen.queryByText(said(direction, 'chat.block.byMe'))).toBeNull();
+      },
+      () =>
+        chat.list.query
+          .mockResolvedValueOnce({
+            messages: [message(11)],
+            block: { byMe: true },
+            blockEnabled: false,
+          })
+          .mockResolvedValue(open),
+    );
+  });
+
+  it('the blocked party sees only the neutral line, no composer, never the word of a block', async () => {
+    await inEach(
+      async (direction) => {
+        await renderIn(direction, ui());
+        expect(await screen.findByText(said(direction, 'chat.block.unavailable'))).toBeTruthy();
+        expect(field(direction)).toBeNull();
+        expect(screen.queryByText(said(direction, 'chat.block.byMe'))).toBeNull();
+        expect(screen.queryByText(said(direction, 'chat.block.lift'))).toBeNull();
+      },
+      () =>
+        chat.list.query.mockResolvedValue({
+          messages: [message(11)],
+          block: { byMe: false },
+          blockEnabled: true,
+        }),
+    );
+  });
+
+  it('says a send refused chat_blocked in the neutral words and reads the first page again', async () => {
+    await inEach(
+      async (direction) => {
+        await renderIn(direction, ui());
+        await screen.findByText('رسالة 11');
+        await fireEvent.changeText(field(direction) as TestInstance, 'السلام عليكم');
+        await fireEvent.press(
+          screen.getByRole('button', { name: said(direction, 'chat.a11y.send') }),
+        );
+        expect(await screen.findByText(said(direction, 'chat.block.unavailable'))).toBeTruthy();
+        await waitFor(() => expect(chat.list.query).toHaveBeenCalledTimes(2));
+      },
+      () => {
+        chat.list.query.mockResolvedValue(open);
+        chat.send.mutate.mockRejectedValue(
+          apiError('FORBIDDEN', [{ path: 'cause', code: 'chat_blocked' }]),
+        );
+      },
+    );
+  });
+});
+
+// R3 T094, the owner's point 3 (2026-12-14): «حظر» and «إبلاغ» move out of the header into the
+// vertical three dots «خيارات المحادثة», which open a menu offering both; with the switch off it
+// offers «إبلاغ» only; each item opens its own flow as before (the block's confirmation, the report
+// sheet naming the counterparty).
+describe('the chat’s options menu (R3 T094, the owner’s point 3)', () => {
+  const REPORTED = '0193a6f0-0000-7000-8000-0000000000a7';
+  const target: ReportTarget = {
+    userId: REPORTED,
+    role: 'teacher',
+    name: TEACHER,
+    place: { context: 'chat', enrollmentId: ENROLLMENT_ID },
+  };
+  const open = { messages: [message(11)], blockEnabled: true };
+
+  it('draws the three dots «خيارات المحادثة» in the header, and neither «حظر» nor «إبلاغ» beside it', async () => {
+    await inEach(
+      async (direction) => {
+        await renderIn(direction, ui('confirmed', ENROLLMENT_ID, target));
+        await screen.findByText('رسالة 11');
+        expect(optionsButton(direction)).not.toBeNull();
+        // The vertical dots draw circles, no path: found once by the icon set's own name on the drawing.
+        expect(drawingsNamed(screen.toJSON(), 'lucide-ellipsis-vertical')).toBe(1);
+        expect(headerButton(direction, 'chat.block.action')).toBeNull();
+        expect(headerButton(direction, 'common.a11y.report')).toBeNull();
+        expect(menuItem(direction, 'chat.block.action')).toBeNull();
+      },
+      () => chat.list.query.mockResolvedValue(open),
+    );
+  });
+
+  it('opens a menu offering «حظر» and «إبلاغ» while a block can be made', async () => {
+    await inEach(
+      async (direction) => {
+        await renderIn(direction, ui('confirmed', ENROLLMENT_ID, target));
+        await screen.findByText('رسالة 11');
+        await openOptions(direction);
+        expect(
+          screen.getAllByRole('menuitem').map((item) => item.props.accessibilityLabel as string),
+        ).toEqual([said(direction, 'chat.block.action'), said(direction, 'common.a11y.report')]);
+      },
+      () => chat.list.query.mockResolvedValue(open),
+    );
+  });
+
+  it('offers «إبلاغ» only while the switch is off', async () => {
+    await inEach(
+      async (direction) => {
+        await renderIn(direction, ui('confirmed', ENROLLMENT_ID, target));
+        await screen.findByText('رسالة 11');
+        await openOptions(direction);
+        expect(
+          screen.getAllByRole('menuitem').map((item) => item.props.accessibilityLabel as string),
+        ).toEqual([said(direction, 'common.a11y.report')]);
+      },
+      () => chat.list.query.mockResolvedValue({ messages: [message(11)], blockEnabled: false }),
+    );
+  });
+
+  it('leads «حظر» to its confirmation and «إبلاغ» to the report sheet naming the counterparty', async () => {
+    await inEach(
+      async (direction) => {
+        await renderIn(direction, ui('confirmed', ENROLLMENT_ID, target));
+        await screen.findByText('رسالة 11');
+        await openOptions(direction);
+        expect(menuItem(direction, 'chat.block.action')).not.toBeNull();
+        await fireEvent.press(menuItem(direction, 'chat.block.action') as TestInstance);
+        expect(
+          await screen.findByText(said(direction, 'chat.block.confirmTitle', { name: TEACHER })),
+        ).toBeTruthy();
+        // The menu closed behind its item.
+        expect(screen.queryAllByRole('menuitem')).toHaveLength(0);
+        await fireEvent.press(screen.getByText(said(direction, 'common.action.cancel')));
+        expect(chat.block.mutate).not.toHaveBeenCalled();
+        await openOptions(direction);
+        await fireEvent.press(menuItem(direction, 'common.a11y.report') as TestInstance);
+        expect(
+          await screen.findByText(said(direction, 'student.report.title', { teacher: TEACHER })),
+        ).toBeTruthy();
+        expect(screen.queryAllByRole('menuitem')).toHaveLength(0);
+      },
+      () => chat.list.query.mockResolvedValue(open),
     );
   });
 });

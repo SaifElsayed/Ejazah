@@ -5,10 +5,7 @@
 // it fell back, the student's options and the booking at once, keyed.
 import { describe, expect, it } from 'vitest';
 
-import {
-  remedyMonitor,
-  timelineEventKind,
-} from './admin/sessions.js';
+import { remedyMonitor, timelineEventKind } from './admin/sessions.js';
 import { listedRemedyStatus, sessionStatus } from './enrollments.js';
 import { idempotentProcedures } from './idempotent-procedures.js';
 import {
@@ -57,7 +54,12 @@ describe('the withdrawn make-up and the held remedy (003:T131, Q-8a)', () => {
 describe('where a remedy is placed (003:T130, Q-9 (a))', () => {
   it('names the placement and the fallback reason by the ERD enums', () => {
     expect(remedyPlacement.options).toEqual(['makeup_times', 'proposal']);
-    expect(remedyFallbackReason.options).toEqual(['no_free_occurrence', 'too_few_times']);
+    // 004:T091 (B2 (a)): `teacher_absent_none_free`, at the end, additively (R-API-9).
+    expect(remedyFallbackReason.options).toEqual([
+      'no_free_occurrence',
+      'too_few_times',
+      'teacher_absent_none_free',
+    ]);
   });
 
   it('carries both on the parties’ view, optional, and refuses another value', () => {
@@ -79,8 +81,11 @@ describe('where a remedy is placed (003:T130, Q-9 (a))', () => {
     } as const;
     expect(remedyMonitor.parse(monitored)).toEqual(monitored);
     expect(
-      remedyMonitor.parse({ ...monitored, placement: 'proposal', fallbackReason: 'no_free_occurrence' })
-        .fallbackReason,
+      remedyMonitor.parse({
+        ...monitored,
+        placement: 'proposal',
+        fallbackReason: 'no_free_occurrence',
+      }).fallbackReason,
     ).toBe('no_free_occurrence');
   });
 });
@@ -123,12 +128,15 @@ describe('sessions.remedy.book (003:T130, keyed)', () => {
     const { idempotencyKey: _key, ...unkeyed } = input;
     expect(sessionsRemedyBookInput.safeParse(unkeyed).success).toBe(false);
     expect(
-      sessionsRemedyBookInput.safeParse({ ...input, localDate: '2026-12-02T18:00:00.000Z' }).success,
+      sessionsRemedyBookInput.safeParse({ ...input, localDate: '2026-12-02T18:00:00.000Z' })
+        .success,
     ).toBe(false);
   });
 
   it('answers the make-up booked', () => {
-    expect(sessionsRemedyBookOutput.parse({ makeupSessionId: id })).toEqual({ makeupSessionId: id });
+    expect(sessionsRemedyBookOutput.parse({ makeupSessionId: id })).toEqual({
+      makeupSessionId: id,
+    });
   });
 
   it('is a keyed procedure', () => {

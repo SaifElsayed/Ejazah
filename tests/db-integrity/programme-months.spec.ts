@@ -139,6 +139,7 @@ async function activeProgramme(offered?: {
   const teacherId = await person('female');
   await database.teacherProfile.create({
     data: {
+      chosenTracks: ['recitation', 'ijazah_track'],
       userId: teacherId,
       bio: 'Probe',
       qualificationSummary: 'Probe',
@@ -730,6 +731,7 @@ describe('programme.pay against another checkout of the student (006:T009, FR-BO
     const other = await person('female');
     await database.teacherProfile.create({
       data: {
+        chosenTracks: ['recitation', 'ijazah_track'],
         userId: other,
         bio: 'Probe',
         qualificationSummary: 'Probe',
@@ -976,6 +978,7 @@ async function otherTeachersPackage(): Promise<{ packageId: string; slotId: stri
   const other = await person('female');
   await database.teacherProfile.create({
     data: {
+      chosenTracks: ['recitation', 'ijazah_track'],
       userId: other,
       bio: 'Probe',
       qualificationSummary: 'Probe',

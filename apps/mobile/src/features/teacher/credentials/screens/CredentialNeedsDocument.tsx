@@ -2,6 +2,9 @@
 // subject, the reviewer's note and when it was written, the current file; «رفع ملف آخر» opens the
 // picker, uploads the new PDF and sends it (`teacher.credentials.replaceDocument`), and the
 // credential waits for review again on the credentials page.
+// R3 integration, the owner's «Approve all six» item 5 (002:T209, FR-153 as amended): the ijazah is
+// named by its riwaya, «إجازة برواية …» (the listed one, else the transcribed one of an old row), and
+// its file the same way, as «إجازاتي»'s card names it; the subject only on an old row with neither.
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -23,11 +26,11 @@ import { useT } from '../../../../i18n';
 import { useApi } from '../../../../lib/api';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { pickPdf } from '../../../../lib/files';
-import { useSubjectName } from '../../../../lib/subjects';
 import { useFileSize } from '../../../shared/documents';
 import { StackScreen } from '../../../shared/screen';
 import { NotLoaded } from '../../../shared/states';
 import { useCredentialActions, useCredentials } from '../api';
+import { useIjazahName } from '../ijazahs';
 import { useCredentialDate } from './TeacherCredentials';
 
 export function CredentialNeedsDocument() {
@@ -36,7 +39,7 @@ export function CredentialNeedsDocument() {
   const { client } = useApi();
   const credentials = useCredentials();
   const actions = useCredentialActions();
-  const nameOf = useSubjectName();
+  const nameOf = useIjazahName();
   const size = useFileSize();
   const dated = useCredentialDate();
   const [sending, setSending] = useState(false);
@@ -59,15 +62,15 @@ export function CredentialNeedsDocument() {
     }
   }
 
-  const subject = credential === undefined ? '' : nameOf(credential.subject);
+  const named = credential === undefined ? undefined : nameOf(credential);
+  const subject = named?.name ?? '';
+  const title =
+    named?.byRiwaya === true
+      ? t('common.format.ijazahIn', { riwaya: named.name })
+      : t('teacher.credentials.credential.title', { subject });
   return (
     <StackScreen
-      header={
-        <NavHeader
-          title={t('teacher.credentials.credential.title', { subject })}
-          back={{ kind: 'back', onPress: () => router.back() }}
-        />
-      }
+      header={<NavHeader title={title} back={{ kind: 'back', onPress: () => router.back() }} />}
       footer={
         credential === undefined ? undefined : (
           <ActionBar>

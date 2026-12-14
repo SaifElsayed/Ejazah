@@ -118,7 +118,8 @@ describe('the track (ADR 0018 D1)', () => {
 describe('create and update', () => {
   it('create needs every field and the idempotency key', () => {
     expect(packagesCreateInput.safeParse(create).success).toBe(true);
-    for (const field of Object.keys(create)) {
+    // 003:T135 (R3, rule d): `subjectId` is deprecated and optional, unread by the server.
+    for (const field of Object.keys(create).filter((key) => key !== 'subjectId')) {
       const { [field as keyof typeof create]: _dropped, ...partial } = create;
       expect(packagesCreateInput.safeParse(partial).success).toBe(false);
     }
