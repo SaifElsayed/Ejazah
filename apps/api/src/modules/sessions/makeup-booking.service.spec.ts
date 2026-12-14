@@ -1007,6 +1007,7 @@ describe('a make-up booked at once on a make-up time (003:T130)', () => {
     expect(await none.booking.bookOnTime(tx, deadline)).toEqual({
       outcome: 'none_free',
       postponedAssessment: false,
+      endPlacementOff: false,
     });
     const settled = world({
       first: onTimes(),
@@ -1038,9 +1039,33 @@ describe('a make-up booked at once on a make-up time (003:T130)', () => {
         occurrence: 'nearest_at_deadline',
         operation: 'advance-remedies',
       }),
-    ).toEqual({ outcome: 'none_free', postponedAssessment: true });
+    ).toEqual({ outcome: 'none_free', postponedAssessment: true, endPlacementOff: false });
     expect(postponed.journal).not.toContain('insert');
     expect(postponed.logged).toEqual([]);
+  });
+
+  // 004:T091: `none_free` carries the reading's end placement turned off, so the window's end places
+  // nothing on the weekly time (`remedy.service.ts`).
+  it('answers none_free with the end placement off, as the reading read it, nothing written', async () => {
+    const off = world({
+      first: onTimes(),
+      lockedFromRead: 2,
+      reading: {
+        kept: 3,
+        minimum: 2,
+        postponedAssessment: false,
+        endPlacementOff: true,
+        occurrences: [free(TIME_A, '2026-11-18', 'busy')],
+      },
+    });
+    expect(
+      await off.booking.bookOnTime(tx, {
+        remedyId: REMEDY,
+        occurrence: 'nearest_at_deadline',
+        operation: 'advance-remedies',
+      }),
+    ).toEqual({ outcome: 'none_free', postponedAssessment: false, endPlacementOff: true });
+    expect(off.journal).not.toContain('insert');
   });
 });
 

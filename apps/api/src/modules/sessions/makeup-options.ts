@@ -54,6 +54,15 @@
 // `users` row first). A lapsed one, or one on a session no longer scheduled, holds nothing. The move
 // request reads its own times through `readingIn`: the window it names (`move-request.ts`), its own
 // request's held time left out.
+//
+// 004:T091 of specs/004-sessions (SRS DEC-111's fallback behind its switch; the owner's R6, R7 (a)):
+// THE PLACEMENT AT THE PACKAGE'S END is `makeup_end_placement_enabled`, a top switch, off by default.
+// On, today's rules above. Off, the remedy is never placed on the proposal: with no free occurrence
+// within the horizon the reading adds the nearest free one past it, alone, read over one more
+// horizon (`endPlacementOff` marks the reading; the switch is read only where the two differ: fewer
+// kept times than the minimum, or none free within the horizon); the placement is the make-up times once one is
+// free, whatever the minimum, and none at all with none free (`placement: 'none'`: nothing written,
+// the sweep tries again). A postponed assessment keeps its own window, never read past.
 import { makeupTimeHorizonDays, makeupTimesMinimum } from '@ijazah/contracts';
 import {
   addDays,
@@ -74,6 +83,7 @@ import {
 import { z } from 'zod';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
+import { programmeEnabled } from '../../platform/settings/registry.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { keptMakeupTimesOf, type MakeupTimeRow } from '../catalog/index.js';
 import { type HeldMoveTime, heldMoveTimesAmong } from './cancellation.repository.js';
@@ -99,6 +109,13 @@ export const MAKEUP_TIMES_MINIMUM_SETTING = 'makeup_times_minimum';
 export const MAKEUP_TIME_HORIZON_SETTING = 'makeup_time_horizon_days';
 /** 006:T029: the days from a postponed assessment's request its new time lies within (SRS §3.14, 7). */
 export const ASSESSMENT_RESCHEDULE_SETTING = 'assessment_reschedule_days';
+/** 004:T091: the placement at the package's end turned on (a top switch, off by default). */
+export const MAKEUP_END_PLACEMENT_SETTING = 'makeup_end_placement_enabled';
+
+/** 004:T091: whether `makeup_end_placement_enabled` is 1. */
+export async function endPlacementOn(settings: SettingsReader): Promise<boolean> {
+  return (await settings.read(MAKEUP_END_PLACEMENT_SETTING, programmeEnabled)) === 1;
+}
 
 /** The reschedule days' read-site schema: whole days, at least 1 (the registry bounds them, 1 to 28). */
 const rescheduleDays = z.int().positive();
@@ -150,12 +167,19 @@ export interface MakeupReading {
   readonly occurrences: readonly MakeupOccurrence[];
   /** PR #165 r1 Major 2: the session is a postponed assessment (`postponedAssessment`). */
   readonly postponedAssessment: boolean;
+  /**
+   * 004:T091: present when `makeup_end_placement_enabled` was off at the reading: no proposal, and
+   * the nearest free occurrence past the horizon read when none was free within it.
+   */
+  readonly endPlacementOff?: true;
 }
 
 /** Where a reading places the remedy (this file's head, THE PLACEMENT). */
 export type MakeupPlacement =
   | { readonly placement: 'makeup_times' }
-  | { readonly placement: 'proposal'; readonly fallbackReason: FallbackReason };
+  | { readonly placement: 'proposal'; readonly fallbackReason: FallbackReason }
+  /** 004:T091: the end placement off and no free occurrence at all: nothing is placed. */
+  | { readonly placement: 'none' };
 
 /** What the reading reads; faked in a spec. */
 export interface MakeupOptionsStore {
@@ -276,6 +300,11 @@ export function postponedAssessment(
  * placed on the make-up times once one is free; with none free its callers write no proposal for it.
  */
 export function placementOf(reading: MakeupReading): MakeupPlacement {
+  if (reading.endPlacementOff === true && !reading.postponedAssessment) {
+    return nearestFree(reading) === undefined
+      ? { placement: 'none' }
+      : { placement: 'makeup_times' };
+  }
   if (!reading.postponedAssessment && reading.kept < reading.minimum) {
     return { placement: 'proposal', fallbackReason: 'too_few_times' };
   }
@@ -489,7 +518,28 @@ export function createMakeupOccurrences({
   return {
     readingOf: async (tx, subject, now) => {
       const { window, postponedAssessment: assessment } = await windowOf(tx, subject, now);
-      return readIn(tx, subject, window, now, assessment, undefined);
+      const reading = await readIn(tx, subject, window, now, assessment, undefined);
+      if (assessment) return reading;
+      // Both settings place a remedy with the minimum kept and one free on the make-up times, read
+      // as today: the switch is read only where they differ.
+      const placedOnTimes = reading.kept >= reading.minimum && nearestFree(reading) !== undefined;
+      if (placedOnTimes || (await endPlacementOn(settings))) return reading;
+      // 004:T091: the end placement off (this file's head).
+      const marked = { ...reading, endPlacementOff: true as const };
+      if (nearestFree(reading) !== undefined) return marked;
+      const horizonDays = await settings.read(MAKEUP_TIME_HORIZON_SETTING, makeupTimeHorizonDays);
+      const past = await readIn(
+        tx,
+        subject,
+        { from: window.to, to: new Date(addDays(window.to, horizonDays)) },
+        now,
+        false,
+        undefined,
+      );
+      const nearest = nearestFree(past);
+      return nearest === undefined
+        ? marked
+        : { ...marked, occurrences: [...reading.occurrences, nearest] };
     },
     readingIn: (tx, subject, window, now, exceptRequestId) =>
       readIn(tx, subject, window, now, false, exceptRequestId),

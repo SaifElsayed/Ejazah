@@ -70,7 +70,8 @@ const SETTINGS: Record<string, unknown> = {
   // Phase 1 (T002): data-model.md §4 of specs/002-identity, in its order.
   admin_lockout_attempts: 5,
   admin_lockout_minutes: 15,
-  makeup_choice_window_days: 7,
+  // 004:T091 (R3; Q3 (a)): three days, one setting for every remedy (was 7).
+  makeup_choice_window_days: 3,
   otp_code_ttl_minutes: 10,
   // 002:T203 (SRS §3.14, DEC-135, Q4 (a)): 3 on a new database (was 5); a seeded one keeps its row.
   otp_max_attempts: 3,
@@ -264,6 +265,8 @@ const SETTINGS: Record<string, unknown> = {
   move_request_enabled: 1,
   // 003:T138 (R3): the postponement without consent, off.
   postponement_enabled: 0,
+  // 004:T091 (R3): the placement at the package's end, off.
+  makeup_end_placement_enabled: 0,
 };
 
 /** T069: the six limits' keys, and the two windows (the restore window's default moved to 14). */
@@ -489,7 +492,8 @@ describe('the seed (T074)', () => {
     // 002:T194: + otp_resend_wait_seconds (151 + 1). 002:T203: + otp_lockout_minutes (152 + 1).
     // 002:T206: + account_deletion_grace_days (153 + 1). 002:T205 as amended: + terms_notice_days,
     // terms_notice_mail_enabled and terms_notice_mail_daily_cap (154 + 3). 004:T090 (R3): + the move
-    // request's four (157 + 4). 003:T138 (R3): + postponement_enabled (161 + 1).
-    expect(counts).toEqual([{ subjects: '5', settings: '162', admins: '1' }]);
+    // request's four (157 + 4). 003:T138 (R3): + postponement_enabled (161 + 1). 004:T091 (R3): +
+    // makeup_end_placement_enabled (162 + 1).
+    expect(counts).toEqual([{ subjects: '5', settings: '163', admins: '1' }]);
   });
 });

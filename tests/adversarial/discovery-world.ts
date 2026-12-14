@@ -564,11 +564,15 @@ const SETTINGS: Record<string, unknown> = {
   // offered at once, as seeded.
   postponement_notice_hours: 12,
   postponement_interval_weeks: 4,
+  // 003:T138 (R3, rule d): the postponement's switch on (seeded off), so its path is open here.
+  postponement_enabled: 1,
   makeup_choice_window_days: 7,
   makeup_counter_answer_hours: 72,
   // 003:T130 (rule d): the make-up-only times every offer now reads, as seeded.
   makeup_times_minimum: 2,
   makeup_time_horizon_days: 14,
+  // 004:T091 (R3, rule d): the placement at the package's end, as seeded (off).
+  makeup_end_placement_enabled: 0,
   // 006:T029 (B-FA, rule d; SRS §3.14, DEC-118, Q-13 (a)): «did not happen»'s two windows and its
   // limit, and the student's cancel after the teacher's postponement, as seeded. Every reader of
   // session 1's outcome reads the answer hours (Q-s10 (a)).

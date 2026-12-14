@@ -1146,3 +1146,75 @@ describe('remedy offer: the proposal over N weekly times (006:T039)', () => {
     expect((await twoTimes().offerLocked(tx, SESSION))?.proposedDate).toBe('2026-12-13');
   });
 });
+
+// 004:T091 of specs/004-sessions (SRS DEC-111's fallback behind `makeup_end_placement_enabled`, off
+// by default; R6, R7 (a)): off, the offer and the sweep's check never place a proposal: a reading
+// with a free occurrence (past the horizon included) is placed on the make-up times; with none,
+// nothing is written and one warn line says so; a make-up times remedy is never switched.
+describe('remedy offer: the placement at the package’s end turned off (004:T091)', () => {
+  const TIME = '0199d0a0-0000-7000-8000-0000000000f1';
+  const occurrence = (state: MakeupOccurrence['state']): MakeupOccurrence => ({
+    makeupTimeId: TIME,
+    localDate: '2026-12-16',
+    startTimeLocal: '20:00:00',
+    timezone: CAIRO,
+    startsAt: new Date('2026-12-16T18:00:00Z'),
+    endsAt: new Date('2026-12-16T19:00:00Z'),
+    durationMinutes: 60,
+    state,
+    ...(state === 'busy' ? { withOtherTeacher: true } : {}),
+  });
+
+  it('places it on the make-up times with fewer kept times than the minimum, one free', async () => {
+    reading = {
+      kept: 1,
+      minimum: 2,
+      postponedAssessment: false,
+      endPlacementOff: true,
+      occurrences: [occurrence('free')],
+    };
+    const offered = await offerOf().offerLocked(tx, SESSION);
+    expect(inserted.map(({ row }) => [row.placement, row.fallbackReason, row.proposedDate])).toEqual(
+      [['makeup_times', null, null]],
+    );
+    expect(offered).toMatchObject({ placement: 'makeup_times', proposedDate: null });
+  });
+
+  it('writes nothing with none free at all, one warn line with the ids', async () => {
+    reading = {
+      kept: 3,
+      minimum: 2,
+      postponedAssessment: false,
+      endPlacementOff: true,
+      occurrences: [occurrence('busy')],
+    };
+    expect(await offerOf().offerLocked(tx, SESSION)).toBeNull();
+    expect(inserted).toEqual([]);
+    expect(warnings).toEqual([
+      {
+        fields: { sessionId: SESSION, enrollmentId: ENROLLMENT, reason: 'no_free_makeup_time' },
+        message: 'A remedy offer found no free make-up time and placed none',
+      },
+    ]);
+  });
+
+  it('never switches a make-up times remedy to the proposal: kept, nothing written', async () => {
+    existing = {
+      id: REMEDY,
+      status: 'proposed',
+      kind: 'makeup',
+      caseId: null,
+      placement: 'makeup_times',
+      choiceClosesAt: new Date('2026-12-06T08:00:00Z'),
+    };
+    reading = {
+      kept: 2,
+      minimum: 2,
+      postponedAssessment: false,
+      endPlacementOff: true,
+      occurrences: [occurrence('busy')],
+    };
+    expect(await offerOf().recheck(tx, SESSION)).toEqual({ outcome: 'kept' });
+    expect(switched).toEqual([]);
+  });
+});

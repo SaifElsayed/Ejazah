@@ -86,6 +86,8 @@ const SETTINGS: Record<string, number> = {
   // 003:T130 (rule d): the make-up-only times every offer now reads, as seeded.
   makeup_times_minimum: 2,
   makeup_time_horizon_days: 14,
+  // 004:T091 (rule d): the placement at the package's end on, so today's proposals stand.
+  makeup_end_placement_enabled: 1,
   enrollment_restore_window_days: 7,
   ban_restore_window_days: 14, // T073: a ban's closing's hold (T070), read by `slotWeekTaken`
   idempotency_key_ttl_hours: 24,

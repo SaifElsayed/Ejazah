@@ -1305,6 +1305,8 @@ type ChoiceEnd =
   | { readonly outcome: 'no_free_week'; readonly enrollmentId: string }
   // Item 7 (b): placed on the weekly slot in its own transaction, then booked as a proposal.
   | { readonly outcome: 'placed_on_proposal'; readonly enrollmentId: string }
+  /** 004:T091: the end placement off and no free make-up time at all at the deadline. */
+  | { readonly outcome: 'no_free_makeup_time'; readonly enrollmentId: string }
   | {
       readonly outcome: 'handed_off';
       readonly handed: Awaited<ReturnType<RemedyCase['handOff']>>;
@@ -1385,6 +1387,8 @@ export function createRemedyWindows({
       return { outcome: 'booked_at_deadline', enrollmentId, placement: 'makeup_times' };
     }
     if (made.outcome === 'not_due' || made.postponedAssessment) return { outcome: 'not_due' };
+    // 004:T091: never the weekly time while the placement at the package's end is off.
+    if (made.endPlacementOff) return { outcome: 'no_free_makeup_time', enrollmentId };
     const bound = new Date(addHours(now, remedy.snapshotFirstSessionLeadHours));
     const week = await proposals.proposalAt(tx, remedy.sessionId, bound);
     if (week === null) return { outcome: 'no_free_week', enrollmentId };
@@ -1552,6 +1556,17 @@ export function createRemedyWindows({
           log.warn(
             { sessionId, enrollmentId: ended.enrollmentId, reason: 'no_free_week' },
             'A remedy offer found no free week for its proposal',
+          );
+          return 'refused';
+        case 'no_free_makeup_time':
+          log.warn(
+            {
+              remedyId,
+              sessionId,
+              enrollmentId: ended.enrollmentId,
+              reason: 'no_free_makeup_time',
+            },
+            'A remedy at its deadline found no free make-up time and placed none',
           );
           return 'refused';
         case 'placed_on_proposal':

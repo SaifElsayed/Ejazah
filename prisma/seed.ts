@@ -128,7 +128,8 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   ['rate_limit_authentication_budget', { limit: 1000, window_seconds: 900 }],
   ['admin_lockout_attempts', 5],
   ['admin_lockout_minutes', 15],
-  ['makeup_choice_window_days', 7],
+  // 004:T091 (R3; Q3 (a)): was 7; a database already seeded keeps its value (ON CONFLICT DO NOTHING).
+  ['makeup_choice_window_days', 3],
   ['otp_code_ttl_minutes', 10],
   // 002:T203 (SRS §3.14, DEC-135, Q4 (a)): 3 on a new database (was 5); a database already seeded
   // keeps its row until an administrator changes it (F4).
@@ -367,6 +368,8 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   ['move_request_enabled', 1],
   // 003:T138 (R3): the postponement without consent, off.
   ['postponement_enabled', 0],
+  // 004:T091 (R3): the placement at the package's end, off.
+  ['makeup_end_placement_enabled', 0],
 ];
 
 const MFA_SECRET_COLUMN = 'admin_users.mfa_secret_encrypted';

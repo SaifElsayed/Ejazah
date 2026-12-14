@@ -466,7 +466,8 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     'days',
     'sessions',
     'Make-up choice window (days)',
-    7,
+    // 004:T091 (R3; SRS §3.14 as amended 2026-12-12, DEC-132, Q3 (a)): was 7.
+    3,
   ),
   otp_code_ttl_minutes: whole(
     positiveWhole,
@@ -1449,6 +1450,16 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     'count',
     'sessions',
     'Postponement without consent turned on (off: the action is hidden and the server refuses a new postponement; those made continue)',
+    0,
+    { min: 0, max: PROGRAMME_ENABLED_MAX },
+  ),
+  // 004:T091 (R3; SRS DEC-111's fallback, DEC-132; R6, R7 (a)): the placement at the package's end,
+  // a top switch, off.
+  makeup_end_placement_enabled: whole(
+    programmeEnabled,
+    'count',
+    'sessions',
+    "Make-up placement at the package's end turned on (off: no proposal; the nearest free make-up time is offered, past the horizon if needed)",
     0,
     { min: 0, max: PROGRAMME_ENABLED_MAX },
   ),

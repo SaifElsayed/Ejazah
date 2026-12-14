@@ -178,7 +178,12 @@ export type MakeupTimeBooked =
    * At the deadline: no free occurrence left, nothing written (its caller books the weekly slot, never
    * for a postponed assessment: PR #165 r1 Major 2).
    */
-  | { readonly outcome: 'none_free'; readonly postponedAssessment: boolean }
+  | {
+      readonly outcome: 'none_free';
+      readonly postponedAssessment: boolean;
+      /** 004:T091: the end placement was off at the reading: no weekly-time placement follows. */
+      readonly endPlacementOff: boolean;
+    }
   /** At the deadline: not past it yet, or no longer a `makeup_times` remedy open. */
   | { readonly outcome: 'not_due' };
 
@@ -604,7 +609,11 @@ export function createMakeupBooking({
     const chosen = chosenOf(occurrence, free);
     if (chosen === undefined) {
       if (atDeadline && nearest === undefined) {
-        return { outcome: 'none_free', postponedAssessment: reading.postponedAssessment };
+        return {
+          outcome: 'none_free',
+          postponedAssessment: reading.postponedAssessment,
+          endPlacementOff: reading.endPlacementOff === true,
+        };
       }
       throw refusal(ids, 'SLOT_NOT_OFFERED', 'not_offered');
     }

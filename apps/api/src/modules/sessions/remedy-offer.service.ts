@@ -558,6 +558,18 @@ export function createRemedyOffer({
           fallbackReason: null,
         },
       };
+    } else if (placement.placement === 'none') {
+      // 004:T091: the end placement off and no free make-up time at all: nothing written, one warn
+      // line, the sweep tries again each run.
+      log?.warn(
+        {
+          sessionId: session.id,
+          enrollmentId: session.enrollmentId,
+          reason: 'no_free_makeup_time',
+        },
+        'A remedy offer found no free make-up time and placed none',
+      );
+      return null;
     } else {
       // PR #165 r1 Major 2: never the weekly time for a postponed assessment; nothing written or
       // logged, the sweep retries every run (this file's head).
@@ -625,8 +637,10 @@ export function createRemedyOffer({
       // Only no free occurrence left switches it (FR-MAKEUP-3 as amended: «every occurrence becomes
       // busy before a pick»); a time deleted since, its free ones still shown, does not.
       if (reading.occurrences.some(({ state }) => state === 'free')) return { outcome: 'kept' };
-      // PR #165 r1 Major 2: a postponed assessment's is never switched to the weekly time.
-      if (reading.postponedAssessment) return { outcome: 'kept' };
+      // PR #165 r1 Major 2: a postponed assessment's is never switched to the weekly time; 004:T091:
+      // nor any remedy while the placement at the package's end is off.
+      if (reading.postponedAssessment || reading.endPlacementOff === true)
+        return { outcome: 'kept' };
       const written = await proposalRow(tx, session, terms, now, 'no_free_occurrence');
       if (written === null) return { outcome: 'kept' };
       if (!(await store.switchToProposal(tx, remedy.id, written.row))) {

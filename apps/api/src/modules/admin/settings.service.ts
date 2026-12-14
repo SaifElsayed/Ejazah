@@ -207,6 +207,7 @@ export const TOP_SWITCHES: readonly string[] = [
   // 004:T090 (R3; SRS §3.14, DEC-132, R3 (b)): the move request, read by `sessions.cancellation`.
   'move_request_enabled',
   'postponement_enabled',
+  'makeup_end_placement_enabled',
 ];
 
 /** 006:T033 (FR-763, FR-736's words, Q-f6): a top switch's words for 1 (on) and for 0 (off). */

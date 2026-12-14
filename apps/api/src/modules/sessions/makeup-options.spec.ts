@@ -40,6 +40,8 @@ const SETTINGS: Record<string, number> = {
   assessment_reschedule_days: 7,
   // 004:T090: a held time lapses 12 hours before the earlier of its two times.
   move_request_notice_hours: 12,
+  // 004:T091: the placement at the package's end turned on, so today's cases read as before.
+  makeup_end_placement_enabled: 1,
 };
 
 const created = new Date('2026-11-01T00:00:00Z');
@@ -465,5 +467,77 @@ describe("a move request's held time (004:T090)", () => {
       MOVE,
     );
     expect(shown(reading)).toEqual([['wed', '2026-12-02', 'free']]);
+  });
+});
+
+// 004:T091 of specs/004-sessions (SRS DEC-111's fallback behind its switch; R6, R7 (a)): with
+// `makeup_end_placement_enabled` off and no free occurrence within the horizon, the reading carries
+// the nearest free occurrence past it, alone, read over one more horizon; the placement is then the
+// make-up times, and with none free at all there is none (no proposal). On, nothing past is read.
+describe('the placement at the package’s end behind its switch (004:T091)', () => {
+  /** Every occurrence within the horizon (to Tue 12/15 16:50Z) busy with another teacher. */
+  const busyToHorizon = () => {
+    held = [at('2026-12-01T00:00:00Z', 60 * 24 * 14)];
+  };
+
+  it('off, none free within the horizon: the nearest free one past it is shown, alone, and placed on', async () => {
+    settings.makeup_end_placement_enabled = 0;
+    busyToHorizon();
+    const reading = await occurrences().readingOf(tx, subject, SETTLED);
+    expect(shown(reading)).toEqual([
+      ['wed', '2026-12-02', 'busy'],
+      ['sat', '2026-12-05', 'busy'],
+      ['wed', '2026-12-09', 'busy'],
+      ['sat', '2026-12-12', 'busy'],
+      ['wed', '2026-12-16', 'free'],
+    ]);
+    expect(placementOf(reading)).toEqual({ placement: 'makeup_times' });
+    expect(nearestFree(reading)?.startsAt.toISOString()).toBe('2026-12-16T18:00:00.000Z');
+  });
+
+  it('on, none free within the horizon: nothing past it is read, the proposal as today', async () => {
+    busyToHorizon();
+    const reading = await occurrences().readingOf(tx, subject, SETTLED);
+    expect(shown(reading).map(([, , state]) => state)).toEqual(['busy', 'busy', 'busy', 'busy']);
+    expect(placementOf(reading)).toEqual({
+      placement: 'proposal',
+      fallbackReason: 'no_free_occurrence',
+    });
+  });
+
+  it('off, one free within the horizon: nothing past it is read', async () => {
+    settings.makeup_end_placement_enabled = 0;
+    const reading = await occurrences().readingOf(tx, subject, SETTLED);
+    expect(shown(reading)).toHaveLength(4);
+    expect(placementOf(reading)).toEqual({ placement: 'makeup_times' });
+  });
+
+  it('off, fewer kept times than the minimum: placed on the free one, never the proposal', async () => {
+    settings.makeup_end_placement_enabled = 0;
+    kept = [wednesday];
+    const reading = await occurrences().readingOf(tx, subject, SETTLED);
+    expect(placementOf(reading)).toEqual({ placement: 'makeup_times' });
+    // One free within the horizon: nothing past it is read.
+    expect(shown(reading)).toEqual([
+      ['wed', '2026-12-02', 'free'],
+      ['wed', '2026-12-09', 'free'],
+    ]);
+  });
+
+  it('off, none free even past the horizon: no placement at all', async () => {
+    settings.makeup_end_placement_enabled = 0;
+    held = [at('2026-12-01T00:00:00Z', 60 * 24 * 30)];
+    const reading = await occurrences().readingOf(tx, subject, SETTLED);
+    expect(nearestFree(reading)).toBeUndefined();
+    expect(placementOf(reading)).toEqual({ placement: 'none' });
+  });
+
+  it('off, a postponed assessment: its own window only, nothing past it', async () => {
+    settings.makeup_end_placement_enabled = 0;
+    postponedAt = new Date('2026-11-30T16:00:00Z');
+    programmeState = 'awaiting_offer';
+    held = [at('2026-12-01T00:00:00Z', 60 * 24 * 14)];
+    const reading = await occurrences().readingOf(tx, subject, SETTLED);
+    expect(reading.occurrences.every(({ state }) => state !== 'free')).toBe(true);
   });
 });

@@ -385,6 +385,7 @@ describe('settings.update of a top switch with its typed word (006:T033, FR-763)
       // 004:T090 (R3): the move request.
       'move_request_enabled',
       'postponement_enabled',
+      'makeup_end_placement_enabled',
     ]);
   });
 });
