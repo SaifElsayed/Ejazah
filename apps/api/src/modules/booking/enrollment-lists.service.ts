@@ -109,9 +109,11 @@ import type {
   TeacherStudentsGetOutput,
   TeacherStudentsListInput,
   TeacherStudentsListOutput,
+  TeacherHomeRow,
   TeacherTodayOutput,
+  TeacherTodaySession,
 } from '@ijazah/contracts';
-import { HOME_NEXT_SESSIONS } from '@ijazah/contracts';
+import { HOME_NEXT_SESSIONS, TODAY_NEXT_SESSIONS } from '@ijazah/contracts';
 import { addMinutes, endOfLocalDay, localDateIn, startOfLocalDay } from '@ijazah/time';
 import { z } from 'zod';
 
@@ -1151,7 +1153,119 @@ export async function studentHomeOf(
   };
 }
 
-/** 003:T139 RED STUB. */
+// ---------------------------------------------------------------------------------------------
+// 003:T139 (SRS DEC-134; FR-391, FR-415 as amended and new; the notes items 16, 17, 50ح, 55): the
+// teacher's «اليوم», the day (`teacherTodayOf`) beside the students' tab's reads (`contextOf` over
+// `activeOfTeacher`), so the rows and the next sessions agree with the lists. Nothing of a paused
+// enrollment (004:T074's rule, this file's head).
+
+/** The offer to write, if one waits: the assessment held and the deadline set and not passed. */
+function offerDueOf(programme: HomeProgrammeRow | undefined, now: Date): Date | undefined {
+  if (programme?.state !== 'awaiting_offer' || programme.offerDueAt === null) return undefined;
+  return programme.offerDueAt.getTime() > now.getTime() ? programme.offerDueAt : undefined;
+}
+
+/** The nearest deadline first; ties by enrollment and kind, so the order is stable. */
+function byDeadline(a: TeacherHomeRow, b: TeacherHomeRow): number {
+  return (
+    a.dueAt.localeCompare(b.dueAt) ||
+    a.enrollmentId.localeCompare(b.enrollmentId) ||
+    a.kind.localeCompare(b.kind)
+  );
+}
+
+/** A session as every list answers it, from `context`'s reads. */
+function listedIn(context: ItemContext): (session: EnrollmentSessionRow) => ListedSession {
+  return (session) =>
+    listedSessionOf(
+      session,
+      context.pending,
+      context.remedies,
+      context.postponements,
+      context.agreed,
+    );
+}
+
+/** A session of `row` as the teacher's day answers it: with the enrollment, the student, the package. */
+function teacherSessionOf(
+  row: ListedEnrollmentRow,
+  session: EnrollmentSessionRow,
+  context: ItemContext,
+): TeacherTodaySession {
+  return {
+    ...listedIn(context)(session),
+    enrollmentId: row.id,
+    student: studentOf(context.names, row.studentUserId),
+    summary: termsOf(row, context.subjects),
+  };
+}
+
+/** «مطلوب منك»: every row waiting on the teacher among `rows` (none paused), the nearest deadline first. */
+async function teacherRequiredOf(
+  tx: Transaction,
+  store: EnrollmentListsStore,
+  rows: readonly ListedEnrollmentRow[],
+  context: ItemContext,
+): Promise<TeacherHomeRow[]> {
+  const { now } = context;
+  const enrollmentIds = rows.map(({ id }) => id);
+  const sessionsOf = (row: ListedEnrollmentRow) => context.sessions.get(row.id) ?? [];
+  const listedOf = listedIn(context);
+  const moved = rows.flatMap((row) => sessionsOf(row).filter(({ id }) => context.pending.has(id)));
+  const [programmes, timeRequests, requesters] = await Promise.all([
+    store.homeProgrammesOf(tx, enrollmentIds),
+    store.openTimeRequestsOf(tx, enrollmentIds, 'student'),
+    store.pendingRequestsOf(
+      tx,
+      moved.map(({ id }) => id),
+    ),
+  ]);
+  const rowOf = (
+    row: ListedEnrollmentRow,
+    kind: TeacherHomeRow['kind'],
+    dueAt: Date,
+    session?: EnrollmentSessionRow,
+  ): TeacherHomeRow[] => {
+    if (dueAt.getTime() <= now.getTime()) return [];
+    return [
+      {
+        kind,
+        enrollmentId: row.id,
+        student: studentOf(context.names, row.studentUserId),
+        summary: termsOf(row, context.subjects),
+        ...(session === undefined ? {} : { session: listedOf(session) }),
+        dueAt: dueAt.toISOString(),
+      },
+    ];
+  };
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return rows
+    .flatMap((row) => {
+      const offerDue = offerDueOf(programmes.get(row.id), now);
+      return [
+        ...(offerDue === undefined ? [] : rowOf(row, 'write_offer', offerDue)),
+        // The student's move request; the teacher's own waits on the student, not on them.
+        ...sessionsOf(row).flatMap((session) =>
+          requesters.get(session.id)?.requestedByUserId === row.studentUserId
+            ? rowOf(row, 'answer_move', moveRequestAnswerBy(session), session)
+            : [],
+        ),
+      ];
+    })
+    .concat(
+      timeRequests.flatMap(({ enrollmentId, answerDueAt }) => {
+        const row = byId.get(enrollmentId);
+        return row === undefined ? [] : rowOf(row, 'answer_time_change', answerDueAt);
+      }),
+    )
+    .sort(byDeadline);
+}
+
+/**
+ * `teacher.today`: the day, «مطلوب منك», the hero (the session of the day under way or the nearest,
+ * with its join period from `early_join_lead_minutes`), and on a day with no session the next session
+ * of all the teacher's enrollments and exactly the `TODAY_NEXT_SESSIONS` after it (FR-391, FR-415).
+ */
 export async function teacherHomeOf(
   tx: Transaction,
   store: EnrollmentListsStore,
@@ -1159,7 +1273,55 @@ export async function teacherHomeOf(
   clock: HomeClock,
   windowDays: WindowDays,
 ): Promise<TeacherTodayOutput> {
-  return teacherTodayOf(tx, store, teacherUserId, clock.now, windowDays);
+  const { now } = clock;
+  const [day, rows] = await Promise.all([
+    teacherTodayOf(tx, store, teacherUserId, now, windowDays),
+    store.activeOfTeacher(tx, teacherUserId),
+  ]);
+  const context = await contextOf(tx, store, rows, ofStudent, now, windowDays);
+  const live = rows.filter(({ id }) => !context.paused.has(id));
+  const required = await teacherRequiredOf(tx, store, live, context);
+  if (day.sessions.length > 0) {
+    const hero = day.sessions.find(
+      ({ status, endsAt }) => status === 'scheduled' && Date.parse(endsAt) > now.getTime(),
+    );
+    return {
+      ...day,
+      required,
+      ...(hero === undefined
+        ? {}
+        : {
+            hero: {
+              ...hero,
+              join: {
+                opensAt: new Date(
+                  addMinutes(new Date(hero.startsAt), -clock.joinLeadMinutes),
+                ).toISOString(),
+                closesAt: hero.endsAt,
+              },
+            },
+          }),
+      upcoming: [],
+    };
+  }
+  const [next, ...rest] = live
+    .flatMap((row) =>
+      (context.sessions.get(row.id) ?? [])
+        .filter((session) => isAhead(session, now))
+        .map((session) => ({ row, session })),
+    )
+    .sort(
+      (a, b) =>
+        a.session.startsAt.getTime() - b.session.startsAt.getTime() ||
+        a.session.id.localeCompare(b.session.id),
+    )
+    .map(({ row, session }) => teacherSessionOf(row, session, context));
+  return {
+    ...day,
+    required,
+    ...(next === undefined ? {} : { next }),
+    upcoming: rest.slice(0, TODAY_NEXT_SESSIONS),
+  };
 }
 
 /** The lists' services over the process's client: each call one read transaction (this file's head). */
@@ -1258,9 +1420,18 @@ export function createEnrollmentListServices({
       transactions.run(async (tx) =>
         teacherStudentOf(tx, store, teacherUserId, input, await clock(tx), windowDays),
       ),
-    today: (teacherUserId) =>
-      transactions.run(async (tx) =>
-        teacherTodayOf(tx, store, teacherUserId, await clock(tx), windowDays),
-      ),
+    // 003:T139: the day with «مطلوب منك», the hero and the next sessions; the lead read first.
+    today: async (teacherUserId) => {
+      const joinLeadMinutes = await joinLead();
+      return transactions.run(async (tx) =>
+        teacherHomeOf(
+          tx,
+          store,
+          teacherUserId,
+          { now: await clock(tx), joinLeadMinutes },
+          windowDays,
+        ),
+      );
+    },
   };
 }
