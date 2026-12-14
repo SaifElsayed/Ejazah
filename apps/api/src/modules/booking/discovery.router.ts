@@ -5,14 +5,16 @@
 // validated, one service call with the session's gender (R-GENDER-4, R-GENDER-5), the output
 // parsed by its schema (R-API-1). Mounted under `discovery` by `app.router.ts`. `teacher` is the
 // profile (T027, FR-336): an excluded or unknown teacher answers NOT_FOUND with no field (FR-331,
-// R-GENDER-2).
+// R-GENDER-2). 003:T137 (FR-416): `available`, «معلمون متاحون هذا الأسبوع».
 import {
+  discoveryAvailableOutput,
   discoveryBrowseInput,
   discoveryBrowseOutput,
   discoveryFiltersInput,
   discoveryFiltersOutput,
   discoveryTeacherInput,
   discoveryTeacherOutput,
+  emptyInput,
 } from '@ijazah/contracts';
 
 import { defaultRateLimits } from '../../platform/guards/rate-limit.guard.js';
@@ -41,4 +43,12 @@ export const discoveryRouter = createAppRouter({
     // B-FA lane x (Q-p4): with the asking student's own id, for `bookAgainOpen`.
     ctx.services.discovery.teacher(ctx.caller.gender, input, ctx.caller.userId),
   ),
+
+  // 003:T137 (FR-416; the notes items 17, 18): «معلمون متاحون هذا الأسبوع» on the first-time home,
+  // booking's read with the session's gender; the input strictly empty, so no gender is ever read.
+  available: studentProcedure({
+    input: emptyInput,
+    output: discoveryAvailableOutput,
+    rateLimit: { key: search, subject: 'caller' },
+  }).query(({ ctx }) => ctx.services.discovery.available(ctx.caller.gender)),
 });

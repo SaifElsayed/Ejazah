@@ -304,8 +304,9 @@ describe(
         ]);
         expect(asked).toEqual(
           new Map([
-            [sessions.moved, { requestedByUserId: teacher }],
-            [sessions.theirMoved, { requestedByUserId: teacher }],
+            // R3 integration (004:T090): no new time chosen on these requests.
+            [sessions.moved, { requestedByUserId: teacher, requested: null }],
+            [sessions.theirMoved, { requestedByUserId: teacher, requested: null }],
           ]),
         );
       });

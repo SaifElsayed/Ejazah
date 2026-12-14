@@ -4,6 +4,7 @@ import type { SettingsReader } from '../../platform/settings/settings-reader.js'
 import type { CatalogUse } from '../catalog/index.js';
 // T070 of specs/004-sessions: the window settings a closing's hold reads.
 import { windowDaysOf } from '../sessions/index.js';
+import { type AvailableTeacherReads, createAvailableTeachers } from './available-teachers.service.js';
 import { packageEnrollmentCounts, packageHasEnrollment } from './catalog-use.repository.js';
 import {
   type DiscoveryCatalog,
@@ -125,26 +126,48 @@ export type {
   DiscoveryCatalog,
   DiscoveryServices,
 } from './discovery.service.js';
+/**
+ * 003:T137 (FR-416): «معلمون متاحون هذا الأسبوع», `discovery.available`'s read: its factory over the
+ * process's client, and the read on the caller's transaction with its owners' reads, exported for the
+ * probe of its queries (`tests/db-integrity/available-teachers.spec.ts`; Q-D2, the owner's word).
+ */
+export {
+  type AvailableTeacherReads,
+  availableTeacherReads,
+  type AvailableTeachers,
+  availableTeachersOf,
+  createAvailableTeachers,
+} from './available-teachers.service.js';
 
 /**
  * The `discovery` procedures' services (T026): catalog's discovery service through the seam, and
- * booking's nearest slots over the process's client.
+ * booking's nearest slots over the process's client. 003:T137 (FR-416): `available`, booking's
+ * «معلمون متاحون هذا الأسبوع» over the same client (`createAvailableTeachers`).
  */
 export function createDiscoveryServices({
   catalog,
   database,
   settings,
   now,
+  availableReads,
 }: {
   readonly catalog: DiscoveryCatalog;
   readonly database: Database;
   readonly settings: SettingsReader;
   readonly now?: () => Date;
+  /** 003:T137: the available teachers' owners' reads; a spec may stand them in. */
+  readonly availableReads?: AvailableTeacherReads;
 }): DiscoveryServices {
   const reads = transactionsOver(database);
   return new DiscoveryService({
     catalog,
     nearest: createNearestSlots({ database, settings, ...(now === undefined ? {} : { now }) }),
+    available: createAvailableTeachers({
+      database,
+      settings,
+      ...(now === undefined ? {} : { now }),
+      ...(availableReads === undefined ? {} : { reads: availableReads }),
+    }),
     // B-FA lane x (T030; Q-p4): the profile's `bookAgainOpen`, `bookAgain`'s own pair check over
     // its own reads (`book-again.service.ts`), on a read transaction of its own.
     bookAgain: {

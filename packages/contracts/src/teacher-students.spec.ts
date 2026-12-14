@@ -349,6 +349,15 @@ describe('003:T139: «اليوم»’s rows, hero and next sessions', () => {
     expect(teacherHomeRow.safeParse(noDeadline).success).toBe(false);
   });
 
+  // R3 integration (004:T090; FR-391): a student's move request names its new time, once chosen.
+  it('carries a move row’s new time, its instant and zone, and refuses one without its zone', () => {
+    const requested = { startsAt: '2026-11-12T09:00:00Z', timezone: 'Asia/Riyadh' };
+    expect(teacherHomeRow.parse({ ...rows[1], requested })).toEqual({ ...rows[1], requested });
+    expect(
+      teacherHomeRow.safeParse({ ...rows[1], requested: { startsAt: requested.startsAt } }).success,
+    ).toBe(false);
+  });
+
   it('strips what R-HONEST-4 keeps from the teacher, from a row’s student', () => {
     expect(
       teacherHomeRow.parse({

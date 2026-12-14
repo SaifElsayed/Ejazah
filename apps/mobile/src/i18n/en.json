@@ -1667,6 +1667,7 @@
           "kind": {
             "answer_move": "Answer the request to move a session",
             "answer_time_change": "Answer the request to change the weekly time",
+            "pay_month": "Pay this month's instalment",
             "pay_offer": "Pay for the package after the assessment",
             "pay_renewal": "Pay to renew the package",
             "pick_makeup": "Choose the make-up time"

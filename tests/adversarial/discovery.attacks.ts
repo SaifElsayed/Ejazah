@@ -31,6 +31,10 @@
 // the list's id and the cards' riwayat carry no excluded teacher's riwaya (Qalun, here an
 // excluded teacher's alone). 003:T136 (FR-ISNAD-5): a visible teacher's profile answers the approved
 // ijazah's tariq and chain; no answer carries an excluded teacher's chain or anyone's pending tariq.
+//
+// 003:T137 (FR-416): `discovery.available` takes no input, so it names no id to forge or guess; what
+// holds is that each teacher it answers is one the predicate admits for the session's gender, at most
+// two, nothing of an excluded teacher anywhere, and that a gender sent is refused by the strict input.
 import { randomUUID } from 'node:crypto';
 
 import { expect } from 'vitest';
@@ -38,6 +42,7 @@ import { expect } from 'vitest';
 import { mapError, type MappedError } from '../../apps/api/src/platform/errors/error-filter.js';
 import { toErrorShape } from '../../apps/api/src/surfaces/procedures.js';
 import {
+  type DiscoveryAvailableOutput,
   type DiscoveryBrowseInput,
   type DiscoveryBrowseOutput,
   discoveryCursor,
@@ -67,6 +72,7 @@ import {
 import {
   type Direction,
   expectAnswersAsNonexistent,
+  notApplicable,
   type ProcedureAttacks,
 } from './procedure-harness.js';
 
@@ -646,5 +652,64 @@ const teacher: ProcedureAttacks = {
   },
 };
 
-/** The `discovery` namespace's registrations (T028). */
-export const discoveryAttacks: readonly ProcedureAttacks[] = [browse, filters, teacher];
+// ---------------------------------------------------------------------------------------------
+// discovery.available (003:T137, FR-416)
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * «معلمون متاحون هذا الأسبوع»: at most 2, each a teacher the predicate admits for the requester (read
+ * in SQL just after the answer, `allTabIds`: other specs commit teachers meanwhile, so the answer may
+ * name teachers outside the world, never one the predicate excludes), and nothing of an excluded
+ * teacher anywhere. Whether one is free this week depends on the day the suite runs (each world
+ * teacher's one weekly slot), so the answer may be empty; its content is the held probe's
+ * (`tests/db-integrity/available-teachers.spec.ts`).
+ */
+async function expectAvailableOwnOnly(
+  surface: Awaited<ReturnType<typeof discoverySurface>>,
+  direction: Direction,
+  answer: DiscoveryAvailableOutput,
+  excluded: readonly SeededTeacher[],
+): Promise<void> {
+  expect(answer.teachers.length, 'at most two').toBeLessThanOrEqual(2);
+  const admitted = new Set(await surface.allTabIds(direction.requester));
+  for (const { teacherId } of answer.teachers) {
+    expect(admitted.has(teacherId), `${teacherId}: a teacher the predicate admits`).toBe(true);
+  }
+  expectNothingOf(answer, excluded);
+}
+
+const AVAILABLE_TAKES_NO_ID =
+  'takes no input: it answers the predicate’s teachers for the session’s gender, and no input names one';
+
+const available: ProcedureAttacks = {
+  path: 'discovery.available',
+  holds: 'R-GENDER-1, R-GENDER-2, R-GENDER-5, FR-416, FR-315',
+  attacks: {
+    async directCall(direction) {
+      const { surface, caller, excluded } = await surfaceFor(direction);
+      await expectAvailableOwnOnly(surface, direction, await caller.discovery.available({}), excluded);
+    },
+    forgedId: notApplicable(AVAILABLE_TAKES_NO_ID),
+    guessedId: notApplicable(AVAILABLE_TAKES_NO_ID),
+    async tamperedToken(direction) {
+      const { surface } = await surfaceFor(direction);
+      const own = surface.student(direction.requester);
+      const other = surface.student(direction.other);
+      for (const token of tamperedTokens(direction, own.accessToken, other.sessionId)) {
+        const tampered = await surface.bearing(token);
+        await expectUnauthenticated(() => tampered.discovery.available({}));
+      }
+    },
+    async clientSuppliedGender(direction) {
+      const { surface, caller, excluded } = await surfaceFor(direction);
+      // The input is strictly empty: a gender sent is refused, and never reaches the service.
+      await expect(
+        caller.discovery.available({ gender: direction.other } as unknown as Record<string, never>),
+      ).rejects.toThrow();
+      await expectAvailableOwnOnly(surface, direction, await caller.discovery.available({}), excluded);
+    },
+  },
+};
+
+/** The `discovery` namespace's registrations (T028; 003:T137 `discovery.available`). */
+export const discoveryAttacks: readonly ProcedureAttacks[] = [browse, filters, teacher, available];

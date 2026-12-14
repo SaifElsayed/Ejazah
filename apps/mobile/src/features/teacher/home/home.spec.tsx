@@ -475,6 +475,40 @@ describe('TeacherHome (003:T139; FR-391, FR-415)', () => {
       expect(screen.queryByText(ar('teacher.today.required.title'))).toBeNull();
     });
 
+    // R3 integration (004:T090; FR-391's «with its new time»): a student's move request names the new
+    // time it chose, in its own zone and the teacher's; a row without one names none.
+    it('a move row names its new time, in its zone and the teacher’s; none without one', async () => {
+      const RIYADH = 'Asia/Riyadh';
+      const NEW_AT = '2026-11-12T09:00:00.000Z';
+      const timeIn = (direction: Direction, zone: string) =>
+        said(direction, 'session.pre.timeIn', {
+          date: formatWeekdayDate(NEW_AT, zone, localeOf(direction)),
+          time: formatTime(NEW_AT, zone, localeOf(direction)),
+          city: city(direction, zone),
+        });
+      today().mockResolvedValue(
+        day([NEXT], {
+          hero: HERO,
+          required: [OFFER, { ...MOVE, requested: { startsAt: NEW_AT, timezone: RIYADH } }],
+        }),
+      );
+      await inBothDirections(home, async (_rendered, direction) => {
+        expect(
+          await screen.findByText(said(direction, 'teacher.today.required.kind.answer_move')),
+        ).toBeTruthy();
+        expect(screen.getByText(said(direction, 'session.cancellation.new'))).toBeTruthy();
+        expect(screen.getByText(timeIn(direction, RIYADH))).toBeTruthy();
+        expect(screen.getByText(timeIn(direction, CAIRO))).toBeTruthy();
+      });
+      await cleanup();
+      queries.clear();
+      queries.setQueryData(ME_QUERY_KEY, male);
+      today().mockResolvedValue(day([NEXT], { hero: HERO, required: [OFFER, MOVE] }));
+      await renderIn('rtl', home());
+      expect(await screen.findByText(ar('teacher.today.required.kind.answer_move'))).toBeTruthy();
+      expect(screen.queryByText(ar('session.cancellation.new'))).toBeNull();
+    });
+
     it('a move opens its session; the offer and a weekly-time change open the enrollment', async () => {
       today().mockResolvedValue(day([NEXT], { hero: HERO, required: [OFFER, MOVE, CHANGE] }));
       await renderIn('rtl', home());

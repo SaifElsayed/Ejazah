@@ -77,6 +77,8 @@ export function fakeProcedures() {
       browse: { query: procedure() },
       filters: { query: procedure() },
       teacher: { query: procedure() },
+      // 003:T137: «معلمون متاحون هذا الأسبوع» on the first-time home.
+      available: { query: procedure() },
     },
     // B30: the booking sheet (T044); Checkout, `CheckoutPrevious` and `CheckoutExpired` (T045),
     // and the outcomes (T046).

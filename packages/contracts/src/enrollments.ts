@@ -252,6 +252,9 @@ export const studentHomeRowKind = z.enum([
   'pick_makeup',
   'answer_move',
   'answer_time_change',
+  // R3 integration (Q-D1 (a), the owner's word): a month's instalment, by its due point, while the
+  // student may pay it by hand (`programme.get`'s `renewOpen`); a payment, shown first.
+  'pay_month',
 ]);
 
 const homeTeacher = z.object({ teacherId: z.uuid(), ...listedPartyName.shape });

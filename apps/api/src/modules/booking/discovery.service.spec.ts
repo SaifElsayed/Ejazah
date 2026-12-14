@@ -7,6 +7,7 @@ import type { DiscoveryBrowseInput } from '@ijazah/contracts';
 import { describe, expect, it } from 'vitest';
 
 import type { RequesterGender } from '../../platform/guards/requester-gender.js';
+import type { AvailableTeachers } from './available-teachers.service.js';
 import {
   type CatalogDiscoveryCard,
   type DiscoveryCatalog,
@@ -67,8 +68,29 @@ function world() {
       return new Map([[SECOND, { startsAt: '2026-11-04T09:00:00Z', timezone: 'Africa/Cairo' }]]);
     },
   };
-  return { calls, service: new DiscoveryService({ catalog, nearest }) };
+  // 003:T137 (FR-416): booking's «معلمون متاحون هذا الأسبوع».
+  const available: AvailableTeachers = {
+    of: async (...args) => {
+      calls.push(['available', ...args]);
+      return { teachers: [AVAILABLE_TEACHER] };
+    },
+  };
+  return { calls, service: new DiscoveryService({ catalog, nearest, available }) };
 }
+
+const AVAILABLE_TEACHER = {
+  teacherId: SECOND,
+  displayName: 'Teacher',
+  nearestSlot: { startsAt: '2026-11-04T09:00:00Z', timezone: 'Africa/Cairo' },
+};
+
+describe('DiscoveryService.available (003:T137, FR-416)', () => {
+  it('answers booking’s available teachers, asked with the requester’s gender and nothing of catalog', async () => {
+    const { calls, service } = world();
+    await expect(service.available(FEMALE)).resolves.toEqual({ teachers: [AVAILABLE_TEACHER] });
+    expect(calls).toEqual([['available', FEMALE]]);
+  });
+});
 
 describe('DiscoveryService.browse (R-205, FR-335)', () => {
   it("adds the nearest free slot to the page's cards, asking for the page's teachers only", async () => {

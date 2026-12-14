@@ -125,6 +125,20 @@ const home = (over: Partial<EnrollmentsHomeOutput> = {}): EnrollmentsHomeOutput 
   ...over,
 });
 
+/** «معلمون متاحون هذا الأسبوع» as `discovery.available` answers it. */
+const AVAILABLE_TEACHERS = [
+  {
+    teacherId: '0193a6f0-0000-7000-8000-0000000000d4',
+    displayName: 'المعلمة هدى سالم',
+    nearestSlot: { startsAt: '2026-11-25T17:00:00Z', timezone: TEACHER_ZONE },
+  },
+  {
+    teacherId: '0193a6f0-0000-7000-8000-0000000000d5',
+    displayName: 'المعلمة مريم فؤاد',
+    nearestSlot: { startsAt: '2026-11-27T18:00:00Z', timezone: TEACHER_ZONE },
+  },
+];
+
 const PAY_BY = '2026-11-24T21:00:00Z';
 const PICK_BY = '2026-11-25T09:00:00Z';
 const MOVE_BY = '2026-11-25T15:00:00Z';
@@ -290,6 +304,32 @@ describe('Main (003:T137)', () => {
     });
   });
 
+  // R3 integration (Q-D1 (a), the owner's word): «a month's instalment», a payment row by its due
+  // point, opening the enrollment where it is paid.
+  it('a month to pay: «ادفع قسط الشهر» with its due point, opening the enrollment', async () => {
+    jest.useFakeTimers({ now: new Date('2026-11-24T09:00:00Z') });
+    const MONTH_DUE = '2026-11-27T18:45:00Z';
+    answer(
+      home({ required: [{ kind: 'pay_month', enrollmentId: E2, teacher, summary, dueAt: MONTH_DUE }] }),
+    );
+    await inBothDirections(within(<Main />), async (_rendered, direction) => {
+      expect(
+        await screen.findByText(said(direction, 'student.home.required.kind.pay_month')),
+      ).toBeTruthy();
+      expect(
+        screen.getByText(
+          said(direction, 'student.home.required.due.pay', { when: at(direction, MONTH_DUE) }),
+        ),
+      ).toBeTruthy();
+    });
+    await renderIn('rtl', within(<Main />)());
+    await fireEvent.press(await screen.findByText(ar('student.home.required.kind.pay_month')));
+    expect(mockPush).toHaveBeenLastCalledWith({
+      pathname: '/(student)/enrollments/[id]',
+      params: { id: E2 },
+    });
+  });
+
   describe('the hero', () => {
     it('«حلقتك القادمة» before its day: the teacher, the track and «الحلقة N من M», opening the session', async () => {
       jest.useFakeTimers({ now: new Date('2026-11-24T09:00:00Z') });
@@ -418,6 +458,36 @@ describe('Main (003:T137)', () => {
         expect(screen.getByText('notice')).toBeTruthy();
       },
     );
+  });
+
+  // R3 integration (lane D's item 4): the first-time home's «معلمون متاحون هذا الأسبوع» is read from
+  // `discovery.available`, and only when the home answers no enrollment.
+  it('with no enrollment: «معلمون متاحون هذا الأسبوع» from `discovery.available`, each teacher with the nearest time', async () => {
+    answer({ enrolled: false, required: [], upcoming: [] });
+    mockApi.api.discovery.available.query.mockResolvedValue({ teachers: AVAILABLE_TEACHERS });
+    await inBothDirections(within(<Main />), async (_rendered, direction) => {
+      expect(
+        await screen.findByText(said(direction, 'student.home.available.title', { gender: 'female' })),
+      ).toBeTruthy();
+      for (const one of AVAILABLE_TEACHERS) {
+        expect(screen.getByText(one.displayName)).toBeTruthy();
+        expect(
+          screen.getByText(
+            said(direction, 'student.discovery.card.nearestSlot', {
+              slot: at(direction, one.nearestSlot.startsAt),
+            }),
+          ),
+        ).toBeTruthy();
+      }
+    });
+    expect(mockApi.api.discovery.available.query).toHaveBeenCalledWith({});
+  });
+
+  it('enrolled: `discovery.available` is never read', async () => {
+    answer(home());
+    await renderIn('rtl', within(<Main />)());
+    expect(await screen.findByText(ar('student.home.nextSession'))).toBeTruthy();
+    expect(mockApi.api.discovery.available.query).not.toHaveBeenCalled();
   });
 
   it('MainOffline: the cached home under the offline banner, with the time it was read', async () => {

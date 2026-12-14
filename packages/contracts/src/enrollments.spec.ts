@@ -225,7 +225,9 @@ describe('what the student is answered (FR-390, FR-392, FR-395)', () => {
   });
 
   it('keeps the summary to the package line the screens draw: no price, no teacher inside it', () => {
+    // 003:T135 (lane A item 2, the owner's «أ»): the riwaya of the package's approved ijazah.
     expect(Object.keys(enrollmentTerms.shape).sort()).toEqual([
+      'riwaya',
       'sessionCount',
       'sessionDurationMinutes',
       'subject',
@@ -450,13 +452,16 @@ describe('003:T137: the student’s home (`enrollments.home`)', () => {
     ).toBe(false);
   });
 
-  it('has the five kinds of row FR-415 names for the student', () => {
+  // R3 integration (Q-D1 (a), the owner's word): the month's instalment («a month's instalment»,
+  // T137's first payment), added at the end (R-API-9: additive).
+  it('has the six kinds of row FR-415 names for the student, the month’s instalment last added', () => {
     expect(studentHomeRowKind.options).toEqual([
       'pay_offer',
       'pay_renewal',
       'pick_makeup',
       'answer_move',
       'answer_time_change',
+      'pay_month',
     ]);
   });
 

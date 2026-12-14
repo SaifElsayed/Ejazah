@@ -105,6 +105,11 @@ export const teacherHomeRow = z.object({
   student: listedStudent,
   summary: enrollmentTerms,
   session: listedSession.optional(),
+  /**
+   * R3 integration (004:T090; FR-391's «with its new time»): a move request's new time, its instant
+   * and zone, once the student chose one (`answer_move` only; additive, R-API-9).
+   */
+  requested: z.object({ startsAt: z.iso.datetime(), timezone: timeZone }).optional(),
   dueAt: z.iso.datetime(),
 });
 

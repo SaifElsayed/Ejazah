@@ -4,9 +4,9 @@
 // nearest session (`HomeHero`); «مواعيدك القادمة», the next 3 (`HomeUpcoming`). The old subscription
 // cards are gone from here: an offer awaiting payment is «مطلوب منك»'s row, and a checkout being
 // confirmed is the subscriptions tab's (FR-383, FR-384). With no enrollment the home is
-// `StudentHomeEmpty`. Drawn only on an answer read since the home opened (the owner's decision of
-// 2026-11-04); with no connection the cached home under the offline banner, with the time it was
-// read when that was today (`MainOffline`). The notice the route hands it (the identity request's
+// `StudentHomeEmpty`, handed «معلمون متاحون هذا الأسبوع» from `discovery.available`. Drawn only on
+// an answer read since the home opened (the owner's decision of 2026-11-04); with no connection the
+// cached home under the offline banner, with the time it was read when that was today (`MainOffline`). The notice the route hands it (the identity request's
 // card, 002:T074) is drawn first.
 import type { ReactNode } from 'react';
 import { useCallback } from 'react';
@@ -20,7 +20,7 @@ import { useOnline } from '../../../../lib/online';
 import { TabScreen } from '../../../shared/screen';
 import { NotLoaded, OfflineBanner } from '../../../shared/states';
 import { failedSinceMount, useAnsweredSinceMount } from '../../../shared/states/fresh';
-import { STUDENT_HOME_QUERY_KEY, useStudentHome } from '../api';
+import { STUDENT_HOME_QUERY_KEY, useAvailableTeachers, useStudentHome } from '../api';
 import { HomeGreeting } from '../components/HomeGreeting';
 import { HomeHero } from '../components/HomeHero';
 import { HomeUpcoming } from '../components/HomeUpcoming';
@@ -33,6 +33,8 @@ export function Main({ notice }: { readonly notice?: ReactNode }) {
   const read = useStudentHome();
   const answered = useAnsweredSinceMount(read, STUDENT_HOME_QUERY_KEY);
   const home = answered || !online ? read.data : undefined;
+  // 003:T137 (FR-416): the first-time home's teachers, read only when the home has no enrollment.
+  const available = useAvailableTeachers(home?.enrolled === false);
   const account = me.data;
   const { refetch } = read;
   const readAgain = useCallback(() => void refetch(), [refetch]);
@@ -57,6 +59,7 @@ export function Main({ notice }: { readonly notice?: ReactNode }) {
     return (
       <StudentHomeEmpty
         student={{ name: account.displayName, gender: account.gender, zone }}
+        {...(available.data === undefined ? {} : { available: available.data.teachers })}
         {...(notice === undefined ? {} : { notice })}
       />
     );

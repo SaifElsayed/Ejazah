@@ -14,9 +14,11 @@ import type { VisibleTeacher } from '../identity/index.js';
 import {
   AVAILABLE_WITHIN_DAYS,
   type AvailableTeacherReads,
+  availableTeacherReads,
   availableTeachersOf,
   createAvailableTeachers,
 } from './available-teachers.service.js';
+import * as booking from './index.js';
 import type { DiscoveryClock, NearestSlot } from './nearest-slot.service.js';
 
 const tx = {} as Transaction;
@@ -193,5 +195,48 @@ describe('003:T137: createAvailableTeachers', () => {
       [FEMALE, [T1, T2, T3, T4], expect.objectContaining({ now: NOW, leadHours: 12 }), 45],
     ]);
     expect(answer.teachers.map(({ teacherId }) => teacherId)).toEqual([T1]);
+  });
+});
+
+// 003:T137's wiring (R3 integration, lane D's items 1 and 2; Q-D2): booking's entry exports the read,
+// its owners' reads and its factory (the held probe `tests/db-integrity/available-teachers.spec.ts`
+// reads them there), and `createDiscoveryServices`, which `main.ts` calls, binds the factory over the
+// process's client into the discovery services' `available`.
+describe('003:T137: booking’s entry and the discovery services', () => {
+  it('exports the read, its owners’ reads and its factory from booking’s entry', () => {
+    expect(booking.availableTeachersOf).toBe(availableTeachersOf);
+    expect(booking.availableTeacherReads).toBe(availableTeacherReads);
+    expect(booking.createAvailableTeachers).toBe(createAvailableTeachers);
+  });
+
+  it('binds `available` in the discovery services over the process’s client, with the requester’s gender', async () => {
+    const TX = { tx: 'the read’s' } as unknown as Transaction;
+    const database = {
+      $transaction: (work: (on: unknown) => unknown) => work(TX),
+    } as unknown as Database;
+    const stored: Record<string, unknown> = {
+      first_session_lead_hours: 12,
+      assessment_price_piasters: 50_000,
+      assessment_duration_minutes: 45,
+    };
+    const settings: SettingsReader = {
+      read: async (key, schema) => {
+        if (!(key in stored)) throw new Error(`no setting ${key} in this spec`);
+        return schema.parse(stored[key]);
+      },
+    };
+    const { reads, asked } = readsOf({ [T2]: slot('2026-12-15T08:00:00.000Z') }, NAMES);
+    const services = booking.createDiscoveryServices({
+      catalog: {} as booking.DiscoveryCatalog,
+      database,
+      settings,
+      now: () => NOW,
+      availableReads: reads,
+    });
+    const answer = await services.available(FEMALE);
+    expect(answer.teachers.map(({ teacherId }) => teacherId)).toEqual([T2]);
+    expect(asked.nearest).toEqual([
+      [FEMALE, [T1, T2, T3, T4], expect.objectContaining({ now: NOW, leadHours: 12 }), 45],
+    ]);
   });
 });

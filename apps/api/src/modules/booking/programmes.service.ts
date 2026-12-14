@@ -2784,6 +2784,89 @@ export function payReminderFromOf(
   return new Date(addHours(programme.payByAt, -hours));
 }
 
+/** A running programme's month as `programme.get` reads it, with no lock. */
+interface MonthPayment {
+  /** The due point (`nextDueOf`); null while no month is due. */
+  readonly due: Date | null;
+  /** The month's orders, `months_paid` + 1; null while no month is due. */
+  readonly month: MonthOrders | null;
+  /** The teacher's payment details unverified in live mode (FR-716). */
+  readonly payeePending: boolean;
+  /** `programme.renew` would take the month now (Q-f3 (a)): never while `payeePending`. */
+  readonly renewOpen: boolean;
+}
+
+/**
+ * The month of `view` as `programme.get` reads it at `at`: its due point, its orders, the payee's
+ * state and whether it is open to pay by hand (`renewalRefusalOf`, the renewal's own check), so
+ * `programme.get` and the student's home (`monthPaymentDueOf`) never disagree.
+ */
+async function monthPaymentOf(
+  tx: Transaction,
+  view: ProgrammeView,
+  {
+    payments,
+    store,
+    at,
+    earlyDays,
+  }: {
+    readonly payments: ProgrammeReadPayments;
+    readonly store: ProgrammeReadStore;
+    readonly at: Date;
+    readonly earlyDays: number;
+  },
+): Promise<MonthPayment> {
+  const { enrollmentId } = view;
+  const due = monthDue(view)
+    ? nextDueOf({ ...view, sessions: await store.sessionsOf(tx, enrollmentId) })
+    : null;
+  const month = monthDue(view)
+    ? await payments.monthOrders(tx, enrollmentId, view.monthsPaid + 1, at)
+    : null;
+  const payeePending = await payments.payee.unverifiedInLiveMode(tx, view.teacherUserId);
+  // Q-f3 (a): `programme.renew` would take the month now; the checkout refuses it while
+  // `payeePending` (`payee_unverified`).
+  const renewOpen =
+    !payeePending &&
+    (await renewalRefusalOf(view, {
+      suspended: () => suspensionOpen(tx, enrollmentId, store.openCaseOf),
+      month: async () => month ?? NO_MONTH_ORDERS,
+      due: async () => due,
+      at,
+      earlyDays,
+    })) === null;
+  return { due, month, payeePending, renewOpen };
+}
+
+/**
+ * R3 integration (003:T137's «مطلوب منك», Q-D1 (a), the owner's word): the due point of the month the
+ * student may pay by hand now, «a month's instalment», by `programme.get`'s own `renewOpen`
+ * (`monthPaymentOf`): with no card saved from `programme_renew_early_days` before the due point,
+ * after a failed or expired automatic charge; null otherwise, and for a programme with no month due.
+ * Read-only, no lock, on the caller's transaction at the database's clock.
+ */
+export async function monthPaymentDueOf(
+  tx: Transaction,
+  enrollmentId: string,
+  dependencies: {
+    readonly payments: ProgrammeReadPayments;
+    /** `programme_renew_early_days`, read before the transaction. */
+    readonly earlyDays: number;
+    readonly store?: ProgrammeReadStore;
+  },
+): Promise<Date | null> {
+  const store = dependencies.store ?? programmeReadStore;
+  const view = await store.viewOf(tx, enrollmentId);
+  if (view === null || !monthDue(view)) return null;
+  const { due, renewOpen } = await monthPaymentOf(tx, view, {
+    payments: dependencies.payments,
+    store,
+    at: await store.clock(tx),
+    earlyDays: dependencies.earlyDays,
+  });
+  return renewOpen ? due : null;
+}
+
 /** `programme.get` on `tx` for `userId` (this section's head, THE PROGRAMME). */
 export async function readProgramme(
   tx: Transaction,
@@ -2823,26 +2906,15 @@ export async function readProgramme(
     throw new DomainError('NOT_FOUND');
   }
   const at = await store.clock(tx);
-  const due = monthDue(view)
-    ? nextDueOf({ ...view, sessions: await store.sessionsOf(tx, enrollmentId) })
-    : null;
-  const month = monthDue(view)
-    ? await payments.monthOrders(tx, enrollmentId, view.monthsPaid + 1, at)
-    : null;
+  // R3 integration (Q-D1 (a)): the month's reads, the home's `monthPaymentDueOf`'s too.
+  const { due, month, payeePending, renewOpen } = await monthPaymentOf(tx, view, {
+    payments,
+    store,
+    at,
+    earlyDays: dependencies.earlyDays,
+  });
   // Q-f2 (a): pending until the gateway answers, expired or not.
   const chargePending = month?.automatic?.status === 'created';
-  const payeePending = await payments.payee.unverifiedInLiveMode(tx, view.teacherUserId);
-  // Q-f3 (a): `programme.renew` would take the month now; the checkout refuses it while
-  // `payeePending` (`payee_unverified`).
-  const renewOpen =
-    !payeePending &&
-    (await renewalRefusalOf(view, {
-      suspended: () => suspensionOpen(tx, enrollmentId, store.openCaseOf),
-      month: async () => month ?? NO_MONTH_ORDERS,
-      due: async () => due,
-      at,
-      earlyDays: dependencies.earlyDays,
-    })) === null;
   const payBlocked = await store.payBlockedOpen(tx, enrollmentId);
   const teacher = await store.standingOf(tx, view.teacherUserId);
   const card = userId === view.studentUserId ? await payments.cardOf(tx, enrollmentId) : null;

@@ -1,8 +1,9 @@
 // 003:T137 (FR-415; the notes items 15, 53, 54): «مطلوب منك», the rows the server answers in its
 // order (a payment first, then the nearest deadline), each with its real deadline in the student's
-// zone. The first `NEEDS_YOU_ROWS` here; «عرض الكل (n)» opens them all in the same order; hidden when
-// none. A payment or a weekly-time change opens the enrollment, where it is paid or answered; a
-// make-up to pick or a move to answer opens the session.
+// zone (a month's instalment, R3's Q-D1 (a), among the payments). The first `NEEDS_YOU_ROWS` here;
+// «عرض الكل (n)» opens them all in the same order; hidden when none. A payment or a weekly-time
+// change opens the enrollment, where it is paid or answered; a make-up to pick or a move to answer
+// opens the session.
 import type { StudentHomeRow, StudentHomeRowKind } from '@ijazah/contracts';
 import { router } from 'expo-router';
 import { useState } from 'react';
@@ -20,6 +21,8 @@ import { ENROLLMENT_ROUTE } from '../../enrollments/api';
 import { STUDENT_PRE_SESSION_ROUTE } from '../../sessions/api';
 
 const KIND: Readonly<Record<StudentHomeRowKind, MessageKey>> = {
+  // R3 integration (Q-D1 (a)): a month's instalment.
+  pay_month: 'student.home.required.kind.pay_month',
   pay_offer: 'student.home.required.kind.pay_offer',
   pay_renewal: 'student.home.required.kind.pay_renewal',
   pick_makeup: 'student.home.required.kind.pick_makeup',
@@ -28,6 +31,7 @@ const KIND: Readonly<Record<StudentHomeRowKind, MessageKey>> = {
 };
 
 const DUE: Readonly<Record<StudentHomeRowKind, MessageKey>> = {
+  pay_month: 'student.home.required.due.pay',
   pay_offer: 'student.home.required.due.pay',
   pay_renewal: 'student.home.required.due.pay',
   pick_makeup: 'student.home.required.due.pick',
@@ -36,6 +40,7 @@ const DUE: Readonly<Record<StudentHomeRowKind, MessageKey>> = {
 };
 
 const ICON: Readonly<Record<StudentHomeRowKind, IconName>> = {
+  pay_month: 'credit-card',
   pay_offer: 'credit-card',
   pay_renewal: 'credit-card',
   pick_makeup: 'calendar',

@@ -41,6 +41,7 @@ import { useFormatters } from '../../../../lib/formatters';
 import { useOnline } from '../../../../lib/online';
 import { usePartyName } from '../../../../lib/party';
 import { useAskForPush } from '../../../shared/push';
+import { ZoneLines } from '../../../shared/room/components/ZoneLines';
 import { useJoinWindow } from '../../../shared/room/join-window';
 import { TabScreen } from '../../../shared/screen';
 import { NotLoaded, OfflineNotice } from '../../../shared/states';
@@ -302,6 +303,20 @@ function RequiredRows({
                 <Text variant="caption" tone="muted">
                   {about}
                 </Text>
+                {row.requested === undefined ? null : (
+                  // R3 integration (004:T090; FR-391): the move request's new time, in its zone and
+                  // the teacher's (FR-494).
+                  <View style={{ gap: tokens.space['1'] }}>
+                    <Text variant="caption" weight="medium">
+                      {t('session.cancellation.new')}
+                    </Text>
+                    <ZoneLines
+                      instant={row.requested.startsAt}
+                      sessionZone={row.requested.timezone}
+                      viewerZone={zone}
+                    />
+                  </View>
+                )}
                 <Text variant="caption" weight="medium" tone="warning">
                   {t(
                     row.kind === 'write_offer'
