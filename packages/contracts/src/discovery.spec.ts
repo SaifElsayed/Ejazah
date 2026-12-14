@@ -241,7 +241,8 @@ describe('discovery.filters (FR-334)', () => {
     expect(discoveryFiltersInput.parse({ subjectId: ids.subject })).toEqual({
       subjectId: ids.subject,
     });
-    expect(discoveryFiltersInput.safeParse({}).success).toBe(false);
+    // 003:T135 (R3, rule d): the subject is deprecated and optional; «الكل» sends none.
+    expect(discoveryFiltersInput.safeParse({}).success).toBe(true);
     expect(discoveryFiltersInput.safeParse({ subjectId: 'quran' }).success).toBe(false);
     const output = { riwayas: ['حفص عن عاصم', 'ورش عن نافع'] };
     expect(discoveryFiltersOutput.parse(output)).toEqual(output);

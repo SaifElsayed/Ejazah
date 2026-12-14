@@ -1075,16 +1075,18 @@ describe('teacher_ijazahs_max (002:T209)', () => {
       unit: 'count',
       group: 'accounts',
       default: 10,
-      bounds: { shape: 'number', value: { min: 1, minExclusive: false, max: null } },
+      // The owner's third round, 3 (a), 2026-12-14 (rule d): bounded to 10.
+      bounds: { shape: 'number', value: { min: 1, minExclusive: false, max: 10 } },
       srsRow:
         'Ijazahs a Teacher may hold, at most (count; the add action hides at it and the server refuses one more)',
     });
     expect(seeded.get(KEY)).toBe(10);
   });
 
-  it('refuses 0, a negative and a fraction, and takes 1 and 20', () => {
+  it('refuses 0, a negative, a fraction and 11, and takes 1 and 10', () => {
     expect(settingRefusal(KEY, 1)).toBeUndefined();
-    expect(settingRefusal(KEY, 20)).toBeUndefined();
+    expect(settingRefusal(KEY, 10)).toBeUndefined();
+    expect(settingRefusal(KEY, 11)).toBe('out_of_bounds');
     expect(settingRefusal(KEY, 0)).not.toBeUndefined();
     expect(settingRefusal(KEY, -1)).not.toBeUndefined();
     expect(settingRefusal(KEY, 1.5)).toBe('invalid');

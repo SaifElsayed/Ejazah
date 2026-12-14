@@ -69,6 +69,8 @@ describe('the application schemas', () => {
       'applicationResubmitInput',
       'applicationStatus',
       'applicationSubmitInput',
+      // 002:T209 (R3, rule d): the tracks the applicant chose.
+      'applicationTracks',
       'idempotencyKey',
     ]);
     expect(keysOf(applicationSubmitInput)).toContain('credentials.[].documentId');

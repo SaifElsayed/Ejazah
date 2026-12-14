@@ -65,12 +65,14 @@ function admin() {
                 enrollmentId: ENROLLMENT,
                 status: 'withdrawn',
                 returned: false,
-              },
+              } as never,
               replayed: true,
             }
           : { outcome: await effect(keyed), replayed: false },
     },
-    log: { info: (fields: unknown, message: string) => void lines.push({ fields, message }) },
+    log: {
+      info: ((fields: unknown, message: string) => void lines.push({ fields, message })) as never,
+    },
     clock: async () => AT,
     store,
   });

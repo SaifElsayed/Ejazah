@@ -134,7 +134,7 @@ export const chatBlocksAdminRouter = createAdminRouter({
         targetType: 'enrollment',
         targetId: block.enrollmentId,
         reason: input.reason,
-        after: { blockId: block.blockId, liftedAt: block.liftedAt },
+        after: { blockId: block.blockId, liftedAt: block.liftedAt ?? null },
       });
       return block;
     },

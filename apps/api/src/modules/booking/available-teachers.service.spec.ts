@@ -12,7 +12,7 @@ import type { RequesterGender } from '../../platform/guards/requester-gender.js'
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import type { VisibleTeacher } from '../identity/index.js';
 import {
-  AVAILABLE_WITHIN_DAYS,
+  AVAILABLE_WITHIN_WEEKS,
   type AvailableTeacherReads,
   availableTeacherReads,
   availableTeachersOf,
@@ -96,7 +96,7 @@ describe('003:T137: «معلمون متاحون هذا الأسبوع» (FR-416)
   });
 
   it('keeps only a time within the 7 days from now, and none past it', async () => {
-    expect(AVAILABLE_WITHIN_DAYS).toBe(7);
+    expect(AVAILABLE_WITHIN_WEEKS).toBe(1);
     const { reads } = readsOf(
       {
         [T1]: slot('2026-12-21T09:59:00.000Z'),

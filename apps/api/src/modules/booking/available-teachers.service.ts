@@ -2,7 +2,7 @@
 // first-time home. The candidates are the teachers with an active package (catalog's offerings,
 // through its entry, R-API-6); each one's nearest free time is booking's own read for the discovery
 // card (`nearestFreeSlots`, FR-335's rule), which admits only the teachers the predicate allows for
-// booking with the requester's gender (R-201, R-GENDER-5). Those free before `AVAILABLE_WITHIN_DAYS`
+// booking with the requester's gender (R-201, R-GENDER-5). Those free before `AVAILABLE_WITHIN_WEEKS`
 // from now are kept, nearest first, ties by id, and `AVAILABLE_TEACHERS_SHOWN` are named through the
 // predicate for discovery; one it no longer admits is left out, never replaced. None: an empty list,
 // and the phone hides the section. Read-only, one transaction, no lock (T005's rule 1).
@@ -11,7 +11,7 @@
 // teachers; the nearest-slot read is three statements whatever their number (the predicate, the
 // slots, their occupancy). A wider catalogue would bound it by a page of candidates.
 import { AVAILABLE_TEACHERS_SHOWN, type DiscoveryAvailableOutput } from '@ijazah/contracts';
-import { addMinutes } from '@ijazah/time';
+import { addWeeks } from '@ijazah/time';
 
 import type { Database, Transaction } from '../../platform/db/prisma.repository.js';
 import { transactionsOver } from '../../platform/db/transaction.repository.js';
@@ -29,10 +29,11 @@ import {
 } from './nearest-slot.service.js';
 import { SLOT_RELEASE_BUFFER_SETTING, slotReleaseBufferWeeks } from './slot-occupancy.service.js';
 
-/** The days «هذا الأسبوع» covers from now (a code constant, R12 (a)). */
-export const AVAILABLE_WITHIN_DAYS = 7;
-
-const MINUTES_PER_DAY = 1440;
+/**
+ * The weeks «هذا الأسبوع» covers from now, one week of seven days (a code constant, R12 (a)); the
+ * unit lives in `@ijazah/time` (the magic-number gate, FR-034).
+ */
+export const AVAILABLE_WITHIN_WEEKS = 1;
 
 /** What the read asks of its owners: catalog's offerings, booking's nearest slots, the predicate. */
 export interface AvailableTeacherReads {
@@ -59,7 +60,7 @@ export async function availableTeachersOf(
   const candidates = [...new Set(offerings.map(({ teacherUserId }) => teacherUserId))];
   if (candidates.length === 0) return { teachers: [] };
   const nearest = await reads.nearest(tx, requester, candidates, clock, programmeMinMinutes);
-  const weekEnds = Date.parse(addMinutes(clock.now, AVAILABLE_WITHIN_DAYS * MINUTES_PER_DAY));
+  const weekEnds = Date.parse(addWeeks(clock.now, AVAILABLE_WITHIN_WEEKS));
   const chosen = [...nearest]
     .filter(([, slot]) => Date.parse(slot.startsAt) < weekEnds)
     .sort(
