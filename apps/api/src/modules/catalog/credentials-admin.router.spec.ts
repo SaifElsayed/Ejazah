@@ -15,6 +15,7 @@ import { type CredentialsCaller, NOW, surfaceOver } from './credentials-admin.fi
 import {
   ADMIN,
   MemoryReviewStore,
+  RIWAYAT_LIST,
   TEACHER,
   UNLISTED_RIWAYA,
 } from './credential-review.fixtures.js';
@@ -40,6 +41,7 @@ describe('the administrator kind', () => {
   const calls = {
     'credentials.list': (caller: CredentialsCaller) =>
       caller.credentials.list({ tab: 'pending', page: 1 }),
+    'credentials.riwayat': (caller: CredentialsCaller) => caller.credentials.riwayat(),
     'credentials.get': (caller: CredentialsCaller) =>
       caller.credentials.get({ credentialId: CREDENTIAL }),
     'credentials.approve': (caller: CredentialsCaller) =>
@@ -283,6 +285,18 @@ describe('credentials.list and credentials.get', () => {
         adminName: 'هالة سعيد',
         at: NOW.toISOString(),
       },
+    ]);
+  });
+});
+
+// 002:T209 (Q-A2-1): the list the panel's riwaya choice reads at the approval and the correction.
+describe('credentials.riwayat', () => {
+  it('answers the seeded list in its order, a read audited as credentials.read on the reader', async () => {
+    const surface = surfaceOver(new MemoryReviewStore());
+    const answer = await surface.verified().credentials.riwayat();
+    expect(answer).toEqual({ riwayat: RIWAYAT_LIST });
+    expect(surface.written).toEqual([
+      { adminId: ADMIN, action: 'credentials.read', targetType: 'admin', targetId: ADMIN },
     ]);
   });
 });

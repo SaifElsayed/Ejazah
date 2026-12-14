@@ -55,6 +55,8 @@ export async function reviewPage(
       createdAt: true,
       status: true,
       reviewedAt: true,
+      // 002:T209 (Q-A2-2): the queue's column, as `readForReview` reads it.
+      listedRiwaya: { select: { id: true, nameAr: true, nameEn: true } },
     },
   });
   return rows.map(listRowOf);
@@ -97,8 +99,7 @@ export async function readForReview(
     },
   });
   if (row === null) return null;
-  const { isnadEntries, reviewedByAdmin, documentId, holderName, riwaya, tariq, listedRiwaya } =
-    row;
+  const { isnadEntries, reviewedByAdmin, documentId, holderName, riwaya, tariq } = row;
   return {
     ...listRowOf(row),
     documentId,
@@ -108,7 +109,6 @@ export async function readForReview(
     chain: isnadEntries,
     reviewReason: row.reviewReason,
     reviewedByName: reviewedByAdmin?.displayName ?? null,
-    listedRiwaya,
   };
 }
 
@@ -218,6 +218,7 @@ function listRowOf(row: {
   readonly createdAt: Date;
   readonly status: ReviewListRow['status'];
   readonly reviewedAt: Date | null;
+  readonly listedRiwaya: ReviewListRow['listedRiwaya'];
 }): ReviewListRow {
   return {
     id: row.id,
@@ -228,6 +229,7 @@ function listRowOf(row: {
     createdAt: row.createdAt,
     status: row.status,
     reviewedAt: row.reviewedAt,
+    listedRiwaya: row.listedRiwaya,
   };
 }
 

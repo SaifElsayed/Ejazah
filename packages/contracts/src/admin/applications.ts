@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { accountStatus, identityDocumentType, teacherApplicationStatus } from '../account.js';
 import { subjectSummary } from '../catalog.js';
 import { calendarDate, gender, timeZone } from '../onboarding.js';
-import { packageTrack } from '../packages.js';
+import { packageTrack, riwayaSummary } from '../packages.js';
 import { credentialStatus } from '../teacher-credentials.js';
 import { adminPage, adminReason, adminSearch } from './admins.js';
 
@@ -124,6 +124,11 @@ export const applicationsGetOutput = applicationsListRow.extend({
       subject: subjectSummary,
       status: credentialStatus,
       documentId: z.uuid(),
+      /**
+       * 002:T209 (Q-A2-3): the ijazah's riwaya of the list, the panel's «إجازة برواية …»; absent on
+       * an old row the administration has not set, which the panel names by its subject.
+       */
+      listedRiwaya: riwayaSummary.optional(),
     }),
   ),
   call: z.object({

@@ -118,6 +118,25 @@ describe('the queue', () => {
     });
   });
 
+  // 002:T209 (Q-A2-2): the queue's column names the riwaya of the list; an old row has none.
+  it('lists each row with its riwaya of the list, null on a row not set yet', async () => {
+    const token = randomUUID().slice(0, 8);
+    const parents = await teacherAndSubject(`riwaya ${token}`);
+    const set = await makeCredential(db, { ...parents });
+    const unset = await makeCredential(db, { ...parents });
+    await db.query('UPDATE teacher_credentials SET riwaya_id = $1 WHERE id = $2', [
+      HAFS_RIWAYA,
+      set,
+    ]);
+    const rows = await rolledBack((tx) =>
+      store.page(tx, { status: 'pending', search: `riwaya ${token}` }, 0, 10),
+    );
+    expect(rows.map((row) => [row.id, row.listedRiwaya])).toEqual([
+      [set, { id: HAFS_RIWAYA, nameAr: 'حفص عن عاصم', nameEn: expect.any(String) }],
+      [unset, null],
+    ]);
+  });
+
   it("leaves out a soft-deleted teacher's credentials (R-DB-3)", async () => {
     const token = randomUUID().slice(0, 8);
     const gone = await teacherAndSubject(`gone ${token}`);

@@ -73,7 +73,12 @@ export class MemoryReviewStore implements ApplicationReviewStore {
       /** R1b (002:T186): a teacher once approved, as a reapplication after a revocation leaves one. */
       approvedAt?: Date;
       accountStatus?: ApplicantDetail['accountStatus'];
-      credentials?: readonly { subject: typeof HAFS; status: Status }[];
+      credentials?: readonly {
+        subject: typeof HAFS;
+        status: Status;
+        /** 002:T209 (Q-A2-3): the riwaya of the list; none on an old row. */
+        listedRiwaya?: CredentialOfApplicant['listedRiwaya'];
+      }[];
       /** 002:T209. */
       tracks?: readonly ('recitation' | 'ijazah_track')[];
     } = {},
@@ -112,6 +117,7 @@ export class MemoryReviewStore implements ApplicationReviewStore {
         documentId: randomUUID(),
         submittedWithApplication: true,
         createdAt: submittedAt,
+        listedRiwaya: credential.listedRiwaya ?? null,
       });
     }
     return userId;
@@ -128,6 +134,7 @@ export class MemoryReviewStore implements ApplicationReviewStore {
       documentId: randomUUID(),
       submittedWithApplication,
       createdAt: new Date('2026-09-01T09:00:00Z'),
+      listedRiwaya: null,
     });
     return credentialId;
   }

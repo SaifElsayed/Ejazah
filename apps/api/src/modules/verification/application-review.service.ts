@@ -89,6 +89,12 @@ export interface CredentialOfApplicant {
   readonly documentId: string;
   readonly submittedWithApplication: boolean;
   readonly createdAt: Date;
+  /** 002:T209 (Q-A2-3): the riwaya of the list; null on an old row not set yet. */
+  readonly listedRiwaya: {
+    readonly id: string;
+    readonly nameAr: string;
+    readonly nameEn: string;
+  } | null;
 }
 
 export type OpenIdentityRequest = z.input<typeof openIdentityRequest>;
@@ -233,12 +239,16 @@ export class ApplicationReviewService {
         type: applicant.identityDocumentType ?? 'national_id',
         uploadedAt: (uploadedAt ?? applicant.submittedAt).toISOString(),
       },
-      credentials: credentials.map(({ credentialId, subject, status, documentId: pdf }) => ({
-        credentialId,
-        subject,
-        status,
-        documentId: pdf,
-      })),
+      credentials: credentials.map(
+        ({ credentialId, subject, status, documentId: pdf, listedRiwaya }) => ({
+          credentialId,
+          subject,
+          status,
+          documentId: pdf,
+          // 002:T209 (Q-A2-3): read with the credentials, in the same one query.
+          ...(listedRiwaya === null ? {} : { listedRiwaya: { ...listedRiwaya } }),
+        }),
+      ),
       call: {
         ...(applicant.callCompletedOn === null
           ? {}

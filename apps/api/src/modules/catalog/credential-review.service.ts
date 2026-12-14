@@ -41,6 +41,7 @@
 // row without one needs it (`VALIDATION_FAILED` `required`); a correction may change it, writing its
 // list name as the transcription's riwaya unless one is typed, so the history holds the riwaya
 // before and after. An id off the list is `VALIDATION_FAILED` `unknown`, nothing written.
+import type { RiwayaListItem } from '@ijazah/contracts';
 import type {
   adminCredentialCorrection,
   adminCredentialsApproveInput,
@@ -49,6 +50,7 @@ import type {
   adminCredentialsListInput,
   adminCredentialsListOutput,
   adminCredentialsRejectInput,
+  adminCredentialsRiwayatOutput,
   adminCredentialTranscription,
 } from '@ijazah/contracts/admin';
 import { z } from 'zod';
@@ -84,6 +86,8 @@ export interface ReviewListRow {
   readonly status: ReviewStatus;
   /** When it was decided; the decided tabs show it (B14c). */
   readonly reviewedAt: Date | null;
+  /** 002:T209: the riwaya of the list (the queue's column, Q-A2-2); null on an old row not set yet. */
+  readonly listedRiwaya: Subject | null;
 }
 
 /** A credential as the review panel reads it. */
@@ -95,8 +99,6 @@ export interface ReviewRecord extends ReviewListRow {
   readonly chain: readonly Generation[];
   readonly reviewReason: string | null;
   readonly reviewedByName: string | null;
-  /** 002:T209: the riwaya of the list; null on an old row not set yet. */
-  readonly listedRiwaya: Subject | null;
 }
 
 /** An approval to write: the transcription and the chain, each generation's names origin first. */
@@ -192,6 +194,8 @@ export interface CredentialReviewStore {
   read(tx: Transaction, credentialId: string): Promise<ReviewRecord | null>;
   /** 002:T209: a riwaya of the list by its id, or null (catalog's `riwayat`). */
   listedRiwaya(tx: Transaction, riwayaId: string): Promise<Subject | null>;
+  /** 002:T209 (Q-A2-1): the seeded list in its order (catalog's `riwayat`). */
+  riwayat(tx: Transaction): Promise<RiwayaListItem[]>;
   /** Approves a pending credential; `moved` when it was not pending, `taken` when a unique refused. */
   approve(tx: Transaction, approval: Approval): Promise<'approved' | 'moved' | 'taken'>;
   /** Writes the decision while the credential is in one of `from`; whether it wrote. */
@@ -338,6 +342,11 @@ export class CredentialReviewService {
     return { rows: rows.map(listRowOf), total, pageSize: size };
   }
 
+  /** `credentials.riwayat` (002:T209, Q-A2-1): the seeded list the approval and the correction choose from. */
+  async riwayat(tx: Transaction): Promise<z.input<typeof adminCredentialsRiwayatOutput>> {
+    return { riwayat: await this.#store.riwayat(tx) };
+  }
+
   /** `credentials.get`: the review panel's credential, its transcription once approved. */
   async get(
     tx: Transaction,
@@ -347,7 +356,6 @@ export class CredentialReviewService {
     if (record === null) throw new DomainError('NOT_FOUND');
     return {
       ...listRowOf(record),
-      ...listedOf(record),
       documentId: record.documentId,
       ...(record.holderName === null ? {} : { holderName: record.holderName }),
       ...(record.riwaya === null ? {} : { riwaya: record.riwaya }),
@@ -637,10 +645,7 @@ function listRowOf(row: ReviewListRow): z.input<typeof adminCredentialsListOutpu
     submittedAt: row.createdAt.toISOString(),
     status: row.status,
     ...(row.reviewedAt === null ? {} : { reviewedAt: row.reviewedAt.toISOString() }),
+    // 002:T209: the riwaya of the list, when the row has one (Q-A2-2: the queue's column too).
+    ...(row.listedRiwaya === null ? {} : { listedRiwaya: { ...row.listedRiwaya } }),
   };
-}
-
-/** 002:T209: the riwaya of the list, when the record has one. */
-function listedOf(record: ReviewRecord): { listedRiwaya?: Subject } {
-  return record.listedRiwaya === null ? {} : { listedRiwaya: { ...record.listedRiwaya } };
 }

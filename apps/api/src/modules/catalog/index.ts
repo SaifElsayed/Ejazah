@@ -26,7 +26,7 @@ import {
   type OpenRequestsRefreeze,
 } from './credential-review.service.js';
 import { credentialHistory } from './credentials-history.repository.js';
-import { listedRiwayaById } from './riwayat.repository.js';
+import { listedRiwayaById, listRiwayat } from './riwayat.repository.js';
 import { foldedTexts } from '../../platform/db/folded-name.js';
 import {
   accountTimezone,
@@ -126,6 +126,8 @@ export const credentialReviewStore: CredentialReviewStore = {
   read: readForReview,
   // 002:T209: the riwaya of the list the approval and the correction name.
   listedRiwaya: listedRiwayaById,
+  // 002:T209 (Q-A2-1): the seeded list the panel's riwaya choice reads.
+  riwayat: listRiwayat,
   approve: approveCredential,
   decide: decideCredential,
   correct: correctCredential,

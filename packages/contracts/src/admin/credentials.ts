@@ -10,7 +10,7 @@ import { z } from 'zod';
 
 import { subjectSummary } from '../catalog.js';
 import { riwayaSummary } from '../packages.js';
-import { chainGeneration, credentialStatus } from '../teacher-credentials.js';
+import { chainGeneration, credentialStatus, riwayaListItem } from '../teacher-credentials.js';
 import { adminPage, adminReason, adminSearch } from './admins.js';
 
 /** A transcribed field, Arabic as typed. */
@@ -152,4 +152,12 @@ export const adminCredentialsCorrectInput = z
 export const adminCredentialCorrection = z.object({
   before: adminCredentialTranscription,
   after: adminCredentialTranscription,
+});
+
+/**
+ * 002:T209 (Q-A2-1): `credentials.riwayat`, the seeded list (20 rows, in its order) the panel's
+ * riwaya choice reads at the approval and at the correction.
+ */
+export const adminCredentialsRiwayatOutput = z.object({
+  riwayat: z.array(riwayaListItem),
 });

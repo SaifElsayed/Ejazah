@@ -21,6 +21,7 @@ import {
   adminCredentialsListOutput,
   adminCredentialsRejectInput,
   adminCredentialsRequestDocumentInput,
+  adminCredentialsRiwayatOutput,
 } from '@ijazah/contracts/admin';
 import { z } from 'zod';
 
@@ -42,6 +43,16 @@ export const credentialsAdminRouter = createAdminRouter({
       const { adminId } = ctx.administrator;
       ctx.audit.record({ action: 'credentials.read', targetType: 'admin', targetId: adminId });
       return ctx.services.credentials.get(ctx.tx, input.credentialId);
+    },
+  ),
+
+  // 002:T209 (Q-A2-1): the seeded riwayat list, for the riwaya chosen at the approval and changed
+  // by a correction. A read naming the reader, as the list and the panel are.
+  riwayat: adminProcedure({ input: z.void(), output: adminCredentialsRiwayatOutput }).query(
+    ({ ctx }) => {
+      const { adminId } = ctx.administrator;
+      ctx.audit.record({ action: 'credentials.read', targetType: 'admin', targetId: adminId });
+      return ctx.services.credentials.riwayat(ctx.tx);
     },
   ),
 

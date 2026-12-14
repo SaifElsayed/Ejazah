@@ -7,6 +7,8 @@
 // and the credential's lock, each in the journal.
 import { randomUUID } from 'node:crypto';
 
+import type { RiwayaListItem } from '@ijazah/contracts';
+
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type {
   ApplicationDocumentRequest,
@@ -49,6 +51,11 @@ export const WARSH_RIWAYA = {
 };
 export const UNLISTED_RIWAYA = '01a1231c-0000-7000-8000-0000000002ff';
 const RIWAYAT = [HAFS_RIWAYA, WARSH_RIWAYA];
+/** The list as `credentials.riwayat` answers it, each with its reading, in the list's order. */
+export const RIWAYAT_LIST: readonly RiwayaListItem[] = [
+  { ...WARSH_RIWAYA, readingAr: 'نافع', readingEn: "Nafi'" },
+  { ...HAFS_RIWAYA, readingAr: 'عاصم', readingEn: 'Asim' },
+];
 
 /** Stands in for the call's transaction, which the memory store never reads. */
 export const TX = {} as Transaction;
@@ -185,15 +192,20 @@ export class MemoryReviewStore implements CredentialReviewStore {
   ): Promise<ReviewListRow[]> {
     return this.#matching(filter)
       .slice(skip, skip + take)
-      .map(({ id, teacher, subject, submittedWithApplication, createdAt, status, reviewedAt }) => ({
-        id,
-        teacher,
-        subject,
-        submittedWithApplication,
-        createdAt,
-        status,
-        reviewedAt,
-      }));
+      .map((row) => {
+        // 002:T209: the riwaya of the list, as `reviewPage` selects it.
+        const listed = RIWAYAT.find(({ id }) => id === row.riwayaId);
+        return {
+          id: row.id,
+          teacher: row.teacher,
+          subject: row.subject,
+          submittedWithApplication: row.submittedWithApplication,
+          createdAt: row.createdAt,
+          status: row.status,
+          reviewedAt: row.reviewedAt,
+          listedRiwaya: listed === undefined ? null : { ...listed },
+        };
+      });
   }
 
   async count(_tx: Transaction, filter: ReviewFilter): Promise<number> {
@@ -215,6 +227,11 @@ export class MemoryReviewStore implements CredentialReviewStore {
   ): Promise<{ id: string; nameAr: string; nameEn: string } | null> {
     const listed = RIWAYAT.find(({ id }) => id === riwayaId);
     return listed === undefined ? null : { ...listed };
+  }
+
+  /** 002:T209 (Q-A2-1): the seeded list in its order, as `listRiwayat` reads it. */
+  async riwayat(_tx: Transaction): Promise<RiwayaListItem[]> {
+    return RIWAYAT_LIST.map((item) => ({ ...item }));
   }
 
   /**

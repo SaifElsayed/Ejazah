@@ -659,6 +659,7 @@ describe('list and get', () => {
       origin: 'added',
       submittedAt: '2026-10-18T09:00:00.000Z',
       status: 'pending',
+      listedRiwaya: HAFS_RIWAYA,
     });
     const two = await service.list(TX, { tab: 'pending', page: 2 });
     expect(two.rows.map((row) => row.credentialId)).toEqual([third]);
@@ -678,6 +679,20 @@ describe('list and get', () => {
     expect(rows.map((row) => row.credentialId)).toEqual([newer, older]);
     // A decided row says when it was decided (the board's «وُثّقت» column; B14c).
     expect(rows[0]?.reviewedAt).toBe('2026-10-21T09:00:00.000Z');
+  });
+
+  // 002:T209 (Q-A2-2): the queue's column names each credential's riwaya of the list.
+  it('lists each row with its riwaya of the list, and none on an old row not set yet', async () => {
+    const store = new MemoryReviewStore();
+    const set = store.plant({
+      createdAt: new Date('2026-10-18T09:00:00Z'),
+      riwayaId: WARSH_RIWAYA.id,
+    });
+    const unset = store.plant({ createdAt: new Date('2026-10-19T09:00:00Z'), riwayaId: null });
+    const { rows } = await serviceOver(store).list(TX, { tab: 'pending', page: 1 });
+    expect(rows.map((row) => row.credentialId)).toEqual([set, unset]);
+    expect(rows[0]?.listedRiwaya).toEqual(WARSH_RIWAYA);
+    expect(rows[1]).not.toHaveProperty('listedRiwaya');
   });
 
   it("filters by the teacher's name", async () => {

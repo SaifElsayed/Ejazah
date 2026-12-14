@@ -164,6 +164,8 @@ export function createApplicationReviewStore(): ApplicationReviewStore {
         documentId: row.documentId,
         submittedWithApplication: row.submittedWithApplication,
         createdAt: row.createdAt,
+        // 002:T209 (Q-A2-3): selected by `credentialsOfTeachers`, one query for all the applicants.
+        listedRiwaya: row.listedRiwaya,
       })),
     documentUploadedAt,
     openRequestOf: async (tx, userId) => {

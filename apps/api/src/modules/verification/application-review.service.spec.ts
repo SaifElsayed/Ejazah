@@ -153,6 +153,24 @@ describe('get', () => {
     expect(detail.tracks).toEqual(['recitation', 'ijazah_track']);
   });
 
+  // 002:T209 (Q-A2-3): each ijazah's riwaya of the list, the panel's label; none on an old row.
+  it("answers each credential's riwaya of the list, and none on an old row not set yet", async () => {
+    const listed = {
+      id: '01a1231c-0000-7000-8000-000000000202',
+      nameAr: 'ورش عن نافع',
+      nameEn: "Warsh from Nafi'",
+    };
+    const userId = store.plant({
+      credentials: [
+        { subject: HAFS, status: 'pending', listedRiwaya: listed },
+        { subject: HAFS, status: 'pending' },
+      ],
+    });
+    const { credentials } = await service.get(TX, userId);
+    expect(credentials[0]?.listedRiwaya).toEqual(listed);
+    expect(credentials[1]).not.toHaveProperty('listedRiwaya');
+  });
+
   it("answers the account's standing, which require-ID reads (B14b-2)", async () => {
     const userId = store.plant({ accountStatus: 'verification_required' });
     expect((await service.get(TX, userId)).accountStatus).toBe('verification_required');

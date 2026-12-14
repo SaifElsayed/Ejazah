@@ -118,3 +118,52 @@ describe('the application’s tracks (002:T209)', () => {
     expect(detail.queryByText(ar('admin.applications.detail.tracks'))).toBeNull();
   });
 });
+
+// 002:T209 (Q-A2-3): each ijazah named by its riwaya of the list, the subject only on an old row.
+describe('each ijazah’s riwaya (002:T209, Q-A2-3)', () => {
+  const WARSH = {
+    id: '0193a6f0-0000-7000-8000-0000000000f2',
+    nameAr: 'ورش عن نافع',
+    nameEn: 'Warsh from Nafi',
+  };
+  const credentials = [
+    {
+      credentialId: '0193a6f0-0000-7000-8000-0000000000c1',
+      subject: QURAN,
+      status: 'pending',
+      documentId: '0193a6f0-0000-7000-8000-0000000000e1',
+      listedRiwaya: WARSH,
+    },
+    {
+      credentialId: '0193a6f0-0000-7000-8000-0000000000c2',
+      subject: QURAN,
+      status: 'pending',
+      documentId: '0193a6f0-0000-7000-8000-0000000000e2',
+    },
+  ];
+
+  it('labels an ijazah «إجازة برواية …», an old unlinked one by its subject, in both languages', async () => {
+    await inBothLocales(
+      () => open(detailOf({ credentials })),
+      async (t, locale) => {
+        const detail = within(
+          await screen.findByRole('complementary', { name: t('admin.applications.detail.a11y') }),
+        );
+        expect(
+          await detail.findByText(
+            t('admin.applications.detail.credentialFileRiwaya', {
+              riwaya: locale === 'ar' ? WARSH.nameAr : WARSH.nameEn,
+            }),
+          ),
+        ).toBeTruthy();
+        expect(
+          detail.getByText(
+            t('admin.applications.detail.credentialFile', {
+              subject: locale === 'ar' ? QURAN.nameAr : QURAN.nameEn,
+            }),
+          ),
+        ).toBeTruthy();
+      },
+    );
+  });
+});

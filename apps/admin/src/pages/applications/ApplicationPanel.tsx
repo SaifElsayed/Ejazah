@@ -15,6 +15,8 @@
 // 002:T153: what the applicant and the administrators typed is `UserText`.
 // 002:T209 (Q-A2 (a)): the tracks the applicant chose, as `applications.get` answers them, in the
 // subjects' place, with the line saying the ijazah track waits on an approved ijazah.
+// Q-A2-3: each ijazah named «إجازة برواية …» by its riwaya of the list; an old unlinked one by its
+// subject.
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
@@ -133,6 +135,13 @@ function Detail({ detail }: { readonly detail: ApplicationDetail }) {
   const blocked = blockedReasons(detail);
   const subjectName = (subject: { nameAr: string; nameEn: string }) =>
     locale === 'ar' ? subject.nameAr : subject.nameEn;
+  // 002:T209 (Q-A2-3): an ijazah's file by its riwaya of the list, by its subject on an old row.
+  const credentialLabel = (credential: ApplicationDetail['credentials'][number]) =>
+    credential.listedRiwaya === undefined
+      ? t('admin.applications.detail.credentialFile', { subject: subjectName(credential.subject) })
+      : t('admin.applications.detail.credentialFileRiwaya', {
+          riwaya: subjectName(credential.listedRiwaya),
+        });
   const typeName = (type: 'national_id' | 'passport') =>
     t(
       type === 'passport'
@@ -189,9 +198,7 @@ function Detail({ detail }: { readonly detail: ApplicationDetail }) {
       return {
         context: 'application',
         documentId: credential.documentId,
-        title: t('admin.applications.detail.credentialFile', {
-          subject: subjectName(credential.subject),
-        }),
+        title: credentialLabel(credential),
         subtitle,
         facts: [],
         onClose,
@@ -326,9 +333,7 @@ function Detail({ detail }: { readonly detail: ApplicationDetail }) {
               {detail.credentials.map((credential) => (
                 <DocThumb
                   key={credential.credentialId}
-                  label={t('admin.applications.detail.credentialFile', {
-                    subject: subjectName(credential.subject),
-                  })}
+                  label={credentialLabel(credential)}
                   badge={{
                     label: t(CREDENTIAL_TEXT[credential.status]),
                     tone: CREDENTIAL_TONE[credential.status],
