@@ -975,7 +975,11 @@ export function cancellationViewOf(
     requestId: request.id,
     requestedByMe: request.requestedByUserId === viewerId,
     ...(request.reason === null ? {} : { reason: request.reason }),
-    status: request.status === 'pending' && over ? 'expired' : request.status,
+    // 004:T090 (B1 (a1)): an administrator's withdrawal reads to the parties as over.
+    status:
+      request.status === 'withdrawn' || (request.status === 'pending' && over)
+        ? 'expired'
+        : request.status,
     expiresAt: lapsesAt.toISOString(),
     ...requestedViewOf(request.requested),
   };

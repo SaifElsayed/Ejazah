@@ -58,8 +58,8 @@
 // 004:T091 of specs/004-sessions (SRS DEC-111's fallback behind its switch; the owner's R6, R7 (a)):
 // THE PLACEMENT AT THE PACKAGE'S END is `makeup_end_placement_enabled`, a top switch, off by default.
 // On, today's rules above. Off, the remedy is never placed on the proposal: with no free occurrence
-// within the horizon the reading adds the nearest free one past it, alone, read over one more
-// horizon (`endPlacementOff` marks the reading; the switch is read only where the two differ: fewer
+// within the horizon the reading adds the nearest free one past it, alone, read over
+// `makeup_past_horizon_days` (14; the owner's B4 (a)) after it (`endPlacementOff` marks the reading; the switch is read only where the two differ: fewer
 // kept times than the minimum, or none free within the horizon); the placement is the make-up times once one is
 // free, whatever the minimum, and none at all with none free (`placement: 'none'`: nothing written,
 // the sweep tries again). A postponed assessment keeps its own window, never read past.
@@ -112,6 +112,9 @@ export const ASSESSMENT_RESCHEDULE_SETTING = 'assessment_reschedule_days';
 /** 004:T091: the placement at the package's end turned on (a top switch, off by default). */
 export const MAKEUP_END_PLACEMENT_SETTING = 'makeup_end_placement_enabled';
 
+/** 004:T091 (B4 (a)): the days read past the horizon while the end placement is off. */
+export const MAKEUP_PAST_HORIZON_SETTING = 'makeup_past_horizon_days';
+
 /** 004:T091: whether `makeup_end_placement_enabled` is 1. */
 export async function endPlacementOn(settings: SettingsReader): Promise<boolean> {
   return (await settings.read(MAKEUP_END_PLACEMENT_SETTING, programmeEnabled)) === 1;
@@ -157,6 +160,13 @@ export interface MakeupOccurrence {
 
 /** Why a remedy falls back to the proposal (ERD `remedy_fallback_reason`). */
 export type FallbackReason = 'no_free_occurrence' | 'too_few_times';
+
+/**
+ * 004:T091 (R3; the owner's B2 (a) of 2026-12-14): every reason a remedy's row may carry: a
+ * proposal's fallback, or a Teacher-No-Show's with no free make-up time at all, recorded against
+ * the teacher on its make-up times row.
+ */
+export type RemedyFallbackReason = FallbackReason | 'teacher_absent_none_free';
 
 /** The teacher's make-up times as a remedy reads them at one instant. */
 export interface MakeupReading {
@@ -527,11 +537,11 @@ export function createMakeupOccurrences({
       // 004:T091: the end placement off (this file's head).
       const marked = { ...reading, endPlacementOff: true as const };
       if (nearestFree(reading) !== undefined) return marked;
-      const horizonDays = await settings.read(MAKEUP_TIME_HORIZON_SETTING, makeupTimeHorizonDays);
+      const pastDays = await settings.read(MAKEUP_PAST_HORIZON_SETTING, makeupTimeHorizonDays);
       const past = await readIn(
         tx,
         subject,
-        { from: window.to, to: new Date(addDays(window.to, horizonDays)) },
+        { from: window.to, to: new Date(addDays(window.to, pastDays)) },
         now,
         false,
         undefined,

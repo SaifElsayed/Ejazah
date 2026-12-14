@@ -661,6 +661,16 @@ export function createSessionsMonitor({
           ...(request.respondedAt === null
             ? {}
             : { respondedAt: request.respondedAt.toISOString() }),
+          // 004:T090 (B1 (a1)): an administrator's withdrawal and return, each with its reason.
+          ...(request.withdrawnAt === null || request.withdrawReason === null
+            ? {}
+            : {
+                withdrawnAt: request.withdrawnAt.toISOString(),
+                withdrawReason: request.withdrawReason,
+              }),
+          ...(request.returnedAt === null || request.returnReason === null
+            ? {}
+            : { returnedAt: request.returnedAt.toISOString(), returnReason: request.returnReason }),
         })),
         events: timelineOf(sessionEvents, enrollmentEvents),
       };

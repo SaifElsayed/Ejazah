@@ -46,6 +46,8 @@ export const REASON: Readonly<Record<Reason, MessageKey>> = {
   account_deleted: 'admin.cases.reason.accountDeleted',
   // 006:T029 (SRS DEC-118; Q-d3 (a)): the student's refund request on a paid assessment.
   assessment_refund_request: 'admin.cases.reason.assessmentRefundRequest',
+  // 004:T091 (R3; the owner's B2 (a) of 2026-12-14): a Teacher-No-Show with no free make-up time.
+  no_free_makeup_time: 'admin.cases.reason.noFreeMakeupTime',
 };
 
 /** What a row is: its reason's words, or a complaint by its kind (it has no reason). */

@@ -81,6 +81,8 @@ describe('sessions.postpone output and refusals', () => {
       'interval_not_passed',
       // 006:T029 (SRS DEC-118): the assessment's once per party, last (R-API-9).
       'assessment_postponed_once',
+      // 003:T138 (R3): the postponement's switch off, last (R-API-9).
+      'feature_off',
     ]);
   });
 });

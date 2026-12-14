@@ -129,7 +129,9 @@ export interface OfferedRow {
   readonly snapshotAnswerWindowHours: number;
   readonly snapshotFirstSessionLeadHours: number;
   readonly placement: 'makeup_times' | 'proposal';
-  readonly fallbackReason: 'no_free_occurrence' | 'too_few_times' | null;
+  // 004:T091 (B2 (a)): `teacher_absent_none_free` on a Teacher-No-Show's with none free.
+  readonly fallbackReason:
+    'no_free_occurrence' | 'too_few_times' | 'teacher_absent_none_free' | null;
 }
 
 /** Inserts the session's remedy; `session_remedies_session_id_key` refuses a second. */
@@ -328,7 +330,8 @@ export interface RemedyViewRow {
   readonly makeupSessionId: string | null;
   /** 003:T130: where the make-up is placed, and why a proposal fell back. */
   readonly placement: 'makeup_times' | 'proposal';
-  readonly fallbackReason: 'no_free_occurrence' | 'too_few_times' | null;
+  readonly fallbackReason:
+    'no_free_occurrence' | 'too_few_times' | 'teacher_absent_none_free' | null;
 }
 
 /** The session's remedy with its make-up, for `sessions.get`; null when it has none. */
@@ -356,7 +359,11 @@ export async function remedyViewRowOf(
       },
     }),
     tx.session.findFirst({
-      where: { makeupForSessionId: sessionId, deletedAt: null, status: { not: 'makeup_withdrawn' } },
+      where: {
+        makeupForSessionId: sessionId,
+        deletedAt: null,
+        status: { not: 'makeup_withdrawn' },
+      },
       orderBy: { id: 'desc' },
       select: { id: true },
     }),

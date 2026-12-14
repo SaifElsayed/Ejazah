@@ -44,6 +44,12 @@ export async function partyRequestsSince(
   since: Date,
 ): Promise<number> {
   return tx.cancellationRequest.count({
-    where: { requestedByUserId: userId, createdAt: { gt: since }, session: { enrollmentId } },
+    // 004:T090 (B1 (a1)): a request an administrator returned to the count is left out.
+    where: {
+      requestedByUserId: userId,
+      createdAt: { gt: since },
+      returnedAt: null,
+      session: { enrollmentId },
+    },
   });
 }

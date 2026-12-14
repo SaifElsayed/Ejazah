@@ -184,6 +184,10 @@ describe('the settings registry (T002, R-410)', () => {
       settingRefusal('rate_limit_signed_in_default', { limit: 200, window_seconds: 60 }),
     ).toBeUndefined();
     expect(settingRefusal('document_link_ttl_seconds', 604_801)).toBe('out_of_bounds');
+    // 004:T091 (B4 (a)): the days past the horizon, 1 to 28.
+    expect(settingRefusal('makeup_past_horizon_days', 0)).toBeDefined();
+    expect(settingRefusal('makeup_past_horizon_days', 29)).toBeDefined();
+    expect(settingRefusal('makeup_past_horizon_days', 28)).toBeUndefined();
     expect(settingRefusal('reminder_offsets_minutes', [1440, 0])).toBe('invalid');
   });
 
@@ -889,8 +893,9 @@ describe('B-MW’s fifteen settings (006:T037)', () => {
     // 002:T194 (rule d): + otp_resend_wait_seconds (151 + 1). 002:T203: + otp_lockout_minutes (152 + 1).
     // 002:T206 (rule d): + account_deletion_grace_days (153 + 1). 002:T205 as amended (rule d): + the
     // Terms notice's three (154 + 3). 004:T090 (R3): + the move request's four (157 + 4). 003:T138
-    // (R3): + postponement_enabled (161 + 1). 004:T091 (R3): + makeup_end_placement_enabled (162 + 1).
-    expect(registryKeys).toHaveLength(163);
+    // (R3): + postponement_enabled (161 + 1). 004:T091 (R3): + makeup_end_placement_enabled (162 + 1),
+    // makeup_past_horizon_days (163 + 1).
+    expect(registryKeys).toHaveLength(164);
   });
 });
 
@@ -943,8 +948,8 @@ describe('rate_limit_address_admin_authentication (002:T149)', () => {
     // 002:T203 (rule d): + otp_lockout_minutes (152 + 1). 002:T206: + account_deletion_grace_days (153 + 1).
     // 002:T205 as amended (rule d): + the Terms notice's three (154 + 3). 004:T090 (R3): + the move
     // request's four (157 + 4). 003:T138 (R3): + postponement_enabled (161 + 1). 004:T091 (R3): +
-    // makeup_end_placement_enabled (162 + 1).
-    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(163);
+    // makeup_end_placement_enabled (162 + 1), makeup_past_horizon_days (163 + 1).
+    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(164);
   });
 
   it('takes another count and another window, and refuses a zero of either', () => {

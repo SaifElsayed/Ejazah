@@ -66,6 +66,7 @@ import {
 import {
   CancelSessionDialog,
   EndEnrollmentDialog,
+  MoveRequestDialog,
   ReleaseSlotDialog,
   RestoreDialog,
 } from './SessionDialogs';
@@ -112,7 +113,9 @@ type Opened =
   | { readonly action: 'restore'; readonly hold: SlotHold }
   | { readonly action: 'release'; readonly until: string }
   | { readonly action: 'case'; readonly remedyId?: string }
-  | { readonly action: 'end' };
+  | { readonly action: 'end' }
+  // 004:T090 (B1 (a1)): a move request's withdrawal or return to the weekly count.
+  | { readonly action: 'withdraw' | 'exclude'; readonly requestId: string };
 
 function EnrollmentDetail({ detail }: { readonly detail: MonitorDetail }) {
   const t = useT();
@@ -241,7 +244,11 @@ function EnrollmentDetail({ detail }: { readonly detail: MonitorDetail }) {
             </ul>
           )}
         </section>
-        <MoveRequests requests={detail.cancellationRequests} sessions={detail.sessions} />
+        <MoveRequests
+          requests={detail.cancellationRequests}
+          sessions={detail.sessions}
+          onAct={(action, requestId) => setOpened({ action, requestId })}
+        />
         <section className="section" aria-label={t('admin.sessions.detail.casesTitle')}>
           <h2 className="group-label">{t('admin.sessions.detail.casesTitle')}</h2>
           {detail.cases.length === 0 ? (
@@ -327,6 +334,9 @@ function EnrollmentDetail({ detail }: { readonly detail: MonitorDetail }) {
           onClose={close}
         />
       ) : null}
+      {opened?.action === 'withdraw' || opened?.action === 'exclude' ? (
+        <MoveRequestDialog action={opened.action} requestId={opened.requestId} onClose={close} />
+      ) : null}
       {opened?.action === 'end' ? (
         <EndEnrollmentDialog
           enrollmentId={enrollment.enrollmentId}
@@ -347,6 +357,8 @@ const MOVE_STATUS: Readonly<
   accepted: { label: 'admin.sessions.detail.moves.status.accepted', tone: 'success' },
   declined: { label: 'admin.sessions.detail.moves.status.declined', tone: 'neutral' },
   expired: { label: 'admin.sessions.detail.moves.status.expired', tone: 'neutral' },
+  // 004:T090 (B1 (a1)).
+  withdrawn: { label: 'admin.sessions.detail.moves.status.withdrawn', tone: 'neutral' },
 };
 
 const MOVE_SENDER: Readonly<Record<MoveRequest['requestedBy'], MessageKey>> = {
@@ -354,13 +366,18 @@ const MOVE_SENDER: Readonly<Record<MoveRequest['requestedBy'], MessageKey>> = {
   teacher: 'admin.sessions.detail.moves.by.teacher',
 };
 
-/** 004:T090: the enrollment's move requests and each party's count. */
+/**
+ * 004:T090: the enrollment's move requests and each party's count; B1 (a1): a pending one may be
+ * withdrawn, a closed one not yet returned may be returned to its sender's weekly count.
+ */
 function MoveRequests({
   requests,
   sessions,
+  onAct,
 }: {
   readonly requests: readonly MoveRequest[];
   readonly sessions: readonly MonitoredSession[];
+  readonly onAct: (action: 'withdraw' | 'exclude', requestId: string) => void;
 }) {
   const t = useT();
   const locale = useLocale();
@@ -442,6 +459,39 @@ function MoveRequests({
                           when: instant(request.respondedAt, t, locale, zone),
                         })}`}
                   </span>
+                  {request.withdrawnAt === undefined ? null : (
+                    <AdminNote
+                      line={t('admin.sessions.detail.moves.withdrawnAt', {
+                        when: instant(request.withdrawnAt, t, locale, zone),
+                      })}
+                      reason={request.withdrawReason}
+                    />
+                  )}
+                  {request.returnedAt === undefined ? null : (
+                    <AdminNote
+                      line={t('admin.sessions.detail.moves.excludedAt', {
+                        when: instant(request.returnedAt, t, locale, zone),
+                      })}
+                      reason={request.returnReason}
+                    />
+                  )}
+                  {request.status === 'pending' ? (
+                    <span className="row wrap gap-2">
+                      <Button
+                        label={t('admin.sessions.detail.moves.withdraw.action')}
+                        variant="secondary"
+                        onPress={() => onAct('withdraw', request.requestId)}
+                      />
+                    </span>
+                  ) : request.returnedAt === undefined ? (
+                    <span className="row wrap gap-2">
+                      <Button
+                        label={t('admin.sessions.detail.moves.exclude.action')}
+                        variant="secondary"
+                        onPress={() => onAct('exclude', request.requestId)}
+                      />
+                    </span>
+                  ) : null}
                 </li>
               );
             })}
@@ -449,6 +499,21 @@ function MoveRequests({
         </>
       )}
     </section>
+  );
+}
+
+/** 004:T090 (B1 (a1)): an administrator's action on a move request: when, and his reason. */
+function AdminNote({ line, reason }: { readonly line: string; readonly reason?: string }) {
+  const t = useT();
+  return (
+    <span className="stack">
+      <span className="text-caption tone-muted">{line}</span>
+      {reason === undefined ? null : (
+        <span className="text-caption">
+          {t('admin.sessions.detail.moves.adminReason')}: <UserText>{reason}</UserText>
+        </span>
+      )}
+    </span>
   );
 }
 

@@ -573,6 +573,8 @@ const SETTINGS: Record<string, unknown> = {
   makeup_time_horizon_days: 14,
   // 004:T091 (R3, rule d): the placement at the package's end, as seeded (off).
   makeup_end_placement_enabled: 0,
+  // 004:T091 (B4 (a), rule d): the days read past the horizon, as seeded.
+  makeup_past_horizon_days: 14,
   // 006:T029 (B-FA, rule d; SRS §3.14, DEC-118, Q-13 (a)): «did not happen»'s two windows and its
   // limit, and the student's cancel after the teacher's postponement, as seeded. Every reader of
   // session 1's outcome reads the answer hours (Q-s10 (a)).

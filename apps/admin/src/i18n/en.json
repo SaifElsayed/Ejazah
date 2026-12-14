@@ -288,6 +288,10 @@
           "cancelled": "Cancelled a time change request",
           "excluded": "Excluded a time change request from the count",
           "viewed": "Viewed an enrollment's times and change requests"
+        },
+        "moveRequests": {
+          "withdrawn": "Withdrew a session move request",
+          "excluded": "Excluded a session move request from the count"
         }
       },
       "clearAll": "Clear all",
@@ -559,7 +563,8 @@
         "genderCorrection": "A party’s declared gender was corrected, ending the enrollment",
         "studentComplaintEnded": "The administration ended the enrollment on a complaint against the student",
         "accountDeleted": "The administration deleted the student’s account at their request, ending the enrollment",
-        "assessmentRefundRequest": "Assessment fee refund request"
+        "assessmentRefundRequest": "Assessment fee refund request",
+        "noFreeMakeupTime": "The teacher was absent and no make-up time is free"
       },
       "status": {
         "dismissed": "Dismissed",
@@ -3203,6 +3208,7 @@
         "move_request_enabled": "When turned off, moving one session is not shown and the server refuses new requests. Requests sent before the turn-off go on.",
         "postponement_enabled": "Lets each party postpone their sessions of the next seven days without the other party's agreement. When turned off, the postpone button disappears from the app and the server refuses any new postponement. A postponement made before the turn-off continues as it is.",
         "makeup_end_placement_enabled": "When on: with no free make-up time within the horizon, the make-up session is proposed after the package's last session, on the weekly time. When off: the nearest free make-up time is offered, even past the horizon.",
+        "makeup_past_horizon_days": "When the make-up after the package's last session is off and no make-up time is free within the shown days, the nearest free one is looked for in this many days after them. With none there, no make-up is booked and the search runs again later.",
         "weekly_times_cap_recitation": "The most weekly times one recitation-track enrollment takes (1 to 7). Lowered, a running enrollment follows it at its next renewal. Default: 7.",
         "weekly_times_cap_ijazah": "The most weekly times one ijazah-track enrollment takes (1 to 7). Lowered, it applies to new students only. Default: 7.",
         "time_request_answer_hours": "The hours the other party has to answer a mid-subscription swap request; unanswered, it is cancelled. A next-month request stays open until the renewal opens. Default: 48 hours.",
@@ -3401,6 +3407,7 @@
         "move_request_enabled": "Moving one session",
         "postponement_enabled": "Immediate postponement without agreement",
         "makeup_end_placement_enabled": "Make-up after the package’s last session",
+        "makeup_past_horizon_days": "Days searched past the shown days",
         "weekly_times_cap_recitation": "Recitation track: most weekly times",
         "weekly_times_cap_ijazah": "Ijazah track: most weekly times",
         "time_request_answer_hours": "Swap request answer window (hours)",
@@ -4063,14 +4070,38 @@
             "pending": "Awaiting an answer",
             "accepted": "Accepted, the session moved",
             "declined": "Declined",
-            "expired": "Lapsed without an answer"
+            "expired": "Lapsed without an answer",
+            "withdrawn": "Withdrawn by the administration"
           },
           "old": "Old time",
           "new": "New time",
           "newNone": "No new time chosen yet: the student picks it on accepting.",
           "reason": "Reason",
           "sentAt": "Sent {when}",
-          "answeredAt": "Answered {when}"
+          "answeredAt": "Answered {when}",
+          "withdrawnAt": "Withdrawn by the administration {when}",
+          "excludedAt": "Excluded from the weekly count {when}",
+          "adminReason": "The administration's reason",
+          "withdraw": {
+            "action": "Withdraw the request",
+            "title": "Withdraw the session move request",
+            "effect": "The request closes with no answer, the session stays at its time, and the time held for the request is free again. Both parties are told. The request still counts toward its sender's weekly limit unless it is excluded.",
+            "reasonLabel": "Reason for the withdrawal (required)",
+            "confirm": "Withdraw the request"
+          },
+          "exclude": {
+            "action": "Exclude from the count",
+            "title": "Exclude the session move request from the count",
+            "effect": "This request no longer counts toward its sender's weekly move limit, so they can send another this week. Nothing changes in the session.",
+            "reasonLabel": "Reason for the exclusion (required)",
+            "confirm": "Exclude from the count"
+          },
+          "refused": {
+            "notPending": "The request is no longer awaiting an answer, so it cannot be withdrawn.",
+            "pending": "The request is still awaiting an answer, so it cannot be excluded before it closes.",
+            "excluded": "This request was already excluded from the count.",
+            "notFound": "This request no longer exists."
+          }
         }
       },
       "remedy": {
@@ -4104,7 +4135,8 @@
         },
         "fallback": {
           "tooFewTimes": "Why: the teacher has fewer make-up times than the minimum",
-          "noFreeOccurrence": "Why: no make-up time is free in the days shown to the student"
+          "noFreeOccurrence": "Why: no make-up time is free in the days shown to the student",
+          "teacherAbsentNoneFree": "Why: the teacher was absent and no make-up time is free at all, so it went to the administration"
         },
         "withdrawn": "Make-up session {n} ({time}) was withdrawn before it started; its time is free again.",
         "heldNote": "The teacher's dispute withdrew the make-up. The ruling decides: if the make-up is still owed, it is offered to the student again; otherwise it lapses."
@@ -4128,7 +4160,8 @@
         "adminEnded": "The administration ended the enrollment",
         "genderCorrection": "Correction of a declared gender",
         "accountDeleted": "The administration deleted the student’s account at their request",
-        "assessmentRefundRequest": "Assessment fee refund request"
+        "assessmentRefundRequest": "Assessment fee refund request",
+        "noFreeMakeupTime": "Teacher's absence with no free make-up time"
       },
       "caseStatus": {
         "open": "Open",

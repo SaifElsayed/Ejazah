@@ -693,6 +693,17 @@ export {
   type EnrollmentEndStore,
   enrollmentEndStore,
 } from './enrollment-end.service.js';
+/**
+ * 004:T090 of specs/004-sessions (R3; the owner's B1 (a1) of 2026-12-14): an administrator's withdrawal
+ * and return of a move request, keyed on the call's transaction, composed into the administrator
+ * surface's `moveRequestsAdmin`.
+ */
+export {
+  createMoveRequestsAdmin,
+  type MoveRequestsAdmin,
+  type MoveRequestsAdminStore,
+  moveRequestsAdminStore,
+} from './move-requests-admin.service.js';
 
 // ---------------------------------------------------------------------------------------------
 // 005:T011 (FR-611; research R-408; the note under T011): moderation's `Pairings.partyOfSession`,

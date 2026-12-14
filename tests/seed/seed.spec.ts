@@ -267,6 +267,8 @@ const SETTINGS: Record<string, unknown> = {
   postponement_enabled: 0,
   // 004:T091 (R3): the placement at the package's end, off.
   makeup_end_placement_enabled: 0,
+  // 004:T091 (R3, B4 (a)): the days read past the horizon while it is off.
+  makeup_past_horizon_days: 14,
 };
 
 /** T069: the six limits' keys, and the two windows (the restore window's default moved to 14). */
@@ -493,7 +495,7 @@ describe('the seed (T074)', () => {
     // 002:T206: + account_deletion_grace_days (153 + 1). 002:T205 as amended: + terms_notice_days,
     // terms_notice_mail_enabled and terms_notice_mail_daily_cap (154 + 3). 004:T090 (R3): + the move
     // request's four (157 + 4). 003:T138 (R3): + postponement_enabled (161 + 1). 004:T091 (R3): +
-    // makeup_end_placement_enabled (162 + 1).
-    expect(counts).toEqual([{ subjects: '5', settings: '163', admins: '1' }]);
+    // makeup_end_placement_enabled (162 + 1), makeup_past_horizon_days (163 + 1).
+    expect(counts).toEqual([{ subjects: '5', settings: '164', admins: '1' }]);
   });
 });

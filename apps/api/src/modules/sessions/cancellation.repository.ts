@@ -31,8 +31,9 @@ import { TIME_FREEING_STATUSES } from './sessions.repository.js';
 
 type Client = Pick<Transaction, 'cancellationRequest' | 'session' | 'sessionRemedy'>;
 
-/** `cancellation_request_status` (ERD §5). */
-export type CancellationRequestStatus = 'pending' | 'accepted' | 'declined' | 'expired';
+/** `cancellation_request_status` (ERD §5); 004:T090 (B1 (a1)): `withdrawn` by an administrator. */
+export type CancellationRequestStatus =
+  'pending' | 'accepted' | 'declined' | 'expired' | 'withdrawn';
 
 /** 004:T090: a request's new time, one occurrence of a make-up-only time, in the time's own zone. */
 export interface RequestedTime {

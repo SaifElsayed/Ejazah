@@ -789,7 +789,7 @@ const makeupTimes = {
   minimum: 2,
   fallbacks: {
     since: SINCE,
-    total: 2,
+    total: 3,
     items: [
       {
         remedyId: '0193a6f0-0000-7000-8000-0000000000d1',
@@ -804,6 +804,14 @@ const makeupTimes = {
         enrollmentId: E2,
         reason: 'no_free_occurrence',
         offeredAt: '2026-11-12T09:00:00.000Z',
+      },
+      // 004:T091 (B2 (a)): a Teacher-No-Show with no free make-up time at all, against the teacher.
+      {
+        remedyId: '0193a6f0-0000-7000-8000-0000000000d3',
+        sessionId: S2,
+        enrollmentId: E2,
+        reason: 'teacher_absent_none_free',
+        offeredAt: '2026-11-11T09:00:00.000Z',
       },
     ],
   },
@@ -838,17 +846,21 @@ describe('AdminUsers: a teacher’s make-up times (003:T134, Q-9 (a))', () => {
             }),
           ),
         ).toBeTruthy();
-        expect(section.getByText('2')).toBeTruthy();
+        expect(section.getByText('3')).toBeTruthy();
         expect(section.getByText(t('admin.users.record.makeupFallbacksNote'))).toBeTruthy();
         expect(section.getByText(t('admin.sessions.remedy.fallback.tooFewTimes'))).toBeTruthy();
         expect(
           section.getByText(t('admin.sessions.remedy.fallback.noFreeOccurrence')),
+        ).toBeTruthy();
+        expect(
+          section.getByText(t('admin.sessions.remedy.fallback.teacherAbsentNoneFree')),
         ).toBeTruthy();
         const links = section.getAllByRole('link', {
           name: t('admin.users.record.makeupFallbackLink'),
         });
         expect(links.map((link) => link.getAttribute('href'))).toEqual([
           `/sessions?enrollment=${E1}`,
+          `/sessions?enrollment=${E2}`,
           `/sessions?enrollment=${E2}`,
         ]);
       },
@@ -881,10 +893,10 @@ describe('AdminUsers: a teacher’s make-up times (003:T134, Q-9 (a))', () => {
           await panel.findByRole('region', { name: t('admin.users.record.makeupTimes') }),
         );
         expect(section.getByText('7')).toBeTruthy();
-        expect(section.queryByText('2')).toBeNull();
+        expect(section.queryByText('3')).toBeNull();
         expect(
           section.getAllByRole('link', { name: t('admin.users.record.makeupFallbackLink') }),
-        ).toHaveLength(2);
+        ).toHaveLength(3);
       },
     );
   });

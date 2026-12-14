@@ -5,13 +5,20 @@
 // and its new time in the time's own zone with the panel's beside it (none until one is chosen),
 // its outcome, when it was sent and answered, and its reason only when one was sent; and the counts
 // each party sent on this enrollment. None, and it says so.
-import { screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { type MessageKey, setLocale, translate } from '../../i18n';
 import { panelTimeZone } from '../../lib/zone';
-import { inBothLocales, mutation, query, renderApp, type Translate } from '../../test/app-harness';
-import { ownTime, panelTime } from './words';
+import {
+  inBothLocales,
+  mutation,
+  query,
+  refusal,
+  renderApp,
+  type Translate,
+} from '../../test/app-harness';
+import { instant, ownTime, panelTime } from './words';
 
 afterEach(() => setLocale('ar'));
 
@@ -98,6 +105,7 @@ function fakeApi() {
       restore: mutation(),
       endEnrollment: mutation(),
       review: { revise: mutation() },
+      moveRequests: { withdraw: mutation(), return: mutation() },
     },
     enrollments: { releaseSlot: mutation() },
     cases: { openManual: mutation() },
@@ -215,4 +223,199 @@ describe('the move requests on the enrollment’s record (004:T090)', () => {
       },
     );
   });
+});
+
+// 004:T090 (R3; the owner's B1 (a1) of 2026-12-14): the administrator withdraws a pending request
+// (its held time freed) or returns a closed one to its sender's weekly count, each with a mandatory
+// reason and a key minted when the dialog opens and reused on its retry; a withdrawn or returned
+// request says so, with when and why.
+const KEY = /^[A-Za-z0-9_-]{16,128}$/;
+const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+async function dialog(title: string) {
+  const heading = await screen.findByRole('heading', { level: 2, name: title });
+  return within(heading.closest('section.dialog') as HTMLElement);
+}
+
+const rowOf = (
+  moves: ReturnType<typeof within>,
+  n: number,
+  by: 'student' | 'teacher',
+  t: Translate = ar,
+) =>
+  within(
+    moves.getByRole('listitem', {
+      name: t('admin.sessions.detail.moves.row', {
+        n,
+        by: t(`admin.sessions.detail.moves.by.${by}` as MessageKey),
+      }),
+    }),
+  );
+
+const WITHDRAWN = {
+  requestId: id('73'),
+  sessionId: S2,
+  requestedBy: 'student',
+  status: 'withdrawn',
+  createdAt: '2026-11-13T08:00:00.000Z',
+  withdrawnAt: '2026-11-13T09:00:00.000Z',
+  withdrawReason: 'طلب مكرر',
+  returnedAt: '2026-11-13T10:00:00.000Z',
+  returnReason: 'خطأ من النظام',
+};
+
+describe('the administrator’s withdraw and return of a move request (004:T090, B1 (a1))', () => {
+  it('offers the withdrawal on a pending request and the return on a closed one, none on a returned one', async () => {
+    requests = [...MOVES, WITHDRAWN];
+    await inBothLocales(
+      () => open(),
+      async (t, locale) => {
+        const moves = await movesOf(t);
+        const pending = rowOf(moves, 2, 'teacher', t);
+        expect(
+          pending.getByRole('button', { name: t('admin.sessions.detail.moves.withdraw.action') }),
+        ).toBeTruthy();
+        expect(
+          pending.queryByRole('button', { name: t('admin.sessions.detail.moves.exclude.action') }),
+        ).toBeNull();
+        const accepted = rowOf(moves, 1, 'student', t);
+        expect(
+          accepted.getByRole('button', { name: t('admin.sessions.detail.moves.exclude.action') }),
+        ).toBeTruthy();
+        expect(
+          accepted.queryByRole('button', {
+            name: t('admin.sessions.detail.moves.withdraw.action'),
+          }),
+        ).toBeNull();
+        const withdrawn = rowOf(moves, 2, 'student', t);
+        expect(withdrawn.getByText(t('admin.sessions.detail.moves.status.withdrawn'))).toBeTruthy();
+        expect(
+          withdrawn.getByText(
+            t('admin.sessions.detail.moves.withdrawnAt', {
+              when: instant(WITHDRAWN.withdrawnAt, t, locale, panelTimeZone()),
+            }),
+          ),
+        ).toBeTruthy();
+        expect(withdrawn.getByText('طلب مكرر')).toBeTruthy();
+        expect(
+          withdrawn.getByText(
+            t('admin.sessions.detail.moves.excludedAt', {
+              when: instant(WITHDRAWN.returnedAt, t, locale, panelTimeZone()),
+            }),
+          ),
+        ).toBeTruthy();
+        expect(withdrawn.getByText('خطأ من النظام')).toBeTruthy();
+        expect(withdrawn.queryAllByRole('button')).toEqual([]);
+      },
+    );
+  });
+
+  it('withdraws with a mandatory reason and a key, and reads the record again', async () => {
+    requests = MOVES;
+    const { api } = open();
+    api.sessions.moveRequests.withdraw.mutate.mockResolvedValue({
+      requestId: id('71'),
+      enrollmentId: E1,
+      status: 'withdrawn',
+      returned: false,
+    });
+    const moves = await movesOf();
+    fireEvent.click(
+      rowOf(moves, 2, 'teacher').getByRole('button', {
+        name: ar('admin.sessions.detail.moves.withdraw.action'),
+      }),
+    );
+    const box = await dialog(ar('admin.sessions.detail.moves.withdraw.title'));
+    expect(box.getByText(ar('admin.sessions.detail.moves.withdraw.effect'))).toBeTruthy();
+    const confirm = box.getByRole('button', {
+      name: ar('admin.sessions.detail.moves.withdraw.confirm'),
+    });
+    fireEvent.change(box.getByLabelText(ar('admin.sessions.detail.moves.withdraw.reasonLabel')), {
+      target: { value: '   ' },
+    });
+    fireEvent.click(confirm);
+    await settle();
+    expect(api.sessions.moveRequests.withdraw.mutate).not.toHaveBeenCalled();
+    fireEvent.change(box.getByLabelText(ar('admin.sessions.detail.moves.withdraw.reasonLabel')), {
+      target: { value: '  طلب مكرر  ' },
+    });
+    fireEvent.click(confirm);
+    await waitFor(() => expect(api.sessions.monitor.get.query).toHaveBeenCalledTimes(2));
+    expect(api.sessions.moveRequests.withdraw.mutate).toHaveBeenCalledWith({
+      requestId: id('71'),
+      reason: 'طلب مكرر',
+      idempotencyKey: expect.stringMatching(KEY),
+    });
+    expect(api.sessions.moveRequests.return.mutate).not.toHaveBeenCalled();
+  });
+
+  it('returns a closed request to its sender’s count', async () => {
+    requests = MOVES;
+    const { api } = open();
+    api.sessions.moveRequests.return.mutate.mockResolvedValue({
+      requestId: id('72'),
+      enrollmentId: E1,
+      status: 'accepted',
+      returned: true,
+    });
+    const moves = await movesOf();
+    fireEvent.click(
+      rowOf(moves, 1, 'student').getByRole('button', {
+        name: ar('admin.sessions.detail.moves.exclude.action'),
+      }),
+    );
+    const box = await dialog(ar('admin.sessions.detail.moves.exclude.title'));
+    expect(box.getByText(ar('admin.sessions.detail.moves.exclude.effect'))).toBeTruthy();
+    fireEvent.change(box.getByLabelText(ar('admin.sessions.detail.moves.exclude.reasonLabel')), {
+      target: { value: 'خطأ من النظام' },
+    });
+    fireEvent.click(
+      box.getByRole('button', { name: ar('admin.sessions.detail.moves.exclude.confirm') }),
+    );
+    await waitFor(() =>
+      expect(api.sessions.moveRequests.return.mutate).toHaveBeenCalledWith({
+        requestId: id('72'),
+        reason: 'خطأ من النظام',
+        idempotencyKey: expect.stringMatching(KEY),
+      }),
+    );
+  });
+
+  it.each([
+    ['move_request_not_pending', 'admin.sessions.detail.moves.refused.notPending'],
+    ['move_request_returned', 'admin.sessions.detail.moves.refused.excluded'],
+    ['move_request_pending', 'admin.sessions.detail.moves.refused.pending'],
+  ] as const)(
+    'says the refusal %s in place and reuses the key on the retry',
+    async (cause, words) => {
+      requests = MOVES;
+      const { api } = open();
+      api.sessions.moveRequests.withdraw.mutate.mockRejectedValue(
+        refusal('CONFLICT', [{ path: 'cause', code: cause }]),
+      );
+      const moves = await movesOf();
+      fireEvent.click(
+        rowOf(moves, 2, 'teacher').getByRole('button', {
+          name: ar('admin.sessions.detail.moves.withdraw.action'),
+        }),
+      );
+      const box = await dialog(ar('admin.sessions.detail.moves.withdraw.title'));
+      fireEvent.change(box.getByLabelText(ar('admin.sessions.detail.moves.withdraw.reasonLabel')), {
+        target: { value: 'سبب' },
+      });
+      const confirm = box.getByRole('button', {
+        name: ar('admin.sessions.detail.moves.withdraw.confirm'),
+      });
+      fireEvent.click(confirm);
+      expect(await box.findByText(ar(words))).toBeTruthy();
+      fireEvent.click(confirm);
+      await waitFor(() =>
+        expect(api.sessions.moveRequests.withdraw.mutate).toHaveBeenCalledTimes(2),
+      );
+      const [one, two] = api.sessions.moveRequests.withdraw.mutate.mock.calls.map(
+        (call) => (call[0] as { idempotencyKey: string }).idempotencyKey,
+      );
+      expect(two).toBe(one);
+    },
+  );
 });

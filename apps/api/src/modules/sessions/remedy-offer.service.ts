@@ -105,6 +105,7 @@ import {
   createMakeupOccurrences,
   type FallbackReason,
   type MakeupOccurrences,
+  type RemedyFallbackReason,
   placementOf,
 } from './makeup-options.js';
 import {
@@ -119,6 +120,7 @@ import {
   remedyOfSession,
   switchToProposal,
 } from './remedy-offer.repository.js';
+import { createRemedyCase, type RemedyCase } from './remedy-case.service.js';
 import {
   type ReservationReads,
   type ReservedTime,
@@ -221,7 +223,7 @@ export interface Offered {
   readonly reoffered: boolean;
   /** 003:T130: where the make-up is placed, and why a proposal fell back. */
   readonly placement: 'makeup_times' | 'proposal';
-  readonly fallbackReason: FallbackReason | null;
+  readonly fallbackReason: RemedyFallbackReason | null;
 }
 
 /** T036's cleared suspension: its cancelled session is owed a make-up (T111: never a refund). */
@@ -316,6 +318,11 @@ export interface RemedyOfferDependencies {
   readonly log?: Pick<Logger, 'warn'>;
   /** 003:T130: the make-up times' reading; `createMakeupOccurrences` over the same side and settings. */
   readonly occurrences?: MakeupOccurrences;
+  /**
+   * 004:T091 (R3; the owner's B2 (a) of 2026-12-14): the hand-off of a Teacher-No-Show's remedy with
+   * no free make-up time at all to a case (`createRemedyCase`), on the offer's transaction.
+   */
+  readonly cases?: Pick<RemedyCase, 'handOff'>;
 }
 
 export function createRemedyOffer({
@@ -325,6 +332,7 @@ export function createRemedyOffer({
   store = remedyOfferStore,
   log,
   occurrences = createMakeupOccurrences({ enrollments, settings }),
+  cases = createRemedyCase({ log: { info: () => undefined }, clock }),
 }: RemedyOfferDependencies): RemedyOffer {
   /** Whether `session` owes a remedy now, its status read under the locks. */
   function owes(session: OfferSession, options: OfferOptions): boolean {
@@ -558,6 +566,23 @@ export function createRemedyOffer({
           fallbackReason: null,
         },
       };
+    } else if (placement.placement === 'none' && session.status === 'teacher_no_show') {
+      // 004:T091 (R3; the owner's B2 (a) of 2026-12-14; R6 (a)): after a Teacher-No-Show, recorded
+      // against the teacher and handed at once to a case for the administrator (below).
+      const windows = await windowsAt(now);
+      written = {
+        proposedDate: null,
+        row: {
+          status: 'proposed',
+          proposedDate: null,
+          offeredAt: now,
+          choiceClosesAt: windows.choiceClosesAt,
+          snapshotAnswerWindowHours: windows.answerHours,
+          snapshotFirstSessionLeadHours: windows.leadHours,
+          placement: 'makeup_times',
+          fallbackReason: 'teacher_absent_none_free',
+        },
+      };
     } else if (placement.placement === 'none') {
       // 004:T091: the end placement off and no free make-up time at all: nothing written, one warn
       // line, the sweep tries again each run.
@@ -593,6 +618,22 @@ export function createRemedyOffer({
         occurredAt: now,
       },
     ]);
+    if (row.fallbackReason === 'teacher_absent_none_free') {
+      // 004:T091 (B2 (a)): the case, on this transaction and under the offer's locks; nothing is
+      // offered to the student, so no offer line, and nothing left for the sweep to retry.
+      await cases.handOff(tx, { remedyId, reason: 'no_free_makeup_time' });
+      log?.warn(
+        {
+          remedyId,
+          sessionId: session.id,
+          enrollmentId: session.enrollmentId,
+          teacherUserId: session.teacherUserId,
+          reason: 'teacher_absent_none_free',
+        },
+        'A remedy after a teacher’s absence found no free make-up time and went to a case',
+      );
+      return null;
+    }
     return offeredOf(remedyId, session, row, proposedDate, existing !== null);
   }
 

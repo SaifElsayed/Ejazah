@@ -278,6 +278,9 @@ export const compensationCaseReason = z.enum([
   // 006:T029 (B-FA; SRS DEC-118; FR-757, FR-758; Q-d3 (a)): the student's refund request on a paid
   // assessment; added, additively (R-API-9).
   'assessment_refund_request',
+  // 004:T091 (R3; the owner's B2 (a) of 2026-12-14; R6 (a)): a Teacher-No-Show with no free make-up
+  // time at all, for the administrator; added, additively (R-API-9).
+  'no_free_makeup_time',
 ]);
 
 /** One compensation case of the enrollment, newest first (a complaint is `/cases`'). */
@@ -294,9 +297,16 @@ export const monitorCancellationRequest = z.object({
   requestedBy: z.enum(['student', 'teacher']),
   /** 004:T090 (SRS DEC-132): optional, only when one was sent. */
   reason: z.string().optional(),
-  status: z.enum(['pending', 'accepted', 'declined', 'expired']),
+  // 004:T090 (R3, B1 (a1)): `withdrawn`, an administrator's withdrawal; added, additively (R-API-9).
+  status: z.enum(['pending', 'accepted', 'declined', 'expired', 'withdrawn']),
   createdAt: z.iso.datetime(),
   respondedAt: z.iso.datetime().optional(),
+  /** 004:T090 (B1 (a1)): an administrator's withdrawal, with its reason. */
+  withdrawnAt: z.iso.datetime().optional(),
+  withdrawReason: z.string().optional(),
+  /** 004:T090 (B1 (a1)): an administrator's return to the sender's weekly count, with its reason. */
+  returnedAt: z.iso.datetime().optional(),
+  returnReason: z.string().optional(),
   /**
    * 004:T090: the move request's new time once chosen, its local date, start and zone and the
    * instant they resolve to; the old time is its session's (`sessions`).
@@ -687,3 +697,46 @@ export type EnrollmentEndCause = z.infer<typeof enrollmentEndCause>;
 export type EnrollmentEndRefusalCause = z.infer<typeof enrollmentEndRefusalCause>;
 export type SessionsEndEnrollmentInput = z.infer<typeof sessionsEndEnrollmentInput>;
 export type SessionsEndEnrollmentOutput = z.infer<typeof sessionsEndEnrollmentOutput>;
+
+// 004:T090 of specs/004-sessions (R3; the owner's B1 (a1) of 2026-12-14; FR-785's pattern for time
+// requests): the administrator's two actions on a move request, each with its mandatory reason,
+// keyed under the administrator's idempotency key and audited: `sessions.moveRequests.withdraw`, a
+// pending request withdrawn, its held time freed; `sessions.moveRequests.return`, a closed request
+// given back to its sender's weekly count. Refused `CONFLICT` with `details.cause` below, writing
+// nothing. Additive (R-API-9). No amount crosses.
+
+/** The reason's bounds, `cancellation_requests.withdraw_reason` and `return_reason`'s. */
+export const MOVE_REQUEST_ADMIN_REASON_MAX_LENGTH = 500;
+
+const moveRequestAdminReason = z.string().trim().min(1).max(MOVE_REQUEST_ADMIN_REASON_MAX_LENGTH);
+
+export const sessionsMoveRequestWithdrawInput = z
+  .strictObject({ requestId: z.uuid(), reason: moveRequestAdminReason, idempotencyKey })
+  .strict();
+
+export const sessionsMoveRequestReturnInput = z
+  .strictObject({ requestId: z.uuid(), reason: moveRequestAdminReason, idempotencyKey })
+  .strict();
+
+/** What either action leaves: the request, its enrollment, its status and whether it is returned. */
+export const sessionsMoveRequestActionOutput = z.object({
+  requestId: z.uuid(),
+  enrollmentId: z.uuid(),
+  status: z.enum(['pending', 'accepted', 'declined', 'expired', 'withdrawn']),
+  returned: z.boolean(),
+});
+
+/**
+ * Why an action was refused: `move_request_not_pending` (a withdrawal of a closed request),
+ * `move_request_pending` (a return of a pending one), `move_request_returned` (returned already).
+ */
+export const moveRequestAdminRefusal = z.enum([
+  'move_request_not_pending',
+  'move_request_pending',
+  'move_request_returned',
+]);
+
+export type SessionsMoveRequestWithdrawInput = z.infer<typeof sessionsMoveRequestWithdrawInput>;
+export type SessionsMoveRequestReturnInput = z.infer<typeof sessionsMoveRequestReturnInput>;
+export type SessionsMoveRequestActionOutput = z.infer<typeof sessionsMoveRequestActionOutput>;
+export type MoveRequestAdminRefusal = z.infer<typeof moveRequestAdminRefusal>;

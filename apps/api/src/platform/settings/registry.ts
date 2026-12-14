@@ -1463,6 +1463,16 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     0,
     { min: 0, max: PROGRAMME_ENABLED_MAX },
   ),
+  // 004:T091 (R3, the owner's B4 (a) of 2026-12-14): how far past the horizon the nearest free
+  // make-up-only time is read while the placement at the package's end is off.
+  makeup_past_horizon_days: whole(
+    makeupTimeHorizonDays,
+    'days',
+    'sessions',
+    "Make-up-only times: the days read past the horizon for the nearest free one while the make-up at the package's end is off (days, 1 to 28)",
+    14,
+    { max: MAKEUP_TIME_HORIZON_DAYS_MAX },
+  ),
 };
 
 /** Whether `key` is a setting the registry names (and so one the panel may change). */

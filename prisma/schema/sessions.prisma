@@ -221,6 +221,15 @@ model CancellationRequest {
   requestedDateLocal      DateTime? @map("requested_date_local") @db.Date
   requestedStartTimeLocal DateTime? @map("requested_start_time_local") @db.Time(0)
   requestedTimezone       String?   @map("requested_timezone")
+  // 004:T090 (R3, B1 (a1); migration `20261214150000_move_request_admin`): an administrator's
+  // withdrawal (status `withdrawn`) and return to the sender's weekly count, each with its reason,
+  // set together; the foreign keys to `admin_users` are written in the migration.
+  withdrawnAt             DateTime? @map("withdrawn_at") @db.Timestamptz(6)
+  withdrawnByAdminId      String?   @map("withdrawn_by_admin_id") @db.Uuid
+  withdrawReason          String?   @map("withdraw_reason")
+  returnedAt              DateTime? @map("returned_at") @db.Timestamptz(6)
+  returnedByAdminId       String?   @map("returned_by_admin_id") @db.Uuid
+  returnReason            String?   @map("return_reason")
   createdAt         DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -231,6 +240,9 @@ model CancellationRequest {
   @@index([requestedByUserId])
   // The foreign key's plain index (ERD §14, FR-035).
   @@index([requestedMakeupTimeId])
+  // The administrators' plain indexes (ERD §14).
+  @@index([withdrawnByAdminId])
+  @@index([returnedByAdminId])
   @@map("cancellation_requests")
 }
 

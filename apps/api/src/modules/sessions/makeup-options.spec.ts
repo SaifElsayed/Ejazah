@@ -42,6 +42,8 @@ const SETTINGS: Record<string, number> = {
   move_request_notice_hours: 12,
   // 004:T091: the placement at the package's end turned on, so today's cases read as before.
   makeup_end_placement_enabled: 1,
+  // 004:T091 (B4 (a)): the days read past the horizon while the end placement is off.
+  makeup_past_horizon_days: 14,
 };
 
 const created = new Date('2026-11-01T00:00:00Z');
@@ -503,6 +505,19 @@ describe('the placement at the package’s end behind its switch (004:T091)', ()
       placement: 'proposal',
       fallbackReason: 'no_free_occurrence',
     });
+  });
+
+  // B4 (a) (the owner's fourth round, 2026-12-14): how far past the horizon is a setting.
+  it('off, reads past the horizon only makeup_past_horizon_days: one day finds nothing by Wed 12/16', async () => {
+    settings.makeup_end_placement_enabled = 0;
+    settings.makeup_past_horizon_days = 1;
+    busyToHorizon();
+    const reading = await occurrences().readingOf(tx, subject, SETTLED);
+    expect(nearestFree(reading)).toBeUndefined();
+    expect(placementOf(reading)).toEqual({ placement: 'none' });
+    settings.makeup_past_horizon_days = 2;
+    const wider = await occurrences().readingOf(tx, subject, SETTLED);
+    expect(nearestFree(wider)?.localDate).toBe('2026-12-16');
   });
 
   it('off, one free within the horizon: nothing past it is read', async () => {

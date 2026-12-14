@@ -153,8 +153,25 @@ const enrollments = {
   },
 } as unknown as EnrollmentSide;
 
+let handOffs: unknown[] = [];
+
 function offerOf(change: Partial<RemedyOfferStore> = {}) {
   return createRemedyOffer({
+    // 004:T091 (B2 (a)): the case a Teacher-No-Show with no free make-up time opens.
+    cases: {
+      handOff: async (_tx, input) => {
+        trace.push('hand off');
+        handOffs.push(input);
+        return {
+          ...input,
+          sessionId: SESSION,
+          enrollmentId: ENROLLMENT,
+          caseId: '0199d0a0-0000-7000-8000-0000000000ca',
+          caseOpened: true,
+          kind: 'makeup',
+        };
+      },
+    },
     enrollments,
     settings: { read: async (key, schema) => schema.parse(SETTINGS[key]) },
     clock: async () => now,
@@ -173,6 +190,7 @@ function offerOf(change: Partial<RemedyOfferStore> = {}) {
 
 beforeEach(() => {
   trace = [];
+  handOffs = [];
   // The last of four Thursdays, 2026-11-26 09:00 Cairo, a Teacher-No-Show.
   session = {
     id: SESSION,
@@ -1174,13 +1192,15 @@ describe('remedy offer: the placement at the package’s end turned off (004:T09
       occurrences: [occurrence('free')],
     };
     const offered = await offerOf().offerLocked(tx, SESSION);
-    expect(inserted.map(({ row }) => [row.placement, row.fallbackReason, row.proposedDate])).toEqual(
-      [['makeup_times', null, null]],
-    );
+    expect(
+      inserted.map(({ row }) => [row.placement, row.fallbackReason, row.proposedDate]),
+    ).toEqual([['makeup_times', null, null]]);
     expect(offered).toMatchObject({ placement: 'makeup_times', proposedDate: null });
   });
 
   it('writes nothing with none free at all, one warn line with the ids', async () => {
+    // 004:T091 (B2 (a)): a Both-No-Show's; a Teacher-No-Show's opens a case (below).
+    session = { ...session, status: 'both_no_show' };
     reading = {
       kept: 3,
       minimum: 2,
@@ -1194,6 +1214,40 @@ describe('remedy offer: the placement at the package’s end turned off (004:T09
       {
         fields: { sessionId: SESSION, enrollmentId: ENROLLMENT, reason: 'no_free_makeup_time' },
         message: 'A remedy offer found no free make-up time and placed none',
+      },
+    ]);
+  });
+
+  // 004:T091 (R3; the owner's B2 (a) of 2026-12-14; R6 (a)): after a Teacher-No-Show with no free
+  // make-up time at all, the remedy is recorded against the teacher (`fallback_reason`
+  // `teacher_absent_none_free`) and handed at once to a case for the administrator
+  // (`no_free_makeup_time`); one warn line with the teacher; nothing for the sweep to retry.
+  it('after a Teacher-No-Show with none free: the fallback against the teacher, a case opened, one warn line', async () => {
+    reading = {
+      kept: 3,
+      minimum: 2,
+      postponedAssessment: false,
+      endPlacementOff: true,
+      occurrences: [occurrence('busy')],
+    };
+    expect(await offerOf().offerLocked(tx, SESSION)).toBeNull();
+    expect(
+      inserted.map(({ row }) => [row.status, row.placement, row.fallbackReason, row.proposedDate]),
+    ).toEqual([['proposed', 'makeup_times', 'teacher_absent_none_free', null]]);
+    expect(events.map(({ kind }) => kind)).toEqual(['remedy_offered']);
+    expect(handOffs).toEqual([{ remedyId: REMEDY, reason: 'no_free_makeup_time' }]);
+    expect(trace).toContain('insert remedy');
+    expect(trace.slice(-2)).toEqual(['record remedy_offered', 'hand off']);
+    expect(warnings).toEqual([
+      {
+        fields: {
+          remedyId: REMEDY,
+          sessionId: SESSION,
+          enrollmentId: ENROLLMENT,
+          teacherUserId: TEACHER,
+          reason: 'teacher_absent_none_free',
+        },
+        message: 'A remedy after a teacher’s absence found no free make-up time and went to a case',
       },
     ]);
   });

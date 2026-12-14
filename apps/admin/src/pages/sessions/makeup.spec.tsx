@@ -124,8 +124,18 @@ const detail = {
     session(10, 'teacher_no_show', {
       remedy: remedy(10, 'lapsed', { decidedAt: '2026-11-26T09:00:00.000Z' }),
     }),
+    // 11 (004:T091, B2 (a)): a Teacher-No-Show with no free make-up time at all, recorded against
+    // the teacher on the make-up times and handed to its case.
+    session(11, 'teacher_no_show', {
+      remedy: remedy(11, 'refund_case', {
+        placement: 'makeup_times',
+        fallbackReason: 'teacher_absent_none_free',
+        caseId: id('c11'),
+        decidedAt: OFFERED,
+      }),
+    }),
   ],
-  cases: [],
+  cases: [{ caseId: id('c11'), reason: 'no_free_makeup_time', status: 'open' }],
   cancellationRequests: [],
   events: [
     {
@@ -368,5 +378,27 @@ describe('every admin status map names the new members (003:T134, T131 «The set
   it('names a held remedy on the monitor and on the case', () => {
     expect(REMEDY_STATUS.held).toBe('admin.sessions.remedy.status.held');
     expect(CASE_REMEDY_STATUS.held).toBe('admin.cases.detail.remedyStatus.held');
+  });
+});
+
+// 004:T091 (R3; the owner's B2 (a) of 2026-12-14; R6 (a)): a Teacher-No-Show with no free make-up
+// time at all is recorded against the teacher on its remedy, whatever its placement, and its case
+// is named by its reason on the enrollment's record.
+describe('a teacher’s absence with no free make-up time (004:T091, B2 (a))', () => {
+  it('names the fallback on the remedy and the case by its reason', async () => {
+    await inBothLocales(
+      () => ({ view: open().view }),
+      async (t) => {
+        const panel = await panelOf(t);
+        const absent = rowOf(panel, 11, t);
+        expect(
+          absent.getByText(t('admin.sessions.remedy.fallback.teacherAbsentNoneFree')),
+        ).toBeTruthy();
+        const cases = within(
+          panel.getByRole('region', { name: t('admin.sessions.detail.casesTitle') }),
+        );
+        expect(cases.getByText(t('admin.sessions.caseReason.noFreeMakeupTime'))).toBeTruthy();
+      },
+    );
   });
 });

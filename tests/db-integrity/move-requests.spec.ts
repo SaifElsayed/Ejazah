@@ -15,6 +15,11 @@
 //   - THE WEEK: a party's second request on the enrollment in the week is refused `CONFLICT`
 //     `weekly_limit` with nothing written, the first counted though it was declined; the other party
 //     still asks;
+//   - 004:T090 (R3; the owner's B1 (a1) of 2026-12-14): AN ADMINISTRATOR'S WITHDRAWAL frees the
+//     held time for another request at once, and a second withdrawal is refused with nothing
+//     written; HIS RETURN TO THE COUNT lets the sender send another request in the same week; the
+//     columns of both (migration `20261214150000_move_request_admin`) take all three or none, the
+//     withdrawal only with its status, the return never on a pending request;
 //   - THE REQUESTED TIME'S SCHEMA: the four columns all set or all absent, the time a real make-up
 //     time (its foreign key), the reason optional.
 //
@@ -31,6 +36,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createEnrollmentSide } from '../../apps/api/src/modules/booking/index.js';
 import {
   createMakeupBooking,
+  createMoveRequestsAdmin,
   createMakeupOccurrences,
   createSessionsServices,
   type SessionsServices,
@@ -65,6 +71,7 @@ import {
   enrollmentValues,
   inRollback,
   insertRow,
+  makeAdmin,
   makeOffer,
   makeSession,
   makeUser,
@@ -609,6 +616,167 @@ describe('the requested time’s schema (ERD §5, changelog row 108)', () => {
       const session = await makeSession(probe);
       // No reason and no time: a teacher's request.
       expect(await insertRequest(probe, session.sessionId, session.teacherId, {})).toBeNull();
+    });
+  });
+});
+
+// 004:T090 (R3; the owner's B1 (a1) of 2026-12-14): the administrator's withdrawal and return.
+describe('an administrator’s withdrawal and return to the count (B1 (a1))', () => {
+  const admin = () =>
+    createMoveRequestsAdmin({
+      enrollments: createEnrollmentSide({ settings }),
+      idempotency: new IdempotencyService<Transaction>({
+        store: new IdempotencyRepository(database),
+        settings,
+      }),
+      log,
+    });
+  const withdraw = (adminId: string, requestId: string, idempotencyKey = key()) =>
+    database.$transaction((tx: Transaction) =>
+      admin().withdraw(tx, adminId, { requestId, reason: 'طلب مكرر', idempotencyKey }, noLive),
+    );
+  const giveBack = (adminId: string, requestId: string) =>
+    database.$transaction((tx: Transaction) =>
+      admin().returnToCount(
+        tx,
+        adminId,
+        { requestId, reason: 'خطأ من النظام', idempotencyKey: key() },
+        noLive,
+      ),
+    );
+  const adminColumnsOf = async (requestId: string) =>
+    (
+      await db.query<{
+        status: string;
+        withdrawn: boolean;
+        withdrawn_by: string | null;
+        withdraw_reason: string | null;
+        returned: boolean;
+        returned_by: string | null;
+        return_reason: string | null;
+      }>(
+        `SELECT status::text AS status, withdrawn_at IS NOT NULL AS withdrawn,
+                withdrawn_by_admin_id::text AS withdrawn_by, withdraw_reason,
+                returned_at IS NOT NULL AS returned, returned_by_admin_id::text AS returned_by,
+                return_reason
+           FROM cancellation_requests WHERE id = $1`,
+        [requestId],
+      )
+    ).rows[0];
+
+  it('a withdrawal frees the held time at once for another student’s request; a second is refused, nothing written', async () => {
+    const offer = await teacher();
+    const one = await enrolled(offer);
+    const two = await enrolled(offer, 2 * DAY + 3 * HOUR);
+    const time = await pickFor(one);
+    const first = await ask(one, one.studentId, time);
+    expect(await outcomeOf(ask(two, two.studentId, time))).toEqual({ code: 'SLOT_NOT_OFFERED' });
+    const adminId = await makeAdmin(db);
+
+    expect((await withdraw(adminId, first.requestId)).answer.status).toBe('withdrawn');
+    expect(await adminColumnsOf(first.requestId)).toEqual({
+      status: 'withdrawn',
+      withdrawn: true,
+      withdrawn_by: adminId,
+      withdraw_reason: 'طلب مكرر',
+      returned: false,
+      returned_by: null,
+      return_reason: null,
+    });
+    expect((await ask(two, two.studentId, time)).status).toBe('pending');
+
+    const before = await adminColumnsOf(first.requestId);
+    expect(await outcomeOf(withdraw(adminId, first.requestId))).toEqual({
+      code: 'CONFLICT',
+      cause: 'move_request_not_pending',
+    });
+    expect(await adminColumnsOf(first.requestId)).toEqual(before);
+  });
+
+  it('a replayed key answers the first withdrawal again, writing nothing more', async () => {
+    const offer = await teacher();
+    const party = await enrolled(offer);
+    const sent = await ask(party, party.studentId, await pickFor(party));
+    const adminId = await makeAdmin(db);
+    const same = key();
+    expect((await withdraw(adminId, sent.requestId, same)).replayed).toBe(false);
+    expect((await withdraw(adminId, sent.requestId, same)).replayed).toBe(true);
+  });
+
+  it('a return lets the sender ask again in the same week; a pending one and a second return are refused', async () => {
+    const offer = await teacher();
+    const party = await enrolled(offer);
+    const first = await ask(party, party.studentId, await pickFor(party));
+    const adminId = await makeAdmin(db);
+    expect(await outcomeOf(giveBack(adminId, first.requestId))).toEqual({
+      code: 'CONFLICT',
+      cause: 'move_request_pending',
+    });
+    await answer(party.teacherId, first.requestId, false);
+    expect(await outcomeOf(ask(party, party.studentId, await pickFor(party)))).toEqual({
+      code: 'CONFLICT',
+      cause: 'weekly_limit',
+    });
+
+    expect((await giveBack(adminId, first.requestId)).answer).toEqual({
+      requestId: first.requestId,
+      enrollmentId: party.enrollmentId,
+      status: 'declined',
+      returned: true,
+    });
+    expect(await adminColumnsOf(first.requestId)).toMatchObject({
+      status: 'declined',
+      returned: true,
+      returned_by: adminId,
+      return_reason: 'خطأ من النظام',
+    });
+    expect(await outcomeOf(giveBack(adminId, first.requestId))).toEqual({
+      code: 'CONFLICT',
+      cause: 'move_request_returned',
+    });
+    expect((await ask(party, party.studentId, await pickFor(party))).status).toBe('pending');
+  });
+
+  it('the columns: three or none each, the withdrawal only with its status, the return never on a pending one', async () => {
+    await inRollback(db, async (probe) => {
+      const session = await makeSession(probe);
+      const adminId = await makeAdmin(probe);
+      const at = new Date();
+      const row = (extra: Record<string, unknown>) => {
+        const values = {
+          session_id: session.sessionId,
+          requested_by_user_id: session.teacherId,
+          status: 'expired',
+          updated_at: at,
+          ...extra,
+        };
+        const columns = Object.keys(values);
+        return attempt(
+          probe,
+          `INSERT INTO cancellation_requests (${columns.join(', ')})
+           VALUES (${columns.map((_, index) => `$${String(index + 1)}`).join(', ')})`,
+          Object.values(values),
+        );
+      };
+      const withdrawn = {
+        withdrawn_at: at,
+        withdrawn_by_admin_id: adminId,
+        withdraw_reason: 'سبب',
+      };
+      const returned = { returned_at: at, returned_by_admin_id: adminId, return_reason: 'سبب' };
+      expect(await row({ status: 'withdrawn' })).toBe(SQLSTATE.checkViolation);
+      expect(await row(withdrawn)).toBe(SQLSTATE.checkViolation);
+      expect(await row({ ...withdrawn, status: 'withdrawn', withdraw_reason: null })).toBe(
+        SQLSTATE.checkViolation,
+      );
+      expect(await row({ ...withdrawn, status: 'withdrawn', withdraw_reason: '' })).toBe(
+        SQLSTATE.checkViolation,
+      );
+      expect(await row({ ...returned, status: 'pending' })).toBe(SQLSTATE.checkViolation);
+      expect(await row({ ...returned, return_reason: null })).toBe(SQLSTATE.checkViolation);
+      expect(await row({ ...returned, returned_by_admin_id: randomUUID() })).toBe('23503');
+      expect(await row({ ...withdrawn, ...returned, status: 'withdrawn' })).toBeNull();
+      expect(await row(returned)).toBeNull();
     });
   });
 });

@@ -370,6 +370,8 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   ['postponement_enabled', 0],
   // 004:T091 (R3): the placement at the package's end, off.
   ['makeup_end_placement_enabled', 0],
+  // 004:T091 (R3, B4 (a)): the days read past the horizon while it is off.
+  ['makeup_past_horizon_days', 14],
 ];
 
 const MFA_SECRET_COLUMN = 'admin_users.mfa_secret_encrypted';

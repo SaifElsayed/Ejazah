@@ -64,7 +64,13 @@ const remedyTime = z.object({
  * and why one offered from B-MK on fell back to the proposal (FR-MAKEUP-3 as amended).
  */
 export const remedyPlacement = z.enum(['makeup_times', 'proposal']);
-export const remedyFallbackReason = z.enum(['no_free_occurrence', 'too_few_times']);
+// 004:T091 (R3; the owner's B2 (a) of 2026-12-14): `teacher_absent_none_free`, a Teacher-No-Show's
+// with no free make-up time at all, recorded against the teacher; added, additively (R-API-9).
+export const remedyFallbackReason = z.enum([
+  'no_free_occurrence',
+  'too_few_times',
+  'teacher_absent_none_free',
+]);
 
 /** A remedy as the parties see it (app-surface.md, `RemedyView`); never a `lapsed` one. */
 export const remedyView = z.object({
