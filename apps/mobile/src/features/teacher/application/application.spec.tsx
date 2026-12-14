@@ -681,6 +681,27 @@ describe('ApplicationMoreInfo (FR-152)', () => {
     );
   });
 
+  // PR #174 r1 C2 (002:T209, FR-VERIFY-1 as amended): the identity document asked again is the one
+  // upload «وثيقة هويتك» with the note of what the PDF holds, as the application draws it; never the
+  // card's two faces alone.
+  it('asks the identity document as «وثيقة هويتك» with its note, never the card’s faces alone', async () => {
+    await inBothDirections(
+      withQueries(() => <ApplicationMoreInfo />),
+      async (_rendered, direction) => {
+        expect(await screen.findByText('نحتاج نسخة أوضح من إجازة الحفظ')).toBeTruthy();
+        expect(
+          screen.getByText(said(direction, 'teacher.application.documents.identityUpload')),
+        ).toBeTruthy();
+        expect(
+          screen.getByText(said(direction, 'teacher.application.documents.identityNote')),
+        ).toBeTruthy();
+        expect(
+          screen.queryByText(said(direction, 'teacher.application.documents.identityHint')),
+        ).toBeNull();
+      },
+    );
+  });
+
   it('goes back to the status when the guard opened it with nothing to go back to', async () => {
     await renderIn('rtl', withQueries(() => <ApplicationMoreInfo />)());
     await screen.findByText('نحتاج نسخة أوضح من إجازة الحفظ');

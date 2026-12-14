@@ -278,7 +278,7 @@
       "action": "Block",
       "byMe": "You blocked this chat, so no messages reach you from it.",
       "confirmNote": "Blocking does not stop your sessions or your enrollment. To end the enrollment, contact support; if something is abusive, report it for the administration to review.",
-      "confirmText": "They will not be able to message you in this chat. You can unblock it at any time.",
+      "confirmText": "{gender, select, female {She will not} other {He will not}} be able to message you in this chat. You can unblock it at any time.",
       "confirmTitle": "Block {name}?",
       "lift": "Unblock",
       "unavailable": "Messages cannot be sent in this chat right now."

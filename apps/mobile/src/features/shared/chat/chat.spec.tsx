@@ -951,7 +951,9 @@ describe('the chat’s block (R3 T094, FR-518)', () => {
         expect(
           await screen.findByText(said(direction, 'chat.block.confirmTitle', { name: TEACHER })),
         ).toBeTruthy();
-        expect(screen.getByText(said(direction, 'chat.block.confirmText'))).toBeTruthy();
+        expect(
+          screen.getByText(said(direction, 'chat.block.confirmText', { gender: 'male' })),
+        ).toBeTruthy();
         expect(screen.getByText(said(direction, 'chat.block.confirmNote'))).toBeTruthy();
         await fireEvent.press(screen.getByText(said(direction, 'common.action.cancel')));
         expect(chat.block.mutate).not.toHaveBeenCalled();
@@ -977,6 +979,19 @@ describe('the chat’s block (R3 T094, FR-518)', () => {
             blockEnabled: false,
           }),
     );
+  });
+
+  // PR #174 r1 C nit 1: the pair is of one gender, so the line is said by the viewer’s gender.
+  it('says the confirmation by the viewer’s gender: «لن تستطيع مراسلتكِ» to her', async () => {
+    queries.setQueryData(ME_QUERY_KEY, { ...me, gender: 'female' });
+    chat.list.query.mockResolvedValue(open);
+    await renderIn('rtl', ui());
+    await screen.findByText('رسالة 11');
+    await openOptions('rtl');
+    await fireEvent.press(menuItem('rtl', 'chat.block.action') as TestInstance);
+    const forHer = said('rtl', 'chat.block.confirmText', { gender: 'female' });
+    expect(forHer).toContain('لن تستطيع مراسلتكِ');
+    expect(await screen.findByText(forHer)).toBeTruthy();
   });
 
   it('the blocker sees their line and «إلغاء الحظر» in place of the composer; the lift brings it back', async () => {

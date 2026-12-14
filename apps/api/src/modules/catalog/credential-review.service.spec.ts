@@ -566,6 +566,38 @@ describe('correct', () => {
     expect(answer.after.riwaya).toBe(WARSH_RIWAYA.nameAr);
   });
 
+  // PR #174 r1 A3: a typed riwaya and a listed one that disagree would split the record (the link
+  // changed, the history and the audit holding the text only), so the correction is refused whole.
+  it('refuses a typed riwaya that disagrees with the listed one sent beside it, writing nothing; one that agrees is corrected', async () => {
+    const store = new MemoryReviewStore();
+    const credentialId = store.plant({ status: 'approved' });
+    const service = serviceOver(store);
+    await expect(
+      service.correct(TX, ADMIN, {
+        credentialId,
+        riwaya: 'حفص عن عاصم من طريق الشاطبية',
+        riwayaId: WARSH_RIWAYA.id,
+        reason: 'رواية أخرى',
+      }),
+    ).rejects.toMatchObject({
+      code: 'VALIDATION_FAILED',
+      details: [{ path: 'riwaya', code: 'mismatch' }],
+    });
+    expect(store.held(credentialId)).toMatchObject({ riwaya: HELD.riwaya });
+    expect(store.held(credentialId).riwayaId).not.toBe(WARSH_RIWAYA.id);
+    expect(store.history).toEqual([]);
+    await service.correct(TX, ADMIN, {
+      credentialId,
+      riwaya: WARSH_RIWAYA.nameAr,
+      riwayaId: WARSH_RIWAYA.id,
+      reason: 'الرواية كما في الملف',
+    });
+    expect(store.held(credentialId)).toMatchObject({
+      riwayaId: WARSH_RIWAYA.id,
+      riwaya: WARSH_RIWAYA.nameAr,
+    });
+  });
+
   it('locks the credential before it reads the transcription before, and writes the history after the correction (T174)', async () => {
     const store = new MemoryReviewStore();
     const credentialId = store.plant({ status: 'approved' });

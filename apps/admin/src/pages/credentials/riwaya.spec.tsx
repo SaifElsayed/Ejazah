@@ -233,6 +233,20 @@ describe('the riwaya chosen from the list (002:T209, Q-A2-1)', () => {
     );
   });
 
+  // PR #174 r1 D3: a new upload holds only its riwaya of the list, so the approval's riwaya text
+  // starts from that riwaya's name (the transcription is Arabic in both languages), keeping the two
+  // in step as a correction's fallback does.
+  it('starts the approval’s riwaya text from the riwaya of the list, in both languages', async () => {
+    await inBothLocales(
+      () => open(`/credentials?credential=${A}`),
+      async (t) => {
+        const form = await panel();
+        const riwaya = form.getByLabelText(t('admin.credentials.panel.riwaya')) as HTMLInputElement;
+        expect(riwaya.value).toBe(WARSH.nameAr);
+      },
+    );
+  });
+
   it('changes the riwaya by a correction, sent as riwayaId with its reason', async () => {
     const { api } = open(`/credentials?credential=${V}`);
     const form = await panel();

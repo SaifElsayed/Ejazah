@@ -166,7 +166,9 @@ function PackageForm({ item }: { readonly item?: TeacherFixedPackage }) {
   // on, a recitation one's.
   // 003:T135 (the owner, 2026-12-14, third round, 2 (a)): an existing recitation package never turns
   // onto the ijazah track, the programme on or off; 006:T028's turn is removed (the server refuses it).
-  const trackLocked = item !== undefined && item.track === 'recitation';
+  // PR #174 r1 C1: nor does one that names an ijazah turn onto مسار الحفظ (the server refuses it).
+  const trackLocked =
+    item !== undefined && (item.track === 'recitation' || item.ijazah !== undefined);
   const shownTrack = fixed?.track ?? (trackLocked ? item.track : undefined);
   const prices = programmePricesOf(pricesText);
   // 003:T135: a new ijazah-track package names an approved ijazah; a recitation one names none.

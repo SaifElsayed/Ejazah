@@ -284,6 +284,8 @@ function ChatThread({
   const pages = useChatPages(enrollmentId);
   const opener = useOpenAttachment();
   const blocker = useChatBlock(enrollmentId);
+  // PR #174 r1 C nit 1: the pair is of one gender, so the confirmation is said by the viewer's.
+  const gender = useMe().data?.gender ?? 'male';
   const [confirming, setConfirming] = useState(false);
   const block = async () => {
     if (await blocker.block()) setConfirming(false);
@@ -367,7 +369,7 @@ function ChatThread({
         onClose={() => setConfirming(false)}
         title={t('chat.block.confirmTitle', { name: counterpart })}
       >
-        <Text tone="muted">{t('chat.block.confirmText')}</Text>
+        <Text tone="muted">{t('chat.block.confirmText', { gender })}</Text>
         <Text variant="callout" tone="muted">
           {t('chat.block.confirmNote')}
         </Text>

@@ -491,6 +491,13 @@ export class CredentialReviewService {
     const before = transcriptionOf(record);
     const listed =
       input.riwayaId === undefined ? undefined : await this.#listedOrRefused(tx, input.riwayaId);
+    // PR #174 r1 A3: a typed riwaya beside a listed one must name it, or the link would change with
+    // the history and the audit holding the text alone; refused before any write.
+    if (listed !== undefined && input.riwaya !== undefined && input.riwaya !== listed.nameAr) {
+      throw new DomainError('VALIDATION_FAILED', undefined, {
+        details: [{ path: 'riwaya', code: 'mismatch' }],
+      });
+    }
     const chain = input.chain?.map(({ names }) => names);
     const after: HistoryTranscription = {
       holderName: input.holderName ?? before.holderName,

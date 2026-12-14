@@ -25,7 +25,7 @@ import {
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
-import { PdfField, type UploadedPdf } from '../../../shared/documents';
+import { IdentityDocumentField, PdfField, type UploadedPdf } from '../../../shared/documents';
 import { StackScreen } from '../../../shared/screen';
 import { NotLoaded } from '../../../shared/states';
 import { useCredentials } from '../../credentials/api';
@@ -145,11 +145,13 @@ export function ApplicationMoreInfo() {
                   {credential.note === undefined ? null : <Text>{credential.note}</Text>}
                 </View>
               ))}
-              <PdfField
-                kind="identity"
+              {/* PR #174 r1 C2 (002:T209): the one upload «وثيقة هويتك» with its note, as applying. */}
+              <IdentityDocumentField
                 file={identity}
-                label={t('teacher.application.documents.identityTitle')}
-                hint={t('teacher.application.documents.identityHint')}
+                title={t('teacher.application.documents.identityTitle')}
+                label={t('teacher.application.documents.identityUpload')}
+                hint={t('teacher.application.documents.identityPdf')}
+                note={t('teacher.application.documents.identityNote')}
                 onChange={setIdentity}
               />
             </View>

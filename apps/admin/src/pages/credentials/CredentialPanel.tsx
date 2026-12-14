@@ -286,7 +286,8 @@ function Transcription({
   const zone = panelTimeZone();
   const original: Chain = (detail.chain ?? []).map(({ names }) => names);
   const [holderName, setHolderName] = useState(detail.holderName ?? '');
-  const [riwaya, setRiwaya] = useState(detail.riwaya ?? '');
+  // PR #174 r1 D3: a new upload holds only its riwaya of the list; its Arabic name starts the text.
+  const [riwaya, setRiwaya] = useState(detail.riwaya ?? detail.listedRiwaya?.nameAr ?? '');
   const [tariq, setTariq] = useState(detail.tariq ?? '');
   // 002:T209 (Q-A2-1): the riwaya of the list, the uploaded one until another is chosen.
   const listedId = detail.listedRiwaya?.id ?? '';

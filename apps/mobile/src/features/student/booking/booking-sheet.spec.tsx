@@ -766,6 +766,8 @@ describe('BookingSheet by days (003:T141)', () => {
     await renderIn('rtl', sheetOf(againItem)());
     const againForHer = ar('student.booking.againLine', { gender: 'female' });
     expect(againForHer).toContain('المعلمة');
+    // PR #174 r1 C3: her verbs too («درستِ… لا تحتاجين»), which the owner was told the line carries.
+    expect(againForHer).toContain('درستِ مع المعلمة في هذا المسار، فلا تحتاجين');
     expect(await screen.findByText(againForHer)).toBeTruthy();
     await cleanup();
     queries.setQueryData(ME_QUERY_KEY, { ...me(TEACHER_ZONE), gender: 'male' });

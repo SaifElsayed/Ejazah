@@ -840,6 +840,43 @@ describe('PackageEditor', () => {
     );
   });
 
+  // PR #174 r1 C1: an ijazah-track package that names an ijazah never turns onto مسار الحفظ (the
+  // server refuses it, `catalog/packages.service.ts`), so its track is shown fixed, as a recitation
+  // package's is, and its own track is the one sent.
+  it('shows the track fixed on an ijazah-track package that names an ijazah, and sends its own track', async () => {
+    mockParams = { id: ijazahTrack.id };
+    mockApi.api.teacher.packages.list.query.mockResolvedValue({
+      published: true,
+      packages: [
+        recitation,
+        {
+          ...ijazahTrack,
+          ijazah: { credentialId: '0193a6f0-0000-7000-8000-0000000000c1', riwaya: HAFS },
+        },
+      ],
+    });
+    await inBothDirections(
+      withQueries(() => <PackageEditor />),
+      async (_rendered, direction) => {
+        expect(
+          await screen.findByText(said(direction, 'common.track.ijazahTrack')),
+        ).toBeTruthy();
+        expect(
+          screen.queryByRole('radio', { name: said(direction, 'common.track.recitation') }),
+        ).toBeNull();
+      },
+    );
+    await renderIn('rtl', withQueries(() => <PackageEditor />)());
+    await screen.findByDisplayValue('2160');
+    await typeIn('rtl', 'teacher.packages.editor.totalPrice', '1500');
+    await fireEvent.press(save());
+    await waitFor(() =>
+      expect(mockApi.api.teacher.packages.update.mutate).toHaveBeenCalledWith(
+        expect.objectContaining({ packageId: ijazahTrack.id, track: 'ijazah_track' }),
+      ),
+    );
+  });
+
   it('says plainly that an enrollment has frozen the package, reads it again, and draws the package’s own track and length, not the unsent choice', async () => {
     mockParams = { id: ijazahTrack.id };
     for (const direction of ['rtl', 'ltr'] as const) {
