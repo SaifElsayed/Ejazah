@@ -1,10 +1,11 @@
-// T051 (FR-391, FR-393; screens.md §14): one session of the teacher's day. Its start in its own zone,
-// the student, «{subject} · الجلسة n من N · {minutes} د», and when the teacher's zone is now another,
-// the session there too (ADR 0009 D5). A session with an outcome carries its badge; one to come, the
-// way forward. The row opens the enrollment. The current session's join and a student's cancel
-// request are Phase 3's.
+// T051 (FR-391, FR-393; screens.md §14): one session on the teacher's home. Its start in its own zone,
+// the student, and when the teacher's zone is now another, the session there too (ADR 0009 D5). A
+// session with an outcome carries its badge. The row opens the enrollment.
 // 003:T112 (SRS FR-POSTPONE-5, DEC-90): a postponed session says which party postponed it and why
 // (`PostponementLine`).
+// 003:T139 (FR-391; the notes items 50ح, 55; Q2 (a)): the start in a time box at 15 (`hero-time`), and
+// «{المسار} · {المدة} د», never the stored sequence number; a session of another day («مواعيدك
+// القادمة») says its day too.
 import type { TeacherTodaySession } from '@ijazah/contracts';
 import { View } from 'react-native';
 
@@ -13,39 +14,44 @@ import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useFormatters } from '../../../../lib/formatters';
 import { usePartyName } from '../../../../lib/party';
-import { useSubjectName } from '../../../../lib/subjects';
 import { PostponementLine } from '../../../shared/postponement';
 import { openEnrollment, SessionStatusBadge, useInViewerZone } from '../../students';
+import { TRACK_LABEL } from '../api';
 
 export function AgendaRow({
   session,
   viewerZone,
+  showsDay = false,
 }: {
   readonly session: TeacherTodaySession;
   /** The zone the day was taken in, the teacher's now. */
   readonly viewerZone: string;
+  /** A session of another day than today: its day beside its time. */
+  readonly showsDay?: boolean;
 }) {
   const t = useT();
   const format = useFormatters();
-  const nameOf = useSubjectName();
   const partyName = usePartyName();
   const inViewerZone = useInViewerZone();
   const elsewhere = inViewerZone(session.startsAt, session.timezone, viewerZone);
   return (
     <ListRow
       leading={
-        <Text variant="callout" weight="medium">
+        <Text variant="hero-time" weight="bold">
           {format.time(session.startsAt, session.timezone)}
         </Text>
       }
       label={
         <View style={{ gap: tokens.space['1'] }}>
           <Text weight="medium">{partyName(session.student, 'student')}</Text>
+          {showsDay ? (
+            <Text variant="caption" tone="muted">
+              {format.weekdayDate(session.startsAt, session.timezone)}
+            </Text>
+          ) : null}
           <Text variant="caption" tone="muted">
-            {t('teacher.today.rowMeta', {
-              subject: nameOf(session.summary.subject),
-              n: session.sequenceNumber,
-              total: session.summary.sessionCount,
+            {t('teacher.today.rowLine', {
+              track: t(TRACK_LABEL[session.summary.track]),
               minutes: session.summary.sessionDurationMinutes,
             })}
           </Text>

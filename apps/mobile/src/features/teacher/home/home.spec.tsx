@@ -452,7 +452,7 @@ describe('TeacherHome (003:T139; FR-391, FR-415)', () => {
       });
       await renderIn('rtl', home());
       await fireEvent.press(
-        await screen.findByRole('button', { name: ar('teacher.today.required.all', { count: 4 }) }),
+        await screen.findByRole('link', { name: ar('teacher.today.required.all', { count: 4 }) }),
       );
       expect(
         await screen.findByText(
