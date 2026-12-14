@@ -1778,8 +1778,10 @@
           "chain": "السند"
         },
         "generations": "{count, plural, one {جيل واحد} two {جيلان} few {# أجيال} many {# جيلًا} other {# جيل}}",
+        "heading": "السند",
         "meta": "{riwaya} · {tariq} · {generations}",
         "more": "… {generations}",
+        "riwayaValue": "{riwaya} · من طريق {tariq}",
         "title": "السند — {subject}"
       },
       "minutesPerSession": "{minutes} دقيقة للحلقة",
@@ -2067,6 +2069,8 @@
       "addIjazah": "إضافة إجازة",
       "chainMore": "… {count, plural, one {جيل واحد} two {جيلان} few {# أجيال} many {# جيلًا} other {# جيل}}",
       "chainNamesSeparator": "، ",
+      "chainRiwaya": "الرواية",
+      "chainShowMore": "عرض {count, plural, one {جيلًا واحدًا آخر} two {جيلين آخرين} few {# أجيال أخرى} many {# جيلًا آخر} other {# جيل آخر}}",
       "credential": {
         "currentFile": "الملف الحالي",
         "heading": "طلب المشرف ملفًا آخر",
@@ -2157,6 +2161,9 @@
         "upload": "رفع التوقيع"
       },
       "chain": "السند",
+      "chainCorrection": "إن وجدت خطأ في اسم أو ترتيب فراسل الدعم قبل الإرسال؛ الإدارة وحدها تصحّح السند.",
+      "chainHolderNote": "أنت · يُضاف اسمك عند إصدار الإجازة",
+      "chainRecipientNote": "تُمنح {gender, select, female {لها} other {له}} الإجازة",
       "completionDate": "تاريخ الإتمام",
       "enrollmentMeta": "{subject} · {count, plural, one {حلقة واحدة} two {حلقتان} few {# حلقات} many {# حلقة} other {# حلقة}} · اكتمل {date}",
       "issueDate": "تاريخ الإصدار",

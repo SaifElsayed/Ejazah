@@ -1778,8 +1778,10 @@
           "chain": "Chain of transmission"
         },
         "generations": "{count, plural, one {# generation} other {# generations}}",
+        "heading": "Chain of transmission",
         "meta": "{riwaya} · {tariq} · {generations}",
         "more": "… {generations}",
+        "riwayaValue": "{riwaya} · by the tariq of {tariq}",
         "title": "Chain of transmission — {subject}"
       },
       "minutesPerSession": "{minutes} minutes per session",
@@ -2067,6 +2069,8 @@
       "addIjazah": "Add an ijazah",
       "chainMore": "… {count, plural, one {# generation} other {# generations}}",
       "chainNamesSeparator": ", ",
+      "chainRiwaya": "Riwaya",
+      "chainShowMore": "Show {count, plural, one {# more generation} other {# more generations}}",
       "credential": {
         "currentFile": "Current file",
         "heading": "The reviewer asked for another file",
@@ -2157,6 +2161,9 @@
         "upload": "Upload signature"
       },
       "chain": "Chain",
+      "chainCorrection": "If you find a mistake in a name or the order, write to support before sending; only the administration corrects the chain.",
+      "chainHolderNote": "You · your name is added when the ijazah is issued",
+      "chainRecipientNote": "{gender, select, female {She receives} other {He receives}} the ijazah",
       "completionDate": "Completion date",
       "enrollmentMeta": "{subject} · {count, plural, one {# session} other {# sessions}} · completed {date}",
       "issueDate": "Issue date",

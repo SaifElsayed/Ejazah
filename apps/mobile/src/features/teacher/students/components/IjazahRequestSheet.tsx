@@ -6,6 +6,12 @@
 // certificate name or that the student will be asked for it, the dates); then «إرسال الطلب». A refusal
 // of either step is said in the sheet in its own words; a missing signature says so with the way to
 // upload one (`teacher.ijazahRequest.blocked.*`). The sheet closes once the request is sent.
+// 003:T136 (50ب8; frames «طلب إجازة: البيانات», «السند»): the preview names the chain by its row
+// «السند · {n} جيلًا» (the teacher appended, FR-ISNAD-7), which opens the «السند» page in the sheet
+// (`Chain`): the riwaya and its tariq first, the chain from its origin, the teacher's line in the
+// accent tone with «أنت · يُضاف اسمك عند إصدار الإجازة», the student's certificate name with «تُمنح
+// له الإجازة» (لها for a woman teacher's student, the same gender, ADR 0006), and the line «… الإدارة
+// وحدها تصحّح السند.»; «رجوع» goes back to the preview.
 import type { IjazahRequestsPreviewOutput } from '@ijazah/contracts';
 import { calendarDateOfPicked } from '@ijazah/time/calendar';
 import { router } from 'expo-router';
@@ -16,14 +22,18 @@ import {
   Banner,
   Button,
   Field,
+  List,
+  ListRow,
   Segmented,
   Select,
   Sheet,
+  SheetScrollView,
   Summary,
   Text,
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
+import { useMe } from '../../../../lib/account';
 import { useFormatters } from '../../../../lib/formatters';
 import { Chain } from '../../../shared/credentials/components/Chain';
 import { SIGNATURE_ROUTE } from '../../signature/navigation';
@@ -35,7 +45,8 @@ type Language = 'ar' | 'en';
 type Step =
   | { readonly kind: 'details' }
   | { readonly kind: 'date' }
-  | { readonly kind: 'preview'; readonly certificate: IjazahRequestsPreviewOutput };
+  | { readonly kind: 'preview'; readonly certificate: IjazahRequestsPreviewOutput }
+  | { readonly kind: 'chain'; readonly certificate: IjazahRequestsPreviewOutput };
 
 export function IjazahRequestSheet({
   enrollmentId,
@@ -95,8 +106,21 @@ export function IjazahRequestSheet({
             setStep({ kind: 'details' });
           }}
         />
+      ) : step.kind === 'chain' ? (
+        <ChainPage
+          certificate={step.certificate}
+          studentName={studentName}
+          onBack={() => setStep({ kind: 'preview', certificate: step.certificate })}
+        />
       ) : step.kind === 'preview' ? (
-        <Preview certificate={step.certificate} language={language} />
+        <Preview
+          certificate={step.certificate}
+          language={language}
+          onOpenChain={() => {
+            setFailure(null);
+            setStep({ kind: 'chain', certificate: step.certificate });
+          }}
+        />
       ) : (
         <>
           <Field label={t('teacher.ijazahRequest.completionDate')}>
@@ -163,26 +187,25 @@ export function IjazahRequestSheet({
 function Preview({
   certificate,
   language,
+  onOpenChain,
 }: {
   readonly certificate: IjazahRequestsPreviewOutput;
   readonly language: Language;
+  readonly onOpenChain: () => void;
 }) {
   const t = useT();
   const format = useFormatters();
-  const riwaya =
-    certificate.tariq === null
-      ? certificate.riwaya
-      : t('teacher.ijazahRequest.riwayaValue', {
-          riwaya: certificate.riwaya,
-          tariq: certificate.tariq,
-        });
+  const riwaya = useRiwayaLine(certificate);
   return (
     <>
-      <Field label={t('teacher.ijazahRequest.chain')}>
-        <Chain
-          generations={certificate.chain.map((names, index) => ({ position: index + 1, names }))}
+      <List>
+        <ListRow
+          label={t('teacher.ijazahRequest.chain')}
+          // The teacher appended (FR-ISNAD-7): the count the certificate prints.
+          value={t('common.unit.generations', { count: certificate.chain.length })}
+          onPress={onOpenChain}
         />
-      </Field>
+      </List>
       <Summary
         rows={[
           { label: t('teacher.ijazahRequest.riwaya'), value: riwaya },
@@ -205,6 +228,61 @@ function Preview({
         ]}
       />
     </>
+  );
+}
+
+/** The riwaya and its tariq, as the certificate prints them. */
+function useRiwayaLine(certificate: IjazahRequestsPreviewOutput): string {
+  const t = useT();
+  return certificate.tariq === null
+    ? certificate.riwaya
+    : t('teacher.ijazahRequest.riwayaValue', {
+        riwaya: certificate.riwaya,
+        tariq: certificate.tariq,
+      });
+}
+
+/**
+ * 003:T136: the «السند» page of the request: the chain as the certificate prints it, the teacher
+ * last (`preview`'s chain ends with them, FR-ISNAD-7), then the student it is granted to.
+ */
+function ChainPage({
+  certificate,
+  studentName,
+  onBack,
+}: {
+  readonly certificate: IjazahRequestsPreviewOutput;
+  readonly studentName: string;
+  readonly onBack: () => void;
+}) {
+  const t = useT();
+  const me = useMe();
+  const riwaya = useRiwayaLine(certificate);
+  // The chain's last generation is the teacher, appended by the server.
+  const generations = certificate.chain
+    .slice(0, -1)
+    .map((names, index) => ({ position: index + 1, names }));
+  return (
+    <SheetScrollView>
+      <View style={{ gap: tokens.space['4'] }}>
+        <Chain
+          generations={generations}
+          holder={certificate.teacherName}
+          holderNote={t('teacher.ijazahRequest.chainHolderNote')}
+          riwaya={riwaya}
+          recipient={{
+            name: certificate.studentName ?? studentName,
+            note: t('teacher.ijazahRequest.chainRecipientNote', {
+              gender: me.data?.gender ?? 'male',
+            }),
+          }}
+        />
+        <Text variant="caption" tone="muted">
+          {t('teacher.ijazahRequest.chainCorrection')}
+        </Text>
+        <Button label={t('common.action.back')} layout="block" variant="ghost" onPress={onBack} />
+      </View>
+    </SheetScrollView>
   );
 }
 

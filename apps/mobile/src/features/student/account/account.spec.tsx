@@ -1,6 +1,6 @@
 // T052 (FR-131, FR-AUTH-5, FR-AUTH-10, FR-GENDER-5, FR-AUTH-7): the student's account tab against
 // the board, from `account.me`. The language switches in place and on the account, the zone row
-// says the city (and «من الجهاز» while it follows the device), the gender is read only, and sign-out
+// says the city (003:T136: never «من الجهاز»), the gender is read only, and sign-out
 // asks first, then revokes the device's session and lands on the welcome screen. Since B16 (T084)
 // the profile row opens the profile editor and the danger row the deletion; the notifications wait
 // for their phase.
@@ -94,9 +94,11 @@ describe('StudentAccount', () => {
       // An address is an isolated left-to-right run inside the sentence's direction.
       expect(screen.getByText(/amal@example.com/)).toBeTruthy();
       const city = direction === 'rtl' ? 'القاهرة' : 'Cairo';
+      // 003:T136 (36; frame «حسابي»): the city alone, never «من الجهاز», the device's own zone too.
+      expect(screen.getByText(city)).toBeTruthy();
       expect(
-        screen.getByText(said(direction, 'account.timeZoneFromDevice', { city })),
-      ).toBeTruthy();
+        screen.queryByText(said(direction, 'account.timeZoneFromDevice', { city })),
+      ).toBeNull();
       const drawn = JSON.stringify(screen.toJSON());
       const order = [
         'account.groups.account',

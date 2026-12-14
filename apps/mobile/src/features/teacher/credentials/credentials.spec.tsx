@@ -191,12 +191,13 @@ describe('TeacherCredentials', () => {
             }),
           ),
         ).toBeTruthy();
-        // Nine generations: two, the five between folded, two, then the holder.
+        // Nine generations and the holder: 10 lines, none folded (003:T136's `Chain` folds past
+        // 6 + 4 + 1; rule d).
         expect(screen.getByText('جيل 1')).toBeTruthy();
-        expect(screen.queryByText('جيل 5')).toBeNull();
+        expect(screen.getByText('جيل 5')).toBeTruthy();
         expect(
-          screen.getByText(said(direction, 'teacher.credentials.chainMore', { count: 5 })),
-        ).toBeTruthy();
+          screen.queryByText(said(direction, 'teacher.credentials.chainShowMore', { count: 1 })),
+        ).toBeNull();
         expect(screen.getByText('جيل 9')).toBeTruthy();
         expect(screen.getByText('سارة عادل')).toBeTruthy();
 
