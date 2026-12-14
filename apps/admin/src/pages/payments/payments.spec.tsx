@@ -345,7 +345,7 @@ describe('an order’s detail (FR-400, FR-401)', () => {
       panel.getByText(
         ar('admin.payments.detail.subtitle', {
           student: 'Huda Samir',
-          subject: TAJWEED.nameAr,
+          package: ar('admin.payments.detail.packageName.recitation'),
           sessions: ar('admin.common.sessions', { count: 8 }),
           teacher: 'المعلمة سارة',
         }),

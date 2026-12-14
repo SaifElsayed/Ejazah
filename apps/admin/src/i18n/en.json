@@ -2437,7 +2437,7 @@
         "a11y": "Order details",
         "a11yEvents": "Order events",
         "amountsTitle": "Amounts as reported by the gateway",
-        "enrollment": "Enrollment · {subject} · {sessions}",
+        "enrollment": "Enrollment · {package} · {sessions}",
         "enrollmentSince": "Active since {date} · {done} of {total}",
         "events": {
           "confirmed": "Enrollment confirmed and its eight sessions created",
@@ -2469,10 +2469,15 @@
         "gross": "Gross",
         "netToTeacher": "Net after the gateway's fee",
         "orderNo": "Order number",
+        "packageName": {
+          "ijazahTrack": "Ijazah track",
+          "recitation": "Recitation track",
+          "riwaya": "Ijazah in the riwaya of {riwaya}"
+        },
         "paidOrdersNote": "A compensation case covers every paid order of this enrollment.",
         "paidOrdersTitle": "Paid orders of this enrollment",
         "referencesTitle": "References",
-        "subtitle": "{student} · {subject} · {sessions} with {teacher}",
+        "subtitle": "{student} · {package} · {sessions} with {teacher}",
         "termsTitle": "What the order pays for",
         "transactionNo": "Transaction number",
         "holdsTitle": "Slot holds",

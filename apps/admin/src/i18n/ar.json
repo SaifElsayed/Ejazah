@@ -2437,7 +2437,7 @@
         "a11y": "تفاصيل الطلب",
         "a11yEvents": "أحداث الطلب",
         "amountsTitle": "المبالغ كما أبلغت بها البوابة",
-        "enrollment": "الاشتراك · {subject} · {sessions}",
+        "enrollment": "الاشتراك · {package} · {sessions}",
         "enrollmentSince": "جارٍ منذ {date} · {done} من {total}",
         "events": {
           "confirmed": "تأكّد الاشتراك وأُنشئت حلقاته الثماني",
@@ -2469,10 +2469,15 @@
         "gross": "الإجمالي",
         "netToTeacher": "الصافي بعد رسوم البوابة",
         "orderNo": "رقم الطلب",
+        "packageName": {
+          "ijazahTrack": "مسار الإجازة",
+          "recitation": "مسار الحفظ",
+          "riwaya": "إجازة برواية {riwaya}"
+        },
         "paidOrdersNote": "تشمل قضية التعويض كل طلب مدفوع لهذا الاشتراك.",
         "paidOrdersTitle": "طلبات الاشتراك المدفوعة",
         "referencesTitle": "المراجع",
-        "subtitle": "{student} · {subject} · {sessions} مع {teacher}",
+        "subtitle": "{student} · {package} · {sessions} مع {teacher}",
         "termsTitle": "ما يدفعه الطلب",
         "transactionNo": "رقم المعاملة",
         "holdsTitle": "حجوزات الموعد",
