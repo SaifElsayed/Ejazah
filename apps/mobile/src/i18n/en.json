@@ -1874,17 +1874,23 @@
       },
       "documents": {
         "identityHint": "One PDF file with both sides of the card.",
+        "identityNote": "Upload both sides of your national ID card, or the data page of your passport, in one PDF file.",
+        "identityPdf": "PDF file",
         "identityTitle": "Proof of identity",
-        "nationalId": "National ID card",
-        "next": "Next: Ijazahs",
-        "passport": "Passport",
+        "identityUpload": "Your identity document",
+        "next": "Next: Ijazah",
         "title": "Documents"
       },
       "ijazahs": {
-        "lede": "Upload your ijazah for each subject you chose, as a PDF file.",
+        "add": "Add an ijazah",
+        "item": "{riwaya} ijazah",
+        "lede": "Upload your ijazah. If you hold more than one, upload them all, each in its own file.",
+        "oneForBoth": "One ijazah is enough for both tracks.",
+        "riwaya": "Riwaya",
         "submit": "Submit the application",
-        "title": "Ijazahs",
-        "upload": "Upload the {subject} ijazah"
+        "title": "Ijazah",
+        "upload": "Upload the {subject} ijazah",
+        "uploadIn": "Your ijazah in this riwaya"
       },
       "moreInfo": {
         "heading": "The reviewer asked for another file",
@@ -1916,16 +1922,20 @@
       "steps": {
         "a11y": "Application steps",
         "documents": "Documents",
-        "ijazahs": "Ijazahs",
+        "ijazahs": "Ijazah",
         "stepOf": "Step {n} of {total}",
-        "subjects": "Subjects"
+        "tracks": "Tracks"
       },
-      "subjects": {
+      "tracks": {
+        "hint": "Choose one or both.",
+        "ijazahTrack": "Ijazah track",
+        "ijazahTrackHint": "The student recites to you until they earn their ijazah with its chain.",
+        "label": "Which tracks do you teach?",
         "next": "Next: Documents",
         "qualificationHint": "The kind of ijazah or certificate, and your years of teaching.",
         "qualificationLabel": "Your qualification",
-        "subjectsHint": "Choose one or more.",
-        "subjectsLabel": "Which subjects do you teach?",
+        "recitation": "Memorisation track",
+        "recitationHint": "The student memorises with you and recites to you what they memorised.",
         "title": "Apply as a teacher"
       }
     },
@@ -2042,18 +2052,19 @@
         "openFile": "Open the file"
       },
       "add": {
-        "note": "The subject becomes available to you after review.",
+        "note": "It is added after review.",
         "pdfOnly": "PDF only.",
         "picker": {
-          "placeholder": "Choose the subject",
-          "search": "Search subjects",
-          "title": "Choose the subject"
+          "placeholder": "Choose the riwaya",
+          "search": "Search the riwayat",
+          "title": "Choose the riwaya"
         },
-        "subject": "Subject",
+        "riwaya": "Riwaya",
         "submit": "Send for review",
-        "title": "Add a subject",
-        "yourIjazah": "Your ijazah in this subject"
+        "title": "Add an ijazah",
+        "yourIjazah": "Your ijazah in this riwaya"
       },
+      "addIjazah": "Add an ijazah",
       "chainMore": "… {count, plural, one {# generation} other {# generations}}",
       "chainNamesSeparator": ", ",
       "credential": {
@@ -2063,9 +2074,8 @@
         "uploadAnother": "Upload another file"
       },
       "fileName": "{subject} ijazah.pdf",
-      "riwayaLine": "Riwaya of {riwaya} · by the tariq of {tariq}",
-      "riwayaOnly": "Riwaya of {riwaya}",
       "submittedOn": "Submitted {date}",
+      "tariqLine": "By the tariq of {tariq}",
       "title": "My ijazahs",
       "verifiedOn": "Verified {date} · chain of {count, plural, one {# generation} other {# generations}}"
     },

@@ -1874,17 +1874,23 @@
       },
       "documents": {
         "identityHint": "ملف PDF واحد فيه وجهَا البطاقة.",
+        "identityNote": "ارفع بطاقة الرقم القومي بوجهيها أو صفحة البيانات في جواز السفر، في ملف PDF واحد.",
+        "identityPdf": "ملف PDF",
         "identityTitle": "إثبات الهوية",
-        "nationalId": "بطاقة الرقم القومي",
-        "next": "التالي: الإجازات",
-        "passport": "جواز السفر",
+        "identityUpload": "وثيقة هويتك",
+        "next": "التالي: الإجازة",
         "title": "الوثائق"
       },
       "ijazahs": {
-        "lede": "ارفع إجازتك في كل مادة اخترتها، ملف PDF.",
+        "add": "إضافة إجازة",
+        "item": "إجازة {riwaya}",
+        "lede": "ارفع إجازتك. إن كان لك أكثر من إجازة فارفعها كلها، كل إجازة في ملف.",
+        "oneForBoth": "إجازة واحدة تكفي للمسارين.",
+        "riwaya": "الرواية",
         "submit": "إرسال الطلب",
-        "title": "الإجازات",
-        "upload": "رفع إجازة {subject}"
+        "title": "الإجازة",
+        "upload": "رفع إجازة {subject}",
+        "uploadIn": "إجازتك في هذه الرواية"
       },
       "moreInfo": {
         "heading": "طلب المشرف ملفًا آخر",
@@ -1916,16 +1922,20 @@
       "steps": {
         "a11y": "خطوات الطلب",
         "documents": "الوثائق",
-        "ijazahs": "الإجازات",
+        "ijazahs": "الإجازة",
         "stepOf": "الخطوة {n} من {total}",
-        "subjects": "المواد"
+        "tracks": "المسارات"
       },
-      "subjects": {
+      "tracks": {
+        "hint": "اختر واحدًا أو أكثر.",
+        "ijazahTrack": "مسار الإجازة",
+        "ijazahTrackHint": "يُسمّع عليك الطالب حتى ينال إجازته بالسند.",
+        "label": "ما المسارات التي تدرّسها؟",
         "next": "التالي: الوثائق",
         "qualificationHint": "نوع الإجازة أو الشهادة، وسنوات التدريس.",
         "qualificationLabel": "مؤهلك",
-        "subjectsHint": "اختر واحدة أو أكثر.",
-        "subjectsLabel": "ما المواد التي تدرّسها؟",
+        "recitation": "مسار الحفظ",
+        "recitationHint": "يحفظ عليك الطالب ويُسمِّعك ما حفظ.",
         "title": "طلب الانضمام كمعلم"
       }
     },
@@ -2042,18 +2052,19 @@
         "openFile": "فتح الملف"
       },
       "add": {
-        "note": "تصبح المادة متاحة لك بعد المراجعة.",
+        "note": "تُضاف بعد المراجعة.",
         "pdfOnly": "\u200FPDF فقط.",
         "picker": {
-          "placeholder": "اختر المادة",
-          "search": "ابحث في المواد",
-          "title": "اختر المادة"
+          "placeholder": "اختر الرواية",
+          "search": "ابحث في الروايات",
+          "title": "اختر الرواية"
         },
-        "subject": "المادة",
+        "riwaya": "الرواية",
         "submit": "إرسال للمراجعة",
-        "title": "إضافة مادة",
-        "yourIjazah": "إجازتك في هذه المادة"
+        "title": "إضافة إجازة",
+        "yourIjazah": "إجازتك في هذه الرواية"
       },
+      "addIjazah": "إضافة إجازة",
       "chainMore": "… {count, plural, one {جيل واحد} two {جيلان} few {# أجيال} many {# جيلًا} other {# جيل}}",
       "chainNamesSeparator": "، ",
       "credential": {
@@ -2063,9 +2074,8 @@
         "uploadAnother": "رفع ملف آخر"
       },
       "fileName": "إجازة {subject}.pdf",
-      "riwayaLine": "برواية {riwaya} · من طريق {tariq}",
-      "riwayaOnly": "برواية {riwaya}",
       "submittedOn": "أُرسلت {date}",
+      "tariqLine": "من طريق {tariq}",
       "title": "إجازاتي",
       "verifiedOn": "وُثّقت {date} · السند {count, plural, one {جيل واحد} two {جيلان} few {# أجيال} many {# جيلًا} other {# جيل}}"
     },

@@ -5,6 +5,9 @@
 // document opens its request, whose new PDF is sent with `replaceDocument`; a subject is added by
 // choosing it (the subjects already held disabled with their status) and uploading its PDF. A
 // rejected credential shows the reviewer's reason (T110).
+//
+// 002:T209 (FR-153 as amended): «إجازاتي» names each ijazah by its listed riwaya; «إضافة إجازة» takes a
+// riwaya of the list and one PDF, and is hidden once the held ijazahs reach `ijazahsMax`.
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, screen, waitFor } from '@testing-library/react-native';
@@ -49,6 +52,23 @@ const TAJWEED = {
   nameEn: 'Tajweed',
 };
 const QIRAAT = { id: '0193a6f0-0000-7000-8000-0000000000a3', nameAr: 'القراءات', nameEn: 'Qiraat' };
+// 002:T209: two riwayat of the seeded list, as `teacher.credentials.riwayat` answers them.
+const HAFS = {
+  id: '0193a6f0-0000-7000-8000-0000000000b1',
+  nameAr: 'حفص عن عاصم',
+  nameEn: 'Hafs from Asim',
+  readingAr: 'قراءة عاصم',
+  readingEn: 'Asim',
+};
+const SHUBA = {
+  id: '0193a6f0-0000-7000-8000-0000000000b2',
+  nameAr: 'شعبة عن عاصم',
+  nameEn: 'Shuba from Asim',
+  readingAr: 'قراءة عاصم',
+  readingEn: 'Asim',
+};
+const listed = ({ id, nameAr, nameEn }: typeof HAFS) => ({ id, nameAr, nameEn });
+const mockRiwayat = jest.fn<() => Promise<unknown>>();
 const SENT = '2026-10-21T09:00:00.000Z';
 const REVIEWED = '2026-10-22T10:15:00.000Z';
 
@@ -69,6 +89,7 @@ const approved = {
   tariq: 'الشاطبية',
   chain: generations(9),
   document: { sizeBytes: 2_516_582 },
+  listedRiwaya: listed(HAFS),
 };
 const pending = {
   credentialId: '0193a6f0-0000-7000-8000-0000000000c2',
@@ -76,6 +97,7 @@ const pending = {
   status: 'pending',
   submittedAt: SENT,
   document: {},
+  listedRiwaya: listed(SHUBA),
 };
 const waiting = {
   credentialId: '0193a6f0-0000-7000-8000-0000000000c3',
@@ -94,6 +116,7 @@ const rejected = {
   reviewedAt: REVIEWED,
   note: 'لا تطابق الاسم',
   document: { sizeBytes: 1000 },
+  listedRiwaya: listed(SHUBA),
 };
 
 const me = {
@@ -123,8 +146,11 @@ const said = (
 ) => translate(direction === 'rtl' ? 'ar' : 'en', key, values);
 const ar = (key: MessageKey, values?: Record<string, string | number>) =>
   translate('ar', key, values);
-const named = (direction: 'rtl' | 'ltr', subject: typeof QURAN) =>
+const named = (direction: 'rtl' | 'ltr', subject: { nameAr: string; nameEn: string }) =>
   direction === 'rtl' ? subject.nameAr : subject.nameEn;
+/** «إجازة برواية …», how «إجازاتي» names an ijazah by its listed riwaya (002:T209). */
+const byRiwaya = (direction: 'rtl' | 'ltr', riwaya: typeof HAFS) =>
+  said(direction, 'common.format.ijazahIn', { riwaya: named(direction, riwaya) });
 
 let queries: QueryClient;
 const withQueries = (ui: () => ReactElement) => () => (
@@ -135,6 +161,9 @@ beforeEach(() => {
   mockApi = fakeApi();
   mockApi.api.teacher.credentials.list.query.mockResolvedValue([approved, pending, waiting]);
   mockApi.api.catalog.subjects.list.query.mockResolvedValue([QURAN, TAJWEED, QIRAAT]);
+  mockRiwayat.mockReset();
+  mockRiwayat.mockResolvedValue({ riwayat: [HAFS, SHUBA], ijazahsMax: 10 });
+  Object.assign(mockApi.api.teacher.credentials, { riwayat: { query: mockRiwayat } });
   mockNavigate.mockReset();
   mockPick.mockReset();
   mockOpenUrl.mockClear();
@@ -144,18 +173,14 @@ beforeEach(() => {
 });
 
 describe('TeacherCredentials', () => {
-  it('draws each credential: the approved one with its transcription and its chain, the waiting ones with their date', async () => {
+  it('names each ijazah by its listed riwaya: the approved one with its tariq and its chain, the waiting ones with their date (002:T209)', async () => {
     await inBothDirections(
       withQueries(() => <TeacherCredentials />),
       async (_rendered, direction) => {
-        expect(await screen.findByText(named(direction, QURAN))).toBeTruthy();
+        expect(await screen.findByText(byRiwaya(direction, HAFS))).toBeTruthy();
+        expect(screen.getByText(byRiwaya(direction, SHUBA))).toBeTruthy();
         expect(
-          screen.getByText(
-            said(direction, 'teacher.credentials.riwayaLine', {
-              riwaya: 'حفص عن عاصم',
-              tariq: 'الشاطبية',
-            }),
-          ),
+          screen.getByText(said(direction, 'teacher.credentials.tariqLine', { tariq: 'الشاطبية' })),
         ).toBeTruthy();
         expect(screen.getByText(said(direction, 'status.credential.approved'))).toBeTruthy();
         expect(
@@ -185,9 +210,13 @@ describe('TeacherCredentials', () => {
         ).toBeGreaterThan(0);
         expect(
           screen.getByText(
-            said(direction, 'teacher.credentials.fileName', { subject: named(direction, TAJWEED) }),
+            said(direction, 'teacher.credentials.fileName', { subject: named(direction, SHUBA) }),
           ),
         ).toBeTruthy();
+        // An old credential the administration has not linked yet keeps its subject's name.
+        expect(screen.getByText(named(direction, QIRAAT))).toBeTruthy();
+        // The subject is no longer an ijazah's name once it has a riwaya.
+        expect(screen.queryByText(named(direction, QURAN))).toBeNull();
       },
     );
   });
@@ -197,22 +226,48 @@ describe('TeacherCredentials', () => {
     await inBothDirections(
       withQueries(() => <TeacherCredentials />),
       async (_rendered, direction) => {
-        expect(await screen.findByText(named(direction, TAJWEED))).toBeTruthy();
+        expect(await screen.findByText(byRiwaya(direction, SHUBA))).toBeTruthy();
         expect(screen.getByText(said(direction, 'status.credential.rejected'))).toBeTruthy();
         expect(screen.getByText('لا تطابق الاسم')).toBeTruthy();
       },
     );
   });
 
-  it('opens a credential waiting on a document, and adds a subject', async () => {
+  it('opens a credential waiting on a document, and «إضافة إجازة»', async () => {
     await renderIn('rtl', withQueries(() => <TeacherCredentials />)());
     await fireEvent.press(await screen.findByText(ar('status.credential.needsDocument')));
     expect(mockNavigate).toHaveBeenCalledWith({
       pathname: '/(teacher)/credentials/[id]',
       params: { id: waiting.credentialId },
     });
-    await fireEvent.press(screen.getByRole('button', { name: ar('common.action.addSubject') }));
+    await fireEvent.press(
+      await screen.findByRole('button', { name: ar('teacher.credentials.addIjazah') }),
+    );
     expect(mockNavigate).toHaveBeenCalledWith('/(teacher)/credentials/add');
+  });
+
+  it('hides «إضافة إجازة» at the cap (`ijazahsMax`), a rejected ijazah not counted (002:T209)', async () => {
+    // Planted read, so the very first drawing already knows the cap; a fresh read says the same.
+    mockRiwayat.mockResolvedValue({ riwayat: [HAFS, SHUBA], ijazahsMax: 3 });
+    queries.setQueryData(['teacher', 'credentials', 'riwayat'], {
+      riwayat: [HAFS, SHUBA],
+      ijazahsMax: 3,
+    });
+    queries.setQueryData(['teacher', 'credentials'], [approved, pending, waiting]);
+    await renderIn('rtl', withQueries(() => <TeacherCredentials />)());
+    expect(await screen.findByText(byRiwaya('rtl', HAFS))).toBeTruthy();
+    expect(screen.queryByRole('button', { name: ar('teacher.credentials.addIjazah') })).toBeNull();
+    await waitFor(() => expect(mockApi.api.teacher.credentials.list.query).toHaveBeenCalled());
+    expect(screen.queryByRole('button', { name: ar('teacher.credentials.addIjazah') })).toBeNull();
+  });
+
+  it('shows «إضافة إجازة» one below the cap', async () => {
+    mockRiwayat.mockResolvedValue({ riwayat: [HAFS, SHUBA], ijazahsMax: 3 });
+    mockApi.api.teacher.credentials.list.query.mockResolvedValue([approved, pending, rejected]);
+    await renderIn('rtl', withQueries(() => <TeacherCredentials />)());
+    expect(
+      await screen.findByRole('button', { name: ar('teacher.credentials.addIjazah') }),
+    ).toBeTruthy();
   });
 
   it('opens the approved PDF through a signed link', async () => {
@@ -291,49 +346,48 @@ describe('CredentialNeedsDocument', () => {
   });
 });
 
-describe('AddSubject and SubjectPicker', () => {
-  it('disables the subjects already held, with their status, and sends the chosen one with its PDF', async () => {
-    mockPick.mockResolvedValue({ uri: 'file:///qiraat.pdf', name: 'qiraat.pdf', sizeBytes: 4000 });
-    mockApi.api.teacher.credentials.list.query.mockResolvedValue([approved, pending]);
+describe('AddSubject, «إضافة إجازة» by riwaya (002:T209)', () => {
+  it('offers the riwayat of the list, asks no PDF before a riwaya, and sends the riwaya with its PDF', async () => {
+    mockPick.mockResolvedValue({ uri: 'file:///shuba.pdf', name: 'shuba.pdf', sizeBytes: 4000 });
     await renderIn('rtl', withQueries(() => <AddSubject />)());
     const send = () => screen.getByRole('button', { name: ar('teacher.credentials.add.submit') });
     expect(await screen.findByText(ar('teacher.credentials.add.note'))).toBeTruthy();
+    expect(screen.getByText(ar('teacher.credentials.add.title'))).toBeTruthy();
+    expect(screen.queryByText(ar('teacher.credentials.add.yourIjazah'))).toBeNull();
 
     await fireEvent.press(
-      screen.getByRole('button', { name: ar('teacher.credentials.add.subject') }),
+      screen.getByRole('button', { name: ar('teacher.credentials.add.riwaya') }),
     );
     expect(
       await screen.findByPlaceholderText(ar('teacher.credentials.add.picker.search')),
     ).toBeTruthy();
-    expect(screen.getByText(ar('status.credential.approved'))).toBeTruthy();
-    expect(screen.getByText(ar('status.credential.pending'))).toBeTruthy();
-    await fireEvent.press(screen.getByText(QURAN.nameAr));
-    expect(screen.getByPlaceholderText(ar('teacher.credentials.add.picker.search'))).toBeTruthy();
-    await fireEvent.press(screen.getByText(QIRAAT.nameAr));
+    expect(screen.getByText(HAFS.nameAr)).toBeTruthy();
+    // A riwaya already held is offered again: a second ijazah in it is taken (F2).
+    await fireEvent.press(screen.getByText(SHUBA.nameAr));
 
     await fireEvent.press(send());
     expect(mockApi.api.teacher.credentials.add.mutate).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByText(ar('teacher.credentials.add.yourIjazah')));
-    await screen.findByText('qiraat.pdf');
+    await screen.findByText('shuba.pdf');
     await fireEvent.press(send());
     await waitFor(() =>
       expect(mockApi.api.teacher.credentials.add.mutate).toHaveBeenCalledWith({
-        subjectId: QIRAAT.id,
+        riwayaId: SHUBA.id,
         documentId: '0193a6f0-0000-7000-8000-000000000001',
       }),
     );
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('back'));
   });
 
-  it('says so when the credential is refused, and stays', async () => {
+  it('says so when the ijazah is refused, and stays', async () => {
     mockPick.mockResolvedValue({ uri: 'file:///q.pdf', name: 'q.pdf', sizeBytes: 4000 });
     mockApi.api.teacher.credentials.add.mutate.mockRejectedValueOnce(apiError('CONFLICT'));
     mockApi.api.teacher.credentials.list.query.mockResolvedValue([]);
     await renderIn('rtl', withQueries(() => <AddSubject />)());
     await fireEvent.press(
-      await screen.findByRole('button', { name: ar('teacher.credentials.add.subject') }),
+      await screen.findByRole('button', { name: ar('teacher.credentials.add.riwaya') }),
     );
-    await fireEvent.press(await screen.findByText(QIRAAT.nameAr));
+    await fireEvent.press(await screen.findByText(HAFS.nameAr));
     await fireEvent.press(screen.getByText(ar('teacher.credentials.add.yourIjazah')));
     await screen.findByText('q.pdf');
     await fireEvent.press(

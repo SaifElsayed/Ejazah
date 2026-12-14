@@ -5,6 +5,9 @@
 // when the upload recorded one; an approved credential's PDF opens through a signed link. A
 // credential waiting on a document opens its request.
 // T110: a rejected credential says the reviewer's reason under its subject (spec.md, Edge cases).
+// 002:T209 (FR-153 as amended): an ijazah is named by its riwaya, «إجازة برواية …» (the listed one,
+// else the transcribed one of an old row), the subject only on an old row with neither; approved, the
+// tariq follows, the riwaya being in the name already. The PDF row is named the same way.
 import type { CredentialSummary } from '@ijazah/contracts';
 import { View } from 'react-native';
 
@@ -12,9 +15,9 @@ import { Badge, Card, FileRow, Text } from '../../../../design/primitives';
 import type { BadgeProps } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
-import { useSubjectName } from '../../../../lib/subjects';
 import { Chain } from '../../../shared/credentials/components/Chain';
 import { useFileSize } from '../../../shared/documents';
+import { useIjazahName } from '../ijazahs';
 
 const STATUS: Readonly<
   Record<CredentialSummary['status'], { label: MessageKey; tone: BadgeProps['tone'] }>
@@ -37,9 +40,10 @@ export function CredentialCard({
   readonly onOpenFile: () => void;
 }) {
   const t = useT();
-  const nameOf = useSubjectName();
+  const nameOf = useIjazahName();
   const size = useFileSize();
-  const subject = nameOf(credential.subject);
+  const { name, byRiwaya } = nameOf(credential);
+  const title = byRiwaya ? t('common.format.ijazahIn', { riwaya: name }) : name;
   const status = STATUS[credential.status];
   const approved = credential.status === 'approved';
   const generations = credential.chain ?? [];
@@ -50,21 +54,16 @@ export function CredentialCard({
     >
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: tokens.space['2'] }}>
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Text variant="headline">{subject}</Text>
+          <Text variant="headline">{title}</Text>
         </View>
         <Badge label={t(status.label)} tone={status.tone} />
       </View>
       {credential.status === 'rejected' && credential.note !== undefined ? (
         <Text>{credential.note}</Text>
       ) : null}
-      {approved && credential.riwaya !== undefined ? (
+      {approved && credential.tariq !== undefined ? (
         <Text variant="callout">
-          {credential.tariq === undefined
-            ? t('teacher.credentials.riwayaOnly', { riwaya: credential.riwaya })
-            : t('teacher.credentials.riwayaLine', {
-                riwaya: credential.riwaya,
-                tariq: credential.tariq,
-              })}
+          {t('teacher.credentials.tariqLine', { tariq: credential.tariq })}
         </Text>
       ) : null}
       <Text variant="caption" tone="muted">
@@ -82,7 +81,7 @@ export function CredentialCard({
         />
       ) : null}
       <FileRow
-        name={t('teacher.credentials.fileName', { subject })}
+        name={t('teacher.credentials.fileName', { subject: name })}
         {...(credential.document.sizeBytes === undefined
           ? {}
           : { meta: size(credential.document.sizeBytes) })}

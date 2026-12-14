@@ -1,39 +1,40 @@
-// T059 (FR-153, FR-PROFILE-11, ADR 0017 D2): an approved teacher adds a subject. The subject is
-// chosen in the picker sheet (`SubjectPicker`), where a subject already held, approved or waiting,
-// is shown disabled with its status; its ijazah PDF is uploaded as it is picked; «إرسال للمراجعة»
-// waits for both, sends the credential (`teacher.credentials.add`) and returns to the credentials
-// page. The subject becomes the teacher's only on approval.
+// T059 (FR-153, FR-PROFILE-11, ADR 0017 D2): an approved teacher adds an ijazah. «إرسال للمراجعة»
+// sends it (`teacher.credentials.add`) and returns to the credentials page.
+// 002:T209 (FR-153 as amended, SRS DEC-131; frame «إضافة إجازة»): by riwaya, not by subject. The
+// riwaya is chosen in the picker sheet (`RiwayaPicker`, the seeded list); the PDF target appears only
+// once a riwaya is chosen, so no ijazah goes without one, and is uploaded as it is picked; the send
+// waits for both. The ijazah counts once the review approves it. The cap is the server's too: a send
+// past it is refused (`CONFLICT` `ijazahs_cap`) and said here as any refusal.
 import { router } from 'expo-router';
 import { useState } from 'react';
 
 import { ActionBar, Banner, Button, NavHeader, Select, Text } from '../../../../design/primitives';
 import { useT } from '../../../../i18n';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
-import { useSubjectName, useSubjects } from '../../../../lib/subjects';
 import { PdfField, type UploadedPdf } from '../../../shared/documents';
 import { StackScreen } from '../../../shared/screen';
-import { useCredentialActions, useCredentials } from '../api';
-import { SubjectPicker } from '../components/SubjectPicker';
+import { useCredentialActions, useRiwayat } from '../api';
+import { RiwayaPicker } from '../components/RiwayaPicker';
+import { useRiwayaName } from '../ijazahs';
 
 export function AddSubject() {
   const t = useT();
-  const subjects = useSubjects();
-  const credentials = useCredentials();
+  const riwayat = useRiwayat();
   const actions = useCredentialActions();
-  const nameOf = useSubjectName();
-  const [subjectId, setSubjectId] = useState<string | undefined>(undefined);
+  const nameOf = useRiwayaName();
+  const [riwayaId, setRiwayaId] = useState<string | undefined>(undefined);
   const [picking, setPicking] = useState(false);
   const [file, setFile] = useState<UploadedPdf | undefined>(undefined);
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<ErrorMessage | null>(null);
-  const chosen = subjects.data?.find(({ id }) => id === subjectId);
+  const chosen = riwayat.data?.riwayat.find(({ id }) => id === riwayaId);
 
   async function send(): Promise<void> {
-    if (subjectId === undefined || file === undefined) return;
+    if (chosen === undefined || file === undefined) return;
     setSending(true);
     setFailure(null);
     try {
-      await actions.add(subjectId, file.documentId);
+      await actions.add(chosen.id, file.documentId);
       router.back();
     } catch (caught: unknown) {
       setFailure(genericErrorKey(caught, 'common.state.actionError'));
@@ -63,18 +64,20 @@ export function AddSubject() {
       }
     >
       <Select
-        label={t('teacher.credentials.add.subject')}
+        label={t('teacher.credentials.add.riwaya')}
         placeholder={t('teacher.credentials.add.picker.placeholder')}
         {...(chosen === undefined ? {} : { value: nameOf(chosen) })}
         onPress={() => setPicking(true)}
       />
-      <PdfField
-        kind="credential"
-        file={file}
-        label={t('teacher.credentials.add.yourIjazah')}
-        hint={t('teacher.credentials.add.pdfOnly')}
-        onChange={setFile}
-      />
+      {chosen === undefined ? null : (
+        <PdfField
+          kind="credential"
+          file={file}
+          label={t('teacher.credentials.add.yourIjazah')}
+          hint={t('teacher.credentials.add.pdfOnly')}
+          onChange={setFile}
+        />
+      )}
       <Text variant="caption" tone="muted">
         {t('teacher.credentials.add.note')}
       </Text>
@@ -83,13 +86,12 @@ export function AddSubject() {
           {t(failure.key, failure.values)}
         </Banner>
       ) : null}
-      <SubjectPicker
+      <RiwayaPicker
         open={picking}
-        subjects={subjects.data ?? []}
-        held={credentials.data ?? []}
-        {...(subjectId === undefined ? {} : { value: subjectId })}
+        riwayat={riwayat.data?.riwayat ?? []}
+        {...(riwayaId === undefined ? {} : { value: riwayaId })}
         onChange={(id) => {
-          setSubjectId(id);
+          setRiwayaId(id);
           setPicking(false);
         }}
         onClose={() => setPicking(false)}

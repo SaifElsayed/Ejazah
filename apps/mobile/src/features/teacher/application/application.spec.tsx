@@ -6,6 +6,11 @@
 // and the resubmission of what a reviewer asked for. Each ijazah upload sits under its subject's
 // name (T110).
 //
+// 002:T209 (FR-150 as amended, SRS DEC-131): the first step asks the tracks, not the subjects; the
+// identity is one upload, «وثيقة هويتك», with its note; with مسار الحفظ alone the ijazah step is
+// skipped and the documents step sends; with مسار الإجازة at least one ijazah is required, each a
+// riwaya of the list with one PDF, the add hidden at `ijazahsMax`.
+//
 // T098 (App Store 5.1.1(v)): with the tabs closed, an applicant deletes from the status (in review,
 // a document asked for, rejected) and from the request for a document: «حذف الحساب» at the foot
 // opens the teacher's deletion; the approved screen leads to the tabs, whose account has its own.
@@ -71,6 +76,22 @@ const TAJWEED = {
   nameAr: 'التجويد',
   nameEn: 'Tajweed',
 };
+// 002:T209: two riwayat of the seeded list, as `teacher.credentials.riwayat` answers them.
+const HAFS = {
+  id: '0193a6f0-0000-7000-8000-0000000000b1',
+  nameAr: 'حفص عن عاصم',
+  nameEn: 'Hafs from Asim',
+  readingAr: 'قراءة عاصم',
+  readingEn: 'Asim',
+};
+const SHUBA = {
+  id: '0193a6f0-0000-7000-8000-0000000000b2',
+  nameAr: 'شعبة عن عاصم',
+  nameEn: 'Shuba from Asim',
+  readingAr: 'قراءة عاصم',
+  readingEn: 'Asim',
+};
+const mockRiwayat = jest.fn<() => Promise<unknown>>();
 const SUBMITTED = '2026-10-21T09:00:00.000Z';
 const DECIDED = '2026-10-23T12:30:00.000Z';
 
@@ -119,6 +140,9 @@ beforeEach(() => {
   mockApi = fakeApi();
   mockApi.api.catalog.subjects.list.query.mockResolvedValue([QURAN, TAJWEED]);
   mockApi.api.account.me.query.mockResolvedValue(me);
+  mockRiwayat.mockReset();
+  mockRiwayat.mockResolvedValue({ riwayat: [HAFS, SHUBA], ijazahsMax: 10 });
+  Object.assign(mockApi.api.teacher.credentials, { riwayat: { query: mockRiwayat } });
   mockNavigate.mockReset();
   mockCanGoBack = false;
   mockPick.mockReset();
@@ -127,51 +151,77 @@ beforeEach(() => {
   startApplication('submit');
 });
 
-describe('ApplySubjects', () => {
-  it('draws step 1 of 3, the admin’s subjects as chips and the qualification field', async () => {
+// 002:T209 (FR-150 as amended, SRS DEC-131): the tracks step replaces the subjects step.
+describe('ApplySubjects, the tracks step (002:T209)', () => {
+  it('draws step 1, «ما المسارات التي تدرّسها؟» with both tracks, and the qualification field', async () => {
     await inBothDirections(
       withQueries(() => <ApplySubjects />),
       async (_rendered, direction) => {
+        expect(screen.getByText(said(direction, 'teacher.application.tracks.label'))).toBeTruthy();
         expect(
-          screen.getByText(said(direction, 'teacher.application.subjects.title')),
-        ).toBeTruthy();
-        expect(
-          screen.getAllByText(said(direction, 'teacher.application.steps.subjects')).length,
+          screen.getAllByText(said(direction, 'teacher.application.steps.tracks')).length,
         ).toBeGreaterThan(0);
         expect(
-          await screen.findByText(direction === 'rtl' ? QURAN.nameAr : QURAN.nameEn),
+          screen.getByText(said(direction, 'teacher.application.tracks.ijazahTrack')),
         ).toBeTruthy();
         expect(
-          screen.getByText(said(direction, 'teacher.application.subjects.qualificationLabel')),
+          screen.getByText(said(direction, 'teacher.application.tracks.recitation')),
+        ).toBeTruthy();
+        expect(
+          screen.getByText(said(direction, 'teacher.application.tracks.qualificationLabel')),
         ).toBeTruthy();
       },
     );
   });
 
-  it('goes on only once a subject is chosen and the qualification written', async () => {
+  it('goes on only once a track is chosen and the qualification written, holding the tracks in order', async () => {
     await renderIn('rtl', withQueries(() => <ApplySubjects />)());
-    const next = () =>
-      screen.getByRole('button', { name: ar('teacher.application.subjects.next') });
-    await fireEvent.press(await screen.findByText(QURAN.nameAr));
+    const next = () => screen.getByRole('button', { name: ar('teacher.application.tracks.next') });
+    await fireEvent.changeText(screen.getByDisplayValue(''), 'إجازة في رواية حفص عن عاصم');
     await fireEvent.press(next());
     expect(mockNavigate).not.toHaveBeenCalled();
-    await fireEvent.changeText(screen.getByDisplayValue(''), 'إجازة في الحفظ برواية حفص');
+
+    await fireEvent.press(screen.getByText(ar('teacher.application.tracks.recitation')));
+    await fireEvent.press(screen.getByText(ar('teacher.application.tracks.ijazahTrack')));
+    expect(getApplication().tracks).toEqual(['ijazah_track', 'recitation']);
+    await fireEvent.press(screen.getByText(ar('teacher.application.tracks.ijazahTrack')));
+    expect(getApplication().tracks).toEqual(['recitation']);
     await fireEvent.press(next());
     expect(mockNavigate).toHaveBeenCalledWith('/(teacher)/application/documents');
     expect(getApplication()).toMatchObject({
-      subjectIds: [QURAN.id],
-      qualification: 'إجازة في الحفظ برواية حفص',
+      tracks: ['recitation'],
+      qualification: 'إجازة في رواية حفص عن عاصم',
     });
   });
 });
 
 describe('ApplyDocuments', () => {
-  it('uploads the identity PDF as it is picked and shows its name and size', async () => {
+  function chosen(tracks: readonly ('ijazah_track' | 'recitation')[]) {
+    updateApplication({ tracks, qualification: 'إجازة في رواية حفص' });
+  }
+
+  it('asks one identity upload, «وثيقة هويتك», with its note and no choice of type (002:T209)', async () => {
+    chosen(['ijazah_track']);
+    await inBothDirections(
+      withQueries(() => <ApplyDocuments />),
+      async (_rendered, direction) => {
+        expect(
+          screen.getByText(said(direction, 'teacher.application.documents.identityUpload')),
+        ).toBeTruthy();
+        expect(
+          screen.getByText(said(direction, 'teacher.application.documents.identityNote')),
+        ).toBeTruthy();
+        expect(screen.queryByRole('radio')).toBeNull();
+        expect(screen.queryByRole('tab')).toBeNull();
+      },
+    );
+  });
+
+  it('uploads the identity PDF as it is picked and, with مسار الإجازة, goes on to the ijazah step', async () => {
+    chosen(['ijazah_track', 'recitation']);
     mockPick.mockResolvedValue(pdf('national-id.pdf'));
     await renderIn('rtl', withQueries(() => <ApplyDocuments />)());
-    expect(screen.getByText(ar('teacher.application.documents.identityHint'))).toBeTruthy();
-    await fireEvent.press(screen.getByText(ar('teacher.application.documents.passport')));
-    await fireEvent.press(screen.getByText(ar('teacher.application.documents.identityTitle')));
+    await fireEvent.press(screen.getByText(ar('teacher.application.documents.identityUpload')));
     expect(await screen.findByText('national-id.pdf')).toBeTruthy();
     expect(
       screen.getByText(ar('common.file.sizeMb', { size: formatNumber(2.4, 'ar') })),
@@ -180,14 +230,45 @@ describe('ApplyDocuments', () => {
       'identity',
       expect.objectContaining({ name: 'national-id.pdf' }),
     );
-    expect(getApplication()).toMatchObject({ identityType: 'passport' });
     await fireEvent.press(
       screen.getByRole('button', { name: ar('teacher.application.documents.next') }),
     );
     expect(mockNavigate).toHaveBeenCalledWith('/(teacher)/application/ijazahs');
+    expect(mockApi.api.teacher.application.submit.mutate).not.toHaveBeenCalled();
+  });
+
+  it('with مسار الحفظ alone skips the ijazah step: two steps, and the application is sent from here with no ijazah', async () => {
+    chosen(['recitation']);
+    mockPick.mockResolvedValue(pdf('id.pdf'));
+    await renderIn('rtl', withQueries(() => <ApplyDocuments />)());
+    expect(screen.queryByText(ar('teacher.application.steps.ijazahs'))).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: ar('teacher.application.documents.next') }),
+    ).toBeNull();
+    await fireEvent.press(screen.getByText(ar('teacher.application.documents.identityUpload')));
+    await screen.findByText('id.pdf');
+    await fireEvent.press(
+      screen.getByRole('button', { name: ar('teacher.application.ijazahs.submit') }),
+    );
+    await waitFor(() =>
+      expect(mockApi.api.teacher.application.submit.mutate).toHaveBeenCalledWith({
+        tracks: ['recitation'],
+        qualificationSummary: 'إجازة في رواية حفص',
+        identityDocument: expect.objectContaining({
+          documentId: '0193a6f0-0000-7000-8000-000000000001',
+        }),
+        idempotencyKey: 'apply-0193a6f0-0000-7000-8000',
+      }),
+    );
+    expect(mockApi.api.teacher.application.submit.mutate.mock.calls[0]?.[0]).not.toHaveProperty(
+      'credentials',
+    );
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/(teacher)/application/status'));
+    expect(mockNavigate).not.toHaveBeenCalledWith('/(teacher)/application/ijazahs');
   });
 
   it('waits for the identity PDF, and says so in place when the upload is refused', async () => {
+    chosen(['ijazah_track']);
     mockPick.mockResolvedValue(pdf('id.pdf'));
     mockApi.value.client.uploadDocument.mockRejectedValueOnce(apiError('PAYLOAD_TOO_LARGE'));
     await renderIn('rtl', withQueries(() => <ApplyDocuments />)());
@@ -195,100 +276,110 @@ describe('ApplyDocuments', () => {
       screen.getByRole('button', { name: ar('teacher.application.documents.next') }),
     );
     expect(mockNavigate).not.toHaveBeenCalled();
-    await fireEvent.press(screen.getByText(ar('teacher.application.documents.identityTitle')));
+    await fireEvent.press(screen.getByText(ar('teacher.application.documents.identityUpload')));
     expect(await screen.findByText(ar('common.state.actionError'))).toBeTruthy();
     expect(getApplication().identity).toBeUndefined();
   });
 });
 
-describe('ApplyIjazah', () => {
-  function chooseTwo(mode: 'submit' | 'reapply' = 'submit') {
+describe('ApplyIjazah (002:T209: the ijazahs by riwaya, up to the cap)', () => {
+  const IDENTITY = {
+    documentId: '0193a6f0-0000-7000-8000-0000000000d1',
+    name: 'id.pdf',
+    sizeBytes: 1000,
+  };
+  const held = (riwaya: typeof HAFS, n: number) => ({
+    riwayaId: riwaya.id,
+    file: {
+      documentId: `0193a6f0-0000-7000-8000-0000000000e${n}`,
+      name: `${n}.pdf`,
+      sizeBytes: 1000,
+    },
+  });
+
+  function ready(
+    tracks: readonly ('ijazah_track' | 'recitation')[] = ['ijazah_track', 'recitation'],
+    mode: 'submit' | 'reapply' = 'submit',
+  ) {
     startApplication(mode);
-    updateApplication({
-      subjectIds: [QURAN.id, TAJWEED.id],
-      qualification: 'إجازة في الحفظ',
-      identity: {
-        documentId: '0193a6f0-0000-7000-8000-0000000000d1',
-        name: 'id.pdf',
-        sizeBytes: 1000,
-      },
-    });
+    updateApplication({ tracks, qualification: 'إجازة في رواية حفص', identity: IDENTITY });
   }
 
-  it('asks one PDF per subject and sends the application, keyed, only once every subject has one', async () => {
-    chooseTwo();
-    mockPick.mockResolvedValueOnce(pdf('hifz.pdf')).mockResolvedValueOnce(pdf('tajweed.pdf'));
+  it('waits for at least one ijazah with مسار الإجازة, then sends each by its riwaya, keyed', async () => {
+    ready();
+    mockPick.mockResolvedValueOnce(pdf('hafs.pdf'));
     await renderIn('rtl', withQueries(() => <ApplyIjazah />)());
     const send = () =>
       screen.getByRole('button', { name: ar('teacher.application.ijazahs.submit') });
-    await fireEvent.press(
-      await screen.findByText(ar('teacher.application.ijazahs.upload', { subject: QURAN.nameAr })),
-    );
-    await screen.findByText('hifz.pdf');
+    expect(await screen.findByText(ar('teacher.application.ijazahs.oneForBoth'))).toBeTruthy();
     await fireEvent.press(send());
     expect(mockApi.api.teacher.application.submit.mutate).not.toHaveBeenCalled();
 
     await fireEvent.press(
-      screen.getByText(ar('teacher.application.ijazahs.upload', { subject: TAJWEED.nameAr })),
+      await screen.findByRole('button', { name: ar('teacher.application.ijazahs.riwaya') }),
     );
-    await screen.findByText('tajweed.pdf');
+    await fireEvent.press(await screen.findByText(HAFS.nameAr));
+    await fireEvent.press(screen.getByText(ar('teacher.application.ijazahs.uploadIn')));
+    expect(
+      await screen.findByText(ar('teacher.application.ijazahs.item', { riwaya: HAFS.nameAr })),
+    ).toBeTruthy();
     await fireEvent.press(send());
     await waitFor(() =>
       expect(mockApi.api.teacher.application.submit.mutate).toHaveBeenCalledWith({
-        subjectIds: [QURAN.id, TAJWEED.id],
-        qualificationSummary: 'إجازة في الحفظ',
-        identityDocument: {
-          type: 'national_id',
-          documentId: '0193a6f0-0000-7000-8000-0000000000d1',
-        },
-        credentials: [
-          { subjectId: QURAN.id, documentId: '0193a6f0-0000-7000-8000-000000000001' },
-          { subjectId: TAJWEED.id, documentId: '0193a6f0-0000-7000-8000-000000000002' },
-        ],
+        tracks: ['ijazah_track', 'recitation'],
+        qualificationSummary: 'إجازة في رواية حفص',
+        identityDocument: expect.objectContaining({ documentId: IDENTITY.documentId }),
+        credentials: [{ riwayaId: HAFS.id, documentId: '0193a6f0-0000-7000-8000-000000000001' }],
         idempotencyKey: 'apply-0193a6f0-0000-7000-8000',
       }),
     );
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/(teacher)/application/status'));
-    expect(getApplication().subjectIds).toEqual([]);
+    expect(getApplication().ijazahs).toEqual([]);
   });
 
-  it('keeps each subject’s name as the title above its upload once a file is chosen (T110)', async () => {
-    const same = { name: 'ejazah-test.pdf', sizeBytes: 1000 };
-    chooseTwo();
-    updateApplication({
-      ijazahs: {
-        [QURAN.id]: { documentId: '0193a6f0-0000-7000-8000-0000000000e1', ...same },
-        [TAJWEED.id]: { documentId: '0193a6f0-0000-7000-8000-0000000000e2', ...same },
-      },
-    });
-    await inBothDirections(
-      withQueries(() => <ApplyIjazah />),
-      async (_rendered, direction) => {
-        expect(await screen.findAllByText(same.name)).toHaveLength(2);
-        for (const subject of [QURAN, TAJWEED]) {
-          const name = direction === 'rtl' ? subject.nameAr : subject.nameEn;
-          expect(screen.getByRole('header', { name })).toBeTruthy();
-        }
-      },
+  it('offers the riwayat of the list in the picker, and no upload before a riwaya is chosen', async () => {
+    ready(['ijazah_track']);
+    await renderIn('rtl', withQueries(() => <ApplyIjazah />)());
+    await fireEvent.press(
+      await screen.findByRole('button', { name: ar('teacher.application.ijazahs.riwaya') }),
     );
+    expect(await screen.findByText(HAFS.nameAr)).toBeTruthy();
+    expect(screen.getByText(SHUBA.nameAr)).toBeTruthy();
+    expect(screen.queryByText(ar('teacher.application.ijazahs.uploadIn'))).toBeNull();
+    expect(screen.queryByText(ar('teacher.application.ijazahs.oneForBoth'))).toBeNull();
+    await fireEvent.press(screen.getByText(SHUBA.nameAr));
+    expect(screen.getByText(ar('teacher.application.ijazahs.uploadIn'))).toBeTruthy();
+  });
+
+  it('hides the add at the cap (`ijazahsMax`) and shows it one below', async () => {
+    // Planted read, so the very first drawing already knows the cap; a fresh read says the same.
+    mockRiwayat.mockResolvedValue({ riwayat: [HAFS, SHUBA], ijazahsMax: 3 });
+    queries.setQueryData(['teacher', 'credentials', 'riwayat'], {
+      riwayat: [HAFS, SHUBA],
+      ijazahsMax: 3,
+    });
+    ready(['ijazah_track']);
+    updateApplication({ ijazahs: [held(HAFS, 1), held(SHUBA, 2), held(HAFS, 3)] });
+    await renderIn('rtl', withQueries(() => <ApplyIjazah />)());
+    expect(
+      await screen.findAllByText(ar('teacher.application.ijazahs.item', { riwaya: HAFS.nameAr })),
+    ).toHaveLength(2);
+    expect(
+      screen.queryByRole('button', { name: ar('teacher.application.ijazahs.riwaya') }),
+    ).toBeNull();
+
+    await fireEvent.press(
+      screen.getAllByRole('button', { name: ar('common.a11y.deleteFile') })[0]!,
+    );
+    expect(getApplication().ijazahs).toHaveLength(2);
+    expect(
+      await screen.findByRole('button', { name: ar('teacher.application.ijazahs.riwaya') }),
+    ).toBeTruthy();
   });
 
   it('reapplies after a rejection through `reapply`, with no key', async () => {
-    chooseTwo('reapply');
-    updateApplication({
-      ijazahs: {
-        [QURAN.id]: {
-          documentId: '0193a6f0-0000-7000-8000-0000000000e1',
-          name: 'a.pdf',
-          sizeBytes: 9,
-        },
-        [TAJWEED.id]: {
-          documentId: '0193a6f0-0000-7000-8000-0000000000e2',
-          name: 'b.pdf',
-          sizeBytes: 9,
-        },
-      },
-    });
+    ready(['ijazah_track'], 'reapply');
+    updateApplication({ ijazahs: [held(HAFS, 1)] });
     await renderIn('rtl', withQueries(() => <ApplyIjazah />)());
     await fireEvent.press(
       await screen.findByRole('button', { name: ar('teacher.application.ijazahs.submit') }),
@@ -301,28 +392,15 @@ describe('ApplyIjazah', () => {
   });
 
   it('keeps the draft and says so when the application is refused', async () => {
-    chooseTwo();
-    updateApplication({
-      ijazahs: {
-        [QURAN.id]: {
-          documentId: '0193a6f0-0000-7000-8000-0000000000e1',
-          name: 'a.pdf',
-          sizeBytes: 9,
-        },
-        [TAJWEED.id]: {
-          documentId: '0193a6f0-0000-7000-8000-0000000000e2',
-          name: 'b.pdf',
-          sizeBytes: 9,
-        },
-      },
-    });
+    ready(['ijazah_track']);
+    updateApplication({ ijazahs: [held(HAFS, 1)] });
     mockApi.api.teacher.application.submit.mutate.mockRejectedValueOnce(apiError('INTERNAL'));
     await renderIn('rtl', withQueries(() => <ApplyIjazah />)());
     await fireEvent.press(
       await screen.findByRole('button', { name: ar('teacher.application.ijazahs.submit') }),
     );
     expect(await screen.findByText(ar('common.state.actionError'))).toBeTruthy();
-    expect(getApplication().subjectIds).toEqual([QURAN.id, TAJWEED.id]);
+    expect(getApplication().ijazahs).toHaveLength(1);
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 });
