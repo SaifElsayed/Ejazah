@@ -167,6 +167,8 @@ interface PackageValues {
   readonly minutes?: 30 | 45 | 60;
   readonly price?: number;
   readonly isActive?: boolean;
+  /** 003:T135: the approved ijazah an ijazah-track package names. */
+  readonly credentialId?: string;
 }
 
 async function offer(
@@ -184,6 +186,7 @@ async function offer(
       sessionDurationMinutes: values.minutes ?? 60,
       pricePiasters: BigInt(values.price ?? 100_000),
       isActive: values.isActive ?? true,
+      ...(values.credentialId === undefined ? {} : { credentialId: values.credentialId }),
     },
     select: { id: true },
   });
@@ -318,6 +321,39 @@ describe.each(DIRECTIONS)('discovery.teacher for $name (FR-336)', ({ own }) => {
       for (const hidden of [photoKey, pendingTariq, 'photoKey']) {
         expect(sent, hidden).not.toContain(hidden);
       }
+    });
+  });
+
+  // 003:T135 (FR-358 as amended; Q5 (a)): an ijazah-track package answers the ijazah it names while
+  // that ijazah is approved, and nothing of it once the administration rejected it.
+  it('answers an ijazah-track package its approved ijazah, and none once that ijazah is rejected', async () => {
+    await inRollback(async (tx) => {
+      const id = await teacher(tx, {
+        gender: own,
+        photoKey: null,
+        averageRating: null,
+        reviewCount: 0,
+      });
+      const quran = await subject(tx);
+      await grant(tx, id, [quran]);
+      const credentialId = await approvedCredential(tx, id, quran);
+      const packageId = await offer(tx, id, quran, { track: 'ijazah_track', credentialId });
+      const named = await answerOf(tx, own, id);
+      expect(
+        'profile' in named
+          ? named.profile.packages.map((pkg) => [pkg.packageId, pkg.ijazah])
+          : named,
+      ).toEqual([[packageId, { credentialId }]]);
+      await tx.teacherCredential.update({
+        where: { id: credentialId },
+        data: { status: 'rejected' },
+      });
+      const rejected = await answerOf(tx, own, id);
+      expect(
+        'profile' in rejected
+          ? rejected.profile.packages.map((pkg) => [pkg.packageId, 'ijazah' in pkg])
+          : rejected,
+      ).toEqual([[packageId, false]]);
     });
   });
 

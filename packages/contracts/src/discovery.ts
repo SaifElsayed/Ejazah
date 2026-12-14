@@ -23,6 +23,7 @@ import { gender, timeZone } from './onboarding.js';
 import {
   MAX_SESSION_COUNT,
   packagePricePiasters,
+  packageIjazah,
   packageTrack,
   programmePrices,
   riwayaSummary,
@@ -172,6 +173,8 @@ export const discoveryFixedPackage = z.object({
   sessionDurationMinutes: sessionLengthMinutes,
   price_piasters: packagePricePiasters,
   perSession_piasters: perSessionPiasters,
+  /** 003:T135 (FR-358 as amended; Q5 (a)): the approved ijazah an ijazah-track package names. */
+  ijazah: packageIjazah.optional(),
 });
 
 /**
@@ -199,6 +202,8 @@ export const discoveryProgrammePackage = z.object({
    * completes the profile with it. Additive (R-API-9).
    */
   bookAgainOpen: z.boolean().optional(),
+  /** 003:T135 (FR-358 as amended; Q5 (a)): the approved ijazah an ijazah-track package names. */
+  ijazah: packageIjazah.optional(),
 });
 
 /**

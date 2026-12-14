@@ -240,6 +240,7 @@ function profileAnswerOf(
         sessionDurationMinutes: pkg.sessionDurationMinutes,
         price_piasters: toPlainNumber(pkg.price_piasters),
         perSession_piasters: toPlainNumber(perSession(pkg.price_piasters, pkg.sessionCount)),
+        ...packageIjazahOf(pkg),
       },
     ];
   }
@@ -257,8 +258,16 @@ function profileAnswerOf(
         highest_piasters: toPlainNumber(highestOf(prices)),
       },
       assessmentPrice_piasters: toPlainNumber(availability.assessmentPrice_piasters),
+      ...packageIjazahOf(pkg),
     },
   ];
+}
+
+/** 003:T135: the approved ijazah a profile package names, its riwaya when listed; none otherwise. */
+function packageIjazahOf({ ijazah }: ProfilePackage): Pick<DiscoveryTeacherPackage, 'ijazah'> {
+  if (ijazah === null || ijazah === undefined) return {};
+  const { credentialId, riwaya } = ijazah;
+  return { ijazah: riwaya === null ? { credentialId } : { credentialId, riwaya } };
 }
 
 /** The teachers with an active package of the tab's subject and the track, both in one package. */

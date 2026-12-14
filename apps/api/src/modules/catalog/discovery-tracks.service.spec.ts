@@ -17,6 +17,7 @@ import type { ApprovedIjazahRow, Offering } from './discovery.repository.js';
 import { DiscoveryService, type DiscoveryStore } from './discovery.service.js';
 
 const TX = {} as Transaction;
+const PACKAGE_IJAZAH = '0199d0a0-0000-7000-8000-00000000c009';
 const MALE = 'male' as RequesterGender;
 const SUBJECT = {
   id: '01a1231c-0000-7000-8000-000000000101',
@@ -132,6 +133,11 @@ function world() {
         sessionCount: 4,
         sessionDurationMinutes: 30 as const,
         price_piasters: piasters(80_000),
+        // 003:T135: an ijazah-track package names an approved ijazah, its riwaya when listed.
+        ijazah:
+          track === 'ijazah_track'
+            ? { credentialId: PACKAGE_IJAZAH, riwaya: teacherId === C ? summary(WARSH) : null }
+            : null,
       })),
     activeSubjects: async () => [SUBJECT],
     fold: async (_tx, texts) => [...texts],
@@ -271,6 +277,21 @@ describe("the teacher's page: tracks and the approved ijazahs' chains (003:T135,
           { position: 2, names: ['جبريل', 'أبي بن كعب'] },
         ],
       },
+    ]);
+  });
+
+  it('answers an ijazah-track package its ijazah and riwaya, an unlisted one its id only, a recitation one none', async () => {
+    const { service } = world();
+    const withRiwaya = await service.teacher(TX, MALE, { teacherId: C });
+    expect(withRiwaya.packages.map((pkg) => [pkg.track, pkg.ijazah])).toEqual([
+      ['recitation', undefined],
+      ['ijazah_track', { credentialId: PACKAGE_IJAZAH, riwaya: summary(WARSH) }],
+    ]);
+    expect('ijazah' in (withRiwaya.packages[0] ?? {})).toBe(false);
+    const unlisted = await service.teacher(TX, MALE, { teacherId: A });
+    expect(unlisted.packages.map((pkg) => pkg.ijazah)).toEqual([
+      undefined,
+      { credentialId: PACKAGE_IJAZAH },
     ]);
   });
 

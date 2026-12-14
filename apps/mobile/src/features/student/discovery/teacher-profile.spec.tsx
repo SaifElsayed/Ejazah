@@ -73,6 +73,15 @@ const ijazahTrack = {
   sessionDurationMinutes: 60,
   price_piasters: 216_000,
   perSession_piasters: 18_000,
+  // 003:T135: the approved ijazah it names, by its riwaya of the list.
+  ijazah: {
+    credentialId: '0193a6f0-0000-7000-8000-0000000000e1',
+    riwaya: {
+      id: '01a1231c-0000-7000-8000-000000000210',
+      nameAr: 'حفص عن عاصم',
+      nameEn: 'Hafs from Asim',
+    },
+  },
 } as const;
 /** A price with piasters: 1,000.50 pounds over three sessions, 333.50 each. */
 const withPiasters = {
@@ -114,6 +123,22 @@ const said = (direction: Direction, key: MessageKey, values?: MessageValues) =>
   translate(direction === 'rtl' ? 'ar' : 'en', key, values);
 const ar = (key: MessageKey, values?: MessageValues) => translate('ar', key, values);
 const localeOf = (direction: Direction) => (direction === 'rtl' ? 'ar' : 'en');
+/**
+ * 003:T135 (FR-358 as amended; rule d): a package is named by its track, «إجازة برواية …» on the
+ * ijazah track when it names an ijazah of the list; never by its subject.
+ */
+const packageName = (
+  direction: Direction,
+  item: { readonly track: string; readonly ijazah?: { readonly riwaya?: typeof QURAN } },
+) =>
+  item.ijazah?.riwaya !== undefined
+    ? said(direction, 'common.format.ijazahIn', { riwaya: named(direction, item.ijazah.riwaya) })
+    : said(
+        direction,
+        item.track === 'recitation'
+          ? 'student.discovery.tabs.recitation'
+          : 'student.discovery.tabs.ijazahTrack',
+      );
 const named = (direction: Direction, subject: typeof QURAN) =>
   direction === 'rtl' ? subject.nameAr : subject.nameEn;
 const pounds = (direction: Direction, amount: number) =>
@@ -180,7 +205,7 @@ describe('TeacherProfile', () => {
         expect(
           screen.getByText(
             said(direction, 'common.format.packageShort', {
-              subject: named(direction, item.subject),
+              subject: packageName(direction, item),
               count: item.sessionCount,
             }),
           ),
@@ -224,24 +249,21 @@ describe('TeacherProfile', () => {
   it.each([
     ['recitation', recitation],
     ['ijazah_track', ijazahTrack],
-  ] as const)(
-    'writes no remedy line under a package of the %s track',
-    async (_track, item) => {
-      mockApi.api.discovery.teacher.query.mockResolvedValue({ ...full, packages: [item] });
-      await inBothDirections(profile, async (_rendered, direction) => {
-        expect(
-          await screen.findByText(
-            said(direction, 'student.teacherProfile.minutesPerSession', {
-              minutes: item.sessionDurationMinutes,
-            }),
-          ),
-        ).toBeTruthy();
-        expect(screen.queryByText(/تعويضية|make-up|استرداد|refund/)).toBeNull();
-        // No promise of an ijazah on completion (FR-IJAZAH-1; the owner's decision of 2026-11-02).
-        expect(screen.queryByText(/الإجازة بعد الإتمام|ijazah after completion/)).toBeNull();
-      });
-    },
-  );
+  ] as const)('writes no remedy line under a package of the %s track', async (_track, item) => {
+    mockApi.api.discovery.teacher.query.mockResolvedValue({ ...full, packages: [item] });
+    await inBothDirections(profile, async (_rendered, direction) => {
+      expect(
+        await screen.findByText(
+          said(direction, 'student.teacherProfile.minutesPerSession', {
+            minutes: item.sessionDurationMinutes,
+          }),
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByText(/تعويضية|make-up|استرداد|refund/)).toBeNull();
+      // No promise of an ijazah on completion (FR-IJAZAH-1; the owner's decision of 2026-11-02).
+      expect(screen.queryByText(/الإجازة بعد الإتمام|ijazah after completion/)).toBeNull();
+    });
+  });
 
   it('draws the prices sent in piasters in pounds, whole pounds bare and piasters to two places', async () => {
     mockApi.api.discovery.teacher.query.mockResolvedValue({
@@ -269,13 +291,14 @@ describe('TeacherProfile', () => {
   it('shows no riwaya, tariq or chain, even were the answer to carry one (FR-336)', async () => {
     mockApi.api.discovery.teacher.query.mockResolvedValue({
       ...full,
-      riwaya: 'حفص عن عاصم',
+      // 003:T135 (rule d): a riwaya the packages do not name, the ijazah-track package now naming حفص.
+      riwaya: 'ورش عن نافع',
       tariq: 'من طريق الشاطبية',
       chain: ['رسول الله ﷺ', 'الشيخ أحمد المصري'],
     });
     await inBothDirections(profile, async (_rendered, direction) => {
       expect(await screen.findByText(full.displayName)).toBeTruthy();
-      expect(screen.queryByText(/حفص عن عاصم|الشاطبية|رسول الله/)).toBeNull();
+      expect(screen.queryByText(/ورش عن نافع|الشاطبية|رسول الله/)).toBeNull();
       expect(screen.queryByText(/السند|Chain of transmission/)).toBeNull();
       expect(
         screen.queryByText(said(direction, 'student.teacherProfile.showFullChain')),
@@ -359,7 +382,7 @@ describe('TeacherProfile', () => {
     const chooseSlot = (direction: Direction, item: typeof recitation | typeof ijazahTrack) =>
       said(direction, 'student.teacherProfile.chooseSlot', {
         package: said(direction, 'common.format.packageShort', {
-          subject: named(direction, item.subject),
+          subject: packageName(direction, item),
           count: item.sessionCount,
         }),
       });
@@ -380,7 +403,7 @@ describe('TeacherProfile', () => {
         await fireEvent.press(
           screen.getByText(
             said(direction, 'common.format.packageShort', {
-              subject: named(direction, TAJWEED),
+              subject: packageName(direction, ijazahTrack),
               count: ijazahTrack.sessionCount,
             }),
           ),
@@ -398,7 +421,9 @@ describe('TeacherProfile', () => {
       await renderIn('rtl', profile());
       expect(await screen.findByText(full.displayName)).toBeTruthy();
       await fireEvent.press(
-        screen.getByText(ar('common.format.packageShort', { subject: TAJWEED.nameAr, count: 12 })),
+        screen.getByText(
+          ar('common.format.packageShort', { subject: packageName('rtl', ijazahTrack), count: 12 }),
+        ),
       );
       await fireEvent.press(screen.getByRole('button', { name: chooseSlot('rtl', ijazahTrack) }));
       expect(await screen.findByText(ar('student.booking.noSlots.title'))).toBeTruthy();

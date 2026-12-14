@@ -35,6 +35,7 @@ import { BookingSheet } from '../../booking';
 import { BackBar, StackScreen } from '../../../shared/screen';
 import { NotLoaded, OfflineNotice } from '../../../shared/states';
 import { ProfilePackage } from '../components/ProfilePackage';
+import { usePackageName } from '../riwaya';
 import { isTeacherId, isUnknownTeacher, useDiscoveryTeacher } from '../teacher-api';
 
 export function TeacherProfile() {
@@ -98,6 +99,7 @@ function ChooseSlot({
 }) {
   const t = useT();
   const nameOf = useSubjectName();
+  const packageNameOf = usePackageName();
   return (
     <ActionBar>
       <Button
@@ -106,7 +108,7 @@ function ChooseSlot({
             ? t('programme.student.profile.chooseSlot', { subject: nameOf(item.subject) })
             : t('student.teacherProfile.chooseSlot', {
                 package: t('common.format.packageShort', {
-                  subject: nameOf(item.subject),
+                  subject: packageNameOf(item),
                   count: item.sessionCount,
                 }),
               })
