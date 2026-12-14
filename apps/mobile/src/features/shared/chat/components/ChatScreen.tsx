@@ -10,8 +10,8 @@
 // all the same (`CHAT_CLOSED`, R-MOBILE-13). What is shown and sent is the hooks' (`api.ts`);
 // this file renders.
 //
-// 005:T021 (FR-611, FR-614): once the role's screen has read the counterparty, the header's
-// «إبلاغ» opens the report and flag sheet on them, from this chat (its enrollment).
+// 005:T021 (FR-611, FR-614): once the role's screen has read the counterparty, «إبلاغ» opens the
+// report and flag sheet on them, from this chat (its enrollment).
 //
 // R2 T211 (the chat frames, the look only): once ended, the read-only words as an info line in the
 // composer's place (no lock); with sending files off, the line «إرسال الملفات متوقف حاليًا، ويمكنك
@@ -23,7 +23,7 @@
 // the primary form, named «إرسال», idle while the field is empty and while a text is on its way.
 //
 // R3 T094 (SRS DEC-137, FR-SESS-22; FR-518): while the chat is open and a new block can be made
-// (`blockEnabled`), «حظر» beside «إبلاغ», which asks first in a sheet naming the counterparty. While
+// (`blockEnabled`), «حظر», which asks first in a sheet naming the counterparty. While
 // the person's own block stands, their line «حظرت هذه المحادثة، فلا تصلك رسائل منها.» and «إلغاء
 // الحظر» in place of the composer; while the other's stands, only the neutral line «لا يمكن إرسال رسائل
 // في هذه المحادثة الآن.», never a word of the block. The server refuses a message all the same.
@@ -31,10 +31,22 @@
 // 004:T093 (Q-C3 (b), the owner's answer of 2026-12-14): the thread is also drawn outside its screen,
 // in the room's sheet over the video (`ChatPanel`): the same thread, held by the sheet in place of
 // the screen's header and frame. The chat's own screen is unchanged.
+//
+// R3 T094, the owner's point 3 (2026-12-14): «حظر» and «إبلاغ» are not header buttons. The header's
+// vertical three dots, «خيارات المحادثة», open the design system's `Menu` under them (as the room's
+// «⋯» does, `RoomTopBar`) offering «حظر» then «إبلاغ», each opening its flow as before; with
+// `chat_block_enabled` off only «إبلاغ», and with nothing to offer no dots. The room's sheet draws
+// the same dots at the thread's head, with «حظر» alone: the room's own «⋯» carries its report.
 import type { ChatMessage, EnrollmentStatus } from '@ijazah/contracts';
 import { router } from 'expo-router';
-import { type ReactNode, useState } from 'react';
-import { FlatList, KeyboardAvoidingView, View } from 'react-native';
+import { type ReactNode, useRef, useState } from 'react';
+import {
+  FlatList,
+  KeyboardAvoidingView,
+  useWindowDimensions,
+  View,
+  type ViewInstance,
+} from 'react-native';
 
 import {
   Banner,
@@ -45,6 +57,8 @@ import {
   Icon,
   IconButton,
   Input,
+  Menu,
+  type MenuProps,
   NavHeader,
   Sheet,
   Spinner,
@@ -54,9 +68,10 @@ import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
+import { useDirection } from '../../../../lib/direction';
 import type { ErrorMessage } from '../../../../lib/error-message';
 import { useFormatters } from '../../../../lib/formatters';
-import { ReportEntry, type ReportTarget } from '../../reports';
+import { ReportSheet, type ReportTarget } from '../../reports';
 import { StackScreen } from '../../screen';
 import { LoadError, NotLoaded } from '../../states';
 import {
@@ -98,22 +113,30 @@ export function ChatScreen({
   const { color } = useTheme();
   const me = useMe();
   const zone = me.data?.timezone;
-  // R3 T094: the thread hands in «حظر», drawn beside «إبلاغ».
-  const headerWith = (blockEntry?: ReactNode) => {
-    const entries = [
-      ...(blockEntry === undefined ? [] : [blockEntry]),
-      ...(report === undefined ? [] : [<ReportEntry key="report" target={report} />]),
+  const [reporting, setReporting] = useState(false);
+  // R3 T094 (the owner's point 3): the thread hands in «حظر»; the menu offers it, then «إبلاغ».
+  const headerWith = (blockOption?: ChatOption) => {
+    const options: ChatOption[] = [
+      ...(blockOption === undefined ? [] : [blockOption]),
+      ...(report === undefined
+        ? []
+        : [{ label: t('common.a11y.report'), onPress: () => setReporting(true) }]),
     ];
     return (
       <NavHeader
         title={t('chat.thread.title')}
         {...(counterpart === undefined ? {} : { subtitle: counterpart })}
         back={{ kind: 'back', onPress: () => router.back() }}
-        {...(entries.length === 0
+        {...(options.length === 0
           ? {}
           : {
               trailing: (
-                <View style={{ flexDirection: 'row', alignItems: 'center' }}>{entries}</View>
+                <>
+                  <ChatOptions options={options} />
+                  {report === undefined || !reporting ? null : (
+                    <ReportSheet target={report} onClose={() => setReporting(false)} />
+                  )}
+                </>
               ),
             })}
       />
@@ -141,15 +164,15 @@ export function ChatScreen({
       counterpart={counterpart ?? ''}
       zone={zone}
       panel={false}
-      frame={(blockEntry, content, loaded) =>
+      frame={(blockOption, content, loaded) =>
         loaded ? (
           // T114's frame (features/shared/screen): padding on Android too, under edge-to-edge.
           <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: color.bg }}>
-            {headerWith(blockEntry)}
+            {headerWith(blockOption)}
             {content}
           </KeyboardAvoidingView>
         ) : (
-          <StackScreen header={headerWith(blockEntry)}>{content}</StackScreen>
+          <StackScreen header={headerWith(blockOption)}>{content}</StackScreen>
         )
       }
     />
@@ -167,9 +190,9 @@ export interface ChatPanelProps {
 /**
  * 004:T093 (Q-C3 (b), the owner's answer of 2026-12-14): the thread alone, for a sheet over the room's
  * video. The same thread as the screen's: its messages, its composer, and a block's lines as R3 T094
- * draws them (the blocker's line and «إلغاء الحظر», the other side's neutral line); «حظر» at its
- * head while a block can be made. No header and no back: the sheet holding it has its title and
- * its close.
+ * draws them (the blocker's line and «إلغاء الحظر», the other side's neutral line); while a block can
+ * be made, the three dots at its head offering «حظر» (the owner's point 3). No header and no back:
+ * the sheet holding it has its title and its close.
  */
 export function ChatPanel({ enrollmentId, counterpart, writable }: ChatPanelProps) {
   const me = useMe();
@@ -184,15 +207,55 @@ export function ChatPanel({ enrollmentId, counterpart, writable }: ChatPanelProp
       counterpart={counterpart}
       zone={zone}
       panel
-      frame={(blockEntry, content) => (
+      frame={(blockOption, content) => (
         <View style={{ flexShrink: 1, gap: tokens.space['2'] }}>
-          {blockEntry === undefined ? null : (
-            <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}>{blockEntry}</View>
+          {blockOption === undefined ? null : (
+            <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}>
+              <ChatOptions options={[blockOption]} />
+            </View>
           )}
           {content}
         </View>
       )}
     />
+  );
+}
+
+type ChatOption = MenuProps['items'][number];
+
+/**
+ * R3 T094, the owner's point 3 (2026-12-14): the vertical three dots «خيارات المحادثة» and the menu
+ * they open under them, as the room's «⋯» opens its own (`RoomTopBar`): an item closes the menu
+ * after its action, a touch outside or the back closes it.
+ */
+function ChatOptions({ options }: { readonly options: readonly ChatOption[] }) {
+  const t = useT();
+  const { isRTL } = useDirection();
+  const window = useWindowDimensions();
+  const dots = useRef<ViewInstance>(null);
+  const [menuAt, setMenuAt] = useState<{ top: number; end: number } | null>(null);
+  const open = () => {
+    setMenuAt({ top: 0, end: 0 });
+    dots.current?.measureInWindow((x, y, width, height) =>
+      setMenuAt({ top: y + height, end: isRTL ? x : window.width - x - width }),
+    );
+  };
+  return (
+    <>
+      <View ref={dots} collapsable={false}>
+        <IconButton
+          icon={{ name: 'ellipsis-vertical' }}
+          accessibilityLabel={t('chat.a11y.options')}
+          onPress={open}
+        />
+      </View>
+      <Menu
+        open={menuAt !== null}
+        onClose={() => setMenuAt(null)}
+        anchor={menuAt ?? { top: 0, end: 0 }}
+        items={options}
+      />
+    </>
   );
 }
 
@@ -205,7 +268,11 @@ function ChatThread({
   zone,
 }: {
   /** What holds the thread: the screen's header and frame, or the room's sheet (`ChatPanel`). */
-  readonly frame: (blockEntry: ReactNode, content: ReactNode, loaded: boolean) => ReactNode;
+  readonly frame: (
+    blockOption: ChatOption | undefined,
+    content: ReactNode,
+    loaded: boolean,
+  ) => ReactNode;
   /** Drawn in a sheet, which pads its own sides and sizes itself to what it holds. */
   readonly panel: boolean;
   readonly enrollmentId: string;
@@ -221,18 +288,13 @@ function ChatThread({
   const block = async () => {
     if (await blocker.block()) setConfirming(false);
   };
-  const blockEntry =
-    writable && pages.loaded && pages.blockEnabled ? (
-      <IconButton
-        key="block"
-        icon={{ name: 'user-x' }}
-        accessibilityLabel={t('chat.block.action')}
-        onPress={() => setConfirming(true)}
-      />
-    ) : undefined;
+  const blockOption: ChatOption | undefined =
+    writable && pages.loaded && pages.blockEnabled
+      ? { label: t('chat.block.action'), onPress: () => setConfirming(true) }
+      : undefined;
   if (!pages.loaded) {
     return frame(
-      blockEntry,
+      blockOption,
       <NotLoaded failed={pages.failed} error={pages.error} onRetry={pages.retry} />,
       false,
     );
@@ -240,7 +302,7 @@ function ChatThread({
   const fill = panel ? { flexShrink: 1 } : { flex: 1 };
   const gutter = panel ? 0 : tokens.layout.gutter;
   return frame(
-    blockEntry,
+    blockOption,
     <>
       {pages.messages.length === 0 ? (
         <View style={{ ...fill, justifyContent: 'center' }}>

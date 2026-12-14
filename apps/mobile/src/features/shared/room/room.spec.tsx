@@ -1616,7 +1616,8 @@ describe('RoomScreen: the new look (004:T093, FR-517)', () => {
   // Q-C3 (b) (the owner, 2026-12-14): the chat's thread (lane E's, exported from `ChatScreen.tsx`) in
   // a sheet over the room: the room stays mounted and joined beneath it, no route is pushed, and
   // closing the sheet leaves the room as it was. The thread is the chat's own: its messages, its
-  // composer, and a block's lines as lane E drew them (R3 T094, FR-518).
+  // composer, and a block's lines as lane E drew them (R3 T094, FR-518); «حظر» under the thread's
+  // three dots «خيارات المحادثة», as on the chat's screen (R3 T094, the owner's point 3, 2026-12-14).
   describe('the chat in a sheet over the room (Q-C3 (b))', () => {
     const MESSAGE = 'نبدأ التسميع من الآية 12.';
     const chatList = jest.fn<(input: unknown) => Promise<unknown>>();
@@ -1657,8 +1658,23 @@ describe('RoomScreen: the new look (004:T093, FR-517)', () => {
         expect(screen.getByText(said(direction, 'chat.thread.title'))).toBeTruthy();
         expect(screen.getByLabelText(said(direction, 'chat.message'))).toBeTruthy();
         expect(
-          screen.getByRole('button', { name: said(direction, 'chat.block.action') }),
+          screen.queryByRole('button', { name: said(direction, 'chat.block.action') }),
+        ).toBeNull();
+        await fireEvent.press(
+          screen.getByRole('button', { name: said(direction, 'chat.a11y.options') }),
+        );
+        expect(
+          screen.getAllByRole('menuitem').map((item) => item.props.accessibilityLabel as string),
+        ).toEqual([said(direction, 'chat.block.action')]);
+        await fireEvent.press(
+          screen.getByRole('menuitem', { name: said(direction, 'chat.block.action') }),
+        );
+        expect(
+          await screen.findByText(
+            said(direction, 'chat.block.confirmTitle', { name: 'يوسف أحمد' }),
+          ),
         ).toBeTruthy();
+        await fireEvent.press(screen.getByText(said(direction, 'common.action.cancel')));
         // The room is still there beneath the sheet, joined; nothing navigated.
         expect(screen.getByText(waiting(direction))).toBeTruthy();
         expect(mockPush).not.toHaveBeenCalled();
@@ -1682,6 +1698,9 @@ describe('RoomScreen: the new look (004:T093, FR-517)', () => {
         expect(screen.queryByLabelText(said(direction, 'chat.message'))).toBeNull();
         expect(
           screen.queryByRole('button', { name: said(direction, 'chat.block.action') }),
+        ).toBeNull();
+        expect(
+          screen.queryByRole('button', { name: said(direction, 'chat.a11y.options') }),
         ).toBeNull();
         expect(screen.queryByText(said(direction, 'chat.block.byMe'))).toBeNull();
         expect(mockPush).not.toHaveBeenCalled();

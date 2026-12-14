@@ -271,6 +271,7 @@
   "chat": {
     "a11y": {
       "attach": "Attach a PDF file or a document",
+      "options": "Chat options",
       "send": "Send"
     },
     "block": {
