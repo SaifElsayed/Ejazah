@@ -244,6 +244,7 @@ async function offer(slots = 1, sessions = 4) {
   const teacherId = await person();
   await database.teacherProfile.create({
     data: {
+      chosenTracks: ['recitation', 'ijazah_track'],
       userId: teacherId,
       bio: 'Probe',
       qualificationSummary: 'Probe',

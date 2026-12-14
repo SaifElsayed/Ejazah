@@ -94,6 +94,7 @@ export class SpecRows {
   ): Promise<void> {
     await this.#database.teacherProfile.create({
       data: {
+        chosenTracks: ['recitation', 'ijazah_track'],
         userId,
         bio: '',
         qualificationSummary: '',

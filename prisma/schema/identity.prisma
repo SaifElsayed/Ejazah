@@ -266,7 +266,7 @@ model TeacherProfile {
   approvedShownAt             DateTime?                 @map("approved_shown_at") @db.Timestamptz(6)
   // 002:T209 (Q-A2 (a)): the tracks the applicant chose, one or both, each once (a check in the
   // migration); مسار الإجازة shows only with an approved ijazah, decided at the read.
-  chosenTracks                PackageTrack[]            @default([recitation, ijazah_track]) @map("chosen_tracks")
+  chosenTracks                PackageTrack[]            @default([]) @map("chosen_tracks")
   // SHA-256 lookup hash of the recipient reference beside the encrypted column; routes recipient
   // events (FR-109, R-114). Unique where present among the profiles not kept (rule 27 as widened by
   // T069, Q-E (a)): a partial unique `WHERE kept_at IS NULL`, which the schema language cannot say,

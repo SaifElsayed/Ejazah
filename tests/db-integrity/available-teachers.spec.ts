@@ -91,6 +91,7 @@ async function teacher(
   });
   await tx.teacherProfile.create({
     data: {
+      chosenTracks: ['recitation', 'ijazah_track'],
       userId: id,
       bio: 'Probe',
       qualificationSummary: 'Probe',

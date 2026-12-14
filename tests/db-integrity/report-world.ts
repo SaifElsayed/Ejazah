@@ -84,6 +84,7 @@ export function worldOn(tx: Transaction) {
     const teacherId = await person(gender);
     await tx.teacherProfile.create({
       data: {
+        chosenTracks: ['recitation', 'ijazah_track'],
         userId: teacherId,
         bio: 'Probe',
         qualificationSummary: 'Probe',

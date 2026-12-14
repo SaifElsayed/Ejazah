@@ -131,6 +131,7 @@ async function teacherWithSubject(tx: Transaction, gender: Gender) {
   });
   await tx.teacherProfile.create({
     data: {
+      chosenTracks: ['recitation', 'ijazah_track'],
       userId: id,
       bio: '',
       qualificationSummary: '',

@@ -128,6 +128,7 @@ async function teacher(tx: Transaction, values: TeacherValues): Promise<string> 
   });
   await tx.teacherProfile.create({
     data: {
+      chosenTracks: ['recitation', 'ijazah_track'],
       userId: id,
       bio: 'نبذة الملف\nسطرها الثاني',
       qualificationSummary: 'إجازة برواية حفص',

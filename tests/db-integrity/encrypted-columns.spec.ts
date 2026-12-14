@@ -98,6 +98,7 @@ async function plant(tx: Transaction): Promise<Map<string, { id: string; value: 
   const payout = value('teacher_profiles.payout_account_ref_encrypted', profileId);
   const profile = await tx.teacherProfile.create({
     data: {
+      chosenTracks: ['recitation', 'ijazah_track'],
       id: profileId,
       userId: teacher.id,
       bio: 'Probe',
@@ -345,6 +346,7 @@ describe('the encrypted columns, through their owning modules (T155)', () => {
       const teacher = await newUser(tx);
       const unset = await tx.teacherProfile.create({
         data: {
+          chosenTracks: ['recitation', 'ijazah_track'],
           userId: teacher.id,
           bio: 'Probe',
           qualificationSummary: 'Probe',

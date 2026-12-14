@@ -2398,6 +2398,7 @@ class Seeder {
     this.#created.users.push(id);
     await this.#database.teacherProfile.create({
       data: {
+        chosenTracks: ['recitation', 'ijazah_track'],
         userId: id,
         bio: 'نبذة',
         qualificationSummary: 'إجازة',

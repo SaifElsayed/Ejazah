@@ -197,6 +197,12 @@ export async function insertStatement(
     columns.push(column);
     placeholders.push('0');
   }
+  // PR #174 r1 A1 (002:T209): `chosen_tracks` defaults to none, which its check refuses, so a
+  // probe's teacher profile names its tracks: both, as the application of a teacher of both writes.
+  if (table === 'teacher_profiles' && !('chosen_tracks' in row)) {
+    columns.push('chosen_tracks');
+    placeholders.push(`'{recitation,ijazah_track}'`);
+  }
   const quoted = columns.map((column) => pg.escapeIdentifier(column)).join(', ');
   return {
     sql: `INSERT INTO ${pg.escapeIdentifier(table)} (${quoted}) VALUES (${placeholders.join(', ')}) RETURNING id`,

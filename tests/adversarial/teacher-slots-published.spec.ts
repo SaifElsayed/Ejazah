@@ -127,6 +127,7 @@ async function publishableTeacher(tx: Transaction, gender: Gender): Promise<stri
   });
   await tx.teacherProfile.create({
     data: {
+      chosenTracks: ['recitation', 'ijazah_track'],
       userId: id,
       bio: '',
       qualificationSummary: '',

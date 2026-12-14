@@ -115,6 +115,7 @@ async function world(tx: Transaction) {
     const id = await person(displayName);
     await tx.teacherProfile.create({
       data: {
+        chosenTracks: ['recitation', 'ijazah_track'],
         userId: id,
         bio: 'Probe',
         qualificationSummary: 'Probe',
