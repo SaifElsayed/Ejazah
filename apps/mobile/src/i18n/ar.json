@@ -2500,6 +2500,33 @@
       "today": "اليوم"
     },
     "today": {
+      "dateEmpty": "{date} · لا حلقات اليوم",
+        "done": {
+          "entry": "{name} · {time}",
+          "line": "تمت اليوم: {sessions}",
+          "separator": "، "
+        },
+        "greeting": "{gender, select, female {السلام عليكم يا معلمة {name}} other {السلام عليكم يا شيخ {name}}}",
+        "heroLine": "{student} · {track}",
+        "next": "حلقتك القادمة",
+        "required": {
+          "all": "عرض الكل ({count})",
+          "due": {
+            "answer": "رُدّ قبل {when}",
+            "write": "اكتب قبل {when}"
+          },
+          "kind": {
+            "answer_move": "الرد على طلب نقل حلقة",
+            "answer_time_change": "الرد على طلب تغيير الموعد الأسبوعي",
+            "write_offer": "اكتب العرض بعد التقييم"
+          },
+          "package": "{student} · {track}",
+          "session": "{student} · حلقة {date}",
+          "title": "مطلوب منك"
+        },
+        "rest": "بقية اليوم",
+        "rowLine": "{track} · {minutes} د",
+        "upcoming": "مواعيدك القادمة",
       "a11y": {
         "agenda": "حلقات اليوم",
         "nextDay": "اليوم التالي",

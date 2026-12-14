@@ -18,7 +18,12 @@ import type { ReactElement } from 'react';
 import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, translate } from '../../../i18n';
 import type { Direction } from '../../../lib/direction';
-import { formatCalendarDate, formatWallClock, formatWeekday } from '../../../lib/formatters';
+import {
+  formatCalendarDate,
+  formatCalendarWeekdayDate,
+  formatWallClock,
+  formatWeekday,
+} from '../../../lib/formatters';
 import { apiError, fakeApi } from '../../shared/__tests__/api-double';
 import { TeacherHomeEmpty } from '../home/screens/TeacherHomeEmpty';
 import { Availability } from './index';
@@ -536,7 +541,12 @@ describe("Home's empty day", () => {
   it('draws no warning once the minimum is kept', async () => {
     kept([WED20, SUN18]);
     await renderIn('rtl', withQueries(() => <TeacherHomeEmpty day={today} />)());
-    expect(await screen.findByText(ar('teacher.today.empty.title'))).toBeTruthy();
+    // 003:T139 (rule d): the empty day's line under the greeting.
+    expect(
+      await screen.findByText(
+        ar('teacher.today.dateEmpty', { date: formatCalendarWeekdayDate('2026-11-30', 'ar') }),
+      ),
+    ).toBeTruthy();
     await waitFor(() =>
       expect(mockApi.api.teacher.makeupTimes.list.query).toHaveBeenCalledTimes(1),
     );

@@ -2500,6 +2500,33 @@
       "today": "Today"
     },
     "today": {
+      "dateEmpty": "{date} · No sessions today",
+        "done": {
+          "entry": "{name} · {time}",
+          "line": "Done today: {sessions}",
+          "separator": ", "
+        },
+        "greeting": "{gender, select, female {Peace be upon you, teacher {name}} other {Peace be upon you, Sheikh {name}}}",
+        "heroLine": "{student} · {track}",
+        "next": "Your next session",
+        "required": {
+          "all": "See all ({count})",
+          "due": {
+            "answer": "Answer by {when}",
+            "write": "Write by {when}"
+          },
+          "kind": {
+            "answer_move": "Answer the request to move a session",
+            "answer_time_change": "Answer the request to change the weekly time",
+            "write_offer": "Write the offer after the assessment"
+          },
+          "package": "{student} · {track}",
+          "session": "{student} · the session of {date}",
+          "title": "Needs you"
+        },
+        "rest": "Rest of the day",
+        "rowLine": "{track} · {minutes} min",
+        "upcoming": "Your upcoming sessions",
       "a11y": {
         "agenda": "Today's sessions",
         "nextDay": "Next day",

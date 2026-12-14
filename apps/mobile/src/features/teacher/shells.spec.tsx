@@ -31,19 +31,19 @@ const said = (direction: 'rtl' | 'ltr', key: Parameters<typeof translate>[1]) =>
   translate(direction === 'rtl' ? 'ar' : 'en', key);
 
 describe('TeacherHomeEmpty', () => {
-  it('says the day has no session and leads to the availability', async () => {
-    mockNavigate.mockReset();
+  // 003:T139 (rule d): «مواعيدي المتاحة» left the home (the tab is below), and so did its title.
+  it('says the day has no session, with no availability button', async () => {
     await inBothDirections(
       () => <TeacherHomeEmpty />,
-      async (_rendered, direction) => {
-        expect(screen.getByText(said(direction, 'teacher.today.title'))).toBeTruthy();
+      (_rendered, direction) => {
         expect(screen.getByText(said(direction, 'teacher.today.empty.title'))).toBeTruthy();
-        await fireEvent.press(
-          screen.getByRole('button', { name: said(direction, 'teacher.today.empty.availability') }),
-        );
+        expect(
+          screen.queryByRole('button', {
+            name: said(direction, 'teacher.today.empty.availability'),
+          }),
+        ).toBeNull();
       },
     );
-    expect(mockNavigate).toHaveBeenCalledWith('/(teacher)/(tabs)/availability');
   });
 
   it('draws the notice it is given above the empty day (the identity request, T074)', async () => {
