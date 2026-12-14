@@ -411,6 +411,58 @@ describe('TeacherProfile', () => {
       });
     });
 
+    // The owner, 2026-12-14 (after the pause, point 1): the fold opens its lines when pressed.
+    it('opens every folded line, the middle among them, once «عرض {n} جيلًا آخر» is pressed', async () => {
+      mockApi.api.discovery.teacher.query.mockResolvedValue({
+        ...full,
+        ijazahs: [{ ...hafsIjazah, chain: chainOf(24) }],
+      });
+      await inBothDirections(profile, async (_rendered, direction) => {
+        expect(await screen.findByText(full.displayName)).toBeTruthy();
+        await fireEvent.press(openRow(direction));
+        // 25 lines with the teacher's: the first 6, 15 folded (generations 7 to 21), the last 4.
+        const folded = Array.from({ length: 15 }, (_, index) => `جيل ${String(index + 7)}`);
+        for (const hidden of folded) expect(screen.queryByText(hidden)).toBeNull();
+        await fireEvent.press(
+          screen.getByRole('button', {
+            name: said(direction, 'teacher.credentials.chainShowMore', { count: 15 }),
+          }),
+        );
+        expect(screen.getByText('جيل 14')).toBeTruthy();
+        for (const shown of folded) expect(screen.getByText(shown)).toBeTruthy();
+        expect(
+          screen.queryByText(said(direction, 'teacher.credentials.chainShowMore', { count: 15 })),
+        ).toBeNull();
+      });
+    });
+
+    // The owner, 2026-12-14 (after the pause, point 1): the student's chain is the chain alone, in
+    // the third person; the lines addressed to the teacher are the request's (ijazah-request.spec).
+    it('carries no line addressed to the teacher: no «أنت · …», no recipient, no correction line', async () => {
+      mockApi.api.discovery.teacher.query.mockResolvedValue({ ...full, ijazahs: [hafsIjazah] });
+      await inBothDirections(profile, async (_rendered, direction) => {
+        expect(await screen.findByText(full.displayName)).toBeTruthy();
+        await fireEvent.press(openRow(direction));
+        await fireEvent.press(
+          screen.getByRole('button', {
+            name: said(direction, 'teacher.credentials.chainShowMore', { count: 3 }),
+          }),
+        );
+        expect(screen.getByText('جيل 8')).toBeTruthy();
+        for (const teacherOnly of [
+          said(direction, 'teacher.ijazahRequest.chainHolderNote'),
+          said(direction, 'teacher.ijazahRequest.chainRecipientNote', { gender: 'male' }),
+          said(direction, 'teacher.ijazahRequest.chainRecipientNote', { gender: 'female' }),
+          said(direction, 'teacher.ijazahRequest.chainCorrection'),
+        ])
+          expect(screen.queryByText(teacherOnly)).toBeNull();
+        // No second-person line at all: «أنت»، «اسمك»، «فراسل» (or "You", "your" in English).
+        expect(
+          screen.queryByText(direction === 'rtl' ? /أنت|اسمك|فراسل/u : /\byou\b|\byour\b/iu),
+        ).toBeNull();
+      });
+    });
+
     it('folds nothing in a short chain', async () => {
       mockApi.api.discovery.teacher.query.mockResolvedValue({
         ...full,

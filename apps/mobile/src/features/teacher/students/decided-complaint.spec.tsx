@@ -127,8 +127,12 @@ describe('the teacher’s enrollment screen: the decided complaint of his absenc
       expect(screen.queryByText(said(direction, 'teacher.enrollment.complaint.ended'))).toBeNull();
     });
     expect(mockDecision).toHaveBeenCalledWith({ enrollmentId: ENROLLMENT_ID });
+    // E10 at the integration (2026-12-14): the complaint «بشأن» his absence, not «من» it.
     expect(said('rtl', 'teacher.enrollment.complaint.continued')).toBe(
-      'أغلقت الإدارة الشكوى المقدَّمة من غيابك، ويستمر الاشتراك',
+      'أغلقت الإدارة الشكوى المقدَّمة بشأن غيابك، ويستمر الاشتراك',
+    );
+    expect(said('ltr', 'teacher.enrollment.complaint.continued')).toBe(
+      'Administration closed the complaint about your absence, and the enrollment continues',
     );
   });
 
@@ -146,6 +150,13 @@ describe('the teacher’s enrollment screen: the decided complaint of his absenc
         screen.queryByText(said(direction, 'teacher.enrollment.complaint.continued')),
       ).toBeNull();
     });
+    // E10 at the integration (2026-12-14): the complaint «بشأن» his absence, not «من» it.
+    expect(said('rtl', 'teacher.enrollment.complaint.ended')).toBe(
+      'أنهت الإدارة الاشتراك بعد الشكوى المقدَّمة بشأن غيابك',
+    );
+    expect(said('ltr', 'teacher.enrollment.complaint.ended')).toBe(
+      'Administration ended the enrollment after the complaint about your absence',
+    );
   });
 
   it('says nothing of a complaint while none is decided', async () => {

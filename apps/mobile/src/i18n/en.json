@@ -2213,8 +2213,8 @@
       "chat": "Chat",
       "chatEnded": "The chat ended with the enrollment and its dispute window.",
       "complaint": {
-        "continued": "Administration closed the complaint of your absence, and the enrollment continues",
-        "ended": "Administration ended the enrollment after the complaint of your absence",
+        "continued": "Administration closed the complaint about your absence, and the enrollment continues",
+        "ended": "Administration ended the enrollment after the complaint about your absence",
         "note": "Administration's note: {note}"
       },
       "ijazah": {

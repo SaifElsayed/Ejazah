@@ -2,7 +2,7 @@
 // application's status) and the list of credentials keep their cached data under the offline banner
 // while there is no connection (the `MainOffline` pattern); a screen with nothing cached says there is
 // no connection instead of loading for ever; a failed read is the danger banner of `LoadError` with
-// its retry. A form (the subjects of the application) keeps its cached choices without the banner,
+// its retry. A form (the tracks of the application, 002:T209) keeps its choices without the banner,
 // since its states table draws no offline pattern.
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -15,11 +15,11 @@ import type { IconName } from '../../design/primitives/types';
 import { translate } from '../../i18n';
 import { ME_QUERY_KEY } from '../../lib/account';
 import { setSession } from '../../lib/session';
-import { SUBJECTS_QUERY_KEY } from '../../lib/subjects';
 import { apiError, fakeApi, tokens } from '../shared/__tests__/api-double';
 import { TeacherAccount } from './account';
 import { APPLICATION_QUERY_KEY } from './application/api';
 import { ApplicationStatus, ApplySubjects } from './application';
+import { clearApplication, updateApplication } from './application/draft';
 import { CREDENTIALS_QUERY_KEY, TeacherCredentials } from './credentials';
 import { Payout } from './payout';
 
@@ -137,12 +137,24 @@ describe('offline over cached data (T138)', () => {
     expect(screen.queryByText(ar('common.state.offline'))).toBeNull();
   });
 
+  // 002:T209 (rule d of lane A2's tracks step, `a5e4a937`): the form asks the tracks, held in the
+  // application's draft, so the choice it keeps is a chosen track, no longer a cached subject.
   it('keeps a form’s cached choices without the banner', async () => {
-    queries.setQueryData(SUBJECTS_QUERY_KEY, [QURAN]);
+    clearApplication();
+    updateApplication({ tracks: ['recitation'] });
     onlineManager.setOnline(false);
     await renderIn('rtl', within(<ApplySubjects />));
-    expect(await screen.findByText(QURAN.nameAr)).toBeTruthy();
+    const row = (key: Parameters<typeof ar>[0]) =>
+      screen.getByRole('checkbox', { name: new RegExp(ar(key)) });
+    expect(await screen.findByText(ar('teacher.application.tracks.recitation'))).toBeTruthy();
+    expect(row('teacher.application.tracks.recitation').props.accessibilityState).toEqual({
+      checked: true,
+    });
+    expect(row('teacher.application.tracks.ijazahTrack').props.accessibilityState).toEqual({
+      checked: false,
+    });
     expect(screen.queryByText(ar('common.state.offline'))).toBeNull();
+    clearApplication();
   });
 });
 
