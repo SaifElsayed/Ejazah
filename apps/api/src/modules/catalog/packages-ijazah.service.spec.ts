@@ -222,6 +222,20 @@ describe('an edit of a package that names an ijazah (003:T135)', () => {
     expect(memory.held(id).track).toBe('ijazah_track');
   });
 
+  // 003:T135 (the owner's Q-A4 (a), 2026-12-14): an ijazah-track package names an ijazah, which a
+  // recitation package has none of, so a recitation package never moves onto the ijazah track.
+  it('never turns a recitation package onto the ijazah track, with prices or without, writing nothing', async () => {
+    const memory = memoryWithIjazah();
+    const id = memory.plant(TEACHER, { ...oldStyle(null), track: 'recitation' });
+    const service = serviceOver(memory, settingsOf(0));
+    for (const edit of [{}, { prices: PRICES }]) {
+      expect(
+        await refusalOf(service.update(TEACHER, { packageId: id, track: 'ijazah_track', ...edit })),
+      ).toEqual({ code: 'VALIDATION_FAILED', details: [{ path: 'track', code: 'custom' }] });
+    }
+    expect(memory.held(id)).toMatchObject({ track: 'recitation', isProgramme: false });
+  });
+
   it('still turns a package naming none into a recitation one (the control)', async () => {
     const memory = memoryWithIjazah();
     const id = memory.plant(TEACHER, oldStyle(null));

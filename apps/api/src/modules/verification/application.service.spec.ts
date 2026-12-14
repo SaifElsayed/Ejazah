@@ -196,7 +196,10 @@ describe('submit (FR-150)', () => {
       },
       {
         ...input,
-        credentials: [input.credentials[0]!, { subjectId: quran.id, documentId: stores.upload(APPLICANT) }],
+        credentials: [
+          input.credentials[0]!,
+          { subjectId: quran.id, documentId: stores.upload(APPLICANT) },
+        ],
       },
       {
         ...input,
@@ -207,9 +210,9 @@ describe('submit (FR-150)', () => {
       },
     ];
     for (const change of cases) {
-      await expect(
-        service.submit(APPLICANT, { ...change, idempotencyKey: KEY }),
-      ).rejects.toEqual(refused('VALIDATION_FAILED'));
+      await expect(service.submit(APPLICANT, { ...change, idempotencyKey: KEY })).rejects.toEqual(
+        refused('VALIDATION_FAILED'),
+      );
     }
     expect(stores.writes).toEqual([]);
   });

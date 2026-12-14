@@ -132,9 +132,10 @@ describe('the package credential migration on a database that holds a package (0
   });
 
   it('refuses a credential on a recitation package', async () => {
-    await expect(
-      owner.query(programmePackage('recitation', CREDENTIAL_ID)),
-    ).rejects.toMatchObject({ code: '23514', constraint: 'packages_credential_track_check' });
+    await expect(owner.query(programmePackage('recitation', CREDENTIAL_ID))).rejects.toMatchObject({
+      code: '23514',
+      constraint: 'packages_credential_track_check',
+    });
   });
 
   it('indexes the link, as every foreign key (ERD §14)', async () => {

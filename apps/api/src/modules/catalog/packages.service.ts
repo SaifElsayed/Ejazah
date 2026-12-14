@@ -530,6 +530,9 @@ export class PackagesService {
       if (current === null) throw new DomainError('NOT_FOUND');
       // 003:T135: a package naming an ijazah stays on the ijazah track (`packages_credential_track_check`).
       if ((current.ijazah ?? null) !== null && input.track === 'recitation') shapeRefused('track');
+      // 003:T135 (the owner's Q-A4 (a), 2026-12-14): a recitation package never moves onto the
+      // ijazah track, which names an ijazah; a programme turn of 006:T028 included.
+      if (current.track === 'recitation' && input.track === 'ijazah_track') shapeRefused('track');
       const change = shapedChangeOf(current, input);
       // 006:T002 (DEC-110): read after the account's lock, which the switch's turn-on takes too;
       // 006:T004 reads it once for its own rules beside; 006:T028 the track the edit leaves.

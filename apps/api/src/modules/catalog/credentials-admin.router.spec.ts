@@ -12,7 +12,12 @@ import { describe, expect, it } from 'vitest';
 
 import { toErrorShape } from '../../surfaces/procedures.js';
 import { type CredentialsCaller, NOW, surfaceOver } from './credentials-admin.fixtures.js';
-import { ADMIN, MemoryReviewStore, TEACHER, UNLISTED_RIWAYA } from './credential-review.fixtures.js';
+import {
+  ADMIN,
+  MemoryReviewStore,
+  TEACHER,
+  UNLISTED_RIWAYA,
+} from './credential-review.fixtures.js';
 
 async function codeOf(call: Promise<unknown>): Promise<string> {
   const thrown: unknown = await call.then(

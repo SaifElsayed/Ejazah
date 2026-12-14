@@ -351,7 +351,11 @@ function pick(columns: typeof FIXED_COLUMNS | typeof PROGRAMME_COLUMNS) {
 // 003:T135 (ERD §4 row 106; Q5 (a), F2): the ijazah an ijazah-track package names.
 describe('a package naming an ijazah (003:T135)', () => {
   const CREDENTIAL = '0199d0a0-0000-7000-8000-0000000004c1';
-  const RIWAYA = { id: '01a1231c-0000-7000-8000-000000000210', nameAr: 'حفص عن عاصم', nameEn: 'Hafs from Asim' };
+  const RIWAYA = {
+    id: '01a1231c-0000-7000-8000-000000000210',
+    nameAr: 'حفص عن عاصم',
+    nameEn: 'Hafs from Asim',
+  };
   const NAMING = { ...PROGRAMME_COLUMNS, credential: { id: CREDENTIAL, listedRiwaya: RIWAYA } };
   const ROW = {
     teacherUserId: TEACHER,
@@ -380,7 +384,10 @@ describe('a package naming an ijazah (003:T135)', () => {
     });
     expect(calls[0]).toEqual([
       'credential.findFirst',
-      { where: { id: CREDENTIAL, teacherUserId: TEACHER, status: 'approved' }, select: { id: true } },
+      {
+        where: { id: CREDENTIAL, teacherUserId: TEACHER, status: 'approved' },
+        select: { id: true },
+      },
     ]);
     expect(calls[1]?.[0]).toBe('create');
     expect(calls[1]?.[1]).toMatchObject({ data: { credentialId: CREDENTIAL } });

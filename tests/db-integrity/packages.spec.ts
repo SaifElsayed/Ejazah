@@ -659,17 +659,11 @@ describe('update (T018, FR-312, FR-314, M3)', () => {
     expect(
       await codeOf(service().update(teacherId, { packageId, sessionDurationMinutes: 30 })),
     ).toBe('PACKAGE_FROZEN');
-    // 006:T034 (rule d): a turn of today's shape to the ijazah track without prices is refused
-    // `programme_switch_on` while that switch is on (the edit's rules, unchanged), so the freeze is
-    // shown with it off.
-    SWITCHES['programme_enabled'] = 0;
-    try {
-      expect(await codeOf(service().update(teacherId, { packageId, track: 'ijazah_track' }))).toBe(
-        'PACKAGE_FROZEN',
-      );
-    } finally {
-      SWITCHES['programme_enabled'] = 1;
-    }
+    // 003:T135 (rule d; the owner's Q-A4 (a), 2026-12-14): a recitation package never moves onto the
+    // ijazah track, enrolled or not, so the turn is refused before the freeze is read.
+    expect(await codeOf(service().update(teacherId, { packageId, track: 'ijazah_track' }))).toBe(
+      'VALIDATION_FAILED',
+    );
     await expect(
       service().update(teacherId, {
         packageId,

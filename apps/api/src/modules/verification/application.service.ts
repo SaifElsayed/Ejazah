@@ -252,7 +252,9 @@ export class ApplicationService {
     moving(await this.#stores.readApplication(tx, userId), from);
     const credentials = application.credentials ?? [];
     // Checked by `#checkApplication`: every ijazah names a riwaya.
-    const riwayaIds = credentials.flatMap(({ riwayaId }) => (riwayaId === undefined ? [] : [riwayaId]));
+    const riwayaIds = credentials.flatMap(({ riwayaId }) =>
+      riwayaId === undefined ? [] : [riwayaId],
+    );
     const listed = await this.#stores.listedRiwayatAmong(tx, riwayaIds);
     if (riwayaIds.some((riwayaId) => !listed.has(riwayaId))) {
       throw invalid('credentials', 'unknown');
