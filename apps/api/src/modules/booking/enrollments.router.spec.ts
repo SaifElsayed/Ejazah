@@ -160,6 +160,16 @@ const booking: BookingServices = {
       }
     );
   },
+  // 003:T137: the student's home; a field no schema names, as a careless service might add it.
+  home: async (...args) => {
+    calls.push(['home', ...args]);
+    return {
+      enrolled: true,
+      required: [],
+      upcoming: [{ ...item.next, enrollmentId: OWN, teacher: item.teacher, summary: item.summary }],
+      price_piasters: 100_000,
+    } as never;
+  },
   students: unreached('teacher.students.list'),
   student: unreached('teacher.students.get'),
   today: unreached('teacher.today'),
@@ -200,7 +210,50 @@ const refused = (code: string) =>
 const calls$ = {
   list: (caller: Caller) => caller.enrollments.list({ tab: 'active' }),
   get: (caller: Caller) => caller.enrollments.get({ enrollmentId: OWN }),
+  home: (caller: Caller) => caller.enrollments.home({}),
 };
+
+// 003:T137 (FR-390, FR-415, FR-416): the student's home is the student kind, over the session's own
+// account; the input names nothing, so another student's or a teacher's home cannot be asked for.
+describe("'enrollments.home' (003:T137)", () => {
+  it("refuses an anonymous caller UNAUTHENTICATED before the service: 'enrollments.home'", async () => {
+    await expect(calls$.home(callerAs(null))).rejects.toEqual(refused('UNAUTHENTICATED'));
+    expect(calls).toEqual([]);
+  });
+
+  it("refuses a teacher FORBIDDEN before the service: 'enrollments.home'", async () => {
+    await expect(calls$.home(callerAs(sessionOf('teacher')))).rejects.toEqual(refused('FORBIDDEN'));
+    expect(calls).toEqual([]);
+  });
+
+  it("refuses a suspended or a banned student ACCOUNT_RESTRICTED before the service: 'enrollments.home'", async () => {
+    for (const who of ['suspended student', 'banned student'] as const) {
+      await expect(calls$.home(callerAs(sessionOf(who))), who).rejects.toEqual(
+        refused('ACCOUNT_RESTRICTED'),
+      );
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it('refuses an input naming another student VALIDATION_FAILED before the service, in both directions', async () => {
+    for (const gender of ['female', 'male'] as const) {
+      const thrown: unknown = await callerAs(sessionOf('student', gender))
+        .enrollments.home({ studentUserId: OTHERS } as never)
+        .catch((error: unknown) => error);
+      expect(toErrorShape(thrown as Parameters<typeof toErrorShape>[0]).body.code).toBe(
+        'VALIDATION_FAILED',
+      );
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it('hands the service the session’s own account and strips a field the schema does not name', async () => {
+    const answer = await calls$.home(callerAs(sessionOf('student')));
+    expect(calls).toEqual([['home', CALLER]]);
+    expect(answer).not.toHaveProperty('price_piasters');
+    expect(answer.upcoming[0]?.enrollmentId).toBe(OWN);
+  });
+});
 
 describe("'enrollments.list' (T049)", () => {
   it("refuses an anonymous caller UNAUTHENTICATED before the service: 'enrollments.list'", async () => {

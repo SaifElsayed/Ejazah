@@ -94,6 +94,7 @@ import type {
   EnrollmentProgramme,
   EnrollmentsGetInput,
   EnrollmentsGetOutput,
+  EnrollmentsHomeOutput,
   EnrollmentsListInput,
   EnrollmentsListOutput,
   EnrollmentTerms,
@@ -126,6 +127,7 @@ import {
   openComplaintOf,
 } from '../moderation/index.js';
 import {
+  cancellationStore,
   type ClosingKind,
   closingOf,
   type DaySession,
@@ -136,6 +138,7 @@ import {
   pendingCancellationsAmong,
   postponementsAmong,
   remedyStatusesAmong,
+  remedyViewRowOf,
   restorableUntil,
   sessionConsumed,
   sessionProgress,
@@ -150,17 +153,23 @@ import {
   activeEnrollmentsOfTeacher,
   endedEnrollmentPage,
   endedStudentIdsOf,
+  type HomeProgrammeRow,
+  homeProgrammesAmong,
   type ListedEnrollmentRow,
   listedEnrollmentOf,
   type ListedProgrammeRow,
   type ListParty,
+  openTimeRequestsAmong,
+  type OpenTimeRequestRow,
   programmesAmong,
   teacherEnrollmentsAmong,
 } from './enrollment-lists.repository.js';
 import { PROGRAMME_PAY_REMINDER_HOURS_SETTING, payReminderFromOf } from './programmes.service.js';
 
 export type {
+  HomeProgrammeRow,
   ListedEnrollmentRow,
+  OpenTimeRequestRow,
   ListedProgrammeRow,
   ListParty,
 } from './enrollment-lists.repository.js';
@@ -172,6 +181,15 @@ export type {
 export const LIST_PAGE_SIZE_SETTING = 'discovery_page_size';
 
 const positiveWhole = z.int().positive();
+
+/**
+ * 003:T137, T139: the minutes a session's join period opens before its start, the setting
+ * `sessions.get`'s `join` reads (`sessions.service.ts`' `EARLY_JOIN_LEAD_SETTING`), so the homes
+ * draw «دخول الحلقة» when the pre-session screen offers it.
+ */
+export const EARLY_JOIN_LEAD_SETTING = 'early_join_lead_minutes';
+
+const wholeMinutes = z.int().nonnegative();
 
 /**
  * 005:T006 (the note under T006, Q4 (a)): each enrollment's latest ijazah request among
@@ -264,6 +282,33 @@ export interface EnrollmentListsStore {
     tx: Transaction,
     enrollmentIds: readonly string[],
   ): Promise<ReadonlyMap<string, EnrollmentProgramme>>;
+  /** 003:T137, T139 (FR-415): of `enrollmentIds`, each programme's state, deadlines and assessment. */
+  homeProgrammesOf(
+    tx: Transaction,
+    enrollmentIds: readonly string[],
+  ): Promise<ReadonlyMap<string, HomeProgrammeRow>>;
+  /** 003:T137, T139 (FR-415): the open weekly-time changes `sentBy` sent on `enrollmentIds`. */
+  openTimeRequestsOf(
+    tx: Transaction,
+    enrollmentIds: readonly string[],
+    sentBy: 'student' | 'teacher',
+  ): Promise<readonly OpenTimeRequestRow[]>;
+  /**
+   * 003:T137, T139 (FR-415): of `sessionIds` (each with a request pending), who asked to move it,
+   * through sessions' entry (`cancellationStore`).
+   */
+  pendingRequestsOf(
+    tx: Transaction,
+    sessionIds: readonly string[],
+  ): Promise<ReadonlyMap<string, { readonly requestedByUserId: string }>>;
+  /**
+   * 003:T137 (FR-415): of `sessionIds` (each with a remedy to pick), when the choice closes,
+   * through sessions' entry (`remedyViewRowOf`).
+   */
+  remedyDeadlinesOf(
+    tx: Transaction,
+    sessionIds: readonly string[],
+  ): Promise<ReadonlyMap<string, Date>>;
 }
 
 /** The entries `createEnrollmentListServices` joins over its own bindings and settings. */
@@ -299,6 +344,34 @@ export const enrollmentListsStore: Omit<EnrollmentListsStore, JoinedEntries> = {
     ),
   complaintOpenOf: async (tx, enrollmentId) => (await openComplaintOf(tx, enrollmentId)) !== null,
   casesAmong: compensationCasesAmong,
+  // 003:T137, T139 (FR-415): booking's own rows.
+  homeProgrammesOf: homeProgrammesAmong,
+  openTimeRequestsOf: openTimeRequestsAmong,
+  // 003:T137, T139: sessions' entry, once per session holding a pending request (a few at most:
+  // one pending per session, rule 45, on the caller's own enrollments), read concurrently.
+  pendingRequestsOf: async (tx, sessionIds) => {
+    const found = await Promise.all(
+      sessionIds.map(async (sessionId) => {
+        const requestId = await cancellationStore.pendingRequestOf(tx, sessionId);
+        const request =
+          requestId === null ? null : await cancellationStore.requestById(tx, requestId);
+        return request === null
+          ? []
+          : [[sessionId, { requestedByUserId: request.requestedByUserId }] as const];
+      }),
+    );
+    return new Map(found.flat());
+  },
+  // 003:T137: sessions' entry, once per session whose remedy waits on the student's pick.
+  remedyDeadlinesOf: async (tx, sessionIds) => {
+    const found = await Promise.all(
+      sessionIds.map(async (sessionId) => {
+        const remedy = await remedyViewRowOf(tx, sessionId);
+        return remedy === null ? [] : [[sessionId, remedy.choiceClosesAt] as const];
+      }),
+    );
+    return new Map(found.flat());
+  },
 };
 
 /** 004:T074: the case a teacher's suspension opens on each enrollment it pauses (T071, R-313). */
@@ -870,8 +943,36 @@ export function programmeMarkersOver(
   };
 }
 
+// ---------------------------------------------------------------------------------------------
+// 003:T137 (SRS DEC-134; FR-390, FR-415, FR-416): the student's home, over the same reads as the
+// active tab (`contextOf`), so the hero, the next sessions and the rows agree with the lists.
+
+/** The home's instant and `early_join_lead_minutes`, read before the transaction. */
+export interface HomeClock {
+  readonly now: Date;
+  readonly joinLeadMinutes: number;
+}
+
+/** 003:T137 RED STUB. */
+export function moveRequestAnswerBy(_session: { readonly startsAt: Date }): Date {
+  return new Date(0);
+}
+
+/** 003:T137 RED STUB. */
+export async function studentHomeOf(
+  _tx: Transaction,
+  _store: EnrollmentListsStore,
+  _studentUserId: string,
+  _clock: HomeClock,
+  _windowDays: WindowDays,
+): Promise<EnrollmentsHomeOutput> {
+  return { enrolled: false, required: [], upcoming: [] };
+}
+
 /** The lists' services over the process's client: each call one read transaction (this file's head). */
 export interface EnrollmentListServices {
+  /** 003:T137: `enrollments.home`, the student's home (FR-390, FR-415, FR-416). */
+  home(studentUserId: string): Promise<EnrollmentsHomeOutput>;
   enrollments(studentUserId: string, input: EnrollmentsListInput): Promise<EnrollmentsListOutput>;
   enrollment(studentUserId: string, input: EnrollmentsGetInput): Promise<EnrollmentsGetOutput>;
   students(
@@ -913,9 +1014,23 @@ export function createEnrollmentListServices({
     programmesOf: entries.programmesOf ?? programmeMarkersOver(programmesAmong, settings),
   };
   const pageSize = () => settings.read(LIST_PAGE_SIZE_SETTING, positiveWhole);
+  // 003:T137, T139: the join period's lead, `sessions.get`'s setting, read before the transaction.
+  const joinLead = () => settings.read(EARLY_JOIN_LEAD_SETTING, wholeMinutes);
   // 004:T074: the two restore windows, each read when a held closing needs it (R-MONEY-12).
   const windowDays = windowDaysOf(settings);
   return {
+    home: async (studentUserId) => {
+      const joinLeadMinutes = await joinLead();
+      return transactions.run(async (tx) =>
+        studentHomeOf(
+          tx,
+          store,
+          studentUserId,
+          { now: await clock(tx), joinLeadMinutes },
+          windowDays,
+        ),
+      );
+    },
     enrollments: async (studentUserId, input) => {
       const size = await pageSize();
       return transactions.run(async (tx) =>

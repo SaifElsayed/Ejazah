@@ -17,7 +17,7 @@ import type { Prisma } from '@prisma/client';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { EnrollmentCancellationReason } from './enrollment-events.repository.js';
-import type { ProgrammeState } from './programmes.repository.js';
+import type { AssessmentKind, ProgrammeState } from './programmes.repository.js';
 
 /**
  * One enrollment as the lists read it: its parties, its status and its snapshot's package line; and
@@ -291,4 +291,40 @@ export function teacherEnrollmentsAmong(
       adminEndReason: true,
     },
   });
+}
+
+/**
+ * 003:T137, T139 (FR-415): what «مطلوب منك» reads of a programme: its state, the student's `pay_by_at`
+ * (the rest after the assessment, a renewal), the teacher's stored `offer_due_at` (`programme.get`
+ * answers the same column) and whether it has an assessment (renewals' open renewal: `none`).
+ */
+export interface HomeProgrammeRow {
+  readonly state: ProgrammeState;
+  readonly payByAt: Date | null;
+  readonly offerDueAt: Date | null;
+  readonly assessmentKind: AssessmentKind;
+}
+
+/** 003:T137 RED STUB. */
+export async function homeProgrammesAmong(
+  _tx: Pick<Transaction, 'programme'>,
+  _enrollmentIds: readonly string[],
+): Promise<ReadonlyMap<string, HomeProgrammeRow>> {
+  return new Map();
+}
+
+/** 003:T137, T139 (FR-415): an open weekly-time change waiting on the other party's answer. */
+export interface OpenTimeRequestRow {
+  readonly id: string;
+  readonly enrollmentId: string;
+  readonly answerDueAt: Date;
+}
+
+/** 003:T137 RED STUB. */
+export async function openTimeRequestsAmong(
+  _tx: Pick<Transaction, 'enrollmentTimeRequest'>,
+  _enrollmentIds: readonly string[],
+  _sentBy: 'student' | 'teacher',
+): Promise<readonly OpenTimeRequestRow[]> {
+  return [];
 }

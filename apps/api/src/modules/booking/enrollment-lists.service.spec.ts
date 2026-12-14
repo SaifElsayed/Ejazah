@@ -40,6 +40,10 @@ import type { DaySession, EnrollmentSessionRow, WindowDays } from '../sessions/i
 import {
   createEnrollmentListServices,
   type EnrollmentListsStore,
+  type HomeProgrammeRow,
+  moveRequestAnswerBy,
+  type OpenTimeRequestRow,
+  studentHomeOf,
   type ListedEnrollmentRow,
   type ListParty,
   programmeMarkersOver,
@@ -151,6 +155,10 @@ interface Asked {
   readonly programmes: (readonly string[])[];
   /** 006:T029 (Q-p9 (a)): each read of the agreed claims, by the enrollments asked. */
   readonly agreed: (readonly string[])[];
+  /** 003:T137: each read of the open weekly-time changes, by the enrollments and the sender asked. */
+  readonly timeRequests: { enrollmentIds: readonly string[]; sentBy: string }[];
+  /** 003:T137: each read of the students' active enrollments, by the student asked. */
+  readonly activeOf: string[];
 }
 
 function storeOf(
@@ -180,6 +188,14 @@ function storeOf(
     programmes?: Record<string, EnrollmentProgramme>;
     /** 006:T029 (Q-p9 (a)): the sessions whose «did not happen» claim was agreed. */
     agreed?: readonly string[];
+    /** 003:T137: each programme's state, deadlines and assessment, as booking's rows hold them. */
+    homeProgrammes?: Record<string, HomeProgrammeRow>;
+    /** 003:T137: the open weekly-time changes, each with its sender. */
+    timeRequests?: readonly (OpenTimeRequestRow & { sentBy: 'student' | 'teacher' })[];
+    /** 003:T137: who asked to move each session with a request pending. */
+    requesters?: Record<string, string>;
+    /** 003:T137: when each remedy's choice closes. */
+    choiceCloses?: Record<string, Date>;
   } = {},
 ): { store: EnrollmentListsStore; asked: Asked } {
   const asked: Asked = {
@@ -192,9 +208,14 @@ function storeOf(
     ijazahRequests: [],
     programmes: [],
     agreed: [],
+    timeRequests: [],
+    activeOf: [],
   };
   const store: EnrollmentListsStore = {
-    activeOfStudent: async () => data.active ?? [],
+    activeOfStudent: async (_tx, studentUserId) => {
+      asked.activeOf.push(studentUserId);
+      return data.active ?? [];
+    },
     activeOfTeacher: async () => data.active ?? [],
     endedPage: async (_tx, party, page) => {
       asked.ended.push({ party, page });
@@ -276,6 +297,34 @@ function storeOf(
         }),
       );
     },
+    // 003:T137.
+    homeProgrammesOf: async (_tx, enrollmentIds) =>
+      new Map(
+        enrollmentIds.flatMap((id) => {
+          const programme = data.homeProgrammes?.[id];
+          return programme === undefined ? [] : [[id, programme] as const];
+        }),
+      ),
+    openTimeRequestsOf: async (_tx, enrollmentIds, sentBy) => {
+      asked.timeRequests.push({ enrollmentIds, sentBy });
+      return (data.timeRequests ?? [])
+        .filter((one) => one.sentBy === sentBy && enrollmentIds.includes(one.enrollmentId))
+        .map(({ id, enrollmentId, answerDueAt }) => ({ id, enrollmentId, answerDueAt }));
+    },
+    pendingRequestsOf: async (_tx, sessionIds) =>
+      new Map(
+        sessionIds.flatMap((id) => {
+          const requestedByUserId = data.requesters?.[id];
+          return requestedByUserId === undefined ? [] : [[id, { requestedByUserId }] as const];
+        }),
+      ),
+    remedyDeadlinesOf: async (_tx, sessionIds) =>
+      new Map(
+        sessionIds.flatMap((id) => {
+          const closes = data.choiceCloses?.[id];
+          return closes === undefined ? [] : [[id, closes] as const];
+        }),
+      ),
   };
   return { store, asked };
 }
@@ -853,6 +902,33 @@ describe('the lists’ instant is the database’s clock on the read’s transac
     const [item] = (await lists.enrollments(STUDENT, { tab: 'active' })).items;
     expect(item?.next).toBeUndefined();
     expect(item?.last?.sessionId).toBe(FAR.id);
+  });
+  // 003:T137: the home reads its instant on its own transaction too, and `early_join_lead_minutes`.
+  it('reads the home at the database’s clock, and its join period by early_join_lead_minutes', async () => {
+    const asked: string[] = [];
+    const { store } = storeOf({
+      active: [row(E1)],
+      sessions: { [E1]: [FAR] },
+      names: { [TEACHER]: 'أحمد سالم' },
+    });
+    const lists = createEnrollmentListServices({
+      database: { $transaction: async (work: (tx: Transaction) => unknown) => work(tx) } as never,
+      settings: {
+        read: async (key, schema) => {
+          asked.push(key);
+          return schema.parse(key === 'early_join_lead_minutes' ? 10 : 2);
+        },
+      },
+      ijazahRequests: { of: async () => new Map() },
+      clock: async () => new Date('2099-01-01T10:30:00Z'),
+      store,
+    });
+    const home = await lists.home(STUDENT);
+    expect(asked).toContain('early_join_lead_minutes');
+    expect(home.hero?.join).toEqual({
+      opensAt: '2099-01-01T09:50:00.000Z',
+      closesAt: '2099-01-01T11:00:00.000Z',
+    });
   });
 });
 
@@ -1628,5 +1704,259 @@ describe('counts (003:T140 B5)', () => {
     expect(detail.completed).toBe(2);
     const taught = await teacherStudentOf(tx, store, TEACHER, { enrollmentId: E1 }, NOW, WINDOWS);
     expect(taught.sessions.map(({ counts }) => counts)).toEqual([true, true, false, false]);
+  });
+});
+
+// 003:T137 (SRS DEC-134; FR-390, FR-415, FR-416 as amended and new; the notes items 15, 16, 47, 53,
+// 54): `enrollments.home`, the student's home in one read over the student's own active enrollments.
+//
+//   - the hero is the one nearest session of all of them, scheduled and not yet ended, so it turns to
+//     the next when it ends; it carries its enrollment's sessions (T140's count reads them) and its
+//     join period (`sessions.get`'s: `early_join_lead_minutes` before the start, to the end);
+//   - «مواعيدك القادمة» is the next 3 after it, a code constant;
+//   - «مطلوب منك» is every row waiting on the student, a payment first, then by the nearest real
+//     deadline: the rest after the assessment, a renewal, a make-up to pick, the teacher's move request
+//     and the teacher's weekly-time change; a passed deadline is no row, the student's own request is
+//     none, a paused enrollment has none (004:T074's rule: it shows nothing);
+//   - with no active enrollment, the first-time home: `enrolled` false and nothing else.
+describe('003:T137: the student’s home (FR-390, FR-415, FR-416)', () => {
+  const HOME_CLOCK = { now: NOW, joinLeadMinutes: 15 };
+  const at = (iso: string) => new Date(iso);
+  const hoursFromNow = (hours: number) => new Date(addMinutes(NOW, hours * 60));
+  const DONE = session(1, '2026-11-03T12:00:00Z', 'done');
+  // In progress at NOW (11:30 to 12:30): the nearest, until it ends.
+  const UNDER_WAY = session(2, '2026-11-10T11:30:00Z');
+  const E1_LATER = [session(3, '2026-11-17T12:00:00Z'), session(4, '2026-11-24T12:00:00Z')];
+  const E2_SESSIONS = [session(1, '2026-11-12T12:00:00Z'), session(2, '2026-11-19T12:00:00Z')];
+  const twoEnrollments = () =>
+    storeOf({
+      active: [row(E1), row(E2)],
+      sessions: { [E1]: [DONE, UNDER_WAY, ...E1_LATER], [E2]: E2_SESSIONS },
+      names: { [TEACHER]: 'أحمد سالم' },
+    });
+
+  it('answers the nearest session as the hero, with its enrollment’s sessions and its join period', async () => {
+    const { store, asked } = twoEnrollments();
+    const home = await studentHomeOf(tx, store, STUDENT, HOME_CLOCK, WINDOWS);
+    expect(asked.activeOf).toEqual([STUDENT]);
+    expect(home.enrolled).toBe(true);
+    expect(home.hero).toMatchObject({
+      enrollmentId: E1,
+      sessionId: UNDER_WAY.id,
+      startsAt: '2026-11-10T11:30:00.000Z',
+      teacher: { teacherId: TEACHER, ...named('أحمد سالم') },
+      summary: { track: 'recitation', sessionCount: 4 },
+      join: { opensAt: '2026-11-10T11:15:00.000Z', closesAt: '2026-11-10T12:30:00.000Z' },
+    });
+    expect(home.hero?.placed).toEqual([
+      { startsAt: '2026-11-03T12:00:00.000Z', status: 'done', counts: true },
+      { startsAt: '2026-11-10T11:30:00.000Z', status: 'scheduled', counts: false },
+      { startsAt: '2026-11-17T12:00:00.000Z', status: 'scheduled', counts: false },
+      { startsAt: '2026-11-24T12:00:00.000Z', status: 'scheduled', counts: false },
+    ]);
+  });
+
+  it('answers the next 3 after the hero, of every enrollment, by start', async () => {
+    const { store } = twoEnrollments();
+    const home = await studentHomeOf(tx, store, STUDENT, HOME_CLOCK, WINDOWS);
+    expect(home.upcoming.map(({ startsAt, enrollmentId }) => [startsAt, enrollmentId])).toEqual([
+      ['2026-11-12T12:00:00.000Z', E2],
+      ['2026-11-17T12:00:00.000Z', E1],
+      ['2026-11-19T12:00:00.000Z', E2],
+    ]);
+  });
+
+  it('turns the hero to the next session once the nearest has ended', async () => {
+    const { store } = twoEnrollments();
+    const ended = { ...HOME_CLOCK, now: at('2026-11-10T12:31:00Z') };
+    const home = await studentHomeOf(tx, store, STUDENT, ended, WINDOWS);
+    expect(home.hero).toMatchObject({ enrollmentId: E2, startsAt: '2026-11-12T12:00:00.000Z' });
+    expect(home.upcoming.map(({ startsAt }) => startsAt)).toEqual([
+      '2026-11-17T12:00:00.000Z',
+      '2026-11-19T12:00:00.000Z',
+      '2026-11-24T12:00:00.000Z',
+    ]);
+  });
+
+  it('answers the first-time home with no active enrollment: nothing required, no hero, no session', async () => {
+    const { store } = storeOf({});
+    expect(await studentHomeOf(tx, store, STUDENT, HOME_CLOCK, WINDOWS)).toEqual({
+      enrolled: false,
+      required: [],
+      upcoming: [],
+    });
+  });
+
+  it('answers an enrollment awaiting payment enrolled, with no hero and no session', async () => {
+    const { store } = storeOf({ active: [row(E1, { status: 'pending_payment' })] });
+    const home = await studentHomeOf(tx, store, STUDENT, HOME_CLOCK, WINDOWS);
+    expect(home).toEqual({ enrolled: true, required: [], upcoming: [] });
+  });
+
+  it('shows nothing of a paused enrollment: no session, no row (004:T074)', async () => {
+    const { store } = storeOf({
+      active: [row(E1)],
+      sessions: { [E1]: [UNDER_WAY, ...E1_LATER] },
+      names: { [TEACHER]: 'أحمد سالم' },
+      cases: {
+        [E1]: [
+          {
+            caseId: '0199d0a0-0000-7000-8000-0000000000f1',
+            reason: 'teacher_suspended',
+            status: 'open',
+            createdAt: at('2026-11-05T12:00:00Z'),
+          },
+        ],
+      },
+      homeProgrammes: {
+        [E1]: {
+          state: 'offered',
+          payByAt: hoursFromNow(24),
+          offerDueAt: null,
+          assessmentKind: 'paid',
+        },
+      },
+      timeRequests: [
+        { id: 'r1', enrollmentId: E1, answerDueAt: hoursFromNow(24), sentBy: 'teacher' },
+      ],
+    });
+    const home = await studentHomeOf(tx, store, STUDENT, HOME_CLOCK, WINDOWS);
+    expect(home).toEqual({ enrolled: true, required: [], upcoming: [] });
+  });
+
+  describe('«مطلوب منك» (FR-415)', () => {
+    const MOVED = session(1, '2026-11-11T00:00:00Z');
+    const OWN_MOVE = session(2, '2026-11-18T00:00:00Z');
+    const OWED = session(3, '2026-11-08T12:00:00Z', 'postponed');
+    const LAPSED = session(4, '2026-11-01T12:00:00Z', 'teacher_no_show');
+    const world = () =>
+      storeOf({
+        active: [row(E1), row(E2), row(E3), row(E4)],
+        sessions: { [E3]: [MOVED, OWN_MOVE, OWED, LAPSED] },
+        names: { [TEACHER]: 'أحمد سالم' },
+        homeProgrammes: {
+          [E1]: {
+            state: 'offered',
+            payByAt: hoursFromNow(72),
+            offerDueAt: null,
+            assessmentKind: 'paid',
+          },
+          [E2]: {
+            state: 'offered',
+            payByAt: hoursFromNow(120),
+            offerDueAt: null,
+            assessmentKind: 'none',
+          },
+          // Its window passed: no row.
+          [E4]: {
+            state: 'offered',
+            payByAt: hoursFromNow(-1),
+            offerDueAt: null,
+            assessmentKind: 'paid',
+          },
+        },
+        pending: [MOVED.id, OWN_MOVE.id],
+        requesters: { [MOVED.id]: TEACHER, [OWN_MOVE.id]: STUDENT },
+        remedies: { [OWED.id]: 'awaiting_choice', [LAPSED.id]: 'proposed' },
+        choiceCloses: { [OWED.id]: hoursFromNow(24), [LAPSED.id]: hoursFromNow(-2) },
+        timeRequests: [
+          { id: 'r1', enrollmentId: E3, answerDueAt: hoursFromNow(48), sentBy: 'teacher' },
+          { id: 'r2', enrollmentId: E3, answerDueAt: hoursFromNow(1), sentBy: 'student' },
+          { id: 'r3', enrollmentId: E4, answerDueAt: hoursFromNow(-3), sentBy: 'teacher' },
+        ],
+      });
+
+    it('orders a payment first, then by the nearest deadline, each row with its real deadline', async () => {
+      const { store } = world();
+      const home = await studentHomeOf(tx, store, STUDENT, HOME_CLOCK, WINDOWS);
+      expect(
+        home.required.map(({ kind, enrollmentId, dueAt }) => [kind, enrollmentId, dueAt]),
+      ).toEqual([
+        ['pay_offer', E1, hoursFromNow(72).toISOString()],
+        ['pay_renewal', E2, hoursFromNow(120).toISOString()],
+        ['answer_move', E3, '2026-11-11T00:00:00.000Z'],
+        ['pick_makeup', E3, hoursFromNow(24).toISOString()],
+        ['answer_time_change', E3, hoursFromNow(48).toISOString()],
+      ]);
+    });
+
+    it('names the session a move request and a make-up are about, and each row’s teacher and package', async () => {
+      const { store } = world();
+      const { required } = await studentHomeOf(tx, store, STUDENT, HOME_CLOCK, WINDOWS);
+      const byKind = new Map(required.map((one) => [one.kind, one]));
+      expect(byKind.get('answer_move')?.session?.sessionId).toBe(MOVED.id);
+      expect(byKind.get('pick_makeup')?.session?.sessionId).toBe(OWED.id);
+      expect(byKind.get('pay_offer')?.session).toBeUndefined();
+      expect(byKind.get('answer_time_change')?.session).toBeUndefined();
+      for (const one of required) {
+        expect(one.teacher).toEqual({ teacherId: TEACHER, ...named('أحمد سالم') });
+        expect(one.summary.subject.id).toBe(SUBJECT);
+      }
+    });
+
+    it('leaves out the student’s own move request and asks only for the teacher’s time changes', async () => {
+      const { store, asked } = world();
+      const { required } = await studentHomeOf(tx, store, STUDENT, HOME_CLOCK, WINDOWS);
+      expect(required.filter(({ kind }) => kind === 'answer_move')).toHaveLength(1);
+      expect(asked.timeRequests).toEqual([{ enrollmentIds: [E1, E2, E3, E4], sentBy: 'teacher' }]);
+    });
+
+    it('answers no row whose deadline has passed', async () => {
+      const { store } = world();
+      const { required } = await studentHomeOf(tx, store, STUDENT, HOME_CLOCK, WINDOWS);
+      expect(required.some(({ enrollmentId }) => enrollmentId === E4)).toBe(false);
+      expect(required.some(({ session: one }) => one?.sessionId === LAPSED.id)).toBe(false);
+    });
+
+    it('answers a programme awaiting the offer, or one paid, no row', async () => {
+      const { store } = storeOf({
+        active: [row(E1), row(E2)],
+        names: { [TEACHER]: 'أحمد سالم' },
+        homeProgrammes: {
+          [E1]: {
+            state: 'awaiting_offer',
+            payByAt: null,
+            offerDueAt: hoursFromNow(5),
+            assessmentKind: 'paid',
+          },
+          [E2]: { state: 'active', payByAt: null, offerDueAt: null, assessmentKind: 'paid' },
+        },
+      });
+      const { required } = await studentHomeOf(tx, store, STUDENT, HOME_CLOCK, WINDOWS);
+      expect(required).toEqual([]);
+    });
+
+    it('reads a renewal by renewals’ own rule: offered, no assessment, recitation', async () => {
+      const { store } = storeOf({
+        active: [row(E1, { snapshotTrack: 'ijazah_track' }), row(E2)],
+        names: { [TEACHER]: 'أحمد سالم' },
+        homeProgrammes: {
+          [E1]: {
+            state: 'offered',
+            payByAt: hoursFromNow(5),
+            offerDueAt: null,
+            assessmentKind: 'none',
+          },
+          [E2]: {
+            state: 'offered',
+            payByAt: hoursFromNow(6),
+            offerDueAt: null,
+            assessmentKind: 'none',
+          },
+        },
+      });
+      const { required } = await studentHomeOf(tx, store, STUDENT, HOME_CLOCK, WINDOWS);
+      expect(required.map(({ kind, enrollmentId }) => [kind, enrollmentId])).toEqual([
+        ['pay_offer', E1],
+        ['pay_renewal', E2],
+      ]);
+    });
+  });
+
+  // The move request lapses by lane B's rule (003:T137's wiring, reported); until then, at its start.
+  it('answers a move request by the session’s start until the lapse rule is wired', () => {
+    expect(moveRequestAnswerBy({ startsAt: at('2026-11-11T00:00:00Z') })).toEqual(
+      at('2026-11-11T00:00:00Z'),
+    );
   });
 });

@@ -194,3 +194,10 @@ export type DiscoveryTeacherPackage = z.infer<typeof discoveryTeacherPackage>;
 export type DiscoveryFixedPackage = z.infer<typeof discoveryFixedPackage>;
 export type DiscoveryProgrammePackage = z.infer<typeof discoveryProgrammePackage>;
 export type DiscoveryTeacherOutput = z.infer<typeof discoveryTeacherOutput>;
+
+// 003:T137 RED STUB: «معلمون متاحون هذا الأسبوع».
+export const AVAILABLE_TEACHERS_SHOWN = 0;
+export const discoveryAvailableTeacher = z.never();
+export const discoveryAvailableOutput = z.never();
+export type DiscoveryAvailableTeacher = z.infer<typeof discoveryAvailableTeacher>;
+export type DiscoveryAvailableOutput = z.infer<typeof discoveryAvailableOutput>;

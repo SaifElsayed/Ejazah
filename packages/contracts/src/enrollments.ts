@@ -218,6 +218,16 @@ export const enrollmentsGetOutput = studentEnrollmentItem.extend({
   ijazahRequest: enrollmentIjazahRequest.omit({ reason: true }).nullable(),
 });
 
+// 003:T137 RED STUB: the home's schemas, refusing everything until written.
+export const HOME_NEXT_SESSIONS = 0;
+export const sessionJoinPeriod = z.never();
+export const studentHomeRowKind = z.enum(['stub']);
+export const studentHomeRow = z.never();
+export const studentHomeSession = z.never();
+export const homePlacedSession = z.never();
+export const studentHomeHero = z.never();
+export const enrollmentsHomeOutput = z.never();
+
 export type EnrollmentListTab = z.infer<typeof enrollmentListTab>;
 export type SessionStatus = z.infer<typeof sessionStatus>;
 export type SessionPostponement = z.infer<typeof sessionPostponement>;
@@ -230,3 +240,10 @@ export type StudentEnrollmentItem = z.infer<typeof studentEnrollmentItem>;
 export type EnrollmentsListOutput = z.infer<typeof enrollmentsListOutput>;
 export type EnrollmentsGetInput = z.infer<typeof enrollmentsGetInput>;
 export type EnrollmentsGetOutput = z.infer<typeof enrollmentsGetOutput>;
+export type SessionJoinPeriod = z.infer<typeof sessionJoinPeriod>;
+export type StudentHomeRowKind = z.infer<typeof studentHomeRowKind>;
+export type StudentHomeRow = z.infer<typeof studentHomeRow>;
+export type StudentHomeSession = z.infer<typeof studentHomeSession>;
+export type HomePlacedSession = z.infer<typeof homePlacedSession>;
+export type StudentHomeHero = z.infer<typeof studentHomeHero>;
+export type EnrollmentsHomeOutput = z.infer<typeof enrollmentsHomeOutput>;
