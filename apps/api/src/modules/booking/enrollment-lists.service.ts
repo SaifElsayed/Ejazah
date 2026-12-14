@@ -101,6 +101,8 @@ import type {
   ListedPartyName,
   ListedSession,
   StudentEnrollmentItem,
+  StudentHomeRow,
+  StudentHomeSession,
   SubjectSummary,
   TeacherStudentItem,
   TeacherStudentsGetInput,
@@ -109,7 +111,8 @@ import type {
   TeacherStudentsListOutput,
   TeacherTodayOutput,
 } from '@ijazah/contracts';
-import { endOfLocalDay, localDateIn, startOfLocalDay } from '@ijazah/time';
+import { HOME_NEXT_SESSIONS } from '@ijazah/contracts';
+import { addMinutes, endOfLocalDay, localDateIn, startOfLocalDay } from '@ijazah/time';
 import { z } from 'zod';
 
 import { clockTimestamp } from '../../platform/db/db-clock.js';
@@ -953,20 +956,199 @@ export interface HomeClock {
   readonly joinLeadMinutes: number;
 }
 
-/** 003:T137 RED STUB. */
-export function moveRequestAnswerBy(_session: { readonly startsAt: Date }): Date {
-  return new Date(0);
+/**
+ * When the other party's move request stops waiting on an answer. Today at the session's start, the
+ * instant `pendingCancellationsAmong` stops answering it pending; lane B's lapse rule (004:T090,
+ * `move_request_notice_hours` before the earlier of the two times) replaces this one function at
+ * integration (003:T137's wiring, reported).
+ */
+export function moveRequestAnswerBy(session: { readonly startsAt: Date }): Date {
+  return session.startsAt;
 }
 
-/** 003:T137 RED STUB. */
+/** A session still ahead: scheduled and not yet ended, `sessionProgress`'s own rule. */
+const isAhead = (session: EnrollmentSessionRow, now: Date): boolean =>
+  session.status === 'scheduled' && session.endsAt.getTime() > now.getTime();
+
+/** The remedy statuses that wait on the student's pick (FR-MAKEUP: awaiting a choice or a proposal). */
+const PICKED_BY_STUDENT: ReadonlySet<string> = new Set(['awaiting_choice', 'proposed']);
+
+/** The rows that are a payment, shown first (FR-415). */
+const PAYMENTS: ReadonlySet<StudentHomeRow['kind']> = new Set(['pay_offer', 'pay_renewal']);
+
+/** A payment first, then the nearest deadline; ties by enrollment and kind, so the order is stable. */
+function byPaymentThenDeadline(a: StudentHomeRow, b: StudentHomeRow): number {
+  const paymentFirst = Number(PAYMENTS.has(b.kind)) - Number(PAYMENTS.has(a.kind));
+  return (
+    paymentFirst ||
+    a.dueAt.localeCompare(b.dueAt) ||
+    a.enrollmentId.localeCompare(b.enrollmentId) ||
+    a.kind.localeCompare(b.kind)
+  );
+}
+
+/**
+ * The programme's payment row, if one waits: `offered` with its window open. A renewal by renewals'
+ * own rule (`renewals.repository.ts`' `openProgramme`: no assessment, recitation); the rest after
+ * the assessment otherwise.
+ */
+function paymentKindOf(
+  programme: HomeProgrammeRow | undefined,
+  row: ListedEnrollmentRow,
+  now: Date,
+): { kind: StudentHomeRow['kind']; dueAt: Date } | undefined {
+  if (programme?.state !== 'offered' || programme.payByAt === null) return undefined;
+  if (programme.payByAt.getTime() <= now.getTime()) return undefined;
+  const renewal = programme.assessmentKind === 'none' && row.snapshotTrack === 'recitation';
+  return { kind: renewal ? 'pay_renewal' : 'pay_offer', dueAt: programme.payByAt };
+}
+
+/** «مطلوب منك»: every row waiting on the student among `rows` (none paused), in FR-415's order. */
+async function studentRequiredOf(
+  tx: Transaction,
+  store: EnrollmentListsStore,
+  rows: readonly ListedEnrollmentRow[],
+  context: ItemContext,
+): Promise<StudentHomeRow[]> {
+  const { now } = context;
+  const enrollmentIds = rows.map(({ id }) => id);
+  const sessionsOf = (row: ListedEnrollmentRow) => context.sessions.get(row.id) ?? [];
+  const moved = rows.flatMap((row) => sessionsOf(row).filter(({ id }) => context.pending.has(id)));
+  const owed = rows.flatMap((row) =>
+    sessionsOf(row).filter(({ id }) => PICKED_BY_STUDENT.has(context.remedies.get(id) ?? '')),
+  );
+  const [programmes, timeRequests, requesters, choices] = await Promise.all([
+    store.homeProgrammesOf(tx, enrollmentIds),
+    store.openTimeRequestsOf(tx, enrollmentIds, 'teacher'),
+    store.pendingRequestsOf(
+      tx,
+      moved.map(({ id }) => id),
+    ),
+    store.remedyDeadlinesOf(
+      tx,
+      owed.map(({ id }) => id),
+    ),
+  ]);
+  const listed = (session: EnrollmentSessionRow) =>
+    listedSessionOf(
+      session,
+      context.pending,
+      context.remedies,
+      context.postponements,
+      context.agreed,
+    );
+  const rowOf = (
+    row: ListedEnrollmentRow,
+    kind: StudentHomeRow['kind'],
+    dueAt: Date,
+    session?: EnrollmentSessionRow,
+  ): StudentHomeRow[] =>
+    dueAt.getTime() <= now.getTime()
+      ? []
+      : [
+          {
+            kind,
+            enrollmentId: row.id,
+            teacher: {
+              teacherId: row.teacherUserId,
+              ...partyNameOf(context.names, row.teacherUserId),
+            },
+            summary: termsOf(row, context.subjects),
+            ...(session === undefined ? {} : { session: listed(session) }),
+            dueAt: dueAt.toISOString(),
+          },
+        ];
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return rows
+    .flatMap((row) => {
+      const payment = paymentKindOf(programmes.get(row.id), row, now);
+      return [
+        ...(payment === undefined ? [] : rowOf(row, payment.kind, payment.dueAt)),
+        // The teacher's move request; the student's own waits on the teacher, not on them.
+        ...sessionsOf(row).flatMap((session) =>
+          requesters.get(session.id)?.requestedByUserId === row.teacherUserId
+            ? rowOf(row, 'answer_move', moveRequestAnswerBy(session), session)
+            : [],
+        ),
+        ...sessionsOf(row).flatMap((session) => {
+          const closes = choices.get(session.id);
+          return closes === undefined ? [] : rowOf(row, 'pick_makeup', closes, session);
+        }),
+      ];
+    })
+    .concat(
+      timeRequests.flatMap(({ enrollmentId, answerDueAt }) => {
+        const row = byId.get(enrollmentId);
+        return row === undefined ? [] : rowOf(row, 'answer_time_change', answerDueAt);
+      }),
+    )
+    .sort(byPaymentThenDeadline);
+}
+
+/** `enrollments.home`: the student's home over their own active enrollments (FR-390, FR-415, FR-416). */
 export async function studentHomeOf(
-  _tx: Transaction,
-  _store: EnrollmentListsStore,
-  _studentUserId: string,
-  _clock: HomeClock,
-  _windowDays: WindowDays,
+  tx: Transaction,
+  store: EnrollmentListsStore,
+  studentUserId: string,
+  clock: HomeClock,
+  windowDays: WindowDays,
 ): Promise<EnrollmentsHomeOutput> {
-  return { enrolled: false, required: [], upcoming: [] };
+  const rows = await store.activeOfStudent(tx, studentUserId);
+  if (rows.length === 0) return { enrolled: false, required: [], upcoming: [] };
+  const context = await contextOf(tx, store, rows, ofTeacher, clock.now, windowDays);
+  // 004:T074: a paused enrollment shows nothing (this file's head, «PAUSED»).
+  const live = rows.filter(({ id }) => !context.paused.has(id));
+  const sessionOf = (
+    row: ListedEnrollmentRow,
+    session: EnrollmentSessionRow,
+  ): StudentHomeSession => ({
+    ...listedSessionOf(
+      session,
+      context.pending,
+      context.remedies,
+      context.postponements,
+      context.agreed,
+    ),
+    enrollmentId: row.id,
+    teacher: { teacherId: row.teacherUserId, ...partyNameOf(context.names, row.teacherUserId) },
+    summary: termsOf(row, context.subjects),
+  });
+  const ahead = live
+    .flatMap((row) =>
+      (context.sessions.get(row.id) ?? [])
+        .filter((session) => isAhead(session, clock.now))
+        .map((session) => ({ row, session })),
+    )
+    .sort(
+      (a, b) =>
+        a.session.startsAt.getTime() - b.session.startsAt.getTime() ||
+        a.session.id.localeCompare(b.session.id),
+    );
+  const [first, ...rest] = ahead;
+  const required = await studentRequiredOf(tx, store, live, context);
+  return {
+    enrolled: true,
+    required,
+    ...(first === undefined
+      ? {}
+      : {
+          hero: {
+            ...sessionOf(first.row, first.session),
+            placed: (context.sessions.get(first.row.id) ?? []).map((one) => ({
+              startsAt: one.startsAt.toISOString(),
+              status: one.status,
+              counts: sessionConsumed(one),
+            })),
+            join: {
+              opensAt: new Date(
+                addMinutes(first.session.startsAt, -clock.joinLeadMinutes),
+              ).toISOString(),
+              closesAt: first.session.endsAt.toISOString(),
+            },
+          },
+        }),
+    upcoming: rest.slice(0, HOME_NEXT_SESSIONS).map(({ row, session }) => sessionOf(row, session)),
+  };
 }
 
 /** The lists' services over the process's client: each call one read transaction (this file's head). */

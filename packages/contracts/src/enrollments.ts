@@ -218,15 +218,77 @@ export const enrollmentsGetOutput = studentEnrollmentItem.extend({
   ijazahRequest: enrollmentIjazahRequest.omit({ reason: true }).nullable(),
 });
 
-// 003:T137 RED STUB: the home's schemas, refusing everything until written.
-export const HOME_NEXT_SESSIONS = 0;
-export const sessionJoinPeriod = z.never();
-export const studentHomeRowKind = z.enum(['stub']);
-export const studentHomeRow = z.never();
-export const studentHomeSession = z.never();
-export const homePlacedSession = z.never();
-export const studentHomeHero = z.never();
-export const enrollmentsHomeOutput = z.never();
+// 003:T137 (SRS DEC-134; FR-390, FR-415, FR-416 as amended and new; the notes items 15, 16, 47, 53,
+// 54): `enrollments.home`, the student's home in one read over the student's own active enrollments.
+// «مطلوب منك» (FR-415): every row waiting on the student with its real deadline, a payment first and
+// then the nearest deadline; the phone shows its first 3 (`NEEDS_YOU_ROWS`) and «عرض الكل (n)» the rest.
+// The hero: the one nearest session, until it ends, with its enrollment's sessions as T140's count
+// reads them («الحلقة N من M», Q2 (a)) and its join period. «مواعيدك القادمة»: the next
+// `HOME_NEXT_SESSIONS` after it. `enrolled` false draws the first-time home (FR-416). Additive.
+
+/** The sessions «مواعيدك القادمة» shows after the hero (the notes items 53, 54; a code constant). */
+export const HOME_NEXT_SESSIONS = 3;
+
+/** A session's join period, as `sessions.get` answers it: from the early-join lead to its end. */
+export const sessionJoinPeriod = z.object({
+  opensAt: z.iso.datetime(),
+  closesAt: z.iso.datetime(),
+});
+
+/**
+ * What waits on the student (FR-415): the rest after the assessment (`pay_offer`) and a renewal
+ * (`pay_renewal`), each by its `pay_by_at`; a make-up time to pick (`pick_makeup`), by when the
+ * choice closes; the teacher's move request (`answer_move`) and weekly-time change
+ * (`answer_time_change`), each by when it lapses.
+ */
+export const studentHomeRowKind = z.enum([
+  'pay_offer',
+  'pay_renewal',
+  'pick_makeup',
+  'answer_move',
+  'answer_time_change',
+]);
+
+const homeTeacher = z.object({ teacherId: z.uuid(), ...listedPartyName.shape });
+
+/** One row of the student's «مطلوب منك»: its kind, enrollment, teacher, package and deadline. */
+export const studentHomeRow = z.object({
+  kind: studentHomeRowKind,
+  enrollmentId: z.uuid(),
+  teacher: homeTeacher,
+  summary: enrollmentTerms,
+  /** The session the row is about: the one asked to be moved, or the one a make-up is owed for. */
+  session: listedSession.optional(),
+  dueAt: z.iso.datetime(),
+});
+
+/** A session of the student's home, with its enrollment, teacher and package line. */
+export const studentHomeSession = listedSession.extend({
+  enrollmentId: z.uuid(),
+  teacher: homeTeacher,
+  summary: enrollmentTerms,
+});
+
+/** What T140's count reads of a session (`enrollmentProgress`): its start, status, and if it counts. */
+export const homePlacedSession = z.object({
+  startsAt: z.iso.datetime(),
+  status: sessionStatus,
+  counts: z.boolean().optional(),
+});
+
+/** The hero: the nearest session, its enrollment's sessions, and its join period. */
+export const studentHomeHero = studentHomeSession.extend({
+  placed: z.array(homePlacedSession),
+  join: sessionJoinPeriod,
+});
+
+export const enrollmentsHomeOutput = z.object({
+  /** An enrollment is on the student's active tab; false draws the first-time home (FR-416). */
+  enrolled: z.boolean(),
+  required: z.array(studentHomeRow),
+  hero: studentHomeHero.optional(),
+  upcoming: z.array(studentHomeSession).max(HOME_NEXT_SESSIONS),
+});
 
 export type EnrollmentListTab = z.infer<typeof enrollmentListTab>;
 export type SessionStatus = z.infer<typeof sessionStatus>;

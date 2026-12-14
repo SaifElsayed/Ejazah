@@ -305,12 +305,23 @@ export interface HomeProgrammeRow {
   readonly assessmentKind: AssessmentKind;
 }
 
-/** 003:T137 RED STUB. */
+/** Of `enrollmentIds`, each programme's row, in one statement over the primary key. */
 export async function homeProgrammesAmong(
-  _tx: Pick<Transaction, 'programme'>,
-  _enrollmentIds: readonly string[],
+  tx: Pick<Transaction, 'programme'>,
+  enrollmentIds: readonly string[],
 ): Promise<ReadonlyMap<string, HomeProgrammeRow>> {
-  return new Map();
+  if (enrollmentIds.length === 0) return new Map();
+  const rows = await tx.programme.findMany({
+    where: { enrollmentId: { in: [...enrollmentIds] } },
+    select: {
+      enrollmentId: true,
+      state: true,
+      payByAt: true,
+      offerDueAt: true,
+      assessmentKind: true,
+    },
+  });
+  return new Map(rows.map(({ enrollmentId, ...row }) => [enrollmentId, row]));
 }
 
 /** 003:T137, T139 (FR-415): an open weekly-time change waiting on the other party's answer. */
@@ -320,11 +331,29 @@ export interface OpenTimeRequestRow {
   readonly answerDueAt: Date;
 }
 
-/** 003:T137 RED STUB. */
+/**
+ * Of `enrollmentIds`, the open requests `sentBy` sent that wait on an answer: not paused (a paused
+ * request's window is stopped, `answer_due_at` empty), over `enrollment_id`'s index. At most one
+ * open per enrollment (`enrollment_time_requests_one_open_key`), so bounded by the caller's own enrollments.
+ */
 export async function openTimeRequestsAmong(
-  _tx: Pick<Transaction, 'enrollmentTimeRequest'>,
-  _enrollmentIds: readonly string[],
-  _sentBy: 'student' | 'teacher',
+  tx: Pick<Transaction, 'enrollmentTimeRequest'>,
+  enrollmentIds: readonly string[],
+  sentBy: 'student' | 'teacher',
 ): Promise<readonly OpenTimeRequestRow[]> {
-  return [];
+  if (enrollmentIds.length === 0) return [];
+  const rows = await tx.enrollmentTimeRequest.findMany({
+    where: {
+      enrollmentId: { in: [...enrollmentIds] },
+      sentBy,
+      state: 'open',
+      pausedAt: null,
+      answerDueAt: { not: null },
+    },
+    orderBy: { id: 'asc' },
+    select: { id: true, enrollmentId: true, answerDueAt: true },
+  });
+  return rows.flatMap(({ answerDueAt, ...row }) =>
+    answerDueAt === null ? [] : [{ ...row, answerDueAt }],
+  );
 }
