@@ -1446,6 +1446,7 @@
         "clearFilters": "Clear filters",
         "sectionText": "Try another section.",
         "sectionTitle": "No teacher in this section yet",
+        "trackTitle": "No teacher on this track yet",
         "text": "Try removing a filter or choosing another section.",
         "title": "No teacher matches these filters"
       },
@@ -1463,6 +1464,7 @@
         "rating": "Rating",
         "resultCount": "{count, plural, =0 {No teachers} one {# teacher} other {# teachers}}",
         "riwaya": "Riwaya · within {subject}",
+        "riwayaOnly": "Riwaya",
         "show": "{count, plural, =0 {No teachers} one {Show # teacher} other {Show # teachers}}",
         "starsAndUp": "{count, plural, one {# star and up} other {# stars and up}}",
         "title": "Filters",
@@ -1483,14 +1485,18 @@
         },
         "empty": {
           "clear": "Clear search",
-          "text": "Try another name, or search by subject.",
+          "text": "Try another name.",
           "title": "No teacher by that name"
         },
         "hintText": "for example: Tajweed, Qira'at",
         "hintTitle": "Try searching by subject name",
         "resultCount": "{count, plural, =0 {No results} one {# result} other {# results}} for “{query}” · in all sections"
       },
-      "searchPlaceholder": "Search by sheikh name or subject",
+      "tabs": {
+        "ijazahTrack": "Ijazah track",
+        "recitation": "Memorisation track"
+      },
+      "searchPlaceholder": "Search by {gender, select, female {teacher} other {sheikh}} name",
       "title": "Explore"
     },
     "dispute": {

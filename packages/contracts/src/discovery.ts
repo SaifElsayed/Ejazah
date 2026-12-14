@@ -8,6 +8,14 @@
 // and alone reads it back (R-204); the client hands it back unread. Money crosses as `_piasters`
 // integers computed by `packages/money` (R-MONEY-1, FR-337); the nearest slot is a UTC instant with
 // its zone (R-TIME-6). No output carries a riwaya, a tariq or a chain (FR-335, FR-336).
+//
+// 003:T135 (SRS DEC-131; the owner's Q-A2 (a), 2026-12-14): Explore by track. `trackTabs` counts
+// the visible teachers of each track after the predicate; مسار الحفظ is a teacher's when chosen,
+// مسار الإجازة when the teacher holds an approved ijazah; the subject tabs and the subject search
+// are deprecated (a query matches the name only). The riwaya filter is the seeded list's
+// (`riwayaId`, `riwayat`); a card carries the photo, the listed riwayat of its approved ijazahs and
+// its tracks, and no subject. 003:T136 (FR-ISNAD-5): the profile answers the approved ijazahs'
+// riwaya, tariq and chain, read after the predicate.
 import { z } from 'zod';
 
 import { subjectSummary } from './catalog.js';
@@ -17,8 +25,10 @@ import {
   packagePricePiasters,
   packageTrack,
   programmePrices,
+  riwayaSummary,
   sessionLengthMinutes,
 } from './packages.js';
+import { chainGeneration } from './teacher-credentials.js';
 
 /** The longest name search, in characters, as the admin console's search (`adminSearch`). */
 export const DISCOVERY_QUERY_MAX_LENGTH = 100;
@@ -57,7 +67,15 @@ export const discoveryBrowseInput = z.object({
   minRating: z.int().min(1).max(5).optional(),
   /** One of `discovery.filters`' values, as typed (FR-334). */
   riwaya: z.string().trim().min(1).max(RIWAYA_FILTER_MAX_LENGTH).optional(),
+  /** 003:T135: one of `discovery.filters`' `riwayat`, the seeded list's id. */
+  riwayaId: z.uuid().optional(),
   cursor: discoveryCursor.optional(),
+});
+
+/** 003:T135: a track tab and its count after the predicate; `null` is «الكل». */
+export const discoveryTrackTab = z.object({
+  track: packageTrack.nullable(),
+  count: z.int().nonnegative(),
 });
 
 /**
@@ -81,14 +99,16 @@ export const discoveryCard = z.object({
   /** The matched prefix of `displayName`, in its characters, for the phone to mark (FR-333). */
   match: z.object({ length: z.int().positive() }).optional(),
   /**
-   * Deprecated, never sent: a card carries no photo (FR-335), the photo is on the teacher's page
-   * only (FR-336), by the owner's decision of 2026-11-02. It stays published until the contract gate removes
-   * a deprecated field (R-API-9, T075).
+   * 003:T135 (FR-335 as amended, the notes item 57): the photo beside the name, a signed link that
+   * lapses after `document_link_ttl_seconds` to the stripped upload (002:T145); absent without one.
    */
   photoUrl: z.string().optional(),
+  /** Deprecated (003:T135): sent empty; a card names no subject. */
   subjects: z.array(subjectSummary),
-  /** The tracks of the teacher's active packages. */
+  /** The tracks the teacher is listed on (003:T135: مسار الإجازة with an approved ijazah only). */
   tracks: z.array(packageTrack),
+  /** 003:T135: the listed riwayat of the teacher's approved ijazahs, in the list's order. */
+  riwayat: z.array(riwayaSummary).optional(),
   bioExcerpt: z.string(),
   rating: rating.optional(),
   reviewCount,
@@ -100,16 +120,40 @@ export const discoveryCard = z.object({
 
 /** `discovery.browse`'s answer: the tabs on the first page only, and a cursor while more remain. */
 export const discoveryBrowseOutput = z.object({
+  /** Deprecated (003:T135): the subject tabs, for older builds. */
   tabs: z.array(discoveryTab).optional(),
+  /** 003:T135: «الكل», «مسار الإجازة», «مسار الحفظ», on the first page only. */
+  trackTabs: z.array(discoveryTrackTab).optional(),
   cards: z.array(discoveryCard),
   nextCursor: discoveryCursor.optional(),
 });
 
 /** The subject whose riwaya filter is asked for (FR-334). */
-export const discoveryFiltersInput = z.object({ subjectId: z.uuid() });
+export const discoveryFiltersInput = z.object({
+  /** Deprecated (003:T135): unread when absent. */
+  subjectId: z.uuid().optional(),
+  /** 003:T135: the track tab the filter opens on; absent for «الكل». */
+  track: packageTrack.optional(),
+});
 
 /** The riwayas of approved credentials of visible teachers in the subject; empty hides the filter. */
-export const discoveryFiltersOutput = z.object({ riwayas: z.array(z.string()) });
+export const discoveryFiltersOutput = z.object({
+  riwayas: z.array(z.string()),
+  /** 003:T135: the listed riwayat of the visible teachers' approved ijazahs, in the list's order. */
+  riwayat: z.array(riwayaSummary).optional(),
+});
+
+/**
+ * 003:T136 (FR-ISNAD-5, 50ي): one approved ijazah on the teacher's page: its listed riwaya, the
+ * riwaya and the tariq as transcribed, and the chain from the Prophet ﷺ, origin first.
+ */
+export const discoveryTeacherIjazah = z.object({
+  credentialId: z.uuid(),
+  riwaya: riwayaSummary.optional(),
+  riwayaText: z.string().optional(),
+  tariq: z.string().optional(),
+  chain: z.array(chainGeneration),
+});
 
 export const discoveryTeacherInput = z.object({ teacherId: z.uuid() });
 
@@ -180,11 +224,17 @@ export const discoveryTeacherOutput = z.object({
   rating: rating.optional(),
   reviewCount,
   packages: z.array(discoveryTeacherPackage),
+  /** 003:T135 (T209's «مساراتك»): the tracks the teacher is listed on. */
+  tracks: z.array(packageTrack).optional(),
+  /** 003:T136: the approved ijazahs, read after the predicate. */
+  ijazahs: z.array(discoveryTeacherIjazah).optional(),
 });
 
 export type DiscoveryCursor = z.infer<typeof discoveryCursor>;
 export type DiscoveryBrowseInput = z.infer<typeof discoveryBrowseInput>;
 export type DiscoveryTab = z.infer<typeof discoveryTab>;
+export type DiscoveryTrackTab = z.infer<typeof discoveryTrackTab>;
+export type DiscoveryTeacherIjazah = z.infer<typeof discoveryTeacherIjazah>;
 export type DiscoveryCard = z.infer<typeof discoveryCard>;
 export type DiscoveryBrowseOutput = z.infer<typeof discoveryBrowseOutput>;
 export type DiscoveryFiltersInput = z.infer<typeof discoveryFiltersInput>;

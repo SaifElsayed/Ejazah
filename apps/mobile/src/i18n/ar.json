@@ -1446,6 +1446,7 @@
         "clearFilters": "مسح الفلاتر",
         "sectionText": "جرّب قسمًا آخر.",
         "sectionTitle": "لا يوجد معلم في هذا القسم بعد",
+        "trackTitle": "لا يوجد معلم في هذا المسار",
         "text": "جرّب إزالة فلتر أو اختيار قسم آخر.",
         "title": "لا يوجد معلم يطابق هذه الفلاتر"
       },
@@ -1463,6 +1464,7 @@
         "rating": "التقييم",
         "resultCount": "{count, plural, zero {لا معلمين} one {معلم واحد} two {معلمان} few {# معلمين} many {# معلمًا} other {# معلم}}",
         "riwaya": "الرواية · داخل {subject}",
+        "riwayaOnly": "الرواية",
         "show": "{count, plural, zero {لا معلمين} one {عرض معلم واحد} two {عرض معلمَين} few {عرض # معلمين} many {عرض # معلمًا} other {عرض # معلم}}",
         "starsAndUp": "{count, plural, zero {# نجمة فأعلى} one {نجمة واحدة فأعلى} two {نجمتان فأعلى} few {# نجوم فأعلى} many {# نجمة فأعلى} other {# نجمة فأعلى}}",
         "title": "الفلاتر",
@@ -1483,14 +1485,18 @@
         },
         "empty": {
           "clear": "مسح البحث",
-          "text": "جرّب اسمًا آخر، أو ابحث باسم المادة.",
+          "text": "جرّب اسمًا آخر.",
           "title": "لم نجد معلمًا بهذا الاسم"
         },
         "hintText": "مثل: التجويد، القراءات",
         "hintTitle": "جرّب البحث باسم المادة",
         "resultCount": "{count, plural, zero {لا نتائج} one {نتيجة واحدة} two {نتيجتان} few {# نتائج} many {# نتيجة} other {# نتيجة}} لـ «{query}» · في كل الأقسام"
       },
-      "searchPlaceholder": "ابحث باسم الشيخ أو المادة",
+      "tabs": {
+        "ijazahTrack": "مسار الإجازة",
+        "recitation": "مسار الحفظ"
+      },
+      "searchPlaceholder": "ابحث باسم {gender, select, female {المعلمة} other {الشيخ}}",
       "title": "استكشف"
     },
     "dispute": {

@@ -30,6 +30,7 @@ import { listedRiwayaById } from './riwayat.repository.js';
 import { foldedTexts } from '../../platform/db/folded-name.js';
 import {
   accountTimezone,
+  chosenTracksOf,
   decideApplication,
   displayNamesOf,
   isApprovedTeacher,
@@ -41,6 +42,8 @@ import {
 } from '../identity/index.js';
 import {
   activeOfferings,
+  approvedChains,
+  approvedIjazahs,
   approvedRiwayas,
   cardPackages,
   cardSubjects,
@@ -443,6 +446,10 @@ export const discoveryStore: DiscoveryStore = {
   fold: foldedTexts,
   visibleTeachers,
   visibleTeacherPage,
+  // 003:T135, 003:T136: the chosen tracks (identity's) and the approved ijazahs.
+  chosenTracksOf,
+  approvedIjazahsOf: approvedIjazahs,
+  approvedChainsOf: approvedChains,
 };
 
 /**

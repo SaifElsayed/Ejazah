@@ -660,12 +660,19 @@ describe('an existing recitation package while the programme is on (reading 1, Â
     );
   });
 
-  it('the track can still be changed while the programme is off', async () => {
+  // 003:T135 (the owner's answer of 2026-12-14, third round, 2 (a)): the recitation â†’ ijazah-track
+  // turn is removed everywhere, 006:T028's with it; the server refuses it (Q-A4 (a)).
+  it('no ijazah-track option on editing while the programme is off either (003:T135)', async () => {
     switchTo(false);
-    await renderIn('rtl', withQueries(() => <PackageEditor />)());
-    expect(await screen.findByDisplayValue('8')).toBeTruthy();
-    await waitFor(() => expect(mockApi.value.client.publicConfig).toHaveBeenCalled());
-    expect(ijazahOption('rtl')).toBeTruthy();
+    await inBothDirections(
+      withQueries(() => <PackageEditor />),
+      async (_rendered, direction) => {
+        expect(await screen.findByDisplayValue('8')).toBeTruthy();
+        await waitFor(() => expect(mockApi.value.client.publicConfig).toHaveBeenCalled());
+        expect(ijazahOption(direction)).toBeNull();
+        expect(screen.getByText(said(direction, 'common.track.recitation'))).toBeTruthy();
+      },
+    );
   });
 });
 

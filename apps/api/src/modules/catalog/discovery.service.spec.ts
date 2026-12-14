@@ -5,8 +5,8 @@
 // `document_link_ttl_seconds` (never the key), the subjects and the active packages the store
 // gives, each with its price per session from `packages/money`. The rows themselves (only active
 // packages, approved subjects, every excluded state in both directions) are probed over the
-// database in `tests/db-integrity/discovery-teacher.spec.ts`. `discovery.browse`'s cards carry no
-// photo, even for a teacher who has one (FR-335; the owner's decision of 2026-11-02).
+// database in `tests/db-integrity/discovery-teacher.spec.ts`. `discovery.browse`'s cards carried no
+// photo (the owner's decision of 2026-11-02) until 003:T135, which shows it as a signed link.
 import type { DiscoveryCard } from '@ijazah/contracts';
 import { piasters } from '@ijazah/money';
 import { describe, expect, it } from 'vitest';
@@ -65,6 +65,13 @@ function world(
     fold: unreached('fold'),
     packagesOf: unreached('packagesOf'),
     visibleTeacherPage: unreached('visibleTeacherPage'),
+    // 003:T135 (rule d): every teacher chose both tracks and holds one approved ijazah, unlisted;
+    // 003:T136: no chain. The rules themselves are `discovery-tracks.service.spec.ts`'s.
+    chosenTracksOf: async (_tx, ids) =>
+      new Map(ids.map((id) => [id, ['recitation', 'ijazah_track'] as const])),
+    approvedIjazahsOf: async (_tx, ids) =>
+      ids.map((teacherUserId) => ({ teacherUserId, credentialId: teacherUserId, riwaya: null })),
+    approvedChainsOf: async () => [],
     visibleTeachers: async (...args) => {
       calls.push(['visibleTeachers', ...args]);
       return teachers;
@@ -138,6 +145,9 @@ describe('DiscoveryService.teacher (FR-336)', () => {
           perSession_piasters: 33_333,
         },
       ],
+      // 003:T135, 003:T136 (rule d).
+      tracks: ['ijazah_track'],
+      ijazahs: [],
     });
     expect(JSON.stringify(answer)).not.toContain(PHOTO_KEY);
     expect(calls[0]).toEqual([
@@ -172,8 +182,10 @@ describe('DiscoveryService.teacher (FR-336)', () => {
   });
 });
 
+// 003:T135 (rule d; FR-335 as amended, the notes item 57): the card now carries the photo, a signed
+// link that lapses after `document_link_ttl_seconds`, never the key.
 describe('DiscoveryService.browse (FR-335)', () => {
-  it('sends no photo on a card, even for a teacher who has one, and reads no link', async () => {
+  it('sends the photo on a card as a signed link, never the key', async () => {
     const { calls, service } = world([visible()], {
       offerings: async () => [
         { teacherUserId: TEACHER, subjectId: SUBJECT.id, track: 'recitation', isProgramme: false },
@@ -193,15 +205,16 @@ describe('DiscoveryService.browse (FR-335)', () => {
     });
     const { cards } = await service.browse(TX, MALE, {});
     expect(cards).toHaveLength(1);
-    expect(cards[0]).not.toHaveProperty('photoUrl');
-    expect(calls.filter(([name]) => name === 'temporaryLink')).toEqual([]);
+    expect(cards[0]?.photoUrl).toBe(`https://files.invalid/signed?expires=${String(TTL_SECONDS)}`);
+    expect(JSON.stringify(cards)).not.toContain(PHOTO_KEY);
+    expect(calls).toContainEqual(['temporaryLink', PHOTO_KEY, TTL_SECONDS]);
   });
 });
 
 // T070 (FR-333, R-203): the search matches a subject's name too. The fold here stands in for the
 // kernel's `ijazah_fold` (lower case and أ to ا are enough for these cases); the database specs
 // run the real one (`tests/db-integrity/discovery.spec.ts`).
-describe('DiscoveryService.browse: a search by subject (T070, FR-333)', () => {
+describe('DiscoveryService.browse: the search (T070, FR-333; 003:T135)', () => {
   const OTHER = '0199d0a0-0000-7000-8000-0000000000e4';
   const THIRD = '0199d0a0-0000-7000-8000-0000000000e5';
   const TAJWEED = {
@@ -240,37 +253,19 @@ describe('DiscoveryService.browse: a search by subject (T070, FR-333)', () => {
     return { asked, calls, service };
   }
 
-  it('hands identity the teachers of a subject whose folded Arabic name begins with the query, beside the name prefix', async () => {
+  // 003:T135 (rule d; FR-333 as amended): a subject's name matches no one; the name prefix alone.
+  it('hands identity the name prefix alone, whatever subject the query names', async () => {
     const { asked, service } = searching();
     await service.browse(TX, MALE, { query: 'احكام' });
-    expect(asked).toEqual([
-      expect.objectContaining({ namePrefix: 'احكام', alsoMatched: [OTHER, THIRD] }),
-    ]);
-  });
-
-  it('matches the English name without case, and a subject holding the query past its start not at all', async () => {
-    const { asked, service } = searching();
     await service.browse(TX, MALE, { query: 'TAJ' });
-    await service.browse(TX, MALE, { query: 'التجويد' });
-    await service.browse(TX, MALE, { query: 'weed' });
-    expect(asked.map((query) => (query as { alsoMatched?: string[] }).alsoMatched)).toEqual([
-      [OTHER, THIRD],
-      [],
-      [],
+    expect(asked).toEqual([
+      expect.objectContaining({ namePrefix: 'احكام' }),
+      expect.objectContaining({ namePrefix: 'TAJ' }),
     ]);
+    for (const query of asked) expect(query).not.toHaveProperty('alsoMatched');
   });
 
-  it('keeps the subject match inside the tab and the track the student chose', async () => {
-    const { asked, service } = searching();
-    await service.browse(TX, MALE, { query: 'tajweed', track: 'ijazah_track' });
-    await service.browse(TX, MALE, { query: 'tajweed', subjectId: SUBJECT.id });
-    expect(asked.map((query) => (query as { alsoMatched?: string[] }).alsoMatched)).toEqual([
-      [THIRD],
-      [],
-    ]);
-  });
-
-  it('marks no match on a card the subject alone matched, and the name prefix on one the name matched', async () => {
+  it('marks the name prefix on a card the name matched', async () => {
     const { service } = searching([visible({ id: OTHER, displayName: 'محمود' }), visible()]);
     const { cards } = await service.browse(TX, MALE, { query: 'احم' });
     expect(cards.map(({ teacherId, match }) => ({ teacherId, match }))).toEqual([
@@ -279,7 +274,7 @@ describe('DiscoveryService.browse: a search by subject (T070, FR-333)', () => {
     ]);
   });
 
-  it('asks no subject match of identity on a browse with no query', async () => {
+  it('asks no name match of identity on a browse with no query', async () => {
     const { asked, service } = searching();
     await service.browse(TX, MALE, {});
     expect(asked).toHaveLength(1);
@@ -460,10 +455,13 @@ describe('discovery and the programme package (006:T004)', () => {
     const { service } = browsing({ enabled: 1, fee: 0 });
     await expect(service.filters(TX, MALE, { subjectId: SUBJECT.id })).resolves.toEqual({
       riwayas: ['حفص'],
+      // 003:T135 (rule d): no ijazah of these is on the list.
+      riwayat: [],
     });
     const { service: open } = browsing(OPEN);
     await expect(open.filters(TX, MALE, { subjectId: SUBJECT.id })).resolves.toEqual({
       riwayas: ['حفص', 'ورش'],
+      riwayat: [],
     });
   });
 });

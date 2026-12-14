@@ -4,8 +4,9 @@
 // What is probed: a visible teacher's profile, field by field: the display name, the gender, the
 // photo as the storage port's signed link (never `users.photo_key`), the bio, the qualification, the
 // subjects of `teacher_subjects` whose subject is active, the rating and the review count, and the
-// active packages only, each with its subject, track, length, total and price per session; no
-// riwaya, tariq or chain of the teacher's approved credential appears anywhere in the answer. An
+// active packages only, each with its subject, track, length, total and price per session. Until
+// 003:T136 no riwaya, tariq or chain appeared; now the approved ijazahs answer theirs (FR-ISNAD-5)
+// with the listed tracks (003:T135), and a pending one is never read. An
 // excluded teacher (the other gender, a suspended or banned account, an application not approved, a
 // payout account not verified, a soft-deleted account) answers exactly what an unknown id answers,
 // NOT_FOUND with no field, in both directions. The router's refusals and its rate limit are
@@ -190,7 +191,13 @@ async function offer(
 }
 
 /** An approved credential of the teacher on `on`, with a riwaya and a tariq as transcribed. */
-async function approvedCredential(tx: Transaction, teacherId: string, on: SubjectRow) {
+async function approvedCredential(
+  tx: Transaction,
+  teacherId: string,
+  on: SubjectRow,
+  status: 'approved' | 'pending' = 'approved',
+  tariq: string = TARIQ,
+): Promise<string> {
   const { id: adminId } = await tx.adminUser.create({
     data: {
       email: `discovery-teacher-${randomUUID()}@example.invalid`,
@@ -208,20 +215,22 @@ async function approvedCredential(tx: Transaction, teacherId: string, on: Subjec
     },
     select: { id: true },
   });
-  await tx.teacherCredential.create({
+  const { id } = await tx.teacherCredential.create({
     data: {
       teacherUserId: teacherId,
       subjectId: on.id,
       documentId,
-      status: 'approved',
+      status,
       riwaya: RIWAYA,
-      tariq: TARIQ,
+      tariq,
       submittedWithApplication: true,
-      reviewedByAdminId: adminId,
-      reviewedAt: new Date('2026-10-18T09:00:00Z'),
+      ...(status === 'approved'
+        ? { reviewedByAdminId: adminId, reviewedAt: new Date('2026-10-18T09:00:00Z') }
+        : {}),
     },
     select: { id: true },
   });
+  return id;
 }
 
 /** What the profile read answers, or how it was refused, as the error filter would send it. */
@@ -251,7 +260,10 @@ describe.each(DIRECTIONS)('discovery.teacher for $name (FR-336)', ({ own }) => {
       const photoKey = `photos/${randomUUID()}/kept-private.webp`;
       const id = await teacher(tx, { gender: own, photoKey });
       await grant(tx, id, [quran, tajweed, retired]);
-      await approvedCredential(tx, id, quran);
+      const credentialId = await approvedCredential(tx, id, quran);
+      // 003:T136: a pending ijazah is never read.
+      const pendingTariq = `طريق معلقة ${randomUUID()}`;
+      await approvedCredential(tx, id, tajweed, 'pending', pendingTariq);
       const first = await offer(tx, id, quran, {
         track: 'ijazah_track',
         sessionCount: 3,
@@ -293,13 +305,17 @@ describe.each(DIRECTIONS)('discovery.teacher for $name (FR-336)', ({ own }) => {
               perSession_piasters: 20_000,
             },
           ],
+          // 003:T135, 003:T136 (rule d over T027's «no riwaya, tariq or chain»): the tracks, and the
+          // approved ijazah with its riwaya and tariq as transcribed and its chain (none here).
+          tracks: ['recitation', 'ijazah_track'],
+          ijazahs: [{ credentialId, riwayaText: RIWAYA, tariq: TARIQ, chain: [] }],
         },
       });
       if (!('profile' in answer)) throw new Error('the profile was refused');
       expect(answer.profile.subjects).toHaveLength(2);
       expect(discoveryTeacherOutput.strict().safeParse(answer.profile).success).toBe(true);
       const sent = JSON.stringify(answer);
-      for (const hidden of [photoKey, RIWAYA, TARIQ, 'riwaya', 'tariq', 'chain', 'photoKey']) {
+      for (const hidden of [photoKey, pendingTariq, 'photoKey']) {
         expect(sent, hidden).not.toContain(hidden);
       }
     });
@@ -324,6 +340,8 @@ describe.each(DIRECTIONS)('discovery.teacher for $name (FR-336)', ({ own }) => {
           subjects: [],
           reviewCount: 0,
           packages: [],
+          tracks: [],
+          ijazahs: [],
         },
       });
     });

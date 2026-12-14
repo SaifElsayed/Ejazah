@@ -151,7 +151,9 @@ function PackageForm({ item }: { readonly item?: TeacherFixedPackage }) {
   const creationOff = item === undefined && creationOffIn(creation, track);
   // Reading 1 («د»): the track a package of the list shows fixed, a frozen one's or, while the switch is
   // on, a recitation one's.
-  const trackLocked = item !== undefined && programmeOn && item.track === 'recitation';
+  // 003:T135 (the owner, 2026-12-14, third round, 2 (a)): an existing recitation package never turns
+  // onto the ijazah track, the programme on or off; 006:T028's turn is removed (the server refuses it).
+  const trackLocked = item !== undefined && item.track === 'recitation';
   const shownTrack = fixed?.track ?? (trackLocked ? item.track : undefined);
   const prices = programmePricesOf(pricesText);
   const ready =

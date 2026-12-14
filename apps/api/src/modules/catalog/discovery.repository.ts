@@ -158,3 +158,80 @@ export async function profilePackages(
   });
   return rows.map(({ id, subject, ...columns }) => ({ id, subject, ...packageTermsOf(columns) }));
 }
+
+/** 003:T135: a riwaya of the seeded list as discovery orders and answers it. */
+export interface ListedRiwaya {
+  readonly id: string;
+  readonly nameAr: string;
+  readonly nameEn: string;
+  readonly sortOrder: number;
+}
+
+/**
+ * 003:T135: one approved ijazah of a teacher and its riwaya of the list (null on an old row not
+ * linked yet): it opens مسار الإجازة and gives the card and the filter their riwayat.
+ */
+export interface ApprovedIjazahRow {
+  readonly teacherUserId: string;
+  readonly credentialId: string;
+  readonly riwaya: ListedRiwaya | null;
+}
+
+/** 003:T135: the approved ijazahs of `teacherIds`, by `teacher_credentials`' teacher index. */
+export async function approvedIjazahs(
+  tx: Pick<Transaction, 'teacherCredential'>,
+  teacherIds: readonly string[],
+): Promise<ApprovedIjazahRow[]> {
+  if (teacherIds.length === 0) return [];
+  const rows = await tx.teacherCredential.findMany({
+    where: { teacherUserId: { in: [...new Set(teacherIds)] }, status: 'approved' },
+    orderBy: { id: 'asc' },
+    select: {
+      id: true,
+      teacherUserId: true,
+      listedRiwaya: { select: { id: true, nameAr: true, nameEn: true, sortOrder: true } },
+    },
+  });
+  return rows.map(({ id, teacherUserId, listedRiwaya }) => ({
+    teacherUserId,
+    credentialId: id,
+    riwaya: listedRiwaya,
+  }));
+}
+
+/** 003:T136: one approved ijazah on the teacher's page, its chain origin first. */
+export interface ApprovedChainRow {
+  readonly credentialId: string;
+  readonly riwaya: ListedRiwaya | null;
+  readonly riwayaText: string | null;
+  readonly tariq: string | null;
+  readonly chain: readonly { readonly position: number; readonly names: readonly string[] }[];
+}
+
+/**
+ * 003:T136 (FR-ISNAD-5): the approved ijazahs of one teacher the predicate has already answered,
+ * oldest first; a pending, waiting or rejected one is never read.
+ */
+export async function approvedChains(
+  tx: Pick<Transaction, 'teacherCredential'>,
+  teacherId: string,
+): Promise<ApprovedChainRow[]> {
+  const rows = await tx.teacherCredential.findMany({
+    where: { teacherUserId: teacherId, status: 'approved' },
+    orderBy: { id: 'asc' },
+    select: {
+      id: true,
+      riwaya: true,
+      tariq: true,
+      listedRiwaya: { select: { id: true, nameAr: true, nameEn: true, sortOrder: true } },
+      isnadEntries: { orderBy: { position: 'asc' }, select: { position: true, names: true } },
+    },
+  });
+  return rows.map(({ id, riwaya, tariq, listedRiwaya, isnadEntries }) => ({
+    credentialId: id,
+    riwaya: listedRiwaya,
+    riwayaText: riwaya,
+    tariq,
+    chain: isnadEntries,
+  }));
+}
