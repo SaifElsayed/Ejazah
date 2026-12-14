@@ -15,7 +15,8 @@ import { certificatesAttacks } from './certificates.attacks.js';
 import { reportsAttacks } from './reports.attacks.js';
 // 005:T013 (B47): `genderFlags.raise`.
 import { genderFlagsAttacks } from './gender-flags.attacks.js';
-// T037 of specs/004-sessions: `chat.list` and `chat.send`; T038 `chat.attachmentLink`.
+// T037 of specs/004-sessions: `chat.list` and `chat.send`; T038 `chat.attachmentLink`; R3 T094
+// `chat.block` and `chat.unblock` (in `chatAttacks`).
 import { chatAttacks, chatDocumentAttacks } from './chat.attacks.js';
 import { checkoutAttacks } from './checkout.attacks.js';
 import { discoveryAttacks } from './discovery.attacks.js';

@@ -220,6 +220,8 @@ const enrollments: ChatEnrollments = {
     underLock?.();
   },
 };
+// R3 T094: the standing blocks a case plants on the chat.
+let standingBlocks: { id: string; blockerUserId: string }[] = [];
 const store = {
   partiesOf: async (_tx: Transaction, userIds: readonly string[]) => {
     trace.push(`read parties ${[...userIds].join(',')}`);
@@ -233,6 +235,9 @@ const store = {
   lockSender: async (_tx: Transaction, userId: string) => {
     trace.push(`lock users ${userId}`);
   },
+  // R3 T094 (rule d): the chat's blocks, none unless a case plants one.
+  lockParties: async () => undefined,
+  standingBlocksOf: async () => standingBlocks,
   insertAttachment: async (_tx: Transaction, row: NewChatAttachment) => {
     trace.push(`insert attachment by ${row.senderUserId}`);
     if (insertFails) throw new Error('the insert failed');
@@ -525,6 +530,40 @@ describe('POST /uploads/chat: a photo (T086; FR-490 as amended, R-SEC-4)', () =>
 });
 
 // T089 (SRS §3.14, DEC-129; ERD changelog row 104): «off = hide in the app + the server refuses».
+// R3 T094 (SRS FR-SESS-22; FR-518): while a block stands on the chat, either party's file is refused
+// FORBIDDEN chat_blocked before anything is decoded or stored, one line, nothing written.
+describe('POST /uploads/chat: while a block stands on the chat (R3 T094)', () => {
+  it.each([
+    ['the blocked party', STUDENT, TEACHER],
+    ['the blocker', STUDENT, STUDENT],
+  ])(
+    'refuses %s FORBIDDEN chat_blocked, nothing decoded or stored, one line',
+    async (_name, sender, blocker) => {
+      standingBlocks = [{ id: '0199d0a0-0000-7000-8000-00000000b001', blockerUserId: blocker }];
+      try {
+        const response = await upload({ filename: 'a.pdf', bytes: pdfBytes() });
+        expect(response.status).toBe(403);
+        await expect(response.json()).resolves.toMatchObject({
+          error: { code: 'FORBIDDEN', details: [{ path: 'cause', code: 'chat_blocked' }] },
+        });
+        expect(stored()).toEqual([]);
+        expect(inserted).toEqual([]);
+        expect(trace).not.toContain('image turn');
+        const refusals = lines.filter((line) => line['msg'] === 'A chat call was refused');
+        expect(refusals).toHaveLength(1);
+        expect(refusals[0]).toMatchObject({
+          userId: sender,
+          enrollmentId: ENROLLMENT,
+          errorCode: 'FORBIDDEN',
+          reason: 'chat_blocked',
+        });
+      } finally {
+        standingBlocks = [];
+      }
+    },
+  );
+});
+
 describe('POST /uploads/chat: while chat_attachments_enabled is off (T089)', () => {
   it.each([
     ['a document', pdfBytes()],

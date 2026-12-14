@@ -204,6 +204,9 @@ import type {
   CertificatesListOutput,
   ChatAttachmentLinkInput,
   ChatAttachmentLinkOutput,
+  // R3 004:T094: the chat's block.
+  ChatBlockInput,
+  ChatBlockOutput,
   ChatListInput,
   ChatListOutput,
   ChatSendInput,
@@ -746,6 +749,9 @@ export interface AppCaller {
     send(input: ChatSendInput): Promise<ChatSendOutput>;
     /** T038: a signed link to a message's document, attacked in `chat.attacks.ts`. */
     attachmentLink(input: ChatAttachmentLinkInput): Promise<ChatAttachmentLinkOutput>;
+    /** R3 004:T094: the block and its lift, attacked in `chat.attacks.ts`. */
+    block(input: ChatBlockInput): Promise<ChatBlockOutput>;
+    unblock(input: ChatBlockInput): Promise<ChatBlockOutput>;
   };
   /** 006:T007: the teacher's offer, attacked in `programme.attacks.ts`. */
   readonly programme: {

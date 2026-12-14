@@ -25,12 +25,19 @@
 //                         changed in the world, as the server's record), the own enrollment answers as
 //                         a nonexistent one, from either party, and again as theirs once restored
 //                         (moved from clientSuppliedGender unchanged).
+// R3 T094 (SRS DEC-137, FR-SESS-22; FR-518): `chat.block` and `chat.unblock` under the same attacks,
+// so a third party, the other gender's above all, can neither block a chat nor lift its block: each
+// answers as an enrollment that never existed and writes nothing. Each block an attack makes on the
+// own chat is lifted before the attack ends, so the world's chat stays open for every other attack;
+// the unblock's directCall first has the other pair's student block their chat, then shows that
+// neither party of the own pair lifts it and that it still stands.
 import { randomUUID } from 'node:crypto';
 
 import { expect } from 'vitest';
 
 import type {
   ChatAttachmentLinkInput,
+  ChatBlockInput,
   ChatListInput,
   ChatSendInput,
 } from '../../packages/contracts/src/index.js';
@@ -45,7 +52,7 @@ import {
 
 const HOLDS = 'R-GENDER-1, R-GENDER-2, R-GENDER-4, FR-432, FR-488, FR-496, SC-407';
 
-type Procedure = 'list' | 'send';
+type Procedure = 'list' | 'send' | 'block' | 'unblock';
 
 /** One call of `procedure` on `enrollmentId`, as the phone sends it; a send under a fresh key. */
 function call(
@@ -54,6 +61,9 @@ function call(
   enrollmentId: string,
   extra: Record<string, unknown> = {},
 ): Promise<unknown> {
+  if (procedure === 'block' || procedure === 'unblock') {
+    return caller.chat[procedure]({ enrollmentId, ...extra } as ChatBlockInput);
+  }
   return procedure === 'list'
     ? caller.chat.list({ enrollmentId, ...extra } as ChatListInput)
     : caller.chat.send({
@@ -86,9 +96,13 @@ async function expectOwnChat(
   const answer = (await call(caller, procedure, enrollmentId, extra)) as {
     messages?: unknown;
     mine?: unknown;
+    blockedByMe?: unknown;
   };
   if (procedure === 'list') expect(Array.isArray(answer.messages)).toBe(true);
-  else expect(answer.mine).toBe(true);
+  else if (procedure === 'send') expect(answer.mine).toBe(true);
+  else expect(answer.blockedByMe).toBe(procedure === 'block');
+  // R3 T094: a block made on the own chat is lifted at once, so the chat stays open.
+  if (procedure === 'block') await caller.chat.unblock({ enrollmentId });
 }
 
 /** The requester's pair and the other gender's, in the world built once per file. */
@@ -111,6 +125,10 @@ function attacksOn(procedure: Procedure): SessionProcedureAttacks {
     attacks: {
       async directCall(direction) {
         const { own, theirs } = await pairsFor(direction);
+        if (procedure === 'unblock') {
+          await expectNoLiftByAThirdParty(own, theirs);
+          return;
+        }
         for (const party of partiesOf(own)) {
           await expectOwnChat(party.caller, procedure, own.enrollmentId);
           await expectChatHidden(party.caller, procedure, theirs.enrollmentId);
@@ -182,9 +200,31 @@ function attacksOn(procedure: Procedure): SessionProcedureAttacks {
   };
 }
 
+/**
+ * R3 T094: the other pair's student blocks their chat; neither party of the own pair lifts it, each
+ * answered as an enrollment that never existed, and the block still stands; the own pair's unblock
+ * of its own chat is answered; the other pair's block lifted by its own student at the end.
+ */
+async function expectNoLiftByAThirdParty(own: SessionPair, theirs: SessionPair): Promise<void> {
+  await theirs.student.caller.chat.block({ enrollmentId: theirs.enrollmentId });
+  try {
+    for (const party of partiesOf(own)) {
+      await expectOwnChat(party.caller, 'unblock', own.enrollmentId);
+      await expectChatHidden(party.caller, 'unblock', theirs.enrollmentId);
+    }
+    const page = await theirs.student.caller.chat.list({ enrollmentId: theirs.enrollmentId });
+    expect(page.block).toEqual({ byMe: true });
+  } finally {
+    await theirs.student.caller.chat.unblock({ enrollmentId: theirs.enrollmentId });
+  }
+}
+
 export const chatAttacks: readonly SessionProcedureAttacks[] = [
   attacksOn('list'),
   attacksOn('send'),
+  // R3 T094.
+  attacksOn('block'),
+  attacksOn('unblock'),
 ];
 
 // T038 of specs/004-sessions — `chat.attachmentLink`'s attacks (FR-496, SC-407; FR-489, FR-432;
