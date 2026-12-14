@@ -48,7 +48,6 @@ import {
   enrollmentQueryKey,
 } from './api';
 import { checkoutStatusQueryKey } from '../checkout/outcome-api';
-import { Main } from '../home';
 import { EnrollmentDetail, Enrollments, EnrollmentsEnded } from './index';
 import { EnrollmentSessions } from './screens/EnrollmentDetail';
 
@@ -748,10 +747,10 @@ describe('EnrollmentDetail', () => {
 // The owner's decision of 2026-11-04 (reading 6 of B31's report refused): a pending enrollment
 // whose last order the server reports failed or expired is not Confirming. It says «بانتظار الدفع»,
 // runs no schedule and never says FR-384's message; one whose order is not read since the screen
-// opened claims nothing. On the tab, the home and the detail alike.
+// opened claims nothing. On the tab and the detail alike. (003:T137, R3, rule d: the home no longer
+// shows a pending enrollment nor polls Confirming; its own spec, `student/home/home.spec.tsx`, holds it.)
 describe.each<[string, () => ReactElement]>([
   ['Enrollments', () => <Enrollments />],
-  ['Main', () => <Main />],
   ['EnrollmentDetail', () => <EnrollmentDetail />],
 ])('%s: a pending enrollment’s last order', (_name, ui) => {
   const answer = (item: StudentEnrollmentItem) => {
