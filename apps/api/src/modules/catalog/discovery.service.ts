@@ -66,7 +66,6 @@ import {
   type DiscoveryTeacherOutput,
   type DiscoveryTeacherPackage,
   type PackageTrack,
-  packageTrack,
 } from '@ijazah/contracts';
 import { lowest, perSession, type Piasters, toPlainNumber } from '@ijazah/money';
 import { z } from 'zod';
@@ -101,6 +100,7 @@ import {
   programmeAvailabilityOf,
 } from './packages.service.js';
 import type { SubjectRow } from './subjects.repository.js';
+import { tracksShownOf } from './teacher-tracks.js';
 
 export const DISCOVERY_PAGE_SIZE_SETTING = 'discovery_page_size';
 
@@ -480,10 +480,9 @@ export class DiscoveryService implements DiscoveryCatalog {
     const listing = new Map<string, PackageTrack[]>();
     for (const id of ids) {
       const offered = new Set((offeredBy.get(id) ?? []).map(({ track }) => track));
-      const tracks = packageTrack.options.filter(
-        (track) =>
-          offered.has(track) &&
-          (track === 'ijazah_track' ? holders.has(id) : (chosen.get(id) ?? []).includes(track)),
+      // The one rule «مساراتك» shares (`teacher-tracks.ts`), each track with an active package.
+      const tracks = tracksShownOf(chosen.get(id) ?? [], holders.has(id)).filter((track) =>
+        offered.has(track),
       );
       if (tracks.length > 0) listing.set(id, tracks);
     }

@@ -379,6 +379,9 @@ const services = {
     database,
     settings,
     storage: ports.storage,
+    // 002:T209 (the owner's «Approve all six», 1): «مساراتك», catalog's one rule, in a read of its own.
+    tracksOf: (teacherUserId) =>
+      transactionsOver(database).run((tx) => catalog.teacherTracksOf(tx, teacherUserId)),
   }),
   // `discovery` (T026, T027): catalog's discovery service (T025) composed with booking's nearest
   // slots; the profile's photo is the storage port's signed link (T027).

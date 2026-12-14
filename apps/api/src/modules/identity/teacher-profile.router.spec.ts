@@ -111,6 +111,23 @@ describe('get', () => {
     await surface.as('approved').teacher.profile.get();
     expect(services.calls).toEqual([['get', PROFILE_CALLER, 'male']]);
   });
+
+  // 002:T209 (the owner's «Approve all six», 1, 2026-12-14): «مساراتك», the service's answer.
+  it('answers the tracks the service gives, an additive field', async () => {
+    const withTracks = {
+      ...services.teacherProfile,
+      get: async () => ({
+        displayName: 'Spec Teacher',
+        bio: '',
+        qualificationSummary: 'Spec qualification',
+        gender: 'female' as const,
+        published: false,
+        tracks: ['recitation' as const],
+      }),
+    };
+    const answer = await profileSurfaceOf(withTracks).as('approved').teacher.profile.get();
+    expect(answer).toMatchObject({ tracks: ['recitation'] });
+  });
 });
 
 describe('update', () => {

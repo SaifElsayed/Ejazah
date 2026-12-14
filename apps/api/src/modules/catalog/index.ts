@@ -422,6 +422,9 @@ export { activeSubjectsAmong } from './subjects.repository.js';
 // ijazah and a new package are written on (Q-A1 (a)).
 export { listedRiwayatAmong, listRiwayat } from './riwayat.repository.js';
 export { LAUNCH_SUBJECT_ID } from './packages.service.js';
+// 002:T209 (the owner's «Approve all six», 1, 2026-12-14): the tracks one teacher is shown on, for
+// `teacher.profile.get`'s «مساراتك» (bound by `main.ts`), by the rule discovery lists them with.
+export { teacherTracksOf } from './teacher-tracks.js';
 /** Subjects by id, active or not, with both names: an enrollment's snapshot subject (T037, FR-358). */
 export { subjectSummariesOf } from './subjects.repository.js';
 

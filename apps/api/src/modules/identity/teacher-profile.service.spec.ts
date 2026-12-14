@@ -37,6 +37,8 @@ const service = () =>
     database,
     settings: settingsOf(SEEDED_SETTINGS),
     storage: new SpecStorage(),
+    // 002:T209 (rule d): «مساراتك» is catalog's rule (teacher-tracks.spec.ts); answered as given.
+    tracksOf: async () => ['recitation'],
   });
 
 const refused = (code: string) =>
@@ -78,6 +80,7 @@ describe('get', () => {
       qualificationSummary: 'إجازة في رواية حفص',
       gender: 'male',
       published: false,
+      tracks: ['recitation'],
     });
   });
 
