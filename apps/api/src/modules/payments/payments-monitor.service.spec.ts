@@ -160,6 +160,8 @@ function storeOf(orders: readonly MonitorOrderRow[]): Recorded {
       { eventType: 'failed', receivedAt: new Date('2026-11-03T10:01:00Z') },
       { eventType: 'paid', receivedAt: new Date('2026-11-03T10:05:00Z') },
     ],
+    // 006:T051 (rule d): no order of these specs carries a consent unless a case says so.
+    consentOrderOf: async () => null,
     paidOrdersOf: async (_tx, enrollmentId) =>
       orders
         .filter((row) => row.enrollmentId === enrollmentId)
@@ -504,6 +506,85 @@ describe('payments.get', () => {
 // the owner's «موافق» of 2026-11-24). Example: an automatic 1,000 EGP month whose intention got no
 // answer has no gateway id; it is listed with `''` (the panel's «—»), and every other order of its
 // page is listed too.
+// 006:T051 (Batch R4; SRS DEC-145; the line's «The administrator»): the order's page shows both ticks
+// with their text's version and instant, and the order they were given on: this one, or for an
+// automatic charge, which records none of its own, the order whose saved card it uses.
+describe('payments.get: the automatic renewal’s consent (006:T051)', () => {
+  const AT = new Date('2026-11-03T08:00:00Z');
+  const consent = {
+    id: orderId(3),
+    gatewayOrderId: 'fake_order_3',
+    cardConsentAt: AT,
+    cardConsentVersion: '2026-12-13',
+    termsConsentAt: AT,
+    termsConsentVersion: '2026-12',
+  };
+  const answerOf = async (
+    row: MonitorOrderRow,
+    consents: Awaited<ReturnType<PaymentsMonitorStore['consentOrderOf']>>,
+  ) => {
+    const asked: unknown[] = [];
+    const store: PaymentsMonitorStore = {
+      ...storeOf([row]),
+      consentOrderOf: async (_tx, asking) => {
+        asked.push(asking.id);
+        return consents;
+      },
+    };
+    const answer = await serviceOver(store).get(tx, row.id);
+    expect(asked).toEqual([row.id]);
+    return answer;
+  };
+  const both = {
+    paymentId: orderId(3),
+    gatewayOrderId: 'fake_order_3',
+    autoRenew: { textVersion: '2026-12-13', at: '2026-11-03T08:00:00.000Z' },
+    terms: { textVersion: '2026-12', at: '2026-11-03T08:00:00.000Z' },
+  };
+
+  it('answers both ticks of the order, each with its version and instant', async () => {
+    const month = order(3, { kind: 'instalment', instalmentMonth: 1, status: 'paid' });
+    expect((await answerOf(month, consent)).consent).toEqual(both);
+  });
+
+  it('answers an automatic charge with the order the consent was given on', async () => {
+    const charge = order(5, { kind: 'instalment', instalmentMonth: 2, automatic: true });
+    const answer = await answerOf(charge, consent);
+    expect(answer.paymentId).toBe(orderId(5));
+    expect(answer.consent).toEqual(both);
+  });
+
+  it('answers the one consent of before with its instant alone, its text’s version not kept', async () => {
+    const old = {
+      ...consent,
+      cardConsentVersion: null,
+      termsConsentAt: null,
+      termsConsentVersion: null,
+    };
+    expect((await answerOf(order(3, { status: 'paid' }), old)).consent).toEqual({
+      paymentId: orderId(3),
+      gatewayOrderId: 'fake_order_3',
+      autoRenew: { at: '2026-11-03T08:00:00.000Z' },
+    });
+  });
+
+  it.each([
+    ['no order the consent was given on', null],
+    [
+      'an order with no consent',
+      {
+        ...consent,
+        cardConsentAt: null,
+        cardConsentVersion: null,
+        termsConsentAt: null,
+        termsConsentVersion: null,
+      },
+    ],
+  ])('answers no consent for %s', async (_words, row) => {
+    expect(await answerOf(order(3), row)).not.toHaveProperty('consent');
+  });
+});
+
 describe("the programme's orders on the monitor (006:T018)", () => {
   const unanswered = order(4, {
     gatewayOrderId: null,

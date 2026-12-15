@@ -47,13 +47,17 @@
 // opens its sheet (`ccard`): what the new card pays and replaces, the consent, «المتابعة إلى الدفع»; a
 // programme closed because the offer was not paid in time (`soexp`) says so, read from
 // `checkout.status` after a paid assessment only (the one whose enrollment always has an order).
-import type {
-  EnrollmentProgramme,
-  ProgrammeCard,
-  ProgrammeGetOutput,
-  ProgrammeOffer,
-  ProgrammePlan,
-  ProgrammeState,
+// 006:T051 (Batch R4; SRS DEC-145): the consent, on «شهريًا» and in `ccard`, is two ticks
+// (`AutoRenewConsent.tsx`); the renewal's state, «إيقاف» and its dialog stay as they are.
+import {
+  type EnrollmentProgramme,
+  laterMonthFollows,
+  type ProgrammeCard,
+  type ProgrammeConsents,
+  type ProgrammeGetOutput,
+  type ProgrammeOffer,
+  type ProgrammePlan,
+  type ProgrammeState,
 } from '@ijazah/contracts';
 import {
   type Piasters,
@@ -61,6 +65,7 @@ import {
   programmeMonthAmount,
   programmeMonthCount,
   programmeMonthSessions,
+  programmeSplitsByMonth,
   shareLeft,
   toPlainNumber,
 } from '@ijazah/money';
@@ -74,7 +79,6 @@ import {
   Banner,
   Button,
   Card,
-  CheckRow,
   Dialog,
   Field,
   IconTile,
@@ -105,6 +109,7 @@ import {
   renewInputOf,
 } from '../gates';
 import { AssessmentEnd } from './AssessmentEnd';
+import { AutoRenewConsent, useAutoRenewConsent } from './AutoRenewConsent';
 
 /** FR-BOOK-12's screen, as the booking sheet reaches it. */
 const CHECKOUT_PREVIOUS_ROUTE = '/(student)/checkout/previous';
@@ -255,10 +260,9 @@ function Programme({
           view={view.offer}
           zone={zone}
           busy={busy}
-          onPay={(plan, consent) => {
-            const input = payInputOf(plan, consent);
-            void checkout('pay', () => actions.pay(input.plan, input.saveCard));
-          }}
+          onPay={(plan, consents) =>
+            void checkout('pay', () => actions.pay(payInputOf(plan, consents)))
+          }
           onCancel={() => void act('cancel', actions.cancel)}
         />
       )}
@@ -269,8 +273,9 @@ function Programme({
           zone={zone}
           busy={busy}
           autoRenew={view.autoRenewOff}
-          onRenew={(button, consent) =>
-            void checkout(button, () => actions.renew(renewInputOf(button, consent).saveCard))
+          weeklyTimes={weeklyTimes}
+          onRenew={(button, consents) =>
+            void checkout(button, () => actions.renew(renewInputOf(button, consents)))
           }
           onTurnOff={() => void act('autoRenewOff', actions.autoRenewOff)}
         />
@@ -381,7 +386,7 @@ function OfferPart({
   readonly view: OfferView;
   readonly zone: string;
   readonly busy: Busy;
-  readonly onPay: (plan: ProgrammePlan, consent: boolean) => void;
+  readonly onPay: (plan: ProgrammePlan, consents: ProgrammeConsents | null) => void;
   readonly onCancel: () => void;
 }) {
   const t = useT();
@@ -395,6 +400,12 @@ function OfferPart({
   // What the checkout charges for the whole: the total less the fee as paid; unknown while it is.
   const rest_piasters =
     assessmentPaid === null ? null : shareLeft(total_piasters, [], piasters(assessmentPaid));
+  // 006:T051: a rest too small to split by months is paid in full only, as the server refuses it.
+  const byMonths =
+    monthCount !== null &&
+    (rest_piasters === null ||
+      weeklyTimes === undefined ||
+      programmeSplitsByMonth(rest_piasters, offer.sessionCount, weeklyTimes));
   const timeLabel = useTimeLabel();
   const rows: { readonly label: string; readonly value: string; readonly kind?: 'total' }[] = [
     {
@@ -456,11 +467,12 @@ function OfferPart({
       {view.pay ? (
         <PayChoice
           busy={busy === 'pay'}
-          inFullOnly={monthCount === null}
+          inFullOnly={!byMonths}
+          asksConsent={monthCount !== null && laterMonthFollows(1, monthCount)}
           deadline={payBy === null ? null : when(payBy)}
           inFull_piasters={rest_piasters}
           firstMonth_piasters={
-            rest_piasters === null || monthCount === null || weeklyTimes === undefined
+            rest_piasters === null || !byMonths || weeklyTimes === undefined
               ? null
               : programmeMonthAmount(rest_piasters, offer.sessionCount, 1, weeklyTimes)
           }
@@ -473,7 +485,7 @@ function OfferPart({
                 })
           }
           months={
-            monthCount === null || weeklyTimes === undefined ? null : (
+            !byMonths || weeklyTimes === undefined ? null : (
               <MonthsSplit
                 sessionCount={offer.sessionCount}
                 weeklyTimes={weeklyTimes}
@@ -593,12 +605,16 @@ function MonthLine({ line, amount }: { readonly line: string; readonly amount: s
 
 /**
  * «طريقة الدفع»: in full or monthly (the ijazah track; a recitation offer is paid in full alone); the
- * consent on «monthly» only, unticked until the student ticks it, under the months. Then the deadline
- * and «ادفع {المبلغ}»: the rest in full, or the first month; the plain words while the amount is unknown.
+ * consent on «monthly» only, its two ticks unticked until the student ticks them, under the months
+ * (006:T051): both save the card, neither pays this month by hand, one alone keeps «ادفع» off and
+ * says why above it; no ticks where no later month follows (an offer of one month). Then the
+ * deadline and «ادفع {المبلغ}»: the rest in full, or the first month; the plain words while the amount is
+ * unknown.
  */
 function PayChoice({
   busy,
   inFullOnly,
+  asksConsent,
   deadline,
   inFull_piasters,
   firstMonth_piasters,
@@ -608,6 +624,8 @@ function PayChoice({
 }: {
   readonly busy: boolean;
   readonly inFullOnly: boolean;
+  /** A later month follows the first, so its card may be saved. */
+  readonly asksConsent: boolean;
   /** The pay-by instant as shown; null when none is served. */
   readonly deadline: string | null;
   readonly inFull_piasters: Piasters | null;
@@ -615,12 +633,14 @@ function PayChoice({
   /** «الإجمالي بالأقساط …» on «شهريًا»; null while the rest or the months are unknown. */
   readonly monthlyHint: string | null;
   readonly months: ReactNode;
-  readonly onPay: (plan: ProgrammePlan, consent: boolean) => void;
+  readonly onPay: (plan: ProgrammePlan, consents: ProgrammeConsents | null) => void;
 }) {
   const t = useT();
   const locale = useLocale();
-  const [plan, setPlan] = useState<ProgrammePlan>('in_full');
-  const [consent, setConsent] = useState(false);
+  const [chosen, setPlan] = useState<ProgrammePlan>('in_full');
+  const plan = inFullOnly ? 'in_full' : chosen;
+  const consent = useAutoRenewConsent(asksConsent ? firstMonth_piasters : null);
+  const oneTick = plan === 'monthly' && consent.incomplete;
   const amount_piasters = plan === 'monthly' ? firstMonth_piasters : inFull_piasters;
   const hint = plan === 'monthly' ? monthlyHint : t('programme.student.pay.inFullHint');
   return (
@@ -641,12 +661,7 @@ function PayChoice({
       {plan === 'monthly' ? (
         <View style={{ gap: tokens.space['3'] }}>
           {months}
-          <CheckRow
-            label={t('programme.student.consent')}
-            checked={consent}
-            onChange={setConsent}
-            top
-          />
+          <AutoRenewConsent consent={consent} />
         </View>
       ) : null}
       {deadline === null ? null : (
@@ -654,6 +669,11 @@ function PayChoice({
           {t('programme.student.offer.deadline', { when: deadline })}
         </Banner>
       )}
+      {oneTick ? (
+        <Text variant="callout" tone="muted">
+          {t('programme.student.pay.oneConsent')}
+        </Text>
+      ) : null}
       <Button
         label={
           amount_piasters === null
@@ -666,7 +686,8 @@ function PayChoice({
         }
         layout="block"
         loading={busy}
-        onPress={() => onPay(plan, consent)}
+        disabled={oneTick}
+        onPress={() => onPay(plan, consent.consents)}
       />
     </View>
   );
@@ -684,6 +705,7 @@ function RenewalPart({
   zone,
   busy,
   autoRenew,
+  weeklyTimes,
   onRenew,
   onTurnOff,
 }: {
@@ -693,7 +715,9 @@ function RenewalPart({
   readonly busy: Busy;
   /** A card is saved: the automatic charge runs and can be turned off (`gates.ts`). */
   readonly autoRenew: boolean;
-  readonly onRenew: (button: RenewalButton, consent: boolean) => void;
+  /** The enrollment's weekly times, undefined while unread; with them, the month's amount. */
+  readonly weeklyTimes: number | undefined;
+  readonly onRenew: (button: RenewalButton, consents: ProgrammeConsents | null) => void;
   readonly onTurnOff: () => void;
 }) {
   const t = useT();
@@ -757,16 +781,17 @@ function RenewalPart({
           variant={RENEWAL_BUTTON[button].variant}
           layout="block"
           loading={busy === button}
-          onPress={() => (button === 'changeCard' ? setChanging(true) : onRenew(button, false))}
+          onPress={() => (button === 'changeCard' ? setChanging(true) : onRenew(button, null))}
         />
       ))}
       {changing && card !== null ? (
         <ChangeCardSheet
           card={card}
+          month_piasters={nextMonthAmountOf(programme, weeklyTimes)}
           onClose={() => setChanging(false)}
-          onContinue={(consent) => {
+          onContinue={(consents) => {
             setChanging(false);
-            onRenew('changeCard', consent);
+            onRenew('changeCard', consents);
           }}
         />
       ) : null}
@@ -775,20 +800,45 @@ function RenewalPart({
 }
 
 /**
+ * 006:T051: what `programme.renew` charges for the next unpaid month (`monthPaymentOf`,
+ * `checkout.service.ts`), the last month its remainder; null while anything it needs is unknown.
+ */
+function nextMonthAmountOf(
+  { offer, assessmentPaid_piasters, monthsPaid, monthCount }: ProgrammeGetOutput,
+  weeklyTimes: number | undefined,
+): Piasters | null {
+  const paid = assessmentPaid_piasters ?? null;
+  if (offer === null || paid === null || monthCount === null || weeklyTimes === undefined) {
+    return null;
+  }
+  const month = monthsPaid + 1;
+  if (month > programmeMonthCount(offer.sessionCount, weeklyTimes)) return null;
+  const rest_piasters = shareLeft(piasters(offer.total_piasters), [], piasters(paid));
+  return programmeSplitsByMonth(rest_piasters, offer.sessionCount, weeklyTimes)
+    ? programmeMonthAmount(rest_piasters, offer.sessionCount, month, weeklyTimes)
+    : null;
+}
+
+/**
  * «تغيير البطاقة» (`ccard`): the next month paid now with a new card, which replaces the saved one; the
- * consent, unticked at each opening, and «المتابعة إلى الدفع» only once it is ticked (FR-713).
+ * two ticks (006:T051), unticked at each opening, the first with that month's amount, and «المتابعة إلى
+ * الدفع» only once both are ticked (FR-713).
  */
 function ChangeCardSheet({
   card,
+  month_piasters,
   onClose,
   onContinue,
 }: {
   readonly card: ProgrammeCard;
+  /** What the next month charges; null while unknown. */
+  readonly month_piasters: Piasters | null;
   readonly onClose: () => void;
-  readonly onContinue: (consent: boolean) => void;
+  readonly onContinue: (consents: ProgrammeConsents) => void;
 }) {
   const t = useT();
-  const [consent, setConsent] = useState(false);
+  const consent = useAutoRenewConsent(month_piasters);
+  const { consents } = consent;
   return (
     <Sheet open onClose={onClose} title={t('programme.student.renew.changeCard')}>
       <Text tone="muted">
@@ -796,25 +846,20 @@ function ChangeCardSheet({
           card: t('programme.student.monthly.cardValue', { last4: card.last4 }),
         })}
       </Text>
-      <CheckRow
-        label={t('programme.student.consent')}
-        checked={consent}
-        onChange={setConsent}
-        top
-      />
+      <AutoRenewConsent consent={consent} />
       <Button
         label={t('programme.student.renew.continue')}
         layout="block"
-        disabled={!consent}
-        onPress={() => onContinue(consent)}
+        disabled={consents === null}
+        onPress={() => (consents === null ? undefined : onContinue(consents))}
       />
     </Sheet>
   );
 }
 
 /**
- * «إيقاف التجديد التلقائي» behind its dialog, its label and confirmation as before the frames (006:T051,
- * R4, owns their final look). Drawn only where `gates.ts` says a card is saved.
+ * «إيقاف التجديد التلقائي» behind its dialog, its label and confirmation as before the frames, which
+ * 006:T051 keeps (R4). Drawn only where `gates.ts` says a card is saved.
  */
 function AutoRenewOff({
   card,

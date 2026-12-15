@@ -10,15 +10,17 @@ import type {
   ProgrammeAssessmentEndOutput,
   ProgrammeCheckoutOutput,
   ProgrammeGetOutput,
-  ProgrammePlan,
 } from '@ijazah/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Crypto from 'expo-crypto';
 import { useMemo, useRef } from 'react';
 
+import { ME_QUERY_KEY } from '../../../lib/account';
 import { useApi } from '../../../lib/api';
-import { errorCodeOf } from '../../../lib/client';
+import { errorCodeOf, errorDetailsOf } from '../../../lib/client';
 import { keyHoldsAny } from '../../../lib/live-channel';
+import { PUBLIC_CONFIG_QUERY_KEY } from '../checkout/outcome-api';
+import type { CardChoice, payInputOf } from './gates';
 
 export const programmeQueryKey = (enrollmentId: string) =>
   ['student', 'programme', enrollmentId] as const;
@@ -34,8 +36,8 @@ export function useProgramme(enrollmentId: string, enabled: boolean) {
 }
 
 export interface ProgrammeActions {
-  pay(plan: ProgrammePlan, saveCard: boolean): Promise<ProgrammeCheckoutOutput>;
-  renew(saveCard: boolean): Promise<ProgrammeCheckoutOutput>;
+  pay(input: ReturnType<typeof payInputOf>): Promise<ProgrammeCheckoutOutput>;
+  renew(input: CardChoice): Promise<ProgrammeCheckoutOutput>;
   autoRenewOff(): Promise<ProgrammeActionOutput>;
   cancel(): Promise<ProgrammeActionOutput>;
   /** 006:T030 (FR-757, FR-758): the student's end of an assessment that will not happen. */
@@ -65,6 +67,15 @@ export function useProgrammeActions(enrollmentId: string): ProgrammeActions {
         answer = await send(keyed.current.key);
       } catch (error) {
         if (errorCodeOf(error) !== undefined) await readAgain();
+        // 006:T051: the Terms were raised since they were read: their version is read again, which
+        // unticks both ticks (`AutoRenewConsent.tsx`).
+        if (errorDetailsOf(error).some(({ code }) => code === 'consent_outdated')) {
+          await Promise.all(
+            [PUBLIC_CONFIG_QUERY_KEY, ME_QUERY_KEY].map((queryKey) =>
+              queries.invalidateQueries({ queryKey }),
+            ),
+          );
+        }
         throw error;
       }
       keyed.current = null;
@@ -72,13 +83,13 @@ export function useProgrammeActions(enrollmentId: string): ProgrammeActions {
       return answer;
     }
     return {
-      pay: (plan, saveCard) =>
-        run({ action: 'pay', plan, saveCard }, (idempotencyKey) =>
-          client.api.programme.pay.mutate({ enrollmentId, plan, saveCard, idempotencyKey }),
+      pay: (input) =>
+        run({ action: 'pay', ...input }, (idempotencyKey) =>
+          client.api.programme.pay.mutate({ enrollmentId, ...input, idempotencyKey }),
         ),
-      renew: (saveCard) =>
-        run({ action: 'renew', saveCard }, (idempotencyKey) =>
-          client.api.programme.renew.mutate({ enrollmentId, saveCard, idempotencyKey }),
+      renew: (input) =>
+        run({ action: 'renew', ...input }, (idempotencyKey) =>
+          client.api.programme.renew.mutate({ enrollmentId, ...input, idempotencyKey }),
         ),
       autoRenewOff: () =>
         run({ action: 'autoRenewOff' }, (idempotencyKey) =>

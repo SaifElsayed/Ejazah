@@ -833,7 +833,8 @@
         "paymentProcessing": "Your payment is being confirmed; you can't decline the offer now."
       },
       "chargePending": "This month's charge is already under way.",
-      "consent": "I agree to my card being saved to pay the next months automatically; I can turn automatic renewal off at any time.",
+      "autoRenewConsent": "I agree to {amount} Egyptian pounds being charged automatically every 4 weeks to the card I pay with now. I can turn automatic renewal off at any time before the charge is due, with “Turn automatic renewal off” on the subscription card; the next month is then not charged and the saved card is deleted. For help: support@ijazahapp.com",
+      "termsConsent": "I agree to the {terms} and the {privacy}.",
       "monthly": {
         "card": "Saved card",
         "cardValue": "•••• {last4}",
@@ -863,6 +864,7 @@
         "inFullHint": "All your sessions are booked once you pay.",
         "monthly": "Pay monthly",
         "plan": "How to pay",
+        "oneConsent": "Tick both to save the card, or neither to pay this month only.",
         "planInFull": "In full",
         "planMonthly": "Monthly",
         "monthlyHint": "The total by instalments is {total} over {months, plural, one {one month} other {# months}}."
