@@ -4,7 +4,8 @@
 // deciding (`payBlocked`, FR-706b) or the teacher's payment details are unverified (`payeePending`,
 // FR-716), each with its line, the administration's first; the cancellation always (FR-706). On a
 // running programme (`active`, `paused`): «renew now» with no card saved, «pay now» and «change
-// card» with one, only while `renewOpen` and never while `payeePending` or `chargePending`, each
+// card» with one («change card» not on the last month, which no later month follows), only while
+// `renewOpen` and never while `payeePending` or `chargePending`, each
 // with its line; the automatic renewal's off row only while a card is saved (FR-713a). The consent
 // (FR-713) saves the card on «monthly» only: in full has no later month to charge; «change card»
 // saves the new card with the same consent ticked only (PR #161 r1 Follow-up 1 (a)); since 006:T051
@@ -12,12 +13,13 @@
 // (FR-708, SRS DEC-114): «pay before» while `offered`, from the server's `payReminderFrom` on.
 import { secondsUntil } from '@ijazah/time/calendar';
 
-import type {
-  EnrollmentProgramme,
-  ProgrammeConsents,
-  ProgrammeGetOutput,
-  ProgrammePlan,
-  ProgrammeState,
+import {
+  type EnrollmentProgramme,
+  laterMonthFollows,
+  type ProgrammeConsents,
+  type ProgrammeGetOutput,
+  type ProgrammePlan,
+  type ProgrammeState,
 } from '@ijazah/contracts';
 
 export type RenewalButton = 'renewNow' | 'payNow' | 'changeCard';
@@ -61,13 +63,16 @@ function offerOf(programme: ProgrammeGetOutput): OfferView | null {
 
 function renewalOf(programme: ProgrammeGetOutput): RenewalView | null {
   if (!RUNNING.includes(programme.state)) return null;
-  const { renewOpen, payeePending, chargePending, card } = programme;
+  const { renewOpen, payeePending, chargePending, card, monthsPaid, monthCount } = programme;
   const open = renewOpen && !payeePending && !chargePending;
   const buttons: readonly RenewalButton[] = !open
     ? []
     : card === null
       ? ['renewNow']
-      : ['payNow', 'changeCard'];
+      : // 006:T051 (2026-12-15): a new card serves the later months; the last month has none.
+        monthCount !== null && laterMonthFollows(monthsPaid + 1, monthCount)
+        ? ['payNow', 'changeCard']
+        : ['payNow'];
   return { buttons, payeeLine: payeePending, chargeLine: chargePending };
 }
 

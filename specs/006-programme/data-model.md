@@ -26,6 +26,9 @@ changes. One more in B-P2 (`<stamp>_programme_card_consent`, stamped after
 - New: `confirmed_at` timestamptz NULL: the confirm step's per-order marker (V-3).
 - New (B-P2, T009): `card_consent_at` timestamptz NULL: the instant `saveCard` was ticked on a programme order;
   copied into `programme_cards.consented_at` by T013.
+- New (R4, T051): `card_consent_version` text NULL, `terms_consent_at` timestamptz NULL, `terms_consent_version`
+  text NULL: the two ticks' text versions and the second's instant, the request's, as `card_consent_at`; none on
+  an `automatic` order.
 - `gateway_order_id` becomes NULL-able, with a check: NULL only on an `automatic` order in `created` (until the
   gateway answers), `expired` (never answered), or `failed` with `decline_kind = 'hard'` (refused before the gateway,
   `no_payee`; PR #153 r3 Major 1). The unique index keeps non-NULL values unique (analyze N-3).

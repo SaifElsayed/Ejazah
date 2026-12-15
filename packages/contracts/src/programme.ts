@@ -412,6 +412,15 @@ export const AUTO_RENEW_CONSENT_VERSION = '2026-12-13';
 export const AUTO_RENEW_CONSENT_VERSIONS: readonly string[] = [AUTO_RENEW_CONSENT_VERSION];
 
 /**
+ * 006:T051 (the owner's «موافق على الكل» of 2026-12-15): whether a month is charged after `month` of
+ * `monthCount`. A card is saved only for later months, so on the last month, and on a programme of one
+ * month, the phone asks for no consent and offers no «change card», and the server refuses `saveCard`.
+ */
+export function laterMonthFollows(month: number, monthCount: number): boolean {
+  return month < monthCount;
+}
+
+/**
  * 006:T051 (SRS DEC-145): the automatic renewal's consent, two separate ticks, sent beside `saveCard:
  * true`. The first agrees to a charge of `amount_piasters` every 4 weeks, the amount the student read,
  * which must be what this order charges; the second to the Terms and the privacy policy, at the Terms'
@@ -449,10 +458,12 @@ export const programmeCheckoutOutput = z.object({ checkoutUrl });
 /**
  * `programme.pay`'s refusals; `payee_unverified` before the gateway, in live mode only (FR-716),
  * and `rest_not_positive` in full with a total not above the assessment's price (U-6). 006:T028
- * (B-FA; SRS DEC-116, FR-753): `in_full_only`, a recitation offer paid by months. Additive.
+ * (B-FA; SRS DEC-116, FR-753): `in_full_only`, a recitation offer paid by months; 006:T051
+ * (2026-12-15): or a rest too small to split by months. Additive.
  * 006:T051 (SRS DEC-145), before the gateway: `consent_required`, the card asked to be saved without
  * both ticks, or one tick alone; `consent_not_asked`, a consent with `saveCard: false`, or the card
- * asked to be saved on a payment in full, which no month follows; `consent_outdated`, a text never
+ * asked to be saved where no later month follows (`laterMonthFollows`): a payment in full, the last
+ * month, a programme of one month; `consent_outdated`, a text never
  * published, Terms not in force, or an amount this order does not charge. Additive.
  */
 export const programmePayRefusal = z.enum([
@@ -467,7 +478,10 @@ export const programmePayRefusal = z.enum([
   'consent_outdated',
 ]);
 
-/** `programme.renew`'s refusals (FR-713a, FR-715, FR-716); 006:T051: the consent's, as above. */
+/**
+ * `programme.renew`'s refusals (FR-713a, FR-715, FR-716); 006:T051: the consent's, as above, and
+ * `nothing_due` also for a rest that does not split by months, which no programme starts with.
+ */
 export const programmeRenewRefusal = z.enum([
   'party_suspended',
   'payee_unverified',

@@ -864,6 +864,7 @@
         "inFullHint": "All your sessions are booked once you pay.",
         "monthly": "Pay monthly",
         "plan": "How to pay",
+        "oneConsent": "Tick both to save the card, or neither to pay this month only.",
         "planInFull": "In full",
         "planMonthly": "Monthly",
         "monthlyHint": "The total by instalments is {total} over {months, plural, one {one month} other {# months}}."

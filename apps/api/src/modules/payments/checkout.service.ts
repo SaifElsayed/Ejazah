@@ -68,7 +68,10 @@
 // `acceptTerms` and the sign-up read it: the raised version from its raise on, the text the page
 // serves; its effective day blocks nothing and is not read. The first tick's amount is compared with
 // the order's gross once booking's check has answered, before the gateway. With neither tick and
-// `saveCard: false` the month is paid by hand (FR-713).
+// `saveCard: false` the month is paid by hand (FR-713). Where no later month follows
+// (`laterMonthFollows`: the last month, a programme of one month) `saveCard` is refused
+// `consent_not_asked`, before the gateway. A rest too small to split by months
+// (`programmeSplitsByMonth`) is refused by months `in_full_only`.
 // 006:T016 (FR-716, FR-720): `payee_unverified` before the gateway while, in live mode, the
 // teacher's payout account is not verified (T008's `createProgrammePayee`, the `payee` dependency).
 //
@@ -115,6 +118,7 @@ import type {
 import {
   AUTO_RENEW_CONSENT_VERSIONS,
   holdSlotIdsOf,
+  laterMonthFollows,
   teacherSharePercent,
   termsVersion,
 } from '@ijazah/contracts';
@@ -122,6 +126,8 @@ import {
   type Piasters,
   piasters,
   programmeMonthAmount,
+  programmeMonthCount,
+  programmeSplitsByMonth,
   shareLeft,
   teacherShare,
   toPlainNumber,
@@ -208,8 +214,9 @@ import type { ProgrammePayee } from './programme-payee.js';
 
 /**
  * 006:T009 (FR-711; K-5), 006:T027 (SRS DEC-117, FR-748; Q-5 (a)): the first payment's amount,
- * `packages/money`'s, from the rest, the offer's total less the assessment's fee as paid; null when
- * nothing is left (`rest_not_positive`, U-6), in either plan. In full: the rest. By months: month 1
+ * `packages/money`'s, from the rest, the offer's total less the assessment's fee as paid; refused when
+ * nothing is left (`rest_not_positive`, U-6), in either plan, and by months when the rest does not
+ * split (`in_full_only`, 006:T051). In full: the rest. By months: month 1
  * of the rest over the offer's sessions (`programmeMonthAmount`), the whole rest when it has 4
  * sessions or fewer. 10,000 EGP over 40 sessions with a 500 fee: 9,500, or 950. 006:T040 (owner-decisions
  * §H 52 (1); SRS DEC-122): a month is 4 sessions of each of the enrollment's N weekly times: 1,900 at
@@ -219,12 +226,34 @@ function firstPaymentOf(
   plan: ProgrammePayInput['plan'],
   target: Pick<ProgrammePayTarget, 'offerSessionCount' | 'weeklyTimes' | 'total_piasters'>,
   fee_piasters: Piasters,
-): Piasters | null {
+  refuse: Refuse,
+): Piasters {
+  const { offerSessionCount, weeklyTimes } = target;
   const rest_piasters = shareLeft(target.total_piasters, [], fee_piasters);
-  if (toPlainNumber(rest_piasters) === 0) return null;
-  return plan === 'in_full'
-    ? rest_piasters
-    : programmeMonthAmount(rest_piasters, target.offerSessionCount, 1, target.weeklyTimes);
+  if (toPlainNumber(rest_piasters) === 0) throw refuse('rest_not_positive');
+  if (plan === 'in_full') return rest_piasters;
+  if (!programmeSplitsByMonth(rest_piasters, offerSessionCount, weeklyTimes)) {
+    throw refuse('in_full_only');
+  }
+  return programmeMonthAmount(rest_piasters, offerSessionCount, 1, weeklyTimes);
+}
+
+/** A refusal's code, and the reason its line logs where the code alone does not say it. */
+type Refuse = (code: string, reason?: string) => DomainError;
+
+/**
+ * 006:T051 (2026-12-15): a card is saved for later months only, so `saveCard` on a month none follows
+ * is refused; the month itself is paid by hand.
+ */
+function requireLaterMonth(
+  month: number,
+  { offerSessionCount, weeklyTimes }: Pick<ProgrammePayTarget, 'offerSessionCount' | 'weeklyTimes'>,
+  saveCard: boolean,
+  refuse: Refuse,
+): void {
+  if (saveCard && !laterMonthFollows(month, programmeMonthCount(offerSessionCount, weeklyTimes))) {
+    throw refuse('consent_not_asked');
+  }
 }
 
 /**
@@ -234,12 +263,13 @@ function firstPaymentOf(
 function programmeRefusal(
   log: ProgrammeLog,
   ids: { readonly studentUserId: string; readonly enrollmentId: string },
-  reason: string,
+  code: string,
   message: string,
+  reason = code,
 ): DomainError {
   log.info({ ...ids, reason }, message);
   return markRefusalLogged(
-    new DomainError('CONFLICT', undefined, { details: [{ path: 'cause', code: reason }] }),
+    new DomainError('CONFLICT', undefined, { details: [{ path: 'cause', code }] }),
   );
 }
 
@@ -262,7 +292,7 @@ function keyedConsents(
 function requireAmountRead(
   ticks: CheckedTicks | null,
   gross_piasters: Piasters,
-  refuse: (reason: string) => DomainError,
+  refuse: Refuse,
 ): void {
   if (ticks !== null && ticks.amount_piasters !== gross_piasters) {
     throw refuse('consent_outdated');
@@ -291,12 +321,19 @@ function monthPaymentOf(
     'instalmentMonth' | 'offerSessionCount' | 'weeklyTimes' | 'total_piasters'
   >,
   fee_piasters: Piasters,
+  refuse: Refuse,
 ): Piasters {
+  const { offerSessionCount, weeklyTimes } = target;
+  const rest_piasters = shareLeft(target.total_piasters, [], fee_piasters);
+  // 006:T051: no programme starts by months on such a rest; were one running, a typed refusal.
+  if (!programmeSplitsByMonth(rest_piasters, offerSessionCount, weeklyTimes)) {
+    throw refuse('nothing_due', 'rest_does_not_split_by_month');
+  }
   return programmeMonthAmount(
-    shareLeft(target.total_piasters, [], fee_piasters),
-    target.offerSessionCount,
+    rest_piasters,
+    offerSessionCount,
     target.instalmentMonth,
-    target.weeklyTimes,
+    weeklyTimes,
   );
 }
 
@@ -1054,12 +1091,13 @@ export class CheckoutService {
       return { checkoutUrl: (await this.#handoverAgain(stored.paymentId)).checkoutUrl };
     }
     const now = this.#now();
-    const refuse = (reason: string) =>
+    const refuse: Refuse = (code, reason) =>
       programmeRefusal(
         log,
         { studentUserId: student.userId, enrollmentId },
-        reason,
+        code,
         'A programme payment was refused',
+        reason,
       );
     // 006:T051: no later month follows a payment in full, so it saves no card.
     if (plan === 'in_full' && saveCard) throw refuse('consent_not_asked');
@@ -1082,8 +1120,8 @@ export class CheckoutService {
     });
     // 006:T016 (FR-716, FR-720): before the gateway, in live mode only.
     if (payeeUnverified) throw refuse('payee_unverified');
-    const gross_piasters = firstPaymentOf(plan, target, fee_piasters);
-    if (gross_piasters === null) throw refuse('rest_not_positive');
+    const gross_piasters = firstPaymentOf(plan, target, fee_piasters, refuse);
+    requireLaterMonth(1, target, saveCard, refuse);
     requireAmountRead(ticks, gross_piasters, refuse);
     // No hold (R-509): the checkout's TTL, cut at the 48 hours' end.
     const ttlEnd = new Date(addMinutes(now, ttlMinutes));
@@ -1125,12 +1163,13 @@ export class CheckoutService {
       return { checkoutUrl: (await this.#handoverAgain(stored.paymentId)).checkoutUrl };
     }
     const now = this.#now();
-    const refuse = (reason: string) =>
+    const refuse: Refuse = (code, reason) =>
       programmeRefusal(
         log,
         { studentUserId: student.userId, enrollmentId },
-        reason,
+        code,
         'A programme renewal was refused',
+        reason,
       );
     const ticks = await this.#ticksOf({ saveCard, consents }, now, refuse);
     const [{ ttlMinutes }, earlyDays] = await Promise.all([
@@ -1153,7 +1192,8 @@ export class CheckoutService {
     });
     // FR-716, FR-720: before the gateway, in live mode only.
     if (payeeUnverified) throw refuse('payee_unverified');
-    const gross_piasters = monthPaymentOf(target, fee_piasters);
+    const gross_piasters = monthPaymentOf(target, fee_piasters, refuse);
+    requireLaterMonth(target.instalmentMonth, target, saveCard, refuse);
     requireAmountRead(ticks, gross_piasters, refuse);
     const { checkoutUrl } = await this.#createAndRecord(request, {
       enrollmentId,
@@ -1180,7 +1220,7 @@ export class CheckoutService {
   async #ticksOf(
     sent: { readonly saveCard: boolean; readonly consents: ProgrammeConsents | undefined },
     now: Date,
-    refuse: (reason: string) => DomainError,
+    refuse: Refuse,
   ): Promise<CheckedTicks | null> {
     const { autoRenew, terms } = sent.consents ?? {};
     if (autoRenew === undefined && terms === undefined && !sent.saveCard) return null;

@@ -49,14 +49,15 @@
 // `checkout.status` after a paid assessment only (the one whose enrollment always has an order).
 // 006:T051 (Batch R4; SRS DEC-145): the consent, on «شهريًا» and in `ccard`, is two ticks
 // (`AutoRenewConsent.tsx`); the renewal's state, «إيقاف» and its dialog stay as they are.
-import type {
-  EnrollmentProgramme,
-  ProgrammeCard,
-  ProgrammeConsents,
-  ProgrammeGetOutput,
-  ProgrammeOffer,
-  ProgrammePlan,
-  ProgrammeState,
+import {
+  type EnrollmentProgramme,
+  laterMonthFollows,
+  type ProgrammeCard,
+  type ProgrammeConsents,
+  type ProgrammeGetOutput,
+  type ProgrammeOffer,
+  type ProgrammePlan,
+  type ProgrammeState,
 } from '@ijazah/contracts';
 import {
   type Piasters,
@@ -64,6 +65,7 @@ import {
   programmeMonthAmount,
   programmeMonthCount,
   programmeMonthSessions,
+  programmeSplitsByMonth,
   shareLeft,
   toPlainNumber,
 } from '@ijazah/money';
@@ -398,6 +400,12 @@ function OfferPart({
   // What the checkout charges for the whole: the total less the fee as paid; unknown while it is.
   const rest_piasters =
     assessmentPaid === null ? null : shareLeft(total_piasters, [], piasters(assessmentPaid));
+  // 006:T051: a rest too small to split by months is paid in full only, as the server refuses it.
+  const byMonths =
+    monthCount !== null &&
+    (rest_piasters === null ||
+      weeklyTimes === undefined ||
+      programmeSplitsByMonth(rest_piasters, offer.sessionCount, weeklyTimes));
   const timeLabel = useTimeLabel();
   const rows: { readonly label: string; readonly value: string; readonly kind?: 'total' }[] = [
     {
@@ -459,11 +467,12 @@ function OfferPart({
       {view.pay ? (
         <PayChoice
           busy={busy === 'pay'}
-          inFullOnly={monthCount === null}
+          inFullOnly={!byMonths}
+          asksConsent={monthCount !== null && laterMonthFollows(1, monthCount)}
           deadline={payBy === null ? null : when(payBy)}
           inFull_piasters={rest_piasters}
           firstMonth_piasters={
-            rest_piasters === null || monthCount === null || weeklyTimes === undefined
+            rest_piasters === null || !byMonths || weeklyTimes === undefined
               ? null
               : programmeMonthAmount(rest_piasters, offer.sessionCount, 1, weeklyTimes)
           }
@@ -476,7 +485,7 @@ function OfferPart({
                 })
           }
           months={
-            monthCount === null || weeklyTimes === undefined ? null : (
+            !byMonths || weeklyTimes === undefined ? null : (
               <MonthsSplit
                 sessionCount={offer.sessionCount}
                 weeklyTimes={weeklyTimes}
@@ -597,13 +606,15 @@ function MonthLine({ line, amount }: { readonly line: string; readonly amount: s
 /**
  * «طريقة الدفع»: in full or monthly (the ijazah track; a recitation offer is paid in full alone); the
  * consent on «monthly» only, its two ticks unticked until the student ticks them, under the months
- * (006:T051): both save the card, neither pays this month by hand, one alone keeps «ادفع» off. Then the
+ * (006:T051): both save the card, neither pays this month by hand, one alone keeps «ادفع» off and
+ * says why above it; no ticks where no later month follows (an offer of one month). Then the
  * deadline and «ادفع {المبلغ}»: the rest in full, or the first month; the plain words while the amount is
  * unknown.
  */
 function PayChoice({
   busy,
   inFullOnly,
+  asksConsent,
   deadline,
   inFull_piasters,
   firstMonth_piasters,
@@ -613,6 +624,8 @@ function PayChoice({
 }: {
   readonly busy: boolean;
   readonly inFullOnly: boolean;
+  /** A later month follows the first, so its card may be saved. */
+  readonly asksConsent: boolean;
   /** The pay-by instant as shown; null when none is served. */
   readonly deadline: string | null;
   readonly inFull_piasters: Piasters | null;
@@ -624,8 +637,10 @@ function PayChoice({
 }) {
   const t = useT();
   const locale = useLocale();
-  const [plan, setPlan] = useState<ProgrammePlan>('in_full');
-  const consent = useAutoRenewConsent(firstMonth_piasters);
+  const [chosen, setPlan] = useState<ProgrammePlan>('in_full');
+  const plan = inFullOnly ? 'in_full' : chosen;
+  const consent = useAutoRenewConsent(asksConsent ? firstMonth_piasters : null);
+  const oneTick = plan === 'monthly' && consent.incomplete;
   const amount_piasters = plan === 'monthly' ? firstMonth_piasters : inFull_piasters;
   const hint = plan === 'monthly' ? monthlyHint : t('programme.student.pay.inFullHint');
   return (
@@ -654,6 +669,11 @@ function PayChoice({
           {t('programme.student.offer.deadline', { when: deadline })}
         </Banner>
       )}
+      {oneTick ? (
+        <Text variant="callout" tone="muted">
+          {t('programme.student.pay.oneConsent')}
+        </Text>
+      ) : null}
       <Button
         label={
           amount_piasters === null
@@ -666,7 +686,7 @@ function PayChoice({
         }
         layout="block"
         loading={busy}
-        disabled={plan === 'monthly' && consent.incomplete}
+        disabled={oneTick}
         onPress={() => onPay(plan, consent.consents)}
       />
     </View>
@@ -794,7 +814,9 @@ function nextMonthAmountOf(
   const month = monthsPaid + 1;
   if (month > programmeMonthCount(offer.sessionCount, weeklyTimes)) return null;
   const rest_piasters = shareLeft(piasters(offer.total_piasters), [], piasters(paid));
-  return programmeMonthAmount(rest_piasters, offer.sessionCount, month, weeklyTimes);
+  return programmeSplitsByMonth(rest_piasters, offer.sessionCount, weeklyTimes)
+    ? programmeMonthAmount(rest_piasters, offer.sessionCount, month, weeklyTimes)
+    : null;
 }
 
 /**
