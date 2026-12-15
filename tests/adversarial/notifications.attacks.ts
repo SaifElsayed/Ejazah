@@ -216,7 +216,9 @@ const unreadCountAttacks: ProcedureAttacks = {
     forgedId: notApplicable(`${NO_ID} forged; the caller is the bearer’s (tamperedToken)`),
     guessedId: notApplicable(`${NO_ID} guessed`),
     tamperedToken: tampered((caller) => caller.notifications.unreadCount({})),
-    clientSuppliedGender: namedGender((caller, extra) => caller.notifications.unreadCount(extra)),
+    clientSuppliedGender: namedGender((caller, extra) =>
+      caller.notifications.unreadCount(extra as Record<string, never>),
+    ),
   },
 };
 
@@ -273,7 +275,9 @@ const markAllReadAttacks: ProcedureAttacks = {
     forgedId: notApplicable(`${NO_ID} forged; the caller is the bearer’s (tamperedToken)`),
     guessedId: notApplicable(`${NO_ID} guessed`),
     tamperedToken: tampered((caller) => caller.notifications.markAllRead({})),
-    clientSuppliedGender: namedGender((caller, extra) => caller.notifications.markAllRead(extra)),
+    clientSuppliedGender: namedGender((caller, extra) =>
+      caller.notifications.markAllRead(extra as Record<string, never>),
+    ),
   },
 };
 

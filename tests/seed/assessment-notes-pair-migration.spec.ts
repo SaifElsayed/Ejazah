@@ -370,7 +370,7 @@ describe('the assessment notes of a pair, on a database that holds offers (006:T
       expect(await hide(at, adminId, 'ألفاظ مسيئة')).toBeNull();
       expect(await hide(null, null, null)).toBeNull();
       expect(await hide(at, adminId, 'ا'.repeat(1000))).toBeNull();
-      for (const partial of [
+      for (const [hiddenAt, by, reason] of [
         [at, adminId, null],
         [at, null, 'سبب'],
         [null, adminId, 'سبب'],
@@ -378,7 +378,9 @@ describe('the assessment notes of a pair, on a database that holds offers (006:T
         [at, adminId, '  '],
         [at, adminId, 'ا'.repeat(1001)],
       ] as const) {
-        expect(await hide(...partial), JSON.stringify(partial)).toBe(SQLSTATE.checkViolation);
+        expect(await hide(hiddenAt, by, reason), JSON.stringify([hiddenAt, by, reason])).toBe(
+          SQLSTATE.checkViolation,
+        );
       }
     });
   });

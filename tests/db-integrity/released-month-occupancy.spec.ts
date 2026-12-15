@@ -581,7 +581,7 @@ describe('a released month whose times were stretched, through every reader (006
       await rename(month.studentId, 'Former student');
       const named = async () =>
         (await offerFormOf(tx, on, asking.enrollmentId))?.times
-          .flatMap(({ stretches = [] }) => stretches)
+          ?.flatMap(({ stretches = [] }) => stretches)
           .map(({ blockedBy }) => blockedBy?.studentName);
       expect(await named()).toEqual(['Former student', 'Former student']);
       expect(await release(tx, month.enrollmentId)).toBe('slot_released');

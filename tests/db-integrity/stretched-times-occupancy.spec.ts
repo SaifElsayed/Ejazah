@@ -238,12 +238,17 @@ async function lastSession(
   });
 }
 
+/** The store’s member is the one read itself, which also takes an enrollment to leave out. */
+const occupancyOf: (
+  ...read: [...Parameters<typeof bookingSlotsStore.occupancyOf>, exceptEnrollmentId?: string]
+) => ReturnType<typeof bookingSlotsStore.occupancyOf> = bookingSlotsStore.occupancyOf;
+
 async function occupied(
   tx: Transaction,
   slotIds: readonly string[],
   exceptEnrollmentId?: string,
 ): Promise<(string | undefined)[]> {
-  const occupancy = await bookingSlotsStore.occupancyOf(tx, slotIds, reads, exceptEnrollmentId);
+  const occupancy = await occupancyOf(tx, slotIds, reads, exceptEnrollmentId);
   return slotIds.map((slotId) => occupancy.get(slotId)?.kind);
 }
 

@@ -638,7 +638,12 @@ const monthTrace = (enrollmentId: string) =>
       settings,
       payments: {
         payee: { unverifiedInLiveMode: async () => false },
-        monthOrders: async () => new Map(),
+        monthOrders: async () => ({
+          cardSaved: false,
+          payable: false,
+          processing: false,
+          automatic: null,
+        }),
         ordersOf: async () => [],
         assessmentReleased: async () => true,
       },
