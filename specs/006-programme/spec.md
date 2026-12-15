@@ -1258,7 +1258,8 @@ The worked numbers use $5 a session, a $3 fee, 40 sessions, 4 a month, and 50 EG
   fee 52.50 + 52.50. Such a discount MUST carry the most subscriptions it covers and the most the platform adds for
   one, and the panel MUST show their product before it is on (20 × 7,000 = 140,000 EGP). A use is taken when an
   enrollment's first quote with the discount is frozen, a renewal included, and given back at its end only if no paid
-  order of it, the assessment's included, carries an addition. The most for one subscription MUST cover its assessment's
+  order of it, the assessment's included, carries an addition; one refunded since still counts
+  (the owner, 2026-12-15). The most for one subscription MUST cover its assessment's
   addition and its programme's together. The last
   use MUST go to one student only; the next is priced without the discount, and an amount already shown to that
   student changes through `SUMMARY_CHANGED` (`006:` T057, T062).
