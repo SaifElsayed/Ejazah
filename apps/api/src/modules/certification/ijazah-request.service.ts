@@ -60,7 +60,7 @@ import type {
   IjazahRequestsSendOutput,
   IjazahRequestStatus,
 } from '@ijazah/contracts';
-import { localDateIn } from '@ijazah/time';
+import { dateColumnOf, localDateIn } from '@ijazah/time';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { Transactions } from '../../platform/db/transaction.repository.js';
@@ -72,6 +72,7 @@ import type { StoragePort } from '../../platform/ports/storage/storage.port.js';
 import type { CredentialChain } from '../catalog/index.js';
 import type { AccountConsequence } from '../identity/index.js';
 import type { RenderQueue } from './ijazah-decision.service.js';
+import { certificateWords, printedDate } from './template/certificate-words.js';
 
 export type { CredentialChain };
 
@@ -155,6 +156,13 @@ export interface IjazahRequestStore {
   chainById(tx: Transaction, credentialId: string): Promise<CredentialChain | null>;
   certificateNameOf(tx: Transaction, studentUserId: string): Promise<string | null>;
   signatureKeyOf(tx: Transaction, teacherUserId: string): Promise<string | null>;
+  /** 005:T036: the declared gender of each account read; a deleted one is absent. */
+  gendersOf(
+    tx: Transaction,
+    userIds: readonly string[],
+  ): Promise<ReadonlyMap<string, 'male' | 'female'>>;
+  /** 005:T036: the subject's Arabic name, as the certificate prints it. */
+  subjectNameOf(tx: Transaction, subjectId: string): Promise<string | null>;
   lockAccounts(tx: Transaction, userIds: readonly string[]): Promise<void>;
   lockEnrollment(tx: Transaction, enrollmentId: string): Promise<void>;
   lockRequests(tx: Transaction, ids: readonly string[]): Promise<void>;
@@ -273,7 +281,26 @@ export class IjazahRequestService {
       if (enrollment.status !== 'completed') throw this.#refused(ids, 'not_completed');
       const chain = await store.chainOf(tx, teacherUserId, enrollment.subjectId);
       if (chain === null) throw this.#refused(ids, 'no_credential');
+      const genders = await store.gendersOf(tx, [teacherUserId, enrollment.studentUserId]);
+      const teacherGender = genders.get(teacherUserId);
+      const studentGender = genders.get(enrollment.studentUserId);
+      const subjectName = await store.subjectNameOf(tx, enrollment.subjectId);
+      // A deleted student's ended enrollment has no certificate to word.
+      if (teacherGender === undefined || studentGender === undefined || subjectName === null) {
+        throw this.#notFound(ids, 'party_missing');
+      }
+      // 005:T036: the sentences the certificate prints, for the text shown without its picture.
+      const { chainLine, beforeName, afterName } = certificateWords({
+        teacherGender,
+        studentGender,
+        subjectName,
+        riwaya: chain.riwaya,
+        tariq: chain.tariq,
+        completionDate: printedDate(dateColumnOf(input.completionDate), 'ar'),
+        issued: null,
+      });
       return {
+        words: { chainLine, beforeName, afterName },
         chain: frozenChainOf(chain).map((names) => [...names]),
         teacherName: chain.holderName,
         riwaya: chain.riwaya,
@@ -281,6 +308,38 @@ export class IjazahRequestService {
         studentName: await store.certificateNameOf(tx, enrollment.studentUserId),
         dates: { completionDate: input.completionDate, issueDate },
       };
+    });
+  }
+
+  /**
+   * 005:T036: what `previewImage` asks before anything is queued: the send's own refusals, in its
+   * order, with no lock and nothing written. Its transaction has ended when it answers, so none is
+   * open while the picture is waited for. The send decides again under its locks.
+   */
+  async checkPreview(teacherUserId: string, input: IjazahRequestsPreviewInput): Promise<void> {
+    const { transactions, store } = this.#dependencies;
+    await transactions.run(async (tx) => {
+      const enrollment = await this.#teachersEnrollment(tx, teacherUserId, input.enrollmentId);
+      const ids = { teacherUserId, enrollmentId: enrollment.id };
+      await this.#checkedDate(tx, teacherUserId, input.completionDate, ids);
+      if (!isActiveTeacher(await store.standingOf(tx, teacherUserId))) {
+        throw this.#refused(ids, 'not_active');
+      }
+      if (enrollment.track !== 'ijazah_track') throw this.#refused(ids, 'not_ijazah_track');
+      if (enrollment.status !== 'completed') throw this.#refused(ids, 'not_completed');
+      if (await store.hasOpenBar(tx, enrollment.studentUserId)) {
+        throw this.#refused(ids, 'student_barred');
+      }
+      if ((await store.chainOf(tx, teacherUserId, enrollment.subjectId)) === null) {
+        throw this.#refused(ids, 'no_credential');
+      }
+      if ((await store.signatureKeyOf(tx, teacherUserId)) === null) {
+        throw this.#refused(ids, 'no_signature');
+      }
+      if (await store.hasOpenRequest(tx, enrollment.id)) throw this.#refused(ids, 'request_open');
+      if (await store.hasUnrevokedIjazah(tx, enrollment.id)) {
+        throw this.#refused(ids, 'already_issued');
+      }
     });
   }
 
@@ -679,7 +738,7 @@ function isActiveTeacher(standing: RequestStanding | null): boolean {
 }
 
 /** The chain as printed: the credential's generations, origin first, the holder appended. */
-function frozenChainOf(chain: CredentialChain): readonly (readonly string[])[] {
+export function frozenChainOf(chain: CredentialChain): readonly (readonly string[])[] {
   return [...chain.generations, [chain.holderName]];
 }
 

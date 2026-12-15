@@ -11,6 +11,7 @@
 import {
   ijazahRequestsGetInput,
   ijazahRequestsGetOutput,
+  ijazahRequestsPreviewImageOutput,
   ijazahRequestsPreviewInput,
   ijazahRequestsPreviewOutput,
   ijazahRequestsSendInput,
@@ -26,6 +27,16 @@ export const ijazahRequestsRouter = createAppRouter({
     output: ijazahRequestsPreviewOutput,
   }).query(({ ctx, input }) =>
     ctx.services.certification.ijazahRequests.preview(ctx.caller.userId, input),
+  ),
+
+  // 005:T036: the same certificate as its picture, under the signed-in default limit as `preview`. Its
+  // signal ends the wait once the phone is gone.
+  previewImage: teacherProcedure({
+    admits: 'approved',
+    input: ijazahRequestsPreviewInput,
+    output: ijazahRequestsPreviewImageOutput,
+  }).query(({ ctx, input, signal }) =>
+    ctx.services.certification.certificatePreviews.image(ctx.caller.userId, input, signal),
   ),
 
   send: teacherProcedure({

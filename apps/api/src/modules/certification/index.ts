@@ -46,6 +46,12 @@ import {
   IjazahRequestService,
   type IjazahRequestStore,
 } from './ijazah-request.service.js';
+// 005:T036: the request's preview as the real certificate.
+import {
+  type CertificatePreviewDependencies,
+  CertificatePreviewService,
+} from './certificate-preview.service.js';
+import { createPreviewSource } from './certificate-preview-source.js';
 // 005:T007: the administrators' review.
 import { hashLookupToken } from '../../platform/crypto/hashing.js';
 import {
@@ -114,6 +120,11 @@ export const ijazahRequestStore: IjazahRequestStore = {
   certificateNameOf,
   signatureKeyOf: async (tx, teacherUserId) =>
     (await teacherSignatureOf(tx, teacherUserId))?.storageKey ?? null,
+  // 005:T036: what words the certificate, read as the render reads it.
+  gendersOf: async (tx, userIds) =>
+    new Map([...(await sessionPartiesOf(tx, userIds))].map(([id, { gender }]) => [id, gender])),
+  subjectNameOf: async (tx, subjectId) =>
+    (await subjectSummariesOf(tx, [subjectId])).get(subjectId)?.nameAr ?? null,
   lockAccounts,
   lockEnrollment,
   lockRequests,
@@ -181,7 +192,25 @@ export type { IjazahRequestService };
 export interface CertificationServices {
   readonly ijazahRequests: Pick<IjazahRequestService, 'preview' | 'send' | 'get'>;
   readonly certificates: Pick<CertificatesService, 'list' | 'link'>;
+  /** 005:T036: `teacher.ijazahRequests.previewImage`, over `createCertificatePreviewService`. */
+  readonly certificatePreviews: Pick<CertificatePreviewService, 'image'>;
 }
+
+/** 005:T036: the read that waits for the worker's picture, built once by `main.ts`. */
+export function createCertificatePreviewService(
+  dependencies: CertificatePreviewDependencies,
+): CertificatePreviewService {
+  return new CertificatePreviewService(dependencies);
+}
+
+/** 005:T036: what the worker's `render-certificate-preview` prints, read when it draws. */
+export function createCertificatePreviewSource(
+  database: Database,
+): ReturnType<typeof createPreviewSource> {
+  return createPreviewSource(transactionsOver(database), ijazahRequestStore);
+}
+export type { PreviewQueue } from './certificate-preview.service.js';
+export type { PreviewSource } from './certificate-preview-source.js';
 
 /** The `teacher.ijazahRequests` namespace, mounted by `app.router.ts`. */
 export { ijazahRequestsRouter } from './ijazah-requests.router.js';
@@ -204,6 +233,8 @@ export {
   type CertificateLanguage,
   type PrintedDate,
   renderCertificatePdf,
+  // 005:T036: the same certificate as a picture, before the request is sent.
+  renderCertificatePreview,
   type SignatureImage,
   UnsupportedSignatureType,
 } from './template/certificate-case.js';

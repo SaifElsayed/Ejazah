@@ -37,6 +37,7 @@ import {
   type RequestRead,
   type RequestRefreeze,
 } from './ijazah-request.service.js';
+import { certificateWords, printedDate } from './template/certificate-words.js';
 
 const TX = {} as Transaction;
 const TEACHER = '0199d0a0-0000-7000-8000-0000000000a2';
@@ -118,6 +119,17 @@ class MemoryStore implements IjazahRequestStore {
   async signatureKeyOf() {
     this.calls.push('read signature');
     return this.signatureKey;
+  }
+  // 005:T036: what words the certificate.
+  teacherGender: 'male' | 'female' = 'female';
+  studentGender: 'male' | 'female' | undefined = 'female';
+  async gendersOf() {
+    const genders = new Map([[TEACHER, this.teacherGender]]);
+    if (this.studentGender !== undefined) genders.set(STUDENT, this.studentGender);
+    return genders;
+  }
+  async subjectNameOf() {
+    return 'القرآن الكريم';
   }
   async lockAccounts(_tx: Transaction, userIds: readonly string[]) {
     this.calls.push(`lock users ${userIds.join(',')}`);
@@ -307,38 +319,39 @@ async function thrown(call: Promise<unknown>): Promise<DomainError> {
 const send = (w: ReturnType<typeof world>, input: Partial<typeof INPUT> = {}) =>
   w.service.send(TEACHER, { ...INPUT, ...input, idempotencyKey: KEY }, w.live);
 
-describe('send: the refusals of FR-603, each logged with ids and its reason (T006)', () => {
-  const cases: [string, (w: ReturnType<typeof world>) => void][] = [
-    [
-      'not_active',
-      (w) =>
-        (w.store.standing = {
-          accountStatus: 'active',
-          teacher: { verificationStatus: 'suspended' },
-        }),
-    ],
-    [
-      'not_ijazah_track',
-      (w) =>
-        w.store.enrollment && (w.store.enrollment = { ...w.store.enrollment, track: 'recitation' }),
-    ],
-    // 005:T035 (SRS DEC-141): the subscription must have ended.
-    [
-      'not_completed',
-      (w) =>
-        w.store.enrollment && (w.store.enrollment = { ...w.store.enrollment, status: 'confirmed' }),
-    ],
-    ['student_barred', (w) => (w.store.barred = true)],
-    ['no_credential', (w) => (w.store.chain = null)],
-    ['no_signature', (w) => (w.store.signatureKey = null)],
-    [
-      'request_open',
-      (w) => void w.store.requests.push({ ...openRow(), ijazahId: null, reason: null }),
-    ],
-    ['already_issued', (w) => (w.store.issued = true)],
-  ];
+/** FR-603's refusals, each with how a world comes to it; `checkPreview` (T036) has the same. */
+const REFUSALS: [string, (w: ReturnType<typeof world>) => void][] = [
+  [
+    'not_active',
+    (w) =>
+      (w.store.standing = {
+        accountStatus: 'active',
+        teacher: { verificationStatus: 'suspended' },
+      }),
+  ],
+  [
+    'not_ijazah_track',
+    (w) =>
+      w.store.enrollment && (w.store.enrollment = { ...w.store.enrollment, track: 'recitation' }),
+  ],
+  // 005:T035 (SRS DEC-141): the subscription must have ended.
+  [
+    'not_completed',
+    (w) =>
+      w.store.enrollment && (w.store.enrollment = { ...w.store.enrollment, status: 'confirmed' }),
+  ],
+  ['student_barred', (w) => (w.store.barred = true)],
+  ['no_credential', (w) => (w.store.chain = null)],
+  ['no_signature', (w) => (w.store.signatureKey = null)],
+  [
+    'request_open',
+    (w) => void w.store.requests.push({ ...openRow(), ijazahId: null, reason: null }),
+  ],
+  ['already_issued', (w) => (w.store.issued = true)],
+];
 
-  it.each(cases)('refuses %s as CONFLICT, logged, nothing inserted', async (reason, arrange) => {
+describe('send: the refusals of FR-603, each logged with ids and its reason (T006)', () => {
+  it.each(REFUSALS)('refuses %s as CONFLICT, logged, nothing inserted', async (reason, arrange) => {
     const w = world();
     arrange(w);
     const before = w.store.requests.length;
@@ -542,6 +555,36 @@ describe('send: the freeze and the lock order (T006)', () => {
   });
 });
 
+// 005:T036: the picture's read makes the send's own checks, with no lock and nothing written.
+describe('checkPreview (T036)', () => {
+  it('passes what the send would take, locking and writing nothing', async () => {
+    const w = world();
+    await expect(w.service.checkPreview(TEACHER, INPUT)).resolves.toBeUndefined();
+    expect(w.store.calls.filter((call) => /lock|insert/u.test(call))).toEqual([]);
+    expect(w.storage.calls).toEqual([]);
+  });
+
+  it.each(REFUSALS)('refuses %s as the send does, logged', async (reason, arrange) => {
+    const w = world();
+    arrange(w);
+    const error = await thrown(w.service.checkPreview(TEACHER, INPUT));
+    expect(error.code).toBe('CONFLICT');
+    expect(error.details).toEqual([{ path: 'enrollmentId', code: reason }]);
+    expect(w.lines.map(({ fields }) => fields)).toEqual([
+      { teacherUserId: TEACHER, enrollmentId: ENROLLMENT, reason },
+    ]);
+  });
+
+  it('answers NOT_FOUND to another teacher, and a future date its own refusal', async () => {
+    const w = world();
+    expect((await thrown(w.service.checkPreview(OTHER_TEACHER, INPUT))).code).toBe('NOT_FOUND');
+    const late = await thrown(
+      w.service.checkPreview(TEACHER, { ...INPUT, completionDate: '2026-11-18' }),
+    );
+    expect(late.details).toEqual([{ path: 'completionDate', code: 'in_future' }]);
+  });
+});
+
 describe('preview and get (T006)', () => {
   it("answers the filled certificate with the issue date in the teacher's zone", async () => {
     const w = world();
@@ -552,8 +595,52 @@ describe('preview and get (T006)', () => {
       tariq: null,
       studentName: 'مريم بنت أحمد',
       dates: { completionDate: '2026-11-10', issueDate: '2026-11-17' },
+      words: {
+        chainLine: expect.any(String),
+        beforeName: expect.any(String),
+        afterName: expect.any(String),
+      },
     });
     expect(w.store.calls).not.toContain('lock credential');
+  });
+
+  // 005:T036 (the owner's approval of 2026-12-15): the text shown without the picture says the
+  // certificate's own sentences, from the function the certificate prints.
+  it.each([
+    ['male', 'male'],
+    ['male', 'female'],
+    ['female', 'male'],
+    ['female', 'female'],
+  ] as const)(
+    'words the text as the certificate does: a %s teacher, a %s student',
+    async (t, s) => {
+      const w = world();
+      w.store.teacherGender = t;
+      w.store.studentGender = s;
+      const printed = certificateWords({
+        teacherGender: t,
+        studentGender: s,
+        subjectName: 'القرآن الكريم',
+        riwaya: 'حفص عن عاصم',
+        tariq: null,
+        completionDate: printedDate(new Date('2026-11-10T00:00:00.000Z'), 'ar'),
+        issued: null,
+      });
+      const { words } = await w.service.preview(TEACHER, INPUT);
+      expect(words).toEqual({
+        chainLine: printed.chainLine,
+        beforeName: printed.beforeName,
+        afterName: printed.afterName,
+      });
+      expect(words.chainLine).toContain(t === 'male' ? 'المُجِيزِ ' : 'المُجِيزَةِ ');
+      expect(words.beforeName).toContain(s === 'male' ? 'قَرَأَ عَلَيَّ' : 'قَرَأَتْ عَلَيَّ');
+    },
+  );
+
+  it('answers NOT_FOUND once the student is deleted: nobody is left to word it for', async () => {
+    const w = world();
+    w.store.studentGender = undefined;
+    expect((await thrown(w.service.preview(TEACHER, INPUT))).code).toBe('NOT_FOUND');
   });
 
   it('refuses a recitation enrollment and a missing credential in the preview', async () => {

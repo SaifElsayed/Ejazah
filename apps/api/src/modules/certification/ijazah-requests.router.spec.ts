@@ -65,12 +65,14 @@ function sessionOf(standing: Standing): UserSession {
 
 /** Every call that reached the service, by method. */
 let reached: string[];
+/** What the picture's read was handed. */
+let handed: unknown[];
 
 beforeEach(() => {
   reached = [];
 });
 
-function callerAs(session: UserSession | null): Caller {
+function callerAs(session: UserSession | null, signal?: AbortSignal): Caller {
   const unreachedService = (method: string) => () => {
     reached.push(method);
     return Promise.reject(new Error(`spec: ${method} reached`));
@@ -80,6 +82,17 @@ function callerAs(session: UserSession | null): Caller {
       preview: unreachedService('preview'),
       send: unreachedService('send'),
       get: unreachedService('get'),
+    },
+    // 005:T036.
+    certificatePreviews: {
+      image: (...args: unknown[]) => {
+        reached.push('image');
+        handed = args;
+        return Promise.resolve({
+          pages: ['cGFnZQ=='],
+          key: 'ijazah:certificate-preview:picture:t',
+        });
+      },
     },
   } as unknown as CertificationServices;
   const services: AppServices = {
@@ -102,6 +115,7 @@ function callerAs(session: UserSession | null): Caller {
   const rateLimiter = { check: vi.fn(async () => undefined) } as unknown as RateLimiter;
   return callerFor(
     createAppContext({ session, log, rateLimiter, clientAddress: '203.0.113.9', services }),
+    signal === undefined ? {} : { signal },
   );
 }
 
@@ -138,6 +152,31 @@ describe('teacher.ijazahRequests.preview (T006 of specs/005-certification)', () 
       ).rejects.toEqual(refused('ACCOUNT_RESTRICTED'));
     }
     expect(reached).toEqual([]);
+  });
+});
+
+describe('teacher.ijazahRequests.previewImage (T036 of specs/005-certification)', () => {
+  it.each([
+    ['an anonymous caller', null, 'UNAUTHENTICATED'],
+    ['a student', 'student', 'FORBIDDEN'],
+    ['an applicant', 'applicant', 'FORBIDDEN'],
+    ['a suspended teacher', 'suspended', 'ACCOUNT_RESTRICTED'],
+    ['a banned teacher', 'banned', 'ACCOUNT_RESTRICTED'],
+  ] as const)('refuses %s before the service', async (_name, standing, code) => {
+    const caller = callerAs(standing === null ? null : sessionOf(standing));
+    await expect(caller.teacher.ijazahRequests.previewImage(PREVIEW)).rejects.toEqual(
+      refused(code),
+    );
+    expect(reached).toEqual([]);
+  });
+
+  it('hands the caller, the input and the request’s signal, and answers the pages alone', async () => {
+    const phone = new AbortController();
+    const caller = callerAs(sessionOf('approved'), phone.signal);
+    expect(await caller.teacher.ijazahRequests.previewImage(PREVIEW)).toEqual({
+      pages: ['cGFnZQ=='],
+    });
+    expect(handed).toEqual([CALLER, PREVIEW, phone.signal]);
   });
 });
 

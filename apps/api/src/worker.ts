@@ -67,6 +67,10 @@ const [
   { copyOf },
   // T008 of specs/005-certification: the certificate's rendering; R1 T206: its enqueue, as main.ts's.
   { certificateRenderSteps, renderCertificate, RENDER_CERTIFICATE, renderCertificatePayload },
+  // 005:T036: the ijazah request's preview, where it waits and what it prints.
+  { renderCertificatePreview },
+  { createRedisCertificatePreviews },
+  { createCertificatePreviewSource },
   // 003:T105 (track 2, B-M2): the due sweep of the releases of the teachers' shares.
   { releaseTeacherShares },
   // 005:T017 (B48): the reminder sweep and the re-send of a lost enqueue.
@@ -126,6 +130,9 @@ const [
   import('./modules/notifications/index.js'),
   import('./platform/web/copy.js'),
   import('./jobs/render-certificate.js'),
+  import('./jobs/render-certificate-preview.js'),
+  import('./platform/redis/certificate-previews.js'),
+  import('./modules/certification/index.js'),
   // 003:T105 (track 2, B-M2).
   import('./jobs/release-teacher-shares.js'),
   import('./jobs/send-reminder.js'),
@@ -226,6 +233,12 @@ const adminInvites = admin.createAdminInvites({
 const inviteMarks = createRedisSingleUseMarks({
   redisUrl: config.REDIS_URL,
   onError: (error) => log.warn({ err: error }, 'Single-use marks unreachable'),
+});
+// 005:T036: the ijazah request's previews, whose asks this process draws.
+const certificatePreviews = createRedisCertificatePreviews({
+  redisUrl: config.REDIS_URL,
+  cipher,
+  onError: (error) => log.warn({ err: error }, 'Certificate previews unreachable'),
 });
 
 // The queue, opened before the jobs: `expire-pending-payments` hands a paid order to
@@ -419,6 +432,15 @@ const jobs: readonly Job[] = [
     typstBin: config.TYPST_BIN,
     log,
   }),
+  // 005:T036 (FR-603, FR-IJAZAH-15): the picture a Teacher sees before sending an ijazah request, after
+  // every other job. ⚠️ automatic: an ask nobody waits for is skipped; nothing is stored.
+  renderCertificatePreview({
+    previews: certificatePreviews,
+    source: createCertificatePreviewSource(database),
+    storage: ports.storage,
+    typstBin: config.TYPST_BIN,
+    log,
+  }),
   // 003:T105 (track 2, B-M2; ADR 0025 D2, SRS DEC-81): the releases of the teachers' shares, hourly at
   // minute 35 (close-slot-holds' schedule): each release due by its milestone written once (rule 62),
   // one info line of ids and the milestone. ⚠️ automatic: it records a release as due for an
@@ -522,6 +544,7 @@ onShutdown(
     await queue.close();
     // 002:T154: the invites' marks, once no delivery runs.
     inviteMarks.close();
+    certificatePreviews.close();
     await closeDatabase(database);
   },
   { log },

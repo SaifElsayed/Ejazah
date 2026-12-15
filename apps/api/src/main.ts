@@ -61,6 +61,9 @@ const [
   certification,
   // T007 of specs/005-certification: approve's after-commit enqueue of the certificate's render.
   { RENDER_CERTIFICATE, renderCertificatePayload },
+  // 005:T036: the preview's job, and where it waits.
+  { previewJobOf },
+  { createRedisCertificatePreviews },
   // 005:T011 (B47): the report service and the `Pairings` port it reads parties through.
   moderation,
   // 005:T016 (B48): the push producers' one writer and its delivery job's name.
@@ -104,6 +107,8 @@ const [
   import('./platform/guards/upload.middleware.js'),
   import('./modules/certification/index.js'),
   import('./jobs/render-certificate.js'),
+  import('./jobs/render-certificate-preview.js'),
+  import('./platform/redis/certificate-previews.js'),
   import('./modules/moderation/index.js'),
   import('./modules/notifications/index.js'),
   import('./jobs/deliver-notification.js'),
@@ -194,6 +199,13 @@ const sessions = {
 // the administrator's sign-in and admins page the second factor's secret, with it, so each reads a
 // value under the previous key too while a rotation runs (T134).
 const cipher = createColumnCipher(config);
+// 005:T036: the ijazah request's previews while the worker draws them, in the same Redis, each picture
+// encrypted; closed with the marks.
+const certificatePreviews = createRedisCertificatePreviews({
+  redisUrl: config.REDIS_URL,
+  cipher,
+  onError: (error) => log.warn({ err: error }, 'Certificate previews unreachable'),
+});
 
 // What the user surface's procedures read (T038): the settings reader, the support address from
 // the configuration (FR-145, never an admin setting), the catalog module's subjects read, the
@@ -479,6 +491,18 @@ const services = {
       database,
       storage: ports.storage,
       settings,
+      log,
+    }),
+    // 005:T036: `teacher.ijazahRequests.previewImage`, waiting for the worker's picture.
+    certificatePreviews: certification.createCertificatePreviewService({
+      requests: ijazahRequests,
+      previews: certificatePreviews,
+      queue: {
+        enqueue: async (owner) => {
+          const { name, data, options } = previewJobOf(owner);
+          await queue().add(name, data, options);
+        },
+      },
       log,
     }),
   },
@@ -796,6 +820,7 @@ onShutdown(
       () => jobQueue?.close(),
       () => rateLimiter.close(),
       () => marks.close(),
+      () => certificatePreviews.close(),
       () => closeDatabase(database),
     ],
   }),

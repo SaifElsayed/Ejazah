@@ -18,6 +18,7 @@ import {
   ijazahRequestRefusal,
   ijazahRequestsGetInput,
   ijazahRequestsGetOutput,
+  ijazahRequestsPreviewImageOutput,
   ijazahRequestsPreviewInput,
   ijazahRequestsPreviewOutput,
   ijazahRequestsSendInput,
@@ -80,6 +81,13 @@ describe('teacher.ijazahRequests inputs (T006)', () => {
 });
 
 describe('teacher.ijazahRequests outputs (T006)', () => {
+  it('answers the preview’s pages, or null, and nothing else the server holds (005:T036)', () => {
+    const pages = ['cGFnZQ=='];
+    expect(ijazahRequestsPreviewImageOutput.parse({ pages, token: 't' })).toEqual({ pages });
+    expect(ijazahRequestsPreviewImageOutput.parse({ pages: null })).toEqual({ pages: null });
+    expect(ijazahRequestsPreviewImageOutput.safeParse({ pages: [] }).success).toBe(false);
+  });
+
   it('answers the filled certificate, the student name null while none is held', () => {
     const preview = {
       chain: [['الأول'], ['الثاني', 'الثالث'], ['المعلم']],
@@ -88,6 +96,8 @@ describe('teacher.ijazahRequests outputs (T006)', () => {
       tariq: null,
       studentName: null,
       dates: { completionDate: '2026-11-10', issueDate: '2026-11-17' },
+      // 005:T036: the certificate's own sentences.
+      words: { chainLine: 'السند متصل', beforeName: 'قرأ علي / ', afterName: ' القرآن' },
     };
     expect(ijazahRequestsPreviewOutput.parse(preview)).toEqual(preview);
     expect(ijazahRequestsPreviewOutput.safeParse({ ...preview, chain: [[]] }).success).toBe(false);

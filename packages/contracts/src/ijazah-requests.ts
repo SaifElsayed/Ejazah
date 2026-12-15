@@ -73,6 +73,20 @@ export const ijazahRequestsPreviewOutput = z.object({
   studentName: z.string().nullable(),
   /** The completion date given, and today's in the teacher's zone as the issue date shown. */
   dates: z.object({ completionDate: calendarDate, issueDate: calendarDate }),
+  /**
+   * 005:T036: the certificate's own sentences, for the text shown when its picture cannot be drawn:
+   * the red line under the chain and the closing paragraph in two parts, the student's name between.
+   */
+  words: z.object({ chainLine: z.string(), beforeName: z.string(), afterName: z.string() }),
+});
+
+/**
+ * 005:T036 (SRS DEC-141; FR-603, FR-IJAZAH-15 as amended): the certificate as it would be issued, each
+ * page a PNG in base64, marked «معاينة», with no number, code, issue date, stamp or QR; null when it
+ * could not be drawn in time, so the phone shows `preview`'s text and the request can still be sent.
+ */
+export const ijazahRequestsPreviewImageOutput = z.object({
+  pages: z.array(z.string().min(1)).min(1).nullable(),
 });
 
 export const ijazahRequestsSendOutput = z.object({
@@ -104,6 +118,7 @@ export type IjazahRequestsPreviewInput = z.infer<typeof ijazahRequestsPreviewInp
 export type IjazahRequestsSendInput = z.infer<typeof ijazahRequestsSendInput>;
 export type IjazahRequestsGetInput = z.infer<typeof ijazahRequestsGetInput>;
 export type IjazahRequestsPreviewOutput = z.infer<typeof ijazahRequestsPreviewOutput>;
+export type IjazahRequestsPreviewImageOutput = z.infer<typeof ijazahRequestsPreviewImageOutput>;
 export type IjazahRequestsSendOutput = z.infer<typeof ijazahRequestsSendOutput>;
 export type EnrollmentIjazahRequest = z.infer<typeof enrollmentIjazahRequest>;
 export type IjazahRequestsGetOutput = z.infer<typeof ijazahRequestsGetOutput>;
