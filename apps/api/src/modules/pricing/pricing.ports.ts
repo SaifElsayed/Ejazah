@@ -47,7 +47,7 @@ export interface CountryDiscountInForce {
   readonly discountId: string;
   readonly countryCode: string;
   readonly percent: number;
-  readonly bearer: 'both' | 'platform';
+  readonly bearer: 'teacher_and_platform' | 'platform';
   /** The administrator's text, null where the app does not explain the discount. */
   readonly explanation: { readonly ar: string; readonly en: string } | null;
   /** Both null unless the platform bears it alone. */
