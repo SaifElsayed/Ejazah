@@ -215,6 +215,40 @@ beforeEach(() => {
 });
 afterEach(() => onlineManager.setOnline(true));
 
+// 006:T059 (FR-805, FR-807): what the page says of the student's country above the packages.
+describe('the student’s country on the teacher’s page (006:T059)', () => {
+  const answered = (pricing: DiscoveryTeacherOutput['pricing']) =>
+    mockApi.api.discovery.teacher.query.mockResolvedValue({ ...full, pricing });
+
+  it('says the discount’s own text where the server explains it, in each language', async () => {
+    answered({ payable: true, explanation: { ar: 'خصم لأهل البلد', en: 'For your country' } });
+    await inBothDirections(profile, async (_rendered, direction) => {
+      const text = direction === 'rtl' ? 'خصم لأهل البلد' : 'For your country';
+      expect(await screen.findByText(text)).toBeTruthy();
+    });
+  });
+
+  it.each([
+    ['country_unknown', 'pricing.installFromPlay'],
+    ['country_off', 'pricing.unavailable'],
+    ['rate_missing', 'pricing.unavailable'],
+  ] as const)('says why for %s, the packages still there', async (cause, key) => {
+    answered({ payable: false, cause });
+    await inBothDirections(profile, async (_rendered, direction) => {
+      expect(await screen.findByText(said(direction, key))).toBeTruthy();
+      expect(screen.getByText(said(direction, 'student.teacherProfile.packages'))).toBeTruthy();
+    });
+  });
+
+  it('says nothing where the student can pay and no discount is explained', async () => {
+    answered({ payable: true });
+    await renderIn('rtl', profile());
+    expect(await screen.findByText(full.displayName)).toBeTruthy();
+    expect(screen.queryByText(ar('pricing.unavailable'))).toBeNull();
+    expect(screen.queryByText(ar('pricing.installFromPlay'))).toBeNull();
+  });
+});
+
 describe('TeacherProfile', () => {
   it('shows the profile: photo, name, tracks, bio, qualification and each package; no gender, subject or rating (003:T136)', async () => {
     await inBothDirections(profile, async (rendered, direction) => {

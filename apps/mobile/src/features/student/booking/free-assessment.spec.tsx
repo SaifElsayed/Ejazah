@@ -13,6 +13,7 @@ import type {
   DiscoveryTeacherPackage,
   FreeStatusOutput,
   MeOutput,
+  StudentPricing,
 } from '@ijazah/contracts';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -126,9 +127,9 @@ const bookFree = () => mockApi.api.booking.assessment.bookFree.mutate;
 
 let queries: QueryClient;
 const onClose = jest.fn();
-const sheetFor = (item: DiscoveryTeacherPackage) => () => (
+const sheetFor = (item: DiscoveryTeacherPackage, pricing?: StudentPricing) => () => (
   <QueryClientProvider client={queries}>
-    <BookingSheet item={item} onClose={onClose} />
+    <BookingSheet item={item} pricing={pricing} onClose={onClose} />
   </QueryClientProvider>
 );
 const sheet = sheetFor(programmePackage);
@@ -230,6 +231,87 @@ describe('what the allowance draws (FR-745)', () => {
     await screen.findByRole('button', { name: ar('student.booking.continueToPayment') });
     expect(status()).not.toHaveBeenCalled();
     expect(freeButton('rtl')).toBeNull();
+  });
+});
+
+// 006:T059 (FR-805).
+describe('a country that cannot be paid from (006:T059)', () => {
+  it.each([
+    ['country_off', 'pricing.unavailable'],
+    ['rate_missing', 'pricing.unavailable'],
+  ] as const)(
+    '%s: the reason in place of every button, the times still read',
+    async (cause, key) => {
+      planted({ state: 'available', remaining: 1, until: null });
+      const again = { ...programmePackage, bookAgainOpen: true } as DiscoveryTeacherPackage;
+      for (const item of [programmePackage, again]) {
+        await inBothDirections(
+          sheetFor(item, { payable: false, cause }),
+          async (_rendered, direction) => {
+            await fireEvent.press(await screen.findByText(slotLabel(direction)));
+            expect(screen.getByText(said(direction, key))).toBeTruthy();
+            expect(freeButton(direction)).toBeNull();
+            expect(payButton(direction)).toBeNull();
+            expect(
+              screen.queryByRole('button', { name: said(direction, 'student.bookAgain.action') }),
+            ).toBeNull();
+            expect(screen.queryByText(remainingLine(direction, 1))).toBeNull();
+          },
+        );
+      }
+      expect(status()).not.toHaveBeenCalled();
+    },
+  );
+
+  it('country_unknown keeps the buttons; the tap holds, and says the line when refused', async () => {
+    planted({ state: 'available', remaining: 1, until: null });
+    mockApi.api.checkout.hold.mutate.mockRejectedValue(
+      apiError('CONFLICT', [{ path: 'cause', code: 'country_unknown' }]),
+    );
+    await inBothDirections(
+      sheetFor(programmePackage, { payable: false, cause: 'country_unknown' }),
+      async (_rendered, direction) => {
+        await fireEvent.press(await screen.findByText(slotLabel(direction)));
+        const pay = payButton(direction);
+        if (pay === null) throw new Error('no button to press');
+        expect(freeButton(direction)).toBeTruthy();
+        await fireEvent.press(pay);
+        expect(await screen.findByText(said(direction, 'pricing.installFromPlay'))).toBeTruthy();
+        expect(payButton(direction)).toBeTruthy();
+      },
+    );
+    expect(mockApi.api.checkout.hold.mutate).toHaveBeenCalledTimes(2);
+  });
+
+  it('a hold refused for the country meanwhile says the line, the sheet open', async () => {
+    planted({ state: 'off' });
+    mockApi.api.checkout.hold.mutate.mockRejectedValue(
+      apiError('CONFLICT', [{ path: 'cause', code: 'country_off' }]),
+    );
+    await renderIn('rtl', sheetFor(programmePackage, { payable: true })());
+    await fireEvent.press(await screen.findByText(slotLabel('rtl')));
+    await fireEvent.press(
+      screen.getByRole('button', { name: ar('student.booking.continueToPayment') }),
+    );
+    expect(await screen.findByText(ar('pricing.unavailable'))).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('books free with the price as it came (FR-808)', async () => {
+    const price = { currency: 'SAR', amount_minor: 1_200 } as const;
+    planted({ state: 'available', remaining: 1, until: null });
+    mockApi.api.checkout.hold.mutate.mockResolvedValue({ ...held, summary: { ...summary, price } });
+    await chosen('rtl');
+    await fireEvent.press(
+      await screen.findByRole('button', { name: ar('student.freeAssessment.bookFree') }),
+    );
+    await waitFor(() =>
+      expect(bookFree()).toHaveBeenCalledWith(
+        expect.objectContaining({
+          quoted: expect.objectContaining({ price, price_piasters: 30_000 }),
+        }),
+      ),
+    );
   });
 });
 

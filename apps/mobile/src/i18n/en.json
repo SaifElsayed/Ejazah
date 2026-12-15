@@ -875,7 +875,9 @@
   },
   "pricing": {
     "unavailable": "Payment is not available in your country yet. You can browse the teachers.",
-    "installFromPlay": "To pay, install the app from Google Play and sign in to the store."
+    "installFromPlay": "To pay, install the app from Google Play and sign in to the store.",
+    "amount": "{amount} {currency}",
+    "before": "Before the discount: {price}"
   },
   "programme": {
     "student": {
@@ -1760,46 +1762,46 @@
     },
     "home": {
       "available": {
-          "all": "See all",
-          "title": "{gender, select, female {Teachers free this week} other {Teachers free this week}}"
+        "all": "See all",
+        "title": "{gender, select, female {Teachers free this week} other {Teachers free this week}}"
+      },
+      "greetingName": "Peace be upon you, {name}",
+      "hero": {
+        "today": "Your session today",
+        "with": "{teacher} · {track}"
+      },
+      "required": {
+        "all": "See all ({count})",
+        "due": {
+          "answer": "Answer by {when}",
+          "pay": "Pay by {when}",
+          "pick": "Choose by {when}"
         },
-        "greetingName": "Peace be upon you, {name}",
-        "hero": {
-          "today": "Your session today",
-          "with": "{teacher} · {track}"
+        "kind": {
+          "answer_move": "Answer the request to move a session",
+          "answer_time_change": "Answer the request to change the weekly time",
+          "pay_month": "Pay this month's instalment",
+          "pay_offer": "Pay for the package after the assessment",
+          "pay_renewal": "Pay to renew the package",
+          "pick_makeup": "Choose the make-up time"
         },
-        "required": {
-          "all": "See all ({count})",
-          "due": {
-            "answer": "Answer by {when}",
-            "pay": "Pay by {when}",
-            "pick": "Choose by {when}"
-          },
-          "kind": {
-            "answer_move": "Answer the request to move a session",
-            "answer_time_change": "Answer the request to change the weekly time",
-            "pay_month": "Pay this month's instalment",
-            "pay_offer": "Pay for the package after the assessment",
-            "pay_renewal": "Pay to renew the package",
-            "pick_makeup": "Choose the make-up time"
-          },
-          "missed": "The session of {date} did not take place · {teacher}",
-          "package": "{track} · {teacher}",
-          "session": "The session of {date} · {teacher}",
-          "title": "Needs you"
-        },
-        "start": {
-          "step1": "Choose the track and see {gender, select, female {the teacher's} other {the sheikh's}} chain of transmission",
-          "step2": "Choose your times and pay for the assessment session",
-          "step3": "{gender, select, female {The teacher sends you her offer, then you pay and begin} other {The sheikh sends you his offer, then you pay and begin}}",
-          "title": "How to start"
-        },
-        "tracks": {
-          "title": "Start by choosing your track"
-        },
-        "upcoming": {
-          "title": "Your upcoming sessions"
-        },
+        "missed": "The session of {date} did not take place · {teacher}",
+        "package": "{track} · {teacher}",
+        "session": "The session of {date} · {teacher}",
+        "title": "Needs you"
+      },
+      "start": {
+        "step1": "Choose the track and see {gender, select, female {the teacher's} other {the sheikh's}} chain of transmission",
+        "step2": "Choose your times and pay for the assessment session",
+        "step3": "{gender, select, female {The teacher sends you her offer, then you pay and begin} other {The sheikh sends you his offer, then you pay and begin}}",
+        "title": "How to start"
+      },
+      "tracks": {
+        "title": "Start by choosing your track"
+      },
+      "upcoming": {
+        "title": "Your upcoming sessions"
+      },
       "empty": {
         "browseBySubject": "Browse by subject",
         "findTeacher": "Find a teacher",
@@ -2712,32 +2714,32 @@
     },
     "today": {
       "dateEmpty": "{date} · No sessions today",
-        "done": {
-          "entry": "{name} · {time}",
-          "line": "Done today: {sessions}",
-          "separator": ", "
+      "done": {
+        "entry": "{name} · {time}",
+        "line": "Done today: {sessions}",
+        "separator": ", "
+      },
+      "greeting": "{gender, select, female {Peace be upon you, teacher {name}} other {Peace be upon you, Sheikh {name}}}",
+      "heroLine": "{student} · {track}",
+      "next": "Your next session",
+      "required": {
+        "all": "See all ({count})",
+        "due": {
+          "answer": "Answer by {when}",
+          "write": "Write by {when}"
         },
-        "greeting": "{gender, select, female {Peace be upon you, teacher {name}} other {Peace be upon you, Sheikh {name}}}",
-        "heroLine": "{student} · {track}",
-        "next": "Your next session",
-        "required": {
-          "all": "See all ({count})",
-          "due": {
-            "answer": "Answer by {when}",
-            "write": "Write by {when}"
-          },
-          "kind": {
-            "answer_move": "Answer the request to move a session",
-            "answer_time_change": "Answer the request to change the weekly time",
-            "write_offer": "Write the offer after the assessment"
-          },
-          "package": "{student} · {track}",
-          "session": "{student} · the session of {date}",
-          "title": "Needs you"
+        "kind": {
+          "answer_move": "Answer the request to move a session",
+          "answer_time_change": "Answer the request to change the weekly time",
+          "write_offer": "Write the offer after the assessment"
         },
-        "rest": "Rest of the day",
-        "rowLine": "{track} · {minutes} min",
-        "upcoming": "Your upcoming sessions",
+        "package": "{student} · {track}",
+        "session": "{student} · the session of {date}",
+        "title": "Needs you"
+      },
+      "rest": "Rest of the day",
+      "rowLine": "{track} · {minutes} min",
+      "upcoming": "Your upcoming sessions",
       "a11y": {
         "agenda": "Today's sessions",
         "nextDay": "Next day",

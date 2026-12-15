@@ -18,7 +18,7 @@ import type {
   MeOutput,
 } from '@ijazah/contracts';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { piasters } from '@ijazah/money';
+import { piasters, usdCents } from '@ijazah/money';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
@@ -26,7 +26,12 @@ import type { ReactElement } from 'react';
 import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, type MessageValues, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
-import { formatCalendarDate, formatPounds } from '../../../lib/formatters';
+import {
+  formatCalendarDate,
+  formatDollars,
+  formatMoney,
+  formatPounds,
+} from '../../../lib/formatters';
 import { apiError, fakeApi } from '../../shared/__tests__/api-double';
 import {
   Checkout,
@@ -177,6 +182,69 @@ afterEach(() => {
   onlineManager.setOnline(true);
   queries.clear();
   jest.useRealTimers();
+});
+
+// 006:T059 (FR-805, FR-807, FR-808).
+describe('Checkout in the student’s currency (006:T059)', () => {
+  const SAR = { currency: 'SAR', amount_minor: 1_200 } as const;
+
+  it('draws the amount served and sends it back as it came', async () => {
+    mockApi.api.checkout.current.query.mockResolvedValue(
+      hold({ summary: { ...recitationSummary, price: SAR } }),
+    );
+    mockApi.api.checkout.pay.mutate.mockReturnValue(new Promise(() => undefined));
+    await renderAr(<Checkout />);
+    const pay = await screen.findByRole('button', {
+      name: said('rtl', 'student.checkout.pay', { amount: formatMoney(SAR, 'ar') }),
+    });
+    expect(screen.queryByText(price('rtl', 120_000))).toBeNull();
+    await fireEvent.press(pay);
+    expect(mockApi.api.checkout.pay.mutate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        quoted: {
+          price_piasters: 120_000,
+          price: SAR,
+          sessionCount: 8,
+          sessionDurationMinutes: 45,
+          track: 'recitation',
+        },
+      }),
+    );
+  });
+
+  it('draws dollars and the reason in place of Pay where the country cannot be paid from', async () => {
+    const notPayable = { cause: 'country_off', price_usd_cents: 300 } as const;
+    mockApi.api.checkout.current.query.mockResolvedValue(
+      hold({ summary: { ...recitationSummary, notPayable } }),
+    );
+    await inBothDirections(
+      withQueries(() => <Checkout />),
+      async (_rendered, direction) => {
+        expect(
+          await screen.findByText(formatDollars(usdCents(300), locale(direction))),
+        ).toBeTruthy();
+        expect(screen.getByText(said(direction, 'pricing.unavailable'))).toBeTruthy();
+        expect(screen.queryByRole('button', { name: /ادفع|^Pay/ })).toBeNull();
+      },
+    );
+  });
+
+  it('says the line when Pay is refused for the country', async () => {
+    mockApi.api.checkout.current.query.mockResolvedValue(
+      hold({ summary: { ...recitationSummary, price: SAR } }),
+    );
+    mockApi.api.checkout.pay.mutate.mockRejectedValue(
+      apiError('CONFLICT', [{ path: 'cause', code: 'country_unknown' }]),
+    );
+    await renderAr(<Checkout />);
+    await fireEvent.press(
+      await screen.findByRole('button', {
+        name: said('rtl', 'student.checkout.pay', { amount: formatMoney(SAR, 'ar') }),
+      }),
+    );
+    await advance(0);
+    expect(screen.getByText(said('rtl', 'pricing.installFromPlay'))).toBeTruthy();
+  });
 });
 
 describe('Checkout: the one payment summary (FR-358)', () => {

@@ -7,8 +7,18 @@
 // T022: a weekday's name and a slot's wall-clock start, which belong to no zone, and the weekday
 // an instant falls on in a zone. T070: a teacher's rating, to one decimal. T045: the checkout's
 // countdown, as minutes and seconds. T051: the teacher's day, its date with its weekday and the
-// hours of its sessions.
-import { type Piasters, toPlainNumber } from '@ijazah/money';
+// hours of its sessions. 006:T059 (FR-807): an amount of any currency a student pays in, with its
+// name, and a price as the server answers it to the student.
+import type { MoneyAmount, StudentPrice } from '@ijazah/contracts';
+import {
+  money,
+  moneyText,
+  type Piasters,
+  toPlainNumber,
+  type UsdCents,
+  usdCents,
+  usdText,
+} from '@ijazah/money';
 import { useMemo } from 'react';
 
 import { formattingTag, type Locale, translate, useLocale } from '../i18n';
@@ -97,6 +107,51 @@ export function formatPoundAmount(amount_piasters: Piasters, locale: Locale): st
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   }).format(piasterCount / PIASTERS_PER_POUND);
+}
+
+/**
+ * Digits `packages/money` wrote («1.600», "501.52"), grouped in the locale's marks: none after the
+ * mark when they are all zero, else every one the currency has.
+ */
+function formatDigits(text: string, locale: Locale): string {
+  const [, fraction = ''] = text.split('.');
+  const decimals = /^0*$/.test(fraction) ? 0 : fraction.length;
+  return new Intl.NumberFormat(formattingTag(locale), {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  }).format(Number(text));
+}
+
+/**
+ * 006:T059 (FR-807): an amount with its currency's name: «125 جنيه», «19 ر.س», «1.600 د.ك». The
+ * amount is the server's; nothing is computed here.
+ */
+export function formatMoney({ currency, amount_minor }: MoneyAmount, locale: Locale): string {
+  return translate(locale, 'pricing.amount', {
+    amount: formatDigits(moneyText(money(currency, amount_minor)), locale),
+    currency: translate(locale, `money.currency.${currency}`),
+  });
+}
+
+/** 006:T059 (FR-805): a price in US cents: «5 دولار», "$5". */
+export function formatDollars(amount_usd_cents: UsdCents, locale: Locale): string {
+  return translate(locale, 'money.packageEditor.price', {
+    amount: formatDigits(usdText(amount_usd_cents), locale),
+  });
+}
+
+/** 006:T059: a price as the student reads it: in their currency, or in dollars where none is payable. */
+export function formatStudentPrice(price: StudentPrice, locale: Locale): string {
+  return 'price' in price
+    ? formatMoney(price.price, locale)
+    : formatDollars(usdCents(price.price_usd_cents), locale);
+}
+
+/** 006:T059: what the price was before the discount, where the server explains one; else undefined. */
+export function formatPriceBefore(price: StudentPrice, locale: Locale): string | undefined {
+  return 'price' in price && price.before !== undefined
+    ? formatMoney(price.before, locale)
+    : undefined;
 }
 
 /** The day and month of `instant` in `timeZone`: «15 أكتوبر», "October 15". */

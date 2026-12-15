@@ -16,7 +16,6 @@
 // `processing`, which would report the programme's enrollment paid on its assessment. One that can
 // no longer be continued goes back too; at zero the order is read again.
 import type { CheckoutCurrentHold, CheckoutCurrentOutput } from '@ijazah/contracts';
-import { piasters } from '@ijazah/money';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
@@ -35,7 +34,7 @@ import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
 import { errorCodeOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
-import { formatPounds, useFormatters } from '../../../../lib/formatters';
+import { useFormatters } from '../../../../lib/formatters';
 import { StackScreen } from '../../../shared/screen';
 import { NotLoaded, OfflineNotice } from '../../../shared/states';
 import { failedSinceMount, useAnsweredSinceMount } from '../../../shared/states/fresh';
@@ -43,6 +42,7 @@ import { CHECKOUT_CURRENT_QUERY_KEY, useCheckoutCurrent, useContinue } from '../
 import { OrderSummary } from '../components/OrderSummary';
 import { useSecondsLeft } from '../countdown';
 import { CHECKOUT_PROCESSING_ROUTE, openHostedCheckout, openProgrammeCheckout } from '../hosted';
+import { summaryPrice } from '../price';
 import { CheckoutExpired } from './CheckoutExpired';
 
 /** The earlier order's enrollment and its expiry, when it can still be continued. */
@@ -212,7 +212,7 @@ function PreviousOrder({
         rows={[
           {
             label: t('student.checkout.amount'),
-            value: formatPounds(piasters(summary.price_piasters), locale),
+            value: summaryPrice(summary, locale),
           },
           {
             label: t('student.checkoutPrevious.payWithin'),

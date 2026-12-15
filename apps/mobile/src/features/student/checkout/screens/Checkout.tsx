@@ -17,7 +17,6 @@
 // package's price if the student continues and not refunded if not, and the times stay held until
 // the teacher's offer. No other checkout draws it.
 import type { CheckoutCurrentHold } from '@ijazah/contracts';
-import { piasters } from '@ijazah/money';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
@@ -35,7 +34,6 @@ import { useLocale, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { errorCodeOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
-import { formatPounds } from '../../../../lib/formatters';
 import { StackScreen } from '../../../shared/screen';
 import { NotLoaded, OfflineNotice } from '../../../shared/states';
 import { failedSinceMount, useAnsweredSinceMount } from '../../../shared/states/fresh';
@@ -44,6 +42,7 @@ import { OrderSummary } from '../components/OrderSummary';
 import { PayWithin } from '../components/PayWithin';
 import { useSecondsLeft } from '../countdown';
 import { CHECKOUT_PROCESSING_ROUTE, openHostedCheckout } from '../hosted';
+import { countryLine, countryRefusalOf, summaryPrice } from '../price';
 import { CheckoutExpired } from './CheckoutExpired';
 
 export function Checkout() {
@@ -116,7 +115,7 @@ function OpenCheckout({
   const pay = usePay(hold.holdId);
   const [refused, setRefused] = useState<'changed' | 'expired' | ErrorMessage | null>(null);
   const { summary } = hold;
-  const amount = formatPounds(piasters(summary.price_piasters), locale);
+  const amount = summaryPrice(summary, locale);
 
   if (seconds === 0 || refused === 'expired') return <CheckoutExpired summary={summary} />;
 
@@ -133,7 +132,14 @@ function OpenCheckout({
         else if (code === 'SUMMARY_CHANGED') {
           setRefused('changed');
           onRefresh();
-        } else setRefused(genericErrorKey(error, 'common.state.actionError'));
+        } else {
+          const country = countryRefusalOf(error);
+          setRefused(
+            country === undefined
+              ? genericErrorKey(error, 'common.state.actionError')
+              : { key: countryLine(country) },
+          );
+        }
       },
     });
   };
@@ -143,14 +149,23 @@ function OpenCheckout({
       header={<CheckoutHeader />}
       footer={
         <ActionBar>
-          <PayWithin seconds={seconds} />
-          <Button
-            label={t('student.checkout.pay', { amount })}
-            layout="block"
-            loading={pay.isPending}
-            disabled={refreshing}
-            onPress={onPay}
-          />
+          {summary.notPayable === undefined ? (
+            <>
+              <PayWithin seconds={seconds} />
+              <Button
+                label={t('student.checkout.pay', { amount })}
+                layout="block"
+                loading={pay.isPending}
+                disabled={refreshing}
+                onPress={onPay}
+              />
+            </>
+          ) : (
+            // 006:T059 (FR-805): the reason in place of the button.
+            <Text variant="callout" align="center">
+              {t(countryLine(summary.notPayable.cause))}
+            </Text>
+          )}
         </ActionBar>
       }
     >

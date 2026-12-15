@@ -30,10 +30,14 @@ export function useCheckoutCurrent() {
   });
 }
 
-/** The summary as Pay quotes it: the price, the session count, the length and the track. */
+/**
+ * The summary as Pay quotes it: the price, the session count, the length and the track. 006:T059
+ * (FR-808): the price in the student's currency goes back as it came.
+ */
 export function quotedOf(summary: CheckoutSummary): CheckoutQuotedSummary {
   return {
     price_piasters: summary.price_piasters,
+    ...(summary.price === undefined ? {} : { price: summary.price }),
     sessionCount: summary.sessionCount,
     sessionDurationMinutes: summary.sessionDurationMinutes,
     track: summary.track,

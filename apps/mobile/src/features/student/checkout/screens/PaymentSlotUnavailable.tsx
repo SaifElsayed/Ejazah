@@ -4,7 +4,6 @@
 // contacted about the amount paid; the compensation case is the administration's, never shown. The
 // summary: the enrollment (no track badge, as the board draws it), the order reference, the amount
 // paid and the enrollment's status.
-import { piasters } from '@ijazah/money';
 import { router } from 'expo-router';
 
 import {
@@ -16,7 +15,6 @@ import {
   Summary,
 } from '../../../../design/primitives';
 import { useLocale, useT } from '../../../../i18n';
-import { formatPounds } from '../../../../lib/formatters';
 import {
   EnrollmentValue,
   OrderReference,
@@ -27,6 +25,7 @@ import {
 } from '../components/OutcomeParts';
 import { ENROLLMENTS_ROUTE, outcomeOf } from '../outcome';
 import { useCheckoutStatus } from '../outcome-api';
+import { summaryPrice } from '../price';
 
 export function PaymentSlotUnavailable() {
   const t = useT();
@@ -72,7 +71,7 @@ export function PaymentSlotUnavailable() {
           },
           {
             label: t('student.checkout.amountPaid'),
-            value: formatPounds(piasters(summary.price_piasters), locale),
+            value: summaryPrice(summary, locale),
           },
           {
             label: t('student.checkoutSlotUnavailable.enrollmentStatus'),
