@@ -628,6 +628,23 @@ describe('T073: the restore’s amendments (FR-454 as amended, FR-507; R-322 ste
     expect(await stateOf(w.enrollmentId)).toEqual(before);
   });
 
+  it('006:T047: a month whose weekly time the sweep gave back, then another student booked: refused slot_taken, the release kept', async () => {
+    const w = await terminatedWorld();
+    // As `releaseEndedMonth` writes the column, the closing's own hold still running.
+    const slotReleasedAt = new Date('2026-11-04T07:00:00Z');
+    await database.enrollment.update({ where: { id: w.enrollmentId }, data: { slotReleasedAt } });
+    await otherStudentHold(w);
+    const before = await stateOf(w.enrollmentId);
+    expect(await causeOf(restore(w.enrollmentId))).toBe('slot_taken');
+    expect(await stateOf(w.enrollmentId)).toEqual(before);
+    expect(
+      await database.enrollment.findUniqueOrThrow({
+        where: { id: w.enrollmentId },
+        select: { slotReleasedAt: true },
+      }),
+    ).toEqual({ slotReleasedAt });
+  });
+
   it('an enrollment released, restored and closed again holds its slot (T070’s follow-up 2)', async () => {
     const w = await terminatedWorld();
     // An administrator's release (T070), as `enrollments.releaseSlot` writes the column.

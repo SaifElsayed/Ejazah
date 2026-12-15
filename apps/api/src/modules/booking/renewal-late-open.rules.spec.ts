@@ -7,7 +7,13 @@
 import { addDays, addSeconds } from '@ijazah/time';
 import { describe, expect, it } from 'vitest';
 
-import { renewalLateOpenOf } from './renewal-late-open.rules.js';
+import {
+  lastRegularSessionOf,
+  monthEndOf,
+  type MonthRenewal,
+  renewalLateOpenOf,
+  weeklyTimeReleaseOf,
+} from './renewal-late-open.rules.js';
 
 /** Monday 30 November 2026, 18:00 in Cairo (16:00Z): the enrollment's `completed` event. */
 const ENDED = new Date('2026-11-30T16:00:00Z');
@@ -143,5 +149,134 @@ describe('renewalLateOpenOf: Follow-up 1’s three states (the owner’s «مو�
         })
       ).state,
     ).toBe('can_open');
+  });
+});
+
+// 006:T047 (R4 lane B; SRS DEC-133; FR-754 as amended, FR-802): the month's end, the one instant the
+// renewal opens at, the late turn-on and the release count from, and the next month's section reads:
+// the scheduled end of the last regular session, never a make-up's, and the session's own time when
+// it was moved (004:T090 leaves the original row, and writes the moved one as its make-up).
+describe('006:T047 the month’s end: its last regular session’s scheduled end', () => {
+  const session = (
+    sequenceNumber: number,
+    endsAt: string,
+    over: { readonly isMakeup?: boolean; readonly programmeMonth?: number | null } = {},
+  ) => ({
+    sequenceNumber,
+    endsAt: new Date(endsAt),
+    isMakeup: false,
+    programmeMonth: 1 as number | null,
+    ...over,
+  });
+  const FOURTH = '2026-11-26T16:45:00Z';
+  const month = [
+    session(1, '2026-10-29T16:45:00Z', { programmeMonth: null }),
+    session(2, '2026-11-05T16:45:00Z'),
+    session(3, '2026-11-12T16:45:00Z'),
+    session(5, FOURTH),
+    session(4, '2026-11-19T16:45:00Z'),
+  ];
+
+  it('is the latest regular session’s end, whatever the order read', () => {
+    expect(monthEndOf(month)).toEqual(new Date(FOURTH));
+    expect(lastRegularSessionOf(month)?.sequenceNumber).toBe(5);
+  });
+
+  it('a make-up after it never moves it', () => {
+    const makeup = session(6, '2026-12-03T16:45:00Z', { isMakeup: true });
+    expect(monthEndOf([...month, makeup])).toEqual(new Date(FOURTH));
+  });
+
+  it('a moved last session: its own time stands, not the time it moved to, later or earlier', () => {
+    for (const movedTo of ['2026-12-01T16:45:00Z', '2026-11-25T16:45:00Z']) {
+      const moved = session(6, movedTo, { isMakeup: true });
+      expect(monthEndOf([...month, moved])).toEqual(new Date(FOURTH));
+    }
+  });
+
+  it('a restored enrollment’s added weeks count, though they carry no month', () => {
+    const added = session(6, '2026-12-10T16:45:00Z', { programmeMonth: null });
+    expect(monthEndOf([...month, added])).toEqual(new Date('2026-12-10T16:45:00Z'));
+  });
+
+  it('the assessment alone, or no session, ends no month', () => {
+    expect(monthEndOf([session(1, FOURTH, { programmeMonth: null })])).toBeNull();
+    expect(monthEndOf([])).toBeNull();
+  });
+
+  it('a renewal’s first session, with a month, is a regular one', () => {
+    expect(monthEndOf([session(1, FOURTH)])).toEqual(new Date(FOURTH));
+  });
+});
+
+// 006:T047 (14) (SRS FR-BOOK-10 as amended 2026-12-12): when an ended month gives its weekly time
+// back, whatever make-ups it still has.
+describe('006:T047 the weekly time’s release after the month’s end', () => {
+  const LAST_OPENING = new Date(addDays(ENDED, DAYS));
+  /** One and two milliseconds after it: `addDays` counts whole seconds. */
+  const JUST_AFTER = new Date('2026-12-07T16:00:00.001Z');
+  const LATER_STILL = new Date('2026-12-07T16:00:00.002Z');
+  const release = (
+    renewal: MonthRenewal,
+    over: Partial<Parameters<typeof weeklyTimeReleaseOf>[0]> = {},
+  ) =>
+    weeklyTimeReleaseOf({
+      endedAt: ENDED,
+      at: JUST_AFTER,
+      // Monday 30 November 2026 and a week, the buffer 0.
+      today: '2026-12-07',
+      releasedOn: '2026-12-07',
+      lateDays: DAYS,
+      renewal,
+      ...over,
+    });
+
+  it('not renewed: at the end + 7 days the renewal may still open; a millisecond later it is released', () => {
+    expect(release('none', { at: LAST_OPENING })).toEqual({ due: false, reason: 'may_still_open' });
+    expect(release('none')).toEqual({ due: true, cause: 'not_renewed' });
+  });
+
+  it('a buffer of one week: not before FR-BOOK-10’s date, though the 7 days have passed', () => {
+    const buffered = { releasedOn: '2026-12-14' } as const;
+    expect(release('none', { ...buffered, today: '2026-12-13' })).toEqual({
+      due: false,
+      reason: 'before_date',
+    });
+    expect(release('none', { ...buffered, today: '2026-12-14' }).due).toBe(true);
+  });
+
+  it('a renewal that lapsed unpaid: on FR-BOOK-10’s date, the late-open days read no more', () => {
+    const at = new Date(addDays(ENDED, 6));
+    expect(release('lapsed', { at, today: '2026-12-06' })).toEqual({
+      due: false,
+      reason: 'before_date',
+    });
+    expect(release('lapsed', { at, today: '2026-12-07' })).toEqual({
+      due: true,
+      cause: 'renewal_lapsed',
+    });
+  });
+
+  it('never while a renewal is open, whatever the date', () => {
+    expect(release('open', { today: '2027-01-04' })).toEqual({
+      due: false,
+      reason: 'renewal_open',
+    });
+  });
+
+  it('a paid renewal that carries every time: nothing to release; one that dropped a time: at once', () => {
+    expect(release('carries_all', { today: '2027-01-04' })).toEqual({
+      due: false,
+      reason: 'renewed',
+    });
+    expect(
+      release('dropped_a_time', { at: new Date(addDays(ENDED, 1)), today: '2026-12-01' }),
+    ).toEqual({ due: true, cause: 'time_not_carried' });
+  });
+
+  it('no release before the month’s end, nor with none', () => {
+    for (const endedAt of [null, LATER_STILL]) {
+      expect(release('none', { endedAt })).toEqual({ due: false, reason: 'month_not_ended' });
+    }
   });
 });

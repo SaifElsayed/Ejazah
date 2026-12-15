@@ -20,6 +20,8 @@
 // an approved stop closed can be reopened (FR-727), with a mandatory reason.
 // 006:T031 (Q-a1): the assessment's kind, allowance, postponements and «did not happen» request,
 // with a free one's return and re-count (`AssessmentSection`).
+// 006:T047 (R4; FR-754, FR-802): when the month's renewal opened and when its weekly time was given
+// back, both automatic; each undone where it is today (the renewal's cancel, the time offered again).
 import { piasters } from '@ijazah/money';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -175,6 +177,11 @@ function ProgrammeRecord({
               ...dated('admin.programme.detail.nextDueAt', programme.nextDueAt),
               ...dated('admin.programme.detail.pausedAt', programme.pausedAt),
               ...dated('admin.programme.detail.closedAt', programme.closedAt),
+              ...dated('admin.programme.detail.renewalOpenedAt', programme.renewalOpenedAt ?? null),
+              ...dated(
+                'admin.programme.detail.weeklyTimeReleasedAt',
+                programme.weeklyTimeReleasedAt ?? null,
+              ),
               {
                 label: t('admin.programme.detail.cardSaved'),
                 value: t(programme.cardSaved ? 'admin.common.yes' : 'admin.common.no'),

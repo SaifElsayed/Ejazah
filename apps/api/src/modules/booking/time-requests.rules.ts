@@ -44,6 +44,8 @@ import {
   type TimeZoneId,
 } from '@ijazah/time';
 
+import { lastRegularSessionOf, type MonthEndSession } from './renewal-late-open.rules.js';
+
 /** A weekly time as a session reads it: its weekday and local start in the teacher's zone. */
 export interface TimeKey {
   readonly dayOfWeek: number;
@@ -278,7 +280,8 @@ export function requestsLeftOf(
 // §C2 15 to 17, §D 26, §G 36): the next month at a recitation renewal, pure.
 //
 // THE WINDOW. A recitation package is one month (T035), so «the month's end» is the end of its last
-// session still held (none cancelled, postponed or withdrawn). The section shows from
+// regular session at its own time, whatever became of it, never a make-up's (006:T047; the renewal's
+// one rule, `renewal-late-open.rules.ts`' `lastRegularSessionOf`). The section shows from
 // `next_month_section_days` days of 24 hours before that end (`opensAt`), until the renewal opens; a
 // request is sent until `next_month_cutoff_hours` before the last session's start (`cutoffAt`).
 //
@@ -292,14 +295,6 @@ export function requestsLeftOf(
 // THE COUNT. The renewal is a month of exactly four sessions per time (DEC-122; owner-decisions §H 54,
 // 2026-12-03: 4 × the next month's N, whatever the ended programme's count).
 
-/** A session's statuses that hold no time: cancelled, postponed, a withdrawn make-up. */
-const NOT_HELD: ReadonlySet<string> = new Set([
-  'cancelled_by_agreement',
-  'cancelled_by_admin',
-  'postponed',
-  'makeup_withdrawn',
-]);
-
 /** A month's sessions per weekly time (DEC-122): the recitation month's own constant. */
 export const SESSIONS_PER_TIME_A_MONTH = RECITATION_SESSIONS_PER_WEEKLY_TIME;
 
@@ -309,10 +304,8 @@ const SATURDAY = slotDayOfWeek.maxValue;
 const weekOrderOf = (dayOfWeek: number): number => (dayOfWeek === SATURDAY ? 0 : dayOfWeek + 1);
 
 /** A session as the next month's window reads it. */
-export interface MonthSession {
+export interface MonthSession extends MonthEndSession {
   readonly startsAt: Date;
-  readonly endsAt: Date;
-  readonly status: string;
 }
 
 /** The next month's window of an enrollment (this block's head). */
@@ -323,20 +316,12 @@ export interface NextMonthWindow {
   readonly cutoffAt: Date;
 }
 
-/** The window of `sessions`, or null when none is still held. */
+/** The window of `sessions`, or null with no regular session. */
 export function nextMonthWindowOf(
   sessions: readonly MonthSession[],
   rule: { readonly sectionDays: number; readonly cutoffHours: number },
 ): NextMonthWindow | null {
-  const last = sessions
-    .filter(({ status }) => !NOT_HELD.has(status))
-    .reduce<MonthSession | null>(
-      (latest, session) =>
-        latest === null || session.startsAt.getTime() > latest.startsAt.getTime()
-          ? session
-          : latest,
-      null,
-    );
+  const last = lastRegularSessionOf(sessions);
   if (last === null) return null;
   return {
     lastSessionStartsAt: last.startsAt,

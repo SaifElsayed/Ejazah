@@ -1624,6 +1624,7 @@
         "title": "No active enrollments"
       },
       "card": {
+        "bookAgain": "{gender, select, female {Book again with the teacher} other {Book again with the teacher}}",
         "cancelPending": "Cancellation request awaiting your reply",
         "compensationPending": "Compensation awaiting the administration's decision",
         "completedOn": "{teacher} · completed {date}",

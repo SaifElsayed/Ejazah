@@ -33,6 +33,38 @@ export async function pairProgrammesOf(
   return rows.map(({ enrollmentId }) => enrollmentId);
 }
 
+/** 006:T052: one of the student's programmes with a teacher of the page. */
+export interface PairProgramme {
+  readonly enrollmentId: string;
+  readonly teacherUserId: string;
+  readonly track: PackageTrack;
+}
+
+/**
+ * 006:T052 (FR-803): `pairProgrammesOf` for every teacher of a page in one statement, over the same
+ * indexes: the student's programmes, any kind and any state, with one of `teacherIds`, each with its
+ * teacher and its track, a soft-deleted enrollment left out, by id. Read with no lock.
+ */
+export async function pairProgrammesAmong(
+  tx: Pick<Transaction, 'programme'>,
+  studentUserId: string,
+  teacherIds: readonly string[],
+): Promise<PairProgramme[]> {
+  if (teacherIds.length === 0) return [];
+  const rows = await tx.programme.findMany({
+    where: {
+      enrollment: { studentUserId, teacherUserId: { in: [...teacherIds] }, deletedAt: null },
+    },
+    orderBy: { enrollmentId: 'asc' },
+    select: { enrollmentId: true, track: true, enrollment: { select: { teacherUserId: true } } },
+  });
+  return rows.map(({ enrollmentId, track, enrollment }) => ({
+    enrollmentId,
+    teacherUserId: enrollment.teacherUserId,
+    track,
+  }));
+}
+
 /** 006:T046 (FR-796): the pair and the track whose last notes an offer booked again prefills. */
 export interface NotesPair {
   readonly studentUserId: string;
