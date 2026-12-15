@@ -45,3 +45,12 @@ export type {
   PricingCountryPort,
   RatesInForcePort,
 } from './pricing.ports.js';
+// 006:T059, T060: what a student pays now, in one place.
+export {
+  createPriceTerms,
+  type PricedUnits,
+  type PriceNow,
+  priceOf,
+  type PriceTerms,
+  type PriceTermsPort,
+} from './price-terms.js';
