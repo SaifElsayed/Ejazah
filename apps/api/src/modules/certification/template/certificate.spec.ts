@@ -1,5 +1,6 @@
 // T008 of specs/005-certification (FR-606; FR-IJAZAH-2, FR-IJAZAH-11; R-401; ADR 0004 D1-D3): the
-// template compiled by the real Typst 0.15.1, and what it placed read back.
+// template compiled by the real Typst 0.15.1, and what it placed read back. 005:T037 (DEC-141): the
+// v2 look, read by its frame, its boxes' places on the page and the type the chain took.
 //
 // It runs where `TYPST_BIN` names the binary (CI's unit job installs the pinned one; locally the
 // owner-approved binary is set on the command line) and is skipped elsewhere: a condition on the
@@ -7,8 +8,8 @@
 //
 // HOW IT READS. The page count is the PDF's own page tree (`/Type /Pages /Count n`). The words are
 // read with `typst eval --in`, which queries the placed document by the template's labels
-// (`<body>`, `<closing>`, `<grantor-label>`, `<student-name>`, `<generation>`, `<layout>`) and
-// answers JSON; the text is the placed text nodes joined. A PDF's Arabic text layer cannot be
+// (`<body>`, `<closing>`, `<grantor-label>`, `<student-name>`, `<generation>`, `<layout>`, and
+// T037's `<frame>`, `<box>`, `<fit>`) and answers JSON; the text is the placed text nodes joined. A PDF's Arabic text layer cannot be
 // searched (ADR 0004, «The text layer»), so the labels are how the words are seen.
 import { execFileSync } from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -61,6 +62,7 @@ interface CaseOptions {
   readonly studentGender?: CertificateGender;
   readonly generations?: readonly (readonly string[])[];
   readonly studentName?: string;
+  readonly teacherName?: string;
   readonly tariq?: string | null;
 }
 
@@ -72,7 +74,7 @@ function caseOf(options: CaseOptions = {}): Omit<CertificateCase, 'signatureFile
     teacherGender: options.teacherGender ?? 'male',
     studentGender: options.studentGender ?? 'male',
     studentName: options.studentName ?? 'عمر بن خالد الأنصاري',
-    teacherName: 'أحمد بن محمد المُجيز',
+    teacherName: options.teacherName ?? 'أحمد بن محمد المُجيز',
     subjectName: language === 'ar' ? 'القرآن الكريم' : 'The Holy Quran',
     riwaya: 'حفص عن عاصم',
     tariq: options.tariq === undefined ? 'الشاطبية' : options.tariq,
@@ -95,6 +97,15 @@ interface Compiled {
   readonly textOf: (label: string) => string[];
   /** Each match's value under a metadata label. */
   readonly valuesOf: (label: string) => unknown[];
+  /** Where each match stands on its page, in millimetres, with its value when it is metadata. */
+  readonly placesOf: (label: string) => Placed[];
+}
+
+interface Placed {
+  readonly page: number;
+  readonly x: number;
+  readonly y: number;
+  readonly value: { readonly width: number; readonly height: number } | null;
 }
 
 /** Concatenates the placed text nodes of a queried element, a space for each space. */
@@ -145,6 +156,10 @@ async function compile(
     pdf,
     textOf: (label) => (query(`query(<${label}>)`) as unknown[]).map(plainText),
     valuesOf: (label) => query(`query(<${label}>).map(it => it.value)`) as unknown[],
+    placesOf: (label) =>
+      query(
+        `query(<${label}>).map(it => { let at = it.location().position(); (page: at.page, x: at.x / 1mm, y: at.y / 1mm, value: it.at("value", default: none)) })`,
+      ) as Placed[],
   };
 }
 
@@ -154,6 +169,44 @@ function pagesOf(pdf: Uint8Array): number {
   if (match?.[1] === undefined) throw new Error('no page tree in the PDF');
   return Number(match[1]);
 }
+
+/** The inside of the frame's gold rule, in millimetres on the A4 page. */
+const INSIDE = { left: 17, right: 193, top: 17, bottom: 280 };
+
+/** Every box inside the frame, and no two boxes of a page over each other. */
+function expectBoxesApart(boxes: readonly Placed[]): void {
+  const placed = boxes.map(({ page, x, y, value }) => ({
+    page,
+    left: x,
+    top: y,
+    right: x + (value?.width ?? Number.NaN),
+    bottom: y + (value?.height ?? Number.NaN),
+  }));
+  for (const one of placed) {
+    expect(one.left).toBeGreaterThanOrEqual(INSIDE.left);
+    expect(one.right).toBeLessThanOrEqual(INSIDE.right);
+    expect(one.top).toBeGreaterThanOrEqual(INSIDE.top);
+    expect(one.bottom).toBeLessThanOrEqual(INSIDE.bottom);
+  }
+  const over = placed.filter((one, index) =>
+    placed
+      .slice(index + 1)
+      .some(
+        (other) =>
+          one.page === other.page &&
+          one.left < other.right &&
+          other.left < one.right &&
+          one.top < other.bottom &&
+          other.top < one.bottom,
+      ),
+  );
+  expect(over).toEqual([]);
+}
+
+/** The longest transcribed name an administrator can enter (`admin/credentials.ts`: 200). */
+const LONGEST_NAME = 'عبد الرحمن بن '.repeat(15).slice(0, 200).trim();
+/** The longest certificate name (`certificateName`: 80). */
+const LONGEST_PERSON = 'عبد الله بن محمد بن '.repeat(4).slice(0, 80).trim();
 
 describe.skipIf(bin === undefined)('the certificate template (T008)', { timeout: TIMEOUT }, () => {
   it('imports no package and never evaluates a value', async () => {
@@ -172,6 +225,104 @@ describe.skipIf(bin === undefined)('the certificate template (T008)', { timeout:
     expect(pagesOf(compiled.pdf)).toBe(pages);
     expect(compiled.valuesOf('layout')).toEqual([layout]);
     expect(compiled.valuesOf('generation')).toHaveLength(count);
+  });
+
+  // T037: the v2 look. The frame is on every page, the boxes stand apart inside it, and the approved
+  // words are the only words: the picture's stamp, its QR and its platform line are not printed.
+  describe('the v2 look (T037)', () => {
+    it.each([
+      [1, 1],
+      [25, 1],
+      [28, 1],
+      [30, 1],
+      [40, 1],
+      [60, 1],
+      [61, 2],
+      [120, 3],
+    ])('%i generations stand in the frame on %i page(s), no box over another', async (count, pages) => {
+      const compiled = await compile(caseOf({ generations: chainOf(count) }));
+      expect(pagesOf(compiled.pdf)).toBe(pages);
+      expect(compiled.valuesOf('frame')).toEqual(Array.from({ length: pages }, () => 'v2'));
+      const boxes = compiled.placesOf('box');
+      expect(boxes).toHaveLength(count);
+      expectBoxesApart(boxes);
+    });
+
+    it('takes the largest type that holds the page: a longer chain never takes a larger one', async () => {
+      const sizes: number[] = [];
+      for (const count of [1, 25, 40, 60]) {
+        const compiled = await compile(caseOf({ generations: chainOf(count) }));
+        const [fit] = compiled.valuesOf('fit') as { size: number }[];
+        sizes.push(fit?.size ?? Number.NaN);
+      }
+      const [one, , , sixty] = sizes;
+      expect(one).toBe(13);
+      expect(sixty).toBeGreaterThanOrEqual(5);
+      expect(sizes).toEqual([...sizes].sort((left, right) => right - left));
+    });
+
+    it('holds 60 generations of long names, two at the longest, and the longest people, on one page', async () => {
+      const long = 'الشيخ المقرئ العلامة أبو عبد الله محمد بن عبد الرحمن بن إبراهيم بن سليمان الحسيني المصري الشافعي';
+      const generations = [
+        ...Array.from({ length: 59 }, (_, index) => [index === 20 || index === 41 ? LONGEST_NAME : long]),
+        [LONGEST_PERSON],
+      ];
+      const compiled = await compile(
+        caseOf({ generations, studentName: LONGEST_PERSON, teacherName: LONGEST_PERSON }),
+      );
+      expect(pagesOf(compiled.pdf)).toBe(1);
+      expect(compiled.valuesOf('generation')).toEqual(generations);
+      expectBoxesApart(compiled.placesOf('box'));
+    });
+
+    it('goes on to a following page rather than print a chain too small to read', async () => {
+      const generations = [...Array.from({ length: 59 }, () => [LONGEST_NAME]), [LONGEST_PERSON]];
+      const compiled = await compile(caseOf({ generations }));
+      expect(compiled.valuesOf('layout')).toEqual(['flow']);
+      expect(compiled.valuesOf('generation')).toEqual(generations);
+      expectBoxesApart(compiled.placesOf('box'));
+    });
+
+    it('keeps a word longer than a box inside it', async () => {
+      const generations = [['محمد ﷺ'], ...chainOf(30).slice(1, 29), ['أحمد بن محمد المُجيز']];
+      generations[20] = ['س'.repeat(200)];
+      const compiled = await compile(caseOf({ generations }));
+      expect(compiled.valuesOf('generation')).toEqual(generations);
+      expectBoxesApart(compiled.placesOf('box'));
+    });
+
+    it('draws every name of a generation of several in its own box, at the top and further down', async () => {
+      const several = ['عثمان بن عفان', 'علي بن أبي طالب', 'أبي بن كعب', 'زيد بن ثابت'];
+      const twenty = Array.from({ length: 20 }, (_, index) => `الشيخ محمد بن أحمد ${String(index + 1)}`);
+      const generations = chainOf(30);
+      generations[2] = twenty;
+      generations[17] = several;
+      const compiled = await compile(caseOf({ generations }));
+      expect(pagesOf(compiled.pdf)).toBe(1);
+      expect(compiled.valuesOf('generation')).toEqual(generations);
+      const boxes = compiled.placesOf('box');
+      expect(boxes).toHaveLength(28 + 20 + 4);
+      expectBoxesApart(boxes);
+    });
+
+    it('starts the closing line at the right of an Arabic page', async () => {
+      for (const count of [25, 61]) {
+        const compiled = await compile(caseOf({ generations: chainOf(count) }));
+        // The line's left end: near the middle when it starts at the right, at 21 mm if it slid left.
+        expect(compiled.placesOf('closing')[0]?.x).toBeGreaterThan(80);
+      }
+    });
+
+    it('prints no word of the picture the approved text does not hold', async () => {
+      const source = await readFile(CERTIFICATE_TEMPLATE_FILE, 'utf8');
+      expect(source).not.toContain('عبر منصة');
+      expect(source).not.toContain('لتعليم القرآن');
+      expect(source).not.toContain('قسم الإجازات');
+      expect(source).not.toContain('رجاله');
+      // One image only: the Teacher's signature.
+      expect(source.match(/\bimage\(/g)).toHaveLength(1);
+      expect(source).toContain('image(case.signatureFile');
+    });
   });
 
   it('draws a multi-name generation as one generation holding every name', async () => {
@@ -198,7 +349,7 @@ describe.skipIf(bin === undefined)('the certificate template (T008)', { timeout:
     {
       teacher: 'male',
       student: 'male',
-      ar: ['فقد قرأ عليَّ الأخُ الكريم', 'وأتمّها', 'وقد أجزتُه بأن يقرأ ويُقرئ بما قرأ به عليَّ', 'وأوصيه', 'ينساني من صالح دعائه'],
+      ar: ['فقد قرأ عليَّ غيبًا عن ظهر قلب الأخُ الكريم', 'وأتمّها', 'وقد أجزتُه بأن يقرأ ويُقرئ بما قرأ به عليَّ', 'وأوصيه', 'ينساني من صالح دعائه'],
       arClosing: 'وكتبه المُجيز: أحمد بن محمد المُجيز',
       arLabel: 'المُجيز',
       en: ['which he completed', 'I hereby grant him ijazah', 'what he read to me', 'I counsel him', 'in his prayers'],
@@ -207,7 +358,7 @@ describe.skipIf(bin === undefined)('the certificate template (T008)', { timeout:
     {
       teacher: 'male',
       student: 'female',
-      ar: ['فقد قرأت عليَّ الأختُ الكريمة', 'وأتمّتها', 'وقد أجزتُها بأن تقرأ وتُقرئ بما قرأت به عليَّ', 'وأوصيها', 'تنساني من صالح دعائها'],
+      ar: ['فقد قرأت عليَّ غيبًا عن ظهر قلب الأختُ الكريمة', 'وأتمّتها', 'وقد أجزتُها بأن تقرأ وتُقرئ بما قرأت به عليَّ', 'وأوصيها', 'تنساني من صالح دعائها'],
       arClosing: 'وكتبه المُجيز: أحمد بن محمد المُجيز',
       arLabel: 'المُجيز',
       en: ['which she completed', 'I hereby grant her ijazah', 'what she read to me', 'I counsel her', 'in her prayers'],
@@ -216,7 +367,7 @@ describe.skipIf(bin === undefined)('the certificate template (T008)', { timeout:
     {
       teacher: 'female',
       student: 'male',
-      ar: ['فقد قرأ عليَّ الأخُ الكريم', 'وأتمّها', 'وقد أجزتُه بأن يقرأ ويُقرئ بما قرأ به عليَّ', 'وأوصيه', 'ينساني من صالح دعائه'],
+      ar: ['فقد قرأ عليَّ غيبًا عن ظهر قلب الأخُ الكريم', 'وأتمّها', 'وقد أجزتُه بأن يقرأ ويُقرئ بما قرأ به عليَّ', 'وأوصيه', 'ينساني من صالح دعائه'],
       arClosing: 'وكتبته المُجيزة: أحمد بن محمد المُجيز',
       arLabel: 'المُجيزة',
       en: ['which he completed', 'I hereby grant him ijazah', 'what he read to me', 'I counsel him', 'in his prayers'],
@@ -225,7 +376,7 @@ describe.skipIf(bin === undefined)('the certificate template (T008)', { timeout:
     {
       teacher: 'female',
       student: 'female',
-      ar: ['فقد قرأت عليَّ الأختُ الكريمة', 'وأتمّتها', 'وقد أجزتُها بأن تقرأ وتُقرئ بما قرأت به عليَّ', 'وأوصيها', 'تنساني من صالح دعائها'],
+      ar: ['فقد قرأت عليَّ غيبًا عن ظهر قلب الأختُ الكريمة', 'وأتمّتها', 'وقد أجزتُها بأن تقرأ وتُقرئ بما قرأت به عليَّ', 'وأوصيها', 'تنساني من صالح دعائها'],
       arClosing: 'وكتبته المُجيزة: أحمد بن محمد المُجيز',
       arLabel: 'المُجيزة',
       en: ['which she completed', 'I hereby grant her ijazah', 'what she read to me', 'I counsel her', 'in her prayers'],
