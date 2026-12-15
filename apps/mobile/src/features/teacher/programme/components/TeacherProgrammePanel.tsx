@@ -53,7 +53,7 @@ import { formatPounds, useFormatters } from '../../../../lib/formatters';
 import { LoadError } from '../../../shared/states';
 import { useTeacherProgramme, useTeacherProgrammeActions } from '../api';
 import { offerNotesOf, teacherProgrammeViewOf } from '../gates';
-import { OfferForm } from './OfferForm';
+import { ExpectedShare, OfferForm } from './OfferForm';
 import { StopRequest } from './StopRequest';
 
 const STATE_BADGE = {
@@ -334,6 +334,7 @@ function SentOffer({
   const t = useT();
   const locale = useLocale();
   const format = useFormatters();
+  const share = offer.expectedShare_piasters;
   const rows: { readonly label: string; readonly value: string; readonly kind?: 'total' }[] = [
     {
       label: t('programme.teacher.offer.duration'),
@@ -343,19 +344,28 @@ function SentOffer({
       label: t('programme.teacher.offer.sessionCount'),
       value: t('common.format.sessions', { count: offer.sessionCount }),
     },
-    {
-      label: t('programme.teacher.sent.sessionPrice'),
-      value: formatPounds(piasters(offer.sessionPrice_piasters), locale),
-    },
+    // 006:T060 (FR-808): with an expected share the two amounts are not the price: the line below.
+    ...(share === undefined
+      ? [
+          {
+            label: t('programme.teacher.sent.sessionPrice'),
+            value: formatPounds(piasters(offer.sessionPrice_piasters), locale),
+          },
+        ]
+      : []),
     ...(monthCount === null
       ? []
       : [{ label: t('programme.teacher.offer.months'), value: format.number(monthCount) }]),
     ...(payBy === null ? [] : [{ label: t('programme.teacher.sent.payBy'), value: when(payBy) }]),
-    {
-      label: t('programme.teacher.offer.total'),
-      value: formatPounds(piasters(offer.total_piasters), locale),
-      kind: 'total',
-    },
+    ...(share === undefined
+      ? [
+          {
+            label: t('programme.teacher.offer.total'),
+            value: formatPounds(piasters(offer.total_piasters), locale),
+            kind: 'total' as const,
+          },
+        ]
+      : []),
   ];
   return (
     <View style={{ gap: tokens.space['3'] }}>
@@ -367,6 +377,7 @@ function SentOffer({
         </Section>
       )}
       <Summary rows={rows} />
+      {share === undefined ? null : <ExpectedShare share_piasters={piasters(share)} />}
     </View>
   );
 }

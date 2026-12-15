@@ -1004,6 +1004,8 @@
         "sessionCount": "Number of sessions",
         "countError": "Enter a number of sessions from {min} to {max}.",
         "total": "Total",
+        "expectedShare": "Your expected share: EGP {amount}",
+        "expectedShareNote": "It may differ a little with the amount that arrives",
         "months": "Months",
         "send": "Send the offer",
         "refusal": {

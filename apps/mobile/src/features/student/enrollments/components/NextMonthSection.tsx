@@ -24,8 +24,8 @@
 // line). The removal stays the quiet link (FR-779), and nothing is paid here: the renewal opens as an
 // enrollment of its own. The teacher is named by the student's own gender. «ينتهي شهرك … {date}.» is the
 // server's `monthEndsAt` (006:T047), in the student's zone; with none sent, no line.
-import type { TimeRequestNextMonthOutput, TimeRequestTime } from '@ijazah/contracts';
-import { piasters } from '@ijazah/money';
+import type { MoneyAmount, TimeRequestNextMonthOutput, TimeRequestTime } from '@ijazah/contracts';
+import { type Piasters, piasters } from '@ijazah/money';
 import { secondsUntil } from '@ijazah/time/calendar';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -47,6 +47,7 @@ import { useLocale, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import type { ErrorMessage } from '../../../../lib/error-message';
 import { formatPounds, useFormatters } from '../../../../lib/formatters';
+import { formatMoneyAmount } from '../../../../lib/money-amount';
 import {
   type OptionsOf,
   requestRefusalOf,
@@ -105,7 +106,9 @@ function Section({
   const [failure, setFailure] = useState<ErrorMessage | null>(null);
   const options = useTimeOptions(enrollmentId, step.kind === 'propose' ? step.of : null);
   const overCap = section.times.length > section.cap;
-  const pounds = (amount: number) => formatPounds(piasters(amount), locale);
+  // 006:T060 (FR-808): in the student's own currency where the server answers it, else in pounds.
+  const shown = (amount: MoneyAmount | undefined, worth_piasters: Piasters) =>
+    amount === undefined ? formatPounds(worth_piasters, locale) : formatMoneyAmount(amount, locale);
 
   async function act(
     send: () => Promise<unknown>,
@@ -125,11 +128,18 @@ function Section({
   }
 
   const toggle = (slotId: string) =>
-    setMarked(marked.includes(slotId) ? marked.filter((one) => one !== slotId) : [...marked, slotId]);
+    setMarked(
+      marked.includes(slotId) ? marked.filter((one) => one !== slotId) : [...marked, slotId],
+    );
   /** Above the cap the student marks the times he keeps; else the times that leave. */
   const leavingOf = (): readonly string[] =>
     overCap
-      ? [...section.leaving, ...section.times.filter(({ slotId }) => !marked.includes(slotId)).map(({ slotId }) => slotId)]
+      ? [
+          ...section.leaving,
+          ...section.times
+            .filter(({ slotId }) => !marked.includes(slotId))
+            .map(({ slotId }) => slotId),
+        ]
       : [...section.leaving, ...marked];
   // Finding 3 (a1), §H 65: a time an accepted next-month request brought (`acceptedChange`) may
   // leave too, which is final, said before the confirm by its kind (§H 66, §H 69).
@@ -221,7 +231,9 @@ function Section({
             </Text>
           ))}
           <Button
-            label={t(overCap ? 'weeklyTimes.nextMonth.keepConfirm' : 'weeklyTimes.nextMonth.reduceConfirm')}
+            label={t(
+              overCap ? 'weeklyTimes.nextMonth.keepConfirm' : 'weeklyTimes.nextMonth.reduceConfirm',
+            )}
             layout="block"
             loading={busy}
             disabled={!choiceValid}
@@ -309,18 +321,18 @@ function Section({
               label: t('weeklyTimes.nextMonth.thisMonth'),
               value: t('weeklyTimes.nextMonth.monthAmount', {
                 count: section.current.sessionCount,
-                total: pounds(section.current.total_piasters),
+                total: shown(section.current.total, piasters(section.current.total_piasters)),
               }),
             },
             {
               label: t('weeklyTimes.nextMonth.sessionPrice'),
-              value: pounds(section.next.sessionPrice_piasters),
+              value: shown(section.next.unit, piasters(section.next.sessionPrice_piasters)),
             },
             {
               label: t('weeklyTimes.nextMonth.nextMonth'),
               value: t('weeklyTimes.nextMonth.monthAmount', {
                 count: section.next.sessionCount,
-                total: pounds(section.next.total_piasters),
+                total: shown(section.next.total, piasters(section.next.total_piasters)),
               }),
               kind: 'total',
             },
@@ -343,7 +355,10 @@ function Section({
                 key={time.slotId}
                 label={label(time)}
                 onPress={() =>
-                  setStep({ kind: 'propose', of: { kind: 'next_swap', replacedSlotId: time.slotId } })
+                  setStep({
+                    kind: 'propose',
+                    of: { kind: 'next_swap', replacedSlotId: time.slotId },
+                  })
                 }
               />
             ))}
@@ -365,22 +380,22 @@ function Section({
           )}
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space['2'] }}>
             {switches.add ? (
-            <Button
-              label={t('weeklyTimes.nextMonth.add')}
-              variant="secondary"
-              layout="grow"
-              disabled={waitUntil !== null || busy}
-              onPress={() => setStep({ kind: 'propose', of: { kind: 'next_add' } })}
-            />
+              <Button
+                label={t('weeklyTimes.nextMonth.add')}
+                variant="secondary"
+                layout="grow"
+                disabled={waitUntil !== null || busy}
+                onPress={() => setStep({ kind: 'propose', of: { kind: 'next_add' } })}
+              />
             ) : null}
             {switches.swap ? (
-            <Button
-              label={t('weeklyTimes.nextMonth.swap')}
-              variant="secondary"
-              layout="grow"
-              disabled={waitUntil !== null || busy}
-              onPress={() => setStep({ kind: 'replaced' })}
-            />
+              <Button
+                label={t('weeklyTimes.nextMonth.swap')}
+                variant="secondary"
+                layout="grow"
+                disabled={waitUntil !== null || busy}
+                onPress={() => setStep({ kind: 'replaced' })}
+              />
             ) : null}
           </View>
         </View>

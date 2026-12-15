@@ -41,6 +41,9 @@
 // and «تبديل إلى {day} {time}» swaps; under the list, what is not there. A rest that does not split by
 // months (006:T051, `programmeSplitsByMonth`) is paid in full only, as the student's offer says and
 // the server refuses it, so no month is shown.
+// 006:T060 (FR-808; ADR 0031 D3): where the server answers the teacher's expected shares
+// (`expectedShares`), the form shows «نصيبك المتوقع» for the length and the count, and no total, month
+// or amount of the student's: the teacher reads neither the student's price nor the country.
 import type {
   PackageTrack,
   ProgrammeOfferTerms,
@@ -80,10 +83,10 @@ import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
 import { errorCodeOf, errorDetailsOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
-import { formatPounds, useFormatters } from '../../../../lib/formatters';
+import { formatPoundAmount, formatPounds, useFormatters } from '../../../../lib/formatters';
 import { offerCountOf } from '../../packages';
 import { type OfferTerms } from '../api';
-import { offerLengthsOf, offerNotesOf, offerPriceOf } from '../gates';
+import { expectedShareOf, offerLengthsOf, offerNotesOf, offerPriceOf } from '../gates';
 import {
   keptTimesOf,
   monthsSplitOf,
@@ -285,6 +288,11 @@ export function OfferForm({
   const countWrong = !recitation && countText.trim() !== '' && sessionCount === null;
   const lengths =
     terms === null ? [] : stretching ? SESSION_LENGTHS_MINUTES : offerLengthsOf(terms);
+  const shares = terms?.expectedShares;
+  const expected_piasters =
+    shares === undefined || sessionCount === null
+      ? null
+      : expectedShareOf(shares, minutes, sessionCount);
   const price_piasters =
     terms === null || !lengths.includes(minutes) ? undefined : offerPriceOf(terms, minutes);
   const amounts =
@@ -293,7 +301,7 @@ export function OfferForm({
       : undefined;
   // What the checkout takes: the total less the assessment as paid; null while either is unknown.
   const rest_piasters =
-    amounts === undefined || assessmentPaid === null
+    amounts === undefined || assessmentPaid === null || shares !== undefined
       ? null
       : shareLeft(amounts.total_piasters, [], piasters(assessmentPaid));
   // 006:T051: a rest too small to split by months is paid in full only.
@@ -443,14 +451,19 @@ export function OfferForm({
                   },
                 ]
               : []),
-            {
-              label: t('programme.teacher.offer.total'),
-              value: formatPounds(amounts.total_piasters, locale),
-              kind: 'total',
-            },
+            ...(shares === undefined
+              ? [
+                  {
+                    label: t('programme.teacher.offer.total'),
+                    value: formatPounds(amounts.total_piasters, locale),
+                    kind: 'total' as const,
+                  },
+                ]
+              : []),
           ]}
         />
       )}
+      {expected_piasters === null ? null : <ExpectedShare share_piasters={expected_piasters} />}
       {failure === null ? null : (
         <Banner icon={{ name: 'alert-circle' }} tone="danger">
           {t(failure.key, failure.values)}
@@ -463,6 +476,24 @@ export function OfferForm({
         disabled={!ready}
         onPress={() => void send()}
       />
+    </View>
+  );
+}
+
+/** 006:T060 (FR-808): the teacher's expected share in pounds, and that it may differ a little. */
+export function ExpectedShare({ share_piasters }: { readonly share_piasters: Piasters }) {
+  const t = useT();
+  const locale = useLocale();
+  return (
+    <View style={{ gap: tokens.space['1'] }}>
+      <Text>
+        {t('programme.teacher.offer.expectedShare', {
+          amount: formatPoundAmount(share_piasters, locale),
+        })}
+      </Text>
+      <Text variant="caption" tone="muted">
+        {t('programme.teacher.offer.expectedShareNote')}
+      </Text>
     </View>
   );
 }

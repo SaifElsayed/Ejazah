@@ -9,13 +9,14 @@ import type { EnrollmentProgramme, ProgrammeGetOutput } from '@ijazah/contracts'
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { piasters, shareLeft, toPlainNumber } from '@ijazah/money';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, screen } from '@testing-library/react-native';
+import { cleanup, fireEvent, screen } from '@testing-library/react-native';
 
-import { inBothDirections } from '../../../design/primitives/__tests__/harness';
+import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, type MessageValues, translate } from '../../../i18n';
 import type { Direction } from '../../../lib/direction';
 import { formatPounds } from '../../../lib/formatters';
-import { fakeApi } from '../../shared/__tests__/api-double';
+import { formatMoneyAmount } from '../../../lib/money-amount';
+import { apiError, fakeApi } from '../../shared/__tests__/api-double';
 import { ProgrammePanel } from './index';
 
 let mockApi = fakeApi();
@@ -130,6 +131,64 @@ describe('the offer’s «دفعت في التقييم» line (006:T050, R2)', (
         screen.queryByText(said(direction, 'programme.student.offer.assessmentPaid')),
       ).toBeNull();
     });
+  });
+});
+
+describe('the offer in the student’s own currency (006:T060, FR-808)', () => {
+  const riyals = (halalas: number) => ({ currency: 'SAR' as const, amount_minor: halalas });
+  const price = {
+    unit: riyals(1_900),
+    total: riyals(76_000),
+    assessmentPaid: riyals(1_200),
+    rest: riyals(74_800),
+  };
+
+  it('draws the session, what the assessment paid and the rest in it, and no pounds', async () => {
+    mockApi.api.programme.get.query.mockResolvedValue(
+      offered({ assessmentPaid_piasters: FEE, offer: { ...offered().offer!, price } }),
+    );
+    await inBothDirections(ui, async (_rendered, direction) => {
+      const locale = localeOf(direction);
+      expect(await screen.findByText(formatMoneyAmount(price.unit, locale))).toBeTruthy();
+      expect(
+        screen.getByText(
+          said(direction, 'programme.student.offer.assessmentPaidValue', {
+            amount: formatMoneyAmount(price.assessmentPaid, locale),
+          }),
+        ),
+      ).toBeTruthy();
+      expect(screen.getByText(formatMoneyAmount(price.rest, locale))).toBeTruthy();
+      expect(screen.queryByText(/ج\.م|EGP/)).toBeNull();
+    });
+  });
+
+  it('pays with the total it shows, and says a changed price in place', async () => {
+    mockApi.api.programme.get.query.mockResolvedValue(
+      offered({ assessmentPaid_piasters: FEE, offer: { ...offered().offer!, price } }),
+    );
+    mockApi.api.programme.pay.mutate.mockRejectedValue(apiError('SUMMARY_CHANGED'));
+    await renderIn('rtl', ui());
+    await fireEvent.press(
+      await screen.findByText(
+        said('rtl', 'programme.student.pay.amount', {
+          amount: formatMoneyAmount(price.rest, 'ar'),
+        }),
+      ),
+    );
+    expect(await screen.findByText(said('rtl', 'student.checkout.summaryChanged'))).toBeTruthy();
+    expect(mockApi.api.programme.pay.mutate).toHaveBeenCalledWith(
+      expect.objectContaining({ plan: 'in_full', quotedTotal: price.total }),
+    );
+  });
+
+  it('writes riyals whole, dinars to three places, and pounds as the app does', () => {
+    expect(formatMoneyAmount(riyals(76_000), 'en')).toMatch(/^SAR\s760$/);
+    expect(formatMoneyAmount({ currency: 'KWD', amount_minor: 6_420 }, 'en')).toMatch(
+      /^KWD\s6\.420$/,
+    );
+    expect(formatMoneyAmount({ currency: 'EGP', amount_minor: 50_152 }, 'ar')).toBe(
+      formatPounds(piasters(50_152), 'ar'),
+    );
   });
 });
 

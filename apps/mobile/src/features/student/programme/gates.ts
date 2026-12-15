@@ -16,6 +16,7 @@ import { secondsUntil } from '@ijazah/time/calendar';
 import {
   type EnrollmentProgramme,
   laterMonthFollows,
+  type MoneyAmount,
   type ProgrammeConsents,
   type ProgrammeGetOutput,
   type ProgrammePlan,
@@ -94,10 +95,13 @@ export type CardChoice =
 export function payInputOf(
   plan: ProgrammePlan,
   consents: ProgrammeConsents | null,
-): CardChoice & { readonly plan: ProgrammePlan } {
+  /** 006:T060: the offer's total as shown, which the server compares before it makes an order. */
+  quotedTotal?: MoneyAmount,
+): CardChoice & { readonly plan: ProgrammePlan; readonly quotedTotal?: MoneyAmount } {
+  const seen = quotedTotal === undefined ? {} : { quotedTotal };
   return plan === 'monthly' && consents !== null
-    ? { plan, saveCard: true, consents }
-    : { plan, saveCard: false };
+    ? { plan, saveCard: true, consents, ...seen }
+    : { plan, saveCard: false, ...seen };
 }
 
 /**
