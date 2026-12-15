@@ -204,13 +204,19 @@ describe('the notification centre over the real table (005:T029)', () => {
     const refused = await centre
       .markRead({ userId }, { notificationId: hers }, log)
       .catch((error: unknown) => error);
+    // Already read by her, so its instant would be there to answer.
+    const readByHer = await stored(otherId, `${BASE}Z`, '2026-12-01T11:00:00Z');
+    const refusedRead = await centre
+      .markRead({ userId }, { notificationId: readByHer }, log)
+      .catch((error: unknown) => error);
     const unknown = await centre
       .markRead({ userId }, { notificationId: randomUUID() }, log)
       .catch((error: unknown) => error);
 
     expect(refused).toMatchObject({ code: 'NOT_FOUND' });
     expect(refused).toEqual(unknown);
-    expect(await readAtsOf(otherId)).toEqual([null]);
+    expect(refusedRead).toEqual(unknown);
+    expect(await readAtsOf(otherId)).toEqual([null, '2026-12-01 11:00:00+00']);
   });
 
   it('marking all zeroes the caller’s count, keeps earlier instants and spares the other’s rows', async () => {
