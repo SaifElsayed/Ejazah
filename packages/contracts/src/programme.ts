@@ -17,6 +17,7 @@ import { checkoutQuotedSummary, checkoutUrl } from './checkout.js';
 import { idempotencyKey } from './idempotency-key.js';
 import { calendarDate } from './onboarding.js';
 import { packageTrack, programmePrices, sessionLengthMinutes } from './packages.js';
+import { termsVersion } from './platform.js';
 import { slotDayOfWeek, slotStartTimeLocal } from './slots.js';
 
 /**
@@ -402,12 +403,34 @@ export const programmeOfferRefusal = z.enum([
   'weekly_times_mixed_zones',
 ]);
 
+/**
+ * 006:T051 (SRS DEC-145; FR-713 as amended): the version of the first tick's text, `programme.student.
+ * autoRenewConsent` in the phone's catalogues, the Arabic and its English together. A changed text
+ * takes a new version here, and the older ones stay in the list while a build that shows them is out.
+ */
+export const AUTO_RENEW_CONSENT_VERSION = '2026-12-13';
+export const AUTO_RENEW_CONSENT_VERSIONS: readonly string[] = [AUTO_RENEW_CONSENT_VERSION];
+
+/**
+ * 006:T051 (SRS DEC-145): the automatic renewal's consent, two separate ticks, sent beside `saveCard:
+ * true`. The first agrees to a charge of `amount_piasters` every 4 weeks, the amount the student read,
+ * which must be what this order charges; the second to the Terms and the privacy policy, at the Terms'
+ * version in force. Each is optional here so that one tick alone reaches the server's own refusal
+ * (`consent_required`). Never a card's number or token (SC-707).
+ */
+export const programmeConsents = z.object({
+  autoRenew: z.object({ textVersion: termsVersion, amount_piasters: programmePiasters }).optional(),
+  terms: z.object({ termsVersion }).optional(),
+});
+
 /** `programme.pay`: the first payment of the rest, within `payBy`; no hold (FR-710 to FR-713). */
 export const programmePayInput = z.object({
   enrollmentId: z.uuid(),
   plan: programmePlan,
   /** The student's consent to save the card for the later months (FR-713, R-510). */
   saveCard: z.boolean(),
+  /** 006:T051: both ticks with `saveCard: true`, none without it. Additive (R-API-9). */
+  consents: programmeConsents.optional(),
   idempotencyKey,
 });
 
@@ -415,6 +438,8 @@ export const programmePayInput = z.object({
 export const programmeRenewInput = z.object({
   enrollmentId: z.uuid(),
   saveCard: z.boolean(),
+  /** 006:T051: as on `programme.pay`. Additive (R-API-9). */
+  consents: programmeConsents.optional(),
   idempotencyKey,
 });
 
@@ -425,6 +450,10 @@ export const programmeCheckoutOutput = z.object({ checkoutUrl });
  * `programme.pay`'s refusals; `payee_unverified` before the gateway, in live mode only (FR-716),
  * and `rest_not_positive` in full with a total not above the assessment's price (U-6). 006:T028
  * (B-FA; SRS DEC-116, FR-753): `in_full_only`, a recitation offer paid by months. Additive.
+ * 006:T051 (SRS DEC-145), before the gateway: `consent_required`, the card asked to be saved without
+ * both ticks, or one tick alone; `consent_not_asked`, a consent with `saveCard: false`, or the card
+ * asked to be saved on a payment in full, which no month follows; `consent_outdated`, a text never
+ * published, Terms not in force, or an amount this order does not charge. Additive.
  */
 export const programmePayRefusal = z.enum([
   'not_offered',
@@ -433,9 +462,12 @@ export const programmePayRefusal = z.enum([
   'payee_unverified',
   'rest_not_positive',
   'in_full_only',
+  'consent_required',
+  'consent_not_asked',
+  'consent_outdated',
 ]);
 
-/** `programme.renew`'s refusals (FR-713a, FR-715, FR-716). */
+/** `programme.renew`'s refusals (FR-713a, FR-715, FR-716); 006:T051: the consent's, as above. */
 export const programmeRenewRefusal = z.enum([
   'party_suspended',
   'payee_unverified',
@@ -443,6 +475,9 @@ export const programmeRenewRefusal = z.enum([
   'charge_pending',
   'nothing_due',
   'closed',
+  'consent_required',
+  'consent_not_asked',
+  'consent_outdated',
 ]);
 
 /**
@@ -656,6 +691,7 @@ export type ProgrammeOfferTerms = z.infer<typeof programmeOfferTerms>;
 export type ProgrammeOfferInput = z.infer<typeof programmeOfferInput>;
 export type ProgrammeOfferOutput = z.infer<typeof programmeOfferOutput>;
 export type ProgrammeOfferRefusal = z.infer<typeof programmeOfferRefusal>;
+export type ProgrammeConsents = z.infer<typeof programmeConsents>;
 export type ProgrammePayInput = z.infer<typeof programmePayInput>;
 export type ProgrammeRenewInput = z.infer<typeof programmeRenewInput>;
 export type ProgrammeCheckoutOutput = z.infer<typeof programmeCheckoutOutput>;

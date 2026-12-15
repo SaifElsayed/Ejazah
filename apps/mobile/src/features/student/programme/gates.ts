@@ -7,12 +7,14 @@
 // card» with one, only while `renewOpen` and never while `payeePending` or `chargePending`, each
 // with its line; the automatic renewal's off row only while a card is saved (FR-713a). The consent
 // (FR-713) saves the card on «monthly» only: in full has no later month to charge; «change card»
-// saves the new card with the same consent ticked only (PR #161 r1 Follow-up 1 (a)). The reminder
+// saves the new card with the same consent ticked only (PR #161 r1 Follow-up 1 (a)); since 006:T051
+// the consent is two ticks, sent with their texts' versions beside `saveCard`. The reminder
 // (FR-708, SRS DEC-114): «pay before» while `offered`, from the server's `payReminderFrom` on.
 import { secondsUntil } from '@ijazah/time/calendar';
 
 import type {
   EnrollmentProgramme,
+  ProgrammeConsents,
   ProgrammeGetOutput,
   ProgrammePlan,
   ProgrammeState,
@@ -79,23 +81,31 @@ export function programmeViewOf(programme: ProgrammeGetOutput): ProgrammeView {
   };
 }
 
-/** `programme.pay`'s plan and consent: the card saved on «monthly» with the box ticked only. */
+/** 006:T051: whether a payment saves its card, and the two ticks it does so with (FR-713). */
+export type CardChoice =
+  { readonly saveCard: true; readonly consents: ProgrammeConsents } | { readonly saveCard: false };
+
+/** `programme.pay`'s plan and consent: the card saved on «monthly» with both ticks only. */
 export function payInputOf(
   plan: ProgrammePlan,
-  consent: boolean,
-): { readonly plan: ProgrammePlan; readonly saveCard: boolean } {
-  return { plan, saveCard: plan === 'monthly' && consent };
+  consents: ProgrammeConsents | null,
+): CardChoice & { readonly plan: ProgrammePlan } {
+  return plan === 'monthly' && consents !== null
+    ? { plan, saveCard: true, consents }
+    : { plan, saveCard: false };
 }
 
 /**
  * `programme.renew`'s `saveCard`: «change card» pays with a new card that replaces the saved one,
- * saved only with FR-713's consent ticked (PR #161 r1 Follow-up 1 (a)).
+ * saved only with FR-713's two ticks (PR #161 r1 Follow-up 1 (a); 006:T051).
  */
 export function renewInputOf(
   button: RenewalButton,
-  consent: boolean,
-): { readonly saveCard: boolean } {
-  return { saveCard: button === 'changeCard' && consent };
+  consents: ProgrammeConsents | null,
+): CardChoice {
+  return button === 'changeCard' && consents !== null
+    ? { saveCard: true, consents }
+    : { saveCard: false };
 }
 
 /**

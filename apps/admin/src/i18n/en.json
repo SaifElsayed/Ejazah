@@ -2503,6 +2503,16 @@
           "programmeResumed": "The programme resumed after payment",
           "programmeReopened": "The administration reopened the programme"
         },
+        "consent": {
+          "autoRenew": "The automatic charge every 4 weeks",
+          "givenOn": "This consent was given on order {order}.",
+          "none": "Not recorded",
+          "note": "The student agreed to two items before paying, each kept with the version of the text read and the time. The amount agreed to is the total of the order the consent was given on; an automatic charge records no new consent.",
+          "noVersion": "Text version not recorded",
+          "terms": "The Terms and the Privacy Policy",
+          "title": "Consent to the automatic renewal",
+          "version": "Text version {version}"
+        },
         "eventsTitle": "What happened to the order",
         "footer": "There are no financial actions in the admin panel. If the administration decides to compensate the student, that is executed outside the platform, and the order status shows \"Refunded\" when the gateway reports it.",
         "gatewayFee": "Gateway fee",

@@ -60,6 +60,15 @@
 // copied from the programme's row (R-511; 006:T027, FR-746); the order expires at the checkout's
 // TTL or at `pay_by_at`, whichever is first; a ticked «save my card» is kept as `card_consent_at`
 // (Q-4 (a)).
+// 006:T051 (SRS DEC-145; FR-713 as amended), here and on the renewal: the card is saved with two
+// ticks, the charge every 4 weeks and the Terms, each kept on the order with its text's version and
+// the request's instant (`OrderConsents`). `ticksOf` runs after the key is read (a repeat answers its
+// first outcome, whatever the Terms are now) and before any transaction: `consent_required`,
+// `consent_not_asked`, `consent_outdated`. The Terms' version is `terms_version`, as 002:T205's
+// `acceptTerms` and the sign-up read it: the raised version from its raise on, the text the page
+// serves; its effective day blocks nothing and is not read. The first tick's amount is compared with
+// the order's gross once booking's check has answered, before the gateway. With neither tick and
+// `saveCard: false` the month is paid by hand (FR-713).
 // 006:T016 (FR-716, FR-720): `payee_unverified` before the gateway while, in live mode, the
 // teacher's payout account is not verified (T008's `createProgrammePayee`, the `payee` dependency).
 //
@@ -99,10 +108,16 @@ import type {
   CheckoutStatusInput,
   CheckoutStatusOutput,
   ProgrammeCheckoutOutput,
+  ProgrammeConsents,
   ProgrammePayInput,
   ProgrammeRenewInput,
 } from '@ijazah/contracts';
-import { holdSlotIdsOf, teacherSharePercent } from '@ijazah/contracts';
+import {
+  AUTO_RENEW_CONSENT_VERSIONS,
+  holdSlotIdsOf,
+  teacherSharePercent,
+  termsVersion,
+} from '@ijazah/contracts';
 import {
   type Piasters,
   piasters,
@@ -128,6 +143,7 @@ import {
   ijazahHalfReleasePercent,
   wholeNonNegative,
 } from '../../platform/settings/registry.js';
+import { TERMS_VERSION_SETTING } from '../../platform/settings/keys.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import {
   type CheckoutEnrollmentRow,
@@ -181,6 +197,7 @@ import {
   insertOrder,
   lastOrderOf,
   type NewOrder,
+  type OrderConsents,
   orderById,
   payableProgrammeOrderAmong,
   type PaymentGateway,
@@ -224,6 +241,39 @@ function programmeRefusal(
   return markRefusalLogged(
     new DomainError('CONFLICT', undefined, { details: [{ path: 'cause', code: reason }] }),
   );
+}
+
+/** 006:T051: the two ticks as the key hashes them; a payment by hand is keyed as before. */
+function keyedConsents(
+  consents: ProgrammeConsents | undefined,
+): Readonly<Record<string, string | number>> {
+  return {
+    ...(consents?.autoRenew === undefined
+      ? {}
+      : {
+          consentText: consents.autoRenew.textVersion,
+          consentAmount_piasters: consents.autoRenew.amount_piasters,
+        }),
+    ...(consents?.terms === undefined ? {} : { consentTerms: consents.terms.termsVersion }),
+  };
+}
+
+/** 006:T051: the amount read in the first tick is the one the order charges, to the piaster. */
+function requireAmountRead(
+  ticks: CheckedTicks | null,
+  gross_piasters: Piasters,
+  refuse: (reason: string) => DomainError,
+): void {
+  if (ticks !== null && ticks.amount_piasters !== gross_piasters) {
+    throw refuse('consent_outdated');
+  }
+}
+
+/** 006:T051: both ticks of a payment that saves the card, as checked; the evidence its order keeps. */
+interface CheckedTicks {
+  readonly evidence: OrderConsents;
+  /** The amount the student read in the first tick. */
+  readonly amount_piasters: Piasters;
 }
 
 /**
@@ -555,8 +605,8 @@ interface OrderToCreate {
   readonly kind: 'package' | 'assessment' | 'rest_in_full' | 'instalment';
   /** 006:T009: the instalment's month (month 1 for `programme.pay`). */
   readonly instalmentMonth?: number;
-  /** 006:T009 (Q-4 (a)): the instant the student ticked to save the card, when ticked. */
-  readonly cardConsentAt?: Date;
+  /** 006:T009 (Q-4 (a)), 006:T051: both ticks' evidence, when the card is to be saved. */
+  readonly consents?: OrderConsents;
   /**
    * 006:T009 (R-511, ADR 0025 D6): the rate and the 25 % copied from the programme, in place of
    * the settings' values read now; 006:T027: the programme's row's (`orderRatesOf`).
@@ -796,7 +846,7 @@ export class CheckoutService {
       order.latestExpiry,
       payee,
       // 006:T013 (R-510, FR-713): the card is asked to be saved only with the student's consent.
-      order.cardConsentAt === undefined ? undefined : true,
+      order.consents === undefined ? undefined : true,
     );
     let recordedHere = false;
     let stored: StoredOrder;
@@ -824,7 +874,7 @@ export class CheckoutService {
           ...(order.instalmentMonth === undefined
             ? {}
             : { instalmentMonth: order.instalmentMonth }),
-          ...(order.cardConsentAt === undefined ? {} : { cardConsentAt: order.cardConsentAt }),
+          ...order.consents,
         });
         const outcome: StoredOrder = {
           ...alsoStored,
@@ -992,18 +1042,28 @@ export class CheckoutService {
     input: ProgrammePayInput,
     log: ProgrammeLog,
   ): Promise<ProgrammeCheckoutOutput> {
-    const { enrollmentId, plan, saveCard } = input;
+    const { enrollmentId, plan, saveCard, consents } = input;
     const request = {
       scope: 'programme.pay' as const,
       key: input.idempotencyKey,
       actorId: student.userId,
-      input: { enrollmentId, plan, saveCard: saveCard ? 1 : 0 },
+      input: { enrollmentId, plan, saveCard: saveCard ? 1 : 0, ...keyedConsents(consents) },
     };
     const stored = await this.#idempotency.completed<StoredOrder>(request);
     if (stored !== undefined) {
       return { checkoutUrl: (await this.#handoverAgain(stored.paymentId)).checkoutUrl };
     }
     const now = this.#now();
+    const refuse = (reason: string) =>
+      programmeRefusal(
+        log,
+        { studentUserId: student.userId, enrollmentId },
+        reason,
+        'A programme payment was refused',
+      );
+    // 006:T051: no later month follows a payment in full, so it saves no card.
+    if (plan === 'in_full' && saveCard) throw refuse('consent_not_asked');
+    const ticks = await this.#ticksOf({ saveCard, consents }, now, refuse);
     const { ttlMinutes } = await readHoldTerms(this.#settings, now);
     const check = (tx: Transaction) =>
       this.#steps.programmePayTarget(
@@ -1021,26 +1081,10 @@ export class CheckoutService {
       };
     });
     // 006:T016 (FR-716, FR-720): before the gateway, in live mode only.
-    if (payeeUnverified) {
-      throw programmeRefusal(
-        log,
-        { studentUserId: student.userId, enrollmentId },
-        'payee_unverified',
-        'A programme payment was refused',
-      );
-    }
+    if (payeeUnverified) throw refuse('payee_unverified');
     const gross_piasters = firstPaymentOf(plan, target, fee_piasters);
-    if (gross_piasters === null) {
-      log.info(
-        { studentUserId: student.userId, enrollmentId, reason: 'rest_not_positive' },
-        'A programme payment was refused',
-      );
-      throw markRefusalLogged(
-        new DomainError('CONFLICT', undefined, {
-          details: [{ path: 'cause', code: 'rest_not_positive' }],
-        }),
-      );
-    }
+    if (gross_piasters === null) throw refuse('rest_not_positive');
+    requireAmountRead(ticks, gross_piasters, refuse);
     // No hold (R-509): the checkout's TTL, cut at the 48 hours' end.
     const ttlEnd = new Date(addMinutes(now, ttlMinutes));
     const { checkoutUrl } = await this.#createAndRecord(request, {
@@ -1050,7 +1094,7 @@ export class CheckoutService {
       track: target.track,
       kind: plan === 'in_full' ? 'rest_in_full' : 'instalment',
       ...(plan === 'in_full' ? {} : { instalmentMonth: 1 }),
-      ...(saveCard ? { cardConsentAt: now } : {}),
+      ...(ticks === null ? {} : { consents: ticks.evidence }),
       rates: orderRatesOf(target.rates),
       latestExpiry: ttlEnd.getTime() < target.payByAt.getTime() ? ttlEnd : target.payByAt,
       lockTarget: async (tx) => {
@@ -1069,18 +1113,26 @@ export class CheckoutService {
     input: ProgrammeRenewInput,
     log: ProgrammeLog,
   ): Promise<ProgrammeCheckoutOutput> {
-    const { enrollmentId, saveCard } = input;
+    const { enrollmentId, saveCard, consents } = input;
     const request = {
       scope: 'programme.renew' as const,
       key: input.idempotencyKey,
       actorId: student.userId,
-      input: { enrollmentId, saveCard: saveCard ? 1 : 0 },
+      input: { enrollmentId, saveCard: saveCard ? 1 : 0, ...keyedConsents(consents) },
     };
     const stored = await this.#idempotency.completed<StoredOrder>(request);
     if (stored !== undefined) {
       return { checkoutUrl: (await this.#handoverAgain(stored.paymentId)).checkoutUrl };
     }
     const now = this.#now();
+    const refuse = (reason: string) =>
+      programmeRefusal(
+        log,
+        { studentUserId: student.userId, enrollmentId },
+        reason,
+        'A programme renewal was refused',
+      );
+    const ticks = await this.#ticksOf({ saveCard, consents }, now, refuse);
     const [{ ttlMinutes }, earlyDays] = await Promise.all([
       readHoldTerms(this.#settings, now),
       this.#settings.read(PROGRAMME_RENEW_EARLY_DAYS_SETTING, wholeNonNegative),
@@ -1100,22 +1152,17 @@ export class CheckoutService {
       };
     });
     // FR-716, FR-720: before the gateway, in live mode only.
-    if (payeeUnverified) {
-      throw programmeRefusal(
-        log,
-        { studentUserId: student.userId, enrollmentId },
-        'payee_unverified',
-        'A programme renewal was refused',
-      );
-    }
+    if (payeeUnverified) throw refuse('payee_unverified');
+    const gross_piasters = monthPaymentOf(target, fee_piasters);
+    requireAmountRead(ticks, gross_piasters, refuse);
     const { checkoutUrl } = await this.#createAndRecord(request, {
       enrollmentId,
       teacherUserId: target.teacherUserId,
-      gross_piasters: monthPaymentOf(target, fee_piasters),
+      gross_piasters,
       track: target.track,
       kind: 'instalment',
       instalmentMonth: target.instalmentMonth,
-      ...(saveCard ? { cardConsentAt: now } : {}),
+      ...(ticks === null ? {} : { consents: ticks.evidence }),
       rates: orderRatesOf(target.rates),
       // No hold (R-509): the checkout's TTL.
       latestExpiry: new Date(addMinutes(now, ttlMinutes)),
@@ -1124,6 +1171,36 @@ export class CheckoutService {
       },
     });
     return { checkoutUrl };
+  }
+
+  /**
+   * 006:T051 (SRS DEC-145; FR-713 as amended): the two ticks of a payment, checked before any
+   * transaction (this file's head): both with `saveCard`, or neither without it (null, by hand).
+   */
+  async #ticksOf(
+    sent: { readonly saveCard: boolean; readonly consents: ProgrammeConsents | undefined },
+    now: Date,
+    refuse: (reason: string) => DomainError,
+  ): Promise<CheckedTicks | null> {
+    const { autoRenew, terms } = sent.consents ?? {};
+    if (autoRenew === undefined && terms === undefined && !sent.saveCard) return null;
+    if (autoRenew === undefined || terms === undefined) throw refuse('consent_required');
+    if (!sent.saveCard) throw refuse('consent_not_asked');
+    if (
+      !AUTO_RENEW_CONSENT_VERSIONS.includes(autoRenew.textVersion) ||
+      terms.termsVersion !== (await this.#settings.read(TERMS_VERSION_SETTING, termsVersion))
+    ) {
+      throw refuse('consent_outdated');
+    }
+    return {
+      evidence: {
+        cardConsentAt: now,
+        cardConsentVersion: autoRenew.textVersion,
+        termsConsentAt: now,
+        termsConsentVersion: terms.termsVersion,
+      },
+      amount_piasters: piasters(autoRenew.amount_piasters),
+    };
   }
 
   /**

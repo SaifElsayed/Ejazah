@@ -829,7 +829,10 @@ One row per gateway order. An enrollment may have several (a failed or expired a
 | automatic | boolean, default false | A charge of a saved card, recorded by the sweep (R-509) |
 | decline_kind | enum soft · hard, nullable | `decline_kind`: why an automatic order failed; `soft` is retried, `hard` never (R-509) |
 | confirmed_at | timestamptz, nullable | The confirm step's marker for the order it processed, so a replayed event finds it and does nothing (R-502, V-3) |
-| card_consent_at | timestamptz, nullable | The instant the student ticked «save my card» on a programme order paid by hand (`programme.pay`), its own evidence of the consent before any token exists; copied into `programme_cards.consented_at` when the card is saved (FR-713, R-510; §15 rule 82; 006:T009, changelog row 74) |
+| card_consent_at | timestamptz, nullable | The instant the student ticked «save my card» on a programme order paid by hand (`programme.pay`), its own evidence of the consent before any token exists; copied into `programme_cards.consented_at` when the card is saved (FR-713, R-510; §15 rule 82; 006:T009, changelog row 74). Since 006:T051 the instant of the first of two ticks, the charge every 4 weeks of the order's own `gross_piasters` (SRS DEC-145; changelog row 119) |
+| card_consent_version | text, nullable | The version of the first tick's text the student read (`AUTO_RENEW_CONSENT_VERSION`, the contract's); NULL on an order paid with the one consent of before (§15 rule 109; 006:T051, changelog row 119) |
+| terms_consent_at | timestamptz, nullable | The instant of the second tick, the Terms and the privacy policy (§15 rule 109; 006:T051, changelog row 119) |
+| terms_consent_version | text, nullable | The Terms' version the second tick agreed to, `terms_version` at the payment (§15 rule 109; 006:T051, changelog row 119) |
 | created_at / updated_at | timestamptz | |
 
 ### `payment_events`
@@ -1463,6 +1466,8 @@ Rules that must hold even if application code is buggy — so they live in the s
 
 108. `cancellation_requests`: `num_nulls(returned_at, returned_by_admin_id, return_reason) IN (0, 3) AND (returned_at IS NULL OR status <> 'pending') AND (return_reason IS NULL OR char_length(btrim(return_reason)) BETWEEN 1 AND 500)` — check `cancellation_requests_returned_check`: an administrator's return to the weekly count is whole, with its reason, never on a pending request (T090; B1 (a1); changelog row 116).
 
+109. `payments`: `num_nulls(card_consent_version, terms_consent_at, terms_consent_version) IN (0, 3) AND (card_consent_version IS NULL OR card_consent_at IS NOT NULL) AND (card_consent_version IS NULL OR char_length(btrim(card_consent_version)) BETWEEN 1 AND 32) AND (terms_consent_version IS NULL OR char_length(btrim(terms_consent_version)) BETWEEN 1 AND 32)` — check `payments_consents_check`: the automatic renewal's consent in two ticks is whole, each tick's version beside its instant, only where the first tick's instant is (so where rule 82 admits it); an order paid with the one consent of before keeps `card_consent_at` alone (SRS DEC-145; `specs/006-programme/tasks.md` T051; changelog row 119).
+
 Rule 10 is the one to appreciate: the guarantee that a person, a lesson, a purchase, a certificate or an administrator's action cannot be destroyed stops being a code-review item and becomes physics.
 
 Rule 10 treats `audit_logs` differently on purpose. Every other table on that list holds something a person might legitimately need removed — an account, a purchase, a lesson, a certificate. An audit log holds the record of what administrators did, and its only reader is someone checking whether an administrator acted properly. There is no operational need to remove a row, so the table gets no removal mechanism at all rather than one guarded by convention.
@@ -1991,3 +1996,9 @@ Amended on 2026-12-14 by PR #174's round-1 fixes (Saif r1 Major A1), on the owne
 | # | Change | Migration |
 |---|---|---|
 | 117 | §4 `teacher_profiles.chosen_tracks` default `{}` (was both, row 115), the DDL the owner approved: a profile written without its tracks is refused by the one-or-two check; every existing profile keeps both tracks; مسار الإجازة shown while the Teacher holds an approved credential, chosen or not (row 115's wording corrected) | `specs/002-identity/tasks.md` T209 (Batch R3), `20261214160000_chosen_tracks_default` |
+
+Amended on 2026-12-15 by Batch R4's lane D (`specs/006-programme/tasks.md` T051; SRS DEC-145), on the owner's decisions of 2026-12-12 and 2026-12-13.
+
+| # | Change | Migration |
+|---|---|---|
+| 119 | §7 `payments.card_consent_version`, `terms_consent_at`, `terms_consent_version` (nullable, NULL on every existing row): the automatic renewal's consent in two ticks on the order that was paid, each tick's text version and instant, the amount agreed being the order's own gross; §15 rule 109 | `20261215110000_checkout_consents` (Batch R4) |
