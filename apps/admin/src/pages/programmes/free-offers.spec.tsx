@@ -13,12 +13,12 @@
 // offer's `startedByName`; an older answer with no name keeps the date's words.
 import { freeOfferEndWord, freeOfferStartWord } from '@ijazah/contracts/admin';
 import { addHours } from '@ijazah/time';
-import { piasters } from '@ijazah/money';
+import { usdCents } from '@ijazah/money';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { type MessageKey, setLocale, translate } from '../../i18n';
-import { dayMonthYear, formatPounds } from '../../lib/format';
+import { dayMonthYear, formatDollars } from '../../lib/format';
 import { panelTimeZone } from '../../lib/zone';
 import { inBothLocales, refusal, type Translate } from '../../test/app-harness';
 import { ADMIN, daysAgo, fakeApi, openPage } from './programmes-fixtures';
@@ -89,16 +89,16 @@ const settingOf = (key: string, value: number) => ({
   srsRow: '§3.14',
 });
 
-/** The recitation track's numbers now: 1 each, every 3 days, no cap, fee 300. */
+/** The recitation track's numbers now: 1 each, every 3 days, no cap, fee $6. */
 const NUMBERS = [
   settingOf('free_assessment_count_recitation', 1),
   settingOf('free_assessment_every_days_recitation', 3),
   settingOf('free_assessment_daily_cap_recitation', 0),
-  settingOf('recitation_assessment_price_piasters', 30_000),
+  settingOf('recitation_assessment_price_usd_cents', 600),
   settingOf('free_assessment_count_ijazah', 2),
   settingOf('free_assessment_every_days_ijazah', 0),
   settingOf('free_assessment_daily_cap_ijazah', 10),
-  settingOf('assessment_price_piasters', 50_000),
+  settingOf('assessment_price_usd_cents', 550),
 ];
 
 function offersApi(items: readonly unknown[] = [OPEN, HAND, BY_DATE], settings = NUMBERS) {
@@ -406,7 +406,7 @@ describe('the turn-on: three steps (FR-736; Q-2 (c), Q-1 (a), Q-f6)', () => {
     );
     fireEvent.click(next(dialog));
     expect(api.freeOffers.start.mutate).not.toHaveBeenCalled();
-    // Ijazah: 2 each, every 0 days (no limit), 10 a day, fee 500.
+    // Ijazah: 2 each, every 0 days (no limit), 10 a day, fee $5.50, in dollars as it is stored (006:T065; DEC-148).
     expect(
       await dialog.findByText(ar('admin.freeOffers.dialog.numbers.count', { value: 2 })),
     ).toBeTruthy();
@@ -421,7 +421,7 @@ describe('the turn-on: three steps (FR-736; Q-2 (c), Q-1 (a), Q-f6)', () => {
     expect(
       dialog.getByText(
         ar('admin.freeOffers.dialog.numbers.fee', {
-          value: formatPounds(piasters(50_000), 'ar'),
+          value: formatDollars(usdCents(550), 'ar'),
         }),
       ),
     ).toBeTruthy();
@@ -482,7 +482,7 @@ describe('the turn-on: three steps (FR-736; Q-2 (c), Q-1 (a), Q-f6)', () => {
   it('warns that a fee of 0 is refused (Q-12 (a))', async () => {
     const api = offersApi(
       [OPEN],
-      NUMBERS.map((one) => (one.key === 'assessment_price_piasters' ? { ...one, value: 0 } : one)),
+      NUMBERS.map((one) => (one.key === 'assessment_price_usd_cents' ? { ...one, value: 0 } : one)),
     );
     openPage(api);
     const dialog = await turnOnDialog(api);
