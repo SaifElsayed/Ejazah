@@ -12,9 +12,11 @@ import { sessionStatus } from '../enrollments.js';
 import { idempotencyKey } from '../idempotency-key.js';
 import { calendarDate, timeZone } from '../onboarding.js';
 import { packageTrack } from '../packages.js';
+import { pricingCountryCode } from '../pricing.js';
 import { remedyFallbackReason, remedyPlacement, sessionNotHeldAgreed } from '../sessions.js';
 import { slotStartTimeLocal } from '../slots.js';
 import { adminReason, adminSearch } from './admins.js';
+import { discountBearer } from './discount-bearer.js';
 
 /** One end of the window: a calendar date and a wall-clock time (`HH:MM`), in the input's zone. */
 export const outageWallClock = z.strictObject({
@@ -108,7 +110,18 @@ export const sessionsMonitorListInput = z.strictObject({
   from: calendarDate.optional(),
   /** Enrollments with a session on or before this local date, in the session's own zone. */
   to: calendarDate.optional(),
+  /** 006:T065 (FR-817): enrollments priced in this country (`monitorPricing`). */
+  country: pricingCountryCode.optional(),
   cursor: sessionsMonitorCursor.optional(),
+});
+
+/**
+ * 006:T065 (FR-817): the country an enrollment was priced in and its discount, off its frozen quote: its
+ * package's, else its assessment's. An administrator's to see only: no user surface answers it.
+ */
+export const monitorPricing = z.object({
+  country: pricingCountryCode,
+  discount: z.object({ percent: z.int().min(1).max(100), bearer: discountBearer }).nullable(),
 });
 
 /** A session's schedule as the monitor shows it: its local date, start and zone, and its instant. */
@@ -135,6 +148,8 @@ export const sessionsMonitorListItem = z.object({
   teacherNoShows: z.int().nonnegative(),
   /** `teacherNoShows` at `repeated_absence_flag_count` or above (FR-451); nothing follows from it. */
   repeatedAbsence: z.boolean(),
+  /** Null while it has no quote: from before the currencies, or not priced yet. */
+  pricing: monitorPricing.nullable().optional(),
   /** The earliest scheduled session not yet over. */
   nextSession: monitorSessionTime.optional(),
 });

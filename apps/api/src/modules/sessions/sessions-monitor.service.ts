@@ -18,6 +18,10 @@
 // from its sessions (`progress.ts`), its `teacherNoShows` from T015's count and its mark at
 // `repeated_absence_flag_count` (FR-451: nothing follows from it).
 //
+// 006:T065 (FR-817): each enrollment's country and discount are pricing's (`enrollmentPricingOf`), one
+// read a page; a country is matched over each batch as a name is, by the same read, so the filter and
+// the row never disagree.
+//
 // THE DETAIL. The enrollment (its page of one), its sessions by sequence number with `cancellable`
 // (`scheduled`, T023's rule), `correctable` (`outcome-correction.ts`, FR-439) and the remedy
 // (`remedy-deadlines.ts`: the proposal at the enrollment's slot's current local start on its date in
@@ -80,6 +84,7 @@ import {
   type EnrollmentCase,
   sessionsEverDisputedAmong,
 } from '../moderation/index.js';
+import { type EnrollmentPricing, enrollmentPricingOf } from '../pricing/index.js';
 import type { NotHeldClaim } from './assessment-not-held.port.js';
 import { notHeldAgreedOf } from './assessment-not-held.service.js';
 import { requestedViewOf } from './cancellation.service.js';
@@ -169,6 +174,11 @@ export interface SessionsMonitorStore {
     tx: Transaction,
     sessionIds: readonly string[],
   ): Promise<ReadonlySet<string>>;
+  /** Pricing's: the country and the discount of each enrollment that has a quote (FR-817). */
+  pricingOf(
+    tx: Transaction,
+    enrollmentIds: readonly string[],
+  ): Promise<ReadonlyMap<string, EnrollmentPricing>>;
   /** Catalog's: the slot's local start, `HH:MM:SS`. */
   slotOf(
     tx: Transaction,
@@ -188,6 +198,7 @@ export const sessionsMonitorStore: SessionsMonitorStore = {
   cancellationRequestsOf,
   casesOf: compensationCasesOf,
   sessionsEverDisputedAmong,
+  pricingOf: enrollmentPricingOf,
   slotOf: readSlot,
 };
 
@@ -355,11 +366,11 @@ export function createSessionsMonitor({
   readonly clock?: (tx: Transaction) => Promise<Date>;
   readonly store?: SessionsMonitorStore;
 }): SessionsMonitor {
-  /** Of a batch, the enrollments whose parties match every name searched. */
+  /** Of a batch, the enrollments whose parties match every name searched, priced in the country. */
   const matching = async (
     tx: Transaction,
     items: readonly EnrollmentPageItem[],
-    { student, teacher }: SessionsMonitorListInput,
+    { student, teacher, country }: SessionsMonitorListInput,
   ): Promise<EnrollmentPageItem[]> => {
     const named = async (typed: string | undefined, ids: readonly string[]) =>
       typed === undefined
@@ -373,11 +384,17 @@ export function createSessionsMonitor({
       teacher,
       items.map(({ teacherUserId }) => teacherUserId),
     );
-    return items.filter(
+    const matched = items.filter(
       (one) =>
         (students === null || students.has(one.studentUserId)) &&
         (teachers === null || teachers.has(one.teacherUserId)),
     );
+    if (country === undefined) return matched;
+    const pricing = await store.pricingOf(
+      tx,
+      matched.map(({ enrollmentId }) => enrollmentId),
+    );
+    return matched.filter(({ enrollmentId }) => pricing.get(enrollmentId)?.country === country);
   };
 
   /** The enrollments of a page, read whole or searched in doubling batches. */
@@ -387,7 +404,7 @@ export function createSessionsMonitor({
     input: SessionsMonitorListInput,
     pageSize: number,
   ): Promise<{ readonly items: readonly EnrollmentPageItem[]; readonly nextCursor?: string }> => {
-    if (input.student === undefined && input.teacher === undefined) {
+    if (input.student === undefined && input.teacher === undefined && input.country === undefined) {
       return enrollments.enrollmentPage(tx, filter, input.cursor, pageSize);
     }
     const wanted = pageSize + 1;
@@ -416,7 +433,7 @@ export function createSessionsMonitor({
     now: Date,
   ) => {
     const ids = items.map(({ enrollmentId }) => enrollmentId);
-    const [counts, flagCount, names] = await Promise.all([
+    const [counts, flagCount, names, pricing] = await Promise.all([
       store.teacherNoShowCountsOf(tx, ids),
       settings.read(REPEATED_ABSENCE_FLAG_SETTING, repeatedAbsenceFlagCount),
       store.namesOf(tx, [
@@ -424,6 +441,7 @@ export function createSessionsMonitor({
           items.flatMap(({ studentUserId, teacherUserId }) => [studentUserId, teacherUserId]),
         ),
       ]),
+      store.pricingOf(tx, ids),
     ]);
     return (
       item: EnrollmentPageItem,
@@ -446,6 +464,7 @@ export function createSessionsMonitor({
           remaining: progress.remaining,
           teacherNoShows,
           repeatedAbsence: teacherNoShows >= flagCount,
+          pricing: pricing.get(item.enrollmentId) ?? null,
         },
       };
     };

@@ -333,3 +333,77 @@ describe(`sessions.monitor over the real tables (T024, FR-479), RUN_OFFSET ${RUN
     });
   });
 });
+
+// 006:T065 (FR-817): the frozen quotes of each enrollment, pricing's own read.
+describe('an enrollment’s country and discount over the real quotes (006:T065)', () => {
+  /** Egypt's first discount, inserted by the migration; read only. */
+  const EGYPT_DISCOUNT = '01a1231c-0000-7000-8000-000000000301';
+
+  const quote = (
+    tx: Transaction,
+    enrollmentId: string,
+    stage: 'assessment' | 'offer',
+    countryCode: 'EG' | 'SA',
+  ) =>
+    tx.priceQuote.create({
+      data: {
+        enrollmentId,
+        stage,
+        countryCode,
+        currency: countryCode === 'EG' ? 'EGP' : 'SAR',
+        rateE8: 375_000_000n,
+        egpRateE8: 5_000_000_000n,
+        unitUsdCents: 500n,
+        unitCount: 1,
+        listUnitMinor: 1_900n,
+        unitMinor: 1_900n,
+        listTotalMinor: 1_900n,
+        totalMinor: 1_900n,
+        ...(countryCode === 'EG'
+          ? {
+              discountId: EGYPT_DISCOUNT,
+              discountPercent: 50,
+              discountBearer: 'teacher_and_platform' as const,
+            }
+          : {}),
+        frozenAt: new Date('2026-12-15T10:00:00Z'),
+      },
+    });
+
+  it('is its package’s, else its assessment’s, else none; and the filter reads the same', async () => {
+    const w = await parents();
+    await rolledBack(async (tx) => {
+      await session(tx, w, w.amals, w.amal, 1, dayOf(0), '09:00:00', 'scheduled');
+      await session(tx, w, w.hudas, w.huda, 1, dayOf(0), '11:00:00', 'scheduled');
+      const range = { from: dayOf(0), to: dayOf(0) };
+      const countries = async (filter: { country?: string } = {}) =>
+        (await monitor.list(tx, w.admin, { ...range, ...filter })).items.map(
+          ({ enrollmentId, pricing }) => [enrollmentId, pricing],
+        );
+      const egypt = {
+        country: 'EG',
+        discount: { percent: 50, bearer: 'teacher_and_platform' },
+      };
+      expect(await countries()).toEqual([
+        [w.hudas, null],
+        [w.amals, null],
+      ]);
+      await quote(tx, w.amals, 'assessment', 'EG');
+      expect(await countries()).toEqual([
+        [w.hudas, null],
+        [w.amals, egypt],
+      ]);
+      // She paid for the assessment in Egypt and renews from Saudi Arabia.
+      await quote(tx, w.amals, 'offer', 'SA');
+      // The package's stands whichever row is read first.
+      await quote(tx, w.hudas, 'offer', 'EG');
+      await quote(tx, w.hudas, 'assessment', 'SA');
+      expect(await countries({ country: 'SA' })).toEqual([
+        [w.amals, { country: 'SA', discount: null }],
+      ]);
+      expect(await countries({ country: 'EG' })).toEqual([[w.hudas, egypt]]);
+      const { enrollment } = await monitor.get(tx, w.admin, { enrollmentId: w.hudas });
+      expect(enrollment.pricing).toEqual(egypt);
+    });
+  });
+});
