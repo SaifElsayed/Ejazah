@@ -12,6 +12,7 @@
 // mark is keyed: a repeat answers the state it finds. No lock is taken beyond the marked rows' own,
 // which reference nothing else (003:T005's order is untouched).
 import {
+  NOTIFICATIONS_DAYS_BEFORE_TODAY,
   NOTIFICATIONS_PAGE_SIZE,
   type NotificationGroup,
   type NotificationItem,
@@ -43,9 +44,6 @@ import type {
 
 /** The centre's switch (SRS §3.14, DEC-142): 1 on, 0 off. */
 export const NOTIFICATION_CENTRE_SETTING = 'notification_centre_enabled';
-
-/** The calendar days before today that «آخر 7 أيام» holds; with today they are 7 (SRS DEC-142). */
-const DAYS_BEFORE_TODAY = 6;
 
 /** Where a refusal is told: ids and a reason (R-SEC-2). */
 export interface CentreLog {
@@ -101,7 +99,7 @@ export function groupOf(createdAt: Date, now: Date, timezone: string): Notificat
   const today = localDateIn(now, timezone);
   const day = localDateIn(createdAt, timezone);
   if (day >= today) return 'today';
-  return day >= calendarDaysBefore(today, DAYS_BEFORE_TODAY) ? 'last_7_days' : 'earlier';
+  return day >= calendarDaysBefore(today, NOTIFICATIONS_DAYS_BEFORE_TODAY) ? 'last_7_days' : 'earlier';
 }
 
 /** A payload's identifier; anything that is not one is not told (R-HONEST-5). */

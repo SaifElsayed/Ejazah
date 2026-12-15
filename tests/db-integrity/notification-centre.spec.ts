@@ -8,21 +8,23 @@
 //   - the count falls when a row is read, and a second reading keeps the first instant;
 //   - «تعليم الكل كمقروء» zeroes the count and leaves the other account's rows untouched;
 //   - another account's row answers the mark as an id that does not exist, nothing written;
-//   - the switch off refuses the four calls while the one writer still records.
+//   - the switch off refuses the four calls while the one writer still records;
+//   - the expression `main.ts` binds as the surface's `notifications`, run as it is written there, answers
+//     the four calls through the whole user surface, none of them INTERNAL.
 //
 // The rows are committed, under accounts of this spec's own, since the service opens its own
 // transactions.
 // @module-tag database (T124: skipped unless IJAZAH_DB_SPECS=1)
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 
+import ts from 'typescript';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import {
-  createNotificationCentre,
-  createNotificationWriter,
-  type NotificationCentre,
-} from '../../apps/api/src/modules/notifications/index.js';
-import { accountTimezone } from '../../apps/api/src/modules/identity/index.js';
+import * as identity from '../../apps/api/src/modules/identity/index.js';
+import * as notifications from '../../apps/api/src/modules/notifications/index.js';
+import type { RateLimiter } from '../../apps/api/src/platform/guards/rate-limit.guard.js';
 import {
   closeDatabase,
   type Database,
@@ -35,16 +37,20 @@ import {
   unboundBus,
 } from '../../apps/api/src/platform/live/live-publisher.js';
 import { createLogger } from '../../apps/api/src/platform/logging/logger.js';
+import { appRouter } from '../../apps/api/src/surfaces/app.router.js';
+import { type AppServices, createAppContext } from '../../apps/api/src/surfaces/context.js';
+import { createAppCallerFactory } from '../../apps/api/src/surfaces/procedures.js';
 import { addMinutes } from '../../packages/time/src/index.js';
 import { connectAsApplication, type Db, insertRow, makeUser } from './harness';
 
+const { createNotificationCentre, createNotificationWriter } = notifications;
 const log = createLogger({ level: 'fatal' });
 /** Midday, far enough in the past that nothing the spec writes is ahead of the clock. */
 const BASE = '2026-12-01T10:00:00';
 
 let db: Db;
 let database: Database;
-let centre: NotificationCentre;
+let centre: notifications.NotificationCentre;
 let switchedOn = 1;
 let userId: string;
 let otherId: string;
@@ -64,7 +70,7 @@ beforeAll(async () => {
         return schema.parse(switchedOn);
       },
     },
-    timezoneOf: accountTimezone,
+    timezoneOf: identity.accountTimezone,
   });
 });
 
@@ -252,5 +258,78 @@ describe('the notification centre over the real table (005:T029)', () => {
       release();
     });
     expect(await readAtsOf(userId)).toEqual([null, null]);
+  });
+});
+
+/** The text of the `notifications` member of `main.ts`'s `services`, or undefined when it has none. */
+function boundInMain(): string | undefined {
+  const text = readFileSync(new URL('../../apps/api/src/main.ts', import.meta.url), 'utf8');
+  const source = ts.createSourceFile('main.ts', text, ts.ScriptTarget.Latest, true);
+  for (const statement of source.statements) {
+    if (!ts.isVariableStatement(statement)) continue;
+    for (const { name, initializer } of statement.declarationList.declarations) {
+      if (name.getText(source) !== 'services' || initializer === undefined) continue;
+      if (!ts.isObjectLiteralExpression(initializer)) continue;
+      for (const member of initializer.properties) {
+        if (ts.isPropertyAssignment(member) && member.name.getText(source) === 'notifications') {
+          return member.initializer.getText(source);
+        }
+      }
+    }
+  }
+  return undefined;
+}
+
+describe('the centre as main.ts binds it (005:T029)', () => {
+  it('answers the four calls through the user surface, for either role', async () => {
+    const bound = boundInMain();
+    expect(bound).toBeDefined();
+    const settings = { read: async () => 1 };
+    const services = {
+      settings,
+      // The names the expression uses are main.ts's own: the two modules, the client and the settings.
+      notifications: runInNewContext(`(${bound})`, { notifications, identity, database, settings }),
+    } as unknown as AppServices;
+    const callerOf = createAppCallerFactory(appRouter);
+    for (const [owner, role] of [
+      [userId, 'student'],
+      [otherId, 'teacher'],
+    ] as const) {
+      const row = await stored(owner, `${BASE}Z`);
+      const person = {
+        userId: owner,
+        sessionId: randomUUID(),
+        gender: 'male' as const,
+        preferredLanguage: 'ar' as const,
+        accountStatus: 'active' as const,
+      };
+      const session =
+        role === 'student'
+          ? { ...person, role }
+          : {
+              ...person,
+              role,
+              teacher: {
+                verificationStatus: 'approved' as const,
+                payoutVerified: true,
+                applicationStatus: 'approved' as const,
+              },
+            };
+      const caller = callerOf(
+        createAppContext({
+          session,
+          log,
+          rateLimiter: { check: async () => undefined } as unknown as RateLimiter,
+          clientAddress: '203.0.113.9',
+          services,
+        }),
+      );
+      const page = await caller.notifications.list({});
+      expect(page.items.map((item) => item.notificationId)).toEqual([row]);
+      expect(await caller.notifications.unreadCount({})).toEqual({ unread: 1 });
+      const marked = await caller.notifications.markRead({ notificationId: row });
+      expect(marked.notificationId).toBe(row);
+      expect(await caller.notifications.markAllRead({})).toEqual({ marked: 0 });
+    }
   });
 });

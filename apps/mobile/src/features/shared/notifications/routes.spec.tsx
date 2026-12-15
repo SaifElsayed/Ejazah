@@ -1,10 +1,14 @@
 // T029 of specs/005-certification: the two role pages the bells push, over the real route modules: each
-// hands the centre its own role's screens.
+// hands the centre its own role's screens, and each group's Stack draws its page inside the device's
+// insets, as its other pushed screens, keeping the Stack's own transition (002:T214).
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, screen } from '@testing-library/react-native';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
+import type { ReactNode } from 'react';
 
+import StudentLayout from '../../../app/(student)/_layout';
 import StudentRoute from '../../../app/(student)/notifications';
+import TeacherLayout from '../../../app/(teacher)/_layout';
 import TeacherRoute from '../../../app/(teacher)/notifications';
 import { renderIn } from '../../../design/primitives/__tests__/harness';
 import { translate } from '../../../i18n';
@@ -14,7 +18,22 @@ let mockApi = fakeApi();
 jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
 jest.mock('expo-notifications', () => ({ getPermissionsAsync: async () => ({ granted: true }) }));
 const mockPush = jest.fn();
-jest.mock('expo-router', () => ({ router: { push: (route: unknown) => mockPush(route) } }));
+/** What each layout gave its named screens. */
+const mockScreens = new Map<string, object>();
+jest.mock('expo-router', () => {
+  const Stack = ({ children }: { readonly children?: ReactNode }) => children ?? null;
+  Stack.Screen = (props: { readonly name: string; readonly options?: object }) => {
+    mockScreens.set(props.name, props.options ?? {});
+    return null;
+  };
+  return { Stack, router: { push: (route: unknown) => mockPush(route) } };
+});
+const mockNone = 0;
+const mockInsets = { top: 24, bottom: 16, left: mockNone, right: mockNone };
+jest.mock('react-native-safe-area-context', () => ({
+  ...jest.requireActual<object>('react-native-safe-area-context'),
+  useSafeAreaInsets: () => mockInsets,
+}));
 
 const ID = '0193a6f0-0000-7000-8000-0000000000d1';
 const ENROLLMENT = '0193a6f0-0000-7000-8000-0000000000e1';
@@ -72,5 +91,18 @@ describe('the notifications routes (005:T029)', () => {
         params: { id: ENROLLMENT },
       });
     }
+  });
+
+  it.each([
+    ['student', StudentLayout],
+    ['teacher', TeacherLayout],
+  ] as const)('the %s’s page is drawn inside the device’s insets', async (_role, Layout) => {
+    mockScreens.clear();
+    await render(<Layout />);
+    await act(async () => undefined);
+    // No animation of its own: it moves as the Stack's other pushed screens do.
+    expect(mockScreens.get('notifications')).toEqual({
+      contentStyle: { paddingTop: mockInsets.top, paddingBottom: mockInsets.bottom },
+    });
   });
 });

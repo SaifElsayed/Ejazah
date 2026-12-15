@@ -15,6 +15,9 @@ import { emptyInput } from './empty-input.js';
 /** A full page of the list (the owner's count; FR-632). */
 export const NOTIFICATIONS_PAGE_SIZE = 20;
 
+/** The calendar days before today that «آخر 7 أيام» holds; with today they are 7 (FR-632, SRS DEC-142). */
+export const NOTIFICATIONS_DAYS_BEFORE_TODAY = 6;
+
 /** Where a row falls in the viewer's own zone: today, the 6 calendar days before it, or earlier. */
 export const notificationGroup = z.enum(['today', 'last_7_days', 'earlier']);
 
