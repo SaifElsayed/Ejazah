@@ -1220,6 +1220,17 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     1,
     { min: 0, max: PROGRAMME_ENABLED_MAX },
   ),
+  // 005:T029 (SRS §3.14's row of 2026-12-12, DEC-142, FR-NOTIF-2): the notification centre, a top
+  // switch, 0 or 1, on; read by `notifications.*` and `platform.publicConfig`
+  // (`notification-centre.service.ts`).
+  notification_centre_enabled: whole(
+    programmeEnabled,
+    'count',
+    'notifications',
+    'Notification centre turned on (off: the bell and the page are hidden and the list and count refuse; notifications are still recorded and pushed)',
+    1,
+    { min: 0, max: PROGRAMME_ENABLED_MAX },
+  ),
   session_evaluation_delay_minutes: whole(
     wholeNonNegative,
     'minutes',

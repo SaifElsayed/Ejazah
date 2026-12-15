@@ -106,6 +106,15 @@ export const SWITCH_EFFECTS: Readonly<
       'admin.settings.switch.effects.chatBlockKept',
     ],
   },
+  // 005:T029 (SRS DEC-142; FR-632): off hides the bell and the page and refuses their reads
+  // (`feature_off`), notifications still recorded and sent to the phone; on shows both again.
+  notification_centre_enabled: {
+    on: ['admin.settings.switch.effects.notificationCentreShow'],
+    off: [
+      'admin.settings.switch.effects.notificationCentreHide',
+      'admin.settings.switch.effects.notificationCentreKept',
+    ],
+  },
 };
 
 /** The groups in the page's order: the contract's. */

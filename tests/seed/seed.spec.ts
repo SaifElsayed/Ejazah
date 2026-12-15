@@ -205,6 +205,8 @@ const SETTINGS: Record<string, unknown> = {
   chat_attachments_enabled: 1,
   // R3 004:T094 (SRS §3.14, DEC-137): the chat's block, on by default.
   chat_block_enabled: 1,
+  // 005:T029 (SRS §3.14, DEC-142): the notification centre, on by default.
+  notification_centre_enabled: 1,
   // Phase 3 (T001): data-model.md §4 of specs/004-sessions, in its order; `teacher_no_show_threshold`
   // is no longer planted. The default's, the four administrator limits' and the live channel's two
   // are the rows T062's and T063's specs read.
@@ -518,6 +520,7 @@ describe('the seed (T074)', () => {
     // request's four (159 + 4). 003:T138 (R3): + postponement_enabled (163 + 1). 004:T091 (R3): +
     // makeup_end_placement_enabled (164 + 1), makeup_past_horizon_days (165 + 1).
     // 004:T093 (R3): + room_end_warning_minutes (166 + 1).
-    expect(counts).toEqual([{ subjects: '5', settings: '167', admins: '1' }]);
+    // 005:T029 (R4): + notification_centre_enabled (167 + 1).
+    expect(counts).toEqual([{ subjects: '5', settings: '168', admins: '1' }]);
   });
 });
