@@ -106,6 +106,15 @@ export const SWITCH_EFFECTS: Readonly<
       'admin.settings.switch.effects.chatBlockKept',
     ],
   },
+  // 006:T048 (R4; SRS DEC-139; FR-799; the owner's answer of 2026-12-15): off refuses a longer lesson
+  // in an offer and a time shorter than the sessions in a change of times; what was sent stays.
+  offer_stretch_enabled: {
+    on: ['admin.settings.switch.effects.offerStretchStart'],
+    off: [
+      'admin.settings.switch.effects.offerStretchStop',
+      'admin.settings.switch.effects.offerStretchKept',
+    ],
+  },
 };
 
 /** The groups in the page's order: the contract's. */

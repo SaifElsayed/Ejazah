@@ -2649,6 +2649,9 @@
         "offerDueAt": "Offer due by",
         "offerNotes": "Assessment notes",
         "offerTerms": "{sessions} · {minutes} · total {total}",
+        "offerTimeStretched": "stretched by {minutes}",
+        "offerTimeSwapped": "instead of {old}",
+        "offerTimes": "The offer's weekly times",
         "ordersEmpty": "No payment order yet.",
         "ordersNote": "Amounts and references are on the payments monitor.",
         "ordersTitle": "Payment orders by kind",
@@ -3304,6 +3307,7 @@
         "move_request_enabled": "When turned off, moving one session is not shown and the server refuses new requests. Requests sent before the turn-off go on.",
         "postponement_enabled": "Lets each party postpone their sessions of the next seven days without the other party's agreement. When turned off, the postpone button disappears from the app and the server refuses any new postponement. A postponement made before the turn-off continues as it is.",
         "makeup_end_placement_enabled": "When on: with no free make-up time within the horizon, the make-up session is proposed after the package's last session, on the weekly time. When off: the nearest free make-up time is offered, even past the horizon.",
+        "offer_stretch_enabled": "Lets the teacher, in the offer after the assessment, stretch the student's held time to a longer length when his time after it is free, or swap it for another free time. When turned off: an offer longer than the held time is refused, and an offer already sent stays as it is. A swap to, or an added time of, less than the session's length is refused too.",
         "makeup_past_horizon_days": "When the make-up after the package's last session is off and no make-up time is free within the shown days, the nearest free one is looked for in this many days after them. With none there, no make-up is booked and the search runs again later.",
         "weekly_times_cap_recitation": "The most weekly times one recitation-track enrollment takes (1 to 7). Lowered, a running enrollment follows it at its next renewal. Default: 7.",
         "weekly_times_cap_ijazah": "The most weekly times one ijazah-track enrollment takes (1 to 7). Lowered, it applies to new students only. Default: 7.",
@@ -3506,6 +3510,7 @@
         "move_request_enabled": "Moving one session",
         "postponement_enabled": "Immediate postponement without agreement",
         "makeup_end_placement_enabled": "Make-up after the package’s last session",
+        "offer_stretch_enabled": "Stretching the held time in the offer",
         "makeup_past_horizon_days": "Days searched past the shown days",
         "weekly_times_cap_recitation": "Recitation track: most weekly times",
         "weekly_times_cap_ijazah": "Ijazah track: most weekly times",
@@ -3654,7 +3659,10 @@
           "ijazahOff": "Ijazah-track teachers can neither create a new package nor activate a stopped one of theirs; the server refuses both.",
           "recitationOn": "Recitation-track teachers can create new packages and activate a stopped package of theirs.",
           "recitationOff": "Recitation-track teachers can neither create a new package nor activate a stopped one of theirs; the server refuses both.",
-          "keptActive": "Packages active now stay shown and can be booked, and running enrollments go on as they are."
+          "keptActive": "Packages active now stay shown and can be booked, and running enrollments go on as they are.",
+          "offerStretchKept": "An offer sent before it was turned off, and every time stretched before, stay as they are.",
+          "offerStretchStart": "The teacher can again stretch the student's held time in the offer when his time after it is free.",
+          "offerStretchStop": "An offer longer than the held time is refused, and so is a swap to or an added time shorter than the session."
         }
       },
       "termsNotice": {

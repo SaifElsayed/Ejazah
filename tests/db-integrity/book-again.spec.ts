@@ -80,6 +80,8 @@ const FEE = 30_000;
 const SETTINGS: Record<string, unknown> = {
   slot_hold_ttl_minutes: 10,
   slot_hold_grace_minutes: 5,
+  // 006:T048 (rule d): the offer's stretch, seeded on.
+  offer_stretch_enabled: 1,
   first_session_lead_hours: 24,
   slot_release_buffer_weeks: 0,
   idempotency_key_ttl_hours: 24,

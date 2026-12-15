@@ -66,6 +66,8 @@ const VALUES: Record<string, unknown> = {
   discovery_page_size: 20,
   admin_list_page_size: 100,
   idempotency_key_ttl_hours: 24,
+  // 006:T048 (rule d): the offer's stretch, seeded on.
+  offer_stretch_enabled: 1,
 };
 const settings: SettingsReader = { read: async (key, schema) => schema.parse(VALUES[key]) };
 
@@ -594,13 +596,52 @@ describe('programme.get’s teacher-only fields over the real tables (B-P4 round
         { enrollmentId: w.enrollmentId, slotId: sundayId, dayOfWeek: 0, position: 2 },
       ],
     });
+    // 006:T048 (FR-799): another student's halaqa right after Sunday's, named to their teacher.
+    const { id: followingId } = await database.availabilitySlot.create({
+      data: {
+        teacherUserId: w.teacherId,
+        dayOfWeek: 0,
+        startTimeLocal: new Date('1970-01-01T19:15:00Z'),
+        durationMinutes: 30,
+        timezone: CAIRO,
+        isActive: true,
+      },
+      select: { id: true },
+    });
+    const other = await monthlyWorld({ card: false, endedAgoHours: 3 });
+    await database.enrollmentSlot.create({
+      data: { enrollmentId: other.enrollmentId, slotId: followingId, dayOfWeek: 0, position: 1 },
+    });
+    const { displayName: studentName } = await database.user.findUniqueOrThrow({
+      where: { id: other.studentId },
+      select: { displayName: true },
+    });
     const teacher = await programmeGet('test').get(w.teacherId, { enrollmentId: w.enrollmentId });
     expect(teacher.offerTerms).toMatchObject({
       slotMinutes: 45,
       maxSessionCount: 200,
       times: [
-        { slotId: w.slotId, dayOfWeek: 4, startTimeLocal: '09:00', durationMinutes: 60 },
-        { slotId: sundayId, dayOfWeek: 0, startTimeLocal: '18:30', durationMinutes: 45 },
+        {
+          slotId: w.slotId,
+          dayOfWeek: 4,
+          startTimeLocal: '09:00',
+          durationMinutes: 60,
+          stretches: [],
+        },
+        {
+          slotId: sundayId,
+          dayOfWeek: 0,
+          startTimeLocal: '18:30',
+          durationMinutes: 45,
+          stretches: [
+            {
+              durationMinutes: 60,
+              addedMinutes: 15,
+              free: false,
+              blockedBy: { studentName, dayOfWeek: 0, startTimeLocal: '19:15' },
+            },
+          ],
+        },
       ],
       preferences: { durationMinutes: 60 },
     });
@@ -655,7 +696,14 @@ describe('programme.get’s teacher-only fields over the real tables (B-P4 round
     const reads = programmeGet('test');
     const terms = (await reads.get(w.teacherId, { enrollmentId: w.enrollmentId })).offerTerms;
     expect(terms?.freeTimes).toEqual([
-      { slotId: mondayId, dayOfWeek: 1, startTimeLocal: '18:30', durationMinutes: 60 },
+      // 006:T048: an hour already, so nothing longer to stretch to.
+      {
+        slotId: mondayId,
+        dayOfWeek: 1,
+        startTimeLocal: '18:30',
+        durationMinutes: 60,
+        stretches: [],
+      },
     ]);
     await reads.offer(
       w.teacherId,

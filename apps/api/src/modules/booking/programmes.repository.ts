@@ -24,6 +24,8 @@ export interface ActiveProgrammeSlot {
   readonly slotId: string;
   /** `snapshot_slot_timezone`, the zone every session of the enrollment is resolved in. */
   readonly timezone: string;
+  /** 006:T048: the enrollment's lesson, longer than a weekly time its offer stretched. */
+  readonly lessonMinutes: number;
 }
 
 /**
@@ -48,14 +50,49 @@ export async function activeProgrammeSlotsOf(
     orderBy: { enrollmentId: 'asc' },
     select: {
       enrollmentId: true,
-      enrollment: { select: { slotId: true, snapshotSlotTimezone: true } },
+      enrollment: {
+        select: { slotId: true, snapshotSlotTimezone: true, snapshotDurationMinutes: true },
+      },
     },
   });
   return rows.map(({ enrollmentId, enrollment }) => ({
     enrollmentId,
     slotId: enrollment.slotId,
     timezone: enrollment.snapshotSlotTimezone,
+    lessonMinutes: enrollment.snapshotDurationMinutes,
   }));
+}
+
+/**
+ * 006:T048 (R4; SRS DEC-139; FR-799): of `slotIds`, each one's student where a confirmed enrollment
+ * has it as a weekly time (a replaced one still held for its last sessions included), for the offer
+ * form to say whose halaqa stands in the way; a time held by a booking not paid, a request or a
+ * completed enrollment has no name. The slots are one teacher's few.
+ */
+export async function studentsOnTimes(
+  tx: Pick<Transaction, 'enrollment' | 'enrollmentSlot'>,
+  slotIds: readonly string[],
+): Promise<ReadonlyMap<string, string>> {
+  if (slotIds.length === 0) return new Map();
+  const times = await tx.enrollmentSlot.findMany({
+    where: {
+      slotId: { in: [...slotIds] },
+      OR: [{ replacedAt: null }, { heldUntilAt: { not: null } }],
+      enrollment: { status: 'confirmed', deletedAt: null },
+    },
+    orderBy: { id: 'asc' },
+    select: { slotId: true, enrollment: { select: { studentUserId: true } } },
+  });
+  // `enrollments.slot_id`: the one time of an enrollment with no `enrollment_slots` row.
+  const firsts = await tx.enrollment.findMany({
+    where: { slotId: { in: [...slotIds] }, status: 'confirmed' },
+    orderBy: { id: 'asc' },
+    select: { slotId: true, studentUserId: true },
+  });
+  return new Map([
+    ...firsts.map(({ slotId, studentUserId }) => [slotId, studentUserId] as const),
+    ...times.map(({ slotId, enrollment }) => [slotId, enrollment.studentUserId] as const),
+  ]);
 }
 
 /**

@@ -144,8 +144,8 @@ export const programmeOfferTime = programmeWeeklyTime.extend({
 });
 
 /**
- * 006:T048: a weekly time as the offer left it: the minutes it was stretched by to hold the lesson,
- * null for none; and the time it replaced by a swap, null for one the student chose.
+ * 006:T048: a weekly time of an enrollment with its offer sent: the minutes it was stretched by to
+ * hold the lesson, null for none; and the time it replaced by a swap, null for one the student chose.
  */
 export const programmeOfferedTime = programmeWeeklyTime.extend({
   stretchedMinutes: z.int().positive().nullable(),
@@ -757,6 +757,7 @@ export type ProgrammeCard = z.infer<typeof programmeCard>;
 export type ProgrammeGetOutput = z.infer<typeof programmeGetOutput>;
 export type EnrollmentProgramme = z.infer<typeof enrollmentProgramme>;
 export type ProgrammeOfferTerms = z.infer<typeof programmeOfferTerms>;
+export type ProgrammeWeeklyTime = z.infer<typeof programmeWeeklyTime>;
 export type ProgrammeStretch = z.infer<typeof programmeStretch>;
 export type ProgrammeOfferTime = z.infer<typeof programmeOfferTime>;
 export type ProgrammeOfferedTime = z.infer<typeof programmeOfferedTime>;

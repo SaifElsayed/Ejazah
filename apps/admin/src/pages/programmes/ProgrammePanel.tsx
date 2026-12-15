@@ -20,6 +20,8 @@
 // an approved stop closed can be reopened (FR-727), with a mandatory reason.
 // 006:T031 (Q-a1): the assessment's kind, allowance, postponements and «did not happen» request,
 // with a free one's return and re-count (`AssessmentSection`).
+// 006:T048 (R4; SRS DEC-139; FR-799, FR-800): the offer's weekly times under its terms, the minutes a
+// time was stretched by and the time it was swapped from.
 import { piasters } from '@ijazah/money';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -60,6 +62,7 @@ import {
   PROGRAMME_STATE,
   REQUEST_KIND,
   REQUEST_STATUS,
+  offerTimeText,
   reopenFailureIn,
   WHY_OPENED,
 } from './words';
@@ -193,6 +196,16 @@ function ProgrammeRecord({
                 total: formatPounds(piasters(programme.offer.total_piasters), locale),
               })}
             </p>
+            {programme.offer.times === undefined || programme.offer.times.length === 0 ? null : (
+              <ul
+                className="stack gap-1 text-callout"
+                aria-label={t('admin.programme.detail.offerTimes')}
+              >
+                {programme.offer.times.map((time) => (
+                  <li key={time.slotId}>{offerTimeText(time, t, locale)}</li>
+                ))}
+              </ul>
+            )}
             <KeyValue
               items={[
                 // 006:T046 (SRS DEC-128; FR-795): the one notes field the teacher wrote.

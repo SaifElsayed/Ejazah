@@ -178,6 +178,8 @@ describe('programme.offer on a recitation programme with no assessment (FR-761, 
       swapTimes: async () => 0,
       // 006:T040 (rule d; the review of 2026-12-03): the swap's overlap read, none here.
       busyTimesOf: async () => [],
+      // 006:T048 (rule d): no time here is shorter than the length.
+      teacherWeekOf: async () => ({ slots: [], occupancy: new Map(), makeupTimes: [] }),
       lockAccounts: async () => undefined,
       // 006:T040 (rule d; §H 52 (2)): the first time's move.
       moveFirstTime: async () => true,

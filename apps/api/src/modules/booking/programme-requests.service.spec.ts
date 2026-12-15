@@ -20,6 +20,7 @@ import type { DomainError } from '../../platform/errors/domain-error.js';
 import { bindToTransaction, type LivePublisher } from '../../platform/live/live-publisher.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import type { SessionPartyRecord } from '../identity/index.js';
+import type { TeacherWeek } from './offer-stretch.service.js';
 import { assessmentOutcomeHeld, type ProgrammeEndStore } from './programme-close.service.js';
 import type { ProgrammeRequestRow } from './programme-requests.repository.js';
 import type { AutomaticOrderFacts } from './programmes.rules.js';
@@ -634,6 +635,10 @@ interface ReopenWorld {
   readonly busy?: readonly { readonly startsAt: Date; readonly endsAt: Date }[];
   /** 006:T040: the enrollment's current weekly times, 09:00 each; Thursday alone by default. */
   readonly times?: readonly { readonly slotId: string; readonly dayOfWeek: number }[];
+  /** 006:T048: each weekly time's own length, an hour by default. */
+  readonly slotMinutes?: number;
+  /** 006:T048: the teacher's week, the enrollment's own uses left out; empty by default. */
+  readonly week?: TeacherWeek;
 }
 
 const party = (overrides: Partial<SessionPartyRecord> = {}): SessionPartyRecord => ({
@@ -654,6 +659,8 @@ function reopenWorld({
   busy = [],
   times = [{ slotId: SLOT, dayOfWeek: 4 }],
   inactive = [],
+  slotMinutes = 60,
+  week = { slots: [], occupancy: new Map(), makeupTimes: [] },
 }: ReopenWorld = {}) {
   const calls: string[] = [];
   const lines: [Readonly<Record<string, unknown>>, string][] = [];
@@ -671,6 +678,8 @@ function reopenWorld({
     // 40 sessions, month 1 paid: 36 weekly sessions to come.
     monthsPaid: 1,
     offerSessionCount: 40,
+    // 006:T048 (rule d): the offer's lesson.
+    lessonMinutes: 60,
     ...closing,
   };
   const reopenStore: ProgrammeReopenStore = {
@@ -710,7 +719,7 @@ function reopenWorld({
             id: slotId,
             dayOfWeek: times.find((time) => time.slotId === slotId)?.dayOfWeek ?? 4,
             startTimeLocal: '09:00:00',
-            durationMinutes: 60,
+            durationMinutes: slotMinutes,
             timezone: 'Africa/Cairo',
             isActive: slot === 'active' && !inactive.includes(slotId),
             createdAt: PAUSED_AT,
@@ -719,6 +728,10 @@ function reopenWorld({
     slotTaken: async (_tx, slotId, at) => {
       calls.push(`occupancy at ${at.toISOString()}`);
       return taken === true || (taken !== false && taken.includes(slotId));
+    },
+    teacherWeekOf: async (_tx, teacherUserId, enrollmentId) => {
+      calls.push(`week ${teacherUserId} except ${enrollmentId}`);
+      return week;
     },
     busyTimesOf: async (_tx, parties, window) => {
       calls.push(`busy ${parties.studentUserId},${parties.teacherUserId}`);
@@ -914,6 +927,46 @@ describe('programmes.reopen over every current weekly time (006:T040)', () => {
       { path: 'cause', code: 'slot_inactive' },
       { path: 'slotId', code: SLOT },
     ]);
+  });
+});
+
+// 006:T048 (R4; SRS DEC-139; FR-799): a stop frees the minutes a stretched time had, so the reopen
+// takes them back only when they are free again, at the lesson's length. Thursday 09:00 for 30
+// minutes, the lesson an hour.
+describe('programmes.reopen of a stretched time (006:T048)', () => {
+  const NEXT = '0199d0a0-0000-7000-8000-0000000017a9';
+  const thursday = (id: string, startTimeLocal: string) => ({
+    id,
+    dayOfWeek: 4,
+    startTimeLocal,
+    durationMinutes: 30,
+    timezone: 'Africa/Cairo',
+    isActive: true,
+    createdAt: PAUSED_AT,
+  });
+  const week: TeacherWeek = {
+    slots: [thursday(SLOT, '09:00:00'), thursday(NEXT, '09:30:00')],
+    occupancy: new Map([[NEXT, { kind: 'taken' as const }]]),
+    makeupTimes: [],
+  };
+
+  it('reads the busy times at the lesson’s length, and reopens while the minutes are free', async () => {
+    const { reopen, windows, calls } = reopenWorld({ slotMinutes: 30 });
+    await expect(reopen()).resolves.toMatchObject({ answer: { state: 'paused' } });
+    expect(windows).toEqual([{ from: FIRST_WEEK.startsAt, to: LAST_WEEK_END }]);
+    expect(calls).toContain(`week ${TEACHER} except ${ENROLLMENT}`);
+  });
+
+  it('refuses time_taken while another student has the time after it, writing nothing', async () => {
+    const { reopen, writes } = reopenWorld({ slotMinutes: 30, week });
+    expect(await causeOf(reopen())).toBe('time_taken');
+    expect(writes()).toEqual([]);
+  });
+
+  it('reads no week for a time as long as its lesson', async () => {
+    const { reopen, calls } = reopenWorld({ week });
+    await reopen();
+    expect(calls.some((call) => call.startsWith('week'))).toBe(false);
   });
 });
 

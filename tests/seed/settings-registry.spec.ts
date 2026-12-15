@@ -897,8 +897,9 @@ describe('B-MW’s fifteen settings (006:T037)', () => {
     // 004:T090 (R3): + the move request's four (159 + 4). 003:T138
     // (R3): + postponement_enabled (163 + 1). 004:T091 (R3): + makeup_end_placement_enabled (164 + 1),
     // makeup_past_horizon_days (165 + 1).
-    // 004:T093 (R3): + room_end_warning_minutes (166 + 1).
-    expect(registryKeys).toHaveLength(167);
+    // 004:T093 (R3): + room_end_warning_minutes (166 + 1). 006:T048 (R4): + offer_stretch_enabled
+    // (167 + 1).
+    expect(registryKeys).toHaveLength(168);
   });
 });
 
@@ -955,8 +956,9 @@ describe('rate_limit_address_admin_authentication (002:T149)', () => {
     // 004:T090 (R3): + the move
     // request's four (159 + 4). 003:T138 (R3): + postponement_enabled (163 + 1). 004:T091 (R3): +
     // makeup_end_placement_enabled (164 + 1), makeup_past_horizon_days (165 + 1).
-    // 004:T093 (R3): + room_end_warning_minutes (166 + 1).
-    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(167);
+    // 004:T093 (R3): + room_end_warning_minutes (166 + 1). 006:T048 (R4): + offer_stretch_enabled
+    // (167 + 1).
+    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(168);
   });
 
   it('takes another count and another window, and refuses a zero of either', () => {
@@ -1030,6 +1032,37 @@ describe('chat_block_enabled (R3 004:T094)', () => {
   it('is planted right after chat_attachments_enabled', () => {
     const keys = [...seeded.keys()];
     expect(keys[keys.indexOf('chat_attachments_enabled') + 1]).toBe(KEY);
+  });
+});
+
+// 006:T048 (R4; SRS §3.14's row of 2026-12-12, DEC-139, FR-BOOK-14): the offer's stretch, a top switch,
+// 0 or 1, default 1 (on), planted right after `chat_block_enabled` (167 → 168).
+describe('offer_stretch_enabled (006:T048)', () => {
+  const KEY = 'offer_stretch_enabled';
+
+  it('is 0 or 1, default 1, on the booking page, bound to its own §3.14 row', () => {
+    expect(SETTINGS_REGISTRY[KEY]).toMatchObject({
+      unit: 'count',
+      group: 'booking',
+      default: 1,
+      bounds: { shape: 'number', value: { min: 0, minExclusive: false, max: 1 } },
+      srsRow:
+        "Offer stretch turned on (off: the offer's length fits the time held, as DEC-93 said; stretched times already accepted stand)",
+    });
+    expect(seeded.get(KEY)).toBe(1);
+  });
+
+  it('refuses 2, -1 and a fraction, and takes 0 and 1', () => {
+    expect(settingRefusal(KEY, 0)).toBeUndefined();
+    expect(settingRefusal(KEY, 1)).toBeUndefined();
+    expect(settingRefusal(KEY, 2)).not.toBeUndefined();
+    expect(settingRefusal(KEY, -1)).not.toBeUndefined();
+    expect(settingRefusal(KEY, 0.5)).toBe('invalid');
+  });
+
+  it('is planted right after chat_block_enabled', () => {
+    const keys = [...seeded.keys()];
+    expect(keys[keys.indexOf('chat_block_enabled') + 1]).toBe(KEY);
   });
 });
 

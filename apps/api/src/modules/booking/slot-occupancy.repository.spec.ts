@@ -82,8 +82,11 @@ function world(
               where.proposedSlotId.in.includes(proposedSlotId) &&
               enrollmentId !== where.enrollmentId?.not,
           )
-          .map(({ proposedSlotId }) => ({ proposedSlotId })),
+          // 006:T048 (rule d): with its enrollment, whose lesson may reach further.
+          .map(({ proposedSlotId, enrollmentId }) => ({ proposedSlotId, enrollmentId })),
     },
+    // 006:T048 (rule d): the teachers' weekly times a longer lesson reaches from; none here.
+    availabilitySlot: { findMany: async () => [] },
     dispute: {
       findMany: async ({ where }: { where: { enrollmentId: string | { in: string[] } } }) => {
         const asked =

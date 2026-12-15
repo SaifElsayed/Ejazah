@@ -606,6 +606,8 @@ const SETTINGS: Record<string, unknown> = {
   postponement_interval_weeks: 4,
   // 003:T138 (R3, rule d): the postponement's switch on (seeded off), so its path is open here.
   postponement_enabled: 1,
+  // 006:T048 (R4, rule d): the offer's stretch of a held time, seeded on.
+  offer_stretch_enabled: 1,
   makeup_choice_window_days: 7,
   makeup_counter_answer_hours: 72,
   // 003:T130 (rule d): the make-up-only times every offer now reads, as seeded.

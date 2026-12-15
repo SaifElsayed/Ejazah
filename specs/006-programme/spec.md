@@ -1022,6 +1022,10 @@ DEC-114's, DEC-116's, DEC-119's and DEC-120's notes)**
 - **FR-774**: During a subscription a time MUST only be swapped: either party proposes one of the teacher's free regular
   times (the replaced time's day counts as free), held until the answer; the other accepts within the answer window
   (48 hours, §3.14) or it closes as refused and the time is freed (DEC-123).
+  *(Amended 2026-12-15, the owner's answer on `006:` T048: a proposed time shorter than the enrollment's sessions is taken
+  only when the minutes after it are free by FR-799's check, at the proposal and again at the acceptance, and they are
+  held with it; not free, refused `time_cannot_stretch`, nothing written. With FR-799's switch off such a time is neither
+  listed nor taken; a request already open keeps what it holds and may still be accepted.)*
 - **FR-775**: An accepted swap MUST apply 24 hours (§3.14) after the acceptance, inside each session's own month: the
   anchor is the month's first session as first generated, never moved; four 7-day blocks in the teacher's zone; each
   moved session to the new weekday in its own block; a block whose old session or new occurrence is past or under 24
@@ -1040,6 +1044,7 @@ DEC-114's, DEC-116's, DEC-119's and DEC-120's notes)**
   meanwhile, sent until 48 hours (§3.14) before the month's last session and open until the renewal opens; still open
   then, it closes as refused and the renewal opens with the old times; the ijazah track never adds or removes
   (DEC-124).
+  *(Amended 2026-12-15, `006:` T048: a time shorter than the sessions by FR-774's rule as amended that day.)*
 - **FR-781**: A lowered recitation cap MUST apply at the next renewal: the section asks the student to choose; with no
   choice by the opening, the first times in week order from Saturday are kept and the rest freed, logged; a lowered
   ijazah cap binds new students only (DEC-121, DEC-124).

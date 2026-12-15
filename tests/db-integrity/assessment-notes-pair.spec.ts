@@ -49,6 +49,8 @@ const SETTINGS: Record<string, number> = {
   programme_pay_rest_hours: 48,
   assessment_not_held_answer_hours: 48,
   idempotency_key_ttl_hours: 24,
+  // 006:T048 (rule d): the offer's stretch, seeded on.
+  offer_stretch_enabled: 1,
   first_session_lead_hours: 12,
   slot_release_buffer_weeks: 0,
   enrollment_restore_window_days: 14,

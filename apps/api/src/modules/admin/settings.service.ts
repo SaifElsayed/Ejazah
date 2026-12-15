@@ -210,6 +210,8 @@ export const TOP_SWITCHES: readonly string[] = [
   'move_request_enabled',
   'postponement_enabled',
   'makeup_end_placement_enabled',
+  // 006:T048 (R4; SRS §3.14, DEC-139): the offer's stretch, read by booking's `offer-stretch.service.ts`.
+  'offer_stretch_enabled',
 ];
 
 /** 006:T033 (FR-763, FR-736's words, Q-f6): a top switch's words for 1 (on) and for 0 (off). */

@@ -19,11 +19,12 @@ import type {
 } from '@ijazah/contracts/admin';
 
 import type { StatusTone } from '../../design/components';
-import { formattingTag, type Locale, type MessageKey } from '../../i18n';
+import { formattingTag, type Locale, type MessageKey, type useT } from '../../i18n';
 import { errorCodeOf, errorDetailsOf } from '../../lib/client';
 import { type ErrorMessage, errorMessageKey } from '../../lib/error-message';
 import type { ProgrammeDetail } from './queries';
 
+type Translate = ReturnType<typeof useT>;
 type State = ProgrammeDetail['state'];
 type Kind = ProgrammeRequestItem['kind'];
 type RequestStatus = ProgrammeRequestItem['status'];
@@ -266,6 +267,30 @@ function weeklyTimeName(dayOfWeek: string, startTimeLocal: string, locale: Local
     new Date(weekday),
   );
   return `${name} ${start}`;
+}
+
+type OfferedTime = NonNullable<NonNullable<ProgrammeDetail['offer']>['times']>[number];
+
+/**
+ * 006:T048 (SRS DEC-139): one weekly time of the sent offer: «الأربعاء 16:00 · بدلًا من الثلاثاء
+ * 16:00 · امتدّ 30 دقيقة», the swap and the stretch only where the offer made them.
+ */
+export function offerTimeText(time: OfferedTime, t: Translate, locale: Locale): string {
+  const name = ({ dayOfWeek, startTimeLocal }: Pick<OfferedTime, 'dayOfWeek' | 'startTimeLocal'>) =>
+    weeklyTimeName(String(dayOfWeek), startTimeLocal, locale) ?? startTimeLocal;
+  return [
+    name(time),
+    ...(time.swappedFrom === null
+      ? []
+      : [t('admin.programme.detail.offerTimeSwapped', { old: name(time.swappedFrom) })]),
+    ...(time.stretchedMinutes === null
+      ? []
+      : [
+          t('admin.programme.detail.offerTimeStretched', {
+            minutes: t('admin.common.minutes', { count: time.stretchedMinutes }),
+          }),
+        ]),
+  ].join(' · ');
 }
 
 /** The words of a refused reopen in `locale`, a refused weekly time named when it can be. */

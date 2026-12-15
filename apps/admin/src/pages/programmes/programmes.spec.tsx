@@ -297,6 +297,56 @@ describe('a programme’s page (FR-726, FR-727)', () => {
     );
   });
 
+  // 006:T048 (R4; SRS DEC-139; FR-799, FR-800): the offer's weekly times, the minutes one was
+  // stretched by and the time one was swapped from; none listed for an answer that names none.
+  it('shows the offer’s weekly times, each stretched and swapped one saying so, in both languages', async () => {
+    const api = fakeApi();
+    const at = (n: number, dayOfWeek: number, startTimeLocal: string, durationMinutes = 30) => ({
+      slotId: `0199d0a0-0000-7000-8000-0000000048a${n}`,
+      dayOfWeek,
+      startTimeLocal,
+      durationMinutes,
+    });
+    api.programmes.get.query.mockResolvedValue(
+      detailOf({
+        offer: {
+          ...detailOf().offer,
+          times: [
+            { ...at(1, 6, '10:00'), stretchedMinutes: 30, swappedFrom: null },
+            { ...at(2, 3, '16:00'), stretchedMinutes: 30, swappedFrom: at(3, 2, '16:00') },
+            { ...at(4, 4, '19:00', 60), stretchedMinutes: null, swappedFrom: null },
+          ],
+        },
+      }),
+    );
+    const said = {
+      ar: [
+        'السبت 10:00 · امتدّ 30 دقيقة',
+        'الأربعاء 16:00 · بدلًا من الثلاثاء 16:00 · امتدّ 30 دقيقة',
+        'الخميس 19:00',
+      ],
+      en: [
+        'Saturday 10:00 · stretched by 30 minutes',
+        'Wednesday 16:00 · instead of Tuesday 16:00 · stretched by 30 minutes',
+        'Thursday 19:00',
+      ],
+    };
+    await inBothLocales(
+      () => openPage(api, `/programmes?programme=${E1}`),
+      async (t, locale) => {
+        const box = within(
+          await screen.findByRole('complementary', { name: t('admin.programme.detail.a11y') }),
+        );
+        const list = await box.findByRole('list', { name: t('admin.programme.detail.offerTimes') });
+        expect(
+          within(list)
+            .getAllByRole('listitem')
+            .map((item) => item.textContent?.replace(/[\u2066-\u2069\u200e\u200f]/g, '')),
+        ).toEqual(said[locale]);
+      },
+    );
+  });
+
   it('lists the orders by kind, the month and how each was paid, each with its link to the monitor', async () => {
     openPage(fakeApi(), `/programmes?programme=${E1}`);
     const box = await detail();

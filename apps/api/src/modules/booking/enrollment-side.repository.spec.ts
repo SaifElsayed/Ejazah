@@ -509,6 +509,8 @@ describe("slotUses leaving out the asking enrollment (T008, R-205; the owner's d
     const requestCalls: unknown[] = [];
     const client = {
       slotHold: { findMany: async () => [] },
+      // 006:T048 (rule d): the weekly times a longer lesson reaches from; none here.
+      availabilitySlot: { findMany: async () => [] },
       enrollmentTimeRequest: {
         findMany: async (args: unknown) => {
           requestCalls.push(args);
@@ -553,14 +555,16 @@ describe("slotUses leaving out the asking enrollment (T008, R-205; the owner's d
     // 006:T042 (rule d): each call then reads the accepted next-month requests' times, the asker's
     // own enrollment left out as its weekly times are.
     const [openAsked, acceptedAsked, openAll, acceptedAll] = requestCalls;
+    // 006:T048 (rule d): with its enrollment, whose lesson may reach further.
+    const select = { proposedSlotId: true, enrollmentId: true };
     expect([openAsked, openAll]).toEqual([
       {
         where: { proposedSlotId: { in: [id(2)] }, state: 'open', enrollmentId: { not: id(1) } },
-        select: { proposedSlotId: true },
+        select,
       },
       {
         where: { proposedSlotId: { in: [id(2)] }, state: 'open' },
-        select: { proposedSlotId: true },
+        select,
       },
     ]);
     expect(acceptedAsked).toMatchObject({

@@ -177,6 +177,9 @@ function readStoreOf(overrides: Partial<ProgrammeReadStore> = {}): ProgrammeRead
     // 006:T040 (rule d; §H 45): no swap, no free time unless a case names them.
     offerSwapsOf: async () => [],
     freeTimesOf: async () => [],
+    // 006:T048 (rule d): no weekly time listed, nothing to stretch, unless a case names them.
+    weeklyTimesOf: async () => [],
+    stretchesOf: async () => new Map(),
     // 006:T049: the pair has no notes on the track unless a case says so.
     pairNotesOf: async () => null,
     ...overrides,
@@ -245,6 +248,8 @@ describe('programme.get (006:T018, FR-726)', () => {
         total_piasters: piasters(1_000_000),
         sessionPrice_piasters: piasters(25_000),
         offeredAt: '2026-10-01T10:00:00.000Z',
+        // 006:T048 (rule d): no weekly time in this double.
+        times: [],
       },
       plan: 'monthly',
       monthsPaid: 2,
@@ -688,6 +693,9 @@ function adminStoreOf(overrides: Partial<ProgrammeAdminReadStore> = {}) {
     // 006:T049: the pair has no notes unless a case says so.
     pairNotesOf: async () => null,
     notesEditsOf: async () => [],
+    // 006:T048 (rule d): no weekly time listed unless a case names them.
+    weeklyTimesOf: async () => [],
+    offerSwapsOf: async () => [],
     ...overrides,
   };
   return { store, asked };
@@ -836,6 +844,8 @@ describe('programmes.get (006:T018, FR-727)', () => {
         total_piasters: piasters(1_000_000),
         sessionPrice_piasters: piasters(25_000),
         offeredAt: '2026-10-01T10:00:00.000Z',
+        // 006:T048 (rule d): no weekly time in this double.
+        times: [],
       },
       plan: 'monthly',
       monthsPaid: 2,
@@ -1563,5 +1573,123 @@ describe('the pair’s notes (006:T049, FR-796, FR-801)', () => {
       { studentUserId: STUDENT, teacherUserId: TEACHER, track: 'ijazah_track' },
       STANDS.id,
     ]);
+  });
+});
+
+// 006:T048 (R4; SRS DEC-139, FR-BOOK-14's note; FR-799, FR-800): the offer form's times with the longer
+// lengths each can stretch to, read only while the switch is on and the form is open, for the teacher
+// alone; and the sent offer's times, stretched and swapped, to both parties and the administrator.
+describe('the offer’s stretched times on the reads (006:T048)', () => {
+  const at = (slotId: string, dayOfWeek: number, durationMinutes = 30) => ({
+    slotId,
+    dayOfWeek,
+    startTimeLocal: '17:00',
+    durationMinutes,
+  });
+  const SUNDAY = at(id(901), 0);
+  const TUESDAY = at(id(902), 2, 60);
+  const MONDAY = at(id(903), 1);
+  const OLD = at(id(904), 4);
+  const STRETCH = { durationMinutes: 60, addedMinutes: 30, free: true, blockedBy: null } as const;
+  const AWAITING: ProgrammeView = {
+    ...VIEW,
+    state: 'awaiting_offer',
+    offer: null,
+    plan: null,
+    monthsPaid: 0,
+    monthCount: null,
+    payByAt: null,
+  };
+  const occupancy = { bufferWeeks: async () => 0, windowDays: async () => 14 } as never;
+
+  function formWorld(stretch: { readonly leadHours: number } | null) {
+    const asked: unknown[][] = [];
+    const store = readStoreOf({
+      viewOf: async () => AWAITING,
+      offerTermsOf: async () => ({ ...OFFER_TERMS, times: [SUNDAY, TUESDAY] }),
+      freeTimesOf: async () => [MONDAY],
+      stretchesOf: async (_tx, times, reads) => {
+        asked.push([times, reads.at, reads.leadHours]);
+        return new Map([
+          [SUNDAY.slotId, [STRETCH]],
+          [MONDAY.slotId, [{ ...STRETCH, free: false }]],
+        ]);
+      },
+    });
+    const get = (userId: string) =>
+      readProgramme(tx, userId, ENROLLMENT, {
+        payments: paymentsOf(),
+        log: QUIET,
+        earlyDays: EARLY_DAYS,
+        stopDays: STOP_DAYS,
+        reminderHours: REMINDER_HOURS,
+        offerHours: OFFER_HOURS,
+        answerHours: 48,
+        occupancy,
+        stretch: async () => stretch,
+        store,
+      });
+    return { asked, get };
+  }
+
+  it('gives each of the student’s times and the free ones what it can stretch to, one read for all', async () => {
+    const { asked, get } = formWorld({ leadHours: 12 });
+    const { offerTerms } = await get(TEACHER);
+    expect(offerTerms?.times).toEqual([
+      { ...SUNDAY, stretches: [STRETCH] },
+      { ...TUESDAY, stretches: [] },
+    ]);
+    expect(offerTerms?.freeTimes).toEqual([
+      { ...MONDAY, stretches: [{ ...STRETCH, free: false }] },
+    ]);
+    expect(asked).toEqual([
+      [
+        {
+          enrollmentId: ENROLLMENT,
+          studentUserId: STUDENT,
+          teacherUserId: TEACHER,
+          ownSlotIds: [SUNDAY.slotId, TUESDAY.slotId],
+          freeSlotIds: [MONDAY.slotId],
+        },
+        NOW,
+        12,
+      ],
+    ]);
+  });
+
+  it('leaves `stretches` out, reading nothing, while the switch is off', async () => {
+    const { asked, get } = formWorld(null);
+    const { offerTerms } = await get(TEACHER);
+    expect(offerTerms?.times).toEqual([SUNDAY, TUESDAY]);
+    expect(offerTerms?.freeTimes).toEqual([MONDAY]);
+    expect(asked).toEqual([]);
+  });
+
+  it('shows the student no terms, reading no stretch for him', async () => {
+    const { asked, get } = formWorld({ leadHours: 12 });
+    expect((await get(STUDENT)).offerTerms).toBeNull();
+    expect(asked).toEqual([]);
+  });
+
+  const sent: ProgrammeView = { ...VIEW, offer: { ...VIEW.offer!, durationMinutes: 60 } };
+  const TIMES = [
+    { ...SUNDAY, stretchedMinutes: 30, swappedFrom: null },
+    { ...TUESDAY, stretchedMinutes: null, swappedFrom: OLD },
+  ];
+  const sentTimes = {
+    viewOf: async () => sent,
+    weeklyTimesOf: async () => [SUNDAY, TUESDAY],
+    offerSwapsOf: async () => [{ from: OLD, to: TUESDAY }],
+  };
+
+  it('shows both parties the sent offer’s times: the minutes added to one, the old time of the other', async () => {
+    const store = readStoreOf(sentTimes);
+    expect((await read(STUDENT, { store })).offer?.times).toEqual(TIMES);
+    expect((await read(TEACHER, { store })).offer?.times).toEqual(TIMES);
+  });
+
+  it('shows the administrator the same times', async () => {
+    const { store } = adminStoreOf(sentTimes);
+    expect((await adminReads(store).get(tx, ENROLLMENT)).offer?.times).toEqual(TIMES);
   });
 });

@@ -80,6 +80,8 @@ const TOP = [
   'move_request_enabled',
   'postponement_enabled',
   'makeup_end_placement_enabled',
+  // 006:T048 (R4; SRS §3.14, DEC-139): the offer's stretch.
+  'offer_stretch_enabled',
 ] as const;
 
 async function refusalOf(call: Promise<unknown>): Promise<DomainError> {

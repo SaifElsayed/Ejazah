@@ -41,3 +41,8 @@ an audit entry (the card's `last4` is the student's only).
 > read. Refusals (CONFLICT, `programmesNotesHideRefusal`, nothing written, one line of ids and the cause):
 > `notes_changed` (the teacher wrote another text since), `already_hidden`, `not_hidden`; NOT_FOUND for an enrollment with
 > no notes.
+
+> **R4 (006:T048, 2026-12-15; SRS DEC-139; FR-799, FR-800; additive).** No new procedure. `programmes.get`'s `offer`
+> gains `times: [{ slotId, dayOfWeek, startTimeLocal, durationMinutes, stretchedMinutes | null, swappedFrom: { slotId,
+> dayOfWeek, startTimeLocal, durationMinutes } | null }]`, as `programme.get` answers the two parties: the weekly times
+> the programme is on now, the minutes the offer's length takes beyond each, and the time a swap in the offer replaced.

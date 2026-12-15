@@ -53,6 +53,12 @@
 //   lock); `not_awaiting_offer` (the programme past `awaiting_offer`, or its enrollment no longer
 //   `confirmed`); `assessment_not_delivered`; `offer_due_passed` (past `offerWindowOf`'s deadline);
 //   `count_out_of_bounds` (1 to 200, the contract's bound, held here too); `length_exceeds_slot`.
+// - 006:T048 (R4; SRS DEC-139, FR-BOOK-14's note; FR-799, FR-800): a length longer than a weekly time
+//   the offer keeps or swaps in stretches it over the minutes after it, when they are free in every
+//   week of the sessions (`offer-stretch.service.ts`), read under the accounts' locks, which every
+//   path placing a time or a make-up takes; `time_cannot_stretch` with the time's `slotId` otherwise.
+//   Nothing is stored beside the snapshot's length: the occupancy derives what is held
+//   (`slot-occupancy.repository.ts`). With `offer_stretch_enabled` off it is `length_exceeds_slot`.
 // - `enrollment` to both parties after the commit, added inside the keyed effect: a replay sends none.
 //
 // THE NOTES (006:T049; R4; SRS DEC-140; FR-796 as amended, FR-801; contracts/app-surface.md
@@ -98,6 +104,8 @@ import type {
   ProgrammeNotesUpdateOutput,
   ProgrammeNotesUpdateRefusal,
   ProgrammeOfferTerms,
+  ProgrammeOfferedTime,
+  ProgrammeWeeklyTime,
   ProgrammeRequestInput,
   ProgrammeRequestOutput,
   ProgrammeSetRenewalInput,
@@ -124,9 +132,7 @@ import {
   addHours,
   calendarWeeksAfter,
   type DayOfWeek,
-  firstOccurrenceAfter,
   localDateIn,
-  type Occurrence,
   resolveOccurrences,
 } from '@ijazah/time';
 import { calendarDaysBefore } from '@ijazah/time/calendar';
@@ -270,8 +276,19 @@ import {
 } from './programmes.rules.js';
 import { FIRST_SESSION_LEAD_SETTING, firstSessionLeadHours } from './nearest-slot.service.js';
 import {
+  addedMinutesOf,
+  blockOf,
+  firstMinutesOf,
+  lessonsFrom,
+  offerStretchesOf,
+  type StretchesAsked,
+  stretchOn,
+  stretchReadStoreOver,
+  teacherWeekOf,
+  type TeacherWeek,
+} from './offer-stretch.service.js';
+import {
   overlapsAny,
-  packageSessionsOn,
   partiesBusyBetween,
   type SessionsBetween,
   windowOfRuns,
@@ -408,14 +425,19 @@ function overlaps(time: HeldTime, window: { readonly from: Date; readonly to: Da
 /**
  * The weekly time's occurrences overlapping `window`, week by week from the day before the window's
  * first local date (an occurrence begun the evening before still overlaps it), each resolved on its
- * own date in `timezone`.
+ * own date in `timezone`. 006:T048: a lesson longer than its time (a stretched one) holds its own
+ * length.
  */
-function weeksOf(slot: SlotRow, timezone: string, window: { from: Date; to: Date }): HeldTime[] {
+function weeksOf(
+  slot: SlotRow,
+  { timezone, lessonMinutes }: Pick<ActiveProgrammeSlot, 'timezone' | 'lessonMinutes'>,
+  window: { from: Date; to: Date },
+): HeldTime[] {
   const weekly = {
     // `availability_slots.day_of_week` is 0 to 6 by its check (ERD §15 rule 37); the package asserts it.
     dayOfWeek: slot.dayOfWeek as DayOfWeek,
     startTimeLocal: slot.startTimeLocal,
-    durationMinutes: slot.durationMinutes,
+    durationMinutes: Math.max(slot.durationMinutes, lessonMinutes),
     timezone,
   };
   const times: HeldTime[] = [];
@@ -450,17 +472,17 @@ export async function programmeTimesOf(
   // 006:T039 (ADR 0028 D1): every current weekly time of each programme, `enrollments.slot_id` the
   // one time of an enrollment with no `enrollment_slots` row.
   const weekly = await Promise.all(
-    programmes.map(async ({ enrollmentId, slotId, timezone }) => {
+    programmes.map(async ({ enrollmentId, slotId, ...lesson }) => {
       const current = await store.currentSlotIdsOf(tx, enrollmentId);
-      return (current.length === 0 ? [slotId] : current).map((id) => ({ slotId: id, timezone }));
+      return (current.length === 0 ? [slotId] : current).map((id) => ({ slotId: id, lesson }));
     }),
   );
   const slots = await Promise.all(
-    weekly.flat().map(async ({ slotId, timezone }) => {
+    weekly.flat().map(async ({ slotId, lesson }) => {
       const slot = await store.readSlot(tx, slotId);
       // `enrollments.slot_id` and `enrollment_slots.slot_id` are foreign keys to the slot (ERD).
       if (slot === null) throw new Error('programmeTimesOf: a programme without its slot');
-      return weeksOf(slot, timezone, window);
+      return weeksOf(slot, lesson, window);
     }),
   );
   return slots.flat().sort((one, other) => one.startsAt.getTime() - other.startsAt.getTime());
@@ -650,6 +672,13 @@ export interface ProgrammeOfferStore extends PairNotesStore {
   teacherSlotsOf(tx: Transaction, teacherUserId: string): Promise<readonly SlotRow[]>;
   /** 006:T040 (§H 45): whether a hold or an enrollment uses the slot now (booking's occupancy). */
   slotInUse(tx: Transaction, slotId: string, release: SlotRelease): Promise<boolean>;
+  /** 006:T048: the teacher's week, the enrollment's own uses left out (`offer-stretch.service.ts`). */
+  teacherWeekOf(
+    tx: Transaction,
+    teacherUserId: string,
+    enrollmentId: string,
+    reads: OccupancyReads,
+  ): Promise<TeacherWeek>;
   /**
    * 006:T040 (the review of 2026-12-03): both parties' busy times in `window`, as a hold reads them
    * (their sessions and reserved times, the student's other programmes' weekly times), the
@@ -697,6 +726,17 @@ export function firstKeptOf(
   return first;
 }
 
+/** Both parties' busy times as a hold reads them, the enrollment's own left out. */
+const offerBusyTimesOf: ProgrammeOfferStore['busyTimesOf'] = (
+  tx,
+  parties,
+  window,
+  exceptEnrollmentId,
+) =>
+  withProgrammeTimes(partiesBusyBetween, (readTx, studentUserIds, span) =>
+    programmeTimesOf(readTx, studentUserIds, span, { exceptEnrollmentId }),
+  )(tx, parties, window);
+
 export const programmeOfferStore: ProgrammeOfferStore = {
   offerEnrollmentOf,
   pairNotesOf,
@@ -721,11 +761,10 @@ export const programmeOfferStore: ProgrammeOfferStore = {
   lockSlots: (tx, slotIds) => lockRows(tx, 'availability_slots', slotIds),
   teacherSlotsOf,
   slotInUse,
+  teacherWeekOf: (tx, teacherUserId, enrollmentId, reads) =>
+    teacherWeekOf(tx, teacherUserId, enrollmentId, reads),
   swapTimes: swapOfferedTimes,
-  busyTimesOf: (tx, parties, window, exceptEnrollmentId) =>
-    withProgrammeTimes(partiesBusyBetween, (readTx, studentUserIds, span) =>
-      programmeTimesOf(readTx, studentUserIds, span, { exceptEnrollmentId }),
-    )(tx, parties, window),
+  busyTimesOf: offerBusyTimesOf,
   moveFirstTime,
 };
 
@@ -898,6 +937,13 @@ export function createProgrammeServices(
             bufferWeeks: () => settings.read(SLOT_RELEASE_BUFFER_SETTING, slotReleaseBufferWeeks),
             windowDays: windowDaysOf(settings),
           },
+          // 006:T048: the switch, and the lead the offer resolves its first lessons at.
+          stretch: async () =>
+            (await stretchOn(settings))
+              ? {
+                  leadHours: await settings.read(FIRST_SESSION_LEAD_SETTING, firstSessionLeadHours),
+                }
+              : null,
           renewalSwitch: renewals.switchOf,
         }),
       );
@@ -1089,15 +1135,17 @@ class ProgrammeOffers {
     ) {
       throw this.#refused(ids, 'recitation_sessions_above_month');
     }
-    // 006:T040: the length fits inside every time the offer keeps, a swap's new time included.
-    if (placed.some(({ durationMinutes }) => input.durationMinutes > durationMinutes)) {
+    // 006:T040: the length fits inside every time the offer keeps, a swap's new time included;
+    // 006:T048 (SRS DEC-139; FR-799): or stretches each shorter one, the switch read under the locks.
+    const short = placed.filter(({ durationMinutes }) => input.durationMinutes > durationMinutes);
+    if (short.length > 0 && !(await stretchOn(this.#dependencies.settings))) {
       throw this.#refused(ids, 'length_exceeds_slot');
     }
     const payByAt = new Date(addHours(now, hours.payRest));
-    if (swaps.length > 0) {
-      const fresh = placed.filter(({ id }) => swaps.some(({ toSlotId }) => toSlotId === id));
-      const run = { ...input, weeklyTimes: times.kept.length, from: [now, payByAt] };
-      await this.#freeOfPartiesSessions(tx, enrollment, fresh, run, ids);
+    const fresh = placed.filter(({ id }) => swaps.some(({ toSlotId }) => toSlotId === id));
+    if (fresh.length > 0 || short.length > 0) {
+      const run = { ...input, from: [now, payByAt] as const };
+      await this.#holdTheLessons(tx, enrollment, { placed, fresh, short }, run, ids);
     }
     const priced = this.#dependencies.amounts(
       await this.#priceFor(tx, enrollment, input.durationMinutes),
@@ -1242,12 +1290,7 @@ class ProgrammeOffers {
         placed.some((other, at) => at !== index && other.dayOfWeek === slot.dayOfWeek),
     );
     if (sameDay) throw this.#refused(ids, 'weekly_times_same_day');
-    const { settings } = this.#dependencies;
-    const release: SlotRelease = {
-      bufferWeeks: () => settings.read(SLOT_RELEASE_BUFFER_SETTING, slotReleaseBufferWeeks),
-      windowDays: windowDaysOf(settings),
-      now: () => now,
-    };
+    const release: SlotRelease = { ...this.#occupancyReads(), now: () => now };
     for (const slot of placed.filter(isNew).sort((one, other) => (one.id < other.id ? -1 : 1))) {
       if (await store.slotInUse(tx, slot.id, release)) {
         this.#dependencies.log.info(
@@ -1264,44 +1307,48 @@ class ProgrammeOffers {
     return placed;
   }
 
+  /** What booking's occupancy reads only when it needs it. */
+  #occupancyReads(): OccupancyReads {
+    const { settings } = this.#dependencies;
+    return {
+      bufferWeeks: () => settings.read(SLOT_RELEASE_BUFFER_SETTING, slotReleaseBufferWeeks),
+      windowDays: windowDaysOf(settings),
+    };
+  }
+
   /**
-   * 006:T040 (the review of 2026-12-03, the coordinator's item 1): each swapped-in time against both
-   * parties' own bookings, as a booking's times are (`session-overlap.service`, FR-BOOK-5): its
-   * share of the offer's sessions, ⌈count ÷ N⌉ over the kept times, from its first occurrence the
-   * lead after each of `from` (the offer and its pay-by: the first payment starts within them),
-   * each resolved on its own date (R-TIME-2); one read of the busy times over every run, under the
-   * locks this offer holds. A time a party is busy on is refused `SLOT_TAKEN` with its id, logged.
+   * 006:T040 (the review of 2026-12-03, the coordinator's item 1): each swapped-in time (`fresh`)
+   * against both parties' own bookings, as a booking's times are (`session-overlap.service`,
+   * FR-BOOK-5): its share of the offer's sessions, ⌈count ÷ N⌉ over the kept times, from its first
+   * occurrence the lead after each of `from` (the offer and its pay-by: the first payment starts
+   * within them), each resolved on its own date (R-TIME-2); one read of the busy times over every
+   * run, under the locks this offer holds. A time a party is busy on is refused `SLOT_TAKEN` with its
+   * id, logged. 006:T048 (SRS DEC-139; FR-799): and each time shorter than the length (`short`) over
+   * the minutes it adds in those same weeks: the teacher's other weekly times and make-up times
+   * (`blockOf`) and either party's bookings; the first not free is refused `time_cannot_stretch`.
    */
-  async #freeOfPartiesSessions(
+  async #holdTheLessons(
     tx: Transaction,
     enrollment: OfferEnrollment,
-    fresh: readonly SlotRow[],
+    { placed, fresh, short }: Readonly<Record<'placed' | 'fresh' | 'short', readonly SlotRow[]>>,
     run: Pick<ProgrammeOfferInput, 'durationMinutes' | 'sessionCount'> & {
-      readonly weeklyTimes: number;
-      readonly from: readonly Date[];
+      readonly from: readonly [Date, ...Date[]];
     },
     ids: OfferIds,
   ): Promise<void> {
-    const perTime = Math.ceil(run.sessionCount / run.weeklyTimes);
+    const { durationMinutes } = run;
+    const perTime = Math.ceil(run.sessionCount / placed.length);
     const leadHours = await this.#dependencies.settings.read(
       FIRST_SESSION_LEAD_SETTING,
       firstSessionLeadHours,
     );
-    const runs = fresh
+    const runs = placed
+      .filter((slot) => fresh.includes(slot) || short.includes(slot))
       .toSorted((one, other) => (one.id < other.id ? -1 : 1))
       .map((slot) => ({
         slot,
-        sessions: run.from.flatMap((instant): readonly Occurrence[] =>
-          packageSessionsOn(
-            { ...slot, durationMinutes: run.durationMinutes },
-            // `availability_slots.day_of_week` is 0 to 6 by its check (ERD §15 rule 37).
-            firstOccurrenceAfter(
-              { ...slot, dayOfWeek: slot.dayOfWeek as DayOfWeek },
-              instant,
-              leadHours,
-            ),
-            perTime,
-          ),
+        sessions: run.from.flatMap((instant) =>
+          lessonsFrom(slot, durationMinutes, instant, { leadHours, count: perTime }),
         ),
       }));
     const busy = await this.#store.busyTimesOf(
@@ -1310,17 +1357,40 @@ class ProgrammeOffers {
       windowOfRuns(runs.map(({ sessions }) => sessions)),
       enrollment.id,
     );
-    const overlapping = runs.find(({ sessions }) => overlapsAny(sessions, busy));
-    if (overlapping === undefined) return;
-    this.#dependencies.log.info(
-      { ...ids, slotId: overlapping.slot.id, reason: 'session_overlap' },
-      'A programme offer was refused',
+    const overlapping = runs.find(
+      ({ slot, sessions }) =>
+        fresh.includes(slot) &&
+        overlapsAny(
+          firstMinutesOf(sessions, Math.min(durationMinutes, slot.durationMinutes)),
+          busy,
+        ),
     );
-    throw markRefusalLogged(
-      new DomainError('SLOT_TAKEN', undefined, {
-        details: [{ path: 'slotId', code: overlapping.slot.id }],
-      }),
+    if (overlapping !== undefined) {
+      this.#dependencies.log.info(
+        { ...ids, slotId: overlapping.slot.id, reason: 'session_overlap' },
+        'A programme offer was refused',
+      );
+      throw markRefusalLogged(
+        new DomainError('SLOT_TAKEN', undefined, {
+          details: [{ path: 'slotId', code: overlapping.slot.id }],
+        }),
+      );
+    }
+    if (short.length === 0) return;
+    const week = await this.#store.teacherWeekOf(
+      tx,
+      enrollment.teacherUserId,
+      enrollment.id,
+      this.#occupancyReads(),
     );
+    const stuck = runs.find(
+      ({ slot, sessions }) =>
+        short.includes(slot) &&
+        (blockOf(week, { slot, durationMinutes, own: placed, weeks: sessions, at: run.from[0] }) !==
+          null ||
+          overlapsAny(addedMinutesOf(sessions, slot.durationMinutes), busy)),
+    );
+    if (stuck !== undefined) throw this.#refused(ids, 'time_cannot_stretch', stuck.slot.id);
   }
 
   /**
@@ -1397,11 +1467,19 @@ class ProgrammeOffers {
     );
   }
 
-  /** A refusal, its one line logged (FR-733). */
-  #refused(ids: OfferIds, refusal: ProgrammeOfferRefusal): DomainError {
-    this.#dependencies.log.info({ ...ids, reason: refusal }, 'A programme offer was refused');
+  /** A refusal, its one line logged (FR-733); 006:T048: with the weekly time it names. */
+  #refused(ids: OfferIds, refusal: ProgrammeOfferRefusal, slotId?: string): DomainError {
+    this.#dependencies.log.info(
+      { ...ids, ...(slotId === undefined ? {} : { slotId }), reason: refusal },
+      'A programme offer was refused',
+    );
     return markRefusalLogged(
-      new DomainError('CONFLICT', undefined, { details: [{ path: 'cause', code: refusal }] }),
+      new DomainError('CONFLICT', undefined, {
+        details: [
+          { path: 'cause', code: refusal },
+          ...(slotId === undefined ? [] : [{ path: 'slotId', code: slotId }]),
+        ],
+      }),
     );
   }
 }
@@ -2699,10 +2777,18 @@ export interface ProgrammeReadStore {
     exceptSlotIds: readonly string[],
     release: SlotRelease,
   ): Promise<WeeklyTimesShown>;
+  /** 006:T048: the enrollment's current weekly times, in the student's order. */
+  weeklyTimesOf(tx: Transaction, enrollmentId: string): Promise<WeeklyTimesShown>;
+  /** 006:T048 (FR-799): what each time asked can stretch to (`offer-stretch.service.ts`). */
+  stretchesOf(
+    tx: Transaction,
+    asked: StretchesAsked,
+    reads: { readonly occupancy: OccupancyReads; readonly at: Date; readonly leadHours: number },
+  ): ReturnType<typeof offerStretchesOf>;
 }
 
 /** 006:T040 (§H 45): weekly times as the offer's reads show them. */
-type WeeklyTimesShown = NonNullable<ProgrammeOfferTerms['freeTimes']>;
+type WeeklyTimesShown = ProgrammeWeeklyTime[];
 type OfferSwapsShown = NonNullable<NonNullable<ProgrammeGetOutput['offer']>['swaps']>;
 
 /** 006:T040 (§H 45): a slot as the offer's reads show it, its start `HH:MM`. */
@@ -2778,20 +2864,7 @@ async function freeTimesOf(
 async function offerTermsOf(tx: Transaction, enrollmentId: string): Promise<ProgrammeOfferTerms> {
   const enrollment = await offerEnrollmentOf(tx, enrollmentId);
   if (enrollment === null) throw new Error('programme.get: a programme without its enrollment');
-  const read = await programmeTimesStore.currentSlotIdsOf(tx, enrollmentId);
-  const times: NonNullable<ProgrammeOfferTerms['times']>[number][] = [];
-  // One read at a time on the one transaction, the times being few (seven at most).
-  for (const slotId of read.length === 0 ? [enrollment.slotId] : read) {
-    const slot = await readSlot(tx, slotId);
-    // `enrollments.slot_id` and `enrollment_slots.slot_id` are foreign keys to the slot (ERD).
-    if (slot === null) throw new Error('programme.get: an enrollment without its slot');
-    times.push({
-      slotId: slot.id,
-      dayOfWeek: slot.dayOfWeek,
-      startTimeLocal: slot.startTimeLocal.slice(0, HOURS_MINUTES.length),
-      durationMinutes: slot.durationMinutes,
-    });
-  }
+  const times = await weeklyTimesOf(tx, enrollmentId);
   const [pkg, preferences] = await Promise.all([
     teacherPackageOf(tx, enrollment.teacherUserId, enrollment.packageId),
     programmePreferencesOf(tx, enrollmentId),
@@ -2806,6 +2879,39 @@ async function offerTermsOf(tx: Transaction, enrollmentId: string): Promise<Prog
     times,
     preferences,
   };
+}
+
+/**
+ * 006:T048: the enrollment's current weekly times as the reads show them, in the student's order
+ * (`enrollments.slot_id` alone with no `enrollment_slots` row).
+ */
+async function weeklyTimesOf(tx: Transaction, enrollmentId: string): Promise<WeeklyTimesShown> {
+  const enrollment = await offerEnrollmentOf(tx, enrollmentId);
+  if (enrollment === null) throw new Error('programme.get: a programme without its enrollment');
+  const read = await programmeTimesStore.currentSlotIdsOf(tx, enrollmentId);
+  const times: WeeklyTimesShown = [];
+  // One read at a time on the one transaction, the times being few (seven at most).
+  for (const slotId of read.length === 0 ? [enrollment.slotId] : read) {
+    const slot = await readSlot(tx, slotId);
+    // `enrollments.slot_id` and `enrollment_slots.slot_id` are foreign keys to the slot (ERD).
+    if (slot === null) throw new Error('programme.get: an enrollment without its slot');
+    times.push(weeklyTimeOf(slot));
+  }
+  return times;
+}
+
+/** 006:T048 (FR-799, FR-800): each weekly time with what the offer's length and swaps did to it. */
+function offeredTimesOf(
+  times: WeeklyTimesShown,
+  swaps: OfferSwapsShown,
+  lessonMinutes: number,
+): ProgrammeOfferedTime[] {
+  return times.map((time) => ({
+    ...time,
+    stretchedMinutes:
+      lessonMinutes > time.durationMinutes ? lessonMinutes - time.durationMinutes : null,
+    swappedFrom: swaps.find(({ to }) => to.slotId === time.slotId)?.from ?? null,
+  }));
 }
 
 /** A local time as the contract carries it, `HH:MM` (the column reads `HH:MM:SS`). */
@@ -2834,6 +2940,43 @@ async function withFreeTimes(
     { ...read.occupancy, now: () => read.at },
   );
   return { ...terms, freeTimes };
+}
+
+/**
+ * 006:T048 (FR-799): the offer form's times, the student's and the free ones, each with the longer
+ * lengths it can stretch to; the terms as they are while the switch is off.
+ */
+async function withStretches(
+  tx: Transaction,
+  terms: ProgrammeOfferTerms,
+  read: {
+    readonly view: ProgrammeView;
+    readonly at: Date;
+    readonly store: ProgrammeReadStore;
+    readonly occupancy: OccupancyReads | undefined;
+    readonly stretch: (() => Promise<{ readonly leadHours: number } | null>) | undefined;
+  },
+): Promise<ProgrammeOfferTerms> {
+  const { view, at, store, occupancy } = read;
+  const on = occupancy === undefined ? null : await read.stretch?.();
+  if (occupancy === undefined || on === null || on === undefined) return terms;
+  const { times = [], freeTimes = [] } = terms;
+  const stretches = await store.stretchesOf(
+    tx,
+    {
+      enrollmentId: view.enrollmentId,
+      studentUserId: view.studentUserId,
+      teacherUserId: view.teacherUserId,
+      ownSlotIds: times.map(({ slotId }) => slotId),
+      freeSlotIds: freeTimes.map(({ slotId }) => slotId),
+    },
+    { occupancy, at, leadHours: on.leadHours },
+  );
+  const stretched = (time: ProgrammeWeeklyTime) => ({
+    ...time,
+    stretches: stretches.get(time.slotId) ?? [],
+  });
+  return { ...terms, times: times.map(stretched), freeTimes: freeTimes.map(stretched) };
 }
 
 /**
@@ -2873,6 +3016,9 @@ export const programmeReadStore: ProgrammeReadStore = {
   refundRequestOpen: (tx, enrollmentId) => refundRequestOpenOf(tx, enrollmentId),
   offerSwapsOf: offerSwapsShownOf,
   freeTimesOf,
+  weeklyTimesOf,
+  stretchesOf: (tx, asked, reads) =>
+    offerStretchesOf(tx, asked, reads, stretchReadStoreOver(offerBusyTimesOf)),
   pairNotesOf,
   lastStoodHidden,
 };
@@ -3070,6 +3216,8 @@ export async function readProgramme(
     readonly answerHours: number;
     /** 006:T040 (§H 45): the occupancy's settings the offer form's free times read; none unbound. */
     readonly occupancy?: OccupancyReads;
+    /** 006:T048: the first session's lead while the stretch is on, null while it is off; none unbound. */
+    readonly stretch?: () => Promise<{ readonly leadHours: number } | null>;
     readonly store?: ProgrammeReadStore;
     /**
      * 006:T028 amended (B-FA lane r2): a recitation enrollment's renewal switch, its lock and the late
@@ -3110,10 +3258,20 @@ export async function readProgramme(
     isTeacher &&
     (await offerOpen(tx, view, at, dependencies.offerHours, store, dependencies.answerHours))
       ? {
-          ...(await withFreeTimes(
+          ...(await withStretches(
             tx,
-            withOfferCap(await store.offerTermsOf(tx, enrollmentId), view.track),
-            { teacherUserId: view.teacherUserId, at, store, occupancy: dependencies.occupancy },
+            await withFreeTimes(
+              tx,
+              withOfferCap(await store.offerTermsOf(tx, enrollmentId), view.track),
+              { teacherUserId: view.teacherUserId, at, store, occupancy: dependencies.occupancy },
+            ),
+            {
+              view,
+              at,
+              store,
+              occupancy: dependencies.occupancy,
+              stretch: dependencies.stretch,
+            },
           )),
           // A hidden text is not prefilled, so it is not sent again by habit.
           lastNotes: notes === null || notes.hidden !== null ? null : notes.text,
@@ -3140,7 +3298,19 @@ export async function readProgramme(
     state: view.state,
     offerDueAt: isoOrNull(view.offerDueAt),
     payBy: isoOrNull(view.payByAt),
-    offer: offer === null || swaps.length === 0 ? offer : { ...offer, swaps },
+    offer:
+      offer === null
+        ? null
+        : {
+            ...offer,
+            ...(swaps.length === 0 ? {} : { swaps }),
+            // 006:T048 (FR-799, FR-800): to both parties.
+            times: offeredTimesOf(
+              await store.weeklyTimesOf(tx, enrollmentId),
+              swaps,
+              offer.durationMinutes,
+            ),
+          },
     plan: view.plan,
     monthsPaid: view.monthsPaid,
     monthCount: view.monthCount,
@@ -3320,6 +3490,9 @@ export interface ProgrammeAdminReadStore {
   ): Promise<Pick<FreeProgrammeRow, 'freeReturnedAt' | 'freeReturnReason'> | null>;
   /** 006:T049 (SRS DEC-140): the pair's notes on the programme's track, and every change of them. */
   pairNotesOf(tx: Transaction, pair: NotesPair): Promise<PairNotes | null>;
+  /** 006:T048: the weekly times and the offer's swaps, as `programme.get` reads them. */
+  weeklyTimesOf: ProgrammeReadStore['weeklyTimesOf'];
+  offerSwapsOf: ProgrammeReadStore['offerSwapsOf'];
   notesEditsOf(tx: Transaction, notesId: string): ReturnType<typeof notesEditsOf>;
 }
 
@@ -3336,6 +3509,8 @@ export const programmeAdminReadStore: ProgrammeAdminReadStore = {
   namesOf: displayNamesOf,
   clock: clockTimestamp,
   pairNotesOf,
+  weeklyTimesOf,
+  offerSwapsOf: offerSwapsShownOf,
   notesEditsOf,
 };
 
@@ -3481,6 +3656,7 @@ export function createProgrammeAdminReads(dependencies: {
       // 006:T049 (FR-801): the pair's notes as they stand, with every change, the newest first.
       const notes = await store.pairNotesOf(tx, notesPairOf(view));
       const edits = notes === null ? [] : await store.notesEditsOf(tx, notes.id);
+      const offer = offerOf(view);
       return {
         enrollmentId,
         teacher: nameIn(names, view.teacherUserId),
@@ -3488,7 +3664,18 @@ export function createProgrammeAdminReads(dependencies: {
         state: view.state,
         offerDueAt: isoOrNull(view.offerDueAt),
         payBy: isoOrNull(view.payByAt),
-        offer: offerOf(view),
+        offer:
+          offer === null || view.offer === null
+            ? null
+            : {
+                ...offer,
+                // 006:T048 (FR-799, FR-800): stretched and swapped times, one read at a time.
+                times: offeredTimesOf(
+                  await store.weeklyTimesOf(tx, enrollmentId),
+                  await store.offerSwapsOf(tx, enrollmentId, view.offer.offeredAt),
+                  offer.durationMinutes,
+                ),
+              },
         plan: view.plan,
         monthsPaid: view.monthsPaid,
         monthCount: view.monthCount,
