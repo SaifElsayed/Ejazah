@@ -6,15 +6,19 @@
 // deletion then lands on Welcome with nothing behind it, and a deep link has Welcome below it.
 //
 // R1 T202 (lane G1's Q3; frame «الدخول: النقلة عند الضغط على البريد»): the email sign-in appears in
-// place as the welcome's logo leaves, so it fades in; every other screen keeps the stack's move.
+// place as the welcome's logo leaves, so it fades in; every other screen keeps the stack's move
+// (R4 T214, FR-208: lib/stack-transitions.ts).
 import { Stack } from 'expo-router';
+
+import { useStackTransitions } from '../../lib/stack-transitions';
 
 // The route `WELCOME` in lib/session.ts names; the two must stay the same.
 export const unstable_settings = { anchor: 'welcome' };
 
 export default function Layout() {
+  const transitions = useStackTransitions();
   return (
-    <Stack screenOptions={{ headerShown: false }}>
+    <Stack screenOptions={{ headerShown: false, ...transitions.card }}>
       <Stack.Screen name="email-sign-in" options={{ animation: 'fade' }} />
     </Stack>
   );
