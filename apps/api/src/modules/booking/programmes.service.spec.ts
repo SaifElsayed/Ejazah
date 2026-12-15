@@ -26,6 +26,7 @@ import type { HeldRow } from './holds.repository.js';
 import type { TeacherWeek } from './offer-stretch.service.js';
 import { assessmentOutcomeHeld } from './programme-close.service.js';
 import type {
+  ActiveProgrammeSlot,
   FrozenOffer,
   OfferEnrollment,
   OfferSwap,
@@ -46,6 +47,7 @@ import {
   type ProgrammePayStore,
   type ProgrammeServiceDependencies,
   type ProgrammeServices,
+  type ProgrammeMonth,
   type ProgrammeTimesStore,
   type ProgrammeWindowStore,
   programmeTimesOf,
@@ -221,8 +223,15 @@ const sundayEighteen: SlotRow = {
 };
 
 function timesStoreOf(
-  rows: { enrollmentId: string; slotId: string; timezone: string; lessonMinutes?: number }[],
+  rows: {
+    enrollmentId: string;
+    slotId: string;
+    timezone: string;
+    lessonMinutes?: number;
+    acceptedNext?: ActiveProgrammeSlot['acceptedNext'];
+  }[],
   weeklyTimes: ReadonlyMap<string, readonly string[]> = new Map(),
+  months: ReadonlyMap<string, ProgrammeMonth> = new Map(),
 ) {
   const reads: unknown[][] = [];
   const store: ProgrammeTimesStore = {
@@ -233,7 +242,17 @@ function timesStoreOf(
       // 006:T048: a lesson no longer than its time, unless told.
       return rows
         .filter(({ enrollmentId }) => enrollmentId !== exceptEnrollmentId)
-        .map((row) => ({ lessonMinutes: 30, ...row }));
+        .map((row) => ({
+          lessonMinutes: 30,
+          studentUserId: STUDENT,
+          packageId: PACKAGE,
+          acceptedNext: [],
+          ...row,
+        }));
+    },
+    monthsOf: async (_tx, programmes) => {
+      reads.push(['monthsOf', programmes.map(({ enrollmentId }) => enrollmentId)]);
+      return months;
     },
     readSlot: async (_tx, slotId) => {
       reads.push(['readSlot', slotId]);
@@ -2195,6 +2214,67 @@ describe('a programme’s N weekly times (006:T039 of specs/006-programme; ADR 0
   });
 });
 
+// 006:T042 (the owner's word of 2026-12-15): the next month's accepted times in the one read every
+// other programme of the student goes through. The rows and the renewal are
+// `tests/db-integrity/time-requests-other-programmes.spec.ts`'s.
+describe('a programme’s accepted next-month changes (006:T042 of specs/006-programme)', () => {
+  const window = { from: new Date('2026-11-03T00:00:00Z'), to: new Date('2026-11-20T00:00:00Z') };
+  /** Thursday 12 November, after its lesson. */
+  const endsAt = new Date('2026-11-12T08:00:00Z');
+  const ADD = { proposedSlotId: SUNDAY_SLOT, replacedSlotId: null };
+  const SWAP = { proposedSlotId: SUNDAY_SLOT, replacedSlotId: SLOT };
+  const THURSDAYS = ['2026-11-05', '2026-11-12', '2026-11-19'];
+  const SUNDAYS = ['2026-11-08', '2026-11-15'];
+
+  async function daysOf(
+    acceptedNext: ActiveProgrammeSlot['acceptedNext'],
+    month: ProgrammeMonth | undefined,
+    current: readonly string[] = [SLOT],
+  ) {
+    const { store, reads } = timesStoreOf(
+      [{ enrollmentId: ENROLLMENT, slotId: SLOT, timezone: CAIRO, acceptedNext }],
+      new Map([[ENROLLMENT, current]]),
+      month === undefined ? new Map() : new Map([[ENROLLMENT, month]]),
+    );
+    const times = await programmeTimesOf(tx, [STUDENT], window, { store });
+    return { days: times.map(({ startsAt }) => startsAt.toISOString().slice(0, 10)), reads };
+  }
+
+  it('an added time holds beside the current one, from its acceptance on', async () => {
+    const { days } = await daysOf([ADD], { endsAt, renewed: false });
+    expect(days).toEqual([...THURSDAYS, ...SUNDAYS].sort());
+  });
+
+  it('a swap’s new time holds from its acceptance, the one it replaces until the month’s end', async () => {
+    const { days } = await daysOf([SWAP], { endsAt, renewed: false });
+    expect(days).toEqual(['2026-11-05', '2026-11-08', '2026-11-12', '2026-11-15']);
+  });
+
+  it('once a renewal has opened the accepted time is the renewal’s, the replaced one still over', async () => {
+    expect((await daysOf([ADD], { endsAt, renewed: true })).days).toEqual(THURSDAYS);
+    expect((await daysOf([SWAP], { endsAt, renewed: true })).days).toEqual([
+      '2026-11-05',
+      '2026-11-12',
+    ]);
+  });
+
+  it('counts a time once, current and accepted, and holds one a later change brings back', async () => {
+    const back = { proposedSlotId: SLOT, replacedSlotId: SUNDAY_SLOT };
+    const { days } = await daysOf([SWAP, back], { endsAt, renewed: false }, [SLOT, SUNDAY_SLOT]);
+    expect(days).toEqual([...THURSDAYS, ...SUNDAYS].sort());
+  });
+
+  it('a month whose end is not known holds both times of a swap', async () => {
+    expect((await daysOf([SWAP], undefined)).days).toEqual([...THURSDAYS, ...SUNDAYS].sort());
+  });
+
+  it('reads no month where no change was accepted', async () => {
+    const { reads } = await daysOf([], undefined);
+    expect(reads.map(([name]) => name)).not.toContain('monthsOf');
+    expect((await daysOf([ADD], undefined)).reads).toContainEqual(['monthsOf', [ENROLLMENT]]);
+  });
+});
+
 // 006:T048 (R4; SRS DEC-139, FR-BOOK-14's note; FR-799, FR-800): the offer stretches a held weekly time
 // over the minutes after it. The check itself is `offer-stretch.service.spec.ts`'s, and the races are
 // `tests/db-integrity/offer-stretch.spec.ts`'s; here what the offer does with its answers. The time is
@@ -2331,8 +2411,17 @@ describe('programmeTimesOf at a stretched lesson’s length (006:T048)', () => {
       {
         store: {
           activeProgrammeSlotsOf: async () => [
-            { enrollmentId: ENROLLMENT, slotId: SLOT, timezone: CAIRO, lessonMinutes: 60 },
+            {
+              enrollmentId: ENROLLMENT,
+              slotId: SLOT,
+              timezone: CAIRO,
+              lessonMinutes: 60,
+              studentUserId: STUDENT,
+              packageId: PACKAGE,
+              acceptedNext: [],
+            },
           ],
+          monthsOf: async () => new Map(),
           currentSlotIdsOf: async () => [SLOT],
           readSlot: async () => ({
             id: SLOT,

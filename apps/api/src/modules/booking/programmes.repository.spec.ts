@@ -22,6 +22,8 @@ import {
 const STUDENT = '0199d0a0-0000-7000-8000-0000000006d2';
 const ENROLLMENT = '0199d0a0-0000-7000-8000-0000000006e1';
 const SLOT = '0199d0a0-0000-7000-8000-0000000006f1';
+const NEXT_SLOT = '0199d0a0-0000-7000-8000-0000000006f2';
+const OTHER_SLOT = '0199d0a0-0000-7000-8000-0000000006f3';
 const REQUEST = '0199d0a0-0000-7000-8000-0000000006a1';
 
 function clientOf(
@@ -67,12 +69,30 @@ describe('a student’s active programmes (U-1)', () => {
           slotId: SLOT,
           snapshotSlotTimezone: 'Africa/Cairo',
           snapshotDurationMinutes: 60,
+          studentUserId: STUDENT,
+          packageId: PACKAGE,
+          timeRequests: [
+            { proposedSlotId: NEXT_SLOT, replacedEnrollmentSlot: null },
+            { proposedSlotId: OTHER_SLOT, replacedEnrollmentSlot: { slotId: SLOT } },
+          ],
         },
       },
     ]);
     // 006:T048 (rule d): with the lesson's length, longer than a time its offer stretched.
     await expect(activeProgrammeSlotsOf(client, [STUDENT])).resolves.toStrictEqual([
-      { enrollmentId: ENROLLMENT, slotId: SLOT, timezone: 'Africa/Cairo', lessonMinutes: 60 },
+      {
+        enrollmentId: ENROLLMENT,
+        slotId: SLOT,
+        timezone: 'Africa/Cairo',
+        lessonMinutes: 60,
+        studentUserId: STUDENT,
+        packageId: PACKAGE,
+        // 006:T042 (the owner's word of 2026-12-15): its accepted next-month changes.
+        acceptedNext: [
+          { proposedSlotId: NEXT_SLOT, replacedSlotId: null },
+          { proposedSlotId: OTHER_SLOT, replacedSlotId: SLOT },
+        ],
+      },
     ]);
     expect(calls).toEqual([
       [
@@ -91,7 +111,25 @@ describe('a student’s active programmes (U-1)', () => {
           select: {
             enrollmentId: true,
             enrollment: {
-              select: { slotId: true, snapshotSlotTimezone: true, snapshotDurationMinutes: true },
+              select: {
+                slotId: true,
+                snapshotSlotTimezone: true,
+                snapshotDurationMinutes: true,
+                studentUserId: true,
+                packageId: true,
+                timeRequests: {
+                  where: {
+                    kind: { in: ['next_add', 'next_swap'] },
+                    state: 'accepted',
+                    undoneAt: null,
+                  },
+                  orderBy: [{ closedAt: 'asc' }, { id: 'asc' }],
+                  select: {
+                    proposedSlotId: true,
+                    replacedEnrollmentSlot: { select: { slotId: true } },
+                  },
+                },
+              },
             },
           },
         },

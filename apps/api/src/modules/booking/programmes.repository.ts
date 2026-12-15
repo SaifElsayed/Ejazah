@@ -18,6 +18,13 @@ type Client = Pick<Transaction, 'programme'>;
 /** `programme_state` while a programme holds its weekly time (DEC-94, FR-701). */
 export const ACTIVE_PROGRAMME_STATES = ['awaiting_offer', 'offered', 'active', 'paused'] as const;
 
+/** An accepted next-month change of a programme: the time it brings, and the one a swap replaces. */
+export interface AcceptedNextTime {
+  readonly proposedSlotId: string;
+  /** Null on an added time. */
+  readonly replacedSlotId: string | null;
+}
+
 /** An active programme's weekly time: its enrollment, its slot and the zone its sessions are in. */
 export interface ActiveProgrammeSlot {
   readonly enrollmentId: string;
@@ -26,13 +33,21 @@ export interface ActiveProgrammeSlot {
   readonly timezone: string;
   /** 006:T048: the enrollment's lesson, longer than a weekly time its offer stretched. */
   readonly lessonMinutes: number;
+  readonly studentUserId: string;
+  readonly packageId: string;
+  /**
+   * 006:T042 (the owner's word of 2026-12-15): its accepted next-month changes, an undone one left
+   * out; `programmes.service.ts`' `programmeTimesOf` says from when and until when each time holds.
+   */
+  readonly acceptedNext: readonly AcceptedNextTime[];
 }
 
 /**
  * The active programmes of `studentUserIds`, `exceptEnrollmentId`'s left out, by enrollment id; none
  * for an empty list. 006:T047 (the owner's answer 10 of 2026-12-15): nor an ended month's whose
  * weekly time was given back (`slot_released_at`), its make-ups still to come: its student books
- * that time again as any other does; its make-ups are read as sessions.
+ * that time again as any other does; its make-ups are read as sessions. 006:T042: with each one's
+ * accepted next-month changes, over `enrollment_time_requests_enrollment_id_idx`.
  */
 export async function activeProgrammeSlotsOf(
   tx: Client,
@@ -54,7 +69,22 @@ export async function activeProgrammeSlotsOf(
     select: {
       enrollmentId: true,
       enrollment: {
-        select: { slotId: true, snapshotSlotTimezone: true, snapshotDurationMinutes: true },
+        select: {
+          slotId: true,
+          snapshotSlotTimezone: true,
+          snapshotDurationMinutes: true,
+          studentUserId: true,
+          packageId: true,
+          timeRequests: {
+            // Finding 3 (a1) (ERD §15 rule 105): an undone change holds nothing.
+            where: { kind: { in: ['next_add', 'next_swap'] }, state: 'accepted', undoneAt: null },
+            orderBy: [{ closedAt: 'asc' }, { id: 'asc' }],
+            select: {
+              proposedSlotId: true,
+              replacedEnrollmentSlot: { select: { slotId: true } },
+            },
+          },
+        },
       },
     },
   });
@@ -63,6 +93,12 @@ export async function activeProgrammeSlotsOf(
     slotId: enrollment.slotId,
     timezone: enrollment.snapshotSlotTimezone,
     lessonMinutes: enrollment.snapshotDurationMinutes,
+    studentUserId: enrollment.studentUserId,
+    packageId: enrollment.packageId,
+    acceptedNext: enrollment.timeRequests.map(({ proposedSlotId, replacedEnrollmentSlot }) => ({
+      proposedSlotId,
+      replacedSlotId: replacedEnrollmentSlot?.slotId ?? null,
+    })),
   }));
 }
 
