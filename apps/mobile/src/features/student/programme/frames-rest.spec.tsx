@@ -218,12 +218,19 @@ describe('«برنامج الإجازة: تغيير البطاقة» (ccard)', (
       name: by(direction, 'المتابعة إلى الدفع', 'Continue to payment'),
     });
 
-  it('no consent on the page; the sheet says what the new card pays and replaces, the consent unticked, «المتابعة» off until it is ticked', async () => {
+  // 006:T051 (rule d): the consent is its two ticks, word for word in `auto-renew-consent.spec.tsx`.
+  const bothTicks = async () => {
+    await waitFor(() => expect(screen.queryAllByRole('checkbox')).toHaveLength(2));
+    return screen.getAllByRole('checkbox');
+  };
+
+  it('no consent on the page; the sheet says what the new card pays and replaces, the two ticks unticked, «المتابعة» off until both are ticked', async () => {
     running();
     await inBothDirections(panel('active', 1), async (_rendered, direction) => {
       expect(await screen.findByText(by(direction, 'ادفع الآن', 'Pay now'))).toBeTruthy();
       expect(screen.queryAllByRole('checkbox')).toEqual([]);
       await change(direction);
+      const ticks = await bothTicks();
       inOrder([
         by(
           direction,
@@ -232,16 +239,16 @@ describe('«برنامج الإجازة: تغيير البطاقة» (ccard)', (
         ),
         by(
           direction,
-          'أوافق على حفظ بطاقتي لدفع الأشهر التالية تلقائيًا، ويمكنني إيقاف التجديد التلقائي في أي وقت.',
-          'I agree to my card being saved to pay the next months automatically; I can turn automatic renewal off at any time.',
+          'أوافق على خصم 950 جنيه تلقائيًا كل 4 أسابيع من البطاقة التي ستدفع بها الآن. يمكنني إيقاف التجديد التلقائي في أي وقت قبل موعد الخصم بزر «إيقاف» في كارت الاشتراك، فلا يُخصم الشهر التالي وتُحذف البطاقة المحفوظة. للمساعدة: support@ijazahapp.com',
+          'I agree to 950 Egyptian pounds being charged automatically every 4 weeks to the card I pay with now. I can turn automatic renewal off at any time before the charge is due, with “Turn automatic renewal off” on the subscription card; the next month is then not charged and the saved card is deleted. For help: support@ijazahapp.com',
         ),
         by(direction, 'المتابعة إلى الدفع', 'Continue to payment'),
       ]);
-      expect(screen.getByRole('checkbox').props.accessibilityState).toMatchObject({
-        checked: false,
-      });
-      expect(proceed(direction).props.accessibilityState).toMatchObject({ disabled: true });
-      await fireEvent.press(screen.getByRole('checkbox'));
+      for (const tick of ticks) {
+        expect(tick.props.accessibilityState).toMatchObject({ checked: false });
+        expect(proceed(direction).props.accessibilityState).toMatchObject({ disabled: true });
+        await fireEvent.press(tick);
+      }
       expect(proceed(direction).props.accessibilityState).toMatchObject({ disabled: false });
     });
     expect(mockApi.api.programme.renew.mutate).not.toHaveBeenCalled();
@@ -251,12 +258,16 @@ describe('«برنامج الإجازة: تغيير البطاقة» (ccard)', (
     running();
     await renderIn('rtl', panel('active', 1)());
     await change('rtl');
-    await fireEvent.press(screen.getByRole('checkbox'));
+    for (const tick of await bothTicks()) await fireEvent.press(tick);
     await fireEvent.press(proceed('rtl'));
     await waitFor(() => expect(mockOpenAuth).toHaveBeenCalledTimes(1));
     expect(mockApi.api.programme.renew.mutate).toHaveBeenCalledWith({
       enrollmentId: ENROLLMENT_ID,
       saveCard: true,
+      consents: {
+        autoRenew: { textVersion: '2026-12-13', amount_piasters: 95_000 },
+        terms: { termsVersion: '2026-10' },
+      },
       idempotencyKey: 'frames-rest-key',
     });
     expect(screen.queryByText('المتابعة إلى الدفع')).toBeNull();

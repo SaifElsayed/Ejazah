@@ -6,7 +6,7 @@
 // three causes stay covered in `apps/api/src/modules/payments/payments-admin.contract.spec.ts`.
 import { describe, expect, it } from 'vitest';
 
-import { paymentEnrollment, paymentsCaseAmountOutput } from './payments.js';
+import { paymentEnrollment, paymentsCaseAmountOutput, paymentsGetOutput } from './payments.js';
 
 // The task's example: 8 sessions of 1,000 EGP (125 each), 3 delivered, 1 missed by the student,
 // 1 by the teacher, 3 cancelled by the close, a 70 % share: owed 125 EGP, the decision 375 EGP,
@@ -90,5 +90,30 @@ describe('payments.get: a programme’s enrollment summary (006, Q-4 (a))', () =
       holds: [],
     };
     expect(paymentEnrollment.parse(enrollment)).toEqual(enrollment);
+  });
+});
+
+// 006:T051 (Batch R4; SRS DEC-145): the consent in two ticks on the order's page, optional and
+// additive (R-API-9): the first with its text's version where one was kept, the second absent on an
+// order paid with the one consent of before. No card detail crosses.
+describe('payments.get: the automatic renewal’s consent (006:T051)', () => {
+  const { consent } = paymentsGetOutput.shape;
+  const given = {
+    paymentId: '0199d0a0-0000-7000-8000-0000000000c1',
+    gatewayOrderId: 'paymob_1',
+    autoRenew: { textVersion: '2026-12-13', at: '2026-12-15T10:00:00.000Z' },
+    terms: { textVersion: '2026-12', at: '2026-12-15T10:00:00.000Z' },
+  };
+
+  it('keeps both ticks and the order they were given on, dropping anything else', () => {
+    expect(consent.parse({ ...given, last4: '4242' })).toEqual(given);
+    expect(consent.parse(undefined)).toBeUndefined();
+  });
+
+  it('admits the one consent of before: its instant alone', () => {
+    const { paymentId, gatewayOrderId } = given;
+    const old = { paymentId, gatewayOrderId, autoRenew: { at: given.autoRenew.at } };
+    expect(consent.parse(old)).toEqual(old);
+    expect(consent.safeParse({ paymentId, gatewayOrderId }).success).toBe(false);
   });
 });

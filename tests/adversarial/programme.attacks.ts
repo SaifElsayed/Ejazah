@@ -65,6 +65,7 @@ import {
   toErrorShape,
 } from '../../apps/api/src/surfaces/procedures.js';
 import { unusedAdminServices } from '../../apps/api/src/surfaces/services.fixtures.js';
+import { AUTO_RENEW_CONSENT_VERSION } from '../../packages/contracts/src/index.js';
 import { expectUnauthenticated, neighbourOf, tamperedTokens } from './discovery.attacks.js';
 import {
   discoverySurface,
@@ -503,7 +504,9 @@ const setRenewalAttacks: ProcedureAttacks = {
 //
 //   directCall            the student pays the own programme (answered); the same student on the
 //                         other gender's programme, and another student of the same gender on this
-//                         one, NOT_FOUND; the programme's own teacher FORBIDDEN.
+//                         one, NOT_FOUND, with both ticks and the card saved too (006:T051: the
+//                         ticks are read first, and say nothing of the enrollment); the
+//                         programme's own teacher FORBIDDEN.
 //   forgedId              the other gender's enrollment, the parties' user ids and another student's
 //                         programme, sent as the enrollment.
 //   guessedId             random ids and the own enrollment's neighbour, upper-cased too.
@@ -525,6 +528,15 @@ function pay(party: SessionParty, enrollmentId: string, extra: object = {}) {
     } as PayInput),
   );
 }
+
+/** 006:T051: a payment that saves the card, both ticks at the world's `terms_version`. */
+const WITH_CARD = {
+  saveCard: true,
+  consents: {
+    autoRenew: { textVersion: AUTO_RENEW_CONSENT_VERSION, amount_piasters: 95_000 },
+    terms: { termsVersion: '2026-10' },
+  },
+};
 
 /** The payment on `enrollmentId` answers exactly as one on an enrollment that never existed. */
 function expectPayHidden(party: SessionParty, enrollmentId: string, extra: object = {}) {
@@ -560,6 +572,8 @@ const payAttacks: ProcedureAttacks = {
       const { own, theirs, neighbour } = await offeredWorldFor(direction);
       await expectPayHidden(own.student, theirs.enrollmentId);
       await expectPayHidden(neighbour.student, own.enrollmentId);
+      await expectPayHidden(own.student, theirs.enrollmentId, WITH_CARD);
+      await expectPayHidden(neighbour.student, own.enrollmentId, WITH_CARD);
       const refusal: unknown = await pay(own.teacher, own.enrollmentId).catch(
         (error: unknown) => error,
       );

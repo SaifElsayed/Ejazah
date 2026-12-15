@@ -102,6 +102,9 @@ const settings: SettingsReader = {
         assessment_duration_minutes: 30,
         // 006:T016: the early-renewal days, the seed's.
         programme_renew_early_days: 3,
+        // 006:T051: the Terms' version the second tick is checked against, and its notice days.
+        terms_version: '2026-12',
+        terms_notice_days: 14,
       }[key],
     ),
 };
@@ -199,6 +202,12 @@ const holdRow: HeldRow = {
   expiresAt: HOLD_EXPIRES,
 };
 
+/** 006:T051 (SRS DEC-145): both ticks, the first with the amount read: month 1's 950 EGP. */
+const consentsOf = (amount_piasters = 95_000, termsVersion = '2026-12') => ({
+  autoRenew: { textVersion: '2026-12-13', amount_piasters },
+  terms: { termsVersion },
+});
+
 interface World {
   /** What each placement attempt does, in turn; the last repeats. */
   readonly placements?: readonly (CheckoutHold | Error)[];
@@ -257,6 +266,10 @@ interface World {
   readonly renew?: Partial<ProgrammeRenewTarget>;
   /** 006:T016: the renewal check's refusal, before the gateway (`first`) or under the record's locks. */
   readonly renewRefusal?: { readonly at: 'first' | 'record'; readonly error: Error };
+  /** 006:T051: `terms_version` as stored now, when not the default's; a case may raise it between calls. */
+  termsVersion?: string;
+  /** 006:T051: when `terms_version` last changed (002:T205's day is this plus the notice days). */
+  readonly termsChangedAt?: Date;
 }
 
 function setUp(world: World = {}) {
@@ -505,8 +518,13 @@ function setUp(world: World = {}) {
         if (key === 'programme_enabled' && world.programmeEnabled !== undefined) {
           return Promise.resolve(schema.parse(world.programmeEnabled));
         }
+        if (key === 'terms_version') log.push(['terms read']);
+        if (key === 'terms_version' && world.termsVersion !== undefined) {
+          return Promise.resolve(schema.parse(world.termsVersion));
+        }
         return settings.read(key, schema);
       },
+      changedAt: async () => world.termsChangedAt ?? new Date('2026-01-01T00:00:00Z'),
     },
     idempotency: idempotency.service,
     payment,
@@ -1245,6 +1263,8 @@ describe('programme.pay: the first payment of the rest, in full or a month (006:
     enrollmentId: ENROLLMENT,
     plan,
     saveCard,
+    // 006:T051 (rule d): the card is saved with both ticks.
+    ...(saveCard ? { consents: consentsOf() } : {}),
     idempotencyKey: KEY,
   });
   const lines: [object, string][] = [];
@@ -1591,7 +1611,13 @@ describe('programme.pay refuses payee_unverified before the gateway (006:T016; F
 });
 
 describe('programme.renew: the next month by hand (006:T016; FR-713a, FR-715, FR-716, FR-720)', () => {
-  const renew = (saveCard = false) => ({ enrollmentId: ENROLLMENT, saveCard, idempotencyKey: KEY });
+  const renew = (saveCard = false) => ({
+    enrollmentId: ENROLLMENT,
+    saveCard,
+    // 006:T051 (rule d): the card is saved with both ticks.
+    ...(saveCard ? { consents: consentsOf() } : {}),
+    idempotencyKey: KEY,
+  });
   const lines: [object, string][] = [];
   const log = { info: (fields: object, message: string) => void lines.push([fields, message]) };
 
@@ -1777,6 +1803,273 @@ describe('programme.renew: the next month by hand (006:T016; FR-713a, FR-715, FR
     });
     expect(steps.filter(([kind]) => kind === 'gateway create').length).toBe(created);
     expect(steps).toContainEqual(['key read', 'programme.renew']);
+  });
+});
+
+// 006:T051 (Batch R4; SRS DEC-145; FR-713 as amended): the card is saved only with both ticks, each
+// kept on the order with its text's version and its instant. A refusal comes before any order row and
+// before the gateway, one line of ids and the cause; for a missing or outdated tick, also before any
+// transaction, so before any lock. The amount of the first tick is compared with what the order
+// charges, which booking's check must read first: after that read's transaction, before the gateway.
+describe('the automatic renewal’s consent in two ticks (006:T051; SRS DEC-145, FR-713)', () => {
+  const lines: [object, string][] = [];
+  const log = { info: (fields: object, message: string) => void lines.push([fields, message]) };
+  type Consents = Partial<ReturnType<typeof consentsOf>>;
+  type Sent = {
+    plan?: 'in_full' | 'monthly';
+    saveCard?: boolean;
+    consents?: Consents;
+    key?: string;
+  };
+  const both = consentsOf();
+
+  /** The two payments a card may be saved with, sent the same way. */
+  const PAYMENTS = [
+    {
+      name: 'programme.pay',
+      message: 'A programme payment was refused',
+      check: 'programme check',
+      send: (
+        service: CheckoutService,
+        { plan = 'monthly', saveCard = true, consents, key = KEY }: Sent,
+      ) =>
+        service.programmePay(
+          student,
+          {
+            enrollmentId: ENROLLMENT,
+            plan,
+            saveCard,
+            ...(consents === undefined ? {} : { consents }),
+            idempotencyKey: key,
+          },
+          log,
+        ),
+    },
+    {
+      name: 'programme.renew',
+      message: 'A programme renewal was refused',
+      check: 'renew check',
+      send: (service: CheckoutService, { saveCard = true, consents, key = KEY }: Sent) =>
+        service.programmeRenew(
+          student,
+          {
+            enrollmentId: ENROLLMENT,
+            saveCard,
+            ...(consents === undefined ? {} : { consents }),
+            idempotencyKey: key,
+          },
+          log,
+        ),
+    },
+  ] as const;
+
+  describe.each(PAYMENTS)('$name', ({ send, message, check }) => {
+    /** Refused `cause`, nothing written, no gateway call, one line of ids and the cause. */
+    async function expectRefused(
+      world: ReturnType<typeof setUp>,
+      sent: Sent,
+      cause: string,
+    ): Promise<void> {
+      lines.length = 0;
+      expect(await refusal(send(world.service, sent))).toEqual(
+        new DomainError('CONFLICT', undefined, { details: [{ path: 'cause', code: cause }] }),
+      );
+      expect(world.log.some(([kind]) => kind === 'gateway create')).toBe(false);
+      expect(world.inserted).toEqual([]);
+      expect(lines).toEqual([
+        [{ studentUserId: STUDENT, enrollmentId: ENROLLMENT, reason: cause }, message],
+      ]);
+    }
+
+    it('keeps both ticks on the order, each with its text’s version and the request’s instant, and asks the gateway to save the card', async () => {
+      const { service, inserted, saveCards } = setUp();
+      await send(service, { consents: both });
+      expect(inserted).toEqual([
+        expect.objectContaining({
+          kind: 'instalment',
+          gross_piasters: 95_000,
+          cardConsentAt: NOW,
+          cardConsentVersion: '2026-12-13',
+          termsConsentAt: NOW,
+          termsConsentVersion: '2026-12',
+        }),
+      ]);
+      expect(saveCards).toEqual([true]);
+    });
+
+    it.each<[string, Consents | undefined]>([
+      ['no tick: an older build that sends only saveCard', undefined],
+      ['an empty consent', {}],
+      ['the first tick alone', { autoRenew: both.autoRenew }],
+      ['the second tick alone', { terms: both.terms }],
+    ])('saving the card with %s is refused, before any transaction', async (_words, consents) => {
+      const world = setUp();
+      await expectRefused(world, consents === undefined ? {} : { consents }, 'consent_required');
+      expect(world.log.some(([kind]) => kind === check)).toBe(false);
+    });
+
+    it('one tick with saveCard: false is refused too', async () => {
+      await expectRefused(
+        setUp(),
+        { saveCard: false, consents: { terms: both.terms } },
+        'consent_required',
+      );
+    });
+
+    it('both ticks with saveCard: false are refused: a consent is never kept, nor dropped in silence', async () => {
+      const world = setUp();
+      await expectRefused(world, { saveCard: false, consents: both }, 'consent_not_asked');
+      expect(world.log.some(([kind]) => kind === check)).toBe(false);
+    });
+
+    it('no tick and saveCard: false pays the month by hand: no consent, no card asked for (FR-713)', async () => {
+      const { service, inserted, saveCards, log: steps } = setUp();
+      await send(service, { saveCard: false });
+      expect(inserted).toHaveLength(1);
+      for (const column of [
+        'cardConsentAt',
+        'cardConsentVersion',
+        'termsConsentAt',
+        'termsConsentVersion',
+      ]) {
+        expect(inserted[0]).not.toHaveProperty(column);
+      }
+      expect(saveCards).toEqual([undefined]);
+      expect(steps.some(([kind]) => kind === 'terms read')).toBe(false);
+    });
+
+    it('a text whose version was never published is refused', async () => {
+      const world = setUp();
+      await expectRefused(
+        world,
+        { consents: { ...both, autoRenew: { ...both.autoRenew, textVersion: '2026-01-01' } } },
+        'consent_outdated',
+      );
+      expect(world.log.some(([kind]) => kind === check)).toBe(false);
+    });
+
+    // 002:T205: the version a person accepts is `terms_version` from its raise on (the page serves
+    // that text), and its effective day, the change plus 14 days, changes nothing here. NOW is
+    // 2026-11-03: raised on 10-27 it takes effect on 11-10; raised on 10-15, it did on 10-29.
+    it.each([
+      ['before', new Date('2026-10-27T08:00:00Z')],
+      ['after', new Date('2026-10-15T08:00:00Z')],
+    ])(
+      '%s the raised Terms take effect, the raised version is the one kept and the one before it is refused',
+      async (_side, termsChangedAt) => {
+        const raised = { termsVersion: '2027-01', termsChangedAt };
+        await expectRefused(setUp(raised), { consents: both }, 'consent_outdated');
+        const world = setUp(raised);
+        await send(world.service, { consents: consentsOf(95_000, '2027-01') });
+        expect(world.inserted[0]).toMatchObject({ termsConsentVersion: '2027-01' });
+      },
+    );
+
+    it.each([
+      ['one piaster less', 94_999],
+      ['one piaster more', 95_001],
+    ])(
+      'an amount read that is %s than the order charges is refused, before the gateway',
+      async (_words, amount) => {
+        await expectRefused(setUp(), { consents: consentsOf(amount) }, 'consent_outdated');
+      },
+    );
+
+    it('the same key answers the first call’s order again, though the Terms were raised in between', async () => {
+      const world: World = {};
+      const { service, inserted, log: steps } = setUp(world);
+      await send(service, { consents: both });
+      world.termsVersion = '2027-01';
+      await expect(send(service, { consents: both })).resolves.toEqual({
+        checkoutUrl: `https://pay.example/again/${CHECKOUT_URL_COLUMN}/${PAYMENT}`,
+      });
+      expect(inserted).toHaveLength(1);
+      expect(steps.filter(([kind]) => kind === 'gateway create')).toHaveLength(1);
+      await expect(send(service, { consents: both, key: 'a-new-key' })).rejects.toMatchObject({
+        details: [{ path: 'cause', code: 'consent_outdated' }],
+      });
+    });
+
+    it('keys the ticks with the payment, and a payment by hand as before', async () => {
+      const ticked = setUp();
+      await send(ticked.service, { consents: both });
+      expect(ticked.idempotency.keyed[0]).toMatchObject({
+        saveCard: 1,
+        consentText: '2026-12-13',
+        consentAmount_piasters: 95_000,
+        consentTerms: '2026-12',
+      });
+      const byHand = setUp();
+      await send(byHand.service, { saveCard: false });
+      expect(byHand.idempotency.keyed[0]).toMatchObject({ saveCard: 0 });
+      expect(Object.keys(byHand.idempotency.keyed[0] as object)).not.toContain('consentText');
+    });
+
+    it('a refusal’s line and an order’s log hold no card number or token', async () => {
+      lines.length = 0;
+      const world = setUp();
+      const pan = { pan: '4111111111111111', token: 'tok_secret' };
+      const sent = { autoRenew: { ...both.autoRenew, ...pan } } as Consents;
+      await refusal(send(world.service, { consents: sent }));
+      await send(world.service, { consents: { ...both, ...sent } });
+      const said = JSON.stringify([lines, world.inserted, world.idempotency.keyed]);
+      expect(lines).toHaveLength(1);
+      expect(said).not.toContain(pan.pan);
+      expect(said).not.toContain(pan.token);
+    });
+  });
+
+  it('in full there is no later month to charge: saving the card is refused, with both ticks or none', async () => {
+    const [pay] = PAYMENTS;
+    for (const consents of [consentsOf(950_000), undefined]) {
+      lines.length = 0;
+      const world = setUp();
+      const sent: Sent = { plan: 'in_full', ...(consents === undefined ? {} : { consents }) };
+      await expect(pay.send(world.service, sent)).rejects.toMatchObject({
+        code: 'CONFLICT',
+        details: [{ path: 'cause', code: 'consent_not_asked' }],
+      });
+      expect(world.inserted).toEqual([]);
+      expect(world.log.some(([kind]) => kind === 'gateway create')).toBe(false);
+      expect(lines.map(([fields]) => fields)).toEqual([
+        { studentUserId: STUDENT, enrollmentId: ENROLLMENT, reason: 'consent_not_asked' },
+      ]);
+    }
+  });
+
+  // The worked case, 9,500 EGP over 40 sessions: one weekly time, ten months of 950; three, 2,850 and
+  // a last month of 950. The amount agreed to is month 1's; every later month but the last repeats it.
+  it('the amount agreed to is what each later month charges, the last month its remainder (10,000 − 500 over 40 sessions)', async () => {
+    const [pay, renew] = PAYMENTS;
+    for (const [weeklyTimes, month1, later] of [
+      [1, 95_000, Array<number>(9).fill(95_000)],
+      [3, 285_000, [285_000, 285_000, 95_000]],
+    ] as const) {
+      const first = setUp({ programme: { weeklyTimes } });
+      await pay.send(first.service, { consents: consentsOf(month1) });
+      expect(first.inserted[0]).toMatchObject({ gross_piasters: month1 });
+      const charged: number[] = [];
+      for (let instalmentMonth = 2; charged.length < later.length; instalmentMonth += 1) {
+        const month = setUp({ renew: { weeklyTimes, instalmentMonth } });
+        await renew.send(month.service, { saveCard: false });
+        charged.push(Number(month.inserted[0]?.gross_piasters));
+      }
+      expect(charged).toEqual(later);
+      expect(month1 + charged.reduce((sum, amount) => sum + amount, 0)).toBe(950_000);
+    }
+  });
+
+  it('«change card» on the last month agrees to that month’s own amount: 476.00 of 10,000 over 42 sessions', async () => {
+    const [, renew] = PAYMENTS;
+    const last = {
+      renew: { instalmentMonth: 11, offerSessionCount: 42, total_piasters: piasters(1_050_000) },
+    };
+    const world = setUp(last);
+    await renew.send(world.service, { consents: consentsOf(47_600) });
+    expect(world.inserted[0]).toMatchObject({ gross_piasters: 47_600, cardConsentAt: NOW });
+    await expect(
+      renew.send(setUp(last).service, { consents: consentsOf(95_240) }),
+    ).rejects.toMatchObject({ details: [{ path: 'cause', code: 'consent_outdated' }] });
   });
 });
 

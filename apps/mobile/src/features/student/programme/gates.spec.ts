@@ -168,24 +168,30 @@ describe('the teacher unavailable (FR-BOOK-19)', () => {
 });
 
 describe('what the payments send (FR-713)', () => {
-  it('the consent saves the card on «monthly» only; in full sends saveCard: false', () => {
-    expect(payInputOf('in_full', true)).toEqual({ plan: 'in_full', saveCard: false });
-    expect(payInputOf('in_full', false)).toEqual({ plan: 'in_full', saveCard: false });
-    expect(payInputOf('monthly', true)).toEqual({ plan: 'monthly', saveCard: true });
-    expect(payInputOf('monthly', false)).toEqual({ plan: 'monthly', saveCard: false });
+  // 006:T051 (rule d): the consent is two ticks, sent beside `saveCard: true` and never without it.
+  const consents = {
+    autoRenew: { textVersion: '2026-12-13', amount_piasters: 95_000 },
+    terms: { termsVersion: '2026-12' },
+  };
+
+  it('both ticks save the card on «monthly» only; in full sends saveCard: false and no consent', () => {
+    expect(payInputOf('in_full', consents)).toEqual({ plan: 'in_full', saveCard: false });
+    expect(payInputOf('in_full', null)).toEqual({ plan: 'in_full', saveCard: false });
+    expect(payInputOf('monthly', consents)).toEqual({ plan: 'monthly', saveCard: true, consents });
+    expect(payInputOf('monthly', null)).toEqual({ plan: 'monthly', saveCard: false });
   });
 
-  it('«change card» saves the new card with the consent ticked; «pay now» and «renew now» do not', () => {
-    expect(renewInputOf('changeCard', true)).toEqual({ saveCard: true });
-    expect(renewInputOf('payNow', true)).toEqual({ saveCard: false });
-    expect(renewInputOf('renewNow', true)).toEqual({ saveCard: false });
-    expect(renewInputOf('payNow', false)).toEqual({ saveCard: false });
-    expect(renewInputOf('renewNow', false)).toEqual({ saveCard: false });
+  it('«change card» saves the new card with both ticks; «pay now» and «renew now» do not', () => {
+    expect(renewInputOf('changeCard', consents)).toEqual({ saveCard: true, consents });
+    expect(renewInputOf('payNow', consents)).toEqual({ saveCard: false });
+    expect(renewInputOf('renewNow', consents)).toEqual({ saveCard: false });
+    expect(renewInputOf('payNow', null)).toEqual({ saveCard: false });
+    expect(renewInputOf('renewNow', null)).toEqual({ saveCard: false });
   });
 
   // PR #161 r1 Follow-up 1 (a): FR-713's consent before the new card is saved.
   it('«change card» with the consent unticked saves no card', () => {
-    expect(renewInputOf('changeCard', false)).toEqual({ saveCard: false });
+    expect(renewInputOf('changeCard', null)).toEqual({ saveCard: false });
   });
 });
 
