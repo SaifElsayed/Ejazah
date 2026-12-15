@@ -6,13 +6,16 @@
 // summary carries neither (T049). 004:T083 (FR-514): one an administrator ended says so under the
 // teacher, followed by its reason (`EndedByAdmin`). 006:T019 (FR-708, SRS DEC-114): a programme's
 // offer awaiting payment says «ادفع قبل {date} {time}» from the server's `payReminderFrom` on.
+// 006:T052 (SRS DEC-146; FR-803): with `onBookAgain`, «احجز مجددًا مع الشيخ» under the details, its
+// own button in the pressable card, as the home's hero has.
 import type { StudentEnrollmentItem } from '@ijazah/contracts';
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
-import { Badge, Card, Stats, Text } from '../../../../design/primitives';
+import { Badge, Button, Card, Stats, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
+import { useMe } from '../../../../lib/account';
 import { usePackageName } from '../../../shared/packages';
 import { useFormatters } from '../../../../lib/formatters';
 import { usePartyName } from '../../../../lib/party';
@@ -94,16 +97,35 @@ export function SessionCounts({ item }: { readonly item: StudentEnrollmentItem }
   );
 }
 
+/** «احجز مجددًا مع الشيخ», or «المعلمة» to a student of hers, by the student's own gender (FR-803). */
+function BookAgain({ onPress }: { readonly onPress: () => void }) {
+  const t = useT();
+  const gender = useMe().data?.gender ?? 'male';
+  return (
+    <Button
+      label={t('student.enrollments.card.bookAgain', { gender })}
+      variant="secondary"
+      size="md"
+      layout="block"
+      icon={{ name: 'refresh-cw', size: 'sm' }}
+      onPress={onPress}
+    />
+  );
+}
+
 export function EnrollmentCard({
   item,
   zone,
   onPress,
+  onBookAgain,
   pendingBadge,
 }: {
   readonly item: StudentEnrollmentItem;
   /** The student's own zone. */
   readonly zone: string;
   readonly onPress: () => void;
+  /** 006:T052: opens the teacher's page; given only where the server says booking again is open. */
+  readonly onBookAgain?: (() => void) | undefined;
   /** The badge of an enrollment awaiting payment (`PendingOrderBadge`). */
   readonly pendingBadge?: ReactNode;
 }) {
@@ -154,6 +176,7 @@ export function EnrollmentCard({
           {t('student.enrollments.card.until', { date: format.date(last.startsAt, zone) })}
         </Text>
       )}
+      {onBookAgain === undefined ? null : <BookAgain onPress={onBookAgain} />}
     </Card>
   );
 }

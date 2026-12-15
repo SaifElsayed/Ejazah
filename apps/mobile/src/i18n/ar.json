@@ -1608,6 +1608,7 @@
         "title": "لا اشتراكات جارية"
       },
       "card": {
+        "bookAgain": "احجز مجددًا مع {gender, select, female {المعلمة} other {الشيخ}}",
         "cancelPending": "طلب إلغاء بانتظار ردّك",
         "compensationPending": "التعويض قيد قرار الإدارة",
         "completedOn": "{teacher} · اكتمل {date}",

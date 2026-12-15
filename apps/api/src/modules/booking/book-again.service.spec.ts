@@ -14,11 +14,14 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
+import type { RequesterGender } from '../../platform/guards/requester-gender.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import type { AssessmentOutcome } from '../sessions/index.js';
 import {
   BOOK_AGAIN_SETTING,
   bookAgainSwitchOn,
+  type BookAgainOpenReads,
+  bookAgainOpenAmong,
   heldAnAssessment,
   heldOnTrackOf,
   IJAZAH_BOOK_AGAIN_SETTING,
@@ -90,8 +93,9 @@ describe('the pair check’s track (006:T046, FR-791, A1)', () => {
       ijazah_track: [],
     };
     const reads = {
-      programmesOf: async (_tx: unknown, _s: string, _t: string, track?: string) =>
-        [...(programmes[track ?? 'any'] ?? [])],
+      programmesOf: async (_tx: unknown, _s: string, _t: string, track?: string) => [
+        ...(programmes[track ?? 'any'] ?? []),
+      ],
       outcome: async () => DELIVERED,
     };
     const held = (track: 'recitation' | 'ijazah_track') =>
@@ -124,5 +128,166 @@ describe('ratesInForce: the rates at the booking (006:T046, FR-791, FR-746)', ()
       halfReleasePercent: null,
     });
     expect(read).not.toContain('ijazah_half_release_percent');
+  });
+});
+
+// 006:T052 (SRS DEC-146; FR-803): the one rule «احجز مجددًا مع الشيخ» is drawn by, for every pair of a
+// page at once.
+describe('bookAgainOpenAmong: which teachers the student may book again (006:T052, FR-803)', () => {
+  const tx = {} as Transaction;
+  const A = 'teacher-a';
+  const B = 'teacher-b';
+  const STUDENT = { userId: 'student', gender: 'female' as RequesterGender };
+  const ON = {
+    book_again_enabled: 1,
+    ijazah_book_again_enabled: 1,
+    recitation_assessment_price_piasters: 20_000,
+    assessment_price_piasters: 30_000,
+    recitation_assessment_duration_minutes: 30,
+    assessment_duration_minutes: 45,
+  };
+
+  /** Two teachers, each with a programme package on both tracks and both assessments held. */
+  function worldOf(over: Partial<Record<keyof typeof ON, number>> = {}) {
+    const { settings, read } = settingsOf({ ...ON, ...over });
+    const asked: string[] = [];
+    const both = (teacherUserId: string) =>
+      (['recitation', 'ijazah_track'] as const).map((track) => ({
+        teacherUserId,
+        track,
+        isProgramme: true,
+        enrollmentId: `${teacherUserId}-${track}`,
+      }));
+    const all = [...both(A), ...both(B)];
+    const reads: BookAgainOpenReads = {
+      visibleTeachers: async (_tx, gender, { purpose, teacherIds }) => {
+        asked.push(`visible ${gender} ${purpose} ${teacherIds.join(',')}`);
+        return teacherIds.map((id) => ({ id }));
+      },
+      packagesOf: async (_tx, teacherIds) => {
+        asked.push(`packages ${teacherIds.join(',')}`);
+        return all.filter(({ teacherUserId }) => teacherIds.includes(teacherUserId));
+      },
+      programmesAmong: async (_tx, studentUserId, teacherIds) => {
+        asked.push(`programmes ${studentUserId} ${teacherIds.join(',')}`);
+        return all.filter(({ teacherUserId }) => teacherIds.includes(teacherUserId));
+      },
+      heldAmong: async (_tx, enrollmentIds) => {
+        asked.push(`held ${enrollmentIds.join(',')}`);
+        return new Set(enrollmentIds);
+      },
+    };
+    const open = async (
+      pairs: readonly (readonly [string, 'recitation' | 'ijazah_track'])[],
+      changed: Partial<BookAgainOpenReads> = {},
+    ) => {
+      const asPairs = pairs.map(([teacherUserId, track]) => ({ teacherUserId, track }));
+      const answer = await bookAgainOpenAmong(tx, STUDENT, asPairs, settings, {
+        ...reads,
+        ...changed,
+      });
+      return asPairs.map((pair) => answer.has(pair));
+    };
+    return { open, asked, read };
+  }
+
+  it('is open with the switch on, the teacher visible, a programme package and an assessment held', async () => {
+    expect(
+      await worldOf().open([
+        [A, 'recitation'],
+        [B, 'ijazah_track'],
+      ]),
+    ).toEqual([true, true]);
+  });
+
+  it('answers a whole page with one read of each kind, every teacher asked once', async () => {
+    const { open, asked } = worldOf();
+    await open([
+      [A, 'recitation'],
+      [B, 'recitation'],
+      [A, 'ijazah_track'],
+      [A, 'recitation'],
+    ]);
+    expect(asked).toEqual([
+      `visible female book ${A},${B}`,
+      `packages ${A},${B}`,
+      `programmes student ${A},${B}`,
+      `held ${A}-recitation,${A}-ijazah_track,${B}-recitation,${B}-ijazah_track`,
+    ]);
+  });
+
+  it('is closed on the track whose switch is off, and reads nothing when every track asked is off', async () => {
+    const off = worldOf({ book_again_enabled: 0 });
+    expect(
+      await off.open([
+        [A, 'recitation'],
+        [A, 'ijazah_track'],
+      ]),
+    ).toEqual([false, true]);
+    const none = worldOf({ book_again_enabled: 0 });
+    expect(await none.open([[A, 'recitation']])).toEqual([false]);
+    expect(none.asked).toEqual([]);
+  });
+
+  it('is closed on a track whose assessment fee is unset (the package is not shown)', async () => {
+    expect(
+      await worldOf({ recitation_assessment_price_piasters: 0 }).open([
+        [A, 'recitation'],
+        [A, 'ijazah_track'],
+      ]),
+    ).toEqual([false, true]);
+  });
+
+  it('is closed for a teacher no longer visible to the student, whose packages and past are not read', async () => {
+    const { open, asked } = worldOf();
+    expect(
+      await open(
+        [
+          [A, 'recitation'],
+          [B, 'recitation'],
+        ],
+        { visibleTeachers: async () => [{ id: B }] },
+      ),
+    ).toEqual([false, true]);
+    expect(asked.join(' ')).not.toContain(A);
+  });
+
+  it('is closed with no active programme package on that track', async () => {
+    const packagesOf = async () => [
+      { teacherUserId: A, track: 'ijazah_track' as const, isProgramme: true },
+      { teacherUserId: A, track: 'recitation' as const, isProgramme: false },
+    ];
+    expect(
+      await worldOf().open(
+        [
+          [A, 'recitation'],
+          [A, 'ijazah_track'],
+        ],
+        { packagesOf },
+      ),
+    ).toEqual([false, true]);
+  });
+
+  it('needs an assessment held: any track’s for recitation, its own for the ijazah track (FR-761, FR-791)', async () => {
+    const onlyHeld = (enrollmentId: string) => ({ heldAmong: async () => new Set([enrollmentId]) });
+    const pairs = [
+      [A, 'recitation'],
+      [A, 'ijazah_track'],
+      [B, 'recitation'],
+    ] as const;
+    expect(await worldOf().open(pairs, onlyHeld(`${A}-ijazah_track`))).toEqual([true, true, false]);
+    expect(await worldOf().open(pairs, onlyHeld(`${A}-recitation`))).toEqual([true, false, false]);
+    expect(await worldOf().open(pairs, { heldAmong: async () => new Set() })).toEqual([
+      false,
+      false,
+      false,
+    ]);
+  });
+
+  it('reads nothing for no pair', async () => {
+    const { open, asked, read } = worldOf();
+    expect(await open([])).toEqual([]);
+    expect(asked).toEqual([]);
+    expect(read).toEqual([]);
   });
 });

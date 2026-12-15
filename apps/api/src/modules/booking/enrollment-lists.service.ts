@@ -89,6 +89,12 @@
 // enrollment included: the track alone does not say). Booking's own `programmes` rows, one statement
 // per read for every enrollment it answers; the reminder's instant is `programme.get`'s rule
 // (`payReminderFromOf`), `programme_pay_reminder_hours` read only when an `offered` one is answered.
+//
+// BOOKING AGAIN (006:T052; SRS DEC-146; FR-803). Each item of the student's ended tab answers
+// `bookAgainOpen`, by the one rule `book-again.service.ts` exports (`bookAgainOpenAmong`), asked once
+// for the page's pairs of a teacher and a track. It is the one answer here the visibility predicate
+// decides, so it needs the session's gender, which only the router hands in; without it the items
+// answer no flag.
 import type {
   EnrollmentIjazahRequest,
   EnrollmentProgramme,
@@ -129,6 +135,7 @@ import { idsWithFoldedNamePrefix } from '../../platform/db/folded-name.js';
 import type { Database, Transaction } from '../../platform/db/prisma.repository.js';
 import { transactionsOver } from '../../platform/db/transaction.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
+import type { RequesterGender } from '../../platform/guards/requester-gender.js';
 import { programmePayReminderHours } from '../../platform/settings/registry.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { packageRiwayasOf, subjectSummariesOf } from '../catalog/index.js';
@@ -177,6 +184,11 @@ import {
   programmesAmong,
   teacherEnrollmentsAmong,
 } from './enrollment-lists.repository.js';
+import {
+  type BookAgainOpen,
+  bookAgainOpenAmong,
+  type BookAgainPair,
+} from './book-again.service.js';
 import {
   monthPaymentDueOf,
   PROGRAMME_PAY_REMINDER_HOURS_SETTING,
@@ -301,7 +313,10 @@ export interface EnrollmentListsStore {
    * 006:T029 (B-FA lane k; Q-p9 (a)): of `enrollmentIds`' sessions, those whose «did not happen»
    * claim was agreed, by `sessions.get`'s own rule (`notHeldAgreedOf`); one read for them all.
    */
-  notHeldAgreedAmong(tx: Transaction, enrollmentIds: readonly string[]): Promise<ReadonlySet<string>>;
+  notHeldAgreedAmong(
+    tx: Transaction,
+    enrollmentIds: readonly string[],
+  ): Promise<ReadonlySet<string>>;
   /** 004:T060: whether the enrollment's complaint of the teacher's absence is open (moderation's). */
   complaintOpenOf(tx: Transaction, enrollmentId: string): Promise<boolean>;
   /** 004:T074: of `enrollmentIds`, each one's compensation cases, newest first (moderation's). */
@@ -747,6 +762,15 @@ function cutPage<T extends { readonly enrollmentId: string }>(
 const ofTeacher = (row: ListedEnrollmentRow) => row.teacherUserId;
 const ofStudent = (row: ListedEnrollmentRow) => row.studentUserId;
 
+/**
+ * 006:T052 (FR-803): the rule «احجز مجددًا مع الشيخ» is drawn by (`bookAgainOpenAmong`), over the
+ * asking student, for every pair of a page in one call.
+ */
+export type BookAgainOpenOf = (
+  tx: Transaction,
+  pairs: readonly BookAgainPair[],
+) => Promise<BookAgainOpen>;
+
 /** `enrollments.list`: the student's own enrollments in the tab (FR-390). */
 export async function studentEnrollmentsOf(
   tx: Transaction,
@@ -755,6 +779,7 @@ export async function studentEnrollmentsOf(
   input: EnrollmentsListInput,
   clock: ListClock,
   windowDays: WindowDays,
+  bookAgainOpenOf?: BookAgainOpenOf,
 ): Promise<EnrollmentsListOutput> {
   const party = { studentUserId };
   if (input.tab === 'active') {
@@ -764,10 +789,20 @@ export async function studentEnrollmentsOf(
   }
   const rows = await store.endedPage(tx, party, endedPageOf(input.cursor, clock));
   const context = await contextOf(tx, store, rows, ofTeacher, clock.now, windowDays);
-  return cutPage(
+  const page = cutPage(
     rows.map((row) => studentItemOf(row, context)),
     clock.pageSize,
   );
+  if (bookAgainOpenOf === undefined) return page;
+  const pairOf = ({ teacher, summary }: StudentEnrollmentItem): BookAgainPair => ({
+    teacherUserId: teacher.teacherId,
+    track: summary.track,
+  });
+  const open = await bookAgainOpenOf(tx, page.items.map(pairOf));
+  return {
+    ...page,
+    items: page.items.map((item) => ({ ...item, bookAgainOpen: open.has(pairOf(item)) })),
+  };
 }
 
 function endedPageOf(cursor: string | undefined, clock: ListClock) {
@@ -1059,7 +1094,11 @@ export interface HomeClock {
  * `requestedStartOf` resolves it; null for none.
  */
 function requestedTimeOf(
-  requested: { readonly localDate: string; readonly startTimeLocal: string; readonly timezone: string } | null,
+  requested: {
+    readonly localDate: string;
+    readonly startTimeLocal: string;
+    readonly timezone: string;
+  } | null,
 ): PendingMoveRequest['requested'] {
   if (requested === null) return null;
   const { localDate, startTimeLocal, timezone } = requested;
@@ -1484,7 +1523,15 @@ export async function teacherHomeOf(
 export interface EnrollmentListServices {
   /** 003:T137: `enrollments.home`, the student's home (FR-390, FR-415, FR-416). */
   home(studentUserId: string): Promise<EnrollmentsHomeOutput>;
-  enrollments(studentUserId: string, input: EnrollmentsListInput): Promise<EnrollmentsListOutput>;
+  /**
+   * 006:T052: `gender` is the session's, the router's to give; with none, no item answers
+   * `bookAgainOpen` (this file's head, «BOOKING AGAIN»).
+   */
+  enrollments(
+    studentUserId: string,
+    input: EnrollmentsListInput,
+    gender?: RequesterGender,
+  ): Promise<EnrollmentsListOutput>;
   enrollment(studentUserId: string, input: EnrollmentsGetInput): Promise<EnrollmentsGetOutput>;
   students(
     teacherUserId: string,
@@ -1552,8 +1599,13 @@ export function createEnrollmentListServices({
         ),
       );
     },
-    enrollments: async (studentUserId, input) => {
+    enrollments: async (studentUserId, input, gender) => {
       const size = await pageSize();
+      const bookAgainOpenOf: BookAgainOpenOf | undefined =
+        gender === undefined
+          ? undefined
+          : (tx, pairs) =>
+              bookAgainOpenAmong(tx, { userId: studentUserId, gender }, pairs, settings);
       return transactions.run(async (tx) =>
         studentEnrollmentsOf(
           tx,
@@ -1562,6 +1614,7 @@ export function createEnrollmentListServices({
           input,
           { now: await clock(tx), pageSize: size },
           windowDays,
+          bookAgainOpenOf,
         ),
       );
     },

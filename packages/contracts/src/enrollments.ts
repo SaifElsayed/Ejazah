@@ -198,6 +198,14 @@ export const studentEnrollmentItem = z.object({
    * know it and read `programme.get`. Additive (R-API-9).
    */
   programme: enrollmentProgramme.optional(),
+  /**
+   * 006:T052 (SRS DEC-146; FR-803): on the ended tab's items, whether the student may book this
+   * teacher again on this enrollment's track with no assessment now: the track's book-again switch on,
+   * the teacher open to this student's booking with an active programme package on the track, and an
+   * assessment already held (FR-761, FR-791). It says no reason when false; absent elsewhere, and from
+   * a server that does not answer it: the button is hidden then. Additive (R-API-9).
+   */
+  bookAgainOpen: z.boolean().optional(),
 });
 
 /** The tab's items, active ones by next session; a cursor while more ended ones remain. */
