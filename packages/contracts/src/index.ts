@@ -54,3 +54,5 @@ export * from './time-requests.js';
 // 003: specs/003-booking (B-MK).
 // 003:T129: the `teacher.makeupTimes` namespace, a teacher's make-up-only times.
 export * from './makeup-times.js';
+// 005:T029: the `notifications` namespace, the notification centre.
+export * from './notifications.js';

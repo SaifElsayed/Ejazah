@@ -19,6 +19,7 @@ const FRAMED = [
   'enrollments/[id]/chat',
   'enrollments/[id]/sessions',
   'enrollments/ended',
+  'notifications',
 ] as const;
 
 export default function Layout() {

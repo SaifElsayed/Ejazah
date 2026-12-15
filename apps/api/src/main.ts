@@ -510,6 +510,12 @@ const services = {
   moderation: { reports: userReports, genderFlags },
   // 003:T105: `teacher.dues.get`, the service above.
   teacherDues: payouts.teacher,
+  // 005:T029 (FR-632; SRS DEC-142): `notifications.*`, the notification centre, in the account's own zone.
+  notifications: notifications.createNotificationCentre({
+    database,
+    settings,
+    timezoneOf: identity.accountTimezone,
+  }),
   // 006:T026 of specs/006-programme (B-FA; SRS DEC-115; FR-738 to FR-745; kernel.md's `bookFree`
   // row): `booking.assessment.*`, keyed through the kernel's idempotency; session 1 written by
   // sessions' generation at the assessment's plan (one session, numbered 1), and Pay's check of a

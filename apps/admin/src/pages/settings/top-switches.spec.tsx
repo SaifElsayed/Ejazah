@@ -525,3 +525,33 @@ describe('the offer stretch switch’s words (006:T048)', () => {
     expect(text).toContain('ولا يُقبل تبديل موعد أو إضافة موعد أقصر من مدة الحلقة.');
   });
 });
+
+// 005:T029 (SRS DEC-142; FR-632): the notification centre's switch says what each act does, as the
+// server and the phone do it: off hides the bell and the page while notifications go on.
+describe('the notification centre switch’s words (005:T029)', () => {
+  const CENTRE = 'notification_centre_enabled';
+
+  it('off says the bell and the page hide, and notifications are still recorded and sent', async () => {
+    const { view } = open(fakeApi([...ITEMS, switchOf(CENTRE, 1)], [...TOP, CENTRE]));
+    const dialog = await toLastStep(CENTRE, 'off');
+    expect(
+      dialog.getByText(ar('admin.settings.switch.effects.notificationCentreHide')),
+    ).toBeTruthy();
+    expect(
+      dialog.getByText(ar('admin.settings.switch.effects.notificationCentreKept')),
+    ).toBeTruthy();
+    view.unmount();
+  });
+
+  it('on says they show again', async () => {
+    const { view } = open(fakeApi([...ITEMS, switchOf(CENTRE, 0)], [...TOP, CENTRE]));
+    const dialog = await toLastStep(CENTRE, 'on');
+    expect(
+      dialog.getByText(ar('admin.settings.switch.effects.notificationCentreShow')),
+    ).toBeTruthy();
+    expect(
+      dialog.queryByText(ar('admin.settings.switch.effects.notificationCentreKept')),
+    ).toBeNull();
+    view.unmount();
+  });
+});

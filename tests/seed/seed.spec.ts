@@ -207,6 +207,8 @@ const SETTINGS: Record<string, unknown> = {
   chat_block_enabled: 1,
   // 006:T048 (R4; SRS §3.14, DEC-139): the offer's stretch, on by default.
   offer_stretch_enabled: 1,
+  // 005:T029 (SRS §3.14, DEC-142): the notification centre, on by default.
+  notification_centre_enabled: 1,
   // Phase 3 (T001): data-model.md §4 of specs/004-sessions, in its order; `teacher_no_show_threshold`
   // is no longer planted. The default's, the four administrator limits' and the live channel's two
   // are the rows T062's and T063's specs read.
@@ -468,8 +470,8 @@ describe('the seed (T074)', () => {
     const others = rows
       .map((row) => row.table_name)
       .filter((name) => !SEEDED_TABLES.has(name) && !MIGRATION_FILLED_TABLES.has(name));
-    // 59 tables (T003, T094, T097, Phase 2's T004, Phase 3's T001, Phase 4's T001, 003:T105, 003:T112, 002:T174, 006:T001, 003:T129, 006:T024, 006:T036, 002:T209, R3 004:T094) less the three seeded ones and the one a migration fills.
-    expect(others).toHaveLength(55);
+    // 61 tables (T003, T094, T097, Phase 2's T004, Phase 3's T001, Phase 4's T001, 003:T105, 003:T112, 002:T174, 006:T001, 003:T129, 006:T024, 006:T036, 002:T209, R3 004:T094, R4 006:T049’s two) less the three seeded ones and the one a migration fills.
+    expect(others).toHaveLength(57);
     for (const table of others) {
       const { rows: present } = await db.query(
         `SELECT 1 FROM ${pg.escapeIdentifier(table)} LIMIT 1`,
@@ -520,7 +522,7 @@ describe('the seed (T074)', () => {
     // request's four (159 + 4). 003:T138 (R3): + postponement_enabled (163 + 1). 004:T091 (R3): +
     // makeup_end_placement_enabled (164 + 1), makeup_past_horizon_days (165 + 1).
     // 004:T093 (R3): + room_end_warning_minutes (166 + 1). 006:T048 (R4): + offer_stretch_enabled
-    // (167 + 1).
-    expect(counts).toEqual([{ subjects: '5', settings: '168', admins: '1' }]);
+    // (167 + 1). 005:T029 (R4): + notification_centre_enabled (168 + 1).
+    expect(counts).toEqual([{ subjects: '5', settings: '169', admins: '1' }]);
   });
 });

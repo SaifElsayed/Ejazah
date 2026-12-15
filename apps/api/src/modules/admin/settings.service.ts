@@ -203,6 +203,8 @@ export const TOP_SWITCHES: readonly string[] = [
   'chat_attachments_enabled',
   // R3 004:T094 (SRS §3.14, DEC-137): the chat's block, read by `chat.block` and `chat.list`.
   'chat_block_enabled',
+  // 005:T029 (SRS §3.14, DEC-142): the notification centre, read by `notifications.*`.
+  'notification_centre_enabled',
   // R1 T205 as amended (the reviewer's refinements (2); the owner's rule of one switch per feature at
   // the top of the settings): the Terms notice mail, read by identity's `terms-notice.sweep.ts`.
   'terms_notice_mail_enabled',

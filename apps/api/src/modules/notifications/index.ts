@@ -2,7 +2,22 @@
 //
 // T005 of specs/005-certification (R-406): the writer the producers record on (handed to them by
 // `main.ts`), and the store `deliver-notification` reads and marks (handed in by `worker.ts`).
+import { clockTimestamp } from '../../platform/db/db-clock.js';
 import type { Database } from '../../platform/db/prisma.repository.js';
+import { transactionsOver } from '../../platform/db/transaction.repository.js';
+import type { SettingsReader } from '../../platform/settings/settings-reader.js';
+import {
+  centrePage,
+  markAllReadOf,
+  markOneRead,
+  readAtOf,
+  unreadOf,
+} from './notification-centre.repository.js';
+import {
+  createCentre,
+  type NotificationCentre,
+  type NotificationCentreStore,
+} from './notification-centre.service.js';
 import {
   NotificationWriter,
   type NotificationLog,
@@ -60,3 +75,41 @@ export {
   type SessionReminderRow,
   unpushedCreatedWithin,
 } from './notifications.repository.js';
+
+// ---------------------------------------------------------------------------------------------
+// 005:T029 (FR-NOTIF-2, FR-632; SRS DEC-142): the notification centre, `notifications.*` of the user
+// surface (`AppServices.notifications`), mounted by `app.router.ts`; `platform.publicConfig` answers its
+// switch. The account's zone is identity's, handed in by `main.ts` (`accountTimezone`), so this module
+// still imports no other.
+export { notificationsRouter } from './notifications.router.js';
+export {
+  type CentreLog,
+  NOTIFICATION_CENTRE_SETTING,
+  type NotificationCentre,
+  notificationCentreOn,
+} from './notification-centre.service.js';
+
+/** The centre over the process's client and settings. */
+export function createNotificationCentre({
+  database,
+  settings,
+  timezoneOf,
+}: {
+  readonly database: Database;
+  readonly settings: SettingsReader;
+  readonly timezoneOf: NotificationCentreStore['timezoneOf'];
+}): NotificationCentre {
+  return createCentre({
+    transactions: transactionsOver(database),
+    settings,
+    store: {
+      centrePage,
+      unreadOf,
+      readAtOf,
+      markOneRead,
+      markAllReadOf,
+      timezoneOf,
+      clock: clockTimestamp,
+    },
+  });
+}
