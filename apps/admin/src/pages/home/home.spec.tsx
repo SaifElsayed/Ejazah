@@ -54,6 +54,42 @@ function open(api = fakeApi(), { strict = false } = {}) {
 }
 
 describe('AdminHome (FR-176)', () => {
+  // 006:T065 (FR-809, FR-817): the exchange rates' card, on a summary that carries them.
+  it('counts the rates that wait and the late currencies, and leads to the rates', async () => {
+    const summary = (exchangeRates?: object) => ({
+      queues: {
+        applications: { open: 0, waitingOnApplicant: 0 },
+        credentials: { open: 0, addedSubjects: 0 },
+      },
+      latestActions: [],
+      ...(exchangeRates === undefined ? {} : { exchangeRates }),
+    });
+    await inBothLocales(
+      () => open(fakeApi(summary({ waiting: 2, stale: 1, oldestStaleHours: 76 }))),
+      async (t) => {
+        const card = (
+          await screen.findByText(t('admin.pricing.parts.rates'), { selector: '.text-headline' })
+        ).closest('a') as HTMLElement;
+        expect(card.getAttribute('href')).toBe('/pricing?part=rates');
+        expect(within(card).getByText('3')).toBeTruthy();
+        const hint = card.querySelector('.text-caption')?.textContent ?? '';
+        for (const part of [
+          t('admin.home.exchangeRates.waiting', { count: 2 }),
+          t('admin.home.exchangeRates.stale', { count: 1 }),
+          t('admin.pricing.rates.staleDays', { days: 3 }),
+        ]) {
+          expect(hint.toLowerCase()).toContain(part.toLowerCase());
+        }
+      },
+    );
+    const calm = open(fakeApi(summary({ waiting: 0, stale: 0 })));
+    expect(await screen.findByText(ar('admin.home.exchangeRates.clear'))).toBeTruthy();
+    calm.view.unmount();
+    open(fakeApi(summary()));
+    await screen.findByText(ar('admin.applications.title'), { selector: '.text-headline' });
+    expect(screen.queryByText(ar('admin.pricing.parts.rates'))).toBeNull();
+  });
+
   it('draws today, the two queues and the latest actions, in both languages', async () => {
     await inBothLocales(
       () => open(),

@@ -184,6 +184,26 @@ const ACTION_TEXT: Readonly<Record<string, MessageKey>> = {
   // the weekly count, on the enrollment.
   'move_request.withdrawn': 'admin.audit.actions.moveRequests.withdrawn',
   'move_request.returned': 'admin.audit.actions.moveRequests.excluded',
+  // 006:T065 (FR-817): the pricing acts and reads (006:T055 to T057), on the reader (`admin`); a
+  // user's own country, on the user.
+  'pricing_countries.listed': 'admin.audit.actions.pricing.countriesListed',
+  'pricing_country.turned_on': 'admin.audit.actions.pricing.countryTurnedOn',
+  'pricing_country.turned_off': 'admin.audit.actions.pricing.countryTurnedOff',
+  'pricing_country.user_read': 'admin.audit.actions.pricing.userCountryRead',
+  'pricing_country.user_set': 'admin.audit.actions.pricing.userCountrySet',
+  'pricing_country.user_lifted': 'admin.audit.actions.pricing.userCountryLifted',
+  'exchange_rates.listed': 'admin.audit.actions.pricing.ratesListed',
+  'exchange_rate.accepted': 'admin.audit.actions.pricing.rateAccepted',
+  'exchange_rate.refused': 'admin.audit.actions.pricing.rateRefused',
+  'exchange_rate.set_by_hand': 'admin.audit.actions.pricing.rateSetByHand',
+  'exchange_rate.returned_to_source': 'admin.audit.actions.pricing.rateReturned',
+  'discounts.listed': 'admin.audit.actions.pricing.discountsListed',
+  'discounts.previewed': 'admin.audit.actions.pricing.discountsPreviewed',
+  'discount.created': 'admin.audit.actions.pricing.discountCreated',
+  'discount.replaced': 'admin.audit.actions.pricing.discountReplaced',
+  'discount.ended': 'admin.audit.actions.pricing.discountEnded',
+  'discount.turned_on': 'admin.audit.actions.pricing.discountTurnedOn',
+  'discount.turned_off': 'admin.audit.actions.pricing.discountTurnedOff',
 };
 
 const TARGET_TEXT: Readonly<Record<AuditRow['targetType'], MessageKey>> = {

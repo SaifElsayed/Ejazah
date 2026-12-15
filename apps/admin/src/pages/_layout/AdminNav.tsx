@@ -70,6 +70,8 @@ export const NAV_GROUPS: readonly {
       { path: '/payments', label: 'admin.nav.items.payments', icon: 'credit-card' },
       // 003:T105 (DEC-89): «تحويلات المعلمين», beside the payments monitor.
       { path: '/payouts', label: 'admin.money.payouts.nav', icon: 'landmark' },
+      // 006:T065: «الأسعار والدول», the countries, the exchange rates and the discounts.
+      { path: '/pricing', label: 'admin.pricing.title', icon: 'globe' },
       // B42 (the note under T048, Q4): the video outages.
       { path: '/outages', label: 'admin.nav.items.outages', icon: 'video-off' },
       // 005:T024 (B49, Q-X2 (a)): the settings page, which leads to the administrators.

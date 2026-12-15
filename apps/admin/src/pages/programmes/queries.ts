@@ -11,7 +11,7 @@ import type {
   ProgrammesQueueFilter,
   ProgrammesReopenOutput,
 } from '@ijazah/contracts/admin';
-import { isPiasters, type Piasters, piasters } from '@ijazah/money';
+import { isUsdCents, type UsdCents, usdCents } from '@ijazah/money';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useAdmin } from '../../lib/admin-context';
@@ -164,7 +164,8 @@ export interface FreeOfferNumbersNow {
   readonly count?: number;
   readonly everyDays?: number;
   readonly dailyCap?: number;
-  readonly price_piasters?: Piasters;
+  /** In US dollars, as the administrator types it (DEC-148). */
+  readonly price_usd_cents?: UsdCents;
 }
 
 /** Each number's setting, per track (`free_assessment_*_<track>`; the ijazah fee's key kept, §2.5). */
@@ -173,13 +174,13 @@ const NUMBER_KEYS: Readonly<Record<FreeOfferTrack, Record<keyof FreeOfferNumbers
     count: 'free_assessment_count_recitation',
     everyDays: 'free_assessment_every_days_recitation',
     dailyCap: 'free_assessment_daily_cap_recitation',
-    price_piasters: 'recitation_assessment_price_piasters',
+    price_usd_cents: 'recitation_assessment_price_usd_cents',
   },
   ijazah_track: {
     count: 'free_assessment_count_ijazah',
     everyDays: 'free_assessment_every_days_ijazah',
     dailyCap: 'free_assessment_daily_cap_ijazah',
-    price_piasters: 'assessment_price_piasters',
+    price_usd_cents: 'assessment_price_usd_cents',
   },
 };
 
@@ -207,12 +208,12 @@ export function useFreeOfferNumbers(
   const count = valueOf(keys.count);
   const everyDays = valueOf(keys.everyDays);
   const dailyCap = valueOf(keys.dailyCap);
-  const price = valueOf(keys.price_piasters);
+  const price = valueOf(keys.price_usd_cents);
   const numbers: FreeOfferNumbersNow = {
     ...(count === undefined ? {} : { count }),
     ...(everyDays === undefined ? {} : { everyDays }),
     ...(dailyCap === undefined ? {} : { dailyCap }),
-    ...(price !== undefined && isPiasters(price) ? { price_piasters: piasters(price) } : {}),
+    ...(price !== undefined && isUsdCents(price) ? { price_usd_cents: usdCents(price) } : {}),
   };
   return { numbers, failed: read.isError };
 }

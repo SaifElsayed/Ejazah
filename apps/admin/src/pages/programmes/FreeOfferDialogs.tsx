@@ -20,7 +20,6 @@
 // `useStepped`, `actionsOf`, `WordStep`, `Line`, `Refused`) are exported, so the settings page's
 // top switches take the same 3 steps (`settings/SwitchDialog.tsx`).
 import { FREE_OFFER_PERIOD_DAYS_MAX, type FreeOfferPeriodMode } from '@ijazah/contracts/admin';
-import { toPlainNumber } from '@ijazah/money';
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 
@@ -37,7 +36,7 @@ import {
 } from '../../design/components';
 import { type MessageKey, useLocale, useT } from '../../i18n';
 import type { ErrorMessage } from '../../lib/error-message';
-import { dayMonthYear, formatPounds } from '../../lib/format';
+import { dayMonthYear, formatDollars } from '../../lib/format';
 import { FALLBACK_TIME_ZONE, panelTimeZone, todayIn } from '../../lib/zone';
 import { mintIdempotencyKey } from '../_shared/idempotency-key';
 import {
@@ -112,10 +111,10 @@ function NumbersNow({ track }: { readonly track: FreeOfferTrack }) {
       }),
     );
   }
-  if (numbers.price_piasters !== undefined) {
+  if (numbers.price_usd_cents !== undefined) {
     lines.push(
       t('admin.freeOffers.dialog.numbers.fee', {
-        value: formatPounds(numbers.price_piasters, locale),
+        value: formatDollars(numbers.price_usd_cents, locale),
       }),
     );
   }
@@ -126,7 +125,7 @@ function NumbersNow({ track }: { readonly track: FreeOfferTrack }) {
       {lines.map((line) => (
         <Line key={line} text={line} />
       ))}
-      {numbers.price_piasters !== undefined && toPlainNumber(numbers.price_piasters) === 0 ? (
+      {numbers.price_usd_cents !== undefined && Number(numbers.price_usd_cents) === 0 ? (
         <Banner icon={{ name: 'triangle-alert' }} tone="warning">
           {t('admin.freeOffers.dialog.feeUnset')}
         </Banner>

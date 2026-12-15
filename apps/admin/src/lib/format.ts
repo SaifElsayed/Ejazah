@@ -3,8 +3,8 @@
 // An instant is printed as its day in the zone given; a calendar day (`YYYY-MM-DD`) as itself.
 // The English boards print the day first with a short month («14 Oct 2026»), as British English
 // does, so English dates are formatted in `en-GB` (AdminApplicationsEn). T009: an amount of
-// piasters, in pounds.
-import { type Piasters, toPlainNumber } from '@ijazah/money';
+// piasters, in pounds. 006:T065: one of US cents, in dollars.
+import { type Piasters, toPlainNumber, type UsdCents, usdText } from '@ijazah/money';
 import { cityOf } from '@ijazah/time/cities';
 
 import { formattingTag, type Locale, translate } from '../i18n';
@@ -80,4 +80,9 @@ export function formatPounds(amount_piasters: Piasters, locale: Locale): string 
     maximumFractionDigits: 2,
   }).format(toPlainNumber(amount_piasters) / PIASTERS_PER_POUND);
   return translate(locale, 'admin.common.amount', { amount });
+}
+
+/** «5.50 دولار», "$5.50": a price or a fee as it is typed, in US dollars (006:T065; DEC-148). */
+export function formatDollars(amount_usd_cents: UsdCents, locale: Locale): string {
+  return translate(locale, 'admin.settings.units.usdCents', { value: usdText(amount_usd_cents) });
 }

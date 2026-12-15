@@ -306,6 +306,26 @@
         "moveRequests": {
           "withdrawn": "Withdrew a session move request",
           "excluded": "Excluded a session move request from the count"
+        },
+        "pricing": {
+          "countriesListed": "View the pricing countries",
+          "countryTurnedOn": "Turn a pricing country on",
+          "countryTurnedOff": "Turn a pricing country off",
+          "userCountryRead": "View a user’s pricing country",
+          "userCountrySet": "Set a user’s pricing country",
+          "userCountryLifted": "Clear a user’s pricing country",
+          "ratesListed": "View the exchange rates",
+          "rateAccepted": "Accept a new exchange rate",
+          "rateRefused": "Refuse a new exchange rate",
+          "rateSetByHand": "Set an exchange rate by hand",
+          "rateReturned": "Return an exchange rate to the source",
+          "discountsListed": "View the country discounts",
+          "discountsPreviewed": "Work out the most a discount would cost",
+          "discountCreated": "Add a country’s discount",
+          "discountReplaced": "Replace a country’s discount",
+          "discountEnded": "End a country’s discount",
+          "discountTurnedOn": "Turn a country’s discount on",
+          "discountTurnedOff": "Turn a country’s discount off"
         }
       },
       "clearAll": "Clear all",
@@ -374,7 +394,24 @@
         "everyDays": "Days between two free assessments",
         "dailyCap": "Free bookings a day",
         "freeReturnedAt": "Free assessment returned at",
-        "freeReturnReason": "Why the free assessment was returned"
+        "freeReturnReason": "Why the free assessment was returned",
+        "pricing": {
+          "country": "Country",
+          "enabled": "On",
+          "currency": "Currency",
+          "rate": "The rate for one dollar",
+          "source": "Where the rate came from",
+          "rateId": "The rate’s number in the record",
+          "discountId": "The discount",
+          "percent": "Percentage off",
+          "bearer": "Who bears it",
+          "startsAt": "Starts at",
+          "endsAt": "Ends at",
+          "explained": "Explained in the app",
+          "maxSubscriptions": "The most subscriptions",
+          "maxAddition": "The most the administration adds for one",
+          "closedAt": "Ended at"
+        }
       },
       "lede": "Every binding decision an admin takes, with its reason and what was before and after. The log is append-only.",
       "pagerSummary": "{shown} of {total} · last {days} days · {city} time",
@@ -431,6 +468,10 @@
         "endReason": {
           "admin": "Turned off by an administrator",
           "endDate": "It reached its end date"
+        },
+        "rateSource": {
+          "provider": "The source",
+          "admin": "Set by hand"
         }
       }
     },
@@ -1970,7 +2011,12 @@
         "waiting": "{waiting, plural, one {one waiting on the applicant} other {# waiting on the applicant}}"
       },
       "subtitle": "{date} · {city} time",
-      "title": "Overview"
+      "title": "Overview",
+      "exchangeRates": {
+        "waiting": "{count, plural, one {# rate waits for your approval} other {# rates wait for your approval}}",
+        "stale": "{count, plural, one {# currency with no new rate} other {# currencies with no new rate}}",
+        "clear": "No rate waits for you and none is late"
+      }
     },
     "ijazahRequests": {
       "columns": {
@@ -4140,6 +4186,33 @@
           "busy": "The action met another action on the same enrollments. Nothing changed; try again.",
           "notFound": "This account was not found, or it was deleted. Nothing changed."
         }
+      },
+      "pricingCountry": {
+        "title": "Pricing country",
+        "explain": "A user’s country comes from their Google Play account with each request. It is not kept on their record, so it is not shown here.\nYou can set a country for them by hand where needed, and it comes before the Google Play one: a student sees and pays prices in that country’s currency with its discount, and a teacher sees the approximate value of their prices in it.\nIt applies only to what is priced afterwards.",
+        "none": "No country is set for this user. The country of their Google Play account is used.",
+        "country": "The country set",
+        "setBy": "Set by",
+        "reason": "Reason",
+        "set": {
+          "action": "Set a country",
+          "change": "Change the country",
+          "title": "Set the pricing country",
+          "confirm": "Confirm the country",
+          "legend": "Country",
+          "effect": "Every new price for this user takes this country until you clear it. Running enrollments and what was priced before do not change."
+        },
+        "lift": {
+          "action": "Clear the country set",
+          "title": "Clear the country set",
+          "confirm": "Clear the country",
+          "effect": "This user goes back to the country of their Google Play account for what is priced from now on."
+        },
+        "refused": {
+          "country_unsupported": "This country is not among those supported. Nothing changed.",
+          "country_unchanged": "This country is already set for this user. Nothing changed.",
+          "user_country_not_set": "This user no longer has a country set. Nothing changed."
+        }
       }
     },
     "sessions": {
@@ -4558,6 +4631,278 @@
       "agreedAt": "The other party agreed on {date}",
       "refusedAt": "The other party refused on {date}",
       "noAnswer": "No answer from the other party is recorded"
+    },
+    "pricing": {
+      "title": "Prices and countries",
+      "lede": "The countries whose students pay in their own currency, the exchange rates, and each country’s discount.",
+      "partsA11y": "Parts of prices and countries",
+      "parts": {
+        "countries": "Countries",
+        "rates": "Exchange rates",
+        "discounts": "Discounts"
+      },
+      "explain": {
+        "countries": "A student’s country is the country of their Google Play account; they do not choose it. A student in a country that is on sees and pays prices in their own currency.\nTurning a country off stops only what is new: booking an assessment or a package, and renewing. Running enrollments and their months go on as they are, and so does an offer due after an earlier assessment.\nA country can be on and still not payable: its currency has no exchange rate, or the payment service does not take that currency yet. The reason is written beside each country.",
+        "rates": "A rate is how many units of the currency one dollar is worth. It is fetched from the source once a day. New bookings and offers are priced with it; what was priced before does not change.\nA new rate far from the current one waits for your approval, and the current one stays in force until you decide. If the fetch fails, the last rate stays.\nA rate you set by hand stays in force until you return the currency to the source. The percentage and the delay are on the settings page.",
+        "discounts": "A country has one current discount at most, on the assessment’s fee and the package. A discount is not edited once made: to change the percentage, who bears it or its limits, it is replaced by a new one and the old one stays in the list.\n“Borne by the teacher and the administration together”: the teacher’s share is of the amount after the discount. “Borne by the administration alone”: the teacher’s share is of the price before it and the administration pays the difference, so the most subscriptions and the most for one subscription are required.\nWhat was priced with a discount keeps it, even after the discount is turned off or ended."
+      },
+      "rateLine": "1 dollar = {rate} {currency}",
+      "reasonTooLong": "The reason is longer than {max} characters.",
+      "by": "{admin} · {date}",
+      "countries": {
+        "list": {
+          "country": "Country",
+          "currency": "Currency",
+          "state": "State",
+          "payable": "Payment",
+          "changed": "Last change",
+          "action": "Action"
+        },
+        "on": "On",
+        "off": "Off",
+        "payable": "Available",
+        "refusal": {
+          "country_off": "Not available: the country is off.",
+          "rate_missing": "Not available: this currency or the Egyptian pound has no exchange rate yet. Set it under “Exchange rates”.",
+          "currency_not_chargeable": "Not available: the payment service does not take this currency yet. It is enabled in the server’s configuration.",
+          "country_unsupported": "Not available: this country is not among those supported.",
+          "country_unknown": "Not available: the country is not known."
+        },
+        "neverChanged": "Never changed",
+        "reasonInAudit": "The reason of each change is kept in the audit log.",
+        "reasonLabel": "Reason",
+        "turnOn": {
+          "action": "Turn on",
+          "title": "Turn on {country}",
+          "confirm": "Turn the country on",
+          "effect": "Students in this country can book and pay in its currency, as long as it has an exchange rate and the payment service takes it."
+        },
+        "turnOff": {
+          "action": "Turn off",
+          "title": "Turn off {country}",
+          "confirm": "Turn the country off",
+          "effect": "Students in this country cannot book an assessment, a free one included, or a package, or renew. They can still browse the teachers.",
+          "kept": "Running enrollments and their months are not affected."
+        },
+        "refused": {
+          "country_unsupported": "This country is not among those supported. Nothing changed.",
+          "country_unchanged": "It is already so; another administrator changed it before you. Nothing changed."
+        }
+      },
+      "rates": {
+        "list": {
+          "currency": "Currency",
+          "inForce": "Rate in force",
+          "fromSource": "Last rate from the source",
+          "action": "Action"
+        },
+        "none": "No rate yet; nothing can be paid in this currency.",
+        "noneFromSource": "The source has sent no rate for this currency.",
+        "fromProvider": "From the source, the rate of {date}",
+        "byHand": "Set by hand",
+        "decided": "{admin} · {date}: {reason}",
+        "waiting": "A rate waits for your approval: it moved by {percent}",
+        "staleHours": "No new rate for {hours, plural, one {# hour} other {# hours}}",
+        "staleDays": "No new rate for {days, plural, one {# day} other {# days}}",
+        "reasonLabel": "Reason",
+        "accept": {
+          "action": "Accept the new rate",
+          "title": "Accept the new rate: {currency}",
+          "confirm": "Accept the rate",
+          "effect": "The new rate applies to every booking and offer from now on. What was priced before does not change."
+        },
+        "refuse": {
+          "action": "Refuse the new rate",
+          "title": "Refuse the new rate: {currency}",
+          "confirm": "Refuse the rate",
+          "effect": "The current rate stays in force. A new one is fetched the next day, and waits for your approval if it is far off too."
+        },
+        "setByHand": {
+          "action": "Set a rate by hand",
+          "title": "Set a rate by hand: {currency}",
+          "confirm": "Set the rate",
+          "effect": "This rate applies to every booking and offer from now on, and the source does not change it until you return the currency to it.",
+          "rateLabel": "How much is one dollar in this currency?",
+          "rateHint": "A number above zero, with at most eight digits after the point. Example: 3.75",
+          "rateInvalid": "Write a number above zero, such as 3.75."
+        },
+        "returnToSource": {
+          "action": "Return to the source",
+          "title": "Return to the source: {currency}",
+          "confirm": "Return to the source’s rate",
+          "effect": "The source’s last rate takes the place of the one set by hand, then it is updated every day."
+        },
+        "now": "In force now",
+        "next": "After you confirm",
+        "refused": {
+          "rate_not_waiting": "This rate no longer waits for a decision: another administrator decided it, or a newer one arrived. Nothing changed.",
+          "rate_not_set_by_hand": "The rate in force is already the source’s. Nothing changed.",
+          "no_source_rate": "There is no rate from the source to return to. Nothing changed."
+        }
+      },
+      "discounts": {
+        "add": "Add a discount",
+        "empty": {
+          "title": "No discounts",
+          "text": "Every discount made appears here, current and past."
+        },
+        "name": "{country}: {percent}% off",
+        "bearer": {
+          "teacher_and_platform": "Borne by the teacher and the administration together",
+          "platform": "Borne by the administration alone"
+        },
+        "state": {
+          "inForce": "In force",
+          "scheduled": "Not started yet",
+          "expired": "Its dates have passed",
+          "off": "Off",
+          "closed": "Ended"
+        },
+        "fields": {
+          "bearer": "Who bears it",
+          "dates": "Dates",
+          "explained": "Explained in the app",
+          "limits": "Limits",
+          "uses": "Subscriptions counted",
+          "priced": "Priced with it",
+          "cost": "What it has cost the administration so far",
+          "made": "Made by",
+          "closed": "Ended by"
+        },
+        "permanent": "Permanent, from {start}",
+        "dated": "From {start} to {end}",
+        "notExplained": "The app does not explain it to the student",
+        "limit": "At most {count, plural, one {# subscription} other {# subscriptions}}, and at most {amount} for one",
+        "uses": "{taken} of {max}",
+        "full": "The number is used up: the next student is priced without the discount.",
+        "priced": "Assessments: {assessments} · packages: {packages}",
+        "bySystem": "The system, from the start · {date}",
+        "reasonInAudit": "The reason of each action on the discounts is kept in the audit log.",
+        "most": "The most the administration will pay: {amount}",
+        "mostHow": "The most subscriptions × the most for one subscription. It is paid to the teachers from the administration’s own money.",
+        "mostSeen": "I have seen this amount and agree that the administration pays it",
+        "mostFailed": "The most the administration will pay could not be worked out, so you cannot go on now.",
+        "reasonLabel": "Reason",
+        "turnOn": {
+          "action": "Turn on",
+          "title": "Turn on {discount}",
+          "confirm": "Turn the discount on",
+          "effect": "Every new price in this country takes it while its dates last."
+        },
+        "turnOff": {
+          "action": "Turn off",
+          "title": "Turn off {discount}",
+          "confirm": "Turn the discount off",
+          "effect": "Every new price in this country has no discount. What was priced before keeps its discount. It can be turned on again."
+        },
+        "end": {
+          "action": "End",
+          "title": "End {discount}",
+          "confirm": "End the discount",
+          "effect": "The country is left with no current discount. What was priced before keeps its discount.",
+          "final": "An ended discount does not come back; a new one like it can be made."
+        },
+        "replace": {
+          "action": "Replace",
+          "title": "Replace {discount}",
+          "confirm": "Replace the discount",
+          "effect": "The current discount ends and the new one takes its place. What was priced before keeps the old one, and the new one counts its subscriptions from zero."
+        },
+        "create": {
+          "title": "Add a country’s discount",
+          "confirm": "Save the discount",
+          "effect": "Every new price in this country takes it while it is on and its dates last. What was priced before does not change."
+        },
+        "savedOff": "The new discount is kept off, so no price takes it until you turn it on.",
+        "form": {
+          "steps": {
+            "terms": "The discount",
+            "review": "Review and confirm"
+          },
+          "next": "Continue",
+          "back": "Back",
+          "country": "Country",
+          "percent": "Percentage off",
+          "percentHint": "A whole number from 1 to 100. Example: 50 makes 250 paid as 125.",
+          "percentInvalid": "Write a whole number from 1 to 100.",
+          "bearerLegend": "Who bears the discount?",
+          "bearerHint": {
+            "teacher_and_platform": "The teacher’s share is of the amount after the discount.",
+            "platform": "The teacher’s share is of the price before the discount, and the administration pays the difference."
+          },
+          "maxSubscriptions": "The most subscriptions",
+          "maxSubscriptionsHint": "A renewal counts as a subscription. Once the number is used up, prices have no discount.",
+          "maxSubscriptionsInvalid": "Write a whole number from 1 to {max}.",
+          "maxAddition": "The most the administration adds for one subscription, in pounds",
+          "maxAdditionHint": "It covers the assessment and the package together. Where the difference would pass it, the student’s discount is smaller.",
+          "maxAdditionInvalid": "Write an amount above zero and up to {max}, with at most two digits after the point.",
+          "startLater": "Starts later (otherwise when you confirm)",
+          "startDate": "Start day",
+          "startTime": "Start time",
+          "hasEnd": "Ends at a set time (otherwise it is permanent)",
+          "endDate": "End day",
+          "endTime": "End time",
+          "timesIn": "Times are in {city}, on the 24-hour clock.",
+          "explain": "The app explains the discount to the student: the price before it, and the text you write (otherwise only their price)",
+          "explanationAr": "The text in Arabic",
+          "explanationEn": "The text in English",
+          "explanationTooLong": "The text is longer than {max} characters.",
+          "enabled": "Turn the discount on when you confirm (otherwise it is kept off until you turn it on)"
+        },
+        "refused": {
+          "discount_exists": "This country has a current discount. Replace it or end it first. Nothing changed.",
+          "discount_closed": "This discount was ended or replaced before you. Nothing changed.",
+          "already_on": "The discount is already on. Nothing changed.",
+          "already_off": "The discount is already off. Nothing changed.",
+          "most_not_shown": "The most the administration will pay is no longer what you were shown. Close this window and read the amount again. Nothing changed.",
+          "not_after_start": "The end must come after the start. Nothing changed.",
+          "already_past": "The end is already past. Nothing changed."
+        }
+      },
+      "countryNames": {
+        "EG": "Egypt",
+        "SA": "Saudi Arabia",
+        "AE": "United Arab Emirates",
+        "QA": "Qatar",
+        "KW": "Kuwait",
+        "BH": "Bahrain",
+        "OM": "Oman",
+        "JO": "Jordan",
+        "PS": "Palestine",
+        "IQ": "Iraq",
+        "LB": "Lebanon",
+        "SY": "Syria",
+        "YE": "Yemen",
+        "LY": "Libya",
+        "TN": "Tunisia",
+        "DZ": "Algeria",
+        "MA": "Morocco",
+        "SD": "Sudan",
+        "TR": "Türkiye",
+        "IR": "Iran"
+      },
+      "currencyNames": {
+        "EGP": "Egyptian pounds",
+        "SAR": "Saudi riyals",
+        "AED": "UAE dirhams",
+        "QAR": "Qatari riyals",
+        "TRY": "Turkish liras",
+        "MAD": "Moroccan dirhams",
+        "DZD": "Algerian dinars",
+        "SDG": "Sudanese pounds",
+        "ILS": "Israeli shekels",
+        "KWD": "Kuwaiti dinars",
+        "BHD": "Bahraini dinars",
+        "OMR": "Omani rials",
+        "JOD": "Jordanian dinars",
+        "LYD": "Libyan dinars",
+        "TND": "Tunisian dinars",
+        "IQD": "Iraqi dinars",
+        "LBP": "Lebanese pounds",
+        "SYP": "Syrian pounds",
+        "YER": "Yemeni rials",
+        "IRR": "Iranian rials"
+      }
     }
   }
 }

@@ -2138,6 +2138,8 @@ The worked numbers are ADR 0031's: $5 a session, a $3 fee, 40 sessions, 4 a mont
   - **Switch.** None new.
   - **The administrator.** This task.
   - **Strings (MSA).** The page's own, MSA, each control with its «i» text.
+  - **First part done** (country batch lane A, 2026-12-16). The page «الأسعار والدول» (`/pricing`): the countries, the exchange rates and the discounts, each with its «i»; a platform-borne discount is turned on only once the server's 140,000 EGP was shown and checked. A user's country on their page, set and cleared with a reason. The home's card for the exchange rates. The pricing acts and their fields named in the audit. The free offers' dialog on the dollar fees.
+    - Left: the payments, cases and payouts pages in both currencies, and the act that records the EGP received (after T062 and T063); the subscription's country with its filter, which needs a read the server does not answer yet. The box stays open until then.
   - Batch: country.
 - [ ] T066 The adversarial reach and the close of the batch.
   - **What is built.** Every new procedure in the adversarial harness; the races (the last use, an order of 0, two records of one EGP figure); ADR 0031's worked numbers end to end on the stand-in for EG, SA and KW; the documents' final counts.

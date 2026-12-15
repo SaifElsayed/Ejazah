@@ -29,7 +29,7 @@ import {
 import { formattingTag, type Locale, type MessageKey, type MessageValues } from '../../i18n';
 import { errorCodeOf, errorDetailsOf } from '../../lib/client';
 import { type ErrorMessage, errorMessageKey } from '../../lib/error-message';
-import { formatPounds } from '../../lib/format';
+import { formatDollars, formatPounds } from '../../lib/format';
 
 type Group = AdminSetting['group'];
 type Unit = AdminSetting['unit'];
@@ -186,7 +186,7 @@ function amountText(t: Translate, locale: Locale, unit: Unit, value: unknown): s
   if (typeof value !== 'number') return undefined;
   if (unit === 'piasters' && isPiasters(value)) return formatPounds(piasters(value), locale);
   if (unit === 'usd_cents' && isUsdCents(value)) {
-    return t(UNIT.usd_cents, { value: usdText(usdCents(value)) });
+    return formatDollars(usdCents(value), locale);
   }
   return undefined;
 }
