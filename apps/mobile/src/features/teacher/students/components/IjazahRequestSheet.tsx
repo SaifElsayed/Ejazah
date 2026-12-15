@@ -16,7 +16,10 @@
 // certificate's own picture, drawn by the server (`previewImage`): a loader with no text and «إرسال»
 // held until it comes, then its pages alone, each opening larger. Only when it could not be drawn does
 // the text stand in its place, with the certificate's own sentences, the way to load the picture again
-// and «إرسال» open. Going back, or closing, stops the wait.
+// and «إرسال» open. Going back, or closing, stops the wait. Under the picture (the owner's answer of
+// 2026-12-15) the line «… الإدارة وحدها تصحّح السند.» with the row «السند», which opens the page above;
+// coming back shows the same picture, not asked for again. The text has the row alone: its line is on
+// the page.
 import type { IjazahRequestsPreviewOutput, TeacherStudentsGetOutput } from '@ijazah/contracts';
 import { calendarDateOfPicked } from '@ijazah/time/calendar';
 import { router } from 'expo-router';
@@ -133,6 +136,10 @@ export function IjazahRequestSheet({
       setPicture({ kind: isRefusal(caught) ? 'refused' : 'failed' });
     }
   }
+  const openChain = (certificate: IjazahRequestsPreviewOutput) => {
+    setFailure(null);
+    setStep({ kind: 'chain', certificate });
+  };
   const send = () =>
     attempt(async () => {
       await actions.send(input);
@@ -187,6 +194,15 @@ export function IjazahRequestSheet({
                 <Text variant="caption" tone="muted">
                   {t('teacher.ijazahRequest.previewNote')}
                 </Text>
+                <Text variant="caption" tone="muted">
+                  {t('teacher.ijazahRequest.chainCorrection')}
+                </Text>
+                <List>
+                  <ListRow
+                    label={t('teacher.ijazahRequest.chain')}
+                    onPress={() => openChain(step.certificate)}
+                  />
+                </List>
               </>
             ) : (
               <>
@@ -205,10 +221,7 @@ export function IjazahRequestSheet({
                 ) : null}
                 <Preview
                   certificate={step.certificate}
-                  onOpenChain={() => {
-                    setFailure(null);
-                    setStep({ kind: 'chain', certificate: step.certificate });
-                  }}
+                  onOpenChain={() => openChain(step.certificate)}
                 />
               </>
             )}
@@ -374,7 +387,7 @@ function Preview({
       <List>
         <ListRow
           label={t('teacher.ijazahRequest.chain')}
-          // The teacher appended (FR-ISNAD-7): the count the certificate prints.
+          // The teacher appended (FR-ISNAD-7).
           value={t('common.unit.generations', { count: certificate.chain.length })}
           onPress={onOpenChain}
         />

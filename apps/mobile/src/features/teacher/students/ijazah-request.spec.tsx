@@ -461,9 +461,19 @@ describe('the certificate’s picture before the request is sent (T036)', () => 
     });
     return { promise, answer, refuse };
   }
+  /** The link to «السند» under the picture, and the correction line it comes with. */
+  const chainLink = (direction: Direction) =>
+    screen.queryByRole('button', { name: said(direction, 'teacher.ijazahRequest.chain') });
+  const corrections = (direction: Direction) =>
+    screen.queryAllByText(said(direction, 'teacher.ijazahRequest.chainCorrection'));
+  /** «رجوع» of the sheet, its last (the screen under it has one too). */
+  const back = (direction: Direction) =>
+    fireEvent.press(
+      screen.getAllByRole('button', { name: said(direction, 'common.action.back') }).at(-1)!,
+    );
   function expectNoText(direction: Direction): void {
     expect(screen.queryByText(said(direction, 'teacher.ijazahRequest.riwaya'))).toBeNull();
-    expect(screen.queryByText(said(direction, 'teacher.ijazahRequest.chain'))).toBeNull();
+    expect(screen.queryByText(said(direction, 'common.unit.generations', { count: 3 }))).toBeNull();
     expect(screen.queryByText(PREVIEW.words.chainLine)).toBeNull();
     expect(screen.queryByText(closing)).toBeNull();
   }
@@ -514,6 +524,49 @@ describe('the certificate’s picture before the request is sent (T036)', () => 
     expect(previewImage).toHaveBeenCalledTimes(1);
   });
 
+  // The owner's answer of 2026-12-15: the correction line under the picture, with a link to «السند».
+  it('says under the picture where a wrong name is corrected, and opens «السند» and comes back to the same picture', async () => {
+    get().mockResolvedValue(enrollment());
+    await inBothDirections(ui, async (_rendered, direction) => {
+      const image = held();
+      previewImage.mockClear();
+      previewImage.mockReturnValueOnce(image.promise);
+      await openPreview(direction);
+      await screen.findByText(loading(direction));
+      expect(corrections(direction)).toHaveLength(0);
+      expect(chainLink(direction)).toBeNull();
+      await act(async () => image.answer({ pages: [PAGE] }));
+      expect(corrections(direction)).toHaveLength(1);
+      await fireEvent.press(chainLink(direction)!);
+      expect(screen.getByText('عاصم بن أبي النجود')).toBeTruthy();
+      expect(corrections(direction)).toHaveLength(1);
+      expect(screen.queryByLabelText(picture(direction))).toBeNull();
+      await back(direction);
+      expect(screen.queryByText('عاصم بن أبي النجود')).toBeNull();
+      expect(screen.getByLabelText(picture(direction))).toBeTruthy();
+      expect(corrections(direction)).toHaveLength(1);
+      expect(sendButton(direction)).toBeTruthy();
+      expect(previewImage).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('keeps a request on its way held while «السند» is read', async () => {
+    get().mockResolvedValue(enrollment());
+    previewImage.mockResolvedValue({ pages: [PAGE] });
+    send.mockClear();
+    send.mockReturnValueOnce(held().promise);
+    await renderIn('rtl', ui());
+    await openPreview('rtl');
+    await screen.findByLabelText(picture('rtl'));
+    await fireEvent.press(sendButton('rtl'));
+    expect(chainLink('rtl')).toBeTruthy();
+    await fireEvent.press(chainLink('rtl')!);
+    await back('rtl');
+    expect(screen.getByLabelText(picture('rtl'))).toBeTruthy();
+    await fireEvent.press(sendButton('rtl', true));
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it('shows the text with the certificate’s sentences when it was not drawn, with the send open', async () => {
     get().mockResolvedValue(enrollment());
     await inBothDirections(ui, async (_rendered, direction) => {
@@ -524,6 +577,12 @@ describe('the certificate’s picture before the request is sent (T036)', () => 
       expect(screen.getByText(said(direction, 'common.state.loadError'))).toBeTruthy();
       expect(screen.queryByLabelText(picture(direction))).toBeNull();
       expect(sendButton(direction)).toBeTruthy();
+      // The correction line is on the «السند» page alone here, once.
+      expect(corrections(direction)).toHaveLength(0);
+      await fireEvent.press(
+        screen.getByText(said(direction, 'common.unit.generations', { count: 3 })),
+      );
+      expect(corrections(direction)).toHaveLength(1);
     });
   });
 
