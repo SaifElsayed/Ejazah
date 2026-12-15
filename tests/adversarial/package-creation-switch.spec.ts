@@ -44,6 +44,7 @@ import {
   unusedTeacherProfileServices,
   unusedVerificationServices,
 } from '../../apps/api/src/surfaces/services.fixtures.js';
+import { PRICING_STAND_IN } from '../db-integrity/pricing.fixtures.js';
 
 const database = whenDatabaseSpecs(() =>
   openDatabase(specDatabaseUrl('DATABASE_URL'), {
@@ -81,8 +82,8 @@ function settingsWith(off: readonly string[] = []): SettingsReader {
   const stored: Record<string, unknown> = {
     programme_enabled: off.includes('programme_enabled') ? 0 : 1,
     recitation_programme_enabled: off.includes('recitation_programme_enabled') ? 0 : 1,
-    assessment_price_piasters: 50_000,
-    recitation_assessment_price_piasters: 30_000,
+    assessment_price_usd_cents: 1_000,
+    recitation_assessment_price_usd_cents: 600,
     price_average_min_teachers: 3,
   };
   return { read: async (key, schema) => schema.parse(stored[key]) };
@@ -103,6 +104,7 @@ function catalogOn(tx: Transaction, settings: SettingsReader) {
     idempotency: { run: (_request, effect) => effect(tx) },
     settings,
     makeupTimeBookings: { nextBookedOf: async () => new Map() },
+    pricing: PRICING_STAND_IN,
   });
 }
 
@@ -210,7 +212,7 @@ function callerAs(tx: Transaction, teacherId: string, gender: Gender, settings: 
   );
 }
 
-const PRICES = { m30_piasters: 20_000, m45_piasters: 28_000, m60_piasters: 35_000 };
+const USD_PRICES = { m30_usd_cents: 400, m45_usd_cents: 560, m60_usd_cents: 700 };
 
 /** The code and the cause the router carries a refusal with. */
 async function refusalOf(call: Promise<unknown>) {
@@ -234,7 +236,7 @@ describe.each(DIRECTIONS)('006:T034, $name: the creation switch', ({ gender }) =
           track,
           // 003:T135 (rule d): an ijazah-track package names the teacher's approved ijazah.
           ...(track === 'ijazah_track' ? { credentialId } : {}),
-          prices: PRICES,
+          usdPrices: USD_PRICES,
           isActive: true,
           idempotencyKey: randomUUID(),
         });
@@ -250,9 +252,9 @@ describe.each(DIRECTIONS)('006:T034, $name: the creation switch', ({ gender }) =
           subjectId,
           track: 'recitation',
           isProgramme: true,
-          price30Piasters: 20_000n,
-          price45Piasters: 28_000n,
-          price60Piasters: 35_000n,
+          price30UsdCents: 400n,
+          price45UsdCents: 560n,
+          price60UsdCents: 700n,
           isActive: false,
         },
         select: { id: true },
@@ -274,7 +276,7 @@ describe.each(DIRECTIONS)('006:T034, $name: the creation switch', ({ gender }) =
       const input = {
         subjectId,
         track: 'recitation' as const,
-        prices: PRICES,
+        usdPrices: USD_PRICES,
         isActive: true,
         idempotencyKey: randomUUID(),
       };

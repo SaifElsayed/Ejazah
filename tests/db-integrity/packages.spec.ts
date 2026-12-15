@@ -27,7 +27,7 @@
 // @module-tag database (T124: skipped unless IJAZAH_DB_SPECS=1)
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { piasters } from '../../packages/money/src/index.js';
+import { usdCents } from '../../packages/money/src/index.js';
 
 import { createCatalogUse } from '../../apps/api/src/modules/booking/index.js';
 import {
@@ -83,6 +83,7 @@ import {
   makeSubject,
   makeUser,
 } from './harness';
+import { PRICING_STAND_IN } from './pricing.fixtures.js';
 
 let db: Db;
 let watcher: Db;
@@ -100,8 +101,8 @@ const use = createCatalogUse({ settings: { read: async (_key, schema) => schema.
 const SWITCHES: Record<string, number> = {
   programme_enabled: 1,
   recitation_programme_enabled: 1,
-  assessment_price_piasters: 50_000,
-  recitation_assessment_price_piasters: 30_000,
+  assessment_price_usd_cents: 1_000,
+  recitation_assessment_price_usd_cents: 600,
 };
 const creationSettings: SettingsReader = {
   read: async (key, schema) =>
@@ -111,7 +112,7 @@ const creationSettings: SettingsReader = {
 };
 
 /** 006:T034 (rule d): a programme package's three prices, as the contract carries them. */
-const PRICES_PLAIN = { m30_piasters: 20_000, m45_piasters: 28_000, m60_piasters: 35_000 };
+const PRICES_PLAIN = { m30_usd_cents: 400, m45_usd_cents: 560, m60_usd_cents: 700 };
 
 /**
  * 003:T135 (SRS DEC-131): the launch subject every new package is written on, the seeded «القرآن
@@ -156,6 +157,7 @@ afterAll(async () => {
 /** The service as `main.ts` builds it, each call in its own transaction. */
 function service(): PackagesService {
   return new PackagesService({
+    ...PRICING_STAND_IN,
     transactions: { run: (work) => database.$transaction(work) },
     store: packagesStore,
     use,
@@ -168,6 +170,7 @@ function service(): PackagesService {
 /** The service run on `tx`, keyed by nothing: for a race's B, whose backend the watcher names. */
 function serviceOn(tx: Transaction): PackagesService {
   return new PackagesService({
+    ...PRICING_STAND_IN,
     transactions: { run: (work) => work(tx) },
     store: packagesStore,
     use,
@@ -345,7 +348,7 @@ function creation(subjectId: string) {
 
 /** 006:T034 (rule d; FR-764): a programme package's create, the one shape a create takes. */
 function programmeCreation(subjectId: string, track: 'recitation' | 'ijazah_track' = 'recitation') {
-  return { subjectId, track, prices: PRICES_PLAIN, isActive: true, idempotencyKey: key() };
+  return { subjectId, track, usdPrices: PRICES_PLAIN, isActive: true, idempotencyKey: key() };
 }
 
 /** 006:T034 (rule d): a committed old-style package of today's shape, as an existing row is. */
@@ -506,12 +509,29 @@ describe('create and list (T018, FR-311)', () => {
       credential_id: null,
       track: 'recitation',
       is_programme: true,
-      price_30_piasters: '20000',
+      price_30_usd_cents: '400',
       is_active: true,
     });
     await expect(service().list(teacherId, 'female' as RequesterGender)).resolves.toEqual({
       published: false,
-      packages: [{ ...created, activeEnrollmentCount: 0, frozen: false }],
+      // 006:T058 (rule d): the country unknown, so the equivalents and the own rate are the pound's.
+      packages: [
+        {
+          ...created,
+          activeEnrollmentCount: 0,
+          frozen: false,
+          equivalents: {
+            m30: { amount_minor: 20_000, currency: 'EGP' },
+            m45: { amount_minor: 28_000, currency: 'EGP' },
+            m60: { amount_minor: 35_000, currency: 'EGP' },
+          },
+        },
+      ],
+      pricing: {
+        egp_rate_e8: 5_000_000_000,
+        own: { currency: 'EGP', rate_e8: 5_000_000_000 },
+        sharedDiscounts: [],
+      },
     });
   });
 
@@ -751,7 +771,7 @@ describe('the creation switches (006:T034, FR-764)', () => {
   const programmeCreation = (subjectId: string, track: 'recitation' | 'ijazah_track') => ({
     subjectId,
     track,
-    prices: PRICES_PLAIN,
+    usdPrices: PRICES_PLAIN,
     isActive: true,
     idempotencyKey: key(),
   });
@@ -767,9 +787,9 @@ describe('the creation switches (006:T034, FR-764)', () => {
       subject_id: subjectId,
       track,
       is_programme: true,
-      price_30_piasters: 20_000,
-      price_45_piasters: 28_000,
-      price_60_piasters: 35_000,
+      price_30_usd_cents: 400,
+      price_45_usd_cents: 560,
+      price_60_usd_cents: 700,
       is_active: false,
     });
 
@@ -907,9 +927,9 @@ describe('the creation switches (006:T034, FR-764)', () => {
 
 describe('a programme package’s row against rule 73 (006:T004)', () => {
   const PRICES = {
-    m30_piasters: piasters(20_000),
-    m45_piasters: piasters(28_000),
-    m60_piasters: piasters(35_000),
+    m30_usd_cents: usdCents(400),
+    m45_usd_cents: usdCents(560),
+    m60_usd_cents: usdCents(700),
   };
   const PROGRAMME_COLUMNS = {
     is_programme: true,
@@ -931,19 +951,19 @@ describe('a programme package’s row against rule 73 (006:T004)', () => {
           credentialId: null,
           track: 'ijazah_track',
           isProgramme: true,
-          prices: PRICES,
+          usdPrices: PRICES,
           isActive: true,
         }),
       OPTIONS,
     );
     // 003:T135: null only when the package names an ijazah the teacher does not hold; none here.
     if (written === null) throw new Error('the programme package was not written');
-    expect(written).toMatchObject({ isProgramme: true, prices: PRICES, isActive: true });
+    expect(written).toMatchObject({ isProgramme: true, usdPrices: PRICES, isActive: true });
     expect(await rowOf(written.id)).toMatchObject({
       ...PROGRAMME_COLUMNS,
-      price_30_piasters: '20000',
-      price_45_piasters: '28000',
-      price_60_piasters: '35000',
+      price_30_usd_cents: '400',
+      price_45_usd_cents: '560',
+      price_60_usd_cents: '700',
     });
   });
 
@@ -964,26 +984,26 @@ describe('a programme package’s row against rule 73 (006:T004)', () => {
         packagesStore.change(tx, teacherId, packageId, {
           track: 'ijazah_track',
           isProgramme: true,
-          prices: PRICES,
+          usdPrices: PRICES,
         }),
       OPTIONS,
     );
     expect(await rowOf(packageId)).toMatchObject({
       ...PROGRAMME_COLUMNS,
-      price_30_piasters: '20000',
-      price_45_piasters: '28000',
-      price_60_piasters: '35000',
+      price_30_usd_cents: '400',
+      price_45_usd_cents: '560',
+      price_60_usd_cents: '700',
     });
     await database.$transaction(
       (tx) =>
         packagesStore.change(tx, teacherId, packageId, {
-          prices: { ...PRICES, m45_piasters: piasters(30_000) },
+          usdPrices: { ...PRICES, m45_usd_cents: usdCents(600) },
         }),
       OPTIONS,
     );
     expect(await rowOf(packageId)).toMatchObject({
       ...PROGRAMME_COLUMNS,
-      price_45_piasters: '30000',
+      price_45_usd_cents: '600',
     });
   });
 });

@@ -57,6 +57,10 @@ import {
 import { piasters, programmeOfferAmounts } from '../../packages/money/src/index.js';
 import { addHours } from '../../packages/time/src/index.js';
 import { directions, expectAnswersAsNonexistent } from './procedure-harness.js';
+import { bindStandInEgpView } from '../db-integrity/pricing.fixtures.js';
+
+// 006:T058 (rule d): the dollar prices and fees below, read in EGP at 50 to the dollar.
+bindStandInEgpView();
 
 const TIMEOUT_MS = 180_000;
 type Gender = 'male' | 'female';
@@ -224,9 +228,9 @@ async function recitationTeacher(tx: Transaction, gender: Gender) {
       subjectId,
       track: 'recitation',
       isProgramme: true,
-      price30Piasters: 15_000n,
-      price45Piasters: 20_000n,
-      price60Piasters: 25_000n,
+      price30UsdCents: 300n,
+      price45UsdCents: 400n,
+      price60UsdCents: 500n,
       isActive: true,
     },
     select: { id: true },

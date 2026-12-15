@@ -47,6 +47,10 @@ import type {
   DiscoveryBrowseOutput,
   DiscoveryCursor,
 } from '../../packages/contracts/src/index.js';
+import { bindStandInEgpView } from './pricing.fixtures.js';
+
+// 006:T058 (rule d): a dollar package an earlier spec left reads in EGP at 50 to the dollar.
+bindStandInEgpView();
 
 const database = whenDatabaseSpecs(() =>
   openDatabase(specDatabaseUrl('DATABASE_URL'), {
@@ -97,7 +101,7 @@ function catalogWithPageSize(size: number): DiscoveryCatalog {
         // 006:T004 (rule d): the programme's switch off, as seeded, so no programme package shows.
         if (key === 'programme_enabled') return schema.parse(0);
         // 006:T034 (rule d; FR-764): the programme closes by the fee unset now, not the switch.
-        if (key === 'assessment_price_piasters') return schema.parse(0);
+        if (key === 'assessment_price_usd_cents') return schema.parse(0);
         if (key !== 'discovery_page_size') throw new SettingError(key, 'missing');
         return schema.parse(size);
       },

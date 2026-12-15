@@ -61,6 +61,10 @@ import {
 } from '../../apps/api/src/platform/settings/settings-reader.js';
 import { addMinutes, addSeconds } from '../../packages/time/src/index.js';
 import { type GatewayStandIn, gatewayStandIn } from '../support/gateway-stand-in';
+import { bindStandInEgpView } from './pricing.fixtures.js';
+
+// 006:T058 (rule d): the dollar prices and fees below, read in EGP at 50 to the dollar.
+bindStandInEgpView();
 
 // 005:T016 (rule d): the payment and cancellation pushes' port, which records nothing here.
 const NO_PUSH = { record: async () => undefined };
@@ -814,9 +818,9 @@ describe('an automatic order with no gateway id is no checkout to continue (006:
         subjectId: on.subjectId,
         track: 'ijazah_track',
         isProgramme: true,
-        price30Piasters: 25_000n,
-        price45Piasters: 30_000n,
-        price60Piasters: 35_000n,
+        price30UsdCents: 500n,
+        price45UsdCents: 600n,
+        price60UsdCents: 700n,
         isActive: true,
       },
       select: { id: true },

@@ -30,6 +30,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 
 import { createCatalogUse } from '../../apps/api/src/modules/booking/index.js';
 import { createCatalogServices, packagesRouter } from '../../apps/api/src/modules/catalog/index.js';
+import { PRICING_STAND_IN } from '../db-integrity/pricing.fixtures.js';
 import {
   closeDatabase,
   type Database,
@@ -121,6 +122,8 @@ function catalogOn(tx: Transaction) {
     settings: { read: async (_key, schema) => schema.parse(3) },
     // 003:T129 (rule d): no make-up time is read here.
     makeupTimeBookings: { nextBookedOf: async () => new Map() },
+    // 006:T058: 50 EGP to the dollar, the viewer's country unknown.
+    pricing: PRICING_STAND_IN,
   });
 }
 
@@ -160,13 +163,14 @@ const ASKED = { track: 'recitation', sessionDurationMinutes: 45 } as const;
 
 interface PackageTerms {
   readonly price: number;
-  readonly sessionCount: number;
   readonly track?: 'recitation' | 'ijazah_track';
-  readonly sessionDurationMinutes?: 30 | 45 | 60;
   readonly isActive?: boolean;
 }
 
-/** A package of the teacher's, on the asked track and length unless told otherwise. */
+/**
+ * A package of the teacher's on the asked track unless told otherwise: `price`, in US cents
+ * (006:T058, rule d; FR-804), for 45 minutes, the other two around it.
+ */
 async function packageOf(tx: Transaction, teacherUserId: string, terms: PackageTerms) {
   const { id: subjectId } = await tx.subject.create({
     data: { nameAr: 'القرآن الكريم', nameEn: "Qur'an", isActive: true },
@@ -177,9 +181,10 @@ async function packageOf(tx: Transaction, teacherUserId: string, terms: PackageT
       teacherUserId,
       subjectId,
       track: terms.track ?? ASKED.track,
-      sessionCount: terms.sessionCount,
-      sessionDurationMinutes: terms.sessionDurationMinutes ?? ASKED.sessionDurationMinutes,
-      pricePiasters: BigInt(terms.price),
+      isProgramme: true,
+      price30UsdCents: BigInt(terms.price + 1),
+      price45UsdCents: BigInt(terms.price),
+      price60UsdCents: BigInt(terms.price + 2),
       isActive: terms.isActive ?? true,
     },
   });
@@ -244,18 +249,22 @@ function callerAs(tx: Transaction, userId: string, gender: Gender, standing: Sta
 }
 
 /**
- * The viewer and two counted teachers of the viewer's gender: per session 30 000 (90 000 over 3)
- * and 20 000 (40 000 over 2). A third counted teacher at 10 001 over 1 makes the average 20 000
- * (60 001 over 3, rounded half up).
+ * The viewer and two counted teachers of the viewer's gender, at 600 and 400 US cents. A third
+ * counted teacher at 201 makes the average 400 (1 201 over 3, rounded half up), 200 EGP.
  */
 async function twoCounted(tx: Transaction, gender: Gender): Promise<string> {
   const viewer = await teacher(tx, gender);
-  await packageOf(tx, await teacher(tx, gender), { price: 90_000, sessionCount: 3 });
-  await packageOf(tx, await teacher(tx, gender), { price: 40_000, sessionCount: 2 });
+  await packageOf(tx, await teacher(tx, gender), { price: 600 });
+  await packageOf(tx, await teacher(tx, gender), { price: 400 });
   return viewer;
 }
 
-const THIRD = { price: 10_001, sessionCount: 1 } as const;
+const THIRD = { price: 201 } as const;
+const AVERAGE = {
+  averagePerSession_usd_cents: 400,
+  averageEquivalent: { amount_minor: 20_000, currency: 'EGP' },
+  averagePerSession_piasters: 20_000,
+};
 
 const refused = (code: string) =>
   expect.objectContaining({ cause: expect.objectContaining({ code }) });
@@ -269,8 +278,8 @@ describe.each(DIRECTIONS)(
         await packageOf(tx, await teacher(tx, gender), THIRD);
 
         const answer = await callerAs(tx, viewer, gender).teacher.packages.averagePrice(ASKED);
-        expect(answer).toEqual({ averagePerSession_piasters: 20_000 });
-        expect(Object.keys(answer)).toEqual(['averagePerSession_piasters']);
+        expect(answer).toEqual(AVERAGE);
+        expect(Object.keys(answer).sort()).toEqual(Object.keys(AVERAGE).sort());
       });
     });
 
@@ -283,10 +292,26 @@ describe.each(DIRECTIONS)(
       });
     });
 
-    it('leaves out a package of another session length', async () => {
+    // 006:T058 (rule d; FR-804): it holds no price in dollars.
+    it('leaves out a package of before, with a count and a length, in EGP', async () => {
       await inRollback(async (tx) => {
         const viewer = await twoCounted(tx, gender);
-        await packageOf(tx, await teacher(tx, gender), { ...THIRD, sessionDurationMinutes: 60 });
+        const teacherUserId = await teacher(tx, gender);
+        const { id: subjectId } = await tx.subject.create({
+          data: { nameAr: 'القرآن الكريم', nameEn: "Qur'an", isActive: true },
+          select: { id: true },
+        });
+        await tx.package.create({
+          data: {
+            teacherUserId,
+            subjectId,
+            track: ASKED.track,
+            sessionCount: 1,
+            sessionDurationMinutes: ASKED.sessionDurationMinutes,
+            pricePiasters: 10_001n,
+            isActive: true,
+          },
+        });
 
         expect(await callerAs(tx, viewer, gender).teacher.packages.averagePrice(ASKED)).toEqual({});
       });
@@ -366,8 +391,8 @@ describe.each(DIRECTIONS)(
 
 // 006:T004 (SRS DEC-88 as amended, FR-704a): on the ijazah track the average is taken per length,
 // a programme package counted by its price of the asked length, under the same predicate in both
-// directions. Two counted programme teachers at 30 000 and 20 000 for 45 minutes; a third counted
-// at 10 001 makes the average 20 000; each exclusion of the third answers nothing.
+// directions. Two counted programme teachers at 600 and 400 US cents for 45 minutes; a third counted
+// at 201 makes the average 400; each exclusion of the third answers nothing.
 const ASKED_IJAZAH = { track: 'ijazah_track', sessionDurationMinutes: 45 } as const;
 
 /** A programme package of the teacher's: its price for 45 minutes, the other two around it. */
@@ -377,28 +402,13 @@ async function programmeOf(
   price45: number,
   isActive = true,
 ): Promise<void> {
-  const { id: subjectId } = await tx.subject.create({
-    data: { nameAr: 'القرآن الكريم', nameEn: "Qur'an", isActive: true },
-    select: { id: true },
-  });
-  await tx.package.create({
-    data: {
-      teacherUserId,
-      subjectId,
-      track: 'ijazah_track',
-      isProgramme: true,
-      price30Piasters: BigInt(price45 + 1),
-      price45Piasters: BigInt(price45),
-      price60Piasters: BigInt(price45 + 2),
-      isActive,
-    },
-  });
+  await packageOf(tx, teacherUserId, { price: price45, track: 'ijazah_track', isActive });
 }
 
 async function twoCountedProgrammes(tx: Transaction, gender: Gender): Promise<string> {
   const viewer = await teacher(tx, gender);
-  await programmeOf(tx, await teacher(tx, gender), 30_000);
-  await programmeOf(tx, await teacher(tx, gender), 20_000);
+  await programmeOf(tx, await teacher(tx, gender), 600);
+  await programmeOf(tx, await teacher(tx, gender), 400);
   return viewer;
 }
 
@@ -408,18 +418,18 @@ describe.each(DIRECTIONS)(
     it('answers the average of their prices for the length with a third counted teacher', async () => {
       await inRollback(async (tx) => {
         const viewer = await twoCountedProgrammes(tx, gender);
-        await programmeOf(tx, await teacher(tx, gender), 10_001);
+        await programmeOf(tx, await teacher(tx, gender), 201);
 
         expect(
           await callerAs(tx, viewer, gender).teacher.packages.averagePrice(ASKED_IJAZAH),
-        ).toEqual({ averagePerSession_piasters: 20_000 });
+        ).toEqual(AVERAGE);
       });
     });
 
     it('leaves out a programme package of a teacher published to the other gender only', async () => {
       await inRollback(async (tx) => {
         const viewer = await twoCountedProgrammes(tx, gender);
-        await programmeOf(tx, await teacher(tx, otherGender(gender)), 10_001);
+        await programmeOf(tx, await teacher(tx, otherGender(gender)), 201);
 
         expect(
           await callerAs(tx, viewer, gender).teacher.packages.averagePrice(ASKED_IJAZAH),
@@ -430,9 +440,9 @@ describe.each(DIRECTIONS)(
     it('leaves out an unpublished teacher’s programme package, a paused one and the viewer’s own', async () => {
       await inRollback(async (tx) => {
         const viewer = await twoCountedProgrammes(tx, gender);
-        await programmeOf(tx, await teacher(tx, gender, { payoutVerified: false }), 10_001);
-        await programmeOf(tx, await teacher(tx, gender), 10_001, false);
-        await programmeOf(tx, viewer, 10_001);
+        await programmeOf(tx, await teacher(tx, gender, { payoutVerified: false }), 201);
+        await programmeOf(tx, await teacher(tx, gender), 201, false);
+        await programmeOf(tx, viewer, 201);
 
         expect(
           await callerAs(tx, viewer, gender).teacher.packages.averagePrice(ASKED_IJAZAH),
@@ -443,7 +453,7 @@ describe.each(DIRECTIONS)(
     it('leaves the programme packages out of the recitation track’s average', async () => {
       await inRollback(async (tx) => {
         const viewer = await twoCounted(tx, gender);
-        await programmeOf(tx, await teacher(tx, gender), 10_001);
+        await programmeOf(tx, await teacher(tx, gender), 201);
 
         expect(await callerAs(tx, viewer, gender).teacher.packages.averagePrice(ASKED)).toEqual({});
       });

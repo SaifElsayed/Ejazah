@@ -46,6 +46,10 @@ import {
   wholeHoursSince,
 } from '../../packages/time/src/index.js';
 import { CAIRO, confirmationWorld, THURSDAY_0900 } from './confirmation-world';
+import { bindStandInEgpView } from './pricing.fixtures.js';
+
+// 006:T058 (rule d): the dollar prices and fees below, read in EGP at 50 to the dollar.
+bindStandInEgpView();
 
 let database: Database;
 let services: ProgrammeServices;
@@ -113,9 +117,9 @@ async function awaitingOffer(status: 'done' | 'scheduled' = 'done', endedHoursAg
       subjectId,
       track: 'ijazah_track',
       isProgramme: true,
-      price30Piasters: 20_000n,
-      price45Piasters: 25_000n,
-      price60Piasters: 30_000n,
+      price30UsdCents: 400n,
+      price45UsdCents: 500n,
+      price60UsdCents: 600n,
       isActive: true,
     },
     select: { id: true },
@@ -300,7 +304,7 @@ describe('programme.offer over the real tables (006:T007, FR-705, R-506)', () =>
     let offered: Promise<string> | undefined;
     await database.$transaction(async (tx) => {
       await lockAccount(tx as Transaction, teacherId);
-      await tx.package.update({ where: { id: packageId }, data: { price45Piasters: 30_000n } });
+      await tx.package.update({ where: { id: packageId }, data: { price45UsdCents: 600n } });
       offered = causeOf(services.offer(teacherId, offerOf(enrollmentId), noSignal));
       // The offer is now waiting on the teacher's `users` row this transaction holds.
       await new Promise((resolve) => setTimeout(resolve, 500));

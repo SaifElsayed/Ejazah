@@ -56,6 +56,10 @@ import {
   makeOffer,
   makeUser,
 } from './harness';
+import { bindStandInEgpView } from './pricing.fixtures.js';
+
+// 006:T058 (rule d): the dollar prices and fees below, read in EGP at 50 to the dollar.
+bindStandInEgpView();
 
 const NO_PUSH = { record: async () => undefined };
 
@@ -401,7 +405,7 @@ describe('«الجلسة لم تتم» after the owner’s change (006:T029 amen
       `UPDATE packages
           SET is_programme = true, track = 'ijazah_track', session_count = NULL,
               session_duration_minutes = NULL, price_piasters = NULL,
-              price_30_piasters = 20000, price_45_piasters = 30000, price_60_piasters = 40000
+              price_30_usd_cents = 400, price_45_usd_cents = 600, price_60_usd_cents = 800
         WHERE id = (SELECT package_id FROM enrollments WHERE id = $1)`,
       [w.enrollmentId],
     );
