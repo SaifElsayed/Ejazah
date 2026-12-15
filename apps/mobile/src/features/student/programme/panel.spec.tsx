@@ -226,7 +226,9 @@ describe('the offer (FR-706, FR-710, FR-713)', () => {
       const locale = localeOf(direction);
       await shown(direction);
       expect(screen.getByText(said(direction, 'programme.student.state.offered'))).toBeTruthy();
-      expect(screen.getByText(said(direction, 'programme.student.offer.title'))).toBeTruthy();
+      expect(
+        screen.getByText(said(direction, 'programme.student.offer.title', { gender: 'male' })),
+      ).toBeTruthy();
       // 006:T046 (FR-795): the notes under their label; the deprecated words never shown.
       expect(screen.getByText(said(direction, 'programme.student.offer.notes'))).toBeTruthy();
       expect(screen.getByText(OFFER.assessmentNotes)).toBeTruthy();
@@ -505,9 +507,13 @@ describe('a running programme (FR-713a, FR-715, FR-716, FR-726)', () => {
     });
     await renderIn('rtl', ui());
     await shown('rtl');
-    await fireEvent.press(screen.getByRole('checkbox'));
+    // 006:T050's rest (rule d): «change card» opens its sheet, the consent and «continue» in it.
     await fireEvent.press(
       screen.getByRole('button', { name: ar('programme.student.renew.changeCard') }),
+    );
+    await fireEvent.press(screen.getByRole('checkbox'));
+    await fireEvent.press(
+      screen.getByRole('button', { name: ar('programme.student.renew.continue') }),
     );
     await waitFor(() => expect(readAfterTheHostedPage()).toBe(true));
     expect(mockApi.api.programme.renew.mutate).toHaveBeenCalledWith({
@@ -522,6 +528,11 @@ describe('a running programme (FR-713a, FR-715, FR-716, FR-726)', () => {
     get().mockResolvedValue(programme({ renewOpen: true, card: CARD }));
     await inBothDirections(ui, async (_rendered, direction) => {
       await shown(direction);
+      await fireEvent.press(
+        screen.getByRole('button', {
+          name: said(direction, 'programme.student.renew.changeCard'),
+        }),
+      );
       expect(screen.getByText(said(direction, 'programme.student.consent'))).toBeTruthy();
       expect(screen.getByRole('checkbox').props.accessibilityState).toMatchObject({
         checked: false,
@@ -531,6 +542,9 @@ describe('a running programme (FR-713a, FR-715, FR-716, FR-726)', () => {
     await shown('rtl');
     await fireEvent.press(
       screen.getByRole('button', { name: ar('programme.student.renew.changeCard') }),
+    );
+    await fireEvent.press(
+      screen.getByRole('button', { name: ar('programme.student.renew.continue') }),
     );
     await fireEvent.press(
       screen.getByRole('button', { name: ar('programme.student.renew.payNow') }),
@@ -622,7 +636,9 @@ describe('a running programme (FR-713a, FR-715, FR-716, FR-726)', () => {
     get().mockResolvedValue(programme({ teacherUnavailable: true }));
     await inBothDirections(ui, async (_rendered, direction) => {
       await shown(direction);
-      expect(screen.getByText(said(direction, 'programme.student.unavailable'))).toBeTruthy();
+      expect(
+        screen.getByText(said(direction, 'programme.student.unavailable', { gender: 'male' })),
+      ).toBeTruthy();
     });
   });
 });

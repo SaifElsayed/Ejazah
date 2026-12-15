@@ -140,7 +140,25 @@ describe('«إلغاء التقييم لعدم وجود موعد مناسب» (F
       await screen.findByRole('button', { name: ar('session.assessment.end.noTime') }),
     );
     await fireEvent.press(screen.getByRole('button', { name: ar('common.action.confirm') }));
-    expect(await screen.findByText(ar(key))).toBeTruthy();
+    expect(await screen.findByText(ar(key, { gender: 'male' }))).toBeTruthy();
+  });
+
+  // 006:T050's rest: the teacher named by the student's own gender.
+  it.each([
+    ['male', 'لم يؤجّل الشيخ حلقة التقييم، فلا يمكن الإلغاء. لم يتغيّر شيء.'],
+    ['female', 'لم تؤجّل المعلمة حلقة التقييم، فلا يمكن الإلغاء. لم يتغيّر شيء.'],
+  ] as const)('refused not_teacher_postponed, to a %s student', async (gender, words) => {
+    queries.setQueryData(ME_QUERY_KEY, { timezone: CAIRO, gender });
+    mockApi.api.programme.get.query.mockResolvedValue(programme());
+    mockApi.api.programme.noSuitableTime.mutate.mockRejectedValue(
+      apiError('CONFLICT', [{ path: 'cause', code: 'not_teacher_postponed' }]),
+    );
+    await renderIn('rtl', noTime());
+    await fireEvent.press(
+      await screen.findByRole('button', { name: ar('session.assessment.end.noTime') }),
+    );
+    await fireEvent.press(screen.getByRole('button', { name: ar('common.action.confirm') }));
+    expect(await screen.findByText(words)).toBeTruthy();
   });
 });
 

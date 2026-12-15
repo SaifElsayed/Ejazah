@@ -42,6 +42,11 @@
 // التلقائي» and its dialog as before the frames (PR #173 r1 Major 3), and no charge line (the
 // owner's word of 2026-12-13 under 006:T051); paused, the banner until the next month is paid.
 // The weekly times themselves are the details' card's.
+// 006:T050's rest: on «شهريًا» the field says the total by instalments and over how many months, each
+// month's sum being the rest the checkout charges (no surcharge: DEC-117, DEC-122); «تغيير البطاقة»
+// opens its sheet (`ccard`): what the new card pays and replaces, the consent, «المتابعة إلى الدفع»; a
+// programme closed because the offer was not paid in time (`soexp`) says so, read from
+// `checkout.status` after a paid assessment only (the one whose enrollment always has an order).
 import type {
   EnrollmentProgramme,
   ProgrammeCard,
@@ -72,6 +77,7 @@ import {
   CheckRow,
   Dialog,
   Field,
+  IconTile,
   List,
   ListRow,
   Section,
@@ -88,6 +94,7 @@ import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-messag
 import { formatPounds, useFormatters } from '../../../../lib/formatters';
 import { LoadError } from '../../../shared/states';
 import { openProgrammeCheckout } from '../../checkout/hosted';
+import { useCheckoutStatus } from '../../checkout/outcome-api';
 import { useProgramme, useProgrammeActions } from '../api';
 import {
   type OfferView,
@@ -212,7 +219,7 @@ function Programme({
       </View>
       {view.unavailable ? (
         <Banner icon={{ name: 'user-x' }} tone="warning">
-          {t('programme.student.unavailable')}
+          {t('programme.student.unavailable', { gender })}
         </Banner>
       ) : null}
       {view.pausedSince === null ? null : (
@@ -227,9 +234,20 @@ function Programme({
             : t('programme.student.awaiting.by', { when: when(programme.offerDueAt), gender })}
         </Text>
       ) : null}
+      {programme.state === 'closed' &&
+      programme.assessmentKind === 'paid' &&
+      programme.payBy !== null ? (
+        <OfferLapsed
+          enrollmentId={enrollmentId}
+          payBy={when(programme.payBy)}
+          assessmentPaid={programme.assessmentPaid_piasters ?? null}
+          gender={gender}
+        />
+      ) : null}
       {view.offer === null || programme.offer === null ? null : (
         <OfferPart
           offer={programme.offer}
+          gender={gender}
           payBy={programme.payBy}
           monthCount={programme.monthCount}
           weeklyTimes={weeklyTimes}
@@ -298,8 +316,50 @@ function useWhen(zone: string): (instant: string) => string {
     });
 }
 
+/**
+ * «انتهت مهلة دفع العرض» (`soexp`): the programme closed because the offer was not paid in time
+ * (`offer_lapsed`), which frees the weekly times; the assessment's fee as paid is not refunded. Any
+ * other reason, and a reason not read, draws nothing.
+ */
+function OfferLapsed({
+  enrollmentId,
+  payBy,
+  assessmentPaid,
+  gender,
+}: {
+  readonly enrollmentId: string;
+  /** The pay-by instant as shown. */
+  readonly payBy: string;
+  /** The assessment's fee as paid; null while unknown. */
+  readonly assessmentPaid: number | null;
+  readonly gender: 'female' | 'male';
+}) {
+  const t = useT();
+  const locale = useLocale();
+  const status = useCheckoutStatus(enrollmentId);
+  if (status.data?.cancellationReason !== 'offer_lapsed') return null;
+  return (
+    <View style={{ gap: tokens.space['3'] }}>
+      <IconTile icon={{ name: 'clock' }} tone="danger" />
+      <Text variant="headline">{t('programme.student.lapsed.title')}</Text>
+      <Text tone="muted">{t('programme.student.lapsed.text', { when: payBy, gender })}</Text>
+      {assessmentPaid === null || assessmentPaid <= 0 ? null : (
+        <List>
+          <ListRow
+            label={t('programme.student.lapsed.fee')}
+            value={t('programme.student.lapsed.feeValue', {
+              amount: formatPounds(piasters(assessmentPaid), locale),
+            })}
+          />
+        </List>
+      )}
+    </View>
+  );
+}
+
 function OfferPart({
   offer,
+  gender,
   payBy,
   monthCount,
   weeklyTimes,
@@ -311,6 +371,8 @@ function OfferPart({
   onCancel,
 }: {
   readonly offer: ProgrammeOffer;
+  /** The student's own gender, the teacher named by it. */
+  readonly gender: 'female' | 'male';
   readonly payBy: string | null;
   readonly monthCount: number | null;
   readonly weeklyTimes: number | undefined;
@@ -366,7 +428,7 @@ function OfferPart({
   const swaps = offer.swaps ?? [];
   return (
     <View style={{ gap: tokens.space['4'] }}>
-      <Text variant="headline">{t('programme.student.offer.title')}</Text>
+      <Text variant="headline">{t('programme.student.offer.title', { gender })}</Text>
       {/* 006:T046 (SRS DEC-128; FR-795): the teacher's assessment notes, as sent. */}
       <Section title={t('programme.student.offer.notes')}>
         <Text variant="callout">{offer.assessmentNotes}</Text>
@@ -401,6 +463,14 @@ function OfferPart({
             rest_piasters === null || monthCount === null || weeklyTimes === undefined
               ? null
               : programmeMonthAmount(rest_piasters, offer.sessionCount, 1, weeklyTimes)
+          }
+          monthlyHint={
+            rest_piasters === null || monthCount === null || weeklyTimes === undefined
+              ? null
+              : t('programme.student.pay.monthlyHint', {
+                  total: formatPounds(rest_piasters, locale),
+                  months: programmeMonthCount(offer.sessionCount, weeklyTimes),
+                })
           }
           months={
             monthCount === null || weeklyTimes === undefined ? null : (
@@ -466,7 +536,7 @@ function useTimeLabel(): (time: {
 }
 
 /**
- * «3 أشهر، في كل شهر 12 حصة» «ثم شهر أخير فيه 4 حصص»: the count split by month for N weekly times,
+ * «3 أشهر، في كل شهر 12 حلقة» «ثم شهر أخير فيه 4 حلقات»: the count split by month for N weekly times,
  * each month 4N sessions (`programmeMonthSessions`), ⌈count ÷ 4N⌉ months (`programmeMonthCount`).
  */
 function MonthsSplit({
@@ -532,6 +602,7 @@ function PayChoice({
   deadline,
   inFull_piasters,
   firstMonth_piasters,
+  monthlyHint,
   months,
   onPay,
 }: {
@@ -541,6 +612,8 @@ function PayChoice({
   readonly deadline: string | null;
   readonly inFull_piasters: Piasters | null;
   readonly firstMonth_piasters: Piasters | null;
+  /** «الإجمالي بالأقساط …» on «شهريًا»; null while the rest or the months are unknown. */
+  readonly monthlyHint: string | null;
   readonly months: ReactNode;
   readonly onPay: (plan: ProgrammePlan, consent: boolean) => void;
 }) {
@@ -549,13 +622,11 @@ function PayChoice({
   const [plan, setPlan] = useState<ProgrammePlan>('in_full');
   const [consent, setConsent] = useState(false);
   const amount_piasters = plan === 'monthly' ? firstMonth_piasters : inFull_piasters;
+  const hint = plan === 'monthly' ? monthlyHint : t('programme.student.pay.inFullHint');
   return (
     <View style={{ gap: tokens.space['4'] }}>
       {inFullOnly ? null : (
-        <Field
-          label={t('programme.student.pay.plan')}
-          {...(plan === 'in_full' ? { hint: t('programme.student.pay.inFullHint') } : {})}
-        >
+        <Field label={t('programme.student.pay.plan')} {...(hint === null ? {} : { hint })}>
           <Segmented
             accessibilityLabel={t('programme.student.pay.plan')}
             options={[
@@ -627,7 +698,7 @@ function RenewalPart({
 }) {
   const t = useT();
   const dateOf = useDateOf(zone);
-  const [consent, setConsent] = useState(false);
+  const [changing, setChanging] = useState(false);
   const { card, monthCount, nextDueAt } = programme;
   const nextLine = (due: string): string =>
     t(
@@ -680,26 +751,64 @@ function RenewalPart({
         </Banner>
       ) : null}
       {view.buttons.map((button) => (
-        <View key={button} style={{ gap: tokens.space['3'] }}>
-          {button === 'changeCard' ? (
-            <CheckRow
-              label={t('programme.student.consent')}
-              checked={consent}
-              onChange={setConsent}
-              top
-            />
-          ) : null}
-          <Button
-            label={t(RENEWAL_BUTTON[button].label)}
-            variant={RENEWAL_BUTTON[button].variant}
-            layout="block"
-            loading={busy === button}
-            disabled={button === 'changeCard' && !consent}
-            onPress={() => onRenew(button, consent)}
-          />
-        </View>
+        <Button
+          key={button}
+          label={t(RENEWAL_BUTTON[button].label)}
+          variant={RENEWAL_BUTTON[button].variant}
+          layout="block"
+          loading={busy === button}
+          onPress={() => (button === 'changeCard' ? setChanging(true) : onRenew(button, false))}
+        />
       ))}
+      {changing && card !== null ? (
+        <ChangeCardSheet
+          card={card}
+          onClose={() => setChanging(false)}
+          onContinue={(consent) => {
+            setChanging(false);
+            onRenew('changeCard', consent);
+          }}
+        />
+      ) : null}
     </View>
+  );
+}
+
+/**
+ * «تغيير البطاقة» (`ccard`): the next month paid now with a new card, which replaces the saved one; the
+ * consent, unticked at each opening, and «المتابعة إلى الدفع» only once it is ticked (FR-713).
+ */
+function ChangeCardSheet({
+  card,
+  onClose,
+  onContinue,
+}: {
+  readonly card: ProgrammeCard;
+  readonly onClose: () => void;
+  readonly onContinue: (consent: boolean) => void;
+}) {
+  const t = useT();
+  const [consent, setConsent] = useState(false);
+  return (
+    <Sheet open onClose={onClose} title={t('programme.student.renew.changeCard')}>
+      <Text tone="muted">
+        {t('programme.student.renew.changeCardText', {
+          card: t('programme.student.monthly.cardValue', { last4: card.last4 }),
+        })}
+      </Text>
+      <CheckRow
+        label={t('programme.student.consent')}
+        checked={consent}
+        onChange={setConsent}
+        top
+      />
+      <Button
+        label={t('programme.student.renew.continue')}
+        layout="block"
+        disabled={!consent}
+        onPress={() => onContinue(consent)}
+      />
+    </Sheet>
   );
 }
 

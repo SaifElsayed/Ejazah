@@ -18,6 +18,11 @@
 // (`returnable`) offers «الرجوع إلى [القديم]» as the main action, before the quiet «إزالة موعد»; its
 // confirm says what it does (R2) and sends a keyed `next_return`; the old time gone says R5, a
 // removal while the return is open R6; the swap a return undid reads R4.
+// 006:T050's rest (the frame «تجديد اشتراك مسار الحفظ»): «تجديد الاشتراك», that the subscription renews
+// with these times, «مواعيدك الأسبوعية» as a list, «لإضافة موعد أو تبديله أرسل طلبًا …» while a request can
+// be sent, then this month, the session's price and «الشهر القادم» as rows (in place of the one price
+// line). The removal stays the quiet link (FR-779), and nothing is paid here: the renewal opens as an
+// enrollment of its own. The teacher is named by the student's own gender.
 import type { TimeRequestNextMonthOutput, TimeRequestTime } from '@ijazah/contracts';
 import { piasters } from '@ijazah/money';
 import { useState } from 'react';
@@ -28,12 +33,16 @@ import {
   Button,
   Card,
   CheckRow,
+  List,
+  ListRow,
   Slot,
+  Summary,
   Text,
   TextLink,
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
+import { useMe } from '../../../../lib/account';
 import type { ErrorMessage } from '../../../../lib/error-message';
 import { formatPounds, useFormatters } from '../../../../lib/formatters';
 import {
@@ -84,6 +93,7 @@ function Section({
   const locale = useLocale();
   const format = useFormatters();
   const label = useTimeLabel();
+  const gender = useMe().data?.gender ?? 'male';
   const requests = useTimeRequest(enrollmentId, true).data;
   const actions = useTimeRequestActions(enrollmentId);
   const switches = useWeeklySwitches();
@@ -160,7 +170,9 @@ function Section({
         <Text variant="callout" tone="warning">
           {t('weeklyTimes.nextMonth.capLowered', { cap: section.cap })}
         </Text>
-      ) : null}
+      ) : (
+        <Text tone="muted">{t('weeklyTimes.nextMonth.intro', { gender })}</Text>
+      )}
       <Text variant="callout" weight="medium">
         {t('weeklyTimes.nextMonth.renewing')}
       </Text>
@@ -185,6 +197,7 @@ function Section({
                 {t('weeklyTimes.nextMonth.nextOnlyFinal')}
               </Text>
               <AddAgain
+                gender={gender}
                 requests={requests?.requests}
                 waitUntil={waitUntil}
                 dateOf={(instant) => format.date(instant, zone)}
@@ -211,11 +224,23 @@ function Section({
       ) : (
         <Times times={section.times} />
       )}
+      {canRequest ? (
+        <Text variant="caption" tone="muted">
+          {t('weeklyTimes.nextMonth.requestHint', {
+            of: switches.add && switches.swap ? 'both' : switches.add ? 'add' : 'swap',
+            gender,
+          })}
+        </Text>
+      ) : null}
       {returnable.map((swap) =>
         step.kind === 'return' && step.of.requestId === swap.requestId ? (
           <View key={swap.requestId} style={{ gap: tokens.space['2'] }}>
             <Text variant="callout">
-              {t('weeklyTimes.nextMonth.returnNote', { old: label(swap.from), new: label(swap.to) })}
+              {t('weeklyTimes.nextMonth.returnNote', {
+                old: label(swap.from),
+                new: label(swap.to),
+                gender,
+              })}
             </Text>
             <Button
               label={t('common.action.confirm')}
@@ -225,7 +250,7 @@ function Section({
                 void act(() => actions.sendReturn(swap.requestId, swap.from.slotId), {
                   swap_time_not_offered: {
                     key: 'weeklyTimes.nextMonth.returnOldGone',
-                    values: { old: label(swap.from) },
+                    values: { old: label(swap.from), gender },
                   },
                 })
               }
@@ -254,7 +279,7 @@ function Section({
                 change.cause === 'returned_by_request'
                   ? 'weeklyTimes.nextMonth.returnAccepted'
                   : 'weeklyTimes.nextMonth.undoneSwap',
-                { new: label(change.proposed), old: label(change.replaced) },
+                { new: label(change.proposed), old: label(change.replaced), gender },
               )}
         </Text>
       ))}
@@ -267,15 +292,29 @@ function Section({
         </Text>
       )}
       {section.current === null || section.next === null ? null : (
-        <Text variant="callout">
-          {t('weeklyTimes.nextMonth.price', {
-            currentCount: section.current.sessionCount,
-            price: pounds(section.next.sessionPrice_piasters),
-            currentTotal: pounds(section.current.total_piasters),
-            nextCount: section.next.sessionCount,
-            nextTotal: pounds(section.next.total_piasters),
-          })}
-        </Text>
+        <Summary
+          rows={[
+            {
+              label: t('weeklyTimes.nextMonth.thisMonth'),
+              value: t('weeklyTimes.nextMonth.monthAmount', {
+                count: section.current.sessionCount,
+                total: pounds(section.current.total_piasters),
+              }),
+            },
+            {
+              label: t('weeklyTimes.nextMonth.sessionPrice'),
+              value: pounds(section.next.sessionPrice_piasters),
+            },
+            {
+              label: t('weeklyTimes.nextMonth.nextMonth'),
+              value: t('weeklyTimes.nextMonth.monthAmount', {
+                count: section.next.sessionCount,
+                total: pounds(section.next.total_piasters),
+              }),
+              kind: 'total',
+            },
+          ]}
+        />
       )}
       {failure === null ? null : (
         <Banner icon={{ name: 'alert-circle' }} tone="danger">
@@ -360,10 +399,12 @@ function Section({
  * left the date of the next (`nextAllowedAt`); nothing from a server that sends no count.
  */
 function AddAgain({
+  gender,
   requests,
   waitUntil,
   dateOf,
 }: {
+  readonly gender: 'female' | 'male';
   readonly requests: { readonly left: number; readonly total: number } | undefined;
   readonly waitUntil: string | null;
   readonly dateOf: (instant: string) => string;
@@ -373,13 +414,17 @@ function AddAgain({
   if (requests.left > 0) {
     return (
       <Text variant="caption" tone="muted">
-        {t('weeklyTimes.nextMonth.addAgain', { left: requests.left, total: requests.total })}
+        {t('weeklyTimes.nextMonth.addAgain', {
+          left: requests.left,
+          total: requests.total,
+          gender,
+        })}
       </Text>
     );
   }
   return waitUntil === null ? null : (
     <Text variant="caption" tone="muted">
-      {t('weeklyTimes.nextMonth.addAgainWait', { date: dateOf(waitUntil) })}
+      {t('weeklyTimes.nextMonth.addAgainWait', { date: dateOf(waitUntil), gender })}
     </Text>
   );
 }
@@ -388,10 +433,10 @@ function AddAgain({
 function Times({ times }: { readonly times: readonly TimeRequestTime[] }) {
   const label = useTimeLabel();
   return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space['2'] }}>
+    <List>
       {times.map((time) => (
-        <Slot key={time.slotId} label={label(time)} state="selected" />
+        <ListRow key={time.slotId} label={label(time)} />
       ))}
-    </View>
+    </List>
   );
 }
