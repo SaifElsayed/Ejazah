@@ -15,6 +15,7 @@ import {
 } from '@jest/globals';
 
 import {
+  ApiRefusal,
   CALL_TIMEOUT_MS,
   chatPart,
   createApiClient,
@@ -22,11 +23,13 @@ import {
   errorDetailsOf,
   filePart,
   photoPart,
+  pricingRefusalOf,
   retryNetworkFailure,
   UPLOAD_FILE_NAME,
   UPLOAD_PHOTO_NAMES,
   UPLOAD_TIMEOUT_MS,
 } from './client';
+import { playCountry } from './play-country';
 import type { SessionStore, SessionTokens } from './storage';
 
 // expo-file-system's `File` is a native module; here it reads the same known bytes for any path.
@@ -1538,5 +1541,165 @@ describe('a refusal naming a state to settle first (R1 T206)', () => {
     const { client, onAccountPending } = clientOver(() => ok(subjects));
     await expect(client.api.catalog.subjects.list.query()).resolves.toEqual(subjects);
     expect(onAccountPending).not.toHaveBeenCalled();
+  });
+});
+
+// 006:T064 (FR-805; ADR 0031 D3): the pricing country on the session's calls. A call that shows or
+// takes a price waits for the read of Play under way; the others, the opening's among them, never do.
+describe('the pricing country (006:T064)', () => {
+  const PRICED = [
+    'discovery.browse',
+    'booking.slots',
+    'checkout.hold',
+    'enrollments.list',
+    'programme.pay',
+    'teacher.packages.list',
+  ] as const;
+
+  /** A country the case settles by hand. */
+  function pricing() {
+    let settle: () => void = () => undefined;
+    let code: string | null = null;
+    const settled = new Promise<void>((resolve) => (settle = resolve));
+    return {
+      answer(country: string | null) {
+        code = country;
+        settle();
+      },
+      source: {
+        follow: jest.fn(),
+        settled: () => settled,
+        stamp(headers: Headers) {
+          const stamped = new Headers(headers);
+          if (code !== null) stamped.set('x-pricing-country', `${code};play`);
+          return stamped;
+        },
+      },
+    };
+  }
+
+  function clientOver(handler: Handler) {
+    const country = pricing();
+    const sent: [string, string | null][] = [];
+    const server = fakeServer(handler);
+    const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+      const { pathname } = new URL(input.toString());
+      sent.push([
+        pathname.replace('/trpc/', ''),
+        new Headers(init?.headers).get('x-pricing-country'),
+      ]);
+      if (pathname.startsWith('/uploads'))
+        return new Response(JSON.stringify({ documentId: 'd-1' }));
+      return server.fetch(input, init);
+    }) as unknown as typeof fetch;
+    const client = createApiClient({
+      url,
+      sessions: memorySessions({ accessToken: 'a1', refreshToken: 'r1' }).store,
+      documentsUploadUrl: 'https://api.test/uploads/documents',
+      onSignedOut: jest.fn(),
+      pricingCountry: country.source,
+      fetch: fetchImpl,
+    });
+    /** A call by its path, as the link sends it. */
+    const call = (path: string) =>
+      path
+        .split('.')
+        .reduce<never>((at, name) => at[name] as never, client.api as never) as unknown as {
+        query(): Promise<unknown>;
+      };
+    return { client, call, country, sent };
+  }
+
+  const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+  it('follows Play from the client’s creation', () => {
+    expect(clientOver(() => ok(null)).country.source.follow).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(PRICED)('%s waits for the read, then carries the country', async (path) => {
+    const { call, country, sent } = clientOver(() => ok(null));
+    const answer = call(path).query();
+    await turn();
+    expect(sent).toEqual([]);
+    country.answer('SA');
+    await answer;
+    expect(sent).toEqual([[path, 'SA;play']]);
+  });
+
+  it.each(['account.me', 'platform.publicConfig', 'sessions.list', 'teacher.profile.get'])(
+    '%s goes at once, with the country known or none',
+    async (path) => {
+      const { call, country, sent } = clientOver(() => ok(null));
+      await call(path).query();
+      country.answer('SA');
+      await call(path).query();
+      expect(sent).toEqual([
+        [path, null],
+        [path, 'SA;play'],
+      ]);
+    },
+  );
+
+  it('sends no header at all with no country', async () => {
+    const { call, country, sent } = clientOver(() => ok(null));
+    country.answer(null);
+    await call('discovery.browse').query();
+    expect(sent).toEqual([['discovery.browse', null]]);
+  });
+
+  it('is sent again after a refresh, and never on the refresh or an upload', async () => {
+    const { client, call, country, sent } = clientOver((request) => {
+      if (request.path === 'auth.refresh') return ok({ accessToken: 'a2', refreshToken: 'r2' });
+      return request.bearer === 'a2' ? ok(null) : refused('UNAUTHENTICATED');
+    });
+    country.answer('SA');
+    await call('discovery.browse').query();
+    await client.uploadDocument('identity', { uri: 'file:///x.pdf', name: 'x.pdf' });
+    expect(sent).toEqual([
+      ['discovery.browse', 'SA;play'],
+      ['auth.refresh', null],
+      ['discovery.browse', 'SA;play'],
+      ['/uploads/documents', null],
+    ]);
+  });
+});
+
+describe('the app’s own pricing country (006:T064)', () => {
+  afterEach(() => playCountry.chooseTrialCountry(null));
+
+  it('is the one sent when none is handed in', async () => {
+    const sent: (string | null)[] = [];
+    const server = fakeServer(() => ok(null));
+    const client = createApiClient({
+      url,
+      sessions: memorySessions(null).store,
+      onSignedOut: jest.fn(),
+      fetch: (async (input: string | URL | Request, init?: RequestInit) => {
+        sent.push(new Headers(init?.headers).get('x-pricing-country'));
+        return server.fetch(input, init);
+      }) as unknown as typeof fetch,
+    });
+    playCountry.chooseTrialCountry('KW');
+    await client.api.catalog.subjects.list.query();
+    expect(sent).toEqual(['KW;test']);
+  });
+});
+
+describe('pricingRefusalOf (006:T064)', () => {
+  const refusal = (code: string, details?: unknown) =>
+    new ApiRefusal({ error: { code, message: 'x', details } });
+
+  it('reads the cause a payment was refused for', () => {
+    const details = [{ path: 'cause', code: 'country_off' }];
+    expect(pricingRefusalOf(refusal('CONFLICT', details))).toBe('country_off');
+  });
+
+  it.each([
+    ['another cause', refusal('CONFLICT', [{ path: 'cause', code: 'feature_off' }])],
+    ['another path', refusal('CONFLICT', [{ path: 'other', code: 'country_off' }])],
+    ['no details', refusal('CONFLICT')],
+    ['no answer', new Error('offline')],
+  ])('answers undefined for %s', (_what, error) => {
+    expect(pricingRefusalOf(error)).toBeUndefined();
   });
 });

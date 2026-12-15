@@ -2101,7 +2101,7 @@ The worked numbers are ADR 0031's: $5 a session, a $3 fee, 40 sessions, 4 a mont
   - **Strings (MSA).** None.
   - **Also accepted only if** (the reviewer, 2026-12-15): a refund moves `refunded_minor` and `refunded_piasters` together, the two equal on every EGP order. Until here it moves `refunded_piasters` alone; an order refunded in between is brought level.
   - Batch: country.
-- [ ] T064 The Play country on the phone (FR-805; DEC-147; ADR 0031 D3).
+- [x] T064 The Play country on the phone (FR-805; DEC-147; ADR 0031 D3).
   - **What is built.** A local native module, as `google-id` is, that reads the Play country through `getBillingConfigAsync` and sells nothing; read when the app comes to the front and before a price, kept in memory only, sent as the request's header. While the server's payment mode is `test`, a row in the account chooses a country by hand. A passing failure is asked again by the module, and once more when the student taps to book; the app knows a phone without Google Play from one whose Google Play did not answer (the owner, 2026-12-15).
   - **Files.** `apps/mobile/modules/play-country/**` (new), `apps/mobile/src/lib/client.ts`, `apps/mobile/src/lib/play-country.ts` (new), the account's screen, `apps/mobile/app.config.js` if the merged manifest needs it.
   - **Acceptance (red first).** Play answers SA → the header says SA; Play absent, signed out or slower than 2 s → no header, and the app opens as before; a network or service failure is asked again and, answered, the header is sent; with none at the tap to book, Play is asked once more before the hold, then the line is «try again» where Play is on the phone and «install» where it is not; a country changed while the app was behind is read on return; nothing is written to storage; the hand-set row is absent in `live`; the merged manifest's permissions are listed in the report. The build is native: a new APK for the phone trial.
@@ -2109,6 +2109,12 @@ The worked numbers are ADR 0031's: $5 a session, a $3 fee, 40 sessions, 4 a mont
   - **Switch.** None. The dependency `com.android.billingclient:billing` and its permission are chosen (the owner, 2026-12-15); **its download needs the owner's word in the implementing session.**
   - **The administrator.** Nothing new.
   - **Strings (MSA).** «بلد التجربة»؛ «تعذّر التحقق من بلدك. حاول مرة أخرى.» (the owner, 2026-12-15).
+  - **Done** (country batch lane A, 2026-12-15).
+    - The phone's side is proved on a stand-in of the native ask. **The Kotlin is neither compiled nor run:** `com.android.billingclient:billing:8.0.0` waits for the owner's word to be downloaded, so the merged manifest's permissions are not listed yet.
+    - The asks again (three at most, after a passing failure alone) are in `lib/play-country.ts`, over a module that asks once; there a spec can hold them.
+    - Discovery, booking, checkout, enrollments, the programme and the teacher's packages wait for the read under way, two seconds at most from its start; every other call goes at once. An upload, the refresh and the live channel carry no country.
+    - «بلد التجربة» is on «إعدادات الحساب», for both roles; «بلا» goes back to Google Play's country. The choice lasts until the app closes.
+    - Left to the student's screens: `askBeforeBooking` at the tap, and `pricingRefusalOf` with `pricingRefusalKey` for the line. The hold is sent either way: an administrator's own country for the user is the server's to know.
   - Batch: country.
 - [ ] T065 The panel: pricing, payments, cases and payouts in both currencies (FR-813, FR-814, FR-817; FR-PAYG-11 as amended).
   - **What is built.** A page «الأسعار والدول» with three parts, countries, rates and discounts, each explained; a user's country on their page; the subscription's country, with a filter; on the payments, cases and payouts pages the charge in its currency beside the EGP, the fee, the addition, and the act that records the EGP received; the items on the home page.

@@ -62,6 +62,10 @@
       "male": "Male"
     },
     "language": "Language",
+    "trialCountry": {
+      "title": "Trial country",
+      "none": "None"
+    },
     "languages": {
       "ar": "العربية",
       "en": "English"
@@ -875,7 +879,8 @@
   },
   "pricing": {
     "unavailable": "Payment is not available in your country yet. You can browse the teachers.",
-    "installFromPlay": "To pay, install the app from Google Play and sign in to the store."
+    "installFromPlay": "To pay, install the app from Google Play and sign in to the store.",
+    "tryAgain": "Your country could not be verified. Try again."
   },
   "programme": {
     "student": {
